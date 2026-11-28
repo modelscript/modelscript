@@ -228,7 +228,20 @@ describe("UnifiedVerifier", () => {
     );
 
     // Also verify QueryDB path with real SysML2 QueryDB for ActionDefinition soundness (reading res.diagnostics)
-    const sysml = await import("@modelscript/sysml2");
+    const sysmlPkg = ["@modelscript", "sysml2"].join("/");
+    const sysml = (await import(sysmlPkg)) as {
+      getSysmlParser: () => { parse: (src: string) => { rootNode: unknown } | null } | null;
+      createSysML2WorkspaceIndex: () => {
+        register: (uri: string, getRoot: () => unknown, src: string) => void;
+        getIndex: (opts: { eager: boolean }) => unknown;
+      };
+      createSysML2QueryEngine: (
+        index: unknown,
+        tree: unknown,
+      ) => {
+        toQueryDB: () => VerificationInputContext["queryDB"];
+      };
+    };
     const brokenActionSrc = `
       action def BrokenAction {
         out item y : Real;

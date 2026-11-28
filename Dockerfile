@@ -36,6 +36,7 @@ COPY packages/canvas/package.json packages/canvas/
 COPY packages/design-tokens/package.json packages/design-tokens/
 COPY packages/diagram/package.json packages/diagram/
 COPY packages/dsl/package.json packages/dsl/
+COPY packages/eda/package.json packages/eda/
 COPY packages/editor/package.json packages/editor/
 COPY packages/embed/package.json packages/embed/
 COPY packages/examples/drone-chassis/package.json packages/examples/drone-chassis/

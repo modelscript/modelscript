@@ -33,7 +33,7 @@
     "@modelscript/ide-packager": "workspace:*",
     "@primer/react": "^38.14.0",
     "@types/react": "^19.2.7",
-    "@types/react-dom": "^19.2.7",
+    "@types/react-dom": "^19.2.3",
     "@types/three": "^0.184.0",
     "@vitejs/plugin-react": "^6.0.3",
     "@webgpu/types": "^0.1.74",

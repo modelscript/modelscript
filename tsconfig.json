@@ -67,6 +67,8 @@
       "@modelscript/mcp/*": ["./packages/mcp/src/*"],
       "@modelscript/design-tokens": ["./packages/design-tokens/src/runtime.ts"],
       "@modelscript/design-tokens/*": ["./packages/design-tokens/src/*"],
+      "@modelscript/eda": ["./packages/eda/src/index.ts"],
+      "@modelscript/eda/*": ["./packages/eda/src/*", "./packages/eda/src/*/index.ts"],
       "@modelscript/editor": ["./packages/editor/src/index.ts"],
       "@modelscript/editor/*": ["./packages/editor/src/*"],
       "@modelscript/ide-client": ["./packages/ide/src/browser-client-main.ts"],
