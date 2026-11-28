@@ -1148,6 +1148,7 @@ const Sidebar: React.FC<SidebarProps> = ({ onPostClick, onAnsatzClick, onSketchC
   const hasReferences = useFeatureFlag(["references", "scientific_references"]);
   const hasSpaces = useFeatureFlag(["spaces_hub", "spaces"]);
   const hasSpaceChat = useFeatureFlag(["space_chat", "chat"]);
+  const hasMlArena = useFeatureFlag(["ml_arena", "ai_studio", "rlhf_arena"]);
   // eslint-disable-next-line react-hooks/rules-of-hooks
   const hasFeeds = useFeatureFlag("feeds_page") || useFeatureFlag("rss_feeds");
   const branding = useInstanceBranding();
@@ -1210,7 +1211,9 @@ const Sidebar: React.FC<SidebarProps> = ({ onPostClick, onAnsatzClick, onSketchC
   if (hasPackages) {
     registryLinks.push({ to: "/packages", icon: PackageIcon, label: "Packages" });
   }
-  registryLinks.push({ to: "/arena", icon: BeakerIcon, label: "ML & Arena" });
+  if (hasMlArena) {
+    registryLinks.push({ to: "/arena", icon: BeakerIcon, label: "ML & Arena" });
+  }
   if (hasIde) {
     registryLinks.push({ to: "/studio", icon: CodeIcon, label: "Studio" });
   }
@@ -1395,7 +1398,7 @@ const Sidebar: React.FC<SidebarProps> = ({ onPostClick, onAnsatzClick, onSketchC
                 to="/studio"
                 className="post-split-btn post-split-btn-studio"
                 aria-label="Studio"
-                title="Ansatz Studio"
+                title="ModelScript Studio"
                 data-testid="sidebar-studio-button"
               >
                 <CodeIcon size={16} className="post-split-icon" />
@@ -1421,7 +1424,7 @@ const Sidebar: React.FC<SidebarProps> = ({ onPostClick, onAnsatzClick, onSketchC
                 to="/studio"
                 className="post-split-btn post-split-btn-studio"
                 aria-label="Studio"
-                title="Ansatz Studio"
+                title="ModelScript Studio"
                 data-testid="sidebar-guest-studio-button"
               >
                 <CodeIcon size={16} className="post-split-icon" />

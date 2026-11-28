@@ -50,6 +50,11 @@ export class AdminRepository extends BaseRepository {
       if (normalized === "false" || normalized === "0") return false;
     }
 
+    const enableAllEnv = process.env["FEATURE_FLAGS_ENABLE_ALL"]?.toLowerCase().trim();
+    if (enableAllEnv === "true" || enableAllEnv === "1") {
+      return true;
+    }
+
     const flag = this.getFeatureFlag(key);
     if (flag !== undefined) {
       return flag.is_enabled === 1;

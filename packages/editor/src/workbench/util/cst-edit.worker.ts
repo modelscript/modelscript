@@ -2,11 +2,12 @@
 
 import type { CstIncrementalParser } from "@modelscript/dsl/unparser";
 import { getXmlWasmParser, initXmlParserFromBytes } from "@modelscript/dsl/xml";
-import { createPsseWasmParser } from "@modelscript/psse";
 import { CstEditWorkerCore, type CstEditWorkerRequest } from "./cst-edit-worker-core";
 
 const core = new CstEditWorkerCore();
 let psseLoaderStarted = false;
+let sysml2LoaderStarted = false;
+let modelicaLoaderStarted = false;
 
 function ensurePsseParserLoaded(): void {
   if (psseLoaderStarted) return;
@@ -18,13 +19,73 @@ function ensurePsseParserLoaded(): void {
           ? self.location.origin
           : "";
       if (!origin) return;
-      const resp = await fetch(`${origin}/lsp/server/dist/psse.wasm`);
+      const [resp, { createWasmParser }, { registerPreloadedWasmParser }] = await Promise.all([
+        fetch(`${origin}/lsp/server/dist/psse.wasm`),
+        import("@modelscript/psse/wasm"),
+        import("@modelscript/dsl/bindings"),
+      ]);
       if (!resp.ok) return;
       const buf = await resp.arrayBuffer();
-      const { parser } = await createPsseWasmParser(new Uint8Array(buf));
+      const { parser, facade } = await createWasmParser(new Uint8Array(buf));
+      registerPreloadedWasmParser("psse", parser as never, facade as never);
       core.setLanguageParser("psse", parser as unknown as CstIncrementalParser);
     } catch {
       // Fallback to LSP backend if psse.wasm cannot be fetched
+    }
+  })();
+}
+
+function ensureSysml2ParserLoaded(): void {
+  if (sysml2LoaderStarted) return;
+  sysml2LoaderStarted = true;
+  void (async () => {
+    try {
+      const origin =
+        typeof self !== "undefined" && self.location?.origin && self.location.origin !== "null"
+          ? self.location.origin
+          : "";
+      if (!origin) return;
+      const [resp, { createWasmParser }, { registerPreloadedWasmParser }, { registerSysmlWasmParser }] =
+        await Promise.all([
+          fetch(`${origin}/lsp/server/dist/sysml2.wasm`),
+          import("@modelscript/sysml2/parser"),
+          import("@modelscript/dsl/bindings"),
+          import("@modelscript/sysml2"),
+        ]);
+      if (!resp.ok) return;
+      const buf = await resp.arrayBuffer();
+      const { parser, facade } = await createWasmParser(new Uint8Array(buf));
+      registerPreloadedWasmParser("sysml2", parser as never, facade as never);
+      registerSysmlWasmParser(parser as never);
+      core.setLanguageParser("sysml2", parser as unknown as CstIncrementalParser);
+    } catch {
+      // Fallback to LSP backend if sysml2.wasm cannot be fetched
+    }
+  })();
+}
+
+function ensureModelicaParserLoaded(): void {
+  if (modelicaLoaderStarted) return;
+  modelicaLoaderStarted = true;
+  void (async () => {
+    try {
+      const origin =
+        typeof self !== "undefined" && self.location?.origin && self.location.origin !== "null"
+          ? self.location.origin
+          : "";
+      if (!origin) return;
+      const [resp, { createWasmParser }, { registerPreloadedWasmParser }] = await Promise.all([
+        fetch(`${origin}/lsp/server/dist/modelica.wasm`),
+        import("@modelscript/modelica/parser"),
+        import("@modelscript/dsl/bindings"),
+      ]);
+      if (!resp.ok) return;
+      const buf = await resp.arrayBuffer();
+      const { parser, facade } = await createWasmParser(new Uint8Array(buf));
+      registerPreloadedWasmParser("modelica", parser as never, facade as never);
+      core.setLanguageParser("modelica", parser as unknown as CstIncrementalParser);
+    } catch {
+      // Fallback to LSP backend if modelica.wasm cannot be fetched
     }
   })();
 }
@@ -65,13 +126,20 @@ void (async () => {
   }
 })();
 
-self.onmessage = (event: MessageEvent<CstEditWorkerRequest>) => {
+self.onmessage = async (event: MessageEvent<CstEditWorkerRequest>) => {
   const msg = event.data;
   if (!msg || typeof msg !== "object") return;
-  if ("langId" in msg && typeof msg.langId === "string" && msg.langId.toLowerCase() === "psse") {
-    ensurePsseParserLoaded();
+  if ("langId" in msg && typeof msg.langId === "string") {
+    const langLower = msg.langId.toLowerCase();
+    if (langLower === "psse") {
+      ensurePsseParserLoaded();
+    } else if (langLower === "sysml2") {
+      ensureSysml2ParserLoaded();
+    } else if (langLower === "modelica") {
+      ensureModelicaParserLoaded();
+    }
   }
-  const response = core.handleMessage(msg);
+  const response = await core.handleMessageAsync(msg);
   if (response) {
     self.postMessage(response);
   }

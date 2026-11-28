@@ -6,6 +6,7 @@ import { useCallback } from "react";
 import { useDropzone } from "react-dropzone";
 import type { Translations } from "./util/i18n";
 
+import { encodeGdsiiBinaryEnvelope } from "@modelscript/gdsii/parser";
 import { ANSATZ_LANGUAGES } from "./constants";
 import { fmuBytesToModelica, sspBytesToModelica } from "./util/archive-parser";
 
@@ -29,6 +30,7 @@ export default function OpenFileDropzone({
       if (acceptedFiles.length > 0) {
         const file = acceptedFiles[0]!;
         const isArchive = file.name.endsWith(".ssp") || file.name.endsWith(".fmu");
+        const isGdsBinaryCandidate = /\.(gds|gds2)$/i.test(file.name);
 
         if (isArchive) {
           const reader = new FileReader();
@@ -45,6 +47,20 @@ export default function OpenFileDropzone({
               } else {
                 onFileContent(fmuBytesToModelica(name, bytes), `${name}.mo`);
               }
+            }
+          };
+          reader.readAsArrayBuffer(file);
+        } else if (isGdsBinaryCandidate) {
+          const reader = new FileReader();
+          reader.onload = (e) => {
+            const buffer = e.target?.result as ArrayBuffer;
+            if (buffer) {
+              const bytes = new Uint8Array(buffer);
+              const isBinaryGds = bytes.length >= 6 && bytes[2] === 0x00 && bytes[3] === 0x02;
+              const content = isBinaryGds
+                ? encodeGdsiiBinaryEnvelope(bytes, file.name)
+                : new TextDecoder("utf-8").decode(bytes);
+              onFileContent(content, file.name);
             }
           };
           reader.readAsArrayBuffer(file);

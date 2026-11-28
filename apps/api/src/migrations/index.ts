@@ -16,6 +16,7 @@ import { formalizeMemoryFederationAndEmbeddingsMigration } from "./0013_formaliz
 import { aiInteractionTracesAndFeedbackMigration } from "./0014_ai_interaction_traces_and_feedback.js";
 import { provenanceDagAndRoyaltyLedgerMigration } from "./0015_provenance_dag_and_royalty_ledger.js";
 import { livingRecipesAndRbacRolesMigration } from "./0016_living_recipes_and_rbac_roles.js";
+import { btxDerivationsAndQuotasMigration } from "./0017_btx_derivations_and_quotas.js";
 import type { Migration } from "./types.js";
 
 export * from "./runner.js";
@@ -38,4 +39,5 @@ export const allMigrations: Migration[] = [
   aiInteractionTracesAndFeedbackMigration,
   provenanceDagAndRoyaltyLedgerMigration,
   livingRecipesAndRbacRolesMigration,
+  btxDerivationsAndQuotasMigration,
 ];

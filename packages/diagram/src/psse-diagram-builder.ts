@@ -10,6 +10,8 @@
  * and AC power-flow telemetry overlays.
  */
 
+import type { ComponentPropertyData } from "./protocol.js";
+
 export interface PsseBusLike {
   i: number;
   name: string;
@@ -24,6 +26,7 @@ export interface PsseBusLike {
   area?: number | undefined;
   zone?: number | undefined;
   position?: { x: number; y: number } | undefined;
+  orientation?: 0 | 90 | undefined;
 }
 
 export interface PsseBranchLike {
@@ -95,6 +98,7 @@ export interface PsseSwitchedShuntLike {
   vswhi?: number | undefined;
   vswlo?: number | undefined;
   binit: number;
+  position?: { x: number; y: number } | undefined;
 }
 
 export interface PsseTwoTerminalDcLike {
@@ -202,6 +206,7 @@ export interface PsseDiagramCell {
   target?: { cell: string; port?: string } | { x: number; y: number } | undefined;
   vertices?: { x: number; y: number }[] | undefined;
   attrs?: Record<string, Record<string, unknown>> | undefined;
+  properties?: ComponentPropertyData | undefined;
   data?: Record<string, unknown> | undefined;
 }
 
@@ -517,7 +522,7 @@ export function buildPsseDiagram(
   };
 
   for (const br of c.branches) {
-    if (br.st === 1) addNeighbor(br.i, br.j);
+    if (br.st === 1) addNeighbor(br.i, Math.abs(br.j));
   }
   if (c.transformers) {
     for (const t of c.transformers) {
@@ -577,14 +582,16 @@ export function buildPsseDiagram(
   // 1. Position and create bus nodes in voltage-level tiers (wrapping into rows of <= 4 buses)
   const busCoords = new Map<number, { x: number; y: number }>();
 
-  // Group buses into voltage-level tiers and wrap wide tiers into balanced multi-row bands
+  // Group unpositioned buses into voltage-level tiers and wrap wide tiers into balanced multi-row bands.
+  // Positioned buses keep their explicit @pos coordinates without shifting unpositioned buses' grid layout.
+  const unpositionedBuses = activeBusList.filter((b) => !(b.position?.x !== undefined && b.position?.y !== undefined));
   const tier1: PsseBusLike[] = []; // >= 345 kV
   const tier2: PsseBusLike[] = []; // 161 - 344 kV
   const tier3: PsseBusLike[] = []; // 100 - 160 kV (e.g. 138 kV)
   const tier4: PsseBusLike[] = []; // 50 - 99 kV (e.g. 69 kV)
   const tier5: PsseBusLike[] = []; // < 50 kV
 
-  for (const b of activeBusList) {
+  for (const b of unpositionedBuses) {
     if (b.baseKv >= 345) tier1.push(b);
     else if (b.baseKv >= 161) tier2.push(b);
     else if (b.baseKv >= 100) tier3.push(b);
@@ -594,7 +601,9 @@ export function buildPsseDiagram(
 
   const rawTiers = [tier1, tier2, tier3, tier4, tier5].filter((t) => t.length > 0);
   const maxCols =
-    activeBusList.length <= 16 ? 4 : Math.min(32, Math.max(6, Math.ceil(Math.sqrt(activeBusList.length * 2.2))));
+    unpositionedBuses.length <= 16
+      ? 4
+      : Math.min(32, Math.max(6, Math.ceil(Math.sqrt(unpositionedBuses.length * 2.2))));
   const rows: PsseBusLike[][] = [];
   for (const tier of rawTiers) {
     if (tier.length <= maxCols) {
@@ -718,6 +727,7 @@ export function buildPsseDiagram(
         fillColor = "#3b1219";
         voltageStatus = "violation";
       } else if (vm < nvlo || vm > nvhi) {
+        strokeColor = "#f59e0b";
         fillColor = "#2e2111";
         voltageStatus = "warning";
       }
@@ -730,8 +740,11 @@ export function buildPsseDiagram(
       ? `Bus ${b.i}`
       : `Bus ${b.i}: ${b.name.trim()}\n${formatKv(b.baseKv)} (${typeLabel}${vmText}${vaText})`;
 
-    const busWidth = isLowDetail ? 110 : estimateBoxWidth(busLabel, 10, 210, 28);
-    const busHeight = isLowDetail ? 32 : 46;
+    const horizWidth = isLowDetail ? 110 : estimateBoxWidth(busLabel, 10, 210, 28);
+    const horizHeight = isLowDetail ? 32 : 46;
+    const isVertical = b.orientation === 90;
+    const busWidth = isVertical ? (isLowDetail ? 32 : 56) : horizWidth;
+    const busHeight = isVertical ? (isLowDetail ? 110 : Math.max(120, horizWidth)) : horizHeight;
     busDims.set(b.i, { width: busWidth, height: busHeight });
 
     cells.push({
@@ -802,6 +815,14 @@ export function buildPsseDiagram(
         evlo,
         evhi,
         voltageStatus,
+        orientation: isVertical ? 90 : 0,
+      },
+      properties: {
+        classKind: "block",
+        className: `PSS/E.${typeLabel}Bus`,
+        name: b.name.trim() ? `Bus ${b.i}: ${b.name.trim()}` : `Bus ${b.i}`,
+        description: `${formatKv(b.baseKv)} ${typeLabel} Bus`,
+        parameters: [],
       },
     });
   }
@@ -837,6 +858,14 @@ export function buildPsseDiagram(
         const genPrefix =
           genIdClean.toUpperCase() === kindBadge.toUpperCase() ? kindBadge : `${kindBadge} ${genIdClean}`;
         const genLabel = `${genPrefix} · ${pGen.toFixed(1)} MW\n${qSign}${qGen.toFixed(1)} Mvar`;
+        const genClassName =
+          genKind === "wind"
+            ? "PSS/E.WindGenerator"
+            : genKind === "solar"
+              ? "PSS/E.SolarIBR"
+              : genKind === "condenser"
+                ? "PSS/E.SyncCondenser"
+                : "PSS/E.Generator";
 
         const genWidth = estimateBoxWidth(genLabel, 8.5, 118, 26);
         const genHeight = 42;
@@ -877,18 +906,29 @@ export function buildPsseDiagram(
             qGen,
             mbase: g.mbase ?? 100,
           },
+          properties: {
+            classKind: "block",
+            className: genClassName,
+            name: `Gen ${g.i}:${genIdClean}`,
+            description: `${genPrefix} · ${pGen.toFixed(1)} MW, ${qSign}${qGen.toFixed(1)} Mvar`,
+            parameters: [],
+          },
         });
 
         // Connecting lead from generator to bus
+        const genWireVertices =
+          !g.position || gy + genHeight / 2 + 10 < bPos.y - hostH / 2 - 10
+            ? [
+                { x: gx, y: gy + genHeight / 2 + 10 },
+                { x: gx, y: bPos.y - hostH / 2 - 10 },
+              ]
+            : undefined;
         cells.push({
           id: `wire_${genNodeId}_to_bus_${g.i}`,
           shape: "edge",
           source: { cell: genNodeId },
           target: { cell: `bus_${g.i}` },
-          vertices: [
-            { x: gx, y: gy + genHeight / 2 + 10 },
-            { x: gx, y: bPos.y - hostH / 2 - 10 },
-          ],
+          ...(genWireVertices ? { vertices: genWireVertices } : {}),
           attrs: {
             line: {
               stroke: strokeColor,
@@ -948,18 +988,29 @@ export function buildPsseDiagram(
             pl: l.pl,
             ql: l.ql,
           },
+          properties: {
+            classKind: "block",
+            className: "PSS/E.Load",
+            name: `Load ${l.i}:${loadIdClean}`,
+            description: `${l.pl.toFixed(1)} MW, ${l.ql.toFixed(1)} Mvar`,
+            parameters: [],
+          },
         });
 
         // Connecting feeder lead from bus to load
+        const loadWireVertices =
+          !l.position || ly - loadHeight / 2 - 10 > bPos.y + hostH / 2 + 10
+            ? [
+                { x: lx, y: bPos.y + hostH / 2 + 10 },
+                { x: lx, y: ly - loadHeight / 2 - 10 },
+              ]
+            : undefined;
         cells.push({
           id: `wire_bus_${l.i}_to_${loadNodeId}`,
           shape: "edge",
           source: { cell: `bus_${l.i}` },
           target: { cell: loadNodeId },
-          vertices: [
-            { x: lx, y: bPos.y + hostH / 2 + 10 },
-            { x: lx, y: ly - loadHeight / 2 - 10 },
-          ],
+          ...(loadWireVertices ? { vertices: loadWireVertices } : {}),
           attrs: {
             line: {
               stroke: "#f59e0b",
@@ -1014,6 +1065,7 @@ export function buildPsseDiagram(
           bMvar: s.binit,
           gMw: 0,
           isSwitched: true,
+          position: s.position,
         });
         shuntsByBus.set(s.i, arr);
       }
@@ -1066,6 +1118,13 @@ export function buildPsseDiagram(
             gMw: sh.gMw,
             isSwitched: sh.isSwitched,
           },
+          properties: {
+            classKind: "block",
+            className: sh.isSwitched ? "PSS/E.SwitchedShunt" : "PSS/E.FixedShunt",
+            name: `${typeTag} ${sh.bus}:${sh.shuntId}`,
+            description: `${sign}${sh.bMvar.toFixed(1)} Mvar`,
+            parameters: [],
+          },
         });
 
         cells.push({
@@ -1091,8 +1150,9 @@ export function buildPsseDiagram(
   const pairIndices = new Map<string, number>();
   for (const br of c.branches) {
     if (br.st !== 1) continue;
-    if (!visibleBusSet.has(br.i) && !visibleBusSet.has(br.j)) continue;
-    const pairKey = `${Math.min(br.i, br.j)}_${Math.max(br.i, br.j)}`;
+    const toBus = Math.abs(br.j);
+    if (!visibleBusSet.has(br.i) && !visibleBusSet.has(toBus)) continue;
+    const pairKey = `${Math.min(br.i, toBus)}_${Math.max(br.i, toBus)}`;
     pairCounts.set(pairKey, (pairCounts.get(pairKey) ?? 0) + 1);
   }
 
@@ -1107,13 +1167,17 @@ export function buildPsseDiagram(
       visibleBusSet.add(busNum);
       const voltageColor = getVoltageColor(b.baseKv);
       const busLabel = isLowDetail ? `Bus ${b.i}` : `Bus ${b.i}: ${b.name.trim()}\n${formatKv(b.baseKv)}`;
+      const epTypeLabel = b.ide === 3 ? "Slack" : b.ide === 2 ? "PV" : b.ide === 4 ? "Isolated" : "PQ";
+      const isEpVertical = b.orientation === 90;
+      const epW = isEpVertical ? 56 : 156;
+      const epH = isEpVertical ? 156 : 40;
       cells.push({
         id: `bus_${b.i}`,
         shape: "rect",
-        x: pos.x - 78,
-        y: pos.y - 20,
-        width: 156,
-        height: 40,
+        x: pos.x - epW / 2,
+        y: pos.y - epH / 2,
+        width: epW,
+        height: epH,
         label: busLabel,
         attrs: {
           body: {
@@ -1139,15 +1203,24 @@ export function buildPsseDiagram(
           voltageColor,
           busType: b.ide,
           voltageStatus: "normal",
+          orientation: isEpVertical ? 90 : 0,
+        },
+        properties: {
+          classKind: "block",
+          className: `PSS/E.${epTypeLabel}Bus`,
+          name: b.name.trim() ? `Bus ${b.i}: ${b.name.trim()}` : `Bus ${b.i}`,
+          description: `${formatKv(b.baseKv)} ${epTypeLabel} Bus`,
+          parameters: [],
         },
       });
     };
 
     for (const br of c.branches) {
       if (br.st !== 1) continue;
-      if (initialVisibleBuses.has(br.i) !== initialVisibleBuses.has(br.j)) {
+      const toBus = Math.abs(br.j);
+      if (initialVisibleBuses.has(br.i) !== initialVisibleBuses.has(toBus)) {
         ensureEndpointBus(br.i);
-        ensureEndpointBus(br.j);
+        ensureEndpointBus(toBus);
       }
     }
     if (c.transformers) {
@@ -1165,28 +1238,45 @@ export function buildPsseDiagram(
   const rowBypassCounter = new Map<number, number>();
   for (const br of c.branches) {
     if (br.st !== 1) continue;
-    if (!visibleBusSet.has(br.i) || !visibleBusSet.has(br.j)) continue;
+    const toBus = Math.abs(br.j);
+    if (!visibleBusSet.has(br.i) || !visibleBusSet.has(toBus)) continue;
     const fromBus = busMap.get(br.i);
     const posI = busCoords.get(br.i);
-    const posJ = busCoords.get(br.j);
+    const posJ = busCoords.get(toBus);
     if (!fromBus || !posI || !posJ) continue;
 
     const cktId = br.ckt.trim() || "1";
-    const pairKey = `${Math.min(br.i, br.j)}_${Math.max(br.i, br.j)}`;
+    const pairKey = `${Math.min(br.i, toBus)}_${Math.max(br.i, toBus)}`;
     const parallelCount = pairCounts.get(pairKey) ?? 1;
     const parallelIndex = pairIndices.get(pairKey) ?? 0;
     pairIndices.set(pairKey, parallelIndex + 1);
 
     let vertices: { x: number; y: number }[] | undefined;
+    let sourcePort: string | undefined;
+    let targetPort: string | undefined;
     const gridI = busGridPos.get(br.i);
-    const gridJ = busGridPos.get(br.j);
-    if (gridI && gridJ && gridI.row === gridJ.row && Math.abs(gridI.col - gridJ.col) > 1) {
+    const gridJ = busGridPos.get(toBus);
+    if (
+      gridI &&
+      gridJ &&
+      gridI.row === gridJ.row &&
+      Math.abs(gridI.col - gridJ.col) === 1 &&
+      parallelCount === 1 &&
+      !isLowDetail
+    ) {
+      sourcePort = gridJ.col > gridI.col ? "right" : "left";
+      targetPort = gridJ.col > gridI.col ? "left" : "right";
+    } else if (gridI && gridJ && gridI.row === gridJ.row && Math.abs(gridI.col - gridJ.col) > 1) {
       const bypassIdx = rowBypassCounter.get(gridI.row) ?? 0;
       rowBypassCounter.set(gridI.row, bypassIdx + 1);
       const goAbove = bypassIdx % 2 === 0;
       const tier = Math.floor(bypassIdx / 2);
       const bypassY = goAbove ? posI.y - 150 - tier * 36 : posI.y + 148 + tier * 36;
       const dir = posJ.x > posI.x ? 1 : -1;
+      if (!isLowDetail) {
+        sourcePort = goAbove ? "top" : "bottom";
+        targetPort = goAbove ? "top" : "bottom";
+      }
       vertices = [
         { x: posI.x + dir * 56, y: bypassY },
         { x: posJ.x - dir * 56, y: bypassY },
@@ -1204,7 +1294,7 @@ export function buildPsseDiagram(
       ];
     }
 
-    const pfBr = pfBranchMap.get(`${br.i}_${br.j}_${cktId}`);
+    const pfBr = pfBranchMap.get(`${br.i}_${toBus}_${cktId}`);
     let color = getVoltageColor(fromBus.baseKv);
     let strokeWidth = 2.2;
 
@@ -1223,14 +1313,14 @@ export function buildPsseDiagram(
     const edgeLabel = isLowDetail
       ? undefined
       : pfBr
-        ? `${br.i}→${br.j}${cktBadge}: ${pfBr.pFrom.toFixed(1)} MW, ${pfBr.qFrom.toFixed(1)} Mvar${loadingSuffix}`
-        : `${br.i}–${br.j}${cktBadge} (X=${br.x.toFixed(3)})`;
+        ? `${br.i}→${toBus}${cktBadge}: ${pfBr.pFrom.toFixed(1)} MW, ${pfBr.qFrom.toFixed(1)} Mvar${loadingSuffix}`
+        : `${br.i}–${toBus}${cktBadge} (X=${br.x.toFixed(3)})`;
 
     cells.push({
-      id: `branch_${br.i}_${br.j}_${cktId}`,
+      id: `branch_${br.i}_${toBus}_${cktId}`,
       shape: "edge",
-      source: { cell: `bus_${br.i}` },
-      target: { cell: `bus_${br.j}` },
+      source: sourcePort ? { cell: `bus_${br.i}`, port: sourcePort } : { cell: `bus_${br.i}` },
+      target: targetPort ? { cell: `bus_${toBus}`, port: targetPort } : { cell: `bus_${toBus}` },
       ...(vertices ? { vertices } : {}),
       ...(edgeLabel
         ? {
@@ -1241,7 +1331,7 @@ export function buildPsseDiagram(
                   text: {
                     text: edgeLabel,
                     fill: pfBr && pfBr.loadingPct >= 100 ? "#fecaca" : "#cbd5e1",
-                    fontSize: 9,
+                    fontSize: 8.5,
                     fontFamily: "Inter, system-ui, sans-serif",
                   },
                   rect: {
@@ -1267,7 +1357,7 @@ export function buildPsseDiagram(
       },
       data: {
         fromBus: br.i,
-        toBus: br.j,
+        toBus,
         ckt: cktId,
         r: br.r,
         x: br.x,
@@ -1602,7 +1692,7 @@ export function renderPsseSvg(
   const branchLineMap = new Map<string, number>();
   for (const br of c.branches ?? []) {
     const rec = br as unknown as { i: number; j: number; ckt?: string; span?: { line?: number } };
-    if (rec.span?.line) branchLineMap.set(`${rec.i}_${rec.j}_${(rec.ckt ?? "1").trim()}`, rec.span.line);
+    if (rec.span?.line) branchLineMap.set(`${rec.i}_${Math.abs(rec.j)}_${(rec.ckt ?? "1").trim()}`, rec.span.line);
   }
   const xfmrLineMap = new Map<string, number>();
   for (const xf of c.transformers ?? []) {
@@ -2025,24 +2115,43 @@ export function renderPsseSvg(
         const fill = isLight ? pal.busBg : ((cell.attrs?.["body"]?.["fill"] as string | undefined) ?? pal.busBg);
         const busNum = Number(cell.data?.["busNumber"] ?? cell.id.replace("bus_", ""));
         const voltageStatus = (cell.data?.["voltageStatus"] as string | undefined) ?? "normal";
+        const isVertical = cell.data?.["orientation"] === 90;
         const lineNum = Number.isFinite(busNum) ? busLineMap.get(busNum) : undefined;
         const lineAttr = lineNum ? ` data-line="${lineNum}"` : "";
 
-        svg += `    <g id="${cell.id}" class="sld-node bus-node" data-entity-id="${cell.id}" data-entity-kind="bus" data-bus="${busNum}"${lineAttr}>\n`;
+        svg += `    <g id="${cell.id}" class="sld-node bus-node" data-entity-id="${cell.id}" data-entity-kind="bus" data-bus="${busNum}"${isVertical ? ' data-orient="90"' : ""}${lineAttr}>\n`;
         svg += `      <rect class="node-body" x="${cell.x}" y="${cell.y}" width="${w}" height="${h}" rx="5" fill="${fill}" stroke="${stroke}" stroke-width="2.2" />\n`;
-        // Prominent substation busbar conductor rail along top edge in nominal voltage color
-        svg += `      <line x1="${cell.x + 3}" y1="${cell.y + 2}" x2="${cell.x + w - 3}" y2="${cell.y + 2}" stroke="${voltageColor}" stroke-width="3.5" stroke-linecap="round" />\n`;
+        if (isVertical) {
+          // Prominent vertical substation busbar conductor rail along left edge in nominal voltage color
+          svg += `      <line x1="${cell.x + 3}" y1="${cell.y + 3}" x2="${cell.x + 3}" y2="${cell.y + h - 3}" stroke="${voltageColor}" stroke-width="3.5" stroke-linecap="round" />\n`;
+        } else {
+          // Prominent substation busbar conductor rail along top edge in nominal voltage color
+          svg += `      <line x1="${cell.x + 3}" y1="${cell.y + 2}" x2="${cell.x + w - 3}" y2="${cell.y + 2}" stroke="${voltageColor}" stroke-width="3.5" stroke-linecap="round" />\n`;
+        }
         if (voltageStatus === "warning" || voltageStatus === "violation") {
           const badgeColor = voltageStatus === "violation" ? "#ef4444" : "#f59e0b";
           svg += `      <circle cx="${cell.x + w - 9}" cy="${cell.y + 10}" r="3.5" fill="${badgeColor}" />\n`;
         }
         if (cell.label) {
           const lines = cell.label.split("\n");
-          if (lines[0]) {
-            svg += `      <text x="${cell.x + w / 2}" y="${cell.y + 15}" text-anchor="middle" class="bus-text">${escapeXml(lines[0])}</text>\n`;
-          }
-          if (lines[1]) {
-            svg += `      <text x="${cell.x + w / 2}" y="${cell.y + 29}" text-anchor="middle" class="bus-subtext">${escapeXml(lines[1])}</text>\n`;
+          if (isVertical) {
+            const cx = cell.x + w / 2;
+            const cy = cell.y + h / 2;
+            svg += `      <g transform="rotate(-90 ${cx} ${cy})">\n`;
+            if (lines[0]) {
+              svg += `        <text x="${cx}" y="${cy - (lines[1] ? 3 : -3)}" text-anchor="middle" class="bus-text">${escapeXml(lines[0])}</text>\n`;
+            }
+            if (lines[1]) {
+              svg += `        <text x="${cx}" y="${cy + 11}" text-anchor="middle" class="bus-subtext">${escapeXml(lines[1])}</text>\n`;
+            }
+            svg += `      </g>\n`;
+          } else {
+            if (lines[0]) {
+              svg += `      <text x="${cell.x + w / 2}" y="${cell.y + 15}" text-anchor="middle" class="bus-text">${escapeXml(lines[0])}</text>\n`;
+            }
+            if (lines[1]) {
+              svg += `      <text x="${cell.x + w / 2}" y="${cell.y + 29}" text-anchor="middle" class="bus-subtext">${escapeXml(lines[1])}</text>\n`;
+            }
           }
         }
         svg += `    </g>\n`;

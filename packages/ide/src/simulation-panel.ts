@@ -2404,7 +2404,7 @@ export class SimulationPanel {
       </div>
       <div id="sim-tab-studio" class="sim-tab-panel" role="tabpanel">
         <div class="sim-tab-scroll" id="studio-results-container" style="padding: 0;">
-          <div style="padding: 16px; color: var(--vscode-descriptionForeground, #888); font-size: 13px;">Run a simulation to open the shared Ansatz Studio results view.</div>
+          <div style="padding: 16px; color: var(--vscode-descriptionForeground, #888); font-size: 13px;">Run a simulation to open the shared ModelScript Studio results view.</div>
         </div>
       </div>
       <div id="sim-tab-phasor-fft" class="sim-tab-panel" role="tabpanel">

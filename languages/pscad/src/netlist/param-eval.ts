@@ -35,7 +35,7 @@ export function evalParamExpr(raw: string | number | undefined, scope: ParamScop
   let failed = false;
   const peek = (): string => src[i] ?? "";
   const ws = (): void => {
-    while (peek() === " ") i++;
+    while (/\s/.test(peek())) i++;
   };
   const primary = (): number => {
     ws();
@@ -118,4 +118,36 @@ export function resolveParamBag(
     } else if (v !== undefined) out[k] = v as string | number;
   }
   return out;
+}
+
+export type ParamUnit =
+  "V" | "kV" | "VA" | "MVA" | "W" | "MW" | "VAR" | "MVAR" | "A" | "kA" | "ohm" | "H" | "F" | "s" | "Hz";
+
+function isSiUnit(unit: string): boolean {
+  const u = unit.trim();
+  if (BASE_UNITS.test(u)) return true;
+  if (u.length < 2) return false;
+  const prefix = PREFIX[u[0]!];
+  return prefix !== undefined && BASE_UNITS.test(u.slice(1));
+}
+
+/**
+ * Evaluates a PSCAD parameter expression in `targetUnit`.
+ * When `raw` has an explicit SI `[unit]` suffix (e.g. `"230.0 [kV]"`, `"230000 [V]"`),
+ * scales from that unit into `targetUnit`. Unitless expressions are returned unchanged.
+ */
+export function evalParamExprInUnit(
+  raw: string | number | undefined,
+  scope: ParamScope,
+  targetUnit: ParamUnit,
+): number | undefined {
+  if (raw === undefined) return undefined;
+  if (typeof raw === "number") return Number.isFinite(raw) ? raw : undefined;
+  const val = evalParamExpr(raw, scope);
+  if (val === undefined) return undefined;
+  const unitMatch = UNIT.exec(raw);
+  if (unitMatch && isSiUnit(unitMatch[1]!)) {
+    return val / unitScale(targetUnit);
+  }
+  return val;
 }

@@ -220,6 +220,14 @@ export function extractSequencePhasors(
   let prevTheta1 = 0;
   let prevFreq = nominalFreqHz;
   let maxPhaseJumpDeg = 0;
+  const theta1History = new Float64Array(n);
+
+  const wrapAngleRad = (angle: number): number => {
+    let wrapped = angle;
+    while (wrapped > Math.PI) wrapped -= 2 * Math.PI;
+    while (wrapped < -Math.PI) wrapped += 2 * Math.PI;
+    return wrapped;
+  };
 
   for (let k = 0; k < n; k++) {
     const t = time[k]!;
@@ -322,19 +330,22 @@ export function extractSequencePhasors(
 
     // Track positive-sequence phase angle, frequency, and RoCoF
     const theta1 = Math.atan2(V1Im, V1Re);
+    theta1History[k] = theta1;
     if (k >= cycleSteps) {
-      let dTheta = theta1 - prevTheta1;
-      while (dTheta > Math.PI) dTheta -= 2 * Math.PI;
-      while (dTheta < -Math.PI) dTheta += 2 * Math.PI;
-
-      const jumpDeg = Math.abs((dTheta * 180) / Math.PI);
-      if (jumpDeg > maxPhaseJumpDeg) maxPhaseJumpDeg = jumpDeg;
-
-      const instFreq = nominalFreqHz + dTheta / (2 * Math.PI * dt);
+      // Instantaneous frequency & RoCoF use single-microstep d(theta1)/dt
+      const dThetaStep = wrapAngleRad(theta1 - prevTheta1);
+      const instFreq = nominalFreqHz + dThetaStep / (2 * Math.PI * dt);
       const filtFreq = 0.95 * prevFreq + 0.05 * instFreq;
       frequencyHz[k] = filtFreq;
       rocofHzPerSec[k] = (filtFreq - prevFreq) / dt;
       prevFreq = filtFreq;
+
+      // Phase-angle jump is measured across a 1-cycle window so the sliding DFT ramp is fully captured
+      if (k >= 2 * cycleSteps) {
+        const dThetaCycle = wrapAngleRad(theta1 - theta1History[k - cycleSteps]!);
+        const jumpDeg = Math.abs((dThetaCycle * 180) / Math.PI);
+        if (jumpDeg > maxPhaseJumpDeg) maxPhaseJumpDeg = jumpDeg;
+      }
     } else {
       frequencyHz[k] = nominalFreqHz;
       rocofHzPerSec[k] = 0;
@@ -483,7 +494,8 @@ export function verifyIeee2800Compliance(
 
   const faultStart = faultSpec.faultStartSec;
   const faultEnd = faultStart + faultSpec.faultDurationSec;
-  const vBase = faultSpec.vPreFaultKv * 1e3; // Peak voltage base
+  // Instantaneous phase-to-ground peak base (V), matching EmtSolver busVoltages
+  const vBase = (faultSpec.vPreFaultKv * 1e3 * Math.SQRT2) / Math.sqrt(3);
   const freqHz = netlist.nominalFrequencyHz > 0 ? netlist.nominalFrequencyHz : 60.0;
 
   // Compute cycle envelope (moving peak over 1 AC cycle) in O(N) time using a monotonic deque

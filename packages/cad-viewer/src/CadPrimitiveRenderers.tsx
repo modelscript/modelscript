@@ -81,11 +81,15 @@ export function ProceduralMeshObject({
   showEdges?: boolean | undefined;
 }) {
   const { gl } = useThree();
+  const hasVertexColors = Boolean(mesh.vertexColors && mesh.vertexColors.length === mesh.vertices.length);
   const geometry = useMemo(() => {
     const geo = new THREE.BufferGeometry();
     geo.setAttribute("position", new THREE.BufferAttribute(new Float32Array(mesh.vertices), 3));
     if (mesh.normals && mesh.normals.length === mesh.vertices.length) {
       geo.setAttribute("normal", new THREE.BufferAttribute(new Float32Array(mesh.normals), 3));
+    }
+    if (mesh.vertexColors && mesh.vertexColors.length === mesh.vertices.length) {
+      geo.setAttribute("color", new THREE.BufferAttribute(new Float32Array(mesh.vertexColors), 3));
     }
     if (mesh.indices && mesh.indices.length > 0) {
       geo.setIndex(mesh.indices);
@@ -116,6 +120,8 @@ export function ProceduralMeshObject({
       <mesh geometry={geometry} castShadow receiveShadow>
         <meshPhysicalMaterial
           {...alloyProps}
+          color={hasVertexColors ? "#ffffff" : alloyProps.color}
+          vertexColors={hasVertexColors}
           transparent={isTranslucent}
           opacity={rgba[3]}
           depthWrite={!isTranslucent}

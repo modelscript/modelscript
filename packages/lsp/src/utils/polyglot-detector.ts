@@ -3,7 +3,7 @@
 /**
  * Pure, dependency-free dialect detection and realistic fault-injection
  * helpers shared across the ModelScript docs sandbox, VitePress build, and
- * Ansatz Editor.
+ * ModelScript Editor.
  */
 
 export interface DetectedLanguageMatch {
@@ -316,28 +316,38 @@ export function injectRealisticFault(langSlug: string, code: string): { code: st
         label: "Injected mismatched end identifier",
         code: `${code}\nend MismatchedBlockName;`,
       };
-    case "sysml2":
+    case "sysml2": {
+      const faultSnippet = "  part def BrokenPart { attribute x = ; }";
       if (code.includes("package ")) {
         const trimmed = code.trimEnd();
         const body = trimmed.endsWith("}") ? trimmed.slice(0, -1) : trimmed;
         return {
-          label: "Injected unresolved part type reference",
-          code: `${body}\n  part broken : UndefinedSubcomponent;\n}`,
+          label: "Injected SysML v2 syntax error (M1001)",
+          code: `${body}\n${faultSnippet}\n}`,
         };
       }
       return {
-        label: "Injected SysML syntax error",
-        code: `${code}\npart def BrokenPart { attribute x = ; }`,
+        label: "Injected SysML v2 syntax error (M1001)",
+        code: `${code}\n${faultSnippet}`,
       };
-    case "spice":
+    }
+    case "spice": {
+      const faultLine = "* @twin: v_out <-> PowerSupply::FilterStage.v_out\nR_fault in out -100";
+      if (/^\s*\.end\b/im.test(code)) {
+        return {
+          label: "Injected @twin drift + non-positive resistor fault (M7105)",
+          code: code.replace(/^\s*\.end\b/im, `${faultLine}\n.end`),
+        };
+      }
       return {
-        label: "Injected @twin drift + dangling resistor node",
-        code: `* @twin: v_out <-> PowerSupply::FilterStage.v_out\n${code}\nR_fault missing_node ;;;`,
+        label: "Injected @twin drift + non-positive resistor fault (M7105)",
+        code: `${faultLine}\n${code}`,
       };
+    }
     case "scad":
       return {
-        label: "Injected unclosed OpenSCAD module syntax error",
-        code: `${code}\nmodule faulty_flange( { cube([10, 10, 1]); }`,
+        label: "Injected zero-radius cylinder fault (SCAD_INVALID_DIMENSION)",
+        code: `${code.trimEnd()}\ncylinder(h = 1.0, r = 0, center = true);`,
       };
     case "psse":
       return {
@@ -349,11 +359,19 @@ export function injectRealisticFault(langSlug: string, code: string): { code: st
         label: "Injected undefined bus reference in OpenDSS Line",
         code: `${code.trimEnd()}\nNew Line.FaultLine Phases=3 Bus1=NonExistentBus.1.2.3 Bus2=LoadBus.1.2.3`,
       };
-    case "epanet":
+    case "epanet": {
+      const pipeFault = "[PIPES]\nP_FAULT  MISSING_J1  J2_NONE  1000  300  100  0  OPEN";
+      if (/^\s*\[END\]/im.test(code)) {
+        return {
+          label: "Injected disconnected pipe referencing missing nodes (M8108)",
+          code: code.replace(/^\s*\[END\]/im, `${pipeFault}\n[END]`),
+        };
+      }
       return {
-        label: "Injected disconnected pipe referencing missing node",
-        code: `${code.trimEnd()}\n[PIPES]\nP_FAULT  MISSING_J1  J2  1000  300  100  0  OPEN`,
+        label: "Injected disconnected pipe referencing missing nodes (M8108)",
+        code: `${code.trimEnd()}\n${pipeFault}`,
       };
+    }
     case "swmm":
       return {
         label: "Injected SWMM conduit with negative length",
@@ -385,11 +403,37 @@ export function injectRealisticFault(langSlug: string, code: string): { code: st
         code: `${code.trimEnd()}\nSubClassOf(:UnclosedClass :Thing`,
       };
     case "step":
+      if (/ENDSEC;\s*END-ISO-10303-21;/i.test(code)) {
+        return {
+          label: "Injected unresolved STEP entity reference #999 (T1005)",
+          code: code.replace(
+            /ENDSEC;\s*END-ISO-10303-21;/i,
+            "#9999=DEFINITIONAL_REPRESENTATION('FaultRef',(#999),#24);\nENDSEC;\nEND-ISO-10303-21;",
+          ),
+        };
+      }
       return {
         label: "Injected malformed STEP ISO-10303-21 entity",
         code: `${code.trimEnd()}\n#99999=UNCLOSED_ENTITY('broken'`,
       };
     case "qif":
+      if (/<QIFDocument\b/i.test(code)) {
+        const xmlFault =
+          '<CylindricityCharacteristicDefinition id="999"><ToleranceValue>0.02</ToleranceValue><MaterialModifier>MAXIMUM</MaterialModifier></CylindricityCharacteristicDefinition>';
+        if (code.includes("</CharacteristicDefinitions>")) {
+          return {
+            label: "Injected illegal MMC modifier on Cylindricity (M8104)",
+            code: code.replace("</CharacteristicDefinitions>", `${xmlFault}\n  </CharacteristicDefinitions>`),
+          };
+        }
+        return {
+          label: "Injected illegal MMC modifier on Cylindricity (M8104)",
+          code: code.replace(
+            "</QIFDocument>",
+            `  <CharacteristicDefinitions n="1">${xmlFault}</CharacteristicDefinitions>\n</QIFDocument>`,
+          ),
+        };
+      }
       return {
         label: "Injected illegal MMC modifier on Plane feature (M8104)",
         code: `${code.trimEnd()}\nCHARACTERISTIC C_FAULT Perpendicularity "InvalidDatumMod" zone=0.02 material=MMC datums=[A] features=[F_DATUM_A]`,

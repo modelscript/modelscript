@@ -76,6 +76,11 @@ async function lsp(initialLanguageId?: string): Promise<AnsatzLspTransport> {
 const versions = new Map<string, number>();
 const openedDocuments = new Map<string, { text: string; languageId: string }>();
 
+/** Returns the URIs of all currently open documents in the LSP workspace. */
+export function getOpenedDocumentUris(): string[] {
+  return Array.from(openedDocuments.keys());
+}
+
 // Replay open documents automatically if the LSP worker crashes and respawns.
 onLspReconnect((conn) => {
   for (const [uri, entry] of openedDocuments.entries()) {

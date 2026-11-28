@@ -163,7 +163,7 @@ describe("Tabular Grid Parser & Editor Helpers", () => {
     );
     const navbarPath = path.resolve(
       import.meta.dirname,
-      "../src/pages/ansatz-editor/components/AnsatzEditorNavbar.tsx",
+      "../src/pages/modelscript-editor/components/ModelScriptEditorNavbar.tsx",
     );
 
     const panelSrc = fs.readFileSync(panelPath, "utf-8");
@@ -182,6 +182,6 @@ describe("Tabular Grid Parser & Editor Helpers", () => {
     assert.ok(subHeaderSrc.includes('"Table"'), "AnsatzViewSubHeader should label csv tab as Table");
 
     const navbarSrc = fs.readFileSync(navbarPath, "utf-8");
-    assert.ok(navbarSrc.includes('"Table"'), "AnsatzEditorNavbar should label csv tab as Table");
+    assert.ok(navbarSrc.includes('"Table"'), "ModelScriptEditorNavbar should label csv tab as Table");
   });
 });

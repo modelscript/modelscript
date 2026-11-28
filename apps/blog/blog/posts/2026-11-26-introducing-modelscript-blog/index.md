@@ -30,7 +30,7 @@ With **blog.modelscript.org**, we wanted every technical deep dive to stay as fa
 
 ## Click-to-Interact Ansatz Artifacts
 
-Every post can embed live **Ansatz artifact blocks**. On initial page load, an artifact block renders a lightweight technical preview (or custom poster image) with zero WebAssembly or WebGL overhead. Clicking **Interact Live** mounts the full interactive viewer in place—with automatic dark/light theme syncing, fullscreen expansion, and one-click handoff to [Ansatz Studio](https://ansatz.social/studio).
+Every post can embed live **Ansatz artifact blocks**. On initial page load, an artifact block renders a lightweight technical preview (or custom poster image) with zero WebAssembly or WebGL overhead. Clicking **Interact Live** mounts the full interactive viewer in place—with automatic dark/light theme syncing, fullscreen expansion, and one-click handoff to [ModelScript Studio](https://ansatz.social/studio).
 
 Below is a self-contained Modelica RC low-pass filter embedded directly via the `::: ansatz-artifact` Markdown block. Click **Interact Live** to inspect the schematic, modify `R` or `C`, and run the browser WebAssembly solver inline:
 

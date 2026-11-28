@@ -175,10 +175,21 @@ export function calibrateDyrParameters(
   telemetry: PmuPlaybackTelemetry,
   options: DyrCalibrationOptions = {},
 ): DyrCalibrationReport {
-  const genId = `${gen.i}_${gen.id.trim()}`;
-  const dyrGen = dyrCase.generatorsByBusId.get(genId) ?? dyrCase.generatorsByBusId.get(String(gen.i));
-  const dyrExc = dyrCase.excitersByBusId.get(genId) ?? dyrCase.excitersByBusId.get(String(gen.i));
-  const dyrGov = dyrCase.governorsByBusId.get(genId) ?? dyrCase.governorsByBusId.get(String(gen.i));
+  const cleanGenId = gen.id.trim() || "1";
+  const genIdColon = `${gen.i}:${cleanGenId}`;
+  const genIdUnder = `${gen.i}_${cleanGenId}`;
+  const dyrGen =
+    dyrCase.generatorsByBusId.get(genIdColon) ??
+    dyrCase.generatorsByBusId.get(genIdUnder) ??
+    dyrCase.generatorsByBusId.get(String(gen.i));
+  const dyrExc =
+    dyrCase.excitersByBusId.get(genIdColon) ??
+    dyrCase.excitersByBusId.get(genIdUnder) ??
+    dyrCase.excitersByBusId.get(String(gen.i));
+  const dyrGov =
+    dyrCase.governorsByBusId.get(genIdColon) ??
+    dyrCase.governorsByBusId.get(genIdUnder) ??
+    dyrCase.governorsByBusId.get(String(gen.i));
 
   const initialConfig = buildSmibConfig(gen, dyrGen, dyrExc, dyrGov);
   const harness = new PmuSmibHarness(initialConfig);
@@ -334,7 +345,10 @@ export function calibrateDyrParameters(
     // 6. Shrink
     for (let i = 1; i <= nDim; i++) {
       for (let j = 0; j < nDim; j++) {
-        simplex[i]!.x[j] = Math.max(0, Math.min(1, currentBest.x[j]! + sigma * (simplex[i]!.x[j]! - currentBest.x[j]!)));
+        simplex[i]!.x[j] = Math.max(
+          0,
+          Math.min(1, currentBest.x[j]! + sigma * (simplex[i]!.x[j]! - currentBest.x[j]!)),
+        );
       }
       const sEval = evaluateCost(simplex[i]!.x);
       simplex[i]!.cost = sEval.cost;

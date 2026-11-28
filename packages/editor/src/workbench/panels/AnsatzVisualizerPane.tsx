@@ -23,7 +23,7 @@ import { PulseIcon, StackIcon, TableIcon, WorkflowIcon, type Icon } from "@prime
 import { Breadcrumbs, UnderlineNav } from "@primer/react";
 import type { editor } from "monaco-editor";
 import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useEditorCapabilities as useCapabilities, useEditorHost } from "../../host";
+import { useEditorCapabilities as useCapabilities, useEditorFeatureFlag, useEditorHost } from "../../host";
 import { GALLERY_COMPONENTS } from "../componentGalleryCatalog";
 import { getLanguageInfo } from "../constants";
 import type { HistorianSession } from "../CosimPanel";
@@ -47,17 +47,22 @@ import type {
   ZonotopePendingOverride,
   ZonotopeWorkbenchState,
 } from "../util/zonotope-workbench-state";
-import type { TrainingStudioContextInfo } from "./AnsatzLifecycleStudioSections";
 import type { MobileTab } from "./AnsatzMobileTabBar";
-import type { ComputeDialPreset } from "./AnsatzTrainingStudioPanel";
 import { getAvailableInspectorSubtabs, type InspectorSubtabId } from "./inspector-capabilities";
+import type { TrainingStudioContextInfo } from "./ModelScriptLifecycleStudioSections";
+import type { ComputeDialPreset } from "./ModelScriptTrainingStudioPanel";
 import { AnsatzView } from "./types";
-import { Cad3DVisualizerSection } from "./visualizer/Cad3DVisualizerSection";
 import { DiagramCanvasOverlays } from "./visualizer/DiagramCanvasOverlays";
 import { StarterGalleryView } from "./visualizer/StarterGalleryView";
 import { VisualizerFloatingToolbar } from "./visualizer/VisualizerFloatingToolbar";
 import { VisualizerInspectorSection } from "./visualizer/VisualizerInspectorSection";
 import { extractNodeDuplicateInfo, VisualizerPropertiesDrawer } from "./visualizer/VisualizerPropertiesDrawer";
+
+const Cad3DVisualizerSection = React.lazy(() =>
+  import("./visualizer/Cad3DVisualizerSection").then((m) => ({
+    default: m.Cad3DVisualizerSection,
+  })),
+);
 
 const PscadComponentWizardModal = React.lazy(() =>
   import("@modelscript/pscad/ui/PscadComponentWizardModal").then((m) => ({
@@ -418,15 +423,37 @@ export const AnsatzVisualizerPane: React.FC<AnsatzVisualizerPaneProps> = ({
     Boolean(createdCaeStudySource) ||
     Boolean(vtkBuffer);
   const hasMultiFileProject = Boolean(projectFiles && Object.keys(projectFiles).length >= 2);
+  const hasMlArena = useEditorFeatureFlag("ml_arena");
+  const hasDigitalThread = useEditorFeatureFlag("digital_thread_explorer");
+  const hasInspectorCalibration = useEditorFeatureFlag("inspector_calibration");
+  const hasInspectorRtm = useEditorFeatureFlag("inspector_rtm_contracts");
+  const hasInspectorOptUq = useEditorFeatureFlag("inspector_opt_uq");
+  const hasInspectorRepl = useEditorFeatureFlag("inspector_repl");
   const availableInspectorSubtabs = useMemo(() => {
-    const base = getAvailableInspectorSubtabs(dialect, projectFiles);
-    if (onToggleHypergraphOverlay || onChangeComputeDial || onXRayTokenHeatChange || onLoadExampleSource) {
+    const base = getAvailableInspectorSubtabs(dialect, projectFiles).filter((tab) => {
+      if (tab.id === "thread") return hasDigitalThread;
+      if (tab.id === "calibrate") return hasInspectorCalibration;
+      if (tab.id === "rtm") return hasInspectorRtm;
+      if (tab.id === "uq") return hasInspectorOptUq;
+      if (tab.id === "repl") return hasInspectorRepl;
+      return true;
+    });
+    if (
+      hasMlArena &&
+      (onToggleHypergraphOverlay || onChangeComputeDial || onXRayTokenHeatChange || onLoadExampleSource)
+    ) {
       return [...base, { id: "studio" as const, label: "RLVR Studio" }];
     }
     return base;
   }, [
     dialect,
     projectFiles,
+    hasMlArena,
+    hasDigitalThread,
+    hasInspectorCalibration,
+    hasInspectorRtm,
+    hasInspectorOptUq,
+    hasInspectorRepl,
     onToggleHypergraphOverlay,
     onChangeComputeDial,
     onXRayTokenHeatChange,
@@ -830,7 +857,7 @@ export const AnsatzVisualizerPane: React.FC<AnsatzVisualizerPaneProps> = ({
 
   const activeLangInfo = getLanguageInfo(dialect);
   const stencils = useMemo(() => getStencilsForDialect(dialect), [dialect]);
-  const isAnsatzEditorRoute =
+  const isModelScriptEditorRoute =
     typeof window !== "undefined" &&
     (window.location.pathname.startsWith("/editor") ||
       window.location.pathname.startsWith("/editor") ||
@@ -1466,9 +1493,9 @@ export const AnsatzVisualizerPane: React.FC<AnsatzVisualizerPaneProps> = ({
     return () => ro.disconnect();
   }, [showCadView, view, showVrRotunda]);
 
-  const isFullScreenSplitCanvas = !isNarrow && (hideCenterFloatingToolbar || isAnsatzEditorRoute) && isSplit(view);
+  const isFullScreenSplitCanvas = !isNarrow && (hideCenterFloatingToolbar || isModelScriptEditorRoute) && isSplit(view);
   const isFloatingLayout =
-    !isNarrow && (hideCenterFloatingToolbar || isAnsatzEditorRoute) && (!isSplit(view) || isFullScreenSplitCanvas);
+    !isNarrow && (hideCenterFloatingToolbar || isModelScriptEditorRoute) && (!isSplit(view) || isFullScreenSplitCanvas);
   const floatingLeftOffset = treeVisible ? treeWidth + 24 : 12;
 
   const cadFitInsets = useMemo(
@@ -1502,7 +1529,7 @@ export const AnsatzVisualizerPane: React.FC<AnsatzVisualizerPaneProps> = ({
   // the global `html { overflow-y: scroll; scrollbar-gutter: stable }` strip so
   // the 3D canvas stretches literally 100% edge-to-edge behind the floating navbar.
   useEffect(() => {
-    if (!showVrRotunda || !(isAnsatzEditorRoute || isFloatingLayout)) return;
+    if (!showVrRotunda || !(isModelScriptEditorRoute || isFloatingLayout)) return;
     if (typeof document === "undefined") return;
     const root = document.documentElement;
     const body = document.body;
@@ -1523,7 +1550,7 @@ export const AnsatzVisualizerPane: React.FC<AnsatzVisualizerPaneProps> = ({
       }
       body.style.overflow = prevBodyOverflow;
     };
-  }, [showVrRotunda, isAnsatzEditorRoute, isFloatingLayout]);
+  }, [showVrRotunda, isModelScriptEditorRoute, isFloatingLayout]);
 
   if (!showVrRotunda && !((view === AnsatzView.DIAGRAM || isSplit(view)) && (!isNarrow || mobileTab !== "code"))) {
     return null;
@@ -1562,7 +1589,10 @@ export const AnsatzVisualizerPane: React.FC<AnsatzVisualizerPaneProps> = ({
         borderRadius: isNarrow || isFloatingLayout ? 0 : 16,
         border: isNarrow || isFloatingLayout ? "none" : "1px solid var(--borderColor-muted, rgba(15, 23, 42, 0.08))",
         boxShadow:
-          isSplit(view) && !isFullScreenSplitCanvas && !isNarrow && (hideCenterFloatingToolbar || isAnsatzEditorRoute)
+          isSplit(view) &&
+          !isFullScreenSplitCanvas &&
+          !isNarrow &&
+          (hideCenterFloatingToolbar || isModelScriptEditorRoute)
             ? floatingCardShadow
             : undefined,
         overflow: "hidden",
@@ -1601,7 +1631,7 @@ export const AnsatzVisualizerPane: React.FC<AnsatzVisualizerPaneProps> = ({
 
       {/* Floating View Switcher & Actions (Only in standalone embedded mode without top workbench navbar) */}
       {!hideCenterFloatingToolbar &&
-        !isAnsatzEditorRoute &&
+        !isModelScriptEditorRoute &&
         (!isNarrow ||
           showVrRotunda ||
           (!showResultsView && !showCadView && !showAnalysisView) ||
@@ -1610,7 +1640,7 @@ export const AnsatzVisualizerPane: React.FC<AnsatzVisualizerPaneProps> = ({
           <VisualizerFloatingToolbar
             colorMode={colorMode}
             isNarrow={isNarrow}
-            isAnsatzEditorRoute={isAnsatzEditorRoute}
+            isModelScriptEditorRoute={isModelScriptEditorRoute}
             nestedModelsCount={nestedModels.length}
             dialect={dialect}
             activeLangInfo={activeLangInfo}
@@ -1729,7 +1759,7 @@ export const AnsatzVisualizerPane: React.FC<AnsatzVisualizerPaneProps> = ({
             }}
           >
             {/* Collapsible Stencil Palette Bar */}
-            {(hideCenterFloatingToolbar || isAnsatzEditorRoute) && showPalette && (
+            {(hideCenterFloatingToolbar || isModelScriptEditorRoute) && showPalette && (
               <div
                 style={{
                   display: "flex",
@@ -1899,7 +1929,7 @@ export const AnsatzVisualizerPane: React.FC<AnsatzVisualizerPaneProps> = ({
                   onClick={(e) => e.stopPropagation()}
                   style={{
                     position: "absolute",
-                    top: 14,
+                    top: isFloatingLayout ? 72 : 14,
                     left: "50%",
                     transform: "translateX(-50%)",
                     zIndex: 25,
@@ -2215,90 +2245,92 @@ export const AnsatzVisualizerPane: React.FC<AnsatzVisualizerPaneProps> = ({
           )}
         </div>
 
-        <Cad3DVisualizerSection
-          dialect={dialect}
-          diagramType={diagramType}
-          setDiagramType={setDiagramType}
-          view={view}
-          showCadView={showCadView}
-          setShowCadView={setShowCadView}
-          showResultsView={showResultsView}
-          setShowResultsView={setShowResultsView}
-          showAnalysisView={showAnalysisView}
-          setShowAnalysisView={setShowAnalysisView}
-          showVrRotunda={showVrRotunda}
-          setShowVrRotunda={setShowVrRotunda}
-          openVrRotunda={openVrRotunda}
-          cadComponents={cadComponents}
-          companionCadComponents={companionCadComponents}
-          setCompanionCadComponents={setCompanionCadComponents}
-          hasActiveCaeFile={hasActiveCaeFile}
-          createdCaeStudySource={createdCaeStudySource}
-          setCreatedCaeStudySource={setCreatedCaeStudySource}
-          selectedComponent={selectedComponent}
-          setSelectedComponent={setSelectedComponent}
-          handleSelectComponent={handleSelectComponent}
-          selectedComponentProperties={selectedComponentProperties}
-          colorMode={colorMode}
-          animationControllerRef={animationControllerRef}
-          simulationVariables={simulationVariables}
-          selectedSimulationVariables={selectedSimulationVariables}
-          onToggleSimulationVariable={onToggleSimulationVariable}
-          localSimulationData={localSimulationData}
-          simulationStatus={simulationStatus}
-          handleSaveCadBindings={handleSaveCadBindings}
-          handleCommitCadGizmoDelta={handleCommitCadGizmoDelta}
-          handleCommitCadDimensionDelta={handleCommitCadDimensionDelta}
-          handleCommitCadFaceTag={handleCommitCadFaceTag}
-          handleCommitCadAssemblyJoint={handleCommitCadAssemblyJoint}
-          editorValue={editorValue}
-          editor={editor}
-          editorRef={editorRef}
-          activeFileName={activeFileName}
-          projectFiles={projectFiles}
-          onSelectProjectFile={onSelectProjectFile}
-          onUpdateProjectFile={onUpdateProjectFile}
-          vtkBuffer={vtkBuffer}
-          gdtOverlay={gdtOverlay}
-          onOpenCloudModal={onOpenCloudModal}
-          onRevealLine={onRevealLine}
-          hideCenterFloatingToolbar={hideCenterFloatingToolbar}
-          isAnsatzEditorRoute={isAnsatzEditorRoute}
-          isFloatingLayout={isFloatingLayout}
-          cadFitInsets={cadFitInsets}
-          cadPartOverrides={cadPartOverrides}
-          onCadPartOverridesChange={onCadPartOverridesChange}
-          cameraSyncGroup={cameraSyncGroup}
-          showHypergraphOverlay={showHypergraphOverlay}
-          zonotopeWorkbenchState={zonotopeWorkbenchState}
-          hypergraphRecord={hypergraphRecord}
-          onSelectZonotopeGroup={onSelectZonotopeGroup}
-          onAddZonotopeOverride={onAddZonotopeOverride}
-          onAddZonotopeConstraint={onAddZonotopeConstraint}
-          zonotopeViolatingComponents={zonotopeViolatingComponents}
-          onChangeCadToleranceFraction={onChangeCadToleranceFraction}
-          activeLangInfo={activeLangInfo}
-          isSplitActive={isSplitActive}
-          onSelectView={onSelectView}
-          onToggleSplit={onToggleSplit}
-          vrQuickEditOpen={vrQuickEditOpen}
-          onToggleVrQuickEdit={onToggleVrQuickEdit}
-          rotundaDocument={rotundaDocument}
-          rotundaModels={rotundaModels}
-          rotundaTitle={rotundaTitle}
-          rotundaParameters={rotundaParameters}
-          handleModifyRotundaParameter={handleModifyRotundaParameter}
-          rotundaLibraryCatalog={rotundaLibraryCatalog}
-          rotundaLibraryProvider={rotundaLibraryProvider}
-          diagnostics={diagnostics}
-          enqueueDiagramAction={enqueueDiagramAction}
-          handleUndo={handleUndo}
-          handleRedo={handleRedo}
-          onNodeDoubleClick={onNodeDoubleClick}
-          diagramData={diagramData}
-          onAutoLayout={onAutoLayout}
-          onSimulate={onSimulate}
-        />
+        <Suspense fallback={null}>
+          <Cad3DVisualizerSection
+            dialect={dialect}
+            diagramType={diagramType}
+            setDiagramType={setDiagramType}
+            view={view}
+            showCadView={showCadView}
+            setShowCadView={setShowCadView}
+            showResultsView={showResultsView}
+            setShowResultsView={setShowResultsView}
+            showAnalysisView={showAnalysisView}
+            setShowAnalysisView={setShowAnalysisView}
+            showVrRotunda={showVrRotunda}
+            setShowVrRotunda={setShowVrRotunda}
+            openVrRotunda={openVrRotunda}
+            cadComponents={cadComponents}
+            companionCadComponents={companionCadComponents}
+            setCompanionCadComponents={setCompanionCadComponents}
+            hasActiveCaeFile={hasActiveCaeFile}
+            createdCaeStudySource={createdCaeStudySource}
+            setCreatedCaeStudySource={setCreatedCaeStudySource}
+            selectedComponent={selectedComponent}
+            setSelectedComponent={setSelectedComponent}
+            handleSelectComponent={handleSelectComponent}
+            selectedComponentProperties={selectedComponentProperties}
+            colorMode={colorMode}
+            animationControllerRef={animationControllerRef}
+            simulationVariables={simulationVariables}
+            selectedSimulationVariables={selectedSimulationVariables}
+            onToggleSimulationVariable={onToggleSimulationVariable}
+            localSimulationData={localSimulationData}
+            simulationStatus={simulationStatus}
+            handleSaveCadBindings={handleSaveCadBindings}
+            handleCommitCadGizmoDelta={handleCommitCadGizmoDelta}
+            handleCommitCadDimensionDelta={handleCommitCadDimensionDelta}
+            handleCommitCadFaceTag={handleCommitCadFaceTag}
+            handleCommitCadAssemblyJoint={handleCommitCadAssemblyJoint}
+            editorValue={editorValue}
+            editor={editor}
+            editorRef={editorRef}
+            activeFileName={activeFileName}
+            projectFiles={projectFiles}
+            onSelectProjectFile={onSelectProjectFile}
+            onUpdateProjectFile={onUpdateProjectFile}
+            vtkBuffer={vtkBuffer}
+            gdtOverlay={gdtOverlay}
+            onOpenCloudModal={onOpenCloudModal}
+            onRevealLine={onRevealLine}
+            hideCenterFloatingToolbar={hideCenterFloatingToolbar}
+            isModelScriptEditorRoute={isModelScriptEditorRoute}
+            isFloatingLayout={isFloatingLayout}
+            cadFitInsets={cadFitInsets}
+            cadPartOverrides={cadPartOverrides}
+            onCadPartOverridesChange={onCadPartOverridesChange}
+            cameraSyncGroup={cameraSyncGroup}
+            showHypergraphOverlay={showHypergraphOverlay}
+            zonotopeWorkbenchState={zonotopeWorkbenchState}
+            hypergraphRecord={hypergraphRecord}
+            onSelectZonotopeGroup={onSelectZonotopeGroup}
+            onAddZonotopeOverride={onAddZonotopeOverride}
+            onAddZonotopeConstraint={onAddZonotopeConstraint}
+            zonotopeViolatingComponents={zonotopeViolatingComponents}
+            onChangeCadToleranceFraction={onChangeCadToleranceFraction}
+            activeLangInfo={activeLangInfo}
+            isSplitActive={isSplitActive}
+            onSelectView={onSelectView}
+            onToggleSplit={onToggleSplit}
+            vrQuickEditOpen={vrQuickEditOpen}
+            onToggleVrQuickEdit={onToggleVrQuickEdit}
+            rotundaDocument={rotundaDocument}
+            rotundaModels={rotundaModels}
+            rotundaTitle={rotundaTitle}
+            rotundaParameters={rotundaParameters}
+            handleModifyRotundaParameter={handleModifyRotundaParameter}
+            rotundaLibraryCatalog={rotundaLibraryCatalog}
+            rotundaLibraryProvider={rotundaLibraryProvider}
+            diagnostics={diagnostics}
+            enqueueDiagramAction={enqueueDiagramAction}
+            handleUndo={handleUndo}
+            handleRedo={handleRedo}
+            onNodeDoubleClick={onNodeDoubleClick}
+            diagramData={diagramData}
+            onAutoLayout={onAutoLayout}
+            onSimulate={onSimulate}
+          />
+        </Suspense>
 
         <VisualizerInspectorSection
           dialect={dialect}

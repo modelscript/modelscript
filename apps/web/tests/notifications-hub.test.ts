@@ -196,8 +196,8 @@ describe("Platform Engineering & Notifications Hub", () => {
     assert.strictEqual(sim.metadata?.profile, "hpc-cpu-4x");
 
     // Route navigation url targets
-    const ansatzEditorUrl = `/editor?model=${encodeURIComponent(sim.metadata?.name)}`;
-    assert.strictEqual(ansatzEditorUrl, "/editor?model=Modelica.Electrical.Analog.Examples.ChuaCircuit");
+    const modelScriptEditorUrl = `/editor?model=${encodeURIComponent(sim.metadata?.name)}`;
+    assert.strictEqual(modelScriptEditorUrl, "/editor?model=Modelica.Electrical.Analog.Examples.ChuaCircuit");
   });
 
   it("counts multiple likes on the same post as 1 unread notification when grouped", async () => {

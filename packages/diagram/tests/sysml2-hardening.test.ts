@@ -1,0 +1,158 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { buildPolyglotDiagram } from "../src/polyglot-diagram-builder.js";
+import { evaluateModelScriptPortCompatibility } from "../src/port-compatibility.js";
+
+describe("SysML v2 Diagram Hardening (Ports, Conjugation & Views)", () => {
+  it("allows symmetric undirected SysML v2 ports and enforces conjugation on directed or conjugated ports", () => {
+    // Undirected symmetric port def Flange (no direction, neither side conjugated) -> allowed
+    const undirected = evaluateModelScriptPortCompatibility(
+      { nodeId: "a", portId: "flange", connectorType: "Flange", isConjugated: false },
+      { nodeId: "b", portId: "flange", connectorType: "Flange", isConjugated: false },
+      { languageId: "sysml2" },
+    );
+    assert.strictEqual(undirected.compatible, true);
+
+    // Complementary Port <-> ~Port -> allowed
+    const complementary = evaluateModelScriptPortCompatibility(
+      { nodeId: "a", portId: "pwr", connectorType: "PowerPort", isConjugated: false },
+      { nodeId: "b", portId: "pwr", connectorType: "PowerPort", isConjugated: true },
+      { languageId: "sysml2" },
+    );
+    assert.strictEqual(complementary.compatible, true);
+
+    // Incompatible ~Port <-> ~Port -> rejected
+    const bothConj = evaluateModelScriptPortCompatibility(
+      { nodeId: "a", portId: "pwr", connectorType: "PowerPort", isConjugated: true },
+      { nodeId: "b", portId: "pwr", connectorType: "PowerPort", isConjugated: true },
+      { languageId: "sysml2" },
+    );
+    assert.strictEqual(bothConj.compatible, false);
+    assert.strictEqual(bothConj.rule, "sysml2-conjugation-mismatch");
+
+    // Incompatible directed Port <-> Port -> rejected
+    const bothDirected = evaluateModelScriptPortCompatibility(
+      { nodeId: "a", portId: "pwr", connectorType: "PowerPort", direction: "out", isConjugated: false },
+      { nodeId: "b", portId: "pwr", connectorType: "PowerPort", direction: "out", isConjugated: false },
+      { languageId: "sysml2" },
+    );
+    assert.strictEqual(bothDirected.compatible, false);
+    assert.strictEqual(bothDirected.rule, "sysml2-conjugation-mismatch");
+  });
+
+  it("detects isConjugated on PortUsage from ConjugatedPortTyping child symbols", () => {
+    const fakeIndex = {
+      symbols: new Map([
+        ["pdef", { id: "pdef", ruleName: "PartDefinition", name: "Motor", parentId: null, metadata: {} }],
+        ["port1", { id: "port1", ruleName: "PortUsage", name: "pwrIn", parentId: "pdef", metadata: {} }],
+        [
+          "typing1",
+          { id: "typing1", ruleName: "ConjugatedPortTyping", name: "PowerPort", parentId: "port1", metadata: {} },
+        ],
+        ["port2", { id: "port2", ruleName: "PortUsage", name: "pwrOut", parentId: "pdef", metadata: {} }],
+        [
+          "typing2",
+          { id: "typing2", ruleName: "OwnedFeatureTyping", name: "PowerPort", parentId: "port2", metadata: {} },
+        ],
+      ]),
+      childrenOf: new Map([
+        ["pdef", ["port1", "port2"]],
+        ["port1", ["typing1"]],
+        ["port2", ["typing2"]],
+      ]),
+    };
+
+    const gfxConfig: any = {
+      PartDefinition: { role: "node", node: { shape: "rect", size: { width: 140, height: 80 } } },
+      PortUsage: { role: "port" },
+    };
+
+    const data = buildPolyglotDiagram(fakeIndex as any, gfxConfig, "file:///test.sysml", undefined, "All");
+    const motorNode = data.nodes.find((n) => n.id === "n_pdef");
+    assert.ok(motorNode);
+    const pIn = motorNode.ports?.items?.find((p) => p.id === "pwrIn");
+    const pOut = motorNode.ports?.items?.find((p) => p.id === "pwrOut");
+    assert.ok(pIn);
+    assert.ok(pOut);
+    assert.strictEqual(pIn.isConjugated, true);
+    assert.strictEqual(pOut.isConjugated, false);
+  });
+
+  it("renders FlowUsage in Sequence view and resolves endpoints via Strategy 0.5", () => {
+    const fakeIndex = {
+      symbols: new Map([
+        ["pkg", { id: "pkg", ruleName: "Package", name: "SeqPkg", parentId: null, metadata: {} }],
+        ["p1", { id: "p1", ruleName: "PartUsage", name: "client", parentId: "pkg", metadata: {} }],
+        ["p2", { id: "p2", ruleName: "PartUsage", name: "server", parentId: "pkg", metadata: {} }],
+        ["f1", { id: "f1", ruleName: "FlowUsage", name: "request", parentId: "pkg", metadata: {} }],
+        ["fe1", { id: "fe1", ruleName: "FlowEndMember", name: "client", parentId: "f1", metadata: {} }],
+        ["fe2", { id: "fe2", ruleName: "FlowEndMember", name: "server", parentId: "f1", metadata: {} }],
+      ]),
+      childrenOf: new Map([
+        ["pkg", ["p1", "p2", "f1"]],
+        ["f1", ["fe1", "fe2"]],
+      ]),
+    };
+
+    const gfxConfig: any = {
+      Package: { role: "group", node: { shape: "rect", size: { width: 200, height: 100 } } },
+      PartUsage: { role: "node", node: { shape: "rect", size: { width: 120, height: 60 } } },
+      FlowUsage: { role: "edge", edge: { attrs: { line: { stroke: "#01579b" } } } },
+    };
+
+    const data = buildPolyglotDiagram(fakeIndex as any, gfxConfig, "file:///seq.sysml", undefined, "Sequence");
+    const flowEdge = data.edges.find((e) => e.id.includes("f1"));
+    assert.ok(flowEdge, "FlowUsage should produce an edge in Sequence view");
+    assert.strictEqual(flowEdge.source, "n_p1");
+    assert.strictEqual(flowEdge.target, "n_p2");
+  });
+
+  it("renders RequirementVerificationUsage and verification/part targets in Requirement view", () => {
+    const fakeIndex = {
+      symbols: new Map([
+        ["pkg", { id: "pkg", ruleName: "Package", name: "ReqPkg", parentId: null, metadata: {} }],
+        ["req1", { id: "req1", ruleName: "RequirementUsage", name: "MassReq", parentId: "pkg", metadata: {} }],
+        [
+          "vcase",
+          { id: "vcase", ruleName: "VerificationCaseDefinition", name: "WeighTest", parentId: "pkg", metadata: {} },
+        ],
+        [
+          "ver1",
+          { id: "ver1", ruleName: "RequirementVerificationUsage", name: "MassReq", parentId: "vcase", metadata: {} },
+        ],
+        [
+          "verRef",
+          { id: "verRef", ruleName: "OwnedReferenceSubsetting", name: "WeighTest", parentId: "ver1", metadata: {} },
+        ],
+      ]),
+      childrenOf: new Map([
+        ["pkg", ["req1", "vcase"]],
+        ["vcase", ["ver1"]],
+        ["ver1", ["verRef"]],
+      ]),
+    };
+
+    const gfxConfig: any = {
+      Package: { role: "group", node: { shape: "rect", size: { width: 200, height: 100 } } },
+      RequirementUsage: { role: "node", node: { shape: "rect", size: { width: 140, height: 60 } } },
+      VerificationCaseDefinition: { role: "node", node: { shape: "rect", size: { width: 140, height: 60 } } },
+      RequirementVerificationUsage: { role: "edge", edge: { attrs: { line: { stroke: "#3f51b5" } } } },
+    };
+
+    const data = buildPolyglotDiagram(fakeIndex as any, gfxConfig, "file:///req.sysml", undefined, "Requirement");
+    assert.ok(
+      data.nodes.some((n) => n.id === "n_req1"),
+      "RequirementUsage node should be present",
+    );
+    assert.ok(
+      data.nodes.some((n) => n.id === "n_vcase"),
+      "VerificationCaseDefinition node should be present",
+    );
+    const verEdge = data.edges.find((e) => e.id.includes("ver1"));
+    assert.ok(verEdge, "RequirementVerificationUsage edge should connect verification case to requirement");
+    assert.strictEqual(verEdge.source, "n_vcase");
+    assert.strictEqual(verEdge.target, "n_req1");
+  });
+});

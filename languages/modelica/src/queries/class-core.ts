@@ -3,7 +3,7 @@
  * Modelica Class Definition Core Salsa Queries (`class_definition` / `ClassDefinition`).
  */
 
-import type { Verification3DOverlayPayload } from "@modelscript/cad";
+import type { CounterexampleWitnessState, SpatialPinDiagnostic, Verification3DOverlayPayload } from "@modelscript/cad";
 import {
   isMemberLikeSymbol,
   isPortDefinitionSymbol,
@@ -14,7 +14,10 @@ import {
   type SymbolId,
 } from "@modelscript/runtime";
 import { Cst, type SyntaxNode } from "../../src-gen/bindings.js";
+import { runModelicaFastStaticLints, runModelicaFormalLints } from "../analysis/static-formal-checks.js";
 import { AnnotationEvaluator, evaluateDiagramWasm, evaluateIconWasm } from "../diagram/annotation-evaluator.js";
+import { ModelicaAlgorithmAnalyzer } from "../formal/modelica-analyzer.js";
+import { findCstNodesByType, ModelicaCFGLowerer, type CfgCstNodeLike } from "../formal/modelica-cfg-lowerer.js";
 import { isBroken, type ModelicaModArgs } from "../modifications.js";
 import type { OperatorOverload, OperatorOverloadParam } from "../types.js";
 import { collapseSpaceTokens } from "../workspace-hooks.js";
@@ -88,19 +91,224 @@ export const classCoreQueries: ModelicaQueryHooks = {
   /** Evaluates or derives the memoized 3D formal verification overlay payload for this class definition. */
   verification3DOverlay: (db: QueryDB, self: SymbolEntry): Verification3DOverlayPayload => {
     const cst = db.cstNode(self.id) as SyntaxNode | null;
-    const minClearance = findAnnotationClearanceMin(cst) ?? 10.0;
+    const dbText = (db as QueryDBWithCstText).cstText?.(self.startOffset, self.endOffset, self) ?? null;
+    const classSource = (cst?.text && cst.text.length > 0 ? cst.text : dbText) ?? "";
+    let minClearance = findAnnotationClearanceMin(cst);
+    if (minClearance === null && classSource) {
+      const clrM = /\b(?:__modelscript_clearance|clearance)\s*\(\s*min\s*=\s*([-+]?\d+(?:\.\d+)?)\s*\)/i.exec(
+        classSource,
+      );
+      if (clrM) {
+        const parsedClr = parseFloat(clrM[1]!);
+        if (Number.isFinite(parsedClr)) minClearance = parsedClr;
+      }
+    }
+
+    if (!cst && !classSource) {
+      return {
+        version: 1,
+        isCertifiedSafe: false,
+        verdict: "unknown",
+        summary: `Formal verification unknown for class '${self.name}': AST/source unavailable`,
+        worstMargin: 0,
+        flowpipes: {},
+        clearanceHistory: [],
+        barrierShells: [],
+        counterexamples: [],
+        spatialPins: [],
+      };
+    }
+
+    const hasSyntaxError = Boolean(
+      cst &&
+      ((typeof (cst as unknown as { hasError?: boolean | (() => boolean) }).hasError === "function"
+        ? (cst as unknown as { hasError: () => boolean }).hasError()
+        : (cst as unknown as { hasError?: boolean }).hasError) ||
+        cst.type === "ERROR"),
+    );
+
+    const counterexamples: CounterexampleWitnessState[] = [];
+    const spatialPins: SpatialPinDiagnostic[] = [];
+    let worstMargin = minClearance !== null ? minClearance : Infinity;
+    let hasViolations = false;
+    let hasUnknowns = hasSyntaxError;
+
+    if (hasSyntaxError) {
+      spatialPins.push({
+        id: `pin_syntax_${self.name}`,
+        position: [0, 0, 0],
+        label: `Syntax error in '${self.name}'`,
+        severity: "warning",
+        contractId: `syntax_${self.name}`,
+        clauseSummary: "Class contains syntax errors; formal verification incomplete",
+      });
+    }
+
+    // 1. Fast static (M7801-M7804) & Tier 2 formal lints (M7805-M7808)
+    const cstArg = cst as unknown as CfgCstNodeLike | null;
+    const formalChecks = classSource
+      ? [
+          ...runModelicaFastStaticLints(classSource, cstArg),
+          ...runModelicaFormalLints(classSource, { cstRoot: cstArg }),
+        ]
+      : [];
+
+    for (let i = 0; i < formalChecks.length; i++) {
+      const diag = formalChecks[i]!;
+      const isFormalBreach =
+        diag.severity === "error" ||
+        diag.code === 7805 ||
+        diag.code === 7806 ||
+        diag.code === 7807 ||
+        diag.code === 7808;
+      if (isFormalBreach) hasViolations = true;
+      else hasUnknowns = true;
+
+      spatialPins.push({
+        id: `pin_M${diag.code}_${i}`,
+        position: [0, 0, 0],
+        label: `[M${diag.code}] ${diag.rule}`,
+        severity: isFormalBreach ? "error" : "warning",
+        contractId: `M${diag.code}_${diag.rule}`,
+        clauseSummary: diag.message,
+      });
+
+      if (isFormalBreach) {
+        let breachVal = -1.0;
+        const hjiM = /\+\/-(\d+(?:\.\d+)?)\s+exceeds\s+limit\s+\[([^,]+),\s*([^\]]+)\]/.exec(diag.message);
+        if (hjiM) {
+          const rad = parseFloat(hjiM[1]!);
+          const loLim = parseFloat(hjiM[2]!);
+          const hiLim = parseFloat(hjiM[3]!);
+          const hiMargin = Number.isFinite(hiLim) ? hiLim - rad : Infinity;
+          const loMargin = Number.isFinite(loLim) ? -rad - loLim : Infinity;
+          const m = Math.min(hiMargin, loMargin);
+          if (Number.isFinite(m) && m < 0) breachVal = m;
+        }
+        counterexamples.push({
+          time: 0,
+          contractId: `M${diag.code}_${i}`,
+          metricName: diag.rule,
+          threshold: 0,
+          actualValue: breachVal,
+          operator: ">=",
+          focusPoint: [0, 0, 0],
+        });
+        worstMargin = Math.min(worstMargin, breachVal);
+      }
+    }
+
+    // 2. Algorithmic Abstract Interpretation (ModelicaAlgorithmAnalyzer) on algorithm sections
+    const algSections = cst ? findCstNodesByType(cstArg, "algorithm_section") : [];
+    const eqSections = cst ? findCstNodesByType(cstArg, "equation_section") : [];
+    let hasAnalyzableBody = algSections.length > 0 || eqSections.length > 0 || minClearance !== null;
+
+    if (algSections.length > 0 && cstArg) {
+      const vars = ModelicaAlgorithmAnalyzer.extractVariablesFromClassCst(cstArg);
+      const stmts = algSections.flatMap((alg) => ModelicaCFGLowerer.extractStatementsFromCst(alg, alg.startIndex ?? 0));
+      if (stmts.length > 0) {
+        const proof = ModelicaAlgorithmAnalyzer.analyze(stmts, vars, { functionName: self.name });
+        for (let i = 0; i < proof.definiteBugs.length; i++) {
+          const bug = proof.definiteBugs[i]!;
+          hasViolations = true;
+          worstMargin = Math.min(worstMargin, -1.0);
+          spatialPins.push({
+            id: `pin_rte_def_${i}`,
+            position: [0, 0, 0],
+            label: `RTE Defect (${bug.category})`,
+            severity: "error",
+            contractId: `rte_${bug.category}`,
+            clauseSummary: bug.description,
+          });
+          counterexamples.push({
+            time: 0,
+            contractId: `rte_${bug.category}_${i}`,
+            metricName: bug.category,
+            threshold: 0,
+            actualValue: -1,
+            operator: ">=",
+            focusPoint: [0, 0, 0],
+          });
+        }
+        for (let i = 0; i < proof.potentialBugs.length; i++) {
+          const bug = proof.potentialBugs[i]!;
+          hasUnknowns = true;
+          spatialPins.push({
+            id: `pin_rte_pot_${i}`,
+            position: [0, 0, 0],
+            label: `Unproven RTE (${bug.category})`,
+            severity: "warning",
+            contractId: `rte_${bug.category}`,
+            clauseSummary: bug.description,
+          });
+        }
+      }
+    }
+
+    // 3. Evaluate component min/max/binding/start safety margins
+    for (const child of db.childrenOf(self.id)) {
+      if (child.kind !== "Component") continue;
+      const ccst = db.cstNode(child.id) as SyntaxNode | null;
+      const ctext = ccst?.text ?? "";
+      if (!ctext) continue;
+      const minM = /\bmin\s*=\s*([-+]?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?)/.exec(ctext);
+      const maxM = /\bmax\s*=\s*([-+]?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?)/.exec(ctext);
+      if (!minM && !maxM) continue;
+      hasAnalyzableBody = true;
+      const minVal = minM ? parseFloat(minM[1]!) : -Infinity;
+      const maxVal = maxM ? parseFloat(maxM[1]!) : Infinity;
+      if (minVal > maxVal) {
+        hasViolations = true;
+        worstMargin = Math.min(worstMargin, maxVal - minVal);
+      }
+      const startM = /\bstart\s*=\s*([-+]?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?)/.exec(ctext);
+      const eqBind = /\)\s*=\s*([-+]?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?)/.exec(ctext);
+      const val = eqBind ? parseFloat(eqBind[1]!) : startM ? parseFloat(startM[1]!) : undefined;
+      if (val !== undefined && Number.isFinite(val)) {
+        if (Number.isFinite(minVal)) worstMargin = Math.min(worstMargin, val - minVal);
+        if (Number.isFinite(maxVal)) worstMargin = Math.min(worstMargin, maxVal - val);
+        if (val < minVal || val > maxVal) hasViolations = true;
+      }
+    }
+
+    if (minClearance !== null && minClearance <= 0) {
+      hasViolations = true;
+    }
+
+    const prefix = String(
+      getSymbolMeta(self)?.["classPrefixes"] ?? getSymbolMeta(self)?.["classKind"] ?? "",
+    ).toLowerCase();
+    const isPartial = prefix.includes("partial");
+    if (!hasViolations && (isPartial || !hasAnalyzableBody)) {
+      hasUnknowns = true;
+    }
+
+    const verdict: Verification3DOverlayPayload["verdict"] = hasViolations
+      ? "violated"
+      : hasUnknowns
+        ? "unknown"
+        : "passed";
+    const isCertifiedSafe = verdict === "passed";
+    const resolvedMargin = Number.isFinite(worstMargin) ? worstMargin : isCertifiedSafe ? 0 : -1.0;
+
+    const summary =
+      verdict === "passed"
+        ? `Formal verification passed for class '${self.name}' (margin=${resolvedMargin.toFixed(2)})`
+        : verdict === "violated"
+          ? `Formal verification violated for class '${self.name}' (${spatialPins.length} issue(s), worstMargin=${resolvedMargin.toFixed(2)})`
+          : `Formal verification incomplete/unknown for class '${self.name}'`;
 
     return {
       version: 1,
-      isCertifiedSafe: true,
-      verdict: "passed",
-      summary: `Formal verification certified for class '${self.name}'`,
-      worstMargin: minClearance,
+      isCertifiedSafe,
+      verdict,
+      summary,
+      worstMargin: resolvedMargin,
       flowpipes: {},
       clearanceHistory: [],
       barrierShells: [],
-      counterexamples: [],
-      spatialPins: [],
+      counterexamples,
+      spatialPins,
     };
   },
 

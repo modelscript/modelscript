@@ -123,11 +123,42 @@ copyIfChanged(
   path.join(repoRoot, "packages/lsp/dist/browser/browserServerMain.js"),
   path.join(outDir, "browserServerMain.js"),
 );
+copyIfChanged(path.join(repoRoot, "packages/lsp/dist/browser/simWorker.js"), path.join(outDir, "simWorker.js"));
 copyIfChanged(path.join(repoRoot, "packages/runtime/build/release.wasm"), path.join(outDir, "release.wasm"));
 copyIfChanged(
   path.join(repoRoot, "node_modules/occt-import-js/dist/occt-import-js.wasm"),
   path.join(outDir, "occt-import-js.wasm"),
 );
+copyIfChanged(
+  path.join(repoRoot, "node_modules/sql.js/dist/sql-wasm-browser.wasm"),
+  path.join(outDir, "sql-wasm-browser.wasm"),
+);
+copyIfChanged(path.join(repoRoot, "packages/lsp/dist/msl-icons.json.gz"), path.join(outDir, "msl-icons.json.gz"));
+copyIfChanged(path.join(repoRoot, "packages/dsl/src/xml/parser.wasm"), path.join(outDir, "xml.wasm"));
+
+// Stage ESM LSP server + chunks so worker `{ type: "module" }` loads on first try
+const lspEsmRoot = path.join(repoRoot, "packages/lsp/dist/esm");
+if (fs.existsSync(lspEsmRoot)) {
+  const walkEsm = (dir: string, rel: string) => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      const nextRel = rel ? path.join(rel, entry.name) : entry.name;
+      if (entry.isDirectory()) {
+        walkEsm(full, nextRel);
+      } else if (entry.name.endsWith(".js") && !entry.name.endsWith(".map")) {
+        copyIfChanged(full, path.join(outDir, "esm", nextRel));
+      }
+    }
+  };
+  walkEsm(lspEsmRoot, "");
+}
+
+// Stage SUNDIALS CVODE WASM solver assets for in-browser simulation
+const lspWasmDir = stageToDist
+  ? path.join(docsRoot, "docs", ".vitepress", "dist", "lsp", "wasm")
+  : path.join(publicLspDir, "wasm");
+copyIfChanged(path.join(repoRoot, "packages/simulate/src/wasm/sundials.js"), path.join(lspWasmDir, "sundials.js"));
+copyIfChanged(path.join(repoRoot, "packages/simulate/src/wasm/sundials.wasm"), path.join(lspWasmDir, "sundials.wasm"));
 
 const languagesRoot = path.join(repoRoot, "languages");
 const manifest: { id: string; extensions: string[]; wasm: string }[] = [];

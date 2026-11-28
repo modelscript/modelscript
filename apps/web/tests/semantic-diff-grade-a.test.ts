@@ -216,7 +216,7 @@ end ComplexActuatorSystem;
   });
 
   it("8. Verifies One-Click Simplex Parameter Reconciliation updates file buffer and supports Diagram Workbench launcher", () => {
-    const studioPath = path.resolve(import.meta.dirname, "../src/components/diff/AnsatzSemanticDiffStudio.tsx");
+    const studioPath = path.resolve(import.meta.dirname, "../src/components/diff/ModelScriptSemanticDiffStudio.tsx");
     const ecoPath = path.resolve(import.meta.dirname, "../src/pages/space/SpaceChangeControlTab.tsx");
 
     const studioSrc = fs.readFileSync(studioPath, "utf-8");
@@ -224,7 +224,7 @@ end ComplexActuatorSystem;
 
     assert.ok(
       studioSrc.includes("onOpenDiagramWorkbench"),
-      "AnsatzSemanticDiffStudio must declare onOpenDiagramWorkbench prop",
+      "ModelScriptSemanticDiffStudio must declare onOpenDiagramWorkbench prop",
     );
     assert.ok(studioSrc.includes("⚡ Diagram Workbench"), "Lens 3 must render Diagram Workbench launcher button");
     assert.ok(

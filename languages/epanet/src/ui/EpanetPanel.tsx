@@ -137,10 +137,10 @@ export const EpanetPanel: React.FC<LanguagePanelProps> = ({
                 Export SVG
               </PanelButton>
             )}
-            {mode === "artifact" && host.openInAnsatzEditor && code && (
+            {mode === "artifact" && host.openInModelScriptEditor && code && (
               <PanelButton
                 variant="primary"
-                onClick={() => host.openInAnsatzEditor?.(code, dialect || "epanet", title)}
+                onClick={() => host.openInModelScriptEditor?.(code, dialect || "epanet", title)}
               >
                 Open in Editor
               </PanelButton>

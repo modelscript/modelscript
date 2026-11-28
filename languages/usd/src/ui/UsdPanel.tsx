@@ -112,8 +112,11 @@ export const UsdPanel: React.FC<LanguagePanelProps> = ({
         subtitle="OpenUSD / UsdPhysics"
         badge={computed.error ? { label: "Parse Error", tone: "danger" } : { label: "OpenUSD", tone: "info" }}
         actions={
-          mode === "artifact" && host.openInAnsatzEditor && code ? (
-            <PanelButton variant="primary" onClick={() => host.openInAnsatzEditor?.(code, dialect || "usd", title)}>
+          mode === "artifact" && host.openInModelScriptEditor && code ? (
+            <PanelButton
+              variant="primary"
+              onClick={() => host.openInModelScriptEditor?.(code, dialect || "usd", title)}
+            >
               Open in Editor
             </PanelButton>
           ) : undefined

@@ -56,6 +56,7 @@ export interface BusRecord {
   span?: SourceSpan | undefined;
   fieldSpans?: SourceSpan[] | undefined;
   position?: { x: number; y: number } | undefined;
+  orientation?: 0 | 90 | undefined;
 }
 
 /**
@@ -283,6 +284,7 @@ export interface SwitchedShuntRecord {
   b7?: number | undefined;
   n8?: number | undefined;
   b8?: number | undefined;
+  position?: { x: number; y: number } | undefined;
   span?: SourceSpan | undefined;
 }
 
@@ -290,30 +292,13 @@ export interface SwitchedShuntRecord {
  * Standard PSS/E Dynamic Model Categories in `.dyr` files.
  */
 export type PsseDyrCategory =
-  | "generator"
-  | "exciter"
-  | "governor"
-  | "stabilizer"
-  | "load"
-  | "facts"
-  | "hvdc"
-  | "relay"
-  | "user";
+  "generator" | "exciter" | "governor" | "stabilizer" | "load" | "facts" | "hvdc" | "relay" | "user";
 
 /**
  * Record header shape in PSS/E `.dyr` files before `ICON` / `CON` parameters.
  */
 export type DyrHeaderKind =
-  | "machine"
-  | "bus"
-  | "load"
-  | "subsystem"
-  | "branch"
-  | "xfmr2w"
-  | "dc2t"
-  | "vscdc"
-  | "facts"
-  | "usrmdl";
+  "machine" | "bus" | "load" | "subsystem" | "branch" | "xfmr2w" | "dc2t" | "vscdc" | "facts" | "usrmdl";
 
 /**
  * Parsed PSS/E `.dyr` Dynamic Model Record.

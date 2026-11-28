@@ -104,6 +104,7 @@ export interface StdlibLoaderHost {
   setLazyLoadParsers(val: boolean): void;
   isUseLocalMsl(): boolean;
   setUseLocalMsl(val: boolean): void;
+  isDisableRemoteLookups?(): boolean;
   getValidationServiceRef(): ValidationServiceRefLike | null;
   setValidationServiceRef(ref: ValidationServiceRefLike | null): void;
   getProjectDependenciesRef(): { name: string; version: string }[];
@@ -321,6 +322,7 @@ export async function loadSingleWasmEntryImpl(host: StdlibLoaderHost, entry: Was
 }
 
 export async function ensureStdlibForLanguageImpl(host: StdlibLoaderHost, langId: string): Promise<void> {
+  if (host.isDisableRemoteLookups?.()) return;
   const norm = langId.toLowerCase();
   if (norm === "pscad" || norm === "pscx" || norm === "pslx") {
     if (mountedLibraryMetadata.has("MASTER")) return;
@@ -851,9 +853,11 @@ export async function initWasmParsersImpl(
         }
       }
       const stdlibPromises: Promise<void>[] = [];
-      for (const langId of initialTargets) {
-        if (langId === "modelica" || langId === "modelscript" || langId === "sysml2" || langId === "pscad") {
-          stdlibPromises.push(ensureStdlibForLanguageImpl(host, langId));
+      if (!host.isDisableRemoteLookups?.()) {
+        for (const langId of initialTargets) {
+          if (langId === "modelica" || langId === "modelscript" || langId === "sysml2" || langId === "pscad") {
+            stdlibPromises.push(ensureStdlibForLanguageImpl(host, langId));
+          }
         }
       }
       for (const dep of customDeps) {

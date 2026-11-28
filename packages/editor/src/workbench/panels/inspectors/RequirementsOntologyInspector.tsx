@@ -335,6 +335,9 @@ export const RequirementsOntologyInspector: React.FC<RequirementsOntologyInspect
         };
       });
       latestSeasonalVerificationMatrix = matrix;
+      (
+        globalThis as { __MODELSCRIPT_LATEST_SEASONAL_VERIFICATION__?: SeasonalVerificationMatrix | null }
+      ).__MODELSCRIPT_LATEST_SEASONAL_VERIFICATION__ = matrix;
       setSweepMatrix(matrix);
     } catch (err) {
       setSweepError(err instanceof Error ? err.message : String(err));

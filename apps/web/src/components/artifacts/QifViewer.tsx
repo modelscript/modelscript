@@ -537,7 +537,7 @@ const QifViewerInner: React.FC<QifViewerProps & { parsedDoc?: QifDocument }> = (
     URL.revokeObjectURL(url);
   };
 
-  const handleOpenInAnsatzEditor = () => {
+  const handleOpenInModelScriptEditor = () => {
     const targetUrl = buildEditorUrlForArtifact({
       artifactId: typeof artifactId === "number" ? artifactId : Number(viewConfig?.artifactId) || undefined,
       viewType: "qif",
@@ -757,7 +757,7 @@ const QifViewerInner: React.FC<QifViewerProps & { parsedDoc?: QifDocument }> = (
                   size="small"
                   variant="primary"
                   leadingVisual={DraftingTriangleIcon}
-                  onClick={handleOpenInAnsatzEditor}
+                  onClick={handleOpenInModelScriptEditor}
                 >
                   Open in Ansatz
                 </Button>

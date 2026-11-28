@@ -187,7 +187,7 @@ export function runFrequencyScan(
       const i2 = busIdxMap.get(brExt.toBus ?? brExt.to ?? "") ?? -1;
 
       const r = brExt.rOhm ?? brExt.resistanceOhm ?? 0.1;
-      const l = brExt.lHenry ?? brExt.inductanceH ?? 0.02;
+      const l = brExt.lHenry ?? brExt.inductanceH ?? 0.0;
       const c = brExt.cFarad ?? brExt.capacitanceF ?? 0.0;
 
       const zRe = r;
@@ -215,21 +215,30 @@ export function runFrequencyScan(
     // 3. Transformers (sequence-aware: Yg-D grounds primary Z0 and isolates secondary Z0)
     for (const tr of netlist.transformers ?? []) {
       const trExt = tr as unknown as {
-        fromBus: string;
-        toBus: string;
+        fromBus?: string;
+        toBus?: string;
+        primaryBus?: string;
+        secondaryBus?: string;
         primaryKv?: number;
         secondaryKv?: number;
+        mvaRating?: number;
+        ratedMva?: number;
         windingLossFraction?: number;
         leakageLHenry?: number;
         leakageReactancePu?: number;
         windingConnection?: "Yg-Yg" | "Yg-D" | "D-Yg" | "D-D";
       };
-      const i1 = busIdxMap.get(trExt.fromBus) ?? -1;
-      const i2 = busIdxMap.get(trExt.toBus) ?? -1;
-      const r = trExt.windingLossFraction ? trExt.windingLossFraction * 10.0 : 0.05;
+      const i1 = busIdxMap.get(trExt.fromBus ?? trExt.primaryBus ?? "") ?? -1;
+      const i2 = busIdxMap.get(trExt.toBus ?? trExt.secondaryBus ?? "") ?? -1;
+      const mvaRating = trExt.mvaRating ?? trExt.ratedMva ?? 100.0;
+      const zBase =
+        trExt.primaryKv && trExt.primaryKv > 0
+          ? (trExt.primaryKv * trExt.primaryKv) / Math.max(mvaRating, 1e-3)
+          : 100.0;
+      const r = trExt.windingLossFraction ? trExt.windingLossFraction * zBase : 0.05;
       const l = trExt.leakageLHenry
         ? trExt.leakageLHenry
-        : (trExt.leakageReactancePu ?? 0.1) * (100.0 / (2 * Math.PI * f0));
+        : (trExt.leakageReactancePu ?? 0.1) * (zBase / (2 * Math.PI * f0));
       const zRe = r;
       const zIm = omega * l;
       const zMag2 = zRe * zRe + zIm * zIm;

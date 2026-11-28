@@ -6,15 +6,33 @@ import {
   type CstTextDelta,
   type CstTextEdit,
 } from "@modelscript/dsl/unparser";
-import { planModelicaEditsOnSession } from "@modelscript/modelica/diagram/edits";
-import { planOpenDriveEditsOnSession } from "@modelscript/opendrive";
-import { planOwl2EditsOnSession } from "@modelscript/owl2";
-import { tryPlanPscadLocalEdits, type DiagramAction, type PscadForeignDropInfo } from "@modelscript/pscad";
-import { planPsseOptimisticEditsOnSession, planPsseStructuralEditsOnSession } from "@modelscript/psse";
-import { planSimulinkXmlEditsOnSession } from "@modelscript/simulink";
-import { planSpiceEditsOnSession } from "@modelscript/spice";
-import { applySspDiagramEditsOnSession } from "@modelscript/ssp";
-import { planSysml2EditsOnSession } from "@modelscript/sysml2";
+import type { DiagramAction, PscadForeignDropInfo } from "@modelscript/pscad";
+
+type PlanModelicaFn = typeof import("@modelscript/modelica/diagram/edits").planModelicaEditsOnSession;
+type PlanOpenDriveFn = typeof import("@modelscript/opendrive").planOpenDriveEditsOnSession;
+type PlanOwl2Fn = typeof import("@modelscript/owl2").planOwl2EditsOnSession;
+type TryPlanPscadFn = typeof import("@modelscript/pscad").tryPlanPscadLocalEdits;
+type PlanPsseOptFn = typeof import("@modelscript/psse").planPsseOptimisticEditsOnSession;
+type PlanPsseStructFn = typeof import("@modelscript/psse").planPsseStructuralEditsOnSession;
+type PlanSimulinkFn = typeof import("@modelscript/simulink").planSimulinkXmlEditsOnSession;
+type PlanSpiceFn = typeof import("@modelscript/spice").planSpiceEditsOnSession;
+type ApplySspFn = typeof import("@modelscript/ssp").applySspDiagramEditsOnSession;
+type PlanSysml2Fn = typeof import("@modelscript/sysml2").planSysml2EditsOnSession;
+
+interface LanguagePlannerRegistry {
+  modelica?: PlanModelicaFn;
+  opendrive?: PlanOpenDriveFn;
+  owl2?: PlanOwl2Fn;
+  pscad?: TryPlanPscadFn;
+  psse?: { opt: PlanPsseOptFn; struct: PlanPsseStructFn };
+  simulink?: PlanSimulinkFn;
+  spice?: PlanSpiceFn;
+  ssp?: ApplySspFn;
+  sysml2?: PlanSysml2Fn;
+}
+
+const loadedPlanners: LanguagePlannerRegistry = {};
+const loadingPlanners = new Map<string, Promise<void>>();
 
 export type CstEditWorkerRequest =
   | {
@@ -121,6 +139,82 @@ export class CstEditWorkerCore {
     return this.sessions.get(uri)?.session;
   }
 
+  /** Lazily loads only the requested language's CST edit planner module. */
+  public async ensureLanguageLoaded(langId: string): Promise<void> {
+    const lang = langId.toLowerCase();
+    if (!isCstEditWorkerSupported(lang)) return;
+    if (
+      (lang === "modelica" && loadedPlanners.modelica) ||
+      (lang === "opendrive" && loadedPlanners.opendrive) ||
+      (lang === "owl2" && loadedPlanners.owl2) ||
+      (lang === "pscad" && loadedPlanners.pscad) ||
+      (lang === "psse" && loadedPlanners.psse) ||
+      (lang === "simulink" && loadedPlanners.simulink) ||
+      (lang === "spice" && loadedPlanners.spice) ||
+      (lang === "ssp" && loadedPlanners.ssp) ||
+      (lang === "sysml2" && loadedPlanners.sysml2)
+    ) {
+      return;
+    }
+    const existing = loadingPlanners.get(lang);
+    if (existing) {
+      await existing;
+      return;
+    }
+    const promise = (async () => {
+      switch (lang) {
+        case "modelica":
+          loadedPlanners.modelica = (await import("@modelscript/modelica/diagram/edits")).planModelicaEditsOnSession;
+          break;
+        case "opendrive":
+          loadedPlanners.opendrive = (await import("@modelscript/opendrive")).planOpenDriveEditsOnSession;
+          break;
+        case "owl2":
+          loadedPlanners.owl2 = (await import("@modelscript/owl2")).planOwl2EditsOnSession;
+          break;
+        case "pscad":
+          loadedPlanners.pscad = (await import("@modelscript/pscad")).tryPlanPscadLocalEdits;
+          break;
+        case "psse": {
+          const m = await import("@modelscript/psse");
+          loadedPlanners.psse = {
+            opt: m.planPsseOptimisticEditsOnSession,
+            struct: m.planPsseStructuralEditsOnSession,
+          };
+          break;
+        }
+        case "simulink":
+          loadedPlanners.simulink = (await import("@modelscript/simulink")).planSimulinkXmlEditsOnSession;
+          break;
+        case "spice":
+          loadedPlanners.spice = (await import("@modelscript/spice")).planSpiceEditsOnSession;
+          break;
+        case "ssp":
+          loadedPlanners.ssp = (await import("@modelscript/ssp")).applySspDiagramEditsOnSession;
+          break;
+        case "sysml2":
+          loadedPlanners.sysml2 = (await import("@modelscript/sysml2")).planSysml2EditsOnSession;
+          break;
+      }
+    })();
+    loadingPlanners.set(lang, promise);
+    try {
+      await promise;
+    } catch (err) {
+      loadingPlanners.delete(lang);
+      throw err;
+    }
+  }
+
+  /** Handles a worker request asynchronously, ensuring the target language planner is loaded first. */
+  public async handleMessageAsync(msg: CstEditWorkerRequest): Promise<CstEditWorkerResponse | null> {
+    if (msg.type === "applyActions") {
+      await this.ensureLanguageLoaded(msg.langId).catch(() => {});
+      return this.handleMessage(msg);
+    }
+    return this.handleMessage(msg);
+  }
+
   public handleMessage(msg: CstEditWorkerRequest): CstEditWorkerResponse | null {
     switch (msg.type) {
       case "open": {
@@ -197,7 +291,19 @@ export class CstEditWorkerCore {
         }
 
         if (lang === "modelica") {
-          const planned = planModelicaEditsOnSession(entry.session, msg.actions as never, msg.className);
+          const planModelica = loadedPlanners.modelica;
+          if (!planModelica) {
+            return {
+              type: "applyActionsResult",
+              id: msg.id,
+              uri: msg.uri,
+              version: msg.version,
+              handled: false,
+              edits: [],
+              renderHint: "none",
+            };
+          }
+          const planned = planModelica(entry.session, msg.actions as never, msg.className);
           if (!planned || planned.edits.length === 0) {
             return {
               type: "applyActionsResult",
@@ -221,11 +327,29 @@ export class CstEditWorkerCore {
         }
 
         if (lang === "sysml2") {
-          const hasSidecarOnly = msg.actions.some(
-            (a) => a.type === "move" || a.type === "resize" || a.type === "moveEdge",
-          );
-          if (hasSidecarOnly) {
-            // SysML2 diagram layout positions live in the `.layout` sidecar managed by LSP
+          const needsSidecarSync = msg.actions.some((a) => {
+            if (
+              a.type === "move" ||
+              a.type === "resize" ||
+              a.type === "moveEdge" ||
+              a.type === "deleteComponents" ||
+              a.type === "updateName"
+            ) {
+              return true;
+            }
+            if (a.type === "addComponent") {
+              const act = a as { x?: unknown; y?: unknown };
+              return (
+                typeof act.x === "number" &&
+                Number.isFinite(act.x) &&
+                typeof act.y === "number" &&
+                Number.isFinite(act.y)
+              );
+            }
+            return false;
+          });
+          if (needsSidecarSync) {
+            // SysML2 diagram layout positions & keys live in the `.sysml.layout` sidecar managed by LSP
             return {
               type: "applyActionsResult",
               id: msg.id,
@@ -236,7 +360,19 @@ export class CstEditWorkerCore {
               renderHint: "none",
             };
           }
-          const planned = planSysml2EditsOnSession(entry.session, msg.actions as never);
+          const planSysml2 = loadedPlanners.sysml2;
+          if (!planSysml2) {
+            return {
+              type: "applyActionsResult",
+              id: msg.id,
+              uri: msg.uri,
+              version: msg.version,
+              handled: false,
+              edits: [],
+              renderHint: "none",
+            };
+          }
+          const planned = planSysml2(entry.session, msg.actions as never, msg.className);
           return {
             type: "applyActionsResult",
             id: msg.id,
@@ -263,7 +399,19 @@ export class CstEditWorkerCore {
               renderHint: "none",
             };
           }
-          const planned = planOwl2EditsOnSession(entry.session, msg.actions as never);
+          const planOwl2 = loadedPlanners.owl2;
+          if (!planOwl2) {
+            return {
+              type: "applyActionsResult",
+              id: msg.id,
+              uri: msg.uri,
+              version: msg.version,
+              handled: false,
+              edits: [],
+              renderHint: "none",
+            };
+          }
+          const planned = planOwl2(entry.session, msg.actions as never);
           return {
             type: "applyActionsResult",
             id: msg.id,
@@ -297,7 +445,19 @@ export class CstEditWorkerCore {
               renderHint: "none",
             };
           }
-          const planned = planSimulinkXmlEditsOnSession(entry.session, msg.actions as never);
+          const planSimulink = loadedPlanners.simulink;
+          if (!planSimulink) {
+            return {
+              type: "applyActionsResult",
+              id: msg.id,
+              uri: msg.uri,
+              version: msg.version,
+              handled: false,
+              edits: [],
+              renderHint: "none",
+            };
+          }
+          const planned = planSimulink(entry.session, msg.actions as never);
           return {
             type: "applyActionsResult",
             id: msg.id,
@@ -310,7 +470,19 @@ export class CstEditWorkerCore {
         }
 
         if (lang === "opendrive") {
-          const planned = planOpenDriveEditsOnSession(entry.session, msg.actions as never);
+          const planOpenDrive = loadedPlanners.opendrive;
+          if (!planOpenDrive) {
+            return {
+              type: "applyActionsResult",
+              id: msg.id,
+              uri: msg.uri,
+              version: msg.version,
+              handled: false,
+              edits: [],
+              renderHint: "none",
+            };
+          }
+          const planned = planOpenDrive(entry.session, msg.actions as never);
           if (planned.spatialActions.length > 0 || planned.edits.length === 0) {
             return {
               type: "applyActionsResult",
@@ -346,7 +518,19 @@ export class CstEditWorkerCore {
               renderHint: "none",
             };
           }
-          const edits = applySspDiagramEditsOnSession(entry.session, msg.actions as never);
+          const applySsp = loadedPlanners.ssp;
+          if (!applySsp) {
+            return {
+              type: "applyActionsResult",
+              id: msg.id,
+              uri: msg.uri,
+              version: msg.version,
+              handled: false,
+              edits: [],
+              renderHint: "none",
+            };
+          }
+          const edits = applySsp(entry.session, msg.actions as never);
           const hasStructural = msg.actions.some(
             (a) =>
               a.type === "connect" ||
@@ -367,7 +551,19 @@ export class CstEditWorkerCore {
         }
 
         if (lang === "spice") {
-          const planned = planSpiceEditsOnSession(entry.session, msg.actions as never);
+          const planSpice = loadedPlanners.spice;
+          if (!planSpice) {
+            return {
+              type: "applyActionsResult",
+              id: msg.id,
+              uri: msg.uri,
+              version: msg.version,
+              handled: false,
+              edits: [],
+              renderHint: "none",
+            };
+          }
+          const planned = planSpice(entry.session, msg.actions as never);
           return {
             type: "applyActionsResult",
             id: msg.id,
@@ -404,10 +600,10 @@ export class CstEditWorkerCore {
                 }
                 return a;
               });
-              const edits = planPsseStructuralEditsOnSession(
-                entry.session,
-                enriched as Parameters<typeof planPsseStructuralEditsOnSession>[1],
-              );
+              const planPsseStruct = loadedPlanners.psse?.struct;
+              const edits = planPsseStruct
+                ? planPsseStruct(entry.session, enriched as Parameters<PlanPsseStructFn>[1])
+                : null;
               if (edits && edits.length > 0) {
                 return {
                   type: "applyActionsResult",
@@ -570,7 +766,8 @@ export class CstEditWorkerCore {
             }
           }
           try {
-            const edits = planPsseOptimisticEditsOnSession(entry.session, fastChanges, fastEdges);
+            const planPsseOpt = loadedPlanners.psse?.opt;
+            const edits = planPsseOpt ? planPsseOpt(entry.session, fastChanges, fastEdges) : null;
             if (edits && edits.length > 0) {
               const hasRename = msg.actions.some((a) => a.type === "updateName");
               return {
@@ -612,10 +809,13 @@ export class CstEditWorkerCore {
           return act;
         });
 
-        const result = tryPlanPscadLocalEdits(entry.session, enrichedActions, {
-          uri: msg.uri,
-          className: msg.className,
-        });
+        const tryPlanPscad = loadedPlanners.pscad;
+        const result = tryPlanPscad
+          ? tryPlanPscad(entry.session, enrichedActions, {
+              uri: msg.uri,
+              className: msg.className,
+            })
+          : null;
 
         if (!result || result.edits.length === 0) {
           return {

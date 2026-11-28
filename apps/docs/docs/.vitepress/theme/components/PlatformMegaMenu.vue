@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script setup lang="ts">
 import { computed } from "vue";
-import mcpData from "../data/mcp-tools.generated.json";
+import { METRICS } from "../data/metrics";
 import { useAnsatzOrigin } from "../util/ansatz";
 import NavMegaMenu, { type MegaMenuColumn, type MegaMenuFeature, type MegaMenuFooterLink } from "./NavMegaMenu.vue";
 
@@ -24,7 +24,7 @@ const columns = computed<MegaMenuColumn[]>(() => [
     label: "Workbenches & Surfaces",
     items: [
       {
-        name: "Ansatz Editor",
+        name: "ModelScript Editor",
         tagline: "Zero-install drafting, schematics & live simulator",
         href: `${ansatzOrigin.value}/editor`,
         icon: "play",
@@ -32,7 +32,7 @@ const columns = computed<MegaMenuColumn[]>(() => [
         target: "_blank",
       },
       {
-        name: "Ansatz Studio",
+        name: "ModelScript Studio",
         tagline: "VS Code workbench with schematics, 3D CAD & plots",
         href: `${ansatzOrigin.value}/studio`,
         icon: "layers",
@@ -95,7 +95,7 @@ const columns = computed<MegaMenuColumn[]>(() => [
     label: "HIL, Cloud & Network",
     items: [
       {
-        name: `MCP Tool Server (${mcpData.toolCount} Tools)`,
+        name: `MCP Tool Server (${METRICS.mcpTools} Tools)`,
         tagline: "Closed-loop tool calling for Claude, Cursor & agents",
         href: "/reference/mcp-and-ide",
         icon: "sparkles",
@@ -136,7 +136,7 @@ const columns = computed<MegaMenuColumn[]>(() => [
 const feature: MegaMenuFeature = {
   eyebrow: "Agentic Engineering",
   title: "Ground AI agents in physics & proofs",
-  body: `Expose ${mcpData.toolCount} compiler, solver, and SMT verification tools to AI assistants over the Model Context Protocol.`,
+  body: `Expose ${METRICS.mcpTools} compiler, solver, and SMT verification tools to AI assistants over the Model Context Protocol.`,
   code: "npx -y @modelscript/mcp",
   ctaLabel: "Explore MCP & IDE Workbench",
   ctaHref: "/reference/mcp-and-ide",

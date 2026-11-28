@@ -177,16 +177,19 @@ function resolveLibraryClassInstanceSync(
   fqn: string,
   visiting: Set<string>,
   depth = 0,
+  skipCache = false,
 ): LibraryClassAdapter | null {
   if (!fqn || isPrimitiveModelicaType(fqn) || depth > 8) return null;
-  if (resolvedLibraryClassCache.has(fqn)) {
+  if (!skipCache && resolvedLibraryClassCache.has(fqn)) {
     return (resolvedLibraryClassCache.get(fqn) as LibraryClassAdapter | undefined) ?? null;
   }
   if (visiting.has(fqn)) return null;
   visiting.add(fqn);
 
   try {
-    ensureMslFilesForFqnLoaded(ctx, fqn);
+    if (!skipCache) {
+      ensureMslFilesForFqnLoaded(ctx, fqn);
+    }
     const queried = querySuffixInContext(ctx, fqn);
     if (!queried || queried.id == null || !queried.db || !queried.entry) {
       return null;
@@ -233,7 +236,9 @@ function resolveLibraryClassInstanceSync(
     };
 
     // Cache early to break cycles cleanly
-    resolvedLibraryClassCache.set(fqn, adapter);
+    if (!skipCache) {
+      resolvedLibraryClassCache.set(fqn, adapter);
+    }
 
     for (const child of children) {
       if (child.kind === "Extends") {
@@ -243,7 +248,7 @@ function resolveLibraryClassInstanceSync(
           child.name ||
           "";
         for (const cand of resolveRelativeModelicaFqn(baseRaw, compositeName)) {
-          const baseInst = resolveLibraryClassInstanceSync(ctx, cand, visiting, depth + 1);
+          const baseInst = resolveLibraryClassInstanceSync(ctx, cand, visiting, depth + 1, skipCache);
           if (baseInst) {
             extendsClassInstances.push({ classInstance: baseInst });
             break;
@@ -257,7 +262,7 @@ function resolveLibraryClassInstanceSync(
         if (!typeSpec || isPrimitiveModelicaType(typeSpec)) continue;
         let compClassInst: LibraryClassAdapter | null = null;
         for (const cand of resolveRelativeModelicaFqn(typeSpec, compositeName)) {
-          compClassInst = resolveLibraryClassInstanceSync(ctx, cand, visiting, depth + 1);
+          compClassInst = resolveLibraryClassInstanceSync(ctx, cand, visiting, depth + 1, skipCache);
           if (compClassInst) break;
         }
         const compAnnCache = new Map<string, unknown>();
@@ -327,11 +332,18 @@ export async function getModelicaDiagramData(
     if (unresolvedLibComps.length > 0) {
       try {
         const ctx = await getModelicaContext(false);
+        ctx.load(code, "modelica-diagram://inline.mo");
+        const scopeClass = ci.name || effectiveClass || "";
         const visiting = new Set<string>();
         for (const comp of unresolvedLibComps) {
-          const resolved = resolveLibraryClassInstanceSync(ctx, comp.typeName, visiting);
-          if (resolved) {
-            comp.classInstance = resolved;
+          const candidates = scopeClass ? [`${scopeClass}.${comp.typeName}`, comp.typeName] : [comp.typeName];
+          for (const cand of candidates) {
+            const isScoped = scopeClass && cand.startsWith(`${scopeClass}.`);
+            const resolved = resolveLibraryClassInstanceSync(ctx, cand, visiting, 0, Boolean(isScoped));
+            if (resolved) {
+              comp.classInstance = resolved;
+              break;
+            }
           }
         }
       } catch (err) {

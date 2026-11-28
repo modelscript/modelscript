@@ -2172,21 +2172,43 @@ export function lintPscx(project: PscxProject, options?: PscadLintOptions): Psca
   }
 
   // 22. M6044: Zero-impedance closed loops across branches / ideal switches / ideal voltage sources
-  if (!isLibraryProject && (netlist.branches.length >= 2 || netlist.sources.length >= 2)) {
+  if (
+    !isLibraryProject &&
+    (netlist.branches.length + netlist.sources.length >= 2 ||
+      netlist.sources.some((s) => /^(?:0|gnd|ground)$/i.test(s.bus)))
+  ) {
+    const normGround = (b: string) => (/^(?:0|gnd|ground)$/i.test(b) ? "0" : b);
     const zeroEdges: Array<{ id: string; fromBus: string; toBus: string }> = [];
     for (const br of netlist.branches) {
-      if (br.fromBus === br.toBus || br.fromBus === "0" || br.toBus === "0") continue;
+      const fb = normGround(br.fromBus);
+      const tb = normGround(br.toBus);
+      if (fb === tb) continue;
       const isClosedZeroSwitch =
         br.kind === "switch" && br.status !== "open" && (br.rClosedOhm ?? br.resistanceOhm) <= 1e-3;
       const isZeroRlc =
         br.kind === "rlc" && br.resistanceOhm <= 1e-6 && br.inductanceH <= 1e-9 && (br.capacitanceF ?? 0) === 0;
       if (isClosedZeroSwitch || isZeroRlc) {
-        zeroEdges.push({ id: br.id, fromBus: br.fromBus, toBus: br.toBus });
+        zeroEdges.push({ id: br.id, fromBus: fb, toBus: tb });
       }
     }
     for (const src of netlist.sources) {
-      if (src.bus && src.bus !== "0" && src.rSourceOhm === 0 && src.lSourceH === 0 && src.rSourceSpecified) {
-        zeroEdges.push({ id: src.id, fromBus: src.bus, toBus: "0" });
+      if (src.bus && src.rSourceOhm === 0 && src.lSourceH === 0 && src.rSourceSpecified) {
+        const sb = normGround(src.bus);
+        if (sb === "0") {
+          const loc = cmpLocationMap.get(src.id);
+          diagnostics.push({
+            code: PscadErrorCode.ZERO_IMPEDANCE_LOOP.code,
+            rule: PscadErrorCode.ZERO_IMPEDANCE_LOOP.rule,
+            severity: PscadErrorCode.ZERO_IMPEDANCE_LOOP.severity,
+            message: PscadErrorCode.ZERO_IMPEDANCE_LOOP.message(`${src.bus} <-> 0 via '${src.id}'`),
+            componentId: src.id,
+            line: loc?.line,
+            column: loc?.column,
+            rigor: "rigorous",
+          });
+        } else {
+          zeroEdges.push({ id: src.id, fromBus: sb, toBus: "0" });
+        }
       }
     }
     if (zeroEdges.length >= 2) {
@@ -2765,7 +2787,12 @@ export function lintPscx(project: PscxProject, options?: PscadLintOptions): Psca
   }
 
   // 38. Formal tier: Galvanic isolation / missing ground-reference check (detects floating electrical islands)
-  if (tier === "formal" && !isLibraryProject && netlist.buses.size >= 2 && netlist.branches.length > 0) {
+  if (
+    tier === "formal" &&
+    !isLibraryProject &&
+    netlist.buses.size >= 2 &&
+    (netlist.branches.length > 0 || netlist.transformers.length > 0)
+  ) {
     const adj = new Map<string, Set<string>>();
     const addEdge = (a: string, b: string) => {
       if (!adj.has(a)) adj.set(a, new Set());
@@ -2778,11 +2805,36 @@ export function lintPscx(project: PscxProject, options?: PscadLintOptions): Psca
       if (br.kind === "switch" && br.status === "open") continue;
       addEdge(br.fromBus, br.toBus);
     }
+    for (const tr of netlist.transformers) {
+      const conn = tr.windingConnection ?? "Yg-Yg";
+      if (tr.isAutotransformer || conn === "Yg-Yg") {
+        if (tr.fromBus && tr.toBus) addEdge(tr.fromBus, tr.toBus);
+      }
+      if ((conn === "Yg-Yg" || conn === "Yg-D") && tr.fromBus) {
+        groundedNodes.add(tr.fromBus);
+      }
+      if ((conn === "Yg-Yg" || conn === "D-Yg") && tr.toBus) {
+        groundedNodes.add(tr.toBus);
+      }
+      if (tr.tertiaryBus && tr.tertiaryConnection === "Yg") {
+        groundedNodes.add(tr.tertiaryBus);
+      }
+    }
     for (const src of netlist.sources) {
       if (src.bus) groundedNodes.add(src.bus);
     }
     for (const sm of netlist.synchronousMachines ?? []) {
       if (sm.bus) groundedNodes.add(sm.bus);
+    }
+    for (const im of netlist.inductionMachines ?? []) {
+      if (im.bus) groundedNodes.add(im.bus);
+    }
+    for (const cb of netlist.converterBridges ?? []) {
+      if (cb.acBus) groundedNodes.add(cb.acBus);
+      if (cb.dcBus) groundedNodes.add(cb.dcBus);
+    }
+    for (const cs of netlist.currentSources ?? []) {
+      if (cs.bus && (cs.parallelConductance ?? 0) > 0) groundedNodes.add(cs.bus);
     }
     for (const arr of netlist.surgeArresters ?? []) {
       if (arr.fromBus && arr.toBus) addEdge(arr.fromBus, arr.toBus);

@@ -11,7 +11,7 @@ ModelScript runs from the same WebAssembly compiler core across browsers, deskto
 
 ## For Users & Engineers
 
-### 1. Zero-Install Ansatz & Studio
+### 1. Zero-Install ModelScript Editor & ModelScript Studio
 
 To explore ModelScript without installing anything locally:
 
@@ -51,11 +51,11 @@ The official extension turns VS Code or Cursor into a complete multi-domain mode
 1. Open VS Code and open the Extensions view (`Ctrl+Shift+X` or `Cmd+Shift+X`).
 2. Search for **`ModelScript`** (`modelscript.modelscript`) and click **Install**.
 
-The extension bundles the native WebAssembly Language Server (`@modelscript/lsp`), real-time diagnostics across all 169 documented engineering formats, interactive schematic and Bode plot panels, the 3D WebGL CAD viewer with formal verification overlays, and the DAP time-travel simulation debugger.
+The extension bundles the native WebAssembly Language Server (`@modelscript/lsp`), real-time diagnostics across all {{metrics.languages}} documented engineering formats, interactive schematic and Bode plot panels, the 3D WebGL CAD viewer with formal verification overlays, and the DAP time-travel simulation debugger.
 
 ### 4. AI Coding Assistants & MCP Server (`@modelscript/mcp`)
 
-Connect AI agents (Claude Code, Claude Desktop, Cursor, Windsurf, or custom orchestrators) to ModelScript's **124 static deterministic engineering tools** over the Model Context Protocol:
+Connect AI agents (Claude Code, Claude Desktop, Cursor, Windsurf, or custom orchestrators) to ModelScript's **{{metrics.mcpTools}} static deterministic engineering tools** over the Model Context Protocol:
 
 ```bash
 # Register @modelscript/mcp in Claude Code with a single command
@@ -79,7 +79,7 @@ See the [AI Agents & MCP Workflows Guide](./ai-agents.md) for closed-loop synthe
 
 ### 5. Offline & Air-Gapped Desktop Workflows
 
-For air-gapped networks, classified labs, or hardware-in-the-loop (HIL) benches, use the **VS Code Extension** (`.vsix` offline bundle), the **Ansatz Web Editor PWA** (installable from Chromium/Edge with offline WASM caching), or the **Air-Gapped Intranet Appliance** container below. Standalone native desktop installers (`.AppImage`, `.dmg`, `.msi`) are planned for a future release.
+For air-gapped networks, classified labs, or hardware-in-the-loop (HIL) benches, use the **VS Code Extension** (`.vsix` offline bundle), the **ModelScript Editor PWA** (installable from Chromium/Edge with offline WASM caching), or the **Air-Gapped Intranet Appliance** container below. Standalone native desktop installers (`.AppImage`, `.dmg`, `.msi`) are planned for a future release.
 
 ### 6. Containerized Ansatz Network & Simulation Server (Community & Enterprise Editions)
 
@@ -134,4 +134,4 @@ pnpm run dev           # Start API backend, LSP workers, and Studio
 ## Next Steps
 
 - Follow the **[Getting Started Tutorial](./getting-started.md)** to build, verify, simulate, and export your first connected multi-domain model.
-- Explore **[CLI Overview](../cli/overview.md)** for global flags, environment variables, and all 178 registered `msx` commands.
+- Explore **[CLI Overview](../cli/overview.md)** for global flags, environment variables, and all {{metrics.cliCommands}} registered `msx` commands.

@@ -13,7 +13,7 @@ import { CompactTabStrip, FloatingToolBtn, FloatingTools, FooterTabs, useHasFoot
 import { highlightPolyglotLine, InteractiveSvgStage, sanitizeSvgMarkup } from "./PolyglotArtifactViewer";
 
 const MonacoEditor = React.lazy(() => import("@monaco-editor/react"));
-const AnsatzEditor = React.lazy(() => import("@modelscript/editor/workbench/AnsatzEditor"));
+const ModelScriptEditor = React.lazy(() => import("@modelscript/editor/workbench/ModelScriptEditor"));
 
 export interface ModelicaCodeViewConfig {
   code?: string | undefined;
@@ -393,7 +393,7 @@ const ModelicaCodeViewer: React.FC<ModelicaCodeViewerProps> = ({ viewConfig, isF
                   </Box>
                 }
               >
-                <AnsatzEditor
+                <ModelScriptEditor
                   dataUrl={null}
                   initialCode={code}
                   embed={true}

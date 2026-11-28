@@ -124,10 +124,27 @@ export function prepareDiagramRenderModel(
         const bodyFill = attrsCopy["body"]?.["fill"];
         if (bodyFill === "#1e1e1e" || bodyFill === "#1e293b" || bodyFill === "#0f172a") {
           attrsCopy["body"] = { ...attrsCopy["body"], fill: "#ffffff" };
+        } else if (bodyFill === "#2e2111") {
+          const curStroke = attrsCopy["body"]?.["stroke"];
+          attrsCopy["body"] = {
+            ...attrsCopy["body"],
+            fill: "#fef3c7",
+            ...(curStroke ? {} : { stroke: "#d97706" }),
+          };
+        } else if (bodyFill === "#3b1219") {
+          attrsCopy["body"] = { ...attrsCopy["body"], fill: "#fee2e2" };
         }
         const labelFill = attrsCopy["label"]?.["fill"];
         if (labelFill === "#e0e0e0" || labelFill === "#f8fafc" || labelFill === "#f1f5f9") {
           attrsCopy["label"] = { ...attrsCopy["label"], fill: "#0f172a" };
+        } else if (labelFill === "#4ade80") {
+          attrsCopy["label"] = { ...attrsCopy["label"], fill: "#15803d" };
+        } else if (labelFill === "#7dd3fc") {
+          attrsCopy["label"] = { ...attrsCopy["label"], fill: "#0369a1" };
+        } else if (labelFill === "#fbbf24") {
+          attrsCopy["label"] = { ...attrsCopy["label"], fill: "#b45309" };
+        } else if (labelFill === "#67e8f9") {
+          attrsCopy["label"] = { ...attrsCopy["label"], fill: "#0e7490" };
         }
         const subFill = attrsCopy["subtitle"]?.["fill"];
         if (subFill === "#94a3b8" || subFill === "#cbd5e1") {
@@ -370,7 +387,11 @@ export function prepareDiagramRenderModel(
               : (textFill ?? "#cbd5e1")
             : textFill === "#c084fc"
               ? "#7e22ce"
-              : "#334155";
+              : textFill === "#fecaca"
+                ? "#b91c1c"
+                : textFill === "#f9a8d4"
+                  ? "#be185d"
+                  : "#334155";
           return {
             ...lbl,
             attrs: {

@@ -78,7 +78,10 @@ export interface ModelscriptLibraryManifest {
     | "memory-shard"
     | "model-core"
     | "lora-adapter"
-    | "projection-head";
+    | "projection-head"
+    | "btx-expert"
+    | "btx-composite"
+    | "btx-model";
   language?: string | undefined;
   languages?: string[] | undefined;
   /** Relative path to a JSON file containing `LibrarySymbolStub[]`. */

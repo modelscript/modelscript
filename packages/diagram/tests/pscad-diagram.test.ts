@@ -757,10 +757,14 @@ const projA: PscadProjectLike = {
   assert.strictEqual(textAttrs["text"], "EMT-Tools.com", "Text param inside <paramlist> must be extracted");
   assert.strictEqual(textAttrs["fill"], "#0284c7", "PSCAD ARGB #ff0000ff must normalize to blue (#0284c7)");
 
-  // 2. PGB input pin aligned at cmp.position.x (594) so it doesn't overlap Interface
+  // 2. PGB centered at cmp.position.x (594) so drag/move round-trips without +width/2 drift
   const pgbCell = diagEx1.cells.find((c) => c.id === "pgb_1");
   assert.ok(pgbCell, "PGB cell must exist");
-  assert.strictEqual(pgbCell.x, 594, "master:pgb left edge must align with its input pin x=594");
+  assert.strictEqual(
+    Math.round((pgbCell.x ?? 0) + (pgbCell.width ?? 54) / 2),
+    594,
+    "master:pgb center must align with cmp.position.x=594",
+  );
 
   // 3. Sticky text word-wrapped to fit inside width=162
   const stickyCell = diagEx1.cells.find((c) => c.id === "sticky_long");

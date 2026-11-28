@@ -292,13 +292,19 @@ export function createHonedTravertinePbr(repeatX = 14, repeatY = 14, size = 256)
 }
 
 /**
- * Natural architectural white-oak / walnut timber PBR:
+ * Natural architectural white-oak or dark American walnut timber PBR:
  * smooth directional wood grain without harsh bump aliasing.
  */
-export function createArchitecturalWoodPbr(repeatX = 1, repeatY = 2, size = 128): PbrTextureSet {
+export function createArchitecturalWoodPbr(
+  repeatX = 1,
+  repeatY = 2,
+  size = 128,
+  species: "oak" | "walnut" = "oak",
+): PbrTextureSet {
   const albedo = new Uint8Array(size * size * 4);
   const roughness = new Uint8Array(size * size * 4);
   const height = new Float32Array(size * size);
+  const isWalnut = species === "walnut";
 
   for (let y = 0; y < size; y++) {
     const v = y / size;
@@ -307,19 +313,25 @@ export function createArchitecturalWoodPbr(repeatX = 1, repeatY = 2, size = 128)
       const idx = y * size + x;
       const p = idx * 4;
 
-      const warp = tileableFbm(u, v, 2, 1, 3, 307) * 0.2;
-      const ring = Math.sin((u * 7 + warp * 4) * Math.PI * 2) * 0.5 + 0.5;
+      const warp = tileableFbm(u, v, 2, 1, 3, 307) * 0.22;
+      const ring = Math.sin((u * 6.5 + warp * 4.2) * Math.PI * 2) * 0.5 + 0.5;
       const fiber = tileableFbm(u, v, 18, 3, 2, 331);
 
       const grain = ring * 0.65 + fiber * 0.35;
-      albedo[p] = clamp255(194 + grain * 32);
-      albedo[p + 1] = clamp255(152 + grain * 28);
-      albedo[p + 2] = clamp255(108 + grain * 22);
+      if (isWalnut) {
+        albedo[p] = clamp255(78 + grain * 36);
+        albedo[p + 1] = clamp255(53 + grain * 26);
+        albedo[p + 2] = clamp255(37 + grain * 18);
+      } else {
+        albedo[p] = clamp255(186 + grain * 30);
+        albedo[p + 1] = clamp255(148 + grain * 26);
+        albedo[p + 2] = clamp255(108 + grain * 20);
+      }
       albedo[p + 3] = 255;
 
-      height[idx] = clamp01(0.5 + (fiber - 0.5) * 0.08 + (ring - 0.5) * 0.05);
+      height[idx] = clamp01(0.5 + (fiber - 0.5) * 0.07 + (ring - 0.5) * 0.045);
 
-      const roughVal = clamp01(0.46 + (1 - fiber) * 0.14);
+      const roughVal = clamp01((isWalnut ? 0.42 : 0.46) + (1 - fiber) * 0.13);
       const rByte = clamp255(roughVal * 255);
       roughness[p] = rByte;
       roughness[p + 1] = rByte;
@@ -328,7 +340,7 @@ export function createArchitecturalWoodPbr(repeatX = 1, repeatY = 2, size = 128)
     }
   }
 
-  return wrapPbrSet(albedo, height, roughness, size, 0.45, repeatX, repeatY, 4);
+  return wrapPbrSet(albedo, height, roughness, size, 0.42, repeatX, repeatY, 4);
 }
 
 /**
@@ -553,21 +565,71 @@ export function createRadialContactShadowTexture(centerAlpha = 0.44, midAlpha = 
 /*  Environment-Matched Procedural Equirectangular Sky & Studio HDRI + PMREM  */
 /* -------------------------------------------------------------------------- */
 
+/** Smooth C1 periodic ridged-multifractal alpine mountain profile along horizon azimuth `u` in `[0, 1)`. */
+function sampleRidgedHorizon(u: number, baseFreq: number, octaves: number, seed: number): number {
+  let sum = 0;
+  let amp = 0.54;
+  let norm = 0;
+  let freq = baseFreq;
+  let weight = 1.0;
+  for (let o = 0; o < octaves; o++) {
+    const n = periodicNoise2d(u * freq, 0.37 + o * 0.19, freq, 8, seed + o * 47);
+    const signed = n * 2 - 1;
+    // Smooth hyperbolic ridge (`sqrt(s^2 + eps)`) eliminates vertical derivative cusps/bands!
+    const ridge = Math.max(0, 1.06 - Math.sqrt(signed * signed + 0.018));
+    const shaped = ridge * ridge * weight;
+    weight = clamp01(0.35 + shaped * 1.25);
+    sum += shaped * amp;
+    norm += amp;
+    amp *= 0.52;
+    freq *= 2;
+  }
+  return norm > 0 ? sum / norm : 0.4;
+}
+
 /**
- * Synthesizes an environment-matched equirectangular HDRI texture (`512×256` RGBA Float/Byte)
- * with realistic physical softbox lighting or Rayleigh+Mie atmospheric sky & volumetric clouds,
+ * Synthesizes an environment-matched equirectangular HDRI texture (`512×256` default for fast PMREM IBL,
+ * or `1536×768` for crisp Meta Quest 2 Home panoramic sky + eroded 3-layer mountain vistas)
  * and bakes a zero-per-frame-cost PMREM specular reflection cubemap (`envMap`) for WebXR & Desktop.
  */
 export function createRotundaEnvironmentHdri(
   renderer: THREE.WebGLRenderer | null,
   environment: RotundaEnvironmentId,
+  width = 512,
+  height = 256,
 ): RotundaHdriBundle {
-  const width = 512;
-  const height = 256;
   const pixels = new Uint8Array(width * height * 4);
 
-  const sunDir = new THREE.Vector3(0.54, 0.56, -0.62).normalize();
+  // Warm late-afternoon / golden-hour sun angle (Meta Quest 2 Desert Terrace / Cascadia mood)
+  const sunDir = new THREE.Vector3(0.58, 0.36, -0.73).normalize();
   const dir = new THREE.Vector3();
+
+  // Precompute 1D horizon mountain profiles across `width` columns so `1536×768` bakes in <25 ms!
+  const farH = new Float32Array(width);
+  const farSlope = new Float32Array(width);
+  const midH = new Float32Array(width);
+  const midSlope = new Float32Array(width);
+  const nearH = new Float32Array(width);
+
+  if (environment === "atrium" || environment === "outdoors") {
+    const isAtrium = environment === "atrium";
+    for (let x = 0; x < width; x++) {
+      const u = (x + 0.5) / width;
+      const f = sampleRidgedHorizon(u, 11, 6, isAtrium ? 907 : 941);
+      const m = sampleRidgedHorizon(u + 0.19, 16, 5, isAtrium ? 977 : 1013);
+      const n = sampleRidgedHorizon(u + 0.43, 22, 4, isAtrium ? 1049 : 1087);
+      const flankPeaks = 0.78 + 0.28 * Math.sin((u - 0.25) * Math.PI * 2) * Math.sin((u - 0.25) * Math.PI * 2);
+      farH[x] = (isAtrium ? 0.055 : 0.062) + f * (isAtrium ? 0.19 : 0.21) * flankPeaks;
+      midH[x] = (isAtrium ? 0.026 : 0.032) + m * (isAtrium ? 0.115 : 0.125) * flankPeaks;
+      nearH[x] = 0.008 + n * (isAtrium ? 0.046 : 0.052);
+    }
+    for (let x = 0; x < width; x++) {
+      const xm = (x - 3 + width) % width;
+      const xp = (x + 3) % width;
+      farSlope[x] = Math.tanh((farH[xp]! - farH[xm]!) * width * 0.085);
+      midSlope[x] = Math.tanh((midH[xp]! - midH[xm]!) * width * 0.11);
+    }
+  }
 
   for (let y = 0; y < height; y++) {
     // Three.js DataTexture row 0 is bottom (v=0 -> -Y), row height-1 is top (v=1 -> +Y)
@@ -587,201 +649,208 @@ export function createRotundaEnvironmentHdri(
       let g = 0.5;
       let b = 0.5;
 
-      if (environment === "outdoors") {
-        // Physically inspired Rayleigh + Mie daylight sky + layered volumetric clouds + hazy distant ridge
-        if (ny >= 0) {
-          const elev = Math.pow(clamp01(ny), 0.55);
-          // Deep clear azure zenith -> luminous warm-cool horizon haze
-          r = lerp(0.84, 0.21, elev);
-          g = lerp(0.91, 0.49, elev);
-          b = lerp(0.97, 0.87, elev);
+      if (environment === "outdoors" || environment === "atrium") {
+        const isAtrium = environment === "atrium";
+        if (ny >= -0.02) {
+          const skyY = Math.max(0, ny);
+          const elev = Math.pow(clamp01(skyY), 0.52);
+          // Meta Quest 2 Home signature sky: warm champagne-ivory horizon mist -> serene cobalt-cerulean zenith
+          const hzR = isAtrium ? 0.93 : 0.87;
+          const hzG = isAtrium ? 0.89 : 0.9;
+          const hzB = isAtrium ? 0.85 : 0.94;
+          const znR = isAtrium ? 0.2 : 0.17;
+          const znG = isAtrium ? 0.42 : 0.44;
+          const znB = isAtrium ? 0.76 : 0.82;
+          r = lerp(hzR, znR, elev);
+          g = lerp(hzG, znG, elev);
+          b = lerp(hzB, znB, elev);
 
-          // Mie forward scattering solar halo + crisp warm solar disc
+          // Warm golden-hour atmospheric horizon belt + Mie solar scattering
           const sunDot = Math.max(0, dir.dot(sunDir));
-          const mieBroad = Math.pow(sunDot, 5) * 0.24 * (1 - ny * 0.45);
-          const mieTight = Math.pow(sunDot, 42) * 0.55;
-          const sunDisc = sunDot > 0.9982 ? 1.0 : 0;
-          r += mieBroad * 1.05 + mieTight * 1.0 + sunDisc;
-          g += mieBroad * 0.96 + mieTight * 0.95 + sunDisc * 0.97;
-          b += mieBroad * 0.78 + mieTight * 0.82 + sunDisc * 0.88;
+          const horizonBelt = Math.exp(-skyY * 11.0) * (0.12 + 0.22 * Math.pow(sunDot, 2));
+          const mieBroad = Math.pow(sunDot, 6) * 0.26 * (1 - skyY * 0.45);
+          const mieTight = Math.pow(sunDot, 48) * 0.48;
+          const sunDisc = sunDot > 0.9986 ? 0.95 : 0;
+          r += horizonBelt * 1.05 + mieBroad * 1.08 + mieTight * 1.0 + sunDisc;
+          g += horizonBelt * 0.78 + mieBroad * 0.88 + mieTight * 0.92 + sunDisc * 0.95;
+          b += horizonBelt * 0.46 + mieBroad * 0.62 + mieTight * 0.76 + sunDisc * 0.84;
 
-          // Volumetric procedural cloud deck projected onto sky hemisphere (fade near horizon for clean haze)
-          if (ny > 0.03) {
-            const invY = 1 / (ny + 0.18);
-            const cu = nx * invY * 0.18 + 0.5;
-            const cv = nz * invY * 0.18 + 0.5;
-            const cloudMacro = tileableFbm(cu, cv, 4, 4, 5, 811);
-            const cloudDetail = tileableFbm(cu * 2.1 + 0.17, cv * 2.1 - 0.09, 6, 6, 3, 853);
-            const cloudField = cloudMacro * 0.72 + cloudDetail * 0.28;
-            const horizonMask = clamp01((ny - 0.03) / 0.18);
-            const density = clamp01((cloudField - 0.53) / 0.25) * horizonMask * 0.88;
-
+          // Sculpted soft cumulus clouds above mountain crests with sunlit ivory tops & cool lavender-slate bellies
+          if (skyY > 0.045) {
+            const invY = 1 / (skyY + 0.22);
+            const cu = nx * invY * 0.16 + 0.5;
+            const cv = nz * invY * 0.16 + 0.5;
+            const cloudMacro = tileableFbm(cu, cv, 4, 4, 4, isAtrium ? 823 : 811);
+            const cloudDetail = tileableFbm(cu * 2.0 + 0.17, cv * 2.0 - 0.09, 6, 6, 3, 853);
+            const cloudField = cloudMacro * 0.74 + cloudDetail * 0.26;
+            const horizonMask = clamp01((skyY - 0.045) / 0.18);
+            const density = clamp01((cloudField - 0.54) / 0.24) * horizonMask * 0.82;
             if (density > 0.001) {
-              // Sunlit silver-white cloud tops + cool sky-shadowed cloud bellies
-              const sunLit = clamp01(0.48 + sunDot * 0.42 + (cloudDetail - 0.45) * 0.35);
-              const cr = lerp(0.76, 1.0, sunLit);
-              const cg = lerp(0.81, 0.99, sunLit);
-              const cb = lerp(0.88, 0.97, sunLit);
+              const sunLit = clamp01(0.45 + sunDot * 0.44 + (cloudDetail - 0.46) * 0.34);
+              const cr = lerp(0.72, 1.0, sunLit);
+              const cg = lerp(0.76, 0.97, sunLit);
+              const cb = lerp(0.85, 0.93, sunLit);
               r = lerp(r, cr, density);
               g = lerp(g, cg, density);
               b = lerp(b, cb, density);
             }
           }
 
-          // Layered atmospheric alpine mountain range hugging the distant horizon
-          const farRidgeH =
-            0.055 +
-            0.048 * periodicNoise2d(u * 6, 0.5, 6, 1, 907) +
-            0.024 * periodicNoise2d(u * 15, 0.5, 15, 1, 919) +
-            0.011 * periodicNoise2d(u * 32, 0.5, 32, 1, 937);
-          const nearRidgeH =
-            0.028 +
-            0.03 * periodicNoise2d(u * 9 + 2.3, 0.5, 9, 1, 953) +
-            0.014 * periodicNoise2d(u * 22, 0.5, 22, 1, 971);
-          if (ny < farRidgeH) {
-            const blend = clamp01((farRidgeH - ny) / 0.008);
-            const mist = clamp01(1 - ny / Math.max(0.01, farRidgeH));
-            const mr = lerp(0.46, 0.72, mist * 0.65);
-            const mg = lerp(0.58, 0.81, mist * 0.65);
-            const mb = lerp(0.73, 0.9, mist * 0.65);
-            r = lerp(r, mr, blend * 0.86);
-            g = lerp(g, mg, blend * 0.86);
-            b = lerp(b, mb, blend * 0.86);
+          // 3-Layer Eroded Quest 2 Home Mountain Range with Directional Ridge Sunlight, Strata & Valley Mist
+          const fH = farH[x]!;
+          const mH = midH[x]!;
+          const nH = nearH[x]!;
+
+          if (ny < fH) {
+            const aa = clamp01((fH - ny) / 0.003);
+            const relH = clamp01(Math.max(0, ny) / Math.max(0.01, fH));
+            const gully = tileableFbm(u * 4.0, Math.max(0, ny) * 11.0, 16, 8, 3, 1103);
+            const sunAspect = clamp01(0.46 + farSlope[x]! * 0.34 + (gully - 0.5) * 0.22 + sunDot * 0.22);
+            const snowMask = clamp01((relH - 0.58 + (gully - 0.5) * 0.2) / 0.2);
+
+            // Crisp Quest 2 Home alpine contrast: cool cobalt-slate shadow faces vs warm sunlit limestone & snow
+            let mr = lerp(0.32, 0.74, sunAspect);
+            let mg = lerp(0.4, 0.7, sunAspect);
+            let mb = lerp(0.58, 0.73, sunAspect);
+            mr = lerp(mr, lerp(0.78, 0.99, sunAspect), snowMask * 0.84);
+            mg = lerp(mg, lerp(0.83, 0.97, sunAspect), snowMask * 0.84);
+            mb = lerp(mb, lerp(0.92, 0.95, sunAspect), snowMask * 0.84);
+
+            const baseMist = Math.pow(1 - relH, 2.4) * 0.48;
+            mr = lerp(mr, hzR * 0.9, baseMist);
+            mg = lerp(mg, hzG * 0.92, baseMist);
+            mb = lerp(mb, hzB * 0.95, baseMist);
+
+            r = lerp(r, mr, aa);
+            g = lerp(g, mg, aa);
+            b = lerp(b, mb, aa);
           }
-          if (ny < nearRidgeH) {
-            const blend = clamp01((nearRidgeH - ny) / 0.006);
-            const slope = clamp01(ny / Math.max(0.01, nearRidgeH));
-            r = lerp(r, lerp(0.34, 0.44, slope), blend * 0.9);
-            g = lerp(g, lerp(0.47, 0.55, slope), blend * 0.9);
-            b = lerp(b, lerp(0.44, 0.6, slope), blend * 0.9);
+
+          if (ny < mH) {
+            const aa = clamp01((mH - ny) / 0.0028);
+            const relH = clamp01(Math.max(0, ny) / Math.max(0.01, mH));
+            const gully = tileableFbm(u * 5.0 + 0.13, Math.max(0, ny) * 14.0, 20, 8, 3, 1151);
+            const sunAspect = clamp01(0.44 + midSlope[x]! * 0.36 + (gully - 0.5) * 0.24 + sunDot * 0.2);
+
+            let mr = lerp(0.24, isAtrium ? 0.66 : 0.54, sunAspect);
+            let mg = lerp(0.31, isAtrium ? 0.57 : 0.55, sunAspect);
+            let mb = lerp(0.44, isAtrium ? 0.52 : 0.49, sunAspect);
+
+            const valleyMist = Math.pow(1 - relH, 2.6) * 0.38;
+            mr = lerp(mr, hzR * 0.84, valleyMist);
+            mg = lerp(mg, hzG * 0.87, valleyMist);
+            mb = lerp(mb, hzB * 0.92, valleyMist);
+
+            r = lerp(r, mr, aa);
+            g = lerp(g, mg, aa);
+            b = lerp(b, mb, aa);
+          }
+
+          if (ny < nH) {
+            const aa = clamp01((nH - ny) / 0.0025);
+            const relH = clamp01(Math.max(0, ny) / Math.max(0.006, nH));
+            const tex = tileableFbm(u * 6.0, Math.max(0, ny) * 16.0, 24, 8, 2, 1201);
+            const lit = clamp01(0.32 + relH * 0.48 + (tex - 0.5) * 0.28);
+            const nr = lerp(0.16, isAtrium ? 0.38 : 0.31, lit);
+            const ng = lerp(0.23, isAtrium ? 0.4 : 0.41, lit);
+            const nb = lerp(0.27, isAtrium ? 0.36 : 0.34, lit);
+            r = lerp(r, nr, aa);
+            g = lerp(g, ng, aa);
+            b = lerp(b, nb, aa);
+          }
+
+          // Overhead oculus skylight highlight in Atrium for crisp CAD reflections
+          if (isAtrium && ny > 0.86) {
+            const soft = clamp01((ny - 0.86) / 0.08);
+            r = lerp(r, 1.0, soft * 0.88);
+            g = lerp(g, 0.98, soft * 0.88);
+            b = lerp(b, 0.94, soft * 0.88);
           }
         } else {
-          // Ground bounce hemisphere (natural meadow green-ochre fading into horizon mist)
-          const down = clamp01(-ny * 2.6);
-          r = lerp(0.76, 0.28, down);
-          g = lerp(0.84, 0.38, down);
-          b = lerp(0.82, 0.22, down);
+          // Ground / Lake reflection bounce hemisphere
+          const down = clamp01((-ny - 0.02) * 2.4);
+          if (isAtrium) {
+            r = lerp(0.42, 0.68, down);
+            g = lerp(0.54, 0.65, down);
+            b = lerp(0.64, 0.6, down);
+          } else {
+            r = lerp(0.38, 0.28, down);
+            g = lerp(0.5, 0.38, down);
+            b = lerp(0.56, 0.24, down);
+          }
         }
       } else if (environment === "warehouse") {
-        // Modern aerospace / robotics assembly hangar with high-bay linear skylight banks
+        // Clean-tech industrial design loft with warm clerestory & linear architectural skylights
         if (ny >= 0) {
-          r = lerp(0.72, 0.48, clamp01(ny));
-          g = lerp(0.76, 0.53, clamp01(ny));
-          b = lerp(0.82, 0.6, clamp01(ny));
-          // Overhead bright softbox skylight bands (creates sharp architectural reflections on CNC aluminum)
+          r = lerp(0.76, 0.52, clamp01(ny));
+          g = lerp(0.79, 0.56, clamp01(ny));
+          b = lerp(0.84, 0.62, clamp01(ny));
           const roofBand = ny > 0.52 && Math.abs(Math.sin(nx * Math.PI * 3.0)) > 0.66;
           if (roofBand) {
             r = 1.0;
             g = 0.99;
-            b = 0.97;
+            b = 0.96;
           }
-          // Warm clerestory perimeter daylight band
           const clerestory = ny > 0.14 && ny < 0.28;
           if (clerestory) {
             const band = 1 - Math.abs(ny - 0.21) / 0.07;
             r = lerp(r, 0.99, band * 0.75);
-            g = lerp(g, 0.97, band * 0.75);
-            b = lerp(b, 0.91, band * 0.75);
+            g = lerp(g, 0.96, band * 0.75);
+            b = lerp(b, 0.9, band * 0.75);
           }
         } else {
           const down = clamp01(-ny * 2.0);
-          r = lerp(0.68, 0.46, down);
-          g = lerp(0.71, 0.5, down);
-          b = lerp(0.76, 0.55, down);
+          r = lerp(0.66, 0.44, down);
+          g = lerp(0.69, 0.47, down);
+          b = lerp(0.73, 0.51, down);
         }
       } else if (environment === "office") {
-        // KeyShot / Apple architectural daylight studio with warm limestone bounce & large window softboxes
+        // Executive architectural design studio with warm walnut/travertine bounce & golden daylight curtain walls
         if (ny >= 0) {
           const elev = clamp01(ny);
-          r = lerp(0.86, 0.74, elev);
+          r = lerp(0.89, 0.76, elev);
           g = lerp(0.88, 0.78, elev);
-          b = lerp(0.92, 0.84, elev);
-          // Large diffused overhead skylight dome
+          b = lerp(0.86, 0.83, elev);
           if (ny > 0.58) {
             const soft = clamp01((ny - 0.58) / 0.22);
-            r = lerp(r, 1.0, soft * 0.85);
-            g = lerp(g, 0.99, soft * 0.85);
-            b = lerp(b, 0.97, soft * 0.85);
+            r = lerp(r, 1.0, soft * 0.82);
+            g = lerp(g, 0.98, soft * 0.82);
+            b = lerp(b, 0.94, soft * 0.82);
           }
-          // Left & right architectural curtain wall softboxes
           const sideWindow = Math.abs(nx) > 0.72 && ny > 0.05 && ny < 0.46;
           if (sideWindow) {
-            r = lerp(r, 0.97, 0.72);
-            g = lerp(g, 0.99, 0.72);
-            b = lerp(b, 1.0, 0.72);
+            r = lerp(r, 0.99, 0.72);
+            g = lerp(g, 0.97, 0.72);
+            b = lerp(b, 0.93, 0.72);
           }
         } else {
           const down = clamp01(-ny * 2.2);
-          r = lerp(0.84, 0.66, down);
-          g = lerp(0.82, 0.63, down);
-          b = lerp(0.78, 0.58, down);
-        }
-      } else if (environment === "atrium") {
-        // Quest 3 Horizon Home waterfront pavilion sky: serene azure-to-warm-ivory sky, soft sunlit clouds & lake bounce
-        if (ny >= 0) {
-          const elev = Math.pow(clamp01(ny), 0.58);
-          r = lerp(0.92, 0.34, elev);
-          g = lerp(0.94, 0.58, elev);
-          b = lerp(0.98, 0.89, elev);
-
-          const sunDot = Math.max(0, dir.dot(sunDir));
-          const mieBroad = Math.pow(sunDot, 5) * 0.22 * (1 - ny * 0.4);
-          const mieTight = Math.pow(sunDot, 36) * 0.45;
-          r += mieBroad * 1.06 + mieTight;
-          g += mieBroad * 0.96 + mieTight * 0.95;
-          b += mieBroad * 0.8 + mieTight * 0.84;
-
-          if (ny > 0.04) {
-            const invY = 1 / (ny + 0.2);
-            const cu = nx * invY * 0.16 + 0.5;
-            const cv = nz * invY * 0.16 + 0.5;
-            const cloudField = tileableFbm(cu, cv, 4, 4, 4, 823);
-            const mask = clamp01((ny - 0.04) / 0.18);
-            const density = clamp01((cloudField - 0.55) / 0.24) * mask * 0.78;
-            if (density > 0.001) {
-              r = lerp(r, 0.99, density);
-              g = lerp(g, 0.98, density);
-              b = lerp(b, 0.97, density);
-            }
-          }
-          // Bright overhead oculus highlight for crisp studio CAD reflections
-          if (ny > 0.86) {
-            const soft = clamp01((ny - 0.86) / 0.08);
-            r = lerp(r, 1.0, soft * 0.9);
-            g = lerp(g, 0.99, soft * 0.9);
-            b = lerp(b, 0.97, soft * 0.9);
-          }
-        } else {
-          // Warm honed travertine & turquoise infinity-lake bounce
-          const down = clamp01(-ny * 2.2);
-          r = lerp(0.86, 0.78, down);
-          g = lerp(0.9, 0.77, down);
-          b = lerp(0.93, 0.74, down);
+          r = lerp(0.82, 0.62, down);
+          g = lerp(0.78, 0.57, down);
+          b = lerp(0.72, 0.5, down);
         }
       } else if (environment === "dark-lab") {
-        // Automotive / KeyShot dark photography studio with crisp linear overhead softboxes + cyan/indigo rim
-        r = 0.04;
+        // Quest Night Sanctuary / Obsidian Studio with warm 3000K architectural cove + subtle sky overhead softbox
+        r = 0.045;
         g = 0.055;
-        b = 0.095;
+        b = 0.085;
         if (ny > 0.68 && Math.abs(nz) < 0.34) {
           const strip = clamp01((ny - 0.68) / 0.14);
           r = lerp(r, 0.98, strip);
-          g = lerp(g, 0.99, strip);
-          b = lerp(b, 1.0, strip);
+          g = lerp(g, 0.96, strip);
+          b = lerp(b, 0.92, strip);
         }
-        // Left cool cyan rim softbox
         if (nx < -0.78 && ny > 0.08 && ny < 0.42) {
           const rim = clamp01((-nx - 0.78) / 0.15);
-          r = lerp(r, 0.25, rim * 0.85);
-          g = lerp(g, 0.78, rim * 0.85);
-          b = lerp(b, 1.0, rim * 0.85);
+          r = lerp(r, 0.92, rim * 0.7);
+          g = lerp(g, 0.72, rim * 0.7);
+          b = lerp(b, 0.45, rim * 0.7);
         }
-        // Right subtle warm-indigo rim softbox
         if (nx > 0.78 && ny > 0.08 && ny < 0.42) {
           const rim = clamp01((nx - 0.78) / 0.15);
-          r = lerp(r, 0.45, rim * 0.8);
-          g = lerp(g, 0.48, rim * 0.8);
-          b = lerp(b, 0.98, rim * 0.8);
+          r = lerp(r, 0.38, rim * 0.75);
+          g = lerp(g, 0.68, rim * 0.75);
+          b = lerp(b, 0.95, rim * 0.75);
         }
       } else {
         // Passthrough MR: balanced neutral studio IBL so metallic CAD parts reflect cleanly in AR

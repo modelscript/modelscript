@@ -17,13 +17,14 @@ import type {
   FmuSubsystemRegistry,
 } from "@modelscript/runtime/wasm_fmu_subsystem.js";
 import { solveInitialEquationsArena } from "@modelscript/runtime/wasm_init.js";
-import type {
-  ArenaCpuSolver,
-  ArenaSimulateOptions,
-  ArenaSimulationResult,
-  SafetyViolationRecord,
-  SimDAEBuilder,
-  WasmArenaExports,
+import {
+  isAdaptiveArenaSolver,
+  type ArenaCpuSolver,
+  type ArenaSimulateOptions,
+  type ArenaSimulationResult,
+  type SafetyViolationRecord,
+  type SimDAEBuilder,
+  type WasmArenaExports,
 } from "./arena-sim-types.js";
 import type { IntegratorCallback } from "./callbacks.js";
 import type { SimulationDebugger } from "./simulation.js";
@@ -35,6 +36,7 @@ export interface ArenaSimulatorRunnerTarget {
   parameters: Map<string, number>;
   parameterVars: Set<number>;
   stateVars: Set<number>;
+  dummyDerivatives?: Set<number> | undefined;
   blocks: ArenaBltBlock[];
   sortedEquations: number[];
   isVectorMode: boolean;
@@ -42,6 +44,8 @@ export interface ArenaSimulatorRunnerTarget {
   fmuRegistry?: FmuSubsystemRegistry | undefined;
   fmuLoader?: ((fmuPath: string, instance: FmuInstanceMetadata) => FmuSubsystem) | undefined;
   debuggerHook?: SimulationDebugger | undefined;
+  hasDynamicDummySelector?: (() => boolean) | undefined;
+  reselectDummyDerivativesIfNeeded?: ((valuesByStringId: Float64Array) => boolean) | undefined;
   prepare(): void;
   simulateVector(options?: ArenaSimulateOptions): ArenaSimulationResult;
   initializeFmuSubsystems(startTime: number, stopTime: number, stepSize: number): void;
@@ -102,9 +106,38 @@ function allocateArenaEnvBuffer(arena: DAEBuilder, useWasmLinearMemory: boolean)
   return new Float64Array(envSize);
 }
 
+function collectDynamicStateIds(
+  arena: DAEBuilder,
+  stateVars: Set<number>,
+  dummyDerivatives?: Set<number>,
+): {
+  stateStringIds: number[];
+  derivStringIds: number[];
+  stateNames: string[];
+} {
+  const stateStringIds: number[] = [];
+  const derivStringIds: number[] = [];
+  const stateNames: string[] = [];
+
+  for (const varIdx of stateVars) {
+    if (dummyDerivatives?.has(varIdx)) continue;
+    const name = arena.getVarName(varIdx);
+    const nameId = arena.getVarNameId(varIdx);
+    const derName = `der(${name})`;
+    const derNameId = arena.interner.intern(derName);
+
+    stateStringIds.push(nameId);
+    derivStringIds.push(derNameId);
+    stateNames.push(name);
+  }
+
+  return { stateStringIds, derivStringIds, stateNames };
+}
+
 function populateAndSolveInitialArenaEnv(
   arena: DAEBuilder,
-  sim: Pick<ArenaSimulatorRunnerTarget, "parameters" | "parameterVars" | "stateVars">,
+  sim: Pick<ArenaSimulatorRunnerTarget, "parameters" | "parameterVars" | "stateVars"> &
+    Partial<Pick<ArenaSimulatorRunnerTarget, "dummyDerivatives" | "reselectDummyDerivativesIfNeeded">>,
   valuesByStringId: Float64Array,
   startTime: number,
   options?: {
@@ -195,23 +228,13 @@ function populateAndSolveInitialArenaEnv(
     }
   }
 
-  // Identify state/derivative StringIds
-  const stateStringIds: number[] = [];
-  const derivStringIds: number[] = [];
-  const stateNames: string[] = [];
-
-  for (const varIdx of sim.stateVars) {
-    const name = arena.getVarName(varIdx);
-    const nameId = arena.getVarNameId(varIdx);
-    const derName = `der(${name})`;
-    const derNameId = arena.interner.intern(derName);
-
-    stateStringIds.push(nameId);
-    derivStringIds.push(derNameId);
-    stateNames.push(name);
+  // Ensure initial dummy-derivative selection is well-conditioned at the start state
+  if (typeof sim.reselectDummyDerivativesIfNeeded === "function") {
+    sim.reselectDummyDerivativesIfNeeded(valuesByStringId);
   }
 
-  return { stateStringIds, derivStringIds, stateNames };
+  // Identify state/derivative StringIds (excluding dummy derivatives)
+  return collectDynamicStateIds(arena, sim.stateVars, sim.dummyDerivatives);
 }
 
 function resolveEffectiveOutputIds(
@@ -277,7 +300,8 @@ function filterHiddenOutputStates(
  */
 export function initializeArenaEnvironment(
   arena: DAEBuilder,
-  sim: Pick<ArenaSimulatorRunnerTarget, "parameters" | "parameterVars" | "stateVars">,
+  sim: Pick<ArenaSimulatorRunnerTarget, "parameters" | "parameterVars" | "stateVars"> &
+    Partial<Pick<ArenaSimulatorRunnerTarget, "dummyDerivatives" | "reselectDummyDerivativesIfNeeded">>,
   options?: {
     startTime?: number | undefined;
     parameterOverrides?: Map<string, number> | undefined;
@@ -405,11 +429,15 @@ export function executeArenaSimulation(
           ? options.solver
           : defaultSolver;
 
-  const rawResult = sim.simulate(steps, step, valuesByStringId, stateNameIds, derivNameIds, {
+  const pinnedOutputIds =
+    effectiveOutputIds ??
+    (sim.dummyDerivatives && sim.dummyDerivatives.size > 0 && stateNameIds.length > 0 ? stateNameIds : undefined);
+
+  const simOptions = {
     solver: chosenSolver,
     atol: options?.atol ?? exp.tolerance,
     rtol: options?.rtol ?? exp.tolerance,
-    ...(effectiveOutputIds !== undefined && { outputStringIds: effectiveOutputIds }),
+    ...(pinnedOutputIds !== undefined && { outputStringIds: pinnedOutputIds }),
     ...(options?.stlMonitors !== undefined && { stlMonitors: options.stlMonitors }),
     ...(options?.earlyTerminateOnViolation !== undefined && {
       earlyTerminateOnViolation: options.earlyTerminateOnViolation,
@@ -417,7 +445,64 @@ export function executeArenaSimulation(
     ...(options?.intervalBarrierCheck !== undefined && { intervalBarrierCheck: options.intervalBarrierCheck }),
     ...(options?.onStepViolation !== undefined && { onStepViolation: options.onStepViolation }),
     ...(options?.callbacks !== undefined && { callbacks: options.callbacks }),
-  });
+  };
+
+  let rawResult: {
+    t: number[];
+    y: Float64Array[];
+    terminatedEarly: boolean;
+    safetyViolations: SafetyViolationRecord[];
+    intervalIssues: string[];
+  };
+
+  if (
+    sim.dummyDerivatives &&
+    sim.dummyDerivatives.size > 0 &&
+    sim.hasDynamicDummySelector?.() &&
+    isAdaptiveArenaSolver(chosenSolver)
+  ) {
+    const chunkSize = Math.max(1, Math.min(20, Math.ceil(steps / 25)));
+    let curStateIds = stateNameIds;
+    let curDerivIds = derivNameIds;
+    const allT: number[] = [];
+    const allY: Float64Array[] = [];
+    const allViolations: SafetyViolationRecord[] = [];
+    const allIssues: string[] = [];
+    let terminatedEarly = false;
+    let doneSteps = 0;
+
+    while (doneSteps < steps) {
+      const curSteps = Math.min(chunkSize, steps - doneSteps);
+      const chunkRes = sim.simulate(curSteps, step, valuesByStringId, curStateIds, curDerivIds, simOptions);
+      const startIdx = doneSteps === 0 ? 0 : 1;
+      for (let i = startIdx; i < chunkRes.t.length; i++) {
+        allT.push(chunkRes.t[i]!);
+        allY.push(chunkRes.y[i]!);
+      }
+      if (chunkRes.safetyViolations?.length) allViolations.push(...chunkRes.safetyViolations);
+      if (chunkRes.intervalIssues?.length) allIssues.push(...chunkRes.intervalIssues);
+      if (chunkRes.terminatedEarly) {
+        terminatedEarly = true;
+        break;
+      }
+      doneSteps += curSteps;
+      if (doneSteps < steps && sim.reselectDummyDerivativesIfNeeded?.(valuesByStringId)) {
+        const refreshed = collectDynamicStateIds(arena, sim.stateVars, sim.dummyDerivatives);
+        curStateIds = refreshed.stateStringIds;
+        curDerivIds = refreshed.derivStringIds;
+      }
+    }
+
+    rawResult = {
+      t: allT,
+      y: allY,
+      terminatedEarly,
+      safetyViolations: allViolations,
+      intervalIssues: allIssues,
+    };
+  } else {
+    rawResult = sim.simulate(steps, step, valuesByStringId, stateNameIds, derivNameIds, simOptions);
+  }
 
   // ── Step 7.5: Terminate FMU subsystems ──
   sim.terminateFmuSubsystems();
@@ -630,12 +715,16 @@ export async function executeArenaSimulationAsync(
           ? options.solver
           : defaultSolver;
 
+  const pinnedAsyncOutputIds =
+    effectiveOutputIds ??
+    (sim.dummyDerivatives && sim.dummyDerivatives.size > 0 && stateNameIds.length > 0 ? stateNameIds : undefined);
+
   const rawResult = await sim.simulateAsync(steps, step, valuesByStringId, stateNameIds, derivNameIds, {
     solver: chosenSolver,
     ...(options?.signal !== undefined && { signal: options.signal }),
     atol: options?.atol ?? exp.tolerance,
     rtol: options?.rtol ?? exp.tolerance,
-    ...(effectiveOutputIds !== undefined && { outputStringIds: effectiveOutputIds }),
+    ...(pinnedAsyncOutputIds !== undefined && { outputStringIds: pinnedAsyncOutputIds }),
   });
 
   sim.terminateFmuSubsystems();

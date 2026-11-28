@@ -3,6 +3,21 @@
 import type { WritebackContext, WritebackEdit, WritebackHandler } from "@modelscript/dsl";
 import { isAsciiIdentContinue, isAsciiWhitespaceCode } from "./ascii.js";
 
+const isMatrixTransposeAt = (text: string, idx: number): boolean => {
+  let k = idx - 1;
+  while (k >= 0 && (text[k] === " " || text[k] === "\t")) k--;
+  if (k < 0) return false;
+  const code = text.charCodeAt(k);
+  return (
+    (code >= 65 && code <= 90) || // A-Z
+    (code >= 97 && code <= 122) || // a-z
+    (code >= 48 && code <= 57) || // 0-9
+    code === 95 || // _
+    code === 41 || // )
+    code === 93 // ]
+  );
+};
+
 const trimTrailingTerminators = (s: string): string => {
   let end = s.length;
   while (end > 0) {
@@ -44,7 +59,17 @@ const readValueAfterEquals = (text: string, eqIdx: number): { valStart: number; 
     }
 
     if (inQuotedIdent) {
+      if (ch === "\n") {
+        inQuotedIdent = false;
+        i++;
+        continue;
+      }
       if (ch === "\\" && i + 1 < text.length) {
+        if (text[i + 1] === "\n") {
+          inQuotedIdent = false;
+          i += 2;
+          continue;
+        }
         i += 2;
         continue;
       }
@@ -89,6 +114,11 @@ const readValueAfterEquals = (text: string, eqIdx: number): { valStart: number; 
     }
 
     if (ch === "'") {
+      if (isMatrixTransposeAt(text, i)) {
+        sawValueToken = true;
+        i++;
+        continue;
+      }
       inQuotedIdent = true;
       i++;
       continue;
@@ -170,8 +200,14 @@ const findFirstSingleEqualsValue = (text: string): { valStart: number; valEnd: n
       continue;
     }
     if (inQuoted) {
-      if (ch === "\\") i++;
-      else if (ch === "'") inQuoted = false;
+      if (ch === "\n") {
+        inQuoted = false;
+      } else if (ch === "\\") {
+        if (text[i + 1] === "\n") inQuoted = false;
+        i++;
+      } else if (ch === "'") {
+        inQuoted = false;
+      }
       continue;
     }
 
@@ -190,7 +226,9 @@ const findFirstSingleEqualsValue = (text: string): { valStart: number; valEnd: n
       continue;
     }
     if (ch === "'") {
-      inQuoted = true;
+      if (!isMatrixTransposeAt(text, i)) {
+        inQuoted = true;
+      }
       continue;
     }
     if (ch === "(" || ch === "{" || ch === "[") {
@@ -293,8 +331,7 @@ export const modelicaWriteback: WritebackHandler = (ctx: WritebackContext): Writ
   // 2. Lexical scope fallback for parameter bindings, strictly constrained to enclosing parent class
   const name = entry.name;
   const typedQueryEngine = queryEngine as
-    | { index?: { symbols?: Map<number, { startOffset?: number; endOffset?: number }> } }
-    | undefined;
+    { index?: { symbols?: Map<number, { startOffset?: number; endOffset?: number }> } } | undefined;
   if (name && entry.parentId != null && typedQueryEngine?.index?.symbols) {
     const parent = typedQueryEngine.index.symbols.get(entry.parentId);
     if (parent && parent.startOffset != null && parent.endOffset != null && parent.endOffset > parent.startOffset) {

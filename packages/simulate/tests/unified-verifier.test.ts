@@ -138,4 +138,152 @@ describe("UnifiedVerifier", () => {
     assert.equal(bounds?.[0], 10);
     assert.equal(bounds?.[1], 20);
   });
+
+  it("should run Stage 3 contracts without skipping and detect unrefined SysML v2 contracts", async () => {
+    const unrefinedSysml = `
+      package UnrefinedSystem {
+        part def Motor {
+          assert constraint { speed <= 90; }
+        }
+        requirement def SystemSpeedReq {
+          subject s : Powertrain;
+          assume constraint { ambientTemp >= -10; }
+          require constraint { speed >= 150; }
+        }
+        part def Powertrain {
+          part motor : Motor;
+        }
+      }
+    `;
+
+    const failReport = await UnifiedVerifier.verify(
+      { uri: "file:///model/unrefined.sysml", sourceText: unrefinedSysml },
+      { contracts: true, all: false },
+    );
+
+    const stage3Fail = failReport.stages["contracts"];
+    assert.ok(stage3Fail, "Stage 3 contracts must be present");
+    assert.notStrictEqual(stage3Fail.skipped, true, "Stage 3 must NOT be skipped");
+    assert.strictEqual(stage3Fail.passed, false, "Unrefined system contract must fail Stage 3");
+    assert.ok((stage3Fail.violations?.length ?? 0) > 0, "Stage 3 must report contract violation(s)");
+    assert.strictEqual(stage3Fail.violations?.[0]?.id, "MSC-VERIFY-CONTRACT-VIOLATION");
+
+    const refinedSysml = `
+      package RefinedSystem {
+        part def Motor {}
+        requirement def MotorReq {
+          subject m : Motor;
+          assume constraint { ambientTemp >= -20; }
+          require constraint { speed >= 160; }
+        }
+        requirement def SystemReq {
+          subject s : Powertrain;
+          assume constraint { ambientTemp >= -10; }
+          require constraint { speed >= 150; }
+        }
+        part def Powertrain {
+          part motor : Motor;
+        }
+      }
+    `;
+
+    const passReport = await UnifiedVerifier.verify(
+      { uri: "file:///model/refined.sysml", sourceText: refinedSysml },
+      { contracts: true, all: false },
+    );
+
+    const stage3Pass = passReport.stages["contracts"];
+    assert.ok(stage3Pass, "Stage 3 contracts must be present");
+    assert.notStrictEqual(stage3Pass.skipped, true, "Stage 3 must NOT be skipped");
+    assert.strictEqual(stage3Pass.passed, true, "Refined system contract must pass Stage 3");
+    assert.strictEqual(stage3Pass.certified, true);
+  });
+
+  it("should run Stage 4 on StateDefinition and ActionDefinition and detect state nondeterminism", async () => {
+    const nondetStateSysml = `
+      package StateMachinePkg {
+        attribute x : Real;
+        state def ControllerSM {
+          state Idle;
+          state Active;
+          state Fault;
+          transition t1 first Idle if x >= 0 then Active;
+          transition t2 first Idle if x <= 10 then Fault;
+        }
+      }
+    `;
+
+    const smReport = await UnifiedVerifier.verify(
+      { uri: "file:///model/sm.sysml", sourceText: nondetStateSysml },
+      { stateMachines: true, all: false },
+    );
+
+    const stage4 = smReport.stages["stateMachines"];
+    assert.ok(stage4, "Stage 4 stateMachines must be present");
+    assert.notStrictEqual(stage4.skipped, true, "Stage 4 must NOT be skipped for StateDefinition");
+    assert.strictEqual(stage4.passed, false, "Nondeterministic StateDefinition must fail Stage 4");
+    assert.ok(
+      stage4.violations?.some((v) => v.id === "MSC-VERIFY-STATE-NONDETERMINISM"),
+      "Stage 4 must emit MSC-VERIFY-STATE-NONDETERMINISM",
+    );
+
+    // Also verify QueryDB path with real SysML2 QueryDB for ActionDefinition soundness (reading res.diagnostics)
+    const sysml = await import("@modelscript/sysml2");
+    const brokenActionSrc = `
+      action def BrokenAction {
+        out item y : Real;
+        decide d;
+        action a1;
+        action a2;
+        join j;
+        first d if y > 0 then a1;
+        first d else then a2;
+        first a1 then j;
+        first a2 then j;
+      }
+    `;
+    const parser = sysml.getSysmlParser()!;
+    const tree = parser.parse(brokenActionSrc)!;
+    const ws = sysml.createSysML2WorkspaceIndex();
+    ws.register("file:///model/action.sysml", () => tree.rootNode as any, brokenActionSrc);
+    const qe = sysml.createSysML2QueryEngine(ws.getIndex({ eager: true }), tree);
+    const realQueryDB = qe.toQueryDB();
+
+    const actReport = await UnifiedVerifier.verify(
+      { uri: "file:///model/action.sysml", queryDB: realQueryDB },
+      { stateMachines: true, all: false },
+    );
+    const stage4Act = actReport.stages["stateMachines"];
+    assert.ok(stage4Act, "Stage 4 should run on QueryDB ActionDefinition");
+    assert.notStrictEqual(stage4Act.skipped, true);
+    assert.strictEqual(stage4Act.passed, false);
+    assert.ok((stage4Act.violations?.length ?? 0) > 0);
+  });
+
+  it("should read unhandledScenarioBox and overlappingBranches in Stage 1/2 decisions", async () => {
+    const decisionSysml = `
+      action def DecisionBug {
+        in item x : Real;
+        decide d;
+        action low;
+        action mid;
+        first d if x <= 10 then low;
+        first d if x >= 5 && x <= 20 then mid;
+      }
+    `;
+
+    const report = await UnifiedVerifier.verify(
+      { uri: "file:///model/decisions.sysml", sourceText: decisionSysml },
+      { decisions: true, all: false },
+    );
+
+    const decStage = report.stages["decisions"];
+    assert.ok(decStage);
+    assert.notStrictEqual(decStage.skipped, true);
+    assert.strictEqual(decStage.passed, false);
+    const gapViolation = decStage.violations?.find((v) => v.id === "MSC-VERIFY-DECISION-GAP");
+    const overlapViolation = decStage.violations?.find((v) => v.id === "MSC-VERIFY-DECISION-OVERLAP");
+    assert.ok(gapViolation?.witness, "Gap violation must attach unhandledScenarioBox witness");
+    assert.ok(overlapViolation?.witness, "Overlap violation must attach overlappingBranches witness");
+  });
 });

@@ -168,7 +168,8 @@ describe("PSCAD Batch 5 Formal Verification & OEM Preflight (M6068, M6080-M6083)
     const dt = 0.01;
     const n = 150;
     const time = Float64Array.from({ length: n }, (_, k) => k * dt);
-    const vPoi = Float64Array.from(time, (t) => (t >= 0.05 && t <= 0.15 ? 230e3 * 0.5 : 230e3));
+    const vNomPeak = (230e3 * Math.SQRT2) / Math.sqrt(3);
+    const vPoi = Float64Array.from(time, (t) => (t >= 0.05 && t <= 0.15 ? vNomPeak * 0.5 : vNomPeak));
     const iIbr = Float64Array.from(time, (t) => (t >= 0.05 && t <= 0.15 ? 1100 : 1000));
 
     const report = verifyIeee2800Compliance(

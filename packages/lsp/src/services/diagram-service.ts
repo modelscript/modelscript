@@ -329,6 +329,8 @@ interface DiagramLayoutLike {
 
 interface DiagramNodeLike {
   id: string;
+  name?: string | undefined;
+  label?: string | undefined;
   x?: number | undefined;
   y?: number | undefined;
   width?: number | undefined;
@@ -338,8 +340,8 @@ interface DiagramNodeLike {
 
 interface DiagramEdgeLike {
   id: string;
-  source?: { cell?: string | undefined } | undefined;
-  target?: { cell?: string | undefined } | undefined;
+  source?: string | { cell?: string | undefined; port?: string | undefined } | undefined;
+  target?: string | { cell?: string | undefined; port?: string | undefined } | undefined;
   vertices?: unknown;
 }
 
@@ -943,8 +945,43 @@ export class DiagramService {
             ) as DiagramDataLike | null;
 
             // Merge stored layout positions
-            const layout = this.sysml2Layouts.get(params.uri);
+            let layout = this.sysml2Layouts.get(params.uri);
+            if (!layout && typeof params.uri === "string" && params.uri.startsWith("file://")) {
+              try {
+                const candidates = [fileURLToPath(`${params.uri}.layout`)];
+                const lastDot = params.uri.lastIndexOf(".");
+                if (lastDot !== -1) {
+                  candidates.push(fileURLToPath(`${params.uri.substring(0, lastDot)}.layout`));
+                }
+                for (const layoutPath of candidates) {
+                  if (fs.existsSync(layoutPath)) {
+                    const content = fs.readFileSync(layoutPath, "utf-8");
+                    const parsed = (
+                      sysmlOps.parseLayout ? sysmlOps.parseLayout(content) : JSON.parse(content)
+                    ) as DiagramLayoutLike | null;
+                    if (parsed) {
+                      layout = parsed;
+                      this.sysml2Layouts.set(params.uri, parsed);
+                      break;
+                    }
+                  }
+                }
+              } catch {
+                // ignore
+              }
+            }
             if (layout && data) {
+              const nodeIdToName = new Map<string, string>();
+              for (const node of data.nodes ?? []) {
+                const sym = [...unified.symbols.values()].find(
+                  (s) => `n_${s.id}` === node.id && s.resourceId === params.uri,
+                );
+                const resolvedName = sym?.name ?? node.name ?? node.label;
+                if (resolvedName) {
+                  nodeIdToName.set(node.id, resolvedName);
+                }
+              }
+
               if (layout.elements && data.nodes) {
                 for (const node of data.nodes) {
                   const sym = [...unified.symbols.values()].find(
@@ -967,11 +1004,65 @@ export class DiagramService {
                 }
               }
               if (layout.connections && data.edges) {
+                const resolveEndpointCandidates = (
+                  ep: string | { cell?: string | undefined; port?: string | undefined } | undefined,
+                ): string[] => {
+                  if (!ep) return [];
+                  const rawCell = typeof ep === "string" ? ep : ep.cell;
+                  const rawPort = typeof ep === "string" ? undefined : ep.port;
+                  if (!rawCell) return [];
+
+                  let cellOnly = rawCell;
+                  let portOnly = rawPort;
+                  if (!portOnly && !nodeIdToName.has(rawCell)) {
+                    const dotIdx = rawCell.indexOf(".");
+                    if (dotIdx !== -1) {
+                      cellOnly = rawCell.slice(0, dotIdx);
+                      portOnly = rawCell.slice(dotIdx + 1);
+                    }
+                  }
+
+                  let name = nodeIdToName.get(cellOnly);
+                  if (!name && cellOnly.startsWith("n_")) {
+                    const symId = cellOnly.slice(2);
+                    const sym = [...unified.symbols.values()].find(
+                      (s) => String(s.id) === symId && s.resourceId === params.uri,
+                    );
+                    if (sym?.name) name = sym.name;
+                  }
+
+                  const candidates: string[] = [];
+                  if (name) {
+                    if (portOnly) candidates.push(`${name}.${portOnly}`);
+                    candidates.push(name);
+                  }
+                  if (portOnly) candidates.push(`${cellOnly}.${portOnly}`);
+                  candidates.push(cellOnly);
+                  if (rawCell !== cellOnly) candidates.push(rawCell);
+                  return [...new Set(candidates)];
+                };
+
                 for (const edge of data.edges) {
-                  const conn =
-                    layout.connections[edge.id] || layout.connections[`${edge.source?.cell}→${edge.target?.cell}`];
-                  if (conn && !Array.isArray(conn) && conn.vertices) {
-                    edge.vertices = conn.vertices;
+                  let conn = layout.connections[edge.id];
+                  if (!conn) {
+                    const srcCands = resolveEndpointCandidates(edge.source);
+                    const tgtCands = resolveEndpointCandidates(edge.target);
+                    for (const s of srcCands) {
+                      for (const t of tgtCands) {
+                        const hit = layout.connections[`${s}→${t}`];
+                        if (hit) {
+                          conn = hit;
+                          break;
+                        }
+                      }
+                      if (conn) break;
+                    }
+                  }
+                  if (conn) {
+                    const verts = Array.isArray(conn) ? conn : conn.vertices;
+                    if (verts) {
+                      edge.vertices = verts;
+                    }
                   }
                 }
               }

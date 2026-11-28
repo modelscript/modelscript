@@ -2,7 +2,7 @@
 <script setup lang="ts">
 import { ref } from "vue";
 import { INDUSTRIES, INDUSTRY_GROUPS, type IndustryGroupId } from "../data/industries";
-import { LANGUAGE_COUNT } from "../data/languages";
+import { METRICS } from "../data/metrics";
 import HomeIndustries from "./HomeIndustries.vue";
 import MsIcon from "./MsIcon.vue";
 
@@ -22,7 +22,7 @@ function countForGroup(id: IndustryGroupId): number {
         <span class="ms-eyebrow">Industries</span>
         <h1 class="idx-title">Engineering simulation for every domain, connected</h1>
         <p class="idx-lead">
-          ModelScript reads {{ LANGUAGE_COUNT }} languages and formats across {{ INDUSTRIES.length }} industries and
+          ModelScript reads {{ METRICS.languages }} languages and formats across {{ METRICS.industries }} industries and
           links them through one open, computable digital thread. Pick your domain to see the formats, standards, and
           workflows we support.
         </p>
@@ -64,7 +64,7 @@ function countForGroup(id: IndustryGroupId): number {
             @click="activeGroup = 'all'"
           >
             <span>All sectors</span>
-            <span class="idx-filter-count">{{ INDUSTRIES.length }}</span>
+            <span class="idx-filter-count">{{ METRICS.industries }}</span>
           </button>
           <button
             v-for="g in INDUSTRY_GROUPS"

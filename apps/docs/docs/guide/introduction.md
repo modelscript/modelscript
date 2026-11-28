@@ -1,6 +1,6 @@
 ---
 title: Introduction
-description: Overview of the ModelScript computable digital thread platform, polyglot WebAssembly compiler, 13 Nelson-Oppen theory oracles, and 169 documented engineering formats.
+description: "Overview of the ModelScript computable digital thread platform, polyglot WebAssembly compiler, 13 Nelson-Oppen theory oracles, and {{metrics.languages}} documented engineering formats."
 ---
 
 # Introduction
@@ -11,7 +11,7 @@ Welcome to **ModelScript**, the open-core **computable digital thread** platform
 
 ## What is the Computable Digital Thread?
 
-Modern cyber-physical systems — from electric vehicles, utility power grids, and satellites to surgical robots, proton therapy nozzles, and subsea flowlines — require tight coordination across **169 documented engineering formats** (**119 Beta, 47 Alpha, 3 Pre-Alpha**) spanning **12 industry verticals**:
+Modern cyber-physical systems — from electric vehicles, utility power grids, and satellites to surgical robots, proton therapy nozzles, and subsea flowlines — require tight coordination across **{{metrics.languages}} documented engineering formats** (**{{metrics.tierBreakdown}}**) spanning **{{metrics.industries}} industry verticals**:
 
 - **System Architecture, Requirements, Security & Ontologies** (`SysML v2`, `KerML`, `ReqIF`, `NIST OSCAL`, `OSLC 3.0`, `OWL2`, `AAS / DDP`)
 - **Multi-Domain Acausal, Optimization & Block-Diagram Simulation** (`Modelica 3.x`, `ModelScript .msx`, `AMPL`, `MATLAB Simulink`, `EASY5`, `FMI 2.0/3.0 FMU`, `SSP 1.0/2.0`)
@@ -37,20 +37,20 @@ flowchart LR
 
 ### Traditional Passive PLM vs. Computable Digital Thread
 
-| Dimension                    | Traditional Passive PLM / MBSE                              | ModelScript Computable Digital Thread                                                          |
-| :--------------------------- | :---------------------------------------------------------- | :--------------------------------------------------------------------------------------------- |
-| **Artifact Storage**         | Proprietary binary blobs in centralized SQL/PLM vaults      | Plain-text, human-readable source files versioned in Git                                       |
-| **Cross-Domain Links**       | Manual, untyped hyperlinks that silently go stale           | Typed `@satisfies` / `@verifies` bindings & bidirectional Triple Graph Grammars (TGG)          |
-| **Static Analysis**          | Checked manually during design reviews                      | **1,432 static lint rules** across **105 formats** evaluated on every keystroke and CI push    |
-| **Requirement Verification** | Post-hoc spreadsheet sign-offs                              | Automated $\text{CDCL}(\mathcal{T})$ SMT, IC3/PDR, and Taylor-model reachability proofs        |
-| **Code Review & Diffs**      | Opaque binary attachments or screenshot exports             | Structural AST/DAE diffs and visual schematic PR diffs (`msx pr-diff`)                         |
-| **AI Copilot Integration**   | Unverified text generation prone to physical hallucinations | Closed-loop MCP server (`@modelscript/mcp`) grounded in DAE solvers and formal counterexamples |
+| Dimension                    | Traditional Passive PLM / MBSE                              | ModelScript Computable Digital Thread                                                                                               |
+| :--------------------------- | :---------------------------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------- |
+| **Artifact Storage**         | Proprietary binary blobs in centralized SQL/PLM vaults      | Plain-text, human-readable source files versioned in Git                                                                            |
+| **Cross-Domain Links**       | Manual, untyped hyperlinks that silently go stale           | Typed `@satisfies` / `@verifies` bindings & bidirectional Triple Graph Grammars (TGG)                                               |
+| **Static Analysis**          | Checked manually during design reviews                      | **{{metrics.lintRules}} static lint rules** across **{{metrics.lintedLanguages}} formats** evaluated on every keystroke and CI push |
+| **Requirement Verification** | Post-hoc spreadsheet sign-offs                              | Automated $\text{CDCL}(\mathcal{T})$ SMT, IC3/PDR, and Taylor-model reachability proofs                                             |
+| **Code Review & Diffs**      | Opaque binary attachments or screenshot exports             | Structural AST/DAE diffs and visual schematic PR diffs (`msx pr-diff`)                                                              |
+| **AI Copilot Integration**   | Unverified text generation prone to physical hallucinations | Closed-loop MCP server (`@modelscript/mcp`) grounded in DAE solvers and formal counterexamples                                      |
 
 ---
 
 ## Core Pillars of ModelScript
 
-### 1. Code-First Engineering Across 169 Documented Formats (119 Beta, 47 Alpha, 3 Pre-Alpha)
+### 1. Code-First Engineering Across {{metrics.languages}} Documented Formats ({{metrics.tierBreakdown}})
 
 Every model, schematic, requirement, netlist, and mesh configuration lives as clean text in Git. Engineers diff, review, merge, and gate physical hardware designs using standard pull requests, SARIF code scanning, and reproducible CI/CD pipelines.
 
@@ -86,13 +86,13 @@ A single background worker pool (`@modelscript/lsp`) indexes polyglot workspaces
 
 ### 6. AI-Native Closed-Loop Engineering (`@modelscript/mcp`)
 
-Large language models struggle with physical engineering when left to guess differential equations in free text. `@modelscript/mcp` exposes **121 static deterministic compiler, simulation, CAD, ECAD, TGG, ALM, MagicDraw, grid/water/telecom, UQ, and formal verification tools** over the Model Context Protocol (MCP). AI agents iteratively draft code, run `modelica_lint`, integrate stiff DAEs with `modelica_simulate`, falsify requirements, and calibrate parameters via `modelica_diff_calibrate` until every formal proof passes.
+Large language models struggle with physical engineering when left to guess differential equations in free text. `@modelscript/mcp` exposes **{{metrics.mcpTools}} static deterministic compiler, simulation, CAD, ECAD, TGG, ALM, MagicDraw, grid/water/telecom, UQ, and formal verification tools** over the Model Context Protocol (MCP). AI agents iteratively draft code, run `modelica_lint`, integrate stiff DAEs with `modelica_simulate`, falsify requirements, and calibrate parameters via `modelica_diff_calibrate` until every formal proof passes.
 
 ---
 
 ## Ready to Get Started?
 
-- **[Installation](./installation.md)** — Explore zero-install Ansatz and Studio, or set up the VS Code extension, `msx` CLI, or `@modelscript/mcp` AI agent server.
+- **[Installation](./installation.md)** — Explore zero-install ModelScript Editor and ModelScript Studio, or set up the VS Code extension, `msx` CLI, or `@modelscript/mcp` AI agent server.
 - **[Getting Started Tutorial](./getting-started.md)** — Build, verify, bind to 3D CAD, simulate, and export your first end-to-end computable digital thread.
 - **[AI Agents & MCP Workflows](./ai-agents.md)** — Connect Claude Code, Cursor, or custom LLM orchestrators to the deterministic compiler and solver loop.
 - **[CI/CD & GitHub Actions](./ci-cd.md)** — Gate pull requests with polyglot linting, SARIF formal verification reports, visual schematic diffs, and FDA/ISO compliance dossiers.

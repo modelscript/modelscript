@@ -203,9 +203,12 @@ export const ObjPanel: React.FC<LanguagePanelProps> = ({
                 Export STL
               </PanelButton>
             )}
-            {mode === "artifact" && host.openInAnsatzEditor && code && (
-              <PanelButton variant="primary" onClick={() => host.openInAnsatzEditor?.(code, dialect || "obj", title)}>
-                Open in Ansatz Editor
+            {mode === "artifact" && host.openInModelScriptEditor && code && (
+              <PanelButton
+                variant="primary"
+                onClick={() => host.openInModelScriptEditor?.(code, dialect || "obj", title)}
+              >
+                Open in ModelScript Editor
               </PanelButton>
             )}
           </>

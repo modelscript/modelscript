@@ -228,16 +228,16 @@ export function PartMaterial({
   let resolvedEnvMapIntensity = surface.envMapIntensity;
 
   if (isGhost) {
-    resolvedColor = "#38bdf8";
-    resolvedEmissive = "#1d4ed8";
-    resolvedEmissiveIntensity = 0.55;
-    resolvedMetalness = 0.2;
-    resolvedRoughness = 0.25;
+    resolvedColor = "#cbd5e1";
+    resolvedEmissive = "#475569";
+    resolvedEmissiveIntensity = 0.08;
+    resolvedMetalness = 0.16;
+    resolvedRoughness = 0.38;
     resolvedClearcoat = 0;
     resolvedClearcoatRoughness = 0;
     resolvedAnisotropy = 0;
     resolvedIridescence = 0;
-    resolvedEnvMapIntensity = 0.6;
+    resolvedEnvMapIntensity = 0.55;
   } else if (activeVertexColors) {
     // Let the true per-vertex Von Mises / CFD Cp / Thermal colors define the surface cleanly
     resolvedColor = "#ffffff";
@@ -2478,13 +2478,13 @@ function GltfHeroModel({
       m.clipShadows = true;
 
       if (isGhost) {
-        m.color.set("#38bdf8");
-        m.emissive.set("#1d4ed8");
-        m.emissiveIntensity = 0.55;
-        m.metalness = 0.2;
-        m.roughness = 0.25;
+        m.color.set("#cbd5e1");
+        m.emissive.set("#475569");
+        m.emissiveIntensity = 0.08;
+        m.metalness = 0.16;
+        m.roughness = 0.38;
         m.clearcoat = 0;
-        m.envMapIntensity = 0.85;
+        m.envMapIntensity = 0.65;
         m.vertexColors = false;
         m.map = null;
         m.transparent = true;

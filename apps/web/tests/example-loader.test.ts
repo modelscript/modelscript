@@ -2,7 +2,7 @@
 
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { loadExampleById, loadLanguageExamples } from "../src/pages/ansatz-editor/generated/example-loader.js";
+import { loadExampleById, loadLanguageExamples } from "../src/pages/modelscript-editor/generated/example-loader.js";
 
 describe("example-loader lazy chunk loading", () => {
   it("loads multi-file psse-03-ieee9-dynamics with both ieee9.raw and ieee9.dyr", async () => {

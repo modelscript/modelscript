@@ -9,6 +9,7 @@
 # ==============================================================================
 
 ARG PREBUILT=false
+ARG BUNDLE_WEBLLM_MODELS=false
 
 # ---- Shared Alpine base with native build tools ----
 FROM node:24-alpine AS deps
@@ -227,13 +228,18 @@ COPY languages/usgs-dem/package.json languages/usgs-dem/
 RUN --mount=type=cache,id=pnpm,target=/pnpm/store pnpm install --frozen-lockfile --ignore-scripts && pnpm rebuild better-sqlite3
 
 # ==============================================================================
-# IDE Assets & WebLLM Weights (bundled into API & Appliance images)
+# IDE Assets & WebLLM Weights (optional; skipped by default when BUNDLE_WEBLLM_MODELS=false)
 # ==============================================================================
-FROM node:24-alpine AS download-model
+FROM node:24-alpine AS download-model-true
 RUN apk add --no-cache curl bash
 WORKDIR /app/apps/ide
 COPY apps/ide/scripts/download-model.sh scripts/download-model.sh
 RUN bash scripts/download-model.sh
+
+FROM alpine:3.21 AS download-model-false
+RUN mkdir -p /app/apps/ide/models
+
+FROM download-model-${BUNDLE_WEBLLM_MODELS} AS download-model
 
 FROM deps AS build-ide-false
 COPY scripts scripts

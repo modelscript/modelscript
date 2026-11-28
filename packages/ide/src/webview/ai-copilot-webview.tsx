@@ -2,7 +2,7 @@
 
 import { useEditorHost, useEditorTheme } from "@modelscript/editor/host";
 import { AnsatzAiPanel } from "@modelscript/editor/workbench/panels/AnsatzAiPanel.js";
-import type { ComputeDialPreset } from "@modelscript/editor/workbench/panels/AnsatzTrainingStudioPanel.js";
+import type { ComputeDialPreset } from "@modelscript/editor/workbench/panels/ModelScriptTrainingStudioPanel.js";
 import type { AnsatzDiagnosticSummary, AnsatzToolHost } from "@modelscript/editor/workbench/util/ansatz-tool-bridge.js";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";

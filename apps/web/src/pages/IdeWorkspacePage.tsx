@@ -830,7 +830,7 @@ export const IdeWorkspacePage: React.FC = () => {
 
   const canOpenInAnsatz = !namespace && !project && !isMultiFileArtifact(artifactMetadata);
 
-  const handleOpenInAnsatzEditor = () => {
+  const handleOpenInModelScriptEditor = () => {
     const url = buildEditorUrlForArtifact({
       artifactId: resolveForkedFromId(),
       viewType: artifactMetadata?.viewType,
@@ -1018,7 +1018,7 @@ export const IdeWorkspacePage: React.FC = () => {
               {canOpenInAnsatz && (
                 <button
                   type="button"
-                  onClick={handleOpenInAnsatzEditor}
+                  onClick={handleOpenInModelScriptEditor}
                   style={{
                     display: "inline-flex",
                     alignItems: "center",

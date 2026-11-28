@@ -61,7 +61,7 @@ test("Feature Flag System & Launch Readiness Matrix Verification", async (t) => 
     // Guest evaluation
     const guestRes = await request(app).get("/api/v1/flags").expect(200);
     assert.strictEqual(guestRes.body.modelica_simulation, true);
-    assert.strictEqual(guestRes.body.ansatz_editor, true);
+    assert.strictEqual(guestRes.body.modelscript_editor, true);
     assert.strictEqual(guestRes.body.package_browser, true);
     assert.strictEqual(guestRes.body.cad_step_viewer, true);
     assert.strictEqual(guestRes.body.heavy_vscode_ide, true);
@@ -80,6 +80,18 @@ test("Feature Flag System & Launch Readiness Matrix Verification", async (t) => 
     assert.strictEqual(guestRes.body.sysml2_omg_api, false);
     assert.strictEqual(guestRes.body.experimental_viewers, false);
     assert.strictEqual(guestRes.body.composer_ai_polish, false);
+    assert.strictEqual(guestRes.body.ansatz_ai, false);
+    assert.strictEqual(guestRes.body.ml_arena, false);
+    assert.strictEqual(guestRes.body.ai_studio, false);
+    assert.strictEqual(guestRes.body.rlhf_arena, false);
+    assert.strictEqual(guestRes.body.vr_rotunda, false);
+    assert.strictEqual(guestRes.body.vr, false);
+    assert.strictEqual(guestRes.body.webxr_vr, false);
+    assert.strictEqual(guestRes.body.inspector_calibration, false);
+    assert.strictEqual(guestRes.body.inspector_rtm_contracts, false);
+    assert.strictEqual(guestRes.body.inspector_opt_uq, false);
+    assert.strictEqual(guestRes.body.inspector_repl, false);
+    assert.strictEqual(guestRes.body.inspector_modelica_diagram, false);
     assert.strictEqual(guestRes.body.feeds_page, false);
     assert.strictEqual(guestRes.body.rss_feeds, false);
     assert.strictEqual(guestRes.body.spaces_hub, false);
@@ -143,7 +155,48 @@ test("Feature Flag System & Launch Readiness Matrix Verification", async (t) => 
     // RSS feeds endpoint
     await request(app).get("/api/v1/social/feeds").set("Authorization", `Bearer ${regularToken}`).expect(404);
     await request(app).get("/api/v1/social/feeds").set("Authorization", `Bearer ${adminToken}`).expect(404);
+
+    // AI & ML Arena endpoints disabled by default
+    await request(app).get("/api/v1/ai/providers").set("Authorization", `Bearer ${regularToken}`).expect(404);
+    await request(app).get("/api/v1/ai/providers").set("Authorization", `Bearer ${adminToken}`).expect(404);
+    await request(app).get("/api/v1/rlhf/challenges").set("Authorization", `Bearer ${regularToken}`).expect(404);
+    await request(app).get("/api/v1/models").set("Authorization", `Bearer ${regularToken}`).expect(404);
+    await request(app).get("/api/v1/runs").set("Authorization", `Bearer ${regularToken}`).expect(404);
   });
+
+  await t.test(
+    "FEATURE_FLAGS_ENABLE_ALL=true enables all flags while respecting explicit per-flag overrides",
+    async () => {
+      const prevEnableAll = process.env["FEATURE_FLAGS_ENABLE_ALL"];
+      const prevVrOverride = process.env["FEATURE_FLAG_VR_ROTUNDA"];
+      try {
+        process.env["FEATURE_FLAGS_ENABLE_ALL"] = "true";
+        delete process.env["FEATURE_FLAG_VR_ROTUNDA"];
+
+        const allOnRes = await request(app).get("/api/v1/flags").expect(200);
+        assert.strictEqual(allOnRes.body.vr_rotunda, true);
+        assert.strictEqual(allOnRes.body.ansatz_ai, true);
+        assert.strictEqual(allOnRes.body.ml_arena, true);
+        assert.strictEqual(allOnRes.body.cae_cloud_solver, true);
+        assert.strictEqual(allOnRes.body.composer_ai_polish, true);
+
+        // AI route should be accessible when all flags are enabled
+        await request(app).get("/api/v1/ai/providers").expect(200);
+
+        // Explicit per-flag false override takes precedence over FEATURE_FLAGS_ENABLE_ALL
+        process.env["FEATURE_FLAG_VR_ROTUNDA"] = "false";
+        const overrideRes = await request(app).get("/api/v1/flags").expect(200);
+        assert.strictEqual(overrideRes.body.vr_rotunda, false);
+        assert.strictEqual(overrideRes.body.vr, false);
+        assert.strictEqual(overrideRes.body.ansatz_ai, true);
+      } finally {
+        if (prevEnableAll === undefined) delete process.env["FEATURE_FLAGS_ENABLE_ALL"];
+        else process.env["FEATURE_FLAGS_ENABLE_ALL"] = prevEnableAll;
+        if (prevVrOverride === undefined) delete process.env["FEATURE_FLAG_VR_ROTUNDA"];
+        else process.env["FEATURE_FLAG_VR_ROTUNDA"] = prevVrOverride;
+      }
+    },
+  );
 
   await t.test("Admin can list and dynamically toggle flags via /api/v1/admin/flags", async () => {
     // List flags

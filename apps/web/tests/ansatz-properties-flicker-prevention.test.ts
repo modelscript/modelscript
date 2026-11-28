@@ -6,7 +6,7 @@ import path from "node:path";
 import { describe, it } from "node:test";
 
 describe("Ansatz Properties Panel Zero-Flicker & Smooth Synchronization", () => {
-  const ansatzPath = path.resolve(import.meta.dirname, "../../../packages/editor/src/workbench/AnsatzEditor.tsx");
+  const ansatzPath = path.resolve(import.meta.dirname, "../../../packages/editor/src/workbench/ModelScriptEditor.tsx");
   const propertiesPath = path.resolve(import.meta.dirname, "../../../packages/editor/src/workbench/Properties.tsx");
   const diagramDir = path.resolve(import.meta.dirname, "../../../packages/diagram/src");
   const readDiagramSrc = () =>

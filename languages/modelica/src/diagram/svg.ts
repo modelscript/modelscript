@@ -560,6 +560,12 @@ function formatOriginRotationTransform(ox: number, oy: number, rot: number): str
   return parts.length > 0 ? ` transform="${parts.join(" ")}"` : "";
 }
 
+export function computeUprightTextCounterRotation(totalSvgAngleDeg: number): number {
+  let norm = ((totalSvgAngleDeg % 360) + 360) % 360;
+  if (norm > 180) norm -= 360;
+  return norm >= 90 || norm < -90 ? 180 : 0;
+}
+
 function renderGraphicItemString(
   ctx: SvgStringContext,
   graphicItem: IGraphicItem,
@@ -708,12 +714,16 @@ function renderGraphicItemString(
       ) {
         const signX = parentTransform.scaleX < 0 ? -1 : 1;
         const signY = parentTransform.scaleY < 0 ? -1 : 1;
-        const counterRot = -parentTransform.rotate;
-        transformParts.push(`translate(${textX}, ${textY})`);
-        if (signX < 0 || signY < 0) transformParts.push(`scale(${signX}, ${signY})`);
-        if (counterRot !== 0) transformParts.push(`rotate(${counterRot})`);
-        transformParts.push(`translate(${-textX}, ${-textY})`);
-        unflippedAttr = ' data-unflipped="true"';
+        const hasOddFlip = signX < 0 !== signY < 0;
+        const effectiveItemRot = hasOddFlip ? -rot : rot;
+        const counterRot = computeUprightTextCounterRotation(parentTransform.rotate + effectiveItemRot);
+        if (signX < 0 || signY < 0 || counterRot !== 0) {
+          transformParts.push(`translate(${textX}, ${textY})`);
+          if (signX < 0 || signY < 0) transformParts.push(`scale(${signX}, ${signY})`);
+          if (counterRot !== 0) transformParts.push(`rotate(${counterRot})`);
+          transformParts.push(`translate(${-textX}, ${-textY})`);
+          unflippedAttr = ' data-unflipped="true"';
+        }
       }
       const textTransformAttr = transformParts.length > 0 ? ` transform="${transformParts.join(" ")}"` : "";
       const compLabelAttr = isComponentLabel ? ' data-component-label="true"' : "";

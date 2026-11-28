@@ -82,12 +82,12 @@ export const OpenSimPanel: React.FC<LanguagePanelProps> = ({
                 Export SVG
               </PanelButton>
             )}
-            {mode === "artifact" && host.openInAnsatzEditor && code && (
+            {mode === "artifact" && host.openInModelScriptEditor && code && (
               <PanelButton
                 variant="primary"
-                onClick={() => host.openInAnsatzEditor?.(code, dialect || "opensim", title)}
+                onClick={() => host.openInModelScriptEditor?.(code, dialect || "opensim", title)}
               >
-                Open in Ansatz Editor
+                Open in ModelScript Editor
               </PanelButton>
             )}
           </>

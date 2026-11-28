@@ -369,4 +369,18 @@ describe("pscad diagram actions (delete, reconnect, id-less wires, buses)", () =
     assert.equal(newBus.position.x, 360);
     assert.equal(newBus.position.y, 180);
   });
+
+  it("preserves mirror flag (orient 4..7) when rotating a mirrored component", () => {
+    const mirroredSample = sample.replace(
+      'id="20" name="master:resistor" x="100" y="50" w="60" h="40" z="1" orient="0"',
+      'id="20" name="master:resistor" x="100" y="50" w="60" h="40" z="1" orient="4"',
+    );
+    const rotPlan = planDiagramActions(mirroredSample, [{ type: "rotate", item: { name: "cmp_20", rotation: 90 } }]);
+    assert.deepEqual(rotPlan.unresolved, []);
+    const out = applyTextEdits(mirroredSample, rotPlan.edits);
+    const m = buildProjectModel(out);
+    assert.equal(m.errors.length, 0);
+    const inst = m.definitions.get("Main")!.instances[0]!;
+    assert.equal(inst.orient, 5, "90 deg rotation of mirrored component (orient 4) must yield orient 5");
+  });
 });

@@ -30,6 +30,8 @@ export interface SandboxMonacoHandle {
   refreshSemanticTokens(): void;
   setTheme(isDark: boolean): void;
   revealRange(startLine: number, startCharacter: number, endLine?: number, endCharacter?: number): void;
+  undo(): void;
+  redo(): void;
   focus(): void;
   layout(): void;
   dispose(): void;
@@ -45,6 +47,7 @@ export interface MountSandboxMonacoOptions {
   onChange: (nextCode: string) => void;
   onPaste?: (pastedText: string) => void;
   onQuickFixApplied?: () => void;
+  onSemanticTokensLoadingChange?: (loading: boolean) => void;
 }
 
 const XML_DIALECTS = new Set([
@@ -117,6 +120,26 @@ let semanticLegend: import("monaco-editor").languages.SemanticTokensLegend | nul
 // Active diagnostics cache per URI for hover & code-action enrichment
 const diagnosticsCache = new Map<string, LspDiagnostic[]>();
 const semanticTokensRefreshers = new Set<() => void>();
+const semanticLoadingListeners = new Set<(loading: boolean) => void>();
+let inFlightSemanticTokenRequests = 0;
+
+function beginSemanticTokenRequest(): void {
+  inFlightSemanticTokenRequests++;
+  if (inFlightSemanticTokenRequests === 1) {
+    for (const listener of semanticLoadingListeners) {
+      listener(true);
+    }
+  }
+}
+
+function endSemanticTokenRequest(): void {
+  inFlightSemanticTokenRequests = Math.max(0, inFlightSemanticTokenRequests - 1);
+  if (inFlightSemanticTokenRequests === 0) {
+    for (const listener of semanticLoadingListeners) {
+      listener(false);
+    }
+  }
+}
 
 function registerMonarchForLang(monaco: typeof import("monaco-editor"), langId: string): void {
   if (langId === "msx-modelica") {
@@ -619,27 +642,33 @@ function registerThemes(monaco: typeof import("monaco-editor")): void {
     base: "vs-dark",
     inherit: true,
     rules: [
-      { token: "keyword", foreground: "c084fc", fontStyle: "bold" },
-      { token: "type", foreground: "38bdf8" },
-      { token: "class", foreground: "67e8f9", fontStyle: "bold" },
-      { token: "function", foreground: "93c5fd" },
-      { token: "parameter", foreground: "fbbf24" },
-      { token: "variable", foreground: "e2e8f0" },
-      { token: "string", foreground: "86efac" },
-      { token: "number", foreground: "f9a8d4" },
-      { token: "comment", foreground: "64748b", fontStyle: "italic" },
-      { token: "operator", foreground: "94a3b8" },
-      { token: "annotation", foreground: "22d3ee" },
-      { token: "namespace", foreground: "a5b4fc" },
-      { token: "enumMember", foreground: "fda4af" },
+      { token: "keyword", foreground: "569cd6" },
+      { token: "type", foreground: "4ec9b0" },
+      { token: "class", foreground: "4ec9b0" },
+      { token: "struct", foreground: "4ec9b0" },
+      { token: "interface", foreground: "4ec9b0" },
+      { token: "namespace", foreground: "4ec9b0" },
+      { token: "function", foreground: "dcdcaa" },
+      { token: "method", foreground: "dcdcaa" },
+      { token: "annotation", foreground: "dcdcaa" },
+      { token: "parameter", foreground: "9cdcfe" },
+      { token: "variable", foreground: "9cdcfe" },
+      { token: "property", foreground: "9cdcfe" },
+      { token: "enumMember", foreground: "4fc1ff" },
+      { token: "identifier", foreground: "d4d4d4" },
+      { token: "string", foreground: "ce9178" },
+      { token: "number", foreground: "b5cea8" },
+      { token: "comment", foreground: "6a9955" },
+      { token: "operator", foreground: "d4d4d4" },
+      { token: "delimiter", foreground: "d4d4d4" },
     ],
     colors: {
-      "editor.background": "#0b1120",
-      "editor.foreground": "#e2e8f0",
-      "editorLineNumber.foreground": "#475569",
-      "editorLineNumber.activeForeground": "#94a3b8",
-      "editor.lineHighlightBackground": "#1e293b55",
-      "editorGutter.background": "#0b1120",
+      "editor.background": "#1e1e1e",
+      "editor.foreground": "#d4d4d4",
+      "editorLineNumber.foreground": "#858585",
+      "editorLineNumber.activeForeground": "#c6c6c6",
+      "editor.lineHighlightBackground": "#2a2d2e",
+      "editorGutter.background": "#1e1e1e",
     },
   });
 
@@ -647,21 +676,33 @@ function registerThemes(monaco: typeof import("monaco-editor")): void {
     base: "vs",
     inherit: true,
     rules: [
-      { token: "keyword", foreground: "7c3aed", fontStyle: "bold" },
-      { token: "type", foreground: "0284c7" },
-      { token: "class", foreground: "0369a1", fontStyle: "bold" },
-      { token: "function", foreground: "2563eb" },
-      { token: "parameter", foreground: "b45309" },
-      { token: "variable", foreground: "1e293b" },
-      { token: "string", foreground: "15803d" },
-      { token: "number", foreground: "be185d" },
-      { token: "comment", foreground: "64748b", fontStyle: "italic" },
-      { token: "operator", foreground: "475569" },
-      { token: "annotation", foreground: "0891b2" },
+      { token: "keyword", foreground: "0000ff" },
+      { token: "type", foreground: "267f99" },
+      { token: "class", foreground: "267f99" },
+      { token: "struct", foreground: "267f99" },
+      { token: "interface", foreground: "267f99" },
+      { token: "namespace", foreground: "267f99" },
+      { token: "function", foreground: "795e26" },
+      { token: "method", foreground: "795e26" },
+      { token: "annotation", foreground: "795e26" },
+      { token: "parameter", foreground: "001080" },
+      { token: "variable", foreground: "001080" },
+      { token: "property", foreground: "001080" },
+      { token: "enumMember", foreground: "0070c1" },
+      { token: "identifier", foreground: "000000" },
+      { token: "string", foreground: "a31515" },
+      { token: "number", foreground: "098658" },
+      { token: "comment", foreground: "008000" },
+      { token: "operator", foreground: "000000" },
+      { token: "delimiter", foreground: "000000" },
     ],
     colors: {
       "editor.background": "#ffffff",
-      "editor.foreground": "#0f172a",
+      "editor.foreground": "#000000",
+      "editorLineNumber.foreground": "#237893",
+      "editorLineNumber.activeForeground": "#0b216f",
+      "editor.lineHighlightBackground": "#f3f3f3",
+      "editorGutter.background": "#ffffff",
     },
   });
 
@@ -689,6 +730,7 @@ function ensureLanguageRegistered(monaco: typeof import("monaco-editor"), langId
       getLegend: () => legend,
       onDidChange: emitter.event,
       async provideDocumentSemanticTokens(model) {
+        beginSemanticTokenRequest();
         try {
           const res = await getSemanticTokensDocsLsp(model.uri.toString());
           if (!res || !Array.isArray(res.data) || res.data.length === 0) return null;
@@ -698,6 +740,8 @@ function ensureLanguageRegistered(monaco: typeof import("monaco-editor"), langId
           };
         } catch {
           return null;
+        } finally {
+          endSemanticTokenRequest();
         }
       },
       releaseDocumentSemanticTokens() {},
@@ -914,11 +958,22 @@ export async function mountSandboxMonaco(options: MountSandboxMonacoOptions): Pr
   let activeUri = options.initialUri;
   let suppressChange = false;
 
+  const semanticLoadingHandler = options.onSemanticTokensLoadingChange;
+  if (semanticLoadingHandler) {
+    semanticLoadingListeners.add(semanticLoadingHandler);
+  }
+
   function getOrCreateModel(uri: string, code: string, langSlug: string): import("monaco-editor").editor.ITextModel {
     const targetLang = mapSlugToMonacoLang(langSlug);
     ensureLanguageRegistered(monaco, targetLang);
-    const existing = models.get(uri) ?? monaco.editor.getModel(monaco.Uri.parse(uri));
-    if (existing) {
+    const parsedUri = monaco.Uri.parse(uri);
+    const cachedModel = models.get(uri);
+    if (cachedModel?.isDisposed()) {
+      models.delete(uri);
+      modelLangs.delete(uri);
+    }
+    const existing = models.get(uri) ?? monaco.editor.getModel(parsedUri);
+    if (existing && !existing.isDisposed()) {
       models.set(uri, existing);
       if (modelLangs.get(uri) !== targetLang) {
         monaco.editor.setModelLanguage(existing, targetLang);
@@ -926,7 +981,7 @@ export async function mountSandboxMonaco(options: MountSandboxMonacoOptions): Pr
       }
       return existing;
     }
-    const created = monaco.editor.createModel(code, targetLang, monaco.Uri.parse(uri));
+    const created = monaco.editor.createModel(code, targetLang, parsedUri);
     models.set(uri, created);
     modelLangs.set(uri, targetLang);
     return created;
@@ -1016,18 +1071,22 @@ export async function mountSandboxMonaco(options: MountSandboxMonacoOptions): Pr
       editor.updateOptions({ readOnly });
       const cached = diagnosticsCache.get(uri);
       if (cached) applyMarkersToModel(uri, cached);
+      editor.layout();
+      if (typeof requestAnimationFrame === "function") {
+        requestAnimationFrame(() => editor.layout());
+      }
     },
     setReadOnly(readOnly: boolean): void {
       editor.updateOptions({ readOnly });
     },
     setValue(nextCode: string): void {
       const model = editor.getModel();
-      if (!model) return;
+      if (!model || model.isDisposed()) return;
       writeModelText(model, nextCode);
     },
     setValueForUri(uri: string, nextCode: string, langSlug?: string): void {
       const existing = models.get(uri);
-      if (existing) {
+      if (existing && !existing.isDisposed()) {
         writeModelText(existing, nextCode);
       } else if (langSlug) {
         getOrCreateModel(uri, nextCode, langSlug);
@@ -1035,7 +1094,7 @@ export async function mountSandboxMonaco(options: MountSandboxMonacoOptions): Pr
     },
     setLanguage(langSlug: string): void {
       const model = editor.getModel();
-      if (!model) return;
+      if (!model || model.isDisposed()) return;
       const targetLang = mapSlugToMonacoLang(langSlug);
       ensureLanguageRegistered(monaco, targetLang);
       if (modelLangs.get(activeUri) === targetLang) return;
@@ -1051,7 +1110,17 @@ export async function mountSandboxMonaco(options: MountSandboxMonacoOptions): Pr
       const model = models.get(uri);
       if (model) {
         models.delete(uri);
-        model.dispose();
+        if (editor.getModel() === model) {
+          suppressChange = true;
+          try {
+            editor.setModel(null);
+          } finally {
+            suppressChange = false;
+          }
+        }
+        if (!model.isDisposed()) {
+          model.dispose();
+        }
       }
     },
     refreshSemanticTokens(): void {
@@ -1073,6 +1142,12 @@ export async function mountSandboxMonaco(options: MountSandboxMonacoOptions): Pr
       editor.revealRangeInCenter(range);
       editor.setSelection(range);
     },
+    undo(): void {
+      editor.trigger("diagram", "undo", null);
+    },
+    redo(): void {
+      editor.trigger("diagram", "redo", null);
+    },
     focus(): void {
       editor.focus();
     },
@@ -1080,11 +1155,14 @@ export async function mountSandboxMonaco(options: MountSandboxMonacoOptions): Pr
       editor.layout();
     },
     dispose(): void {
+      if (semanticLoadingHandler) {
+        semanticLoadingListeners.delete(semanticLoadingHandler);
+      }
       subChange.dispose();
       subPaste.dispose();
       editor.dispose();
       for (const m of models.values()) {
-        m.dispose();
+        if (!m.isDisposed()) m.dispose();
       }
       models.clear();
       modelLangs.clear();

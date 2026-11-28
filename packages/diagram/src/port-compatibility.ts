@@ -629,10 +629,22 @@ export function evaluateModelScriptPortCompatibility(
       };
     }
 
-    // SysML v1/v2 / MagicDraw conjugation guard when both ports explicitly specify conjugation on same custom port type
+    // SysML v1/v2 / MagicDraw conjugation guard for directed or explicitly conjugated ports
     const langLower = options.languageId?.toLowerCase() ?? "";
+    const hasDirectedPolarity = (p: ModelScriptPortDescriptor): boolean => {
+      const dir = p.direction?.toLowerCase().trim();
+      if (dir === "in" || dir === "input" || dir === "out" || dir === "output") return true;
+      return Boolean(p.portSignature?.variables.some((v) => v.direction === "in" || v.direction === "out"));
+    };
+    const isDirectedOrConjugated =
+      langLower === "magicdraw" ||
+      source.isConjugated === true ||
+      target.isConjugated === true ||
+      hasDirectedPolarity(source) ||
+      hasDirectedPolarity(target);
     if (
       (langLower === "sysml2" || langLower === "sysml" || langLower === "magicdraw") &&
+      isDirectedOrConjugated &&
       typeof source.isConjugated === "boolean" &&
       typeof target.isConjugated === "boolean" &&
       source.isConjugated === target.isConjugated &&

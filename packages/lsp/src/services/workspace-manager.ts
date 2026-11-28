@@ -489,6 +489,13 @@ export class WorkspaceManager {
     this.documentInstances.delete(uri);
     this.documentContexts.delete(uri);
     this.digitalThreadIndex.disposeDocument(uri);
+    const normUri = uri.replace(/^file:\/\/\/+/, "file:///");
+    const oneSlashUri = uri.replace(/^file:\/\/\/+/, "file:/");
+    for (const u of new Set([uri, normUri, oneSlashUri])) {
+      if (typeof this.unifiedWorkspace?.deleteDocument === "function") {
+        this.unifiedWorkspace.deleteDocument(u);
+      }
+    }
     type DisposableQueryEngine = QueryEngine & { disposeDocument?: (docUri: string) => void };
     const eng = globalLanguageRegistry.getQueryEngineForUri(uri) as DisposableQueryEngine | undefined;
     eng?.disposeDocument?.(uri);

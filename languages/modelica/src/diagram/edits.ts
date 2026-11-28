@@ -682,15 +682,19 @@ function getPlacementEdit(lines: string[], classInstance: ModelicaClassInstance,
     if (Number.isFinite(Number(layerTrans.origin[0]))) existingOriginX = Number(layerTrans.origin[0]);
     if (Number.isFinite(Number(layerTrans.origin[1]))) existingOriginY = Number(layerTrans.origin[1]);
   }
+  let localMidX = 0;
+  let localMidY = 0;
   if (extent && extent.length >= 2) {
     const [[x1, y1], [x2, y2]] = extent;
     if (Number.isFinite(x1) && Number.isFinite(x2)) {
       flipX = x1 > x2;
       if (Math.abs(x2 - x1) > 0) existingWidth = Math.abs(x2 - x1);
+      localMidX = (x1 + x2) / 2;
     }
     if (Number.isFinite(y1) && Number.isFinite(y2)) {
       flipY = y1 > y2;
       if (Math.abs(y2 - y1) > 0) existingHeight = Math.abs(y2 - y1);
+      localMidY = (y1 + y2) / 2;
     }
   }
   if (item.flipX !== undefined) flipX = Boolean(item.flipX);
@@ -700,16 +704,22 @@ function getPlacementEdit(lines: string[], classInstance: ModelicaClassInstance,
   const safeH = Number.isFinite(item.height) ? item.height : existingHeight;
   const w = Math.round(safeW);
   const h = Math.round(safeH);
-  const originX = Number.isFinite(item.x) ? Math.round(item.x + safeW / 2) : Math.round(existingOriginX);
-  const originY = Number.isFinite(item.y) ? Math.round(-(item.y + safeH / 2)) : Math.round(existingOriginY);
+  const originX =
+    (Number.isFinite(item.x) ? Math.round(item.x + safeW / 2 - localMidX) : Math.round(existingOriginX)) || 0;
+  const originY =
+    (Number.isFinite(item.y) ? Math.round(-(item.y + safeH / 2) - localMidY) : Math.round(existingOriginY)) || 0;
   const existingRot = Number.isFinite(Number(layerTrans?.rotation)) ? Number(layerTrans?.rotation) : 0;
-  const r = Number.isFinite(item.rotation) ? Math.round(-(item.rotation ?? 0)) : Math.round(existingRot);
+  const r = (Number.isFinite(item.rotation) ? Math.round(-(item.rotation ?? 0)) : Math.round(existingRot)) || 0;
   const rotationPart = r !== 0 ? `, rotation=${r}` : "";
 
-  const ex1 = flipX ? w / 2 : -(w / 2);
-  const ex2 = flipX ? -(w / 2) : w / 2;
-  const ey1 = flipY ? h / 2 : -(h / 2);
-  const ey2 = flipY ? -(h / 2) : h / 2;
+  const minLx = localMidX - w / 2;
+  const maxLx = localMidX + w / 2;
+  const minLy = localMidY - h / 2;
+  const maxLy = localMidY + h / 2;
+  const ex1 = (flipX ? maxLx : minLx) || 0;
+  const ex2 = (flipX ? minLx : maxLx) || 0;
+  const ey1 = (flipY ? maxLy : minLy) || 0;
+  const ey2 = (flipY ? minLy : maxLy) || 0;
   const newTransformationCore = `origin={${originX},${originY}}, extent={{${ex1},${ey1}},{${ex2},${ey2}}}${rotationPart}`;
   const newTransformCall = `${transformKey}(${newTransformationCore})`;
   const newPlacement = `Placement(${newTransformCall})`;
@@ -3003,61 +3013,105 @@ export function planModelicaEditsOnSession(
     }
   };
 
-  for (const act of actions) {
+  const runActionOnState = (
+    act: Record<string, unknown>,
+    curText: string,
+    curInstance: ModelicaClassInstance,
+  ): TextEdit[] => {
     const t = String(act["type"] ?? "");
     if (t === "move" && Array.isArray(act["items"])) {
-      pushEdits(computePlacementEdits(docText, fallbackInstance, act["items"] as PlacementItem[]));
-    } else if ((t === "resize" || t === "rotate") && act["item"]) {
-      pushEdits(computePlacementEdits(docText, fallbackInstance, [act["item"] as PlacementItem]));
-    } else if (t === "moveEdge" && Array.isArray(act["edges"])) {
-      pushEdits(computeEdgePointEdits(docText.split("\n"), fallbackInstance, act["edges"] as EdgeItem[]));
-    } else if (t === "connect" && typeof act["source"] === "string" && typeof act["target"] === "string") {
-      pushEdits(
-        computeConnectInsert(
-          docText,
-          fallbackInstance,
-          act["source"],
-          act["target"],
-          act["points"] as Array<{ x: number; y: number }> | undefined,
-        ),
+      return computePlacementEdits(curText, curInstance, act["items"] as PlacementItem[]);
+    }
+    if ((t === "resize" || t === "rotate") && act["item"]) {
+      return computePlacementEdits(curText, curInstance, [act["item"] as PlacementItem]);
+    }
+    if (t === "moveEdge" && Array.isArray(act["edges"])) {
+      return computeEdgePointEdits(curText.split("\n"), curInstance, act["edges"] as EdgeItem[]);
+    }
+    if (t === "connect" && typeof act["source"] === "string" && typeof act["target"] === "string") {
+      hasStructural = true;
+      return computeConnectInsert(
+        curText,
+        curInstance,
+        act["source"],
+        act["target"],
+        act["points"] as Array<{ x: number; y: number }> | undefined,
+        act["color"] as [number, number, number] | undefined,
       );
+    }
+    if (t === "disconnect" && typeof act["source"] === "string" && typeof act["target"] === "string") {
       hasStructural = true;
-    } else if (t === "disconnect" && typeof act["source"] === "string" && typeof act["target"] === "string") {
-      pushEdits(computeConnectRemove(docText, fallbackInstance, act["source"], act["target"]));
+      return computeConnectRemove(curText, curInstance, act["source"], act["target"]);
+    }
+    if (t === "deleteComponents" && Array.isArray(act["names"])) {
       hasStructural = true;
-    } else if (
+      return computeComponentsDelete(curText, curInstance, act["names"] as string[]);
+    }
+    if (t === "updateName" && typeof act["oldName"] === "string" && typeof act["newName"] === "string") {
+      hasStructural = true;
+      return computeNameEdit(curInstance, act["oldName"], act["newName"], curText);
+    }
+    if (t === "updateDescription" && typeof act["name"] === "string" && typeof act["description"] === "string") {
+      return computeDescriptionEdit(curText, curInstance, act["name"], act["description"]);
+    }
+    if (t === "updateParameter" && typeof act["name"] === "string" && typeof act["parameter"] === "string") {
+      return computeParameterEdit(curInstance, act["name"], act["parameter"], String(act["value"] ?? ""), curText);
+    }
+    if (t === "updateProperty" && typeof act["name"] === "string" && typeof act["key"] === "string") {
+      return computeParameterEdit(curInstance, act["name"], act["key"], String(act["value"] ?? ""), curText);
+    }
+    return [];
+  };
+
+  const needsSequentialDiff = actions.length > 1 || actions.some((a) => String(a["type"] ?? "") === "reconnect");
+
+  if (!needsSequentialDiff) {
+    pushEdits(runActionOnState(actions[0]!, docText, fallbackInstance));
+    return { edits: tx.commit().edits, hasStructural };
+  }
+
+  // Apply multi-action / `reconnect` batches sequentially to a working copy so subsequent
+  // actions see updated line offsets and sections, then emit minimal non-overlapping diff edits.
+  let workingText = docText;
+  let workingInstance: ModelicaClassInstance = fallbackInstance;
+
+  const applyStepEdits = (stepEdits: TextEdit[]) => {
+    if (stepEdits.length === 0) return;
+    workingText = applyEditsToText(workingText, stepEdits);
+    const refreshed = buildFallbackClassInstance(workingText, className);
+    if (refreshed) {
+      workingInstance = refreshed;
+    }
+  };
+
+  for (const act of actions) {
+    const t = String(act["type"] ?? "");
+    if (
       t === "reconnect" &&
       typeof act["oldSource"] === "string" &&
       typeof act["oldTarget"] === "string" &&
       typeof act["newSource"] === "string" &&
       typeof act["newTarget"] === "string"
     ) {
-      pushEdits(computeConnectRemove(docText, fallbackInstance, act["oldSource"], act["oldTarget"]));
-      pushEdits(
+      hasStructural = true;
+      applyStepEdits(computeConnectRemove(workingText, workingInstance, act["oldSource"], act["oldTarget"]));
+      applyStepEdits(
         computeConnectInsert(
-          docText,
-          fallbackInstance,
+          workingText,
+          workingInstance,
           act["newSource"],
           act["newTarget"],
           act["points"] as Array<{ x: number; y: number }> | undefined,
+          act["color"] as [number, number, number] | undefined,
         ),
       );
-      hasStructural = true;
-    } else if (t === "deleteComponents" && Array.isArray(act["names"])) {
-      pushEdits(computeComponentsDelete(docText, fallbackInstance, act["names"] as string[]));
-      hasStructural = true;
-    } else if (t === "updateName" && typeof act["oldName"] === "string" && typeof act["newName"] === "string") {
-      pushEdits(computeNameEdit(fallbackInstance, act["oldName"], act["newName"], docText));
-      hasStructural = true;
-    } else if (t === "updateDescription" && typeof act["name"] === "string" && typeof act["description"] === "string") {
-      pushEdits(computeDescriptionEdit(docText, fallbackInstance, act["name"], act["description"]));
-    } else if (t === "updateParameter" && typeof act["name"] === "string" && typeof act["parameter"] === "string") {
-      pushEdits(
-        computeParameterEdit(fallbackInstance, act["name"], act["parameter"], String(act["value"] ?? ""), docText),
-      );
-    } else if (t === "updateProperty" && typeof act["name"] === "string" && typeof act["key"] === "string") {
-      pushEdits(computeParameterEdit(fallbackInstance, act["name"], act["key"], String(act["value"] ?? ""), docText));
+    } else {
+      applyStepEdits(runActionOnState(act, workingText, workingInstance));
     }
+  }
+
+  if (workingText !== docText) {
+    pushEdits(computeMinimalNonOverlappingEdits(docText, workingText));
   }
 
   return { edits: tx.commit().edits, hasStructural };

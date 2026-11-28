@@ -83,6 +83,7 @@
     "@modelscript/dynamo": "workspace:*",
     "@modelscript/easy5": "workspace:*",
     "@modelscript/eclipse": "workspace:*",
+    "@modelscript/eda": "workspace:*",
     "@modelscript/edif": "workspace:*",
     "@modelscript/endf6": "workspace:*",
     "@modelscript/energyplus": "workspace:*",

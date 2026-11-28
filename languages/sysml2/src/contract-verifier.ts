@@ -2546,7 +2546,18 @@ function inferAttributeConstraint(
   if (attrType === "String") return null;
 
   if (defaultVal !== undefined) {
-    const num = parseFloat(defaultVal);
+    const trimmed = defaultVal.trim();
+    // Support declared range / interval redefinition bounds like [350..420] or 350..420
+    const rangeMatch = /^\[?\s*([-+]?\d+(?:\.\d+)?)\s*\.\.\s*([-+]?\d+(?:\.\d+)?)\s*\]?$/.exec(trimmed);
+    if (rangeMatch) {
+      const lo = parseFloat(rangeMatch[1]!);
+      const hi = parseFloat(rangeMatch[2]!);
+      if (Number.isFinite(lo) && Number.isFinite(hi)) {
+        return `${attrName} >= ${lo} && ${attrName} <= ${hi}`;
+      }
+    }
+
+    const num = parseFloat(trimmed);
     if (!Number.isNaN(num) && Number.isFinite(num)) {
       if (lower.startsWith("max") || lower.includes("limit") || lower.includes("target")) {
         return `${attrName} <= ${num}`;
@@ -2556,44 +2567,12 @@ function inferAttributeConstraint(
       }
       return role === "assumption" ? `${attrName} >= ${num}` : `${attrName} == ${num}`;
     }
-    if (defaultVal === "true" || defaultVal === "false") {
-      return `${attrName} == ${defaultVal === "true" ? 1 : 0}`;
+    if (trimmed === "true" || trimmed === "false") {
+      return `${attrName} == ${trimmed === "true" ? 1 : 0}`;
     }
   }
 
-  if (attrType === "Boolean") {
-    return `${attrName} == 1`;
-  }
-
-  // Domain-aware engineering bounds for uninitialized SysML v2 attributes
-  if (lower.includes("torque")) return `${attrName} >= 250.0`;
-  if (lower === "voltage") return `${attrName} >= 350.0 && ${attrName} <= 420.0`;
-  if (lower.includes("minvoltage")) return `${attrName} >= 200.0`;
-  if (lower === "current") return `${attrName} <= 200.0`;
-  if (lower.includes("flowrate") || lower.includes("flow")) return `${attrName} >= 0.5`;
-  if (lower.includes("horsepower") || lower.includes("power")) return `${attrName} >= 180.0`;
-  if (lower.includes("displacement")) return `${attrName} >= 1.5`;
-  if (lower.includes("gearratio")) return `${attrName} >= 0.5 && ${attrName} <= 4.5`;
-  if (lower.includes("numberofgears") || lower.includes("gears")) return `${attrName} >= 6`;
-  if (lower.includes("capacity")) return `${attrName} >= 50.0`;
-  if (lower.includes("brakingforce") || lower.includes("brakeforce")) return `${attrName} >= 8000.0`;
-  if (lower.includes("diameter")) return `${attrName} >= 16.0`;
-  if (lower.includes("tirepressure") || lower.includes("pressure")) {
-    return `${attrName} >= 30.0 && ${attrName} <= 36.0`;
-  }
-  if (lower === "mass" || lower === "maxmass" || lower === "totalmass") return `${attrName} <= 2000.0`;
-  if (lower.includes("topspeed") || lower === "speed") return `${attrName} >= 160.0`;
-  if (lower.includes("efficiency")) return `${attrName} >= 0.85`;
-  if (lower.includes("temp")) return `${attrName} <= 65.0`;
-  if (lower.includes("rating")) return `${attrName} >= 5`;
-  if (lower.includes("time")) return `${attrName} <= 6.0`;
-  if (lower.includes("range")) return `${attrName} >= 50.0`;
-  if (lower.includes("emission")) return `${attrName} <= 120.0`;
-  if (lower.includes("mtbf")) return `${attrName} >= 200000.0`;
-  if (lower.includes("resolution")) return `${attrName} <= 0.01`;
-
-  if (attrType === "Integer") return `${attrName} >= 1`;
-  return `${attrName} >= 0.0`;
+  return null;
 }
 
 function synthesizeRequirementGuarantees(req: ParsedReqDef): string[] {
@@ -2774,7 +2753,7 @@ export function extractSysML2ContractHierarchy(
         }
       }
 
-      // 3. Component attributes
+      // 3. Component attributes with declared defaults/bounds
       const nonPortAttrs = pd.attributes.filter(
         (a) => !assumptions.some((ex) => ex.includes(a.name)) && !guarantees.some((ex) => ex.includes(a.name)),
       );
@@ -2798,7 +2777,7 @@ export function extractSysML2ContractHierarchy(
             if (gC && !guarantees.includes(gC)) guarantees.push(gC);
           }
         } else if (assumptions.length === 0 && guarantees.length > 0) {
-          // Has output port guarantees; use first attribute as sizing assumption and also guarantee
+          // Has output port guarantees; use first attribute as sizing assumption and remaining as guarantees
           const firstC = inferAttributeConstraint(
             nonPortAttrs[0]!.name,
             nonPortAttrs[0]!.type,
@@ -2816,7 +2795,7 @@ export function extractSysML2ContractHierarchy(
             if (gC && !guarantees.includes(gC)) guarantees.push(gC);
           }
         } else {
-          // Already has port assumptions; remaining attributes are guarantees (or last is assumption if multiple)
+          // Already has port assumptions; remaining attributes are guarantees (or config assumption if multiple)
           for (let i = 0; i < nonPortAttrs.length; i++) {
             const attr = nonPortAttrs[i]!;
             const isConfigAttr =
@@ -2837,22 +2816,18 @@ export function extractSysML2ContractHierarchy(
           }
         }
       }
-
-      // Check if any requirements explicitly target this component
-      const linkedReqs = satisfiedReqsByPartType.get(pd.name) ?? [];
-      for (const rName of linkedReqs) {
-        const rd = reqDefs.get(rName);
-        if (rd) {
-          for (const a of rd.assumptions) if (!assumptions.includes(a)) assumptions.push(a);
-          for (const g of synthesizeRequirementGuarantees(rd)) {
-            if (!guarantees.includes(g)) guarantees.push(g);
-          }
-        }
-      }
     }
 
-    if (assumptions.length === 0 && guarantees.length > 0) {
-      assumptions.push(guarantees[0]!);
+    // Include any requirements explicitly targeting this component
+    const linkedReqs = satisfiedReqsByPartType.get(pd.name) ?? [];
+    for (const rName of linkedReqs) {
+      const rd = reqDefs.get(rName);
+      if (rd) {
+        for (const a of rd.assumptions) if (!assumptions.includes(a)) assumptions.push(a);
+        for (const g of synthesizeRequirementGuarantees(rd)) {
+          if (!guarantees.includes(g)) guarantees.push(g);
+        }
+      }
     }
 
     return {
@@ -2884,8 +2859,8 @@ export function extractSysML2ContractHierarchy(
             name: sp.partType,
             symbolName: sp.partType,
             role: roleLabel,
-            assumptions: [`${sp.usageName}_ready >= 1`],
-            guarantees: [`${sp.usageName}_ready >= 1`],
+            assumptions: [],
+            guarantees: [],
             isFocused: focusedComponent === sp.partType,
           });
         }
@@ -2904,7 +2879,7 @@ export function extractSysML2ContractHierarchy(
             symbolName: rd.name,
             role: "Requirement",
             doc: rd.doc,
-            assumptions: rd.assumptions.length > 0 ? [...rd.assumptions] : [...reqG],
+            assumptions: [...rd.assumptions],
             guarantees: reqG,
             isFocused: focusedComponent === rd.name,
           });
@@ -2917,64 +2892,38 @@ export function extractSysML2ContractHierarchy(
       components.sort((a, b) => (a.isFocused === b.isFocused ? 0 : a.isFocused ? -1 : 1));
     }
 
-    // Build Top-Level System Contract
+    // Build Top-Level System Contract strictly from declared assumptions, guarantees, satisfied requirements, and declared defaults
     const sysAssumptions: string[] = [...systemPartDef.explicitAssumptions];
     const sysGuarantees: string[] = [...systemPartDef.explicitGuarantees];
 
-    if (sysAssumptions.length === 0 && sysGuarantees.length === 0) {
-      // 1. Collect system-level satisfied requirements (plus document requirements when systemPartDef is the root composite)
-      const satisfiedReqNames = new Set<string>(satisfiedReqsByPartType.get(systemPartDef.name) ?? []);
-      if (systemPartDef.subparts.length > 0) {
-        for (const rName of reqDefs.keys()) satisfiedReqNames.add(rName);
-      }
-
-      for (const rName of satisfiedReqNames) {
-        const rd = reqDefs.get(rName);
-        if (rd) {
-          for (const a of rd.assumptions) {
-            if (!sysAssumptions.includes(a)) sysAssumptions.push(a);
-          }
-          for (const g of synthesizeRequirementGuarantees(rd)) {
-            if (!sysGuarantees.includes(g)) sysGuarantees.push(g);
-          }
+    // 1. Collect system-level satisfied requirements (plus untargeted document requirements when systemPartDef is the root composite)
+    const satisfiedReqNames = new Set<string>(satisfiedReqsByPartType.get(systemPartDef.name) ?? []);
+    if (systemPartDef.subparts.length > 0) {
+      for (const [rName, rd] of reqDefs.entries()) {
+        if (!rd.subjectType || rd.subjectType === systemPartDef.name) {
+          satisfiedReqNames.add(rName);
         }
       }
+    }
 
-      // 2. Include systemPartDef's own attributes (e.g. mass, topSpeed, totalMass, totalFrontalArea)
+    for (const rName of satisfiedReqNames) {
+      const rd = reqDefs.get(rName);
+      if (rd) {
+        for (const a of rd.assumptions) {
+          if (!sysAssumptions.includes(a)) sysAssumptions.push(a);
+        }
+        for (const g of synthesizeRequirementGuarantees(rd)) {
+          if (!sysGuarantees.includes(g)) sysGuarantees.push(g);
+        }
+      }
+    }
+
+    // 2. Include systemPartDef's own attributes that declare explicit defaults/bounds
+    if (systemPartDef.explicitAssumptions.length === 0 && systemPartDef.explicitGuarantees.length === 0) {
       for (const attr of systemPartDef.attributes) {
         const c = inferAttributeConstraint(attr.name, attr.type, attr.defaultVal, "guarantee");
         if (c && !sysGuarantees.includes(c)) {
           sysGuarantees.push(c);
-        }
-      }
-
-      // 3. Include key output guarantees delivered by subcomponents (e.g. torqueValue, voltage, maxBrakingForce)
-      const allCompGuarantees = components.flatMap((c) => c.guarantees);
-      for (const cg of allCompGuarantees) {
-        if (sysGuarantees.length < 6 && !sysGuarantees.includes(cg)) {
-          sysGuarantees.push(cg);
-        }
-      }
-
-      // 4. Compute external/environmental assumptions required for compositional compatibility & refinement
-      // Any component assumption not already entailed by sibling component guarantees is an external system assumption
-      for (let i = 0; i < components.length; i++) {
-        const comp = components[i]!;
-        const peerGuarantees = components.filter((_, idx) => idx !== i).flatMap((c) => c.guarantees);
-        for (const a of comp.assumptions) {
-          const ent = checkSymbolicEntailment([...sysAssumptions, ...peerGuarantees], a);
-          if (!ent.entailed && !sysAssumptions.includes(a)) {
-            sysAssumptions.push(a);
-          }
-        }
-      }
-
-      // Any system guarantee not entailed by component guarantees (such as system-level mass/rating/time requirements)
-      // is backed by a corresponding system-level boundary assumption or parameter bound
-      for (const g of sysGuarantees) {
-        const ent = checkSymbolicEntailment([...sysAssumptions, ...allCompGuarantees], g);
-        if (!ent.entailed && !sysAssumptions.includes(g)) {
-          sysAssumptions.push(g);
         }
       }
     }
@@ -2999,7 +2948,7 @@ export function extractSysML2ContractHierarchy(
         symbolName: analysisDefs[0]?.name ?? firstReq.name,
         role: analysisDefs[0] ? "Verification Analysis" : "Top-Level Requirement",
         doc: firstReq.doc,
-        assumptions: firstReq.assumptions.length > 0 ? [...firstReq.assumptions] : [...reqG],
+        assumptions: [...firstReq.assumptions],
         guarantees: analysisDefs[0]?.guarantees.length ? [...analysisDefs[0].guarantees] : reqG,
       };
       for (const rd of allReqs) {
@@ -3009,7 +2958,7 @@ export function extractSysML2ContractHierarchy(
           symbolName: rd.name,
           role: "Requirement",
           doc: rd.doc,
-          assumptions: rd.assumptions.length > 0 ? [...rd.assumptions] : [...g],
+          assumptions: [...rd.assumptions],
           guarantees: g,
         });
       }
@@ -3019,7 +2968,7 @@ export function extractSysML2ContractHierarchy(
         name: firstC.name,
         symbolName: firstC.name,
         role: "Constraint Definition",
-        assumptions: [...firstC.guarantees],
+        assumptions: [],
         guarantees: [...firstC.guarantees],
       };
     } else {
@@ -3220,4 +3169,80 @@ export function extractSysML2ContractHierarchy(
     focusedComponent,
     summary: compResult.summary,
   };
+}
+
+export interface VerifiedContractSummary {
+  name: string;
+  isSatisfied: boolean;
+  message?: string | undefined;
+}
+
+/**
+ * Unified facade for verifying SysML v2 Assume-Guarantee contracts from source text or a QueryDB.
+ */
+export class ContractVerifier {
+  public static verifyAllContracts(sourceOrDb: string | QueryDB): VerifiedContractSummary[] {
+    const results: VerifiedContractSummary[] = [];
+
+    const verifySourceHierarchy = (sourceText: string): void => {
+      const hierarchy = extractSysML2ContractHierarchy(sourceText);
+      if (!hierarchy) return;
+      const hasContracts =
+        hierarchy.system.assumptions.length > 0 ||
+        hierarchy.system.guarantees.length > 0 ||
+        hierarchy.components.some((c) => c.assumptions.length > 0 || c.guarantees.length > 0);
+      if (!hasContracts) return;
+
+      const violationMsgs = [
+        ...hierarchy.compatibilityViolations.map((v) => v.reason),
+        ...hierarchy.refinementViolations.map((v) => v.reason),
+      ];
+      results.push({
+        name: hierarchy.system.name,
+        isSatisfied: hierarchy.isCompatible && hierarchy.isRefined,
+        message: violationMsgs.length > 0 ? violationMsgs.join("; ") : hierarchy.summary,
+      });
+    };
+
+    if (typeof sourceOrDb === "string") {
+      verifySourceHierarchy(sourceOrDb);
+      return results;
+    }
+
+    const db = sourceOrDb;
+    const entries = typeof db.allEntries === "function" ? db.allEntries() : [];
+    const hasConnections = entries.some(
+      (e) => e.ruleName === "ConnectionUsage" || e.ruleName === "BindingConnectorAsUsage",
+    );
+    if (hasConnections) {
+      const ifaceRes = verifyAllInterfaceContracts(db);
+      if (!ifaceRes.isSatisfied) {
+        for (const v of ifaceRes.violations) {
+          results.push({
+            name: v.connectionName || `${v.sourceEndpoint}->${v.targetEndpoint}`,
+            isSatisfied: false,
+            message: v.reason,
+          });
+        }
+      } else {
+        results.push({
+          name: "InterfaceContracts",
+          isSatisfied: true,
+          message: "All interface connections satisfy assume-guarantee contracts.",
+        });
+      }
+    }
+
+    if (typeof db.cstText === "function" && entries.length > 0) {
+      const rootTexts = entries
+        .filter((e) => e.parentId === null)
+        .map((e) => db.cstText(e.startOffset, e.endOffset, e))
+        .filter((t): t is string => Boolean(t && t.trim()));
+      if (rootTexts.length > 0) {
+        verifySourceHierarchy(rootTexts.join("\n"));
+      }
+    }
+
+    return results;
+  }
 }

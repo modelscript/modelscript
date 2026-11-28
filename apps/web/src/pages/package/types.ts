@@ -24,13 +24,15 @@ const styled: typeof styledImport =
 
 /* ─── tab types ─── */
 
-export type TabId = "readme" | "digital-thread" | "artifacts" | "studies" | "versions" | "compare" | "dependencies";
+export type TabId =
+  "readme" | "digital-thread" | "artifacts" | "studies" | "btx" | "versions" | "compare" | "dependencies";
 
 export const TABS: { id: TabId; label: string; icon: React.ReactNode }[] = [
   { id: "readme", label: "Readme", icon: React.createElement(BookIcon, { size: 16 }) },
   { id: "digital-thread", label: "Digital Thread", icon: React.createElement(CpuIcon, { size: 16 }) },
   { id: "artifacts", label: "Artifacts", icon: React.createElement(FileIcon, { size: 16 }) },
   { id: "studies", label: "Studies & Jobs", icon: React.createElement(BeakerIcon, { size: 16 }) },
+  { id: "btx", label: "BTX & AI", icon: React.createElement(WorkflowIcon, { size: 16 }) },
   { id: "versions", label: "Versions", icon: React.createElement(HistoryIcon, { size: 16 }) },
   { id: "compare", label: "Compare", icon: React.createElement(GitCompareIcon, { size: 16 }) },
   { id: "dependencies", label: "Dependencies", icon: React.createElement(DependabotIcon, { size: 16 }) },

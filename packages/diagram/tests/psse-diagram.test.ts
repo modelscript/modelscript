@@ -251,3 +251,103 @@ test("PSS/E Diagram: Bus nodes expose magnet ports for interactive wire dragging
   assert.ok(bus1?.ports?.items && bus1.ports.items.length >= 4, "bus_1 should have 4 connection ports");
   assert.equal(bus1.ports?.groups?.left?.attrs?.circle?.magnet, true, "bus ports must be magnetic");
 });
+
+test("PSS/E Diagram: All non-edge nodes expose lightweight properties for ComponentList", () => {
+  const diag = buildPsseDiagram(sampleCase);
+  const nonEdgeCells = diag.cells.filter((c) => c.shape !== "edge");
+  assert.ok(nonEdgeCells.length >= 9, "Expected buses, generators, loads, and shunts");
+
+  for (const cell of nonEdgeCells) {
+    assert.ok(cell.properties, `Expected properties on non-edge cell '${cell.id}'`);
+    assert.ok(cell.properties.name.length > 0, `Expected non-empty properties.name on '${cell.id}'`);
+    assert.ok(cell.properties.className.length > 0, `Expected non-empty properties.className on '${cell.id}'`);
+    assert.ok(
+      cell.properties.classKind && cell.properties.classKind.length > 0,
+      `Expected non-empty properties.classKind on '${cell.id}'`,
+    );
+    assert.ok(cell.properties.description.length > 0, `Expected non-empty properties.description on '${cell.id}'`);
+    assert.ok(Array.isArray(cell.properties.parameters), `Expected properties.parameters array on '${cell.id}'`);
+  }
+
+  const bus101 = nonEdgeCells.find((c) => c.id === "bus_101");
+  assert.equal(bus101?.properties?.className, "PSS/E.SlackBus");
+  assert.equal(bus101?.properties?.name, "Bus 101: BUS101");
+
+  const gen101 = nonEdgeCells.find((c) => c.id === "gen_101_1");
+  assert.equal(gen101?.properties?.className, "PSS/E.Generator");
+  assert.equal(gen101?.properties?.name, "Gen 101:1");
+
+  const genW1 = nonEdgeCells.find((c) => c.id === "gen_102_W1");
+  assert.equal(genW1?.properties?.className, "PSS/E.WindGenerator");
+
+  const genSc = nonEdgeCells.find((c) => c.id === "gen_102_SC");
+  assert.equal(genSc?.properties?.className, "PSS/E.SyncCondenser");
+
+  const load103 = nonEdgeCells.find((c) => c.id === "load_103_1");
+  assert.equal(load103?.properties?.className, "PSS/E.Load");
+  assert.equal(load103?.properties?.name, "Load 103:1");
+
+  const shunt103 = nonEdgeCells.find((c) => c.id === "shunt_103_C1");
+  assert.equal(shunt103?.properties?.className, "PSS/E.FixedShunt");
+  assert.equal(shunt103?.properties?.name, "Cap 103:C1");
+
+  const swshunt102 = nonEdgeCells.find((c) => c.id === "swshunt_102_SW");
+  assert.equal(swshunt102?.properties?.className, "PSS/E.SwitchedShunt");
+  assert.equal(swshunt102?.properties?.name, "SwCap 102:SW");
+});
+
+test("PSS/E Diagram: Positioned buses do not shift unpositioned buses and switched shunts honor position", () => {
+  const base3Bus: PsseCaseLike = {
+    title1: "3-Bus Base",
+    buses: [
+      { i: 1, name: "SLACK", baseKv: 138, ide: 3 },
+      { i: 2, name: "PVGEN", baseKv: 138, ide: 2 },
+      { i: 3, name: "LOAD", baseKv: 138, ide: 1 },
+    ],
+    branches: [
+      { i: 1, j: 2, ckt: "1", r: 0.015, x: 0.08, b: 0.024, st: 1 },
+      { i: 1, j: 3, ckt: "1", r: 0.02, x: 0.1, b: 0.03, st: 1 },
+      { i: 2, j: 3, ckt: "1", r: 0.018, x: 0.095, b: 0.028, st: 1 },
+    ],
+    loads: [{ i: 3, id: "1", pl: 140, ql: 45, status: 1 }],
+    generators: [
+      { i: 1, id: "1", pg: 82, qg: 25, stat: 1 },
+      { i: 2, id: "1", pg: 60, qg: 20, stat: 1 },
+    ],
+  };
+
+  const before = buildPsseDiagram(base3Bus);
+  const posBefore = new Map(
+    before.cells.filter((c) => c.id.startsWith("bus_")).map((c) => [c.id, { x: c.x!, y: c.y! }]),
+  );
+
+  const withPositionedBusAndSwShunt: PsseCaseLike = {
+    ...base3Bus,
+    buses: [
+      ...(base3Bus.buses as any[]),
+      // Higher voltage tier (230 kV vs 138 kV) with explicit @pos
+      { i: 4, name: "BUS 4", baseKv: 230, ide: 1, position: { x: 497, y: 339 } },
+    ],
+    switchedShunts: [{ i: 2, stat: 1, binit: 25, position: { x: 750, y: 320 } }],
+  };
+
+  const after = buildPsseDiagram(withPositionedBusAndSwShunt);
+  for (const busId of ["bus_1", "bus_2", "bus_3"]) {
+    const cell = after.cells.find((c) => c.id === busId);
+    assert.ok(cell, `Expected ${busId} in diagram`);
+    assert.deepEqual(
+      { x: cell.x, y: cell.y },
+      posBefore.get(busId),
+      `${busId} must not shift when adding a positioned bus of another voltage tier`,
+    );
+  }
+
+  const bus4 = after.cells.find((c) => c.id === "bus_4")!;
+  assert.equal(Math.round(bus4.x! + bus4.width! / 2), 497);
+  assert.equal(Math.round(bus4.y! + bus4.height! / 2), 339);
+
+  const sw = after.cells.find((c) => c.id === "swshunt_2_SW")!;
+  assert.ok(sw, "Expected switched shunt node");
+  assert.equal(Math.round(sw.x! + sw.width! / 2), 750);
+  assert.equal(Math.round(sw.y! + sw.height! / 2), 320);
+});

@@ -152,7 +152,7 @@ describe("Inspector View Hardening & UI Primitives", () => {
     assert.match(html, /marker-end="url\(#sysml-sat\)"/);
   });
 
-  it("ModelicaPanel renders diagram stage with canvas theme toggle and Edit Properties shortcut", () => {
+  it("ModelicaPanel renders diagram stage in artifact mode and omits duplicate diagram/library tabs in inspector mode", () => {
     const moCode = [
       "model SimpleRC",
       "  parameter Real R = 100;",
@@ -161,7 +161,20 @@ describe("Inspector View Hardening & UI Primitives", () => {
       "  der(v) = -v / R;",
       "end SimpleRC;",
     ].join("\n");
-    const html = renderToStaticMarkup(
+    const artifactHtml = renderToStaticMarkup(
+      React.createElement(ModelicaPanel, {
+        code: moCode,
+        dialect: "modelica",
+        colorMode: "light",
+        mode: "artifact",
+        host: {},
+      }),
+    );
+    assert.match(artifactHtml, /data-theme="light"/);
+    assert.match(artifactHtml, /Edit Properties/);
+    assert.match(artifactHtml, /Toggle schematic canvas theme/);
+
+    const inspectorHtml = renderToStaticMarkup(
       React.createElement(ModelicaPanel, {
         code: moCode,
         dialect: "modelica",
@@ -170,8 +183,9 @@ describe("Inspector View Hardening & UI Primitives", () => {
         host: {},
       }),
     );
-    assert.match(html, /data-theme="light"/);
-    assert.match(html, /Edit Properties/);
-    assert.match(html, /Toggle schematic canvas theme/);
+    assert.doesNotMatch(inspectorHtml, /Toggle schematic canvas theme/);
+    assert.match(inspectorHtml, /Properties/);
+    assert.match(inspectorHtml, /Components/);
+    assert.match(inspectorHtml, /BLT/);
   });
 });

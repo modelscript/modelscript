@@ -774,7 +774,7 @@ export const PostMarkdownContent: React.FC<{
       bq.parentNode?.replaceChild(calloutDiv, bq);
     });
 
-    // 8. Upgrade fenced code blocks with header, 44-language highlighting, Diagram/Code toggle, Copy & Open in Ansatz Editor
+    // 8. Upgrade fenced code blocks with header, 44-language highlighting, Diagram/Code toggle, Copy & Open in ModelScript Editor
     const preBlocks = containerRef.current.querySelectorAll("pre");
     preBlocks.forEach((pre) => {
       const codeEl = pre.querySelector("code");
@@ -885,11 +885,11 @@ export const PostMarkdownContent: React.FC<{
       };
       actions.appendChild(copyBtn);
 
-      const ansatzEditorBtn = document.createElement("button");
-      ansatzEditorBtn.type = "button";
-      ansatzEditorBtn.className = "msx-code-btn msx-code-btn-ide";
-      ansatzEditorBtn.innerHTML = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-1px;margin-right:4px;"><path d="M3 21h18L3 3v18z"/><path d="M7 17h6L7 11v6z"/><line x1="10" y1="21" x2="10" y2="18.5"/><line x1="14" y1="21" x2="14" y2="18.5"/></svg>Open in Ansatz`;
-      ansatzEditorBtn.onclick = (e) => {
+      const modelScriptEditorBtn = document.createElement("button");
+      modelScriptEditorBtn.type = "button";
+      modelScriptEditorBtn.className = "msx-code-btn msx-code-btn-ide";
+      modelScriptEditorBtn.innerHTML = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-1px;margin-right:4px;"><path d="M3 21h18L3 3v18z"/><path d="M7 17h6L7 11v6z"/><line x1="10" y1="21" x2="10" y2="18.5"/><line x1="14" y1="21" x2="14" y2="18.5"/></svg>Open in Ansatz`;
+      modelScriptEditorBtn.onclick = (e) => {
         e.preventDefault();
         e.stopPropagation();
         const hash = compressAnsatzPayload({
@@ -900,7 +900,7 @@ export const PostMarkdownContent: React.FC<{
         });
         navigate(`/editor#m=${hash}`);
       };
-      actions.appendChild(ansatzEditorBtn);
+      actions.appendChild(modelScriptEditorBtn);
 
       header.appendChild(actions);
       pre.appendChild(header);

@@ -31,7 +31,7 @@ To maintain modularity and avoid circular dependencies, the codebase is structur
 
 ### Layer 1: Core Engine & Languages
 
-- **Directories:** `languages/*` (169 documented domain formats across `Beta` [96], `Alpha` [72], and `Pre-Alpha` [1] tiers) and `packages/{dsl,runtime,solve,simulate,cad,diagram,exchange,lsp,mcp,sdk}`.
+- **Directories:** `languages/*` ({{metrics.languages}} documented domain formats across `Beta` [{{metrics.betaLanguages}}], `Alpha` [{{metrics.alphaLanguages}}], and `Pre-Alpha` [{{metrics.preAlphaLanguages}}] tiers) and `packages/{dsl,runtime,solve,simulate,cad,diagram,exchange,lsp,mcp,sdk}`.
 - **Rule:** Pure computation, formal theory, parsers, and solvers. Zero UI dependencies, zero database dependencies, and zero Express/HTTP servers.
 - **Independence:** Can be compiled and embedded in any JavaScript, Node.js, WebAssembly, or desktop runtime.
 

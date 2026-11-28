@@ -17,7 +17,7 @@ import {
   computeParameterEdit,
   computePlacementEdits,
 } from "../src/diagram/edits.js";
-import { renderIconSvgString } from "../src/diagram/svg.js";
+import { renderDiagramSvgString, renderIconSvgString } from "../src/diagram/svg.js";
 import { EllipseClosure, FillPattern } from "../src/diagram/types.js";
 import { modelicaWriteback } from "../src/writeback.js";
 import { NodeFileSystem } from "./node-filesystem.js";
@@ -158,9 +158,27 @@ describe("Modelica P0 Diagram, Writeback & Flattener Regressions", async () => {
     assert.ok(portU, "g.u port must exist");
     const markupStr = JSON.stringify(portU.attrs || portU.markup || "");
     assert.ok(markupStr.includes("scale(-1, 1)") || gainNode.data?.["flipX"], "Flipped component port must track flip");
+    const findText = (n: any): any => {
+      if (!n || typeof n !== "object") return null;
+      if (n.tagName === "text") return n;
+      if (Array.isArray(n.children)) {
+        for (const ch of n.children) {
+          const found = findText(ch);
+          if (found) return found;
+        }
+      }
+      return null;
+    };
+    const gainText = findText(gainNode.markup);
+    assert.ok(gainText, "Gain <text> node must exist");
+    const gainTextTransform = String(gainText.attrs?.transform || "");
     assert.ok(
-      JSON.stringify(gainNode.markup || "").includes("rotate(45 "),
-      "Text counter-rotation must equal +45 deg to cancel node.angle=-45 even when flipX=true",
+      gainTextTransform.includes("scale(-1 1)"),
+      "Flipped component text must remain unflipped via scale(-1 1)",
+    );
+    assert.ok(
+      !gainTextTransform.includes("rotate("),
+      `Text at Modelica rotation=45 (SVG angle=-45) follows component orientation without counter-rotation, got transform=${gainTextTransform}`,
     );
   });
 
@@ -493,37 +511,58 @@ end HugeCanvas;`;
     assert.strictEqual((diag.edges[0] as any).target.port, "speed");
   });
 
-  it("keeps Modelica component text upright (0 deg net rotation) at 90, 180, and 270 degree rotations", async () => {
+  it("keeps Modelica Resistor text rotated with the component while flipping 180 deg when upside-down or top-to-bottom", async () => {
+    const collectTexts = (node: any): any[] => {
+      if (!node || typeof node !== "object") return [];
+      const out = node.tagName === "text" ? [node] : [];
+      if (Array.isArray(node.children)) {
+        for (const ch of node.children) out.push(...collectTexts(ch));
+      }
+      return out;
+    };
+
     const makeRotated = (rot: number) => ({
       name: `Rotated_${rot}`,
       qualifiedName: `Rotated_${rot}`,
       components: [
         {
-          name: "r1",
+          name: "R",
           className: "Resistor",
+          resolvedParameters: new Map([["R", 100]]),
           classInstance: {
             name: "Resistor",
             qualifiedName: "Modelica.Electrical.Analog.Basic.Resistor",
             components: [],
             connectEquations: [],
-            annotation: () => ({
-              coordinateSystem: {
-                extent: [
-                  [-100, -100],
-                  [100, 100],
-                ],
-              },
-              graphics: [
-                {
-                  "@type": "Text",
-                  extent: [
-                    [-100, 40],
-                    [100, 80],
-                  ],
-                  textString: "%name",
-                },
-              ],
-            }),
+            annotation: (type: string) =>
+              type === "Icon" || type === undefined
+                ? {
+                    coordinateSystem: {
+                      extent: [
+                        [-100, -100],
+                        [100, 100],
+                      ],
+                    },
+                    graphics: [
+                      {
+                        "@type": "Text",
+                        extent: [
+                          [-150, -40],
+                          [150, -80],
+                        ],
+                        textString: "R=%R",
+                      },
+                      {
+                        "@type": "Text",
+                        extent: [
+                          [-150, 90],
+                          [150, 50],
+                        ],
+                        textString: "%name",
+                      },
+                    ],
+                  }
+                : null,
           },
           annotation: (type: string) =>
             type === "Placement"
@@ -553,18 +592,51 @@ end HugeCanvas;`;
     });
 
     for (const [rot, expectedCounter] of [
-      [90, 90], // Modelica rotation=90 -> X6 angle=-90 -> counter=+90 (net 0)
-      [180, 180], // Modelica rotation=180 -> X6 angle=-180 -> counter=180 (net 0)
-      [270, 270], // Modelica rotation=270 -> X6 angle=-270 -> counter=270 (net 0)
+      [0, null], // Modelica rotation=0 -> SVG angle=0 -> no counter-rotation (net 0)
+      [90, null], // Modelica rotation=90 -> SVG angle=-90 -> no counter-rotation (vertical bottom-to-top, net -90)
+      [180, 180], // Modelica rotation=180 -> SVG angle=-180 -> counter=+180 (upright horizontal, net 0)
+      [270, 180], // Modelica rotation=270 -> SVG angle=-270 -> counter=+180 (vertical bottom-to-top, net -90)
+      [-90, 180], // Modelica rotation=-90 -> SVG angle=90 -> counter=+180 (vertical bottom-to-top, net -90)
     ] as const) {
-      const diag = await buildDiagramData(makeRotated(rot) as any);
-      const node = diag.nodes.find((n) => n.id === "r1")!;
-      assert.ok(node, `Node r1 missing for rot=${rot}`);
-      const markupStr = JSON.stringify(node.markup || "");
-      assert.ok(
-        markupStr.includes(`rotate(${expectedCounter} `),
-        `Expected counter-rotation rotate(${expectedCounter} ...) for Modelica rotation=${rot} (angle=${node.angle}), got ${markupStr}`,
-      );
+      const cls = makeRotated(rot);
+      const diag = await buildDiagramData(cls as any);
+      const node = diag.nodes.find((n) => n.id === "R")!;
+      assert.ok(node, `Node R missing for rot=${rot}`);
+      const textNodes = collectTexts(node.markup);
+      assert.strictEqual(textNodes.length, 2, `Expected 2 <text> nodes (R=%R and %name) for rot=${rot}`);
+      for (const tn of textNodes) {
+        const tf = String(tn.attrs?.transform || "");
+        if (expectedCounter === null) {
+          assert.ok(
+            !tf.includes("rotate("),
+            `Expected no counter-rotation on <text> for Modelica rotation=${rot} (angle=${node.angle}), got transform=${tf}`,
+          );
+        } else {
+          assert.ok(
+            tf.includes(`rotate(${expectedCounter} `),
+            `Expected counter-rotation rotate(${expectedCounter} ...) on <text> for Modelica rotation=${rot} (angle=${node.angle}), got transform=${tf}`,
+          );
+        }
+      }
+
+      if (rot === 90 || rot === 180 || rot === 270) {
+        const svg = renderDiagramSvgString(cls as any) || "";
+        const textMatches = Array.from(svg.matchAll(/<text\b[^>]*>/g)).map((m) => m[0]);
+        assert.strictEqual(textMatches.length, 2, `Expected 2 <text> elements in SVG for rot=${rot}`);
+        for (const tag of textMatches) {
+          if (expectedCounter === null) {
+            assert.ok(
+              !tag.includes("rotate(") && !tag.includes('data-unflipped="true"'),
+              `Expected no counter-rotation in SVG for rot=${rot}, got ${tag}`,
+            );
+          } else {
+            assert.ok(
+              tag.includes(`rotate(${expectedCounter})`) && tag.includes('data-unflipped="true"'),
+              `Expected rotate(${expectedCounter}) and data-unflipped="true" in SVG for rot=${rot}, got ${tag}`,
+            );
+          }
+        }
+      }
     }
   });
 });

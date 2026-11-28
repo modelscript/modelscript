@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import AnsatzEditor from "@modelscript/editor/workbench/AnsatzEditor";
 import CodeEditor from "@modelscript/editor/workbench/Code";
+import ModelScriptEditor from "@modelscript/editor/workbench/ModelScriptEditor";
 import type {
   AnsatzHypergraphTokenOverride,
   AnsatzRelationalHypergraphRecord,
@@ -1114,7 +1114,7 @@ export const RlhfQueuePage: React.FC = () => {
                       </MutationStrip>
                     )}
                     <div style={{ flex: 1, minHeight: 0 }}>
-                      <AnsatzEditor
+                      <ModelScriptEditor
                         key={`${challenge.id}-${cand.id}-${worstCaseActive ? `xi-${deltaFraction}` : "nominal"}`}
                         dataUrl={null}
                         embed
@@ -1139,7 +1139,7 @@ export const RlhfQueuePage: React.FC = () => {
                   <strong>Repair the model until all 4 formal gates pass</strong>
                 </PaneHeader>
                 <div style={{ flex: 1, minHeight: 0 }}>
-                  <AnsatzEditor
+                  <ModelScriptEditor
                     key={`fix-${challenge.id}`}
                     dataUrl={null}
                     embed

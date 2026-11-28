@@ -28,8 +28,8 @@ This policy applies to all trademarks, service marks, and trade names owned by M
 
 ### Word Marks
 
-- **ModelScript™**
-- **Ansatz™** / **Ansatz Editor™** / **Ansatz Network™** / **Ansatz Studio™**
+- **ModelScript™** / **ModelScript Editor™** / **ModelScript Studio™**
+- **Ansatz™** / **Ansatz Network™**
 - **msx™** (the ModelScript CLI)
 
 ### Domain Names
@@ -144,7 +144,7 @@ If you have questions regarding this policy, wish to request written permission 
 
 ## 8. Third-Party Trademarks & Nominative Fair Use
 
-ModelScript supports interoperability, parsing, linting, simulation, and compilation across 169 documented engineering formats and file standards.
+ModelScript supports interoperability, parsing, linting, simulation, and compilation across {{metrics.languages}} documented engineering formats and file standards.
 
 ### Non-Affiliation & Disclaimers
 

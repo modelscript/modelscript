@@ -51,9 +51,9 @@ describe("Modelica Icon Editor Top Toolbar Integration", () => {
     );
   });
 
-  it("wires maxPrimary for icon view in AnsatzEditorNavbar and AnsatzViewSubHeader, and handles addIconPrimitive in Ansatz", () => {
+  it("wires maxPrimary for icon view in ModelScriptEditorNavbar and AnsatzViewSubHeader, and handles addIconPrimitive in Ansatz", () => {
     const navbarSrc = fs.readFileSync(
-      path.resolve(import.meta.dirname, "../src/pages/ansatz-editor/components/AnsatzEditorNavbar.tsx"),
+      path.resolve(import.meta.dirname, "../src/pages/modelscript-editor/components/ModelScriptEditorNavbar.tsx"),
       "utf-8",
     );
     const subHeaderSrc = fs.readFileSync(
@@ -61,14 +61,14 @@ describe("Modelica Icon Editor Top Toolbar Integration", () => {
       "utf-8",
     );
     const ansatzSrc = fs.readFileSync(
-      path.resolve(import.meta.dirname, "../../../packages/editor/src/workbench/AnsatzEditor.tsx"),
+      path.resolve(import.meta.dirname, "../../../packages/editor/src/workbench/ModelScriptEditor.tsx"),
       "utf-8",
     );
 
     assert.ok(
       navbarSrc.includes('maxPrimary={activeTabId === "icon" ? 6 : 0}') ||
         navbarSrc.includes('maxPrimary={activeTabId === "icon" ? 6 : 2}'),
-      "AnsatzEditorNavbar should expand maxPrimary when activeTabId === 'icon'",
+      "ModelScriptEditorNavbar should expand maxPrimary when activeTabId === 'icon'",
     );
     assert.ok(
       subHeaderSrc.includes('maxPrimary={activeTabId === "icon" ? 6 : 2}'),

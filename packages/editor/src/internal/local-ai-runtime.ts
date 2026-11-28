@@ -1,5 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import {
+  assertBtxRunnable,
+  BTX_QUANT_PROFILES,
+  type BtxQuantProfile,
+  type MlPackageManifestExtension,
+} from "@modelscript/runtime";
+
 export interface BrowserPromptSession {
   prompt(input: string): Promise<string>;
 }
@@ -28,6 +35,16 @@ export interface SharedWebLLMEngine {
     };
   };
 }
+
+export interface BtxLocalModelHandle {
+  packageName: string;
+  baseSeedCid: string;
+  quantProfile: BtxQuantProfile;
+  backend: "webgpu-bmma" | "wasm-simd";
+  overlayUrl: string;
+}
+
+export type BtxLocalModelEngine = { kind: "btx-bmma"; handle: BtxLocalModelHandle };
 
 export type SharedLocalAiEngine =
   { kind: "webllm"; engine: SharedWebLLMEngine; model: string } | { kind: "prompt-api"; session: BrowserPromptSession };
@@ -246,4 +263,34 @@ export async function ensureSharedLocalAiEngine(
     return { kind: "webllm", engine, model: cachedWebLLMModel };
   }
   return null;
+}
+
+/**
+ * Validates and initializes a runnable Hierarchical Multi-Quant BTX model (`btx-model`)
+ * for browser execution via WebGPU BMMA/W4A16 or WASM SIMD128 fallback.
+ * Strictly refuses `btx-expert` and `btx-composite` modules (`BTX_ERR_UNALIGNED_MODULE`).
+ */
+export function ensureSharedBtxModelEngine(
+  packageName: string,
+  manifest: Pick<MlPackageManifestExtension, "kind" | "btx">,
+  origin = typeof window !== "undefined" ? window.location.origin : "",
+): { kind: "btx-bmma"; handle: BtxLocalModelHandle } {
+  assertBtxRunnable(packageName, manifest);
+  const quantProfile = manifest.btx!.quantization.defaultProfile;
+  const quantMeta = BTX_QUANT_PROFILES[quantProfile];
+  if (!quantMeta.browserSupported) {
+    throw new Error(
+      `[BTX_ERR_UNSUPPORTED_QUANT_PROFILE] Profile '${quantProfile}' is HPC-only and cannot run in Browser WebGPU/WASM; materialize a 'bipolar-1bit', 'ternary-1.58bit', or 'int4-g128' derivation.`,
+    );
+  }
+  return {
+    kind: "btx-bmma",
+    handle: {
+      packageName,
+      baseSeedCid: manifest.btx!.baseSeed.baseSeedCid,
+      quantProfile,
+      backend: isWebGpuAvailable() ? "webgpu-bmma" : "wasm-simd",
+      overlayUrl: `${origin}/api/v1/btx/status?packageName=${encodeURIComponent(packageName)}`,
+    },
+  };
 }

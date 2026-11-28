@@ -20,7 +20,7 @@ export interface IdeToolbarProps {
   isDeprecated: boolean;
   lspStatus: LspStatusState | null;
   shareLabel?: string | undefined;
-  onOpenInAnsatzEditor?: (() => void) | undefined;
+  onOpenInModelScriptEditor?: (() => void) | undefined;
   onRestartLsp: () => void;
   onShare: () => void;
   onReload: () => void;
@@ -40,7 +40,7 @@ export const IdeToolbar: React.FC<IdeToolbarProps> = ({
   isDeprecated,
   lspStatus,
   shareLabel,
-  onOpenInAnsatzEditor,
+  onOpenInModelScriptEditor,
   onRestartLsp,
   onShare,
   onReload,
@@ -158,12 +158,12 @@ export const IdeToolbar: React.FC<IdeToolbarProps> = ({
           </span>
         )}
 
-        {onOpenInAnsatzEditor && (
+        {onOpenInModelScriptEditor && (
           <Button
             size="small"
             variant="default"
             leadingVisual={CodeIcon}
-            onClick={onOpenInAnsatzEditor}
+            onClick={onOpenInModelScriptEditor}
             title="Open in Ansatz"
           >
             <ToolbarText>Open in Ansatz</ToolbarText>

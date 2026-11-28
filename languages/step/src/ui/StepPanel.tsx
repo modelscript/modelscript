@@ -79,8 +79,11 @@ export const StepPanel: React.FC<LanguagePanelProps> = ({
         subtitle="ISO 10303-21 STEP CAD"
         badge={computed.error ? { label: "Parse Error", tone: "danger" } : { label: "STEP", tone: "info" }}
         actions={
-          mode === "artifact" && host.openInAnsatzEditor && code ? (
-            <PanelButton variant="primary" onClick={() => host.openInAnsatzEditor?.(code, dialect || "step", title)}>
+          mode === "artifact" && host.openInModelScriptEditor && code ? (
+            <PanelButton
+              variant="primary"
+              onClick={() => host.openInModelScriptEditor?.(code, dialect || "step", title)}
+            >
               Open in Editor
             </PanelButton>
           ) : undefined

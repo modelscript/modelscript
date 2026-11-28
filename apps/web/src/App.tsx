@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { AnsatzEditorLoadingScreen } from "@modelscript/editor/workbench/AnsatzEditorLoadingScreen";
+import { ModelScriptEditorLoadingScreen } from "@modelscript/editor/workbench/ModelScriptEditorLoadingScreen";
 import { BaseStyles, ThemeProvider } from "@primer/react";
 import React, { Suspense } from "react";
 import { BrowserRouter, Link, Navigate, Route, Routes, useLocation, useNavigate, useParams } from "react-router-dom";
@@ -77,7 +77,7 @@ const AboutAccountPage = lazyWithRetry(() => import("./pages/AboutAccountPage"))
 const AdminPage = lazyWithRetry(() => import("./pages/AdminPage"));
 const BookmarksPage = lazyWithRetry(() => import("./pages/BookmarksPage"));
 const EditProfilePage = lazyWithRetry(() => import("./pages/EditProfilePage"));
-const EmbedAnsatzEditorPage = lazyWithRetry(() => import("./pages/EmbedAnsatzEditorPage"));
+const EmbedModelScriptEditorPage = lazyWithRetry(() => import("./pages/EmbedModelScriptEditorPage"));
 const RlhfAnnotatorPage = lazyWithRetry(() => import("./pages/RlhfAnnotatorPage"));
 const RlhfQueuePage = lazyWithRetry(() => import("./pages/RlhfQueuePage"));
 const RlhfArenaHubPage = lazyWithRetry(() => import("./pages/RlhfArenaHubPage"));
@@ -101,7 +101,7 @@ const NotFoundPage = lazyWithRetry(() => import("./pages/NotFoundPage"));
 const NotificationsPage = lazyWithRetry(() => import("./pages/NotificationsPage"));
 const OAuthCallbackPage = lazyWithRetry(() => import("./pages/OAuthCallbackPage"));
 const PackageDetailPage = lazyWithRetry(() => import("./pages/PackageDetailPage"));
-const AnsatzEditorPage = lazyWithRetry(() => import("./pages/AnsatzEditorPage"));
+const ModelScriptEditorPage = lazyWithRetry(() => import("./pages/ModelScriptEditorPage"));
 const PostActivityPage = lazyWithRetry(() => import("./pages/PostActivityPage"));
 const PostDetailPage = lazyWithRetry(() => import("./pages/PostDetailPage"));
 const ProfilePage = lazyWithRetry(() => import("./pages/ProfilePage"));
@@ -142,7 +142,7 @@ function PageLoadingFallback() {
   const { theme } = useTheme();
 
   if (isAnsatzRoute(location.pathname)) {
-    return <AnsatzEditorLoadingScreen colorMode={theme === "dark" ? "dark" : "light"} />;
+    return <ModelScriptEditorLoadingScreen colorMode={theme === "dark" ? "dark" : "light"} />;
   }
 
   return (
@@ -593,6 +593,7 @@ function App() {
   const hasFeeds = useFeatureFlag(["feeds_page", "rss_feeds"]);
   const hasSpaces = useFeatureFlag(["spaces_hub", "spaces"]);
   const hasSpaceChat = useFeatureFlag(["space_chat", "chat"]);
+  const hasMlArena = useFeatureFlag(["ml_arena", "ai_studio", "rlhf_arena"]);
 
   return (
     <ThemeProvider colorMode={theme === "dark" ? "night" : "day"}>
@@ -640,12 +641,21 @@ function App() {
                     <Route path="/verify-email" element={<VerifyEmailPage />} />
                     <Route path="/reset-password" element={<ResetPasswordPage />} />
                     <Route path="/render-artifact/:id" element={<RenderArtifactPage />} />
-                    <Route path="/embed/editor" element={<EmbedAnsatzEditorPage />} />
+                    <Route path="/embed/editor" element={<EmbedModelScriptEditorPage />} />
                     <Route path="/embed/ansatz" element={<PreserveParamsNavigate to="/embed/editor" />} />
-                    <Route path="/annotate/queue" element={<RlhfQueuePage />} />
-                    <Route path="/annotate/:challengeId" element={<RlhfAnnotatorPage />} />
-                    <Route path="/embed/annotate/:challengeId" element={<RlhfAnnotatorPage />} />
-                    <Route path="/editor" element={<AnsatzEditorPage />} />
+                    <Route
+                      path="/annotate/queue"
+                      element={hasMlArena ? <RlhfQueuePage /> : <Navigate to="/explore" replace />}
+                    />
+                    <Route
+                      path="/annotate/:challengeId"
+                      element={hasMlArena ? <RlhfAnnotatorPage /> : <Navigate to="/explore" replace />}
+                    />
+                    <Route
+                      path="/embed/annotate/:challengeId"
+                      element={hasMlArena ? <RlhfAnnotatorPage /> : <Navigate to="/explore" replace />}
+                    />
+                    <Route path="/editor" element={<ModelScriptEditorPage />} />
                     <Route path="/ansatz" element={<PreserveParamsNavigate to="/editor" />} />
                     <Route path="/canvas" element={<SpatialCanvasPage />} />
                     <Route path="/canvas/:boardId" element={<SpatialCanvasPage />} />
@@ -661,16 +671,46 @@ function App() {
                       />
                       <Route path="/feed" element={<Navigate to="/home" replace />} />
                       <Route path="/explore" element={<ExplorePage />} />
-                      <Route path="/arena" element={<RlhfArenaHubPage />} />
-                      <Route path="/datasets" element={<DatasetsHubPage />} />
-                      <Route path="/recipes" element={<DatasetsHubPage />} />
-                      <Route path="/datasets/:shardId/browse" element={<DatasetBrowserPage />} />
-                      <Route path="/models" element={<ModelsHubPage />} />
-                      <Route path="/models/:name/:version" element={<ModelsHubPage />} />
-                      <Route path="/runs" element={<TrainingRunsPage />} />
-                      <Route path="/runs/:runUid" element={<TrainingRunsPage />} />
-                      <Route path="/leaderboards" element={<LeaderboardsPage />} />
-                      <Route path="/memory" element={<VectorMemoryPage />} />
+                      <Route
+                        path="/arena"
+                        element={hasMlArena ? <RlhfArenaHubPage /> : <Navigate to="/explore" replace />}
+                      />
+                      <Route
+                        path="/datasets"
+                        element={hasMlArena ? <DatasetsHubPage /> : <Navigate to="/explore" replace />}
+                      />
+                      <Route
+                        path="/recipes"
+                        element={hasMlArena ? <DatasetsHubPage /> : <Navigate to="/explore" replace />}
+                      />
+                      <Route
+                        path="/datasets/:shardId/browse"
+                        element={hasMlArena ? <DatasetBrowserPage /> : <Navigate to="/explore" replace />}
+                      />
+                      <Route
+                        path="/models"
+                        element={hasMlArena ? <ModelsHubPage /> : <Navigate to="/explore" replace />}
+                      />
+                      <Route
+                        path="/models/:name/:version"
+                        element={hasMlArena ? <ModelsHubPage /> : <Navigate to="/explore" replace />}
+                      />
+                      <Route
+                        path="/runs"
+                        element={hasMlArena ? <TrainingRunsPage /> : <Navigate to="/explore" replace />}
+                      />
+                      <Route
+                        path="/runs/:runUid"
+                        element={hasMlArena ? <TrainingRunsPage /> : <Navigate to="/explore" replace />}
+                      />
+                      <Route
+                        path="/leaderboards"
+                        element={hasMlArena ? <LeaderboardsPage /> : <Navigate to="/explore" replace />}
+                      />
+                      <Route
+                        path="/memory"
+                        element={hasMlArena ? <VectorMemoryPage /> : <Navigate to="/explore" replace />}
+                      />
                       <Route
                         path="/spaces"
                         element={hasSpaces ? <SpacesExplorePage /> : <Navigate to="/explore" replace />}

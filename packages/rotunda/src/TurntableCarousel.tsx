@@ -235,7 +235,7 @@ function CarouselSlotNode({
 
   return (
     <group>
-      {/* Floating hologram preview ring underneath prev/next miniature models */}
+      {/* Whisper-subtle frosted architectural preview hairline ring underneath prev/next miniature models */}
       <group
         ref={padGroupRef}
         visible={!isTargetHero}
@@ -249,39 +249,20 @@ function CarouselSlotNode({
         onPointerOut={() => setHovered(false)}
       >
         <mesh rotation={[Math.PI / 2, 0, 0]}>
-          <torusGeometry args={[0.56, 0.018, 12, 48]} />
+          <torusGeometry args={[0.46, 0.0045, 10, 48]} />
           <meshStandardMaterial
-            color={hovered ? "#67e8f9" : "#38bdf8"}
-            emissive={hovered ? "#22d3ee" : "#0284c7"}
-            emissiveIntensity={hovered ? 1.7 : 0.95}
+            color={hovered ? "#f1f5f9" : "#94a3b8"}
+            emissive={hovered ? "#7dd3fc" : "#475569"}
+            emissiveIntensity={hovered ? 0.55 : 0.08}
             transparent={true}
-            opacity={hovered ? 0.92 : 0.62}
+            opacity={hovered ? 0.52 : 0.18}
             depthWrite={false}
           />
         </mesh>
-        <mesh rotation={[Math.PI / 2, 0, 0]} position={[0, -0.02, 0]}>
-          <torusGeometry args={[0.42, 0.008, 8, 36]} />
-          <meshStandardMaterial
-            color="#818cf8"
-            emissive="#4f46e5"
-            emissiveIntensity={0.85}
-            transparent={true}
-            opacity={0.48}
-            depthWrite={false}
-          />
-        </mesh>
-        {/* Translucent clickable hologram emitter disc */}
+        {/* Invisible clickable hit disc so clicking inside the subtle ring still pages smoothly */}
         <mesh rotation={[-Math.PI / 2, 0, 0]}>
-          <circleGeometry args={[0.55, 36]} />
-          <meshStandardMaterial
-            color="#0ea5e9"
-            emissive="#1d4ed8"
-            emissiveIntensity={hovered ? 0.75 : 0.35}
-            transparent={true}
-            opacity={hovered ? 0.24 : 0.12}
-            depthWrite={false}
-            side={THREE.DoubleSide}
-          />
+          <circleGeometry args={[0.46, 28]} />
+          <meshBasicMaterial transparent={true} opacity={0} depthWrite={false} side={THREE.DoubleSide} />
         </mesh>
       </group>
 
@@ -310,7 +291,7 @@ function CarouselSlotNode({
           clippingPlanes={isTargetHero ? clippingPlanes : EMPTY_CLIPPING_PLANES}
           animationController={isTargetHero ? animationController : null}
           isGhost={!isTargetHero}
-          ghostOpacity={hovered ? 0.56 : 0.38}
+          ghostOpacity={hovered ? 0.48 : 0.22}
           visibility={isTargetHero ? visibility : undefined}
           isInXr={isInXr}
           dark={dark}
@@ -804,6 +785,9 @@ export function TurntableCarousel({
 
   const plinthRootRef = useRef<THREE.Group | null>(null);
   const pedestalStemRef = useRef<THREE.Mesh | null>(null);
+  const plinthDiscRef = useRef<THREE.Mesh | null>(null);
+  const haloMeshRef = useRef<THREE.Mesh | null>(null);
+  const stageRingGroupRef = useRef<THREE.Group | null>(null);
   const contactShadowRef = useRef<THREE.Mesh | null>(null);
   const haloMatRef = useRef<THREE.MeshStandardMaterial | null>(null);
   const pulseRingRef = useRef<THREE.Mesh | null>(null);
@@ -1092,18 +1076,34 @@ export function TurntableCarousel({
       );
     }
 
-    // Smoothly retract the pedestal column as plinth drops into a dais (hero) or flush into floor (real-scale)
+    // Smoothly show the solid museum pedestal ONLY in tabletop mode (`tabletopRatio > 0.05`);
+    // in `hero` and `real-scale` modes, hide the raised saucer disc completely so the model stands on the room floor!
+    const tabletopRatio = clampNumber(pedestalRatioRef.current, 0, 1);
+    const showTabletopPedestal = tabletopRatio > 0.05;
     if (pedestalStemRef.current) {
-      const tabletopRatio = clampNumber(pedestalRatioRef.current, 0, 1);
-      pedestalStemRef.current.visible = tabletopRatio > 0.04;
+      pedestalStemRef.current.visible = showTabletopPedestal;
       pedestalStemRef.current.scale.y = Math.max(0.01, tabletopRatio);
       pedestalStemRef.current.position.y = -0.14 - 0.48 * tabletopRatio;
     }
+    if (plinthDiscRef.current) {
+      plinthDiscRef.current.visible = showTabletopPedestal;
+    }
+    if (haloMeshRef.current) {
+      haloMeshRef.current.visible = showTabletopPedestal;
+    }
 
-    // Keep lightweight floor contact-shadow disc flush with y = 0.005m across scale-mode transitions
+    // Keep un-squashed flush architectural floor ring & index dots resting cleanly on the active stage plane
+    if (stageRingGroupRef.current) {
+      const safeRootScale = Math.max(0.05, currentScaleRef.current);
+      const ringLocalY = showTabletopPedestal ? 0.002 : (0.0035 - currentPosRef.current.y) / safeRootScale;
+      stageRingGroupRef.current.position.y = ringLocalY;
+      stageRingGroupRef.current.scale.setScalar(plinthFootprintRef.current);
+    }
+
+    // Keep lightweight floor contact-shadow disc flush with y = 0.004m across scale-mode transitions
     if (contactShadowRef.current) {
       const safeScale = Math.max(0.05, currentScaleRef.current * plinthHeightScaleRef.current);
-      contactShadowRef.current.position.y = (0.005 - currentPosRef.current.y) / safeScale;
+      contactShadowRef.current.position.y = (0.004 - currentPosRef.current.y) / safeScale;
     }
 
     // 2. Orbital Carousel exponential spring damping
@@ -1198,7 +1198,9 @@ export function TurntableCarousel({
 
   const initialPos = mountPresentation.center;
   const initialScale = mountPresentation.scale;
-  const initialShadowLocalY = (0.005 - initialPos[1]) / (initialScale * mountPresentation.plinthHeightScale);
+  const initialShowPedestal = mountPresentation.pedestalRatio > 0.05;
+  const initialShadowLocalY = (0.004 - initialPos[1]) / (initialScale * mountPresentation.plinthHeightScale);
+  const initialRingLocalY = initialShowPedestal ? 0.002 : (0.0035 - initialPos[1]) / initialScale;
 
   return (
     <group
@@ -1208,7 +1210,7 @@ export function TurntableCarousel({
       position={initialPos}
       scale={initialScale}
     >
-      {/* ── Minimalist Horizon Whisper-Ring & Gallery Stage (Zero Mechanical Clutter) ── */}
+      {/* ── Minimalist Quest 2 Home Flush Stage Shadow & Tabletop-Only Museum Pedestal ── */}
       <group
         ref={plinthVisualRef}
         name="metrology-plinth"
@@ -1218,30 +1220,56 @@ export function TurntableCarousel({
           mountPresentation.plinthFootprint,
         ]}
       >
-        {/* Soft radial contact-shadow disc on the floor */}
+        {/* Soft radial ambient-occlusion contact shadow on the room floor */}
         <mesh ref={contactShadowRef} position={[0, initialShadowLocalY, 0]} rotation={[-Math.PI / 2, 0, 0]}>
-          <circleGeometry args={[1.08, 48]} />
-          <meshBasicMaterial map={contactShadowTex} transparent={true} opacity={0.62} depthWrite={false} />
+          <circleGeometry args={[0.76, 48]} />
+          <meshBasicMaterial map={contactShadowTex} transparent={true} opacity={0.48} depthWrite={false} />
         </mesh>
 
-        {/* Smooth matte architectural pedestal column (tabletop mode only; retracts cleanly in hero & 1:1) */}
-        <mesh ref={pedestalStemRef} geometry={pedestalColumnGeom} position={[0, -0.62, 0]}>
-          <meshStandardMaterial color={dark ? "#182132" : "#ebe7df"} roughness={0.68} metalness={0.08} />
+        {/* Refined dark-walnut & blackened-bronze museum pedestal (tabletop mode only; hidden in hero & 1:1!) */}
+        <mesh
+          ref={pedestalStemRef}
+          visible={initialShowPedestal}
+          geometry={pedestalColumnGeom}
+          position={[0, -0.62, 0]}
+        >
+          <meshStandardMaterial color={dark ? "#181d27" : "#272a32"} roughness={0.52} metalness={0.35} />
         </mesh>
 
-        {/* Smooth pillowed monolithic gallery stage disc (satin warm ceramic in light worlds, matte obsidian in dark) */}
-        <mesh geometry={plinthHousingGeom} position={[0, 0, 0]}>
+        <mesh ref={plinthDiscRef} visible={initialShowPedestal} geometry={plinthHousingGeom} position={[0, 0, 0]}>
           <meshStandardMaterial
-            color={dark ? "#151e2e" : "#f5f2eb"}
-            roughness={0.54}
-            metalness={0.06}
+            color={dark ? "#1e2430" : "#4d3525"}
+            roughness={0.46}
+            metalness={0.12}
             envMapIntensity={0.75}
           />
         </mesh>
 
-        {/* Whisper-thin interactive grab-to-spin Horizon Ring (no knurling, wakes up smoothly on hover/drag) */}
+        {/* Soft tight contact-shadow right beneath the hero CAD assembly */}
+        <mesh position={[0, 0.0035, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+          <circleGeometry args={[0.48, 40]} />
+          <meshBasicMaterial map={stageShadowTex} transparent={true} opacity={0.68} depthWrite={false} />
+        </mesh>
+
+        {/* Subtle warm cove under tabletop pedestal lip (tabletop mode only) */}
+        <mesh ref={haloMeshRef} visible={initialShowPedestal} position={[0, -0.024, 0]} rotation={[Math.PI / 2, 0, 0]}>
+          <torusGeometry args={[0.745, 0.004, 10, 84]} />
+          <meshStandardMaterial
+            ref={haloMatRef}
+            color={dark ? "#7dd3fc" : "#ffedd5"}
+            emissive={dark ? "#0284c7" : "#f59e0b"}
+            emissiveIntensity={0.55}
+            roughness={0.3}
+            metalness={0.1}
+            toneMapped={false}
+          />
+        </mesh>
+      </group>
+
+      {/* ── Un-Squashed Flush Architectural Horizon Ring & Micro Index Pips ── */}
+      <group ref={stageRingGroupRef} position={[0, initialRingLocalY, 0]} scale={mountPresentation.plinthFootprint}>
+        {/* Hairline blackened-bronze / champagne interactive grab-to-spin floor inlay ring */}
         <mesh
-          position={[0, 0.001, 0]}
           rotation={[Math.PI / 2, 0, 0]}
           onPointerDown={handleRimPointerDown}
           onPointerMove={handleRimPointerMove}
@@ -1253,49 +1281,44 @@ export function TurntableCarousel({
           }}
           onPointerOut={() => setRimHovered(false)}
         >
-          <torusGeometry args={[0.768, 0.0075, 14, 96]} />
+          <torusGeometry args={[0.68, 0.0038, 12, 96]} />
           <meshStandardMaterial
-            color={rimHovered || rimDragging ? "#38bdf8" : dark ? "#475569" : "#cbb894"}
-            emissive={rimHovered || rimDragging ? "#0ea5e9" : dark ? "#0ea5e9" : "#cbb894"}
-            emissiveIntensity={rimDragging ? 0.72 : rimHovered ? 0.42 : 0.06}
-            metalness={0.62}
-            roughness={0.28}
+            color={rimHovered || rimDragging ? "#7dd3fc" : dark ? "#64748b" : "#3a3632"}
+            emissive={rimHovered || rimDragging ? "#0ea5e9" : "#000000"}
+            emissiveIntensity={rimDragging ? 0.65 : rimHovered ? 0.35 : 0}
+            metalness={0.68}
+            roughness={0.32}
           />
         </mesh>
-
-        {/* Soft radial contact-shadow decal right beneath the hero CAD assembly */}
-        <mesh position={[0, 0.0035, 0]} rotation={[-Math.PI / 2, 0, 0]}>
-          <circleGeometry args={[0.52, 40]} />
-          <meshBasicMaterial map={stageShadowTex} transparent={true} opacity={0.78} depthWrite={false} />
+        {/* Invisible wider torus hit collar so grabbing the thin hairline ring stays effortless in VR & desktop */}
+        <mesh
+          rotation={[Math.PI / 2, 0, 0]}
+          onPointerDown={handleRimPointerDown}
+          onPointerMove={handleRimPointerMove}
+          onPointerUp={handleRimPointerUp}
+          onPointerCancel={handleRimPointerUp}
+          onPointerOver={(e) => {
+            e.stopPropagation();
+            setRimHovered(true);
+          }}
+          onPointerOut={() => setRimHovered(false)}
+        >
+          <torusGeometry args={[0.68, 0.024, 8, 64]} />
+          <meshBasicMaterial transparent={true} opacity={0} depthWrite={false} />
         </mesh>
 
-        {/* Subtle recessed indirect floating halo under the stage lip */}
-        <mesh position={[0, -0.024, 0]} rotation={[Math.PI / 2, 0, 0]}>
-          <torusGeometry args={[0.745, 0.005, 10, 84]} />
-          <meshStandardMaterial
-            ref={haloMatRef}
-            color={dark ? "#38bdf8" : "#bae6fd"}
-            emissive={dark ? "#0284c7" : "#38bdf8"}
-            emissiveIntensity={0.65}
-            roughness={0.3}
-            metalness={0.1}
-            toneMapped={false}
-          />
-        </mesh>
-
-        {/* Minimalist front bezel orbital index dots (clickable direct model selection) */}
+        {/* Understated micro-pearl orbital index pips (perfectly spherical — never Y-squashed!) */}
         {models.length > 1 && (
-          <group position={[0, 0.01, 0]}>
+          <group position={[0, 0.002, 0]}>
             {models.map((entry, idx) => {
-              const spanAngle = Math.min(0.56, (models.length - 1) * 0.12);
+              const spanAngle = Math.min(0.38, (models.length - 1) * 0.085);
               const frac = models.length === 1 ? 0 : idx / (models.length - 1) - 0.5;
               const pipAngle = frac * spanAngle;
               const isSelected = idx === wrapIndex(activeModelIndex, models.length);
-              const pipColor = entry.accentColor ?? accentColor;
               return (
                 <mesh
                   key={`pip-${entry.id}`}
-                  position={[Math.sin(pipAngle) * 0.768, 0.01, Math.cos(pipAngle) * 0.768]}
+                  position={[Math.sin(pipAngle) * 0.68, 0, Math.cos(pipAngle) * 0.68]}
                   onClick={(e) => {
                     e.stopPropagation();
                     if (!isSelected) {
@@ -1304,13 +1327,13 @@ export function TurntableCarousel({
                     }
                   }}
                 >
-                  <sphereGeometry args={[isSelected ? 0.015 : 0.009, 14, 14]} />
+                  <sphereGeometry args={[isSelected ? 0.0068 : 0.0044, 12, 12]} />
                   <meshStandardMaterial
-                    color={isSelected ? pipColor : "#94a3b8"}
-                    emissive={isSelected ? pipColor : "#64748b"}
-                    emissiveIntensity={isSelected ? 1.15 : 0.1}
-                    roughness={0.28}
-                    metalness={0.2}
+                    color={isSelected ? "#f8fafc" : "#64748b"}
+                    emissive={isSelected ? accentColor : "#000000"}
+                    emissiveIntensity={isSelected ? 0.65 : 0}
+                    roughness={0.3}
+                    metalness={0.35}
                   />
                 </mesh>
               );
@@ -1319,15 +1342,15 @@ export function TurntableCarousel({
         )}
 
         {/* Gentle transition pulse ring during orbital paging */}
-        <mesh ref={pulseRingRef} visible={false} position={[0, 0.025, 0]} rotation={[Math.PI / 2, 0, 0]}>
-          <torusGeometry args={[0.8, 0.008, 10, 84]} />
+        <mesh ref={pulseRingRef} visible={false} position={[0, 0.012, 0]} rotation={[Math.PI / 2, 0, 0]}>
+          <torusGeometry args={[0.7, 0.0045, 10, 84]} />
           <meshStandardMaterial
             ref={pulseMatRef}
-            color="#38bdf8"
-            emissive="#0284c7"
-            emissiveIntensity={1.2}
+            color="#e2e8f0"
+            emissive="#38bdf8"
+            emissiveIntensity={0.65}
             transparent={true}
-            opacity={0.5}
+            opacity={0.4}
             depthWrite={false}
           />
         </mesh>

@@ -41,7 +41,7 @@ describe("Phase 0 Multi-File Example Plumbing", () => {
     assert.equal(info.supportsSimulation, true);
     assert.ok(
       ALL_ANSATZ_LANGUAGES.length >= 170,
-      `Expected >= 170 Ansatz Editor languages, got ${ALL_ANSATZ_LANGUAGES.length}`,
+      `Expected >= 170 ModelScript Editor languages, got ${ALL_ANSATZ_LANGUAGES.length}`,
     );
   });
 

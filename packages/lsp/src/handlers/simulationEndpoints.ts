@@ -643,6 +643,87 @@ export function registerSimulationEndpoints(context: LspContext) {
           };
         }
 
+        if (
+          /\.(jsbsim|jsbsim\.xml)($|\?|#)/i.test(params.uri) ||
+          doc?.languageId === "jsbsim" ||
+          (/\.xml($|\?|#)/i.test(params.uri) && activeText.includes("<fdm_config"))
+        ) {
+          const text = activeText;
+          if (!text) {
+            return { t: [], y: [], states: [], error: `Could not read JSBSim source for ${params.uri}` };
+          }
+          const t0 = Date.now();
+          const { parseJsbsim, solveFlightDynamics } = await import("@modelscript/jsbsim");
+          const parsed = parseJsbsim(text, params.uri);
+          const startTime = params.startTime ?? 0;
+          const stopTime = params.stopTime ?? 10.0;
+          const dt = params.interval ?? 0.02;
+          const duration = Math.max(dt, stopTime - startTime);
+          const simRes = solveFlightDynamics(parsed, {
+            duration,
+            timeStep: dt,
+            ...(params.parameterOverrides?.["initialSpeedFps"] !== undefined
+              ? { initialSpeedFps: params.parameterOverrides["initialSpeedFps"] }
+              : {}),
+            ...(params.parameterOverrides?.["initialAltitudeFt"] !== undefined
+              ? { initialAltitudeFt: params.parameterOverrides["initialAltitudeFt"] }
+              : {}),
+            ...(params.parameterOverrides?.["elevatorDeg"] !== undefined
+              ? { elevatorDeg: params.parameterOverrides["elevatorDeg"] }
+              : {}),
+            ...(params.parameterOverrides?.["throttle"] !== undefined
+              ? { throttle: params.parameterOverrides["throttle"] }
+              : {}),
+          });
+          const states = [
+            "altitude_ft",
+            "speed_fps",
+            "mach",
+            "alpha_deg",
+            "beta_deg",
+            "pitch_deg",
+            "roll_deg",
+            "yaw_deg",
+            "p_deg_s",
+            "q_deg_s",
+            "r_deg_s",
+          ];
+          const tArr = simRes.trajectory.map((pt) => startTime + pt.time);
+          const yArr = simRes.trajectory.map((pt) => [
+            pt.altitudeFt,
+            pt.speedFps,
+            pt.mach,
+            pt.alphaDeg,
+            pt.betaDeg,
+            pt.pitchDeg,
+            pt.rollDeg,
+            pt.yawDeg,
+            pt.pRateDegSec,
+            pt.qRateDegSec,
+            pt.rRateDegSec,
+          ]);
+          return {
+            t: tArr,
+            y: yArr,
+            states,
+            variableMetadata: {
+              altitude_ft: { unit: "ft", description: "Altitude above MSL" },
+              speed_fps: { unit: "ft/s", description: "True airspeed" },
+              mach: { unit: "1", description: "Mach number" },
+              alpha_deg: { unit: "deg", description: "Angle of attack" },
+              beta_deg: { unit: "deg", description: "Sideslip angle" },
+              pitch_deg: { unit: "deg", description: "Pitch attitude angle (theta)" },
+              roll_deg: { unit: "deg", description: "Roll attitude angle (phi)" },
+              yaw_deg: { unit: "deg", description: "Heading / yaw angle (psi)" },
+              p_deg_s: { unit: "deg/s", description: "Body roll rate" },
+              q_deg_s: { unit: "deg/s", description: "Body pitch rate" },
+              r_deg_s: { unit: "deg/s", description: "Body yaw rate" },
+            },
+            experiment: { startTime, stopTime, interval: dt, tolerance: 1e-4 },
+            telemetry: { executionTimeMs: Date.now() - t0, stepCount: tArr.length },
+          };
+        }
+
         let flat: ReturnType<typeof flattenTargetClass>;
         if (/\.(ssd)($|\?|#)/i.test(params.uri) || doc?.languageId === "ssp") {
           const text = doc?.getText() ?? context.state.sharedContext?.fs?.read?.(params.uri) ?? "";

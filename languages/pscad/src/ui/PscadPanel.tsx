@@ -89,15 +89,12 @@ export const PscadPanel: React.FC<LanguagePanelProps> = ({
     "PSCAD EMT Schematic";
 
   const moduleNames = useMemo(() => {
-    if (!computed.project?.definitions) return [];
-    const names: string[] = [];
-    for (const [key, def] of computed.project.definitions.entries()) {
-      const d = def as unknown as { classType?: string; name?: string };
-      if (d.classType === "module" || key === "Main") {
-        names.push(d.name ?? key);
-      }
+    if (!computed.project) return [];
+    const seen = new Set<string>(["Main"]);
+    for (const key of computed.project.subModules?.keys() ?? []) {
+      seen.add(key);
     }
-    return names;
+    return Array.from(seen);
   }, [computed.project]);
 
   const mainMod = computed.project?.rootModule ?? null;
@@ -295,8 +292,11 @@ export const PscadPanel: React.FC<LanguagePanelProps> = ({
                 Export SVG
               </PanelButton>
             )}
-            {mode === "artifact" && host.openInAnsatzEditor && code && (
-              <PanelButton variant="primary" onClick={() => host.openInAnsatzEditor?.(code, dialect || "pscad", title)}>
+            {mode === "artifact" && host.openInModelScriptEditor && code && (
+              <PanelButton
+                variant="primary"
+                onClick={() => host.openInModelScriptEditor?.(code, dialect || "pscad", title)}
+              >
                 Open in Editor
               </PanelButton>
             )}

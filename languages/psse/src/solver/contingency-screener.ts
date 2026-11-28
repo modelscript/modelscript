@@ -18,6 +18,7 @@
  */
 
 import { SparseTripletBuilder, sparseLuFactor, sparseLuSolve } from "@modelscript/runtime";
+import { normalizeXfmrImpedance } from "../netlist/powerflow-netlist.js";
 import type { BranchRecord, BusRecord, PsseCase } from "../types.js";
 import { solvePowerFlow, type PowerFlowSolution } from "./ac-powerflow.js";
 import { detectElectricalIslands, solveMultiIslandPowerFlow } from "./island-solver.js";
@@ -126,12 +127,7 @@ export interface RasTriggerCondition {
 }
 
 export type RasActionType =
-  | "trip_generator"
-  | "runback_generator"
-  | "shed_load"
-  | "open_branch"
-  | "close_branch"
-  | "switch_shunt";
+  "trip_generator" | "runback_generator" | "shed_load" | "open_branch" | "close_branch" | "switch_shunt";
 
 export interface RasAction {
   type: RasActionType;
@@ -259,6 +255,62 @@ export interface ContingencyScreeningReport {
 // DFAX Sensitivity Calculations (Sparse B_bus LU Factorization)
 // ============================================================================
 
+function stampDcEdge(
+  bTriplets: SparseTripletBuilder,
+  busToNrIdx: Map<number, number>,
+  busA: number,
+  busB: number,
+  xPu: number,
+): void {
+  if (!Number.isFinite(xPu) || Math.abs(xPu) <= 1e-6) return;
+  const idx1 = busToNrIdx.get(busA);
+  const idx2 = busToNrIdx.get(busB);
+  const b = 1.0 / xPu;
+  if (idx1 !== undefined && idx2 !== undefined) {
+    bTriplets.add(idx1, idx1, b);
+    bTriplets.add(idx2, idx2, b);
+    bTriplets.add(idx1, idx2, -b);
+    bTriplets.add(idx2, idx1, -b);
+  } else if (idx1 !== undefined) {
+    bTriplets.add(idx1, idx1, b);
+  } else if (idx2 !== undefined) {
+    bTriplets.add(idx2, idx2, b);
+  }
+}
+
+function stampTransformersIntoBBus(
+  bTriplets: SparseTripletBuilder,
+  busToNrIdx: Map<number, number>,
+  psCase: PsseCase,
+): void {
+  const sbase = psCase.header.sbase > 0 ? psCase.header.sbase : 100.0;
+  for (const tr of psCase.transformers) {
+    if (tr.stat === 0) continue;
+    const s12 = tr.sbase12 > 0 ? tr.sbase12 : sbase;
+    const [, x12] = normalizeXfmrImpedance(tr.r12, tr.x12, tr.cz, sbase, s12);
+    if (tr.k === 0) {
+      stampDcEdge(bTriplets, busToNrIdx, tr.i, tr.j, x12);
+    } else {
+      const s23 = (tr.sbase23 ?? 0) > 0 ? tr.sbase23! : s12;
+      const s31 = (tr.sbase31 ?? 0) > 0 ? tr.sbase31! : s12;
+      const [, x23] = normalizeXfmrImpedance(tr.r23 ?? 0.0, tr.x23 ?? tr.x12, tr.cz, sbase, s23);
+      const [, x31] = normalizeXfmrImpedance(tr.r31 ?? 0.0, tr.x31 ?? tr.x12, tr.cz, sbase, s31);
+      const xs1 = 0.5 * (x12 + x31 - x23);
+      const xs2 = 0.5 * (x12 + x23 - x31);
+      const xs3 = 0.5 * (x23 + x31 - x12);
+      const invX = (x: number) => (Math.abs(x) <= 1e-6 ? 1e6 : 1.0 / x);
+      const b1 = tr.stat === 4 ? 0.0 : invX(xs1);
+      const b2 = tr.stat === 2 ? 0.0 : invX(xs2);
+      const b3 = tr.stat === 3 ? 0.0 : invX(xs3);
+      const bSum = b1 + b2 + b3;
+      if (Math.abs(bSum) <= 1e-9) continue;
+      if (b1 !== 0 && b2 !== 0) stampDcEdge(bTriplets, busToNrIdx, tr.i, tr.j, bSum / (b1 * b2));
+      if (b2 !== 0 && b3 !== 0) stampDcEdge(bTriplets, busToNrIdx, tr.j, tr.k, bSum / (b2 * b3));
+      if (b3 !== 0 && b1 !== 0) stampDcEdge(bTriplets, busToNrIdx, tr.k, tr.i, bSum / (b3 * b1));
+    }
+  }
+}
+
 /**
  * Calculates the exact Power Transfer Distribution Factors (PTDF) matrix
  * using a single sparse LU factorization of B_bus and per-branch sparse forward/back-solves.
@@ -279,7 +331,7 @@ export function calculatePtdfMatrix(psCase: PsseCase, options: PtdfOptions = {})
   // Filter in-service branches
   const inServiceBranches = psCase.branches.filter((b) => b.st !== 0 && Math.abs(b.x) > 1e-6);
   const branchList: BranchIdentifier[] =
-    options.monitoredBranches ?? inServiceBranches.map((b) => ({ fromBus: b.i, toBus: b.j, ckt: b.ckt }));
+    options.monitoredBranches ?? inServiceBranches.map((b) => ({ fromBus: b.i, toBus: Math.abs(b.j), ckt: b.ckt }));
   const nBranches = branchList.length;
 
   // Non-reference buses mapping
@@ -298,35 +350,34 @@ export function calculatePtdfMatrix(psCase: PsseCase, options: PtdfOptions = {})
   }
 
   // Assemble sparse DC bus susceptance matrix B_bus (nr x nr)
-  const bTriplets = new SparseTripletBuilder(nr, nr, inServiceBranches.length * 4 + nr + 4);
+  const activeXfmrs = psCase.transformers.filter((t) => t.stat !== 0);
+  const bTriplets = new SparseTripletBuilder(nr, nr, (inServiceBranches.length + activeXfmrs.length * 3) * 4 + nr + 4);
   for (let r = 0; r < nr; r++) {
     bTriplets.add(r, r, 1e-9);
   }
   for (const br of inServiceBranches) {
-    const idx1 = busToNrIdx.get(br.i);
-    const idx2 = busToNrIdx.get(br.j);
-    const b = 1.0 / br.x;
-
-    if (idx1 !== undefined && idx2 !== undefined) {
-      bTriplets.add(idx1, idx1, b);
-      bTriplets.add(idx2, idx2, b);
-      bTriplets.add(idx1, idx2, -b);
-      bTriplets.add(idx2, idx1, -b);
-    } else if (idx1 !== undefined) {
-      bTriplets.add(idx1, idx1, b);
-    } else if (idx2 !== undefined) {
-      bTriplets.add(idx2, idx2, b);
-    }
+    stampDcEdge(bTriplets, busToNrIdx, br.i, Math.abs(br.j), br.x);
   }
+  stampTransformersIntoBBus(bTriplets, busToNrIdx, psCase);
 
   const bCcs = nr > 0 ? bTriplets.toCCS() : null;
   const bLu = bCcs ? sparseLuFactor(bCcs, { allowPerturbation: true }) : null;
 
-  // Branch index lookup for quick reactance retrieval
+  // Branch & transformer index lookup for quick reactance retrieval
   const branchMap = new Map<string, BranchRecord>();
   for (const br of psCase.branches) {
-    branchMap.set(`${br.i}_${br.j}_${br.ckt}`, br);
-    branchMap.set(`${br.j}_${br.i}_${br.ckt}`, br);
+    const toBus = Math.abs(br.j);
+    branchMap.set(`${br.i}_${toBus}_${br.ckt}`, br);
+    branchMap.set(`${toBus}_${br.i}_${br.ckt}`, br);
+  }
+  const sbase = psCase.header.sbase > 0 ? psCase.header.sbase : 100.0;
+  const xfmrXMap = new Map<string, number>();
+  for (const tr of psCase.transformers) {
+    if (tr.stat === 0) continue;
+    const s12 = tr.sbase12 > 0 ? tr.sbase12 : sbase;
+    const [, x12] = normalizeXfmrImpedance(tr.r12, tr.x12, tr.cz, sbase, s12);
+    xfmrXMap.set(`${tr.i}_${tr.j}_${tr.ckt}`, x12);
+    xfmrXMap.set(`${tr.j}_${tr.i}_${tr.ckt}`, x12);
   }
 
   // Solve symmetric B_bus * psi_l = (e_a - e_b) / x_l for each monitored branch l
@@ -340,8 +391,11 @@ export function calculatePtdfMatrix(psCase: PsseCase, options: PtdfOptions = {})
   for (let l = 0; l < nBranches; l++) {
     const brId = branchList[l]!;
     branchRowMap.set(`${brId.fromBus}_${brId.toBus}_${brId.ckt}`, l);
-    const brRec = branchMap.get(`${brId.fromBus}_${brId.toBus}_${brId.ckt}`);
-    const xl = brRec ? (Math.abs(brRec.x) > 1e-6 ? brRec.x : 0.01) : 0.01;
+    const brKey = `${brId.fromBus}_${brId.toBus}_${brId.ckt}`;
+    const brRec = branchMap.get(brKey);
+    const xfmrX = xfmrXMap.get(brKey);
+    const rawX = brRec ? brRec.x : xfmrX;
+    const xl = rawX !== undefined ? (Math.abs(rawX) > 1e-6 ? rawX : 0.01) : 0.01;
     const invXl = 1.0 / xl;
 
     const idxA = busToNrIdx.get(brId.fromBus);
@@ -741,24 +795,26 @@ export function applyRasActions(
       }
       case "open_branch": {
         for (const br of modifiedCase.branches) {
+          const toBus = Math.abs(br.j);
           if (
-            ((br.i === act.fromBus && br.j === act.toBus) || (br.i === act.toBus && br.j === act.fromBus)) &&
+            ((br.i === act.fromBus && toBus === act.toBus) || (br.i === act.toBus && toBus === act.fromBus)) &&
             (act.ckt === undefined || br.ckt === act.ckt)
           ) {
             br.st = 0;
-            actionSummary.push(`Opened branch ${br.i}-${br.j} Ckt '${br.ckt}'`);
+            actionSummary.push(`Opened branch ${br.i}-${toBus} Ckt '${br.ckt}'`);
           }
         }
         break;
       }
       case "close_branch": {
         for (const br of modifiedCase.branches) {
+          const toBus = Math.abs(br.j);
           if (
-            ((br.i === act.fromBus && br.j === act.toBus) || (br.i === act.toBus && br.j === act.fromBus)) &&
+            ((br.i === act.fromBus && toBus === act.toBus) || (br.i === act.toBus && toBus === act.fromBus)) &&
             (act.ckt === undefined || br.ckt === act.ckt)
           ) {
             br.st = 1;
-            actionSummary.push(`Closed branch ${br.i}-${br.j} Ckt '${br.ckt}'`);
+            actionSummary.push(`Closed branch ${br.i}-${toBus} Ckt '${br.ckt}'`);
           }
         }
         break;
@@ -816,11 +872,12 @@ export function screenContingencies(
 
   const inServiceBranches = psCase.branches.filter((b) => b.st !== 0);
   const branchFastList = inServiceBranches.map((b) => {
-    const key = `${b.i}_${b.j}_${b.ckt}`;
+    const toBus = Math.abs(b.j);
+    const key = `${b.i}_${toBus}_${b.ckt}`;
     const pFlow = branchBaseMap.get(key) ?? 10.0;
     return {
       fromBus: b.i,
-      toBus: b.j,
+      toBus,
       ckt: b.ckt,
       pFlow,
       x: b.x > 0 ? b.x : 0.05,
@@ -852,25 +909,15 @@ export function screenContingencies(
   const busToNrIdx = new Map<number, number>();
   nonRefBuses.forEach((b, idx) => busToNrIdx.set(b.i, idx));
 
-  const bTriplets = new SparseTripletBuilder(nr, nr, inServiceBranches.length * 4 + nr + 4);
+  const activeXfmrs = psCase.transformers.filter((t) => t.stat !== 0);
+  const bTriplets = new SparseTripletBuilder(nr, nr, (inServiceBranches.length + activeXfmrs.length * 3) * 4 + nr + 4);
   for (let r = 0; r < nr; r++) {
     bTriplets.add(r, r, 1e-9);
   }
   for (const br of inServiceBranches) {
-    const idx1 = busToNrIdx.get(br.i);
-    const idx2 = busToNrIdx.get(br.j);
-    const b = 1.0 / (Math.abs(br.x) > 1e-6 ? br.x : 0.01);
-    if (idx1 !== undefined && idx2 !== undefined) {
-      bTriplets.add(idx1, idx1, b);
-      bTriplets.add(idx2, idx2, b);
-      bTriplets.add(idx1, idx2, -b);
-      bTriplets.add(idx2, idx1, -b);
-    } else if (idx1 !== undefined) {
-      bTriplets.add(idx1, idx1, b);
-    } else if (idx2 !== undefined) {
-      bTriplets.add(idx2, idx2, b);
-    }
+    stampDcEdge(bTriplets, busToNrIdx, br.i, Math.abs(br.j), Math.abs(br.x) > 1e-6 ? br.x : 0.01);
   }
+  stampTransformersIntoBBus(bTriplets, busToNrIdx, psCase);
   const bCcs = nr > 0 ? bTriplets.toCCS() : null;
   const bLu = bCcs ? sparseLuFactor(bCcs, { allowPerturbation: true }) : null;
   const rhsVec = new Float64Array(nr);
@@ -1090,8 +1137,9 @@ export function screenContingencies(
       islandCount = causesIslanding ? 2 : 1;
     } else {
       const islands = detectElectricalIslands(psCase, (br) => {
-        const k1 = `${br.i}_${br.j}_${br.ckt}`;
-        const k2 = `${br.j}_${br.i}_${br.ckt}`;
+        const toBus = Math.abs(br.j);
+        const k1 = `${br.i}_${toBus}_${br.ckt}`;
+        const k2 = `${toBus}_${br.i}_${br.ckt}`;
         return !trippedBranches.has(k1) && !trippedBranches.has(k2);
       });
       causesIslanding = islands.length > 1;
@@ -1218,8 +1266,9 @@ export function screenContingencies(
   for (const cand of topCandidates) {
     const ctg = cand.contingency;
     const activeFilter = (br: { i: number; j: number; ckt: string }) => {
-      const k1 = `${br.i}_${br.j}_${br.ckt}`;
-      const k2 = `${br.j}_${br.i}_${br.ckt}`;
+      const toBus = Math.abs(br.j);
+      const k1 = `${br.i}_${toBus}_${br.ckt}`;
+      const k2 = `${toBus}_${br.i}_${br.ckt}`;
       return !cand.trippedBranches.has(k1) && !cand.trippedBranches.has(k2);
     };
 

@@ -833,7 +833,7 @@ export function GlassLibraryNavigator3D({
   const lastFlickMsRef = useRef(0);
   const lastActionMsRef = useRef(0);
 
-  // Hydrate root libraries from live Ansatz Editor LSP provider
+  // Hydrate root libraries from live ModelScript Editor LSP provider
   useEffect(() => {
     if (!visible) return;
     if (!libraryProvider) {

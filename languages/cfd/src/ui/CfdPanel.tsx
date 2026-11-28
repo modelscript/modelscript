@@ -68,9 +68,12 @@ export const CfdPanel: React.FC<LanguagePanelProps> = ({
         subtitle={computed.model?.dialect ? `Dialect: ${computed.model.dialect}` : "CFD / SU2"}
         badge={computed.error ? { label: "Parse Error", tone: "danger" } : { label: "CFD", tone: "info" }}
         actions={
-          mode === "artifact" && host.openInAnsatzEditor && code ? (
-            <PanelButton variant="primary" onClick={() => host.openInAnsatzEditor?.(code, dialect || "cfd", title)}>
-              Open in Ansatz Editor
+          mode === "artifact" && host.openInModelScriptEditor && code ? (
+            <PanelButton
+              variant="primary"
+              onClick={() => host.openInModelScriptEditor?.(code, dialect || "cfd", title)}
+            >
+              Open in ModelScript Editor
             </PanelButton>
           ) : undefined
         }

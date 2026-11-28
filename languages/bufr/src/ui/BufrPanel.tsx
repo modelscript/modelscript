@@ -133,9 +133,12 @@ export const BufrPanel: React.FC<LanguagePanelProps> = ({
                 Export EPW
               </PanelButton>
             )}
-            {mode === "artifact" && host.openInAnsatzEditor && code && (
-              <PanelButton variant="primary" onClick={() => host.openInAnsatzEditor?.(code, dialect || "bufr", title)}>
-                Open in Ansatz Editor
+            {mode === "artifact" && host.openInModelScriptEditor && code && (
+              <PanelButton
+                variant="primary"
+                onClick={() => host.openInModelScriptEditor?.(code, dialect || "bufr", title)}
+              >
+                Open in ModelScript Editor
               </PanelButton>
             )}
           </>

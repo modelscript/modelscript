@@ -61,9 +61,12 @@ export const NmodlPanel: React.FC<LanguagePanelProps> = ({
         subtitle="NEURON NMODL Electrophysiology"
         badge={computed.error ? { label: "Parse Error", tone: "danger" } : { label: "NMODL", tone: "info" }}
         actions={
-          mode === "artifact" && host.openInAnsatzEditor && code ? (
-            <PanelButton variant="primary" onClick={() => host.openInAnsatzEditor?.(code, dialect || "nmodl", title)}>
-              Open in Ansatz Editor
+          mode === "artifact" && host.openInModelScriptEditor && code ? (
+            <PanelButton
+              variant="primary"
+              onClick={() => host.openInModelScriptEditor?.(code, dialect || "nmodl", title)}
+            >
+              Open in ModelScript Editor
             </PanelButton>
           ) : undefined
         }

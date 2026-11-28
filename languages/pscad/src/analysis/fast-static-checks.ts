@@ -24,8 +24,11 @@ import { analyzeUdmNumericalSafety } from "./udm-cfg-analyzer.js";
 const DELAY_BREAKING_KINDS = new Set([
   "pi",
   "integrator",
+  "integral",
+  "fp_int",
   "delay",
   "unit_delay",
+  "bin_delay",
   "lag",
   "first_order_lag",
   "lead_lag",
@@ -33,6 +36,7 @@ const DELAY_BREAKING_KINDS = new Set([
   "tf",
   "transfer_function",
   "ratelimit",
+  "upramp",
   "tdelay",
   "zminusone",
 ]);
@@ -214,6 +218,21 @@ export function verifyControlFeedbackAndDeadBranches(blocks: readonly EmtControl
   return out;
 }
 
+function readFiniteLimitParam(
+  params: Record<string, number> | undefined,
+  keys: readonly string[],
+  fallback: number,
+): number {
+  if (!params) return fallback;
+  for (const key of keys) {
+    const raw = params[key];
+    if (raw === undefined) continue;
+    const val = Number(raw);
+    if (Number.isFinite(val)) return val;
+  }
+  return fallback;
+}
+
 /**
  * M6087: Backward HC4-style saturation/windup reachability check on PI / gain / limiter chains.
  */
@@ -221,9 +240,9 @@ export function verifyControlHc4SaturationReachable(blocks: readonly EmtControlB
   const out: PscadDiagnostic[] = [];
   for (const b of blocks) {
     const k = b.kind.toLowerCase();
-    if (k === "pi" || k === "integrator") {
-      const hi = Number(b.params?.["hi"] ?? b.params?.["max"] ?? b.params?.["upperLimit"] ?? Infinity);
-      const lo = Number(b.params?.["lo"] ?? b.params?.["min"] ?? b.params?.["lowerLimit"] ?? -Infinity);
+    if (k === "pi" || k === "integrator" || k === "integral" || k === "fp_int") {
+      const hi = readFiniteLimitParam(b.params, ["hi", "UL", "max", "Max", "ULim", "upperLimit"], Infinity);
+      const lo = readFiniteLimitParam(b.params, ["lo", "LL", "min", "Min", "LLim", "lowerLimit"], -Infinity);
       if (!Number.isFinite(hi) || !Number.isFinite(lo)) {
         out.push({
           code: "M6087",

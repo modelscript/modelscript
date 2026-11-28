@@ -4,10 +4,13 @@
  * Projections for `@modelscript/gdsii`:
  * - `gdsiiToCif`: Caltech Intermediate Form (CIF) ASCII layout export
  * - `gdsiiToSvg`: Layered vector SVG schematic / mask layout export
+ * - `gdsiiToDieShotPng` / `gdsiiToDieShotDataUrl`: Photorealistic optical die-shot raster export
  */
 
 import { DEFAULT_CMOS_LAYER_STACK, lowerGdsiiToGeometry, type GdsiiLowerOptions } from "../cad/index.js";
 import type { GdsiiLayerStackEntry, GdsiiLibrary } from "../types.js";
+
+export { gdsiiToDieShotDataUrl, gdsiiToDieShotPng } from "../render/die-shot.js";
 
 export interface GdsiiSvgOptions extends GdsiiLowerOptions {
   layerStack?: GdsiiLayerStackEntry[] | undefined;

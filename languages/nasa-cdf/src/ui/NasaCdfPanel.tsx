@@ -141,12 +141,12 @@ export const NasaCdfPanel: React.FC<LanguagePanelProps> = ({
                 Export SVG
               </PanelButton>
             )}
-            {mode === "artifact" && host.openInAnsatzEditor && code && (
+            {mode === "artifact" && host.openInModelScriptEditor && code && (
               <PanelButton
                 variant="primary"
-                onClick={() => host.openInAnsatzEditor?.(code, dialect || "nasa-cdf", title)}
+                onClick={() => host.openInModelScriptEditor?.(code, dialect || "nasa-cdf", title)}
               >
-                Open in Ansatz Editor
+                Open in ModelScript Editor
               </PanelButton>
             )}
           </>

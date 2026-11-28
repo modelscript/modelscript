@@ -691,13 +691,14 @@ export class SemanticTheoryCoordinator {
     strict?: [boolean, boolean],
   ): ConflictClause {
     const lits = this.resolveJustificationLiterals(justIds);
+    const fmtNum = (n: number) => (Number.isFinite(n) ? Number(n.toPrecision(12)).toString() : String(n));
     const strictNote =
       strict && (strict[0] || strict[1]) && Math.abs(lo - hi) <= this.relEps(lo, hi, 1e-12)
-        ? ` (strict inequality conflict at ${lo})`
+        ? ` (strict inequality conflict at ${fmtNum(lo)})`
         : "";
     return {
       literals: lits,
-      explanation: `Arithmetic Bound Conflict: Immediate interval contradiction on '${culpritVar}': lower bound ${lo} exceeds upper bound ${hi}${strictNote}.`,
+      explanation: `Arithmetic Bound Conflict: Immediate interval contradiction on '${culpritVar}': lower bound ${fmtNum(lo)} exceeds upper bound ${fmtNum(hi)}${strictNote}.`,
       culpritEntities: Array.from(new Set(culprits)),
       theoryName: "SemanticTheoryCoordinator",
     };

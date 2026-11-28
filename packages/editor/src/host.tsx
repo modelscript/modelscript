@@ -328,6 +328,10 @@ export interface EditorHostAdapter {
   notify?: ((message: string, level?: "info" | "success" | "warning" | "error") => void) | undefined;
   /** Optional injected LSP transport (overrides default WebWorker when provided). */
   lspTransport?: EditorLspTransport | undefined;
+  /** Optional base path for the static LSP worker assets (defaults to `"/lsp"`). */
+  lspBasePath?: string | undefined;
+  /** Disable remote registry/API lookups inside the LSP worker (e.g., static docs builds). */
+  disableRemoteLookups?: boolean | undefined;
   /** Optional single-language lock ID (restricts UI/templates to one language). */
   singleLanguageId?: string | undefined;
   /** Optional shortlink creator for Share modal. */
@@ -379,6 +383,20 @@ const DEFAULT_HOST: EditorHostAdapter = {
 };
 
 const EDITOR_HOST_CONTEXT_SYMBOL = Symbol.for("@modelscript/editor/EditorHostContext");
+const EDITOR_LSP_HOST_CONFIG_SYMBOL = Symbol.for("@modelscript/editor/lspHostConfig");
+
+export interface EditorLspHostConfig {
+  lspBasePath?: string | undefined;
+  disableRemoteLookups?: boolean | undefined;
+}
+
+export function setActiveEditorLspHostConfig(config: EditorLspHostConfig | null): void {
+  (globalThis as Record<symbol, EditorLspHostConfig | null>)[EDITOR_LSP_HOST_CONFIG_SYMBOL] = config;
+}
+
+export function getActiveEditorLspHostConfig(): EditorLspHostConfig | null {
+  return (globalThis as Record<symbol, EditorLspHostConfig | null | undefined>)[EDITOR_LSP_HOST_CONFIG_SYMBOL] ?? null;
+}
 
 function getEditorHostContext(): React.Context<EditorHostAdapter> {
   const g = globalThis as Record<symbol, React.Context<EditorHostAdapter> | undefined>;
@@ -394,6 +412,16 @@ export const EditorHostProvider: React.FC<{
   host: EditorHostAdapter;
   children: React.ReactNode;
 }> = ({ host, children }) => {
+  useEffect(() => {
+    setActiveEditorLspHostConfig({
+      lspBasePath: host.lspBasePath,
+      disableRemoteLookups: host.disableRemoteLookups,
+    });
+    return () => {
+      setActiveEditorLspHostConfig(null);
+    };
+  }, [host.lspBasePath, host.disableRemoteLookups]);
+
   useEffect(() => {
     if (!host.lspTransport) return;
     setActiveEditorLspTransport(host.lspTransport);

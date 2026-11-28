@@ -83,72 +83,111 @@ export function verifyN1UnslackedIslandBridges(c: PsseCase): PsseDiagnostic[] {
   };
 
   for (const br of c.branches) {
-    if (br.st !== 0) pushEdge(br.i, br.j, br.ckt.trim() || "1", br.span);
+    if (br.st !== 0) pushEdge(br.i, Math.abs(br.j), br.ckt.trim() || "1", br.span);
   }
   for (const tf of c.transformers) {
     if (tf.stat !== 0) pushEdge(tf.i, tf.j, tf.ckt.trim() || "1", tf.span);
   }
 
-  // Iterative Tarjan bridge DFS + subtree size & slack count
+  // Iterative Tarjan bridge DFS + per-component subtree size & slack count
   const disc = new Map<number, number>();
   const low = new Map<number, number>();
   const subSize = new Map<number, number>();
   const subSlacks = new Map<number, number>();
   let timer = 0;
-  const totalSlacks = slackBuses.size;
 
-  const dfs = (u: number, parentEdgeId: number): void => {
-    disc.set(u, timer);
-    low.set(u, timer);
+  interface TarjanFrame {
+    u: number;
+    parentEdgeId: number;
+    incomingEdge?: Edge | undefined;
+    edgeIdx: number;
+    size: number;
+    slacks: number;
+  }
+
+  for (const root of activeBuses) {
+    if (disc.has(root)) continue;
+    const compBridges: Array<{ edge: Edge; child: number }> = [];
+    disc.set(root, timer);
+    low.set(root, timer);
     timer++;
-    let size = 1;
-    let slacks = slackBuses.has(u) ? 1 : 0;
 
-    for (const e of adj.get(u)!) {
-      if (e.id === parentEdgeId) continue;
-      const v = e.u === u ? e.v : e.u;
-      if (!disc.has(v)) {
-        dfs(v, e.id);
-        low.set(u, Math.min(low.get(u)!, low.get(v)!));
-        const childSize = subSize.get(v)!;
-        const childSlacks = subSlacks.get(v)!;
-        size += childSize;
-        slacks += childSlacks;
-        if (low.get(v)! > disc.get(u)!) {
-          // Bridge detected: check if either side has 0 slack buses
-          const otherSlacks = totalSlacks - childSlacks;
-          if (childSlacks === 0) {
-            out.push(
-              diag(
-                PsseErrorCode.N1_UNSLACKED_ISLAND_BRIDGE.severity,
-                PsseErrorCode.N1_UNSLACKED_ISLAND_BRIDGE.code,
-                PsseErrorCode.N1_UNSLACKED_ISLAND_BRIDGE.message(e.u, e.v, e.ckt, childSize),
-                "rigorous",
-                e.span,
-              ),
-            );
-          } else if (otherSlacks === 0) {
-            out.push(
-              diag(
-                PsseErrorCode.N1_UNSLACKED_ISLAND_BRIDGE.severity,
-                PsseErrorCode.N1_UNSLACKED_ISLAND_BRIDGE.code,
-                PsseErrorCode.N1_UNSLACKED_ISLAND_BRIDGE.message(e.u, e.v, e.ckt, activeBuses.size - childSize),
-                "rigorous",
-                e.span,
-              ),
-            );
-          }
+    const stack: TarjanFrame[] = [
+      {
+        u: root,
+        parentEdgeId: -1,
+        edgeIdx: 0,
+        size: 1,
+        slacks: slackBuses.has(root) ? 1 : 0,
+      },
+    ];
+
+    while (stack.length > 0) {
+      const top = stack[stack.length - 1]!;
+      const edges = adj.get(top.u)!;
+      if (top.edgeIdx < edges.length) {
+        const e = edges[top.edgeIdx++]!;
+        if (e.id === top.parentEdgeId) continue;
+        const v = e.u === top.u ? e.v : e.u;
+        if (!disc.has(v)) {
+          disc.set(v, timer);
+          low.set(v, timer);
+          timer++;
+          stack.push({
+            u: v,
+            parentEdgeId: e.id,
+            incomingEdge: e,
+            edgeIdx: 0,
+            size: 1,
+            slacks: slackBuses.has(v) ? 1 : 0,
+          });
+        } else {
+          low.set(top.u, Math.min(low.get(top.u)!, disc.get(v)!));
         }
       } else {
-        low.set(u, Math.min(low.get(u)!, disc.get(v)!));
+        stack.pop();
+        subSize.set(top.u, top.size);
+        subSlacks.set(top.u, top.slacks);
+        if (stack.length > 0) {
+          const parent = stack[stack.length - 1]!;
+          low.set(parent.u, Math.min(low.get(parent.u)!, low.get(top.u)!));
+          parent.size += top.size;
+          parent.slacks += top.slacks;
+          if (low.get(top.u)! > disc.get(parent.u)! && top.incomingEdge) {
+            compBridges.push({ edge: top.incomingEdge, child: top.u });
+          }
+        }
       }
     }
-    subSize.set(u, size);
-    subSlacks.set(u, slacks);
-  };
 
-  for (const id of activeBuses) {
-    if (!disc.has(id)) dfs(id, -1);
+    const compSize = subSize.get(root) ?? 1;
+    const compSlacks = subSlacks.get(root) ?? 0;
+    for (const { edge, child } of compBridges) {
+      const childSize = subSize.get(child) ?? 0;
+      const childSlacks = subSlacks.get(child) ?? 0;
+      const otherSlacks = compSlacks - childSlacks;
+      if (childSlacks === 0) {
+        out.push(
+          diag(
+            PsseErrorCode.N1_UNSLACKED_ISLAND_BRIDGE.severity,
+            PsseErrorCode.N1_UNSLACKED_ISLAND_BRIDGE.code,
+            PsseErrorCode.N1_UNSLACKED_ISLAND_BRIDGE.message(edge.u, edge.v, edge.ckt, childSize),
+            "rigorous",
+            edge.span,
+          ),
+        );
+      } else if (otherSlacks === 0) {
+        out.push(
+          diag(
+            PsseErrorCode.N1_UNSLACKED_ISLAND_BRIDGE.severity,
+            PsseErrorCode.N1_UNSLACKED_ISLAND_BRIDGE.code,
+            PsseErrorCode.N1_UNSLACKED_ISLAND_BRIDGE.message(edge.u, edge.v, edge.ckt, compSize - childSize),
+            "rigorous",
+            edge.span,
+          ),
+        );
+      }
+    }
   }
   return out;
 }
@@ -281,9 +320,10 @@ export function verifySeqZeroSequenceGrounding(c: PsseCase, seqCase?: PsseSeqCas
   // Active branches pass zero-sequence current
   for (const br of c.branches) {
     if (br.st === 0) continue;
-    if (adj0.has(br.i) && adj0.has(br.j)) {
-      adj0.get(br.i)!.add(br.j);
-      adj0.get(br.j)!.add(br.i);
+    const jAbs = Math.abs(br.j);
+    if (adj0.has(br.i) && adj0.has(jAbs)) {
+      adj0.get(br.i)!.add(jAbs);
+      adj0.get(jAbs)!.add(br.i);
     }
   }
 
@@ -358,6 +398,7 @@ export function verifyHc4StaticTransferFeasibility(c: PsseCase): PsseDiagnostic[
 
   // Per-bus maximum static power injection capacity from incident branches/transformers
   const busMaxTransferPu = new Map<number, number>();
+  const busLocalQCapMvar = new Map<number, number>();
   const busGenActive = new Set<number>();
   for (const g of c.generators) {
     if (g.stat !== 0) busGenActive.add(g.i);
@@ -372,11 +413,79 @@ export function verifyHc4StaticTransferFeasibility(c: PsseCase): PsseDiagnostic[
     busMaxTransferPu.set(j, (busMaxTransferPu.get(j) ?? 0) + pMax);
   };
 
+  const scaleXfmrWindingZ = (cz: number, rRaw: number, xRaw: number, wdgSbase: number): [number, number] => {
+    const base = wdgSbase > 0 ? wdgSbase : sbase;
+    if (cz === 2) {
+      const k = sbase / base;
+      return [rRaw * k, xRaw * k];
+    }
+    if (cz === 3) {
+      // CZ=3: rRaw is load loss in Watts on winding base; xRaw is |Z| in pu on winding base
+      const k = sbase / base;
+      const rSys = (rRaw / (1e6 * base)) * k;
+      const zMagSys = Math.abs(xRaw) * k;
+      const xSys = Math.sqrt(Math.max(0, zMagSys * zMagSys - rSys * rSys));
+      return [rSys, xSys];
+    }
+    return [rRaw, xRaw];
+  };
+
+  let branchChargingMvar = 0;
   for (const br of c.branches) {
-    if (br.st !== 0) addCap(br.i, br.j, br.r, br.x);
+    if (br.st === 0) continue;
+    const jAbs = Math.abs(br.j);
+    addCap(br.i, jAbs, br.r, br.x);
+    if (br.b > 0) {
+      const bMvar = br.b * sbase;
+      branchChargingMvar += bMvar;
+      busLocalQCapMvar.set(br.i, (busLocalQCapMvar.get(br.i) ?? 0) + 0.5 * bMvar);
+      busLocalQCapMvar.set(jAbs, (busLocalQCapMvar.get(jAbs) ?? 0) + 0.5 * bMvar);
+    }
   }
   for (const tf of c.transformers) {
-    if (tf.stat !== 0) addCap(tf.i, tf.j, tf.r12, tf.x12);
+    if (tf.stat === 0) continue;
+    const cz = tf.cz ?? 1;
+    const [r12, x12] = scaleXfmrWindingZ(cz, tf.r12, tf.x12, tf.sbase12);
+    addCap(tf.i, tf.j, r12, x12);
+    if (tf.k !== 0) {
+      const [r23, x23] = scaleXfmrWindingZ(cz, tf.r23 ?? 0, tf.x23 ?? tf.x12, tf.sbase23 ?? tf.sbase12);
+      const [r31, x31] = scaleXfmrWindingZ(cz, tf.r31 ?? 0, tf.x31 ?? tf.x12, tf.sbase31 ?? tf.sbase12);
+      addCap(tf.j, tf.k, r23, x23);
+      addCap(tf.k, tf.i, r31, x31);
+    }
+  }
+
+  // Track fixed & switched shunt reactive capability per bus and system-wide
+  let fixedShuntQMax = 0;
+  for (const sh of c.fixedShunts) {
+    if (sh.status !== 0 && sh.bl > 0) {
+      fixedShuntQMax += sh.bl;
+      busLocalQCapMvar.set(sh.i, (busLocalQCapMvar.get(sh.i) ?? 0) + sh.bl);
+    }
+  }
+
+  let switchedShuntQMax = 0;
+  for (const sw of c.switchedShunts ?? []) {
+    if (sw.stat === 0) continue;
+    const blocks: Array<[number, number]> = [
+      [sw.n1, sw.b1],
+      [sw.n2 ?? 0, sw.b2 ?? 0],
+      [sw.n3 ?? 0, sw.b3 ?? 0],
+      [sw.n4 ?? 0, sw.b4 ?? 0],
+      [sw.n5 ?? 0, sw.b5 ?? 0],
+      [sw.n6 ?? 0, sw.b6 ?? 0],
+      [sw.n7 ?? 0, sw.b7 ?? 0],
+      [sw.n8 ?? 0, sw.b8 ?? 0],
+    ];
+    let maxCapBlocks = 0;
+    for (const [cnt, bStep] of blocks) {
+      if (cnt > 0 && bStep > 0) maxCapBlocks += cnt * bStep;
+    }
+    const swCap = Math.max(sw.binit, maxCapBlocks);
+    if (swCap > 0) {
+      switchedShuntQMax += swCap;
+      busLocalQCapMvar.set(sw.i, (busLocalQCapMvar.get(sw.i) ?? 0) + swCap);
+    }
   }
 
   // Sum loads per bus
@@ -401,7 +510,9 @@ export function verifyHc4StaticTransferFeasibility(c: PsseCase): PsseDiagnostic[
   for (const [busId, ld] of busLoadMva) {
     if (busGenActive.has(busId)) continue;
     const maxCapPu = busMaxTransferPu.get(busId) ?? 0;
-    const reqS = Math.hypot(ld.p, ld.q) / sbase;
+    const localQCap = busLocalQCapMvar.get(busId) ?? 0;
+    const netQ = ld.q > 0 ? Math.max(0, ld.q - localQCap) : ld.q;
+    const reqS = Math.hypot(ld.p, netQ) / sbase;
     if (maxCapPu > 0 && reqS > maxCapPu * 1.05) {
       out.push(
         diag(
@@ -419,14 +530,12 @@ export function verifyHc4StaticTransferFeasibility(c: PsseCase): PsseDiagnostic[
   }
 
   // System-wide reactive reserve check (when Q_max limits are populated)
-  let totalQMax = 0;
+  let totalGenQMax = 0;
   for (const g of c.generators) {
-    if (g.stat !== 0 && g.qt > 0) totalQMax += g.qt;
+    if (g.stat !== 0 && g.qt > 0) totalGenQMax += g.qt;
   }
-  for (const sh of c.fixedShunts) {
-    if (sh.status !== 0 && sh.bl > 0) totalQMax += sh.bl;
-  }
-  if (totalQMax > 0 && totalQLoadMvar > totalQMax * 1.25) {
+  const totalQMax = totalGenQMax + fixedShuntQMax + switchedShuntQMax + branchChargingMvar;
+  if (totalGenQMax > 0 && totalQLoadMvar > totalQMax * 1.25) {
     out.push(
       diag(
         PsseErrorCode.HC4_STATIC_TRANSFER_INFEASIBLE.severity,
@@ -619,10 +728,11 @@ export function verifyParametricVoltageCollapseNlsat(c: PsseCase, targetLoadMarg
   const busYMag = new Map<number, number>();
   for (const br of c.branches) {
     if (br.st === 0) continue;
+    const jAbs = Math.abs(br.j);
     const z = Math.hypot(br.r, br.x);
     if (z > 1e-9) {
       busYMag.set(br.i, (busYMag.get(br.i) ?? 0) + 1.0 / z);
-      busYMag.set(br.j, (busYMag.get(br.j) ?? 0) + 1.0 / z);
+      busYMag.set(jAbs, (busYMag.get(jAbs) ?? 0) + 1.0 / z);
     }
   }
 

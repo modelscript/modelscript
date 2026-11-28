@@ -104,7 +104,7 @@ function main(): void {
     .map((d) => d.name)
     .sort();
 
-  const webGenDir = path.join(REPO_ROOT, "apps/web/src/pages/ansatz-editor/generated");
+  const webGenDir = path.join(REPO_ROOT, "apps/web/src/pages/modelscript-editor/generated");
   const chunksDir = path.join(webGenDir, "chunks");
   const editorGenDir = path.join(REPO_ROOT, "packages/editor/src/workbench/generated");
   const ideGenDir = path.join(REPO_ROOT, "packages/ide/src/templates/generated");

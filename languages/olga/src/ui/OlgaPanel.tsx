@@ -236,9 +236,12 @@ export const OlgaPanel: React.FC<LanguagePanelProps> = ({
             {mode !== "artifact" && (host.exportFile || host.onUpdateProjectFile) && (
               <PanelButton onClick={handleExportSysml}>Export SysML v2</PanelButton>
             )}
-            {mode === "artifact" && host.openInAnsatzEditor && code && (
-              <PanelButton variant="primary" onClick={() => host.openInAnsatzEditor?.(code, dialect || "olga", title)}>
-                Open in Ansatz Editor
+            {mode === "artifact" && host.openInModelScriptEditor && code && (
+              <PanelButton
+                variant="primary"
+                onClick={() => host.openInModelScriptEditor?.(code, dialect || "olga", title)}
+              >
+                Open in ModelScript Editor
               </PanelButton>
             )}
           </>

@@ -276,23 +276,52 @@ function extractAeroParameters(model: JsbsimModel) {
   return { cl0, clAlpha, cd0, cdInduced, cm0, cmAlpha, cmq, cmDe };
 }
 
+function extractImperialMassAndMetrics(model: JsbsimModel) {
+  const FT_PER_M = 1 / 0.3048;
+  const FT2_PER_M2 = FT_PER_M * FT_PER_M;
+  const LBS_PER_KG = 2.20462262185;
+  const SLUGFT2_PER_KGM2 = 1 / 1.3558179483;
+
+  const lengthUnit = model.metrics.lengthUnit?.toLowerCase();
+  const areaUnit = model.metrics.areaUnit?.toLowerCase();
+  const weightUnit = model.massBalance.weightUnit?.toLowerCase();
+  const inertiaUnit = model.massBalance.inertiaUnit?.toLowerCase();
+
+  const lenScale = lengthUnit === "m" ? FT_PER_M : 1.0;
+  const areaScale = areaUnit === "m2" || areaUnit === "m^2" ? FT2_PER_M2 : 1.0;
+  const weightScale = weightUnit === "kg" ? LBS_PER_KG : 1.0;
+  const inertiaScale = inertiaUnit === "kg*m2" || inertiaUnit === "kg*m^2" ? SLUGFT2_PER_KGM2 : 1.0;
+
+  return {
+    emptyWeightLbs: model.massBalance.emptyWeight * weightScale,
+    ixxSlugFt2: model.massBalance.ixx * inertiaScale,
+    iyySlugFt2: model.massBalance.iyy * inertiaScale,
+    izzSlugFt2: model.massBalance.izz * inertiaScale,
+    ixzSlugFt2: (model.massBalance.ixz ?? 0.0) * inertiaScale,
+    wingAreaSqft: model.metrics.wingArea * areaScale,
+    wingspanFt: model.metrics.wingspan * lenScale,
+    chordFt: model.metrics.chord * lenScale,
+  };
+}
+
 export function solveFlightDynamics(doc: JsbsimDocument, options?: FlightSolverOptions): FlightSimulationResult {
   const model = doc.model;
   const duration = options?.duration ?? 10.0;
   const dt = options?.timeStep ?? 0.02;
   const steps = Math.max(1, Math.round(duration / dt));
 
+  const imp = extractImperialMassAndMetrics(model);
   const g = 32.174; // ft/s^2
-  const mass = Math.max(10.0, model.massBalance.emptyWeight / g); // slugs
-  const ixx = Math.max(10.0, model.massBalance.ixx);
-  const iyy = Math.max(10.0, model.massBalance.iyy);
-  const izz = Math.max(10.0, model.massBalance.izz);
-  const ixz = model.massBalance.ixz ?? 0.0;
+  const mass = Math.max(10.0, imp.emptyWeightLbs / g); // slugs
+  const ixx = Math.max(10.0, imp.ixxSlugFt2);
+  const iyy = Math.max(10.0, imp.iyySlugFt2);
+  const izz = Math.max(10.0, imp.izzSlugFt2);
+  const ixz = imp.ixzSlugFt2;
   const gammaDet = Math.max(1.0, ixx * izz - ixz * ixz);
 
-  const sRef = model.metrics.wingArea; // ft^2
-  const bSpan = model.metrics.wingspan; // ft
-  const cChord = model.metrics.chord; // ft
+  const sRef = imp.wingAreaSqft; // ft^2
+  const bSpan = imp.wingspanFt; // ft
+  const cChord = imp.chordFt; // ft
 
   const maxThrust = model.engines.reduce((acc, e) => acc + (e.maxThrust > 0 ? e.maxThrust : 400.0), 0) || 400.0;
   const throttle = Math.max(0.0, Math.min(1.0, options?.throttle ?? 0.7));
@@ -575,11 +604,12 @@ export function trimFlightCondition(
   const maxIter = options?.maxIterations ?? 40;
   const tol = options?.tolerance ?? 1e-9;
 
+  const imp = extractImperialMassAndMetrics(model);
   const g = 32.174;
-  const mass = Math.max(10.0, model.massBalance.emptyWeight / g);
-  const iyy = Math.max(10.0, model.massBalance.iyy);
-  const sRef = Math.max(1.0, model.metrics.wingArea);
-  const cChord = Math.max(0.5, model.metrics.chord);
+  const mass = Math.max(10.0, imp.emptyWeightLbs / g);
+  const iyy = Math.max(10.0, imp.iyySlugFt2);
+  const sRef = Math.max(1.0, imp.wingAreaSqft);
+  const cChord = Math.max(0.5, imp.chordFt);
   const maxThrust = model.engines.reduce((acc, e) => acc + (e.maxThrust > 0 ? e.maxThrust : 400.0), 0) || 400.0;
 
   const { cl0, clAlpha, cd0, cdInduced, cm0, cmAlpha, cmDe } = extractAeroParameters(model);
@@ -784,11 +814,12 @@ export function linearizeFlightDynamics(
   const trim = trimFlightCondition(model, options);
   const altFt = options?.altitudeFt ?? 5000.0;
 
+  const imp = extractImperialMassAndMetrics(model);
   const g = 32.174;
-  const mass = Math.max(10.0, model.massBalance.emptyWeight / g);
-  const iyy = Math.max(10.0, model.massBalance.iyy);
-  const sRef = Math.max(1.0, model.metrics.wingArea);
-  const cChord = Math.max(0.5, model.metrics.chord);
+  const mass = Math.max(10.0, imp.emptyWeightLbs / g);
+  const iyy = Math.max(10.0, imp.iyySlugFt2);
+  const sRef = Math.max(1.0, imp.wingAreaSqft);
+  const cChord = Math.max(0.5, imp.chordFt);
   const maxThrust = model.engines.reduce((acc, e) => acc + (e.maxThrust > 0 ? e.maxThrust : 400.0), 0) || 400.0;
 
   const { cl0, clAlpha, cd0, cdInduced, cm0, cmAlpha, cmq, cmDe } = extractAeroParameters(model);

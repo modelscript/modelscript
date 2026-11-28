@@ -305,14 +305,24 @@ export class ModelicaPortBalancer {
         }
       }
     }
+    let hasStreamVar = false;
+    if (hasConnectEq && !hasOutsideConnect) {
+      for (let i = 0; i < dae.varCount; i++) {
+        if (!dae.isVarRemoved(i) && dae.getVarFlowPrefix(i) === "stream") {
+          hasStreamVar = true;
+          break;
+        }
+      }
+    }
 
     // Fast path: delegate standard acausal connections to the in-WASM AssemblyScript connection kernel
-    // when no expandable buses or hierarchical outside connector flags are present.
+    // when no expandable buses, stream connectors, or hierarchical outside connector flags are present.
     const state = getFlatteningState(dae);
     const flattenerExports = dae.exports as (typeof dae.exports & ConnectionFlattenerWasmExports) | undefined;
     if (
       hasConnectEq &&
       !hasOutsideConnect &&
+      !hasStreamVar &&
       options?.useWasmKernel !== false &&
       flattenerExports &&
       typeof flattenerExports.flattener_expandConnections === "function" &&
@@ -1426,16 +1436,12 @@ export class ModelicaPortBalancer {
           (flags & 1) !== 0 ||
           (flags === 0 &&
             !outsideVarSet.has(src) &&
-            ((isOneDotA && !isOneDotB) ||
-              (isTopLevelConnectorVar(nameA) && !isTopLevelConnectorVar(nameB)) ||
-              isInnerOrOuterVar(nameA)));
+            ((isOneDotA && !isOneDotB) || (isTopLevelConnectorVar(nameA) && !isTopLevelConnectorVar(nameB))));
         const isOutB =
           (flags & 2) !== 0 ||
           (flags === 0 &&
             !outsideVarSet.has(tgt) &&
-            ((isOneDotB && !isOneDotA) ||
-              (isTopLevelConnectorVar(nameB) && !isTopLevelConnectorVar(nameA)) ||
-              isInnerOrOuterVar(nameB)));
+            ((isOneDotB && !isOneDotA) || (isTopLevelConnectorVar(nameB) && !isTopLevelConnectorVar(nameA))));
         streamUf.union(2 * src + (isOutA ? 1 : 0), 2 * tgt + (isOutB ? 1 : 0));
       }
     }
@@ -1480,14 +1486,13 @@ export class ModelicaPortBalancer {
     const buildInStreamExpr = (vIdx: number, argId: number, visited: Set<number> = new Set()): number => {
       if (visited.has(vIdx)) return argId;
       visited.add(vIdx);
-      const vName = dae.getVarName(vIdx);
       const epRoot = streamUf.find(2 * vIdx);
       const epGroup = streamEpGroups.get(epRoot);
       if (!epGroup || epGroup.length <= 1) {
         // Unconnected stream: inStream(s.s) = s.s
         return argId;
       }
-      if (isInnerOrOuterVar(vName) || enclosingBoundaryVars.has(vIdx)) {
+      if (enclosingBoundaryVars.has(vIdx)) {
         return argId;
       }
       if (epGroup.length === 2) {
@@ -1503,7 +1508,7 @@ export class ModelicaPortBalancer {
       // N-way mass-flow-weighted stream mixing (MLS §15.2)
       const terms: number[] = [];
       const weights: number[] = [];
-      let allHaveFlow = true;
+      let missingFlowIdx = -1;
       let firstPeerStreamExpr: number | null = null;
       for (const otherEp of epGroup) {
         if (otherEp === 2 * vIdx) continue;
@@ -1511,7 +1516,7 @@ export class ModelicaPortBalancer {
         const otherIsOut = (otherEp & 1) === 1;
         const otherFlowIdx = getPortFlowVar(otherIdx);
         if (otherFlowIdx === -1) {
-          allHaveFlow = false;
+          missingFlowIdx = otherIdx;
           break;
         }
         let eps_k: number;
@@ -1536,7 +1541,7 @@ export class ModelicaPortBalancer {
         terms.push(dae.addBinaryExpr(BinOp.Mul, posMaxExpr, sExpr));
         weights.push(posMaxExpr);
       }
-      if (allHaveFlow && terms.length > 0) {
+      if (missingFlowIdx === -1 && terms.length > 0) {
         let numExpr = terms[0]!;
         for (let t = 1; t < terms.length; t++) {
           numExpr = dae.addBinaryExpr(BinOp.Add, numExpr, terms[t]!);
@@ -1551,18 +1556,24 @@ export class ModelicaPortBalancer {
         }
         return divExpr;
       }
-      // Fallback unweighted average when connector has no flow variable
-      let sumExpr: number | null = null;
-      let count = 0;
-      for (const otherEp of epGroup) {
-        if (otherEp === 2 * vIdx) continue;
-        const otherIdx = otherEp >> 1;
-        const srcExpr = dae.addExpression(ExprKind.Name, dae.getVarNameId(otherIdx));
-        sumExpr = sumExpr === null ? srcExpr : dae.addBinaryExpr(BinOp.Add, sumExpr, srcExpr);
-        count++;
-      }
-      if (sumExpr !== null && count > 0) {
-        return dae.addBinaryExpr(BinOp.Div, sumExpr, dae.addRealLiteral(count));
+      // Stream connector lacks a required `flow` variable (MLS §15.1): report M4054 instead of
+      // fabricating an unweighted average `(s_1 + ... + s_k) / k`.
+      if (missingFlowIdx !== -1) {
+        const missingName = dae.getVarName(missingFlowIdx);
+        const dot = missingName.lastIndexOf(".");
+        const connName = dot !== -1 ? missingName.slice(0, dot) : missingName;
+        const msg = ModelicaErrorCode.STREAM_UNBALANCED_CONNECTOR.message(connName, 0);
+        if (
+          !dae.diagnostics.some(
+            (d) => d.code === ModelicaErrorCode.STREAM_UNBALANCED_CONNECTOR.code && d.message === msg,
+          )
+        ) {
+          dae.diagnostics.push({
+            severity: ModelicaErrorCode.STREAM_UNBALANCED_CONNECTOR.severity,
+            code: ModelicaErrorCode.STREAM_UNBALANCED_CONNECTOR.code,
+            message: msg,
+          });
+        }
       }
       return argId;
     };

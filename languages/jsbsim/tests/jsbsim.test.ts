@@ -469,3 +469,132 @@ test("JSBSim Parser & Solver: parses 1D/2D <tableData> lookup tables, <product>/
   assert.ok(lin.shortPeriod.naturalFrequencyRadSec > lin.phugoid.naturalFrequencyRadSec);
   assert.ok(lin.shortPeriod.dampingRatio > 0.0, "Stable aircraft must have positive short-period damping");
 });
+
+const MEDIUM_ALTITUDE_UAV_XML = `<?xml version="1.0"?>
+<fdm_config name="MediumAltitudeUAV" version="2.0" release="PRODUCTION">
+  <fileheader>
+    <author>Ansatz Aerospace Team</author>
+    <description>Medium-Altitude Fixed-Wing UAV 6-DOF Flight Dynamics Model</description>
+  </fileheader>
+  <metrics>
+    <wingarea unit="M2"> 6.40 </wingarea>
+    <wingspan unit="M"> 8.50 </wingspan>
+    <chord unit="M"> 0.75 </chord>
+    <htailarea unit="M2"> 1.15 </htailarea>
+    <htailarm unit="M"> 2.60 </htailarm>
+    <vtailarea unit="M2"> 0.78 </vtailarea>
+    <vtailarm unit="M"> 2.55 </vtailarm>
+    <location name="AERORP" unit="M">
+      <x> 2.20 </x>
+      <y> 0.0 </y>
+      <z> 0.0 </z>
+    </location>
+  </metrics>
+  <mass_balance>
+    <emptywt unit="KG"> 185.0 </emptywt>
+    <location name="CG" unit="M">
+      <x> 2.12 </x>
+      <y> 0.0 </y>
+      <z> 0.0 </z>
+    </location>
+    <ixx unit="KG*M2"> 94.0 </ixx>
+    <iyy unit="KG*M2"> 142.0 </iyy>
+    <izz unit="KG*M2"> 218.0 </izz>
+    <ixz unit="KG*M2"> 0.0 </ixz>
+  </mass_balance>
+  <ground_reactions>
+    <contact type="BOGEY" name="NOSE">
+      <location unit="M"> <x> 0.65 </x> <y> 0.0 </y> <z> -0.68 </z> </location>
+      <static_friction> 0.8 </static_friction>
+      <dynamic_friction> 0.5 </dynamic_friction>
+      <spring_coeff unit="LBS/FT"> 1400.0 </spring_coeff>
+      <damping_coeff unit="LBS/FT/SEC"> 450.0 </damping_coeff>
+      <steerable> 1 </steerable>
+    </contact>
+    <contact type="BOGEY" name="MAIN_LEFT">
+      <location unit="M"> <x> 2.38 </x> <y> -0.82 </y> <z> -0.68 </z> </location>
+      <static_friction> 0.8 </static_friction>
+      <dynamic_friction> 0.5 </dynamic_friction>
+      <spring_coeff unit="LBS/FT"> 3200.0 </spring_coeff>
+      <damping_coeff unit="LBS/FT/SEC"> 950.0 </damping_coeff>
+      <brake_group> LEFT </brake_group>
+    </contact>
+    <contact type="BOGEY" name="MAIN_RIGHT">
+      <location unit="M"> <x> 2.38 </x> <y> 0.82 </y> <z> -0.68 </z> </location>
+      <static_friction> 0.8 </static_friction>
+      <dynamic_friction> 0.5 </dynamic_friction>
+      <spring_coeff unit="LBS/FT"> 3200.0 </spring_coeff>
+      <damping_coeff unit="LBS/FT/SEC"> 950.0 </damping_coeff>
+      <brake_group> RIGHT </brake_group>
+    </contact>
+  </ground_reactions>
+  <propulsion>
+    <engine name="UAV_Turboprop">
+      <location unit="M"> <x> 0.40 </x> <y> 0.0 </y> <z> 0.0 </z> </location>
+      <max_thrust> 220.0 </max_thrust>
+    </engine>
+  </propulsion>
+  <flight_control name="PitchAutopilot">
+    <channel name="Pitch">
+      <summer name="PitchError">
+        <input>ap/theta-cmd-rad</input>
+        <input>-attitude/theta-rad</input>
+      </summer>
+      <pure_gain name="ElevatorGain">
+        <input>fcs/pitch-error</input>
+        <gain>2.4</gain>
+        <output>fcs/elevator-cmd-norm</output>
+      </pure_gain>
+    </channel>
+  </flight_control>
+  <aerodynamics>
+    <axis name="LIFT">
+      <function name="aero/coefficient/CLalpha">
+        <product>
+          <property>aero/qbar-psf</property>
+          <property>metrics/Sw-sqft</property>
+          <value> 5.10 </value>
+        </product>
+      </function>
+    </axis>
+    <axis name="DRAG">
+      <function name="aero/coefficient/CD0">
+        <product>
+          <property>aero/qbar-psf</property>
+          <property>metrics/Sw-sqft</property>
+          <value> 0.025 </value>
+        </product>
+      </function>
+    </axis>
+    <axis name="PITCH">
+      <function name="aero/coefficient/Cmalpha">
+        <product>
+          <property>aero/qbar-psf</property>
+          <property>metrics/Sw-sqft</property>
+          <property>metrics/cbarw-ft</property>
+          <value> -0.82 </value>
+        </product>
+      </function>
+    </axis>
+  </aerodynamics>
+</fdm_config>`;
+
+test("JSBSim MediumAltitudeUAV (SI units): parses with zero diagnostics and simulates finite trajectory", () => {
+  const doc = parseJsbsim(MEDIUM_ALTITUDE_UAV_XML, "MediumAltitudeUav.xml");
+  assert.equal(doc.model.name, "MediumAltitudeUAV");
+  assert.equal(doc.model.metrics.lengthUnit, "m");
+  assert.equal(doc.model.metrics.areaUnit, "m2");
+  assert.equal(doc.model.metrics.locationUnit, "m");
+  assert.equal(doc.model.massBalance.weightUnit, "kg");
+  assert.equal(doc.model.massBalance.inertiaUnit, "kg*m2");
+
+  const diags = lintJsbsim(doc);
+  assert.equal(diags.length, 0, `Expected 0 diagnostics, got: ${diags.map((d) => d.message).join("; ")}`);
+
+  const sim = solveFlightDynamics(doc, { duration: 4.0, timeStep: 0.02, initialSpeedFps: 120.0 });
+  assert.equal(sim.aircraftName, "MediumAltitudeUAV");
+  assert.ok(sim.trajectory.length > 10);
+  for (const pt of sim.trajectory) {
+    assert.ok(Number.isFinite(pt.altitudeFt) && Number.isFinite(pt.speedFps) && Number.isFinite(pt.pitchDeg));
+  }
+});

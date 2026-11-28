@@ -12,7 +12,9 @@ import type {
   EmtSolverResult,
   EmtWasmExports,
   FmuState,
+  IndMachineRuntimeState,
   OltcState,
+  SatXfmrRuntimeState,
   SourceInfo,
   SurgeArresterState,
   SwitchState,
@@ -39,6 +41,8 @@ export interface EmtWasmKernelContext {
   readonly switchStates: readonly SwitchState[];
   readonly fmuStates: readonly FmuState[];
   readonly surgeArresters: readonly SurgeArresterState[];
+  readonly indMachineStates?: readonly IndMachineRuntimeState[] | undefined;
+  readonly satXfmrStates?: readonly SatXfmrRuntimeState[] | undefined;
   readonly customBlockStates: ReadonlyArray<unknown>;
   readonly csmfEvaluator: CsmfControlEvaluator | null;
   readonly busVoltages: Map<string, Float64Array>;
@@ -79,10 +83,20 @@ export function solveEmtWithWasm(ctx: EmtWasmKernelContext): EmtSolverResult | n
 
   // Fall back to TS if features requiring coupled TS physics are active
   if (
-    ctx.companionBranches.some((br) => Math.abs(br.gMut) > 1e-12 || br.windingConnection !== undefined) ||
+    ctx.companionBranches.some(
+      (br) =>
+        Math.abs(br.gMut) > 1e-12 ||
+        br.windingConnection !== undefined ||
+        (br.tapRatio !== undefined && Math.abs(br.tapRatio - 1.0) > 1e-9) ||
+        br.shuntG > 0,
+    ) ||
     (ctx.netlist.protectionRelays && ctx.netlist.protectionRelays.length > 0) ||
     (ctx.netlist.converterBridges && ctx.netlist.converterBridges.length > 0) ||
     ctx.surgeArresters.length > 0 ||
+    (ctx.indMachineStates?.length ?? 0) > 0 ||
+    (ctx.netlist.inductionMachines?.length ?? 0) > 0 ||
+    (ctx.satXfmrStates?.length ?? 0) > 0 ||
+    (ctx.netlist.saturableTransformers?.length ?? 0) > 0 ||
     ctx.customBlockStates.length > 0 ||
     ctx.csmfEvaluator !== null ||
     ctx.ulmLines.length > 0 ||
@@ -97,6 +111,17 @@ export function solveEmtWithWasm(ctx: EmtWasmKernelContext): EmtSolverResult | n
     Boolean(ctx.options?.initializeFromLoadFlow) ||
     Boolean(ctx.options?.initialSnapshot) ||
     ctx.snapshotApplied ||
+    ctx.switchStates.some(
+      (swState) =>
+        swState.sw.poleActionTimesSec !== undefined ||
+        (swState.sw as { poleCloseTimesSec?: unknown }).poleCloseTimesSec !== undefined,
+    ) ||
+    (ctx.netlist.branches?.some(
+      (b) => b.kind === "switch" && (b.poleCloseTimesSec !== undefined || b.poleOpenTimesSec !== undefined),
+    ) ??
+      false) ||
+    Array.from(ctx.busSources.values()).some((srcs) => srcs.some((s) => Boolean(s.isDc) || (s.lSrc ?? 0) > 0)) ||
+    (ctx.netlist.sources?.some((s) => Boolean(s.dc) || s.frequencyHz === 0) ?? false) ||
     (ctx.options.useWasm !== true && ctx.switchStates.length > 0)
   ) {
     return null;

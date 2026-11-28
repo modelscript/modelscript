@@ -116,18 +116,46 @@ function indentMultiline(block: string, indent: string): string {
     .join("\n");
 }
 
+function isMatrixTransposeAt(text: string, idx: number): boolean {
+  let k = idx - 1;
+  while (k >= 0 && (text[k] === " " || text[k] === "\t")) k--;
+  if (k < 0) return false;
+  const code = text.charCodeAt(k);
+  return (
+    (code >= 65 && code <= 90) || // A-Z
+    (code >= 97 && code <= 122) || // a-z
+    (code >= 48 && code <= 57) || // 0-9
+    code === 95 || // _
+    code === 41 || // )
+    code === 93 // ]
+  );
+}
+
 function findMatchingCloseParen(text: string, openIdx: number): number {
   let depth = 0;
   let inString: string | null = null;
   for (let i = openIdx; i < text.length; i++) {
     const ch = text[i]!;
     if (inString) {
-      if (ch === "\\") i++;
-      else if (ch === inString) inString = null;
+      if (inString === "'" && ch === "\n") {
+        inString = null;
+        continue;
+      }
+      if (ch === "\\") {
+        if (inString === "'" && text[i + 1] === "\n") {
+          inString = null;
+          continue;
+        }
+        i++;
+      } else if (ch === inString) inString = null;
       continue;
     }
-    if (ch === '"' || ch === "'") {
+    if (ch === '"') {
       inString = ch;
+    } else if (ch === "'") {
+      if (!isMatrixTransposeAt(text, i)) {
+        inString = "'";
+      }
     } else if (ch === "/" && text[i + 1] === "/") {
       const nl = text.indexOf("\n", i + 2);
       if (nl === -1) break;
@@ -184,8 +212,8 @@ export function parseIconCoordinateSystemFromSource(classSlice: string): IconCoo
 }
 
 function formatPlacementAnnotation(x: number, y: number, iconCoord?: IconCoordSys | null): string {
-  const rx = Math.round(x);
-  const ry = Math.round(y);
+  const rx = Math.round(x) || 0;
+  const ry = Math.round(-y) || 0;
   const scale =
     iconCoord?.initialScale && Number.isFinite(iconCoord.initialScale) && iconCoord.initialScale > 0
       ? iconCoord.initialScale

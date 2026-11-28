@@ -9,6 +9,7 @@ import {
 } from "@modelscript/rotunda/xr-session.js";
 import { XR } from "@react-three/xr";
 import React, { Suspense, useCallback, useMemo, useState } from "react";
+import { useFeatureFlag } from "../../FeatureFlagContext";
 
 export interface XrSceneBridgeProps {
   children: React.ReactNode;
@@ -54,6 +55,7 @@ export const XrViewportOverlay: React.FC<XrViewportOverlayProps> = ({
   style,
   capabilitiesOverride,
 }) => {
+  const hasVrRotunda = useFeatureFlag(["vr_rotunda", "vr", "webxr_vr"]);
   const detectedCaps = useXrCapabilities();
   const vrSupported = capabilitiesOverride?.vrSupported ?? detectedCaps.vrSupported;
   const arSupported = capabilitiesOverride?.arSupported ?? detectedCaps.arSupported;
@@ -90,7 +92,7 @@ export const XrViewportOverlay: React.FC<XrViewportOverlayProps> = ({
     [onOpenVrRotunda],
   );
 
-  if (!vrSupported && !arSupported && !onOpenVrRotunda) {
+  if (!hasVrRotunda || (!vrSupported && !arSupported && !onOpenVrRotunda)) {
     return null;
   }
 

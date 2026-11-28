@@ -2700,14 +2700,16 @@ export const PolyglotDomainPanel: React.FC<PolyglotDomainPanelProps> = (props) =
     }
   }, [isVisible, normalizedDialect, props.documentUri, props.activeFileName]);
 
+  const editorHost = useEditorHost();
   const dslHost = useMemo(
     () => ({
       onCodeChange: props.onCodeChange,
       onRevealLine: props.onRevealLine,
       onUpdateProjectFile: props.onUpdateProjectFile,
       exportFile: triggerBrowserFileDownload,
+      isFeatureEnabled: editorHost.isFeatureEnabled,
     }),
-    [props.onCodeChange, props.onRevealLine, props.onUpdateProjectFile],
+    [props.onCodeChange, props.onRevealLine, props.onUpdateProjectFile, editorHost.isFeatureEnabled],
   );
 
   if (!isVisible) {

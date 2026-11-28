@@ -30,6 +30,9 @@ export interface JsbsimMetrics {
   vtailArea?: number | undefined;
   vtailArm?: number | undefined;
   aeroCenter: JsbsimLocation;
+  lengthUnit?: string | undefined;
+  areaUnit?: string | undefined;
+  locationUnit?: string | undefined;
   range?: JsbsimRange | undefined;
 }
 
@@ -42,6 +45,9 @@ export interface JsbsimInertia {
   ixz: number;
   ixy?: number | undefined;
   iyz?: number | undefined;
+  weightUnit?: string | undefined;
+  inertiaUnit?: string | undefined;
+  locationUnit?: string | undefined;
   range?: JsbsimRange | undefined;
 }
 

@@ -40,7 +40,7 @@ describe("Sketch / Ansatz Single-File Library Filtering & Lazy Loading", () => {
   });
 
   it("AnsatzLeftSidebar receives dialect as language prop", () => {
-    const ansatzFile = path.resolve(__dirname, "../../../packages/editor/src/workbench/AnsatzEditor.tsx");
+    const ansatzFile = path.resolve(__dirname, "../../../packages/editor/src/workbench/ModelScriptEditor.tsx");
     const content = fs.readFileSync(ansatzFile, "utf-8");
 
     assert.ok(

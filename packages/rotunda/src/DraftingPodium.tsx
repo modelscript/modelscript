@@ -353,35 +353,35 @@ function BezelKeycapButton({
     const h = canvas.height;
     ctx.clearRect(0, 0, w, h);
 
-    // Bright frosted light-slate keycap gradient for instant Quest 2 legibility
+    // Horizon OS smoked-glass pill gradient for calm, crisp Quest 2/3 legibility
     const grad = ctx.createLinearGradient(0, 0, 0, h);
     if (active) {
       grad.addColorStop(0, "#0284c7");
       grad.addColorStop(1, "#0369a1");
     } else if (pressed) {
-      grad.addColorStop(0, "#cbd5e1");
-      grad.addColorStop(1, "#e2e8f0");
+      grad.addColorStop(0, "#333b4a");
+      grad.addColorStop(1, "#272e3b");
     } else if (hovered) {
-      grad.addColorStop(0, "#e0f2fe");
-      grad.addColorStop(1, "#bae6fd");
+      grad.addColorStop(0, "#384252");
+      grad.addColorStop(1, "#2d3544");
     } else {
-      grad.addColorStop(0, "#ffffff");
-      grad.addColorStop(1, "#f1f5f9");
+      grad.addColorStop(0, "#272d38");
+      grad.addColorStop(1, "#1e232d");
     }
 
     drawRoundedRectPath(ctx, 4, 4, w - 8, h - 8, 16);
     ctx.fillStyle = grad;
     ctx.fill();
 
-    // Subtle top specular highlight
-    drawRoundedRectPath(ctx, 10, 8, w - 20, 12, 6);
-    ctx.fillStyle = active ? "rgba(255, 255, 255, 0.22)" : "rgba(255, 255, 255, 0.72)";
+    // Subtle top smoked-glass specular highlight
+    drawRoundedRectPath(ctx, 10, 8, w - 20, 10, 5);
+    ctx.fillStyle = active ? "rgba(255, 255, 255, 0.2)" : "rgba(255, 255, 255, 0.08)";
     ctx.fill();
 
     // Crisp rim border
     drawRoundedRectPath(ctx, 4, 4, w - 8, h - 8, 16);
-    ctx.lineWidth = hovered || active ? 3.5 : 2.2;
-    ctx.strokeStyle = active ? "#0369a1" : hovered ? accentColor : "#cbd5e1";
+    ctx.lineWidth = hovered || active ? 3.2 : 1.8;
+    ctx.strokeStyle = active ? "#7dd3fc" : hovered ? accentColor : "rgba(226, 232, 240, 0.2)";
     ctx.stroke();
 
     // Small active indicator LED on the bottom center
@@ -391,9 +391,9 @@ function BezelKeycapButton({
       ctx.fill();
     }
 
-    // Crisp high-contrast keycap typography
-    ctx.fillStyle = active ? "#ffffff" : "#0f172a";
-    ctx.font = "700 28px Inter, system-ui, -apple-system, sans-serif";
+    // Crisp high-contrast Horizon OS pill typography
+    ctx.fillStyle = active ? "#ffffff" : "#f1f5f9";
+    ctx.font = "700 27px Inter, system-ui, -apple-system, sans-serif";
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     ctx.fillText(label, w / 2, active ? h / 2 - 2 : h / 2 + 1);
@@ -450,19 +450,19 @@ function BezelKeycapButton({
       onPointerDown={handlePointerDown}
       onPointerUp={handlePointerUp}
     >
-      {/* Raised brushed-silver tactile keycap chassis */}
+      {/* Sleek smoked-pewter Horizon OS pill chassis */}
       <mesh position={[0, 0, 0]}>
-        <boxGeometry args={[width, height, 0.016]} />
+        <boxGeometry args={[width, height, 0.012]} />
         <meshStandardMaterial
-          color={active ? "#0284c7" : hovered ? "#bae6fd" : "#cbd5e1"}
-          emissive={active ? "#0284c7" : hovered ? accentColor : "#94a3b8"}
-          emissiveIntensity={active ? 0.24 : hovered ? 0.14 : 0.04}
-          roughness={0.32}
+          color={active ? "#0284c7" : hovered ? "#334155" : "#1e232d"}
+          emissive={active ? "#0284c7" : hovered ? accentColor : "#0f172a"}
+          emissiveIntensity={active ? 0.22 : hovered ? 0.12 : 0.02}
+          roughness={0.34}
           metalness={0.35}
         />
       </mesh>
       {/* Crisp high-DPI keycap top faceplate */}
-      <mesh position={[0, 0, 0.009]}>
+      <mesh position={[0, 0, 0.007]}>
         <planeGeometry args={[width - 0.006, height - 0.006]} />
         {texture ? (
           <meshBasicMaterial key="keycap-tex" color="#ffffff" map={texture} transparent toneMapped={false} />

@@ -1,0 +1,292 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { buildPsseDiagram, renderPsseSvg } from "../../../packages/diagram/src/psse-diagram-builder.js";
+import { createPsseDiagramBackend } from "../src/diagram-backend.js";
+import { applyPsseDiagramWriteback, deletePsseDiagramComponents, getPsseDefinition, getPsseHover } from "../src/lsp.js";
+import { extractDyrCstRecords, parsePsseCstDocument, unquoteCstValue } from "../src/parser/cst-tokens.js";
+import { parseRaw } from "../src/parser/raw-parser.js";
+
+function applyEditsToString(
+  doc: string,
+  edits: Array<{
+    range: { start: { line: number; character: number }; end: { line: number; character: number } };
+    newText: string;
+  }>,
+): string {
+  const lines = doc.split("\n");
+  const off = (p: { line: number; character: number }) =>
+    lines.slice(0, p.line).reduce((n, l) => n + l.length + 1, 0) + p.character;
+  let out = doc;
+  for (const e of [...edits].sort((a, b) => off(b.range.start) - off(a.range.start))) {
+    out = out.slice(0, off(e.range.start)) + e.newText + out.slice(off(e.range.end));
+  }
+  return out;
+}
+
+describe("PSS/E Diagram & Parser Hardening", () => {
+  it("supports @orient(0|90) end-to-end across raw-parser, diagram-builder, SVG, backend properties, and simultaneous move+rotate", async () => {
+    const raw = [
+      "0, 100.00, 33, 0, 0, 60.00",
+      "ORIENT TEST",
+      "CASE",
+      "1, 'BUS ONE     ', 230.000, 3, 1, 1, 1, 1.0200, 0.0000 / @pos(300, 200) @orient(90)",
+      "2, 'BUS TWO     ', 230.000, 1, 1, 1, 1, 1.0000, -2.5000",
+      "0 / END OF BUS DATA, BEGIN BRANCH DATA",
+      "1, 2, '1 ', 0.01000, 0.05000, 0.02000, 100.00, 120.00, 140.00, 0, 0, 0, 0, 1, 1, 0",
+      "0 / END OF BRANCH DATA",
+      "Q",
+    ].join("\n");
+
+    const parsed = parseRaw(raw);
+    assert.equal(parsed.buses.get(1)?.orientation, 90);
+    assert.equal(parsed.buses.get(2)?.orientation, undefined);
+
+    const graph = buildPsseDiagram(parsed);
+    const bus1Node = graph.cells.find((c) => c.id === "bus_1");
+    assert.ok(bus1Node);
+    assert.equal(bus1Node.width, 56);
+    assert.ok((bus1Node.height ?? 0) >= 120);
+    assert.equal(Math.round((bus1Node.x ?? 0) + (bus1Node.width ?? 0) / 2), 300);
+    assert.equal(Math.round((bus1Node.y ?? 0) + (bus1Node.height ?? 0) / 2), 200);
+    assert.equal(bus1Node.data?.["orientation"], 90);
+
+    const bus2Node = graph.cells.find((c) => c.id === "bus_2");
+    assert.ok(bus2Node);
+    assert.equal(bus2Node.data?.["orientation"], 0);
+    assert.ok((bus2Node.width ?? 0) > (bus2Node.height ?? 0));
+
+    const svg = renderPsseSvg(parsed);
+    assert.ok(svg.includes('data-orient="90"'));
+    assert.ok(svg.includes("rotate(-90 "));
+
+    // Backend getComponentProperties exposes orientation
+    const uri = "file:///workspace/orient.raw";
+    let currentDoc = raw;
+    const backend = createPsseDiagramBackend({ getDocumentText: (u) => (u === uri ? currentDoc : undefined) });
+    const props1 = await backend.getComponentProperties!({ uri, componentName: "bus_1" });
+    assert.equal(props1?.values?.["orientation"], 90);
+    const props2 = await backend.getComponentProperties!({ uri, componentName: "bus_2" });
+    assert.equal(props2?.values?.["orientation"], 0);
+
+    // Simultaneous move + rotate on bus_2 (no existing '/') writes BOTH @pos and @orient without collision
+    const editRes = await backend.applyEdits!({
+      uri,
+      seq: 1,
+      actions: [
+        { type: "move", items: [{ id: "bus_2", name: "bus_2", x: 522, y: 380, width: 156, height: 40 }] },
+        { type: "rotate", item: { id: "bus_2", name: "bus_2", x: 522, y: 380, rotation: 90 } },
+      ],
+    });
+    currentDoc = applyEditsToString(currentDoc, editRes.edits);
+    const reparsed = parseRaw(currentDoc);
+    assert.deepEqual(reparsed.buses.get(2)?.position, { x: 600, y: 400 });
+    assert.equal(reparsed.buses.get(2)?.orientation, 90);
+
+    // Fallback writeback preserves existing @orient(90) when editing another field on a malformed/truncated line
+    const malformedBusRaw = [
+      "0, 100.00, 33, 0, 0, 60.00",
+      "MALFORMED",
+      "CASE",
+      "1, 'BUS1', 230, 3, 1, 1, 1, 1.0, 0.0 / @pos(300, 200) @orient(90)",
+      "0 / END OF BUS DATA",
+      "Q",
+    ].join("\n");
+    const afterVm = applyPsseDiagramWriteback(malformedBusRaw, "bus_1", { vm: 1.04 });
+    assert.ok(afterVm.includes("@orient(90)"));
+    assert.ok(afterVm.includes("@pos(300, 200)"));
+  });
+
+  it("parses SwitchedShuntRecord n2..n8 and b2..b8 blocks", () => {
+    const raw = [
+      "0, 100.00, 33, 0, 0, 60.00",
+      "SW SHUNT",
+      "CASE",
+      "1, 'BUS 1       ', 230.000, 3, 1, 1, 1, 1.0000, 0.0000",
+      "0 / END OF BUS DATA",
+      "0 / END OF LOAD DATA",
+      "0 / END OF FIXED SHUNT DATA",
+      "0 / END OF GENERATOR DATA",
+      "0 / END OF BRANCH DATA",
+      "0 / END OF TRANSFORMER DATA",
+      "0 / END OF AREA DATA",
+      "0 / END OF TWO-TERMINAL DC DATA",
+      "0 / END OF VSC DC DATA",
+      "1, 2, 0, 1, 1.0500, 0.9500, 0, 100.0, '        ', 20.000, 2, 10.0, 3, 15.0, 4, -20.0, 1, 5.0, 2, 7.5, 3, 12.5, 1, 25.0, 2, 30.0",
+      "0 / END OF SWITCHED SHUNT DATA",
+      "Q",
+    ].join("\n");
+
+    const parsed = parseRaw(raw);
+    assert.equal(parsed.switchedShunts.length, 1);
+    const sw = parsed.switchedShunts[0]!;
+    assert.equal(sw.n1, 2);
+    assert.equal(sw.b1, 10);
+    assert.equal(sw.n2, 3);
+    assert.equal(sw.b2, 15);
+    assert.equal(sw.n3, 4);
+    assert.equal(sw.b3, -20);
+    assert.equal(sw.n4, 1);
+    assert.equal(sw.b4, 5);
+    assert.equal(sw.n5, 2);
+    assert.equal(sw.b5, 7.5);
+    assert.equal(sw.n6, 3);
+    assert.equal(sw.b6, 12.5);
+    assert.equal(sw.n7, 1);
+    assert.equal(sw.b7, 25);
+    assert.equal(sw.n8, 2);
+    assert.equal(sw.b8, 30);
+  });
+
+  it("unescapes doubled Fortran single quotes and passes source into extractDyrCstRecords", () => {
+    assert.equal(unquoteCstValue({ type: "QuotedString", text: "'O''BRIEN  '" }), "O'BRIEN");
+    assert.equal(unquoteCstValue({ type: "QuotedString", text: '"PLAIN"' }), "PLAIN");
+
+    const dyr = "1 'EXST1' '1' 0.02 1.15 -1.15 1.00 10.0 200.0 0.05 5.00 -5.00 0.10 0.03 0.0 /\n";
+    const cstDoc = parsePsseCstDocument(dyr);
+    assert.equal(cstDoc.source, dyr);
+    const recs = extractDyrCstRecords(cstDoc);
+    assert.equal(recs.length, 1);
+    const negField = recs[0]!.conFields.find((f) => f.value === "-1.15");
+    assert.ok(negField, "expected composite negative field -1.15 to preserve exact rawText from doc.source");
+    assert.equal(negField.rawText, "-1.15");
+    assert.equal(dyr.slice(negField.startOffset, negField.endOffset), "-1.15");
+  });
+
+  it("handles negative br.j metered-end branches, 11-col transformer writeback, and non-destructive writeback fallback", async () => {
+    const raw = [
+      "0, 100.00, 33, 0, 0, 60.00",
+      "NEG J & 11-COL XFMR",
+      "CASE",
+      "1, 'BUS 1       ', 230.000, 3, 1, 1, 1, 1.0200, 0.0000",
+      "2, 'BUS 2       ', 230.000, 1, 1, 1, 1, 1.0000, -1.0000",
+      "3, 'BUS 3       ', 138.000, 1, 1, 1, 1, 0.9900, -2.0000",
+      "0 / END OF BUS DATA",
+      "0 / END OF LOAD DATA",
+      "0 / END OF FIXED SHUNT DATA",
+      "0 / END OF GENERATOR DATA",
+      "1, -2, '1 ', 0.01000, 0.05000, 0.02000, 100.00, 120.00, 140.00, 0, 0, 0, 0, 1, 1, 0",
+      "0 / END OF BRANCH DATA",
+      "1, 3, 0, '1 ', 1, 1, 0.00000, 0.00000, 2, 'T1          ', 1",
+      "0.00200, 0.05000, 100.00",
+      "1.0000, 230.00, 0.00, 150.00, 0.00, 0.00, 0, 0, 1.1000, 0.9000, 1.1000, 0.9000, 33, 0, 0.00000, 0.00000, 0.00",
+      "1.0000, 138.00",
+      "0 / END OF TRANSFORMER DATA",
+      "Q",
+    ].join("\n");
+
+    const parsed = parseRaw(raw);
+    const graph = buildPsseDiagram(parsed);
+    const brCell = graph.cells.find((c) => c.id === "branch_1_2_1");
+    assert.ok(brCell, "negative br.j (-2) should produce cell branch_1_2_1");
+    assert.equal((brCell.target as { cell?: string })?.cell, "bus_2");
+    assert.equal(brCell.data?.["toBus"], 2);
+
+    const svg = renderPsseSvg(parsed);
+    assert.ok(svg.includes('id="branch_1_2_1"'));
+
+    const uri = "file:///workspace/negj.raw";
+    const backend = createPsseDiagramBackend({ getDocumentText: (u) => (u === uri ? raw : undefined) });
+    const brProps = await backend.getComponentProperties!({ uri, componentName: "branch_1_2_1" });
+    assert.ok(brProps, "getComponentProperties should resolve branch_1_2_1 for negative br.j");
+    assert.equal(brProps?.values?.["j"], -2);
+
+    // Branch writeback via branch_1_2_1
+    const afterBr = applyPsseDiagramWriteback(raw, "branch_1_2_1", { x: 0.075, st: 0 });
+    const parsedBr = parseRaw(afterBr);
+    assert.equal(parsedBr.branches[0]?.x, 0.075);
+    assert.equal(parsedBr.branches[0]?.st, 0);
+
+    // 11-column transformer writeback updates col 9 (NAME) and col 10 (STAT) without shifting columns
+    const afterXf = applyPsseDiagramWriteback(raw, "xfmr_1_3_1", { name: "MAIN_T1", stat: 0 });
+    const parsedXf = parseRaw(afterXf);
+    assert.equal(parsedXf.transformers[0]?.name.trim(), "MAIN_T1");
+    assert.equal(parsedXf.transformers[0]?.stat, 0);
+
+    // Unhandled cellId (e.g. 3W tertiary leg or HVDC) returns sourceText unchanged instead of calling writeRaw()
+    const unchanged = applyPsseDiagramWriteback(raw, "xfmr_1_3_1_w3", { stat: 0 });
+    assert.equal(unchanged, raw);
+    const unchangedHvdc = applyPsseDiagramWriteback(raw, "hvdc_1_2_1", { mdc: 0 });
+    assert.equal(unchangedHvdc, raw);
+  });
+
+  it("supports .dyr diagram cell IDs end-to-end and companion .dyr colon lookup keys", async () => {
+    const dyr = [
+      "// Dynamic data",
+      "1 'GENROU' '1' 6.50 0.05 0.50 0.06 5.14 2.00 1.80 1.70 0.60 0.80 0.20 0.13 0.09 0.35 /",
+      "1 'EXST1'  '1' 0.02 1.15 -1.15 1.00 10.0 200.0 0.05 5.00 -5.00 0.10 0.03 0.0 /",
+    ].join("\n");
+
+    const uri = "file:///workspace/case.dyr";
+    let currentDyr = dyr;
+    const backend = createPsseDiagramBackend({ getDocumentText: (u) => (u === uri ? currentDyr : undefined) });
+
+    // 1. getData emits consistent dyr_<ibus>_<id>_<model> IDs
+    const diag = await backend.getData({ uri });
+    assert.ok(diag);
+    const nodeIds = new Set(diag.nodes.map((n) => n.id));
+    assert.ok(nodeIds.has("dyr_1_1_GENROU"), `expected dyr_1_1_GENROU in ${[...nodeIds].join(", ")}`);
+    assert.ok(nodeIds.has("dyr_1_1_EXST1"), `expected dyr_1_1_EXST1 in ${[...nodeIds].join(", ")}`);
+
+    // 2. getComponentProperties works for dyr_1_1_GENROU
+    const props = await backend.getComponentProperties!({ uri, componentName: "dyr_1_1_GENROU" });
+    assert.ok(props);
+    assert.equal(props?.values?.["H"], 5.14);
+
+    // 3. applyEdits parameter update on dyr_1_1_GENROU updates H surgically
+    const editRes = await backend.applyEdits!({
+      uri,
+      seq: 1,
+      actions: [{ type: "updateProperty", name: "dyr_1_1_GENROU", key: "H", value: 6.25 }],
+    });
+    currentDyr = applyEditsToString(currentDyr, editRes.edits);
+    assert.ok(currentDyr.includes("6.25"));
+    assert.ok(currentDyr.includes("// Dynamic data"));
+
+    // 4. deletePsseDiagramComponents deletes dyr_1_1_EXST1 cleanly
+    const afterDel = deletePsseDiagramComponents(currentDyr, ["dyr_1_1_EXST1"]);
+    assert.ok(afterDel.includes("GENROU"));
+    assert.ok(!afterDel.includes("EXST1"));
+
+    // 5. Companion .dyr lookup with `${ibus}:${id}` colon keys in hover and definition
+    const raw = [
+      "0, 100.00, 33, 0, 0, 60.00",
+      "COMPANION",
+      "CASE",
+      "1, 'BUS 1       ', 230.000, 3, 1, 1, 1, 1.0000, 0.0000",
+      "0 / END OF BUS DATA",
+      "0 / END OF LOAD DATA",
+      "0 / END OF FIXED SHUNT DATA",
+      "1, '2 ', 100.000, 0.000, 50.000, -50.000, 1.0000, 0, 100.00, 0.00000, 0.20000, 0.00000, 0.00000, 1.0000, 1, 100.0, 200.000, 0.000",
+      "0 / END OF GENERATOR DATA",
+      "Q",
+    ].join("\n");
+    const colonGenRec = {
+      ibus: 1,
+      model: "GENROU",
+      id: "2",
+      category: "generator" as const,
+      con: [6.5, 0.05, 0.5, 0.06, 7.77],
+      namedParams: { H: 7.77 },
+      span: { startOffset: 0, endOffset: 20, line: 1, column: 1 },
+    };
+    const mockWorkspace = {
+      getNativeFileIndex: () => ({}),
+      indexDocumentText: () => {},
+      findCompanionUri: () => "file:///workspace/comp.dyr",
+      listDocumentUris: () => ["file:///workspace/comp.dyr"],
+      getParsedModel: () => ({
+        records: [colonGenRec],
+        generatorsByBusId: new Map([["1:2", colonGenRec]]),
+        excitersByBusId: new Map(),
+        governorsByBusId: new Map(),
+        stabilizersByBusId: new Map(),
+      }),
+    };
+    const hover = getPsseHover(raw, { line: 7, character: 4 }, "file:///workspace/comp.raw", mockWorkspace as never);
+    assert.ok(hover?.contents.value.includes("7.77"), "hover should resolve companion .dyr via 1:2 colon key");
+    const def = getPsseDefinition(raw, { line: 7, character: 4 }, "file:///workspace/comp.raw", mockWorkspace as never);
+    assert.equal(def?.uri, "file:///workspace/comp.dyr");
+  });
+});

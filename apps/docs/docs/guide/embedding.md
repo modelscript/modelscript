@@ -39,7 +39,7 @@ end RLC;"
 | `anchor`      | `undefined`    | Target component element ID to visually highlight and auto-center (e.g. `"R1"` or `"chassis"`).                                                |
 | `controls`    | `"none"`       | Set to `"parameters"` to display an interactive live parameter slider ribbon below the model.                                                  |
 | `zoom-mode`   | `"ctrl-wheel"` | Scroll protection mode: `"ctrl-wheel"` (requires Ctrl/⌘ to zoom, preventing iframe page wheel-trapping), `"always"`, or `"click-to-interact"`. |
-| `multi-file`  | `false`        | If set, the watermark pill routes the user to **Studio** instead of **Ansatz**.                                                                |
+| `multi-file`  | `false`        | If set, the watermark pill routes the user to **ModelScript Studio** instead of **ModelScript Editor**.                                        |
 | `artifact-id` | `undefined`    | Numerical ID of a published artifact on Ansatz.                                                                                                |
 
 ---
@@ -186,7 +186,7 @@ Every ModelScript post (`https://modelscript.org/p/:id`) includes standard auto-
 
 ### Direct oEmbed Query
 
-Clients can query the oEmbed endpoint directly using either a post URL or a ansatz permalink hash (`#m=...`):
+Clients can query the oEmbed endpoint directly using either a post URL or a ModelScript Editor permalink hash (`#m=...`):
 
 ```bash
 curl "https://api.modelscript.org/api/v1/oembed?url=https%3A%2F%2Fmodelscript.org%2F%23m%3DeJy...&maxwidth=800&format=json"

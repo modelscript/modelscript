@@ -40,7 +40,7 @@ This directory contains standalone developer-experience (DX) utilities, the isol
 
 ### [`language-ansatz.ts`](./language-ansatz.ts)
 
-- **Purpose:** Starts an isolated Vite dev server rooted at [`scripts/ansatz/`](../ansatz-editor/README.md) for a single language package (`languages/<lang>/`), wiring up `@modelscript/lsp/core` over HTTP, live WASM parser bindings, sample discovery, and source HMR aliases for `@modelscript/editor`, `@modelscript/react`, `@modelscript/diagram`, and `@modelscript/design-tokens`.
+- **Purpose:** Starts an isolated Vite dev server rooted at [`scripts/ansatz/`](../ansatz/README.md) for a single language package (`languages/<lang>/`), wiring up `@modelscript/lsp/core` over HTTP, live WASM parser bindings, sample discovery, and source HMR aliases for `@modelscript/editor`, `@modelscript/react`, `@modelscript/diagram`, and `@modelscript/design-tokens`.
 - **When to use:** Run `npm run ansatz -- <lang>` (or `npm run ansatz` inside any `languages/<lang>/` directory) when iterating on a language's grammar, LSP, stencils, or `src/ui/*.tsx` panels without building the full 104-language web app.
 - **How it works:**
   - Uses `discoverSingleLanguage()` from `@modelscript/dsl` to load language metadata, UI panels, simulation cards, stencils, and toolbar buttons into the virtual module `virtual:modelscript-ansatz-lang`.

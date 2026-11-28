@@ -112,12 +112,12 @@ export const Irig106Panel: React.FC<LanguagePanelProps> = ({
                 Export CSV
               </PanelButton>
             )}
-            {mode === "artifact" && host.openInAnsatzEditor && code && (
+            {mode === "artifact" && host.openInModelScriptEditor && code && (
               <PanelButton
                 variant="primary"
-                onClick={() => host.openInAnsatzEditor?.(code, dialect || "irig106", title)}
+                onClick={() => host.openInModelScriptEditor?.(code, dialect || "irig106", title)}
               >
-                Open in Ansatz Editor
+                Open in ModelScript Editor
               </PanelButton>
             )}
           </>

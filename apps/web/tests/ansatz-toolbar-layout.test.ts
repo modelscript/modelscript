@@ -6,76 +6,76 @@ import path from "node:path";
 import { describe, it } from "node:test";
 
 describe("Ansatz Toolbar & Canvas Sub-Header Architecture", () => {
-  it("verifies AnsatzEditorNavbar renders responsive icon+text view tabs, icon-only Split, language-gated Run, and autoFit DSL tools", () => {
+  it("verifies ModelScriptEditorNavbar renders responsive icon+text view tabs, icon-only Split, language-gated Run, and autoFit DSL tools", () => {
     const navbarPath = path.resolve(
       import.meta.dirname,
-      "../src/pages/ansatz-editor/components/AnsatzEditorNavbar.tsx",
+      "../src/pages/modelscript-editor/components/ModelScriptEditorNavbar.tsx",
     );
     const content = fs.readFileSync(navbarPath, "utf-8");
 
     assert.ok(
       content.includes('aria-label="Workbench View"'),
-      "AnsatzEditorNavbar must render Workbench View SegmentedControl",
+      "ModelScriptEditorNavbar must render Workbench View SegmentedControl",
     );
     assert.ok(
       content.includes("SegmentedControl.Button") && content.includes("leadingIcon={tab.icon}"),
-      "AnsatzEditorNavbar must render responsive SegmentedControl.Button tabs with leadingIcon",
+      "ModelScriptEditorNavbar must render responsive SegmentedControl.Button tabs with leadingIcon",
     );
     assert.ok(
       content.includes('id: "icon"') && content.includes('onSelectDiagramType?.("icon")'),
-      "AnsatzEditorNavbar must include Icon tab",
+      "ModelScriptEditorNavbar must include Icon tab",
     );
-    assert.ok(content.includes('onViewChange?.("3d")'), "AnsatzEditorNavbar must support 3D view");
-    assert.ok(content.includes('onViewChange?.("inspector")'), "AnsatzEditorNavbar must support Inspector view");
-    assert.ok(content.includes('onViewChange?.("code")'), "AnsatzEditorNavbar must support Code view");
-    assert.ok(content.includes("SplitToggleButton"), "AnsatzEditorNavbar must render Split toggle button");
+    assert.ok(content.includes('onViewChange?.("3d")'), "ModelScriptEditorNavbar must support 3D view");
+    assert.ok(content.includes('onViewChange?.("inspector")'), "ModelScriptEditorNavbar must support Inspector view");
+    assert.ok(content.includes('onViewChange?.("code")'), "ModelScriptEditorNavbar must support Code view");
+    assert.ok(content.includes("SplitToggleButton"), "ModelScriptEditorNavbar must render Split toggle button");
     assert.ok(
       content.includes("supportsSimulation && onSimulate"),
-      "AnsatzEditorNavbar must gate Run button on supportsSimulation",
+      "ModelScriptEditorNavbar must gate Run button on supportsSimulation",
     );
     assert.ok(
       content.includes("autoFit") && content.includes("<LanguageToolbarButtons"),
-      "AnsatzEditorNavbar must enable autoFit on LanguageToolbarButtons",
+      "ModelScriptEditorNavbar must enable autoFit on LanguageToolbarButtons",
     );
     assert.ok(
       !content.includes('aria-label="Unsaved changes"'),
-      "AnsatzEditorNavbar must not render the dirty dot in the topbar (moved to Files sidebar)",
+      "ModelScriptEditorNavbar must not render the dirty dot in the topbar (moved to Files sidebar)",
     );
   });
 
-  it("verifies AnsatzEditorNavbar provides sidebar toggle and theme toggle", () => {
+  it("verifies ModelScriptEditorNavbar provides sidebar toggle and theme toggle", () => {
     const navbarPath = path.resolve(
       import.meta.dirname,
-      "../src/pages/ansatz-editor/components/AnsatzEditorNavbar.tsx",
+      "../src/pages/modelscript-editor/components/ModelScriptEditorNavbar.tsx",
     );
     const content = fs.readFileSync(navbarPath, "utf-8");
 
-    assert.ok(content.includes("onToggleSidebar"), "AnsatzEditorNavbar must accept onToggleSidebar prop");
+    assert.ok(content.includes("onToggleSidebar"), "ModelScriptEditorNavbar must accept onToggleSidebar prop");
     assert.ok(
       content.includes("SidebarCollapseIcon") && content.includes("SidebarExpandIcon"),
-      "AnsatzEditorNavbar must render sidebar collapse/expand icons",
+      "ModelScriptEditorNavbar must render sidebar collapse/expand icons",
     );
     assert.ok(
       content.includes("SunIcon") && content.includes("MoonIcon") && content.includes("toggleTheme"),
-      "AnsatzEditorNavbar must render a dark/light mode toggle button wired to toggleTheme",
+      "ModelScriptEditorNavbar must render a dark/light mode toggle button wired to toggleTheme",
     );
   });
 
-  it("verifies AnsatzEditorPage passes hideCenterFloatingToolbar={true} to AnsatzEditor and coordinates sidebar", () => {
-    const pagePath = path.resolve(import.meta.dirname, "../src/pages/AnsatzEditorPage.tsx");
+  it("verifies ModelScriptEditorPage passes hideCenterFloatingToolbar={true} to ModelScriptEditor and coordinates sidebar", () => {
+    const pagePath = path.resolve(import.meta.dirname, "../src/pages/ModelScriptEditorPage.tsx");
     const content = fs.readFileSync(pagePath, "utf-8");
 
     assert.ok(
       content.includes("hideCenterFloatingToolbar={true}"),
-      "AnsatzEditorPage must pass hideCenterFloatingToolbar={true} to eliminate duplicate floating buttons",
+      "ModelScriptEditorPage must pass hideCenterFloatingToolbar={true} to eliminate duplicate floating buttons",
     );
     assert.ok(
       content.includes("isSidebarOpen={isSidebarOpen}") && content.includes("onToggleSidebar={handleToggleSidebar}"),
-      "AnsatzEditorPage must coordinate isSidebarOpen with AnsatzEditorNavbar",
+      "ModelScriptEditorPage must coordinate isSidebarOpen with ModelScriptEditorNavbar",
     );
     assert.ok(
       content.includes('"3d"') && content.includes('"inspector"'),
-      "AnsatzEditorPage currentView must support 3d and inspector modes",
+      "ModelScriptEditorPage currentView must support 3d and inspector modes",
     );
   });
 
@@ -87,7 +87,7 @@ describe("Ansatz Toolbar & Canvas Sub-Header Architecture", () => {
     const content = fs.readFileSync(panePath, "utf-8");
 
     assert.ok(
-      content.includes("!hideCenterFloatingToolbar &&") && content.includes("!isAnsatzEditorRoute &&"),
+      content.includes("!hideCenterFloatingToolbar &&") && content.includes("!isModelScriptEditorRoute &&"),
       "AnsatzVisualizerPane must not render the floating view switcher on ansatz routes",
     );
     assert.ok(

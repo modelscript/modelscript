@@ -269,6 +269,13 @@ const EXT_TO_LANG: Array<{ ext: string; lang: string; domain: ThreadDomain }> = 
   { ext: ".h", lang: "c", domain: ThreadDomain.Software },
 ];
 
+const LANG_DISPLAY_DOMAIN: Record<string, string> = {
+  spice: "SPICE",
+  "verilog-a": "Verilog-A",
+  sbml: "SBML",
+  cellml: "CellML",
+};
+
 export function classifyWorkspaceFile(f: GenericWorkspaceFile): {
   lang: string;
   domain: ThreadDomain;
@@ -281,7 +288,7 @@ export function classifyWorkspaceFile(f: GenericWorkspaceFile): {
   return {
     lang,
     domain,
-    domainName: DOMAIN_META[domain]?.label ?? "Domain",
+    domainName: LANG_DISPLAY_DOMAIN[lang] ?? DOMAIN_META[domain]?.label ?? "Domain",
   };
 }
 
@@ -355,8 +362,10 @@ export function normalizeValueToBaseUnit(
   if (!key) return { value, baseUnit: "" };
   const spec = UNIT_TABLE[key];
   if (!spec) return { value, baseUnit: unit.trim() };
+  const scaled = value * spec.scale + (spec.offset ?? 0);
+  const cleanScaled = scaled === 0 || !Number.isFinite(scaled) ? scaled : Number(scaled.toPrecision(12));
   return {
-    value: value * spec.scale + (spec.offset ?? 0),
+    value: cleanScaled,
     baseUnit: spec.baseUnit,
     dim: spec.dim,
   };
@@ -598,6 +607,16 @@ function extractGenericArtifact(
           }
           const lc = lineColAtOffset(file.content, startOff);
           const fqn = `${namespaceFqn}::${part.name}.${attrName}`;
+          let valStart = attrSpan?.valueSpan?.start;
+          let valEnd = attrSpan?.valueSpan?.end;
+          if (valStart !== undefined && valEnd !== undefined) {
+            const rawSlice = file.content.slice(valStart, valEnd);
+            const numPrefix = /^(\s*)(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)/.exec(rawSlice);
+            if (numPrefix) {
+              valStart = valStart + numPrefix[1]!.length;
+              valEnd = valStart + numPrefix[2]!.length;
+            }
+          }
           parameters.set(attrName, {
             name: attrName,
             fqn,
@@ -607,8 +626,8 @@ function extractGenericArtifact(
             line: lc.line,
             startCol: lc.col,
             endCol: lc.col + spanLen,
-            valueStart: attrSpan?.valueSpan?.start,
-            valueEnd: attrSpan?.valueSpan?.end,
+            valueStart: valStart,
+            valueEnd: valEnd,
           });
         }
       }

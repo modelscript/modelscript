@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script setup lang="ts">
 import benchmarksData from "../data/benchmarks.generated.json";
-import { LANGUAGE_COUNT } from "../data/languages";
+import { METRICS } from "../data/metrics";
 import MsIcon from "./MsIcon.vue";
 
 const { passedCases, totalCases, overallPassRate } = benchmarksData.aggregate;
@@ -23,13 +23,13 @@ const { passedCases, totalCases, overallPassRate } = benchmarksData.aggregate;
         </a>
 
         <p class="whats-new-summary">
-          <strong>{{ LANGUAGE_COUNT }} polyglot formats</strong>
+          <strong>{{ METRICS.languages }} formats</strong>
           <span class="whats-new-sep" aria-hidden="true">·</span>
           <span>
-            <strong>{{ overallPassRate }}%</strong> benchmark pass rate ({{ passedCases }}/{{ totalCases }} cases)
+            <strong>{{ overallPassRate }}%</strong> pass rate ({{ passedCases }}/{{ totalCases }})
           </span>
           <span class="whats-new-sep" aria-hidden="true">·</span>
-          <span>Ansatz Studio, VR 3D panels &amp; FMI 3.0 co-simulation</span>
+          <span>Studio, 3D views &amp; FMI 3.0</span>
         </p>
 
         <div class="whats-new-actions">
@@ -54,7 +54,7 @@ const { passedCases, totalCases, overallPassRate } = benchmarksData.aggregate;
 .home-whats-new {
   position: relative;
   z-index: 2;
-  padding: 4px 0 8px;
+  padding: 0 0 24px;
 }
 
 .whats-new-bar {

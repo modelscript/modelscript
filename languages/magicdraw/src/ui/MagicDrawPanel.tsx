@@ -152,14 +152,17 @@ export function MagicDrawPanel({
       {onExportSysml2 && <PanelButton onClick={onExportSysml2}>Export SysML v2</PanelButton>}
       {onExportReqif && <PanelButton onClick={onExportReqif}>Export ReqIF</PanelButton>}
       {onExportModelica && <PanelButton onClick={onExportModelica}>Export Modelica</PanelButton>}
-      {mode === "artifact" && host?.openInAnsatzEditor && typeof effectiveSource === "string" && effectiveSource && (
-        <PanelButton
-          variant="primary"
-          onClick={() => host.openInAnsatzEditor?.(effectiveSource, dialect || "magicdraw", resolvedName)}
-        >
-          Open in Ansatz Editor
-        </PanelButton>
-      )}
+      {mode === "artifact" &&
+        host?.openInModelScriptEditor &&
+        typeof effectiveSource === "string" &&
+        effectiveSource && (
+          <PanelButton
+            variant="primary"
+            onClick={() => host.openInModelScriptEditor?.(effectiveSource, dialect || "magicdraw", resolvedName)}
+          >
+            Open in ModelScript Editor
+          </PanelButton>
+        )}
     </div>
   );
 

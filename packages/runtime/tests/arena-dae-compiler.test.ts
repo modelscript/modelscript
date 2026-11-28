@@ -293,9 +293,11 @@ describe("compileArenaToDae", () => {
       arenaReduced.addRealLiteral(1.0),
     );
 
-    // Pantelides reduces constraint to InitialSimple
+    // Pantelides keeps the algebraic constraint active as EqKind.Simple for Mattsson-Söderlind dummy derivatives
+    // and appends the differentiated constraint equation
     compileArenaToDae(arenaReduced, { enablePantelides: true });
-    // Verify EqKind of constraint was demoted to InitialSimple (7)
-    assert.strictEqual(arenaReduced.getEqKind(2), EqKind.InitialSimple);
+    assert.strictEqual(arenaReduced.getEqKind(2), EqKind.Simple);
+    assert.strictEqual(arenaReduced.eqCount, 4);
+    assert.strictEqual(arenaReduced.getEqKind(3), EqKind.Simple);
   });
 });

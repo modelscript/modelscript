@@ -736,7 +736,7 @@ export const ReqifViewer: React.FC<ReqifViewerProps> = ({
     URL.revokeObjectURL(url);
   }, [xmlText, viewConfig?.specId]);
 
-  const handleOpenInAnsatzEditor = useCallback(() => {
+  const handleOpenInModelScriptEditor = useCallback(() => {
     const title = specTitle || "Specification.reqif";
     const encoded = compressAnsatzPayload({
       v: 1,
@@ -1588,7 +1588,7 @@ export const ReqifViewer: React.FC<ReqifViewerProps> = ({
             {Boolean(viewConfig?.standalone) && !isFullScreen && (
               <PillButton
                 $isDark={isDark}
-                onClick={handleOpenInAnsatzEditor}
+                onClick={handleOpenInModelScriptEditor}
                 title="Open in Ansatz (powered by ModelScript)"
               >
                 <DraftingTriangleIcon size={12} style={{ verticalAlign: -1, marginRight: 4 }} />

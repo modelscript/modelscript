@@ -13,6 +13,69 @@ export interface Complex {
 }
 
 /**
+ * Normalizes PSS/E transformer winding impedance `(r, x)` to system MVA base (`sbase`).
+ * - `cz === 1` (default): already in p.u. on system MVA base
+ * - `cz === 2`: p.u. on winding MVA base (`windingSbase`) -> scaled by `sbase / windingSbase`
+ * - `cz === 3`: `r` is copper loss in Watts, `x` is `|Z|` p.u. on `windingSbase`
+ */
+export function normalizeXfmrImpedance(
+  r: number,
+  x: number,
+  cz: number | undefined,
+  sbase: number,
+  windingSbase: number,
+): [number, number] {
+  if (cz === 2) {
+    const base = windingSbase > 0 ? windingSbase : sbase;
+    const scale = sbase / base;
+    return [r * scale, x * scale];
+  }
+  if (cz === 3) {
+    const base = windingSbase > 0 ? windingSbase : sbase;
+    const rPu = (r / (base * 1e6)) * (sbase / base);
+    const zPu = x * (sbase / base);
+    const xPu = Math.sqrt(Math.max(1e-12, zPu * zPu - rPu * rPu));
+    return [rPu, xPu];
+  }
+  return [r, x];
+}
+
+/**
+ * Normalizes PSS/E transformer off-nominal winding tap `windv` to per-unit turns ratio.
+ * - `cw === 2`: `windv` is expressed in kV -> normalized by `busBaseKv`
+ * - `cw === 1` (default): `windv` is already in p.u. on bus base kV
+ */
+export function normalizeXfmrTap(windv: number, cw: number | undefined, busBaseKv: number): number {
+  if (cw === 2 && windv > 0 && busBaseKv > 0) {
+    return windv / busBaseKv;
+  }
+  return windv > 0 ? windv : 1.0;
+}
+
+/**
+ * Normalizes PSS/E transformer magnetizing admittance `(mag1, mag2)` to system MVA base.
+ * - `cm === 1` (default): `(mag1, mag2)` in p.u. `(G, B)` on system MVA base
+ * - `cm === 2`: `mag1` is core loss in Watts, `mag2` is exciting current `|Y|` p.u. on `windingSbase`
+ */
+export function normalizeXfmrMag(
+  mag1: number,
+  mag2: number,
+  cm: number | undefined,
+  sbase: number,
+  windingSbase: number,
+): [number, number] {
+  if (cm === 2) {
+    const sSys = sbase > 0 ? sbase : 100.0;
+    const sWind = windingSbase > 0 ? windingSbase : sSys;
+    const gPu = mag1 / (sSys * 1e6);
+    const yMagPu = Math.abs(mag2) * (sWind / sSys);
+    const bMag = Math.sqrt(Math.max(0.0, yMagPu * yMagPu - gPu * gPu));
+    return [gPu, mag2 === 0 ? 0.0 : -bMag];
+  }
+  return [mag1, mag2];
+}
+
+/**
  * Power flow netlist graph and admittance representation.
  */
 export interface PowerFlowNetlist {
@@ -143,7 +206,7 @@ export function extractPowerFlowNetlist(c: PsseCase): PowerFlowNetlist {
   for (const br of c.branches) {
     if (br.st !== 1) continue;
     const from = busIndices.get(br.i);
-    const to = busIndices.get(br.j);
+    const to = busIndices.get(Math.abs(br.j));
     if (from === undefined || to === undefined) continue;
 
     const denom = br.r * br.r + br.x * br.x;
@@ -206,16 +269,21 @@ export function extractPowerFlowNetlist(c: PsseCase): PowerFlowNetlist {
     const jIdx = busIndices.get(t.j);
     if (iIdx === undefined || jIdx === undefined) continue;
 
+    const busI = c.buses.get(t.i);
+    const busJ = c.buses.get(t.j);
+    const sbase12 = t.sbase12 > 0 ? t.sbase12 : sbaseMva;
+    const [gMag, bMag] = normalizeXfmrMag(t.mag1, t.mag2, t.cm, sbaseMva, sbase12);
+
     if (t.k !== 0) {
       const kIdx = busIndices.get(t.k);
       if (kIdx !== undefined) {
-        // 3-Winding Transformer: convert pairwise (Z12, Z23, Z31) -> Star (Z1, Z2, Z3) -> Kron-reduced Delta (Z_12, Z_23, Z_31)
-        const r12 = t.r12;
-        const x12 = t.x12;
-        const r23 = t.r23 ?? 0.0;
-        const x23 = t.x23 ?? t.x12;
-        const r31 = t.r31 ?? 0.0;
-        const x31 = t.x31 ?? t.x12;
+        const busK = c.buses.get(t.k);
+        const sbase23 = (t.sbase23 ?? 0) > 0 ? t.sbase23! : sbase12;
+        const sbase31 = (t.sbase31 ?? 0) > 0 ? t.sbase31! : sbase12;
+
+        const [r12, x12] = normalizeXfmrImpedance(t.r12, t.x12, t.cz, sbaseMva, sbase12);
+        const [r23, x23] = normalizeXfmrImpedance(t.r23 ?? 0.0, t.x23 ?? t.x12, t.cz, sbaseMva, sbase23);
+        const [r31, x31] = normalizeXfmrImpedance(t.r31 ?? 0.0, t.x31 ?? t.x12, t.cz, sbaseMva, sbase31);
 
         const r1 = 0.5 * (r12 + r31 - r23);
         const x1 = 0.5 * (x12 + x31 - x23);
@@ -224,35 +292,87 @@ export function extractPowerFlowNetlist(c: PsseCase): PowerFlowNetlist {
         const r3 = 0.5 * (r23 + r31 - r12);
         const x3 = 0.5 * (x23 + x31 - x12);
 
-        // Z_sigma = Z1*Z2 + Z2*Z3 + Z3*Z1
-        const z12Re = r1 * r2 - x1 * x2;
-        const z12Im = r1 * x2 + x1 * r2;
-        const z23Re = r2 * r3 - x2 * x3;
-        const z23Im = r2 * x3 + x2 * r3;
-        const z31Re = r3 * r1 - x3 * x1;
-        const z31Im = r3 * x1 + x3 * r1;
-        const zSumRe = z12Re + z23Re + z31Re;
-        const zSumIm = z12Im + z23Im + z31Im;
-
-        const divComplex = (numRe: number, numIm: number, denRe: number, denIm: number): [number, number] => {
-          const d = denRe * denRe + denIm * denIm;
-          if (d <= 1e-12) return [0.0, 0.1];
-          return [(numRe * denRe + numIm * denIm) / d, (numIm * denRe - numRe * denIm) / d];
+        const invZ = (r: number, x: number): Complex => {
+          const d = r * r + x * x;
+          if (d <= 1e-12) {
+            // Near-zero star leg impedance: model as very small reactance (1e-6 pu) rather than open circuit
+            return { re: 0.0, im: -1e6 };
+          }
+          return { re: r / d, im: -x / d };
         };
 
-        const [rd12, xd12] = divComplex(zSumRe, zSumIm, r3, x3);
-        const [rd23, xd23] = divComplex(zSumRe, zSumIm, r1, x1);
-        const [rd31, xd31] = divComplex(zSumRe, zSumIm, r2, x2);
+        // PSS/E 3-winding STAT: 2=winding 2 open, 3=winding 3 open, 4=winding 1 open
+        const y1 = t.stat === 4 ? { re: 0.0, im: 0.0 } : invZ(r1, x1);
+        const y2 = t.stat === 2 ? { re: 0.0, im: 0.0 } : invZ(r2, x2);
+        const y3 = t.stat === 3 ? { re: 0.0, im: 0.0 } : invZ(r3, x3);
+        const yMag: Complex = { re: gMag, im: bMag };
 
-        stampTwoWindingAdmittance(iIdx, jIdx, rd12, xd12, t.windv1, t.ang1, t.mag1, t.mag2);
-        stampTwoWindingAdmittance(jIdx, kIdx, rd23, xd23, t.windv2, t.ang2 ?? 0.0, 0.0, 0.0);
-        stampTwoWindingAdmittance(kIdx, iIdx, rd31, xd31, t.windv3 ?? 1.0, t.ang3 ?? 0.0, 0.0, 0.0);
+        const ySum: Complex = {
+          re: y1.re + y2.re + y3.re + yMag.re,
+          im: y1.im + y2.im + y3.im + yMag.im,
+        };
+        if (ySum.re * ySum.re + ySum.im * ySum.im <= 1e-18) continue;
+
+        const t1 = normalizeXfmrTap(t.windv1, t.cw, busI?.baseKv ?? 0);
+        const t2 = normalizeXfmrTap(t.windv2, t.cw, busJ?.baseKv ?? 0);
+        const t3 = normalizeXfmrTap(t.windv3 ?? 1.0, t.cw, busK?.baseKv ?? 0);
+
+        const phi1 = (t.ang1 * Math.PI) / 180.0;
+        const phi2 = ((t.ang2 ?? 0.0) * Math.PI) / 180.0;
+        const phi3 = ((t.ang3 ?? 0.0) * Math.PI) / 180.0;
+
+        const a1: Complex = { re: t1 * Math.cos(phi1), im: t1 * Math.sin(phi1) };
+        const a2: Complex = { re: t2 * Math.cos(phi2), im: t2 * Math.sin(phi2) };
+        const a3: Complex = { re: t3 * Math.cos(phi3), im: t3 * Math.sin(phi3) };
+
+        const busIndices3 = [iIdx, jIdx, kIdx] as const;
+        const ys = [y1, y2, y3] as const;
+        const as = [a1, a2, a3] as const;
+
+        const cMul = (u: Complex, v: Complex): Complex => ({
+          re: u.re * v.re - u.im * v.im,
+          im: u.re * v.im + u.im * v.re,
+        });
+        const cConj = (u: Complex): Complex => ({ re: u.re, im: -u.im });
+        const cDiv = (num: Complex, den: Complex): Complex => {
+          const d = den.re * den.re + den.im * den.im;
+          if (d <= 1e-24) return { re: 0.0, im: 0.0 };
+          return {
+            re: (num.re * den.re + num.im * den.im) / d,
+            im: (num.im * den.re - num.re * den.im) / d,
+          };
+        };
+
+        // Exact star-node Kron elimination with per-winding complex taps
+        for (let m = 0; m < 3; m++) {
+          const bm = busIndices3[m]!;
+          const ym = ys[m]!;
+          const am = as[m]!;
+          if (ym.re === 0 && ym.im === 0) continue;
+
+          const amSq = am.re * am.re + am.im * am.im;
+          const diagTerm2 = cDiv(cMul(ym, ym), { re: amSq * ySum.re, im: amSq * ySum.im });
+          addY(bm, bm, ym.re / amSq - diagTerm2.re, ym.im / amSq - diagTerm2.im);
+
+          for (let nIdx = 0; nIdx < 3; nIdx++) {
+            if (nIdx === m) continue;
+            const bn = busIndices3[nIdx]!;
+            const yn = ys[nIdx]!;
+            if (yn.re === 0 && yn.im === 0) continue;
+            const an = as[nIdx]!;
+            const off = cDiv(cMul(ym, yn), cMul(cMul(cConj(am), an), ySum));
+            addY(bm, bn, -off.re, -off.im);
+          }
+        }
         continue;
       }
     }
 
-    const effTap12 = (t.windv1 > 0 ? t.windv1 : 1.0) / (t.windv2 > 0 ? t.windv2 : 1.0);
-    stampTwoWindingAdmittance(iIdx, jIdx, t.r12, t.x12, effTap12, t.ang1, t.mag1, t.mag2);
+    const [r12, x12] = normalizeXfmrImpedance(t.r12, t.x12, t.cz, sbaseMva, sbase12);
+    const t1 = normalizeXfmrTap(t.windv1, t.cw, busI?.baseKv ?? 0);
+    const t2 = normalizeXfmrTap(t.windv2, t.cw, busJ?.baseKv ?? 0);
+    const effTap12 = t1 / t2;
+    stampTwoWindingAdmittance(iIdx, jIdx, r12, x12, effTap12, t.ang1, gMag, bMag);
   }
 
   // 3. Add Fixed Shunts
@@ -387,7 +507,7 @@ export function extractPowerFlowNetlistFromSoa(soa: PsseSoaTables): PowerFlowNet
   for (let idxB = 0; idxB < soa.nBranches; idxB++) {
     if (soa.brSt[idxB] === 0) continue;
     const from = busIndices.get(soa.brFrom[idxB]!);
-    const to = busIndices.get(soa.brTo[idxB]!);
+    const to = busIndices.get(Math.abs(soa.brTo[idxB]!));
     if (from === undefined || to === undefined) continue;
 
     const r = soa.brR[idxB]!;

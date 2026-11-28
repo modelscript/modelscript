@@ -12,6 +12,7 @@ import {
 } from "@primer/octicons-react";
 import { Button, IconButton, SegmentedControl } from "@primer/react";
 import React from "react";
+import { useEditorFeatureFlag } from "../../../host";
 import type { Translations } from "../../util/i18n";
 
 export interface VisualizerCenterTab {
@@ -42,7 +43,7 @@ export interface VisualizerStencilItem {
 export interface VisualizerFloatingToolbarProps {
   colorMode: "dark" | "light";
   isNarrow: boolean;
-  isAnsatzEditorRoute: boolean;
+  isModelScriptEditorRoute: boolean;
   nestedModelsCount: number;
   dialect: string;
   activeLangInfo: {
@@ -82,7 +83,7 @@ export interface VisualizerFloatingToolbarProps {
 export const VisualizerFloatingToolbar: React.FC<VisualizerFloatingToolbarProps> = ({
   colorMode,
   isNarrow,
-  isAnsatzEditorRoute,
+  isModelScriptEditorRoute,
   nestedModelsCount,
   dialect,
   activeLangInfo,
@@ -114,6 +115,7 @@ export const VisualizerFloatingToolbar: React.FC<VisualizerFloatingToolbarProps>
   animationControllerRef,
   onAutoLayout,
 }) => {
+  const hasVrRotunda = useEditorFeatureFlag("vr_rotunda");
   return (
     <div
       style={{
@@ -149,7 +151,7 @@ export const VisualizerFloatingToolbar: React.FC<VisualizerFloatingToolbarProps>
               : "0 4px 24px rgba(0, 0, 0, 0.1), 0 0 0 1px var(--borderColor-muted, var(--ms-divider))",
         }}
       >
-        {isAnsatzEditorRoute && !isNarrow && setTreeVisible && (
+        {isModelScriptEditorRoute && !isNarrow && setTreeVisible && (
           <>
             <IconButton
               icon={treeVisible ? SidebarExpandIcon : SidebarCollapseIcon}
@@ -320,38 +322,40 @@ export const VisualizerFloatingToolbar: React.FC<VisualizerFloatingToolbarProps>
           </button>
         )}
 
-        <button
-          type="button"
-          data-testid="ansatz-vr-rotunda-toggle"
-          onClick={toggleVrRotunda}
-          aria-pressed={showVrRotunda}
-          style={{
-            display: "flex",
-            alignItems: "center",
-            gap: 5,
-            padding: "4px 10px",
-            fontSize: 11,
-            fontWeight: 700,
-            borderRadius: 999,
-            border: showVrRotunda ? "1px solid rgba(129, 140, 248, 0.85)" : "1px solid rgba(99, 102, 241, 0.45)",
-            background: showVrRotunda
-              ? "linear-gradient(135deg, #6366f1 0%, #06b6d4 100%)"
-              : colorMode === "dark"
-                ? "linear-gradient(135deg, rgba(99, 102, 241, 0.24) 0%, rgba(6, 182, 212, 0.18) 100%)"
-                : "linear-gradient(135deg, rgba(99, 102, 241, 0.14) 0%, rgba(6, 182, 212, 0.12) 100%)",
-            color: showVrRotunda ? "#ffffff" : colorMode === "dark" ? "#c7d2fe" : "#4338ca",
-            cursor: "pointer",
-            whiteSpace: "nowrap",
-            boxShadow: showVrRotunda ? "0 4px 14px rgba(99, 102, 241, 0.35)" : "none",
-            transition: "all 0.15s ease",
-          }}
-          title="Open in Engineering VR Rotunda (45° Drafting Podium, 3D Plinth, CAE Overlays & WebXR VR/AR)"
-        >
-          <span aria-hidden="true" style={{ fontSize: 12 }}>
-            🥽
-          </span>
-          <span>VR Rotunda</span>
-        </button>
+        {hasVrRotunda && (
+          <button
+            type="button"
+            data-testid="ansatz-vr-rotunda-toggle"
+            onClick={toggleVrRotunda}
+            aria-pressed={showVrRotunda}
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 5,
+              padding: "4px 10px",
+              fontSize: 11,
+              fontWeight: 700,
+              borderRadius: 999,
+              border: showVrRotunda ? "1px solid rgba(129, 140, 248, 0.85)" : "1px solid rgba(99, 102, 241, 0.45)",
+              background: showVrRotunda
+                ? "linear-gradient(135deg, #6366f1 0%, #06b6d4 100%)"
+                : colorMode === "dark"
+                  ? "linear-gradient(135deg, rgba(99, 102, 241, 0.24) 0%, rgba(6, 182, 212, 0.18) 100%)"
+                  : "linear-gradient(135deg, rgba(99, 102, 241, 0.14) 0%, rgba(6, 182, 212, 0.12) 100%)",
+              color: showVrRotunda ? "#ffffff" : colorMode === "dark" ? "#c7d2fe" : "#4338ca",
+              cursor: "pointer",
+              whiteSpace: "nowrap",
+              boxShadow: showVrRotunda ? "0 4px 14px rgba(99, 102, 241, 0.35)" : "none",
+              transition: "all 0.15s ease",
+            }}
+            title="Open in Engineering VR Rotunda (45° Drafting Podium, 3D Plinth, CAE Overlays & WebXR VR/AR)"
+          >
+            <span aria-hidden="true" style={{ fontSize: 12 }}>
+              🥽
+            </span>
+            <span>VR Rotunda</span>
+          </button>
+        )}
 
         {showCadView && !showVrRotunda && animationControllerRef.current?.hasData && (
           <Button
@@ -378,7 +382,7 @@ export const VisualizerFloatingToolbar: React.FC<VisualizerFloatingToolbarProps>
           </Button>
         )}
 
-        {isAnsatzEditorRoute && !isNarrow && onAutoLayout && activeLangInfo.supportsDiagram && (
+        {isModelScriptEditorRoute && !isNarrow && onAutoLayout && activeLangInfo.supportsDiagram && (
           <>
             <div style={{ width: 1, height: 18, backgroundColor: "var(--ms-border, var(--color-border-default))" }} />
             <IconButton

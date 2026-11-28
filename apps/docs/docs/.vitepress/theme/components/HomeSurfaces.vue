@@ -2,13 +2,12 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import type { IconName } from "../data/icons";
-import { LANGUAGE_COUNT } from "../data/languages";
-import mcpData from "../data/mcp-tools.generated.json";
+import { METRICS } from "../data/metrics";
 import { type Tone, toneStyle } from "../data/tones";
 import { useAnsatzOrigin } from "../util/ansatz";
 import MsIcon from "./MsIcon.vue";
 
-type SurfaceId = "ansatz" | "sketch" | "ansatz" | "webide" | "vscode" | "cli" | "mcp" | "desktop";
+type SurfaceId = "editor" | "webide" | "vscode" | "cli" | "mcp" | "desktop";
 
 interface Surface {
   id: SurfaceId;
@@ -26,12 +25,12 @@ const { ansatzOrigin } = useAnsatzOrigin();
 
 const surfaces = computed<Surface[]>(() => [
   {
-    id: "ansatz",
+    id: "editor",
     icon: "globe",
     tone: ["cyan", "emerald"],
-    title: "Ansatz Editor",
+    title: "ModelScript Editor",
     body: "Draft, simulate, and visualize models in your browser. Nothing to install.",
-    cta: "Ansatz Editor",
+    cta: "ModelScript Editor",
     link: `${ansatzOrigin.value}/editor`,
     tag: "Zero install",
     target: "_blank",
@@ -40,9 +39,9 @@ const surfaces = computed<Surface[]>(() => [
     id: "webide",
     icon: "layers",
     tone: ["indigo", "cyan"],
-    title: "Ansatz Studio",
+    title: "ModelScript Studio",
     body: "A full VS Code-based workbench with diagrams, plots, and a simulation debugger.",
-    cta: "Ansatz Studio",
+    cta: "ModelScript Studio",
     link: `${ansatzOrigin.value}/studio`,
     target: "_blank",
   },
@@ -51,7 +50,7 @@ const surfaces = computed<Surface[]>(() => [
     icon: "code",
     tone: ["cyan", "amber"],
     title: "VS Code extension",
-    body: `Language server for ${LANGUAGE_COUNT} formats on Visual Studio Marketplace & Open VSX Registry.`,
+    body: `Language server for ${METRICS.languages} formats on Visual Studio Marketplace & Open VSX Registry.`,
     cta: "Get the extension",
     link: "https://marketplace.visualstudio.com/items?itemName=modelscript.modelscript",
     target: "_blank",
@@ -73,7 +72,7 @@ const surfaces = computed<Surface[]>(() => [
     body: "A Model Context Protocol server that lets AI assistants compile, simulate, and analyze models.",
     cta: "MCP docs",
     link: "/reference/mcp-and-ide",
-    tag: `${mcpData.toolCount} AI tools`,
+    tag: `${METRICS.mcpTools} AI tools`,
   },
   {
     id: "desktop",
@@ -111,8 +110,8 @@ const surfaces = computed<Surface[]>(() => [
         >
           <div class="ms-schematic surf-schematic" aria-hidden="true">
             <svg viewBox="0 0 280 100" fill="none" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">
-              <!-- 1. Ansatz Editor: editor + live plot -->
-              <template v-if="s.id === 'ansatz' || s.id === 'sketch' || s.id === 'ansatz'">
+              <!-- 1. ModelScript Editor: editor + live plot -->
+              <template v-if="s.id === 'editor'">
                 <rect class="sx-ink-f" x="16" y="10" width="248" height="80" rx="7" />
                 <path class="sx-ink" d="M16 26 H264 M140 26 V90" />
                 <circle class="sx-ink-d" cx="27" cy="18" r="2.5" />
@@ -200,7 +199,7 @@ const surfaces = computed<Surface[]>(() => [
                 <text class="sx-label" x="54" y="60" text-anchor="middle" style="font-size: 8px">any MCP client</text>
                 <rect class="sx-af sx-glow" x="190" y="25" width="72" height="50" rx="8" />
                 <text class="sx-label sx-ta" x="226" y="47" text-anchor="middle">ModelScript</text>
-                <text class="sx-label" x="226" y="60" text-anchor="middle" style="font-size: 8px">{{ mcpData.toolCount }} tools</text>
+                <text class="sx-label" x="226" y="60" text-anchor="middle" style="font-size: 8px">{{ METRICS.mcpTools }} tools</text>
               </template>
 
               <!-- 6. Native desktop: CAD view, local compute, offline -->

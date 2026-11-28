@@ -9,9 +9,11 @@
  */
 
 export interface TouchstoneNetworkLike {
-  portCount: number;
+  portCount?: number | undefined;
+  numPorts?: number | undefined;
   frequencyHz?: number[] | undefined;
   referenceImpedance?: number | undefined; // e.g. 50 ohms
+  options?: { referenceResistance?: number | undefined } | undefined;
   isPassive?: boolean | undefined;
   maxGainDb?: number | undefined;
   ports?: { index: number; name?: string; z0?: number }[] | undefined;
@@ -60,13 +62,30 @@ export interface TouchstoneRenderOptions {
   height?: number | undefined;
 }
 
+function resolveTouchstonePortCount(net: TouchstoneNetworkLike): number {
+  const raw =
+    typeof net.portCount === "number" && Number.isFinite(net.portCount)
+      ? net.portCount
+      : typeof net.numPorts === "number" && Number.isFinite(net.numPorts)
+        ? net.numPorts
+        : Array.isArray(net.ports) && net.ports.length > 0
+          ? net.ports.length
+          : 2;
+  return Math.max(1, raw);
+}
+
+function resolveTouchstoneZ0(net: TouchstoneNetworkLike): number {
+  const raw = net.referenceImpedance ?? net.options?.referenceResistance;
+  return typeof raw === "number" && Number.isFinite(raw) ? raw : 50.0;
+}
+
 /**
  * Builds an interactive AntV X6 graph model for an N-Port RF Touchstone network.
  */
 export function buildTouchstoneDiagram(net: TouchstoneNetworkLike): TouchstoneDiagramGraph {
   const cells: TouchstoneDiagramCell[] = [];
-  const n = Math.max(1, net.portCount);
-  const z0 = net.referenceImpedance ?? 50.0;
+  const n = resolveTouchstonePortCount(net);
+  const z0 = resolveTouchstoneZ0(net);
   const isPassive = net.isPassive ?? true;
 
   const boxW = 180;
@@ -183,8 +202,8 @@ export function renderTouchstoneSvg(net: TouchstoneNetworkLike, options?: Touchs
   const width = options?.width ?? 600;
   const height = options?.height ?? 380;
 
-  const n = Math.max(1, net.portCount);
-  const z0 = net.referenceImpedance ?? 50.0;
+  const n = resolveTouchstonePortCount(net);
+  const z0 = resolveTouchstoneZ0(net);
   const isPassive = net.isPassive ?? true;
 
   let svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="100%" height="100%" style="background:${bg};font-family:Inter,system-ui,sans-serif;">\n`;

@@ -8,6 +8,7 @@
  */
 
 import type { ProtocolConnection } from "vscode-languageserver-protocol/browser";
+import { getActiveEditorLspHostConfig } from "../../host.js";
 import type { EditorLspTransport } from "../../transport.js";
 import { getCustomLspTransport } from "./lsp-transport";
 
@@ -219,23 +220,27 @@ export async function startLsp(initialLanguageId?: string): Promise<LspConnectio
                 workDoneProgress: true,
               },
             },
-            initializationOptions: {
-              extensionUri: origin.replace(/\/$/, "") + basePath,
-              registryUrl: origin.replace(/\/$/, ""),
-              useLocalMsl: true,
-              lazyLoadParsers: true,
-              initialLanguageId: initialLanguageId ?? "modelica",
-              projectDependencies: (() => {
-                const norm = (initialLanguageId || "modelica").toLowerCase();
-                if (norm === "sysml" || norm === "sysml2") {
-                  return [{ name: "SysML", version: "2026.3.0" }];
-                }
-                if (norm === "modelica" || norm === "modelscript") {
-                  return [{ name: "Modelica", version: "4.1.0" }];
-                }
-                return [];
-              })(),
-            },
+            initializationOptions: (() => {
+              const hostCfg = getActiveEditorLspHostConfig();
+              const disableRemoteLookups = Boolean(hostCfg?.disableRemoteLookups);
+              const norm = (initialLanguageId || "modelica").toLowerCase();
+              const projectDependencies = disableRemoteLookups
+                ? []
+                : norm === "sysml" || norm === "sysml2"
+                  ? [{ name: "SysML", version: "2026.3.0" }]
+                  : norm === "modelica" || norm === "modelscript"
+                    ? [{ name: "Modelica", version: "4.1.0" }]
+                    : [];
+              return {
+                extensionUri: origin.replace(/\/$/, "") + basePath,
+                registryUrl: disableRemoteLookups ? "" : origin.replace(/\/$/, ""),
+                useLocalMsl: !disableRemoteLookups,
+                lazyLoadParsers: true,
+                disableRemoteLookups,
+                initialLanguageId: initialLanguageId ?? "modelica",
+                projectDependencies,
+              };
+            })(),
           }),
           startupErrorPromise,
           initTimeoutPromise,
@@ -279,11 +284,16 @@ export async function startLsp(initialLanguageId?: string): Promise<LspConnectio
       }
     };
 
+    const rawBasePath = getActiveEditorLspHostConfig()?.lspBasePath;
+    const configuredBasePath = rawBasePath
+      ? `/${rawBasePath.replace(/^\/+|\/+$/g, "")}`.replace(/^\/$/, "") || "/lsp"
+      : "/lsp";
+
     try {
-      return await trySpawn("/lsp", true);
+      return await trySpawn(configuredBasePath, true);
     } catch {
       try {
-        return await trySpawn("/lsp", false);
+        return await trySpawn(configuredBasePath, false);
       } catch {
         return await trySpawn("/static/devextensions", false);
       }

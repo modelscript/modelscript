@@ -1286,7 +1286,7 @@ const SysmlViewer: React.FC<SysmlViewerProps> = ({ viewConfig, isFullScreen = fa
     copyTimerRef.current = setTimeout(() => setCopiedCode(false), 2000);
   };
 
-  const handleOpenAnsatzEditor = () => {
+  const handleOpenModelScriptEditor = () => {
     const targetDiagramType = diagramMode === "ibd" ? "IBD" : "BDD";
     const targetUrl = buildEditorUrlForArtifact({
       artifactId: viewConfig.artifactId,
@@ -1422,7 +1422,7 @@ const SysmlViewer: React.FC<SysmlViewerProps> = ({ viewConfig, isFullScreen = fa
                   <Button
                     size="small"
                     variant="primary"
-                    onClick={handleOpenAnsatzEditor}
+                    onClick={handleOpenModelScriptEditor}
                     title="Open SysML v2 model in Ansatz"
                   >
                     <DraftingTriangleIcon size={13} />

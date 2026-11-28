@@ -26,6 +26,7 @@ import { initializeArtifactSystem } from "./artifacts/index.js";
 import { getArtifactRegistry } from "./artifacts/registry.js";
 import type { ClassMetadata } from "./database.js";
 import { LibraryDatabase } from "./database.js";
+import { enqueueBtxDerivation } from "./routes/btx.js";
 import { collectPackageSourceFiles, compileDatasetShards } from "./services/dataset-compiler.js";
 import { DiskAnnMemoryService } from "./services/diskann-memory.js";
 import { LibraryStorage } from "./storage.js";
@@ -864,6 +865,56 @@ process.on(
           });
           console.log(
             `[publish] ${name}@${version}: compiled ${compiled.shards.length} m_init-bucketed dataset shards (${compiled.verifiedExamples} verified, ${compiled.rejectedExamples} rejected).`,
+          );
+        } else if (category === "btx-expert" || category === "btx-composite" || category === "btx-model") {
+          let compiledShardIds: string[] = [];
+          if (sourceFiles.length > 0 && category === "btx-expert") {
+            const compiled = compileDatasetShards(database, effectiveStorageDir, {
+              recipeName: name,
+              recipeVersion: version,
+              datasetKind: "dataset-pretrain",
+              files: sourceFiles,
+              aiGovernance: {
+                allowRag: aiGov?.allowRag ?? true,
+                allowPretrain: aiGov?.allowPretrain ?? true,
+                allowPosttrain: aiGov?.allowPosttrain ?? true,
+                tenantScope: aiGov?.tenantScope ?? "public",
+              },
+            });
+            compiledShardIds = compiled.shards.map((s) => s.shardId);
+          }
+
+          const mlMeta = (msMeta["ml"] as Record<string, unknown> | undefined) ?? {};
+          const btxMeta = (mlMeta["btx"] as Record<string, unknown> | undefined) ?? {};
+          const baseSeed = (btxMeta["baseSeed"] as Record<string, unknown> | undefined) ?? {};
+          const quantSpec = (btxMeta["quantization"] as Record<string, unknown> | undefined) ?? {};
+
+          const baseSeedPackage =
+            typeof baseSeed["package"] === "string" && baseSeed["package"].trim()
+              ? baseSeed["package"].trim()
+              : "@ansatz/seed-0.6b@^1.0.0";
+          const baseSeedCid =
+            typeof baseSeed["baseSeedCid"] === "string" && baseSeed["baseSeedCid"].trim()
+              ? baseSeed["baseSeedCid"].trim()
+              : `sha256:${crypto.createHash("sha256").update(baseSeedPackage).digest("hex")}`;
+          const defaultProfile =
+            typeof quantSpec["defaultProfile"] === "string" ? quantSpec["defaultProfile"] : "bipolar-1bit";
+
+          const releaseRow = database.getLibraryRelease(name, version);
+          const enqueued = enqueueBtxDerivation(database, {
+            packageName: name,
+            packageVersion: version,
+            btxKind: category,
+            baseSeedPackage,
+            baseSeedCid,
+            quantProfile: defaultProfile as Parameters<typeof enqueueBtxDerivation>[1]["quantProfile"],
+            datasetShardCids: compiledShardIds,
+            triggerMode: "publish_auto",
+            requestedByUserId: releaseRow?.published_by ?? null,
+            isPublicPackage: (aiGov?.tenantScope ?? "public") === "public",
+          });
+          console.log(
+            `[publish] ${name}@${version}: auto-enqueued ${category} derivation ${enqueued.derivation.derivation_key} (status=${enqueued.derivation.status}, quant=${defaultProfile}).`,
           );
         }
       } catch (mlErr) {

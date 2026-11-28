@@ -26,6 +26,25 @@ function hasWordMatch(text: string, word: string): boolean {
   return new RegExp(`\\b${escaped}\\b`).test(text);
 }
 
+function normalizeEndpointName(raw: string, unifiedIndex: unknown): string {
+  if (!raw || !raw.startsWith("n_")) return raw;
+  const dotIdx = raw.indexOf(".");
+  const cellId = dotIdx === -1 ? raw : raw.slice(0, dotIdx);
+  const portSuffix = dotIdx === -1 ? "" : raw.slice(dotIdx);
+  const symId = cellId.slice(2);
+  const idx = unifiedIndex as { symbols?: Map<unknown, { id?: unknown; name?: string }> } | null | undefined;
+  if (idx?.symbols) {
+    const sym = idx.symbols.get(symId) ?? idx.symbols.get(Number(symId));
+    if (sym?.name) return `${sym.name}${portSuffix}`;
+    for (const s of idx.symbols.values()) {
+      if (String(s.id) === symId && s.name) {
+        return `${s.name}${portSuffix}`;
+      }
+    }
+  }
+  return raw;
+}
+
 export interface SysML2CrossLanguageDropResult {
   baseName?: string | undefined;
   className: string;
@@ -238,6 +257,10 @@ export class SysML2DiagramBackend implements DiagramBackend {
     }
 
     try {
+      const unifiedIndexForIds = this.deps.getUnifiedIndex?.() ?? null;
+      const edgeLayoutKey = (src: string, tgt: string) =>
+        `${normalizeEndpointName(src, unifiedIndexForIds)}→${normalizeEndpointName(tgt, unifiedIndexForIds)}`;
+
       for (const action of params.actions) {
         switch (action.type) {
           case "move":
@@ -246,7 +269,8 @@ export class SysML2DiagramBackend implements DiagramBackend {
               const edgeUpdates: { id: string; vertices: { x: number; y: number }[] }[] = [];
               for (const i of action.items) {
                 if (i.edges) {
-                  for (const e of i.edges) edgeUpdates.push({ id: `${e.source}→${e.target}`, vertices: e.points });
+                  for (const e of i.edges)
+                    edgeUpdates.push({ id: edgeLayoutKey(e.source, e.target), vertices: e.points });
                 }
               }
               if (edgeUpdates.length > 0) layout = this.deps.updateConnectionVertices(layout, edgeUpdates);
@@ -260,15 +284,27 @@ export class SysML2DiagramBackend implements DiagramBackend {
             allEdits.push(...this.deps.computeConnectionInsert(docText, action.source, action.target, tree));
             if (action.points && action.points.length > 0) {
               layout = this.deps.updateConnectionVertices(layout, [
-                { id: `${action.source}→${action.target}`, vertices: action.points },
+                { id: edgeLayoutKey(action.source, action.target), vertices: action.points },
               ]);
             }
             needsRender = "immediate";
             break;
-          case "disconnect":
+          case "disconnect": {
             allEdits.push(...this.deps.computeConnectionDelete(docText, action.source, action.target, tree));
+            const layoutObj = layout as { connections?: Record<string, unknown> } | null | undefined;
+            if (layoutObj?.connections) {
+              const k1 = `${action.source}→${action.target}`;
+              const k2 = edgeLayoutKey(action.source, action.target);
+              if (k1 in layoutObj.connections || k2 in layoutObj.connections) {
+                const nextConns = Object.fromEntries(
+                  Object.entries(layoutObj.connections).filter(([k]) => k !== k1 && k !== k2),
+                );
+                layout = { ...layoutObj, connections: nextConns };
+              }
+            }
             needsRender = "immediate";
             break;
+          }
           case "reconnect":
             allEdits.push(...this.deps.computeConnectionDelete(docText, action.oldSource, action.oldTarget, tree));
             allEdits.push(...this.deps.computeConnectionInsert(docText, action.newSource, action.newTarget, tree));
@@ -277,7 +313,7 @@ export class SysML2DiagramBackend implements DiagramBackend {
           case "moveEdge":
             layout = this.deps.updateConnectionVertices(
               layout,
-              action.edges.map((e) => ({ id: `${e.source}→${e.target}`, vertices: e.points })),
+              action.edges.map((e) => ({ id: edgeLayoutKey(e.source, e.target), vertices: e.points })),
             );
             break;
           case "deleteComponents":
@@ -289,39 +325,31 @@ export class SysML2DiagramBackend implements DiagramBackend {
             if (action.oldName && action.newName && this.deps.renameElement) {
               layout = this.deps.renameElement(layout, action.oldName, action.newName);
             }
-            if (tree) {
-              allEdits.push(...this.deps.computeNameEdit(tree, docText, action.oldName, action.newName));
-            }
+            allEdits.push(...this.deps.computeNameEdit(tree, docText, action.oldName, action.newName));
             needsRender = "debounced";
             break;
           }
           case "updateDescription": {
-            if (tree) {
-              allEdits.push(...this.deps.computeDescriptionEdit(tree, docText, action.name, action.description));
-            }
+            allEdits.push(...this.deps.computeDescriptionEdit(tree, docText, action.name, action.description));
             needsRender = "debounced";
             break;
           }
           case "updateParameter": {
-            if (tree) {
-              allEdits.push(
-                ...this.deps.computeParameterEdit(tree, docText, action.name, action.parameter, action.value),
-              );
-            }
+            allEdits.push(
+              ...this.deps.computeParameterEdit(tree, docText, action.name, action.parameter, action.value),
+            );
             needsRender = "debounced";
             break;
           }
           case "updateProperty": {
-            if (tree) {
-              allEdits.push(
-                ...this.deps.computeParameterEdit(tree, docText, action.name, action.key, String(action.value)),
-              );
-            }
+            allEdits.push(
+              ...this.deps.computeParameterEdit(tree, docText, action.name, action.key, String(action.value)),
+            );
             needsRender = "debounced";
             break;
           }
           case "addComponent": {
-            const unifiedIndex = this.deps.getUnifiedIndex?.() ?? null;
+            const unifiedIndex = unifiedIndexForIds;
             const resolved = this.deps.resolveCrossLanguageDrop?.(
               unifiedIndex,
               action.className,
@@ -346,12 +374,17 @@ export class SysML2DiagramBackend implements DiagramBackend {
             const effectiveImport = dupImport ? undefined : resolved.importPath;
             const effectiveStub = dupStub ? undefined : resolved.stubBlock;
             const insertOptions =
-              effectiveImport || effectiveStub || resolved.sysmlUsageKind || resolved.className !== action.className
+              effectiveImport ||
+              effectiveStub ||
+              resolved.sysmlUsageKind ||
+              resolved.className !== action.className ||
+              params.className
                 ? {
-                    typeName: resolved.className,
+                    typeName: resolved.className !== action.className ? resolved.className : undefined,
                     usageKind: resolved.sysmlUsageKind,
                     importPath: effectiveImport,
                     stubBlock: effectiveStub,
+                    containerName: params.className,
                   }
                 : undefined;
             allEdits.push(

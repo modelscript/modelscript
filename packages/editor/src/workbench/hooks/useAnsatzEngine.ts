@@ -5,6 +5,10 @@ import { type CadDynamicProperty, type GdtOverlayPayload } from "@modelscript/ca
 import { type CadComponent } from "@modelscript/cad-viewer";
 import { AnimationController } from "@modelscript/cad-viewer/animation-controller";
 import { extractCadComponents, parseSourceCadVariables } from "@modelscript/cad-viewer/parse-cad-annotations";
+import { extractTapeout3dCadWithOverlays, runRtlToGdsiiTapeout } from "@modelscript/eda/pnr";
+import { runElectroThermalDieAnalysis } from "@modelscript/eda/signoff";
+import { runAffineSetBasedSta } from "@modelscript/eda/sta";
+import { extractGdsiiCadComponents } from "@modelscript/gdsii/cad";
 import { extractThreeMfCadComponents } from "@modelscript/three-mf/cad";
 import { extractUsdCadComponents } from "@modelscript/usd/cad";
 import type { editor } from "monaco-editor";
@@ -322,6 +326,7 @@ export function useAnsatzEngine({
     if (!content) return [];
     if (dialect === "usd") return extractUsdCadComponents(content) as CadComponent[];
     if (dialect === "three-mf") return extractThreeMfCadComponents(content) as CadComponent[];
+    if (dialect === "gdsii") return extractGdsiiCadComponents(content) as CadComponent[];
     return extractCadComponents(parseSourceCadVariables(content));
   });
   const [gdtOverlay, setGdtOverlay] = useState<GdtOverlayPayload | null>(null);
@@ -515,7 +520,15 @@ export function useAnsatzEngine({
 
   // ── Fetch CAD annotations or tessellate direct STEP / OpenSCAD 3D geometry ──
   useEffect(() => {
-    if (!showCadView && dialect !== "step" && dialect !== "scad" && dialect !== "qif" && dialect !== "three-mf") return;
+    if (
+      !showCadView &&
+      dialect !== "step" &&
+      dialect !== "scad" &&
+      dialect !== "qif" &&
+      dialect !== "three-mf" &&
+      dialect !== "gdsii"
+    )
+      return;
     let cancelled = false;
 
     const runClassicCad = () => {
@@ -806,6 +819,37 @@ export function useAnsatzEngine({
       setGdtOverlay(null);
       setVtkBuffer(null);
       setCadComponents(threeMfComps);
+      return;
+    } else if (dialect === "gdsii") {
+      const gdsiiComps = extractGdsiiCadComponents(editorValue) as CadComponent[];
+      setGdtOverlay(null);
+      setVtkBuffer(null);
+      setCadComponents(gdsiiComps);
+      return;
+    } else if (dialect === "verilog" || dialect === "vhdl") {
+      try {
+        const extraSources = Object.entries(effectiveFiles)
+          .filter(([p, txt]) => p !== activePath && /\.(v|sv|vhd|vhdl)$/i.test(p) && txt.trim().length > 0)
+          .map(([, txt]) => txt);
+        const tapeout = runRtlToGdsiiTapeout(editorValue, {
+          language: dialect,
+          extraSources: extraSources.length > 0 ? extraSources : undefined,
+          verifyLec: false,
+          renderPng: false,
+        });
+        const sta = runAffineSetBasedSta(tapeout.netlist, { clockPeriodNs: 2.5 });
+        const thermal = runElectroThermalDieAnalysis(tapeout.placement, {
+          clockFreqMHz: Math.min(800, Math.max(50, sta.maxFreqMHz)),
+        });
+        const comps = extractTapeout3dCadWithOverlays(tapeout, sta, thermal) as CadComponent[];
+        setGdtOverlay(null);
+        setVtkBuffer(null);
+        setCadComponents(comps);
+      } catch {
+        setGdtOverlay(null);
+        setVtkBuffer(null);
+        setCadComponents([]);
+      }
       return;
     }
 

@@ -114,8 +114,8 @@ if (typeof window !== "undefined") {
 }
 
 const SpatialCanvasPage = React.lazy(() => import("./src/pages/SpatialCanvasPage.tsx"));
-const AnsatzEditorPage = React.lazy(() => import("./src/pages/AnsatzEditorPage.tsx"));
-const EmbedAnsatzEditorPage = React.lazy(() => import("./src/pages/EmbedAnsatzEditorPage.tsx"));
+const ModelScriptEditorPage = React.lazy(() => import("./src/pages/ModelScriptEditorPage.tsx"));
+const EmbedModelScriptEditorPage = React.lazy(() => import("./src/pages/EmbedModelScriptEditorPage.tsx"));
 
 function PreserveParamsNavigate({ to }: { to: string }): React.ReactElement {
   const location = useLocation();
@@ -139,9 +139,9 @@ function RouterShell(): React.ReactElement {
               <Routes>
                 <Route path="/canvas" element={<SpatialCanvasPage />} />
                 <Route path="/canvas/:boardId" element={<SpatialCanvasPage />} />
-                <Route path="/editor" element={<AnsatzEditorPage />} />
+                <Route path="/editor" element={<ModelScriptEditorPage />} />
                 <Route path="/editor" element={<PreserveParamsNavigate to="/editor" />} />
-                <Route path="/embed/editor" element={<EmbedAnsatzEditorPage />} />
+                <Route path="/embed/editor" element={<EmbedModelScriptEditorPage />} />
                 <Route path="*" element={<SpatialCanvasPage />} />
               </Routes>
             </Suspense>
@@ -625,8 +625,8 @@ describe("Engineering Rotunda VR Mode — Real Headless Chromium WebGL E2E", () 
       optimizeDeps: {
         entries: [
           "src/pages/SpatialCanvasPage.tsx",
-          "src/pages/AnsatzEditorPage.tsx",
-          "src/pages/EmbedAnsatzEditorPage.tsx",
+          "src/pages/ModelScriptEditorPage.tsx",
+          "src/pages/EmbedModelScriptEditorPage.tsx",
         ],
         include: [
           "react",
@@ -952,7 +952,7 @@ describe("Engineering Rotunda VR Mode — Real Headless Chromium WebGL E2E", () 
       await waitForLiveWebGlCanvas(page, '[data-testid="spatial-vr-surface"]', 20_000);
 
       const editorWebGl = await inspectWebGlCanvas(page, '[data-testid="spatial-vr-surface"]');
-      assertHealthyWebGl(editorWebGl, "AnsatzEditorPage VR Rotunda WebGL canvas");
+      assertHealthyWebGl(editorWebGl, "ModelScriptEditorPage VR Rotunda WebGL canvas");
 
       const fullBleedMetrics = await page.evaluate(() => {
         const pane = document.querySelector<HTMLElement>('[data-testid="ansatz-vr-rotunda-pane"]');
@@ -1458,7 +1458,7 @@ describe("Engineering Rotunda VR Mode — Real Headless Chromium WebGL E2E", () 
         await splitBtn.click();
       }
 
-      const codePane = page.locator('[data-testid="ansatz-code-editor-pane"]').first();
+      const codePane = page.locator('[data-testid="modelscript-code-editor-pane"]').first();
       await codePane.waitFor({ state: "visible", timeout: 15_000 });
 
       const commandIsland = page.locator('[data-testid="cad-command-island"]').first();
@@ -1507,7 +1507,7 @@ describe("Engineering Rotunda VR Mode — Real Headless Chromium WebGL E2E", () 
       const rects = await page.evaluate(() => {
         const selectors = [
           ["header", "header"],
-          ["codePane", '[data-testid="ansatz-code-editor-pane"]'],
+          ["codePane", '[data-testid="modelscript-code-editor-pane"]'],
           ["safeArea", '[data-testid="cad-viewport-safe-area"]'],
           ["island", '[data-testid="cad-command-island"]'],
           ["ribbon", '[data-testid="cad-selection-ribbon"]'],

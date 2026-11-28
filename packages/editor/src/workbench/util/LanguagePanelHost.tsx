@@ -190,7 +190,7 @@ export const DslArtifactPanelWrapper: React.FC<DslArtifactPanelWrapperProps> = (
   const host = useMemo<LanguagePanelHost>(
     () => ({
       exportFile: triggerBrowserFileDownload,
-      openInAnsatzEditor: (codeToOpen: string, dialect: string, title?: string) => {
+      openInModelScriptEditor: (codeToOpen: string, dialect: string, title?: string) => {
         const compressed = compressAnsatzPayload({ code: codeToOpen, dialect, title });
         if (editorHost.navigate) {
           editorHost.navigate(`/editor#ansatz=${compressed}`);

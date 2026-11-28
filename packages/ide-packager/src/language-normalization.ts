@@ -219,7 +219,7 @@ export const DIAGRAM_EDITOR_SUPPORTED_LANGS = new Set<string>([
 export interface ExtensionOptions {
   /** Extension unique identifier (e.g. "modelscript", "calc-lang") */
   name?: string | undefined;
-  /** Human-readable display name (e.g. "Ansatz Studio") */
+  /** Human-readable display name (e.g. "ModelScript Studio") */
   displayName?: string | undefined;
   /** Semantic version string */
   version?: string | undefined;

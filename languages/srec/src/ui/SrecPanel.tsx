@@ -144,9 +144,12 @@ export const SrecPanel: React.FC<LanguagePanelProps> = ({
                 Export Intel HEX
               </PanelButton>
             )}
-            {mode === "artifact" && host.openInAnsatzEditor && code && (
-              <PanelButton variant="primary" onClick={() => host.openInAnsatzEditor?.(code, dialect || "srec", title)}>
-                Open in Ansatz Editor
+            {mode === "artifact" && host.openInModelScriptEditor && code && (
+              <PanelButton
+                variant="primary"
+                onClick={() => host.openInModelScriptEditor?.(code, dialect || "srec", title)}
+              >
+                Open in ModelScript Editor
               </PanelButton>
             )}
           </>

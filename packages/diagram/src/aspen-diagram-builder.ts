@@ -96,7 +96,7 @@ export function getStreamColor(phase?: "vapor" | "liquid" | "mixed"): string {
 export function buildAspenDiagram(model: AspenModelLike): AspenDiagramGraph {
   const cells: AspenDiagramCell[] = [];
   const blocksList: AspenBlockLike[] = Array.isArray(model.blocks) ? model.blocks : Array.from(model.blocks.values());
-  const streamsList: AspenStreamLike[] = Array.isArray(model.streams)
+  let streamsList: AspenStreamLike[] = Array.isArray(model.streams)
     ? model.streams
     : Array.from(model.streams.values());
 
@@ -117,6 +117,23 @@ export function buildAspenDiagram(model: AspenModelLike): AspenDiagramGraph {
       for (const outS of entry.outlets ?? []) {
         fromMap.set(outS, entry.blockId);
       }
+    }
+    if (streamsList.length === 0) {
+      const seen = new Set<string>();
+      const synthesized: AspenStreamLike[] = [];
+      for (const entry of model.flowsheet) {
+        for (const sName of [...(entry.inlets ?? []), ...(entry.outlets ?? [])]) {
+          if (seen.has(sName)) continue;
+          seen.add(sName);
+          synthesized.push({
+            id: sName,
+            name: sName,
+            fromBlock: fromMap.get(sName),
+            toBlock: toMap.get(sName),
+          });
+        }
+      }
+      streamsList = synthesized;
     }
   }
 

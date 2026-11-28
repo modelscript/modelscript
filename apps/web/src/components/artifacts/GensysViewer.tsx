@@ -289,7 +289,7 @@ const GensysViewer: React.FC<GensysViewerProps> = ({ viewConfig, isFullScreen = 
     return { nodes3D: nodes, links3D: links };
   }, [bodies, couplings]);
 
-  const handleOpenAnsatzEditor = () => {
+  const handleOpenModelScriptEditor = () => {
     const hash = compressAnsatzPayload({
       v: 1,
       lang: "gensys",
@@ -336,7 +336,7 @@ const GensysViewer: React.FC<GensysViewerProps> = ({ viewConfig, isFullScreen = 
               size="small"
               variant="primary"
               leadingVisual={DraftingTriangleIcon}
-              onClick={handleOpenAnsatzEditor}
+              onClick={handleOpenModelScriptEditor}
               title="Open in Ansatz"
             >
               Open in Ansatz

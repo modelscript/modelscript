@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
 import { describe, it } from "node:test";
+import { fileURLToPath } from "node:url";
 import { lowerPsseToDae } from "../src/dae/index.js";
 import {
   addPsseDiagramComponent,
@@ -23,7 +26,7 @@ import {
 } from "../src/lsp.js";
 import { parseDyr } from "../src/parser/dyr-parser.js";
 import { parseRaw } from "../src/parser/raw-parser.js";
-import { simulatePsseTransient } from "../src/solver/ac-powerflow.js";
+import { simulatePsseTransient, solvePowerFlow } from "../src/solver/ac-powerflow.js";
 
 const IEEE_14_RAW = `0, 100.00, 33, 0, 0, 60.00 / PSS/E-33.0 IEEE 14 BUS TEST CASE
 IEEE 14 BUS TEST CASE
@@ -493,11 +496,176 @@ describe("PSS/E LSP Services & DAE Lowering (@modelscript/psse)", () => {
 
     const withLoadNearBus2 = addPsseDiagramComponent(baseRaw, "psse:load", 490, 510);
     assert.ok(/'1\s*',.*@pos\(490,\s*510\)/.test(withLoadNearBus2), "load should record @pos(490, 510)");
+    const parsedLoadNearBus2 = parseRaw(withLoadNearBus2);
     assert.equal(
-      parseRaw(withLoadNearBus2).buses.size,
-      parseRaw(baseRaw).buses.size + 1,
-      "load gets its own fresh bus",
+      parsedLoadNearBus2.buses.size,
+      parseRaw(baseRaw).buses.size,
+      "load should attach to nearest existing bus without creating a phantom bus",
     );
+    assert.equal(parsedLoadNearBus2.loads[0]?.i, 2, "load dropped near Bus 2 should attach to Bus 2");
+  });
+
+  it("drops ABBSVC1, buses, switched shunts, and edits onto 3-bus case3.raw without phantom buses or layout shift", async () => {
+    const { createPsseDiagramBackend } = await import("../src/diagram-backend.js");
+    const testDir = path.dirname(fileURLToPath(import.meta.url));
+    const case3Raw = fs.readFileSync(path.resolve(testDir, "../examples/01-three-bus-powerflow/case3.raw"), "utf-8");
+
+    const applyEditsToString = (
+      doc: string,
+      edits: Array<{
+        range: { start: { line: number; character: number }; end: { line: number; character: number } };
+        newText: string;
+      }>,
+    ) => {
+      const lines = doc.split("\n");
+      const off = (p: { line: number; character: number }) =>
+        lines.slice(0, p.line).reduce((n, l) => n + l.length + 1, 0) + p.character;
+      let out = doc;
+      for (const e of [...edits].sort((a, b) => off(b.range.start) - off(a.range.start))) {
+        out = out.slice(0, off(e.range.start)) + e.newText + out.slice(off(e.range.end));
+      }
+      return out;
+    };
+
+    let currentDoc = case3Raw;
+    const uri = "file:///workspace/case3.raw";
+    const backend = createPsseDiagramBackend({
+      getDocumentText: (u: string) => (u === uri ? currentDoc : undefined),
+    } as never);
+
+    // 1. Capture initial coordinates of Bus 1, 2, 3
+    const initialDiag = await backend.getData({ uri });
+    assert.ok(initialDiag, "initial case3 diagram must render");
+    const initialBusPos = new Map(
+      initialDiag.nodes.filter((n) => n.id.startsWith("bus_")).map((n) => [n.id, { x: n.x, y: n.y }]),
+    );
+    assert.equal(initialBusPos.size, 3);
+
+    // 2. Drop ABBSVC1 at (497, 421) via backend.applyEdits
+    const dropSvcRes = await backend.applyEdits!({
+      uri,
+      seq: 1,
+      actions: [{ type: "addComponent", className: "psse:ABBSVC1", x: 497, y: 421 }],
+    });
+    assert.equal(dropSvcRes.renderHint, "immediate");
+    currentDoc = applyEditsToString(currentDoc, dropSvcRes.edits);
+
+    const parsedAfterSvc = parseRaw(currentDoc);
+    assert.equal(parsedAfterSvc.buses.size, 3, "must NOT create an automatic Bus 4 when dropping ABBSVC1");
+    assert.equal(parsedAfterSvc.fixedShunts.length, 1, "ABBSVC1 must create 1 fixed shunt");
+    assert.equal(parsedAfterSvc.fixedShunts[0]?.i, 2, "ABBSVC1 at (497, 421) should attach to nearest Bus 2");
+    assert.deepEqual(parsedAfterSvc.fixedShunts[0]?.position, { x: 497, y: 421 });
+    assert.ok(currentDoc.includes("/* ABBSVC1 */"), "ABBSVC1 model comment should be preserved");
+    assert.equal(
+      currentDoc.match(/END OF FIXED SHUNT DATA/gi)?.length ?? 0,
+      1,
+      "shunt must be inserted into existing FIXED SHUNT section without duplicating section markers",
+    );
+    assert.equal(
+      currentDoc.match(/BEGIN FIXED SHUNT DATA/gi)?.length ?? 0,
+      0,
+      "must not append a duplicate BEGIN FIXED SHUNT DATA block",
+    );
+
+    // Zero errors and zero P2001 isolated-bus warnings
+    const diags = validatePsse(currentDoc);
+    assert.equal(diags.filter((d) => d.severity === 1).length, 0, "expected 0 errors after dropping ABBSVC1");
+    assert.equal(
+      diags.filter((d) => d.code === "P2001").length,
+      0,
+      "expected 0 P2001 isolated-bus warnings after dropping ABBSVC1",
+    );
+
+    // Power flow converges with healthy bus voltages
+    const pfAfterSvc = solvePowerFlow(parsedAfterSvc);
+    assert.equal(pfAfterSvc.converged, true, "power flow must still converge");
+    for (const b of pfAfterSvc.buses) {
+      assert.ok(b.vm > 0.9, `expected healthy voltage > 0.9 pu on Bus ${b.busNumber}, got ${b.vm}`);
+    }
+
+    // Rebuilt diagram keeps Bus 1..3 unshifted and places shunt_2_1 centered at (497, 421)
+    const diagAfterSvc = await backend.getData({ uri });
+    assert.ok(diagAfterSvc);
+    for (const busId of ["bus_1", "bus_2", "bus_3"]) {
+      const busNode = diagAfterSvc.nodes.find((n) => n.id === busId);
+      assert.ok(busNode);
+      assert.deepEqual({ x: busNode.x, y: busNode.y }, initialBusPos.get(busId), `${busId} must not shift`);
+    }
+    const shuntNode = diagAfterSvc.nodes.find((n) => n.id === "shunt_2_1") as
+      { x: number; y: number; width?: number; height?: number } | undefined;
+    assert.ok(shuntNode, "diagram must contain shunt_2_1");
+    assert.equal(Math.round(shuntNode.x + (shuntNode.width ?? 102) / 2), 497);
+    assert.equal(Math.round(shuntNode.y + (shuntNode.height ?? 36) / 2), 421);
+
+    // 3. Drop a new PQ bus at (497, 339): inherits 138 kV and does not shift Bus 1..3
+    const dropBusRes = await backend.applyEdits!({
+      uri,
+      seq: 2,
+      actions: [{ type: "addComponent", className: "psse:bus_pq", x: 497, y: 339 }],
+    });
+    currentDoc = applyEditsToString(currentDoc, dropBusRes.edits);
+    const parsedAfterBus = parseRaw(currentDoc);
+    assert.equal(parsedAfterBus.buses.size, 4);
+    assert.equal(parsedAfterBus.buses.get(4)?.baseKv, 138, "new bus should inherit existing 138 kV baseKv");
+    assert.deepEqual(parsedAfterBus.buses.get(4)?.position, { x: 497, y: 339 });
+    const diagAfterBus = await backend.getData({ uri });
+    assert.ok(diagAfterBus);
+    for (const busId of ["bus_1", "bus_2", "bus_3"]) {
+      const busNode = diagAfterBus.nodes.find((n) => n.id === busId);
+      assert.ok(busNode);
+      assert.deepEqual({ x: busNode.x, y: busNode.y }, initialBusPos.get(busId), `${busId} must not shift`);
+    }
+
+    // 4. Connect Bus 2 and Bus 4: inserts cleanly into existing BRANCH section without duplicating markers
+    const connRes = await backend.applyEdits!({
+      uri,
+      seq: 3,
+      actions: [{ type: "connect", source: "bus_2", target: "bus_4" }],
+    });
+    currentDoc = applyEditsToString(currentDoc, connRes.edits);
+    assert.equal(parseRaw(currentDoc).branches.length, 4);
+    assert.equal(currentDoc.match(/END OF BRANCH DATA/gi)?.length ?? 0, 1);
+    assert.equal(currentDoc.match(/BEGIN BRANCH DATA/gi)?.length ?? 0, 0);
+
+    // 5. Switched shunt drop at (750, 320), move to (790, 360), and round-trip @pos
+    const swRes = await backend.applyEdits!({
+      uri,
+      seq: 4,
+      actions: [{ type: "addComponent", className: "psse:switched_shunt", x: 750, y: 320 }],
+    });
+    currentDoc = applyEditsToString(currentDoc, swRes.edits);
+    assert.equal(parseRaw(currentDoc).switchedShunts.length, 1);
+    assert.deepEqual(parseRaw(currentDoc).switchedShunts[0]?.position, { x: 750, y: 320 });
+
+    const swMoveRes = await backend.applyEdits!({
+      uri,
+      seq: 5,
+      actions: [
+        { type: "move", items: [{ id: "swshunt_2_SW", name: "swshunt_2_SW", x: 758, y: 345, width: 64, height: 30 }] },
+      ],
+    });
+    currentDoc = applyEditsToString(currentDoc, swMoveRes.edits);
+    assert.deepEqual(parseRaw(currentDoc).switchedShunts[0]?.position, { x: 790, y: 360 });
+
+    // 6. Disconnect branch_2_4_1 and delete shunt_2_1, swshunt_2_SW, bus_4 cleanly
+    const discRes = await backend.applyEdits!({
+      uri,
+      seq: 6,
+      actions: [{ type: "disconnect", source: "bus_2", target: "bus_4", id: "branch_2_4_1" }],
+    });
+    currentDoc = applyEditsToString(currentDoc, discRes.edits);
+    assert.equal(parseRaw(currentDoc).branches.length, 3);
+
+    const delRes = await backend.applyEdits!({
+      uri,
+      seq: 7,
+      actions: [{ type: "deleteComponents", names: ["shunt_2_1", "swshunt_2_SW", "bus_4"] }],
+    });
+    currentDoc = applyEditsToString(currentDoc, delRes.edits);
+    const parsedEnd = parseRaw(currentDoc);
+    assert.equal(parsedEnd.buses.size, 3);
+    assert.equal(parsedEnd.fixedShunts.length, 0);
+    assert.equal(parsedEnd.switchedShunts.length, 0);
   });
 
   it("supports rotate and toggleDisable via createPsseDiagramBackend", async () => {

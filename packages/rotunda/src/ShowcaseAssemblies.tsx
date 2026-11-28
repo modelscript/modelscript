@@ -160,16 +160,16 @@ export function ShowcasePartMaterial({
   let resolvedEnvMapIntensity = surface.envMapIntensity;
 
   if (isGhost) {
-    resolvedColor = "#38bdf8";
-    resolvedEmissive = "#1d4ed8";
-    resolvedEmissiveIntensity = 0.55;
-    resolvedMetalness = 0.2;
-    resolvedRoughness = 0.25;
+    resolvedColor = "#cbd5e1";
+    resolvedEmissive = "#475569";
+    resolvedEmissiveIntensity = 0.08;
+    resolvedMetalness = 0.16;
+    resolvedRoughness = 0.38;
     resolvedClearcoat = 0;
     resolvedClearcoatRoughness = 0;
     resolvedAnisotropy = 0;
     resolvedIridescence = 0;
-    resolvedEnvMapIntensity = 0.6;
+    resolvedEnvMapIntensity = 0.55;
   } else if (caeOverlay === "fea-stress") {
     const dynamicStress = clampNumber(stressFactor + 0.05 * Math.sin(simulationTime * 1.8 + stressFactor * 4.2), 0, 1);
     resolvedColor = activeContourMap ? "#ffffff" : sampleGradientHex(TURBO_STOPS, dynamicStress);

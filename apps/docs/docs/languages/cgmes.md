@@ -7,8 +7,6 @@ description: ENTSO-E Common Grid Model Exchange Standard (IEC 61970-600-2) RDF/X
 
 The `@modelscript/cgmes` language package (`languages/cgmes`) provides native ingestion, node-breaker topology processing, semantic validation (`C1001`–`C1010`), AC/DC Optimal Power Flow (OPF) solving, and multi-domain projection for the **ENTSO-E Common Grid Model Exchange Standard (CGMES v2.4.15 & v3.0 / IEC 61970-600-2)**. It parses multi-file CIM RDF/XML datasets across Equipment (`EQ`), Topology (`TP`), Steady State Hypothesis (`SSH`), and State Variables (`SV`) profiles, resolves ConnectivityNode/TopologicalNode graphs via disjoint-set Union-Find, and projects European transmission grids directly to **PSS/E (`.raw`)** and **OpenIPSL Modelica (`.mo`)**.
 
-<LanguageExample lang="cgmes" />
-
 ---
 
 ## Supported CIM / CGMES Profiles

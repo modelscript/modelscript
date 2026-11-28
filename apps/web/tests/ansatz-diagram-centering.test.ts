@@ -11,7 +11,7 @@ describe("Ansatz Diagram Coordinate Grid Centering on Load Completion", () => {
     import.meta.dirname,
     "../../../packages/editor/src/workbench/panels/AnsatzVisualizerPane.tsx",
   );
-  const ansatzPath = path.resolve(import.meta.dirname, "../../../packages/editor/src/workbench/AnsatzEditor.tsx");
+  const ansatzPath = path.resolve(import.meta.dirname, "../../../packages/editor/src/workbench/ModelScriptEditor.tsx");
   const diagramPkgDir = path.resolve(import.meta.dirname, "../../../packages/diagram/src");
   const readDiagramPkg = () =>
     [

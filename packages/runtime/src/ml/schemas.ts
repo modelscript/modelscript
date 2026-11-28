@@ -48,7 +48,7 @@ export const REL_TYPE_NAMES: Record<RelTypeId, string> = {
 
 /**
  * Per-token span metadata aligned 1:1 with `tokenIds`, `groupIds`, `relTypeIds`, and `relSigns`.
- * Used by the Ansatz Editor (Monaco/X6/CAD) to render live `group_id` overlays and hover tooltips.
+ * Used by the ModelScript Editor (Monaco/X6/CAD) to render live `group_id` overlays and hover tooltips.
  */
 export interface RelationalTokenSpan {
   index: number;
@@ -127,7 +127,7 @@ export interface RelationalHypergraphRecord {
 }
 
 /**
- * User/annotator override applied to a specific token span or symbol group in the Ansatz Editor
+ * User/annotator override applied to a specific token span or symbol group in the ModelScript Editor
  * or Social RLHF Tolerance Labeling UI.
  */
 export interface HypergraphTokenOverride {
@@ -153,7 +153,122 @@ export type MlPackageKind =
   | "memory-shard"
   | "model-core"
   | "lora-adapter"
-  | "projection-head";
+  | "projection-head"
+  | "btx-expert"
+  | "btx-composite"
+  | "btx-model";
+
+/**
+ * Supported quantization profiles for Hierarchical Branch-Train-MiX (BTX) experts and seeds.
+ * BTX is quantization-agnostic: experts communicate through a shared FP16/BF16 residual stream,
+ * allowing homogeneous or heterogeneous per-expert quantization within a single `btx-model`.
+ */
+export type BtxQuantProfile =
+  "bipolar-1bit" | "ternary-1.58bit" | "int2-g128" | "int4-g128" | "int8" | "fp4-e2m1" | "fp8-e4m3" | "bf16" | "fp16";
+
+/** Canonical ML dataset split roles mapped from MLCommons Croissant 1.0 `cr:RecordSet` entries. */
+export type BtxSplitKind = "pretrain" | "sft" | "router-calib" | "alignment-dpo" | "alignment-rlvr" | "eval-heldout";
+
+export interface BtxSeedReference {
+  /** Seed package reference (e.g., `"@ansatz/seed-0.6b@^1.0.0"` or `"@ansatz/seed-1.5b@^1.0.0"`). */
+  package: string;
+  /** Immutable SHA-256 content ID of the frozen seed coordinate frame (ABI invariant). */
+  baseSeedCid: string;
+  /** Hidden dimension `d_model` (optional validation check). */
+  hiddenSize?: number | undefined;
+  /** Decoder layer count `L` (optional validation check). */
+  numLayers?: number | undefined;
+}
+
+export interface BtxQuantizationSpec {
+  /** Primary quantization profile built eagerly on publish. */
+  defaultProfile: BtxQuantProfile;
+  /** Additional quantization profiles materialized lazily on downstream demand. */
+  supportedProfiles?: BtxQuantProfile[] | undefined;
+  /** Group size for FP16/BF16 block scales (e.g., `128`). */
+  scaleGranularity?: "per-channel" | "group-64" | "group-128" | "group-256" | undefined;
+  /** Activation bit-plane count for BMMA profiles (`4` for Browser WebGPU, `8` for HPC). */
+  activationPlanes?: 1 | 2 | 4 | 8 | undefined;
+  /** Linear projection suffixes branched per expert (defaults to FFN: `gate_proj`, `up_proj`, `down_proj`). */
+  branchedModules?: string[] | undefined;
+  /** Decoder layer stride for MoE branching (`1` = every layer, `2` = alternating layers). */
+  layerStride?: number | undefined;
+}
+
+export interface BtxDatasetSplitRef {
+  /** Croissant `cr:RecordSet` ID or Frictionless `resources[].name` identifier. */
+  recordSet: string;
+  /** Sampling weight relative to sibling splits (default: `1.0`). */
+  weight?: number | undefined;
+  /** Minimum formal gates required (`0..4`, default: `4`). */
+  minFormalGates?: number | undefined;
+  /** Maximum anchor examples retained for router calibration splits. */
+  maxAnchors?: number | undefined;
+  /** When true, this split is propagated upward to downstream `btx-model` alignment rather than consumed locally. */
+  propagateUpward?: boolean | undefined;
+  /** When true, examples are checked via physical-equivalence decontamination against held-out evals. */
+  decontaminate?: boolean | undefined;
+}
+
+export interface BtxCompositeRoutingConfig {
+  /** Routing topology synthesized at link/composite time. */
+  topology: "hierarchical-2level" | "flat-topk";
+  /** Active experts selected per token (typically `2`). */
+  topK: number;
+  /** Hard expert budget before folding lowest-divergence sibling experts. */
+  maxExperts?: number | undefined;
+  /** Pre-train a Level-1 domain-cluster router on `btx-composite` packages (default: `true`). */
+  pretrainL1ClusterRouter?: boolean | undefined;
+  /** Shared non-MoE backbone merge strategy (defaults to `"frozen-seed"`). */
+  sharedLayerMerge?: "frozen-seed" | "weighted-average" | undefined;
+  /** Optional per-dependency routing prior weights for calibration initialization. */
+  expertWeightsPrior?: Record<string, number> | undefined;
+  /** Optional per-dependency quantization overrides enabling heterogeneous MoE precision. */
+  perExpertQuantOverride?: Record<string, BtxQuantProfile> | undefined;
+}
+
+export interface BtxFinalAlignmentConfig {
+  /** Stage 1: FP16 hierarchical router calibration on aggregated dependency anchors. */
+  routerCalibSteps?: number | undefined;
+  loadBalanceCoeff?: number | undefined;
+  routerZLossCoeff?: number | undefined;
+  /** Stage 2: DPO + formal-gate RLVR/GRPO alignment. */
+  method?: "dpo" | "rlvr-grpo" | "dpo+rlvr-grpo" | undefined;
+  alignmentSteps?: number | undefined;
+  klBeta?: number | undefined;
+  /**
+   * Immutable payload invariant: upstream expert quantized weight payloads remain frozen (`true`)
+   * so CAS/IndexedDB chunks deduplicate across models; only routers, FP16 scales, and `W_q` are tuned.
+   */
+  immutableExpertWeights?: boolean | undefined;
+  tuneExpertScales?: boolean | undefined;
+  tuneProjectionHead?: boolean | undefined;
+}
+
+export interface BtxManifestSpec {
+  /**
+   * Strict execution contract:
+   * - `false` for `btx-expert` and `btx-composite` (relocatable modules; refused by inference runtimes)
+   * - `true` ONLY for `btx-model` (linked & aligned runnable model)
+   */
+  runnable: boolean;
+  /** Semantic domain path (e.g., `"fluid.cfd.compressible"`, `"cad.scad.mechanical"`). */
+  domainId?: string | undefined;
+  /** Canonical frozen seed coordinate frame ABI contract. */
+  baseSeed: BtxSeedReference;
+  /** Secondary seed tiers materialized lazily on downstream demand. */
+  lazySeeds?: BtxSeedReference[] | undefined;
+  /** Multi-quantization configuration (default + lazy profiles). */
+  quantization: BtxQuantizationSpec;
+  /** Relative path to MLCommons Croissant 1.0 metadata file (`./croissant.json`). */
+  croissant?: string | undefined;
+  /** Dataset splits provided by this package. */
+  splits?: Partial<Record<BtxSplitKind, BtxDatasetSplitRef>> | undefined;
+  /** Routing configuration for `btx-composite` and `btx-model` packs. */
+  mixing?: BtxCompositeRoutingConfig | undefined;
+  /** Final router calibration & alignment config (required for `btx-model`). */
+  finalAlignment?: BtxFinalAlignmentConfig | undefined;
+}
 
 export type TenantScope = "public" | "org" | "project-private";
 
@@ -280,6 +395,8 @@ export interface MlPackageManifestExtension {
   memoryContract?: MemoryShardContract | undefined;
   /** Explicit trust-pinned federated memory shards consumed by a workspace or `training-recipe`. */
   memoryPins?: MemoryShardPin[] | undefined;
+  /** Hierarchical multi-quant Branch-Train-MiX (BTX) metadata (`btx-expert`, `btx-composite`, `btx-model`). */
+  btx?: BtxManifestSpec | undefined;
   /** Formal reward weights for RLVR / GRPO post-training. */
   rewardWeights?:
     | {

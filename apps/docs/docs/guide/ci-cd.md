@@ -22,14 +22,14 @@ flowchart LR
     Verify --> Artifacts["4. Release Artifacts<br/>(msx fmu / msx dhf export)"]
 ```
 
-| Stage                      | Command                                        | Output Format                             | Purpose                                                                                                 |
-| :------------------------- | :--------------------------------------------- | :---------------------------------------- | :------------------------------------------------------------------------------------------------------ |
-| **Static Analysis**        | `msx lint ./models ./requirements`             | `json`, `text`                            | Enforces 1,408+ static syntax, type, unit, and structural rules across 169 documented formats.          |
-| **Cross-Domain Alignment** | `msx polyglot verify .`                        | Terminal / Exit Code                      | Verifies `@satisfies` / `@verifies` bindings and cross-language port compatibility.                     |
-| **Visual PR Review**       | `msx pr-diff --base origin/main`               | `pr-comment`, `visual-svg`, `visual-html` | Generates color-coded schematic diffs (added = green, modified = amber, deleted = red).                 |
-| **Formal Verification**    | `msx verify <Class> <file> --format sarif`     | `sarif`, `junit`, `ctrf`, `html`, `dhf`   | Runs $\text{CDCL}(\mathcal{T})$ SMT, IC3/PDR, and flowpipe proofs; integrates with GitHub Security tab. |
-| **STL Falsification**      | `msx falsify --modelica <file> --sysml <file>` | Counterexample trace JSON                 | Searches parameter and disturbance spaces via CMA-ES / Differential Evolution for safety violations.    |
-| **Deliverables & DHF**     | `msx fmu` & `msx dhf export`                   | `.fmu`, `.md`, `.html`, `.json`           | Packages FMI 3.0 Co-Simulation FMUs and signed FDA 21 CFR Part 820 / ISO 26262 DHF dossiers.            |
+| Stage                      | Command                                        | Output Format                             | Purpose                                                                                                                         |
+| :------------------------- | :--------------------------------------------- | :---------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------ |
+| **Static Analysis**        | `msx lint ./models ./requirements`             | `json`, `text`                            | Enforces {{metrics.lintRules}} static syntax, type, unit, and structural rules across {{metrics.languages}} documented formats. |
+| **Cross-Domain Alignment** | `msx polyglot verify .`                        | Terminal / Exit Code                      | Verifies `@satisfies` / `@verifies` bindings and cross-language port compatibility.                                             |
+| **Visual PR Review**       | `msx pr-diff --base origin/main`               | `pr-comment`, `visual-svg`, `visual-html` | Generates color-coded schematic diffs (added = green, modified = amber, deleted = red).                                         |
+| **Formal Verification**    | `msx verify <Class> <file> --format sarif`     | `sarif`, `junit`, `ctrf`, `html`, `dhf`   | Runs $\text{CDCL}(\mathcal{T})$ SMT, IC3/PDR, and flowpipe proofs; integrates with GitHub Security tab.                         |
+| **STL Falsification**      | `msx falsify --modelica <file> --sysml <file>` | Counterexample trace JSON                 | Searches parameter and disturbance spaces via CMA-ES / Differential Evolution for safety violations.                            |
+| **Deliverables & DHF**     | `msx fmu` & `msx dhf export`                   | `.fmu`, `.md`, `.html`, `.json`           | Packages FMI 3.0 Co-Simulation FMUs and signed FDA 21 CFR Part 820 / ISO 26262 DHF dossiers.                                    |
 
 ---
 
@@ -208,5 +208,5 @@ msx cloud download job_01j8x9k2m ./artifacts
 ## Next Steps
 
 - **[CLI Overview](../cli/overview.md)** — Global flags (`--daemon`), environment variables, and exit code conventions.
-- **[CLI Commands Reference](../cli/commands.md)** — Exhaustive flag tables for all 178 registered `msx` commands.
+- **[CLI Commands Reference](../cli/commands.md)** — Exhaustive flag tables for all {{metrics.cliCommands}} registered `msx` commands.
 - **[Standards & Export Formats](../reference/export-formats.md)** — Details on SARIF 2.1.0, FMI 2.0/3.0, SSP, ReqIF, OSLC 3.0, and FDA/ISO DHF bundles.

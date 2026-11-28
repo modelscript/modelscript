@@ -112,15 +112,16 @@ export const ArtifactViewCard: React.FC<ArtifactViewCardProps> = ({
   const [isDiffOpen, setIsDiffOpen] = useState(false);
   const [isHpcModalOpen, setIsHpcModalOpen] = useState(false);
   const hasCloudSolverFlag = useFeatureFlag("cae_cloud_solver");
+  const hasVrRotunda = useFeatureFlag(["vr_rotunda", "vr", "webxr_vr"]);
   const { theme } = useTheme();
   const isDark = theme === "dark";
   const navigate = useNavigate();
 
   useEffect(() => {
-    if (!isFullScreen) {
+    if (!isFullScreen || !hasVrRotunda) {
       setIsVrRotundaMode(false);
     }
-  }, [isFullScreen]);
+  }, [isFullScreen, hasVrRotunda]);
 
   const viewConfig: import("./card").ArtifactViewConfig = useMemo(
     () => ({
@@ -585,8 +586,8 @@ export const ArtifactViewCard: React.FC<ArtifactViewCardProps> = ({
             paramDeltaCount={paramDeltaCount}
             copiedLink={copiedLink}
             isStudioSidebarOpen={isStudioSidebarOpen}
-            isVrRotundaMode={isVrRotundaMode}
-            onToggleVrRotunda={() => setIsVrRotundaMode((prev) => !prev)}
+            isVrRotundaMode={hasVrRotunda ? isVrRotundaMode : false}
+            {...(hasVrRotunda ? { onToggleVrRotunda: () => setIsVrRotundaMode((prev) => !prev) } : {})}
             onExitFullScreen={() => setIsFullScreen(false)}
             onCopyLink={handleCopyLink}
             onOpenDiff={() => setIsDiffOpen(true)}

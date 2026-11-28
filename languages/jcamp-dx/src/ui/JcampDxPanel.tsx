@@ -135,12 +135,12 @@ export const JcampDxPanel: React.FC<LanguagePanelProps> = ({
                 </PanelButton>
               </>
             )}
-            {mode === "artifact" && host.openInAnsatzEditor && code && (
+            {mode === "artifact" && host.openInModelScriptEditor && code && (
               <PanelButton
                 variant="primary"
-                onClick={() => host.openInAnsatzEditor?.(code, dialect || "jcamp-dx", title)}
+                onClick={() => host.openInModelScriptEditor?.(code, dialect || "jcamp-dx", title)}
               >
-                Open in Ansatz Editor
+                Open in ModelScript Editor
               </PanelButton>
             )}
           </>

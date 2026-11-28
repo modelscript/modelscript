@@ -1,29 +1,20 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script setup lang="ts">
+import { inBrowser } from "vitepress";
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from "vue";
-import { useData } from "vitepress";
+import languageExamplesUrl from "../data/language-examples.generated.json?url";
+import languagesData from "../data/languages.generated.json";
 import { useAnsatzOrigin } from "../util/ansatz.js";
+import type { SharedLspDiagnostic } from "../util/docs-editor-mount.js";
+import { loadDocsEditorModule } from "../util/load-docs-editor.js";
 import {
-  closeDocsLspBuffer,
-  getCodeActionsDocsLsp,
-  getDiagramDataDocsLsp,
-  onLspDiagnostics,
-  onLspStatus,
-  syncDocsLspBuffer,
-  verifyAllDocsLsp,
-  type LspDiagnostic,
-  type LspWorkerStatus,
-} from "../util/docs-lsp-client.js";
-import {
-  buildAnsatzHandoffUrl,
+  buildEditorHandoffUrl,
   detectPolyglotLanguage,
   injectRealisticFault,
   type DetectedLanguageMatch,
 } from "../util/polyglot-paste-detector.js";
-import type { SandboxMonacoHandle } from "../util/sandbox-monaco.js";
-import { hasDiagramElements, type SandboxDiagramHandle } from "../util/sandbox-diagram.js";
-import languageExamplesUrl from "../data/language-examples.generated.json?url";
-import languagesData from "../data/languages.generated.json";
 import MsIcon from "./MsIcon.vue";
+import UnifiedModelScriptBlock from "./UnifiedModelScriptBlock.vue";
 
 interface LanguageMeta {
   slug: string;
@@ -45,8 +36,18 @@ interface SandboxTab {
 
 interface ScopedDiagnosticEntry {
   tab: SandboxTab;
-  diag: LspDiagnostic;
+  diag: SharedLspDiagnostic;
   key: string;
+}
+
+interface LanguageExampleEntry {
+  slug: string;
+  ext: string;
+  filename: string;
+  code: string;
+  highlightedLines?: string[];
+  permalinkToken?: string;
+  viewLabel?: string;
 }
 
 const GROUP_TITLES: Record<string, string> = {
@@ -67,6 +68,15 @@ const GROUP_TITLES: Record<string, string> = {
   "life-sciences": "Chemistry, Systems Biology & Medical",
 };
 
+const props = withDefaults(
+  defineProps<{
+    hero?: boolean;
+  }>(),
+  {
+    hero: false,
+  },
+);
+
 const { ansatzOrigin } = useAnsatzOrigin();
 
 const allLanguages = computed(() =>
@@ -77,72 +87,139 @@ const langFilter = ref("");
 const filteredLanguages = computed(() => {
   const q = langFilter.value.trim().toLowerCase();
   if (!q) return allLanguages.value;
-  return allLanguages.value.filter(
-    (l) =>
-      l.name.toLowerCase().includes(q) ||
-      l.slug.toLowerCase().includes(q) ||
-      l.ext.toLowerCase().includes(q) ||
-      (l.role ?? "").toLowerCase().includes(q),
-  );
+  const rank = (l: LanguageMeta): number => {
+    const name = l.name.toLowerCase();
+    const slug = l.slug.toLowerCase();
+    const ext = l.ext.toLowerCase();
+    if (name === q || slug === q) return 0;
+    if (name.startsWith(q) || slug.startsWith(q)) return 1;
+    if (name.includes(q) || slug.includes(q) || ext.includes(q)) return 2;
+    if ((l.role ?? "").toLowerCase().includes(q)) return 3;
+    return 99;
+  };
+  return allLanguages.value
+    .map((l) => ({ lang: l, r: rank(l) }))
+    .filter((x) => x.r < 99)
+    .sort((a, b) => a.r - b.r || a.lang.name.localeCompare(b.lang.name))
+    .map((x) => x.lang);
 });
 
 const groupedFilteredLanguages = computed(() => {
+  const q = langFilter.value.trim();
   const byGroup = new Map<string, LanguageMeta[]>();
   for (const lang of filteredLanguages.value) {
-    const g = lang.group || "core";
+    const g = q ? "matches" : lang.group || "core";
     const list = byGroup.get(g) ?? [];
     list.push(lang);
     byGroup.set(g, list);
   }
   return Array.from(byGroup.entries()).map(([group, items]) => ({
     group,
-    title: GROUP_TITLES[group] ?? group,
+    title: q ? `Matches (${items.length})` : GROUP_TITLES[group] ?? group,
     items,
   }));
 });
 
-interface LanguageExampleEntry {
-  slug: string;
-  ext: string;
-  filename: string;
-  code: string;
-  svgDark?: string;
-  svgLight?: string;
-  viewLabel?: string;
-}
-
-const props = withDefaults(
-  defineProps<{
-    hero?: boolean;
-  }>(),
-  {
-    hero: false,
-  },
-);
-
 const DEFAULT_MODELICA_EXAMPLE: LanguageExampleEntry = {
   slug: "modelica",
   ext: ".mo",
-  filename: "ChuaNonlinearCircuit.mo",
+  filename: "RCLowPassCircuit.mo",
   viewLabel: "Acausal Electrical Schematic",
-  code: `model ChuaNonlinearCircuit "Chua's chaotic oscillator circuit"
-  parameter Real C1 = 10.0 "Capacitor C1 [F]";
-  parameter Real C2 = 100.0 "Capacitor C2 [F]";
-  parameter Real L = 18.0 "Inductor L [H]";
-  parameter Real G = 0.7 "Conductance R [S]";
-  parameter Real Ga = -0.757576 "Inner diode slope [S]";
-  parameter Real Gb = -0.409091 "Outer diode slope [S]";
+  code: `model RCLowPassCircuit "First-order RC low-pass electrical filter"
+  connector Pin "Electrical pin connector"
+    Real v "Potential [V]";
+    flow Real i "Current [A]";
+    annotation(Icon(graphics={
+      Rectangle(extent={{-100,-100},{100,100}}, lineColor={0,0,255}, fillColor={0,0,255}, fillPattern=FillPattern.Solid)
+    }));
+  end Pin;
 
-  Real v1(start = 0.15) "Voltage across C1 [V]";
-  Real v2(start = 0.0) "Voltage across C2 [V]";
-  Real iL(start = 0.0) "Inductor current [A]";
-  Real i_nl "Nonlinear Chua diode current [A]";
+  partial model TwoPin "Two-pin electrical element"
+    Pin p "Positive pin"
+      annotation(Placement(transformation(extent={{-110,-10},{-90,10}})));
+    Pin n "Negative pin"
+      annotation(Placement(transformation(extent={{90,-10},{110,10}})));
+    Real v "Voltage drop [V]";
+    Real i "Branch current [A]";
+  equation
+    v = p.v - n.v;
+    0 = p.i + n.i;
+    i = p.i;
+  end TwoPin;
+
+  model Resistor "Linear electrical resistor"
+    extends TwoPin;
+    parameter Real R = 1000.0 "Resistance [Ohm]";
+  equation
+    v = R * i;
+    annotation(Icon(graphics={
+      Line(points={{-100,0},{-60,0}}, color={0,0,255}),
+      Line(points={{60,0},{100,0}}, color={0,0,255}),
+      Rectangle(extent={{-60,-28},{60,28}}, lineColor={0,0,255}, fillColor={255,255,255}, fillPattern=FillPattern.Solid),
+      Text(extent={{-100,40},{100,90}}, textString="%name", lineColor={0,0,255})
+    }));
+  end Resistor;
+
+  model Capacitor "Linear electrical capacitor"
+    extends TwoPin;
+    parameter Real C = 1e-6 "Capacitance [F]";
+  equation
+    C * der(v) = i;
+    annotation(Icon(graphics={
+      Line(points={{-100,0},{-16,0}}, color={0,0,255}),
+      Line(points={{16,0},{100,0}}, color={0,0,255}),
+      Line(points={{-16,48},{-16,-48}}, color={0,0,255}),
+      Line(points={{16,48},{16,-48}}, color={0,0,255}),
+      Text(extent={{-100,54},{100,104}}, textString="%name", lineColor={0,0,255})
+    }));
+  end Capacitor;
+
+  model StepSource "Constant DC voltage source"
+    Pin p "Positive pin"
+      annotation(Placement(transformation(extent={{-10,90},{10,110}})));
+    Pin n "Negative pin"
+      annotation(Placement(transformation(extent={{-10,-110},{10,-90}})));
+    parameter Real V0 = 5.0 "Step voltage [V]";
+  equation
+    p.v - n.v = V0;
+    p.i + n.i = 0;
+    annotation(Icon(graphics={
+      Line(points={{0,100},{0,50}}, color={0,0,255}),
+      Line(points={{0,-50},{0,-100}}, color={0,0,255}),
+      Ellipse(extent={{-50,-50},{50,50}}, lineColor={0,0,255}, fillColor={255,255,255}, fillPattern=FillPattern.Solid),
+      Line(points={{-26,-12},{0,-12},{0,16},{26,16}}, color={0,0,255}),
+      Text(extent={{-130,-20},{-58,20}}, textString="%name", lineColor={0,0,255})
+    }));
+  end StepSource;
+
+  model Ground "Electrical ground reference"
+    Pin p "Ground pin"
+      annotation(Placement(transformation(extent={{-10,90},{10,110}})));
+  equation
+    p.v = 0;
+    annotation(Icon(graphics={
+      Line(points={{0,100},{0,20}}, color={0,0,255}),
+      Line(points={{-60,20},{60,20}}, color={0,0,255}),
+      Line(points={{-40,-8},{40,-8}}, color={0,0,255}),
+      Line(points={{-20,-36},{20,-36}}, color={0,0,255}),
+      Text(extent={{-100,-96},{100,-50}}, textString="%name", lineColor={0,0,255})
+    }));
+  end Ground;
+
+  StepSource V1(V0 = 5.0) "Input voltage source"
+    annotation(Placement(transformation(extent={{-80,-20},{-40,20}})));
+  Resistor R1(R = 1000.0) "Series resistor"
+    annotation(Placement(transformation(extent={{-20,20},{20,60}})));
+  Capacitor C1(C = 1e-6) "Shunt capacitor"
+    annotation(Placement(transformation(origin={60,0}, extent={{-20,-20},{20,20}}, rotation=-90)));
+  Ground Gnd "Ground potential"
+    annotation(Placement(transformation(extent={{-20,-80},{20,-40}})));
 equation
-  i_nl = Gb * v1 + 0.5 * (Ga - Gb) * (abs(v1 + 1.0) - abs(v1 - 1.0));
-  C1 * der(v1) = G * (v2 - v1) - i_nl;
-  C2 * der(v2) = G * (v1 - v2) + iL;
-  L * der(iL) = -v2;
-end ChuaNonlinearCircuit;`,
+  connect(V1.p, R1.p);
+  connect(R1.n, C1.p);
+  connect(C1.n, Gnd.p);
+  connect(V1.n, Gnd.p);
+end RCLowPassCircuit;`,
 };
 
 const examplesBySlug = shallowRef(new Map<string, LanguageExampleEntry>([["modelica", DEFAULT_MODELICA_EXAMPLE]]));
@@ -164,25 +241,14 @@ function ensureLanguageExamplesLoaded(): Promise<void> {
         }
         examplesBySlug.value = nextMap;
         allExamplesLoaded = true;
-        // Populate any unedited placeholder tabs with the loaded example code
         for (let i = 0; i < tabs.value.length; i++) {
           const tab = tabs.value[i]!;
-          if (!tab.code.startsWith("// Paste ")) continue;
+          if (tab.code.trim() !== "") continue;
           const ex = nextMap.get(tab.langSlug);
           if (!ex?.code) continue;
-          const oldUri = tab.uri;
           tab.fileName = ex.filename || tab.fileName;
           tab.code = ex.code;
-          tab.uri = `file:///sandbox/${i + 1}_${tab.fileName}`;
-          if (monacoHandle) {
-            if (oldUri !== tab.uri) monacoHandle.removeModel(oldUri);
-            if (tab.id === activeTabId.value) {
-              monacoHandle.switchTab(tab.uri, tab.code, tab.langSlug);
-            }
-          }
-        }
-        if (hasBooted) {
-          void syncTabsAndLint();
+          tab.uri = `file:///sandbox/${tab.fileName}`;
         }
       })
       .catch(() => {
@@ -203,18 +269,18 @@ function createTabForLang(slug: string, idx: number, customCode?: string, custom
   const ex = examplesBySlug.value.get(meta.slug);
   const ext = makePrimaryExt(meta.ext);
   const fileName = customFileName || ex?.filename || `model_${idx}${ext}`;
-  const code = customCode ?? ex?.code ?? `// Paste ${meta.name} (${ext}) model here\n`;
+  const code = customCode ?? ex?.code ?? "";
   return {
     id: `tab-${idx}-${nextTabSeq++}`,
-    uri: `file:///sandbox/${idx}_${fileName}`,
+    uri: `file:///sandbox/${fileName}`,
     langSlug: meta.slug,
     fileName,
     code,
   };
 }
 
-function diagnosticKey(uri: string, d: LspDiagnostic): string {
-  return `${uri}:${d.range.start.line}:${d.range.start.character}:${d.code ?? ""}:${d.message}`;
+function diagnosticKey(fileKey: string, d: SharedLspDiagnostic): string {
+  return `${fileKey}:${d.range.start.line}:${d.range.start.character}:${d.code ?? ""}:${d.message}`;
 }
 
 function posToOffset(txt: string, pos: { line: number; character: number }): number {
@@ -229,80 +295,48 @@ function posToOffset(txt: string, pos: { line: number; character: number }): num
 
 const tabs = ref<SandboxTab[]>([createTabForLang("modelica", 1)]);
 const activeTabId = ref<string>(tabs.value[0]!.id);
-const diagnosticsByUri = ref<Record<string, LspDiagnostic[]>>({});
+const editorKey = ref(1);
+const eagerEditor = ref(false);
+const editorMounted = ref(false);
+
+const diagnosticsByFile = ref<Record<string, SharedLspDiagnostic[]>>({});
+const latestUriByFile = ref<Record<string, string>>({});
 const quickFixByDiagKey = ref<Record<string, { title: string; changes: Record<string, any[]> }>>({});
 const diagScope = ref<"all" | "active">("all");
-const rightPaneView = ref<"both" | "diagnostics" | "diagram">("both");
-const hasLiveDiagram = ref(false);
-const liveDiagramMeta = ref<{ nodeCount: number; edgeCount: number } | null>(null);
-const diagramLoading = ref(false);
-const diagramContainerRef = ref<HTMLElement | null>(null);
-let diagramHandle: SandboxDiagramHandle | null = null;
-let diagramRequestToken = 0;
-const showAllStages = ref(false);
-const workerStatus = ref<LspWorkerStatus>({ state: "idle" });
+const langMenuOpen = ref(false);
+const highlightedLangIndex = ref(0);
+const langDropdownRef = ref<HTMLElement | null>(null);
+const langSearchInputRef = ref<HTMLInputElement | null>(null);
+const showSkippedStages = ref(false);
+const expandedStages = ref<Record<string, boolean>>({});
 const workerError = ref<string | null>(null);
 const verifying = ref(false);
 const verifyResult = ref<any>(null);
 const detectedHint = ref<(DetectedLanguageMatch & { targetName: string }) | null>(null);
 const faultBanner = ref<string | null>(null);
-const { isDark } = useData();
 const copiedLink = ref(false);
 const isDragActive = ref(false);
-const sandboxSectionRef = ref<HTMLElement | null>(null);
-const textareaRef = ref<HTMLTextAreaElement | null>(null);
-const useMonacoMode = ref(true);
-const liveActivated = ref(false);
-const monacoReady = ref(false);
-const monacoLoading = ref(false);
-const monacoContainerRef = ref<HTMLElement | null>(null);
-let monacoHandle: SandboxMonacoHandle | null = null;
-let hasBooted = false;
 
 const activeTab = computed(() => tabs.value.find((t) => t.id === activeTabId.value) ?? tabs.value[0]!);
-
-function escapeHtml(raw: string): string {
-  return raw.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-}
-
-const STATIC_TOKEN_RE =
-  /(\/\/.*$|#.*$|--.*$|^\s*\*.*$|\/\*[\s\S]*?\*\/)|("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')|\b(\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)\b|\b(model|package|block|connector|record|function|equation|algorithm|parameter|constant|input|output|flow|stream|discrete|extends|import|within|connect|der|abs|initial|when|then|elsewhen|else|if|for|loop|in|while|return|end|part|attribute|port|item|action|state|transition|requirement|constraint|satisfy|verify|calc|def|module|endmodule|electrical|ground|branch|subckt|ends)\b|\b(Real|Integer|Boolean|String|Voltage|Current|Temperature|Pressure|Mass|Length|Time|Velocity|Force|Torque|Frequency|Resistance|Capacitance|Inductance)\b/gm;
-
-function highlightCodeLine(line: string): string {
-  if (!line) return " ";
-  let out = "";
-  let last = 0;
-  STATIC_TOKEN_RE.lastIndex = 0;
-  let m: RegExpExecArray | null;
-  while ((m = STATIC_TOKEN_RE.exec(line)) !== null) {
-    if (m.index > last) {
-      out += escapeHtml(line.slice(last, m.index));
-    }
-    const text = escapeHtml(m[0]);
-    if (m[1]) out += `<span class="sb-tok-com">${text}</span>`;
-    else if (m[2]) out += `<span class="sb-tok-str">${text}</span>`;
-    else if (m[3]) out += `<span class="sb-tok-num">${text}</span>`;
-    else if (m[4]) out += `<span class="sb-tok-kw">${text}</span>`;
-    else if (m[5]) out += `<span class="sb-tok-ty">${text}</span>`;
-    else out += text;
-    last = STATIC_TOKEN_RE.lastIndex;
-  }
-  if (last < line.length) {
-    out += escapeHtml(line.slice(last));
-  }
-  return out || " ";
-}
-
-const staticHighlightedLines = computed(() => activeTab.value.code.split("\n").map(highlightCodeLine));
 const activeLangMeta = computed(
   () => allLanguages.value.find((l) => l.slug === activeTab.value.langSlug) ?? allLanguages.value[0]!,
 );
-const activeDiagnostics = computed(() => diagnosticsByUri.value[activeTab.value.uri] ?? []);
+const activeExampleMeta = computed(() => examplesBySlug.value.get(activeTab.value.langSlug));
+
+const projectFilesMap = computed<Record<string, string>>(() => {
+  const out: Record<string, string> = {};
+  for (const t of tabs.value) {
+    out[t.fileName] = t.code;
+  }
+  return out;
+});
+
+const activeDiagnostics = computed(() => diagnosticsByFile.value[activeTab.value.fileName] ?? []);
 const allScopedDiagnostics = computed<ScopedDiagnosticEntry[]>(() => {
   const out: ScopedDiagnosticEntry[] = [];
   for (const tab of tabs.value) {
-    for (const diag of diagnosticsByUri.value[tab.uri] ?? []) {
-      out.push({ tab, diag, key: diagnosticKey(tab.uri, diag) });
+    for (const diag of diagnosticsByFile.value[tab.fileName] ?? []) {
+      out.push({ tab, diag, key: diagnosticKey(tab.fileName, diag) });
     }
   }
   return out;
@@ -312,210 +346,153 @@ const visibleDiagnostics = computed<ScopedDiagnosticEntry[]>(() =>
     ? activeDiagnostics.value.map((diag) => ({
         tab: activeTab.value,
         diag,
-        key: diagnosticKey(activeTab.value.uri, diag),
+        key: diagnosticKey(activeTab.value.fileName, diag),
       }))
     : allScopedDiagnostics.value,
 );
 const totalDiagCount = computed(() => allScopedDiagnostics.value.length);
 
-const stageSummary = computed(() => {
+const STAGE_DISPLAY_NAMES: Record<string, string> = {
+  theory_coordination: "SMT Theory Coordination",
+  taxonomy_bundles: "Taxonomy & Bundle Closure",
+  decisions: "Decision Tables & Parameter Bounds",
+  abstract_domains: "Spatiotemporal & Difference Logic",
+  flow_algebra: "Port & Kirchhoff Flow Conservation",
+  unit_systems: "SI Physical Units & Dimensions",
+  flowpipes_barriers: "Safety Envelopes (ISO 26262)",
+  regionDecomposition: "Symbolic Region Decomposition",
+  contracts: "Assume-Guarantee Contracts",
+  stateMachines: "State Machines & Activities",
+  flowpipes: "Validated DAE Flowpipes",
+  barriers: "Sum-of-Squares Barriers",
+  trajectories: "Trajectory Requirements",
+  clearance: "3D CAD Spatial Clearance",
+  b2b: "MiL vs SiL Equivalence",
+  algorithms: "Algorithmic RTE Safety",
+  uq: "Uncertainty Quantification",
+  polyglot_digital_thread: "Cross-File Digital Thread",
+};
+
+interface NormalizedVerifyStage {
+  key: string;
+  label: string;
+  status: "passed" | "failed" | "skipped";
+  summary: string;
+  durationMs: number;
+  certified: boolean;
+  violations: Array<{ message: string; severity?: string; id?: string }>;
+}
+
+function classifyStage(st: any): "passed" | "failed" | "skipped" {
+  if (st?.passed === false) return "failed";
+  const summary = String(st?.summary ?? "");
+  if (
+    st?.skipped === true ||
+    st?.status === "skipped" ||
+    /^Not evaluated:/i.test(summary) ||
+    /\bskipped\b|\bno\s+(?:contracts?|state\s+machines?|barriers?|flowpipes?|algorithms?|clearance|decisions?|trajectories|compiled\s+dae|continuous\s+(?:dynamic|state))/i.test(
+      summary,
+    )
+  ) {
+    return "skipped";
+  }
+  return "passed";
+}
+
+function formatStageLabel(key: string, st: any): string {
+  if (STAGE_DISPLAY_NAMES[key]) return STAGE_DISPLAY_NAMES[key]!;
+  if (typeof st?.name === "string" && st.name.trim()) return st.name.trim();
+  return key
+    .replace(/[_-]+/g, " ")
+    .replace(/([a-z])([A-Z])/g, "$1 $2")
+    .replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
+const normalizedStages = computed<NormalizedVerifyStage[]>(() => {
   const stages = verifyResult.value?.stages as Record<string, any> | undefined;
-  if (!stages) return null;
+  if (!stages) return [];
+  return Object.entries(stages).map(([key, st]) => ({
+    key,
+    label: formatStageLabel(key, st),
+    status: classifyStage(st),
+    summary: String(st?.summary ?? ""),
+    durationMs: typeof st?.durationMs === "number" ? Math.max(0, Math.round(st.durationMs)) : 0,
+    certified: Boolean(st?.certified),
+    violations: Array.isArray(st?.violations) ? st.violations : [],
+  }));
+});
+
+const activeVerifyStages = computed(() => normalizedStages.value.filter((s) => s.status !== "skipped"));
+const skippedVerifyStages = computed(() => normalizedStages.value.filter((s) => s.status === "skipped"));
+
+const stageSummary = computed(() => {
+  if (normalizedStages.value.length === 0) return null;
   let passed = 0;
   let failed = 0;
   let skipped = 0;
-  for (const st of Object.values(stages)) {
-    if (st?.passed === false) failed++;
-    else if (st?.status === "skipped") skipped++;
+  let durationMs = 0;
+  for (const st of normalizedStages.value) {
+    durationMs += st.durationMs;
+    if (st.status === "failed") failed++;
+    else if (st.status === "skipped") skipped++;
     else passed++;
   }
-  return { passed, failed, skipped, total: passed + failed + skipped };
+  const reportedDur = verifyResult.value?.summary?.durationMs;
+  return {
+    passed,
+    failed,
+    skipped,
+    total: passed + failed + skipped,
+    durationMs: typeof reportedDur === "number" ? Math.round(reportedDur) : durationMs,
+  };
 });
 
-let debounceTimer: ReturnType<typeof setTimeout> | null = null;
-let diagramDebounceTimer: ReturnType<typeof setTimeout> | null = null;
+function toggleStageExpand(key: string): void {
+  expandedStages.value = {
+    ...expandedStages.value,
+    [key]: !expandedStages.value[key],
+  };
+}
+
+let stopDiagSub: (() => void) | null = null;
 let quickFixTimer: ReturnType<typeof setTimeout> | null = null;
 let codeActionRefreshToken = 0;
-let lastDiagramKey = "";
-let diagramDirty = false;
-let updatingFromMonaco = false;
 let lastQuickFixSig = "";
-let stopDiagListening: (() => void) | null = null;
-let stopStatusListening: (() => void) | null = null;
 
-async function initMonacoEditor(): Promise<void> {
-  if (monacoHandle || monacoLoading.value) return;
-  monacoLoading.value = true;
-  try {
-    await nextTick();
-    if (!monacoContainerRef.value) return;
-    const { mountSandboxMonaco } = await import("../util/sandbox-monaco.js");
-    monacoHandle = await mountSandboxMonaco({
-      container: monacoContainerRef.value,
-      initialUri: activeTab.value.uri,
-      initialCode: activeTab.value.code,
-      langSlug: activeTab.value.langSlug,
-      isDark: isDark.value,
-      onChange: (nextCode) => onCodeInput(nextCode),
-      onPaste: () => onEditorPaste(),
-    });
-    monacoReady.value = true;
-    for (const tab of tabs.value) {
-      const diags = diagnosticsByUri.value[tab.uri];
-      if (diags) monacoHandle.setDiagnostics(tab.uri, diags);
-    }
-  } catch (err: any) {
-    workerError.value = `Failed to load Monaco Editor: ${err?.message || String(err)}`;
-    useMonacoMode.value = false;
-  } finally {
-    monacoLoading.value = false;
-  }
+function matchTabByUri(uri: string): SandboxTab | undefined {
+  return tabs.value.find((t) => t.uri === uri || uri.endsWith(`/${t.fileName}`));
 }
 
-const activeExampleMeta = computed(() => examplesBySlug.value.get(activeTab.value.langSlug));
-
-async function refreshDiagramPreview(force = false): Promise<void> {
-  if (rightPaneView.value === "diagnostics") {
-    diagramDirty = true;
-    return;
-  }
-  const tab = activeTab.value;
-  const key = `${tab.uri}\0${tab.langSlug}\0${tab.code}`;
-  if (!force && key === lastDiagramKey && hasLiveDiagram.value && liveDiagramMeta.value) {
-    diagramDirty = false;
-    return;
-  }
-  const token = ++diagramRequestToken;
-  diagramLoading.value = true;
-  try {
-    const data = await getDiagramDataDocsLsp(tab.uri, tab.langSlug, tab.code);
-    if (token !== diagramRequestToken) return;
-    if (!hasDiagramElements(data)) {
-      hasLiveDiagram.value = false;
-      liveDiagramMeta.value = null;
-      lastDiagramKey = key;
-      diagramDirty = false;
-      return;
-    }
-    hasLiveDiagram.value = true;
-    await nextTick();
-    if (token !== diagramRequestToken) return;
-    const container = diagramContainerRef.value;
-    if (!container || !container.isConnected) {
-      diagramDirty = true;
-      return;
-    }
-    if (diagramHandle && diagramHandle.container !== container) {
-      diagramHandle.dispose();
-      diagramHandle = null;
-    }
-    if (!diagramHandle) {
-      const { mountSandboxDiagram } = await import("../util/sandbox-diagram.js");
-      if (token !== diagramRequestToken || !diagramContainerRef.value || diagramContainerRef.value !== container) return;
-      diagramHandle = await mountSandboxDiagram(container, isDark.value);
-    }
-    liveDiagramMeta.value = diagramHandle.render(data, isDark.value, tab.langSlug);
-    lastDiagramKey = key;
-    diagramDirty = false;
-  } catch (err: any) {
-    if (token === diagramRequestToken && err?.message !== "SUPERSEDED") {
-      hasLiveDiagram.value = false;
-      liveDiagramMeta.value = null;
-    }
-  } finally {
-    if (token === diagramRequestToken) {
-      diagramLoading.value = false;
-    }
-  }
-}
-
-function scheduleDiagramRefresh(delayMs = 220): void {
-  if (rightPaneView.value === "diagnostics") {
-    diagramDirty = true;
-    return;
-  }
-  if (diagramDebounceTimer) clearTimeout(diagramDebounceTimer);
-  diagramDebounceTimer = setTimeout(() => {
-    diagramDebounceTimer = null;
-    void refreshDiagramPreview();
-  }, delayMs);
-}
-
-watch(
-  () => [activeTab.value.id, activeTab.value.uri, activeTab.value.langSlug] as const,
-  ([, nextUri, nextSlug]) => {
-    lastDiagramKey = "";
-    diagramDirty = true;
-    liveDiagramMeta.value = null;
-    if (hasBooted) {
-      void refreshDiagramPreview(true);
-    }
-    if (!monacoHandle) return;
-    monacoHandle.switchTab(nextUri, activeTab.value.code, nextSlug);
-    const diags = diagnosticsByUri.value[nextUri];
-    if (diags) monacoHandle.setDiagnostics(nextUri, diags);
-    if (workerStatus.value.state === "ready") {
-      monacoHandle.refreshSemanticTokens();
-    }
-  },
-);
-
-watch(
-  () => activeTab.value.code,
-  (nextCode) => {
-    if (updatingFromMonaco || !monacoHandle) return;
-    monacoHandle.setValue(nextCode);
-  },
-);
-
-watch(isDark, (dark) => {
-  monacoHandle?.setTheme(dark);
-  diagramHandle?.setTheme(dark);
-});
-
-watch(rightPaneView, async (nextView) => {
-  await nextTick();
-  if (nextView !== "diagnostics") {
-    if (hasBooted && (diagramDirty || !liveDiagramMeta.value)) {
-      void refreshDiagramPreview(true);
-    } else {
-      diagramHandle?.resize();
-    }
-  }
-});
-
-function scheduleQuickFixesForUri(uri: string, diags: LspDiagnostic[]): void {
-  const sig = `${uri}|${diags.map((d) => diagnosticKey(uri, d)).join("|")}`;
+function scheduleQuickFixes(fileName: string, uri: string, diags: SharedLspDiagnostic[]): void {
+  const sig = `${fileName}|${diags.map((d) => diagnosticKey(fileName, d)).join("|")}`;
   if (sig === lastQuickFixSig) return;
   lastQuickFixSig = sig;
   if (quickFixTimer) clearTimeout(quickFixTimer);
-  if (diags.length === 0) {
-    void refreshQuickFixesForUri(uri, diags);
-    return;
-  }
   quickFixTimer = setTimeout(() => {
     quickFixTimer = null;
-    void refreshQuickFixesForUri(uri, diags);
+    void refreshQuickFixes(fileName, uri, diags);
   }, 120);
 }
 
-async function refreshQuickFixesForUri(uri: string, diags: LspDiagnostic[]): Promise<void> {
+async function refreshQuickFixes(fileName: string, uri: string, diags: SharedLspDiagnostic[]): Promise<void> {
+  if (!inBrowser) return;
   const token = ++codeActionRefreshToken;
   const nextFixes: Record<string, { title: string; changes: Record<string, any[]> }> = {};
-  const uriPrefix = `${uri}:`;
+  const prefix = `${fileName}:`;
   for (const [k, v] of Object.entries(quickFixByDiagKey.value)) {
-    if (!k.startsWith(uriPrefix)) nextFixes[k] = v;
+    if (!k.startsWith(prefix)) nextFixes[k] = v;
   }
   if (diags.length === 0) {
     quickFixByDiagKey.value = nextFixes;
     return;
   }
+  const mod = await loadDocsEditorModule();
   for (const d of diags.slice(0, 4)) {
-    const actions = await getCodeActionsDocsLsp(uri, d.range, [d]).catch(() => []);
+    const actions = await mod.getCodeActionsSharedLsp(uri, d.range, [d]).catch(() => []);
     if (token !== codeActionRefreshToken) return;
     const fix = actions.find((a) => a?.edit?.changes);
     if (fix?.edit?.changes) {
-      nextFixes[diagnosticKey(uri, d)] = {
+      nextFixes[diagnosticKey(fileName, d)] = {
         title: String(fix.title || "Apply QuickFix"),
         changes: fix.edit.changes,
       };
@@ -524,89 +501,133 @@ async function refreshQuickFixesForUri(uri: string, diags: LspDiagnostic[]): Pro
   quickFixByDiagKey.value = nextFixes;
 }
 
-function activateLiveSandbox(options?: { skipInitialSync?: boolean; loadExamples?: boolean }): void {
-  liveActivated.value = true;
-  if (options?.loadExamples) {
-    void ensureLanguageExamplesLoaded();
-  }
-  if (useMonacoMode.value) {
-    void initMonacoEditor();
-  }
-  if (!hasBooted) {
-    hasBooted = true;
-    if (!options?.skipInitialSync) {
-      void syncTabsAndLint();
+async function attachSharedDiagnostics(): Promise<void> {
+  if (!inBrowser || stopDiagSub) return;
+  const mod = await loadDocsEditorModule();
+  stopDiagSub = mod.onSharedLspDiagnostics((uri, diags) => {
+    const tab = matchTabByUri(uri);
+    if (!tab) return;
+    latestUriByFile.value = { ...latestUriByFile.value, [tab.fileName]: uri };
+    diagnosticsByFile.value = { ...diagnosticsByFile.value, [tab.fileName]: diags };
+    if (tab.fileName === activeTab.value.fileName) {
+      scheduleQuickFixes(tab.fileName, uri, diags);
     }
+  });
+}
+
+function onWorkbenchMounted(): void {
+  editorMounted.value = true;
+  void attachSharedDiagnostics();
+}
+
+function handleCodeChange(nextCode: string): void {
+  if (activeTab.value.code === nextCode) return;
+  activeTab.value.code = nextCode;
+  faultBanner.value = null;
+  const match = detectPolyglotLanguage(nextCode, activeTab.value.fileName);
+  if (match && match.slug !== activeTab.value.langSlug && nextCode.trim().length > 24) {
+    const meta = allLanguages.value.find((l) => l.slug === match.slug);
+    if (meta && match.confidence >= 0.85) {
+      detectedHint.value = { ...match, targetName: meta.name };
+    }
+  } else {
+    detectedHint.value = null;
   }
 }
 
-function setRightPaneView(view: "both" | "diagnostics" | "diagram"): void {
-  rightPaneView.value = view;
-  if (view === "diagram" && !hasBooted) {
-    activateLiveSandbox();
+function handleUpdateProjectFile(fileName: string, nextContent: string): void {
+  const tab = tabs.value.find((t) => t.fileName === fileName);
+  if (tab && tab.code !== nextContent) {
+    tab.code = nextContent;
   }
 }
+
+function handleSelectProjectFile(fileName: string): void {
+  const tab = tabs.value.find((t) => t.fileName === fileName);
+  if (tab && tab.id !== activeTabId.value) {
+    activeTabId.value = tab.id;
+  }
+}
+
+function handleDialectChange(nextDialect: string): void {
+  const meta = allLanguages.value.find((l) => l.slug === nextDialect);
+  if (meta && activeTab.value.langSlug !== meta.slug) {
+    activeTab.value.langSlug = meta.slug;
+  }
+}
+
+const flatFilteredLanguages = computed(() => groupedFilteredLanguages.value.flatMap((g) => g.items));
+
+function toggleLangMenu(): void {
+  if (langMenuOpen.value) {
+    closeLangMenu();
+  } else {
+    void openLangMenu();
+  }
+}
+
+async function openLangMenu(): Promise<void> {
+  langMenuOpen.value = true;
+  void ensureLanguageExamplesLoaded();
+  const idx = flatFilteredLanguages.value.findIndex((l) => l.slug === activeTab.value.langSlug);
+  highlightedLangIndex.value = idx >= 0 ? idx : 0;
+  await nextTick();
+  langSearchInputRef.value?.focus();
+}
+
+function closeLangMenu(): void {
+  langMenuOpen.value = false;
+  langFilter.value = "";
+}
+
+async function selectLanguageFromMenu(slug: string): Promise<void> {
+  closeLangMenu();
+  await onLanguageChange(slug);
+}
+
+function onLangSearchKeydown(ev: KeyboardEvent): void {
+  const list = flatFilteredLanguages.value;
+  if (ev.key === "Escape") {
+    ev.preventDefault();
+    closeLangMenu();
+    return;
+  }
+  if (list.length === 0) return;
+  if (ev.key === "ArrowDown") {
+    ev.preventDefault();
+    highlightedLangIndex.value = (highlightedLangIndex.value + 1) % list.length;
+  } else if (ev.key === "ArrowUp") {
+    ev.preventDefault();
+    highlightedLangIndex.value = (highlightedLangIndex.value - 1 + list.length) % list.length;
+  } else if (ev.key === "Enter") {
+    ev.preventDefault();
+    const pick = list[Math.max(0, Math.min(highlightedLangIndex.value, list.length - 1))];
+    if (pick) void selectLanguageFromMenu(pick.slug);
+  }
+}
+
+function onDocumentPointerDown(ev: MouseEvent): void {
+  if (!langMenuOpen.value) return;
+  const target = ev.target as Node | null;
+  if (langDropdownRef.value && target && !langDropdownRef.value.contains(target)) {
+    closeLangMenu();
+  }
+}
+
+watch(langFilter, () => {
+  highlightedLangIndex.value = 0;
+});
 
 onMounted(() => {
-  stopDiagListening = onLspDiagnostics((uri, diags) => {
-    diagnosticsByUri.value = {
-      ...diagnosticsByUri.value,
-      [uri]: diags,
-    };
-    monacoHandle?.setDiagnostics(uri, diags);
-    if (uri === activeTab.value.uri) {
-      scheduleQuickFixesForUri(uri, diags);
-    }
-  });
-  stopStatusListening = onLspStatus((status) => {
-    workerStatus.value = status;
-    if (status.state === "ready") {
-      monacoHandle?.refreshSemanticTokens();
-    }
-  });
+  document.addEventListener("mousedown", onDocumentPointerDown);
 });
 
 onBeforeUnmount(() => {
-  if (debounceTimer) clearTimeout(debounceTimer);
-  if (diagramDebounceTimer) clearTimeout(diagramDebounceTimer);
+  document.removeEventListener("mousedown", onDocumentPointerDown);
   if (quickFixTimer) clearTimeout(quickFixTimer);
-  stopDiagListening?.();
-  stopStatusListening?.();
-  monacoHandle?.dispose();
-  monacoHandle = null;
-  monacoReady.value = false;
-  diagramHandle?.dispose();
-  diagramHandle = null;
+  stopDiagSub?.();
+  stopDiagSub = null;
 });
-
-async function syncTabsAndLint(): Promise<void> {
-  workerError.value = null;
-  try {
-    let anyChanged = false;
-    for (const tab of tabs.value) {
-      const changed = await syncDocsLspBuffer(tab.uri, tab.langSlug, tab.code);
-      if (changed) anyChanged = true;
-    }
-    if (anyChanged) {
-      monacoHandle?.refreshSemanticTokens();
-    }
-    void refreshDiagramPreview();
-  } catch (err: any) {
-    workerError.value = err?.message || String(err);
-  }
-}
-
-function scheduleEditSync(): void {
-  if (debounceTimer) clearTimeout(debounceTimer);
-  debounceTimer = setTimeout(() => {
-    debounceTimer = null;
-    const tab = activeTab.value;
-    void syncDocsLspBuffer(tab.uri, tab.langSlug, tab.code).catch((err: any) => {
-      workerError.value = err?.message || String(err);
-    });
-  }, 60);
-  scheduleDiagramRefresh(220);
-}
 
 async function switchTabLanguage(tab: SandboxTab, newSlug: string, keepExistingCode: boolean): Promise<void> {
   const meta = allLanguages.value.find((l) => l.slug === newSlug);
@@ -614,65 +635,35 @@ async function switchTabLanguage(tab: SandboxTab, newSlug: string, keepExistingC
   if (!keepExistingCode) {
     await ensureLanguageExamplesLoaded();
   }
-  const oldUri = tab.uri;
   const ex = examplesBySlug.value.get(meta.slug);
   const ext = makePrimaryExt(meta.ext);
   const tabIdx = Math.max(0, tabs.value.indexOf(tab)) + 1;
   tab.langSlug = meta.slug;
   if (!keepExistingCode) {
     tab.fileName = ex?.filename || `model_${tabIdx}${ext}`;
-    tab.code = ex?.code || `// Paste ${meta.name} (${ext}) model here\n`;
+    tab.code = ex?.code || "";
   } else {
     const stem = tab.fileName.includes(".") ? tab.fileName.slice(0, tab.fileName.lastIndexOf(".")) : tab.fileName;
     tab.fileName = `${stem}${ext}`;
   }
-  tab.uri = `file:///sandbox/${tabIdx}_${tab.fileName}`;
-  if (oldUri !== tab.uri) {
-    monacoHandle?.removeModel(oldUri);
-    if (hasBooted) {
-      await closeDocsLspBuffer(oldUri);
-    }
-    const next = { ...diagnosticsByUri.value };
-    delete next[oldUri];
-    diagnosticsByUri.value = next;
-  }
+  tab.uri = `file:///sandbox/${tab.fileName}`;
+  diagnosticsByFile.value = {};
   verifyResult.value = null;
+  expandedStages.value = {};
+  showSkippedStages.value = false;
   detectedHint.value = null;
   faultBanner.value = null;
+  editorKey.value++;
 }
 
 async function onLanguageChange(newSlug: string): Promise<void> {
-  activateLiveSandbox({ skipInitialSync: true, loadExamples: true });
+  eagerEditor.value = true;
   await switchTabLanguage(activeTab.value, newSlug, false);
-  await syncTabsAndLint();
-}
-
-function onCodeInput(val: string): void {
-  updatingFromMonaco = true;
-  activeTab.value.code = val;
-  updatingFromMonaco = false;
-  faultBanner.value = null;
-  scheduleEditSync();
-}
-
-function onEditorPaste(): void {
-  setTimeout(() => {
-    const code = activeTab.value.code;
-    const match = detectPolyglotLanguage(code, activeTab.value.fileName);
-    if (match && match.slug !== activeTab.value.langSlug) {
-      const meta = allLanguages.value.find((l) => l.slug === match.slug);
-      if (meta) {
-        detectedHint.value = { ...match, targetName: meta.name };
-      }
-    } else {
-      detectedHint.value = null;
-    }
-  }, 20);
 }
 
 async function acceptDetectedLanguage(): Promise<void> {
   if (!detectedHint.value) return;
-  activateLiveSandbox({ skipInitialSync: true });
+  eagerEditor.value = true;
   await switchTabLanguage(activeTab.value, detectedHint.value.slug, true);
   await runVerifyAll();
 }
@@ -682,7 +673,7 @@ async function onDropFiles(ev: DragEvent): Promise<void> {
   const dropped = Array.from(ev.dataTransfer?.files ?? []);
   if (dropped.length === 0) return;
 
-  activateLiveSandbox({ skipInitialSync: true });
+  eagerEditor.value = true;
   const newTabs: SandboxTab[] = [];
   let idx = tabs.value.length + 1;
   for (const file of dropped.slice(0, 8)) {
@@ -695,19 +686,19 @@ async function onDropFiles(ev: DragEvent): Promise<void> {
   if (newTabs.length > 0) {
     tabs.value.push(...newTabs);
     activeTabId.value = newTabs[0]!.id;
+    editorKey.value++;
     await runVerifyAll();
   }
 }
 
 async function addCrossFileTab(): Promise<void> {
-  activateLiveSandbox({ skipInitialSync: true, loadExamples: true });
+  eagerEditor.value = true;
   await ensureLanguageExamplesLoaded();
   const idx = tabs.value.length + 1;
   const nextSlug = tabs.value.some((t) => t.langSlug === "spice") ? "sysml2" : "spice";
   const tab = createTabForLang(nextSlug, idx);
   tabs.value.push(tab);
   activeTabId.value = tab.id;
-  void syncTabsAndLint();
 }
 
 async function removeTab(tabId: string): Promise<void> {
@@ -716,13 +707,9 @@ async function removeTab(tabId: string): Promise<void> {
   if (idx < 0) return;
   const [removed] = tabs.value.splice(idx, 1);
   if (removed) {
-    monacoHandle?.removeModel(removed.uri);
-    if (hasBooted) {
-      await closeDocsLspBuffer(removed.uri);
-    }
-    const next = { ...diagnosticsByUri.value };
-    delete next[removed.uri];
-    diagnosticsByUri.value = next;
+    const next = { ...diagnosticsByFile.value };
+    delete next[removed.fileName];
+    diagnosticsByFile.value = next;
   }
   if (activeTabId.value === tabId) {
     activeTabId.value = tabs.value[Math.max(0, idx - 1)]!.id;
@@ -731,18 +718,7 @@ async function removeTab(tabId: string): Promise<void> {
 }
 
 async function loadPolyglotTwinPreset(): Promise<void> {
-  const wasBooted = hasBooted;
-  activateLiveSandbox({ skipInitialSync: true });
-  for (const t of tabs.value) {
-    monacoHandle?.removeModel(t.uri);
-    if (wasBooted) {
-      await closeDocsLspBuffer(t.uri);
-    }
-  }
-  diagnosticsByUri.value = {};
-  verifyResult.value = null;
-  detectedHint.value = null;
-  faultBanner.value = null;
+  eagerEditor.value = true;
   const sysmlTab: SandboxTab = {
     id: `tab-sysml-${Date.now()}`,
     uri: "file:///sandbox/PowerSupply.sysml",
@@ -768,26 +744,45 @@ V1 in 0 5
 R1 in out 1k
 R2 out 0 1k`,
   };
+
+  diagnosticsByFile.value = {};
+  verifyResult.value = null;
+  expandedStages.value = {};
+  showSkippedStages.value = false;
+  detectedHint.value = null;
+  faultBanner.value = null;
   tabs.value = [sysmlTab, spiceTab];
   activeTabId.value = spiceTab.id;
+  editorKey.value++;
+  await nextTick();
   await runVerifyAll();
 }
 
 async function onInjectFault(): Promise<void> {
-  activateLiveSandbox({ skipInitialSync: true });
+  eagerEditor.value = true;
   const res = injectRealisticFault(activeTab.value.langSlug, activeTab.value.code);
   activeTab.value.code = res.code;
   faultBanner.value = res.label;
+  await nextTick();
   await runVerifyAll();
 }
 
 async function runVerifyAll(): Promise<void> {
-  activateLiveSandbox({ skipInitialSync: true });
+  if (!inBrowser) return;
+  eagerEditor.value = true;
   verifying.value = true;
   workerError.value = null;
   try {
-    await syncTabsAndLint();
-    verifyResult.value = await verifyAllDocsLsp(activeTab.value.uri);
+    await attachSharedDiagnostics();
+    const mod = await loadDocsEditorModule();
+    const rawBase = ((import.meta as unknown as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? "/").replace(/\/$/, "");
+    const { report, uriByFileName } = await mod.verifyAllSharedLsp(
+      tabs.value.map((t) => ({ fileName: t.fileName, langSlug: t.langSlug, code: t.code })),
+      activeTab.value.fileName,
+      `${rawBase}/lsp`,
+    );
+    latestUriByFile.value = { ...latestUriByFile.value, ...uriByFileName };
+    verifyResult.value = report;
   } catch (err: any) {
     if (err?.message !== "SUPERSEDED") {
       workerError.value = err?.message || String(err);
@@ -799,7 +794,7 @@ async function runVerifyAll(): Promise<void> {
 
 function applyLspWorkspaceChanges(changes: Record<string, any[]>): void {
   for (const [uri, textEdits] of Object.entries(changes)) {
-    const targetTab = tabs.value.find((t) => t.uri === uri);
+    const targetTab = matchTabByUri(uri);
     if (!targetTab || !Array.isArray(textEdits)) continue;
     let nextCode = targetTab.code;
     const resolved = textEdits
@@ -819,6 +814,7 @@ function applyLspWorkspaceChanges(changes: Record<string, any[]>): void {
 async function applyDiagnosticQuickFix(changes: Record<string, any[]>): Promise<void> {
   applyLspWorkspaceChanges(changes);
   quickFixByDiagKey.value = {};
+  await nextTick();
   await runVerifyAll();
 }
 
@@ -828,10 +824,11 @@ async function applySuggestedQuickFix(): Promise<void> {
     Array.isArray(thread?.suggestedEdits) ? thread.suggestedEdits : [];
 
   if (edits.length > 0) {
-    // Group and sort descending by startOffset per tab so multiple edits in one file never shift offsets
     const grouped = new Map<SandboxTab, typeof edits>();
     for (const se of edits) {
-      const targetTab = tabs.value.find((t) => t.uri === se.uri || t.fileName === se.fileName);
+      const targetTab = tabs.value.find(
+        (t) => t.uri === se.uri || t.fileName === se.fileName || (se.uri && se.uri.endsWith(`/${t.fileName}`)),
+      );
       if (targetTab && se.startOffset !== undefined && se.endOffset !== undefined) {
         const list = grouped.get(targetTab) ?? [];
         list.push(se);
@@ -846,16 +843,20 @@ async function applySuggestedQuickFix(): Promise<void> {
       }
       targetTab.code = nextCode;
     }
+    await nextTick();
     await runVerifyAll();
     return;
   }
 
   const diags = activeDiagnostics.value;
-  if (diags.length > 0) {
-    const actions = await getCodeActionsDocsLsp(activeTab.value.uri, diags[0]!.range, diags);
+  if (diags.length > 0 && inBrowser) {
+    const mod = await loadDocsEditorModule();
+    const targetUri = latestUriByFile.value[activeTab.value.fileName] ?? activeTab.value.uri;
+    const actions = await mod.getCodeActionsSharedLsp(targetUri, diags[0]!.range, diags);
     const fix = actions.find((a) => a?.edit?.changes);
     if (fix?.edit?.changes) {
       applyLspWorkspaceChanges(fix.edit.changes);
+      await nextTick();
       await runVerifyAll();
     }
   }
@@ -864,39 +865,18 @@ async function applySuggestedQuickFix(): Promise<void> {
 async function revealDiagnosticLocation(entry: ScopedDiagnosticEntry): Promise<void> {
   if (activeTabId.value !== entry.tab.id) {
     activeTabId.value = entry.tab.id;
-    await nextTick();
   }
-  if (useMonacoMode.value && monacoHandle) {
-    monacoHandle.revealRange(
-      entry.diag.range.start.line,
-      entry.diag.range.start.character,
-      entry.diag.range.end.line,
-      entry.diag.range.end.character,
-    );
-    return;
-  }
-  const el = textareaRef.value;
-  if (!el) return;
-  const code = entry.tab.code;
-  let startOff = posToOffset(code, entry.diag.range.start);
-  let endOff = posToOffset(code, entry.diag.range.end);
-  if (endOff <= startOff) endOff = Math.min(code.length, startOff + 1);
-
-  el.focus();
-  el.setSelectionRange(startOff, endOff);
-  const lineHeight = 19.5;
-  el.scrollTop = Math.max(0, entry.diag.range.start.line * lineHeight - el.clientHeight / 3);
 }
 
-async function openInAnsatzWithState(): Promise<void> {
+async function openInEditorWithState(): Promise<void> {
   const activeIdx = Math.max(0, tabs.value.findIndex((t) => t.id === activeTab.value.id));
-  const url = await buildAnsatzHandoffUrl(ansatzOrigin.value, tabs.value, activeIdx);
+  const url = await buildEditorHandoffUrl(ansatzOrigin.value, tabs.value, activeIdx);
   window.open(url, "_blank", "noopener,noreferrer");
 }
 
-async function copyAnsatzLink(): Promise<void> {
+async function copyEditorLink(): Promise<void> {
   const activeIdx = Math.max(0, tabs.value.findIndex((t) => t.id === activeTab.value.id));
-  const url = await buildAnsatzHandoffUrl(ansatzOrigin.value, tabs.value, activeIdx);
+  const url = await buildEditorHandoffUrl(ansatzOrigin.value, tabs.value, activeIdx);
   try {
     await navigator.clipboard?.writeText(url);
     copiedLink.value = true;
@@ -904,7 +884,7 @@ async function copyAnsatzLink(): Promise<void> {
       copiedLink.value = false;
     }, 2000);
   } catch {
-    // Clipboard unavailable in insecure context
+    // Clipboard unavailable
   }
 }
 
@@ -918,7 +898,6 @@ function severityLabel(sev?: number): string {
 <template>
   <section
     id="polyglot-sandbox"
-    ref="sandboxSectionRef"
     class="sandbox-section"
     :class="{ 'sandbox-section--hero': props.hero }"
     aria-label="In-browser polyglot verification playground"
@@ -928,9 +907,7 @@ function severityLabel(sev?: number): string {
         <div v-if="props.hero" class="sandbox-hero-lead">
           <span class="sandbox-hero-pill">
             <span class="sandbox-hero-dot" aria-hidden="true" />
-            <span>Live In-Browser WASM Verifier</span>
-            <span class="sandbox-hero-sep" aria-hidden="true">·</span>
-            <span>{{ allLanguages.length }} Formats</span>
+            <span>In-Browser WASM Verifier</span>
             <span class="sandbox-hero-sep" aria-hidden="true">·</span>
             <span>100% Local</span>
           </span>
@@ -946,14 +923,14 @@ function severityLabel(sev?: number): string {
         <div class="sandbox-header-actions">
           <button type="button" class="sb-btn sb-btn-ghost" @click="loadPolyglotTwinPreset">
             <MsIcon name="workflow" :size="14" />
-            <span>Load SysML + SPICE Twin Demo</span>
+            <span>SysML + SPICE Twin</span>
           </button>
-          <button type="button" class="sb-btn sb-btn-ghost" @click="copyAnsatzLink">
+          <button type="button" class="sb-btn sb-btn-ghost" @click="copyEditorLink">
             <MsIcon name="copy" :size="14" />
-            <span>{{ copiedLink ? "Copied Link!" : "Copy Share Link" }}</span>
+            <span>{{ copiedLink ? "Copied!" : "Share" }}</span>
           </button>
-          <button type="button" class="sb-btn sb-btn-outline" @click="openInAnsatzWithState">
-            <span>Open in Ansatz</span>
+          <button v-if="!props.hero" type="button" class="sb-btn sb-btn-outline" @click="openInEditorWithState">
+            <span>Open in Editor</span>
             <MsIcon name="arrow-up-right" :size="14" />
           </button>
         </div>
@@ -966,7 +943,16 @@ function severityLabel(sev?: number): string {
         @dragleave.prevent="isDragActive = false"
         @drop.prevent="onDropFiles"
       >
-        <!-- Toolbar -->
+        <div
+          class="sb-top-progress"
+          :class="{ 'is-active': verifying }"
+          role="progressbar"
+          :aria-label="verifying ? 'Running formal verification…' : 'WASM LSP Status'"
+          :aria-hidden="!verifying"
+        >
+          <div class="sb-top-progress-bar" />
+        </div>
+
         <div class="sb-toolbar">
           <div class="sb-tabs">
             <button
@@ -979,10 +965,10 @@ function severityLabel(sev?: number): string {
             >
               <span class="sb-tab-name">{{ tab.fileName }}</span>
               <span
-                v-if="(diagnosticsByUri[tab.uri]?.length ?? 0) > 0"
+                v-if="(diagnosticsByFile[tab.fileName]?.length ?? 0) > 0"
                 class="sb-tab-badge"
               >
-                {{ diagnosticsByUri[tab.uri]!.length }}
+                {{ diagnosticsByFile[tab.fileName]!.length }}
               </span>
               <span
                 v-if="tabs.length > 1"
@@ -993,45 +979,79 @@ function severityLabel(sev?: number): string {
               >×</span>
             </button>
             <button type="button" class="sb-tab sb-tab-add" @click="addCrossFileTab">
-              + Add Cross-File Tab
+              + Add File
             </button>
           </div>
 
           <div class="sb-controls">
-            <div class="sb-lang-picker">
-              <input
-                v-model="langFilter"
-                type="search"
-                :placeholder="`Filter ${allLanguages.length} languages…`"
-                aria-label="Filter languages"
-                class="sb-filter-input"
-                @focus="ensureLanguageExamplesLoaded()"
-              />
-              <select
-                :value="activeTab.langSlug"
+            <div ref="langDropdownRef" class="sb-primer-dropdown">
+              <button
+                type="button"
+                class="sb-primer-trigger"
+                aria-haspopup="listbox"
+                :aria-expanded="langMenuOpen"
                 aria-label="Select engineering language"
-                class="sb-select"
-                @focus="ensureLanguageExamplesLoaded()"
-                @change="onLanguageChange(($event.target as HTMLSelectElement).value)"
+                @click="toggleLangMenu"
               >
-                <optgroup v-for="grp in groupedFilteredLanguages" :key="grp.group" :label="grp.title">
-                  <option v-for="lang in grp.items" :key="lang.slug" :value="lang.slug">
-                    {{ lang.name }} ({{ lang.ext.split(",")[0] }}) — {{ lang.tier }}
-                  </option>
-                </optgroup>
-              </select>
+                <span class="sb-primer-trigger-label">{{ activeLangMeta.name }}</span>
+                <span class="sb-primer-trigger-ext">{{ makePrimaryExt(activeLangMeta.ext) }}</span>
+                <MsIcon name="chevronDown" :size="14" class="sb-primer-caret" />
+              </button>
+
+              <div v-if="langMenuOpen" class="sb-primer-popover" role="dialog" aria-label="Select language">
+                <div class="sb-primer-search-wrap">
+                  <MsIcon name="search" :size="14" class="sb-primer-search-icon" />
+                  <input
+                    ref="langSearchInputRef"
+                    v-model="langFilter"
+                    type="search"
+                    class="sb-primer-search"
+                    :placeholder="`Search ${allLanguages.length} formats…`"
+                    aria-label="Filter languages"
+                    @keydown="onLangSearchKeydown"
+                  />
+                </div>
+                <div class="sb-primer-list" role="listbox" aria-label="Engineering languages">
+                  <div v-if="groupedFilteredLanguages.length === 0" class="sb-primer-empty">
+                    No matching language found.
+                  </div>
+                  <div v-for="grp in groupedFilteredLanguages" :key="grp.group" class="sb-primer-group">
+                    <div class="sb-primer-group-title">{{ grp.title }}</div>
+                    <button
+                      v-for="lang in grp.items"
+                      :key="lang.slug"
+                      type="button"
+                      role="option"
+                      class="sb-primer-option"
+                      :class="{
+                        'is-selected': lang.slug === activeTab.langSlug,
+                        'is-highlighted': flatFilteredLanguages[highlightedLangIndex]?.slug === lang.slug,
+                      }"
+                      :aria-selected="lang.slug === activeTab.langSlug"
+                      @click="selectLanguageFromMenu(lang.slug)"
+                    >
+                      <span class="sb-primer-check">
+                        <MsIcon v-if="lang.slug === activeTab.langSlug" name="check" :size="13" />
+                      </span>
+                      <span class="sb-primer-opt-name">{{ lang.name }}</span>
+                      <span class="sb-primer-opt-ext">{{ makePrimaryExt(lang.ext) }}</span>
+                      <span class="sb-primer-opt-tier" :class="`tier-${lang.tier}`">{{ lang.tier }}</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
             </div>
+
             <button type="button" class="sb-btn sb-btn-ghost" title="Inject a syntax or digital-thread fault" @click="onInjectFault">
               <span>Inject Fault</span>
             </button>
             <button type="button" class="sb-btn sb-btn-primary" :disabled="verifying" @click="runVerifyAll">
               <MsIcon name="shield" :size="14" />
-              <span>{{ verifying ? "Verifying…" : "Lint & Verify All" }}</span>
+              <span>{{ verifying ? "Verifying…" : "Verify" }}</span>
             </button>
           </div>
         </div>
 
-        <!-- Paste Auto-Detect or Fault Banner -->
         <div v-if="detectedHint" class="sb-hint-bar">
           <span>
             Detected <strong>{{ detectedHint.targetName }}</strong> ({{ detectedHint.reason }}).
@@ -1044,96 +1064,34 @@ function severityLabel(sev?: number): string {
           <span>{{ faultBanner }}</span>
         </div>
 
-        <!-- Split Editor + Verification Output -->
         <div class="sb-body">
           <div class="sb-editor-pane">
-            <div class="sb-pane-meta">
-              <span class="sb-meta-title">{{ activeLangMeta.name }} · {{ activeLangMeta.role }}</span>
-              <div class="sb-pane-meta-right">
-                <span>{{ activeLangMeta.ruleCount ?? 0 }} lint rules</span>
-                <span class="sb-worker-pill" :class="`state-${workerStatus.state}`">
-                  <span class="sb-worker-dot" />
-                  {{ workerStatus.state === "idle" && !liveActivated ? "on-demand" : workerStatus.state }}
-                </span>
-              </div>
-            </div>
-            <div v-if="useMonacoMode" class="sb-editor-stage">
-              <div
-                v-if="liveActivated"
-                ref="monacoContainerRef"
-                class="sb-monaco-host"
-                :class="{ 'is-ready': monacoReady }"
-                aria-label="Monaco polyglot editor"
-              />
-              <div
-                v-if="!monacoReady"
-                class="sb-static-editor"
-                role="button"
-                tabindex="0"
-                aria-label="Click to edit model in live Monaco editor with WASM LSP"
-                @click="activateLiveSandbox()"
-                @keydown.enter.prevent="activateLiveSandbox()"
-                @keydown.space.prevent="activateLiveSandbox()"
-              >
-                <div class="sb-static-lines">
-                  <div v-for="(lineHtml, idx) in staticHighlightedLines" :key="idx" class="sb-static-line">
-                    <span class="sb-static-ln" aria-hidden="true">{{ idx + 1 }}</span>
-                    <span class="sb-static-code" v-html="lineHtml" />
-                  </div>
-                </div>
-                <span class="sb-static-badge">
-                  {{ monacoLoading ? "Starting Monaco + WASM LSP…" : "Click to edit live · Drop any file" }}
-                </span>
-              </div>
-            </div>
-            <textarea
-              v-else
-              ref="textareaRef"
-              :value="activeTab.code"
-              class="sb-textarea"
-              spellcheck="false"
-              aria-label="Polyglot model source code"
-              @input="onCodeInput(($event.target as HTMLTextAreaElement).value)"
-              @paste="onEditorPaste"
+            <UnifiedModelScriptBlock
+              :code="activeTab.code"
+              :dialect="activeTab.langSlug"
+              :filename="activeTab.fileName"
+              :active-file-name="activeTab.fileName"
+              :project-files="projectFilesMap"
+              :highlighted-lines="activeExampleMeta?.highlightedLines"
+              :editor-key="`sandbox-${editorKey}`"
+              :eager="eagerEditor"
+              :show-header="false"
+              height="520px"
+              initial-view="split"
+              card-class="sb-embedded-workbench"
+              @update:code="handleCodeChange"
+              @update:project-file="handleUpdateProjectFile"
+              @select:project-file="handleSelectProjectFile"
+              @update:dialect="handleDialectChange"
+              @editor-mounted="onWorkbenchMounted"
             />
           </div>
 
           <div class="sb-results-pane">
             <div class="sb-pane-meta">
               <div class="sb-results-heading">
-                <div class="sb-scope-toggle" role="tablist" aria-label="Results pane view">
-                  <button
-                    type="button"
-                    role="tab"
-                    class="sb-scope-btn"
-                    :class="{ active: rightPaneView === 'both' }"
-                    :aria-selected="rightPaneView === 'both'"
-                    @click="setRightPaneView('both')"
-                  >
-                    Both
-                  </button>
-                  <button
-                    type="button"
-                    role="tab"
-                    class="sb-scope-btn"
-                    :class="{ active: rightPaneView === 'diagnostics' }"
-                    :aria-selected="rightPaneView === 'diagnostics'"
-                    @click="setRightPaneView('diagnostics')"
-                  >
-                    Diagnostics ({{ totalDiagCount }})
-                  </button>
-                  <button
-                    type="button"
-                    role="tab"
-                    class="sb-scope-btn"
-                    :class="{ active: rightPaneView === 'diagram' }"
-                    :aria-selected="rightPaneView === 'diagram'"
-                    @click="setRightPaneView('diagram')"
-                  >
-                    Diagram
-                  </button>
-                </div>
-                <div v-if="tabs.length > 1 && rightPaneView !== 'diagram'" class="sb-scope-toggle" role="group" aria-label="Diagnostic file scope">
+                <span class="sb-results-title">Diagnostics ({{ totalDiagCount }})</span>
+                <div v-if="tabs.length > 1" class="sb-scope-toggle" role="group" aria-label="Diagnostic file scope">
                   <button
                     type="button"
                     class="sb-scope-btn"
@@ -1159,148 +1117,160 @@ function severityLabel(sev?: number): string {
                 :disabled="verifying"
                 @click="applySuggestedQuickFix"
               >
-                Apply Digital Thread QuickFix ({{ verifyResult.polyglotDigitalThread.suggestedEdits.length }})
+                Apply QuickFix ({{ verifyResult.polyglotDigitalThread.suggestedEdits.length }})
               </button>
             </div>
 
             <div class="sb-results-scroll">
-              <template v-if="rightPaneView !== 'diagram'">
-                <div v-if="workerError" class="sb-alert sb-alert-err">
-                  Worker error: {{ workerError }}
-                </div>
+              <div v-if="workerError" class="sb-alert sb-alert-err">
+                Worker error: {{ workerError }}
+              </div>
 
-                <div v-if="verifyResult?.polyglotDigitalThread" class="sb-thread-box" :class="verifyResult.polyglotDigitalThread.isSat ? 'is-sat' : 'is-unsat'">
-                  <div class="sb-thread-top">
-                    <strong>Digital Thread: {{ verifyResult.polyglotDigitalThread.status }}</strong>
-                    <span>{{ verifyResult.polyglotDigitalThread.fileCount }} files · {{ (verifyResult.polyglotDigitalThread.domains || []).join(", ") }}</span>
-                  </div>
-                  <p class="sb-thread-summary">{{ verifyResult.polyglotDigitalThread.summaryText }}</p>
-                  <ul v-if="verifyResult.polyglotDigitalThread.conflicts?.length" class="sb-conflict-list">
-                    <li v-for="(c, idx) in verifyResult.polyglotDigitalThread.conflicts" :key="idx">
-                      <strong>[{{ c.theoryName }}]</strong> {{ c.explanation }}
-                    </li>
-                  </ul>
+              <div
+                v-if="verifyResult?.polyglotDigitalThread"
+                class="sb-thread-box"
+                :class="verifyResult.polyglotDigitalThread.isSat ? 'is-sat' : 'is-unsat'"
+              >
+                <div class="sb-thread-top">
+                  <strong>Digital Thread: {{ verifyResult.polyglotDigitalThread.status }}</strong>
+                  <span>{{ verifyResult.polyglotDigitalThread.fileCount }} files · {{ (verifyResult.polyglotDigitalThread.domains || []).join(", ") }}</span>
                 </div>
+                <p class="sb-thread-summary">{{ verifyResult.polyglotDigitalThread.summaryText }}</p>
+                <ul v-if="verifyResult.polyglotDigitalThread.conflicts?.length" class="sb-conflict-list">
+                  <li v-for="(c, idx) in verifyResult.polyglotDigitalThread.conflicts" :key="idx">
+                    <strong>[{{ c.theoryName }}]</strong> {{ c.explanation }}
+                  </li>
+                </ul>
+              </div>
 
-                <div v-if="visibleDiagnostics.length === 0 && !verifyResult && !hasLiveDiagram && !liveActivated" class="sb-ready-card">
-                  <div class="sb-ready-head">
-                    <span class="sb-ready-pill">Zero-Install Browser Compiler</span>
-                    <span class="sb-ready-meta">{{ activeLangMeta.ruleCount ?? 0 }} {{ activeLangMeta.name }} rules ready</span>
-                  </div>
-                  <p class="sb-ready-copy">
-                    Paste or drop any of <strong>{{ allLanguages.length }} engineering formats</strong> to run native
-                    WebAssembly GLR parsing, <code>CompilerLint</code> diagnostics, cross-file
-                    <code>SemanticTheoryCoordinator</code> checks, and live diagram synthesis — 100% client-side.
-                  </p>
-                  <div class="sb-ready-actions">
-                    <button type="button" class="sb-btn sb-btn-primary" @click="runVerifyAll">
-                      <MsIcon name="shield" :size="14" />
-                      <span>Verify {{ activeTab.fileName }}</span>
+              <div v-if="visibleDiagnostics.length === 0 && !verifyResult" class="sb-ready-card">
+                <div class="sb-ready-head">
+                  <span class="sb-ready-pill">Zero-Install Browser Compiler</span>
+                  <span class="sb-ready-meta">{{ activeLangMeta.ruleCount ?? 0 }} rules</span>
+                </div>
+                <p class="sb-ready-copy">
+                  Edit, paste, or drop any of <strong>{{ allLanguages.length }} engineering formats</strong> to run
+                  WASM GLR parsing, lint diagnostics, SMT contracts, 3D CAD, and interactive schematics locally.
+                </p>
+                <div class="sb-ready-checks">
+                  <span><MsIcon name="check" :size="12" /> Native WASM GLR parser</span>
+                  <span><MsIcon name="check" :size="12" /> LSP QuickFixes</span>
+                  <span><MsIcon name="check" :size="12" /> Live Schematics, 3D &amp; SMT</span>
+                </div>
+              </div>
+
+              <div
+                v-else-if="visibleDiagnostics.length === 0 && verifyResult && stageSummary"
+                class="sb-verify-banner"
+                :class="stageSummary.failed > 0 ? 'is-fail' : 'is-pass'"
+              >
+                <div class="sb-verify-banner-main">
+                  <MsIcon :name="stageSummary.failed > 0 ? 'alert' : 'check'" :size="15" />
+                  <span>
+                    <template v-if="stageSummary.failed === 0">
+                      <strong>Verified</strong> · 0 lint errors · {{ stageSummary.passed }} active check{{
+                        stageSummary.passed === 1 ? "" : "s"
+                      }} passed
+                    </template>
+                    <template v-else>
+                      <strong>{{ stageSummary.failed }} check{{ stageSummary.failed === 1 ? "" : "s" }} failed</strong> ·
+                      {{ stageSummary.passed }} passed
+                    </template>
+                  </span>
+                </div>
+                <span class="sb-verify-dur">{{ stageSummary.durationMs }} ms</span>
+              </div>
+
+              <ul v-if="visibleDiagnostics.length > 0" class="sb-diag-list">
+                <li
+                  v-for="(entry, idx) in visibleDiagnostics"
+                  :key="entry.key + ':' + idx"
+                  class="sb-diag-item"
+                  :class="`sev-${entry.diag.severity ?? 1}`"
+                  title="Click to switch to tab"
+                  @click="revealDiagnosticLocation(entry)"
+                >
+                  <div class="sb-diag-head">
+                    <span class="sb-diag-badge">{{ severityLabel(entry.diag.severity) }}</span>
+                    <span v-if="tabs.length > 1" class="sb-diag-file">{{ entry.tab.fileName }}</span>
+                    <code v-if="entry.diag.code" class="sb-diag-code">{{ entry.diag.code }}</code>
+                    <span class="sb-diag-loc">L{{ entry.diag.range.start.line + 1 }}:{{ entry.diag.range.start.character + 1 }}</span>
+                    <button
+                      v-if="quickFixByDiagKey[entry.key]"
+                      type="button"
+                      class="sb-inline-fix"
+                      @click.stop="applyDiagnosticQuickFix(quickFixByDiagKey[entry.key]!.changes)"
+                    >
+                      {{ quickFixByDiagKey[entry.key]!.title }}
                     </button>
-                    <button type="button" class="sb-btn sb-btn-ghost" @click="onInjectFault">
-                      <span>Inject Fault</span>
-                    </button>
-                    <button type="button" class="sb-btn sb-btn-ghost" @click="loadPolyglotTwinPreset">
-                      <MsIcon name="workflow" :size="14" />
-                      <span>SysML + SPICE Twin</span>
-                    </button>
                   </div>
-                  <div class="sb-ready-checks">
-                    <span><MsIcon name="check" :size="12" /> Native WASM GLR parser</span>
-                    <span><MsIcon name="check" :size="12" /> 1-click LSP QuickFixes</span>
-                    <span><MsIcon name="check" :size="12" /> Cross-file SMT contracts</span>
-                  </div>
+                  <span class="sb-diag-msg">{{ entry.diag.message }}</span>
+                </li>
+              </ul>
+
+              <div v-if="verifyResult?.stages && stageSummary" class="sb-stages-wrap">
+                <div class="sb-stages-head">
+                  <span class="sb-stages-heading">Verification Checks</span>
+                  <span class="sb-stages-counts">
+                    <strong class="st-pass">{{ stageSummary.passed }} passed</strong>
+                    <template v-if="stageSummary.failed > 0">
+                      · <strong class="st-fail">{{ stageSummary.failed }} failed</strong>
+                    </template>
+                    <template v-if="stageSummary.skipped > 0">
+                      · <span class="st-skip">{{ stageSummary.skipped }} not applicable</span>
+                    </template>
+                  </span>
                 </div>
 
-                <div v-else-if="visibleDiagnostics.length === 0 && !verifyResult && !hasLiveDiagram" class="sb-empty">
-                  Edit or drop any model, click <strong>Inject Fault</strong>, or click <strong>Lint &amp; Verify All</strong> to run {{ allLanguages.length }}+ language WASM checks.
-                </div>
-
-                <div v-else-if="visibleDiagnostics.length === 0 && (verifyResult || workerStatus.state === 'ready')" class="sb-alert sb-alert-ok">
-                  No syntax or semantic lint errors in <code>{{ diagScope === "all" ? "open tabs" : activeTab.fileName }}</code>.
-                </div>
-
-                <ul v-else-if="visibleDiagnostics.length > 0" class="sb-diag-list">
+                <ul v-if="activeVerifyStages.length > 0" class="sb-stage-list">
                   <li
-                    v-for="(entry, idx) in visibleDiagnostics"
-                    :key="entry.key + ':' + idx"
-                    class="sb-diag-item"
-                    :class="`sev-${entry.diag.severity ?? 1}`"
-                    title="Click to jump to diagnostic location"
-                    @click="revealDiagnosticLocation(entry)"
+                    v-for="st in activeVerifyStages"
+                    :key="st.key"
+                    class="sb-stage-row"
+                    :class="[st.status === 'failed' ? 'is-fail' : 'is-pass', { 'is-open': expandedStages[st.key] }]"
                   >
-                    <div class="sb-diag-head">
-                      <span class="sb-diag-badge">{{ severityLabel(entry.diag.severity) }}</span>
-                      <span v-if="tabs.length > 1" class="sb-diag-file">{{ entry.tab.fileName }}</span>
-                      <code v-if="entry.diag.code" class="sb-diag-code">{{ entry.diag.code }}</code>
-                      <span class="sb-diag-loc">L{{ entry.diag.range.start.line + 1 }}:{{ entry.diag.range.start.character + 1 }}</span>
-                      <button
-                        v-if="quickFixByDiagKey[entry.key]"
-                        type="button"
-                        class="sb-inline-fix"
-                        @click.stop="applyDiagnosticQuickFix(quickFixByDiagKey[entry.key]!.changes)"
-                      >
-                        {{ quickFixByDiagKey[entry.key]!.title }}
-                      </button>
+                    <button
+                      type="button"
+                      class="sb-stage-trigger"
+                      :aria-expanded="Boolean(expandedStages[st.key])"
+                      @click="toggleStageExpand(st.key)"
+                    >
+                      <span class="sb-stage-icon" aria-hidden="true">{{ st.status === "failed" ? "✕" : "✓" }}</span>
+                      <span class="sb-stage-text">
+                        <span class="sb-stage-title">{{ st.label }}</span>
+                        <span class="sb-stage-summary">{{ st.summary }}</span>
+                      </span>
+                      <span class="sb-stage-meta">{{ st.durationMs }} ms</span>
+                    </button>
+                    <div v-if="expandedStages[st.key]" class="sb-stage-details">
+                      <p class="sb-stage-full-summary">{{ st.summary }}</p>
+                      <ul v-if="st.violations.length > 0" class="sb-stage-violations">
+                        <li v-for="(v, vIdx) in st.violations" :key="vIdx">{{ v.message }}</li>
+                      </ul>
                     </div>
-                    <span class="sb-diag-msg">{{ entry.diag.message }}</span>
                   </li>
                 </ul>
 
-                <div v-if="verifyResult?.stages && stageSummary" class="sb-stages-wrap">
-                  <button type="button" class="sb-stages-toggle" @click="showAllStages = !showAllStages">
+                <div v-if="skippedVerifyStages.length > 0" class="sb-skipped-wrap">
+                  <button
+                    type="button"
+                    class="sb-skipped-toggle"
+                    :aria-expanded="showSkippedStages"
+                    @click="showSkippedStages = !showSkippedStages"
+                  >
                     <span>
-                      Verification stages:
-                      <strong class="st-pass">{{ stageSummary.passed }} passed</strong>
-                      <template v-if="stageSummary.failed > 0">
-                        · <strong class="st-fail">{{ stageSummary.failed }} failed</strong>
-                      </template>
-                      <template v-if="stageSummary.skipped > 0">
-                        · <span class="st-skip">{{ stageSummary.skipped }} skipped</span>
-                      </template>
+                      {{ showSkippedStages ? "▾" : "▸" }}
+                      {{ skippedVerifyStages.length }} additional formal engine{{
+                        skippedVerifyStages.length === 1 ? "" : "s"
+                      }} not applicable to this file
                     </span>
-                    <span>{{ showAllStages ? "Hide ▴" : "Details ▾" }}</span>
                   </button>
-                  <div v-if="showAllStages" class="sb-stages">
-                    <div
-                      v-for="(st, name) in verifyResult.stages"
-                      :key="name"
-                      class="sb-stage-pill"
-                      :class="st?.passed === false ? 'fail' : st?.status === 'skipped' ? 'skip' : 'pass'"
-                    >
-                      <span>{{ name }}</span>
-                      <span>{{ st?.status ?? (st?.passed === false ? "failed" : "passed") }}</span>
-                    </div>
-                  </div>
-                </div>
-              </template>
-
-              <div
-                v-show="rightPaneView === 'diagram' || (rightPaneView === 'both' && (hasLiveDiagram || diagramLoading))"
-                class="sb-diagram-card"
-                :class="{ 'is-full': rightPaneView === 'diagram' }"
-              >
-                <div class="sb-diagram-head">
-                  <span class="sb-diagram-title">{{ activeExampleMeta?.viewLabel || `${activeLangMeta.name} Diagram` }}</span>
-                  <div class="sb-diagram-actions">
-                    <span v-if="diagramLoading" class="sb-diagram-meta">Rendering…</span>
-                    <span v-else-if="liveDiagramMeta" class="sb-diagram-meta">
-                      {{ liveDiagramMeta.nodeCount }} nodes · {{ liveDiagramMeta.edgeCount }} edges
-                    </span>
-                    <button
-                      v-if="hasLiveDiagram"
-                      type="button"
-                      class="sb-scope-btn"
-                      title="Fit diagram to view"
-                      @click="diagramHandle?.zoomToFit()"
-                    >
-                      Fit
-                    </button>
-                  </div>
-                </div>
-                <div v-show="hasLiveDiagram" ref="diagramContainerRef" class="sb-diagram-stage" />
-                <div v-if="!hasLiveDiagram" class="sb-empty">
-                  {{ diagramLoading ? "Rendering live diagram from WASM LSP…" : `No graphical diagram elements in ${activeTab.fileName}.` }}
+                  <ul v-if="showSkippedStages" class="sb-skipped-list">
+                    <li v-for="st in skippedVerifyStages" :key="st.key" class="sb-skipped-item">
+                      <strong>{{ st.label }}</strong>
+                      <span>{{ st.summary.replace(/^Not evaluated:\s*/i, "") }}</span>
+                    </li>
+                  </ul>
                 </div>
               </div>
             </div>
@@ -1313,12 +1283,25 @@ function severityLabel(sev?: number): string {
 
 <style scoped>
 .sandbox-section {
-  padding: 56px 24px;
+  padding: 40px 24px 56px;
   border-top: 1px solid var(--vp-c-divider);
   background: var(--vp-c-bg-soft);
 }
+.sandbox-section--hero {
+  padding: 16px 24px 32px;
+  border-top: none;
+  background: transparent;
+}
+@media (min-width: 960px) {
+  .sandbox-section {
+    padding: 56px 32px;
+  }
+  .sandbox-section--hero {
+    padding: 16px 32px 36px;
+  }
+}
 .sandbox-container {
-  max-width: 1200px;
+  max-width: calc(var(--vp-layout-max-width, 1440px) - 64px);
   margin: 0 auto;
 }
 .sandbox-header {
@@ -1327,7 +1310,36 @@ function severityLabel(sev?: number): string {
   justify-content: space-between;
   align-items: flex-end;
   gap: 16px;
-  margin-bottom: 24px;
+  margin-bottom: 20px;
+}
+.sandbox-header--hero {
+  align-items: center;
+  margin-bottom: 12px;
+}
+.sandbox-hero-lead {
+  display: flex;
+  align-items: center;
+}
+.sandbox-hero-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--vp-c-divider);
+  background: var(--vp-c-bg-soft);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--vp-c-text-1);
+}
+.sandbox-hero-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #10b981;
+}
+.sandbox-hero-sep {
+  color: var(--vp-c-text-3);
 }
 .sandbox-eyebrow {
   display: inline-block;
@@ -1354,24 +1366,66 @@ function severityLabel(sev?: number): string {
   gap: 10px;
 }
 .sandbox-card {
+  position: relative;
   border: 1px solid var(--vp-c-divider);
   border-radius: 12px;
   background: var(--vp-c-bg);
-  overflow: hidden;
+  overflow: visible;
   transition: border-color 0.15s ease;
+}
+.sandbox-card--hero {
+  box-shadow: 0 18px 48px -20px rgba(15, 23, 42, 0.18);
 }
 .sandbox-card.is-dragging {
   border-color: var(--vp-c-brand-1);
   box-shadow: 0 0 0 2px var(--vp-c-brand-soft);
+}
+.sb-top-progress {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 3px;
+  border-top-left-radius: inherit;
+  border-top-right-radius: inherit;
+  overflow: hidden;
+  pointer-events: none;
+  opacity: 0;
+  z-index: 20;
+  transition: opacity 0.18s ease;
+  background: color-mix(in srgb, var(--vp-c-brand-1) 14%, transparent);
+}
+.sb-top-progress.is-active {
+  opacity: 1;
+}
+.sb-top-progress-bar {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 38%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, transparent, var(--vp-c-brand-1, #2563eb), #22d3ee, transparent);
+  animation: sb-progress-slide 1.15s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+@keyframes sb-progress-slide {
+  0% {
+    transform: translateX(-110%);
+  }
+  100% {
+    transform: translateX(280%);
+  }
 }
 .sb-toolbar {
   display: flex;
   flex-wrap: wrap;
   justify-content: space-between;
   align-items: center;
-  gap: 12px;
-  padding: 10px 14px;
+  gap: 10px;
+  padding: 9px 14px;
   border-bottom: 1px solid var(--vp-c-divider);
+  border-top-left-radius: inherit;
+  border-top-right-radius: inherit;
   background: var(--vp-c-bg-alt);
 }
 .sb-tabs {
@@ -1413,32 +1467,162 @@ function severityLabel(sev?: number): string {
   gap: 8px;
   align-items: center;
 }
-.sb-lang-picker {
+.sb-primer-dropdown {
+  position: relative;
+}
+.sb-primer-trigger {
   display: inline-flex;
   align-items: center;
-  border: 1px solid var(--vp-c-divider);
+  gap: 8px;
+  padding: 6px 10px;
+  min-width: 185px;
+  max-width: 260px;
   border-radius: 6px;
-  background: var(--vp-c-bg);
+  border: 1px solid #d0d7de;
+  background: #f6f8fa;
+  color: #1f2328;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.sb-primer-trigger:hover {
+  background: #f3f4f6;
+  border-color: #afb8c1;
+}
+.sb-primer-trigger-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sb-primer-trigger-ext {
+  font-family: var(--vp-font-family-mono);
+  font-size: 11px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: rgba(175, 184, 193, 0.2);
+  color: #656d76;
+  flex-shrink: 0;
+}
+.sb-primer-caret {
+  margin-left: auto;
+  color: #656d76;
+}
+.sb-primer-popover {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 60;
+  width: 320px;
+  max-width: min(320px, calc(100vw - 32px));
+  border-radius: 12px;
+  border: 1px solid #d0d7de;
+  background: #ffffff;
+  color: #1f2328;
+  box-shadow: 0 8px 24px rgba(140, 149, 159, 0.25);
   overflow: hidden;
 }
-.sb-filter-input {
-  padding: 6px 10px;
-  border: none;
-  border-right: 1px solid var(--vp-c-divider);
-  background: transparent;
-  color: var(--vp-c-text-1);
+.sb-primer-search-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  padding: 8px;
+  border-bottom: 1px solid #d8dee4;
+  background: #ffffff;
+}
+.sb-primer-search-icon {
+  position: absolute;
+  left: 18px;
+  color: #656d76;
+  pointer-events: none;
+}
+.sb-primer-search {
+  width: 100%;
+  padding: 6px 10px 6px 30px;
+  border-radius: 6px;
+  border: 1px solid #d0d7de;
+  background: #f6f8fa;
+  color: #1f2328;
   font-size: 13px;
-  width: 170px;
   outline: none;
 }
-.sb-select {
-  padding: 6px 10px;
+.sb-primer-list {
+  max-height: 320px;
+  overflow-y: auto;
+  padding: 6px;
+}
+.sb-primer-empty {
+  padding: 18px 12px;
+  text-align: center;
+  font-size: 12.5px;
+  color: #656d76;
+}
+.sb-primer-group + .sb-primer-group {
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid #eaeef2;
+}
+.sb-primer-group-title {
+  padding: 4px 8px;
+  font-size: 11px;
+  font-weight: 600;
+  color: #656d76;
+}
+.sb-primer-option {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
   border: none;
+  border-radius: 6px;
   background: transparent;
-  color: var(--vp-c-text-1);
+  color: #1f2328;
   font-size: 13px;
-  max-width: 235px;
-  outline: none;
+  text-align: left;
+  cursor: pointer;
+}
+.sb-primer-option:hover,
+.sb-primer-option.is-highlighted {
+  background: rgba(208, 215, 222, 0.32);
+}
+.sb-primer-option.is-selected {
+  background: rgba(9, 105, 218, 0.1);
+  font-weight: 600;
+}
+.sb-primer-check {
+  width: 14px;
+  height: 14px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #0969da;
+  flex-shrink: 0;
+}
+.sb-primer-opt-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sb-primer-opt-ext {
+  font-family: var(--vp-font-family-mono);
+  font-size: 11px;
+  color: #656d76;
+  flex-shrink: 0;
+}
+.sb-primer-opt-tier {
+  font-size: 10.5px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  border: 1px solid #d0d7de;
+  color: #656d76;
+  text-transform: capitalize;
+  flex-shrink: 0;
+}
+.sb-primer-opt-tier.tier-beta {
+  color: #0969da;
+  border-color: rgba(9, 105, 218, 0.35);
 }
 .sb-hint-bar {
   display: flex;
@@ -1496,21 +1680,34 @@ function severityLabel(sev?: number): string {
 }
 .sb-body {
   display: grid;
-  grid-template-columns: 1.15fr 0.85fr;
-  height: 460px;
+  grid-template-columns: minmax(0, 1.35fr) minmax(300px, 0.65fr);
+  min-height: 520px;
+  border-bottom-left-radius: inherit;
+  border-bottom-right-radius: inherit;
 }
 .sb-editor-pane {
   display: flex;
   flex-direction: column;
+  min-width: 0;
   min-height: 0;
   border-right: 1px solid var(--vp-c-divider);
+  border-bottom-left-radius: inherit;
+  overflow: hidden;
+}
+.sb-editor-pane :deep(.sb-embedded-workbench) {
+  margin: 0 !important;
+  border: none !important;
+  border-radius: 0 !important;
 }
 .sb-results-pane {
   display: flex;
   flex-direction: column;
   min-height: 0;
+  max-height: 520px;
   padding: 12px 14px;
   gap: 10px;
+  border-bottom-right-radius: inherit;
+  overflow: hidden;
 }
 .sb-results-scroll {
   flex: 1;
@@ -1521,18 +1718,13 @@ function severityLabel(sev?: number): string {
   gap: 10px;
   padding-right: 2px;
 }
-@media (max-width: 900px) {
+@media (max-width: 1024px) {
   .sb-body {
     grid-template-columns: 1fr;
-    height: auto;
   }
   .sb-editor-pane {
     border-right: none;
     border-bottom: 1px solid var(--vp-c-divider);
-  }
-  .sb-editor-stage,
-  .sb-monaco-host {
-    height: 340px;
   }
   .sb-results-pane {
     max-height: 420px;
@@ -1543,33 +1735,41 @@ function severityLabel(sev?: number): string {
   justify-content: space-between;
   align-items: center;
   gap: 8px;
-  padding: 6px 12px;
+  padding: 0 0 8px;
   font-size: 12px;
   color: var(--vp-c-text-2);
   border-bottom: 1px solid var(--vp-c-divider);
   flex-shrink: 0;
 }
-.sb-meta-title {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.sb-results-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
 }
-.sb-results-pane .sb-pane-meta {
-  padding: 0 0 8px;
-}
-.sb-textarea {
-  flex: 1;
-  width: 100%;
-  min-height: 320px;
-  padding: 12px 14px;
-  border: none;
-  outline: none;
-  resize: none;
-  background: transparent;
+.sb-results-title {
+  font-size: 12.5px;
+  font-weight: 600;
   color: var(--vp-c-text-1);
-  font-family: var(--vp-font-family-mono);
-  font-size: 13px;
-  line-height: 1.5;
+}
+.sb-scope-toggle {
+  display: inline-flex;
+  border: 1px solid var(--vp-c-divider);
+  border-radius: 6px;
+  overflow: hidden;
+}
+.sb-scope-btn {
+  padding: 2px 8px;
+  font-size: 11px;
+  background: transparent;
+  color: var(--vp-c-text-2);
+  border: none;
+  cursor: pointer;
+}
+.sb-scope-btn.active {
+  background: var(--vp-c-brand-soft);
+  color: var(--vp-c-brand-1);
+  font-weight: 600;
 }
 .sb-fix-btn {
   padding: 4px 10px;
@@ -1580,6 +1780,48 @@ function severityLabel(sev?: number): string {
   font-size: 12px;
   font-weight: 600;
   cursor: pointer;
+}
+.sb-ready-card {
+  padding: 12px;
+  border-radius: 8px;
+  border: 1px solid var(--vp-c-divider);
+  background: var(--vp-c-bg-soft);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.sb-ready-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.sb-ready-pill {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--vp-c-brand-1);
+}
+.sb-ready-meta {
+  font-size: 11px;
+  color: var(--vp-c-text-3);
+}
+.sb-ready-copy {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--vp-c-text-2);
+}
+.sb-ready-checks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  font-size: 11.5px;
+  color: var(--vp-c-text-2);
+}
+.sb-ready-checks span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
 }
 .sb-thread-box {
   padding: 10px 12px;
@@ -1657,105 +1899,6 @@ function severityLabel(sev?: number): string {
   color: var(--vp-c-text-3);
   font-family: var(--vp-font-family-mono);
 }
-.sb-alert {
-  padding: 8px 10px;
-  border-radius: 6px;
-  font-size: 13px;
-}
-.sb-alert-ok {
-  background: rgba(34, 197, 94, 0.1);
-  color: var(--vp-c-text-1);
-}
-.sb-alert-err {
-  background: rgba(239, 68, 68, 0.12);
-  color: #ef4444;
-}
-.sb-empty {
-  font-size: 13px;
-  color: var(--vp-c-text-2);
-}
-.sb-stages-wrap {
-  margin-top: auto;
-  padding-top: 8px;
-  border-top: 1px solid var(--vp-c-divider);
-}
-.sb-stages-toggle {
-  width: 100%;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 4px 2px;
-  border: none;
-  background: transparent;
-  color: var(--vp-c-text-2);
-  font-size: 12px;
-  cursor: pointer;
-}
-.sb-stages-toggle:hover {
-  color: var(--vp-c-text-1);
-}
-.st-pass {
-  color: #10b981;
-}
-.st-fail {
-  color: #ef4444;
-}
-.st-skip {
-  color: var(--vp-c-text-3);
-}
-.sb-stages {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin-top: 8px;
-}
-.sb-stage-pill {
-  display: inline-flex;
-  gap: 6px;
-  padding: 3px 8px;
-  border-radius: 999px;
-  font-size: 11px;
-  background: var(--vp-c-bg-soft);
-  border: 1px solid var(--vp-c-divider);
-}
-.sb-stage-pill.pass {
-  border-color: rgba(16, 185, 129, 0.35);
-  background: rgba(16, 185, 129, 0.08);
-  color: #34d399;
-}
-.sb-stage-pill.fail {
-  border-color: rgba(239, 68, 68, 0.45);
-  background: rgba(239, 68, 68, 0.12);
-  color: #f87171;
-}
-.sb-stage-pill.skip {
-  opacity: 0.65;
-}
-.sb-results-heading {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-}
-.sb-scope-toggle {
-  display: inline-flex;
-  border: 1px solid var(--vp-c-divider);
-  border-radius: 6px;
-  overflow: hidden;
-}
-.sb-scope-btn {
-  padding: 2px 8px;
-  font-size: 11px;
-  background: transparent;
-  color: var(--vp-c-text-2);
-  border: none;
-  cursor: pointer;
-}
-.sb-scope-btn.active {
-  background: var(--vp-c-brand-soft);
-  color: var(--vp-c-brand-1);
-  font-weight: 600;
-}
 .sb-diag-file {
   padding: 1px 6px;
   border-radius: 4px;
@@ -1780,311 +1923,240 @@ function severityLabel(sev?: number): string {
   border-color: var(--ms-brand, #2563eb);
   color: #fff;
 }
-.sb-pane-meta-right {
+.sb-alert {
+  padding: 8px 10px;
+  border-radius: 6px;
+  font-size: 13px;
+}
+.sb-alert-err {
+  background: rgba(239, 68, 68, 0.12);
+  color: #ef4444;
+}
+.sb-verify-banner {
   display: flex;
+  justify-content: space-between;
   align-items: center;
   gap: 8px;
-  flex-shrink: 0;
-}
-.sb-worker-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 1px 7px;
-  border-radius: 999px;
-  border: 1px solid var(--vp-c-divider);
-  font-size: 11px;
-  text-transform: capitalize;
-}
-.sb-worker-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--vp-c-text-3);
-}
-.sb-worker-pill.state-ready .sb-worker-dot {
-  background: #10b981;
-}
-.sb-worker-pill.state-booting .sb-worker-dot {
-  background: #f59e0b;
-}
-.sb-worker-pill.state-error .sb-worker-dot {
-  background: #ef4444;
-}
-.sb-editor-stage {
-  position: relative;
-  flex: 1;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-}
-.sb-monaco-host {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  opacity: 0;
-  transition: opacity 0.15s ease;
-}
-.sb-monaco-host.is-ready {
-  opacity: 1;
-}
-.sb-static-editor {
-  position: relative;
-  flex: 1;
-  min-height: 0;
-  overflow: auto;
-  padding: 12px 0;
-  cursor: text;
-  background: var(--vp-c-bg);
-  outline: none;
-  font-family: var(--vp-font-family-mono);
-  font-size: 13px;
-  line-height: 1.55;
-}
-.sb-static-editor:hover,
-.sb-static-editor:focus-visible {
-  background: color-mix(in srgb, var(--vp-c-bg-soft) 45%, var(--vp-c-bg));
-}
-.sb-static-lines {
-  display: flex;
-  flex-direction: column;
-  min-width: max-content;
-}
-.sb-static-line {
-  display: flex;
-  align-items: baseline;
-  padding: 0 14px 0 0;
-  white-space: pre;
-}
-.sb-static-ln {
-  width: 42px;
-  padding-right: 12px;
-  text-align: right;
-  user-select: none;
-  color: var(--vp-c-text-3);
-  font-size: 12px;
-  flex-shrink: 0;
-}
-.sb-static-code {
+  padding: 8px 11px;
+  border-radius: 8px;
+  font-size: 12.5px;
+  border: 1px solid rgba(16, 185, 129, 0.32);
+  background: rgba(16, 185, 129, 0.09);
   color: var(--vp-c-text-1);
 }
-.sb-static-code :deep(.sb-tok-kw) {
-  color: #0284c7;
-  font-weight: 600;
+.sb-verify-banner.is-fail {
+  border-color: rgba(239, 68, 68, 0.4);
+  background: rgba(239, 68, 68, 0.1);
 }
-.sb-static-code :deep(.sb-tok-ty) {
-  color: #0d9488;
-}
-.sb-static-code :deep(.sb-tok-str) {
-  color: #b45309;
-}
-.sb-static-code :deep(.sb-tok-num) {
-  color: #7c3aed;
-}
-.sb-static-code :deep(.sb-tok-com) {
-  color: #64748b;
-  font-style: italic;
-}
-:global(.dark) .sb-static-code :deep(.sb-tok-kw) {
-  color: #38bdf8;
-}
-:global(.dark) .sb-static-code :deep(.sb-tok-ty) {
-  color: #2dd4bf;
-}
-:global(.dark) .sb-static-code :deep(.sb-tok-str) {
-  color: #fbbf24;
-}
-:global(.dark) .sb-static-code :deep(.sb-tok-num) {
-  color: #c084fc;
-}
-:global(.dark) .sb-static-code :deep(.sb-tok-com) {
-  color: #94a3b8;
-}
-.sb-static-badge {
-  position: sticky;
-  bottom: 10px;
-  float: right;
-  margin-right: 12px;
-  margin-top: 8px;
-  padding: 4px 10px;
-  border-radius: 999px;
-  border: 1px solid var(--ms-border-strong, var(--vp-c-divider));
-  background: color-mix(in srgb, var(--vp-c-bg-elv, var(--vp-c-bg)) 90%, transparent);
-  backdrop-filter: blur(8px);
-  color: var(--vp-c-text-2);
-  font-family: var(--vp-font-family-base);
-  font-size: 11.5px;
-  font-weight: 500;
-  pointer-events: none;
-  box-shadow: 0 2px 10px rgba(2, 6, 23, 0.14);
-}
-.sandbox-section--hero {
-  position: relative;
-  z-index: 2;
-  padding: 0 24px 40px;
-  border-top: none;
-  background: transparent;
-}
-@media (min-width: 960px) {
-  .sandbox-section--hero {
-    padding: 0 32px 44px;
-  }
-}
-.sandbox-header--hero {
-  align-items: center;
-  margin-bottom: 12px;
-}
-.sandbox-hero-lead {
+.sb-verify-banner-main {
   display: flex;
-  align-items: center;
-  gap: 10px;
-}
-.sandbox-hero-pill {
-  display: inline-flex;
-  flex-wrap: wrap;
   align-items: center;
   gap: 7px;
-  padding: 5px 12px;
-  border-radius: 999px;
-  border: 1px solid color-mix(in srgb, var(--vp-c-brand-1) 30%, var(--vp-c-divider));
-  background: color-mix(in srgb, var(--vp-c-bg-soft) 84%, transparent);
-  backdrop-filter: blur(10px);
+  min-width: 0;
+}
+.sb-verify-banner.is-pass .sb-verify-banner-main :deep(svg) {
+  color: #10b981;
+  flex-shrink: 0;
+}
+.sb-verify-banner.is-fail .sb-verify-banner-main :deep(svg) {
+  color: #ef4444;
+  flex-shrink: 0;
+}
+.sb-verify-dur {
+  font-family: var(--vp-font-family-mono);
+  font-size: 11px;
+  color: var(--vp-c-text-3);
+  flex-shrink: 0;
+}
+.sb-stages-wrap {
+  margin-top: 2px;
+  padding-top: 8px;
+  border-top: 1px solid var(--vp-c-divider);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.sb-stages-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
   font-size: 12px;
+  color: var(--vp-c-text-2);
+}
+.sb-stages-heading {
   font-weight: 600;
   color: var(--vp-c-text-1);
 }
-.sandbox-hero-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: #10b981;
-  box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.22);
+.sb-stages-counts {
+  font-size: 11.5px;
 }
-.sandbox-hero-sep {
+.st-pass {
+  color: #10b981;
+}
+.st-fail {
+  color: #ef4444;
+}
+.st-skip {
   color: var(--vp-c-text-3);
 }
-.sandbox-card--hero {
-  border-color: var(--ms-border-strong, var(--vp-c-divider));
-  border-radius: 16px;
-  box-shadow:
-    0 24px 60px -28px rgba(2, 6, 23, 0.28),
-    0 4px 18px -4px rgba(14, 116, 144, 0.14);
+.sb-stage-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
 }
-:global(.dark) .sandbox-card--hero {
+.sb-stage-row {
+  border-radius: 7px;
+  border: 1px solid var(--vp-c-divider);
+  background: var(--vp-c-bg-soft);
+  overflow: hidden;
+}
+.sb-stage-row.is-fail {
+  border-color: rgba(239, 68, 68, 0.45);
+  background: rgba(239, 68, 68, 0.08);
+}
+.sb-stage-trigger {
+  width: 100%;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 6px 9px;
+  border: none;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+  color: var(--vp-c-text-1);
+}
+.sb-stage-icon {
+  font-size: 11.5px;
+  font-weight: 700;
+  line-height: 1.4;
+  flex-shrink: 0;
+  color: #10b981;
+}
+.sb-stage-row.is-fail .sb-stage-icon {
+  color: #ef4444;
+}
+.sb-stage-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+  gap: 1px;
+}
+.sb-stage-title {
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--vp-c-text-1);
+}
+.sb-stage-summary {
+  font-size: 11px;
+  line-height: 1.35;
+  color: var(--vp-c-text-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sb-stage-meta {
+  font-family: var(--vp-font-family-mono);
+  font-size: 10.5px;
+  color: var(--vp-c-text-3);
+  flex-shrink: 0;
+  line-height: 1.5;
+}
+.sb-stage-details {
+  padding: 0 9px 8px 25px;
+  font-size: 11.5px;
+  color: var(--vp-c-text-2);
+  line-height: 1.45;
+}
+.sb-stage-full-summary {
+  margin: 0;
+}
+.sb-stage-violations {
+  margin: 4px 0 0;
+  padding-left: 16px;
+  color: #ef4444;
+}
+.sb-skipped-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.sb-skipped-toggle {
+  padding: 2px 0;
+  border: none;
+  background: transparent;
+  color: var(--vp-c-text-3);
+  font-size: 11.5px;
+  text-align: left;
+  cursor: pointer;
+}
+.sb-skipped-list {
+  list-style: none;
+  margin: 0;
+  padding: 6px 8px;
+  border-radius: 6px;
+  border: 1px dashed var(--vp-c-divider);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 11px;
+  color: var(--vp-c-text-3);
+}
+</style>
+
+<style>
+html.dark #polyglot-sandbox .sb-primer-trigger {
+  border-color: #30363d;
+  background: #21262d;
+  color: #f0f6fc;
+}
+html.dark #polyglot-sandbox .sb-primer-trigger:hover {
+  background: #30363d;
+  border-color: #8b949e;
+}
+html.dark #polyglot-sandbox .sb-primer-trigger-ext,
+html.dark #polyglot-sandbox .sb-primer-caret {
+  color: #8b949e;
+}
+html.dark #polyglot-sandbox .sb-primer-popover {
+  border-color: #30363d;
+  background: #161b22;
+  color: #f0f6fc;
+  box-shadow: 0 16px 36px rgba(1, 4, 9, 0.72);
+}
+html.dark #polyglot-sandbox .sb-primer-search-wrap {
+  border-bottom-color: #30363d;
+  background: #161b22;
+}
+html.dark #polyglot-sandbox .sb-primer-search {
+  border-color: #30363d;
+  background: #0d1117;
+  color: #f0f6fc;
+}
+html.dark #polyglot-sandbox .sb-primer-option {
+  color: #f0f6fc;
+}
+html.dark #polyglot-sandbox .sb-primer-option:hover,
+html.dark #polyglot-sandbox .sb-primer-option.is-highlighted {
+  background: rgba(177, 186, 196, 0.12);
+}
+html.dark #polyglot-sandbox .sb-primer-option.is-selected {
+  background: rgba(56, 139, 253, 0.16);
+}
+html.dark #polyglot-sandbox .sb-primer-check {
+  color: #58a6ff;
+}
+html.dark #polyglot-sandbox .sandbox-card--hero {
   box-shadow:
     0 28px 72px -24px rgba(0, 0, 0, 0.65),
     0 0 0 1px rgba(56, 189, 248, 0.14),
     inset 0 1px 0 rgba(255, 255, 255, 0.06);
-}
-.sb-ready-card {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  padding: 16px;
-  border-radius: 10px;
-  border: 1px solid color-mix(in srgb, var(--vp-c-brand-1) 24%, var(--vp-c-divider));
-  background:
-    radial-gradient(120% 90% at 100% 0%, color-mix(in srgb, var(--vp-c-brand-1) 8%, transparent), transparent 60%),
-    var(--vp-c-bg-soft);
-}
-.sb-ready-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-.sb-ready-pill {
-  font-size: 11px;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  color: var(--vp-c-brand-1);
-}
-.sb-ready-meta {
-  font-size: 12px;
-  color: var(--vp-c-text-2);
-  font-family: var(--vp-font-family-mono);
-}
-.sb-ready-copy {
-  margin: 0;
-  font-size: 13px;
-  line-height: 1.55;
-  color: var(--vp-c-text-2);
-}
-.sb-ready-copy strong {
-  color: var(--vp-c-text-1);
-}
-.sb-ready-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-.sb-ready-checks {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px 14px;
-  padding-top: 8px;
-  border-top: 1px solid var(--vp-c-divider);
-  font-size: 12px;
-  color: var(--vp-c-text-2);
-}
-.sb-ready-checks span {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-}
-.sb-diagram-card {
-  display: flex;
-  flex-direction: column;
-  border: 1px solid var(--vp-c-divider);
-  border-radius: 8px;
-  overflow: hidden;
-  background: var(--vp-c-bg);
-  flex-shrink: 0;
-}
-.sb-diagram-card.is-full {
-  flex: 1;
-  min-height: 0;
-}
-.sb-diagram-head {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 8px;
-  padding: 6px 10px;
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--vp-c-text-2);
-  border-bottom: 1px solid var(--vp-c-divider);
-  background: var(--vp-c-bg-soft);
-}
-.sb-diagram-title {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.sb-diagram-actions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-shrink: 0;
-}
-.sb-diagram-meta {
-  flex-shrink: 0;
-  font-weight: 500;
-  color: var(--vp-c-text-3);
-}
-.sb-diagram-stage {
-  position: relative;
-  width: 100%;
-  height: 240px;
-  overflow: hidden;
-}
-.sb-diagram-card.is-full .sb-diagram-stage {
-  flex: 1;
-  min-height: 280px;
-  height: 100%;
 }
 </style>

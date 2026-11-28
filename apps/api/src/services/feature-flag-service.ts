@@ -20,6 +20,14 @@ const FLAG_ALIAS_GROUPS: Record<string, string[]> = {
   ai_bots: ["bots", "bot_accounts"],
   bots: ["ai_bots", "bot_accounts"],
   bot_accounts: ["ai_bots", "bots"],
+  vr_rotunda: ["vr", "webxr_vr"],
+  vr: ["vr_rotunda", "webxr_vr"],
+  webxr_vr: ["vr_rotunda", "vr"],
+  ml_arena: ["ai_studio", "rlhf_arena"],
+  ai_studio: ["ml_arena", "rlhf_arena"],
+  rlhf_arena: ["ml_arena", "ai_studio"],
+  composer_ai_polish: ["ai_polish"],
+  ai_polish: ["composer_ai_polish"],
 };
 
 export class FeatureFlagService {
@@ -91,6 +99,12 @@ export class FeatureFlagService {
         if (normalized === "true" || normalized === "1") return true;
         if (normalized === "false" || normalized === "0") return false;
       }
+    }
+
+    // 1b. Global dev enable-all override (e.g., FEATURE_FLAGS_ENABLE_ALL=true in `npm run dev`)
+    const enableAllEnv = process.env["FEATURE_FLAGS_ENABLE_ALL"]?.toLowerCase().trim();
+    if (enableAllEnv === "true" || enableAllEnv === "1") {
+      return true;
     }
 
     // In test environment, bypass flag gating for legacy tests unless strict evaluation is requested

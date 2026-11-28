@@ -142,10 +142,10 @@ export const AmlPanel: React.FC<LanguagePanelProps> = ({
                 Export SVG
               </PanelButton>
             )}
-            {mode === "artifact" && host.openInAnsatzEditor && code && (
+            {mode === "artifact" && host.openInModelScriptEditor && code && (
               <PanelButton
                 variant="primary"
-                onClick={() => host.openInAnsatzEditor?.(code, dialect || "automationml", title)}
+                onClick={() => host.openInModelScriptEditor?.(code, dialect || "automationml", title)}
               >
                 Open in Editor
               </PanelButton>

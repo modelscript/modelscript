@@ -14,7 +14,7 @@ export interface IdeWorkbenchFrameProps {
   iframeRef: React.RefObject<HTMLIFrameElement | null>;
   onIframeLoad: () => void;
   onRetry?: (() => void) | undefined;
-  onOpenInAnsatzEditor?: (() => void) | undefined;
+  onOpenInModelScriptEditor?: (() => void) | undefined;
 }
 
 export const IdeWorkbenchFrame: React.FC<IdeWorkbenchFrameProps> = ({
@@ -24,7 +24,7 @@ export const IdeWorkbenchFrame: React.FC<IdeWorkbenchFrameProps> = ({
   iframeRef,
   onIframeLoad,
   onRetry,
-  onOpenInAnsatzEditor,
+  onOpenInModelScriptEditor,
 }) => {
   const branding = useInstanceBranding();
   const brandName = branding.instanceName || "Ansatz";
@@ -59,8 +59,8 @@ export const IdeWorkbenchFrame: React.FC<IdeWorkbenchFrameProps> = ({
                     Retry
                   </Button>
                 )}
-                {onOpenInAnsatzEditor && (
-                  <Button size="small" variant="primary" leadingVisual={CodeIcon} onClick={onOpenInAnsatzEditor}>
+                {onOpenInModelScriptEditor && (
+                  <Button size="small" variant="primary" leadingVisual={CodeIcon} onClick={onOpenInModelScriptEditor}>
                     Open in Ansatz
                   </Button>
                 )}

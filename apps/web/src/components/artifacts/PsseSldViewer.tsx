@@ -919,7 +919,7 @@ export const PsseSldViewer: React.FC<PsseSldViewerProps> = ({ viewConfig, isFull
     URL.revokeObjectURL(url);
   };
 
-  const handleOpenInAnsatzEditor = () => {
+  const handleOpenInModelScriptEditor = () => {
     const hash = compressAnsatzPayload({
       v: 1,
       lang: "psse",
@@ -977,7 +977,7 @@ export const PsseSldViewer: React.FC<PsseSldViewerProps> = ({ viewConfig, isFull
             {copied ? "Copied" : "Copy"}
           </Button>
           {Boolean(viewConfig?.standalone) && !isFullScreen && (
-            <Button size="small" leadingVisual={DraftingTriangleIcon} onClick={handleOpenInAnsatzEditor}>
+            <Button size="small" leadingVisual={DraftingTriangleIcon} onClick={handleOpenInModelScriptEditor}>
               Open in Ansatz
             </Button>
           )}

@@ -3,7 +3,7 @@
 /**
  * Collapsible Multi-Modal Zonotope Generator Ribbon (`ZonotopeGeneratorRibbon`).
  *
- * Dockable horizontal control strip above the Ansatz editor/visualizer split providing:
+ * Dockable horizontal control strip above the ModelScript Editor/visualizer split providing:
  *   - Generator count (`m = N`) & pending visual override badge
  *   - Brush mode selector (`select`, `lock-zero`, `couple-pos`, `couple-neg`, `tolerance-handle`)
  *   - Global stress-test scrub bar (`0% -> 100% Spec -> 200% Stress`)

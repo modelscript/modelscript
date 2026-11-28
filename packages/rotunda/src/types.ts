@@ -257,7 +257,7 @@ export interface RotundaState {
   diagramWaferStyle: ExtrudedWaferStyle;
   /** Controls visibility of the wrist-summoned world-locked floating 2D component library panel. */
   wristPaletteOpen: boolean;
-  /** Primary VR workstation view matching the host Ansatz Editor view (`"3d"`, `"diagram"`, `"inspector"`, `"code"`). */
+  /** Primary VR workstation view matching the host ModelScript Editor view (`"3d"`, `"diagram"`, `"inspector"`, `"code"`). */
   activeView: RotundaActiveView;
   /** Floating 3D syntax-highlighted code text panel overlaid over any VR view (mirrors 2D code overlay). */
   codeOverlayOpen: boolean;
@@ -273,10 +273,10 @@ export interface RotundaState {
   simulationPanelOpen: boolean;
 }
 
-/** Primary VR workstation view modes matching Ansatz Editor views. */
+/** Primary VR workstation view modes matching ModelScript Editor views. */
 export type RotundaActiveView = "3d" | "diagram" | "simulation" | "inspector" | "code";
 
-/** Live simulation runner & multi-channel oscilloscope data bridged from Ansatz Editor. */
+/** Live simulation runner & multi-channel oscilloscope data bridged from ModelScript Editor. */
 export interface RotundaSimulationData {
   readonly onRunSimulation?: (() => void) | undefined;
   readonly status?:
@@ -1378,7 +1378,7 @@ export interface EngineeringRotundaProps {
   topOverlayInset?: number | undefined;
   /** Open the 3D Volumetric Schematic Diagram Editor automatically on mount. */
   initialDiagramEditorEnabled?: boolean | undefined;
-  /** Initial VR workstation view matching the host Ansatz Editor view (`"3d"`, `"diagram"`, `"inspector"`, `"code"`). */
+  /** Initial VR workstation view matching the host ModelScript Editor view (`"3d"`, `"diagram"`, `"inspector"`, `"code"`). */
   initialActiveView?: RotundaActiveView | undefined;
   /** Controlled active VR view synced 1:1 with the host workbench topbar. */
   activeView?: RotundaActiveView | undefined;
@@ -1418,7 +1418,7 @@ export interface EngineeringRotundaProps {
   simulationData?: RotundaSimulationData | undefined;
   /** Optional custom or LSP-hydrated component library catalog powering the VR Glass Library Navigator. */
   libraryCatalog?: readonly GalleryComponentItem[] | undefined;
-  /** Optional live hierarchical library provider (e.g. Ansatz Editor LSP `getLibraryTree` + `getClassIcon`). */
+  /** Optional live hierarchical library provider (e.g. ModelScript Editor LSP `getLibraryTree` + `getClassIcon`). */
   libraryProvider?: RotundaLibraryProvider | undefined;
   /** Controlled selected diagram component ID synced 1:1 with the 2D diagram editor & Properties Inspector. */
   selectedNodeId?: string | null | undefined;

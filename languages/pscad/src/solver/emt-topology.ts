@@ -936,23 +936,45 @@ export function initializeEmtTopology(ctx: EmtTopologyContext): void {
   // Register sources
   for (const src of (ctx.netlist.sources ?? []) as LegacySourceLike[]) {
     const bIdx = ctx.busIdxMap.get(src.bus) ?? 0;
+    const isDc = Boolean(src.dc) || src.frequencyHz === 0 || src.freqHz === 0;
     const rSrcRaw = src.rSourceOhm ?? src.rSource;
-    const rSrc = rSrcRaw !== undefined && rSrcRaw > 0 ? rSrcRaw : ctx.defaultSrcR;
     const rawLSrc = src.lSourceHenry ?? src.lSourceH ?? 0;
     const lSrc = rawLSrc > 0 ? rawLSrc : 0.0;
-    const zSrc = Math.hypot(rSrc, ctx.omega * lSrc);
-    const gSrc = 1.0 / Math.max(zSrc, 1e-4);
+    const rSrc = rSrcRaw !== undefined && (rSrcRaw > 0 || lSrc > 0) ? Math.max(rSrcRaw, 0) : ctx.defaultSrcR;
+    const gSrc = lSrc > 0 ? 1.0 / Math.max(rSrc + (2.0 * lSrc) / ctx.timeStepSec, 1e-4) : 1.0 / Math.max(rSrc, 1e-4);
     const llKv = src.voltageKv ?? src.kv;
     const vPeak =
       src.vPeakKv !== undefined && src.vPeakKv > 0
         ? src.vPeakKv * 1e3
         : ((llKv !== undefined && llKv > 0 ? llKv : ctx.busList[bIdx]?.baseKv || 230.0) * 1e3 * Math.SQRT2) /
           Math.sqrt(3.0);
-    const freqRad = 2 * Math.PI * (src.frequencyHz || src.freqHz || ctx.netlist.nominalFrequencyHz || 60.0);
-    const phaseRad =
-      src.phaseRad !== undefined ? src.phaseRad : (((src.phaseDeg ?? src.phaseAngleDeg) || 0) * Math.PI) / 180.0;
+    const freqRad = isDc
+      ? 0.0
+      : 2 * Math.PI * (src.frequencyHz || src.freqHz || ctx.netlist.nominalFrequencyHz || 60.0);
+    const phaseRad = isDc
+      ? 0.0
+      : src.phaseRad !== undefined
+        ? src.phaseRad
+        : (((src.phaseDeg ?? src.phaseAngleDeg) || 0) * Math.PI) / 180.0;
     const list = ctx.busSources.get(bIdx) ?? [];
-    list.push({ vPeak, freqRad, phaseRad, gSrc });
+    list.push({
+      vPeak,
+      freqRad,
+      phaseRad,
+      gSrc,
+      rSrc,
+      lSrc,
+      isDc,
+      iHistA: 0.0,
+      iHistB: 0.0,
+      iHistC: 0.0,
+      prevEA: 0.0,
+      prevEB: 0.0,
+      prevEC: 0.0,
+      prevIA: 0.0,
+      prevIB: 0.0,
+      prevIC: 0.0,
+    });
     ctx.busSources.set(bIdx, list);
   }
 

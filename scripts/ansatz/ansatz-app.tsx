@@ -25,18 +25,18 @@ import { BaseStyles, Button, IconButton, SegmentedControl, ThemeProvider } from 
 import React, { Component, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ANSATZ_LANG, type AnsatzPanelEntry } from "virtual:modelscript-ansatz-lang";
 import {
-  AnsatzEditorContainer,
-  AnsatzEditorNavbar,
   EditorArea,
+  ModelScriptEditorContainer,
+  ModelScriptEditorNavbar,
   NavCenter,
   NavDivider,
   NavLeft,
   NavRight,
   SplitToggleButton,
-} from "../../apps/web/src/pages/ansatz-editor/styles.ts";
-import { MonacoAnsatzEditor } from "./monaco-ansatz-editor.tsx";
+} from "../../apps/web/src/pages/modelscript-editor/styles.ts";
+import { MonacoModelScriptEditor } from "./monaco-modelscript-editor.tsx";
 
-const LazyAnsatzEditor = lazy(() => import("@modelscript/editor/workbench/AnsatzEditor"));
+const LazyModelScriptEditor = lazy(() => import("@modelscript/editor/workbench/ModelScriptEditor"));
 
 // Register this single language's UI panels, stencils, and toolbar buttons into @modelscript/editor
 {
@@ -582,9 +582,9 @@ export const AnsatzApp: React.FC = () => {
         pushEvent(`notify:${level}`, message);
         pushToast(level, message);
       },
-      openInAnsatzEditor: (_c: string, dialect: string, title?: string) => {
+      openInModelScriptEditor: (_c: string, dialect: string, title?: string) => {
         handleModeChange("inspector");
-        pushEvent("openInAnsatzEditor", `${dialect}${title ? ` — ${title}` : ""}`);
+        pushEvent("openInModelScriptEditor", `${dialect}${title ? ` — ${title}` : ""}`);
         pushToast("info", "Switched ansatz to Ansatz (inspector) mode");
       },
       openExternal: (url: string) => {
@@ -672,8 +672,10 @@ export const AnsatzApp: React.FC = () => {
           >
             <div id="portal-root" />
             <EditorHostProvider host={ansatzHostConfig}>
-              <AnsatzEditorContainer>
-                <AnsatzEditorNavbar style={{ left: sidebarLayout.visible ? sidebarLayout.width + 24 : 12, right: 12 }}>
+              <ModelScriptEditorContainer>
+                <ModelScriptEditorNavbar
+                  style={{ left: sidebarLayout.visible ? sidebarLayout.width + 24 : 12, right: 12 }}
+                >
                   <NavLeft>
                     <img
                       src={colorMode === "dark" ? "/brand-dark.png" : "/brand.png"}
@@ -797,11 +799,11 @@ export const AnsatzApp: React.FC = () => {
                       onClick={() => setColorMode((c) => (c === "dark" ? "light" : "dark"))}
                     />
                   </NavRight>
-                </AnsatzEditorNavbar>
+                </ModelScriptEditorNavbar>
 
                 <EditorArea>
-                  <Suspense fallback={<div className="pg-empty">Loading Ansatz Editor…</div>}>
-                    <LazyAnsatzEditor
+                  <Suspense fallback={<div className="pg-empty">Loading ModelScript Editor…</div>}>
+                    <LazyModelScriptEditor
                       dataUrl={null}
                       initialCode={code}
                       initialDialect={ANSATZ_LANG.id as never}
@@ -855,7 +857,7 @@ export const AnsatzApp: React.FC = () => {
                     />
                   </Suspense>
                 </EditorArea>
-              </AnsatzEditorContainer>
+              </ModelScriptEditorContainer>
             </EditorHostProvider>
           </BaseStyles>
         </ThemeProvider>
@@ -905,13 +907,13 @@ export const AnsatzApp: React.FC = () => {
           className="pg-segmented"
           role="group"
           aria-label="Ansatz shell"
-          title="Switch between lightweight Dev Studio and standalone Ansatz Editor"
+          title="Switch between lightweight Dev Studio and standalone ModelScript Editor"
         >
           <button data-active={true} onClick={() => setShellMode("studio")}>
             Dev Studio
           </button>
           <button data-active={false} onClick={() => setShellMode("ansatz")}>
-            Ansatz Editor
+            ModelScript Editor
           </button>
         </div>
 
@@ -994,7 +996,7 @@ export const AnsatzApp: React.FC = () => {
           )}
 
           <div className="pg-editor-wrap">
-            <MonacoAnsatzEditor
+            <MonacoModelScriptEditor
               languageId={ANSATZ_LANG.id}
               fileExtensions={ANSATZ_LANG.fileExtensions}
               value={activeText}

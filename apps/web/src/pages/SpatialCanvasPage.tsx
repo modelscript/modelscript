@@ -23,6 +23,7 @@ import { getRotundaScenarioById, ROTUNDA_SHOWCASE_SCENARIOS } from "@modelscript
 import { buildRotundaCanvasDocument } from "@modelscript/rotunda/types.js";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useParams, useSearchParams } from "react-router-dom";
+import { useFeatureFlag } from "../FeatureFlagContext";
 import { renderLiveWebTileContent } from "../components/canvas/LivePolyglotTileRenderer";
 import { SharedScissor3DHost } from "../components/canvas/SharedScissor3DHost";
 import {
@@ -301,7 +302,14 @@ export default function SpatialCanvasPage(): React.ReactElement {
   const [connected, setConnected] = useState(false);
   const [canUndo, setCanUndo] = useState<boolean>(() => store.canUndo());
   const [canRedo, setCanRedo] = useState<boolean>(() => store.canRedo());
+  const hasVrRotunda = useFeatureFlag(["vr_rotunda", "vr", "webxr_vr"]);
   const [surfaceMode, setSurfaceMode] = useState<SurfacePresentationMode>(() => parseSurfaceModeParam(modeParam));
+
+  useEffect(() => {
+    if (!hasVrRotunda && surfaceMode !== "desktop-2d") {
+      setSurfaceMode("desktop-2d");
+    }
+  }, [hasVrRotunda, surfaceMode]);
   const [simulationTime, setSimulationTime] = useState<number>(0);
   const [highlightedRowIds, setHighlightedRowIds] = useState<string[]>([]);
   const [viewport, setViewport] = useState(() => ({
@@ -872,50 +880,52 @@ export default function SpatialCanvasPage(): React.ReactElement {
               </option>
             ))}
           </select>
-          <button
-            type="button"
-            data-testid="canvas-vr-rotunda-toggle"
-            aria-pressed={surfaceMode !== "desktop-2d"}
-            onClick={() => setSurfaceMode((prev) => (prev === "desktop-2d" ? "spatial-3d" : "desktop-2d"))}
-            title={
-              surfaceMode === "desktop-2d" ? "Enter 3D / WebXR Engineering Rotunda" : "Return to 2D Spatial Canvas"
-            }
-            style={{
-              padding: "4px 11px",
-              borderRadius: 6,
-              border: surfaceMode !== "desktop-2d" ? "1px solid #38bdf8" : "1px solid rgba(99, 102, 241, 0.7)",
-              background:
-                surfaceMode !== "desktop-2d"
-                  ? "linear-gradient(135deg, #0284c7, #6366f1)"
-                  : "linear-gradient(135deg, rgba(99, 102, 241, 0.28), rgba(6, 182, 212, 0.24))",
-              color: "#f8fafc",
-              fontSize: 12,
-              fontWeight: 600,
-              cursor: "pointer",
-              display: "inline-flex",
-              alignItems: "center",
-              gap: 6,
-              boxShadow: surfaceMode !== "desktop-2d" ? "0 0 12px rgba(56, 189, 248, 0.35)" : "none",
-            }}
-          >
-            <svg
-              width="14"
-              height="14"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              aria-hidden="true"
+          {hasVrRotunda && (
+            <button
+              type="button"
+              data-testid="canvas-vr-rotunda-toggle"
+              aria-pressed={surfaceMode !== "desktop-2d"}
+              onClick={() => setSurfaceMode((prev) => (prev === "desktop-2d" ? "spatial-3d" : "desktop-2d"))}
+              title={
+                surfaceMode === "desktop-2d" ? "Enter 3D / WebXR Engineering Rotunda" : "Return to 2D Spatial Canvas"
+              }
+              style={{
+                padding: "4px 11px",
+                borderRadius: 6,
+                border: surfaceMode !== "desktop-2d" ? "1px solid #38bdf8" : "1px solid rgba(99, 102, 241, 0.7)",
+                background:
+                  surfaceMode !== "desktop-2d"
+                    ? "linear-gradient(135deg, #0284c7, #6366f1)"
+                    : "linear-gradient(135deg, rgba(99, 102, 241, 0.28), rgba(6, 182, 212, 0.24))",
+                color: "#f8fafc",
+                fontSize: 12,
+                fontWeight: 600,
+                cursor: "pointer",
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 6,
+                boxShadow: surfaceMode !== "desktop-2d" ? "0 0 12px rgba(56, 189, 248, 0.35)" : "none",
+              }}
             >
-              <rect x="2" y="7" width="20" height="10" rx="3" />
-              <path d="M9 17l1.5-2.5a1.8 1.8 0 0 1 3 0L15 17" />
-              <circle cx="8" cy="12" r="1.5" />
-              <circle cx="16" cy="12" r="1.5" />
-            </svg>
-            <span>VR Rotunda</span>
-          </button>
+              <svg
+                width="14"
+                height="14"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <rect x="2" y="7" width="20" height="10" rx="3" />
+                <path d="M9 17l1.5-2.5a1.8 1.8 0 0 1 3 0L15 17" />
+                <circle cx="8" cy="12" r="1.5" />
+                <circle cx="16" cy="12" r="1.5" />
+              </svg>
+              <span>VR Rotunda</span>
+            </button>
+          )}
         </div>
       </header>
       <div style={{ flex: 1, position: "relative", minHeight: 0 }}>

@@ -30,7 +30,7 @@ import {
 } from "./modelica-preview-mode.js";
 import { highlightPolyglotLine, sanitizeSvgMarkup } from "./PolyglotArtifactViewer";
 
-const AnsatzEditorLazy = React.lazy(() => import("@modelscript/editor/workbench/AnsatzEditor"));
+const ModelScriptEditorLazy = React.lazy(() => import("@modelscript/editor/workbench/ModelScriptEditor"));
 
 export type { ModelicaPreviewMetadata, ModelicaPreviewMode } from "./modelica-preview-mode.js";
 
@@ -817,7 +817,7 @@ export const ModelicaDiagramViewer: React.FC<ModelicaDiagramViewerProps> = ({
                   </Box>
                 }
               >
-                <AnsatzEditorLazy
+                <ModelScriptEditorLazy
                   dataUrl={null}
                   initialCode={code}
                   initialDialect={dialect}

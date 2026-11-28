@@ -7,6 +7,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { LANGUAGES } from "../docs/.vitepress/theme/data/languages.js";
+import { expandMetricTokens } from "../docs/.vitepress/theme/data/metrics.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -109,7 +110,7 @@ function toSectionId(relativePath: string): string {
 }
 
 function preprocessAndParseMarkdown(raw: string, currentRelativePath: string): string {
-  raw = raw.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, "");
+  raw = expandMetricTokens(raw.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, ""));
   const codePlaceholders: string[] = [];
   const mathPlaceholders: string[] = [];
 

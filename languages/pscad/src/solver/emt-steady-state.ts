@@ -2,6 +2,7 @@
 
 import type { EmtdcHostBridge, EmtdcRegisteredUdm } from "../script/emtdc-abi-bridge.js";
 import { computeLineHistoryCurrents } from "./emt-line-history.js";
+import { evalBusSourceEmf, updateBusSourceHistory } from "./emt-network-stamp.js";
 import type {
   BergeronLineState,
   CompanionBranch,
@@ -172,12 +173,10 @@ export function initializeEmtSteadyState(ctx: EmtSteadyStateContext): void {
 
     for (const [bIdx, srcs] of ctx.busSources.entries()) {
       for (const s of srcs) {
-        const ea = s.vPeak * Math.sin(s.freqRad * t + s.phaseRad);
-        const eb = s.vPeak * Math.sin(s.freqRad * t + s.phaseRad - (2 * Math.PI) / 3);
-        const ec = s.vPeak * Math.sin(s.freqRad * t + s.phaseRad + (2 * Math.PI) / 3);
-        ctx.J3[3 * bIdx + 0] = ctx.J3[3 * bIdx + 0]! + s.gSrc * ea;
-        ctx.J3[3 * bIdx + 1] = ctx.J3[3 * bIdx + 1]! + s.gSrc * eb;
-        ctx.J3[3 * bIdx + 2] = ctx.J3[3 * bIdx + 2]! + s.gSrc * ec;
+        const [ea, eb, ec] = evalBusSourceEmf(s, t);
+        ctx.J3[3 * bIdx + 0] = ctx.J3[3 * bIdx + 0]! + s.gSrc * ea + (s.iHistA ?? 0);
+        ctx.J3[3 * bIdx + 1] = ctx.J3[3 * bIdx + 1]! + s.gSrc * eb + (s.iHistB ?? 0);
+        ctx.J3[3 * bIdx + 2] = ctx.J3[3 * bIdx + 2]! + s.gSrc * ec + (s.iHistC ?? 0);
       }
     }
     for (const sg of ctx.syncGenerators) {
@@ -226,16 +225,6 @@ export function initializeEmtSteadyState(ctx: EmtSteadyStateContext): void {
         ctx.J3[3 * ulm.toIdx + 0] = ctx.J3[3 * ulm.toIdx + 0]! - iHistMkA;
         ctx.J3[3 * ulm.toIdx + 1] = ctx.J3[3 * ulm.toIdx + 1]! - iHistMkB;
         ctx.J3[3 * ulm.toIdx + 2] = ctx.J3[3 * ulm.toIdx + 2]! - iHistMkC;
-      }
-    }
-    for (const nu of ctx.nUlmLines) {
-      const { iHistK, iHistM } = stepNConductorUlm(nu.model, nu.vK, nu.vM, false);
-      const pMax = Math.min(3, nu.model.nCond);
-      if (nu.fromIdx >= 0) {
-        for (let p = 0; p < pMax; p++) ctx.J3[3 * nu.fromIdx + p] = ctx.J3[3 * nu.fromIdx + p]! - iHistK[p]!;
-      }
-      if (nu.toIdx >= 0) {
-        for (let p = 0; p < pMax; p++) ctx.J3[3 * nu.toIdx + p] = ctx.J3[3 * nu.toIdx + p]! - iHistM[p]!;
       }
     }
 
@@ -312,6 +301,24 @@ export function initializeEmtSteadyState(ctx: EmtSteadyStateContext): void {
         }
       }
       ctx.emtdcHostBridge.stepDsout();
+    }
+
+    for (const [bIdx, srcs] of ctx.busSources.entries()) {
+      for (const s of srcs) {
+        if ((s.lSrc ?? 0) > 0) {
+          const [ea, eb, ec] = evalBusSourceEmf(s, t);
+          updateBusSourceHistory(
+            s,
+            ea,
+            eb,
+            ec,
+            ctx.vaStep[bIdx]!,
+            ctx.vbStep[bIdx]!,
+            ctx.vcStep[bIdx]!,
+            ctx.timeStepSec,
+          );
+        }
+      }
     }
 
     for (const br of ctx.companionBranches) {

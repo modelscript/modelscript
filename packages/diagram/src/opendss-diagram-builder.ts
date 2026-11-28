@@ -525,7 +525,13 @@ export function renderOpenDssSvg(deck: DssDeckLike, options?: DssRenderOptions):
     if (c.shape === "rect" && c.x !== undefined && c.y !== undefined) {
       const w = c.width ?? 10;
       const h = c.height ?? 50;
-      const fill = (c.attrs?.["body"]?.["fill"] as string | undefined) ?? "#f8fafc";
+      let fill = (c.attrs?.["body"]?.["fill"] as string | undefined) ?? (isDark ? "#f8fafc" : "#0f172a");
+      if (!isDark) {
+        if (c.id.startsWith("bus_")) fill = "#0f172a";
+        else if (fill === "#1e293b") fill = "#fef3c7";
+        else if (fill === "#0f172a") fill = "#fee2e2";
+        else if (fill === "#312e81") fill = "#e0e7ff";
+      }
       const stroke = (c.attrs?.["body"]?.["stroke"] as string | undefined) ?? "#38bdf8";
       const strokeWidth = (c.attrs?.["body"]?.["strokeWidth"] as number | undefined) ?? 2;
 
@@ -539,13 +545,15 @@ export function renderOpenDssSvg(deck: DssDeckLike, options?: DssRenderOptions):
       const r = (c.width ?? 28) / 2;
       const cx = c.x + r;
       const cy = c.y + r;
-      const fill = (c.attrs?.["body"]?.["fill"] as string | undefined) ?? "#064e3b";
+      const rawFill = (c.attrs?.["body"]?.["fill"] as string | undefined) ?? "#064e3b";
+      const fill = !isDark && rawFill === "#064e3b" ? "#d1fae5" : rawFill;
       const stroke = (c.attrs?.["body"]?.["stroke"] as string | undefined) ?? "#10b981";
+      const labelFill = isDark ? "#6ee7b7" : "#065f46";
 
       svg += `    <g>\n`;
       svg += `      <circle cx="${cx}" cy="${cy}" r="${r}" fill="${fill}" stroke="${stroke}" stroke-width="2" />\n`;
       if (c.label) {
-        svg += `      <text x="${cx}" y="${cy + 3}" fill="#6ee7b7" font-size="8" font-weight="bold" text-anchor="middle">${c.label.split("\n")[0]}</text>\n`;
+        svg += `      <text x="${cx}" y="${cy + 3}" fill="${labelFill}" font-size="8" font-weight="bold" text-anchor="middle">${c.label.split("\n")[0]}</text>\n`;
       }
       svg += `    </g>\n`;
     }

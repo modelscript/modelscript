@@ -6,7 +6,7 @@
  * IMPORTANT: These definitions are strictly runtime-pure metadata (string paths
  * and serializable options). Language `language.ts` files MUST NOT import React,
  * DOM libraries, or `vscode` directly — host bundlers (`extension-generator.ts`
- * for Ansatz Studio / VS Code and the Vite virtual-module plugin for Ansatz Editor) resolve
+ * for ModelScript Studio / VS Code and the Vite virtual-module plugin for ModelScript Editor) resolve
  * these entry paths at build time.
  */
 
@@ -28,9 +28,9 @@ export interface LanguagePanelDeclaration {
   id: string;
   /** VS Code Custom Editor / Webview viewType (defaults to `modelscript.${langId}.${id}`). */
   viewType?: string | undefined;
-  /** Human-readable title shown in VS Code Open With, Ansatz Editor tabs, and Artifact headers. */
+  /** Human-readable title shown in VS Code Open With, ModelScript Editor tabs, and Artifact headers. */
   title: string;
-  /** Optional concise tab label for Ansatz Editor / Artifact view switchers. */
+  /** Optional concise tab label for ModelScript Editor / Artifact view switchers. */
   shortTitle?: string | undefined;
   /** Glob filename selectors (e.g. ["*.opi", "*.key", "*.tpl"]); defaults to language fileExtensions. */
   selector?: string[] | undefined;
@@ -120,11 +120,11 @@ export interface LanguageToolbarButtonDeclaration {
   /** Optional tooltip/description override (defaults to `label`). */
   tooltip?: string | undefined;
   /**
-   * Canonical icon token mapped to Octicons in Ansatz Editor and Codicons in Ansatz Studio (VS Code)
+   * Canonical icon token mapped to Octicons in ModelScript Editor and Codicons in ModelScript Studio (VS Code)
    * (e.g. "flowchart", "pulse", "stack", "shield-check", "play", or "$(pulse)").
    */
   icon?: string | undefined;
-  /** Optional inline 16x16 SVG inner markup for custom toolbar glyphs in Ansatz Editor. */
+  /** Optional inline 16x16 SVG inner markup for custom toolbar glyphs in ModelScript Editor. */
   iconSvg?: string | undefined;
   /** Which workbench views display this button (default: ["*"]). */
   views?: LanguageToolbarView[] | undefined;
@@ -146,14 +146,14 @@ export interface LanguageToolbarButtonDeclaration {
   command?: string | undefined;
   /** Optional display keyboard shortcut hint (e.g. "Shift+L"). */
   shortcut?: string | undefined;
-  /** Optional feature flag key gating visibility in Ansatz Editor. */
+  /** Optional feature flag key gating visibility in ModelScript Editor. */
   featureFlag?: string | undefined;
 }
 
 export interface LanguageUiConfig {
   /** Cross-host visual editors, inspector panes, and artifact viewers. */
   panels?: LanguagePanelDeclaration[] | undefined;
-  /** Diagram stencil snippets contributed to Ansatz Editor and the 2D diagram editor. */
+  /** Diagram stencil snippets contributed to ModelScript Editor and the 2D diagram editor. */
   stencils?: LanguageStencilDeclaration[] | undefined;
   /** Domain-specific simulation result compliance/summary cards. */
   simulationCards?: LanguageSimulationCardDeclaration[] | undefined;

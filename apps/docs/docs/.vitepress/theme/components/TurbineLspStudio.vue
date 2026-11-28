@@ -20,7 +20,7 @@ import {
   type StepGdtCalloutPayload,
   type StepGdtDatumPayload,
 } from "../util/docs-lsp-client.js";
-import { buildAnsatzHandoffUrl } from "../util/polyglot-paste-detector.js";
+import { buildEditorHandoffUrl } from "../util/polyglot-paste-detector.js";
 import { hasDiagramElements, type SandboxDiagramHandle } from "../util/sandbox-diagram.js";
 import type { SandboxMonacoHandle } from "../util/sandbox-monaco.js";
 import MsIcon from "./MsIcon.vue";
@@ -183,7 +183,7 @@ function diagCountForTab(tab: StudioArtifactState): { errors: number; warnings: 
 const statusLabel = computed(() => {
   const s = workerStatus.value;
   if (s.state === "ready") return "LSP Ready";
-  if (s.state === "loading") return s.language ? `Loading ${s.language} WASM…` : "Loading WASM…";
+  if (s.state === "booting") return s.message || "Starting WASM LSP…";
   if (s.state === "error") return "Worker Error";
   return "Initializing…";
 });
@@ -611,12 +611,12 @@ async function revealProblem(entry: ScopedDiagEntry): Promise<void> {
   );
 }
 
-async function openInAnsatzEditor(): Promise<void> {
+async function openInModelScriptEditor(): Promise<void> {
   const activeIdx = Math.max(
     0,
     artifacts.value.findIndex((t) => t.id === activeId.value),
   );
-  const url = await buildAnsatzHandoffUrl(ansatzOrigin.value, artifacts.value, activeIdx);
+  const url = await buildEditorHandoffUrl(ansatzOrigin.value, artifacts.value, activeIdx);
   if (typeof window !== "undefined") {
     window.open(url, "_blank", "noopener,noreferrer");
   }
@@ -1031,10 +1031,10 @@ function selectGdtRow(qifCharId: string): void {
         <button
           type="button"
           class="tls-mini-btn is-primary"
-          title="Export all 4 turbofan digital-thread files directly into Ansatz"
-          @click="openInAnsatzEditor"
+          title="Export all 4 turbofan digital-thread files directly into ModelScript Editor"
+          @click="openInModelScriptEditor"
         >
-          <span>Ansatz</span>
+          <span>ModelScript Editor</span>
           <MsIcon name="arrow-up-right" :size="11" :stroke="2.1" />
         </button>
       </div>
@@ -1075,7 +1075,10 @@ function selectGdtRow(qifCharId: string): void {
             <div class="tls-flow-node">
               <span class="tls-fn-title">LP Spool (N1)</span>
               <span class="tls-fn-val">{{ Math.round(liveParams.n1Rpm) }} rpm</span>
-              <span class="tls-fn-eq">Fan + 3-Stg LPT · Tip dR {{ (0.42).toFixed(2) }} mm</span>
+              <span class="tls-fn-eq">
+                Fan + 4-Stg LPT · Tip dR
+                {{ (0.42 + 0.00015 * (liveParams.t04K - 1650) - 8e-9 * liveParams.n1Rpm * liveParams.n1Rpm).toFixed(2) }} mm
+              </span>
             </div>
             <span class="tls-flow-arrow" aria-hidden="true">→</span>
             <div class="tls-flow-node is-accent">
@@ -1093,12 +1096,12 @@ function selectGdtRow(qifCharId: string): void {
 
           <!-- SCAD CSG Boolean Tree -->
           <div v-else-if="activeTab.id === 'scad'" class="tls-tree-list">
-            <div class="tls-tree-root">union() · TurbofanCSG.scad ($fn = 36, +X coaxial)</div>
-            <div class="tls-tree-item">├─ intake_nacelle() → difference(cylinder r=1.60, r=1.50) + spinner</div>
-            <div class="tls-tree-item">├─ fan_lp_stage() → 18× rotated titanium blade solids (r=1.48)</div>
-            <div class="tls-tree-item">├─ hpc_core_drum() → 6× coaxial rotor drum stages</div>
-            <div class="tls-tree-item">├─ combustor_liner() → annular liner (x=[0.45, 1.13])</div>
-            <div class="tls-tree-item">└─ lpt_nozzle_stage() → Inconel nozzle &amp; cone</div>
+            <div class="tls-tree-root">union() · TurbofanCSG.scad ($fn = 20, +X coaxial)</div>
+            <div class="tls-tree-item">├─ intake_nacelle() → contoured nacelle + 32 bypass OGV vanes</div>
+            <div class="tls-tree-item">├─ fan_lp_stage() → 22× wide-chord lofted Ti-6Al-4V fan blades (r=1.48)</div>
+            <div class="tls-tree-item">├─ hpc_core_drum() → 7-stage HPC + 2-stage HPT core drum</div>
+            <div class="tls-tree-item">├─ combustor_liner() → annular liner (x=[0.46, 1.04])</div>
+            <div class="tls-tree-item">└─ lpt_nozzle_stage() → 4-stage LPT rotors</div>
           </div>
 
           <!-- STEP AP242 PMI Tree -->

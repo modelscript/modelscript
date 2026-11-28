@@ -462,6 +462,7 @@ export const CodeEditor = React.forwardRef<CodeEditorHandle, CodeEditorProps>((p
   const uriRef = useRef(props.uri);
   const languageIdRef = useRef(props.languageId ?? "modelica");
   const lintOnTypeRef = useRef(lintOnType);
+  const onChangeRef = useRef(props.onChange);
   const onPasteRef = useRef(props.onPaste);
   const onParsedRef = useRef(props.onParsed);
   const onSimulateRef = useRef(props.onSimulate);
@@ -486,6 +487,7 @@ export const CodeEditor = React.forwardRef<CodeEditorHandle, CodeEditorProps>((p
   uriRef.current = props.uri;
   languageIdRef.current = props.languageId ?? "modelica";
   lintOnTypeRef.current = lintOnType;
+  onChangeRef.current = props.onChange;
   onPasteRef.current = props.onPaste;
   onParsedRef.current = props.onParsed;
   onSimulateRef.current = props.onSimulate;
@@ -757,8 +759,14 @@ export const CodeEditor = React.forwardRef<CodeEditorHandle, CodeEditorProps>((p
 
   // ── Sync external content changes without wiping undo/redo stack ──
   useEffect(() => {
+    if (effectiveScramblePreview) {
+      setLiveSource(lastValueRef.current ?? props.content);
+    }
+  }, [effectiveScramblePreview, props.content]);
+
+  useEffect(() => {
     const code = props.content;
-    if (code !== undefined) {
+    if (code !== undefined && effectiveScramblePreviewRef.current) {
       setLiveSource(code);
     }
     const model = editorRef.current?.getModel();
@@ -787,9 +795,8 @@ export const CodeEditor = React.forwardRef<CodeEditorHandle, CodeEditorProps>((p
   }, [props.content]);
 
   // ── Handler: content changed ──
-  // Send didChange immediately so the LSP worker can cancel stale semantic work
-  // and run Tier 1 syntax/WASM lints without an extra 300ms client-side stall.
-  // Keep onParsed debounced & memoized so parent context refreshes don't fire per keystroke.
+  // Debounce parent onChange & LSP didChange so fast keystrokes in Monaco
+  // never trigger synchronous React tree re-renders of ModelScriptEditor.
   const notifyParsed = useMemo(
     () =>
       debounce(() => {
@@ -806,22 +813,33 @@ export const CodeEditor = React.forwardRef<CodeEditorHandle, CodeEditorProps>((p
     [],
   );
 
+  const sendDebouncedOnChange = useMemo(
+    () =>
+      debounce((value: string) => {
+        onChangeRef.current?.(value);
+      }, 120),
+    [],
+  );
+
   useEffect(() => {
     return () => {
       notifyParsed.cancel();
       sendDebouncedDidChange.cancel();
+      sendDebouncedOnChange.cancel();
     };
-  }, [notifyParsed, sendDebouncedDidChange]);
+  }, [notifyParsed, sendDebouncedDidChange, sendDebouncedOnChange]);
 
   const handleDidChangeContent = (value: string | undefined) => {
     if (value === undefined) return;
     lastValueRef.current = value;
-    setLiveSource(value);
+    if (effectiveScramblePreviewRef.current) {
+      setLiveSource(value);
+    }
     pendingEchoesRef.current.push(value);
     if (pendingEchoesRef.current.length > 64) {
       pendingEchoesRef.current.shift();
     }
-    props.onChange?.(value);
+    sendDebouncedOnChange(value);
     if (lintOnTypeRef.current) {
       sendDebouncedDidChange(uriRef.current, value);
       notifyParsed();
@@ -833,8 +851,10 @@ export const CodeEditor = React.forwardRef<CodeEditorHandle, CodeEditorProps>((p
     sync: async () => {
       notifyParsed.cancel();
       sendDebouncedDidChange.cancel();
+      sendDebouncedOnChange.cancel();
       const value = editorRef.current?.getValue();
       if (value !== undefined) {
+        onChangeRef.current?.(value);
         await didChange(uriRef.current, value);
       }
     },

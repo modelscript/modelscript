@@ -156,8 +156,8 @@ describe("SysML v2 CST-Guided Concrete Syntax Rewriting", () => {
 }`;
     const edits = computeSysML2ConnectionInsert(docText, "Battery", "Inverter", null);
     assert.strictEqual(edits.length, 1);
-    assert.ok(edits[0].newText.includes("connection Battery_to_Inverter : Connect"));
-    assert.ok(edits[0].newText.includes("connect Battery to Inverter;"));
+    assert.ok(edits[0].newText.includes("connection Battery_to_Inverter connect Battery to Inverter;"));
+    assert.ok(!edits[0].newText.includes(": Connect"));
     assert.ok(!edits[0].newText.includes("transition first"));
   });
 

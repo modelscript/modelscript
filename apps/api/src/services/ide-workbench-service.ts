@@ -121,7 +121,7 @@ export function patchWebviewPreHtml(html: string): string {
 }
 
 /**
- * Renders the VS Code Web workbench HTML document configured with the Ansatz Studio extension,
+ * Renders the VS Code Web workbench HTML document configured with the ModelScript Studio extension,
  * `github-fs` virtual filesystem provider, Open VSX gallery, and hash-based workspace routing.
  */
 export function renderWorkbenchHtml(
@@ -135,7 +135,7 @@ export function renderWorkbenchHtml(
   if (!template) {
     return {
       status: 503,
-      html: `<!DOCTYPE html><html><head><title>Ansatz Studio Unavailable</title></head><body style="background:#0d1117;color:#c9d1d9;font-family:system-ui,sans-serif;padding:32px;"><h2>VS Code Web workbench template not found</h2><p>Run <code>npm run download-vscode --workspace=@modelscript/ide &amp;&amp; npm run build-extension --workspace=@modelscript/ide</code> to initialize the local IDE bundle.</p></body></html>`,
+      html: `<!DOCTYPE html><html><head><title>ModelScript Studio Unavailable</title></head><body style="background:#0d1117;color:#c9d1d9;font-family:system-ui,sans-serif;padding:32px;"><h2>VS Code Web workbench template not found</h2><p>Run <code>npm run download-vscode --workspace=@modelscript/ide &amp;&amp; npm run build-extension --workspace=@modelscript/ide</code> to initialize the local IDE bundle.</p></body></html>`,
     };
   }
 

@@ -847,7 +847,7 @@ function rebuildGroupSummaries(
 }
 
 /**
- * Applies interactive Ansatz Editor or Social RLHF annotator overrides to an existing
+ * Applies interactive ModelScript Editor or Social RLHF annotator overrides to an existing
  * 4-column RelationalHypergraphRecord, returning a clean updated copy with recomputed `mInit`.
  */
 export function applyHypergraphOverrides(

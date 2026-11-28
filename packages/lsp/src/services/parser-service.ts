@@ -75,6 +75,7 @@ export class ParserService {
   public sharedContext: SharedCompilerContext | null = null;
   public sharedFs?: BrowserFileSystem | undefined;
   public registryUrl?: string | undefined;
+  public disableRemoteLookups = false;
   private clearDiagramCacheCallback?: (() => void) | undefined;
 
   /** Registers pre-bundled syntax and field name tables for browser WASM parser loading. */
@@ -887,6 +888,7 @@ export class ParserService {
       setUseLocalMsl: (val: boolean) => {
         this.useLocalMsl = val;
       },
+      isDisableRemoteLookups: () => this.disableRemoteLookups,
       getValidationServiceRef: () => this.validationServiceRef,
       setValidationServiceRef: (ref: ValidationServiceRefLike | null) => {
         this.validationServiceRef = ref;

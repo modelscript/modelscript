@@ -41,6 +41,8 @@ import { reduceNodeBreakerToBuses } from "../netlist/node-breaker.js";
 import {
   extractPowerFlowNetlist,
   extractPowerFlowNetlistFromSoa,
+  normalizeXfmrImpedance,
+  normalizeXfmrTap,
   type PowerFlowNetlist,
 } from "../netlist/powerflow-netlist.js";
 import { parseRaw } from "../parser/raw-parser.js";
@@ -1365,7 +1367,7 @@ function solvePowerFlowFromNetlist(
     for (let idxB = 0; idxB < soa.nBranches; idxB++) {
       if (soa.brSt[idxB] === 0) continue;
       const fromBus = soa.brFrom[idxB]!;
-      const toBus = soa.brTo[idxB]!;
+      const toBus = Math.abs(soa.brTo[idxB]!);
       const fIdx = busIndices.get(fromBus);
       const tIdx = busIndices.get(toBus);
       if (fIdx === undefined || tIdx === undefined) continue;
@@ -1389,12 +1391,13 @@ function solvePowerFlowFromNetlist(
     const { psseCase } = source;
     for (const br of psseCase.branches) {
       if (br.st === 0) continue;
+      const toBus = Math.abs(br.j);
       const fIdx = busIndices.get(br.i);
-      const tIdx = busIndices.get(br.j);
+      const tIdx = busIndices.get(toBus);
       if (fIdx === undefined || tIdx === undefined) continue;
       pushPiBranchFlow(
         br.i,
-        br.j,
+        toBus,
         br.ckt.trim() || "1",
         fIdx,
         tIdx,
@@ -1421,13 +1424,16 @@ function solvePowerFlowFromNetlist(
       const thetaI = Va[fIdx]!;
       const thetaJ = Va[tIdx]!;
 
-      const r = xf.r12;
-      const x = xf.x12 !== 0 ? xf.x12 : 1e-5;
+      const [rNorm, xNorm] = normalizeXfmrImpedance(xf.r12, xf.x12, xf.cz, sbase, xf.sbase12);
+      const r = rNorm;
+      const x = xNorm !== 0 ? xNorm : 1e-5;
       const zMagSq = r * r + x * x;
       const g = r / zMagSq;
       const b = -x / zMagSq;
 
-      const a = (xf.windv1 > 0 ? xf.windv1 : 1.0) / (xf.windv2 > 0 ? xf.windv2 : 1.0);
+      const t1 = normalizeXfmrTap(xf.windv1, xf.cw, psseCase.buses.get(xf.i)?.baseKv ?? 0);
+      const t2 = normalizeXfmrTap(xf.windv2, xf.cw, psseCase.buses.get(xf.j)?.baseKv ?? 0);
+      const a = t1 / t2;
       const alpha = ((xf.ang1 || 0) * Math.PI) / 180.0;
       const delta = thetaI - thetaJ - alpha;
 
@@ -1486,13 +1492,7 @@ function solvePowerFlowFromNetlist(
 export interface PsseDynamicEvent {
   timeSec: number;
   type:
-    | "bus_fault"
-    | "clear_fault"
-    | "branch_fault"
-    | "trip_branch"
-    | "trip_generator"
-    | "shed_load"
-    | "step_reference";
+    "bus_fault" | "clear_fault" | "branch_fault" | "trip_branch" | "trip_generator" | "shed_load" | "step_reference";
   busNumber?: number | undefined;
   toBusNumber?: number | undefined;
   ckt?: string | undefined;
@@ -2473,7 +2473,8 @@ export function simulatePsseTransient(psseCase: PsseCase, options: PsseTransient
           const cleanCkt = (ev.ckt ?? "1").trim() || "1";
           const br = psseCase.branches.find(
             (x) =>
-              ((x.i === ev.busNumber && x.j === ev.toBusNumber) || (x.i === ev.toBusNumber && x.j === ev.busNumber)) &&
+              ((x.i === ev.busNumber && Math.abs(x.j) === ev.toBusNumber) ||
+                (x.i === ev.toBusNumber && Math.abs(x.j) === ev.busNumber)) &&
               (x.ckt.trim() || "1") === cleanCkt,
           );
           if (idxA !== undefined && idxB !== undefined && br) {
@@ -3185,7 +3186,8 @@ export function analyzeN1Contingencies(
             case "open_branch": {
               for (const br of psseCase.branches) {
                 if (
-                  ((br.i === a.fromBus && br.j === a.toBus) || (br.i === a.toBus && br.j === a.fromBus)) &&
+                  ((br.i === a.fromBus && Math.abs(br.j) === a.toBus) ||
+                    (br.i === a.toBus && Math.abs(br.j) === a.fromBus)) &&
                   (a.ckt === "*" || br.ckt.trim() === a.ckt.trim())
                 ) {
                   const prev = br.st;
@@ -3212,7 +3214,8 @@ export function analyzeN1Contingencies(
             case "close_branch": {
               for (const br of psseCase.branches) {
                 if (
-                  ((br.i === a.fromBus && br.j === a.toBus) || (br.i === a.toBus && br.j === a.fromBus)) &&
+                  ((br.i === a.fromBus && Math.abs(br.j) === a.toBus) ||
+                    (br.i === a.toBus && Math.abs(br.j) === a.fromBus)) &&
                   (a.ckt === "*" || br.ckt.trim() === a.ckt.trim())
                 ) {
                   const prev = br.st;
@@ -3238,7 +3241,7 @@ export function analyzeN1Contingencies(
             }
             case "disconnect_bus": {
               for (const br of psseCase.branches) {
-                if (br.i === a.bus || br.j === a.bus) {
+                if (br.i === a.bus || Math.abs(br.j) === a.bus) {
                   const prev = br.st;
                   br.st = 0;
                   restoreFns.push(() => {
@@ -3278,7 +3281,8 @@ export function analyzeN1Contingencies(
             case "change_rating": {
               for (const br of psseCase.branches) {
                 if (
-                  ((br.i === a.fromBus && br.j === a.toBus) || (br.i === a.toBus && br.j === a.fromBus)) &&
+                  ((br.i === a.fromBus && Math.abs(br.j) === a.toBus) ||
+                    (br.i === a.toBus && Math.abs(br.j) === a.fromBus)) &&
                   (a.ckt === "*" || br.ckt.trim() === a.ckt.trim())
                 ) {
                   const prev = br.rateA;
@@ -3322,9 +3326,9 @@ export function analyzeN1Contingencies(
         const sol = solvePowerFlow(psseCase);
         contingencies.push(
           evaluateSolution(
-            `BR_${br.i}_${br.j}_${br.ckt.trim() || "1"}`,
+            `BR_${br.i}_${Math.abs(br.j)}_${br.ckt.trim() || "1"}`,
             "branch",
-            `Line ${br.i} - ${br.j} Ckt ${br.ckt.trim() || "1"}`,
+            `Line ${br.i} - ${Math.abs(br.j)} Ckt ${br.ckt.trim() || "1"}`,
             sol,
           ),
         );
@@ -3584,17 +3588,19 @@ export function calculateShortCircuit(
     const seqBranchMap = new Map<string, (typeof seqCase.branches)[number]>();
     for (const sb of seqCase.branches) {
       const ckt = sb.ckt.trim() || "1";
-      seqBranchMap.set(`${sb.i}_${sb.j}_${ckt}`, sb);
-      seqBranchMap.set(`${sb.j}_${sb.i}_${ckt}`, sb);
+      const sbJ = Math.abs(sb.j);
+      seqBranchMap.set(`${sb.i}_${sbJ}_${ckt}`, sb);
+      seqBranchMap.set(`${sbJ}_${sb.i}_${ckt}`, sb);
     }
 
     for (const br of psseCase.branches) {
       if (br.st === 0) continue;
+      const brJ = Math.abs(br.j);
       const iIdx = netlist.busIndices.get(br.i);
-      const jIdx = netlist.busIndices.get(br.j);
+      const jIdx = netlist.busIndices.get(brJ);
       if (iIdx === undefined || jIdx === undefined) continue;
       const ckt = br.ckt.trim() || "1";
-      const sb = seqBranchMap.get(`${br.i}_${br.j}_${ckt}`);
+      const sb = seqBranchMap.get(`${br.i}_${brJ}_${ckt}`);
       const r0 = sb ? sb.r0 : br.r * 2.5;
       const x0 = sb && Math.abs(sb.x0) > 1e-7 ? sb.x0 : br.x * 2.5;
       const b0 = sb ? sb.b0 : br.b;
@@ -3675,12 +3681,12 @@ export function calculateShortCircuit(
       if (i1 === undefined || j1 === undefined || i2 === undefined || j2 === undefined) continue;
       const b1 = psseCase.branches.find(
         (b) =>
-          ((b.i === m.i1 && b.j === m.j1) || (b.i === m.j1 && b.j === m.i1)) &&
+          ((b.i === m.i1 && Math.abs(b.j) === Math.abs(m.j1)) || (b.i === Math.abs(m.j1) && Math.abs(b.j) === m.i1)) &&
           (b.ckt.trim() || "1") === (m.ckt1.trim() || "1"),
       );
       const b2 = psseCase.branches.find(
         (b) =>
-          ((b.i === m.i2 && b.j === m.j2) || (b.i === m.j2 && b.j === m.i2)) &&
+          ((b.i === m.i2 && Math.abs(b.j) === Math.abs(m.j2)) || (b.i === Math.abs(m.j2) && Math.abs(b.j) === m.i2)) &&
           (b.ckt.trim() || "1") === (m.ckt2.trim() || "1"),
       );
       if (!b1 || !b2 || b1.st === 0 || b2.st === 0) continue;

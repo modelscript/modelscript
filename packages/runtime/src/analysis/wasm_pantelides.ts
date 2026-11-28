@@ -1424,7 +1424,7 @@ export function pantelidesIndexReductionArena(
     for (let i = 0; i < eqCountSnapshot; i++) {
       if (isSkipArenaEq(arena, i)) continue;
       if (arena.getEqKind(i) !== EqKind.Simple) continue;
-      if (algDefEqIndices.has(i)) continue;
+      if (algDefEqIndices.has(i) || stateSelectionMap.has(i)) continue;
 
       const rawLeft = arena.getEqLhs(i);
       const rawRight = arena.getEqRhs(i);
@@ -1455,8 +1455,6 @@ export function pantelidesIndexReductionArena(
       if (constrainedState < 0 || dummyDerivatives.has(constrainedState)) continue;
       dummyDerivatives.add(constrainedState);
       stateSelectionMap.set(i, constrainedState);
-
-      arena.setEqKind(i, EqKind.InitialSimple);
 
       const dLeft = differentiateArenaExpression(arena, left, stateVarStringIds);
       const dRight = differentiateArenaExpression(arena, right, stateVarStringIds);
@@ -1578,7 +1576,7 @@ export function pantelidesIndexReductionArena(
           return false;
         };
 
-        if (!dfs(eqIdx) && visitedTokens.size > 0) {
+        if (!dfs(eqIdx) && !stateSelectionMap.has(eqIdx) && visitedTokens.size > 0) {
           // Found a coupled multi-equation Minimal Structurally Singular (MSS) subset!
           // Isolate matched highest-order tokens from their matched equations in the MSS component
           // and substitute them into the unmatched equation `eqIdx`.
@@ -1655,7 +1653,6 @@ export function pantelidesIndexReductionArena(
               if (constrainedState >= 0 && !dummyDerivatives.has(constrainedState)) {
                 dummyDerivatives.add(constrainedState);
                 stateSelectionMap.set(eqIdx, constrainedState);
-                arena.setEqKind(eqIdx, EqKind.InitialSimple);
 
                 const dLeft = differentiateArenaExpression(arena, redLeft, stateVarStringIds);
                 const dRight = differentiateArenaExpression(arena, redRight, stateVarStringIds);

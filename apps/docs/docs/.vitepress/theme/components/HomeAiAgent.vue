@@ -2,7 +2,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import type { IconName } from "../data/icons";
-import mcpData from "../data/mcp-tools.generated.json";
+import { METRICS } from "../data/metrics";
 import {
   executeScenarioLive,
   parsePromptIntent,
@@ -740,7 +740,7 @@ onBeforeUnmount(() => {
         <h2 class="ms-h2">Give AI agents a deterministic compiler and physics engine</h2>
         <p class="ms-lead">
           Language models hallucinate when guessing differential equations in plain text.
-          <code>@modelscript/mcp</code> exposes {{ mcpData.toolCount }} compiler, solver, and formal verification tools
+          <code>@modelscript/mcp</code> exposes {{ METRICS.mcpTools }} compiler, solver, and formal verification tools
           so AI agents can compile, simulate, and prove engineering designs in a closed loop.
         </p>
       </header>

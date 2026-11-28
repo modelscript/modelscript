@@ -207,7 +207,7 @@ msx dhf audit release_v1.dhf.md
 Enterprise teams can connect cloud AI agents and internal copilot orchestrators directly to the Hub's **Hosted Model Context Protocol (MCP) Gateway**:
 
 - **`GET /api/v1/mcp/sse`**: Authenticates via Bearer token (`JWT` or `ms_bot_*`) and opens a server-sent events transport session.
-- **`POST /api/v1/mcp/messages`**: Dispatches any of the [121 static MCP engineering tools](../reference/mcp-and-ide.md) inside sandboxed worker isolates with automatic compute credit metering and full audit-ledger logging of every AI tool invocation.
+- **`POST /api/v1/mcp/messages`**: Dispatches any of the [{{metrics.mcpTools}} static MCP engineering tools](../reference/mcp-and-ide.md) inside sandboxed worker isolates with automatic compute credit metering and full audit-ledger logging of every AI tool invocation.
 
 ---
 
@@ -258,7 +258,7 @@ For regulated utilities, civil aerospace manufacturers, medical device companies
 
 #### B.1 Single-Container Air-Gapped Intranet Appliance (Recommended for Isolated Enclaves / NERC CIP / Cleanrooms)
 
-Bundles the API server, `@modelscript/ee`, Web SPA (Ansatz & Studio), Unified Documentation Portal (`/docs`), and Studio into a single hardened container on port `8080` with zero outbound network dependencies:
+Bundles the API server, `@modelscript/ee`, Web SPA (ModelScript Editor & ModelScript Studio), Unified Documentation Portal (`/docs`), and ModelScript Studio into a single hardened container on port `8080` with zero outbound network dependencies:
 
 ```bash
 # 1. On an internet-connected bastion, pull and export the appliance image for offline transfer

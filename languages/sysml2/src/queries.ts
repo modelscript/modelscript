@@ -16,9 +16,11 @@ import {
   parseSignedNumberFromLeaves,
   parseSysmlSource,
   readDottedChainFromLeaves,
+  stripLeadingTilde,
   stripNamespaceWildcard,
   stripSurroundingQuotes,
 } from "./cst-utils.js";
+import { computeUnitScaleFactor } from "./dimensions.js";
 import { emitAxioms } from "./reasoner-bridge.js";
 
 function extractSysmlImplementsTarget(clause: string): string | undefined {
@@ -92,6 +94,7 @@ export const defAttrs = (_defKind: string) => (self: SysmlRuleSelf) => ({
   name: self.declaredName,
   exports: ["body"],
   attributes: {
+    defKind: _defKind,
     isAbstract: self.isAbstract,
     isVariation: self.isVariation,
     shortName: self.declaredShortName,
@@ -104,6 +107,7 @@ export const usageAttrs = (_usageKind: string) => (self: SysmlRuleSelf) => ({
   kind: "Usage" as const,
   name: self.declaredName,
   attributes: {
+    usageKind: _usageKind,
     direction: self.direction,
     isAbstract: self.isAbstract,
     isVariation: self.isVariation,
@@ -122,6 +126,49 @@ export const usageAttrs = (_usageKind: string) => (self: SysmlRuleSelf) => ({
   },
 });
 
+function inferDefKindFromRule(ruleName: string): string {
+  switch (ruleName) {
+    case "CalculationDefinition":
+      return "calc";
+    case "EnumerationDefinition":
+      return "enumeration";
+    case "UseCaseDefinition":
+      return "use_case";
+    case "AnalysisCaseDefinition":
+      return "analysis";
+    case "VerificationCaseDefinition":
+      return "verification";
+    default:
+      return ruleName.endsWith("Definition") ? ruleName.slice(0, -10).toLowerCase() : ruleName.toLowerCase();
+  }
+}
+
+function inferUsageKindFromRule(ruleName: string): string {
+  switch (ruleName) {
+    case "DefaultReferenceUsage":
+    case "ReferenceUsage":
+      return "ref";
+    case "CalculationUsage":
+      return "calc";
+    case "BindingConnectorAsUsage":
+      return "binding";
+    case "SuccessionAsUsage":
+      return "succession";
+    case "SatisfyRequirementUsage":
+    case "VerifyRequirementUsage":
+    case "ObjectiveRequirementUsage":
+      return "requirement";
+    case "ExhibitStateUsage":
+      return "state";
+    case "IncludeUseCaseUsage":
+      return "use_case";
+    case "PerformActionUsage":
+      return "action";
+    default:
+      return ruleName.endsWith("Usage") ? ruleName.slice(0, -5).toLowerCase() : ruleName.toLowerCase();
+  }
+}
+
 // ---- shared queries ----
 
 /** Shared queries for all Definition and Package rules */
@@ -136,6 +183,10 @@ export const namespaceQueries = {
 /** Structural queries for definitions — filter children by usageKind metadata */
 export const definitionStructuralQueries = {
   ...namespaceQueries,
+  defKind: (_db: QueryDB, self: SymbolEntry) => {
+    const metaVal = metaStr(self, "defKind");
+    return metaVal && /^[a-z_]+$/.test(metaVal) ? metaVal : inferDefKindFromRule(self.ruleName);
+  },
   inferredSuperClasses: (db: QueryDB, self: SymbolEntry) => packageTraceabilityQueries.inferredSuperClasses(db, self),
   ownedParts: (db: QueryDB, self: SymbolEntry) => db.childrenOf(self.id).filter((c) => c.ruleName === "PartUsage"),
   ownedAttributes: (db: QueryDB, self: SymbolEntry) =>
@@ -494,22 +545,32 @@ export const resolveFeatureInScope = (db: QueryDB, scopeId: number | null, name:
 
 /** Queries for all Usage rules */
 export const usageQueries = {
+  usageKind: (_db: QueryDB, self: SymbolEntry) => {
+    const metaVal = metaStr(self, "usageKind");
+    return metaVal && /^[a-z_]+$/.test(metaVal) ? metaVal : inferUsageKindFromRule(self.ruleName);
+  },
+  isConjugated: (db: QueryDB, self: SymbolEntry) =>
+    db.childrenOf(self.id).some((c) => c.ruleName === "ConjugatedPortTyping"),
   inferredSuperClasses: (db: QueryDB, self: SymbolEntry) => packageTraceabilityQueries.inferredSuperClasses(db, self),
   ownedFeatures: (db: QueryDB, self: SymbolEntry) => db.childrenOf(self.id).filter((c) => c.kind === "Usage"),
   resolvedType: (db: QueryDB, self: SymbolEntry) => {
-    // Find child OwnedFeatureTyping ref entries and resolve the type in scope
+    // Find child OwnedFeatureTyping or ConjugatedPortTyping ref entries and resolve the type in scope
     for (const child of db.childrenOf(self.id)) {
-      if (child.ruleName === "OwnedFeatureTyping" && child.name) {
-        const resolved = resolveFeatureInScope(db, self.parentId, child.name);
+      if ((child.ruleName === "OwnedFeatureTyping" || child.ruleName === "ConjugatedPortTyping") && child.name) {
+        const cleanTypeName = stripLeadingTilde(child.name);
+        if (!cleanTypeName) continue;
+        const resolved = resolveFeatureInScope(db, self.parentId, cleanTypeName);
         if (resolved) return resolved;
       }
     }
     return null;
   },
   typeSpecifier: (db: QueryDB, self: SymbolEntry) => {
-    // Resolve type from child OwnedFeatureTyping ref
-    const typeChild = db.childrenOf(self.id).find((c) => c.ruleName === "OwnedFeatureTyping");
-    let typeName = typeChild?.name ?? null;
+    // Resolve type from child OwnedFeatureTyping or ConjugatedPortTyping ref
+    const typeChild = db
+      .childrenOf(self.id)
+      .find((c) => c.ruleName === "OwnedFeatureTyping" || c.ruleName === "ConjugatedPortTyping");
+    let typeName = typeChild?.name ? stripLeadingTilde(typeChild.name) : null;
     if (typeName === "KerML::Real" || typeName === "ISQ::Real") typeName = "Real";
     if (typeName === "KerML::Integer") typeName = "Integer";
     if (typeName === "KerML::Boolean") typeName = "Boolean";
@@ -567,6 +628,8 @@ export const usageModel = {
   },
   queryTypes: {
     resolvedType: "DefinitionNode | null" as const,
+    typeSpecifier: "string | null" as const,
+    isConjugated: "boolean" as const,
     ownedFeatures: "UsageNode[]" as const,
     redefinedFeatures: "SemanticNode[]" as const,
     subsettedFeatures: "SemanticNode[]" as const,
@@ -735,12 +798,13 @@ export const getFeatureValue = (
   entry: SymbolEntry,
   evalScopeId?: number | null,
   bindings?: EvalBindings,
+  scaleUnits = false,
 ): EvalResult => {
   const cst = db.cstNode(entry.id) as CSTNode | null;
   if (cst) {
     const exprNode = extractValueExprFromFeatureNode(cst);
     if (exprNode) {
-      return evaluateExpressionNode(db, exprNode, evalScopeId ?? entry.parentId, bindings);
+      return evaluateExpressionNode(db, exprNode, evalScopeId ?? entry.parentId, bindings, scaleUnits);
     }
   }
 
@@ -787,6 +851,7 @@ export const resolveFeaturePath = (
   names: string[],
   scopeId: number | null,
   bindings?: EvalBindings,
+  scaleUnits = true,
 ): EvalResult => {
   if (names.length === 0) return undefined;
 
@@ -802,7 +867,7 @@ export const resolveFeaturePath = (
 
   // If single name, return its value directly
   if (names.length === 1) {
-    return getFeatureValue(db, current, scopeId, bindings);
+    return getFeatureValue(db, current, scopeId, bindings, scaleUnits);
   }
 
   // Walk the chain: for each step, resolve local member/redefinition or type member
@@ -857,7 +922,7 @@ export const resolveFeaturePath = (
 
     // If this is the last step, return the value
     if (i === names.length - 1) {
-      return getFeatureValue(db, found, current.id, bindings);
+      return getFeatureValue(db, found, current.id, bindings, scaleUnits);
     }
 
     // Otherwise, continue traversal
@@ -1125,6 +1190,7 @@ function evaluateArithmeticSubtree(
   root: CSTNode,
   scopeId: number | null,
   bindings?: EvalBindings,
+  scaleUnits = true,
 ): EvalResult {
   const atoms: number[] = [];
   const ops: string[] = [];
@@ -1146,7 +1212,7 @@ function evaluateArithmeticSubtree(
         return true;
       }
     }
-    const val = evaluateExpressionNode(db, cur, scopeId, bindings);
+    const val = evaluateExpressionNode(db, cur, scopeId, bindings, scaleUnits);
     if (typeof val !== "number") return false;
     atoms.push(val);
     return true;
@@ -1184,6 +1250,7 @@ export const evaluateExpressionNode = (
   node: CSTNode,
   scopeId: number | null,
   bindings?: EvalBindings,
+  scaleUnits = true,
 ): EvalResult => {
   switch (node.type) {
     // --- Literals ---
@@ -1219,14 +1286,14 @@ export const evaluateExpressionNode = (
     // --- Arithmetic ---
     case "AdditiveExpression":
     case "MultiplicativeExpression":
-      return evaluateArithmeticSubtree(db, node, scopeId, bindings);
+      return evaluateArithmeticSubtree(db, node, scopeId, bindings, scaleUnits);
 
     case "ExponentiationExpression": {
       const baseNode = node.childForFieldName("base") ?? node.childrenForFieldName("operand")?.[0];
       const expNode = node.childForFieldName("exponent") ?? node.childrenForFieldName("operand")?.[1];
       if (!baseNode || !expNode) return undefined;
-      const left = evaluateExpressionNode(db, baseNode, scopeId, bindings);
-      const right = evaluateExpressionNode(db, expNode, scopeId, bindings);
+      const left = evaluateExpressionNode(db, baseNode, scopeId, bindings, scaleUnits);
+      const right = evaluateExpressionNode(db, expNode, scopeId, bindings, scaleUnits);
       if (typeof left !== "number" || typeof right !== "number") return undefined;
       return Math.pow(left, right);
     }
@@ -1236,7 +1303,7 @@ export const evaluateExpressionNode = (
       const op = node.childForFieldName("operator");
       const operand = node.childForFieldName("operand");
       if (!op || !operand) return undefined;
-      const val = evaluateExpressionNode(db, operand, scopeId, bindings);
+      const val = evaluateExpressionNode(db, operand, scopeId, bindings, scaleUnits);
       switch (op.text) {
         case "+":
           return typeof val === "number" ? val : undefined;
@@ -1253,56 +1320,126 @@ export const evaluateExpressionNode = (
 
     // --- Relational ---
     case "RelationalExpression": {
-      let operands = node.childrenForFieldName("operand");
-      let operators = node
-        .childrenForFieldName("operator")
-        .map((op) => (op.text ?? op.children?.[0]?.text ?? "").trim());
-      if (operands.length < 2 && node.children.length === 3) {
-        operands = [node.children[0]!, node.children[2]!];
-        operators = [(node.children[1]!.text ?? "").trim()];
-      }
+      const operands: CSTNode[] = [];
+      const operators: string[] = [];
+      const collect = (curNode: CSTNode) => {
+        let cur = curNode;
+        while (cur.type === "OwnedExpression" && cur.children.length === 1) {
+          cur = cur.children[0]!;
+        }
+        if (cur.type === "RelationalExpression") {
+          let ops = cur.childrenForFieldName("operand");
+          let opToks = cur
+            .childrenForFieldName("operator")
+            .map((op) => (op.text ?? op.children?.[0]?.text ?? "").trim());
+          if (ops.length < 2 && cur.children.length === 3) {
+            ops = [cur.children[0]!, cur.children[2]!];
+            opToks = [(cur.children[1]!.text ?? "").trim()];
+          }
+          if (ops.length >= 2 && opToks.length >= ops.length - 1) {
+            collect(ops[0]!);
+            for (let i = 0; i < ops.length - 1; i++) {
+              operators.push(opToks[i]!);
+              collect(ops[i + 1]!);
+            }
+            return;
+          }
+        }
+        operands.push(cur);
+      };
+      collect(node);
       if (operands.length < 2 || operators.length === 0) return undefined;
-      const left = evaluateExpressionNode(db, operands[0]!, scopeId, bindings);
-      const right = evaluateExpressionNode(db, operands[1]!, scopeId, bindings);
-      if (typeof left !== "number" || typeof right !== "number") return undefined;
-      const opText = operators[0];
-      switch (opText) {
-        case "<":
-          return left < right;
-        case ">":
-          return left > right;
-        case "<=":
-          return left <= right;
-        case ">=":
-          return left >= right;
-        default:
-          return undefined;
+      const values: number[] = [];
+      for (const operandNode of operands) {
+        const val = evaluateExpressionNode(db, operandNode, scopeId, bindings);
+        if (typeof val !== "number") return undefined;
+        values.push(val);
       }
+      const pairCount = Math.min(operators.length, values.length - 1);
+      for (let i = 0; i < pairCount; i++) {
+        const left = values[i]!;
+        const right = values[i + 1]!;
+        const opText = operators[i];
+        let ok = false;
+        switch (opText) {
+          case "<":
+            ok = left < right;
+            break;
+          case ">":
+            ok = left > right;
+            break;
+          case "<=":
+            ok = left <= right;
+            break;
+          case ">=":
+            ok = left >= right;
+            break;
+          default:
+            return undefined;
+        }
+        if (!ok) return false;
+      }
+      return true;
     }
 
     // --- Equality ---
     case "EqualityExpression": {
-      const operands = node.childrenForFieldName("operand");
-      const operators = node
-        .childrenForFieldName("operator")
-        .map((op) => (op.text ?? op.children?.[0]?.text ?? "").trim());
+      const operands: CSTNode[] = [];
+      const operators: string[] = [];
+      const collect = (curNode: CSTNode) => {
+        let cur = curNode;
+        while (cur.type === "OwnedExpression" && cur.children.length === 1) {
+          cur = cur.children[0]!;
+        }
+        if (cur.type === "EqualityExpression") {
+          let ops = cur.childrenForFieldName("operand");
+          let opToks = cur
+            .childrenForFieldName("operator")
+            .map((op) => (op.text ?? op.children?.[0]?.text ?? "").trim());
+          if (ops.length < 2 && cur.children.length === 3) {
+            ops = [cur.children[0]!, cur.children[2]!];
+            opToks = [(cur.children[1]!.text ?? "").trim()];
+          }
+          if (ops.length >= 2 && opToks.length >= ops.length - 1) {
+            collect(ops[0]!);
+            for (let i = 0; i < ops.length - 1; i++) {
+              operators.push(opToks[i]!);
+              collect(ops[i + 1]!);
+            }
+            return;
+          }
+        }
+        operands.push(cur);
+      };
+      collect(node);
       if (operands.length < 2 || operators.length === 0) return undefined;
-      const left = evaluateExpressionNode(db, operands[0]!, scopeId, bindings);
-      const right = evaluateExpressionNode(db, operands[1]!, scopeId, bindings);
-      if (left === undefined || right === undefined) return undefined;
-      const opText = operators[0];
-      switch (opText) {
-        case "==":
-          return left === right;
-        case "!=":
-          return left !== right;
-        case "===":
-          return left === right;
-        case "!==":
-          return left !== right;
-        default:
-          return undefined;
+      const values: Exclude<EvalResult, undefined>[] = [];
+      for (const operandNode of operands) {
+        const val = evaluateExpressionNode(db, operandNode, scopeId, bindings);
+        if (val === undefined) return undefined;
+        values.push(val);
       }
+      const pairCount = Math.min(operators.length, values.length - 1);
+      for (let i = 0; i < pairCount; i++) {
+        const left = values[i];
+        const right = values[i + 1];
+        const opText = operators[i];
+        let ok = false;
+        switch (opText) {
+          case "==":
+          case "===":
+            ok = left === right;
+            break;
+          case "!=":
+          case "!==":
+            ok = left !== right;
+            break;
+          default:
+            return undefined;
+        }
+        if (!ok) return false;
+      }
+      return true;
     }
 
     // --- Logical ---
@@ -1389,33 +1526,57 @@ export const evaluateExpressionNode = (
     case "FeatureReferenceExpression": {
       const names = extractNameChain(node);
       if (names.length === 0) return undefined;
-      return resolveFeaturePath(db, names, scopeId, bindings);
+      return resolveFeaturePath(db, names, scopeId, bindings, scaleUnits);
     }
 
     case "PrimaryExpression": {
       // Check for parenthesized expression: ( expr )
       const expr = node.childForFieldName("operand");
-      if (expr) return evaluateExpressionNode(db, expr, scopeId, bindings);
+      if (expr) return evaluateExpressionNode(db, expr, scopeId, bindings, scaleUnits);
 
       // Check for dot-path feature chain
       const names = extractNameChain(node);
       if (names.length > 0) {
-        return resolveFeaturePath(db, names, scopeId, bindings);
+        return resolveFeaturePath(db, names, scopeId, bindings, scaleUnits);
       }
 
       // Check children
       for (const child of node.children) {
-        const val = evaluateExpressionNode(db, child, scopeId, bindings);
+        const val = evaluateExpressionNode(db, child, scopeId, bindings, scaleUnits);
         if (val !== undefined) return val;
       }
       return undefined;
+    }
+
+    // --- Measurements with physical units (scaled to coherent SI base units) ---
+    case "MeasurementExpression": {
+      const valNode = node.childForFieldName("value") ?? node.children[0];
+      if (!valNode) return undefined;
+      const val = evaluateExpressionNode(db, valNode, scopeId, bindings, scaleUnits);
+      if (typeof val !== "number" || !scaleUnits) return val;
+
+      let unitNode: CSTNode | null = node.childForFieldName("unit");
+      if (!unitNode) {
+        for (const child of node.children) {
+          if (
+            child.type === "UnitBinaryExpression" ||
+            child.type === "UnitExponentExpression" ||
+            child.type === "FeatureReferenceExpression"
+          ) {
+            unitNode = child;
+            break;
+          }
+        }
+      }
+      const scale = computeUnitScaleFactor(unitNode as Parameters<typeof computeUnitScaleFactor>[0]);
+      return scale !== null ? val * scale : val;
     }
 
     // --- Wrapped expressions ---
     case "OwnedExpression":
     case "ExpressionBody": {
       for (const child of node.children) {
-        const val = evaluateExpressionNode(db, child, scopeId, bindings);
+        const val = evaluateExpressionNode(db, child, scopeId, bindings, scaleUnits);
         if (val !== undefined) return val;
       }
       return undefined;
@@ -1424,7 +1585,7 @@ export const evaluateExpressionNode = (
     default: {
       // For wrapper nodes, try to evaluate the first recognized child
       for (const child of node.children) {
-        const val = evaluateExpressionNode(db, child, scopeId, bindings);
+        const val = evaluateExpressionNode(db, child, scopeId, bindings, scaleUnits);
         if (val !== undefined) return val;
       }
       return undefined;
@@ -1889,7 +2050,7 @@ export function resolveSatisfyingTargetRequirement(db: QueryDB, entry: SymbolEnt
   const cst = db.cstNode(entry.id) as CSTNode | null;
   const satFeatNode = cst?.childForFieldName("satisfyingFeature") ?? null;
 
-  let rawTarget = entry.name && entry.name !== entry.ruleName ? entry.name : "";
+  let rawTarget = entry.name && entry.name !== entry.ruleName && entry.name !== "<anonymous>" ? entry.name : "";
   if (!rawTarget) {
     for (const child of db.childrenOf(entry.id)) {
       if (child.ruleName !== "OwnedReferenceSubsetting") continue;
@@ -1897,9 +2058,12 @@ export function resolveSatisfyingTargetRequirement(db: QueryDB, entry: SymbolEnt
       if (satFeatNode && child.startOffset >= satFeatNode.startIndex && child.endOffset <= satFeatNode.endIndex) {
         continue;
       }
-      const text = db.cstText(child.startOffset, child.endOffset, child)?.trim();
-      if (text) {
-        rawTarget = text;
+      const refName =
+        child.name && child.name !== "<anonymous>" && child.name !== child.ruleName
+          ? child.name.trim()
+          : (db.cstText(child.startOffset, child.endOffset, child)?.trim() ?? "");
+      if (refName) {
+        rawTarget = refName;
         break;
       }
     }
@@ -1943,6 +2107,22 @@ export function resolveSatisfyingSubject(db: QueryDB, satisfyEntry: SymbolEntry)
     const satNode = cst?.childForFieldName("satisfyingFeature");
     if (satNode?.text) {
       rawSubjectRef = satNode.text.trim();
+    }
+  }
+
+  if (!rawSubjectRef) {
+    const refChildren = db.childrenOf(satisfyEntry.id).filter((c) => c.ruleName === "OwnedReferenceSubsetting");
+    const hasExplicitName =
+      Boolean(satisfyEntry.name) && satisfyEntry.name !== satisfyEntry.ruleName && satisfyEntry.name !== "<anonymous>";
+    const subjectRefChild = hasExplicitName ? refChildren[0] : refChildren.length >= 2 ? refChildren[1] : undefined;
+    if (subjectRefChild) {
+      const refName =
+        subjectRefChild.name &&
+        subjectRefChild.name !== "<anonymous>" &&
+        subjectRefChild.name !== subjectRefChild.ruleName
+          ? subjectRefChild.name.trim()
+          : (db.cstText(subjectRefChild.startOffset, subjectRefChild.endOffset, subjectRefChild)?.trim() ?? "");
+      if (refName) rawSubjectRef = refName;
     }
   }
 
@@ -2413,7 +2593,7 @@ export function findExplicitSatisfyTargetsForSubject(db: QueryDB, usageSym: Symb
  */
 export const getRelationshipTargetName = (db: QueryDB, entry: SymbolEntry): string | null => {
   // If the symbol has a declared name that is not its internal rule name, it's using the `requirement <name>` branch
-  if (entry.name && entry.name !== entry.ruleName) {
+  if (entry.name && entry.name !== entry.ruleName && entry.name !== "<anonymous>") {
     const parts = entry.name.split("::");
     return parts[parts.length - 1]!;
   }
@@ -2422,7 +2602,10 @@ export const getRelationshipTargetName = (db: QueryDB, entry: SymbolEntry): stri
   // The CST text of the OwnedReferenceSubsetting span contains the qualified name.
   for (const child of db.childrenOf(entry.id)) {
     if (child.ruleName === "OwnedReferenceSubsetting") {
-      const raw = db.cstText(child.startOffset, child.endOffset, child);
+      const raw =
+        child.name && child.name !== "<anonymous>" && child.name !== child.ruleName
+          ? child.name.trim()
+          : db.cstText(child.startOffset, child.endOffset, child);
       if (raw) {
         const parts = raw.trim().split("::");
         return parts[parts.length - 1]!;
@@ -2627,24 +2810,100 @@ export const stateUsageModel = {
   },
   queryTypes: {
     ...usageModel.queryTypes,
+    entryAction: "SemanticNode | null" as const,
+    doAction: "SemanticNode | null" as const,
+    exitAction: "SemanticNode | null" as const,
+    transitions: "SemanticNode[]" as const,
   },
 };
+
+function findDirectStateActionMember(
+  node: CSTNode,
+  memberRule: "EntryActionMember" | "DoActionMember" | "ExitActionMember",
+): CSTNode | null {
+  for (const child of node.children) {
+    if (child.type === memberRule) return child;
+    if (child.type === "StateDefinition" || child.type === "StateUsage" || child.type === "ExhibitStateUsage") {
+      continue;
+    }
+    const found = findDirectStateActionMember(child, memberRule);
+    if (found) return found;
+  }
+  return null;
+}
+
+function findStateActionCstDescendant(node: CSTNode, targetType: string): CSTNode | null {
+  if (node.type === targetType) return node;
+  for (const child of node.children) {
+    const found = findStateActionCstDescendant(child, targetType);
+    if (found) return found;
+  }
+  return null;
+}
+
+function resolveStateAction(
+  db: QueryDB,
+  self: SymbolEntry,
+  memberRule: "EntryActionMember" | "DoActionMember" | "ExitActionMember",
+  stateActionKind: "entry" | "do" | "exit",
+): SymbolEntry | null {
+  const stateCst = db.cstNode(self.id) as CSTNode | null;
+  if (!stateCst) return null;
+
+  const memberNode = findDirectStateActionMember(stateCst, memberRule);
+  if (!memberNode) return null;
+
+  // 1. Prefer an indexed child SymbolEntry inside the member's byte span (e.g. ActionUsage, PerformActionUsage, AssignActionNode)
+  for (const child of db.childrenOf(self.id)) {
+    if (
+      child.kind === "Usage" &&
+      child.ruleName !== "StateUsage" &&
+      child.ruleName !== "ExhibitStateUsage" &&
+      child.ruleName !== "TransitionUsage" &&
+      child.startOffset >= memberNode.startIndex &&
+      child.endOffset <= memberNode.endIndex
+    ) {
+      return child;
+    }
+  }
+
+  // 2. Otherwise synthesize a SymbolEntry descriptor for the StateActionUsage CST node
+  const actionNode =
+    memberNode.childForFieldName("ownedRelatedElement") ??
+    findStateActionCstDescendant(memberNode, "StateActionUsage") ??
+    memberNode;
+  const nameNode =
+    actionNode.childForFieldName("declaredName") ??
+    findStateActionCstDescendant(actionNode, "Name") ??
+    findStateActionCstDescendant(actionNode, "ID");
+  const actionName = nameNode?.text?.trim() || "<anonymous>";
+
+  return {
+    id: -(memberNode.startIndex + 1),
+    kind: "Usage",
+    name: actionName,
+    ruleName: "StateActionUsage",
+    namePath: "declaredName",
+    fieldName: "ownedRelatedElement",
+    parentId: self.id,
+    exports: [],
+    inherits: [],
+    resourceId: self.resourceId,
+    startOffset: actionNode.startIndex,
+    endOffset: actionNode.endIndex,
+    metadata: {
+      usageKind: "action",
+      stateActionKind,
+    },
+  };
+}
 
 /** Queries for State rules */
 export const stateQueries = {
   ...definitionStructuralQueries,
-  entryAction: (db: QueryDB, self: SymbolEntry) => {
-    for (const c of db.childrenOf(self.id)) {
-      if (c.ruleName === "StateActionUsage" && c.fieldName === "ownedRelatedElement") {
-        // Check if parent is EntryActionMember
-        const parent = db.parentOf(self.id);
-        if (parent) return c;
-      }
-    }
-    return null;
-  },
-  doAction: (_db: QueryDB, _self: SymbolEntry) => null as SymbolEntry | null,
-  exitAction: (_db: QueryDB, _self: SymbolEntry) => null as SymbolEntry | null,
+  entryAction: (db: QueryDB, self: SymbolEntry) => resolveStateAction(db, self, "EntryActionMember", "entry"),
+  doAction: (db: QueryDB, self: SymbolEntry) => resolveStateAction(db, self, "DoActionMember", "do"),
+  exitAction: (db: QueryDB, self: SymbolEntry) => resolveStateAction(db, self, "ExitActionMember", "exit"),
   transitions: (db: QueryDB, self: SymbolEntry) =>
     db.childrenOf(self.id).filter((c) => c.ruleName === "TransitionUsage"),
 };
@@ -2847,18 +3106,8 @@ export const satisfyRequirementModel = {
 /** Queries for SatisfyRequirementUsage */
 export const satisfyRequirementQueries = {
   ...usageQueries,
-  satisfiedRequirement: (db: QueryDB, self: SymbolEntry) => {
-    // The satisfy references a requirement via OwnedReferenceSubsetting or name
-    if (!self.name) return null;
-    const targets = db.byName(self.name);
-    return targets.find((t) => t.ruleName === "RequirementDefinition" || t.ruleName === "RequirementUsage") ?? null;
-  },
-  satisfyingSubject: (db: QueryDB, self: SymbolEntry) => {
-    for (const c of db.childrenOf(self.id)) {
-      if (c.ruleName === "SubjectUsage") return c;
-    }
-    return null;
-  },
+  satisfiedRequirement: (db: QueryDB, self: SymbolEntry) => resolveSatisfyingTargetRequirement(db, self),
+  satisfyingSubject: (db: QueryDB, self: SymbolEntry) => resolveSatisfyingSubject(db, self),
 };
 
 // ---------------------------------------------------------------------------

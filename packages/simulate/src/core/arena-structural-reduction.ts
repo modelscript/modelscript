@@ -17,6 +17,47 @@ import {
 import { evaluateArenaRuntime } from "@modelscript/runtime/wasm_evaluator.js";
 import type { FrictionStateMapping, SimDAEBuilder } from "./arena-sim-types.js";
 
+function exprHasPowOnVar(arena: DAEBuilder, exprId: number, targetVarIdx: number): boolean {
+  if (exprId < 0) return false;
+  const kind = arena.getExprKind(exprId);
+  if (kind === ExprKind.Binary) {
+    const op = arena.getExprData1(exprId) as BinOp;
+    const left = arena.getExprLeft(exprId);
+    const right = arena.getExprRight(exprId);
+    if (op === BinOp.Pow || op === BinOp.ElemPow) {
+      const targetNameId = arena.getVarNameId(targetVarIdx);
+      const containsName = (id: number): boolean => {
+        if (id < 0) return false;
+        const k = arena.getExprKind(id);
+        if (k === ExprKind.Name) return arena.getExprData1(id) === targetNameId;
+        if (k === ExprKind.Binary) return containsName(arena.getExprLeft(id)) || containsName(arena.getExprRight(id));
+        if (k === ExprKind.Negate || k === ExprKind.Unary) return containsName(arena.getExprLeft(id));
+        if (k === ExprKind.IfElse) {
+          return (
+            containsName(arena.getExprData1(id)) ||
+            containsName(arena.getExprLeft(id)) ||
+            containsName(arena.getExprRight(id))
+          );
+        }
+        return false;
+      };
+      if (containsName(left)) return true;
+    }
+    return exprHasPowOnVar(arena, left, targetVarIdx) || exprHasPowOnVar(arena, right, targetVarIdx);
+  }
+  if (kind === ExprKind.Negate || kind === ExprKind.Unary) {
+    return exprHasPowOnVar(arena, arena.getExprLeft(exprId), targetVarIdx);
+  }
+  if (kind === ExprKind.IfElse) {
+    return (
+      exprHasPowOnVar(arena, arena.getExprData1(exprId), targetVarIdx) ||
+      exprHasPowOnVar(arena, arena.getExprLeft(exprId), targetVarIdx) ||
+      exprHasPowOnVar(arena, arena.getExprRight(exprId), targetVarIdx)
+    );
+  }
+  return false;
+}
+
 /**
  * Converts BLT blocks into executable `ArenaExecutionBlock` entries by attempting symbolic
  * isolation (`isolateSymbolicallyArena`) for $1 \times 1$ blocks and Groebner-basis triangularization
@@ -29,7 +70,13 @@ export function buildArenaExecutionBlocks(
   stateVars: Set<number>,
   derivativeVars: Set<number>,
   executionBlocks: ArenaExecutionBlock[],
+  dummyDerivatives?: Set<number>,
 ): void {
+  const isTrueState = (varIdx: number): boolean => stateVars.has(varIdx) && !(dummyDerivatives?.has(varIdx) ?? false);
+  const isBranchAmbiguousDummy = (eqIdx: number, varIdx: number): boolean =>
+    Boolean(dummyDerivatives?.has(varIdx)) &&
+    (exprHasPowOnVar(arena, arena.getEqLhs(eqIdx), varIdx) || exprHasPowOnVar(arena, arena.getEqRhs(eqIdx), varIdx));
+
   // Phase 3: Batch In-WASM Symbolic Isolation for 1x1 BLT Blocks
   const singleBlocks: Array<{ eqIdx: number; varIdx: number; blockIdx: number }> = [];
   for (let i = 0; i < blocks.length; i++) {
@@ -37,7 +84,13 @@ export function buildArenaExecutionBlocks(
     if (block.eqIdxs.length === 1 && block.vars.length === 1) {
       const eqIdx = block.eqIdxs[0] ?? -1;
       const varIdx = block.vars[0] ?? -1;
-      if (eqIdx !== -1 && varIdx !== -1 && !stateVars.has(varIdx) && !derivativeVars.has(varIdx)) {
+      if (
+        eqIdx !== -1 &&
+        varIdx !== -1 &&
+        !isTrueState(varIdx) &&
+        !derivativeVars.has(varIdx) &&
+        !isBranchAmbiguousDummy(eqIdx, varIdx)
+      ) {
         singleBlocks.push({ eqIdx, varIdx, blockIdx: i });
       }
     }
@@ -97,8 +150,13 @@ export function buildArenaExecutionBlocks(
       const varIdx = block.vars[0] ?? -1;
 
       if (eqIdx === -1 || varIdx === -1) continue;
-      // Continuous state variables are stepped by the ODE integrator, not solved as algebraic assignments
-      if (stateVars.has(varIdx)) continue;
+      // Continuous state variables (excluding dummy derivatives) are stepped by the ODE integrator
+      if (isTrueState(varIdx)) continue;
+
+      if (isBranchAmbiguousDummy(eqIdx, varIdx)) {
+        executionBlocks.push({ type: "system", eqIdxs: block.eqIdxs, vars: block.vars });
+        continue;
+      }
 
       let isolatedExprId = isolatedMap.get(i) ?? -1;
       if (isolatedExprId === -1) {
@@ -112,7 +170,7 @@ export function buildArenaExecutionBlocks(
         executionBlocks.push({ type: "system", eqIdxs: block.eqIdxs, vars: block.vars });
       }
     } else {
-      const activeVars = block.vars.filter((v) => !stateVars.has(v));
+      const activeVars = block.vars.filter((v) => !isTrueState(v));
       if (activeVars.length === 0) continue;
       const optimized = tryOptimizeLoopWithGroebner(arena, block.eqIdxs, activeVars);
       if (optimized) {

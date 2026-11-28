@@ -54,6 +54,7 @@ export default function RenderArtifactPage() {
   const [isDiffOpen, setIsDiffOpen] = useState<boolean>(false);
   const [isHpcModalOpen, setIsHpcModalOpen] = useState<boolean>(false);
   const hasCloudSolverFlag = useFeatureFlag("cae_cloud_solver");
+  const hasVrRotunda = useFeatureFlag(["vr_rotunda", "vr", "webxr_vr"]);
 
   // Preserve clean chromeless viewport for headless Puppeteer thumbnail capture, ?embed=1 blog/external embeds, or explicit ?chromeless=1
   const isChromeless = useMemo(() => {
@@ -112,10 +113,12 @@ export default function RenderArtifactPage() {
   }, [searchParams]);
 
   useEffect(() => {
-    if (urlWantsVrRotunda) {
+    if (!hasVrRotunda) {
+      setIsVrRotundaMode(false);
+    } else if (urlWantsVrRotunda) {
       setIsVrRotundaMode(true);
     }
-  }, [urlWantsVrRotunda]);
+  }, [urlWantsVrRotunda, hasVrRotunda]);
 
   const rotundaSurfaceMode = useMemo(() => {
     const rawMode = (searchParams.get("mode") || "").toLowerCase();
@@ -591,8 +594,8 @@ export default function RenderArtifactPage() {
             paramDeltaCount={paramDeltaCount}
             copiedLink={copiedLink}
             isStudioSidebarOpen={isStudioSidebarOpen}
-            isVrRotundaMode={isVrRotundaMode}
-            onToggleVrRotunda={() => setIsVrRotundaMode((prev) => !prev)}
+            isVrRotundaMode={hasVrRotunda ? isVrRotundaMode : false}
+            {...(hasVrRotunda ? { onToggleVrRotunda: () => setIsVrRotundaMode((prev) => !prev) } : {})}
             onExitFullScreen={handleExitFullScreen}
             onCopyLink={handleCopyLink}
             onOpenDiff={() => setIsDiffOpen(true)}

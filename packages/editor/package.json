@@ -1,7 +1,7 @@
 {
   "name": "@modelscript/editor",
   "version": "0.1.0",
-  "description": "Host-agnostic Ansatz Editor core, LSP transport abstraction, and host context adapter for ModelScript web, embed, and single-language environments",
+  "description": "Host-agnostic ModelScript Editor core, LSP transport abstraction, and host context adapter for ModelScript web, embed, and single-language environments",
   "keywords": [
     "modelscript",
     "ansatz",
@@ -36,8 +36,8 @@
       "default": "./dist/host.js"
     },
     "./workbench": {
-      "types": "./dist/workbench/AnsatzEditor.d.ts",
-      "default": "./dist/workbench/AnsatzEditor.js"
+      "types": "./dist/workbench/ModelScriptEditor.d.ts",
+      "default": "./dist/workbench/ModelScriptEditor.js"
     },
     "./workbench/*.js": {
       "types": "./dist/workbench/*.d.ts",
@@ -63,7 +63,7 @@
     "dist/**"
   ],
   "scripts": {
-    "build": "tsc && node -e \"require('fs').copyFileSync('src/workbench/ansatz-editor.css','dist/workbench/ansatz-editor.css')\"",
+    "build": "tsc && node -e \"require('fs').copyFileSync('src/workbench/modelscript-editor.css','dist/workbench/modelscript-editor.css')\"",
     "clean": "rimraf dist tsconfig.tsbuildinfo",
     "lint": "eslint src tests --no-warn-ignored",
     "test": "node ../../scripts/ci/test-runner.js --tsconfig tsconfig.json",
@@ -78,8 +78,10 @@
     "@modelscript/cgmes": "workspace:*",
     "@modelscript/diagram": "workspace:*",
     "@modelscript/dsl": "workspace:*",
+    "@modelscript/eda": "workspace:*",
     "@modelscript/epanet": "workspace:*",
     "@modelscript/exchange": "workspace:*",
+    "@modelscript/gdsii": "workspace:*",
     "@modelscript/lsp": "workspace:*",
     "@modelscript/matpower": "workspace:*",
     "@modelscript/modelica": "workspace:*",

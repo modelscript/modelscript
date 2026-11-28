@@ -17,22 +17,7 @@
  */
 
 export type SysML2BinaryOp =
-  | "implies"
-  | "or"
-  | "xor"
-  | "and"
-  | "=="
-  | "!="
-  | "<="
-  | ">="
-  | "<"
-  | ">"
-  | "+"
-  | "-"
-  | "*"
-  | "/"
-  | "%"
-  | "^";
+  "implies" | "or" | "xor" | "and" | "==" | "!=" | "<=" | ">=" | "<" | ">" | "+" | "-" | "*" | "/" | "%" | "^";
 
 export type SysML2ExprAst =
   | { kind: "NumberLiteral"; value: number }
@@ -506,9 +491,9 @@ export function evaluateSysML2Expression(
         case ">=":
           return ln >= rn - 1e-9;
         case "<":
-          return ln < rn - 1e-9;
+          return ln < rn;
         case ">":
-          return ln > rn + 1e-9;
+          return ln > rn;
         case "==":
           if (typeof lv === "number" && typeof rv === "number") {
             return Math.abs(ln - rn) <= 1e-9;
@@ -617,7 +602,7 @@ export function evaluateSysML2Constraint(
             break;
           case "<":
             margin = rn - ln;
-            sat = margin > 1e-9;
+            sat = margin > 0;
             break;
           case ">=":
             margin = ln - rn;
@@ -625,7 +610,7 @@ export function evaluateSysML2Constraint(
             break;
           case ">":
             margin = ln - rn;
-            sat = margin > 1e-9;
+            sat = margin > 0;
             break;
           case "==":
             margin = -Math.abs(ln - rn);

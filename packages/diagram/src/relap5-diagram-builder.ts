@@ -412,7 +412,8 @@ export function renderRelap5Svg(deck: Relap5DeckLike, options?: Relap5RenderOpti
     if (c.shape === "rect" && c.x !== undefined && c.y !== undefined) {
       const w = c.width ?? 80;
       const h = c.height ?? 160;
-      const fill = (c.attrs?.["body"]?.["fill"] as string | undefined) ?? "#0f172a";
+      const rawFill = (c.attrs?.["body"]?.["fill"] as string | undefined) ?? "#0f172a";
+      const fill = !isDark && (rawFill === "#0f172a" || rawFill === "#1e293b") ? "#ffffff" : rawFill;
       const stroke = (c.attrs?.["body"]?.["stroke"] as string | undefined) ?? "#ef4444";
       const rx = (c.attrs?.["body"]?.["rx"] as number | undefined) ?? 6;
 
@@ -442,12 +443,14 @@ export function renderRelap5Svg(deck: Relap5DeckLike, options?: Relap5RenderOpti
       const r = (c.width ?? 44) / 2;
       const cx = c.x + r;
       const cy = c.y + r;
-      const fill = (c.attrs?.["body"]?.["fill"] as string | undefined) ?? "#064e3b";
+      const rawFill = (c.attrs?.["body"]?.["fill"] as string | undefined) ?? "#064e3b";
+      const fill = !isDark && rawFill === "#064e3b" ? "#d1fae5" : rawFill;
       const stroke = (c.attrs?.["body"]?.["stroke"] as string | undefined) ?? "#10b981";
+      const pumpText = isDark ? "#6ee7b7" : "#065f46";
 
       svg += `  <g>\n`;
       svg += `    <circle cx="${cx}" cy="${cy}" r="${r}" fill="${fill}" stroke="${stroke}" stroke-width="2.5" />\n`;
-      svg += `    <text x="${cx}" y="${cy + 4}" fill="#6ee7b7" font-size="10" font-weight="bold" text-anchor="middle">${c.label}</text>\n`;
+      svg += `    <text x="${cx}" y="${cy + 4}" fill="${pumpText}" font-size="10" font-weight="bold" text-anchor="middle">${c.label}</text>\n`;
       svg += `  </g>\n`;
     }
   }

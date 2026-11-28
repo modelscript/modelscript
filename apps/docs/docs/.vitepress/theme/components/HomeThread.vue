@@ -2,11 +2,8 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref } from "vue";
 import type { IconName } from "../data/icons";
-import languagesData from "../data/languages.generated.json";
+import { METRICS } from "../data/metrics";
 import MsIcon from "./MsIcon.vue";
-
-const totalLintRules = languagesData.reduce((sum, lang) => sum + lang.ruleCount, 0);
-const lintedLanguageCount = languagesData.filter((lang) => lang.ruleCount > 0).length;
 
 interface ThreadStep {
   id: string;
@@ -38,7 +35,7 @@ const steps: ThreadStep[] = [
     id: "analyze",
     icon: "search",
     title: "Analyze",
-    body: `${totalLintRules.toLocaleString("en-US")} lint rules across ${lintedLanguageCount} languages catch unresolved references, type and unit mismatches, and unbalanced equations as you type.`,
+    body: `${METRICS.lintRulesFormatted} lint rules across ${METRICS.lintedLanguages} languages catch unresolved references, type and unit mismatches, and unbalanced equations as you type.`,
     lines: [
       { kind: "comment", text: "# Lint an entire polyglot workspace for CI" },
       { kind: "cmd", text: "msx lint ./models ./requirements --format json" },

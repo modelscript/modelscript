@@ -28,23 +28,30 @@ export interface SysMLFormatOptions {
   endLine?: number | undefined;
 }
 
-function isAsciiDigitChar(ch: string | undefined): boolean {
-  if (!ch) return false;
-  const code = ch.charCodeAt(0);
-  return code >= 48 && code <= 57;
-}
-
 function isUnitInnerLeafText(text: string): boolean {
   for (let i = 0; i < text.length; i++) {
     const c = text.charCodeAt(i);
-    const ok = (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || (c >= 48 && c <= 57) || c === 95 || c === 47; // '_' or '/'
+    const ok =
+      (c >= 65 && c <= 90) || // A-Z
+      (c >= 97 && c <= 122) || // a-z
+      (c >= 48 && c <= 57) || // 0-9
+      c === 95 || // '_'
+      c === 47 || // '/'
+      c === 42 || // '*'
+      c === 94 || // '^'
+      c === 45 || // '-'
+      c === 40 || // '('
+      c === 41 || // ')'
+      c === 0x00b2 || // '²'
+      c === 0x00b3; // '³'
     if (!ok) return false;
   }
   return text.length > 0;
 }
 
-function endsWithDigit(text: string): boolean {
-  return text.length > 0 && isAsciiDigitChar(text[text.length - 1]);
+function isNumericLiteralToken(text: string): boolean {
+  if (text.length === 0) return false;
+  return /^(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(text);
 }
 
 function findInlineLineCommentStart(trimmedLine: string, lineLeaves: readonly CstLeaf[], trimOffset: number): number {
@@ -90,11 +97,20 @@ function formatLineLeaves(leaves: readonly CstLeaf[]): string {
         needSpace = true;
       } else if (spaceInsideCloseBrace.has(i)) {
         needSpace = true;
-      } else if (cur.text === ":" || prev.text === ":") {
+      } else if (
+        cur.text === ":" ||
+        prev.text === ":" ||
+        cur.text === ":>" ||
+        prev.text === ":>" ||
+        cur.text === ":>>" ||
+        prev.text === ":>>" ||
+        cur.text === "::>" ||
+        prev.text === "::>"
+      ) {
         needSpace = true;
       } else if (cur.text === "=" || prev.text === "=") {
         needSpace = true;
-      } else if (cur.text === "[" && endsWithDigit(prev.text)) {
+      } else if (cur.text === "[" && isNumericLiteralToken(prev.text)) {
         const closeBracket = findMatchingDelimiterLeaf(leaves, i, "[", "]");
         if (
           closeBracket > i + 1 &&

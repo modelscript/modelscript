@@ -337,8 +337,11 @@ export class SysML2FumlBridge {
   }
 }
 
+let scratchDiscreteArena: DAEBuilder | null = null;
+let scratchValuesByStringId = new Float64Array(64);
+
 /**
- * Bytecode-driven discrete expression evaluator for fUML assignments using DAEBuilder arena execution.
+ * Bytecode-driven discrete expression evaluator for fUML assignments using a persistent scratch DAEBuilder arena.
  */
 function evaluateDiscreteAssignment(
   target: string,
@@ -350,8 +353,10 @@ function evaluateDiscreteAssignment(
   if (trimmed === "false") return false;
   if (!Number.isNaN(Number(trimmed)) && trimmed !== "") return Number(trimmed);
 
+  scratchDiscreteArena ??= new DAEBuilder();
+  const arena = scratchDiscreteArena;
+  const snapId = arena.snapshot();
   try {
-    const arena = new DAEBuilder();
     const tokens = tokenizeSysml(trimmed);
     const parser = new SysmlExprParser(tokens, arena);
     const rhsExprId = parser.parse();
@@ -361,7 +366,14 @@ function evaluateDiscreteAssignment(
     const stmtIdx = arena.addAssignmentStmt(targetExprId, rhsExprId);
 
     // Populate variable values in linear array indexed by interner string ID
-    const valuesByStringId = new Float64Array(arena.interner.size + 32);
+    const neededLen = arena.interner.size + 32;
+    if (scratchValuesByStringId.length < neededLen) {
+      scratchValuesByStringId = new Float64Array(Math.max(neededLen, scratchValuesByStringId.length * 2));
+    } else {
+      scratchValuesByStringId.fill(0, 0, neededLen);
+    }
+    const valuesByStringId = scratchValuesByStringId;
+
     for (const [key, val] of Object.entries(context)) {
       if (typeof val === "number") {
         const id = arena.interner.intern(key);
@@ -379,5 +391,7 @@ function evaluateDiscreteAssignment(
     return typeof context[target] === "boolean" ? Boolean(result) : result;
   } catch {
     return expr;
+  } finally {
+    arena.rollback(snapId);
   }
 }

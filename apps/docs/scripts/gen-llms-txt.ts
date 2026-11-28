@@ -8,6 +8,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { INDUSTRIES } from "../docs/.vitepress/theme/data/industries.js";
 import { LANGUAGES } from "../docs/.vitepress/theme/data/languages.js";
+import { METRICS, expandMetricTokens } from "../docs/.vitepress/theme/data/metrics.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const docsRoot = path.resolve(here, "../docs");
@@ -175,8 +176,8 @@ function formatLintBlock(slug: string): string {
 }
 
 function cleanMarkdown(raw: string): string {
-  // 1. Strip YAML frontmatter
-  let text = raw.replace(/^---[\r\n]+[\s\S]*?[\r\n]+---[\r\n]+/, "");
+  // 1. Strip YAML frontmatter and expand {{metrics.*}} tokens
+  let text = expandMetricTokens(raw.replace(/^---[\r\n]+[\s\S]*?[\r\n]+---[\r\n]+/, ""));
 
   // 2. Expand <CliCommand command="..." ... /> or <CliCommand name="..." ... />
   text = text.replace(/<CliCommand\s+(?:command|name)="([^"]+)"(?:\s+sub="([^"]+)")?[^>]*\/>/g, (_, cmd, sub) =>
@@ -193,7 +194,7 @@ function cleanMarkdown(raw: string): string {
   text = text.replace(/<CapabilityMatrix[^>]*\/>/g, () => {
     const lines = [
       "### Polyglot Language Capability Matrix",
-      `ModelScript supports ${LANGUAGES.length} modeling, simulation, and engineering formats across 5 pipeline capabilities:`,
+      `ModelScript supports ${METRICS.languages} modeling, simulation, and engineering formats across 5 pipeline capabilities:`,
       "| Language | Tier | Extension | Role | Parse | Lint | DAE Arena | Simulate | Projections |",
       "| :--- | :---: | :--- | :--- | :---: | :---: | :---: | :---: | :---: |",
     ];
@@ -245,11 +246,10 @@ function cleanMarkdown(raw: string): string {
 }
 
 function buildLlmsTxt(): string {
-  const totalRules = lintCatalogs.reduce((sum, c) => sum + c.rules.length, 0);
   const lines: string[] = [
     "# ModelScript",
     "",
-    `> Open-core computable digital thread for polyglot engineering and simulation. Imports ${LANGUAGES.length} simulation and CAE formats, links them to requirements, solves DAEs/ODEs via a WebAssembly linear-memory arena, coordinates cross-domain co-simulation, and exports FMI 2.0/3.0 FMUs.`,
+    `> Open-core computable digital thread for polyglot engineering and simulation. Imports ${METRICS.languages} simulation and CAE formats, links them to requirements, solves DAEs/ODEs via a WebAssembly linear-memory arena, coordinates cross-domain co-simulation, and exports FMI 2.0/3.0 FMUs.`,
     "",
     "## Quick Links",
     "- [Official Website](https://modelscript.org/)",
@@ -309,19 +309,19 @@ function buildLlmsTxt(): string {
     "",
     "## Command-Line Interface (`msx`)",
     "- [CLI Overview](https://modelscript.org/cli/overview): Overview of the `msx` binary, global flags, and architecture.",
-    `- [Commands Reference](https://modelscript.org/cli/commands): Comprehensive reference for all ${cliCommands.length} CLI commands and subcommands.`,
+    `- [Commands Reference](https://modelscript.org/cli/commands): Comprehensive reference for all ${METRICS.cliCommands} CLI commands and subcommands.`,
     "",
-    `## Polyglot Languages (${LANGUAGES.length} Formats)`,
-    `- [Polyglot Overview & Capability Matrix](https://modelscript.org/languages/overview): Cross-language capability matrix across all ${LANGUAGES.length} formats.`,
+    `## Polyglot Languages (${METRICS.languages} Formats)`,
+    `- [Polyglot Overview & Capability Matrix](https://modelscript.org/languages/overview): Cross-language capability matrix across all ${METRICS.languages} formats.`,
   );
 
   for (const l of LANGUAGES) {
     lines.push(`- [${l.name} (${l.ext}) [${l.tier}]](https://modelscript.org/languages/${l.slug}): ${l.role}.`);
   }
 
-  lines.push("", `## Engineering Industries (${INDUSTRIES.length} Sectors)`);
+  lines.push("", `## Engineering Industries (${METRICS.industries} Sectors)`);
   lines.push(
-    `- [Industries Overview](https://modelscript.org/industries): Multi-domain solutions across ${INDUSTRIES.length} engineering sectors.`,
+    `- [Industries Overview](https://modelscript.org/industries): Multi-domain solutions across ${METRICS.industries} engineering sectors.`,
   );
   for (const ind of INDUSTRIES) {
     const stds = ind.standards.slice(0, 3).join(", ");
@@ -331,7 +331,7 @@ function buildLlmsTxt(): string {
   lines.push(
     "",
     "## Reference & Tooling",
-    `- [Linter Rules Catalog](https://modelscript.org/reference/linter-rules): Directory of ${totalRules} diagnostics across ${lintCatalogs.length} engineering languages.`,
+    `- [Linter Rules Catalog](https://modelscript.org/reference/linter-rules): Directory of ${METRICS.lintRulesCatalogTotal} diagnostics across ${lintCatalogs.length} engineering languages.`,
     "- [Export Formats](https://modelscript.org/reference/export-formats): Exporting to FMI 2.0/3.0 FMUs, SSP, STEP, CSV, and C code.",
     "- [MCP & IDE Integration](https://modelscript.org/reference/mcp-and-ide): Model Context Protocol server for AI coding agents and VS Code integration.",
     "- [Radiology & Surgical CAS](https://modelscript.org/reference/radiology-and-surgery): Radiation oncology, medical imaging, and computer-assisted surgery suite.",

@@ -6,20 +6,20 @@ import path from "node:path";
 import { describe, it } from "node:test";
 
 describe("Ansatz View Switching Synchronization & Anti-Flicker Architecture", () => {
-  it("verifies AnsatzEditorNavbar uses a fully controlled SegmentedControl with onChange", () => {
+  it("verifies ModelScriptEditorNavbar uses a fully controlled SegmentedControl with onChange", () => {
     const navbarPath = path.resolve(
       import.meta.dirname,
-      "../src/pages/ansatz-editor/components/AnsatzEditorNavbar.tsx",
+      "../src/pages/modelscript-editor/components/ModelScriptEditorNavbar.tsx",
     );
     const content = fs.readFileSync(navbarPath, "utf-8");
 
     assert.ok(
       content.includes("onChange={(idx) =>") || content.includes("onChange={"),
-      "AnsatzEditorNavbar must pass onChange to SegmentedControl for controlled synchronization",
+      "ModelScriptEditorNavbar must pass onChange to SegmentedControl for controlled synchronization",
     );
     assert.ok(
       content.includes("viewTabs.findIndex"),
-      "AnsatzEditorNavbar must calculate selectedIndex deterministically from activeTabId",
+      "ModelScriptEditorNavbar must calculate selectedIndex deterministically from activeTabId",
     );
     assert.ok(content.includes('onViewChange?.("3d")'), "Must support 3d view change");
     assert.ok(content.includes('onViewChange?.("inspector")'), "Must support inspector view change");
@@ -27,8 +27,8 @@ describe("Ansatz View Switching Synchronization & Anti-Flicker Architecture", ()
     assert.ok(content.includes('id: "icon"'), "Must include Icon tab");
   });
 
-  it("verifies AnsatzEditorPage wraps handleActiveViewChange in useCallback and handles split view", () => {
-    const pagePath = path.resolve(import.meta.dirname, "../src/pages/AnsatzEditorPage.tsx");
+  it("verifies ModelScriptEditorPage wraps handleActiveViewChange in useCallback and handles split view", () => {
+    const pagePath = path.resolve(import.meta.dirname, "../src/pages/ModelScriptEditorPage.tsx");
     const content = fs.readFileSync(pagePath, "utf-8");
 
     assert.ok(
@@ -46,17 +46,20 @@ describe("Ansatz View Switching Synchronization & Anti-Flicker Architecture", ()
     );
   });
 
-  it("verifies AnsatzEditor eliminates cyclic view mutation effects and tracks lastNotifiedViewRef", () => {
-    const ansatzPath = path.resolve(import.meta.dirname, "../../../packages/editor/src/workbench/AnsatzEditor.tsx");
+  it("verifies ModelScriptEditor eliminates cyclic view mutation effects and tracks lastNotifiedViewRef", () => {
+    const ansatzPath = path.resolve(
+      import.meta.dirname,
+      "../../../packages/editor/src/workbench/ModelScriptEditor.tsx",
+    );
     const content = fs.readFileSync(ansatzPath, "utf-8");
 
     assert.ok(
       content.includes("applyViewMode"),
-      "AnsatzEditor must have an atomic applyViewMode helper to switch views cleanly",
+      "ModelScriptEditor must have an atomic applyViewMode helper to switch views cleanly",
     );
     assert.ok(
       content.includes("lastNotifiedViewRef"),
-      "AnsatzEditor must track lastNotifiedViewRef to prevent infinite notification loops",
+      "ModelScriptEditor must track lastNotifiedViewRef to prevent infinite notification loops",
     );
     assert.ok(
       /onActiveViewChange\?:\s*\n?\s*\|?\s*\(\(view:\s*"diagram"\s*\|\s*"simulation"\s*\|\s*"3d"\s*\|\s*"inspector"(?:\s*\|\s*"studio")?\s*\|\s*"code"\s*\|\s*"split"\)/.test(
@@ -68,14 +71,14 @@ describe("Ansatz View Switching Synchronization & Anti-Flicker Architecture", ()
       !content.includes(
         "setShowAnalysisView(false);\n      setShowCadView(false);\n      if (props.hideCenterFloatingToolbar && view === View.CODE)",
       ),
-      "AnsatzEditor must NOT mutate state inside the active view listener effect",
+      "ModelScriptEditor must NOT mutate state inside the active view listener effect",
     );
   });
 
   it("verifies separate Split button toggle with disabled state on Code view and left-code/right-visualizer split layout", () => {
     const navbarPath = path.resolve(
       import.meta.dirname,
-      "../src/pages/ansatz-editor/components/AnsatzEditorNavbar.tsx",
+      "../src/pages/modelscript-editor/components/ModelScriptEditorNavbar.tsx",
     );
     const navbarContent = fs.readFileSync(navbarPath, "utf-8");
 
@@ -83,44 +86,50 @@ describe("Ansatz View Switching Synchronization & Anti-Flicker Architecture", ()
       navbarContent.includes("<SplitToggleButton") &&
         (navbarContent.includes("disabled={isCodeView || !canSplit}") ||
           navbarContent.includes("disabled={isCodeView}")),
-      "AnsatzEditorNavbar must render a separate SplitToggleButton disabled when Code view is selected or canSplit is false",
+      "ModelScriptEditorNavbar must render a separate SplitToggleButton disabled when Code view is selected or canSplit is false",
     );
-    assert.ok(navbarContent.includes("isSplit"), "AnsatzEditorNavbar must coordinate separate isSplit toggle state");
+    assert.ok(
+      navbarContent.includes("isSplit"),
+      "ModelScriptEditorNavbar must coordinate separate isSplit toggle state",
+    );
     assert.ok(
       navbarContent.includes('splitOrientation === "vertical" ? RowsIcon : ColumnsIcon') ||
         navbarContent.includes("RowsIcon"),
-      "AnsatzEditorNavbar must use RowsIcon when splitOrientation is vertical",
+      "ModelScriptEditorNavbar must use RowsIcon when splitOrientation is vertical",
     );
 
-    const pagePath = path.resolve(import.meta.dirname, "../src/pages/AnsatzEditorPage.tsx");
+    const pagePath = path.resolve(import.meta.dirname, "../src/pages/ModelScriptEditorPage.tsx");
     const pageContent = fs.readFileSync(pagePath, "utf-8");
 
     assert.ok(
       pageContent.includes("onToggleSplit={handleToggleSplit}") && pageContent.includes("canSplit={canSplit}"),
-      "AnsatzEditorPage must pass canSplit and onToggleSplit to AnsatzEditor",
+      "ModelScriptEditorPage must pass canSplit and onToggleSplit to ModelScriptEditor",
     );
     assert.ok(
       pageContent.includes('isSplit={isSplit && canSplit && currentView !== "code"}') ||
         pageContent.includes('isSplit={isSplit && currentView !== "code"}'),
-      "AnsatzEditorPage must pass isSplit to AnsatzEditor when not on Code view and canSplit is true",
+      "ModelScriptEditorPage must pass isSplit to ModelScriptEditor when not on Code view and canSplit is true",
     );
     assert.ok(
       pageContent.includes('splitOrientation={splitOrientation === "vertical" ? "rows" : "columns"}'),
-      "AnsatzEditorPage must pass splitOrientation to AnsatzEditor",
+      "ModelScriptEditorPage must pass splitOrientation to ModelScriptEditor",
     );
 
-    const ansatzPath = path.resolve(import.meta.dirname, "../../../packages/editor/src/workbench/AnsatzEditor.tsx");
+    const ansatzPath = path.resolve(
+      import.meta.dirname,
+      "../../../packages/editor/src/workbench/ModelScriptEditor.tsx",
+    );
     const ansatzContent = fs.readFileSync(ansatzPath, "utf-8");
 
     const visualizerPos = ansatzContent.indexOf("<AnsatzVisualizerPane");
     const codeEditorPos = ansatzContent.indexOf("(1 - splitRatio) * 100");
     assert.ok(
       visualizerPos !== -1 && codeEditorPos !== -1 && visualizerPos < codeEditorPos,
-      "AnsatzEditor must place Visualizer Pane on the left and Code Editor on the right",
+      "ModelScriptEditor must place Visualizer Pane on the left and Code Editor on the right",
     );
     assert.ok(
       ansatzContent.includes("(1 - splitRatio) * 100"),
-      "AnsatzEditor must size the right-hand Code Editor to the remaining split width",
+      "ModelScriptEditor must size the right-hand Code Editor to the remaining split width",
     );
 
     const visualizerPath = path.resolve(
@@ -135,12 +144,12 @@ describe("Ansatz View Switching Synchronization & Anti-Flicker Architecture", ()
   });
 
   it("verifies responsive navbar toolbar layout with container query breakpoints and dynamic split reorientation", () => {
-    const stylesPath = path.resolve(import.meta.dirname, "../src/pages/ansatz-editor/styles.ts");
+    const stylesPath = path.resolve(import.meta.dirname, "../src/pages/modelscript-editor/styles.ts");
     const stylesContent = fs.readFileSync(stylesPath, "utf-8");
 
     assert.ok(
       stylesContent.includes("container-type: inline-size;"),
-      "AnsatzEditorNavbar must declare container-type for fine-grained responsive collapse",
+      "ModelScriptEditorNavbar must declare container-type for fine-grained responsive collapse",
     );
     assert.ok(
       stylesContent.includes(".nav-hide-xl") && stylesContent.includes(".nav-hide-lg"),
@@ -151,26 +160,29 @@ describe("Ansatz View Switching Synchronization & Anti-Flicker Architecture", ()
       "Ansatz styles must collapse segmented control button text at narrower widths",
     );
 
-    const ansatzPath = path.resolve(import.meta.dirname, "../../../packages/editor/src/workbench/AnsatzEditor.tsx");
+    const ansatzPath = path.resolve(
+      import.meta.dirname,
+      "../../../packages/editor/src/workbench/ModelScriptEditor.tsx",
+    );
     const ansatzContent = fs.readFileSync(ansatzPath, "utf-8");
 
     assert.ok(
       ansatzContent.includes("View.SPLIT_ROWS") && ansatzContent.includes("View.SPLIT_COLUMNS"),
-      "AnsatzEditor must support both horizontal (columns) and vertical (rows) split views",
+      "ModelScriptEditor must support both horizontal (columns) and vertical (rows) split views",
     );
     assert.ok(
       ansatzContent.includes("windowHeight"),
-      "AnsatzEditor must track windowHeight to dynamically detect sufficient vertical space for row splitting",
+      "ModelScriptEditor must track windowHeight to dynamically detect sufficient vertical space for row splitting",
     );
   });
 
-  it("exposes top-level AI Studio tab, Zonotope overlay toggle, and AI Copilot toggle in AnsatzEditorNavbar & AnsatzEditorPage", () => {
+  it("exposes top-level AI Studio tab, Zonotope overlay toggle, and AI Copilot toggle in ModelScriptEditorNavbar & ModelScriptEditorPage", () => {
     const navbarPath = path.resolve(
       import.meta.dirname,
-      "../src/pages/ansatz-editor/components/AnsatzEditorNavbar.tsx",
+      "../src/pages/modelscript-editor/components/ModelScriptEditorNavbar.tsx",
     );
     const navbarContent = fs.readFileSync(navbarPath, "utf-8");
-    const pagePath = path.resolve(import.meta.dirname, "../src/pages/AnsatzEditorPage.tsx");
+    const pagePath = path.resolve(import.meta.dirname, "../src/pages/ModelScriptEditorPage.tsx");
     const pageContent = fs.readFileSync(pagePath, "utf-8");
 
     assert.ok(navbarContent.includes('id: "studio"') && navbarContent.includes('label: "AI Studio"'));

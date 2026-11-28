@@ -13,16 +13,22 @@
  */
 
 import {
+  BinOp,
+  Causality,
   ConstrainedZonotope,
   DAEBuilder,
+  EqKind,
   HybridModeConsistencyVerifier,
   IC3Engine,
   MultiPoly,
   NlsatSolver,
+  NumericalInterval,
   PolyglotDriftChecker,
   PowerGridTheoryOracle,
   ProofManifestGenerator,
   StochasticBarrierSynthesizer,
+  Variability,
+  VarType,
   type DigitalThreadProofManifest,
   type NlsatConstraint,
   type PolyglotModelSource,
@@ -93,8 +99,137 @@ export function verifyDiscreteControlChattering(psseCase: PsseCase): PsseDiagnos
     }
   }
 
-  const arena = new DAEBuilder();
-  const verifier = new HybridModeConsistencyVerifier(arena);
+  const arena = new DAEBuilder(undefined, "DiscreteControlChattering");
+  const busVoltageVarIdx = new Map<number, number>();
+  const busDeadbands = new Map<number, Array<{ lo: number; hi: number }>>();
+
+  const ensureBusVoltageVar = (busNum: number): number => {
+    const existing = busVoltageVarIdx.get(busNum);
+    if (existing !== undefined) return existing;
+    const bus = psseCase.buses.get(busNum);
+    const v0 = bus && bus.vm > 0 ? bus.vm : 1.0;
+    const idx = arena.addVariable(`v_bus_${busNum}`, VarType.Real, Variability.Continuous, Causality.Local, v0);
+    busVoltageVarIdx.set(busNum, idx);
+    return idx;
+  };
+
+  for (const b of psseCase.buses.values()) {
+    if (b.ide !== 4) ensureBusVoltageVar(b.i);
+  }
+
+  let shIdx = 0;
+  for (const sh of psseCase.switchedShunts ?? []) {
+    if (sh.stat === 0 || sh.modsw === 0) continue;
+    const vLo = sh.vswlo ?? 0;
+    const vHi = sh.vswhi ?? 0;
+    if (vLo > 0 && vHi > 0) {
+      ensureBusVoltageVar(sh.i);
+      const list = busDeadbands.get(sh.i) ?? [];
+      list.push({ lo: vLo, hi: vHi });
+      busDeadbands.set(sh.i, list);
+
+      const baseName = `b_sw_${sh.i}`;
+      const bVarName = arena.lookupVariable(baseName) >= 0 ? `${baseName}_${shIdx}` : baseName;
+      shIdx++;
+      arena.addVariable(bVarName, VarType.Real, Variability.Discrete, Causality.Local, sh.binit);
+
+      const vExpr = arena.addNameExpr(`v_bus_${sh.i}`);
+      const bExpr = arena.addNameExpr(bVarName);
+      const stepDelta = Math.max(1.0, Math.abs(sh.n1 || 1) * Math.abs(sh.b1 || 10));
+      const bHold = arena.addRealLiteral(sh.binit);
+      const bStepUp = arena.addRealLiteral(sh.binit + stepDelta);
+      const bStepDown = arena.addRealLiteral(sh.binit - stepDelta);
+      const ltGuard = arena.addBinaryExpr(BinOp.Lt, vExpr, arena.addRealLiteral(vLo));
+      const gtGuard = arena.addBinaryExpr(BinOp.Gt, vExpr, arena.addRealLiteral(vHi));
+
+      const modeExpr = arena.addIfElseExpr(ltGuard, bStepUp, arena.addIfElseExpr(gtGuard, bStepDown, bHold));
+      arena.addEquation(EqKind.Simple, bExpr, modeExpr);
+
+      const whenIdx = arena.addWhenEquation(ltGuard);
+      arena.addWhenBodyEquation(whenIdx, EqKind.Simple, bExpr, bStepUp);
+      const meta = arena.getWhenEquationMeta(whenIdx);
+      if (meta) {
+        meta.elseWhenClauses.push({
+          conditionExprId: gtGuard,
+          equations: [{ kind: EqKind.Simple, lhs: bExpr, rhs: bStepDown }],
+          bodyEquations: [{ kind: EqKind.Simple, lhsExprId: bExpr, rhsExprId: bStepDown }],
+        });
+      }
+    }
+  }
+
+  let txIdx = 0;
+  for (const tx of psseCase.transformers ?? []) {
+    if (tx.stat === 0 || tx.cod1 !== 1) continue;
+    const vLo = tx.vmi1 ?? 0;
+    const vHi = tx.vma1 ?? 0;
+    if (vLo > 0 && vHi > 0) {
+      ensureBusVoltageVar(tx.i);
+      const list = busDeadbands.get(tx.i) ?? [];
+      list.push({ lo: vLo, hi: vHi });
+      busDeadbands.set(tx.i, list);
+
+      const baseTapName = `tap_tx_${tx.i}_${tx.j}`;
+      const tapVarName = arena.lookupVariable(baseTapName) >= 0 ? `${baseTapName}_${txIdx}` : baseTapName;
+      txIdx++;
+      const tap0 = tx.windv1 > 0 ? tx.windv1 : 1.0;
+      arena.addVariable(tapVarName, VarType.Real, Variability.Discrete, Causality.Local, tap0);
+
+      const vExpr = arena.addNameExpr(`v_bus_${tx.i}`);
+      const tapExpr = arena.addNameExpr(tapVarName);
+      const tapHold = arena.addRealLiteral(tap0);
+      const tapUp = arena.addRealLiteral(tap0 + 0.00625);
+      const tapDown = arena.addRealLiteral(tap0 - 0.00625);
+      const ltGuard = arena.addBinaryExpr(BinOp.Lt, vExpr, arena.addRealLiteral(vLo));
+      const gtGuard = arena.addBinaryExpr(BinOp.Gt, vExpr, arena.addRealLiteral(vHi));
+
+      const modeExpr = arena.addIfElseExpr(ltGuard, tapUp, arena.addIfElseExpr(gtGuard, tapDown, tapHold));
+      arena.addEquation(EqKind.Simple, tapExpr, modeExpr);
+
+      const whenIdx = arena.addWhenEquation(ltGuard);
+      arena.addWhenBodyEquation(whenIdx, EqKind.Simple, tapExpr, tapUp);
+      const meta = arena.getWhenEquationMeta(whenIdx);
+      if (meta) {
+        meta.elseWhenClauses.push({
+          conditionExprId: gtGuard,
+          equations: [{ kind: EqKind.Simple, lhs: tapExpr, rhs: tapDown }],
+          bodyEquations: [{ kind: EqKind.Simple, lhsExprId: tapExpr, rhsExprId: tapDown }],
+        });
+      }
+    }
+  }
+
+  const variableBounds = new Map<number, NumericalInterval>();
+  for (const [busNum, varIdx] of busVoltageVarIdx) {
+    const dbs = busDeadbands.get(busNum);
+    if (dbs && dbs.length > 0) {
+      const inverted = dbs.find((d) => d.lo > d.hi);
+      const degenerate = dbs.find((d) => d.lo === d.hi);
+      if (inverted) {
+        const mid = 0.5 * (inverted.lo + inverted.hi);
+        variableBounds.set(varIdx, NumericalInterval.const(mid));
+      } else if (degenerate) {
+        variableBounds.set(varIdx, new NumericalInterval(degenerate.lo - 1e-4, degenerate.lo + 1e-4));
+      } else {
+        const maxLo = Math.max(...dbs.map((d) => d.lo));
+        const minHi = Math.min(...dbs.map((d) => d.hi));
+        if (maxLo <= minHi) {
+          variableBounds.set(varIdx, new NumericalInterval(maxLo, minHi));
+        } else {
+          variableBounds.set(
+            varIdx,
+            new NumericalInterval(Math.min(...dbs.map((d) => d.lo)), Math.max(...dbs.map((d) => d.hi))),
+          );
+        }
+      }
+    } else {
+      const bus = psseCase.buses.get(busNum);
+      const vm = bus && bus.vm > 0 ? bus.vm : 1.0;
+      variableBounds.set(varIdx, NumericalInterval.const(vm));
+    }
+  }
+
+  const verifier = new HybridModeConsistencyVerifier(arena, { variableBounds });
   const hybridRes = verifier.verify();
   for (const issue of hybridRes.issues) {
     diagnostics.push({

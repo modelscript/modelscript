@@ -9,6 +9,7 @@ import languagesGenerated from "../data/languages.generated.json";
 import mcpToolsData from "../data/mcp-tools.generated.json";
 import { useAnsatzOrigin } from "../util/ansatz";
 import MsIcon from "./MsIcon.vue";
+import UnifiedModelScriptBlock from "./UnifiedModelScriptBlock.vue";
 
 const props = defineProps<{ slug: string }>();
 
@@ -149,12 +150,12 @@ const activeExampleSvg = computed<string>(() => {
   return isDark.value ? activeExample.value.svgDark : activeExample.value.svgLight;
 });
 
-function ansatzHrefFor(ex: IndustryExampleItem | undefined): string {
+function editorHrefFor(ex: IndustryExampleItem | undefined): string {
   if (!ex?.permalinkToken) return `${ansatzOrigin.value}/editor`;
   return `${ansatzOrigin.value}/editor#m=${ex.permalinkToken}`;
 }
 
-const heroAnsatzHref = computed(() => ansatzHrefFor(industryExamples.value[0]));
+const heroEditorHref = computed(() => editorHrefFor(industryExamples.value[0]));
 
 const domainBenchStats = computed(() => {
   const entries = (industry.value?.languages ?? [])
@@ -291,8 +292,8 @@ async function copyText(text: string, which: "cli" | "example") {
             <a class="ms-btn ms-btn-lg ms-btn-brand" href="/guide/getting-started">
               Get started <MsIcon name="arrowRight" :size="16" :stroke="2" />
             </a>
-            <a class="ms-btn ms-btn-lg ms-btn-ghost" :href="heroAnsatzHref" target="_blank" rel="noopener noreferrer">
-              {{ industryExamples.length ? `Open ${industryExamples[0]?.name} in Ansatz` : "Open Ansatz" }}
+            <a class="ms-btn ms-btn-lg ms-btn-ghost" :href="heroEditorHref" target="_blank" rel="noopener noreferrer">
+              {{ industryExamples.length ? `Open ${industryExamples[0]?.name} in ModelScript Editor` : "Open ModelScript Editor" }}
               <MsIcon name="arrow-up-right" :size="15" :stroke="2" />
             </a>
           </div>
@@ -327,138 +328,50 @@ async function copyText(text: string, which: "cli" | "example") {
           <span class="ms-eyebrow">Interactive Workbench</span>
           <h2 class="ms-h2">Inspect live {{ industry.name.toLowerCase() }} models &amp; schematics</h2>
           <p class="ms-lead">
-            Pre-rendered from the same parser, diagram layout engine, and Ansatz WebAssembly runtime used in
+            Pre-rendered from the same parser, diagram layout engine, and ModelScript WebAssembly runtime used in
             production.
           </p>
         </header>
 
-        <div class="wb-shell">
-          <div class="wb-topbar">
-            <div class="wb-model-tabs" role="tablist" aria-label="Featured domain models">
-              <button
-                v-for="(ex, idx) in industryExamples"
-                :key="ex.slug"
-                type="button"
-                role="tab"
-                class="wb-model-tab"
-                :class="{ active: idx === activeExampleIdx }"
-                :aria-selected="idx === activeExampleIdx"
-                @click="activeExampleIdx = idx"
-              >
-                <span class="wb-model-ext">{{ ex.ext.split(",")[0]?.trim() }}</span>
-                <span class="wb-model-name">{{ ex.name }}</span>
-              </button>
-            </div>
+        <UnifiedModelScriptBlock
+          :code="activeExample.code"
+          :dialect="activeExample.slug"
+          :filename="activeExample.filename"
+          :title="activeExample.title"
+          :description="activeExample.description"
+          :highlighted-lines="activeExample.highlightedLines"
+          :permalink-token="activeExample.permalinkToken"
+          :editor-key="`ind-${industry.slug}-${activeExample.slug}`"
+          badge="Interactive Workbench"
+          height="560px"
+          initial-view="split"
+        >
+          <template #header-actions>
+            <a :href="`/languages/${activeExample.slug}`" class="wb-lang-link">
+              {{ activeExample.name }} docs <MsIcon name="arrowRight" :size="12" />
+            </a>
+          </template>
 
-            <div class="wb-controls">
-              <div class="wb-view-tabs" role="tablist" aria-label="Workbench view mode">
+          <template #toolbar>
+            <div class="wb-topbar">
+              <div class="wb-model-tabs" role="tablist" aria-label="Featured domain models">
                 <button
+                  v-for="(ex, idx) in industryExamples"
+                  :key="ex.slug"
                   type="button"
                   role="tab"
-                  class="wb-view-btn"
-                  :class="{ active: workbenchView === 'split' }"
-                  :aria-selected="workbenchView === 'split'"
-                  @click="workbenchView = 'split'"
+                  class="wb-model-tab"
+                  :class="{ active: idx === activeExampleIdx }"
+                  :aria-selected="idx === activeExampleIdx"
+                  @click="activeExampleIdx = idx"
                 >
-                  <MsIcon name="layers" :size="13" />
-                  <span>Split</span>
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  class="wb-view-btn"
-                  :class="{ active: workbenchView === 'code' }"
-                  :aria-selected="workbenchView === 'code'"
-                  @click="workbenchView = 'code'"
-                >
-                  <MsIcon name="code" :size="13" />
-                  <span>Code</span>
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  class="wb-view-btn"
-                  :class="{ active: workbenchView === 'diagram' }"
-                  :aria-selected="workbenchView === 'diagram'"
-                  @click="workbenchView = 'diagram'"
-                >
-                  <MsIcon name="workflow" :size="13" />
-                  <span>Schematic</span>
+                  <span class="wb-model-ext">{{ ex.ext.split(",")[0]?.trim() }}</span>
+                  <span class="wb-model-name">{{ ex.name }}</span>
                 </button>
               </div>
-              <a
-                :href="ansatzHrefFor(activeExample)"
-                target="_blank"
-                rel="noopener noreferrer"
-                class="wb-ansatz-btn"
-              >
-                <span>Open in Ansatz</span>
-                <MsIcon name="arrow-up-right" :size="13" />
-              </a>
             </div>
-          </div>
-
-          <div class="wb-caption">
-            <div class="wb-caption-title">
-              <code class="wb-filename">{{ activeExample.filename }}</code>
-              <strong>{{ activeExample.title }}</strong>
-            </div>
-            <p class="wb-desc">{{ activeExample.description }}</p>
-          </div>
-
-          <div
-            class="wb-body"
-            :class="{
-              'is-split': workbenchView === 'split',
-              'is-code': workbenchView === 'code',
-              'is-diagram': workbenchView === 'diagram',
-            }"
-          >
-            <div v-if="workbenchView !== 'diagram'" class="wb-code-pane">
-              <div class="wb-pane-bar">
-                <span>
-                  <MsIcon name="terminal" :size="12" />
-                  Source ({{ activeExample.lineCount }} lines)
-                </span>
-                <div class="wb-pane-actions">
-                  <a :href="`/languages/${activeExample.slug}`" class="wb-lang-link">
-                    {{ activeExample.name }} docs <MsIcon name="arrowRight" :size="12" />
-                  </a>
-                  <button
-                    type="button"
-                    class="wb-copy-btn"
-                    @click="copyText(activeExample.code, 'example')"
-                  >
-                    <MsIcon :name="copiedExample ? 'check' : 'copy'" :size="12" />
-                    <span>{{ copiedExample ? "Copied" : "Copy" }}</span>
-                  </button>
-                </div>
-              </div>
-              <div class="wb-code-scroll">
-                <pre class="wb-code-pre shiki"><code><span
-                  v-for="(line, idx) in activeCodeLines"
-                  :key="idx"
-                  class="wb-code-line"
-                ><span class="wb-line-num">{{ idx + 1 }}</span><span
-                  v-if="activeExample.highlightedLines?.[idx]"
-                  class="wb-line-text"
-                  v-html="activeExample.highlightedLines[idx]"
-                /><span v-else class="wb-line-text">{{ line }}</span></span></code></pre>
-              </div>
-            </div>
-
-            <div v-if="workbenchView !== 'code'" class="wb-diagram-pane">
-              <div class="wb-pane-bar">
-                <span>
-                  <MsIcon name="workflow" :size="12" />
-                  {{ activeExample.viewLabel }}
-                </span>
-                <span class="wb-theme-tag">{{ isDark ? "Dark schematic" : "Light schematic" }}</span>
-              </div>
-              <div class="wb-svg-stage" v-html="activeExampleSvg" />
-            </div>
-          </div>
-        </div>
+          </template>
+        </UnifiedModelScriptBlock>
       </div>
     </section>
 
@@ -1475,7 +1388,7 @@ async function copyText(text: string, which: "cli" | "example") {
   background: var(--vp-c-bg-soft);
 }
 
-.wb-ansatz-btn {
+.wb-editor-btn {
   display: inline-flex;
   align-items: center;
   gap: 5px;
@@ -1490,7 +1403,7 @@ async function copyText(text: string, which: "cli" | "example") {
   transition: background 0.18s ease, border-color 0.18s ease;
 }
 
-.wb-ansatz-btn:hover {
+.wb-editor-btn:hover {
   background: color-mix(in srgb, var(--accent) 20%, transparent);
   border-color: color-mix(in srgb, var(--accent) 52%, transparent);
 }
@@ -1637,24 +1550,38 @@ async function copyText(text: string, which: "cli" | "example") {
   background: transparent !important;
 }
 
+.wb-code-pre code {
+  display: block;
+}
+
 .wb-code-line {
-  display: table-row;
+  display: flex;
+  align-items: baseline;
+  min-height: 1.55em;
 }
 
 .wb-line-num {
-  display: table-cell;
+  flex-shrink: 0;
   user-select: none;
   text-align: right;
   padding-right: 12px;
-  min-width: 28px;
+  min-width: 2.6em;
   color: var(--vp-c-text-3);
   font-size: 11px;
 }
 
 .wb-line-text {
-  display: table-cell;
+  flex: 1;
   white-space: pre;
   color: var(--vp-c-text-1);
+}
+
+.wb-code-pre.shiki :deep(span[style*="--shiki-light"]) {
+  color: var(--shiki-light, inherit);
+}
+
+:global(.dark) .wb-code-pre.shiki :deep(span[style*="--shiki-dark"]) {
+  color: var(--shiki-dark, inherit);
 }
 
 .wb-svg-stage {
@@ -1668,10 +1595,11 @@ async function copyText(text: string, which: "cli" | "example") {
 }
 
 .wb-svg-stage :deep(svg) {
+  width: 100%;
+  height: 100%;
   max-width: 100%;
   max-height: 370px;
-  width: auto;
-  height: auto;
+  object-fit: contain;
   display: block;
   border-radius: 8px;
 }

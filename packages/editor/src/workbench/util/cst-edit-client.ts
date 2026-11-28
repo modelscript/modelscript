@@ -2,14 +2,23 @@
 
 import type { CstTextDelta, CstTextEdit } from "@modelscript/dsl/unparser";
 import type { DiagramAction, PscadForeignDropInfo } from "@modelscript/pscad";
-import {
-  CstEditWorkerCore,
-  isCstEditWorkerSupported,
-  type CstEditWorkerRequest,
-  type CstEditWorkerResponse,
-} from "./cst-edit-worker-core";
+import type { CstEditWorkerCore, CstEditWorkerRequest, CstEditWorkerResponse } from "./cst-edit-worker-core";
 
-export { isCstEditWorkerSupported };
+const SUPPORTED_CST_EDIT_LANGS = new Set([
+  "pscad",
+  "simulink",
+  "opendrive",
+  "ssp",
+  "psse",
+  "spice",
+  "modelica",
+  "sysml2",
+  "owl2",
+]);
+
+export function isCstEditWorkerSupported(langId: string): boolean {
+  return SUPPORTED_CST_EDIT_LANGS.has(langId.toLowerCase());
+}
 
 export interface CstEditApplyResult {
   handled: boolean;
@@ -20,12 +29,25 @@ export interface CstEditApplyResult {
 
 let worker: Worker | null = null;
 let fallbackCore: CstEditWorkerCore | null = null;
+let fallbackCorePromise: Promise<CstEditWorkerCore> | null = null;
 let nextRequestId = 1;
 const pending = new Map<number, { resolve: (res: CstEditApplyResult) => void; reject: (err: unknown) => void }>();
 
-function ensureTransport(): { kind: "worker"; worker: Worker } | { kind: "core"; core: CstEditWorkerCore } {
+function loadFallbackCore(): Promise<CstEditWorkerCore> {
+  if (fallbackCore) return Promise.resolve(fallbackCore);
+  if (!fallbackCorePromise) {
+    fallbackCorePromise = import("./cst-edit-worker-core").then((m) => {
+      fallbackCore = new m.CstEditWorkerCore();
+      return fallbackCore;
+    });
+  }
+  return fallbackCorePromise;
+}
+
+function ensureTransport():
+  { kind: "worker"; worker: Worker } | { kind: "corePromise"; corePromise: Promise<CstEditWorkerCore> } {
   if (worker) return { kind: "worker", worker };
-  if (fallbackCore) return { kind: "core", core: fallbackCore };
+  if (fallbackCore) return { kind: "corePromise", corePromise: Promise.resolve(fallbackCore) };
 
   if (typeof Worker !== "undefined") {
     try {
@@ -45,9 +67,9 @@ function ensureTransport(): { kind: "worker"; worker: Worker } | { kind: "core";
         }
       };
       w.onerror = () => {
-        // Degrade gracefully to in-process CstEditWorkerCore if worker fails to boot
+        // Degrade gracefully to lazy-loaded in-process CstEditWorkerCore if worker fails to boot
         worker = null;
-        fallbackCore = new CstEditWorkerCore();
+        void loadFallbackCore();
         for (const [id, entry] of pending.entries()) {
           pending.delete(id);
           entry.resolve({ handled: false, version: 0, edits: [], renderHint: "none" });
@@ -56,12 +78,11 @@ function ensureTransport(): { kind: "worker"; worker: Worker } | { kind: "core";
       worker = w;
       return { kind: "worker", worker: w };
     } catch {
-      // Fall back to in-process core in non-browser/test environments
+      // Fall back to lazy-loaded in-process core in non-browser/test environments
     }
   }
 
-  fallbackCore = new CstEditWorkerCore();
-  return { kind: "core", core: fallbackCore };
+  return { kind: "corePromise", corePromise: loadFallbackCore() };
 }
 
 function postOneWay(msg: CstEditWorkerRequest): void {
@@ -69,7 +90,9 @@ function postOneWay(msg: CstEditWorkerRequest): void {
   if (t.kind === "worker") {
     t.worker.postMessage(msg);
   } else {
-    t.core.handleMessage(msg);
+    void t.corePromise.then((core) => {
+      core.handleMessage(msg);
+    });
   }
 }
 
@@ -130,13 +153,13 @@ export function applyDiagramActionsViaCstWorker(params: {
     className: params.className,
   };
   const t = ensureTransport();
-  if (t.kind === "core") {
-    const res = t.core.handleMessage(msg);
-    return Promise.resolve(
-      res
+  if (t.kind === "corePromise") {
+    return t.corePromise.then(async (core) => {
+      const res = await core.handleMessageAsync(msg);
+      return res
         ? { handled: res.handled, version: res.version, edits: res.edits, renderHint: res.renderHint }
-        : { handled: false, version: params.version, edits: [], renderHint: "none" },
-    );
+        : { handled: false, version: params.version, edits: [], renderHint: "none" };
+    });
   }
   return new Promise<CstEditApplyResult>((resolve, reject) => {
     pending.set(id, { resolve, reject });
@@ -156,6 +179,7 @@ export function disposeCstEditWorker(): void {
     fallbackCore.dispose();
     fallbackCore = null;
   }
+  fallbackCorePromise = null;
   if (pending.size > 0) {
     const err = new Error("CST edit worker disposed");
     for (const [id, entry] of pending.entries()) {

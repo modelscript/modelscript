@@ -36,9 +36,17 @@
       "types": "./dist/src/dae/index.d.ts",
       "default": "./dist/src/dae/index.js"
     },
+    "./diagram": {
+      "types": "./dist/src/diagram/index.d.ts",
+      "default": "./dist/src/diagram/index.js"
+    },
     "./projections": {
       "types": "./dist/src/projections/index.d.ts",
       "default": "./dist/src/projections/index.js"
+    },
+    "./render": {
+      "types": "./dist/src/render/index.d.ts",
+      "default": "./dist/src/render/index.js"
     },
     "./catalog": {
       "types": "./dist/src/catalog/index.d.ts",

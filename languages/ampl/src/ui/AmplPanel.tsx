@@ -362,9 +362,9 @@ export const AmplPanel: React.FC<LanguagePanelProps> = ({
                 {isSolving ? "Solving…" : "Solve"}
               </PanelButton>
             )}
-            {mode === "artifact" && host.openInAnsatzEditor && code && (
-              <PanelButton onClick={() => host.openInAnsatzEditor?.(code, dialect || "ampl", title)}>
-                Open in Ansatz Editor
+            {mode === "artifact" && host.openInModelScriptEditor && code && (
+              <PanelButton onClick={() => host.openInModelScriptEditor?.(code, dialect || "ampl", title)}>
+                Open in ModelScript Editor
               </PanelButton>
             )}
           </div>

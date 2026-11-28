@@ -2,7 +2,7 @@
 
 /**
  * @fileoverview Framework-agnostic diagram action queue, coalescer, and serialized
- * edit dispatcher shared across VS Code extension webviews and the Ansatz Editor.
+ * edit dispatcher shared across VS Code extension webviews and the ModelScript Editor.
  */
 
 export interface DiagramActionLike {

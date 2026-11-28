@@ -72,21 +72,21 @@ describe("Ansatz Language Capability Tab Hiding", () => {
     assert.ok(!cHtml.includes(">3D<"), "C should hide 3D tab");
   });
 
-  it("verifies AnsatzEditorNavbar gates Diagram, Icon, 3D, and Simulation tabs strictly by language capabilities", () => {
+  it("verifies ModelScriptEditorNavbar gates Diagram, Icon, 3D, and Simulation tabs strictly by language capabilities", () => {
     const navbarPath = path.resolve(
       import.meta.dirname,
-      "../src/pages/ansatz-editor/components/AnsatzEditorNavbar.tsx",
+      "../src/pages/modelscript-editor/components/ModelScriptEditorNavbar.tsx",
     );
     const content = fs.readFileSync(navbarPath, "utf-8");
 
     assert.ok(
       content.includes("const supports3dView = Boolean(activeLangInfo.supports3d);"),
-      "AnsatzEditorNavbar must not force 3D tab visible when activeLangInfo.supports3d is false",
+      "ModelScriptEditorNavbar must not force 3D tab visible when activeLangInfo.supports3d is false",
     );
-    assert.ok(content.includes("if (supportsDiagram)"), "AnsatzEditorNavbar must gate Diagram tab");
-    assert.ok(content.includes("if (hasIconMode)"), "AnsatzEditorNavbar must gate Icon tab");
-    assert.ok(content.includes("if (supports3dView)"), "AnsatzEditorNavbar must gate 3D tab");
-    assert.ok(content.includes("if (supportsSimulation)"), "AnsatzEditorNavbar must gate Simulation tab");
+    assert.ok(content.includes("if (supportsDiagram)"), "ModelScriptEditorNavbar must gate Diagram tab");
+    assert.ok(content.includes("if (hasIconMode)"), "ModelScriptEditorNavbar must gate Icon tab");
+    assert.ok(content.includes("if (supports3dView)"), "ModelScriptEditorNavbar must gate 3D tab");
+    assert.ok(content.includes("if (supportsSimulation)"), "ModelScriptEditorNavbar must gate Simulation tab");
   });
 
   it("verifies AnsatzVisualizerPane redirects away from unsupported diagram view", () => {
@@ -166,8 +166,11 @@ describe("Ansatz Language Capability Tab Hiding", () => {
     );
   });
 
-  it("uses narrower default code editor split ratio and per-language defaults in Ansatz and AnsatzEditorPage", () => {
-    const ansatzPath = path.resolve(import.meta.dirname, "../../../packages/editor/src/workbench/AnsatzEditor.tsx");
+  it("uses narrower default code editor split ratio and per-language defaults in Ansatz and ModelScriptEditorPage", () => {
+    const ansatzPath = path.resolve(
+      import.meta.dirname,
+      "../../../packages/editor/src/workbench/ModelScriptEditor.tsx",
+    );
     const ansatzSrc = fs.readFileSync(ansatzPath, "utf-8");
     assert.ok(ansatzSrc.includes("DEFAULT_SPLIT_RATIO = 0.62"), "Ansatz.tsx should default splitRatio to 0.62");
     assert.ok(
@@ -175,11 +178,11 @@ describe("Ansatz Language Capability Tab Hiding", () => {
       "Ansatz.tsx should resolve initial view/split from getDefaultLanguageView",
     );
 
-    const ansatzEditorPath = path.resolve(import.meta.dirname, "../src/pages/AnsatzEditorPage.tsx");
-    const ansatzEditorSrc = fs.readFileSync(ansatzEditorPath, "utf-8");
+    const modelScriptEditorPath = path.resolve(import.meta.dirname, "../src/pages/ModelScriptEditorPage.tsx");
+    const modelScriptEditorSrc = fs.readFileSync(modelScriptEditorPath, "utf-8");
     assert.ok(
-      ansatzEditorSrc.includes("getDefaultLanguageView(getLanguageInfo(defaultInitialLang))"),
-      "AnsatzEditorPage.tsx should initialize view/split from getDefaultLanguageView",
+      modelScriptEditorSrc.includes("getDefaultLanguageView(getLanguageInfo(defaultInitialLang))"),
+      "ModelScriptEditorPage.tsx should initialize view/split from getDefaultLanguageView",
     );
   });
 });

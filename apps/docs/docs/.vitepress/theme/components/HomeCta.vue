@@ -1,5 +1,6 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script setup lang="ts">
+import { isPricingEnabled } from "../data/feature-flags";
 import type { IconName } from "../data/icons";
 import { useAnsatzOrigin } from "../util/ansatz";
 import MsIcon from "./MsIcon.vue";
@@ -54,12 +55,12 @@ const pillars: { icon: IconName; title: string; body: string }[] = [
               target="_blank"
               rel="noopener noreferrer"
             >
-              <MsIcon name="play" :size="16" /> Ansatz Editor
+              <MsIcon name="play" :size="16" /> ModelScript Editor
             </a>
           </div>
           <nav class="cta-links" aria-label="More ways to get started">
-            <a :href="`${ansatzOrigin}/studio`" target="_blank" rel="noopener noreferrer">Ansatz Studio</a>
-            <a href="/pricing">Plans &amp; Pricing</a>
+            <a :href="`${ansatzOrigin}/studio`" target="_blank" rel="noopener noreferrer">ModelScript Studio</a>
+            <a v-if="isPricingEnabled" href="/pricing">Plans &amp; Pricing</a>
             <a href="https://github.com/modelscript/modelscript" target="_blank" rel="noopener noreferrer">GitHub</a>
           </nav>
         </div>

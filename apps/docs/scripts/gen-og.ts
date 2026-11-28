@@ -9,6 +9,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { INDUSTRIES } from "../docs/.vitepress/theme/data/industries.js";
 import { LANGUAGES } from "../docs/.vitepress/theme/data/languages.js";
+import { METRICS, expandMetricTokens } from "../docs/.vitepress/theme/data/metrics.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const docsRoot = path.resolve(here, "../docs");
@@ -43,7 +44,7 @@ function renderOgSvg(title: string, subtitle: string, eyebrow = "MODELSCRIPT"): 
   <text x="112" y="156" fill="#22d3ee" font-family="system-ui, -apple-system, sans-serif" font-size="22" font-weight="700" letter-spacing="4">${escapeXml(eyebrow)}</text>
   <text x="112" y="260" fill="#f8fafc" font-family="system-ui, -apple-system, sans-serif" font-size="64" font-weight="800">${escapeXml(title)}</text>
   <text x="112" y="340" fill="#94a3b8" font-family="system-ui, -apple-system, sans-serif" font-size="30" font-weight="500">${escapeXml(subtitle.slice(0, 72))}</text>
-  <text x="112" y="505" fill="#64748b" font-family="ui-monospace, SFMono-Regular, monospace" font-size="22">modelscript.org · Computable Digital Thread · ${LANGUAGES.length} Engineering Formats</text>
+  <text x="112" y="505" fill="#64748b" font-family="ui-monospace, SFMono-Regular, monospace" font-size="22">modelscript.org · Computable Digital Thread · ${METRICS.languages} Engineering Formats</text>
 </svg>
 `;
 }
@@ -75,7 +76,7 @@ function extractTitleAndDesc(content: string, fallbackTitle: string): { title: s
   if (!subtitle) {
     subtitle = "Open-Core Computable Digital Thread for Polyglot Engineering & Simulation";
   }
-  return { title, subtitle };
+  return { title: expandMetricTokens(title), subtitle: expandMetricTokens(subtitle) };
 }
 
 async function main(): Promise<void> {

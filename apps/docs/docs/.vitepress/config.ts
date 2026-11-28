@@ -1,12 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { defineConfig, type DefaultTheme } from "vitepress";
 import { INDUSTRIES, INDUSTRY_BY_SLUG } from "./theme/data/industries";
 import { LANGUAGES, PLATFORM_GROUPS, type LanguageGroupId } from "./theme/data/languages";
+import { METRICS, expandMetricTokens } from "./theme/data/metrics";
 
-const SITE_DESCRIPTION = `Open-core computable digital thread that imports ${LANGUAGES.length} simulation and CAE formats, links them to requirements, and lets you simulate, verify, and export — in the browser, CLI, VS Code, or air-gapped enterprise appliances.`;
+const SITE_DESCRIPTION = `Open-core computable digital thread that imports ${METRICS.languages} simulation and CAE formats, links them to requirements, and lets you simulate, verify, and export — in the browser, CLI, VS Code, or air-gapped enterprise appliances.`;
 
 /** Maps a language's primary group to the industry slug whose name labels the sidebar group. */
 const GROUP_TO_INDUSTRY: Partial<Record<LanguageGroupId, string>> = {
@@ -167,6 +170,8 @@ function resolveEnvFlag(...keys: string[]): boolean {
   return resolveEnvFlagWithDefault(false, ...keys);
 }
 
+const isPricingEnabled = resolveEnvFlag("FEATURE_FLAG_PRICING", "VITE_FEATURE_FLAG_PRICING");
+
 const NODE_BUILTIN_SPECIFIERS = new Set([
   "path",
   "node:path",
@@ -174,6 +179,7 @@ const NODE_BUILTIN_SPECIFIERS = new Set([
   "node:url",
   "fs",
   "node:fs",
+  "fs/promises",
   "node:fs/promises",
   "child_process",
   "node:child_process",
@@ -189,6 +195,20 @@ const NODE_BUILTIN_SPECIFIERS = new Set([
   "node:worker_threads",
   "tty",
   "node:tty",
+  "zlib",
+  "node:zlib",
+  "readline",
+  "node:readline",
+  "readline/promises",
+  "node:readline/promises",
+  "assert",
+  "node:assert",
+  "vm",
+  "node:vm",
+  "net",
+  "node:net",
+  "events",
+  "node:events",
 ]);
 
 function createBrowserNodeBuiltinsShimPlugin() {
@@ -215,6 +235,9 @@ export default defineConfig({
       ...(customGrammars.some((g) => g["name"] === "sysml") ? {} : { sysml: "rust" }),
     },
     config(md) {
+      md.core.ruler.before("block", "expand_metrics", (state) => {
+        state.src = expandMetricTokens(state.src);
+      });
       const defaultCodeInline = md.renderer.rules.code_inline;
       md.renderer.rules.code_inline = (tokens, idx, options, env, self) => {
         const token = tokens[idx]!;
@@ -270,6 +293,15 @@ export default defineConfig({
           "VITE_FEATURE_FLAG_HOME_POLYGLOT_SANDBOX",
         ),
       ),
+      __FEATURE_FLAG_HOME_TURBINE_SHOWCASE__: JSON.stringify(
+        resolveEnvFlag(
+          "FEATURE_FLAG_HOME_TURBINE_SHOWCASE",
+          "VITE_FEATURE_FLAG_HOME_TURBINE_SHOWCASE",
+          "FEATURE_FLAG_HOME_SHOWCASE",
+          "VITE_FEATURE_FLAG_HOME_SHOWCASE",
+        ),
+      ),
+      __FEATURE_FLAG_PRICING__: JSON.stringify(isPricingEnabled),
     },
     build: {
       target: ["es2020", "safari15"],
@@ -303,6 +335,7 @@ export default defineConfig({
   },
   title: "ModelScript",
   description: SITE_DESCRIPTION,
+  srcExclude: isPricingEnabled ? [] : ["pricing.md"],
   lastUpdated: true,
   appearance: true,
   cleanUrls: true,
@@ -316,6 +349,18 @@ export default defineConfig({
     if (params?.description) {
       pageData.description = params.description;
       pageData.frontmatter["description"] = params.description;
+    }
+    if (typeof pageData.title === "string") {
+      pageData.title = expandMetricTokens(pageData.title);
+    }
+    if (typeof pageData.description === "string") {
+      pageData.description = expandMetricTokens(pageData.description);
+    }
+    if (typeof pageData.frontmatter["title"] === "string") {
+      pageData.frontmatter["title"] = expandMetricTokens(pageData.frontmatter["title"]);
+    }
+    if (typeof pageData.frontmatter["description"] === "string") {
+      pageData.frontmatter["description"] = expandMetricTokens(pageData.frontmatter["description"]);
     }
     const langMatch = /^languages\/([a-z0-9-]+)\.md$/.exec(pageData.relativePath);
     if (langMatch?.[1] && langMatch[1] !== "overview" && examplesBySlug[langMatch[1]]) {
@@ -498,8 +543,10 @@ export default defineConfig({
       { component: "PlatformMegaMenu" },
       { component: "DocsMegaMenu" },
       { text: "Blog", link: "https://blog.modelscript.org" },
-      { text: "Pricing", link: "/pricing" },
-      { component: "AnsatzNavPill" },
+      { text: "About", link: "/about" },
+      { text: "Contact", link: "/contact" },
+      ...(isPricingEnabled ? [{ text: "Pricing", link: "/pricing" }] : []),
+      { component: "ModelScriptEditorNavPill" },
     ],
     sidebar: (() => {
       const docsSidebar: DefaultTheme.SidebarItem[] = [
@@ -519,7 +566,9 @@ export default defineConfig({
             { text: "ALM & API Integration", link: "/guide/alm-integration" },
             { text: "Embedding Artifacts", link: "/guide/embedding" },
             { text: "Enterprise Administration", link: "/guide/administration" },
-            { text: "Pricing & Licensing", link: "/pricing" },
+            ...(isPricingEnabled ? [{ text: "Pricing & Licensing", link: "/pricing" }] : []),
+            { text: "About ModelScript", link: "/about" },
+            { text: "Contact", link: "/contact" },
             { text: "Trademark Policy", link: "/trademark" },
             { text: "Terms of Service", link: "/terms" },
             { text: "Privacy Policy", link: "/privacy" },
@@ -571,7 +620,7 @@ export default defineConfig({
           text: "Guides & Operations",
           items: [
             { text: "Enterprise Administration", link: "/guide/administration" },
-            { text: "Pricing & Licensing", link: "/pricing" },
+            ...(isPricingEnabled ? [{ text: "Pricing & Licensing", link: "/pricing" }] : []),
             { text: "Embedding Artifacts", link: "/guide/embedding" },
             { text: "CI/CD & GitHub Actions", link: "/guide/ci-cd" },
             { text: "ALM & API Integration", link: "/guide/alm-integration" },
@@ -623,7 +672,9 @@ export default defineConfig({
         "/ansatz/": ansatzSidebar,
         "/cli/": docsSidebar,
         "/reference/": docsSidebar,
-        "/pricing": docsSidebar,
+        ...(isPricingEnabled ? { "/pricing": docsSidebar } : {}),
+        "/about": docsSidebar,
+        "/contact": docsSidebar,
         "/trademark": docsSidebar,
         "/terms": docsSidebar,
         "/privacy": docsSidebar,
@@ -634,19 +685,34 @@ export default defineConfig({
     })(),
     socialLinks: [
       { icon: "github", link: "https://github.com/modelscript/modelscript", ariaLabel: "GitHub repository" },
-      { icon: "npm", link: "https://www.npmjs.com/org/modelscript", ariaLabel: "npm packages" },
       {
         icon: {
-          svg: '<svg role="img" viewBox="0 0 24 24" fill="currentColor" xmlns="http://www.w3.org/2000/svg"><title>Visual Studio Code</title><path d="M23.15 2.587L18.21.21a1.494 1.494 0 0 0-1.705.29l-9.46 8.63-4.12-3.128a.999.999 0 0 0-1.276.057L.327 7.261A1 1 0 0 0 .326 8.74L3.899 12 .326 15.26a1 1 0 0 0 .001 1.479L1.65 17.94a.999.999 0 0 0 1.276.057l4.12-3.128 9.46 8.63a1.492 1.492 0 0 0 1.704.29l4.942-2.377A1.5 1.5 0 0 0 24 20.06V3.939a1.5 1.5 0 0 0-.85-1.352zm-5.146 14.861L10.826 12l7.178-5.448v10.896z"/></svg>',
+          svg: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor"><path d="M1.763 0C.786 0 0 .786 0 1.763v20.474C0 23.214.786 24 1.763 24h20.474c.977 0 1.763-.786 1.763-1.763V1.763C24 .786 23.214 0 22.237 0zM5.13 5.323l13.837.019-.009 13.836h-3.464l.01-10.382h-3.456L12.04 19.17H5.113z"/></svg>',
+        },
+        link: "https://www.npmjs.com/package/@modelscript/cli",
+        ariaLabel: "npm package",
+      },
+      {
+        icon: {
+          svg: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor"><path d="M23.15 2.587L18.21.21a1.494 1.494 0 0 0-1.705.29l-9.46 8.63-4.12-3.128a.999.999 0 0 0-1.276.057L.327 7.261A1 1 0 0 0 .326 8.74L3.899 12 .326 15.26a1 1 0 0 0 .001 1.479L1.65 17.94a.999.999 0 0 0 1.276.057l4.12-3.128 9.46 8.63a1.492 1.492 0 0 0 1.704.29l4.942-2.377A1.5 1.5 0 0 0 24 20.06V3.939a1.5 1.5 0 0 0-.85-1.352zm-5.146 14.861L10.826 12l7.178-5.448v10.896z"/></svg>',
         },
         link: "https://marketplace.visualstudio.com/items?itemName=modelscript.modelscript",
-        ariaLabel: "VS Code Extension on Marketplace",
+        ariaLabel: "VS Code Marketplace",
       },
     ],
     footer: {
       message:
-        'Open-Core under the GNU AGPL v3 License; Enterprise Edition (ee/) under the ModelScript Enterprise License. • <a href="/trademark">Trademark Policy</a> • <a href="/terms">Terms</a> • <a href="/privacy">Privacy</a>',
+        'Open-Core under the GNU AGPL v3 License; Enterprise Edition (ee/) under the ModelScript Enterprise License. • <a href="/about">About</a> • <a href="/contact">Contact</a> • <a href="/trademark">Trademark Policy</a> • <a href="/terms">Terms</a> • <a href="/privacy">Privacy</a>',
       copyright: "Copyright © 2025-2026 Mohamad Omar Nachawati and ModelScript Contributors.",
     },
+  },
+  buildEnd() {
+    if (process.env.DOCS_SKIP_BUILD_END === "1") return;
+    const docsPkgDir = path.resolve(fileURLToPath(new URL("../..", import.meta.url)));
+    execFileSync("pnpm", ["run", "build:editor"], { cwd: docsPkgDir, stdio: "inherit" });
+    execFileSync("pnpm", ["exec", "tsx", "scripts/stage-lsp-assets.ts", "--dist"], {
+      cwd: docsPkgDir,
+      stdio: "inherit",
+    });
   },
 });

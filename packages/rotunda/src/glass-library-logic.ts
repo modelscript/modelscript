@@ -101,7 +101,7 @@ export const VR_KEYBOARD_ROWS: readonly (readonly string[])[] = [
 ];
 
 /* -------------------------------------------------------------------------- */
-/*  Decoupled Live Library Provider Interface (Ansatz Editor / LSP Bridge)    */
+/*  Decoupled Live Library Provider Interface (ModelScript Editor / LSP Bridge)    */
 /* -------------------------------------------------------------------------- */
 
 export interface RotundaLibraryTreeNode {

@@ -90,23 +90,96 @@ function skipAssignOperatorAndSpace(slice: string): number {
 }
 
 function findValueSpanAfterAssignLeaf(
-  fullText: string,
+  _fullText: string,
   leaves: readonly CstLeaf[],
   opIdx: number,
 ): { startOffset: number; endOffset: number } | null {
   if (opIdx < 0 || opIdx + 1 >= leaves.length) return null;
   const firstLeaf = leaves[opIdx + 1]!;
   if (firstLeaf.text === ";" || firstLeaf.text === "}") return null;
-  if (fullText.slice(leaves[opIdx]!.end, firstLeaf.start).includes("\n")) return null;
 
   let lastLeaf = firstLeaf;
   for (let i = opIdx + 1; i < leaves.length; i++) {
     const leaf = leaves[i]!;
     if (leaf.text === ";" || leaf.text === "}") break;
-    if (i > opIdx + 1 && fullText.slice(leaves[i - 1]!.end, leaf.start).includes("\n")) break;
     lastLeaf = leaf;
   }
   return { startOffset: firstLeaf.start, endOffset: lastLeaf.end };
+}
+
+interface ScopeSymbolLike {
+  parentId?: number | null | undefined;
+  startOffset?: number | undefined;
+  endOffset?: number | undefined;
+}
+
+function resolveEnclosingBlockRange(
+  ctx: WritebackContext,
+  cstRoot: SyntaxNode | null,
+): { startOffset: number; endOffset: number } | null {
+  const { entry, queryEngine } = ctx;
+
+  // 1. Try queryEngine / symbol index parent lookup
+  if (entry.parentId != null && queryEngine && typeof queryEngine === "object") {
+    const qe = queryEngine as {
+      toQueryDB?: () => { symbol(id: number): ScopeSymbolLike | undefined };
+      symbol?: (id: number) => ScopeSymbolLike | undefined;
+      getIndex?: () => { symbols?: Map<number, ScopeSymbolLike> };
+    };
+    const lookupSymbol = (id: number): ScopeSymbolLike | undefined =>
+      qe.toQueryDB?.().symbol(id) ?? qe.symbol?.(id) ?? qe.getIndex?.()?.symbols?.get(id);
+
+    let currId: number | null | undefined = entry.parentId;
+    const visited = new Set<number>();
+    while (currId != null && !visited.has(currId)) {
+      visited.add(currId);
+      const parent = lookupSymbol(currId);
+      if (!parent) break;
+      if (
+        typeof parent.startOffset === "number" &&
+        typeof parent.endOffset === "number" &&
+        parent.endOffset > parent.startOffset
+      ) {
+        return { startOffset: parent.startOffset, endOffset: parent.endOffset };
+      }
+      currId = parent.parentId;
+    }
+  }
+
+  // 2. Fallback: find innermost enclosing PartDefinition / Package / Definition block in CST containing entry.startOffset
+  if (cstRoot && typeof entry.startOffset === "number" && entry.startOffset > 0) {
+    const targetOff = entry.startOffset;
+    let best: { startOffset: number; endOffset: number; span: number } | null = null;
+    const visit = (node: SyntaxNode | null | undefined) => {
+      if (!node) return;
+      const s = node.startIndex;
+      const e = node.endIndex;
+      if (typeof s === "number" && typeof e === "number") {
+        if (targetOff < s || targetOff > e) return;
+        const t = node.type || "";
+        if (t === "Package" || t.endsWith("Definition") || t === "PartUsage") {
+          const span = e - s;
+          if (!best || span < best.span) {
+            best = { startOffset: s, endOffset: e, span };
+          }
+        }
+      }
+      const count = node.childCount ?? node.children?.length ?? 0;
+      for (let i = 0; i < count; i++) {
+        const ch = typeof node.child === "function" ? node.child(i) : node.children?.[i];
+        visit(ch);
+      }
+    };
+    visit(cstRoot);
+    if (best) {
+      return {
+        startOffset: (best as { startOffset: number }).startOffset,
+        endOffset: (best as { endOffset: number }).endOffset,
+      };
+    }
+  }
+
+  return null;
 }
 
 /**
@@ -176,20 +249,24 @@ export const sysml2Writeback: WritebackHandler = (ctx: WritebackContext): Writeb
     }
   }
 
-  // 2. Lexical CST fallback for attributes / usages
+  // 2. Lexical CST fallback scoped to enclosing part def / package block
   const name = entry.name;
   if (name) {
-    for (let i = 0; i < docLeaves.length; i++) {
-      const leaf = docLeaves[i]!;
+    const scopeRange = resolveEnclosingBlockRange(ctx, cstRoot);
+    const searchLeaves = scopeRange
+      ? sliceLeavesInRange(docLeaves, scopeRange.startOffset, scopeRange.endOffset)
+      : docLeaves;
+    for (let i = 0; i < searchLeaves.length; i++) {
+      const leaf = searchLeaves[i]!;
       if (leaf.text !== name || leaf.text.length === 0 || !isAsciiIdentChar(leaf.text[0]!)) continue;
       let opIdx = -1;
       let j = i + 1;
-      if (j < docLeaves.length && (docLeaves[j]!.text === "=" || docLeaves[j]!.text === ":=")) {
+      if (j < searchLeaves.length && (searchLeaves[j]!.text === "=" || searchLeaves[j]!.text === ":=")) {
         opIdx = j;
-      } else if (j < docLeaves.length && docLeaves[j]!.text === ":") {
+      } else if (j < searchLeaves.length && searchLeaves[j]!.text === ":") {
         j++;
-        while (j < docLeaves.length) {
-          const tok = docLeaves[j]!.text;
+        while (j < searchLeaves.length) {
+          const tok = searchLeaves[j]!.text;
           if (tok === "=" || tok === ":=") {
             opIdx = j;
             break;
@@ -199,7 +276,7 @@ export const sysml2Writeback: WritebackHandler = (ctx: WritebackContext): Writeb
         }
       }
       if (opIdx >= 0) {
-        const span = findValueSpanAfterAssignLeaf(fullText, docLeaves, opIdx);
+        const span = findValueSpanAfterAssignLeaf(fullText, searchLeaves, opIdx);
         if (span) {
           return buildWritebackEdit(fullText, span.startOffset, span.endOffset, newValue);
         }

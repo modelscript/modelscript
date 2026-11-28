@@ -885,13 +885,13 @@ export function generatePackageJson(
 
   const name = options?.name || (isMultiLang ? "modelscript-suite" : `${primaryLang.id}-lang`);
   const displayName =
-    options?.displayName || (isMultiLang ? "Ansatz Studio" : `${primaryLang.displayName} for VS Code`);
+    options?.displayName || (isMultiLang ? "ModelScript Studio" : `${primaryLang.displayName} for VS Code`);
   const version = options?.version || `1.0.${Math.floor(Date.now() / 1000)}`;
   const publisher = options?.publisher || "modelscript";
   const description =
     options?.description ||
     (isMultiLang
-      ? "Ansatz Studio — Complete multi-language modeling, diagramming, and simulation environment for VS Code powered by ModelScript."
+      ? "ModelScript Studio — Complete multi-language modeling, diagramming, and simulation environment for VS Code powered by ModelScript."
       : `VS Code support for ${primaryLang.displayName} with syntax highlighting, diagnostics, and diagram editing.`);
 
   const contributesLanguages: Record<string, unknown>[] = [];
@@ -1454,7 +1454,7 @@ export function generatePackageJson(
       }
     }
 
-    // 7. Declarative ui.toolbarButtons targeting VS Code (unified with Ansatz Editor topbar)
+    // 7. Declarative ui.toolbarButtons targeting VS Code (unified with ModelScript Editor topbar)
     const declaredToolbarButtons = lang.options.ui?.toolbarButtons ?? [];
     const registeredEditorTitleCmds = new Set<string>(editorTitleActions.map((a) => `modelscript.${lang.id}.${a.id}`));
     const registeredCommandIds = new Set<string>(commands.map((c) => String(c["command"] ?? "")));

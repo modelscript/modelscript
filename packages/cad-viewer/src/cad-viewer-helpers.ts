@@ -112,6 +112,7 @@ export interface ProceduralMeshData {
   vertices: number[];
   indices: number[];
   normals: number[];
+  vertexColors?: number[] | undefined;
   color?: [number, number, number, number] | undefined;
   material?: string | undefined;
 }

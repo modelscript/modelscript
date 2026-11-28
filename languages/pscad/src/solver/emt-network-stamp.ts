@@ -734,6 +734,56 @@ export function ensureConductanceMatrixFactorized(ctx: EmtNetworkStampContext, t
 }
 
 /**
+ * Evaluates instantaneous 3-phase internal EMF `[ea, eb, ec]` for a voltage source at time `t`.
+ */
+export function evalBusSourceEmf(s: SourceInfo, t: number): [number, number, number] {
+  if (s.isDc) {
+    return [s.vPeak, -s.vPeak, 0.0];
+  }
+  const angle = s.freqRad * t + s.phaseRad;
+  return [
+    s.vPeak * Math.sin(angle),
+    s.vPeak * Math.sin(angle - (2 * Math.PI) / 3),
+    s.vPeak * Math.sin(angle + (2 * Math.PI) / 3),
+  ];
+}
+
+/**
+ * Advances the trapezoidal RL companion history current for a bus voltage source after solving `vBus`.
+ */
+export function updateBusSourceHistory(
+  s: SourceInfo,
+  ea: number,
+  eb: number,
+  ec: number,
+  va: number,
+  vb: number,
+  vc: number,
+  dt: number,
+): void {
+  const lSrc = s.lSrc ?? 0;
+  if (lSrc <= 0) return;
+  const rSrc = s.rSrc ?? 0;
+  const twoLOverDt = (2.0 * lSrc) / dt;
+  const alphaSrc = (twoLOverDt - rSrc) / (twoLOverDt + rSrc);
+  const diffA = ea - va;
+  const diffB = eb - vb;
+  const diffC = ec - vc;
+  const ia = s.gSrc * diffA + (s.iHistA ?? 0);
+  const ib = s.gSrc * diffB + (s.iHistB ?? 0);
+  const ic = s.gSrc * diffC + (s.iHistC ?? 0);
+  s.prevEA = ea;
+  s.prevEB = eb;
+  s.prevEC = ec;
+  s.prevIA = ia;
+  s.prevIB = ib;
+  s.prevIC = ic;
+  s.iHistA = alphaSrc * ia + s.gSrc * diffA;
+  s.iHistB = alphaSrc * ib + s.gSrc * diffB;
+  s.iHistC = alphaSrc * ic + s.gSrc * diffC;
+}
+
+/**
  * Assembles the coupled 3N phase-domain nodal injection current vector `J3` at time `t`.
  */
 export function assembleDynamicInjections(
@@ -775,12 +825,29 @@ export function assembleDynamicInjections(
 
   for (const [bIdx, srcs] of busSources.entries()) {
     for (const s of srcs) {
-      const ea = s.vPeak * Math.sin(s.freqRad * t + s.phaseRad);
-      const eb = s.vPeak * Math.sin(s.freqRad * t + s.phaseRad - (2 * Math.PI) / 3);
-      const ec = s.vPeak * Math.sin(s.freqRad * t + s.phaseRad + (2 * Math.PI) / 3);
-      J3[3 * bIdx + 0] = J3[3 * bIdx + 0]! + s.gSrc * ea;
-      J3[3 * bIdx + 1] = J3[3 * bIdx + 1]! + s.gSrc * eb;
-      J3[3 * bIdx + 2] = J3[3 * bIdx + 2]! + s.gSrc * ec;
+      if ((s.lSrc ?? 0) > 0 && k > 0 && s.lastStep !== k) {
+        updateBusSourceHistory(
+          s,
+          s.prevEA ?? 0,
+          s.prevEB ?? 0,
+          s.prevEC ?? 0,
+          vaStep[bIdx] ?? 0,
+          vbStep[bIdx] ?? 0,
+          vcStep[bIdx] ?? 0,
+          timeStepSec,
+        );
+        s.lastStep = k;
+      }
+      const [ea, eb, ec] = evalBusSourceEmf(s, t);
+      if (isMainStep) {
+        s.prevEA = ea;
+        s.prevEB = eb;
+        s.prevEC = ec;
+        s.lastStep = k;
+      }
+      J3[3 * bIdx + 0] = J3[3 * bIdx + 0]! + s.gSrc * ea + (s.iHistA ?? 0);
+      J3[3 * bIdx + 1] = J3[3 * bIdx + 1]! + s.gSrc * eb + (s.iHistB ?? 0);
+      J3[3 * bIdx + 2] = J3[3 * bIdx + 2]! + s.gSrc * ec + (s.iHistC ?? 0);
     }
   }
 

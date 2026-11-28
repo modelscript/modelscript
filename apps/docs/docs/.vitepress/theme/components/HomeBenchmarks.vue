@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script setup lang="ts">
 import benchmarksData from "../data/benchmarks.generated.json";
-import { LANGUAGE_COUNT } from "../data/languages";
+import { METRICS } from "../data/metrics";
 import MsIcon from "./MsIcon.vue";
 
 const { overallPassRate, passedCases, totalCases, languagesWithAdapters } = benchmarksData.aggregate;
@@ -67,7 +67,7 @@ const referenceSuites = [
             <p class="bench-desc">
               {{ passedCases }} of {{ totalCases }} automated checks pass ({{ adapterPassed }}/{{ adapterTotal }}
               upstream solver parity cases across {{ languagesWithAdapters }} languages with reference adapters, plus
-              canonical parse checks across all {{ LANGUAGE_COUNT }} documented formats) — comparing DAE flattening,
+              canonical parse checks across all {{ METRICS.languages }} documented formats) — comparing DAE flattening,
               simulation trajectories, and static diagnostics against reference engines.
             </p>
           </div>

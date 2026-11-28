@@ -2,7 +2,7 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import { INDUSTRIES, INDUSTRY_GROUPS } from "../data/industries";
-import { LANGUAGE_COUNT } from "../data/languages";
+import { METRICS } from "../data/metrics";
 import { useAnsatzOrigin } from "../util/ansatz";
 import NavMegaMenu, { type MegaMenuColumn, type MegaMenuFeature, type MegaMenuFooterLink } from "./NavMegaMenu.vue";
 
@@ -35,8 +35,8 @@ const feature: MegaMenuFeature = {
 
 const footerLinks = computed<MegaMenuFooterLink[]>(() => [
   { label: "All industries", href: "/industries/", icon: "globe" },
-  { label: `Browse all ${LANGUAGE_COUNT} languages & formats`, href: "/languages/overview", icon: "layers" },
-  { label: "Try it in Ansatz", href: `${ansatzOrigin.value}/editor`, icon: "terminal", target: "_blank" },
+  { label: `Browse all ${METRICS.languages} languages & formats`, href: "/languages/overview", icon: "layers" },
+  { label: "Try it in ModelScript Editor", href: `${ansatzOrigin.value}/editor`, icon: "terminal", target: "_blank" },
 ]);
 </script>
 

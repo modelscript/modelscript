@@ -1188,25 +1188,56 @@ export function runModelicaCfaAnalysis(_db: QueryDB, self: SymbolEntry, cst: unk
         if (stmt.loopVars) {
           for (const lv of stmt.loopVars) loopVars.add(lv);
         }
-        // Detect provably empty literal ranges (`lo:hi` with `lo > hi` or `{}`): body never runs.
+        // Only statically known non-empty numeric literal ranges guarantee >= 1 iteration;
+        // symbolic bounds like `1:n` may execute 0 times.
         const rawRange = (stmt.rangeExpr ?? "").trim();
-        let isEmptyRange = rawRange === "{}";
-        if (!isEmptyRange) {
-          const rangeParts = rawRange.match(/^(-?\d+)\s*:\s*(-?\d+)$/);
-          if (rangeParts) {
-            const lo = Number(rangeParts[1]);
-            const hi = Number(rangeParts[2]);
-            if (Number.isFinite(lo) && Number.isFinite(hi) && lo > hi) {
-              isEmptyRange = true;
-            }
+        let definitelyAtLeastOnce = false;
+        const rangeParts2 = rawRange.match(/^(-?\d+)\s*:\s*(-?\d+)$/);
+        const rangeParts3 = !rangeParts2 ? rawRange.match(/^(-?\d+)\s*:\s*(-?\d+)\s*:\s*(-?\d+)$/) : null;
+        if (rangeParts2) {
+          const lo = Number(rangeParts2[1]);
+          const hi = Number(rangeParts2[2]);
+          if (Number.isFinite(lo) && Number.isFinite(hi) && lo <= hi) {
+            definitelyAtLeastOnce = true;
+          }
+        } else if (rangeParts3) {
+          const lo = Number(rangeParts3[1]);
+          const step = Number(rangeParts3[2]);
+          const hi = Number(rangeParts3[3]);
+          if (
+            Number.isFinite(lo) &&
+            Number.isFinite(step) &&
+            Number.isFinite(hi) &&
+            step !== 0 &&
+            ((step > 0 && lo <= hi) || (step < 0 && lo >= hi))
+          ) {
+            definitelyAtLeastOnce = true;
           }
         }
         const loopRes = analyzeStatements(stmt.loopBody || [], cur, loopVars);
-        if (!isEmptyRange) {
-          for (const a of loopRes.assigned) {
-            if (!loopVars.has(a)) {
-              cur.add(a);
-              allAssignedEver.add(a);
+        for (const a of loopRes.assigned) {
+          if (!loopVars.has(a)) allAssignedEver.add(a);
+        }
+        for (const bs of loopRes.breakStates) {
+          for (const a of bs) {
+            if (!loopVars.has(a)) allAssignedEver.add(a);
+          }
+        }
+        if (definitelyAtLeastOnce) {
+          const exitStates: Set<string>[] = [];
+          if (loopRes.endReachable) exitStates.push(loopRes.assigned);
+          for (const bs of loopRes.breakStates) exitStates.push(bs);
+          if (exitStates.length === 0) {
+            reachable = false;
+          } else {
+            let intersected = new Set(exitStates[0]!);
+            for (let k = 1; k < exitStates.length; k++) {
+              intersected = intersectSets(intersected, exitStates[k]!);
+            }
+            for (const a of intersected) {
+              if (!loopVars.has(a)) {
+                cur.add(a);
+              }
             }
           }
         }
@@ -1237,14 +1268,17 @@ export function runModelicaCfaAnalysis(_db: QueryDB, self: SymbolEntry, cst: unk
           stmt.branches && stmt.branches.length > 0
             ? stmt.branches
             : [{ condExpr: stmt.condExpr ?? "", condStartByte: stmt.condStartByte, stmts: stmt.whenBody ?? [] }];
+        const preWhenCur = new Set(cur);
         for (const br of branches) {
           if (br.condExpr) {
-            checkExprReads(br.condExpr, br.condStartByte ?? stmt.startOffset, cur, activeLoopVars);
+            checkExprReads(br.condExpr, br.condStartByte ?? stmt.startOffset, preWhenCur, activeLoopVars);
           }
-          const brRes = analyzeStatements(br.stmts, cur, activeLoopVars);
+          const brRes = analyzeStatements(br.stmts, new Set(preWhenCur), activeLoopVars);
           for (const a of brRes.assigned) {
-            cur.add(a);
             allAssignedEver.add(a);
+          }
+          for (const bs of brRes.breakStates) {
+            for (const a of bs) allAssignedEver.add(a);
           }
         }
       } else {

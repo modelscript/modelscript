@@ -223,7 +223,8 @@ export function createPsseDiagramBackend(backends: DiagramBackendHost): DiagramB
               { i: number; name: string; baseKv: number; ide: 1 | 2 | 3 | 4; vm: number }
             >();
             const generators: Array<{ i: number; id: string; pg: number; qg: number; stat: 0 | 1 }> = [];
-            for (const rec of dyr.records) {
+            const dyrMetaByTempId = new Map<string, { canonicalId: string; model: string; id: string; ibus: number }>();
+            dyr.records.forEach((rec, idx) => {
               if (!buses.has(rec.ibus)) {
                 buses.set(rec.ibus, {
                   i: rec.ibus,
@@ -233,20 +234,51 @@ export function createPsseDiagramBackend(backends: DiagramBackendHost): DiagramB
                   vm: 1.0,
                 });
               }
+              const idClean = rec.id.trim() || "1";
+              const tempGenId = `DYRTAG_${idx}_${rec.model}_${idClean}`;
+              const tempCellId = `gen_${rec.ibus}_${tempGenId}`;
+              const canonicalId = `dyr_${rec.ibus}_${idClean}_${rec.model}`;
+              dyrMetaByTempId.set(tempCellId, { canonicalId, model: rec.model, id: idClean, ibus: rec.ibus });
               generators.push({
                 i: rec.ibus,
-                id: `${rec.model}_${rec.id}`,
+                id: tempGenId,
                 pg: rec.con[0] ?? 0,
                 qg: 0,
                 stat: 1,
               });
-            }
+            });
             const dyrGraph = buildPsseDiagram({
               title1: "PSS/E Dynamic Equipment Models (.dyr)",
               buses,
               branches: [],
               generators,
             });
+            for (const cell of dyrGraph.cells) {
+              const meta = dyrMetaByTempId.get(cell.id);
+              if (meta) {
+                cell.id = meta.canonicalId;
+                cell.label = `${meta.model} ${meta.id} · ${((cell.data?.["pGen"] as number | undefined) ?? 0).toFixed(1)}`;
+                if (cell.data) {
+                  cell.data["dyrModel"] = meta.model;
+                  cell.data["dyrId"] = meta.id;
+                }
+                if (cell.properties) {
+                  cell.properties.className = `PSS/E.${meta.model}`;
+                  cell.properties.name = `${meta.model} ${meta.ibus}:${meta.id}`;
+                }
+              } else if (
+                cell.shape === "edge" &&
+                cell.source &&
+                typeof cell.source === "object" &&
+                "cell" in cell.source
+              ) {
+                const srcMeta = dyrMetaByTempId.get(cell.source.cell);
+                if (srcMeta) {
+                  cell.source = { ...cell.source, cell: srcMeta.canonicalId };
+                  cell.id = `wire_${srcMeta.canonicalId}_to_bus_${srcMeta.ibus}`;
+                }
+              }
+            }
             return {
               nodes: dyrGraph.cells.filter((c) => c.shape !== "edge") as unknown as DiagramData["nodes"],
               edges: dyrGraph.cells.filter((c) => c.shape === "edge") as unknown as DiagramData["edges"],
@@ -327,9 +359,77 @@ export function createPsseDiagramBackend(backends: DiagramBackendHost): DiagramB
       try {
         const text = await readPsseSource(params.uri);
         if (!text) return null;
-        const { parseRaw } = await import("@modelscript/psse");
-        const psseCase = parseRaw(text);
+        const { parseRaw, isLikelyDyrContent, parseDyr, resolveDyrModelSchema } = await import("@modelscript/psse");
         const cellId = params.componentName;
+
+        if (params.uri.toLowerCase().endsWith(".dyr") || isLikelyDyrContent(text) || cellId.startsWith("dyr_")) {
+          const dyr = parseDyr(text);
+          if (cellId.startsWith("bus_")) {
+            const busId = Number.parseInt(cellId.slice(4), 10);
+            const hasBus = dyr.records.some((r) => r.ibus === busId);
+            if (!hasBus) return null;
+            const values = { i: busId, name: `BUS ${busId}` };
+            return buildPropertyResponse(
+              "PSS/E Dynamic Bus",
+              `Bus ${busId}`,
+              "PSS/E dynamic model host bus",
+              [{ id: "identity", label: "Bus Identification", fields: [strField("name", "Bus Name", values.name)] }],
+              values,
+            );
+          }
+          if (cellId.startsWith("dyr_") || cellId.startsWith("gen_")) {
+            const parts = cellId.split("_");
+            const busId = Number.parseInt(parts[1] ?? "0", 10);
+            const idPart = cellId.startsWith("dyr_") ? parts[2]?.trim() : parts.slice(3).join("_").trim();
+            const modelPart = cellId.startsWith("dyr_") ? parts.slice(3).join("_").trim() : parts[2]?.trim();
+            const rec = dyr.records.find(
+              (r) =>
+                r.ibus === busId &&
+                (!idPart || (r.id.trim() || "1") === idPart) &&
+                (!modelPart || r.model.trim() === modelPart),
+            );
+            if (!rec) return null;
+            const schema = resolveDyrModelSchema(rec.model);
+            const values: Record<string, unknown> = {};
+            const fields: PropertyFieldConfig[] = [];
+            if (schema?.icons) {
+              for (let i = 0; i < schema.icons.length; i++) {
+                const ic = schema.icons[i]!;
+                const val = rec.namedIcons?.[ic.name] ?? rec.icons?.[i] ?? 0;
+                values[ic.name] = val;
+                fields.push(
+                  typeof val === "string"
+                    ? strField(ic.name, ic.description ? `${ic.name} — ${ic.description}` : ic.name, val)
+                    : numField(ic.name, ic.description ? `${ic.name} — ${ic.description}` : ic.name, Number(val)),
+                );
+              }
+            }
+            if (schema) {
+              for (let i = 0; i < schema.params.length; i++) {
+                const p = schema.params[i]!;
+                const val = rec.namedParams[p.name] ?? rec.con[i] ?? 0;
+                values[p.name] = val;
+                fields.push(numField(p.name, p.description ? `${p.name} — ${p.description}` : p.name, val, p.unit));
+              }
+            } else {
+              for (let i = 0; i < rec.con.length; i++) {
+                const key = `CON${i + 1}`;
+                values[key] = rec.con[i]!;
+                fields.push(numField(key, key, rec.con[i]!));
+              }
+            }
+            return buildPropertyResponse(
+              "PSS/E Dynamic Model",
+              `${rec.model} (${rec.ibus}:${rec.id.trim() || "1"})`,
+              schema?.title ?? `PSS/E ${rec.model} dynamic model`,
+              [{ id: "dyr_params", label: `${rec.model} Parameters`, fields }],
+              values,
+            );
+          }
+          return null;
+        }
+
+        const psseCase = parseRaw(text);
 
         if (cellId.startsWith("bus_")) {
           const busId = Number.parseInt(cellId.slice(4), 10);
@@ -345,6 +445,7 @@ export function createPsseDiagramBackend(backends: DiagramBackendHost): DiagramB
             area: bus.area,
             zone: bus.zone,
             owner: bus.owner,
+            orientation: bus.orientation ?? 0,
           };
           return buildPropertyResponse(
             "PSS/E Bus",
@@ -381,7 +482,7 @@ export function createPsseDiagramBackend(backends: DiagramBackendHost): DiagramB
                     key: "orientation",
                     label: "Busbar Orientation",
                     kind: "choice",
-                    defaultValue: 0,
+                    defaultValue: values.orientation,
                     choices: [
                       { label: "Horizontal (0°)", value: 0 },
                       { label: "Vertical (90°)", value: 90 },
@@ -541,8 +642,8 @@ export function createPsseDiagramBackend(backends: DiagramBackendHost): DiagramB
 
         if (cellId.startsWith("line_") || cellId.startsWith("branch_")) {
           const [, iStr, jStr, ckt] = cellId.split("_");
-          const iBus = Number.parseInt(iStr ?? "0", 10);
-          const jBus = Number.parseInt(jStr ?? "0", 10);
+          const iBus = Math.abs(Number.parseInt(iStr ?? "0", 10));
+          const jBus = Math.abs(Number.parseInt(jStr ?? "0", 10));
           const br = psseCase.branches.find(
             (b) => b.i === iBus && Math.abs(b.j) === jBus && (!ckt || b.ckt.trim() === ckt),
           );

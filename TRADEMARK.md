@@ -23,8 +23,8 @@ This policy applies to all trademarks, service marks, and trade names owned by M
 
 ### Word Marks
 
-- **ModelScript™**
-- **Ansatz™** / **Ansatz Editor™** / **Ansatz Network™** / **Ansatz Studio™**
+- **ModelScript™** / **ModelScript Editor™** / **ModelScript Studio™**
+- **Ansatz™** / **Ansatz Network™**
 - **msx™** (the ModelScript CLI)
 
 ### Domain Names

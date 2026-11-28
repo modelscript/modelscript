@@ -595,7 +595,7 @@ export async function buildIdeExtension(outDir: string, options?: ExtensionOptio
     }
   }
 
-  // Package shared file-icons and generate VS Code icon theme JSON using the same language names as Ansatz Editor
+  // Package shared file-icons and generate VS Code icon theme JSON using the same language names as ModelScript Editor
   const fileIconsSrcDir = path.join(repoRoot, "apps/web/public/file-icons");
   if (fs.existsSync(fileIconsSrcDir)) {
     const destFileIconsDir = path.join(outDir, "file-icons");

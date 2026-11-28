@@ -92,6 +92,27 @@ export function tokenizeSysml(input: string): SysML2Token[] {
       continue;
     }
 
+    // Dotted continuation identifier after ']' (e.g. wheels[1].omega -> ".omega")
+    const nextCh = i + 1 < len ? input[i + 1] : undefined;
+    if (
+      ch === "." &&
+      nextCh !== undefined &&
+      ((nextCh >= "a" && nextCh <= "z") || (nextCh >= "A" && nextCh <= "Z") || nextCh === "_")
+    ) {
+      const start = i;
+      i++;
+      while (i < len) {
+        const c = input[i]!;
+        if ((c >= "a" && c <= "z") || (c >= "A" && c <= "Z") || (c >= "0" && c <= "9") || c === "_" || c === ".") {
+          i++;
+        } else {
+          break;
+        }
+      }
+      tokens.push({ type: "ident", val: input.slice(start, i) });
+      continue;
+    }
+
     // Ident / Keyword: [A-Za-z_][A-Za-z0-9_.]*
     if ((ch >= "a" && ch <= "z") || (ch >= "A" && ch <= "Z") || ch === "_") {
       const start = i;
@@ -144,7 +165,7 @@ export function tokenizeSysml(input: string): SysML2Token[] {
       continue;
     }
 
-    // Single-character operators: ^, +, -, *, /, %, =, <, >, !, :
+    // Single-character operators: ^, +, -, *, /, %, =, <, >, !, :, [, ]
     if (
       ch === "^" ||
       ch === "+" ||
@@ -156,7 +177,9 @@ export function tokenizeSysml(input: string): SysML2Token[] {
       ch === "<" ||
       ch === ">" ||
       ch === "!" ||
-      ch === ":"
+      ch === ":" ||
+      ch === "[" ||
+      ch === "]"
     ) {
       tokens.push({ type: "op", val: ch });
       i++;
@@ -318,11 +341,16 @@ export class SysmlExprParser {
     }
     if (t.type === "ident") {
       let varName = t.val;
-      while (this.peek() && this.peek()!.type === "paren" && this.peek()!.val === "[") {
+      while (this.peek() && (this.peek()!.type === "op" || this.peek()!.type === "paren") && this.peek()!.val === "[") {
         this.next(); // consume '['
-        const idx = this.peek()?.val ?? "";
-        this.next(); // consume index/num
-        if (this.peek() && this.peek()!.type === "paren" && this.peek()!.val === "]") {
+        let idx = "";
+        while (
+          this.peek() &&
+          !((this.peek()!.type === "op" || this.peek()!.type === "paren") && this.peek()!.val === "]")
+        ) {
+          idx += this.next().val;
+        }
+        if (this.peek() && (this.peek()!.type === "op" || this.peek()!.type === "paren") && this.peek()!.val === "]") {
           this.next(); // consume ']'
         }
         varName += `[${idx}]`;

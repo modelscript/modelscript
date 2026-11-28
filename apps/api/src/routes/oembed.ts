@@ -297,6 +297,9 @@ export function renderStandaloneEmbedBundle(defaultHost: string = ""): string {
 
   function registerViewerElement() {
     if (typeof customElements !== "undefined") {
+      if (!customElements.get("modelscript-editor")) {
+        customElements.define("modelscript-editor", class ModelScriptEditorElement extends ModelScriptViewerElement {});
+      }
       if (!customElements.get("modelscript-viewer")) {
         customElements.define("modelscript-viewer", ModelScriptViewerElement);
       }
@@ -314,7 +317,7 @@ export function renderStandaloneEmbedBundle(defaultHost: string = ""): string {
     nodes.forEach(function(node) {
       if (node.getAttribute("data-ms-hydrated") === "true") return;
       node.setAttribute("data-ms-hydrated", "true");
-      var el = document.createElement("ansatz-editor");
+      var el = document.createElement("modelscript-editor");
       ["ansatz", "artifact-id", "embed-token", "view", "theme", "height", "dialect", "src", "host"].forEach(function(attr) {
         var val = node.getAttribute("data-" + attr) || node.getAttribute(attr);
         if (val) el.setAttribute(attr, val);

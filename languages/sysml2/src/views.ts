@@ -13,7 +13,7 @@ export const sysml2Views: Record<string, PolyglotProjectionConfig> = {
       "PartUsage",
       "PortUsage",
       "ConnectionUsage",
-      "FlowConnectionUsage",
+      "FlowUsage",
       "BindingConnectorAsUsage",
       "StateDefinition",
       "StateUsage",
@@ -73,6 +73,10 @@ export const sysml2Views: Record<string, PolyglotProjectionConfig> = {
       "AcceptActionNode",
       "SendActionNode",
       "AssignActionNode",
+      "IfActionUsage",
+      "WhileLoopActionUsage",
+      "ForLoopActionUsage",
+      "FlowUsage",
       "SuccessionAsUsage",
       "SuccessionFlowUsage",
       "Package",
@@ -100,7 +104,12 @@ export const sysml2Views: Record<string, PolyglotProjectionConfig> = {
       "RequirementDefinition",
       "RequirementUsage",
       "SatisfyRequirementUsage",
+      "RequirementVerificationUsage",
       "VerifyRequirementUsage",
+      "VerificationCaseDefinition",
+      "VerificationCaseUsage",
+      "PartDefinition",
+      "PartUsage",
       "ConcernDefinition",
       "ConcernUsage",
       "ConstraintDefinition",
@@ -137,7 +146,7 @@ export const sysml2Views: Record<string, PolyglotProjectionConfig> = {
       "PartUsage",
       "ActionDefinition",
       "ActionUsage",
-      "FlowConnectionUsage",
+      "FlowUsage",
       "SuccessionFlowUsage",
       "SuccessionAsUsage",
       "SendActionNode",
@@ -237,7 +246,7 @@ export const sysml2DefinitionKinds = new Set([
   "ViewpointDefinition",
 ]);
 
-export const sysml2TypingRules = ["OwnedFeatureTyping", "FeatureTyping"];
+export const sysml2TypingRules = ["OwnedFeatureTyping", "FeatureTyping", "ConjugatedPortTyping"];
 export const sysml2SubclassificationRules = ["OwnedSubclassification"];
 export const sysml2SubsettingRules = ["OwnedSubsetting"];
 export const sysml2RedefinitionRules = ["OwnedRedefinition"];

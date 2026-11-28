@@ -82,7 +82,7 @@ export interface Cad3DVisualizerSectionProps {
   onOpenCloudModal?: (() => void) | undefined;
   onRevealLine?: ((line: number, identifier?: string) => void) | undefined;
   hideCenterFloatingToolbar?: boolean | undefined;
-  isAnsatzEditorRoute: boolean;
+  isModelScriptEditorRoute: boolean;
   isFloatingLayout: boolean;
   cadFitInsets: React.ComponentProps<typeof CadViewerPanel>["fitInsets"];
   cadPartOverrides?:
@@ -182,7 +182,7 @@ export const Cad3DVisualizerSection: React.FC<Cad3DVisualizerSectionProps> = ({
   onOpenCloudModal,
   onRevealLine,
   hideCenterFloatingToolbar,
-  isAnsatzEditorRoute,
+  isModelScriptEditorRoute,
   isFloatingLayout,
   cadFitInsets,
   cadPartOverrides,
@@ -284,7 +284,7 @@ export const Cad3DVisualizerSection: React.FC<Cad3DVisualizerSectionProps> = ({
                   targetEditor.setValue(nextCode);
                 }
               }}
-              onOpenVrRotunda={hideCenterFloatingToolbar || isAnsatzEditorRoute ? undefined : openVrRotunda}
+              onOpenVrRotunda={hideCenterFloatingToolbar || isModelScriptEditorRoute ? undefined : openVrRotunda}
               fitInsets={cadFitInsets}
               partOverrides={cadPartOverrides}
               onPartOverridesChange={onCadPartOverridesChange}
@@ -305,7 +305,7 @@ export const Cad3DVisualizerSection: React.FC<Cad3DVisualizerSectionProps> = ({
       {/* Engineering VR Rotunda Workstation Pane */}
       {showVrRotunda &&
         (() => {
-          const isHostedWorkbench = Boolean(hideCenterFloatingToolbar || isAnsatzEditorRoute);
+          const isHostedWorkbench = Boolean(hideCenterFloatingToolbar || isModelScriptEditorRoute);
           const activeVrView: RotundaActiveView =
             view === AnsatzView.CODE
               ? "code"
@@ -328,7 +328,7 @@ export const Cad3DVisualizerSection: React.FC<Cad3DVisualizerSectionProps> = ({
             <div
               data-testid="ansatz-vr-rotunda-pane"
               style={
-                isAnsatzEditorRoute || isFloatingLayout
+                isModelScriptEditorRoute || isFloatingLayout
                   ? {
                       position: "fixed",
                       inset: 0,
@@ -493,7 +493,7 @@ export const Cad3DVisualizerSection: React.FC<Cad3DVisualizerSectionProps> = ({
                     }
                   }}
                   animationController={animationControllerRef.current}
-                  topOverlayInset={isAnsatzEditorRoute || isFloatingLayout ? 72 : 12}
+                  topOverlayInset={isModelScriptEditorRoute || isFloatingLayout ? 72 : 12}
                   onExitTo2D={() => setShowVrRotunda(false)}
                 />
               </Suspense>

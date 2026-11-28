@@ -322,18 +322,18 @@ function paintGlassCardBase(
 ): void {
   ctx.clearRect(0, 0, CANVAS_W, CANVAS_H);
 
-  // Quest 3 Horizon OS Frosted Glass Window Card (weightless translucent obsidian-slate + specular glass rim)
+  // Meta Quest 2/3 Horizon OS Smoked-Glass Window Card (warm charcoal-obsidian + fine pearl specular rim)
   const bedGrad = ctx.createLinearGradient(0, 0, 0, CANVAS_H);
-  bedGrad.addColorStop(0, "rgba(18, 26, 42, 0.92)");
-  bedGrad.addColorStop(1, "rgba(11, 17, 30, 0.95)");
+  bedGrad.addColorStop(0, "rgba(22, 26, 34, 0.92)");
+  bedGrad.addColorStop(1, "rgba(15, 18, 25, 0.95)");
 
   drawRoundedRectPath(ctx, 14, 14, CANVAS_W - 28, CANVAS_H - 28, 38);
   ctx.fillStyle = bedGrad;
   ctx.fill();
 
-  // Crisp 1-stroke frosted-glass inner highlight rim
-  ctx.lineWidth = 3;
-  ctx.strokeStyle = "rgba(226, 232, 240, 0.28)";
+  // Crisp 1-stroke smoked-glass inner highlight rim
+  ctx.lineWidth = 2.5;
+  ctx.strokeStyle = "rgba(241, 245, 249, 0.22)";
   ctx.stroke();
 
   // Header accent LED dot
@@ -415,29 +415,28 @@ function paintPill(
   const { x, y, w, h, label, active, hovered, activeBg, dotColor, fontSize = 29, radius = 18 } = opts;
   const r = Math.min(radius, 18);
 
-  // Subtle recessed keycap drop shadow into the dark anodized keybed
+  // Subtle Horizon OS smoked-glass pill shadow
   drawRoundedRectPath(ctx, x, y + 3, w, h, r);
-  ctx.fillStyle = "rgba(2, 6, 23, 0.52)";
+  ctx.fillStyle = "rgba(5, 8, 15, 0.45)";
   ctx.fill();
 
-  // Keycap face gradient (mirrors DraftingPodium BezelKeycapButton)
+  // Horizon OS dark frosted-pewter pill face (resting) -> crisp active highlight
   const grad = ctx.createLinearGradient(x, y, x, y + h);
   if (active) {
     grad.addColorStop(0, activeBg);
     grad.addColorStop(1, activeBg === "#0284c7" ? "#0369a1" : activeBg);
   } else if (hovered) {
-    grad.addColorStop(0, "#e0f2fe");
-    grad.addColorStop(1, "#bae6fd");
+    grad.addColorStop(0, "#384252");
+    grad.addColorStop(1, "#2d3544");
   } else {
-    grad.addColorStop(0, "#ffffff");
-    grad.addColorStop(1, "#f1f5f9");
+    grad.addColorStop(0, "#272d38");
+    grad.addColorStop(1, "#1f242e");
   }
 
   drawRoundedRectPath(ctx, x, y, w, h, r);
   ctx.fillStyle = grad;
   ctx.fill();
 
-  // Subtle darkening shade on bottom half of active colored keycaps for physical depth
   if (active && activeBg !== "#0284c7") {
     const shade = ctx.createLinearGradient(x, y, x, y + h);
     shade.addColorStop(0, "rgba(255, 255, 255, 0.12)");
@@ -447,19 +446,18 @@ function paintPill(
     ctx.fill();
   }
 
-  // Top specular highlight strip (signature tactile BezelKeycapButton detail)
-  const specH = Math.max(8, Math.min(12, Math.round(h * 0.17)));
-  drawRoundedRectPath(ctx, x + 8, y + 5, Math.max(12, w - 16), specH, 6);
-  ctx.fillStyle = active ? "rgba(255, 255, 255, 0.24)" : "rgba(255, 255, 255, 0.78)";
+  // Subtle top glass sheen
+  const specH = Math.max(7, Math.min(11, Math.round(h * 0.15)));
+  drawRoundedRectPath(ctx, x + 8, y + 5, Math.max(12, w - 16), specH, 5);
+  ctx.fillStyle = active ? "rgba(255, 255, 255, 0.2)" : "rgba(255, 255, 255, 0.07)";
   ctx.fill();
 
-  // Crisp keycap rim border (bold sky glow on hover for unmistakable Quest 2 ray/pinch lock)
+  // Crisp Horizon OS glass pill border
   drawRoundedRectPath(ctx, x, y, w, h, r);
-  ctx.lineWidth = hovered ? 4.5 : active ? 3.2 : 2.2;
-  ctx.strokeStyle = hovered ? "#38bdf8" : active ? "rgba(224, 242, 254, 0.72)" : "#cbd5e1";
+  ctx.lineWidth = hovered ? 3.8 : active ? 2.8 : 1.8;
+  ctx.strokeStyle = hovered ? "#7dd3fc" : active ? "rgba(224, 242, 254, 0.68)" : "rgba(226, 232, 240, 0.18)";
   ctx.stroke();
 
-  // Active bottom-center glowing LED indicator bar (mirrors BezelKeycapButton)
   if (active) {
     const ledW = Math.min(64, Math.max(28, Math.round(w * 0.32)));
     ctx.fillStyle = "#e0f2fe";
@@ -468,12 +466,12 @@ function paintPill(
   }
 
   const cy = y + h / 2 + (active ? -1 : 1);
-  ctx.font = `800 ${fontSize}px ${TABLET_FONT_FAMILY}`;
+  ctx.font = `700 ${fontSize}px ${TABLET_FONT_FAMILY}`;
   ctx.textBaseline = "middle";
 
   if (dotColor) {
     const textW = ctx.measureText(label).width;
-    const dotRadius = 11;
+    const dotRadius = 10;
     const gap = 14;
     const totalW = dotRadius * 2 + gap + textW;
     const startX = x + (w - totalW) / 2;
@@ -490,11 +488,11 @@ function paintPill(
       ctx.fill();
     }
 
-    ctx.fillStyle = active ? "#ffffff" : "#0f172a";
+    ctx.fillStyle = active ? "#ffffff" : "#f1f5f9";
     ctx.textAlign = "left";
     ctx.fillText(label, startX + dotRadius * 2 + gap, cy);
   } else {
-    ctx.fillStyle = active ? "#ffffff" : "#0f172a";
+    ctx.fillStyle = active ? "#ffffff" : "#f1f5f9";
     ctx.textAlign = "center";
     ctx.fillText(label, x + w / 2, cy);
   }

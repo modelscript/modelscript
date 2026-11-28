@@ -223,7 +223,7 @@ export function getDialectForFileName(fileName: string): string | null {
   }
 }
 
-export function canOpenFileInAnsatzEditor(fileName: string): boolean {
+export function canOpenFileInModelScriptEditor(fileName: string): boolean {
   return getDialectForFileName(fileName) !== null;
 }
 

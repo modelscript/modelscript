@@ -6,19 +6,9 @@ import type { EmbedDialect, EmbedViewMode, ZoomInterceptionMode } from "./protoc
 const BaseElement = typeof HTMLElement !== "undefined" ? HTMLElement : (class {} as unknown as typeof HTMLElement);
 
 /**
- * Custom HTML Web Component: `<modelscript-viewer>`
- *
- * Example usage:
- * ```html
- * <modelscript-viewer
- *   dialect="modelica"
- *   view="diagram"
- *   anchor="R1"
- *   code="model RLC ... end RLC;">
- * </modelscript-viewer>
- * ```
+ * Custom Web Component `<modelscript-editor>` for intranet wiki & documentation embeds.
  */
-export class ModelScriptViewerElement extends BaseElement {
+export class ModelScriptEditorElement extends BaseElement {
   private embedClient: ModelScriptEmbed | null = null;
   private shadow?: ShadowRoot;
 
@@ -99,12 +89,31 @@ export class ModelScriptViewerElement extends BaseElement {
 }
 
 /**
- * Alias Web Component `<ansatz-editor>` for intranet wiki & documentation embeds.
+ * Custom HTML Web Component: `<modelscript-viewer>`
+ *
+ * Example usage:
+ * ```html
+ * <modelscript-viewer
+ *   dialect="modelica"
+ *   view="diagram"
+ *   anchor="R1"
+ *   code="model RLC ... end RLC;">
+ * </modelscript-viewer>
+ * ```
  */
-export class AnsatzEditorElement extends ModelScriptViewerElement {}
+export class ModelScriptViewerElement extends ModelScriptEditorElement {}
+
+/**
+ * @deprecated Use `ModelScriptEditorElement` / `<modelscript-editor>`.
+ * Legacy alias Web Component `<ansatz-editor>` kept for backwards compatibility.
+ */
+export class AnsatzEditorElement extends ModelScriptEditorElement {}
 
 // Automatically define custom elements if in browser environment
 if (typeof customElements !== "undefined") {
+  if (!customElements.get("modelscript-editor")) {
+    customElements.define("modelscript-editor", ModelScriptEditorElement);
+  }
   if (!customElements.get("modelscript-viewer")) {
     customElements.define("modelscript-viewer", ModelScriptViewerElement);
   }

@@ -253,8 +253,8 @@ export const ParameterSliderRibbon: React.FC<ParameterSliderRibbonProps> = ({
 
   if (parameters.length === 0) return null;
 
-  const isAnsatzEditorRoute = typeof window !== "undefined" && window.location.pathname.startsWith("/editor");
-  const effectiveHasFloatingDock = Boolean(hasFloatingDock && !isAnsatzEditorRoute);
+  const isModelScriptEditorRoute = typeof window !== "undefined" && window.location.pathname.startsWith("/editor");
+  const effectiveHasFloatingDock = Boolean(hasFloatingDock && !isModelScriptEditorRoute);
 
   return (
     <RibbonContainer

@@ -69,7 +69,7 @@ fn main(@builtin(global_invocation_id) global_id: vec3<u32>) {
       if (l == u1) {
         continue;
       }
-      let lodf_l1 = abs(lodfMatrix[l * M + u1]);
+      let lodf_l1 = lodfMatrix[l * M + u1];
       let postFlow = abs(baseFlows[l] + lodf_l1 * pk1);
       let rating = max(ratings[l], 1e-3);
       let ratio = postFlow / rating;
@@ -95,15 +95,15 @@ fn main(@builtin(global_invocation_id) global_id: vec3<u32>) {
       let invDet = 1.0 / det;
       let pk1 = baseFlows[u1];
       let pk2 = baseFlows[u2];
-      let eff1 = (pk1 + abs(lodf_12) * pk2) * invDet;
-      let eff2 = (abs(lodf_21) * pk1 + pk2) * invDet;
+      let eff1 = (pk1 + lodf_12 * pk2) * invDet;
+      let eff2 = (lodf_21 * pk1 + pk2) * invDet;
 
       for (var l: u32 = 0u; l < M; l = l + 1u) {
         if (l == u1 || l == u2) {
           continue;
         }
-        let lodf_l1 = abs(lodfMatrix[l * M + u1]);
-        let lodf_l2 = abs(lodfMatrix[l * M + u2]);
+        let lodf_l1 = lodfMatrix[l * M + u1];
+        let lodf_l2 = lodfMatrix[l * M + u2];
         let postFlow = abs(baseFlows[l] + lodf_l1 * eff1 + lodf_l2 * eff2);
         let rating = max(ratings[l], 1e-3);
         let ratio = postFlow / rating;
@@ -179,7 +179,7 @@ export function evaluateBatchedLodfCpu(
       const pk1 = baseFlows[k1]!;
       for (let l = 0; l < M; l++) {
         if (l === k1) continue;
-        const lodf_l1 = Math.abs(lodfMatrix[l * M + k1]!);
+        const lodf_l1 = lodfMatrix[l * M + k1]!;
         const postFlow = Math.abs(baseFlows[l]! + lodf_l1 * pk1);
         const rating = Math.max(ratings[l]!, 1e-3);
         const ratio = postFlow / rating;
@@ -198,13 +198,13 @@ export function evaluateBatchedLodfCpu(
         const invDet = 1.0 / det;
         const pk1 = baseFlows[k1]!;
         const pk2 = baseFlows[k2]!;
-        const eff1 = (pk1 + Math.abs(lodf_12) * pk2) * invDet;
-        const eff2 = (Math.abs(lodf_21) * pk1 + pk2) * invDet;
+        const eff1 = (pk1 + lodf_12 * pk2) * invDet;
+        const eff2 = (lodf_21 * pk1 + pk2) * invDet;
 
         for (let l = 0; l < M; l++) {
           if (l === k1 || l === k2) continue;
-          const lodf_l1 = Math.abs(lodfMatrix[l * M + k1]!);
-          const lodf_l2 = Math.abs(lodfMatrix[l * M + k2]!);
+          const lodf_l1 = lodfMatrix[l * M + k1]!;
+          const lodf_l2 = lodfMatrix[l * M + k2]!;
           const postFlow = Math.abs(baseFlows[l]! + lodf_l1 * eff1 + lodf_l2 * eff2);
           const rating = Math.max(ratings[l]!, 1e-3);
           const ratio = postFlow / rating;
@@ -448,7 +448,11 @@ export async function screenContingenciesBatchAsync(
   const baseSol = solvePowerFlow(psCase, { maxIterations: 30, tolerance: 1e-4 });
   const branchBaseMap = new Map<string, number>();
   for (const br of baseSol.branches) {
-    branchBaseMap.set(`${br.fromBus}_${br.toBus}_${br.ckt}`, br.mvaFlow);
+    const ckt = br.ckt.trim() || "1";
+    branchBaseMap.set(`${br.fromBus}_${br.toBus}_${br.ckt}`, br.pFromMw);
+    branchBaseMap.set(`${br.fromBus}_${br.toBus}_${ckt}`, br.pFromMw);
+    branchBaseMap.set(`${br.toBus}_${br.fromBus}_${br.ckt}`, -br.pFromMw);
+    branchBaseMap.set(`${br.toBus}_${br.fromBus}_${ckt}`, -br.pFromMw);
   }
 
   const inServiceBranches = psCase.branches.filter((b) => b.st !== 0);
@@ -459,16 +463,17 @@ export async function screenContingenciesBatchAsync(
 
   for (let idx = 0; idx < M; idx++) {
     const b = inServiceBranches[idx]!;
-    const key = `${b.i}_${b.j}_${b.ckt}`;
-    baseFlows[idx] = branchBaseMap.get(key) ?? 10.0;
+    const toBus = Math.abs(b.j);
+    const key = `${b.i}_${toBus}_${b.ckt}`;
+    baseFlows[idx] = branchBaseMap.get(key) ?? branchBaseMap.get(`${b.i}_${toBus}_${b.ckt.trim() || "1"}`) ?? 10.0;
     ratings[idx] = b.rateA > 0 ? b.rateA : 100.0;
     branchIndexMap.set(key, idx);
-    branchIndexMap.set(`${b.j}_${b.i}_${b.ckt}`, idx);
+    branchIndexMap.set(`${toBus}_${b.i}_${b.ckt}`, idx);
   }
 
   // 2. Compute sparse LODF matrix and bridge-branch set
   const lodfResult = calculateLodfMatrix(psCase, {
-    monitoredBranches: inServiceBranches.map((b) => ({ fromBus: b.i, toBus: b.j, ckt: b.ckt })),
+    monitoredBranches: inServiceBranches.map((b) => ({ fromBus: b.i, toBus: Math.abs(b.j), ckt: b.ckt })),
     skipDenseRows: true,
   });
   const flatLodf = lodfResult.flatFactors ?? new Float64Array(M * M);
@@ -541,8 +546,9 @@ export async function screenContingenciesBatchAsync(
       islandCount = 1;
     } else {
       const islands = detectElectricalIslands(psCase, (br) => {
-        const k1 = `${br.i}_${br.j}_${br.ckt}`;
-        const k2 = `${br.j}_${br.i}_${br.ckt}`;
+        const toBus = Math.abs(br.j);
+        const k1 = `${br.i}_${toBus}_${br.ckt}`;
+        const k2 = `${toBus}_${br.i}_${br.ckt}`;
         return !trippedBranches.has(k1) && !trippedBranches.has(k2);
       });
       causesIslanding = islands.length > 1;
@@ -575,8 +581,9 @@ export async function screenContingenciesBatchAsync(
   for (const cand of topCandidates) {
     const ctg = cand.contingency;
     const activeFilter = (br: { i: number; j: number; ckt: string }) => {
-      const k1 = `${br.i}_${br.j}_${br.ckt}`;
-      const k2 = `${br.j}_${br.i}_${br.ckt}`;
+      const toBus = Math.abs(br.j);
+      const k1 = `${br.i}_${toBus}_${br.ckt}`;
+      const k2 = `${toBus}_${br.i}_${br.ckt}`;
       return !cand.trippedBranches.has(k1) && !cand.trippedBranches.has(k2);
     };
 

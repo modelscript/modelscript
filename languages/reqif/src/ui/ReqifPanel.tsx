@@ -87,8 +87,11 @@ export const ReqifPanel: React.FC<LanguagePanelProps> = ({
         subtitle="OMG ReqIF 1.2 Requirements"
         badge={computed.error ? { label: "Parse Error", tone: "danger" } : { label: "ReqIF", tone: "info" }}
         actions={
-          mode === "artifact" && host.openInAnsatzEditor && code ? (
-            <PanelButton variant="primary" onClick={() => host.openInAnsatzEditor?.(code, dialect || "reqif", title)}>
+          mode === "artifact" && host.openInModelScriptEditor && code ? (
+            <PanelButton
+              variant="primary"
+              onClick={() => host.openInModelScriptEditor?.(code, dialect || "reqif", title)}
+            >
               Open in Editor
             </PanelButton>
           ) : undefined

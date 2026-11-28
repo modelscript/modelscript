@@ -148,8 +148,9 @@ export function runHarmonicsStudy(
 
   const orders: HarmonicOrderEntry[] = [];
   let allIndividualPass = true;
+  const h1Mag = Math.max(1e-9, voltageHarmonics.harmonics[0] ?? 1);
   for (let h = 2; h <= maxOrder && h - 1 < voltageHarmonics.harmonics.length; h++) {
-    const magPct = voltageHarmonics.harmonics[h - 1] ?? 0;
+    const magPct = ((voltageHarmonics.harmonics[h - 1] ?? 0) / h1Mag) * 100;
     const passed = magPct <= limits.voltageIndividualLimitPercent;
     if (!passed) allIndividualPass = false;
     orders.push({

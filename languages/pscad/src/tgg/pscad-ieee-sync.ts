@@ -287,9 +287,12 @@ export function synchronizeIeee2800ToPscad(
       return props && typeof props === "object" ? (props as Record<string, unknown>)[key] : undefined;
     };
 
-    // Locate IBR <Component> in PSCAD XML via healthy CST
+    // Locate IBR <User> / <Component> in PSCAD XML via healthy CST
     const compEls = root
-      ? CstXmlAdapter.findElements(root, originalPscadXml, (_n, t) => t.toUpperCase() === "COMPONENT")
+      ? CstXmlAdapter.findElements(root, originalPscadXml, (_n, t) => {
+          const upper = t.toUpperCase();
+          return upper === "USER" || upper === "COMPONENT";
+        })
       : [];
     const ibrCompEl =
       compEls.find((el) => {

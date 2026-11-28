@@ -77,6 +77,19 @@ function parsePosComment(commentText?: string): { x: number; y: number } | undef
 }
 
 /**
+ * Extracts `@orient(0|90)` diagram orientation from an inline `/` or `/*` comment if present.
+ */
+function parseOrientComment(commentText?: string): 0 | 90 | undefined {
+  if (!commentText) return undefined;
+  const m = /@orient\(\s*(-?\d+(?:\.\d+)?)\s*\)/i.exec(commentText);
+  if (!m) return undefined;
+  const deg = Number(m[1]);
+  if (!Number.isFinite(deg)) return undefined;
+  const norm = ((Math.round(deg) % 360) + 360) % 360;
+  return norm === 90 || norm === 270 ? 90 : 0;
+}
+
+/**
  * Parses PSS/E RAW format text into a structured `PsseCase` via the native WASM CST.
  */
 export function parseRaw(text: string, precomputedCstDoc?: PsseCstDocument): PsseCase {
@@ -394,6 +407,7 @@ export function parseRaw(text: string, precomputedCstDoc?: PsseCstDocument): Pss
             span,
             fieldSpans,
             position: parsePosComment(info.commentText),
+            orientation: parseOrientComment(info.commentText),
           };
           buses.set(busNum, bus);
           header.minBusColumnCount =
@@ -735,6 +749,21 @@ export function parseRaw(text: string, precomputedCstDoc?: PsseCstDocument): Pss
             binit: parseNum(toks[9], 0.0),
             n1: parseNum(toks[10], 0),
             b1: parseNum(toks[11], 0.0),
+            n2: toks[12] !== undefined && toks[12] !== "" ? parseNum(toks[12], 0) : undefined,
+            b2: toks[13] !== undefined && toks[13] !== "" ? parseNum(toks[13], 0.0) : undefined,
+            n3: toks[14] !== undefined && toks[14] !== "" ? parseNum(toks[14], 0) : undefined,
+            b3: toks[15] !== undefined && toks[15] !== "" ? parseNum(toks[15], 0.0) : undefined,
+            n4: toks[16] !== undefined && toks[16] !== "" ? parseNum(toks[16], 0) : undefined,
+            b4: toks[17] !== undefined && toks[17] !== "" ? parseNum(toks[17], 0.0) : undefined,
+            n5: toks[18] !== undefined && toks[18] !== "" ? parseNum(toks[18], 0) : undefined,
+            b5: toks[19] !== undefined && toks[19] !== "" ? parseNum(toks[19], 0.0) : undefined,
+            n6: toks[20] !== undefined && toks[20] !== "" ? parseNum(toks[20], 0) : undefined,
+            b6: toks[21] !== undefined && toks[21] !== "" ? parseNum(toks[21], 0.0) : undefined,
+            n7: toks[22] !== undefined && toks[22] !== "" ? parseNum(toks[22], 0) : undefined,
+            b7: toks[23] !== undefined && toks[23] !== "" ? parseNum(toks[23], 0.0) : undefined,
+            n8: toks[24] !== undefined && toks[24] !== "" ? parseNum(toks[24], 0) : undefined,
+            b8: toks[25] !== undefined && toks[25] !== "" ? parseNum(toks[25], 0.0) : undefined,
+            position: parsePosComment(info.commentText),
             span,
           });
         }

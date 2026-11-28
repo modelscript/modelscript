@@ -38,7 +38,7 @@ async function runTests() {
   assert.strictEqual(decompressed.anchor?.elementId, "x");
   assert.strictEqual(decompressed.anchor?.line, 2);
 
-  // 2. Test routing: single-file -> Ansatz Editor
+  // 2. Test routing: single-file -> ModelScript Editor
   const launch1 = getLaunchUrl(singleFilePayload);
   assert.strictEqual(launch1.target, "ansatz");
   assert.ok(launch1.url.startsWith("/editor#m="));

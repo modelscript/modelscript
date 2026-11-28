@@ -19,6 +19,7 @@ import { PackageTreeSidebar } from "./package/components/PackageTreeSidebar";
 import { usePackageData } from "./package/hooks/usePackageData";
 import { usePackageManagement } from "./package/hooks/usePackageManagement";
 import { PackageArtifactsTab } from "./package/tabs/PackageArtifactsTab";
+import { PackageBtxTab } from "./package/tabs/PackageBtxTab";
 import { PackageCompareTab } from "./package/tabs/PackageCompareTab";
 import { PackageDependenciesTab } from "./package/tabs/PackageDependenciesTab";
 import { PackageDigitalThreadTab } from "./package/tabs/PackageDigitalThreadTab";
@@ -267,15 +268,17 @@ const PackageDetailContent: React.FC<PackageDetailContentProps> = ({ rawParams }
   const hasDigitalThread = useFeatureFlag("digital_thread_explorer");
   const hasArtifactsTab = useFeatureFlag("package_artifacts_tab");
   const hasCompareTab = useFeatureFlag("package_version_compare");
+  const hasMlArena = useFeatureFlag(["ml_arena", "ai_studio", "rlhf_arena"]);
   const visibleTabs = React.useMemo(() => {
     return TABS.filter((t) => {
       if (t.id === "studies" && !hasCae) return false;
       if (t.id === "digital-thread" && !hasDigitalThread) return false;
       if (t.id === "artifacts" && !hasArtifactsTab) return false;
       if (t.id === "compare" && !hasCompareTab) return false;
+      if (t.id === "btx" && !hasMlArena) return false;
       return true;
     });
-  }, [hasCae, hasDigitalThread, hasArtifactsTab, hasCompareTab]);
+  }, [hasCae, hasDigitalThread, hasArtifactsTab, hasCompareTab, hasMlArena]);
   const [searchParams, setSearchParams] = useSearchParams();
   const rawTab = searchParams.get("tab") as TabId | null;
   const activeTab: TabId = rawTab && visibleTabs.some((t) => t.id === rawTab) ? rawTab : "readme";
@@ -618,6 +621,8 @@ const PackageDetailContent: React.FC<PackageDetailContentProps> = ({ rawParams }
                   }}
                 />
               )}
+
+              {hasMlArena && activeTab === "btx" && name && version && <PackageBtxTab name={name} version={version} />}
 
               {activeTab === "dependencies" && (
                 <PackageDependenciesTab

@@ -170,8 +170,9 @@ export function psseToEmtNetlist(psseCase: PsseCase, options?: PsseToEmtOptions)
   for (const br of psseCase.branches) {
     if (br.st === 0) continue;
     branchIdx++;
+    const toBusNum = Math.abs(br.j);
     const fromBusId = String(br.i);
-    const toBusId = String(br.j);
+    const toBusId = String(toBusNum);
     const fromBus = psseCase.buses.get(br.i);
     const baseKv = fromBus && fromBus.baseKv > 0 ? fromBus.baseKv : 138.0;
     const zBase = (baseKv * baseKv) / sbase;
@@ -181,7 +182,7 @@ export function psseToEmtNetlist(psseCase: PsseCase, options?: PsseToEmtOptions)
     const lHenry = xOhm / omega;
     const bSiemens = br.b / zBase;
     const cFarad = bSiemens / omega;
-    const branchId = `BR_${br.i}_${br.j}_${br.ckt.trim() || branchIdx}`;
+    const branchId = `BR_${br.i}_${toBusNum}_${br.ckt.trim() || branchIdx}`;
 
     const lengthKm = br.len > 0 ? br.len : 10.0;
     const travelTimeSec = cFarad > 1e-12 && lHenry > 1e-12 ? Math.sqrt(lHenry * cFarad) : 0.0;
@@ -275,7 +276,7 @@ export function psseToEmtNetlist(psseCase: PsseCase, options?: PsseToEmtOptions)
     }
   }
 
-  // 5. Loads & Shunts -> R-L-C Shunt Branches to Ground
+  // 5. Loads & Shunts -> Separate Parallel R, L, and C Shunt Branches to Ground
   let loadIdx = 0;
   for (const load of psseCase.loads) {
     if (load.status === 0) continue;
@@ -283,20 +284,130 @@ export function psseToEmtNetlist(psseCase: PsseCase, options?: PsseToEmtOptions)
     const busId = String(load.i);
     const bus = psseCase.buses.get(load.i);
     const baseKv = bus && bus.baseKv > 0 ? bus.baseKv : 138.0;
-    const rOhm = load.pl > 0.001 ? (baseKv * baseKv) / load.pl : 1e6;
-    const xOhm = load.ql > 0.001 ? (baseKv * baseKv) / load.ql : 1e6;
-    const lHenry = xOhm / omega;
+    const loadTag = `LOAD_${load.i}_${load.id.trim() || loadIdx}`;
 
-    loads.push({
-      id: `LOAD_${load.i}_${load.id.trim() || loadIdx}`,
-      kind: "rlc",
-      fromBus: busId,
-      toBus: "GND",
-      resistanceOhm: rOhm,
-      inductanceH: lHenry,
-      capacitanceF: 0,
-      status: "closed",
-    });
+    if (load.pl > 0.001) {
+      loads.push({
+        id: `${loadTag}_R`,
+        kind: "rlc",
+        fromBus: busId,
+        toBus: "GND",
+        resistanceOhm: (baseKv * baseKv) / load.pl,
+        inductanceH: 0,
+        capacitanceF: 0,
+        status: "closed",
+      });
+    }
+    if (load.ql > 0.001) {
+      const xOhm = (baseKv * baseKv) / load.ql;
+      loads.push({
+        id: `${loadTag}_L`,
+        kind: "rlc",
+        fromBus: busId,
+        toBus: "GND",
+        resistanceOhm: 0,
+        inductanceH: xOhm / omega,
+        capacitanceF: 0,
+        status: "closed",
+      });
+    } else if (load.ql < -0.001) {
+      const xcOhm = (baseKv * baseKv) / Math.abs(load.ql);
+      loads.push({
+        id: `${loadTag}_C`,
+        kind: "rlc",
+        fromBus: busId,
+        toBus: "GND",
+        resistanceOhm: 0,
+        inductanceH: 0,
+        capacitanceF: 1.0 / (omega * xcOhm),
+        status: "closed",
+      });
+    }
+  }
+
+  let fixedShuntIdx = 0;
+  for (const shunt of psseCase.fixedShunts) {
+    if (shunt.status === 0) continue;
+    fixedShuntIdx++;
+    const busId = String(shunt.i);
+    const bus = psseCase.buses.get(shunt.i);
+    const baseKv = bus && bus.baseKv > 0 ? bus.baseKv : 138.0;
+    const shuntTag = `FSHUNT_${shunt.i}_${shunt.id.trim() || fixedShuntIdx}`;
+
+    if (shunt.gl > 0.001) {
+      loads.push({
+        id: `${shuntTag}_R`,
+        kind: "rlc",
+        fromBus: busId,
+        toBus: "GND",
+        resistanceOhm: (baseKv * baseKv) / shunt.gl,
+        inductanceH: 0,
+        capacitanceF: 0,
+        status: "closed",
+      });
+    }
+    if (shunt.bl > 0.001) {
+      const xcOhm = (baseKv * baseKv) / shunt.bl;
+      loads.push({
+        id: `${shuntTag}_C`,
+        kind: "rlc",
+        fromBus: busId,
+        toBus: "GND",
+        resistanceOhm: 0,
+        inductanceH: 0,
+        capacitanceF: 1.0 / (omega * xcOhm),
+        status: "closed",
+      });
+    } else if (shunt.bl < -0.001) {
+      const xOhm = (baseKv * baseKv) / Math.abs(shunt.bl);
+      loads.push({
+        id: `${shuntTag}_L`,
+        kind: "rlc",
+        fromBus: busId,
+        toBus: "GND",
+        resistanceOhm: 0,
+        inductanceH: xOhm / omega,
+        capacitanceF: 0,
+        status: "closed",
+      });
+    }
+  }
+
+  let switchedShuntIdx = 0;
+  for (const sw of psseCase.switchedShunts) {
+    if (sw.stat === 0) continue;
+    switchedShuntIdx++;
+    const busId = String(sw.i);
+    const bus = psseCase.buses.get(sw.i);
+    const baseKv = bus && bus.baseKv > 0 ? bus.baseKv : 138.0;
+    const bMvar = sw.binit + sw.n1 * sw.b1;
+    const swTag = `SWSHUNT_${sw.i}_${switchedShuntIdx}`;
+
+    if (bMvar > 0.001) {
+      const xcOhm = (baseKv * baseKv) / bMvar;
+      loads.push({
+        id: `${swTag}_C`,
+        kind: "rlc",
+        fromBus: busId,
+        toBus: "GND",
+        resistanceOhm: 0,
+        inductanceH: 0,
+        capacitanceF: 1.0 / (omega * xcOhm),
+        status: "closed",
+      });
+    } else if (bMvar < -0.001) {
+      const xOhm = (baseKv * baseKv) / Math.abs(bMvar);
+      loads.push({
+        id: `${swTag}_L`,
+        kind: "rlc",
+        fromBus: busId,
+        toBus: "GND",
+        resistanceOhm: 0,
+        inductanceH: xOhm / omega,
+        capacitanceF: 0,
+        status: "closed",
+      });
+    }
   }
 
   // 6. Optional `.dyr` Dynamic Models -> EMT Synchronous Machines / CSMF Controls / IBR Controllers
@@ -405,7 +516,7 @@ export function extractEmtBufferZone(
     adj.get(b)!.add(a);
   };
   for (const br of psseCase.branches) {
-    if (br.st !== 0) link(br.i, br.j);
+    if (br.st !== 0) link(br.i, Math.abs(br.j));
   }
   for (const tf of psseCase.transformers) {
     if (tf.stat !== 0) {
@@ -461,7 +572,7 @@ export function extractEmtBufferZone(
     loads: psseCase.loads.filter((l) => visited.has(l.i)),
     fixedShunts: psseCase.fixedShunts.filter((s) => visited.has(s.i)),
     generators: psseCase.generators.filter((g) => visited.has(g.i)),
-    branches: psseCase.branches.filter((br) => visited.has(br.i) && visited.has(br.j)),
+    branches: psseCase.branches.filter((br) => visited.has(br.i) && visited.has(Math.abs(br.j))),
     transformers: psseCase.transformers.filter(
       (tf) => visited.has(tf.i) && visited.has(tf.j) && (!tf.k || visited.has(tf.k)),
     ),

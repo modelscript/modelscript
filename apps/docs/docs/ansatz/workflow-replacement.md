@@ -34,7 +34,7 @@ Practicing engineers in automotive, aerospace, energy, defense, and biomedical s
 ├────────────────────┼─────────────────────────────┼─────────────────────┤
 │ Interoperability   │ Isolated disciplinary silos │ Cross-domain Salsa  │
 │                    │ bridged only by static      │ hypergraph linking  │
-│                    │ PowerPoint screenshots      │ 105 format parsers  │
+│                    │ PowerPoint screenshots      │ {{metrics.languages}} format parsers  │
 └────────────────────┴─────────────────────────────┴─────────────────────┘
 ```
 
@@ -115,7 +115,7 @@ flowchart TD
 
 - **The Problem:** High-dimension parameter sweeps, Monte Carlo reliability studies, and 3D continuum simulations monopolize local workstation CPU cores for hours, halting other engineering activities.
 - **The Ansatz Workflow:**
-  - Authors construct models within **Ansatz Studio** (`/studio`), utilizing Monaco code editing, language server diagnostics (`@modelscript/lsp`), and equation-level Debug Adapter Protocol (DAP) stepping.
+  - Authors construct models within **ModelScript Studio** (`/studio`), utilizing Monaco code editing, language server diagnostics (`@modelscript/lsp`), and equation-level Debug Adapter Protocol (DAP) stepping.
   - Parametric sweeps and surrogate model training are dispatched directly to remote Slurm HPC clusters or batched WebGPU kernels via the Ansatz Cloud Dispatcher.
 - **Workflows Replaced:**
   - Workstation lockups during large computational batch sweeps.
@@ -136,7 +136,7 @@ graph LR
     end
 
     subgraph "Ansatz Network Architecture"
-        Studio["Ansatz Studio (/studio)"]
+        Studio["ModelScript Studio (/studio)"]
         Editor["Ansatz (/editor)"]
         Registry["Package Registry (/packages)"]
         Thread["Digital Thread (/thread)"]

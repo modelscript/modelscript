@@ -12,11 +12,11 @@ import {
 } from "../../../packages/editor/src/workbench/constants.js";
 import { decompressAnsatzPayload } from "../../../packages/editor/src/workbench/util/permalink.js";
 import {
-  ALL_ANSATZ_EDITOR_LANGUAGES,
+  ALL_MODELSCRIPT_EDITOR_LANGUAGES,
   DEFAULT_EMPTY_MODELICA_CODE,
   HERO_EXAMPLES,
   TEMPLATE_CATEGORIES,
-} from "../src/pages/ansatz-editor/constants.js";
+} from "../src/pages/modelscript-editor/constants.js";
 import {
   buildEditorUrlForArtifact,
   inferDialectFromArtifact,
@@ -230,24 +230,27 @@ describe("66-Language Ansatz Registry & Single-File vs. Multi-File Editor Routin
     assert.ok(nginxConf.includes("root /usr/share/nginx/html;"), "nginx.conf must specify SPA root for web surfaces");
 
     // Verify regex matches intended paths
-    const ansatzEditorRegex = /^\/(ansatz|sketch|ansatz|editor|ide|studio)(\/|$)/;
-    assert.ok(ansatzEditorRegex.test("/editor"), "Must match /editor");
-    assert.ok(ansatzEditorRegex.test("/editor"), "Must match /editor");
-    assert.ok(ansatzEditorRegex.test("/editor/"), "Must match /editor/");
-    assert.ok(ansatzEditorRegex.test("/editor/subpath"), "Must match /editor/subpath");
-    assert.ok(ansatzEditorRegex.test("/sketch"), "Must match /sketch");
-    assert.ok(ansatzEditorRegex.test("/sketch/"), "Must match /sketch/");
-    assert.ok(ansatzEditorRegex.test("/sketch/subpath"), "Must match /sketch/subpath");
-    assert.ok(ansatzEditorRegex.test("/ansatz"), "Must match /ansatz");
-    assert.ok(ansatzEditorRegex.test("/ansatz/"), "Must match /ansatz/");
-    assert.ok(ansatzEditorRegex.test("/ansatz/subpath"), "Must match /ansatz/subpath");
-    assert.ok(ansatzEditorRegex.test("/ide"), "Must match /ide");
-    assert.ok(ansatzEditorRegex.test("/ide/"), "Must match /ide/");
-    assert.ok(ansatzEditorRegex.test("/studio"), "Must match /studio");
-    assert.ok(ansatzEditorRegex.test("/studio/"), "Must match /studio/");
-    assert.ok(!ansatzEditorRegex.test("/Ansatz Editor environments"), "Must not match /Ansatz Editor environments");
-    assert.ok(!ansatzEditorRegex.test("/sketchbook"), "Must not match /sketchbook");
-    assert.ok(!ansatzEditorRegex.test("/identifier"), "Must not match /identifier");
+    const modelScriptEditorRegex = /^\/(ansatz|sketch|ansatz|editor|ide|studio)(\/|$)/;
+    assert.ok(modelScriptEditorRegex.test("/editor"), "Must match /editor");
+    assert.ok(modelScriptEditorRegex.test("/editor"), "Must match /editor");
+    assert.ok(modelScriptEditorRegex.test("/editor/"), "Must match /editor/");
+    assert.ok(modelScriptEditorRegex.test("/editor/subpath"), "Must match /editor/subpath");
+    assert.ok(modelScriptEditorRegex.test("/sketch"), "Must match /sketch");
+    assert.ok(modelScriptEditorRegex.test("/sketch/"), "Must match /sketch/");
+    assert.ok(modelScriptEditorRegex.test("/sketch/subpath"), "Must match /sketch/subpath");
+    assert.ok(modelScriptEditorRegex.test("/ansatz"), "Must match /ansatz");
+    assert.ok(modelScriptEditorRegex.test("/ansatz/"), "Must match /ansatz/");
+    assert.ok(modelScriptEditorRegex.test("/ansatz/subpath"), "Must match /ansatz/subpath");
+    assert.ok(modelScriptEditorRegex.test("/ide"), "Must match /ide");
+    assert.ok(modelScriptEditorRegex.test("/ide/"), "Must match /ide/");
+    assert.ok(modelScriptEditorRegex.test("/studio"), "Must match /studio");
+    assert.ok(modelScriptEditorRegex.test("/studio/"), "Must match /studio/");
+    assert.ok(
+      !modelScriptEditorRegex.test("/ModelScript Editor environments"),
+      "Must not match /ModelScript Editor environments",
+    );
+    assert.ok(!modelScriptEditorRegex.test("/sketchbook"), "Must not match /sketchbook");
+    assert.ok(!modelScriptEditorRegex.test("/identifier"), "Must not match /identifier");
 
     // Verify docs regex includes trademark
     assert.ok(nginxConf.includes("trademark"), "nginx.conf docs location block must include trademark");
@@ -341,18 +344,21 @@ describe("66-Language Ansatz Registry & Single-File vs. Multi-File Editor Routin
     assert.equal(decoded.diagramType, "IBD", "Decoded permalink payload must include diagramType=IBD");
   });
 
-  it("strips query strings and hash tags from the URL bar in AnsatzEditorPage after loading or editing a Ansatz", () => {
-    const ansatzEditorPath = path.resolve(import.meta.dirname, "../src/pages/AnsatzEditorPage.tsx");
-    const src = fs.readFileSync(ansatzEditorPath, "utf-8");
+  it("strips query strings and hash tags from the URL bar in ModelScriptEditorPage after loading or editing a Ansatz", () => {
+    const modelScriptEditorPath = path.resolve(import.meta.dirname, "../src/pages/ModelScriptEditorPage.tsx");
+    const src = fs.readFileSync(modelScriptEditorPath, "utf-8");
 
-    assert.ok(src.includes("function clearAnsatzEditorUrl("), "AnsatzEditorPage.tsx must define clearAnsatzEditorUrl");
     assert.ok(
-      !src.includes("${location.pathname}${location.search}#m=") && !src.includes("${location.pathname}#m="),
-      "AnsatzEditorPage.tsx must not write query strings or #m= hashes to window.history.replaceState",
+      src.includes("function clearModelScriptEditorUrl("),
+      "ModelScriptEditorPage.tsx must define clearModelScriptEditorUrl",
     );
     assert.ok(
-      src.includes("clearAnsatzEditorUrl(location.pathname);"),
-      "AnsatzEditorPage.tsx must clear query string and hash after resolving loads and edits",
+      !src.includes("${location.pathname}${location.search}#m=") && !src.includes("${location.pathname}#m="),
+      "ModelScriptEditorPage.tsx must not write query strings or #m= hashes to window.history.replaceState",
+    );
+    assert.ok(
+      src.includes("clearModelScriptEditorUrl(location.pathname);"),
+      "ModelScriptEditorPage.tsx must clear query string and hash after resolving loads and edits",
     );
   });
 
@@ -368,8 +374,8 @@ describe("66-Language Ansatz Registry & Single-File vs. Multi-File Editor Routin
     );
   });
 
-  it("ensures every language in ALL_ANSATZ_EDITOR_LANGUAGES resolves to itself in getLanguageInfo without Modelica fallback", () => {
-    for (const pgLang of ALL_ANSATZ_EDITOR_LANGUAGES) {
+  it("ensures every language in ALL_MODELSCRIPT_EDITOR_LANGUAGES resolves to itself in getLanguageInfo without Modelica fallback", () => {
+    for (const pgLang of ALL_MODELSCRIPT_EDITOR_LANGUAGES) {
       const info = getLanguageInfo(pgLang.id);
       assert.equal(
         info.id,

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import AnsatzEditor from "@modelscript/editor/workbench/AnsatzEditor";
+import ModelScriptEditor from "@modelscript/editor/workbench/ModelScriptEditor";
 import { getLanguageInfo, useVisibleAnsatzLanguages } from "@modelscript/editor/workbench/constants";
 import { compressAnsatzPayload } from "@modelscript/editor/workbench/util/permalink";
 import { LinkExternalIcon, ScreenFullIcon, ScreenNormalIcon, ZapIcon } from "@primer/octicons-react";
@@ -8,7 +8,7 @@ import { Button, Dialog, IconButton, Text } from "@primer/react";
 import React, { useState } from "react";
 import styled from "styled-components";
 import { createArtifactView } from "../api";
-import { HERO_EXAMPLES } from "../pages/ansatz-editor/constants";
+import { HERO_EXAMPLES } from "../pages/modelscript-editor/constants";
 import { getApiErrorMessage } from "../util/error";
 
 const ModalBody = styled.div<{ $isFullScreen: boolean }>`
@@ -250,7 +250,7 @@ end MySystem;`,
         </div>
 
         <ModalBody $isFullScreen={isFullScreen}>
-          <AnsatzEditor
+          <ModelScriptEditor
             dataUrl={null}
             initialCode={code}
             initialDialect={dialect}

@@ -2,8 +2,10 @@
 
 import type { XmlAttribute, XmlDocument, XmlElement } from "../../../../../../packages/dsl/src/xml/types.js";
 
+export * from "../../../../../../packages/dsl/src/xml/cst-adapter.js";
 export * from "../../../../../../packages/dsl/src/xml/ranges.js";
-export type { Splice, XmlAttribute, XmlDocument, XmlElement } from "../../../../../../packages/dsl/src/xml/types.js";
+export * from "../../../../../../packages/dsl/src/xml/splices.js";
+export type * from "../../../../../../packages/dsl/src/xml/types.js";
 
 export function decodeEntities(s: string): string {
   return s.replace(/&(#x[0-9a-fA-F]+|#\d+|amp|lt|gt|quot|apos);/g, (_, e: string) => {
@@ -205,4 +207,52 @@ export function parseXml(source: string): XmlDocument {
 
 export function parseXmlWithWasmParser(source: string, _wasmParser?: unknown, _existingTree?: unknown): XmlDocument {
   return parseXmlSync(source);
+}
+
+export function initXmlParser(_wasm: string | Uint8Array): void {}
+
+export function initXmlParserFromBytes(_bytes: Uint8Array): void {}
+
+export function isXmlParserReady(): boolean {
+  return false;
+}
+
+export function getXmlWasmParser(): null {
+  return null;
+}
+
+export function ensureXmlParser(): void {}
+
+export function convertWasmXmlTree(_rootNode: unknown, source: string): XmlDocument {
+  return parseXmlSync(source);
+}
+
+export interface XmlLspPosition {
+  line: number;
+  character: number;
+}
+
+export interface XmlLspRange {
+  start: XmlLspPosition;
+  end: XmlLspPosition;
+}
+
+export function offsetToLspPosition(source: string, offset: number): XmlLspPosition {
+  const clamped = Math.max(0, Math.min(offset, source.length));
+  let line = 0;
+  let lastLineStart = 0;
+  for (let i = 0; i < clamped; i++) {
+    if (source.charCodeAt(i) === 10) {
+      line++;
+      lastLineStart = i + 1;
+    }
+  }
+  return { line, character: clamped - lastLineStart };
+}
+
+export function xmlErrorToLspRange(source: string, err: { start: number; end: number }): XmlLspRange {
+  return {
+    start: offsetToLspPosition(source, err.start),
+    end: offsetToLspPosition(source, Math.max(err.start + 1, err.end)),
+  };
 }

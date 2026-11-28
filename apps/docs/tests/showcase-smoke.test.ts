@@ -156,56 +156,54 @@ describe("@modelscript/docs browser showcase smoke", () => {
         assert.ok(editorText.length > 0, "Expected Monaco editor to render live code content");
       }
 
-      // Exercise HomePolyglotSandbox lazy 92+ language LSP worker + digital thread QuickFix + fault injection
-      const filterInput = page.locator("input[aria-label='Filter languages']").first();
-      if ((await filterInput.count()) > 0) {
+      // Exercise HomePolyglotSandbox lazy 169-language LSP worker + digital thread QuickFix + fault injection
+      const langTrigger = page.locator("button[aria-label='Select engineering language']").first();
+      if ((await langTrigger.count()) > 0) {
+        await langTrigger.click({ force: true });
+        const filterInput = page.locator("input[aria-label='Filter languages']").first();
+        await filterInput.waitFor({ state: "visible", timeout: 5000 });
         await filterInput.fill("spice");
-        const optionCount = await page.locator("select[aria-label='Select engineering language'] option").count();
+        const optionCount = await page.locator(".sb-primer-option").count();
         assert.ok(optionCount >= 1 && optionCount < 20, `Expected filtered language options, got ${optionCount}`);
-        await filterInput.fill("");
+        await langTrigger.click({ force: true });
       }
 
-      const injectFaultBtn = page.locator("button:has-text('Inject Fault')").first();
+      const injectFaultBtn = page.locator("#polyglot-sandbox button:has-text('Inject Fault')").first();
       if ((await injectFaultBtn.count()) > 0) {
         await injectFaultBtn.click({ force: true });
-        await page.locator(".sb-diag-item").first().waitFor({ state: "visible", timeout: 25000 });
-        await page.locator(".sb-diag-item").first().click({ force: true });
+        await page.locator("#polyglot-sandbox .sb-diag-item").first().waitFor({ state: "visible", timeout: 25000 });
+        await page.locator("#polyglot-sandbox .sb-diag-item").first().click({ force: true });
       }
 
-      const copyLinkBtn = page.locator("button:has-text('Copy Share Link')").first();
-      if ((await filterInput.count()) > 0) {
-        assert.ok((await copyLinkBtn.count()) > 0, "Expected Copy Share Link button in sandbox header");
+      const shareBtn = page.locator("#polyglot-sandbox button:has-text('Share')").first();
+      if ((await langTrigger.count()) > 0) {
+        assert.ok((await shareBtn.count()) > 0, "Expected Share button in sandbox header");
       }
 
-      const twinDemoBtn = page.locator("button:has-text('Load SysML + SPICE Twin Demo')").first();
+      const twinDemoBtn = page.locator("#polyglot-sandbox button:has-text('SysML + SPICE Twin')").first();
       if ((await twinDemoBtn.count()) > 0) {
         await twinDemoBtn.click({ force: true });
-        await page.locator(".sb-scope-toggle").first().waitFor({ state: "visible", timeout: 10000 });
-        const fixBtn = page.locator("button:has-text('Apply Digital Thread QuickFix')").first();
+        await page.locator("#polyglot-sandbox .sb-scope-toggle").first().waitFor({ state: "visible", timeout: 10000 });
+        const fixBtn = page.locator("#polyglot-sandbox button:has-text('Apply QuickFix')").first();
         await fixBtn.waitFor({ state: "visible", timeout: 25000 });
         await fixBtn.click({ force: true });
         try {
-          await page.locator(".sb-thread-box.is-sat").first().waitFor({ state: "visible", timeout: 20000 });
+          await page
+            .locator("#polyglot-sandbox .sb-thread-box.is-sat")
+            .first()
+            .waitFor({ state: "visible", timeout: 20000 });
         } catch (err) {
           const boxText = await page
-            .locator(".sb-results-pane")
+            .locator("#polyglot-sandbox .sb-results-pane")
             .first()
             .innerText()
             .catch(() => "<none>");
-          const textareaVal = await page
-            .locator(".sb-textarea")
-            .first()
-            .inputValue()
-            .catch(() => "<none>");
-          throw new Error(
-            `Digital thread did not reach SAT after QuickFix. Textarea: ${JSON.stringify(textareaVal)}\nPanel text: ${boxText}\n${err}`,
-          );
+          throw new Error(`Digital thread did not reach SAT after QuickFix.\nPanel text: ${boxText}\n${err}`);
         }
-        const monacoToggleBtn = page.locator("button.sb-monaco-toggle").first();
-        if ((await monacoToggleBtn.count()) > 0) {
-          await monacoToggleBtn.click({ force: true });
-          await page.locator(".sb-monaco-host .monaco-editor").first().waitFor({ state: "visible", timeout: 20000 });
-        }
+        await page
+          .locator("#polyglot-sandbox .ms-unified-mount .monaco-editor")
+          .first()
+          .waitFor({ state: "visible", timeout: 20000 });
       }
 
       assert.deepStrictEqual(pageErrors, [], `Unexpected pageerror(s): ${pageErrors.join("; ")}`);

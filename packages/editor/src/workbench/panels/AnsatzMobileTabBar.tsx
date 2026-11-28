@@ -77,7 +77,7 @@ export const AnsatzMobileTabBar: React.FC<AnsatzMobileTabBarProps> = ({
   const isCaeComputeEnabled = hasCloudSolverFlag && hasCapability("caeCompute");
   const visibleAnsatzLanguages = useVisibleAnsatzLanguages();
   const activeLangInfo = getLanguageInfo(dialect);
-  const isAnsatzEditorRoute = typeof window !== "undefined" && window.location.pathname.startsWith("/editor");
+  const isModelScriptEditorRoute = typeof window !== "undefined" && window.location.pathname.startsWith("/editor");
 
   const visibleTabs = React.useMemo<MobileTab[]>(() => {
     const tabs: MobileTab[] = ["code", "params"];
@@ -256,7 +256,7 @@ export const AnsatzMobileTabBar: React.FC<AnsatzMobileTabBarProps> = ({
                     Open File…
                   </ActionList.Item>
                 )}
-                {onSaveModel && !isAnsatzEditorRoute && (
+                {onSaveModel && !isModelScriptEditorRoute && (
                   <ActionList.Item onSelect={onSaveModel}>
                     <ActionList.LeadingVisual>
                       <DownloadIcon />
@@ -293,7 +293,7 @@ export const AnsatzMobileTabBar: React.FC<AnsatzMobileTabBarProps> = ({
                     Cloud HPC Solver…
                   </ActionList.Item>
                 )}
-                {!isAnsatzEditorRoute && onSelectDialect && (
+                {!isModelScriptEditorRoute && onSelectDialect && (
                   <>
                     <ActionList.Divider />
                     <ActionList.Group title="Engineering Dialect">

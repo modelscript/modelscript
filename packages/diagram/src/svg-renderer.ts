@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { adaptColorForDarkMode, isLightPaperColor } from "./color-inversion.js";
 import {
   computeFilletedOrthogonalPath,
   computeJumpoverPath,
@@ -124,6 +125,19 @@ function stripGuillemets(s: string): string {
   return s.slice(start, end);
 }
 
+function isDarkSurfaceColor(color: string): boolean {
+  const c = color.trim().toLowerCase();
+  const hexMatch = /^#([0-9a-f]{3}|[0-9a-f]{6})$/.exec(c);
+  if (!hexMatch) return false;
+  let hex = hexMatch[1]!;
+  if (hex.length === 3) hex = hex[0]! + hex[0]! + hex[1]! + hex[1]! + hex[2]! + hex[2]!;
+  const r = parseInt(hex.slice(0, 2), 16) / 255;
+  const g = parseInt(hex.slice(2, 4), 16) / 255;
+  const b = parseInt(hex.slice(4, 6), 16) / 255;
+  const lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  return lum < 0.16;
+}
+
 /**
  * Headless SVG Serializer for ModelScript Polyglot Diagrams.
  * Renders DiagramData into a standalone, pure SVG XML string with zero DOM dependencies.
@@ -142,15 +156,38 @@ export function renderPolyglotDiagramToSvg(diagram: DiagramData, options: SvgExp
   const defaultEdgeStroke = isBlueprint ? "#93c5fd" : isDark ? "#38bdf8" : "#0284c7";
 
   // 1. Calculate bounding box enclosing all nodes and edges
-  // If multiple nodes are stacked at (0, 0), assign non-overlapping grid coordinates for headless rendering
+  // If multiple nodes are stacked at (0, 0), assign size-aware non-overlapping grid coordinates
   const unplacedNodes = diagram.nodes.filter((n) => (n.x ?? 0) === 0 && (n.y ?? 0) === 0);
   const resolvedCoords = new Map<string, { x: number; y: number }>();
   if (unplacedNodes.length > 1) {
     const cols = Math.max(1, Math.ceil(Math.sqrt(unplacedNodes.length)));
+    const rows = Math.ceil(unplacedNodes.length / cols);
+    const colWidths = new Array<number>(cols).fill(120);
+    const rowHeights = new Array<number>(rows).fill(60);
     unplacedNodes.forEach((n, idx) => {
       const col = idx % cols;
       const row = Math.floor(idx / cols);
-      resolvedCoords.set(n.id, { x: 80 + col * 240, y: 80 + row * 140 });
+      colWidths[col] = Math.max(colWidths[col]!, n.width ?? 120);
+      rowHeights[row] = Math.max(rowHeights[row]!, n.height ?? 60);
+    });
+    const gapX = 56;
+    const gapY = 56;
+    const colX: number[] = [];
+    let curX = 80;
+    for (let c = 0; c < cols; c++) {
+      colX.push(curX);
+      curX += colWidths[c]! + gapX;
+    }
+    const rowY: number[] = [];
+    let curY = 80;
+    for (let r = 0; r < rows; r++) {
+      rowY.push(curY);
+      curY += rowHeights[r]! + gapY;
+    }
+    unplacedNodes.forEach((n, idx) => {
+      const col = idx % cols;
+      const row = Math.floor(idx / cols);
+      resolvedCoords.set(n.id, { x: colX[col]!, y: rowY[row]! });
     });
   }
 
@@ -582,6 +619,20 @@ export function renderPolyglotDiagramToSvg(diagram: DiagramData, options: SvgExp
     const markupRect = markupChildren.find((c) => c.tagName === "rect");
 
     let fill = (node.attrs?.body?.fill as string) || (markupRect?.attrs?.["fill"] as string) || defaultNodeFill;
+    if (isDark && fill !== "none" && fill !== "transparent" && !fill.startsWith("url(") && isLightPaperColor(fill)) {
+      fill = adaptColorForDarkMode(fill, { isDark: true, targetBg: bgColor }, "fill");
+    } else if (
+      !isDark &&
+      !isBlueprint &&
+      fill !== "none" &&
+      fill !== "transparent" &&
+      !fill.startsWith("url(") &&
+      !node.id.startsWith("solder_dot_") &&
+      node.shape !== "circle" &&
+      isDarkSurfaceColor(fill)
+    ) {
+      fill = "#f1f5f9";
+    }
 
     if (node.id.startsWith("solder_dot_") || node.shape === "circle") {
       const r = nw / 2;
@@ -706,7 +757,12 @@ export function renderPolyglotDiagramToSvg(diagram: DiagramData, options: SvgExp
     } else if (node.attrs?.tab) {
       const tabW = (node.attrs.tab.width as number) || 120;
       const tabH = (node.attrs.tab.height as number) || 32;
-      const tabFill = (node.attrs.tab.fill as string) || (isDark ? "#1e293b" : "#f1f5f9");
+      let tabFill = (node.attrs.tab.fill as string) || (isDark ? "#1e293b" : "#f1f5f9");
+      if (isDark && isLightPaperColor(tabFill)) {
+        tabFill = adaptColorForDarkMode(tabFill, { isDark: true, targetBg: bgColor }, "fill");
+      } else if (!isDark && !isBlueprint && isDarkSurfaceColor(tabFill)) {
+        tabFill = "#f1f5f9";
+      }
       const tabStroke = (node.attrs.tab.stroke as string) || stroke;
       const tabRx = (node.attrs.tab.rx as number) || 4;
       bodyParts.push(

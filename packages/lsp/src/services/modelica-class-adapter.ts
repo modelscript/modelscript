@@ -208,7 +208,14 @@ export function resolveModelicaClassInstanceWithHost(
         );
         if (found) return found;
       } else {
-        return richInsts[richInsts.length - 1] ?? null;
+        const topLevel =
+          richInsts.find(
+            (ci: WorkspaceClassInstance) => ci.entry?.parentId == null && (ci.components?.length ?? 0) > 0,
+          ) ??
+          richInsts.find((ci: WorkspaceClassInstance) => ci.entry?.parentId == null) ??
+          richInsts.find((ci: WorkspaceClassInstance) => !ci.compositeName?.includes(".")) ??
+          richInsts[0];
+        return topLevel ?? null;
       }
     }
   }

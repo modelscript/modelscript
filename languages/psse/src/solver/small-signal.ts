@@ -612,17 +612,20 @@ export function analyzeSmallSignalStability(psseCase: PsseCase, options: SmallSi
       severity = "marginal";
     }
 
-    // Compute participation factors via eigenvector approximation
-    // (A - lambda I) v = 0
+    // Compute participation factors via genuine right (v) and left (w) eigenvectors
+    // from complex shifted inverse iteration on (A - (lambda+eps)I) and (A^T - (lambda+eps)I)
     const participations: Array<{ state: string; machine: string; factor: number }> = [];
     let maxFactor = -1;
     let dominantState = stateNames[0] || "delta_1";
     let dominantMachine = stateMachines[0] || "Bus1";
 
+    const rightEig = computeModalEigenvector(A_red, numStates, p.re, p.im, false);
+    const leftEig = computeModalEigenvector(A_red, numStates, p.re, p.im, true);
+
     for (let k = 0; k < numStates; k++) {
-      // Diagnostic diagonal participation proxy: p_k = |A_kk - lambda|^-1
-      const diagDist = Math.hypot(A_red[k * numStates + k]! - p.re, p.im);
-      const rawFactor = diagDist > 1e-6 ? 1.0 / diagDist : 10.0;
+      const vMag = Math.hypot(rightEig.re[k]!, rightEig.im[k]!);
+      const wMag = Math.hypot(leftEig.re[k]!, leftEig.im[k]!);
+      const rawFactor = Number.isFinite(vMag * wMag) ? vMag * wMag : 0;
       participations.push({
         state: stateNames[k]!,
         machine: stateMachines[k]!,
@@ -630,10 +633,10 @@ export function analyzeSmallSignalStability(psseCase: PsseCase, options: SmallSi
       });
     }
 
-    // Normalize participation factors
+    // Normalize participation factors: p_ki = |v_ki * w_ki| / sum_j |v_ji * w_ji|
     const sumFactors = participations.reduce((sum, item) => sum + item.factor, 0);
     for (const item of participations) {
-      item.factor = sumFactors > 0 ? item.factor / sumFactors : 0;
+      item.factor = sumFactors > 1e-15 ? item.factor / sumFactors : 1.0 / Math.max(1, numStates);
       if (item.factor > maxFactor) {
         maxFactor = item.factor;
         dominantState = item.state;
@@ -681,6 +684,149 @@ export function analyzeSmallSignalStability(psseCase: PsseCase, options: SmallSi
 
   result.reportText = formatModalAnalysisReport(result, caseTitle);
   return result;
+}
+
+/**
+ * Computes a right (`transpose = false`) or left (`transpose = true`) eigenvector of real `n x n`
+ * matrix `A` for eigenvalue `lambda = lambdaRe + j * lambdaIm` via complex shifted inverse iteration.
+ */
+function computeModalEigenvector(
+  A: Float64Array,
+  n: number,
+  lambdaRe: number,
+  lambdaIm: number,
+  transpose: boolean,
+): { re: Float64Array; im: Float64Array } {
+  const luRe = new Float64Array(n * n);
+  const luIm = new Float64Array(n * n);
+  const magLambda = Math.hypot(lambdaRe, lambdaIm);
+  const shiftRe = lambdaRe + 1e-6 * Math.max(1.0, magLambda);
+  const shiftIm = lambdaIm;
+
+  for (let i = 0; i < n; i++) {
+    for (let j = 0; j < n; j++) {
+      luRe[i * n + j] = transpose ? A[j * n + i]! : A[i * n + j]!;
+    }
+    luRe[i * n + i] = luRe[i * n + i]! - shiftRe;
+    luIm[i * n + i] = -shiftIm;
+  }
+
+  const piv = new Int32Array(n);
+  for (let i = 0; i < n; i++) piv[i] = i;
+
+  for (let k = 0; k < n; k++) {
+    let pRow = k;
+    let pMag = Math.hypot(luRe[k * n + k]!, luIm[k * n + k]!);
+    for (let i = k + 1; i < n; i++) {
+      const m = Math.hypot(luRe[i * n + k]!, luIm[i * n + k]!);
+      if (m > pMag) {
+        pMag = m;
+        pRow = i;
+      }
+    }
+    if (pRow !== k) {
+      for (let j = 0; j < n; j++) {
+        const tRe = luRe[k * n + j]!;
+        const tIm = luIm[k * n + j]!;
+        luRe[k * n + j] = luRe[pRow * n + j]!;
+        luIm[k * n + j] = luIm[pRow * n + j]!;
+        luRe[pRow * n + j] = tRe;
+        luIm[pRow * n + j] = tIm;
+      }
+      const tp = piv[k]!;
+      piv[k] = piv[pRow]!;
+      piv[pRow] = tp;
+    }
+
+    let diagRe = luRe[k * n + k]!;
+    let diagIm = luIm[k * n + k]!;
+    let diagMag2 = diagRe * diagRe + diagIm * diagIm;
+    if (diagMag2 < 1e-26) {
+      diagRe += 1e-12;
+      luRe[k * n + k] = diagRe;
+      diagMag2 = diagRe * diagRe + diagIm * diagIm;
+    }
+
+    for (let i = k + 1; i < n; i++) {
+      const aRe = luRe[i * n + k]!;
+      const aIm = luIm[i * n + k]!;
+      const fRe = (aRe * diagRe + aIm * diagIm) / diagMag2;
+      const fIm = (aIm * diagRe - aRe * diagIm) / diagMag2;
+      luRe[i * n + k] = fRe;
+      luIm[i * n + k] = fIm;
+      for (let j = k + 1; j < n; j++) {
+        const uRe = luRe[k * n + j]!;
+        const uIm = luIm[k * n + j]!;
+        luRe[i * n + j] = luRe[i * n + j]! - (fRe * uRe - fIm * uIm);
+        luIm[i * n + j] = luIm[i * n + j]! - (fRe * uIm + fIm * uRe);
+      }
+    }
+  }
+
+  const vRe = new Float64Array(n);
+  const vIm = new Float64Array(n);
+  let initNormSq = 0;
+  for (let k = 0; k < n; k++) {
+    vRe[k] = Math.sin((k + 1) * 1.618033988749895);
+    vIm[k] = Math.cos((k + 1) * 0.618033988749895) * 0.25;
+    initNormSq += vRe[k]! * vRe[k]! + vIm[k]! * vIm[k]!;
+  }
+  const initNorm = Math.sqrt(initNormSq) || 1.0;
+  for (let k = 0; k < n; k++) {
+    vRe[k] = vRe[k]! / initNorm;
+    vIm[k] = vIm[k]! / initNorm;
+  }
+
+  const yRe = new Float64Array(n);
+  const yIm = new Float64Array(n);
+
+  for (let iter = 0; iter < 6; iter++) {
+    for (let i = 0; i < n; i++) {
+      const pi = piv[i]!;
+      yRe[i] = vRe[pi]!;
+      yIm[i] = vIm[pi]!;
+    }
+    for (let i = 0; i < n; i++) {
+      let sRe = yRe[i]!;
+      let sIm = yIm[i]!;
+      for (let j = 0; j < i; j++) {
+        const lRe = luRe[i * n + j]!;
+        const lIm = luIm[i * n + j]!;
+        sRe -= lRe * yRe[j]! - lIm * yIm[j]!;
+        sIm -= lRe * yIm[j]! + lIm * yRe[j]!;
+      }
+      yRe[i] = sRe;
+      yIm[i] = sIm;
+    }
+    for (let i = n - 1; i >= 0; i--) {
+      let sRe = yRe[i]!;
+      let sIm = yIm[i]!;
+      for (let j = i + 1; j < n; j++) {
+        const uRe = luRe[i * n + j]!;
+        const uIm = luIm[i * n + j]!;
+        sRe -= uRe * yRe[j]! - uIm * yIm[j]!;
+        sIm -= uRe * yIm[j]! + uIm * yRe[j]!;
+      }
+      const dRe = luRe[i * n + i]!;
+      const dIm = luIm[i * n + i]!;
+      const dMag2 = dRe * dRe + dIm * dIm;
+      yRe[i] = (sRe * dRe + sIm * dIm) / dMag2;
+      yIm[i] = (sIm * dRe - sRe * dIm) / dMag2;
+    }
+
+    let normSq = 0;
+    for (let k = 0; k < n; k++) {
+      normSq += yRe[k]! * yRe[k]! + yIm[k]! * yIm[k]!;
+    }
+    const norm = Math.sqrt(normSq);
+    if (!Number.isFinite(norm) || norm <= 1e-15) break;
+    for (let k = 0; k < n; k++) {
+      vRe[k] = yRe[k]! / norm;
+      vIm[k] = yIm[k]! / norm;
+    }
+  }
+
+  return { re: vRe, im: vIm };
 }
 
 /**

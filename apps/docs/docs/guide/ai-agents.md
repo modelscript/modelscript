@@ -1,13 +1,13 @@
 ---
 title: AI Agents & MCP Workflows
-description: Connect Claude Code, Cursor, Windsurf, and custom LLM agents to ModelScript's 121 deterministic compiler, simulation, CAD, TGG, grid/water/telecom, ALM, and formal verification MCP tools.
+description: "Connect Claude Code, Cursor, Windsurf, and custom LLM agents to ModelScript's {{metrics.mcpTools}} deterministic compiler, simulation, CAD, TGG, grid/water/telecom, ALM, and formal verification MCP tools."
 ---
 
 # AI Agents & MCP Workflows
 
 Large language models excel at generating structure and exploring design spaces, but when asked to write differential equations, power-grid topologies, or safety-critical requirements in free text, they frequently hallucinate mismatched units, structurally singular DAEs, or violated physical conservation laws.
 
-ModelScript closes this loop through **`@modelscript/mcp`** — a deterministic **Model Context Protocol (MCP)** server exposing **121 static polyglot compilation, simulation, CAD, ECAD, TGG, ALM, MagicDraw, power grid, municipal water, telecom, UQ, and formal verification tools** (plus declarative language extensions via `PolyglotMcpHost`). Instead of guessing physics, an AI agent iteratively compiles, simulates, verifies, and calibrates models against mathematical solvers until every requirement proof passes.
+ModelScript closes this loop through **`@modelscript/mcp`** — a deterministic **Model Context Protocol (MCP)** server exposing **{{metrics.mcpTools}} static polyglot compilation, simulation, CAD, ECAD, TGG, ALM, MagicDraw, power grid, municipal water, telecom, UQ, and formal verification tools** (plus declarative language extensions via `PolyglotMcpHost`). Instead of guessing physics, an AI agent iteratively compiles, simulates, verifies, and calibrates models against mathematical solvers until every requirement proof passes.
 
 ---
 
@@ -37,7 +37,7 @@ Or add it directly from your terminal via the VS Code CLI:
 code --add-mcp '{"name":"modelscript","command":"npx","args":["-y","@modelscript/mcp"]}'
 ```
 
-Installing the official **ModelScript VS Code Extension** (`ext install modelscript.modelscript`) also registers all 121 tools natively into `vscode.lm.registerTool`, unlocking the **`@modelscript`** GitHub Copilot Chat participant (`/explain`, `/fix`, `/simulate`, `/verify`, `/optimize`, `/diagram`) and the dedicated **ModelScript AI** sidebar panel.
+Installing the official **ModelScript VS Code Extension** (`ext install modelscript.modelscript`) also registers all {{metrics.mcpTools}} tools natively into `vscode.lm.registerTool`, unlocking the **`@modelscript`** GitHub Copilot Chat participant (`/explain`, `/fix`, `/simulate`, `/verify`, `/optimize`, `/diagram`) and the dedicated **ModelScript AI** sidebar panel.
 
 ### Claude Code (`stdio`)
 
@@ -93,12 +93,12 @@ When prompting an LLM outside of MCP (or seeding system prompts for custom agent
 ```mermaid
 sequenceDiagram
     participant Agent as AI Agent (Claude / Cursor)
-    participant MCP as @modelscript/mcp (121 Tools)
+    participant MCP as @modelscript/mcp ({{metrics.mcpTools}} Tools)
     participant Core as WASM GLR + Salsa + DAE Arena
     participant Verify as 13 Theory Oracles & Solvers
 
     Agent->>MCP: 1. modelica_lint / sysml2_verify_formal
-    MCP->>Core: Parse CST & evaluate 1,408+ static lint rules
+    MCP->>Core: Parse CST & evaluate {{metrics.lintRules}} static lint rules
     Core-->>Agent: Structured diagnostics (line, col, rule, fix)
     Agent->>MCP: 2. modelscript_closed_loop_synthesize
     MCP->>Verify: Flatten DAE -> Integrate -> Check STL robustness
@@ -113,7 +113,7 @@ sequenceDiagram
 
 Rather than writing a Modelica controller in one shot and hoping it stabilizes the plant, instruct the agent to call **`modelscript_closed_loop_synthesize`**. This single tool orchestrates a five-stage compiler/solver loop:
 
-1. **GLR Parse & Semantic Lint** (`modelica_lint` across 316 Modelica rules)
+1. **GLR Parse & Semantic Lint** (`modelica_lint` across {{metrics.modelicaLintRules}} Modelica rules)
 2. **Arena DAE Flattening & Pantelides Index Reduction** (`modelica_flatten`)
 3. **Time-Domain Integration** (`modelica_simulate` via SUNDIALS CVODE/IDA or Radau IIA)
 4. **Signal Temporal Logic (STL) & Formal Verification** (`sysml2_verify_formal` and integrated STL robustness checks)
@@ -224,5 +224,5 @@ Use these prompt templates with Claude Code or Cursor when working in a ModelScr
 
 ## Next Steps
 
-- **[MCP Server & IDE Workbench Reference](../reference/mcp-and-ide.md)** — Full schema reference for all 121 static MCP tools, IDE copilot tiers, and autonomous social bots.
+- **[MCP Server & IDE Workbench Reference](../reference/mcp-and-ide.md)** — Full schema reference for all {{metrics.mcpTools}} static MCP tools, IDE copilot tiers, and autonomous social bots.
 - **[CI/CD & GitHub Actions](./ci-cd.md)** — Automate headless linting, SARIF verification, visual PR diffs, and DHF compliance dossiers on every commit.

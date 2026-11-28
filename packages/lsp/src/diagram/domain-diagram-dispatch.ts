@@ -53,6 +53,22 @@ const DOMAIN_BUILDERS: Record<string, (text: string, params: DiagramGetDataParam
     const { parseUrdf, buildUrdfDiagram } = await import("@modelscript/urdf");
     return buildUrdfDiagram(parseUrdf(text));
   },
+  gdsii: async (text) => {
+    const { buildGdsiiDiagramData } = await import("@modelscript/gdsii/diagram");
+    return buildGdsiiDiagramData(text);
+  },
+  verilog: async (text, params) => {
+    const { buildEdaDiagramData } = await import("@modelscript/eda/diagrams");
+    return buildEdaDiagramData(text, "verilog", params.diagramType);
+  },
+  vhdl: async (text, params) => {
+    const { buildEdaDiagramData } = await import("@modelscript/eda/diagrams");
+    return buildEdaDiagramData(text, "vhdl", params.diagramType);
+  },
+  edif: async (text, params) => {
+    const { buildEdaDiagramData } = await import("@modelscript/eda/diagrams");
+    return buildEdaDiagramData(text, "edif", params.diagramType);
+  },
   aspen: async (text) => {
     const { parseAspen } = await import("@modelscript/aspen");
     const { buildAspenDiagram } = await import("@modelscript/diagram/aspen-diagram-builder");
@@ -71,10 +87,8 @@ const DOMAIN_BUILDERS: Record<string, (text: string, params: DiagramGetDataParam
   jsbsim: async (text) => {
     const { parseJsbsim } = await import("@modelscript/jsbsim");
     const { buildJsbsimDiagram } = await import("@modelscript/diagram/jsbsim-diagram-builder");
-    const parsed: unknown = parseJsbsim(text);
-    const doc =
-      parsed && typeof parsed === "object" ? (parsed as { fdm?: Parameters<typeof buildJsbsimDiagram>[0] }) : {};
-    return buildJsbsimDiagram((doc.fdm ?? parsed) as Parameters<typeof buildJsbsimDiagram>[0]);
+    const parsed = parseJsbsim(text);
+    return buildJsbsimDiagram(parsed.model as Parameters<typeof buildJsbsimDiagram>[0]);
   },
   lps: async (text) => {
     const { parseLps } = await import("@modelscript/lps");
@@ -219,7 +233,7 @@ const DOMAIN_BUILDERS: Record<string, (text: string, params: DiagramGetDataParam
 export function createDiagramDispatch(backends: DiagramDispatchDeps) {
   const custom = backends.customBackends ?? new Map<string | RegExp, DiagramBackend>();
 
-  function getBackend(uri: string): DiagramBackend {
+  function getBackend(uri: string, documentText?: string): DiagramBackend {
     for (const [matcher, backend] of custom.entries()) {
       if (typeof matcher === "string" && uri.endsWith(matcher)) return backend;
       if (matcher instanceof RegExp && matcher.test(uri)) return backend;
@@ -230,11 +244,21 @@ export function createDiagramDispatch(backends: DiagramDispatchDeps) {
     if (uri.endsWith(".pscx") || uri.endsWith(".pslx") || uri.endsWith(".pswx") || uri.endsWith(".psmx")) {
       return createPscadDiagramBackend(backends);
     }
-    const plugin = globalLanguageRegistry.getPluginForUri(uri);
+    const resolvedText =
+      documentText ??
+      (backends.generic as BackendWithDepsLike | undefined)?.deps?.getDocumentText?.(uri) ??
+      (backends.modelica as BackendWithDepsLike | undefined)?.deps?.getDocumentText?.(uri);
+    const plugin = globalLanguageRegistry.getPluginForUri(uri, resolvedText);
     if (plugin?.diagramBackend) {
       return plugin.diagramBackend as DiagramBackend;
     }
-    if (uri.endsWith(".sysml") && backends.sysml2) return backends.sysml2;
+    const lowerUri = uri.toLowerCase();
+    if (
+      (lowerUri.endsWith(".sysml") || lowerUri.endsWith(".sysml2") || lowerUri.endsWith(".kerml")) &&
+      backends.sysml2
+    ) {
+      return backends.sysml2;
+    }
     if (uri.endsWith(".mo") && backends.modelica) return backends.modelica;
     if (
       backends.owl2 &&
@@ -293,7 +317,11 @@ export function createDiagramDispatch(backends: DiagramDispatchDeps) {
       metadata?: Record<string, unknown> | undefined;
     }
 
-    const formatKinematicDiagramData = async (rawDiagram: unknown, targetUri: string): Promise<DiagramData> => {
+    const formatKinematicDiagramData = async (
+      rawDiagram: unknown,
+      targetUri: string,
+      sidecarContent?: string,
+    ): Promise<DiagramData> => {
       const raw = (rawDiagram && typeof rawDiagram === "object" ? rawDiagram : {}) as RawDiagramPayloadLike;
       const cells: RawDiagramCellLike[] = Array.isArray(raw.cells) ? raw.cells : [];
       const nodes: RawDiagramCellLike[] = Array.isArray(raw.nodes)
@@ -306,7 +334,27 @@ export function createDiagramDispatch(backends: DiagramDispatchDeps) {
       // Merge any persisted sidecar layout positions so drag/move edits persist
       try {
         const storage = (backends.generic as BackendWithDepsLike | undefined)?.getLayoutStorage?.(targetUri);
-        const layout = storage ? await storage.loadLayout(targetUri) : null;
+        let layout: {
+          elements?: Record<string, { x: number; y: number; width?: number | undefined; height?: number | undefined }>;
+        } | null = null;
+        if (typeof sidecarContent === "string" && sidecarContent.trim().length > 0) {
+          try {
+            const parsed = JSON.parse(sidecarContent) as {
+              elements?: Record<
+                string,
+                { x: number; y: number; width?: number | undefined; height?: number | undefined }
+              >;
+            } | null;
+            if (parsed && typeof parsed === "object") {
+              layout = parsed;
+            }
+          } catch {
+            // ignore invalid sidecar JSON
+          }
+        }
+        if (!layout && storage) {
+          layout = await storage.loadLayout(targetUri);
+        }
         if (layout?.elements) {
           for (const node of nodes) {
             const nodeName = node.name || node.label || node.id;
@@ -350,11 +398,11 @@ export function createDiagramDispatch(backends: DiagramDispatchDeps) {
     ): DiagramBackend => ({
       async getData(params: DiagramGetDataParams): Promise<DiagramData | null> {
         try {
-          const text = await readKinematicSource(params.uri);
+          const text = params.documentText ?? (await readKinematicSource(params.uri));
           if (!text) return null;
           const rawDiagram = await buildFn(text, params);
           if (rawDiagram) {
-            const formatted = await formatKinematicDiagramData(rawDiagram, params.uri);
+            const formatted = await formatKinematicDiagramData(rawDiagram, params.uri, params.sidecarContent);
             if (formatted.nodes && formatted.nodes.length > 0) {
               return formatted;
             }
@@ -411,6 +459,7 @@ export function createDiagramDispatch(backends: DiagramDispatchDeps) {
           return {
             seq: params.seq,
             edits: genericRes?.edits ?? [],
+            sidecarUri: genericRes?.sidecarUri,
             sidecarContent: genericRes?.sidecarContent,
             renderHint: genericRes?.renderHint ?? "none",
           };
@@ -448,7 +497,7 @@ export function createDiagramDispatch(backends: DiagramDispatchDeps) {
     },
 
     async getData(params: DiagramGetDataParams): Promise<DiagramData | null> {
-      return await getBackend(params.uri).getData(params);
+      return await getBackend(params.uri, params.documentText).getData(params);
     },
 
     async getComponentProperties(params: DiagramGetComponentPropertiesParams): Promise<ComponentPropertyData | null> {
@@ -520,7 +569,15 @@ export function createDiagramDispatch(backends: DiagramDispatchDeps) {
         if (plugin?.customHandlers?.buildDiagram || DOMAIN_BUILDERS[pluginId]) return true;
       }
       if (uri.endsWith(".mo") || pluginId === "modelica") return true;
-      if (uri.endsWith(".sysml") || pluginId === "sysml2") return true;
+      const lowerUri = uri.toLowerCase();
+      if (
+        lowerUri.endsWith(".sysml") ||
+        lowerUri.endsWith(".sysml2") ||
+        lowerUri.endsWith(".kerml") ||
+        pluginId === "sysml2"
+      ) {
+        return true;
+      }
       if (uri.endsWith(".owl") || uri.endsWith(".ofn") || uri.endsWith(".owx") || pluginId === "owl2") {
         return true;
       }

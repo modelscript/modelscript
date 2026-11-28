@@ -459,8 +459,8 @@ export class HostBridgeService implements vscode.Disposable {
         : null;
 
     const contentSummary = isMultiFile
-      ? `Sharing multi-file workspace **${baseTitle}** (${allFileKeys.length} files, primary \`${primaryFile}\`) from Ansatz Studio:`
-      : `Sharing model \`${primaryFile}\` from Ansatz Studio workbench:\n\n\`\`\`${meta.langTag}\n${snippet}\n\`\`\``;
+      ? `Sharing multi-file workspace **${baseTitle}** (${allFileKeys.length} files, primary \`${primaryFile}\`) from ModelScript Studio:`
+      : `Sharing model \`${primaryFile}\` from ModelScript Studio workbench:\n\n\`\`\`${meta.langTag}\n${snippet}\n\`\`\``;
 
     return {
       title: baseTitle,
@@ -572,7 +572,8 @@ export class HostBridgeService implements vscode.Disposable {
 
     const payload: WorkspaceSnapshotPayload = {
       title: options.title || snapshot.title,
-      content: options.summaryMarkdown || `Published 3D simulation result \`${cleanFileName}\` from Ansatz Studio.`,
+      content:
+        options.summaryMarkdown || `Published 3D simulation result \`${cleanFileName}\` from ModelScript Studio.`,
       codeSnippet: options.vtuXml,
       viewType: "simulation-result",
       isMultiFile: Object.keys(files).length > 1,

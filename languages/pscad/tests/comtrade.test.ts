@@ -213,8 +213,8 @@ for (let k = 0; k < n3; k++) {
   const t = k * dt;
   t3[k] = t;
   const inFault = t >= 0.02 && t <= 0.04;
-  // Pre-fault: 230 kV balanced; During fault (20..40ms): 0.50 pu voltage sag
-  const vMag = inFault ? 115e3 : 230e3;
+  // Pre-fault: 230 kV L-L RMS (phase-to-ground peak = 230e3 * sqrt(2/3)); During fault: 0.50 pu sag
+  const vMag = ((inFault ? 115e3 : 230e3) * Math.SQRT2) / Math.sqrt(3);
   va[k] = vMag * Math.sin(omega0 * t);
   vb[k] = vMag * Math.sin(omega0 * t - (2 * Math.PI) / 3);
   vc[k] = vMag * Math.sin(omega0 * t + (2 * Math.PI) / 3);
@@ -234,7 +234,10 @@ const idxMidFault = 1900;
 console.log(
   `   Mid-Fault Sequence Phasors (t=38ms) -> V1: ${(seqPhasors.v1[idxMidFault]! / 1e3).toFixed(1)} kV, I1d: ${seqPhasors.i1d[idxMidFault]!.toFixed(1)} A, I1q: ${seqPhasors.i1q[idxMidFault]!.toFixed(1)} A`,
 );
-assert.ok(Math.abs(seqPhasors.v1[idxMidFault]! - 115e3) < 1000, "Positive-sequence V1 during sag must be ~115 kV");
+assert.ok(
+  Math.abs(seqPhasors.v1[idxMidFault]! - (115e3 * Math.SQRT2) / Math.sqrt(3)) < 1000,
+  "Positive-sequence V1 during sag must be ~115 kV L-L RMS peak-phase",
+);
 assert.ok(Math.abs(seqPhasors.i1d[idxMidFault]! - 800) < 25, "Positive-sequence active current I1d must be ~800 A");
 assert.ok(Math.abs(seqPhasors.i1q[idxMidFault]! - 1200) < 25, "Positive-sequence reactive current I1q must be ~1200 A");
 

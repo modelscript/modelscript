@@ -130,7 +130,7 @@ const DEFAULT_LANGUAGE_FLAGS: FeatureFlags = Object.fromEntries(
 
 export const DEFAULT_FRONTEND_FLAGS: FeatureFlags = {
   modelica_simulation: true,
-  ansatz_editor: true,
+  modelscript_editor: true,
   package_browser: true,
   git_repositories: false,
   repositories: false,
@@ -164,7 +164,18 @@ export const DEFAULT_FRONTEND_FLAGS: FeatureFlags = {
   mcp_gateway_sse: false,
   composer_ai_polish: false,
   ai_polish: false,
-  ansatz_ai: true,
+  ansatz_ai: false,
+  ml_arena: false,
+  ai_studio: false,
+  rlhf_arena: false,
+  vr_rotunda: false,
+  vr: false,
+  webxr_vr: false,
+  inspector_calibration: false,
+  inspector_rtm_contracts: false,
+  inspector_opt_uq: false,
+  inspector_repl: false,
+  inspector_modelica_diagram: false,
   feeds_page: false,
   rss_feeds: false,
   spaces_hub: false,
@@ -179,21 +190,38 @@ export const DEFAULT_FRONTEND_FLAGS: FeatureFlags = {
 
 const FLAGS_CACHE_KEY = "modelscript:cached-feature-flags-v2";
 
+function isEnableAllFlagsEnvActive(): boolean {
+  try {
+    const metaEnv = (import.meta as unknown as { env?: Record<string, string | undefined> }).env;
+    const val = metaEnv?.["VITE_ENABLE_ALL_FEATURE_FLAGS"]?.toLowerCase().trim();
+    return val === "true" || val === "1";
+  } catch {
+    return false;
+  }
+}
+
+function getEffectiveDefaultFlags(): FeatureFlags {
+  if (!isEnableAllFlagsEnvActive()) return DEFAULT_FRONTEND_FLAGS;
+  return Object.fromEntries(Object.keys(DEFAULT_FRONTEND_FLAGS).map((k) => [k, true]));
+}
+
 function readCachedFlags(): FeatureFlags {
-  if (typeof window === "undefined" || !window.localStorage) return DEFAULT_FRONTEND_FLAGS;
+  const defaults = getEffectiveDefaultFlags();
+  if (typeof window === "undefined" || !window.localStorage) return defaults;
+  if (isEnableAllFlagsEnvActive()) return defaults;
   try {
     localStorage.removeItem("modelscript:cached-feature-flags");
     const raw = localStorage.getItem(FLAGS_CACHE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw);
       if (parsed && typeof parsed === "object") {
-        return { ...DEFAULT_FRONTEND_FLAGS, ...parsed };
+        return { ...defaults, ...parsed };
       }
     }
   } catch {
     // Ignore storage parse error
   }
-  return DEFAULT_FRONTEND_FLAGS;
+  return defaults;
 }
 
 function readStorageOverrides(): Record<string, boolean> {
@@ -369,6 +397,22 @@ export function FeatureFlagProvider({ children }: { children: React.ReactNode })
         if ("ai_bots" in overrides) return overrides["ai_bots"]!;
         if ("bots" in overrides) return overrides["bots"]!;
       }
+      if (key === "vr_rotunda" || key === "vr" || key === "webxr_vr") {
+        if ("vr_rotunda" in overrides) return overrides["vr_rotunda"]!;
+        if ("vr" in overrides) return overrides["vr"]!;
+        if ("webxr_vr" in overrides) return overrides["webxr_vr"]!;
+      }
+      if (key === "ml_arena" || key === "ai_studio" || key === "rlhf_arena") {
+        if ("ml_arena" in overrides) return overrides["ml_arena"]!;
+        if ("ai_studio" in overrides) return overrides["ai_studio"]!;
+        if ("rlhf_arena" in overrides) return overrides["rlhf_arena"]!;
+      }
+      if (key === "composer_ai_polish" && "ai_polish" in overrides) {
+        return overrides["ai_polish"]!;
+      }
+      if (key === "ai_polish" && "composer_ai_polish" in overrides) {
+        return overrides["composer_ai_polish"]!;
+      }
 
       // 3. Fall back to evaluated flags or default
       if (key === "repositories" && flags["repositories"] === undefined && flags["git_repositories"] !== undefined) {
@@ -449,6 +493,29 @@ export function FeatureFlagProvider({ children }: { children: React.ReactNode })
         if (flags["bot_accounts"] !== undefined) return flags["bot_accounts"]!;
         if (flags["ai_bots"] !== undefined) return flags["ai_bots"]!;
         if (flags["bots"] !== undefined) return flags["bots"]!;
+      }
+      if (key === "vr_rotunda" || key === "vr" || key === "webxr_vr") {
+        if (flags["vr_rotunda"] !== undefined) return flags["vr_rotunda"]!;
+        if (flags["vr"] !== undefined) return flags["vr"]!;
+        if (flags["webxr_vr"] !== undefined) return flags["webxr_vr"]!;
+      }
+      if (key === "ml_arena" || key === "ai_studio" || key === "rlhf_arena") {
+        if (flags["ml_arena"] !== undefined) return flags["ml_arena"]!;
+        if (flags["ai_studio"] !== undefined) return flags["ai_studio"]!;
+        if (flags["rlhf_arena"] !== undefined) return flags["rlhf_arena"]!;
+      }
+      if (
+        key === "composer_ai_polish" &&
+        flags["composer_ai_polish"] === undefined &&
+        flags["ai_polish"] !== undefined
+      ) {
+        return flags["ai_polish"]!;
+      }
+      if (key === "ai_polish" && flags["ai_polish"] === undefined && flags["composer_ai_polish"] !== undefined) {
+        return flags["composer_ai_polish"]!;
+      }
+      if (isEnableAllFlagsEnvActive() && flags[key] === undefined) {
+        return true;
       }
       return flags[key] ?? DEFAULT_FRONTEND_FLAGS[key] ?? false;
     },

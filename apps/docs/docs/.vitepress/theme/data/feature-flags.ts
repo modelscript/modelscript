@@ -4,6 +4,8 @@ declare const __FEATURE_FLAG_HOME_WORKFLOW_PAIRS__: boolean;
 declare const __FEATURE_FLAG_HOME_SEMANTIC_COORDINATOR__: boolean;
 declare const __FEATURE_FLAG_HOME_AI_AGENT__: boolean;
 declare const __FEATURE_FLAG_HOME_POLYGLOT_SANDBOX__: boolean;
+declare const __FEATURE_FLAG_HOME_TURBINE_SHOWCASE__: boolean;
+declare const __FEATURE_FLAG_PRICING__: boolean;
 
 function readEnvFlag(...keys: string[]): boolean | undefined {
   if (typeof process !== "undefined" && process.env) {
@@ -70,4 +72,22 @@ export const isHomePolyglotSandboxEnabled: boolean = resolveDefinedFlag(
   true,
   "FEATURE_FLAG_HOME_POLYGLOT_SANDBOX",
   "VITE_FEATURE_FLAG_HOME_POLYGLOT_SANDBOX",
+);
+
+export const isHomeTurbineShowcaseEnabled: boolean = resolveDefinedFlag(
+  typeof __FEATURE_FLAG_HOME_TURBINE_SHOWCASE__ !== "undefined"
+    ? __FEATURE_FLAG_HOME_TURBINE_SHOWCASE__
+    : undefined,
+  false,
+  "FEATURE_FLAG_HOME_TURBINE_SHOWCASE",
+  "VITE_FEATURE_FLAG_HOME_TURBINE_SHOWCASE",
+  "FEATURE_FLAG_HOME_SHOWCASE",
+  "VITE_FEATURE_FLAG_HOME_SHOWCASE",
+);
+
+export const isPricingEnabled: boolean = resolveDefinedFlag(
+  typeof __FEATURE_FLAG_PRICING__ !== "undefined" ? __FEATURE_FLAG_PRICING__ : undefined,
+  false,
+  "FEATURE_FLAG_PRICING",
+  "VITE_FEATURE_FLAG_PRICING",
 );

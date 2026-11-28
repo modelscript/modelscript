@@ -5,6 +5,7 @@ import type { DAEBuilder, UnifiedWorkspace } from "@modelscript/runtime";
 import { lowerPsseComponentToDae, type PsseComponentLowerOptions } from "./dae/psse-to-dae.js";
 import { DYR_MODEL_SCHEMAS, isLikelyDyrContent, parseDyr, type DyrModelSchema } from "./parser/dyr-parser.js";
 import { parseRaw } from "./parser/raw-parser.js";
+import { parseSeq } from "./parser/seq-parser.js";
 import type { PsseCase, PsseDyrCase, PsseDyrCategory } from "./types.js";
 
 export const PSSE_STANDARD_DYNAMICS_RESOURCE_ID = "library-bundle:/PSSE-Standard-Dynamics@1.0.0";
@@ -992,6 +993,51 @@ export function buildPsseBuiltinSymbols(): DslBuiltinSymbol[] {
  */
 export function indexPsseDocument(ctx: DslIndexFileContext): void {
   const { uri, text } = ctx;
+  if (uri.toLowerCase().endsWith(".seq")) {
+    const seqCase = parseSeq(text);
+    ctx.setParsedModel(seqCase, "seq");
+    ctx.emitSymbol({
+      name: "PsseSequenceData",
+      kind: "Class",
+      ruleName: "psse_seq_case",
+      startOffset: 0,
+      endOffset: text.length,
+      metadata: {
+        classPrefixes: ["model"],
+        generatorCount: seqCase.generators.length,
+        branchCount: seqCase.branches.length,
+        transformerCount: seqCase.transformers.length,
+      },
+      children: [
+        ...seqCase.generators.map((g) => ({
+          name: `SeqGen_${g.i}_${g.id.trim() || "1"}`,
+          kind: "Component" as const,
+          ruleName: "psse_seq_generator",
+          startOffset: g.span?.startOffset ?? 0,
+          endOffset: g.span?.endOffset ?? 0,
+          metadata: { busNumber: g.i, machineId: g.id.trim() || "1", zxpos: g.zxpos, zxneg: g.zxneg, zx0: g.zx0 },
+        })),
+        ...seqCase.branches.map((br) => ({
+          name: `SeqBranch_${br.i}_${br.j}_${br.ckt.trim() || "1"}`,
+          kind: "Component" as const,
+          ruleName: "psse_seq_branch",
+          startOffset: br.span?.startOffset ?? 0,
+          endOffset: br.span?.endOffset ?? 0,
+          metadata: { fromBus: br.i, toBus: br.j, ckt: br.ckt.trim() || "1", r0: br.r0, x0: br.x0, b0: br.b0 },
+        })),
+        ...seqCase.transformers.map((xf) => ({
+          name: `SeqXfmr_${xf.i}_${xf.j}_${xf.ckt.trim() || "1"}`,
+          kind: "Component" as const,
+          ruleName: "psse_seq_transformer",
+          startOffset: xf.span?.startOffset ?? 0,
+          endOffset: xf.span?.endOffset ?? 0,
+          metadata: { fromBus: xf.i, toBus: xf.j, ckt: xf.ckt.trim() || "1", cc: xf.cc },
+        })),
+      ],
+    });
+    return;
+  }
+
   const isDyr = uri.toLowerCase().endsWith(".dyr") || isLikelyDyrContent(text);
 
   if (isDyr) {

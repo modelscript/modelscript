@@ -124,12 +124,12 @@ export const UsgsDemPanel: React.FC<LanguagePanelProps> = ({
                 Export HEC-1
               </PanelButton>
             )}
-            {mode === "artifact" && host.openInAnsatzEditor && code && (
+            {mode === "artifact" && host.openInModelScriptEditor && code && (
               <PanelButton
                 variant="primary"
-                onClick={() => host.openInAnsatzEditor?.(code, dialect || "usgs-dem", title)}
+                onClick={() => host.openInModelScriptEditor?.(code, dialect || "usgs-dem", title)}
               >
-                Open in Ansatz Editor
+                Open in ModelScript Editor
               </PanelButton>
             )}
           </>

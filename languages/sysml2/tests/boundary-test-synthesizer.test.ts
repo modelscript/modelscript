@@ -148,7 +148,8 @@ describe("Formal Boundary-Condition & 100% MC/DC Test Suite Synthesizer (Imandra
     assert.ok(mos.includes("loadModel(Modelica);"));
     assert.ok(mos.includes('loadFile("ThermostatModel.mo");'));
     assert.ok(mos.includes("simulate(ThermostatModel"));
-    assert.ok(mos.includes('"temp"'));
+    assert.ok(mos.includes('simflags="-override=temp='));
+    assert.ok(!mos.includes("parameterValues="));
   });
 
   it("executes synthesized test cases directly against lowered SysML v2 Action DAE", async () => {
@@ -189,5 +190,187 @@ describe("Formal Boundary-Condition & 100% MC/DC Test Suite Synthesizer (Imandra
       assert.strictEqual(r.passed, true);
       assert.ok(r.actualOutcome === 1.0 || r.actualOutcome === 2.0);
     }
+  });
+
+  it("synthesizes true DO-178C MC/DC independence pairs for compound guard (a > 0 && b < 10) || c > 5", () => {
+    const compoundAction = `
+      action def CompoundGuardCtrl {
+        in item a : Real;
+        in item b : Real;
+        in item c : Real;
+        out item y : Real;
+        if ((a > 0 && b < 10) || c > 5) {
+          assign y := 1.0;
+        } else {
+          assign y := 0.0;
+        }
+      }
+    `;
+
+    const suite = BoundaryTestSynthesizer.synthesizeFromSysml(compoundAction, {
+      suiteName: "CompoundMcdcSuite",
+      includeMcdc: true,
+    });
+
+    assert.strictEqual(suite.coverageMetrics.totalAtomicConditions, 3);
+    assert.strictEqual(suite.coverageMetrics.coveredAtomicConditions, 3);
+    assert.strictEqual(suite.coverageMetrics.mcdcPairsCount, 3);
+    assert.strictEqual(suite.coverageMetrics.isFullMcdcCovered, true);
+
+    const mcdcTests = suite.testCases.filter((tc) => tc.category === "mcdc");
+    assert.strictEqual(mcdcTests.length, 6, "3 atomic conditions => 6 paired MC/DC tests");
+
+    const evalAtoms = (inp: Record<string, number>) => [(inp["a"] ?? 0) > 0, (inp["b"] ?? 0) < 10, (inp["c"] ?? 0) > 5];
+    const evalDecision = (inp: Record<string, number>) => {
+      const [c0, c1, c2] = evalAtoms(inp);
+      return (c0! && c1!) || c2!;
+    };
+
+    const pairs = new Map<string, [(typeof mcdcTests)[0], (typeof mcdcTests)[0]]>();
+    for (const t of mcdcTests) {
+      assert.ok(t.independentCondition, "Each MC/DC test must name its independent condition");
+      assert.ok(t.pairedTestId, "Each MC/DC test must link to its pair");
+      const key = [t.id, t.pairedTestId].sort().join("::");
+      if (!pairs.has(key)) {
+        const partner = mcdcTests.find((o) => o.id === t.pairedTestId)!;
+        pairs.set(key, [t, partner]);
+      }
+    }
+    assert.strictEqual(pairs.size, 3);
+
+    for (const [t1, t2] of pairs.values()) {
+      const a1 = evalAtoms(t1.inputs);
+      const a2 = evalAtoms(t2.inputs);
+      let diffCount = 0;
+      for (let i = 0; i < 3; i++) {
+        if (a1[i] !== a2[i]) diffCount++;
+      }
+      assert.strictEqual(diffCount, 1, `Pair (${t1.id}, ${t2.id}) must differ on exactly 1 atomic condition`);
+      assert.notStrictEqual(
+        evalDecision(t1.inputs),
+        evalDecision(t2.inputs),
+        `Pair (${t1.id}, ${t2.id}) must flip the overall decision outcome`,
+      );
+    }
+  });
+
+  it("reports coupled/unachievable conditions honestly with isFullMcdcCovered = false", () => {
+    const coupledModel = `
+      action def CoupledGuardCtrl {
+        in item x : Real;
+        out item y : Real;
+        if (x > 10 && x > 5) {
+          assign y := 1.0;
+        } else {
+          assign y := 0.0;
+        }
+      }
+    `;
+
+    const suite = BoundaryTestSynthesizer.synthesizeFromSysml(coupledModel, {
+      suiteName: "CoupledMcdcSuite",
+      includeMcdc: true,
+    });
+
+    assert.strictEqual(suite.coverageMetrics.totalAtomicConditions, 2);
+    assert.strictEqual(suite.coverageMetrics.coveredAtomicConditions, 1);
+    assert.strictEqual(suite.coverageMetrics.isFullMcdcCovered, false);
+    assert.ok(
+      suite.coverageMetrics.unachievableMcdcConditions && suite.coverageMetrics.unachievableMcdcConditions.length === 1,
+      "Should report the coupled x > 5 condition as unachievable",
+    );
+  });
+
+  it("catches wrong-branch execution for string/branch expectedOutcome and reports failed status in CTRF and JUnit", async () => {
+    // Buggy action has wrong threshold (pressure < 0) so both 'safe' and 'vent' take the else branch
+    const buggyValveSrc = `
+      action def BuggyValve {
+        in item pressure : Real;
+        in item temp : Real;
+        out item mode : Real;
+        if (pressure < 0.0) {
+          assign mode := 1.0;
+        } else {
+          assign mode := 2.0;
+        }
+      }
+    `;
+    const lowered = await SysML2DaeLowerer.lowerAction(buggyValveSrc);
+
+    const branches: RegionBranchInput[] = [
+      {
+        id: "mode_safe",
+        constraints: [
+          { expr: { kind: "var", name: "pressure" }, rel: "<=", rhs: 100 },
+          { expr: { kind: "var", name: "temp" }, rel: "<=", rhs: 75 },
+        ],
+        terminalValue: "safe",
+      },
+      {
+        id: "mode_vent",
+        constraints: [{ expr: { kind: "var", name: "pressure" }, rel: ">=", rhs: 100 }],
+        terminalValue: "vent",
+      },
+    ];
+    const decomp = RegionDecomposer.decomposeBranches(branches, {
+      domainBounds: new Map([
+        ["pressure", [0, 200]],
+        ["temp", [0, 150]],
+      ]),
+    });
+    const suite = BoundaryTestSynthesizer.synthesizeTestSuite(decomp, {
+      suiteName: "BuggyValveBranchSuite",
+    });
+
+    const report = BoundaryTestSynthesizer.runSynthesizedTestsAgainstAction(suite, lowered, "mode");
+    assert.ok(report.failed > 0, "Wrong-branch execution on string expectedOutcome must fail");
+
+    // Also verify explicit "then"/"else" branch expectedOutcome catches inverted branch condition
+    const invertedAction = await SysML2DaeLowerer.lowerAction(`
+      action def InvertedAction {
+        in item x : Real;
+        out item y : Real;
+        if (x > 10.0) {
+          assign y := 1.0;
+        } else {
+          assign y := 2.0;
+        }
+      }
+    `);
+    const branchSuite = BoundaryTestSynthesizer.synthesizeTestSuite(
+      RegionDecomposer.decomposeBranches(
+        [
+          {
+            id: "b_then",
+            constraints: [{ expr: { kind: "var", name: "x" }, rel: "<=", rhs: 10 }],
+            terminalValue: "then",
+          },
+          {
+            id: "b_else",
+            constraints: [{ expr: { kind: "var", name: "x" }, rel: ">=", rhs: 11 }],
+            terminalValue: "else",
+          },
+        ],
+        { domainBounds: new Map([["x", [0, 20]]]) },
+      ),
+      { suiteName: "ExplicitBranchSuite" },
+    );
+    const invReport = BoundaryTestSynthesizer.runSynthesizedTestsAgainstAction(branchSuite, invertedAction, "y");
+    assert.strictEqual(
+      invReport.failed,
+      branchSuite.testCases.length,
+      "All tests take the inverted branch and must fail",
+    );
+
+    const ctrf = JSON.parse(BoundaryTestSynthesizer.exportToCtrfJson(suite, "0.1.0", report));
+    assert.strictEqual(ctrf.report.results.summary.failed, report.failed);
+    assert.ok(
+      ctrf.report.results.tests.some((t: { status: string }) => t.status === "failed"),
+      "CTRF report must contain failed test status",
+    );
+
+    const junit = BoundaryTestSynthesizer.exportToJUnitXml(suite, report);
+    assert.ok(junit.includes(`failures="${report.failed}"`));
+    assert.ok(junit.includes("<failure message="));
   });
 });

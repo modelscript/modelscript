@@ -252,43 +252,22 @@ export interface UdmNumericalHazard {
 export function analyzeUdmNumericalSafety(raw: string): UdmNumericalHazard[] {
   const hazards: UdmNumericalHazard[] = [];
   let state = ReducedProductState.topContinuous(32);
-  const lines = raw.split(/\r?\n/);
+  // Strip block comments while preserving newlines so lineOffset stays accurate
+  const withoutBlockComments = raw.replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\r\n]/g, " "));
+  const lines = withoutBlockComments.split(/\r?\n/);
 
-  for (let idx = 0; idx < lines.length; idx++) {
-    const trimmed = lines[idx]!.trim();
-    if (!trimmed || /^[cC*!]/.test(trimmed)) continue;
-    const upper = trimmed.toUpperCase();
-
-    // Track scalar constant assignments: VAR = <number>
-    const assignMatch = /^([A-Z_][A-Z0-9_]*)\s*=\s*(-?\d+(?:\.\d+)?(?:[ED][+-]?\d+)?)\s*$/.exec(upper);
-    if (assignMatch) {
-      const v = assignMatch[1]!;
-      const num = Number.parseFloat(assignMatch[2]!.replace("D", "E"));
-      if (Number.isFinite(num)) {
-        const nextIntervals = state.intervals.set(v, new NumericalInterval(num, num));
-        state = new ReducedProductState(
-          nextIntervals,
-          state.octagon.clone(),
-          new Map(state.varIndices),
-          state.arraySegments,
-          false,
-          state.tvpi.clone(),
-        ).reduce();
-      }
-      continue;
-    }
-
+  const checkLineHazards = (exprText: string, lineIdx: number): void => {
     // Check division by tracked zero-containing variable or literal 0.0
     const divRe = /\/\s*([A-Z_][A-Z0-9_]*|0(?:\.0+)?(?:[ED][+-]?0+)?)\b/g;
     let dm: RegExpExecArray | null;
-    while ((dm = divRe.exec(upper)) !== null) {
+    while ((dm = divRe.exec(exprText)) !== null) {
       const denom = dm[1]!;
       if (/^0(?:\.0+)?(?:[ED][+-]?0+)?$/.test(denom)) {
-        hazards.push({ kind: "division_by_zero", variable: denom, interval: [0, 0], lineOffset: idx });
+        hazards.push({ kind: "division_by_zero", variable: denom, interval: [0, 0], lineOffset: lineIdx });
       } else {
         const iv = state.intervals.get(denom);
         if (iv && iv.low <= 0 && iv.high >= 0 && Number.isFinite(iv.low) && Number.isFinite(iv.high)) {
-          hazards.push({ kind: "division_by_zero", variable: denom, interval: [iv.low, iv.high], lineOffset: idx });
+          hazards.push({ kind: "division_by_zero", variable: denom, interval: [iv.low, iv.high], lineOffset: lineIdx });
         }
       }
     }
@@ -296,18 +275,69 @@ export function analyzeUdmNumericalSafety(raw: string): UdmNumericalHazard[] {
     // Check SQRT(VAR) or SQRT(-const)
     const sqrtRe = /\bSQRT\s*\(\s*([A-Z_][A-Z0-9_]*|-\d+(?:\.\d+)?)\s*\)/g;
     let sm: RegExpExecArray | null;
-    while ((sm = sqrtRe.exec(upper)) !== null) {
+    while ((sm = sqrtRe.exec(exprText)) !== null) {
       const arg = sm[1]!;
       if (arg.startsWith("-")) {
         const val = Number.parseFloat(arg);
-        hazards.push({ kind: "negative_sqrt", variable: arg, interval: [val, val], lineOffset: idx });
+        hazards.push({ kind: "negative_sqrt", variable: arg, interval: [val, val], lineOffset: lineIdx });
       } else {
         const iv = state.intervals.get(arg);
         if (iv && iv.high < 0) {
-          hazards.push({ kind: "negative_sqrt", variable: arg, interval: [iv.low, iv.high], lineOffset: idx });
+          hazards.push({ kind: "negative_sqrt", variable: arg, interval: [iv.low, iv.high], lineOffset: lineIdx });
         }
       }
     }
+  };
+
+  const rebuildStateWithInterval = (varName: string, ival: NumericalInterval): void => {
+    const nextIntervals = state.intervals.set(varName, ival);
+    const fresh = ReducedProductState.topContinuous(state.octagon.numVars);
+    state = new ReducedProductState(
+      nextIntervals,
+      fresh.octagon,
+      new Map(),
+      state.arraySegments,
+      false,
+      fresh.tvpi,
+    ).reduce();
+  };
+
+  for (let idx = 0; idx < lines.length; idx++) {
+    const rawTrimmed = lines[idx]!.trim();
+    if (!rawTrimmed || /^[cC*!]/.test(rawTrimmed) || rawTrimmed.startsWith("//")) continue;
+    const strippedLine = rawTrimmed
+      .replace(/\/\/.*$/, "")
+      .replace(/!.*$/, "")
+      .trim();
+    if (!strippedLine) continue;
+    const upper = strippedLine.toUpperCase();
+
+    // Skip Fortran DATA initialization statements (slashes are delimiters, not division)
+    if (/^DATA\b/.test(upper)) continue;
+
+    // Track scalar constant assignments: VAR = <number>
+    const assignMatch = /^([A-Z_][A-Z0-9_]*)\s*=\s*(-?\d+(?:\.\d+)?(?:[ED][+-]?\d+)?)\s*$/.exec(upper);
+    if (assignMatch) {
+      const v = assignMatch[1]!;
+      const num = Number.parseFloat(assignMatch[2]!.replace("D", "E"));
+      if (Number.isFinite(num)) {
+        rebuildStateWithInterval(v, new NumericalInterval(num, num));
+      }
+      continue;
+    }
+
+    // Evaluate RHS hazards before invalidating/widening non-literal assignment target
+    const nonLitAssign = /^([A-Z_][A-Z0-9_]*)\s*=([^=].*)$/.exec(upper);
+    if (nonLitAssign) {
+      checkLineHazards(nonLitAssign[2]!, idx);
+      const targetVar = nonLitAssign[1]!;
+      if (state.intervals.get(targetVar)) {
+        rebuildStateWithInterval(targetVar, NumericalInterval.TOP);
+      }
+      continue;
+    }
+
+    checkLineHazards(upper, idx);
   }
 
   return hazards;

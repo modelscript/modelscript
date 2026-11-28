@@ -36,23 +36,23 @@ Native **Unidata NetCDF Classic v1/v2 (CDF1 / CDF2) & CDL (Common Data form Lang
 
 ## Package Structure
 
-| Path                                | Description                                                                       |
-| :---------------------------------- | :-------------------------------------------------------------------------------- |
-| `src/index.ts`                      | Public package exports                                                            |
-| `src/language.ts`                   | `netcdfLanguage` DSL grammar, file extensions, and UI panel registration          |
-| `src/types.ts`                      | Core TypeScript interfaces (`NetcdfDataset`, `NetcdfVariable`, `NetcdfDimension`) |
-| `src/errors.ts`                     | Diagnostic error codes (`NC1001`–`NC5006`)                                        |
-| `src/parser/cdl-parser.ts`          | CDL ASCII parser (`parseCdl`) and serializer (`formatCdl`)                        |
-| `src/parser/binary-codec.ts`        | NetCDF Classic CDF1/CDF2 big-endian binary codec                                  |
-| `src/lints/index.ts`                | `lintNetcdf` structural and CF-1.x validator                                      |
-| `src/solver/field-ops.ts`           | Array slicing, field statistics, RMSE, and 2D bilinear interpolation              |
-| `src/dae/lowering.ts`               | `lowerNetcdfToDae` linear-memory `IDaeBuilder` lowering                           |
-| `src/projections/`                  | Projections to CSV, NASA PLOT3D, and Modelica 3.x                                 |
-| `src/catalog/netcdf-std-schemas.ts` | Cleanroom CF-1.x & NetCDF Classic data type schemas                               |
-| `src/diagram/heatmap-svg.ts`        | Pure SVG 2D heatmap & contour slice visualizer (`renderNetcdfHeatmapSvg`)         |
-| `src/ui/NetcdfPanel.tsx`            | Interactive React viewer/editor panel for VS Code, Ansatz, and Artifacts          |
-| `src/indexing.ts`                   | Declarative `UnifiedWorkspace` symbol indexing                                    |
-| `src/lsp.ts`                        | LSP diagnostics, document symbols, hover, and completions                         |
+| Path                                | Description                                                                          |
+| :---------------------------------- | :----------------------------------------------------------------------------------- |
+| `src/index.ts`                      | Public package exports                                                               |
+| `src/language.ts`                   | `netcdfLanguage` DSL grammar, file extensions, and UI panel registration             |
+| `src/types.ts`                      | Core TypeScript interfaces (`NetcdfDataset`, `NetcdfVariable`, `NetcdfDimension`)    |
+| `src/errors.ts`                     | Diagnostic error codes (`NC1001`–`NC5006`)                                           |
+| `src/parser/cdl-parser.ts`          | CDL ASCII parser (`parseCdl`) and serializer (`formatCdl`)                           |
+| `src/parser/binary-codec.ts`        | NetCDF Classic CDF1/CDF2 big-endian binary codec                                     |
+| `src/lints/index.ts`                | `lintNetcdf` structural and CF-1.x validator                                         |
+| `src/solver/field-ops.ts`           | Array slicing, field statistics, RMSE, and 2D bilinear interpolation                 |
+| `src/dae/lowering.ts`               | `lowerNetcdfToDae` linear-memory `IDaeBuilder` lowering                              |
+| `src/projections/`                  | Projections to CSV, NASA PLOT3D, and Modelica 3.x                                    |
+| `src/catalog/netcdf-std-schemas.ts` | Cleanroom CF-1.x & NetCDF Classic data type schemas                                  |
+| `src/diagram/heatmap-svg.ts`        | Pure SVG 2D heatmap & contour slice visualizer (`renderNetcdfHeatmapSvg`)            |
+| `src/ui/NetcdfPanel.tsx`            | Interactive React viewer/editor panel for VS Code, ModelScript Editor, and Artifacts |
+| `src/indexing.ts`                   | Declarative `UnifiedWorkspace` symbol indexing                                       |
+| `src/lsp.ts`                        | LSP diagnostics, document symbols, hover, and completions                            |
 
 ---
 

@@ -53,8 +53,8 @@ const ELEMENT_TEMPLATES: Record<string, (name: string, indent: string) => string
   // Analysis
   UseCaseDefinition: (name, ind) => `${ind}use case def ${name} {\n${ind}}\n`,
   UseCaseUsage: (name, ind) => `${ind}use case ${name};\n`,
-  AnalysisCaseDefinition: (name, ind) => `${ind}analysis case def ${name} {\n${ind}}\n`,
-  AnalysisCaseUsage: (name, ind) => `${ind}analysis case ${name};\n`,
+  AnalysisCaseDefinition: (name, ind) => `${ind}analysis def ${name} {\n${ind}}\n`,
+  AnalysisCaseUsage: (name, ind) => `${ind}analysis ${name};\n`,
   VerificationCaseDefinition: (name, ind) => `${ind}verification def ${name} {\n${ind}}\n`,
   VerificationCaseUsage: (name, ind) => `${ind}verification ${name};\n`,
   CaseDefinition: (name, ind) => `${ind}case def ${name} {\n${ind}}\n`,
@@ -85,8 +85,8 @@ const ELEMENT_TEMPLATES: Record<string, (name: string, indent: string) => string
   AcceptActionNode: (name, ind) => `${ind}accept ${name};\n`,
   SendActionNode: (name, ind) => `${ind}send ${name};\n`,
 
-  // Actors
-  ActorDefinition: (name, ind) => `${ind}actor def ${name} {\n${ind}}\n`,
+  // Actors (SysML v2 defines actors via part def + actor usage)
+  ActorDefinition: (name, ind) => `${ind}part def ${name} {\n${ind}}\n`,
   ActorUsage: (name, ind) => `${ind}actor ${name};\n`,
 };
 
@@ -99,9 +99,35 @@ export interface DiagramCstNode {
   text?: string | undefined;
   parent?: DiagramCstNode | null | undefined;
   namedChildCount?: number | undefined;
-  namedChild(index: number): DiagramCstNode;
+  namedChild?(index: number): DiagramCstNode;
+  childCount?: number | undefined;
+  child?(index: number): DiagramCstNode | null | undefined;
+  children?: DiagramCstNode[] | undefined;
   startPosition?: { row: number; column: number } | undefined;
   endPosition?: { row: number; column: number } | undefined;
+}
+
+function getCstNodeChildren(node: DiagramCstNode | null | undefined): DiagramCstNode[] {
+  if (!node) return [];
+  if (typeof node.namedChildCount === "number" && typeof node.namedChild === "function" && node.namedChildCount > 0) {
+    const out: DiagramCstNode[] = [];
+    for (let i = 0; i < node.namedChildCount; i++) {
+      out.push(node.namedChild(i));
+    }
+    return out;
+  }
+  if (Array.isArray(node.children)) {
+    return node.children;
+  }
+  if (typeof node.childCount === "number" && typeof node.child === "function") {
+    const out: DiagramCstNode[] = [];
+    for (let i = 0; i < node.childCount; i++) {
+      const ch = node.child(i);
+      if (ch) out.push(ch);
+    }
+    return out;
+  }
+  return [];
 }
 
 export interface DiagramCstTree {
@@ -118,11 +144,12 @@ export function findCstNodeByName(node: DiagramCstNode | null | undefined, name:
     node.type?.endsWith("Def") ||
     node.type?.endsWith("Definition") ||
     node.type?.endsWith("Declaration") ||
-    node.type === "Package";
+    node.type === "Package" ||
+    node.type === "LibraryPackage";
 
+  const children = getCstNodeChildren(node);
   if (isDecl) {
-    for (let i = 0; i < (node.namedChildCount ?? 0); i++) {
-      const child = node.namedChild(i);
+    for (const child of children) {
       if (
         (child.type === "Name" || child.type === "Identifier" || child.type?.includes("Identification")) &&
         child.text === name
@@ -132,8 +159,8 @@ export function findCstNodeByName(node: DiagramCstNode | null | undefined, name:
     }
   }
 
-  for (let i = 0; i < (node.namedChildCount ?? 0); i++) {
-    const found = findCstNodeByName(node.namedChild(i), name);
+  for (const child of children) {
+    const found = findCstNodeByName(child, name);
     if (found) return found;
   }
   return null;
@@ -168,8 +195,7 @@ export function findCstEnclosingBlock(
 
   if (!targetBlockNode) {
     targetBlockNode = root;
-    for (let i = 0; i < (root.namedChildCount ?? 0); i++) {
-      const ch = root.namedChild(i);
+    for (const ch of getCstNodeChildren(root)) {
       if (ch.type === "Package" || ch.type?.includes("Body") || ch.type?.endsWith("Def")) {
         targetBlockNode = ch;
         break;
@@ -208,8 +234,8 @@ export function findCstConnectionNodes(
         matches.push(node);
       }
     }
-    for (let i = 0; i < (node.namedChildCount ?? 0); i++) {
-      walk(node.namedChild(i));
+    for (const child of getCstNodeChildren(node)) {
+      walk(child);
     }
   }
   walk(root);
@@ -230,6 +256,8 @@ export interface SysML2CrossLanguageInsertOptions {
   importPath?: string | undefined;
   /** Optional unindented black-box definition stub inserted alongside the typed usage. */
   stubBlock?: string | undefined;
+  /** Optional enclosing definition/package name (e.g. drilled-down `PartDefinition`) to insert inside. */
+  containerName?: string | undefined;
 }
 
 function normalizeSysmlTypePath(raw: string): string {
@@ -324,16 +352,67 @@ export function computeSysML2ElementInsert(
 
   if (!template && !resolvedType) {
     // Fallback: generic part usage
-    return computeSysML2ElementInsert(docText, "PartUsage", elementName, insertionLine, tree);
+    return computeSysML2ElementInsert(docText, "PartUsage", elementName, insertionLine, tree, options);
   }
 
   // Find the best insertion point
   let targetLine: number;
   let indent: string;
+  let singleLineContainerRange: { startLine: number; endLine: number } | null = null;
 
   if (insertionLine !== undefined && insertionLine >= 0 && insertionLine < lines.length) {
     targetLine = insertionLine;
     indent = getIndentAt(lines, targetLine);
+  } else if (options?.containerName) {
+    const containerNode = tree?.rootNode ? findCstNodeByName(tree.rootNode, options.containerName) : null;
+    const containerStart = containerNode?.startPosition?.row;
+    const containerEnd = containerNode?.endPosition?.row;
+    if (typeof containerStart === "number" && typeof containerEnd === "number" && containerEnd >= containerStart) {
+      const hasOpenBrace = lines.slice(containerStart, containerEnd + 1).some((l) => l.includes("{"));
+      if (hasOpenBrace) {
+        targetLine = containerEnd;
+        indent = getIndentAt(lines, targetLine) + INDENT;
+      } else {
+        singleLineContainerRange = { startLine: containerStart, endLine: containerEnd };
+        targetLine = containerStart;
+        indent = getIndentAt(lines, containerStart) + INDENT;
+      }
+    } else {
+      const containerRange = findElementRange(lines, options.containerName);
+      if (containerRange.startLine !== -1) {
+        const hasOpenBrace = lines
+          .slice(containerRange.startLine, containerRange.endLine + 1)
+          .some((l) => l.includes("{"));
+        if (hasOpenBrace) {
+          targetLine = containerRange.endLine;
+          indent = getIndentAt(lines, targetLine) + INDENT;
+        } else {
+          singleLineContainerRange = containerRange;
+          targetLine = containerRange.startLine;
+          indent = getIndentAt(lines, containerRange.startLine) + INDENT;
+        }
+      } else {
+        const cstBlock = tree ? findCstEnclosingBlock(tree) : null;
+        if (cstBlock) {
+          targetLine = cstBlock.line;
+          indent = getIndentAt(lines, targetLine) + INDENT;
+        } else {
+          targetLine = -1;
+          for (let i = lines.length - 1; i >= 0; i--) {
+            if (lines[i]!.trim() === "}") {
+              targetLine = i;
+              break;
+            }
+          }
+          if (targetLine === -1) {
+            targetLine = lines.length;
+            indent = docText.trim().length === 0 ? "" : INDENT;
+          } else {
+            indent = getIndentAt(lines, targetLine) + INDENT;
+          }
+        }
+      }
+    }
   } else {
     const cstBlock = tree ? findCstEnclosingBlock(tree) : null;
     if (cstBlock) {
@@ -392,6 +471,22 @@ export function computeSysML2ElementInsert(
   const stubText = options?.stubBlock ? indentBlockLines(options.stubBlock, indent) : undefined;
 
   const edits: TextEdit[] = [];
+  if (singleLineContainerRange) {
+    const endLineIdx = singleLineContainerRange.endLine;
+    const endLineStr = lines[endLineIdx] ?? "";
+    const semiCol = endLineStr.lastIndexOf(";");
+    const baseIndent = getIndentAt(lines, singleLineContainerRange.startLine);
+    const chunks = [importStmt, stubText, snippet].filter((c): c is string => Boolean(c));
+    if (semiCol !== -1) {
+      edits.push(
+        TextEdit.replace(
+          Range.create(endLineIdx, semiCol, endLineIdx, semiCol + 1),
+          ` {\n${chunks.join("\n")}\n${baseIndent}}`,
+        ),
+      );
+      return edits;
+    }
+  }
   const openBraceLine = findEnclosingOpenBraceLine(lines, Math.max(0, targetLine - 1));
   const targetLineText = lines[targetLine] ?? "";
   const closingSuffix = targetLine === lines.length && openBraceLine >= 0 ? "}\n" : "";
@@ -609,9 +704,11 @@ export function computeSysML2ConnectionInsert(
   const braceIndent = getIndentAt(lines, targetLine);
   const indent = braceIndent + INDENT;
 
-  // Generate a connection name from source and target
-  const connName = `${source}_to_${target}`;
-  const snippet = `${indent}connection ${connName} : Connect\n${indent}${INDENT}connect ${source} to ${target};\n\n`;
+  // Generate a sanitized connection name from source and target (replace `.` in port paths)
+  const safeSource = source.replace(/\./g, "_");
+  const safeTarget = target.replace(/\./g, "_");
+  const connName = `${safeSource}_to_${safeTarget}`;
+  const snippet = `${indent}connection ${connName} connect ${source} to ${target};\n`;
 
   return [TextEdit.insert({ line: targetLine, character: 0 }, snippet)];
 }
@@ -718,21 +815,58 @@ export function computeSysML2ConnectionDelete(
 
 // ── Update Component Name ──
 
+function isSysmlScopeNodeType(type: string | undefined): boolean {
+  if (!type) return false;
+  return (
+    type === "RootNamespace" ||
+    type === "Package" ||
+    type === "LibraryPackage" ||
+    type.endsWith("Def") ||
+    type.endsWith("Definition")
+  );
+}
+
+function isSysmlDeclNodeType(type: string | undefined): boolean {
+  if (!type) return false;
+  return (
+    type.endsWith("Usage") ||
+    type.endsWith("Def") ||
+    type.endsWith("Definition") ||
+    type.endsWith("Declaration") ||
+    type === "Package" ||
+    type === "LibraryPackage"
+  );
+}
+
+function findDirectDeclaredName(node: DiagramCstNode): string | undefined {
+  for (const ch of getCstNodeChildren(node)) {
+    if (ch.type === "Name" || ch.type === "Identifier" || ch.type?.includes("Identification")) {
+      if (ch.text) return ch.text;
+    }
+  }
+  return undefined;
+}
+
 export function computeSysML2NameEdit(tree: unknown, docText: string, oldName: string, newName: string): TextEdit[] {
+  if (!oldName || !newName || oldName === newName) return [];
   const edits: TextEdit[] = [];
 
-  function findName(node: DiagramCstNode) {
-    if (
-      (node.type === "Name" || node.type === "Identifier" || node.type?.includes("Identification")) &&
-      node.text === oldName
-    ) {
-      if (
-        (node.parent?.type?.includes("Usage") ||
-          node.parent?.type?.includes("Def") ||
-          node.parent?.type?.includes("Declaration")) &&
-        node.startPosition &&
-        node.endPosition
-      ) {
+  const cstTree = tree as DiagramCstTree | null | undefined;
+  const parsedRoot = cstTree?.rootNode ?? (parseSysmlSource(docText) as unknown as DiagramCstNode | null);
+
+  if (parsedRoot) {
+    const declNode = findCstNodeByName(parsedRoot, oldName);
+    if (declNode) {
+      let scopeNode: DiagramCstNode = declNode.parent ?? parsedRoot;
+      while (scopeNode.parent && !isSysmlScopeNodeType(scopeNode.type)) {
+        scopeNode = scopeNode.parent;
+      }
+      if (!isSysmlScopeNodeType(scopeNode.type) && parsedRoot) {
+        scopeNode = parsedRoot;
+      }
+
+      const emitIfPositioned = (node: DiagramCstNode) => {
+        if (!node.startPosition || !node.endPosition) return;
         edits.push(
           TextEdit.replace(
             Range.create(
@@ -744,23 +878,134 @@ export function computeSysML2NameEdit(tree: unknown, docText: string, oldName: s
             newName,
           ),
         );
-      }
-    }
-    for (let i = 0; i < (node.namedChildCount ?? 0); i++) {
-      findName(node.namedChild(i));
-    }
-  }
+      };
 
-  const cstTree = tree as DiagramCstTree | null | undefined;
-  if (cstTree?.rootNode) {
-    findName(cstTree.rootNode);
+      const visitScope = (node: DiagramCstNode, chainIdx: number) => {
+        const children = getCstNodeChildren(node);
+
+        // If entering a nested scope block (not the renamed declaration itself) that shadows `oldName`,
+        // only inspect its header (type/superclass refs) and skip its shadowed inner declarations/body.
+        const isNestedShadowScope =
+          node !== declNode &&
+          node !== scopeNode &&
+          isSysmlScopeNodeType(node.type) &&
+          children.some((c) => isSysmlDeclNodeType(c.type) && findDirectDeclaredName(c) === oldName);
+
+        const isNameNode =
+          node.type === "Name" || node.type === "Identifier" || Boolean(node.type?.includes("Identification"));
+        if (isNameNode && node.text === oldName) {
+          const hasMatchingChildName = children.some(
+            (c) =>
+              (c.type === "Name" || c.type === "Identifier" || Boolean(c.type?.includes("Identification"))) &&
+              c.text === oldName &&
+              Boolean(c.startPosition),
+          );
+          if (!hasMatchingChildName && chainIdx === 0) {
+            emitIfPositioned(node);
+          }
+        }
+
+        const isChain =
+          node.type === "OwnedFeatureChain" ||
+          node.type === "FeatureChainExpression" ||
+          node.type === "OwnedFeatureChaining";
+        let segIdx = 0;
+        for (const child of children) {
+          if (isNestedShadowScope && isSysmlDeclNodeType(child.type)) {
+            continue;
+          }
+          if (
+            isChain &&
+            (child.type === "QualifiedName" || child.type === "OwnedFeatureChaining" || child.type === "Name")
+          ) {
+            visitScope(child, segIdx);
+            segIdx++;
+          } else {
+            visitScope(child, chainIdx);
+          }
+        }
+      };
+
+      visitScope(scopeNode, 0);
+    }
   }
 
   if (edits.length === 0) {
-    // Fallback CST leaf replacement
+    // Scoped CST leaf fallback: locate declaration and rename within its enclosing brace scope
     const leaves = collectCstLeaves(parseSysmlSource(docText));
-    for (const leaf of leaves) {
+    const declKeywords = new Set([
+      "part",
+      "port",
+      "attribute",
+      "item",
+      "action",
+      "state",
+      "calc",
+      "constraint",
+      "requirement",
+      "concern",
+      "case",
+      "analysis",
+      "verification",
+      "use",
+      "connection",
+      "interface",
+      "allocation",
+      "flow",
+      "occurrence",
+      "enum",
+      "view",
+      "viewpoint",
+      "rendering",
+      "package",
+      "actor",
+      "stakeholder",
+      "def",
+    ]);
+
+    let declIdx = -1;
+    for (let i = 1; i < leaves.length; i++) {
+      if (leaves[i]!.text === oldName && declKeywords.has(leaves[i - 1]!.text)) {
+        declIdx = i;
+        break;
+      }
+    }
+
+    let scopeStartIdx = 0;
+    let scopeEndIdx = leaves.length - 1;
+    if (declIdx !== -1) {
+      let depth = 0;
+      for (let i = declIdx - 1; i >= 0; i--) {
+        const tok = leaves[i]!.text;
+        if (tok === "}") depth++;
+        else if (tok === "{") {
+          depth--;
+          if (depth < 0) {
+            scopeStartIdx = i + 1;
+            break;
+          }
+        }
+      }
+      if (scopeStartIdx > 0) {
+        let fwdDepth = 0;
+        for (let i = scopeStartIdx; i < leaves.length; i++) {
+          const tok = leaves[i]!.text;
+          if (tok === "{") fwdDepth++;
+          else if (tok === "}") {
+            fwdDepth--;
+            if (fwdDepth < 0) {
+              scopeEndIdx = i - 1;
+              break;
+            }
+          }
+        }
+      }
+    }
+
+    for (let i = scopeStartIdx; i <= scopeEndIdx && i < leaves.length; i++) {
+      const leaf = leaves[i]!;
       if (leaf.text !== oldName) continue;
+      if (i > 0 && leaves[i - 1]!.text === ".") continue;
       const startPos = offsetToLineColumn(docText, leaf.start);
       const endPos = offsetToLineColumn(docText, leaf.end);
       edits.push(
@@ -844,7 +1089,7 @@ export function computeSysML2DescriptionEdit(
 // ── Update Component Parameter ──
 
 export function computeSysML2ParameterEdit(
-  _tree: unknown,
+  tree: unknown,
   docText: string,
   elementName: string,
   parameterName: string,
@@ -852,7 +1097,21 @@ export function computeSysML2ParameterEdit(
 ): TextEdit[] {
   const edits: TextEdit[] = [];
   const lines = docText.split("\n");
-  const { startLine, endLine } = findElementRange(lines, elementName);
+  const cstTree = tree as DiagramCstTree | null | undefined;
+  let startLine = -1;
+  let endLine = -1;
+  if (cstTree?.rootNode) {
+    const cstNode = findCstNodeByName(cstTree.rootNode, elementName);
+    if (cstNode?.startPosition && cstNode?.endPosition) {
+      startLine = cstNode.startPosition.row;
+      endLine = cstNode.endPosition.row;
+    }
+  }
+  if (startLine === -1) {
+    const range = findElementRange(lines, elementName);
+    startLine = range.startLine;
+    endLine = range.endLine;
+  }
   if (startLine === -1) return [];
 
   let paramLineIdx = -1;
@@ -863,31 +1122,90 @@ export function computeSysML2ParameterEdit(
   for (let i = startLine; i <= endLine && i < lines.length; i++) rangeEndOffset += lines[i]!.length + 1;
   const rangeLeaves = sliceLeavesInRange(leaves, rangeStartOffset, rangeEndOffset);
 
-  // A common syntax for redefinition in usages is `:>> param = value;`
-  for (let k = 0; k + 2 < rangeLeaves.length; k++) {
+  const emitAssignmentReplace = (eqIdx: number, semiIdx: number): TextEdit[] => {
+    // Preserve trailing `[unit]` annotation (e.g. `attribute mass = 1500 [kg];`) when `newValue` does not supply one
+    let replaceEndOffset = rangeLeaves[semiIdx]!.start;
+    let suffix = "";
+    if (!newValue.includes("[") && semiIdx - 1 > eqIdx + 1 && rangeLeaves[semiIdx - 1]!.text === "]") {
+      let depth = 1;
+      let j = semiIdx - 2;
+      while (j > eqIdx + 1 && depth > 0) {
+        if (rangeLeaves[j]!.text === "]") depth++;
+        else if (rangeLeaves[j]!.text === "[") depth--;
+        if (depth === 0) break;
+        j--;
+      }
+      if (depth === 0 && j > eqIdx + 1) {
+        replaceEndOffset = rangeLeaves[j]!.start;
+        suffix = " ";
+      }
+    }
+    const startPos = offsetToLineColumn(docText, rangeLeaves[eqIdx]!.end);
+    const endPos = offsetToLineColumn(docText, replaceEndOffset);
+    return [
+      TextEdit.replace(
+        Range.create(startPos.line, startPos.character, endPos.line, endPos.character),
+        ` ${newValue}${suffix}`,
+      ),
+    ];
+  };
+
+  for (let k = 0; k < rangeLeaves.length; k++) {
+    // 1. Redefinition syntax: `:>> param = val;`
     if (
+      k + 2 < rangeLeaves.length &&
       rangeLeaves[k]!.text === ":>>" &&
       rangeLeaves[k + 1]!.text === parameterName &&
       rangeLeaves[k + 2]!.text === "="
     ) {
-      paramLineIdx = offsetToLineColumn(docText, rangeLeaves[k]!.start).line;
       let semi = k + 3;
       while (semi < rangeLeaves.length && rangeLeaves[semi]!.text !== ";") {
         semi++;
       }
       if (semi < rangeLeaves.length && semi > k + 3) {
-        const startPos = offsetToLineColumn(docText, rangeLeaves[k + 2]!.end);
-        const endPos = offsetToLineColumn(docText, rangeLeaves[semi]!.start);
-        edits.push(
-          TextEdit.replace(
-            Range.create(startPos.line, startPos.character, endPos.line, endPos.character),
-            ` ${newValue}`,
-          ),
-        );
-        return edits;
+        return emitAssignmentReplace(k + 2, semi);
       }
-    } else if (rangeLeaves[k]!.text === parameterName && rangeLeaves[k + 1]!.text === "=") {
-      paramLineIdx = offsetToLineColumn(docText, rangeLeaves[k]!.start).line;
+    }
+
+    // 2. Attribute/property declaration: `attribute param [: Type] = val [unit];` or `param = val;`
+    const prevTok = k > 0 ? rangeLeaves[k - 1]!.text : "";
+    const isAttrOrParamToken =
+      rangeLeaves[k]!.text === parameterName &&
+      (k === 0 ||
+        prevTok === "attribute" ||
+        prevTok === "in" ||
+        prevTok === "out" ||
+        prevTok === "inout" ||
+        prevTok === "readonly" ||
+        prevTok === "constant" ||
+        prevTok === "redefines" ||
+        prevTok === ";" ||
+        prevTok === "{");
+
+    if (isAttrOrParamToken && k + 1 < rangeLeaves.length) {
+      let eqIdx = -1;
+      let semi = k + 1;
+      while (
+        semi < rangeLeaves.length &&
+        rangeLeaves[semi]!.text !== ";" &&
+        rangeLeaves[semi]!.text !== "{" &&
+        rangeLeaves[semi]!.text !== "}"
+      ) {
+        if (eqIdx === -1 && (rangeLeaves[semi]!.text === "=" || rangeLeaves[semi]!.text === ":=")) {
+          eqIdx = semi;
+        }
+        semi++;
+      }
+      if (semi < rangeLeaves.length && rangeLeaves[semi]!.text === ";") {
+        paramLineIdx = offsetToLineColumn(docText, rangeLeaves[k]!.start).line;
+        if (eqIdx !== -1 && semi > eqIdx + 1) {
+          return emitAssignmentReplace(eqIdx, semi);
+        }
+        if (eqIdx === -1) {
+          const insertPos = offsetToLineColumn(docText, rangeLeaves[semi]!.start);
+          return [TextEdit.insert(insertPos, ` = ${newValue}`)];
+        }
+      }
     }
   }
 
@@ -957,8 +1275,11 @@ function findElementRange(lines: string[], name: string): { startLine: number; e
     "use case",
     "verification def",
     "verification",
+    "analysis def",
     "analysis case def",
     "analysis case",
+    "analysis",
+    "actor",
     "case def",
     "case",
     "connection def",
@@ -1054,6 +1375,8 @@ const STATEMENT_DECL_KEYWORDS = new Set([
   "package",
   "import",
   "verification",
+  "actor",
+  "analysis",
 ]);
 
 function startsWithSysmlDeclHeader(trimmedLine: string): boolean {
@@ -1210,6 +1533,7 @@ export function planSysml2EditsOnSession(
     value?: unknown;
     className?: string | undefined;
   }>,
+  className?: string,
 ): { edits: CstTextEdit[]; hasStructural: boolean } {
   const docText = session.text;
   const tree = session.tree as DiagramCstTree | null;
@@ -1259,7 +1583,16 @@ export function planSysml2EditsOnSession(
         const uniqueName =
           act.name ||
           generateUniqueName(docText, act.className.replace(/Definition|Usage/g, "").toLowerCase() || "part");
-        pushEdits(computeSysML2ElementInsert(docText, act.className, uniqueName, undefined, tree));
+        pushEdits(
+          computeSysML2ElementInsert(
+            docText,
+            act.className,
+            uniqueName,
+            undefined,
+            tree,
+            className ? { containerName: className } : undefined,
+          ),
+        );
         hasStructural = true;
       }
     }

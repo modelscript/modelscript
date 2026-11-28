@@ -74,7 +74,7 @@ type DockPopover = "env" | "scene" | "cae" | null;
  * Calm, context-aware bottom dock for `EngineeringRotunda`.
  *
  * - In `hostedInWorkbench` mode (`/editor`): strips duplicate view-switching chrome
- *   (owned by `AnsatzEditorNavbar`), shows ONLY the active view's spatial tools, and
+ *   (owned by `ModelScriptEditorNavbar`), shows ONLY the active view's spatial tools, and
  *   groups environment & 3D scene toggles into upward-opening popovers so nothing
  *   ever wraps into multi-row collisions.
  * - In standalone mode (Canvas / VS Code / standalone embeds): preserves direct

@@ -27,7 +27,7 @@ interface RenderArgs {
 
 export const Render: CommandModule<{}, RenderArgs> = {
   command: "render <name> [paths..]",
-  describe: "Render 2D diagram or icon to SVG across Modelica, SysML v2, PSCAD, OWL 2, and SSP",
+  describe: "Render 2D diagram, icon, or chip die shot across Modelica, SysML v2, PSCAD, OWL 2, SSP, URDF, and GDSII",
   builder: (yargs) => {
     return yargs
       .positional("name", {
@@ -87,6 +87,39 @@ export const Render: CommandModule<{}, RenderArgs> = {
 
     const primaryFile = filePaths[0] ? path.resolve(filePaths[0]) : undefined;
     const ext = primaryFile ? path.extname(primaryFile).toLowerCase() : ".mo";
+
+    // 0. GDSII (.gds / .gds2 / .gdt / .gdsii)
+    if (primaryFile && (ext === ".gds" || ext === ".gds2" || ext === ".gdt" || ext === ".gdsii")) {
+      const { gdsiiToDieShotPng, gdsiiToSvg, parseGdsii } = await import("@modelscript/gdsii");
+      const rawBytes = fs.readFileSync(primaryFile);
+      const isBinaryGds =
+        (ext === ".gds" || ext === ".gds2") && rawBytes.length >= 6 && rawBytes[2] === 0x00 && rawBytes[3] === 0x02;
+      const lib = parseGdsii(isBinaryGds ? new Uint8Array(rawBytes) : rawBytes.toString("utf-8"));
+      const topStructure = !nameIsFile && args.name ? args.name : undefined;
+      const requestedView = (args.view ?? "").toLowerCase();
+
+      if (requestedView === "svg" || args.output?.toLowerCase().endsWith(".svg")) {
+        emitSvg(gdsiiToSvg(lib, topStructure ? { topStructure } : undefined));
+        return;
+      }
+
+      const style =
+        requestedView === "iridescent" || requestedView === "darkfield" || requestedView === "sem"
+          ? requestedView
+          : "optical-microscope";
+      const png = gdsiiToDieShotPng(lib, {
+        topStructure,
+        style,
+        width: 1024,
+        height: 1024,
+      });
+      const outPath = args.output
+        ? path.resolve(args.output)
+        : path.resolve(path.dirname(primaryFile), `${path.basename(primaryFile, ext)}.png`);
+      fs.writeFileSync(outPath, png);
+      console.log(`Rendered GDSII die shot (${style}, ${png.length} bytes) -> ${outPath}`);
+      return;
+    }
 
     // 1. PSCAD (.pscx / .pslx)
     if (primaryFile && (ext === ".pscx" || ext === ".pslx" || ext === ".pswx" || ext === ".psmx")) {

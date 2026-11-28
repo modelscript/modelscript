@@ -114,7 +114,7 @@ describe("Timeline Performance, Artifact Lifecycle & Memory Efficiency", () => {
       );
       assert.ok(
         src.includes("const [interactive, setInteractive] = useState(isFullScreen);"),
-        "ModelicaDiagramViewer must initialize interactive to isFullScreen to prevent auto-mounting Ansatz Editor in feed",
+        "ModelicaDiagramViewer must initialize interactive to isFullScreen to prevent auto-mounting ModelScript Editor in feed",
       );
       assert.ok(
         src.includes("buildClientCodeFallbackSvg"),

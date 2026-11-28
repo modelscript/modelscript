@@ -66,12 +66,12 @@ export interface ProtectionAuditReport {
  * NERC PRC-024-3 Voltage Ride-Through Boundary Points: [TimeSec, V_pu_lower, V_pu_upper].
  */
 export const PRC024_VOLTAGE_BOUNDARY: Array<{ timeSec: number; vMinPu: number; vMaxPu: number }> = [
-  { timeSec: 0.0, vMinPu: 0.0, vMaxPu: 1.20 },
-  { timeSec: 0.15, vMinPu: 0.0, vMaxPu: 1.20 },
-  { timeSec: 0.30, vMinPu: 0.45, vMaxPu: 1.175 },
+  { timeSec: 0.0, vMinPu: 0.0, vMaxPu: 1.2 },
+  { timeSec: 0.15, vMinPu: 0.0, vMaxPu: 1.2 },
+  { timeSec: 0.3, vMinPu: 0.45, vMaxPu: 1.175 },
   { timeSec: 1.0, vMinPu: 0.65, vMaxPu: 1.15 },
-  { timeSec: 2.0, vMinPu: 0.75, vMaxPu: 1.10 },
-  { timeSec: 4.0, vMinPu: 0.88, vMaxPu: 1.10 },
+  { timeSec: 2.0, vMinPu: 0.75, vMaxPu: 1.1 },
+  { timeSec: 4.0, vMinPu: 0.88, vMaxPu: 1.1 },
 ];
 
 /**
@@ -88,10 +88,7 @@ export const PRC024_FREQ_BOUNDARY: Array<{ timeSec: number; fMinHz: number; fMax
 /**
  * Audits protection settings against NERC PRC-019-2, PRC-024-3, and PRC-026-1.
  */
-export function auditProtectionCoordination(
-  psseCase: PsseCase,
-  relays: RelaySetting[],
-): ProtectionAuditReport {
+export function auditProtectionCoordination(psseCase: PsseCase, relays: RelaySetting[]): ProtectionAuditReport {
   const prc019Findings: ProtectionFinding[] = [];
   const prc024Findings: ProtectionFinding[] = [];
   const prc026Findings: ProtectionFinding[] = [];
@@ -100,6 +97,9 @@ export function auditProtectionCoordination(
   let warnings = 0;
   let violations = 0;
 
+  const basfrq = psseCase.header.basfrq > 0 ? psseCase.header.basfrq : 60.0;
+  const freqScale = basfrq / 60.0;
+
   // 1. Audit PRC-024-3: Voltage & Frequency Protection Envelopes
   for (const r of relays) {
     if (r.ansiCode === 27) {
@@ -107,11 +107,18 @@ export function auditProtectionCoordination(
       let encroaches = false;
       let encroachingBoundary = 0;
 
-      for (const pt of PRC024_VOLTAGE_BOUNDARY) {
-        if (r.timeDelaySec <= pt.timeSec && r.pickupValue > pt.vMinPu) {
+      if (r.timeDelaySec > 4.0) {
+        if (r.pickupValue > 0.9) {
           encroaches = true;
-          encroachingBoundary = pt.vMinPu;
-          break;
+          encroachingBoundary = 0.9;
+        }
+      } else {
+        for (const pt of PRC024_VOLTAGE_BOUNDARY) {
+          if (r.timeDelaySec <= pt.timeSec && r.pickupValue > pt.vMinPu) {
+            encroaches = true;
+            encroachingBoundary = pt.vMinPu;
+            break;
+          }
         }
       }
 
@@ -141,11 +148,18 @@ export function auditProtectionCoordination(
       let encroaches = false;
       let boundaryVal = 0;
 
-      for (const pt of PRC024_VOLTAGE_BOUNDARY) {
-        if (r.timeDelaySec <= pt.timeSec && r.pickupValue < pt.vMaxPu) {
+      if (r.timeDelaySec > 4.0) {
+        if (r.pickupValue < 1.1) {
           encroaches = true;
-          boundaryVal = pt.vMaxPu;
-          break;
+          boundaryVal = 1.1;
+        }
+      } else {
+        for (const pt of PRC024_VOLTAGE_BOUNDARY) {
+          if (r.timeDelaySec <= pt.timeSec && r.pickupValue < pt.vMaxPu) {
+            encroaches = true;
+            boundaryVal = pt.vMaxPu;
+            break;
+          }
         }
       }
 
@@ -171,18 +185,30 @@ export function auditProtectionCoordination(
         });
       }
     } else if (r.ansiCode === 81) {
-      // Under/Overfrequency relay
-      const isUnder = r.pickupValue < 60.0;
+      // Under/Overfrequency relay (scaled to grid base frequency basfrq)
+      const isUnder = r.pickupValue < basfrq;
       let encroaches = false;
 
-      for (const pt of PRC024_FREQ_BOUNDARY) {
-        if (isUnder && r.timeDelaySec <= pt.timeSec && r.pickupValue > pt.fMinHz) {
+      if (r.timeDelaySec > 180.0) {
+        const contMinHz = 59.5 * freqScale;
+        const contMaxHz = 60.5 * freqScale;
+        if (isUnder && r.pickupValue > contMinHz) {
           encroaches = true;
-          break;
+        } else if (!isUnder && r.pickupValue < contMaxHz) {
+          encroaches = true;
         }
-        if (!isUnder && r.timeDelaySec <= pt.timeSec && r.pickupValue < pt.fMaxHz) {
-          encroaches = true;
-          break;
+      } else {
+        for (const pt of PRC024_FREQ_BOUNDARY) {
+          const fMin = pt.fMinHz * freqScale;
+          const fMax = pt.fMaxHz * freqScale;
+          if (isUnder && r.timeDelaySec <= pt.timeSec && r.pickupValue > fMin) {
+            encroaches = true;
+            break;
+          }
+          if (!isUnder && r.timeDelaySec <= pt.timeSec && r.pickupValue < fMax) {
+            encroaches = true;
+            break;
+          }
         }
       }
 

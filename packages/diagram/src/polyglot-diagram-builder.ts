@@ -735,7 +735,7 @@ export function buildPolyglotDiagram(
         "PartUsage",
         "PortUsage",
         "ConnectionUsage",
-        "FlowConnectionUsage",
+        "FlowUsage",
         "BindingConnectorAsUsage",
         "StateDefinition",
         "StateUsage",
@@ -790,6 +790,10 @@ export function buildPolyglotDiagram(
         "AcceptActionNode",
         "SendActionNode",
         "AssignActionNode",
+        "IfActionUsage",
+        "WhileLoopActionUsage",
+        "ForLoopActionUsage",
+        "FlowUsage",
         "SuccessionAsUsage",
         "SuccessionFlowUsage",
         "Package",
@@ -815,7 +819,12 @@ export function buildPolyglotDiagram(
         "RequirementDefinition",
         "RequirementUsage",
         "SatisfyRequirementUsage",
+        "RequirementVerificationUsage",
         "VerifyRequirementUsage",
+        "VerificationCaseDefinition",
+        "VerificationCaseUsage",
+        "PartDefinition",
+        "PartUsage",
         "ConcernDefinition",
         "ConcernUsage",
         "ConstraintDefinition",
@@ -849,7 +858,7 @@ export function buildPolyglotDiagram(
         "PartUsage",
         "ActionDefinition",
         "ActionUsage",
-        "FlowConnectionUsage",
+        "FlowUsage",
         "SuccessionFlowUsage",
         "SuccessionAsUsage",
         "SendActionNode",
@@ -2381,11 +2390,13 @@ export function buildPolyglotDiagram(
             ? "bottom"
             : "left";
 
+    const symKids = index.childrenOf.get(sym.id) ?? [];
     const isConjugated = Boolean(
       sym.metadata?.["isConjugated"] ||
       sym.attributes?.["isConjugated"] ||
       portName.startsWith("~") ||
-      sym.ruleName === "ConjugatedPortTyping",
+      sym.ruleName === "ConjugatedPortTyping" ||
+      symKids.some((k) => index.symbols.get(k)?.ruleName === "ConjugatedPortTyping"),
     );
 
     const portCfg = gfxConfig[sym.ruleName];
@@ -3497,9 +3508,10 @@ function resolveEdgeEndpoints(
     if (sourceId && targetId) return { sourceId, targetId };
   }
 
-  // Strategy 0.5: SysML v2 ConnectionUsage / FlowConnectionUsage endpoint chaining
+  // Strategy 0.5: SysML v2 ConnectionUsage / FlowUsage / FlowConnectionUsage endpoint chaining
   if (
     edgeSym.ruleName === "ConnectionUsage" ||
+    edgeSym.ruleName === "FlowUsage" ||
     edgeSym.ruleName === "FlowConnectionUsage" ||
     edgeSym.ruleName === "BindingConnectorAsUsage"
   ) {
@@ -3545,8 +3557,12 @@ function resolveEdgeEndpoints(
     }
   }
 
-  // Strategy 0.7: SysML v2 SatisfyRequirementUsage / VerifyRequirementUsage
-  if (edgeSym.ruleName === "SatisfyRequirementUsage" || edgeSym.ruleName === "VerifyRequirementUsage") {
+  // Strategy 0.7: SysML v2 SatisfyRequirementUsage / VerifyRequirementUsage / RequirementVerificationUsage
+  if (
+    edgeSym.ruleName === "SatisfyRequirementUsage" ||
+    edgeSym.ruleName === "VerifyRequirementUsage" ||
+    edgeSym.ruleName === "RequirementVerificationUsage"
+  ) {
     const reqName = edgeSym.name;
     const kids = index.childrenOf.get(edgeSym.id) ?? [];
     let partName: string | undefined;

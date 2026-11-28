@@ -897,72 +897,116 @@ export function inferExpressionDimension(
     }
 
     case "RelationalExpression": {
-      const operands: SysmlCstNode[] = node.childrenForFieldName ? node.childrenForFieldName("operand") : [];
+      const operands: SysmlCstNode[] = [];
+      const collect = (curNode: SysmlCstNode | undefined) => {
+        let cur = curNode;
+        while (cur && cur.type === "OwnedExpression" && cur.children?.length === 1) {
+          cur = cur.children[0];
+        }
+        if (!cur) return;
+        if (cur.type === "RelationalExpression") {
+          const ops: SysmlCstNode[] = cur.childrenForFieldName ? cur.childrenForFieldName("operand") : [];
+          if (ops.length >= 2) {
+            for (const op of ops) collect(op);
+            return;
+          }
+          if (cur.children && cur.children.length === 3) {
+            collect(cur.children[0]);
+            collect(cur.children[2]);
+            return;
+          }
+        }
+        operands.push(cur);
+      };
+      collect(node);
       if (operands.length < 2) return { dimension: DIMENSIONLESS };
 
-      const left = inferExpressionDimension(db, operands[0], scopeId);
-      if (left.error) return left;
-      const right = inferExpressionDimension(db, operands[1], scopeId);
-      if (right.error) return right;
-
-      if (left.isZeroLiteral || right.isZeroLiteral) {
-        return { dimension: DIMENSIONLESS };
+      const results: DimensionInferenceResult[] = [];
+      for (const opNode of operands) {
+        const res = inferExpressionDimension(db, opNode, scopeId);
+        if (res.error) return res;
+        results.push(res);
       }
 
-      const leftDim = left.dimension || DIMENSIONLESS;
-      const rightDim = right.dimension || DIMENSIONLESS;
+      for (let i = 0; i < results.length - 1; i++) {
+        const left = results[i]!;
+        const right = results[i + 1]!;
+        if (left.isZeroLiteral || right.isZeroLiteral) continue;
 
-      if (!areDimensionsEqual(leftDim, rightDim)) {
-        return {
-          error: {
-            message: `Dimensional mismatch: cannot compare incompatible physical dimensions '${getDimensionLabel(leftDim)}' and '${getDimensionLabel(rightDim)}'.`,
-            startOffset: node.startIndex ?? node.startOffset,
-            endOffset: node.endIndex ?? node.endOffset,
-          },
-        };
+        const leftDim = left.dimension || DIMENSIONLESS;
+        const rightDim = right.dimension || DIMENSIONLESS;
+        if (!areDimensionsEqual(leftDim, rightDim)) {
+          return {
+            error: {
+              message: `Dimensional mismatch: cannot compare incompatible physical dimensions '${getDimensionLabel(leftDim)}' and '${getDimensionLabel(rightDim)}'.`,
+              startOffset: node.startIndex ?? node.startOffset,
+              endOffset: node.endIndex ?? node.endOffset,
+            },
+          };
+        }
       }
       return { dimension: DIMENSIONLESS };
     }
 
     case "EqualityExpression": {
-      const operands: SysmlCstNode[] = node.childrenForFieldName ? node.childrenForFieldName("operand") : [];
-      if (operands.length < 2) {
-        for (const child of node.children || []) {
-          if (
-            child.type !== "EqualityOperator" &&
-            !["==", "!=", "===", "!==", "(", ")", " ", "", ";"].includes(child.type)
-          ) {
-            operands.push(child);
+      const operands: SysmlCstNode[] = [];
+      const collect = (curNode: SysmlCstNode | undefined) => {
+        let cur = curNode;
+        while (cur && cur.type === "OwnedExpression" && cur.children?.length === 1) {
+          cur = cur.children[0];
+        }
+        if (!cur) return;
+        if (cur.type === "EqualityExpression") {
+          const ops: SysmlCstNode[] = cur.childrenForFieldName ? cur.childrenForFieldName("operand") : [];
+          if (ops.length >= 2) {
+            for (const op of ops) collect(op);
+            return;
+          }
+          const filtered = (cur.children || []).filter(
+            (child) =>
+              child.type !== "EqualityOperator" &&
+              !["==", "!=", "===", "!==", "(", ")", " ", "", ";"].includes(child.type),
+          );
+          if (filtered.length >= 2) {
+            for (const op of filtered) collect(op);
+            return;
           }
         }
-      }
+        operands.push(cur);
+      };
+      collect(node);
       if (operands.length < 2) return { dimension: DIMENSIONLESS };
 
-      const left = inferExpressionDimension(db, operands[0], scopeId);
-      if (left.error) return left;
-      const right = inferExpressionDimension(db, operands[1], scopeId);
-      if (right.error) return right;
-
-      if (
-        left.isZeroLiteral ||
-        right.isZeroLiteral ||
-        operands[0]?.type === "NullExpression" ||
-        operands[1]?.type === "NullExpression"
-      ) {
-        return { dimension: DIMENSIONLESS };
+      const results: DimensionInferenceResult[] = [];
+      for (const opNode of operands) {
+        const res = inferExpressionDimension(db, opNode, scopeId);
+        if (res.error) return res;
+        results.push(res);
       }
 
-      const leftDim = left.dimension || DIMENSIONLESS;
-      const rightDim = right.dimension || DIMENSIONLESS;
+      for (let i = 0; i < results.length - 1; i++) {
+        const left = results[i]!;
+        const right = results[i + 1]!;
+        if (
+          left.isZeroLiteral ||
+          right.isZeroLiteral ||
+          operands[i]?.type === "NullExpression" ||
+          operands[i + 1]?.type === "NullExpression"
+        ) {
+          continue;
+        }
 
-      if (!isDimensionless(leftDim) && !isDimensionless(rightDim) && !areDimensionsEqual(leftDim, rightDim)) {
-        return {
-          error: {
-            message: `Dimensional mismatch: cannot test equality between incompatible physical dimensions '${getDimensionLabel(leftDim)}' and '${getDimensionLabel(rightDim)}'.`,
-            startOffset: node.startIndex ?? node.startOffset,
-            endOffset: node.endIndex ?? node.endOffset,
-          },
-        };
+        const leftDim = left.dimension || DIMENSIONLESS;
+        const rightDim = right.dimension || DIMENSIONLESS;
+        if (!isDimensionless(leftDim) && !isDimensionless(rightDim) && !areDimensionsEqual(leftDim, rightDim)) {
+          return {
+            error: {
+              message: `Dimensional mismatch: cannot test equality between incompatible physical dimensions '${getDimensionLabel(leftDim)}' and '${getDimensionLabel(rightDim)}'.`,
+              startOffset: node.startIndex ?? node.startOffset,
+              endOffset: node.endIndex ?? node.endOffset,
+            },
+          };
+        }
       }
       return { dimension: DIMENSIONLESS };
     }
@@ -1075,6 +1119,7 @@ function getDirectSuperNames(db: QueryDB, entry: SymbolEntry): string[] {
       (ch.ruleName === "OwnedSubclassification" ||
         ch.ruleName === "Subclassification" ||
         ch.ruleName === "OwnedFeatureTyping" ||
+        ch.ruleName === "ConjugatedPortTyping" ||
         ch.ruleName === "OwnedSubsetting" ||
         ch.ruleName === "OwnedRedefinition" ||
         ch.kind === "Specialization") &&
@@ -1272,12 +1317,14 @@ function resolveSymbolResultDimension(
   if (visited.has(entry.id)) return null;
   visited.add(entry.id);
 
-  // 1. Direct OwnedFeatureTyping or metadata.typeSpecifier
+  // 1. Direct OwnedFeatureTyping, ConjugatedPortTyping, or metadata.typeSpecifier
   for (const child of db.childrenOf(entry.id)) {
-    if (child.ruleName === "OwnedFeatureTyping" && child.name) {
-      const dim = resolveTypeDimension(db, child.name);
+    if ((child.ruleName === "OwnedFeatureTyping" || child.ruleName === "ConjugatedPortTyping") && child.name) {
+      const cleanTypeName = stripLeadingChars(child.name.trim(), "~").trim();
+      if (!cleanTypeName) continue;
+      const dim = resolveTypeDimension(db, cleanTypeName);
       if (dim) return dim;
-      const typeSym = resolveSimpleOrQualifiedType(db, entry.parentId, child.name);
+      const typeSym = resolveSimpleOrQualifiedType(db, entry.parentId, cleanTypeName);
       if (typeSym) {
         const symDim = resolveTypeDimension(db, typeSym);
         if (symDim) return symDim;
@@ -1405,6 +1452,213 @@ export function inferUnitDimension(
         if (res.error || (res.dimension && !isDimensionless(res.dimension))) return res;
       }
       return { dimension: DIMENSIONLESS };
+    }
+  }
+}
+
+/**
+ * Multiplier mapping unit symbols/names to coherent SI base units (`m`, `kg`, `s`, `A`, `K`, `mol`, `cd`).
+ */
+export const UNIT_SI_SCALE_FACTORS: Record<string, number> = {
+  // Base SI units (coherent scale = 1)
+  m: 1,
+  Metre: 1,
+  Meter: 1,
+  kg: 1,
+  Kilogram: 1,
+  s: 1,
+  Second: 1,
+  A: 1,
+  Ampere: 1,
+  K: 1,
+  Kelvin: 1,
+  mol: 1,
+  Mole: 1,
+  cd: 1,
+  Candela: 1,
+
+  // Coherent SI derived units
+  N: 1,
+  Newton: 1,
+  Pa: 1,
+  Pascal: 1,
+  J: 1,
+  Joule: 1,
+  W: 1,
+  Watt: 1,
+  V: 1,
+  Volt: 1,
+  Ohm: 1,
+  Ω: 1,
+  Hz: 1,
+  Hertz: 1,
+  C: 1,
+  Coulomb: 1,
+  F: 1,
+  Farad: 1,
+  S: 1,
+  Siemens: 1,
+  Wb: 1,
+  Weber: 1,
+  T: 1,
+  Tesla: 1,
+  H: 1,
+  Henry: 1,
+  lm: 1,
+  Lumen: 1,
+  lx: 1,
+  Lux: 1,
+  Bq: 1,
+  Becquerel: 1,
+  Gy: 1,
+  Gray: 1,
+  Sv: 1,
+  Sievert: 1,
+  kat: 1,
+  Katal: 1,
+  "m²": 1,
+  m2: 1,
+  "m³": 1,
+  m3: 1,
+
+  // Length
+  km: 1e3,
+  cm: 1e-2,
+  mm: 1e-3,
+  um: 1e-6,
+  µm: 1e-6,
+  nm: 1e-9,
+  ft: 0.3048,
+  in: 0.0254,
+  yd: 0.9144,
+  mi: 1609.344,
+
+  // Mass (coherent SI base is kg = 1)
+  g: 1e-3,
+  Gram: 1e-3,
+  mg: 1e-6,
+  ug: 1e-9,
+  µg: 1e-9,
+  t: 1e3,
+  lb: 0.45359237,
+
+  // Time
+  ms: 1e-3,
+  us: 1e-6,
+  µs: 1e-6,
+  ns: 1e-9,
+  min: 60,
+  h: 3600,
+  hr: 3600,
+
+  // Current
+  mA: 1e-3,
+  uA: 1e-6,
+  kA: 1e3,
+
+  // Voltage
+  mV: 1e-3,
+  kV: 1e3,
+  MV: 1e6,
+
+  // Power
+  mW: 1e-3,
+  kW: 1e3,
+  MW: 1e6,
+  GW: 1e9,
+
+  // Energy
+  mJ: 1e-3,
+  kJ: 1e3,
+  MJ: 1e6,
+  GJ: 1e9,
+
+  // Force
+  mN: 1e-3,
+  kN: 1e3,
+  MN: 1e6,
+  lbf: 4.4482216152605,
+
+  // Pressure
+  kPa: 1e3,
+  MPa: 1e6,
+  GPa: 1e9,
+  bar: 1e5,
+  mbar: 1e2,
+  psi: 6894.757293168,
+
+  // Frequency
+  kHz: 1e3,
+  MHz: 1e6,
+  GHz: 1e9,
+};
+
+/**
+ * Computes the multiplicative scale factor converting a unit CST subtree to coherent SI base units.
+ * Returns `null` if any unit symbol is unknown or cannot be statically scaled.
+ */
+export function computeUnitScaleFactor(node: SysmlCstNode | null | undefined): number | null {
+  if (!node) return null;
+
+  switch (node.type) {
+    case "UnitBinaryExpression": {
+      const left = node.childForFieldName ? node.childForFieldName("left") : node.children?.[0];
+      const opNode = node.childForFieldName ? node.childForFieldName("operator") : node.children?.[1];
+      const right = node.childForFieldName ? node.childForFieldName("right") : node.children?.[2];
+      const leftScale = computeUnitScaleFactor(left);
+      const rightScale = computeUnitScaleFactor(right);
+      if (leftScale === null || rightScale === null) return null;
+      const op = opNode?.text?.trim() || "*";
+      if (op === "/") {
+        return rightScale === 0 ? null : leftScale / rightScale;
+      }
+      return leftScale * rightScale;
+    }
+
+    case "UnitExponentExpression": {
+      const base = node.childForFieldName ? node.childForFieldName("base") : node.children?.[0];
+      const expNodes = node.childrenForFieldName ? node.childrenForFieldName("exponent") : [];
+      const expNode = node.childForFieldName ? node.childForFieldName("exponent") : node.children?.[2];
+      const baseScale = computeUnitScaleFactor(base);
+      if (baseScale === null) return null;
+
+      let expText =
+        expNodes.length > 0 ? expNodes.map((c) => c.text?.trim() || "").join("") : expNode?.text?.trim() || "";
+      if (!expText || expText === "-") {
+        const fullText = node.text?.trim() || "";
+        const caretIdx = fullText.indexOf("^");
+        const starStarIdx = fullText.indexOf("**");
+        if (caretIdx !== -1) expText = fullText.slice(caretIdx + 1).trim();
+        else if (starStarIdx !== -1) expText = fullText.slice(starStarIdx + 2).trim();
+      }
+      const expVal = parseInt(expText || "1", 10);
+      if (isNaN(expVal)) return null;
+      return Math.pow(baseScale, expVal);
+    }
+
+    case "FeatureReferenceExpression":
+    default: {
+      const cleanedRaw = stripLeadingChars(node.text?.trim(), ":.");
+      const rawText =
+        (cleanedRaw.includes("::") ? cleanedRaw.split("::").pop()! : cleanedRaw).split(".")[0]?.trim() ?? "";
+      if (rawText.endsWith("²") || rawText.endsWith("\u00B2")) {
+        const baseScale = UNIT_SI_SCALE_FACTORS[rawText.slice(0, -1)];
+        if (baseScale !== undefined) return baseScale * baseScale;
+      } else if (rawText.endsWith("³") || rawText.endsWith("\u00B3")) {
+        const baseScale = UNIT_SI_SCALE_FACTORS[rawText.slice(0, -1)];
+        if (baseScale !== undefined) return baseScale * baseScale * baseScale;
+      }
+
+      if (Object.prototype.hasOwnProperty.call(UNIT_SI_SCALE_FACTORS, rawText)) {
+        return UNIT_SI_SCALE_FACTORS[rawText]!;
+      }
+
+      for (const child of node.children || []) {
+        if (child.type === "(" || child.type === ")") continue;
+        const scale = computeUnitScaleFactor(child);
+        if (scale !== null) return scale;
+      }
+      return null;
     }
   }
 }

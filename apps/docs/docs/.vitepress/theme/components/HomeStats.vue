@@ -1,9 +1,9 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script setup lang="ts">
 import { computed } from "vue";
+import { isPricingEnabled } from "../data/feature-flags";
 import type { IconName } from "../data/icons";
-import { LANGUAGE_COUNT } from "../data/languages";
-import languagesData from "../data/languages.generated.json";
+import { METRICS } from "../data/metrics";
 import MsIcon from "./MsIcon.vue";
 
 interface StatItem {
@@ -20,12 +20,10 @@ interface StatItem {
   metaRight?: string;
 }
 
-const totalLintRules = languagesData.reduce((sum, lang) => sum + lang.ruleCount, 0);
-
 // High-value, verified claims grounded in compiler architecture and real benchmarks
 const stats = computed<StatItem[]>(() => [
   {
-    value: String(LANGUAGE_COUNT),
+    value: String(METRICS.languages),
     badge: "Unified",
     label: "Polyglot Formats",
     description: "Modelica, SysML v2, STEP CAD, SPICE, AUTOSAR, and FMI 3.0.",
@@ -33,10 +31,10 @@ const stats = computed<StatItem[]>(() => [
     link: "/languages/overview",
     actionText: "Catalog",
     accent: "emerald",
-    tags: [".mo", ".sysml", ".step", ".cir", `+${LANGUAGE_COUNT - 4}`],
+    tags: [".mo", ".sysml", ".step", ".cir", `+${METRICS.languages - 4}`],
   },
   {
-    value: totalLintRules.toLocaleString("en-US"),
+    value: METRICS.lintRulesFormatted,
     badge: "Pre-Flight",
     label: "Compiler Lint Rules",
     description: "Static diagnostics for DAE balance, connector topology & unit consistency.",
@@ -136,7 +134,9 @@ const stats = computed<StatItem[]>(() => [
         <span class="licensing-badge">Open Core · AGPL-3.0</span>
         <span class="licensing-text">
           Free and open source under AGPL-3.0 — with
-          <a href="/pricing">Commercial OEM SDK &amp; Enterprise Appliance Licenses</a> available.
+          <a v-if="isPricingEnabled" href="/pricing">Commercial OEM SDK &amp; Enterprise Appliance Licenses</a>
+          <a v-else href="mailto:sales@modelscript.org">Commercial OEM SDK &amp; Enterprise Appliance Licenses</a>
+          available.
         </span>
       </div>
     </div>
@@ -147,7 +147,7 @@ const stats = computed<StatItem[]>(() => [
 .home-stats {
   position: relative;
   z-index: 2;
-  padding: 12px 0 28px;
+  padding: 0 0 28px;
 }
 
 .bento-grid {

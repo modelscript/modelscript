@@ -4,6 +4,7 @@
     "module": "ESNext",
     "moduleResolution": "bundler",
     "target": "ES2022",
+    "jsx": "react-jsx",
     "noEmit": true,
     "incremental": false,
     "strict": false,
@@ -12,7 +13,7 @@
     "skipLibCheck": true,
     "composite": false
   },
-  "include": ["docs/**/*", "docs/.vitepress/**/*", "scripts/**/*", "tests/**/*"],
+  "include": ["docs/**/*", "docs/.vitepress/**/*", "scripts/**/*", "tests/**/*", "vite.editor.config.ts"],
   "references": [
     {
       "path": "../../packages/cad"
@@ -22,6 +23,9 @@
     },
     {
       "path": "../../packages/diagram"
+    },
+    {
+      "path": "../../packages/editor"
     }
   ]
 }

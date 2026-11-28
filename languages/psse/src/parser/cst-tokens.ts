@@ -49,6 +49,7 @@ export interface PsseCstLine {
 }
 
 export interface PsseCstDocument {
+  source?: string | undefined;
   tree: ReturnType<ReturnType<typeof getPsseWasmParser>["parse"]>;
   lines: PsseCstLine[];
   byRow: Map<number, PsseCstLine>;
@@ -94,7 +95,8 @@ export function isNumericCstToken(tok: CstNodeLike): boolean {
 export function unquoteCstValue(tok: CstNodeLike): string {
   const raw = tok.text ?? "";
   if (isQuotedCstToken(tok)) {
-    return raw.slice(1, -1).trim();
+    const inner = raw.slice(1, -1);
+    return (raw[0] === "'" ? inner.replace(/''/g, "'") : inner).trim();
   }
   return raw.trim();
 }
@@ -163,7 +165,7 @@ export function parsePsseCstDocument(source: string, precomputedTree?: { rootNod
     byRow.set(row, entry);
   }
 
-  return { tree: tree as PsseCstDocument["tree"], lines, byRow };
+  return { source, tree: tree as PsseCstDocument["tree"], lines, byRow };
 }
 
 function buildFieldFromTokens(group: CstNodeLike[], source: string): PsseCstField {
@@ -403,7 +405,9 @@ export interface PsseDyrCstRecord {
  * Extracts multi-line `.dyr` records bounded by `SlashTerminator` (`/`) from a `PsseCstDocument`,
  * decoding all 10 standard header shapes into exact `PsseCstField` spans for single-token CST edits.
  */
-export function extractDyrCstRecords(doc: PsseCstDocument): PsseDyrCstRecord[] {
+export function extractDyrCstRecords(doc: PsseCstDocument, sourceText?: string): PsseDyrCstRecord[] {
+  const source =
+    sourceText ?? doc.source ?? (doc.tree as { rootNode?: { text?: string } } | undefined)?.rootNode?.text ?? "";
   const records: PsseDyrCstRecord[] = [];
   let fieldsAccum: PsseCstField[] = [];
   let termTok: CstNodeLike | undefined;
@@ -550,7 +554,7 @@ export function extractDyrCstRecords(doc: PsseCstDocument): PsseDyrCstRecord[] {
     }
 
     // Reconstruct field spans for this physical line slice
-    const rawFields = extractFieldsFromCstTokens(beforeCommentTokens, "", "whitespace");
+    const rawFields = extractFieldsFromCstTokens(beforeCommentTokens, source, "whitespace");
     // Repair field.endOffset/rawText if tokens had startIndex directly
     for (const f of rawFields) {
       fieldsAccum.push(f);

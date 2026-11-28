@@ -128,7 +128,7 @@ import {
 } from "../src/components/artifacts/RotundaGeometryBridge.js";
 import { SpatialCanvasArtifactViewer } from "../src/components/artifacts/SpatialCanvasArtifactViewer.js";
 import { XrViewportOverlay } from "../src/components/artifacts/XrViewportOverlay.js";
-import { HERO_EXAMPLES } from "../src/pages/ansatz-editor/constants.js";
+import { HERO_EXAMPLES } from "../src/pages/modelscript-editor/constants.js";
 import SpatialCanvasPage from "../src/pages/SpatialCanvasPage.js";
 
 function dot3(a: [number, number, number], b: [number, number, number]): number {
@@ -1134,7 +1134,7 @@ describe("Engineering Rotunda — Environments, Reducer, Geometry, Carousel, SSR
     assert.ok(!handoffHtml.includes('data-active-model="showcase-drone"'));
   });
 
-  test("Ansatz Editor HERO_EXAMPLES includes all 4 VR-ready multi-physics templates", () => {
+  test("ModelScript Editor HERO_EXAMPLES includes all 4 VR-ready multi-physics templates", () => {
     const requiredTemplates = [
       { id: "urdf-hexacopter-drone", lang: "urdf", snippet: "<robot name=" },
       { id: "modelica-wind-turbine", lang: "modelica", snippet: "model OffshoreWindTurbine5MW" },

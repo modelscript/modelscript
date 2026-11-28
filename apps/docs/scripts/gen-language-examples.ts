@@ -14,8 +14,11 @@ import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import * as zlib from "node:zlib";
 
-import type { DiagramData, DiagramEdge, DiagramNode } from "@modelscript/diagram/protocol";
+import { adaptX6Markup } from "@modelscript/diagram";
+import { computeOrthogonalRoute, healOrthogonalVertices } from "@modelscript/diagram/port-router";
+import type { DiagramData, DiagramEdge, DiagramNode, X6Markup } from "@modelscript/diagram/protocol";
 import { renderPolyglotDiagramToSvg } from "@modelscript/diagram/svg";
+import { x6MarkupToSvg } from "@modelscript/modelica/diagram";
 import { createHighlighter, type Highlighter } from "shiki";
 import { LANGUAGES } from "../docs/.vitepress/theme/data/languages.js";
 
@@ -77,8 +80,10 @@ function escapeXml(str: unknown): string {
  */
 function adaptSvgToLightTheme(svgDark: string): string {
   const colorMap: Record<string, string> = {
+    "#070b14": "#f8fafc",
     "#0a0e17": "#f8fafc",
     "#0a0f1c": "#f8fafc",
+    "#0b0f19": "#f8fafc",
     "#0b1120": "#f8fafc",
     "#0d1117": "#ffffff",
     "#0f172a": "#f8fafc",
@@ -90,25 +95,54 @@ function adaptSvgToLightTheme(svgDark: string): string {
     "#30363d": "#cbd5e1",
     "#334155": "#cbd5e1",
     "#475569": "#94a3b8",
+    "#f9fafb": "#0f172a",
     "#f8fafc": "#0f172a",
     "#f0f6fc": "#0f172a",
     "#f1f5f9": "#1e293b",
     "#e2e8f0": "#1e293b",
     "#cbd5e1": "#475569",
+    "#9ca3af": "#475569",
     "#94a3b8": "#64748b",
   };
-  return svgDark.replace(
-    /#(0a0e17|0a0f1c|0b1120|0d1117|0f172a|111827|161b22|172033|1e293b|21262d|30363d|334155|475569|f8fafc|f0f6fc|f1f5f9|e2e8f0|cbd5e1|94a3b8)\b/gi,
+  let out = svgDark.replace(
+    /#(070b14|0a0e17|0a0f1c|0b0f19|0b1120|0d1117|0f172a|111827|161b22|172033|1e293b|21262d|30363d|334155|475569|f9fafb|f8fafc|f0f6fc|f1f5f9|e2e8f0|cbd5e1|9ca3af|94a3b8)\b/gi,
     (match) => colorMap[match.toLowerCase()] ?? match,
   );
+  // Dark-first renderers sometimes draw white text on dark backgrounds; convert text fills to dark ink in light mode.
+  out = out.replace(/(<text\b[^>]*\bfill=")#(?:fff|ffffff)(")/gi, "$1#0f172a$2");
+  return out;
 }
 
 /**
- * Namespaces internal `<defs>` IDs so multiple inline SVGs on the same page never collide.
+ * Strips XML prologs, normalizes 100% dimensions against viewBox, and namespaces internal `<defs>` IDs
+ * so multiple inline SVGs on the same page never collide.
  */
 function namespaceSvgIds(svg: string, prefix: string): string {
+  let out = svg.replace(/^\s*<\?xml[^>]*\?>\s*/i, "").trim();
+
+  // Replace width="100%" / height="100%" on root <svg> with explicit viewBox dimensions so intrinsic aspect ratio holds
+  const vbMatch = /<svg\b[^>]*\bviewBox="([^"]+)"/i.exec(out);
+  if (vbMatch?.[1]) {
+    const parts = vbMatch[1]
+      .trim()
+      .split(/[\s,]+/)
+      .map(Number);
+    if (parts.length === 4 && parts.every(Number.isFinite) && parts[2]! > 0 && parts[3]! > 0) {
+      const vbW = String(parts[2]);
+      const vbH = String(parts[3]);
+      out = out.replace(/(<svg\b[^>]*\bwidth=")100%(")/i, `$1${vbW}$2`);
+      out = out.replace(/(<svg\b[^>]*\bheight=")100%(")/i, `$1${vbH}$2`);
+    }
+  }
+
   const ids = new Set<string>();
-  for (const m of svg.matchAll(/\bid="([^"]+)"/g)) {
+  const defsMatch = /<defs\b[^>]*>([\s\S]*?)<\/defs>/gi;
+  for (const dm of out.matchAll(defsMatch)) {
+    for (const m of dm[1]!.matchAll(/\bid="([^"]+)"/g)) {
+      ids.add(m[1]!);
+    }
+  }
+  for (const m of out.matchAll(/\bid="([^"]+)"/g)) {
     const id = m[1]!;
     if (
       id.startsWith("marker") ||
@@ -123,13 +157,13 @@ function namespaceSvgIds(svg: string, prefix: string): string {
       ids.add(id);
     }
   }
-  let out = svg;
   for (const id of ids) {
     const safeId = id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     const nextId = `${prefix}-${id}`;
     out = out
       .replace(new RegExp(`\\bid="${safeId}"`, "g"), `id="${nextId}"`)
-      .replace(new RegExp(`url\\(#${safeId}\\)`, "g"), `url(#${nextId})`);
+      .replace(new RegExp(`url\\(#${safeId}\\)`, "g"), `url(#${nextId})`)
+      .replace(new RegExp(`\\b(xlink:href|href)="#${safeId}"`, "g"), `$1="#${nextId}"`);
   }
   return out;
 }
@@ -299,29 +333,106 @@ end ServoDriveThread;`,
   },
 
   modelica: {
-    filename: "ChuaNonlinearCircuit.mo",
-    title: "Chua's Chaotic RLC & Piecewise-Linear Circuit",
+    filename: "RCLowPassCircuit.mo",
+    title: "First-Order RC Low-Pass Electrical Circuit",
     description:
-      "Standard Modelica 3.x acausal electrical network with linear passives, gyrator inductance, and a piecewise-linear active Chua diode.",
+      "Self-contained Modelica acausal electrical schematic connecting a voltage source, resistor, capacitor, and ground reference.",
     viewLabel: "Acausal Electrical Schematic",
-    code: `model ChuaNonlinearCircuit "Chua's chaotic oscillator circuit"
-  parameter Real C1 = 10.0 "Capacitor C1 [F]";
-  parameter Real C2 = 100.0 "Capacitor C2 [F]";
-  parameter Real L = 18.0 "Inductor L [H]";
-  parameter Real G = 0.7 "Conductance R [S]";
-  parameter Real Ga = -0.757576 "Inner diode slope [S]";
-  parameter Real Gb = -0.409091 "Outer diode slope [S]";
+    code: `model RCLowPassCircuit "First-order RC low-pass electrical filter"
+  connector Pin "Electrical pin connector"
+    Real v "Potential [V]";
+    flow Real i "Current [A]";
+    annotation(Icon(graphics={
+      Rectangle(extent={{-100,-100},{100,100}}, lineColor={0,0,255}, fillColor={0,0,255}, fillPattern=FillPattern.Solid)
+    }));
+  end Pin;
 
-  Real v1(start = 0.15) "Voltage across C1 [V]";
-  Real v2(start = 0.0) "Voltage across C2 [V]";
-  Real iL(start = 0.0) "Inductor current [A]";
-  Real i_nl "Nonlinear Chua diode current [A]";
+  partial model TwoPin "Two-pin electrical element"
+    Pin p "Positive pin"
+      annotation(Placement(transformation(extent={{-110,-10},{-90,10}})));
+    Pin n "Negative pin"
+      annotation(Placement(transformation(extent={{90,-10},{110,10}})));
+    Real v "Voltage drop [V]";
+    Real i "Branch current [A]";
+  equation
+    v = p.v - n.v;
+    0 = p.i + n.i;
+    i = p.i;
+  end TwoPin;
+
+  model Resistor "Linear electrical resistor"
+    extends TwoPin;
+    parameter Real R = 1000.0 "Resistance [Ohm]";
+  equation
+    v = R * i;
+    annotation(Icon(graphics={
+      Line(points={{-100,0},{-60,0}}, color={0,0,255}),
+      Line(points={{60,0},{100,0}}, color={0,0,255}),
+      Rectangle(extent={{-60,-28},{60,28}}, lineColor={0,0,255}, fillColor={255,255,255}, fillPattern=FillPattern.Solid),
+      Text(extent={{-100,40},{100,90}}, textString="%name", lineColor={0,0,255})
+    }));
+  end Resistor;
+
+  model Capacitor "Linear electrical capacitor"
+    extends TwoPin;
+    parameter Real C = 1e-6 "Capacitance [F]";
+  equation
+    C * der(v) = i;
+    annotation(Icon(graphics={
+      Line(points={{-100,0},{-16,0}}, color={0,0,255}),
+      Line(points={{16,0},{100,0}}, color={0,0,255}),
+      Line(points={{-16,48},{-16,-48}}, color={0,0,255}),
+      Line(points={{16,48},{16,-48}}, color={0,0,255}),
+      Text(extent={{-100,54},{100,104}}, textString="%name", lineColor={0,0,255})
+    }));
+  end Capacitor;
+
+  model StepSource "Constant DC voltage source"
+    Pin p "Positive pin"
+      annotation(Placement(transformation(extent={{-10,90},{10,110}})));
+    Pin n "Negative pin"
+      annotation(Placement(transformation(extent={{-10,-110},{10,-90}})));
+    parameter Real V0 = 5.0 "Step voltage [V]";
+  equation
+    p.v - n.v = V0;
+    p.i + n.i = 0;
+    annotation(Icon(graphics={
+      Line(points={{0,100},{0,50}}, color={0,0,255}),
+      Line(points={{0,-50},{0,-100}}, color={0,0,255}),
+      Ellipse(extent={{-50,-50},{50,50}}, lineColor={0,0,255}, fillColor={255,255,255}, fillPattern=FillPattern.Solid),
+      Line(points={{-26,-12},{0,-12},{0,16},{26,16}}, color={0,0,255}),
+      Text(extent={{-130,-20},{-58,20}}, textString="%name", lineColor={0,0,255})
+    }));
+  end StepSource;
+
+  model Ground "Electrical ground reference"
+    Pin p "Ground pin"
+      annotation(Placement(transformation(extent={{-10,90},{10,110}})));
+  equation
+    p.v = 0;
+    annotation(Icon(graphics={
+      Line(points={{0,100},{0,20}}, color={0,0,255}),
+      Line(points={{-60,20},{60,20}}, color={0,0,255}),
+      Line(points={{-40,-8},{40,-8}}, color={0,0,255}),
+      Line(points={{-20,-36},{20,-36}}, color={0,0,255}),
+      Text(extent={{-100,-96},{100,-50}}, textString="%name", lineColor={0,0,255})
+    }));
+  end Ground;
+
+  StepSource V1(V0 = 5.0) "Input voltage source"
+    annotation(Placement(transformation(extent={{-80,-20},{-40,20}})));
+  Resistor R1(R = 1000.0) "Series resistor"
+    annotation(Placement(transformation(extent={{-20,20},{20,60}})));
+  Capacitor C1(C = 1e-6) "Shunt capacitor"
+    annotation(Placement(transformation(origin={60,0}, extent={{-20,-20},{20,20}}, rotation=-90)));
+  Ground Gnd "Ground potential"
+    annotation(Placement(transformation(extent={{-20,-80},{20,-40}})));
 equation
-  i_nl = Gb * v1 + 0.5 * (Ga - Gb) * (abs(v1 + 1.0) - abs(v1 - 1.0));
-  C1 * der(v1) = G * (v2 - v1) - i_nl;
-  C2 * der(v2) = G * (v1 - v2) + iL;
-  L * der(iL) = -v2;
-end ChuaNonlinearCircuit;`,
+  connect(V1.p, R1.p);
+  connect(R1.n, C1.p);
+  connect(C1.n, Gnd.p);
+  connect(V1.n, Gnd.p);
+end RCLowPassCircuit;`,
   },
 
   ampl: {
@@ -383,11 +494,14 @@ subject to Demand_Satisfaction {j in DEST}:
     part pack : BatteryPack;
     part inverter : TractionInverter;
     part motor : EAxleMotor;
+    connection dcBus connect pack.dcOut to inverter.dcIn;
+    connection phaseBus connect inverter.acOut to motor.acIn;
   }
 
   requirement def ThermalSafetyReq {
     doc /* Pack cell temperature shall remain below 333.15 K under peak load. */
   }
+  satisfy ThermalSafetyReq by ElectricVehicle;
 }`,
   },
 
@@ -764,22 +878,74 @@ end subroutine thermal_node_step`,
     filename: "MediumAltitudeUav.xml",
     title: "JSBSim 6-DOF Fixed-Wing UAV Flight Dynamics Model",
     description:
-      "Aerospace flight dynamics configuration specifying wing geometry, mass balance, turboprop thrust, pitch FCS channel, and lift/drag polars.",
+      "Aerospace flight dynamics configuration specifying wing geometry, mass balance, landing gear, turboprop thrust, pitch FCS channel, and lift/drag polars.",
     viewLabel: "JSBSim 6-DOF Flight Control & Aero Block Diagram",
     code: `<?xml version="1.0"?>
-<fdm_config name="MediumAltitudeUAV" version="2.0">
+<fdm_config name="MediumAltitudeUAV" version="2.0" release="PRODUCTION">
+  <fileheader>
+    <author>Ansatz Aerospace Team</author>
+    <description>Medium-Altitude Fixed-Wing UAV 6-DOF Flight Dynamics Model</description>
+  </fileheader>
   <metrics>
     <wingarea unit="M2"> 6.40 </wingarea>
     <wingspan unit="M"> 8.50 </wingspan>
     <chord unit="M"> 0.75 </chord>
+    <htailarea unit="M2"> 1.15 </htailarea>
+    <htailarm unit="M"> 2.60 </htailarm>
+    <vtailarea unit="M2"> 0.78 </vtailarea>
+    <vtailarm unit="M"> 2.55 </vtailarm>
+    <location name="AERORP" unit="M">
+      <x> 2.20 </x>
+      <y> 0.0 </y>
+      <z> 0.0 </z>
+    </location>
   </metrics>
   <mass_balance>
     <emptywt unit="KG"> 185.0 </emptywt>
+    <location name="CG" unit="M">
+      <x> 2.12 </x>
+      <y> 0.0 </y>
+      <z> 0.0 </z>
+    </location>
     <ixx unit="KG*M2"> 94.0 </ixx>
     <iyy unit="KG*M2"> 142.0 </iyy>
     <izz unit="KG*M2"> 218.0 </izz>
+    <ixz unit="KG*M2"> 0.0 </ixz>
   </mass_balance>
+  <ground_reactions>
+    <contact type="BOGEY" name="NOSE">
+      <location unit="M"> <x> 0.65 </x> <y> 0.0 </y> <z> -0.68 </z> </location>
+      <static_friction> 0.8 </static_friction>
+      <dynamic_friction> 0.5 </dynamic_friction>
+      <spring_coeff unit="LBS/FT"> 1400.0 </spring_coeff>
+      <damping_coeff unit="LBS/FT/SEC"> 450.0 </damping_coeff>
+      <steerable> 1 </steerable>
+    </contact>
+    <contact type="BOGEY" name="MAIN_LEFT">
+      <location unit="M"> <x> 2.38 </x> <y> -0.82 </y> <z> -0.68 </z> </location>
+      <static_friction> 0.8 </static_friction>
+      <dynamic_friction> 0.5 </dynamic_friction>
+      <spring_coeff unit="LBS/FT"> 3200.0 </spring_coeff>
+      <damping_coeff unit="LBS/FT/SEC"> 950.0 </damping_coeff>
+      <brake_group> LEFT </brake_group>
+    </contact>
+    <contact type="BOGEY" name="MAIN_RIGHT">
+      <location unit="M"> <x> 2.38 </x> <y> 0.82 </y> <z> -0.68 </z> </location>
+      <static_friction> 0.8 </static_friction>
+      <dynamic_friction> 0.5 </dynamic_friction>
+      <spring_coeff unit="LBS/FT"> 3200.0 </spring_coeff>
+      <damping_coeff unit="LBS/FT/SEC"> 950.0 </damping_coeff>
+      <brake_group> RIGHT </brake_group>
+    </contact>
+  </ground_reactions>
+  <propulsion>
+    <engine name="UAV_Turboprop">
+      <location unit="M"> <x> 0.40 </x> <y> 0.0 </y> <z> 0.0 </z> </location>
+      <max_thrust> 220.0 </max_thrust>
+    </engine>
+  </propulsion>
   <flight_control name="PitchAutopilot">
+    <!-- Inputs/outputs reference JSBSim runtime property-tree nodes, not workspace files -->
     <channel name="Pitch">
       <summer name="PitchError">
         <input>ap/theta-cmd-rad</input>
@@ -792,6 +958,36 @@ end subroutine thermal_node_step`,
       </pure_gain>
     </channel>
   </flight_control>
+  <aerodynamics>
+    <axis name="LIFT">
+      <function name="aero/coefficient/CLalpha">
+        <product>
+          <property>aero/qbar-psf</property>
+          <property>metrics/Sw-sqft</property>
+          <value> 5.10 </value>
+        </product>
+      </function>
+    </axis>
+    <axis name="DRAG">
+      <function name="aero/coefficient/CD0">
+        <product>
+          <property>aero/qbar-psf</property>
+          <property>metrics/Sw-sqft</property>
+          <value> 0.025 </value>
+        </product>
+      </function>
+    </axis>
+    <axis name="PITCH">
+      <function name="aero/coefficient/Cmalpha">
+        <product>
+          <property>aero/qbar-psf</property>
+          <property>metrics/Sw-sqft</property>
+          <property>metrics/cbarw-ft</property>
+          <value> -0.82 </value>
+        </product>
+      </function>
+    </axis>
+  </aerodynamics>
 </fdm_config>`,
   },
 
@@ -801,29 +997,26 @@ end subroutine thermal_node_step`,
     description:
       "Cryogenic liquid rocket engine balance deck coupling LOX/CH4 turbopumps, regenerative cooling jacket, preburner, and main thrust chamber.",
     viewLabel: "ROCETS Propulsion Cycle P&ID Schematic",
-    code: `TITLE LOX-Methane Staged Expander Engine Cycle
-MODULE TURBOPUMP TP_LOX
-  EFFICIENCY = 0.78
-  PRESSURE_RATIO = 22.4
-  FLOW_RATE = 84.5
-MODULE TURBOPUMP TP_CH4
-  EFFICIENCY = 0.75
-  PRESSURE_RATIO = 26.0
-  FLOW_RATE = 24.1
-MODULE HEAT_EXCHANGER REGEN_JACKET
-  HEAT_LOAD = 14.2E6
-  DP_FRAC = 0.08
-MODULE TURBINE DRIVE_TURB
-  EFFICIENCY = 0.81
-  POWER_MW = 6.8
-MODULE CHAMBER MAIN_TCA
-  PC = 135.0
-  MR = 3.50
-  ISP_VAC = 364.2
-CONNECT TP_CH4.OUT -> REGEN_JACKET.IN
-CONNECT REGEN_JACKET.OUT -> DRIVE_TURB.IN
-CONNECT DRIVE_TURB.OUT -> MAIN_TCA.FUEL_IN
-CONNECT TP_LOX.OUT -> MAIN_TCA.OX_IN`,
+    code: `DECK: LoxMethaneExpander
+TITLE: "LOX-Methane Staged Expander Engine Cycle"
+
+COMPONENTS:
+  TP_LOX TYPE=PUMP FLUID=LOX
+    PARAMS: DESIGN_FLOW=84.5, EFFICIENCY=0.78, DESIGN_HEAD=2240.0
+  TP_CH4 TYPE=PUMP FLUID=CH4
+    PARAMS: DESIGN_FLOW=24.1, EFFICIENCY=0.75, DESIGN_HEAD=2600.0
+  REGEN_JACKET TYPE=COOLING_JACKET FLUID=CH4
+    PARAMS: SURFACE_AREA=1.8, LENGTH=1.4
+  DRIVE_TURB TYPE=TURBINE FLUID=CH4
+    PARAMS: PRESSURE_RATIO=1.65, EFFICIENCY=0.81
+  MAIN_TCA TYPE=CHAMBER
+    PARAMS: DESIGN_PC=1.35E7, DESIGN_MR=3.50, THROAT_AREA=0.042
+
+CONNECTIONS:
+  TP_CH4.DISCHARGE -> REGEN_JACKET.COOL_IN FLUID=CH4
+  REGEN_JACKET.COOL_OUT -> DRIVE_TURB.INLET FLUID=CH4
+  DRIVE_TURB.DISCHARGE -> MAIN_TCA.INJ_FUEL FLUID=CH4
+  TP_LOX.DISCHARGE -> MAIN_TCA.INJ_OX FLUID=LOX`,
   },
 
   ccsds: {
@@ -858,22 +1051,27 @@ META_STOP
     description:
       "Multi-rate block schematic coupling a command summing junction, servo valve transfer function, hydraulic cylinder integrator, and LVDT feedback.",
     viewLabel: "EASY5 Control Block Schematic",
-    code: `TITLE = Primary Flight Control Electro-Hydraulic Servo Actuator
-COMPONENT SUM1 TYPE = SJ
-  PARAMETER G1 = 1.0, G2 = -1.0
-COMPONENT GAIN1 TYPE = GN
-  PARAMETER K = 18.5
-COMPONENT VALVE1 TYPE = TF
-  PARAMETER K = 1.25, TAU = 0.008
-COMPONENT CYL1 TYPE = IN
-  PARAMETER IC = 0.0, GAIN = 1.0
-COMPONENT LVDT1 TYPE = LA
-  PARAMETER K = 1.0, TAU = 0.002
-CONNECT SUM1.S_OUT TO GAIN1.S_IN
-CONNECT GAIN1.S_OUT TO VALVE1.S_IN
-CONNECT VALVE1.S_OUT TO CYL1.S_IN
-CONNECT CYL1.S_OUT TO LVDT1.S_IN
-CONNECT LVDT1.S_OUT TO SUM1.S_IN2`,
+    code: `MODEL: ElectroHydraulicActuator
+TITLE: "Primary Flight Control Electro-Hydraulic Servo Actuator"
+
+COMPONENTS:
+  SUM1 TYPE=GP/SJ TITLE="Cmd Summing" X=80 Y=140
+    XP: SGN1=1.0, SGN2=-1.0, K1=1.0, K2=1.0
+  GAIN1 TYPE=GP/GA TITLE="Servo Gain" X=230 Y=140
+    XP: K=18.5
+  VALVE1 TYPE=GP/LA TITLE="Servo Valve" X=380 Y=140
+    XP: GAIN=1.25, TAU1=0.0, TAU2=0.008
+  CYL1 TYPE=GP/IN TITLE="Actuator Cyl" X=530 Y=140
+    XP: GAIN=1.0, S0=0.0
+  LVDT1 TYPE=GP/LA TITLE="LVDT Sensor" X=305 Y=270
+    XP: GAIN=1.0, TAU1=0.0, TAU2=0.002
+
+CONNECTIONS:
+  SUM1.OUT -> GAIN1.IN
+  GAIN1.OUT -> VALVE1.IN
+  VALVE1.OUT -> CYL1.IN
+  CYL1.OUT -> LVDT1.IN
+  LVDT1.OUT -> SUM1.IN2`,
   },
 
   twentysim: {
@@ -1149,23 +1347,23 @@ run 0.0 10.0 0.001`,
       "Spatial multibody tree defining chassis, upper/lower control arms, steering knuckle, wheel hub, kinematic joints, and coilover force elements.",
     viewLabel: "SIMPACK Kinematic Tree & Force Element Graph",
     code: `! SIMPACK Multibody Suspension Deck
-header.title = 'DoubleWishboneCorner'
-body.chassis.mass = 420.0
-body.upright.mass = 18.5
-body.wheel_hub.mass = 24.0
-joint.j_chassis.body1 = 'ground'
-joint.j_chassis.body2 = 'chassis'
-joint.j_chassis.type = 'prismatic'
-joint.j_arm.body1 = 'chassis'
-joint.j_arm.body2 = 'upright'
-joint.j_arm.type = 'revolute'
-joint.j_spindle.body1 = 'upright'
-joint.j_spindle.body2 = 'wheel_hub'
-joint.j_spindle.type = 'revolute'
-force.coilover.body1 = 'chassis'
-force.coilover.body2 = 'upright'
-force.coilover.k = 36000.0
-force.coilover.c = 2400.0`,
+set k_coil = 36000.0
+set c_coil = 2400.0
+
+BODY chassis Chassis_Sprung 420.0 180.0 410.0 460.0
+BODY upright Steering_Upright 18.5 0.45 0.45 0.30
+BODY wheel_hub Wheel_Hub_Tire 24.0 0.85 1.40 0.85
+
+MARKER m_gnd $inertial 0.0 0.0 0.0
+MARKER m_chassis chassis 0.0 0.0 0.45
+MARKER m_upright upright 0.0 0.72 0.35
+MARKER m_hub wheel_hub 0.0 0.78 0.35
+
+JOINT j_heave prismatic m_gnd m_chassis 50.0 10.0
+JOINT j_wishbone revolute m_chassis m_upright
+JOINT j_spindle revolute m_upright m_hub
+
+FORCE coilover m_chassis m_upright 0 0 k_coil 0 0 c_coil`,
   },
 
   pscad: {
@@ -1178,17 +1376,19 @@ force.coilover.c = 2400.0`,
   <definitions>
     <definition name="Main">
       <schematic>
-        <Bus id="Bus_Grid" name="Grid_230kV" x="140" y="140" BaseKV="230.0" />
-        <Bus id="Bus_PCC" name="PCC_34kV" x="380" y="140" BaseKV="34.5" />
-        <component id="Src1" type="Source3Ph" name="GridThevenin" x="60" y="140" Vbase="230.0" freq="60.0" />
-        <component id="Xfmr1" type="Transformer2W" name="MainStepUp" x="260" y="140" MVA="150.0" Xl="0.10" />
-        <component id="Brk1" type="Breaker3Ph" name="FaultBreaker" x="500" y="140" tOpen="0.15" />
-        <component id="Load1" type="RLCLoad" name="FeederLoad" x="620" y="140" P="85.0" Q="24.0" />
+        <Bus id="Bus_Grid" name="Grid_230kV" x="140" y="100" BaseKV="230.0" />
+        <Bus id="Bus_PCC" name="PCC_34kV" x="380" y="100" BaseKV="34.5" />
+        <component id="Src1" type="Source3Ph" name="GridThevenin" x="60" y="100" Vbase="230.0" freq="60.0" />
+        <component id="Xfmr1" type="Transformer2W" name="MainStepUp" x="260" y="100" MVA="150.0" Xl="0.10" />
+        <component id="Brk1" type="Breaker3Ph" name="FaultBreaker" x="500" y="100" tOpen="0.15" />
+        <component id="Load1" type="RLCLoad" name="FeederLoad" x="500" y="210" P="85.0" Q="24.0" />
+        <component id="Ibr1" type="InverterIBR" name="SolarIBR_40MW" x="380" y="210" P="40.0" />
         <Wire id="W1" src="Src1" dst="Bus_Grid" />
         <Wire id="W2" src="Bus_Grid" dst="Xfmr1" />
         <Wire id="W3" src="Xfmr1" dst="Bus_PCC" />
         <Wire id="W4" src="Bus_PCC" dst="Brk1" />
         <Wire id="W5" src="Brk1" dst="Load1" />
+        <Wire id="W6" src="Ibr1" dst="Bus_PCC" />
       </schematic>
     </definition>
   </definitions>
@@ -2973,6 +3173,1516 @@ TR = "Z1P OR 51P1T"`,
   </wml2:observationMember>
 </wml2:Collection>`,
   },
+
+  magicdraw: {
+    filename: "FlightActuatorArch.mdxml",
+    title: "MagicDraw / Cameo XMI Block Definition Architecture",
+    description:
+      "Cameo Systems Modeler XMI defining SysML blocks, directed flow ports, and enterprise stereotype assignments.",
+    viewLabel: "MagicDraw BDD & Port Architecture",
+    code: `<?xml version="1.0" encoding="UTF-8"?>
+<xmi:XMI xmi:version="2.5"
+  xmlns:xmi="http://www.omg.org/spec/XMI/20131001"
+  xmlns:uml="http://www.omg.org/spec/UML/20131001">
+  <uml:Model xmi:id="m_sys" name="FlightControlSystem">
+    <packagedElement xmi:type="uml:Class" xmi:id="blk_fcc" name="FlightControlComputer">
+      <ownedAttribute xmi:id="p_cmd" name="actuatorCmd" type="Real"/>
+    </packagedElement>
+    <packagedElement xmi:type="uml:Class" xmi:id="blk_act" name="ElectroHydrostaticActuator">
+      <ownedAttribute xmi:id="p_force" name="hingeTorqueNm" type="Real"/>
+    </packagedElement>
+    <packagedElement xmi:type="uml:Association" xmi:id="assoc_1" name="commands">
+      <memberEnd xmi:idref="blk_fcc"/>
+      <memberEnd xmi:idref="blk_act"/>
+    </packagedElement>
+  </uml:Model>
+</xmi:XMI>`,
+  },
+
+  atopile: {
+    filename: "RCLowPassFilter.ato",
+    title: "atopile Code-First Hardware Schematic & MNA Filter",
+    description:
+      "Declarative electronics module connecting a 5V source, 1k resistor, and 100nF capacitor across signal nets.",
+    viewLabel: "atopile Circuit Netlist Schematic",
+    code: `module RCLowPass:
+    signal vin
+    signal vout
+    signal gnd
+
+    v1 = new VoltageSource
+    r1 = new Resistor
+    c1 = new Capacitor
+    v1.voltage = 5V
+    r1.resistance = 1kohm
+    c1.capacitance = 100nF
+
+    v1.p1 ~ vin
+    v1.p2 ~ gnd
+    vin ~> r1 ~> vout
+    vout ~> c1 ~> gnd`,
+  },
+
+  kicad: {
+    filename: "VoltageDivider.kicad_sch",
+    title: "KiCad 8 S-Expression Schematic Netlist",
+    description:
+      "KiCad schematic sheet with embedded library symbol definitions, SMD footprints, and labeled net connections.",
+    viewLabel: "KiCad Schematic Symbols & Net Graph",
+    code: `(kicad_sch
+  (version 20231120)
+  (lib_symbols
+    (symbol "Device:R"
+      (symbol "R_1_1"
+        (pin passive line (at 0 3.81 270) (length 1.27) (name "~") (number "1"))
+        (pin passive line (at 0 -3.81 90) (length 1.27) (name "~") (number "2"))
+      )
+    )
+  )
+  (symbol (lib_id "Device:R") (at 50 50 0)
+    (property "Reference" "R1")
+    (property "Value" "10k")
+    (property "Footprint" "Resistor_SMD:R_0603")
+  )
+  (symbol (lib_id "Device:R") (at 70 50 0)
+    (property "Reference" "R2")
+    (property "Value" "4.7k")
+    (property "Footprint" "Resistor_SMD:R_0603")
+  )
+  (label "VCC" (at 50 46.19 0))
+  (label "GND" (at 50 53.81 0))
+)`,
+  },
+
+  vhdl: {
+    filename: "RippleCarryAdder.vhd",
+    title: "IEEE 1076 VHDL Structural Full-Adder Stage",
+    description: "Synthesizable VHDL entity and RTL architecture defining combinational sum and carry-out signal flow.",
+    viewLabel: "VHDL RTL Block & Signal Graph",
+    code: `library ieee;
+use ieee.std_logic_1164.all;
+
+entity FullAdder is
+  port (
+    a    : in  std_logic;
+    b    : in  std_logic;
+    cin  : in  std_logic;
+    sum  : out std_logic;
+    cout : out std_logic
+  );
+end entity FullAdder;
+
+architecture rtl of FullAdder is
+begin
+  sum  <= a xor b xor cin;
+  cout <= (a and b) or (cin and (a xor b));
+end architecture rtl;`,
+  },
+
+  verilog: {
+    filename: "AluStage.v",
+    title: "IEEE 1364 Verilog Synchronous ALU Pipeline",
+    description: "Synthesizable Verilog module with clocked opcode execution and combinational zero-flag output.",
+    viewLabel: "Verilog Module & Port Datapath",
+    code: `module alu_stage (
+  input  wire       clk,
+  input  wire [3:0] a,
+  input  wire [3:0] b,
+  input  wire [1:0] op,
+  output reg  [3:0] y,
+  output wire       zero
+);
+  always @(posedge clk) begin
+    case (op)
+      2'b00: y <= a + b;
+      2'b01: y <= a - b;
+      2'b10: y <= a & b;
+      default: y <= a | b;
+    endcase
+  end
+  assign zero = (y == 4'b0000);
+endmodule`,
+  },
+
+  stl: {
+    filename: "TetraPrismMesh.stl",
+    title: "ASCII STL 3D Closed-Manifold Surface Mesh",
+    description:
+      "Watertight ASCII STL triangular polyhedron evaluated for Euler characteristic (V-E+F=2), volume, and centroid.",
+    viewLabel: "3D Triangle Mesh & Mass Properties",
+    code: `solid calibration_tetrahedron
+  facet normal 0.0 0.0 -1.0
+    outer loop
+      vertex 0.0 0.0 0.0
+      vertex 10.0 0.0 0.0
+      vertex 0.0 10.0 0.0
+    endloop
+  endfacet
+  facet normal 0.0 -1.0 0.0
+    outer loop
+      vertex 0.0 0.0 0.0
+      vertex 0.0 0.0 10.0
+      vertex 10.0 0.0 0.0
+    endloop
+  endfacet
+  facet normal -1.0 0.0 0.0
+    outer loop
+      vertex 0.0 0.0 0.0
+      vertex 0.0 10.0 0.0
+      vertex 0.0 0.0 10.0
+    endloop
+  endfacet
+  facet normal 0.57735 0.57735 0.57735
+    outer loop
+      vertex 10.0 0.0 0.0
+      vertex 0.0 10.0 0.0
+      vertex 0.0 0.0 10.0
+    endloop
+  endfacet
+endsolid calibration_tetrahedron`,
+  },
+
+  obj: {
+    filename: "UnitCubeMesh.obj",
+    title: "Wavefront OBJ 3D Quad B-Rep & Outward Normals",
+    description:
+      "3D quad-face solid mesh triangulated and verified for manifold volume, surface area, and smooth vertex normals.",
+    viewLabel: "3D Wavefront OBJ Solid Mesh",
+    code: `o UnitCubeSolid
+v 0 0 0
+v 1 0 0
+v 1 1 0
+v 0 1 0
+v 0 0 1
+v 1 0 1
+v 1 1 1
+v 0 1 1
+f 1 4 3 2
+f 5 6 7 8
+f 1 2 6 5
+f 3 4 8 7
+f 1 5 8 4
+f 2 3 7 6`,
+  },
+
+  gerber: {
+    filename: "TopCopperTrace.gbr",
+    title: "RS-274X Gerber 2D PCB Copper Artwork",
+    description: "Extended Gerber aperture definitions, flashed SMD pads, and interpolated copper trace routing.",
+    viewLabel: "2D PCB Copper Artwork & Trace Preview",
+    code: `%FSLAX36Y36*%
+%MOMM*%
+%ADD10C,0.4000*%
+%ADD11R,1.2000X0.8000*%
+G04 Top Copper Signal Layer*
+D11*
+X10000000Y10000000D03*
+X30000000Y20000000D03*
+D10*
+X10000000Y10000000D02*
+X20000000Y10000000D01*
+X20000000Y20000000D01*
+X30000000Y20000000D01*
+M02*`,
+  },
+
+  dxf: {
+    filename: "MountingFlange.dxf",
+    title: "AutoCAD DXF 2D Flange Profile & Bolt Pattern",
+    description:
+      "DXF ENTITIES deck defining an outer mounting contour, central bore circle, and M8 perimeter bolt holes.",
+    viewLabel: "2D CAD Profile & Feature Tree",
+    code: `0
+SECTION
+2
+ENTITIES
+0
+LINE
+8
+OUTER_PROFILE
+10
+0.0
+20
+0.0
+11
+120.0
+21
+0.0
+0
+CIRCLE
+8
+BORE
+10
+60.0
+20
+40.0
+40
+20.0
+0
+ENDSEC
+0
+EOF`,
+  },
+
+  gcode: {
+    filename: "PocketMilling.gcode",
+    title: "ISO 6983 G-Code 3-Axis CNC Pocket Toolpath",
+    description:
+      "CNC milling toolpath with rapid positioning (G00), linear feed cuts (G01), and circular arc corner fillets (G03).",
+    viewLabel: "3-Axis CNC Toolpath & Feed Envelope",
+    code: `O9001 (ROUNDED RECTANGLE POCKET)
+G21 G90 G17 G54
+S10000 M03
+G00 X10 Y0 Z5
+G01 Z-3 F300
+G01 X70 Y0 F600
+G03 X80 Y10 I0 J10
+G01 X80 Y50
+G03 X70 Y60 I-10 J0
+G01 X10 Y60
+G00 Z5
+M05
+M30`,
+  },
+
+  gridlabd: {
+    filename: "IEEE4NodeFeeder.glm",
+    title: "GridLAB-D Distribution Feeder Powerflow Model",
+    description:
+      "Three-phase unbalanced distribution feeder with overhead line configuration, regulator bus, and ZIP spot load.",
+    viewLabel: "GridLAB-D Distribution Feeder Topology",
+    code: `module powerflow;
+
+object overhead_line_conductor {
+  name cond_acsr;
+  geometric_mean_radius 0.0244 ft;
+  resistance 0.306 Ohm/mile;
+}
+
+object node {
+  name bus_source;
+  phases "ABCN";
+  nominal_voltage 7200;
+  bustype SWING;
+}
+
+object overhead_line {
+  name line_1_2;
+  phases "ABCN";
+  from bus_source;
+  to bus_load;
+  length 2000 ft;
+}
+
+object load {
+  name bus_load;
+  phases "ABCN";
+  nominal_voltage 7200;
+  constant_power_A 150000+75000j;
+}`,
+  },
+
+  cyme: {
+    filename: "UrbanFeeder.sxst",
+    title: "Eaton CYME Distribution Network & Spot Loads",
+    description:
+      "CYME ASCII feeder topology with substation source, primary distribution section, and three-phase customer load.",
+    viewLabel: "CYME Distribution Single-Line Diagram",
+    code: `[NODES]
+N1 0 0 12.47
+N2 120 0 12.47
+N3 240 40 12.47
+
+[SOURCES]
+SUB_1 N1 12.47 12.47
+
+[SECTIONS]
+SEC_1 N1 N2 ABC 300 OH_ACSR
+SEC_2 N2 N3 ABC 450 OH_ACSR
+
+[SPOT_LOADS]
+LD_1 SEC_2 N3 850.0 210.0`,
+  },
+
+  powerworld: {
+    filename: "ThreeBusAux.aux",
+    title: "PowerWorld Simulator .aux Bus & Transmission Case",
+    description:
+      "PowerWorld auxiliary data deck declaring generator slack bus, PV regulation bus, and 138 kV transmission branch.",
+    viewLabel: "PowerWorld One-Line Bus-Branch Graph",
+    code: `DATA (Bus, [BusNum,BusName,BusNomVolt,BusSlack])
+{
+  1 "GEN_SLACK" 138.0 "YES"
+  2 "LOAD_CITY" 138.0 "NO"
+}
+DATA (Gen, [BusNum,GenID,GenMW,GenVoltSet])
+{
+  1 "1" 125.0 1.02
+}
+DATA (Branch, [BusNum,BusNum:1,LineCircuit,LineR,LineX])
+{
+  1 2 "1" 0.02 0.14
+}
+DATA (Load, [BusNum,LoadID,LoadMW,LoadMVR])
+{
+  2 "1" 120.0 40.0
+}`,
+  },
+
+  pypsa: {
+    filename: "TwoAreaGrid.pypsa",
+    title: "PyPSA Multi-Area DC/AC Optimal Power Flow",
+    description:
+      "Declarative PyPSA grid network coupling HVDC/AC corridors, dispatchable generation, and regional demand.",
+    viewLabel: "PyPSA Network & Optimal Dispatch Graph",
+    code: `bus North v_nom=380
+bus South v_nom=380
+generator G1 bus=North p_nom=250 marginal_cost=42.0
+load L1 bus=South p_set=180
+line Corridor_NS bus0=North bus1=South x=0.12 r=0.015 s_nom=300
+storage_unit BESS1 bus=South p_nom=50 max_hours=4`,
+  },
+
+  rtds: {
+    filename: "RealTimeRack.dft",
+    title: "RTDS RSCAD Real-Time Substation EMT Draft",
+    description:
+      "Real-time digital simulator draft linking a 230 kV Three-Phase Source, Transmission Pi-Section, and Relay Bus.",
+    viewLabel: "RTDS Real-Time EMT Rack Schematic",
+    code: `DRAFT_VERSION 5
+TIME_STEP 50e-6
+COMPONENT AC_SRC_230kV TYPE=SOURCE BUS=BUS_A VLL=230.0 FREQ=60.0
+COMPONENT LINE_PI_1 TYPE=PI_LINE FROM=BUS_A TO=BUS_B R=1.2 X=12.4
+COMPONENT LOAD_3PH TYPE=RL_LOAD BUS=BUS_B P_MW=150.0 Q_MVAR=30.0`,
+  },
+
+  simscript: {
+    filename: "HarborQueue.sim",
+    title: "SIMSCRIPT II.5 Discrete-Event Port Terminal Model",
+    description:
+      "Discrete-event stochastic queueing simulation modeling cargo vessels arriving at harbor crane berths.",
+    viewLabel: "SIMSCRIPT II.5 Discrete-Event Entity Flow",
+    code: `PREAMBLE
+  PROCESSES INCLUDE SHIP
+  RESOURCES INCLUDE BERTH
+  DEFINE N.BERTHS AS AN INTEGER VARIABLE
+END
+
+MAIN
+  LET N.BERTHS = 3
+  CREATE EVERY BERTH(1)
+  LET U.BERTH(1) = N.BERTHS
+  ACTIVATE A SHIP NOW
+  START SIMULATION
+END`,
+  },
+
+  sparql: {
+    filename: "PowertrainTraceability.rq",
+    title: "SPARQL 1.1 Digital Thread Traceability Query",
+    description:
+      "Federated RDF graph query linking SysML v2 requirements to Modelica DAE simulation artifacts and verification results.",
+    viewLabel: "SPARQL RDF Graph Pattern & Binding Flow",
+    code: `PREFIX ms:   <https://modelscript.org/ns/core#>
+PREFIX req:  <https://modelscript.org/ns/reqif#>
+PREFIX prov: <http://www.w3.org/ns/prov#>
+
+SELECT ?reqId ?modelName ?maxTempK ?status
+WHERE {
+  ?req a req:Requirement ;
+       req:identifier ?reqId ;
+       ms:verifiedBy ?model .
+  ?model ms:modelName ?modelName ;
+         prov:generated ?run .
+  ?run ms:peakTemperatureK ?maxTempK ;
+       ms:verdict ?status .
+  FILTER (?maxTempK < 333.15)
+}
+ORDER BY DESC(?maxTempK)`,
+  },
+
+  c37118: {
+    filename: "SubstationPmu.c37118",
+    title: "IEEE C37.118.2 Synchrophasor PMU Frame Stream",
+    description:
+      "60 Hz GPS-synchronized phasor measurement unit frame capturing 138 kV positive-sequence voltage, current, and frequency.",
+    viewLabel: "IEEE C37.118 Synchrophasor Frame & DAE Pipeline",
+    code: `pmu PMU_SUB_A idcode=101 fnom=60 rate=30
+  phasor V1_POS V mag=79674.3 ang=0.0
+  phasor I1_POS I mag=420.5 ang=-14.2
+  analog P_MW units=MW init=96.4
+  analog Q_MVAR units=MVAR init=24.1
+  digital BREAKER_52A init=1`,
+  },
+
+  iec104: {
+    filename: "FeederRtu.iec104",
+    title: "IEC 60870-5-104 Substation Telecontrol APDU",
+    description:
+      "TCP/IP substation SCADA telemetry profile mapping IOA breaker statuses and scaled floating-point bus measurements.",
+    viewLabel: "IEC 104 ASDU Telecontrol & DAE Mapping",
+    code: `station RTU_NORTH ca=101
+  point 1001 M_SP_TB_1 Breaker_52A init=1
+  point 1002 M_DP_TB_1 Disconnect_89B init=2
+  point 2001 M_ME_TF_1 Bus_138kV units=kV scale=1.0 init=138.4
+  point 2002 M_ME_TF_1 Feeder_MW units=MW scale=1.0 init=48.2
+  command 3001 C_SC_NA_1 Trip_52A`,
+  },
+
+  plscadd: {
+    filename: "TransmissionSpan230kV.plscadd",
+    title: "PLS-CADD 230 kV Overhead Line Catenary & Sag-Tension",
+    description:
+      "Transmission corridor model with steel lattice towers, ACSR Drake conductor parameters, and catenary ruling-span tension.",
+    viewLabel: "PLS-CADD Catenary Profile & Tower Clearance",
+    code: `LINE CORRIDOR_230KV voltage_kv=230
+CONDUCTOR Drake weight_n_per_m=16.0 r_ohm_per_km=0.072 gmr_m=0.0114
+STRUCTURE T101 x=0 y=0 z=0 height_m=32.0
+STRUCTURE T102 x=320 y=0 z=4.5 height_m=32.0
+SPAN S101 from=T101 to=T102 conductor=Drake tension_n=31500
+CRITERIA max_sag_m=9.2 min_clearance_m=7.6 temp_c=75.0`,
+  },
+
+  las: {
+    filename: "NorthSeaGammaLog.las",
+    title: "CWLS LAS 2.0 Petrophysical Wireline Well Log",
+    description:
+      "Depth-indexed borehole ASCII log recording gamma ray, bulk density, and deep resistivity across sandstone pay zones.",
+    viewLabel: "CWLS LAS Wellbore Depth & Curve Profile",
+    code: `~VERSION INFORMATION
+  VERS.                          2.0 : CWLS LOG ASCII STANDARD - VERSION 2.0
+  WRAP.                          NO  : ONE LINE PER DEPTH STEP
+~WELL INFORMATION
+  STRT.M                      2400.0 : START DEPTH
+  STOP.M                      2402.0 : STOP DEPTH
+  STEP.M                         0.5 : STEP
+  NULL.                      -999.25 : NULL VALUE
+  WELL.                  NORTH-SEA-4 : WELL NAME
+~CURVE INFORMATION
+  DEPT.M                             : DEPTH
+  GR  .GAPI                          : GAMMA RAY
+  RHOB.G/C3                          : BULK DENSITY
+  RT  .OHMM                          : DEEP RESISTIVITY
+~ASCII
+  2400.0   48.2   2.34   18.5
+  2400.5   32.6   2.21   42.0
+  2401.0   29.4   2.18   54.8
+  2401.5   35.1   2.23   38.2
+  2402.0   64.0   2.48   11.4`,
+  },
+
+  acsl: {
+    filename: "DampedOscillator.csl",
+    title: "ACSL Continuous-Discrete Hybrid Oscillator",
+    description:
+      "Advanced Continuous Simulation Language program integrating second-order damped dynamics with first-order lag filtering.",
+    viewLabel: "ACSL Dynamic Block & Integration Schedule",
+    code: `PROGRAM HYBRID_OSC
+  INITIAL
+    CONSTANT wn = 2.0, zeta = 0.1
+    x_init = 1.0
+  END
+  DYNAMIC
+    DERIVATIVE
+      acc = -wn**2 * x - 2.0 * zeta * wn * v
+      v = INTEG(acc, 0.0)
+      x = INTEG(v, x_init)
+      y_filt = REALPL(0.5, x, 0.0)
+    END
+    TERMT(t >= 10.0)
+  END
+END`,
+  },
+
+  csmp: {
+    filename: "SpringMassDamper.csmp",
+    title: "IBM CSMP III / CSSL-67 Spring-Mass-Damper",
+    description:
+      "Classic Continuous System Modeling Program deck solving second-order mechanical vibration via INTGRL blocks.",
+    viewLabel: "CSMP Analog-Block Integration Graph",
+    code: `TITLE SPRING MASS DAMPER SYSTEM
+PARAM M = 2.0, C = 0.5, K = 8.0
+INCON X0 = 1.5, V0 = 0.0
+DYNAMIC
+SORT
+  FORCE = -C * XD - K * X
+  XDD = FORCE / M
+  XD = INTGRL(V0, XDD)
+  X = INTGRL(X0, XD)
+TIMER FINTIM = 5.0, DELT = 0.01, OUTDEL = 0.1
+METHOD RKS
+END`,
+  },
+
+  dynamo: {
+    filename: "LogisticGrowth.dyn",
+    title: "DYNAMO System Dynamics Population & Carrying Capacity",
+    description:
+      "MIT System Dynamics level-rate difference equation model tracking logistic population growth toward carrying capacity.",
+    viewLabel: "DYNAMO Stock-and-Flow Causal Loop",
+    code: `NOTE LOGISTIC POPULATION GROWTH MODEL
+L POP.K=POP.J+(DT)*(BIRTH.JK-DEATH.JK)
+N POP=100
+R BIRTH.KL=POP.K*RMAX*(1-POP.K/CAP)
+R DEATH.KL=POP.K*DR
+A RATIO.K=POP.K/CAP
+C RMAX=0.2, CAP=1000, DR=0.05
+SPEC DT=0.1/LENGTH=50/PLTPER=1`,
+  },
+
+  esl: {
+    filename: "BouncingBall.esl",
+    title: "ESL Hybrid Ballistic Impact & Restitution",
+    description:
+      "European Simulation Language modular study with submodel invocation, continuous kinematics, and discrete impact events.",
+    viewLabel: "ESL Modular Submodel & Hybrid Event Graph",
+    code: `STUDY HybridDemo
+  SUBMODEL Scale(IN REAL: x; OUT REAL: y)
+  DYNAMIC
+    y = 2.0 * x;
+  END SUBMODEL Scale
+
+  MODEL Bouncer
+    CONSTANT REAL: g = 9.81, e = 0.8;
+    REAL: h, v, scaled_h;
+  INITIAL
+    h = 10.0; v = 0.0;
+  DYNAMIC
+    v' = -g;
+    h' = v;
+    Scale(h; scaled_h);
+    IF h <= 0.0 THEN v := -e * v; END_IF
+  END MODEL Bouncer
+END STUDY`,
+  },
+
+  gpss: {
+    filename: "MachineShopQueue.gps",
+    title: "GPSS Discrete-Event Single-Server Queue",
+    description:
+      "General Purpose Simulation System transaction flow modeling job arrivals, queue waiting statistics, and machine service.",
+    viewLabel: "GPSS Transaction Block Flowchart",
+    code: `* MODEL: MachineShopQueue
+       GENERATE 18,6
+       QUEUE    MACH_Q
+       SEIZE    LATHE
+       DEPART   MACH_Q
+       ADVANCE  16,4
+       RELEASE  LATHE
+       TERMINATE 1
+       START    100`,
+  },
+
+  slam: {
+    filename: "CombinedTankDock.slam",
+    title: "SLAM II Combined Network & Continuous Tank Model",
+    description:
+      "Simulation Language for Alternative Modeling combining differential state equations with discrete dock resource queues.",
+    viewLabel: "SLAM II Combined Network-Continuous Graph",
+    code: `GEN, PRITSKER, DAE_TANK, 1/1/1979, 1;
+CONTINUOUS, 2, 1, 0.01, 0.1, 0.1;
+INTLC, SS(1)=10.0, SS(2)=50.0, XX(1)=2.0;
+DD(1) = 100.0 * XX(1) - 25.0;
+DD(2) = 25.0 - 0.1 * SS(2);
+NETWORK;
+  RESOURCE/DOCK(2), 1;
+  QUEUE(1), 0, 20;
+  FIN;`,
+  },
+
+  lustre: {
+    filename: "ClockedIntegrator.lus",
+    title: "Lustre Synchronous Dataflow Clocked Integrator",
+    description:
+      "Formally verified synchronous dataflow node computing discrete-time integration with sampled clock sub-streams.",
+    viewLabel: "Lustre Synchronous Dataflow & Clock Tree",
+    code: `node ClockedIntegrator(u, dt: real; tick: bool)
+returns (y: real; ys: real);
+let
+  y = 0.0 -> (pre(y) + dt * u);
+  ys = y when tick;
+tel`,
+  },
+
+  esterel: {
+    filename: "AbroController.strl",
+    title: "Esterel Synchronous Reactive ABRO Watchdog",
+    description:
+      "Deterministic synchronous reactive controller waiting concurrently for inputs A and B with immediate reset on R.",
+    viewLabel: "Esterel Concurrent Reactive Automaton",
+    code: `module ABRO:
+input A, B, R;
+output O;
+
+loop
+  [ await A || await B ];
+  emit O
+each R
+end module`,
+  },
+
+  sdl: {
+    filename: "WatchdogTimer.sdl",
+    title: "ITU-T SDL-88 Communicating Extended FSM",
+    description:
+      "Specification and Description Language block and process hierarchy communicating asynchronously via typed signal channels.",
+    viewLabel: "SDL-88 System, Channel & EFSM Process Diagram",
+    code: `SYSTEM WatchdogSys;
+  SIGNAL Kick, Alarm;
+  CHANNEL C_WD
+    FROM WdBlock TO ENV WITH Alarm;
+  ENDCHANNEL C_WD;
+  BLOCK WdBlock;
+    PROCESS Watchdog;
+      DCL misses Integer := 0;
+      DCL armed Boolean := True;
+      START;
+        NEXTSTATE Armed;
+      STATE Armed;
+        INPUT Kick;
+          TASK misses := 0;
+          NEXTSTATE Armed;
+    ENDPROCESS Watchdog;
+  ENDBLOCK WdBlock;
+ENDSYSTEM WatchdogSys;`,
+  },
+
+  edif: {
+    filename: "RcFilterNetlist.edf",
+    title: "EDIF 2.0.0 Hierarchical Schematic Netlist",
+    description:
+      "Electronic Design Interchange Format S-expression netlist describing a series-RC low-pass filter cell and port connectivity.",
+    viewLabel: "EDIF 2.0.0 Cell & Net Connectivity Graph",
+    code: `(edif RC_Filter
+  (edifVersion 2 0 0)
+  (edifLevel 0)
+  (library MAIN_LIB
+    (cell TOP_RC
+      (view NETLIST
+        (interface (port VIN) (port VOUT) (port GND))
+        (contents
+          (instance R1 (viewRef PRIM (cellRef RES)))
+          (instance C1 (viewRef PRIM (cellRef CAP)))
+          (net N_IN (joined (portRef VIN) (portRef A (instanceRef R1))))
+          (net N_OUT (joined (portRef VOUT) (portRef B (instanceRef R1)) (portRef A (instanceRef C1))))
+          (net N_GND (joined (portRef GND) (portRef B (instanceRef C1)))))))))`,
+  },
+
+  gdsii: {
+    filename: "CmosInverterCell.gds",
+    title: "Calma GDSII IC Mask Layout Geometry",
+    description:
+      "Semiconductor lithography mask structure defining metal/diffusion boundary polygons in nanometer database units.",
+    viewLabel: "GDSII Mask Layer & Polygon Stack",
+    code: `HEADER 600
+BGNLIB
+LIBNAME CMOS_STDCELL
+UNITS 1e-3 1e-9
+
+BGNSTR
+STRNAME UNIT_RECT
+  BOUNDARY
+  LAYER 5
+  DATATYPE 0
+  XY 0: 0  500: 0  500: 250  0: 250  0: 0
+  ENDEL
+ENDSTR
+ENDLIB`,
+  },
+
+  cif: {
+    filename: "MetalViaCell.cif",
+    title: "Caltech Intermediate Form (CIF 2.0) IC Layout",
+    description:
+      "Symbolic VLSI mask layout with hierarchical symbol definitions, Manhattan boxes, and mirrored/rotated cell calls.",
+    viewLabel: "CIF 2.0 Hierarchical Mask Layout",
+    code: `DS 1 100/1;
+  L CMF;
+  B 400 200 200 100;
+  L CAA;
+  B 300 120 200 100;
+DF;
+C 1;
+C 1 MX T 1000 0;
+C 1 R 0 1 T 0 1000;
+E`,
+  },
+
+  mcnp: {
+    filename: "GodivaCriticalSphere.mcnp",
+    title: "MCNP6 Bare HEU Godiva Criticality Benchmark",
+    description:
+      "Monte Carlo N-Particle transport deck modeling a bare enriched uranium sphere with water reflector and KCODE eigenvalue.",
+    viewLabel: "MCNP CSG Cell-Surface & Neutron Transport Graph",
+    code: `Godiva Reactor Criticality Benchmark
+1 1 -18.74 -1 IMP:N=1
+2 2 -1.0    1 -2 IMP:N=1
+3 0         2 IMP:N=0
+
+1 SO 8.741
+2 SO 15.0
+
+MODE N
+M1 92235.80c 1.0
+M2 1001.80c 2.0 8016.80c 1.0
+KCODE 1000 1.0 10 50`,
+  },
+
+  melcor: {
+    filename: "TwoVolumeCore.mel",
+    title: "MELCOR Severe Accident Control-Volume Thermal Hydraulics",
+    description:
+      "Sandia nuclear containment deck coupling primary RCS control volume, containment atmosphere, and inter-volume flow path.",
+    viewLabel: "MELCOR Control Volume & Flow Path Nodalization",
+    code: `MELGEN_INPUT
+TITLE 'TwoVolumeCoreDAE'
+EXEC_INPUT
+  EXEC_TEND 10.0
+CVH_INPUT
+  CV_ID 'Primary' 100 NORMAL
+  CV_THR 1.55e7 580.0
+  CV_PAS 50.0
+  CV_ID 'Containment' 200 NORMAL
+  CV_THR 1.0e5 300.0
+  CV_PAS 5000.0
+FL_INPUT
+  FL_ID 'BreakPath' 100 200 0.05`,
+  },
+
+  scale: {
+    filename: "IodineXenonDecay.scale",
+    title: "SCALE / ORIGEN Fission-Product Decay & Transmutation",
+    description:
+      "ORNL nuclear fuel depletion sequence solving I-135 to Xe-135 radioactive decay and neutron absorption chains.",
+    viewLabel: "SCALE/ORIGEN Nuclide Transmutation Chain",
+    code: `=origen
+Iodine-135 Xenon-135 Decay Chain
+case(decay) {
+  mat {
+    units=atoms
+    iso=[ i135=1.0e16 ]
+  }
+  time { units=hours t=[ 1 6 12 24 ] }
+  flux=[ 0 0 0 0 ]
+}
+end`,
+  },
+
+  sinda: {
+    filename: "SpacecraftThermalWall.sin",
+    title: "SINDA/FLUINT Spacecraft Thermal Conductor Network",
+    description:
+      "Lumped-parameter orbital thermal analyzer solving conductive and Stefan-Boltzmann radiative heat transfer across nodes.",
+    viewLabel: "SINDA Thermal Capacitance & Conductor Network",
+    code: `HEADER OPTIONS DATA
+  TITLE = "Spacecraft Thermal RC+Rad Network"
+HEADER NODE DATA
+  -1, 500.0, 0.0   $ hot boundary node
+   2, 400.0, 120.0 $ inner wall capacitance
+   3, 350.0, 120.0 $ outer shield capacitance
+  -4, 300.0, 0.0   $ deep-space sink
+HEADER CONDUCTOR DATA
+  101, 1, 2, 12.5  $ linear conduction G
+  102, 2, 3, -0.85 $ radiation view-factor`,
+  },
+
+  trasys: {
+    filename: "ParallelDisksViewFactor.tra",
+    title: "NASA TRASYS Spacecraft Radiative View-Factor Model",
+    description:
+      "Thermal radiation analyzer geometry defining parallel coaxial disk surfaces, optical emissivities, and nodal assignments.",
+    viewLabel: "TRASYS Surface Enclosure & Script-F Matrix",
+    code: `HEADER SURFACE DATA
+  S D1 DISK R=1.0 NODE=1 PROP=0.5, 0.8 ACTIVE=TOP TZ=0.0
+  S D2 DISK R=1.0 NODE=2 PROP=0.5, 0.6 ACTIVE=BOTTOM TZ=1.0
+  S SHIELD CYL R=1.2 ZMIN=0.0 ZMAX=1.0 NODE=3 PROP=0.2, 0.9
+END OF DATA`,
+  },
+
+  nec2: {
+    filename: "HalfWaveDipole.nec",
+    title: "NEC-2 Thin-Wire Half-Wave Dipole Antenna",
+    description:
+      "Method-of-Moments electromagnetic deck discretizing a resonant 300 MHz half-wave wire dipole with far-field pattern sweep.",
+    viewLabel: "NEC-2 Wire Segmentation & Radiation Pattern",
+    code: `CM Thin Half-Wave Dipole Benchmark (L = 0.5 lambda)
+CE
+GW 1 31 0 0 -0.25 0 0 0.25 0.0001
+GE 0
+FR 0 1 0 0 299.792458 0
+EX 0 1 16 0 1.0 0.0
+RP 0 37 1 1000 0 0 5 0
+EN`,
+  },
+
+  datcom: {
+    filename: "Naca0012Wing.dcm",
+    title: "USAF Digital DATCOM Subsonic Wing Aerodynamics",
+    description:
+      "Stability and control aerodynamic synthesis deck computing lift, drag, and pitching-moment derivatives across AoA.",
+    viewLabel: "Digital DATCOM Planform & Aero Derivatives",
+    code: `CASEID HIGH AR NACA 0012 WING
+DIM M
+DERIV DEG
+ $FLTCON NMACH=1.0, MACH(1)=0.05, NALPHA=5.0,
+  ALSCHD(1)=-2.0,0.0,2.0,4.0,6.0, NALT=1.0, ALT(1)=0.0$
+ $WGPLNF CHRDR=1.0, CHRDTP=1.0, SSPNE=6.0, SSPN=6.0,
+  SAVSI=0.0, TWISTA=0.0, DHDADI=0.0, TYPE=1.0$
+NACA-W-4-0012`,
+  },
+
+  cea: {
+    filename: "SsmeRocketCombustion.cea",
+    title: "NASA CEA Rocket Chemical Equilibrium & Nozzle Expansion",
+    description:
+      "Gibbs free energy minimization deck for LH2/LOX chamber combustion at 200 bar and supersonic area ratio 77.5.",
+    viewLabel: "NASA CEA Chamber Equilibrium & Nozzle Flow",
+    code: `problem case=SSME rocket equilibrium p,bar=200 o/f=6.0 supar=77.5
+reactants
+  fuel=H2(L) wt%=100 t(k)=20.27
+  oxid=O2(L) wt%=100 t(k)=90.17
+output
+  siunits transport
+end`,
+  },
+
+  gams: {
+    filename: "DietAllocation.gms",
+    title: "GAMS Algebraic Linear Optimization Model",
+    description:
+      "General Algebraic Modeling System formulation declaring indexed sets, nutrient balance constraints, and cost minimization.",
+    viewLabel: "GAMS Algebraic LP Variable-Constraint Graph",
+    code: `Sets
+  f foods     / bread, milk, eggs /
+  n nutrients / cal, prot / ;
+Parameters
+  cost(f)  unit cost / bread 2, milk 3, eggs 4 / ;
+Variables
+  x(f)     servings
+  z        total cost ;
+Positive Variable x ;
+Equations
+  obj      objective ;
+obj .. z =e= sum(f, cost(f)*x(f)) ;
+Model diet / all / ;
+Solve diet using lp minimizing z ;`,
+  },
+
+  mps: {
+    filename: "AfiroMini.mps",
+    title: "IBM MPS Fixed-Column Linear Programming Matrix",
+    description:
+      "Standard sparse LP matrix format specifying objective row, equality/inequality constraints, coefficients, and RHS bounds.",
+    viewLabel: "MPS Sparse Constraint Matrix & Simplex Flow",
+    code: `* Netlib-style AFIRO mini-benchmark
+NAME          AFIRO_MINI
+ROWS
+ N  COST
+ E  R09
+ E  R10
+ L  X05
+COLUMNS
+    X01       COST          -0.4   R09            1.0
+    X02       COST          -0.2   R10            1.0
+RHS
+    RHS1      R09          80.0    R10           40.0
+ENDATA`,
+  },
+
+  "cplex-lp": {
+    filename: "ProductionMix.lp",
+    title: "CPLEX LP / LINDO Production Mix Optimization",
+    description:
+      "Human-readable linear programming formulation maximizing profit subject to machine-hour and labor capacity bounds.",
+    viewLabel: "CPLEX LP Objective & Polytope Constraints",
+    code: `! Classic LINDO production-mix LP
+MAX 20 ASTRO + 30 COSMO
+SUBJECT TO
+  ASTRO_CAP: ASTRO <= 60
+  COSMO_CAP: COSMO <= 50
+  LABOR:     ASTRO + 2 COSMO <= 120
+BOUNDS
+  ASTRO >= 0
+  COSMO >= 0
+END`,
+  },
+
+  iges: {
+    filename: "BracketProfile.igs",
+    title: "IGES 5.3 Neutral B-Rep CAD Exchange",
+    description:
+      "Initial Graphics Exchange Specification ASCII file containing directory entries and 3D line/arc parameter records.",
+    viewLabel: "IGES 5.3 Directory & Parameter Entity Tree",
+    code: `IGES 5.3 Bracket Edge Export                                            S      1
+1H,,1H;,10HBRACKET_2D,11Hbracket.igs,11HModelScript,4H2026,32,38,6,     G      1
+308,15,10HBRACKET_2D,1.0,2,2HMM,1,0.01,15H20260615.120000,1e-6,100.0;   G      2
+     110       1       0       1       0       0       0       000000000D      1
+     110       0       0       1       0                                D      2
+110,0.0,0.0,0.0,100.0,0.0,0.0;                                         1P      1
+S      1G      2D      2P      1                                        T      1`,
+  },
+
+  apt: {
+    filename: "PocketContour.apt",
+    title: "ISO 4342 APT Multi-Axis NC Toolpath",
+    description:
+      "Automatically Programmed Tool cutter-location definition computing pocket motion across planar points and circles.",
+    viewLabel: "APT Cutter Location (CLDATA) Trajectory",
+    code: `PARTNO/MILL_BRACKET_01
+UNITS/MM
+P0 = POINT/0.0, 0.0, 25.0
+P1 = POINT/20.0, 15.0, -5.0
+L1 = LINE/P1, (POINT/80.0, 15.0, -5.0)
+C1 = CIRCLE/80.0, 35.0, -5.0, 20.0
+CUTTER/10.0
+SPINDL/RPM, 8000, CLW
+FEDRAT/450.0, MMPM
+FROM/P0
+GOTO/P1
+FINI`,
+  },
+
+  lsdyna: {
+    filename: "SteelBarImpact.k",
+    title: "LS-DYNA / DYNA3D Explicit Structural Impact Deck",
+    description:
+      "Keyword-card finite-element deck defining elastic steel material, beam section properties, and impact velocity.",
+    viewLabel: "LS-DYNA Part, Section & Explicit Timestep Graph",
+    code: `*KEYWORD
+*TITLE
+Steel Bar Explicit Axial Impact
+*PART
+SteelBar
+         1         1         1         0         0         0         0         0
+*SECTION_BEAM
+         1         3       1.0
+*MAT_ELASTIC
+         1    7850.0  2.10E+11      0.30
+*CONTROL_TERMINATION
+     0.010
+*END`,
+  },
+
+  apdl: {
+    filename: "CantileverBeam.apdl",
+    title: "ANSYS APDL Parametric BEAM188 Cantilever",
+    description:
+      "Parametric finite-element macro building a rectangular steel cantilever beam with tip load and static deflection solve.",
+    viewLabel: "ANSYS APDL Pre-Processor & Structural Solve",
+    code: `/TITLE, Cantilever BEAM188 Benchmark
+/UNITS, SI
+/PREP7
+E_MOD = 2.1E11
+B_WID = 0.05
+H_DEP = 0.10
+L_LEN = 2.0
+P_LOAD = 5000.0
+ET, 1, BEAM188
+MP, EX, 1, E_MOD
+MP, PRXY, 1, 0.3
+SECTYPE, 1, BEAM, RECT
+SECDATA, B_WID, H_DEP
+FINISH`,
+  },
+
+  plot3d: {
+    filename: "WingBlockGrid.xyz",
+    title: "NASA PLOT3D Structured Multi-Block CFD Grid",
+    description:
+      "Structured curvilinear CFD grid and Q-solution descriptor tracking block dimensions, Mach number, and angle of attack.",
+    viewLabel: "PLOT3D Multi-Block Structured Mesh Topology",
+    code: `# NASA PLOT3D 2-Block Structured Grid Descriptor
+2
+17 9 5
+9 9 5
+# Free-stream Q reference: Mach, Alpha, Re, Time
+0.82 2.50 6.5E6 0.0
+# Sample curvilinear coordinates (X, Y, Z)
+0.0000 0.2500 0.5000 0.7500 1.0000
+0.0000 0.0420 0.0598 0.0412 0.0000`,
+  },
+
+  trnsys: {
+    filename: "SolarStorageTank.dck",
+    title: "TRNSYS 18 Stratified Thermal Storage Tank",
+    description:
+      "Transient building energy system deck simulating a Type 4 stratified hot-water tank over a 24-hour load cycle.",
+    viewLabel: "TRNSYS Type-Block Transient Energy Loop",
+    code: `VERSION 18
+SIMULATION 0 24 0.5
+TOLERANCES 1e-6 1e-6
+LIMITS 30 30 30
+UNIT 1 TYPE 4 TankDecay
+PARAMETERS 6
+  0.50 4.184 1000.0 1.8 1.5 1
+INPUTS 5
+  0,0 0,0 0,0 0,0 0,0
+  60.0 0.05 15.0 0.05 20.0
+END`,
+  },
+
+  doe2: {
+    filename: "CompositeWall.bdl",
+    title: "DOE-2 BDL Building Envelope Heat Transfer",
+    description:
+      "Building Description Language deck defining multi-layer brick, insulation, and gypsum wall thermal resistance layers.",
+    viewLabel: "DOE-2 BDL Envelope Layer & Thermal Stack",
+    code: `INPUT LOADS UNITS = SI ..
+"BRICK" = MATERIAL
+  TYPE = PROPERTIES
+  THICKNESS = 0.1016 CONDUCTIVITY = 1.311 DENSITY = 2082 SPECIFIC-HEAT = 921 ..
+"INSUL" = MATERIAL
+  TYPE = RESISTANCE RESISTANCE = 2.50 ..
+"GYPSUM" = MATERIAL
+  TYPE = PROPERTIES
+  THICKNESS = 0.0159 CONDUCTIVITY = 0.160 DENSITY = 800 SPECIFIC-HEAT = 1090 ..
+"EXT_WALL" = LAYERS
+  MATERIAL = ("BRICK", "INSUL", "GYPSUM") ..
+END ..`,
+  },
+
+  chemkin: {
+    filename: "HydrogenOxidation.ck",
+    title: "CHEMKIN II Gas-Phase Hydrogen-Oxygen Kinetics",
+    description:
+      "Elementary Arrhenius reaction mechanism with reversible three-body recombination and third-body collision efficiencies.",
+    viewLabel: "CHEMKIN Species-Reaction Network Graph",
+    code: `ELEMENTS H O N END
+SPECIES H2 O2 H2O OH H O HO2 N2 END
+REACTIONS CAL/MOLE MOLES
+  H + O2 <=> O + OH             1.915E+14  0.00  16440.0
+  O + H2 <=> H + OH             5.080E+04  2.67   6290.0
+  H + OH + M <=> H2O + M        2.200E+22 -2.00      0.0
+    H2/2.5/ H2O/12.0/
+  H + O2 (+M) <=> HO2 (+M)      1.475E+12  0.60      0.0
+END`,
+  },
+
+  molfile: {
+    filename: "Aspirin.mol",
+    title: "MDL Molfile V2000 Chemical Connection Table",
+    description:
+      "Cheminformatics V2000 atom-bond graph encoding 2D coordinates, valence, and aromatic/double-bond topology.",
+    viewLabel: "MDL Molfile Molecular Atom-Bond Graph",
+    code: `Aspirin_Acetylsalicylic_Acid
+  ModelScriptChem 2D
+
+  5  4  0  0  0  0  0  0  0  0999 V2000
+    0.0000    0.0000    0.0000 C   0  0  0  0  0  0
+    1.2990    0.7500    0.0000 C   0  0  0  0  0  0
+    2.5981    0.0000    0.0000 O   0  0  0  0  0  0
+    1.2990    2.2500    0.0000 O   0  0  0  0  0  0
+   -1.2990    0.7500    0.0000 C   0  0  0  0  0  0
+  1  2  1  0  0  0  0
+  2  3  1  0  0  0  0
+  2  4  2  0  0  0  0
+  1  5  2  0  0  0  0
+M  END`,
+  },
+
+  gaussian: {
+    filename: "WaterFreq.gjf",
+    title: "Gaussian 16 B3LYP/6-31G(d) Vibrational Frequency",
+    description:
+      "Quantum chemistry route card and Z-matrix internal coordinates for water geometry and harmonic normal-mode analysis.",
+    viewLabel: "Gaussian Electronic Structure & Z-Matrix Flow",
+    code: `#p B3LYP/6-31G(d) freq
+
+Water vibrational frequency and thermochemistry
+
+0 1
+O
+H 1 0.9572
+H 1 0.9572 2 104.52`,
+  },
+
+  "ieee-cdf": {
+    filename: "Bpa3Bus.cdf",
+    title: "IEEE Common Data Format 3-Bus Power Flow",
+    description:
+      "IEEE CDF card deck defining slack, PV generator, and PQ load buses with 230 kV transmission branch impedances.",
+    viewLabel: "IEEE CDF Bus-Branch Power Flow Graph",
+    code: `01/01/73 PARITY 100.0 1973 S BPA_3BUS_EQUIV
+BUS DATA FOLLOWS
+1 "SLACK1" 1 1 3 1.05 0.0 0.0 0.0 0.0 0.0 230.0 1.05 0.0 0.0 0.0 0.0 0
+2 "GEN2"   1 1 2 1.02 0.0 0.0 0.0 60.0 0.0 230.0 1.02 80.0 -40.0 0.0 0.0 0
+3 "LOAD3"  1 1 0 1.00 0.0 100.0 35.0 0.0 0.0 230.0 1.00 0.0 0.0 0.0 0.0 0
+-999
+BRANCH DATA FOLLOWS
+1 2 1 1 1 0 0.01 0.08 0.02 200 200 200 0 0 1.0 0.0 0.0 0.0 0.0 0.0 0.0
+2 3 1 1 1 0 0.02 0.12 0.03 150 150 150 0 0 1.0 0.0 0.0 0.0 0.0 0.0 0.0
+-999
+END OF DATA`,
+  },
+
+  hec1: {
+    filename: "WatershedRunoff.hc1",
+    title: "USACE HEC-1 Flood Hydrograph & Unit Hydrograph",
+    description:
+      "Hydrologic Engineering Center watershed runoff deck combining SCS Curve Number losses, Clark unit hydrograph, and Muskingum routing.",
+    viewLabel: "HEC-1 Watershed Runoff & Routing Network",
+    code: `ID  PINE CREEK WATERSHED FLOOD HYDROGRAPH
+IT  15    01JAN26   0000    96
+KK  SUBBASIN_1
+BA  12.4
+LS  0.0   74.0
+UC  2.4   1.8
+KK  CHANNEL_1
+RM  3     1.5   0.22
+ZZ`,
+  },
+
+  hec2: {
+    filename: "TrapezoidalChannel.hc2",
+    title: "USACE HEC-2 Water Surface Profile Cross-Sections",
+    description:
+      "Steady gradually varied open-channel flow profile solving 1D energy balance across trapezoidal river cross-sections.",
+    viewLabel: "HEC-2 Channel Cross-Section & Energy Grade Line",
+    code: `T1  TRAPEZOIDAL CHANNEL BACKWATER PROFILE
+T2  MANNING N = 0.030, Q = 150 CFS
+J1  0    2    0    0    0    0    0    0   150.0  105.0
+NC  0.035  0.035  0.030  0.10  0.30
+X1  100.0    4    0.0  30.0   0.0   0.0   0.0
+GR  110.0  0.0  100.0  10.0  100.0  20.0  110.0  30.0
+X1  200.0    4    0.0  30.0  500.0 500.0 500.0
+GR  110.5  0.0  100.5  10.0  100.5  20.0  110.5  30.0
+EJ`,
+  },
+
+  segy: {
+    filename: "MarineSurvey2D.sgy",
+    title: "SEG-Y Rev 2 Seismic Reflection Trace Header",
+    description:
+      "Society of Exploration Geophysicists EBCDIC textual header and 240-byte trace metadata for marine seismic CMP gathers.",
+    viewLabel: "SEG-Y Binary Trace & Seismic Horizon Pipeline",
+    code: `C01 CLIENT: NORTH SEA OFFSHORE SURVEY 2026
+C02 LINE: NS-2D-042   SAMPLE_INTERVAL_US: 2000
+C03 SAMPLES_PER_TRACE: 1500   FORMAT: 1 (IBM 32-BIT FLOAT)
+C04 CDP_RANGE: 1001-2450   OFFSET_M: 150-3200
+C05 DATUM_M: 0.0   WATER_VELOCITY_MPS: 1495.0
+C06 PROCESSING: NMO CORRECTION + KIRCHHOFF PSTM`,
+  },
+
+  fits: {
+    filename: "ExoplanetLightCurve.fits",
+    title: "NASA FITS 4.0 Astronomical Image & Binary HDU",
+    description:
+      "Flexible Image Transport System primary FITS header keywords specifying WCS sky projection and 16-bit CCD exposure.",
+    viewLabel: "FITS 4.0 HDU Header & WCS Astrometry Pipeline",
+    code: `SIMPLE  =                    T / Conforms to FITS 4.0 standard
+BITPIX  =                   16 / 16-bit signed integer pixels
+NAXIS   =                    2 / 2D CCD detector array
+NAXIS1  =                 2048 / X-axis pixel count
+NAXIS2  =                 2048 / Y-axis pixel count
+BSCALE  =                  1.0 / Physical unit scale
+BZERO   =              32768.0 / Unsigned offset
+OBJECT  = 'TRAPPIST-1'         / Target star field
+TELESCOP= 'JWST-NIRCAM'        / Observatory instrument
+END`,
+  },
+
+  netcdf: {
+    filename: "ThermalSlab.cdl",
+    title: "Unidata NetCDF Classic CDL Climate Grid",
+    description:
+      "Common Data Language schema declaring latitude/longitude coordinate dimensions, CF-compliant attributes, and surface temperature.",
+    viewLabel: "NetCDF CDL Dimension & Variable Schema Graph",
+    code: `netcdf thermal_slab {
+dimensions:
+  lat = 2 ;
+  lon = 3 ;
+variables:
+  float lat(lat) ;
+    lat:units = "degrees_north" ;
+  float lon(lon) ;
+    lon:units = "degrees_east" ;
+  float temp(lat, lon) ;
+    temp:units = "kelvin" ;
+data:
+  lat = 35.0, 36.0 ;
+  lon = -120.0, -119.0, -118.0 ;
+  temp = 294.5, 295.1, 296.0, 293.8, 294.2, 295.4 ;
+}`,
+  },
+
+  "nasa-cdf": {
+    filename: "MmsMagnetometer.skt",
+    title: "NASA CDF Skeleton Table Space-Physics Telemetry",
+    description:
+      "Common Data Format skeleton describing MMS satellite fluxgate magnetometer vector time series and Epoch timetags.",
+    viewLabel: "NASA CDF zVariable & Epoch Telemetry Tree",
+    code: `#header
+  CDF NAME: mms1_fgm_brst.cdf
+  DATA ENCODING: NETWORK
+  MAJORITY: ROW_MAJOR
+  FORMAT: SINGLE
+  VERSION: 3.8.0
+#GLOBALattributes
+  "Project" 0: CDF_CHAR { "MMS" }
+  "Discipline" 0: CDF_CHAR { "Space Physics>Magnetospheric" }
+#variables
+  "Epoch" CDF_TIME_TT2000 1 [] T/
+  "B_GSE" CDF_REAL4 1 [3] T/T`,
+  },
+
+  grib: {
+    filename: "Gfs500hPaHeight.grb",
+    title: "WMO GRIB Ed. 1 NWP 500 hPa Geopotential Grid",
+    description:
+      "World Meteorological Organization gridded binary meteorological forecast message on a regular lat/lon isobaric grid.",
+    viewLabel: "WMO GRIB PDS/GDS Grid & Forecast Pipeline",
+    code: `GRIB edition=1
+  PDS {
+    center = 7
+    parameter = HGT
+    levelType = ISBL
+    level = 500
+    date = "2026-01-15T00:00"
+    decimalScale = 0
+  }
+  GDS {
+    gridType = 0
+    ni = 3
+    nj = 2
+    lat1 = 40.0 lon1 = -100.0
+    lat2 = 42.0 lon2 = -98.0
+  }`,
+  },
+
+  bufr: {
+    filename: "RadiosondeKoak.bufr",
+    title: "WMO BUFR Ed. 4 Upper-Air Radiosonde Sounding",
+    description:
+      "Binary Universal Form for the Representation of meteorological upper-air pressure, temperature, and wind profiles.",
+    viewLabel: "WMO BUFR Descriptor & Sounding Profile",
+    code: `BUFR EDITION 4 NAME SONDE_KOAK
+SECTION 1
+  CENTRE = 7
+  CATEGORY = 2
+  VERSION = 38
+  YEAR = 2026 MONTH = 7 DAY = 1 HOUR = 12 MINUTE = 0
+SECTION 3
+  SUBSETS = 1
+  DESCRIPTORS = [ 001001, 007004, 012101, 011001, 011002 ]
+DATA
+  SUBSET 1 { PRESSURE_PA=50000 TEMP_K=258.4 WIND_DIR=275 WIND_SPD=24.5 }`,
+  },
+
+  "usgs-dem": {
+    filename: "SierraRidge.dem",
+    title: "USGS 7.5-Minute Digital Elevation Model",
+    description: "Standard USGS ASCII DEM Type-A header and Type-B elevation profile columns in UTM meters.",
+    viewLabel: "USGS DEM Raster Terrain & Contour Mesh",
+    code: `SIERRA RIDGE CA 7.5-MIN DEM      1 1 0 1 11 2 0.0 0.0 30.0 30.0 1.0 1 3
+PROFILE 1 1 4 1 510000.0 4120000.0 1240.0 1240.0 1265.0
+  1240 1246 1254 1265
+PROFILE 1 2 4 1 510030.0 4120000.0 1242.0 1242.0 1272.0
+  1242 1250 1261 1272`,
+  },
+
+  hdf4: {
+    filename: "TerraModisLst.hdf",
+    title: "NCSA HDF4 Scientific Data Set (EOS-MODIS)",
+    description:
+      "Hierarchical Data Format v4 descriptor storing scaled 16-bit satellite land-surface temperature and emissivity SDS arrays.",
+    viewLabel: "NCSA HDF4 SDS Hierarchy & Calibration Pipeline",
+    code: `HDF4 TerraSurface VERSION="4.2"
+  ATTR Producer = "NASA"
+  SDS LST TYPE=FLOAT32 REF=10 UNIT="K"
+    DIM lat = 2
+    DIM lon = 2
+    ATTR scale_factor = 0.02
+    ATTR add_offset = 250.0
+    DATA [1000, 1100, 1200, 1300]
+  END
+  SDS Emissivity TYPE=FLOAT32 REF=11 UNIT="1"
+    DIM lat = 2
+    DIM lon = 2
+    DATA [0.98, 0.97, 0.96, 0.98]
+  END`,
+  },
+
+  arinc429: {
+    filename: "FlightDeckBus.a429",
+    title: "ARINC 429 Avionics High-Speed Digital Data Bus",
+    description:
+      "32-bit bipolar RZ avionics bus schedule encoding BNR barometric altitude, Mach number, and computed airspeed labels.",
+    viewLabel: "ARINC 429 32-Bit Word & Avionics Bus Schedule",
+    code: `BUS FLIGHT_DECK_1
+RATE HIGH
+LABEL 203 ALTITUDE ENCODING BNR RANGE 131072 RESOLUTION 0.5 UNITS ft RATE 20
+LABEL 205 MACH ENCODING BNR RANGE 4.096 RESOLUTION 0.000015625 UNITS Mach RATE 20
+LABEL 206 AIRSPEED ENCODING BNR RANGE 1024 RESOLUTION 0.00390625 UNITS kt RATE 20`,
+  },
+
+  nmea0183: {
+    filename: "MarineGnssTrack.nmea",
+    title: "NMEA 0183 Marine GNSS GGA & RMC Telemetry",
+    description:
+      "IEC 61162 serial ASCII navigation sentences reporting WGS84 position fix, HDOP dilution, speed over ground, and XOR checksum.",
+    viewLabel: "NMEA 0183 Sentence Parser & Track Projection",
+    code: `$GPGGA,123519.00,4807.038,N,01131.000,E,1,08,0.9,545.4,M,46.9,M,,*47
+$GPRMC,123519.00,A,4807.038,N,01131.000,E,022.4,084.4,230394,003.1,W*6A
+$GPVTG,084.4,T,087.5,M,022.4,N,041.5,K*4C`,
+  },
+
+  rinex: {
+    filename: "GnssStation.obs",
+    title: "RINEX v2.11 Multi-Constellation GNSS Observation",
+    description:
+      "Receiver Independent Exchange format storing dual-frequency L1/L2 carrier phase and C1/P2 pseudorange observables.",
+    viewLabel: "RINEX Ephemeris & Satellite Geometry Pipeline",
+    code: `     2.11           OBSERVATION DATA    G (GPS)             RINEX VERSION / TYPE
+ModelScript GNSS    IGS                 20260615 120000 UTC PGM / RUN BY / DATE
+ROOF_STATION_01                                             MARKER NAME
+  2697384.1200 -4291820.4500  3857291.6100                  APPROX POSITION XYZ
+     4    L1    L2    C1    P2                              # / TYPES OF OBSERV
+                                                            END OF HEADER
+ 26  6 15 12  0  0.0000000  0  2G07G14
+  21483910.452 7  16742018.120 7  21483912.110    21483915.840`,
+  },
+
+  irig106: {
+    filename: "FlightTestTmats.tmats",
+    title: "IRIG 106 Chapter 9 TMATS Flight Test Telemetry",
+    description:
+      "Telemetry Attributes Transfer Standard describing PCM frame synchronization, minor-frame words, and accelerometer channels.",
+    viewLabel: "IRIG 106 PCM Commutator & TMATS Mapping",
+    code: `G\\PN:FLIGHT_TEST_01;
+P-1\\DLN:PCM_MAIN;
+P-1\\D1:256000;
+P-1\\F1:16;
+P-1\\MF\\N:4;
+P-1\\MF1:14;
+P-1\\MF2:256;
+P-1\\MF4:FE6B2840;
+D-1\\DLN:PCM_MAIN;
+D-1\\MN-1-1:ACCEL_Z;
+D-1\\WP-1-1:1;
+D-1\\WI-1-1:7;`,
+  },
+
+  endf6: {
+    filename: "U235CrossSection.endf",
+    title: "ENDF-6 Evaluated Nuclear Cross-Section Tape",
+    description:
+      "Evaluated Nuclear Data File (MF=3, MT=18) tabulating U-235 neutron-induced fission cross sections with ENDF-6 Mat/MF/MT tags.",
+    viewLabel: "ENDF-6 File-3 Reaction Cross-Section Pipeline",
+    code: ` 92-U -235 BNL        EVAL-APR26 ENDF/B-VIII.1                      9228 1451    1
+ 9.223500+4 2.330250+2          0          0          0          09228 1451    2
+ 9.223500+4 2.330250+2          0          0          0          19228 3 18    1
+ 0.000000+0 0.000000+0          0          0          1          39228 3 18    2
+          3          2                                            9228 3 18    3
+ 2.530000-2 5.850900+2 1.000000+3 7.310000+0 2.000000+6 1.280000+09228 3 18    4`,
+  },
+
+  "jcamp-dx": {
+    filename: "CarbonylIr.jdx",
+    title: "JCAMP-DX 4.24 Infrared Absorption Spectrum",
+    description:
+      "IUPAC standardized analytical spectroscopy interchange file encoding wavenumber-absorbance pairs for carbonyl stretching.",
+    viewLabel: "JCAMP-DX Spectral Peak & Absorbance Pipeline",
+    code: `##TITLE=Carbonyl Absorption Spectrum
+##JCAMP-DX=4.24
+##DATA TYPE=INFRARED SPECTRUM
+##XUNITS=1/CM
+##YUNITS=ABSORBANCE
+##FIRSTX=1750
+##LASTX=1690
+##NPOINTS=7
+##XFACTOR=1
+##YFACTOR=0.01
+##XYDATA=(X++(Y..Y))
+1750 5 12 45 95 40 10 4
+##END=`,
+  },
+
+  "iucr-cif": {
+    filename: "SiliconDiamond.mcif",
+    title: "IUCr CIF Crystallographic Unit Cell & Space Group",
+    description:
+      "Crystallographic Information Framework file defining cubic diamond Fd-3m lattice parameters and fractional atomic positions.",
+    viewLabel: "IUCr CIF Unit Cell & Symmetry Pipeline",
+    code: `data_silicon_fd3m
+_chemical_name_common            'Silicon'
+_chemical_formula_sum            'Si'
+_cell_length_a                   5.4309
+_cell_length_b                   5.4309
+_cell_length_c                   5.4309
+_cell_angle_alpha                90.0
+_cell_angle_beta                 90.0
+_cell_angle_gamma                90.0
+_symmetry_space_group_name_H-M   'F d -3 m'
+loop_
+  _atom_site_label
+  _atom_site_fract_x
+  _atom_site_fract_y
+  _atom_site_fract_z
+  Si1 0.0000 0.0000 0.0000`,
+  },
+
+  ihex: {
+    filename: "BootloaderCortexM.hex",
+    title: "Intel HEX 32-Bit Firmware Flash Image",
+    description:
+      "Extended linear address (04), program data (00), and EOF (01) records with per-record two's-complement checksums.",
+    viewLabel: "Intel HEX Memory Map & Checksum Verifier",
+    code: `:020000040800F2
+:1000000000200020D1010008E5010008E70100084B
+:10001000E9010008EB010008ED0100080000000024
+:04000005080001D11D
+:00000001FF`,
+  },
+
+  srec: {
+    filename: "EcuFirmware.srec",
+    title: "Motorola S-Record Automotive ECU Flash Image",
+    description:
+      "Motorola S0 header, S1/S2/S3 address-tagged firmware payload records, and S9 execution start address with CRC verification.",
+    viewLabel: "Motorola S-Record Flash Segment Map",
+    code: `S00F00004543555F424F4F542E533139A1
+S113000020000400080001D1080001E5080001E7BD
+S1130010080001E9080001EB080001ED00000000CC
+S5030002FA
+S9030000FC`,
+  },
+
+  jedec: {
+    filename: "Pal16L8GlueLogic.jed",
+    title: "JEDEC JESD3-C Programmable Logic Fuse Map",
+    description:
+      "Fuse matrix programming file specifying pin/fuse counts, logic product terms, and 16-bit JEDEC payload checksum.",
+    viewLabel: "JEDEC JESD3 Fuse-Matrix & Checksum Graph",
+    code: `\x02PAL16L8 Address Decoder*
+QP20*
+QF2048*
+F0*
+L0000 01011010101010101111111100000000*
+L0032 10100101010101011111111100000000*
+C1A4F*
+\x030000`,
+  },
+
+  asn1: {
+    filename: "Iec61850Goose.asn1",
+    title: "ASN.1 (X.680) IEC 61850 GOOSE Protection PDU",
+    description:
+      "Abstract Syntax Notation One schema defining substation GOOSE trip message fields for BER/PER wire-format encoding.",
+    viewLabel: "ASN.1 TLV Schema & BER/DER Encoding Tree",
+    code: `GooseMini DEFINITIONS IMPLICIT TAGS ::= BEGIN
+
+GooseHeader ::= SEQUENCE {
+  gocbRef           VisibleString (SIZE (1..64)),
+  timeAllowedToLive INTEGER (1..65535),
+  stNum             INTEGER (0..4294967295),
+  sqNum             INTEGER (0..4294967295),
+  simulation        BOOLEAN,
+  confRev           INTEGER (1..65535),
+  needsCommission   BOOLEAN
+}
+
+END`,
+  },
 };
 
 // ── Custom Technical SVG Renderers for 3D / Continuum / Tabular Languages ──
@@ -3528,6 +5238,177 @@ function renderCcsdsOrbitSvg(_code: string, theme: "dark" | "light"): string {
 </svg>`;
 }
 
+function renderModelicaDiagramDataToSvg(diagram: DiagramData, isDark: boolean): string {
+  const bg = isDark ? "#0d1117" : "#ffffff";
+  const gridMinor = isDark ? "rgba(255, 255, 255, 0.05)" : "rgba(15, 23, 42, 0.05)";
+  const axisColor = isDark ? "rgba(148, 163, 184, 0.35)" : "rgba(100, 116, 139, 0.35)";
+  const boundsColor = isDark ? "rgba(148, 163, 184, 0.4)" : "rgba(100, 116, 139, 0.45)";
+  const defaultEdgeStroke = isDark ? "#60a5fa" : "#2563eb";
+
+  const nodeMap = new Map<string, DiagramNode>();
+  let minX = diagram.coordinateSystem?.x ?? -100;
+  let minY = diagram.coordinateSystem?.y ?? -100;
+  let maxX = minX + (diagram.coordinateSystem?.width ?? 200);
+  let maxY = minY + (diagram.coordinateSystem?.height ?? 200);
+
+  for (const node of diagram.nodes) {
+    nodeMap.set(node.id, node);
+    const nx = node.x ?? 0;
+    const ny = node.y ?? 0;
+    const nw = node.width ?? 40;
+    const nh = node.height ?? 40;
+    minX = Math.min(minX, nx - 18);
+    minY = Math.min(minY, ny - 18);
+    maxX = Math.max(maxX, nx + nw + 18);
+    maxY = Math.max(maxY, ny + nh + 18);
+  }
+
+  const padding = 20;
+  const vbX = Math.floor(minX - padding);
+  const vbY = Math.floor(minY - padding);
+  const vbW = Math.ceil(maxX - minX + padding * 2);
+  const vbH = Math.ceil(maxY - minY + padding * 2);
+
+  const resolvePortWorldPoint = (node: DiagramNode, px: number, py: number, nw: number, nh: number) => {
+    const nx = node.x ?? 0;
+    const ny = node.y ?? 0;
+    const angleDeg = node.angle ?? 0;
+    if (!angleDeg) return { x: nx + px, y: ny + py };
+    const cx = nw / 2;
+    const cy = nh / 2;
+    const rad = (angleDeg * Math.PI) / 180;
+    const cos = Math.cos(rad);
+    const sin = Math.sin(rad);
+    const dx = px - cx;
+    const dy = py - cy;
+    return { x: nx + cx + dx * cos - dy * sin, y: ny + cy + dx * sin + dy * cos };
+  };
+
+  const parts: string[] = [];
+  parts.push(
+    `<defs><pattern id="grid-mo" width="10" height="10" patternUnits="userSpaceOnUse"><path d="M 10 0 L 0 0 0 10" fill="none" stroke="${gridMinor}" stroke-width="0.6"/></pattern></defs>`,
+  );
+  parts.push(`<rect x="${vbX}" y="${vbY}" width="${vbW}" height="${vbH}" fill="${bg}"/>`);
+  parts.push(`<rect x="${vbX}" y="${vbY}" width="${vbW}" height="${vbH}" fill="url(#grid-mo)"/>`);
+
+  if (diagram.coordinateSystem) {
+    const cs = diagram.coordinateSystem;
+    parts.push(`<line x1="${vbX}" y1="0" x2="${vbX + vbW}" y2="0" stroke="${axisColor}" stroke-width="0.8"/>`);
+    parts.push(`<line x1="0" y1="${vbY}" x2="0" y2="${vbY + vbH}" stroke="${axisColor}" stroke-width="0.8"/>`);
+    parts.push(
+      `<rect x="${cs.x}" y="${cs.y}" width="${cs.width}" height="${cs.height}" fill="none" stroke="${boundsColor}" stroke-width="1" stroke-dasharray="4 3"/>`,
+    );
+  }
+
+  parts.push(`<g id="edges">`);
+  const obstacles = diagram.nodes
+    .filter((n) => !n.id.startsWith("__") && !n.id.startsWith("solder_dot_"))
+    .map((n) => ({ x: n.x ?? 0, y: n.y ?? 0, width: n.width ?? 40, height: n.height ?? 40 }));
+  for (const edge of diagram.edges) {
+    const src = edge.source as { cell?: string; port?: string } | string;
+    const tgt = edge.target as { cell?: string; port?: string } | string;
+    const srcId = typeof src === "string" ? src : src?.cell;
+    const tgtId = typeof tgt === "string" ? tgt : tgt?.cell;
+    const srcNode = srcId ? nodeMap.get(srcId) : undefined;
+    const tgtNode = tgtId ? nodeMap.get(tgtId) : undefined;
+    let pSrc = {
+      x: srcNode ? (srcNode.x ?? 0) + (srcNode.width ?? 40) / 2 : 0,
+      y: srcNode ? (srcNode.y ?? 0) + (srcNode.height ?? 40) / 2 : 0,
+    };
+    if (srcNode && typeof src === "object" && src.port && srcNode.ports?.items) {
+      const pt = srcNode.ports.items.find((p) => p.id === src.port);
+      if (pt?.args)
+        pSrc = resolvePortWorldPoint(
+          srcNode,
+          pt.args.x ?? 0,
+          pt.args.y ?? 0,
+          srcNode.width ?? 40,
+          srcNode.height ?? 40,
+        );
+    }
+    let pTgt = {
+      x: tgtNode ? (tgtNode.x ?? 0) + (tgtNode.width ?? 40) / 2 : 0,
+      y: tgtNode ? (tgtNode.y ?? 0) + (tgtNode.height ?? 40) / 2 : 0,
+    };
+    if (tgtNode && typeof tgt === "object" && tgt.port && tgtNode.ports?.items) {
+      const pt = tgtNode.ports.items.find((p) => p.id === tgt.port);
+      if (pt?.args)
+        pTgt = resolvePortWorldPoint(
+          tgtNode,
+          pt.args.x ?? 0,
+          pt.args.y ?? 0,
+          tgtNode.width ?? 40,
+          tgtNode.height ?? 40,
+        );
+    }
+    const pts = [pSrc];
+    if (edge.vertices && edge.vertices.length > 0) {
+      pts.push(...healOrthogonalVertices(pSrc, pTgt, edge.vertices));
+    } else {
+      const sourceBox = srcNode
+        ? { x: srcNode.x ?? 0, y: srcNode.y ?? 0, width: srcNode.width ?? 40, height: srcNode.height ?? 40 }
+        : undefined;
+      const targetBox = tgtNode
+        ? { x: tgtNode.x ?? 0, y: tgtNode.y ?? 0, width: tgtNode.width ?? 40, height: tgtNode.height ?? 40 }
+        : undefined;
+      pts.push(
+        ...computeOrthogonalRoute(
+          pSrc,
+          pTgt,
+          obstacles.filter((_, i) => diagram.nodes[i]?.id !== srcId && diagram.nodes[i]?.id !== tgtId),
+          { sourceBox, targetBox },
+        ),
+      );
+    }
+    pts.push(pTgt);
+    const d =
+      `M ${pts[0]!.x} ${pts[0]!.y} ` +
+      pts
+        .slice(1)
+        .map((p) => `L ${p.x} ${p.y}`)
+        .join(" ");
+    const stroke = (edge.attrs?.line?.stroke as string) || defaultEdgeStroke;
+    const sw = (edge.attrs?.line?.strokeWidth as number) || 1.6;
+    parts.push(
+      `<path d="${d}" fill="none" stroke="${escapeXml(stroke)}" stroke-width="${sw}" stroke-linejoin="round" stroke-linecap="round"/>`,
+    );
+  }
+  parts.push(`</g>`);
+
+  parts.push(`<g id="nodes">`);
+  for (const node of diagram.nodes) {
+    const nx = node.x ?? 0;
+    const ny = node.y ?? 0;
+    const nw = node.width ?? 40;
+    const nh = node.height ?? 40;
+    const angle = typeof node.angle === "number" && Number.isFinite(node.angle) ? node.angle : 0;
+    const rot = angle !== 0 ? ` rotate(${angle}, ${nw / 2}, ${nh / 2})` : "";
+    parts.push(`<g id="${escapeXml(node.id)}" transform="translate(${nx}, ${ny})${rot}">`);
+    if (node.markup && !Array.isArray(node.markup)) {
+      const adapted = (
+        isDark ? adaptX6Markup(node.markup, { isDark: true, targetBg: "#121212" }) : node.markup
+      ) as X6Markup;
+      parts.push(x6MarkupToSvg(adapted));
+    }
+    if (node.ports?.items) {
+      for (const port of node.ports.items) {
+        const px = port.args?.x ?? 0;
+        const py = port.args?.y ?? 0;
+        if (port.markup && !Array.isArray(port.markup)) {
+          const adaptedPort = (
+            isDark ? adaptX6Markup(port.markup, { isDark: true, targetBg: "#121212" }) : port.markup
+          ) as X6Markup;
+          parts.push(`<g transform="translate(${px}, ${py})">${x6MarkupToSvg(adaptedPort)}</g>`);
+        }
+      }
+    }
+    parts.push(`</g>`);
+  }
+  parts.push(`</g>`);
+
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${vbX} ${vbY} ${vbW} ${vbH}" width="${vbW}" height="${vbH}" style="background-color: ${bg};">${parts.join("")}</svg>`;
+}
+
 // ── Per-Language SVG Compiler Dispatch ─────────────────────────────────────
 
 async function renderExampleSvgs(slug: string, code: string): Promise<{ svgDark: string; svgLight: string }> {
@@ -3644,123 +5525,18 @@ async function renderExampleSvgs(slug: string, code: string): Promise<{ svgDark:
     }
 
     case "modelica": {
-      const data = {
-        nodes: [
-          makeNode({
-            id: "L1",
-            label: "Inductor L",
-            stereotype: "Inductor",
-            x: 50,
-            y: 80,
-            width: 155,
-            height: 82,
-            stroke: "#38bdf8",
-            sections: [{ header: "parameters", entries: ["L = 18.0 H", "iL(start = 0.0 A)"] }],
-            ports: [
-              { id: "p", x: 155, y: 28, direction: "inout" },
-              { id: "n", x: 155, y: 58, direction: "inout" },
-            ],
-          }),
-          makeNode({
-            id: "C2",
-            label: "Capacitor C2",
-            stereotype: "Capacitor",
-            x: 255,
-            y: 80,
-            width: 155,
-            height: 82,
-            stroke: "#06b6d4",
-            sections: [{ header: "parameters", entries: ["C2 = 100.0 F", "v2(start = 0.0 V)"] }],
-            ports: [
-              { id: "p", x: 0, y: 28, direction: "inout" },
-              { id: "n", x: 155, y: 28, direction: "inout" },
-            ],
-          }),
-          makeNode({
-            id: "G1",
-            label: "Conductance G",
-            stereotype: "Conductor",
-            x: 460,
-            y: 40,
-            width: 155,
-            height: 76,
-            stroke: "#f59e0b",
-            sections: [{ header: "parameters", entries: ["G = 0.7 S"] }],
-            ports: [
-              { id: "p", x: 0, y: 38, direction: "inout" },
-              { id: "n", x: 155, y: 38, direction: "inout" },
-            ],
-          }),
-          makeNode({
-            id: "C1",
-            label: "Capacitor C1",
-            stereotype: "Capacitor",
-            x: 665,
-            y: 40,
-            width: 160,
-            height: 82,
-            stroke: "#10b981",
-            sections: [{ header: "parameters", entries: ["C1 = 10.0 F", "v1(start = 0.15 V)"] }],
-            ports: [
-              { id: "p", x: 0, y: 38, direction: "inout" },
-              { id: "n", x: 80, y: 82, direction: "inout" },
-            ],
-          }),
-          makeNode({
-            id: "NR",
-            label: "ChuaDiode NR",
-            stereotype: "NonlinearResistor",
-            x: 665,
-            y: 165,
-            width: 160,
-            height: 82,
-            stroke: "#ec4899",
-            sections: [{ header: "parameters", entries: ["Ga = -0.758 S", "Gb = -0.409 S"] }],
-            ports: [{ id: "p", x: 80, y: 0, direction: "inout" }],
-          }),
-        ],
-        edges: [
-          makeEdge({
-            id: "e1",
-            source: "L1",
-            sourcePort: "p",
-            target: "C2",
-            targetPort: "p",
-            label: "iL",
-            stroke: "#38bdf8",
-          }),
-          makeEdge({
-            id: "e2",
-            source: "C2",
-            sourcePort: "n",
-            target: "G1",
-            targetPort: "p",
-            label: "v2",
-            stroke: "#06b6d4",
-          }),
-          makeEdge({
-            id: "e3",
-            source: "G1",
-            sourcePort: "n",
-            target: "C1",
-            targetPort: "p",
-            label: "G(v2-v1)",
-            stroke: "#f59e0b",
-          }),
-          makeEdge({
-            id: "e4",
-            source: "C1",
-            sourcePort: "n",
-            target: "NR",
-            targetPort: "p",
-            label: "i_nl(v1)",
-            stroke: "#ec4899",
-          }),
-        ],
-        coordinateSystem: null,
-        diagramBackground: null,
+      const modelicaLspUrl = new URL("../../../languages/modelica/dist/src/lsp.js", import.meta.url).href;
+      const { getModelicaDiagramData } = (await import(modelicaLspUrl)) as {
+        getModelicaDiagramData: (code: string, params?: { className?: string }) => Promise<DiagramData | null>;
       };
-      return renderBothThemesFromDiagramData(data);
+      const diagData = await getModelicaDiagramData(code, { className: "RCLowPassCircuit" });
+      if (!diagData || diagData.nodes.length === 0) {
+        throw new Error("Modelica diagram generator returned 0 nodes for RCLowPassCircuit");
+      }
+      return {
+        svgDark: renderModelicaDiagramDataToSvg(diagData, true),
+        svgLight: renderModelicaDiagramDataToSvg(diagData, false),
+      };
     }
 
     case "sysml2": {
@@ -3782,7 +5558,7 @@ async function renderExampleSvgs(slug: string, code: string): Promise<{ svgDark:
         unified as unknown as Parameters<typeof buildSysML2DiagramData>[0],
         targetUri,
         undefined,
-        "BDD",
+        "All",
       );
       return renderBothThemesFromDiagramData(data as unknown as DiagramData);
     }
@@ -4034,10 +5810,10 @@ async function renderExampleSvgs(slug: string, code: string): Promise<{ svgDark:
     case "jsbsim": {
       const { parseJsbsim } = await import("@modelscript/jsbsim");
       const { renderJsbsimSvg } = await import("@modelscript/diagram/jsbsim-diagram-builder");
-      const fdm = parseJsbsim(code);
+      const doc = parseJsbsim(code);
       return {
-        svgDark: renderJsbsimSvg(fdm as unknown as Parameters<typeof renderJsbsimSvg>[0], { theme: "dark" }),
-        svgLight: renderJsbsimSvg(fdm as unknown as Parameters<typeof renderJsbsimSvg>[0], { theme: "light" }),
+        svgDark: renderJsbsimSvg(doc.model as unknown as Parameters<typeof renderJsbsimSvg>[0], { theme: "dark" }),
+        svgLight: renderJsbsimSvg(doc.model as unknown as Parameters<typeof renderJsbsimSvg>[0], { theme: "light" }),
       };
     }
 
@@ -4071,14 +5847,16 @@ async function renderExampleSvgs(slug: string, code: string): Promise<{ svgDark:
       const { parseArxml } = await import("@modelscript/autosar");
       const model = parseArxml(code);
       const swcs = Array.from(model.components.values()).filter((swc) => swc.kind !== "COMPOSITION-SW-COMPONENT-TYPE");
-      const nodes: DiagramNode[] = swcs.map((swc, idx) =>
-        makeNode({
+      const nodes: DiagramNode[] = swcs.map((swc, idx) => {
+        const col = idx % 2;
+        const row = Math.floor(idx / 2);
+        return makeNode({
           id: swc.shortName,
           label: swc.shortName,
           stereotype: swc.kind || "SWC",
-          x: 40 + idx * 245,
-          y: 65,
-          width: 195,
+          x: 40 + col * 280,
+          y: 45 + row * 145,
+          width: 210,
           height: 92,
           stroke: idx === 1 ? "#10b981" : "#38bdf8",
           sections: [
@@ -4091,10 +5869,10 @@ async function renderExampleSvgs(slug: string, code: string): Promise<{ svgDark:
           ],
           ports: [
             { id: "in", x: 0, y: 46, direction: "in" },
-            { id: "out", x: 195, y: 46, direction: "out" },
+            { id: "out", x: 210, y: 46, direction: "out" },
           ],
-        }),
-      );
+        });
+      });
       const edges: DiagramEdge[] = [];
       for (let i = 0; i < nodes.length - 1; i++) {
         edges.push(
@@ -4772,35 +6550,35 @@ async function renderExampleSvgs(slug: string, code: string): Promise<{ svgDark:
             label: "AvionicsSSP (1.1.2)",
             stereotype: "«system-security-plan»",
             x: 30,
-            y: 50,
-            width: 210,
+            y: 35,
+            width: 220,
             height: 86,
             stroke: "#38bdf8",
             sections: [{ header: "Metadata", entries: ["version = 2.1.0", "baseline = NIST-800-53-High"] }],
-            ports: [{ id: "out", x: 210, y: 43, direction: "out" }],
+            ports: [{ id: "out", x: 220, y: 43, direction: "out" }],
           }),
           makeNode({
             id: "ctrl",
             label: "Control AC-2",
             stereotype: "«implemented-requirement»",
-            x: 290,
-            y: 50,
-            width: 200,
+            x: 310,
+            y: 35,
+            width: 220,
             height: 86,
             stroke: "#f59e0b",
             sections: [{ header: "Control", entries: ["id = ac-2", "rbac = hardware-isolated"] }],
             ports: [
               { id: "in", x: 0, y: 43, direction: "in" },
-              { id: "out", x: 200, y: 43, direction: "out" },
+              { id: "out", x: 220, y: 43, direction: "out" },
             ],
           }),
           makeNode({
             id: "comp",
             label: "FlightControlComputer",
             stereotype: "«component:hardware»",
-            x: 540,
-            y: 50,
-            width: 210,
+            x: 310,
+            y: 170,
+            width: 220,
             height: 86,
             stroke: "#10b981",
             sections: [{ header: "Status", entries: ["state = operational", "uuid = 11111111-..."] }],
@@ -4841,35 +6619,35 @@ async function renderExampleSvgs(slug: string, code: string): Promise<{ svgDark:
             label: "Datum A (ID=10)",
             stereotype: "«DatumDefinition»",
             x: 30,
-            y: 50,
-            width: 195,
+            y: 35,
+            width: 210,
             height: 86,
             stroke: "#38bdf8",
             sections: [{ header: "Reference", entries: ["label = A", "comp = ACTUAL"] }],
-            ports: [{ id: "out", x: 195, y: 43, direction: "out" }],
+            ports: [{ id: "out", x: 210, y: 43, direction: "out" }],
           }),
           makeNode({
             id: "drf",
             label: "DRF_Primary (ID=12)",
             stereotype: "«DatumReferenceFrame»",
-            x: 275,
-            y: 50,
-            width: 205,
+            x: 300,
+            y: 35,
+            width: 220,
             height: 86,
             stroke: "#8b5cf6",
             sections: [{ header: "Modifier", entries: ["material = NONE", "dof = 6-DOF locked"] }],
             ports: [
               { id: "in", x: 0, y: 43, direction: "in" },
-              { id: "out", x: 205, y: 43, direction: "out" },
+              { id: "out", x: 220, y: 43, direction: "out" },
             ],
           }),
           makeNode({
             id: "pos",
             label: "TruePosition (ID=20)",
             stereotype: "«PositionCharacteristic»",
-            x: 530,
-            y: 50,
-            width: 215,
+            x: 300,
+            y: 170,
+            width: 220,
             height: 86,
             stroke: "#10b981",
             sections: [{ header: "GD&T Zone", entries: ["tol = 0.025 mm (MMC)", "zone = Diametrical"] }],
@@ -4910,35 +6688,35 @@ async function renderExampleSvgs(slug: string, code: string): Promise<{ svgDark:
             label: "AssemblyCell_01",
             stereotype: "«InstanceHierarchy»",
             x: 30,
-            y: 50,
-            width: 195,
+            y: 35,
+            width: 210,
             height: 86,
             stroke: "#8b5cf6",
             sections: [{ header: "CAEX 3.0", entries: ["version = 1.0.0", "std = AML 2.10"] }],
-            ports: [{ id: "out", x: 195, y: 43, direction: "out" }],
+            ports: [{ id: "out", x: 210, y: 43, direction: "out" }],
           }),
           makeNode({
             id: "robot",
             label: "WeldingRobot_KR60",
             stereotype: "«InternalElement»",
-            x: 275,
-            y: 50,
-            width: 210,
+            x: 300,
+            y: 35,
+            width: 220,
             height: 86,
             stroke: "#38bdf8",
             sections: [{ header: "Attributes", entries: ["PayloadKg = 60.0", "Port = 1002"] }],
             ports: [
               { id: "in", x: 0, y: 43, direction: "in" },
-              { id: "out", x: 210, y: 43, direction: "out" },
+              { id: "out", x: 220, y: 43, direction: "out" },
             ],
           }),
           makeNode({
             id: "plc",
             label: "CellController_PLC",
             stereotype: "«InternalElement»",
-            x: 535,
-            y: 50,
-            width: 210,
+            x: 300,
+            y: 170,
+            width: 220,
             height: 86,
             stroke: "#10b981",
             sections: [{ header: "SafetyPLC", entries: ["ID = 2001", "MasterPort = 2002"] }],
@@ -5104,7 +6882,122 @@ async function renderExampleSvgs(slug: string, code: string): Promise<{ svgDark:
       return renderBothThemesFromDiagramData(data);
     }
 
+    case "stl":
+    case "obj": {
+      const renderMesh = (isD: boolean) => {
+        const bg = isD ? "#0f172a" : "#f8fafc";
+        const card = isD ? "#1e293b" : "#ffffff";
+        const border = isD ? "#334155" : "#cbd5e1";
+        const fg = isD ? "#f8fafc" : "#0f172a";
+        const muted = isD ? "#94a3b8" : "#64748b";
+        const accent = isD ? "#38bdf8" : "#0284c7";
+        const polyFill = isD ? "rgba(56, 189, 248, 0.16)" : "rgba(2, 132, 199, 0.12)";
+        const isStl = slug === "stl";
+        const title = isStl ? "ASCII STL CLOSED MANIFOLD (χ = 2)" : "WAVEFRONT OBJ SOLID MESH (12 TRIANGLES)";
+        const shape = isStl
+          ? `<polygon points="190,62 96,216 250,236" fill="${polyFill}" stroke="${accent}" stroke-width="2"/>
+             <polygon points="190,62 250,236 292,162" fill="${isD ? "rgba(16,185,129,0.14)" : "rgba(16,185,129,0.12)"}" stroke="#10b981" stroke-width="1.8"/>
+             <line x1="96" y1="216" x2="292" y2="162" stroke="${muted}" stroke-width="1.2" stroke-dasharray="4 3"/>`
+          : `<polygon points="130,108 210,72 285,108 205,144" fill="${polyFill}" stroke="${accent}" stroke-width="2"/>
+             <polygon points="130,108 205,144 205,232 130,196" fill="${isD ? "rgba(16,185,129,0.14)" : "rgba(16,185,129,0.12)"}" stroke="${accent}" stroke-width="1.8"/>
+             <polygon points="205,144 285,108 285,196 205,232" fill="${isD ? "rgba(139,92,246,0.14)" : "rgba(139,92,246,0.1)"}" stroke="${accent}" stroke-width="1.8"/>
+             <line x1="130" y1="108" x2="205" y2="232" stroke="${muted}" stroke-width="1" stroke-dasharray="4 3"/>
+             <line x1="205" y1="144" x2="285" y2="196" stroke="${muted}" stroke-width="1" stroke-dasharray="4 3"/>`;
+        return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 280" width="720" height="280" style="background-color:${bg};">
+          <rect width="720" height="280" fill="${bg}"/>
+          <rect x="20" y="20" width="340" height="240" rx="10" fill="${card}" stroke="${border}" stroke-width="1.5"/>
+          <text x="36" y="44" fill="${muted}" font-family="Inter,sans-serif" font-size="10" font-weight="600">${title}</text>
+          ${shape}
+          <rect x="380" y="20" width="320" height="240" rx="10" fill="${card}" stroke="${border}" stroke-width="1.5"/>
+          <text x="398" y="44" fill="${muted}" font-family="Inter,sans-serif" font-size="10" font-weight="600">TOPOLOGY &amp; MASS PROPERTIES</text>
+          <text x="398" y="84" fill="${muted}" font-family="Inter,sans-serif" font-size="11">Manifold Euler χ = V − E + F</text>
+          <text x="680" y="84" text-anchor="end" fill="#10b981" font-family="monospace" font-size="12" font-weight="700">2 (Watertight)</text>
+          <text x="398" y="122" fill="${muted}" font-family="Inter,sans-serif" font-size="11">${isStl ? "Vertices / Facets" : "Vertices / Triangles"}</text>
+          <text x="680" y="122" text-anchor="end" fill="${fg}" font-family="monospace" font-size="12" font-weight="700">${isStl ? "4 / 4" : "8 / 12"}</text>
+          <text x="398" y="160" fill="${muted}" font-family="Inter,sans-serif" font-size="11">Signed Volume</text>
+          <text x="680" y="160" text-anchor="end" fill="${accent}" font-family="monospace" font-size="12" font-weight="700">${isStl ? "166.67 mm³" : "1.000 m³"}</text>
+          <text x="398" y="198" fill="${muted}" font-family="Inter,sans-serif" font-size="11">Outward Winding Check</text>
+          <text x="680" y="198" text-anchor="end" fill="#10b981" font-family="Inter,sans-serif" font-size="11.5" font-weight="700">Verified</text>
+        </svg>`;
+      };
+      return { svgDark: renderMesh(true), svgLight: renderMesh(false) };
+    }
+
     case "ampl":
+    case "magicdraw":
+    case "atopile":
+    case "kicad":
+    case "vhdl":
+    case "verilog":
+    case "gerber":
+    case "dxf":
+    case "gcode":
+    case "gridlabd":
+    case "cyme":
+    case "powerworld":
+    case "pypsa":
+    case "rtds":
+    case "simscript":
+    case "sparql":
+    case "c37118":
+    case "iec104":
+    case "plscadd":
+    case "las":
+    case "acsl":
+    case "csmp":
+    case "dynamo":
+    case "esl":
+    case "gpss":
+    case "slam":
+    case "lustre":
+    case "esterel":
+    case "sdl":
+    case "edif":
+    case "gdsii":
+    case "cif":
+    case "mcnp":
+    case "melcor":
+    case "scale":
+    case "sinda":
+    case "trasys":
+    case "nec2":
+    case "datcom":
+    case "cea":
+    case "gams":
+    case "mps":
+    case "cplex-lp":
+    case "iges":
+    case "apt":
+    case "lsdyna":
+    case "apdl":
+    case "plot3d":
+    case "trnsys":
+    case "doe2":
+    case "chemkin":
+    case "molfile":
+    case "gaussian":
+    case "ieee-cdf":
+    case "hec1":
+    case "hec2":
+    case "segy":
+    case "fits":
+    case "netcdf":
+    case "nasa-cdf":
+    case "grib":
+    case "bufr":
+    case "usgs-dem":
+    case "hdf4":
+    case "arinc429":
+    case "nmea0183":
+    case "rinex":
+    case "irig106":
+    case "endf6":
+    case "jcamp-dx":
+    case "iucr-cif":
+    case "ihex":
+    case "srec":
+    case "jedec":
+    case "asn1":
     case "optical":
     case "ran":
     case "fiber":
@@ -5548,6 +7441,918 @@ async function renderExampleSvgs(slug: string, code: string): Promise<{ svgDark:
           e4: "integrate RMS",
           e5: "export deck",
         },
+        magicdraw: {
+          n1: ["FlightControlSystem", "«uml:Model XMI 2.5»", ["2 Blocks, 1 Assoc", "SysML / UAF Profile"]],
+          n2: ["FlightControlComputer", "«uml:Class»", ["+actuatorCmd: Real", "DAL-A Partition"]],
+          n3: ["ElectroHydrostaticActuator", "«uml:Class»", ["+hingeTorqueNm: Real", "Servo Loop"]],
+          n4: ["MagicDraw Diagram", "«BDD / IBD Graph»", ["Stereotype tags", "FlowPort directions"]],
+          n5: ["SysML2 / Modelica", "«Digital Thread»", ["lowerToDAE", "Traceability verified"]],
+          e1: "ownsBlock",
+          e2: "commands",
+          e3: "buildBDD",
+          e4: "flowPort",
+          e5: "exportModelica",
+        },
+        atopile: {
+          n1: ["VoltageSource v1", "«.ato Module»", ["v1.voltage = 5V", "p1 ~ vin, p2 ~ gnd"]],
+          n2: ["Resistor r1", "«1kohm Passives»", ["vin ~> r1 ~> vout", "Ohmic branch"]],
+          n3: ["Capacitor c1", "«100nF Filter»", ["vout ~> c1 ~> gnd", "dV/dt = I/C"]],
+          n4: ["MNA Linear Arena", "«DAEBuilder»", ["10 vars, 7 eqs", "Ground = gnd"]],
+          n5: ["SPICE / KiCad PCB", "«Netlist Export»", ["Cutoff f_c = 1.59 kHz", "BOM & Layout sync"]],
+          e1: "net vin",
+          e2: "net vout",
+          e3: "stamp MNA",
+          e4: "coupled KCL",
+          e5: "export schematic",
+        },
+        kicad: {
+          n1: ["Device:R Library", "«kicad_sch S-Expr»", ["Pins 1 & 2 (passive)", "SMD 0603 Footprint"]],
+          n2: ["Resistor R1", "«10k Pull-Up»", ["Ref = R1, Net VCC", "Pos (50, 50)"]],
+          n3: ["Resistor R2", "«4.7k Divider»", ["Ref = R2, Net GND", "Pos (70, 50)"]],
+          n4: ["Consistency Checker", "«SCH ↔ PCB Linter»", ["RefDes & Footprint", "Netlist connectivity"]],
+          n5: ["SPICE / Gerber Export", "«制造 & Simulation»", ["Vout = 0.32 * VCC", "DFM & ERC clean"]],
+          e1: "instantiates",
+          e2: "wire net",
+          e3: "ERC check",
+          e4: "netlist match",
+          e5: "cam output",
+        },
+        vhdl: {
+          n1: ["entity FullAdder", "«IEEE 1076 Ports»", ["in a, b, cin: std_logic", "out sum, cout"]],
+          n2: ["architecture rtl", "«Concurrent Signal»", ["sum <= a xor b xor cin", "IEEE.std_logic_1164"]],
+          n3: ["Carry Generator", "«Combinational»", ["cout <= (a&b)|(cin&(a^b))", "9-state std_logic"]],
+          n4: ["RTL Simulator", "«Delta-Cycle Engine»", ["Exhaustive 8-vec QA", "Zero X-propagation"]],
+          n5: ["Gate Netlist / CoSim", "«Verilog / FMU»", ["Synthesizable RTL", "Timing verified"]],
+          e1: "port map",
+          e2: "signal assign",
+          e3: "delta cycle",
+          e4: "waveform probe",
+          e5: "export netlist",
+        },
+        verilog: {
+          n1: ["module alu_stage", "«IEEE 1364 Ports»", ["clk, a[3:0], b[3:0]", "op[1:0], y[3:0], zero"]],
+          n2: ["always @(posedge clk)", "«Sequential Block»", ["4-op ALU case mux", "Non-blocking <="]],
+          n3: ["assign zero", "«Combinational»", ["zero = (y == 4'b0000)", "4-state 0/1/X/Z"]],
+          n4: ["Event-Driven Sim", "«VCD Trajectory»", ["Clocked setup/hold", "Delta-cycle resolved"]],
+          n5: ["Hardware-in-Loop", "«SPICE / SysML2»", ["Digital control core", "Co-simulation ready"]],
+          e1: "posedge clk",
+          e2: "mux y",
+          e3: "zero detect",
+          e4: "VCD dump",
+          e5: "mixed-signal",
+        },
+        stl: {
+          n1: ["calibration_tetra", "«ASCII STL Solid»", ["4 Triangular Facets", "Outward unit normals"]],
+          n2: ["Half-Edge Manifold", "«Euler-Poincaré»", ["V=4, E=6, F=4", "χ = V - E + F = 2"]],
+          n3: ["Mass Properties", "«Divergence Theorem»", ["Vol = 166.67 mm³", "Centroid (2.5,2.5,2.5)"]],
+          n4: ["Watertight Audit", "«Mesh Diagnostics»", ["Zero boundary edges", "Consistent CCW winding"]],
+          n5: ["3MF / STEP / FEA", "«3D Viewport Ready»", ["Inertia tensor I_ij", "AM slice ready"]],
+          e1: "parse facets",
+          e2: "topology χ=2",
+          e3: "surface integral",
+          e4: "manifold QA",
+          e5: "export 3D",
+        },
+        obj: {
+          n1: ["UnitCubeSolid", "«Wavefront OBJ»", ["8 Vertices v(x,y,z)", "6 Quad CCW faces"]],
+          n2: ["Ear-Clip Triangulator", "«12 Triangles»", ["Triangulated B-Rep", "Outward winding"]],
+          n3: ["Bounding & Area", "«Surface Metrics»", ["Area A = 6.0 m²", "Volume V = 1.0 m³"]],
+          n4: ["Vertex Normals", "«Smooth Shading»", ["Weighted face normals", "χ = 2 closed solid"]],
+          n5: ["glTF / USD / STL", "«3D Asset Bridge»", ["AABB [0,1]^3", "Viewport render"]],
+          e1: "parse quads",
+          e2: "triangulate",
+          e3: "compute metrics",
+          e4: "normal smooth",
+          e5: "3D scene graph",
+        },
+        gerber: {
+          n1: ["%FSLAX36Y36*%", "«RS-274X Aperture»", ["D10: Ø0.40 mm trace", "D11: 1.2x0.8 mm pad"]],
+          n2: ["Flashed SMD Pads", "«D03 Flash Ops»", ["(10,10) & (30,20) mm", "Top Copper F.Cu"]],
+          n3: ["Interpolated Trace", "«D01 Linear Draw»", ["L = 30.0 mm, W = 0.4 mm", "Copper A = 12.96 mm²"]],
+          n4: ["IPC-2221 Physics", "«Electrical DAE»", ["R_dc = 37.8 mOhm @20C", "Thermal rise delta-T"]],
+          n5: ["CAM / KiCad / SPICE", "«PCB Signoff»", ["Zero acute acid traps", "DFM & DRC pass"]],
+          e1: "select aperture",
+          e2: "flash pads",
+          e3: "route trace",
+          e4: "IPC-2221 DAE",
+          e5: "export CAM",
+        },
+        dxf: {
+          n1: ["ENTITIES Section", "«AutoCAD DXF R12»", ["Layer OUTER_PROFILE", "Layer BORE"]],
+          n2: ["Boundary Contour", "«LINE Entities»", ["Span 120.0 mm", "2D planar profile"]],
+          n3: ["Central Bore", "«CIRCLE R = 20 mm»", ["Center (60, 40)", "Circumference 125.7mm"]],
+          n4: ["CAD Geometry Check", "«Constraint Solver»", ["Closed contour QA", "Zero duplicate entities"]],
+          n5: ["STEP / G-Code CAM", "«Extrusion & Toolpath»", ["Ready for pocket CAM", "2D-to-3D projection"]],
+          e1: "parse entities",
+          e2: "extract edges",
+          e3: "validate profile",
+          e4: "extrude B-Rep",
+          e5: "generate CAM",
+        },
+        gcode: {
+          n1: ["O9001 Header", "«ISO 6983 Setup»", ["G21 mm, G90 abs, G54", "S10000 RPM M03"]],
+          n2: ["Plunge & Feed G01", "«Linear Pocket Cut»", ["Z = -3.0 mm @ F300", "Feed F600 mm/min"]],
+          n3: ["Circular Arcs G03", "«Radius R = 10 mm»", ["I/J center offsets", "Corner fillet blends"]],
+          n4: ["Kinematics DAE", "«Trajectory Profiler»", ["Cycle time & jerk", "Feed-rate envelope"]],
+          n5: ["Toolpath Plot / STEP", "«Digital Twin CNC»", ["Bounds [0..80, 0..60]", "Zero collision path"]],
+          e1: "modal init",
+          e2: "linear cut",
+          e3: "helical/arc",
+          e4: "time integrate",
+          e5: "G-code verify",
+        },
+        gridlabd: {
+          n1: ["bus_source (SWING)", "«GridLAB-D Powerflow»", ["Phases ABCN, 7.2 kV", "Conductor ACSR"]],
+          n2: ["line_1_2 (2000 ft)", "«Overhead Line»", ["Carson Z-matrix", "Geometric mean rad"]],
+          n3: ["bus_load (PQ)", "«Three-Phase Load»", ["S_A = 150 + j75 kVA", "Unbalanced solver"]],
+          n4: ["DAE Powerflow", "«Newton-Raphson»", ["Voltage drop & angle", "Line thermal loading"]],
+          n5: ["OpenDSS / Modelica", "«Feeder Co-Sim»", ["ANSI C84.1 within ±5%", "Zero overload"]],
+          e1: "line params",
+          e2: "feeder segment",
+          e3: "build Ybus",
+          e4: "solve ABCN",
+          e5: "export OpenDSS",
+        },
+        cyme: {
+          n1: ["SUB_1 @ N1", "«CYME Source»", ["12.47 kV L-L balanced", "Coords (0, 0)"]],
+          n2: ["SEC_1 & SEC_2", "«Overhead OH_ACSR»", ["750 m feeder backbone", "N1 -> N2 -> N3"]],
+          n3: ["Spot Load LD_1", "«Customer Aggregator»", ["P = 850 kW, Q = 210 kVAR", "Bus N3 (240, 40)"]],
+          n4: ["Distribution DAE", "«Forward-Backward»", ["Bus voltage profile", "Loss allocation"]],
+          n5: ["CGMES / GridLAB-D", "«Grid Interop»", ["12.47 kV compliant", "Zero branch flags"]],
+          e1: "energizes",
+          e2: "sec1 -> sec2",
+          e3: "feeds load",
+          e4: "lowerToDAE",
+          e5: "voltage profile",
+        },
+        powerworld: {
+          n1: ["Bus 1 GEN_SLACK", "«PowerWorld .aux»", ["138.0 kV, Vset=1.02 pu", "Pgen = 125.0 MW"]],
+          n2: ["Branch 1 -> 2", "«Transmission Line»", ["R = 0.02, X = 0.14 pu", "Circuit '1'"]],
+          n3: ["Bus 2 LOAD_CITY", "«PQ Load Bus»", ["P = 120.0 MW, Q = 40 MVAR", "138.0 kV nominal"]],
+          n4: ["AC Powerflow DAE", "«Sparse Jacobian»", ["Max mismatch < 1e-6", "Loss = 5.0 MW"]],
+          n5: ["PSS/E .raw / PSLF", "«Grid Exchange»", ["N-1 contingency ready", "Converged flat start"]],
+          e1: "gen inject",
+          e2: "branch flow",
+          e3: "solve Ybus",
+          e4: "jacobian step",
+          e5: "export .raw",
+        },
+        pypsa: {
+          n1: ["North Bus (380 kV)", "«Generator G1»", ["p_nom = 250 MW", "mc = 42.0 EUR/MWh"]],
+          n2: ["Corridor_NS", "«AC Transmission»", ["x = 0.12, r = 0.015", "s_nom = 300 MVA"]],
+          n3: ["South Bus (380 kV)", "«Load L1 + BESS1»", ["Demand = 180 MW", "BESS = 50 MW / 4h"]],
+          n4: ["DC-OPF Solver", "«Linear Optimization»", ["Least-cost dispatch", "Thermal limit pass"]],
+          n5: ["MATPOWER / Modelica", "«Grid Projection»", ["LMP price signal", "SoC dynamics"]],
+          e1: "dispatches",
+          e2: "line flow",
+          e3: "storage charge",
+          e4: "solve OPF",
+          e5: "DAE time-series",
+        },
+        rtds: {
+          n1: ["AC_SRC_230kV", "«RTDS EMT Source»", ["Vll = 230 kV @ 60 Hz", "dt = 50 us real-time"]],
+          n2: ["LINE_PI_1", "«Distributed/Pi Line»", ["R = 1.2 Ohm, X = 12.4", "BUS_A -> BUS_B"]],
+          n3: ["LOAD_3PH", "«RL Three-Phase»", ["P = 150 MW, Q = 30 MVAR", "Hard real-time rack"]],
+          n4: ["Dommel EMT DAE", "«Trapezoidal Rule»", ["Sub-50 us step budget", "Relay HIL I/O"]],
+          n5: ["COMTRADE / PSCAD", "«Transient Export»", ["Point-on-wave traces", "Protection trip test"]],
+          e1: "50us EMT step",
+          e2: "line current",
+          e3: "norton equiv",
+          e4: "solve G*v=I",
+          e5: "export C37.111",
+        },
+        simscript: {
+          n1: ["PREAMBLE Schema", "«SIMSCRIPT II.5»", ["Process: SHIP", "Resource: BERTH (N=3)"]],
+          n2: ["Vessel Arrivals", "«Process Entity»", ["ACTIVATE A SHIP NOW", "Poisson interarrival"]],
+          n3: ["Berth Resource Pool", "«M/M/c Queue»", ["c = 3 parallel servers", "FIFO berth request"]],
+          n4: ["Event Calendar", "«Discrete-Event Sim»", ["Erlang-C waiting prob", "Utilization rho = L/mu"]],
+          n5: ["Queueing Analytics", "«DAE & Throughput»", ["Avg wait time Wq", "Zero deadlock"]],
+          e1: "creates berth",
+          e2: "spawns ship",
+          e3: "request/relinquish",
+          e4: "event step",
+          e5: "metrics report",
+        },
+        sparql: {
+          n1: ["RDF Triple Store", "«SPARQL 1.1 Graph»", ["PREFIX ms, req, prov", "SysML2 + ReqIF triples"]],
+          n2: ["BGP Pattern Match", "«WHERE Clause»", ["?req ms:verifiedBy ?m", "?run ms:peakTemperatureK"]],
+          n3: ["FILTER & ORDER", "«Relational Algebra»", ["maxTempK < 333.15 K", "Sorted bindings"]],
+          n4: ["Query Planner", "«Join & Index»", ["Hash-join over IRIs", "Federated endpoints"]],
+          n5: ["Traceability Table", "«Digital Thread QA»", ["Req -> Model -> Run", "Audit proof rows"]],
+          e1: "bind triples",
+          e2: "filter bindings",
+          e3: "index lookup",
+          e4: "join provenance",
+          e5: "emit bindings",
+        },
+        c37118: {
+          n1: ["PMU_SUB_A (60 Hz)", "«IEEE C37.118.2»", ["idcode=101, rate=30fps", "GPS PPS time sync"]],
+          n2: ["Phasors V1 & I1", "«Synchrophasor»", ["V1 = 79.67 kV @ 0.0 deg", "I1 = 420.5 A @ -14.2"]],
+          n3: ["Power Telemetry", "«Analog Channels»", ["P = 96.4 MW, Q = 24.1", "BREAKER_52A = 1"]],
+          n4: ["Phasor DAE Arena", "«Real/Imag Split»", ["V_re/V_im algebraic", "ROCOF df/dt monitor"]],
+          n5: ["WAMS / PSS/E Sync", "«Grid State Est»", ["Sub-cycle phase angle", "Oscillation damping"]],
+          e1: "decode frame",
+          e2: "compute P, Q",
+          e3: "map polar",
+          e4: "align GPS tag",
+          e5: "stream WAMS",
+        },
+        iec104: {
+          n1: ["RTU_NORTH (ca=101)", "«IEC 60870-5-104»", ["TCP/IP port 2404", "APCI I-frame control"]],
+          n2: ["IOA 1001..1002", "«M_SP_TB_1 / DP»", ["Breaker_52A = CLOSED", "Disconnect_89B = ON"]],
+          n3: ["IOA 2001..2002", "«M_ME_TF_1 Float»", ["Bus_138kV = 138.4 kV", "Feeder_MW = 48.2 MW"]],
+          n4: ["SCADA Point Arena", "«DAE State Map»", ["C_SC_NA_1 command", "Quality/IV flag lints"]],
+          n5: ["EMS / Substation Twin", "«Control Interlock»", ["Trip_52A verified", "Live state sync"]],
+          e1: "parse ASDU",
+          e2: "scale telemetry",
+          e3: "index IOA",
+          e4: "check quality",
+          e5: "command loop",
+        },
+        plscadd: {
+          n1: ["CORRIDOR_230KV", "«PLS-CADD Line»", ["ACSR Drake 16.0 N/m", "r = 0.072 Ohm/km"]],
+          n2: ["Towers T101 - T102", "«Structure Span»", ["320 m span, H = 32 m", "Elevation dz = 4.5 m"]],
+          n3: ["Catenary Solver", "«Sag-Tension DAE»", ["H0 = 31.5 kN tension", "Max sag <= 9.2 m"]],
+          n4: ["Clearance Audit", "«NESC Thermal Rule»", ["T_cond = 75.0 C", "Ground >= 7.6 m pass"]],
+          n5: ["PSS/E / Modelica", "«Line Impedance»", ["Z_pos & thermal rating", "3D corridor export"]],
+          e1: "span geometry",
+          e2: "solve catenary",
+          e3: "thermal creep",
+          e4: "sag check",
+          e5: "export line",
+        },
+        las: {
+          n1: ["~WELL & ~CURVE", "«CWLS LAS 2.0»", ["2400.0 - 2402.0 m", "DEPT, GR, RHOB, RT"]],
+          n2: ["Sandstone Zone", "«2400.5 - 2401.5m»", ["Low GR = 29.4 GAPI", "High RT = 54.8 Ohm-m"]],
+          n3: ["Archie Petrophysics", "«Porosity & Sw»", ["RHOB = 2.18 g/cm3", "Clean pay interval"]],
+          n4: ["Well-Log Validator", "«LAS Linter»", ["Null = -999.25 check", "Monotonic depth step"]],
+          n5: ["ECLIPSE Reservoir", "«Grid Property Map»", ["Perm/Poro upscaling", "Pay flag export"]],
+          e1: "parse curves",
+          e2: "petrophysics",
+          e3: "depth QA",
+          e4: "compute Sw",
+          e5: "export ECLIPSE",
+        },
+        acsl: {
+          n1: ["INITIAL Block", "«ACSL Program»", ["wn = 2.0, zeta = 0.1", "x_init = 1.0"]],
+          n2: ["DERIVATIVE ODEs", "«INTEG Operators»", ["acc = -wn^2*x - 2*z*wn*v", "v = INTEG(acc, 0.0)"]],
+          n3: ["REALPL Filter", "«Continuous Lag»", ["y_filt = REALPL(0.5, x)", "TERMT(t >= 10.0)"]],
+          n4: ["DAE Arena Lowering", "«der() Translation»", ["3 states, 4 equations", "Index-1 causalized"]],
+          n5: ["CVODE Trajectory", "«Modelica / FMU»", ["Damped sinusoid", "Step-exact match"]],
+          e1: "init states",
+          e2: "filter output",
+          e3: "lower INTEG",
+          e4: "DAE residual",
+          e5: "simulate ODE",
+        },
+        csmp: {
+          n1: ["PARAM & INCON", "«IBM CSMP III»", ["M=2.0, C=0.5, K=8.0", "X0=1.5, V0=0.0"]],
+          n2: ["SORT Equations", "«INTGRL Blocks»", ["FORCE = -C*XD - K*X", "XDD = FORCE / M"]],
+          n3: ["RKS Integrator", "«TIMER Control»", ["FINTIM=5.0, DELT=0.01", "Runge-Kutta-Simpson"]],
+          n4: ["Topological Sort", "«BLT Causalization»", ["Algebraic loop free", "2 states lowered"]],
+          n5: ["Modelica / DAE", "«Cleanroom Parity»", ["Eigenfreq 2.0 rad/s", "Trajectory verified"]],
+          e1: "sort blocks",
+          e2: "integrate RKS",
+          e3: "build BLT",
+          e4: "check units",
+          e5: "export DAE",
+        },
+        dynamo: {
+          n1: ["Level POP.K", "«DYNAMO Stock»", ["N POP = 100", "L POP.K = POP.J + DT*(...)"]],
+          n2: ["Rates BIRTH & DEATH", "«Flow Equations»", ["BIRTH.KL = POP*RMAX*(1-P/C)", "DEATH.KL = POP*DR"]],
+          n3: ["Aux & Constants", "«RMAX=0.2, CAP=1000»", ["RATIO.K = POP.K / CAP", "DT=0.1, LENGTH=50"]],
+          n4: ["System Dynamics DAE", "«Euler / RK Solver»", ["S-curve trajectory", "Equilibrium = 750"]],
+          n5: ["Modelica / Plot", "«Continuous Twin»", ["Carrying capacity", "Zero negative stock"]],
+          e1: "net flow",
+          e2: "feedback ratio",
+          e3: "lower .J/.K/.KL",
+          e4: "step DT=0.1",
+          e5: "steady state",
+        },
+        esl: {
+          n1: ["SUBMODEL Scale", "«ESL Modularity»", ["IN REAL: x, OUT: y", "y = 2.0 * x"]],
+          n2: ["MODEL Bouncer", "«Ballistic ODE»", ["v' = -9.81, h' = v", "h0 = 10.0, e = 0.8"]],
+          n3: ["Event WHEN / IF", "«Zero-Crossing»", ["IF h <= 0 THEN v := -e*v", "Inelastic bounce"]],
+          n4: ["Hybrid Event DAE", "«Root-Finding»", ["Exact impact time", "Zeno guard check"]],
+          n5: ["Modelica when()", "«FMU Co-Simulation»", ["Reinit(v, -e*pre(v))", "Trajectory verified"]],
+          e1: "instantiate",
+          e2: "impact event",
+          e3: "bind submodel",
+          e4: "detect h=0",
+          e5: "export hybrid",
+        },
+        gpss: {
+          n1: ["GENERATE 18,6", "«GPSS Source»", ["Uniform [12, 24] min", "Transaction stream"]],
+          n2: ["QUEUE & SEIZE", "«LATHE Facility»", ["MACH_Q wait stats", "Single-server lock"]],
+          n3: ["ADVANCE & RELEASE", "«Service Time»", ["16 +/- 4 min work", "TERMINATE 1, START 100"]],
+          n4: ["Discrete Event Core", "«FEC / CEC Chains»", ["Utilization rho = 0.89", "Avg queue length Lq"]],
+          n5: ["Throughput Report", "«Queueing KPIs»", ["100 jobs completed", "Zero starvation"]],
+          e1: "enter queue",
+          e2: "seize & advance",
+          e3: "FEC schedule",
+          e4: "CEC scan",
+          e5: "utilization KPI",
+        },
+        slam: {
+          n1: ["CONTINUOUS DAE", "«SLAM II State»", ["DD(1)=100*XX(1)-25", "SS(1)=10, SS(2)=50"]],
+          n2: ["NETWORK Nodes", "«RESOURCE DOCK(2)»", ["QUEUE(1) cap=20", "Hybrid threshold"]],
+          n3: ["Combined Solver", "«RKF45 + Events»", ["DT=0.01..0.1 adaptive", "Discrete-cont sync"]],
+          n4: ["State Crossing", "«Event Calendar»", ["Tank depletion trigger", "Dock allocation"]],
+          n5: ["Hybrid Trace", "«DAE & Queue Stats»", ["Combined timeline", "Resource balanced"]],
+          e1: "couple network",
+          e2: "step RKF45",
+          e3: "check thresholds",
+          e4: "allocate dock",
+          e5: "export trace",
+        },
+        lustre: {
+          n1: ["Inputs (u, dt, tick)", "«Lustre Synchronous»", ["Base clock stream", "Real & Bool signals"]],
+          n2: ["Arrow & Pre Ops", "«0.0 -> pre(y)+dt*u»", ["Causal init operator", "Unit-delay memory"]],
+          n3: ["Clock Sampling", "«y when tick»", ["Sub-clock stream ys", "Clock calculus check"]],
+          n4: ["Clock Typechecker", "«Static Causality»", ["Zero algebraic cycle", "Memory-bounded"]],
+          n5: ["Modelica Clocked", "«Synchronous DAE»", ["Sample(u, tick)", "Hard real-time C"]],
+          e1: "init -> pre",
+          e2: "when tick",
+          e3: "verify clocks",
+          e4: "clock align",
+          e5: "export synchronous",
+        },
+        esterel: {
+          n1: ["Inputs A, B, R", "«Esterel Reactive»", ["Pure signal events", "Deterministic tick"]],
+          n2: ["Parallel [A || B]", "«Synchrony»", ["Await A & B barrier", "Instantaneous join"]],
+          n3: ["Preemption each R", "«Strong Abort»", ["Reset on signal R", "Emit output O"]],
+          n4: ["Constructive FSM", "«Cycle Analysis»", ["Zero causality loop", "3-state automaton"]],
+          n5: ["Modelica StateGraph", "«Verified Control»", ["Deterministic step", "Safety proved"]],
+          e1: "fork parallel",
+          e2: "abort on R",
+          e3: "build FSM",
+          e4: "check causal",
+          e5: "emit O",
+        },
+        sdl: {
+          n1: ["SYSTEM WatchdogSys", "«ITU-T SDL-88»", ["Signals: Kick, Alarm", "Env boundary"]],
+          n2: ["CHANNEL C_WD", "«Async FIFO»", ["WdBlock -> ENV", "Signal routing"]],
+          n3: ["PROCESS Watchdog", "«EFSM State Armed»", ["DCL misses Integer", "INPUT Kick -> Armed"]],
+          n4: ["EFSM Reachability", "«SDL Linter»", ["Deadlock-free check", "Unhandled signal QA"]],
+          n5: ["SysML2 StateMachine", "«Protocol Export»", ["Async message trace", "Timer verified"]],
+          e1: "route channel",
+          e2: "dispatch signal",
+          e3: "verify EFSM",
+          e4: "state transition",
+          e5: "export SysML2",
+        },
+        edif: {
+          n1: ["cell TOP_RC", "«EDIF 2.0.0»", ["Ports: VIN, VOUT, GND", "Library MAIN_LIB"]],
+          n2: ["Instances R1 & C1", "«RES & CAP Prims»", ["Series R1 (A->B)", "Shunt C1 (A->B)"]],
+          n3: ["Joined Nets", "«N_IN, N_OUT, N_GND»", ["Topological netlist", "Zero floating pins"]],
+          n4: ["Netlist Linter", "«Connectivity QA»", ["Pin direction check", "MNA matrix stamp"]],
+          n5: ["SPICE / KiCad", "«Schematic Sync»", ["1st-order RC filter", "BOM & net export"]],
+          e1: "instantiate",
+          e2: "join nets",
+          e3: "stamp MNA",
+          e4: "verify pins",
+          e5: "export SPICE",
+        },
+        gdsii: {
+          n1: ["LIB CMOS_STDCELL", "«GDSII v600»", ["DBU = 1e-9 m (1 nm)", "User unit = 1e-3"]],
+          n2: ["STR UNIT_RECT", "«BOUNDARY Layer 5»", ["500 x 250 nm rect", "Datatype 0"]],
+          n3: ["Polygon Manifold", "«CAD B-Rep Lower»", ["Area = 0.125 um^2", "Closed CW ring"]],
+          n4: ["DRC Geometry Check", "«Layer Rules»", ["Min width >= 180 nm", "Manhattan aligned"]],
+          n5: ["STEP / CIF / Parasitic", "«IC Layout Bridge»", ["3D layer extrusion", "R/C extraction"]],
+          e1: "read struct",
+          e2: "build polygon",
+          e3: "run DRC",
+          e4: "extrude layer",
+          e5: "export 3D/RC",
+        },
+        cif: {
+          n1: ["DS 1 100/1", "«CIF 2.0 Symbol»", ["Layer CMF: 400x200", "Layer CAA: 300x120"]],
+          n2: ["Transform Calls", "«C 1 MX T 1000 0»", ["Mirror X + translate", "90-deg rot (0, 1000)"]],
+          n3: ["Flattened Polygons", "«2D Layer Stack»", ["3 cell instances", "Exact Manhattan boxes"]],
+          n4: ["Overlap & DRC QA", "«Mask Verifier»", ["Layer alignment pass", "Zero self-overlap"]],
+          n5: ["GDSII / SVG Mask", "«Lithography Export»", ["Clean mask output", "Parasitic cap est"]],
+          e1: "define boxes",
+          e2: "apply transforms",
+          e3: "flatten cells",
+          e4: "verify DRC",
+          e5: "export GDSII",
+        },
+        mcnp: {
+          n1: ["CSG Surfaces", "«MCNP6 Sphere»", ["1 SO 8.741 cm (HEU)", "2 SO 15.0 cm (H2O)"]],
+          n2: ["Cells 1, 2, 3", "«Boolean Zones»", ["Cell 1: -1 (18.74 g/cc)", "Cell 2: 1 -2 (IMP:N=1)"]],
+          n3: ["KCODE Criticality", "«Monte Carlo N»", ["1000 hist / 50 cyc", "M1 U-235, M2 H2O"]],
+          n4: ["CSG & Tally Check", "«Volume & Material»", ["Zero lost particles", "k_eff ~ 1.000"]],
+          n5: ["SCALE / OpenMC", "«Reactor Neutronics»", ["3D CSG geometry", "Fission source map"]],
+          e1: "bound cells",
+          e2: "assign mats",
+          e3: "check CSG",
+          e4: "run KCODE",
+          e5: "k_eff benchmark",
+        },
+        melcor: {
+          n1: ["CVH 'Primary' 100", "«MELCOR Volume»", ["P = 15.5 MPa, T = 580 K", "Vol = 50.0 m3"]],
+          n2: ["FL 'BreakPath'", "«Flow Junction»", ["100 -> 200 (A=0.05 m2)", "Choked critical flow"]],
+          n3: ["CVH 'Containment'", "«MELCOR Volume»", ["P = 0.1 MPa, T = 300 K", "Vol = 5000.0 m3"]],
+          n4: ["Mass-Energy DAE", "«Two-Phase Balance»", ["Blowdown transient", "Pressurization rate"]],
+          n5: ["RELAP5 / Modelica", "«Containment Twin»", ["Peak P <= design limit", "Transient CSV"]],
+          e1: "blowdown flow",
+          e2: "pressurize 200",
+          e3: "lower CVH/FL",
+          e4: "critical flow",
+          e5: "safety margin",
+        },
+        scale: {
+          n1: ["Initial Inventory", "«SCALE / ORIGEN»", ["i135 = 1.0e16 atoms", "Zero neutron flux"]],
+          n2: ["Bateman Decay ODE", "«I-135 -> Xe-135»", ["t1/2(I)=6.57h", "t1/2(Xe)=9.14h"]],
+          n3: ["Time Grid [1..24h]", "«Matrix Exponential»", ["CRAM / Padé solver", "Cs-135 daughter"]],
+          n4: ["Nuclide Mass Audit", "«Atom Conservation»", ["Sum(N_i) conserved", "Activity Bq & Ci"]],
+          n5: ["DAE / Safety Report", "«Decay Heat Curve»", ["Peak Xe at ~11 h", "Zero negative N_i"]],
+          e1: "build Bateman",
+          e2: "solve exp(A*t)",
+          e3: "check balance",
+          e4: "compute activity",
+          e5: "decay curve",
+        },
+        sinda: {
+          n1: ["Boundary Nodes -1,-4", "«SINDA Fixed Temp»", ["T1 = 500 K (hot)", "T4 = 300 K (sink)"]],
+          n2: ["Diffusion Nodes 2,3", "«Thermal Cap»", ["C2 = C3 = 120 J/K", "Initial 400K, 350K"]],
+          n3: ["Conductors 101,102", "«Linear + Rad»", ["G101 = 12.5 W/K", "G102 = -0.85 (T^4)"]],
+          n4: ["Thermal Network DAE", "«Energy Balance»", ["C*dT/dt = sum(G*dT)", "Stefan-Boltzmann T^4"]],
+          n5: ["Modelica HeatTransfer", "«Orbital Thermal»", ["Steady-state T2, T3", "Spacecraft margin"]],
+          e1: "conduct heat",
+          e2: "radiate T^4",
+          e3: "stamp G-matrix",
+          e4: "integrate ODE",
+          e5: "export Modelica",
+        },
+        trasys: {
+          n1: ["Disks D1 & D2", "«TRASYS Surfaces»", ["R = 1.0 m, sep = 1.0 m", "Active TOP / BOTTOM"]],
+          n2: ["Shield Cylinder", "«Enclosure Zone»", ["R = 1.2 m, Node 3", "alpha=0.2, eps=0.9"]],
+          n3: ["Monte Carlo / Gebhart", "«View Factor F_ij»", ["Analytical F12=0.382", "Reciprocity A1*F12"]],
+          n4: ["Enclosure Closure", "«sum(F_ij) = 1.0»", ["RADK script-F matrix", "Zero energy leak"]],
+          n5: ["SINDA Conductor Deck", "«Thermal Coupling»", ["Radiation conductors", "Orbital heat flux"]],
+          e1: "ray trace",
+          e2: "compute F_ij",
+          e3: "verify closure",
+          e4: "build RADK",
+          e5: "export SINDA",
+        },
+        nec2: {
+          n1: ["GW Wire Segment", "«NEC-2 Geometry»", ["31 segments, L=0.5m", "Radius a = 0.1 mm"]],
+          n2: ["FR & EX Excitation", "«300 MHz Source»", ["Center segment 16", "V = 1.0 + j0.0 V"]],
+          n3: ["EFIE MoM Matrix", "«Current Dist I(z)»", ["31x31 impedance Z", "Half-wave resonance"]],
+          n4: ["RP Far-Field Sweep", "«Gain & VSWR»", ["Z_in ~ 73 + j42 Ohm", "D_max = 2.15 dBi"]],
+          n5: ["Touchstone S11", "«RF Co-Design»", ["Return loss export", "Radiation pattern"]],
+          e1: "excite seg 16",
+          e2: "solve Z*I=V",
+          e3: "integrate E_far",
+          e4: "compute Z_in",
+          e5: "export .s1p",
+        },
+        datcom: {
+          n1: ["WGPLNF & NACA 0012", "«Digital DATCOM»", ["Span b=12m, c=1.0m", "Zero sweep/twist"]],
+          n2: ["FLTCON Conditions", "«Mach 0.05, Alt 0»", ["Alpha = [-2..+6] deg", "Subsonic regime"]],
+          n3: ["Aero Synthesis", "«Lift & Drag Polar»", ["CL_alpha ~ 5.6 /rad", "Induced drag CDi"]],
+          n4: ["Stability Derivatives", "«CM_alpha & Pitch»", ["Static margin check", "Linear/nonlinear fit"]],
+          n5: ["JSBSim / Modelica", "«Flight Aero Table»", ["6-DOF aero lookup", "Trim verified"]],
+          e1: "build planform",
+          e2: "compute CL/CD",
+          e3: "extract derivs",
+          e4: "check trim",
+          e5: "export JSBSim",
+        },
+        cea: {
+          n1: ["Reactants LH2 / LOX", "«NASA CEA»", ["O/F = 6.0, T = 20K/90K", "Pc = 200 bar"]],
+          n2: ["Gibbs Minimization", "«Chamber Eq»", ["H2O, OH, H, O2 eq", "Tc ~ 3580 K, gamma"]],
+          n3: ["Isentropic Nozzle", "«supar = 77.5»", ["Isp_vac ~ 452 s", "c* = 2320 m/s"]],
+          n4: ["Transport Properties", "«Cp, Visc, Prandtl»", ["Frozen vs shifting eq", "Mass conservation"]],
+          n5: ["ROCETS / Modelica", "«Propulsion Deck»", ["Thrust chamber data", "Cycle balance sync"]],
+          e1: "minimize G",
+          e2: "expand nozzle",
+          e3: "mass balance",
+          e4: "transport props",
+          e5: "export ROCETS",
+        },
+        gams: {
+          n1: ["Sets f, n & Params", "«GAMS Algebraic»", ["bread, milk, eggs", "cost = [2, 3, 4]"]],
+          n2: ["Equation obj ..", "«LP Formulation»", ["z =e= sum(f, c*x)", "Positive var x(f)"]],
+          n3: ["Simplex / IPM Solve", "«Minimize Cost»", ["Optimal x* & duals", "Zero infeasibility"]],
+          n4: ["Index Bounds Check", "«Domain Linter»", ["Set coverage audit", "Unit consistency"]],
+          n5: ["MPS / CPLEX Export", "«Solver Interchange»", ["Primal-dual gap=0", "Solution report"]],
+          e1: "compile model",
+          e2: "solve LP",
+          e3: "check domain",
+          e4: "dual sensitivity",
+          e5: "export MPS",
+        },
+        mps: {
+          n1: ["ROWS (COST, R09, R10)", "«IBM MPS Format»", ["N COST, E R09, E R10", "L X05 inequality"]],
+          n2: ["COLUMNS Sparse A", "«X01, X02 Coeffs»", ["A[R09,X01] = 1.0", "c = [-0.4, -0.2]"]],
+          n3: ["RHS & Bounds", "«b = [80, 40]»", ["Primal Simplex", "Optimal z* = -40.0"]],
+          n4: ["Matrix Sparsity QA", "«MPS Validator»", ["Column order check", "Feasibility audit"]],
+          n5: ["CPLEX LP / GAMS", "«LP Interchange»", ["Basis & shadow price", "Optimal tableau"]],
+          e1: "build sparse A",
+          e2: "solve simplex",
+          e3: "verify cols",
+          e4: "dual prices",
+          e5: "export .lp",
+        },
+        "cplex-lp": {
+          n1: ["MAX 20 ASTRO + 30 COSMO", "«CPLEX LP Objective»", ["2 decision variables", "Non-negative bounds"]],
+          n2: ["SUBJECT TO Cuts", "«3 Linear Constraints»", ["ASTRO<=60, COSMO<=50", "ASTRO+2*COSMO<=120"]],
+          n3: ["Simplex Vertex Solver", "«Optimal Corner»", ["ASTRO*=60, COSMO*=30", "Obj* = 2100.0"]],
+          n4: ["Constraint Binding", "«Slack & Shadow»", ["ASTRO_CAP & LABOR", "Binding duals > 0"]],
+          n5: ["MPS / Optimization", "«Verified Solution»", ["Convex polytope", "Exact optimum"]],
+          e1: "intersect cuts",
+          e2: "walk vertices",
+          e3: "check slacks",
+          e4: "compute duals",
+          e5: "report optimum",
+        },
+        iges: {
+          n1: ["Start & Global (S/G)", "«IGES 5.3 Header»", ["Units = MM (code 2)", "Tol = 1e-6, ModelScript"]],
+          n2: ["Directory Entry 110", "«3D Line Entity»", ["Pointer -> P1", "Status 000000000"]],
+          n3: ["Parameter Data (P)", "«(0,0,0)->(100,0,0)»", ["Exact 80-col cards", "T-record checksum"]],
+          n4: ["CAD Geometry Lower", "«B-Rep Wire Edge»", ["Length = 100.0 mm", "Pointer integrity QA"]],
+          n5: ["STEP AP242 / STL", "«CAD Exchange»", ["Lossless geometry", "Mesh / CAM ready"]],
+          e1: "link D -> P",
+          e2: "build B-Rep",
+          e3: "verify cards",
+          e4: "check tolerance",
+          e5: "export STEP",
+        },
+        apt: {
+          n1: ["PARTNO & P0, P1", "«ISO 4342 APT»", ["UNITS/MM, CUTTER/10", "P0=(0,0,25)"]],
+          n2: ["Geometric Surfaces", "«LINE L1, CIRCLE C1»", ["L1 -> (80,15,-5)", "C1 center (80,35)"]],
+          n3: ["Motion & Spindle", "«FROM/P0, GOTO/P1»", ["8000 RPM CLW", "FEDRAT 450 mm/min"]],
+          n4: ["CLDATA Kinematix", "«Toolpath Verifier»", ["Cutter offset R=5mm", "Gouge & limit check"]],
+          n5: ["ISO G-Code / STEP", "«5-Axis Post»", ["Collision-free path", "Cycle time est"]],
+          e1: "define geom",
+          e2: "gen CLDATA",
+          e3: "offset cutter",
+          e4: "check gouge",
+          e5: "post G-Code",
+        },
+        lsdyna: {
+          n1: ["*PART SteelBar", "«LS-DYNA Keyword»", ["PID=1, SECID=1, MID=1", "*SECTION_BEAM 1"]],
+          n2: ["*MAT_ELASTIC", "«Steel Constitutive»", ["rho = 7850 kg/m3", "E = 210 GPa, nu=0.3"]],
+          n3: ["Explicit Central Diff", "«*CONTROL_TERM»", ["t_end = 10.0 ms", "Wave speed c = 5172m/s"]],
+          n4: ["Courant dt Limit", "«Stability Check»", ["dt <= L_elem / c", "Energy balance QA"]],
+          n5: ["APDL / Modelica", "«Structural Modal»", ["Axial stress wave", "Impact force trace"]],
+          e1: "bind material",
+          e2: "step explicit",
+          e3: "check Courant",
+          e4: "wave propagation",
+          e5: "stress history",
+        },
+        apdl: {
+          n1: ["/PREP7 Parameters", "«ANSYS APDL»", ["B=0.05m, H=0.10m", "L=2.0m, P=5000 N"]],
+          n2: ["ET 1 BEAM188", "«Timoshenko Beam»", ["EX = 210 GPa, PRXY=0.3", "SECTYPE RECT"]],
+          n3: ["Euler-Bernoulli DAE", "«Static Deflection»", ["I = BH^3/12 = 4.17e-6", "Tip w = PL^3/3EI"]],
+          n4: ["Mesh & BC Audit", "«Pre-Solve Lints»", ["Fix UX..ROTZ @ x=0", "Consistent SI units"]],
+          n5: ["LS-DYNA / STEP", "«Structural Twin»", ["Tip delta = 15.2 mm", "Max sigma = 120 MPa"]],
+          e1: "assign section",
+          e2: "assemble K*u=F",
+          e3: "check BCs",
+          e4: "solve deflection",
+          e5: "stress contour",
+        },
+        plot3d: {
+          n1: ["2-Block Grid Header", "«NASA PLOT3D»", ["Block 1: 17 x 9 x 5", "Block 2: 9 x 9 x 5"]],
+          n2: ["Reference Q State", "«Mach 0.82, Re 6.5M»", ["Alpha = 2.50 deg", "Compressible flow"]],
+          n3: ["Curvilinear X,Y,Z", "«Structured Mesh»", ["1170 grid nodes", "Jacobian det(J) > 0"]],
+          n4: ["Block Interface QA", "«Metric & Skewness»", ["Cell aspect ratio", "Zero negative vol"]],
+          n5: ["CFD / ParaView", "«Aerodynamic Post»", ["Cp surface contour", "Shock capture"]],
+          e1: "read blocks",
+          e2: "compute metrics",
+          e3: "check det(J)",
+          e4: "map Q vector",
+          e5: "surface Cp",
+        },
+        trnsys: {
+          n1: ["SIMULATION 0..24h", "«TRNSYS 18 Deck»", ["dt = 0.5 hr", "TOLERANCES 1e-6"]],
+          n2: ["UNIT 1 TYPE 4", "«Stratified Tank»", ["V = 0.50 m3, UA=1.8", "T_init = 60.0 C"]],
+          n3: ["Thermal Balance ODE", "«Energy Storage»", ["m*cp*dT/dt = Q_loss", "Amb T = 20.0 C"]],
+          n4: ["Convergence Loop", "«LIMITS 30 30 30»", ["Successive subst", "Mass/energy check"]],
+          n5: ["EnergyPlus / Modelica", "«Building Twin»", ["24h tank decay", "Load fraction KPI"]],
+          e1: "step inputs",
+          e2: "integrate tank",
+          e3: "check tol",
+          e4: "energy balance",
+          e5: "export Modelica",
+        },
+        doe2: {
+          n1: ["MATERIALS BRICK/INSUL", "«DOE-2 BDL»", ["Brick k=1.311 W/mK", "Insul R=2.50 m2K/W"]],
+          n2: ["EXT_WALL LAYERS", "«Composite Stack»", ["Brick + Insul + Gypsum", "Total R = 2.68 m2K/W"]],
+          n3: ["Conduction Transfer", "«CTF Response»", ["U-value = 0.35 W/m2K", "Thermal mass lag"]],
+          n4: ["ASHRAE 90.1 Audit", "«Envelope Check»", ["Layer order verified", "SI unit parity"]],
+          n5: ["EnergyPlus IDF", "«Whole-Building Sim»", ["Peak cooling load", "Annual kWh/m2"]],
+          e1: "stack layers",
+          e2: "compute U-val",
+          e3: "verify ASHRAE",
+          e4: "CTF coefficients",
+          e5: "export IDF",
+        },
+        chemkin: {
+          n1: ["ELEMENTS & SPECIES", "«CHEMKIN II»", ["H, O, N elements", "8 reactive species"]],
+          n2: ["Arrhenius Reactions", "«H+O2 <=> O+OH»", ["A=1.915e14, b=0, Ea=16.4k", "Third-body M eff"]],
+          n3: ["Stiff Chemical ODE", "«CVODE Jacobian»", ["dY_k/dt = W_k * omega", "Ignition delay tau"]],
+          n4: ["Elemental Balance", "«Stoichiometry QA»", ["Atom conservation", "Troe falloff valid"]],
+          n5: ["Cantera / Modelica", "«Combustion Twin»", ["Laminar flame speed", "Adiabatic flame T"]],
+          e1: "build rate law",
+          e2: "integrate stiff",
+          e3: "check atoms",
+          e4: "falloff curve",
+          e5: "export Cantera",
+        },
+        molfile: {
+          n1: ["Counts Line (5, 4)", "«MDL Molfile V2000»", ["5 Heavy Atoms (C, O)", "4 Covalent Bonds"]],
+          n2: ["Atom Block 2D", "«Cartesian (x, y)»", ["Ester C=O & C-O", "Carboxyl backbone"]],
+          n3: ["Bond Topology Matrix", "«Single & Double»", ["Bond (2,4) order = 2", "Bond (1,5) order = 2"]],
+          n4: ["Valence & Ring QA", "«Chemical Linter»", ["Octet rule satisfied", "Exact mass 180.16"]],
+          n5: ["SMILES / Gaussian", "«Cheminformatics»", ["3D conformer opt", "QSAR descriptors"]],
+          e1: "parse atoms",
+          e2: "link bonds",
+          e3: "check valence",
+          e4: "aromaticity",
+          e5: "export SMILES",
+        },
+        gaussian: {
+          n1: ["#p B3LYP/6-31G(d)", "«Gaussian Route»", ["DFT Hybrid functional", "Harmonic freq job"]],
+          n2: ["Z-Matrix Geometry", "«H2O (0, 1) Singlet»", ["r(O-H) = 0.9572 A", "theta(H-O-H)=104.52"]],
+          n3: ["SCF & Hessian", "«Normal Modes»", ["3N-6 = 3 vibrations", "Bend + Sym/Asym Str"]],
+          n4: ["Thermochemistry", "«ZPE & Enthalpy»", ["Zero imaginary freq", "Delta-G @ 298.15 K"]],
+          n5: ["CHEMKIN / Cantera", "«Ab-Initio Kinetics»", ["NASA 7-term poly", "Partition functions"]],
+          e1: "build basis",
+          e2: "converge SCF",
+          e3: "diagonalize H",
+          e4: "verify minima",
+          e5: "export NASA7",
+        },
+        "ieee-cdf": {
+          n1: ["BUS 1..3 (230 kV)", "«IEEE CDF Card»", ["1 SLACK, 2 GEN, 3 LOAD", "Sbase = 100 MVA"]],
+          n2: ["BRANCH 1-2 & 2-3", "«Pi Equivalent»", ["Z12 = 0.01+j0.08 pu", "Z23 = 0.02+j0.12 pu"]],
+          n3: ["AC Power Flow", "«Newton-Raphson»", ["V3 = 0.981 pu", "Slack P = 41.2 MW"]],
+          n4: ["Y-Bus Singularity QA", "«CDF Validator»", ["Card column check", "Q-limits verified"]],
+          n5: ["PSS/E .raw / CGMES", "«Grid Interop»", ["Bus voltage profile", "Branch MVA loading"]],
+          e1: "stamp Y-bus",
+          e2: "solve AC NR",
+          e3: "audit cards",
+          e4: "check Q-lims",
+          e5: "export .raw",
+        },
+        hec1: {
+          n1: ["SUBBASIN_1 (12.4 mi2)", "«USACE HEC-1»", ["SCS CN = 74.0", "dt = 15 min (96 steps)"]],
+          n2: ["Clark Unit Hydro", "«TC=2.4h, R=1.8h»", ["Excess rainfall -> Q", "Time-area histogram"]],
+          n3: ["CHANNEL_1 Routing", "«Muskingum 3-Reach»", ["K = 1.5 hr, X = 0.22", "Peak attenuation"]],
+          n4: ["Mass Conservation", "«Runoff Volume QA»", ["V_out = V_excess", "Courant stability"]],
+          n5: ["HEC-HMS / SWMM", "«Flood Hydrograph»", ["Peak Q & time-to-pk", "100-yr flood stage"]],
+          e1: "compute excess",
+          e2: "route Muskingum",
+          e3: "check volume",
+          e4: "convolve UH",
+          e5: "flood hydrograph",
+        },
+        hec2: {
+          n1: ["Flow Q = 150 cfs", "«USACE HEC-2»", ["Start WSEL = 105.0 ft", "Manning n = 0.030"]],
+          n2: ["Cross-Sections X1/GR", "«Stn 100 & 200»", ["30 ft top width", "500 ft reach length"]],
+          n3: ["Standard Step ODE", "«1D Energy Eq»", ["Friction slope S_f", "Contraction/exp loss"]],
+          n4: ["Froude Regime Check", "«Subcritical Fr<1»", ["Critical depth y_c", "Zero dry-bed error"]],
+          n5: ["HEC-RAS / SWMM", "«Floodplain Map»", ["WSEL profile table", "Bridge clearance"]],
+          e1: "build stations",
+          e2: "step energy",
+          e3: "check Froude",
+          e4: "solve Manning",
+          e5: "export profile",
+        },
+        segy: {
+          n1: ["3200-Byte Text Hdr", "«SEG-Y Rev 2»", ["NS-2D-042 survey", "dt = 2000 us (2 ms)"]],
+          n2: ["Binary & Trace Hdr", "«IBM 32-bit Float»", ["1500 samples/trace", "CDP 1001..2450"]],
+          n3: ["NMO & Velocity", "«Kirchhoff PSTM»", ["Offset 150..3200 m", "v_water = 1495 m/s"]],
+          n4: ["IEEE <-> IBM Codec", "«Bit-Exact Audit»", ["Rel err < 1e-6", "Byte-order BE check"]],
+          n5: ["ECLIPSE Horizon", "«Subsurface Twin»", ["Picked reflectors", "Reservoir top depth"]],
+          e1: "decode EBCDIC",
+          e2: "convert IBM float",
+          e3: "verify header",
+          e4: "stack CMP",
+          e5: "map horizon",
+        },
+        fits: {
+          n1: ["Primary HDU Header", "«FITS 4.0 Standard»", ["BITPIX=16, 2048x2048", "TRAPPIST-1 / JWST"]],
+          n2: ["80-Byte Keyword Cards", "«BSCALE / BZERO»", ["Physical = m*raw + b", "WCS sky projection"]],
+          n3: ["Image & Binary Ext", "«2D CCD Array»", ["4.19M pixel aperture", "Flux calibration"]],
+          n4: ["Header Checksum QA", "«FITS Validator»", ["Mandatory keywords", "END card alignment"]],
+          n5: ["Light Curve / SED", "«Astrophysics DAE»", ["Transit depth ppm", "Photometry export"]],
+          e1: "parse HDU",
+          e2: "apply BSCALE",
+          e3: "audit 80-col",
+          e4: "WCS transform",
+          e5: "extract flux",
+        },
+        netcdf: {
+          n1: ["Dimensions lat, lon", "«NetCDF Classic CDL»", ["lat = 2, lon = 3", "Unlimited time opt"]],
+          n2: ["Variables & Attrs", "«CF-1.8 Metadata»", ["lat, lon, temp(lat,lon)", "units = 'kelvin'"]],
+          n3: ["2D Thermal Slab", "«[293.8 .. 296.0] K»", ["Row-major array", "Coordinate bounds"]],
+          n4: ["CF Convention Lint", "«Schema Checker»", ["Valid units check", "Shape match verified"]],
+          n5: ["GRIB / HDF4 / CFD", "«Climate Boundary»", ["2D raster field", "Interpolated BCs"]],
+          e1: "bind dims",
+          e2: "validate CF",
+          e3: "check shapes",
+          e4: "slice array",
+          e5: "export field",
+        },
+        "nasa-cdf": {
+          n1: ["#header MMS1 FGM", "«NASA CDF 3.8.0»", ["NETWORK encoding", "ROW_MAJOR single"]],
+          n2: ["Global Attributes", "«Space Physics»", ["Project = MMS", "Magnetospheric burst"]],
+          n3: ["zVariables & Epoch", "«TT2000 + B_GSE[3]»", ["REAL4 3-vector", "Nanosecond Epoch"]],
+          n4: ["ISTP Metadata Lint", "«Schema Validator»", ["Record variance T/T", "Pad value check"]],
+          n5: ["Time-Series / Orbit", "«Space Weather DAE»", ["|B| field magnitude", "CCSDS orbit sync"]],
+          e1: "parse skeleton",
+          e2: "bind zVars",
+          e3: "check ISTP",
+          e4: "align TT2000",
+          e5: "vector plot",
+        },
+        grib: {
+          n1: ["PDS Section 1", "«WMO GRIB Ed. 1»", ["Center 7 (NCEP)", "Param HGT @ 500 hPa"]],
+          n2: ["GDS Grid Def", "«Regular Lat/Lon»", ["ni=3 x nj=2 grid", "40N..42N, 100W..98W"]],
+          n3: ["BDS Packed Field", "«Decimal Scale 0»", ["Bit-packed floats", "500 hPa geopotential"]],
+          n4: ["WMO Table Lookup", "«GRIB Validator»", ["ISO timestamp valid", "Grid stride match"]],
+          n5: ["NetCDF / EnergyPlus", "«Weather Forcing»", ["Isobaric height map", "NWP boundary grid"]],
+          e1: "decode PDS",
+          e2: "unpack BDS",
+          e3: "verify GDS",
+          e4: "regrid lat/lon",
+          e5: "export NetCDF",
+        },
+        bufr: {
+          n1: ["Section 1 Header", "«WMO BUFR Ed. 4»", ["Centre 7, Cat 2", "2026-07-01 12:00 UTC"]],
+          n2: ["Section 3 Descriptors", "«Table B FXY Codes»", ["007004 P, 012101 T", "011001/2 Wind vector"]],
+          n3: ["Sounding Subset", "«SONDE_KOAK»", ["P=500 hPa, T=258.4 K", "Wind 275 deg @ 24.5m/s"]],
+          n4: ["Bit-Stream Unpack", "«Table B/D Check»", ["Scale & ref offset", "Units SI normalized"]],
+          n5: ["Skew-T / GRIB", "«Upper-Air Assim»", ["Atmospheric profile", "NWP obs ingest"]],
+          e1: "resolve FXY",
+          e2: "unpack subset",
+          e3: "check Table B",
+          e4: "apply scale",
+          e5: "sounding profile",
+        },
+        "usgs-dem": {
+          n1: ["Type-A Header", "«USGS 7.5-Min DEM»", ["SIERRA RIDGE CA", "30m x 30m UTM grid"]],
+          n2: ["Type-B Profiles", "«Elevation Columns»", ["Prof 1: 1240..1265 m", "Prof 2: 1242..1272 m"]],
+          n3: ["Terrain Surface", "«Bilinear Mesh»", ["UTM Zone 11N", "Slope & aspect grad"]],
+          n4: ["Datum & Void QA", "«DEM Validator»", ["Min/max elevation", "Grid spacing parity"]],
+          n5: ["HEC-HMS / STL Mesh", "«Watershed Terrain»", ["Catchment delineation", "3D topo export"]],
+          e1: "parse profiles",
+          e2: "build heightmap",
+          e3: "verify bounds",
+          e4: "compute slope",
+          e5: "export mesh",
+        },
+        hdf4: {
+          n1: ["HDF4 TerraSurface", "«NCSA HDF4 v4.2»", ["Producer = NASA", "MODIS EOS schema"]],
+          n2: ["SDS LST (REF=10)", "«2x2 FLOAT32 Grid»", ["scale = 0.02, off=250", "[270.0 .. 276.0] K"]],
+          n3: ["SDS Emissivity", "«2x2 Dimless»", ["[0.98, 0.97, 0.96]", "Band 31/32 ratio"]],
+          n4: ["Calibration DAE", "«Scale-Offset Check»", ["y = scale*x + offset", "Dim parity lat/lon"]],
+          n5: ["NetCDF / Thermal", "«Surface Radiance»", ["Land surface temp", "Albedo & flux map"]],
+          e1: "index SDS",
+          e2: "calibrate K",
+          e3: "check dims",
+          e4: "couple emis",
+          e5: "export NetCDF",
+        },
+        arinc429: {
+          n1: ["BUS FLIGHT_DECK_1", "«ARINC 429 High-Spd»", ["100 kbps bipolar RZ", "32-bit word framing"]],
+          n2: ["Label 203 & 205", "«BNR Octal Labels»", ["Alt 0..131072 ft @20Hz", "Mach 0..4.096 @ 20Hz"]],
+          n3: ["Label 206 Airspeed", "«0..1024 kt BNR»", ["Res = 0.00390625 kt", "Odd parity bit 32"]],
+          n4: ["Bus Schedule Lint", "«Bandwidth & Parity»", ["Bus load < 15%", "SSM & SDI bit checks"]],
+          n5: ["SysML2 / Modelica", "«Avionics HIL Bus»", ["Real-time word pack", "Flight display sync"]],
+          e1: "encode BNR",
+          e2: "schedule 20Hz",
+          e3: "check parity",
+          e4: "verify range",
+          e5: "avionics HIL",
+        },
+        nmea0183: {
+          n1: ["$GPGGA Fix", "«NMEA 0183 / IEC 61162»", ["48°07.038'N, 11°31'E", "8 Sats, HDOP 0.9"]],
+          n2: ["$GPRMC & $GPVTG", "«Track & Velocity»", ["SOG = 22.4 kt (41.5kph)", "COG = 084.4 deg True"]],
+          n3: ["XOR Checksum *XX", "«Frame Integrity»", ["*47, *6A, *4C valid", "Geoid sep = 46.9 m"]],
+          n4: ["WGS84 Kinematics", "«ECEF / ENU DAE»", ["Lat/Lon -> meters", "Velocity vector"]],
+          n5: ["SIMA / OpenDRIVE", "«Marine Trajectory»", ["Vessel track plot", "Autopilot heading"]],
+          e1: "parse GGA/RMC",
+          e2: "verify XOR",
+          e3: "project ENU",
+          e4: "filter track",
+          e5: "export track",
+        },
+        rinex: {
+          n1: ["RINEX v2.11 Header", "«GPS Observation»", ["ROOF_STATION_01", "Approx XYZ [m]"]],
+          n2: ["Observables L1/L2", "«Phase & Code»", ["C1 = 21483912.11 m", "P2 = 21483915.84 m"]],
+          n3: ["Epoch 2026-06-15", "«Sats G07 & G14»", ["Cycle slip L1/L2", "Ionosphere-free LC"]],
+          n4: ["Pseudorange DAE", "«WLS / Kalman PVT»", ["Clock bias dt_r", "PDOP geometry"]],
+          n5: ["NMEA / CCSDS", "«Position Solution»", ["Sub-meter pseudorange", "Carrier phase PPP"]],
+          e1: "parse epochs",
+          e2: "form LC combo",
+          e3: "check SNR",
+          e4: "solve PVT",
+          e5: "export solution",
+        },
+        irig106: {
+          n1: ["TMATS Header G\\PN", "«IRIG 106 Ch. 9»", ["FLIGHT_TEST_01", "PCM_MAIN @ 256 kbps"]],
+          n2: ["Minor Frame P-1", "«16-bit / 256 words»", ["4 minor frames/major", "Sync FE6B2840 (32-b)"]],
+          n3: ["Measurand D-1", "«ACCEL_Z Word 1»", ["7-bit word mask", "Commutation map"]],
+          n4: ["Frame Sync & Bitrate", "«TMATS Linter»", ["256*16*rate budget", "Zero word collision"]],
+          n5: ["CSV / Modelica HIL", "«Decommutated Trace»", ["Channel engineering", "Flight test replay"]],
+          e1: "define PCM",
+          e2: "map word slot",
+          e3: "check bitrate",
+          e4: "verify sync",
+          e5: "decommutate",
+        },
+        endf6: {
+          n1: ["MAT 9228 (U-235)", "«ENDF-6 Standard»", ["AWI = 233.025", "BNL ENDF/B-VIII.1"]],
+          n2: ["MF=3, MT=18", "«Fission Cross-Sec»", ["E = 0.0253 eV: 585.1 b", "E = 2.0 MeV: 1.28 b"]],
+          n3: ["TAB1 Interpolation", "«Lin-Lin (INT=2)»", ["3 energy-sigma pairs", "Thermal to fast"]],
+          n4: ["80-Col Format Audit", "«MAT/MF/MT/NS»", ["Sequence numbers QA", "Positivity sigma > 0"]],
+          n5: ["MCNP / SCALE", "«ACE Group Constant»", ["Multigroup collapse", "Reactor physics"]],
+          e1: "parse MF3/MT18",
+          e2: "interp TAB1",
+          e3: "audit columns",
+          e4: "group collapse",
+          e5: "export MCNP",
+        },
+        "jcamp-dx": {
+          n1: ["##TITLE & ##JCAMP-DX", "«JCAMP-DX v4.24»", ["INFRARED SPECTRUM", "1/CM vs ABSORBANCE"]],
+          n2: ["AFFN / ASDF Table", "«1750 -> 1690 cm^-1»", ["7 spectral points", "YFACTOR = 0.01"]],
+          n3: ["Peak Detection", "«Carbonyl C=O Band»", ["Max A=0.95 @ 1720", "FWHM ~ 22 cm^-1"]],
+          n4: ["Spectral Checksum", "«NPOINTS & Bounds»", ["FIRSTX/LASTX parity", "Monotonic X step"]],
+          n5: ["Gaussian / Molfile", "«IR Band Assignment»", ["Calc vs exp freq", "Functional group ID"]],
+          e1: "unpack XYDATA",
+          e2: "scale YFACTOR",
+          e3: "check NPOINTS",
+          e4: "find peaks",
+          e5: "match functional",
+        },
+        "iucr-cif": {
+          n1: ["_cell_length_a/b/c", "«IUCr CIF Lattice»", ["a=b=c = 5.4309 A", "alpha=beta=gamma=90"]],
+          n2: ["Space Group F d -3 m", "«Cubic Diamond»", ["Symmetry #227", "8 Si atoms / cell"]],
+          n3: ["loop_ _atom_site", "«Fractional Coords»", ["Si1 (0, 0, 0)", "Bond d = 2.352 A"]],
+          n4: ["Symmetry & CIF Lint", "«Crystallography QA»", ["Duplicate tag check", "Volume = 160.18 A^3"]],
+          n5: ["Gaussian / STL Cell", "«3D Crystal Lattice»", ["Bravais lattice", "XRD powder pattern"]],
+          e1: "build metric",
+          e2: "apply sym ops",
+          e3: "lint CIF tags",
+          e4: "compute XRD",
+          e5: "3D crystal cell",
+        },
+        ihex: {
+          n1: ["Rec 04 (0x0800)", "«Intel HEX 32-Bit»", ["Upper base 0x08000000", "STM32 Cortex-M Flash"]],
+          n2: ["Rec 00 Data Payload", "«Vector Table»", ["SP = 0x20002000", "Reset = 0x080001D1"]],
+          n3: ["Rec 05 & 01 EOF", "«Start Linear Addr»", ["Entry 0x080001D1", ":00000001FF EOF"]],
+          n4: ["Two's-Comp CRC", "«Per-Line Checksum»", ["sum(bytes) & 0xFF == 0", "Zero overlap ranges"]],
+          n5: ["SREC / ELF Image", "«Firmware Segment»", ["32-byte flash image", "Boot vector valid"]],
+          e1: "set base addr",
+          e2: "decode bytes",
+          e3: "verify CRC",
+          e4: "map segments",
+          e5: "export SREC",
+        },
+        srec: {
+          n1: ["S0 Header Record", "«Motorola S-Record»", ["ECU_BOOT.S19", "16-bit S1 addressing"]],
+          n2: ["S1 Firmware Blocks", "«0x0000 .. 0x001F»", ["2x16 byte payloads", "ECU reset vectors"]],
+          n3: ["S5 Count & S9 End", "«Record Count = 2»", ["Start addr 0x0000", "One's-comp checksum"]],
+          n4: ["Checksum & Count QA", "«S-Record Verifier»", ["~sum(len+addr+data)", "S5 count match = 2"]],
+          n5: ["Intel HEX / Flash", "«ECU Binary Map»", ["Contiguous 32 B", "Bootloader verified"]],
+          e1: "parse header",
+          e2: "load payload",
+          e3: "verify 1s-comp",
+          e4: "check S5 count",
+          e5: "export HEX",
+        },
+        jedec: {
+          n1: ["QP20 & QF2048", "«JEDEC JESD3-C»", ["20-pin PAL16L8", "2048 total fuses"]],
+          n2: ["L0000 & L0032 Rows", "«AND-OR Fuse Map»", ["F0 default = 0", "Product term array"]],
+          n3: ["C1A4F Checksum", "«16-Bit Fuse CRC»", ["STX..ETX framing", "Transmission CRC"]],
+          n4: ["Fuse Bounds Linter", "«JESD3 Validator»", ["Address < QF2048", "Parity & bit-width"]],
+          n5: ["Verilog / VHDL", "«PLD Logic Recovery»", ["Boolean SOP eqs", "Address decoder"]],
+          e1: "init QF2048",
+          e2: "program rows",
+          e3: "verify C1A4F",
+          e4: "extract SOP",
+          e5: "export RTL",
+        },
+        asn1: {
+          n1: ["GooseMini Module", "«ASN.1 X.680»", ["IMPLICIT TAGS", "IEC 61850 GOOSE PDU"]],
+          n2: ["GooseHeader SEQ", "«Typed Fields»", ["gocbRef (1..64 chars)", "stNum, sqNum uint32"]],
+          n3: ["Flags & Revision", "«BOOLEAN / INT»", ["simulation, confRev", "needsCommission"]],
+          n4: ["BER / DER Codec", "«TLV Wire Encoder»", ["Tag-Length-Value", "Size bounds check"]],
+          n5: ["IEC 61850 SCL", "«Substation Comms»", ["Sub-4 ms trip frame", "Wire-format audit"]],
+          e1: "compile ASN.1",
+          e2: "check bounds",
+          e3: "encode BER TLV",
+          e4: "decode PDU",
+          e5: "bind SCL GOOSE",
+        },
       };
       const meta = domainMeta[slug] ?? {
         n1: [spec.filename, "«Source Artifact»", [`slug = ${slug}`]],
@@ -5708,7 +8513,7 @@ async function createExamplesHighlighter(): Promise<Highlighter> {
   const languagesDir = path.resolve(__dirname, "../../../languages");
   const customLangs: Record<string, unknown>[] = [];
   const loadedSlugs = new Set<string>();
-  const skipBuiltins = new Set(["c", "fortran"]);
+  const skipBuiltins = new Set(["c", "fortran", "smiles", "srec"]);
 
   if (fs.existsSync(ideSyntaxesDir)) {
     for (const file of fs.readdirSync(ideSyntaxesDir)) {
@@ -5745,7 +8550,41 @@ async function createExamplesHighlighter(): Promise<Highlighter> {
 
   return createHighlighter({
     themes: ["github-light", "github-dark"],
-    langs: ["c", "f90", "yaml", "xml", "ini", "matlab", ...(customLangs as any[])],
+    langs: [
+      "c",
+      "f90",
+      "yaml",
+      "xml",
+      "ini",
+      "matlab",
+      "pascal",
+      "sparql",
+      "lisp",
+      {
+        name: "smiles",
+        scopeName: "source.smiles",
+        patterns: [
+          { match: "\\t.*$", name: "string.unquoted.name.smiles" },
+          { match: "\\[[^\\]]+\\]", name: "entity.name.type.atom.smiles" },
+          { match: "[A-Z][a-z]?", name: "keyword.control.atom.smiles" },
+          { match: "[bcnops]", name: "variable.other.aromatic.smiles" },
+          { match: "[0-9]+", name: "constant.numeric.ring.smiles" },
+          { match: "[=#@+\\-/\\\\()]+", name: "keyword.operator.bond.smiles" },
+        ],
+      } as any,
+      {
+        name: "srec",
+        scopeName: "source.srec",
+        patterns: [
+          { match: "^S[0-9]", name: "keyword.control.record-type.srec" },
+          { match: "(?<=^S[0-9])[0-9A-Fa-f]{2}", name: "constant.numeric.count.srec" },
+          { match: "(?<=^S[0-9][0-9A-Fa-f]{2})[0-9A-Fa-f]{4,8}", name: "entity.name.type.address.srec" },
+          { match: "[0-9A-Fa-f]{2}$", name: "string.quoted.checksum.srec" },
+          { match: "[0-9A-Fa-f]+", name: "constant.numeric.hex.srec" },
+        ],
+      } as any,
+      ...(customLangs as any[]),
+    ],
   });
 }
 
@@ -5753,6 +8592,7 @@ const SHIKI_LANG_OVERRIDES: Record<string, string> = {
   fortran: "f90",
   cantera: "yaml",
   matpower: "matlab",
+  plcopen: "pascal",
 };
 
 function renderHighlightedLines(highlighter: Highlighter, slug: string, code: string): string[] {
@@ -5767,7 +8607,7 @@ function renderHighlightedLines(highlighter: Highlighter, slug: string, code: st
     if (lineTokens.length === 0) return " ";
     return lineTokens
       .map((tok) => {
-        const light = tok.htmlStyle?.["--shiki-light"] ?? tok.color ?? "";
+        const light = tok.htmlStyle?.["--shiki-light"] ?? tok.htmlStyle?.["color"] ?? tok.color ?? "";
         const dark = tok.htmlStyle?.["--shiki-dark"] ?? tok.color ?? "";
         const styleParts: string[] = [];
         if (light) styleParts.push(`--shiki-light:${light}`);

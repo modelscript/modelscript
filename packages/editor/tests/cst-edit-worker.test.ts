@@ -5,7 +5,7 @@ import { getXmlWasmParser } from "@modelscript/dsl/xml";
 import { getPsseWasmParser } from "@modelscript/psse";
 import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
-import { describe, it } from "node:test";
+import { before, describe, it } from "node:test";
 import { CstEditWorkerCore } from "../src/workbench/util/cst-edit-worker-core.js";
 
 function applyEdits(
@@ -27,6 +27,15 @@ function applyEdits(
 }
 
 describe("CstEditWorkerCore (Dedicated Lightweight CST Edit Worker)", () => {
+  before(async () => {
+    const loader = new CstEditWorkerCore();
+    await Promise.all(
+      ["pscad", "psse", "simulink", "opendrive", "ssp", "spice", "modelica", "sysml2", "owl2"].map((lang) =>
+        loader.ensureLanguageLoaded(lang),
+      ),
+    );
+  });
+
   const BASE_PSCX = [
     `<project name="WorkerTest" version="5.0.2">`,
     `  <definitions>`,

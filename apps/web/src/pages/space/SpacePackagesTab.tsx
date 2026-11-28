@@ -775,6 +775,9 @@ export const SpacePackagesTab: React.FC<SpacePackagesTabProps> = ({ detail, view
               <FeatureBadge $variant="cyan">Git LFS</FeatureBadge>
               <FeatureBadge $variant="purple">DAE Semantic Diff</FeatureBadge>
               <FeatureBadge $variant="emerald">Ed25519 Signed</FeatureBadge>
+              <FeatureBadge $variant="amber" title="Automatic multi-quant BTX training on msx publish">
+                BTX Auto-Train Quota
+              </FeatureBadge>
             </div>
           </VaultCardHeader>
 

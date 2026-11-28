@@ -9,6 +9,8 @@
  */
 
 import { assembly, linearExtrude, part, translate, type Assembly, type PartEntry, type Vec3 } from "@modelscript/cad";
+import { parseGdsii } from "../parser/index.js";
+import { resolveOpticalLayerMaterial } from "../render/die-shot.js";
 import type { GdsiiLayerStackEntry, GdsiiLibrary, GdsiiPoint, GdsiiStrans, GdsiiStructure } from "../types.js";
 
 export interface GdsiiBBox {
@@ -575,4 +577,477 @@ export function extrudeGdsiiTo3dStack(library: GdsiiLibrary, options?: GdsiiExtr
   }
 
   return assembly(flat.topStructure || library.name || "GDSII_3D_STACK", parts);
+}
+
+export interface GdsiiProceduralMeshData {
+  vertices: number[];
+  indices: number[];
+  normals: number[];
+  vertexColors?: number[] | undefined;
+  color?: [number, number, number, number] | undefined;
+  material?: string | undefined;
+}
+
+export interface GdsiiCadComponent {
+  name: string;
+  cad: {
+    uri: string;
+    position?: [number, number, number] | undefined;
+    rotation?: [number, number, number] | undefined;
+    scale?: [number, number, number] | undefined;
+  };
+  proceduralMesh: GdsiiProceduralMeshData;
+  shapeType: string;
+}
+
+export interface GdsiiCadExtractOptions extends GdsiiLowerOptions {
+  /** Target maximum XY span in Three.js scene units (default: 20). */
+  targetSpanUnits?: number | undefined;
+  /** Vertical Z-stack exaggeration multiplier; auto-computed if omitted so thin stacks are legible. */
+  zExaggeration?: number | undefined;
+  /** Include a silicon substrate slab beneath the lowest layer (default: true). */
+  includeSubstrate?: boolean | undefined;
+  /** Safety polygon limit across all layers (default: 150000). */
+  maxPolygons?: number | undefined;
+}
+
+function transformBBoxAffine(m: Affine2D, bb: GdsiiBBox): GdsiiBBox {
+  const x0 = m.a * bb.minX + m.b * bb.minY + m.tx;
+  const y0 = m.c * bb.minX + m.d * bb.minY + m.ty;
+  const x1 = m.a * bb.maxX + m.b * bb.minY + m.tx;
+  const y1 = m.c * bb.maxX + m.d * bb.minY + m.ty;
+  const x2 = m.a * bb.maxX + m.b * bb.maxY + m.tx;
+  const y2 = m.c * bb.maxX + m.d * bb.maxY + m.ty;
+  const x3 = m.a * bb.minX + m.b * bb.maxY + m.tx;
+  const y3 = m.c * bb.minX + m.d * bb.maxY + m.ty;
+  const minX = Math.min(x0, x1, x2, x3);
+  const minY = Math.min(y0, y1, y2, y3);
+  const maxX = Math.max(x0, x1, x2, x3);
+  const maxY = Math.max(y0, y1, y2, y3);
+  return { minX, minY, maxX, maxY, width: maxX - minX, height: maxY - minY };
+}
+
+function computeTopBBoxDb(structMap: ReadonlyMap<string, GdsiiStructure>, topName: string): GdsiiBBox | null {
+  const cache = new Map<string, GdsiiBBox | null>();
+  const visiting = new Set<string>();
+
+  function getBBox(name: string): GdsiiBBox | null {
+    if (cache.has(name)) return cache.get(name) ?? null;
+    if (visiting.has(name)) return null;
+    const struct = structMap.get(name);
+    if (!struct) return null;
+
+    visiting.add(name);
+    let bb: GdsiiBBox | null = null;
+    for (const el of struct.elements) {
+      if (el.kind === "boundary") {
+        bb = mergeBBox(bb, computeBBox(el.xy));
+      } else if (el.kind === "path") {
+        const w = Math.abs(el.width ?? 0);
+        if (el.xy.length >= 2 && w > 0) {
+          bb = mergeBBox(bb, computeBBox(expandPathToPolygon(el.xy, w, el.pathtype ?? 0)));
+        }
+      } else if (el.kind === "sref") {
+        const childBB = getBBox(el.sname);
+        if (childBB) {
+          const local = makeSrefAffine(el.xy, el.strans, el.mag ?? 1, el.angle ?? 0);
+          bb = mergeBBox(bb, transformBBoxAffine(local, childBB));
+        }
+      } else if (el.kind === "aref") {
+        const cols = Math.max(0, Math.floor(el.columns));
+        const rows = Math.max(0, Math.floor(el.rows));
+        if (cols === 0 || rows === 0) continue;
+        const childBB = getBBox(el.sname);
+        if (childBB) {
+          const p0 = el.xy[0];
+          const pCol = el.xy[1];
+          const pRow = el.xy[2];
+          const colStepX = (pCol.x - p0.x) / cols;
+          const colStepY = (pCol.y - p0.y) / cols;
+          const rowStepX = (pRow.x - p0.x) / rows;
+          const rowStepY = (pRow.y - p0.y) / rows;
+          const corners: [number, number][] = [
+            [0, 0],
+            [cols - 1, 0],
+            [0, rows - 1],
+            [cols - 1, rows - 1],
+          ];
+          for (const [c, r] of corners) {
+            const origin: GdsiiPoint = {
+              x: p0.x + c * colStepX + r * rowStepX,
+              y: p0.y + c * colStepY + r * rowStepY,
+            };
+            const local = makeSrefAffine(origin, el.strans, el.mag ?? 1, el.angle ?? 0);
+            bb = mergeBBox(bb, transformBBoxAffine(local, childBB));
+          }
+        }
+      }
+    }
+    visiting.delete(name);
+    cache.set(name, bb);
+    return bb;
+  }
+
+  return topName ? getBBox(topName) : null;
+}
+
+function cleanSimpleRing(pts: readonly GdsiiPoint[]): GdsiiPoint[] {
+  const dedup: GdsiiPoint[] = [];
+  for (const p of pts) {
+    const prev = dedup[dedup.length - 1];
+    if (!prev || Math.abs(p.x - prev.x) > 1e-9 || Math.abs(p.y - prev.y) > 1e-9) {
+      dedup.push({ x: p.x, y: p.y });
+    }
+  }
+  if (dedup.length > 1) {
+    const first = dedup[0]!;
+    const last = dedup[dedup.length - 1]!;
+    if (Math.abs(first.x - last.x) <= 1e-9 && Math.abs(first.y - last.y) <= 1e-9) {
+      dedup.pop();
+    }
+  }
+  if (dedup.length < 3) return [];
+  // Ensure CCW winding in 2D XY
+  if (polygonSignedArea(dedup) < 0) {
+    dedup.reverse();
+  }
+  return dedup;
+}
+
+function cross2D(a: GdsiiPoint, b: GdsiiPoint, c: GdsiiPoint): number {
+  return (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+}
+
+function pointInTriangle2D(p: GdsiiPoint, a: GdsiiPoint, b: GdsiiPoint, c: GdsiiPoint): boolean {
+  const c1 = cross2D(a, b, p);
+  const c2 = cross2D(b, c, p);
+  const c3 = cross2D(c, a, p);
+  return c1 >= -1e-10 && c2 >= -1e-10 && c3 >= -1e-10;
+}
+
+function triangulateCcwPolygon(ring: readonly GdsiiPoint[]): number[] {
+  const n = ring.length;
+  if (n < 3) return [];
+  if (n === 3) return [0, 1, 2];
+  if (n === 4) {
+    const p0 = ring[0]!;
+    const p1 = ring[1]!;
+    const p2 = ring[2]!;
+    const p3 = ring[3]!;
+    const c0 = cross2D(p3, p0, p1);
+    const c1 = cross2D(p0, p1, p2);
+    const c2 = cross2D(p1, p2, p3);
+    const c3 = cross2D(p2, p3, p0);
+    if (c0 >= 0 && c1 >= 0 && c2 >= 0 && c3 >= 0) {
+      return [0, 1, 2, 0, 2, 3];
+    }
+    if (c1 < 0 || c3 < 0) {
+      return [1, 2, 3, 1, 3, 0];
+    }
+    return [0, 1, 2, 0, 2, 3];
+  }
+
+  const remaining: number[] = [];
+  for (let i = 0; i < n; i++) remaining.push(i);
+  const tris: number[] = [];
+  let guard = n * n;
+
+  while (remaining.length > 3 && guard-- > 0) {
+    let clipped = false;
+    const m = remaining.length;
+    for (let i = 0; i < m; i++) {
+      const iPrev = remaining[(i + m - 1) % m]!;
+      const iCurr = remaining[i]!;
+      const iNext = remaining[(i + 1) % m]!;
+      const a = ring[iPrev]!;
+      const b = ring[iCurr]!;
+      const c = ring[iNext]!;
+      if (cross2D(a, b, c) <= 1e-12) continue;
+
+      let containsOther = false;
+      for (let j = 0; j < m; j++) {
+        const idx = remaining[j]!;
+        if (idx === iPrev || idx === iCurr || idx === iNext) continue;
+        if (pointInTriangle2D(ring[idx]!, a, b, c)) {
+          containsOther = true;
+          break;
+        }
+      }
+      if (!containsOther) {
+        tris.push(iPrev, iCurr, iNext);
+        remaining.splice(i, 1);
+        clipped = true;
+        break;
+      }
+    }
+    if (!clipped) break;
+  }
+
+  if (remaining.length === 3) {
+    tris.push(remaining[0]!, remaining[1]!, remaining[2]!);
+  } else if (tris.length === 0) {
+    for (let i = 1; i + 1 < n; i++) {
+      tris.push(0, i, i + 1);
+    }
+  }
+  return tris;
+}
+
+interface LayerMeshBuilder {
+  layer: number;
+  vertices: number[];
+  indices: number[];
+  normals: number[];
+}
+
+function appendExtrudedPolygon(
+  builder: LayerMeshBuilder,
+  ring: readonly GdsiiPoint[],
+  yBot: number,
+  yTop: number,
+): void {
+  const n = ring.length;
+  if (n < 3) return;
+  const tris = triangulateCcwPolygon(ring);
+  if (tris.length < 3) return;
+
+  const { vertices, indices, normals } = builder;
+
+  // Top cap (+Y normal)
+  const topBase = vertices.length / 3;
+  for (let i = 0; i < n; i++) {
+    const p = ring[i]!;
+    vertices.push(p.x, yTop, -p.y);
+    normals.push(0, 1, 0);
+  }
+  for (let i = 0; i < tris.length; i += 3) {
+    indices.push(topBase + tris[i]!, topBase + tris[i + 1]!, topBase + tris[i + 2]!);
+  }
+
+  // Bottom cap (-Y normal, reversed winding)
+  const botBase = vertices.length / 3;
+  for (let i = 0; i < n; i++) {
+    const p = ring[i]!;
+    vertices.push(p.x, yBot, -p.y);
+    normals.push(0, -1, 0);
+  }
+  for (let i = 0; i < tris.length; i += 3) {
+    indices.push(botBase + tris[i]!, botBase + tris[i + 2]!, botBase + tris[i + 1]!);
+  }
+
+  // Side wall quads
+  for (let i = 0; i < n; i++) {
+    const a = ring[i]!;
+    const b = ring[(i + 1) % n]!;
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    const len = Math.hypot(dx, dy);
+    if (len <= 1e-12) continue;
+    // Outward normal in Three.js (x, z=-y): (dy, 0, dx) / len
+    const nx = dy / len;
+    const nz = dx / len;
+    const base = vertices.length / 3;
+    vertices.push(a.x, yBot, -a.y);
+    vertices.push(b.x, yBot, -b.y);
+    vertices.push(b.x, yTop, -b.y);
+    vertices.push(a.x, yTop, -a.y);
+    normals.push(nx, 0, nz, nx, 0, nz, nx, 0, nz, nx, 0, nz);
+    indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
+  }
+}
+
+/**
+ * Extracts merged per-layer 3D `CadComponent[]` meshes from a GDSII library
+ * (text, binary, or parsed AST) for high-FPS WebGL rendering in `@modelscript/cad-viewer`.
+ */
+export function extractGdsiiCadComponents(
+  input: string | Uint8Array | GdsiiLibrary,
+  options?: GdsiiCadExtractOptions,
+): GdsiiCadComponent[] {
+  const library = typeof input === "string" || input instanceof Uint8Array ? parseGdsii(input) : input;
+  if (library.structures.length === 0) return [];
+
+  const structMap = new Map<string, GdsiiStructure>();
+  for (const s of library.structures) {
+    structMap.set(s.name, s);
+  }
+
+  const topName = options?.topStructure ?? inferTopStructure(library) ?? "";
+  if (!topName) return [];
+
+  const bboxDb = computeTopBBoxDb(structMap, topName);
+  if (!bboxDb || bboxDb.width <= 0 || bboxDb.height <= 0) return [];
+
+  const dbUnitToUm = library.units.dbUnitInMeters > 0 ? library.units.dbUnitInMeters * 1e6 : 1e-3;
+  const maxSpanUm = Math.max(bboxDb.width * dbUnitToUm, bboxDb.height * dbUnitToUm, 1e-6);
+  const targetSpan = options?.targetSpanUnits ?? 20;
+  const xyScale = targetSpan / maxSpanUm;
+  const centerXDb = (bboxDb.minX + bboxDb.maxX) * 0.5;
+  const centerYDb = (bboxDb.minY + bboxDb.maxY) * 0.5;
+  const coordScale = dbUnitToUm * xyScale;
+
+  const maxDepth = options?.maxDepth ?? 64;
+  const maxPolygons = options?.maxPolygons ?? 150000;
+
+  // Collect per-layer rings directly in normalized Three.js XZ-ground units (y=GDSII y, negated at vertex emit)
+  const ringsByLayer = new Map<number, GdsiiPoint[][]>();
+  let totalPolys = 0;
+
+  function pushRing(layer: number, pts: readonly GdsiiPoint[], m: Affine2D): void {
+    if (totalPolys >= maxPolygons) return;
+    const mapped: GdsiiPoint[] = new Array(pts.length);
+    for (let i = 0; i < pts.length; i++) {
+      const p = pts[i]!;
+      const wx = m.a * p.x + m.b * p.y + m.tx;
+      const wy = m.c * p.x + m.d * p.y + m.ty;
+      mapped[i] = {
+        x: (wx - centerXDb) * coordScale,
+        y: (wy - centerYDb) * coordScale,
+      };
+    }
+    const clean = cleanSimpleRing(mapped);
+    if (clean.length < 3) return;
+    totalPolys += 1;
+    let arr = ringsByLayer.get(layer);
+    if (!arr) {
+      arr = [];
+      ringsByLayer.set(layer, arr);
+    }
+    arr.push(clean);
+  }
+
+  function visit(structName: string, m: Affine2D, depth: number, stack: Set<string>): void {
+    if (depth > maxDepth || stack.has(structName) || totalPolys >= maxPolygons) return;
+    const struct = structMap.get(structName);
+    if (!struct) return;
+    stack.add(structName);
+
+    for (const el of struct.elements) {
+      if (totalPolys >= maxPolygons) break;
+      if (el.kind === "boundary") {
+        if (el.xy.length >= 3) pushRing(el.layer, el.xy, m);
+      } else if (el.kind === "path") {
+        const w = Math.abs(el.width ?? 0);
+        if (el.xy.length >= 2 && w > 0) {
+          const ribbon = expandPathToPolygon(el.xy, w, el.pathtype ?? 0);
+          if (ribbon.length >= 3) pushRing(el.layer, ribbon, m);
+        }
+      } else if (el.kind === "sref") {
+        const local = makeSrefAffine(el.xy, el.strans, el.mag ?? 1, el.angle ?? 0);
+        visit(el.sname, composeAffine(m, local), depth + 1, stack);
+      } else if (el.kind === "aref") {
+        const cols = Math.max(0, Math.floor(el.columns));
+        const rows = Math.max(0, Math.floor(el.rows));
+        if (cols === 0 || rows === 0) continue;
+        const p0 = el.xy[0];
+        const pCol = el.xy[1];
+        const pRow = el.xy[2];
+        const colStepX = (pCol.x - p0.x) / cols;
+        const colStepY = (pCol.y - p0.y) / cols;
+        const rowStepX = (pRow.x - p0.x) / rows;
+        const rowStepY = (pRow.y - p0.y) / rows;
+        for (let c = 0; c < cols; c++) {
+          for (let r = 0; r < rows; r++) {
+            if (totalPolys >= maxPolygons) break;
+            const origin: GdsiiPoint = {
+              x: p0.x + c * colStepX + r * rowStepX,
+              y: p0.y + c * colStepY + r * rowStepY,
+            };
+            const local = makeSrefAffine(origin, el.strans, el.mag ?? 1, el.angle ?? 0);
+            visit(el.sname, composeAffine(m, local), depth + 1, stack);
+          }
+        }
+      }
+    }
+
+    stack.delete(structName);
+  }
+
+  visit(topName, IDENTITY_AFFINE, 0, new Set());
+  if (ringsByLayer.size === 0) return [];
+
+  const layerEntries = [...ringsByLayer.entries()]
+    .map(([layer, rings]) => ({
+      layer,
+      rings,
+      mat: resolveOpticalLayerMaterial(layer),
+    }))
+    .sort((a, b) => a.mat.zMinUm - b.mat.zMinUm || a.layer - b.layer);
+
+  let minZUm = Infinity;
+  let maxZUm = -Infinity;
+  for (const entry of layerEntries) {
+    if (entry.mat.zMinUm < minZUm) minZUm = entry.mat.zMinUm;
+    const topZ = entry.mat.zMinUm + entry.mat.thicknessUm;
+    if (topZ > maxZUm) maxZUm = topZ;
+  }
+  const zSpanUm = Math.max(0.5, maxZUm - minZUm);
+  const zScale =
+    options?.zExaggeration !== undefined
+      ? xyScale * options.zExaggeration
+      : Math.max(xyScale * 0.4, Math.min(xyScale * 250, (targetSpan * 0.08) / zSpanUm));
+
+  const components: GdsiiCadComponent[] = [];
+
+  if (options?.includeSubstrate !== false) {
+    const halfW = bboxDb.width * coordScale * 0.53;
+    const halfH = bboxDb.height * coordScale * 0.53;
+    const subBuilder: LayerMeshBuilder = { layer: -1, vertices: [], indices: [], normals: [] };
+    const subTop = minZUm * zScale - 0.02;
+    const subBot = subTop - Math.max(0.25, targetSpan * 0.02);
+    appendExtrudedPolygon(
+      subBuilder,
+      [
+        { x: -halfW, y: -halfH },
+        { x: halfW, y: -halfH },
+        { x: halfW, y: halfH },
+        { x: -halfW, y: halfH },
+      ],
+      subBot,
+      subTop,
+    );
+    components.push({
+      name: "Silicon_Substrate",
+      cad: { uri: `gdsii://${topName}/substrate`, position: [0, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1] },
+      proceduralMesh: {
+        vertices: subBuilder.vertices,
+        indices: subBuilder.indices,
+        normals: subBuilder.normals,
+        color: [0.06, 0.09, 0.16, 1.0],
+        material: "Silicon_Wafer",
+      },
+      shapeType: "gdsii_substrate",
+    });
+  }
+
+  for (const entry of layerEntries) {
+    const builder: LayerMeshBuilder = { layer: entry.layer, vertices: [], indices: [], normals: [] };
+    const yBot = (entry.mat.zMinUm - minZUm) * zScale + minZUm * zScale;
+    const yTop = yBot + Math.max(0.02, entry.mat.thicknessUm * zScale);
+
+    for (const ring of entry.rings) {
+      appendExtrudedPolygon(builder, ring, yBot, yTop);
+    }
+    if (builder.indices.length === 0) continue;
+
+    components.push({
+      name: `L${entry.layer}_${entry.mat.name}`,
+      cad: {
+        uri: `gdsii://${topName}/layer/${entry.layer}`,
+        position: [0, 0, 0],
+        rotation: [0, 0, 0],
+        scale: [1, 1, 1],
+      },
+      proceduralMesh: {
+        vertices: builder.vertices,
+        indices: builder.indices,
+        normals: builder.normals,
+        color: [entry.mat.baseRgb[0], entry.mat.baseRgb[1], entry.mat.baseRgb[2], entry.mat.opacity],
+        material: entry.mat.name,
+      },
+      shapeType: "gdsii_layer",
+    });
+  }
+
+  return components;
 }

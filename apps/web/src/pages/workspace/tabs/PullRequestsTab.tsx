@@ -38,7 +38,7 @@ import {
   updateGitlabMergeRequestState,
 } from "../../../api";
 import Box from "../../../components/Box";
-import { AnsatzSemanticDiffStudio } from "../../../components/diff/AnsatzSemanticDiffStudio";
+import { AnsatzSemanticDiffStudio } from "../../../components/diff/ModelScriptSemanticDiffStudio";
 import { useToast } from "../../../components/ToastContext";
 import { reconstructTextsFromUnifiedPatch } from "../../../util/semantic-diff-engine";
 import { CommitRow, MarkdownBody, StyledBox } from "../styles";

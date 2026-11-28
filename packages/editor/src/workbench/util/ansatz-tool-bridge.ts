@@ -65,7 +65,7 @@ export const ANSATZ_CORE_TOOLS: AnsatzToolDefinition[] = [
     type: "function",
     function: {
       name: "ansatz_get_diagnostics",
-      description: "Return all current compiler, linter, and simulation diagnostics in the active Ansatz editor.",
+      description: "Return all current compiler, linter, and simulation diagnostics in the active ModelScript Editor.",
       parameters: { type: "object", properties: {} },
     },
   },
@@ -74,7 +74,7 @@ export const ANSATZ_CORE_TOOLS: AnsatzToolDefinition[] = [
     function: {
       name: "ansatz_apply_edit",
       description:
-        "Apply a code edit to the active Ansatz editor (undoable). Provide either fullText or startLine/endLine + replacement.",
+        "Apply a code edit to the active ModelScript Editor (undoable). Provide either fullText or startLine/endLine + replacement.",
       parameters: {
         type: "object",
         properties: {
@@ -213,7 +213,7 @@ export async function executeAnsatzToolCall(host: AnsatzToolHost, call: AnsatzTo
           toolCallId: call.id,
           name: call.name,
           ok: applied,
-          output: applied ? "Edit applied to active Ansatz editor." : "Failed to apply edit to editor.",
+          output: applied ? "Edit applied to active ModelScript Editor." : "Failed to apply edit to editor.",
           previousCode: applied ? previousCode : undefined,
           editedCode: applied ? nextCode : undefined,
         };

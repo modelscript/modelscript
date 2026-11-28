@@ -6,8 +6,11 @@ import path from "node:path";
 import { describe, it } from "node:test";
 
 describe("Sketch UI/UX Polish, Design Tokens & High-Precision Properties Inspector", () => {
-  const navbarPath = path.resolve(import.meta.dirname, "../src/pages/ansatz-editor/components/AnsatzEditorNavbar.tsx");
-  const stylesPath = path.resolve(import.meta.dirname, "../src/pages/ansatz-editor/styles.ts");
+  const navbarPath = path.resolve(
+    import.meta.dirname,
+    "../src/pages/modelscript-editor/components/ModelScriptEditorNavbar.tsx",
+  );
+  const stylesPath = path.resolve(import.meta.dirname, "../src/pages/modelscript-editor/styles.ts");
   const propertiesPath = path.resolve(import.meta.dirname, "../../../packages/editor/src/workbench/Properties.tsx");
 
   it("verifies Ansatz styles provide responsive icon-only collapse without abruptly hiding workbench view switcher", () => {
@@ -43,7 +46,7 @@ describe("Sketch UI/UX Polish, Design Tokens & High-Precision Properties Inspect
     );
   });
 
-  it("verifies AnsatzEditorNavbar uses design tokens for primary run CTA, fork badges, and title editing", () => {
+  it("verifies ModelScriptEditorNavbar uses design tokens for primary run CTA, fork badges, and title editing", () => {
     const navbarContent = fs.readFileSync(navbarPath, "utf-8");
     const sidebarPath = path.resolve(
       import.meta.dirname,
@@ -114,17 +117,17 @@ describe("Sketch UI/UX Polish, Design Tokens & High-Precision Properties Inspect
     );
   });
 
-  it("verifies AnsatzEditorPage wraps AnsatzEditor in ErrorBoundary with local storage draft recovery fallback", () => {
-    const pagePath = path.resolve(import.meta.dirname, "../src/pages/AnsatzEditorPage.tsx");
+  it("verifies ModelScriptEditorPage wraps ModelScriptEditor in ErrorBoundary with local storage draft recovery fallback", () => {
+    const pagePath = path.resolve(import.meta.dirname, "../src/pages/ModelScriptEditorPage.tsx");
     const pageContent = fs.readFileSync(pagePath, "utf-8");
 
     assert.ok(
       pageContent.includes("<ErrorBoundary") &&
         (pageContent.includes('name="Ansatz"') ||
-          pageContent.includes('name="Ansatz Editor"') ||
-          pageContent.includes('name="Ansatz Editor"') ||
+          pageContent.includes('name="ModelScript Editor"') ||
+          pageContent.includes('name="ModelScript Editor"') ||
           pageContent.includes('name="Ansatz Sketch Editor"')),
-      "AnsatzEditorPage must wrap AnsatzEditor in ErrorBoundary with name 'Ansatz'",
+      "ModelScriptEditorPage must wrap ModelScriptEditor in ErrorBoundary with name 'Ansatz'",
     );
     assert.ok(
       (pageContent.includes("ansatz_ansatz_draft") || pageContent.includes("ansatz_sketch_draft")) &&
@@ -227,7 +230,7 @@ describe("Sketch UI/UX Polish, Design Tokens & High-Precision Properties Inspect
     );
     const galleryPath = path.resolve(
       import.meta.dirname,
-      "../src/pages/ansatz-editor/components/TemplateGalleryModal.tsx",
+      "../src/pages/modelscript-editor/components/TemplateGalleryModal.tsx",
     );
     const dockContent = fs.readFileSync(dockPath, "utf-8");
     const galleryContent = fs.readFileSync(galleryPath, "utf-8");
@@ -243,25 +246,25 @@ describe("Sketch UI/UX Polish, Design Tokens & High-Precision Properties Inspect
     );
   });
 
-  it("verifies AnsatzEditorPage wires desktop-grade global keyboard shortcuts (F5, Ctrl+B, Ctrl+O, Alt+1..6)", () => {
-    const pagePath = path.resolve(import.meta.dirname, "../src/pages/AnsatzEditorPage.tsx");
+  it("verifies ModelScriptEditorPage wires desktop-grade global keyboard shortcuts (F5, Ctrl+B, Ctrl+O, Alt+1..6)", () => {
+    const pagePath = path.resolve(import.meta.dirname, "../src/pages/ModelScriptEditorPage.tsx");
     const pageContent = fs.readFileSync(pagePath, "utf-8");
 
     assert.ok(
       pageContent.includes('e.key === "F5" || (e.shiftKey && e.key === "Enter"'),
-      "AnsatzEditorPage must bind F5 and Shift+Enter to handleRunSimulation",
+      "ModelScriptEditorPage must bind F5 and Shift+Enter to handleRunSimulation",
     );
     assert.ok(
       pageContent.includes('(e.ctrlKey || e.metaKey) && (e.key === "b" || e.key === "B")'),
-      "AnsatzEditorPage must bind Ctrl+B / Cmd+B to handleToggleSidebar",
+      "ModelScriptEditorPage must bind Ctrl+B / Cmd+B to handleToggleSidebar",
     );
     assert.ok(
       pageContent.includes('(e.ctrlKey || e.metaKey) && (e.key === "o" || e.key === "O")'),
-      "AnsatzEditorPage must bind Ctrl+O / Cmd+O to open template gallery",
+      "ModelScriptEditorPage must bind Ctrl+O / Cmd+O to open template gallery",
     );
     assert.ok(
       pageContent.includes("e.altKey && !e.ctrlKey && !e.metaKey"),
-      "AnsatzEditorPage must bind Alt+1..6 / Option+1..6 to workbench view switching",
+      "ModelScriptEditorPage must bind Alt+1..6 / Option+1..6 to workbench view switching",
     );
   });
 
@@ -366,11 +369,11 @@ describe("Sketch UI/UX Polish, Design Tokens & High-Precision Properties Inspect
         paneContent.includes("rgba(0, 0, 0, 0.06)"),
       "AnsatzVisualizerPane zoom controls and dropdown menu must include hover background styling",
     );
-    const cssPath = path.resolve(import.meta.dirname, "../../../packages/editor/src/workbench/ansatz-editor.css");
+    const cssPath = path.resolve(import.meta.dirname, "../../../packages/editor/src/workbench/modelscript-editor.css");
     const cssContent = fs.readFileSync(cssPath, "utf-8");
     assert.ok(
       cssContent.includes(".ansatz-menu-item:hover") && cssContent.includes(".ansatz-toolbar-btn:hover"),
-      "ansatz-editor.css must include hover background styles for menu items and toolbar buttons",
+      "modelscript-editor.css must include hover background styles for menu items and toolbar buttons",
     );
   });
 

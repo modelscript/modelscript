@@ -114,9 +114,12 @@ export const Hdf4Panel: React.FC<LanguagePanelProps> = ({
                 Export CDL
               </PanelButton>
             )}
-            {mode === "artifact" && host.openInAnsatzEditor && code && (
-              <PanelButton variant="primary" onClick={() => host.openInAnsatzEditor?.(code, dialect || "hdf4", title)}>
-                Open in Ansatz Editor
+            {mode === "artifact" && host.openInModelScriptEditor && code && (
+              <PanelButton
+                variant="primary"
+                onClick={() => host.openInModelScriptEditor?.(code, dialect || "hdf4", title)}
+              >
+                Open in ModelScript Editor
               </PanelButton>
             )}
           </>

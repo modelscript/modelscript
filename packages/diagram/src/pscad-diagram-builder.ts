@@ -107,6 +107,7 @@ export interface PscadBusLike {
   voltageBaseKv?: number | undefined;
   position: { x: number; y: number };
   length?: number | undefined;
+  vertices?: { x: number; y: number }[] | undefined;
   sourceRange?: { startOffset: number; endOffset: number } | undefined;
 }
 
@@ -930,9 +931,16 @@ export function buildPscadDiagram(
 
   // 1. Convert Buses to Busbar Nodes
   for (const bus of mod.buses) {
-    const width = bus.length ?? 80;
-    const height = 14;
-    if (!isInViewport(bus.position.x, bus.position.y, width, height)) continue;
+    const v0 = bus.vertices && bus.vertices.length >= 2 ? bus.vertices[0]! : undefined;
+    const v1 = bus.vertices && bus.vertices.length >= 2 ? bus.vertices[bus.vertices.length - 1]! : undefined;
+    const isVertical = Boolean(v0 && v1 && Math.abs(v1.y - v0.y) > Math.abs(v1.x - v0.x));
+    const width = isVertical ? 14 : (bus.length ?? 80);
+    const height = isVertical ? Math.max(20, Math.abs(v1!.y - v0!.y)) : 14;
+    const busX = isVertical ? Math.min(v0!.x, v1!.x) - width / 2 : v0 && v1 ? Math.min(v0.x, v1.x) : bus.position.x;
+    const busY = isVertical ? Math.min(v0!.y, v1!.y) : (v0 ? v0.y : bus.position.y) - height / 2;
+    const anchorX = isVertical ? Math.round((v0!.x + v1!.x) / 2) : busX;
+    const anchorY = isVertical ? busY : v0 ? v0.y : bus.position.y;
+    if (!isInViewport(busX, busY, width, height)) continue;
     const vbase = bus.voltageBaseKv ?? 230;
     const color = vbase >= 200 ? "#dc2626" : vbase >= 69 ? "#d97706" : "#0284c7";
     const busInId = `${bus.id}_in`;
@@ -943,27 +951,29 @@ export function buildPscadDiagram(
     portAnchorMap.set(busInId, {
       cell: bus.id,
       port: busInId,
-      world: { x: bus.position.x, y: bus.position.y },
+      world: { x: anchorX, y: anchorY },
     });
     portAnchorMap.set(busOutId, {
       cell: bus.id,
       port: busOutId,
-      world: { x: bus.position.x + width, y: bus.position.y },
+      world: isVertical ? { x: anchorX, y: busY + height } : { x: busX + width, y: anchorY },
     });
     portAnchorMap.set(busMidId, {
       cell: bus.id,
       port: busMidId,
-      world: { x: bus.position.x + Math.round(width / 2), y: bus.position.y },
+      world: isVertical
+        ? { x: anchorX, y: busY + Math.round(height / 2) }
+        : { x: busX + Math.round(width / 2), y: anchorY },
     });
     portAnchorMap.set(busPortId, {
       cell: bus.id,
       port: busInId,
-      world: { x: bus.position.x, y: bus.position.y },
+      world: { x: anchorX, y: anchorY },
     });
     portAnchorMap.set(bus.id, {
       cell: bus.id,
       port: busInId,
-      world: { x: bus.position.x, y: bus.position.y },
+      world: { x: anchorX, y: anchorY },
     });
 
     const busProps = {
@@ -976,13 +986,13 @@ export function buildPscadDiagram(
     cells.push({
       id: bus.id,
       shape: "rect",
-      x: bus.position.x,
-      y: bus.position.y - height / 2,
+      x: busX,
+      y: busY,
       width,
       height,
-      markup: busbarGlyph({ length: width, voltageBaseKv: vbase, label: bus.name }),
+      markup: busbarGlyph({ length: isVertical ? height : width, voltageBaseKv: vbase, label: bus.name }),
       attrs: {
-        busbar: { fill: color, width },
+        busbar: isVertical ? { fill: color, x: 4, y: 0, width: 6, height } : { fill: color, width },
         busLabel: {
           text: `${bus.name} (${vbase} kV)`,
           fill: color,
@@ -999,19 +1009,27 @@ export function buildPscadDiagram(
       ports: {
         groups: {
           busIn: {
-            position: { name: "absolute", args: { x: 0, y: height / 2 } },
+            position: { name: "absolute", args: isVertical ? { x: width / 2, y: 0 } : { x: 0, y: height / 2 } },
             attrs: {
               circle: { r: 3.5, fill: color, stroke: "#0f172a", strokeWidth: 1, magnet: true },
             },
           },
           busOut: {
-            position: { name: "absolute", args: { x: width, y: height / 2 } },
+            position: {
+              name: "absolute",
+              args: isVertical ? { x: width / 2, y: height } : { x: width, y: height / 2 },
+            },
             attrs: {
               circle: { r: 3.5, fill: color, stroke: "#0f172a", strokeWidth: 1, magnet: true },
             },
           },
           busMid: {
-            position: { name: "absolute", args: { x: Math.round(width / 2), y: height / 2 } },
+            position: {
+              name: "absolute",
+              args: isVertical
+                ? { x: width / 2, y: Math.round(height / 2) }
+                : { x: Math.round(width / 2), y: height / 2 },
+            },
             attrs: {
               circle: { r: 3.5, fill: color, stroke: "#0f172a", strokeWidth: 1, magnet: true },
             },
@@ -1073,7 +1091,7 @@ export function buildPscadDiagram(
         kind: "bus",
         name: bus.name,
         vbase,
-        centerPosition: { x: bus.position.x, y: bus.position.y },
+        centerPosition: isVertical ? { x: anchorX, y: busY + height / 2 } : { x: bus.position.x, y: bus.position.y },
         properties: busProps,
       },
     });
@@ -1858,14 +1876,7 @@ export function buildPscadDiagram(
 
     // Place X6 node top-left at (cmp.position.x - width/2, cmp.position.y - height/2)
     // so that cmp.position is the exact geometric center of the apparatus.
-    // Exception: master:pgb (Output Channel) anchors its input pin at (0, 0) and extends
-    // horizontally away from the pin.
-    let topLeftX =
-      cleanDefn === "pgb" && !hasCustomSvgDef
-        ? cmp.mirror || cellAngle === 180
-          ? Math.round(cmp.position.x - width)
-          : Math.round(cmp.position.x)
-        : Math.round(cmp.position.x - width / 2);
+    let topLeftX = Math.round(cmp.position.x - width / 2);
     let topLeftY = isAnnotation ? cmp.position.y : Math.round(cmp.position.y - height / 2);
     if (isLibraryMode && cleanDefn === "newpi") {
       topLeftY = Math.round(936 - height / 2);

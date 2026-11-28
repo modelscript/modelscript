@@ -4,17 +4,19 @@ import { Dialog } from "@primer/react";
 import type { editor } from "monaco-editor";
 import React, { Suspense } from "react";
 import { useEditorHost } from "../../host";
-import AddLibraryModal from "../AddLibraryModal";
-import { AnsatzEditorLoadingScreen } from "../AnsatzEditorLoadingScreen";
-import { CloudDispatchModal } from "../CloudDispatchModal";
 import { getLanguageExtension } from "../constants";
-import OpenModelModal from "../OpenModelModal";
+import { ModelScriptEditorLoadingScreen } from "../ModelScriptEditorLoadingScreen";
 import type { ExperimentOverrides } from "../SimulationParameters";
 import type { Translations } from "../util/i18n";
 import { didOpen, installDependency, loadLibraryFromBuffer, uninstallDependency } from "../util/lsp-bridge";
 import { compressAnsatzPayload } from "../util/permalink";
 
+const AddLibraryModal = React.lazy(() => import("../AddLibraryModal"));
+const CloudDispatchModal = React.lazy(() =>
+  import("../CloudDispatchModal").then((m) => ({ default: m.CloudDispatchModal })),
+);
 const CodeEditor = React.lazy(() => import("../Code"));
+const OpenModelModal = React.lazy(() => import("../OpenModelModal"));
 
 export interface AnsatzModalsToast {
   info(message: string): void;
@@ -25,6 +27,7 @@ export interface AnsatzModalsToast {
 
 export interface AnsatzModalsProps {
   dialect?: string | undefined;
+  embed?: boolean | undefined;
   documentUri?: string | undefined;
   onSelectDialect?: ((dialect: string) => void) | undefined;
   onSelectTreeClassName?: ((name: string | null) => void) | undefined;
@@ -67,6 +70,7 @@ export interface AnsatzModalsProps {
 
 export const AnsatzModals: React.FC<AnsatzModalsProps> = ({
   dialect = "modelica",
+  embed = false,
   documentUri,
   onSelectDialect,
   onSelectTreeClassName,
@@ -181,17 +185,17 @@ export const AnsatzModals: React.FC<AnsatzModalsProps> = ({
                     ? await editorHost.createShortLink({ code, dialect, title, view: "diagram" })
                     : null;
                   if (!shortLink?.id && !shortLink?.shortCode) throw new Error("Shortlink unavailable");
-                  const snippet = `<script src="${origin}/static/embed.js" defer></script>\n<ansatz-editor ansatz="${shortLink.id ?? shortLink.shortCode}" height="480px"></ansatz-editor>`;
+                  const snippet = `<script src="${origin}/static/embed.js" defer></script>\n<modelscript-editor ansatz="${shortLink.id ?? shortLink.shortCode}" height="480px"></modelscript-editor>`;
                   await navigator.clipboard.writeText(snippet);
-                  toast.success("Copied <ansatz-editor> intranet embed snippet!");
+                  toast.success("Copied <modelscript-editor> intranet embed snippet!");
                 } catch {
                   const fallbackSrc = buildShareUrl()
                     .replace("/editor", "/embed/editor")
                     .replace("/editor", "/embed/editor")
                     .replace("/ansatz", "/embed/editor");
-                  const snippet = `<script src="${origin}/static/embed.js" defer></script>\n<ansatz-editor src="${fallbackSrc}" height="480px"></ansatz-editor>`;
+                  const snippet = `<script src="${origin}/static/embed.js" defer></script>\n<modelscript-editor src="${fallbackSrc}" height="480px"></modelscript-editor>`;
                   await navigator.clipboard.writeText(snippet);
-                  toast.success("Copied <ansatz-editor> embed snippet!");
+                  toast.success("Copied <modelscript-editor> embed snippet!");
                 }
                 setShareDialogOpen(false);
               },
@@ -244,109 +248,116 @@ export const AnsatzModals: React.FC<AnsatzModalsProps> = ({
         </Dialog>
       )}
 
-      <OpenModelModal
-        isOpen={isOpenFileDialogOpen}
-        onClose={() => setIsOpenFileDialogOpen(false)}
-        colorMode={colorMode}
-        currentDialect={dialect}
-        currentDocumentUri={documentUri}
-        currentContent={editor?.getValue() ?? content}
-        documentModels={documentModels}
-        selectedTreeClassName={selectedTreeClassName}
-        onSelectWorkspaceClass={(clsName) => {
-          onSelectTreeClassName?.(clsName);
-        }}
-        onOpenLibraryHub={() => setIsAddLibraryOpen(true)}
-        toast={toast}
-        onOpenModel={(payload) => {
-          const targetDialect = payload.dialect || dialect;
-          editor?.setValue(payload.code);
-          setLastLoadedContent?.(payload.code);
-          if (payload.className) {
-            onSelectTreeClassName?.(payload.className);
-          }
-          if (targetDialect !== dialect) {
-            onSelectDialect?.(targetDialect);
-          } else {
-            const targetUri = documentUri || `file:///document.${getLanguageExtension(targetDialect)}`;
-            didOpen(targetUri, payload.code, targetDialect);
-            setContextVersion((v) => v + 1);
-          }
-          if (typeof window !== "undefined") {
-            const viewCmd =
-              payload.targetView === "diagram"
-                ? "view:diagram"
-                : payload.targetView === "code"
-                  ? "view:code"
-                  : "view:split";
-            window.dispatchEvent(new CustomEvent("modelscript:ansatz-command", { detail: { action: viewCmd } }));
-          }
-        }}
-      />
+      {isOpenFileDialogOpen && (
+        <Suspense fallback={null}>
+          <OpenModelModal
+            isOpen={isOpenFileDialogOpen}
+            onClose={() => setIsOpenFileDialogOpen(false)}
+            colorMode={colorMode}
+            currentDialect={dialect}
+            currentDocumentUri={documentUri}
+            currentContent={editor?.getValue() ?? content}
+            documentModels={documentModels}
+            selectedTreeClassName={selectedTreeClassName}
+            onSelectWorkspaceClass={(clsName) => {
+              onSelectTreeClassName?.(clsName);
+            }}
+            onOpenLibraryHub={() => setIsAddLibraryOpen(true)}
+            toast={toast}
+            onOpenModel={(payload) => {
+              const targetDialect = payload.dialect || dialect;
+              editor?.setValue(payload.code);
+              setLastLoadedContent?.(payload.code);
+              if (payload.className) {
+                onSelectTreeClassName?.(payload.className);
+              }
+              if (targetDialect !== dialect) {
+                onSelectDialect?.(targetDialect);
+              } else {
+                const targetUri = documentUri || `file:///document.${getLanguageExtension(targetDialect)}`;
+                didOpen(targetUri, payload.code, targetDialect);
+                setContextVersion((v) => v + 1);
+              }
+              if (typeof window !== "undefined") {
+                const viewCmd =
+                  payload.targetView === "diagram"
+                    ? "view:diagram"
+                    : payload.targetView === "code"
+                      ? "view:code"
+                      : "view:split";
+                window.dispatchEvent(new CustomEvent("modelscript:ansatz-command", { detail: { action: viewCmd } }));
+              }
+            }}
+          />
+        </Suspense>
+      )}
 
       {loadingProgress < 100 && (
-        <AnsatzEditorLoadingScreen
+        <ModelScriptEditorLoadingScreen
           colorMode={colorMode}
           loadingProgress={loadingProgress}
           loadingMessage={loadingMessage}
+          contained={Boolean(embed)}
         />
       )}
 
       {isAddLibraryOpen && (
-        <AddLibraryModal
-          isOpen={isAddLibraryOpen}
-          initialViewMode={addLibraryInitialViewMode}
-          onDismiss={() => setIsAddLibraryOpen(false)}
-          translations={translations}
-          documentUri={documentUri}
-          dialect={dialect}
-          colorMode={colorMode}
-          onPlaceComponent={onPlaceComponent}
-          onInstallPackage={async (packageName, version) => {
-            await installDependency(packageName, version);
-            setContextVersion((v) => v + 1);
-            try {
-              const channel = new BroadcastChannel("modelscript:host-bridge");
-              channel.postMessage({
-                type: "MODELSCRIPT_INSTALL_PACKAGE",
-                name: packageName,
-                version: version || "latest",
-                requestId: `ansatz-${Date.now()}`,
-              });
-              channel.close();
-            } catch {
-              // ignore if BroadcastChannel unsupported
-            }
-          }}
-          onUninstallPackage={async (packageName) => {
-            await uninstallDependency(packageName);
-            setContextVersion((v) => v + 1);
-          }}
-          onAddLibrary={async (item, type) => {
-            try {
-              if (type === "file" && item instanceof File) {
-                const buf = new Uint8Array(await item.arrayBuffer());
-                await loadLibraryFromBuffer(buf, item.name);
-                setContextVersion((v) => v + 1);
-                toast.success(`Loaded library '${item.name}'.`);
-              } else if (type === "url" && typeof item === "string") {
-                const res = await fetch(item);
-                if (!res.ok) {
-                  throw new Error(`HTTP ${res.status}: ${res.statusText}`);
-                }
-                const buf = new Uint8Array(await res.arrayBuffer());
-                const urlFilename = item.split("/").pop()?.split("?")[0] || "RemoteLibrary.mo";
-                await loadLibraryFromBuffer(buf, urlFilename);
-                setContextVersion((v) => v + 1);
-                toast.success(`Loaded library from '${urlFilename}'.`);
+        <Suspense fallback={null}>
+          <AddLibraryModal
+            isOpen={isAddLibraryOpen}
+            initialViewMode={addLibraryInitialViewMode}
+            onDismiss={() => setIsAddLibraryOpen(false)}
+            translations={translations}
+            documentUri={documentUri}
+            dialect={dialect}
+            colorMode={colorMode}
+            onPlaceComponent={onPlaceComponent}
+            onInstallPackage={async (packageName, version) => {
+              await installDependency(packageName, version);
+              setContextVersion((v) => v + 1);
+              try {
+                const channel = new BroadcastChannel("modelscript:host-bridge");
+                channel.postMessage({
+                  type: "MODELSCRIPT_INSTALL_PACKAGE",
+                  name: packageName,
+                  version: version || "latest",
+                  requestId: `ansatz-${Date.now()}`,
+                });
+                channel.close();
+              } catch {
+                // ignore if BroadcastChannel unsupported
               }
-            } catch (error) {
-              console.error(error);
-              toast.error("Failed to add library: " + (error instanceof Error ? error.message : String(error)));
-              throw error;
-            }
-          }}
-        />
+            }}
+            onUninstallPackage={async (packageName) => {
+              await uninstallDependency(packageName);
+              setContextVersion((v) => v + 1);
+            }}
+            onAddLibrary={async (item, type) => {
+              try {
+                if (type === "file" && item instanceof File) {
+                  const buf = new Uint8Array(await item.arrayBuffer());
+                  await loadLibraryFromBuffer(buf, item.name);
+                  setContextVersion((v) => v + 1);
+                  toast.success(`Loaded library '${item.name}'.`);
+                } else if (type === "url" && typeof item === "string") {
+                  const res = await fetch(item);
+                  if (!res.ok) {
+                    throw new Error(`HTTP ${res.status}: ${res.statusText}`);
+                  }
+                  const buf = new Uint8Array(await res.arrayBuffer());
+                  const urlFilename = item.split("/").pop()?.split("?")[0] || "RemoteLibrary.mo";
+                  await loadLibraryFromBuffer(buf, urlFilename);
+                  setContextVersion((v) => v + 1);
+                  toast.success(`Loaded library from '${urlFilename}'.`);
+                }
+              } catch (error) {
+                console.error(error);
+                toast.error("Failed to add library: " + (error instanceof Error ? error.message : String(error)));
+                throw error;
+              }
+            }}
+          />
+        </Suspense>
       )}
 
       {isFlattenDialogOpen && (
@@ -385,24 +396,28 @@ export const AnsatzModals: React.FC<AnsatzModalsProps> = ({
         </Dialog>
       )}
 
-      <CloudDispatchModal
-        isOpen={isCloudModalOpen}
-        onClose={() => setIsCloudModalOpen(false)}
-        modelName={selectedTreeClassName || "Model"}
-        dialect={dialect}
-        sourceCode={editor?.getValue() || content}
-        parameterOverrides={resolvedOverridesObj}
-        experimentConfig={{
-          startTime: experimentOverrides.startTime,
-          stopTime: experimentOverrides.stopTime,
-          interval: experimentOverrides.interval,
-          tolerance: experimentOverrides.tolerance,
-          numberOfIntervals: experimentOverrides.numberOfIntervals,
-          solver: experimentOverrides.solver,
-          parameterOverrides: resolvedOverridesObj,
-        }}
-        onResultLoaded={onCloudResultLoaded}
-      />
+      {isCloudModalOpen && (
+        <Suspense fallback={null}>
+          <CloudDispatchModal
+            isOpen={isCloudModalOpen}
+            onClose={() => setIsCloudModalOpen(false)}
+            modelName={selectedTreeClassName || "Model"}
+            dialect={dialect}
+            sourceCode={editor?.getValue() || content}
+            parameterOverrides={resolvedOverridesObj}
+            experimentConfig={{
+              startTime: experimentOverrides.startTime,
+              stopTime: experimentOverrides.stopTime,
+              interval: experimentOverrides.interval,
+              tolerance: experimentOverrides.tolerance,
+              numberOfIntervals: experimentOverrides.numberOfIntervals,
+              solver: experimentOverrides.solver,
+              parameterOverrides: resolvedOverridesObj,
+            }}
+            onResultLoaded={onCloudResultLoaded}
+          />
+        </Suspense>
+      )}
     </>
   );
 };

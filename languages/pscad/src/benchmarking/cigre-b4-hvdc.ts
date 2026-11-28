@@ -334,7 +334,7 @@ export function generateCigreB4HvdcNetlist(): EmtNetlist {
   surgeArresters.push({
     id: "MOV_DC1",
     fromBus: "DC_BUS_1",
-    toBus: "DC_BUS_1",
+    toBus: "GND",
     vRefKv: 240.0,
     rClampOhm: 0.05,
   });
@@ -342,7 +342,7 @@ export function generateCigreB4HvdcNetlist(): EmtNetlist {
   surgeArresters.push({
     id: "MOV_DC2",
     fromBus: "DC_BUS_2",
-    toBus: "DC_BUS_2",
+    toBus: "GND",
     vRefKv: 240.0,
     rClampOhm: 0.05,
   });

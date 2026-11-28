@@ -5,9 +5,10 @@ import "@modelscript/design-tokens/tokens.css";
 import type { Theme } from "vitepress";
 import DefaultTheme from "vitepress/theme";
 import { defineAsyncComponent } from "vue";
-import AnsatzNavPill from "./components/AnsatzNavPill.vue";
 import DocsMegaMenu from "./components/DocsMegaMenu.vue";
+import HomeHero from "./components/HomeHero.vue";
 import IndustriesMegaMenu from "./components/IndustriesMegaMenu.vue";
+import ModelScriptEditorNavPill from "./components/ModelScriptEditorNavPill.vue";
 import MsIcon from "./components/MsIcon.vue";
 import PlatformMegaMenu from "./components/PlatformMegaMenu.vue";
 import Layout from "./Layout.vue";
@@ -22,7 +23,8 @@ export default {
     app.component("IndustriesMegaMenu", IndustriesMegaMenu);
     app.component("PlatformMegaMenu", PlatformMegaMenu);
     app.component("DocsMegaMenu", DocsMegaMenu);
-    app.component("AnsatzNavPill", AnsatzNavPill);
+    app.component("ModelScriptEditorNavPill", ModelScriptEditorNavPill);
+    app.component("HomeHero", HomeHero);
 
     // Lazy-load page-specific and below-the-fold components so initial JS bundle stays lean
     app.component(
@@ -83,10 +85,12 @@ export default {
         defineAsyncComponent(() => import("./components/HomePolyglotSandbox.vue")),
       );
     }
-    app.component(
-      "HomeTurbineShowcase",
-      defineAsyncComponent(() => import("./components/HomeTurbineShowcase.vue")),
-    );
+    if (__FEATURE_FLAG_HOME_TURBINE_SHOWCASE__) {
+      app.component(
+        "HomeTurbineShowcase",
+        defineAsyncComponent(() => import("./components/HomeTurbineShowcase.vue")),
+      );
+    }
     app.component(
       "HomeThread",
       defineAsyncComponent(() => import("./components/HomeThread.vue")),
@@ -121,10 +125,12 @@ export default {
       "IndustryPage",
       defineAsyncComponent(() => import("./components/IndustryPage.vue")),
     );
-    app.component(
-      "PricingPlans",
-      defineAsyncComponent(() => import("./components/PricingPlans.vue")),
-    );
+    if (__FEATURE_FLAG_PRICING__) {
+      app.component(
+        "PricingPlans",
+        defineAsyncComponent(() => import("./components/PricingPlans.vue")),
+      );
+    }
     app.component(
       "LanguageExplorer",
       defineAsyncComponent(() => import("./components/LanguageExplorer.vue")),

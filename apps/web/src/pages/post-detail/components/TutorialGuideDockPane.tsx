@@ -189,7 +189,7 @@ export const TutorialGuideDockPane: React.FC<TutorialGuideDockPaneProps> = ({
     notebookData.companionRepo,
   ]);
 
-  const handleOpenAnsatzEditor = () => {
+  const handleOpenModelScriptEditor = () => {
     const firstFenceLang = codeFenceMatches[0]?.[1]?.trim();
     const codeBlocks = codeFenceMatches.map((m) => m[2]?.trim()).filter(Boolean);
     const combinedSource = codeBlocks.join("\n\n");
@@ -569,7 +569,7 @@ export const TutorialGuideDockPane: React.FC<TutorialGuideDockPaneProps> = ({
           <button
             type="button"
             className="ms-btn ms-btn-primary ms-btn-sm"
-            onClick={handleOpenAnsatzEditor}
+            onClick={handleOpenModelScriptEditor}
             style={{
               width: "100%",
               justifyContent: "center",

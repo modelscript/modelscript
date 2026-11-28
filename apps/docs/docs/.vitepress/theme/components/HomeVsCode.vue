@@ -2,12 +2,8 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
 import type { IconName } from "../data/icons";
-import { LANGUAGE_COUNT } from "../data/languages";
-import languagesData from "../data/languages.generated.json";
-import mcpData from "../data/mcp-tools.generated.json";
+import { METRICS } from "../data/metrics";
 import MsIcon from "./MsIcon.vue";
-
-const totalLintRules = languagesData.reduce((sum, lang) => sum + lang.ruleCount, 0);
 
 interface Feature {
   icon: IconName;
@@ -19,11 +15,11 @@ const features: Feature[] = [
   {
     icon: "code",
     title: "Polyglot Language Server",
-    description: `Deep diagnostics, AST hover, semantic completion, and document symbols across ${LANGUAGE_COUNT} engineering formats.`,
+    description: `Deep diagnostics, AST hover, semantic completion, and document symbols across ${METRICS.languages} engineering formats.`,
   },
   {
     icon: "shield",
-    title: `${totalLintRules.toLocaleString()}+ Compiler Lint Rules`,
+    title: `${METRICS.lintRulesFormatted}+ Compiler Lint Rules`,
     description: "Pre-flight checks for unit consistency, typing, causality, acausal balancing, and syntax errors as you type.",
   },
   {
@@ -153,7 +149,7 @@ async function copySecondaryMcpCmd(): Promise<void> {
         <span class="ms-eyebrow">Editor Tooling</span>
         <h2 class="ms-h2">ModelScript for VS Code &amp; VSCodium</h2>
         <p class="ms-lead">
-          Full language intelligence, live schematics, and simulation debugging for {{ LANGUAGE_COUNT }} formats — published to both primary extension ecosystems.
+          Full language intelligence, live schematics, and simulation debugging for {{ METRICS.languages }} formats — published to both primary extension ecosystems.
         </p>
       </header>
 
@@ -288,15 +284,15 @@ async function copySecondaryMcpCmd(): Promise<void> {
               <h3 class="card-title">Add ModelScript AI to your IDE</h3>
               <span class="card-tag tag-mcp">Model Context Protocol</span>
             </div>
-            <p class="card-sub">VS Code · Claude Code · Cursor · Windsurf · {{ mcpData.toolCount }} MCP Tools</p>
+            <p class="card-sub">VS Code · Claude Code · Cursor · Windsurf · {{ METRICS.mcpTools }} MCP Tools</p>
           </div>
           <a href="/reference/mcp-and-ide" class="mcp-config-link">
-            All {{ mcpData.toolCount }} MCP tools <MsIcon name="arrowRight" :size="13" :stroke="2" />
+            All {{ METRICS.mcpTools }} MCP tools <MsIcon name="arrowRight" :size="13" :stroke="2" />
           </a>
         </div>
 
         <p class="card-desc">
-          Give AI coding agents direct, deterministic access to ModelScript's {{ mcpData.toolCount }} multi-physics compilation, simulation, CAD, and formal verification tools.
+          Give AI coding agents direct, deterministic access to ModelScript's {{ METRICS.mcpTools }} multi-physics compilation, simulation, CAD, and formal verification tools.
         </p>
 
         <!-- Client Switcher Tabs -->

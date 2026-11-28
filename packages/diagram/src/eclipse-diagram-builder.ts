@@ -38,6 +38,8 @@ export interface EclipseWellLike {
   preferredPhase?: "OIL" | "WATER" | "GAS" | undefined;
   fluid?: "OIL" | "WATER" | "GAS" | undefined;
   status?: "OPEN" | "SHUT" | undefined;
+  productionControl?: unknown;
+  injectionControl?: unknown;
   perforations?: EclipseWellPerforationLike[] | undefined;
   completions?: { k1: number; k2: number; diameter?: number; kh?: number }[] | undefined;
 }
@@ -54,8 +56,7 @@ export interface EclipseDeckLike {
   wells?: Map<string, EclipseWellLike> | EclipseWellLike[] | undefined;
   contacts?: EclipseFluidContactsLike | undefined;
   solution?:
-    | { equil?: { datumDepth?: number; datumPressure?: number; owcDepth?: number; gocDepth?: number } }
-    | undefined;
+    { equil?: { datumDepth?: number; datumPressure?: number; owcDepth?: number; gocDepth?: number } } | undefined;
 }
 
 export interface EclipseDiagramCell {
@@ -147,7 +148,9 @@ export function buildEclipseDiagram(deck: EclipseDeckLike): EclipseDiagramGraph 
       nx && w.i !== undefined
         ? startX + ((Math.min(nx, Math.max(1, w.i)) - 0.5) / nx) * sectionW
         : startX + (wIdx + 1) * wellSpacing;
-    const isProd = w.type === "PROD";
+    const wellType =
+      w.type ?? (w.injectionControl || w.preferredPhase === "WATER" || w.preferredPhase === "GAS" ? "INJE" : "PROD");
+    const isProd = wellType === "PROD";
     const color = isProd ? "#10b981" : "#06b6d4";
 
     // Wellhead Derrick
@@ -163,7 +166,7 @@ export function buildEclipseDiagram(deck: EclipseDeckLike): EclipseDiagramGraph 
         body: { fill: "#0f172a", stroke: color, strokeWidth: 2 },
         label: { fill: color, fontSize: 9, fontWeight: "bold" },
       },
-      data: { wellName: w.name, type: w.type },
+      data: { wellName: w.name, type: wellType },
     });
 
     // Wellbore trajectory line
@@ -277,13 +280,15 @@ export function renderEclipseSvg(deck: EclipseDeckLike, options?: EclipseRenderO
       nx && w.i !== undefined
         ? startX + ((Math.min(nx, Math.max(1, w.i)) - 0.5) / nx) * sectionW
         : startX + (wIdx + 1) * wellSpacing;
-    const isProd = w.type === "PROD";
+    const wellType =
+      w.type ?? (w.injectionControl || w.preferredPhase === "WATER" || w.preferredPhase === "GAS" ? "INJE" : "PROD");
+    const isProd = wellType === "PROD";
     const color = isProd ? "#10b981" : "#06b6d4";
 
     // Surface derrick triangle
     svg += `  <polygon points="${wx - 10},${startY - 5} ${wx},${startY - 35} ${wx + 10},${startY - 5}" fill="${isDark ? "#1e293b" : "#ffffff"}" stroke="${color}" stroke-width="2" />\n`;
     svg += `  <text x="${wx}" y="${startY - 40}" fill="${color}" font-size="10" font-weight="bold" text-anchor="middle">${w.name}</text>\n`;
-    svg += `  <text x="${wx}" y="${startY - 22}" fill="${color}" font-size="7" font-weight="bold" text-anchor="middle">${w.type}</text>\n`;
+    svg += `  <text x="${wx}" y="${startY - 22}" fill="${color}" font-size="7" font-weight="bold" text-anchor="middle">${wellType}</text>\n`;
 
     // Steel casing borehole line
     svg += `  <line x1="${wx}" y1="${startY - 5}" x2="${wx}" y2="${startY + sectionH - 15}" stroke="${color}" stroke-width="3.5" stroke-linecap="round" />\n`;

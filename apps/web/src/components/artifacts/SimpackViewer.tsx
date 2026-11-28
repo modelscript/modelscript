@@ -307,7 +307,7 @@ const SimpackViewer: React.FC<SimpackViewerProps> = ({ viewConfig, isFullScreen 
     return { nodes3D: nodes, links3D: links };
   }, [resolvedBodies, resolvedJoints]);
 
-  const handleOpenAnsatzEditor = () => {
+  const handleOpenModelScriptEditor = () => {
     const hash = compressAnsatzPayload({
       v: 1,
       lang: "simpack",
@@ -353,7 +353,7 @@ const SimpackViewer: React.FC<SimpackViewerProps> = ({ viewConfig, isFullScreen 
               size="small"
               variant="primary"
               leadingVisual={DraftingTriangleIcon}
-              onClick={handleOpenAnsatzEditor}
+              onClick={handleOpenModelScriptEditor}
               title="Open in Ansatz"
             >
               Open in Ansatz

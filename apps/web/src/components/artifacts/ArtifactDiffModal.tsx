@@ -85,7 +85,7 @@ interface ParameterDelta {
 }
 
 import { parseModelicaParameters } from "../../util/modelica-params";
-import { AnsatzSemanticDiffStudio } from "../diff/AnsatzSemanticDiffStudio";
+import { AnsatzSemanticDiffStudio } from "../diff/ModelScriptSemanticDiffStudio";
 
 export const ArtifactDiffModal: React.FC<ArtifactDiffModalProps> = ({
   isOpen,

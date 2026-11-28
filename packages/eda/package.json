@@ -1,0 +1,82 @@
+{
+  "name": "@modelscript/eda",
+  "version": "0.1.0",
+  "description": "Unified Digital EDA IR, 2D Schematic & FSM Diagram Builders, 4-State VCD/STL Waveform Monitor, and IC3 Formal Verification for Verilog, VHDL, and EDIF",
+  "license": "AGPL-3.0-or-later",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/src/index.d.ts",
+      "default": "./dist/src/index.js"
+    },
+    "./ir": {
+      "types": "./dist/src/ir/index.d.ts",
+      "default": "./dist/src/ir/index.js"
+    },
+    "./diagrams": {
+      "types": "./dist/src/diagrams/index.d.ts",
+      "default": "./dist/src/diagrams/index.js"
+    },
+    "./waveform": {
+      "types": "./dist/src/waveform/index.d.ts",
+      "default": "./dist/src/waveform/index.js"
+    },
+    "./formal": {
+      "types": "./dist/src/formal/index.d.ts",
+      "default": "./dist/src/formal/index.js"
+    },
+    "./synth": {
+      "types": "./dist/src/synth/index.d.ts",
+      "default": "./dist/src/synth/index.js"
+    },
+    "./pnr": {
+      "types": "./dist/src/pnr/index.d.ts",
+      "default": "./dist/src/pnr/index.js"
+    },
+    "./formats": {
+      "types": "./dist/src/formats/index.d.ts",
+      "default": "./dist/src/formats/index.js"
+    },
+    "./sta": {
+      "types": "./dist/src/sta/index.d.ts",
+      "default": "./dist/src/sta/index.js"
+    },
+    "./cosim": {
+      "types": "./dist/src/cosim/index.d.ts",
+      "default": "./dist/src/cosim/index.js"
+    },
+    "./signoff": {
+      "types": "./dist/src/signoff/index.d.ts",
+      "default": "./dist/src/signoff/index.js"
+    },
+    "./backends": {
+      "types": "./dist/src/backends/index.d.ts",
+      "default": "./dist/src/backends/index.js"
+    }
+  },
+  "files": [
+    "dist/**"
+  ],
+  "scripts": {
+    "build": "tsc",
+    "clean": "rimraf dist tsconfig.tsbuildinfo",
+    "lint": "eslint src tests --no-warn-ignored",
+    "test": "node ../../scripts/ci/test-runner.js",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@modelscript/edif": "workspace:*",
+    "@modelscript/gdsii": "workspace:*",
+    "@modelscript/runtime": "workspace:*",
+    "@modelscript/verilog": "workspace:*",
+    "@modelscript/vhdl": "workspace:*"
+  },
+  "devDependencies": {
+    "rimraf": "^6.1.0",
+    "typescript": "^5.9.3"
+  },
+  "modelscript": {
+    "tier": "beta",
+    "category": "toolchain"
+  }
+}

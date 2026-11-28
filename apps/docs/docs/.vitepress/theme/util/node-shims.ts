@@ -93,13 +93,115 @@ export const promises = {
   stat: async () => statSync(),
   mkdir: async () => {},
   unlink: async () => {},
+  rm: async () => {},
+  mkdtemp: async (prefix: string) => `${prefix}mock`,
 };
 
 // --- child_process ---
 export const execSync = (): string => "";
 export const execFileSync = (): string => "";
-export const spawn = (): any => ({ on: () => {}, stdout: { on: () => {} }, stderr: { on: () => {} } });
+export const spawnSync = (): { status: number; stdout: string; stderr: string } => ({
+  status: 1,
+  stdout: "",
+  stderr: "",
+});
+export const spawn = (): any => ({ on: () => {}, stdout: { on: () => {} }, stderr: { on: () => {} }, kill: () => {} });
 export const fork = (): any => ({ on: () => {} });
+
+// --- readline ---
+export const createInterface = (): any => {
+  const rl: any = {
+    on: () => rl,
+    once: () => rl,
+    emit: () => false,
+    close: () => {},
+    pause: () => {},
+    resume: () => {},
+    write: () => {},
+    question: (_q: string, cb: (ans: string) => void) => cb(""),
+    [Symbol.asyncIterator]: async function* () {},
+  };
+  return rl;
+};
+export const clearLine = (): boolean => true;
+export const clearScreenDown = (): boolean => true;
+export const cursorTo = (): boolean => true;
+export const moveCursor = (): boolean => true;
+export const readline = {
+  createInterface,
+  clearLine,
+  clearScreenDown,
+  cursorTo,
+  moveCursor,
+  promises: { createInterface },
+};
+
+// --- zlib ---
+export const inflateRawSync = (buf: Uint8Array | string): Uint8Array =>
+  typeof buf === "string" ? new TextEncoder().encode(buf) : buf;
+export const deflateRawSync = (buf: Uint8Array | string): Uint8Array =>
+  typeof buf === "string" ? new TextEncoder().encode(buf) : buf;
+export const gzipSync = (buf: Uint8Array | string): Uint8Array =>
+  typeof buf === "string" ? new TextEncoder().encode(buf) : buf;
+export const gunzipSync = (buf: Uint8Array | string): Uint8Array =>
+  typeof buf === "string" ? new TextEncoder().encode(buf) : buf;
+export const inflateSync = inflateRawSync;
+export const deflateSync = deflateRawSync;
+export const zlib = { inflateRawSync, deflateRawSync, gzipSync, gunzipSync, inflateSync, deflateSync };
+
+// --- assert ---
+export const ok = (val: unknown, msg?: string): void => {
+  if (!val) throw new Error(msg || "Assertion failed");
+};
+export const strictEqual = (): void => {};
+export const deepStrictEqual = (): void => {};
+export const assert = Object.assign(ok, { ok, strictEqual, deepStrictEqual });
+
+// --- vm ---
+export const runInNewContext = (): unknown => undefined;
+export const runInThisContext = (): unknown => undefined;
+export const createContext = (ctx: unknown = {}): unknown => ctx;
+export const vm = { runInNewContext, runInThisContext, createContext };
+
+// --- net ---
+export const createConnection = (): any => ({ on: () => {}, write: () => {}, end: () => {}, destroy: () => {} });
+export const connect = createConnection;
+export const net = { createConnection, connect };
+
+// --- events ---
+export class EventEmitter {
+  private _events: Record<string, ((...args: unknown[]) => void)[]> = {};
+  on(event: string, listener: (...args: unknown[]) => void) {
+    (this._events[event] = this._events[event] || []).push(listener);
+    return this;
+  }
+  once(event: string, listener: (...args: unknown[]) => void) {
+    const g = (...args: unknown[]) => {
+      this.off(event, g);
+      listener.apply(this, args);
+    };
+    return this.on(event, g);
+  }
+  off(event: string, listener: (...args: unknown[]) => void) {
+    const list = this._events[event];
+    if (list) this._events[event] = list.filter((l) => l !== listener);
+    return this;
+  }
+  removeListener(event: string, listener: (...args: unknown[]) => void) {
+    return this.off(event, listener);
+  }
+  emit(event: string, ...args: unknown[]) {
+    const list = this._events[event];
+    if (!list) return false;
+    for (const fn of [...list]) fn.apply(this, args);
+    return true;
+  }
+  removeAllListeners(event?: string) {
+    if (event) Reflect.deleteProperty(this._events, event);
+    else this._events = {};
+    return this;
+  }
+}
 
 // --- os ---
 export const tmpdir = (): string => "/tmp";
@@ -136,6 +238,11 @@ export const createHash = (): any => {
   };
 };
 export const createHmac = createHash;
+export const sign = (): Uint8Array => new Uint8Array(0);
+export const verify = (): boolean => false;
+export const generateKeyPairSync = (): any => ({ publicKey: "", privateKey: "" });
+export const createPrivateKey = (k: unknown): unknown => k;
+export const createPublicKey = (k: unknown): unknown => k;
 
 // --- http ---
 export const createServer = (): any => ({ listen: () => {}, close: () => {} });
@@ -146,10 +253,13 @@ export const Agent = class {};
 // --- module ---
 export const createRequire = (): any => Object.assign(() => ({}), { resolve: (id: string) => id });
 export const builtinModules: string[] = [];
+export const isBuiltin = (): boolean => false;
+export const module = { builtinModules, isBuiltin, createRequire };
 
 // --- worker_threads ---
 export const isMainThread = true;
 export const parentPort = null;
+export const workerData = undefined;
 export class Worker {
   postMessage() {}
   on() {}
@@ -202,8 +312,35 @@ const defaultExport = {
   // child_process
   execSync,
   execFileSync,
+  spawnSync,
   spawn,
   fork,
+  // readline & zlib & assert & vm & net & events
+  createInterface,
+  clearLine,
+  clearScreenDown,
+  cursorTo,
+  moveCursor,
+  readline,
+  inflateRawSync,
+  deflateRawSync,
+  gzipSync,
+  gunzipSync,
+  inflateSync,
+  deflateSync,
+  zlib,
+  ok,
+  strictEqual,
+  deepStrictEqual,
+  assert,
+  runInNewContext,
+  runInThisContext,
+  createContext,
+  vm,
+  createConnection,
+  connect,
+  net,
+  EventEmitter,
   // os
   tmpdir,
   platform,
@@ -218,6 +355,11 @@ const defaultExport = {
   randomBytes,
   createHash,
   createHmac,
+  sign,
+  verify,
+  generateKeyPairSync,
+  createPrivateKey,
+  createPublicKey,
   // http
   createServer,
   request,
@@ -226,9 +368,12 @@ const defaultExport = {
   // module
   createRequire,
   builtinModules,
+  isBuiltin,
+  module,
   // worker_threads
   isMainThread,
   parentPort,
+  workerData,
   Worker,
   // tty
   isatty,

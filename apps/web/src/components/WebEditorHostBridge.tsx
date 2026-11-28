@@ -20,7 +20,7 @@ import { createAnsatzShortLink, getSimulationJobResult } from "../api";
 import { useCapabilities } from "../CapabilitiesContext";
 import { useFeatureFlags } from "../FeatureFlagContext";
 import { useModelingPreferences } from "../ModelingPreferencesContext";
-import { HERO_EXAMPLES } from "../pages/ansatz-editor/constants";
+import { HERO_EXAMPLES } from "../pages/modelscript-editor/constants";
 import { useTheme } from "../theme";
 import { useToast } from "./ToastContext";
 

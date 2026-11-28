@@ -114,10 +114,10 @@ const maturity = computed(() => {
           target="_blank"
           rel="noopener noreferrer"
           class="lang-action-btn lang-action-primary"
-          title="Open in interactive WebAssembly Ansatz editor"
+          title="Open in interactive WebAssembly ModelScript Editor"
         >
           <MsIcon name="play" :size="13" />
-          <span>Ansatz</span>
+          <span>ModelScript Editor</span>
         </a>
       </div>
     </div>

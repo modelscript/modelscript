@@ -1057,6 +1057,50 @@
     "subcommands": []
   },
   {
+    "name": "btx",
+    "specs": [
+      "btx <action> [target]"
+    ],
+    "aliases": [],
+    "describe": "Inspect hierarchical multi-quant BTX dependency graphs, lazy derivations, or check runnability",
+    "positionals": [
+      {
+        "name": "action",
+        "aliases": [],
+        "type": "string",
+        "description": "Action to perform (inspect | check-runnable | seeds | quants)",
+        "choices": [
+          "inspect",
+          "check-runnable",
+          "seeds",
+          "quants"
+        ]
+      },
+      {
+        "name": "target",
+        "aliases": [],
+        "type": "string",
+        "description": "Path to modelscript.yaml or resolved BTX graph JSON file"
+      }
+    ],
+    "options": [
+      {
+        "name": "quant",
+        "aliases": [],
+        "type": "string",
+        "description": "Override target quantization profile for inspection"
+      },
+      {
+        "name": "json",
+        "aliases": [],
+        "type": "boolean",
+        "description": "Emit machine-readable JSON output",
+        "default": false
+      }
+    ],
+    "subcommands": []
+  },
+  {
     "name": "build",
     "specs": [
       "build [entry]"

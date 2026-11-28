@@ -372,10 +372,10 @@ export const SysmlPanel: React.FC<LanguagePanelProps> = ({
             {host.exportFile && scanned.requirements.length > 0 && (
               <PanelButton onClick={handleExportCsv}>Export CSV</PanelButton>
             )}
-            {mode === "artifact" && host.openInAnsatzEditor && code && (
+            {mode === "artifact" && host.openInModelScriptEditor && code && (
               <PanelButton
                 variant="primary"
-                onClick={() => host.openInAnsatzEditor?.(code, dialect || "sysml2", title)}
+                onClick={() => host.openInModelScriptEditor?.(code, dialect || "sysml2", title)}
               >
                 Open in Editor
               </PanelButton>

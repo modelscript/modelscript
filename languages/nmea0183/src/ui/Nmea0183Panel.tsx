@@ -129,12 +129,12 @@ export const Nmea0183Panel: React.FC<LanguagePanelProps> = ({
                 </PanelButton>
               </>
             )}
-            {mode === "artifact" && host.openInAnsatzEditor && code && (
+            {mode === "artifact" && host.openInModelScriptEditor && code && (
               <PanelButton
                 variant="primary"
-                onClick={() => host.openInAnsatzEditor?.(code, dialect || "nmea0183", title)}
+                onClick={() => host.openInModelScriptEditor?.(code, dialect || "nmea0183", title)}
               >
-                Open in Ansatz Editor
+                Open in ModelScript Editor
               </PanelButton>
             )}
           </>

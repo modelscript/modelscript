@@ -3,25 +3,6 @@ layout: home
 markdownStyles: false
 title: ModelScript — The Open Computable Digital Thread for Engineering
 titleTemplate: false
-
-hero:
-  name: "ModelScript"
-  text: "One web-native compiler for every engineering model"
-  tagline: "Build a computable digital thread across 169 engineering formats. Link requirements, architecture, multi-physics models and 3D CAD — with simulation, formal verification, optimization and AI-agent tooling (MCP) built in."
-  actions:
-    - theme: brand
-      text: Get Started
-      link: /guide/getting-started
-    - theme: alt
-      text: Ansatz Editor
-      link: https://ansatz.social/editor
-      target: _blank
-      rel: noopener noreferrer
-    - theme: alt
-      text: Ansatz Studio
-      link: https://ansatz.social/studio
-      target: _blank
-      rel: noopener noreferrer
 ---
 
 <script setup lang="ts">
@@ -29,9 +10,12 @@ import {
   isHomeAiAgentEnabled,
   isHomePolyglotSandboxEnabled,
   isHomeSemanticCoordinatorEnabled,
+  isHomeTurbineShowcaseEnabled,
   isHomeWorkflowPairsEnabled,
 } from "./.vitepress/theme/data/feature-flags";
 </script>
+
+<HomeHero />
 
 <HomePolyglotSandbox v-if="isHomePolyglotSandboxEnabled" hero />
 
@@ -49,7 +33,7 @@ import {
 
 <HomeSemanticCoordinator v-if="isHomeSemanticCoordinatorEnabled" />
 
-<HomeTurbineShowcase />
+<HomeTurbineShowcase v-if="isHomeTurbineShowcaseEnabled" />
 
 <HomeThread />
 

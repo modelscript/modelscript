@@ -310,6 +310,12 @@ describe("@modelscript/docs TurbineHero Live WASM LSP Studio", () => {
         return;
       }
 
+      const htmlText = fs.readFileSync(indexHtml, "utf-8");
+      if (!htmlText.includes("turbine-showcase")) {
+        t.skip("VitePress dist was built without FEATURE_FLAG_HOME_TURBINE_SHOWCASE=true");
+        return;
+      }
+
       let chromium: (typeof import("playwright"))["chromium"];
       try {
         ({ chromium } = await import("playwright"));

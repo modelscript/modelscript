@@ -730,7 +730,7 @@ export const classLintQueries: ModelicaQueryHooks = {
         walkEqSections(clsCst);
       }
       for (const ch of db.childrenOf(clsId)) {
-        if (ch.kind === "Connect") {
+        if (ch.kind === "ConnectEquation") {
           const cmeta = getSymbolMeta(ch);
           for (const side of [cmeta?.["lhs"], cmeta?.["rhs"]]) {
             if (typeof side === "string") referencedPaths.add(side.replace(/\[[^\]]*\]/g, "").trim());

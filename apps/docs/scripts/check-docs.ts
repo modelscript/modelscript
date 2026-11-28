@@ -18,6 +18,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { INDUSTRIES, INDUSTRY_BY_SLUG } from "../docs/.vitepress/theme/data/industries.js";
 import { LANGUAGE_BY_SLUG, LANGUAGES } from "../docs/.vitepress/theme/data/languages.js";
+import { expandMetricTokens, METRIC_TOKEN_RE, METRIC_TOKENS, METRICS } from "../docs/.vitepress/theme/data/metrics.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const docsRoot = path.resolve(here, "../docs");
@@ -324,7 +325,26 @@ const countClaim =
 // "26 Beta & 66 Alpha" / "26 beta, 66 alpha"
 const tierClaim = /\b(\d{1,3})\s+(Beta|Alpha|Pre-Alpha)\b/gi;
 
-function checkLanguageCounts(rel: string, line: number, text: string): void {
+function checkMetricTokens(rel: string, line: number, text: string): void {
+  METRIC_TOKEN_RE.lastIndex = 0;
+  for (const m of text.matchAll(METRIC_TOKEN_RE)) {
+    const key = m[1] ?? "";
+    if (!(key in METRIC_TOKENS)) {
+      problems.push({
+        file: rel,
+        line,
+        message: `unknown metric token '{{metrics.${key}}}'`,
+      });
+    }
+  }
+}
+
+const lintRuleClaim = /\b(\d{1,3}(?:,\d{3})+|\d{4})\+?\s+(?:static\s+)?(?:lint|diagnostic|syntax[^.\n]*?)\s+rules\b/gi;
+const cliCommandClaim = /\b(\d{2,3})\s+(?:registered\s+)?(?:engineering\s+)?commands\b/gi;
+
+function checkLanguageCounts(rel: string, line: number, rawText: string, checkExpandedStale = false): void {
+  checkMetricTokens(rel, line, rawText);
+  const text = expandMetricTokens(rawText);
   for (const m of text.matchAll(countClaim)) {
     const n = Number(m[1]);
     // Only numbers close to the real total are language-count claims; other
@@ -347,17 +367,41 @@ function checkLanguageCounts(rel: string, line: number, text: string): void {
       });
     }
   }
+  if (checkExpandedStale) {
+    for (const m of text.matchAll(lintRuleClaim)) {
+      const n = Number((m[1] ?? "").replace(/,/g, ""));
+      if (n !== METRICS.lintRules && n !== METRICS.lintRulesCatalogTotal && n >= 1000) {
+        problems.push({
+          file: rel,
+          line,
+          message: `lint rule count '${m[0]}' is stale; the catalogue has ${METRICS.lintRulesFormatted} rules`,
+        });
+      }
+    }
+    for (const m of text.matchAll(cliCommandClaim)) {
+      const n = Number(m[1]);
+      if (n !== METRICS.cliCommands && n >= 100 && n <= 300) {
+        problems.push({
+          file: rel,
+          line,
+          message: `CLI command count '${m[0]}' is stale; cli.generated.json has ${METRICS.cliCommands} commands`,
+        });
+      }
+    }
+  }
 }
 
 // The linter-rules page counts languages that ship a lint catalogue (a subset
 // of all languages), so its figure is intentionally different.
 const languageCountExempt = new Set(["reference/linter-rules.md"]);
-for (const file of [...walk(docsRoot), ...themeFiles]) {
+const mdFiles = new Set(walk(docsRoot));
+for (const file of [...mdFiles, ...themeFiles]) {
   const rel = path.relative(docsRoot, file);
   if (languageCountExempt.has(rel)) continue;
+  const isMd = mdFiles.has(file);
   fs.readFileSync(file, "utf8")
     .split("\n")
-    .forEach((text, i) => checkLanguageCounts(rel, i + 1, text));
+    .forEach((text, i) => checkLanguageCounts(rel, i + 1, text, isMd));
 }
 
 // ── Language benchmark coverage ─────────────────────────────────────────
@@ -404,7 +448,8 @@ if (mcpTools) {
   const mcpDocPath = path.join(docsRoot, "reference/mcp-and-ide.md");
   if (fs.existsSync(mcpDocPath)) {
     const mcpLines = fs.readFileSync(mcpDocPath, "utf8").split("\n");
-    mcpLines.forEach((text, i) => {
+    mcpLines.forEach((rawText, i) => {
+      const text = expandMetricTokens(rawText);
       for (const m of text.matchAll(/\b(\d{2,3})\s+(?:Model Context Protocol|specialized)?\s*tools\b/gi)) {
         const claimed = Number(m[1]);
         if (claimed >= 80 && claimed <= 200 && claimed !== mcpTools.toolCount) {
@@ -427,9 +472,159 @@ const exampleBySlug = new Map(
       svgDark?: string;
       svgLight?: string;
       permalinkToken?: string;
+      highlightedLines?: string[];
     }[]
   ).map((e) => [e.slug, e]),
 );
+
+// ── Live Examples Quality & Coverage Audit ─────────────────────────────
+const examplesRel = ".vitepress/theme/data/language-examples.generated.json";
+function hexLum(hex: string): number | null {
+  let h = hex.replace(/^#/, "");
+  if (h.length === 3) h = `${h[0]}${h[0]}${h[1]}${h[1]}${h[2]}${h[2]}`;
+  if (h.length !== 6) return null;
+  const r = parseInt(h.slice(0, 2), 16) / 255;
+  const g = parseInt(h.slice(2, 4), 16) / 255;
+  const b = parseInt(h.slice(4, 6), 16) / 255;
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+for (const lang of LANGUAGES) {
+  const ex = exampleBySlug.get(lang.slug);
+  if (!ex) {
+    problems.push({ file: examplesRel, line: 1, message: `missing live example for language '${lang.slug}'` });
+    continue;
+  }
+  const sd = ex.svgDark ?? "";
+  const sl = ex.svgLight ?? "";
+  const hl = (ex.highlightedLines ?? []).join("\n");
+
+  if (!sd.includes("<svg") || !sl.includes("<svg")) {
+    problems.push({ file: examplesRel, line: 1, message: `${lang.slug}: invalid svgDark or svgLight` });
+  }
+  if (/\b(NaN|undefined)\b/.test(sd) || /\b(NaN|undefined)\b/.test(sl)) {
+    problems.push({ file: examplesRel, line: 1, message: `${lang.slug}: SVG contains NaN or undefined` });
+  }
+  if (/^\s*<\?xml/i.test(sd) || /^\s*<\?xml/i.test(sl)) {
+    problems.push({ file: examplesRel, line: 1, message: `${lang.slug}: SVG contains leading <?xml prolog` });
+  }
+  const bodyOnly = sd.replace(/<defs\b[^>]*>[\s\S]*?<\/defs>/gi, "");
+  const shapesCount = (bodyOnly.match(/<(rect|circle|path|line|polygon|polyline|ellipse)\b/gi) ?? []).length;
+  if (shapesCount < 4) {
+    problems.push({
+      file: examplesRel,
+      line: 1,
+      message: `${lang.slug}: SVG has only ${shapesCount} geometric shapes (expected >= 4)`,
+    });
+  }
+
+  for (const dm of sd.matchAll(/<defs\b[^>]*>([\s\S]*?)<\/defs>/gi)) {
+    for (const idm of dm[1]!.matchAll(/\bid="([^"]+)"/g)) {
+      if (!idm[1]!.startsWith(`${lang.slug}-d-`)) {
+        problems.push({
+          file: examplesRel,
+          line: 1,
+          message: `${lang.slug}: unnamespaced <defs> id '${idm[1]}' in svgDark`,
+        });
+      }
+    }
+  }
+  for (const dm of sl.matchAll(/<defs\b[^>]*>([\s\S]*?)<\/defs>/gi)) {
+    for (const idm of dm[1]!.matchAll(/\bid="([^"]+)"/g)) {
+      if (!idm[1]!.startsWith(`${lang.slug}-l-`)) {
+        problems.push({
+          file: examplesRel,
+          line: 1,
+          message: `${lang.slug}: unnamespaced <defs> id '${idm[1]}' in svgLight`,
+        });
+      }
+    }
+  }
+
+  // Dark mode: disallow large light-filled node rects paired with light text
+  const hasLightTextInDark = /<text[^>]*fill="#(f8fafc|f1f5f9|e2e8f0|ffffff|fff)"/i.test(sd);
+  if (hasLightTextInDark) {
+    for (const rm of sd.matchAll(/<rect[^>]*width="([^"]+)"[^>]*fill="(#[0-9a-fA-F]{3,6})"/gi)) {
+      const w = parseFloat(rm[1]!);
+      const lum = hexLum(rm[2]!);
+      if (w > 30 && lum !== null && lum > 0.75) {
+        problems.push({
+          file: examplesRel,
+          line: 1,
+          message: `${lang.slug}: svgDark contains bright rect '${rm[2]}' alongside light text`,
+        });
+        break;
+      }
+    }
+  }
+
+  // Light mode: disallow dark backgrounds
+  const bgStyleMatch = /style="[^"]*background(?:-color)?:\s*(#[0-9a-fA-F]{3,6})/i.exec(sl);
+  if (bgStyleMatch?.[1]) {
+    const lum = hexLum(bgStyleMatch[1]);
+    if (lum !== null && lum < 0.2) {
+      problems.push({
+        file: examplesRel,
+        line: 1,
+        message: `${lang.slug}: svgLight retains dark background '${bgStyleMatch[1]}'`,
+      });
+    }
+  }
+  for (const rm of sl.matchAll(/<rect[^>]*width="([^"]+)"[^>]*fill="(#[0-9a-fA-F]{3,6})"/gi)) {
+    const w = parseFloat(rm[1]!);
+    const lum = hexLum(rm[2]!);
+    if (w > 200 && lum !== null && lum < 0.15) {
+      problems.push({
+        file: examplesRel,
+        line: 1,
+        message: `${lang.slug}: svgLight contains dark full-width rect '${rm[2]}'`,
+      });
+      break;
+    }
+  }
+
+  // Shiki dual-theme check
+  if (hl.includes("--shiki-dark") && !hl.includes("--shiki-light")) {
+    problems.push({
+      file: examplesRel,
+      line: 1,
+      message: `${lang.slug}: highlightedLines missing --shiki-light tokens`,
+    });
+  }
+
+  // Polyglot node overlap check
+  const nodeBoxes: { x: number; y: number; w: number; h: number }[] = [];
+  for (const gm of sd.matchAll(
+    /<g[^>]*transform="translate\(([^,]+),\s*([^)]+)\)"[^>]*>\s*<rect[^>]*width="([^"]+)"[^>]*height="([^"]+)"/g,
+  )) {
+    nodeBoxes.push({
+      x: parseFloat(gm[1]!),
+      y: parseFloat(gm[2]!),
+      w: parseFloat(gm[3]!),
+      h: parseFloat(gm[4]!),
+    });
+  }
+  let hasOverlap = false;
+  for (let i = 0; i < nodeBoxes.length && !hasOverlap; i++) {
+    for (let j = i + 1; j < nodeBoxes.length; j++) {
+      const a = nodeBoxes[i]!;
+      const b = nodeBoxes[j]!;
+      const ox = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x);
+      const oy = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y);
+      if (ox > 10 && oy > 10) {
+        hasOverlap = true;
+        break;
+      }
+    }
+  }
+  if (hasOverlap) {
+    problems.push({
+      file: examplesRel,
+      line: 1,
+      message: `${lang.slug}: svgDark contains overlapping node boxes`,
+    });
+  }
+}
 const benchCatalogIds = new Set(Object.keys(benchData?.catalogById ?? {}));
 
 function docsRouteExists(route: string): boolean {

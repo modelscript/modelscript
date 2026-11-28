@@ -446,6 +446,7 @@ export interface LegacySourceLike {
   phaseDeg?: number | undefined;
   phaseAngleDeg?: number | undefined;
   phaseRad?: number | undefined;
+  dc?: boolean | undefined;
 }
 
 export interface LegacyNetlistExtensions {
@@ -669,7 +670,22 @@ export interface SourceInfo {
   freqRad: number;
   phaseRad: number;
   gSrc: number;
+  rSrc?: number | undefined;
+  lSrc?: number | undefined;
+  isDc?: boolean | undefined;
+  iHistA?: number | undefined;
+  iHistB?: number | undefined;
+  iHistC?: number | undefined;
+  prevEA?: number | undefined;
+  prevEB?: number | undefined;
+  prevEC?: number | undefined;
+  prevIA?: number | undefined;
+  prevIB?: number | undefined;
+  prevIC?: number | undefined;
+  lastStep?: number | undefined;
 }
+
+export type BusSourceState = SourceInfo;
 
 export interface CachedTopologyLu {
   dense?: { lu: Float64Array; piv: Int32Array } | undefined;

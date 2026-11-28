@@ -49,6 +49,20 @@ function getChildNum(elem: XmlElement, childName: string, defaultValue = 0): num
   return isNaN(num) ? defaultValue : num;
 }
 
+function getChildUnit(elem: XmlElement | undefined, childName: string): string | undefined {
+  if (!elem) return undefined;
+  const c = findChild(elem, childName);
+  const unit = c ? getAttr(c, "unit")?.trim().toLowerCase() : undefined;
+  return unit || undefined;
+}
+
+function getLocationUnit(elem: XmlElement | undefined): string | undefined {
+  if (!elem) return undefined;
+  const locElem = elem.name.toLowerCase() === "location" ? elem : findChild(elem, "location");
+  const unit = locElem ? getAttr(locElem, "unit")?.trim().toLowerCase() : undefined;
+  return unit || undefined;
+}
+
 function parseLocation(elem?: XmlElement): JsbsimLocation {
   if (!elem) return { x: 0, y: 0, z: 0 };
   const locElem = elem.name.toLowerCase() === "location" ? elem : findChild(elem, "location");
@@ -127,6 +141,9 @@ export function parseJsbsim(
 
   // Metrics
   const metricsElem = findChild(root, "metrics");
+  const metricsLengthUnit = getChildUnit(metricsElem, "wingspan") ?? getChildUnit(metricsElem, "chord");
+  const metricsAreaUnit = getChildUnit(metricsElem, "wingarea");
+  const metricsLocationUnit = getLocationUnit(metricsElem);
   const metrics: JsbsimMetrics = {
     wingArea: metricsElem ? getChildNum(metricsElem, "wingarea", 174.0) : 174.0,
     wingspan: metricsElem ? getChildNum(metricsElem, "wingspan", 36.0) : 36.0,
@@ -136,11 +153,18 @@ export function parseJsbsim(
     vtailArea: metricsElem ? getChildNum(metricsElem, "vtailarea", 16.0) : undefined,
     vtailArm: metricsElem ? getChildNum(metricsElem, "vtailarm", 15.0) : undefined,
     aeroCenter: parseLocation(metricsElem),
+    ...(metricsLengthUnit ? { lengthUnit: metricsLengthUnit } : {}),
+    ...(metricsAreaUnit ? { areaUnit: metricsAreaUnit } : {}),
+    ...(metricsLocationUnit ? { locationUnit: metricsLocationUnit } : {}),
     range: metricsElem ? computeRange(source, metricsElem) : undefined,
   };
 
   // Mass Balance & Inertia
   const massElem = findChild(root, "mass_balance");
+  const massWeightUnit = getChildUnit(massElem, "emptywt");
+  const massInertiaUnit =
+    getChildUnit(massElem, "ixx") ?? getChildUnit(massElem, "iyy") ?? getChildUnit(massElem, "izz");
+  const massLocationUnit = getLocationUnit(massElem);
   const massBalance: JsbsimInertia = {
     emptyWeight: massElem ? getChildNum(massElem, "emptywt", 1500.0) : 1500.0,
     cgLocation: parseLocation(massElem),
@@ -148,6 +172,9 @@ export function parseJsbsim(
     iyy: massElem ? getChildNum(massElem, "iyy", 1500.0) : 1500.0,
     izz: massElem ? getChildNum(massElem, "izz", 2000.0) : 2000.0,
     ixz: massElem ? getChildNum(massElem, "ixz", 0.0) : 0.0,
+    ...(massWeightUnit ? { weightUnit: massWeightUnit } : {}),
+    ...(massInertiaUnit ? { inertiaUnit: massInertiaUnit } : {}),
+    ...(massLocationUnit ? { locationUnit: massLocationUnit } : {}),
     range: massElem ? computeRange(source, massElem) : undefined,
   };
 

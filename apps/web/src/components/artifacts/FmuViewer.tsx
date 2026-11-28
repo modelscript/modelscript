@@ -540,7 +540,7 @@ const FmuViewer: React.FC<FmuViewerProps> = ({ viewConfig, isFullScreen = false 
     (typeof viewConfig.description === "string" ? viewConfig.description : undefined) ||
     (!isModelDescriptionXml && rawModelDescription ? rawModelDescription : undefined);
 
-  const handleOpenInAnsatzEditor = () => {
+  const handleOpenInModelScriptEditor = () => {
     const safeIdent = modelName.replace(/[^A-Za-z0-9_]/g, "_") || "FmuModel";
     const seenSafeNames = new Set<string>();
     const normalizedVars = allVariables
@@ -622,7 +622,7 @@ const FmuViewer: React.FC<FmuViewerProps> = ({ viewConfig, isFullScreen = false 
             <Button
               size="small"
               variant="primary"
-              onClick={handleOpenInAnsatzEditor}
+              onClick={handleOpenInModelScriptEditor}
               title="Open FMU interface wrapper in Ansatz"
             >
               <DraftingTriangleIcon size={14} />

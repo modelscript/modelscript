@@ -32,6 +32,7 @@ import { almRouter } from "./routes/alm.js";
 import { artifactViewerRouter } from "./routes/artifact-viewer.js";
 import { authRouter } from "./routes/auth.js";
 import { billingRouter } from "./routes/billing.js";
+import { btxRouter } from "./routes/btx.js";
 import { caeRouter } from "./routes/cae.js";
 import { canvasRouter } from "./routes/canvas.js";
 import { cloudRouter } from "./routes/cloud.js";
@@ -857,12 +858,16 @@ export function createApp(options?: AppOptions | LibraryStorage): express.Expres
   app.use("/api/v1/spaces", rfqRouter());
   app.use("/api/v1/supply-chain", supplyChainRouter());
   app.use("/api/v1/provisioning", provisioningRouter());
+  const mlArenaFeatureGuard = requireFeatureFlag(() => featureFlagService, "ml_arena");
+  const ansatzAiFeatureGuard = requireFeatureFlag(() => featureFlagService, "ansatz_ai");
+
   app.use("/api/v1/social", socialRouter(database, federationWorker, featureFlagService));
-  app.use("/api/v1/rlhf", rlhfArenaRouter(database));
-  app.use("/api/v1/memory", memoryRouter(database, libraryStorage.dataDir));
-  app.use("/api/v1/recipes", recipeDebugRouter(database, libraryStorage.dataDir));
-  app.use("/api/v1/models", modelsRouter(database, libraryStorage.dataDir));
-  app.use("/api/v1/runs", runsRouter(database));
+  app.use("/api/v1/rlhf", optionalAuth, mlArenaFeatureGuard, rlhfArenaRouter(database));
+  app.use("/api/v1/memory", optionalAuth, mlArenaFeatureGuard, memoryRouter(database, libraryStorage.dataDir));
+  app.use("/api/v1/recipes", optionalAuth, mlArenaFeatureGuard, recipeDebugRouter(database, libraryStorage.dataDir));
+  app.use("/api/v1/models", optionalAuth, mlArenaFeatureGuard, modelsRouter(database, libraryStorage.dataDir));
+  app.use("/api/v1/runs", optionalAuth, mlArenaFeatureGuard, runsRouter(database));
+  app.use("/api/v1/btx", optionalAuth, mlArenaFeatureGuard, btxRouter(database));
   const mountedReferencesRouter = referencesRouter(database);
   app.use("/api/v1/references", mountedReferencesRouter);
   app.use("/api/v1", pushRouter(database));
@@ -881,6 +886,7 @@ export function createApp(options?: AppOptions | LibraryStorage): express.Expres
   app.use("/api/v1/libraries", publishRouter(libraryStorage, jobQueue, database, federationWorker));
   app.use("/api/v1", optionalAuth, simulateRouter(libraryStorage, jobQueue, database));
   app.use("/api/v1", optionalAuth, physicsRouter(jobQueue, database));
+  app.use("/api/v1/ai", optionalAuth, ansatzAiFeatureGuard);
   app.use("/api/v1", optionalAuth, aiRouter(database, libraryStorage.dataDir));
 
   const mountedScriptsRouter = scriptsRouter(database);

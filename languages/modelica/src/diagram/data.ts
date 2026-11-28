@@ -9,6 +9,7 @@ import {
   computeIconPlacement,
   computePortPlacement,
   computeTransform,
+  computeUprightTextCounterRotation,
   computeWidth,
   convertColor,
   convertPoint,
@@ -1158,6 +1159,68 @@ export async function buildDiagramData(
         needsMarkupMutation,
         Math.min(absScaleX, absScaleY),
       );
+      const compClsKind = componentClassInstance?.classKind ?? compClassEntry?.metadata?.classKind;
+      const compIsConnector =
+        compClsKind === ModelicaClassKind.CONNECTOR || compClsKind === ModelicaClassKind.EXPANDABLE_CONNECTOR;
+      if (!isIconMode && !compIsConnector && !hasGraphicElements(componentMarkup)) {
+        const typeLabel =
+          componentClassInstance?.compositeName ||
+          compDecl?.metadata?.typeSpecifier ||
+          component.typeName ||
+          componentClassInstance?.name ||
+          "Model";
+        const labelFont = Math.max(7, Math.min(11, absHeight * 0.24));
+        componentMarkup = {
+          tagName: "g",
+          children: [
+            {
+              tagName: "rect",
+              attrs: {
+                x: 0,
+                y: 0,
+                width: absWidth,
+                height: absHeight,
+                fill: "#f1f5f9",
+                stroke: "#64748b",
+                strokeWidth: 1.5,
+                rx: 4,
+                ry: 4,
+              },
+            },
+            {
+              tagName: "text",
+              attrs: {
+                x: absWidth / 2,
+                y: absHeight / 2 + (absHeight >= 32 ? -2 : 3),
+                "text-anchor": "middle",
+                fill: "#0f172a",
+                "font-size": labelFont,
+                "font-family": "sans-serif",
+                "font-weight": "600",
+                stroke: "none",
+              },
+              textContent: component.name ?? "",
+            },
+            ...(absHeight >= 32
+              ? [
+                  {
+                    tagName: "text",
+                    attrs: {
+                      x: absWidth / 2,
+                      y: absHeight / 2 + labelFont + 2,
+                      "text-anchor": "middle",
+                      fill: "#64748b",
+                      "font-size": Math.max(6, labelFont - 2),
+                      "font-family": "sans-serif",
+                      stroke: "none",
+                    },
+                    textContent: typeLabel,
+                  },
+                ]
+              : []),
+          ],
+        };
+      }
     }
 
     if (flipX || flipY) {
@@ -1175,8 +1238,8 @@ export async function buildDiagramData(
 
     if (componentTransform.rotate !== 0) {
       // unflipText() precedes unrotateText() on <text>, so outer S * inner S = I before R(rot) runs;
-      // pass componentTransform.rotate unnegated so R(theta) * R(-theta) = I even when flipped.
-      unrotateText(componentMarkup, componentTransform.rotate);
+      // keep text following the component orientation while flipping 180 deg when upside-down or top-to-bottom.
+      unrotateText(componentMarkup, componentTransform.rotate, flipX !== flipY);
     }
 
     // Multi-instance array cascading stacked icons (e.g. Resistor R[5])
@@ -3617,23 +3680,34 @@ function unflipText(node: X6Markup, sx: number, sy: number): void {
   }
 }
 
-function unrotateText(node: X6Markup, rotateAngle: number): void {
-  if (!node?.children || rotateAngle === 0) return;
+function unrotateText(node: X6Markup, rotateAngle: number, hasOddFlip = false, inheritedItemRot = 0): void {
+  if (!node?.children) return;
   for (const child of node.children) {
+    let nextItemRot = inheritedItemRot;
+    const tf = child.attrs?.["transform"];
+    if (typeof tf === "string" && child.tagName !== "text") {
+      const rotMatch = /rotate\(\s*([-+]?\d*\.?\d+(?:[eE][-+]?\d+)?)/.exec(tf);
+      if (rotMatch) {
+        const parsed = Number(rotMatch[1]);
+        if (Number.isFinite(parsed)) nextItemRot += parsed;
+      }
+    }
     if (child.tagName === "text") {
       if (!child.attrs) child.attrs = {};
-      const textX = Number(child.attrs["x"] ?? 0);
-      const textY = Number(child.attrs["y"] ?? 0);
-      let rot = -rotateAngle % 360;
-      if (rot < 0) rot += 360;
-      const existingTransform = (child.attrs["transform"] as string) || "";
-      const rotTransform = `rotate(${rot} ${textX} ${textY})`;
-      child.attrs["transform"] = existingTransform ? `${existingTransform} ${rotTransform}` : rotTransform;
+      const effectiveItemRot = hasOddFlip ? -nextItemRot : nextItemRot;
+      const counterRot = computeUprightTextCounterRotation(rotateAngle + effectiveItemRot);
+      if (counterRot !== 0) {
+        const textX = Number(child.attrs["x"] ?? 0);
+        const textY = Number(child.attrs["y"] ?? 0);
+        const existingTransform = (child.attrs["transform"] as string) || "";
+        const rotTransform = `rotate(${counterRot} ${textX} ${textY})`;
+        child.attrs["transform"] = existingTransform ? `${existingTransform} ${rotTransform}` : rotTransform;
+      }
       if (child.attrs["style"] && typeof child.attrs["style"] === "string") {
         child.attrs["style"] = stripTransformStyleDecls(child.attrs["style"], "rotate");
       }
     }
-    unrotateText(child, rotateAngle);
+    unrotateText(child, rotateAngle, hasOddFlip, nextItemRot);
   }
 }
 

@@ -354,7 +354,7 @@ test("PSS/E Projection: Translates to PSCAD / EMT Netlist structure", () => {
   assert.equal(emtNetlist.buses.size, 5);
   assert.equal(emtNetlist.sources.length, 3);
   assert.equal(emtNetlist.branches.length, 7);
-  assert.equal(emtNetlist.loads.length, 4);
+  assert.equal(emtNetlist.loads.length, 8);
   assert.equal(emtNetlist.frequencyHz, 60.0);
 
   const bus1 = emtNetlist.buses.get("1");

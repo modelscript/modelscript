@@ -177,9 +177,9 @@ describe("Declarative Per-Language / Per-View Toolbar Buttons", () => {
     }
   });
 
-  it("verifies AnsatzEditorNavbar, AnsatzViewSubHeader, CommandPalette, Ansatz, ansatz-app, extension-generator, and vite.config.ts are wired", () => {
+  it("verifies ModelScriptEditorNavbar, AnsatzViewSubHeader, CommandPalette, Ansatz, ansatz-app, extension-generator, and vite.config.ts are wired", () => {
     const navbarSrc = fs.readFileSync(
-      path.resolve(import.meta.dirname, "../src/pages/ansatz-editor/components/AnsatzEditorNavbar.tsx"),
+      path.resolve(import.meta.dirname, "../src/pages/modelscript-editor/components/ModelScriptEditorNavbar.tsx"),
       "utf-8",
     );
     const subHeaderSrc = fs.readFileSync(
@@ -191,7 +191,7 @@ describe("Declarative Per-Language / Per-View Toolbar Buttons", () => {
       "utf-8",
     );
     const ansatzSrc = fs.readFileSync(
-      path.resolve(import.meta.dirname, "../../../packages/editor/src/workbench/AnsatzEditor.tsx"),
+      path.resolve(import.meta.dirname, "../../../packages/editor/src/workbench/ModelScriptEditor.tsx"),
       "utf-8",
     );
     const bridgeSrc = fs.readFileSync(
@@ -208,7 +208,10 @@ describe("Declarative Per-Language / Per-View Toolbar Buttons", () => {
       "utf-8",
     );
 
-    assert.ok(navbarSrc.includes("<LanguageToolbarButtons"), "AnsatzEditorNavbar must render LanguageToolbarButtons");
+    assert.ok(
+      navbarSrc.includes("<LanguageToolbarButtons"),
+      "ModelScriptEditorNavbar must render LanguageToolbarButtons",
+    );
     assert.ok(
       subHeaderSrc.includes("<LanguageToolbarButtons"),
       "AnsatzViewSubHeader must render LanguageToolbarButtons",

@@ -38,7 +38,7 @@ import type {
   AnsatzToolResult,
 } from "../util/ansatz-tool-bridge";
 
-import type { ComputeDialPreset } from "./AnsatzTrainingStudioPanel";
+import type { ComputeDialPreset } from "./ModelScriptTrainingStudioPanel";
 
 export interface AnsatzAiPanelProps {
   isOpen: boolean;

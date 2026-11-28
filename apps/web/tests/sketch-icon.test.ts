@@ -165,12 +165,12 @@ describe("Ansatz Sketch Blueprint Icon & Routing Architecture", () => {
     const appSrc = fs.readFileSync(appPath, "utf-8");
 
     assert.ok(
-      appSrc.includes('<Route path="/editor" element={<AnsatzEditorPage />} />'),
-      "App.tsx must route /editor to AnsatzEditorPage",
+      appSrc.includes('<Route path="/editor" element={<ModelScriptEditorPage />} />'),
+      "App.tsx must route /editor to ModelScriptEditorPage",
     );
     assert.ok(
-      appSrc.includes('<Route path="/embed/editor" element={<EmbedAnsatzEditorPage />} />'),
-      "App.tsx must route /embed/editor to EmbedAnsatzEditorPage",
+      appSrc.includes('<Route path="/embed/editor" element={<EmbedModelScriptEditorPage />} />'),
+      "App.tsx must route /embed/editor to EmbedModelScriptEditorPage",
     );
     assert.ok(
       appSrc.includes('<Route path="/ansatz" element={<PreserveParamsNavigate to="/editor" />} />'),

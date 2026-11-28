@@ -751,7 +751,8 @@ export function planDiagramActionsOnSession(
           unresolved.push(a.item.name);
           break;
         }
-        const nextOrient = orientCode(a.item.rotation ?? 0);
+        const lc = legacyCmps.find((c) => c.id === hit.i.id);
+        const nextOrient = orientCode(a.item.rotation ?? 0, undefined, undefined, Boolean(lc?.mirror));
         ops.push({
           type: "moveComponent",
           id: hit.i.id,
@@ -759,9 +760,8 @@ export function planDiagramActionsOnSession(
           y: hit.i.y,
           orient: nextOrient,
         });
-        const lc = legacyCmps.find((c) => c.id === hit.i.id);
         if (lc) {
-          const newDeg = nextOrient * 90;
+          const newDeg = nextOrient >= 0 && nextOrient <= 7 ? (nextOrient % 4) * 90 : nextOrient;
           const oldPortPos = new Map<string, Pt>();
           const newPortPos = new Map<string, Pt>();
           for (const p of lc.ports) {

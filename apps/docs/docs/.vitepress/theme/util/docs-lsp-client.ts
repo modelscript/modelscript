@@ -198,9 +198,10 @@ export async function ensureDocsLspReady(initialLanguageId = "modelica"): Promis
         },
         initializationOptions: {
           extensionUri: `${origin}${lspRoot}`,
-          registryUrl: origin,
+          registryUrl: "",
           useLocalMsl: false,
           lazyLoadParsers: true,
+          disableRemoteLookups: true,
           initialLanguageId,
           projectDependencies: [],
         },
@@ -253,7 +254,11 @@ export async function closeDocsLspBuffer(uri: string): Promise<void> {
 
 export async function verifyAllDocsLsp(uri?: string): Promise<any> {
   await ensureDocsLspReady();
-  return sendRequest("modelscript/verifyAll", { uri, all: true }, { timeoutMs: 25_000, channel: "verifyAll" });
+  return sendRequest(
+    "modelscript/verifyAll",
+    { uri, options: { b2b: false } },
+    { timeoutMs: 25_000, channel: "verifyAll" },
+  );
 }
 
 export async function getCodeActionsDocsLsp(
@@ -348,6 +353,65 @@ export async function getDiagramDataDocsLsp(
     { uri, documentText },
     { timeoutMs: 12_000, channel: `diagramData:${uri}` },
   );
+}
+
+export interface DiagramApplyEditsResult {
+  edits?: any[];
+  renderHint?: "none" | "partial" | "full";
+}
+
+export async function applyDiagramEditsDocsLsp(
+  uri: string,
+  languageId: string,
+  code: string,
+  actions: any[],
+  className?: string,
+): Promise<DiagramApplyEditsResult | null> {
+  try {
+    await syncDocsLspBuffer(uri, languageId, code);
+    const res = await sendRequest<DiagramApplyEditsResult>(
+      "modelscript/diagram.applyEdits",
+      {
+        uri,
+        className,
+        actions,
+      },
+      { timeoutMs: 15_000 },
+    );
+    return res ?? null;
+  } catch (err: any) {
+    if (err?.message !== "SUPERSEDED") {
+      console.warn("[docs-lsp-client] modelscript/diagram.applyEdits failed:", err);
+    }
+    return null;
+  }
+}
+
+export async function getComponentPropertiesDocsLsp(
+  uri: string,
+  languageId: string,
+  code: string,
+  componentName: string,
+  className?: string,
+): Promise<any | null> {
+  try {
+    await syncDocsLspBuffer(uri, languageId, code);
+    const res = await sendRequest<any>(
+      "modelscript/diagram.getComponentProperties",
+      {
+        uri,
+        className,
+        componentName,
+      },
+      { timeoutMs: 15_000, channel: "component-properties" },
+    );
+    return res ?? null;
+  } catch (err: any) {
+    if (err?.message !== "SUPERSEDED") {
+      console.warn("[docs-lsp-client] modelscript/diagram.getComponentProperties failed:", err);
+    }
+    return null;
+  }
 }
 
 export async function getCadComponentsDocsLsp(uri: string, documentText: string, languageId = "scad"): Promise<any[]> {

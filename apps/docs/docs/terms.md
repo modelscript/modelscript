@@ -30,7 +30,7 @@ ModelScript is distributed under a dual open-core model. Nothing in these Terms 
 3. **Enterprise Edition (`LicenseRef-ModelScript-Enterprise`)**:
    Enterprise governance, air-gapped intranet appliance bundles (`ee/`), SSO/SAML, RBAC, Slurm HPC offload, and regulatory compliance modules require a valid commercial **ModelScript Enterprise License** key (`MSX_LICENSE_KEY`).
 4. **Commercial OEM SDK**:
-   Embedding ModelScript libraries inside closed-source commercial software without `AGPL-3.0-or-later` source-sharing obligations requires a separate written **Commercial SDK** agreement. See [Pricing & Licensing](/pricing) for details.
+   Embedding ModelScript libraries inside closed-source commercial software without `AGPL-3.0-or-later` source-sharing obligations requires a separate written **Commercial SDK** agreement. Contact [sales@modelscript.org](mailto:sales@modelscript.org) for details.
 
 ---
 

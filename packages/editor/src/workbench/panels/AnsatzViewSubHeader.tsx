@@ -15,6 +15,7 @@ import {
 } from "@primer/octicons-react";
 import { Breadcrumbs, IconButton } from "@primer/react";
 import React from "react";
+import { useEditorFeatureFlag } from "../../host";
 import type { AnsatzLanguageInfo } from "../constants";
 import { LanguageToolbarButtons } from "./LanguageToolbarButtons";
 
@@ -221,6 +222,8 @@ export const AnsatzViewSubHeader: React.FC<AnsatzViewSubHeaderProps> = ({
   leftOffset = 12,
   colorMode = "light",
 }) => {
+  const hasMlArena = useEditorFeatureFlag("ml_arena");
+  const hasAnsatzAi = useEditorFeatureFlag("ansatz_ai");
   const supportsDiagram = activeLangInfo.supportsDiagram ?? true;
   const supportsSimulation = activeLangInfo.supportsSimulation ?? true;
   const hasIconMode = Boolean(supportsDiagram && activeLangInfo.diagramTypes?.some((dt) => dt.id === "icon"));
@@ -291,13 +294,15 @@ export const AnsatzViewSubHeader: React.FC<AnsatzViewSubHeaderProps> = ({
     title: `${inspectorLabel} table & properties (⌥4)`,
     onClick: () => onSelectView("inspector"),
   });
-  viewTabs.push({
-    id: "studio",
-    label: "AI Studio",
-    icon: BeakerIcon,
-    title: "AI Training, Zonotope Certification, Annotation & DiskANN Studio (⌥7)",
-    onClick: () => onSelectView("studio"),
-  });
+  if (hasMlArena) {
+    viewTabs.push({
+      id: "studio",
+      label: "AI Studio",
+      icon: BeakerIcon,
+      title: "AI Training, Zonotope Certification, Annotation & DiskANN Studio (⌥7)",
+      onClick: () => onSelectView("studio"),
+    });
+  }
   viewTabs.push({
     id: "code",
     label: "Code",
@@ -451,7 +456,7 @@ export const AnsatzViewSubHeader: React.FC<AnsatzViewSubHeaderProps> = ({
           ariaLabel="Workbench View"
         />
 
-        {onToggleHypergraphOverlay && (
+        {hasMlArena && onToggleHypergraphOverlay && (
           <SplitToggleButton
             type="button"
             role="button"
@@ -470,7 +475,7 @@ export const AnsatzViewSubHeader: React.FC<AnsatzViewSubHeaderProps> = ({
           </SplitToggleButton>
         )}
 
-        {onToggleAi && (
+        {hasAnsatzAi && onToggleAi && (
           <SplitToggleButton
             type="button"
             role="button"

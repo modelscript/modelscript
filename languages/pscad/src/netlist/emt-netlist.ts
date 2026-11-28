@@ -34,7 +34,7 @@ import type {
   PscxModule,
   PscxProject,
 } from "../types.js";
-import { evalParamExpr, resolveParamBag, type ParamScope } from "./param-eval.js";
+import { evalParamExpr, evalParamExprInUnit, resolveParamBag, type ParamScope, type ParamUnit } from "./param-eval.js";
 
 const externalProjectCache = new Map<string, PscxProject | null>();
 
@@ -612,6 +612,20 @@ export function extractEmtNetlist(project: PscxProject): EmtNetlist {
     }
 
     // 2. Classify components into sub-module instances, electrical elements, and CSMF control blocks
+    const paramInUnit = (
+      cmpParams: Record<string, string | number>,
+      keys: string[],
+      unit: ParamUnit,
+    ): number | undefined => {
+      for (const k of keys) {
+        const raw = cmpParams[k];
+        if (raw !== undefined && String(raw).trim() !== "") {
+          const val = evalParamExprInUnit(raw, scope, unit);
+          if (val !== undefined && Number.isFinite(val)) return val;
+        }
+      }
+      return undefined;
+    };
     for (const cmp of mod.components) {
       if (cmp.disabled) {
         continue;
@@ -667,10 +681,10 @@ export function extractEmtNetlist(project: PscxProject): EmtNetlist {
         const bus1 = getOrCreateBus(p1, `${cmp.instanceName}_P`, qCmpId);
         const bus2 = getOrCreateBus(p2, `${cmp.instanceName}_S`, qCmpId);
 
-        const mva = parseFloat(String(p["MVA"] ?? p["mva"] ?? "100.0"));
-        const v1 = parseFloat(String(p["V1"] ?? p["v1"] ?? p["Vpri"] ?? "16.5"));
-        const v2 = parseFloat(String(p["V2"] ?? p["v2"] ?? p["Vsec"] ?? "230.0"));
-        const x = parseFloat(String(p["X"] ?? p["x"] ?? p["leakage"] ?? "0.08"));
+        const mva = paramInUnit(cmp.parameters, ["Tmva", "MVA", "mva"], "MVA") ?? 100.0;
+        const v1 = paramInUnit(cmp.parameters, ["V1", "v1", "Vpri", "V1LL"], "kV") ?? 16.5;
+        const v2 = paramInUnit(cmp.parameters, ["V2", "v2", "Vsec", "V2LL"], "kV") ?? 230.0;
+        const x = parseFloat(String(p["X"] ?? p["x"] ?? p["Xl"] ?? p["leakage"] ?? "0.08"));
 
         const connRaw = String(p["Connection"] ?? p["connection"] ?? p["winding"] ?? p["vector_group"] ?? "").trim();
         let windingConnection: "Yg-Yg" | "Yg-D" | "D-Yg" | "D-D" = "Yg-Yg";
@@ -979,7 +993,7 @@ export function extractEmtNetlist(project: PscxProject): EmtNetlist {
         const p2 = cmp.ports[1]?.id;
         const bus1 = getOrCreateBus(p1, `${cmp.instanceName}_Bus`, qCmpId);
         const bus2 = cmp.ports.length > 1 ? getOrCreateBus(p2, `${cmp.instanceName}_Gnd`, qCmpId) : "0";
-        const vRefKv = parseFloat(String(p["Vref"] ?? p["vref"] ?? p["V_ref"] ?? p["V"] ?? "180.0"));
+        const vRefKv = paramInUnit(cmp.parameters, ["Vref", "vref", "V_ref", "V"], "kV") ?? 180.0;
         surgeArresters.push({
           id: qCmpId,
           fromBus: bus1,
@@ -990,8 +1004,8 @@ export function extractEmtNetlist(project: PscxProject): EmtNetlist {
       } else if (lowerClean === "sync_machine" || defn.includes("sync_machine") || defn.includes("sync_gen")) {
         const p1 = cmp.ports[0]?.id;
         const bus1 = getOrCreateBus(p1, `${cmp.instanceName}_Term`, qCmpId);
-        const mva = parseFloat(String(p["MVA"] ?? p["mva"] ?? "250.0"));
-        const kv = parseFloat(String(p["V"] ?? p["v"] ?? p["Vbase"] ?? "16.5"));
+        const mva = paramInUnit(cmp.parameters, ["MVA", "mva"], "MVA") ?? 250.0;
+        const kv = paramInUnit(cmp.parameters, ["V", "v", "Vbase"], "kV") ?? 16.5;
         const freq = parseFloat(String(p["freq"] ?? p["f"] ?? project.settings.frequencyHz));
         const xd = parseFloat(String(p["Xd"] ?? p["xd"] ?? "1.8"));
         const xq = parseFloat(String(p["Xq"] ?? p["xq"] ?? "1.7"));
@@ -1034,8 +1048,8 @@ export function extractEmtNetlist(project: PscxProject): EmtNetlist {
       ) {
         const p1 = cmp.ports[0]?.id;
         const bus1 = getOrCreateBus(p1, `${cmp.instanceName}_Term`, qCmpId);
-        const mva = parseFloat(String(p["Pbase"] ?? p["MVA"] ?? p["mva"] ?? "10.0"));
-        const kv = parseFloat(String(p["Vbase"] ?? p["V"] ?? p["v"] ?? "13.8"));
+        const mva = paramInUnit(cmp.parameters, ["Pbase", "MVA", "mva"], "MVA") ?? 10.0;
+        const kv = paramInUnit(cmp.parameters, ["Vbase", "V", "v"], "kV") ?? 13.8;
         const freq = parseFloat(String(p["freq"] ?? p["f"] ?? project.settings.frequencyHz));
         const typeRaw = String(
           p["machine_type"] ?? p["type"] ?? (defn.includes("dfig") ? "dfig" : "squirrel_cage"),
@@ -1141,9 +1155,9 @@ export function extractEmtNetlist(project: PscxProject): EmtNetlist {
             : defn.includes("lcc")
               ? "lcc_6pulse"
               : "vsc_pwm";
-        const mva = parseFloat(String(p["MVA"] ?? p["mva"] ?? "100.0"));
-        const kv = parseFloat(String(p["V"] ?? p["v"] ?? p["Vac"] ?? "230.0"));
-        const vdc = parseFloat(String(p["Vdc"] ?? p["vdc"] ?? "400.0"));
+        const mva = paramInUnit(cmp.parameters, ["MVA", "mva"], "MVA") ?? 100.0;
+        const kv = paramInUnit(cmp.parameters, ["V", "v", "Vac"], "kV") ?? 230.0;
+        const vdc = paramInUnit(cmp.parameters, ["Vdc", "vdc"], "kV") ?? 400.0;
         const fc = parseFloat(String(p["f_carrier"] ?? p["fc"] ?? "1980.0"));
         const alpha = parseFloat(String(p["alpha_deg"] ?? p["alpha"] ?? "15.0"));
         const nSm = parseInt(
@@ -1246,8 +1260,8 @@ export function extractEmtNetlist(project: PscxProject): EmtNetlist {
         const p1 = cmp.ports[0]?.id;
         const bus1 = getOrCreateBus(p1, `${cmp.instanceName}_POI`, qCmpId);
         const fmuPath = String(p["fmu_path"] ?? p["source"] ?? "inverter.fmu");
-        const mva = parseFloat(String(p["MVA"] ?? p["rated_mva"] ?? "100.0"));
-        const kv = parseFloat(String(p["V"] ?? p["rated_kv"] ?? "0.69"));
+        const mva = paramInUnit(cmp.parameters, ["MVA", "rated_mva"], "MVA") ?? 100.0;
+        const kv = paramInUnit(cmp.parameters, ["V", "rated_kv"], "kV") ?? 0.69;
         const modeStr = String(p["control_mode"] ?? p["controlMode"] ?? "grid_following").toLowerCase();
 
         const fmu: EmtFmuInstance = {
@@ -1265,12 +1279,12 @@ export function extractEmtNetlist(project: PscxProject): EmtNetlist {
         const p1 = cmp.ports[0]?.id;
         const bus1 = getOrCreateBus(p1, `${cmp.instanceName}_Bus`, qCmpId);
         const cntrl = parseInt(String(p["Cntrl"] ?? "0"), 10);
-        const vmRaw = parseFloat(String(p["Vm"] ?? "0"));
+        const vmRaw = paramInUnit(cmp.parameters, ["Vm"], "kA") ?? 0;
         const freq = parseFloat(String(p["f"] ?? p["freq"] ?? "0"));
         const phaseDeg = parseFloat(String(p["Ph"] ?? p["phase"] ?? "0"));
         const isDc =
           freq === 0 ||
-          String(p["Vm"] ?? "")
+          String(cmp.parameters["Vm"] ?? p["Vm"] ?? "")
             .toLowerCase()
             .includes("dc");
         // When Cntrl=1, current is modulated by an external control signal (defaults to 0 if unwired to prevent runaway voltage)
@@ -1289,9 +1303,11 @@ export function extractEmtNetlist(project: PscxProject): EmtNetlist {
       } else if (lowerClean === "battery" || defn.includes("battery")) {
         const p1 = cmp.ports[0]?.id;
         const bus1 = getOrCreateBus(p1, `${cmp.instanceName}_Bus`, qCmpId);
-        const enomRaw = parseFloat(String(p["Enom"] ?? p["Vnom"] ?? p["V"] ?? "0.4"));
-        const enomStr = String(p["Enom"] ?? p["Vnom"] ?? "");
-        const enomKv = enomStr.includes("[kV]") || enomRaw < 5.0 ? enomRaw : enomRaw / 1000.0;
+        const enomParamRaw = cmp.parameters["Enom"] ?? cmp.parameters["Vnom"] ?? cmp.parameters["V"];
+        const enomHasUnit = typeof enomParamRaw === "string" && /\s*\[[^\]]+\]\s*$/.test(enomParamRaw);
+        const enomEval = paramInUnit(cmp.parameters, ["Enom", "Vnom", "V"], "kV");
+        const enomKv =
+          enomEval !== undefined ? (enomHasUnit ? enomEval : enomEval < 5.0 ? enomEval : enomEval / 1000.0) : 0.4;
         const qAh = parseFloat(String(p["Qrated"] ?? p["CapAh"] ?? "100.0"));
         const socInt = parseFloat(String(p["SOCint"] ?? p["SoC0"] ?? "50.0"));
         const soc = socInt > 1.0 ? socInt / 100.0 : socInt;
@@ -1314,17 +1330,16 @@ export function extractEmtNetlist(project: PscxProject): EmtNetlist {
       } else if (defn.includes("source") || defn.includes("gen")) {
         const p1 = cmp.ports[0]?.id;
         const bus1 = getOrCreateBus(p1, `${cmp.instanceName}_Bus`, qCmpId);
-        const vKv = parseFloat(String(p["V"] ?? p["v"] ?? p["Vbase"] ?? p["kv"] ?? "16.5"));
-        const mva = parseFloat(String(p["MVA"] ?? p["mva"] ?? "100.0"));
+        const vKvEval = paramInUnit(cmp.parameters, ["V", "v", "Vbase", "kv"], "kV");
+        const vKv = vKvEval ?? 16.5;
+        const mva = paramInUnit(cmp.parameters, ["MVA", "mva"], "MVA") ?? 100.0;
         const freq = parseFloat(String(p["freq"] ?? p["f"] ?? project.settings.frequencyHz));
         const phaseDeg = parseFloat(String(p["phase"] ?? p["Ph"] ?? "0"));
         const rSrc = parseFloat(String(p["R"] ?? p["r"] ?? "0"));
         const lSrc = parseFloat(String(p["L"] ?? p["l"] ?? "0"));
 
         const hasV = p["V"] !== undefined || p["v"] !== undefined || p["Vbase"] !== undefined || p["kv"] !== undefined;
-        // The evaluator yields SI (V) for "132.79 [kV]" but leaves a unitless "179.63" as written (assumed kV).
-        const vmRaw = parseFloat(String(p["Vm"] ?? ""));
-        const vmKv = vmRaw >= 1000 ? vmRaw / 1000 : vmRaw;
+        const vmKv = paramInUnit(cmp.parameters, ["Vm"], "kV") ?? NaN;
         const useVm = !hasV && !isNaN(vmKv) && vmKv > 0;
         const isDc = defn.endsWith(":source_1") && p["AC"] !== undefined && Number(p["AC"]) === 0;
         if (useVm) {
@@ -1356,9 +1371,12 @@ export function extractEmtNetlist(project: PscxProject): EmtNetlist {
         // Constant-impedance load: balanced wye, parallel R and L per phase from the node to ground,
         // sized at nominal PO/QO, VBO (line-to-line) and FR.
         const num = (k: string): number => parseFloat(String(p[k] ?? ""));
-        const po = num("PO") * 1e6;
-        const qo = num("QO") * 1e6;
-        const vb = num("VBO") * 1e3;
+        const poMw = paramInUnit(cmp.parameters, ["PO"], "MW");
+        const qoMvar = paramInUnit(cmp.parameters, ["QO"], "MVAR");
+        const vboKv = paramInUnit(cmp.parameters, ["VBO"], "kV");
+        const po = (poMw ?? NaN) * 1e6;
+        const qo = (qoMvar ?? NaN) * 1e6;
+        const vb = (vboKv ?? NaN) * 1e3;
         const fr = num("FR");
         const f = isNaN(fr) || fr <= 0 ? project.settings.frequencyHz : fr;
         const bus1 = getOrCreateBus(cmp.ports[0]?.id, `${cmp.instanceName}_1`, qCmpId);
@@ -1384,9 +1402,9 @@ export function extractEmtNetlist(project: PscxProject): EmtNetlist {
           voltageDependentLoads.push({
             id: qCmpId,
             busId: bus1,
-            p0Mw: num("PO") || 0,
-            q0Mvar: num("QO") || 0,
-            v0KvLL: num("VBO"),
+            p0Mw: poMw || 0,
+            q0Mvar: qoMvar || 0,
+            v0KvLL: vboKv ?? NaN,
             np,
             nq,
             kpf,

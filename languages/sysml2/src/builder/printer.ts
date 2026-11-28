@@ -194,15 +194,19 @@ export class SysMLPrinter {
       res += `${indent}${indentStep}${node.expr};\n`;
     }
 
-    // Calc expression
-    if (node.kind === "calc_def" && node.calcExpr) {
-      const ret = node.returnType ? ` : ${node.returnType}` : "";
-      res += `${indent}${indentStep}return ${node.calcExpr}${ret};\n`;
+    // Calc return parameter (when returnType is specified)
+    if (node.kind === "calc_def" && node.calcExpr && node.returnType) {
+      res += `${indent}${indentStep}return : ${node.returnType} = ${node.calcExpr};\n`;
     }
 
     // Body members
     for (const m of node.members) {
       res += this.printMember(m, level + 1, indentStep);
+    }
+
+    // Calc trailing result expression (when returnType is omitted)
+    if (node.kind === "calc_def" && node.calcExpr && !node.returnType) {
+      res += `${indent}${indentStep}${node.calcExpr}\n`;
     }
 
     res += `${indent}}\n`;
@@ -247,15 +251,20 @@ export class SysMLPrinter {
   }
 
   private static printAttributeUsage(node: AttributeUsageNode, indent: string): string {
-    let prefix = "";
-    if (node.isConstant) prefix = "constant ";
-    else if (node.isParameter) prefix = "attribute ";
-    else prefix = "attribute ";
+    const prefix = node.isConstant ? "constant attribute " : "attribute ";
 
     const typeStr = node.type ? ` : ${node.type}` : "";
     let valStr = "";
     if (node.value !== undefined) {
-      valStr = ` = ${typeof node.value === "string" && !node.value.startsWith('"') ? `"${node.value}"` : node.value}`;
+      if (typeof node.value === "string") {
+        const trimmed = node.value.trim();
+        const isAlreadyQuoted =
+          (trimmed.startsWith('"') && trimmed.endsWith('"')) || (trimmed.startsWith("'") && trimmed.endsWith("'"));
+        const isStringType = node.type === "String" || node.type === "ScalarValues::String";
+        valStr = ` = ${isAlreadyQuoted || !isStringType ? trimmed : `"${trimmed}"`}`;
+      } else {
+        valStr = ` = ${node.value}`;
+      }
     }
     const unitStr = node.unit ? ` [${node.unit}]` : "";
 
@@ -303,8 +312,10 @@ export class SysMLPrinter {
   }
 
   private static printConnection(node: ConnectionNode, indent: string): string {
-    const namePart = node.name ? `${node.name} ` : "";
-    return `${indent}connect ${namePart}${node.fromPort} to ${node.toPort};\n`;
+    if (node.name) {
+      return `${indent}connection ${node.name} connect ${node.fromPort} to ${node.toPort};\n`;
+    }
+    return `${indent}connect ${node.fromPort} to ${node.toPort};\n`;
   }
 
   private static printConstraintUsage(node: ConstraintUsageNode, indent: string): string {

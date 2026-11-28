@@ -20,12 +20,17 @@ import { AmplFitnessLandscape } from "../ampl-viz/AmplFitnessLandscape";
 import { AmplParetoFront } from "../ampl-viz/AmplParetoFront";
 import { AnsatzCalibrationPanel } from "../AnsatzCalibrationPanel";
 import { AnsatzDigitalThreadPanel } from "../AnsatzDigitalThreadPanel";
-import type { TrainingStudioContextInfo } from "../AnsatzLifecycleStudioSections";
-import type { ComputeDialPreset } from "../AnsatzTrainingStudioPanel";
 import type { InspectorSubtabId } from "../inspector-capabilities";
 import { InspectorErrorBoundary, InspectorLoadingSkeleton } from "../InspectorErrorBoundary";
-import { PolyglotDomainPanel } from "../PolyglotDomainPanel";
+import type { TrainingStudioContextInfo } from "../ModelScriptLifecycleStudioSections";
+import type { ComputeDialPreset } from "../ModelScriptTrainingStudioPanel";
 import { AnsatzView } from "../types";
+const PolyglotDomainPanel = React.lazy(() =>
+  import("../PolyglotDomainPanel").then((m) => ({ default: m.PolyglotDomainPanel })),
+);
+const EdaTapeoutPanel = React.lazy(() =>
+  import("../../../internal/EdaTapeoutPanel").then((m) => ({ default: m.EdaTapeoutPanel })),
+);
 
 const AmplConstraints3D = React.lazy(() =>
   import("../ampl-viz/AmplConstraints3D").then((m) => ({ default: m.AmplConstraints3D })),
@@ -40,8 +45,8 @@ const AnsatzOptimizationUqPanel = React.lazy(() =>
   import("../AnsatzOptimizationUqPanel").then((m) => ({ default: m.AnsatzOptimizationUqPanel })),
 );
 const AnsatzReplPanel = React.lazy(() => import("../AnsatzReplPanel").then((m) => ({ default: m.AnsatzReplPanel })));
-const AnsatzTrainingStudioPanel = React.lazy(() =>
-  import("../AnsatzTrainingStudioPanel").then((m) => ({ default: m.AnsatzTrainingStudioPanel })),
+const ModelScriptTrainingStudioPanel = React.lazy(() =>
+  import("../ModelScriptTrainingStudioPanel").then((m) => ({ default: m.ModelScriptTrainingStudioPanel })),
 );
 
 const inspectAmplGeometry = async (params: {
@@ -456,7 +461,7 @@ export const VisualizerInspectorSection: React.FC<VisualizerInspectorSectionProp
                 </Suspense>
               ) : inspectorSubtab === "studio" ? (
                 <Suspense fallback={<InspectorLoadingSkeleton label="Loading RLVR & Zonotope Studio…" />}>
-                  <AnsatzTrainingStudioPanel
+                  <ModelScriptTrainingStudioPanel
                     documentUri={documentUri ?? "file:///document.mo"}
                     dialect={dialect}
                     sourceCode={editorValue}
@@ -477,32 +482,44 @@ export const VisualizerInspectorSection: React.FC<VisualizerInspectorSectionProp
                     trainingStudioContext={trainingStudioContext}
                   />
                 </Suspense>
+              ) : dialect === "verilog" || dialect === "vhdl" ? (
+                <Suspense fallback={<InspectorLoadingSkeleton />}>
+                  <EdaTapeoutPanel
+                    verilogSource={editorValue}
+                    dialect={dialect}
+                    projectFiles={projectFiles}
+                    activeFileName={activeFileName}
+                    colorMode={colorMode}
+                  />
+                </Suspense>
               ) : (
-                <PolyglotDomainPanel
-                  dialect={dialect}
-                  code={editorValue}
-                  colorMode={colorMode}
-                  isVisible={showAnalysisView && !showVrRotunda && inspectorSubtab === "domain"}
-                  documentUri={documentUri}
-                  activeClassName={selectedTreeClassName ?? nestedModels[selectedModelIndex]?.name ?? undefined}
-                  projectFiles={projectFiles}
-                  activeFileName={activeFileName}
-                  onUpdateProjectFile={onUpdateProjectFile}
-                  onRevealLine={onRevealLine}
-                  onCodeChange={(nextCode) => {
-                    const targetEditor = editorRef.current ?? editor;
-                    const model = targetEditor?.getModel?.();
-                    if (targetEditor && model && targetEditor.getValue() !== nextCode) {
-                      targetEditor.pushUndoStop();
-                      targetEditor.executeEdits("pscad-authoring", [
-                        { range: model.getFullModelRange(), text: nextCode, forceMoveMarkers: true },
-                      ]);
-                      targetEditor.pushUndoStop();
-                    } else if (activeFileName && onUpdateProjectFile) {
-                      onUpdateProjectFile(activeFileName, nextCode);
-                    }
-                  }}
-                />
+                <Suspense fallback={<InspectorLoadingSkeleton />}>
+                  <PolyglotDomainPanel
+                    dialect={dialect}
+                    code={editorValue}
+                    colorMode={colorMode}
+                    isVisible={showAnalysisView && !showVrRotunda && inspectorSubtab === "domain"}
+                    documentUri={documentUri}
+                    activeClassName={selectedTreeClassName ?? nestedModels[selectedModelIndex]?.name ?? undefined}
+                    projectFiles={projectFiles}
+                    activeFileName={activeFileName}
+                    onUpdateProjectFile={onUpdateProjectFile}
+                    onRevealLine={onRevealLine}
+                    onCodeChange={(nextCode) => {
+                      const targetEditor = editorRef.current ?? editor;
+                      const model = targetEditor?.getModel?.();
+                      if (targetEditor && model && targetEditor.getValue() !== nextCode) {
+                        targetEditor.pushUndoStop();
+                        targetEditor.executeEdits("pscad-authoring", [
+                          { range: model.getFullModelRange(), text: nextCode, forceMoveMarkers: true },
+                        ]);
+                        targetEditor.pushUndoStop();
+                      } else if (activeFileName && onUpdateProjectFile) {
+                        onUpdateProjectFile(activeFileName, nextCode);
+                      }
+                    }}
+                  />
+                </Suspense>
               )}
             </InspectorErrorBoundary>
           ) : null}

@@ -27,7 +27,10 @@ end RLC;`;
   });
 
   it("verifies loadClass in Ansatz.tsx updates selectedTreeClassName and propagates onCodeChange", () => {
-    const ansatzPath = path.resolve(import.meta.dirname, "../../../packages/editor/src/workbench/AnsatzEditor.tsx");
+    const ansatzPath = path.resolve(
+      import.meta.dirname,
+      "../../../packages/editor/src/workbench/ModelScriptEditor.tsx",
+    );
     const content = fs.readFileSync(ansatzPath, "utf-8");
 
     // loadClass must extract the primary class name and set selectedTreeClassName
@@ -76,28 +79,31 @@ end RLC;`;
     );
   });
 
-  it("verifies AnsatzEditorPage.tsx anchors artifact ID regexes and passes initialClassName", () => {
-    const pagePath = path.resolve(import.meta.dirname, "../src/pages/AnsatzEditorPage.tsx");
+  it("verifies ModelScriptEditorPage.tsx anchors artifact ID regexes and passes initialClassName", () => {
+    const pagePath = path.resolve(import.meta.dirname, "../src/pages/ModelScriptEditorPage.tsx");
     const content = fs.readFileSync(pagePath, "utf-8");
 
     // Regexes must be anchored with $ so base64 strings starting with digits are not treated as artifact IDs
     assert.ok(
       content.includes("/^#m=\\d+$/"),
-      "AnsatzEditorPage.tsx must anchor #m=\\d+$ with end-of-string to prevent Base64 false positives",
+      "ModelScriptEditorPage.tsx must anchor #m=\\d+$ with end-of-string to prevent Base64 false positives",
     );
-    assert.ok(content.includes("/^#memfs:\\d+$/"), "AnsatzEditorPage.tsx must anchor #memfs:\\d+$ with end-of-string");
+    assert.ok(
+      content.includes("/^#memfs:\\d+$/"),
+      "ModelScriptEditorPage.tsx must anchor #memfs:\\d+$ with end-of-string",
+    );
 
-    // AnsatzEditor must receive initialClassName
+    // ModelScriptEditor must receive initialClassName
     assert.ok(
       content.includes("initialClassName={extractPrimaryModelicaClassName(currentCode) || undefined}"),
-      "AnsatzEditorPage.tsx must pass initialClassName to AnsatzEditor",
+      "ModelScriptEditorPage.tsx must pass initialClassName to ModelScriptEditor",
     );
   });
 
   it("verifies TemplateGalleryModal supports double-click to select and load templates", () => {
     const modalPath = path.resolve(
       import.meta.dirname,
-      "../src/pages/ansatz-editor/components/TemplateGalleryModal.tsx",
+      "../src/pages/modelscript-editor/components/TemplateGalleryModal.tsx",
     );
     const content = fs.readFileSync(modalPath, "utf-8");
 
@@ -126,12 +132,15 @@ end RLC;`;
   });
 
   it("verifies Ansatz.tsx loadClass works even before Monaco mounts (Diagram view) and avoids false-positive dirty freezes", () => {
-    const ansatzPath = path.resolve(import.meta.dirname, "../../../packages/editor/src/workbench/AnsatzEditor.tsx");
+    const ansatzPath = path.resolve(
+      import.meta.dirname,
+      "../../../packages/editor/src/workbench/ModelScriptEditor.tsx",
+    );
     const modalsPath = path.resolve(
       import.meta.dirname,
       "../../../packages/editor/src/workbench/panels/AnsatzModals.tsx",
     );
-    const pagePath = path.resolve(import.meta.dirname, "../src/pages/AnsatzEditorPage.tsx");
+    const pagePath = path.resolve(import.meta.dirname, "../src/pages/ModelScriptEditorPage.tsx");
     const ansatzContent = fs.readFileSync(ansatzPath, "utf-8");
     const modalsContent = fs.readFileSync(modalsPath, "utf-8");
     const pageContent = fs.readFileSync(pagePath, "utf-8");
@@ -162,10 +171,10 @@ end RLC;`;
       "AnsatzModals.tsx must clear pendingSelection when closing Unsaved Changes dialog",
     );
 
-    // AnsatzEditorPage must handle onClassLoaded so freshly loaded library examples update title & baseline without false dirty state
+    // ModelScriptEditorPage must handle onClassLoaded so freshly loaded library examples update title & baseline without false dirty state
     assert.ok(
       pageContent.includes("const handleClassLoaded =") && pageContent.includes("onClassLoaded={handleClassLoaded}"),
-      "AnsatzEditorPage.tsx must wire onClassLoaded to update baselineCodeRef and title cleanly",
+      "ModelScriptEditorPage.tsx must wire onClassLoaded to update baselineCodeRef and title cleanly",
     );
   });
 });

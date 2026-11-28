@@ -3,7 +3,7 @@
 /**
  * Client-only AntV X6 diagram renderer wrapper for the VitePress Polyglot Sandbox,
  * using the exact same `@modelscript/diagram` engine (`initGraph` + `renderDiagram`)
- * as Ansatz Editor.
+ * as ModelScript Editor.
  */
 
 export interface SandboxDiagramHandle {
@@ -12,7 +12,20 @@ export interface SandboxDiagramHandle {
   setTheme(isDark: boolean): void;
   resize(): void;
   zoomToFit(): void;
+  zoomIn(): void;
+  zoomOut(): void;
+  exportSvg(): string | null;
   dispose(): void;
+}
+
+export interface MountSandboxDiagramOptions {
+  onAction?: (action: any) => void | Promise<void>;
+  onSelect?: (componentId: string | null) => void;
+  onShowProperties?: (componentId: string | null, cachedProps?: any, isLoading?: boolean) => void;
+  onMessage?: (message: any) => void;
+  onUndo?: () => void;
+  onRedo?: () => void;
+  onAutoLayout?: () => void;
 }
 
 export function hasDiagramElements(data: any): boolean {
@@ -22,7 +35,11 @@ export function hasDiagramElements(data: any): boolean {
   return false;
 }
 
-export async function mountSandboxDiagram(container: HTMLElement, initialDark: boolean): Promise<SandboxDiagramHandle> {
+export async function mountSandboxDiagram(
+  container: HTMLElement,
+  initialDark: boolean,
+  options?: MountSandboxDiagramOptions,
+): Promise<SandboxDiagramHandle> {
   const diagramMod = await import("@modelscript/diagram");
   const { setDiagramOptions, initGraph, renderDiagram, disposeDiagram } = diagramMod;
 
@@ -39,6 +56,13 @@ export async function mountSandboxDiagram(container: HTMLElement, initialDark: b
       isDark,
       language,
       preferWebGpu: false,
+      onAction: options?.onAction,
+      onSelect: options?.onSelect,
+      onShowProperties: options?.onShowProperties,
+      onMessage: options?.onMessage,
+      onUndo: options?.onUndo,
+      onRedo: options?.onRedo,
+      onAutoLayout: options?.onAutoLayout,
     });
     graph = initGraph(isDark, container);
     return graph;
@@ -91,17 +115,19 @@ export async function mountSandboxDiagram(container: HTMLElement, initialDark: b
     render(data: any, isDark: boolean, language?: string) {
       lastData = data;
       lastLanguage = language;
+      lastMeasuredW = 0;
+      lastMeasuredH = 0;
       const g = ensureInitialized(isDark, language);
       if (g && !g.disposed) {
         const w = container.clientWidth;
         const h = container.clientHeight;
-        if (w > 0 && h > 0 && (w !== lastMeasuredW || h !== lastMeasuredH)) {
+        if (w > 0 && h > 0) {
           lastMeasuredW = w;
           lastMeasuredH = h;
           g.resize(w, h);
         }
       }
-      renderDiagram({ ...data, readOnly: true }, isDark);
+      renderDiagram({ ...data, readOnly: false }, isDark);
       scheduleFit();
 
       const nodeCount = Array.isArray(data?.nodes)
@@ -118,8 +144,10 @@ export async function mountSandboxDiagram(container: HTMLElement, initialDark: b
     },
     setTheme(isDark: boolean) {
       if (lastData && hasDiagramElements(lastData)) {
+        lastMeasuredW = 0;
+        lastMeasuredH = 0;
         ensureInitialized(isDark, lastLanguage);
-        renderDiagram({ ...lastData, readOnly: true }, isDark);
+        renderDiagram({ ...lastData, readOnly: false }, isDark);
         scheduleFit();
       } else {
         ensureInitialized(isDark, lastLanguage);
@@ -132,6 +160,34 @@ export async function mountSandboxDiagram(container: HTMLElement, initialDark: b
     },
     zoomToFit() {
       fitGraph();
+    },
+    zoomIn() {
+      const g = graph;
+      if (!g || g.disposed) return;
+      try {
+        const cur = g.zoom();
+        g.zoom(Math.min(3.5, cur + 0.15), { absolute: true });
+      } catch {
+        // ignore zoom error
+      }
+    },
+    zoomOut() {
+      const g = graph;
+      if (!g || g.disposed) return;
+      try {
+        const cur = g.zoom();
+        g.zoom(Math.max(0.15, cur - 0.15), { absolute: true });
+      } catch {
+        // ignore zoom error
+      }
+    },
+    exportSvg(): string | null {
+      const svg = container.querySelector("svg.x6-graph-svg") ?? container.querySelector("svg");
+      if (!svg) return null;
+      const clone = svg.cloneNode(true) as SVGSVGElement;
+      clone.setAttribute("xmlns", "http://www.w3.org/2000/svg");
+      clone.setAttribute("xmlns:xlink", "http://www.w3.org/1999/xlink");
+      return new XMLSerializer().serializeToString(clone);
     },
     dispose() {
       if (fitRafId !== null) {

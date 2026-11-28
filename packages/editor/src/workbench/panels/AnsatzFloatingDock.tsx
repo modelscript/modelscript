@@ -114,14 +114,14 @@ export const AnsatzFloatingDock: React.FC<AnsatzFloatingDockProps> = ({
   const isCaeComputeEnabled = hasCloudSolverFlag && hasCapability("caeCompute");
   const visibleAnsatzLanguages = useVisibleAnsatzLanguages();
   const activeLangInfo = getLanguageInfo(dialect);
-  const isAnsatzEditorRoute = typeof window !== "undefined" && window.location.pathname.startsWith("/editor");
+  const isModelScriptEditorRoute = typeof window !== "undefined" && window.location.pathname.startsWith("/editor");
   if (isNarrow) return null;
-  if (isAnsatzEditorRoute && view !== AnsatzView.CODE) return null;
+  if (isModelScriptEditorRoute && view !== AnsatzView.CODE) return null;
   return (
     <div
       style={{
         position: "fixed",
-        ...(isAnsatzEditorRoute ? { top: 56 } : { bottom: 16 }),
+        ...(isModelScriptEditorRoute ? { top: 56 } : { bottom: 16 }),
         left: "50%",
         transform: "translateX(-50%)",
         display: "flex",
@@ -136,7 +136,7 @@ export const AnsatzFloatingDock: React.FC<AnsatzFloatingDockProps> = ({
         zIndex: 1000,
       }}
     >
-      {!isAnsatzEditorRoute && (
+      {!isModelScriptEditorRoute && (
         <>
           <a
             href="https://github.com/modelscript/modelscript"
@@ -221,7 +221,7 @@ export const AnsatzFloatingDock: React.FC<AnsatzFloatingDockProps> = ({
         ref={openFileButtonRef}
         onClick={onOpenFile}
       />
-      {!isAnsatzEditorRoute && (
+      {!isModelScriptEditorRoute && (
         <IconButton
           icon={DownloadIcon}
           size="small"
@@ -389,7 +389,7 @@ export const AnsatzFloatingDock: React.FC<AnsatzFloatingDockProps> = ({
           </ActionMenu>
         </>
       )}
-      {!isAnsatzEditorRoute && (
+      {!isModelScriptEditorRoute && (
         <>
           <div style={{ width: 1, height: 20, backgroundColor: "var(--ms-divider, rgba(255, 255, 255, 0.08))" }} />
           <IconButton

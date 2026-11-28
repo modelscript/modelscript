@@ -217,7 +217,7 @@ msx psse netlist case.raw
 
 ## 6. Custom Visual Webview Editor (`modelscript.rawEditor`)
 
-Opening any `.raw` file in the Ansatz Studio or VS Code launches the custom dual-mode editor:
+Opening any `.raw` file in the ModelScript Studio or VS Code launches the custom dual-mode editor:
 
 - **Single-Line Diagram View**: Interactive pan/zoom SVG canvas with voltage-tier color coding (345 kV red, 138 kV blue, 69 kV green), power flow overlays, and generator/transformer glyphs.
 - **High-Density Tabular Grid**: Live-filterable tables for Buses, Generators, Branches, Transformers, and Loads with search.

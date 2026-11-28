@@ -4,8 +4,10 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   ContractAlgebra,
+  ContractVerifier,
   checkSymbolicEntailment,
   exportContractToNuXmv,
+  extractSysML2ContractHierarchy,
   verifyAssumeGuaranteePair,
   verifyTemporalContractSymbolic,
 } from "../src/contract-verifier.js";
@@ -241,5 +243,99 @@ describe("SysML v2 Assume-Guarantee (A/G) Contract Verifier", () => {
       v.reason.includes("Circular assume-guarantee dependency"),
     );
     assert.strictEqual(circDiagDelay, undefined, "Temporal delay breaks unsound instantaneous algebraic cycle");
+  });
+
+  it("should NOT fabricate domain bounds or self-fulfilling assumptions and must fail unrefined system contracts", () => {
+    const uninitializedModel = `
+      package UninitializedPkg {
+        part def Battery {
+          attribute voltage : Real;
+        }
+        part def Motor {
+          attribute torque : Real;
+        }
+        part def DriveSystem {
+          part bat : Battery;
+          part mot : Motor;
+        }
+      }
+    `;
+    const noFabricated = extractSysML2ContractHierarchy(uninitializedModel);
+    assert.ok(noFabricated);
+    assert.deepStrictEqual(noFabricated.system.assumptions, []);
+    assert.deepStrictEqual(noFabricated.system.guarantees, []);
+    for (const comp of noFabricated.components) {
+      assert.deepStrictEqual(comp.assumptions, []);
+      assert.deepStrictEqual(comp.guarantees, []);
+    }
+
+    const unrefinedModel = `
+      package UnrefinedPowertrain {
+        part def Battery {
+          assert constraint { voltage >= 300; }
+        }
+        part def Motor {
+          assert constraint { torque >= 150; }
+        }
+        requirement def MotorInputReq {
+          subject m : Motor;
+          assume constraint { voltage >= 350; }
+        }
+        requirement def SystemTorqueReq {
+          subject s : PowertrainSystem;
+          require constraint { torque >= 250; }
+        }
+        part def PowertrainSystem {
+          part battery : Battery;
+          part motor : Motor;
+        }
+      }
+    `;
+    const hierarchy = extractSysML2ContractHierarchy(unrefinedModel);
+    assert.ok(hierarchy);
+    assert.strictEqual(hierarchy.isCompatible, false, "Battery 300V must fail Motor 350V assumption");
+    assert.strictEqual(hierarchy.isRefined, false, "Motor torque >= 150 must fail system torque >= 250");
+    assert.ok(hierarchy.refinementViolations.length > 0);
+
+    const facadeResults = ContractVerifier.verifyAllContracts(unrefinedModel);
+    assert.strictEqual(facadeResults.length, 1);
+    assert.strictEqual(facadeResults[0]!.isSatisfied, false);
+    assert.ok(facadeResults[0]!.message?.includes("torque >= 250"));
+  });
+
+  it("should certify refined SysML v2 system contract via ContractVerifier facade", () => {
+    const refinedModel = `
+      package RefinedPowertrain {
+        part def Battery {}
+        part def Motor {}
+        requirement def BatteryReq {
+          subject b : Battery;
+          assume constraint { ambientTemp >= -20; }
+          require constraint { voltage >= 380; }
+        }
+        requirement def MotorReq {
+          subject m : Motor;
+          assume constraint { voltage >= 350; }
+          require constraint { torque >= 280; }
+        }
+        requirement def SystemReq {
+          subject s : PowertrainSystem;
+          assume constraint { ambientTemp >= -10; }
+          require constraint { torque >= 250; }
+        }
+        part def PowertrainSystem {
+          part battery : Battery;
+          part motor : Motor;
+        }
+      }
+    `;
+    const hierarchy = extractSysML2ContractHierarchy(refinedModel);
+    assert.ok(hierarchy);
+    assert.strictEqual(hierarchy.isCompatible, true);
+    assert.strictEqual(hierarchy.isRefined, true);
+
+    const facadeResults = ContractVerifier.verifyAllContracts(refinedModel);
+    assert.strictEqual(facadeResults.length, 1);
+    assert.strictEqual(facadeResults[0]!.isSatisfied, true);
   });
 });

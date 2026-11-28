@@ -1,18 +1,13 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script setup lang="ts">
-import { LANGUAGE_COUNT } from "../data/languages";
-import languagesJson from "../data/languages.generated.json";
-import mcpData from "../data/mcp-tools.generated.json";
+import { isPricingEnabled } from "../data/feature-flags";
+import { METRICS } from "../data/metrics";
 import NavMegaMenu, { type MegaMenuColumn, type MegaMenuFeature, type MegaMenuFooterLink } from "./NavMegaMenu.vue";
 
 const props = defineProps<{ screenMenu?: boolean }>();
 
-const totalRules = (
-  Array.isArray(languagesJson)
-    ? languagesJson.reduce((acc, l) => acc + ((l as { ruleCount?: number }).ruleCount || 0), 0)
-    : 1408
-).toLocaleString();
-const totalLangs = Array.isArray(languagesJson) ? languagesJson.length : LANGUAGE_COUNT;
+const totalRules = METRICS.lintRulesFormatted;
+const totalLangs = METRICS.languages;
 
 const columns: MegaMenuColumn[] = [
   {
@@ -145,18 +140,22 @@ const columns: MegaMenuColumn[] = [
       },
       {
         name: "MCP & IDE Reference",
-        tagline: `All ${mcpData.toolCount} MCP tool schemas, LSP capabilities & DAP debugger`,
+        tagline: `All ${METRICS.mcpTools} MCP tool schemas, LSP capabilities & DAP debugger`,
         href: "/reference/mcp-and-ide",
         icon: "layers",
         accent: "#a78bfa",
       },
-      {
-        name: "Pricing & Licensing",
-        tagline: "Commercial SDK, enterprise appliances & open-core tiers",
-        href: "/pricing",
-        icon: "shield",
-        accent: "#34d399",
-      },
+      ...(isPricingEnabled
+        ? [
+            {
+              name: "Pricing & Licensing",
+              tagline: "Commercial SDK, enterprise appliances & open-core tiers",
+              href: "/pricing",
+              icon: "shield" as const,
+              accent: "#34d399",
+            },
+          ]
+        : []),
     ],
   },
 ];

@@ -161,8 +161,9 @@ export function detectElectricalIslands(
   for (const br of psCase.branches) {
     if (br.st === 0) continue;
     if (activeBranchFilter && !activeBranchFilter(br)) continue;
-    if (psCase.buses.has(br.i) && psCase.buses.has(br.j)) {
-      dsu.union(br.i, br.j);
+    const toBus = Math.abs(br.j);
+    if (psCase.buses.has(br.i) && psCase.buses.has(toBus)) {
+      dsu.union(br.i, toBus);
     }
   }
 
@@ -243,7 +244,7 @@ export function detectElectricalIslands(
     // Collect branches internal to this island
     const branches: BranchRecord[] = [];
     for (const br of psCase.branches) {
-      if (br.st !== 0 && busSet.has(br.i) && busSet.has(br.j)) {
+      if (br.st !== 0 && busSet.has(br.i) && busSet.has(Math.abs(br.j))) {
         if (!activeBranchFilter || activeBranchFilter(br)) {
           branches.push(br);
         }
@@ -448,7 +449,7 @@ export function solveMultiIslandPowerFlow(
       for (const br of island.branches) {
         allBranchResults.push({
           fromBus: br.i,
-          toBus: br.j,
+          toBus: Math.abs(br.j),
           ckt: br.ckt,
           pFromMw: 0.0,
           qFromMvar: 0.0,
@@ -518,12 +519,13 @@ export function solveMultiIslandPowerFlow(
   // (In an islanded network, flow on cut branches is 0.0)
   const evaluatedBranchKeys = new Set(allBranchResults.map((b) => `${b.fromBus}_${b.toBus}_${b.ckt}`));
   for (const br of psCase.branches) {
-    const key1 = `${br.i}_${br.j}_${br.ckt}`;
-    const key2 = `${br.j}_${br.i}_${br.ckt}`;
+    const toBus = Math.abs(br.j);
+    const key1 = `${br.i}_${toBus}_${br.ckt}`;
+    const key2 = `${toBus}_${br.i}_${br.ckt}`;
     if (!evaluatedBranchKeys.has(key1) && !evaluatedBranchKeys.has(key2)) {
       allBranchResults.push({
         fromBus: br.i,
-        toBus: br.j,
+        toBus,
         ckt: br.ckt,
         pFromMw: 0.0,
         qFromMvar: 0.0,

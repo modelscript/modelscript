@@ -211,6 +211,8 @@ connection.onInitialize(async (params): Promise<InitializeResult> => {
     { name: string; version: string }[] | undefined;
 
   const useLocalMsl = (params.initializationOptions?.useLocalMsl as boolean) ?? false;
+  const disableRemoteLookups = Boolean(params.initializationOptions?.disableRemoteLookups);
+  parserService.disableRemoteLookups = disableRemoteLookups;
 
   const registerBuiltinLanguages = () => {
     registerCoreLanguagePlugins({
@@ -256,50 +258,52 @@ connection.onInitialize(async (params): Promise<InitializeResult> => {
         }
 
         // Attempt to fetch user-registered languages from Web IDE express endpoint
-        try {
-          const origin = typeof self !== "undefined" ? self.location?.origin : undefined;
-          if (origin) {
-            const resp = await fetch(`${origin}/api/languages/user`);
-            if (resp.ok) {
-              const catalog = (await resp.json()) as {
-                languages?: Record<string, UserLanguageCatalogEntry> | undefined;
-              };
-              const languages = catalog.languages || {};
-              for (const [rawId, entry] of Object.entries(languages)) {
-                const id = rawId.toLowerCase();
-                if (!/^[a-z0-9][a-z0-9_-]{0,63}$/.test(id)) {
-                  connection.console.warn(`[lsp-browser] Ignoring invalid custom language identifier: '${rawId}'`);
-                  continue;
-                }
-                if (globalLanguageRegistry.getPluginById(id)) continue;
-                const wasmUrl = `${origin}/api/languages/user/${encodeURIComponent(id)}/parser.wasm`;
-                try {
-                  const { parser, facade } = await createWasmParser(wasmUrl);
-                  parserService.registerParser(id, parser, facade);
-                  const exts = entry.extensions || [`.${id}`];
-                  if (workspaceManager?.unifiedWorkspace && parser) {
-                    for (const ext of exts) {
-                      workspaceManager.unifiedWorkspace.registerParser(ext, parser as unknown as WorkspaceParser);
-                      workspaceManager.unifiedWorkspace.registerLanguageExtension(ext, id);
-                    }
+        if (!disableRemoteLookups) {
+          try {
+            const origin = typeof self !== "undefined" ? self.location?.origin : undefined;
+            if (origin) {
+              const resp = await fetch(`${origin}/api/languages/user`);
+              if (resp.ok) {
+                const catalog = (await resp.json()) as {
+                  languages?: Record<string, UserLanguageCatalogEntry> | undefined;
+                };
+                const languages = catalog.languages || {};
+                for (const [rawId, entry] of Object.entries(languages)) {
+                  const id = rawId.toLowerCase();
+                  if (!/^[a-z0-9][a-z0-9_-]{0,63}$/.test(id)) {
+                    connection.console.warn(`[lsp-browser] Ignoring invalid custom language identifier: '${rawId}'`);
+                    continue;
                   }
-                  globalLanguageRegistry.register({
-                    id,
-                    name: entry.name || id,
-                    extensions: exts,
-                    parser,
-                    facade,
-                    disposables: [],
-                  });
-                  connection.console.info(`[lsp-browser] Loaded user-registered language '${id}'`);
-                } catch (wasmErr) {
-                  connection.console.warn(`[lsp-browser] Could not load user language '${id}': ${wasmErr}`);
+                  if (globalLanguageRegistry.getPluginById(id)) continue;
+                  const wasmUrl = `${origin}/api/languages/user/${encodeURIComponent(id)}/parser.wasm`;
+                  try {
+                    const { parser, facade } = await createWasmParser(wasmUrl);
+                    parserService.registerParser(id, parser, facade);
+                    const exts = entry.extensions || [`.${id}`];
+                    if (workspaceManager?.unifiedWorkspace && parser) {
+                      for (const ext of exts) {
+                        workspaceManager.unifiedWorkspace.registerParser(ext, parser as unknown as WorkspaceParser);
+                        workspaceManager.unifiedWorkspace.registerLanguageExtension(ext, id);
+                      }
+                    }
+                    globalLanguageRegistry.register({
+                      id,
+                      name: entry.name || id,
+                      extensions: exts,
+                      parser,
+                      facade,
+                      disposables: [],
+                    });
+                    connection.console.info(`[lsp-browser] Loaded user-registered language '${id}'`);
+                  } catch (wasmErr) {
+                    connection.console.warn(`[lsp-browser] Could not load user language '${id}': ${wasmErr}`);
+                  }
                 }
               }
             }
+          } catch {
+            // optional in non-express or offline contexts
           }
-        } catch {
-          // optional in non-express or offline contexts
         }
       })
       .catch((e: unknown) => {

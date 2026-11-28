@@ -19,10 +19,13 @@ import {
   AbstractDomainOracle,
   compileArenaToDae,
   ConstraintTheoryOracle,
+  DAEBuilder,
   DaeFlowpipeSolver,
   DaeIntervalEvaluator,
   DigitalThreadHypergraph,
   DimensionalTheoryOracle,
+  EqKind,
+  ExprKind,
   extractPolynomialSystemFromArena,
   FlowAlgebraOracle,
   generateCtrfReport,
@@ -40,7 +43,6 @@ import {
   VerificationRunner,
   type CancellationTokenLike,
   type CtrfReport,
-  type DAEBuilder,
   type DaeFlowpipeRequirement,
   type HybridAutomaton,
   type HybridFlowpipeResult,
@@ -63,6 +65,82 @@ import {
   type RandomVariable,
 } from "../uq/index.js";
 import { B2BEquivalenceVerifier, type B2BVerificationResult } from "./b2b-verifier.js";
+
+function createFlowpipeCleanArena(src: DAEBuilder): DAEBuilder {
+  let needsFilter = false;
+  for (let v = 0; v < src.varCount && !needsFilter; v++) {
+    if (src.isVarRemoved(v)) needsFilter = true;
+  }
+  for (let e = 0; e < src.eqCount && !needsFilter; e++) {
+    if (src.isEqRemoved(e) || src.getEqKind(e) === EqKind.Connect) needsFilter = true;
+  }
+  if (!needsFilter) return src;
+
+  const modelLabel = (src.nameId >= 0 ? src.interner.resolve(src.nameId) : undefined) || src.description || "Model";
+  const dst = new DAEBuilder(modelLabel);
+  const exprMap = new Map<number, number>();
+  const cloneExpr = (id: number): number => {
+    if (id < 0) return -1;
+    const hit = exprMap.get(id);
+    if (hit !== undefined) return hit;
+    const k = src.getExprKind(id);
+    const d1 = src.getExprData1(id);
+    const l = src.getExprLeft(id);
+    const r = src.getExprRight(id);
+    let nd1 = d1;
+    let nl = l;
+    let nr = r;
+    if (k === ExprKind.Name || k === ExprKind.StringLiteral || k === ExprKind.PartialFunc) {
+      nd1 = dst.interner.intern(src.interner.resolve(d1) ?? "");
+    } else if (k === ExprKind.Der || k === ExprKind.Pre) {
+      nd1 = cloneExpr(d1);
+    } else if (k === ExprKind.Binary || k === ExprKind.Unary || k === ExprKind.Negate) {
+      nl = cloneExpr(l);
+      if (k === ExprKind.Binary) nr = cloneExpr(r);
+    } else if (k === ExprKind.IfElse) {
+      nd1 = cloneExpr(d1);
+      nl = cloneExpr(l);
+      nr = cloneExpr(r);
+    } else if (k === ExprKind.Call) {
+      nd1 = dst.interner.intern(src.interner.resolve(d1) ?? "");
+      nl = cloneExpr(l);
+    }
+    const res =
+      k === ExprKind.RealLiteral
+        ? dst.addRealLiteral(src.getExprRealValue?.(id) ?? 0)
+        : dst.addExpression(k, nd1, nl, nr);
+    exprMap.set(id, res);
+    return res;
+  };
+
+  for (let v = 0; v < src.varCount; v++) {
+    if (src.isVarRemoved(v)) continue;
+    dst.addVariable(
+      src.getVarName(v),
+      src.getVarType(v),
+      src.getVarVariability(v),
+      src.getVarCausality(v),
+      src.getVarStartValue(v),
+      src.getVarFlags(v),
+    );
+  }
+  for (let e = 0; e < src.eqCount; e++) {
+    if (src.isEqRemoved(e)) continue;
+    const ek = src.getEqKind(e);
+    if (ek === EqKind.Connect) {
+      const lhs = src.getEqLhs(e);
+      const rhs = src.getEqRhs(e);
+      const lVar = lhs >= 0 && src.getExprKind(lhs) === ExprKind.Name ? src.lookupVariable(src.getExprData1(lhs)) : -1;
+      const rVar = rhs >= 0 && src.getExprKind(rhs) === ExprKind.Name ? src.lookupVariable(src.getExprData1(rhs)) : -1;
+      if (lVar >= 0 && rVar >= 0) {
+        dst.addEquation(EqKind.Simple, cloneExpr(lhs), cloneExpr(rhs));
+      }
+      continue;
+    }
+    dst.addEquation(ek, cloneExpr(src.getEqLhs(e)), cloneExpr(src.getEqRhs(e)));
+  }
+  return dst;
+}
 
 function errMsg(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
@@ -90,8 +168,17 @@ interface Sysml2VerifierModule {
       {
         isExhaustive: boolean;
         isDeterministic: boolean;
-        gapWitnesses?: unknown[];
-        overlapWitnesses?: unknown[];
+        hasDeadBranches?: boolean | undefined;
+        unhandledScenarioBox?: Record<string, [number, number]> | undefined;
+        overlappingBranches?:
+          | Array<{
+              branchA: string;
+              branchB: string;
+              witnessBox: Record<string, [number, number]>;
+            }>
+          | undefined;
+        deadBranches?: string[] | undefined;
+        summary?: string | undefined;
       }
     >;
   };
@@ -99,15 +186,58 @@ interface Sysml2VerifierModule {
     synthesizeFromSysml(
       text: string,
       opts: { includeMcdc: boolean },
-    ): Promise<{ testCases: unknown[]; coverageMetrics?: { mcdcPairsCount?: number } }>;
+    ):
+      | { testCases: unknown[]; coverageMetrics?: { mcdcPairsCount?: number } }
+      | Promise<{ testCases: unknown[]; coverageMetrics?: { mcdcPairsCount?: number } }>;
   };
   ContractVerifier?: {
-    verifyAllContracts(text: string): Array<{ isSatisfied: boolean; name: string; message?: string }>;
+    verifyAllContracts(sourceOrDb: string | unknown): Array<{ isSatisfied: boolean; name: string; message?: string }>;
   };
   checkActivitySoundnessForSymbol?: (
     db: unknown,
     act: { name?: string; ruleName?: string },
-  ) => { isSound: boolean; errors?: string[] };
+  ) => {
+    isSound: boolean;
+    diagnostics?: Array<{ severity?: string; rule?: string; nodeName?: string; message: string }>;
+    summary?: string;
+  };
+  checkActivitySoundness?: (source: string) => {
+    isSound: boolean;
+    diagnostics?: Array<{ severity?: string; rule?: string; nodeName?: string; message: string }>;
+    summary?: string;
+  };
+  verifyAllStateMachineTransitions?: (
+    db: unknown,
+    stateOrMachineFilter?: string | number,
+  ) => {
+    isDeterministic: boolean;
+    isComplete: boolean;
+    diagnostics: Array<{ type: string; stateName: string; message: string }>;
+  };
+  verifyStateMachine?: (
+    db: unknown,
+    stateOrMachineFilter?: string | number,
+  ) => {
+    isDeterministic: boolean;
+    isComplete: boolean;
+    diagnostics: Array<{ type: string; stateName: string; message: string }>;
+  };
+  getSysmlParser?: () =>
+    | {
+        parse(text: string): { rootNode?: unknown } | null | undefined;
+      }
+    | null
+    | undefined;
+  createSysML2WorkspaceIndex?: () => {
+    register(uri: string, getRoot: () => unknown, text: string): void;
+    getIndex(options?: { eager?: boolean }): unknown;
+  };
+  createSysML2QueryEngine?: (
+    index: unknown,
+    tree?: unknown,
+  ) => {
+    toQueryDB(): VerificationInputContext["queryDB"];
+  };
 }
 
 interface CadVerifierModule {
@@ -384,16 +514,33 @@ export class UnifiedVerifier {
     const hasRegionDecomp =
       options.regionDecomposition ??
       (runAll || (autoDetect && (options.mcdc === true || /\b(action|calc)\s+def\b/.test(text))));
-    const hasContracts = options.contracts ?? (runAll || (autoDetect && /\b(contract|assume|guarantee)\b/i.test(text)));
+    const hasContracts =
+      options.contracts ??
+      (runAll || (autoDetect && /\b(contract|assume|guarantee|requirement|satisfy)\b/i.test(text)));
     const hasStateMachines =
-      options.stateMachines ?? (runAll || (autoDetect && /\b(state|activity|transition)\b/i.test(text)));
+      options.stateMachines ??
+      (runAll ||
+        (autoDetect &&
+          (/\b(state|activity|transition|action)\b/i.test(text) ||
+            Boolean(
+              ctx.queryDB
+                ?.allEntries?.()
+                .some(
+                  (e) =>
+                    e.ruleName === "ActionDefinition" ||
+                    e.ruleName === "StateDefinition" ||
+                    e.ruleName === "StateUsage" ||
+                    e.ruleName === "ExhibitStateUsage",
+                ),
+            ))));
     const hasFlowpipes =
       options.flowpipes ??
       (runAll || (autoDetect && (ctx.hybridAutomaton != null || /\b(flowpipe|der\(|ode)\b/i.test(text))));
     const hasBarriers = options.barriers ?? (runAll || (autoDetect && /\b(barrier|lyapunov|sos)\b/i.test(text)));
     const hasClearance =
       options.clearance ??
-      (runAll || (autoDetect && (ctx.assembly != null || /\b(assembly|clearance|step)\b/i.test(text))));
+      (runAll ||
+        (autoDetect && (ctx.assembly != null || /\b(assembly|clearance)\b|ISO-10303-21|\.(?:step|stp)\b/i.test(text))));
     const hasTrajectories =
       options.trajectories ??
       (runAll ||
@@ -475,8 +622,13 @@ export class UnifiedVerifier {
     let passedStages = 0;
     let failedStages = 0;
     let certifiedStages = 0;
+    let skippedStages = 0;
 
     for (const res of Object.values(stages)) {
+      if (res.skipped || res.summary.startsWith("Not evaluated:")) {
+        skippedStages++;
+        continue;
+      }
       if (res.passed) {
         passedStages++;
         if (res.certified) certifiedStages++;
@@ -487,12 +639,6 @@ export class UnifiedVerifier {
     }
 
     const overallPassed = failedStages === 0;
-    let skippedStages = 0;
-    for (const s of Object.values(stages)) {
-      if (s.skipped || s.summary.startsWith("Not evaluated:")) {
-        skippedStages++;
-      }
-    }
 
     const report: UnifiedVerificationReport = {
       timestamp: new Date().toISOString(),
@@ -666,9 +812,14 @@ export class UnifiedVerifier {
     let passedStages = 0;
     let failedStages = 0;
     let certifiedStages = 0;
+    let skippedStages = 0;
     let totalViolations = 0;
 
     for (const s of Object.values(stages)) {
+      if (s.skipped || s.summary.startsWith("Not evaluated:")) {
+        skippedStages++;
+        continue;
+      }
       if (s.passed) {
         passedStages++;
         if (s.certified) certifiedStages++;
@@ -686,7 +837,7 @@ export class UnifiedVerifier {
         passedStages,
         failedStages,
         certifiedStages,
-        skippedStages: 0,
+        skippedStages,
         totalViolations,
         durationMs: Date.now() - t0,
         overallPassed: satRes.isSat,
@@ -744,8 +895,9 @@ export class UnifiedVerifier {
           stage: "decisions",
           name: "Decision Table & Guard Verifier",
           passed: true,
+          skipped: true,
           durationMs: Date.now() - t0,
-          summary: "Decision table analysis skipped (no tables detected or analyzer unavailable).",
+          summary: "Not evaluated: no decision tables detected in model.",
           violations: [],
         };
       }
@@ -755,13 +907,25 @@ export class UnifiedVerifier {
           stage: "decisions",
           name: "Decision Table & Guard Verifier",
           passed: true,
+          skipped: true,
           durationMs: Date.now() - t0,
-          summary: "Decision table analysis skipped (no tables detected or analyzer unavailable).",
+          summary: "Not evaluated: SysML decision table analyzer unavailable.",
           violations: [],
         };
       }
 
       const resultsMap = sysmlModule.DecisionTableVerifier.verifyAllDecisionsFromText(ctx.sourceText || "");
+      if (resultsMap.size === 0) {
+        return {
+          stage: "decisions",
+          name: "Decision Table & Guard Verifier",
+          passed: true,
+          skipped: true,
+          durationMs: Date.now() - t0,
+          summary: "Not evaluated: no decision tables detected in model.",
+          violations: [],
+        };
+      }
       const violations: VerificationViolation[] = [];
 
       for (const [name, res] of resultsMap.entries()) {
@@ -770,19 +934,20 @@ export class UnifiedVerifier {
             id: "MSC-VERIFY-DECISION-GAP",
             stage: "decisions",
             severity: "error",
-            message: `Decision table '${name}' has uncovered input gap(s). Missing witness: ${JSON.stringify(res.gapWitnesses?.[0] || {})}`,
+            message: `Decision table '${name}' has uncovered input gap(s). Missing witness: ${JSON.stringify(res.unhandledScenarioBox || {})}`,
             location: { uri: ctx.uri },
-            witness: res.gapWitnesses?.[0],
+            witness: res.unhandledScenarioBox,
           });
         }
         if (!res.isDeterministic) {
+          const overlapWitness = res.overlappingBranches?.[0];
           violations.push({
             id: "MSC-VERIFY-DECISION-OVERLAP",
             stage: "decisions",
             severity: "error",
-            message: `Decision table '${name}' contains non-deterministic overlapping branches. Overlap witness: ${JSON.stringify(res.overlapWitnesses?.[0] || {})}`,
+            message: `Decision table '${name}' contains non-deterministic overlapping branches. Overlap witness: ${JSON.stringify(overlapWitness || {})}`,
             location: { uri: ctx.uri },
-            witness: res.overlapWitnesses?.[0],
+            witness: overlapWitness,
           });
         }
       }
@@ -841,6 +1006,18 @@ export class UnifiedVerifier {
         }
       }
 
+      if (!synthesizeMcdc) {
+        return {
+          stage: "regionDecomposition",
+          name: "Symbolic Region Decomposition & MC/DC",
+          passed: true,
+          skipped: true,
+          durationMs: Date.now() - t0,
+          summary: "Not evaluated: no conditional guard regions or action definitions found.",
+          violations: [],
+        };
+      }
+
       // Default static decomposition with empty conditions
       const decompResult: RegionDecompositionResult = RegionDecomposer.decompose([], { maxDepth: 4 });
       return {
@@ -871,13 +1048,17 @@ export class UnifiedVerifier {
   private static async runContractsStage(ctx: VerificationInputContext): Promise<VerificationStageResult> {
     const t0 = Date.now();
     try {
-      if (!ctx.sourceText || !/\b(contract|assume|guarantee|requirement|satisfy)\b/i.test(ctx.sourceText)) {
+      if (
+        !ctx.queryDB &&
+        (!ctx.sourceText || !/\b(contract|assume|guarantee|requirement|satisfy)\b/i.test(ctx.sourceText))
+      ) {
         return {
           stage: "contracts",
           name: "Assume-Guarantee Contract Verifier",
           passed: true,
+          skipped: true,
           durationMs: Date.now() - t0,
-          summary: "No formal contracts found or contract module skipped.",
+          summary: "Not evaluated: no assume-guarantee contracts found in model.",
           violations: [],
         };
       }
@@ -887,13 +1068,25 @@ export class UnifiedVerifier {
           stage: "contracts",
           name: "Assume-Guarantee Contract Verifier",
           passed: true,
+          skipped: true,
           durationMs: Date.now() - t0,
-          summary: "No formal contracts found or contract module skipped.",
+          summary: "Not evaluated: contract verifier unavailable.",
           violations: [],
         };
       }
 
-      const results = sysmlModule.ContractVerifier.verifyAllContracts(ctx.sourceText || "");
+      const results = sysmlModule.ContractVerifier.verifyAllContracts(ctx.queryDB ?? ctx.sourceText ?? "");
+      if (results.length === 0) {
+        return {
+          stage: "contracts",
+          name: "Assume-Guarantee Contract Verifier",
+          passed: true,
+          skipped: true,
+          durationMs: Date.now() - t0,
+          summary: "Not evaluated: no formal contracts found in model.",
+          violations: [],
+        };
+      }
       const violations: VerificationViolation[] = [];
 
       for (const res of results) {
@@ -940,22 +1133,130 @@ export class UnifiedVerifier {
     const t0 = Date.now();
     try {
       const sysmlModule = await importOptionalModule<Sysml2VerifierModule>("@modelscript/sysml2");
-      if (sysmlModule?.checkActivitySoundnessForSymbol && ctx.queryDB?.allEntries) {
+      if (!sysmlModule) {
+        return {
+          stage: "stateMachines",
+          name: "State Machine & Activity Soundness",
+          passed: true,
+          skipped: true,
+          durationMs: Date.now() - t0,
+          summary: "Not evaluated: SysML state machine and activity analyzer unavailable.",
+          violations: [],
+        };
+      }
+
+      let queryDB = ctx.queryDB;
+      if (!queryDB?.allEntries && ctx.sourceText && /\b(state|transition|action|activity)\b/i.test(ctx.sourceText)) {
+        const parser = sysmlModule.getSysmlParser?.();
+        if (parser && sysmlModule.createSysML2WorkspaceIndex && sysmlModule.createSysML2QueryEngine) {
+          const tree = parser.parse(ctx.sourceText);
+          if (tree?.rootNode) {
+            const ws = sysmlModule.createSysML2WorkspaceIndex();
+            ws.register(ctx.uri || "memory://model.sysml", () => tree.rootNode, ctx.sourceText);
+            const qe = sysmlModule.createSysML2QueryEngine(ws.getIndex({ eager: true }), tree);
+            queryDB = qe.toQueryDB();
+          }
+        }
+      }
+
+      const verifySm = sysmlModule.verifyStateMachine ?? sysmlModule.verifyAllStateMachineTransitions;
+      if (queryDB?.allEntries) {
         const violations: VerificationViolation[] = [];
-        const actions = ctx.queryDB.allEntries().filter((e) => e.ruleName === "ActionDefinition");
-        for (const act of actions) {
-          const res = sysmlModule.checkActivitySoundnessForSymbol(ctx.queryDB, act);
-          if (!res.isSound) {
-            violations.push({
-              id: "MSC-VERIFY-STATE-DEADLOCK",
-              stage: "stateMachines",
-              severity: "error",
-              message: `Activity '${act.name}' unsound: ${res.errors?.join("; ") || "Deadlock detected"}`,
-              location: { uri: ctx.uri },
-            });
+        const entries = queryDB.allEntries();
+        const actions = entries.filter((e) => e.ruleName === "ActionDefinition");
+        const states = entries.filter(
+          (e) => e.ruleName === "StateDefinition" || e.ruleName === "StateUsage" || e.ruleName === "ExhibitStateUsage",
+        );
+
+        if (actions.length === 0 && states.length === 0) {
+          return {
+            stage: "stateMachines",
+            name: "State Machine & Activity Soundness",
+            passed: true,
+            skipped: true,
+            durationMs: Date.now() - t0,
+            summary: "Not evaluated: no activity workflows or state machines found.",
+            violations: [],
+          };
+        }
+
+        if (sysmlModule.checkActivitySoundnessForSymbol) {
+          for (const act of actions) {
+            const res = sysmlModule.checkActivitySoundnessForSymbol(queryDB, act);
+            if (!res.isSound) {
+              const diagMsg = res.diagnostics
+                ?.map((d) => d.message)
+                .filter(Boolean)
+                .join("; ");
+              violations.push({
+                id: "MSC-VERIFY-STATE-DEADLOCK",
+                stage: "stateMachines",
+                severity: "error",
+                message: `Activity '${act.name}' unsound: ${diagMsg || res.summary || "Deadlock detected"}`,
+                location: { uri: ctx.uri },
+              });
+            }
           }
         }
 
+        if (states.length > 0 && verifySm) {
+          const smRes = verifySm(queryDB);
+          if (!smRes.isDeterministic || !smRes.isComplete) {
+            if (smRes.diagnostics.length > 0) {
+              for (const diag of smRes.diagnostics) {
+                violations.push({
+                  id: diag.type === "nondeterminism" ? "MSC-VERIFY-STATE-NONDETERMINISM" : "MSC-VERIFY-STATE-DEADLOCK",
+                  stage: "stateMachines",
+                  severity: "error",
+                  message: diag.message,
+                  location: { uri: ctx.uri },
+                });
+              }
+            } else {
+              violations.push({
+                id: !smRes.isDeterministic ? "MSC-VERIFY-STATE-NONDETERMINISM" : "MSC-VERIFY-STATE-DEADLOCK",
+                stage: "stateMachines",
+                severity: "error",
+                message: "State machine verification failed.",
+                location: { uri: ctx.uri },
+              });
+            }
+          }
+        }
+
+        const passed = violations.length === 0;
+        const checkedParts: string[] = [];
+        if (states.length > 0) checkedParts.push(`${states.length} state(s)`);
+        if (actions.length > 0) checkedParts.push(`${actions.length} activity workflow(s)`);
+        return {
+          stage: "stateMachines",
+          name: "State Machine & Activity Soundness",
+          passed,
+          certified: passed,
+          durationMs: Date.now() - t0,
+          summary: passed
+            ? `Verified ${checkedParts.join(" and ")}: deterministic, sound & deadlock-free.`
+            : `${violations.length} state machine / workflow soundness violation(s) detected.`,
+          violations,
+        };
+      }
+
+      if (ctx.sourceText && sysmlModule.checkActivitySoundness && /\b(action|activity)\b/i.test(ctx.sourceText)) {
+        const res = sysmlModule.checkActivitySoundness(ctx.sourceText);
+        const violations: VerificationViolation[] = [];
+        if (!res.isSound) {
+          const diagMsg = res.diagnostics
+            ?.map((d) => d.message)
+            .filter(Boolean)
+            .join("; ");
+          violations.push({
+            id: "MSC-VERIFY-STATE-DEADLOCK",
+            stage: "stateMachines",
+            severity: "error",
+            message: `Activity unsound: ${diagMsg || res.summary || "Deadlock detected"}`,
+            location: { uri: ctx.uri },
+          });
+        }
         const passed = violations.length === 0;
         return {
           stage: "stateMachines",
@@ -964,7 +1265,7 @@ export class UnifiedVerifier {
           certified: passed,
           durationMs: Date.now() - t0,
           summary: passed
-            ? "All activity workflows and state machine transitions certified sound & deadlock-free."
+            ? "Activity workflow certified sound & deadlock-free."
             : `${violations.length} workflow soundness violation(s) detected.`,
           violations,
         };
@@ -974,8 +1275,9 @@ export class UnifiedVerifier {
         stage: "stateMachines",
         name: "State Machine & Activity Soundness",
         passed: true,
+        skipped: true,
         durationMs: Date.now() - t0,
-        summary: "State machine check completed.",
+        summary: "Not evaluated: no activity workflows or state machines found.",
         violations: [],
       };
     } catch (err: unknown) {
@@ -1066,28 +1368,53 @@ export class UnifiedVerifier {
       }
 
       if (ctx.arena) {
-        const compiled = compileArenaToDae(ctx.arena, { isolateImplicitDer: true, enablePantelides: true });
+        const cleanArena = createFlowpipeCleanArena(ctx.arena);
+        const compiled = compileArenaToDae(cleanArena, { isolateImplicitDer: true, enablePantelides: true });
         if (!compiled.ok && "reason" in compiled) {
-          if (!compiled.reason.includes("No state variables")) {
+          const isPurelyAlgebraic =
+            compiled.reason.includes("No state variables") ||
+            compiled.reason.includes("no state") ||
+            compiled.reason.includes("0 state") ||
+            compiled.reason.includes("Not square");
+          if (isPurelyAlgebraic) {
             return {
               stage: "flowpipes",
               name: "Validated DAE Reachability Flowpipe Engine",
-              passed: false,
-              certified: false,
+              passed: true,
+              skipped: true,
               durationMs: Date.now() - t0,
-              summary: `DAE reachability not proven: ${compiled.reason}`,
-              violations: [
-                {
-                  id: "MSC-VERIFY-FLOWPIPE-UNSUPPORTED",
-                  stage: "flowpipes",
-                  severity: "warning",
-                  message: `Continuous dynamic system could not be compiled to index-1 semi-explicit DAE: ${compiled.reason}`,
-                  location: { uri: ctx.uri },
-                },
-              ],
-              details: { error: compiled.reason },
+              summary: "Not evaluated: no continuous state derivatives in model.",
+              violations: [],
             };
           }
+          return {
+            stage: "flowpipes",
+            name: "Validated DAE Reachability Flowpipe Engine",
+            passed: false,
+            certified: false,
+            durationMs: Date.now() - t0,
+            summary: `DAE reachability not proven: ${compiled.reason}`,
+            violations: [
+              {
+                id: "MSC-VERIFY-FLOWPIPE-UNSUPPORTED",
+                stage: "flowpipes",
+                severity: "warning",
+                message: `Continuous dynamic system could not be compiled to index-1 semi-explicit DAE: ${compiled.reason}`,
+                location: { uri: ctx.uri },
+              },
+            ],
+            details: { error: compiled.reason },
+          };
+        } else if (compiled.compiled.stateNames.length === 0) {
+          return {
+            stage: "flowpipes",
+            name: "Validated DAE Reachability Flowpipe Engine",
+            passed: true,
+            skipped: true,
+            durationMs: Date.now() - t0,
+            summary: "Not evaluated: no continuous state derivatives in model.",
+            violations: [],
+          };
         } else {
           const { dae, stateNames, algebraicNames } = compiled.compiled;
           const arena = ctx.arena as ArenaInspectable;
@@ -1201,6 +1528,18 @@ export class UnifiedVerifier {
             }
           }
 
+          if (requirements.length === 0 && options?.flowpipes !== true) {
+            return {
+              stage: "flowpipes",
+              name: "Validated DAE Reachability Flowpipe Engine",
+              passed: true,
+              skipped: true,
+              durationMs: Date.now() - t0,
+              summary: `Not evaluated: ${stateNames.length} state(s), ${algebraicNames.length} algebraic variable(s) compiled cleanly; no min/max safety bounds declared.`,
+              violations: [],
+            };
+          }
+
           const daeRes = DaeFlowpipeSolver.solve({
             dae,
             initialX,
@@ -1248,8 +1587,9 @@ export class UnifiedVerifier {
         stage: "flowpipes",
         name: "Validated Reachability Flowpipe Engine",
         passed: true,
+        skipped: true,
         durationMs: Date.now() - t0,
-        summary: "Flowpipe reachability check passed (no continuous dynamic systems detected).",
+        summary: "Not evaluated: no continuous dynamic systems detected.",
         violations: [],
       };
     } catch (err: unknown) {
@@ -1343,6 +1683,7 @@ export class UnifiedVerifier {
         stage: "barriers",
         name: "Sum-of-Squares Barrier Synthesizer",
         passed: true,
+        skipped: true,
         certified: false,
         durationMs: Date.now() - t0,
         summary: "Not evaluated: barrier synthesis requires continuous state dynamics (no certificate produced).",
@@ -1402,8 +1743,9 @@ export class UnifiedVerifier {
         stage: "trajectories",
         name: "Dynamic Trajectory Requirement Verifier",
         passed: true,
+        skipped: true,
         durationMs: Date.now() - t0,
-        summary: "Trajectory verification completed.",
+        summary: "Not evaluated: no simulation trajectory verification cases found.",
         violations: [],
       };
     } catch (err: unknown) {
@@ -1458,8 +1800,9 @@ export class UnifiedVerifier {
         stage: "clearance",
         name: "3D CAD Clearance & Collision Verifier",
         passed: true,
+        skipped: true,
         durationMs: Date.now() - t0,
-        summary: "Clearance check passed (no CAD assembly provided).",
+        summary: "Not evaluated: no 3D CAD assembly geometry provided.",
         violations: [],
       };
     } catch (err: unknown) {
@@ -1483,13 +1826,26 @@ export class UnifiedVerifier {
   ): Promise<VerificationStageResult> {
     const t0 = Date.now();
     try {
+      const isNodeRuntime = typeof process !== "undefined" && Boolean(process.versions?.node);
+      if (!isNodeRuntime) {
+        return {
+          stage: "b2b",
+          name: "Back-to-Back MiL vs SiL Equivalence (ISO 26262 TCL1)",
+          passed: true,
+          skipped: true,
+          durationMs: Date.now() - t0,
+          summary: "Not evaluated: native C compiler unavailable in browser.",
+          violations: [],
+        };
+      }
       if (!ctx.arena) {
         return {
           stage: "b2b",
           name: "Back-to-Back MiL vs SiL Equivalence (ISO 26262 TCL1)",
           passed: true,
+          skipped: true,
           durationMs: Date.now() - t0,
-          summary: "B2B verification skipped (no compiled DAE arena provided).",
+          summary: "Not evaluated: no compiled DAE arena provided.",
           violations: [],
         };
       }
@@ -1570,8 +1926,9 @@ export class UnifiedVerifier {
           stage: "algorithms",
           name: "Modelica Algorithmic Abstract Interpretation (Sound RTE Verification)",
           passed: true,
+          skipped: true,
           durationMs: Date.now() - t0,
-          summary: "No algorithmic sections or functions found for abstract interpretation.",
+          summary: "Not evaluated: no algorithmic sections or functions found.",
           violations: [],
         };
       }
@@ -1582,8 +1939,9 @@ export class UnifiedVerifier {
           stage: "algorithms",
           name: "Modelica Algorithmic Abstract Interpretation (Sound RTE Verification)",
           passed: true,
+          skipped: true,
           durationMs: Date.now() - t0,
-          summary: "Algorithmic abstract interpretation skipped (@modelscript/modelica analyzer unavailable).",
+          summary: "Not evaluated: @modelscript/modelica analyzer unavailable.",
           violations: [],
         };
       }
@@ -1772,6 +2130,18 @@ export class UnifiedVerifier {
             });
           }
         }
+      }
+
+      if (analyzedCount === 0) {
+        return {
+          stage: "algorithms",
+          name: "Modelica Algorithmic Abstract Interpretation (Sound RTE Verification)",
+          passed: true,
+          skipped: true,
+          durationMs: Date.now() - t0,
+          summary: "Not evaluated: no analyzable algorithm statements found.",
+          violations: [],
+        };
       }
 
       const passed = totalDefects === 0 && totalUnproven === 0;

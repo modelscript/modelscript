@@ -15,6 +15,7 @@ import {
 import { EngineeringRotunda } from "@modelscript/rotunda/EngineeringRotunda.js";
 import type { RotundaEnvironmentId } from "@modelscript/rotunda/types.js";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useFeatureFlag } from "../../FeatureFlagContext";
 import { renderLiveWebTileContent } from "../canvas/LivePolyglotTileRenderer";
 import { SharedScissor3DHost } from "../canvas/SharedScissor3DHost";
 import {
@@ -62,8 +63,15 @@ export const SpatialCanvasArtifactViewer: React.FC<SpatialCanvasArtifactViewerPr
     [viewConfig],
   );
 
+  const hasVrRotunda = useFeatureFlag(["vr_rotunda", "vr", "webxr_vr"]);
   const [doc, setDoc] = useState<CanvasDocument>(() => inlineDoc ?? createCanonicalPolyglotDemoBoard());
   const [surfaceMode, setSurfaceMode] = useState<SurfacePresentationMode>(initialResolvedMode);
+
+  useEffect(() => {
+    if (!hasVrRotunda && surfaceMode !== "desktop-2d") {
+      setSurfaceMode("desktop-2d");
+    }
+  }, [hasVrRotunda, surfaceMode]);
   const [simulationTime, setSimulationTime] = useState<number>(0);
   const [highlightedRowIds, setHighlightedRowIds] = useState<string[]>([]);
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -296,63 +304,65 @@ export const SpatialCanvasArtifactViewer: React.FC<SpatialCanvasArtifactViewerPr
           </SharedScissor3DHost>
 
           {/* Compact Mode Switcher Overlay for instant 2D → 3D Spatial / WebXR VR Rotunda entry */}
-          <div
-            data-testid="spatial-canvas-mode-switcher"
-            onClick={(e) => e.stopPropagation()}
-            style={{
-              position: "absolute",
-              top: 10,
-              right: 12,
-              zIndex: 30,
-              display: "inline-flex",
-              alignItems: "center",
-              gap: 4,
-              padding: "3px 5px",
-              borderRadius: 999,
-              border: "1px solid rgba(129, 140, 248, 0.35)",
-              background: "rgba(9, 15, 29, 0.86)",
-              backdropFilter: "blur(10px)",
-              WebkitBackdropFilter: "blur(10px)",
-              boxShadow: "0 4px 14px rgba(0, 0, 0, 0.35)",
-            }}
-          >
-            <button
-              type="button"
-              data-testid="spatial-canvas-enter-3d-btn"
-              onClick={() => setSurfaceMode("spatial-3d")}
-              title="Open board on the 45° Drafting Podium in 3D Engineering Rotunda"
+          {hasVrRotunda && (
+            <div
+              data-testid="spatial-canvas-mode-switcher"
+              onClick={(e) => e.stopPropagation()}
               style={{
-                border: "1px solid rgba(56, 189, 248, 0.45)",
+                position: "absolute",
+                top: 10,
+                right: 12,
+                zIndex: 30,
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 4,
+                padding: "3px 5px",
                 borderRadius: 999,
-                padding: "3px 9px",
-                background: "rgba(14, 116, 144, 0.35)",
-                color: "#e0f2fe",
-                fontSize: 11,
-                fontWeight: 600,
-                cursor: "pointer",
+                border: "1px solid rgba(129, 140, 248, 0.35)",
+                background: "rgba(9, 15, 29, 0.86)",
+                backdropFilter: "blur(10px)",
+                WebkitBackdropFilter: "blur(10px)",
+                boxShadow: "0 4px 14px rgba(0, 0, 0, 0.35)",
               }}
             >
-              3D Spatial
-            </button>
-            <button
-              type="button"
-              data-testid="spatial-canvas-enter-vr-btn"
-              onClick={() => setSurfaceMode("webxr-vr")}
-              title="Open Engineering Rotunda in WebXR VR mode"
-              style={{
-                border: "none",
-                borderRadius: 999,
-                padding: "4px 10px",
-                background: "linear-gradient(135deg, #6366f1, #8b5cf6)",
-                color: "#ffffff",
-                fontSize: 11,
-                fontWeight: 700,
-                cursor: "pointer",
-              }}
-            >
-              VR Rotunda
-            </button>
-          </div>
+              <button
+                type="button"
+                data-testid="spatial-canvas-enter-3d-btn"
+                onClick={() => setSurfaceMode("spatial-3d")}
+                title="Open board on the 45° Drafting Podium in 3D Engineering Rotunda"
+                style={{
+                  border: "1px solid rgba(56, 189, 248, 0.45)",
+                  borderRadius: 999,
+                  padding: "3px 9px",
+                  background: "rgba(14, 116, 144, 0.35)",
+                  color: "#e0f2fe",
+                  fontSize: 11,
+                  fontWeight: 600,
+                  cursor: "pointer",
+                }}
+              >
+                3D Spatial
+              </button>
+              <button
+                type="button"
+                data-testid="spatial-canvas-enter-vr-btn"
+                onClick={() => setSurfaceMode("webxr-vr")}
+                title="Open Engineering Rotunda in WebXR VR mode"
+                style={{
+                  border: "none",
+                  borderRadius: 999,
+                  padding: "4px 10px",
+                  background: "linear-gradient(135deg, #6366f1, #8b5cf6)",
+                  color: "#ffffff",
+                  fontSize: 11,
+                  fontWeight: 700,
+                  cursor: "pointer",
+                }}
+              >
+                VR Rotunda
+              </button>
+            </div>
+          )}
         </>
       ) : (
         <EngineeringRotunda

@@ -18,6 +18,7 @@ import {
   parseSysmlSource,
   readDottedChainFromLeaves,
   stripLeadingTilde,
+  stripNamespaceWildcard,
   type CstLeaf,
 } from "./cst-utils.js";
 import { KNOWN_DIMENSIONS } from "./dimensions.js";
@@ -297,7 +298,9 @@ for (const pkg of FUNCTION_FAMILY_PACKAGES) {
 export function isStdlibOrBuiltinSymbol(name: string): boolean {
   if (!name) return true;
   let clean = stripLeadingTilde(name);
-  while (clean.endsWith("::*")) clean = clean.slice(0, -3);
+  while (clean.endsWith("::**") || clean.endsWith("::*")) {
+    clean = stripNamespaceWildcard(clean);
+  }
   if (!clean || clean === "<anonymous>" || clean === "*") return true;
   if (clean.includes("::")) {
     const parts = clean
@@ -543,6 +546,42 @@ export function inferExpressionType(
     return { typeName: "Real" };
   }
 
+  // PrimaryExpression with dotted feature chain (e.g. `pOut.voltage`, `a.b.c`) or parenthesized operand
+  if (type === "PrimaryExpression") {
+    const operand = node.childForFieldName ? node.childForFieldName("operand") : null;
+    if (operand) return inferExpressionType(db, operand, scopeId);
+
+    const baseNode = node.childForFieldName ? node.childForFieldName("base") : null;
+    const chainNode = node.childForFieldName ? node.childForFieldName("featureChain") : null;
+    if (baseNode && chainNode) {
+      const chainSegments: string[] = [];
+      const baseRefName = baseNode.childForFieldName?.("memberElement")?.text?.trim() ?? baseNode.text?.trim() ?? "";
+      if (baseRefName) {
+        chainSegments.push(baseRefName);
+      }
+      for (const ch of node.children || []) {
+        if (ch.type === "FeatureChainMember") {
+          const segText = ch.childForFieldName?.("memberElement")?.text?.trim() ?? ch.text?.trim() ?? "";
+          if (segText) chainSegments.push(segText);
+        }
+      }
+      if (chainSegments.length >= 2) {
+        const resolved = resolvePathInScope(db, scopeId, chainSegments.join("."));
+        if (resolved) {
+          const typeChild = db
+            .childrenOf(resolved.id)
+            .find((c) => c.ruleName === "OwnedFeatureTyping" || c.ruleName === "ConjugatedPortTyping");
+          if (typeChild?.name) {
+            return { typeName: normalizeTypeName(stripLeadingTilde(typeChild.name)) };
+          }
+          if (resolved.metadata?.["typeSpecifier"]) {
+            return { typeName: normalizeTypeName(stripLeadingTilde(String(resolved.metadata["typeSpecifier"]))) };
+          }
+        }
+      }
+    }
+  }
+
   // Feature references (variables, ports, parameters)
   if (type === "FeatureReferenceExpression" || type === "FeatureReferenceMember" || type === "FeatureReference") {
     let refName: string | null = null;
@@ -556,12 +595,14 @@ export function inferExpressionType(
 
     const resolved = resolvePathInScope(db, scopeId, refName);
     if (resolved) {
-      const typeChild = db.childrenOf(resolved.id).find((c) => c.ruleName === "OwnedFeatureTyping");
+      const typeChild = db
+        .childrenOf(resolved.id)
+        .find((c) => c.ruleName === "OwnedFeatureTyping" || c.ruleName === "ConjugatedPortTyping");
       if (typeChild?.name) {
-        return { typeName: normalizeTypeName(typeChild.name) };
+        return { typeName: normalizeTypeName(stripLeadingTilde(typeChild.name)) };
       }
       if (resolved.metadata?.["typeSpecifier"]) {
-        return { typeName: normalizeTypeName(String(resolved.metadata["typeSpecifier"])) };
+        return { typeName: normalizeTypeName(stripLeadingTilde(String(resolved.metadata["typeSpecifier"]))) };
       }
     }
     return {};
@@ -610,7 +651,20 @@ export function inferExpressionType(
 
   // Relational (<, <=, >, >=)
   if (type === "RelationalExpression") {
-    const operands = extractBinaryExprOperands(node);
+    const operands: SysmlCstNode[] = [];
+    const collect = (curNode: SysmlCstNode | undefined) => {
+      let cur = curNode;
+      while (cur && cur.type === "OwnedExpression" && cur.children?.length === 1) {
+        cur = cur.children[0];
+      }
+      if (!cur) return;
+      if (cur.type === "RelationalExpression") {
+        for (const op of extractBinaryExprOperands(cur)) collect(op);
+        return;
+      }
+      operands.push(cur);
+    };
+    collect(node);
     let prevType: string | undefined;
     for (const opNode of operands) {
       const res = inferExpressionType(db, opNode, scopeId);
@@ -792,14 +846,16 @@ function stepIntoMemberOrTypedFeature(db: QueryDB, curr: SymbolEntry, segName: s
   }
 
   let typeDef: SymbolEntry | null = null;
-  const typeChild = db.childrenOf(curr.id).find((c) => c.ruleName === "OwnedFeatureTyping" && c.name);
+  const typeChild = db
+    .childrenOf(curr.id)
+    .find((c) => (c.ruleName === "OwnedFeatureTyping" || c.ruleName === "ConjugatedPortTyping") && c.name);
   if (typeChild?.name) {
-    const norm = normalizeTypeName(typeChild.name);
+    const norm = normalizeTypeName(stripLeadingTilde(typeChild.name));
     const candidates = db.byName(norm);
     typeDef = candidates.find((c) => isTypeLikeSymbol(c)) ?? candidates[0] ?? null;
   }
   if (!typeDef && curr.metadata?.["typeSpecifier"]) {
-    const norm = normalizeTypeName(String(curr.metadata["typeSpecifier"]));
+    const norm = normalizeTypeName(stripLeadingTilde(String(curr.metadata["typeSpecifier"])));
     const candidates = db.byName(norm);
     typeDef = candidates.find((c) => isTypeLikeSymbol(c)) ?? candidates[0] ?? null;
   }
@@ -906,8 +962,8 @@ export function checkFeatureAssignmentType(db: QueryDB, self: SymbolEntry): Lint
   // 1. Resolve declared type of feature
   let declaredTypeName: string | null = null;
   for (const child of db.childrenOf(self.id)) {
-    if (child.ruleName === "OwnedFeatureTyping" && child.name) {
-      declaredTypeName = child.name;
+    if ((child.ruleName === "OwnedFeatureTyping" || child.ruleName === "ConjugatedPortTyping") && child.name) {
+      declaredTypeName = stripLeadingTilde(child.name);
       break;
     }
   }
@@ -1133,16 +1189,86 @@ export function checkPortConjugationMismatch(db: QueryDB, self: SymbolEntry): Li
   };
 
   const isDirectedPortDefinition = (typeName: string): boolean => {
-    const portDefs = db.byName(typeName).filter((d) => d.ruleName === "PortDefinition" || isTypeLikeSymbol(d));
-    for (const pd of portDefs) {
-      for (const member of db.childrenOf(pd.id)) {
+    const visitedIds = new Set<number>();
+    const visitedNames = new Set<string>();
+    const queue: SymbolEntry[] = db
+      .byName(typeName)
+      .filter((d) => d.ruleName === "PortDefinition" || isTypeLikeSymbol(d));
+
+    while (queue.length > 0) {
+      const pd = queue.shift()!;
+      if (visitedIds.has(pd.id)) continue;
+      visitedIds.add(pd.id);
+
+      const children = db.childrenOf(pd.id);
+      for (const member of children) {
+        if (
+          member.ruleName === "OwnedSubclassification" ||
+          member.ruleName === "Subclassification" ||
+          member.kind === "Specialization"
+        ) {
+          if (member.name) {
+            const supName = normalizeTypeName(member.name);
+            if (!visitedNames.has(supName)) {
+              visitedNames.add(supName);
+              const resolvedSup = resolvePathInScope(db, pd.parentId, member.name);
+              if (resolvedSup && !visitedIds.has(resolvedSup.id)) queue.push(resolvedSup);
+              for (const cand of db.byName(supName)) {
+                if ((cand.ruleName === "PortDefinition" || isTypeLikeSymbol(cand)) && !visitedIds.has(cand.id)) {
+                  queue.push(cand);
+                }
+              }
+            }
+          }
+          continue;
+        }
         const dir = member.metadata?.["direction"] ?? member.metadata?.["causality"];
         if (dir === "in" || dir === "out" || dir === "input" || dir === "output") return true;
         const mLeaves = getSymbolLeaves(db, member);
         if (mLeaves[0]?.text === "in" || mLeaves[0]?.text === "out") return true;
       }
+
+      for (const sup of pd.inherits || []) {
+        const supName = normalizeTypeName(sup);
+        if (!visitedNames.has(supName)) {
+          visitedNames.add(supName);
+          const resolvedSup = resolvePathInScope(db, pd.parentId, sup);
+          if (resolvedSup && !visitedIds.has(resolvedSup.id)) queue.push(resolvedSup);
+          for (const cand of db.byName(supName)) {
+            if ((cand.ruleName === "PortDefinition" || isTypeLikeSymbol(cand)) && !visitedIds.has(cand.id)) {
+              queue.push(cand);
+            }
+          }
+        }
+      }
     }
     return false;
+  };
+
+  const resolveEndpointOwnerPath = (endpointName: string): string[] => {
+    const rawSegs = endpointName
+      .trim()
+      .split(".")
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (rawSegs.length <= 1) return [];
+    const ownerSegs = rawSegs.slice(0, -1);
+    if (ownerSegs[0] === "self") ownerSegs.shift();
+    if (ownerSegs.length === 0) return [];
+    // Verify via path resolution whether ownerSegs actually resolves to a child part/usage in scope
+    const ownerTarget = resolvePathInScope(db, self.parentId, ownerSegs.join("."));
+    if (!ownerTarget || ownerTarget.id === self.parentId || ownerTarget.kind !== "Usage") {
+      return [];
+    }
+    return ownerSegs;
+  };
+
+  const isStrictOwnerPrefix = (ancestor: string[], descendant: string[]): boolean => {
+    if (ancestor.length >= descendant.length) return false;
+    for (let i = 0; i < ancestor.length; i++) {
+      if (ancestor[i] !== descendant[i]) return false;
+    }
+    return true;
   };
 
   for (let r = 0; r < refs.length - 1; r++) {
@@ -1180,7 +1306,11 @@ export function checkPortConjugationMismatch(db: QueryDB, self: SymbolEntry): Li
     const tgtInfo = getPortTypingInfo(targetEntry);
     if (!srcInfo.baseType || !tgtInfo.baseType || srcInfo.baseType !== tgtInfo.baseType) continue;
 
-    const isPeerConnection = sourceName.includes(".") === targetName.includes(".");
+    const srcOwnerPath = resolveEndpointOwnerPath(sourceName);
+    const tgtOwnerPath = resolveEndpointOwnerPath(targetName);
+    const isDelegationConnection =
+      isStrictOwnerPrefix(srcOwnerPath, tgtOwnerPath) || isStrictOwnerPrefix(tgtOwnerPath, srcOwnerPath);
+    const isPeerConnection = !isDelegationConnection;
     const srcDir = sourceEntry.metadata?.["direction"];
     const tgtDir = targetEntry.metadata?.["direction"];
     const sameExplicitDirection =
@@ -1221,9 +1351,13 @@ export function checkBindingConnectorTypeMismatch(db: QueryDB, self: SymbolEntry
   };
 
   const getFeatureType = (entry: SymbolEntry): string | null => {
-    const typeChild = db.childrenOf(entry.id).find((c) => c.ruleName === "OwnedFeatureTyping");
-    if (typeChild?.name) return normalizeTypeName(typeChild.name);
-    if (entry.metadata?.["typeSpecifier"]) return normalizeTypeName(String(entry.metadata["typeSpecifier"]));
+    const typeChild = db
+      .childrenOf(entry.id)
+      .find((c) => c.ruleName === "OwnedFeatureTyping" || c.ruleName === "ConjugatedPortTyping");
+    if (typeChild?.name) return normalizeTypeName(stripLeadingTilde(typeChild.name));
+    if (entry.metadata?.["typeSpecifier"]) {
+      return normalizeTypeName(stripLeadingTilde(String(entry.metadata["typeSpecifier"])));
+    }
     const leaves = getSymbolLeaves(db, entry);
     const colonIdx = leaves.findIndex((l) => l.text === ":");
     const typeChain = colonIdx !== -1 ? readDottedChainFromLeaves(leaves, colonIdx + 1) : null;
@@ -1351,8 +1485,12 @@ export function checkImportResolution(db: QueryDB, self: SymbolEntry): LintResul
   if (!rawImport) return null;
 
   let cleanTarget = rawImport.trim();
-  while (cleanTarget.endsWith("::*") || cleanTarget.endsWith(".*")) {
-    cleanTarget = cleanTarget.slice(0, cleanTarget.endsWith("::*") ? -3 : -2);
+  while (cleanTarget.endsWith("::**") || cleanTarget.endsWith("::*") || cleanTarget.endsWith(".*")) {
+    if (cleanTarget.endsWith(".*")) {
+      cleanTarget = cleanTarget.slice(0, -2);
+    } else {
+      cleanTarget = stripNamespaceWildcard(cleanTarget);
+    }
   }
   cleanTarget = cleanTarget.trim();
   if (!cleanTarget || isStdlibOrBuiltinSymbol(cleanTarget)) return null;

@@ -92,6 +92,25 @@ export interface ScannedClassLayout {
 }
 
 /**
+ * Returns true if `'` at `idx` in `text` is a postfix matrix transpose operator rather than
+ * the opening quote of a Modelica quoted identifier (`'...'`).
+ */
+function isMatrixTransposeAt(text: string, idx: number): boolean {
+  let k = idx - 1;
+  while (k >= 0 && (text[k] === " " || text[k] === "\t")) k--;
+  if (k < 0) return false;
+  const code = text.charCodeAt(k);
+  return (
+    (code >= 65 && code <= 90) || // A-Z
+    (code >= 97 && code <= 122) || // a-z
+    (code >= 48 && code <= 57) || // 0-9
+    code === 95 || // _
+    code === 41 || // )
+    code === 93 // ]
+  );
+}
+
+/**
  * Replaces the interior of comments (`//`, `/* ... * /`), string literals (`"..."`),
  * and quoted identifiers (`'...'`) with spaces while preserving exact character offsets
  * and every newline `\n`. Opening and closing quotes (`""`, `''`) remain intact.
@@ -135,6 +154,13 @@ export function maskModelicaCommentsAndStrings(text: string): string {
       continue;
     }
 
+    // Postfix matrix transpose operator `'` (e.g. `A'`, `(A+B)'`, `M[1]'`)
+    if (ch === "'" && isMatrixTransposeAt(text, i)) {
+      out[i] = "'";
+      i++;
+      continue;
+    }
+
     // String literal "..." or quoted identifier '...'
     if (ch === '"' || ch === "'") {
       const quote = ch;
@@ -142,7 +168,16 @@ export function maskModelicaCommentsAndStrings(text: string): string {
       i++;
       while (i < len) {
         const c = text[i]!;
+        if (quote === "'" && c === "\n") {
+          // Quoted identifiers cannot span lines; stop so unclosed apostrophes don't swallow the file
+          break;
+        }
         if (c === "\\" && i + 1 < len) {
+          if (quote === "'" && text[i + 1] === "\n") {
+            out[i] = " ";
+            i++;
+            break;
+          }
           out[i] = " ";
           out[i + 1] = text[i + 1] === "\n" ? "\n" : " ";
           i += 2;
@@ -255,14 +290,19 @@ function tokenizeMasked(rawText: string, maskedText: string, startOffset = 0, en
       tokens.push({ kind: "word", text: rawText.slice(s, i), start: s, end: i });
       continue;
     }
+    if (ch === "'" && isMatrixTransposeAt(rawText, i)) {
+      tokens.push({ kind: "punct", text: "'", start: i, end: i + 1 });
+      i++;
+      continue;
+    }
     if (ch === '"' || ch === "'") {
       const quote = ch;
       const s = i;
       i++;
-      while (i < endOffset && maskedText[i] !== quote) {
+      while (i < endOffset && maskedText[i] !== quote && !(quote === "'" && maskedText[i] === "\n")) {
         i++;
       }
-      if (i < endOffset) i++;
+      if (i < endOffset && maskedText[i] === quote) i++;
       tokens.push({
         kind: quote === '"' ? "string" : "qident",
         text: rawText.slice(s, i),
@@ -1245,14 +1285,17 @@ interface ScannedDiagramAnnotation {
   };
 }
 
+interface ScannedTransformBlock {
+  origin?: [number, number];
+  extent?: [[number, number], [number, number]];
+  rotation?: number;
+}
+
 interface ScannedPlacementAnnotation {
   "@type": "Placement";
-  transformation: {
-    "@type": "transformation";
-    origin?: [number, number];
-    extent?: [[number, number], [number, number]];
-    rotation?: number;
-  };
+  visible?: boolean;
+  transformation?: ScannedTransformBlock & { "@type": "transformation" };
+  iconTransformation?: ScannedTransformBlock & { "@type": "iconTransformation" };
 }
 
 interface ScannedLineAnnotation {
@@ -1290,27 +1333,58 @@ function parseDiagramAnnotationFromSlice(annSlice: string): ScannedDiagramAnnota
   };
 }
 
+function parseTransformBlockFromBody(rawBody: string, maskedBody: string): ScannedTransformBlock {
+  const extent = parseExtentMatrix(rawBody, maskedBody);
+  const originVal = findNamedFieldValueSlice(maskedBody, rawBody, "origin");
+  const origin = originVal ? (parseNumberPair(originVal) ?? undefined) : undefined;
+  const rotVal = findNamedFieldValueSlice(maskedBody, rawBody, "rotation");
+  const hasRot = rotVal !== null && isSignedAsciiNumberText(rotVal);
+
+  return {
+    ...(origin ? { origin } : {}),
+    ...(extent ? { extent } : {}),
+    ...(hasRot ? { rotation: Number(rotVal) } : {}),
+  };
+}
+
 function parsePlacementAnnotationFromSlice(annSlice: string): ScannedPlacementAnnotation | null {
   const masked = maskModelicaCommentsAndStrings(annSlice);
   const call = findKeywordCallBody(annSlice, masked, "Placement");
   if (!call) return null;
   const { body: plBody, bodyMasked: plMasked } = call;
 
-  const extent = parseExtentMatrix(plBody, plMasked);
-  const originVal = findNamedFieldValueSlice(plMasked, plBody, "origin");
-  const origin = originVal ? (parseNumberPair(originVal) ?? undefined) : undefined;
-  const rotVal = findNamedFieldValueSlice(plMasked, plBody, "rotation");
-  const hasRot = rotVal !== null && isSignedAsciiNumberText(rotVal);
+  const transCall = findKeywordCallBody(plBody, plMasked, "transformation");
+  const iconCall = findKeywordCallBody(plBody, plMasked, "iconTransformation");
 
-  return {
+  const result: ScannedPlacementAnnotation = {
     "@type": "Placement",
-    transformation: {
-      "@type": "transformation",
-      ...(origin ? { origin } : {}),
-      ...(extent ? { extent } : {}),
-      ...(hasRot ? { rotation: Number(rotVal) } : {}),
-    },
   };
+
+  if (transCall) {
+    result.transformation = {
+      "@type": "transformation",
+      ...parseTransformBlockFromBody(transCall.body, transCall.bodyMasked),
+    };
+  }
+  if (iconCall) {
+    result.iconTransformation = {
+      "@type": "iconTransformation",
+      ...parseTransformBlockFromBody(iconCall.body, iconCall.bodyMasked),
+    };
+  }
+
+  // Fallback for shorthand `Placement(extent=...)` without nested transformation/iconTransformation call
+  if (!transCall && !iconCall) {
+    const direct = parseTransformBlockFromBody(plBody, plMasked);
+    if (direct.origin !== undefined || direct.extent !== undefined || direct.rotation !== undefined) {
+      result.transformation = {
+        "@type": "transformation",
+        ...direct,
+      };
+    }
+  }
+
+  return result;
 }
 
 function parseLineAnnotationFromSlice(annSlice: string): ScannedLineAnnotation | null {

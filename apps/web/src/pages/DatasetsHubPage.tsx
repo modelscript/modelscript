@@ -795,7 +795,7 @@ export const DatasetsHubPage: React.FC = () => {
           </SecondaryButton>
           <CardActionLink to="/editor" $primary>
             <CodeIcon size={14} />
-            Open in Ansatz Studio
+            Open in ModelScript Studio
           </CardActionLink>
           <SecondaryButton type="button" onClick={() => void loadShards()} disabled={loading}>
             <SyncIcon size={14} />
@@ -1337,7 +1337,7 @@ export const DatasetsHubPage: React.FC = () => {
           </p>
           <p style={{ margin: 0, fontSize: 12.5 }}>
             Try widening your <code>m_init</code> cap, clearing search text, or compiling a new training shard from
-            Ansatz Studio.
+            ModelScript Studio.
           </p>
         </div>
       ) : (
@@ -1447,7 +1447,7 @@ export const DatasetsHubPage: React.FC = () => {
                   </CardActionLink>
                   <CardActionLink to="/editor">
                     <CodeIcon size={13} />
-                    Open in Ansatz Studio
+                    Open in ModelScript Studio
                   </CardActionLink>
                   <DownloadAnchor
                     href={downloadHref}

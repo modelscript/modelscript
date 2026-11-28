@@ -2,9 +2,9 @@
 
 import { useEditorTheme } from "@modelscript/editor/host";
 import {
-  AnsatzTrainingStudioPanel,
+  ModelScriptTrainingStudioPanel,
   type ComputeDialPreset,
-} from "@modelscript/editor/workbench/panels/AnsatzTrainingStudioPanel.js";
+} from "@modelscript/editor/workbench/panels/ModelScriptTrainingStudioPanel.js";
 import React, { useCallback, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { getVsCodeWebviewApi, useVsCodeHostActions, VsCodeEditorHostProvider } from "./shared/vscode-editor-host.js";
@@ -92,7 +92,7 @@ const TrainingStudioWebviewInner: React.FC = () => {
 
   return (
     <div style={{ width: "100%", height: "100vh", overflow: "auto", boxSizing: "border-box" }}>
-      <AnsatzTrainingStudioPanel
+      <ModelScriptTrainingStudioPanel
         documentUri={docState.documentUri || "memfs:/Main.mo"}
         dialect={docState.dialect || "modelica"}
         sourceCode={docState.sourceCode}

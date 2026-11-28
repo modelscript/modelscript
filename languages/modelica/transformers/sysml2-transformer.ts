@@ -32,22 +32,72 @@ export interface ReasonerFeatureProvider {
   getInferredFeatures?: ((className: string) => { name: string; type: string }[]) | undefined;
 }
 
+const PRIMITIVE_TYPES = new Set(["Real", "Integer", "Boolean", "String"]);
+
+const CONNECTOR_TYPES = new Set([
+  "Pin",
+  "PositivePin",
+  "NegativePin",
+  "Flange",
+  "Flange_a",
+  "Flange_b",
+  "Port",
+  "HeatPort_a",
+  "HeatPort_b",
+  "Terminal",
+  "Plug",
+  "RealInput",
+  "RealOutput",
+  "BooleanInput",
+  "BooleanOutput",
+  "IntegerInput",
+  "IntegerOutput",
+]);
+
+function isPrimitiveType(typeSpec: string): boolean {
+  const leaf = typeSpec.split(".").pop()?.split("::").pop()?.trim() || typeSpec.trim();
+  return PRIMITIVE_TYPES.has(leaf);
+}
+
+function isConnectorComponent(comp: ModelicaComponent, directPortEndpoints: Set<string>): boolean {
+  const leaf = comp.typeSpecifier.split(".").pop()?.trim() || comp.typeSpecifier.trim();
+  if (CONNECTOR_TYPES.has(leaf)) return true;
+  if (comp.typeSpecifier.includes(".Interfaces.")) return true;
+  if (directPortEndpoints.has(comp.name)) return true;
+  return (
+    leaf.endsWith("Pin") ||
+    leaf.endsWith("Port") ||
+    leaf.endsWith("Flange") ||
+    leaf.endsWith("Connector") ||
+    leaf.endsWith("Input") ||
+    leaf.endsWith("Output")
+  );
+}
+
 /**
  * Transforms a Modelica AST model into SysML v2 textual code.
  */
 export function emitSysML2(modelica: ModelicaModel, provider?: ReasonerFeatureProvider): string {
   const lines: string[] = [];
   const prefix = modelica.isPartial ? "abstract " : "";
-  const extendsStr = modelica.extends && modelica.extends.length > 0 ? ` extends ${modelica.extends.join(", ")}` : "";
+  const extendsStr = modelica.extends && modelica.extends.length > 0 ? ` :> ${modelica.extends.join(", ")}` : "";
   lines.push(`${prefix}part def ${modelica.name}${extendsStr} {`);
 
-  // Components (attributes vs ports)
+  const directPortEndpoints = new Set<string>();
+  for (const conn of modelica.connections) {
+    if (!conn.source.includes(".")) directPortEndpoints.add(conn.source);
+    if (!conn.target.includes(".")) directPortEndpoints.add(conn.target);
+  }
+
+  // Components (attributes, ports, and subcomponent parts)
   for (const comp of modelica.components) {
-    if (comp.variability === "parameter") {
-      const valStr = comp.defaultValue ? ` = ${comp.defaultValue}` : "";
-      lines.push(`  attribute ${comp.name}: ${comp.typeSpecifier}${valStr};`);
+    const valStr = comp.defaultValue ? ` = ${comp.defaultValue}` : "";
+    if (isPrimitiveType(comp.typeSpecifier)) {
+      lines.push(`  attribute ${comp.name} : ${comp.typeSpecifier}${valStr};`);
+    } else if (isConnectorComponent(comp, directPortEndpoints)) {
+      lines.push(`  port ${comp.name} : ${comp.typeSpecifier};`);
     } else {
-      lines.push(`  port ${comp.name}: ${comp.typeSpecifier};`);
+      lines.push(`  part ${comp.name} : ${comp.typeSpecifier};`);
     }
   }
 

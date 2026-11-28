@@ -32,6 +32,7 @@ export function lintPsseWorkspace(
 
   let rawUri: string | undefined;
   let rawCase: ReturnType<typeof parseRaw> | undefined;
+  let fallbackEmptyRaw: { uri: string; rawCase: ReturnType<typeof parseRaw> } | undefined;
   const dyrEntries: Array<[string, string]> = [];
   const seqEntries: Array<[string, string]> = [];
   const conEntries: Array<[string, string]> = [];
@@ -69,9 +70,14 @@ export function lintPsseWorkspace(
     } else if (lower.endsWith(".con") || (!lower.endsWith(".raw") && isLikelyConContent(text))) {
       conEntries.push([uri, text]);
     } else if (!rawCase && (uri === rootUri || lower.endsWith(".raw") || entries.length === 1)) {
-      rawUri = uri;
       try {
-        rawCase = parseRaw(text);
+        const parsed = parseRaw(text);
+        if (parsed.buses.size > 0) {
+          rawUri = uri;
+          rawCase = parsed;
+        } else if (!fallbackEmptyRaw) {
+          fallbackEmptyRaw = { uri, rawCase: parsed };
+        }
       } catch {
         // Ignore unparseable/non-RAW buffer
       }
@@ -90,13 +96,23 @@ export function lintPsseWorkspace(
         !u.toLowerCase().endsWith(".idv"),
     );
     if (firstRaw) {
-      rawUri = firstRaw[0];
       try {
-        rawCase = parseRaw(firstRaw[1]);
+        const parsed = parseRaw(firstRaw[1]);
+        if (parsed.buses.size > 0) {
+          rawUri = firstRaw[0];
+          rawCase = parsed;
+        } else if (!fallbackEmptyRaw) {
+          fallbackEmptyRaw = { uri: firstRaw[0], rawCase: parsed };
+        }
       } catch {
         // Ignore unparseable/non-RAW buffer
       }
     }
+  }
+
+  if (!rawCase && fallbackEmptyRaw) {
+    rawUri = fallbackEmptyRaw.uri;
+    rawCase = fallbackEmptyRaw.rawCase;
   }
 
   // Parse .dyr files first and attach merged DYR records to rawCase so all DYR lints
@@ -127,7 +143,16 @@ export function lintPsseWorkspace(
     }
     const caseToLint = mergedDyr ? { ...rawCase, dyr: mergedDyr } : rawCase;
     for (const d of lintPsse(caseToLint, options)) {
-      const isDyrCode = d.code.startsWith("P50") || d.code === "P3004" || d.code === "P7004";
+      const isDyrCode =
+        d.code.startsWith("P50") ||
+        d.code === "P3004" ||
+        d.code === "P7001" ||
+        d.code === "P7004" ||
+        d.code === "P8001" ||
+        d.code === "P8012" ||
+        d.code === "P8015" ||
+        d.code === "P8016" ||
+        d.code === "P8018";
       diagnostics.push({
         uri: isDyrCode && primaryDyrUri ? primaryDyrUri : rawUri,
         code: d.code,
@@ -306,8 +331,12 @@ export function lintPsseWorkspace(
           line: xf.span?.line,
         });
       } else if (
-        xf.cc === 1 &&
-        (Math.abs(xf.rg1) > 1e-6 || Math.abs(xf.xg1) > 1e-6 || Math.abs(xf.rg2) > 1e-6 || Math.abs(xf.xg2) > 1e-6)
+        // CC=1 is grounded wye-grounded wye (Yg-Yg); grounding impedances are valid on grounded windings.
+        // Flag non-zero grounding impedances only on ungrounded vector groups (CC=4/5) or delta windings (CC=2 secondary, CC=3 primary).
+        ((xf.cc === 4 || xf.cc === 5) &&
+          (Math.abs(xf.rg1) > 1e-6 || Math.abs(xf.xg1) > 1e-6 || Math.abs(xf.rg2) > 1e-6 || Math.abs(xf.xg2) > 1e-6)) ||
+        (xf.cc === 2 && (Math.abs(xf.rg2) > 1e-6 || Math.abs(xf.xg2) > 1e-6)) ||
+        (xf.cc === 3 && (Math.abs(xf.rg1) > 1e-6 || Math.abs(xf.xg1) > 1e-6))
       ) {
         diagnostics.push({
           uri,
@@ -318,7 +347,7 @@ export function lintPsseWorkspace(
             xf.i,
             xf.j,
             xf.ckt,
-            `ungrounded CC=1 specifies non-zero grounding impedance`,
+            `ungrounded winding in CC=${xf.cc} specifies non-zero grounding impedance`,
           ),
           line: xf.span?.line,
         });

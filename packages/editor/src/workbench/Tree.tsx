@@ -520,7 +520,7 @@ const TreeNode = React.memo(function TreeNode(props: TreeNodeProps) {
 
           setDragPreview(e, iconSvg, cleanCompositeName, isDark);
 
-          // Clear any active click-to-place ghost; Ansatz Editor uses the native
+          // Clear any active click-to-place ghost; ModelScript Editor uses the native
           // setDragPreview icon for tree drags instead of a duplicate canvas ghost.
           clearPlacement();
         }}

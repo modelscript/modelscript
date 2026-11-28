@@ -4,7 +4,7 @@ import { DiffEditor } from "@monaco-editor/react";
 import type React from "react";
 import { useCallback } from "react";
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { AnsatzSemanticDiffStudio } from "../../components/diff/AnsatzSemanticDiffStudio";
+import { AnsatzSemanticDiffStudio } from "../../components/diff/ModelScriptSemanticDiffStudio";
 import { useTheme } from "../../theme";
 import { ensureMonacoThemesDefined, getMonacoThemeName } from "../../util/monaco-theme";
 import { applyParameterConflictResolution } from "./change-control/badges";

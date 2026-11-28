@@ -261,7 +261,7 @@ export function generateActivSg2000Case(): PsseCase {
           j: bNum,
           k: 0,
           ckt: "1",
-          cw: 1,
+          cw: 2,
           cm: 1,
           mag1: 0,
           mag2: 0,
@@ -432,6 +432,12 @@ export function exportActivSg2000RawString(psseCase: PsseCase = generateActivSg2
     );
   }
   lines.push("0 / END OF LOAD DATA");
+
+  // FIXED SHUNT SECTION
+  for (const shunt of psseCase.fixedShunts) {
+    lines.push(`${shunt.i}, '${shunt.id}', ${shunt.status}, ${shunt.gl.toFixed(2)}, ${shunt.bl.toFixed(2)}`);
+  }
+  lines.push("0 / END OF FIXED SHUNT DATA");
 
   // GENERATOR SECTION
   for (const gen of psseCase.generators) {

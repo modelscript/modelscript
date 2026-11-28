@@ -50,6 +50,8 @@ export interface SysML2GenericDefinition {
   parts?: SysML2PartUsage[] | undefined;
   connections: SysML2Connection[];
   constraints?: string[] | undefined;
+  initialConstraints?: string[] | undefined;
+  definitions?: SysML2GenericDefinition[] | undefined;
 }
 
 import { createWasmParserSync } from "@modelscript/dsl";
@@ -81,10 +83,19 @@ function findNodes(node: any, type: string, results: any[] = []): any[] {
   return results;
 }
 
-function hasAncestorType(node: any, type: string): boolean {
+function hasAncestorType(node: any, type: string, stopAt?: any): boolean {
   let p = node.parent;
-  while (p) {
+  while (p && p !== stopAt) {
     if (p.type === type) return true;
+    p = p.parent;
+  }
+  return false;
+}
+
+function hasAnyAncestorType(node: any, types: ReadonlySet<string>, stopAt?: any): boolean {
+  let p = node.parent;
+  while (p && p !== stopAt) {
+    if (types.has(p.type)) return true;
     p = p.parent;
   }
   return false;
@@ -107,6 +118,8 @@ const KNOWN_PORT_TYPES = new Set([
 ]);
 
 const MODELICA_PRIMITIVE_TYPES = new Set(["Real", "Integer", "Boolean", "String"]);
+const COMPOUND_MO_EQ_ANCESTORS = new Set(["for_equation", "if_equation", "when_equation", "class_definition"]);
+const SYSML_STRUCTURED_EQ_ANCESTORS = new Set(["PartUsage", "StateDefinition", "StateUsage", "ExhibitStateUsage"]);
 
 function stripLeadingChars(text: string, chars: string): string {
   let start = 0;
@@ -152,29 +165,65 @@ function extractSysMLConstraintText(node: any): string {
   return raw.trim();
 }
 
-function parseModelicaWithGLR(modelicaSource: string): SysML2GenericDefinition {
-  const tree = moParser.parse(modelicaSource);
-  const root = tree.rootNode;
+function isSimpleSysmlIdent(s: string): boolean {
+  if (!s) return false;
+  const c0 = s[0]!;
+  if (!((c0 >= "a" && c0 <= "z") || (c0 >= "A" && c0 <= "Z") || c0 === "_")) return false;
+  for (let i = 1; i < s.length; i++) {
+    const c = s[i]!;
+    if (!((c >= "a" && c <= "z") || (c >= "A" && c <= "Z") || (c >= "0" && c <= "9") || c === "_")) return false;
+  }
+  return true;
+}
 
+function collectEquationTextsFromSection(sectionNode: any, targetClassNode: any, outConstraints: string[]): void {
+  const eqAncestors = new Set(["for_equation", "if_equation", "when_equation"]);
+
+  for (const eq of findNodes(sectionNode, "for_equation")) {
+    if (hasAnyAncestorType(eq, eqAncestors, sectionNode)) continue;
+    const txt = eq.text?.trim();
+    if (txt) outConstraints.push(txt);
+  }
+  for (const eq of findNodes(sectionNode, "if_equation")) {
+    if (hasAnyAncestorType(eq, eqAncestors, sectionNode)) continue;
+    const txt = eq.text?.trim();
+    if (txt) outConstraints.push(txt);
+  }
+  for (const eq of findNodes(sectionNode, "when_equation")) {
+    if (hasAnyAncestorType(eq, eqAncestors, sectionNode)) continue;
+    const txt = eq.text?.trim();
+    if (txt) outConstraints.push(txt);
+  }
+
+  for (const eq of findNodes(sectionNode, "simple_equation")) {
+    if (hasAnyAncestorType(eq, COMPOUND_MO_EQ_ANCESTORS, targetClassNode)) continue;
+    const lhs = eq.childForFieldName("lhs")?.text?.trim() || findNodes(eq, "lhs_expression")[0]?.text?.trim() || "";
+    const rhs = eq.childForFieldName("rhs")?.text?.trim() || findNodes(eq, "expression")[0]?.text?.trim() || "";
+    if (lhs || rhs) {
+      outConstraints.push(`${lhs} = ${rhs}`);
+    }
+  }
+}
+
+function parseSingleModelicaClass(classNode: any): SysML2GenericDefinition {
   let name = "ModelicaTranslation";
   let isAbstract = false;
 
-  const classDef = findNodes(root, "class_definition")[0];
-  if (classDef) {
-    const prefixes = findNodes(classDef, "class_prefixes")[0];
-    if (prefixes && prefixes.text.includes("partial")) isAbstract = true;
-    const nameNode = findNodes(classDef, "identifier")[0];
-    if (nameNode) name = nameNode.text.trim();
-  }
+  const prefixes = findNodes(classNode, "class_prefixes")[0];
+  if (prefixes && prefixes.text.includes("partial")) isAbstract = true;
+  const nameNode = findNodes(classNode, "identifier")[0];
+  if (nameNode) name = nameNode.text.trim();
 
   const attributes: SysML2Attribute[] = [];
   const ports: SysML2Port[] = [];
   const parts: SysML2PartUsage[] = [];
   const connections: SysML2Connection[] = [];
   const constraints: string[] = [];
+  const initialConstraints: string[] = [];
 
-  const compClauses = findNodes(root, "component_clause");
+  const compClauses = findNodes(classNode, "component_clause");
   for (const cc of compClauses) {
+    if (hasAncestorType(cc, "class_definition", classNode)) continue;
     const typePrefix = cc.childForFieldName("type_prefix")?.text || "";
     const typeSpec = cc.childForFieldName("type_specifier")?.text?.trim() || "";
     const isParam = typePrefix.includes("parameter");
@@ -259,26 +308,26 @@ function parseModelicaWithGLR(modelicaSource: string): SysML2GenericDefinition {
     }
   }
 
-  const connectEqs = findNodes(root, "connect_equation");
+  const connectEqs = findNodes(classNode, "connect_equation");
   for (const conn of connectEqs) {
+    if (hasAncestorType(conn, "class_definition", classNode)) continue;
     const compRefs = findNodes(conn, "component_reference");
     const lhs = conn.childForFieldName?.("lhs")?.text?.trim() || compRefs[0]?.text?.trim() || "";
     const rhs = conn.childForFieldName?.("rhs")?.text?.trim() || compRefs[1]?.text?.trim() || "";
     connections.push({ source: lhs, target: rhs, kind: "physical" });
   }
 
-  const simpleEqs = findNodes(root, "simple_equation");
-  for (const eq of simpleEqs) {
-    const lhs = eq.childForFieldName("lhs")?.text?.trim() || findNodes(eq, "lhs_expression")[0]?.text?.trim() || "";
-    const rhs = eq.childForFieldName("rhs")?.text?.trim() || findNodes(eq, "expression")[0]?.text?.trim() || "";
-    if (lhs || rhs) {
-      constraints.push(`${lhs} = ${rhs}`);
-    }
+  const eqSections = findNodes(classNode, "equation_section");
+  for (const sec of eqSections) {
+    if (hasAncestorType(sec, "class_definition", classNode)) continue;
+    const isInitialSection = sec.text?.trimStart().startsWith("initial");
+    collectEquationTextsFromSection(sec, classNode, isInitialSection ? initialConstraints : constraints);
   }
 
   const superclasses: string[] = [];
-  const extendsClauses = findNodes(root, "extends_clause");
+  const extendsClauses = findNodes(classNode, "extends_clause");
   for (const ec of extendsClauses) {
+    if (hasAncestorType(ec, "class_definition", classNode)) continue;
     const nameNode =
       ec.childForFieldName?.("name") ||
       ec.childForFieldName?.("type_specifier") ||
@@ -301,35 +350,38 @@ function parseModelicaWithGLR(modelicaSource: string): SysML2GenericDefinition {
     parts,
     connections,
     constraints,
+    ...(initialConstraints.length > 0 ? { initialConstraints } : {}),
   };
 }
 
-function parseSysML2WithGLR(sysmlSource: string): SysML2GenericDefinition {
-  const tree = sysmlParser.parse(sysmlSource);
+function parseModelicaWithGLR(modelicaSource: string): SysML2GenericDefinition {
+  const tree = moParser.parse(modelicaSource);
   const root = tree.rootNode;
 
+  const classDefs = findNodes(root, "class_definition");
+  if (classDefs.length === 0) {
+    return parseSingleModelicaClass(root);
+  }
+  const parsed = classDefs.map((cd) => parseSingleModelicaClass(cd));
+  if (parsed.length === 1) return parsed[0]!;
+  // Prefer composite class with subparts or non-package class
+  const primary =
+    parsed.find((d) => (d.parts?.length ?? 0) > 0) ??
+    parsed.find((_d, idx) => !classDefs[idx]?.text?.trimStart().startsWith("package")) ??
+    parsed[0]!;
+  return {
+    ...primary,
+    definitions: parsed,
+  };
+}
+
+function parseSingleSysML2Node(targetNode: any): SysML2GenericDefinition {
   let name = "SysML2Translation";
   let isAbstract = false;
 
-  let targetNode: any = root;
-  const partDefs = findNodes(root, "PartDefinition");
-  if (partDefs.length > 0) {
-    let selectedDef = partDefs[0];
-    for (const pd of partDefs) {
-      if (findNodes(pd, "PartUsage").length > 0) {
-        selectedDef = pd;
-        break;
-      }
-    }
-    const nameNode = findNodes(selectedDef, "Name")[0] || findNodes(selectedDef, "ID")[0];
-    if (nameNode) name = nameNode.text.trim();
-    if (selectedDef.text.includes("abstract")) isAbstract = true;
-    targetNode = selectedDef;
-  } else {
-    const nameNode = findNodes(root, "Name")[0];
-    if (nameNode) name = nameNode.text.trim();
-    if (root.text.includes("abstract")) isAbstract = true;
-  }
+  const nameNode = findNodes(targetNode, "Name")[0] || findNodes(targetNode, "ID")[0];
+  if (nameNode) name = nameNode.text.trim();
+  if (targetNode.text?.includes("abstract")) isAbstract = true;
 
   const attributes: SysML2Attribute[] = [];
   const ports: SysML2Port[] = [];
@@ -337,15 +389,58 @@ function parseSysML2WithGLR(sysmlSource: string): SysML2GenericDefinition {
   const connections: SysML2Connection[] = [];
   const constraints: string[] = [];
 
+  // Collect continuous states referenced in der(...) and variables solved in equations
+  const derVarNames = new Set<string>();
+  for (const inv of findNodes(targetNode, "InvocationExpression")) {
+    const fnText = inv.text?.trim() || "";
+    if (fnText.startsWith("der(") && fnText.endsWith(")")) {
+      const inner = fnText.slice(4, -1).trim();
+      const base = inner.split(".")[0]?.trim();
+      if (base) derVarNames.add(base);
+    }
+  }
+
+  const assertConstraints = findNodes(targetNode, "AssertConstraintUsage");
+  for (const ac of assertConstraints) {
+    if (hasAnyAncestorType(ac, SYSML_STRUCTURED_EQ_ANCESTORS, targetNode)) continue;
+    const text = extractSysMLConstraintText(ac);
+    if (text && !constraints.includes(text)) {
+      constraints.push(text);
+    }
+  }
+
+  const constraintUsages = findNodes(targetNode, "ConstraintUsage");
+  for (const cu of constraintUsages) {
+    if (hasAnyAncestorType(cu, SYSML_STRUCTURED_EQ_ANCESTORS, targetNode)) continue;
+    const text = extractSysMLConstraintText(cu);
+    if (text && !constraints.includes(text)) {
+      constraints.push(text);
+    }
+  }
+
+  // Also collect variables solved on LHS/RHS of non-der algebraic equations
+  const solvedInEquations = new Set<string>();
+  for (const cText of constraints) {
+    const eqIdx = cText.indexOf("==");
+    const singleEqIdx = eqIdx !== -1 ? eqIdx : cText.indexOf("=");
+    if (singleEqIdx > 0 && !cText.includes("der(")) {
+      const sepLen = eqIdx !== -1 ? 2 : 1;
+      const lhs = cText.slice(0, singleEqIdx).trim();
+      const rhs = cText.slice(singleEqIdx + sepLen).trim();
+      if (isSimpleSysmlIdent(lhs)) solvedInEquations.add(lhs);
+      if (isSimpleSysmlIdent(rhs)) solvedInEquations.add(rhs);
+    }
+  }
+
   const attrUsages = findNodes(targetNode, "AttributeUsage");
   for (const au of attrUsages) {
-    if (hasAncestorType(au, "PartUsage")) continue;
+    if (hasAncestorType(au, "PartUsage", targetNode)) continue;
 
-    const nameNode = findNodes(au, "Name")[0];
+    const aNameNode = findNodes(au, "Name")[0];
     const typeNode = findNodes(au, "FeatureTyping")[0];
     const valNode = findNodes(au, "FeatureValue")[0];
 
-    const attrName = nameNode ? nameNode.text.trim() : "";
+    const attrName = aNameNode ? aNameNode.text.trim() : "";
     const attrType = typeNode
       ? findNodes(typeNode, "QualifiedName")[0]?.text?.trim() || stripLeadingChars(typeNode.text, ":")
       : "Real";
@@ -353,17 +448,23 @@ function parseSysML2WithGLR(sysmlSource: string): SysML2GenericDefinition {
       ? findNodes(valNode, "OwnedExpression")[0]?.text?.trim() || stripLeadingChars(valNode.text, "=:")
       : undefined;
 
+    const headerText = au.text.split(attrName)[0] || "";
+    const hasConstantOrIn = /\b(?:constant|in)\b/.test(headerText);
+    const isInitialAssign = Boolean(valNode?.text?.trimStart().startsWith(":="));
+    const isStateOrAlgebraic = derVarNames.has(attrName) || solvedInEquations.has(attrName) || isInitialAssign;
+    const isParameter = hasConstantOrIn || (attrVal !== undefined && !isStateOrAlgebraic);
+
     attributes.push({
       name: attrName,
       type: attrType,
       defaultValue: attrVal,
-      isParameter: true,
+      isParameter,
     });
   }
 
   const portUsages = findNodes(targetNode, "PortUsage");
   for (const pu of portUsages) {
-    if (hasAncestorType(pu, "PartUsage")) continue;
+    if (hasAncestorType(pu, "PartUsage", targetNode)) continue;
 
     const featureTypings = findNodes(pu, "FeatureTyping");
     let portName = "";
@@ -379,10 +480,10 @@ function parseSysML2WithGLR(sysmlSource: string): SysML2GenericDefinition {
       isConjugated = true;
     } else {
       // Standard: port p : Pin; or port n : ~Pin;
-      const nameNode = findNodes(pu, "Name")[0];
+      const pNameNode = findNodes(pu, "Name")[0];
       const typeNode = featureTypings[0];
 
-      const rawName = nameNode ? nameNode.text.trim() : "";
+      const rawName = pNameNode ? pNameNode.text.trim() : "";
       const rawType = typeNode ? stripLeadingChars(typeNode.text, ":") : "";
 
       if (rawName.startsWith("~") || rawType.startsWith("~")) isConjugated = true;
@@ -403,13 +504,13 @@ function parseSysML2WithGLR(sysmlSource: string): SysML2GenericDefinition {
 
   const partUsages = findNodes(targetNode, "PartUsage");
   for (const pu of partUsages) {
-    if (hasAncestorType(pu, "PartUsage")) continue;
+    if (hasAncestorType(pu, "PartUsage", targetNode)) continue;
 
-    const nameNode = findNodes(pu, "Name")[0];
+    const pNameNode = findNodes(pu, "Name")[0];
     const typeNode = findNodes(pu, "FeatureTyping")[0];
     const multNode = findNodes(pu, "OwnedMultiplicity")[0];
 
-    const partName = nameNode ? nameNode.text.trim() : "";
+    const partName = pNameNode ? pNameNode.text.trim() : "";
     const partType = typeNode
       ? findNodes(typeNode, "QualifiedName")[0]?.text?.trim() || stripLeadingChars(typeNode.text, ":")
       : "";
@@ -439,6 +540,7 @@ function parseSysML2WithGLR(sysmlSource: string): SysML2GenericDefinition {
 
   const connUsages = findNodes(targetNode, "ConnectionUsage");
   for (const cu of connUsages) {
+    if (hasAncestorType(cu, "PartUsage", targetNode)) continue;
     const endMembers = findNodes(cu, "ConnectorEndMember");
     if (endMembers.length >= 2) {
       connections.push({
@@ -449,26 +551,10 @@ function parseSysML2WithGLR(sysmlSource: string): SysML2GenericDefinition {
     }
   }
 
-  const assertConstraints = findNodes(targetNode, "AssertConstraintUsage");
-  for (const ac of assertConstraints) {
-    const text = extractSysMLConstraintText(ac);
-    if (text && !constraints.includes(text)) {
-      constraints.push(text);
-    }
-  }
-
-  const constraintUsages = findNodes(targetNode, "ConstraintUsage");
-  for (const cu of constraintUsages) {
-    if (hasAncestorType(cu, "PartUsage")) continue;
-    const text = extractSysMLConstraintText(cu);
-    if (text && !constraints.includes(text)) {
-      constraints.push(text);
-    }
-  }
-
   const superclasses: string[] = [];
   const subclassificationNodes = findNodes(targetNode, "OwnedSubclassification");
   for (const sc of subclassificationNodes) {
+    if (hasAncestorType(sc, "PartDefinition", targetNode)) continue;
     const scName = findNodes(sc, "QualifiedName")[0]?.text?.trim() || stripLeadingChars(sc.text, ":>");
     if (scName && !superclasses.includes(scName)) {
       superclasses.push(scName);
@@ -488,63 +574,152 @@ function parseSysML2WithGLR(sysmlSource: string): SysML2GenericDefinition {
   };
 }
 
+function parseSysML2WithGLR(sysmlSource: string): SysML2GenericDefinition {
+  const tree = sysmlParser.parse(sysmlSource);
+  const root = tree.rootNode;
+
+  const partDefs = findNodes(root, "PartDefinition");
+  if (partDefs.length === 0) {
+    return parseSingleSysML2Node(root);
+  }
+  const allDefs = partDefs.map((pd) => parseSingleSysML2Node(pd));
+  if (allDefs.length === 1) {
+    return allDefs[0]!;
+  }
+  const primary = allDefs.find((d) => (d.parts?.length ?? 0) > 0) ?? allDefs[0]!;
+  return {
+    ...primary,
+    definitions: allDefs,
+  };
+}
+
+function emitSingleModelica(sysml: SysML2GenericDefinition): string {
+  const lines: string[] = [];
+  const kind = sysml.isAbstract ? "partial model" : "model";
+  lines.push(`${kind} ${sysml.name}`);
+
+  // Extends / superclasses
+  if (sysml.superclasses && sysml.superclasses.length > 0) {
+    for (const sup of sysml.superclasses) {
+      lines.push(`  extends ${sup};`);
+    }
+  }
+
+  // Attributes / parameters
+  for (const attr of sysml.attributes) {
+    const typeStr = mapSysMLTypeToModelica(attr.type);
+    const valStr = attr.defaultValue !== undefined ? ` = ${attr.defaultValue}` : "";
+    const prefix = attr.isParameter !== false ? "parameter " : "";
+    lines.push(`  ${prefix}${typeStr} ${attr.name}${valStr};`);
+  }
+
+  // Ports / connectors
+  for (const port of sysml.ports) {
+    const connType = mapSysMLPortToModelica(port.type, port.isConjugated, port.direction);
+    lines.push(`  ${connType} ${port.name};`);
+  }
+
+  // Subparts / components with array multiplicity and inline parameter modifications
+  if (sysml.parts) {
+    for (const part of sysml.parts) {
+      let dims = "";
+      if (part.multiplicity) {
+        const rangeMatch = part.multiplicity.match(/^1\.\.(\d+)$/);
+        dims = `[${rangeMatch ? rangeMatch[1]! : part.multiplicity}]`;
+      }
+      let mods = "";
+      if (part.attributes && Object.keys(part.attributes).length > 0) {
+        const modParts = Object.entries(part.attributes).map(([k, v]) => `${k}=${v}`);
+        mods = `(${modParts.join(", ")})`;
+      }
+      lines.push(`  ${part.type} ${part.name}${dims}${mods};`);
+    }
+  }
+
+  // Initial equations
+  if (sysml.initialConstraints && sysml.initialConstraints.length > 0) {
+    lines.push("\ninitial equation");
+    for (const ic of sysml.initialConstraints) {
+      lines.push(`  ${ic};`);
+    }
+  }
+
+  // Equations
+  const hasConnections = sysml.connections.length > 0;
+  const hasConstraints = sysml.constraints && sysml.constraints.length > 0;
+
+  if (hasConnections || hasConstraints) {
+    lines.push("\nequation");
+
+    for (const conn of sysml.connections) {
+      lines.push(`  connect(${conn.source}, ${conn.target});`);
+    }
+
+    if (sysml.constraints) {
+      for (const c of sysml.constraints) {
+        lines.push(`  ${c};`);
+      }
+    }
+  }
+
+  lines.push(`end ${sysml.name};`);
+  return lines.join("\n");
+}
+
+function emitSingleSysML2(sysml: SysML2GenericDefinition): string {
+  const lines: string[] = [];
+  const kind = sysml.isAbstract ? "abstract part def" : "part def";
+  const superStr = sysml.superclasses && sysml.superclasses.length > 0 ? ` :> ${sysml.superclasses.join(", ")}` : "";
+  lines.push(`${kind} ${sysml.name}${superStr} {`);
+
+  for (const attr of sysml.attributes) {
+    const valStr = attr.defaultValue !== undefined ? ` = ${attr.defaultValue}` : "";
+    lines.push(`  attribute ${attr.name} : ${attr.type}${valStr};`);
+  }
+
+  for (const port of sysml.ports) {
+    const typePrefix = port.isConjugated ? "~" : "";
+    lines.push(`  port ${port.name} : ${typePrefix}${port.type};`);
+  }
+
+  if (sysml.parts) {
+    for (const part of sysml.parts) {
+      const mult = part.multiplicity ? `[${part.multiplicity}]` : "";
+      let modBody = "";
+      if (part.attributes && Object.keys(part.attributes).length > 0) {
+        const attrLines = Object.entries(part.attributes).map(([k, v]) => `    attribute ${k} = ${v};`);
+        modBody = ` {\n${attrLines.join("\n")}\n  }`;
+      }
+      lines.push(`  part ${part.name} : ${part.type}${mult}${modBody}${modBody ? "" : ";"}`);
+    }
+  }
+
+  if (sysml.connections.length > 0) {
+    let idx = 1;
+    for (const conn of sysml.connections) {
+      lines.push(`  connection conn_${idx++} connect ${conn.source} to ${conn.target};`);
+    }
+  }
+
+  if (sysml.constraints && sysml.constraints.length > 0) {
+    for (const c of sysml.constraints) {
+      lines.push(`  assert constraint { ${c} }`);
+    }
+  }
+
+  lines.push("}");
+  return lines.join("\n");
+}
+
 export class GenericModelicaBridge {
   /**
-   * Compiles a SysML v2 generic AST definition into Modelica source code.
+   * Compiles a SysML v2 generic AST definition (or multi-definition package) into Modelica source code.
    */
   static emitModelica(sysml: SysML2GenericDefinition): string {
-    const lines: string[] = [];
-    const kind = sysml.isAbstract ? "partial model" : "model";
-    lines.push(`${kind} ${sysml.name}`);
-
-    // Extends / superclasses
-    if (sysml.superclasses && sysml.superclasses.length > 0) {
-      for (const sup of sysml.superclasses) {
-        lines.push(`  extends ${sup};`);
-      }
+    if (sysml.definitions && sysml.definitions.length > 1) {
+      return sysml.definitions.map((d) => emitSingleModelica(d)).join("\n\n");
     }
-
-    // Attributes / parameters
-    for (const attr of sysml.attributes) {
-      const typeStr = mapSysMLTypeToModelica(attr.type);
-      const valStr = attr.defaultValue !== undefined ? ` = ${attr.defaultValue}` : "";
-      const prefix = attr.isParameter !== false ? "parameter " : "";
-      lines.push(`  ${prefix}${typeStr} ${attr.name}${valStr};`);
-    }
-
-    // Ports / connectors
-    for (const port of sysml.ports) {
-      const connType = mapSysMLPortToModelica(port.type, port.isConjugated, port.direction);
-      lines.push(`  ${connType} ${port.name};`);
-    }
-
-    // Subparts / components
-    if (sysml.parts) {
-      for (const part of sysml.parts) {
-        lines.push(`  ${part.type} ${part.name};`);
-      }
-    }
-
-    // Equations
-    const hasConnections = sysml.connections.length > 0;
-    const hasConstraints = sysml.constraints && sysml.constraints.length > 0;
-
-    if (hasConnections || hasConstraints) {
-      lines.push("\nequation");
-
-      for (const conn of sysml.connections) {
-        lines.push(`  connect(${conn.source}, ${conn.target});`);
-      }
-
-      if (sysml.constraints) {
-        for (const c of sysml.constraints) {
-          lines.push(`  ${c};`);
-        }
-      }
-    }
-
-    lines.push(`end ${sysml.name};`);
-    return lines.join("\n");
+    return emitSingleModelica(sysml);
   }
 
   /**
@@ -555,15 +730,24 @@ export class GenericModelicaBridge {
     const lines: string[] = [];
     lines.push(`package ${sysml.name}_Package`);
 
-    // Emit subcomponent definitions if provided
+    const emittedNames = new Set<string>();
     if (componentModels) {
-      for (const [, modelCode] of componentModels) {
+      for (const [name, modelCode] of componentModels) {
+        emittedNames.add(name);
         lines.push(modelCode);
       }
     }
 
+    if (sysml.definitions && sysml.definitions.length > 1) {
+      for (const def of sysml.definitions) {
+        if (def.name !== sysml.name && !emittedNames.has(def.name)) {
+          lines.push(emitSingleModelica(def));
+        }
+      }
+    }
+
     // Emit top-level system model
-    lines.push(GenericModelicaBridge.emitModelica(sysml));
+    lines.push(emitSingleModelica(sysml));
 
     lines.push(`end ${sysml.name}_Package;`);
     return lines.join("\n\n");
@@ -580,6 +764,14 @@ export class GenericModelicaBridge {
   }
 
   /**
+   * Parses all `PartDefinition`s in a SysML v2 package or document.
+   */
+  static parseSysML2All(sysmlSource: string): SysML2GenericDefinition[] {
+    const parsed = GenericModelicaBridge.parseSysML2(sysmlSource);
+    return parsed.definitions && parsed.definitions.length > 0 ? parsed.definitions : [parsed];
+  }
+
+  /**
    * Parses standard Modelica model text into a SysML v2 Part Definition using native GLR CST parser.
    */
   static parseModelicaToSysML2(modelicaSource: string): SysML2GenericDefinition {
@@ -590,39 +782,13 @@ export class GenericModelicaBridge {
   }
 
   /**
-   * Emits SysML v2 source code from parsed definition.
+   * Emits SysML v2 source code from parsed definition (preserving sibling definitions if present).
    */
   static emitSysML2(sysml: SysML2GenericDefinition): string {
-    const lines: string[] = [];
-    const kind = sysml.isAbstract ? "abstract part def" : "part def";
-    const superStr = sysml.superclasses && sysml.superclasses.length > 0 ? ` :> ${sysml.superclasses.join(", ")}` : "";
-    lines.push(`${kind} ${sysml.name}${superStr} {`);
-
-    for (const attr of sysml.attributes) {
-      const valStr = attr.defaultValue !== undefined ? ` = ${attr.defaultValue}` : "";
-      lines.push(`  attribute ${attr.name} : ${attr.type}${valStr};`);
+    if (sysml.definitions && sysml.definitions.length > 1) {
+      return sysml.definitions.map((d) => emitSingleSysML2(d)).join("\n\n");
     }
-
-    for (const port of sysml.ports) {
-      const typePrefix = port.isConjugated ? "~" : "";
-      lines.push(`  port ${port.name} : ${typePrefix}${port.type};`);
-    }
-
-    if (sysml.connections.length > 0) {
-      let idx = 1;
-      for (const conn of sysml.connections) {
-        lines.push(`  connection conn_${idx++} connect ${conn.source} to ${conn.target};`);
-      }
-    }
-
-    if (sysml.constraints && sysml.constraints.length > 0) {
-      for (const c of sysml.constraints) {
-        lines.push(`  assert constraint { ${c} }`);
-      }
-    }
-
-    lines.push("}");
-    return lines.join("\n");
+    return emitSingleSysML2(sysml);
   }
 }
 

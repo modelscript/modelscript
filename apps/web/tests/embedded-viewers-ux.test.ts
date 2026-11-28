@@ -229,7 +229,7 @@ Model {
 
     it("assigns unique LSP document URIs per Ansatz instance and allows diagram-only edits", () => {
       const ansatzSrc = fs.readFileSync(
-        path.resolve(import.meta.dirname, "../../../packages/editor/src/workbench/AnsatzEditor.tsx"),
+        path.resolve(import.meta.dirname, "../../../packages/editor/src/workbench/ModelScriptEditor.tsx"),
         "utf8",
       );
       assert.ok(
@@ -496,26 +496,27 @@ Model {
       assert.strictEqual(decoded?.view, "simulation");
       assert.deepStrictEqual(decoded?.files, multiFilePayload.files);
 
-      const ansatzEditorSrc = fs.readFileSync(
-        path.resolve(import.meta.dirname, "../src/pages/AnsatzEditorPage.tsx"),
+      const modelScriptEditorSrc = fs.readFileSync(
+        path.resolve(import.meta.dirname, "../src/pages/ModelScriptEditorPage.tsx"),
         "utf8",
       );
       const embedSrc = fs.readFileSync(
-        path.resolve(import.meta.dirname, "../src/pages/EmbedAnsatzEditorPage.tsx"),
+        path.resolve(import.meta.dirname, "../src/pages/EmbedModelScriptEditorPage.tsx"),
         "utf8",
       );
       assert.ok(
-        ansatzEditorSrc.includes("resolveAnsatzShortlink") && embedSrc.includes("resolveAnsatzShortlink"),
-        "Both AnsatzEditorPage and EmbedAnsatzEditorPage must share resolveAnsatzShortlink for ?ansatz=<id> parity",
+        modelScriptEditorSrc.includes("resolveAnsatzShortlink") && embedSrc.includes("resolveAnsatzShortlink"),
+        "Both ModelScriptEditorPage and EmbedModelScriptEditorPage must share resolveAnsatzShortlink for ?ansatz=<id> parity",
       );
       const sidebarSrc = fs.readFileSync(
         path.resolve(import.meta.dirname, "../../../packages/editor/src/workbench/panels/AnsatzLeftSidebar.tsx"),
         "utf8",
       );
       assert.ok(
-        (ansatzEditorSrc.includes('aria-label="Project files"') || sidebarSrc.includes('aria-label="Project files"')) &&
-          ansatzEditorSrc.includes("onActiveViewChange"),
-        "AnsatzEditorPage/AnsatzLeftSidebar must render multi-file project tabs and synchronize active view changes",
+        (modelScriptEditorSrc.includes('aria-label="Project files"') ||
+          sidebarSrc.includes('aria-label="Project files"')) &&
+          modelScriptEditorSrc.includes("onActiveViewChange"),
+        "ModelScriptEditorPage/AnsatzLeftSidebar must render multi-file project tabs and synchronize active view changes",
       );
     });
 
@@ -525,10 +526,10 @@ Model {
         "utf8",
       );
       assert.ok(
-        codeViewerSrc.includes("AnsatzEditor") &&
+        codeViewerSrc.includes("ModelScriptEditor") &&
           codeViewerSrc.includes('"simulate"') &&
           codeViewerSrc.includes('"split"'),
-        "ModelicaCodeViewer must support interactive Diagram, Simulate, and Split modes backed by AnsatzEditor",
+        "ModelicaCodeViewer must support interactive Diagram, Simulate, and Split modes backed by ModelScriptEditor",
       );
 
       const simPlotSrc = fs.readFileSync(
@@ -716,14 +717,14 @@ Model {
         "CommandPalette must expose context-aware Engineering & Simulation actions on /editor and /render-artifact routes",
       );
 
-      const ansatzEditorSrc = fs.readFileSync(
-        path.resolve(import.meta.dirname, "../src/pages/AnsatzEditorPage.tsx"),
+      const modelScriptEditorSrc = fs.readFileSync(
+        path.resolve(import.meta.dirname, "../src/pages/ModelScriptEditorPage.tsx"),
         "utf8",
       );
       assert.ok(
-        ansatzEditorSrc.includes("handleParametersChange") &&
-          ansatzEditorSrc.includes("externalParams={payload?.params}"),
-        "AnsatzEditorPage must synchronize parameter overrides into compressed #m=... permalinks",
+        modelScriptEditorSrc.includes("handleParametersChange") &&
+          modelScriptEditorSrc.includes("externalParams={payload?.params}"),
+        "ModelScriptEditorPage must synchronize parameter overrides into compressed #m=... permalinks",
       );
     });
   });

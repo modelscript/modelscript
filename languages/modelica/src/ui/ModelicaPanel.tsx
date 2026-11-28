@@ -34,7 +34,17 @@ const TAB_ITEMS: { id: ModelicaTabId; label: string }[] = [
 ];
 
 export const ModelicaPanel: React.FC<LanguagePanelProps> = ({ code, colorMode, mode, isFullScreen = false, host }) => {
-  const [activeTab, setActiveTab] = useState<ModelicaTabId>("diagram");
+  // In Inspector mode the host workbench already provides the real interactive Diagram view
+  // and live MSL component palette — never render the duplicate static Diagram / Library tabs.
+  const showEmbeddedDiagram = mode !== "inspector";
+  const visibleTabs = useMemo(
+    () => (showEmbeddedDiagram ? TAB_ITEMS : TAB_ITEMS.filter((t) => t.id !== "diagram" && t.id !== "library")),
+    [showEmbeddedDiagram],
+  );
+  const [activeTab, setActiveTab] = useState<ModelicaTabId>(() => (showEmbeddedDiagram ? "diagram" : "properties"));
+  const effectiveTab: ModelicaTabId = visibleTabs.some((t) => t.id === activeTab)
+    ? activeTab
+    : (visibleTabs[0]?.id ?? "properties");
   const [canvasThemeOverride, setCanvasThemeOverride] = useState<"light" | "dark" | null>(null);
   const [selectedName, setSelectedName] = useState<string | null>(null);
   const [libQuery, setLibQuery] = useState("");
@@ -205,9 +215,9 @@ export const ModelicaPanel: React.FC<LanguagePanelProps> = ({ code, colorMode, m
         }
       />
 
-      <PanelKpiStrip items={kpis} />
+      {showEmbeddedDiagram && <PanelKpiStrip items={kpis} />}
 
-      <PanelTabBar<ModelicaTabId> tabs={TAB_ITEMS} activeTab={activeTab} onSelect={setActiveTab} />
+      <PanelTabBar<ModelicaTabId> tabs={visibleTabs} activeTab={effectiveTab} onSelect={setActiveTab} />
 
       {statusMessage && (
         <div
@@ -240,7 +250,7 @@ export const ModelicaPanel: React.FC<LanguagePanelProps> = ({ code, colorMode, m
       )}
 
       {/* TAB 1: DIAGRAM */}
-      {activeTab === "diagram" && (
+      {showEmbeddedDiagram && effectiveTab === "diagram" && (
         <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column" }} onClick={handleDiagramClick}>
           <div
             style={{
@@ -287,7 +297,7 @@ export const ModelicaPanel: React.FC<LanguagePanelProps> = ({ code, colorMode, m
       )}
 
       {/* TAB 2: PROPERTIES SHEET */}
-      {activeTab === "properties" && (
+      {effectiveTab === "properties" && (
         <div style={{ flex: 1, overflow: "auto", padding: 12, display: "flex", flexDirection: "column", gap: 12 }}>
           <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
             <label style={{ fontSize: 12, color: "var(--ms-text-muted, #94a3b8)" }}>Component:</label>
@@ -477,7 +487,7 @@ export const ModelicaPanel: React.FC<LanguagePanelProps> = ({ code, colorMode, m
       )}
 
       {/* TAB 3: COMPONENTS OUTLINE */}
-      {activeTab === "components" && (
+      {effectiveTab === "components" && (
         <div style={{ flex: 1, overflow: "auto", padding: 12, display: "flex", flexDirection: "column", gap: 12 }}>
           <div>
             <div
@@ -614,7 +624,7 @@ export const ModelicaPanel: React.FC<LanguagePanelProps> = ({ code, colorMode, m
       )}
 
       {/* TAB 4: LIBRARY BROWSER */}
-      {activeTab === "library" && (
+      {showEmbeddedDiagram && effectiveTab === "library" && (
         <div style={{ flex: 1, overflow: "auto", padding: 12, display: "flex", flexDirection: "column", gap: 10 }}>
           <div style={{ display: "flex", gap: 8 }}>
             <input
@@ -690,7 +700,7 @@ export const ModelicaPanel: React.FC<LanguagePanelProps> = ({ code, colorMode, m
       )}
 
       {/* TAB 5: BLT STRUCTURAL ANALYSIS */}
-      {activeTab === "blt" && (
+      {effectiveTab === "blt" && (
         <PanelBltView
           data={model.blt}
           onRevealLine={(line) => host?.onRevealLine?.(line)}

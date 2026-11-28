@@ -382,6 +382,14 @@ await yargs(rawArgs)
   )
   .command(
     lazy(
+      "tapeout <file>",
+      "Synthesize, verify (SAT LEC), place, route, and export Verilog RTL to GDSII",
+      () => import("./commands/tapeout.js"),
+      "Tapeout",
+    ),
+  )
+  .command(
+    lazy(
       "i18n <paths..>",
       "Extract internationalization (.pot) translation templates from Modelica models",
       () => import("./commands/i18n.js"),
@@ -1379,6 +1387,14 @@ await yargs(rawArgs)
       "List or inspect live Dynamic-m training runs and telemetry time-series",
       () => import("./commands/ml-training.js"),
       "RunsCommand",
+    ),
+  )
+  .command(
+    lazy(
+      "btx <action> [target]",
+      "Inspect hierarchical multi-quant BTX dependency graphs, lazy derivations, or check runnability",
+      () => import("./commands/btx.js"),
+      "BtxCommand",
     ),
   )
   .strictCommands()

@@ -1445,7 +1445,7 @@ const CadStepViewer: React.FC<CadStepViewerProps> = ({
     return payload.callouts.length > 0 || payload.datums.length > 0 ? payload : null;
   }, [viewTab, isScadDialect, effectiveStepSource, pregenGdtOverlay]);
 
-  const handleOpenInAnsatzEditor = () => {
+  const handleOpenInModelScriptEditor = () => {
     const targetUrl = buildEditorUrlForArtifact({
       artifactId: artifactId ?? viewConfig?.artifactId ?? viewConfig?.id,
       viewType: "cad-step",
@@ -2218,7 +2218,7 @@ const CadStepViewer: React.FC<CadStepViewerProps> = ({
                   size="small"
                   variant="primary"
                   leadingVisual={DraftingTriangleIcon}
-                  onClick={handleOpenInAnsatzEditor}
+                  onClick={handleOpenInModelScriptEditor}
                 >
                   Open in Ansatz
                 </Button>
@@ -2287,7 +2287,7 @@ const CadStepViewer: React.FC<CadStepViewerProps> = ({
                     size="small"
                     variant="primary"
                     leadingVisual={DraftingTriangleIcon}
-                    onClick={handleOpenInAnsatzEditor}
+                    onClick={handleOpenInModelScriptEditor}
                   >
                     Open in Ansatz
                   </Button>

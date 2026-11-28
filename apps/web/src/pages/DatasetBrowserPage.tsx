@@ -723,7 +723,7 @@ export const DatasetBrowserPage: React.FC = () => {
     setXrayError(null);
     if (!row.source || !row.source.trim()) {
       setXrayError(
-        "This compiled shard row stores tokenized hypergraph tensors without raw source text. Open in Ansatz Studio to inspect or paste source.",
+        "This compiled shard row stores tokenized hypergraph tensors without raw source text. Open in ModelScript Studio to inspect or paste source.",
       );
       return;
     }
@@ -751,7 +751,7 @@ export const DatasetBrowserPage: React.FC = () => {
     }
   };
 
-  const handleOpenInAnsatzStudio = (row: ShardBrowserRow) => {
+  const handleOpenInModelScriptStudio = (row: ShardBrowserRow) => {
     const params = new URLSearchParams();
     if (row.dialect) params.set("dialect", row.dialect);
     if (row.uri) params.set("title", row.uri);
@@ -1384,9 +1384,9 @@ export const DatasetBrowserPage: React.FC = () => {
                 </div>
               </div>
               <div style={{ display: "flex", gap: 8 }}>
-                <Btn type="button" $variant="primary" onClick={() => handleOpenInAnsatzStudio(xrayRow)}>
+                <Btn type="button" $variant="primary" onClick={() => handleOpenInModelScriptStudio(xrayRow)}>
                   <CodeIcon size={13} />
-                  Open in Ansatz Studio
+                  Open in ModelScript Studio
                   <LinkExternalIcon size={12} />
                 </Btn>
                 <Btn

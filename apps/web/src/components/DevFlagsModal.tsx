@@ -4,7 +4,7 @@ import { CheckIcon, SearchIcon, SyncIcon } from "@primer/octicons-react";
 import { Button, Dialog, TextInput } from "@primer/react";
 import React, { useMemo, useState } from "react";
 import { DEFAULT_FRONTEND_FLAGS, getLanguageFlagKey, useFeatureFlags } from "../FeatureFlagContext";
-import { ALL_ANSATZ_EDITOR_LANGUAGES } from "../pages/ansatz-editor/constants";
+import { ALL_MODELSCRIPT_EDITOR_LANGUAGES } from "../pages/modelscript-editor/constants";
 
 interface DevFlagsModalProps {
   isOpen: boolean;
@@ -18,7 +18,7 @@ interface FlagMetadata {
 }
 
 const LANGUAGE_FLAG_METADATA: Record<string, FlagMetadata> = Object.fromEntries(
-  ALL_ANSATZ_EDITOR_LANGUAGES.map((lang) => {
+  ALL_MODELSCRIPT_EDITOR_LANGUAGES.map((lang) => {
     const key = getLanguageFlagKey(lang.id);
     return [
       key,
@@ -77,8 +77,8 @@ const FLAG_METADATA: Record<string, FlagMetadata> = {
     category: "Simulation",
     description: "In-browser WASM simulation using SUNDIALS CVODE, RK4, and DOPRI5 integrators.",
   },
-  ansatz_editor: {
-    title: "Ansatz",
+  modelscript_editor: {
+    title: "ModelScript Editor",
     category: "Simulation",
     description: "Interactive block-based physical modeling and equation editor.",
   },
@@ -221,6 +221,66 @@ const FLAG_METADATA: Record<string, FlagMetadata> = {
     category: "Advanced",
     description:
       "Enable hybrid AI copilot in Ansatz (local WebGPU, local Ollama/vLLM, Ansatz cloud models, and 3rd-party BYOK providers with MCP tool calling).",
+  },
+  ml_arena: {
+    title: "ML & AI Training Arena / Studio",
+    category: "Advanced",
+    description:
+      "Enable RLHF Arena, Datasets & Recipes, Models Hub, Training Runs, Leaderboards, Vector Memory, and Ansatz AI Studio.",
+  },
+  ai_studio: {
+    title: "AI Studio [Alias]",
+    category: "Advanced",
+    description: "Alias for ml_arena — enable AI Training Studio, RLHF Arena, Datasets, Models, and Runs.",
+  },
+  rlhf_arena: {
+    title: "RLHF Arena [Alias]",
+    category: "Advanced",
+    description: "Alias for ml_arena — enable RLHF Arena and ML training workflows.",
+  },
+  vr_rotunda: {
+    title: "Engineering VR Rotunda & WebXR",
+    category: "Simulation",
+    description:
+      "Enable the 3D Engineering VR Rotunda, WebXR immersive VR/AR sessions, and spatial VR handoff controls.",
+  },
+  vr: {
+    title: "VR & WebXR [Alias]",
+    category: "Simulation",
+    description: "Alias for vr_rotunda — enable Engineering VR Rotunda and WebXR controls.",
+  },
+  webxr_vr: {
+    title: "WebXR VR [Alias]",
+    category: "Simulation",
+    description: "Alias for vr_rotunda — enable WebXR immersive VR/AR mode and Engineering Rotunda.",
+  },
+  inspector_calibration: {
+    title: "Inspector: Parameter Calibration",
+    category: "Simulation",
+    description:
+      "Enable the Calibration subtab (CSV/COMTRADE parameter fitting) inside the ModelScript Editor Inspector.",
+  },
+  inspector_rtm_contracts: {
+    title: "Inspector: RTM & Contracts",
+    category: "Advanced",
+    description:
+      "Enable the Requirements Traceability Matrix (RTM) & Contracts subtab inside the ModelScript Editor Inspector.",
+  },
+  inspector_opt_uq: {
+    title: "Inspector: Optimization & UQ",
+    category: "Simulation",
+    description:
+      "Enable the Optimization, Monte Carlo UQ, and Surrogate subtab inside the ModelScript Editor Inspector.",
+  },
+  inspector_repl: {
+    title: "Inspector: Interactive REPL",
+    category: "Advanced",
+    description: "Enable the interactive expression REPL subtab inside the ModelScript Editor Inspector.",
+  },
+  inspector_modelica_diagram: {
+    title: "Inspector: Modelica Embedded Diagram & Library",
+    category: "Simulation",
+    description: "Show the secondary Diagram and static Library tabs inside the Modelica Domain Inspector panel.",
   },
   feeds_page: {
     title: "External RSS Feeds Page",
