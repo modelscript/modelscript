@@ -189,13 +189,14 @@ export class CosimViewProvider implements vscode.WebviewViewProvider, vscode.Dis
   }
 
   private async checkHealth(): Promise<void> {
+    const historianEnabled = isFeatureEnabled("historian");
     // If local mode is active, report local status
     if (this.localEngine.isLocalMode) {
       this.postMessage({
         type: "healthUpdate",
         api: false,
         mqtt: "local",
-        historian: "local",
+        historian: historianEnabled ? "local" : false,
         localMode: true,
       });
       return;
@@ -214,7 +215,7 @@ export class CosimViewProvider implements vscode.WebviewViewProvider, vscode.Dis
           type: "healthUpdate",
           api: true,
           mqtt: data.mqtt === "connected",
-          historian: data.historian === "connected",
+          historian: historianEnabled && data.historian === "connected",
           localMode: false,
         });
       } else {

@@ -10,16 +10,23 @@ import {
   emitPsseSavCodecAssemblyScript,
   emitPsseSavCodecTypeScriptBindings,
   getPsseWasmParser,
+  inspectPsseSavBuffer,
+  isNativeSiemensPtiSavBuffer,
+  isPsseSavBuffer,
   lintPsse,
   parseIdv,
+  parsePsseSav,
+  parsePsseSavWithDiagnostics,
   parseRaw,
   parseSeq,
   psseLanguage,
   psseOutFortranFrameCodec,
   psseOutStreamCodec,
+  PsseSavParseError,
   psseSavSoaCodec,
   readPsseOutWindow,
   serializePsseRaw,
+  serializePsseSav,
   serializePsseSeq,
   solvePowerFlow,
   streamPsseOut,
@@ -495,5 +502,84 @@ Q
     assert.equal(win.frames.length, 50);
     assert.ok(Math.abs(win.frames[0]!.time - 9.0) < 1e-9);
     assert.ok(Math.abs(win.frames[49]!.time - 9.049) < 1e-9);
+  });
+
+  it("distinguishes ModelScript PSSE_SAV/PSSE_SOA containers from native Siemens PTI v32-v35 .sav snapshots with structured diagnostics", () => {
+    // 1. ModelScript PSSE_SAV container
+    const baseCase = parseRaw(fs.readFileSync(IEEE14_PATH, "utf-8"));
+    const savBuf = serializePsseSav(baseCase);
+    assert.equal(isPsseSavBuffer(savBuf), true);
+    assert.equal(isNativeSiemensPtiSavBuffer(savBuf), false);
+    const msInsp = inspectPsseSavBuffer(savBuf);
+    assert.equal(msInsp.format, "modelscript_sav");
+    assert.equal(msInsp.isModelscriptContainer, true);
+    assert.equal(msInsp.isNativeSiemensPti, false);
+    assert.equal(msInsp.diagnostics.length, 0);
+    const parsedOk = parsePsseSavWithDiagnostics(savBuf);
+    assert.equal(parsedOk.ok, true);
+    assert.equal(parsedOk.psseCase?.buses.size, baseCase.buses.size);
+
+    // 2. Native Siemens PTI v34 Fortran-framed .sav snapshot with case title + 12-char bus labels
+    const buildFortranRec = (payload: Uint8Array): Uint8Array => {
+      const out = new Uint8Array(8 + payload.byteLength);
+      const dv = new DataView(out.buffer);
+      dv.setUint32(0, payload.byteLength, true);
+      out.set(payload, 4);
+      dv.setUint32(4 + payload.byteLength, payload.byteLength, true);
+      return out;
+    };
+    const enc = new TextEncoder();
+    const verBytes = new Uint8Array(8);
+    new DataView(verBytes.buffer).setInt32(0, 34, true);
+    const titleStr = "PSS(R)E-34 EASTERN INTERCONNECTION SNAPSHOT";
+    const titlePayload = enc.encode(titleStr.padEnd(60, " "));
+    const busTablePayload = new Uint8Array(64);
+    busTablePayload.set(enc.encode("SLACK_500   "), 4);
+    busTablePayload.set(enc.encode("NORTH_230   "), 24);
+    busTablePayload.set(enc.encode("SOUTH_138   "), 44);
+
+    const r1 = buildFortranRec(verBytes);
+    const r2 = buildFortranRec(titlePayload);
+    const r3 = buildFortranRec(busTablePayload);
+    const nativePtiBuf = new Uint8Array(r1.byteLength + r2.byteLength + r3.byteLength);
+    nativePtiBuf.set(r1, 0);
+    nativePtiBuf.set(r2, r1.byteLength);
+    nativePtiBuf.set(r3, r1.byteLength + r2.byteLength);
+
+    assert.equal(isPsseSavBuffer(nativePtiBuf), false);
+    assert.equal(isNativeSiemensPtiSavBuffer(nativePtiBuf), true);
+
+    const ptiInsp = inspectPsseSavBuffer(nativePtiBuf);
+    assert.equal(ptiInsp.format, "siemens_pti_sav");
+    assert.equal(ptiInsp.isNativeSiemensPti, true);
+    assert.equal(ptiInsp.isModelscriptContainer, false);
+    assert.equal(ptiInsp.detectedVersion, 34);
+    assert.equal(ptiInsp.endianness, "le");
+    assert.ok(ptiInsp.caseTitles.some((t) => t.includes("EASTERN INTERCONNECTION")));
+    assert.ok(ptiInsp.busLabels.includes("SLACK_500"));
+    assert.ok(ptiInsp.busLabels.includes("NORTH_230"));
+    assert.ok(ptiInsp.busLabels.includes("SOUTH_138"));
+    assert.ok(ptiInsp.diagnostics.some((d) => d.code === "PSSE_SAV_NATIVE_PTI_UNSUPPORTED" && d.severity === "error"));
+    assert.ok(ptiInsp.diagnostics.some((d) => d.code === "PSSE_SAV_HEADER_METADATA" && d.severity === "info"));
+
+    const diagRes = parsePsseSavWithDiagnostics(nativePtiBuf);
+    assert.equal(diagRes.ok, false);
+    assert.equal(diagRes.inspection.detectedVersion, 34);
+    assert.throws(
+      () => parsePsseSav(nativePtiBuf),
+      (err: unknown) =>
+        err instanceof PsseSavParseError &&
+        err.inspection.format === "siemens_pti_sav" &&
+        err.inspection.detectedVersion === 34 &&
+        err.diagnostics.some((d) => d.code === "PSSE_SAV_NATIVE_PTI_UNSUPPORTED"),
+    );
+
+    // 3. Flat Siemens PTI v33 header detection
+    const flatV33 = enc.encode("PSS/E-33.12 SAVNW BASE CASE SNAPSHOT\0\0\0\0BUS_ALPHA   \0\0\0\0BUS_BETA    \0");
+    const flatInsp = inspectPsseSavBuffer(flatV33);
+    assert.equal(flatInsp.format, "siemens_pti_sav");
+    assert.equal(flatInsp.detectedVersion, 33);
+    assert.ok(flatInsp.busLabels.includes("BUS_ALPHA"));
+    assert.ok(flatInsp.busLabels.includes("BUS_BETA"));
   });
 });

@@ -19,9 +19,15 @@ import {
   validateFea,
 } from "@modelscript/fea";
 import {
+  computeQifSemanticTokensData,
+  executeQifAction,
+  formatQifDocument,
+  getQifCodeActions,
+  getQifCompletions,
   getQifDefinition,
   getQifDocumentSymbols,
   getQifHover,
+  getQifInlayHints,
   getQifReferences,
   qifLanguage,
   validateQif,
@@ -40,9 +46,11 @@ import {
   type DocInput,
   docText,
   docUri,
+  fullDocReplaceTextEdit,
   offsetToPos,
   registerStandardPlugin,
   toCodeLenses,
+  toCompletionItems,
   toHover,
   type TreeWrapperInput,
 } from "../standard-plugin.js";
@@ -123,10 +131,149 @@ export function registerCadContinuumPlugins(workspaceManager: WorkspaceManager):
     hoverOffset: getQifHover,
     validate: validateQif,
     customHandlers: {
+      complete: (offset: number, text: string) =>
+        getQifCompletions(text, offset).map((item) => ({
+          label: item.label,
+          kind: item.kind as import("vscode-languageserver").CompletionItemKind,
+          ...(item.detail !== undefined ? { detail: item.detail } : {}),
+          ...(item.documentation !== undefined ? { documentation: item.documentation } : {}),
+          ...(item.insertText !== undefined ? { insertText: item.insertText } : {}),
+        })),
       definition: (offset: number, text: string, uri?: string) =>
         getQifDefinition(text, offset, uri ?? "file:///document.qif", workspaceManager.unifiedWorkspace),
       references: (offset: number, text: string, uri?: string) =>
         getQifReferences(text, offset, uri ?? "file:///document.qif", workspaceManager.unifiedWorkspace),
+      format: (doc: DocInput) => fullDocReplaceTextEdit(doc, formatQifDocument(docText(doc), docUri(doc) || undefined)),
+      codeActions: (
+        doc: DocInput,
+        _range: import("vscode-languageserver").Range,
+        diagnostics: import("vscode-languageserver").Diagnostic[],
+      ) =>
+        getQifCodeActions(
+          docText(doc),
+          diagnostics,
+          docUri(doc) || undefined,
+        ) as unknown as import("vscode-languageserver").CodeAction[],
+      semanticTokens: (doc: DocInput) => computeQifSemanticTokensData(docText(doc)),
+      inlayHints: (doc: DocInput, range?: import("vscode-languageserver").Range) =>
+        getQifInlayHints(docText(doc), range) as unknown as import("vscode-languageserver").InlayHint[],
+    },
+    actionHandlers: Object.fromEntries(
+      [
+        "qif_lint",
+        "qif_spc",
+        "qif_to_dae",
+        "qif_to_sysml2",
+        "qif_to_modelica",
+        "qif_reconcile_step",
+        "qif_synthesize_from_step",
+      ].map((actionId) => [
+        actionId,
+        async (ctx: unknown, inputs: unknown) => {
+          const c = ctx as { documentText?: string } | undefined;
+          const inp = inputs as Record<string, unknown> | undefined;
+          const text =
+            typeof c?.documentText === "string"
+              ? c.documentText
+              : typeof inp?.["content"] === "string"
+                ? inp["content"]
+                : "";
+          return executeQifAction(actionId, text, inp);
+        },
+      ]),
+    ),
+    handlers: {
+      "modelscript/getCadComponents": async (context: CadHandlerContext, params: CadHandlerParams) => {
+        const text =
+          params?.documentText ??
+          params?.text ??
+          context?.documentManager?.documents?.get?.(params?.uri ?? "")?.getText?.() ??
+          "";
+        if (typeof text !== "string" || !text.trim()) return [];
+        const [{ parseQif }, cad] = await Promise.all([import("@modelscript/qif"), import("@modelscript/cad")]);
+        const doc = parseQif(text, params?.uri);
+        if (doc.features.length > 0) {
+          return doc.features.map((f, idx) => {
+            const size = Math.max(0.05, (f.nominalSize ?? 10) * 0.01);
+            const ft = f.featureType.toLowerCase();
+            const solid =
+              ft.includes("cylinder") || ft.includes("circle") || ft.includes("bore")
+                ? cad.cylinder({ radius: size / 2, height: size * 1.4 })
+                : ft.includes("sphere")
+                  ? cad.sphere({ radius: size / 2 })
+                  : ft.includes("plane")
+                    ? cad.box({ width: size * 2.5, height: size * 2.5, depth: Math.max(0.01, size * 0.15) })
+                    : cad.box({ width: size, height: size, depth: size });
+            const mesh = cad.ManifoldWorker.evaluateSolid(solid);
+            const pos: [number, number, number] = f.location
+              ? [f.location[0] * 0.01, f.location[1] * 0.01, f.location[2] * 0.01]
+              : [idx * 0.25, 0, 0];
+            const color: [number, number, number, number] = ft.includes("plane")
+              ? [0.22, 0.74, 0.97, 0.85]
+              : [0.18, 0.83, 0.75, 0.95];
+            return {
+              name: f.name || f.id,
+              shapeType: f.featureType,
+              cad: {
+                uri: params?.uri ?? "qif://inspection",
+                position: pos,
+              },
+              proceduralMesh: {
+                vertices: Array.from(mesh.vertices),
+                indices: Array.from(mesh.indices),
+                normals: Array.from(mesh.normals),
+                color,
+              },
+            };
+          });
+        }
+
+        if (doc.datumDefinitions.length === 0 && doc.characteristics.length === 0) return [];
+
+        const synthesized: Array<Record<string, unknown>> = [];
+        doc.datumDefinitions.forEach((d, dIdx) => {
+          const solid = cad.box({ width: 0.4, height: 0.4, depth: 0.015 });
+          const mesh = cad.ManifoldWorker.evaluateSolid(solid);
+          synthesized.push({
+            name: `Datum ${d.label}`,
+            shapeType: "DatumPlane",
+            cad: {
+              uri: params?.uri ?? "qif://inspection",
+              position: [dIdx * 0.45, 0, -0.04],
+            },
+            proceduralMesh: {
+              vertices: Array.from(mesh.vertices),
+              indices: Array.from(mesh.indices),
+              normals: Array.from(mesh.normals),
+              color: [0.22, 0.74, 0.97, 0.85],
+            },
+          });
+        });
+
+        doc.characteristics.forEach((c, cIdx) => {
+          const isCyl = Boolean(c.isDiametrical) || /diameter|cylindricity|circularity|position/i.test(c.gdtType);
+          const solid = isCyl
+            ? cad.cylinder({ radius: 0.06, height: 0.14 })
+            : cad.box({ width: 0.12, height: 0.12, depth: 0.12 });
+          const mesh = cad.ManifoldWorker.evaluateSolid(solid);
+          synthesized.push({
+            name: `${c.gdtType}_${c.name || c.id}`,
+            shapeType: c.gdtType,
+            cad: {
+              uri: params?.uri ?? "qif://inspection",
+              position: [cIdx * 0.25, 0, 0.06],
+            },
+            proceduralMesh: {
+              vertices: Array.from(mesh.vertices),
+              indices: Array.from(mesh.indices),
+              normals: Array.from(mesh.normals),
+              color: [0.18, 0.83, 0.75, 0.95],
+            },
+          });
+        });
+
+        return synthesized;
+      },
     },
   });
 
@@ -163,6 +310,21 @@ export function registerCadContinuumPlugins(workspaceManager: WorkspaceManager):
         usdLspService.getDocumentSymbols(typeof treeWrapper === "string" ? treeWrapper : (treeWrapper?.text ?? "")),
       hover: (offset: number, text: string) => toHover(usdLspService.getHover(text, offsetToPos(text, offset))),
       validate: (doc: DocInput) => usdLspService.validate(docText(doc)),
+      complete: (offset: number, text: string) => toCompletionItems(usdLspService.getCompletions(text, offset)),
+      definition: (offset: number, text: string, uri?: string) => usdLspService.getDefinition(text, offset, uri),
+      references: (offset: number, text: string, uri?: string) => usdLspService.getReferences(text, offset, uri),
+      format: (doc: DocInput) => fullDocReplaceTextEdit(doc, usdLspService.formatDocument(docText(doc))),
+      codeActions: (
+        doc: DocInput,
+        _range: import("vscode-languageserver").Range,
+        diagnostics: import("vscode-languageserver").Diagnostic[],
+      ) =>
+        usdLspService.getCodeActions(
+          docText(doc),
+          diagnostics,
+          docUri(doc),
+        ) as unknown as import("vscode-languageserver").CodeAction[],
+      semanticTokens: (doc: DocInput) => usdLspService.computeSemanticTokens(docText(doc)),
     },
     handlers: {
       "modelscript/getCadComponents": (context: CadHandlerContext, params: CadHandlerParams) => {

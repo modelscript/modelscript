@@ -344,6 +344,78 @@ describe("package.json#modelscript Pre-Indexed Libraries, FMU & Clean-Room Minin
     }
   });
 
+  it("emits real fmi-ls-emt R/L/C Norton-companion codegen across AS, C, and Fortran and executes compiled WASM", async () => {
+    const rlcPslx = `<project name="RlcLib">
+  <definitions>
+    <Definition classid="UserCmpDefn" name="RlcBranch">
+      <paramlist>
+        <param name="R" value="2.0"/>
+        <param name="L" value="0.01"/>
+        <param name="C" value="1e-6"/>
+      </paramlist>
+      <schematic>
+        <port name="A" x="-36" y="0" dim="3" electype="2" mode="3"/>
+        <port name="B" x="36" y="0" dim="3" electype="2" mode="3"/>
+      </schematic>
+    </Definition>
+  </definitions>
+</project>`;
+
+    const asPkg = extractPscadLibraryPackage(rlcPslx, { implLang: "assemblyscript" });
+    const asSrc = asPkg.files.get("src/RlcBranch.ts") ?? "";
+    assert.ok(!asSrc.includes("TODO"), "Generated AssemblyScript should not contain TODO placeholders");
+    assert.ok(asSrc.includes("R_OHM: f64 = 2.0"), "Expected extracted R parameter");
+    assert.ok(asSrc.includes("L_HENRY: f64 = 0.01"), "Expected extracted L parameter");
+    assert.ok(asSrc.includes("C_FARAD: f64 = 0.000001") || asSrc.includes("C_FARAD: f64 = 1e-6"));
+    assert.ok(asSrc.includes("iHistL") && asSrc.includes("iHistC"));
+
+    const cPkg = extractPscadLibraryPackage(rlcPslx, { implLang: "c" });
+    const cSrc = cPkg.files.get("src/RlcBranch.c") ?? "";
+    assert.ok(!cSrc.includes("TODO"), "Generated C should not contain TODO placeholders");
+    assert.ok(cSrc.includes("RlcBranch_stampCompanion") && cSrc.includes("RlcBranch_doStep"));
+    assert.ok(cSrc.includes("RlcBranch_iHistL"));
+
+    const fPkg = extractPscadLibraryPackage(rlcPslx, { implLang: "fortran" });
+    const fSrc = fPkg.files.get("src/RlcBranch.f90") ?? "";
+    assert.ok(fSrc.includes("RlcBranch_stamp_companion") && fSrc.includes("RlcBranch_do_step"));
+    assert.ok(fSrc.includes("i_hist_l") && fSrc.includes("i_hist_c"));
+
+    // Compile the generated AssemblyScript Norton-companion to WASM and verify trapezoidal conductance & iHist update
+    const compiled = await compileAssemblyScriptCompanion(asSrc);
+    assert.ok(
+      compiled.wasmBytes && compiled.wasmBytes.byteLength > 0,
+      `Expected valid WASM bytes from pslx-extractor codegen, stderr=${compiled.stderr}`,
+    );
+    const mod = new WebAssembly.Module(new Uint8Array(compiled.wasmBytes));
+    const inst = new WebAssembly.Instance(mod, { env: { abort: () => {} } });
+    const ex = inst.exports as {
+      memory: WebAssembly.Memory;
+      RlcBranch_stampCompanion: (t: number, dt: number, gPtr: number, iPtr: number) => void;
+      RlcBranch_doStep: (t: number, dt: number, vPtr: number) => void;
+    };
+    const dt = 50e-6;
+    const gPtr = 1024;
+    const iPtr = 1096;
+    const vPtr = 1120;
+    ex.RlcBranch_stampCompanion(0, dt, gPtr, iPtr);
+    const f64 = new Float64Array(ex.memory.buffer);
+    const expectedGL = dt / (2.0 * 0.01 + 2.0 * dt);
+    const expectedGC = (2.0 * 1e-6) / dt;
+    const expectedGEq = expectedGL + expectedGC;
+    assert.ok(Math.abs(f64[(gPtr >> 3) + 0]! - expectedGEq) < 1e-12);
+    assert.ok(Math.abs(f64[(gPtr >> 3) + 4]! - expectedGEq) < 1e-12);
+    assert.ok(Math.abs(f64[(gPtr >> 3) + 8]! - expectedGEq) < 1e-12);
+    assert.equal(f64[(gPtr >> 3) + 1], 0);
+    assert.equal(f64[(iPtr >> 3) + 0], 0);
+
+    f64[(vPtr >> 3) + 0] = 1000.0;
+    f64[(vPtr >> 3) + 1] = -500.0;
+    f64[(vPtr >> 3) + 2] = -500.0;
+    ex.RlcBranch_doStep(0, dt, vPtr);
+    ex.RlcBranch_stampCompanion(dt, dt, gPtr, iPtr);
+    assert.ok(Math.abs(f64[(iPtr >> 3) + 0]!) > 1.0, "Expected non-zero trapezoidal history current after doStep");
+  });
+
   it("loads built-in pscad-master-lib runtime.wasm and compiles AssemblyScript companions on the fly", async () => {
     ensureBuiltInPscadLibraryRegistered();
     const pkg = globalLibraryRegistry

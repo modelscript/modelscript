@@ -315,6 +315,7 @@ export async function compileScadToUsdz(
   return compileToUsdz(solid, options);
 }
 
+export * from "./lsp-providers.js";
 export * from "./lsp-validator.js";
 export * from "./step-compiler.js";
 export * from "./workspace-lint.js";

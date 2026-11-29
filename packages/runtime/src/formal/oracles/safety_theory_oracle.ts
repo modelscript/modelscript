@@ -138,6 +138,12 @@ export class SafetyTheoryOracle implements TheoryOracle {
     this.trail.mapSet(this.hazards, hazard.id, { ...hazard });
   }
 
+  public hasActiveState(): boolean {
+    return (
+      this.failureModes.size > 0 || this.ftaNodes.size > 0 || this.hazards.size > 0 || this.activeLiterals.length > 0
+    );
+  }
+
   public assertLiteral(lit: TheoryLiteral): boolean {
     this.trail.arrayPush(this.activeLiterals, lit);
     const { predicate, args } = lit;

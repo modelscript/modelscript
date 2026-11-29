@@ -2,10 +2,10 @@
 <script setup lang="ts">
 import { isPricingEnabled } from "../data/feature-flags";
 import type { IconName } from "../data/icons";
-import { useAnsatzOrigin } from "../util/ansatz";
+import { useWorkbenchUrls } from "../util/ansatz";
 import MsIcon from "./MsIcon.vue";
 
-const { ansatzOrigin } = useAnsatzOrigin();
+const { editorUrl, studioUrl } = useWorkbenchUrls();
 
 const pillars: { icon: IconName; title: string; body: string }[] = [
   {
@@ -51,7 +51,7 @@ const pillars: { icon: IconName; title: string; body: string }[] = [
             </a>
             <a
               class="ms-btn ms-btn-lg ms-btn-ghost"
-              :href="`${ansatzOrigin}/editor`"
+              :href="editorUrl"
               target="_blank"
               rel="noopener noreferrer"
             >
@@ -59,7 +59,7 @@ const pillars: { icon: IconName; title: string; body: string }[] = [
             </a>
           </div>
           <nav class="cta-links" aria-label="More ways to get started">
-            <a :href="`${ansatzOrigin}/studio`" target="_blank" rel="noopener noreferrer">ModelScript Studio</a>
+            <a :href="studioUrl" target="_blank" rel="noopener noreferrer">ModelScript Studio</a>
             <a v-if="isPricingEnabled" href="/pricing">Plans &amp; Pricing</a>
             <a href="https://github.com/modelscript/modelscript" target="_blank" rel="noopener noreferrer">GitHub</a>
           </nav>

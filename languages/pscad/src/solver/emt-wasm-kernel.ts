@@ -82,6 +82,7 @@ export function solveEmtWithWasm(ctx: EmtWasmKernelContext): EmtSolverResult | n
   }
 
   // Fall back to TS if features requiring coupled TS physics are active
+  // Note: `br.shuntG > 0` stays gated because `emt_add_branch` in `wasm_emt.ts` lacks a shunt conductance parameter.
   if (
     ctx.companionBranches.some(
       (br) =>
@@ -105,7 +106,7 @@ export function solveEmtWithWasm(ctx: EmtWasmKernelContext): EmtSolverResult | n
     ctx.bridgeRuntimeStates.length > 0 ||
     ctx.bergeronLines.some((b) => b.hasModal) ||
     (ctx.options.useWasm !== true &&
-      (ctx.bergeronLines.length > 0 || (ctx.netlist.faults?.length ?? 0) > 0 || ctx.nBuses >= 50)) ||
+      (ctx.bergeronLines.length > 0 || (ctx.netlist.faults?.length ?? 0) > 0 || ctx.nBuses > 256)) ||
     ctx.fmuStates.length > 0 ||
     Boolean(ctx.options?.boundaryFeeds?.length) ||
     Boolean(ctx.options?.initializeFromLoadFlow) ||

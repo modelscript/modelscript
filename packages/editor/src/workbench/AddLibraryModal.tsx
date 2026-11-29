@@ -155,7 +155,14 @@ const SchematicPreview: React.FC<{
 
   const sanitizedHtml = useMemo(() => {
     if (activeSvg && activeSvg.includes("<svg")) {
-      const adapted = normalizeSvgForIcon(invertSvgColors(activeSvg, isDark));
+      const adapted = normalizeSvgForIcon(
+        invertSvgColors(activeSvg, {
+          isDark,
+          targetBg: "#1e1e22",
+          context: "icon",
+          iconSizePx: 52,
+        }),
+      );
       return DOMPurify.sanitize(adapted, { USE_PROFILES: { svg: true, svgFilters: true } });
     }
     return DOMPurify.sanitize(fallbackSvg, { USE_PROFILES: { svg: true, svgFilters: true } });

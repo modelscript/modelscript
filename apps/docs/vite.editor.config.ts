@@ -54,6 +54,12 @@ function createBrowserNodeBuiltinsShimPlugin() {
       }
       return null;
     },
+    resolveDynamicImport(specifier: string | unknown) {
+      if (typeof specifier === "string" && NODE_BUILTIN_SPECIFIERS.has(specifier)) {
+        return shimPath;
+      }
+      return null;
+    },
   };
 }
 

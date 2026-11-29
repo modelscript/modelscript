@@ -508,8 +508,22 @@ export class UnifiedVerifier {
     const text = ctx.sourceText || "";
 
     // 1. Determine active stages via explicit options or auto-detection
+    const hasExplicitStageSelection = Boolean(
+      options.decisions ||
+      options.regionDecomposition ||
+      options.contracts ||
+      options.stateMachines ||
+      options.flowpipes ||
+      options.barriers ||
+      options.clearance ||
+      options.trajectories ||
+      options.b2b ||
+      options.algorithms ||
+      options.uq ||
+      options.theoryCoordinator,
+    );
     const runAll = options.all === true;
-    const autoDetect = options.all !== false;
+    const autoDetect = options.all !== false && (runAll || !hasExplicitStageSelection);
     const hasDecisions = options.decisions ?? (runAll || (autoDetect && /\b(decide|decision|table)\b/i.test(text)));
     const hasRegionDecomp =
       options.regionDecomposition ??
@@ -684,17 +698,30 @@ export class UnifiedVerifier {
     const durPerStage = Math.max(1, Math.round(satRes.durationMs / 6));
     const stages: Record<string, VerificationStageResult> = {};
 
-    const registeredOracles = new Set<string>(
-      coordinator
-        .getRegisteredOracles()
-        .map((o) => o?.name)
-        .filter((n): n is string => typeof n === "string"),
-    );
+    const oracleByName = new Map<string, { name: string; hasActiveState?: () => boolean }>();
+    for (const o of coordinator.getRegisteredOracles()) {
+      if (o && typeof o.name === "string") {
+        oracleByName.set(o.name, o as { name: string; hasActiveState?: () => boolean });
+      }
+    }
+    const coordExt = coordinator as SemanticTheoryCoordinator & {
+      getActiveLiteralCount?: () => number;
+      getAffectedOracleNames?: () => Set<string>;
+    };
+    const activeLiteralCount =
+      typeof coordExt.getActiveLiteralCount === "function" ? coordExt.getActiveLiteralCount() : 0;
+    const affectedOracles =
+      typeof coordExt.getAffectedOracleNames === "function" ? coordExt.getAffectedOracleNames() : new Set<string>();
 
     const addDomainStage = (stageKey: string, oracleName: string, displayName: string, passSummary: string) => {
-      const isRegistered =
-        registeredOracles.size === 0 ? oracleName !== "SafetyTheoryOracle" : registeredOracles.has(oracleName);
-      if (!isRegistered) {
+      const oracleObj = oracleByName.get(oracleName);
+      const isRegistered = oracleObj !== undefined;
+      const isCulprit = conflict != null && conflict.theoryName === oracleName;
+      const oracleHasDomainFacts =
+        typeof oracleObj?.hasActiveState === "function" ? oracleObj.hasActiveState() : affectedOracles.has(oracleName);
+      const isActive = isRegistered && (isCulprit || oracleHasDomainFacts);
+
+      if (!isActive) {
         stages[stageKey] = {
           stage: stageKey,
           name: displayName,
@@ -702,14 +729,15 @@ export class UnifiedVerifier {
           skipped: true,
           certified: false,
           durationMs: 0,
-          summary: `Not evaluated: ${oracleName} was not registered in the theory coordinator.`,
+          summary: isRegistered
+            ? `Not evaluated: no active assertions for ${oracleName}.`
+            : `Not evaluated: ${oracleName} was not registered in the theory coordinator.`,
           violations: [],
           details: { oracle: oracleName, status: "SKIPPED" },
         };
         return;
       }
 
-      const isCulprit = conflict != null && conflict.theoryName === oracleName;
       const passed = !isCulprit;
       const violations: VerificationViolation[] = [];
 
@@ -752,17 +780,21 @@ export class UnifiedVerifier {
       });
     }
 
+    const masterSkipped = satRes.isSat && activeLiteralCount === 0 && !satRes.reason;
     stages["theory_coordination"] = {
       stage: "theory_coordination",
       name: "Semantic Theory Coordinator (Nelson-Oppen / DPLL(T))",
       passed: satRes.isSat,
-      certified: satRes.isSat,
-      durationMs: Date.now() - t0,
+      ...(masterSkipped ? { skipped: true } : {}),
+      certified: satRes.isSat && !masterSkipped,
+      durationMs: masterSkipped ? 0 : Date.now() - t0,
       summary: satRes.reason
         ? satRes.reason
-        : satRes.isSat
-          ? `All theory oracles mutually satisfiable (${satRes.sharedEqualities.length} shared equalities in ${satRes.iterations} iterations).`
-          : `Formal contradiction detected: ${conflict?.explanation}`,
+        : masterSkipped
+          ? "Not evaluated: no cross-domain theory assertions registered."
+          : satRes.isSat
+            ? `All theory oracles mutually satisfiable (${activeLiteralCount} assertion${activeLiteralCount === 1 ? "" : "s"}, ${satRes.sharedEqualities.length} shared equalities in ${satRes.iterations} iterations).`
+            : `Formal contradiction detected: ${conflict?.explanation}`,
       violations: masterViolations,
       details: satRes,
     };
@@ -775,7 +807,7 @@ export class UnifiedVerifier {
     );
 
     addDomainStage(
-      "decisions",
+      "parameter_constraints",
       "ConstraintTheoryOracle",
       "Guards & Parameter Constraints (SMT / Simplex)",
       "All guard invariants and numerical parameter bounds satisfied.",
@@ -1907,7 +1939,8 @@ export class UnifiedVerifier {
     const t0 = Date.now();
     try {
       let text = ctx.sourceText || "";
-      if (!/\balgorithm\b/.test(text) && ctx.paths && ctx.paths.length > 0) {
+      const isNode = typeof process !== "undefined" && Boolean(process.versions?.node);
+      if (isNode && !/\balgorithm\b/.test(text) && ctx.paths && ctx.paths.length > 0) {
         try {
           const fsId = "node:fs";
           const fs = await import(fsId);
@@ -2549,16 +2582,20 @@ export class UnifiedVerifier {
   public static formatTerminal(report: UnifiedVerificationReport): string {
     const lines: string[] = [];
     const icon = report.summary.overallPassed ? "✔" : "✖";
+    const activeStages = Object.values(report.stages).filter(
+      (st) => !st.skipped && !st.summary.startsWith("Not evaluated:"),
+    );
+    const activeCount = activeStages.length;
     lines.push("");
     lines.push(`=== ModelScript Unified Formal Verification ===`);
     lines.push(`Target: ${report.target || "Workspace"} | Duration: ${report.summary.durationMs.toFixed(1)}ms`);
     lines.push(`Status: ${icon} ${report.summary.overallPassed ? "ALL CERTIFIED / PASSED" : "VIOLATIONS DETECTED"}`);
     lines.push(
-      `Stages: ${report.summary.passedStages}/${report.summary.totalStages} passed (${report.summary.certifiedStages} certified)`,
+      `Stages: ${report.summary.passedStages}/${activeCount} active passed (${report.summary.certifiedStages} certified${report.summary.skippedStages > 0 ? `, ${report.summary.skippedStages} not applicable` : ""})`,
     );
     lines.push("─".repeat(70));
 
-    for (const st of Object.values(report.stages)) {
+    for (const st of activeStages) {
       const stDetails = st.details as StageDetailsShape | undefined;
       const badge = st.passed ? (st.certified ? "[CERTIFIED]" : "[PASSED]   ") : "[FAILED]   ";
       lines.push(`${badge} ${st.name.padEnd(40)} (${st.durationMs.toFixed(1)}ms)`);

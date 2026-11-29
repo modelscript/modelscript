@@ -494,7 +494,7 @@ export class LspClientManager implements vscode.Disposable {
             vscode.workspace.getConfiguration("modelscript").get("registryUrl") ||
             (typeof location !== "undefined" && (location.hostname === "localhost" || location.hostname === "127.0.0.1")
               ? `${location.protocol}//${location.hostname}:3000`
-              : "https://api.modelscript.org"),
+              : "https://registry.modelscript.org"),
           useLocalMsl: !(vscode.workspace.getConfiguration("modelscript").get("library.useApiRegistry") ?? false),
           lazyLoadParsers: true,
           initialLanguageId: vscode.window.activeTextEditor?.document.languageId || "modelica",

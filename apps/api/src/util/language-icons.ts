@@ -12,42 +12,42 @@ interface FallbackSpec {
 }
 
 const FALLBACK_LANGS: Record<string, FallbackSpec> = {
-  pscad: { name: "PSCAD", short: "EMT", color: "#dc2626" },
+  pscad: { name: "PSCAD", short: "PSCX", color: "#dc2626" },
   simulink: { name: "Simulink", short: "SLX", color: "#0284c7" },
-  spice: { name: "SPICE", short: "CKT", color: "#ea580c" },
-  urdf: { name: "URDF", short: "BOT", color: "#7c3aed" },
-  sbml: { name: "SBML", short: "BIO", color: "#16a34a" },
-  reqif: { name: "ReqIF", short: "REQ", color: "#0d9488" },
-  autosar: { name: "AUTOSAR", short: "AUT", color: "#4f46e5" },
-  plcopen: { name: "PLCopen", short: "PLC", color: "#0369a1" },
-  "verilog-a": { name: "Verilog-A", short: "VAMS", color: "#b45309" },
+  spice: { name: "SPICE", short: "SP", color: "#ea580c" },
+  urdf: { name: "URDF", short: "URDF", color: "#7c3aed" },
+  sbml: { name: "SBML", short: "SBML", color: "#16a34a" },
+  reqif: { name: "ReqIF", short: "REQIF", color: "#0d9488" },
+  autosar: { name: "AUTOSAR", short: "ARXML", color: "#4f46e5" },
+  plcopen: { name: "PLCopen", short: "XML", color: "#0369a1" },
+  "verilog-a": { name: "Verilog-A", short: "VA", color: "#b45309" },
   fortran: { name: "Fortran", short: "F90", color: "#6d28d9" },
-  gensys: { name: "GENSYS", short: "RAIL", color: "#15803d" },
-  simpack: { name: "SIMPACK", short: "SIM", color: "#1e40af" },
-  gtsuite: { name: "GT-SUITE", short: "GTS", color: "#9a3412" },
+  gensys: { name: "GENSYS", short: "CALC", color: "#15803d" },
+  simpack: { name: "SIMPACK", short: "SPCK", color: "#1e40af" },
+  gtsuite: { name: "GT-SUITE", short: "GTM", color: "#9a3412" },
   easy5: { name: "EASY5", short: "EZ5", color: "#1d4ed8" },
-  relap5: { name: "RELAP5", short: "NUC", color: "#991b1b" },
-  aspen: { name: "Aspen", short: "ASP", color: "#047857" },
-  energyplus: { name: "EnergyPlus", short: "E+", color: "#15803d" },
+  relap5: { name: "RELAP5", short: "I", color: "#991b1b" },
+  aspen: { name: "Aspen", short: "IN", color: "#047857" },
+  energyplus: { name: "EnergyPlus", short: "IDF", color: "#15803d" },
   qif: { name: "QIF 3.0", short: "QIF", color: "#0284c7" },
-  oscal: { name: "NIST OSCAL", short: "OSC", color: "#7c3aed" },
+  oscal: { name: "NIST OSCAL", short: "OSCAL", color: "#7c3aed" },
   automationml: { name: "AutomationML", short: "AML", color: "#0d9488" },
-  epanet: { name: "EPANET", short: "EPA", color: "#0284c7" },
+  epanet: { name: "EPANET", short: "INP", color: "#0284c7" },
   opendss: { name: "OpenDSS", short: "DSS", color: "#059669" },
-  psse: { name: "PSS/E", short: "PSSE", color: "#b45309" },
-  swmm: { name: "SWMM", short: "SWMM", color: "#0891b2" },
-  "hec-ras": { name: "HEC-RAS", short: "RAS", color: "#0284c7" },
-  modflow: { name: "MODFLOW", short: "FLOW", color: "#0d9488" },
-  landgem: { name: "LandGEM", short: "LGEM", color: "#15803d" },
+  psse: { name: "PSS/E", short: "RAW", color: "#b45309" },
+  swmm: { name: "SWMM", short: "INP", color: "#0891b2" },
+  "hec-ras": { name: "HEC-RAS", short: "G01", color: "#0284c7" },
+  modflow: { name: "MODFLOW", short: "DIS", color: "#0d9488" },
+  landgem: { name: "LandGEM", short: "LFG", color: "#15803d" },
   gtfs: { name: "GTFS", short: "GTFS", color: "#e11d48" },
-  openadr: { name: "OpenADR", short: "ADR", color: "#d97706" },
-  cantera: { name: "Cantera", short: "CT", color: "#dc2626" },
+  openadr: { name: "OpenADR", short: "OADR", color: "#d97706" },
+  cantera: { name: "Cantera", short: "YAML", color: "#dc2626" },
   smiles: { name: "SMILES", short: "SMI", color: "#059669" },
   sbol: { name: "SBOL", short: "SBOL", color: "#16a34a" },
-  bngl: { name: "BNGL", short: "BNG", color: "#0d9488" },
-  sedml: { name: "SED-ML", short: "SED", color: "#4f46e5" },
-  antimony: { name: "Antimony", short: "SB", color: "#16a34a" },
-  ampl: { name: "AMPL", short: "AMPL", color: "#ea580c" },
+  bngl: { name: "BNGL", short: "BNGL", color: "#0d9488" },
+  sedml: { name: "SED-ML", short: "SEDML", color: "#4f46e5" },
+  antimony: { name: "Antimony", short: "ANT", color: "#16a34a" },
+  ampl: { name: "AMPL", short: "MOD", color: "#ea580c" },
 };
 
 /**
@@ -123,12 +123,18 @@ export function getLanguageIconSvg(languageOrPkgName: string): string | null {
   // Fallback branded vector badge for polyglot languages without PNG assets
   const spec = FALLBACK_LANGS[lang] ?? {
     name: languageOrPkgName,
-    short: lang.slice(0, 4).toUpperCase(),
+    short: lang
+      .replace(/[^a-z0-9]/gi, "")
+      .slice(0, 5)
+      .toUpperCase(),
     color: "#0284c7",
   };
-  const badgeSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="100%" height="100%">
-  <rect width="100" height="100" rx="20" fill="${spec.color}"/>
-  <text x="50" y="58" text-anchor="middle" font-family="system-ui, -apple-system, sans-serif" font-weight="800" font-size="28" fill="#ffffff" letter-spacing="1">${spec.short}</text>
+  const label = spec.short.slice(0, 5).toUpperCase();
+  const fontSize =
+    label.length <= 1 ? 82 : label.length === 2 ? 72 : label.length === 3 ? 58 : label.length === 4 ? 46 : 38;
+  const badgeSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 228 150" width="100%" height="100%">
+  <rect x="6" y="6" width="216" height="138" rx="18" fill="${spec.color}"/>
+  <text x="114" y="75" text-anchor="middle" dominant-baseline="central" font-family="ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-weight="700" font-size="${fontSize}" fill="#ffffff">${label}</text>
 </svg>`;
 
   languageIconCache.set(lang, badgeSvg);

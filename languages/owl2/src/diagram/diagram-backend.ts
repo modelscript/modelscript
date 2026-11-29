@@ -29,8 +29,7 @@ import {
 
 export interface Owl2LayoutLike {
   elements?:
-    | Record<string, { x: number; y: number; width?: number | undefined; height?: number | undefined }>
-    | undefined;
+    Record<string, { x: number; y: number; width?: number | undefined; height?: number | undefined }> | undefined;
 }
 
 export interface Owl2BackendDeps<
@@ -40,8 +39,7 @@ export interface Owl2BackendDeps<
   getDocumentText: (uri: string) => string | undefined;
   getAxioms: (uri: string) => TAxiom[];
   getInferredSubClassOf?:
-    | ((uri: string, axioms: TAxiom[]) => { subClassIri: string; superClassIri: string }[])
-    | undefined;
+    ((uri: string, axioms: TAxiom[]) => { subClassIri: string; superClassIri: string }[]) | undefined;
   getLayout?: ((uri: string) => TLayout | undefined) | undefined;
   setLayout?: ((uri: string, layout: TLayout) => void) | undefined;
   createEmptyLayout?: (() => TLayout) | undefined;
@@ -52,14 +50,12 @@ export interface Owl2BackendDeps<
       ) => TLayout)
     | undefined;
   updateConnectionVertices?:
-    | ((layout: TLayout, updates: { id: string; vertices: { x: number; y: number }[] }[]) => TLayout)
-    | undefined;
+    ((layout: TLayout, updates: { id: string; vertices: { x: number; y: number }[] }[]) => TLayout) | undefined;
   removeElements?: ((layout: TLayout, names: string[]) => TLayout) | undefined;
   serializeLayout?: ((layout: TLayout) => string) | undefined;
   getSidecarUri?: ((uri: string) => string) | undefined;
   computeConnectionInsert?:
-    | ((text: string, source: string, target: string, edgeType?: string) => TextEdit[])
-    | undefined;
+    ((text: string, source: string, target: string, edgeType?: string) => TextEdit[]) | undefined;
   computeConnectionDelete?: ((text: string, source: string, target: string) => TextEdit[]) | undefined;
   computeElementInsert?: ((text: string, elementType: string, name: string) => TextEdit[]) | undefined;
   computeElementDelete?: ((text: string, names: string[]) => TextEdit[]) | undefined;
@@ -108,26 +104,32 @@ export class Owl2DiagramBackend<
 
     const relatedAxioms: string[] = [];
     let entityType = "Class";
-    const namePattern = name.replace(/^:/, "");
+    const shortTarget = name.replace(/^.*[#/:]/, "");
+    const matchesIri = (iri?: string): boolean => {
+      if (!iri) return false;
+      return iri === name || iri.replace(/^.*[#/:]/, "") === shortTarget;
+    };
 
     for (const ax of axioms) {
-      const axStr = JSON.stringify(ax);
-      if (axStr.includes(namePattern)) {
-        if (ax.type === "ClassDeclaration" && ax.iri?.includes(namePattern)) entityType = "Class";
-        else if (ax.type === "ObjectPropertyDeclaration" && ax.iri?.includes(namePattern))
-          entityType = "ObjectProperty";
-        else if (ax.type === "DataPropertyDeclaration" && ax.iri?.includes(namePattern)) entityType = "DataProperty";
-        else if (ax.type === "IndividualDeclaration" && ax.iri?.includes(namePattern)) entityType = "Individual";
-
-        if (ax.type === "SubClassOf") {
-          relatedAxioms.push(`SubClassOf(${ax.subClassIri} ${ax.superClassIri})`);
-        } else if (ax.type === "EquivalentClasses") {
-          relatedAxioms.push(`EquivalentClasses(${ax.classIris?.join(" ")})`);
-        } else if (ax.type === "DisjointClasses") {
-          relatedAxioms.push(`DisjointClasses(${ax.classIris?.join(" ")})`);
-        } else if (ax.type === "ObjectPropertyAssertion") {
-          relatedAxioms.push(`ObjectPropertyAssertion(${ax.propertyIri} ${ax.subjectIri} ${ax.objectIri})`);
-        }
+      if (ax.type === "ClassDeclaration" && matchesIri(ax.iri)) {
+        entityType = "Class";
+      } else if (ax.type === "ObjectPropertyDeclaration" && matchesIri(ax.iri)) {
+        entityType = "ObjectProperty";
+      } else if (ax.type === "DataPropertyDeclaration" && matchesIri(ax.iri)) {
+        entityType = "DataProperty";
+      } else if (ax.type === "IndividualDeclaration" && matchesIri(ax.iri)) {
+        entityType = "Individual";
+      } else if (ax.type === "SubClassOf" && (matchesIri(ax.subClassIri) || matchesIri(ax.superClassIri))) {
+        relatedAxioms.push(`SubClassOf(${ax.subClassIri} ${ax.superClassIri})`);
+      } else if (ax.type === "EquivalentClasses" && ax.classIris?.some((c) => matchesIri(c))) {
+        relatedAxioms.push(`EquivalentClasses(${ax.classIris.join(" ")})`);
+      } else if (ax.type === "DisjointClasses" && ax.classIris?.some((c) => matchesIri(c))) {
+        relatedAxioms.push(`DisjointClasses(${ax.classIris.join(" ")})`);
+      } else if (
+        ax.type === "ObjectPropertyAssertion" &&
+        (matchesIri(ax.propertyIri) || matchesIri(ax.subjectIri) || matchesIri(ax.objectIri))
+      ) {
+        relatedAxioms.push(`ObjectPropertyAssertion(${ax.propertyIri} ${ax.subjectIri} ${ax.objectIri})`);
       }
     }
 
@@ -265,8 +267,22 @@ export class Owl2DiagramBackend<
         case "addComponent": {
           const insertFn = this.deps.computeElementInsert ?? computeOWL2ElementInsert;
           const elementType = action.className || "Class";
-          const uniqueName =
-            (action as { name?: string }).name || (action.className ? `${action.className}_1` : "Entity_1");
+          const explicitName = (action as { name?: string }).name;
+          let uniqueName = explicitName ?? "";
+          if (!uniqueName) {
+            const base = action.className || "Entity";
+            const existingNames = new Set<string>();
+            for (const ax of this.deps.getAxioms(params.uri)) {
+              if ("iri" in ax && typeof ax.iri === "string") {
+                existingNames.add(ax.iri.replace(/^.*[#/:]/, ""));
+              }
+            }
+            let seq = 1;
+            while (existingNames.has(`${base}_${seq}`) || docText.includes(`:${base}_${seq}`)) {
+              seq++;
+            }
+            uniqueName = `${base}_${seq}`;
+          }
           allEdits.push(...insertFn(docText, elementType, uniqueName));
           if (this.deps.updateElementPositions && layout) {
             layout = this.deps.updateElementPositions(layout, [
@@ -326,7 +342,111 @@ export class Owl2DiagramBackend<
     };
   }
 
-  drillDown(_params: DiagramDrillDownParams): DiagramDrillDownResult | null {
-    return null;
+  drillDown(params: DiagramDrillDownParams): DiagramDrillDownResult | null {
+    const rawTarget = params.componentName || params.className || params.componentId || params.nodeId;
+    if (!rawTarget) return null;
+
+    const axioms = this.deps.getAxioms(params.uri);
+    const shortTarget = rawTarget.replace(/^.*[#/:]/, "");
+    const matchesIri = (iri?: string): boolean => {
+      if (!iri) return false;
+      return iri === rawTarget || iri.replace(/^.*[#/:]/, "") === shortTarget;
+    };
+
+    // Resolve canonical IRI from ontology axioms or optional entity resolver
+    let resolvedIri = rawTarget;
+    const entityInfo = this.deps.getEntityData?.(params.uri, rawTarget);
+    if (entityInfo?.iri) {
+      resolvedIri = entityInfo.iri;
+    } else {
+      for (const ax of axioms) {
+        if ("iri" in ax && typeof ax.iri === "string" && matchesIri(ax.iri)) {
+          resolvedIri = ax.iri;
+          break;
+        }
+        if (ax.type === "SubClassOf") {
+          if (ax.subClassIri && matchesIri(ax.subClassIri)) {
+            resolvedIri = ax.subClassIri;
+            break;
+          }
+          if (ax.superClassIri && matchesIri(ax.superClassIri)) {
+            resolvedIri = ax.superClassIri;
+            break;
+          }
+        }
+      }
+    }
+
+    // Filter axioms to the focused 1-hop neighborhood of the drilled-down entity
+    const relatedIris = new Set<string>([resolvedIri, rawTarget]);
+    const focusedAxioms: TAxiom[] = [];
+    for (const ax of axioms) {
+      let relevant = false;
+      if ("iri" in ax && typeof ax.iri === "string" && matchesIri(ax.iri)) {
+        relevant = true;
+        relatedIris.add(ax.iri);
+      } else if (ax.type === "SubClassOf" && (matchesIri(ax.subClassIri) || matchesIri(ax.superClassIri))) {
+        relevant = true;
+        if (ax.subClassIri) relatedIris.add(ax.subClassIri);
+        if (ax.superClassIri) relatedIris.add(ax.superClassIri);
+      } else if (
+        (ax.type === "EquivalentClasses" || ax.type === "DisjointClasses") &&
+        ax.classIris?.some((c) => matchesIri(c))
+      ) {
+        relevant = true;
+        for (const c of ax.classIris) relatedIris.add(c);
+      } else if (
+        ax.type === "ObjectPropertyAssertion" &&
+        (matchesIri(ax.propertyIri) || matchesIri(ax.subjectIri) || matchesIri(ax.objectIri))
+      ) {
+        relevant = true;
+        if (ax.subjectIri) relatedIris.add(ax.subjectIri);
+        if (ax.objectIri) relatedIris.add(ax.objectIri);
+      } else if (ax.type === "ClassAssertion" && (matchesIri(ax.classIri) || matchesIri(ax.individualIri))) {
+        relevant = true;
+        if (ax.classIri) relatedIris.add(ax.classIri);
+        if (ax.individualIri) relatedIris.add(ax.individualIri);
+      }
+      if (relevant) {
+        focusedAxioms.push(ax);
+      }
+    }
+
+    // Include declaration axioms for neighboring entities so their node types render accurately
+    for (const ax of axioms) {
+      if (
+        (ax.type === "ClassDeclaration" ||
+          ax.type === "ObjectPropertyDeclaration" ||
+          ax.type === "DataPropertyDeclaration" ||
+          ax.type === "IndividualDeclaration") &&
+        typeof ax.iri === "string" &&
+        relatedIris.has(ax.iri) &&
+        !focusedAxioms.includes(ax)
+      ) {
+        focusedAxioms.push(ax);
+      }
+    }
+
+    const layout = this.deps.getLayout ? this.deps.getLayout(params.uri) : undefined;
+    const inferredSubClassOf = this.deps.getInferredSubClassOf
+      ? this.deps.getInferredSubClassOf(params.uri, focusedAxioms.length > 0 ? focusedAxioms : axioms)
+      : undefined;
+    const builder = this.deps.buildDiagramData ?? buildOWL2DiagramData;
+    const targetAxioms = focusedAxioms.length > 0 ? focusedAxioms : axioms;
+    const childData =
+      targetAxioms.length > 0
+        ? builder(targetAxioms, layout, undefined, inferredSubClassOf ? { inferredSubClassOf } : undefined)
+        : null;
+
+    const shortLabel = resolvedIri.replace(/^.*[#/:]/, "") || resolvedIri;
+    return {
+      targetUri: params.uri,
+      targetClassName: resolvedIri,
+      breadcrumbs: [
+        { id: "root", label: "Ontology", uri: params.uri },
+        { id: params.nodeId || resolvedIri, label: shortLabel, uri: params.uri },
+      ],
+      data: childData,
+    };
   }
 }

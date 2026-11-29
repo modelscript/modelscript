@@ -180,6 +180,192 @@ export const namespaceQueries = {
   imports: (db: QueryDB, self: SymbolEntry) => db.childrenOf(self.id).filter((c) => c.kind === "Import"),
 };
 
+const TOPOLOGY_NODE_RULES = new Set([
+  "PartUsage",
+  "PartDefinition",
+  "PortUsage",
+  "ItemUsage",
+  "ActionUsage",
+  "StateUsage",
+  "SubjectUsage",
+  "ObjectiveRequirementUsage",
+  "Package",
+  "LibraryPackage",
+]);
+
+const TOPOLOGY_EDGE_RULES = new Set([
+  "ConnectionUsage",
+  "FlowUsage",
+  "SuccessionFlowUsage",
+  "InterfaceUsage",
+  "BindingConnectorAsUsage",
+  "AllocationUsage",
+]);
+
+function collectTopologyEndpointsFromCstNode(node: CSTNode | null | undefined, out: string[]): void {
+  if (!node) return;
+  const t = node.type;
+  if (t === "ConnectorEndMember" || t === "FlowEndMember") {
+    const raw = collapseWhitespace(node.text || "");
+    if (raw) {
+      // Strip optional end-name prefix (e.g. `src references a.p` or `end1 ::> a.p`)
+      const cleaned = raw
+        .replace(/^[A-Za-z_][A-Za-z0-9_]*\s+(?:references|::>)\s+/, "")
+        .replace(/;$/, "")
+        .trim();
+      if (cleaned) out.push(cleaned);
+    }
+    return;
+  }
+  const childCount = typeof node.childCount === "number" ? node.childCount : 0;
+  for (let i = 0; i < childCount; i++) {
+    const ch = node.child?.(i);
+    if (ch) collectTopologyEndpointsFromCstNode(ch, out);
+  }
+}
+
+function extractTopologyEndpointsFromLeaves(rawText: string, ruleName: string): string[] {
+  const parsed = parseSysmlSource(rawText);
+  if (!parsed) return [];
+  const cstEndpoints: string[] = [];
+  collectTopologyEndpointsFromCstNode(parsed as unknown as CSTNode, cstEndpoints);
+  if (cstEndpoints.length >= 2) return cstEndpoints;
+
+  const leaves = collectCstLeaves(parsed);
+  if (leaves.length === 0) return [];
+
+  // Handle BindingConnectorAsUsage: `bind <lhs> = <rhs>`
+  if (ruleName === "BindingConnectorAsUsage") {
+    const bindIdx = leaves.findIndex((l) => l.text === "bind");
+    const eqIdx = leaves.findIndex((l, idx) => idx > bindIdx && l.text === "=");
+    if (bindIdx !== -1 && eqIdx !== -1) {
+      const lhs = readDottedChainFromLeaves(leaves, bindIdx + 1)?.text;
+      const rhs = readDottedChainFromLeaves(leaves, eqIdx + 1)?.text;
+      if (lhs && rhs) return [lhs, rhs];
+    }
+  }
+
+  // Handle n-ary connector: `connect (a.p1, b.p2, c.p3)` or `allocate (a, b)`
+  const keywordIdx = leaves.findIndex(
+    (l) => l.text === "connect" || l.text === "allocate" || l.text === "from" || l.text === "flow",
+  );
+  if (keywordIdx !== -1 && leaves[keywordIdx + 1]?.text === "(") {
+    const items: string[] = [];
+    let i = keywordIdx + 2;
+    while (i < leaves.length && leaves[i]!.text !== ")") {
+      if (leaves[i]!.text === ",") {
+        i++;
+        continue;
+      }
+      const chain = readDottedChainFromLeaves(leaves, i);
+      if (chain?.text) {
+        items.push(chain.text);
+        i = Math.max(i + 1, chain.nextIdx);
+      } else {
+        i++;
+      }
+    }
+    if (items.length >= 2) return items;
+  }
+
+  // Handle binary `... <src> to <tgt>`
+  const toIdx = leaves.findIndex((l, idx) => idx > 0 && l.text === "to");
+  if (toIdx !== -1) {
+    // Walk backwards from `to` to find start of source dotted chain
+    let srcStart = toIdx - 1;
+    while (srcStart > 0 && (leaves[srcStart - 1]!.text === "." || leaves[srcStart - 1]!.text === "::")) {
+      srcStart = Math.max(0, srcStart - 2);
+    }
+    const src = readDottedChainFromLeaves(leaves, srcStart)?.text;
+    const tgt = readDottedChainFromLeaves(leaves, toIdx + 1)?.text;
+    if (src && tgt) return [src, tgt];
+  }
+
+  return [];
+}
+
+function extractEdgeEndpoints(db: QueryDB, edge: SymbolEntry): string[] {
+  // 1. Prefer CST ConnectorEndMember / FlowEndMember nodes (handles dotted paths & flows accurately)
+  const cst = db.cstNode(edge.id) as CSTNode | null;
+  if (cst) {
+    const fromCst: string[] = [];
+    collectTopologyEndpointsFromCstNode(cst, fromCst);
+    if (fromCst.length >= 2) return fromCst;
+  }
+
+  // 2. Fallback to SymbolIndex Reference children with full CST text recovery
+  const refs = db.childrenOf(edge.id).filter((c) => c.kind === "Reference");
+  if (refs.length >= 2) {
+    const fromRefs = refs.map((r) => getAllocationEndpointName(db, r)).filter(Boolean);
+    if (fromRefs.length >= 2) return fromRefs;
+  }
+
+  // 3. Fallback to parsing the edge's source slice via native WASM CST leaves
+  const raw = (db.cstText(edge.startOffset, edge.endOffset, edge) || "").trim();
+  if (raw) {
+    const fromLeaves = extractTopologyEndpointsFromLeaves(raw, edge.ruleName);
+    if (fromLeaves.length >= 2) return fromLeaves;
+  }
+
+  return [];
+}
+
+function resolveTopologyEndpoint(
+  db: QueryDB,
+  scopeId: number | null,
+  rawEndpoint: string,
+  nodes: Map<number, import("@modelscript/diagram").TopologyNode>,
+): { symbol: SymbolEntry; portName?: string | undefined } | null {
+  const clean = rawEndpoint.trim();
+  if (!clean) return null;
+
+  // Dotted path like `engine.fuelIn` or `subsystem.pump.outlet`
+  if (clean.includes(".")) {
+    const segments = clean.split(".").filter(Boolean);
+    if (segments.length >= 2) {
+      const ownerPath = segments.slice(0, -1).join(".");
+      const portSegment = segments[segments.length - 1]!;
+      const fullResolved = resolveFeatureInScope(db, scopeId, clean);
+      const ownerResolved = resolveFeatureInScope(db, scopeId, ownerPath);
+
+      if (fullResolved && fullResolved.ruleName === "PortUsage") {
+        if (ownerResolved && nodes.has(ownerResolved.id)) {
+          return { symbol: ownerResolved, portName: fullResolved.name || portSegment };
+        }
+        return { symbol: fullResolved, portName: fullResolved.name || portSegment };
+      }
+      if (ownerResolved) {
+        return { symbol: ownerResolved, portName: portSegment };
+      }
+      if (fullResolved) {
+        return { symbol: fullResolved };
+      }
+    }
+  }
+
+  const direct = resolveFeatureInScope(db, scopeId, clean);
+  if (!direct) return null;
+  if (direct.ruleName === "PortUsage") {
+    const parent = direct.parentId !== null ? db.symbol(direct.parentId) : null;
+    if (parent && nodes.has(parent.id)) {
+      return { symbol: parent, portName: direct.name || undefined };
+    }
+    return { symbol: direct, portName: direct.name || undefined };
+  }
+  return { symbol: direct };
+}
+
+function resolveEntryTypeName(db: QueryDB, entry: SymbolEntry): string {
+  const resolved = usageQueries.resolvedType(db, entry);
+  if (resolved?.name) return resolved.name;
+  for (const ch of db.childrenOf(entry.id)) {
+    if ((ch.ruleName === "OwnedFeatureTyping" || ch.ruleName === "OwnedSubclassification") && ch.name) {
+      return ch.name;
+    }
+  }
+  return "";
+}
+
 /** Structural queries for definitions — filter children by usageKind metadata */
 export const definitionStructuralQueries = {
   ...namespaceQueries,
@@ -208,29 +394,55 @@ export const definitionStructuralQueries = {
     }
     return results;
   },
-  extractTopology: (db: QueryDB, self: SymbolEntry) => {
-    // Basic extraction to stub out Phase 3 logic
+  extractTopology: (db: QueryDB, self: SymbolEntry): import("@modelscript/diagram").TopologyGraph => {
     const rootIds = [self.id];
     const nodes = new Map<number, import("@modelscript/diagram").TopologyNode>();
     const edges: import("@modelscript/diagram").TopologyEdge[] = [];
+    const seenEdges = new Set<string>();
+    const visitedNodes = new Set<number>();
+    const pendingEdgeScopes: Array<{ scopeEntry: SymbolEntry; edgeEntries: SymbolEntry[] }> = [];
+
+    const addEdge = (
+      sourceId: number,
+      targetId: number,
+      connectionId: number,
+      sourcePort?: string,
+      targetPort?: string,
+    ) => {
+      const key = `${sourceId}:${sourcePort ?? ""}->${targetId}:${targetPort ?? ""}:${connectionId}`;
+      if (seenEdges.has(key)) return;
+      seenEdges.add(key);
+      edges.push({
+        sourceId,
+        ...(sourcePort ? { sourcePort } : {}),
+        targetId,
+        ...(targetPort ? { targetPort } : {}),
+        connectionId,
+      });
+    };
 
     const walk = (entryId: number, parentId: number | null, pathPrefix: string) => {
+      if (visitedNodes.has(entryId)) return nodes.get(entryId) ?? null;
       const entry = db.symbol(entryId);
       if (!entry) return null;
+      visitedNodes.add(entryId);
 
       const path = pathPrefix ? `${pathPrefix}.${entry.name}` : entry.name || "";
+      const typeName = resolveEntryTypeName(db, entry);
       const node: import("@modelscript/diagram").TopologyNode = {
         usageId: entry.id,
         path,
         targetClassId: null,
-        typeName: "",
+        typeName,
         children: [],
         parentId,
       };
       nodes.set(entry.id, node);
 
-      // Check allocation
-      const allocations = db.childrenOf(entry.id).filter((c) => c.ruleName === "AllocationUsage");
+      const children = db.childrenOf(entry.id);
+
+      // Resolve allocation targets on this element
+      const allocations = children.filter((c) => c.ruleName === "AllocationUsage");
       for (const alloc of allocations) {
         const target = db.query<SymbolEntry | null>("resolvedTarget", alloc.id);
         if (target) {
@@ -238,66 +450,113 @@ export const definitionStructuralQueries = {
         }
       }
 
-      // Check implements in SysML itself (or modelica index)
+      // Check @SysML(implements="...") metadata or annotation clause
       let implementsTarget = entry.metadata?.["implementsTarget"] as string | undefined;
       const ann = entry.metadata?.["annotationClause"] as string | undefined;
       if (!implementsTarget && ann) {
         implementsTarget = extractSysmlImplementsTarget(ann);
       }
-
       if (implementsTarget) {
         const res = db.byName(implementsTarget);
         if (res && res.length > 0) node.targetClassId = res[0]!.id;
       }
 
-      const parts = db
-        .childrenOf(entry.id)
-        .filter(
-          (c) =>
-            c.ruleName === "PartUsage" || c.ruleName === "SubjectUsage" || c.ruleName === "ObjectiveRequirementUsage",
-        );
-      for (const part of parts) {
-        if (part.ruleName === "ObjectiveRequirementUsage" && !node.targetClassId) {
-          // Find subject inside objective
-          const subjects = db.childrenOf(part.id).filter((c) => c.ruleName === "SubjectUsage");
+      // Walk structural children (parts, ports, definitions in packages, subjects, objectives)
+      const structuralChildren = children.filter((c) => TOPOLOGY_NODE_RULES.has(c.ruleName));
+      for (const child of structuralChildren) {
+        if (child.ruleName === "ObjectiveRequirementUsage" && !node.targetClassId) {
+          const subjects = db.childrenOf(child.id).filter((c) => c.ruleName === "SubjectUsage");
           for (const subj of subjects) {
             const typeNode = usageQueries.resolvedType(db, subj);
             if (typeNode) node.targetClassId = typeNode.id;
           }
         }
 
-        const childNode = walk(part.id, entry.id, path);
+        const childNode = walk(child.id, entry.id, path);
         if (childNode) node.children.push(childNode);
 
-        // If this part is a SubjectUsage and its type maps to a Class or Definition, optionally adopt its targetClassId
-        // to bootstrap the root definition (useful if the subject IS the model to simulate)
-        if (part.ruleName === "SubjectUsage" && !node.targetClassId) {
-          const typeNode = usageQueries.resolvedType(db, part);
+        if (child.ruleName === "SubjectUsage" && !node.targetClassId) {
+          const typeNode = usageQueries.resolvedType(db, child);
           if (typeNode) node.targetClassId = typeNode.id;
         }
       }
 
-      const connects = db.childrenOf(entry.id).filter((c) => c.ruleName === "ConnectionUsage");
-      for (const conn of connects) {
-        // extract endpoints
-        const refs = db.childrenOf(conn.id).filter((c) => c.kind === "Reference");
-        if (refs.length >= 2 && refs[0]!.name && refs[1]!.name) {
-          const src = resolveFeatureInScope(db, conn.parentId, refs[0]!.name);
-          const tgt = resolveFeatureInScope(db, conn.parentId, refs[1]!.name);
-          if (src && tgt) {
-            edges.push({
-              sourceId: src.id,
-              targetId: tgt.id,
-              connectionId: conn.id,
-            });
+      // Also expose ports declared on a part usage's resolved PartDefinition (if not already overridden locally)
+      if (entry.ruleName === "PartUsage") {
+        const resolvedDef = usageQueries.resolvedType(db, entry);
+        if (resolvedDef && resolvedDef.id !== entry.id) {
+          const localPortNames = new Set(
+            children.filter((c) => c.ruleName === "PortUsage" && c.name).map((c) => c.name!),
+          );
+          for (const defChild of db.childrenOf(resolvedDef.id)) {
+            if (defChild.ruleName === "PortUsage" && defChild.name && !localPortNames.has(defChild.name)) {
+              // Ensure the port definition node exists in the graph if not visited yet
+              if (!nodes.has(defChild.id)) {
+                const portNode: import("@modelscript/diagram").TopologyNode = {
+                  usageId: defChild.id,
+                  path: path ? `${path}.${defChild.name}` : defChild.name,
+                  targetClassId: null,
+                  typeName: resolveEntryTypeName(db, defChild),
+                  children: [],
+                  parentId: entry.id,
+                };
+                nodes.set(defChild.id, portNode);
+                node.children.push(portNode);
+              }
+            }
           }
         }
+      }
+
+      // Defer edge extraction until all nodes in the subtree are indexed
+      const edgeEntries = children.filter((c) => TOPOLOGY_EDGE_RULES.has(c.ruleName));
+      if (edgeEntries.length > 0) {
+        pendingEdgeScopes.push({ scopeEntry: entry, edgeEntries });
       }
 
       return node;
     };
 
     walk(self.id, null, "");
+
+    // Second pass: extract connections, flows, interfaces, bindings, and allocations
+    for (const { scopeEntry, edgeEntries } of pendingEdgeScopes) {
+      for (const edge of edgeEntries) {
+        if (edge.ruleName === "AllocationUsage") {
+          const resolvedSrc = db.query<SymbolEntry | null>("resolvedSource", edge.id);
+          const resolvedTgt = db.query<SymbolEntry | null>("resolvedTarget", edge.id);
+          if (resolvedSrc && resolvedTgt) {
+            addEdge(resolvedSrc.id, resolvedTgt.id, edge.id);
+            const srcNode = nodes.get(resolvedSrc.id);
+            if (srcNode && !srcNode.targetClassId) {
+              srcNode.targetClassId = resolvedTgt.id;
+            }
+            continue;
+          }
+        }
+
+        const rawEndpoints = extractEdgeEndpoints(db, edge);
+        if (rawEndpoints.length < 2) continue;
+
+        const resolvedEndpoints = rawEndpoints
+          .map((ep) => resolveTopologyEndpoint(db, edge.parentId ?? scopeEntry.id, ep, nodes))
+          .filter((ep): ep is { symbol: SymbolEntry; portName?: string | undefined } => ep !== null);
+
+        if (resolvedEndpoints.length < 2) continue;
+
+        const src = resolvedEndpoints[0]!;
+        for (let k = 1; k < resolvedEndpoints.length; k++) {
+          const tgt = resolvedEndpoints[k]!;
+          addEdge(src.symbol.id, tgt.symbol.id, edge.id, src.portName, tgt.portName);
+          if (edge.ruleName === "AllocationUsage") {
+            const srcNode = nodes.get(src.symbol.id);
+            if (srcNode && !srcNode.targetClassId) {
+              srcNode.targetClassId = tgt.symbol.id;
+            }
+          }
+        }
+      }
+    }
 
     // Build explicit sysmlPath → simVarName mapping.
     // The root node's path segment is stripped because Modelica (and most simulators)
@@ -3225,6 +3484,7 @@ export const traceabilityQueries = {
 export const packageTraceabilityQueries = {
   ...namespaceQueries,
   ...traceabilityQueries,
+  extractTopology: definitionStructuralQueries.extractTopology,
   emitAxioms,
   inferredTaxonomy: traceabilityQueries.inferredTaxonomy,
   inferredSuperClasses: traceabilityQueries.inferredSuperClasses,

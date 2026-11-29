@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { isModelScriptOrgHost } from "../util/host-mode";
 import { api } from "./client";
 
 export type AdminModerationAction =
@@ -925,6 +926,7 @@ export const pruneAdminAnalytics = async (
 };
 
 export const recordPageViewBeacon = (path: string, surface: "web" | "docs" = "web"): void => {
+  if (isModelScriptOrgHost()) return;
   const cleanPath = (path || "/").split(/[?#]/)[0] || "/";
   const payload = JSON.stringify({ path: cleanPath, surface });
 
@@ -1101,9 +1103,18 @@ export interface PublicInstanceBannerResponse {
   };
 }
 
+let inFlightBannerPromise: Promise<PublicInstanceBannerResponse> | null = null;
+
 export const getPublicInstanceBanner = async (): Promise<PublicInstanceBannerResponse> => {
-  const { data } = await api.get("/instance/banner");
-  return data;
+  if (!inFlightBannerPromise) {
+    inFlightBannerPromise = api
+      .get<PublicInstanceBannerResponse>("/instance/banner")
+      .then((r) => r.data)
+      .finally(() => {
+        inFlightBannerPromise = null;
+      });
+  }
+  return inFlightBannerPromise;
 };
 
 export interface PublicDomainBlockItem {

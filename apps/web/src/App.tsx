@@ -4,7 +4,7 @@ import { ModelScriptEditorLoadingScreen } from "@modelscript/editor/workbench/Mo
 import { BaseStyles, ThemeProvider } from "@primer/react";
 import React, { Suspense } from "react";
 import { BrowserRouter, Link, Navigate, Route, Routes, useLocation, useNavigate, useParams } from "react-router-dom";
-import { getPublicInstanceBanner, recordPageViewBeacon } from "./api/admin";
+import { recordPageViewBeacon } from "./api/admin";
 import { AuthProvider, useAuth } from "./AuthContext";
 import { CapabilitiesProvider } from "./CapabilitiesContext";
 import AdminRoute from "./components/AdminRoute";
@@ -21,7 +21,7 @@ import ScrollToTop, { scrollToTop } from "./components/ScrollToTop";
 import { ToastProvider } from "./components/ToastContext";
 import { WebEditorHostBridge } from "./components/WebEditorHostBridge";
 import { FeatureFlagProvider, useFeatureFlag } from "./FeatureFlagContext";
-import { InstanceBrandingProvider } from "./InstanceBrandingContext";
+import { InstanceBrandingProvider, useInstanceBranding } from "./InstanceBrandingContext";
 import { ModelingPreferencesProvider } from "./ModelingPreferencesContext";
 import { ThemeContextProvider, useTheme } from "./theme";
 
@@ -426,43 +426,35 @@ export function InstanceAnnouncementBanner({
   };
 }) {
   const location = useLocation();
-  const [banner, setBanner] = React.useState(initialBanner ?? null);
+  const branding = useInstanceBranding();
   const [dismissed, setDismissed] = React.useState(false);
 
   React.useEffect(() => {
-    if (initialBanner) return;
-    let mounted = true;
-    getPublicInstanceBanner()
-      .then((res) => {
-        if (mounted) setBanner(res);
-      })
-      .catch(() => {});
-
     const handleUpdated = (e: Event) => {
       const detail = (e as CustomEvent<Record<string, unknown> | undefined>).detail;
-      if (detail && typeof detail === "object") {
-        setBanner((prev) =>
-          prev
-            ? ({ ...prev, ...detail } as NonNullable<typeof initialBanner>)
-            : (detail as unknown as NonNullable<typeof initialBanner>),
-        );
-        if (detail["maintenanceMode"] || detail["maintenanceLevel"] === "scheduled") {
-          setDismissed(false);
-        }
-      } else {
-        getPublicInstanceBanner()
-          .then((res) => {
-            if (mounted) setBanner(res);
-          })
-          .catch(() => {});
+      if (detail && (detail["maintenanceMode"] || detail["maintenanceLevel"] === "scheduled")) {
+        setDismissed(false);
       }
     };
     window.addEventListener("modelscript:branding-updated", handleUpdated);
     return () => {
-      mounted = false;
       window.removeEventListener("modelscript:branding-updated", handleUpdated);
     };
-  }, [initialBanner]);
+  }, []);
+
+  const banner =
+    initialBanner ??
+    (branding.loaded
+      ? {
+          instanceName: branding.instanceName,
+          maintenanceMode: branding.maintenanceMode,
+          maintenanceLevel: branding.maintenanceLevel,
+          maintenanceEta: branding.maintenanceEta,
+          announcementBanner: branding.announcementBanner,
+          announcementLevel: branding.announcementLevel,
+          needsSetup: branding.needsSetup,
+        }
+      : null);
 
   if (!banner || dismissed) return null;
 

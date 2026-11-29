@@ -56,10 +56,14 @@ export function registerCompletionProvider(
           }
         }
         const cstItems = getWasmCstCompletions(resolveDocTree(), plugin.facade?.syntaxNames);
-        if (plugin.monarch?.keywords) {
+        const fallbackKeywords: string[] =
+          (plugin.monarch?.keywords as string[] | undefined) ??
+          (plugin.languageDef?.keywords as string[] | undefined) ??
+          [];
+        if (fallbackKeywords.length > 0) {
           const seen = new Set(cstItems.map((i) => i.label));
           const merged = [...cstItems];
-          for (const kw of plugin.monarch.keywords) {
+          for (const kw of fallbackKeywords) {
             if (!seen.has(kw)) {
               seen.add(kw);
               merged.push({ label: kw, kind: CompletionItemKind.Keyword });

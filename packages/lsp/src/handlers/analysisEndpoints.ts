@@ -32,6 +32,7 @@ import * as fs from "node:fs";
 import { createRequire } from "node:module";
 import * as path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { TextDocument } from "vscode-languageserver-textdocument";
 import { LspContext } from "../lsp-context.js";
 import { globalLanguageRegistry } from "../registry/LanguageRegistry.js";
 import { loadPolyglotCoordinatorProviders } from "../services/polyglot-coordinator-loader.js";
@@ -542,9 +543,16 @@ export function registerAnalysisEndpoints(context: LspContext) {
       };
       try {
         let sourceText = "";
+        let openDocLanguageId: string | undefined;
         try {
-          const doc = context.documents.get(params.uri);
-          if (doc) sourceText = doc.getText();
+          const wmDocGetter = context.workspaceManager as {
+            getDocument?: (u: string) => { getText?: () => string; languageId?: string } | undefined;
+          };
+          const doc = context.documents?.get?.(params.uri) ?? wmDocGetter?.getDocument?.(params.uri);
+          if (doc) {
+            sourceText = typeof doc.getText === "function" ? doc.getText() : "";
+            openDocLanguageId = doc.languageId;
+          }
         } catch {
           // Document may not be open in editor buffer; fall back to disk read below.
         }
@@ -556,6 +564,175 @@ export function registerAnalysisEndpoints(context: LspContext) {
             sourceText = fs.readFileSync(filePath, "utf-8");
           }
         }
+
+        // 0. Check WASM GLR syntax errors and error-severity compiler/semantic lints
+        const syntaxCheckStart = Date.now();
+        type StageViolation = NonNullable<UnifiedVerificationReport["stages"][string]["violations"]>[number];
+        const compilerViolations: StageViolation[] = [];
+        const seenCompilerViolationKeys = new Set<string>();
+        let evaluatedSyntaxOrLints = false;
+        let hasSyntaxError = false;
+
+        const langId = (
+          openDocLanguageId ||
+          globalLanguageRegistry.getPluginForUri(params.uri)?.id ||
+          ""
+        ).toLowerCase();
+
+        if (sourceText && langId && context.parserService && typeof context.parserService.getParser === "function") {
+          await (context.parserService as { ensureParserInitialized?: (id: string) => Promise<unknown> })
+            .ensureParserInitialized?.(langId)
+            ?.catch?.(() => {});
+
+          const parser = context.parserService.getParser(langId) as
+            | {
+                parse?: (src: string) => {
+                  rootPtr?: number;
+                  rootNode?: { id?: number; ptr?: number; hasError?: boolean | (() => boolean) };
+                  delete?: () => void;
+                } | null;
+              }
+            | null
+            | undefined;
+          const facade = context.parserService.getFacade?.(langId) as
+            | {
+                loadSource?: (src: string) => void;
+                getDiagnostics?: (
+                  rootPtr: number,
+                  start?: number,
+                  end?: number,
+                  src?: string,
+                ) => Array<{
+                  startOffset?: number;
+                  endOffset?: number;
+                  range?: { start: { line: number; character: number }; end: { line: number; character: number } };
+                  severity?: number;
+                  code?: string | number;
+                  message?: string;
+                }>;
+              }
+            | null
+            | undefined;
+
+          if (parser && typeof parser.parse === "function") {
+            evaluatedSyntaxOrLints = true;
+            const parsedTree = parser.parse(sourceText);
+            try {
+              const textDoc = TextDocument.create(params.uri, langId, 1, sourceText);
+              const rootNode = parsedTree?.rootNode;
+              const rootPtr = parsedTree?.rootPtr ?? rootNode?.id ?? rootNode?.ptr ?? 0;
+              const rootHasErr =
+                typeof rootNode?.hasError === "function" ? rootNode.hasError() : Boolean(rootNode?.hasError);
+              if (rootHasErr) {
+                hasSyntaxError = true;
+              }
+
+              if (rootPtr && facade && typeof facade.getDiagnostics === "function") {
+                facade.loadSource?.(sourceText);
+                const wasmDiags = facade.getDiagnostics(rootPtr, 0, 0, sourceText) ?? [];
+                const isSysml = langId === "sysml2" || langId === "sysml" || langId === "kerml";
+                const isModelica = langId === "modelica" || langId === "modelscript";
+                const sysmlMod = isSysml ? await import("@modelscript/sysml2").catch(() => null) : null;
+
+                for (const wd of wasmDiags) {
+                  const isSyntaxDiag = !wd.code || wd.code === "ERROR" || wd.code === 1001 || wd.code === 1002;
+                  if (isSyntaxDiag) {
+                    hasSyntaxError = true;
+                  }
+                  const codeNum = typeof wd.code === "number" ? wd.code : undefined;
+                  const sysmlDef =
+                    isSysml && codeNum !== undefined ? sysmlMod?.getSysML2ErrorCodeDef(codeNum) : undefined;
+                  const isWarningOrInfo =
+                    !isSyntaxDiag &&
+                    (wd.severity === 2 ||
+                      (wd.severity !== undefined && wd.severity >= 3) ||
+                      sysmlDef?.severity === "warning" ||
+                      sysmlDef?.severity === "info");
+                  if (isWarningOrInfo) continue;
+
+                  const pos =
+                    wd.range?.start ??
+                    (wd.startOffset !== undefined
+                      ? textDoc.positionAt(Math.max(0, wd.startOffset))
+                      : { line: 0, character: 0 });
+                  const codeId =
+                    codeNum !== undefined
+                      ? `${isSysml ? "S" : isModelica ? "M" : ""}${codeNum}`
+                      : wd.code !== undefined
+                        ? String(wd.code)
+                        : "MSC-SYNTAX-ERROR";
+                  const msg = (wd.message || "Syntax error").trim();
+                  const dedupKey = `${pos.line}:${pos.character}:${codeId}:${msg}`;
+                  if (seenCompilerViolationKeys.has(dedupKey)) continue;
+                  seenCompilerViolationKeys.add(dedupKey);
+                  compilerViolations.push({
+                    id: codeId,
+                    stage: "syntax_and_lints",
+                    severity: "error",
+                    message: msg,
+                    location: {
+                      uri: params.uri,
+                      line: pos.line + 1,
+                      column: pos.character + 1,
+                    },
+                  });
+                }
+              }
+
+              if (rootHasErr && compilerViolations.length === 0) {
+                compilerViolations.push({
+                  id: "MSC-SYNTAX-ERROR",
+                  stage: "syntax_and_lints",
+                  severity: "error",
+                  message: "Syntax error detected in source file.",
+                  location: { uri: params.uri, line: 1, column: 1 },
+                });
+              }
+            } finally {
+              parsedTree?.delete?.();
+            }
+          }
+        }
+
+        // Include cached error-severity semantic diagnostics when buffer matches indexed text
+        const indexedText = context.validationService?.lastIndexedText?.get?.(params.uri);
+        if (indexedText === undefined || indexedText === sourceText) {
+          const semDiags =
+            context.validationService?.lastSemanticDiagnostics?.get?.(params.uri) ??
+            (context.state?.lastSemanticDiagnostics?.get?.(params.uri) as
+              | Array<{
+                  severity?: number;
+                  code?: string | number;
+                  message?: string;
+                  range?: { start: { line: number; character: number } };
+                }>
+              | undefined);
+          if (Array.isArray(semDiags)) {
+            evaluatedSyntaxOrLints = true;
+            for (const sd of semDiags) {
+              if (sd.severity !== undefined && sd.severity !== 1) continue;
+              const line0 = sd.range?.start.line ?? 0;
+              const col0 = sd.range?.start.character ?? 0;
+              const codeId = sd.code !== undefined ? String(sd.code) : "MSC-SEMANTIC-ERROR";
+              const msg = String(sd.message || "Semantic error").trim();
+              const dedupKey = `${line0}:${col0}:${codeId}:${msg}`;
+              if (seenCompilerViolationKeys.has(dedupKey)) continue;
+              seenCompilerViolationKeys.add(dedupKey);
+              compilerViolations.push({
+                id: codeId,
+                stage: "syntax_and_lints",
+                severity: "error",
+                message: msg,
+                location: {
+                  uri: params.uri,
+                  line: line0 + 1,
+                  column: col0 + 1,
+                },
+              });
+            }
+          }
+        }
+        const syntaxCheckDurationMs = Date.now() - syntaxCheckStart;
 
         // 1. Resolve queryDB from workspace manager (Modelica or SysML v2)
         const qe =
@@ -576,26 +753,28 @@ export function registerAnalysisEndpoints(context: LspContext) {
           }
         }
 
-        // 2. Resolve DAE arena if target is specified or available
+        // 2. Resolve DAE arena if target is specified or available (skip when syntax errors exist)
         let arena: DAEBuilder | null = null;
-        try {
-          const flattenRes = flattenTargetClass(context, params.uri, params.target);
-          if (flattenRes && "arena" in flattenRes && flattenRes.arena) {
-            arena = flattenRes.arena;
-          }
-        } catch {
-          // Primary flatten failed; try sharedContext.flattenArena fallback below.
-        }
-
-        if (!arena && context.parserService?.sharedContext) {
+        if (!hasSyntaxError) {
           try {
-            const sc = context.parserService.sharedContext;
-            const modelName = params.target || extractModelNameFromUri(params.uri);
-            if (typeof sc.flattenArena === "function") {
-              arena = (sc.flattenArena(modelName, undefined, params.uri) as DAEBuilder | null) ?? null;
+            const flattenRes = flattenTargetClass(context, params.uri, params.target);
+            if (flattenRes && "arena" in flattenRes && flattenRes.arena) {
+              arena = flattenRes.arena;
             }
           } catch {
-            // Fallback arena flattening unavailable; verification continues without DAE arena.
+            // Primary flatten failed; try sharedContext.flattenArena fallback below.
+          }
+
+          if (!arena && context.parserService?.sharedContext) {
+            try {
+              const sc = context.parserService.sharedContext;
+              const modelName = params.target || extractModelNameFromUri(params.uri);
+              if (typeof sc.flattenArena === "function") {
+                arena = (sc.flattenArena(modelName, undefined, params.uri) as DAEBuilder | null) ?? null;
+              }
+            } catch {
+              // Fallback arena flattening unavailable; verification continues without DAE arena.
+            }
           }
         }
 
@@ -609,6 +788,17 @@ export function registerAnalysisEndpoints(context: LspContext) {
         if (!options.cancellationToken && token) {
           options.cancellationToken = token;
         }
+        const isTargetedSingleStage = Boolean(
+          !options.all &&
+          !options.digitalThread &&
+          !options.polyglotThread &&
+          (options.flowpipes ||
+            options.decisions ||
+            options.barriers ||
+            options.mcdc ||
+            options.regionDecomposition ||
+            options.b2b),
+        );
         let report: UnifiedVerificationReport & { tradeStudy?: unknown };
         try {
           let simResult: Awaited<ReturnType<typeof simulateArenaAsync>> | undefined = undefined;
@@ -649,36 +839,84 @@ export function registerAnalysisEndpoints(context: LspContext) {
             },
             options,
           );
+
+          if ((evaluatedSyntaxOrLints || compilerViolations.length > 0) && !isTargetedSingleStage) {
+            const syntaxPassed = compilerViolations.length === 0;
+            report.stages = {
+              syntax_and_lints: {
+                stage: "syntax_and_lints",
+                name: "Compiler Syntax & Semantic Lints",
+                passed: syntaxPassed,
+                certified: syntaxPassed,
+                durationMs: syntaxCheckDurationMs,
+                summary: syntaxPassed
+                  ? "0 syntax or compiler lint errors detected."
+                  : `${compilerViolations.length} syntax or compiler error${compilerViolations.length === 1 ? "" : "s"} detected.`,
+                violations: compilerViolations,
+              },
+              ...report.stages,
+            };
+
+            let passedStages = 0;
+            let failedStages = 0;
+            let certifiedStages = 0;
+            let skippedStages = 0;
+            let totalViolations = 0;
+            for (const st of Object.values(report.stages)) {
+              if (st.skipped || st.summary.startsWith("Not evaluated:")) {
+                skippedStages++;
+                continue;
+              }
+              if (st.passed) {
+                passedStages++;
+                if (st.certified) certifiedStages++;
+              } else {
+                failedStages++;
+              }
+              totalViolations += st.violations?.length || 0;
+            }
+            report.summary = {
+              ...report.summary,
+              totalStages: Object.keys(report.stages).length,
+              passedStages,
+              failedStages,
+              certifiedStages,
+              skippedStages,
+              totalViolations,
+              overallPassed: failedStages === 0,
+            };
+          }
         } finally {
           (arena as { free?: () => void } | null)?.free?.();
         }
 
-        const isTargetedSingleStage = Boolean(
-          !options.all &&
-          !options.digitalThread &&
-          !options.polyglotThread &&
-          (options.flowpipes ||
-            options.decisions ||
-            options.barriers ||
-            options.mcdc ||
-            options.regionDecomposition ||
-            options.b2b),
-        );
         if (!isTargetedSingleStage) {
           const openDocs = context.documents?.all?.() ?? [];
           const discoveredMap = new Map<string, { uri: string; fileName: string; content: string }>();
+          const discoveredVirtualNames = new Set<string>();
           const normalizeDiscoveryKey = (uri: string) =>
             uri.replace(/^([a-z0-9+-]+):\/(?!\/)/i, "$1:///").toLowerCase();
-          const isVirtualStdlibUri = (uri: string) => /^(builtin|modelica|msl):/i.test(uri);
+          const isVirtualStdlibUri = (uri: string) => /^(builtin|modelica|msl|sysml2):/i.test(uri);
+          const isEphemeralVirtualUri = (uri: string) => /^file:\/\/\/(?:sandbox|embed_\d+)\//i.test(uri);
           const addDiscoveredFile = (uri: string, content: string) => {
             const normKey = normalizeDiscoveryKey(uri);
             if (discoveredMap.has(normKey)) return;
+            const fileName = uri.split(/[\\/]/).pop() || uri;
+            if (isEphemeralVirtualUri(uri)) {
+              const nameKey = fileName.toLowerCase();
+              if (discoveredVirtualNames.has(nameKey)) return;
+              discoveredVirtualNames.add(nameKey);
+            }
             discoveredMap.set(normKey, {
               uri,
-              fileName: uri.split(/[\\/]/).pop() || uri,
+              fileName,
               content,
             });
           };
+
+          if (sourceText) {
+            addDiscoveredFile(params.uri, sourceText);
+          }
 
           for (const d of openDocs) {
             addDiscoveredFile(d.uri, d.getText());

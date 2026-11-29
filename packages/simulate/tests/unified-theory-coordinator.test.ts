@@ -14,7 +14,7 @@ const expect = (val: any) => ({
 });
 
 describe("UnifiedVerifier with Stage 0 Semantic Theory Coordinator", () => {
-  it("should run Stage 0 Theory Coordination when all: true", async () => {
+  it("should mark vacuous Stage 0 Theory Coordination and domain stages as skipped when 0 assertions exist", async () => {
     const report = await UnifiedVerifier.verify(
       {
         sourceText: `model Test
@@ -26,8 +26,16 @@ end Test;`,
 
     expect(report.stages.theory_coordination).toBeDefined();
     expect(report.stages.theory_coordination.passed).toBe(true);
-    expect(report.stages.theory_coordination.certified).toBe(true);
-    expect(report.stages.theory_coordination.summary).toContain("All theory oracles mutually satisfiable");
+    expect(report.stages.theory_coordination.skipped).toBe(true);
+    expect(report.stages.theory_coordination.certified).toBe(false);
+    expect(report.stages.theory_coordination.summary).toContain("Not evaluated");
+
+    // ConstraintTheoryOracle uses parameter_constraints and does not overwrite Stage 1 decisions
+    expect(report.stages.parameter_constraints).toBeDefined();
+    expect(report.stages.parameter_constraints.skipped).toBe(true);
+    expect(report.stages.decisions).toBeDefined();
+    expect(report.stages.decisions.skipped).toBe(true);
+    expect(report.stages.decisions.summary).toContain("no decision tables detected");
   });
 
   it("should detect theory contradiction and flag conflict in report and hypergraph", async () => {

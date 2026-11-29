@@ -8,6 +8,27 @@ export const api = axios.create({
 });
 
 let inMemorySudoToken: string | null = null;
+let gatewayUnreachableUntil = 0;
+
+function isViteDevEnv(): boolean {
+  try {
+    return Boolean((import.meta as unknown as { env?: { DEV?: boolean } }).env?.DEV);
+  } catch {
+    return false;
+  }
+}
+
+function isPassiveBootProbe(url?: string): boolean {
+  if (!url) return false;
+  return (
+    url.includes("/instance/capabilities") ||
+    url.includes("/instance/banner") ||
+    url.includes("/instance/branding") ||
+    url.endsWith("/flags") ||
+    url.includes("/flags?") ||
+    url.includes("/analytics/pageview")
+  );
+}
 
 export function getAdminSudoToken(): string | null {
   try {
@@ -45,6 +66,14 @@ export interface SudoRequiredEventDetail {
 
 // Automatically inject Authorization and X-Admin-Sudo-Token headers if present
 api.interceptors.request.use((config) => {
+  if (gatewayUnreachableUntil > Date.now() && isPassiveBootProbe(config.url)) {
+    const fastFailErr = Object.assign(new Error("Backend gateway temporarily unreachable"), {
+      config,
+      isAxiosError: true,
+      response: { status: 502, data: {} },
+    });
+    return Promise.reject(fastFailErr);
+  }
   try {
     if (typeof window !== "undefined" && window.localStorage) {
       const token = localStorage.getItem("modelscript-auth-token") || localStorage.getItem("token");
@@ -183,13 +212,19 @@ api.interceptors.response.use(
       error.config &&
       (error.config.method?.toUpperCase() === "GET" || error.config.method?.toUpperCase() === "HEAD")
     ) {
-      const retryConfig = error.config as InternalAxiosRequestConfig & { _gatewayRetryCount?: number };
-      const currentRetries = retryConfig._gatewayRetryCount ?? 0;
-      if (currentRetries < 3) {
-        retryConfig._gatewayRetryCount = currentRetries + 1;
-        const delayMs = 600 * Math.pow(1.5, currentRetries);
-        return new Promise((resolve) => setTimeout(resolve, delayMs)).then(() => api.request(retryConfig));
+      const wasAlreadyTripped = gatewayUnreachableUntil > Date.now();
+      gatewayUnreachableUntil = Date.now() + 8000;
+      if (!isViteDevEnv() && !wasAlreadyTripped) {
+        const retryConfig = error.config as InternalAxiosRequestConfig & { _gatewayRetryCount?: number };
+        const currentRetries = retryConfig._gatewayRetryCount ?? 0;
+        if (currentRetries < 1) {
+          retryConfig._gatewayRetryCount = currentRetries + 1;
+          return new Promise((resolve) => setTimeout(resolve, 400)).then(() => api.request(retryConfig));
+        }
       }
+    }
+    if (error.response && error.response.status >= 200 && error.response.status < 500) {
+      gatewayUnreachableUntil = 0;
     }
     return Promise.reject(error);
   },

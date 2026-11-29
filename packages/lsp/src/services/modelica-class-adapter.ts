@@ -958,7 +958,15 @@ export function resolveModelicaClassInstanceWithHost(
       cstNode: (id: number) => host.getCstNodeForSymbol(idx.symbols.get(id)),
     };
 
-    const targetId = symbolIds[0];
+    const normMatchUri = uri ? uri.replace(/^([a-z0-9+-]+):\/{1,3}/i, "$1:///") : "";
+    const sameDocId = normMatchUri
+      ? symbolIds.find((id: number) => {
+          const e = idx.symbols.get(id);
+          if (!e?.resourceId) return false;
+          return e.resourceId === uri || e.resourceId.replace(/^([a-z0-9+-]+):\/{1,3}/i, "$1:///") === normMatchUri;
+        })
+      : undefined;
+    const targetId = sameDocId ?? symbolIds[0];
     if (targetId == null) return null;
     const entry = idx.symbols.get(targetId);
     if (entry && entry.resourceId) {

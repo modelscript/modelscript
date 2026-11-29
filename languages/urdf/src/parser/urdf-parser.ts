@@ -26,7 +26,7 @@ import type {
   Vector3D,
 } from "../types.js";
 import { parseUrdfXmlDocument } from "./wasm-loader.js";
-import { expandXacro } from "./xacro.js";
+import { expandXacro, type ExpandXacroOptions } from "./xacro.js";
 
 function getAttr(el: XmlElement, name: string): string | undefined {
   const lower = name.toLowerCase();
@@ -178,8 +178,13 @@ function parseGeometry(el?: XmlElement): UrdfGeometry {
 /**
  * Parses a URDF, SDF, or Xacro XML string into a strongly-typed UrdfRobot AST.
  */
-export function parseUrdf(content: string, defaultName = "robot", cstTree?: { rootNode?: unknown } | null): UrdfRobot {
-  const expandedXml = expandXacro(content, cstTree);
+export function parseUrdf(
+  content: string,
+  defaultName = "robot",
+  cstTree?: { rootNode?: unknown } | null,
+  xacroOptions?: ExpandXacroOptions,
+): UrdfRobot {
+  const expandedXml = expandXacro(content, cstTree, xacroOptions);
   const lineStarts = computeLineStarts(expandedXml);
   const doc = parseUrdfXmlDocument(expandedXml, expandedXml === content ? cstTree : undefined);
   const root = doc.root;

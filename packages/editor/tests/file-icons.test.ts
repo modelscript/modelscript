@@ -11,6 +11,7 @@ import {
   getFileIconPath,
   resetFileIcons,
 } from "../src/workbench/util/file-icons.js";
+import { resolveLanguageBadge, resolveLanguageIconKey } from "../src/workbench/util/language-icons.js";
 
 describe("file-icons resolution", () => {
   const originalEnvDir = process.env.MODELSCRIPT_FILE_ICONS_DIR;
@@ -91,5 +92,51 @@ describe("file-icons resolution", () => {
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
+  });
+
+  it("maps polyglot languages and URIs to dedicated or domain-cluster language icon keys", () => {
+    assert.equal(resolveLanguageIconKey("modelica"), "modelica");
+    assert.equal(resolveLanguageIconKey(undefined, "file:///workspace/RCLowPassCircuit.mo"), "modelica");
+    assert.equal(resolveLanguageIconKey(undefined, undefined, "Modelica.Electrical.Analog.Basic.Resistor"), "modelica");
+    assert.equal(resolveLanguageIconKey("pscad"), "power");
+    assert.equal(resolveLanguageIconKey("psse"), "power");
+    assert.equal(resolveLanguageIconKey("epanet"), "fluid");
+    assert.equal(resolveLanguageIconKey("simulink"), "control");
+    assert.equal(resolveLanguageIconKey("sbml"), "bio");
+    assert.equal(resolveLanguageIconKey("urdf"), "robotics");
+    assert.equal(resolveLanguageIconKey("sysml2"), "sysml2");
+    assert.equal(resolveLanguageIconKey("spice"), "spice");
+    assert.equal(resolveLanguageIconKey("step"), "step");
+    assert.equal(resolveLanguageIconKey("unknown-lang"), "default");
+  });
+
+  it("resolves uppercase extension labels and primary colors for languages", () => {
+    const mo = resolveLanguageBadge("modelica");
+    assert.equal(mo.ext, "MO");
+    assert.equal(mo.light, "#E11D48");
+
+    const msx = resolveLanguageBadge(undefined, "file:///workspace/System.msx");
+    assert.equal(msx.ext, "MSX");
+    assert.equal(msx.light, "#0891B2");
+
+    const sysml = resolveLanguageBadge("sysml2");
+    assert.equal(sysml.ext, "SYSML");
+    assert.equal(sysml.light, "#6366F1");
+
+    const pscad = resolveLanguageBadge("pscad");
+    assert.equal(pscad.ext, "PSCX");
+    assert.equal(pscad.light, "#dc2626");
+
+    const psse = resolveLanguageBadge(undefined, "Grid.raw");
+    assert.equal(psse.ext, "RAW");
+    assert.equal(psse.light, "#b45309");
+
+    const spice = resolveLanguageBadge("spice");
+    assert.equal(spice.ext, "SP");
+    assert.equal(spice.light, "#ea580c");
+
+    const step = resolveLanguageBadge("step");
+    assert.equal(step.ext, "STEP");
+    assert.equal(step.light, "#0284C7");
   });
 });

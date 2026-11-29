@@ -54,6 +54,17 @@ export class ConstraintTheoryOracle implements TheoryOracle {
     this.reset();
   }
 
+  public hasActiveState(): boolean {
+    return (
+      this.intervals.size > 0 ||
+      this.disallowedValues.size > 0 ||
+      this.integerVars.size > 0 ||
+      this.aliases.size > 0 ||
+      this.oppositeSignPairs.size > 0 ||
+      this.simplexLoadedHyperplanes.size > 0
+    );
+  }
+
   public reset(): void {
     this.intervals.clear();
     this.boundStrict.clear();

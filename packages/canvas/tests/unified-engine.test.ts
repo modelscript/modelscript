@@ -1067,4 +1067,45 @@ describe("Unified SoA SceneGraph, GlyphCompiler, PointerFSM & UnifiedGraph", () 
     assert.equal(n1.view, null);
     assert.equal(n2.view, null);
   });
+
+  test("UnifiedCell.setAttrs rebuilds node DOM on incremental theme/color updates", () => {
+    const graph = new UnifiedGraph({ width: 400, height: 300 });
+    const node = graph.addNode({
+      id: "sysml_block",
+      x: 20,
+      y: 20,
+      width: 180,
+      height: 60,
+      markup: [
+        { tagName: "rect", selector: "body" },
+        { tagName: "text", selector: "label" },
+      ],
+      attrs: {
+        body: { fill: "#1a1a1a", stroke: "#10b981" },
+        label: { text: "BatteryPack", fill: "#f1f5f9" },
+      },
+    });
+
+    let rebuildCalls = 0;
+    const origRebuild = graph.rebuildCellDom.bind(graph);
+    graph.rebuildCellDom = (cell) => {
+      if (cell === node) rebuildCalls++;
+      origRebuild(cell);
+    };
+
+    node.setAttrs({
+      body: { fill: "#ffffff", stroke: "#059669" },
+      label: { text: "BatteryPack", fill: "#0f172a" },
+    });
+
+    assert.equal(rebuildCalls, 1, "setAttrs on a mounted node must rebuild its DOM to reflect color/theme changes");
+    assert.equal(node.attr("body/fill"), "#ffffff");
+    assert.equal(node.attr("label/fill"), "#0f172a");
+
+    node.attr("body", { fill: "#ecfdf5" });
+    assert.equal(rebuildCalls, 2, "attr(selector, object) on a mounted node must also rebuild its DOM");
+    assert.equal(node.attr("body/fill"), "#ecfdf5");
+
+    graph.dispose();
+  });
 });

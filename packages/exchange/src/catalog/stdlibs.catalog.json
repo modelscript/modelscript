@@ -3298,6 +3298,57 @@
         "archiveType": "zip"
       },
       "minExpectedClasses": 20
+    },
+    {
+      "id": "scad-mcad-1.0.0",
+      "language": "scad",
+      "packageName": "OpenSCAD-MCAD",
+      "version": "1.0.0",
+      "description": "Cleanroom parametric OpenSCAD MCAD gears, fasteners & flange CSG modules",
+      "license": "BSD-3-Clause",
+      "tier": "tier2_domain",
+      "domain": "cad-structures",
+      "pack": "cad-structures",
+      "filename": "OpenSCAD-MCAD-1.0.0.zip",
+      "upstream": {
+        "url": "https://ansatz.social/lsp/server/dist/OpenSCAD-MCAD-1.0.0.zip",
+        "archiveType": "zip"
+      },
+      "minExpectedClasses": 4
+    },
+    {
+      "id": "usd-materials-1.0.0",
+      "language": "usd",
+      "packageName": "OpenUSD-Materials",
+      "version": "1.0.0",
+      "description": "Standard UsdPreviewSurface PBR engineering material definitions",
+      "license": "Apache-2.0",
+      "tier": "tier2_domain",
+      "domain": "cad-structures",
+      "pack": "cad-structures",
+      "filename": "OpenUSD-Materials-1.0.0.zip",
+      "upstream": {
+        "url": "https://ansatz.social/lsp/server/dist/OpenUSD-Materials-1.0.0.zip",
+        "archiveType": "zip"
+      },
+      "minExpectedClasses": 3
+    },
+    {
+      "id": "qif-metrology-resources-3.0.0",
+      "language": "qif",
+      "packageName": "QIF-Metrology-Resources",
+      "version": "3.0.0",
+      "description": "Standard ISO 23952 QIF 3.0 CMM measurement device & ASME Y14.5 datum resources",
+      "license": "Apache-2.0",
+      "tier": "tier2_domain",
+      "domain": "cad-structures",
+      "pack": "cad-structures",
+      "filename": "QIF-Metrology-Resources-3.0.0.zip",
+      "upstream": {
+        "url": "https://ansatz.social/lsp/server/dist/QIF-Metrology-Resources-3.0.0.zip",
+        "archiveType": "zip"
+      },
+      "minExpectedClasses": 1
     }
   ]
 }

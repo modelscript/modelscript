@@ -173,15 +173,22 @@ export function formatClassExpr(expr: TableauClassExpr): string {
 }
 
 function formatDataRange(range: DataRangeSpec): string {
-  if (!range.facets || range.facets.length === 0) return range.datatypeIri;
-  const facetStr = range.facets
-    .map((f) => {
-      const op =
-        f.facet === "minInclusive" ? "≥" : f.facet === "maxInclusive" ? "≤" : f.facet === "minExclusive" ? ">" : "<";
-      return `${op} ${f.value}`;
-    })
-    .join(", ");
-  return `${range.datatypeIri}[${facetStr}]`;
+  const base =
+    !range.facets || range.facets.length === 0
+      ? range.datatypeIri
+      : `${range.datatypeIri}[${range.facets
+          .map((f) => {
+            if (f.facet === "minInclusive") return `≥ ${f.value}`;
+            if (f.facet === "maxInclusive") return `≤ ${f.value}`;
+            if (f.facet === "minExclusive") return `> ${f.value}`;
+            if (f.facet === "maxExclusive") return `< ${f.value}`;
+            if (f.facet === "minLength") return `minLength ${f.value}`;
+            if (f.facet === "maxLength") return `maxLength ${f.value}`;
+            if (f.facet === "length") return `length ${f.value}`;
+            return `pattern /${f.value}/`;
+          })
+          .join(", ")}]`;
+  return range.negated ? `¬(${base})` : base;
 }
 
 function indexEntityLines(code: string): { lineByTerm: Map<string, number>; ontologyIri?: string | undefined } {

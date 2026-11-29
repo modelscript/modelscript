@@ -506,4 +506,48 @@ R_load out 0 10k
     assert.strictEqual(driftDiag.severity, DiagnosticSeverity.Warning);
     assert.ok(String(driftDiag.message).includes("3.50 kg"));
   });
+
+  it("resolves SysML2 PartDefinition with child ports as 'part' usage (not 'port')", async () => {
+    const { resolveCrossLanguageComponentDrop } = await import("../src/cross-language-drop.js");
+    const pkgSym = {
+      id: 1,
+      name: "ElectricPowertrain",
+      kind: "Package",
+      ruleName: "Package",
+      parentId: null,
+      resourceId: "file:///sandbox/ElectricPowertrain.sysml",
+      metadata: {},
+    };
+    const partDefSym = {
+      id: 2,
+      name: "BatteryPack",
+      kind: "Definition",
+      ruleName: "PartDefinition",
+      parentId: 1,
+      resourceId: "file:///sandbox/ElectricPowertrain.sysml",
+      metadata: {
+        defKind: "part def BatteryPack {\n  port dcOut : DcBusPort;\n}",
+      },
+    };
+    const fakeIdx = {
+      symbols: new Map([
+        [1, pkgSym],
+        [2, partDefSym],
+      ]),
+      byName: new Map([
+        ["ElectricPowertrain", [1]],
+        ["BatteryPack", [2]],
+      ]),
+      childrenOf: new Map([[1, [2]]]),
+    } as unknown as SymbolIndex;
+
+    const resolved = resolveCrossLanguageComponentDrop(
+      fakeIdx,
+      "ElectricPowertrain.BatteryPack",
+      "sysml2",
+      "package ElectricPowertrain {\n  part def BatteryPack { port dcOut : DcBusPort; }\n}",
+    );
+    assert.strictEqual(resolved.sysmlUsageKind, "part");
+    assert.strictEqual(resolved.baseName, "batteryPack");
+  });
 });

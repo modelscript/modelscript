@@ -187,7 +187,7 @@ describe("@modelscript/docs LiveExample component verification", () => {
     }
   });
 
-  it("mounts the unified @modelscript/editor workbench inside HomePolyglotSandbox on / and verifies SysML + SPICE Twin", async (t) => {
+  it("mounts the unified @modelscript/editor workbench inside HomePolyglotSandbox on / with right-aligned version pill", async (t) => {
     const indexHtml = path.join(DIST_DIR, "index.html");
     if (!fs.existsSync(indexHtml)) {
       t.skip("VitePress dist/index.html not built; run pnpm --filter @modelscript/docs build first");
@@ -228,6 +228,11 @@ describe("@modelscript/docs LiveExample component verification", () => {
       await page.goto(`http://127.0.0.1:${port}/`, { waitUntil: "domcontentloaded", timeout: 30000 });
       await page.locator("#polyglot-sandbox").first().scrollIntoViewIfNeeded();
       await page
+        .locator("#polyglot-sandbox .ms-unified-mount svg, #polyglot-sandbox .ms-unified-mount .monaco-editor")
+        .first()
+        .waitFor({ state: "visible", timeout: 25000 });
+      await page.locator("#polyglot-sandbox button[role='tab']:has-text('Code')").first().click();
+      await page
         .locator("#polyglot-sandbox .ms-unified-mount .monaco-editor")
         .first()
         .waitFor({ state: "visible", timeout: 25000 });
@@ -249,49 +254,245 @@ describe("@modelscript/docs LiveExample component verification", () => {
         "HomePolyglotSandbox contained loader must not use position: fixed",
       );
 
-      const twinBtn = page.locator("#polyglot-sandbox button:has-text('SysML + SPICE Twin')").first();
-      await twinBtn.click();
-      try {
-        await page.locator("#polyglot-sandbox .sb-scope-toggle").first().waitFor({ state: "visible", timeout: 15000 });
-      } catch (err) {
-        const tabsText = await page
-          .locator("#polyglot-sandbox .sb-tabs")
-          .first()
-          .innerText()
-          .catch(() => "");
-        const resultsText = await page
-          .locator("#polyglot-sandbox .sb-results-pane")
-          .first()
-          .innerText()
-          .catch(() => "");
-        throw new Error(
-          `Twin preset click failed. Tabs: ${JSON.stringify(tabsText)} Results: ${JSON.stringify(resultsText)} ConsoleErrors: ${JSON.stringify(consoleErrors)} (${err})`,
-        );
-      }
+      assert.strictEqual(
+        await page.locator("#polyglot-sandbox button:has-text('SysML + SPICE Twin')").count(),
+        0,
+        "HomePolyglotSandbox must not render SysML + SPICE Twin button",
+      );
+      assert.strictEqual(
+        await page.locator("#polyglot-sandbox button:has-text('Share')").count(),
+        0,
+        "HomePolyglotSandbox must not render Share button",
+      );
+      assert.strictEqual(
+        await page.locator("#polyglot-sandbox .sandbox-header-actions .sandbox-hero-version-pill").count(),
+        1,
+        "HomePolyglotSandbox must render version pill in .sandbox-header-actions",
+      );
+      assert.strictEqual(
+        await page.locator("#polyglot-sandbox .sb-toolbar button:has-text('Verify')").count(),
+        0,
+        "HomePolyglotSandbox must not render manual Verify button in toolbar",
+      );
 
-      const fixBtn = page.locator("#polyglot-sandbox button:has-text('Apply QuickFix')").first();
-      await fixBtn.waitFor({ state: "visible", timeout: 25000 });
-      await fixBtn.click();
-      try {
-        await page
-          .locator("#polyglot-sandbox .sb-thread-box.is-sat")
-          .first()
-          .waitFor({ state: "visible", timeout: 25000 });
-      } catch (err) {
-        const panelText = await page
-          .locator("#polyglot-sandbox .sb-results-pane")
-          .first()
-          .innerText()
-          .catch(() => "");
-        const monacoText = await page
-          .locator("#polyglot-sandbox .monaco-editor")
-          .first()
-          .innerText()
-          .catch(() => "");
-        throw new Error(
-          `Did not reach SAT after Apply QuickFix. Monaco: ${JSON.stringify(monacoText)}\nPanel text: ${panelText} (${err})`,
-        );
-      }
+      const verifiedCard = page.locator("#polyglot-sandbox .sb-verified-card").first();
+      await verifiedCard.waitFor({ state: "visible", timeout: 25000 });
+      const verifiedText = await verifiedCard.innerText();
+      assert.ok(verifiedText.includes("Verified"), "Clean model should render single Verified card");
+      assert.ok(verifiedText.includes("Modelica"), "Verified card should include active language facts");
+      assert.ok(
+        !verifiedText.includes("Decision Tables"),
+        "Verified card must not show irrelevant Decision Tables check",
+      );
+
+      // Type a syntax error in Monaco AFTER switching from Diagram -> Code and ensure it propagates to sidebar
+      await page
+        .locator("#polyglot-sandbox .ms-unified-mount .monaco-editor .view-lines")
+        .first()
+        .click({ force: true });
+      await page.keyboard.press("Control+Home");
+      await page.keyboard.type("ERROR_SYNTAX_TOKEN\n");
+
+      await page.locator("#polyglot-sandbox .sb-diag-item").first().waitFor({ state: "visible", timeout: 15000 });
+      assert.strictEqual(
+        await page.locator("#polyglot-sandbox .sb-verified-card").count(),
+        0,
+        "Verified card must be hidden when syntax diagnostics exist",
+      );
+
+      assert.deepStrictEqual(pageErrors, [], `Unexpected pageerror(s): ${pageErrors.join("; ")}`);
+    } finally {
+      await browser?.close();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
+
+  it("supports fault dropdown stacking, dirty-edit confirmation modals, and closing all tabs with placeholder image", async (t) => {
+    const indexHtml = path.join(DIST_DIR, "index.html");
+    if (!fs.existsSync(indexHtml)) {
+      t.skip("VitePress dist/index.html not built; run pnpm --filter @modelscript/docs build first");
+      return;
+    }
+    const htmlText = fs.readFileSync(indexHtml, "utf-8");
+    if (!htmlText.includes("polyglot-sandbox")) {
+      t.skip("VitePress dist/index.html built without HomePolyglotSandbox");
+      return;
+    }
+
+    const { chromium } = await import("playwright");
+    const candidates = [
+      chromium.executablePath(),
+      "/usr/bin/chromium",
+      "/usr/bin/chromium-browser",
+      "/usr/bin/google-chrome",
+    ];
+    const executablePath = candidates.find((p) => p && fs.existsSync(p));
+    if (!executablePath) {
+      t.skip(`Playwright Chromium binary not found in ${candidates.join(", ")}`);
+      return;
+    }
+
+    const { server, port } = await startStaticServer(DIST_DIR);
+    let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined;
+
+    try {
+      browser = await chromium.launch({ headless: true, executablePath });
+      const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+      const pageErrors: string[] = [];
+      page.on("pageerror", (err) => pageErrors.push(err.message || String(err)));
+
+      await page.goto(`http://127.0.0.1:${port}/`, { waitUntil: "domcontentloaded", timeout: 30000 });
+      await page.locator("#polyglot-sandbox").first().scrollIntoViewIfNeeded();
+      await page
+        .locator("#polyglot-sandbox .ms-unified-mount svg, #polyglot-sandbox .ms-unified-mount .monaco-editor")
+        .first()
+        .waitFor({ state: "visible", timeout: 25000 });
+
+      // 1. Open Inject Fault dropdown and stack multiple faults
+      await page.locator("#polyglot-sandbox .sb-fault-trigger").click();
+      const faultOptions = page.locator("#polyglot-sandbox .sb-fault-option");
+      const faultCount = await faultOptions.count();
+      assert.ok(faultCount >= 3, `Expected >= 3 fault options, got ${faultCount}`);
+
+      await faultOptions.nth(0).click();
+      await page.locator("#polyglot-sandbox .sb-fault-count").waitFor({ state: "visible", timeout: 5000 });
+      assert.strictEqual((await page.locator("#polyglot-sandbox .sb-fault-count").textContent())?.trim(), "1");
+
+      await faultOptions.nth(1).click();
+      assert.strictEqual((await page.locator("#polyglot-sandbox .sb-fault-count").textContent())?.trim(), "2");
+
+      // Un-stack one fault
+      await faultOptions.nth(0).click();
+      assert.strictEqual((await page.locator("#polyglot-sandbox .sb-fault-count").textContent())?.trim(), "1");
+
+      // Reset clean (unmodified by hand -> no modal)
+      await page.locator("#polyglot-sandbox .sb-fault-reset-btn").click();
+      assert.strictEqual(await page.locator("#polyglot-sandbox .sb-fault-count").count(), 0);
+      assert.strictEqual(await page.locator(".sb-modal").count(), 0);
+
+      // 2. Switch language on unmodified file -> no warning modal
+      await page.locator("#polyglot-sandbox .sb-primer-trigger").click();
+      await page.locator("#polyglot-sandbox .sb-primer-option:has-text('SysML v2')").first().click();
+      assert.strictEqual(await page.locator(".sb-modal").count(), 0);
+      await page
+        .locator("#polyglot-sandbox .sb-tab-name:has-text('ElectricPowertrain.sysml')")
+        .waitFor({ state: "visible", timeout: 10000 });
+
+      // 3. Add a second tab, make a manual edit in Monaco -> dirty indicator appears
+      await page.locator("#polyglot-sandbox .sb-tab-add").click();
+      assert.strictEqual(await page.locator("#polyglot-sandbox .sb-tab").count(), 3); // 2 files + "+ Add File" button
+      await page.locator("#polyglot-sandbox button[role='tab']:has-text('Code')").first().click();
+      await page
+        .locator("#polyglot-sandbox .ms-unified-mount .monaco-editor")
+        .first()
+        .waitFor({ state: "visible", timeout: 25000 });
+
+      await page.locator("#polyglot-sandbox .ms-unified-mount .monaco-editor").first().click();
+      await page.keyboard.type("// manual edit\n");
+      await page.locator("#polyglot-sandbox .sb-tab-dirty").first().waitFor({ state: "visible", timeout: 5000 });
+
+      // Inject fault on edited file -> warning modal appears, Cancel keeps edits
+      await page.locator("#polyglot-sandbox .sb-fault-trigger").click();
+      await page.locator("#polyglot-sandbox .sb-fault-option").first().click();
+      await page.locator(".sb-modal").waitFor({ state: "visible", timeout: 5000 });
+      await page.locator(".sb-modal button:has-text('Cancel')").click();
+      assert.strictEqual(await page.locator(".sb-modal").count(), 0);
+
+      // Switch language on edited workspace -> warning modal appears, confirm erases all tabs
+      await page.locator("#polyglot-sandbox .sb-primer-trigger").click();
+      await page.locator("#polyglot-sandbox .sb-primer-option:has-text('Modelica')").first().click();
+      await page.locator(".sb-modal").waitFor({ state: "visible", timeout: 5000 });
+      await page.locator(".sb-modal .sb-btn-danger").click();
+      await page
+        .locator("#polyglot-sandbox .sb-tab-name:has-text('ElectroThermalServoDrive.mo')")
+        .waitFor({ state: "visible", timeout: 10000 });
+      assert.strictEqual(await page.locator("#polyglot-sandbox .sb-tab:not(.sb-tab-add)").count(), 1);
+
+      // 4. Close the last remaining tab -> empty-state placeholder image appears
+      await page.locator("#polyglot-sandbox .sb-tab-close").first().click();
+      await page
+        .locator("#polyglot-sandbox [data-testid='sandbox-empty-state']")
+        .waitFor({ state: "visible", timeout: 5000 });
+      const imgLoaded = await page.evaluate(() => {
+        const img = document.querySelector<HTMLImageElement>("#polyglot-sandbox img.sb-empty-img");
+        return Boolean(img && img.complete && img.naturalWidth > 0);
+      });
+      assert.strictEqual(imgLoaded, true, "Expected sandbox-empty-placeholder.svg to load with naturalWidth > 0");
+
+      // Reload example from empty state
+      await page.locator("#polyglot-sandbox [data-testid='sandbox-empty-state'] button.sb-btn-primary").click();
+      await page
+        .locator("#polyglot-sandbox .sb-tab-name:has-text('ElectroThermalServoDrive.mo')")
+        .waitFor({ state: "visible", timeout: 10000 });
+
+      assert.deepStrictEqual(pageErrors, [], `Unexpected pageerror(s): ${pageErrors.join("; ")}`);
+    } finally {
+      await browser?.close();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
+
+  it("provides unified view switcher, fault injection, and collapsible diagnostics drawer on language docs pages", async (t) => {
+    const modelicaHtml = path.join(DIST_DIR, "languages/modelica.html");
+    if (!fs.existsSync(modelicaHtml)) {
+      t.skip("VitePress dist/languages/modelica.html not built; run pnpm --filter @modelscript/docs build first");
+      return;
+    }
+
+    const { chromium } = await import("playwright");
+    const candidates = [
+      chromium.executablePath(),
+      "/usr/bin/chromium",
+      "/usr/bin/chromium-browser",
+      "/usr/bin/google-chrome",
+    ];
+    const executablePath = candidates.find((p) => p && fs.existsSync(p));
+    if (!executablePath) {
+      t.skip(`Playwright Chromium binary not found in ${candidates.join(", ")}`);
+      return;
+    }
+
+    const { server, port } = await startStaticServer(DIST_DIR);
+    let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined;
+
+    try {
+      browser = await chromium.launch({ headless: true, executablePath });
+      const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+      const pageErrors: string[] = [];
+      page.on("pageerror", (err) => pageErrors.push(err.message || String(err)));
+
+      await page.goto(`http://127.0.0.1:${port}/languages/modelica`, {
+        waitUntil: "domcontentloaded",
+        timeout: 30000,
+      });
+
+      const card = page.locator(".lang-example-card").first();
+      await card.waitFor({ state: "visible", timeout: 15000 });
+      await card.locator(".ms-unified-mount .monaco-editor").first().waitFor({ state: "visible", timeout: 25000 });
+
+      // Split view is active by default and diagnostics drawer is collapsed
+      await card.locator(".dwb-view-btn.active:has-text('Split')").waitFor({ state: "visible", timeout: 5000 });
+      assert.strictEqual(await card.locator(".dwb-diag-drawer").count(), 0);
+
+      // Switch to Code view and back to Split
+      await card.locator(".dwb-view-btn:has-text('Code')").click();
+      await card.locator(".dwb-view-btn.active:has-text('Code')").waitFor({ state: "visible", timeout: 5000 });
+      await card.locator(".dwb-view-btn:has-text('Split')").click();
+      await card.locator(".dwb-view-btn.active:has-text('Split')").waitFor({ state: "visible", timeout: 5000 });
+
+      // Inject a fault -> fault badge + banner appear and diagnostics drawer auto-opens
+      await card.locator(".dwb-fault-trigger").click();
+      await card.locator(".dwb-popover").waitFor({ state: "visible", timeout: 5000 });
+      await card.locator(".dwb-fault-option").first().click();
+      await card.locator(".dwb-fault-count").waitFor({ state: "visible", timeout: 5000 });
+      assert.strictEqual((await card.locator(".dwb-fault-count").textContent())?.trim(), "1");
+      await card.locator(".dwb-fault-banner").waitFor({ state: "visible", timeout: 5000 });
+      await card.locator(".dwb-diag-drawer").waitFor({ state: "visible", timeout: 5000 });
+
+      // Reset clean clears fault badge and banner
+      await card.locator(".dwb-banner-reset").click();
+      assert.strictEqual(await card.locator(".dwb-fault-count").count(), 0);
+      assert.strictEqual(await card.locator(".dwb-fault-banner").count(), 0);
 
       assert.deepStrictEqual(pageErrors, [], `Unexpected pageerror(s): ${pageErrors.join("; ")}`);
     } finally {

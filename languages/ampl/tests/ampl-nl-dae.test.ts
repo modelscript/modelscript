@@ -82,6 +82,54 @@ test("AMPL DAE Lowering — lowers decision variables and equations to DAE arena
   assert.strictEqual(dae.optimization.maxConstraintViolation([5, 5]), 0);
 });
 
+test("AMPL DAE Lowering — lowers quadratic and transcendental nonlinear expressions accurately", () => {
+  const quadModel = parseAmplModel(`
+    var x >= -10, <= 10;
+    var y >= -10, <= 10;
+
+    minimize QuadObj:
+      (x - 3)^2 + (y - 4)^2;
+
+    s.t. Disk:
+      x^2 + y^2 <= 25;
+  `);
+
+  const quadProb = instantiateAmpl(quadModel);
+  const quadDae = lowerAmplToDae(quadProb);
+
+  // At (x=5, y=6): objective = (5-3)^2 + (6-4)^2 = 8 (must NOT double-count quadratic terms!)
+  const qObj = quadDae.optimization.evalObjectives([5, 6])[0]!;
+  assert.ok(Math.abs(qObj - 8) < 1e-9, `Expected exact quadratic objective 8, got ${qObj}`);
+  // At (x=3, y=4): x^2 + y^2 = 25 <= 25 (feasible), at (x=4, y=4): 32 - 25 = 7 violation
+  assert.strictEqual(quadDae.optimization.maxConstraintViolation([3, 4]), 0);
+  assert.ok(Math.abs(quadDae.optimization.maxConstraintViolation([4, 4]) - 7) < 1e-9);
+
+  const nlModel = parseAmplModel(`
+    var x >= 0, <= 10;
+    var y >= 0, <= 10;
+
+    minimize NonlinObj:
+      exp(x) + sin(y) + 2 * x * y;
+
+    s.t. NonlinCap:
+      sqrt(x + 1) + y^2 <= 10;
+  `);
+
+  const nlProb = instantiateAmpl(nlModel);
+  const nlDae = lowerAmplToDae(nlProb);
+  assert.strictEqual(nlDae.variables().length, 2);
+  assert.strictEqual(nlDae.optimization.objectiveCount, 1);
+  assert.strictEqual(nlDae.optimization.constraintCount, 1);
+
+  const nlVal = nlDae.optimization.evalObjectives([1, 2])[0]!;
+  const expectedNl = Math.exp(1) + Math.sin(2) + 4;
+  assert.ok(Math.abs(nlVal - expectedNl) < 1e-9, `Expected ${expectedNl}, got ${nlVal}`);
+  assert.strictEqual(nlDae.optimization.maxConstraintViolation([3, 2]), 0);
+  const viol = nlDae.optimization.maxConstraintViolation([3, 3]);
+  // sqrt(4) + 9 = 11 > 10 -> violation = 1
+  assert.ok(Math.abs(viol - 1) < 1e-9, `Expected violation 1, got ${viol}`);
+});
+
 test("AMPL Modelica Projection — generates valid acausal Modelica optimization model", () => {
   const modelSrc = `
     var x1 >= 0, <= 10;

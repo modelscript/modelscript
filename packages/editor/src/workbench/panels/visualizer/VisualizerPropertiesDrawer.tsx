@@ -36,6 +36,8 @@ export interface VisualizerPropertiesDrawerProps {
   propertiesWidth: number;
   setPropertiesWidth: (width: number) => void;
   isFloatingLayout: boolean;
+  floatingTopOffset?: number | undefined;
+  floatingRightInset?: number | undefined;
   isFullScreenSplitCanvas: boolean;
   view: AnsatzView;
   splitRatio: number;
@@ -57,6 +59,8 @@ export const VisualizerPropertiesDrawer: React.FC<VisualizerPropertiesDrawerProp
   propertiesWidth,
   setPropertiesWidth,
   isFloatingLayout,
+  floatingTopOffset = 72,
+  floatingRightInset = 0,
   isFullScreenSplitCanvas,
   view,
   splitRatio,
@@ -86,11 +90,11 @@ export const VisualizerPropertiesDrawer: React.FC<VisualizerPropertiesDrawerProp
         isFloatingLayout
           ? {
               position: "absolute",
-              top: 72,
+              top: floatingTopOffset,
               right:
                 isFullScreenSplitCanvas && view === AnsatzView.SPLIT_COLUMNS
-                  ? `calc(${(1 - splitRatio) * 100}% + 12px)`
-                  : 12,
+                  ? `calc(${(1 - splitRatio) * 100}% + ${12 + floatingRightInset}px)`
+                  : 12 + floatingRightInset,
               bottom:
                 isFullScreenSplitCanvas && view === AnsatzView.SPLIT_ROWS
                   ? `calc(${(1 - splitRatio) * 100}% + 12px)`

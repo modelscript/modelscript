@@ -7,6 +7,7 @@ import {
 } from "@modelscript/cad-viewer/SharedScissor3DHost";
 import {
   autoLayoutDiagramAsync,
+  createComponentHoverSpotlight,
   disposeDiagram,
   dropComponentGhost,
   flipSelectedNodes,
@@ -23,6 +24,7 @@ import {
   toggleMinimap,
   updateParameterText,
   type DiagramGridMode,
+  type SpotlightGraphLike,
 } from "@modelscript/diagram";
 import type { DiagramData } from "@modelscript/diagram/protocol";
 import type { Theme } from "@monaco-editor/react";
@@ -1789,95 +1791,42 @@ const DiagramEditor = forwardRef<DiagramEditorHandle, DiagramEditorProps>((props
     return () => window.removeEventListener("ansatz:time-scrub", handleTimeScrub);
   }, []);
 
+  const hoverSpotlightRef = useRef<ReturnType<typeof createComponentHoverSpotlight> | null>(null);
+
   useEffect(() => {
     if (typeof window === "undefined") return;
-    let currentHighlightedContainer: HTMLElement | null = null;
-    let currentGlowElement: SVGElement | null = null;
-
-    const clearHighlight = () => {
-      if (currentGlowElement) {
-        currentGlowElement.remove();
-        currentGlowElement = null;
-      }
-      if (currentHighlightedContainer) {
-        currentHighlightedContainer.classList.remove("modelscript-hover-halo");
-        currentHighlightedContainer = null;
-      }
-    };
+    const spotlight = createComponentHoverSpotlight(() => {
+      const container = containerRef.current;
+      const graph = container ? (getGraphFor(container) as SpotlightGraphLike | null) : null;
+      return { container, graph };
+    });
+    hoverSpotlightRef.current = spotlight;
 
     const handleHighlight = (e: Event) => {
       const detail = (e as CustomEvent<{ name?: string | null }>).detail;
-      const targetName = detail?.name;
-
-      clearHighlight();
-
-      if (targetName && containerRef.current) {
-        const g = getGraphFor(containerRef.current) as DiagramGraphInstance | null;
-        if (g) {
-          const cell = g.getCellById?.(targetName);
-          if (cell) {
-            const cellView = g.findViewByCell?.(cell);
-            if (cellView?.container) {
-              const svgNs = "http://www.w3.org/2000/svg";
-              const size = (cell as { getSize?: () => { width?: number; height?: number } }).getSize?.();
-              const width = size?.width && size.width > 0 ? size.width : 40;
-              const height = size?.height && size.height > 0 ? size.height : 40;
-              const cx = width / 2;
-              const cy = height / 2;
-              const radius = Math.max(width, height) * 0.9;
-              const gradId = `modelscript-hover-radial-glow-${targetName.replace(/[^A-Za-z0-9_-]/g, "_")}`;
-
-              const glowGroup = document.createElementNS(svgNs, "g");
-              glowGroup.setAttribute("class", "modelscript-hover-glow");
-              glowGroup.setAttribute("pointer-events", "none");
-
-              const defs = document.createElementNS(svgNs, "defs");
-              const grad = document.createElementNS(svgNs, "radialGradient");
-              grad.setAttribute("id", gradId);
-              grad.setAttribute("cx", "50%");
-              grad.setAttribute("cy", "50%");
-              grad.setAttribute("r", "50%");
-
-              const stops: Array<[string, string]> = [
-                ["0%", "0.45"],
-                ["45%", "0.24"],
-                ["75%", "0.08"],
-                ["100%", "0"],
-              ];
-              for (const [offset, opacity] of stops) {
-                const stop = document.createElementNS(svgNs, "stop");
-                stop.setAttribute("offset", offset);
-                stop.setAttribute("stop-color", "#0ea5e9");
-                stop.setAttribute("stop-opacity", opacity);
-                grad.appendChild(stop);
-              }
-              defs.appendChild(grad);
-              glowGroup.appendChild(defs);
-
-              const circle = document.createElementNS(svgNs, "circle");
-              circle.setAttribute("cx", String(cx));
-              circle.setAttribute("cy", String(cy));
-              circle.setAttribute("r", String(radius));
-              circle.setAttribute("fill", `url(#${gradId})`);
-              circle.setAttribute("pointer-events", "none");
-              glowGroup.appendChild(circle);
-
-              cellView.container.insertBefore(glowGroup, cellView.container.firstChild);
-              cellView.container.classList.add("modelscript-hover-halo");
-              currentHighlightedContainer = cellView.container;
-              currentGlowElement = glowGroup;
-            }
-          }
-        }
-      }
+      spotlight.highlight(detail?.name, {
+        isDark: propsRef.current.theme === "vs-dark",
+      });
     };
 
+    const handleCanvasPointerDown = () => {
+      spotlight.clear();
+    };
+
+    const containerEl = containerRef.current;
     window.addEventListener("ansatz:highlight-component", handleHighlight);
+    containerEl?.addEventListener("pointerdown", handleCanvasPointerDown, { passive: true });
     return () => {
-      clearHighlight();
+      spotlight.clear();
+      hoverSpotlightRef.current = null;
       window.removeEventListener("ansatz:highlight-component", handleHighlight);
+      containerEl?.removeEventListener("pointerdown", handleCanvasPointerDown);
     };
   }, []);
+
+  useEffect(() => {
+    hoverSpotlightRef.current?.clear();
+  }, [props.diagramData]);
 
   useEffect(() => {
     const highlightedContainers: Element[] = [];
@@ -1938,7 +1887,7 @@ const DiagramEditor = forwardRef<DiagramEditorHandle, DiagramEditorProps>((props
           ref={containerRef}
           role="application"
           aria-label="Schematic diagram canvas"
-          style={{ width: "100%", height: "100%", maxWidth: "100%", maxHeight: "100%" }}
+          style={{ width: "100%", height: "100%", maxWidth: "100%", maxHeight: "100%", outline: "none" }}
           tabIndex={0}
           onDragOver={(e) => {
             e.preventDefault();

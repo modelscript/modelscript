@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { patchModelicaCadAnnotation, type DynamicBindingConfig } from "@modelscript/cad";
 import {
   type CadComponent,
   type CommitAssemblyJointPayload,
@@ -8,6 +7,7 @@ import {
   type CommitFaceTagPayload,
   type GizmoCommitPayload,
 } from "@modelscript/cad-viewer";
+import { patchModelicaCadAnnotation, type DynamicBindingConfig } from "@modelscript/cad/binding-writer";
 import type { editor } from "monaco-editor";
 import type React from "react";
 import { useCallback } from "react";

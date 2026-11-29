@@ -144,7 +144,11 @@ export const AnsatzFloatingDock: React.FC<AnsatzFloatingDockProps> = ({
             rel="noopener noreferrer"
             style={{ display: "flex", alignItems: "center" }}
           >
-            <img src="/ansatz-logo.svg" alt="Ansatz" style={{ height: 20 }} />
+            <img
+              src={colorMode === "dark" ? "/ms-logo-light.png" : "/ms-logo.png"}
+              alt="ModelScript"
+              style={{ height: 20, borderRadius: 4 }}
+            />
           </a>
           <div
             style={{ width: 1, height: 20, backgroundColor: "var(--color-border-default, var(--ms-divider, #30363d))" }}

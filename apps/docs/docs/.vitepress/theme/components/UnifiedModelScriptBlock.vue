@@ -2,7 +2,7 @@
 <script setup lang="ts">
 import { inBrowser, useData } from "vitepress";
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
-import { useAnsatzOrigin } from "../util/ansatz.js";
+import { buildEditorHref, useWorkbenchUrls } from "../util/ansatz.js";
 import type { DocsEditorMountHandle, DocsEditorMountProps } from "../util/docs-editor-mount.js";
 import { loadDocsEditorModule } from "../util/load-docs-editor.js";
 import { buildEditorHandoffUrl } from "../util/polyglot-paste-detector.js";
@@ -25,6 +25,12 @@ const props = withDefaults(
     editorKey?: string | number;
     eager?: boolean;
     showHeader?: boolean;
+    hideCenterFloatingToolbar?: boolean;
+    showLeftSidebar?: boolean;
+    hideProjectFilesInSidebar?: boolean;
+    defaultTreeWidth?: number;
+    floatingEmbedPanels?: boolean;
+    floatingRightInset?: number;
     cardClass?: string;
     simulateTriggerCount?: number;
     previewSvgDark?: string;
@@ -37,6 +43,11 @@ const props = withDefaults(
     initialView: "split",
     eager: false,
     showHeader: true,
+    hideCenterFloatingToolbar: false,
+    showLeftSidebar: false,
+    hideProjectFilesInSidebar: false,
+    floatingEmbedPanels: false,
+    floatingRightInset: 0,
   },
 );
 
@@ -50,7 +61,7 @@ const emit = defineEmits<{
 }>();
 
 const { isDark } = useData();
-const { ansatzOrigin } = useAnsatzOrigin();
+const { editorUrl } = useWorkbenchUrls();
 
 const cardRef = ref<HTMLElement | null>(null);
 const mountTargetRef = ref<HTMLElement | null>(null);
@@ -82,12 +93,13 @@ const displayFilename = computed(() => props.activeFileName || props.filename ||
 const codeLines = computed(() => liveCode.value.split("\n"));
 
 const staticEditorHref = computed(() => {
-  const origin = ansatzOrigin.value.replace(/\/$/, "");
   if (props.permalinkToken && liveCode.value === props.code && !props.projectFiles) {
-    return `${origin}/editor#m=${props.permalinkToken}`;
+    return buildEditorHref(editorUrl.value, { hash: `m=${props.permalinkToken}` });
   }
   if (liveHandoffHref.value) return liveHandoffHref.value;
-  return `${origin}/editor#${encodeURIComponent(props.dialect)}=${encodeURIComponent(liveCode.value)}`;
+  return buildEditorHref(editorUrl.value, {
+    hash: `${encodeURIComponent(props.dialect)}=${encodeURIComponent(liveCode.value)}`,
+  });
 });
 
 let handoffTimer: ReturnType<typeof setTimeout> | null = null;
@@ -96,7 +108,6 @@ function scheduleHandoffUrlUpdate(): void {
   if (handoffTimer) clearTimeout(handoffTimer);
   handoffTimer = setTimeout(async () => {
     handoffTimer = null;
-    const origin = ansatzOrigin.value.replace(/\/$/, "");
     const filesMap = props.projectFiles ?? { [displayFilename.value]: liveCode.value };
     const tabs = Object.entries(filesMap).map(([fileName, code]) => ({
       fileName,
@@ -107,11 +118,11 @@ function scheduleHandoffUrlUpdate(): void {
       0,
       tabs.findIndex((t) => t.fileName === displayFilename.value),
     );
-    liveHandoffHref.value = await buildEditorHandoffUrl(origin, tabs, activeIdx);
+    liveHandoffHref.value = await buildEditorHandoffUrl(editorUrl.value, tabs, activeIdx);
   }, 250);
 }
 
-watch([liveCode, () => props.dialect, () => props.projectFiles, () => props.activeFileName, ansatzOrigin], () => {
+watch([liveCode, () => props.dialect, () => props.projectFiles, () => props.activeFileName, editorUrl], () => {
   scheduleHandoffUrlUpdate();
 });
 
@@ -133,6 +144,18 @@ let intersectionObserver: IntersectionObserver | null = null;
 let themeObserver: MutationObserver | null = null;
 let idlePrefetchCancel: (() => void) | null = null;
 let readyFallbackTimer: ReturnType<typeof setTimeout> | null = null;
+let lastEmittedCode: string | null = null;
+
+function buildNonActiveFilesSignature(
+  files: Record<string, string> | undefined,
+  activeName: string,
+): string {
+  if (!files) return "";
+  return Object.keys(files)
+    .sort()
+    .map((k) => (k === activeName ? `${k}:<active>` : `${k}:${files[k] ?? ""}`))
+    .join("\u0000");
+}
 
 function markEditorReady(): void {
   if (readyFallbackTimer) {
@@ -151,10 +174,17 @@ function buildMountProps(): DocsEditorMountProps {
     projectFiles: props.projectFiles,
     isDark: effectiveDark.value,
     initialView: props.initialView,
+    hideCenterFloatingToolbar: props.hideCenterFloatingToolbar,
+    showLeftSidebar: props.showLeftSidebar,
+    hideProjectFilesInSidebar: props.hideProjectFilesInSidebar,
+    defaultTreeWidth: props.defaultTreeWidth,
+    floatingEmbedPanels: props.floatingEmbedPanels,
+    floatingRightInset: props.floatingRightInset,
     lspBasePath: `${rawBase}/lsp`,
     editorKey: props.editorKey,
     simulateTriggerCount: props.simulateTriggerCount,
     onCodeChange: (nextCode: string) => {
+      lastEmittedCode = nextCode;
       liveCode.value = nextCode;
       emit("update:code", nextCode);
     },
@@ -186,6 +216,8 @@ async function activateEditor(): Promise<void> {
     if (!mountTargetRef.value) return;
     const mod = await loadDocsEditorModule();
     if (!mountTargetRef.value) return;
+    lastMountMetaKey = computeMountMetaKey();
+    lastEmittedCode = null;
     mountHandle = mod.mountDocsModelScriptEditor(mountTargetRef.value, buildMountProps());
     editorMounted.value = true;
     emit("editorMounted");
@@ -204,6 +236,39 @@ async function activateEditor(): Promise<void> {
   }
 }
 
+let lastMountMetaKey = "";
+
+function computeMountMetaKey(): string {
+  const activeName = props.activeFileName || props.filename || "";
+  return [
+    props.dialect,
+    props.filename ?? "",
+    props.activeFileName ?? "",
+    props.initialView ?? "",
+    String(props.hideCenterFloatingToolbar),
+    String(props.showLeftSidebar),
+    String(props.hideProjectFilesInSidebar),
+    String(props.defaultTreeWidth ?? ""),
+    String(props.floatingEmbedPanels ?? false),
+    String(props.floatingRightInset ?? 0),
+    String(props.editorKey ?? ""),
+    String(props.simulateTriggerCount ?? 0),
+    String(effectiveDark.value),
+    buildNonActiveFilesSignature(props.projectFiles, activeName),
+  ].join("\u0001");
+}
+
+watch(
+  [
+    () => props.dialect,
+    () => props.activeFileName,
+    () => props.editorKey,
+  ],
+  () => {
+    lastEmittedCode = null;
+  },
+);
+
 watch(
   [
     () => props.code,
@@ -212,14 +277,25 @@ watch(
     () => props.activeFileName,
     () => props.projectFiles,
     () => props.initialView,
+    () => props.hideCenterFloatingToolbar,
+    () => props.showLeftSidebar,
+    () => props.hideProjectFilesInSidebar,
+    () => props.defaultTreeWidth,
+    () => props.floatingEmbedPanels,
+    () => props.floatingRightInset,
     () => props.editorKey,
     () => props.simulateTriggerCount,
     effectiveDark,
   ],
   () => {
-    if (mountHandle) {
-      mountHandle.update(buildMountProps());
+    if (!mountHandle) return;
+    const metaKey = computeMountMetaKey();
+    if (metaKey === lastMountMetaKey && lastEmittedCode !== null && props.code === lastEmittedCode) {
+      return;
     }
+    lastMountMetaKey = metaKey;
+    lastEmittedCode = null;
+    mountHandle.update(buildMountProps());
   },
 );
 
@@ -299,6 +375,12 @@ onBeforeUnmount(() => {
   mountHandle = null;
 });
 
+function onMountKeydown(ev: KeyboardEvent): void {
+  if (ev.key === "/" && !ev.ctrlKey && !ev.metaKey && !ev.altKey) {
+    ev.stopPropagation();
+  }
+}
+
 defineExpose({
   activate: activateEditor,
   isMounted: editorMounted,
@@ -351,6 +433,7 @@ defineExpose({
         class="ms-unified-mount vp-raw"
         :data-color-mode="effectiveDark ? 'dark' : 'light'"
         :data-theme="effectiveDark ? 'dark' : 'light'"
+        @keydown="onMountKeydown"
       />
 
       <div

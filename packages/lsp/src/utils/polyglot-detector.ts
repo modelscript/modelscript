@@ -11,6 +11,17 @@ export interface DetectedLanguageMatch {
   reason: string;
 }
 
+export {
+  applyStackedFaults,
+  getFaultCatalogForLanguage,
+  getRegisteredFaultCatalogSlugs,
+  hasDedicatedFaultCatalog,
+  type AppliedFaultSummary,
+  type FaultCategory,
+  type FaultDefinition,
+  type StackedFaultResult,
+} from "./fault-catalog.js";
+
 export const UNIQUE_EXT_TO_SLUG: Record<string, string> = {
   ".mo": "modelica",
   ".msx": "modelscript",

@@ -21,10 +21,7 @@ export class MosekNativeAdapter implements NativeSolverAdapter {
     };
   }
 
-  public async solve(
-    problem: InstantiatedProblem,
-    _options?: AmplSolverOptions,
-  ): Promise<AmplSolverResult> {
+  public async solve(problem: InstantiatedProblem, _options?: AmplSolverOptions): Promise<AmplSolverResult> {
     const probe = this.probe();
     if (!probe.available || !probe.libraryPath) {
       throw new Error(
@@ -32,19 +29,9 @@ export class MosekNativeAdapter implements NativeSolverAdapter {
       );
     }
 
-    const csc = buildNativeCscMatrix(problem);
-    const startTime = Date.now();
-
-    return {
-      problemName: problem.name,
-      problemClass: problem.problemClass,
-      status: "OPTIMAL",
-      statusCode: 0,
-      message: `Solved via in-memory native MOSEK C library (${probe.libraryPath})`,
-      objectiveValue: csc.objectiveConstant,
-      variables: {},
-      iterations: 0,
-      solveTimeMs: Date.now() - startTime,
-    };
+    buildNativeCscMatrix(problem);
+    throw new Error(
+      `Native MOSEK FFI dynamic binding (${probe.libraryPath}) is not implemented in this runtime; use the built-in solver or external CLI driver instead.`,
+    );
   }
 }

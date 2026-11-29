@@ -10,14 +10,9 @@
 import {
   ChevronDownIcon,
   ChevronRightIcon,
-  CpuIcon,
   FileDirectoryIcon,
   GlobeIcon,
-  PackageIcon,
   ShareAndroidIcon,
-  StackIcon,
-  WorkflowIcon,
-  ZapIcon,
 } from "@primer/octicons-react";
 import { NavList, useTheme } from "@primer/react";
 import DOMPurify from "dompurify";
@@ -27,6 +22,7 @@ import Spinner from "../internal/Spinner";
 import { getSemanticKindIcon } from "./ComponentList";
 import { clearPlacement } from "./placement";
 import { publishCstWorkerForeignSymbols } from "./util/cst-edit-client";
+import { LanguageIcon } from "./util/language-icons";
 import {
   getClassIcon,
   getLibraryTree,
@@ -107,11 +103,22 @@ interface TreeWidgetProps {
 
 const iconCache = globalClassIconCache;
 
-function getFallbackTreeIcon(className: string, classKind?: string, nodeId?: string, depth = 0): React.ReactElement {
+function getFallbackTreeIcon(
+  className: string,
+  classKind?: string,
+  nodeId?: string,
+  depth = 0,
+  options?: {
+    language?: string | null | undefined;
+    uri?: string | null | undefined;
+    darkMode?: boolean | undefined;
+  },
+): React.ReactElement {
   const clean = className.startsWith("__LIB__:") ? className.slice("__LIB__:".length) : className;
   const k = (classKind || "").toLowerCase();
   const n = (clean || "").toLowerCase();
   const id = (nodeId || "").toLowerCase();
+  const darkMode = options?.darkMode ?? true;
 
   if (k === "loading-package") {
     return <Spinner size={16} srText="Loading library..." />;
@@ -146,41 +153,42 @@ function getFallbackTreeIcon(className: string, classKind?: string, nodeId?: str
   ) {
     return getSemanticKindIcon(k, 16);
   }
-  if (k.includes("sysml") || /\.(sysml|sysml2|kerml)$/i.test(n) || n === "sysml2" || n === "sysml") {
+
+  // Differentiate libraries/packages (framed badge) from models/components (bare glyph)
+  // using the language's own icon across all 169 languages.
+  const isLibraryContainer = k === "package" || id.startsWith("__lib__:") || (depth === 0 && !k);
+  if (isLibraryContainer) {
     return (
-      <span style={{ color: "#8b5cf6", flexShrink: 0, display: "inline-flex" }}>
-        <WorkflowIcon size={16} />
-      </span>
+      <LanguageIcon
+        language={options?.language}
+        uri={options?.uri}
+        className={clean}
+        variant="library"
+        size={18}
+        darkMode={darkMode}
+      />
     );
   }
-  if (/\.(step|stp|p21|scad)$/i.test(n) || k.includes("cad") || k.includes("product")) {
-    return (
-      <span style={{ color: "#10b981", flexShrink: 0, display: "inline-flex" }}>
-        <StackIcon size={16} />
-      </span>
-    );
+
+  if (k && k !== "class" && k !== "model" && k !== "block" && k !== "partdefinition" && k !== "partusage") {
+    return getSemanticKindIcon(k, 16, {
+      language: options?.language,
+      uri: options?.uri,
+      className: clean,
+      darkMode,
+      variant: "component",
+    });
   }
-  if (/\.(pscx|pslx|pswx|raw)$/i.test(n) || n === "pscad") {
-    return (
-      <span style={{ color: "#eab308", flexShrink: 0, display: "inline-flex" }}>
-        <ZapIcon size={16} />
-      </span>
-    );
-  }
-  if (depth === 0 && (n === "modelica" || n === "complex" || n === "modelicaservices" || /\.mo$/i.test(n))) {
-    return (
-      <span style={{ color: "#06b6d4", flexShrink: 0, display: "inline-flex" }}>
-        <CpuIcon size={16} />
-      </span>
-    );
-  }
-  if (k && k !== "package" && k !== "class") {
-    return getSemanticKindIcon(k, 16);
-  }
+
   return (
-    <span style={{ color: "var(--fgColor-muted, #64748b)", flexShrink: 0, display: "inline-flex" }}>
-      <PackageIcon size={16} />
-    </span>
+    <LanguageIcon
+      language={options?.language}
+      uri={options?.uri}
+      className={clean}
+      variant="component"
+      size={18}
+      darkMode={darkMode}
+    />
   );
 }
 
@@ -191,6 +199,8 @@ function ClassIcon({
   depth = 0,
   iconSvg: propSvg,
   colorMode: propColorMode,
+  language,
+  uri,
 }: {
   className: string;
   classKind?: string | undefined;
@@ -198,6 +208,8 @@ function ClassIcon({
   depth?: number | undefined;
   iconSvg?: string | null | undefined;
   colorMode?: "dark" | "light" | undefined;
+  language?: string | null | undefined;
+  uri?: string | null | undefined;
 }) {
   const cleanClassName = className.startsWith("__LIB__:") ? className.slice("__LIB__:".length) : className;
   const { colorMode, resolvedColorMode } = useTheme();
@@ -231,10 +243,19 @@ function ClassIcon({
   }, [cleanClassName, propSvg]);
 
   if (!svg) {
-    return getFallbackTreeIcon(cleanClassName, classKind, nodeId, depth);
+    return getFallbackTreeIcon(cleanClassName, classKind, nodeId, depth, {
+      language,
+      uri,
+      darkMode: isDark,
+    });
   }
 
-  const inverted = invertSvgColors(svg, isDark);
+  const inverted = invertSvgColors(svg, {
+    isDark,
+    targetBg: "#1e1e22",
+    context: "icon",
+    iconSizePx: 20,
+  });
   const rawSizedSvg = normalizeSvgForIcon(inverted);
   const displaySvg = DOMPurify.sanitize(rawSizedSvg, {
     USE_PROFILES: { svg: true, svgFilters: true },
@@ -271,6 +292,7 @@ interface TreeNodeProps {
   showQualifiedName?: boolean | undefined;
   selectedClassName?: string | null | undefined;
   colorMode?: "dark" | "light" | undefined;
+  language?: string | null | undefined;
 }
 
 function setDragPreview(e: React.DragEvent, iconSvg: string | null | undefined, className: string, isDark = false) {
@@ -294,7 +316,14 @@ function setDragPreview(e: React.DragEvent, iconSvg: string | null | undefined, 
     preview.style.width = "48px";
     preview.style.height = "48px";
     preview.style.padding = "4px";
-    const adaptedSvg = normalizeSvgForIcon(invertSvgColors(iconSvg, isDark));
+    const adaptedSvg = normalizeSvgForIcon(
+      invertSvgColors(iconSvg, {
+        isDark,
+        targetBg: "#1e1e22",
+        context: "icon",
+        iconSizePx: 40,
+      }),
+    );
     preview.innerHTML = DOMPurify.sanitize(adaptedSvg, {
       USE_PROFILES: { svg: true, svgFilters: true },
     });
@@ -337,7 +366,9 @@ const TreeNode = React.memo(function TreeNode(props: TreeNodeProps) {
     showQualifiedName,
     selectedClassName,
     colorMode: propColorMode,
+    language: propLanguage,
   } = props;
+  const nodeLanguage = (node as { language?: string | undefined }).language ?? propLanguage;
   const { colorMode: themeColorMode, resolvedColorMode } = useTheme();
   const isDark = propColorMode
     ? propColorMode === "dark"
@@ -562,6 +593,8 @@ const TreeNode = React.memo(function TreeNode(props: TreeNodeProps) {
               depth={depth}
               iconSvg={node.iconSvg}
               colorMode={propColorMode}
+              language={nodeLanguage}
+              uri={uri}
             />
           </span>
         </span>
@@ -641,6 +674,7 @@ const TreeNode = React.memo(function TreeNode(props: TreeNodeProps) {
             depth={depth + 1}
             selectedClassName={selectedClassName}
             colorMode={propColorMode}
+            language={nodeLanguage}
           />
         ))}
     </>
@@ -813,6 +847,7 @@ const TreeWidget = React.memo(function TreeWidget(props: TreeWidgetProps) {
           showQualifiedName={true}
           selectedClassName={props.selectedClassName}
           colorMode={props.colorMode}
+          language={effectiveLanguage}
         />,
       );
     }
@@ -900,6 +935,7 @@ const TreeWidget = React.memo(function TreeWidget(props: TreeWidgetProps) {
           depth={0}
           selectedClassName={props.selectedClassName}
           colorMode={props.colorMode}
+          language={effectiveLanguage}
         />,
       );
     }

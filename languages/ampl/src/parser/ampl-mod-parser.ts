@@ -517,6 +517,7 @@ export class AmplModParser {
     const endRange = this.previous().range;
     const decl: AmplObjectiveDecl = {
       name,
+      nameRange: nameToken.range,
       direction,
       indexing,
       expr,
@@ -526,10 +527,13 @@ export class AmplModParser {
   }
 
   private parseConstraintDecl(model: AmplModel): void {
-    const startRange = this.previous().range;
+    const startRange = this.pos > 0 ? this.previous().range : this.peek().range;
     let name = "unnamed";
+    let nameRange: SourceRange | undefined;
     if (this.isNameToken(this.peek())) {
-      name = this.advance().value;
+      const nameTok = this.advance();
+      name = nameTok.value;
+      nameRange = nameTok.range;
     }
 
     let indexing: AmplIndexing | undefined;
@@ -570,6 +574,7 @@ export class AmplModParser {
       this.consumePunctuation(";", "Expected ';' after logical constraint");
       model.constraints.set(name, {
         name,
+        nameRange,
         indexing,
         lhs: { kind: "call", fn: cpKind, args },
         operator: "=",
@@ -599,6 +604,7 @@ export class AmplModParser {
     const endRange = this.previous().range;
     const decl: AmplConstraintDecl = {
       name,
+      nameRange,
       indexing,
       lhs: part1.lhs,
       operator: part1.operator,

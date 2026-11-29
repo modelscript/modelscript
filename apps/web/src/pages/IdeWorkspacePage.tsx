@@ -22,6 +22,7 @@ import {
   isMultiFileArtifact,
   openArtifactInVsCodeWindow,
 } from "../util/editor-routing";
+import { isModelScriptOrgHost } from "../util/host-mode";
 import { safeJsonParse } from "../util/json";
 import { usePageTitle } from "../util/title";
 import { TEMPLATE_NAMES, type IdeArtifactMetadata } from "./ide";
@@ -567,9 +568,10 @@ export const IdeWorkspacePage: React.FC = () => {
     }
   }, [token]);
 
-  // When navigated to /studio with a package handoff hash, redirect directly to VS Code workbench
+  // When navigated to /studio with a package handoff hash, or directly on modelscript.org,
+  // redirect directly to the VS Code Web workbench
   useEffect(() => {
-    if (packageNameFromHash && typeof window !== "undefined") {
+    if ((packageNameFromHash || isModelScriptOrgHost()) && typeof window !== "undefined") {
       window.location.replace(workbenchUrl);
     }
   }, [packageNameFromHash, workbenchUrl]);

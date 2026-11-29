@@ -44,6 +44,10 @@ export class AbstractDomainOracle implements TheoryOracle {
     this.dbm.reset();
   }
 
+  public hasActiveState(): boolean {
+    return this.varToIdx.size > 0;
+  }
+
   public pushLevel(): void {
     this.trail.pushLevel();
   }

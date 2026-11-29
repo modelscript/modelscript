@@ -350,6 +350,7 @@ export {
 } from "./step-provenance.js";
 export {
   buildRobotAnimationBindings,
+  parseColladaMesh,
   parseObjMesh,
   parseStlMesh,
   type LoadedMeshBuffers,

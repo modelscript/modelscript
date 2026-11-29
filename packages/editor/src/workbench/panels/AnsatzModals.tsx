@@ -292,12 +292,12 @@ export const AnsatzModals: React.FC<AnsatzModalsProps> = ({
         </Suspense>
       )}
 
-      {loadingProgress < 100 && (
+      {!embed && loadingProgress < 100 && (
         <ModelScriptEditorLoadingScreen
           colorMode={colorMode}
           loadingProgress={loadingProgress}
           loadingMessage={loadingMessage}
-          contained={Boolean(embed)}
+          contained={false}
         />
       )}
 

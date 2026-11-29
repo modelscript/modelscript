@@ -107,29 +107,26 @@ describe("Primer Standard CodeSquareIcon & Ansatz Integration", () => {
     const pagePath = path.resolve(import.meta.dirname, "../src/pages/ModelScriptEditorPage.tsx");
     const pageSrc = fs.readFileSync(pagePath, "utf-8");
 
-    // ModelScriptEditorNavbar must render authentic Ansatz brand icon
+    // ModelScriptEditorNavbar must render ModelScript brand logo and omit Beta badge
     assert.ok(
-      (navbarSrc.includes("/brand-dark.png") && navbarSrc.includes("/brand.png")) ||
-        (navbarSrc.includes("/ms-logo-light.png") && navbarSrc.includes("/ms-logo.png")),
-      "ModelScriptEditorNavbar.tsx must render brand icon",
+      navbarSrc.includes("/ms-logo-light.png") && navbarSrc.includes("/ms-logo.png"),
+      "ModelScriptEditorNavbar.tsx must render theme-aware ModelScript logo",
+    );
+    assert.ok(!navbarSrc.includes("/ansatz-logo.svg"), "ModelScriptEditorNavbar.tsx must not render /ansatz-logo.svg");
+    assert.ok(
+      !navbarSrc.includes("BrandTierBadge") && !navbarSrc.includes("ansatz-brand-beta-badge"),
+      "ModelScriptEditorNavbar.tsx must not render the Beta badge",
     );
     assert.ok(!navbarSrc.includes("AnsatzMark"), "ModelScriptEditorNavbar.tsx must not render legacy AnsatzMark");
     assert.ok(
-      navbarSrc.includes('title="Ansatz"') ||
-        navbarSrc.includes('title="Ansatz"') ||
-        navbarSrc.includes('title="ModelScript Editor') ||
-        navbarSrc.includes("Ansatz Sketch"),
-      "ModelScriptEditorNavbar.tsx BrandLink must have title='Ansatz'",
-    );
-    assert.ok(
-      navbarSrc.includes("Ansatz") || navbarSrc.includes("Ansatz") || navbarSrc.includes("ModelScript"),
-      "ModelScriptEditorNavbar.tsx must render Ansatz brand text",
+      navbarSrc.includes('alt="ModelScript"') && navbarSrc.includes('aria-label="ModelScript"'),
+      "ModelScriptEditorNavbar.tsx must label the brand logo as ModelScript",
     );
 
-    // ModelScriptEditorPage must use Ansatz title
+    // ModelScriptEditorPage must use ModelScript Editor title
     assert.ok(
-      pageSrc.includes('"Ansatz"') || pageSrc.includes('"Ansatz"') || pageSrc.includes("ModelScript Editor"),
-      "ModelScriptEditorPage.tsx must set page title",
+      pageSrc.includes('"ModelScript Editor"'),
+      "ModelScriptEditorPage.tsx must set page title to ModelScript Editor",
     );
   });
 
@@ -148,7 +145,7 @@ describe("Primer Standard CodeSquareIcon & Ansatz Integration", () => {
     );
   });
 
-  it("renders authentic Ansatz header brand icon in loading modal", () => {
+  it("renders authentic ModelScript brand icon and title in loading screen", () => {
     const modalsPath = path.resolve(
       import.meta.dirname,
       "../../../packages/editor/src/workbench/panels/AnsatzModals.tsx",
@@ -165,29 +162,33 @@ describe("Primer Standard CodeSquareIcon & Ansatz Integration", () => {
       "AnsatzModals.tsx must render ModelScriptEditorLoadingScreen",
     );
     assert.ok(
-      loaderSrc.includes("/ansatz-logo.svg"),
-      "ModelScriptEditorLoadingScreen.tsx loader must render /ansatz-logo.svg",
+      loaderSrc.includes("/ms-logo-light.png") && loaderSrc.includes("/ms-logo.png"),
+      "ModelScriptEditorLoadingScreen.tsx loader must render theme-aware ModelScript logo",
     );
     assert.ok(
-      loaderSrc.includes('id="ansatz-app-loader"'),
+      !loaderSrc.includes("/ansatz-logo.svg"),
+      "ModelScriptEditorLoadingScreen.tsx loader must not render /ansatz-logo.svg",
+    );
+    assert.ok(
+      loaderSrc.includes('id={contained ? undefined : "ansatz-app-loader"}') ||
+        loaderSrc.includes('id="ansatz-app-loader"'),
       "ModelScriptEditorLoadingScreen.tsx must define ansatz-app-loader",
     );
     assert.ok(
       loaderSrc.includes('data-testid="ansatz-brand-icon"'),
       "ModelScriptEditorLoadingScreen.tsx loader must provide data-testid='ansatz-brand-icon'",
     );
-    assert.ok(loaderSrc.includes('alt="Ansatz"'), "ModelScriptEditorLoadingScreen.tsx loader must have alt='Ansatz'");
     assert.ok(
-      !loaderSrc.includes('alt="ModelScript"'),
-      "ModelScriptEditorLoadingScreen.tsx loader must not use ModelScript alt text",
+      loaderSrc.includes('alt="ModelScript"'),
+      "ModelScriptEditorLoadingScreen.tsx loader must have alt='ModelScript'",
     );
     assert.ok(
-      !loaderSrc.includes("/ms-logo-light.png") && !loaderSrc.includes("/ms-logo.png"),
-      "ModelScriptEditorLoadingScreen.tsx loader must not use ModelScript turbine logo",
+      !loaderSrc.includes('alt="Ansatz"'),
+      "ModelScriptEditorLoadingScreen.tsx loader must not use Ansatz alt text",
     );
     assert.ok(
-      !/>\s*ModelScript\s*<\/span>/.test(loaderSrc),
-      "ModelScriptEditorLoadingScreen.tsx loader title must not display 'ModelScript'",
+      />\s*ModelScript\s*<\/span>/.test(loaderSrc),
+      "ModelScriptEditorLoadingScreen.tsx loader must display 'ModelScript'",
     );
   });
 });

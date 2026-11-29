@@ -4,7 +4,7 @@ import { computed } from "vue";
 import type { IconName } from "../data/icons";
 import { METRICS } from "../data/metrics";
 import { type Tone, toneStyle } from "../data/tones";
-import { useAnsatzOrigin } from "../util/ansatz";
+import { useWorkbenchUrls } from "../util/ansatz";
 import MsIcon from "./MsIcon.vue";
 
 type SurfaceId = "editor" | "webide" | "vscode" | "cli" | "mcp" | "desktop";
@@ -21,7 +21,7 @@ interface Surface {
   target?: string;
 }
 
-const { ansatzOrigin } = useAnsatzOrigin();
+const { editorUrl, studioUrl } = useWorkbenchUrls();
 
 const surfaces = computed<Surface[]>(() => [
   {
@@ -31,7 +31,7 @@ const surfaces = computed<Surface[]>(() => [
     title: "ModelScript Editor",
     body: "Draft, simulate, and visualize models in your browser. Nothing to install.",
     cta: "ModelScript Editor",
-    link: `${ansatzOrigin.value}/editor`,
+    link: editorUrl.value,
     tag: "Zero install",
     target: "_blank",
   },
@@ -42,7 +42,7 @@ const surfaces = computed<Surface[]>(() => [
     title: "ModelScript Studio",
     body: "A full VS Code-based workbench with diagrams, plots, and a simulation debugger.",
     cta: "ModelScript Studio",
-    link: `${ansatzOrigin.value}/studio`,
+    link: studioUrl.value,
     target: "_blank",
   },
   {

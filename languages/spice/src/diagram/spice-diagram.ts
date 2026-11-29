@@ -35,6 +35,8 @@ export interface SpiceDiagramCell {
   target?: { cell: string; port?: string } | { x: number; y: number } | undefined;
   vertices?: { x: number; y: number }[] | undefined;
   attrs?: Record<string, unknown> | undefined;
+  ports?: Record<string, unknown> | undefined;
+  properties?: Record<string, unknown> | undefined;
   data?: Record<string, unknown> | undefined;
 }
 
@@ -110,6 +112,42 @@ export function buildSpiceDiagram(circuit: SpiceCircuitLike): SpiceDiagramGraph 
     const { symbol, badge, color } = getComponentGlyph(comp.kind);
     const valStr = formatSpiceValue(comp.value, comp.kind) || comp.model || "";
 
+    const isGroundNode = (net?: string) => net === "0" || net?.toLowerCase() === "gnd";
+    const isSourceKind = comp.kind === "V" || comp.kind === "I";
+    const portItems = comp.nodes.map((net, idx) => {
+      let group = "left";
+      if (comp.nodes.length === 2) {
+        if (isGroundNode(comp.nodes[1])) {
+          group = idx === 0 ? (isSourceKind ? "right" : "left") : "bottom";
+        } else if (isGroundNode(comp.nodes[0])) {
+          group = idx === 0 ? "bottom" : isSourceKind ? "right" : "left";
+        } else {
+          group = idx === 0 ? "left" : "right";
+        }
+      } else if (comp.nodes.length > 2) {
+        group = idx === 0 ? "left" : idx === 1 ? "right" : "bottom";
+      }
+      return {
+        id: `pin_${idx}`,
+        group,
+        attrs: { circle: { r: 3.5, magnet: true, stroke: color, strokeWidth: 1.5, fill: "#ffffff" } },
+        data: { net },
+      };
+    });
+
+    const unit =
+      comp.kind === "R"
+        ? "Ohm"
+        : comp.kind === "C"
+          ? "F"
+          : comp.kind === "L"
+            ? "H"
+            : comp.kind === "V"
+              ? "V"
+              : comp.kind === "I"
+                ? "A"
+                : undefined;
+
     cells.push({
       id: `comp_${comp.name}`,
       shape: "rect",
@@ -120,18 +158,38 @@ export function buildSpiceDiagram(circuit: SpiceCircuitLike): SpiceDiagramGraph 
       label: `${comp.name}\n${valStr}`,
       attrs: {
         body: {
-          fill: "#111827",
+          fill: "#ffffff",
           stroke: color,
           strokeWidth: 2,
-          rx: 4,
-          ry: 4,
+          rx: 6,
+          ry: 6,
         },
         label: {
-          fill: "#f9fafb",
-          fontSize: 10,
+          fill: "#0f172a",
+          fontSize: 11,
+          fontWeight: 600,
           fontFamily: "JetBrains Mono, Menlo, monospace",
           textAnchor: "middle",
         },
+      },
+      ports: {
+        groups: {
+          left: { position: "left" },
+          right: { position: "right" },
+          top: { position: "top" },
+          bottom: { position: "bottom" },
+        },
+        items: portItems,
+      },
+      properties: {
+        name: comp.name,
+        className: badge,
+        classKind: comp.kind === "X" ? "subcircuit" : "component",
+        description: valStr ? `${badge} · ${valStr}` : badge,
+        parameters:
+          comp.value !== undefined
+            ? [{ name: "value", value: String(comp.value), type: "Real", ...(unit ? { unit } : {}) }]
+            : [],
       },
       data: {
         name: comp.name,

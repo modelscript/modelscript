@@ -81,6 +81,17 @@ export class FlowAlgebraOracle implements TheoryOracle {
     this.reset();
   }
 
+  public hasActiveState(): boolean {
+    return (
+      this.portTypes.size > 0 ||
+      this.portInstances.size > 0 ||
+      this.connections.length > 0 ||
+      this.spatialPatches.size > 0 ||
+      this.patch1DConnections.size > 0 ||
+      this.spatialFluxes.size > 0
+    );
+  }
+
   public reset(): void {
     this.portTypes.clear();
     this.portInstances.clear();

@@ -24,10 +24,9 @@ const RADIUS_INNER = "6px";
 /**
  * Floating workbench topbar.
  *
- * Three-column grid: [document] [views] [actions]. The outer columns share the
- * remaining width equally so the view switcher sits at the true centre of the
- * bar. The left column may shrink (the title truncates); the right column never
- * compresses below its content, so actions are never clipped.
+ * Three-column grid: [document] [search + views] [actions]. The left column
+ * absorbs remaining space (truncating the title when narrow), while the search
+ * bar, view switcher, and actions align cleanly to the right without clipping.
  */
 export const ModelScriptEditorNavbar = styled.header`
   position: absolute;
@@ -46,7 +45,7 @@ export const ModelScriptEditorNavbar = styled.header`
     0 4px 12px -4px rgba(15, 23, 42, 0.18),
     0 1px 2px rgba(15, 23, 42, 0.08);
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto minmax(max-content, 1fr);
+  grid-template-columns: minmax(0, 1fr) auto max-content;
   align-items: center;
   padding: 0 10px;
   column-gap: 12px;
@@ -107,22 +106,28 @@ export const NavLeft = styled.div`
   }
 `;
 
-/** Centre column: workbench view switcher + split toggle. */
+/** Right-aligned search trigger + workbench view switcher. */
 export const NavCenter = styled.div`
   display: flex;
   align-items: center;
-  justify-content: center;
+  justify-content: flex-end;
+  justify-self: end;
   min-width: 0;
-  gap: 4px;
+  gap: 6px;
 
   ul[data-size="small"] {
-    background: var(--ms-bg-inset, var(--bgColor-inset));
-    border: 1px solid var(--ms-border, var(--borderColor-muted));
+    background: var(--ms-bg, var(--color-canvas-default, var(--bgColor-default)));
+    border: 1px solid var(--ms-border, var(--borderColor-default));
     border-radius: ${RADIUS_OUTER};
     padding: 2px;
     gap: 2px;
     height: ${CONTROL_H};
     box-sizing: border-box;
+  }
+
+  /* Hide Primer v38's anchor-positioned ::before knob so it doesn't draw an inner border */
+  ul[data-size="small"]::before {
+    display: none !important;
   }
 
   li {
@@ -134,7 +139,7 @@ export const NavCenter = styled.div`
   }
 
   ul[data-size="small"] button {
-    border: 1px solid transparent !important;
+    border: none !important;
     outline: none;
     border-radius: ${RADIUS_INNER} !important;
     font-size: 12px !important;
@@ -143,12 +148,10 @@ export const NavCenter = styled.div`
     background: transparent !important;
     transition:
       background-color 0.15s ease,
-      color 0.15s ease,
-      border-color 0.15s ease,
-      box-shadow 0.15s ease !important;
+      color 0.15s ease !important;
     height: 100% !important;
     min-width: 26px !important;
-    padding: 0 8px !important;
+    padding: 0 10px !important;
     box-sizing: border-box !important;
   }
 
@@ -178,20 +181,20 @@ export const NavCenter = styled.div`
   }
 
   ul[data-size="small"] button:not([aria-pressed="true"]):hover {
-    background-color: var(--ms-surface-hover, rgba(125, 125, 125, 0.08)) !important;
+    background-color: transparent !important;
     color: var(--ms-text-1, var(--fgColor-default)) !important;
   }
 
   /*
-   * Active segment: a neutral raised "thumb" (Figma / Linear pattern). It is
-   * deliberately NOT brand-filled so the Run button stays the single accent.
+   * Active segment: soft brand-tinted pill matching the landing page verifier
+   * (HomePolyglotSandbox.vue .sb-view-btn.active).
    * Primer marks the selected segment with aria-pressed.
    */
   ul[data-size="small"] button[aria-pressed="true"] {
-    background: var(--ms-bg-elv, #ffffff) !important;
-    border-color: var(--ms-border, rgba(15, 23, 42, 0.12)) !important;
-    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.1) !important;
-    color: var(--ms-text-1, var(--fgColor-default)) !important;
+    background: var(--ms-brand-soft, rgba(8, 145, 178, 0.14)) !important;
+    border-color: transparent !important;
+    box-shadow: none !important;
+    color: var(--ms-brand, #0891b2) !important;
     font-weight: 600 !important;
   }
 
@@ -200,28 +203,10 @@ export const NavCenter = styled.div`
     fill: var(--ms-brand, #0891b2) !important;
   }
 
-  /* Tier 2: inactive tabs collapse to icons; the active tab keeps its label */
-  @container (max-width: 1520px) {
-    ul[data-size="small"] button:not([aria-pressed="true"]) {
-      padding: 0 7px !important;
-    }
-    ul[data-size="small"] button:not([aria-pressed="true"]) [class*="Text"] {
-      display: none !important;
-    }
-  }
-
-  /* Tier 3: every tab is icon-only (the raised thumb still marks the active one) */
-  @container (max-width: 1100px) {
-    ul[data-size="small"] button {
-      padding: 0 7px !important;
-    }
-    ul[data-size="small"] button [class*="Text"] {
-      display: none !important;
-    }
-  }
-
   @container (max-width: 640px) {
-    display: none;
+    ul[data-size="small"] {
+      display: none;
+    }
   }
 `;
 
@@ -444,6 +429,9 @@ export const DocTitleInput = styled.input`
 `;
 
 export const DocMeta = styled.span`
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   flex-shrink: 0;
   white-space: nowrap;
   font-size: 12px;

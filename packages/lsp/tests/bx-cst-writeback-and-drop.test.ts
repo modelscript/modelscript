@@ -288,6 +288,71 @@ describe("Phase 3: Standardized CstUnparser Writeback, GenericDSL Mutations & Mo
     );
   });
 
+  it("computeModelicaComponentDropEdits merges initialScale from source when componentIconCoord omits it", () => {
+    const doc = [
+      "model RCLowPassCircuit",
+      "  model Resistor",
+      "    annotation(Icon(coordinateSystem(initialScale=0.2), graphics={",
+      "      Rectangle(extent={{-60,-28},{60,28}})",
+      "    }));",
+      "  end Resistor;",
+      "  Resistor R1 annotation(Placement(transformation(extent={{-20,20},{20,60}})));",
+      "equation",
+      "end RCLowPassCircuit;",
+    ].join("\n");
+
+    const uri = "file:///test/RCLowPassCircuit.mo";
+    const clsStart = doc.indexOf("  model Resistor");
+    const clsEnd = doc.indexOf("  end Resistor;") + "  end Resistor;".length;
+
+    const edits = computeModelicaComponentDropEdits({
+      docText: doc,
+      uri,
+      rawClassName: "RCLowPassCircuit.Resistor",
+      x: -40,
+      y: -20,
+      classInstance: { name: "RCLowPassCircuit" } as any,
+      computeComponentInsert: computeComponentInsert as any,
+      // Simulate WASM Icon evaluator returning coordinateSystem extent without initialScale
+      componentIconCoord: {
+        extent: [
+          [-100, -100],
+          [100, 100],
+        ],
+      },
+      unifiedIndex: {
+        symbols: new Map([
+          [1, { id: 1, name: "RCLowPassCircuit", kind: "Class", parentId: null, resourceId: uri }],
+          [
+            2,
+            {
+              id: 2,
+              name: "Resistor",
+              kind: "Class",
+              namePath: "RCLowPassCircuit.Resistor",
+              parentId: 1,
+              resourceId: uri,
+              startOffset: clsStart,
+              endOffset: clsEnd,
+            },
+          ],
+        ]),
+        byName: new Map([
+          ["RCLowPassCircuit", [1]],
+          ["Resistor", [2]],
+        ]),
+        childrenOf: new Map([[1, [2]]]),
+      } as any,
+    });
+
+    const result = applyEdits(doc, edits);
+    // 200x200 * initialScale 0.2 = 40x40 -> extent={{-20,-20},{20,20}} matching existing R1
+    assert.ok(
+      result.includes("origin={-40,20}, extent={{-20,-20},{20,20}}"),
+      `Expected 40x40 Icon extent {{-20,-20},{20,20}}, got:\n${result}`,
+    );
+  });
+
   it("isWasmTreeActiveInFacade honors per-URI documentRoots even after facade.lastAstRoot moves to another file", () => {
     const uriA = "file:///test/A.mo";
     const uriB = "file:///test/B.mo";

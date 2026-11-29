@@ -693,14 +693,63 @@ function walkForAxioms(node: GenericSyntaxNode, ctx: LoweringContext, out: OWL2A
       const children = getMeaningfulExpressions(node, ctx);
       if (children.length >= 2) {
         const propIri = normalizeIri(getNodeText(children[0]!, ctx), ctx);
-        const { datatypeIri, facets } = extractDataRangeSpec(children[1]!, ctx);
+        const { datatypeIri, facets, negated } = extractDataRangeSpec(children[1]!, ctx);
         out.push({
           type: "DataPropertyRange",
           propertyIri: propIri,
           rangeIri: datatypeIri,
           sourceLang: "owl2",
           ...(facets.length > 0 ? { facets } : {}),
+          ...(negated ? { negated: true } : {}),
         } as unknown as OWL2Axiom);
+      }
+      return;
+    }
+
+    case "HasKeyAxiom": {
+      const rawChildren = getNodeChildren(node);
+      let classExprNode: GenericSyntaxNode | null = null;
+      const objectPropertyIris: string[] = [];
+      const dataPropertyIris: string[] = [];
+      let parenDepth = 0;
+      let innerGroupIdx = 0; // 1 = object properties, 2 = data properties
+
+      for (const child of rawChildren) {
+        const t = cleanNodeType(child);
+        if (t === "HasKey" || t === "Annotation") continue;
+        if (t === "(") {
+          parenDepth++;
+          if (parenDepth === 2) {
+            innerGroupIdx++;
+          }
+          continue;
+        }
+        if (t === ")") {
+          if (parenDepth > 0) parenDepth--;
+          continue;
+        }
+        if (parenDepth <= 1 && !classExprNode) {
+          classExprNode = child;
+        } else if (parenDepth >= 2 && innerGroupIdx === 1) {
+          const propIri = normalizeIri(getNodeText(child, ctx), ctx);
+          if (propIri) objectPropertyIris.push(propIri);
+        } else if (parenDepth >= 2 && innerGroupIdx === 2) {
+          const propIri = normalizeIri(getNodeText(child, ctx), ctx);
+          if (propIri) dataPropertyIris.push(propIri);
+        }
+      }
+
+      if (classExprNode && (objectPropertyIris.length > 0 || dataPropertyIris.length > 0)) {
+        const classIri = normalizeClassExprToIri(classExprNode, ctx, out);
+        if (classIri) {
+          out.push({
+            type: "HasKey",
+            classIri,
+            objectPropertyIris,
+            dataPropertyIris,
+            sourceLang: "owl2",
+          } as unknown as OWL2Axiom);
+        }
       }
       return;
     }
@@ -712,8 +761,16 @@ function walkForAxioms(node: GenericSyntaxNode, ctx: LoweringContext, out: OWL2A
 }
 
 interface LoweredFacetRestriction {
-  facet: "minInclusive" | "maxInclusive" | "minExclusive" | "maxExclusive";
-  value: number;
+  facet:
+    | "minInclusive"
+    | "maxInclusive"
+    | "minExclusive"
+    | "maxExclusive"
+    | "minLength"
+    | "maxLength"
+    | "length"
+    | "pattern";
+  value: number | string;
 }
 
 function normalizeFacetName(rawFacet: string): LoweredFacetRestriction["facet"] | null {
@@ -722,16 +779,35 @@ function normalizeFacetName(rawFacet: string): LoweredFacetRestriction["facet"] 
   if (lower.endsWith("maxinclusive")) return "maxInclusive";
   if (lower.endsWith("minexclusive")) return "minExclusive";
   if (lower.endsWith("maxexclusive")) return "maxExclusive";
+  if (lower.endsWith("minlength")) return "minLength";
+  if (lower.endsWith("maxlength")) return "maxLength";
+  if (lower.endsWith("pattern")) return "pattern";
+  if (lower.endsWith(":length") || lower.endsWith("#length") || lower === "length") return "length";
   return null;
 }
 
 function extractDataRangeSpec(
   node: GenericSyntaxNode,
   ctx: LoweringContext,
-): { datatypeIri: string; facets: LoweredFacetRestriction[] } {
+): { datatypeIri: string; facets: LoweredFacetRestriction[]; negated?: boolean | undefined } {
   const unwrapped =
     cleanNodeType(node) === "DataRange" && getNodeChildren(node).length === 1 ? getNodeChildren(node)[0]! : node;
   const kind = cleanNodeType(unwrapped);
+  if (kind === "DataComplementOf") {
+    const innerChild = getNodeChildren(unwrapped).find((c) => {
+      const ct = cleanNodeType(c);
+      return ct !== "DataComplementOf" && ct !== "(" && ct !== ")" && !AXIOM_KEYWORDS.has(ct);
+    });
+    if (innerChild) {
+      const inner = extractDataRangeSpec(innerChild, ctx);
+      return {
+        datatypeIri: inner.datatypeIri,
+        facets: inner.facets,
+        negated: !inner.negated,
+      };
+    }
+    return { datatypeIri: "rdfs:Literal", facets: [], negated: true };
+  }
   if (kind === "DatatypeRestriction") {
     const children = getNodeChildren(unwrapped);
     const iriNode = children.find((c) => ["IRI", "FullIRI", "AbbreviatedIRI"].includes(cleanNodeType(c)));
@@ -744,9 +820,14 @@ function extractDataRangeSpec(
         const fStrNode = fc.find((c) => cleanNodeType(c) === "StringLiteral");
         if (fIriNode && fStrNode) {
           const facet = normalizeFacetName(normalizeIri(getNodeText(fIriNode, ctx), ctx));
-          const numVal = Number(cleanString(getNodeText(fStrNode, ctx)));
-          if (facet && !Number.isNaN(numVal)) {
-            facets.push({ facet, value: numVal });
+          const rawStr = cleanString(getNodeText(fStrNode, ctx));
+          if (facet === "pattern") {
+            facets.push({ facet, value: rawStr });
+          } else if (facet) {
+            const numVal = Number(rawStr);
+            if (!Number.isNaN(numVal)) {
+              facets.push({ facet, value: numVal });
+            }
           }
         }
       }
@@ -921,7 +1002,7 @@ function lowerComplexClassRestriction(
     case "DataSomeValuesFrom": {
       if (operands.length >= 2) {
         const propIri = normalizeIri(getNodeText(operands[0]!, ctx), ctx);
-        const { datatypeIri, facets } = extractDataRangeSpec(operands[1]!, ctx);
+        const { datatypeIri, facets, negated } = extractDataRangeSpec(operands[1]!, ctx);
         if (propIri && datatypeIri) {
           out.push({
             type: "DataSomeValuesFrom",
@@ -930,6 +1011,7 @@ function lowerComplexClassRestriction(
             dataRange: datatypeIri,
             datatypeIri,
             ...(facets.length > 0 ? { facets } : {}),
+            ...(negated ? { negated: true } : {}),
             sourceLang: "owl2",
           } as unknown as OWL2Axiom);
         }
@@ -942,14 +1024,15 @@ function lowerComplexClassRestriction(
       if (operands.length >= 2) {
         const propIri = normalizeIri(getNodeText(operands[0]!, ctx), ctx);
         if (kind === "DataAllValuesFrom") {
-          const { datatypeIri, facets } = extractDataRangeSpec(operands[1]!, ctx);
+          const { datatypeIri, facets, negated } = extractDataRangeSpec(operands[1]!, ctx);
           if (propIri && datatypeIri) {
             out.push({
-              type: facets.length > 0 ? "DataAllValuesFrom" : "UniversalRestriction",
+              type: facets.length > 0 || negated ? "DataAllValuesFrom" : "UniversalRestriction",
               propertyIri: propIri,
               targetClassIri: datatypeIri,
               datatypeIri,
               ...(facets.length > 0 ? { facets } : {}),
+              ...(negated ? { negated: true } : {}),
               classIri: targetClassIri,
               sourceLang: "owl2",
             } as unknown as OWL2Axiom);
@@ -1141,6 +1224,7 @@ const AXIOM_KEYWORDS = new Set([
   "ClassAssertion",
   "SameIndividual",
   "DifferentIndividuals",
+  "HasKey",
 ]);
 
 /** Strips optional quotes from a syntax node's `.type` name. */

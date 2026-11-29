@@ -19,6 +19,7 @@ declare const __FEATURE_FLAG_HOME_AI_AGENT__: boolean;
 declare const __FEATURE_FLAG_HOME_POLYGLOT_SANDBOX__: boolean;
 declare const __FEATURE_FLAG_HOME_TURBINE_SHOWCASE__: boolean;
 declare const __FEATURE_FLAG_PRICING__: boolean;
+declare const __FEATURE_FLAG_BENCHMARKS__: boolean;
 
 declare module "virtual:modelscript-language-ui" {
   import type { EditorLanguageUiRegistry } from "@modelscript/editor";

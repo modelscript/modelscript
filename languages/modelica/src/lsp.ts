@@ -1058,12 +1058,29 @@ export function getModelicaClassIcon(_code: string, params?: { className?: strin
   return icons[className] ?? null;
 }
 
-export function getModelicaComponentCatalog() {
+export interface ModelicaComponentCatalogParams {
+  maxResults?: number | undefined;
+  limit?: number | undefined;
+  includeExamples?: boolean | undefined;
+  packageFilter?: string | undefined;
+}
+
+export function getModelicaComponentCatalog(
+  codeOrParams?: string | ModelicaComponentCatalogParams,
+  params?: ModelicaComponentCatalogParams,
+) {
+  const effectiveParams = typeof codeOrParams === "object" && codeOrParams !== null ? codeOrParams : params;
+  const rawMax = effectiveParams?.maxResults ?? effectiveParams?.limit ?? 2500;
+  const maxResults = Number.isFinite(rawMax) && rawMax > 0 ? Math.floor(rawMax) : 2500;
+  const includeExamples = effectiveParams?.includeExamples ?? false;
+  const pkgFilter = effectiveParams?.packageFilter?.trim().toLowerCase();
+
   const icons = loadMslIcons();
   const mslModels = loadMslModelsIndex();
   const components: Array<Record<string, unknown>> = [];
   for (const m of mslModels) {
-    if (m.isExample) continue;
+    if (!includeExamples && m.isExample) continue;
+    if (pkgFilter && !m.fqn.toLowerCase().startsWith(pkgFilter)) continue;
     const parts = m.fqn.split(".");
     if (parts.length < 3) continue;
     components.push({
@@ -1075,7 +1092,7 @@ export function getModelicaComponentCatalog() {
       language: "modelica",
       hasLiveIcon: Boolean(icons[m.fqn]),
     });
-    if (components.length >= 600) break;
+    if (components.length >= maxResults) break;
   }
   return { components };
 }

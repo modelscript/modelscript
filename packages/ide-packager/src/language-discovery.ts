@@ -474,24 +474,29 @@ export async function discoverWorkspaceLanguages(languagesDir: string): Promise<
     };
   }
 
-  const entries = fs.readdirSync(languagesDir, { withFileTypes: true });
+  const entries = fs.readdirSync(languagesDir, { withFileTypes: true }).filter((d) => d.isDirectory());
+  const batchSize = 16;
 
-  for (const dirent of entries) {
-    if (!dirent.isDirectory()) continue;
-    const single = await discoverSingleLanguage(path.join(languagesDir, dirent.name));
-    if (!single) continue;
-    normalizedLangs.push(single.language);
-    wasmAssets.push(...single.wasmAssets);
-    manifest.push(single.manifest);
-    uiPanels.push(...single.ui.panels);
-    if (single.ui.stencils.length > 0) {
-      stencilsByLanguage[single.language.id] = single.ui.stencils;
+  for (let i = 0; i < entries.length; i += batchSize) {
+    const slice = entries.slice(i, i + batchSize);
+    const batch = await Promise.all(
+      slice.map((dirent) => discoverSingleLanguage(path.join(languagesDir, dirent.name))),
+    );
+    for (const single of batch) {
+      if (!single) continue;
+      normalizedLangs.push(single.language);
+      wasmAssets.push(...single.wasmAssets);
+      manifest.push(single.manifest);
+      uiPanels.push(...single.ui.panels);
+      if (single.ui.stencils.length > 0) {
+        stencilsByLanguage[single.language.id] = single.ui.stencils;
+      }
+      if (single.ui.toolbarButtons.length > 0) {
+        toolbarButtonsByLanguage[single.language.id] = single.ui.toolbarButtons;
+      }
+      uiSimulationCards.push(...single.ui.simulationCards);
+      uiTreeViews.push(...single.ui.treeViews);
     }
-    if (single.ui.toolbarButtons.length > 0) {
-      toolbarButtonsByLanguage[single.language.id] = single.ui.toolbarButtons;
-    }
-    uiSimulationCards.push(...single.ui.simulationCards);
-    uiTreeViews.push(...single.ui.treeViews);
   }
 
   return {

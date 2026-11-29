@@ -26,6 +26,7 @@ import { optionalAuth } from "../middleware/auth-middleware.js";
 import type { LibraryStorage } from "../storage.js";
 import { inspectClassSource } from "../util/class-source-inspector.js";
 import { getPackageVersionResources, resolveDataPackageLockfile } from "../util/datapackage-indexer.js";
+import { isSafeFederatedNodeHost } from "../util/federated-package.js";
 import { getLanguageIconSvg } from "../util/language-icons.js";
 import { comparePackageVulnerabilities, scanPackageVulnerabilities } from "../util/osv-scanner.js";
 import { parsePackageMo } from "../util/package-mo.js";
@@ -62,6 +63,21 @@ function safeUpstreamRegistryUrl(baseRegistry: string, subpath: string): URL {
 function safeUpstreamUrl(pathname: string): URL {
   const primary = getUpstreamRegistries()[0] || "https://hub.modelscript.org";
   return safeUpstreamRegistryUrl(primary, pathname);
+}
+
+function getFederatedUpstreamCandidates(
+  remoteNode: string | null,
+  remotePackageName: string,
+  fallbackName: string,
+): Array<{ registry: string; pkgName: string }> {
+  const candidates: Array<{ registry: string; pkgName: string }> = [];
+  if (remoteNode && isSafeFederatedNodeHost(remoteNode)) {
+    candidates.push({ registry: `https://${remoteNode}`, pkgName: remotePackageName });
+  }
+  for (const reg of getUpstreamRegistries()) {
+    candidates.push({ registry: reg, pkgName: fallbackName });
+  }
+  return candidates;
 }
 
 function walkDir(dir: string, callback: (relPath: string, content: string) => void, baseDir = dir) {
@@ -501,7 +517,7 @@ export function packagesRouter(storage: LibraryStorage, jobQueue: JobQueue, data
    */
   router.get(["/:name", "/:scope/:name"], async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     if (isScopeInvalid(req)) return next();
-    const { name } = extractPkgAndVersion(req);
+    const { name, remoteNode, remotePackageName } = extractPkgAndVersion(req);
     if (typeof name !== "string" || !isValidPackageName(name)) {
       res.status(400).json({ error: "Package name is required" });
       return;
@@ -529,11 +545,11 @@ export function packagesRouter(storage: LibraryStorage, jobQueue: JobQueue, data
     }
 
     if (versions.length === 0) {
-      // FEDERATION: Proxy list from configured upstream registries in order
-      const registries = getUpstreamRegistries();
-      for (const reg of registries) {
+      // FEDERATION: Proxy list from origin federated node (if specified) then configured upstream registries
+      const candidates = getFederatedUpstreamCandidates(remoteNode, remotePackageName, name);
+      for (const { registry: reg, pkgName } of candidates) {
         try {
-          const upstreamUrl = safeUpstreamRegistryUrl(reg, `/api/v1/libraries/${encodeURIComponent(name)}`);
+          const upstreamUrl = safeUpstreamRegistryUrl(reg, `/api/v1/libraries/${encodeURIComponent(pkgName)}`);
           const upstreamRes = await fetch(upstreamUrl.toString());
           if (upstreamRes.ok) {
             const data = await upstreamRes.json();
@@ -955,7 +971,7 @@ export function packagesRouter(storage: LibraryStorage, jobQueue: JobQueue, data
     optionalAuth,
     async (req: Request, res: Response, next: NextFunction): Promise<void> => {
       if (isScopeInvalid(req)) return next();
-      const { name, version } = extractPkgAndVersion(req);
+      const { name, version, remoteNode, remotePackageName } = extractPkgAndVersion(req);
 
       if (typeof name !== "string" || typeof version !== "string" || !isValidPackageName(name)) {
         res.status(400).json({ error: "Package name and version are required" });
@@ -969,13 +985,13 @@ export function packagesRouter(storage: LibraryStorage, jobQueue: JobQueue, data
 
       const file = storage.read(name, version);
       if (!file) {
-        // FEDERATION: Proxy metadata from configured upstream registries in order
-        const registries = getUpstreamRegistries();
-        for (const reg of registries) {
+        // FEDERATION: Proxy metadata from origin federated node (if specified) then configured upstream registries
+        const candidates = getFederatedUpstreamCandidates(remoteNode, remotePackageName, name);
+        for (const { registry: reg, pkgName } of candidates) {
           try {
             const upstreamUrl = safeUpstreamRegistryUrl(
               reg,
-              `/api/v1/libraries/${encodeURIComponent(name)}/${encodeURIComponent(version)}`,
+              `/api/v1/libraries/${encodeURIComponent(pkgName)}/${encodeURIComponent(version)}`,
             );
             const upstreamRes = await fetch(upstreamUrl.toString());
             if (upstreamRes.ok) {
@@ -1351,7 +1367,7 @@ export function packagesRouter(storage: LibraryStorage, jobQueue: JobQueue, data
     optionalAuth,
     async (req: Request, res: Response, next: NextFunction): Promise<void> => {
       if (isScopeInvalid(req)) return next();
-      const { name, version } = extractPkgAndVersion(req);
+      const { name, version, remoteNode, remotePackageName } = extractPkgAndVersion(req);
 
       if (typeof name !== "string" || typeof version !== "string" || !isValidPackageName(name)) {
         res.status(400).json({ error: "Valid package name and version are required" });
@@ -1370,13 +1386,13 @@ export function packagesRouter(storage: LibraryStorage, jobQueue: JobQueue, data
           res.status(404).json({ error: `Library ${name}@${version} not found locally (air-gapped mode enforced)` });
           return;
         }
-        // FEDERATION: Proxy download from configured upstream registries in order and cache in local CAS
-        const registries = getUpstreamRegistries();
-        for (const reg of registries) {
+        // FEDERATION: Proxy download from origin federated node (if specified) then configured upstream registries and cache in local CAS
+        const candidates = getFederatedUpstreamCandidates(remoteNode, remotePackageName, name);
+        for (const { registry: reg, pkgName } of candidates) {
           try {
             const upstreamUrl = safeUpstreamRegistryUrl(
               reg,
-              `/api/v1/libraries/${encodeURIComponent(name)}/${encodeURIComponent(version)}/download`,
+              `/api/v1/libraries/${encodeURIComponent(pkgName)}/${encodeURIComponent(version)}/download`,
             );
             const upstreamRes = await fetch(upstreamUrl.toString(), { signal: AbortSignal.timeout(15_000) });
             if (upstreamRes.ok) {
@@ -1416,7 +1432,12 @@ export function packagesRouter(storage: LibraryStorage, jobQueue: JobQueue, data
                 manifestName = parsePackageMo(manifestResult.content)?.name ?? undefined;
               }
               const baseName = name.includes("/") ? name.split("/")[1] : name;
-              if (manifestName && manifestName !== name && manifestName !== baseName) {
+              if (
+                manifestName &&
+                manifestName !== name &&
+                manifestName !== remotePackageName &&
+                manifestName !== baseName
+              ) {
                 res.status(502).json({
                   error: `Upstream package name mismatch: expected '${name}', found '${manifestName}'`,
                 });

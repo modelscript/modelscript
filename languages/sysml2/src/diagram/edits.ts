@@ -24,6 +24,7 @@ const INDENT = "  ";
  */
 const ELEMENT_TEMPLATES: Record<string, (name: string, indent: string) => string> = {
   // Structural
+  Package: (name, ind) => `${ind}package ${name} {\n${ind}}\n`,
   PartDefinition: (name, ind) => `${ind}part def ${name} {\n${ind}}\n`,
   PartUsage: (name, ind) => `${ind}part ${name};\n`,
   AttributeDefinition: (name, ind) => `${ind}attribute def ${name} {\n${ind}}\n`,

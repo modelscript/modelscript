@@ -2,31 +2,26 @@
 
 import { getLanguageInfo } from "@modelscript/editor/workbench/constants";
 import { LanguageToolbarButtons } from "@modelscript/editor/workbench/panels/LanguageToolbarButtons";
+import { LanguageIcon } from "@modelscript/editor/workbench/util/language-icons";
 import {
   AlertIcon,
   BeakerIcon,
   BookmarkIcon,
   CodeIcon,
-  ColumnsIcon,
   DownloadIcon,
-  GraphIcon,
-  ImageIcon,
   KebabHorizontalIcon,
   MoonIcon,
   PlayIcon,
+  PlusIcon,
   RepoForkedIcon,
   RepoIcon,
-  RowsIcon,
   SearchIcon,
   ShareIcon,
   SidebarCollapseIcon,
   SidebarExpandIcon,
   SparkleFillIcon,
-  StackIcon,
   SunIcon,
-  TableIcon,
   TerminalIcon,
-  WorkflowIcon,
   ZapIcon,
 } from "@primer/octicons-react";
 import { ActionList, ActionMenu, Button, IconButton, SegmentedControl } from "@primer/react";
@@ -42,7 +37,6 @@ import { useVisibleModelScriptEditorLanguages, type HeroExample } from "../const
 import {
   Badge,
   BrandLink,
-  BrandTierBadge,
   DocIdentity,
   DocMeta,
   DocTitleInput,
@@ -53,7 +47,6 @@ import {
   NavText,
   ModelScriptEditorNavbar as NavbarContainer,
   SearchTrigger,
-  SplitToggleButton,
   VrToggleButton,
 } from "../styles";
 
@@ -87,6 +80,7 @@ export interface ModelScriptEditorNavbarProps {
   onSimulate?: () => void;
   onOpenInVsCode?: () => void;
   onBrandClick?: () => void;
+  onNewModel?: () => void;
   onSaveToArtifact?: () => void;
   onCreateRepo?: () => void;
   runStatus?: {
@@ -99,6 +93,7 @@ export interface ModelScriptEditorNavbarProps {
   onCopyEmbed: () => void;
   onOpenShare: () => void;
   onPublishToFeed: () => void;
+  hideSocialAndAuth?: boolean;
 }
 
 export const ModelScriptEditorNavbar: React.FC<ModelScriptEditorNavbarProps> = ({
@@ -108,10 +103,6 @@ export const ModelScriptEditorNavbar: React.FC<ModelScriptEditorNavbarProps> = (
   lockedLanguage,
   currentView = "diagram",
   diagramType = "diagram",
-  isSplit = false,
-  canSplit = true,
-  splitOrientation = "horizontal",
-  onToggleSplit,
   isVrMode = false,
   onToggleVrMode,
   showHypergraphOverlay = false,
@@ -133,18 +124,39 @@ export const ModelScriptEditorNavbar: React.FC<ModelScriptEditorNavbarProps> = (
   onSimulate,
   onOpenInVsCode,
   onBrandClick,
+  onNewModel,
   onSaveToArtifact,
   onCreateRepo,
   onDownloadModel,
   onCopyEmbed,
   onOpenShare,
   onPublishToFeed,
+  hideSocialAndAuth = false,
 }) => {
   const { user } = useAuth();
   const { theme, toggleTheme } = useTheme();
   const branding = useInstanceBranding();
   const visibleModelScriptEditorLanguages = useVisibleModelScriptEditorLanguages();
   const customLogoSrc = theme === "dark" ? branding.brandLogoDarkUrl || branding.brandLogoUrl : branding.brandLogoUrl;
+  const handleNewModel = onNewModel ?? onBrandClick;
+  const homeUrl = (() => {
+    if (typeof window !== "undefined") {
+      const host = window.location.hostname.toLowerCase();
+      if (
+        import.meta.env.DEV ||
+        host === "localhost" ||
+        host === "127.0.0.1" ||
+        host === "[::1]" ||
+        host === "docs.localhost" ||
+        host === "modelscript.org" ||
+        host === "www.modelscript.org"
+      ) {
+        return "/";
+      }
+    }
+    return branding.docsBaseUrl?.trim() || "https://modelscript.org";
+  })();
+  const isExternalHome = homeUrl !== "/";
 
   const isMac = typeof navigator !== "undefined" && /Mac|iPod|iPhone|iPad/i.test(navigator.platform);
 
@@ -193,7 +205,6 @@ export const ModelScriptEditorNavbar: React.FC<ModelScriptEditorNavbarProps> = (
   const viewTabs: Array<{
     id: ViewTabId;
     label: string;
-    icon: React.ElementType;
     title: string;
     onClick: () => void;
   }> = [];
@@ -202,7 +213,6 @@ export const ModelScriptEditorNavbar: React.FC<ModelScriptEditorNavbarProps> = (
     viewTabs.push({
       id: "diagram",
       label: "Diagram",
-      icon: WorkflowIcon,
       title: "Diagram schematic view (⌥1)",
       onClick: () => {
         onSelectDiagramType?.("diagram");
@@ -214,7 +224,6 @@ export const ModelScriptEditorNavbar: React.FC<ModelScriptEditorNavbarProps> = (
     viewTabs.push({
       id: "icon",
       label: "Icon",
-      icon: ImageIcon,
       title: "Icon graphical view",
       onClick: () => {
         onSelectDiagramType?.("icon");
@@ -226,7 +235,6 @@ export const ModelScriptEditorNavbar: React.FC<ModelScriptEditorNavbarProps> = (
     viewTabs.push({
       id: "3d",
       label: "3D",
-      icon: StackIcon,
       title: "3D CAD & multibody animation (⌥2)",
       onClick: () => onViewChange?.("3d"),
     });
@@ -235,7 +243,6 @@ export const ModelScriptEditorNavbar: React.FC<ModelScriptEditorNavbarProps> = (
     viewTabs.push({
       id: "simulation",
       label: "Simulation",
-      icon: GraphIcon,
       title: "Simulation plots & variables (⌥3)",
       onClick: () => onViewChange?.("simulation"),
     });
@@ -243,7 +250,6 @@ export const ModelScriptEditorNavbar: React.FC<ModelScriptEditorNavbarProps> = (
   viewTabs.push({
     id: "inspector",
     label: inspectorLabel,
-    icon: TableIcon,
     title: `${inspectorLabel} table & properties (⌥4)`,
     onClick: () => onViewChange?.("inspector"),
   });
@@ -251,7 +257,6 @@ export const ModelScriptEditorNavbar: React.FC<ModelScriptEditorNavbarProps> = (
     viewTabs.push({
       id: "studio",
       label: "AI Studio",
-      icon: BeakerIcon,
       title: "AI Training, Zonotope Certification, Annotation & DiskANN Studio (⌥7)",
       onClick: () => onViewChange?.("studio"),
     });
@@ -259,7 +264,6 @@ export const ModelScriptEditorNavbar: React.FC<ModelScriptEditorNavbarProps> = (
   viewTabs.push({
     id: "code",
     label: "Code",
-    icon: CodeIcon,
     title: "Source code editor (⌥5)",
     onClick: () => onViewChange?.("code"),
   });
@@ -286,16 +290,6 @@ export const ModelScriptEditorNavbar: React.FC<ModelScriptEditorNavbarProps> = (
                   : "inspector";
 
   const selectedIndex = viewTabs.findIndex((t) => t.id === activeTabId);
-  const SplitIcon = splitOrientation === "vertical" ? RowsIcon : ColumnsIcon;
-  const splitTitle = !canSplit
-    ? "Split view unavailable: window too small"
-    : isCodeView
-      ? "Split view is unavailable when Code tab is full"
-      : isSplit
-        ? "Close split view (⌥6)"
-        : splitOrientation === "vertical"
-          ? "Split view: Code on top, selected view on bottom (⌥6)"
-          : "Split view: Code on left, selected view on right (⌥6)";
 
   return (
     <NavbarContainer>
@@ -317,25 +311,17 @@ export const ModelScriptEditorNavbar: React.FC<ModelScriptEditorNavbarProps> = (
           />
         )}
         <BrandLink
-          href={onBrandClick ? "#new-model" : branding.docsBaseUrl || "https://modelscript.org"}
-          target={onBrandClick ? undefined : "_blank"}
-          rel={onBrandClick ? undefined : "noopener noreferrer"}
-          title={onBrandClick ? "New workspace & New Model" : "Ansatz"}
-          aria-label="Ansatz"
-          onClick={
-            onBrandClick
-              ? (e) => {
-                  e.preventDefault();
-                  onBrandClick();
-                }
-              : undefined
-          }
+          href={homeUrl}
+          target={isExternalHome ? "_blank" : undefined}
+          rel={isExternalHome ? "noopener noreferrer" : undefined}
+          title="ModelScript Home"
+          aria-label="ModelScript"
         >
           <img
-            src={customLogoSrc || "/ansatz-logo.svg"}
-            alt="Ansatz"
+            src={customLogoSrc || (theme === "dark" ? "/ms-logo-light.png" : "/ms-logo.png")}
+            alt="ModelScript"
             height={22}
-            style={{ height: "22px", width: "auto", flexShrink: 0, display: "block" }}
+            style={{ height: "22px", width: "auto", flexShrink: 0, display: "block", borderRadius: "4px" }}
             data-testid="ansatz-brand-icon"
           />
           {Boolean(customLogoSrc) && (
@@ -344,10 +330,29 @@ export const ModelScriptEditorNavbar: React.FC<ModelScriptEditorNavbarProps> = (
               <span>Ansatz</span>
             </Badge>
           )}
-          <BrandTierBadge data-testid="ansatz-brand-beta-badge" className="nav-hide-xl">
-            {branding.instanceBadge?.trim() || "Beta"}
-          </BrandTierBadge>
         </BrandLink>
+
+        {handleNewModel && (
+          <Button
+            size="small"
+            variant="default"
+            leadingVisual={PlusIcon}
+            onClick={handleNewModel}
+            data-testid="ansatz-new-model-btn"
+            aria-label="New model"
+            title="New workspace & New Model"
+            style={{
+              height: 28,
+              padding: "0 8px",
+              borderRadius: 8,
+              fontWeight: 500,
+              fontSize: 12,
+              flexShrink: 0,
+            }}
+          >
+            New
+          </Button>
+        )}
 
         <NavDivider />
 
@@ -392,7 +397,15 @@ export const ModelScriptEditorNavbar: React.FC<ModelScriptEditorNavbarProps> = (
                 : `Active language: ${currentLangOption.label} (${currentLangOption.ext})`
             }
           >
-            · {currentLangOption.label}
+            <span>·</span>
+            <LanguageIcon
+              language={currentLangOption.id}
+              uri={currentLangOption.ext}
+              variant="library"
+              size={16}
+              darkMode={theme === "dark"}
+            />
+            <span>{currentLangOption.label}</span>
           </DocMeta>
         </DocIdentity>
 
@@ -422,114 +435,106 @@ export const ModelScriptEditorNavbar: React.FC<ModelScriptEditorNavbarProps> = (
         )}
       </NavLeft>
 
-      {/* Centre: True-centred view switcher + split toggle */}
-      {onViewChange ? (
-        <NavCenter>
-          <SegmentedControl
-            size="small"
-            aria-label="Workbench View"
-            onChange={(idx) => {
-              const target = viewTabs[idx];
-              if (target) target.onClick();
-            }}
-          >
-            {viewTabs.map((tab, idx) => (
-              <SegmentedControl.Button
-                key={tab.id}
-                selected={idx === (selectedIndex !== -1 ? selectedIndex : 0)}
-                leadingIcon={tab.icon}
-                aria-label={tab.label}
-                title={tab.title}
-                onClick={tab.onClick}
+      {/* Right-aligned search bar + view switcher */}
+      <NavCenter>
+        {/* Command Palette / Global Search */}
+        <SearchTrigger
+          type="button"
+          onClick={() => window.dispatchEvent(new CustomEvent("modelscript:open-command-palette"))}
+          aria-label={`Search models & commands (${isMac ? "⌘K" : "Ctrl+K"})`}
+          title={`Search models, packages & commands (${isMac ? "⌘K" : "Ctrl+K"})`}
+        >
+          <SearchIcon size={14} />
+          <span className="search-label">Search…</span>
+          <kbd>{isMac ? "⌘K" : "Ctrl+K"}</kbd>
+        </SearchTrigger>
+
+        {onViewChange && (
+          <>
+            <SegmentedControl
+              size="small"
+              aria-label="Workbench View"
+              onChange={(idx) => {
+                const target = viewTabs[idx];
+                if (target) target.onClick();
+              }}
+            >
+              {viewTabs.map((tab, idx) => (
+                <SegmentedControl.Button
+                  key={tab.id}
+                  selected={idx === (selectedIndex !== -1 ? selectedIndex : 0)}
+                  aria-label={tab.label}
+                  title={tab.title}
+                  onClick={tab.onClick}
+                >
+                  {tab.label}
+                </SegmentedControl.Button>
+              ))}
+            </SegmentedControl>
+
+            {hasMlArena && onToggleHypergraphOverlay && (
+              <VrToggleButton
+                type="button"
+                role="button"
+                data-testid="ansatz-zonotope-overlay-toggle"
+                aria-pressed={showHypergraphOverlay}
+                aria-label={
+                  showHypergraphOverlay
+                    ? "Hide Zonotope & Hypergraph Annotation Overlay"
+                    : "Show Zonotope & Hypergraph Annotation Overlay"
+                }
+                $active={showHypergraphOverlay}
+                onClick={onToggleHypergraphOverlay}
+                title={
+                  showHypergraphOverlay
+                    ? "Hide Zonotope generator ribbon, brushes & hypergraph overlays"
+                    : "Show Zonotope generator ribbon, brushes (Lock/Sync/Inv), 2D/3D tolerance cones & token overlay"
+                }
               >
-                {tab.label}
-              </SegmentedControl.Button>
-            ))}
-          </SegmentedControl>
+                <BeakerIcon size={13} />
+                <span className="vr-label">Zonotope</span>
+              </VrToggleButton>
+            )}
 
-          {onToggleSplit && (
-            <SplitToggleButton
-              type="button"
-              role="button"
-              aria-pressed={Boolean(isSplit && !isCodeView && canSplit)}
-              aria-label={
-                splitOrientation === "vertical"
-                  ? "Split view (Code on top, visualizer on bottom)"
-                  : "Split view (Code on left, visualizer on right)"
-              }
-              disabled={isCodeView || !canSplit}
-              $active={Boolean(isSplit && !isCodeView && canSplit)}
-              onClick={onToggleSplit}
-              title={splitTitle}
-            >
-              <SplitIcon size={14} />
-            </SplitToggleButton>
-          )}
-
-          {hasMlArena && onToggleHypergraphOverlay && (
-            <VrToggleButton
-              type="button"
-              role="button"
-              data-testid="ansatz-zonotope-overlay-toggle"
-              aria-pressed={showHypergraphOverlay}
-              aria-label={
-                showHypergraphOverlay
-                  ? "Hide Zonotope & Hypergraph Annotation Overlay"
-                  : "Show Zonotope & Hypergraph Annotation Overlay"
-              }
-              $active={showHypergraphOverlay}
-              onClick={onToggleHypergraphOverlay}
-              title={
-                showHypergraphOverlay
-                  ? "Hide Zonotope generator ribbon, brushes & hypergraph overlays"
-                  : "Show Zonotope generator ribbon, brushes (Lock/Sync/Inv), 2D/3D tolerance cones & token overlay"
-              }
-            >
-              <BeakerIcon size={13} />
-              <span className="vr-label">Zonotope</span>
-            </VrToggleButton>
-          )}
-
-          {hasVrRotunda && onToggleVrMode && (
-            <VrToggleButton
-              type="button"
-              role="button"
-              data-testid="ansatz-vr-rotunda-toggle"
-              aria-pressed={isVrMode}
-              aria-label={isVrMode ? "Exit VR Spatial Mode" : "Enter VR Spatial Mode"}
-              $active={isVrMode}
-              onClick={onToggleVrMode}
-              title={
-                isVrMode
-                  ? "Exit VR Spatial Mode and return to flat desktop view (⌥V)"
-                  : "Enter VR Spatial Mode — 1:1 Diagram, 3D, Simulation, Inspector & Code stages (⌥V)"
-              }
-            >
-              <svg
-                width="14"
-                height="14"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                aria-hidden="true"
+            {hasVrRotunda && onToggleVrMode && (
+              <VrToggleButton
+                type="button"
+                role="button"
+                data-testid="ansatz-vr-rotunda-toggle"
+                aria-pressed={isVrMode}
+                aria-label={isVrMode ? "Exit VR Spatial Mode" : "Enter VR Spatial Mode"}
+                $active={isVrMode}
+                onClick={onToggleVrMode}
+                title={
+                  isVrMode
+                    ? "Exit VR Spatial Mode and return to flat desktop view (⌥V)"
+                    : "Enter VR Spatial Mode — 1:1 Diagram, 3D, Simulation, Inspector & Code stages (⌥V)"
+                }
               >
-                <rect x="2" y="7" width="20" height="10" rx="3" />
-                <path d="M9 17l1.8-2.4a1.5 1.5 0 0 1 2.4 0L15 17" />
-                <circle cx="8" cy="12" r="1.4" />
-                <circle cx="16" cy="12" r="1.4" />
-              </svg>
-              <span className="vr-label">VR</span>
-            </VrToggleButton>
-          )}
-        </NavCenter>
-      ) : (
-        <div />
-      )}
+                <svg
+                  width="14"
+                  height="14"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <rect x="2" y="7" width="20" height="10" rx="3" />
+                  <path d="M9 17l1.8-2.4a1.5 1.5 0 0 1 2.4 0L15 17" />
+                  <circle cx="8" cy="12" r="1.4" />
+                  <circle cx="16" cy="12" r="1.4" />
+                </svg>
+                <span className="vr-label">VR</span>
+              </VrToggleButton>
+            )}
+          </>
+        )}
+      </NavCenter>
 
-      {/* Right: Error pill, Search, Language Tools, Share, Options, Run CTA, Account */}
+      {/* Right: Error pill, AI, Language Tools, Share, Options, Run CTA, Account */}
       <NavRight>
         {Boolean(runStatus && (runStatus.state === "error" || (runStatus.errors ?? 0) > 0)) && (
           <button
@@ -579,18 +584,6 @@ export const ModelScriptEditorNavbar: React.FC<ModelScriptEditorNavbarProps> = (
             <span className="vr-label">AI</span>
           </VrToggleButton>
         )}
-
-        {/* Command Palette / Global Search */}
-        <SearchTrigger
-          type="button"
-          onClick={() => window.dispatchEvent(new CustomEvent("modelscript:open-command-palette"))}
-          aria-label={`Search models & commands (${isMac ? "⌘K" : "Ctrl+K"})`}
-          title={`Search models, packages & commands (${isMac ? "⌘K" : "Ctrl+K"})`}
-        >
-          <SearchIcon size={14} />
-          <span className="search-label">Search…</span>
-          <kbd>{isMac ? "⌘K" : "Ctrl+K"}</kbd>
-        </SearchTrigger>
 
         {/* Language-specific tools (borderless, folds cleanly into Tools ▾) */}
         <LanguageToolbarButtons
@@ -756,101 +749,102 @@ export const ModelScriptEditorNavbar: React.FC<ModelScriptEditorNavbarProps> = (
           </Button>
         )}
 
-        {/* Publish / Account */}
-        {user ? (
-          <div style={{ display: "flex", alignItems: "center", gap: "4px" }}>
-            <Button
-              size="small"
-              variant="default"
-              leadingVisual={ZapIcon}
-              onClick={onPublishToFeed}
-              className="nav-icon-only-xl"
-              style={{ height: 28, borderRadius: 8, fontWeight: 600 }}
-            >
-              {effectivePublishLabel}
-            </Button>
-            <ActionMenu>
-              <ActionMenu.Button
-                size="small"
-                variant="invisible"
-                style={{ padding: "0 4px", minWidth: 28, height: 28, borderRadius: 8 }}
-                aria-label="Ansatz Account & Workspaces"
-                title={`Ansatz Account (@${user.username || "user"})`}
-              >
-                <img
-                  src={user.avatar_url || (theme === "dark" ? "/ms-logo-light.png" : "/ms-logo.png")}
-                  alt={user.username || "User"}
-                  width={22}
-                  height={22}
-                  style={{ borderRadius: "50%", display: "block" }}
-                />
-              </ActionMenu.Button>
-              <ActionMenu.Overlay width="medium">
-                <ActionList>
-                  <ActionList.Item disabled>
-                    <ActionList.Description variant="block">
-                      Signed in as <strong>@{user.username || "user"}</strong>
-                    </ActionList.Description>
-                  </ActionList.Item>
-                  <ActionList.Divider />
-                  <ActionList.LinkItem as={Link} to="/home">
-                    Ansatz Feed
-                  </ActionList.LinkItem>
-                  <ActionList.LinkItem as={Link} to="/repos">
-                    My Workspaces & Repos
-                  </ActionList.LinkItem>
-                  <ActionList.LinkItem as={Link} to="/explore">
-                    Explore Community Models
-                  </ActionList.LinkItem>
-                  <ActionList.Divider />
-                  <ActionList.LinkItem as={Link} to="/runs">
-                    AI Training Runs &amp; Triggers
-                  </ActionList.LinkItem>
-                  <ActionList.LinkItem as={Link} to="/datasets">
-                    Datasets &amp; Certification
-                  </ActionList.LinkItem>
-                  <ActionList.LinkItem as={Link} to="/models">
-                    Models &amp; Provenance
-                  </ActionList.LinkItem>
-                  <ActionList.LinkItem as={Link} to="/memory">
-                    Vector Memory (DiskANN)
-                  </ActionList.LinkItem>
-                  <ActionList.LinkItem as={Link} to="/annotate/queue">
-                    RLHF Annotator Queue
-                  </ActionList.LinkItem>
-                  <ActionList.Divider />
-                  <ActionList.LinkItem as={Link} to="/settings">
-                    Settings
-                  </ActionList.LinkItem>
-                  <ActionList.LinkItem as={Link} to="/logout">
-                    Sign Out
-                  </ActionList.LinkItem>
-                </ActionList>
-              </ActionMenu.Overlay>
-            </ActionMenu>
-          </div>
-        ) : (
-          <div style={{ display: "flex", alignItems: "center", gap: "4px" }}>
-            <Link to="/login" style={{ textDecoration: "none" }} className="nav-hide-lg">
-              <Button size="small" variant="invisible" style={{ height: 28, borderRadius: 8 }}>
-                Sign In
-              </Button>
-            </Link>
-            <Link to="/signup" style={{ textDecoration: "none" }}>
+        {/* Publish / Account (hidden on standalone modelscript.org) */}
+        {!hideSocialAndAuth &&
+          (user ? (
+            <div style={{ display: "flex", alignItems: "center", gap: "4px" }}>
               <Button
                 size="small"
                 variant="default"
-                style={{
-                  height: 28,
-                  borderRadius: 8,
-                  fontWeight: 600,
-                }}
+                leadingVisual={ZapIcon}
+                onClick={onPublishToFeed}
+                className="nav-icon-only-xl"
+                style={{ height: 28, borderRadius: 8, fontWeight: 600 }}
               >
-                Sign Up
+                {effectivePublishLabel}
               </Button>
-            </Link>
-          </div>
-        )}
+              <ActionMenu>
+                <ActionMenu.Button
+                  size="small"
+                  variant="invisible"
+                  style={{ padding: "0 4px", minWidth: 28, height: 28, borderRadius: 8 }}
+                  aria-label="Ansatz Account & Workspaces"
+                  title={`Ansatz Account (@${user.username || "user"})`}
+                >
+                  <img
+                    src={user.avatar_url || (theme === "dark" ? "/ms-logo-light.png" : "/ms-logo.png")}
+                    alt={user.username || "User"}
+                    width={22}
+                    height={22}
+                    style={{ borderRadius: "50%", display: "block" }}
+                  />
+                </ActionMenu.Button>
+                <ActionMenu.Overlay width="medium">
+                  <ActionList>
+                    <ActionList.Item disabled>
+                      <ActionList.Description variant="block">
+                        Signed in as <strong>@{user.username || "user"}</strong>
+                      </ActionList.Description>
+                    </ActionList.Item>
+                    <ActionList.Divider />
+                    <ActionList.LinkItem as={Link} to="/home">
+                      Ansatz Feed
+                    </ActionList.LinkItem>
+                    <ActionList.LinkItem as={Link} to="/repos">
+                      My Workspaces & Repos
+                    </ActionList.LinkItem>
+                    <ActionList.LinkItem as={Link} to="/explore">
+                      Explore Community Models
+                    </ActionList.LinkItem>
+                    <ActionList.Divider />
+                    <ActionList.LinkItem as={Link} to="/runs">
+                      AI Training Runs &amp; Triggers
+                    </ActionList.LinkItem>
+                    <ActionList.LinkItem as={Link} to="/datasets">
+                      Datasets &amp; Certification
+                    </ActionList.LinkItem>
+                    <ActionList.LinkItem as={Link} to="/models">
+                      Models &amp; Provenance
+                    </ActionList.LinkItem>
+                    <ActionList.LinkItem as={Link} to="/memory">
+                      Vector Memory (DiskANN)
+                    </ActionList.LinkItem>
+                    <ActionList.LinkItem as={Link} to="/annotate/queue">
+                      RLHF Annotator Queue
+                    </ActionList.LinkItem>
+                    <ActionList.Divider />
+                    <ActionList.LinkItem as={Link} to="/settings">
+                      Settings
+                    </ActionList.LinkItem>
+                    <ActionList.LinkItem as={Link} to="/logout">
+                      Sign Out
+                    </ActionList.LinkItem>
+                  </ActionList>
+                </ActionMenu.Overlay>
+              </ActionMenu>
+            </div>
+          ) : (
+            <div style={{ display: "flex", alignItems: "center", gap: "4px" }}>
+              <Link to="/login" style={{ textDecoration: "none" }} className="nav-hide-lg">
+                <Button size="small" variant="invisible" style={{ height: 28, borderRadius: 8 }}>
+                  Sign In
+                </Button>
+              </Link>
+              <Link to="/signup" style={{ textDecoration: "none" }}>
+                <Button
+                  size="small"
+                  variant="default"
+                  style={{
+                    height: 28,
+                    borderRadius: 8,
+                    fontWeight: 600,
+                  }}
+                >
+                  Sign Up
+                </Button>
+              </Link>
+            </div>
+          ))}
       </NavRight>
     </NavbarContainer>
   );

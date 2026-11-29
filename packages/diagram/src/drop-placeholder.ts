@@ -202,8 +202,49 @@ export function ensureDiagramStyles(): void {
       outline: none !important;
     }
 
-    .modelscript-hover-glow {
-      pointer-events: none !important;
+    .modelscript-hover-halo text,
+    .modelscript-hover-halo tspan {
+      stroke: none !important;
+    }
+
+    /* Zero-chrome optical spotlight: depth through subtraction, zero added boxes/borders */
+    .modelscript-spotlight-transition .ms-node:not([data-cell-id="__diagram_background__"]):not([data-cell-id="__diagram_axes__"]):not([data-cell-id="__drop_placeholder__"]):not([data-cell-id="placement-ghost"]),
+    .modelscript-spotlight-transition .ms-edge,
+    .modelscript-spotlight-transition .ms-widget-selection {
+      transition: opacity 0.18s cubic-bezier(0.16, 1, 0.3, 1), filter 0.18s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+
+    .modelscript-spotlight-active .ms-widget-selection {
+      opacity: 0.12;
+    }
+
+    .modelscript-spotlight-active .ms-node:not([data-cell-id="__diagram_background__"]):not([data-cell-id="__diagram_axes__"]):not([data-cell-id="__drop_placeholder__"]):not([data-cell-id="placement-ghost"]),
+    .modelscript-spotlight-active .ms-edge {
+      opacity: 0.16;
+      filter: grayscale(0.55);
+    }
+
+    .modelscript-spotlight-active .ms-node.modelscript-hover-neighbor {
+      opacity: 0.45 !important;
+      filter: grayscale(0.15) !important;
+    }
+
+    .modelscript-spotlight-active .ms-node.modelscript-hover-connected,
+    .modelscript-spotlight-active .ms-edge.modelscript-hover-connected {
+      opacity: 0.9 !important;
+      filter: none !important;
+    }
+
+    .modelscript-spotlight-active .ms-node.modelscript-hover-halo {
+      opacity: 1 !important;
+    }
+
+    .modelscript-spotlight-active:not(.modelscript-spotlight-dark) .ms-node.modelscript-hover-halo {
+      filter: drop-shadow(0 2px 6px rgba(2, 132, 199, 0.20)) drop-shadow(0 1px 2px rgba(15, 23, 42, 0.10)) !important;
+    }
+
+    .modelscript-spotlight-active.modelscript-spotlight-dark .ms-node.modelscript-hover-halo {
+      filter: drop-shadow(0 2px 8px rgba(0, 0, 0, 0.50)) drop-shadow(0 0 6px rgba(56, 189, 248, 0.24)) !important;
     }
 
     [data-cell-id="__drop_placeholder__"],

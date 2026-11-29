@@ -10,8 +10,6 @@ export const sysml2Views: Record<string, PolyglotProjectionConfig> = {
     label: "Block Definition Diagram",
     description: "System taxonomy, definitions, classifications, and general structure",
     excludeRules: [
-      "PartUsage",
-      "PortUsage",
       "ConnectionUsage",
       "FlowUsage",
       "BindingConnectorAsUsage",
@@ -20,8 +18,23 @@ export const sysml2Views: Record<string, PolyglotProjectionConfig> = {
       "ExhibitStateUsage",
       "TransitionUsage",
     ],
-    filter: (sym: { ruleName?: string | undefined }) =>
-      !sym.ruleName?.startsWith("State") && !sym.ruleName?.startsWith("Transition"),
+    filter: (
+      sym: { ruleName?: string | undefined; parentId?: unknown },
+      index?: { symbols?: Map<unknown, { ruleName?: string | undefined }> },
+    ) => {
+      if (sym.ruleName?.startsWith("State") || sym.ruleName?.startsWith("Transition")) {
+        return false;
+      }
+      // Show package-level / top-level part & port usages (e.g. system instances or
+      // library components dropped onto the diagram) while hiding internal sub-parts
+      // owned by definitions (which belong to IBD).
+      if (sym.ruleName === "PartUsage" || sym.ruleName === "PortUsage") {
+        if (sym.parentId === null || sym.parentId === undefined) return true;
+        const parent = index?.symbols?.get(sym.parentId);
+        return !parent || parent.ruleName === "Package" || parent.ruleName === "LibraryPackage";
+      }
+      return true;
+    },
   },
   IBD: {
     label: "Internal Block Diagram",

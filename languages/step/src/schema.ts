@@ -8,6 +8,214 @@ export interface StepEntity {
   endOffset: number;
 }
 
+export interface StepAnchorItem {
+  anchorUri: string;
+  value: string;
+  entityRefs: string[];
+  startOffset: number;
+  endOffset: number;
+}
+
+export interface StepExternalReference {
+  id: string;
+  uri: string;
+  startOffset: number;
+  endOffset: number;
+}
+
+export interface StepSignatureBlock {
+  content: string;
+  startOffset: number;
+  endOffset: number;
+}
+
+export interface StepBinaryLiteral {
+  raw: string;
+  value: string;
+  isValidHex: boolean;
+  startOffset: number;
+  endOffset: number;
+}
+
+export interface StepEd3Sections {
+  anchors: StepAnchorItem[];
+  references: StepExternalReference[];
+  signatures: StepSignatureBlock[];
+  binaryLiterals: StepBinaryLiteral[];
+}
+
+export function isValidStepBinaryLiteral(raw: string): boolean {
+  if (raw.length < 2 || raw[0] !== '"' || raw[raw.length - 1] !== '"') return false;
+  const inner = raw.slice(1, -1);
+  return /^[0-9A-Fa-f]*$/.test(inner);
+}
+
+function findStepSectionBounds(
+  text: string,
+  sectionKeyword: string,
+): Array<{ bodyStart: number; bodyEnd: number; headerStart: number; closed: boolean }> {
+  const results: Array<{ bodyStart: number; bodyEnd: number; headerStart: number; closed: boolean }> = [];
+  const kwRe = new RegExp(`(?:^|[\\s;])${sectionKeyword}(?:\\s*;|\\s+)`, "gi");
+  const endRe = /\bENDSEC\s*;/gi;
+  let m: RegExpExecArray | null;
+  while ((m = kwRe.exec(text)) !== null) {
+    const kwIdx = text.toUpperCase().indexOf(sectionKeyword.toUpperCase(), m.index);
+    if (kwIdx === -1) continue;
+    const bodyStart = m.index + m[0].length;
+    endRe.lastIndex = bodyStart;
+    const endMatch = endRe.exec(text);
+    if (endMatch) {
+      results.push({
+        headerStart: kwIdx,
+        bodyStart,
+        bodyEnd: endMatch.index,
+        closed: true,
+      });
+    } else {
+      results.push({
+        headerStart: kwIdx,
+        bodyStart,
+        bodyEnd: text.length,
+        closed: false,
+      });
+    }
+  }
+  return results;
+}
+
+/**
+ * Scans ISO 10303-21 Edition 3 `ANCHOR;`, `REFERENCE;`, `SIGNATURE;` sections
+ * and `"..."` binary hex literals.
+ */
+export function scanStepEd3Sections(text: string): StepEd3Sections {
+  const anchors: StepAnchorItem[] = [];
+  const references: StepExternalReference[] = [];
+  const signatures: StepSignatureBlock[] = [];
+  const binaryLiterals: StepBinaryLiteral[] = [];
+
+  for (const sec of findStepSectionBounds(text, "ANCHOR")) {
+    if (!sec.closed) continue;
+    const body = text.slice(sec.bodyStart, sec.bodyEnd);
+    const anchorRe = /<([^>\r\n]*)>\s*=\s*([^;]+);/g;
+    let am: RegExpExecArray | null;
+    while ((am = anchorRe.exec(body)) !== null) {
+      const val = am[2]!.trim();
+      const entityRefs: string[] = [];
+      const refMatches = val.match(/#[0-9]+/g);
+      if (refMatches) {
+        // Filter out # inside '...' or <...>
+        let inStr = false;
+        let inUri = false;
+        for (let k = 0; k < val.length; k++) {
+          const ch = val[k]!;
+          if (ch === "'" && !inUri) {
+            if (inStr && val[k + 1] === "'") {
+              k++;
+              continue;
+            }
+            inStr = !inStr;
+            continue;
+          }
+          if (!inStr && ch === "<") {
+            inUri = true;
+            continue;
+          }
+          if (!inStr && ch === ">") {
+            inUri = false;
+            continue;
+          }
+          if (!inStr && !inUri && ch === "#") {
+            let end = k + 1;
+            while (end < val.length && val[end]! >= "0" && val[end]! <= "9") end++;
+            if (end > k + 1) entityRefs.push(val.slice(k, end));
+            k = end - 1;
+          }
+        }
+      }
+      anchors.push({
+        anchorUri: am[1]!,
+        value: val,
+        entityRefs,
+        startOffset: sec.bodyStart + am.index,
+        endOffset: sec.bodyStart + am.index + am[0].length,
+      });
+    }
+  }
+
+  for (const sec of findStepSectionBounds(text, "REFERENCE")) {
+    if (!sec.closed) continue;
+    const body = text.slice(sec.bodyStart, sec.bodyEnd);
+    const refRe = /([#@][0-9]+)\s*=\s*<([^>\r\n]*)>\s*;/g;
+    let rm: RegExpExecArray | null;
+    while ((rm = refRe.exec(body)) !== null) {
+      references.push({
+        id: rm[1]!,
+        uri: rm[2]!,
+        startOffset: sec.bodyStart + rm.index,
+        endOffset: sec.bodyStart + rm.index + rm[0].length,
+      });
+    }
+  }
+
+  for (const sec of findStepSectionBounds(text, "SIGNATURE")) {
+    if (!sec.closed) continue;
+    signatures.push({
+      content: text.slice(sec.bodyStart, sec.bodyEnd).trim(),
+      startOffset: sec.bodyStart,
+      endOffset: sec.bodyEnd,
+    });
+  }
+
+  // Scan "..." binary literals outside '...' strings, /* ... */ comments, and <...> URIs
+  let inSingle = false;
+  let inUri = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i]!;
+    if (!inSingle && !inUri && ch === "/" && text[i + 1] === "*") {
+      i += 2;
+      while (i < text.length && !(text[i] === "*" && text[i + 1] === "/")) i++;
+      i++;
+      continue;
+    }
+    if (!inUri && ch === "'") {
+      if (inSingle && text[i + 1] === "'") {
+        i++;
+        continue;
+      }
+      inSingle = !inSingle;
+      continue;
+    }
+    if (!inSingle && ch === "<") {
+      inUri = true;
+      continue;
+    }
+    if (!inSingle && ch === ">") {
+      inUri = false;
+      continue;
+    }
+    if (!inSingle && !inUri && ch === '"') {
+      const start = i;
+      i++;
+      while (i < text.length && text[i] !== '"' && text[i] !== "\n" && text[i] !== "\r") {
+        i++;
+      }
+      const closed = i < text.length && text[i] === '"';
+      const end = closed ? i + 1 : i;
+      const raw = text.slice(start, end);
+      const inner = closed ? raw.slice(1, -1) : raw.slice(1);
+      binaryLiterals.push({
+        raw,
+        value: inner,
+        isValidHex: closed && /^[0-9A-Fa-f]*$/.test(inner),
+        startOffset: start,
+        endOffset: end,
+      });
+    }
+  }
+
+  return { anchors, references, signatures, binaryLiterals };
+}
+
 /**
  * High-performance, zero-regex scanner that parses all `#ID = TYPE(ARGS);` entities
  * from STEP ISO 10303-21 clear text, correctly respecting comments, quoted strings, and nested parentheses.
@@ -25,7 +233,7 @@ export function scanStepEntities(text: string): StepEntity[] {
     // Skip comments /* ... */
     if (text.charCodeAt(i) === 47 /* / */ && text.charCodeAt(i + 1) === 42 /* * */) {
       i += 2;
-      while (i < len && !((text.charCodeAt(i) === 42 /* * */ && text.charCodeAt(i + 1) === 47) /* / */)) i++;
+      while (i < len && !(text.charCodeAt(i) === 42 /* * */ && text.charCodeAt(i + 1) === 47 /* / */)) i++;
       i += 2;
       continue;
     }
@@ -131,6 +339,7 @@ export function parseStepReferences(text: string) {
   const references: { id: string; startOffset: number; endOffset: number }[] = [];
 
   // Pass 1: index all `#id = KEYWORD(...)` or complex `#id = (...)` definitions using zero-regex scanner
+  // plus ISO 10303-21 Ed. 3 `REFERENCE;` `#id = <uri>;` external definitions
   const entityList = scanStepEntities(text);
   for (const ent of entityList) {
     definitions.set(ent.id, {
@@ -140,11 +349,24 @@ export function parseStepReferences(text: string) {
       type: ent.type,
     });
   }
+  const ed3 = scanStepEd3Sections(text);
+  for (const extRef of ed3.references) {
+    if (extRef.id.startsWith("#") && !definitions.has(extRef.id)) {
+      definitions.set(extRef.id, {
+        startOffset: extRef.startOffset,
+        endOffset: extRef.endOffset,
+        text: text.slice(extRef.startOffset, extRef.endOffset),
+        type: "EXTERNAL_REFERENCE",
+      });
+    }
+  }
 
-  // Pass 2: scan for `#id` references outside `/* ... */` comments and `'...'` string literals
+  // Pass 2: scan for `#id` references outside `/* ... */` comments, `'...'` strings, `"..."` binary literals, and `<...>` URIs
   let inString = false;
+  let inBinary = false;
+  let inUri = false;
   for (let i = 0; i < text.length; i++) {
-    if (!inString && text[i] === "/" && text[i + 1] === "*") {
+    if (!inString && !inBinary && !inUri && text[i] === "/" && text[i + 1] === "*") {
       i += 2;
       while (i < text.length && !(text[i] === "*" && text[i + 1] === "/")) {
         i++;
@@ -152,7 +374,7 @@ export function parseStepReferences(text: string) {
       i++;
       continue;
     }
-    if (text[i] === "'") {
+    if (!inBinary && !inUri && text[i] === "'") {
       if (inString && text[i + 1] === "'") {
         i++;
         continue;
@@ -160,7 +382,19 @@ export function parseStepReferences(text: string) {
       inString = !inString;
       continue;
     }
-    if (!inString && text[i] === "#") {
+    if (!inString && !inUri && text[i] === '"') {
+      inBinary = !inBinary;
+      continue;
+    }
+    if (!inString && !inBinary && text[i] === "<") {
+      inUri = true;
+      continue;
+    }
+    if (!inString && !inBinary && text[i] === ">") {
+      inUri = false;
+      continue;
+    }
+    if (!inString && !inBinary && !inUri && text[i] === "#") {
       const start = i;
       i++;
       let idStr = "#";

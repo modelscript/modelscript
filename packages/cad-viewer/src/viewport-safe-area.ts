@@ -17,6 +17,8 @@ export interface ComputeCadSafeInsetsInput {
   splitDirection: "columns" | "rows" | "none";
   splitRatio: number;
   diagnosticsBottomOffset: number;
+  topOffset?: number | undefined;
+  extraRightInset?: number | undefined;
 }
 
 /**
@@ -33,8 +35,11 @@ export function computeCadSafeInsets(input: ComputeCadSafeInsetsInput): CadSafeI
   const safeH = Number.isFinite(input.containerHeight) && input.containerHeight > 0 ? input.containerHeight : 800;
   const clampedRatio = Math.min(0.85, Math.max(0.15, Number.isFinite(input.splitRatio) ? input.splitRatio : 0.6));
 
-  // Floating navbar sits at top: 12px, height: 48px → 60px + 12px breathing room
-  const top = 72;
+  // Floating navbar sits at top: 12px, height: 48px → 60px + 12px breathing room (overrideable for compact embeds)
+  const top =
+    typeof input.topOffset === "number" && Number.isFinite(input.topOffset)
+      ? Math.max(0, Math.round(input.topOffset))
+      : 72;
 
   // Left sidebar sits at left: 12px, width: treeWidth → treeWidth + 24px margin
   const left = (input.treeVisible ? Math.max(0, Math.round(input.treeWidth)) + 24 : 12) + 8;
@@ -45,7 +50,11 @@ export function computeCadSafeInsets(input: ComputeCadSafeInsetsInput): CadSafeI
     input.isFullScreenSplitCanvas && input.splitDirection === "columns"
       ? Math.round((1 - clampedRatio) * safeW) + 12
       : 0;
-  const right = 12 + splitRightOcclusion;
+  const extraRight =
+    typeof input.extraRightInset === "number" && Number.isFinite(input.extraRightInset)
+      ? Math.max(0, Math.round(input.extraRightInset))
+      : 0;
+  const right = 12 + splitRightOcclusion + extraRight;
 
   // Bottom Diagnostics drawer dynamically reports its height + gap via diagnosticsBottomOffset.
   // In SPLIT_ROWS, the floating Code Editor occupies the bottom `(1 - splitRatio) * containerHeight`.

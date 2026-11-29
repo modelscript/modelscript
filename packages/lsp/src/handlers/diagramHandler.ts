@@ -395,6 +395,8 @@ export function registerDiagramHandlers(context: LspContext) {
       }
 
       try {
+        const openDoc = context.documentManager.documents.get(effectiveUri);
+        await context.parserService?.ensureLanguageParserLoaded?.(openDoc?.languageId || effectiveUri);
         let data = await dispatchLanguageRequest<unknown[]>(
           context,
           "modelscript/getCadComponents",

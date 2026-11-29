@@ -3,7 +3,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from "react";
 import api from "./api";
 import { useAuth } from "./AuthContext";
-import { getApiErrorStatus } from "./util/error";
+import { isModelScriptOrgHost } from "./util/host-mode";
 
 export type FeatureFlags = Record<string, boolean>;
 
@@ -244,6 +244,8 @@ function readStorageOverrides(): Record<string, boolean> {
   return overrides;
 }
 
+let inFlightFlagsPromise: Promise<FeatureFlags> | null = null;
+
 export function FeatureFlagProvider({ children }: { children: React.ReactNode }) {
   const { token } = useAuth();
   const [flags, setFlags] = useState<FeatureFlags>(readCachedFlags);
@@ -251,30 +253,34 @@ export function FeatureFlagProvider({ children }: { children: React.ReactNode })
   const [isLoading, setIsLoading] = useState(false);
 
   const refreshFlags = useCallback(async () => {
-    for (let attempt = 0; attempt < 3; attempt++) {
-      try {
-        const res = await api.get("/flags");
-        if (res.data && typeof res.data === "object") {
-          setFlags((prev) => ({ ...prev, ...res.data }));
-          try {
-            if (typeof localStorage !== "undefined") {
-              localStorage.setItem(FLAGS_CACHE_KEY, JSON.stringify(res.data));
-            }
-          } catch {
-            // Ignore storage quota error
-          }
-        }
-        break;
-      } catch (err: unknown) {
-        const status = getApiErrorStatus(err);
-        if (attempt < 2 && (status === 502 || status === 503 || status === undefined)) {
-          await new Promise((r) => setTimeout(r, 1000 * (attempt + 1)));
-          continue;
-        }
-        // In case of network error, fallback to defaults
-      } finally {
-        setIsLoading(false);
+    if (isModelScriptOrgHost()) {
+      setIsLoading(false);
+      return;
+    }
+    try {
+      if (!inFlightFlagsPromise) {
+        inFlightFlagsPromise = api
+          .get<FeatureFlags>("/flags")
+          .then((r) => r.data)
+          .finally(() => {
+            inFlightFlagsPromise = null;
+          });
       }
+      const data = await inFlightFlagsPromise;
+      if (data && typeof data === "object") {
+        setFlags((prev) => ({ ...prev, ...data }));
+        try {
+          if (typeof localStorage !== "undefined") {
+            localStorage.setItem(FLAGS_CACHE_KEY, JSON.stringify(data));
+          }
+        } catch {
+          // Ignore storage quota error
+        }
+      }
+    } catch {
+      // In case of network error, fallback to defaults
+    } finally {
+      setIsLoading(false);
     }
   }, []);
 

@@ -41,7 +41,7 @@ export interface PolyglotDocumentSymbol {
 
 interface PolyglotVerifyReport {
   error?: string;
-  summary?: { overallPassed?: boolean; passedStages?: number; totalStages?: number };
+  summary?: { overallPassed?: boolean; passedStages?: number; totalStages?: number; skippedStages?: number };
   polyglotDigitalThread?: {
     isSat?: boolean;
     status?: string;
@@ -3132,7 +3132,7 @@ const LegacyPolyglotDomainPanel: React.FC<PolyglotDomainPanelProps> = ({
                 ? `Verification Error: ${verifyReport.error}`
                 : verifyReport.polyglotDigitalThread
                   ? `Digital Thread: ${verifyReport.polyglotDigitalThread.status} — ${verifyReport.polyglotDigitalThread.summaryText}`
-                  : `Verification: ${verifyReport.summary?.overallPassed ? "PASSED" : "FAILED"} (${verifyReport.summary?.passedStages ?? 0}/${verifyReport.summary?.totalStages ?? 0} stages)`}
+                  : `Verification: ${verifyReport.summary?.overallPassed ? "PASSED" : "FAILED"} (${verifyReport.summary?.passedStages ?? 0}/${Math.max(0, (verifyReport.summary?.totalStages ?? 0) - (verifyReport.summary?.skippedStages ?? 0))} active stages)`}
             </strong>
             <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
               {Array.isArray(verifyReport.polyglotDigitalThread?.suggestedEdits) &&

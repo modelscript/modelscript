@@ -51,20 +51,24 @@ export const UsdPanel: React.FC<LanguagePanelProps> = ({
 
   const primRows = useMemo<FlatPrimRow[]>(() => {
     const out: FlatPrimRow[] = [];
-    const walk = (prims: unknown[], parentPath: string, depth: number) => {
+    const walk = (prims: Iterable<unknown>, parentPath: string, depth: number) => {
       for (const raw of prims) {
         const p = raw as {
           name?: string;
           typeName?: string;
           apiSchemas?: string[];
-          children?: unknown[];
+          children?: Map<string, unknown> | unknown[];
         };
         const name = p.name ?? "Prim";
         const path = `${parentPath}/${name}`;
         const schemas = p.apiSchemas ?? [];
         const hasPhysics = (p.typeName ?? "").includes("Physics") || schemas.some((s) => s.includes("Physics"));
         out.push({ path, name, typeName: p.typeName ?? "Xform", depth, hasPhysics });
-        if (Array.isArray(p.children)) walk(p.children, path, depth + 1);
+        if (p.children instanceof Map) {
+          walk(p.children.values(), path, depth + 1);
+        } else if (Array.isArray(p.children)) {
+          walk(p.children, path, depth + 1);
+        }
       }
     };
     if (computed.stage?.rootPrims) walk(computed.stage.rootPrims, "", 0);

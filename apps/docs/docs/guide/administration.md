@@ -348,7 +348,7 @@ chmod 600 .env.production
 #   PUBLIC_DOMAIN=ansatz.social
 #   DOCS_DOMAIN=modelscript.org
 #   PUBLIC_URL=https://ansatz.social
-#   CORS_ALLOWED_ORIGINS=https://ansatz.social,https://modelscript.org,https://ide.ansatz.social,https://ide.modelscript.org
+#   CORS_ALLOWED_ORIGINS=https://ansatz.social,https://modelscript.org,https://blog.modelscript.org,https://editor.modelscript.org,https://studio.modelscript.org,https://registry.modelscript.org
 #   MSX_EDITION=ee
 #   MSX_LICENSE_ENFORCE=true
 #   MSX_LICENSE_KEY=<pre-minted modelscript-cloud-prod Ed25519 token>

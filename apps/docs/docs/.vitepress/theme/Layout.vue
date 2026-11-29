@@ -5,14 +5,14 @@ import DefaultTheme from "vitepress/theme";
 import { computed, defineAsyncComponent, nextTick, onMounted, watch } from "vue";
 import DocBreadcrumbs from "./components/DocBreadcrumbs.vue";
 import LanguageHeader from "./components/LanguageHeader.vue";
-import { useAnsatzOrigin, useBlogOrigin } from "./util/ansatz";
+import { useBlogOrigin, useWorkbenchUrls } from "./util/ansatz";
 
 const NotFound = defineAsyncComponent(() => import("./components/NotFound.vue"));
 const LanguageExample = defineAsyncComponent(() => import("./components/LanguageExample.vue"));
 
 const { Layout } = DefaultTheme;
 const route = useRoute();
-const { ansatzOrigin } = useAnsatzOrigin();
+const { editorUrl, studioUrl } = useWorkbenchUrls();
 const { blogOrigin } = useBlogOrigin();
 const isLanguageDetailPage = computed(
   () => route.path.startsWith("/languages/") && !route.path.startsWith("/languages/overview"),
@@ -20,16 +20,15 @@ const isLanguageDetailPage = computed(
 
 function syncLocalOriginLinks(): void {
   if (!inBrowser) return;
-  const origin = ansatzOrigin.value.replace(/\/$/, "");
   const links = document.querySelectorAll<HTMLAnchorElement>(".VPHero .actions a");
   links.forEach((a) => {
     const href = a.getAttribute("href") || "";
     if (href.endsWith("/editor") || href.endsWith("/ansatz")) {
-      a.href = `${origin}${href.endsWith("/editor") ? "/editor" : "/ansatz"}`;
+      a.href = editorUrl.value;
       a.target = "_blank";
       a.rel = "noopener noreferrer";
-    } else if (href.endsWith("/studio")) {
-      a.href = `${origin}/studio`;
+    } else if (href.endsWith("/studio") || href.includes("/vscode/workbench")) {
+      a.href = studioUrl.value;
       a.target = "_blank";
       a.rel = "noopener noreferrer";
     }
@@ -50,7 +49,7 @@ onMounted(() => {
 });
 
 watch(
-  [() => route.path, ansatzOrigin, blogOrigin],
+  [() => route.path, editorUrl, studioUrl, blogOrigin],
   () => {
     nextTick(() => syncLocalOriginLinks());
   },
@@ -60,9 +59,6 @@ watch(
 
 <template>
   <Layout>
-    <template #nav-bar-title-after>
-      <span class="ms-nav-beta-badge">Beta</span>
-    </template>
     <template #doc-before>
       <DocBreadcrumbs />
       <LanguageHeader v-if="isLanguageDetailPage" />

@@ -12,7 +12,7 @@ import type { AnimationController } from "@modelscript/cad-viewer/animation-cont
 import type { ComponentPropertyData } from "@modelscript/diagram";
 import type { RotundaActiveView, RotundaModelEntry } from "@modelscript/rotunda/types";
 import type { editor } from "monaco-editor";
-import React, { Suspense } from "react";
+import React, { Suspense, useState } from "react";
 import Spinner from "../../../internal/Spinner";
 import type { DiagramDataProp } from "../../Diagram";
 import type { AnsatzRelationalHypergraphRecord } from "../../util/lsp-bridge";
@@ -22,6 +22,7 @@ import type {
   ZonotopeWorkbenchState,
 } from "../../util/zonotope-workbench-state";
 import { AnsatzView } from "../types";
+import { UrdfJointSlidersOverlay } from "./UrdfJointSlidersOverlay";
 
 const CadViewerPanel = React.lazy(() => import("@modelscript/cad-viewer").then((m) => ({ default: m.CadViewer })));
 const EngineeringRotundaPanel = React.lazy(() => import("@modelscript/rotunda/EngineeringRotunda"));
@@ -29,6 +30,7 @@ const EngineeringRotundaPanel = React.lazy(() => import("@modelscript/rotunda/En
 const isSplitView = (v: AnsatzView) => v === AnsatzView.SPLIT_COLUMNS || v === AnsatzView.SPLIT_ROWS;
 
 export interface Cad3DVisualizerSectionProps {
+  embed?: boolean | undefined;
   dialect: string;
   diagramType?: string | undefined;
   setDiagramType?: ((type: string) => void) | undefined;
@@ -135,6 +137,7 @@ export interface Cad3DVisualizerSectionProps {
 }
 
 export const Cad3DVisualizerSection: React.FC<Cad3DVisualizerSectionProps> = ({
+  embed = false,
   dialect,
   diagramType,
   setDiagramType,
@@ -218,6 +221,14 @@ export const Cad3DVisualizerSection: React.FC<Cad3DVisualizerSectionProps> = ({
   onAutoLayout,
   onSimulate,
 }) => {
+  const [posedUrdfComponents, setPosedUrdfComponents] = useState<CadComponent[] | null>(null);
+  const base3dComponents =
+    cadComponents.length > 0 ? cadComponents : hasActiveCaeFile ? companionCadComponents : cadComponents;
+  const effective3dComponents =
+    dialect === "urdf" && posedUrdfComponents && posedUrdfComponents.length > 0
+      ? posedUrdfComponents
+      : base3dComponents;
+
   return (
     <>
       {/* 3D CAD Viewer pane */}
@@ -236,9 +247,7 @@ export const Cad3DVisualizerSection: React.FC<Cad3DVisualizerSectionProps> = ({
         >
           <Suspense fallback={null}>
             <CadViewerPanel
-              components={
-                cadComponents.length > 0 ? cadComponents : hasActiveCaeFile ? companionCadComponents : cadComponents
-              }
+              components={effective3dComponents}
               selectedName={selectedComponent}
               onSelect={(name) => {
                 setSelectedComponent(name || null);
@@ -284,7 +293,9 @@ export const Cad3DVisualizerSection: React.FC<Cad3DVisualizerSectionProps> = ({
                   targetEditor.setValue(nextCode);
                 }
               }}
-              onOpenVrRotunda={hideCenterFloatingToolbar || isModelScriptEditorRoute ? undefined : openVrRotunda}
+              onOpenVrRotunda={
+                embed || hideCenterFloatingToolbar || isModelScriptEditorRoute ? undefined : openVrRotunda
+              }
               fitInsets={cadFitInsets}
               partOverrides={cadPartOverrides}
               onPartOverridesChange={onCadPartOverridesChange}
@@ -299,6 +310,17 @@ export const Cad3DVisualizerSection: React.FC<Cad3DVisualizerSectionProps> = ({
               onChangeCadToleranceFraction={onChangeCadToleranceFraction}
             />
           </Suspense>
+          {dialect === "urdf" && (
+            <UrdfJointSlidersOverlay
+              editorValue={editorValue}
+              baseComponents={base3dComponents}
+              localSimulationData={localSimulationData}
+              colorMode={colorMode}
+              leftOffset={cadFitInsets ? cadFitInsets.left : 12}
+              topOffset={cadFitInsets ? cadFitInsets.top : 12}
+              onPosedComponentsChange={setPosedUrdfComponents}
+            />
+          )}
         </div>
       )}
 

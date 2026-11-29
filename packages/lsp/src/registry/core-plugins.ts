@@ -3,6 +3,7 @@
 import csvLangFallback from "@modelscript/csv/language";
 import lasLangFallback from "@modelscript/las/language";
 import {
+  formatModelicaRange,
   formatModelicaTree,
   getModelicaCodeLenses,
   modelicaActionHandlers,
@@ -11,23 +12,43 @@ import {
 import { createModelicaQueryEngine } from "@modelscript/modelica/factory";
 import modelicaLangFallback from "@modelscript/modelica/language";
 import modelscriptLangFallback from "@modelscript/modelscript/language";
-import { computeOwl2SemanticTokensData } from "@modelscript/owl2";
+import {
+  computeOwl2SemanticTokensData,
+  formatOwl2Document,
+  getOwl2CodeActions,
+  getOwl2FoldingRanges,
+  getOwl2InlayHints,
+  getOwl2References,
+  getOwl2RenameEdits,
+} from "@modelscript/owl2";
 import { createOWL2QueryEngine } from "@modelscript/owl2/factory";
 import owl2LangFallback from "@modelscript/owl2/language";
 import type { QueryEngine } from "@modelscript/runtime";
-import { getScadCodeLenses, getScadDefinition, getScadReferences } from "@modelscript/scad";
+import {
+  computeScadSemanticTokensData,
+  formatScadDocument,
+  getScadCodeActions,
+  getScadCodeLenses,
+  getScadCompletions,
+  getScadDefinition,
+  getScadHover,
+  getScadReferences,
+  getScadSignatureHelp,
+} from "@modelscript/scad";
 import scadLangFallback from "@modelscript/scad/language";
 import {
   computeStepSemanticTokensData,
   formatStepDocument,
+  getStepCodeActions,
   getStepCodeLenses,
+  getStepCompletions,
   getStepDefinition,
   getStepHover,
   getStepReferences,
   getStepSignatureHelp,
   stepLanguage,
 } from "@modelscript/step";
-import { formatSysmlSource, getSysml2CodeLenses } from "@modelscript/sysml2";
+import { extractSysml2CadComponents, formatSysmlSource, getSysml2CodeLenses } from "@modelscript/sysml2";
 import { createSysML2QueryEngine } from "@modelscript/sysml2/factory";
 import sysml2LangFallback from "@modelscript/sysml2/language";
 import { semanticLegend as sysml2SemanticLegend } from "@modelscript/sysml2/parser";
@@ -1079,6 +1100,24 @@ export function registerCoreLanguagePlugins(options: CorePluginsOptions): void {
             formatModelicaTree(tree as Parameters<typeof formatModelicaTree>[0], doc.getText()),
           );
         },
+        rangeFormat: (
+          doc: FullTextDocumentLike,
+          range: Range,
+          options?: PluginFormattingOptions,
+          ctx?: PluginFormatContext,
+        ) => {
+          const tree = ctx?.getDocumentTree?.(doc.uri) ?? null;
+          return fullDocReplaceEdit(
+            doc,
+            formatModelicaRange(
+              tree as Parameters<typeof formatModelicaRange>[0],
+              doc.getText(),
+              range?.start?.line ?? 0,
+              range?.end?.line ?? Math.max(0, doc.lineCount - 1),
+              options?.tabSize ?? 2,
+            ),
+          );
+        },
       },
       actionHandlers: modelicaActionHandlers,
     },
@@ -1097,6 +1136,21 @@ export function registerCoreLanguagePlugins(options: CorePluginsOptions): void {
           tree?: Parameters<typeof createSysML2QueryEngine>[1],
         ) => createSysML2QueryEngine(idx, tree),
         languageDef: sysml2LangFallback,
+        handlers: {
+          "modelscript/getCadComponents": (
+            context: {
+              documentManager?: { documents?: { get?: (u: string) => { getText?: () => string } | undefined } };
+            },
+            params: { documentText?: string; text?: string; uri?: string },
+          ) => {
+            const text =
+              params?.documentText ??
+              params?.text ??
+              context?.documentManager?.documents?.get?.(params?.uri ?? "")?.getText?.() ??
+              "";
+            return typeof text === "string" && text.trim() ? extractSysml2CadComponents(text) : [];
+          },
+        },
         customHandlers: {
           codeLens: (doc: DocInput, ctx?: PluginCodeLensContext) =>
             getSysml2CodeLenses(
@@ -1137,6 +1191,14 @@ export function registerCoreLanguagePlugins(options: CorePluginsOptions): void {
       languageDef: stepLanguage,
       handlers: stepLanguage.lsp?.handlers,
       customHandlers: {
+        complete: (offset: number, text: string) =>
+          getStepCompletions(text, offset) as unknown as import("vscode-languageserver").CompletionItem[],
+        codeActions: (doc: DocInput, _range: Range, diagnostics: import("vscode-languageserver").Diagnostic[]) =>
+          getStepCodeActions(
+            docText(doc),
+            diagnostics,
+            docUri(doc) || undefined,
+          ) as unknown as import("vscode-languageserver").CodeAction[],
         definition: (offset: number, text: string, uri?: string) =>
           getStepDefinition(text, offset, uri ?? "", workspaceManager.unifiedWorkspace),
         references: (offset: number, text: string, uri?: string) =>
@@ -1162,7 +1224,7 @@ export function registerCoreLanguagePlugins(options: CorePluginsOptions): void {
     {
       id: "owl2",
       name: "OWL2",
-      extensions: [".owl", ".owl2", ".ttl", ".ofn", ".fss", ".owx"],
+      extensions: [".owl", ".owl2", ".ttl", ".ofn", ".fss", ".owx", ".rdf"],
       get workspaceIndex() {
         return workspaceManager.getWorkspaceIndex("owl2");
       },
@@ -1172,6 +1234,25 @@ export function registerCoreLanguagePlugins(options: CorePluginsOptions): void {
       ) => createOWL2QueryEngine(idx, tree),
       languageDef: owl2LangFallback,
       customHandlers: {
+        format: (doc: FullTextDocumentLike) => fullDocReplaceEdit(doc, formatOwl2Document(doc.getText(), doc.uri)),
+        codeActions: (doc: DocInput, _range: Range, diagnostics: import("vscode-languageserver").Diagnostic[]) =>
+          getOwl2CodeActions(
+            docText(doc),
+            diagnostics,
+            docUri(doc) || undefined,
+          ) as unknown as import("vscode-languageserver").CodeAction[],
+        references: (offset: number, text: string, uri?: string) =>
+          getOwl2References(text, offset, uri) as unknown as import("vscode-languageserver").Location[],
+        rename: (doc: FullTextDocumentLike, position: Position, newName: string) =>
+          getOwl2RenameEdits(doc.getText(), doc.offsetAt(position), newName, doc.uri) as unknown as
+            import("vscode-languageserver").WorkspaceEdit | null,
+        folding: (_tree: unknown, textArg?: string) => getOwl2FoldingRanges(textArg ?? ""),
+        inlayHints: (doc: DocInput, range?: Range) =>
+          getOwl2InlayHints(
+            docText(doc),
+            range,
+            docUri(doc) || undefined,
+          ) as unknown as import("vscode-languageserver").InlayHint[],
         codeLens: (_doc: DocInput, ctx?: PluginCodeLensContext) => ({
           appendUniversal: true,
           lenses: ctx?.flags?.["showVerification"]
@@ -1245,6 +1326,25 @@ export function registerCoreLanguagePlugins(options: CorePluginsOptions): void {
     extensions: [".scad"],
     languageDef: scadLangFallback,
     customHandlers: {
+      hover: (offset: number, text: string) =>
+        getScadHover(text, offset) as unknown as import("vscode-languageserver").Hover | null,
+      complete: (offset: number, text: string) =>
+        getScadCompletions(text, offset) as unknown as import("vscode-languageserver").CompletionItem[],
+      signatureHelp: (doc: FullTextDocumentLike, position: Position) =>
+        getScadSignatureHelp(doc.getText(), doc.offsetAt(position)) as unknown as
+          import("vscode-languageserver").SignatureHelp | null,
+      format: (doc: FullTextDocumentLike) => fullDocReplaceEdit(doc, formatScadDocument(doc.getText())),
+      codeActions: (
+        doc: FullTextDocumentLike,
+        _range: Range,
+        diagnostics: import("vscode-languageserver").Diagnostic[],
+      ) =>
+        getScadCodeActions(
+          docText(doc),
+          diagnostics,
+          docUri(doc) || undefined,
+        ) as unknown as import("vscode-languageserver").CodeAction[],
+      semanticTokens: (doc: DocInput) => computeScadSemanticTokensData(docText(doc)),
       definition: (offset: number, text: string, uri?: string) =>
         getScadDefinition(text, offset, uri ?? "", workspaceManager.unifiedWorkspace),
       references: (offset: number, text: string, uri?: string) =>

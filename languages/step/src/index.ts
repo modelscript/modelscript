@@ -2,6 +2,7 @@
 
 export * from "./assembly-extractor.js";
 export * from "./cae-mesher.js";
+export * from "./diagram.js";
 export * from "./errors.js";
 export * from "./indexing.js";
 export * from "./interop.js";

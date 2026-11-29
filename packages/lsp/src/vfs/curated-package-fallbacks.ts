@@ -399,6 +399,32 @@ end IEEETransmission;
   end KukaIIWA14;
 end StandardRobots;
 `,
+      "StandardRobots/cobot_macros.xacro": `<?xml version="1.0"?>
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro" name="standard_robot_macros">
+  <xacro:macro name="cylinder_inertial" params="mass radius length">
+    <inertial>
+      <mass value="\${mass}" />
+      <inertia
+        ixx="\${(1.0/12.0) * mass * (3.0 * radius * radius + length * length)}"
+        ixy="0.0" ixz="0.0"
+        iyy="\${(1.0/12.0) * mass * (3.0 * radius * radius + length * length)}"
+        iyz="0.0"
+        izz="\${0.5 * mass * radius * radius}" />
+    </inertial>
+  </xacro:macro>
+  <xacro:macro name="box_inertial" params="mass x y z">
+    <inertial>
+      <mass value="\${mass}" />
+      <inertia
+        ixx="\${(1.0/12.0) * mass * (y * y + z * z)}"
+        ixy="0.0" ixz="0.0"
+        iyy="\${(1.0/12.0) * mass * (x * x + z * z)}"
+        iyz="0.0"
+        izz="\${(1.0/12.0) * mass * (x * x + y * y)}" />
+    </inertial>
+  </xacro:macro>
+</robot>
+`,
     },
   },
 
@@ -481,6 +507,192 @@ end SWMM;
     parameter Real thickness_mm = 6.8;
   end M8_HexNut;
 end STEPFasteners;
+`,
+      "STEPFasteners/M8x30_SocketCapScrew.step": `ISO-10303-21;
+HEADER;
+FILE_DESCRIPTION(('ISO 4762 M8x30 Socket Head Cap Screw'),'2;1');
+FILE_NAME('M8x30_SocketCapScrew.step','2026-04-01T00:00:00',('ModelScript'),(''),'','','');
+FILE_SCHEMA(('AP242_MANAGED_MODEL_BASED_3D_ENGINEERING_MIM_LF'));
+ENDSEC;
+DATA;
+#1 = APPLICATION_CONTEXT('managed model based 3d engineering');
+#2 = PRODUCT_CONTEXT('',#1,'mechanical');
+#3 = PRODUCT_DEFINITION_CONTEXT('part definition',#1,'design');
+#10 = PRODUCT('ISO4762_M8x30','ISO 4762 M8x30 Socket Cap Screw','',(#2));
+#11 = PRODUCT_DEFINITION_FORMATION('1','Rev A',#10);
+#12 = PRODUCT_DEFINITION('design','',#11,#3);
+#20 = CARTESIAN_POINT('Origin',(0.0,0.0,0.0));
+#21 = CARTESIAN_POINT('Top',(0.0,0.0,30.0));
+#22 = DIRECTION('Z',(0.0,0.0,1.0));
+#23 = DIRECTION('X',(1.0,0.0,0.0));
+#24 = AXIS2_PLACEMENT_3D('BaseAx',#20,#22,#23);
+#25 = AXIS2_PLACEMENT_3D('TopAx',#21,#22,#23);
+#30 = CYLINDRICAL_SURFACE('ShankCyl',#24,4.0);
+#31 = PLANE('BotPlane',#24);
+#32 = PLANE('TopPlane',#25);
+#33 = CIRCLE('BotCirc',#24,4.0);
+#34 = CIRCLE('TopCirc',#25,4.0);
+#35 = CARTESIAN_POINT('VBot',(4.0,0.0,0.0));
+#36 = CARTESIAN_POINT('VTop',(4.0,0.0,30.0));
+#37 = VERTEX_POINT('VPBot',#35);
+#38 = VERTEX_POINT('VPTop',#36);
+#39 = EDGE_CURVE('ECBot',#37,#37,#33,.T.);
+#40 = EDGE_CURVE('ECTop',#38,#38,#34,.T.);
+#41 = ORIENTED_EDGE('',*,*,#39,.T.);
+#42 = ORIENTED_EDGE('',*,*,#39,.F.);
+#43 = ORIENTED_EDGE('',*,*,#40,.T.);
+#44 = ORIENTED_EDGE('',*,*,#40,.F.);
+#45 = EDGE_LOOP('ELBot',(#42));
+#46 = EDGE_LOOP('ELTop',(#43));
+#47 = EDGE_LOOP('ELCylBot',(#41));
+#48 = EDGE_LOOP('ELCylTop',(#44));
+#49 = FACE_OUTER_BOUND('FBBot',#45,.T.);
+#50 = FACE_OUTER_BOUND('FBTop',#46,.T.);
+#51 = FACE_OUTER_BOUND('FBCyl1',#47,.T.);
+#52 = FACE_BOUND('FBCyl2',#48,.T.);
+#53 = ADVANCED_FACE('FBot',(#49),#31,.F.);
+#54 = ADVANCED_FACE('FTop',(#50),#32,.T.);
+#55 = ADVANCED_FACE('FShank',(#51,#52),#30,.T.);
+#56 = CLOSED_SHELL('ShankShell',(#53,#54,#55));
+#57 = MANIFOLD_SOLID_BREP('M8x30_Shank',#56);
+#58 = ADVANCED_BREP_SHAPE_REPRESENTATION('ISO4762_M8x30',(#57,#24),#60);
+#60 = ( GEOMETRIC_REPRESENTATION_CONTEXT(3) GLOBAL_UNCERTAINTY_ASSIGNED_CONTEXT((#61)) GLOBAL_UNIT_ASSIGNED_CONTEXT((#62)) REPRESENTATION_CONTEXT('Context3D','3D') );
+#61 = UNCERTAINTY_MEASURE_WITH_UNIT(LENGTH_MEASURE(1.0E-5),#62,'distance_accuracy_value','');
+#62 = ( LENGTH_UNIT() NAMED_UNIT(*) SI_UNIT(.MILLI.,.METRE.) );
+ENDSEC;
+END-ISO-10303-21;
+`,
+    },
+  },
+
+  "OpenSCAD-MCAD": {
+    packageName: "OpenSCAD-MCAD",
+    version: "1.0.0",
+    filename: "OpenSCAD-MCAD-1.0.0.zip",
+    language: "scad",
+    files: {
+      "MCAD/gears.scad": `// ModelScript Cleanroom MCAD Parametric Spur Gear Library
+function gear_pitch_radius(teeth, mod) = (teeth * mod) / 2;
+function gear_outer_radius(teeth, mod) = gear_pitch_radius(teeth, mod) + mod;
+function gear_root_radius(teeth, mod) = gear_pitch_radius(teeth, mod) - 1.25 * mod;
+
+module spur_gear(teeth = 18, mod = 2.0, thickness = 10.0, bore_r = 4.0) {
+  r_pitch = gear_pitch_radius(teeth, mod);
+  r_root = gear_root_radius(teeth, mod);
+  tooth_w = mod * 1.45;
+  tooth_h = mod * 2.25;
+  difference() {
+    union() {
+      cylinder(h = thickness, r = r_root, center = false);
+      for (k = [0 : teeth - 1]) {
+        rotate([0, 0, k * (360 / teeth)])
+          translate([r_pitch, 0, thickness / 2])
+            cube([tooth_h, tooth_w, thickness], center = true);
+      }
+    }
+    if (bore_r > 0) {
+      translate([0, 0, -1])
+        cylinder(h = thickness + 2, r = bore_r, center = false);
+    }
+  }
+}
+`,
+      "MCAD/fasteners.scad": `// ModelScript Cleanroom MCAD Fastener & Flange Pattern Library
+module bolt_hole_circle(count = 6, pcd_r = 36.0, hole_r = 2.6, depth = 14.0) {
+  for (i = [0 : count - 1]) {
+    rotate([0, 0, i * (360 / count)])
+      translate([pcd_r, 0, -1])
+        cylinder(h = depth + 2, r = hole_r, center = false);
+  }
+}
+
+module flanged_ring(outer_r = 44.0, inner_r = 32.0, height = 14.0) {
+  difference() {
+    cylinder(h = height, r = outer_r, center = false);
+    translate([0, 0, -1])
+      cylinder(h = height + 2, r = inner_r, center = false);
+  }
+}
+`,
+    },
+  },
+
+  "OpenUSD-Materials": {
+    packageName: "OpenUSD-Materials",
+    version: "1.0.0",
+    filename: "OpenUSD-Materials-1.0.0.zip",
+    language: "usd",
+    files: {
+      "UsdMaterials/EngineeringMaterials.usda": `#usda 1.0
+(
+    defaultPrim = "EngineeringMaterials"
+    metersPerUnit = 1.0
+    upAxis = "Z"
+)
+
+def Scope "EngineeringMaterials"
+{
+    def Material "BrushedAluminum"
+    {
+        token outputs:surface.connect = </EngineeringMaterials/BrushedAluminum/Surface.outputs:surface>
+        def Shader "Surface"
+        {
+            uniform token info:id = "UsdPreviewSurface"
+            color3f inputs:diffuseColor = (0.76, 0.79, 0.84)
+            float inputs:metallic = 0.88
+            float inputs:roughness = 0.28
+            token outputs:surface
+        }
+    }
+
+    def Material "AnodizedCobalt"
+    {
+        token outputs:surface.connect = </EngineeringMaterials/AnodizedCobalt/Surface.outputs:surface>
+        def Shader "Surface"
+        {
+            uniform token info:id = "UsdPreviewSurface"
+            color3f inputs:diffuseColor = (0.14, 0.42, 0.78)
+            float inputs:metallic = 0.72
+            float inputs:roughness = 0.24
+            token outputs:surface
+        }
+    }
+
+    def Material "CarbonFiber"
+    {
+        token outputs:surface.connect = </EngineeringMaterials/CarbonFiber/Surface.outputs:surface>
+        def Shader "Surface"
+        {
+            uniform token info:id = "UsdPreviewSurface"
+            color3f inputs:diffuseColor = (0.14, 0.16, 0.19)
+            float inputs:metallic = 0.25
+            float inputs:roughness = 0.42
+            token outputs:surface
+        }
+    }
+}
+`,
+    },
+  },
+
+  "QIF-Metrology-Resources": {
+    packageName: "QIF-Metrology-Resources",
+    version: "3.0.0",
+    filename: "QIF-Metrology-Resources-3.0.0.zip",
+    language: "qif",
+    files: {
+      "QIFResources/ZeissConturaCMM.qif": `<?xml version="1.0" encoding="UTF-8"?>
+<QIFDocument xmlns="http://qifstandards.org/xsd/qif3" versionQIF="3.0.0" idMax="10">
+  <QPId>a1b2c3d4-1111-4222-8333-444455556666</QPId>
+  <MeasurementResources>
+    <MeasurementDevices n="1">
+      <CMM id="1">
+        <Name>ZEISS CONTURA G2 Bridge CMM</Name>
+        <CalibrationUncertainty>0.0018</CalibrationUncertainty>
+      </CMM>
+    </MeasurementDevices>
+  </MeasurementResources>
+</QIFDocument>
 `,
     },
   },

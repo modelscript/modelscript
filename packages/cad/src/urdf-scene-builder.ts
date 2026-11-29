@@ -109,8 +109,39 @@ function parseAsciiStl(text: string): LoadedMeshBuffers {
   };
 }
 
+function computeTriangleNormal(
+  p0: readonly [number, number, number],
+  p1: readonly [number, number, number],
+  p2: readonly [number, number, number],
+): [number, number, number] {
+  const ax = p1[0] - p0[0];
+  const ay = p1[1] - p0[1];
+  const az = p1[2] - p0[2];
+  const bx = p2[0] - p0[0];
+  const by = p2[1] - p0[1];
+  const bz = p2[2] - p0[2];
+  const nx = ay * bz - az * by;
+  const ny = az * bx - ax * bz;
+  const nz = ax * by - ay * bx;
+  const len = Math.hypot(nx, ny, nz);
+  if (len > 1e-12) {
+    return [nx / len, ny / len, nz / len];
+  }
+  return [0, 0, 1];
+}
+
+function resolveObjIndex(raw: string | undefined, length: number): number {
+  if (!raw) return -1;
+  const idx = Number.parseInt(raw, 10);
+  if (!Number.isFinite(idx) || idx === 0) return -1;
+  const resolved = idx < 0 ? length + idx : idx - 1;
+  return resolved >= 0 && resolved < length ? resolved : -1;
+}
+
 /**
- * Parses a Wavefront `.obj` mesh into unindexed triangle buffers.
+ * Parses a Wavefront `.obj` mesh into triangle buffers, supporting positive 1-based and
+ * negative relative indices (`idx < 0 ? arr.length + idx : idx - 1`) and computing true
+ * per-triangle cross-product normals whenever `vn` entries are absent.
  */
 export function parseObjMesh(text: string): LoadedMeshBuffers {
   const rawPositions: [number, number, number][] = [];
@@ -137,14 +168,29 @@ export function parseObjMesh(text: string): LoadedMeshBuffers {
     } else if (parts[0] === "f" && parts.length >= 4) {
       const faceVerts = parts.slice(1);
       for (let i = 1; i + 1 < faceVerts.length; i++) {
-        for (const token of [faceVerts[0]!, faceVerts[i]!, faceVerts[i + 1]!]) {
+        const triTokens = [faceVerts[0]!, faceVerts[i]!, faceVerts[i + 1]!] as const;
+        const triPos: [number, number, number][] = [];
+        const triNorm: ([number, number, number] | undefined)[] = [];
+
+        for (const token of triTokens) {
           const [vStr, , vnStr] = token.split("/");
-          const vIdx = (Number.parseInt(vStr ?? "1", 10) || 1) - 1;
-          const pos = rawPositions[vIdx] ?? [0, 0, 0];
-          verts.push(pos[0], pos[1], pos[2]);
-          const vnIdx = vnStr ? (Number.parseInt(vnStr, 10) || 1) - 1 : -1;
-          const n = vnIdx >= 0 ? rawNormals[vnIdx] : undefined;
-          norms.push(n?.[0] ?? 0, n?.[1] ?? 0, n?.[2] ?? 1);
+          const vIdx = resolveObjIndex(vStr, rawPositions.length);
+          const pos: [number, number, number] = vIdx >= 0 ? rawPositions[vIdx]! : [0, 0, 0];
+          triPos.push(pos);
+          const vnIdx = resolveObjIndex(vnStr, rawNormals.length);
+          triNorm.push(vnIdx >= 0 ? rawNormals[vnIdx] : undefined);
+        }
+
+        const needsFaceNormal = !triNorm[0] || !triNorm[1] || !triNorm[2];
+        const faceNormal = needsFaceNormal
+          ? computeTriangleNormal(triPos[0]!, triPos[1]!, triPos[2]!)
+          : ([0, 0, 1] as [number, number, number]);
+
+        for (let k = 0; k < 3; k++) {
+          const p = triPos[k]!;
+          const n = triNorm[k] ?? faceNormal;
+          verts.push(p[0], p[1], p[2]);
+          norms.push(n[0], n[1], n[2]);
         }
       }
     }
@@ -157,6 +203,247 @@ export function parseObjMesh(text: string): LoadedMeshBuffers {
     vertices: new Float32Array(verts),
     normals: new Float32Array(norms),
     indices,
+  };
+}
+
+function parseXmlAttrs(attrText: string): Record<string, string> {
+  const attrs: Record<string, string> = {};
+  const attrRe = /([A-Za-z_][\w:.-]*)\s*=\s*(?:"([^"]*)"|'([^']*)')/g;
+  let m: RegExpExecArray | null;
+  while ((m = attrRe.exec(attrText)) !== null) {
+    attrs[m[1]!.toLowerCase()] = m[2] ?? m[3] ?? "";
+  }
+  return attrs;
+}
+
+function parseFloatList(text: string): number[] {
+  const trimmed = text.trim();
+  if (!trimmed) return [];
+  const parts = trimmed.split(/\s+/);
+  const out: number[] = [];
+  for (const s of parts) {
+    const v = Number.parseFloat(s);
+    if (Number.isFinite(v)) out.push(v);
+  }
+  return out;
+}
+
+function parseIntList(text: string): number[] {
+  const trimmed = text.trim();
+  if (!trimmed) return [];
+  const parts = trimmed.split(/\s+/);
+  const out: number[] = [];
+  for (const s of parts) {
+    const v = Number.parseInt(s, 10);
+    if (Number.isFinite(v)) out.push(v);
+  }
+  return out;
+}
+
+/**
+ * Parses a COLLADA (`.dae`) XML document's `<geometry><mesh>` `<float_array>` sources and
+ * `<triangles>`, `<polylist>`, or `<polygons>` primitives into indexed triangle buffers
+ * (`vertices`, `normals`, `indices`). Computes per-triangle cross-product normals when
+ * explicit `NORMAL` sources are not provided.
+ */
+export function parseColladaMesh(xmlText: string): LoadedMeshBuffers {
+  const vertices: number[] = [];
+  const normals: number[] = [];
+  const indices: number[] = [];
+  const vertexDedupe = new Map<string, number>();
+
+  const emitVertex = (p: readonly [number, number, number], n: readonly [number, number, number]): number => {
+    const key = `${p[0]},${p[1]},${p[2]}|${n[0]},${n[1]},${n[2]}`;
+    const existing = vertexDedupe.get(key);
+    if (existing !== undefined) return existing;
+    const idx = Math.floor(vertices.length / 3);
+    vertices.push(p[0], p[1], p[2]);
+    normals.push(n[0], n[1], n[2]);
+    vertexDedupe.set(key, idx);
+    return idx;
+  };
+
+  // Strip XML comments before scanning tags
+  const cleanXml = xmlText.replace(/<!--[\s\S]*?-->/g, "");
+  const meshRe = /<mesh\b[^>]*>([\s\S]*?)<\/mesh>/gi;
+  let meshMatch: RegExpExecArray | null;
+
+  while ((meshMatch = meshRe.exec(cleanXml)) !== null) {
+    const meshBody = meshMatch[1] ?? "";
+
+    // 1. Parse <source id="..."> -> { floats, stride }
+    const sources = new Map<string, { floats: number[]; stride: number }>();
+    const sourceRe = /<source\b([^>]*)>([\s\S]*?)<\/source>/gi;
+    let srcMatch: RegExpExecArray | null;
+    while ((srcMatch = sourceRe.exec(meshBody)) !== null) {
+      const attrs = parseXmlAttrs(srcMatch[1] ?? "");
+      const id = attrs["id"];
+      if (!id) continue;
+      const body = srcMatch[2] ?? "";
+      const floatArrayMatch = /<float_array\b[^>]*>([\s\S]*?)<\/float_array>/i.exec(body);
+      if (!floatArrayMatch) continue;
+      const floats = parseFloatList(floatArrayMatch[1] ?? "");
+      const accessorMatch = /<accessor\b([^>]*)/i.exec(body);
+      const accessorAttrs = accessorMatch ? parseXmlAttrs(accessorMatch[1] ?? "") : {};
+      const stride = Math.max(1, Number.parseInt(accessorAttrs["stride"] ?? "3", 10) || 3);
+      sources.set(id, { floats, stride });
+    }
+
+    // 2. Parse <vertices id="..."> -> { positionSourceId, normalSourceId }
+    const verticesMap = new Map<string, { positionSourceId?: string; normalSourceId?: string }>();
+    const verticesRe = /<vertices\b([^>]*)>([\s\S]*?)<\/vertices>/gi;
+    let vertMatch: RegExpExecArray | null;
+    while ((vertMatch = verticesRe.exec(meshBody)) !== null) {
+      const attrs = parseXmlAttrs(vertMatch[1] ?? "");
+      const id = attrs["id"];
+      if (!id) continue;
+      const body = vertMatch[2] ?? "";
+      const entry: { positionSourceId?: string; normalSourceId?: string } = {};
+      const inputRe = /<input\b([^>]*)\/?>/gi;
+      let inMatch: RegExpExecArray | null;
+      while ((inMatch = inputRe.exec(body)) !== null) {
+        const inAttrs = parseXmlAttrs(inMatch[1] ?? "");
+        const semantic = (inAttrs["semantic"] ?? "").toUpperCase();
+        const refId = (inAttrs["source"] ?? "").replace(/^#/, "");
+        if (!refId) continue;
+        if (semantic === "POSITION") entry.positionSourceId = refId;
+        else if (semantic === "NORMAL") entry.normalSourceId = refId;
+      }
+      verticesMap.set(id, entry);
+    }
+
+    const readVec3 = (
+      src: { floats: number[]; stride: number } | undefined,
+      idx: number,
+    ): [number, number, number] | undefined => {
+      if (!src || idx < 0) return undefined;
+      const base = idx * src.stride;
+      if (base + 2 >= src.floats.length) return undefined;
+      return [src.floats[base]!, src.floats[base + 1]!, src.floats[base + 2]!];
+    };
+
+    // 3. Parse <triangles>, <polylist>, and <polygons>
+    const primRe = /<(triangles|polylist|polygons)\b([^>]*)>([\s\S]*?)<\/\1>/gi;
+    let primMatch: RegExpExecArray | null;
+    while ((primMatch = primRe.exec(meshBody)) !== null) {
+      const primKind = primMatch[1]!.toLowerCase();
+      const primBody = primMatch[3] ?? "";
+
+      let posOffset = -1;
+      let posSource: { floats: number[]; stride: number } | undefined;
+      let normOffset = -1;
+      let normSource: { floats: number[]; stride: number } | undefined;
+      let maxOffset = -1;
+
+      const inputRe = /<input\b([^>]*)\/?>/gi;
+      let inMatch: RegExpExecArray | null;
+      while ((inMatch = inputRe.exec(primBody)) !== null) {
+        const inAttrs = parseXmlAttrs(inMatch[1] ?? "");
+        const semantic = (inAttrs["semantic"] ?? "").toUpperCase();
+        const refId = (inAttrs["source"] ?? "").replace(/^#/, "");
+        const offset = Number.parseInt(inAttrs["offset"] ?? "0", 10);
+        const effOffset = Number.isFinite(offset) && offset >= 0 ? offset : 0;
+        if (effOffset > maxOffset) maxOffset = effOffset;
+
+        if (semantic === "VERTEX") {
+          const vEntry = verticesMap.get(refId);
+          posOffset = effOffset;
+          if (vEntry?.positionSourceId) {
+            posSource = sources.get(vEntry.positionSourceId);
+          }
+          if (vEntry?.normalSourceId && normOffset === -1) {
+            normOffset = effOffset;
+            normSource = sources.get(vEntry.normalSourceId);
+          }
+        } else if (semantic === "POSITION" && posOffset === -1) {
+          posOffset = effOffset;
+          posSource = sources.get(refId);
+        } else if (semantic === "NORMAL") {
+          normOffset = effOffset;
+          normSource = sources.get(refId);
+        }
+      }
+
+      if (!posSource || posOffset < 0) continue;
+      const stride = Math.max(1, maxOffset + 1);
+
+      const emitPolygonFromTupleIndices = (pVals: number[], startTuple: number, vertexCount: number): void => {
+        if (vertexCount < 3) return;
+        for (let k = 1; k + 1 < vertexCount; k++) {
+          const tupleIds = [startTuple, startTuple + k, startTuple + k + 1] as const;
+          const triPos: [number, number, number][] = [];
+          const triNorm: ([number, number, number] | undefined)[] = [];
+          let valid = true;
+
+          for (const t of tupleIds) {
+            const base = t * stride;
+            const pIdx = pVals[base + posOffset];
+            const pos = pIdx !== undefined ? readVec3(posSource, pIdx) : undefined;
+            if (!pos) {
+              valid = false;
+              break;
+            }
+            triPos.push(pos);
+            const nIdx = normOffset >= 0 ? pVals[base + normOffset] : undefined;
+            triNorm.push(nIdx !== undefined ? readVec3(normSource, nIdx) : undefined);
+          }
+          if (!valid) continue;
+
+          const needsFaceNormal = !triNorm[0] || !triNorm[1] || !triNorm[2];
+          const faceNormal = needsFaceNormal
+            ? computeTriangleNormal(triPos[0]!, triPos[1]!, triPos[2]!)
+            : ([0, 0, 1] as [number, number, number]);
+
+          for (let v = 0; v < 3; v++) {
+            const outIdx = emitVertex(triPos[v]!, triNorm[v] ?? faceNormal);
+            indices.push(outIdx);
+          }
+        }
+      };
+
+      if (primKind === "polygons") {
+        const pRe = /<p\b[^>]*>([\s\S]*?)<\/p>/gi;
+        let pm: RegExpExecArray | null;
+        while ((pm = pRe.exec(primBody)) !== null) {
+          const pVals = parseIntList(pm[1] ?? "");
+          const vCount = Math.floor(pVals.length / stride);
+          emitPolygonFromTupleIndices(pVals, 0, vCount);
+        }
+      } else {
+        const pMatch = /<p\b[^>]*>([\s\S]*?)<\/p>/i.exec(primBody);
+        if (!pMatch) continue;
+        const pVals = parseIntList(pMatch[1] ?? "");
+        const totalTuples = Math.floor(pVals.length / stride);
+
+        if (primKind === "polylist") {
+          const vcMatch = /<vcount\b[^>]*>([\s\S]*?)<\/vcount>/i.exec(primBody);
+          const vcounts = vcMatch ? parseIntList(vcMatch[1] ?? "") : [];
+          if (vcounts.length > 0) {
+            let cursor = 0;
+            for (const vc of vcounts) {
+              if (cursor + vc > totalTuples) break;
+              emitPolygonFromTupleIndices(pVals, cursor, vc);
+              cursor += vc;
+            }
+          } else {
+            for (let t = 0; t + 2 < totalTuples; t += 3) {
+              emitPolygonFromTupleIndices(pVals, t, 3);
+            }
+          }
+        } else {
+          // triangles
+          for (let t = 0; t + 2 < totalTuples; t += 3) {
+            emitPolygonFromTupleIndices(pVals, t, 3);
+          }
+        }
+      }
+    }
+  }
+
+  return {
+    vertices: new Float32Array(vertices),
+    normals: new Float32Array(normals),
+    indices: new Uint32Array(indices),
   };
 }
 

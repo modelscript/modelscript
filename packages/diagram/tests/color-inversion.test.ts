@@ -262,6 +262,70 @@ describe("Dark Mode Perceptual Color Adaptation Engine", () => {
       assert.strictEqual(typeof invertSvgColors("<svg></svg>", true), "string");
       assert.strictEqual(invertSvgColors("<svg fill='#000'></svg>", false), "<svg fill='#000'></svg>");
     });
+
+    it("strips MSL package rounded-rect card border (including inset 160x160/180x180 frames) in dark mode", () => {
+      const mslPackageSvg = `
+        <svg viewBox="-100 -100 200 200" xmlns="http://www.w3.org/2000/svg">
+          <rect x="-85" y="-85" width="170" height="170" rx="25" ry="25" fill="rgb(255, 255, 255)" stroke="rgb(95, 95, 95)" stroke-width="2" />
+          <polygon fill="rgb(0, 0, 0)" points="-60,10 0,-40 60,10" />
+          <ellipse fill="rgb(200, 16, 46)" cx="30" cy="-30" rx="14" ry="14" />
+        </svg>
+      `;
+      const adapted = adaptSvgColors(mslPackageSvg, { isDark: true, targetBg: "#1e1e22", context: "icon" });
+      assert.ok(adapted.includes('fill="none"'), "Package card white background must be stripped");
+      assert.ok(adapted.includes('stroke="none"'), "Package card rounded border must be stripped");
+    });
+
+    it("strips full-canvas background and border rects on non-200 viewBox SVGs and supports named CSS colors", () => {
+      const foreignSvg = `
+        <svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg">
+          <rect x="5" y="5" width="90" height="90" rx="8" fill="white" stroke="gray" />
+          <path d="M 10 50 L 90 50" stroke="blue" stroke-width="1" />
+        </svg>
+      `;
+      const adapted = adaptSvgColors(foreignSvg, {
+        isDark: true,
+        targetBg: "#1e1e22",
+        context: "icon",
+        iconSizePx: 20,
+      });
+      assert.ok(adapted.includes('<rect x="5" y="5" width="90" height="90" rx="8" fill="none" stroke="none"'));
+      assert.ok(!adapted.includes('stroke="blue"'), "Named CSS color 'blue' must be adapted");
+    });
+
+    it("brightens electrical blue and boosts sub-pixel thin strokes in icon context", () => {
+      const resistorSvg = `
+        <svg viewBox="-100 -100 200 200" xmlns="http://www.w3.org/2000/svg">
+          <rect x="-70" y="-30" width="140" height="60" fill="rgb(255, 255, 255)" stroke="rgb(0, 0, 255)" stroke-width="2" />
+          <line x1="-100" y1="0" x2="-70" y2="0" stroke="rgb(0, 0, 255)" />
+        </svg>
+      `;
+      const canvasBlue = adaptColorForDarkMode(
+        "rgb(0, 0, 255)",
+        { isDark: true, targetBg: "#1e1e22", context: "canvas" },
+        "stroke",
+      );
+      const iconBlue = adaptColorForDarkMode(
+        "rgb(0, 0, 255)",
+        { isDark: true, targetBg: "#1e1e22", context: "icon" },
+        "stroke",
+      );
+      const cg = parseInt(canvasBlue.match(/rgb\(\d+,\s*(\d+)/)?.[1] ?? "0", 10);
+      const ig = parseInt(iconBlue.match(/rgb\(\d+,\s*(\d+)/)?.[1] ?? "0", 10);
+      assert.ok(ig > cg, `Icon context blue should be brighter than canvas blue (icon g=${ig}, canvas g=${cg})`);
+
+      const adaptedIcon = adaptSvgColors(resistorSvg, {
+        isDark: true,
+        targetBg: "#1e1e22",
+        context: "icon",
+        iconSizePx: 20,
+      });
+      const swMatches = Array.from(adaptedIcon.matchAll(/stroke-width="([\d.]+)"/g)).map((m) => parseFloat(m[1]!));
+      assert.ok(swMatches.length >= 2, "Both explicit and implicit strokes should receive icon stroke-width floor");
+      for (const sw of swMatches) {
+        assert.ok(sw >= 8, `Expected boosted stroke-width >= 8 in 200x200 viewBox for 20px icon, got ${sw}`);
+      }
+    });
   });
 
   describe("X6 Markup Tree Adaptation for Dark Mode Canvas (adaptX6Markup)", () => {

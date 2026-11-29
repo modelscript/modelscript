@@ -506,10 +506,34 @@ export async function validateStepDocumentImpl(
       );
     }
 
-    const { validateStepReferencesAndSchema } = await import("@modelscript/step");
+    const { lintStepContent, validateStepReferencesAndSchema } = await import("@modelscript/step");
     stepDiagnostics.push(
       ...(validateStepReferencesAndSchema(text, (off) => textDocument.positionAt(off)) as Diagnostic[]),
     );
+    // Also run the pre-flight B-Rep & framing linter (T1001–T1014), skipping T1007
+    // which is already reported with exact reference spans by validateStepReferencesAndSchema.
+    for (const d of lintStepContent(text)) {
+      if (d.code === "T1007") continue;
+      const startLine = Math.max(0, d.line - 1);
+      const startChar = Math.max(0, d.column - 1);
+      const endLine = Math.max(startLine, (d.endLine ?? d.line) - 1);
+      const endChar = Math.max(startChar + 1, (d.endColumn ?? d.column + 1) - 1);
+      stepDiagnostics.push({
+        severity:
+          d.severity === "error"
+            ? DiagnosticSeverity.Error
+            : d.severity === "warning"
+              ? DiagnosticSeverity.Warning
+              : DiagnosticSeverity.Information,
+        code: d.code,
+        range: {
+          start: { line: startLine, character: startChar },
+          end: { line: endLine, character: endChar },
+        },
+        message: d.message,
+        source: "step",
+      });
+    }
 
     const contentChanged = ctx.lastIndexedText.get(textDocument.uri) !== text;
     ctx.lastIndexedText.set(textDocument.uri, text);

@@ -13,8 +13,9 @@ import {
 } from "@modelscript/design-tokens/panel";
 import React, { useMemo, useState } from "react";
 import { extractStepAssembly } from "../assembly-extractor.js";
+import { extractStepPmiEntries, type StepPmiEntry } from "../diagram.js";
 
-type StepTabId = "assembly" | "parts" | "relations";
+type StepTabId = "assembly" | "parts" | "relations" | "pmi";
 
 export const StepPanel: React.FC<LanguagePanelProps> = ({
   code,
@@ -28,11 +29,11 @@ export const StepPanel: React.FC<LanguagePanelProps> = ({
   const [activeTab, setActiveTab] = useState<StepTabId>("assembly");
 
   const computed = useMemo(() => {
-    if (!code.trim()) return { assembly: null, error: undefined as string | undefined };
+    if (!code.trim()) return { assembly: null, pmi: [] as StepPmiEntry[], error: undefined as string | undefined };
     try {
-      return { assembly: extractStepAssembly(code), error: undefined };
+      return { assembly: extractStepAssembly(code), pmi: extractStepPmiEntries(code), error: undefined };
     } catch (err) {
-      return { assembly: null, error: err instanceof Error ? err.message : String(err) };
+      return { assembly: null, pmi: [] as StepPmiEntry[], error: err instanceof Error ? err.message : String(err) };
     }
   }, [code]);
 
@@ -40,6 +41,7 @@ export const StepPanel: React.FC<LanguagePanelProps> = ({
 
   const parts = useMemo(() => Array.from(computed.assembly?.parts?.values() ?? []), [computed.assembly]);
   const relations = computed.assembly?.edges ?? [];
+  const pmiEntries = computed.pmi;
 
   type PartRow = (typeof parts)[number];
   const partColumns = useMemo<PanelDataGridColumn<PartRow>[]>(
@@ -63,13 +65,56 @@ export const StepPanel: React.FC<LanguagePanelProps> = ({
     [],
   );
 
+  const pmiColumns = useMemo<PanelDataGridColumn<StepPmiEntry>[]>(
+    () => [
+      {
+        key: "id",
+        label: "Entity ID",
+        mono: true,
+        sortValue: (row) => Number.parseInt(row.id.replace("#", ""), 10) || 0,
+        render: (row) => <span style={{ color: "var(--ms-brand)" }}>{row.id}</span>,
+      },
+      {
+        key: "type",
+        label: "Type",
+        mono: true,
+        sortValue: (row) => row.type,
+        render: (row) => <span>{row.type}</span>,
+      },
+      {
+        key: "name",
+        label: "Name",
+        sortValue: (row) => row.name,
+        render: (row) => <strong>{row.name}</strong>,
+      },
+      {
+        key: "datumsAndValues",
+        label: "Datums / Value",
+        mono: true,
+        sortValue: (row) => `${row.value ?? ""} ${row.referencedDatums.join(" ")}`,
+        render: (row) => {
+          const partsText: string[] = [];
+          if (row.value) partsText.push(row.value);
+          if (row.referencedDatums.length > 0 && row.category === "tolerance") {
+            partsText.push(`[${row.referencedDatums.join(" | ")}]`);
+          } else if (row.referencedIds.length > 0 && partsText.length === 0) {
+            partsText.push(row.referencedIds.join(", "));
+          }
+          return <span style={{ color: "var(--ms-text-2)" }}>{partsText.join(" · ") || "—"}</span>;
+        },
+      },
+    ],
+    [],
+  );
+
   const kpis = useMemo<PanelKpiItem[]>(
     () => [
       { label: "Parts", value: parts.length, tone: "info" },
       { label: "Assembly Links", value: relations.length },
       { label: "Joints", value: computed.assembly?.joints?.length ?? 0 },
+      { label: "PMI / GD&T", value: pmiEntries.length, tone: pmiEntries.length > 0 ? "success" : undefined },
     ],
-    [parts.length, relations.length, computed.assembly],
+    [parts.length, relations.length, computed.assembly, pmiEntries.length],
   );
 
   return (
@@ -97,12 +142,12 @@ export const StepPanel: React.FC<LanguagePanelProps> = ({
         onSelect={setActiveTab}
         tabs={[
           { id: "assembly", label: "Assembly BOM", count: parts.length },
-          { id: "parts", label: "Part Entities", count: parts.length },
           { id: "relations", label: "NAUO Relations", count: relations.length },
+          { id: "pmi", label: "PMI / GD&T", count: pmiEntries.length },
         ]}
       />
 
-      {(activeTab === "assembly" || activeTab === "parts") && (
+      {activeTab === "assembly" && (
         <PanelDataGrid
           rows={parts}
           columns={partColumns}
@@ -138,6 +183,16 @@ export const StepPanel: React.FC<LanguagePanelProps> = ({
             </div>
           ))}
         </div>
+      )}
+
+      {activeTab === "pmi" && (
+        <PanelDataGrid
+          rows={pmiEntries}
+          columns={pmiColumns}
+          rowKey={(row, idx) => `${row.id}-${idx}`}
+          searchPlaceholder="Filter DATUM_FEATURE / GD&T tolerances…"
+          emptyMessage={computed.error ?? "No AP242 DATUM_FEATURE or geometric tolerance entities found."}
+        />
       )}
     </PanelShell>
   );

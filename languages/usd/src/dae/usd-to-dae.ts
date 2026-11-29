@@ -29,21 +29,31 @@ export function lowerUsdToDae(stage: UsdStage, builder?: DAEBuilder, options?: U
   const upAxis = stage.metadata.upAxis === "Y" ? "y" : "z";
 
   // 1. Identify Rigid Bodies
-  const rigidBodies = new Map<string, { prim: UsdPrim; mass: number; inertia: number }>();
+  const extractBodyProps = (
+    prim: UsdPrim,
+  ): { prim: UsdPrim; mass: number; diagonalInertia: [number, number, number] } => {
+    const massAttr = prim.attributes.get("physics:mass");
+    const mass = typeof massAttr?.value === "number" && massAttr.value > 0 ? massAttr.value : 1.0;
+
+    const defaultInertia = Math.max(1e-4, mass * 0.1);
+    const inertiaAttr = prim.attributes.get("physics:diagonalInertia");
+    let diagonalInertia: [number, number, number] = [defaultInertia, defaultInertia, defaultInertia];
+    if (inertiaAttr && Array.isArray(inertiaAttr.value)) {
+      const ix = typeof inertiaAttr.value[0] === "number" ? Math.max(1e-4, inertiaAttr.value[0]) : defaultInertia;
+      const iy = typeof inertiaAttr.value[1] === "number" ? Math.max(1e-4, inertiaAttr.value[1]) : defaultInertia;
+      const iz = typeof inertiaAttr.value[2] === "number" ? Math.max(1e-4, inertiaAttr.value[2]) : defaultInertia;
+      diagonalInertia = [ix, iy, iz];
+    }
+
+    return { prim, mass, diagonalInertia };
+  };
+
+  const rigidBodies = new Map<string, { prim: UsdPrim; mass: number; diagonalInertia: [number, number, number] }>();
 
   for (const [path, prim] of stage.prims.entries()) {
     const hasRigidBody = prim.apiSchemas.includes("PhysicsRigidBodyAPI");
     if (hasRigidBody || prim.typeName === "PhysicsRigidBody") {
-      const massAttr = prim.attributes.get("physics:mass");
-      const mass = typeof massAttr?.value === "number" && massAttr.value > 0 ? massAttr.value : 1.0;
-
-      const inertiaAttr = prim.attributes.get("physics:diagonalInertia");
-      let inertia = mass * 0.1;
-      if (inertiaAttr && Array.isArray(inertiaAttr.value) && typeof inertiaAttr.value[2] === "number") {
-        inertia = Math.max(1e-4, inertiaAttr.value[2]);
-      }
-
-      rigidBodies.set(path, { prim, mass, inertia });
+      rigidBodies.set(path, extractBodyProps(prim));
     }
   }
 
@@ -93,11 +103,11 @@ export function lowerUsdToDae(stage: UsdStage, builder?: DAEBuilder, options?: U
       // Register referenced bodies if not explicitly tagged with API schema
       if (body0 && !rigidBodies.has(body0)) {
         const p = stage.prims.get(body0);
-        if (p) rigidBodies.set(body0, { prim: p, mass: 1.0, inertia: 0.1 });
+        if (p) rigidBodies.set(body0, extractBodyProps(p));
       }
       if (body1 && !rigidBodies.has(body1)) {
         const p = stage.prims.get(body1);
-        if (p) rigidBodies.set(body1, { prim: p, mass: 1.0, inertia: 0.1 });
+        if (p) rigidBodies.set(body1, extractBodyProps(p));
       }
     }
   }
@@ -108,7 +118,13 @@ export function lowerUsdToDae(stage: UsdStage, builder?: DAEBuilder, options?: U
     const jName = j.prim.name;
 
     // Joint coordinate q
-    dae.addVariable(`${jName}.q`, VarType.Real, Variability.Continuous, Causality.Local, 0.0);
+    const qVarIdx = dae.addVariable(`${jName}.q`, VarType.Real, Variability.Continuous, Causality.Local, 0.0);
+    if (typeof j.lowerLimit === "number" && Number.isFinite(j.lowerLimit)) {
+      dae.setVarAttr(qVarIdx, "min", dae.addRealLiteral(j.lowerLimit));
+    }
+    if (typeof j.upperLimit === "number" && Number.isFinite(j.upperLimit)) {
+      dae.setVarAttr(qVarIdx, "max", dae.addRealLiteral(j.upperLimit));
+    }
     // Joint velocity qd
     dae.addVariable(`${jName}.qd`, VarType.Real, Variability.Continuous, Causality.Local, 0.0);
     // Joint actuator torque / effort tau
@@ -119,7 +135,8 @@ export function lowerUsdToDae(stage: UsdStage, builder?: DAEBuilder, options?: U
 
     // Dynamic equation: M * der(qd) + D * qd = tau
     const childBody = rigidBodies.get(j.body1);
-    const effMass = childBody ? (j.type === "revolute" ? childBody.inertia : childBody.mass) : 1.0;
+    const axisIdx = j.axis === "X" ? 0 : j.axis === "Y" ? 1 : 2;
+    const effMass = childBody ? (j.type === "revolute" ? childBody.diagonalInertia[axisIdx] : childBody.mass) : 1.0;
 
     const accTerm = dae.addBinaryExpr(
       BinOp.Mul,

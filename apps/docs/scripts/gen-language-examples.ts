@@ -33,6 +33,12 @@ const require = createRequire(import.meta.url);
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const outputPath = path.resolve(__dirname, "../docs/.vitepress/theme/data/language-examples.generated.json");
 
+export interface CompanionFileSpec {
+  filename: string;
+  langSlug: string;
+  code: string;
+}
+
 export interface LanguageExampleSpec {
   slug: string;
   filename: string;
@@ -40,6 +46,7 @@ export interface LanguageExampleSpec {
   description: string;
   viewLabel: string;
   code: string;
+  companionFiles?: CompanionFileSpec[];
 }
 
 export interface GeneratedLanguageExample extends LanguageExampleSpec {
@@ -333,175 +340,345 @@ end ServoDriveThread;`,
   },
 
   modelica: {
-    filename: "RCLowPassCircuit.mo",
-    title: "First-Order RC Low-Pass Electrical Circuit",
+    filename: "ElectroThermalServoDrive.mo",
+    title: "Closed-Loop Electro-Thermal-Mechanical Servo Drive (MSL 4.1)",
     description:
-      "Self-contained Modelica acausal electrical schematic connecting a voltage source, resistor, capacitor, and ground reference.",
-    viewLabel: "Acausal Electrical Schematic",
-    code: `model RCLowPassCircuit "First-order RC low-pass electrical filter"
-  connector Pin "Electrical pin connector"
-    Real v "Potential [V]";
-    flow Real i "Current [A]";
-    annotation(Icon(graphics={
-      Rectangle(extent={{-100,-100},{100,100}}, lineColor={0,0,255}, fillColor={0,0,255}, fillPattern=FillPattern.Solid)
-    }));
-  end Pin;
+      "Multi-domain Modelica Standard Library (MSL) servo drive coupling a PID position loop, DC armature circuit with thermal heat port, compliant rotational gearbox, and animated 3D CAD geometry.",
+    viewLabel: "MSL Multi-Domain Acausal Schematic & 3D Drive",
+    code: `model ElectroThermalServoDrive "Closed-loop electro-thermal-mechanical servo actuator using Modelica Standard Library"
+  import SI = Modelica.Units.SI;
 
-  partial model TwoPin "Two-pin electrical element"
-    Pin p "Positive pin"
-      annotation(Placement(transformation(extent={{-110,-10},{-90,10}})));
-    Pin n "Negative pin"
-      annotation(Placement(transformation(extent={{90,-10},{110,10}})));
-    Real v "Voltage drop [V]";
-    Real i "Branch current [A]";
-  equation
-    v = p.v - n.v;
-    0 = p.i + n.i;
-    i = p.i;
-  end TwoPin;
+  parameter SI.Resistance R_arm = 1.25 "Armature winding resistance [Ohm]";
+  parameter SI.Inductance L_arm = 0.012 "Armature winding inductance [H]";
+  parameter Real k_emf = 0.82 "Motor torque/EMF constant [N.m/A]";
+  parameter SI.Inertia J_rotor = 0.004 "Motor rotor inertia [kg.m2]";
+  parameter SI.Inertia J_load = 0.045 "Driven payload inertia [kg.m2]";
+  parameter SI.RotationalSpringConstant c_shaft = 180.0 "Compliant coupling stiffness [N.m/rad]";
+  parameter SI.RotationalDampingConstant d_shaft = 0.35 "Coupling viscous damping [N.m.s/rad]";
+  parameter SI.Temperature T_amb = 298.15 "Ambient temperature [K]";
 
-  model Resistor "Linear electrical resistor"
-    extends TwoPin;
-    parameter Real R = 1000.0 "Resistance [Ohm]";
-  equation
-    v = R * i;
-    annotation(Icon(graphics={
-      Line(points={{-100,0},{-60,0}}, color={0,0,255}),
-      Line(points={{60,0},{100,0}}, color={0,0,255}),
-      Rectangle(extent={{-60,-28},{60,28}}, lineColor={0,0,255}, fillColor={255,255,255}, fillPattern=FillPattern.Solid),
-      Text(extent={{-100,40},{100,90}}, textString="%name", lineColor={0,0,255})
-    }));
-  end Resistor;
+  Modelica.Blocks.Sources.Trapezoid refAngle(
+    amplitude = 1.5708,
+    rising = 0.15,
+    width = 0.8,
+    falling = 0.15,
+    period = 2.0,
+    startTime = 0.1) "Target shaft angle profile [rad]"
+    annotation(Placement(transformation(extent={{-110,40},{-90,60}})));
 
-  model Capacitor "Linear electrical capacitor"
-    extends TwoPin;
-    parameter Real C = 1e-6 "Capacitance [F]";
-  equation
-    C * der(v) = i;
-    annotation(Icon(graphics={
-      Line(points={{-100,0},{-16,0}}, color={0,0,255}),
-      Line(points={{16,0},{100,0}}, color={0,0,255}),
-      Line(points={{-16,48},{-16,-48}}, color={0,0,255}),
-      Line(points={{16,48},{16,-48}}, color={0,0,255}),
-      Text(extent={{-100,54},{100,104}}, textString="%name", lineColor={0,0,255})
-    }));
-  end Capacitor;
+  Modelica.Blocks.Continuous.LimPID pid(
+    controllerType = Modelica.Blocks.Types.SimpleController.PID,
+    k = 32.0,
+    Ti = 0.25,
+    Td = 0.04,
+    yMax = 48.0,
+    yMin = -48.0) "Bounded PID position controller"
+    annotation(Placement(transformation(extent={{-70,40},{-50,60}})));
 
-  model StepSource "Constant DC voltage source"
-    Pin p "Positive pin"
-      annotation(Placement(transformation(extent={{-10,90},{10,110}})));
-    Pin n "Negative pin"
-      annotation(Placement(transformation(extent={{-10,-110},{10,-90}})));
-    parameter Real V0 = 5.0 "Step voltage [V]";
-  equation
-    p.v - n.v = V0;
-    p.i + n.i = 0;
-    annotation(Icon(graphics={
-      Line(points={{0,100},{0,50}}, color={0,0,255}),
-      Line(points={{0,-50},{0,-100}}, color={0,0,255}),
-      Ellipse(extent={{-50,-50},{50,50}}, lineColor={0,0,255}, fillColor={255,255,255}, fillPattern=FillPattern.Solid),
-      Line(points={{-26,-12},{0,-12},{0,16},{26,16}}, color={0,0,255}),
-      Text(extent={{-130,-20},{-58,20}}, textString="%name", lineColor={0,0,255})
-    }));
-  end StepSource;
+  Modelica.Electrical.Analog.Sources.SignalVoltage vDrive "Controlled DC bus drive"
+    annotation(Placement(transformation(extent={{-35,10},{-15,30}})));
 
-  model Ground "Electrical ground reference"
-    Pin p "Ground pin"
-      annotation(Placement(transformation(extent={{-10,90},{10,110}})));
-  equation
-    p.v = 0;
-    annotation(Icon(graphics={
-      Line(points={{0,100},{0,20}}, color={0,0,255}),
-      Line(points={{-60,20},{60,20}}, color={0,0,255}),
-      Line(points={{-40,-8},{40,-8}}, color={0,0,255}),
-      Line(points={{-20,-36},{20,-36}}, color={0,0,255}),
-      Text(extent={{-100,-96},{100,-50}}, textString="%name", lineColor={0,0,255})
-    }));
-  end Ground;
+  Modelica.Electrical.Analog.Basic.Resistor rArm(
+    R = R_arm,
+    useHeatPort = true,
+    T_ref = 293.15,
+    alpha = 0.00393) "Copper armature winding resistance"
+    annotation(Placement(transformation(extent={{-5,30},{15,50}})));
 
-  StepSource V1(V0 = 5.0) "Input voltage source"
-    annotation(Placement(transformation(extent={{-80,-20},{-40,20}})));
-  Resistor R1(R = 1000.0) "Series resistor"
-    annotation(Placement(transformation(extent={{-20,20},{20,60}})));
-  Capacitor C1(C = 1e-6) "Shunt capacitor"
-    annotation(Placement(transformation(origin={60,0}, extent={{-20,-20},{20,20}}, rotation=-90)));
-  Ground Gnd "Ground potential"
-    annotation(Placement(transformation(extent={{-20,-80},{20,-40}})));
+  Modelica.Electrical.Analog.Basic.Inductor lArm(L = L_arm) "Armature inductance"
+    annotation(Placement(transformation(extent={{25,30},{45,50}})));
+
+  Modelica.Electrical.Analog.Basic.EMF motorEmf(k = k_emf) "Electromechanical air-gap coupling"
+    annotation(Placement(transformation(extent={{55,10},{75,30}})),
+               CAD(shape="cylinder", dimensions={0.14,0.14,0.22}, position={-0.16,0.0,0.0}, color={0.18,0.45,0.78}));
+
+  Modelica.Electrical.Analog.Basic.Ground gnd "Electrical ground reference"
+    annotation(Placement(transformation(extent={{-35,-25},{-15,-5}})));
+
+  Modelica.Mechanics.Rotational.Components.Inertia rotorInertia(
+    J = J_rotor,
+    phi(start = 0.0),
+    w(start = 0.0)) "Motor rotor inertia"
+    annotation(Placement(transformation(extent={{85,10},{105,30}})),
+               CAD(shape="cylinder", dimensions={0.05,0.05,0.14}, position={0.0,0.0,0.0}, color={0.78,0.82,0.88}));
+
+  Modelica.Mechanics.Rotational.Components.SpringDamper shaftCoupling(
+    c = c_shaft,
+    d = d_shaft) "Compliant torque shaft coupling"
+    annotation(Placement(transformation(extent={{115,10},{135,30}})),
+               CAD(shape="cylinder", dimensions={0.03,0.03,0.12}, position={0.13,0.0,0.0}, color={0.85,0.52,0.16}));
+
+  Modelica.Mechanics.Rotational.Components.Inertia loadInertia(
+    J = J_load,
+    phi(start = 0.0),
+    w(start = 0.0)) "Driven flywheel payload"
+    annotation(Placement(transformation(extent={{145,10},{165,30}})),
+               CAD(shape="cylinder", dimensions={0.16,0.16,0.08}, position={0.24,0.0,0.0}, color={0.22,0.68,0.52}));
+
+  Modelica.Mechanics.Rotational.Sensors.AngleSensor angleSensor "Output shaft encoder"
+    annotation(Placement(transformation(extent={{145,45},{165,65}})));
+
+  Modelica.Thermal.HeatTransfer.Components.HeatCapacitor statorThermal(
+    C = 45.0,
+    T(start = T_amb)) "Stator copper thermal mass"
+    annotation(Placement(transformation(extent={{-5,-20},{15,0}})));
+
+  Modelica.Thermal.HeatTransfer.Components.ThermalConductor housingConv(G = 1.8) "Housing convective cooling"
+    annotation(Placement(transformation(extent={{25,-20},{45,0}})));
+
+  Modelica.Thermal.HeatTransfer.Sources.FixedTemperature ambient(T = T_amb) "Ambient air sink"
+    annotation(Placement(transformation(extent={{55,-20},{75,0}})));
+
 equation
-  connect(V1.p, R1.p);
-  connect(R1.n, C1.p);
-  connect(C1.n, Gnd.p);
-  connect(V1.n, Gnd.p);
-end RCLowPassCircuit;`,
+  connect(refAngle.y, pid.u_s);
+  connect(angleSensor.phi, pid.u_m);
+  connect(pid.y, vDrive.v);
+  connect(vDrive.p, rArm.p);
+  connect(rArm.n, lArm.p);
+  connect(lArm.n, motorEmf.p);
+  connect(motorEmf.n, vDrive.n);
+  connect(vDrive.n, gnd.p);
+  connect(rArm.heatPort, statorThermal.port);
+  connect(statorThermal.port, housingConv.port_a);
+  connect(housingConv.port_b, ambient.port);
+  connect(motorEmf.flange, rotorInertia.flange_a);
+  connect(rotorInertia.flange_b, shaftCoupling.flange_a);
+  connect(shaftCoupling.flange_b, loadInertia.flange_a);
+  connect(loadInertia.flange_b, angleSensor.flange);
+
+  annotation(
+    experiment(StartTime = 0.0, StopTime = 2.0, Interval = 0.005),
+    uses(Modelica(version = "4.1.0")));
+end ElectroThermalServoDrive;`,
   },
 
   ampl: {
-    filename: "TransportationNetwork.mod",
-    title: "Hitchcock-Koopmans Multi-Commodity Transportation",
+    filename: "SecurityConstrainedOPF.mod",
+    title: "Security-Constrained Multi-Period Optimal Power Dispatch & BESS",
     description:
-      "Linear programming model with multi-dimensional sets, demand satisfaction equations, and capacity constraints.",
-    viewLabel: "Optimization Model & Network Flow",
-    code: `set ORIG;
-set DEST;
+      "Multi-period economic dispatch and battery energy storage optimization using @modelscript/ampl-std-lib functions, generator ramp limits, and transmission corridor constraints.",
+    viewLabel: "Optimization Model, Feasible Polytope & Pareto Front",
+    code: `# Security-Constrained Multi-Period Economic Dispatch & Battery Storage (AMPL)
+set GEN := {"G_NUC", "G_CCGT", "G_PEAK"};
+set PERIODS := 1..6;
 
-param supply {ORIG} >= 0;
-param demand {DEST} >= 0;
-param cost {ORIG, DEST} >= 0;
+param p_min {GEN} >= 0 default 10;
+param p_max {GEN} >= 0 default 120;
+param ramp_lim {GEN} >= 0 default 45;
+param fuel_cost {GEN} >= 0 default 35;
+param co2_rate {GEN} >= 0 default 0.35;
+param demand {PERIODS} >= 0 default 140;
+param wind_avail {PERIODS} >= 0 default 25;
 
-var Trans {ORIG, DEST} >= 0;
+param bess_pmax := 40.0;
+param bess_emax := 120.0;
+param bess_eta := 0.92;
+param bess_e0 := 60.0;
+param carbon_price := 45.0;
+param line_limit := 185.0;
 
-minimize Total_Cost:
-  sum {i in ORIG, j in DEST} cost[i, j] * Trans[i, j];
+var p_gen {g in GEN, t in PERIODS} >= p_min[g], <= p_max[g];
+var p_chg {t in PERIODS} >= 0, <= bess_pmax;
+var p_dis {t in PERIODS} >= 0, <= bess_pmax;
+var soc {t in PERIODS} >= 12.0, <= bess_emax;
+var p_curt {t in PERIODS} >= 0, <= wind_avail[t];
 
-subject to Supply_Limit {i in ORIG}:
-  sum {j in DEST} Trans[i, j] <= supply[i];
+minimize Total_Operating_Cost:
+  sum {g in GEN, t in PERIODS} (fuel_cost[g] + carbon_price * co2_rate[g]) * p_gen[g, t]
+  + sum {t in PERIODS} (4.5 * p_dis[t] + 18.0 * p_curt[t]);
 
-subject to Demand_Satisfaction {j in DEST}:
-  sum {i in ORIG} Trans[i, j] = demand[j];`,
+subject to Power_Balance {t in PERIODS}:
+  sum {g in GEN} p_gen[g, t] + (wind_avail[t] - p_curt[t]) + p_dis[t] - p_chg[t] = demand[t];
+
+subject to Ramp_Up {g in GEN, t in PERIODS: t > 1}:
+  p_gen[g, t] - p_gen[g, t - 1] <= ramp_lim[g];
+
+subject to Ramp_Down {g in GEN, t in PERIODS: t > 1}:
+  p_gen[g, t - 1] - p_gen[g, t] <= ramp_lim[g];
+
+subject to Battery_SOC_Init:
+  soc[1] = bess_e0 + bess_eta * p_chg[1] - p_dis[1] / bess_eta;
+
+subject to Battery_SOC_Dyn {t in PERIODS: t > 1}:
+  soc[t] = soc[t - 1] + bess_eta * p_chg[t] - p_dis[t] / bess_eta;
+
+subject to Corridor_Thermal_Limit {t in PERIODS}:
+  sum {g in GEN} p_gen[g, t] <= line_limit;
+
+subject to Reserve_Margin {t in PERIODS}:
+  sum {g in GEN} (p_max[g] - p_gen[g, t]) + (bess_pmax - p_dis[t]) >= 0.12 * demand[t];`,
+    companionFiles: [
+      {
+        filename: "SecurityConstrainedOPF.dat",
+        langSlug: "ampl",
+        code: `# Generator & Load Profile Data for SecurityConstrainedOPF.mod
+param:   p_min  p_max  ramp_lim  fuel_cost  co2_rate :=
+  G_NUC    40     95      15        14.0      0.01
+  G_CCGT   20    110      55        38.5      0.38
+  G_PEAK    0     70      70        74.0      0.62 ;
+
+param:  demand  wind_avail :=
+  1      125       32
+  2      148       28
+  3      176       18
+  4      192       14
+  5      184       22
+  6      152       30 ;`,
+      },
+    ],
   },
 
   sysml2: {
     filename: "ElectricPowertrain.sysml",
-    title: "EV High-Voltage Powertrain Architecture & Requirements",
+    title: "800V EV Powertrain, Thermal Safety Contracts & 3D Packaging (SysML v2 Stdlib)",
     description:
-      "SysML v2 package defining battery, SiC traction inverter, and e-axle motor blocks with typed power ports and safety requirements.",
-    viewLabel: "SysML v2 Architecture Diagram (BDD)",
+      "SysML v2 package importing OMG ScalarValues, ISQ, and SI standard libraries with conjugated power/coolant ports, HV contactor state machine, SMT-verified thermal requirements, and 3D spatial part geometry.",
+    viewLabel: "SysML v2 Architecture (BDD/IBD/STM/Req) & 3D Spatial Layout",
     code: `package ElectricPowertrain {
+  private import ScalarValues::*;
+  private import ISQ::*;
+  private import SI::*;
+
   port def DcBusPort {
     attribute voltage : Real;
     attribute current : Real;
+    attribute powerKw : Real;
+  }
+
+  port def CoolantPort {
+    attribute flowRateLpm : Real;
+    attribute supplyTempK : Real;
+  }
+
+  port def CanCmdPort {
+    attribute torqueRequestNm : Real;
+    attribute contactorEnable : Boolean;
+  }
+
+  calc def ThermalMarginCalc {
+    in cellTempK : Real;
+    in maxLimitK : Real;
+    return marginK : Real = maxLimitK - cellTempK;
+  }
+
+  state def HvContactorMode {
+    entry; then Off;
+    state Off;
+    state Precharge;
+    state Drive;
+    state Derated;
+    state FaultLatch;
+
+    transition off_to_precharge
+      first Off
+      then Precharge;
+    transition precharge_to_drive
+      first Precharge
+      then Drive;
+    transition drive_to_derated
+      first Drive
+      then Derated;
+    transition derated_to_drive
+      first Derated
+      then Drive;
+    transition drive_to_off
+      first Drive
+      then Off;
+    transition derated_to_fault
+      first Derated
+      then FaultLatch;
+    transition fault_to_off
+      first FaultLatch
+      then Off;
   }
 
   part def BatteryPack {
-    attribute capacityKwh : Real = 82.0;
+    attribute capacityKwh : Real = 88.5;
     attribute nominalVoltage : Real = 800.0;
+    attribute peakCellTempK : Real = 324.5;
+    attribute mass : Real = 465.0;
+    attribute length : Real = 1.95;
+    attribute width : Real = 1.42;
+    attribute height : Real = 0.16;
+    attribute x : Real = 0.0;
+    attribute y : Real = 0.0;
+    attribute z : Real = 0.22;
     port dcOut : DcBusPort;
+    port coolantIn : ~CoolantPort;
   }
 
   part def TractionInverter {
-    attribute efficiency : Real = 0.985;
+    attribute efficiency : Real = 0.986;
+    attribute maxJunctionTempK : Real = 398.0;
+    attribute mass : Real = 14.5;
+    attribute length : Real = 0.36;
+    attribute width : Real = 0.28;
+    attribute height : Real = 0.12;
+    attribute x : Real = 1.18;
+    attribute y : Real = 0.0;
+    attribute z : Real = 0.34;
     port dcIn : ~DcBusPort;
     port acOut : DcBusPort;
+    port coolantIn : ~CoolantPort;
+    port canIn : ~CanCmdPort;
   }
 
   part def EAxleMotor {
-    attribute peakTorqueNm : Real = 420.0;
+    attribute peakTorqueNm : Real = 480.0;
     attribute maxRpm : Real = 18000.0;
+    attribute mass : Real = 68.0;
+    attribute radius : Real = 0.16;
+    attribute length : Real = 0.42;
+    attribute x : Real = 1.62;
+    attribute y : Real = 0.0;
+    attribute z : Real = 0.30;
     port acIn : ~DcBusPort;
+    port coolantIn : ~CoolantPort;
+  }
+
+  part def ThermalManagementUnit {
+    attribute coolantCapacityKw : Real = 18.0;
+    attribute mass : Real = 19.0;
+    attribute length : Real = 0.48;
+    attribute width : Real = 0.34;
+    attribute height : Real = 0.24;
+    attribute x : Real = -1.28;
+    attribute y : Real = 0.0;
+    attribute z : Real = 0.32;
+    port coolantOut : CoolantPort;
+    port canOut : CanCmdPort;
   }
 
   part def ElectricVehicle {
     part pack : BatteryPack;
     part inverter : TractionInverter;
     part motor : EAxleMotor;
+    part thermalUnit : ThermalManagementUnit;
+
     connection dcBus connect pack.dcOut to inverter.dcIn;
     connection phaseBus connect inverter.acOut to motor.acIn;
+    connection packCooling connect thermalUnit.coolantOut to pack.coolantIn;
+    connection invCooling connect thermalUnit.coolantOut to inverter.coolantIn;
+    connection cmdLink connect thermalUnit.canOut to inverter.canIn;
+
+    attribute maxAllowedCellTempK : Real = 333.15;
+    attribute thermalMarginK : Real = maxAllowedCellTempK - pack.peakCellTempK;
   }
 
   requirement def ThermalSafetyReq {
-    doc /* Pack cell temperature shall remain below 333.15 K under peak load. */
+    doc /* ISO 26262 ASIL-D: Battery cell temperature shall stay <= 333.15 K under continuous peak load. */
+    subject ev : ElectricVehicle;
+    require constraint { ev.pack.peakCellTempK <= 333.15 }
   }
+
+  requirement def EnergyCapacityReq {
+    doc /* Vehicle HV battery pack shall deliver at least 75.0 kWh usable energy capacity. */
+    subject ev : ElectricVehicle;
+    require constraint { ev.pack.capacityKwh >= 75.0 }
+  }
+
   satisfy ThermalSafetyReq by ElectricVehicle;
+  satisfy EnergyCapacityReq by ElectricVehicle;
 }`,
   },
 
@@ -559,137 +736,367 @@ subject to Demand_Satisfaction {j in DEST}:
       "Connects a Controller FMU, Actuator Hydraulics FMU, and Vehicle Dynamics Plant FMU across typed causal Real connectors.",
     viewLabel: "SSP System Structure & FMU Connection Diagram",
     code: `<?xml version="1.0" encoding="UTF-8"?>
-<ssd:SystemStructureDescription xmlns:ssd="http://ssp-standard.org/SSP1/SystemStructureDescription" name="ActiveSuspensionCoSim" version="1.0">
+<ssd:SystemStructureDescription xmlns:ssd="http://ssp-standard.org/SSP1/SystemStructureDescription" xmlns:ssc="http://ssp-standard.org/SSP1/SystemStructureCommon" name="ActiveSuspensionCoSim" version="1.0">
   <ssd:System name="ActiveSuspensionRoot">
+    <ssd:Connectors>
+      <ssd:Connector name="z_road" kind="input"><ssc:Real unit="m" /></ssd:Connector>
+      <ssd:Connector name="z_body" kind="output"><ssc:Real unit="m" /></ssd:Connector>
+    </ssd:Connectors>
     <ssd:Elements>
-      <ssd:Component name="SkyhookController" source="resources/SkyhookController.fmu">
+      <ssd:Component name="SkyhookController" type="application/x-fmu-sharedlibrary">
         <ssd:Connectors>
-          <ssd:Connector name="z_err" kind="input" />
-          <ssd:Connector name="u_valve" kind="output" />
+          <ssd:Connector name="z_err" kind="input"><ssc:Real unit="m" /></ssd:Connector>
+          <ssd:Connector name="u_valve" kind="output"><ssc:Real unit="A" /></ssd:Connector>
         </ssd:Connectors>
       </ssd:Component>
-      <ssd:Component name="HydraulicActuator" source="resources/HydraulicActuator.fmu">
+      <ssd:Component name="HydraulicActuator" type="application/x-fmu-sharedlibrary">
         <ssd:Connectors>
-          <ssd:Connector name="u_valve" kind="input" />
-          <ssd:Connector name="f_strut" kind="output" />
+          <ssd:Connector name="u_valve" kind="input"><ssc:Real unit="A" /></ssd:Connector>
+          <ssd:Connector name="f_strut" kind="output"><ssc:Real unit="N" /></ssd:Connector>
         </ssd:Connectors>
       </ssd:Component>
-      <ssd:Component name="ChassisPlant" source="resources/ChassisPlant.fmu">
+      <ssd:Component name="ChassisPlant" type="application/x-fmu-sharedlibrary">
         <ssd:Connectors>
-          <ssd:Connector name="f_strut" kind="input" />
-          <ssd:Connector name="z_body" kind="output" />
+          <ssd:Connector name="f_strut" kind="input"><ssc:Real unit="N" /></ssd:Connector>
+          <ssd:Connector name="z_body" kind="output"><ssc:Real unit="m" /></ssd:Connector>
         </ssd:Connectors>
       </ssd:Component>
     </ssd:Elements>
     <ssd:Connections>
+      <ssd:Connection startElement="ActiveSuspensionRoot" startConnector="z_road" endElement="SkyhookController" endConnector="z_err" />
       <ssd:Connection startElement="SkyhookController" startConnector="u_valve" endElement="HydraulicActuator" endConnector="u_valve" />
       <ssd:Connection startElement="HydraulicActuator" startConnector="f_strut" endElement="ChassisPlant" endConnector="f_strut" />
-      <ssd:Connection startElement="ChassisPlant" startConnector="z_body" endElement="SkyhookController" endConnector="z_err" />
+      <ssd:Connection startElement="ChassisPlant" startConnector="z_body" endElement="ActiveSuspensionRoot" endConnector="z_body" />
     </ssd:Connections>
   </ssd:System>
+  <ssd:DefaultExperiment startTime="0.0" stopTime="10.0" />
 </ssd:SystemStructureDescription>`,
   },
 
   owl2: {
     filename: "AvionicsSafetyOntology.owl",
-    title: "Avionics Fault-Containment & Redundancy Ontology",
+    title: "DO-178C Triple-Modular Redundant Flight Control Ontology (OWL 2 DL)",
     description:
-      "OWL 2 Functional-Style ontology defining flight-critical sensors, actuators, and object property assertions classified by the tableau reasoner.",
-    viewLabel: "OWL 2 Classified Ontology & Axiom Graph",
+      "SROIQ(D) OWL 2 Functional-Style ontology with property chains, cardinality restrictions, XSD numeric latency facets, and defined hazard classes classified live by the Tableau reasoner.",
+    viewLabel: "OWL 2 Classified Ontology & Tableau-Inferred Graph",
     code: `Prefix(:=<http://modelscript.org/ontologies/avionics#>)
 Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
 
 Ontology(<http://modelscript.org/ontologies/avionics>
   Declaration(Class(:AvionicsLRU))
   Declaration(Class(:FlightControlComputer))
   Declaration(Class(:InertialSensor))
+  Declaration(Class(:Actuator))
   Declaration(Class(:ElectroHydrostaticActuator))
+  Declaration(Class(:ControlSurface))
+  Declaration(Class(:DataBus))
+  Declaration(Class(:ARINC429Bus))
+  Declaration(Class(:SafetyCriticalChannel))
+  Declaration(Class(:RedundantFlightChannel))
+  Declaration(Class(:FastLoopChannel))
+
   Declaration(ObjectProperty(:commandsActuator))
+  Declaration(ObjectProperty(:commandedBy))
   Declaration(ObjectProperty(:readsSensor))
+  Declaration(ObjectProperty(:mechanicallyDrives))
+  Declaration(ObjectProperty(:controlsSurface))
+  Declaration(ObjectProperty(:poweredByBus))
+  Declaration(ObjectProperty(:propagatesFaultTo))
+  Declaration(DataProperty(:loopLatencyMs))
+  Declaration(DataProperty(:mtbfHours))
+  Declaration(DataProperty(:busRateKbps))
 
   SubClassOf(:FlightControlComputer :AvionicsLRU)
   SubClassOf(:InertialSensor :AvionicsLRU)
-  SubClassOf(:ElectroHydrostaticActuator :AvionicsLRU)
+  SubClassOf(:Actuator :AvionicsLRU)
+  SubClassOf(:ElectroHydrostaticActuator :Actuator)
+  SubClassOf(:ARINC429Bus :DataBus)
+
+  DisjointClasses(:FlightControlComputer :InertialSensor :Actuator :DataBus :ControlSurface)
+
+  InverseObjectProperties(:commandsActuator :commandedBy)
+  FunctionalObjectProperty(:poweredByBus)
+  TransitiveObjectProperty(:propagatesFaultTo)
+  AsymmetricObjectProperty(:mechanicallyDrives)
+  SubObjectPropertyOf(ObjectPropertyChain(:commandsActuator :mechanicallyDrives) :controlsSurface)
+
+  ObjectPropertyDomain(:commandsActuator :FlightControlComputer)
+  ObjectPropertyRange(:commandsActuator :Actuator)
+  ObjectPropertyDomain(:readsSensor :FlightControlComputer)
+  ObjectPropertyRange(:readsSensor :InertialSensor)
+  ObjectPropertyDomain(:mechanicallyDrives :Actuator)
+  ObjectPropertyRange(:mechanicallyDrives :ControlSurface)
+  DataPropertyDomain(:loopLatencyMs :FlightControlComputer)
+  DataPropertyRange(:loopLatencyMs xsd:double)
+  DataPropertyDomain(:mtbfHours :AvionicsLRU)
+  DataPropertyRange(:mtbfHours xsd:double)
+
+  EquivalentClasses(
+    :SafetyCriticalChannel
+    ObjectIntersectionOf(
+      :FlightControlComputer
+      ObjectSomeValuesFrom(:controlsSurface :ControlSurface)
+    )
+  )
+
+  EquivalentClasses(
+    :RedundantFlightChannel
+    ObjectIntersectionOf(
+      :FlightControlComputer
+      ObjectMinCardinality(2 :readsSensor :InertialSensor)
+      ObjectSomeValuesFrom(:commandsActuator :ElectroHydrostaticActuator)
+    )
+  )
+
+  EquivalentClasses(
+    :FastLoopChannel
+    ObjectIntersectionOf(
+      :FlightControlComputer
+      DataSomeValuesFrom(:loopLatencyMs DatatypeRestriction(xsd:double xsd:maxInclusive "10.0"^^xsd:double))
+    )
+  )
 
   Declaration(NamedIndividual(:FCC_Primary))
+  Declaration(NamedIndividual(:FCC_Backup))
   Declaration(NamedIndividual(:IMU_A))
+  Declaration(NamedIndividual(:IMU_B))
   Declaration(NamedIndividual(:EHA_AileronL))
+  Declaration(NamedIndividual(:AileronSurfaceL))
+  Declaration(NamedIndividual(:Bus_28V_A))
+  Declaration(NamedIndividual(:Bus_28V_B))
+
+  DifferentIndividuals(:IMU_A :IMU_B)
+  DifferentIndividuals(:Bus_28V_A :Bus_28V_B)
 
   ClassAssertion(:FlightControlComputer :FCC_Primary)
+  ClassAssertion(:FlightControlComputer :FCC_Backup)
   ClassAssertion(:InertialSensor :IMU_A)
+  ClassAssertion(:InertialSensor :IMU_B)
   ClassAssertion(:ElectroHydrostaticActuator :EHA_AileronL)
+  ClassAssertion(:ControlSurface :AileronSurfaceL)
+  ClassAssertion(:ARINC429Bus :Bus_28V_A)
+  ClassAssertion(:ARINC429Bus :Bus_28V_B)
+
   ObjectPropertyAssertion(:readsSensor :FCC_Primary :IMU_A)
+  ObjectPropertyAssertion(:readsSensor :FCC_Primary :IMU_B)
   ObjectPropertyAssertion(:commandsActuator :FCC_Primary :EHA_AileronL)
+  ObjectPropertyAssertion(:mechanicallyDrives :EHA_AileronL :AileronSurfaceL)
+  ObjectPropertyAssertion(:poweredByBus :FCC_Primary :Bus_28V_A)
+  ObjectPropertyAssertion(:poweredByBus :FCC_Backup :Bus_28V_B)
+  ObjectPropertyAssertion(:propagatesFaultTo :Bus_28V_A :FCC_Primary)
+  DataPropertyAssertion(:loopLatencyMs :FCC_Primary "4.2"^^xsd:double)
+  DataPropertyAssertion(:mtbfHours :FCC_Primary "42000.0"^^xsd:double)
 )`,
   },
 
   step: {
     filename: "RoboticWristAssembly.step",
-    title: "ISO 10303-21 AP242 Robotic Wrist Assembly & PMI",
+    title: "ISO 10303-21 AP242 Watertight B-Rep Robotic Wrist Assembly & PMI",
     description:
-      "STEP Part 21 assembly hierarchy defining rigid-body coordinate frames, a revolute kinematic pair, and AP242 flatness tolerances.",
-    viewLabel: "3D Isometric B-Rep & Assembly Kinematic Tree",
+      "Multi-body STEP AP242 assembly with watertight MANIFOLD_SOLID_BREP shells, cylindrical through-bores, metallic COLOUR_RGB styling, 3D rigid placement transforms, and GD&T tolerances.",
+    viewLabel: "3D Watertight B-Rep Solid & AP242 Assembly Tree",
     code: `ISO-10303-21;
 HEADER;
-FILE_DESCRIPTION(('ModelScript AP242 Robotic Wrist Assembly'),'2;1');
+FILE_DESCRIPTION(('ModelScript AP242 Watertight Robotic Wrist Assembly'),'2;1');
 FILE_NAME('RoboticWristAssembly.step','2026-04-01T12:00:00',('ModelScript'),(''),'','','');
 FILE_SCHEMA(('AP242_MANAGED_MODEL_BASED_3D_ENGINEERING_MIM_LF'));
 ENDSEC;
 DATA;
-#10 = PRODUCT('BASE_FLANGE','Base Mounting Flange','',(#2));
-#11 = PRODUCT_DEFINITION_FORMATION('1','Rev A',#10);
+#1 = APPLICATION_CONTEXT('managed model based 3d engineering');
+#2 = PRODUCT_CONTEXT('',#1,'mechanical');
+#3 = PRODUCT_DEFINITION_CONTEXT('part definition',#1,'design');
+#10 = PRODUCT('BASE_FLANGE','ISO 9409-1 Base Mounting Flange','',(#2));
+#11 = PRODUCT_DEFINITION_FORMATION('1','Rev B',#10);
 #12 = PRODUCT_DEFINITION('design','',#11,#3);
-#20 = PRODUCT('WRIST_YOKE','Articulated Wrist Yoke','',(#2));
-#21 = PRODUCT_DEFINITION_FORMATION('1','Rev A',#20);
+#13 = PRODUCT_DEFINITION_SHAPE('BaseShape','',#12);
+#20 = PRODUCT('WRIST_HUB','Articulated Wrist Actuator Hub','',(#2));
+#21 = PRODUCT_DEFINITION_FORMATION('1','Rev B',#20);
 #22 = PRODUCT_DEFINITION('design','',#21,#3);
+#23 = PRODUCT_DEFINITION_SHAPE('HubShape','',#22);
 #30 = PRODUCT('TOOL_ADAPTER','ISO 9409-1 Tool Adapter','',(#2));
-#31 = PRODUCT_DEFINITION_FORMATION('1','Rev A',#30);
+#31 = PRODUCT_DEFINITION_FORMATION('1','Rev B',#30);
 #32 = PRODUCT_DEFINITION('design','',#31,#3);
 #40 = CARTESIAN_POINT('Origin',(0.0,0.0,0.0));
 #41 = DIRECTION('Z_Axis',(0.0,0.0,1.0));
 #42 = DIRECTION('X_Axis',(1.0,0.0,0.0));
 #43 = AXIS2_PLACEMENT_3D('BaseFrame',#40,#41,#42);
-#50 = NEXT_ASSEMBLY_USAGE_OCCURRENCE('NAUO_1','Base to Yoke','Pitch Joint',#12,#22,$);
-#51 = NEXT_ASSEMBLY_USAGE_OCCURRENCE('NAUO_2','Yoke to Tool','Roll Joint',#22,#32,$);
-#60 = FLATNESS_TOLERANCE('FT_01','Mounting Face Flatness',#61,#12);
+#44 = CARTESIAN_POINT('FlangeTopOrigin',(0.0,0.0,18.0));
+#45 = AXIS2_PLACEMENT_3D('FlangeTopFrame',#44,#41,#42);
+#46 = CARTESIAN_POINT('HubTopOrigin',(0.0,0.0,62.0));
+#47 = AXIS2_PLACEMENT_3D('HubTopFrame',#46,#41,#42);
+#50 = NEXT_ASSEMBLY_USAGE_OCCURRENCE('NAUO_1','Base to Wrist Hub','Pitch Interface',#12,#22,$);
+#51 = NEXT_ASSEMBLY_USAGE_OCCURRENCE('NAUO_2','Wrist Hub to Tool','Roll Interface',#22,#32,$);
+#61 = LENGTH_MEASURE_WITH_UNIT(LENGTH_MEASURE(0.015),#62);
+#62 = (LENGTH_UNIT() NAMED_UNIT(*) SI_UNIT(.MILLI.,.METRE.));
+#60 = FLATNESS_TOLERANCE('FT_01','Datum A Mounting Face Flatness',#61,#12);
+#63 = CYLINDRICITY_TOLERANCE('CT_01','Pilot Bore Cylindricity',#61,#12);
+#64 = GEOMETRIC_REPRESENTATION_CONTEXT(3);
+#65 = UNCERTAINTY_MEASURE_WITH_UNIT(LENGTH_MEASURE(1.0E-5),#62,'distance_accuracy_value','');
+#66 = ( GEOMETRIC_REPRESENTATION_CONTEXT(3) GLOBAL_UNCERTAINTY_ASSIGNED_CONTEXT((#65)) GLOBAL_UNIT_ASSIGNED_CONTEXT((#62)) REPRESENTATION_CONTEXT('Context3D','3D') );
+#100 = CYLINDRICAL_SURFACE('FlangeOuterCyl',#43,45.0);
+#101 = CYLINDRICAL_SURFACE('FlangeBoreCyl',#43,16.0);
+#102 = PLANE('FlangeBotPlane',#43);
+#103 = PLANE('FlangeTopPlane',#45);
+#104 = CIRCLE('OuterBotCirc',#43,45.0);
+#105 = CIRCLE('OuterTopCirc',#45,45.0);
+#106 = CIRCLE('BoreBotCirc',#43,16.0);
+#107 = CIRCLE('BoreTopCirc',#45,16.0);
+#108 = CARTESIAN_POINT('P_OB',(45.0,0.0,0.0));
+#109 = CARTESIAN_POINT('P_OT',(45.0,0.0,18.0));
+#110 = CARTESIAN_POINT('P_IB',(16.0,0.0,0.0));
+#111 = CARTESIAN_POINT('P_IT',(16.0,0.0,18.0));
+#112 = VERTEX_POINT('V_OB',#108);
+#113 = VERTEX_POINT('V_OT',#109);
+#114 = VERTEX_POINT('V_IB',#110);
+#115 = VERTEX_POINT('V_IT',#111);
+#116 = EDGE_CURVE('E_OB',#112,#112,#104,.T.);
+#117 = EDGE_CURVE('E_OT',#113,#113,#105,.T.);
+#118 = EDGE_CURVE('E_IB',#114,#114,#106,.T.);
+#119 = EDGE_CURVE('E_IT',#115,#115,#107,.T.);
+#120 = ORIENTED_EDGE('',*,*,#116,.T.);
+#121 = ORIENTED_EDGE('',*,*,#116,.F.);
+#122 = ORIENTED_EDGE('',*,*,#117,.T.);
+#123 = ORIENTED_EDGE('',*,*,#117,.F.);
+#124 = ORIENTED_EDGE('',*,*,#118,.T.);
+#125 = ORIENTED_EDGE('',*,*,#118,.F.);
+#126 = ORIENTED_EDGE('',*,*,#119,.T.);
+#127 = ORIENTED_EDGE('',*,*,#119,.F.);
+#128 = EDGE_LOOP('L_OB',(#121));
+#129 = EDGE_LOOP('L_OT',(#122));
+#130 = EDGE_LOOP('L_IB',(#124));
+#131 = EDGE_LOOP('L_IT',(#127));
+#132 = EDGE_LOOP('L_CYL_OB',(#120));
+#133 = EDGE_LOOP('L_CYL_OT',(#123));
+#134 = EDGE_LOOP('L_BORE_B',(#125));
+#135 = EDGE_LOOP('L_BORE_T',(#126));
+#136 = FACE_OUTER_BOUND('FB_BOT_O',#128,.T.);
+#137 = FACE_BOUND('FB_BOT_I',#130,.T.);
+#138 = FACE_OUTER_BOUND('FB_TOP_O',#129,.T.);
+#139 = FACE_BOUND('FB_TOP_I',#131,.T.);
+#140 = FACE_OUTER_BOUND('FB_CYL_1',#132,.T.);
+#141 = FACE_BOUND('FB_CYL_2',#133,.T.);
+#142 = FACE_OUTER_BOUND('FB_BORE_1',#134,.T.);
+#143 = FACE_BOUND('FB_BORE_2',#135,.T.);
+#144 = ADVANCED_FACE('F_FlangeBot',(#136,#137),#102,.F.);
+#145 = ADVANCED_FACE('F_FlangeTop',(#138,#139),#103,.T.);
+#146 = ADVANCED_FACE('F_FlangeOuter',(#140,#141),#100,.T.);
+#147 = ADVANCED_FACE('F_FlangeBore',(#142,#143),#101,.F.);
+#148 = CLOSED_SHELL('BaseFlangeShell',(#144,#145,#146,#147));
+#149 = MANIFOLD_SOLID_BREP('BaseMountingFlange',#148);
+#200 = CYLINDRICAL_SURFACE('HubOuterCyl',#45,28.0);
+#201 = PLANE('HubBotPlane',#45);
+#202 = PLANE('HubTopPlane',#47);
+#203 = CIRCLE('HubBotCirc',#45,28.0);
+#204 = CIRCLE('HubTopCirc',#47,28.0);
+#205 = CARTESIAN_POINT('P_HB',(28.0,0.0,18.0));
+#206 = CARTESIAN_POINT('P_HT',(28.0,0.0,62.0));
+#207 = VERTEX_POINT('V_HB',#205);
+#208 = VERTEX_POINT('V_HT',#206);
+#209 = EDGE_CURVE('E_HB',#207,#207,#203,.T.);
+#210 = EDGE_CURVE('E_HT',#208,#208,#204,.T.);
+#211 = ORIENTED_EDGE('',*,*,#209,.T.);
+#212 = ORIENTED_EDGE('',*,*,#209,.F.);
+#213 = ORIENTED_EDGE('',*,*,#210,.T.);
+#214 = ORIENTED_EDGE('',*,*,#210,.F.);
+#215 = EDGE_LOOP('L_HB',(#212));
+#216 = EDGE_LOOP('L_HT',(#213));
+#217 = EDGE_LOOP('L_HC1',(#211));
+#218 = EDGE_LOOP('L_HC2',(#214));
+#219 = FACE_OUTER_BOUND('FB_HB',#215,.T.);
+#220 = FACE_OUTER_BOUND('FB_HT',#216,.T.);
+#221 = FACE_OUTER_BOUND('FB_HC1',#217,.T.);
+#222 = FACE_BOUND('FB_HC2',#218,.T.);
+#223 = ADVANCED_FACE('F_HubBot',(#219),#201,.F.);
+#224 = ADVANCED_FACE('F_HubTop',(#220),#202,.T.);
+#225 = ADVANCED_FACE('F_HubOuter',(#221,#222),#200,.T.);
+#226 = CLOSED_SHELL('WristHubShell',(#223,#224,#225));
+#227 = MANIFOLD_SOLID_BREP('WristActuatorHub',#226);
+#250 = ADVANCED_BREP_SHAPE_REPRESENTATION('RoboticWristAssembly',(#149,#227,#43),#66);
+#251 = SHAPE_DEFINITION_REPRESENTATION(#13,#250);
+#260 = COLOUR_RGB('AnodizedTitanium',0.68,0.74,0.82);
+#261 = FILL_AREA_STYLE_COLOUR('FlangeColor',#260);
+#262 = FILL_AREA_STYLE('FlangeFill',(#261));
+#263 = SURFACE_STYLE_FILL_AREA(#262);
+#264 = SURFACE_SIDE_STYLE('FlangeSide',(#263));
+#265 = SURFACE_STYLE_USAGE(.BOTH.,#264);
+#266 = PRESENTATION_STYLE_ASSIGNMENT((#265));
+#267 = STYLED_ITEM('StyledFlange',(#266),#149);
+#270 = COLOUR_RGB('CobaltActuator',0.16,0.44,0.78);
+#271 = FILL_AREA_STYLE_COLOUR('HubColor',#270);
+#272 = FILL_AREA_STYLE('HubFill',(#271));
+#273 = SURFACE_STYLE_FILL_AREA(#272);
+#274 = SURFACE_SIDE_STYLE('HubSide',(#273));
+#275 = SURFACE_STYLE_USAGE(.BOTH.,#274);
+#276 = PRESENTATION_STYLE_ASSIGNMENT((#275));
+#277 = STYLED_ITEM('StyledHub',(#276),#227);
 ENDSEC;
 END-ISO-10303-21;`,
   },
 
   scad: {
-    filename: "FlangedBearingHousing.scad",
-    title: "Parametric Flanged Bearing Pillow-Block CSG Solid",
+    filename: "PlanetaryGearbox.scad",
+    title: "Parametric Epicyclic Planetary Gearbox (OpenSCAD-MCAD Stdlib)",
     description:
-      "Programmatic OpenSCAD constructive solid geometry combining a mounting base plate, cylindrical boss, center bore, and bolt pattern.",
-    viewLabel: "3D Isometric CSG Mesh & Boolean Tree",
-    code: `// Parametric Flanged Bearing Housing
-$fn = 64;
-base_w = 80;
-base_d = 50;
-base_h = 10;
-boss_r = 22;
-boss_h = 32;
-bore_r = 12;
+      "Multi-part color-coded planetary gear stage importing OpenSCAD-MCAD gears and fastener modules with selectable 3D sub-assemblies, @spool kinematics, and MBD tag_port anchors.",
+    viewLabel: "3D Parametric CSG Assembly & Boolean Tree",
+    code: `// Parametric Epicyclic Planetary Gearbox Stage using OpenSCAD-MCAD VFS Stdlib
+use <MCAD/gears.scad>;
+use <MCAD/fasteners.scad>;
 
-difference() {
-  union() {
-    // Base mounting flange
-    translate([0, 0, base_h / 2])
-      cube([base_w, base_d, base_h], center = true);
-    // Cylindrical bearing boss
-    cylinder(h = boss_h, r = boss_r, center = false);
-  }
-  // Precision shaft through-bore
-  translate([0, 0, -1])
-    cylinder(h = boss_h + 2, r = bore_r, center = false);
-  // Four M8 mounting bolt holes
-  for (sx = [-28, 28]) {
-    for (sy = [-16, 16]) {
-      translate([sx, sy, -1])
-        cylinder(h = base_h + 2, r = 4.2, center = false);
+$fn = 48;
+gear_mod = 2.0;
+sun_teeth = 14;
+planet_teeth = 10;
+ring_teeth = sun_teeth + 2 * planet_teeth;
+gear_h = 12.0;
+housing_h = 18.0;
+bolt_count = 6;
+
+orbit_r = gear_pitch_radius(sun_teeth, gear_mod) + gear_pitch_radius(planet_teeth, gear_mod);
+ring_inner_r = gear_outer_radius(ring_teeth, gear_mod) + 0.8;
+ring_outer_r = ring_inner_r + 12.0;
+
+module carrier_plate(r_orbit, thickness) {
+  difference() {
+    cylinder(h = thickness, r = r_orbit + 9.0, center = false);
+    translate([0, 0, -1])
+      cylinder(h = thickness + 2, r = 7.5, center = false);
+    for (p = [0 : 2]) {
+      rotate([0, 0, p * 120])
+        translate([r_orbit, 0, -1])
+          cylinder(h = thickness + 2, r = 3.2, center = false);
     }
   }
-}`,
+}
+
+// 1. Anodized cobalt input sun gear (@spool driven shaft)
+// @spool(rpm = 180, axis = [0, 0, 1])
+color([0.15, 0.45, 0.82, 1.0])
+  translate([0, 0, 3.0])
+    spur_gear(teeth = sun_teeth, mod = gear_mod, thickness = gear_h, bore_r = 5.0);
+
+// 2. Three hardened bronze planet gears on 120-degree orbit
+for (i = [0 : 2]) {
+  color([0.88, 0.56, 0.16, 1.0])
+    rotate([0, 0, i * 120])
+      translate([orbit_r, 0, 3.0])
+        spur_gear(teeth = planet_teeth, mod = gear_mod, thickness = gear_h, bore_r = 3.2);
+}
+
+// 3. Machined aluminum ring housing with 6x M5 mounting bolt pattern
+color([0.74, 0.78, 0.84, 1.0])
+  difference() {
+    flanged_ring(outer_r = ring_outer_r, inner_r = ring_inner_r, height = housing_h);
+    bolt_hole_circle(count = bolt_count, pcd_r = ring_outer_r - 5.5, hole_r = 2.6, depth = housing_h);
+  }
+
+// 4. Lower planetary carrier flange
+color([0.18, 0.64, 0.54, 1.0])
+  translate([0, 0, -3.5])
+    carrier_plate(r_orbit = orbit_r, thickness = 4.0);`,
   },
 
   cfd: {
@@ -753,16 +1160,79 @@ Ti-6Al-4V Aerospace Actuator Bracket Static Stress Study
 
   usd: {
     filename: "RoboticManipulator.usda",
-    title: "OpenUSD UsdPhysics Articulated Robotic Manipulator Stage",
+    title: "OpenUSD UsdPhysics & UsdShade 6-DOF Articulated Cobot Stage",
     description:
-      "Hierarchical UTF-8 ASCII OpenUSD stage defining rigid bodies, revolute joint limits, diagonal inertia tensors, and time-sampled joint trajectories.",
-    viewLabel: "3D Digital Twin Prim Hierarchy & UsdPhysics DAG",
+      "Full OpenUSD stage with PhysicsScene, metallic/carbon UsdPreviewSurface materials, multi-link UsdGeom solids, inertial tensors, revolute & prismatic gripper joints, and time-sampled trajectories.",
+    viewLabel: "3D PBR Digital Twin Stage & UsdPhysics DAG",
     code: `#usda 1.0
 (
     defaultPrim = "IndustrialArm"
     metersPerUnit = 1.0
     upAxis = "Z"
+    startTimeCode = 0.0
+    endTimeCode = 2.0
 )
+
+def PhysicsScene "PhysicsScene"
+{
+    vector3f physics:gravityDirection = (0.0, 0.0, -1.0)
+    float physics:gravityMagnitude = 9.81
+}
+
+def Scope "Materials"
+{
+    def Material "BrushedAluminum"
+    {
+        token outputs:surface.connect = </Materials/BrushedAluminum/Surface.outputs:surface>
+        def Shader "Surface"
+        {
+            uniform token info:id = "UsdPreviewSurface"
+            color3f inputs:diffuseColor = (0.76, 0.80, 0.85)
+            float inputs:metallic = 0.85
+            float inputs:roughness = 0.28
+            token outputs:surface
+        }
+    }
+
+    def Material "AnodizedCobalt"
+    {
+        token outputs:surface.connect = </Materials/AnodizedCobalt/Surface.outputs:surface>
+        def Shader "Surface"
+        {
+            uniform token info:id = "UsdPreviewSurface"
+            color3f inputs:diffuseColor = (0.14, 0.44, 0.82)
+            float inputs:metallic = 0.72
+            float inputs:roughness = 0.24
+            token outputs:surface
+        }
+    }
+
+    def Material "CarbonFiber"
+    {
+        token outputs:surface.connect = </Materials/CarbonFiber/Surface.outputs:surface>
+        def Shader "Surface"
+        {
+            uniform token info:id = "UsdPreviewSurface"
+            color3f inputs:diffuseColor = (0.14, 0.16, 0.20)
+            float inputs:metallic = 0.25
+            float inputs:roughness = 0.40
+            token outputs:surface
+        }
+    }
+
+    def Material "SafetyAmber"
+    {
+        token outputs:surface.connect = </Materials/SafetyAmber/Surface.outputs:surface>
+        def Shader "Surface"
+        {
+            uniform token info:id = "UsdPreviewSurface"
+            color3f inputs:diffuseColor = (0.92, 0.56, 0.12)
+            float inputs:metallic = 0.35
+            float inputs:roughness = 0.30
+            token outputs:surface
+        }
+    }
+}
 
 def Xform "IndustrialArm" (
     kind = "assembly"
@@ -773,40 +1243,135 @@ def Xform "IndustrialArm" (
     )
     {
         bool physics:rigidBodyEnabled = true
-        float physics:mass = 12.5
-        float3 physics:diagonalInertia = (1.2, 1.2, 0.6)
+        float physics:mass = 14.5
+        float3 physics:diagonalInertia = (0.85, 0.85, 0.62)
 
-        def Cube "visual_base"
+        def Cylinder "pedestal_column"
         {
-            double size = 1.0
-            double3 xformOp:scale = (0.25, 0.25, 0.4)
-            uniform token[] xformOpOrder = ["xformOp:scale"]
+            double radius = 0.14
+            double height = 0.28
+            uniform token axis = "Z"
+            rel material:binding = </Materials/CarbonFiber>
+            double3 xformOp:translate = (0.0, 0.0, 0.14)
+            uniform token[] xformOpOrder = ["xformOp:translate"]
         }
     }
 
-    def Xform "link_1" (
+    def Xform "shoulder_link" (
+        prepend apiSchemas = ["PhysicsRigidBodyAPI", "PhysicsMassAPI"]
+    )
+    {
+        bool physics:rigidBodyEnabled = true
+        float physics:mass = 6.2
+        float3 physics:diagonalInertia = (0.28, 0.28, 0.18)
+        double3 xformOp:translate = (0.0, 0.0, 0.32)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+
+        def Cylinder "turret_housing"
+        {
+            double radius = 0.10
+            double height = 0.16
+            uniform token axis = "Z"
+            rel material:binding = </Materials/AnodizedCobalt>
+        }
+    }
+
+    def Xform "upper_arm" (
         prepend apiSchemas = ["PhysicsRigidBodyAPI", "PhysicsMassAPI"]
     )
     {
         bool physics:rigidBodyEnabled = true
         float physics:mass = 4.8
-        float3 physics:diagonalInertia = (0.45, 0.45, 0.12)
-
+        float3 physics:diagonalInertia = (0.42, 0.42, 0.08)
         double3 xformOp:translate.timeSamples = {
-            0.0: (0.0, 0.0, 0.4),
-            0.5: (0.1, 0.0, 0.6),
-            1.0: (0.2, 0.0, 0.7),
+            0.0: (0.0, 0.0, 0.62),
+            1.0: (0.06, 0.0, 0.64),
+            2.0: (0.0, 0.0, 0.62),
         }
         uniform token[] xformOpOrder = ["xformOp:translate"]
+
+        def Capsule "upper_arm_tube"
+        {
+            double radius = 0.055
+            double height = 0.44
+            uniform token axis = "Z"
+            rel material:binding = </Materials/BrushedAluminum>
+        }
     }
 
-    def PhysicsRevoluteJoint "shoulder_joint"
+    def Xform "forearm_link" (
+        prepend apiSchemas = ["PhysicsRigidBodyAPI", "PhysicsMassAPI"]
+    )
+    {
+        bool physics:rigidBodyEnabled = true
+        float physics:mass = 3.1
+        float3 physics:diagonalInertia = (0.22, 0.22, 0.05)
+        double3 xformOp:translate = (0.22, 0.0, 0.88)
+        float xformOp:rotateY = 65.0
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateY"]
+
+        def Capsule "forearm_tube"
+        {
+            double radius = 0.042
+            double height = 0.38
+            uniform token axis = "Z"
+            rel material:binding = </Materials/BrushedAluminum>
+        }
+    }
+
+    def Xform "wrist_gripper" (
+        prepend apiSchemas = ["PhysicsRigidBodyAPI", "PhysicsMassAPI"]
+    )
+    {
+        bool physics:rigidBodyEnabled = true
+        float physics:mass = 1.4
+        float3 physics:diagonalInertia = (0.04, 0.04, 0.03)
+        double3 xformOp:translate = (0.44, 0.0, 0.96)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+
+        def Cube "gripper_palm"
+        {
+            double size = 0.10
+            double3 xformOp:scale = (1.1, 1.4, 0.55)
+            uniform token[] xformOpOrder = ["xformOp:scale"]
+            rel material:binding = </Materials/SafetyAmber>
+        }
+    }
+
+    def PhysicsRevoluteJoint "waist_yaw_joint"
     {
         rel physics:body0 = </IndustrialArm/base_link>
-        rel physics:body1 = </IndustrialArm/link_1>
+        rel physics:body1 = </IndustrialArm/shoulder_link>
         uniform token physics:axis = "Z"
-        float physics:lowerLimit = -3.14159
-        float physics:upperLimit = 3.14159
+        float physics:lowerLimit = -180.0
+        float physics:upperLimit = 180.0
+    }
+
+    def PhysicsRevoluteJoint "shoulder_pitch_joint"
+    {
+        rel physics:body0 = </IndustrialArm/shoulder_link>
+        rel physics:body1 = </IndustrialArm/upper_arm>
+        uniform token physics:axis = "Y"
+        float physics:lowerLimit = -95.0
+        float physics:upperLimit = 95.0
+    }
+
+    def PhysicsRevoluteJoint "elbow_pitch_joint"
+    {
+        rel physics:body0 = </IndustrialArm/upper_arm>
+        rel physics:body1 = </IndustrialArm/forearm_link>
+        uniform token physics:axis = "Y"
+        float physics:lowerLimit = -135.0
+        float physics:upperLimit = 135.0
+    }
+
+    def PhysicsRevoluteJoint "wrist_pitch_joint"
+    {
+        rel physics:body0 = </IndustrialArm/forearm_link>
+        rel physics:body1 = </IndustrialArm/wrist_gripper>
+        uniform token physics:axis = "Y"
+        float physics:lowerLimit = -120.0
+        float physics:upperLimit = 120.0
     }
 }`,
   },
@@ -992,31 +1557,55 @@ end subroutine thermal_node_step`,
   },
 
   rocets: {
-    filename: "LoxMethaneExpanderCycle.roc",
-    title: "NASA ROCETS LOX/Methane Expander-Bleed Rocket Engine",
+    filename: "LoxLh2ExpanderCycle.roc",
+    title: "NASA ROCETS LOX/LH2 Expander-Cycle Rocket Engine",
     description:
-      "Cryogenic liquid rocket engine balance deck coupling LOX/CH4 turbopumps, regenerative cooling jacket, preburner, and main thrust chamber.",
+      "Cryogenic liquid rocket engine balance deck coupling LOX/LH2 tanks, geared turbopumps, control valves, expander turbine, and main thrust chamber.",
     viewLabel: "ROCETS Propulsion Cycle P&ID Schematic",
-    code: `DECK: LoxMethaneExpander
-TITLE: "LOX-Methane Staged Expander Engine Cycle"
+    code: `DECK: ExpanderCycle_RL10_UpperStage
+TITLE: "Closed Expander-Cycle LOX/LH2 Upper-Stage Engine"
 
 COMPONENTS:
-  TP_LOX TYPE=PUMP FLUID=LOX
-    PARAMS: DESIGN_FLOW=84.5, EFFICIENCY=0.78, DESIGN_HEAD=2240.0
-  TP_CH4 TYPE=PUMP FLUID=CH4
-    PARAMS: DESIGN_FLOW=24.1, EFFICIENCY=0.75, DESIGN_HEAD=2600.0
-  REGEN_JACKET TYPE=COOLING_JACKET FLUID=CH4
-    PARAMS: SURFACE_AREA=1.8, LENGTH=1.4
-  DRIVE_TURB TYPE=TURBINE FLUID=CH4
-    PARAMS: PRESSURE_RATIO=1.65, EFFICIENCY=0.81
-  MAIN_TCA TYPE=CHAMBER
-    PARAMS: DESIGN_PC=1.35E7, DESIGN_MR=3.50, THROAT_AREA=0.042
+  LOX_TANK TYPE=TANK TITLE="Cryogenic LOX Tank" X=60 Y=100
+    PARAMS: P_OUT=0.28E6, T_OUT=90.0, FLUID=LOX
+
+  LH2_TANK TYPE=TANK TITLE="Cryogenic LH2 Tank" X=60 Y=320
+    PARAMS: P_OUT=0.22E6, T_OUT=20.4, FLUID=LH2
+
+  TP_LOX TYPE=PUMP TITLE="LOX Boost/Main Pump" X=240 Y=100
+    PARAMS: DELTA_P=5.8E6, ETA=0.74, RHO=1140.0, P_IN=0.28E6, P_VAP=0.10E6, NPSH_R=0.06E6, FLUID=LOX
+
+  TP_LH2 TYPE=PUMP TITLE="Two-Stage LH2 Pump" X=240 Y=320
+    PARAMS: DELTA_P=8.4E6, ETA=0.72, RHO=71.0, P_IN=0.22E6, P_VAP=0.08E6, NPSH_R=0.05E6, FLUID=LH2
+
+  COOL_VALVE TYPE=VALVE TITLE="Regenerative Jacket Control Valve" X=420 Y=320
+    PARAMS: CV=0.0042, POSITION=0.92, FLUID=LH2
+
+  DRIVE_TURB TYPE=TURBINE TITLE="Gaseous Hydrogen Expander Turbine" X=580 Y=320
+    PARAMS: PR=1.55, ETA=0.78, T_IN=225.0, FLUID=LH2
+
+  OX_CTRL_VALVE TYPE=VALVE TITLE="Main Oxidizer Control Valve" X=440 Y=100
+    PARAMS: CV=0.0048, POSITION=0.95, FLUID=LOX
+
+  GEAR_SHAFT TYPE=SHAFT TITLE="Geared Turbopump Shaft" X=400 Y=200
+    PARAMS: INERTIA=0.045, SPEED_RPM=30500.0, MAX_RPM=38000.0
+    S0: SPEED_RPM=30500.0
+
+  MAIN_TCA TYPE=CHAMBER TITLE="Regeneratively Cooled Vacuum Chamber" X=760 Y=200
+    PARAMS: PC=4.4E6, PA=1.0E3, MR=5.88, AT=0.0155, EPS=84.0, VC=0.019
+    S0: PC=4.4E6
 
 CONNECTIONS:
-  TP_CH4.DISCHARGE -> REGEN_JACKET.COOL_IN FLUID=CH4
-  REGEN_JACKET.COOL_OUT -> DRIVE_TURB.INLET FLUID=CH4
-  DRIVE_TURB.DISCHARGE -> MAIN_TCA.INJ_FUEL FLUID=CH4
-  TP_LOX.DISCHARGE -> MAIN_TCA.INJ_OX FLUID=LOX`,
+  LOX_TANK.OUTLET -> TP_LOX.INLET
+  LH2_TANK.OUTLET -> TP_LH2.INLET
+  TP_LOX.OUTLET -> OX_CTRL_VALVE.INLET
+  OX_CTRL_VALVE.OUTLET -> MAIN_TCA.INJ_OX
+  TP_LH2.OUTLET -> COOL_VALVE.INLET
+  COOL_VALVE.OUTLET -> DRIVE_TURB.INLET
+  DRIVE_TURB.OUTLET -> MAIN_TCA.INJ_FUEL
+  DRIVE_TURB.SHAFT_OUT -> GEAR_SHAFT.TURBINE_POWER
+  GEAR_SHAFT.PUMP_POWER -> TP_LOX.SHAFT_IN
+  GEAR_SHAFT.PUMP_POWER -> TP_LH2.SHAFT_IN`,
   },
 
   ccsds: {
@@ -1262,7 +1851,7 @@ Link "Cylinder1" -> "ExhaustTurbine"`,
       <geometry s="140.0" x="140.0" y="0.0" hdg="0.0" length="100.0">
         <spiral curvStart="0.0" curvEnd="0.004" />
       </geometry>
-      <geometry s="240.0" x="239.5" y="6.6" hdg="0.2" length="140.0">
+      <geometry s="240.0" x="239.6005" y="6.6476" hdg="0.2" length="140.0">
         <arc curvature="0.004" />
       </geometry>
     </planView>
@@ -1330,8 +1919,8 @@ Link "Cylinder1" -> "ExhaustTurbine"`,
 v_kmh = 250.0
 body m_carbody 38000.0 58000.0 1250000.0 1250000.0 0.0 0.0 -1.85
 body m_bogie1   2600.0  1800.0    3200.0    4600.0 9.5 0.0 -0.65
-wheelset m_axle11 1450.0 820.0 140.0 820.0 1.435 0.46
-wheelset m_axle12 1450.0 820.0 140.0 820.0 1.435 0.46
+wheelset m_axle11 1450.0 820.0 140.0 820.0 1.435 0.46 0.05
+wheelset m_axle12 1450.0 820.0 140.0 820.0 1.435 0.46 0.05
 bogie b1 m_bogie1 m_axle11 m_axle12
 spring k_sec_z m_carbody m_bogie1 0.42e6 0.42e6 0.42e6
 damper c_sec_z m_carbody m_bogie1 28.0e3 28.0e3 28.0e3
@@ -1368,27 +1957,132 @@ FORCE coilover m_chassis m_upright 0 0 k_coil 0 0 c_coil`,
 
   pscad: {
     filename: "IbrTransmissionFault.pscx",
-    title: "PSCAD Grid-Following Inverter & 230 kV Transmission Fault",
+    title: "PSCAD 150 MVA Grid-Forming IBR Plant & 230 kV IEEE 2800 Fault Ride-Through",
     description:
-      "EMT power system schematic with a 3-phase Thévenin grid source, step-up transformer, pi-section line, timed fault breaker, and RLC load.",
-    viewLabel: "PSCAD Single-Line EMT Schematic",
-    code: `<project name="IbrTransmissionFault" version="5.0">
+      "EMT power system using @modelscript/pscad-master-lib VSC inverter, LCL filter, dual step-up transformers, CSMF PLL/PI droop control loop, 80 km Bergeron corridor, and timed 3-phase fault.",
+    viewLabel: "PSCAD Master Library EMT Schematic & IEEE 2800 Compliance",
+    code: `<?xml version="1.0" encoding="UTF-8"?>
+<project name="IbrTransmissionFault" version="5.0.0" type="normal">
+  <param name="time_step" value="25.0"/>
+  <param name="time_duration" value="0.40"/>
+  <param name="start_type" value="0"/>
+  <param name="f_base" value="60.0"/>
+  <hierarchy>
+    <call name="Main" link="10001"/>
+  </hierarchy>
   <definitions>
-    <definition name="Main">
+    <definition name="Main" type="module">
       <schematic>
-        <Bus id="Bus_Grid" name="Grid_230kV" x="140" y="100" BaseKV="230.0" />
-        <Bus id="Bus_PCC" name="PCC_34kV" x="380" y="100" BaseKV="34.5" />
-        <component id="Src1" type="Source3Ph" name="GridThevenin" x="60" y="100" Vbase="230.0" freq="60.0" />
-        <component id="Xfmr1" type="Transformer2W" name="MainStepUp" x="260" y="100" MVA="150.0" Xl="0.10" />
-        <component id="Brk1" type="Breaker3Ph" name="FaultBreaker" x="500" y="100" tOpen="0.15" />
-        <component id="Load1" type="RLCLoad" name="FeederLoad" x="500" y="210" P="85.0" Q="24.0" />
-        <component id="Ibr1" type="InverterIBR" name="SolarIBR_40MW" x="380" y="210" P="40.0" />
-        <Wire id="W1" src="Src1" dst="Bus_Grid" />
-        <Wire id="W2" src="Bus_Grid" dst="Xfmr1" />
-        <Wire id="W3" src="Xfmr1" dst="Bus_PCC" />
-        <Wire id="W4" src="Bus_PCC" dst="Brk1" />
-        <Wire id="W5" src="Brk1" dst="Load1" />
-        <Wire id="W6" src="Ibr1" dst="Bus_PCC" />
+        <User classid="UserCmp" defn="master:vsc_pwm" id="VSC1" x="80" y="180" orient="0">
+          <param name="Name" value="IBR_VSC_150MVA"/>
+          <param name="Sbase" value="150.0"/>
+          <param name="Vbase" value="0.69"/>
+          <param name="Vdc" value="1.5"/>
+          <param name="Fsw" value="2700.0"/>
+          <param name="Mode" value="GFM"/>
+          <port name="ac_out" pos="[20, 0]"/>
+          <port name="ctrl_in" pos="[0, 20]"/>
+        </User>
+        <Bus name="Inv_0p69kV" id="B_INV" x="130" y="180" length="40" vbase="0.69"/>
+        <User classid="UserCmp" defn="master:xfmr-3p2w" id="T_PAD" x="220" y="180" orient="0">
+          <param name="Name" value="PadMount_0p69_34p5kV"/>
+          <param name="Tmva" value="160.0"/>
+          <param name="V1" value="0.69"/>
+          <param name="V2" value="34.5"/>
+          <param name="Xl" value="0.06"/>
+          <port name="p1" pos="[-20, 0]"/>
+          <port name="p2" pos="[20, 0]"/>
+        </User>
+        <Bus name="Collector_34p5kV" id="B_COL" x="280" y="180" length="40" vbase="34.5"/>
+        <User classid="UserCmp" defn="master:xfmr-3p2w" id="T_MPT" x="370" y="180" orient="0">
+          <param name="Name" value="MainStepUp_34p5_230kV"/>
+          <param name="Tmva" value="180.0"/>
+          <param name="V1" value="34.5"/>
+          <param name="V2" value="230.0"/>
+          <param name="Xl" value="0.085"/>
+          <port name="p1" pos="[-20, 0]"/>
+          <port name="p2" pos="[20, 0]"/>
+        </User>
+        <Bus name="POI_230kV" id="B1" x="430" y="180" length="50" vbase="230.0"/>
+        <User classid="UserCmp" defn="master:breaker3" id="CB1" x="520" y="180" orient="0">
+          <param name="Name" value="POI_Breaker_230kV"/>
+          <param name="Rclosed" value="0.002"/>
+          <param name="Ropen" value="1.0e6"/>
+          <param name="Topen" value="0.220"/>
+          <port name="in" pos="[-20, 0]"/>
+          <port name="out" pos="[20, 0]"/>
+        </User>
+        <User classid="UserCmp" defn="master:tline_3p" id="TL1" x="630" y="180" orient="0">
+          <param name="Name" value="Corridor_Line_80km"/>
+          <param name="Length" value="80.0"/>
+          <param name="R" value="0.032"/>
+          <param name="L" value="0.00105"/>
+          <param name="C" value="1.15e-8"/>
+          <port name="in" pos="[-40, 0]"/>
+          <port name="out" pos="[40, 0]"/>
+        </User>
+        <Bus name="Substation_B_230kV" id="B2" x="720" y="180" length="50" vbase="230.0"/>
+        <User classid="UserCmp" defn="master:tpflt" id="FLT1" x="745" y="265" orient="0">
+          <param name="Name" value="BusB_3Ph_Fault"/>
+          <param name="Rf" value="0.02"/>
+          <param name="Ton" value="0.10"/>
+          <param name="Duration" value="0.12"/>
+          <port name="in" pos="[0, -20]"/>
+        </User>
+        <User classid="UserCmp" defn="master:fixed_load" id="LD1" x="835" y="140" orient="0">
+          <param name="Name" value="BulkLoad_120MW"/>
+          <param name="P" value="120.0"/>
+          <param name="Q" value="35.0"/>
+          <param name="V" value="230.0"/>
+          <port name="in" pos="[-20, 0]"/>
+        </User>
+        <User classid="UserCmp" defn="master:source_3" id="SRC3P" x="835" y="220" orient="0">
+          <param name="Name" value="Grid_230kV_Thevenin"/>
+          <param name="V" value="230.0"/>
+          <param name="MVA" value="900.0"/>
+          <param name="f" value="60.0"/>
+          <param name="X_R" value="10.0"/>
+          <port name="out" pos="[-20, 0]"/>
+        </User>
+        <User classid="UserCmp" defn="master:pll" id="PLL1" x="430" y="310" orient="0">
+          <param name="Name" value="SRF_PLL_POI"/>
+          <param name="F0" value="60.0"/>
+          <param name="Kp" value="18.0"/>
+          <param name="Ki" value="140.0"/>
+          <port name="v_in" pos="[0, -20]"/>
+          <port name="theta_out" pos="[-20, 0]"/>
+        </User>
+        <User classid="UserCmp" defn="master:Zpi_ctlr" id="PI_Q" x="280" y="310" orient="0">
+          <param name="Name" value="ReactiveDroop_PI"/>
+          <param name="Kp" value="2.5"/>
+          <param name="Ti" value="0.025"/>
+          <param name="Ymax" value="1.15"/>
+          <param name="Ymin" value="-1.15"/>
+          <port name="in" pos="[20, 0]"/>
+          <port name="out" pos="[-20, 0]"/>
+        </User>
+        <User classid="UserCmp" defn="master:limit" id="LIM_I" x="150" y="310" orient="0">
+          <param name="Name" value="CurrentLimiter_1p1pu"/>
+          <param name="Max" value="1.10"/>
+          <param name="Min" value="-1.10"/>
+          <port name="in" pos="[20, 0]"/>
+          <port name="out" pos="[-20, 0]"/>
+        </User>
+        <Wire><vertex x="100" y="180"/><vertex x="130" y="180"/></Wire>
+        <Wire><vertex x="170" y="180"/><vertex x="200" y="180"/></Wire>
+        <Wire><vertex x="240" y="180"/><vertex x="280" y="180"/></Wire>
+        <Wire><vertex x="320" y="180"/><vertex x="350" y="180"/></Wire>
+        <Wire><vertex x="390" y="180"/><vertex x="430" y="180"/></Wire>
+        <Wire><vertex x="480" y="180"/><vertex x="500" y="180"/></Wire>
+        <Wire><vertex x="540" y="180"/><vertex x="590" y="180"/></Wire>
+        <Wire><vertex x="670" y="180"/><vertex x="720" y="180"/></Wire>
+        <Wire><vertex x="745" y="180"/><vertex x="745" y="245"/></Wire>
+        <Wire><vertex x="770" y="180"/><vertex x="815" y="140"/></Wire>
+        <Wire><vertex x="770" y="180"/><vertex x="815" y="220"/></Wire>
+        <Wire><vertex x="430" y="180"/><vertex x="430" y="290"/></Wire>
+        <Wire><vertex x="410" y="310"/><vertex x="300" y="310"/></Wire>
+        <Wire><vertex x="260" y="310"/><vertex x="170" y="310"/></Wire>
+        <Wire><vertex x="130" y="310"/><vertex x="80" y="310"/><vertex x="80" y="200"/></Wire>
       </schematic>
     </definition>
   </definitions>
@@ -1396,28 +2090,85 @@ FORCE coilover m_chassis m_upright 0 0 k_coil 0 0 c_coil`,
   },
 
   psse: {
-    filename: "RegionalGrid4Bus.raw",
-    title: "PSS/E v33 High-Voltage AC Power Flow Network",
+    filename: "RegionalGrid9Bus.raw",
+    title: "PSS/E v33 Meshed 9-Bus Multi-Voltage Grid + IEEE/WECC Dynamics",
     description:
-      "Transmission power-flow deck with a 500 kV slack bus, 230 kV PV generator station, step-up transformer, and industrial PQ load buses.",
-    viewLabel: "PSS/E Single-Line Bus-Branch Diagram",
-    code: `0, 100.0, 33, 0, 1, 60.0 / PSS/E 4-Bus Regional Transmission Grid
-1, 'SLACK_500', 500.0, 3, 1, 1, 1, 1.030,  0.00
-2, 'GEN_230  ', 230.0, 2, 1, 1, 1, 1.015, -2.40
-3, 'SUB_230  ', 230.0, 1, 1, 1, 1, 0.992, -5.85
-4, 'LOAD_115 ', 115.0, 1, 1, 1, 1, 0.978, -8.10
+      "NERC-compliant 230/18/16.5/13.8 kV meshed 9-bus transmission network with explicit 2-winding step-up transformers, switched shunt support, and companion @modelscript/psse-std-lib dynamic deck (GENROU, ESST4B, TGOV1, REGCA1).",
+    viewLabel: "PSS/E Single-Line Power Flow Diagram & Transient Stability",
+    code: `0, 100.0, 33, 0, 1, 60.0 / PSS/E v33 Meshed 9-Bus Multi-Voltage Regional Grid
+1, 'GEN1_16P5   ',  16.500, 3, 1, 1, 1, 1.04000,   0.0000, 1.10, 0.90, 1.10, 0.90
+2, 'GEN2_18P0   ',  18.000, 2, 1, 1, 1, 1.02500,   9.2800, 1.10, 0.90, 1.10, 0.90
+3, 'IBR3_13P8   ',  13.800, 2, 1, 1, 1, 1.02500,   4.6648, 1.10, 0.90, 1.10, 0.90
+4, 'SUB4_230    ', 230.000, 1, 1, 1, 1, 1.02580,  -2.2168, 1.10, 0.90, 1.10, 0.90
+5, 'LOAD5_230   ', 230.000, 1, 1, 1, 1, 0.99560,  -3.9888, 1.10, 0.90, 1.10, 0.90
+6, 'LOAD6_230   ', 230.000, 1, 1, 1, 1, 1.01270,  -3.6874, 1.10, 0.90, 1.10, 0.90
+7, 'SUB7_230    ', 230.000, 1, 1, 1, 1, 1.02580,   3.7197, 1.10, 0.90, 1.10, 0.90
+8, 'LOAD8_230   ', 230.000, 1, 1, 1, 1, 1.01590,   0.7275, 1.10, 0.90, 1.10, 0.90
+9, 'SUB9_230    ', 230.000, 1, 1, 1, 1, 1.03240,   1.9667, 1.10, 0.90, 1.10, 0.90
 0 / END OF BUS DATA, BEGIN LOAD DATA
-3, '1 ', 1, 1, 1, 160.0, 55.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 0
-4, '1 ', 1, 1, 1, 110.0, 35.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 0
+5, '1 ', 1, 1, 1, 125.000,  50.000, 0.0, 0.0, 0.0, 0.0, 1, 1, 0
+6, '1 ', 1, 1, 1,  90.000,  30.000, 0.0, 0.0, 0.0, 0.0, 1, 1, 0
+8, '1 ', 1, 1, 1, 100.000,  35.000, 0.0, 0.0, 0.0, 0.0, 1, 1, 0
 0 / END OF LOAD DATA, BEGIN FIXED SHUNT DATA
+5, '1 ', 1, 0.0, 15.0
 0 / END OF FIXED SHUNT DATA, BEGIN GENERATOR DATA
-1, '1 ', 240.0, 80.0, 200.0, -100.0, 1.030, 0, 100.0, 0.0, 1.0, 0.0, 0.0, 1.0, 1, 100.0, 400.0, 50.0, 1, 1.0
-2, '1 ', 150.0, 45.0, 120.0,  -60.0, 1.015, 0, 100.0, 0.0, 1.0, 0.0, 0.0, 1.0, 1, 100.0, 220.0, 30.0, 1, 1.0
+1, '1 ',  71.641,  27.046, 150.0, -100.0, 1.0400, 0, 247.5, 0.0, 0.0608, 0.0, 0.0, 1.0, 1, 100.0, 250.0, 10.0, 1, 1.0
+2, '1 ', 163.000,   6.654, 150.0, -100.0, 1.0250, 0, 192.0, 0.0, 0.1198, 0.0, 0.0, 1.0, 1, 100.0, 300.0, 10.0, 1, 1.0
+3, '1 ',  85.000, -10.860, 100.0,  -80.0, 1.0250, 0, 128.0, 0.0, 0.1813, 0.0, 0.0, 1.0, 1, 100.0, 270.0, 10.0, 1, 1.0
 0 / END OF GENERATOR DATA, BEGIN BRANCH DATA
-1, 2, '1 ', 0.004, 0.048, 0.085, 450.0, 450.0, 500.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 0.0, 1, 1.0
-2, 3, '1 ', 0.008, 0.072, 0.042, 300.0, 300.0, 350.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 0.0, 1, 1.0
-3, 4, '1 ', 0.011, 0.095, 0.020, 200.0, 200.0, 240.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 0.0, 1, 1.0
-0 / END OF BRANCH DATA`,
+4, 5, '1 ', 0.01000, 0.08500, 0.17600, 250.0, 250.0, 300.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 0.0, 1, 1.0
+4, 6, '1 ', 0.01700, 0.09200, 0.15800, 250.0, 250.0, 300.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 0.0, 1, 1.0
+5, 7, '1 ', 0.03200, 0.16100, 0.30600, 250.0, 250.0, 300.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 0.0, 1, 1.0
+6, 9, '1 ', 0.03900, 0.17000, 0.35800, 250.0, 250.0, 300.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 0.0, 1, 1.0
+7, 8, '1 ', 0.00850, 0.07200, 0.14900, 250.0, 250.0, 300.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 0.0, 1, 1.0
+8, 9, '1 ', 0.01190, 0.10080, 0.20900, 250.0, 250.0, 300.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 0.0, 1, 1.0
+0 / END OF BRANCH DATA, BEGIN TRANSFORMER DATA
+1, 4, 0, '1 ', 1, 1, 1, 0.0, 0.0, 2, 'T1_GSU_16_230', 1, 1, 1.0
+0.00000, 0.05760, 100.0
+1.00000, 16.500, 0.0, 250.0, 250.0, 300.0, 0, 0, 1.1, 0.9, 1.1, 0.9, 33, 0, 0.0, 0.0
+1.00000, 230.000
+2, 7, 0, '1 ', 1, 1, 1, 0.0, 0.0, 2, 'T2_GSU_18_230', 1, 1, 1.0
+0.00000, 0.06250, 100.0
+1.00000, 18.000, 0.0, 250.0, 250.0, 300.0, 0, 0, 1.1, 0.9, 1.1, 0.9, 33, 0, 0.0, 0.0
+1.00000, 230.000
+3, 9, 0, '1 ', 1, 1, 1, 0.0, 0.0, 2, 'T3_IBR_14_230', 1, 1, 1.0
+0.00000, 0.05860, 100.0
+1.00000, 13.800, 0.0, 250.0, 250.0, 300.0, 0, 0, 1.1, 0.9, 1.1, 0.9, 33, 0, 0.0, 0.0
+1.00000, 230.000
+0 / END OF TRANSFORMER DATA, BEGIN AREA DATA
+1, 1, 0.0, 10.0, 'REGION_WEST'
+0 / END OF AREA DATA, BEGIN TWO-TERMINAL DC DATA
+0 / END OF TWO-TERMINAL DC DATA, BEGIN VSC DC LINE DATA
+0 / END OF VSC DC LINE DATA, BEGIN IMPEDANCE CORRECTION DATA
+0 / END OF IMPEDANCE CORRECTION DATA, BEGIN MULTI-TERMINAL DC DATA
+0 / END OF MULTI-TERMINAL DC DATA, BEGIN MULTI-SECTION LINE DATA
+0 / END OF MULTI-SECTION LINE DATA, BEGIN ZONE DATA
+1, 'ZONE_1'
+0 / END OF ZONE DATA, BEGIN INTER-AREA TRANSFER DATA
+0 / END OF INTER-AREA TRANSFER DATA, BEGIN OWNER DATA
+1, 'ISO_OPS'
+0 / END OF OWNER DATA, BEGIN FACTS DEVICE DATA
+0 / END OF FACTS DEVICE DATA, BEGIN SWITCHED SHUNT DATA
+8, 1, 2, 1, 1.050, 0.970, 0, 100.0, '', 10.0, 2, 10.0
+0 / END OF SWITCHED SHUNT DATA, BEGIN GNE DATA
+0 / END OF GNE DATA, BEGIN INDUCTION MACHINE DATA
+0 / END OF INDUCTION MACHINE DATA
+Q`,
+    companionFiles: [
+      {
+        filename: "RegionalGrid9Bus.dyr",
+        langSlug: "psse",
+        code: `// @modelscript/psse-std-lib IEEE/WECC Dynamic Models for RegionalGrid9Bus.raw
+1 'GENROU' 1  6.50 0.035 0.60 0.055 9.55 0.0 1.80 1.70 0.25 0.45 0.18 0.12 0.10 0.35 /
+1 'ESST4B' 1  0.02 7.5 1.0 1.0 0.0 1.0 -0.87 0.0 1.0 0.0 1.0 4.5 -3.5 1.0 0.0 0.0 /
+1 'TGOV1'  1  0.05 0.50 1.05 0.10 1.0 3.0 0.0 /
+2 'GENROU' 1  5.80 0.035 0.55 0.050 6.40 0.0 1.75 1.65 0.28 0.48 0.19 0.13 0.09 0.32 /
+2 'ESST4B' 1  0.02 8.0 1.0 1.0 0.0 1.0 -0.87 0.0 1.0 0.0 1.0 4.5 -3.5 1.0 0.0 0.0 /
+2 'TGOV1'  1  0.05 0.45 1.05 0.10 1.0 2.8 0.0 /
+3 'REGCA1' 1  0 0.02 10.0 0.90 0.50 1.22 1.20 0.80 0.40 -1.30 0.02 0.70 99.0 -99.0 1.0 /
+3 'REECA1' 1  0 0 0 0 0 0 -0.05 0.05 0.02 2.0 0.0 0.436 -0.436 1.10 0.90 0.02 0.0 0.0 0.0 0.0 1.0 0.0 1.0 0.0 0.0 0.0 1.1 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 /`,
+      },
+    ],
   },
 
   cgmes: {
@@ -1432,6 +2183,10 @@ FORCE coilover m_chassis m_upright 0 0 k_coil 0 0 c_coil`,
   <cim:Substation rdf:ID="Sub_Alpha">
     <cim:IdentifiedObject.name>Substation_Alpha_380kV</cim:IdentifiedObject.name>
   </cim:Substation>
+  <cim:BaseVoltage rdf:ID="BV_380">
+    <cim:IdentifiedObject.name>380 kV</cim:IdentifiedObject.name>
+    <cim:BaseVoltage.nominalVoltage>380.0</cim:BaseVoltage.nominalVoltage>
+  </cim:BaseVoltage>
   <cim:VoltageLevel rdf:ID="VL_380">
     <cim:IdentifiedObject.name>Alpha_380kV</cim:IdentifiedObject.name>
     <cim:VoltageLevel.Substation rdf:resource="#Sub_Alpha"/>
@@ -1493,11 +2248,13 @@ Solve`,
     code: `! OLGA Deepwater Subsea Tieback & Riser Flow Assurance Case
 CASE TITLE = "Deepwater Subsea Tieback & Catenary Riser"
 OPTIONS DTSTART = 0.05, TEND = 3600.0
-BRANCH LABEL = "SEABED_FLOWLINE", DIAMETER = 0.3048, ROUGHNESS = 4.5E-5
-GEOMETRY X = (0.0, 3000.0, 6500.0, 8200.0), Y = (-1150.0, -1180.0, -1120.0, -45.0)
-SOURCE LABEL = "WELLHEAD_A", BRANCH = "SEABED_FLOWLINE", MASSFLOW = 42.5, TEMPERATURE = 358.15, WATERCUT = 0.22
-VALVE LABEL = "TOPSIDE_CHOKE", BRANCH = "SEABED_FLOWLINE", OPENING = 0.68, CD = 0.84
-BOUNDARY NODE = "SEPARATOR_IN", TYPE = PRESSURE, PRESSURE = 35.0E5, TEMPERATURE = 308.15`,
+FLOWPATH NAME = "SEABED_FLOWLINE"
+PIPE LABEL = "SEABED_PIPE", LENGTH = 6500.0, DIAMETER = 0.3048, ELEVATION = -1120.0, ROUGHNESS = 4.5E-5
+PIPE LABEL = "CATENARY_RISER", LENGTH = 1700.0, DIAMETER = 0.3048, ELEVATION = 1075.0, ROUGHNESS = 4.5E-5
+SOURCE LABEL = "WELLHEAD_A", FLOWPATH = "SEABED_FLOWLINE", MASSFLOW = 42.5, TEMPERATURE = 358.15, WATERCUT = 0.22
+VALVE LABEL = "TOPSIDE_CHOKE", FLOWPATH = "SEABED_FLOWLINE", OPENING = 0.68, CD = 0.84
+NODE NAME = "WELLHEAD_IN", TYPE = TERMINAL, FLOWPATH = "SEABED_FLOWLINE", BOUNDARYPOSITION = 0.0, MASSRATE = 42.5, PRESSURE = 165.0E5, TEMPERATURE = 358.15
+NODE NAME = "SEPARATOR_IN", TYPE = PRESSURE, FLOWPATH = "SEABED_FLOWLINE", BOUNDARYPOSITION = 1.0, PRESSURE = 35.0E5, TEMPERATURE = 308.15`,
   },
 
   lps: {
@@ -1532,6 +2289,7 @@ INTEGRATION START 0 END 86400 DT 60 EOS AGA8`,
 RUNSPEC
 TITLE
   North Sea Fault-Block Waterflood Model
+/
 DIMENS
   12 12 5 /
 OIL
@@ -1697,7 +2455,26 @@ A2    TX_DN0        SerDes_Diff   85m     1.1n    0.4p
 [Model] SerDes_Diff
 Model_type I/O
 C_comp 0.65p 0.50p 0.85p
-[Voltage Range] 0.85V 0.80V 0.90V`,
+[Voltage Range] 0.85V 0.80V 0.90V
+
+[Pulldown]
+-0.850      -0.0220      -0.0170      -0.0280
+ 0.000       0.0000       0.0000       0.0000
+ 0.425       0.0085       0.0072       0.0098
+ 0.850       0.0170       0.0145       0.0196
+
+[Pullup]
+-0.850      -0.0215      -0.0168      -0.0275
+ 0.000       0.0000       0.0000       0.0000
+ 0.425       0.0084       0.0071       0.0096
+ 0.850       0.0168       0.0143       0.0193
+
+[Ramp]
+dV/dt_r 0.40V/0.024ns 0.32V/0.032ns 0.48V/0.018ns
+dV/dt_f 0.40V/0.024ns 0.32V/0.032ns 0.48V/0.018ns
+R_load 50
+
+[End]`,
   },
 
   touchstone: {
@@ -1710,12 +2487,12 @@ C_comp 0.65p 0.50p 0.85p
 # GHz S MA R 50
 ! Freq  |S11|  <S11    |S21|  <S21    |S12|  <S12    |S22|  <S22
 1.00    0.94  -22.0    0.18   68.0    0.18   68.0    0.94  -22.0
-1.80    0.78  -54.0    0.58   32.0    0.58   32.0    0.78  -54.0
-2.20    0.24  -88.0    0.95   -4.0    0.95   -4.0    0.24  -88.0
-2.45    0.06 -112.0    0.99  -28.0    0.99  -28.0    0.06 -112.0
-2.70    0.28 -142.0    0.94  -56.0    0.94  -56.0    0.28 -142.0
-3.20    0.82 -168.0    0.49  -92.0    0.49  -92.0    0.82 -168.0
-4.00    0.95  172.0    0.14 -124.0    0.14 -124.0    0.95  172.0`,
+1.80    0.78  -54.0    0.50   36.0    0.50   36.0    0.78  -54.0
+2.20    0.24  -88.0    0.92    2.0    0.92    2.0    0.24  -88.0
+2.45    0.06 -112.0    0.98  -22.0    0.98  -22.0    0.06 -112.0
+2.70    0.28 -142.0    0.90  -52.0    0.90  -52.0    0.28 -142.0
+3.20    0.82 -168.0    0.45  -78.0    0.45  -78.0    0.82 -168.0
+4.00    0.95  172.0    0.14  -98.0    0.14  -98.0    0.95  172.0`,
   },
 
   optical: {
@@ -2002,7 +2779,16 @@ Station Elevation Data= 5
 Cross Section Reach Lengths and Manning Values=
 250, 250, 250, 3, 0.045, 0.035, 0.045, 0, 0
 Bank Sta=20,80
-Exp/Contr=0.1,0.3`,
+Exp/Contr=0.1,0.3
+
+Boundary for River Reach & Node=Columbia,ReachA,1000
+Boundary Type=Flow Hydrograph
+Hydrograph Data= 2
+0, 320.0  24, 320.0
+
+Boundary for River Reach & Node=Columbia,ReachA,750
+Boundary Type=Normal Depth
+Friction Slope=0.0015`,
   },
 
   modflow: {
@@ -2063,21 +2849,157 @@ WASTE_ACCEPTANCE
 
   urdf: {
     filename: "ArticulatedArm3Dof.urdf",
-    title: "ROS URDF 3-DOF Articulated Industrial Robot Arm",
+    title: "ROS URDF 6-DOF Collaborative Manipulator + Mimic Parallel Gripper",
     description:
-      "Robot kinematic chain with base pedestal, rotating waist turret, shoulder link, forearm link, inertial tensors, and revolute joint limits.",
-    viewLabel: "URDF Kinematic Joint & Link Tree",
+      "Physically valid multi-material 6-DOF cobot kinematic chain with positive-definite inertia tensors, matching collision/visual geometries, revolute joint limits, and mimic parallel gripper jaws.",
+    viewLabel: "URDF 3D Kinematics, Inertia Tensor & Joint Tree",
     code: `<?xml version="1.0"?>
 <robot name="articulated_arm_3dof">
-  <link name="base_pedestal" />
-  <link name="waist_turret" />
-  <link name="upper_arm" />
-  <link name="forearm_wrist" />
+  <material name="carbon_dark"><color rgba="0.14 0.16 0.20 1.0" /></material>
+  <material name="cobalt_blue"><color rgba="0.14 0.44 0.82 1.0" /></material>
+  <material name="brushed_alu"><color rgba="0.76 0.80 0.86 1.0" /></material>
+  <material name="safety_amber"><color rgba="0.92 0.56 0.12 1.0" /></material>
+
+  <link name="base_pedestal">
+    <inertial>
+      <origin xyz="0 0 0.12" rpy="0 0 0" />
+      <mass value="12.0" />
+      <inertia ixx="0.14" ixy="0" ixz="0" iyy="0.14" iyz="0" izz="0.18" />
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0.12" rpy="0 0 0" />
+      <geometry><cylinder radius="0.14" length="0.24" /></geometry>
+      <material name="carbon_dark" />
+    </visual>
+    <collision>
+      <origin xyz="0 0 0.12" rpy="0 0 0" />
+      <geometry><cylinder radius="0.14" length="0.24" /></geometry>
+    </collision>
+  </link>
+
+  <link name="waist_turret">
+    <inertial>
+      <origin xyz="0 0 0.08" rpy="0 0 0" />
+      <mass value="5.4" />
+      <inertia ixx="0.045" ixy="0" ixz="0" iyy="0.045" iyz="0" izz="0.052" />
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0.08" rpy="0 0 0" />
+      <geometry><cylinder radius="0.095" length="0.16" /></geometry>
+      <material name="cobalt_blue" />
+    </visual>
+    <collision>
+      <origin xyz="0 0 0.08" rpy="0 0 0" />
+      <geometry><cylinder radius="0.095" length="0.16" /></geometry>
+    </collision>
+  </link>
+
+  <link name="upper_arm">
+    <inertial>
+      <origin xyz="0 0 0.24" rpy="0 0 0" />
+      <mass value="4.6" />
+      <inertia ixx="0.092" ixy="0" ixz="0" iyy="0.092" iyz="0" izz="0.014" />
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0.24" rpy="0 0 0" />
+      <geometry><cylinder radius="0.052" length="0.48" /></geometry>
+      <material name="brushed_alu" />
+    </visual>
+    <collision>
+      <origin xyz="0 0 0.24" rpy="0 0 0" />
+      <geometry><cylinder radius="0.052" length="0.48" /></geometry>
+    </collision>
+  </link>
+
+  <link name="forearm_wrist">
+    <inertial>
+      <origin xyz="0 0 0.19" rpy="0 0 0" />
+      <mass value="2.8" />
+      <inertia ixx="0.036" ixy="0" ixz="0" iyy="0.036" iyz="0" izz="0.008" />
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0.19" rpy="0 0 0" />
+      <geometry><cylinder radius="0.040" length="0.38" /></geometry>
+      <material name="brushed_alu" />
+    </visual>
+    <collision>
+      <origin xyz="0 0 0.19" rpy="0 0 0" />
+      <geometry><cylinder radius="0.040" length="0.38" /></geometry>
+    </collision>
+  </link>
+
+  <link name="wrist_roll_hub">
+    <inertial>
+      <origin xyz="0 0 0.05" rpy="0 0 0" />
+      <mass value="1.2" />
+      <inertia ixx="0.006" ixy="0" ixz="0" iyy="0.006" iyz="0" izz="0.005" />
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0.05" rpy="0 0 0" />
+      <geometry><cylinder radius="0.038" length="0.10" /></geometry>
+      <material name="cobalt_blue" />
+    </visual>
+    <collision>
+      <origin xyz="0 0 0.05" rpy="0 0 0" />
+      <geometry><cylinder radius="0.038" length="0.10" /></geometry>
+    </collision>
+  </link>
+
+  <link name="gripper_palm">
+    <inertial>
+      <origin xyz="0 0 0.03" rpy="0 0 0" />
+      <mass value="0.85" />
+      <inertia ixx="0.003" ixy="0" ixz="0" iyy="0.004" iyz="0" izz="0.003" />
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0.03" rpy="0 0 0" />
+      <geometry><box size="0.08 0.12 0.05" /></geometry>
+      <material name="safety_amber" />
+    </visual>
+    <collision>
+      <origin xyz="0 0 0.03" rpy="0 0 0" />
+      <geometry><box size="0.08 0.12 0.05" /></geometry>
+    </collision>
+  </link>
+
+  <link name="finger_left">
+    <inertial>
+      <origin xyz="0 0 0.04" rpy="0 0 0" />
+      <mass value="0.18" />
+      <inertia ixx="0.0004" ixy="0" ixz="0" iyy="0.0004" iyz="0" izz="0.0002" />
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0.04" rpy="0 0 0" />
+      <geometry><box size="0.02 0.015 0.08" /></geometry>
+      <material name="carbon_dark" />
+    </visual>
+    <collision>
+      <origin xyz="0 0 0.04" rpy="0 0 0" />
+      <geometry><box size="0.02 0.015 0.08" /></geometry>
+    </collision>
+  </link>
+
+  <link name="finger_right">
+    <inertial>
+      <origin xyz="0 0 0.04" rpy="0 0 0" />
+      <mass value="0.18" />
+      <inertia ixx="0.0004" ixy="0" ixz="0" iyy="0.0004" iyz="0" izz="0.0002" />
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0.04" rpy="0 0 0" />
+      <geometry><box size="0.02 0.015 0.08" /></geometry>
+      <material name="carbon_dark" />
+    </visual>
+    <collision>
+      <origin xyz="0 0 0.04" rpy="0 0 0" />
+      <geometry><box size="0.02 0.015 0.08" /></geometry>
+    </collision>
+  </link>
 
   <joint name="j1_waist_yaw" type="revolute">
     <parent link="base_pedestal" />
     <child link="waist_turret" />
-    <origin xyz="0 0 0.32" rpy="0 0 0" />
+    <origin xyz="0 0 0.24" rpy="0 0 0" />
     <axis xyz="0 0 1" />
     <limit lower="-3.14" upper="3.14" effort="180" velocity="2.5" />
   </joint>
@@ -2085,7 +3007,7 @@ WASTE_ACCEPTANCE
   <joint name="j2_shoulder_pitch" type="revolute">
     <parent link="waist_turret" />
     <child link="upper_arm" />
-    <origin xyz="0 0 0.24" rpy="0 0 0" />
+    <origin xyz="0 0 0.16" rpy="0 0 0" />
     <axis xyz="0 1 0" />
     <limit lower="-1.57" upper="1.57" effort="140" velocity="2.2" />
   </joint>
@@ -2093,9 +3015,42 @@ WASTE_ACCEPTANCE
   <joint name="j3_elbow_pitch" type="revolute">
     <parent link="upper_arm" />
     <child link="forearm_wrist" />
-    <origin xyz="0 0 0.55" rpy="0 0 0" />
+    <origin xyz="0 0 0.48" rpy="0 0 0" />
     <axis xyz="0 1 0" />
     <limit lower="-2.20" upper="2.20" effort="95" velocity="3.0" />
+  </joint>
+
+  <joint name="j4_wrist_roll" type="revolute">
+    <parent link="forearm_wrist" />
+    <child link="wrist_roll_hub" />
+    <origin xyz="0 0 0.38" rpy="0 0 0" />
+    <axis xyz="0 0 1" />
+    <limit lower="-3.14" upper="3.14" effort="45" velocity="4.0" />
+  </joint>
+
+  <joint name="j5_wrist_pitch" type="revolute">
+    <parent link="wrist_roll_hub" />
+    <child link="gripper_palm" />
+    <origin xyz="0 0 0.10" rpy="0 0 0" />
+    <axis xyz="0 1 0" />
+    <limit lower="-1.75" upper="1.75" effort="35" velocity="3.5" />
+  </joint>
+
+  <joint name="j_finger_left" type="prismatic">
+    <parent link="gripper_palm" />
+    <child link="finger_left" />
+    <origin xyz="0 0.035 0.055" rpy="0 0 0" />
+    <axis xyz="0 1 0" />
+    <limit lower="-0.02" upper="0.02" effort="40" velocity="0.2" />
+  </joint>
+
+  <joint name="j_finger_right" type="prismatic">
+    <parent link="gripper_palm" />
+    <child link="finger_right" />
+    <origin xyz="0 -0.035 0.055" rpy="0 0 0" />
+    <axis xyz="0 1 0" />
+    <limit lower="-0.02" upper="0.02" effort="40" velocity="0.2" />
+    <mimic joint="j_finger_left" multiplier="-1.0" offset="0.0" />
   </joint>
 </robot>`,
   },
@@ -2190,11 +3145,10 @@ Zone,
   0.0, 12.0, 0.0,
   1, 1, 3.6, 360.0;
 
-ZoneHVAC:IdealLoadsAirSystem,
+HVACTemplate:Zone:IdealLoadsAirSystem,
   SouthZoneIdealAir,
+  SouthPerimeterZone,
   AlwaysOn,
-  SouthSupplyInlet,
-  SouthExhaustOutlet,
   50.0,
   13.0;`,
   },
@@ -2261,7 +3215,13 @@ OUT_River 96.5       FREE
 ;;Name    FromNode   ToNode     Length   Roughness
 C_Upper   J1         J2         210.0    0.013
 C_Mid     J2         J3         185.0    0.013
-C_Out     J3         OUT_River  160.0    0.013`,
+C_Out     J3         OUT_River  160.0    0.013
+
+[XSECTIONS]
+;;Link    Shape      Geom1  Geom2  Geom3  Geom4  Barrels
+C_Upper   CIRCULAR   1.0    0      0      0      1
+C_Mid     CIRCULAR   1.2    0      0      0      1
+C_Out     CIRCULAR   1.5    0      0      0      1`,
   },
 
   aspen: {
@@ -2275,10 +3235,17 @@ COMPONENTS
   METHANOL CH4O /
   WATER H2O
 FLOWSHEET
-  BLOCK B_MIX   IN=CRUDE_FD RECYCLE  OUT=MIX_OUT
-  BLOCK B_HEAT  IN=MIX_OUT           OUT=HOT_FEED
-  BLOCK B_FLASH IN=HOT_FEED          OUT=VAP_TOP LIQ_BOT
-  BLOCK B_COL   IN=LIQ_BOT           OUT=DISTILL BOTTOMS
+  BLOCK B_MIX   IN=CRUDE_FD MAKEUP_MEOH OUT=MIX_OUT
+  BLOCK B_HEAT  IN=MIX_OUT                OUT=HOT_FEED
+  BLOCK B_FLASH IN=HOT_FEED               OUT=VAP_TOP LIQ_BOT
+  BLOCK B_COL   IN=LIQ_BOT                OUT=DISTILL BOTTOMS
+PROPERTIES NRTL
+STREAM CRUDE_FD
+  SUBSTREAM MIXED TEMP=25.0 PRES=1.20 MOLE-FLOW=100.0
+  MOLE-FRAC METHANOL 0.55 / WATER 0.45
+STREAM MAKEUP_MEOH
+  SUBSTREAM MIXED TEMP=25.0 PRES=1.20 MOLE-FLOW=15.0
+  MOLE-FRAC METHANOL 0.99 / WATER 0.01
 BLOCK B_MIX MIXER
   PARAM PRES=1.20
 BLOCK B_HEAT HEATER
@@ -2357,6 +3324,7 @@ BLOCK B_COL RADFRAC
           "control-id": "ac-2",
           "by-components": [
             {
+              "uuid": "bbbbbbbb-cccc-4ddd-8eee-ffffffffffff",
               "component-uuid": "11111111-2222-4333-8444-555555555555",
               "description": "Enforces hardware-isolated role-based authentication."
             }
@@ -2370,34 +3338,228 @@ BLOCK B_COL RADFRAC
 
   qif: {
     filename: "TurbineBladeInspection.qif",
-    title: "ISO 23952 QIF 3.0 GD&T Datum & CMM Inspection Plan",
+    title: "ISO 23952 QIF 3.0 ASME Y14.5 GD&T, CMM TUR & 3D MBD Inspection Plan",
     description:
-      "Quality Information Framework (QIF) digital metrology document linking datum reference frames and true-position tolerances to CMM measurement results.",
-    viewLabel: "QIF GD&T Tolerance & CMM Metrology Chain",
+      "Full QIF 3.0 metrology plan with calibrated bridge CMM resource, 3D Plane/Cylinder features, A|B(M)|C datum reference frames, MMC bonus true-position FCFs, and CMM actual inspection results paired with a STEP B-Rep.",
+    viewLabel: "QIF GD&T Traceability, SPC & 3D MBD Inspection",
     code: `<?xml version="1.0" encoding="UTF-8"?>
-<QIFDocument xmlns="http://qifstandards.org/xsd/qif3" versionQIF="3.0.0" idMax="40">
+<QIFDocument xmlns="http://qifstandards.org/xsd/qif3" versionQIF="3.0.0" idMax="90">
   <QPId>f47ac10b-58cc-4372-a567-0e02b2c3d479</QPId>
-  <DatumDefinitions n="1">
-    <DatumDefinition id="10"><DatumLabel>A</DatumLabel></DatumDefinition>
+  <Header>
+    <PartName>HP_Turbine_Mounting_Disk_RevB</PartName>
+  </Header>
+  <MeasurementResources>
+    <MeasurementDevices n="1">
+      <CMM id="5">
+        <Name>ZEISS CONTURA G2 Bridge CMM</Name>
+        <CalibrationUncertainty>0.0018</CalibrationUncertainty>
+      </CMM>
+    </MeasurementDevices>
+  </MeasurementResources>
+  <DatumDefinitions n="2">
+    <DatumDefinition id="10"><DatumLabel>A</DatumLabel><FeatureNominalId>30</FeatureNominalId></DatumDefinition>
+    <DatumDefinition id="11"><DatumLabel>B</DatumLabel><FeatureNominalId>31</FeatureNominalId></DatumDefinition>
   </DatumDefinitions>
-  <DatumReferenceFrames n="1">
+  <DatumReferenceFrames n="2">
     <DatumReferenceFrame id="12">
+      <Datums n="2">
+        <Datum><SimpleDatum id="10"/><MaterialModifier>NONE</MaterialModifier><ReferencedComponent>ACTUAL</ReferencedComponent></Datum>
+        <Datum><SimpleDatum id="11"/><MaterialModifier>MAXIMUM</MaterialModifier><ReferencedComponent>ACTUAL</ReferencedComponent></Datum>
+      </Datums>
+    </DatumReferenceFrame>
+    <DatumReferenceFrame id="13">
       <Datums n="1">
         <Datum><SimpleDatum id="10"/><MaterialModifier>NONE</MaterialModifier><ReferencedComponent>ACTUAL</ReferencedComponent></Datum>
       </Datums>
     </DatumReferenceFrame>
   </DatumReferenceFrames>
+  <Features>
+    <FeatureNominals n="4">
+      <PlaneFeatureNominal id="30">
+        <Name>Datum_A_MountingFace</Name>
+        <Location>0.0 0.0 18.0</Location>
+        <Normal>0.0 0.0 1.0</Normal>
+        <ProbingPoints>12</ProbingPoints>
+        <StepEntityId>#145</StepEntityId>
+      </PlaneFeatureNominal>
+      <CylinderFeatureNominal id="31">
+        <Name>Datum_B_PilotBore</Name>
+        <Location>0.0 0.0 9.0</Location>
+        <Axis>0.0 0.0 1.0</Axis>
+        <Diameter>32.000</Diameter>
+        <Length>18.0</Length>
+        <ProbingPoints>16</ProbingPoints>
+        <StepEntityId>#147</StepEntityId>
+      </CylinderFeatureNominal>
+      <CylinderFeatureNominal id="32">
+        <Name>BoltHole_01_M8</Name>
+        <Location>34.0 0.0 9.0</Location>
+        <Axis>0.0 0.0 1.0</Axis>
+        <Diameter>8.400</Diameter>
+        <Length>18.0</Length>
+        <ProbingPoints>10</ProbingPoints>
+      </CylinderFeatureNominal>
+      <CylinderFeatureNominal id="33">
+        <Name>BoltHole_02_M8</Name>
+        <Location>-34.0 0.0 9.0</Location>
+        <Axis>0.0 0.0 1.0</Axis>
+        <Diameter>8.400</Diameter>
+        <Length>18.0</Length>
+        <ProbingPoints>10</ProbingPoints>
+      </CylinderFeatureNominal>
+    </FeatureNominals>
+  </Features>
   <Characteristics>
-    <CharacteristicDefinitions n="1">
-      <PositionCharacteristicDefinition id="20">
-        <ToleranceValue>0.025</ToleranceValue>
+    <CharacteristicDefinitions n="3">
+      <FlatnessCharacteristicDefinition id="20">
+        <Name>Flatness_DatumA</Name>
+        <FeatureNominalId>30</FeatureNominalId>
+        <ToleranceValue>0.015</ToleranceValue>
+        <MeasurementDeviceId>5</MeasurementDeviceId>
+      </FlatnessCharacteristicDefinition>
+      <CylindricityCharacteristicDefinition id="21">
+        <Name>Cylindricity_PilotBore</Name>
+        <FeatureNominalId>31</FeatureNominalId>
+        <ToleranceValue>0.020</ToleranceValue>
+        <MeasurementDeviceId>5</MeasurementDeviceId>
+      </CylindricityCharacteristicDefinition>
+      <PositionCharacteristicDefinition id="22">
+        <Name>TruePosition_BoltCircle</Name>
+        <FeatureNominalId>32</FeatureNominalId>
+        <ToleranceValue>0.040</ToleranceValue>
         <DatumReferenceFrameId>12</DatumReferenceFrameId>
         <MaterialCondition>MAXIMUM</MaterialCondition>
         <ZoneShape><DiametricalZone/></ZoneShape>
+        <MeasurementDeviceId>5</MeasurementDeviceId>
       </PositionCharacteristicDefinition>
     </CharacteristicDefinitions>
   </Characteristics>
+  <Results>
+    <MeasuredCharacteristics n="6">
+      <GeometricCharacteristicActual id="60">
+        <CharacteristicNominalId>20</CharacteristicNominalId>
+        <PartSerialNumber>SN-001</PartSerialNumber>
+        <Value>0.006</Value>
+        <Status>PASS</Status>
+      </GeometricCharacteristicActual>
+      <GeometricCharacteristicActual id="61">
+        <CharacteristicNominalId>20</CharacteristicNominalId>
+        <PartSerialNumber>SN-002</PartSerialNumber>
+        <Value>0.008</Value>
+        <Status>PASS</Status>
+      </GeometricCharacteristicActual>
+      <GeometricCharacteristicActual id="62">
+        <CharacteristicNominalId>21</CharacteristicNominalId>
+        <PartSerialNumber>SN-001</PartSerialNumber>
+        <Value>0.009</Value>
+        <Status>PASS</Status>
+      </GeometricCharacteristicActual>
+      <GeometricCharacteristicActual id="63">
+        <CharacteristicNominalId>21</CharacteristicNominalId>
+        <PartSerialNumber>SN-002</PartSerialNumber>
+        <Value>0.011</Value>
+        <Status>PASS</Status>
+      </GeometricCharacteristicActual>
+      <GeometricCharacteristicActual id="64">
+        <CharacteristicNominalId>22</CharacteristicNominalId>
+        <PartSerialNumber>SN-001</PartSerialNumber>
+        <Value>0.018</Value>
+        <ActualFeatureSize>8.412</ActualFeatureSize>
+        <Status>PASS</Status>
+      </GeometricCharacteristicActual>
+      <GeometricCharacteristicActual id="65">
+        <CharacteristicNominalId>22</CharacteristicNominalId>
+        <PartSerialNumber>SN-002</PartSerialNumber>
+        <Value>0.022</Value>
+        <ActualFeatureSize>8.415</ActualFeatureSize>
+        <Status>PASS</Status>
+      </GeometricCharacteristicActual>
+    </MeasuredCharacteristics>
+  </Results>
 </QIFDocument>`,
+    companionFiles: [
+      {
+        filename: "TurbineDiskNominal.step",
+        langSlug: "step",
+        code: `ISO-10303-21;
+HEADER;
+FILE_DESCRIPTION(('Nominal HP Turbine Mounting Disk B-Rep for QIF 3.0 MBD Inspection'),'2;1');
+FILE_NAME('TurbineDiskNominal.step','2026-04-01T12:00:00',('ModelScript'),(''),'','','');
+FILE_SCHEMA(('AP242_MANAGED_MODEL_BASED_3D_ENGINEERING_MIM_LF'));
+ENDSEC;
+DATA;
+#1 = APPLICATION_CONTEXT('managed model based 3d engineering');
+#2 = PRODUCT_CONTEXT('',#1,'mechanical');
+#3 = PRODUCT_DEFINITION_CONTEXT('part definition',#1,'design');
+#10 = PRODUCT('TURBINE_DISK','HP Turbine Mounting Disk','',(#2));
+#11 = PRODUCT_DEFINITION_FORMATION('1','Rev B',#10);
+#12 = PRODUCT_DEFINITION('design','',#11,#3);
+#13 = PRODUCT_DEFINITION_SHAPE('DiskShape','',#12);
+#40 = CARTESIAN_POINT('Origin',(0.0,0.0,0.0));
+#41 = DIRECTION('Z_Axis',(0.0,0.0,1.0));
+#42 = DIRECTION('X_Axis',(1.0,0.0,0.0));
+#43 = AXIS2_PLACEMENT_3D('BaseFrame',#40,#41,#42);
+#44 = CARTESIAN_POINT('TopOrigin',(0.0,0.0,18.0));
+#45 = AXIS2_PLACEMENT_3D('TopFrame',#44,#41,#42);
+#62 = (LENGTH_UNIT() NAMED_UNIT(*) SI_UNIT(.MILLI.,.METRE.));
+#65 = UNCERTAINTY_MEASURE_WITH_UNIT(LENGTH_MEASURE(1.0E-5),#62,'distance_accuracy_value','');
+#66 = ( GEOMETRIC_REPRESENTATION_CONTEXT(3) GLOBAL_UNCERTAINTY_ASSIGNED_CONTEXT((#65)) GLOBAL_UNIT_ASSIGNED_CONTEXT((#62)) REPRESENTATION_CONTEXT('Context3D','3D') );
+#100 = CYLINDRICAL_SURFACE('DiskOuterCyl',#43,45.0);
+#101 = CYLINDRICAL_SURFACE('PilotBoreCyl',#43,16.0);
+#102 = PLANE('DiskBotPlane',#43);
+#103 = PLANE('DatumA_TopPlane',#45);
+#104 = CIRCLE('OuterBotCirc',#43,45.0);
+#105 = CIRCLE('OuterTopCirc',#45,45.0);
+#106 = CIRCLE('BoreBotCirc',#43,16.0);
+#107 = CIRCLE('BoreTopCirc',#45,16.0);
+#108 = CARTESIAN_POINT('P_OB',(45.0,0.0,0.0));
+#109 = CARTESIAN_POINT('P_OT',(45.0,0.0,18.0));
+#110 = CARTESIAN_POINT('P_IB',(16.0,0.0,0.0));
+#111 = CARTESIAN_POINT('P_IT',(16.0,0.0,18.0));
+#112 = VERTEX_POINT('V_OB',#108);
+#113 = VERTEX_POINT('V_OT',#109);
+#114 = VERTEX_POINT('V_IB',#110);
+#115 = VERTEX_POINT('V_IT',#111);
+#116 = EDGE_CURVE('E_OB',#112,#112,#104,.T.);
+#117 = EDGE_CURVE('E_OT',#113,#113,#105,.T.);
+#118 = EDGE_CURVE('E_IB',#114,#114,#106,.T.);
+#119 = EDGE_CURVE('E_IT',#115,#115,#107,.T.);
+#120 = ORIENTED_EDGE('',*,*,#116,.T.);
+#121 = ORIENTED_EDGE('',*,*,#116,.F.);
+#122 = ORIENTED_EDGE('',*,*,#117,.T.);
+#123 = ORIENTED_EDGE('',*,*,#117,.F.);
+#124 = ORIENTED_EDGE('',*,*,#118,.T.);
+#125 = ORIENTED_EDGE('',*,*,#118,.F.);
+#126 = ORIENTED_EDGE('',*,*,#119,.T.);
+#127 = ORIENTED_EDGE('',*,*,#119,.F.);
+#128 = EDGE_LOOP('L_OB',(#121));
+#129 = EDGE_LOOP('L_OT',(#122));
+#130 = EDGE_LOOP('L_IB',(#124));
+#131 = EDGE_LOOP('L_IT',(#127));
+#132 = EDGE_LOOP('L_CYL_OB',(#120));
+#133 = EDGE_LOOP('L_CYL_OT',(#123));
+#134 = EDGE_LOOP('L_BORE_B',(#125));
+#135 = EDGE_LOOP('L_BORE_T',(#126));
+#136 = FACE_OUTER_BOUND('FB_BOT_O',#128,.T.);
+#137 = FACE_BOUND('FB_BOT_I',#130,.T.);
+#138 = FACE_OUTER_BOUND('FB_TOP_O',#129,.T.);
+#139 = FACE_BOUND('FB_TOP_I',#131,.T.);
+#140 = FACE_OUTER_BOUND('FB_CYL_1',#132,.T.);
+#141 = FACE_BOUND('FB_CYL_2',#133,.T.);
+#142 = FACE_OUTER_BOUND('FB_BORE_1',#134,.T.);
+#143 = FACE_BOUND('FB_BORE_2',#135,.T.);
+#144 = ADVANCED_FACE('F_DiskBot',(#136,#137),#102,.F.);
+#145 = ADVANCED_FACE('F_DatumA_Top',(#138,#139),#103,.T.);
+#146 = ADVANCED_FACE('F_DiskOuter',(#140,#141),#100,.T.);
+#147 = ADVANCED_FACE('F_DatumB_PilotBore',(#142,#143),#101,.F.);
+#148 = CLOSED_SHELL('TurbineDiskShell',(#144,#145,#146,#147));
+#149 = MANIFOLD_SOLID_BREP('HP_Turbine_Disk',#148);
+#250 = ADVANCED_BREP_SHAPE_REPRESENTATION('TurbineDiskNominal',(#149,#43),#66);
+#251 = SHAPE_DEFINITION_REPRESENTATION(#13,#250);
+ENDSEC;
+END-ISO-10303-21;`,
+      },
+    ],
   },
 
   automationml: {
@@ -2421,6 +3583,12 @@ BLOCK B_COL RADFRAC
     </InternalElement>
     <InternalLink Name="ProfinetLink_1" RefPartnerSideA="1001:1002" RefPartnerSideB="2001:2002"/>
   </InstanceHierarchy>
+  <SystemUnitClassLib Name="RobotLib">
+    <SystemUnitClass Name="Manipulator6DOF" />
+  </SystemUnitClassLib>
+  <SystemUnitClassLib Name="ControlLib">
+    <SystemUnitClass Name="SafetyPLC" />
+  </SystemUnitClassLib>
 </CAEXFile>`,
   },
 
@@ -2430,18 +3598,39 @@ BLOCK B_COL RADFRAC
     description:
       "Equation-oriented process model coupling Arrhenius first-order reaction kinetics with jacketed heat transfer.",
     viewLabel: "gPROMS Process Flowsheet & DAE Equations",
-    code: `PARAMETER
-  k0   AS REAL DEFAULT 1.2e6 ;
-  Ea_R AS REAL DEFAULT 4500.0 ;
-  V    AS REAL DEFAULT 2.5 ;
-VARIABLE
-  Ca   AS Concentration ;
-  T    AS Temperature ;
-  r_A  AS ReactionRate ;
-EQUATION
-  r_A = k0 * EXP(-Ea_R / T) * Ca ;
-  V * $Ca = 1.2 * (2.0 - Ca) - V * r_A ;
-  V * 4184.0 * $T = 1.2 * 4184.0 * (300.0 - T) + 65000.0 * V * r_A ;`,
+    code: `DECLARE
+  TYPE
+    Concentration = 1.0 : 0.0 : 100.0 UNIT = "mol/L"
+    Temperature   = 350.0 : 250.0 : 600.0 UNIT = "K"
+    ReactionRate  = 0.0 : -1000.0 : 1000.0 UNIT = "mol/(L*s)"
+  END
+END
+
+MODEL ExothermicCSTR
+  PARAMETER
+    k0   AS REAL DEFAULT 1.2e6
+    Ea_R AS REAL DEFAULT 4500.0
+    V    AS REAL DEFAULT 2.5
+  VARIABLE
+    Ca   AS Concentration
+    T    AS Temperature
+    r_A  AS ReactionRate
+  EQUATION
+    r_A = k0 * EXP(-Ea_R / T) * Ca ;
+    V * $Ca = 1.2 * (2.0 - Ca) - V * r_A ;
+    V * 4184.0 * $T = 1.2 * 4184.0 * (300.0 - T) + 65000.0 * V * r_A ;
+END
+
+PROCESS ExothermicCstrRun
+  UNIT
+    R101 AS ExothermicCSTR
+  INITIAL
+    R101.Ca := 1.0 ;
+    R101.T := 310.0 ;
+  SOLUTIONPARAMETERS
+    ReportingInterval := 0.5 ;
+    TotalTime := 30.0 ;
+END`,
   },
 
   cantera: {
@@ -2454,11 +3643,19 @@ EQUATION
 
 ideal_gas(
     name="h2_air_mix",
-    elements="H O N Ar",
+    elements="H O N",
     species="H2 O2 H O OH H2O N2",
     reactions="all",
     initial_state=state(temperature=1200.0, pressure=101325.0, mole_fractions="H2:2.0, O2:1.0, N2:3.76")
 )
+
+species(name="H2",  atoms="H:2",     thermo=(NASA([200.0, 1000.0], [2.344, 7.981e-3, -1.948e-5, 2.016e-8, -7.376e-12, -917.9, 0.683]), NASA([1000.0, 3500.0], [3.337, -4.940e-5, 4.995e-7, -1.796e-10, 2.003e-14, -950.2, -3.205])))
+species(name="O2",  atoms="O:2",     thermo=(NASA([200.0, 1000.0], [3.782, -2.997e-3, 9.847e-6, -9.681e-9, 3.244e-12, -1063.9, 3.658]), NASA([1000.0, 3500.0], [3.283, 1.483e-3, -7.580e-7, 2.095e-10, -2.167e-14, -1088.5, 5.453])))
+species(name="H",   atoms="H:1",     thermo=(NASA([200.0, 1000.0], [2.5, 0.0, 0.0, 0.0, 0.0, 25473.7, -0.447]), NASA([1000.0, 3500.0], [2.5, 0.0, 0.0, 0.0, 0.0, 25473.7, -0.447])))
+species(name="O",   atoms="O:1",     thermo=(NASA([200.0, 1000.0], [3.168, -3.279e-3, 6.643e-6, -6.128e-9, 2.112e-12, 29122.3, 2.052]), NASA([1000.0, 3500.0], [2.569, -8.597e-5, 4.195e-8, -1.001e-11, 1.228e-15, 29217.6, 4.784])))
+species(name="OH",  atoms="O:1 H:1", thermo=(NASA([200.0, 1000.0], [3.992, -2.401e-3, 4.617e-6, -3.881e-9, 1.364e-12, 3615.1, -0.104]), NASA([1000.0, 3500.0], [3.093, 5.484e-4, 1.265e-7, -8.794e-11, 1.174e-14, 3858.7, 4.477])))
+species(name="H2O", atoms="H:2 O:1", thermo=(NASA([200.0, 1000.0], [4.199, -2.036e-3, 6.520e-6, -5.488e-9, 1.772e-12, -30293.7, -0.849]), NASA([1000.0, 3500.0], [3.034, 2.177e-3, -1.641e-7, -9.704e-11, 1.682e-14, -30004.3, 4.967])))
+species(name="N2",  atoms="N:2",     thermo=(NASA([200.0, 1000.0], [3.299, 1.408e-3, -3.963e-6, 5.642e-9, -2.445e-12, -1020.9, 3.950]), NASA([1000.0, 3500.0], [2.927, 1.488e-3, -5.685e-7, 1.010e-10, -6.753e-15, -922.8, 5.981])))
 
 reaction("H + O2 <=> O + OH", [3.547e15, -0.406, 16599.0])
 reaction("O + H2 <=> H + OH", [5.080e04,  2.670,  6290.0])
@@ -2493,10 +3690,19 @@ END`,
     description:
       "Canonical OpenSMILES chemical structure table with aromaticity, stereochemistry, and molecular property checks.",
     viewLabel: "SMILES Molecular Graph & Valence Topology",
-    code: `CC(=O)Oc1ccccc1C(=O)O\tAspirin
+    code: `# OpenSMILES Small-Molecule Pharmaceutical & Process Chemistry Library
+CC(=O)Oc1ccccc1C(=O)O\tAspirin
 CC(=O)Nc1ccc(O)cc1\tParacetamol
 CC(C)Cc1ccc(cc1)[C@@H](C)C(=O)O\tDexibuprofen
-CN1C=NC2=C1C(=O)N(C(=O)N2C)C\tCaffeine`,
+CN1C=NC2=C1C(=O)N(C(=O)N2C)C\tCaffeine
+COc1ccc2cc([C@H](C)C(=O)O)ccc2c1\tNaproxen
+Cc1ccc(C)c(Nc2ccccc2C(=O)O)c1C\tMefenamicAcid
+CC(C)(C)NCC(O)c1ccc(O)c(CO)c1\tSalbutamol
+Fc1ccc(C(c2ccc(F)cc2)N2CCN(CC=Cc3ccccc3)CC2)cc1\tFlunarizine
+CN(C)CCC=C1c2ccccc2CCc2ccccc12\tAmitriptyline
+CC(=O)N[C@@H](CS)C(=O)O\tN_Acetylcysteine
+NS(=O)(=O)c1cc(C(=O)O)c(NCc2ccco2)cc1Cl\tFurosemide
+O=C(O)c1ccccc1O\tSalicylicAcid`,
   },
 
   antimony: {
@@ -2566,16 +3772,16 @@ FEATURES             Location/Qualifiers
                      /label="T7_promoter"
      RBS             25..36
                      /label="ribosome_binding_site"
-     CDS             43..150
+     CDS             81..158
                      /gene="gfp"
                      /codon_start=1
                      /product="Green Fluorescent Protein"
-     terminator      155..180
+     terminator      160..180
                      /label="T7_terminator"
 ORIGIN
-        1 taatacgact cactataggg agaccacaac ggtttccctc tagaaataat tttgtttaac
-       61 tttaagaagg agatatacca tgggcagca gccatcatca tcatcatcac agcagcggcc
-      121 tggtgccgcg cggcagccat atggctagct aactagcata accccttggg gcctctaaac
+        1 taatacgact cactataggg agaccacaac ggtttccctc tggaaataat tttgttcaac
+       61 tttaagaagg agatatacca tgggcagcag ccatcatcat catcatcaca gcagcggcct
+      121 ggtgccgcgc ggcagccata tggccagcta ctcagtaaac ccccttgggg cctctaaacg
 //`,
   },
 
@@ -2641,17 +3847,15 @@ END`,
     viewLabel: "SBOL 3.1 Genetic Construct Architecture",
     code: `<?xml version="1.0" encoding="UTF-8"?>
 <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
-         xmlns:sbol="http://sbols.org/v3#">
-  <sbol:Component rdf:about="https://modelscript.org/sbol/ToggleCassette">
-    <sbol:displayId>ToggleCassette</sbol:displayId>
-    <sbol:type rdf:resource="https://identifiers.org/SBO:0000251"/>
-    <sbol:role rdf:resource="http://identifiers.org/SO:0005850"/>
-    <sbol:hasFeature>
-      <sbol:SubComponent rdf:about="https://modelscript.org/sbol/ToggleCassette/sc_pTet">
-        <sbol:displayId>sc_pTet</sbol:displayId>
-        <sbol:instanceOf rdf:resource="https://modelscript.org/sbol/pTet_Promoter"/>
-      </sbol:SubComponent>
-    </sbol:hasFeature>
+         xmlns:sbol="http://sbols.org/v3#"
+         xml:base="https://modelscript.org/sbol/">
+  <sbol:Component displayId="pTet_Promoter" name="TetR-Repressible Promoter" role="SO:0000167"/>
+  <sbol:Component displayId="rbs_B0034" name="Ribosome Binding Site" role="SO:0000139"/>
+  <sbol:Component displayId="cds_LacI" name="LacI Repressor CDS" role="SO:0000316"/>
+  <sbol:Component displayId="ToggleCassette" name="Toggle Switch Cassette" role="SO:0000804">
+    <sbol:SubComponent displayId="sc_pTet" instanceOf="pTet_Promoter" start="1" end="54"/>
+    <sbol:SubComponent displayId="sc_rbs" instanceOf="rbs_B0034" start="55" end="66"/>
+    <sbol:SubComponent displayId="sc_cds" instanceOf="cds_LacI" start="67" end="1146"/>
   </sbol:Component>
 </rdf:RDF>`,
   },
@@ -2705,6 +3909,20 @@ END`,
     <ForceSet>
       <objects>
         <Thelen2003Muscle name="biceps_brachii">
+          <GeometryPath>
+            <PathPointSet>
+              <objects>
+                <PathPoint name="biceps_origin">
+                  <socket_parent_frame>humerus</socket_parent_frame>
+                  <location>0.01 0.25 0.0</location>
+                </PathPoint>
+                <PathPoint name="biceps_insertion">
+                  <socket_parent_frame>radius_ulna</socket_parent_frame>
+                  <location>0.02 0.05 0.0</location>
+                </PathPoint>
+              </objects>
+            </PathPointSet>
+          </GeometryPath>
           <max_isometric_force>624.3</max_isometric_force>
           <optimal_fiber_length>0.1157</optimal_fiber_length>
           <tendon_slack_length>0.1923</tendon_slack_length>
@@ -2722,22 +3940,41 @@ END`,
       "Radiation oncology treatment plan specifying PTV_7800 target prescription, OAR QUANTEC constraints, and 6 MV photon beams.",
     viewLabel: "DICOM-RT Beam Geometry & DVH Verification",
     code: `{
-  "Modality": "RTPLAN",
-  "RTPlanLabel": "PROSTATE_IMRT_78GY",
-  "FractionGroupSequence": [
+  "planId": "PROSTATE-IMRT-78GY",
+  "planLabel": "PROSTATE_IMRT_78GY",
+  "patientId": "PT-30891",
+  "frameOfReferenceUid": "1.2.840.10008.5.1.4.1.1.481.3.303",
+  "prescribedDoseGy": 78.0,
+  "fractions": 39,
+  "structures": [
     {
-      "FractionGroupNumber": 1,
-      "NumberOfFractionsPlanned": 39,
-      "TargetPrescriptionDoseGy": 78.0
+      "roiNumber": 1,
+      "name": "PTV_7800",
+      "interpretedType": "PTV",
+      "volumeCc": 94.2,
+      "contours": [
+        { "z": 0.0, "geometricType": "CLOSED_PLANAR", "points": [[-30, -30, 0], [30, -30, 0], [30, 30, 0], [-30, 30, 0]] }
+      ]
+    },
+    { "roiNumber": 2, "name": "Rectum", "interpretedType": "ORGAN", "volumeCc": 68.5 },
+    { "roiNumber": 3, "name": "Bladder", "interpretedType": "ORGAN", "volumeCc": 182.0 }
+  ],
+  "beams": [
+    {
+      "beamNumber": 1,
+      "name": "LAO_45",
+      "modality": "PHOTON",
+      "treatmentDeliveryType": "TREATMENT",
+      "energyMeV": 6.0,
+      "metersetMu": 142.5,
+      "controlPoints": [
+        { "index": 0, "cumulativeMetersetWeight": 0.0, "gantryAngleDeg": 45.0, "mlcLeafPairs": [{ "pairIndex": 1, "bankA_mm": -30.0, "bankB_mm": 30.0 }] },
+        { "index": 1, "cumulativeMetersetWeight": 1.0, "gantryAngleDeg": 45.0, "mlcLeafPairs": [{ "pairIndex": 1, "bankA_mm": -30.0, "bankB_mm": 30.0 }] }
+      ]
     }
   ],
-  "ROIContourSequence": [
-    { "ROINumber": 1, "ROIName": "PTV_7800", "RTROIInterpretedType": "PTV", "VolumeCc": 94.2 },
-    { "ROINumber": 2, "ROIName": "Rectum",   "RTROIInterpretedType": "ORGAN", "VolumeCc": 68.5 },
-    { "ROINumber": 3, "ROIName": "Bladder",  "RTROIInterpretedType": "ORGAN", "VolumeCc": 182.0 }
-  ],
-  "BeamSequence": [
-    { "BeamNumber": 1, "BeamName": "LAO_45", "RadiationType": "PHOTON", "BeamEnergyMeV": 6.0, "GantryAngleDeg": 45.0, "BeamMetersetMU": 142.5 }
+  "dvhs": [
+    { "roiNumber": 1, "roiName": "PTV_7800", "d98Gy": 75.1, "d95Gy": 76.2, "d50Gy": 78.0, "d2Gy": 80.4, "meanDoseGy": 78.1, "maxDoseGy": 81.2, "minDoseGy": 73.5 }
   ]
 }`,
   },
@@ -2801,7 +4038,7 @@ END`,
   "xyzt_units": ["mm", "sec"],
   "qform_code": 1,
   "sform_code": 4,
-  "srow_x": [-1.0, 0.0, 0.0, 96.0],
+  "srow_x": [1.0, 0.0, 0.0, -96.0],
   "srow_y": [0.0, 1.0, 0.0, -128.0],
   "srow_z": [0.0, 0.0, 1.0, -128.0]
 }`,
@@ -2844,7 +4081,7 @@ s:Sc/BraggPeakDose/Component = "WaterPhantom"`,
 <model unit="millimeter" xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02">
   <resources>
     <basematerials id="1">
-      <base name="Ti-6Al-4V ELI (ASTM F136)" displaycolor="#94A3B8"/>
+      <base name="Ti-6Al-4V ELI" displaycolor="#94A3B8"/>
     </basematerials>
     <object id="2" name="MandibularCuttingGuide" type="model" pid="1" pindex="0">
       <mesh>
@@ -2922,23 +4159,17 @@ end`,
     description:
       "WECC-standard GE PSLF EPC power flow deck with bus/branch/generator/transformer tables and DYD dynamic models (gencc, exst1, tgov1) lowered to the DAE arena.",
     viewLabel: "GE PSLF .epc / .dyd WECC Transmission Pipeline",
-    code: `title
-WECC 2-Bus 500 kV Benchmark (.epc + .dyd)
-!
-bus data
-   1 "BUS1_GEN"  20.00  1   1.030   0.00   1   1
-   2 "BUS2_LOAD" 500.0  2   0.995  -4.20   1   1
-99999
-branch data
-   1 "BUS1_GEN" 20.0 2 "BUS2_LOAD" 500.0 "1 " 0.0015 0.0450 0.0800 600.0
-99999
-generator data
-   1 "BUS1_GEN" 20.0 "1 " 1  450.0  150.0  300.0 -150.0 550.0 0.0 0.20
-99999
-load data
-   2 "BUS2_LOAD" 500.0 "1 " 1  440.0  120.0  0.0  0.0  0.0  0.0
-99999
-end`,
+    code: `c WECC 2-Bus 500 kV Benchmark (.epc)
+case 'WECC 2-Bus 500 kV Benchmark'
+
+b 1 'BUS1_GEN'  500.0 3 1 1 1.0300  0.00 1.100 0.900
+b 2 'BUS2_LOAD' 500.0 1 1 1 0.9950 -4.20 1.100 0.900
+
+g 1 '1' 1 450.00 150.00 300.00 -150.00 1.0300 550.0 0.0000 0.2000 550.0 50.0
+
+ld 2 '1' 1 440.00 120.00 0.0 0.0 0.0 0.0 1 1
+
+ln 1 2 '1' 1 0.00150 0.04500 0.08000 600.0 600.0 600.0`,
   },
 
   asm: {
@@ -2946,18 +4177,42 @@ end`,
     title: "IWA ASM1 Biological Wastewater Treatment",
     description: "Activated Sludge Model No. 1 biokinetic Monod growth, decay, and nitrification rates.",
     viewLabel: "ASM1 Biokinetic Process Matrix",
-    code: `model Bsm1WastewaterPlant
-  standard ASM1
-  param mu_H = 4.0
-  param K_S = 10.0
-  param Y_H = 0.67
-  state S_S = 69.5
-  state X_BH = 2500.0
-  state S_O = 2.0
-  process aerobic_growth
-    rate mu_H * (S_S / (K_S + S_S)) * X_BH
-    stoich S_S = -1.0 / Y_H
-    stoich X_BH = 1.0`,
+    code: `plant Bsm1WastewaterPlant {
+  model: ASM1;
+
+  influent {
+    flow: 18446.0 m3/day;
+    S_S: 69.5;
+    S_I: 30.0;
+    X_I: 51.2;
+    X_S: 202.32;
+    X_BH: 28.17;
+    S_NH: 31.56;
+    S_NO: 0.0;
+    S_ND: 6.95;
+    X_ND: 10.59;
+    S_ALK: 7.0;
+  }
+
+  bioreactor ANOXIC_1 {
+    type: Anoxic;
+    volume: 1000.0 m3;
+    kla: 0.0;
+  }
+
+  bioreactor AEROBIC_2 {
+    type: Aerobic;
+    volume: 1333.0 m3;
+    kla: 240.0;
+    do_target: 2.0;
+  }
+
+  clarifier SECONDARY_CLARIFIER {
+    area: 1500.0 m2;
+    depth: 4.0 m;
+    layers: 10;
+  }
+}`,
   },
 
   atp: {
@@ -2984,24 +4239,34 @@ BLANK`,
   },
 
   comtrade: {
-    filename: "FaultRecord500kV.cfg",
+    filename: "FaultRecord500kV.cff",
     title: "IEEE C37.111 COMTRADE Oscillography Record",
     description:
       "500 kV transmission fault capture with 3-phase voltage/current analog channels and breaker trip status.",
     viewLabel: "COMTRADE Phasor & Trip Oscillography",
-    code: `SUBSTATION_500KV,REC_01,2013
+    code: `--- file type: CFG ---
+SUBSTATION_500KV,REC_01,2013
 4,3A,1D
-1,VA,,,kV,0.1,0,0,-32767,32767,500000,115,P
-2,VB,,,kV,0.1,0,0,-32767,32767,500000,115,P
-3,IA,,,A,0.5,0,0,-32767,32767,2000,5,P
-1,52A_TRIP,,,0
+1,VA,A,,kV,0.1,0,0,-32767,32767,500000,115,P
+2,VB,B,,kV,0.1,0,0,-32767,32767,500000,115,P
+3,IA,A,,A,0.5,0,0,-32767,32767,2000,5,P
+1,52A_TRIP,A,CB1,0
 60.0
 1
-4800,480
+4800,8
 01/06/2026,12:00:00.000000
-01/06/2026,12:00:00.016667
+01/06/2026,12:00:00.001458
 ASCII
-1.0`,
+1.0
+--- file type: DAT ---
+1,0,2887,-1443,450,0
+2,208,2840,-1510,510,0
+3,417,2775,-1572,620,0
+4,625,2692,-1630,1850,0
+5,833,2592,-1682,3420,1
+6,1042,2476,-1728,3610,1
+7,1250,2345,-1768,3580,1
+8,1458,2200,-1802,3490,1`,
   },
 
   dnp3: {
@@ -3067,13 +4332,26 @@ mpc.branch = [
     title: "Monolix Mlxtran Population Pharmacokinetic Model",
     description: "Mlxtran ODE structural block with oral absorption rate ka, clearance Cl, and distribution volume V.",
     viewLabel: "Mlxtran PK Compartment Model",
-    code: `[LONGITUDINAL]
-input = {ka, V, Cl}
+    code: `; Two-compartment oral absorption PK/PD model with saturable elimination
+[LONGITUDINAL]
+input = {ka, V, Cl, Q, V2, Vmax, Km, Emax, EC50}
 
 EQUATION:
 ddt_A_depot = -ka * A_depot
-ddt_A_central = ka * A_depot - (Cl / V) * A_central
-Cc = A_central / V`,
+ddt_A_central = ka * A_depot - (Cl / V) * A_central - (Vmax * (A_central / V)) / (Km + A_central / V) - (Q / V) * A_central + (Q / V2) * A_periph
+ddt_A_periph = (Q / V) * A_central - (Q / V2) * A_periph
+
+Cc = A_central / V
+Cp = A_periph / V2
+Effect = Emax * Cc / (EC50 + Cc)
+
+OUTPUT:
+output = {Cc, Effect}
+
+PK:
+depot(target = A_depot)
+compartment(cmt = 1, amount = A_central, volume = V)
+compartment(cmt = 2, amount = A_periph, volume = V2)`,
   },
 
   nmodl: {
@@ -3110,11 +4388,31 @@ DERIVATIVE states {
     title: "ASPEN OneLiner Short-Circuit & Relay Coordination",
     description: "Substation bus, line impedance, and IEEE C37.112 very-inverse overcurrent relay coordination deck.",
     viewLabel: "OneLiner Protection Topology",
-    code: `BUS "SUB_138" 138.0
-BUS "FDR_138" 138.0
-GEN "GRID_EQ" BUS "SUB_138" MVA 500 X1 0.12 X0 0.10
-LINE "L_138" FROM "SUB_138" TO "FDR_138" R1 0.015 X1 0.085 R0 0.045 X0 0.250
-RELAY "OC_51" BUS "SUB_138" BRANCH "L_138" CURVE "IEEE_VI" PICKUP 400.0 DIAL 1.5`,
+    code: `[CASE DATA]
+BASE_MVA=100.0, FREQ=60.0, TITLE="138 kV Substation Short-Circuit & Relay Coordination"
+
+[BUS DATA]
+101, "SUB_138KV", 138.0, 1, 1
+102, "FDR_138KV", 138.0, 1, 1
+103, "GEN_13KV", 13.8, 1, 1
+
+[LINE DATA]
+"L_138A", 101, 102, "1", 0.015, 0.085, 0.045, 0.250, 0.030, 0.018, 350.0, 24.5
+"L_138B", 101, 102, "2", 0.016, 0.088, 0.048, 0.258, 0.029, 0.017, 350.0, 24.5
+"XF_MAIN", 101, 103, "T1", 0.002, 0.095, 0.002, 0.095, 0.000, 0.000, 250.0, 0.0
+
+[MUTUAL DATA]
+"L_138A", "L_138B", 0.018, 0.115
+
+[GENERATOR DATA]
+"G_GRID", 103, 250.0, 0.003, 0.140, 0.002, 0.075
+
+[RELAY OVERCURRENT]
+"OC_51_FDR", "SEL_351_FDR", "L_138A", 101, 600.0, 120.0, 1.5, "IEEE_Very_Inverse", 3600.0
+"OC_51_BKP", "SEL_351_BKP", "XF_MAIN", 101, 900.0, 200.0, 2.8, "IEEE_Very_Inverse", 5400.0
+
+[RELAY DISTANCE]
+"DIST_21", "SEL_421_L1", "L_138A", 101, 4.80, 7.20, 0.35, 11.50, 1.00`,
   },
 
   scl: {
@@ -3131,7 +4429,13 @@ RELAY "OC_51" BUS "SUB_138" BRANCH "L_138" CURVE "IEEE_VI" PICKUP 400.0 DIAL 1.5
     </VoltageLevel>
   </Substation>
   <IED name="IED_PROT_01" type="SEL_421">
-    <AccessPoint name="AP1"/>
+    <AccessPoint name="AP1">
+      <Server>
+        <LDevice inst="LD0">
+          <LN0 lnClass="LLN0" inst="" lnType="LLN0_Type"/>
+        </LDevice>
+      </Server>
+    </AccessPoint>
   </IED>
 </SCL>`,
   },
@@ -3141,12 +4445,15 @@ RELAY "OC_51" BUS "SUB_138" BRANCH "L_138" CURVE "IEEE_VI" PICKUP 400.0 DIAL 1.5
     title: "SEL-421 Transmission Line Distance & Overcurrent Settings",
     description: "Schweitzer Engineering Laboratories relay settings block with Zone 1/2 mho reach and SELogic trip.",
     viewLabel: "SEL Protection Zones & SELogic",
-    code: `[GLOBAL]
+    code: `RELAY = "SEL-421"
 RID = "LINE_230KV_A"
-CTR = 240
+ACTIVE_GROUP = 1
+NFREQ = 60.0
+CTRH = 240
+CTRL = 240
 PTR = 2000
 
-[GROUP1]
+GROUP 1
 Z1P = 4.25
 Z2P = 6.80
 51P1P = 1.25
@@ -3160,16 +4467,41 @@ TR = "Z1P OR 51P1T"`,
     description: "OGC WaterML 2.0 MeasurementTimeseries XML payload for river stage and discharge gauging.",
     viewLabel: "WaterML 2.0 Observation Series",
     code: `<?xml version="1.0" encoding="UTF-8"?>
-<wml2:Collection xmlns:wml2="http://www.opengis.net/waterml/2.0" xmlns:gml="http://www.opengis.net/gml/3.2" gml:id="col_1">
+<wml2:Collection xmlns:wml2="http://www.opengis.net/waterml/2.0"
+                 xmlns:gml="http://www.opengis.net/gml/3.2"
+                 xmlns:om="http://www.opengis.net/om/2.0"
+                 xmlns:xlink="http://www.w3.org/1999/xlink"
+                 gml:id="col_1">
   <wml2:observationMember>
-    <wml2:MeasurementTimeseries gml:id="ts_discharge">
-      <wml2:point>
-        <wml2:MeasurementTVP>
-          <wml2:time>2026-11-01T00:00:00Z</wml2:time>
-          <wml2:value>142.5</wml2:value>
-        </wml2:MeasurementTVP>
-      </wml2:point>
-    </wml2:MeasurementTimeseries>
+    <om:OM_Observation gml:id="obs_discharge">
+      <om:observedProperty xlink:title="Streamflow Discharge"/>
+      <om:featureOfInterest>
+        <wml2:MonitoringPoint gml:id="MP_01646500">
+          <gml:name>POTOMAC RIVER STREAM GAGE</gml:name>
+        </wml2:MonitoringPoint>
+      </om:featureOfInterest>
+      <om:result>
+        <wml2:MeasurementTimeseries gml:id="ts_discharge">
+          <wml2:defaultPointMetadata>
+            <wml2:DefaultTVPMeasurementMetadata>
+              <wml2:uom code="m3/s"/>
+            </wml2:DefaultTVPMeasurementMetadata>
+          </wml2:defaultPointMetadata>
+          <wml2:point>
+            <wml2:MeasurementTVP>
+              <wml2:time>2026-11-01T00:00:00Z</wml2:time>
+              <wml2:value>142.5</wml2:value>
+            </wml2:MeasurementTVP>
+          </wml2:point>
+          <wml2:point>
+            <wml2:MeasurementTVP>
+              <wml2:time>2026-11-01T01:00:00Z</wml2:time>
+              <wml2:value>148.2</wml2:value>
+            </wml2:MeasurementTVP>
+          </wml2:point>
+        </wml2:MeasurementTimeseries>
+      </om:result>
+    </om:OM_Observation>
   </wml2:observationMember>
 </wml2:Collection>`,
   },
@@ -3519,7 +4851,7 @@ DATA (Gen, [BusNum,GenID,GenMW,GenVoltSet])
 {
   1 "1" 125.0 1.02
 }
-DATA (Branch, [BusNum,BusNum:1,LineCircuit,LineR,LineX])
+DATA (Branch, [BusNumFrom,BusNumTo,LineCircuit,LineR,LineX])
 {
   1 2 "1" 0.02 0.14
 }
@@ -3535,12 +4867,22 @@ DATA (Load, [BusNum,LoadID,LoadMW,LoadMVR])
     description:
       "Declarative PyPSA grid network coupling HVDC/AC corridors, dispatchable generation, and regional demand.",
     viewLabel: "PyPSA Network & Optimal Dispatch Graph",
-    code: `bus North v_nom=380
-bus South v_nom=380
-generator G1 bus=North p_nom=250 marginal_cost=42.0
-load L1 bus=South p_set=180
-line Corridor_NS bus0=North bus1=South x=0.12 r=0.015 s_nom=300
-storage_unit BESS1 bus=South p_nom=50 max_hours=4`,
+    code: `# PyPSA 3-Area AC/HVDC Optimal Power Flow & Storage Dispatch
+network NorthSea_Grid baseMva=100
+bus North v_nom=380 carrier=AC x=8.5 y=54.2
+bus Central v_nom=380 carrier=AC x=9.8 y=52.1
+bus South v_nom=380 carrier=AC x=10.4 y=48.7
+generator Wind_Offshore bus=North carrier=wind p_nom=420 p_max_pu=0.85 marginal_cost=0.0 capital_cost=1350
+generator Solar_South bus=South carrier=solar p_nom=280 p_max_pu=0.72 marginal_cost=0.0 capital_cost=680
+generator CCGT_Central bus=Central carrier=gas p_nom=350 p_min_pu=0.15 marginal_cost=48.5 capital_cost=720
+generator Peaker_South bus=South carrier=ocgt p_nom=180 marginal_cost=92.0 capital_cost=420
+load Load_North bus=North p_set=140 q_set=25
+load Load_Central bus=Central p_set=310 q_set=60
+load Load_South bus=South p_set=380 q_set=75
+line AC_North_Central bus0=North bus1=Central r=0.015 x=0.120 s_nom=450 length_km=210
+line AC_Central_South bus0=Central bus1=South r=0.018 x=0.145 s_nom=400 length_km=260
+link HVDC_Bypass bus0=North bus1=South p_nom=250 efficiency=0.965 marginal_cost=1.2
+storage_unit BESS_South bus=South p_nom=120 max_hours=4 efficiency_store=0.92 efficiency_dispatch=0.92 standing_loss=0.001`,
   },
 
   rtds: {
@@ -3549,11 +4891,21 @@ storage_unit BESS1 bus=South p_nom=50 max_hours=4`,
     description:
       "Real-time digital simulator draft linking a 230 kV Three-Phase Source, Transmission Pi-Section, and Relay Bus.",
     viewLabel: "RTDS Real-Time EMT Rack Schematic",
-    code: `DRAFT_VERSION 5
+    code: `CASE Substation_230kV_HIL
 TIME_STEP 50e-6
-COMPONENT AC_SRC_230kV TYPE=SOURCE BUS=BUS_A VLL=230.0 FREQ=60.0
-COMPONENT LINE_PI_1 TYPE=PI_LINE FROM=BUS_A TO=BUS_B R=1.2 X=12.4
-COMPONENT LOAD_3PH TYPE=RL_LOAD BUS=BUS_B P_MW=150.0 Q_MVAR=30.0`,
+FINISH_TIME 0.25
+FREQUENCY 60
+SUBSYSTEM 1
+COMPONENT SOURCE AC_SRC_230kV nodes=BUS_GEN,0 V=230000 F=60.0 R_SRC=0.85 L_SRC=0.012
+COMPONENT XFMR TR_STEPUP nodes=BUS_GEN,BUS_A V1=230000 V2=230000 X_PU=0.085 MVA=300
+COMPONENT BREAKER BRK_52A nodes=BUS_A,BUS_A1 R_ON=0.001 R_OFF=1e6 T_OPEN=0.08 T_CLOSE=0.14
+COMPONENT R R_LINE1 nodes=BUS_A1,BUS_MID R=1.25
+COMPONENT L L_LINE1 nodes=BUS_MID,BUS_B L=0.0328
+COMPONENT C C_SHUNT_A nodes=BUS_A1,0 C=4.2e-7
+COMPONENT C C_SHUNT_B nodes=BUS_B,0 C=4.2e-7
+SUBSYSTEM 2
+COMPONENT IBR PV_INVERTER nodes=BUS_B,0 P_REF=45.0 Q_REF=0.0 V_DC=1500
+COMPONENT LOAD LOAD_3PH nodes=BUS_B,0 P_MW=150.0 Q_MVAR=30.0 V_NOM=230000`,
   },
 
   simscript: {
@@ -3563,8 +4915,10 @@ COMPONENT LOAD_3PH TYPE=RL_LOAD BUS=BUS_B P_MW=150.0 Q_MVAR=30.0`,
       "Discrete-event stochastic queueing simulation modeling cargo vessels arriving at harbor crane berths.",
     viewLabel: "SIMSCRIPT II.5 Discrete-Event Entity Flow",
     code: `PREAMBLE
-  PROCESSES INCLUDE SHIP
-  RESOURCES INCLUDE BERTH
+  PROCESSES
+    INCLUDE SHIP
+  RESOURCES
+    EVERY BERTH
   DEFINE N.BERTHS AS AN INTEGER VARIABLE
 END
 
@@ -3574,6 +4928,13 @@ MAIN
   LET U.BERTH(1) = N.BERTHS
   ACTIVATE A SHIP NOW
   START SIMULATION
+END
+
+PROCESS SHIP
+  REQUEST 1 BERTH
+  WORK EXPONENTIAL.F(6.0, 1) HOURS
+  RELINQUISH 1 BERTH
+  DESTROY THIS SHIP
 END`,
   },
 
@@ -3607,12 +4968,23 @@ ORDER BY DESC(?maxTempK)`,
     description:
       "60 Hz GPS-synchronized phasor measurement unit frame capturing 138 kV positive-sequence voltage, current, and frequency.",
     viewLabel: "IEEE C37.118 Synchrophasor Frame & DAE Pipeline",
-    code: `pmu PMU_SUB_A idcode=101 fnom=60 rate=30
-  phasor V1_POS V mag=79674.3 ang=0.0
-  phasor I1_POS I mag=420.5 ang=-14.2
-  analog P_MW units=MW init=96.4
-  analog Q_MVAR units=MVAR init=24.1
-  digital BREAKER_52A init=1`,
+    code: `# IEEE C37.118.2 138 kV Substation Synchrophasor Profile (30 fps)
+pmu PMU_SUB_A idcode=101 fnom=60 rate=30
+  phasor V1_POS V format=polar scale=1.0 mag=79674.3 ang=0.0
+  phasor VA_PH V format=polar scale=1.0 mag=79680.1 ang=-0.2
+  phasor VB_PH V format=polar scale=1.0 mag=79665.4 ang=-120.1
+  phasor VC_PH V format=polar scale=1.0 mag=79678.0 ang=119.9
+  phasor I1_POS I format=polar scale=1.0 mag=420.5 ang=-14.2
+  phasor IA_PH I format=polar scale=1.0 mag=421.2 ang=-14.0
+  analog P_MW units=MW scale=1.0 init=96.4
+  analog Q_MVAR units=MVAR scale=1.0 init=24.1
+  analog V_THD units=pct scale=0.01 init=1.45
+  digital BREAKER_52A
+  digital SYNC_CHECK_25
+  frame 2026-06-15T12:00:00.000Z 60.000 0.000
+  frame 2026-06-15T12:00:00.033Z 59.982 -0.540
+  frame 2026-06-15T12:00:00.067Z 59.975 -0.210
+  frame 2026-06-15T12:00:00.100Z 59.988 0.390`,
   },
 
   iec104: {
@@ -3621,12 +4993,20 @@ ORDER BY DESC(?maxTempK)`,
     description:
       "TCP/IP substation SCADA telemetry profile mapping IOA breaker statuses and scaled floating-point bus measurements.",
     viewLabel: "IEC 104 ASDU Telecontrol & DAE Mapping",
-    code: `station RTU_NORTH ca=101
-  point 1001 M_SP_TB_1 Breaker_52A init=1
-  point 1002 M_DP_TB_1 Disconnect_89B init=2
-  point 2001 M_ME_TF_1 Bus_138kV units=kV scale=1.0 init=138.4
-  point 2002 M_ME_TF_1 Feeder_MW units=MW scale=1.0 init=48.2
-  command 3001 C_SC_NA_1 Trip_52A`,
+    code: `# IEC 60870-5-104 138/23 kV Substation RTU Telecontrol Profile
+station RTU_NORTH ca=101 oa=1 port=2404 k=12 w=8 t1=15 t2=10
+  point 1001 M_SP_TB_1 Breaker_52A_Closed init=1
+  point 1002 M_SP_TB_1 Relay_86_Lockout init=0
+  point 1003 M_DP_TB_1 Disconnect_89B_Pos init=2
+  point 1004 M_DP_TB_1 TapChanger_Pos init=2
+  point 2001 M_ME_TF_1 Bus_138kV_V units=kV scale=1.0 offset=0.0 deadband=0.25 init=138.4
+  point 2002 M_ME_TF_1 Feeder_1_MW units=MW scale=1.0 offset=0.0 deadband=0.50 init=48.2
+  point 2003 M_ME_TF_1 Feeder_1_MVAR units=MVAR scale=1.0 offset=0.0 deadband=0.50 init=11.6
+  point 2004 M_ME_TF_1 Xfmr_TopOil_C units=degC scale=1.0 offset=0.0 deadband=0.50 init=64.5
+  point 2501 M_IT_NA_1 Export_Energy_MWh units=MWh scale=1.0 init=14820.0
+  point 3001 C_SC_NA_1 Trip_Breaker_52A
+  point 3002 C_DC_NA_1 Operate_Disconnect_89B
+  point 3101 C_SE_NC_1 AVR_Voltage_Setpoint units=kV scale=1.0 init=138.0`,
   },
 
   plscadd: {
@@ -3635,12 +5015,20 @@ ORDER BY DESC(?maxTempK)`,
     description:
       "Transmission corridor model with steel lattice towers, ACSR Drake conductor parameters, and catenary ruling-span tension.",
     viewLabel: "PLS-CADD Catenary Profile & Tower Clearance",
-    code: `LINE CORRIDOR_230KV voltage_kv=230
-CONDUCTOR Drake weight_n_per_m=16.0 r_ohm_per_km=0.072 gmr_m=0.0114
-STRUCTURE T101 x=0 y=0 z=0 height_m=32.0
-STRUCTURE T102 x=320 y=0 z=4.5 height_m=32.0
-SPAN S101 from=T101 to=T102 conductor=Drake tension_n=31500
-CRITERIA max_sag_m=9.2 min_clearance_m=7.6 temp_c=75.0`,
+    code: `# PLS-CADD 230 kV Multi-Span Corridor & Terrain Profile
+LINE CORRIDOR_230KV voltage_kv=230 freq=60
+CONDUCTOR Drake_795 weight_n_per_m=16.0 r_ohm_per_km=0.072 gmr_m=0.0114 rated_tension_n=140000
+CONDUCTOR OPGW_48F weight_n_per_m=5.8 r_ohm_per_km=0.410 gmr_m=0.0042 rated_tension_n=68000
+STRUCTURE T101 station_m=0 x=0 y=0 z_base=100.0 height_m=32.0 phase_spacing_m=6.0
+STRUCTURE T102 station_m=320 x=320 y=0 z_base=104.5 height_m=32.0 phase_spacing_m=6.0
+STRUCTURE T103 station_m=680 x=680 y=15 z_base=112.0 height_m=34.0 phase_spacing_m=6.0
+STRUCTURE T104 station_m=990 x=990 y=15 z_base=106.0 height_m=32.0 phase_spacing_m=6.0
+SPAN S101 from=T101 to=T102 conductor=Drake_795 tension_n=31500 min_clearance_m=7.6
+SPAN S102 from=T102 to=T103 conductor=Drake_795 tension_n=32200 min_clearance_m=7.6
+SPAN S103 from=T103 to=T104 conductor=Drake_795 tension_n=31000 min_clearance_m=7.6
+TERRAIN 160 0 103.8 VALLEY_CROSSING
+TERRAIN 500 8 109.2 HIGHWAY_7_ROW
+TERRAIN 835 15 110.4 CREEK_BANK`,
   },
 
   las: {
@@ -3750,10 +5138,13 @@ SPEC DT=0.1/LENGTH=50/PLTPER=1`,
   DYNAMIC
     v' = -g;
     h' = v;
-    Scale(h; scaled_h);
-    IF h <= 0.0 THEN v := -e * v; END_IF
+    Scale(h, scaled_h);
+    WHEN h <= 0.0 AND v < 0.0 THEN
+      v := -e * v;
+      h := 0.0;
+    END_WHEN
   END MODEL Bouncer
-END STUDY`,
+END STUDY HybridDemo`,
   },
 
   gpss: {
@@ -3787,6 +5178,7 @@ DD(2) = 25.0 - 0.1 * SS(2);
 NETWORK;
   RESOURCE/DOCK(2), 1;
   QUEUE(1), 0, 20;
+ENDNETWORK;
   FIN;`,
   },
 
@@ -3796,11 +5188,32 @@ NETWORK;
     description:
       "Formally verified synchronous dataflow node computing discrete-time integration with sampled clock sub-streams.",
     viewLabel: "Lustre Synchronous Dataflow & Clock Tree",
-    code: `node ClockedIntegrator(u, dt: real; tick: bool)
-returns (y: real; ys: real);
+    code: `-- Synchronous Anti-Windup PI Controller & Clocked Integrator
+const
+  KP: real = 1.80;
+  KI: real = 0.45;
+  AW_GAIN: real = 1.25;
+  U_MAX: real = 10.0;
+
+function Clamp(x, lo, hi: real) returns (y: real);
 let
-  y = 0.0 -> (pre(y) + dt * u);
+  y = if x < lo then lo else if x > hi then hi else x;
+tel
+
+node ClockedIntegrator(u, dt: real; tick, reset: bool)
+returns (y, u_sat: real; ys: real when tick);
+var
+  u_unsat: real;
+  err_aw: real;
+  y_next: real;
+let
+  u_unsat = KP * u + (0.0 -> pre(y));
+  u_sat = Clamp(u_unsat, -U_MAX, U_MAX);
+  err_aw = u - AW_GAIN * (0.0 -> (pre(u_unsat) - pre(u_sat)));
+  y_next = 0.0 -> (pre(y) + dt * (KI * err_aw));
+  y = if reset then 0.0 else y_next;
   ys = y when tick;
+  assert (u_sat >= -U_MAX) and (u_sat <= U_MAX);
 tel`,
   },
 
@@ -3856,16 +5269,35 @@ ENDSYSTEM WatchdogSys;`,
     code: `(edif RC_Filter
   (edifVersion 2 0 0)
   (edifLevel 0)
+  (keywordMap (keywordLevel 0))
+  (external PRIM_LIB
+    (edifLevel 0)
+    (technology (numberDefinition))
+    (cell RES
+      (cellType GENERIC)
+      (view PRIM
+        (viewType NETLIST)
+        (interface (port A) (port B))))
+    (cell CAP
+      (cellType GENERIC)
+      (view PRIM
+        (viewType NETLIST)
+        (interface (port A) (port B)))))
   (library MAIN_LIB
+    (edifLevel 0)
+    (technology (numberDefinition))
     (cell TOP_RC
+      (cellType GENERIC)
       (view NETLIST
-        (interface (port VIN) (port VOUT) (port GND))
+        (viewType NETLIST)
+        (interface (port VIN (direction INPUT)) (port VOUT (direction OUTPUT)) (port GND (direction INOUT)))
         (contents
-          (instance R1 (viewRef PRIM (cellRef RES)))
-          (instance C1 (viewRef PRIM (cellRef CAP)))
+          (instance R1 (viewRef PRIM (cellRef RES (libraryRef PRIM_LIB))))
+          (instance C1 (viewRef PRIM (cellRef CAP (libraryRef PRIM_LIB))))
           (net N_IN (joined (portRef VIN) (portRef A (instanceRef R1))))
           (net N_OUT (joined (portRef VOUT) (portRef B (instanceRef R1)) (portRef A (instanceRef C1))))
-          (net N_GND (joined (portRef GND) (portRef B (instanceRef C1)))))))))`,
+          (net N_GND (joined (portRef GND) (portRef B (instanceRef C1))))))))
+  (design RC_Filter (cellRef TOP_RC (libraryRef MAIN_LIB))))`,
   },
 
   gdsii: {
@@ -3937,7 +5369,9 @@ KCODE 1000 1.0 10 50`,
     code: `MELGEN_INPUT
 TITLE 'TwoVolumeCoreDAE'
 EXEC_INPUT
+  EXEC_TSTART 0.0
   EXEC_TEND 10.0
+  EXEC_DT 0.02 0.5 1.0e-5
 CVH_INPUT
   CV_ID 'Primary' 100 NORMAL
   CV_THR 1.55e7 580.0
@@ -3946,7 +5380,10 @@ CVH_INPUT
   CV_THR 1.0e5 300.0
   CV_PAS 5000.0
 FL_INPUT
-  FL_ID 'BreakPath' 100 200 0.05`,
+  FL_ID 'BreakPath' 10
+  FL_FT 100 200 0.0 0.0
+  FL_GEO 0.05 1.0 1.0
+END`,
   },
 
   scale: {
@@ -3982,8 +5419,9 @@ HEADER NODE DATA
    3, 350.0, 120.0 $ outer shield capacitance
   -4, 300.0, 0.0   $ deep-space sink
 HEADER CONDUCTOR DATA
-  101, 1, 2, 12.5  $ linear conduction G
-  102, 2, 3, -0.85 $ radiation view-factor`,
+  101, 1, 2, 12.5   $ linear conduction G
+  -102, 2, 3, 0.85  $ radiation view-factor
+  -103, 3, 4, 0.92  $ outer shield to deep-space sink`,
   },
 
   trasys: {
@@ -3992,10 +5430,29 @@ HEADER CONDUCTOR DATA
     description:
       "Thermal radiation analyzer geometry defining parallel coaxial disk surfaces, optical emissivities, and nodal assignments.",
     viewLabel: "TRASYS Surface Enclosure & Script-F Matrix",
-    code: `HEADER SURFACE DATA
-  S D1 DISK R=1.0 NODE=1 PROP=0.5, 0.8 ACTIVE=TOP TZ=0.0
-  S D2 DISK R=1.0 NODE=2 PROP=0.5, 0.6 ACTIVE=BOTTOM TZ=1.0
-  S SHIELD CYL R=1.2 ZMIN=0.0 ZMAX=1.0 NODE=3 PROP=0.2, 0.9
+    code: `C NASA TRASYS Spacecraft Radiator & Sun-Shield Thermal Radiation Model
+HEADER OPTIONS DATA
+  TITLE = GEO Communication Satellite Radiator Enclosure
+  MODEL = GEO_RAD_ENCLOSURE
+  UNITS = SI
+  RAYS = 5000 $ Monte Carlo view-factor ray count
+HEADER SURFACE DATA
+  S D1 DISK R=1.0 NODE=101 PROP=0.50, 0.85 ACTIVE=TOP SHADE=YES TZ=0.0
+  S D2 DISK R=1.0 NODE=102 PROP=0.50, 0.65 ACTIVE=BOTTOM SHADE=YES TZ=1.0
+  S RAD_PANEL RECTANGLE W=2.4 H=1.6 NODE=103 PROP=WHITE_PAINT_Z93 ACTIVE=TOP SHADE=YES TX=1.8 TZ=0.5
+  S SHIELD CYLINDER R=1.2 L=1.0 NODE=104 PROP=GOLD_KAPTON ACTIVE=BOTH SHADE=YES TZ=0.0
+  S ADAPTER CONE R1=1.2 R2=0.7 L=0.6 NODE=105 PROP=SILVER_TEFLON ACTIVE=TOP TZ=-0.6
+HEADER ORBIT DATA
+  PLANET = EARTH
+  ALTITUDE = 420.0
+  BETA = 23.5
+  SOLAR = 1361.0
+  ALBEDO = 0.30
+  PLANETIR = 237.0
+HEADER OPERATIONS DATA
+  FFCAL
+  CALL RKCAL(EPS=0.001)
+  QCAL
 END OF DATA`,
   },
 
@@ -4037,12 +5494,19 @@ NACA-W-4-0012`,
     description:
       "Gibbs free energy minimization deck for LH2/LOX chamber combustion at 200 bar and supersonic area ratio 77.5.",
     viewLabel: "NASA CEA Chamber Equilibrium & Nozzle Flow",
-    code: `problem case=SSME rocket equilibrium p,bar=200 o/f=6.0 supar=77.5
+    code: `# NASA CEA SSME-Class LOX/LH2 Chamber & Supersonic Nozzle Expansion
+! Multi-point chamber pressure & O/F mixture ratio sweep
+problem case=SSME rocket equilibrium
+  p,bar=180,200,220
+  o/f=5.5,6.0
+  pi/pe=10,100
+  subar=3.0 supar=12.0,77.5
 reactants
   fuel=H2(L) wt%=100 t(k)=20.27
   oxid=O2(L) wt%=100 t(k)=90.17
+only H2O H2 O2 OH H O
 output
-  siunits transport
+  siunits transport short trace=1e-5
 end`,
   },
 
@@ -4113,13 +5577,26 @@ END`,
     description:
       "Initial Graphics Exchange Specification ASCII file containing directory entries and 3D line/arc parameter records.",
     viewLabel: "IGES 5.3 Directory & Parameter Entity Tree",
-    code: `IGES 5.3 Bracket Edge Export                                            S      1
-1H,,1H;,10HBRACKET_2D,11Hbracket.igs,11HModelScript,4H2026,32,38,6,     G      1
-308,15,10HBRACKET_2D,1.0,2,2HMM,1,0.01,15H20260615.120000,1e-6,100.0;   G      2
+    code: `IGES 5.3 Machined Mounting Bracket Profile (ModelScript CAD)            S      1
+1H,,1H;,10HBRACKET_2D,11Hbracket.igs,15HModelScript-CAD,15HModelScript 1G      1
+.0,32,38,6,308,15,10HBRACKET_2D,1.0,2,2HMM,1,0.0,15H20260101.000000,1.0EG      2
+-6,1000.0,11HModelScript,13HPrecision CAD,11,0,15H20260101.000000;      G      3
      110       1       0       1       0       0       0       000000000D      1
-     110       0       0       1       0                                D      2
-110,0.0,0.0,0.0,100.0,0.0,0.0;                                         1P      1
-S      1G      2D      2P      1                                        T      1`,
+     110       0       0       1       0                EDGE_BTM       0D      2
+     110       2       0       1       0       0       0       000000000D      3
+     110       0       0       1       0                EDGE_RGT       0D      4
+     110       3       0       1       0       0       0       000000000D      5
+     110       0       0       1       0                EDGE_TOP       0D      6
+     110       4       0       1       0       0       0       000000000D      7
+     110       0       0       1       0                EDGE_LFT       0D      8
+     100       5       0       1       0       0       0       000000000D      9
+     100       0       0       1       0                BORE_CTR       0D     10
+110,0,0,0,120,0,0;                                                     1P      1
+110,120,0,0,120,60,0;                                                  3P      2
+110,120,60,0,0,60,0;                                                   5P      3
+110,0,60,0,0,0,0;                                                      7P      4
+100,0,60,30,72,30,72,30;                                               9P      5
+S0000001G0000003D0000010P0000005                                        T      1`,
   },
 
   apt: {
@@ -4128,17 +5605,19 @@ S      1G      2D      2P      1                                        T      1
     description:
       "Automatically Programmed Tool cutter-location definition computing pocket motion across planar points and circles.",
     viewLabel: "APT Cutter Location (CLDATA) Trajectory",
-    code: `PARTNO/MILL_BRACKET_01
+    code: `PARTNO MILL_BRACKET_01
 UNITS/MM
 P0 = POINT/0.0, 0.0, 25.0
 P1 = POINT/20.0, 15.0, -5.0
-L1 = LINE/P1, (POINT/80.0, 15.0, -5.0)
+P2 = POINT/80.0, 15.0, -5.0
+L1 = LINE/P1, P2
 C1 = CIRCLE/80.0, 35.0, -5.0, 20.0
 CUTTER/10.0
-SPINDL/RPM, 8000, CLW
+SPINDL/8000, CLW
 FEDRAT/450.0, MMPM
 FROM/P0
 GOTO/P1
+GOTO/P2
 FINI`,
   },
 
@@ -4146,16 +5625,27 @@ FINI`,
     filename: "SteelBarImpact.k",
     title: "LS-DYNA / DYNA3D Explicit Structural Impact Deck",
     description:
-      "Keyword-card finite-element deck defining elastic steel material, beam section properties, and impact velocity.",
+      "Keyword-card finite-element deck defining elastic steel material, solid mesh nodes/elements, and impact velocity.",
     viewLabel: "LS-DYNA Part, Section & Explicit Timestep Graph",
     code: `*KEYWORD
 *TITLE
 Steel Bar Explicit Axial Impact
+*NODE
+1, 0.000, 0.000, 0.000, 0, 0
+2, 0.010, 0.000, 0.000, 0, 0
+3, 0.010, 0.010, 0.000, 0, 0
+4, 0.000, 0.010, 0.000, 0, 0
+5, 0.000, 0.000, 0.025, 0, 0
+6, 0.010, 0.000, 0.025, 0, 0
+7, 0.010, 0.010, 0.025, 0, 0
+8, 0.000, 0.010, 0.025, 0, 0
+*ELEMENT_SOLID
+1, 1, 1, 2, 3, 4, 5, 6, 7, 8
 *PART
 SteelBar
          1         1         1         0         0         0         0         0
-*SECTION_BEAM
-         1         3       1.0
+*SECTION_SOLID
+         1         1
 *MAT_ELASTIC
          1    7850.0  2.10E+11      0.30
 *CONTROL_TERMINATION
@@ -4189,17 +5679,32 @@ FINISH`,
     filename: "WingBlockGrid.xyz",
     title: "NASA PLOT3D Structured Multi-Block CFD Grid",
     description:
-      "Structured curvilinear CFD grid and Q-solution descriptor tracking block dimensions, Mach number, and angle of attack.",
+      "Structured curvilinear CFD grid tracking 4 x 3 x 2 block dimensions and planar X, Y, Z vertex coordinates.",
     viewLabel: "PLOT3D Multi-Block Structured Mesh Topology",
-    code: `# NASA PLOT3D 2-Block Structured Grid Descriptor
-2
-17 9 5
-9 9 5
-# Free-stream Q reference: Mach, Alpha, Re, Time
-0.82 2.50 6.5E6 0.0
-# Sample curvilinear coordinates (X, Y, Z)
-0.0000 0.2500 0.5000 0.7500 1.0000
-0.0000 0.0420 0.0598 0.0412 0.0000`,
+    code: `# NASA PLOT3D Structured Grid (4 x 3 x 2 planar slice)
+1
+4 3 2
+# X coordinates
+0.0 1.0 2.0 3.0
+0.0 1.0 2.0 3.0
+0.0 1.0 2.0 3.0
+0.0 1.0 2.0 3.0
+0.0 1.0 2.0 3.0
+0.0 1.0 2.0 3.0
+# Y coordinates
+0.0 0.0 0.0 0.0
+0.5 0.5 0.5 0.5
+1.0 1.0 1.0 1.0
+0.0 0.0 0.0 0.0
+0.5 0.5 0.5 0.5
+1.0 1.0 1.0 1.0
+# Z coordinates
+0.0 0.0 0.0 0.0
+0.0 0.0 0.0 0.0
+0.0 0.0 0.0 0.0
+0.1 0.1 0.1 0.1
+0.1 0.1 0.1 0.1
+0.1 0.1 0.1 0.1`,
   },
 
   trnsys: {
@@ -4255,6 +5760,8 @@ REACTIONS CAL/MOLE MOLES
   H + OH + M <=> H2O + M        2.200E+22 -2.00      0.0
     H2/2.5/ H2O/12.0/
   H + O2 (+M) <=> HO2 (+M)      1.475E+12  0.60      0.0
+    LOW / 6.366E+20 -1.72 524.8 /
+    H2/2.0/ H2O/6.0/ N2/1.0/
 END`,
   },
 
@@ -4325,6 +5832,7 @@ END OF DATA`,
 IT  15    01JAN26   0000    96
 KK  SUBBASIN_1
 BA  12.4
+PB  3.8
 LS  0.0   74.0
 UC  2.4   1.8
 KK  CHANNEL_1
@@ -4340,12 +5848,12 @@ ZZ`,
     viewLabel: "HEC-2 Channel Cross-Section & Energy Grade Line",
     code: `T1  TRAPEZOIDAL CHANNEL BACKWATER PROFILE
 T2  MANNING N = 0.030, Q = 150 CFS
-J1  0    2    0    0    0    0    0    0   150.0  105.0
-NC  0.035  0.035  0.030  0.10  0.30
-X1  100.0    4    0.0  30.0   0.0   0.0   0.0
-GR  110.0  0.0  100.0  10.0  100.0  20.0  110.0  30.0
-X1  200.0    4    0.0  30.0  500.0 500.0 500.0
-GR  110.5  0.0  100.5  10.0  100.5  20.0  110.5  30.0
+J1,0,2,0,0,0,0,0,150.0,105.0
+NC,0.035,0.035,0.030,0.10,0.30
+X1,100.0,4,0.0,30.0,0.0,0.0,0.0
+GR,110.0,0.0,100.0,10.0,100.0,20.0,110.0,30.0
+X1,200.0,4,0.0,30.0,500.0,500.0,500.0
+GR,110.5,0.0,100.5,10.0,100.5,20.0,110.5,30.0
 EJ`,
   },
 
@@ -4355,12 +5863,18 @@ EJ`,
     description:
       "Society of Exploration Geophysicists EBCDIC textual header and 240-byte trace metadata for marine seismic CMP gathers.",
     viewLabel: "SEG-Y Binary Trace & Seismic Horizon Pipeline",
-    code: `C01 CLIENT: NORTH SEA OFFSHORE SURVEY 2026
-C02 LINE: NS-2D-042   SAMPLE_INTERVAL_US: 2000
-C03 SAMPLES_PER_TRACE: 1500   FORMAT: 1 (IBM 32-BIT FLOAT)
-C04 CDP_RANGE: 1001-2450   OFFSET_M: 150-3200
-C05 DATUM_M: 0.0   WATER_VELOCITY_MPS: 1495.0
-C06 PROCESSING: NMO CORRECTION + KIRCHHOFF PSTM`,
+    code: `C 1 CLIENT: NORTH SEA OFFSHORE GEOPHYSICS 2026
+C 2 LINE: NS-2D-042                 AREA: VIKING GRABEN BLOCK 30
+C 3 SURVEY: 2D MARINE REFLECTION    VESSEL: R/V BOREALIS
+C 4 SAMPLE INTERVAL: 2000 US        TRACE LENGTH: 4000 MS
+C 5 SAMPLES PER TRACE: 2000         DATA TRACES PER RECORD: 240
+C 6 FORMAT: 1 (4-BYTE IBM FLOATING POINT)
+C 7 CDP RANGE: 1001-2450            OFFSET RANGE: 150-3200 M
+C 8 SOURCE DEPTH: 6.0 M             STREAMER DEPTH: 8.0 M
+C 9 DATUM ELEVATION: 0.0 M          WATER VELOCITY: 1495.0 MPS
+C10 PROCESSING: SWELL DENOISE -> SRME -> NMO -> KIRCHHOFF PSTM
+C11 SEG Y REV 1.0
+C40 END TEXTUAL HEADER`,
   },
 
   fits: {
@@ -4417,12 +5931,29 @@ data:
   MAJORITY: ROW_MAJOR
   FORMAT: SINGLE
   VERSION: 3.8.0
+
 #GLOBALattributes
   "Project" 0: CDF_CHAR { "MMS" }
   "Discipline" 0: CDF_CHAR { "Space Physics>Magnetospheric" }
+
+#VARIABLEattributes
+  "DEPEND_0"
+  "UNITS"
+  "VAR_TYPE"
+
 #variables
-  "Epoch" CDF_TIME_TT2000 1 [] T/
-  "B_GSE" CDF_REAL4 1 [3] T/T`,
+  "Epoch" CDF_EPOCH 1 0:[] T
+    "VAR_TYPE" CDF_CHAR { "support_data" }
+    "UNITS" CDF_CHAR { "ms" }
+    [0] = "2026-05-10T06:00:00.000Z"
+  .
+  "B_GSE" CDF_REAL4 1 1:[3] T T
+    "DEPEND_0" CDF_CHAR { "Epoch" }
+    "UNITS" CDF_CHAR { "nT" }
+    "VAR_TYPE" CDF_CHAR { "data" }
+    [0] = { -42.5, 11.2, -3.4 }
+  .
+#end`,
   },
 
   grib: {
@@ -4433,6 +5964,7 @@ data:
     viewLabel: "WMO GRIB PDS/GDS Grid & Forecast Pipeline",
     code: `GRIB edition=1
   PDS {
+    tableVersion = 2
     center = 7
     parameter = HGT
     levelType = ISBL
@@ -4444,9 +5976,20 @@ data:
     gridType = 0
     ni = 3
     nj = 2
-    lat1 = 40.0 lon1 = -100.0
-    lat2 = 42.0 lon2 = -98.0
-  }`,
+    la1 = 42.0
+    lo1 = -100.0
+    la2 = 40.0
+    lo2 = -98.0
+    di = 1.0
+    dj = 2.0
+  }
+  BDS {
+    bitsPerValue = 16
+    binaryScale = 0
+    referenceValue = 5400.0
+    values = [5460, 5480, 5500, 5520, 5540, 5560]
+  }
+7777`,
   },
 
   bufr: {
@@ -4456,16 +5999,39 @@ data:
       "Binary Universal Form for the Representation of meteorological upper-air pressure, temperature, and wind profiles.",
     viewLabel: "WMO BUFR Descriptor & Sounding Profile",
     code: `BUFR EDITION 4 NAME SONDE_KOAK
+SECTION 0
+  LENGTH = 0
 SECTION 1
+  MASTER_TABLE = 0
   CENTRE = 7
+  SUBCENTRE = 0
   CATEGORY = 2
   VERSION = 38
-  YEAR = 2026 MONTH = 7 DAY = 1 HOUR = 12 MINUTE = 0
+  YEAR = 2026
+  MONTH = 7
+  DAY = 1
+  HOUR = 12
+  MINUTE = 0
+  SECOND = 0
 SECTION 3
   SUBSETS = 1
-  DESCRIPTORS = [ 001001, 007004, 012101, 011001, 011002 ]
-DATA
-  SUBSET 1 { PRESSURE_PA=50000 TEMP_K=258.4 WIND_DIR=275 WIND_SPD=24.5 }`,
+  OBSERVED = true
+  COMPRESSED = false
+  DESCRIPTORS:
+    0-01-001
+    0-07-004
+    0-12-101
+    0-11-001
+    0-11-002
+SECTION 4
+  SUBSET 1:
+    0-01-001 = 72
+    0-07-004 = 50000
+    0-12-101 = 258.4
+    0-11-001 = 275
+    0-11-002 = 24.5
+SECTION 5
+7777`,
   },
 
   "usgs-dem": {
@@ -4473,11 +6039,16 @@ DATA
     title: "USGS 7.5-Minute Digital Elevation Model",
     description: "Standard USGS ASCII DEM Type-A header and Type-B elevation profile columns in UTM meters.",
     viewLabel: "USGS DEM Raster Terrain & Contour Mesh",
-    code: `SIERRA RIDGE CA 7.5-MIN DEM      1 1 0 1 11 2 0.0 0.0 30.0 30.0 1.0 1 3
-PROFILE 1 1 4 1 510000.0 4120000.0 1240.0 1240.0 1265.0
-  1240 1246 1254 1265
-PROFILE 1 2 4 1 510030.0 4120000.0 1242.0 1242.0 1272.0
-  1242 1250 1261 1272`,
+    code: `# USGS 7.5-Minute Free-Format Digital Elevation Model (UTM Zone 10, Meters)
+TYPE_A "SIERRA_RIDGE_CA" LEVEL=2 PATTERN=1 REF=1 ZONE=10 UNITS=2 ZUNITS=2 DX=30 DY=30 DZ=1 MINZ=1240 MAXZ=1335 ACCURACY=1 NROWS=1 NCOLS=7
+TYPE_B 1 1 4 1 685000 4320000 0 1240 1265 : 1240 1246 1254 1265
+TYPE_B 1 2 4 1 685030 4320000 0 1244 1278 : 1244 1252 1263 1278
+TYPE_B 1 3 4 1 685060 4320000 0 1250 1295 : 1250 1261 1276 1295
+TYPE_B 1 4 4 1 685090 4320000 0 1258 1310 : 1258 1271 1289 1310
+TYPE_B 1 5 4 1 685120 4320000 0 1264 1318 : 1264 1280 1299 1318
+TYPE_B 1 6 4 1 685150 4320000 0 1270 1326 : 1270 1288 1308 1326
+TYPE_B 1 7 4 1 685180 4320000 0 1276 1335 : 1276 1296 1316 1335
+TYPE_C 1 2 2 1 15 1 1 1 2 28`,
   },
 
   hdf4: {
@@ -4508,11 +6079,21 @@ PROFILE 1 2 4 1 510030.0 4120000.0 1242.0 1242.0 1272.0
     description:
       "32-bit bipolar RZ avionics bus schedule encoding BNR barometric altitude, Mach number, and computed airspeed labels.",
     viewLabel: "ARINC 429 32-Bit Word & Avionics Bus Schedule",
-    code: `BUS FLIGHT_DECK_1
+    code: `# ARINC 429 High-Speed Air Data Computer (ADC) Avionics Bus
+BUS FLIGHT_DECK_1
 RATE HIGH
-LABEL 203 ALTITUDE ENCODING BNR RANGE 131072 RESOLUTION 0.5 UNITS ft RATE 20
-LABEL 205 MACH ENCODING BNR RANGE 4.096 RESOLUTION 0.000015625 UNITS Mach RATE 20
-LABEL 206 AIRSPEED ENCODING BNR RANGE 1024 RESOLUTION 0.00390625 UNITS kt RATE 20`,
+LABEL 203 ALTITUDE ENCODING BNR SDI 0 RANGE 131072 RESOLUTION 0.5 UNITS ft RATE 20 EQUIPMENT ADC
+LABEL 204 BARO_ALT ENCODING BNR SDI 0 RANGE 131072 RESOLUTION 0.5 UNITS ft RATE 20 EQUIPMENT ADC
+LABEL 205 MACH ENCODING BNR SDI 0 RANGE 4.096 RESOLUTION 0.000015625 UNITS Mach RATE 20 EQUIPMENT ADC
+LABEL 206 AIRSPEED ENCODING BNR SDI 0 RANGE 1024 RESOLUTION 0.00390625 UNITS kt RATE 20 EQUIPMENT ADC
+LABEL 210 TRUE_AIRSPEED ENCODING BNR SDI 0 RANGE 2048 RESOLUTION 0.0078125 UNITS kt RATE 20 EQUIPMENT ADC
+LABEL 211 TOTAL_AIR_TEMP ENCODING BNR SDI 0 RANGE 512 RESOLUTION 0.25 UNITS degC RATE 10 EQUIPMENT ADC
+FRAME 0.000 WORD 0x6445C0C1 # FL350 pressure altitude
+WORD 0xE4466021 # baro-corrected altitude
+WORD 0xE33400A1 # Mach 0.82
+WORD 0xE4740061 # 285 kt CAS
+FRAME 0.050 WORD 0x63B00011 # 472 kt TAS
+WORD 0x7FFE7891 # -24.5 degC TAT`,
   },
 
   nmea0183: {
@@ -4521,9 +6102,18 @@ LABEL 206 AIRSPEED ENCODING BNR RANGE 1024 RESOLUTION 0.00390625 UNITS kt RATE 2
     description:
       "IEC 61162 serial ASCII navigation sentences reporting WGS84 position fix, HDOP dilution, speed over ground, and XOR checksum.",
     viewLabel: "NMEA 0183 Sentence Parser & Track Projection",
-    code: `$GPGGA,123519.00,4807.038,N,01131.000,E,1,08,0.9,545.4,M,46.9,M,,*47
-$GPRMC,123519.00,A,4807.038,N,01131.000,E,022.4,084.4,230394,003.1,W*6A
-$GPVTG,084.4,T,087.5,M,022.4,N,041.5,K*4C`,
+    code: `# IEC 61162 / NMEA 0183 Marine GNSS, Heading, Depth & Wind Stream
+$GPGGA,123519.00,4807.038,N,01131.000,E,1,08,0.9,545.4,M,46.9,M,,*69
+$GPRMC,123519.00,A,4807.038,N,01131.000,E,022.4,084.4,150626,003.1,W*4D
+$GPGSA,A,3,04,05,07,09,12,14,19,24,,,,,1.8,0.9,1.5*31
+$GPGSV,2,1,08,04,48,083,46,05,62,308,48,07,34,192,42,09,22,228,39*72
+$GPVTG,084.4,T,087.5,M,022.4,N,041.5,K*48
+$HCHDG,085.2,0.0,E,3.1,W*5D
+$SDDBT,148.3,f,45.2,M,24.7,F*0A
+$IIMWV,038.5,R,16.4,N,A*00
+$GPGGA,123520.00,4807.039,N,01131.008,E,1,08,0.9,545.3,M,46.9,M,,*6D
+$GPRMC,123520.00,A,4807.039,N,01131.008,E,022.5,084.6,150626,003.1,W*4D
+$GPVTG,084.6,T,087.7,M,022.5,N,041.7,K*4B`,
   },
 
   rinex: {
@@ -4532,14 +6122,20 @@ $GPVTG,084.4,T,087.5,M,022.4,N,041.5,K*4C`,
     description:
       "Receiver Independent Exchange format storing dual-frequency L1/L2 carrier phase and C1/P2 pseudorange observables.",
     viewLabel: "RINEX Ephemeris & Satellite Geometry Pipeline",
-    code: `     2.11           OBSERVATION DATA    G (GPS)             RINEX VERSION / TYPE
+    code: `ModelScript GNSS RINEX v2.11 Station Observation          COMMENT
+     2.11           OBSERVATION DATA    G (GPS)             RINEX VERSION / TYPE
 ModelScript GNSS    IGS                 20260615 120000 UTC PGM / RUN BY / DATE
 ROOF_STATION_01                                             MARKER NAME
   2697384.1200 -4291820.4500  3857291.6100                  APPROX POSITION XYZ
+        0.0710        0.0000        0.0000                  ANTENNA: DELTA H/E/N
      4    L1    L2    C1    P2                              # / TYPES OF OBSERV
+  2026     6    15    12     0    0.0000000     GPS         TIME OF FIRST OBS
                                                             END OF HEADER
- 26  6 15 12  0  0.0000000  0  2G07G14
-  21483910.452 7  16742018.120 7  21483912.110    21483915.840`,
+ 26  6 15 12  0  0.0000000  0  4G01G07G14G24
+  21456789.123 7  16721045.410 7  21456791.020    21456794.550
+  21483910.452 7  16742018.120 7  21483912.110    21483915.840
+  22891234.567 8  17838590.210 8  22891236.400    22891239.910
+  20567890.321 9  16027412.880 9  20567892.150    20567895.620`,
   },
 
   irig106: {
@@ -4559,7 +6155,11 @@ P-1\\MF4:FE6B2840;
 D-1\\DLN:PCM_MAIN;
 D-1\\MN-1-1:ACCEL_Z;
 D-1\\WP-1-1:1;
-D-1\\WI-1-1:7;`,
+D-1\\WI-1-1:7;
+C-1\\DCN:ACCEL_Z;
+C-1\\DCT:POLY;
+C-1\\CO-1:0.0;
+C-1\\CO-2:0.01;`,
   },
 
   endf6: {
@@ -4568,12 +6168,29 @@ D-1\\WI-1-1:7;`,
     description:
       "Evaluated Nuclear Data File (MF=3, MT=18) tabulating U-235 neutron-induced fission cross sections with ENDF-6 Mat/MF/MT tags.",
     viewLabel: "ENDF-6 File-3 Reaction Cross-Section Pipeline",
-    code: ` 92-U -235 BNL        EVAL-APR26 ENDF/B-VIII.1                      9228 1451    1
- 9.223500+4 2.330250+2          0          0          0          09228 1451    2
- 9.223500+4 2.330250+2          0          0          0          19228 3 18    1
+    code: `U-235 ENDF/B-VIII.1 EVALUATION (BNL) - FISSION & TOTAL               1 0  0     
+ 9.223500+4 2.330250+2          0          1          0          19228 1451    1
+ 0.000000+0 1.000000+0          0          0          0          69228 1451    2
+ 1.000000-5 2.000000+7          0          0         10          89228 1451    3
+ 2.936000+2 0.000000+0          0          0          1          29228 1451    4
+92-U -235 BNL EVAL-APR26 (T = 293.6 K, ENDF/B-VIII.1)             9228 1451    5
+ 0.000000+0 0.000000+0          3          1          5          19228 1451    6
+ 0.000000+0 0.000000+0          3         18          5          19228 1451    7
+ 0.000000+0 0.000000+0          0          0          0          09228 1  099999
+ 0.000000+0 0.000000+0          0          0          0          09228 0  0     
+ 9.223500+4 2.330250+2          0          0          0          09228 3  1    1
+ 0.000000+0 0.000000+0          0          0          1          39228 3  1    2
+          3          5                                            9228 3  1    3
+ 2.530000-2 6.982000+2 1.000000+3 1.960000+1 2.000000+6 7.150000+09228 3  1    4
+ 0.000000+0 0.000000+0          0          0          0          09228 3  099999
+ 9.223500+4 2.330250+2          0          0          0          09228 3 18    1
  0.000000+0 0.000000+0          0          0          1          39228 3 18    2
-          3          2                                            9228 3 18    3
- 2.530000-2 5.850900+2 1.000000+3 7.310000+0 2.000000+6 1.280000+09228 3 18    4`,
+          3          5                                            9228 3 18    3
+ 2.530000-2 5.851000+2 1.000000+3 7.310000+0 2.000000+6 1.280000+09228 3 18    4
+ 0.000000+0 0.000000+0          0          0          0          09228 3  099999
+ 0.000000+0 0.000000+0          0          0          0          09228 0  0     
+ 0.000000+0 0.000000+0          0          0          0          0   0 0  0     
+ 0.000000+0 0.000000+0          0          0          0          0  -1 0  0`,
   },
 
   "jcamp-dx": {
@@ -4628,8 +6245,15 @@ loop_
       "Extended linear address (04), program data (00), and EOF (01) records with per-record two's-complement checksums.",
     viewLabel: "Intel HEX Memory Map & Checksum Verifier",
     code: `:020000040800F2
-:1000000000200020D1010008E5010008E70100084B
-:10001000E9010008EB010008ED0100080000000024
+:1000000000200020D1010008E5010008E7010008F8
+:10001000E9010008EB010008ED0100080000000004
+:10002000000000000000000000000000F1010008D6
+:10003000F301000800000000F5010008F7010008C6
+:1001D00010B5044805498060064A11680029FCD022
+:1001E000002010BDFEE7FEE7FEE7FEE7FEE7FEE7C4
+:1001F000FEE7FEE7FEE7FEE7000002405AA5010029
+:020000040801F1
+:10000000424F4F54010200000080000855AADEADA7
 :04000005080001D11D
 :00000001FF`,
   },
@@ -4640,11 +6264,17 @@ loop_
     description:
       "Motorola S0 header, S1/S2/S3 address-tagged firmware payload records, and S9 execution start address with CRC verification.",
     viewLabel: "Motorola S-Record Flash Segment Map",
-    code: `S00F00004543555F424F4F542E533139A1
-S113000020000400080001D1080001E5080001E7BD
-S1130010080001E9080001EB080001ED00000000CC
-S5030002FA
-S9030000FC`,
+    code: `S00F00004543555F424F4F542E53313995
+S113000020000400080001D1080001E5080001E710
+S1130010080001E9080001EB080001ED0000000000
+S113002048E78000203C000F424010BC00554CDFE4
+S113003000014E754E714E7160FEFFFF123456780A
+S1130040303C0010323C03E841F9000010004E75CA
+S11310004543555F43414C31010003E807D00BB819
+S11310100FA0138817701B581F4023282710A55AA8
+S1131020006400C8012C019001F4025802BC0320A2
+S5030008F4
+S9030020DC`,
   },
 
   jedec: {
@@ -4659,8 +6289,8 @@ QF2048*
 F0*
 L0000 01011010101010101111111100000000*
 L0032 10100101010101011111111100000000*
-C1A4F*
-\x030000`,
+C03FC*
+\x031B7F`,
   },
 
   asn1: {
@@ -5529,9 +7159,11 @@ async function renderExampleSvgs(slug: string, code: string): Promise<{ svgDark:
       const { getModelicaDiagramData } = (await import(modelicaLspUrl)) as {
         getModelicaDiagramData: (code: string, params?: { className?: string }) => Promise<DiagramData | null>;
       };
-      const diagData = await getModelicaDiagramData(code, { className: "RCLowPassCircuit" });
+      const modelNameMatch = /^\s*model\s+([A-Za-z_]\w*)/m.exec(code);
+      const className = modelNameMatch?.[1] ?? "ElectroThermalServoDrive";
+      const diagData = await getModelicaDiagramData(code, { className });
       if (!diagData || diagData.nodes.length === 0) {
-        throw new Error("Modelica diagram generator returned 0 nodes for RCLowPassCircuit");
+        throw new Error(`Modelica diagram generator returned 0 nodes for ${className}`);
       }
       return {
         svgDark: renderModelicaDiagramDataToSvg(diagData, true),
@@ -5613,7 +7245,7 @@ async function renderExampleSvgs(slug: string, code: string): Promise<{ svgDark:
     case "owl2": {
       const { createWasmParser } = await import("@modelscript/dsl/bindings");
       const { FIELD_NAMES, SYNTAX_NAMES } = await import("@modelscript/owl2/parser");
-      const { buildOWL2DiagramData, lowerCstToAxioms } = await import("@modelscript/owl2");
+      const { buildOWL2DiagramData, lowerCstToAxioms, Owl2TableauReasoner } = await import("@modelscript/owl2");
       const owl2WasmPath = require.resolve("@modelscript/owl2/parser.wasm");
       const { parser } = await createWasmParser(owl2WasmPath, { SYNTAX_NAMES, FIELD_NAMES } as unknown as Parameters<
         typeof createWasmParser
@@ -5622,8 +7254,21 @@ async function renderExampleSvgs(slug: string, code: string): Promise<{ svgDark:
       const axioms = tree
         ? lowerCstToAxioms(tree.rootNode as unknown as Parameters<typeof lowerCstToAxioms>[0], code)
         : [];
-      const buildOwl = buildOWL2DiagramData as unknown as (ax: unknown, root: undefined, view: string) => DiagramData;
-      const data = buildOwl(axioms, undefined, "All");
+      let inferredSubClassOf: Array<{ sub: string; sup: string }> | undefined;
+      try {
+        const reasoner = new Owl2TableauReasoner(axioms as Parameters<typeof Owl2TableauReasoner>[0]);
+        const cls = reasoner.classify();
+        inferredSubClassOf = cls?.inferredSubClassOf;
+      } catch {
+        // Fallback to asserted-only diagram if reasoner is unavailable
+      }
+      const buildOwl = buildOWL2DiagramData as unknown as (
+        ax: unknown,
+        root: undefined,
+        view: string,
+        opts?: { inferredSubClassOf?: Array<{ sub: string; sup: string }> },
+      ) => DiagramData;
+      const data = buildOwl(axioms, undefined, "All", inferredSubClassOf ? { inferredSubClassOf } : undefined);
       return renderBothThemesFromDiagramData(data);
     }
 
@@ -8644,6 +10289,7 @@ async function generateAllExamples(): Promise<GeneratedLanguageExample[]> {
       description: spec.description,
       viewLabel: spec.viewLabel,
       code: trimmedCode,
+      ...(spec.companionFiles && spec.companionFiles.length > 0 ? { companionFiles: spec.companionFiles } : {}),
       lineCount: trimmedCode.split("\n").length,
       highlightedLines: renderHighlightedLines(highlighter, lang.slug, trimmedCode),
       permalinkToken: encodePermalinkToken(lang.slug, spec.filename, trimmedCode),

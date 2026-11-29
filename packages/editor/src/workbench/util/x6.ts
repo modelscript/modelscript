@@ -6,9 +6,17 @@ import {
   adaptX6Markup,
   invertColorHelmlab,
   invertSvgColors,
-} from "@modelscript/dsl/utils";
+  type DarkModeColorOptions,
+} from "@modelscript/diagram";
 
-export { adaptColorForDarkMode, adaptSvgColors, adaptX6Markup, invertColorHelmlab, invertSvgColors };
+export {
+  adaptColorForDarkMode,
+  adaptSvgColors,
+  adaptX6Markup,
+  invertColorHelmlab,
+  invertSvgColors,
+  type DarkModeColorOptions,
+};
 
 /**
  * Pads the viewBox of an SVG icon by 2.5% if it has a non-padded coordinate system

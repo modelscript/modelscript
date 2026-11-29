@@ -2,7 +2,7 @@
 
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import api from "./api/client";
-import { getApiErrorStatus } from "./util/error";
+import { isModelScriptOrgHost } from "./util/host-mode";
 
 export interface InstanceCapabilities {
   userInvites: boolean;
@@ -64,34 +64,40 @@ const CapabilitiesContext = createContext<CapabilitiesContextValue>({
   refreshCapabilities: async () => {},
 });
 
+let inFlightCapabilitiesPromise: Promise<CapabilitiesResponse> | null = null;
+
 export const CapabilitiesProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [tier, setTier] = useState<CapabilitiesResponse["tier"]>("tier1_federated");
   const [edition, setEdition] = useState<"ce" | "ee">("ce");
   const [airgapEnforced, setAirgapEnforced] = useState(false);
   const [capabilities, setCapabilities] = useState<InstanceCapabilities>(DEFAULT_CAPABILITIES);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => !isModelScriptOrgHost());
 
   const refreshCapabilities = useCallback(async () => {
-    for (let attempt = 0; attempt < 3; attempt++) {
-      try {
-        const { data } = await api.get<CapabilitiesResponse>("/instance/capabilities");
-        if (data) {
-          if (data.tier) setTier(data.tier);
-          if (data.edition) setEdition(data.edition);
-          if (typeof data.airgapEnforced === "boolean") setAirgapEnforced(data.airgapEnforced);
-          if (data.capabilities) setCapabilities((prev) => ({ ...prev, ...data.capabilities }));
-        }
-        break;
-      } catch (err: unknown) {
-        const status = getApiErrorStatus(err);
-        if (attempt < 2 && (status === 502 || status === 503 || status === undefined)) {
-          await new Promise((r) => setTimeout(r, 1000 * (attempt + 1)));
-          continue;
-        }
-        // Fallback silently to defaults if endpoint unreachable
-      } finally {
-        setLoading(false);
+    if (isModelScriptOrgHost()) {
+      setLoading(false);
+      return;
+    }
+    try {
+      if (!inFlightCapabilitiesPromise) {
+        inFlightCapabilitiesPromise = api
+          .get<CapabilitiesResponse>("/instance/capabilities")
+          .then((r) => r.data)
+          .finally(() => {
+            inFlightCapabilitiesPromise = null;
+          });
       }
+      const data = await inFlightCapabilitiesPromise;
+      if (data) {
+        if (data.tier) setTier(data.tier);
+        if (data.edition) setEdition(data.edition);
+        if (typeof data.airgapEnforced === "boolean") setAirgapEnforced(data.airgapEnforced);
+        if (data.capabilities) setCapabilities((prev) => ({ ...prev, ...data.capabilities }));
+      }
+    } catch {
+      // Fallback silently to defaults if endpoint unreachable
+    } finally {
+      setLoading(false);
     }
   }, []);
 

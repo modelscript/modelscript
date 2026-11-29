@@ -322,7 +322,7 @@ export async function loadSingleWasmEntryImpl(host: StdlibLoaderHost, entry: Was
 }
 
 export async function ensureStdlibForLanguageImpl(host: StdlibLoaderHost, langId: string): Promise<void> {
-  if (host.isDisableRemoteLookups?.()) return;
+  if (host.isDisableRemoteLookups?.() && !host.isUseLocalMsl()) return;
   const norm = langId.toLowerCase();
   if (norm === "pscad" || norm === "pscx" || norm === "pslx") {
     if (mountedLibraryMetadata.has("MASTER")) return;
@@ -397,6 +397,19 @@ export async function ensureStdlibForLanguageImpl(host: StdlibLoaderHost, langId
             try {
               const fallbackOk = await mountCuratedFallbackPackage(lib.packageName, lib.version, loaderCtx);
               if (fallbackOk) {
+                const uw = host.workspaceManager?.unifiedWorkspace;
+                if (uw && typeof uw.setDocument === "function") {
+                  for (const [relPath, fileContent] of Object.entries(curatedFallback.files)) {
+                    if (/\.(scad|step|stp|usda|usd|qif|urdf|xacro)$/i.test(relPath)) {
+                      const stdlibUri = `file:///stdlib/${lib.packageName}/${relPath}`;
+                      try {
+                        uw.setDocument(stdlibUri, fileContent);
+                      } catch {
+                        // Ignore indexing errors if parser for companion extension is not yet loaded
+                      }
+                    }
+                  }
+                }
                 mountOk = true;
                 anyMounted = true;
                 host.connection.console.info(`[lsp] Mounted curated fallback stdlib ${libKey} for ${norm}.`);
@@ -480,6 +493,10 @@ export async function ensureStdlibForLanguageImpl(host: StdlibLoaderHost, langId
     return;
   }
 
+  if (depName === "SysML" && host.isDisableRemoteLookups?.() && !host.isUseLocalMsl()) {
+    return;
+  }
+
   const existingStdlib = host.loadingStdlibPromises.get(depName);
   if (existingStdlib) {
     await existingStdlib;
@@ -518,10 +535,12 @@ export async function ensureStdlibForLanguageImpl(host: StdlibLoaderHost, langId
 
     try {
       if (host.isUseLocalMsl() && dep.name === "Modelica") {
-        await loadMSL(serverDistBase, loaderCtx, dep.version);
+        await loadMSL(serverDistBase, loaderCtx, dep.version, {
+          skipRegistryRetry: Boolean(host.isDisableRemoteLookups?.()),
+        });
       } else if (host.isUseLocalMsl() && dep.name === "SysML" && dep.version === "2026.3.0") {
         await loadSysML2StandardLibrary(serverDistBase, loaderCtx);
-      } else {
+      } else if (!host.isDisableRemoteLookups?.()) {
         try {
           await loadDependencyFromRegistry(dep, loaderCtx);
         } catch (regErr) {
@@ -853,7 +872,7 @@ export async function initWasmParsersImpl(
         }
       }
       const stdlibPromises: Promise<void>[] = [];
-      if (!host.isDisableRemoteLookups?.()) {
+      if (!host.isDisableRemoteLookups?.() || host.isUseLocalMsl()) {
         for (const langId of initialTargets) {
           if (langId === "modelica" || langId === "modelscript" || langId === "sysml2" || langId === "pscad") {
             stdlibPromises.push(ensureStdlibForLanguageImpl(host, langId));

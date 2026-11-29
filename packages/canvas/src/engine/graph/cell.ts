@@ -334,7 +334,11 @@ export class UnifiedCell {
     if (this.compiledGlyph) {
       applyAttrsToGlyph(this.compiledGlyph, this.attrs);
     }
-    this.graph?.syncCellDom(this);
+    if (this.isNode()) {
+      this.graph?.rebuildCellDom(this);
+    } else {
+      this.graph?.syncCellDom(this);
+    }
   }
 
   public attr(path: string, val?: unknown): unknown {
@@ -367,7 +371,11 @@ export class UnifiedCell {
     } else if (val && typeof val === "object") {
       this.attrs[path] = { ...(this.attrs[path] ?? {}), ...(val as Record<string, unknown>) };
       if (this.compiledGlyph) applyAttrsToGlyph(this.compiledGlyph, this.attrs);
-      this.graph?.syncCellDom(this);
+      if (this.isNode()) {
+        this.graph?.rebuildCellDom(this);
+      } else {
+        this.graph?.syncCellDom(this);
+      }
     }
     return this;
   }

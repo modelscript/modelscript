@@ -9,6 +9,7 @@ import { AnsatzView } from "../types";
 
 export interface DiagramCanvasOverlaysProps {
   supportsDiagram: boolean;
+  embed?: boolean | undefined;
   hideCenterFloatingToolbar?: boolean | undefined;
   colorMode: "dark" | "light";
   showPalette: boolean;
@@ -22,6 +23,7 @@ export interface DiagramCanvasOverlaysProps {
   view: AnsatzView;
   splitRatio: number;
   isFloatingLayout: boolean;
+  floatingRightInset?: number | undefined;
   diagnosticsBottomOffset: number;
   selectedComponent: string | null;
   propertiesWidth: number;
@@ -42,6 +44,7 @@ export interface DiagramCanvasOverlaysProps {
 
 export const DiagramCanvasOverlays: React.FC<DiagramCanvasOverlaysProps> = ({
   supportsDiagram,
+  embed = false,
   hideCenterFloatingToolbar,
   colorMode,
   showPalette,
@@ -55,6 +58,7 @@ export const DiagramCanvasOverlays: React.FC<DiagramCanvasOverlaysProps> = ({
   view,
   splitRatio,
   isFloatingLayout,
+  floatingRightInset = 0,
   diagnosticsBottomOffset,
   selectedComponent,
   propertiesWidth,
@@ -83,8 +87,8 @@ export const DiagramCanvasOverlays: React.FC<DiagramCanvasOverlaysProps> = ({
           style={{
             position: "absolute",
             bottom: 16,
-            left: "50%",
-            transform: "translateX(-50%)",
+            left: embed ? 12 : "50%",
+            transform: embed ? undefined : "translateX(-50%)",
             zIndex: 25,
             display: "inline-flex",
             alignItems: "center",
@@ -102,46 +106,52 @@ export const DiagramCanvasOverlays: React.FC<DiagramCanvasOverlaysProps> = ({
             transition: "all 0.2s cubic-bezier(0.16, 1, 0.3, 1)",
           }}
         >
-          <button
-            type="button"
-            onClick={() => setShowPalette((v) => !v)}
-            style={{
-              display: "inline-flex",
-              alignItems: "center",
-              gap: 6,
-              height: 26,
-              padding: "0 10px",
-              fontSize: 12,
-              fontWeight: 600,
-              borderRadius: "var(--ms-radius-pill, 999px)",
-              border: showPalette
-                ? "1px solid var(--ms-brand, #0891b2)"
-                : "1px solid color-mix(in srgb, var(--ms-brand, #0891b2) 30%, transparent)",
-              background: showPalette ? "var(--ms-brand, #0891b2)" : "var(--ms-brand-soft, rgba(8, 145, 178, 0.14))",
-              color: showPalette
-                ? "#ffffff"
-                : colorMode === "dark"
-                  ? "var(--ms-link, #22d3ee)"
-                  : "var(--ms-brand, #0e7490)",
-              cursor: "pointer",
-              whiteSpace: "nowrap",
-              transition: "all 0.15s ease",
-              boxShadow: showPalette ? "0 0 12px var(--ms-glow-cyan, rgba(8, 145, 178, 0.4))" : "none",
-            }}
-            title="Open interactive element & stencil palette"
-          >
-            <PlusIcon size={13} />
-            <span>Add Element</span>
-          </button>
+          {!embed && (
+            <>
+              <button
+                type="button"
+                onClick={() => setShowPalette((v) => !v)}
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: 6,
+                  height: 26,
+                  padding: "0 10px",
+                  fontSize: 12,
+                  fontWeight: 600,
+                  borderRadius: "var(--ms-radius-pill, 999px)",
+                  border: showPalette
+                    ? "1px solid var(--ms-brand, #0891b2)"
+                    : "1px solid color-mix(in srgb, var(--ms-brand, #0891b2) 30%, transparent)",
+                  background: showPalette
+                    ? "var(--ms-brand, #0891b2)"
+                    : "var(--ms-brand-soft, rgba(8, 145, 178, 0.14))",
+                  color: showPalette
+                    ? "#ffffff"
+                    : colorMode === "dark"
+                      ? "var(--ms-link, #22d3ee)"
+                      : "var(--ms-brand, #0e7490)",
+                  cursor: "pointer",
+                  whiteSpace: "nowrap",
+                  transition: "all 0.15s ease",
+                  boxShadow: showPalette ? "0 0 12px var(--ms-glow-cyan, rgba(8, 145, 178, 0.4))" : "none",
+                }}
+                title="Open interactive element & stencil palette"
+              >
+                <PlusIcon size={13} />
+                <span>Add Element</span>
+              </button>
 
-          <div
-            style={{
-              width: 1,
-              height: 16,
-              backgroundColor: colorMode === "dark" ? "rgba(255, 255, 255, 0.12)" : "rgba(0, 0, 0, 0.12)",
-              margin: "0 3px",
-            }}
-          />
+              <div
+                style={{
+                  width: 1,
+                  height: 16,
+                  backgroundColor: colorMode === "dark" ? "rgba(255, 255, 255, 0.12)" : "rgba(0, 0, 0, 0.12)",
+                  margin: "0 3px",
+                }}
+              />
+            </>
+          )}
 
           {/* Undo / Redo */}
           <div style={{ display: "inline-flex", alignItems: "center", gap: 1 }}>
@@ -317,10 +327,10 @@ export const DiagramCanvasOverlays: React.FC<DiagramCanvasOverlaysProps> = ({
                 : 16,
           right:
             isFullScreenSplitCanvas && view === AnsatzView.SPLIT_COLUMNS
-              ? `calc(${(1 - splitRatio) * 100}% + ${selectedComponent ? propertiesWidth + 24 : 16}px)`
+              ? `calc(${(1 - splitRatio) * 100}% + ${(selectedComponent ? propertiesWidth + 24 : 16) + floatingRightInset}px)`
               : isFloatingLayout && selectedComponent
-                ? propertiesWidth + 24
-                : 16,
+                ? propertiesWidth + 24 + floatingRightInset
+                : 16 + floatingRightInset,
           zIndex: 25,
           display: "inline-flex",
           alignItems: "center",

@@ -118,6 +118,84 @@ function parseQifActualsSummary(qifText: string): Array<{
     string,
     { id: string; title: string; zone?: number; actual?: number; explicitStatus?: "PASS" | "MARGINAL" | "FAIL" }
   >();
+  const trimmed = qifText.trim();
+
+  // 1. JSON QIF format
+  if (trimmed.startsWith("{")) {
+    try {
+      const parsed = JSON.parse(trimmed) as {
+        characteristics?: Array<{ id?: string; name?: string; title?: string; toleranceZone?: number; zone?: number }>;
+        actuals?: Array<{ characteristicId?: string; characteristic?: string; value?: number; status?: string }>;
+      };
+      for (const c of parsed.characteristics ?? []) {
+        if (!c?.id) continue;
+        const zone = typeof c.toleranceZone === "number" ? c.toleranceZone : c.zone;
+        byId.set(c.id, {
+          id: c.id,
+          title: c.name ?? c.title ?? c.id,
+          ...(typeof zone === "number" ? { zone } : {}),
+        });
+      }
+      for (const a of parsed.actuals ?? []) {
+        const cid = a?.characteristicId ?? a?.characteristic;
+        if (!cid || !byId.has(cid)) continue;
+        const entry = byId.get(cid)!;
+        if (typeof a.value === "number") entry.actual = a.value;
+        if (a.status && /^(PASS|MARGINAL|FAIL)$/i.test(a.status)) {
+          entry.explicitStatus = a.status.toUpperCase() as "PASS" | "MARGINAL" | "FAIL";
+        }
+      }
+      if (byId.size > 0) return [...byId.values()];
+    } catch {
+      // Fall through to XML / DSL parsing
+    }
+  }
+
+  // 2. QIF 3.0 XML format (<QIFDocument>...)
+  if (trimmed.startsWith("<")) {
+    const itemRe = /<([A-Za-z0-9_:]*Characteristic(?:Item|Nominal))\b[^>]*\bid="([^"]+)"[^>]*>([\s\S]*?)<\/\1>/gi;
+    let im: RegExpExecArray | null;
+    while ((im = itemRe.exec(trimmed)) !== null) {
+      const id = im[2]!;
+      const body = im[3] ?? "";
+      const nameM = /<Name>([^<]+)<\/Name>/i.exec(body);
+      const zoneM = /<Tolerance(?:Value|Zone)[^>]*>([+-]?\d*\.?\d+(?:[eE][+-]?\d+)?)<\/Tolerance(?:Value|Zone)>/i.exec(
+        body,
+      );
+      byId.set(id, {
+        id,
+        title: nameM?.[1]?.trim() || id,
+        ...(zoneM?.[1] ? { zone: parseFloat(zoneM[1]) } : {}),
+      });
+    }
+    const actRe = /<([A-Za-z0-9_:]*Characteristic(?:Measurement|Actual))\b([^>]*)>([\s\S]*?)<\/\1>/gi;
+    let am: RegExpExecArray | null;
+    while ((am = actRe.exec(trimmed)) !== null) {
+      const attrs = am[2] ?? "";
+      const body = am[3] ?? "";
+      const refM =
+        /characteristicNominalId="([^"]+)"/i.exec(attrs) ??
+        /<CharacteristicItemId[^>]*>([^<]+)<\/CharacteristicItemId>/i.exec(body);
+      const valM = /<(?:MeasuredValue|Value)[^>]*>([+-]?\d*\.?\d+(?:[eE][+-]?\d+)?)<\/(?:MeasuredValue|Value)>/i.exec(
+        body,
+      );
+      const stM =
+        /<Status[^>]*>\s*(PASS|FAIL|MARGINAL)\s*<\/Status>/i.exec(body) ??
+        /<Status[^>]*>[\s\S]*?<(PASS|FAIL|MARGINAL)[^>]*\/?>/i.exec(body) ??
+        /<CharacteristicStatusEnum>([^<]+)<\/CharacteristicStatusEnum>/i.exec(body);
+      const cid = refM?.[1]?.trim();
+      if (!cid) continue;
+      const entry = byId.get(cid) ?? { id: cid, title: cid };
+      if (valM?.[1]) entry.actual = parseFloat(valM[1]);
+      if (stM?.[1] && /^(PASS|MARGINAL|FAIL)$/i.test(stM[1].trim())) {
+        entry.explicitStatus = stM[1].trim().toUpperCase() as "PASS" | "MARGINAL" | "FAIL";
+      }
+      byId.set(cid, entry);
+    }
+    if (byId.size > 0) return [...byId.values()];
+  }
+
+  // 3. Lightweight QIF DSL format
   for (const rawLine of qifText.split(/\r?\n/)) {
     const line = rawLine.trim();
     if (!line || line.startsWith("//") || line.startsWith("#")) continue;
@@ -200,7 +278,9 @@ export function extractStepGdtOverlay(stepText: string, qifText?: string): GdtOv
     }
   }
 
+  const entityById = new Map<string, { id: string; type: string; name: string; args: string; refs: string[] }>();
   for (const ent of entities) {
+    entityById.set(ent.id, ent);
     if (ent.type === "AXIS2_PLACEMENT_3D") {
       for (const r of ent.refs) {
         const pt = points.get(r);
@@ -212,11 +292,300 @@ export function extractStepGdtOverlay(stepText: string, qifText?: string): GdtOv
     }
   }
 
-  const resolveAnchor = (refs: string[], fallbackIdx: number): [number, number, number] => {
+  // Build reverse association graph from SHAPE_ASPECT / DATUM_FEATURE to referenced B-Rep faces / entities
+  // covering standard ISO 10303-242 entities such as GEOMETRIC_ITEM_SPECIFIC_USAGE,
+  // ITEM_IDENTIFIED_REPRESENTATION_USAGE, DRAUGHTING_MODEL_ITEM_ASSOCIATION, and SHAPE_ASPECT_RELATIONSHIP.
+  const aspectToLinkedIds = new Map<string, string[]>();
+  const linkAspect = (aspectId: string, targetId: string): void => {
+    if (aspectId === targetId) return;
+    let list = aspectToLinkedIds.get(aspectId);
+    if (!list) {
+      list = [];
+      aspectToLinkedIds.set(aspectId, list);
+    }
+    if (!list.includes(targetId)) list.push(targetId);
+  };
+
+  const isFaceType = (t: string): boolean => t === "ADVANCED_FACE" || t === "FACE_SURFACE";
+  const isAspectLikeType = (t: string): boolean =>
+    t === "SHAPE_ASPECT" ||
+    t === "COMPOSITE_GROUP_SHAPE_ASPECT" ||
+    t === "COMPOSITE_SHAPE_ASPECT" ||
+    t === "DATUM_FEATURE" ||
+    t === "DATUM";
+
+  for (const ent of entities) {
+    if (
+      ent.type === "GEOMETRIC_ITEM_SPECIFIC_USAGE" ||
+      ent.type === "ITEM_IDENTIFIED_REPRESENTATION_USAGE" ||
+      ent.type === "DRAUGHTING_MODEL_ITEM_ASSOCIATION" ||
+      ent.type === "PROPERTY_DEFINITION_REPRESENTATION" ||
+      ent.type === "SHAPE_DEFINITION_REPRESENTATION"
+    ) {
+      const aspectRefs = ent.refs.filter((r) => {
+        const t = entityById.get(r)?.type;
+        return t !== undefined && isAspectLikeType(t);
+      });
+      const targetRefs = ent.refs.filter((r) => {
+        const t = entityById.get(r)?.type;
+        return (
+          t !== undefined &&
+          (isFaceType(t) ||
+            t === "CONNECTED_FACE_SET" ||
+            t === "CLOSED_SHELL" ||
+            t === "OPEN_SHELL" ||
+            t === "GEOMETRIC_SET" ||
+            t === "AXIS2_PLACEMENT_3D" ||
+            t === "CARTESIAN_POINT")
+        );
+      });
+      for (const aId of aspectRefs) {
+        for (const tId of targetRefs) {
+          linkAspect(aId, tId);
+        }
+      }
+    } else if (ent.type === "SHAPE_ASPECT_RELATIONSHIP") {
+      const aspectRefs = ent.refs.filter((r) => {
+        const t = entityById.get(r)?.type;
+        return t !== undefined && isAspectLikeType(t);
+      });
+      if (aspectRefs.length >= 2) {
+        linkAspect(aspectRefs[0]!, aspectRefs[1]!);
+        linkAspect(aspectRefs[1]!, aspectRefs[0]!);
+      }
+    }
+  }
+
+  // Computes exact B-Rep face centroid by tracing:
+  // ADVANCED_FACE -> FACE_OUTER_BOUND / FACE_BOUND -> EDGE_LOOP -> ORIENTED_EDGE -> EDGE_CURVE -> VERTEX_POINT -> CARTESIAN_POINT
+  const faceCentroidCache = new Map<string, [number, number, number] | null>();
+  const computeFaceCentroid = (faceId: string): [number, number, number] | null => {
+    if (faceCentroidCache.has(faceId)) return faceCentroidCache.get(faceId)!;
+    const face = entityById.get(faceId);
+    if (!face || !isFaceType(face.type)) {
+      faceCentroidCache.set(faceId, null);
+      return null;
+    }
+
+    const uniquePts = new Map<string, [number, number, number]>();
+    const collectVertexPoint = (vpId: string): void => {
+      const vp = entityById.get(vpId);
+      if (!vp) return;
+      if (vp.type === "CARTESIAN_POINT") {
+        const pt = points.get(vp.id);
+        if (pt) uniquePts.set(vp.id, pt);
+        return;
+      }
+      if (vp.type === "VERTEX_POINT") {
+        for (const ptRef of vp.refs) {
+          const pt = points.get(ptRef);
+          if (pt) uniquePts.set(ptRef, pt);
+        }
+      }
+    };
+
+    const collectEdgeCurve = (ecId: string): void => {
+      const ec = entityById.get(ecId);
+      if (!ec) return;
+      if (ec.type === "EDGE_CURVE" || ec.type === "SUBEDGE") {
+        for (const r of ec.refs) {
+          const sub = entityById.get(r);
+          if (sub && (sub.type === "VERTEX_POINT" || sub.type === "CARTESIAN_POINT")) {
+            collectVertexPoint(r);
+          }
+        }
+      }
+    };
+
+    const collectOrientedEdge = (oeId: string): void => {
+      const oe = entityById.get(oeId);
+      if (!oe) return;
+      if (oe.type === "ORIENTED_EDGE") {
+        for (const r of oe.refs) {
+          const sub = entityById.get(r);
+          if (sub && (sub.type === "EDGE_CURVE" || sub.type === "SUBEDGE")) {
+            collectEdgeCurve(r);
+          } else if (sub && sub.type === "VERTEX_POINT") {
+            collectVertexPoint(r);
+          }
+        }
+      } else if (oe.type === "EDGE_CURVE") {
+        collectEdgeCurve(oeId);
+      }
+    };
+
+    const collectLoop = (loopId: string): void => {
+      const loop = entityById.get(loopId);
+      if (!loop) return;
+      if (loop.type === "EDGE_LOOP") {
+        for (const r of loop.refs) {
+          collectOrientedEdge(r);
+        }
+      } else if (loop.type === "POLY_LOOP") {
+        for (const r of loop.refs) {
+          const pt = points.get(r);
+          if (pt) uniquePts.set(r, pt);
+        }
+      } else if (loop.type === "VERTEX_LOOP") {
+        for (const r of loop.refs) {
+          collectVertexPoint(r);
+        }
+      }
+    };
+
+    for (const r of face.refs) {
+      const bound = entityById.get(r);
+      if (!bound) continue;
+      if (bound.type === "FACE_OUTER_BOUND" || bound.type === "FACE_BOUND") {
+        for (const loopRef of bound.refs) {
+          collectLoop(loopRef);
+        }
+      }
+    }
+
+    if (uniquePts.size > 0) {
+      let sx = 0;
+      let sy = 0;
+      let sz = 0;
+      for (const pt of uniquePts.values()) {
+        sx += pt[0];
+        sy += pt[1];
+        sz += pt[2];
+      }
+      const n = uniquePts.size;
+      const centroid: [number, number, number] = [sx / n, sy / n, sz / n];
+      faceCentroidCache.set(faceId, centroid);
+      return centroid;
+    }
+
+    // Fallback to underlying surface AXIS2_PLACEMENT_3D origin if face has no vertex bounds
+    for (const r of face.refs) {
+      const surf = entityById.get(r);
+      if (!surf) continue;
+      for (const sr of surf.refs) {
+        const pl = placements.get(sr);
+        if (pl) {
+          faceCentroidCache.set(faceId, pl);
+          return pl;
+        }
+      }
+    }
+
+    faceCentroidCache.set(faceId, null);
+    return null;
+  };
+
+  const resolveBRepAnchor = (seedRefs: string[], skipDatumRefs: boolean): [number, number, number] | null => {
+    const visited = new Set<string>();
+    const queue: string[] = [];
+    const faceIds: string[] = [];
+    let placementFallback: [number, number, number] | null = null;
+
+    for (const r of seedRefs) {
+      const ent = entityById.get(r);
+      if (
+        skipDatumRefs &&
+        ent &&
+        (ent.type === "DATUM" ||
+          ent.type === "DATUM_FEATURE" ||
+          ent.type === "DATUM_REFERENCE" ||
+          ent.type === "DATUM_REFERENCE_ELEMENT")
+      ) {
+        continue;
+      }
+      if (!visited.has(r)) {
+        visited.add(r);
+        queue.push(r);
+      }
+    }
+
+    while (queue.length > 0) {
+      const curId = queue.shift()!;
+      const directPt = placements.get(curId) ?? points.get(curId);
+      if (directPt) {
+        if (!placementFallback) placementFallback = directPt;
+        continue;
+      }
+
+      const ent = entityById.get(curId);
+      if (!ent) continue;
+
+      if (isFaceType(ent.type)) {
+        faceIds.push(ent.id);
+        continue;
+      }
+
+      // Traverse reverse AP242 links attached to SHAPE_ASPECT / DATUM_FEATURE
+      const linked = aspectToLinkedIds.get(curId);
+      if (linked) {
+        for (const nextId of linked) {
+          if (!visited.has(nextId)) {
+            visited.add(nextId);
+            queue.push(nextId);
+          }
+        }
+      }
+
+      // Traverse forward references through SHAPE_ASPECT, shells, and geometric sets
+      if (
+        isAspectLikeType(ent.type) ||
+        ent.type === "CONNECTED_FACE_SET" ||
+        ent.type === "CLOSED_SHELL" ||
+        ent.type === "OPEN_SHELL" ||
+        ent.type === "GEOMETRIC_SET" ||
+        ent.type === "MANIFOLD_SOLID_BREP" ||
+        ent.type === "ADVANCED_BREP_SHAPE_REPRESENTATION" ||
+        ent.type === "SHAPE_REPRESENTATION"
+      ) {
+        for (const nextId of ent.refs) {
+          if (visited.has(nextId)) continue;
+          const nextEnt = entityById.get(nextId);
+          if (
+            skipDatumRefs &&
+            nextEnt &&
+            (nextEnt.type === "DATUM" ||
+              nextEnt.type === "DATUM_FEATURE" ||
+              nextEnt.type === "DATUM_REFERENCE" ||
+              nextEnt.type === "DATUM_REFERENCE_ELEMENT")
+          ) {
+            continue;
+          }
+          visited.add(nextId);
+          queue.push(nextId);
+        }
+      }
+    }
+
+    if (faceIds.length > 0) {
+      let sx = 0;
+      let sy = 0;
+      let sz = 0;
+      let count = 0;
+      for (const fId of faceIds) {
+        const c = computeFaceCentroid(fId);
+        if (c) {
+          sx += c[0];
+          sy += c[1];
+          sz += c[2];
+          count++;
+        }
+      }
+      if (count > 0) {
+        return [sx / count, sy / count, sz / count];
+      }
+    }
+
+    return placementFallback;
+  };
+
+  const resolveAnchor = (refs: string[], fallbackIdx: number, skipDatumRefs = false): [number, number, number] => {
     for (const r of refs) {
       const p = placements.get(r) ?? points.get(r);
       if (p) return p;
     }
+    const brepCentroid = resolveBRepAnchor(refs, skipDatumRefs);
+    if (brepCentroid) return brepCentroid;
+
     const spread = (fallbackIdx - 1) * 0.75;
     return [spread, 0.8 + (fallbackIdx % 2) * 0.25, 0];
   };
@@ -230,7 +599,7 @@ export function extractStepGdtOverlay(stepText: string, qifText?: string): GdtOv
     datums.push({
       label: d.label,
       name: d.name,
-      anchor: resolveAnchor(d.refs, datumIdx++),
+      anchor: resolveAnchor([id, ...d.refs], datumIdx++, false),
       sourceRef: id,
     });
   }
@@ -298,7 +667,7 @@ export function extractStepGdtOverlay(stepText: string, qifText?: string): GdtOv
       unit: "mm",
       materialCondition,
       datums: dRefs,
-      anchor: resolveAnchor(ent.refs, tolIdx++),
+      anchor: resolveAnchor(ent.refs, tolIdx++, true),
       measured,
       status,
       sourceRef: matchedQif ? matchedQif.id : ent.id,

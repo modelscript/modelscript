@@ -2,12 +2,13 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import { METRICS } from "../data/metrics";
-import { useAnsatzOrigin } from "../util/ansatz";
+import { useAnsatzOrigin, useWorkbenchUrls } from "../util/ansatz";
 import NavMegaMenu, { type MegaMenuColumn, type MegaMenuFeature, type MegaMenuFooterLink } from "./NavMegaMenu.vue";
 
 const props = defineProps<{ screenMenu?: boolean }>();
 
 const { ansatzOrigin } = useAnsatzOrigin();
+const { editorUrl, studioUrl } = useWorkbenchUrls();
 const ansatzHref = computed(() => `${ansatzOrigin.value}/explore`);
 const ansatzLabel = computed(() => {
   try {
@@ -26,7 +27,7 @@ const columns = computed<MegaMenuColumn[]>(() => [
       {
         name: "ModelScript Editor",
         tagline: "Zero-install drafting, schematics & live simulator",
-        href: `${ansatzOrigin.value}/editor`,
+        href: editorUrl.value,
         icon: "play",
         accent: "#22d3ee",
         target: "_blank",
@@ -34,7 +35,7 @@ const columns = computed<MegaMenuColumn[]>(() => [
       {
         name: "ModelScript Studio",
         tagline: "VS Code workbench with schematics, 3D CAD & plots",
-        href: `${ansatzOrigin.value}/studio`,
+        href: studioUrl.value,
         icon: "layers",
         accent: "#818cf8",
         target: "_blank",

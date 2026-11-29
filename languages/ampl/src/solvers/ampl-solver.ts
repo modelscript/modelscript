@@ -46,29 +46,31 @@ export interface LpProblemData {
  */
 export function buildLpProblem(problem: InstantiatedProblem): LpProblemData {
   const nVars = problem.variables.length;
-  const nConstraints = problem.constraints.length;
+  const activeCons = problem.constraints.filter((c) => !c.dropped);
+  const nConstraints = activeCons.length;
 
   const isMaximize = problem.objective.direction === "maximize";
   const objCoeffs: number[] = new Array(nVars).fill(0);
   for (const term of problem.objective.expr.linearTerms) {
     if (term.varId >= 0 && term.varId < nVars) {
-      objCoeffs[term.varId] = isMaximize ? -term.coeff : term.coeff;
+      objCoeffs[term.varId] = (objCoeffs[term.varId] ?? 0) + (isMaximize ? -term.coeff : term.coeff);
     }
   }
 
   const varLB: number[] = problem.variables.map((v) => (Number.isFinite(v.lb) ? v.lb : -1e20));
   const varUB: number[] = problem.variables.map((v) => (Number.isFinite(v.ub) ? v.ub : 1e20));
 
-  const conLB: number[] = problem.constraints.map((c) => (Number.isFinite(c.lb) ? c.lb : -1e20));
-  const conUB: number[] = problem.constraints.map((c) => (Number.isFinite(c.ub) ? c.ub : 1e20));
+  const conLB: number[] = activeCons.map((c) => (Number.isFinite(c.lb) ? c.lb - c.expr.constant : -1e20));
+  const conUB: number[] = activeCons.map((c) => (Number.isFinite(c.ub) ? c.ub - c.expr.constant : 1e20));
 
-  // Group terms by variable (column) to build CSC
-  const colEntries: { row: number; val: number }[][] = Array.from({ length: nVars }, () => []);
+  // Group and merge terms by variable (column) to build strict sorted CSC
+  const colEntries: Map<number, number>[] = Array.from({ length: nVars }, () => new Map());
   for (let r = 0; r < nConstraints; r++) {
-    const con = problem.constraints[r]!;
+    const con = activeCons[r]!;
     for (const term of con.expr.linearTerms) {
-      if (term.varId >= 0 && term.varId < nVars && Math.abs(term.coeff) > 1e-15) {
-        colEntries[term.varId]!.push({ row: r, val: term.coeff });
+      if (term.varId >= 0 && term.varId < nVars) {
+        const colMap = colEntries[term.varId]!;
+        colMap.set(r, (colMap.get(r) ?? 0) + term.coeff);
       }
     }
   }
@@ -78,11 +80,12 @@ export function buildLpProblem(problem: InstantiatedProblem): LpProblemData {
   const colPointers: number[] = [0];
 
   for (let c = 0; c < nVars; c++) {
-    const entries = colEntries[c]!;
-    entries.sort((a, b) => a.row - b.row);
-    for (const entry of entries) {
-      values.push(entry.val);
-      rowIndices.push(entry.row);
+    const entries = Array.from(colEntries[c]!.entries())
+      .filter(([, val]) => Math.abs(val) > 1e-15)
+      .sort((a, b) => a[0] - b[0]);
+    for (const [row, val] of entries) {
+      values.push(val);
+      rowIndices.push(row);
     }
     colPointers.push(values.length);
   }
@@ -273,8 +276,233 @@ async function solveCoreProblem(
       : solveWithCoinorIpopt(problem, options, startTime);
   }
 
-  // Linear / MILP: use exact Two-Phase Simplex and Branch-and-Bound
+  // Linear / MILP: attempt COIN-OR WASM (CBC for MILP, CLP for LP) first, falling back to pure-JS
+  if (isLinear && (effectiveSolver === "clp" || effectiveSolver === "cbc")) {
+    const wasmResult = await solveWithCoinorLpWasm(problem, options, startTime, effectiveSolver === "cbc");
+    if (wasmResult) {
+      return wasmResult;
+    }
+  }
+
+  // Fallback: Two-Phase Simplex and Branch-and-Bound
   return solvePureJs(problem, options, startTime);
+}
+
+/**
+ * Attempts to solve a linear or mixed-integer linear problem via COIN-OR WASM (`cbc` / `clp`),
+ * returning `null` to trigger pure-TS fallback if WASM fails to load, returns a non-zero status,
+ * or produces an unverified / suboptimal iterate.
+ */
+async function solveWithCoinorLpWasm(
+  problem: InstantiatedProblem,
+  options: AmplSolverOptions | undefined,
+  startTime: number,
+  isMilp: boolean,
+): Promise<AmplSolverResult | null> {
+  const lp = buildLpProblem(problem);
+  const useCbc = isMilp || Boolean(lp.isInteger?.some(Boolean));
+  try {
+    const { loadCoinorWasm } = await import("@modelscript/simulate/optimizer");
+    const wasm = await loadCoinorWasm();
+    const wasmOpts = {
+      tolerance: options?.tolerance,
+      maxIterations: options?.maxIterations,
+      printLevel: options?.printLevel,
+    };
+    const res = useCbc ? wasm.cbc(lp, wasmOpts) : wasm.clp(lp, wasmOpts);
+    if (!isValidWasmLpResult(lp, res, useCbc, options?.tolerance)) {
+      return null;
+    }
+
+    const isMaximize = problem.objective.direction === "maximize";
+    const solVars: Record<string, number> = {};
+    for (let i = 0; i < lp.nVars; i++) {
+      const raw = res.solution[i] ?? 0;
+      const val = lp.isInteger?.[i] ? Math.round(raw) : raw;
+      solVars[problem.variables[i]!.name] = roundClean(val);
+    }
+
+    const objectiveValue = (isMaximize ? -res.objectiveValue : res.objectiveValue) + problem.objective.expr.constant;
+
+    return {
+      problemName: problem.name,
+      problemClass: problem.problemClass,
+      status: "OPTIMAL",
+      statusCode: 0,
+      message: useCbc
+        ? "Optimal integer solution found (COIN-OR CBC WASM)"
+        : "Optimal solution found (COIN-OR CLP WASM)",
+      objectiveValue,
+      variables: solVars,
+      iterations: res.iterations,
+      solveTimeMs: Date.now() - startTime,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function isValidWasmLpResult(
+  lp: LpProblemData,
+  res: { status: number; solution: number[]; objectiveValue: number },
+  isMilp: boolean,
+  tolerance?: number,
+): boolean {
+  if (res.status !== 0 || !Array.isArray(res.solution) || res.solution.length !== lp.nVars) {
+    return false;
+  }
+  if (!Number.isFinite(res.objectiveValue)) {
+    return false;
+  }
+
+  const tol = Math.max(1e-6, (tolerance ?? 1e-6) * 10);
+  const x = res.solution;
+
+  // 1. Variable bounds and integrality
+  for (let j = 0; j < lp.nVars; j++) {
+    const v = x[j]!;
+    if (!Number.isFinite(v)) return false;
+    if (v < lp.varLB[j]! - tol || v > lp.varUB[j]! + tol) return false;
+    if (isMilp && lp.isInteger?.[j] && Math.abs(v - Math.round(v)) > Math.min(1e-3, tol)) {
+      return false;
+    }
+  }
+
+  // 2. Constraint bounds (Ax via CSC)
+  const ax = new Array<number>(lp.nConstraints).fill(0);
+  for (let col = 0; col < lp.nVars; col++) {
+    const xVal = x[col]!;
+    const start = lp.A.colPointers[col]!;
+    const end = lp.A.colPointers[col + 1]!;
+    for (let p = start; p < end; p++) {
+      ax[lp.A.rowIndices[p]!]! += lp.A.values[p]! * xVal;
+    }
+  }
+  for (let i = 0; i < lp.nConstraints; i++) {
+    if (ax[i]! < lp.conLB[i]! - tol || ax[i]! > lp.conUB[i]! + tol) {
+      return false;
+    }
+  }
+
+  // 3. Objective consistency
+  let computedObj = 0;
+  for (let j = 0; j < lp.nVars; j++) {
+    computedObj += lp.objCoeffs[j]! * x[j]!;
+  }
+  if (Math.abs(computedObj - res.objectiveValue) > Math.max(1e-3, tol * (1 + Math.abs(res.objectiveValue)))) {
+    return false;
+  }
+
+  // 4. KKT dual-feasibility & complementary slackness check (certifies global LP optimality,
+  //    and zero-gap MILP optimality; rejects heuristic feasibility-only iterates)
+  return isLpKktOptimal(lp, x, ax, tol);
+}
+
+function isLpKktOptimal(lp: LpProblemData, x: number[], ax: number[], tol: number): boolean {
+  const n = lp.nVars;
+  const m = lp.nConstraints;
+  const activeRows: { row: number; atLB: boolean; atUB: boolean }[] = [];
+
+  for (let i = 0; i < m; i++) {
+    const hasLB = Number.isFinite(lp.conLB[i]) && lp.conLB[i]! > -1e15;
+    const hasUB = Number.isFinite(lp.conUB[i]) && lp.conUB[i]! < 1e15;
+    const atLB = hasLB && Math.abs(ax[i]! - lp.conLB[i]!) <= tol;
+    const atUB = hasUB && Math.abs(ax[i]! - lp.conUB[i]!) <= tol;
+    if (atLB || atUB) {
+      activeRows.push({ row: i, atLB, atUB });
+    }
+  }
+
+  const varBoundState: ("fixed" | "low" | "upp" | "basic")[] = new Array(n);
+  const basicCols: number[] = [];
+  for (let j = 0; j < n; j++) {
+    const hasLB = Number.isFinite(lp.varLB[j]) && lp.varLB[j]! > -1e15;
+    const hasUB = Number.isFinite(lp.varUB[j]) && lp.varUB[j]! < 1e15;
+    if (hasLB && hasUB && Math.abs(lp.varUB[j]! - lp.varLB[j]!) <= 1e-9) {
+      varBoundState[j] = "fixed";
+    } else if (hasLB && Math.abs(x[j]! - lp.varLB[j]!) <= tol) {
+      varBoundState[j] = "low";
+    } else if (hasUB && Math.abs(x[j]! - lp.varUB[j]!) <= tol) {
+      varBoundState[j] = "upp";
+    } else {
+      varBoundState[j] = "basic";
+      basicCols.push(j);
+    }
+  }
+
+  const k = activeRows.length;
+  const pi = new Array<number>(k).fill(0);
+
+  if (k > 0 && basicCols.length > 0) {
+    const activeRowToIdx = new Map<number, number>();
+    for (let r = 0; r < k; r++) activeRowToIdx.set(activeRows[r]!.row, r);
+
+    const aActive: number[][] = Array.from({ length: k }, () => new Array(n).fill(0));
+    for (let col = 0; col < n; col++) {
+      const start = lp.A.colPointers[col]!;
+      const end = lp.A.colPointers[col + 1]!;
+      for (let p = start; p < end; p++) {
+        const r = activeRowToIdx.get(lp.A.rowIndices[p]!);
+        if (r !== undefined) {
+          aActive[r]![col] = lp.A.values[p]!;
+        }
+      }
+    }
+
+    const G: number[][] = Array.from({ length: k }, (_, r1) =>
+      Array.from({ length: k }, (__, r2) => {
+        let dot = r1 === r2 ? 1e-12 : 0;
+        for (const col of basicCols) {
+          dot += aActive[r1]![col]! * aActive[r2]![col]!;
+        }
+        return dot;
+      }),
+    );
+    const rhs = Array.from({ length: k }, (_, r) => {
+      let sum = 0;
+      for (const col of basicCols) {
+        sum += aActive[r]![col]! * lp.objCoeffs[col]!;
+      }
+      return sum;
+    });
+    const solvedPi = solveDenseLinearSystem(G, rhs);
+    for (let r = 0; r < k; r++) {
+      const val = solvedPi[r] ?? 0;
+      if (!Number.isFinite(val)) return false;
+      pi[r] = val;
+    }
+
+    // Check dual sign complementarity on inequality constraints
+    for (let r = 0; r < k; r++) {
+      const ar = activeRows[r]!;
+      if (ar.atLB && !ar.atUB && pi[r]! < -tol) return false;
+      if (ar.atUB && !ar.atLB && pi[r]! > tol) return false;
+    }
+
+    // Check stationarity (basic rc == 0) and reduced-cost dual feasibility
+    for (let j = 0; j < n; j++) {
+      let sumPiA = 0;
+      for (let r = 0; r < k; r++) {
+        sumPiA += aActive[r]![j]! * pi[r]!;
+      }
+      const rc = lp.objCoeffs[j]! - sumPiA;
+      const st = varBoundState[j]!;
+      if (st === "basic" && Math.abs(rc) > tol) return false;
+      if (st === "low" && rc < -tol) return false;
+      if (st === "upp" && rc > tol) return false;
+    }
+    return true;
+  }
+
+  // No active rows (or no basic variables): verify with pi = 0
+  for (let j = 0; j < n; j++) {
+    const rc = lp.objCoeffs[j]!;
+    const st = varBoundState[j]!;
+    if (st === "basic" && Math.abs(rc) > tol) return false;
+    if (st === "low" && rc < -tol) return false;
+    if (st === "upp" && rc > tol) return false;
+  }
+  return true;
 }
 
 /**

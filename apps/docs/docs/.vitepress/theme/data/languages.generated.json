@@ -22,6 +22,13 @@
         "FMU"
       ]
     },
+    "workbenchViews": {
+      "diagram": true,
+      "simulation": true,
+      "threeD": true,
+      "inspector": true,
+      "defaultView": "diagram"
+    },
     "ruleCount": 316
   },
   {
@@ -58,6 +65,13 @@
         "ASL .nl"
       ]
     },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": true,
+      "threeD": false,
+      "inspector": true,
+      "defaultView": "simulation"
+    },
     "ruleCount": 12
   },
   {
@@ -87,6 +101,13 @@
         "Modelica",
         "ReqIF"
       ]
+    },
+    "workbenchViews": {
+      "diagram": true,
+      "simulation": true,
+      "threeD": true,
+      "inspector": true,
+      "defaultView": "diagram"
     },
     "ruleCount": 115
   },
@@ -118,6 +139,13 @@
         "SysML v2",
         "Modelica"
       ]
+    },
+    "workbenchViews": {
+      "diagram": true,
+      "simulation": false,
+      "threeD": false,
+      "inspector": true,
+      "defaultView": "diagram"
     },
     "ruleCount": 13
   },
@@ -152,6 +180,13 @@
         "Modelica"
       ]
     },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": false,
+      "threeD": false,
+      "inspector": true,
+      "defaultView": "inspector"
+    },
     "ruleCount": 14
   },
   {
@@ -184,6 +219,13 @@
         "ReqIF"
       ]
     },
+    "workbenchViews": {
+      "diagram": true,
+      "simulation": false,
+      "threeD": false,
+      "inspector": true,
+      "defaultView": "diagram"
+    },
     "ruleCount": 13
   },
   {
@@ -207,6 +249,13 @@
         "FMU",
         "Modelica"
       ]
+    },
+    "workbenchViews": {
+      "diagram": true,
+      "simulation": true,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "diagram"
     },
     "ruleCount": 18
   },
@@ -232,6 +281,13 @@
         "SysML v2"
       ]
     },
+    "workbenchViews": {
+      "diagram": true,
+      "simulation": false,
+      "threeD": false,
+      "inspector": true,
+      "defaultView": "diagram"
+    },
     "ruleCount": 24
   },
   {
@@ -252,6 +308,13 @@
       "dae": false,
       "simulate": false,
       "projections": []
+    },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": true,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "code"
     },
     "ruleCount": 0
   },
@@ -276,6 +339,13 @@
         "Modelica",
         "CSG"
       ]
+    },
+    "workbenchViews": {
+      "diagram": true,
+      "simulation": false,
+      "threeD": true,
+      "inspector": true,
+      "defaultView": "3d"
     },
     "ruleCount": 14
   },
@@ -311,6 +381,13 @@
         "STEP"
       ]
     },
+    "workbenchViews": {
+      "diagram": true,
+      "simulation": false,
+      "threeD": true,
+      "inspector": true,
+      "defaultView": "diagram"
+    },
     "ruleCount": 12
   },
   {
@@ -334,6 +411,13 @@
         "CSG",
         "STEP"
       ]
+    },
+    "workbenchViews": {
+      "diagram": true,
+      "simulation": false,
+      "threeD": true,
+      "inspector": true,
+      "defaultView": "3d"
     },
     "ruleCount": 13
   },
@@ -366,6 +450,13 @@
         "Modelica"
       ]
     },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": true,
+      "threeD": true,
+      "inspector": true,
+      "defaultView": "3d"
+    },
     "ruleCount": 12
   },
   {
@@ -397,6 +488,13 @@
         "Modelica"
       ]
     },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": true,
+      "threeD": true,
+      "inspector": true,
+      "defaultView": "3d"
+    },
     "ruleCount": 12
   },
   {
@@ -422,6 +520,13 @@
         "Modelica"
       ]
     },
+    "workbenchViews": {
+      "diagram": true,
+      "simulation": false,
+      "threeD": true,
+      "inspector": true,
+      "defaultView": "3d"
+    },
     "ruleCount": 7
   },
   {
@@ -445,6 +550,13 @@
         "Modelica",
         "DAE"
       ]
+    },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": false,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "code"
     },
     "ruleCount": 7
   },
@@ -476,6 +588,13 @@
         "Modelica"
       ]
     },
+    "workbenchViews": {
+      "diagram": true,
+      "simulation": false,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "diagram"
+    },
     "ruleCount": 10
   },
   {
@@ -496,6 +615,13 @@
       "dae": true,
       "simulate": false,
       "projections": []
+    },
+    "workbenchViews": {
+      "diagram": true,
+      "simulation": true,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "diagram"
     },
     "ruleCount": 15
   },
@@ -526,6 +652,13 @@
       "projections": [
         "Modelica"
       ]
+    },
+    "workbenchViews": {
+      "diagram": true,
+      "simulation": true,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "diagram"
     },
     "ruleCount": 10
   },
@@ -561,6 +694,13 @@
         "SSP"
       ]
     },
+    "workbenchViews": {
+      "diagram": true,
+      "simulation": true,
+      "threeD": false,
+      "inspector": true,
+      "defaultView": "diagram"
+    },
     "ruleCount": 14
   },
   {
@@ -593,6 +733,13 @@
         "Modelica",
         "SysML v2"
       ]
+    },
+    "workbenchViews": {
+      "diagram": true,
+      "simulation": true,
+      "threeD": true,
+      "inspector": false,
+      "defaultView": "diagram"
     },
     "ruleCount": 8
   },
@@ -630,6 +777,13 @@
         "SSP"
       ]
     },
+    "workbenchViews": {
+      "diagram": true,
+      "simulation": true,
+      "threeD": false,
+      "inspector": true,
+      "defaultView": "diagram"
+    },
     "ruleCount": 12
   },
   {
@@ -659,6 +813,13 @@
       "projections": [
         "Modelica"
       ]
+    },
+    "workbenchViews": {
+      "diagram": true,
+      "simulation": true,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "diagram"
     },
     "ruleCount": 8
   },
@@ -691,6 +852,13 @@
         "SysML v2"
       ]
     },
+    "workbenchViews": {
+      "diagram": true,
+      "simulation": true,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "diagram"
+    },
     "ruleCount": 15
   },
   {
@@ -720,6 +888,13 @@
         "Modelica",
         "DAE"
       ]
+    },
+    "workbenchViews": {
+      "diagram": true,
+      "simulation": true,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "diagram"
     },
     "ruleCount": 10
   },
@@ -757,6 +932,13 @@
         "SSP"
       ]
     },
+    "workbenchViews": {
+      "diagram": true,
+      "simulation": true,
+      "threeD": false,
+      "inspector": true,
+      "defaultView": "diagram"
+    },
     "ruleCount": 15
   },
   {
@@ -787,6 +969,13 @@
         "GENSYS"
       ]
     },
+    "workbenchViews": {
+      "diagram": true,
+      "simulation": true,
+      "threeD": true,
+      "inspector": false,
+      "defaultView": "diagram"
+    },
     "ruleCount": 11
   },
   {
@@ -816,6 +1005,13 @@
       "projections": [
         "Modelica"
       ]
+    },
+    "workbenchViews": {
+      "diagram": true,
+      "simulation": true,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "diagram"
     },
     "ruleCount": 13
   },
@@ -848,6 +1044,13 @@
         "Modelica",
         "DAE"
       ]
+    },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": false,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "code"
     },
     "ruleCount": 7
   },
@@ -883,6 +1086,13 @@
         "FMU"
       ]
     },
+    "workbenchViews": {
+      "diagram": true,
+      "simulation": true,
+      "threeD": false,
+      "inspector": true,
+      "defaultView": "diagram"
+    },
     "ruleCount": 10
   },
   {
@@ -916,6 +1126,13 @@
         "Modelica",
         "FMU"
       ]
+    },
+    "workbenchViews": {
+      "diagram": true,
+      "simulation": true,
+      "threeD": true,
+      "inspector": true,
+      "defaultView": "diagram"
     },
     "ruleCount": 10
   },
@@ -961,6 +1178,13 @@
         "Modelica",
         "SSP"
       ]
+    },
+    "workbenchViews": {
+      "diagram": true,
+      "simulation": true,
+      "threeD": false,
+      "inspector": true,
+      "defaultView": "diagram"
     },
     "ruleCount": 55
   },
@@ -1018,6 +1242,13 @@
         "Modelica"
       ]
     },
+    "workbenchViews": {
+      "diagram": true,
+      "simulation": true,
+      "threeD": false,
+      "inspector": true,
+      "defaultView": "diagram"
+    },
     "ruleCount": 86
   },
   {
@@ -1059,6 +1290,13 @@
         "DAE"
       ]
     },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": true,
+      "threeD": false,
+      "inspector": true,
+      "defaultView": "inspector"
+    },
     "ruleCount": 6
   },
   {
@@ -1091,6 +1329,13 @@
         "DAE"
       ]
     },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": true,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "code"
+    },
     "ruleCount": 10
   },
   {
@@ -1120,6 +1365,13 @@
         "PSS/E",
         "Modelica"
       ]
+    },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": true,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "code"
     },
     "ruleCount": 10
   },
@@ -1162,6 +1414,13 @@
         "Modelica"
       ]
     },
+    "workbenchViews": {
+      "diagram": true,
+      "simulation": true,
+      "threeD": false,
+      "inspector": true,
+      "defaultView": "diagram"
+    },
     "ruleCount": 13
   },
   {
@@ -1192,6 +1451,13 @@
         "Modelica",
         "DAE"
       ]
+    },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": false,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "code"
     },
     "ruleCount": 5
   },
@@ -1224,6 +1490,13 @@
         "DAE"
       ]
     },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": false,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "code"
+    },
     "ruleCount": 4
   },
   {
@@ -1255,6 +1528,13 @@
         "DAE"
       ]
     },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": true,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "code"
+    },
     "ruleCount": 5
   },
   {
@@ -1284,6 +1564,13 @@
         "PSS/E"
       ]
     },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": true,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "code"
+    },
     "ruleCount": 0
   },
   {
@@ -1312,6 +1599,13 @@
       "simulate": false,
       "projections": []
     },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": true,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "simulation"
+    },
     "ruleCount": 0
   },
   {
@@ -1339,6 +1633,13 @@
       "simulate": false,
       "projections": []
     },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": false,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "code"
+    },
     "ruleCount": 0
   },
   {
@@ -1364,6 +1665,13 @@
       "dae": true,
       "simulate": true,
       "projections": []
+    },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": true,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "code"
     },
     "ruleCount": 0
   },
@@ -1392,6 +1700,13 @@
       "simulate": false,
       "projections": []
     },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": false,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "code"
+    },
     "ruleCount": 0
   },
   {
@@ -1418,6 +1733,13 @@
       "dae": true,
       "simulate": false,
       "projections": []
+    },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": true,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "code"
     },
     "ruleCount": 0
   },
@@ -1447,6 +1769,13 @@
       "simulate": false,
       "projections": []
     },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": true,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "code"
+    },
     "ruleCount": 0
   },
   {
@@ -1467,6 +1796,13 @@
       "dae": true,
       "simulate": false,
       "projections": []
+    },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": false,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "code"
     },
     "ruleCount": 0
   },
@@ -1489,6 +1825,13 @@
       "simulate": false,
       "projections": []
     },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": true,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "code"
+    },
     "ruleCount": 0
   },
   {
@@ -1509,6 +1852,13 @@
       "dae": true,
       "simulate": false,
       "projections": []
+    },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": true,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "code"
     },
     "ruleCount": 0
   },
@@ -1531,6 +1881,13 @@
       "simulate": false,
       "projections": []
     },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": false,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "code"
+    },
     "ruleCount": 0
   },
   {
@@ -1551,6 +1908,13 @@
       "dae": true,
       "simulate": false,
       "projections": []
+    },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": false,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "code"
     },
     "ruleCount": 0
   },
@@ -1573,6 +1937,13 @@
       "simulate": false,
       "projections": []
     },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": true,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "code"
+    },
     "ruleCount": 0
   },
   {
@@ -1594,6 +1965,13 @@
       "simulate": false,
       "projections": []
     },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": true,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "code"
+    },
     "ruleCount": 0
   },
   {
@@ -1614,6 +1992,13 @@
       "dae": true,
       "simulate": false,
       "projections": []
+    },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": true,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "code"
     },
     "ruleCount": 0
   },
@@ -1656,6 +2041,13 @@
         "Modelica"
       ]
     },
+    "workbenchViews": {
+      "diagram": true,
+      "simulation": true,
+      "threeD": false,
+      "inspector": true,
+      "defaultView": "diagram"
+    },
     "ruleCount": 13
   },
   {
@@ -1692,6 +2084,13 @@
         "SysML v2"
       ]
     },
+    "workbenchViews": {
+      "diagram": true,
+      "simulation": true,
+      "threeD": false,
+      "inspector": true,
+      "defaultView": "diagram"
+    },
     "ruleCount": 12
   },
   {
@@ -1722,6 +2121,13 @@
         "Modelica"
       ]
     },
+    "workbenchViews": {
+      "diagram": true,
+      "simulation": true,
+      "threeD": true,
+      "inspector": false,
+      "defaultView": "diagram"
+    },
     "ruleCount": 10
   },
   {
@@ -1742,6 +2148,13 @@
       "dae": false,
       "simulate": true,
       "projections": []
+    },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": false,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "code"
     },
     "ruleCount": 7
   },
@@ -1772,6 +2185,13 @@
       "projections": [
         "Modelica"
       ]
+    },
+    "workbenchViews": {
+      "diagram": true,
+      "simulation": true,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "diagram"
     },
     "ruleCount": 10
   },
@@ -1808,6 +2228,13 @@
         "SysML v2"
       ]
     },
+    "workbenchViews": {
+      "diagram": true,
+      "simulation": true,
+      "threeD": true,
+      "inspector": true,
+      "defaultView": "diagram"
+    },
     "ruleCount": 15
   },
   {
@@ -1841,6 +2268,13 @@
         "ECAD"
       ]
     },
+    "workbenchViews": {
+      "diagram": true,
+      "simulation": true,
+      "threeD": false,
+      "inspector": true,
+      "defaultView": "diagram"
+    },
     "ruleCount": 13
   },
   {
@@ -1866,6 +2300,13 @@
       "dae": true,
       "simulate": false,
       "projections": []
+    },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": false,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "code"
     },
     "ruleCount": 0
   },
@@ -1900,6 +2341,13 @@
         "SPICE"
       ]
     },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": false,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "code"
+    },
     "ruleCount": 0
   },
   {
@@ -1930,6 +2378,13 @@
         "SPICE"
       ]
     },
+    "workbenchViews": {
+      "diagram": true,
+      "simulation": true,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "diagram"
+    },
     "ruleCount": 10
   },
   {
@@ -1959,6 +2414,13 @@
       "projections": [
         "Modelica"
       ]
+    },
+    "workbenchViews": {
+      "diagram": true,
+      "simulation": true,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "diagram"
     },
     "ruleCount": 9
   },
@@ -1992,6 +2454,13 @@
         "Modelica"
       ]
     },
+    "workbenchViews": {
+      "diagram": true,
+      "simulation": true,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "diagram"
+    },
     "ruleCount": 10
   },
   {
@@ -2021,6 +2490,13 @@
         "SysML v2",
         "OWL2"
       ]
+    },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": false,
+      "threeD": false,
+      "inspector": true,
+      "defaultView": "inspector"
     },
     "ruleCount": 7
   },
@@ -2054,6 +2530,13 @@
         "OWL2"
       ]
     },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": false,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "code"
+    },
     "ruleCount": 5
   },
   {
@@ -2086,6 +2569,13 @@
         "SysML v2",
         "OWL2"
       ]
+    },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": false,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "code"
     },
     "ruleCount": 6
   },
@@ -2123,6 +2613,13 @@
         "MSC Adams"
       ]
     },
+    "workbenchViews": {
+      "diagram": true,
+      "simulation": true,
+      "threeD": true,
+      "inspector": true,
+      "defaultView": "diagram"
+    },
     "ruleCount": 14
   },
   {
@@ -2153,6 +2650,13 @@
         "Modelica",
         "SysML v2"
       ]
+    },
+    "workbenchViews": {
+      "diagram": true,
+      "simulation": true,
+      "threeD": false,
+      "inspector": true,
+      "defaultView": "diagram"
     },
     "ruleCount": 13
   },
@@ -2188,6 +2692,13 @@
         "URDF"
       ]
     },
+    "workbenchViews": {
+      "diagram": true,
+      "simulation": true,
+      "threeD": true,
+      "inspector": true,
+      "defaultView": "diagram"
+    },
     "ruleCount": 12
   },
   {
@@ -2221,6 +2732,13 @@
         "SIMPACK"
       ]
     },
+    "workbenchViews": {
+      "diagram": true,
+      "simulation": true,
+      "threeD": true,
+      "inspector": true,
+      "defaultView": "diagram"
+    },
     "ruleCount": 9
   },
   {
@@ -2251,6 +2769,13 @@
       "projections": [
         "Modelica"
       ]
+    },
+    "workbenchViews": {
+      "diagram": true,
+      "simulation": true,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "diagram"
     },
     "ruleCount": 8
   },
@@ -2291,6 +2816,13 @@
         "Modelica"
       ]
     },
+    "workbenchViews": {
+      "diagram": true,
+      "simulation": true,
+      "threeD": false,
+      "inspector": true,
+      "defaultView": "diagram"
+    },
     "ruleCount": 8
   },
   {
@@ -2327,6 +2859,13 @@
         "Modelica"
       ]
     },
+    "workbenchViews": {
+      "diagram": true,
+      "simulation": true,
+      "threeD": false,
+      "inspector": true,
+      "defaultView": "diagram"
+    },
     "ruleCount": 13
   },
   {
@@ -2357,6 +2896,13 @@
         "Modelica",
         "DAE"
       ]
+    },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": true,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "code"
     },
     "ruleCount": 8
   },
@@ -2390,6 +2936,13 @@
         "DAE"
       ]
     },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": true,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "code"
+    },
     "ruleCount": 6
   },
   {
@@ -2421,6 +2974,13 @@
         "DAE"
       ]
     },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": true,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "code"
+    },
     "ruleCount": 6
   },
   {
@@ -2447,6 +3007,13 @@
       "dae": true,
       "simulate": false,
       "projections": []
+    },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": true,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "code"
     },
     "ruleCount": 0
   },
@@ -2476,6 +3043,13 @@
       "simulate": false,
       "projections": []
     },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": false,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "code"
+    },
     "ruleCount": 0
   },
   {
@@ -2501,6 +3075,13 @@
       "dae": true,
       "simulate": false,
       "projections": []
+    },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": true,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "code"
     },
     "ruleCount": 0
   },
@@ -2532,6 +3113,13 @@
         "Modelica"
       ]
     },
+    "workbenchViews": {
+      "diagram": true,
+      "simulation": true,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "diagram"
+    },
     "ruleCount": 18
   },
   {
@@ -2555,6 +3143,13 @@
         "Modelica",
         "DAE"
       ]
+    },
+    "workbenchViews": {
+      "diagram": true,
+      "simulation": true,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "diagram"
     },
     "ruleCount": 10
   },
@@ -2580,6 +3175,13 @@
         "DAE"
       ]
     },
+    "workbenchViews": {
+      "diagram": true,
+      "simulation": true,
+      "threeD": false,
+      "inspector": true,
+      "defaultView": "diagram"
+    },
     "ruleCount": 13
   },
   {
@@ -2604,6 +3206,13 @@
         "DAE"
       ]
     },
+    "workbenchViews": {
+      "diagram": true,
+      "simulation": true,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "diagram"
+    },
     "ruleCount": 10
   },
   {
@@ -2627,6 +3236,13 @@
         "SBML",
         "OWL2"
       ]
+    },
+    "workbenchViews": {
+      "diagram": true,
+      "simulation": false,
+      "threeD": true,
+      "inspector": false,
+      "defaultView": "diagram"
     },
     "ruleCount": 10
   },
@@ -2658,6 +3274,13 @@
         "Modelica"
       ]
     },
+    "workbenchViews": {
+      "diagram": true,
+      "simulation": true,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "diagram"
+    },
     "ruleCount": 10
   },
   {
@@ -2681,6 +3304,13 @@
         "SBML",
         "Modelica"
       ]
+    },
+    "workbenchViews": {
+      "diagram": true,
+      "simulation": true,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "diagram"
     },
     "ruleCount": 10
   },
@@ -2706,6 +3336,13 @@
         "Modelica"
       ]
     },
+    "workbenchViews": {
+      "diagram": true,
+      "simulation": true,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "diagram"
+    },
     "ruleCount": 10
   },
   {
@@ -2729,6 +3366,13 @@
         "SBML",
         "OWL2"
       ]
+    },
+    "workbenchViews": {
+      "diagram": true,
+      "simulation": false,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "diagram"
     },
     "ruleCount": 10
   },
@@ -2754,6 +3398,13 @@
         "Modelica"
       ]
     },
+    "workbenchViews": {
+      "diagram": true,
+      "simulation": true,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "diagram"
+    },
     "ruleCount": 10
   },
   {
@@ -2777,6 +3428,13 @@
         "Modelica",
         "DAE"
       ]
+    },
+    "workbenchViews": {
+      "diagram": true,
+      "simulation": true,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "diagram"
     },
     "ruleCount": 10
   },
@@ -2802,6 +3460,13 @@
         "DAE"
       ]
     },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": true,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "code"
+    },
     "ruleCount": 10
   },
   {
@@ -2826,6 +3491,13 @@
         "OWL2"
       ]
     },
+    "workbenchViews": {
+      "diagram": true,
+      "simulation": false,
+      "threeD": true,
+      "inspector": true,
+      "defaultView": "diagram"
+    },
     "ruleCount": 10
   },
   {
@@ -2849,6 +3521,13 @@
         "SBML",
         "OWL2"
       ]
+    },
+    "workbenchViews": {
+      "diagram": true,
+      "simulation": false,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "diagram"
     },
     "ruleCount": 10
   },
@@ -2881,6 +3560,13 @@
         "DAE"
       ]
     },
+    "workbenchViews": {
+      "diagram": true,
+      "simulation": true,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "diagram"
+    },
     "ruleCount": 10
   },
   {
@@ -2904,6 +3590,13 @@
         "Modelica",
         "DAE"
       ]
+    },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": true,
+      "threeD": false,
+      "inspector": true,
+      "defaultView": "inspector"
     },
     "ruleCount": 10
   },
@@ -2935,6 +3628,13 @@
         "Modelica",
         "DAE"
       ]
+    },
+    "workbenchViews": {
+      "diagram": true,
+      "simulation": true,
+      "threeD": true,
+      "inspector": true,
+      "defaultView": "diagram"
     },
     "ruleCount": 10
   },
@@ -2968,6 +3668,13 @@
         "OpenSCAD"
       ]
     },
+    "workbenchViews": {
+      "diagram": true,
+      "simulation": true,
+      "threeD": true,
+      "inspector": false,
+      "defaultView": "diagram"
+    },
     "ruleCount": 10
   },
   {
@@ -2999,6 +3706,13 @@
         "NIfTI",
         "DICOM-RT"
       ]
+    },
+    "workbenchViews": {
+      "diagram": true,
+      "simulation": true,
+      "threeD": true,
+      "inspector": true,
+      "defaultView": "diagram"
     },
     "ruleCount": 10
   },
@@ -3032,6 +3746,13 @@
         "DICOM-RT"
       ]
     },
+    "workbenchViews": {
+      "diagram": true,
+      "simulation": true,
+      "threeD": true,
+      "inspector": false,
+      "defaultView": "diagram"
+    },
     "ruleCount": 10
   },
   {
@@ -3063,6 +3784,13 @@
         "DICOM-RT"
       ]
     },
+    "workbenchViews": {
+      "diagram": true,
+      "simulation": false,
+      "threeD": true,
+      "inspector": false,
+      "defaultView": "diagram"
+    },
     "ruleCount": 10
   },
   {
@@ -3093,6 +3821,13 @@
         "STEP",
         "OpenSCAD"
       ]
+    },
+    "workbenchViews": {
+      "diagram": true,
+      "simulation": false,
+      "threeD": true,
+      "inspector": false,
+      "defaultView": "diagram"
     },
     "ruleCount": 10
   },
@@ -3126,6 +3861,13 @@
         "DICOM-RT"
       ]
     },
+    "workbenchViews": {
+      "diagram": true,
+      "simulation": true,
+      "threeD": true,
+      "inspector": true,
+      "defaultView": "diagram"
+    },
     "ruleCount": 10
   },
   {
@@ -3146,6 +3888,13 @@
       "dae": true,
       "simulate": true,
       "projections": []
+    },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": true,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "code"
     },
     "ruleCount": 14
   },
@@ -3168,6 +3917,13 @@
       "simulate": true,
       "projections": []
     },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": true,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "code"
+    },
     "ruleCount": 15
   },
   {
@@ -3188,6 +3944,13 @@
       "dae": true,
       "simulate": true,
       "projections": []
+    },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": true,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "code"
     },
     "ruleCount": 7
   },
@@ -3210,6 +3973,13 @@
       "simulate": true,
       "projections": []
     },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": true,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "code"
+    },
     "ruleCount": 7
   },
   {
@@ -3230,6 +4000,13 @@
       "dae": true,
       "simulate": true,
       "projections": []
+    },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": true,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "code"
     },
     "ruleCount": 17
   },
@@ -3252,6 +4029,13 @@
       "simulate": true,
       "projections": []
     },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": true,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "code"
+    },
     "ruleCount": 13
   },
   {
@@ -3272,6 +4056,13 @@
       "dae": true,
       "simulate": true,
       "projections": []
+    },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": true,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "code"
     },
     "ruleCount": 14
   },
@@ -3294,6 +4085,13 @@
       "simulate": true,
       "projections": []
     },
+    "workbenchViews": {
+      "diagram": true,
+      "simulation": true,
+      "threeD": true,
+      "inspector": false,
+      "defaultView": "diagram"
+    },
     "ruleCount": 16
   },
   {
@@ -3314,6 +4112,13 @@
       "dae": true,
       "simulate": true,
       "projections": []
+    },
+    "workbenchViews": {
+      "diagram": true,
+      "simulation": true,
+      "threeD": true,
+      "inspector": false,
+      "defaultView": "diagram"
     },
     "ruleCount": 9
   },
@@ -3336,6 +4141,13 @@
       "simulate": true,
       "projections": []
     },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": true,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "code"
+    },
     "ruleCount": 16
   },
   {
@@ -3356,6 +4168,13 @@
       "dae": true,
       "simulate": true,
       "projections": []
+    },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": true,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "code"
     },
     "ruleCount": 18
   },
@@ -3378,6 +4197,13 @@
       "simulate": true,
       "projections": []
     },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": true,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "code"
+    },
     "ruleCount": 16
   },
   {
@@ -3398,6 +4224,13 @@
       "dae": true,
       "simulate": true,
       "projections": []
+    },
+    "workbenchViews": {
+      "diagram": true,
+      "simulation": false,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "diagram"
     },
     "ruleCount": 21
   },
@@ -3420,6 +4253,13 @@
       "simulate": false,
       "projections": []
     },
+    "workbenchViews": {
+      "diagram": true,
+      "simulation": false,
+      "threeD": true,
+      "inspector": false,
+      "defaultView": "diagram"
+    },
     "ruleCount": 12
   },
   {
@@ -3440,6 +4280,13 @@
       "dae": true,
       "simulate": false,
       "projections": []
+    },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": false,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "code"
     },
     "ruleCount": 16
   },
@@ -3462,6 +4309,13 @@
       "simulate": false,
       "projections": []
     },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": false,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "code"
+    },
     "ruleCount": 14
   },
   {
@@ -3482,6 +4336,13 @@
       "dae": true,
       "simulate": true,
       "projections": []
+    },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": true,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "code"
     },
     "ruleCount": 20
   },
@@ -3504,6 +4365,13 @@
       "simulate": true,
       "projections": []
     },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": true,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "code"
+    },
     "ruleCount": 18
   },
   {
@@ -3524,6 +4392,13 @@
       "dae": true,
       "simulate": true,
       "projections": []
+    },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": true,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "code"
     },
     "ruleCount": 18
   },
@@ -3546,6 +4421,13 @@
       "simulate": true,
       "projections": []
     },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": true,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "code"
+    },
     "ruleCount": 14
   },
   {
@@ -3566,6 +4448,13 @@
       "dae": true,
       "simulate": true,
       "projections": []
+    },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": true,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "code"
     },
     "ruleCount": 14
   },
@@ -3588,6 +4477,13 @@
       "simulate": true,
       "projections": []
     },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": true,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "code"
+    },
     "ruleCount": 16
   },
   {
@@ -3608,6 +4504,13 @@
       "dae": true,
       "simulate": true,
       "projections": []
+    },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": true,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "code"
     },
     "ruleCount": 18
   },
@@ -3630,6 +4533,13 @@
       "simulate": true,
       "projections": []
     },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": true,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "code"
+    },
     "ruleCount": 20
   },
   {
@@ -3650,6 +4560,13 @@
       "dae": true,
       "simulate": true,
       "projections": []
+    },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": true,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "code"
     },
     "ruleCount": 15
   },
@@ -3672,6 +4589,13 @@
       "simulate": true,
       "projections": []
     },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": true,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "code"
+    },
     "ruleCount": 20
   },
   {
@@ -3692,6 +4616,13 @@
       "dae": true,
       "simulate": true,
       "projections": []
+    },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": true,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "code"
     },
     "ruleCount": 12
   },
@@ -3714,6 +4645,13 @@
       "simulate": false,
       "projections": []
     },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": false,
+      "threeD": true,
+      "inspector": false,
+      "defaultView": "code"
+    },
     "ruleCount": 20
   },
   {
@@ -3734,6 +4672,13 @@
       "dae": false,
       "simulate": false,
       "projections": []
+    },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": false,
+      "threeD": true,
+      "inspector": false,
+      "defaultView": "code"
     },
     "ruleCount": 20
   },
@@ -3756,6 +4701,13 @@
       "simulate": false,
       "projections": []
     },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": false,
+      "threeD": true,
+      "inspector": false,
+      "defaultView": "code"
+    },
     "ruleCount": 12
   },
   {
@@ -3776,6 +4728,13 @@
       "dae": true,
       "simulate": false,
       "projections": []
+    },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": false,
+      "threeD": true,
+      "inspector": false,
+      "defaultView": "code"
     },
     "ruleCount": 14
   },
@@ -3798,6 +4757,13 @@
       "simulate": true,
       "projections": []
     },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": true,
+      "threeD": true,
+      "inspector": false,
+      "defaultView": "code"
+    },
     "ruleCount": 23
   },
   {
@@ -3818,6 +4784,13 @@
       "dae": true,
       "simulate": true,
       "projections": []
+    },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": true,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "code"
     },
     "ruleCount": 18
   },
@@ -3840,6 +4813,13 @@
       "simulate": true,
       "projections": []
     },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": false,
+      "threeD": true,
+      "inspector": false,
+      "defaultView": "code"
+    },
     "ruleCount": 14
   },
   {
@@ -3860,6 +4840,13 @@
       "dae": true,
       "simulate": true,
       "projections": []
+    },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": true,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "code"
     },
     "ruleCount": 13
   },
@@ -3882,6 +4869,13 @@
       "simulate": true,
       "projections": []
     },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": true,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "code"
+    },
     "ruleCount": 15
   },
   {
@@ -3902,6 +4896,13 @@
       "dae": true,
       "simulate": true,
       "projections": []
+    },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": true,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "code"
     },
     "ruleCount": 12
   },
@@ -3924,6 +4925,13 @@
       "simulate": true,
       "projections": []
     },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": false,
+      "threeD": true,
+      "inspector": false,
+      "defaultView": "code"
+    },
     "ruleCount": 13
   },
   {
@@ -3944,6 +4952,13 @@
       "dae": true,
       "simulate": true,
       "projections": []
+    },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": true,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "code"
     },
     "ruleCount": 19
   },
@@ -3966,6 +4981,13 @@
       "simulate": true,
       "projections": []
     },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": true,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "code"
+    },
     "ruleCount": 15
   },
   {
@@ -3986,6 +5008,13 @@
       "dae": true,
       "simulate": true,
       "projections": []
+    },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": true,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "code"
     },
     "ruleCount": 16
   },
@@ -4008,6 +5037,13 @@
       "simulate": true,
       "projections": []
     },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": true,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "code"
+    },
     "ruleCount": 12
   },
   {
@@ -4028,6 +5064,13 @@
       "dae": true,
       "simulate": true,
       "projections": []
+    },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": false,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "code"
     },
     "ruleCount": 12
   },
@@ -4050,6 +5093,13 @@
       "simulate": true,
       "projections": []
     },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": false,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "code"
+    },
     "ruleCount": 16
   },
   {
@@ -4070,6 +5120,13 @@
       "dae": true,
       "simulate": true,
       "projections": []
+    },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": false,
+      "threeD": false,
+      "inspector": true,
+      "defaultView": "inspector"
     },
     "ruleCount": 18
   },
@@ -4092,6 +5149,13 @@
       "simulate": true,
       "projections": []
     },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": false,
+      "threeD": false,
+      "inspector": true,
+      "defaultView": "inspector"
+    },
     "ruleCount": 19
   },
   {
@@ -4112,6 +5176,13 @@
       "dae": true,
       "simulate": true,
       "projections": []
+    },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": false,
+      "threeD": false,
+      "inspector": true,
+      "defaultView": "inspector"
     },
     "ruleCount": 17
   },
@@ -4134,6 +5205,13 @@
       "simulate": true,
       "projections": []
     },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": false,
+      "threeD": false,
+      "inspector": true,
+      "defaultView": "inspector"
+    },
     "ruleCount": 14
   },
   {
@@ -4154,6 +5232,13 @@
       "dae": true,
       "simulate": true,
       "projections": []
+    },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": false,
+      "threeD": true,
+      "inspector": true,
+      "defaultView": "inspector"
     },
     "ruleCount": 13
   },
@@ -4176,6 +5261,13 @@
       "simulate": true,
       "projections": []
     },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": false,
+      "threeD": false,
+      "inspector": true,
+      "defaultView": "inspector"
+    },
     "ruleCount": 17
   },
   {
@@ -4196,6 +5288,13 @@
       "dae": true,
       "simulate": true,
       "projections": []
+    },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": false,
+      "threeD": false,
+      "inspector": true,
+      "defaultView": "inspector"
     },
     "ruleCount": 13
   },
@@ -4218,6 +5317,13 @@
       "simulate": true,
       "projections": []
     },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": false,
+      "threeD": false,
+      "inspector": true,
+      "defaultView": "inspector"
+    },
     "ruleCount": 14
   },
   {
@@ -4238,6 +5344,13 @@
       "dae": true,
       "simulate": true,
       "projections": []
+    },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": true,
+      "threeD": false,
+      "inspector": true,
+      "defaultView": "inspector"
     },
     "ruleCount": 13
   },
@@ -4260,6 +5373,13 @@
       "simulate": true,
       "projections": []
     },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": false,
+      "threeD": false,
+      "inspector": true,
+      "defaultView": "inspector"
+    },
     "ruleCount": 11
   },
   {
@@ -4280,6 +5400,13 @@
       "dae": true,
       "simulate": true,
       "projections": []
+    },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": false,
+      "threeD": false,
+      "inspector": true,
+      "defaultView": "inspector"
     },
     "ruleCount": 18
   },
@@ -4302,6 +5429,13 @@
       "simulate": true,
       "projections": []
     },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": false,
+      "threeD": false,
+      "inspector": true,
+      "defaultView": "inspector"
+    },
     "ruleCount": 15
   },
   {
@@ -4322,6 +5456,13 @@
       "dae": true,
       "simulate": true,
       "projections": []
+    },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": false,
+      "threeD": false,
+      "inspector": true,
+      "defaultView": "inspector"
     },
     "ruleCount": 14
   },
@@ -4344,6 +5485,13 @@
       "simulate": true,
       "projections": []
     },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": false,
+      "threeD": true,
+      "inspector": true,
+      "defaultView": "inspector"
+    },
     "ruleCount": 13
   },
   {
@@ -4364,6 +5512,13 @@
       "dae": true,
       "simulate": true,
       "projections": []
+    },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": false,
+      "threeD": true,
+      "inspector": true,
+      "defaultView": "inspector"
     },
     "ruleCount": 10
   },
@@ -4386,6 +5541,13 @@
       "simulate": true,
       "projections": []
     },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": false,
+      "threeD": false,
+      "inspector": true,
+      "defaultView": "inspector"
+    },
     "ruleCount": 17
   },
   {
@@ -4406,6 +5568,13 @@
       "dae": true,
       "simulate": true,
       "projections": []
+    },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": false,
+      "threeD": false,
+      "inspector": true,
+      "defaultView": "inspector"
     },
     "ruleCount": 9
   },
@@ -4428,6 +5597,13 @@
       "simulate": true,
       "projections": []
     },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": false,
+      "threeD": false,
+      "inspector": true,
+      "defaultView": "inspector"
+    },
     "ruleCount": 16
   },
   {
@@ -4448,6 +5624,13 @@
       "dae": true,
       "simulate": true,
       "projections": []
+    },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": false,
+      "threeD": false,
+      "inspector": true,
+      "defaultView": "inspector"
     },
     "ruleCount": 17
   }

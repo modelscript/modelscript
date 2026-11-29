@@ -5,12 +5,6 @@ import { type CadDynamicProperty, type GdtOverlayPayload } from "@modelscript/ca
 import { type CadComponent } from "@modelscript/cad-viewer";
 import { AnimationController } from "@modelscript/cad-viewer/animation-controller";
 import { extractCadComponents, parseSourceCadVariables } from "@modelscript/cad-viewer/parse-cad-annotations";
-import { extractTapeout3dCadWithOverlays, runRtlToGdsiiTapeout } from "@modelscript/eda/pnr";
-import { runElectroThermalDieAnalysis } from "@modelscript/eda/signoff";
-import { runAffineSetBasedSta } from "@modelscript/eda/sta";
-import { extractGdsiiCadComponents } from "@modelscript/gdsii/cad";
-import { extractThreeMfCadComponents } from "@modelscript/three-mf/cad";
-import { extractUsdCadComponents } from "@modelscript/usd/cad";
 import type { editor } from "monaco-editor";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useEditorModelingPreferences as useModelingPreferences } from "../../host";
@@ -323,10 +317,7 @@ export function useAnsatzEngine({
 
   // ── CAD & 3D Animation State ──
   const [cadComponents, setCadComponents] = useState<CadComponent[]>(() => {
-    if (!content) return [];
-    if (dialect === "usd") return extractUsdCadComponents(content) as CadComponent[];
-    if (dialect === "three-mf") return extractThreeMfCadComponents(content) as CadComponent[];
-    if (dialect === "gdsii") return extractGdsiiCadComponents(content) as CadComponent[];
+    if (!content || dialect === "usd" || dialect === "three-mf" || dialect === "gdsii") return [];
     return extractCadComponents(parseSourceCadVariables(content));
   });
   const [gdtOverlay, setGdtOverlay] = useState<GdtOverlayPayload | null>(null);
@@ -525,30 +516,42 @@ export function useAnsatzEngine({
       dialect !== "step" &&
       dialect !== "scad" &&
       dialect !== "qif" &&
+      dialect !== "urdf" &&
+      dialect !== "usd" &&
+      dialect !== "sysml2" &&
+      dialect !== "sysml" &&
       dialect !== "three-mf" &&
       dialect !== "gdsii"
     )
       return;
     let cancelled = false;
 
-    const runClassicCad = () => {
+    const runClassicCad = (onSettled?: () => void) => {
       const stepFileDirective = extractStepFilename(editorValue);
       if (stepFileDirective && !selectedTreeClassName) {
         const { components: stepComps } = tessellateStepSource(editorValue);
         setVtkBuffer(null);
         setCadComponents(stepComps);
+        onSettled?.();
         return;
       }
 
       setVtkBuffer(null);
 
-      if (!selectedTreeClassName) {
+      if (
+        !selectedTreeClassName &&
+        dialect !== "urdf" &&
+        dialect !== "qif" &&
+        dialect !== "sysml2" &&
+        dialect !== "sysml"
+      ) {
         const fallback = extractCadComponents(parseSourceCadVariables(editorValue));
         setCadComponents(fallback);
+        onSettled?.();
         return;
       }
 
-      getCadComponents(documentUri, selectedTreeClassName)
+      getCadComponents(documentUri, selectedTreeClassName || "", editorValue)
         .then((components) => {
           if (cancelled) return;
           let parsed: CadComponent[] =
@@ -565,6 +568,7 @@ export function useAnsatzEngine({
             parsed = stepComps;
           }
           setCadComponents(parsed);
+          onSettled?.();
 
           let ctrl = animationControllerRef.current;
           if (!ctrl && parsed.length > 0) {
@@ -802,55 +806,205 @@ export function useAnsatzEngine({
     if (lastNonScadCadSigRef.current === nonScadSig) {
       return;
     }
-    lastNonScadCadSigRef.current = nonScadSig;
+    const markNonScadSettled = () => {
+      if (!cancelled) {
+        lastNonScadCadSigRef.current = nonScadSig;
+      }
+    };
 
     if (isStepText) {
       const { components: stepComps } = tessellateStepSource(editorValue);
       setVtkBuffer(null);
       setCadComponents(stepComps);
+      markNonScadSettled();
     } else if (dialect === "usd") {
-      const usdComps = extractUsdCadComponents(editorValue) as CadComponent[];
-      setGdtOverlay(null);
-      setVtkBuffer(null);
-      setCadComponents(usdComps);
-      return;
+      void import("@modelscript/usd/cad")
+        .then(({ extractUsdCadComponents }) => {
+          if (cancelled) return;
+          const usdComps = extractUsdCadComponents(editorValue) as CadComponent[];
+          setGdtOverlay(null);
+          setVtkBuffer(null);
+          setCadComponents(usdComps);
+          markNonScadSettled();
+        })
+        .catch(() => {
+          if (cancelled) return;
+          setGdtOverlay(null);
+          setVtkBuffer(null);
+          setCadComponents([]);
+        });
+      return () => {
+        cancelled = true;
+      };
+    } else if (dialect === "urdf") {
+      void Promise.all([import("@modelscript/urdf"), import("@modelscript/cad")])
+        .then(([{ parseUrdf, urdfToCadShapes }, cad]) => {
+          if (cancelled) return;
+          const shapes = urdfToCadShapes(parseUrdf(editorValue));
+          const urdfComps: CadComponent[] = shapes.map((s) => {
+            let vertices: number[] | null = null;
+            let indices: number[] | null = null;
+            let normals: number[] | null = null;
+
+            if (s.type === "mesh" && s.meshFilename) {
+              const cleanName = s.meshFilename.replace(/^package:\/\/[^/]+\//, "").replace(/^file:\/\//, "");
+              const baseName = cleanName.split("/").pop()?.toLowerCase() ?? "";
+              const matchedEntry = Object.entries(effectiveFiles).find(([p]) => {
+                const lower = p.toLowerCase();
+                return lower.endsWith(cleanName.toLowerCase()) || (baseName && lower.endsWith(`/${baseName}`));
+              });
+              if (matchedEntry) {
+                try {
+                  const raw = matchedEntry[1];
+                  const loaded = baseName.endsWith(".stl")
+                    ? cad.parseStlMesh(raw)
+                    : baseName.endsWith(".obj")
+                      ? cad.parseObjMesh(raw)
+                      : baseName.endsWith(".dae")
+                        ? cad.parseColladaMesh(raw)
+                        : null;
+                  if (loaded && loaded.vertices.length > 0) {
+                    const sx = s.dimensions.x || 1;
+                    const sy = s.dimensions.y || 1;
+                    const sz = s.dimensions.z || 1;
+                    vertices = new Array<number>(loaded.vertices.length);
+                    for (let i = 0; i < loaded.vertices.length; i += 3) {
+                      vertices[i] = loaded.vertices[i]! * sx;
+                      vertices[i + 1] = loaded.vertices[i + 1]! * sy;
+                      vertices[i + 2] = loaded.vertices[i + 2]! * sz;
+                    }
+                    indices = Array.from(loaded.indices);
+                    normals = Array.from(loaded.normals);
+                  }
+                } catch {
+                  // Fall back to primitive solid below
+                }
+              }
+            }
+
+            if (!vertices || !indices || !normals) {
+              const solid =
+                s.type === "cylinder"
+                  ? cad.cylinder({ radius: Math.max(1e-4, s.dimensions.x / 2), height: Math.max(1e-4, s.dimensions.z) })
+                  : s.type === "sphere"
+                    ? cad.sphere({ radius: Math.max(1e-4, s.dimensions.x / 2) })
+                    : cad.box({
+                        width: Math.max(1e-4, s.dimensions.x),
+                        height: Math.max(1e-4, s.dimensions.y),
+                        depth: Math.max(1e-4, s.dimensions.z),
+                      });
+              const mesh = cad.ManifoldWorker.evaluateSolid(solid);
+              vertices = Array.from(mesh.vertices);
+              indices = Array.from(mesh.indices);
+              normals = Array.from(mesh.normals);
+            }
+
+            return {
+              name: s.linkName,
+              shapeType: s.type,
+              cad: {
+                uri: s.meshFilename ?? documentUri ?? "urdf://robot",
+                position: [s.origin.x, s.origin.y, s.origin.z],
+                rotation: [s.rotation.x, s.rotation.y, s.rotation.z],
+              },
+              ports: [],
+              proceduralMesh: {
+                vertices,
+                indices,
+                normals,
+                ...(s.color ? { color: [s.color.r, s.color.g, s.color.b, s.color.a] } : {}),
+              },
+            };
+          });
+          setGdtOverlay(null);
+          setVtkBuffer(null);
+          setCadComponents(urdfComps);
+          markNonScadSettled();
+        })
+        .catch((err) => {
+          if (cancelled) return;
+          console.warn("[useAnsatzEngine] URDF 3D extraction failed:", err);
+          setGdtOverlay(null);
+          setVtkBuffer(null);
+          setCadComponents([]);
+        });
+      return () => {
+        cancelled = true;
+      };
     } else if (dialect === "three-mf") {
-      const threeMfComps = extractThreeMfCadComponents(editorValue) as CadComponent[];
-      setGdtOverlay(null);
-      setVtkBuffer(null);
-      setCadComponents(threeMfComps);
-      return;
+      void import("@modelscript/three-mf/cad")
+        .then(({ extractThreeMfCadComponents }) => {
+          if (cancelled) return;
+          const threeMfComps = extractThreeMfCadComponents(editorValue) as CadComponent[];
+          setGdtOverlay(null);
+          setVtkBuffer(null);
+          setCadComponents(threeMfComps);
+          markNonScadSettled();
+        })
+        .catch(() => {
+          if (cancelled) return;
+          setGdtOverlay(null);
+          setVtkBuffer(null);
+          setCadComponents([]);
+        });
+      return () => {
+        cancelled = true;
+      };
     } else if (dialect === "gdsii") {
-      const gdsiiComps = extractGdsiiCadComponents(editorValue) as CadComponent[];
-      setGdtOverlay(null);
-      setVtkBuffer(null);
-      setCadComponents(gdsiiComps);
-      return;
+      void import("@modelscript/gdsii/cad")
+        .then(({ extractGdsiiCadComponents }) => {
+          if (cancelled) return;
+          const gdsiiComps = extractGdsiiCadComponents(editorValue) as CadComponent[];
+          setGdtOverlay(null);
+          setVtkBuffer(null);
+          setCadComponents(gdsiiComps);
+          markNonScadSettled();
+        })
+        .catch(() => {
+          if (cancelled) return;
+          setGdtOverlay(null);
+          setVtkBuffer(null);
+          setCadComponents([]);
+        });
+      return () => {
+        cancelled = true;
+      };
     } else if (dialect === "verilog" || dialect === "vhdl") {
-      try {
-        const extraSources = Object.entries(effectiveFiles)
-          .filter(([p, txt]) => p !== activePath && /\.(v|sv|vhd|vhdl)$/i.test(p) && txt.trim().length > 0)
-          .map(([, txt]) => txt);
-        const tapeout = runRtlToGdsiiTapeout(editorValue, {
-          language: dialect,
-          extraSources: extraSources.length > 0 ? extraSources : undefined,
-          verifyLec: false,
-          renderPng: false,
+      void Promise.all([
+        import("@modelscript/eda/pnr"),
+        import("@modelscript/eda/signoff"),
+        import("@modelscript/eda/sta"),
+      ])
+        .then(([pnrMod, signoffMod, staMod]) => {
+          if (cancelled) return;
+          const extraSources = Object.entries(effectiveFiles)
+            .filter(([p, txt]) => p !== activePath && /\.(v|sv|vhd|vhdl)$/i.test(p) && txt.trim().length > 0)
+            .map(([, txt]) => txt);
+          const tapeout = pnrMod.runRtlToGdsiiTapeout(editorValue, {
+            language: dialect,
+            extraSources: extraSources.length > 0 ? extraSources : undefined,
+            verifyLec: false,
+            renderPng: false,
+          });
+          const sta = staMod.runAffineSetBasedSta(tapeout.netlist, { clockPeriodNs: 2.5 });
+          const thermal = signoffMod.runElectroThermalDieAnalysis(tapeout.placement, {
+            clockFreqMHz: Math.min(800, Math.max(50, sta.maxFreqMHz)),
+          });
+          const comps = pnrMod.extractTapeout3dCadWithOverlays(tapeout, sta, thermal) as CadComponent[];
+          setGdtOverlay(null);
+          setVtkBuffer(null);
+          setCadComponents(comps);
+          markNonScadSettled();
+        })
+        .catch(() => {
+          if (cancelled) return;
+          setGdtOverlay(null);
+          setVtkBuffer(null);
+          setCadComponents([]);
         });
-        const sta = runAffineSetBasedSta(tapeout.netlist, { clockPeriodNs: 2.5 });
-        const thermal = runElectroThermalDieAnalysis(tapeout.placement, {
-          clockFreqMHz: Math.min(800, Math.max(50, sta.maxFreqMHz)),
-        });
-        const comps = extractTapeout3dCadWithOverlays(tapeout, sta, thermal) as CadComponent[];
-        setGdtOverlay(null);
-        setVtkBuffer(null);
-        setCadComponents(comps);
-      } catch {
-        setGdtOverlay(null);
-        setVtkBuffer(null);
-        setCadComponents([]);
-      }
-      return;
+      return () => {
+        cancelled = true;
+      };
     }
 
     const hasPairedCadArtifacts = Object.keys(effectiveFiles).some((p) => /\.(scad|qif|step|stp|p21)$/i.test(p));
@@ -858,7 +1012,7 @@ export function useAnsatzEngine({
 
     if (!shouldTryOptionA) {
       setGdtOverlay(null);
-      runClassicCad();
+      runClassicCad(markNonScadSettled);
     } else {
       void compileAnsatzOptionAAssembly({
         files: effectiveFiles,
@@ -893,24 +1047,26 @@ export function useAnsatzEngine({
                   outcome.telemetry,
                 ),
               );
+              markNonScadSettled();
               return;
             }
-            if (isStepText || dialect === "qif") {
+            if (isStepText) {
+              markNonScadSettled();
               return;
             }
           } else {
             setGdtOverlay(null);
           }
 
-          if (!isStepText && dialect !== "qif") {
-            runClassicCad();
+          if (!isStepText) {
+            runClassicCad(markNonScadSettled);
           }
         })
         .catch(() => {
           if (cancelled) return;
           setGdtOverlay(null);
-          if (!isStepText && dialect !== "qif") {
-            runClassicCad();
+          if (!isStepText) {
+            runClassicCad(markNonScadSettled);
           }
         });
     }

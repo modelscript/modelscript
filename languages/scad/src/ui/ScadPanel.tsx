@@ -3,6 +3,7 @@
 import type { LanguagePanelProps } from "@modelscript/design-tokens/panel";
 import { PanelKpiStrip, PanelShell, PanelTabBar, PanelToolbar } from "@modelscript/design-tokens/panel";
 import React, { useMemo, useState } from "react";
+import { scanScadDeclarations } from "../lsp-providers.js";
 
 interface ScadSymbol {
   kind: "module" | "function" | "param";
@@ -10,44 +11,76 @@ interface ScadSymbol {
   detail: string;
 }
 
-function inspectScadSource(source: string): { symbols: ScadSymbol[]; primitives: string[] } {
-  const symbols: ScadSymbol[] = [];
+const SCAD_PRIMITIVE_NAMES = new Set([
+  "cube",
+  "sphere",
+  "cylinder",
+  "polyhedron",
+  "circle",
+  "square",
+  "polygon",
+  "text",
+  "torus",
+  "linear_extrude",
+  "rotate_extrude",
+  "projection",
+  "offset",
+]);
+
+function countScadPrimitives(source: string): string[] {
   const primitives: string[] = [];
-  const primNames = [
-    "cube",
-    "sphere",
-    "cylinder",
-    "polyhedron",
-    "circle",
-    "square",
-    "polygon",
-    "linear_extrude",
-    "rotate_extrude",
-  ];
-
-  for (const line of source.split(/\r?\n/)) {
-    const modMatch = line.match(/^\s*module\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(([^)]*)\)/);
-    if (modMatch) {
-      symbols.push({ kind: "module", name: modMatch[1]!, detail: `(${modMatch[2] ?? ""})` });
+  let i = 0;
+  const len = source.length;
+  while (i < len) {
+    const ch = source[i]!;
+    if (ch === "/" && source[i + 1] === "/") {
+      while (i < len && source[i] !== "\n") i++;
       continue;
     }
-    const fnMatch = line.match(/^\s*function\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(([^)]*)\)/);
-    if (fnMatch) {
-      symbols.push({ kind: "function", name: fnMatch[1]!, detail: `(${fnMatch[2] ?? ""})` });
+    if (ch === "/" && source[i + 1] === "*") {
+      const close = source.indexOf("*/", i + 2);
+      i = close !== -1 ? close + 2 : len;
       continue;
     }
-    const paramMatch = line.match(/^\s*([A-Za-z_$][A-Za-z0-9_]*)\s*=\s*([^;]+);/);
-    if (paramMatch) {
-      symbols.push({ kind: "param", name: paramMatch[1]!, detail: paramMatch[2]!.trim() });
+    if (ch === '"') {
+      i++;
+      while (i < len && source[i] !== '"') {
+        if (source[i] === "\\" && i + 1 < len) i += 2;
+        else i++;
+      }
+      i++;
+      continue;
     }
+    const c = source.charCodeAt(i);
+    if ((c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c === 95) {
+      const start = i;
+      i++;
+      while (i < len) {
+        const cc = source.charCodeAt(i);
+        if ((cc >= 65 && cc <= 90) || (cc >= 97 && cc <= 122) || (cc >= 48 && cc <= 57) || cc === 95) i++;
+        else break;
+      }
+      const word = source.slice(start, i);
+      if (SCAD_PRIMITIVE_NAMES.has(word)) {
+        let j = i;
+        while (j < len && (source[j] === " " || source[j] === "\t" || source[j] === "\r" || source[j] === "\n")) j++;
+        if (source[j] === "(") primitives.push(word);
+      }
+      continue;
+    }
+    i++;
   }
+  return primitives;
+}
 
-  for (const prim of primNames) {
-    const re = new RegExp(`\\b${prim}\\s*\\(`, "g");
-    const count = (source.match(re) ?? []).length;
-    for (let i = 0; i < count; i++) primitives.push(prim);
-  }
-
+function inspectScadSource(source: string): { symbols: ScadSymbol[]; primitives: string[] } {
+  const declarations = scanScadDeclarations(source);
+  const symbols: ScadSymbol[] = declarations.map((decl) => ({
+    kind: decl.kind === "variable" ? "param" : decl.kind,
+    name: decl.name,
+    detail: decl.detail,
+  }));
+  const primitives = countScadPrimitives(source);
   return { symbols, primitives };
 }
 

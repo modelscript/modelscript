@@ -46,16 +46,41 @@ export interface EvalTreeNode {
   fn?: string;
 }
 
+export interface FlatExprGradResult {
+  value: number;
+  grad: number[];
+  analytical: boolean;
+}
+
+function buildVarIndexMap(variables: InstantiatedVar[]): Map<string, number> {
+  const map = new Map<string, number>();
+  for (let i = 0; i < variables.length; i++) {
+    map.set(variables[i]!.name, i);
+  }
+  return map;
+}
+
+function resolveTreeVarName(tree: EvalTreeNode): string {
+  return tree.kind === "identifier"
+    ? (tree.name ?? "")
+    : `${tree.name}[${(tree.indices ?? []).map((i) => i.value ?? i.name).join(",")}]`;
+}
+
 /**
  * Evaluates a flattened AMPL expression at variable vector `vec`.
  */
-export function evalFlatExpr(expr: FlatExpression, vec: number[], variables: InstantiatedVar[]): number {
+export function evalFlatExpr(
+  expr: FlatExpression,
+  vec: number[],
+  variables: InstantiatedVar[],
+  varIndexMap?: Map<string, number>,
+): number {
   let sum = expr.constant;
   for (const term of expr.linearTerms) {
     sum += term.coeff * (vec[term.varId] ?? 0);
   }
   if (expr.nonlinearTree) {
-    sum += evalTree(expr.nonlinearTree as EvalTreeNode, vec, variables);
+    sum += evalTree(expr.nonlinearTree as EvalTreeNode, vec, variables, varIndexMap);
   } else if (expr.quadraticTerms) {
     for (const qt of expr.quadraticTerms) {
       sum += qt.coeff * (vec[qt.var1Id] ?? 0) * (vec[qt.var2Id] ?? 0);
@@ -64,24 +89,26 @@ export function evalFlatExpr(expr: FlatExpression, vec: number[], variables: Ins
   return sum;
 }
 
-function evalTree(tree: EvalTreeNode | undefined, vec: number[], variables: InstantiatedVar[]): number {
+function evalTree(
+  tree: EvalTreeNode | undefined,
+  vec: number[],
+  variables: InstantiatedVar[],
+  varIndexMap?: Map<string, number>,
+): number {
   if (!tree) return 0;
   if (tree.kind === "number") return typeof tree.value === "number" ? tree.value : 0;
   if (tree.kind === "identifier" || tree.kind === "subscript") {
-    const name =
-      tree.kind === "identifier"
-        ? tree.name
-        : `${tree.name}[${(tree.indices ?? []).map((i) => i.value ?? i.name).join(",")}]`;
-    const idx = variables.findIndex((v) => v.name === name);
+    const name = resolveTreeVarName(tree);
+    const idx = varIndexMap ? (varIndexMap.get(name) ?? -1) : variables.findIndex((v) => v.name === name);
     return idx >= 0 ? (vec[idx] ?? 0) : 0;
   }
   if (tree.kind === "unary") {
-    const val = evalTree(tree.expr, vec, variables);
+    const val = evalTree(tree.expr, vec, variables, varIndexMap);
     return tree.op === "-" ? -val : val;
   }
   if (tree.kind === "binary") {
-    const l = evalTree(tree.left, vec, variables);
-    const r = evalTree(tree.right, vec, variables);
+    const l = evalTree(tree.left, vec, variables, varIndexMap);
+    const r = evalTree(tree.right, vec, variables, varIndexMap);
     switch (tree.op) {
       case "+":
         return l + r;
@@ -97,7 +124,7 @@ function evalTree(tree: EvalTreeNode | undefined, vec: number[], variables: Inst
     }
   }
   if (tree.kind === "call") {
-    const args = (tree.args ?? []).map((a) => evalTree(a, vec, variables));
+    const args = (tree.args ?? []).map((a) => evalTree(a, vec, variables, varIndexMap));
     switch (String(tree.fn).toLowerCase()) {
       case "abs":
         return Math.abs(args[0] ?? 0);
@@ -162,6 +189,509 @@ function evalTree(tree: EvalTreeNode | undefined, vec: number[], variables: Inst
     }
   }
   return 0;
+}
+
+// ── Analytical Differentiation (Reverse-Mode AD with Central FD Fallback) ──
+
+const INV_SQRT_PI_2 = 2 / Math.sqrt(Math.PI);
+
+interface ForwardEvalNode {
+  node: EvalTreeNode;
+  val: number;
+  ok: boolean;
+  varIdx?: number | undefined;
+  left?: ForwardEvalNode | undefined;
+  right?: ForwardEvalNode | undefined;
+  child?: ForwardEvalNode | undefined;
+  args?: ForwardEvalNode[] | undefined;
+}
+
+function forwardEvalTree(
+  tree: EvalTreeNode | undefined,
+  vec: number[],
+  varIndexMap: Map<string, number>,
+): ForwardEvalNode {
+  if (!tree) return { node: { kind: "number", value: 0 }, val: 0, ok: true };
+
+  if (tree.kind === "number") {
+    return { node: tree, val: typeof tree.value === "number" ? tree.value : 0, ok: true };
+  }
+
+  if (tree.kind === "identifier" || tree.kind === "subscript") {
+    const name = resolveTreeVarName(tree);
+    const varIdx = varIndexMap.get(name);
+    return {
+      node: tree,
+      val: varIdx !== undefined ? (vec[varIdx] ?? 0) : 0,
+      ok: true,
+      varIdx,
+    };
+  }
+
+  if (tree.kind === "unary") {
+    const child = forwardEvalTree(tree.expr, vec, varIndexMap);
+    const val = tree.op === "-" ? -child.val : child.val;
+    return { node: tree, val, ok: child.ok && (tree.op === "-" || tree.op === "+"), child };
+  }
+
+  if (tree.kind === "binary") {
+    const left = forwardEvalTree(tree.left, vec, varIndexMap);
+    const right = forwardEvalTree(tree.right, vec, varIndexMap);
+    let val = 0;
+    let ok = left.ok && right.ok;
+    switch (tree.op) {
+      case "+":
+        val = left.val + right.val;
+        break;
+      case "-":
+        val = left.val - right.val;
+        break;
+      case "*":
+        val = left.val * right.val;
+        break;
+      case "/":
+        val = right.val !== 0 ? left.val / right.val : 0;
+        ok = ok && Math.abs(right.val) > 1e-15;
+        break;
+      case "^":
+      case "**": {
+        val = Math.pow(left.val, right.val);
+        const constExp = tree.right?.kind === "number";
+        if (constExp) {
+          if (right.val === 0 || right.val === 1 || right.val === 2) {
+            ok = left.ok;
+          } else if (Number.isInteger(right.val)) {
+            ok = left.ok && (right.val > 0 || Math.abs(left.val) > 1e-15);
+          } else {
+            ok = left.ok && left.val > 1e-15;
+          }
+        } else {
+          ok = ok && left.val > 1e-15;
+        }
+        break;
+      }
+      default:
+        ok = false;
+    }
+    return { node: tree, val, ok: ok && Number.isFinite(val), left, right };
+  }
+
+  if (tree.kind === "call") {
+    const args = (tree.args ?? []).map((a) => forwardEvalTree(a, vec, varIndexMap));
+    const uNode = args[0];
+    const u = uNode?.val ?? 0;
+    const uOk = (uNode?.ok ?? true) && args.length <= 1;
+    const fn = String(tree.fn).toLowerCase();
+    let val = 0;
+    let ok = false;
+
+    switch (fn) {
+      case "exp":
+        val = Math.exp(u);
+        ok = uOk;
+        break;
+      case "log":
+      case "ln":
+        val = Math.log(Math.max(1e-12, u));
+        ok = uOk && u > 1e-12;
+        break;
+      case "log10":
+        val = Math.log10(Math.max(1e-12, u));
+        ok = uOk && u > 1e-12;
+        break;
+      case "sqrt":
+        val = Math.sqrt(Math.max(0, u));
+        ok = uOk && u > 1e-12;
+        break;
+      case "sin":
+        val = Math.sin(u);
+        ok = uOk;
+        break;
+      case "cos":
+        val = Math.cos(u);
+        ok = uOk;
+        break;
+      case "tan": {
+        val = Math.tan(u);
+        ok = uOk && Math.abs(Math.cos(u)) > 1e-12;
+        break;
+      }
+      case "asin":
+        val = Math.asin(Math.max(-1, Math.min(1, u)));
+        ok = uOk && Math.abs(u) < 1 - 1e-12;
+        break;
+      case "acos":
+        val = Math.acos(Math.max(-1, Math.min(1, u)));
+        ok = uOk && Math.abs(u) < 1 - 1e-12;
+        break;
+      case "atan":
+        val = Math.atan(u);
+        ok = uOk;
+        break;
+      case "sinh":
+        val = Math.sinh(u);
+        ok = uOk;
+        break;
+      case "cosh":
+        val = Math.cosh(u);
+        ok = uOk;
+        break;
+      case "tanh":
+        val = Math.tanh(u);
+        ok = uOk;
+        break;
+      case "abs":
+        val = Math.abs(u);
+        ok = uOk && Math.abs(u) > 1e-12;
+        break;
+      case "erf":
+        val = erf(u);
+        ok = uOk;
+        break;
+      case "erfc":
+        val = erfc(u);
+        ok = uOk;
+        break;
+      case "normal01":
+        val = normal01(u);
+        ok = uOk;
+        break;
+      case "bessel_j0":
+      case "besselj0":
+        val = besselJ0(u);
+        ok = uOk;
+        break;
+      case "bessel_y0":
+      case "bessely0":
+        val = besselY0(u);
+        ok = uOk && u > 1e-12;
+        break;
+      // Opaque / non-smooth / multi-arg special functions: evaluate value, fall back to central FD
+      case "min":
+        val = Math.min(...args.map((a) => a.val));
+        ok = false;
+        break;
+      case "max":
+        val = Math.max(...args.map((a) => a.val));
+        ok = false;
+        break;
+      case "gamma":
+        val = gamma(u);
+        ok = false;
+        break;
+      case "lgamma":
+        val = lgamma(u);
+        ok = false;
+        break;
+      case "bessel_j1":
+      case "besselj1":
+        val = besselJ1(u);
+        ok = false;
+        break;
+      case "bessel_y1":
+      case "bessely1":
+        val = besselY1(u);
+        ok = false;
+        break;
+      case "normal":
+        val = normal(args[0]?.val ?? 0, args[1]?.val ?? 0, args[2]?.val ?? 1);
+        ok = false;
+        break;
+      case "normal_pdf":
+      case "normalpdf":
+        val = normalPdf(args[0]?.val ?? 0, args[1]?.val ?? 0, args[2]?.val ?? 1);
+        ok = false;
+        break;
+      default:
+        val = 0;
+        ok = false;
+    }
+    return { node: tree, val, ok: ok && Number.isFinite(val), args };
+  }
+
+  return { node: tree, val: 0, ok: false };
+}
+
+function backwardDiffTree(fwd: ForwardEvalNode, adjoint: number, gradOut: number[] | Float64Array): void {
+  if (adjoint === 0) return;
+  const node = fwd.node;
+
+  if (node.kind === "number") return;
+
+  if (node.kind === "identifier" || node.kind === "subscript") {
+    if (fwd.varIdx !== undefined) {
+      gradOut[fwd.varIdx] = (gradOut[fwd.varIdx] ?? 0) + adjoint;
+    }
+    return;
+  }
+
+  if (node.kind === "unary" && fwd.child) {
+    backwardDiffTree(fwd.child, node.op === "-" ? -adjoint : adjoint, gradOut);
+    return;
+  }
+
+  if (node.kind === "binary" && fwd.left && fwd.right) {
+    const l = fwd.left;
+    const r = fwd.right;
+    switch (node.op) {
+      case "+":
+        backwardDiffTree(l, adjoint, gradOut);
+        backwardDiffTree(r, adjoint, gradOut);
+        return;
+      case "-":
+        backwardDiffTree(l, adjoint, gradOut);
+        backwardDiffTree(r, -adjoint, gradOut);
+        return;
+      case "*":
+        backwardDiffTree(l, adjoint * r.val, gradOut);
+        backwardDiffTree(r, adjoint * l.val, gradOut);
+        return;
+      case "/":
+        backwardDiffTree(l, adjoint / r.val, gradOut);
+        backwardDiffTree(r, (-adjoint * l.val) / (r.val * r.val), gradOut);
+        return;
+      case "^":
+      case "**": {
+        const expVal = r.val;
+        if (expVal === 0) {
+          // d(l^0)/dl = 0
+        } else if (expVal === 1) {
+          backwardDiffTree(l, adjoint, gradOut);
+        } else if (expVal === 2) {
+          backwardDiffTree(l, adjoint * 2 * l.val, gradOut);
+        } else {
+          backwardDiffTree(l, adjoint * expVal * Math.pow(l.val, expVal - 1), gradOut);
+        }
+        if (node.right?.kind !== "number") {
+          backwardDiffTree(r, adjoint * fwd.val * Math.log(l.val), gradOut);
+        }
+        return;
+      }
+    }
+    return;
+  }
+
+  if (node.kind === "call" && fwd.args && fwd.args.length === 1) {
+    const uNode = fwd.args[0]!;
+    const u = uNode.val;
+    const fn = String(node.fn).toLowerCase();
+    let dVal = 0;
+
+    switch (fn) {
+      case "exp":
+        dVal = fwd.val;
+        break;
+      case "log":
+      case "ln":
+        dVal = 1 / u;
+        break;
+      case "log10":
+        dVal = 1 / (u * Math.LN10);
+        break;
+      case "sqrt":
+        dVal = 0.5 / fwd.val;
+        break;
+      case "sin":
+        dVal = Math.cos(u);
+        break;
+      case "cos":
+        dVal = -Math.sin(u);
+        break;
+      case "tan": {
+        const c = Math.cos(u);
+        dVal = 1 / (c * c);
+        break;
+      }
+      case "asin":
+        dVal = 1 / Math.sqrt(1 - u * u);
+        break;
+      case "acos":
+        dVal = -1 / Math.sqrt(1 - u * u);
+        break;
+      case "atan":
+        dVal = 1 / (1 + u * u);
+        break;
+      case "sinh":
+        dVal = Math.cosh(u);
+        break;
+      case "cosh":
+        dVal = Math.sinh(u);
+        break;
+      case "tanh":
+        dVal = 1 - fwd.val * fwd.val;
+        break;
+      case "abs":
+        dVal = u > 0 ? 1 : -1;
+        break;
+      case "erf":
+        dVal = INV_SQRT_PI_2 * Math.exp(-u * u);
+        break;
+      case "erfc":
+        dVal = -INV_SQRT_PI_2 * Math.exp(-u * u);
+        break;
+      case "normal01":
+        dVal = normalPdf(u, 0, 1);
+        break;
+      case "bessel_j0":
+      case "besselj0":
+        dVal = -besselJ1(u);
+        break;
+      case "bessel_y0":
+      case "bessely0":
+        dVal = -besselY1(u);
+        break;
+    }
+    backwardDiffTree(uNode, adjoint * dVal, gradOut);
+  }
+}
+
+function collectTreeVarIndices(
+  tree: EvalTreeNode | undefined,
+  varIndexMap: Map<string, number>,
+  out: Set<number>,
+): void {
+  if (!tree) return;
+  if (tree.kind === "identifier" || tree.kind === "subscript") {
+    const idx = varIndexMap.get(resolveTreeVarName(tree));
+    if (idx !== undefined) out.add(idx);
+    return;
+  }
+  if (tree.kind === "unary") {
+    collectTreeVarIndices(tree.expr, varIndexMap, out);
+  } else if (tree.kind === "binary") {
+    collectTreeVarIndices(tree.left, varIndexMap, out);
+    collectTreeVarIndices(tree.right, varIndexMap, out);
+  } else if (tree.kind === "call" && tree.args) {
+    for (const a of tree.args) collectTreeVarIndices(a, varIndexMap, out);
+  }
+}
+
+/**
+ * Evaluates `expr` and accumulates `scale * grad(expr)` into `gradOut`.
+ * Uses exact analytical partial derivatives for constant, linear, quadratic,
+ * and tractable elementary nonlinear trees, falling back to central finite
+ * differences only for general opaque expressions or singular points.
+ */
+function accumulateFlatExprGrad(
+  expr: FlatExpression,
+  vec: number[],
+  variables: InstantiatedVar[],
+  varIndexMap: Map<string, number>,
+  gradOut: number[] | Float64Array,
+  scale: number,
+  lb?: Float64Array,
+  ub?: Float64Array,
+): { value: number; analytical: boolean } {
+  const n = variables.length;
+  let value = expr.constant;
+
+  // Constant & linear analytical partial derivatives
+  for (const term of expr.linearTerms) {
+    value += term.coeff * (vec[term.varId] ?? 0);
+    if (scale !== 0 && term.varId >= 0 && term.varId < n) {
+      gradOut[term.varId] = (gradOut[term.varId] ?? 0) + scale * term.coeff;
+    }
+  }
+
+  // Quadratic analytical partial derivatives (when no nonlinearTree supersedes quadraticTerms)
+  if (!expr.nonlinearTree) {
+    if (expr.quadraticTerms) {
+      for (const qt of expr.quadraticTerms) {
+        const v1 = vec[qt.var1Id] ?? 0;
+        const v2 = vec[qt.var2Id] ?? 0;
+        value += qt.coeff * v1 * v2;
+        if (scale !== 0) {
+          if (qt.var1Id === qt.var2Id) {
+            gradOut[qt.var1Id] = (gradOut[qt.var1Id] ?? 0) + scale * 2 * qt.coeff * v1;
+          } else {
+            gradOut[qt.var1Id] = (gradOut[qt.var1Id] ?? 0) + scale * qt.coeff * v2;
+            gradOut[qt.var2Id] = (gradOut[qt.var2Id] ?? 0) + scale * qt.coeff * v1;
+          }
+        }
+      }
+    }
+    return { value, analytical: true };
+  }
+
+  // Nonlinear tree: attempt exact reverse-mode analytical differentiation first
+  const tree = expr.nonlinearTree as EvalTreeNode;
+  const fwd = forwardEvalTree(tree, vec, varIndexMap);
+  value += fwd.val;
+
+  if (scale === 0) {
+    return { value, analytical: fwd.ok };
+  }
+
+  if (fwd.ok && Number.isFinite(fwd.val)) {
+    const nlGrad = new Float64Array(n);
+    backwardDiffTree(fwd, scale, nlGrad);
+    let allFinite = true;
+    for (let i = 0; i < n; i++) {
+      if (!Number.isFinite(nlGrad[i]!)) {
+        allFinite = false;
+        break;
+      }
+    }
+    if (allFinite) {
+      for (let i = 0; i < n; i++) {
+        gradOut[i] = (gradOut[i] ?? 0) + nlGrad[i]!;
+      }
+      return { value, analytical: true };
+    }
+  }
+
+  // Fallback: central finite differences ONLY for the opaque nonlinear subtree
+  const activeVars = new Set<number>();
+  collectTreeVarIndices(tree, varIndexMap, activeVars);
+  const trial = [...vec];
+  const baseNl = fwd.val;
+
+  for (const i of activeVars) {
+    const orig = vec[i] ?? 0;
+    const h = 1e-6 * Math.max(1, Math.abs(orig));
+    const canPlus = lb && ub ? orig + h <= ub[i]! : true;
+    const canMinus = lb && ub ? orig - h >= lb[i]! : true;
+    let deriv = 0;
+    if (canPlus && canMinus) {
+      trial[i] = orig + h;
+      const fP = evalTree(tree, trial, variables, varIndexMap);
+      trial[i] = orig - h;
+      const fM = evalTree(tree, trial, variables, varIndexMap);
+      deriv = (fP - fM) / (2 * h);
+    } else if (canPlus) {
+      trial[i] = orig + h;
+      const fP = evalTree(tree, trial, variables, varIndexMap);
+      deriv = (fP - baseNl) / h;
+    } else if (canMinus) {
+      trial[i] = orig - h;
+      const fM = evalTree(tree, trial, variables, varIndexMap);
+      deriv = (baseNl - fM) / h;
+    }
+    trial[i] = orig;
+    if (Number.isFinite(deriv)) {
+      gradOut[i] = (gradOut[i] ?? 0) + scale * deriv;
+    }
+  }
+
+  return { value, analytical: false };
+}
+
+/**
+ * Evaluates a flattened AMPL expression and its gradient vector at `vec`.
+ * Uses exact analytical partial derivatives for constant, linear, quadratic,
+ * and smooth elementary nonlinear expressions, falling back to central finite
+ * differences only for general opaque expressions.
+ */
+export function evalFlatExprGrad(
+  expr: FlatExpression,
+  vec: number[],
+  variables: InstantiatedVar[],
+  varIndexMap?: Map<string, number>,
+): FlatExprGradResult {
+  const idxMap = varIndexMap ?? buildVarIndexMap(variables);
+  const grad = new Array<number>(variables.length).fill(0);
+  const { value, analytical } = accumulateFlatExprGrad(expr, vec, variables, idxMap, grad, 1.0);
+  return { value, grad, analytical };
 }
 
 function clamp(val: number, lb: number, ub: number): number {
@@ -285,65 +815,67 @@ export async function solveNlpAugmentedLagrangian(
 
   const lambdaL = new Float64Array(m);
   const lambdaU = new Float64Array(m);
+  const varIndexMap = buildVarIndexMap(problem.variables);
   let rho = 10.0;
   let totalIterations = 0;
 
-  const evalAugmented = (vecArr: Float64Array, curRho: number): number => {
+  const evalCostAndGrad = (vecArr: Float64Array, curRho: number) => {
     const vec = Array.from(vecArr);
-    const fRaw = evalFlatExpr(problem.objective.expr, vec, problem.variables);
-    if (!Number.isFinite(fRaw)) return 1e30;
-    let cost = sense * fRaw;
+    const grad = new Float64Array(n);
 
+    // Objective value + analytical (or fallback central FD) gradient
+    const objEval = accumulateFlatExprGrad(
+      problem.objective.expr,
+      vec,
+      problem.variables,
+      varIndexMap,
+      grad,
+      sense,
+      lb,
+      ub,
+    );
+    if (!Number.isFinite(objEval.value)) {
+      grad.fill(0);
+      return { cost: 1e30, grad };
+    }
+    let cost = sense * objEval.value;
+
+    // Constraints: apply exact chain rule d(phi_j)/dg_j * grad(g_j)
     for (let j = 0; j < m; j++) {
       const con = activeCons[j]!;
-      const g = evalFlatExpr(con.expr, vec, problem.variables);
-      if (!Number.isFinite(g)) return 1e30;
+      const g = evalFlatExpr(con.expr, vec, problem.variables, varIndexMap);
+      if (!Number.isFinite(g)) {
+        grad.fill(0);
+        return { cost: 1e30, grad };
+      }
 
       const hasLB = con.lb != null && Number.isFinite(con.lb) && con.lb > -INF_BOUND;
       const hasUB = con.ub != null && Number.isFinite(con.ub) && con.ub < INF_BOUND;
+      let weight = 0;
 
       if (hasLB && hasUB && Math.abs(con.ub! - con.lb!) < 1e-10) {
         const c = g - con.lb!;
         cost += lambdaU[j]! * c + 0.5 * curRho * c * c;
+        weight = lambdaU[j]! + curRho * c;
       } else {
         if (hasUB) {
           const vU = Math.max(0, lambdaU[j]! + curRho * (g - con.ub!));
           cost += (vU * vU - lambdaU[j]! * lambdaU[j]!) / (2 * curRho);
+          weight += vU;
         }
         if (hasLB) {
           const vL = Math.max(0, lambdaL[j]! + curRho * (con.lb! - g));
           cost += (vL * vL - lambdaL[j]! * lambdaL[j]!) / (2 * curRho);
+          weight -= vL;
         }
       }
-    }
-    return cost;
-  };
 
-  const evalCostAndGrad = (vecArr: Float64Array, curRho: number) => {
-    const cost = evalAugmented(vecArr, curRho);
-    const grad = new Float64Array(n);
-    const trial = new Float64Array(vecArr);
-    for (let i = 0; i < n; i++) {
-      const orig = vecArr[i]!;
-      const h = 1e-6 * Math.max(1, Math.abs(orig));
-      const canPlus = orig + h <= ub[i]!;
-      const canMinus = orig - h >= lb[i]!;
-      if (canPlus && canMinus) {
-        trial[i] = orig + h;
-        const fP = evalAugmented(trial, curRho);
-        trial[i] = orig - h;
-        const fM = evalAugmented(trial, curRho);
-        grad[i] = (fP - fM) / (2 * h);
-      } else if (canPlus) {
-        trial[i] = orig + h;
-        const fP = evalAugmented(trial, curRho);
-        grad[i] = (fP - cost) / h;
-      } else if (canMinus) {
-        trial[i] = orig - h;
-        const fM = evalAugmented(trial, curRho);
-        grad[i] = (cost - fM) / h;
+      if (weight !== 0) {
+        accumulateFlatExprGrad(con.expr, vec, problem.variables, varIndexMap, grad, weight, lb, ub);
       }
-      trial[i] = orig;
+    }
+
+    for (let i = 0; i < n; i++) {
       if (!Number.isFinite(grad[i]!)) grad[i] = 0;
     }
     return { cost, grad };
@@ -435,37 +967,24 @@ export async function solveWithCoinorIpopt(
     const conLB = activeCons.map((c) => (Number.isFinite(c.lb) ? c.lb : -1e20));
     const conUB = activeCons.map((c) => (Number.isFinite(c.ub) ? c.ub : 1e20));
 
-    const evalObjective = (x: number[]) => sense * evalFlatExpr(problem.objective.expr, x, problem.variables);
+    const varIndexMap = buildVarIndexMap(problem.variables);
+    const evalObjective = (x: number[]) =>
+      sense * evalFlatExpr(problem.objective.expr, x, problem.variables, varIndexMap);
     const evalGradient = (x: number[]) => {
       const grad = new Array<number>(n).fill(0);
-      const trial = [...x];
-      for (let i = 0; i < n; i++) {
-        const orig = x[i]!;
-        const h = 1e-6 * Math.max(1, Math.abs(orig));
-        trial[i] = orig + h;
-        const fP = evalObjective(trial);
-        trial[i] = orig - h;
-        const fM = evalObjective(trial);
-        trial[i] = orig;
-        grad[i] = (fP - fM) / (2 * h);
-      }
+      accumulateFlatExprGrad(problem.objective.expr, x, problem.variables, varIndexMap, grad, sense);
       return grad;
     };
-    const evalConstraints = (x: number[]) => activeCons.map((c) => evalFlatExpr(c.expr, x, problem.variables));
+    const evalConstraints = (x: number[]) =>
+      activeCons.map((c) => evalFlatExpr(c.expr, x, problem.variables, varIndexMap));
     const evalJacobian = (x: number[]) => {
       if (m === 0) return [];
       const jac = new Array<number>(m * n).fill(0);
-      const trial = [...x];
-      for (let i = 0; i < n; i++) {
-        const orig = x[i]!;
-        const h = 1e-6 * Math.max(1, Math.abs(orig));
-        trial[i] = orig + h;
-        const gP = evalConstraints(trial);
-        trial[i] = orig - h;
-        const gM = evalConstraints(trial);
-        trial[i] = orig;
-        for (let j = 0; j < m; j++) {
-          jac[j * n + i] = (gP[j]! - gM[j]!) / (2 * h);
+      for (let j = 0; j < m; j++) {
+        const rowGrad = evalFlatExprGrad(activeCons[j]!.expr, x, problem.variables, varIndexMap).grad;
+        const rowOffset = j * n;
+        for (let i = 0; i < n; i++) {
+          jac[rowOffset + i] = rowGrad[i]!;
         }
       }
       return jac;

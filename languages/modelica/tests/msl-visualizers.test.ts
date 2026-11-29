@@ -223,11 +223,60 @@ describe("Modelica.Mechanics.MultiBody.Visualizers Extraction & Procedural Meshe
       assert.equal(gearVis.shapeType, "gearwheel");
       assert.ok((gearVis.proceduralMesh?.vertices.length ?? 0) > 100);
 
-      // 4. External mesh URI visualizer ("modelica://...")
+      // 4. External mesh URI visualizer ("modelica://...") without resolver -> translucent bounding-box placeholder + metadata
       const externalMesh = byName.get("externalMesh");
       assert.ok(externalMesh, "Expected externalMesh to be extracted");
       assert.ok(externalMesh.cad.includes('uri="modelica://MyLib/Resources/Shapes/chassis.stl"'));
-      assert.equal(externalMesh.proceduralMesh, undefined);
+      assert.ok(externalMesh.cad.includes("placeholder=true"));
+      assert.equal(externalMesh.unresolvedExternalUri, "modelica://MyLib/Resources/Shapes/chassis.stl");
+      assert.ok(externalMesh.proceduralMesh, "Unresolved external URI should emit translucent placeholder mesh");
+      assert.ok((externalMesh.proceduralMesh.vertices.length ?? 0) > 0);
+      assert.ok((externalMesh.proceduralMesh.color?.[3] ?? 1.0) < 1.0, "Placeholder mesh must be translucent");
+
+      // 4b. With resolveResource provided, .stl and .obj external URIs parse into real triangle meshes
+      const asciiStl = [
+        "solid tri",
+        "  facet normal 0 0 1",
+        "    outer loop",
+        "      vertex 0 0 0",
+        "      vertex 2 0 0",
+        "      vertex 0 3 0",
+        "    endloop",
+        "  endfacet",
+        "endsolid tri",
+      ].join("\n");
+      const resolvedVisualizers = extractArenaVisualizers(arena, {
+        resolveResource: (uri) => (uri === "modelica://MyLib/Resources/Shapes/chassis.stl" ? asciiStl : undefined),
+      });
+      const resolvedMesh = resolvedVisualizers.find((v) => v.name === "externalMesh");
+      assert.ok(resolvedMesh);
+      assert.equal(resolvedMesh.unresolvedExternalUri, undefined);
+      assert.equal(resolvedMesh.proceduralMesh?.vertices.length, 9);
+      assert.deepEqual(resolvedMesh.proceduralMesh?.vertices, [0, 0, 0, 2, 0, 0, 0, 3, 0]);
+      assert.ok(!resolvedMesh.cad.includes("placeholder=true"));
+
+      const objRes = extractModelicaCadComponents(
+        {
+          varCount: 2,
+          getVarName: (i: number) => (i === 0 ? "bodyObj.shapeType" : "bodyObj.length"),
+          getVarExpression: (i: number) => i,
+          getExprKind: (id: number) => (id === 0 ? 4 : 0),
+          getExprData1: () => 0,
+          getExprLeft: () => -1,
+          getExprRight: () => -1,
+          getExprRealValue: () => 1,
+          interner: { resolve: () => '"modelica://Pkg/Resources/mesh.obj"' },
+        } as never,
+        "Dummy",
+        undefined,
+        undefined,
+        {
+          resolveResource: (uri) => (uri.endsWith(".obj") ? "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n" : undefined),
+        },
+      );
+      assert.equal(objRes.length, 1);
+      assert.equal(objRes[0]?.unresolvedExternalUri, undefined);
+      assert.equal(objRes[0]?.proceduralMesh?.vertices.length, 9);
 
       // 5. Vector visualizer with coordinates={0, 3, 4} (length = 5) and headAtOrigin=true
       const forceVec = byName.get("forceVec");

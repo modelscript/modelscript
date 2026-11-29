@@ -332,6 +332,9 @@ export function createSpiceDiagramBackend(backends: DiagramBackendHost): Diagram
   const readSpiceSource = async (targetUri: string): Promise<string | null> => {
     const memText = getHostDocumentText(backends, targetUri);
     if (typeof memText === "string") return memText;
+    if (typeof process === "undefined" || !process.versions?.node) {
+      return null;
+    }
     try {
       const fs = await import("node:fs");
       const { fileURLToPath } = await import("node:url");
@@ -364,7 +367,10 @@ export function createSpiceDiagramBackend(backends: DiagramBackendHost): Diagram
   return {
     async getData(params: DiagramGetDataParams): Promise<DiagramData | null> {
       try {
-        const text = await readSpiceSource(params.uri);
+        const inlineText = (params as { documentText?: string }).documentText;
+        const text =
+          (typeof inlineText === "string" && inlineText.trim().length > 0 ? inlineText : null) ??
+          (await readSpiceSource(params.uri));
         if (!text) return null;
         const { parseSpice, buildSpiceDiagram } = await import("@modelscript/spice");
         const circuit = parseSpice(text);

@@ -2,15 +2,15 @@
 
 import type { AmplOptimizationResults } from "@modelscript/ampl/ui/AmplOptimizationResults";
 import type { DynamicBindingConfig, GdtOverlayPayload } from "@modelscript/cad";
-import {
-  computeCadSafeInsets,
-  type CadComponent,
-  type CommitAssemblyJointPayload,
-  type CommitDimensionPayload,
-  type CommitFaceTagPayload,
-  type GizmoCommitPayload,
+import type {
+  CadComponent,
+  CommitAssemblyJointPayload,
+  CommitDimensionPayload,
+  CommitFaceTagPayload,
+  GizmoCommitPayload,
 } from "@modelscript/cad-viewer";
 import type { AnimationController } from "@modelscript/cad-viewer/animation-controller";
+import { computeCadSafeInsets } from "@modelscript/cad-viewer/viewport-safe-area";
 import type { ComponentPropertyData } from "@modelscript/diagram";
 import { diagramPaletteToGalleryCatalog } from "@modelscript/rotunda/spatial-diagram-state";
 import {
@@ -203,6 +203,7 @@ export interface AnsatzVisualizerPaneProps {
   onSimulate?: (() => void) | undefined;
   onOpenCloudModal?: (() => void) | undefined;
   onFlatten?: (() => void) | undefined;
+  embed?: boolean | undefined;
   hideCenterFloatingToolbar?: boolean | undefined;
   showAnalysisView?: boolean | undefined;
   setShowAnalysisView?: ((v: boolean) => void) | undefined;
@@ -278,6 +279,8 @@ export interface AnsatzVisualizerPaneProps {
   onChangeCadToleranceFraction?: ((nextFraction: number) => void) | undefined;
   /** Optional sync group identifier to synchronize 3D CAD OrbitControls cameras across side-by-side panes. */
   cameraSyncGroup?: string | undefined;
+  floatingEmbedCanvas?: boolean | undefined;
+  floatingRightInset?: number | undefined;
 }
 
 const isSplit = (v: AnsatzView) => v === AnsatzView.SPLIT_COLUMNS || v === AnsatzView.SPLIT_ROWS;
@@ -358,6 +361,7 @@ export const AnsatzVisualizerPane: React.FC<AnsatzVisualizerPaneProps> = ({
   onSimulate,
   onOpenCloudModal,
   onFlatten: _onFlatten,
+  embed = false,
   hideCenterFloatingToolbar = false,
   showAnalysisView: controlledShowAnalysisView,
   setShowAnalysisView: controlledSetShowAnalysisView,
@@ -405,6 +409,8 @@ export const AnsatzVisualizerPane: React.FC<AnsatzVisualizerPaneProps> = ({
   zonotopeViolatingComponents,
   onChangeCadToleranceFraction,
   cameraSyncGroup,
+  floatingEmbedCanvas = false,
+  floatingRightInset = 0,
 }) => {
   const { hasCapability } = useCapabilities();
   const isCosimMqttEnabled = hasCapability("cosimMqtt");
@@ -523,7 +529,7 @@ export const AnsatzVisualizerPane: React.FC<AnsatzVisualizerPaneProps> = ({
   const lastPaletteKeyRef = useRef<string>("");
   useEffect(() => {
     if (!showPalette && !showVrRotunda) return;
-    const paletteUri = documentUri || `inmemory://model.${dialect === "pscad" ? "pscx" : dialect}`;
+    const paletteUri = documentUri || `inmemory://model.${getLanguageInfo(dialect).ext || dialect}`;
     const paletteKey = `${dialect}|${paletteUri}`;
     if (lastPaletteKeyRef.current === paletteKey && lspPaletteCategories.length > 0) return;
     let cancelled = false;
@@ -884,18 +890,21 @@ export const AnsatzVisualizerPane: React.FC<AnsatzVisualizerPaneProps> = ({
         icon: StackIcon,
       });
     }
-    tabs.push({
-      id: "inspector",
-      label:
-        activeLangInfo.id === "owl2"
-          ? "Reasoner & Axioms"
-          : activeLangInfo.id === "sysml2"
-            ? "Requirements"
-            : "Inspector",
-      icon: TableIcon,
-    });
+    if (!embed || tabs.length === 0 || activeLangInfo.id === "owl2" || activeLangInfo.id === "sysml2") {
+      tabs.push({
+        id: "inspector",
+        label:
+          activeLangInfo.id === "owl2"
+            ? "Reasoner & Axioms"
+            : activeLangInfo.id === "sysml2"
+              ? "Requirements"
+              : "Inspector",
+        icon: TableIcon,
+      });
+    }
     return tabs;
   }, [
+    embed,
     activeLangInfo.id,
     activeLangInfo.supportsDiagram,
     activeLangInfo.supportsSimulation,
@@ -1412,10 +1421,11 @@ export const AnsatzVisualizerPane: React.FC<AnsatzVisualizerPaneProps> = ({
     handleDeleteSelected,
   ]);
 
+  const isHistorianFlagEnabled = useEditorFeatureFlag("timescaledb_historian");
   const [backendHistorianSessions, setBackendHistorianSessions] = useState<HistorianSession[]>([]);
 
   useEffect(() => {
-    if (cosimDataSource !== "historian-replay") return;
+    if (!isHistorianFlagEnabled || cosimDataSource !== "historian-replay") return;
     let cancelled = false;
     let authHeaders: Record<string, string> = {};
     try {
@@ -1442,7 +1452,7 @@ export const AnsatzVisualizerPane: React.FC<AnsatzVisualizerPaneProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [cosimDataSource]);
+  }, [cosimDataSource, isHistorianFlagEnabled]);
 
   const recordedSessions = useMemo<HistorianSession[]>(() => {
     if (backendHistorianSessions.length > 0) {
@@ -1493,9 +1503,17 @@ export const AnsatzVisualizerPane: React.FC<AnsatzVisualizerPaneProps> = ({
     return () => ro.disconnect();
   }, [showCadView, view, showVrRotunda]);
 
-  const isFullScreenSplitCanvas = !isNarrow && (hideCenterFloatingToolbar || isModelScriptEditorRoute) && isSplit(view);
+  const isFullScreenSplitCanvas =
+    !embed && !isNarrow && (hideCenterFloatingToolbar || isModelScriptEditorRoute) && isSplit(view);
+  const isFloatingEmbed = Boolean(floatingEmbedCanvas && !isNarrow);
   const isFloatingLayout =
-    !isNarrow && (hideCenterFloatingToolbar || isModelScriptEditorRoute) && (!isSplit(view) || isFullScreenSplitCanvas);
+    (!embed &&
+      !isNarrow &&
+      (hideCenterFloatingToolbar || isModelScriptEditorRoute) &&
+      (!isSplit(view) || isFullScreenSplitCanvas)) ||
+    isFloatingEmbed;
+  const floatingTopInset = isFloatingEmbed ? 12 : 72;
+  const rightInset = isFloatingEmbed ? Math.max(0, floatingRightInset) : 0;
   const floatingLeftOffset = treeVisible ? treeWidth + 24 : 12;
 
   const cadFitInsets = useMemo(
@@ -1511,6 +1529,8 @@ export const AnsatzVisualizerPane: React.FC<AnsatzVisualizerPaneProps> = ({
           view === AnsatzView.SPLIT_COLUMNS ? "columns" : view === AnsatzView.SPLIT_ROWS ? "rows" : "none",
         splitRatio,
         diagnosticsBottomOffset,
+        topOffset: floatingTopInset,
+        extraRightInset: rightInset,
       }),
     [
       isFloatingLayout,
@@ -1522,6 +1542,8 @@ export const AnsatzVisualizerPane: React.FC<AnsatzVisualizerPaneProps> = ({
       view,
       splitRatio,
       diagnosticsBottomOffset,
+      floatingTopInset,
+      rightInset,
     ],
   );
 
@@ -1586,8 +1608,9 @@ export const AnsatzVisualizerPane: React.FC<AnsatzVisualizerPaneProps> = ({
         minHeight: 0,
         position: "relative",
         backgroundColor: "var(--color-canvas-default, #ffffff)",
-        borderRadius: isNarrow || isFloatingLayout ? 0 : 16,
-        border: isNarrow || isFloatingLayout ? "none" : "1px solid var(--borderColor-muted, rgba(15, 23, 42, 0.08))",
+        borderRadius: embed || isNarrow || isFloatingLayout ? 0 : 16,
+        border:
+          embed || isNarrow || isFloatingLayout ? "none" : "1px solid var(--borderColor-muted, rgba(15, 23, 42, 0.08))",
         boxShadow:
           isSplit(view) &&
           !isFullScreenSplitCanvas &&
@@ -1640,6 +1663,12 @@ export const AnsatzVisualizerPane: React.FC<AnsatzVisualizerPaneProps> = ({
           <VisualizerFloatingToolbar
             colorMode={colorMode}
             isNarrow={isNarrow}
+            embed={embed}
+            rightInset={
+              embed && selectedComponent && !showVrRotunda && !showResultsView && !showCadView && !showAnalysisView
+                ? propertiesWidth
+                : 0
+            }
             isModelScriptEditorRoute={isModelScriptEditorRoute}
             nestedModelsCount={nestedModels.length}
             dialect={dialect}
@@ -1695,8 +1724,8 @@ export const AnsatzVisualizerPane: React.FC<AnsatzVisualizerPaneProps> = ({
                 position: "absolute",
                 top: isFloatingLayout
                   ? showPalette
-                    ? 116
-                    : 70
+                    ? floatingTopInset + 44
+                    : floatingTopInset
                   : hideCenterFloatingToolbar
                     ? 10
                     : showPalette
@@ -1767,13 +1796,13 @@ export const AnsatzVisualizerPane: React.FC<AnsatzVisualizerPaneProps> = ({
                   flexWrap: "wrap",
                   gap: 6,
                   padding: "6px 12px",
-                  marginTop: isFloatingLayout ? 70 : 0,
+                  marginTop: isFloatingLayout ? Math.max(12, floatingTopInset - 2) : 0,
                   marginLeft: isFloatingLayout ? floatingLeftOffset : 0,
                   marginRight:
                     isFullScreenSplitCanvas && view === AnsatzView.SPLIT_COLUMNS
-                      ? `calc(${(1 - splitRatio) * 100}% + 12px)`
+                      ? `calc(${(1 - splitRatio) * 100}% + ${12 + rightInset}px)`
                       : isFloatingLayout
-                        ? 12
+                        ? 12 + rightInset
                         : 0,
                   borderRadius: isFloatingLayout ? 8 : 0,
                   border: isFloatingLayout ? "1px solid var(--borderColor-muted, rgba(15, 23, 42, 0.08))" : undefined,
@@ -1929,7 +1958,7 @@ export const AnsatzVisualizerPane: React.FC<AnsatzVisualizerPaneProps> = ({
                   onClick={(e) => e.stopPropagation()}
                   style={{
                     position: "absolute",
-                    top: isFloatingLayout ? 72 : 14,
+                    top: isFloatingLayout ? floatingTopInset : 14,
                     left: "50%",
                     transform: "translateX(-50%)",
                     zIndex: 25,
@@ -2050,17 +2079,18 @@ export const AnsatzVisualizerPane: React.FC<AnsatzVisualizerPaneProps> = ({
                   fitInsets={
                     isFloatingLayout
                       ? {
-                          top: 84,
+                          top: isFloatingEmbed ? 16 : 84,
                           left: floatingLeftOffset + 12,
                           right:
                             (selectedComponent ? propertiesWidth + 28 : 24) +
+                            rightInset +
                             (isFullScreenSplitCanvas && view === AnsatzView.SPLIT_COLUMNS
                               ? Math.round(
                                   (1 - splitRatio) * (typeof window !== "undefined" ? window.innerWidth : 1200),
                                 )
                               : 0),
                           bottom:
-                            Math.max(56, diagnosticsBottomOffset + 12) +
+                            (isFloatingEmbed ? 56 : Math.max(56, diagnosticsBottomOffset + 12)) +
                             (isFullScreenSplitCanvas && view === AnsatzView.SPLIT_ROWS
                               ? Math.round(
                                   (1 - splitRatio) * (typeof window !== "undefined" ? window.innerHeight : 800),
@@ -2188,6 +2218,7 @@ export const AnsatzVisualizerPane: React.FC<AnsatzVisualizerPaneProps> = ({
 
               <DiagramCanvasOverlays
                 supportsDiagram={Boolean(activeLangInfo.supportsDiagram)}
+                embed={embed}
                 hideCenterFloatingToolbar={hideCenterFloatingToolbar}
                 colorMode={colorMode}
                 showPalette={showPalette}
@@ -2201,6 +2232,7 @@ export const AnsatzVisualizerPane: React.FC<AnsatzVisualizerPaneProps> = ({
                 view={view}
                 splitRatio={splitRatio}
                 isFloatingLayout={isFloatingLayout}
+                floatingRightInset={rightInset}
                 diagnosticsBottomOffset={diagnosticsBottomOffset}
                 selectedComponent={selectedComponent}
                 propertiesWidth={propertiesWidth}
@@ -2231,6 +2263,8 @@ export const AnsatzVisualizerPane: React.FC<AnsatzVisualizerPaneProps> = ({
               propertiesWidth={propertiesWidth}
               setPropertiesWidth={setPropertiesWidth}
               isFloatingLayout={isFloatingLayout}
+              floatingTopOffset={floatingTopInset}
+              floatingRightInset={rightInset}
               isFullScreenSplitCanvas={isFullScreenSplitCanvas}
               view={view}
               splitRatio={splitRatio}
@@ -2247,6 +2281,7 @@ export const AnsatzVisualizerPane: React.FC<AnsatzVisualizerPaneProps> = ({
 
         <Suspense fallback={null}>
           <Cad3DVisualizerSection
+            embed={embed}
             dialect={dialect}
             diagramType={diagramType}
             setDiagramType={setDiagramType}

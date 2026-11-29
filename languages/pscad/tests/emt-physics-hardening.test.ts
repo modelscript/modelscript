@@ -447,5 +447,57 @@ describe("Track 2: Steady-state N-conductor ULM & WASM fallback guards", () => {
       { vPeak: 100e3, freqRad: 0, phaseRad: 0, gSrc: 1, isDc: true },
     ]);
     assert.equal(solveEmtWithWasm(ctxDc), null);
+
+    // 7. 100-bus linear circuit without explicit useWasm=true runs in WASM (limit raised from 50 to 256)
+    const nBuses = 100;
+    const busList = Array.from({ length: nBuses }, (_, idx) => ({ id: `B${idx}`, baseKv: 230, vPeak: 230e3 }));
+    const busIdxMap = new Map(busList.map((b, idx) => [b.id, idx]));
+    const busPhaseVoltages = new Map(
+      busList.map((b) => [b.id, { a: new Float64Array(10), b: new Float64Array(10), c: new Float64Array(10) }]),
+    );
+    const ctx100: EmtWasmKernelContext = {
+      ...baseCtx(),
+      options: { timeStepSec: 50e-6, durationSec: 0.0005 },
+      nSteps: 10,
+      nBuses,
+      time: new Float64Array(10),
+      busList,
+      busIdxMap,
+      busSources: new Map([[0, [{ vPeak: 187.8e3, freqRad: 2 * Math.PI * 60, phaseRad: 0, gSrc: 1.0 }]]]),
+      companionBranches: Array.from({ length: nBuses }, (_, idx) => ({
+        id: `R${idx}`,
+        fromIdx: idx,
+        toIdx: idx + 1 < nBuses ? idx + 1 : -1,
+        rOhm: 10,
+        lHenry: 0,
+        cFarad: 0,
+        gEq: 0.1,
+        gMut: 0,
+        alphaHist: 0,
+        alphaMutHist: 0,
+        vCoeffHist: 1,
+        shuntG: 0,
+        alphaBe: 0,
+        iHistA: 0,
+        iHistB: 0,
+        iHistC: 0,
+        ia: new Float64Array(10),
+        ib: new Float64Array(10),
+        ic: new Float64Array(10),
+      })),
+      busPhaseVoltages,
+      branchPhaseCurrents: new Map(
+        Array.from({ length: nBuses }, (_, idx) => [
+          `R${idx}`,
+          { a: new Float64Array(10), b: new Float64Array(10), c: new Float64Array(10) },
+        ]),
+      ),
+      vaStep: new Float64Array(nBuses),
+      vbStep: new Float64Array(nBuses),
+      vcStep: new Float64Array(nBuses),
+    };
+    const res100 = solveEmtWithWasm(ctx100);
+    assert.ok(res100, "Expected 100-bus linear RLC circuit to execute on WASM kernel without explicit useWasm=true");
+    assert.ok(Math.abs(res100.busPhaseVoltages.get("B0")!.a[4]!) > 1e3);
   });
 });

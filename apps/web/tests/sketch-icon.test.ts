@@ -125,38 +125,23 @@ describe("Ansatz Sketch Blueprint Icon & Routing Architecture", () => {
     assert.strictEqual(SketchIcon, AnsatzSketchIcon, "SketchIcon must be an exact alias of AnsatzSketchIcon");
   });
 
-  it("verifies Caddyfile redirects ansatz.modelscript.org to ansatz.social/ansatz", () => {
+  it("verifies Caddyfile serves editor, studio, and registry subdomains without legacy redirect blocks", () => {
     const caddyPath = path.resolve(import.meta.dirname, "../../../config/Caddyfile");
     const caddySrc = fs.readFileSync(caddyPath, "utf-8");
 
     assert.ok(
-      caddySrc.includes("ansatz.modelscript.org {"),
-      "Caddyfile must define ansatz.modelscript.org server block",
+      !caddySrc.includes("ansatz.modelscript.org {"),
+      "Caddyfile must not define legacy ansatz.modelscript.org server block",
     );
     assert.ok(
-      caddySrc.includes("redir @embed https://ansatz.social/embed/editor{?query} permanent"),
-      "Caddyfile must redirect embed paths to https://ansatz.social/embed/editor",
+      !caddySrc.includes("ide.modelscript.org {"),
+      "Caddyfile must not define legacy ide.modelscript.org server block",
     );
+    assert.ok(caddySrc.includes("{$EDITOR_DOMAIN:http://editor.localhost}"), "Caddyfile must serve EDITOR_DOMAIN");
+    assert.ok(caddySrc.includes("{$STUDIO_DOMAIN:http://studio.localhost}"), "Caddyfile must serve STUDIO_DOMAIN");
     assert.ok(
-      caddySrc.includes("redir @root https://ansatz.social/editor{?query} permanent"),
-      "Caddyfile must redirect root path to https://ansatz.social/editor",
-    );
-    assert.ok(
-      caddySrc.includes("redir https://ansatz.social/editor{uri} permanent"),
-      "Caddyfile must redirect arbitrary paths under https://ansatz.social/editor",
-    );
-    assert.ok(caddySrc.includes("ide.modelscript.org {"), "Caddyfile must define ide.modelscript.org server block");
-    assert.ok(
-      caddySrc.includes("redir @root https://ansatz.social/studio{?query} permanent"),
-      "Caddyfile must redirect ide.modelscript.org root to https://ansatz.social/studio",
-    );
-    assert.ok(
-      caddySrc.includes("redir @ide https://ansatz.social/studio{?query} permanent"),
-      "Caddyfile must redirect ide.modelscript.org /ide to https://ansatz.social/studio",
-    );
-    assert.ok(
-      caddySrc.includes("redir https://ansatz.social/studio{uri} permanent"),
-      "Caddyfile must redirect ide.modelscript.org arbitrary paths under https://ansatz.social/studio",
+      caddySrc.includes("{$REGISTRY_DOMAIN:http://registry.localhost}"),
+      "Caddyfile must serve REGISTRY_DOMAIN",
     );
   });
 

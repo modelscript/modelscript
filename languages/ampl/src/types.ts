@@ -162,6 +162,7 @@ export type AmplObjectiveDirection = "minimize" | "maximize";
 
 export interface AmplObjectiveDecl {
   name: string;
+  nameRange?: SourceRange | undefined;
   direction: AmplObjectiveDirection;
   indexing?: AmplIndexing | undefined;
   expr: AmplExpr;
@@ -179,6 +180,7 @@ export interface AmplConstraintComplement {
 
 export interface AmplConstraintDecl {
   name: string;
+  nameRange?: SourceRange | undefined;
   indexing?: AmplIndexing | undefined;
   lhs: AmplExpr;
   operator: AmplConstraintRelOp;

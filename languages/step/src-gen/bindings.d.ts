@@ -1437,37 +1437,50 @@ export declare const semanticLegend: { tokenTypes: string[]; tokenModifiers: str
 
 export declare enum SyntaxKind {
   ERROR = 0,
-  StepFile = 21,
-  HeaderSection = 22,
-  HeaderEntity = 23,
-  DataSection = 24,
-  EntityInstance = 25,
-  Record = 26,
-  _Record = 26,
-  SimpleRecord = 27,
-  ComplexRecord = 28,
-  ParameterList = 29,
-  Parameter = 30,
-  _Parameter = 30,
-  EntityReference = 31,
-  TypedParameter = 32,
-  ListValue = 33,
-  START = 34,
-  _START = 34,
-  Trailer = 36,
-  OMITTEDPARAMETER = 46,
-  OMITTED_PARAMETER = 46,
-  DERIVEDPARAMETER = 47,
-  DERIVED_PARAMETER = 47,
-  ENTITYINSTANCENAME = 48,
-  ENTITY_INSTANCE_NAME = 48,
-  KEYWORD = 49,
-  INTEGER = 50,
-  REAL = 51,
-  STRING = 52,
-  ENUMERATION = 53,
-  BLOCKCOMMENT = 54,
-  BLOCK_COMMENT = 54,
+  StepFile = 31,
+  HeaderSection = 32,
+  HeaderEntity = 33,
+  AnchorSection = 34,
+  AnchorItem = 35,
+  AnchorTag = 36,
+  ReferenceSection = 37,
+  ReferenceItem = 38,
+  SignatureSection = 39,
+  DataSection = 40,
+  EntityInstance = 41,
+  Record = 42,
+  _Record = 42,
+  SimpleRecord = 43,
+  ComplexRecord = 44,
+  ParameterList = 45,
+  Parameter = 46,
+  _Parameter = 46,
+  EntityReference = 47,
+  TypedParameter = 48,
+  ListValue = 49,
+  START = 50,
+  _START = 50,
+  Trailer = 53,
+  OMITTEDPARAMETER = 74,
+  OMITTED_PARAMETER = 74,
+  DERIVEDPARAMETER = 75,
+  DERIVED_PARAMETER = 75,
+  ENTITYINSTANCENAME = 76,
+  ENTITY_INSTANCE_NAME = 76,
+  VALUEINSTANCENAME = 77,
+  VALUE_INSTANCE_NAME = 77,
+  URIREFERENCE = 78,
+  URI_REFERENCE = 78,
+  KEYWORD = 79,
+  INTEGER = 80,
+  REAL = 81,
+  STRING = 82,
+  BINARY = 83,
+  SIGNATUREBASE64 = 84,
+  SIGNATURE_BASE64 = 84,
+  ENUMERATION = 85,
+  BLOCKCOMMENT = 86,
+  BLOCK_COMMENT = 86,
   EOF = 1023,
 }
 
@@ -1478,16 +1491,26 @@ export declare enum FieldId {
   keyword = 2,
   Parameters = 3,
   parameters = 3,
-  ScopeName = 4,
-  scopeName = 4,
-  Entity = 5,
-  entity = 5,
-  Id = 6,
-  id = 6,
-  Record = 7,
-  record = 7,
-  Target = 8,
-  target = 8,
+  Anchor = 4,
+  anchor = 4,
+  AnchorName = 5,
+  anchorName = 5,
+  Item = 6,
+  item = 6,
+  Reference = 7,
+  reference = 7,
+  Id = 8,
+  id = 8,
+  Resource = 9,
+  resource = 9,
+  ScopeName = 10,
+  scopeName = 10,
+  Entity = 11,
+  entity = 11,
+  Record = 12,
+  record = 12,
+  Target = 13,
+  target = 13,
 }
 
 /** Strips quotes from parser token strings (e.g. '"der"' -> 'der', '":' -> ':') */
@@ -1507,6 +1530,30 @@ export interface HeaderEntityNode extends SyntaxNode {
   readonly typeId: SyntaxKind.HeaderEntity;
 }
 export declare function isHeaderEntity(node: SyntaxNode | null | undefined): node is HeaderEntityNode;
+export interface AnchorSectionNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.AnchorSection;
+}
+export declare function isAnchorSection(node: SyntaxNode | null | undefined): node is AnchorSectionNode;
+export interface AnchorItemNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.AnchorItem;
+}
+export declare function isAnchorItem(node: SyntaxNode | null | undefined): node is AnchorItemNode;
+export interface AnchorTagNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.AnchorTag;
+}
+export declare function isAnchorTag(node: SyntaxNode | null | undefined): node is AnchorTagNode;
+export interface ReferenceSectionNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.ReferenceSection;
+}
+export declare function isReferenceSection(node: SyntaxNode | null | undefined): node is ReferenceSectionNode;
+export interface ReferenceItemNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.ReferenceItem;
+}
+export declare function isReferenceItem(node: SyntaxNode | null | undefined): node is ReferenceItemNode;
+export interface SignatureSectionNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.SignatureSection;
+}
+export declare function isSignatureSection(node: SyntaxNode | null | undefined): node is SignatureSectionNode;
 export interface DataSectionNode extends SyntaxNode {
   readonly typeId: SyntaxKind.DataSection;
 }
@@ -1555,6 +1602,14 @@ export interface ENTITYINSTANCENAMENode extends SyntaxNode {
   readonly typeId: SyntaxKind.ENTITYINSTANCENAME;
 }
 export declare function isENTITYINSTANCENAME(node: SyntaxNode | null | undefined): node is ENTITYINSTANCENAMENode;
+export interface VALUEINSTANCENAMENode extends SyntaxNode {
+  readonly typeId: SyntaxKind.VALUEINSTANCENAME;
+}
+export declare function isVALUEINSTANCENAME(node: SyntaxNode | null | undefined): node is VALUEINSTANCENAMENode;
+export interface URIREFERENCENode extends SyntaxNode {
+  readonly typeId: SyntaxKind.URIREFERENCE;
+}
+export declare function isURIREFERENCE(node: SyntaxNode | null | undefined): node is URIREFERENCENode;
 export interface KEYWORDNode extends SyntaxNode {
   readonly typeId: SyntaxKind.KEYWORD;
 }
@@ -1571,6 +1626,14 @@ export interface STRINGNode extends SyntaxNode {
   readonly typeId: SyntaxKind.STRING;
 }
 export declare function isSTRING(node: SyntaxNode | null | undefined): node is STRINGNode;
+export interface BINARYNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.BINARY;
+}
+export declare function isBINARY(node: SyntaxNode | null | undefined): node is BINARYNode;
+export interface SIGNATUREBASE64Node extends SyntaxNode {
+  readonly typeId: SyntaxKind.SIGNATUREBASE64;
+}
+export declare function isSIGNATUREBASE64(node: SyntaxNode | null | undefined): node is SIGNATUREBASE64Node;
 export interface ENUMERATIONNode extends SyntaxNode {
   readonly typeId: SyntaxKind.ENUMERATION;
 }
@@ -1602,6 +1665,48 @@ export declare namespace Cst {
     keywordList(node: SyntaxNode | null | undefined): SyntaxNode[];
     parameters(node: SyntaxNode | null | undefined): SyntaxNode | null;
     parametersList(node: SyntaxNode | null | undefined): SyntaxNode[];
+  };
+  export const AnchorSection: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is AnchorSectionNode;
+    anchor(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    anchorList(node: SyntaxNode | null | undefined): SyntaxNode[];
+  };
+  export const AnchorItem: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is AnchorItemNode;
+    anchorName(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    anchorNameList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    item(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    itemList(node: SyntaxNode | null | undefined): SyntaxNode[];
+  };
+  export const AnchorTag: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is AnchorTagNode;
+  };
+  export const ReferenceSection: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is ReferenceSectionNode;
+    reference(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    referenceList(node: SyntaxNode | null | undefined): SyntaxNode[];
+  };
+  export const ReferenceItem: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is ReferenceItemNode;
+    id(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    idList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    resource(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    resourceList(node: SyntaxNode | null | undefined): SyntaxNode[];
+  };
+  export const SignatureSection: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is SignatureSectionNode;
   };
   export const DataSection: {
     readonly typeId: number;
@@ -1681,6 +1786,16 @@ export declare namespace Cst {
     readonly type: string;
     is(node: SyntaxNode | null | undefined): node is ENTITYINSTANCENAMENode;
   };
+  export const VALUEINSTANCENAME: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is VALUEINSTANCENAMENode;
+  };
+  export const URIREFERENCE: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is URIREFERENCENode;
+  };
   export const KEYWORD: {
     readonly typeId: number;
     readonly type: string;
@@ -1700,6 +1815,16 @@ export declare namespace Cst {
     readonly typeId: number;
     readonly type: string;
     is(node: SyntaxNode | null | undefined): node is STRINGNode;
+  };
+  export const BINARY: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is BINARYNode;
+  };
+  export const SIGNATUREBASE64: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is SIGNATUREBASE64Node;
   };
   export const ENUMERATION: {
     readonly typeId: number;

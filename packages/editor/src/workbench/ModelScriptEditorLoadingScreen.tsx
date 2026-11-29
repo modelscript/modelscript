@@ -11,7 +11,7 @@ export interface ModelScriptEditorLoadingScreenProps {
 }
 
 /**
- * Ansatz loading screen displayed while the Ansatz route bundle or modeling engine
+ * ModelScript Editor loading screen displayed while the editor route bundle or modeling engine
  * is initializing. Defaults to full-viewport, or contained within an embedded frame.
  */
 export const ModelScriptEditorLoadingScreen: React.FC<ModelScriptEditorLoadingScreenProps> = ({
@@ -44,14 +44,24 @@ export const ModelScriptEditorLoadingScreen: React.FC<ModelScriptEditorLoadingSc
       gap: 16,
     }}
   >
-    <div style={{ display: "flex", alignItems: "center", justifyContent: "center", marginBottom: 4 }}>
+    <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 10, marginBottom: 4 }}>
       <img
-        src="/ansatz-logo.svg"
-        alt="Ansatz"
+        src={colorMode === "dark" ? "/ms-logo-light.png" : "/ms-logo.png"}
+        alt="ModelScript"
         height={36}
-        style={{ height: "36px", width: "auto", display: "block" }}
+        style={{ height: "36px", width: "auto", display: "block", borderRadius: "6px" }}
         data-testid="ansatz-brand-icon"
       />
+      <span
+        style={{
+          fontSize: 20,
+          fontWeight: 700,
+          letterSpacing: "-0.02em",
+          color: colorMode === "dark" ? "var(--fgColor-default, #f8fafc)" : "var(--fgColor-default, #0f172a)",
+        }}
+      >
+        ModelScript
+      </span>
     </div>
     <div
       style={{

@@ -800,6 +800,63 @@ function lowerFloatingBaseUrdfToDae(
   return dae;
 }
 
+type Mat3Numeric = [number, number, number, number, number, number, number, number, number];
+
+function mat3MulNumeric(A: Mat3Numeric, B: Mat3Numeric): Mat3Numeric {
+  return [
+    A[0] * B[0] + A[1] * B[3] + A[2] * B[6],
+    A[0] * B[1] + A[1] * B[4] + A[2] * B[7],
+    A[0] * B[2] + A[1] * B[5] + A[2] * B[8],
+    A[3] * B[0] + A[4] * B[3] + A[5] * B[6],
+    A[3] * B[1] + A[4] * B[4] + A[5] * B[7],
+    A[3] * B[2] + A[4] * B[5] + A[5] * B[8],
+    A[6] * B[0] + A[7] * B[3] + A[8] * B[6],
+    A[6] * B[1] + A[7] * B[4] + A[8] * B[7],
+    A[6] * B[2] + A[7] * B[5] + A[8] * B[8],
+  ];
+}
+
+function mat3TransposeNumeric(M: Mat3Numeric): Mat3Numeric {
+  return [M[0], M[3], M[6], M[1], M[4], M[7], M[2], M[5], M[8]];
+}
+
+function mat3VecMulNumeric(M: Mat3Numeric, v: [number, number, number]): [number, number, number] {
+  return [
+    M[0] * v[0] + M[1] * v[1] + M[2] * v[2],
+    M[3] * v[0] + M[4] * v[1] + M[5] * v[2],
+    M[6] * v[0] + M[7] * v[1] + M[8] * v[2],
+  ];
+}
+
+function parallelAxisShiftNumeric(
+  I: Mat3Numeric,
+  mass: number,
+  r: [number, number, number],
+  sign: 1 | -1 = 1,
+): Mat3Numeric {
+  const [rx, ry, rz] = r;
+  const s = sign * mass;
+  const rx2 = rx * rx;
+  const ry2 = ry * ry;
+  const rz2 = rz * rz;
+  return [
+    I[0] + s * (ry2 + rz2),
+    I[1] - s * rx * ry,
+    I[2] - s * rx * rz,
+    I[3] - s * rx * ry,
+    I[4] + s * (rx2 + rz2),
+    I[5] - s * ry * rz,
+    I[6] - s * rx * rz,
+    I[7] - s * ry * rz,
+    I[8] + s * (rx2 + ry2),
+  ];
+}
+
+function mat3QuadraticFormNumeric(u: [number, number, number], I: Mat3Numeric): number {
+  const Iu = mat3VecMulNumeric(I, u);
+  return u[0] * Iu[0] + u[1] * Iu[1] + u[2] * Iu[2];
+}
+
 export function lowerUrdfToDae(robot: UrdfRobot, builder?: DAEBuilder, options?: UrdfDaeOptions): DAEBuilder {
   const dae = builder ?? new DAEBuilder(undefined, robot.name);
   const gravityG = options?.gravity ?? 9.80665;
@@ -811,150 +868,287 @@ export function lowerUrdfToDae(robot: UrdfRobot, builder?: DAEBuilder, options?:
   }
 
   // Fixed-base articulated chain lowering
+  const p = options?.prefix ?? "";
   for (const joint of robot.joints.values()) {
     if (joint.type === "fixed") continue;
-    const jName = joint.name;
+    const jName = `${p}${joint.name}`;
 
-    dae.addVariable(`${jName}.q`, VarType.Real, Variability.Continuous, Causality.Local, 0.0);
+    const qId = dae.addVariable(`${jName}.q`, VarType.Real, Variability.Continuous, Causality.Local, 0.0);
+    if (joint.limits?.lower !== undefined && Number.isFinite(joint.limits.lower)) {
+      dae.setVarAttr(qId, "min", dae.addRealLiteral(joint.limits.lower));
+    }
+    if (joint.limits?.upper !== undefined && Number.isFinite(joint.limits.upper)) {
+      dae.setVarAttr(qId, "max", dae.addRealLiteral(joint.limits.upper));
+    }
     dae.addVariable(`${jName}.qd`, VarType.Real, Variability.Continuous, Causality.Local, 0.0);
     dae.addVariable(`${jName}.tau`, VarType.Real, Variability.Continuous, Causality.Input, 0.0);
     dae.addEquation(EqKind.Simple, dae.addDerExpr(dae.addNameExpr(`${jName}.q`)), dae.addNameExpr(`${jName}.qd`));
   }
 
   for (const link of robot.links.values()) {
-    const lName = link.name;
+    const lName = `${p}${link.name}`;
     dae.addVariable(`${lName}.x`, VarType.Real, Variability.Continuous, Causality.Local, 0.0);
     dae.addVariable(`${lName}.y`, VarType.Real, Variability.Continuous, Causality.Local, 0.0);
     dae.addVariable(`${lName}.z`, VarType.Real, Variability.Continuous, Causality.Local, 0.0);
   }
 
+  // 1. Forward kinematics: compose true parent rotations (originRpy + ancestor joint Rodrigues rotations)
+  interface FixedLinkFrameExpr {
+    posWorld: Vec3Expr;
+    rotWorld: Mat3Expr | null;
+    ancestors: {
+      jointName: string;
+      jointType: string;
+      axisWorld: Vec3Expr;
+      originWorld: Vec3Expr;
+    }[];
+  }
+
+  const linkFrames = new Map<string, FixedLinkFrameExpr>();
+  for (const node of tree) {
+    const lName = `${p}${node.name}`;
+    const parentFrame = node.parentName ? linkFrames.get(node.parentName) : undefined;
+    const originVec: Vec3Expr = [
+      dae.addRealLiteral(node.originPos.x),
+      dae.addRealLiteral(node.originPos.y),
+      dae.addRealLiteral(node.originPos.z),
+    ];
+
+    const jointOriginWorld = parentFrame
+      ? vec3AddExpr(
+          dae,
+          parentFrame.posWorld,
+          parentFrame.rotWorld ? mat3VecMulExpr(dae, parentFrame.rotWorld, originVec) : originVec,
+        )
+      : originVec;
+
+    const hasRpy =
+      Math.abs(node.originRpy.x) > 1e-12 || Math.abs(node.originRpy.y) > 1e-12 || Math.abs(node.originRpy.z) > 1e-12;
+    const Rorigin = hasRpy ? mat3Literal(dae, mat3FromRpyNumeric(node.originRpy)) : null;
+    const Rpre =
+      parentFrame?.rotWorld && Rorigin
+        ? mat3MulExpr(dae, parentFrame.rotWorld, Rorigin)
+        : (parentFrame?.rotWorld ?? Rorigin);
+
+    const axLen = Math.hypot(node.axis.x, node.axis.y, node.axis.z) || 1.0;
+    const uAxis: Vector3D = { x: node.axis.x / axLen, y: node.axis.y / axLen, z: node.axis.z / axLen };
+    const axisLocalExpr: Vec3Expr = [
+      dae.addRealLiteral(uAxis.x),
+      dae.addRealLiteral(uAxis.y),
+      dae.addRealLiteral(uAxis.z),
+    ];
+
+    const ancestors = parentFrame ? [...parentFrame.ancestors] : [];
+    let posWorld: Vec3Expr = jointOriginWorld;
+    let rotWorld: Mat3Expr | null = Rpre;
+
+    if (node.jointName && node.jointType === "prismatic") {
+      const qExpr = dae.addNameExpr(`${p}${node.jointName}.q`);
+      const dispLocal: Vec3Expr = [
+        dae.addBinaryExpr(BinOp.Mul, axisLocalExpr[0], qExpr),
+        dae.addBinaryExpr(BinOp.Mul, axisLocalExpr[1], qExpr),
+        dae.addBinaryExpr(BinOp.Mul, axisLocalExpr[2], qExpr),
+      ];
+      const dispWorld = Rpre ? mat3VecMulExpr(dae, Rpre, dispLocal) : dispLocal;
+      posWorld = vec3AddExpr(dae, jointOriginWorld, dispWorld);
+      const axisWorld = Rpre ? mat3VecMulExpr(dae, Rpre, axisLocalExpr) : axisLocalExpr;
+      ancestors.push({
+        jointName: node.jointName,
+        jointType: node.jointType,
+        axisWorld,
+        originWorld: jointOriginWorld,
+      });
+    } else if (node.jointName && (node.jointType === "revolute" || node.jointType === "continuous")) {
+      const qExpr = dae.addNameExpr(`${p}${node.jointName}.q`);
+      const Rjoint = rodriguesExpr(dae, uAxis, qExpr);
+      rotWorld = Rpre ? mat3MulExpr(dae, Rpre, Rjoint) : Rjoint;
+      const axisWorld = Rpre ? mat3VecMulExpr(dae, Rpre, axisLocalExpr) : axisLocalExpr;
+      ancestors.push({
+        jointName: node.jointName,
+        jointType: node.jointType,
+        axisWorld,
+        originWorld: jointOriginWorld,
+      });
+    }
+
+    dae.addEquation(EqKind.Simple, dae.addNameExpr(`${lName}.x`), posWorld[0]);
+    dae.addEquation(EqKind.Simple, dae.addNameExpr(`${lName}.y`), posWorld[1]);
+    dae.addEquation(EqKind.Simple, dae.addNameExpr(`${lName}.z`), posWorld[2]);
+
+    const matPosWorld: Vec3Expr = [
+      dae.addNameExpr(`${lName}.x`),
+      dae.addNameExpr(`${lName}.y`),
+      dae.addNameExpr(`${lName}.z`),
+    ];
+    linkFrames.set(node.name, { posWorld: matPosWorld, rotWorld, ancestors });
+  }
+
+  // 2. Bottom-up composite rigid-body (CRB) subtree inertia via 3D parallel-axis theorem
+  const linkChildrenMap = new Map<string, LinkKinematicsNode[]>();
+  for (const node of tree) {
+    if (node.parentName) {
+      const arr = linkChildrenMap.get(node.parentName) ?? [];
+      arr.push(node);
+      linkChildrenMap.set(node.parentName, arr);
+    }
+  }
+
   const subtreeMass = new Map<string, number>();
-  const subtreeInertia = new Map<string, number>();
-  const subtreeMoment = new Map<string, number>();
+  const subtreeCom = new Map<string, [number, number, number]>();
+  const subtreeIcom = new Map<string, Mat3Numeric>();
+  const subtreeIorigin = new Map<string, Mat3Numeric>();
 
   for (let idx = tree.length - 1; idx >= 0; idx--) {
     const node = tree[idx]!;
-    let mSub = node.mass;
-    const comMag = Math.sqrt(node.comOffset.x ** 2 + node.comOffset.y ** 2 + node.comOffset.z ** 2);
-    const originMag = Math.sqrt(node.originPos.x ** 2 + node.originPos.y ** 2 + node.originPos.z ** 2);
-    const localLever = Math.max(0.05, comMag > 1e-6 ? comMag : originMag * 0.5 || 0.1);
-    const axisAbs = [Math.abs(node.axis.x), Math.abs(node.axis.y), Math.abs(node.axis.z)];
-    const rotInertiaAxis =
-      axisAbs[0]! * node.inertia[0] + axisAbs[1]! * node.inertia[1] + axisAbs[2]! * node.inertia[2] || node.inertia[2];
-    let iSub = rotInertiaAxis + node.mass * localLever * localLever;
-    let momSub = node.mass * localLever;
+    const [ixx, iyy, izz] = node.inertia;
+    const [ixy, ixz, iyz] = node.inertiaProducts ?? [0, 0, 0];
+    const INodeCom: Mat3Numeric = [ixx, ixy, ixz, ixy, iyy, iyz, ixz, iyz, izz];
+    const nodeCom: [number, number, number] = [node.comOffset.x, node.comOffset.y, node.comOffset.z];
 
-    for (const child of tree) {
-      if (child.parentName === node.name) {
-        const cMass = subtreeMass.get(child.name) ?? child.mass;
-        const cDist = Math.sqrt(child.originPos.x ** 2 + child.originPos.y ** 2 + child.originPos.z ** 2);
-        mSub += cMass;
-        iSub += (subtreeInertia.get(child.name) ?? 0) + cMass * cDist * cDist;
-        momSub += (subtreeMoment.get(child.name) ?? 0) + cMass * cDist;
-      }
+    let mSub = node.mass;
+    let momX = node.mass * nodeCom[0];
+    let momY = node.mass * nodeCom[1];
+    let momZ = node.mass * nodeCom[2];
+    let Iorigin = parallelAxisShiftNumeric(INodeCom, node.mass, nodeCom, 1);
+
+    for (const child of linkChildrenMap.get(node.name) ?? []) {
+      const cMass = subtreeMass.get(child.name) ?? child.mass;
+      const cCom = subtreeCom.get(child.name) ?? [child.comOffset.x, child.comOffset.y, child.comOffset.z];
+      const [cixx, ciyy, cizz] = child.inertia;
+      const [cixy, cixz, ciyz] = child.inertiaProducts ?? [0, 0, 0];
+      const cIcom = subtreeIcom.get(child.name) ?? [cixx, cixy, cixz, cixy, ciyy, ciyz, cixz, ciyz, cizz];
+
+      const Rc = mat3FromRpyNumeric(child.originRpy) as Mat3Numeric;
+      const cComRot = mat3VecMulNumeric(Rc, cCom);
+      const cComInParent: [number, number, number] = [
+        child.originPos.x + cComRot[0],
+        child.originPos.y + cComRot[1],
+        child.originPos.z + cComRot[2],
+      ];
+      const cIrot = mat3MulNumeric(mat3MulNumeric(Rc, cIcom), mat3TransposeNumeric(Rc));
+      const cIshifted = parallelAxisShiftNumeric(cIrot, cMass, cComInParent, 1);
+
+      Iorigin = Iorigin.map((val, k) => val + cIshifted[k]!) as Mat3Numeric;
+      mSub += cMass;
+      momX += cMass * cComInParent[0];
+      momY += cMass * cComInParent[1];
+      momZ += cMass * cComInParent[2];
     }
 
+    const comSub: [number, number, number] = mSub > 1e-12 ? [momX / mSub, momY / mSub, momZ / mSub] : [0, 0, 0];
+    const IcomSub = parallelAxisShiftNumeric(Iorigin, mSub, comSub, -1);
+
     subtreeMass.set(node.name, mSub);
-    subtreeInertia.set(node.name, iSub);
-    subtreeMoment.set(node.name, momSub);
+    subtreeCom.set(node.name, comSub);
+    subtreeIcom.set(node.name, IcomSub);
+    subtreeIorigin.set(node.name, Iorigin);
   }
 
+  // 3. Coupled generalized gravity projection onto ancestor joints: G_j(q)
+  const jointGravityLhsTerms = new Map<string, number[]>();
+  if (!options?.linearizeGravity) {
+    for (const node of tree) {
+      if (node.name === "world") continue;
+      const frame = linkFrames.get(node.name);
+      if (!frame || frame.ancestors.length === 0) continue;
+
+      const hasComOffset =
+        Math.abs(node.comOffset.x) > 1e-12 || Math.abs(node.comOffset.y) > 1e-12 || Math.abs(node.comOffset.z) > 1e-12;
+      let comWorld = frame.posWorld;
+      if (hasComOffset) {
+        const comLocal: Vec3Expr = [
+          dae.addRealLiteral(node.comOffset.x),
+          dae.addRealLiteral(node.comOffset.y),
+          dae.addRealLiteral(node.comOffset.z),
+        ];
+        comWorld = vec3AddExpr(
+          dae,
+          frame.posWorld,
+          frame.rotWorld ? mat3VecMulExpr(dae, frame.rotWorld, comLocal) : comLocal,
+        );
+      }
+
+      const mgExpr = dae.addRealLiteral(node.mass * gravityG);
+      for (const anc of frame.ancestors) {
+        let gLhs: number;
+        if (anc.jointType === "prismatic") {
+          gLhs = dae.addBinaryExpr(BinOp.Mul, mgExpr, anc.axisWorld[2]);
+        } else {
+          const lever = vec3SubExpr(dae, comWorld, anc.originWorld);
+          // dot(axisWorld, lever x [0, 0, m*g]) = m*g * (axis_x * lever_y - axis_y * lever_x)
+          const torqueZ = dae.addBinaryExpr(
+            BinOp.Sub,
+            dae.addBinaryExpr(BinOp.Mul, anc.axisWorld[0], lever[1]),
+            dae.addBinaryExpr(BinOp.Mul, anc.axisWorld[1], lever[0]),
+          );
+          gLhs = dae.addBinaryExpr(BinOp.Mul, mgExpr, torqueZ);
+        }
+        const list = jointGravityLhsTerms.get(anc.jointName) ?? [];
+        list.push(gLhs);
+        jointGravityLhsTerms.set(anc.jointName, list);
+      }
+    }
+  }
+
+  // 4. Joint dynamics equations: I_eff * der(qd) + D*qd + F_coulomb*tanh(qd/v_slip) + G(q) = tau
+  const coulombSlipVel = 0.01;
   for (const node of tree) {
     if (!node.jointName || node.jointType === "fixed") continue;
 
-    const jName = node.jointName;
-    const joint = robot.joints.get(jName);
+    const rawJointName = node.jointName;
+    const jName = `${p}${rawJointName}`;
+    const joint = robot.joints.get(rawJointName);
     const dampingVal = joint?.dynamics?.damping ?? 0.1;
     const frictionVal = joint?.dynamics?.friction ?? 0.0;
 
     const mEff = subtreeMass.get(node.name) ?? node.mass;
-    const iEff = subtreeInertia.get(node.name) ?? node.inertia[2];
-    const inertiaVal = node.jointType === "prismatic" ? Math.max(0.1, mEff) : Math.max(0.01, iEff);
-    const effMoment = subtreeMoment.get(node.name) ?? mEff * 0.1;
-    const gCoeff = effMoment * gravityG;
+    const axLen = Math.hypot(node.axis.x, node.axis.y, node.axis.z) || 1.0;
+    const uAxis: [number, number, number] = [node.axis.x / axLen, node.axis.y / axLen, node.axis.z / axLen];
+    const Iorigin = subtreeIorigin.get(node.name);
+    const iProj = Iorigin ? mat3QuadraticFormNumeric(uAxis, Iorigin) : node.inertia[2];
+    const inertiaVal = node.jointType === "prismatic" ? Math.max(0.1, mEff) : Math.max(0.01, iProj);
 
     const massExpr = dae.addRealLiteral(inertiaVal);
     const qdExpr = dae.addNameExpr(`${jName}.qd`);
     const derQdExpr = dae.addDerExpr(qdExpr);
     const mTerm = dae.addBinaryExpr(BinOp.Mul, massExpr, derQdExpr);
-    const dampTerm = dae.addBinaryExpr(BinOp.Mul, dae.addRealLiteral(dampingVal + frictionVal), qdExpr);
+
+    let dissipativeTerm: number;
+    if (frictionVal > 0) {
+      const coulombTerm = dae.addBinaryExpr(
+        BinOp.Mul,
+        dae.addRealLiteral(frictionVal),
+        dae.addCallExpr("tanh", [dae.addBinaryExpr(BinOp.Div, qdExpr, dae.addRealLiteral(coulombSlipVel))]),
+      );
+      dissipativeTerm =
+        dampingVal !== 0
+          ? dae.addBinaryExpr(
+              BinOp.Add,
+              dae.addBinaryExpr(BinOp.Mul, dae.addRealLiteral(dampingVal), qdExpr),
+              coulombTerm,
+            )
+          : coulombTerm;
+    } else {
+      dissipativeTerm = dae.addBinaryExpr(BinOp.Mul, dae.addRealLiteral(dampingVal), qdExpr);
+    }
 
     const qExpr = dae.addNameExpr(`${jName}.q`);
     let gravTerm: number;
     if (options?.linearizeGravity) {
+      const comSub = subtreeCom.get(node.name) ?? [0, 0, 0];
+      const cx = uAxis[1] * comSub[2] - uAxis[2] * comSub[1];
+      const cy = uAxis[2] * comSub[0] - uAxis[0] * comSub[2];
+      const cz = uAxis[0] * comSub[1] - uAxis[1] * comSub[0];
+      const effMoment = mEff * Math.hypot(cx, cy, cz);
+      const gCoeff = effMoment * gravityG;
       gravTerm = dae.addBinaryExpr(BinOp.Mul, dae.addRealLiteral(gCoeff), qExpr);
-    } else if (node.jointType === "prismatic") {
-      gravTerm = dae.addRealLiteral(mEff * gravityG * node.axis.z);
     } else {
-      const sinQ = dae.addCallExpr("sin", [qExpr]);
-      gravTerm = dae.addBinaryExpr(BinOp.Mul, dae.addRealLiteral(gCoeff), sinQ);
+      gravTerm = addSumExpr(dae, jointGravityLhsTerms.get(rawJointName) ?? []);
     }
 
-    const lhs = dae.addBinaryExpr(BinOp.Add, dae.addBinaryExpr(BinOp.Add, mTerm, dampTerm), gravTerm);
+    const lhs = dae.addBinaryExpr(BinOp.Add, dae.addBinaryExpr(BinOp.Add, mTerm, dissipativeTerm), gravTerm);
     const rhs = dae.addNameExpr(`${jName}.tau`);
     dae.addEquation(EqKind.Simple, lhs, rhs);
-  }
-
-  for (const node of tree) {
-    const lName = node.name;
-    const parentName = node.parentName;
-
-    const parentXExpr = parentName ? dae.addNameExpr(`${parentName}.x`) : dae.addRealLiteral(0.0);
-    const parentYExpr = parentName ? dae.addNameExpr(`${parentName}.y`) : dae.addRealLiteral(0.0);
-    const parentZExpr = parentName ? dae.addNameExpr(`${parentName}.z`) : dae.addRealLiteral(0.0);
-
-    let linkX = dae.addBinaryExpr(BinOp.Add, parentXExpr, dae.addRealLiteral(node.originPos.x));
-    let linkY = dae.addBinaryExpr(BinOp.Add, parentYExpr, dae.addRealLiteral(node.originPos.y));
-    let linkZ = dae.addBinaryExpr(BinOp.Add, parentZExpr, dae.addRealLiteral(node.originPos.z));
-
-    if (node.jointName && node.jointType === "prismatic") {
-      const qExpr = dae.addNameExpr(`${node.jointName}.q`);
-      if (Math.abs(node.axis.x) > 1e-6) {
-        linkX = dae.addBinaryExpr(
-          BinOp.Add,
-          linkX,
-          dae.addBinaryExpr(BinOp.Mul, dae.addRealLiteral(node.axis.x), qExpr),
-        );
-      }
-      if (Math.abs(node.axis.y) > 1e-6) {
-        linkY = dae.addBinaryExpr(
-          BinOp.Add,
-          linkY,
-          dae.addBinaryExpr(BinOp.Mul, dae.addRealLiteral(node.axis.y), qExpr),
-        );
-      }
-      if (Math.abs(node.axis.z) > 1e-6) {
-        linkZ = dae.addBinaryExpr(
-          BinOp.Add,
-          linkZ,
-          dae.addBinaryExpr(BinOp.Mul, dae.addRealLiteral(node.axis.z), qExpr),
-        );
-      }
-    } else if (node.jointName && (node.jointType === "revolute" || node.jointType === "continuous")) {
-      const qExpr = dae.addNameExpr(`${node.jointName}.q`);
-      const cosQ = dae.addCallExpr("cos", [qExpr]);
-      const sinQ = dae.addCallExpr("sin", [qExpr]);
-      const rArm = Math.max(
-        0.05,
-        Math.sqrt(node.comOffset.x ** 2 + node.comOffset.y ** 2 + node.comOffset.z ** 2) ||
-          Math.sqrt(node.originPos.x ** 2 + node.originPos.y ** 2 + node.originPos.z ** 2) ||
-          0.1,
-      );
-      if (Math.abs(node.axis.z) >= Math.abs(node.axis.y) && Math.abs(node.axis.z) >= Math.abs(node.axis.x)) {
-        linkX = dae.addBinaryExpr(BinOp.Add, linkX, dae.addBinaryExpr(BinOp.Mul, dae.addRealLiteral(rArm), cosQ));
-        linkY = dae.addBinaryExpr(BinOp.Add, linkY, dae.addBinaryExpr(BinOp.Mul, dae.addRealLiteral(rArm), sinQ));
-      } else if (Math.abs(node.axis.y) >= Math.abs(node.axis.x)) {
-        linkX = dae.addBinaryExpr(BinOp.Add, linkX, dae.addBinaryExpr(BinOp.Mul, dae.addRealLiteral(rArm), sinQ));
-        linkZ = dae.addBinaryExpr(BinOp.Add, linkZ, dae.addBinaryExpr(BinOp.Mul, dae.addRealLiteral(-rArm), cosQ));
-      } else {
-        linkY = dae.addBinaryExpr(BinOp.Add, linkY, dae.addBinaryExpr(BinOp.Mul, dae.addRealLiteral(rArm), sinQ));
-        linkZ = dae.addBinaryExpr(BinOp.Add, linkZ, dae.addBinaryExpr(BinOp.Mul, dae.addRealLiteral(-rArm), cosQ));
-      }
-    }
-
-    dae.addEquation(EqKind.Simple, dae.addNameExpr(`${lName}.x`), linkX);
-    dae.addEquation(EqKind.Simple, dae.addNameExpr(`${lName}.y`), linkY);
-    dae.addEquation(EqKind.Simple, dae.addNameExpr(`${lName}.z`), linkZ);
   }
 
   return dae;

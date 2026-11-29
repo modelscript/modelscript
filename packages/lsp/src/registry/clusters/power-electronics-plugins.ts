@@ -65,6 +65,7 @@ import {
 import { getPowerWorldDiagnostics, getPowerWorldDocumentSymbols, powerworldLanguage } from "@modelscript/powerworld";
 import {
   createPscadActionHandlers,
+  formatPscadDocument,
   getPscadCodeLenses,
   getPscadCompletions,
   getPscadDefinitionLocation,
@@ -137,6 +138,7 @@ import {
   docOffsetAt,
   docText,
   docUri,
+  fullDocReplaceTextEdit,
   offsetToPos,
   registerStandardPlugin,
   toCompletionItems,
@@ -211,7 +213,7 @@ export function registerPowerElectronicsPlugins(workspaceManager: WorkspaceManag
   globalLanguageRegistry.register({
     id: "pscad",
     name: "PSCAD",
-    extensions: [".pscx", ".pslx", ".pswx", ".psmx"],
+    extensions: [".pscx", ".pslx", ".pswx", ".psmx", ".psout"],
     languageDef: pscadLanguage,
     customHandlers: {
       symbols: (treeWrapper: TreeWrapperInput, textArg?: string) => {
@@ -252,6 +254,7 @@ export function registerPowerElectronicsPlugins(workspaceManager: WorkspaceManag
           kind: "quickfix",
           edit: fix.edit,
         })),
+      format: (doc: DocInput) => fullDocReplaceTextEdit(doc, formatPscadDocument(docText(doc))),
       codeLens: (doc: DocInput, ctx?: PluginCodeLensContext) =>
         getPscadCodeLenses(
           ctx?.text ?? docText(doc),

@@ -58,7 +58,7 @@ end TestTheoryModel;`;
 
   registerAnalysisEndpoints(mockContext);
 
-  await t.test("modelscript/verifyAll handler runs theory_coordination stage by default", async () => {
+  await t.test("modelscript/verifyAll skips vacuous coordinator stages when zero assertions exist", async () => {
     const handler = handlers.get("modelscript/verifyAll");
     assert.ok(handler, "modelscript/verifyAll must be registered");
 
@@ -72,35 +72,55 @@ end TestTheoryModel;`;
     assert.ok(report, "Must return unified report");
     assert.ok(report.stages.theory_coordination, "Stages must contain theory_coordination");
     assert.strictEqual(report.stages.theory_coordination.passed, true);
-    assert.strictEqual(report.stages.theory_coordination.certified, true);
-    assert.ok(report.stages.theory_coordination.name.includes("Semantic Theory Coordinator"));
-    assert.ok(report.stages.theory_coordination.summary.includes("All theory oracles mutually satisfiable"));
+    assert.strictEqual(report.stages.theory_coordination.skipped, true);
+    assert.strictEqual(report.stages.theory_coordination.certified, false);
+
+    assert.strictEqual(report.stages.taxonomy_bundles.skipped, true);
+    assert.strictEqual(report.stages.parameter_constraints.skipped, true);
+    assert.strictEqual(report.stages.abstract_domains.skipped, true);
+    assert.strictEqual(report.stages.flow_algebra.skipped, true);
+    assert.strictEqual(report.stages.unit_systems.skipped, true);
+    assert.strictEqual(report.stages.decisions.skipped, true);
+    assert.ok(report.stages.decisions.summary.includes("no decision tables detected"));
   });
 
-  await t.test("modelscript/verifyAll synthesizes domain stages from registered oracles", async () => {
+  await t.test("modelscript/verifyAll activates only domain stages with asserted literals", async () => {
     const handler = handlers.get("modelscript/verifyAll");
+    coordinator.assertLiteral({
+      predicate: "isa",
+      args: ["Resistor1", "TwoPinElement"],
+      domain: "ontology",
+    });
+    coordinator.assertLiteral({
+      predicate: "interval",
+      args: ["R", 100, 2000],
+      domain: "constraint",
+    });
+
     const report = await handler({
       uri: docUri,
       options: { all: true },
     });
 
-    assert.ok(report.stages.taxonomy_bundles, "Must contain taxonomy_bundles stage");
+    assert.strictEqual(report.stages.theory_coordination.passed, true);
+    assert.strictEqual(report.stages.theory_coordination.certified, true);
+    assert.notStrictEqual(report.stages.theory_coordination.skipped, true);
+    assert.ok(report.stages.theory_coordination.summary.includes("All theory oracles mutually satisfiable"));
+
     assert.strictEqual(report.stages.taxonomy_bundles.passed, true);
+    assert.notStrictEqual(report.stages.taxonomy_bundles.skipped, true);
 
-    assert.ok(report.stages.decisions, "Must contain decisions stage");
-    assert.strictEqual(report.stages.decisions.passed, true);
+    assert.strictEqual(report.stages.parameter_constraints.passed, true);
+    assert.notStrictEqual(report.stages.parameter_constraints.skipped, true);
 
-    assert.ok(report.stages.abstract_domains, "Must contain abstract_domains stage");
-    assert.strictEqual(report.stages.abstract_domains.passed, true);
-
-    assert.ok(report.stages.flow_algebra, "Must contain flow_algebra stage");
-    assert.strictEqual(report.stages.flow_algebra.passed, true);
-
-    assert.ok(report.stages.unit_systems, "Must contain unit_systems stage");
-    assert.strictEqual(report.stages.unit_systems.passed, true);
+    // Oracles with 0 asserted literals remain skipped rather than vacuously green
+    assert.strictEqual(report.stages.flow_algebra.skipped, true);
+    assert.strictEqual(report.stages.decisions.skipped, true);
 
     assert.strictEqual(report.summary.overallPassed, true);
-    assert.ok(report.summary.passedStages >= 5);
+    assert.ok(report.summary.passedStages >= 3);
+
+    coordinator.reset();
   });
 
   await t.test(
@@ -137,13 +157,60 @@ end TestTheoryModel;`;
       assert.ok((report.stages.unit_systems.violations?.length ?? 0) > 0);
       assert.ok(report.stages.unit_systems.violations![0]!.message.includes("Dimensional Inconsistency"));
 
-      // Other oracles without contradiction remain passed
-      assert.strictEqual(report.stages.taxonomy_bundles.passed, true);
-      assert.strictEqual(report.stages.abstract_domains.passed, true);
-      assert.strictEqual(report.stages.flow_algebra.passed, true);
+      // ConstraintTheoryOracle participated without contradicting itself; untouched oracles remain skipped
+      assert.strictEqual(report.stages.parameter_constraints.passed, true);
+      assert.strictEqual(report.stages.taxonomy_bundles.skipped, true);
+      assert.strictEqual(report.stages.abstract_domains.skipped, true);
+      assert.strictEqual(report.stages.flow_algebra.skipped, true);
 
       // Clean up coordinator
       coordinator.reset();
+    },
+  );
+
+  await t.test(
+    "modelscript/verifyAll gates overallPassed on WASM syntax and error-severity semantic diagnostics",
+    async () => {
+      const brokenHandlers = new Map<string, (...args: any[]) => any>();
+      const brokenUri = "file:///workspace/BrokenSyntax.mo";
+      const brokenDoc = TextDocument.create(brokenUri, "modelica", 1, "model BrokenSyntax\n  ERROR\nend BrokenSyntax;");
+      registerAnalysisEndpoints({
+        connection: {
+          onRequest: (m: string, h: (...args: any[]) => any) => brokenHandlers.set(m, h),
+          console: { info: () => {}, warn: () => {}, error: () => {} },
+        },
+        workspaceManager: {
+          getDocument: () => brokenDoc,
+          getQueryEngine: () => undefined,
+          unifiedWorkspace: undefined,
+          coordinator: new SemanticTheoryCoordinator(),
+        },
+        parserService: {
+          sharedContext: undefined,
+          getParser: () => ({
+            parse: () => ({
+              rootPtr: 1,
+              rootNode: { id: 1, hasError: true },
+              delete: () => {},
+            }),
+          }),
+          getFacade: () => ({
+            getDiagnostics: () => [
+              { startOffset: 21, endOffset: 26, code: 1001, severity: 1, message: "Unexpected token 'ERROR'." },
+            ],
+          }),
+        },
+      } as any);
+
+      const brokenVerify = brokenHandlers.get("modelscript/verifyAll")!;
+      const brokenReport = await brokenVerify({ uri: brokenUri, options: { all: true } });
+
+      assert.strictEqual(brokenReport.summary.overallPassed, false);
+      assert.ok(brokenReport.stages.syntax_and_lints, "Must emit syntax_and_lints stage");
+      assert.strictEqual(brokenReport.stages.syntax_and_lints.passed, false);
+      assert.strictEqual(brokenReport.stages.syntax_and_lints.violations.length, 1);
+      assert.strictEqual(brokenReport.stages.syntax_and_lints.violations[0].id, "M1001");
+      assert.strictEqual(brokenReport.stages.syntax_and_lints.violations[0].location.line, 2);
     },
   );
 

@@ -75,7 +75,7 @@ describe("Ansatz View Switching Synchronization & Anti-Flicker Architecture", ()
     );
   });
 
-  it("verifies separate Split button toggle with disabled state on Code view and left-code/right-visualizer split layout", () => {
+  it("verifies ModelScriptEditorNavbar omits SplitToggleButton and ModelScriptEditorPage coordinates split layout", () => {
     const navbarPath = path.resolve(
       import.meta.dirname,
       "../src/pages/modelscript-editor/components/ModelScriptEditorNavbar.tsx",
@@ -83,19 +83,8 @@ describe("Ansatz View Switching Synchronization & Anti-Flicker Architecture", ()
     const navbarContent = fs.readFileSync(navbarPath, "utf-8");
 
     assert.ok(
-      navbarContent.includes("<SplitToggleButton") &&
-        (navbarContent.includes("disabled={isCodeView || !canSplit}") ||
-          navbarContent.includes("disabled={isCodeView}")),
-      "ModelScriptEditorNavbar must render a separate SplitToggleButton disabled when Code view is selected or canSplit is false",
-    );
-    assert.ok(
-      navbarContent.includes("isSplit"),
-      "ModelScriptEditorNavbar must coordinate separate isSplit toggle state",
-    );
-    assert.ok(
-      navbarContent.includes('splitOrientation === "vertical" ? RowsIcon : ColumnsIcon') ||
-        navbarContent.includes("RowsIcon"),
-      "ModelScriptEditorNavbar must use RowsIcon when splitOrientation is vertical",
+      !navbarContent.includes("<SplitToggleButton"),
+      "ModelScriptEditorNavbar must not render SplitToggleButton",
     );
 
     const pagePath = path.resolve(import.meta.dirname, "../src/pages/ModelScriptEditorPage.tsx");

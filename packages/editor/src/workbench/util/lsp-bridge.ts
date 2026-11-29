@@ -81,6 +81,11 @@ export function getOpenedDocumentUris(): string[] {
   return Array.from(openedDocuments.keys());
 }
 
+/** Returns the last synced text for an open document URI, if tracked. */
+export function getOpenedDocumentText(uri: string): string | undefined {
+  return openedDocuments.get(uri)?.text;
+}
+
 // Replay open documents automatically if the LSP worker crashes and respawns.
 onLspReconnect((conn) => {
   for (const [uri, entry] of openedDocuments.entries()) {

@@ -4,3 +4,4 @@ export * from "./ampl-solver.js";
 export * from "./classifier.js";
 export * from "./external-solver.js";
 export * from "./native-ffi/index.js";
+export * from "./nlp-solvers.js";

@@ -300,12 +300,17 @@ s.t. Resource:
 `,
     supportsDiagram: true,
     supportsSimulation: true,
-    supports3d: false,
+    supports3d: true,
     diagramTypes: [
       { id: "BDD", label: "BDD" },
       { id: "IBD", label: "IBD" },
       { id: "StateMachine", label: "State" },
       { id: "Requirement", label: "Requirements" },
+      { id: "Activity", label: "Activity" },
+      { id: "Sequence", label: "Sequence" },
+      { id: "Parametric", label: "Parametric" },
+      { id: "UseCase", label: "Use Case" },
+      { id: "Package", label: "Package" },
     ],
   },
   {
@@ -329,7 +334,7 @@ DATA;
 ENDSEC;
 END-ISO-10303-21;
 `,
-    supportsDiagram: false,
+    supportsDiagram: true,
     supportsSimulation: false,
     supports3d: true,
     defaultView: "3d",
@@ -339,7 +344,7 @@ END-ISO-10303-21;
     name: "OWL 2 Functional",
     tier: "beta",
     ext: "owl",
-    extensions: [".owl", ".ofn", ".fss", ".owl2"],
+    extensions: [".owl", ".ofn", ".fss", ".owl2", ".ttl", ".owx", ".rdf"],
     family: "owl2",
     defaultCode: `Prefix(:=<http://example.org/engineering#>)
 Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
@@ -520,9 +525,9 @@ endmodule
   {
     id: "psse",
     name: "PSS/E",
-    tier: "alpha",
+    tier: "beta",
     ext: "raw",
-    extensions: [".raw", ".dyr", ".seq", ".sav", ".sld", ".drw"],
+    extensions: [".raw", ".dyr", ".seq", ".sav", ".sld", ".drw", ".con", ".mon", ".sub", ".out"],
     family: "spice",
     defaultCode: `0, 100.0, 33, 0, 1, 60.0 / PSS/E 3-Bus Sample
 1, 'BUS_1   ', 230.0, 3, 1, 1, 1, 1.02, 0.0
@@ -779,7 +784,7 @@ END_PROGRAM
   {
     id: "urdf",
     name: "ROS URDF / SDFormat",
-    tier: "alpha",
+    tier: "beta",
     ext: "urdf",
     extensions: [".urdf", ".sdf", ".xacro"],
     family: "xml",
@@ -803,7 +808,7 @@ END_PROGRAM
   {
     id: "usd",
     name: "OpenUSD (Universal Scene Description)",
-    tier: "pre-alpha",
+    tier: "alpha",
     ext: "usda",
     extensions: [".usd", ".usda", ".usdz"],
     family: "c",
@@ -892,8 +897,8 @@ def Xform "DigitalTwinCell" (
     }
 }
 `,
-    supportsDiagram: false,
-    supportsSimulation: true,
+    supportsDiagram: true,
+    supportsSimulation: false,
     supports3d: true,
     defaultView: "3d",
   },
@@ -1501,9 +1506,9 @@ META_STOP
   {
     id: "qif",
     name: "QIF 3.0 (ISO 23952)",
-    tier: "alpha",
+    tier: "beta",
     ext: "qif",
-    extensions: [".qif", ".qif.xml"],
+    extensions: [".qif", ".qif.xml", ".qif.json"],
     family: "xml",
     defaultCode: `<?xml version="1.0" encoding="UTF-8"?>
 <QIFDocument versionQIF="3.0.0" qpId="f47ac10b-58cc-4372-a567-0e02b2c3d479">
@@ -1563,7 +1568,7 @@ META_STOP
 </QIFDocument>
 `,
     supportsDiagram: true,
-    supportsSimulation: true,
+    supportsSimulation: false,
     supports3d: true,
   },
   {

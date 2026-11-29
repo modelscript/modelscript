@@ -75,7 +75,7 @@ const sharedFs = new BrowserFileSystem();
 let sharedContext: SharedCompilerContextLike | null = null;
 
 /* Registry URL — read from client initializationOptions or default */
-let registryUrl = "https://api.modelscript.org";
+let registryUrl = "https://registry.modelscript.org";
 
 /**
  * Minimal external-package bridge on `globalThis` for packages outside `@modelscript/lsp`

@@ -238,6 +238,33 @@ function escapeXml(str: string): string {
   return str.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 }
 
+/**
+ * Generates an IEEE/IEC AC-DC converter valve bridge SVG icon for HVDC Rectifier (`REC`)
+ * and Inverter (`INV`) converter station blocks.
+ */
+function buildHvdcConverterIconSvg(role: "REC" | "INV", dcType: "LCC" | "VSC", stroke: string, bg = "#0f172a"): string {
+  const isRec = role === "REC";
+  // Diagonal split box: AC (~) on one triangle, DC (=) on the other, plus valve diode + gate
+  const acX = isRec ? 7 : 21;
+  const acY = isRec ? 9 : 21;
+  const dcX = isRec ? 20 : 6;
+  const dcY = isRec ? 20 : 8;
+  const valveSvg =
+    dcType === "VSC"
+      ? `<polygon points="11,11 17,14 11,17" fill="${stroke}" opacity="0.9"/><line x1="17" y1="11" x2="17" y2="17" stroke="${stroke}" stroke-width="1.4"/><line x1="19.5" y1="11" x2="19.5" y2="17" stroke="${stroke}" stroke-width="1.2"/>`
+      : `<polygon points="11,11 17,14 11,17" fill="${stroke}" opacity="0.9"/><line x1="17" y1="11" x2="17" y2="17" stroke="${stroke}" stroke-width="1.4"/><line x1="17" y1="15.5" x2="20" y2="18" stroke="${stroke}" stroke-width="1.2"/>`;
+  return (
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 28 28" width="28" height="28">` +
+    `<rect x="1.5" y="1.5" width="25" height="25" rx="3" fill="${bg}" stroke="${stroke}" stroke-width="1.6"/>` +
+    `<line x1="2" y1="26" x2="26" y2="2" stroke="${stroke}" stroke-width="1.1" opacity="0.55"/>` +
+    `<path d="M ${acX - 3.5} ${acY} Q ${acX - 1.75} ${acY - 3}, ${acX} ${acY} T ${acX + 3.5} ${acY}" fill="none" stroke="${stroke}" stroke-width="1.4" stroke-linecap="round"/>` +
+    `<line x1="${dcX - 3}" y1="${dcY - 1.5}" x2="${dcX + 3}" y2="${dcY - 1.5}" stroke="${stroke}" stroke-width="1.4"/>` +
+    `<line x1="${dcX - 3}" y1="${dcY + 1.5}" x2="${dcX + 3}" y2="${dcY + 1.5}" stroke="${stroke}" stroke-width="1.4" stroke-dasharray="2 1.2"/>` +
+    valveSvg +
+    `</svg>`
+  );
+}
+
 interface NormalizedBusPf {
   busNumber: number;
   vm: number;
@@ -1504,7 +1531,222 @@ export function buildPsseDiagram(
     }
   }
 
-  // 6. Add HVDC Links (Two-Terminal DC & VSC DC)
+  // 6. Add HVDC Links (Two-Terminal LCC DC & VSC-HVDC) with explicit REC/INV Converter Station Blocks
+  const hvdcPairCounter = new Map<string, number>();
+  const emitHvdcStationLink = (params: {
+    prefix: "hvdc" | "vscdc";
+    dcType: "LCC" | "VSC";
+    fromBus: number;
+    toBus: number;
+    dcName: string;
+    edgeLabel: string | undefined;
+    stroke: string;
+    setvl?: number | undefined;
+    vschd?: number | undefined;
+  }): void => {
+    const { prefix, dcType, fromBus, toBus, dcName, edgeLabel, stroke, setvl, vschd } = params;
+    const edgeId = `${prefix}_${fromBus}_${toBus}_${dcName}`;
+    const posFrom = busCoords.get(fromBus);
+    const posTo = busCoords.get(toBus);
+
+    if (isLowDetail || !posFrom || !posTo) {
+      cells.push({
+        id: edgeId,
+        shape: "edge",
+        source: { cell: `bus_${fromBus}` },
+        target: { cell: `bus_${toBus}` },
+        ...(edgeLabel ? { label: edgeLabel } : {}),
+        attrs: {
+          line: {
+            stroke,
+            strokeWidth: 2.8,
+            strokeDasharray: "8 4",
+          },
+        },
+        data: {
+          fromBus,
+          toBus,
+          dcName,
+          dcType,
+        },
+      });
+      return;
+    }
+
+    const pairKey = `${Math.min(fromBus, toBus)}_${Math.max(fromBus, toBus)}`;
+    const linkIdx = hvdcPairCounter.get(pairKey) ?? 0;
+    hvdcPairCounter.set(pairKey, linkIdx + 1);
+
+    const dx = posTo.x - posFrom.x;
+    const dy = posTo.y - posFrom.y;
+    const dist = Math.hypot(dx, dy) || 1;
+    const ux = dx / dist;
+    const uy = dy / dist;
+    const nx = -uy;
+    const ny = ux;
+
+    const convW = 96;
+    const convH = 44;
+    const alongOffset = Math.min(98, Math.max(58, dist * 0.28));
+    const perpShift = linkIdx === 0 ? 0 : (linkIdx % 2 === 1 ? 1 : -1) * Math.ceil(linkIdx / 2) * 58;
+
+    const recCx = Math.round(posFrom.x + ux * alongOffset + nx * perpShift);
+    const recCy = Math.round(posFrom.y + uy * alongOffset + ny * perpShift);
+    const invCx = Math.round(posTo.x - ux * alongOffset + nx * perpShift);
+    const invCy = Math.round(posTo.y - uy * alongOffset + ny * perpShift);
+
+    const recId = `${prefix}_rec_${fromBus}_${toBus}_${dcName}`;
+    const invId = `${prefix}_inv_${fromBus}_${toBus}_${dcName}`;
+    const recIconSvg = buildHvdcConverterIconSvg("REC", dcType, stroke);
+    const invIconSvg = buildHvdcConverterIconSvg("INV", dcType, stroke);
+    const recLabel = dcType === "VSC" ? `REC ${dcName}\nVSC AC⇔DC` : `REC ${dcName}\nAC⇒DC`;
+    const invLabel = dcType === "VSC" ? `INV ${dcName}\nVSC DC⇔AC` : `INV ${dcName}\nDC⇒AC`;
+    const stationParams = [
+      ...(setvl !== undefined ? [{ name: "SETVL", value: String(setvl), unit: "MW" }] : []),
+      ...(vschd !== undefined ? [{ name: "VSCHD", value: String(vschd), unit: "kV" }] : []),
+    ];
+
+    // Rectifier converter station block
+    cells.push({
+      id: recId,
+      shape: "rect",
+      x: recCx - convW / 2,
+      y: recCy - convH / 2,
+      width: convW,
+      height: convH,
+      label: recLabel,
+      attrs: {
+        body: {
+          fill: "#0f172a",
+          stroke,
+          strokeWidth: 2.2,
+          rx: 5,
+          ry: 5,
+        },
+        label: {
+          text: recLabel,
+          fill: "#e9d5ff",
+          fontSize: 8.5,
+          fontWeight: "bold",
+          fontFamily: "Inter, system-ui, sans-serif",
+        },
+      },
+      data: {
+        busNumber: fromBus,
+        dcName,
+        dcType,
+        converterRole: "REC",
+        iconSvg: recIconSvg,
+        ...(setvl !== undefined ? { setvl } : {}),
+        ...(vschd !== undefined ? { vschd } : {}),
+      },
+      properties: {
+        classKind: "block",
+        className: dcType === "VSC" ? "PSS/E.VscHvdcRectifier" : "PSS/E.HvdcRectifier",
+        name: `${dcType === "VSC" ? "VSC-HVDC" : "HVDC"} ${dcName} REC (Bus ${fromBus})`,
+        description: `${dcType} HVDC Rectifier Converter Station connected to Bus ${fromBus}`,
+        parameters: stationParams,
+      },
+    });
+
+    // Inverter converter station block
+    cells.push({
+      id: invId,
+      shape: "rect",
+      x: invCx - convW / 2,
+      y: invCy - convH / 2,
+      width: convW,
+      height: convH,
+      label: invLabel,
+      attrs: {
+        body: {
+          fill: "#0f172a",
+          stroke,
+          strokeWidth: 2.2,
+          rx: 5,
+          ry: 5,
+        },
+        label: {
+          text: invLabel,
+          fill: "#e9d5ff",
+          fontSize: 8.5,
+          fontWeight: "bold",
+          fontFamily: "Inter, system-ui, sans-serif",
+        },
+      },
+      data: {
+        busNumber: toBus,
+        dcName,
+        dcType,
+        converterRole: "INV",
+        iconSvg: invIconSvg,
+        ...(setvl !== undefined ? { setvl } : {}),
+        ...(vschd !== undefined ? { vschd } : {}),
+      },
+      properties: {
+        classKind: "block",
+        className: dcType === "VSC" ? "PSS/E.VscHvdcInverter" : "PSS/E.HvdcInverter",
+        name: `${dcType === "VSC" ? "VSC-HVDC" : "HVDC"} ${dcName} INV (Bus ${toBus})`,
+        description: `${dcType} HVDC Inverter Converter Station connected to Bus ${toBus}`,
+        parameters: stationParams,
+      },
+    });
+
+    // AC-side station connection leads (Bus -> REC, INV -> Bus)
+    cells.push({
+      id: `wire_bus_${fromBus}_to_${recId}`,
+      shape: "edge",
+      source: { cell: `bus_${fromBus}` },
+      target: { cell: recId },
+      attrs: {
+        line: {
+          stroke,
+          strokeWidth: 2,
+          targetMarker: null,
+          sourceMarker: null,
+        },
+      },
+    });
+    cells.push({
+      id: `wire_${invId}_to_bus_${toBus}`,
+      shape: "edge",
+      source: { cell: invId },
+      target: { cell: `bus_${toBus}` },
+      attrs: {
+        line: {
+          stroke,
+          strokeWidth: 2,
+          targetMarker: null,
+          sourceMarker: null,
+        },
+      },
+    });
+
+    // HVDC DC Link edge between REC and INV converter stations
+    cells.push({
+      id: edgeId,
+      shape: "edge",
+      source: { cell: recId },
+      target: { cell: invId },
+      ...(edgeLabel ? { label: edgeLabel } : {}),
+      attrs: {
+        line: {
+          stroke,
+          strokeWidth: 2.8,
+          strokeDasharray: "8 4",
+        },
+      },
+      data: {
+        fromBus,
+        toBus,
+        dcName,
+        dcType,
+        rectifierCell: recId,
+        inverterCell: invId,
+      },
+    });
+  };
+
   if (c.twoTerminalDc) {
     for (const dc of c.twoTerminalDc) {
       if (dc.mdc === 0 || !dc.ipr || !dc.ipi) continue;
@@ -1512,25 +1754,16 @@ export function buildPsseDiagram(
       if (!busCoords.has(dc.ipr) || !busCoords.has(dc.ipi)) continue;
       const dcName = dc.name?.trim() || (dc.i !== undefined ? String(dc.i) : "1");
       const dcLabel = isLowDetail ? undefined : `HVDC ${dcName}: ${dc.ipr}⇒${dc.ipi}`;
-      cells.push({
-        id: `hvdc_${dc.ipr}_${dc.ipi}_${dcName}`,
-        shape: "edge",
-        source: { cell: `bus_${dc.ipr}` },
-        target: { cell: `bus_${dc.ipi}` },
-        ...(dcLabel ? { label: dcLabel } : {}),
-        attrs: {
-          line: {
-            stroke: "#a855f7",
-            strokeWidth: 2.8,
-            strokeDasharray: "8 4",
-          },
-        },
-        data: {
-          fromBus: dc.ipr,
-          toBus: dc.ipi,
-          dcName,
-          dcType: "LCC",
-        },
+      emitHvdcStationLink({
+        prefix: "hvdc",
+        dcType: "LCC",
+        fromBus: dc.ipr,
+        toBus: dc.ipi,
+        dcName,
+        edgeLabel: dcLabel,
+        stroke: "#a855f7",
+        setvl: dc.setvl,
+        vschd: dc.vschd,
       });
     }
   }
@@ -1539,26 +1772,16 @@ export function buildPsseDiagram(
       if (vsc.mdc === 0 || !vsc.ibus1 || !vsc.ibus2) continue;
       if (!visibleBusSet.has(vsc.ibus1) || !visibleBusSet.has(vsc.ibus2)) continue;
       if (!busCoords.has(vsc.ibus1) || !busCoords.has(vsc.ibus2)) continue;
-      const vscLabel = isLowDetail ? undefined : `VSC-HVDC ${vsc.name.trim()}: ${vsc.ibus1}⇔${vsc.ibus2}`;
-      cells.push({
-        id: `vscdc_${vsc.ibus1}_${vsc.ibus2}_${vsc.name.trim() || "1"}`,
-        shape: "edge",
-        source: { cell: `bus_${vsc.ibus1}` },
-        target: { cell: `bus_${vsc.ibus2}` },
-        ...(vscLabel ? { label: vscLabel } : {}),
-        attrs: {
-          line: {
-            stroke: "#c084fc",
-            strokeWidth: 2.8,
-            strokeDasharray: "8 4",
-          },
-        },
-        data: {
-          fromBus: vsc.ibus1,
-          toBus: vsc.ibus2,
-          dcName: vsc.name.trim(),
-          dcType: "VSC",
-        },
+      const vscName = vsc.name.trim() || "1";
+      const vscLabel = isLowDetail ? undefined : `VSC-HVDC ${vscName}: ${vsc.ibus1}⇔${vsc.ibus2}`;
+      emitHvdcStationLink({
+        prefix: "vscdc",
+        dcType: "VSC",
+        fromBus: vsc.ibus1,
+        toBus: vsc.ibus2,
+        dcName: vscName,
+        edgeLabel: vscLabel,
+        stroke: "#c084fc",
       });
     }
   }
@@ -1623,8 +1846,11 @@ export function buildPsseCanvasScene(
       const srcId = typeof cell.source === "object" && "cell" in cell.source ? cell.source.cell : undefined;
       const tgtId = typeof cell.target === "object" && "cell" in cell.target ? cell.target.cell : undefined;
       if (!srcId || !tgtId) continue;
-      const p1 = busCenterMap.get(srcId);
-      const p2 = busCenterMap.get(tgtId);
+      const fromBusNum = cell.data?.["fromBus"] as number | undefined;
+      const toBusNum = cell.data?.["toBus"] as number | undefined;
+      const p1 =
+        busCenterMap.get(srcId) ?? (fromBusNum !== undefined ? busCenterMap.get(`bus_${fromBusNum}`) : undefined);
+      const p2 = busCenterMap.get(tgtId) ?? (toBusNum !== undefined ? busCenterMap.get(`bus_${toBusNum}`) : undefined);
       if (!p1 || !p2) continue;
 
       const color = (cell.attrs?.["line"]?.["stroke"] as string | undefined) ?? "#38bdf8";
@@ -1718,6 +1944,8 @@ export function renderPsseSvg(
         shuntText: "#0e7490",
         edgeText: "#1e293b",
         xfmrText: "#be185d",
+        hvdcText: "#7e22ce",
+        hvdcSubtext: "#9333ea",
         hoverGlow: "rgba(14,116,144,0.35)",
       }
     : {
@@ -1736,6 +1964,8 @@ export function renderPsseSvg(
         shuntText: "#67e8f9",
         edgeText: "#e2e8f0",
         xfmrText: "#f9a8d4",
+        hvdcText: "#e9d5ff",
+        hvdcSubtext: "#d8b4fe",
         hoverGlow: "rgba(255,255,255,0.8)",
       };
 
@@ -1864,6 +2094,8 @@ export function renderPsseSvg(
   svg += `    .shunt-text { font-family: Inter, system-ui, sans-serif; fill: ${pal.shuntText}; font-size: 8.5px; font-weight: 600; pointer-events: none; }\n`;
   svg += `    .edge-text { font-family: Inter, system-ui, sans-serif; fill: ${pal.edgeText}; font-size: 8.8px; font-weight: 600; pointer-events: none; }\n`;
   svg += `    .xfmr-text { font-family: Inter, system-ui, sans-serif; fill: ${pal.xfmrText}; font-size: 8.8px; font-weight: 600; pointer-events: none; }\n`;
+  svg += `    .hvdc-text { font-family: Inter, system-ui, sans-serif; fill: ${pal.hvdcText}; font-size: 9px; font-weight: 700; pointer-events: none; }\n`;
+  svg += `    .hvdc-subtext { font-family: Inter, system-ui, sans-serif; fill: ${pal.hvdcSubtext}; font-size: 8px; font-weight: 500; pointer-events: none; }\n`;
   svg += `    .sld-edge { transition: opacity 0.15s ease; cursor: pointer; }\n`;
   svg += `    .sld-edge:hover line, .sld-edge:hover polyline.edge-main, .sld-edge:hover path.edge-main { stroke-width: 4px !important; filter: drop-shadow(0 0 5px ${pal.hoverGlow}); }\n`;
   svg += `    .sld-edge.selected line, .sld-edge.selected polyline.edge-main, .sld-edge.selected path.edge-main { stroke: #eab308 !important; stroke-width: 4px !important; }\n`;
@@ -2105,6 +2337,55 @@ export function renderPsseSvg(
           for (const l of lines) {
             svg += `      <text x="${cx}" y="${lineY}" text-anchor="middle" class="shunt-text">${escapeXml(l)}</text>\n`;
             lineY += 11;
+          }
+        }
+        svg += `    </g>\n`;
+      } else if (
+        cell.id.startsWith("hvdc_rec_") ||
+        cell.id.startsWith("hvdc_inv_") ||
+        cell.id.startsWith("vscdc_rec_") ||
+        cell.id.startsWith("vscdc_inv_")
+      ) {
+        const stroke = (cell.attrs?.["body"]?.["stroke"] as string | undefined) ?? "#a855f7";
+        const role =
+          (cell.data?.["converterRole"] as "REC" | "INV" | undefined) ?? (cell.id.includes("_rec_") ? "REC" : "INV");
+        const dcType =
+          (cell.data?.["dcType"] as "LCC" | "VSC" | undefined) ?? (cell.id.startsWith("vscdc_") ? "VSC" : "LCC");
+        const isRec = role === "REC";
+
+        // Converter station block with embedded IEEE AC/DC converter valve bridge glyph
+        const ix = cell.x + 6;
+        const iy = cell.y + (h - 26) / 2;
+        const acX = isRec ? ix + 6.5 : ix + 19.5;
+        const acY = isRec ? iy + 8 : iy + 19.5;
+        const dcX = isRec ? ix + 19 : ix + 6.5;
+        const dcY = isRec ? iy + 19 : iy + 7.5;
+        const textCenterX = cell.x + 34 + (w - 36) / 2;
+
+        svg += `    <g id="${cell.id}" class="sld-node hvdc-converter-node" data-entity-id="${cell.id}" data-entity-kind="hvdc-converter" data-converter-role="${role}" data-dc-type="${dcType}">\n`;
+        svg += `      <rect class="node-body" x="${cell.x}" y="${cell.y}" width="${w}" height="${h}" rx="5" fill="${pal.nodeBg}" stroke="${stroke}" stroke-width="2.1" />\n`;
+        // IEEE Converter Valve Bridge Icon
+        svg += `      <g class="hvdc-valve-icon">\n`;
+        svg += `        <rect x="${ix}" y="${iy}" width="26" height="26" rx="3" fill="${pal.busBg}" stroke="${stroke}" stroke-width="1.4" />\n`;
+        svg += `        <line x1="${ix + 1.5}" y1="${iy + 24.5}" x2="${ix + 24.5}" y2="${iy + 1.5}" stroke="${stroke}" stroke-width="1" opacity="0.55" />\n`;
+        svg += `        <path d="M ${acX - 3.2} ${acY} Q ${acX - 1.6} ${acY - 2.8}, ${acX} ${acY} T ${acX + 3.2} ${acY}" fill="none" stroke="${stroke}" stroke-width="1.3" stroke-linecap="round" />\n`;
+        svg += `        <line x1="${dcX - 3}" y1="${dcY - 1.4}" x2="${dcX + 3}" y2="${dcY - 1.4}" stroke="${stroke}" stroke-width="1.3" />\n`;
+        svg += `        <line x1="${dcX - 3}" y1="${dcY + 1.4}" x2="${dcX + 3}" y2="${dcY + 1.4}" stroke="${stroke}" stroke-width="1.3" stroke-dasharray="2 1.2" />\n`;
+        svg += `        <polygon points="${ix + 10},${iy + 10} ${ix + 16},${iy + 13} ${ix + 10},${iy + 16}" fill="${stroke}" opacity="0.92" />\n`;
+        svg += `        <line x1="${ix + 16}" y1="${iy + 10}" x2="${ix + 16}" y2="${iy + 16}" stroke="${stroke}" stroke-width="1.4" />\n`;
+        if (dcType === "VSC") {
+          svg += `        <line x1="${ix + 18.5}" y1="${iy + 10}" x2="${ix + 18.5}" y2="${iy + 16}" stroke="${stroke}" stroke-width="1.2" />\n`;
+        } else {
+          svg += `        <line x1="${ix + 16}" y1="${iy + 14.5}" x2="${ix + 19}" y2="${iy + 17.2}" stroke="${stroke}" stroke-width="1.2" />\n`;
+        }
+        svg += `      </g>\n`;
+        if (cell.label) {
+          const lines = cell.label.split("\n");
+          if (lines[0]) {
+            svg += `      <text x="${textCenterX.toFixed(1)}" y="${(cell.y + 18).toFixed(1)}" text-anchor="middle" class="hvdc-text">${escapeXml(lines[0])}</text>\n`;
+          }
+          if (lines[1]) {
+            svg += `      <text x="${textCenterX.toFixed(1)}" y="${(cell.y + 31).toFixed(1)}" text-anchor="middle" class="hvdc-subtext">${escapeXml(lines[1])}</text>\n`;
           }
         }
         svg += `    </g>\n`;

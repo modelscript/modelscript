@@ -1,10 +1,10 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script setup lang="ts">
 import { METRICS } from "../data/metrics";
-import { useAnsatzOrigin } from "../util/ansatz";
+import { useWorkbenchUrls } from "../util/ansatz";
 import MsIcon from "./MsIcon.vue";
 
-const { ansatzOrigin } = useAnsatzOrigin();
+const { editorUrl, studioUrl } = useWorkbenchUrls();
 </script>
 
 <template>
@@ -12,19 +12,6 @@ const { ansatzOrigin } = useAnsatzOrigin();
     <div class="hero-backdrop" aria-hidden="true" />
 
     <div class="ms-container hero-inner">
-      <a
-        class="hero-eyebrow"
-        href="https://github.com/modelscript/modelscript/releases"
-        target="_blank"
-        rel="noopener noreferrer"
-      >
-        <span class="hero-eyebrow-dot" aria-hidden="true" />
-        <span class="hero-eyebrow-version">v0.1.0</span>
-        <span class="hero-eyebrow-sep" aria-hidden="true">·</span>
-        <span class="hero-eyebrow-text">{{ METRICS.languages }} Engineering Formats · Open Core</span>
-        <MsIcon name="arrowRight" :size="13" class="hero-eyebrow-arrow" />
-      </a>
-
       <h1 id="home-hero-title" class="hero-title">
         One web-native compiler for
         <span class="hero-title-accent">every engineering model</span>
@@ -42,18 +29,19 @@ const { ansatzOrigin } = useAnsatzOrigin();
         </a>
 
         <a
-          class="hero-btn hero-btn--secondary"
-          :href="`${ansatzOrigin}/editor`"
+          class="hero-btn hero-btn--editor"
+          :href="editorUrl"
           target="_blank"
           rel="noopener noreferrer"
         >
+          <span class="hero-editor-pip" aria-hidden="true" />
           <span>ModelScript Editor</span>
           <MsIcon name="arrow-up-right" :size="15" :stroke="2.1" class="hero-btn-icon" />
         </a>
 
         <a
           class="hero-btn hero-btn--secondary"
-          :href="`${ansatzOrigin}/studio`"
+          :href="studioUrl"
           target="_blank"
           rel="noopener noreferrer"
         >
@@ -61,6 +49,36 @@ const { ansatzOrigin } = useAnsatzOrigin();
           <MsIcon name="arrow-up-right" :size="15" :stroke="2.1" class="hero-btn-icon" />
         </a>
       </div>
+
+      <a class="hero-try-cta" href="#polyglot-sandbox">
+        <span class="hero-try-text">
+          Try me live<br />
+          in your browser!
+        </span>
+        <svg
+          class="hero-try-arrow"
+          width="64"
+          height="56"
+          viewBox="0 0 56 50"
+          fill="none"
+          aria-hidden="true"
+        >
+          <path
+            d="M 26 3 C 18 16, 24 30, 36 44"
+            stroke="currentColor"
+            stroke-width="2.5"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          />
+          <path
+            d="M 37 33 Q 36.5 38.5 36 44 Q 30.5 42.5 25 41"
+            stroke="currentColor"
+            stroke-width="2.5"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          />
+        </svg>
+      </a>
     </div>
   </section>
 </template>
@@ -69,7 +87,7 @@ const { ansatzOrigin } = useAnsatzOrigin();
 .home-hero {
   position: relative;
   isolation: isolate;
-  padding: 26px 0 36px;
+  padding: 26px 0 16px;
   text-align: center;
 }
 
@@ -102,72 +120,7 @@ const { ansatzOrigin } = useAnsatzOrigin();
   display: flex;
   flex-direction: column;
   align-items: center;
-  max-width: 920px;
-}
-
-/* Announcement Eyebrow Pill */
-.hero-eyebrow {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  padding: 5px 12px 5px 10px;
-  margin-bottom: 14px;
-  border-radius: 999px;
-  border: 1px solid color-mix(in srgb, var(--ms-brand) 28%, var(--vp-c-divider));
-  background: color-mix(in srgb, var(--vp-c-bg-soft) 82%, transparent);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-  text-decoration: none;
-  font-size: 12.5px;
-  font-weight: 500;
-  line-height: 1.3;
-  color: var(--vp-c-text-2);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.08),
-    0 2px 10px -4px rgba(2, 6, 23, 0.18);
-  transition:
-    border-color 0.2s ease,
-    background-color 0.2s ease,
-    color 0.2s ease,
-    transform 0.2s ease;
-}
-
-.hero-eyebrow:hover {
-  transform: translateY(-1px);
-  border-color: color-mix(in srgb, var(--vp-c-brand-1) 55%, var(--vp-c-divider));
-  color: var(--vp-c-text-1);
-}
-
-.hero-eyebrow-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: #10b981;
-  box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.2);
-  flex-shrink: 0;
-}
-
-.hero-eyebrow-version {
-  font-family: var(--vp-font-family-mono);
-  font-size: 12px;
-  font-weight: 600;
-  color: #059669;
-}
-
-.hero-eyebrow-sep {
-  color: var(--vp-c-text-3);
-}
-
-.hero-eyebrow-arrow {
-  color: var(--vp-c-text-3);
-  transition:
-    transform 0.2s ease,
-    color 0.2s ease;
-}
-
-.hero-eyebrow:hover .hero-eyebrow-arrow {
-  transform: translateX(2px);
-  color: var(--vp-c-brand-1);
+  max-width: 1180px;
 }
 
 /* Primary Headline */
@@ -282,8 +235,110 @@ const { ansatzOrigin } = useAnsatzOrigin();
   transform: translate(1px, -1px);
 }
 
+.hero-btn--editor {
+  color: #0f172a;
+  background:
+    radial-gradient(circle at 20% 20%, rgba(99, 102, 241, 0.12), transparent 70%),
+    radial-gradient(circle at 80% 80%, rgba(6, 182, 212, 0.12), transparent 70%),
+    #ffffff;
+  border: 1px solid color-mix(in srgb, var(--ms-brand, #0e7490) 35%, #818cf8 45%);
+  box-shadow:
+    0 1px 3px rgba(15, 23, 42, 0.06),
+    0 4px 12px -2px rgba(99, 102, 241, 0.14);
+}
+
+.hero-btn--editor:hover {
+  transform: translateY(-1px);
+  color: #020617;
+  border-color: color-mix(in srgb, var(--ms-brand, #0e7490) 55%, #6366f1 65%);
+  box-shadow:
+    0 2px 6px rgba(15, 23, 42, 0.08),
+    0 6px 18px -2px rgba(99, 102, 241, 0.25);
+}
+
+.hero-btn--editor:hover .hero-btn-icon {
+  transform: translate(1px, -1px);
+}
+
+.hero-editor-pip {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background-color: #059669;
+  box-shadow: 0 0 8px rgba(5, 150, 105, 0.75);
+  animation: hero-editor-pip-pulse 2.2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+  flex-shrink: 0;
+}
+
+@keyframes hero-editor-pip-pulse {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+    box-shadow: 0 0 8px #34d399;
+  }
+  50% {
+    opacity: 0.55;
+    transform: scale(0.85);
+    box-shadow: 0 0 3px #34d399;
+  }
+}
+
 .hero-btn-icon {
   transition: transform 0.18s ease;
+}
+
+/* Handwritten "Try me" annotation pointing to WASM Verifier */
+.hero-try-cta {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  margin-top: 12px;
+  margin-bottom: -8px;
+  padding: 2px 6px;
+  color: var(--vp-c-brand-1);
+  text-decoration: none;
+  user-select: none;
+  transition:
+    color 0.18s ease,
+    transform 0.2s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.hero-try-cta:hover {
+  color: #0284c7;
+  transform: translateY(2px);
+}
+
+.hero-try-text {
+  font-family: "Caveat", "Segoe Print", "Bradley Hand", cursive;
+  font-size: 27px;
+  font-weight: 600;
+  line-height: 1.04;
+  letter-spacing: 0.01em;
+  text-align: center;
+  transform: rotate(-5deg);
+}
+
+.hero-try-arrow {
+  flex-shrink: 0;
+  margin-top: -2px;
+  overflow: visible;
+  transition: transform 0.2s ease;
+}
+
+.hero-try-cta:hover .hero-try-arrow {
+  transform: translate(1px, 2px);
+}
+
+@media (min-width: 1024px) {
+  .hero-try-cta {
+    position: absolute;
+    left: clamp(12px, 3vw, 48px);
+    bottom: -10px;
+    margin: 0;
+  }
 }
 
 /* Secondary CLI Utility Row */
@@ -355,11 +410,6 @@ const { ansatzOrigin } = useAnsatzOrigin();
     padding: 18px 0 14px;
   }
 
-  .hero-eyebrow {
-    margin-bottom: 12px;
-    font-size: 11.5px;
-  }
-
   .hero-actions {
     width: 100%;
     flex-direction: column;
@@ -385,15 +435,6 @@ const { ansatzOrigin } = useAnsatzOrigin();
     linear-gradient(90deg, var(--ms-grid-sub) 1px, transparent 1px);
 }
 
-.dark .home-hero .hero-eyebrow-dot {
-  background: #34d399;
-  box-shadow: 0 0 8px rgba(52, 211, 153, 0.75);
-}
-
-.dark .home-hero .hero-eyebrow-version {
-  color: #34d399;
-}
-
 .dark .home-hero .hero-title {
   background: linear-gradient(180deg, #ffffff 30%, #cbd5e1 100%);
   -webkit-background-clip: text;
@@ -415,5 +456,40 @@ const { ansatzOrigin } = useAnsatzOrigin();
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.1),
     0 6px 20px -8px rgba(0, 0, 0, 0.6);
+}
+
+.dark .home-hero .hero-btn--editor {
+  color: #f8fafc;
+  background:
+    radial-gradient(circle at 20% 20%, rgba(129, 140, 248, 0.3), transparent 70%),
+    radial-gradient(circle at 80% 80%, rgba(34, 211, 238, 0.22), transparent 70%),
+    var(--vp-c-bg-elv, rgba(15, 23, 42, 0.8));
+  border-color: color-mix(in srgb, var(--vp-c-brand-1, #22d3ee) 45%, #818cf8 55%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.18),
+    0 4px 16px -4px rgba(129, 140, 248, 0.45),
+    0 0 12px -2px rgba(34, 211, 238, 0.3);
+}
+
+.dark .home-hero .hero-btn--editor:hover {
+  color: #ffffff;
+  border-color: var(--vp-c-brand-1, #22d3ee);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.3),
+    0 8px 24px -4px rgba(129, 140, 248, 0.65),
+    0 0 18px rgba(34, 211, 238, 0.55);
+}
+
+.dark .home-hero .hero-editor-pip {
+  background-color: #34d399;
+  box-shadow: 0 0 8px #34d399;
+}
+
+.dark .home-hero .hero-try-cta {
+  color: #38bdf8;
+}
+
+.dark .home-hero .hero-try-cta:hover {
+  color: #7dd3fc;
 }
 </style>

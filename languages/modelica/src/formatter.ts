@@ -261,6 +261,186 @@ export function restructureModelicaTree(tree: FormatterTree | null | undefined, 
   return result;
 }
 
+function formatLineWithTree(
+  tree: FormatterTree | null | undefined,
+  line: string,
+  lineIndex: number,
+  indentString: string,
+): string {
+  const trimmedLine = line.trim();
+  if (trimmedLine.length === 0) {
+    return "";
+  }
+
+  let firstCharColumn = 0;
+  while (firstCharColumn < line.length && isWsCode(line.charCodeAt(firstCharColumn))) {
+    firstCharColumn++;
+  }
+  if (firstCharColumn >= line.length) firstCharColumn = -1;
+
+  const node = tree?.rootNode?.descendantForPosition?.({ row: lineIndex, column: firstCharColumn });
+  if (!node) {
+    return line;
+  }
+
+  let isExcluded = false;
+  let curr: FormatterAstNode | null = node;
+  while (curr) {
+    if (curr.type === "class_definition" || curr.type === "ClassDefinition") {
+      const txt = curr.text ?? "";
+      if (txt.includes("__ModelScript(format=false)") || txt.includes("__MLQT(format=false)")) {
+        isExcluded = true;
+        break;
+      }
+    }
+    curr = curr.parent;
+  }
+  if (isExcluded) {
+    return line;
+  }
+
+  let indentLevel = 0;
+  let current = node.parent;
+  while (current) {
+    if (INDENT_TRIGGER_NODES.has(current.type)) {
+      indentLevel++;
+    }
+    current = current.parent;
+  }
+
+  const firstToken = trimmedLine.split(" ")[0];
+  if (firstToken && DEDENT_START_TOKENS.has(firstToken)) {
+    indentLevel--;
+  }
+  if (trimmedLine.startsWith("end") || trimmedLine.startsWith("else") || trimmedLine.startsWith("elseif")) {
+    indentLevel = Math.max(0, indentLevel - 1);
+  }
+  if (
+    trimmedLine.startsWith("equation") ||
+    trimmedLine.startsWith("algorithm") ||
+    trimmedLine.startsWith("public") ||
+    trimmedLine.startsWith("protected") ||
+    trimmedLine.startsWith("initial equation") ||
+    trimmedLine.startsWith("initial algorithm")
+  ) {
+    indentLevel--;
+  }
+
+  const indent = indentString.repeat(Math.max(0, indentLevel));
+  return indent + trimmedLine;
+}
+
+const LEXICAL_OPEN_BLOCK_RE =
+  /^(?:(?:encapsulated|partial|final|pure|impure|operator|expandable|replaceable|redeclare)\s+)*(?:model|class|record|block|connector|type|package|function)\b/;
+const LEXICAL_CONTROL_OPEN_RE = /^(?:if|for|while|when)\b/;
+const LEXICAL_END_RE = /^end\b/;
+const LEXICAL_MID_DEDENT_RE =
+  /^(?:else|elseif|elsewhen|equation|algorithm|public|protected|initial\s+equation|initial\s+algorithm)\b/;
+
+function isSingleLineClosedBlock(trimmed: string): boolean {
+  // e.g. `type Voltage = Real;` or `model M ... end M;` or inline `if ... then ... end if;`
+  if (trimmed.includes("=") && !LEXICAL_CONTROL_OPEN_RE.test(trimmed) && trimmed.endsWith(";")) {
+    return true;
+  }
+  if (/\bend\s+[A-Za-z_]\w*\s*;?$/.test(trimmed) || /\bend\s+(?:if|for|while|when)\s*;?$/.test(trimmed)) {
+    return true;
+  }
+  return false;
+}
+
+function formatRangeLexicalFallback(
+  lines: string[],
+  clampedStart: number,
+  clampedEnd: number,
+  indentString: string,
+): string[] {
+  const result = lines.slice();
+  let depth = 0;
+
+  for (let i = 0; i <= clampedEnd; i++) {
+    const rawLine = lines[i]!;
+    const hasCr = rawLine.endsWith("\r");
+    const cleanLine = hasCr ? rawLine.slice(0, -1) : rawLine;
+    const trimmed = cleanLine.trim();
+
+    if (trimmed.length === 0) {
+      if (i >= clampedStart) {
+        result[i] = hasCr ? "\r" : "";
+      }
+      continue;
+    }
+
+    const isEnd = LEXICAL_END_RE.test(trimmed);
+    const isMidDedent = LEXICAL_MID_DEDENT_RE.test(trimmed);
+    const isOpen =
+      (LEXICAL_OPEN_BLOCK_RE.test(trimmed) || LEXICAL_CONTROL_OPEN_RE.test(trimmed)) &&
+      !isSingleLineClosedBlock(trimmed);
+
+    if (isEnd) {
+      depth = Math.max(0, depth - 1);
+    }
+
+    const lineIndentLevel = isMidDedent ? Math.max(0, depth - 1) : depth;
+
+    if (i >= clampedStart) {
+      const formatted = indentString.repeat(lineIndentLevel) + trimmed;
+      result[i] = hasCr ? `${formatted}\r` : formatted;
+    }
+
+    if (isOpen) {
+      depth++;
+    }
+  }
+
+  return result;
+}
+
+/**
+ * Formats only the inclusive 0-based line range `[startLine, endLine]` of a Modelica document,
+ * preserving surrounding lines and line endings byte-for-byte.
+ */
+export function formatModelicaRange(
+  tree: FormatterTree | null | undefined,
+  text: string,
+  startLine: number,
+  endLine: number,
+  optionsOrIndentSize: number | ModelicaFormatOptions = 2,
+): string {
+  if (!text) return text;
+
+  const options: ModelicaFormatOptions =
+    typeof optionsOrIndentSize === "number" ? { indentSize: optionsOrIndentSize } : optionsOrIndentSize;
+  if (options.preserveFormatting) {
+    return text;
+  }
+
+  const lines = text.split("\n");
+  if (lines.length === 0) return text;
+
+  const clampedStart = Math.max(0, Math.min(Math.floor(startLine), lines.length - 1));
+  const clampedEnd = Math.max(0, Math.min(Math.floor(endLine), lines.length - 1));
+  if (clampedStart > clampedEnd || endLine < 0 || startLine >= lines.length) {
+    return text;
+  }
+
+  const indentSize = options.indentSize ?? 2;
+  const indentString = " ".repeat(Math.max(1, indentSize));
+
+  if (tree?.rootNode?.descendantForPosition) {
+    const out = lines.slice();
+    for (let i = clampedStart; i <= clampedEnd; i++) {
+      const rawLine = lines[i]!;
+      const hasCr = rawLine.endsWith("\r");
+      const cleanLine = hasCr ? rawLine.slice(0, -1) : rawLine;
+      const formatted = formatLineWithTree(tree, cleanLine, i, indentString);
+      out[i] = hasCr ? `${formatted}\r` : formatted;
+    }
+    return out.join("\n");
+  }
+
+  return formatRangeLexicalFallback(lines, clampedStart, clampedEnd, indentString).join("\n");
+}
+
 export function formatModelicaTree(
   tree: FormatterTree | null | undefined,
   content: string,
@@ -304,72 +484,7 @@ export function formatModelicaTree(
   const formattedLines: string[] = [];
 
   for (let i = 0; i < lines.length; i++) {
-    const line = lines[i]!;
-    const trimmedLine = line.trim();
-
-    if (trimmedLine.length === 0) {
-      formattedLines.push("");
-      continue;
-    }
-
-    let firstCharColumn = 0;
-    while (firstCharColumn < line.length && isWsCode(line.charCodeAt(firstCharColumn))) {
-      firstCharColumn++;
-    }
-    if (firstCharColumn >= line.length) firstCharColumn = -1;
-
-    const node = currentTree?.rootNode?.descendantForPosition?.({ row: i, column: firstCharColumn });
-    if (!node) {
-      formattedLines.push(line);
-      continue;
-    }
-
-    let isExcluded = false;
-    let curr: FormatterAstNode | null = node;
-    while (curr) {
-      if (curr.type === "class_definition" || curr.type === "ClassDefinition") {
-        const txt = curr.text ?? "";
-        if (txt.includes("__ModelScript(format=false)") || txt.includes("__MLQT(format=false)")) {
-          isExcluded = true;
-          break;
-        }
-      }
-      curr = curr.parent;
-    }
-    if (isExcluded) {
-      formattedLines.push(line);
-      continue;
-    }
-
-    let indentLevel = 0;
-    let current = node.parent;
-    while (current) {
-      if (INDENT_TRIGGER_NODES.has(current.type)) {
-        indentLevel++;
-      }
-      current = current.parent;
-    }
-
-    const firstToken = trimmedLine.split(" ")[0];
-    if (firstToken && DEDENT_START_TOKENS.has(firstToken)) {
-      indentLevel--;
-    }
-    if (trimmedLine.startsWith("end") || trimmedLine.startsWith("else") || trimmedLine.startsWith("elseif")) {
-      indentLevel = Math.max(0, indentLevel - 1);
-    }
-    if (
-      trimmedLine.startsWith("equation") ||
-      trimmedLine.startsWith("algorithm") ||
-      trimmedLine.startsWith("public") ||
-      trimmedLine.startsWith("protected") ||
-      trimmedLine.startsWith("initial equation") ||
-      trimmedLine.startsWith("initial algorithm")
-    ) {
-      indentLevel--;
-    }
-
-    const indent = indentString.repeat(Math.max(0, indentLevel));
-    formattedLines.push(indent + trimmedLine);
+    formattedLines.push(formatLineWithTree(currentTree, lines[i]!, i, indentString));
   }
 
   return formattedLines.join("\n");

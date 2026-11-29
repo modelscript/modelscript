@@ -5,6 +5,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
+import { isModelScriptOrgHost } from "../src/util/host-mode.js";
 import { formatPageTitle, setActiveBrandName } from "../src/util/title.js";
 
 const __filename = fileURLToPath(import.meta.url);
@@ -41,7 +42,7 @@ describe("Title & SEO Infrastructure", () => {
     assert.ok(content.includes("/explore"), "Must list explore route");
   });
 
-  it("sets Ansatz page title without Ansatz suffix on initial load and after mount", () => {
+  it("sets ModelScript Editor page title without Ansatz suffix on initial load and after mount", () => {
     const indexHtml = fs.readFileSync(path.resolve(__dirname, "../index.html"), "utf-8");
     const modelScriptEditorPage = fs.readFileSync(
       path.resolve(__dirname, "../src/pages/ModelScriptEditorPage.tsx"),
@@ -49,14 +50,24 @@ describe("Title & SEO Infrastructure", () => {
     );
 
     assert.ok(
-      indexHtml.includes('document.title = "Ansatz"'),
-      "index.html must set initial document.title to Ansatz for /editor routes",
+      indexHtml.includes('"ModelScript Editor"'),
+      "index.html must set initial document.title to ModelScript Editor for /editor routes",
     );
     assert.ok(
       modelScriptEditorPage.includes(
-        'usePageTitle(currentTitle ? `${currentTitle} — Ansatz` : "Ansatz", { includeBrand: false })',
+        'usePageTitle(currentTitle ? `${currentTitle} — ModelScript Editor` : "ModelScript Editor", { includeBrand: false })',
       ),
-      "ModelScriptEditorPage must call usePageTitle with includeBrand: false",
+      "ModelScriptEditorPage must call usePageTitle with ModelScript Editor and includeBrand: false",
     );
+  });
+
+  it("detects standalone ModelScript hosts including editor subdomains and ?standalone=1", () => {
+    assert.equal(isModelScriptOrgHost({ hostname: "modelscript.org", port: "", search: "" }), true);
+    assert.equal(isModelScriptOrgHost({ hostname: "editor.modelscript.org", port: "", search: "" }), true);
+    assert.equal(isModelScriptOrgHost({ hostname: "editor.localhost", port: "", search: "" }), true);
+    assert.equal(isModelScriptOrgHost({ hostname: "localhost", port: "5173", search: "" }), true);
+    assert.equal(isModelScriptOrgHost({ hostname: "localhost", port: "3001", search: "?standalone=1" }), true);
+    assert.equal(isModelScriptOrgHost({ hostname: "localhost", port: "3001", search: "" }), false);
+    assert.equal(isModelScriptOrgHost({ hostname: "ansatz.social", port: "", search: "" }), false);
   });
 });

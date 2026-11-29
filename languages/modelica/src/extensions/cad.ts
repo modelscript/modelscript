@@ -8,6 +8,7 @@ import {
   createMslShapeMesh,
   createMslTorusMesh,
   extractArenaVisualizers,
+  type ExtractArenaVisualizersOptions,
   type ExtractedVisualizerComponent,
   type ProceduralMeshPayload,
   type VisualizerArenaLike,
@@ -20,6 +21,7 @@ export {
   createMslShapeMesh,
   createMslTorusMesh,
   extractArenaVisualizers,
+  type ExtractArenaVisualizersOptions,
   type ExtractedVisualizerComponent,
   type ProceduralMeshPayload,
 };
@@ -40,6 +42,7 @@ export interface ModelicaCadComponent {
   shapeType?: string | undefined;
   defaults?: ComponentDefaultTransform | undefined;
   proceduralMesh?: ProceduralMeshPayload | undefined;
+  unresolvedExternalUri?: string | undefined;
 }
 
 /**
@@ -51,6 +54,7 @@ export function extractModelicaCadComponents(
   targetClassName: string,
   targetSymbolId?: number,
   uri?: string,
+  options?: ExtractArenaVisualizersOptions,
 ): ModelicaCadComponent[] {
   if (!sharedContext || !targetClassName) return [];
 
@@ -97,7 +101,7 @@ export function extractModelicaCadComponents(
   }
 
   // 2. Standard `Modelica.Mechanics.MultiBody.Visualizers` (`Shape`, `Vector`, `Surface`)
-  const visualizers = extractArenaVisualizers(arena);
+  const visualizers = extractArenaVisualizers(arena, options);
   for (const vis of visualizers) {
     if (seenNames.has(vis.name)) continue;
     seenNames.add(vis.name);
@@ -108,6 +112,7 @@ export function extractModelicaCadComponents(
       dynamicBindings: vis.dynamicBindings,
       defaults: vis.defaults,
       proceduralMesh: vis.proceduralMesh,
+      ...(vis.unresolvedExternalUri ? { unresolvedExternalUri: vis.unresolvedExternalUri } : {}),
     });
   }
 

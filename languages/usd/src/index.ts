@@ -6,6 +6,7 @@
 
 export * from "./cad.js";
 export * from "./dae/index.js";
+export * from "./diagram.js";
 export * from "./errors.js";
 export * from "./indexing.js";
 export * from "./language.js";

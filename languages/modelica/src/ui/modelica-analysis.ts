@@ -2,6 +2,8 @@
 
 import {
   buildFallbackClassInstance,
+  findBalancedClose,
+  maskModelicaCommentsAndStrings,
   scanModelicaClassLayout,
   type ScannedClassLayout,
   type ScannedComponentDecl,
@@ -314,18 +316,64 @@ function escapeXml(str: string): string {
   return str.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
 }
 
-function splitTopLevelCommas(text: string): string[] {
-  const parts: string[] = [];
-  let depth = 0;
-  let inStr = false;
-  let start = 0;
-  for (let i = 0; i < text.length; i++) {
+function stripModelicaComments(text: string): string {
+  const len = text.length;
+  const out: string[] = [];
+  let i = 0;
+  while (i < len) {
     const ch = text[i]!;
-    if (ch === '"' && text[i - 1] !== "\\") {
-      inStr = !inStr;
+    const next = i + 1 < len ? text[i + 1] : "";
+    if (ch === "/" && next === "/") {
+      i += 2;
+      while (i < len && text[i] !== "\n") i++;
       continue;
     }
-    if (inStr) continue;
+    if (ch === "/" && next === "*") {
+      i += 2;
+      while (i < len) {
+        if (text[i] === "*" && i + 1 < len && text[i + 1] === "/") {
+          i += 2;
+          break;
+        }
+        if (text[i] === "\n") out.push("\n");
+        i++;
+      }
+      out.push(" ");
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      const quote = ch;
+      const start = i;
+      i++;
+      while (i < len) {
+        const c = text[i]!;
+        if (quote === "'" && c === "\n") break;
+        if (c === "\\" && i + 1 < len) {
+          i += 2;
+          continue;
+        }
+        if (c === quote) {
+          i++;
+          break;
+        }
+        i++;
+      }
+      out.push(text.slice(start, i));
+      continue;
+    }
+    out.push(ch);
+    i++;
+  }
+  return out.join("");
+}
+
+function splitTopLevelCommas(text: string): string[] {
+  const masked = maskModelicaCommentsAndStrings(text);
+  const parts: string[] = [];
+  let depth = 0;
+  let start = 0;
+  for (let i = 0; i < masked.length; i++) {
+    const ch = masked[i]!;
     if (ch === "(" || ch === "[" || ch === "{") depth++;
     else if (ch === ")" || ch === "]" || ch === "}") depth = Math.max(0, depth - 1);
     else if (ch === "," && depth === 0) {
@@ -338,6 +386,38 @@ function splitTopLevelCommas(text: string): string[] {
   return parts;
 }
 
+function findTopLevelEquals(text: string): number {
+  const masked = maskModelicaCommentsAndStrings(text);
+  let depth = 0;
+  for (let i = 0; i < masked.length; i++) {
+    const ch = masked[i]!;
+    if (ch === "(" || ch === "[" || ch === "{") depth++;
+    else if (ch === ")" || ch === "]" || ch === "}") depth = Math.max(0, depth - 1);
+    else if (ch === "=" && depth === 0) {
+      const prev = i > 0 ? masked[i - 1] : "";
+      const next = i + 1 < masked.length ? masked[i + 1] : "";
+      if (prev !== "<" && prev !== ">" && prev !== "!" && prev !== ":" && prev !== "=" && next !== "=") {
+        return i;
+      }
+    }
+  }
+  return -1;
+}
+
+function stripModifierPrefixes(nameText: string): string {
+  const prefixes = new Set(["each", "final", "redeclare"]);
+  let rest = stripModelicaComments(nameText).trim();
+  while (rest.length > 0) {
+    const m = rest.match(/^([A-Za-z_][A-Za-z0-9_]*)\s+([\s\S]+)$/);
+    if (m && prefixes.has(m[1]!)) {
+      rest = m[2]!.trim();
+    } else {
+      break;
+    }
+  }
+  return rest;
+}
+
 function parseModifiersFromSlice(modSlice: string): ParsedModifier[] {
   const trimmed = modSlice.trim();
   if (!trimmed.startsWith("(") || !trimmed.endsWith(")")) return [];
@@ -345,45 +425,134 @@ function parseModifiersFromSlice(modSlice: string): ParsedModifier[] {
   if (!inner) return [];
   const result: ParsedModifier[] = [];
   for (const part of splitTopLevelCommas(inner)) {
-    const eqIdx = part.indexOf("=");
+    const eqIdx = findTopLevelEquals(part);
     if (eqIdx === -1) continue;
-    const rawName = part
-      .slice(0, eqIdx)
-      .trim()
-      .replace(/^(each|final|redeclare)\s+/g, "");
-    const rawVal = part.slice(eqIdx + 1).trim();
+    const rawName = stripModifierPrefixes(part.slice(0, eqIdx));
+    const rawVal = stripModelicaComments(part.slice(eqIdx + 1)).trim();
     if (rawName) result.push({ name: rawName, value: rawVal });
   }
   return result;
 }
 
-function parsePlacementOrigin(annSlice: string): [number, number] | undefined {
-  const m = annSlice.match(/origin\s*=\s*\{\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*\}/);
-  if (m) return [Number(m[1]), Number(m[2])];
-  const ext = annSlice.match(
-    /extent\s*=\s*\{\s*\{\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*\}\s*,\s*\{\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*\}\s*\}/,
-  );
-  if (ext) {
-    return [(Number(ext[1]) + Number(ext[3])) / 2, (Number(ext[2]) + Number(ext[4])) / 2];
+function parseBracedNumberPair(expr: string): [number, number] | undefined {
+  const clean = stripModelicaComments(expr).trim();
+  const masked = maskModelicaCommentsAndStrings(clean);
+  const openIdx = masked.indexOf("{");
+  if (openIdx === -1) return undefined;
+  const closeIdx = findBalancedClose(masked, openIdx);
+  if (closeIdx === -1) return undefined;
+  const items = splitTopLevelCommas(clean.slice(openIdx + 1, closeIdx));
+  if (items.length < 2) return undefined;
+  const x = Number(items[0]);
+  const y = Number(items[1]);
+  return Number.isFinite(x) && Number.isFinite(y) ? [x, y] : undefined;
+}
+
+function parseBracedExtentMidpoint(expr: string): [number, number] | undefined {
+  const clean = stripModelicaComments(expr).trim();
+  const masked = maskModelicaCommentsAndStrings(clean);
+  const openIdx = masked.indexOf("{");
+  if (openIdx === -1) return undefined;
+  const closeIdx = findBalancedClose(masked, openIdx);
+  if (closeIdx === -1) return undefined;
+  const corners = splitTopLevelCommas(clean.slice(openIdx + 1, closeIdx));
+  if (corners.length < 2) return undefined;
+  const p1 = parseBracedNumberPair(corners[0]!);
+  const p2 = parseBracedNumberPair(corners[1]!);
+  if (!p1 || !p2) return undefined;
+  return [(p1[0] + p2[0]) / 2, (p1[1] + p2[1]) / 2];
+}
+
+function extractBalancedCallBody(text: string, calleeName: string): string | undefined {
+  const masked = maskModelicaCommentsAndStrings(text);
+  const re = new RegExp(`\\b${calleeName}\\b`, "g");
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(masked)) !== null) {
+    let j = m.index + m[0].length;
+    while (j < masked.length && /\s/.test(masked[j]!)) j++;
+    if (masked[j] === "(") {
+      const closeIdx = findBalancedClose(masked, j);
+      if (closeIdx !== -1) {
+        return text.slice(j + 1, closeIdx);
+      }
+    }
   }
   return undefined;
 }
 
+function parsePlacementOrigin(annSlice: string): [number, number] | undefined {
+  const placementBody = extractBalancedCallBody(annSlice, "Placement") ?? annSlice;
+  const searchScopes: string[] = [placementBody];
+  const transformationBody = extractBalancedCallBody(placementBody, "transformation");
+  if (transformationBody) searchScopes.unshift(transformationBody);
+  const iconTransBody = extractBalancedCallBody(placementBody, "iconTransformation");
+  if (iconTransBody) searchScopes.push(iconTransBody);
+
+  for (const scope of searchScopes) {
+    const args = splitTopLevelCommas(scope);
+    for (const arg of args) {
+      const eqIdx = findTopLevelEquals(arg);
+      if (eqIdx === -1) continue;
+      const key = stripModelicaComments(arg.slice(0, eqIdx)).trim();
+      const val = arg.slice(eqIdx + 1);
+      if (key === "origin") {
+        const pt = parseBracedNumberPair(val);
+        if (pt) return pt;
+      }
+    }
+    for (const arg of args) {
+      const eqIdx = findTopLevelEquals(arg);
+      if (eqIdx === -1) continue;
+      const key = stripModelicaComments(arg.slice(0, eqIdx)).trim();
+      const val = arg.slice(eqIdx + 1);
+      if (key === "extent") {
+        const mid = parseBracedExtentMidpoint(val);
+        if (mid) return mid;
+      }
+    }
+  }
+  return undefined;
+}
+
+function hasWordToken(maskedText: string, word: string): boolean {
+  return new RegExp(`\\b${word}\\b`).test(maskedText);
+}
+
+function extractBindingValueFromTail(tail: string): string | undefined {
+  const clean = stripModelicaComments(tail).trim();
+  if (!clean.startsWith("=")) return undefined;
+  const afterEq = clean.slice(1);
+  const masked = maskModelicaCommentsAndStrings(afterEq);
+  let depth = 0;
+  let end = afterEq.length;
+  for (let i = 0; i < masked.length; i++) {
+    const ch = masked[i]!;
+    if (ch === "(" || ch === "[" || ch === "{") depth++;
+    else if (ch === ")" || ch === "]" || ch === "}") depth = Math.max(0, depth - 1);
+    else if (ch === ";" && depth === 0) {
+      end = i;
+      break;
+    }
+  }
+  const val = afterEq.slice(0, end).trim();
+  return val.length > 0 ? val : undefined;
+}
+
 function parseComponentInfo(code: string, decl: ScannedComponentDecl): ModelicaComponentInfo {
-  const clauseText = code.slice(decl.clauseStartOffset, decl.identStartOffset);
-  const variability: ModelicaComponentInfo["variability"] = /\bparameter\b/.test(clauseText)
+  const clauseMasked = maskModelicaCommentsAndStrings(code.slice(decl.clauseStartOffset, decl.identStartOffset));
+  const variability: ModelicaComponentInfo["variability"] = hasWordToken(clauseMasked, "parameter")
     ? "parameter"
-    : /\bconstant\b/.test(clauseText)
+    : hasWordToken(clauseMasked, "constant")
       ? "constant"
-      : /\bdiscrete\b/.test(clauseText)
+      : hasWordToken(clauseMasked, "discrete")
         ? "discrete"
         : "continuous";
-  const causality: ModelicaComponentInfo["causality"] = /\binput\b/.test(clauseText)
+  const causality: ModelicaComponentInfo["causality"] = hasWordToken(clauseMasked, "input")
     ? "input"
-    : /\boutput\b/.test(clauseText)
+    : hasWordToken(clauseMasked, "output")
       ? "output"
       : "local";
-  const isFlow = /\bflow\b/.test(clauseText);
+  const isFlow = hasWordToken(clauseMasked, "flow");
 
   let modifiers: ParsedModifier[] = [];
   if (decl.modOpenParenOffset !== null && decl.modCloseParenOffset !== null) {
@@ -394,11 +563,7 @@ function parseComponentInfo(code: string, decl: ScannedComponentDecl): ModelicaC
   const afterIdentStart = decl.modCloseParenOffset !== null ? decl.modCloseParenOffset + 1 : decl.identEndOffset;
   const afterIdentEnd = decl.descriptionStartOffset ?? decl.annotationKeywordOffset ?? decl.declEndOffset;
   if (afterIdentEnd > afterIdentStart) {
-    const tail = code.slice(afterIdentStart, afterIdentEnd).trim();
-    const eqMatch = tail.match(/^=\s*([\s\S]+?)(?:;|$)/);
-    if (eqMatch) {
-      bindingValue = eqMatch[1]!.replace(/;$/, "").trim();
-    }
+    bindingValue = extractBindingValueFromTail(code.slice(afterIdentStart, afterIdentEnd));
   }
 
   let description = "";
@@ -410,7 +575,8 @@ function parseComponentInfo(code: string, decl: ScannedComponentDecl): ModelicaC
   let origin: [number, number] | undefined;
   if (decl.annotationOpenParenOffset !== null && decl.annotationCloseParenOffset !== null) {
     const annSlice = code.slice(decl.annotationOpenParenOffset, decl.annotationCloseParenOffset + 1);
-    if (annSlice.includes("Placement")) {
+    const annMasked = maskModelicaCommentsAndStrings(annSlice);
+    if (hasWordToken(annMasked, "Placement")) {
       hasPlacement = true;
       origin = parsePlacementOrigin(annSlice);
     }
@@ -447,6 +613,49 @@ function parseConnectInfo(stmt: ScannedConnectStmt): ModelicaConnectInfo {
   };
 }
 
+function stripTrailingAnnotation(stmt: string): string {
+  const masked = maskModelicaCommentsAndStrings(stmt);
+  const re = /\bannotation\b/g;
+  let m: RegExpExecArray | null;
+  let lastMatchIdx = -1;
+  while ((m = re.exec(masked)) !== null) {
+    let depth = 0;
+    for (let k = 0; k < m.index; k++) {
+      const ch = masked[k]!;
+      if (ch === "(" || ch === "[" || ch === "{") depth++;
+      else if (ch === ")" || ch === "]" || ch === "}") depth = Math.max(0, depth - 1);
+    }
+    if (depth !== 0) continue;
+    let j = m.index + m[0].length;
+    while (j < masked.length && /\s/.test(masked[j]!)) j++;
+    if (masked[j] === "(") {
+      const closeIdx = findBalancedClose(masked, j);
+      if (closeIdx !== -1 && masked.slice(closeIdx + 1).trim().length === 0) {
+        lastMatchIdx = m.index;
+      }
+    }
+  }
+  return lastMatchIdx >= 0 ? stmt.slice(0, lastMatchIdx).trim() : stmt.trim();
+}
+
+function extractDerivativeVars(cleaned: string, maskedCleaned: string): string[] {
+  const derivativeVars: string[] = [];
+  const re = /\bder\b/g;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(maskedCleaned)) !== null) {
+    let j = m.index + m[0].length;
+    while (j < maskedCleaned.length && /\s/.test(maskedCleaned[j]!)) j++;
+    if (maskedCleaned[j] !== "(") continue;
+    const closeIdx = findBalancedClose(maskedCleaned, j);
+    if (closeIdx === -1) continue;
+    const arg = cleaned.slice(j + 1, closeIdx).trim();
+    if (arg && !derivativeVars.includes(arg)) {
+      derivativeVars.push(arg);
+    }
+  }
+  return derivativeVars;
+}
+
 function extractEquations(
   code: string,
   layout: ScannedClassLayout | null,
@@ -458,17 +667,12 @@ function extractEquations(
   for (const sec of layout.sections) {
     if (sec.kind !== "equation") continue;
     const body = code.slice(sec.headerEndOffset, sec.endOffset);
+    const maskedBody = layout.maskedText.slice(sec.headerEndOffset, sec.endOffset);
     let stmtStart = 0;
     let depth = 0;
-    let inStr = false;
 
-    for (let i = 0; i < body.length; i++) {
-      const ch = body[i]!;
-      if (ch === '"' && body[i - 1] !== "\\") {
-        inStr = !inStr;
-        continue;
-      }
-      if (inStr) continue;
+    for (let i = 0; i < maskedBody.length; i++) {
+      const ch = maskedBody[i]!;
       if (ch === "(" || ch === "[" || ch === "{") depth++;
       else if (ch === ")" || ch === "]" || ch === "}") depth = Math.max(0, depth - 1);
       else if (ch === ";" && depth === 0) {
@@ -476,11 +680,7 @@ function extractEquations(
         const absOffset = sec.headerEndOffset + stmtStart;
         stmtStart = i + 1;
 
-        const cleaned = rawStmt
-          .replace(/\/\*[\s\S]*?\*\//g, "")
-          .replace(/\/\/[^\n]*/g, "")
-          .replace(/\bannotation\s*\([\s\S]*\)$/, "")
-          .trim();
+        const cleaned = stripTrailingAnnotation(stripModelicaComments(rawStmt));
         if (!cleaned) continue;
 
         let line = 1;
@@ -488,15 +688,13 @@ function extractEquations(
           if (code.charCodeAt(k) === 10) line++;
         }
 
-        const isConnect = /^connect\s*\(/.test(cleaned);
-        const derivativeVars: string[] = [];
-        for (const m of cleaned.matchAll(/\bder\s*\(\s*([a-zA-Z_][a-zA-Z0-9_.]*)\s*\)/g)) {
-          if (m[1] && !derivativeVars.includes(m[1])) derivativeVars.push(m[1]);
-        }
+        const maskedCleaned = maskModelicaCommentsAndStrings(cleaned);
+        const isConnect = /^\s*connect\s*\(/.test(maskedCleaned);
+        const derivativeVars = extractDerivativeVars(cleaned, maskedCleaned);
 
         const referencedVars: string[] = [];
         if (!isConnect) {
-          for (const m of cleaned.matchAll(/\b([a-zA-Z_][a-zA-Z0-9_]*)\b/g)) {
+          for (const m of maskedCleaned.matchAll(/\b([a-zA-Z_][a-zA-Z0-9_]*)\b/g)) {
             const ident = m[1]!;
             if (MODELICA_KEYWORDS.has(ident)) continue;
             if (knownVarNames.has(ident) && !referencedVars.includes(ident)) {
@@ -667,23 +865,112 @@ function computeBltAnalysis(components: ModelicaComponentInfo[], equations: Mode
   };
 }
 
+function parseClassHeaderMeta(
+  code: string,
+  layout: ScannedClassLayout | null,
+): { classKind: string; className: string; description: string } {
+  const headerSlice = layout ? code.slice(layout.headerStartOffset, layout.headerEndOffset) : code;
+  const maskedHeader = layout
+    ? layout.maskedText.slice(layout.headerStartOffset, layout.headerEndOffset)
+    : maskModelicaCommentsAndStrings(headerSlice);
+  const kwMatch = maskedHeader.match(
+    /\b(model|block|class|connector|record|package|function|type)\s+([a-zA-Z_][a-zA-Z0-9_]*)/,
+  );
+  const classKind = kwMatch?.[1] ?? "model";
+  const className = layout?.className ?? kwMatch?.[2] ?? "UnnamedModel";
+
+  let description = "";
+  const searchStart = kwMatch ? (kwMatch.index ?? 0) + kwMatch[0].length : 0;
+  let hdrDepth = 0;
+  for (let i = searchStart; i < maskedHeader.length; i++) {
+    const ch = maskedHeader[i]!;
+    if (ch === "(" || ch === "[" || ch === "{") hdrDepth++;
+    else if (ch === ")" || ch === "]" || ch === "}") hdrDepth = Math.max(0, hdrDepth - 1);
+    else if (ch === '"' && hdrDepth === 0) {
+      let qEnd = i + 1;
+      while (qEnd < headerSlice.length) {
+        if (headerSlice[qEnd] === "\\" && qEnd + 1 < headerSlice.length) {
+          qEnd += 2;
+          continue;
+        }
+        if (headerSlice[qEnd] === '"') break;
+        qEnd++;
+      }
+      if (qEnd < headerSlice.length) {
+        description = headerSlice.slice(i + 1, qEnd);
+      }
+      break;
+    }
+  }
+
+  return { classKind, className, description };
+}
+
+function extractExtendsList(code: string, layout: ScannedClassLayout | null): { baseClass: string; line: number }[] {
+  const extendsList: { baseClass: string; line: number }[] = [];
+  const masked = layout?.maskedText ?? maskModelicaCommentsAndStrings(code);
+  const scanStart = layout ? layout.headerEndOffset : 0;
+  const firstEqOrAlg = layout?.sections.find(
+    (s) =>
+      s.kind === "equation" ||
+      s.kind === "initial_equation" ||
+      s.kind === "algorithm" ||
+      s.kind === "initial_algorithm",
+  );
+  const scanEnd = firstEqOrAlg ? firstEqOrAlg.keywordOffset : layout ? layout.endKeywordOffset : code.length;
+
+  let stmtStart = scanStart;
+  let depth = 0;
+  let nestedClassDepth = 0;
+  const nestedClassHeaderRe =
+    /^(?:(?:encapsulated|partial|expandable|impure|pure|redeclare|replaceable|final|inner|outer|operator)\s+)*(?:model|block|class|connector|record|package|function|type)\s+/;
+
+  const lineAtOffset = (off: number): number => {
+    let ln = 1;
+    for (let k = 0; k < off && k < code.length; k++) {
+      if (code.charCodeAt(k) === 10) ln++;
+    }
+    return ln;
+  };
+
+  for (let i = scanStart; i < scanEnd; i++) {
+    const ch = masked[i]!;
+    if (ch === "(" || ch === "[" || ch === "{") depth++;
+    else if (ch === ")" || ch === "]" || ch === "}") depth = Math.max(0, depth - 1);
+    else if (ch === ";" && depth === 0) {
+      const maskedStmt = masked.slice(stmtStart, i);
+      const rawStmt = code.slice(stmtStart, i);
+      const trimmedMasked = maskedStmt.trimStart();
+      const leadOffset = stmtStart + (maskedStmt.length - trimmedMasked.length);
+      stmtStart = i + 1;
+
+      if (/^end(?:\s|$)/.test(trimmedMasked)) {
+        if (nestedClassDepth > 0) nestedClassDepth--;
+        continue;
+      }
+      if (nestedClassHeaderRe.test(trimmedMasked) && findTopLevelEquals(trimmedMasked) === -1) {
+        nestedClassDepth++;
+        continue;
+      }
+      if (nestedClassDepth > 0) continue;
+
+      const extMatch = trimmedMasked.match(/^extends\s+([a-zA-Z_][a-zA-Z0-9_.]*)/);
+      if (extMatch?.[1]) {
+        const idxInRaw = rawStmt.indexOf(extMatch[1]);
+        const baseClass = idxInRaw >= 0 ? rawStmt.slice(idxInRaw, idxInRaw + extMatch[1].length) : extMatch[1];
+        extendsList.push({ baseClass, line: lineAtOffset(leadOffset) });
+      }
+    }
+  }
+  return extendsList;
+}
+
 export function parseModelicaModelForPanel(code: string): ParsedModelicaModel {
   const layout = scanModelicaClassLayout(code);
   const classInstance = buildFallbackClassInstance(code);
 
-  const headerMatch = code.match(
-    /\b(model|block|class|connector|record|package|function|type)\s+([a-zA-Z_][a-zA-Z0-9_]*)(?:\s+"([^"]*)")?/,
-  );
-  const classKind = headerMatch?.[1] ?? "model";
-  const className = layout?.className ?? headerMatch?.[2] ?? "UnnamedModel";
-  const description = headerMatch?.[3] ?? "";
-
-  const extendsList: { baseClass: string; line: number }[] = [];
-  const lines = code.split(/\r?\n/);
-  lines.forEach((ln, idx) => {
-    const m = ln.match(/^\s*extends\s+([a-zA-Z_][a-zA-Z0-9_.]*)/);
-    if (m?.[1]) extendsList.push({ baseClass: m[1], line: idx + 1 });
-  });
+  const { classKind, className, description } = parseClassHeaderMeta(code, layout);
+  const extendsList = extractExtendsList(code, layout);
 
   const components = (layout?.components ?? []).map((decl) => parseComponentInfo(code, decl));
   const connects = (layout?.connects ?? []).map(parseConnectInfo);

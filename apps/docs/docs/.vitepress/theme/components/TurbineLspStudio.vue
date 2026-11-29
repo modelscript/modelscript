@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
-import { useAnsatzOrigin } from "../util/ansatz.js";
+import { useWorkbenchUrls } from "../util/ansatz.js";
 import {
   closeDocsLspBuffer,
   compileStepFromSourcesDocsLsp,
@@ -88,7 +88,7 @@ const emit = defineEmits<{
   (e: "close"): void;
 }>();
 
-const { ansatzOrigin } = useAnsatzOrigin();
+const { editorUrl } = useWorkbenchUrls();
 
 const artifacts = ref<StudioArtifactState[]>(
   TURBINE_ARTIFACTS.map((spec) => ({
@@ -616,7 +616,7 @@ async function openInModelScriptEditor(): Promise<void> {
     0,
     artifacts.value.findIndex((t) => t.id === activeId.value),
   );
-  const url = await buildEditorHandoffUrl(ansatzOrigin.value, artifacts.value, activeIdx);
+  const url = await buildEditorHandoffUrl(editorUrl.value, artifacts.value, activeIdx);
   if (typeof window !== "undefined") {
     window.open(url, "_blank", "noopener,noreferrer");
   }

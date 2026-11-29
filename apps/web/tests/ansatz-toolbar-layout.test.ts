@@ -18,8 +18,8 @@ describe("Ansatz Toolbar & Canvas Sub-Header Architecture", () => {
       "ModelScriptEditorNavbar must render Workbench View SegmentedControl",
     );
     assert.ok(
-      content.includes("SegmentedControl.Button") && content.includes("leadingIcon={tab.icon}"),
-      "ModelScriptEditorNavbar must render responsive SegmentedControl.Button tabs with leadingIcon",
+      content.includes("SegmentedControl.Button") && !content.includes("leadingIcon={tab.icon}"),
+      "ModelScriptEditorNavbar must render text-only SegmentedControl.Button tabs without leadingIcon",
     );
     assert.ok(
       content.includes('id: "icon"') && content.includes('onSelectDiagramType?.("icon")'),
@@ -28,7 +28,7 @@ describe("Ansatz Toolbar & Canvas Sub-Header Architecture", () => {
     assert.ok(content.includes('onViewChange?.("3d")'), "ModelScriptEditorNavbar must support 3D view");
     assert.ok(content.includes('onViewChange?.("inspector")'), "ModelScriptEditorNavbar must support Inspector view");
     assert.ok(content.includes('onViewChange?.("code")'), "ModelScriptEditorNavbar must support Code view");
-    assert.ok(content.includes("SplitToggleButton"), "ModelScriptEditorNavbar must render Split toggle button");
+    assert.ok(!content.includes("<SplitToggleButton"), "ModelScriptEditorNavbar must not render Split toggle button");
     assert.ok(
       content.includes("supportsSimulation && onSimulate"),
       "ModelScriptEditorNavbar must gate Run button on supportsSimulation",

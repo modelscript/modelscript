@@ -16,8 +16,8 @@ export function detectOwl2Format(source: string, fileUri?: string): Owl2Format {
   if (fileUri) {
     const lower = fileUri.toLowerCase();
     if (lower.endsWith(".ttl")) return "ttl";
-    if (lower.endsWith(".owx")) return "owx";
-    if (lower.endsWith(".ofn")) return "ofn";
+    if (lower.endsWith(".owx") || lower.endsWith(".rdf")) return "owx";
+    if (lower.endsWith(".ofn") || lower.endsWith(".fss")) return "ofn";
   }
   const trimmed = source.trimStart();
   if (

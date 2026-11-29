@@ -159,7 +159,7 @@ function NumericParameterRow({
                 )
               : undefined
           }
-          style={{ width: 120, height: 24, fontSize: 12 }}
+          style={{ width: 92, flexShrink: 0, height: 24, fontSize: 12 }}
         />
       )}
     </div>
@@ -263,7 +263,7 @@ function EnumParameterRow({
 // Shared helpers
 // ──────────────────────────────────────────────────────────────────
 function ResetButton({ visible, name, onReset }: { visible: boolean; name: string; onReset: (name: string) => void }) {
-  if (!visible) return <div style={{ width: 24, flexShrink: 0 }} />;
+  if (!visible) return null;
   return (
     <IconButton
       icon={SyncIcon}
@@ -284,14 +284,15 @@ function formatUnit(unit: string): string {
 const ROW_STYLE: React.CSSProperties = {
   display: "flex",
   alignItems: "center",
-  gap: 6,
-  padding: "4px 12px",
-  fontSize: 13,
+  gap: 4,
+  padding: "4px 10px",
+  fontSize: 12,
 };
 
 function labelStyle(isOverridden: boolean): React.CSSProperties {
   return {
     flex: 1,
+    minWidth: 0,
     overflow: "hidden",
     textOverflow: "ellipsis",
     whiteSpace: "nowrap",

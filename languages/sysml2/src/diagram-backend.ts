@@ -449,6 +449,11 @@ export class SysML2DiagramBackend implements DiagramBackend {
             { label: "Part", className: "PartDefinition" },
             { label: "Port", className: "PortDefinition" },
             { label: "Item", className: "ItemDefinition" },
+            { label: "Attribute", className: "AttributeDefinition" },
+            { label: "Connection", className: "ConnectionDefinition" },
+            { label: "Interface", className: "InterfaceDefinition" },
+            { label: "Allocation", className: "AllocationDefinition" },
+            { label: "Package", className: "Package" },
           ],
         },
         {
@@ -456,13 +461,16 @@ export class SysML2DiagramBackend implements DiagramBackend {
           items: [
             { label: "Action", className: "ActionDefinition" },
             { label: "State", className: "StateDefinition" },
+            { label: "Calculation", className: "CalculationDefinition" },
+            { label: "Use Case", className: "UseCaseDefinition" },
           ],
         },
         {
-          name: "Requirements",
+          name: "Requirements & Verification",
           items: [
             { label: "Requirement", className: "RequirementDefinition" },
             { label: "Constraint", className: "ConstraintDefinition" },
+            { label: "Verification Case", className: "VerificationCaseDefinition" },
           ],
         },
       ],

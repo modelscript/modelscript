@@ -3,8 +3,15 @@
 import {
   amplActionHandlers,
   amplLanguage,
+  formatAmplDocument,
+  getAmplCodeActions,
+  getAmplCompletions,
+  getAmplDefinition,
   getAmplDocumentSymbols,
   getAmplHover,
+  getAmplInlayHints,
+  getAmplReferences,
+  getAmplRenameEdits,
   getAmplSemanticTokens,
   validateAmpl,
 } from "@modelscript/ampl";
@@ -40,8 +47,10 @@ import type { WorkspaceManager } from "../../services/workspace-manager.js";
 import { globalLanguageRegistry } from "../LanguageRegistry.js";
 import {
   type DocInput,
+  docOffsetAt,
   docText,
   docUri,
+  fullDocReplaceTextEdit,
   offsetToPos,
   registerStandardPlugin,
   toCompletionItems,
@@ -69,13 +78,32 @@ export function registerSystemsScientificPlugins(workspaceManager: WorkspaceMana
   registerStandardPlugin({
     id: "ampl",
     name: "AMPL",
-    extensions: [".mod", ".dat", ".ampl"],
+    extensions: [".mod", ".dat", ".ampl", ".run", ".mps"],
     languageDef: amplLanguage,
     symbols: getAmplDocumentSymbols,
     hoverPos: getAmplHover,
     validate: validateAmpl,
     actionHandlers: amplActionHandlers,
     customHandlers: {
+      complete: (offset: number, text: string) => toCompletionItems(getAmplCompletions(text, offset)),
+      definition: (offset: number, text: string, uri?: string) => getAmplDefinition(text, offset, uri),
+      references: (offset: number, text: string, uri?: string) => getAmplReferences(text, offset, uri),
+      rename: (doc: DocInput, position: import("vscode-languageserver").Position, newName: string) =>
+        getAmplRenameEdits(docText(doc), docOffsetAt(doc, position), newName, docUri(doc)) as unknown as
+          import("vscode-languageserver").WorkspaceEdit | null,
+      codeActions: (
+        doc: DocInput,
+        _range: import("vscode-languageserver").Range,
+        diagnostics: import("vscode-languageserver").Diagnostic[],
+      ) =>
+        getAmplCodeActions(
+          docText(doc),
+          diagnostics,
+          docUri(doc),
+        ) as unknown as import("vscode-languageserver").CodeAction[],
+      format: (doc: DocInput) => fullDocReplaceTextEdit(doc, formatAmplDocument(docText(doc))),
+      inlayHints: (doc: DocInput, range?: import("vscode-languageserver").Range) =>
+        getAmplInlayHints(docText(doc), range) as unknown as import("vscode-languageserver").InlayHint[],
       semanticTokens: (doc: DocInput) => getAmplSemanticTokens(docText(doc)),
     },
   });

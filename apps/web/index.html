@@ -101,9 +101,33 @@
     <meta name="twitter:image:alt" content="Ansatz | The Federated Scientific &amp; Engineering Network" />
     <title>Ansatz</title>
     <script>
-      if (/^\/(editor|ansatz|ansatz|sketch)(\/|$)/.test(window.location.pathname)) {
-        document.title = "Ansatz";
-      }
+      (function () {
+        var pathname = window.location.pathname || "";
+        var hostname = (window.location.hostname || "").toLowerCase();
+        var search = window.location.search || "";
+        var isEditorPath = /^\/(?:embed\/)?(editor|ansatz|sketch)(\/|$)/.test(pathname);
+        var isEditorHost = /^editor\.(?:modelscript\.org|localhost)$/.test(hostname);
+        var isModelScriptSurface =
+          isEditorPath ||
+          isEditorHost ||
+          hostname === "modelscript.org" ||
+          hostname.endsWith(".modelscript.org") ||
+          /^(?:docs|blog|studio|registry)\.localhost$/.test(hostname) ||
+          /[?&]standalone=(?:1|true)\b/i.test(search);
+        if (isModelScriptSurface) {
+          document.title = isEditorPath || isEditorHost ? "ModelScript Editor" : "ModelScript";
+          var isDark = document.documentElement.getAttribute("data-theme") === "dark";
+          var iconHref = isDark ? "/ms-logo-light.png" : "/ms-logo.png";
+          var links = document.querySelectorAll('link[rel="icon"]');
+          for (var i = 0; i < links.length; i++) {
+            var link = links[i];
+            if (link.getAttribute("type") === "image/svg+xml" || (link.getAttribute("href") || "").indexOf("ansatz") !== -1) {
+              link.setAttribute("type", "image/png");
+              link.setAttribute("href", iconHref);
+            }
+          }
+        }
+      })();
     </script>
   </head>
 

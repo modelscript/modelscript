@@ -583,7 +583,12 @@ export function renderQifSpcChartSvg(spc: QifSpcSummaryLike): string {
     `<text x="${chartX - 8}" y="${y133 + 4}" fill="#4ade80" font-size="10" text-anchor="end">1.33 (6σ)</text>`,
   );
 
-  const metrics = spc.metrics.slice(0, 10);
+  const rawMetrics = Array.isArray(spc.metrics)
+    ? spc.metrics
+    : Array.isArray((spc as unknown as { characteristics?: typeof spc.metrics }).characteristics)
+      ? (spc as unknown as { characteristics: typeof spc.metrics }).characteristics
+      : [];
+  const metrics = rawMetrics.slice(0, 10);
   const colW = metrics.length > 0 ? chartW / metrics.length : chartW;
 
   metrics.forEach((m, i) => {
@@ -1114,4 +1119,233 @@ export function renderQif3dIsometricSvg(doc: QifDocumentLike, options: Qif3dIsom
     ${renderedElements.join("\n    ")}
   </g>
 </svg>`;
+}
+
+/**
+ * Builds an interactive X6 DiagramData graph from a QIF 3.0 document showing
+ * Datums -> Features -> GD&T Characteristics with tolerance zones and PASS/FAIL status.
+ */
+export function buildQifDiagram(doc: QifDocumentLike): {
+  className: string;
+  coordinateSystem: { extent: [[number, number], [number, number]] };
+  nodes: Array<{
+    id: string;
+    name: string;
+    className: string;
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+    ports: Array<{ id: string; name: string; x: number; y: number }>;
+    parameters: Record<string, string>;
+    iconSvg: string;
+  }>;
+  edges: Array<{
+    id: string;
+    source: string;
+    sourcePort: string;
+    target: string;
+    targetPort: string;
+    label?: string;
+    color?: string;
+  }>;
+} {
+  const datums = doc.datumDefinitions ?? [];
+  const features = doc.features ?? [];
+  const chars = doc.characteristics ?? [];
+  const actuals = doc.actuals ?? [];
+
+  const actualsByChar = new Map<string, QifActualLike[]>();
+  for (const a of actuals) {
+    const list = actualsByChar.get(a.characteristicId) ?? [];
+    list.push(a);
+    actualsByChar.set(a.characteristicId, list);
+  }
+
+  const nodes: Array<{
+    id: string;
+    name: string;
+    className: string;
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+    ports: Array<{ id: string; name: string; x: number; y: number }>;
+    parameters: Record<string, string>;
+    iconSvg: string;
+  }> = [];
+  const edges: Array<{
+    id: string;
+    source: string;
+    sourcePort: string;
+    target: string;
+    targetPort: string;
+    label?: string;
+    color?: string;
+  }> = [];
+
+  const colGap = 280;
+  const rowGap = 110;
+
+  const makeBoxSvg = (w: number, h: number, accent: string, badge: string, title: string, subtitle: string): string =>
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">
+      <rect x="1" y="1" width="${w - 2}" height="${h - 2}" rx="8" fill="#161b22" stroke="${accent}" stroke-width="1.5"/>
+      <rect x="1" y="1" width="6" height="${h - 2}" rx="3" fill="${accent}"/>
+      <text x="16" y="20" fill="${accent}" font-size="10" font-weight="700" font-family="monospace">${escapeXml(badge)}</text>
+      <text x="16" y="40" fill="#e6edf3" font-size="12.5" font-weight="600" font-family="sans-serif">${escapeXml(title)}</text>
+      <text x="16" y="58" fill="#8b949e" font-size="10.5" font-family="monospace">${escapeXml(subtitle)}</text>
+    </svg>`;
+
+  // Column 0: Datums
+  const datumNodeByLabel = new Map<string, string>();
+  datums.forEach((d, idx) => {
+    const id = `datum_${d.id}`;
+    datumNodeByLabel.set(d.label.toUpperCase(), id);
+    const w = 180;
+    const h = 72;
+    nodes.push({
+      id,
+      name: `Datum ${d.label}`,
+      className: "QIF.DatumDefinition",
+      x: 40,
+      y: 40 + idx * rowGap,
+      width: w,
+      height: h,
+      ports: [{ id: "out", name: "out", x: w, y: h / 2 }],
+      parameters: { id: d.id, label: d.label, featureId: d.featureId ?? "" },
+      iconSvg: makeBoxSvg(w, h, "#38bdf8", "DATUM", `Datum [${d.label}]`, d.featureId ? `→ ${d.featureId}` : d.id),
+    });
+  });
+
+  // Column 1: Features
+  const featureNodeById = new Map<string, string>();
+  features.forEach((f, idx) => {
+    const id = `feature_${f.id}`;
+    featureNodeById.set(f.id, id);
+    const w = 210;
+    const h = 72;
+    const sub = [f.featureType, f.nominalSize != null ? `Ø${f.nominalSize}` : "", f.stepEntityId ?? ""]
+      .filter(Boolean)
+      .join(" · ");
+    nodes.push({
+      id,
+      name: f.name || f.id,
+      className: `QIF.${f.featureType}Feature`,
+      x: 40 + colGap,
+      y: 40 + idx * rowGap,
+      width: w,
+      height: h,
+      ports: [
+        { id: "in", name: "in", x: 0, y: h / 2 },
+        { id: "out", name: "out", x: w, y: h / 2 },
+      ],
+      parameters: {
+        id: f.id,
+        type: f.featureType,
+        ...(f.nominalSize != null ? { nominalSize: String(f.nominalSize) } : {}),
+        ...(f.stepEntityId != null ? { stepEntityId: String(f.stepEntityId) } : {}),
+      },
+      iconSvg: makeBoxSvg(w, h, "#2dd4bf", f.featureType.toUpperCase(), f.name || f.id, sub || f.id),
+    });
+  });
+
+  // Datum -> Feature edges
+  datums.forEach((d) => {
+    if (!d.featureId) return;
+    const target = featureNodeById.get(d.featureId);
+    if (target) {
+      edges.push({
+        id: `e_datum_${d.id}_${d.featureId}`,
+        source: `datum_${d.id}`,
+        sourcePort: "out",
+        target,
+        targetPort: "in",
+        label: `[${d.label}]`,
+        color: "#38bdf8",
+      });
+    }
+  });
+
+  // Column 2: Characteristics
+  chars.forEach((c, idx) => {
+    const id = `char_${c.id}`;
+    const w = 240;
+    const h = 76;
+    const list = actualsByChar.get(c.id) ?? [];
+    const hasFail = list.some((a) => a.status === "FAIL");
+    const hasPass = list.some((a) => a.status === "PASS");
+    const status = hasFail ? "FAIL" : hasPass ? "PASS" : "NOMINAL";
+    const accent = hasFail ? "#ef4444" : hasPass ? "#10b981" : "#f59e0b";
+    const sym = getGdtSymbol(c.gdtType);
+    const mod = getMaterialModifierSymbol(c.materialCondition);
+    const latest = list[list.length - 1];
+    const sub = [
+      `${sym} ${c.toleranceZone}${mod}`,
+      latest ? `act=${latest.measuredValue}` : "",
+      list.length > 1 ? `(${list.length} pts)` : "",
+    ]
+      .filter(Boolean)
+      .join(" · ");
+
+    nodes.push({
+      id,
+      name: c.name || c.id,
+      className: `QIF.${c.gdtType}Characteristic`,
+      x: 40 + colGap * 2,
+      y: 40 + idx * rowGap,
+      width: w,
+      height: h,
+      ports: [{ id: "in", name: "in", x: 0, y: h / 2 }],
+      parameters: {
+        id: c.id,
+        gdtType: c.gdtType,
+        toleranceZone: String(c.toleranceZone),
+        status,
+        ...(latest ? { measuredValue: String(latest.measuredValue) } : {}),
+      },
+      iconSvg: makeBoxSvg(w, h, accent, `${c.gdtType.toUpperCase()} · ${status}`, c.name || c.id, sub),
+    });
+
+    for (const fid of c.featureIds ?? []) {
+      const src = featureNodeById.get(fid);
+      if (src) {
+        edges.push({
+          id: `e_feat_${fid}_${c.id}`,
+          source: src,
+          sourcePort: "out",
+          target: id,
+          targetPort: "in",
+          label: sym,
+          color: accent,
+        });
+      }
+    }
+    for (const dref of c.datumReferences ?? []) {
+      const dNode = datumNodeByLabel.get(dref.datumLabel.toUpperCase());
+      if (dNode) {
+        edges.push({
+          id: `e_drf_${dref.datumLabel}_${c.id}`,
+          source: dNode,
+          sourcePort: "out",
+          target: id,
+          targetPort: "in",
+          label: `DRF ${dref.datumLabel}`,
+          color: "#64748b",
+        });
+      }
+    }
+  });
+
+  const maxRows = Math.max(datums.length, features.length, chars.length, 1);
+  return {
+    className: doc.qpId || "QIFDocument",
+    coordinateSystem: {
+      extent: [
+        [0, 0],
+        [920, Math.max(320, 80 + maxRows * rowGap)],
+      ],
+    },
+    nodes,
+    edges,
+  };
 }

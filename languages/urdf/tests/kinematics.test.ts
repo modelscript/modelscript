@@ -7,6 +7,7 @@ import {
   computeForwardDynamicsAba,
   computeForwardKinematics,
   computeInverseDynamicsRnea,
+  simulateUrdfRobot,
 } from "../src/kinematics/index.js";
 import { parseUrdf } from "../src/parser/index.js";
 
@@ -201,11 +202,8 @@ describe("URDF Kinematics & Featherstone Algorithms (@modelscript/urdf)", () => 
   });
 
   it("should compute 3D visual/collision poses and live Digital Twin telemetry (velocity, gripper opening, clearance)", async () => {
-    const {
-      computeRobotVisualAndCollisionPoses,
-      computeLiveDigitalTwinTelemetry,
-      interpolateJointTrajectory,
-    } = await import("../src/kinematics/trajectory.js");
+    const { computeRobotVisualAndCollisionPoses, computeLiveDigitalTwinTelemetry, interpolateJointTrajectory } =
+      await import("../src/kinematics/trajectory.js");
 
     const cellUrdf = `<?xml version="1.0"?>
 <robot name="test_cell">
@@ -321,5 +319,132 @@ describe("URDF Kinematics & Featherstone Algorithms (@modelscript/urdf)", () => 
       `Expected self/ground clearance rather than phantom obstacle, got ${telemetry.clearance.nearestObstacleName}`,
     );
   });
-});
 
+  it("should integrate coupled Featherstone ABA forward dynamics with RK4 in simulateUrdfRobot", () => {
+    // 1. Analytical verification: single free rotor under constant torque in zero-G (I * qdd = tau)
+    const rotorUrdf = `<?xml version="1.0"?>
+<robot name="free_rotor">
+  <link name="base_link">
+    <inertial><mass value="10.0"/><inertia ixx="1" iyy="1" izz="1"/></inertial>
+  </link>
+  <link name="rotor">
+    <inertial><mass value="1.0"/><inertia ixx="0.5" iyy="0.5" izz="2.0"/></inertial>
+  </link>
+  <joint name="spin" type="continuous">
+    <parent link="base_link"/><child link="rotor"/>
+    <axis xyz="0 0 1"/>
+  </joint>
+</robot>`;
+    const rotor = parseUrdf(rotorUrdf);
+    const tau = 4.0; // Izz = 2.0 -> qdd = 2.0 rad/s^2
+    const T = 0.5;
+    const rotorSim = simulateUrdfRobot(rotor, {
+      startTime: 0,
+      stopTime: T,
+      numSteps: 50,
+      gravity: [0, 0, 0],
+      torques: { spin: tau },
+    });
+
+    assert.equal(rotorSim.time.length, 51);
+    assert.ok(rotorSim.states.includes("spin.q"));
+    assert.ok(rotorSim.states.includes("spin.qd"));
+    assert.ok(rotorSim.states.includes("rotor.x"));
+    assert.ok(rotorSim.states.includes("rotor.y"));
+    assert.ok(rotorSim.states.includes("rotor.z"));
+
+    const finalQ = rotorSim.trajectories["spin.q"]![50]!;
+    const finalQd = rotorSim.trajectories["spin.qd"]![50]!;
+    const expectedQ = 0.5 * (tau / 2.0) * T * T; // 0.25 rad
+    const expectedQd = (tau / 2.0) * T; // 1.0 rad/s
+    assert.ok(Math.abs(finalQ - expectedQ) < 1e-6, `Expected q=${expectedQ}, got ${finalQ}`);
+    assert.ok(Math.abs(finalQd - expectedQd) < 1e-6, `Expected qd=${expectedQd}, got ${finalQd}`);
+
+    // 2. Coupled 2-link pendulum under gravity with damping & FK world coordinates
+    const makeDoublePendulum = (damping: number) => `<?xml version="1.0"?>
+<robot name="double_pendulum">
+  <link name="base_link">
+    <inertial><mass value="10.0"/><inertia ixx="1" iyy="1" izz="1"/></inertial>
+  </link>
+  <link name="upper_arm">
+    <inertial>
+      <origin xyz="0.5 0 0" rpy="0 0 0"/>
+      <mass value="2.0"/>
+      <inertia ixx="0.02" iyy="0.05" izz="0.05"/>
+    </inertial>
+  </link>
+  <link name="forearm">
+    <inertial>
+      <origin xyz="0.4 0 0" rpy="0 0 0"/>
+      <mass value="1.0"/>
+      <inertia ixx="0.01" iyy="0.03" izz="0.03"/>
+    </inertial>
+  </link>
+  <joint name="shoulder" type="revolute">
+    <parent link="base_link"/><child link="upper_arm"/>
+    <origin xyz="0 0 1.5" rpy="0 0 0"/>
+    <axis xyz="0 1 0"/>
+    <limit lower="-0.5" upper="0.8" effort="100" velocity="20"/>
+    <dynamics damping="${damping}" friction="0.0"/>
+  </joint>
+  <joint name="elbow" type="revolute">
+    <parent link="upper_arm"/><child link="forearm"/>
+    <origin xyz="1.0 0 0" rpy="0 0 0"/>
+    <axis xyz="0 1 0"/>
+    <limit lower="-1.2" upper="1.2" effort="100" velocity="20"/>
+    <dynamics damping="${damping}" friction="0.0"/>
+  </joint>
+</robot>`;
+
+    const undampedRobot = parseUrdf(makeDoublePendulum(0.0));
+    const dampedRobot = parseUrdf(makeDoublePendulum(2.5));
+
+    const undampedSim = simulateUrdfRobot(undampedRobot, {
+      startTime: 0,
+      stopTime: 0.6,
+      numSteps: 120,
+      gravity: [0, 0, -9.80665],
+      initialQ: { shoulder: 0.0, elbow: 0.1 },
+    });
+
+    const dampedSim = simulateUrdfRobot(dampedRobot, {
+      startTime: 0,
+      stopTime: 0.6,
+      numSteps: 120,
+      gravity: [0, 0, -9.80665],
+      initialQ: { shoulder: 0.0, elbow: 0.1 },
+    });
+
+    // Under gravity [-9.80665 Z], horizontal arm (+X) rotates positively around +Y (tip moves downward in -Z)
+    const forearmZ0 = undampedSim.trajectories["forearm.z"]![0]!;
+    const forearmZMid = undampedSim.trajectories["forearm.z"]![40]!;
+    assert.ok(
+      forearmZMid < forearmZ0,
+      `Expected forearm to swing downward under gravity (${forearmZ0} -> ${forearmZMid})`,
+    );
+
+    // Joint limits [-0.5, 0.8] on shoulder must be respected at every step
+    for (const qVal of undampedSim.trajectories["shoulder.q"]!) {
+      assert.ok(qVal >= -0.5 - 1e-9 && qVal <= 0.8 + 1e-9, `Shoulder joint exceeded limits: ${qVal}`);
+    }
+
+    // Damping must reduce peak joint speed compared to undamped
+    const maxUndampedSpeed = Math.max(...undampedSim.trajectories["shoulder.qd"]!.map(Math.abs));
+    const maxDampedSpeed = Math.max(...dampedSim.trajectories["shoulder.qd"]!.map(Math.abs));
+    assert.ok(
+      maxDampedSpeed < maxUndampedSpeed,
+      `Expected damping to reduce peak speed (${maxDampedSpeed} < ${maxUndampedSpeed})`,
+    );
+
+    // Link world trajectories must match computeForwardKinematics at the final step
+    const lastIdx = undampedSim.time.length - 1;
+    const fkFinal = computeForwardKinematics(undampedRobot, {
+      shoulder: undampedSim.trajectories["shoulder.q"]![lastIdx]!,
+      elbow: undampedSim.trajectories["elbow.q"]![lastIdx]!,
+    });
+    const forearmPose = fkFinal.get("forearm")!;
+    assert.ok(Math.abs(undampedSim.trajectories["forearm.x"]![lastIdx]! - forearmPose.position[0]) < 1e-9);
+    assert.ok(Math.abs(undampedSim.trajectories["forearm.y"]![lastIdx]! - forearmPose.position[1]) < 1e-9);
+    assert.ok(Math.abs(undampedSim.trajectories["forearm.z"]![lastIdx]! - forearmPose.position[2]) < 1e-9);
+  });
+});

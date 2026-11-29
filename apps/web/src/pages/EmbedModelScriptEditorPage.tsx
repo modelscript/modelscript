@@ -15,6 +15,7 @@ import {
   inferDialectFromFilename,
   isMultiFileArtifact,
 } from "../util/editor-routing";
+import { isModelScriptOrgHost } from "../util/host-mode";
 import { safeJsonParse } from "../util/json";
 import { useOembedDiscovery, usePageTitle } from "../util/title";
 
@@ -101,7 +102,8 @@ interface EmbedPayload {
 export const EmbedModelScriptEditorPage: React.FC = () => {
   const location = useLocation();
   const branding = useInstanceBranding();
-  const brandName = branding.instanceName || "Ansatz";
+  const isStandaloneModelScript = isModelScriptOrgHost();
+  const brandName = isStandaloneModelScript ? "ModelScript" : branding.instanceName || "ModelScript";
   const initialSearchParams = new URLSearchParams(location.search);
   const initialLangParam =
     initialSearchParams.get("lang") || initialSearchParams.get("dialect") || initialSearchParams.get("language");
@@ -569,11 +571,11 @@ export const EmbedModelScriptEditorPage: React.FC = () => {
         rel="noopener noreferrer"
         title={
           targetInfo.target === "ide"
-            ? `Open full project in ${brandName} IDE`
-            : `Open interactive model in ${brandName} Ansatz`
+            ? `Open full project in ${brandName} Studio`
+            : `Open interactive model in ModelScript Editor`
         }
       >
-        <span>{targetInfo.target === "ide" ? `${brandName} IDE 🛠️` : `${brandName} Ansatz ⚡`}</span>
+        <span>{targetInfo.target === "ide" ? `${brandName} Studio 🛠️` : "ModelScript Editor ⚡"}</span>
         <LinkExternalIcon size={12} />
       </WatermarkPill>
     </EmbedContainer>

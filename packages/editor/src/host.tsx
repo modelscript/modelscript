@@ -332,6 +332,8 @@ export interface EditorHostAdapter {
   lspBasePath?: string | undefined;
   /** Disable remote registry/API lookups inside the LSP worker (e.g., static docs builds). */
   disableRemoteLookups?: boolean | undefined;
+  /** Enable loading locally staged standard library archives (MSL, SysML, SPICE) even when remote lookups are disabled. */
+  enableLocalStdlibs?: boolean | undefined;
   /** Optional single-language lock ID (restricts UI/templates to one language). */
   singleLanguageId?: string | undefined;
   /** Optional shortlink creator for Share modal. */
@@ -388,6 +390,7 @@ const EDITOR_LSP_HOST_CONFIG_SYMBOL = Symbol.for("@modelscript/editor/lspHostCon
 export interface EditorLspHostConfig {
   lspBasePath?: string | undefined;
   disableRemoteLookups?: boolean | undefined;
+  enableLocalStdlibs?: boolean | undefined;
 }
 
 export function setActiveEditorLspHostConfig(config: EditorLspHostConfig | null): void {
@@ -416,11 +419,12 @@ export const EditorHostProvider: React.FC<{
     setActiveEditorLspHostConfig({
       lspBasePath: host.lspBasePath,
       disableRemoteLookups: host.disableRemoteLookups,
+      enableLocalStdlibs: host.enableLocalStdlibs,
     });
     return () => {
       setActiveEditorLspHostConfig(null);
     };
-  }, [host.lspBasePath, host.disableRemoteLookups]);
+  }, [host.lspBasePath, host.disableRemoteLookups, host.enableLocalStdlibs]);
 
   useEffect(() => {
     if (!host.lspTransport) return;

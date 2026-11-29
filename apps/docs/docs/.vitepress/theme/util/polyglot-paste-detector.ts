@@ -6,11 +6,19 @@
  * alongside the stateful ModelScript Editor handoff URL encoder (`#m=<deflated-base64url>`).
  */
 
+import { buildEditorHref } from "./ansatz";
+
 export {
-  UNIQUE_EXT_TO_SLUG,
+  applyStackedFaults,
   detectPolyglotLanguage,
+  getFaultCatalogForLanguage,
   injectRealisticFault,
+  UNIQUE_EXT_TO_SLUG,
+  type AppliedFaultSummary,
   type DetectedLanguageMatch,
+  type FaultCategory,
+  type FaultDefinition,
+  type StackedFaultResult,
 } from "@modelscript/lsp/utils/polyglot-detector.js";
 
 function bytesToBase64Url(bytes: Uint8Array): string {
@@ -54,10 +62,12 @@ export async function buildEditorHandoffUrl(
       await writer.close();
       const buf = await new Response(cs.readable).arrayBuffer();
       const token = bytesToBase64Url(new Uint8Array(buf));
-      return `${ansatzOrigin}/editor#m=${token}`;
+      return buildEditorHref(ansatzOrigin, { hash: `m=${token}` });
     }
   } catch {
     // Fallback to raw dialect hash below
   }
-  return `${ansatzOrigin}/editor#${encodeURIComponent(active.langSlug)}=${encodeURIComponent(active.code)}`;
+  return buildEditorHref(ansatzOrigin, {
+    hash: `${encodeURIComponent(active.langSlug)}=${encodeURIComponent(active.code)}`,
+  });
 }

@@ -288,8 +288,12 @@ export function registerTreeHandlers(context: LspContext) {
       return null;
     }
     const cleanName = className.startsWith("__LIB__:") ? className.slice("__LIB__:".length) : className;
+    const isUnqualifiedLocal = Boolean(uri) && !cleanName.includes(".");
+    const scopedKey = isUnqualifiedLocal ? `${uri}::${cleanName}` : cleanName;
 
-    const existingCached = getCachedClassIcon(cleanName) ?? getCachedClassIcon(className);
+    const existingCached = isUnqualifiedLocal
+      ? iconCache.get(scopedKey)
+      : (getCachedClassIcon(cleanName) ?? getCachedClassIcon(className));
     if (existingCached !== undefined) {
       return existingCached || null;
     }
@@ -308,6 +312,8 @@ export function registerTreeHandlers(context: LspContext) {
     // Yield to event loop to avoid blocking LSP completely
     await new Promise((r) => setTimeout(r, 0));
 
+    const isModelicaUri = !uri || /\.(mo|msx|modelscript)($|\?|#)/i.test(uri);
+
     // Check if unified index has this symbol with metadata.iconSvg (e.g. PSCAD components)
     const uw = context.workspaceManager.unifiedWorkspace;
     const unified = typeof uw?.getIndex === "function" ? uw.getIndex() : undefined;
@@ -323,14 +329,15 @@ export function registerTreeHandlers(context: LspContext) {
         let sawModelica = false;
         for (const id of symIds) {
           const entry = unified.symbols.get(id);
-          if (entry?.metadata?.["iconSvg"]) {
+          const entryLang = String(entry?.language ?? entry?.metadata?.["language"] ?? "").toLowerCase();
+          const entryIsModelica = !entryLang || entryLang === "modelica" || entryLang === "modelscript";
+          if (entry?.metadata?.["iconSvg"] && (!isModelicaUri || entryIsModelica)) {
             const svg = String(entry.metadata["iconSvg"]);
             iconCache.set(className, svg);
             iconCache.set(cleanName, svg);
             return svg;
           }
-          const entryLang = String(entry?.language ?? entry?.metadata?.["language"] ?? "").toLowerCase();
-          if (entryLang && entryLang !== "modelica" && entryLang !== "modelscript") {
+          if (!isModelicaUri && !entryIsModelica) {
             const diagSpec =
               globalLibraryRegistry.getDiagramSpec(entryLang, cleanName) ??
               globalLibraryRegistry.getDiagramSpec(entryLang, className);
@@ -340,23 +347,55 @@ export function registerTreeHandlers(context: LspContext) {
               return diagSpec.svg;
             }
           }
-          if (entryLang === "pscad" || entry?.ruleName?.startsWith("pscad")) {
+          if (!isModelicaUri && (entryLang === "pscad" || entry?.ruleName?.startsWith("pscad"))) {
             // PSCAD project, case study, or library container without cleanroom diagram icon
             iconCache.set(className, null);
             iconCache.set(cleanName, null);
             return null;
           }
-          if (entryLang && entryLang !== "modelica" && entryLang !== "modelscript") {
+          if (!entryIsModelica) {
             sawNonModelicaOnly = true;
           } else if (entry) {
             sawModelica = true;
           }
         }
-        if (sawNonModelicaOnly && !sawModelica) {
+        if (sawNonModelicaOnly && !sawModelica && !isModelicaUri) {
           iconCache.set(className, null);
           iconCache.set(cleanName, null);
           return null;
         }
+      }
+    }
+
+    // For Modelica documents, resolve the Modelica class's own Icon annotation first
+    // so short names like "Ground" are not hijacked by another language's library spec.
+    if (!isNonModelicaUri && isModelicaUri) {
+      const getIconSvg = getClassIconSvg as (cls: unknown, size: number, flag: boolean) => string | null | undefined;
+      try {
+        const cls = context.workspaceManager.resolveClassInstance(uri || "file:///", cleanName, {
+          iconOnly: true,
+        });
+        if (cls) {
+          if (cls.compositeName) {
+            const fqnCached = getCachedClassIcon(cls.compositeName);
+            if (fqnCached) {
+              iconCache.set(className, fqnCached);
+              iconCache.set(cleanName, fqnCached);
+              return fqnCached;
+            }
+          }
+          const svg = getIconSvg(cls, 20, false);
+          if (svg) {
+            iconCache.set(scopedKey, svg);
+            if (!isUnqualifiedLocal) {
+              iconCache.set(className, svg);
+              iconCache.set(cleanName, svg);
+            }
+            return svg;
+          }
+        }
+      } catch (_e) {
+        // fall through to registry lookup
       }
     }
 
@@ -370,7 +409,7 @@ export function registerTreeHandlers(context: LspContext) {
       return registryHit.spec.svg;
     }
 
-    if (isNonModelicaUri) {
+    if (isNonModelicaUri || isModelicaUri) {
       iconCache.set(className, null);
       iconCache.set(cleanName, null);
       return null;

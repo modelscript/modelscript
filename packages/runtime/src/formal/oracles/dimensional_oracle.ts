@@ -116,6 +116,10 @@ export class DimensionalTheoryOracle implements TheoryOracle {
     this.trail.reset();
   }
 
+  public hasActiveState(): boolean {
+    return this.varDimensions.size > 0 || this.pendingOps.length > 0;
+  }
+
   public pushLevel(): void {
     this.trail.pushLevel();
   }

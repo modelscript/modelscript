@@ -175,35 +175,21 @@ describe("@modelscript/docs browser showcase smoke", () => {
         await page.locator("#polyglot-sandbox .sb-diag-item").first().click({ force: true });
       }
 
-      const shareBtn = page.locator("#polyglot-sandbox button:has-text('Share')").first();
       if ((await langTrigger.count()) > 0) {
-        assert.ok((await shareBtn.count()) > 0, "Expected Share button in sandbox header");
-      }
-
-      const twinDemoBtn = page.locator("#polyglot-sandbox button:has-text('SysML + SPICE Twin')").first();
-      if ((await twinDemoBtn.count()) > 0) {
-        await twinDemoBtn.click({ force: true });
-        await page.locator("#polyglot-sandbox .sb-scope-toggle").first().waitFor({ state: "visible", timeout: 10000 });
-        const fixBtn = page.locator("#polyglot-sandbox button:has-text('Apply QuickFix')").first();
-        await fixBtn.waitFor({ state: "visible", timeout: 25000 });
-        await fixBtn.click({ force: true });
-        try {
-          await page
-            .locator("#polyglot-sandbox .sb-thread-box.is-sat")
-            .first()
-            .waitFor({ state: "visible", timeout: 20000 });
-        } catch (err) {
-          const boxText = await page
-            .locator("#polyglot-sandbox .sb-results-pane")
-            .first()
-            .innerText()
-            .catch(() => "<none>");
-          throw new Error(`Digital thread did not reach SAT after QuickFix.\nPanel text: ${boxText}\n${err}`);
-        }
-        await page
-          .locator("#polyglot-sandbox .ms-unified-mount .monaco-editor")
-          .first()
-          .waitFor({ state: "visible", timeout: 20000 });
+        assert.strictEqual(
+          await page.locator("#polyglot-sandbox button:has-text('Share')").count(),
+          0,
+          "Expected Share button to be removed from sandbox header",
+        );
+        assert.strictEqual(
+          await page.locator("#polyglot-sandbox button:has-text('SysML + SPICE Twin')").count(),
+          0,
+          "Expected SysML + SPICE Twin button to be removed from sandbox header",
+        );
+        assert.ok(
+          (await page.locator("#polyglot-sandbox .sandbox-header-actions .sandbox-hero-version-pill").count()) > 0,
+          "Expected version pill in right-aligned sandbox header actions",
+        );
       }
 
       assert.deepStrictEqual(pageErrors, [], `Unexpected pageerror(s): ${pageErrors.join("; ")}`);

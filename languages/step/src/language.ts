@@ -1120,8 +1120,13 @@ export const stepLanguage = language({
   extras: ($) => [/\s/, $["BLOCK_COMMENT"]!],
 
   rules: {
-    // Top-level structure
-    StepFile: ($) => seq($["HeaderSection"]!, repeat($["DataSection"]!), $["Trailer"]!),
+    // Top-level structure (ISO 10303-21 Ed. 2 & Ed. 3)
+    StepFile: ($) =>
+      seq(
+        $["HeaderSection"]!,
+        repeat(choice($["AnchorSection"]!, $["ReferenceSection"]!, $["DataSection"]!, $["SignatureSection"]!)),
+        $["Trailer"]!,
+      ),
 
     Trailer: () => "END-ISO-10303-21;",
 
@@ -1136,6 +1141,58 @@ export const stepLanguage = language({
           name: self["keyword"] ?? "",
         }),
       }),
+
+    // ISO 10303-21 Ed. 3 Anchor Section
+    AnchorSection: ($) => seq("ANCHOR", ";", repeat(field("anchor", $["AnchorItem"]!)), "ENDSEC;"),
+
+    AnchorItem: ($) =>
+      seq(
+        field("anchorName", $["URI_REFERENCE"]!),
+        "=",
+        field("item", choice($["_Parameter"]!, $["URI_REFERENCE"]!)),
+        repeat(seq("{", $["AnchorTag"]!, "}")),
+        ";",
+      ),
+
+    AnchorTag: ($) => seq($["URI_REFERENCE"]!, ":", choice($["_Parameter"]!, $["URI_REFERENCE"]!)),
+
+    // ISO 10303-21 Ed. 3 Reference Section
+    ReferenceSection: ($) => seq("REFERENCE", ";", repeat(field("reference", $["ReferenceItem"]!)), "ENDSEC;"),
+
+    ReferenceItem: ($) =>
+      def({
+        syntax: seq(
+          field("id", choice($["ENTITY_INSTANCE_NAME"]!, $["VALUE_INSTANCE_NAME"]!)),
+          "=",
+          field("resource", $["URI_REFERENCE"]!),
+          ";",
+        ),
+        symbol: (self: Record<string, string>) => ({
+          kind: "Entity",
+          name: self["id"] ?? "",
+          exports: [self["id"] ?? ""],
+          attributes: {
+            entityType: "EXTERNAL_REFERENCE",
+          },
+        }),
+      }),
+
+    // ISO 10303-21 Ed. 3 Signature Section
+    SignatureSection: ($) => {
+      const sigItem = choice(
+        $["STRING"]!,
+        $["BINARY"]!,
+        $["KEYWORD"]!,
+        $["INTEGER"]!,
+        $["SIGNATURE_BASE64"]!,
+        $["EntityInstance"]!,
+      );
+      return seq(
+        "SIGNATURE",
+        choice(seq(";", repeat(seq(sigItem, optional(";")))), repeat1(seq(sigItem, optional(";")))),
+        "ENDSEC;",
+      );
+    },
 
     // Data Section
     DataSection: ($) =>
@@ -1184,6 +1241,7 @@ export const stepLanguage = language({
         $["REAL"]!,
         $["INTEGER"]!,
         $["STRING"]!,
+        $["BINARY"]!,
         $["ENUMERATION"]!,
         $["ListValue"]!,
         $["OMITTED_PARAMETER"]!,
@@ -1210,6 +1268,10 @@ export const stepLanguage = language({
     // Terminals
     ENTITY_INSTANCE_NAME: () => /#[0-9]+/,
 
+    VALUE_INSTANCE_NAME: () => /@[0-9]+/,
+
+    URI_REFERENCE: () => /<[^>\r\n]*>/,
+
     KEYWORD: () => /[A-Z][A-Z0-9_]*/,
 
     INTEGER: () => /[+-]?[0-9]+/,
@@ -1217,6 +1279,10 @@ export const stepLanguage = language({
     REAL: () => /[+-]?[0-9]+\.[0-9]*([eE][+-]?[0-9]+)?/,
 
     STRING: () => /'([^']|'')*'/,
+
+    BINARY: () => /"[0-9A-Fa-f]*"/,
+
+    SIGNATURE_BASE64: () => /[A-Za-z0-9+][A-Za-z0-9+/=]*[a-z=][A-Za-z0-9+/=]*/,
 
     ENUMERATION: () => /\.[A-Z][A-Z0-9_]*\./,
 

@@ -148,7 +148,7 @@ export function registerAerospaceControlsPlugins(workspaceManager?: WorkspaceMan
     extensions: [".slx", ".mdl"],
     languageDef: simulinkLanguage,
     symbols: getSimulinkDocumentSymbols,
-    validateWithTree: validateSimulink,
+    validate: (text: string) => validateSimulink(text, "model.mdl"),
     customHandlers: {
       hover: (offset: number, text: string) => toHover(getSimulinkHover(text, offsetToPos(text, offset), "model.mdl")),
     },

@@ -6556,11 +6556,12 @@ export async function createWasmParser(wasmUrlOrBytes, options) {
     const isNode =
       typeof process !== "undefined" && Boolean(process.versions?.node);
     const isUrl =
+      !isNode ||
       wasmUrlOrBytes.startsWith("http://") ||
       wasmUrlOrBytes.startsWith("https://") ||
       wasmUrlOrBytes.startsWith("blob:") ||
-      wasmUrlOrBytes.startsWith("vscode-") ||
-      (!isNode && wasmUrlOrBytes.startsWith("/"));
+      wasmUrlOrBytes.startsWith("data:") ||
+      wasmUrlOrBytes.startsWith("vscode-");
     if (typeof fetch !== "undefined" && isUrl) {
       try {
         const res = await fetch(wasmUrlOrBytes);
@@ -6583,11 +6584,15 @@ export async function createWasmParser(wasmUrlOrBytes, options) {
           throw fetchErr;
         }
       }
-    } else {
+    } else if (isNode) {
       const modName = "node" + ":fs";
       const fs = await import(/* @vite-ignore */ modName);
       const buf = fs.readFileSync(wasmUrlOrBytes);
       bytes = buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength);
+    } else {
+      throw new Error(
+        `Cannot load WASM binary from '${wasmUrlOrBytes}': fetch is unavailable in this environment.`,
+      );
     }
     if (!syntaxNames || !fieldNames) {
       const candidates = [

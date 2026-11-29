@@ -3,12 +3,12 @@
 import { computed } from "vue";
 import { INDUSTRIES, INDUSTRY_GROUPS } from "../data/industries";
 import { METRICS } from "../data/metrics";
-import { useAnsatzOrigin } from "../util/ansatz";
+import { useWorkbenchUrls } from "../util/ansatz";
 import NavMegaMenu, { type MegaMenuColumn, type MegaMenuFeature, type MegaMenuFooterLink } from "./NavMegaMenu.vue";
 
 const props = defineProps<{ screenMenu?: boolean }>();
 
-const { ansatzOrigin } = useAnsatzOrigin();
+const { editorUrl } = useWorkbenchUrls();
 
 const columns = computed<MegaMenuColumn[]>(() =>
   INDUSTRY_GROUPS.map((g) => ({
@@ -36,7 +36,7 @@ const feature: MegaMenuFeature = {
 const footerLinks = computed<MegaMenuFooterLink[]>(() => [
   { label: "All industries", href: "/industries/", icon: "globe" },
   { label: `Browse all ${METRICS.languages} languages & formats`, href: "/languages/overview", icon: "layers" },
-  { label: "Try it in ModelScript Editor", href: `${ansatzOrigin.value}/editor`, icon: "terminal", target: "_blank" },
+  { label: "Try it in ModelScript Editor", href: editorUrl.value, icon: "terminal", target: "_blank" },
 ]);
 </script>
 

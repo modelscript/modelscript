@@ -171,6 +171,7 @@ function resolveEnvFlag(...keys: string[]): boolean {
 }
 
 const isPricingEnabled = resolveEnvFlag("FEATURE_FLAG_PRICING", "VITE_FEATURE_FLAG_PRICING");
+const isBenchmarksEnabled = resolveEnvFlag("FEATURE_FLAG_BENCHMARKS", "VITE_FEATURE_FLAG_BENCHMARKS");
 
 const NODE_BUILTIN_SPECIFIERS = new Set([
   "path",
@@ -237,6 +238,12 @@ export default defineConfig({
     config(md) {
       md.core.ruler.before("block", "expand_metrics", (state) => {
         state.src = expandMetricTokens(state.src);
+        if (!isBenchmarksEnabled) {
+          state.src = state.src.replace(
+            /\n*(?:---\s*\n+)?##\s+(?:Verification,\s*Maturity\s*&\s*Benchmarks|Benchmarks)\s*\n+<LanguageBenchmarks\b[^>]*\/>\s*/g,
+            "\n",
+          );
+        }
       });
       const defaultCodeInline = md.renderer.rules.code_inline;
       md.renderer.rules.code_inline = (tokens, idx, options, env, self) => {
@@ -302,6 +309,8 @@ export default defineConfig({
         ),
       ),
       __FEATURE_FLAG_PRICING__: JSON.stringify(isPricingEnabled),
+      __FEATURE_FLAG_BENCHMARKS__: JSON.stringify(isBenchmarksEnabled),
+      __DOCS_EDITOR_BUILD_ID__: JSON.stringify(process.env.DOCS_EDITOR_BUILD_ID || String(Date.now())),
     },
     build: {
       target: ["es2020", "safari15"],
@@ -330,6 +339,32 @@ export default defineConfig({
       ],
       esbuildOptions: {
         target: ["es2020", "safari15"],
+      },
+    },
+    server: {
+      proxy: {
+        "/vscode": {
+          target: "http://127.0.0.1:3000",
+          changeOrigin: true,
+          xfwd: true,
+          ws: true,
+        },
+        "/vscode-static": {
+          target: "http://127.0.0.1:3000",
+          changeOrigin: true,
+          xfwd: true,
+        },
+        "/static": {
+          target: "http://127.0.0.1:3000",
+          changeOrigin: true,
+          xfwd: true,
+        },
+        "/api": {
+          target: "http://127.0.0.1:3000",
+          changeOrigin: true,
+          xfwd: true,
+          ws: true,
+        },
       },
     },
   },
@@ -476,7 +511,7 @@ export default defineConfig({
       "link",
       {
         rel: "stylesheet",
-        href: "https://fonts.googleapis.com/css2?family=Inter:ital,opsz,wght@0,14..32,100..900;1,14..32,100..900&family=JetBrains+Mono:wght@400;500;600;700&display=swap",
+        href: "https://fonts.googleapis.com/css2?family=Caveat:wght@500;600&family=Inter:ital,opsz,wght@0,14..32,100..900;1,14..32,100..900&family=JetBrains+Mono:wght@400;500;600;700&display=swap",
       },
     ],
     ["meta", { name: "theme-color", content: "#0a0f1c" }],
@@ -539,13 +574,12 @@ export default defineConfig({
     },
     outline: { level: [2, 3], label: "On this page" },
     nav: [
-      { component: "IndustriesMegaMenu" },
       { component: "PlatformMegaMenu" },
+      { component: "IndustriesMegaMenu" },
       { component: "DocsMegaMenu" },
-      { text: "Blog", link: "https://blog.modelscript.org" },
-      { text: "About", link: "/about" },
-      { text: "Contact", link: "/contact" },
+      { text: "Blog", link: "https://blog.modelscript.org", noIcon: true },
       ...(isPricingEnabled ? [{ text: "Pricing", link: "/pricing" }] : []),
+      { text: "Contact", link: "/contact" },
       { component: "ModelScriptEditorNavPill" },
     ],
     sidebar: (() => {
@@ -702,7 +736,7 @@ export default defineConfig({
     ],
     footer: {
       message:
-        'Open-Core under the GNU AGPL v3 License; Enterprise Edition (ee/) under the ModelScript Enterprise License. • <a href="/about">About</a> • <a href="/contact">Contact</a> • <a href="/trademark">Trademark Policy</a> • <a href="/terms">Terms</a> • <a href="/privacy">Privacy</a>',
+        'Open-Core under the GNU AGPL v3 License; Enterprise Edition (ee/) under the ModelScript Enterprise License. • <a href="/trademark">Trademark Policy</a> • <a href="/terms">Terms</a> • <a href="/privacy">Privacy</a>',
       copyright: "Copyright © 2025-2026 Mohamad Omar Nachawati and ModelScript Contributors.",
     },
   },

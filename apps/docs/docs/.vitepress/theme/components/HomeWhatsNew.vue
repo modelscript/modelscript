@@ -1,6 +1,7 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script setup lang="ts">
 import benchmarksData from "../data/benchmarks.generated.json";
+import { isBenchmarksEnabled } from "../data/feature-flags";
 import { METRICS } from "../data/metrics";
 import MsIcon from "./MsIcon.vue";
 
@@ -24,10 +25,12 @@ const { passedCases, totalCases, overallPassRate } = benchmarksData.aggregate;
 
         <p class="whats-new-summary">
           <strong>{{ METRICS.languages }} formats</strong>
-          <span class="whats-new-sep" aria-hidden="true">·</span>
-          <span>
-            <strong>{{ overallPassRate }}%</strong> pass rate ({{ passedCases }}/{{ totalCases }})
-          </span>
+          <template v-if="isBenchmarksEnabled">
+            <span class="whats-new-sep" aria-hidden="true">·</span>
+            <span>
+              <strong>{{ overallPassRate }}%</strong> pass rate ({{ passedCases }}/{{ totalCases }})
+            </span>
+          </template>
           <span class="whats-new-sep" aria-hidden="true">·</span>
           <span>Studio, 3D views &amp; FMI 3.0</span>
         </p>

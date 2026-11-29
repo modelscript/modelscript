@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script setup lang="ts">
 import { computed, inject, onBeforeUnmount, onMounted, ref } from "vue";
-import { useAnsatzOrigin } from "../util/ansatz";
+import { useWorkbenchUrls } from "../util/ansatz";
 import { activeMenuId, cancelSharedMenuTimers } from "./NavMegaMenu.vue";
 
 const props = defineProps<{
@@ -15,16 +15,16 @@ const isOpen = computed(() => activeMenuId.value === MENU_ID);
 const isHovered = ref(false);
 const isFocused = ref(false);
 
-const { ansatzOrigin } = useAnsatzOrigin();
+const { editorUrl } = useWorkbenchUrls();
 const hostLabel = computed(() => {
   try {
-    return new URL(ansatzOrigin.value).host;
+    return new URL(editorUrl.value).host;
   } catch {
-    return "ansatz.social";
+    return "editor.modelscript.org";
   }
 });
 
-const editorHref = computed(() => `${ansatzOrigin.value}/editor`);
+const editorHref = computed(() => editorUrl.value);
 
 let openTimer: ReturnType<typeof setTimeout> | undefined;
 let closeTimer: ReturnType<typeof setTimeout> | undefined;
@@ -137,8 +137,7 @@ onBeforeUnmount(() => {
     >
       <div class="editor-screen-row">
         <span class="editor-screen-title">
-          <span class="editor-screen-pip" aria-hidden="true" />
-          <span>ModelScript Editor</span>
+          <span>Open Editor</span>
         </span>
         <span class="editor-screen-arrow" aria-hidden="true">↗</span>
       </div>
@@ -163,8 +162,7 @@ onBeforeUnmount(() => {
       :class="{ 'has-focus': isFocused, 'has-hover': isHovered }"
       aria-describedby="editor-nav-tooltip"
     >
-      <span class="editor-pip" aria-hidden="true" />
-      <span class="editor-label"><span class="editor-label-prefix">ModelScript </span>Editor</span>
+      <span class="editor-label"><span class="editor-label-prefix">Open </span>Editor</span>
       <svg
         class="editor-external"
         viewBox="0 0 24 24"
@@ -241,21 +239,6 @@ onBeforeUnmount(() => {
   font-size: var(--text-sm);
   font-weight: var(--ms-fw-semibold);
   color: var(--vp-c-text-1);
-}
-
-.editor-screen-pip {
-  display: inline-block;
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background-color: #059669;
-  box-shadow: 0 0 8px rgba(5, 150, 105, 0.7);
-  flex-shrink: 0;
-}
-
-:global(.dark) .editor-screen-pip {
-  background-color: #34d399;
-  box-shadow: 0 0 8px #34d399;
 }
 
 .editor-screen-arrow {

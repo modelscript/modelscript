@@ -35,13 +35,13 @@ import {
 } from "./util/lsp-bridge";
 import { startLsp } from "./util/lsp-worker";
 
+import type { CadPartOverride } from "@modelscript/cad-viewer";
 import {
   applyScadOperationOverrides,
   EMPTY_SCAD_FEATURE_OVERRIDES,
   type CadFeatureNode,
-  type CadPartOverride,
   type ScadFeatureOverrides,
-} from "@modelscript/cad-viewer";
+} from "@modelscript/cad-viewer/scad-feature-tree";
 import {
   useEditorModelingPreferences,
   useEditorFeatureFlag as useFeatureFlag,
@@ -112,6 +112,11 @@ export interface ModelScriptEditorProps {
       }
     | undefined;
   showParameterRibbon?: boolean | undefined;
+  showLeftSidebar?: boolean | undefined;
+  hideProjectFilesInSidebar?: boolean | undefined;
+  defaultTreeWidth?: number | undefined;
+  floatingEmbedPanels?: boolean | undefined;
+  floatingRightInset?: number | undefined;
   hideFloatingDock?: boolean | undefined;
   hideCenterFloatingToolbar?: boolean | undefined;
   /** When true, the floating left sidebar starts at top: 12px (full height) instead of below a full-width top navbar. */
@@ -541,7 +546,12 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
   const [loadingProgress, setLoadingProgress] = useState(0);
   const [loadingMessage, setLoadingMessage] = useState("Loading…");
   const [isDiagramLoading, setIsDiagramLoading] = useState(false);
-  const [treeVisible, setTreeVisible] = useState(!props.embed);
+  const [treeVisible, setTreeVisible] = useState(props.showLeftSidebar ?? !props.embed);
+  useEffect(() => {
+    if (props.showLeftSidebar !== undefined) {
+      setTreeVisible(props.showLeftSidebar);
+    }
+  }, [props.showLeftSidebar]);
   const [windowWidth, setWindowWidth] = useState(typeof window !== "undefined" ? window.innerWidth : 1200);
   const [windowHeight, setWindowHeight] = useState(typeof window !== "undefined" ? window.innerHeight : 800);
   const DEFAULT_SPLIT_RATIO = 0.62;
@@ -965,7 +975,7 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
   const splitContainerRef = useRef<HTMLDivElement>(null);
   const isDraggingSplit = useRef(false);
   const [isSplitResizerDragging, setIsSplitResizerDragging] = useState(false);
-  const [treeWidth, setTreeWidth] = useState(300);
+  const [treeWidth, setTreeWidth] = useState(props.defaultTreeWidth ?? (props.embed ? 220 : 300));
   const [propertiesWidth, setPropertiesWidth] = useState(props.embed ? 240 : 300);
   const ansatzHost = useAnsatzHost();
   const siteTheme = useSiteTheme();
@@ -1619,7 +1629,9 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
         setView(View.DIAGRAM);
       }
     } else {
-      if (!props.embed) {
+      if (props.showLeftSidebar !== undefined) {
+        setTreeVisible(props.showLeftSidebar);
+      } else if (!props.embed) {
         setTreeVisible(true);
       }
       if (
@@ -1631,7 +1643,7 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
         setView((prev) => (prev === View.CODE ? View.SPLIT_COLUMNS : prev));
       }
     }
-  }, [isNarrow, mobileTab, props.embed, props.initialView]);
+  }, [isNarrow, mobileTab, props.embed, props.initialView, props.showLeftSidebar]);
 
   const currentActiveView: "diagram" | "simulation" | "3d" | "inspector" | "studio" | "code" | "split" = showResultsView
     ? "simulation"
@@ -1670,6 +1682,16 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
     }
     return undefined;
   }, [view, treeVisible, loadingProgress]);
+
+  useEffect(() => {
+    if ((view === View.CODE || isSplit(view)) && editor) {
+      const raf = requestAnimationFrame(() => {
+        editor.layout();
+      });
+      return () => cancelAnimationFrame(raf);
+    }
+    return undefined;
+  }, [view, editor]);
 
   const handleSelectDialect = useCallback(
     (newDialectId: string) => {
@@ -2293,7 +2315,7 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
   );
 
   const isParameterRibbonVisible = Boolean(
-    (props.embed || props.showParameterRibbon) && ribbonParams.length > 0 && view !== View.CODE && !showAnalysisView,
+    props.showParameterRibbon && ribbonParams.length > 0 && view !== View.CODE && !showAnalysisView,
   );
 
   const isModelScriptEditorRoute =
@@ -2303,7 +2325,14 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
       window.location.pathname.startsWith("/sketch") ||
       window.location.pathname.startsWith("/ansatz"));
   const isFloatingWorkspace =
-    !isNarrow && Boolean(props.embed || props.hideCenterFloatingToolbar || isModelScriptEditorRoute);
+    !isNarrow && !props.embed && Boolean(props.hideCenterFloatingToolbar || isModelScriptEditorRoute);
+  const isFloatingEmbedCanvas =
+    !isNarrow &&
+    Boolean(props.embed && props.floatingEmbedPanels) &&
+    !showResultsView &&
+    !showAnalysisView &&
+    (view === View.DIAGRAM || showCadView);
+  const effectiveFloatingWorkspace = isFloatingWorkspace || isFloatingEmbedCanvas;
   const floatingTopOffset = props.embed ? 12 : 72;
   const isFullScreenSplitCanvas = isFloatingWorkspace && isSplit(view);
   const diagnosticsBottomOffset =
@@ -2389,8 +2418,8 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
             height: "100%",
             overflow: "hidden",
             position: "relative",
-            padding: isNarrow || isFloatingWorkspace ? 0 : 8,
-            gap: isNarrow || isFloatingWorkspace ? 0 : 8,
+            padding: isNarrow || isFloatingWorkspace || props.embed ? 0 : 8,
+            gap: isNarrow || isFloatingWorkspace || props.embed ? 0 : 8,
             backgroundColor: "var(--ms-bg-alt, var(--color-canvas-default, #ffffff))",
             boxSizing: "border-box",
           }}
@@ -2454,8 +2483,10 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
               onSimulate={handleSimulate}
               onOpenCloud={() => setIsCloudModalOpen(true)}
               isSimulating={simulationStatus?.status === "pending" || simulationStatus?.status === "processing"}
-              floating={isFloatingWorkspace}
-              floatingTopOffset={props.sidebarFullHeight ? 12 : floatingTopOffset}
+              floating={effectiveFloatingWorkspace}
+              floatingTopOffset={isFloatingEmbedCanvas ? 12 : props.sidebarFullHeight ? 12 : floatingTopOffset}
+              embed={Boolean(props.embed)}
+              hideProjectFiles={Boolean(props.hideProjectFilesInSidebar)}
               projectFiles={
                 props.projectFiles ?? { [`model.${getLanguageInfo(dialect || "modelica").ext || "mo"}`]: content }
               }
@@ -2560,7 +2591,7 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
 
           <div
             style={
-              isFloatingWorkspace
+              effectiveFloatingWorkspace
                 ? {
                     display: "contents",
                   }
@@ -2573,7 +2604,7 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
                     height: "100%",
                     overflow: "hidden",
                     position: "relative",
-                    gap: isNarrow ? 0 : 8,
+                    gap: isNarrow || props.embed ? 0 : 8,
                   }
             }
           >
@@ -2601,10 +2632,10 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
                       flexDirection: view === View.SPLIT_ROWS ? "column" : "row",
                       minHeight: 0,
                       minWidth: 0,
-                      height: isFloatingWorkspace ? "100%" : undefined,
+                      height: effectiveFloatingWorkspace ? "100%" : undefined,
                       overflow: "hidden",
-                      position: isFloatingWorkspace ? "absolute" : "relative",
-                      inset: isFloatingWorkspace ? 0 : undefined,
+                      position: effectiveFloatingWorkspace ? "absolute" : "relative",
+                      inset: effectiveFloatingWorkspace ? 0 : undefined,
                       gap: isNarrow ? 0 : isSplit(view) && !isFullScreenSplitCanvas ? 4 : 0,
                     }
               }
@@ -2688,6 +2719,7 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
                 onSimulate={handleSimulate}
                 onOpenCloudModal={() => setIsCloudModalOpen(true)}
                 onFlatten={handleFlatten}
+                embed={Boolean(props.embed)}
                 hideCenterFloatingToolbar={props.hideCenterFloatingToolbar}
                 showAnalysisView={showAnalysisView}
                 setShowAnalysisView={setShowAnalysisView}
@@ -2742,6 +2774,8 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
                 zonotopeViolatingComponents={zonotopeViolatingSymbols}
                 onChangeCadToleranceFraction={handleChangeCadToleranceFraction}
                 cameraSyncGroup={props.cameraSyncGroup}
+                floatingEmbedCanvas={isFloatingEmbedCanvas}
+                floatingRightInset={isFloatingEmbedCanvas ? (props.floatingRightInset ?? 0) : 0}
                 onToggleSplit={
                   props.onToggleSplit ??
                   (() => {
@@ -2962,12 +2996,13 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
                         minHeight: 0,
                         outline: isEditorDragOver ? "2px dashed var(--ms-brand, #0891b2)" : "none",
                         outlineOffset: -2,
-                        borderRadius: isNarrow ? 0 : 8,
-                        border: isNarrow
-                          ? "none"
-                          : isFloatingWorkspace
-                            ? "1px solid var(--ms-border, rgba(15, 23, 42, 0.12))"
-                            : "1px solid var(--borderColor-muted, var(--ms-divider))",
+                        borderRadius: isNarrow || props.embed ? 0 : 8,
+                        border:
+                          isNarrow || props.embed
+                            ? "none"
+                            : isFloatingWorkspace
+                              ? "1px solid var(--ms-border, rgba(15, 23, 42, 0.12))"
+                              : "1px solid var(--borderColor-muted, var(--ms-divider))",
                         boxShadow: isFloatingWorkspace ? floatingCardShadow : undefined,
                         overflow: "hidden",
                         backgroundColor: "var(--ms-bg, var(--color-canvas-default, #ffffff))",
@@ -3350,28 +3385,30 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
           </Suspense>
         )}
 
-        {(props.embed || props.showParameterRibbon) &&
-          ribbonParams.length > 0 &&
-          view !== View.CODE &&
-          !showAnalysisView && (
-            <ParameterSliderRibbon
-              parameters={ribbonParams as ParameterRibbonItem[]}
-              overrides={parameterOverrides}
-              onChange={handleRibbonParamChange}
-              onReset={handleRibbonParamReset}
-              onSimulate={handleSimulate}
-              isSimulating={simulationStatus?.status === "pending" || simulationStatus?.status === "processing"}
-              dark={colorMode === "dark"}
-              defaultExpanded={props.defaultRibbonExpanded ?? !props.hideCenterFloatingToolbar}
-              fullWidth={Boolean(props.hideCenterFloatingToolbar)}
-              hasFloatingDock={
-                !props.embed &&
-                !props.hideFloatingDock &&
-                !isNarrow &&
-                !(typeof window !== "undefined" && window.location.pathname.startsWith("/editor"))
-              }
-            />
-          )}
+        {Boolean(props.showParameterRibbon) && ribbonParams.length > 0 && view !== View.CODE && !showAnalysisView && (
+          <ParameterSliderRibbon
+            parameters={ribbonParams as ParameterRibbonItem[]}
+            overrides={parameterOverrides}
+            onChange={handleRibbonParamChange}
+            onReset={handleRibbonParamReset}
+            onSimulate={handleSimulate}
+            isSimulating={simulationStatus?.status === "pending" || simulationStatus?.status === "processing"}
+            dark={colorMode === "dark"}
+            defaultExpanded={props.defaultRibbonExpanded ?? (!props.embed && !props.hideCenterFloatingToolbar)}
+            fullWidth={Boolean(props.hideCenterFloatingToolbar || props.embed)}
+            maxWidthCss={
+              props.embed && isSplit(view) && view === View.SPLIT_COLUMNS && !isNarrow
+                ? `calc(${splitRatio * 100}% - 24px)`
+                : undefined
+            }
+            hasFloatingDock={
+              !props.embed &&
+              !props.hideFloatingDock &&
+              !isNarrow &&
+              !(typeof window !== "undefined" && window.location.pathname.startsWith("/editor"))
+            }
+          />
+        )}
       </div>
     </>
   );

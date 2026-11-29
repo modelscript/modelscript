@@ -59,8 +59,13 @@ self.addEventListener("fetch", (event) => {
   const request = event.request;
   const url = new URL(request.url);
 
-  // Skip non-GET requests, extension schemes, and WebSocket handshakes
-  if (request.method !== "GET" || !url.protocol.startsWith("http")) {
+  // Skip non-GET requests, extension schemes, WebSocket handshakes, and VS Code Web workbench routes
+  if (
+    request.method !== "GET" ||
+    !url.protocol.startsWith("http") ||
+    url.pathname.startsWith("/vscode/") ||
+    url.pathname.startsWith("/vscode-static/")
+  ) {
     return;
   }
 

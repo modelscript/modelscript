@@ -66,6 +66,17 @@ export class OntologyTheoryOracle implements TheoryOracle {
     this.trail.reset();
   }
 
+  public hasActiveState(): boolean {
+    return (
+      this.subClasses.size > 0 ||
+      this.disjointClasses.size > 0 ||
+      this.individualTypes.size > 0 ||
+      this.sameIndividualMap.size > 0 ||
+      this.differentIndividuals.size > 0 ||
+      this.finiteDomains.length > 0
+    );
+  }
+
   public pushLevel(): void {
     this.trail.pushLevel();
   }

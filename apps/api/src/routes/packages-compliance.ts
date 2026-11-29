@@ -15,6 +15,7 @@ import {
 import type { LibraryDatabase } from "../database.js";
 import type { LibraryStorage } from "../storage.js";
 import { getPackageVersionResources, resolveDataPackageLockfile } from "../util/datapackage-indexer.js";
+import { resolveFederatedPackageTarget } from "../util/federated-package.js";
 import {
   formatCycloneDxVulnerabilities,
   formatSpdxSecurityRefs,
@@ -23,16 +24,48 @@ import {
 } from "../util/osv-scanner.js";
 import { generateSlsaProvenance } from "../util/slsa-provenance.js";
 
-export function extractPkgAndVersion(req: Request): { name: string; version: string } {
+export interface ExtractedPkgAndVersion {
+  name: string;
+  version: string;
+  federatedName: string;
+  remoteNode: string | null;
+  remotePackageName: string;
+}
+
+export function extractPkgAndVersion(req: Request): ExtractedPkgAndVersion {
+  let rawName: string;
+  let version: string;
   if (req.params["scope"] && req.params["name"]) {
     const scope = Array.isArray(req.params["scope"]) ? req.params["scope"][0] : req.params["scope"];
     const baseName = Array.isArray(req.params["name"]) ? req.params["name"][0] : req.params["name"];
-    const version = Array.isArray(req.params["version"]) ? req.params["version"][0] : req.params["version"];
-    return { name: `${scope}/${baseName}`, version: version ?? "" };
+    const rawVer = Array.isArray(req.params["version"]) ? req.params["version"][0] : req.params["version"];
+    rawName = `${decodeURIComponent(scope ?? "")}/${decodeURIComponent(baseName ?? "")}`;
+    version = rawVer ?? "";
+  } else {
+    const rawNameParam = Array.isArray(req.params["name"]) ? req.params["name"][0] : req.params["name"];
+    const rawVer = Array.isArray(req.params["version"]) ? req.params["version"][0] : req.params["version"];
+    rawName = decodeURIComponent(rawNameParam ?? "");
+    version = rawVer ?? "";
   }
-  const rawName = Array.isArray(req.params["name"]) ? req.params["name"][0] : req.params["name"];
-  const rawVersion = Array.isArray(req.params["version"]) ? req.params["version"][0] : req.params["version"];
-  return { name: decodeURIComponent(rawName ?? ""), version: rawVersion ?? "" };
+
+  const resolved = resolveFederatedPackageTarget(rawName);
+  if (!resolved) {
+    return {
+      name: rawName,
+      version,
+      federatedName: rawName,
+      remoteNode: null,
+      remotePackageName: rawName,
+    };
+  }
+
+  return {
+    name: resolved.lookupName,
+    version,
+    federatedName: resolved.parsed.raw,
+    remoteNode: resolved.remoteNode,
+    remotePackageName: resolved.remotePackageName,
+  };
 }
 
 export function isScopeInvalid(req: Request): boolean {

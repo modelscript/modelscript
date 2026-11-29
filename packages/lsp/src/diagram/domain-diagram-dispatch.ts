@@ -53,6 +53,19 @@ const DOMAIN_BUILDERS: Record<string, (text: string, params: DiagramGetDataParam
     const { parseUrdf, buildUrdfDiagram } = await import("@modelscript/urdf");
     return buildUrdfDiagram(parseUrdf(text));
   },
+  qif: async (text, params) => {
+    const { parseQif } = await import("@modelscript/qif");
+    const { buildQifDiagram } = await import("@modelscript/diagram/qif-diagram-builder");
+    return buildQifDiagram(parseQif(text, params.uri) as unknown as Parameters<typeof buildQifDiagram>[0]);
+  },
+  step: async (text) => {
+    const { buildStepDiagram } = await import("@modelscript/step");
+    return buildStepDiagram(text);
+  },
+  usd: async (text) => {
+    const { buildUsdDiagram } = await import("@modelscript/usd");
+    return buildUsdDiagram(text);
+  },
   gdsii: async (text) => {
     const { buildGdsiiDiagramData } = await import("@modelscript/gdsii/diagram");
     return buildGdsiiDiagramData(text);

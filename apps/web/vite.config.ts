@@ -314,23 +314,22 @@ function unifiedDocsPlugin(): Plugin {
   let isBuildingDocs = false;
   let pendingRebuild = false;
 
-  const triggerDocsBuild = (fullBuild: boolean) => {
+  const triggerDocsBuild = (_fullBuild: boolean) => {
     if (isBuildingDocs) {
       pendingRebuild = true;
       return;
     }
     isBuildingDocs = true;
-    const args = fullBuild ? ["run", "build"] : ["vitepress", "build", "docs"];
-    const cmd = fullBuild ? "npm" : "npx";
-    const child = spawn(cmd, args, {
+    const child = spawn("npm", ["run", "build"], {
       cwd: docsWorkspaceDir,
       stdio: "ignore",
+      env: { ...process.env, NODE_ENV: "production" },
     });
     child.on("close", () => {
       isBuildingDocs = false;
       if (pendingRebuild) {
         pendingRebuild = false;
-        triggerDocsBuild(false);
+        triggerDocsBuild(true);
       }
     });
   };
@@ -340,7 +339,11 @@ function unifiedDocsPlugin(): Plugin {
     configureServer(server) {
       if (fs.existsSync(docsWorkspaceDir) && !fs.existsSync(path.join(docsDistDir, "index.html"))) {
         try {
-          execFileSync("npm", ["run", "build"], { cwd: docsWorkspaceDir, stdio: "inherit" });
+          execFileSync("npm", ["run", "build"], {
+            cwd: docsWorkspaceDir,
+            stdio: "inherit",
+            env: { ...process.env, NODE_ENV: "production" },
+          });
         } catch {
           triggerDocsBuild(true);
         }
@@ -417,10 +420,24 @@ function unifiedDocsPlugin(): Plugin {
             continue;
           }
           if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) {
+            if (
+              candidate.endsWith(".html") ||
+              rawUrl === "/assets/docs-editor/docs-editor-mount.js" ||
+              rawUrl === "/assets/docs-editor/docs-editor-mount.css"
+            ) {
+              res.setHeader("Cache-Control", "no-store");
+            }
             res.setHeader("Content-Type", getMimeTypeForDocFile(candidate));
             fs.createReadStream(candidate).pipe(res);
             return;
           }
+        }
+
+        if (rawUrl.startsWith("/assets/docs-editor/") || rawUrl.startsWith("/lsp/")) {
+          res.statusCode = 404;
+          res.setHeader("Content-Type", "text/plain; charset=utf-8");
+          res.end("Not found");
+          return;
         }
 
         next();
@@ -436,30 +453,86 @@ const { targets: languageWasmTargets, manifest: languagesManifest } = discoverLa
  * contributions across `languages/*` and exposes them via `virtual:modelscript-language-ui`
  * as lazy-loaded `import(...)` factories for Ansatz and Ansatz Artifact viewers.
  */
+function computeLanguageUiFingerprint(languagesRoot: string): { fingerprint: string; uiDirs: string[] } {
+  if (!fs.existsSync(languagesRoot)) return { fingerprint: "empty", uiDirs: [] };
+  const parts: string[] = [];
+  const uiDirs: string[] = [];
+  const entries = fs.readdirSync(languagesRoot, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name));
+  for (const entry of entries) {
+    if (!entry.isDirectory()) continue;
+    const langDir = path.join(languagesRoot, entry.name);
+    const srcLang = path.join(langDir, "src", "language.ts");
+    const rootLang = path.join(langDir, "language.ts");
+    const target = fs.existsSync(srcLang) ? srcLang : fs.existsSync(rootLang) ? rootLang : null;
+    if (!target) continue;
+    try {
+      const st = fs.statSync(target);
+      const raw = fs.readFileSync(target, "utf-8");
+      if (/\bui\s*:/.test(raw)) {
+        uiDirs.push(langDir);
+        parts.push(`${entry.name}:${Math.trunc(st.mtimeMs)}:${st.size}`);
+      }
+    } catch {
+      // ignore unreadable candidate
+    }
+  }
+  return { fingerprint: parts.join("|"), uiDirs };
+}
+
 function modelscriptLanguageUiPlugin(): Plugin {
   const virtualId = "virtual:modelscript-language-ui";
   const resolvedVirtualId = `\0${virtualId}`;
+  const cacheFilePath = path.resolve(import.meta.dirname, "node_modules/.cache/modelscript-language-ui-v1.json");
+  let memCache: { fingerprint: string; code: string } | null = null;
+  let inFlightLoad: Promise<string> | null = null;
 
-  return {
-    name: "modelscript-language-ui",
-    resolveId(id) {
-      if (id === virtualId) return resolvedVirtualId;
-      return null;
-    },
-    async load(id) {
-      if (id !== resolvedVirtualId) return null;
-      const languagesRoot = path.resolve(import.meta.dirname, "../../languages");
-      try {
-        const { discoverWorkspaceLanguages } = await import("@modelscript/ide-packager");
-        const discovered = await discoverWorkspaceLanguages(languagesRoot);
+  const generateVirtualModule = async (): Promise<string> => {
+    const languagesRoot = path.resolve(import.meta.dirname, "../../languages");
+    const { fingerprint, uiDirs } = computeLanguageUiFingerprint(languagesRoot);
+    if (memCache && memCache.fingerprint === fingerprint) {
+      return memCache.code;
+    }
+    try {
+      if (fs.existsSync(cacheFilePath)) {
+        const parsed = JSON.parse(fs.readFileSync(cacheFilePath, "utf-8")) as { fingerprint?: string; code?: string };
+        if (parsed.fingerprint === fingerprint && typeof parsed.code === "string" && parsed.code.length > 0) {
+          memCache = { fingerprint, code: parsed.code };
+          return parsed.code;
+        }
+      }
+    } catch {
+      // ignore cache read error
+    }
 
-        const panelMetaEntries: string[] = [];
-        const ansatzLoaderEntries: string[] = [];
-        const artifactLoaderEntries: string[] = [];
-        const seenAnsatzKeys = new Set<string>();
-        const seenArtifactKeys = new Set<string>();
+    try {
+      const { discoverSingleLanguage } = await import("@modelscript/ide-packager");
+      const batchSize = 16;
+      const singles: NonNullable<Awaited<ReturnType<typeof discoverSingleLanguage>>>[] = [];
+      for (let i = 0; i < uiDirs.length; i += batchSize) {
+        const slice = uiDirs.slice(i, i + batchSize);
+        const batchResults = await Promise.all(slice.map((d) => discoverSingleLanguage(d)));
+        for (const r of batchResults) {
+          if (r) singles.push(r);
+        }
+      }
 
-        for (const panel of discovered.ui.panels) {
+      const panelMetaEntries: string[] = [];
+      const ansatzLoaderEntries: string[] = [];
+      const artifactLoaderEntries: string[] = [];
+      const stencilsByLanguage: Record<string, unknown> = {};
+      const toolbarButtonsByLanguage: Record<string, unknown> = {};
+      const simCardEntries: string[] = [];
+      const seenAnsatzKeys = new Set<string>();
+      const seenArtifactKeys = new Set<string>();
+
+      for (const single of singles) {
+        if (single.ui.stencils.length > 0) {
+          stencilsByLanguage[single.language.id] = single.ui.stencils;
+        }
+        if (single.ui.toolbarButtons.length > 0) {
+          toolbarButtonsByLanguage[single.language.id] = single.ui.toolbarButtons;
+        }
+        for (const panel of single.ui.panels) {
           const importSpec = JSON.stringify(panel.resolvedEntryPath);
           const loaderExpr =
             panel.exportName === "default"
@@ -498,26 +571,37 @@ function modelscriptLanguageUiPlugin(): Plugin {
           }
         }
 
-        const simCardEntries = discovered.ui.simulationCards.map((card) => {
+        for (const card of single.ui.simulationCards) {
           const importSpec = JSON.stringify(card.resolvedEntryPath);
           const loaderExpr =
             card.exportName === "default"
               ? `() => import(${importSpec})`
               : `() => import(${importSpec}).then((m) => ({ default: m[${JSON.stringify(card.exportName)}] }))`;
-          return `{ languageId: ${JSON.stringify(card.languageId)}, id: ${JSON.stringify(card.id)}, title: ${JSON.stringify(card.title)}, load: ${loaderExpr} }`;
-        });
+          simCardEntries.push(
+            `{ languageId: ${JSON.stringify(card.languageId)}, id: ${JSON.stringify(card.id)}, title: ${JSON.stringify(card.title)}, load: ${loaderExpr} }`,
+          );
+        }
+      }
 
-        return `
+      const code = `
 export const LANGUAGE_PANEL_META = [${panelMetaEntries.join(",\n")}];
 export const ANSATZ_PANEL_LOADERS = {\n  ${ansatzLoaderEntries.join(",\n  ")}\n};
 export const ARTIFACT_PANEL_LOADERS = {\n  ${artifactLoaderEntries.join(",\n  ")}\n};
-export const LANGUAGE_STENCILS = ${JSON.stringify(discovered.ui.stencilsByLanguage, null, 2)};
+export const LANGUAGE_STENCILS = ${JSON.stringify(stencilsByLanguage, null, 2)};
 export const LANGUAGE_SIMULATION_CARDS = [${simCardEntries.join(",\n")}];
-export const LANGUAGE_TOOLBAR_BUTTONS = ${JSON.stringify(discovered.ui.toolbarButtonsByLanguage ?? {}, null, 2)};
+export const LANGUAGE_TOOLBAR_BUTTONS = ${JSON.stringify(toolbarButtonsByLanguage, null, 2)};
 `;
-      } catch (err) {
-        console.warn("[modelscript-language-ui] Discovery fallback (empty registry):", err);
-        return `
+      memCache = { fingerprint, code };
+      try {
+        fs.mkdirSync(path.dirname(cacheFilePath), { recursive: true });
+        fs.writeFileSync(cacheFilePath, JSON.stringify({ fingerprint, code }), "utf-8");
+      } catch {
+        // ignore cache write error
+      }
+      return code;
+    } catch (err) {
+      console.warn("[modelscript-language-ui] Discovery fallback (empty registry):", err);
+      return `
 export const LANGUAGE_PANEL_META = [];
 export const ANSATZ_PANEL_LOADERS = {};
 export const ARTIFACT_PANEL_LOADERS = {};
@@ -525,7 +609,31 @@ export const LANGUAGE_STENCILS = {};
 export const LANGUAGE_SIMULATION_CARDS = [];
 export const LANGUAGE_TOOLBAR_BUTTONS = {};
 `;
-      }
+    }
+  };
+
+  const getCachedOrLoad = (): Promise<string> => {
+    if (!inFlightLoad) {
+      inFlightLoad = generateVirtualModule().finally(() => {
+        inFlightLoad = null;
+      });
+    }
+    return inFlightLoad;
+  };
+
+  return {
+    name: "modelscript-language-ui",
+    configureServer() {
+      // Pre-warm virtual language UI module asynchronously on dev server startup
+      void getCachedOrLoad();
+    },
+    resolveId(id) {
+      if (id === virtualId) return resolvedVirtualId;
+      return null;
+    },
+    async load(id) {
+      if (id !== resolvedVirtualId) return null;
+      return getCachedOrLoad();
     },
   };
 }
@@ -785,7 +893,8 @@ export default defineConfig({
     dedupe: ["react", "react-dom", "react-router-dom", "styled-components", "@primer/react", "three"],
   },
   optimizeDeps: {
-    holdUntilCrawlEnd: true,
+    entries: ["index.html"],
+    holdUntilCrawlEnd: false,
     include: [
       "@antv/layout",
       "@mlc-ai/web-llm",
@@ -795,6 +904,7 @@ export default defineConfig({
       "@react-three/drei",
       "@react-three/fiber",
       "@react-three/xr",
+      "@svgdotjs/svg.js",
       "@tanstack/react-virtual",
       "assemblyscript/asc",
       "assemblyscript/dist/asc.js",
@@ -802,6 +912,7 @@ export default defineConfig({
       "cytoscape",
       "d3-scale",
       "dompurify",
+      "emoji-picker-react",
       "fflate",
       "katex",
       "lodash/debounce",
@@ -818,15 +929,19 @@ export default defineConfig({
       "react-dom",
       "react-dom/client",
       "react-dropzone",
+      "react-markdown",
       "react-router-dom",
       "react-simple-maps",
       "react-vega",
       "react/jsx-dev-runtime",
       "react/jsx-runtime",
       "recharts",
+      "remark-directive",
+      "remark-gfm",
       "sql.js",
       "styled-components",
       "three",
+      "three-stdlib",
       "three/examples/jsm/loaders/GCodeLoader.js",
       "three/examples/jsm/loaders/GLTFLoader.js",
       "three/examples/jsm/postprocessing/EffectComposer.js",
@@ -834,6 +949,10 @@ export default defineConfig({
       "three/examples/jsm/postprocessing/RenderPass.js",
       "three/examples/jsm/postprocessing/SSAOPass.js",
       "typescript",
+      "unist-util-visit",
+      "vega",
+      "vega-embed",
+      "vega-lite",
       "vscode-languageserver",
       "vscode-languageserver-protocol/browser",
       "vscode-languageserver-types",
@@ -852,6 +971,54 @@ export default defineConfig({
         target: "http://127.0.0.1:3000",
         changeOrigin: true,
         xfwd: true,
+        configure(proxy) {
+          // Suppress default noisy proxy error logging when running frontend-only (`pnpm run dev:web`)
+          proxy.removeAllListeners("error");
+          proxy.on("error", (_err, req, res) => {
+            if (!res || !("writeHead" in res) || res.headersSent) return;
+            const url = (req.url || "").split("?")[0] || "";
+            res.setHeader("Content-Type", "application/json; charset=utf-8");
+            res.setHeader("Cache-Control", "no-store");
+            res.setHeader("X-ModelScript-Offline-Dev", "1");
+            if (url === "/api/v1/analytics/pageview" || url === "/api/v1/analytics/client-error") {
+              res.writeHead(204);
+              res.end();
+              return;
+            }
+            if (
+              url === "/api/v1/instance/capabilities" ||
+              url === "/api/v1/flags" ||
+              url === "/api/v1/instance/banner" ||
+              url === "/api/v1/instance/branding"
+            ) {
+              res.writeHead(200);
+              res.end("{}");
+              return;
+            }
+            if (url === "/api/v1/libraries/models/stream") {
+              res.writeHead(200);
+              res.end(
+                JSON.stringify({
+                  total: 0,
+                  offset: 0,
+                  limit: 48,
+                  hasMore: false,
+                  models: [],
+                  availablePackages: [],
+                  packageDependencies: {},
+                }),
+              );
+              return;
+            }
+            if (url === "/api/v1/libraries" || url === "/api/v1/packages") {
+              res.writeHead(200);
+              res.end(JSON.stringify({ packages: [], total: 0 }));
+              return;
+            }
+            res.writeHead(503);
+            res.end(JSON.stringify({ error: "Local backend API (:3000) is not running." }));
+          });
+        },
       },
       "/.well-known": {
         target: "http://127.0.0.1:3000",

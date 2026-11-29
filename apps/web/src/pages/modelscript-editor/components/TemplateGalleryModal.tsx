@@ -21,6 +21,7 @@ import { IconButton, useTheme } from "@primer/react";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { sanitizeSvgMarkup } from "../../../components/artifacts/svgSanitize";
+import { isModelScriptOrgHost } from "../../../util/host-mode";
 import {
   DEFAULT_EMPTY_MODELICA_CODE,
   getModelScriptEditorLanguageDomain,
@@ -164,6 +165,14 @@ export const TemplateGalleryModal: React.FC<TemplateGalleryModalProps> = ({
   // Stream openable models + diagram.svg thumbnails from the Ansatz package registry
   useEffect(() => {
     if (!isOpen) return;
+    if (isModelScriptOrgHost()) {
+      setRegistryFromApi(false);
+      setStreamedModels([]);
+      setRegistryTotal(null);
+      setRegistryHasMore(false);
+      setIsStreaming(false);
+      return;
+    }
     let cancelled = false;
     const controller = new AbortController();
     const delay = searchQuery.trim().length > 0 ? 120 : 0;

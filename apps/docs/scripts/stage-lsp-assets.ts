@@ -135,6 +135,16 @@ copyIfChanged(
 );
 copyIfChanged(path.join(repoRoot, "packages/lsp/dist/msl-icons.json.gz"), path.join(outDir, "msl-icons.json.gz"));
 copyIfChanged(path.join(repoRoot, "packages/dsl/src/xml/parser.wasm"), path.join(outDir, "xml.wasm"));
+copyIfChanged(
+  path.join(repoRoot, "scripts/ModelicaStandardLibrary_v4.1.0.zip"),
+  path.join(outDir, "ModelicaStandardLibrary_v4.1.0.zip"),
+);
+copyIfChanged(path.join(repoRoot, "scripts/OpenIPSL_v3.1.0.zip"), path.join(outDir, "OpenIPSL_v3.1.0.zip"));
+copyIfChanged(
+  path.join(repoRoot, "scripts/SysML-v2-Release-2026-03.zip"),
+  path.join(outDir, "SysML-v2-Release-2026-03.zip"),
+);
+copyIfChanged(path.join(repoRoot, "scripts/SPICE-Standard-1.0.0.zip"), path.join(outDir, "SPICE-Standard-1.0.0.zip"));
 
 // Stage ESM LSP server + chunks so worker `{ type: "module" }` loads on first try
 const lspEsmRoot = path.join(repoRoot, "packages/lsp/dist/esm");

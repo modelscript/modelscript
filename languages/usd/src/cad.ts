@@ -3,18 +3,45 @@
 /**
  * @modelscript/usd — OpenUSD (.usda) 3D Scenegraph Tessellator for Ansatz & CAD Viewers.
  *
- * Converts parsed UsdStage prims (Mesh, Cube, Sphere, Cylinder, Cone, Capsule, Xform)
- * into browser-ready triangulated ProceduralMeshData + CadComponent descriptors.
+ * Converts parsed UsdStage prims (Mesh, Cube, Sphere, Cylinder, Cone, Capsule, Plane,
+ * PointInstancer, Xform) with UsdShade/UsdPreviewSurface PBR materials and in-stage
+ * composition (`over` overrides and `variantSets`) into browser-ready triangulated
+ * ProceduralMeshData + CadComponent descriptors.
  */
 
-import { parseUsd } from "./parser/index.js";
+import {
+  extractUsdzArchive,
+  isUsdzBuffer,
+  parseUsd,
+  resolveUsdComposition,
+  resolveUsdzAsset,
+  type UsdAssetResolver,
+} from "./parser/index.js";
 import type { UsdAttribute, UsdPrim, UsdStage, UsdValue } from "./types.js";
+
+export interface UsdPbrMaterial {
+  materialPath?: string | undefined;
+  diffuseColor: [number, number, number];
+  diffuseTexture?: string | undefined;
+  opacity: number;
+  metallic: number;
+  roughness: number;
+}
 
 export interface UsdProceduralMeshData {
   vertices: number[];
   indices: number[];
   normals: number[];
+  uvs?: number[] | undefined;
   color?: [number, number, number, number] | undefined;
+  metallic?: number | undefined;
+  roughness?: number | undefined;
+  opacity?: number | undefined;
+  material?: UsdPbrMaterial | undefined;
+}
+
+export interface ExtractUsdCadOptions {
+  resolveAsset?: UsdAssetResolver | undefined;
 }
 
 export interface UsdCadComponent {
@@ -151,6 +178,63 @@ function transformDir(m: Mat4, x: number, y: number, z: number): [number, number
   return [nx / len, ny / len, nz / len];
 }
 
+function computeNormalMatrix3x3(
+  m: Mat4,
+): [number, number, number, number, number, number, number, number, number] | null {
+  const a00 = m[0],
+    a01 = m[1],
+    a02 = m[2];
+  const a10 = m[4],
+    a11 = m[5],
+    a12 = m[6];
+  const a20 = m[8],
+    a21 = m[9],
+    a22 = m[10];
+
+  const c00 = a11 * a22 - a12 * a21;
+  const c01 = -(a10 * a22 - a12 * a20);
+  const c02 = a10 * a21 - a11 * a20;
+  const det = a00 * c00 + a01 * c01 + a02 * c02;
+  if (Math.abs(det) < 1e-12) return null;
+  const invDet = 1 / det;
+
+  const c10 = -(a01 * a22 - a02 * a21);
+  const c11 = a00 * a22 - a02 * a20;
+  const c12 = -(a00 * a21 - a01 * a20);
+  const c20 = a01 * a12 - a02 * a11;
+  const c21 = -(a00 * a12 - a02 * a10);
+  const c22 = a00 * a11 - a01 * a10;
+
+  // Row-vector normal transform uses (M^-1)^T; since cofactor matrix transposed is M^-1 * det,
+  // multiplying a row vector by cofactor rows transforms normals accurately under non-uniform scale.
+  return [
+    c00 * invDet,
+    c01 * invDet,
+    c02 * invDet,
+    c10 * invDet,
+    c11 * invDet,
+    c12 * invDet,
+    c20 * invDet,
+    c21 * invDet,
+    c22 * invDet,
+  ];
+}
+
+function transformNormal(
+  normalMat: [number, number, number, number, number, number, number, number, number] | null,
+  worldMat: Mat4,
+  x: number,
+  y: number,
+  z: number,
+): [number, number, number] {
+  if (!normalMat) return transformDir(worldMat, x, y, z);
+  const nx = x * normalMat[0] + y * normalMat[3] + z * normalMat[6];
+  const ny = x * normalMat[1] + y * normalMat[4] + z * normalMat[7];
+  const nz = x * normalMat[2] + y * normalMat[5] + z * normalMat[8];
+  const len = Math.hypot(nx, ny, nz) || 1;
+  return [nx / len, ny / len, nz / len];
+}
+
 // ── Attribute Value Helpers ──────────────────────────────────────────────────
 
 function resolveAttrValue(attr: UsdAttribute | undefined, startTimeCode = 0): UsdValue {
@@ -199,7 +283,58 @@ function toNum(val: UsdValue, fallback: number): number {
   return fallback;
 }
 
-function computeLocalMatrix(prim: UsdPrim, startTimeCode: number): Mat4 {
+function mat4InverseAffine(m: Mat4): Mat4 {
+  const a = [
+    [m[0], m[1], m[2], m[3], 1, 0, 0, 0],
+    [m[4], m[5], m[6], m[7], 0, 1, 0, 0],
+    [m[8], m[9], m[10], m[11], 0, 0, 1, 0],
+    [m[12], m[13], m[14], m[15], 0, 0, 0, 1],
+  ];
+  for (let col = 0; col < 4; col++) {
+    let pivot = col;
+    for (let r = col + 1; r < 4; r++) {
+      if (Math.abs(a[r]![col]!) > Math.abs(a[pivot]![col]!)) pivot = r;
+    }
+    if (Math.abs(a[pivot]![col]!) < 1e-12) return mat4Identity();
+    if (pivot !== col) {
+      const tmp = a[col]!;
+      a[col] = a[pivot]!;
+      a[pivot] = tmp;
+    }
+    const div = a[col]![col]!;
+    for (let j = 0; j < 8; j++) a[col]![j]! /= div;
+    for (let r = 0; r < 4; r++) {
+      if (r === col) continue;
+      const factor = a[r]![col]!;
+      for (let j = 0; j < 8; j++) a[r]![j]! -= factor * a[col]![j]!;
+    }
+  }
+  return [
+    a[0]![4]!,
+    a[0]![5]!,
+    a[0]![6]!,
+    a[0]![7]!,
+    a[1]![4]!,
+    a[1]![5]!,
+    a[1]![6]!,
+    a[1]![7]!,
+    a[2]![4]!,
+    a[2]![5]!,
+    a[2]![6]!,
+    a[2]![7]!,
+    a[3]![4]!,
+    a[3]![5]!,
+    a[3]![6]!,
+    a[3]![7]!,
+  ];
+}
+
+function mat4RotateOrder(order: string, rx: number, ry: number, rz: number): Mat4 {
+  const byAxis = (ch: string): Mat4 => (ch === "X" ? mat4RotateX(rx) : ch === "Y" ? mat4RotateY(ry) : mat4RotateZ(rz));
+  return mat4Mul(mat4Mul(byAxis(order[0]!), byAxis(order[1]!)), byAxis(order[2]!));
+}
+
+function computeLocalMatrix(prim: UsdPrim, startTimeCode: number): { mat: Mat4; resetsStack: boolean } {
   const orderAttr = prim.attributes.get("xformOpOrder");
   const orderVal = resolveAttrValue(orderAttr, startTimeCode);
   let opNames: string[] = [];
@@ -210,6 +345,11 @@ function computeLocalMatrix(prim: UsdPrim, startTimeCode: number): Mat4 {
       "xformOp:translate",
       "xformOp:orient",
       "xformOp:rotateXYZ",
+      "xformOp:rotateXZY",
+      "xformOp:rotateYXZ",
+      "xformOp:rotateYZX",
+      "xformOp:rotateZXY",
+      "xformOp:rotateZYX",
       "xformOp:rotateX",
       "xformOp:rotateY",
       "xformOp:rotateZ",
@@ -220,10 +360,17 @@ function computeLocalMatrix(prim: UsdPrim, startTimeCode: number): Mat4 {
     }
   }
 
+  let resetsStack = false;
   // In row-vector convention, xformOpOrder = [op0, op1, ...] means p_out = p_in * M_last * ... * M_1 * M_0
   let mat = mat4Identity();
   for (let i = opNames.length - 1; i >= 0; i--) {
-    const opName = opNames[i]!;
+    const rawOp = opNames[i]!;
+    if (rawOp === "!resetXformStack!") {
+      resetsStack = true;
+      continue;
+    }
+    const isInverted = rawOp.startsWith("!invert!");
+    const opName = isInverted ? rawOp.slice("!invert!".length) : rawOp;
     const attr = prim.attributes.get(opName);
     const val = resolveAttrValue(attr, startTimeCode);
     if (val === undefined || val === null) continue;
@@ -238,9 +385,10 @@ function computeLocalMatrix(prim: UsdPrim, startTimeCode: number): Mat4 {
     } else if (opName.startsWith("xformOp:orient")) {
       const [w, x, y, z] = toVec4(val, [1, 0, 0, 0]);
       opMat = mat4FromQuat(w, x, y, z);
-    } else if (opName.startsWith("xformOp:rotateXYZ")) {
+    } else if (/^xformOp:rotate([XYZ]{3})/.test(opName)) {
+      const order = /^xformOp:rotate([XYZ]{3})/.exec(opName)![1]!;
       const [rx, ry, rz] = toVec3(val, [0, 0, 0]);
-      opMat = mat4Mul(mat4Mul(mat4RotateX(rx), mat4RotateY(ry)), mat4RotateZ(rz));
+      opMat = mat4RotateOrder(order, rx, ry, rz);
     } else if (opName.startsWith("xformOp:rotateX")) {
       opMat = mat4RotateX(toNum(val, 0));
     } else if (opName.startsWith("xformOp:rotateY")) {
@@ -276,18 +424,20 @@ function computeLocalMatrix(prim: UsdPrim, startTimeCode: number): Mat4 {
     }
 
     if (opMat) {
+      if (isInverted) opMat = mat4InverseAffine(opMat);
       mat = mat4Mul(mat, opMat);
     }
   }
-  return mat;
+  return { mat, resetsStack };
 }
 
-function extractDisplayColor(
-  prim: UsdPrim,
-  inherited?: [number, number, number, number],
-): [number, number, number, number] {
+function clamp01(n: number): number {
+  return Math.max(0, Math.min(1, n));
+}
+
+function extractOwnDisplayColor(prim: UsdPrim, startTimeCode: number): [number, number, number, number] | null {
   const attr = prim.attributes.get("primvars:displayColor") ?? prim.attributes.get("displayColor");
-  const val = resolveAttrValue(attr, 0);
+  const val = resolveAttrValue(attr, startTimeCode);
   if (Array.isArray(val) && val.length > 0) {
     const first = Array.isArray(val[0]) ? val[0] : val;
     if (Array.isArray(first) && first.length >= 3) {
@@ -295,11 +445,155 @@ function extractDisplayColor(
       const g = Number(first[1]);
       const b = Number(first[2]);
       if (Number.isFinite(r) && Number.isFinite(g) && Number.isFinite(b)) {
-        return [r, g, b, 1.0];
+        const opAttr = prim.attributes.get("primvars:displayOpacity") ?? prim.attributes.get("displayOpacity");
+        const opVal = resolveAttrValue(opAttr, startTimeCode);
+        const rawOp = Array.isArray(opVal) ? opVal[0] : opVal;
+        const a = rawOp !== undefined && rawOp !== null ? clamp01(toNum(rawOp, 1.0)) : 1.0;
+        return [r, g, b, a];
       }
     }
   }
-  return inherited ?? [0.27, 0.56, 0.85, 1.0];
+  return null;
+}
+
+function stripPropertySuffix(pathRef: string): string {
+  const cleaned = pathRef.replace(/[<>]/g, "").trim();
+  const dotIdx = cleaned.indexOf(".");
+  return dotIdx >= 0 ? cleaned.slice(0, dotIdx) : cleaned;
+}
+
+function resolveShaderPrim(matPrim: UsdPrim, prims: Map<string, UsdPrim>): UsdPrim | null {
+  // 1. Check outputs:surface.connect attribute (standard UsdShade Material -> Shader connection)
+  const surfConnect =
+    matPrim.attributes.get("outputs:surface.connect") ??
+    matPrim.attributes.get("outputs:usd:surface.connect") ??
+    matPrim.attributes.get("outputs:surface");
+  if (surfConnect && typeof surfConnect.value === "string") {
+    const shaderPath = stripPropertySuffix(surfConnect.value);
+    const found = prims.get(shaderPath);
+    if (found) return found;
+  }
+
+  // 2. Check relationship fallback
+  const surfRel = matPrim.relationships.get("outputs:surface");
+  if (surfRel && surfRel.targets[0]) {
+    const found = prims.get(stripPropertySuffix(surfRel.targets[0]));
+    if (found) return found;
+  }
+
+  // 3. Fallback: direct child Shader prim with info:id == "UsdPreviewSurface" (or first Shader child)
+  let fallbackShader: UsdPrim | null = null;
+  for (const child of matPrim.children.values()) {
+    if (child.typeName === "Shader") {
+      const infoId = String(child.attributes.get("info:id")?.value ?? "");
+      if (infoId === "UsdPreviewSurface") return child;
+      if (!fallbackShader) fallbackShader = child;
+    }
+  }
+  return fallbackShader;
+}
+
+function cleanAssetString(raw: UsdValue): string | undefined {
+  if (typeof raw !== "string") return undefined;
+  const cleaned = raw.trim().replace(/^@|@$/g, "").trim();
+  return cleaned.length > 0 ? cleaned : undefined;
+}
+
+function extractTextureAssetFromShader(
+  texPrim: UsdPrim,
+  startTimeCode: number,
+): { file?: string | undefined; fallback?: [number, number, number] | undefined } {
+  const fileVal = resolveAttrValue(texPrim.attributes.get("inputs:file"), startTimeCode);
+  const file = cleanAssetString(fileVal);
+  const fallbackVal = resolveAttrValue(texPrim.attributes.get("inputs:fallback"), startTimeCode);
+  const fallback = Array.isArray(fallbackVal) && fallbackVal.length >= 3 ? toVec3(fallbackVal, [1, 1, 1]) : undefined;
+  return { file, fallback };
+}
+
+function resolveBoundMaterial(
+  prim: UsdPrim,
+  prims: Map<string, UsdPrim>,
+  startTimeCode: number,
+): UsdPbrMaterial | null {
+  const bindingRel =
+    prim.relationships.get("material:binding") ??
+    prim.relationships.get("material:binding:preview") ??
+    prim.relationships.get("material:binding:full");
+  if (!bindingRel || bindingRel.targets.length === 0) return null;
+
+  const matPath = stripPropertySuffix(bindingRel.targets[0]!);
+  const matPrim = prims.get(matPath);
+  if (!matPrim) return null;
+
+  const shader = matPrim.typeName === "Shader" ? matPrim : resolveShaderPrim(matPrim, prims);
+  if (!shader) return null;
+
+  const diffuseAttr = shader.attributes.get("inputs:diffuseColor");
+  const diffuseVal = resolveAttrValue(diffuseAttr, startTimeCode);
+  const diffuseConnectAttr = shader.attributes.get("inputs:diffuseColor.connect");
+  const diffuseConnectRel = shader.relationships.get("inputs:diffuseColor");
+
+  let diffuseTexture: string | undefined;
+  let texFallback: [number, number, number] | undefined;
+
+  let texTargetPath: string | undefined;
+  if (diffuseConnectAttr && typeof diffuseConnectAttr.value === "string") {
+    texTargetPath = stripPropertySuffix(diffuseConnectAttr.value);
+  } else if (diffuseConnectRel && diffuseConnectRel.targets[0]) {
+    texTargetPath = stripPropertySuffix(diffuseConnectRel.targets[0]);
+  } else if (typeof diffuseVal === "string") {
+    const trimmed = diffuseVal.trim();
+    if (trimmed.startsWith("<") && trimmed.endsWith(">")) {
+      texTargetPath = stripPropertySuffix(trimmed);
+    } else {
+      diffuseTexture = cleanAssetString(trimmed);
+    }
+  }
+
+  if (texTargetPath) {
+    const texPrim = prims.get(texTargetPath);
+    if (texPrim) {
+      const extracted = extractTextureAssetFromShader(texPrim, startTimeCode);
+      if (extracted.file) diffuseTexture = extracted.file;
+      if (extracted.fallback) texFallback = extracted.fallback;
+    }
+  } else if (!diffuseTexture && (!Array.isArray(diffuseVal) || diffuseVal.length < 3)) {
+    // Fallback: look for a UsdUVTexture child inside the Material prim
+    const uvTexChildren: UsdPrim[] = [];
+    for (const child of matPrim.children.values()) {
+      if (child.typeName === "Shader" && String(child.attributes.get("info:id")?.value ?? "") === "UsdUVTexture") {
+        uvTexChildren.push(child);
+      }
+    }
+    const namedDiffuse = uvTexChildren.find((c) => /diffuse|albedo|basecolor|color/i.test(c.name));
+    const chosenTex = namedDiffuse ?? (uvTexChildren.length === 1 ? uvTexChildren[0] : undefined);
+    if (chosenTex) {
+      const extracted = extractTextureAssetFromShader(chosenTex, startTimeCode);
+      if (extracted.file) diffuseTexture = extracted.file;
+      if (extracted.fallback) texFallback = extracted.fallback;
+    }
+  }
+
+  const opacityVal = resolveAttrValue(shader.attributes.get("inputs:opacity"), startTimeCode);
+  const metallicVal = resolveAttrValue(shader.attributes.get("inputs:metallic"), startTimeCode);
+  const roughnessVal = resolveAttrValue(shader.attributes.get("inputs:roughness"), startTimeCode);
+
+  const hasLiteralDiffuse = Array.isArray(diffuseVal) && diffuseVal.length >= 3;
+  const diffuseColor = hasLiteralDiffuse
+    ? toVec3(diffuseVal, [0.18, 0.18, 0.18])
+    : (texFallback ?? (diffuseTexture ? [1.0, 1.0, 1.0] : [0.18, 0.18, 0.18]));
+  const opacity = opacityVal !== undefined && opacityVal !== null ? clamp01(toNum(opacityVal, 1.0)) : 1.0;
+  const metallic = metallicVal !== undefined && metallicVal !== null ? clamp01(toNum(metallicVal, 0.0)) : 0.0;
+  const roughness = roughnessVal !== undefined && roughnessVal !== null ? clamp01(toNum(roughnessVal, 0.5)) : 0.5;
+
+  return {
+    materialPath: matPrim.path,
+    diffuseColor,
+    ...(diffuseTexture ? { diffuseTexture } : {}),
+    opacity,
+    metallic,
+    roughness,
+  };
 }
 
 // ── Primitive Mesh Generators (local USD space) ──────────────────────────────
@@ -307,6 +601,7 @@ function extractDisplayColor(
 interface RawGeometry {
   positions: number[];
   normals: number[];
+  uvs?: number[] | undefined;
   indices: number[];
 }
 
@@ -456,6 +751,67 @@ function buildConeGeometry(radius: number, height: number, axis: string, segs = 
   return geo;
 }
 
+interface MeshCorner {
+  pos: [number, number, number];
+  normal?: [number, number, number] | undefined;
+  uv?: [number, number] | undefined;
+}
+
+function addMeshTriangle(geo: RawGeometry, c0: MeshCorner, c1: MeshCorner, c2: MeshCorner, includeUvs: boolean): void {
+  const ux = c1.pos[0] - c0.pos[0],
+    uy = c1.pos[1] - c0.pos[1],
+    uz = c1.pos[2] - c0.pos[2];
+  const vx = c2.pos[0] - c0.pos[0],
+    vy = c2.pos[1] - c0.pos[1],
+    vz = c2.pos[2] - c0.pos[2];
+  let gnx = uy * vz - uz * vy;
+  let gny = uz * vx - ux * vz;
+  let gnz = ux * vy - uy * vx;
+  const len = Math.hypot(gnx, gny, gnz) || 1;
+  gnx /= len;
+  gny /= len;
+  gnz /= len;
+
+  const base = geo.positions.length / 3;
+  for (const c of [c0, c1, c2]) {
+    geo.positions.push(c.pos[0], c.pos[1], c.pos[2]);
+    const n = c.normal;
+    if (n) {
+      geo.normals.push(n[0], n[1], n[2]);
+    } else {
+      geo.normals.push(gnx, gny, gnz);
+    }
+    if (includeUvs) {
+      const uv = c.uv ?? [0, 0];
+      geo.uvs!.push(uv[0], uv[1]);
+    }
+  }
+  geo.indices.push(base, base + 1, base + 2);
+}
+
+type PrimvarInterp = "vertex" | "faceVarying" | "uniform" | "constant";
+
+function resolvePrimvarInterp(
+  attr: UsdAttribute | undefined,
+  dataLen: number,
+  pointCount: number,
+  faceVertexCount: number,
+  faceCount: number,
+): PrimvarInterp {
+  const raw = attr?.metadata?.["interpolation"];
+  if (typeof raw === "string") {
+    if (raw === "faceVarying") return "faceVarying";
+    if (raw === "uniform") return "uniform";
+    if (raw === "constant") return "constant";
+    if (raw === "vertex" || raw === "varying") return "vertex";
+  }
+  if (dataLen === faceVertexCount && dataLen !== pointCount) return "faceVarying";
+  if (dataLen >= pointCount) return "vertex";
+  if (dataLen === faceCount) return "uniform";
+  if (dataLen === 1) return "constant";
+  return "vertex";
+}
+
 function buildMeshGeometry(prim: UsdPrim, startTimeCode: number): RawGeometry | null {
   const pointsVal = resolveAttrValue(prim.attributes.get("points"), startTimeCode);
   const countsVal = resolveAttrValue(prim.attributes.get("faceVertexCounts"), startTimeCode);
@@ -473,24 +829,175 @@ function buildMeshGeometry(prim: UsdPrim, startTimeCode: number): RawGeometry | 
   }
   if (pts.length === 0) return null;
 
-  const geo: RawGeometry = { positions: [], normals: [], indices: [] };
+  // Parse authored normals when present
+  const normalsAttr = prim.attributes.get("normals");
+  const normalsVal = resolveAttrValue(normalsAttr, startTimeCode);
+  let authoredNormals: Array<[number, number, number]> | null = null;
+  if (Array.isArray(normalsVal) && normalsVal.length > 0) {
+    const parsed: Array<[number, number, number]> = [];
+    for (const n of normalsVal) {
+      if (Array.isArray(n) && n.length >= 3) {
+        const nx = Number(n[0]) || 0;
+        const ny = Number(n[1]) || 0;
+        const nz = Number(n[2]) || 0;
+        const nLen = Math.hypot(nx, ny, nz);
+        parsed.push(nLen > 1e-12 ? [nx / nLen, ny / nLen, nz / nLen] : [0, 0, 1]);
+      }
+    }
+    if (parsed.length > 0) authoredNormals = parsed;
+  }
+  const normalInterp: PrimvarInterp = authoredNormals
+    ? resolvePrimvarInterp(normalsAttr, authoredNormals.length, pts.length, indicesVal.length, countsVal.length)
+    : "vertex";
+
+  // Parse authored primvars:st (or primvars:uv) UVs when present
+  const stAttr = prim.attributes.get("primvars:st") ?? prim.attributes.get("primvars:uv") ?? prim.attributes.get("st");
+  const stVal = resolveAttrValue(stAttr, startTimeCode);
+  const stIndicesAttr = prim.attributes.get("primvars:st:indices") ?? prim.attributes.get("primvars:uv:indices");
+  const stIndicesVal = resolveAttrValue(stIndicesAttr, startTimeCode);
+
+  let authoredUvs: Array<[number, number]> | null = null;
+  if (Array.isArray(stVal) && stVal.length > 0) {
+    const parsed: Array<[number, number]> = [];
+    for (const uv of stVal) {
+      if (Array.isArray(uv) && uv.length >= 2) {
+        parsed.push([Number(uv[0]) || 0, Number(uv[1]) || 0]);
+      }
+    }
+    if (parsed.length > 0) authoredUvs = parsed;
+  }
+  const uvIndexArray = Array.isArray(stIndicesVal) ? stIndicesVal.map((v) => Number(v)) : null;
+  const uvInterp: PrimvarInterp = authoredUvs
+    ? resolvePrimvarInterp(
+        stAttr,
+        uvIndexArray ? uvIndexArray.length : authoredUvs.length,
+        pts.length,
+        indicesVal.length,
+        countsVal.length,
+      )
+    : "vertex";
+
+  const includeUvs = authoredUvs !== null;
+  const geo: RawGeometry = {
+    positions: [],
+    normals: [],
+    ...(includeUvs ? { uvs: [] } : {}),
+    indices: [],
+  };
+
   let cursor = 0;
-  for (const rawCount of countsVal) {
-    const count = Number(rawCount);
+  for (let faceIdx = 0; faceIdx < countsVal.length; faceIdx++) {
+    const count = Number(countsVal[faceIdx]);
     if (!Number.isFinite(count) || count < 3) {
       cursor += Number.isFinite(count) && count > 0 ? count : 0;
       continue;
     }
-    const i0 = Number(indicesVal[cursor]);
-    const p0 = pts[i0];
-    if (p0) {
-      for (let k = 1; k + 1 < count; k++) {
-        const i1 = Number(indicesVal[cursor + k]);
-        const i2 = Number(indicesVal[cursor + k + 1]);
-        const p1 = pts[i1];
-        const p2 = pts[i2];
-        if (p1 && p2) {
-          addTriangle(geo, p0[0], p0[1], p0[2], p1[0], p1[1], p1[2], p2[0], p2[1], p2[2]);
+
+    const poly: MeshCorner[] = [];
+    for (let k = 0; k < count; k++) {
+      const fvSlot = cursor + k;
+      const pointIdx = Number(indicesVal[fvSlot]);
+      const pt = pts[pointIdx];
+      if (!pt) continue;
+
+      let normal: [number, number, number] | undefined;
+      if (authoredNormals) {
+        const nIdx =
+          normalInterp === "faceVarying"
+            ? fvSlot
+            : normalInterp === "uniform"
+              ? faceIdx
+              : normalInterp === "constant"
+                ? 0
+                : pointIdx;
+        normal = authoredNormals[nIdx];
+      }
+
+      let uv: [number, number] | undefined;
+      if (authoredUvs) {
+        const rawSlot =
+          uvInterp === "faceVarying"
+            ? fvSlot
+            : uvInterp === "uniform"
+              ? faceIdx
+              : uvInterp === "constant"
+                ? 0
+                : pointIdx;
+        const uvIdx = uvIndexArray ? uvIndexArray[rawSlot] : rawSlot;
+        if (uvIdx !== undefined && Number.isFinite(uvIdx)) {
+          uv = authoredUvs[uvIdx];
+        }
+      }
+
+      poly.push({ pos: pt, normal, uv });
+    }
+
+    if (poly.length === 3) {
+      addMeshTriangle(geo, poly[0]!, poly[1]!, poly[2]!, includeUvs);
+    } else if (poly.length > 3) {
+      // Newell normal + 2D dominant-axis projection + ear clipping (handles concave n-gons)
+      let nx = 0;
+      let ny = 0;
+      let nz = 0;
+      for (let k = 0; k < poly.length; k++) {
+        const a = poly[k]!.pos;
+        const b = poly[(k + 1) % poly.length]!.pos;
+        nx += (a[1] - b[1]) * (a[2] + b[2]);
+        ny += (a[2] - b[2]) * (a[0] + b[0]);
+        nz += (a[0] - b[0]) * (a[1] + b[1]);
+      }
+      const ax = Math.abs(nx);
+      const ay = Math.abs(ny);
+      const az = Math.abs(nz);
+      const drop = ax >= ay && ax >= az ? 0 : ay >= az ? 1 : 2;
+      const uIdx = drop === 0 ? 1 : 0;
+      const vIdx = drop === 2 ? 1 : 2;
+      const proj = poly.map((c) => [c.pos[uIdx]!, c.pos[vIdx]!] as [number, number]);
+      let area2 = 0;
+      for (let k = 0; k < proj.length; k++) {
+        const a = proj[k]!;
+        const b = proj[(k + 1) % proj.length]!;
+        area2 += a[0] * b[1] - b[0] * a[1];
+      }
+      const sign = area2 >= 0 ? 1 : -1;
+      const remaining = poly.map((_, idx) => idx);
+      let guard = remaining.length * remaining.length;
+      while (remaining.length > 3 && guard-- > 0) {
+        let clipped = false;
+        for (let k = 0; k < remaining.length; k++) {
+          const iPrev = remaining[(k - 1 + remaining.length) % remaining.length]!;
+          const iCurr = remaining[k]!;
+          const iNext = remaining[(k + 1) % remaining.length]!;
+          const a = proj[iPrev]!;
+          const b = proj[iCurr]!;
+          const c = proj[iNext]!;
+          const cross = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+          if (cross * sign <= 1e-12) continue;
+          let containsOther = false;
+          for (const idx of remaining) {
+            if (idx === iPrev || idx === iCurr || idx === iNext) continue;
+            const p = proj[idx]!;
+            const c1 = ((b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0])) * sign;
+            const c2 = ((c[0] - b[0]) * (p[1] - b[1]) - (c[1] - b[1]) * (p[0] - b[0])) * sign;
+            const c3 = ((a[0] - c[0]) * (p[1] - c[1]) - (a[1] - c[1]) * (p[0] - c[0])) * sign;
+            if (c1 >= -1e-12 && c2 >= -1e-12 && c3 >= -1e-12) {
+              containsOther = true;
+              break;
+            }
+          }
+          if (!containsOther) {
+            addMeshTriangle(geo, poly[iPrev]!, poly[iCurr]!, poly[iNext]!, includeUvs);
+            remaining.splice(k, 1);
+            clipped = true;
+            break;
+          }
+        }
+        if (!clipped) break;
+      }
+      if (remaining.length >= 3) {
+        const c0 = poly[remaining[0]!]!;
+        for (let k = 1; k + 1 < remaining.length; k++) {
+          addMeshTriangle(geo, c0, poly[remaining[k]!]!, poly[remaining[k + 1]!]!, includeUvs);
         }
       }
     }
@@ -498,6 +1005,59 @@ function buildMeshGeometry(prim: UsdPrim, startTimeCode: number): RawGeometry | 
   }
 
   return geo.positions.length > 0 ? geo : null;
+}
+
+function buildCapsuleGeometry(radius: number, height: number, axis: string): RawGeometry {
+  const geo: RawGeometry = { positions: [], normals: [], indices: [] };
+  const segs = 20;
+  const rings = 8;
+  const halfH = Math.max(0, height / 2);
+  const orient = (x: number, y: number, z: number): [number, number, number] => {
+    if (axis === "X") return [z, y, -x];
+    if (axis === "Y") return [x, z, -y];
+    return [x, y, z];
+  };
+  // Cylinder body + two hemispherical end caps along Z, oriented to `axis`
+  const latPoints: Array<{ r: number; z: number }> = [];
+  for (let i = 0; i <= rings; i++) {
+    const phi = -Math.PI / 2 + (i / rings) * (Math.PI / 2);
+    latPoints.push({ r: radius * Math.cos(phi), z: -halfH + radius * Math.sin(phi) });
+  }
+  for (let i = 0; i <= rings; i++) {
+    const phi = (i / rings) * (Math.PI / 2);
+    latPoints.push({ r: radius * Math.cos(phi), z: halfH + radius * Math.sin(phi) });
+  }
+  for (let lat = 0; lat < latPoints.length - 1; lat++) {
+    const a = latPoints[lat]!;
+    const b = latPoints[lat + 1]!;
+    for (let lon = 0; lon < segs; lon++) {
+      const t0 = (lon / segs) * Math.PI * 2;
+      const t1 = ((lon + 1) / segs) * Math.PI * 2;
+      const p00 = orient(a.r * Math.cos(t0), a.r * Math.sin(t0), a.z);
+      const p10 = orient(a.r * Math.cos(t1), a.r * Math.sin(t1), a.z);
+      const p01 = orient(b.r * Math.cos(t0), b.r * Math.sin(t0), b.z);
+      const p11 = orient(b.r * Math.cos(t1), b.r * Math.sin(t1), b.z);
+      if (a.r > 1e-6) {
+        addTriangle(geo, p00[0], p00[1], p00[2], p10[0], p10[1], p10[2], p11[0], p11[1], p11[2]);
+      }
+      if (b.r > 1e-6) {
+        addTriangle(geo, p00[0], p00[1], p00[2], p11[0], p11[1], p11[2], p01[0], p01[1], p01[2]);
+      }
+    }
+  }
+  return geo;
+}
+
+function buildPlaneGeometry(width: number, length: number, axis: string): RawGeometry {
+  const geo: RawGeometry = { positions: [], normals: [], indices: [] };
+  const hw = width / 2;
+  const hl = length / 2;
+  const p0 = axisSwizzle(-hw, -hl, 0, axis);
+  const p1 = axisSwizzle(hw, -hl, 0, axis);
+  const p2 = axisSwizzle(hw, hl, 0, axis);
+  const p3 = axisSwizzle(-hw, hl, 0, axis);
+  addQuad(geo, p0[0], p0[1], p0[2], p1[0], p1[1], p1[2], p2[0], p2[1], p2[2], p3[0], p3[1], p3[2]);
+  return geo;
 }
 
 function buildGeometryForPrim(prim: UsdPrim, startTimeCode: number): RawGeometry | null {
@@ -528,7 +1088,13 @@ function buildGeometryForPrim(prim: UsdPrim, startTimeCode: number): RawGeometry
       const radius = toNum(resolveAttrValue(prim.attributes.get("radius"), startTimeCode), 0.5);
       const height = toNum(resolveAttrValue(prim.attributes.get("height"), startTimeCode), 1.0);
       const axis = String(resolveAttrValue(prim.attributes.get("axis"), startTimeCode) ?? "Z");
-      return buildCylinderGeometry(radius, height + radius * 2, axis);
+      return buildCapsuleGeometry(radius, height, axis);
+    }
+    case "Plane": {
+      const width = toNum(resolveAttrValue(prim.attributes.get("width"), startTimeCode), 2.0);
+      const length = toNum(resolveAttrValue(prim.attributes.get("length"), startTimeCode), 2.0);
+      const axis = String(resolveAttrValue(prim.attributes.get("axis"), startTimeCode) ?? "Z");
+      return buildPlaneGeometry(width, length, axis);
     }
     default:
       return null;
@@ -536,25 +1102,40 @@ function buildGeometryForPrim(prim: UsdPrim, startTimeCode: number): RawGeometry
 }
 
 /**
- * Parse an ASCII OpenUSD (.usda) document and tessellate all geometric prims
- * into CadComponent descriptors ready for the Ansatz 3D CadViewer.
+ * Parse an OpenUSD (.usda, .usdc, or .usdz) document, resolve LIVRPS composition,
+ * and tessellate all geometric prims into CadComponent descriptors ready for 3D viewers.
  */
-export function extractUsdCadComponents(content: string): UsdCadComponent[] {
-  if (!content || !content.trim()) return [];
+export function extractUsdCadComponents(
+  content: string | Uint8Array,
+  options?: ExtractUsdCadOptions,
+): UsdCadComponent[] {
+  if (typeof content === "string") {
+    if (!content.trim()) return [];
+  } else if (content.length === 0) {
+    return [];
+  }
 
-  let stage: UsdStage;
+  let effectiveResolver = options?.resolveAsset;
+  if (content instanceof Uint8Array && isUsdzBuffer(content)) {
+    const archive = extractUsdzArchive(content);
+    const userResolver = options?.resolveAsset;
+    effectiveResolver = (assetPath: string) => userResolver?.(assetPath) ?? resolveUsdzAsset(archive, assetPath);
+  }
+
+  let composed: UsdStage;
   try {
-    stage = parseUsd(content);
+    const rawStage = parseUsd(content);
+    composed = resolveUsdComposition(rawStage, effectiveResolver);
   } catch {
     return [];
   }
 
-  const startTimeCode = stage.metadata.startTimeCode ?? 0;
+  const startTimeCode = composed.metadata.startTimeCode ?? 0;
   const metersPerUnit =
-    typeof stage.metadata.metersPerUnit === "number" && Number.isFinite(stage.metadata.metersPerUnit)
-      ? stage.metadata.metersPerUnit
+    typeof composed.metadata.metersPerUnit === "number" && Number.isFinite(composed.metadata.metersPerUnit)
+      ? composed.metadata.metersPerUnit
       : 1.0;
-  const isZUp = stage.metadata.upAxis === "Z";
+  const isZUp = composed.metadata.upAxis === "Z";
 
   // Root transform: scale to meters, and convert Z-up to Three.js Y-up if needed
   let rootMat = mat4Scale(metersPerUnit, metersPerUnit, metersPerUnit);
@@ -565,56 +1146,205 @@ export function extractUsdCadComponents(content: string): UsdCadComponent[] {
   }
 
   const components: UsdCadComponent[] = [];
+  const DEFAULT_COLOR: [number, number, number, number] = [0.27, 0.56, 0.85, 1.0];
 
-  function visit(prim: UsdPrim, parentWorldMat: Mat4, inheritedColor?: [number, number, number, number]): void {
-    const localMat = computeLocalMatrix(prim, startTimeCode);
-    const worldMat = mat4Mul(localMat, parentWorldMat);
-    const color = extractDisplayColor(prim, inheritedColor);
+  function emitMesh(
+    componentPath: string,
+    shapeType: string,
+    rawGeo: RawGeometry,
+    worldMat: Mat4,
+    color: [number, number, number, number],
+    material?: UsdPbrMaterial,
+  ): void {
+    const vertices: number[] = new Array(rawGeo.positions.length);
+    const normals: number[] = new Array(rawGeo.normals.length);
+    const normalMat = computeNormalMatrix3x3(worldMat);
 
-    const rawGeo = buildGeometryForPrim(prim, startTimeCode);
-    if (rawGeo && rawGeo.positions.length > 0) {
-      const vertices: number[] = new Array(rawGeo.positions.length);
-      const normals: number[] = new Array(rawGeo.normals.length);
+    for (let i = 0; i < rawGeo.positions.length; i += 3) {
+      const [wx, wy, wz] = transformPoint(
+        worldMat,
+        rawGeo.positions[i]!,
+        rawGeo.positions[i + 1]!,
+        rawGeo.positions[i + 2]!,
+      );
+      vertices[i] = wx;
+      vertices[i + 1] = wy;
+      vertices[i + 2] = wz;
 
-      for (let i = 0; i < rawGeo.positions.length; i += 3) {
-        const [wx, wy, wz] = transformPoint(
-          worldMat,
-          rawGeo.positions[i]!,
-          rawGeo.positions[i + 1]!,
-          rawGeo.positions[i + 2]!,
-        );
-        vertices[i] = wx;
-        vertices[i + 1] = wy;
-        vertices[i + 2] = wz;
-
-        const [nx, ny, nz] = transformDir(worldMat, rawGeo.normals[i]!, rawGeo.normals[i + 1]!, rawGeo.normals[i + 2]!);
-        normals[i] = nx;
-        normals[i + 1] = ny;
-        normals[i + 2] = nz;
-      }
-
-      components.push({
-        name: prim.path,
-        cad: {
-          uri: `usd://${prim.path}`,
-          position: [0, 0, 0],
-        },
-        proceduralMesh: {
-          vertices,
-          indices: rawGeo.indices,
-          normals,
-          color,
-        },
-        shapeType: prim.typeName.toLowerCase(),
-      });
+      const [nx, ny, nz] = transformNormal(
+        normalMat,
+        worldMat,
+        rawGeo.normals[i]!,
+        rawGeo.normals[i + 1]!,
+        rawGeo.normals[i + 2]!,
+      );
+      normals[i] = nx;
+      normals[i + 1] = ny;
+      normals[i + 2] = nz;
     }
 
-    for (const child of prim.children.values()) {
-      visit(child, worldMat, color);
+    components.push({
+      name: componentPath,
+      cad: {
+        uri: `usd://${componentPath}`,
+        position: [0, 0, 0],
+      },
+      proceduralMesh: {
+        vertices,
+        indices: rawGeo.indices,
+        normals,
+        ...(rawGeo.uvs && rawGeo.uvs.length > 0 ? { uvs: rawGeo.uvs } : {}),
+        color,
+        ...(material
+          ? {
+              metallic: material.metallic,
+              roughness: material.roughness,
+              opacity: material.opacity,
+              material,
+            }
+          : {}),
+      },
+      shapeType,
+    });
+  }
+
+  function resolveEffectiveAppearance(
+    prim: UsdPrim,
+    inheritedColor?: [number, number, number, number],
+    inheritedMaterial?: UsdPbrMaterial,
+  ): { color: [number, number, number, number]; material?: UsdPbrMaterial | undefined } {
+    const directMaterial = resolveBoundMaterial(prim, composed.prims, startTimeCode);
+    if (directMaterial) {
+      return {
+        color: [
+          directMaterial.diffuseColor[0],
+          directMaterial.diffuseColor[1],
+          directMaterial.diffuseColor[2],
+          directMaterial.opacity,
+        ],
+        material: directMaterial,
+      };
+    }
+
+    const ownDisplayColor = extractOwnDisplayColor(prim, startTimeCode);
+    if (ownDisplayColor) {
+      return { color: ownDisplayColor, material: inheritedMaterial };
+    }
+
+    if (inheritedMaterial) {
+      return {
+        color: [
+          inheritedMaterial.diffuseColor[0],
+          inheritedMaterial.diffuseColor[1],
+          inheritedMaterial.diffuseColor[2],
+          inheritedMaterial.opacity,
+        ],
+        material: inheritedMaterial,
+      };
+    }
+
+    return { color: inheritedColor ?? DEFAULT_COLOR, material: undefined };
+  }
+
+  function isNonRenderablePrim(prim: UsdPrim): boolean {
+    if (prim.specifier === "class" || prim.specifier === "over") return true;
+    const vis = resolveAttrValue(prim.attributes.get("visibility"), startTimeCode);
+    if (vis === "invisible") return true;
+    if (prim.typeName === "Skeleton" || prim.typeName === "SkelAnimation" || prim.typeName === "BlendShape") {
+      return true;
+    }
+    return false;
+  }
+
+  function visitPrototype(
+    protoPrim: UsdPrim,
+    parentWorldMat: Mat4,
+    instancePrefix: string,
+    inheritedColor?: [number, number, number, number],
+    inheritedMaterial?: UsdPbrMaterial,
+  ): void {
+    if (isNonRenderablePrim(protoPrim)) return;
+    const { mat: localMat } = computeLocalMatrix(protoPrim, startTimeCode);
+    const worldMat = mat4Mul(localMat, parentWorldMat);
+    const { color, material } = resolveEffectiveAppearance(protoPrim, inheritedColor, inheritedMaterial);
+
+    const rawGeo = buildGeometryForPrim(protoPrim, startTimeCode);
+    if (rawGeo && rawGeo.positions.length > 0) {
+      emitMesh(instancePrefix, protoPrim.typeName.toLowerCase(), rawGeo, worldMat, color, material);
+    }
+
+    for (const child of protoPrim.children.values()) {
+      visitPrototype(child, worldMat, `${instancePrefix}/${child.name}`, color, material);
     }
   }
 
-  for (const root of stage.rootPrims) {
+  function visit(
+    prim: UsdPrim,
+    parentWorldMat: Mat4,
+    inheritedColor?: [number, number, number, number],
+    inheritedMaterial?: UsdPbrMaterial,
+  ): void {
+    if (isNonRenderablePrim(prim)) return;
+
+    const { mat: localMat, resetsStack } = computeLocalMatrix(prim, startTimeCode);
+    const worldMat = mat4Mul(localMat, resetsStack ? rootMat : parentWorldMat);
+    const { color, material } = resolveEffectiveAppearance(prim, inheritedColor, inheritedMaterial);
+
+    // PointInstancer expansion: instantiate prototypes at positions/orientations/scales
+    if (prim.typeName === "PointInstancer") {
+      const protoTargets = prim.relationships.get("prototypes")?.targets ?? [];
+      const positionsVal = resolveAttrValue(prim.attributes.get("positions"), startTimeCode);
+      const orientationsVal = resolveAttrValue(prim.attributes.get("orientations"), startTimeCode);
+      const scalesVal = resolveAttrValue(prim.attributes.get("scales"), startTimeCode);
+      const protoIndicesVal = resolveAttrValue(prim.attributes.get("protoIndices"), startTimeCode);
+      const invisibleIdsVal = resolveAttrValue(prim.attributes.get("invisibleIds"), startTimeCode);
+
+      const invisibleSet = new Set<number>(
+        Array.isArray(invisibleIdsVal) ? invisibleIdsVal.map((v) => Number(v)).filter(Number.isFinite) : [],
+      );
+
+      if (Array.isArray(positionsVal) && protoTargets.length > 0) {
+        for (let i = 0; i < positionsVal.length; i++) {
+          if (invisibleSet.has(i)) continue;
+          const protoIdx = Array.isArray(protoIndicesVal) ? Number(protoIndicesVal[i] ?? 0) : 0;
+          const protoPath = protoTargets[protoIdx];
+          if (!protoPath) continue;
+          const protoPrim = composed.prims.get(stripPropertySuffix(protoPath));
+          if (!protoPrim) continue;
+
+          const [px, py, pz] = toVec3(positionsVal[i], [0, 0, 0]);
+          const [w, qx, qy, qz] =
+            Array.isArray(orientationsVal) && i < orientationsVal.length
+              ? toVec4(orientationsVal[i], [1, 0, 0, 0])
+              : [1, 0, 0, 0];
+          const [sx, sy, sz] =
+            Array.isArray(scalesVal) && i < scalesVal.length ? toVec3(scalesVal[i], [1, 1, 1]) : [1, 1, 1];
+
+          // Row-vector convention: p' = p * S * R * T * instancerWorldMat
+          const instLocal = mat4Mul(
+            mat4Mul(mat4Scale(sx, sy, sz), mat4FromQuat(w, qx, qy, qz)),
+            mat4Translate(px, py, pz),
+          );
+          const instWorld = mat4Mul(instLocal, worldMat);
+
+          visitPrototype(protoPrim, instWorld, `${prim.path}[${i}]/${protoPrim.name}`, color, material);
+        }
+      }
+      // Do not emit prototype children of PointInstancer as standalone world-space meshes
+      return;
+    }
+
+    const rawGeo = buildGeometryForPrim(prim, startTimeCode);
+    if (rawGeo && rawGeo.positions.length > 0) {
+      emitMesh(prim.path, prim.typeName.toLowerCase(), rawGeo, worldMat, color, material);
+    }
+
+    for (const child of prim.children.values()) {
+      visit(child, worldMat, color, material);
+    }
+  }
+
+  for (const root of composed.rootPrims) {
     visit(root, rootMat);
   }
 

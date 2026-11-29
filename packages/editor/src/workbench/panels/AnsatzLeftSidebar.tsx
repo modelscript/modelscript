@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { CadComponentTree, countCadFeatureNodes, type CadComponentTreeProps } from "@modelscript/cad-viewer";
+import { CadComponentTree, type CadComponentTreeProps } from "@modelscript/cad-viewer/CadComponentTree";
+import { countCadFeatureNodes } from "@modelscript/cad-viewer/scad-feature-tree";
 import type { DiagramData } from "@modelscript/diagram/protocol";
 import {
   ChevronDownIcon,
@@ -114,6 +115,8 @@ export interface AnsatzLeftSidebarProps {
   isSimulating: boolean;
   floating?: boolean | undefined;
   floatingTopOffset?: number | undefined;
+  embed?: boolean | undefined;
+  hideProjectFiles?: boolean | undefined;
   projectFiles?: Record<string, string> | undefined;
   activeFileName?: string | undefined;
   onSelectProjectFile?: ((fileName: string) => void) | undefined;
@@ -178,6 +181,8 @@ export const AnsatzLeftSidebar: React.FC<AnsatzLeftSidebarProps> = ({
   isSimulating,
   floating = false,
   floatingTopOffset = 72,
+  embed = false,
+  hideProjectFiles = false,
   projectFiles,
   activeFileName,
   onSelectProjectFile,
@@ -197,7 +202,7 @@ export const AnsatzLeftSidebar: React.FC<AnsatzLeftSidebarProps> = ({
   const isDraggingTree = useRef(false);
   const columnRef = useRef<HTMLDivElement | null>(null);
   const [isDragging, setIsDragging] = useState(false);
-  const [isSettingsExpanded, setIsSettingsExpanded] = useState(true);
+  const [isSettingsExpanded, setIsSettingsExpanded] = useState(!embed);
   const [isAddingFile, setIsAddingFile] = useState(false);
   const [newFileName, setNewFileName] = useState("");
   const [editingFileOp, setEditingFileOp] = useState<{ fileName: string; mode: "rename" | "move" } | null>(null);
@@ -214,6 +219,8 @@ export const AnsatzLeftSidebar: React.FC<AnsatzLeftSidebarProps> = ({
 
   const showLibrariesSection = isNarrow ? mobileSection === "libraries" : !showResultsView;
   const showComponentsSection = isNarrow ? mobileSection === "components" : !showResultsView;
+  const showProjectFilesSection = showLibrariesSection && !hideProjectFiles && projectFiles !== undefined;
+  const minSidebarWidth = embed ? 180 : 200;
   const showVariablesSection = isNarrow ? mobileSection === "variables" : showResultsView;
   const showParametersSection = isNarrow
     ? mobileSection === "parameters"
@@ -289,7 +296,7 @@ export const AnsatzLeftSidebar: React.FC<AnsatzLeftSidebarProps> = ({
           flexDirection: "column",
           minHeight: 0,
           height: "100%",
-          minWidth: isNarrow ? 0 : 200,
+          minWidth: isNarrow ? 0 : minSidebarWidth,
           maxWidth: isNarrow ? "100%" : 600,
           flexShrink: 0,
           overflow: "hidden",
@@ -300,8 +307,13 @@ export const AnsatzLeftSidebar: React.FC<AnsatzLeftSidebarProps> = ({
             : "var(--bgColor-muted, var(--ms-bg-alt))",
           backdropFilter: isFloating ? "blur(14px)" : undefined,
           WebkitBackdropFilter: isFloating ? "blur(14px)" : undefined,
-          borderRadius: isNarrow ? 0 : 12,
-          border: isNarrow ? "none" : "1px solid var(--ms-border, rgba(15, 23, 42, 0.12))",
+          borderRadius: isFloating ? 12 : isNarrow || embed ? 0 : 12,
+          border: isFloating
+            ? "1px solid var(--ms-border, rgba(15, 23, 42, 0.12))"
+            : isNarrow || embed
+              ? "none"
+              : "1px solid var(--ms-border, rgba(15, 23, 42, 0.12))",
+          borderRight: !isFloating && embed && !isNarrow ? `1px solid ${dividerColor}` : undefined,
           boxShadow: isFloating ? floatingShadow : undefined,
         }}
       >
@@ -382,7 +394,7 @@ export const AnsatzLeftSidebar: React.FC<AnsatzLeftSidebarProps> = ({
           </div>
         )}
 
-        {showLibrariesSection && projectFiles !== undefined && (
+        {showProjectFilesSection && (
           <div
             role="region"
             aria-label="Project files"
@@ -839,7 +851,7 @@ export const AnsatzLeftSidebar: React.FC<AnsatzLeftSidebarProps> = ({
                   ? {
                       display: "flex",
                       flexDirection: "column",
-                      flex: "0 0 40%",
+                      flex: showProjectFilesSection ? "0 0 40%" : "0 0 46%",
                       minHeight: 0,
                       overflow: "hidden",
                     }
@@ -941,7 +953,7 @@ export const AnsatzLeftSidebar: React.FC<AnsatzLeftSidebarProps> = ({
                   ? {
                       display: "flex",
                       flexDirection: "column",
-                      flex: "0 0 40%",
+                      flex: "1 1 0%",
                       minHeight: 0,
                       overflow: "hidden",
                       borderTop: `1px solid ${dividerColor}`,
@@ -1213,7 +1225,7 @@ export const AnsatzLeftSidebar: React.FC<AnsatzLeftSidebarProps> = ({
           orientation="vertical"
           ariaLabel={translations.toggleTree || "Resize sidebar"}
           ariaValueNow={treeWidth}
-          ariaValueMin={200}
+          ariaValueMin={minSidebarWidth}
           ariaValueMax={600}
           isDragging={isDragging}
           style={{
@@ -1224,20 +1236,20 @@ export const AnsatzLeftSidebar: React.FC<AnsatzLeftSidebarProps> = ({
           onKeyDown={(e) => {
             if (e.key === "ArrowLeft") {
               e.preventDefault();
-              setTreeWidth(Math.max(200, Math.min(600, treeWidth - 10)));
+              setTreeWidth(Math.max(minSidebarWidth, Math.min(600, treeWidth - 10)));
             } else if (e.key === "ArrowRight") {
               e.preventDefault();
-              setTreeWidth(Math.max(200, Math.min(600, treeWidth + 10)));
+              setTreeWidth(Math.max(minSidebarWidth, Math.min(600, treeWidth + 10)));
             } else if (e.key === "Home") {
               e.preventDefault();
-              setTreeWidth(200);
+              setTreeWidth(minSidebarWidth);
             } else if (e.key === "End") {
               e.preventDefault();
               setTreeWidth(600);
             }
           }}
           onDoubleClick={() => {
-            setTreeWidth(260);
+            setTreeWidth(embed ? 220 : 260);
           }}
           onMouseDown={(e) => {
             e.preventDefault();
@@ -1249,7 +1261,7 @@ export const AnsatzLeftSidebar: React.FC<AnsatzLeftSidebarProps> = ({
             const onMouseMove = (ev: MouseEvent) => {
               if (!isDraggingTree.current) return;
               const deltaX = ev.clientX - startX;
-              const newWidth = Math.max(200, Math.min(600, startWidth + deltaX));
+              const newWidth = Math.max(minSidebarWidth, Math.min(600, startWidth + deltaX));
               setTreeWidth(newWidth);
             };
 
@@ -1280,7 +1292,7 @@ export const AnsatzLeftSidebar: React.FC<AnsatzLeftSidebarProps> = ({
               const t = ev.touches[0];
               if (!t) return;
               const deltaX = t.clientX - startX;
-              const newWidth = Math.max(200, Math.min(600, startWidth + deltaX));
+              const newWidth = Math.max(minSidebarWidth, Math.min(600, startWidth + deltaX));
               setTreeWidth(newWidth);
             };
 

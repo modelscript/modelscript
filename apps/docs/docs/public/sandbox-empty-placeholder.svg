@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 220" width="360" height="220" fill="none">
+  <defs>
+    <pattern id="ms-empty-grid" width="20" height="20" patternUnits="userSpaceOnUse">
+      <path d="M 20 0 L 0 0 0 20" fill="none" stroke="#64748b" stroke-opacity="0.14" stroke-width="1" />
+    </pattern>
+    <linearGradient id="ms-empty-accent" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0891b2" />
+      <stop offset="100%" stop-color="#6366f1" />
+    </linearGradient>
+    <linearGradient id="ms-empty-card" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#0891b2" stop-opacity="0.14" />
+      <stop offset="100%" stop-color="#6366f1" stop-opacity="0.04" />
+    </linearGradient>
+  </defs>
+
+  <!-- Subtle blueprint grid background -->
+  <rect x="12" y="12" width="336" height="196" rx="14" fill="url(#ms-empty-grid)" stroke="#64748b" stroke-opacity="0.22" stroke-dasharray="4 4" />
+
+  <!-- Left schematic block -->
+  <g transform="translate(46, 62)">
+    <rect x="0" y="0" width="84" height="58" rx="8" fill="url(#ms-empty-card)" stroke="#0891b2" stroke-opacity="0.65" stroke-width="1.5" />
+    <rect x="10" y="12" width="34" height="6" rx="3" fill="#0891b2" fill-opacity="0.55" />
+    <rect x="10" y="25" width="56" height="4" rx="2" fill="#64748b" fill-opacity="0.38" />
+    <rect x="10" y="34" width="44" height="4" rx="2" fill="#64748b" fill-opacity="0.28" />
+    <rect x="10" y="43" width="50" height="4" rx="2" fill="#64748b" fill-opacity="0.22" />
+    <circle cx="84" cy="29" r="4" fill="#0891b2" />
+  </g>
+
+  <!-- Right verification shield block -->
+  <g transform="translate(230, 62)">
+    <rect x="0" y="0" width="84" height="58" rx="8" fill="url(#ms-empty-card)" stroke="#6366f1" stroke-opacity="0.65" stroke-width="1.5" />
+    <path d="M42 13 L56 19 V31 C56 40 49.5 46 42 49 C34.5 46 28 40 28 31 V19 Z" fill="#6366f1" fill-opacity="0.16" stroke="#6366f1" stroke-width="1.5" stroke-linejoin="round" />
+    <path d="M36.5 30.5 L40.5 34.5 L48.5 26" stroke="#0891b2" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+    <circle cx="0" cy="29" r="4" fill="#6366f1" />
+  </g>
+
+  <!-- Center WASM GLR + CST node -->
+  <g transform="translate(154, 67)">
+    <rect x="0" y="0" width="52" height="48" rx="10" fill="url(#ms-empty-accent)" fill-opacity="0.14" stroke="url(#ms-empty-accent)" stroke-width="1.6" />
+    <path d="M16 17 L10 24 L16 31 M36 17 L42 24 L36 31 M28 15 L24 33" stroke="url(#ms-empty-accent)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+  </g>
+
+  <!-- Orthogonal signal wires -->
+  <path d="M134 91 H154" stroke="#0891b2" stroke-width="1.6" stroke-dasharray="3 3" />
+  <path d="M206 91 H226" stroke="#6366f1" stroke-width="1.6" stroke-dasharray="3 3" />
+
+  <!-- Bottom dropzone hint bar -->
+  <g transform="translate(96, 146)">
+    <rect x="0" y="0" width="168" height="28" rx="14" fill="#64748b" fill-opacity="0.09" stroke="#64748b" stroke-opacity="0.28" />
+    <path d="M26 17 V11 M26 11 L22.5 14.5 M26 11 L29.5 14.5" stroke="#0891b2" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+    <rect x="40" y="11" width="104" height="6" rx="3" fill="#64748b" fill-opacity="0.32" />
+  </g>
+</svg>

@@ -323,10 +323,28 @@ function inferSymbolLanguage(sym: SymbolEntry | null, cleanName: string): string
 function isConnectorLikeSymbol(sym: SymbolEntry | null): boolean {
   if (!sym) return false;
   if (sym.ruleName === "PortDefinition" || sym.ruleName === "PortUsage") return true;
+  if (
+    sym.ruleName === "PartDefinition" ||
+    sym.ruleName === "PartUsage" ||
+    sym.ruleName === "ItemDefinition" ||
+    sym.ruleName === "ItemUsage" ||
+    sym.ruleName === "AttributeDefinition" ||
+    sym.ruleName === "AttributeUsage" ||
+    sym.ruleName === "RequirementDefinition" ||
+    sym.ruleName === "RequirementUsage" ||
+    sym.ruleName === "ActionDefinition" ||
+    sym.ruleName === "ActionUsage" ||
+    sym.ruleName === "StateDefinition" ||
+    sym.ruleName === "StateUsage"
+  ) {
+    return false;
+  }
   const prefixes = String(sym.metadata?.["classPrefixes"] ?? "").toLowerCase();
   if (prefixes.includes("connector")) return true;
-  const defKind = String(sym.metadata?.["defKind"] ?? sym.metadata?.["usageKind"] ?? "").toLowerCase();
-  return defKind.includes("port");
+  const defKind = String(sym.metadata?.["defKind"] ?? sym.metadata?.["usageKind"] ?? "")
+    .trim()
+    .toLowerCase();
+  return defKind === "port" || defKind.startsWith("port ");
 }
 
 function resolveSysmlUsageKind(sym: SymbolEntry | null): "part" | "port" | "attribute" | "item" {
@@ -512,12 +530,22 @@ export function computeModelicaComponentDropEdits<
   const compName = instanceName || generateUniqueNameInText(docText, resolved.baseName);
 
   let effectiveIconCoord: IconCoordSys | null = componentIconCoord ?? null;
-  if (!effectiveIconCoord && unifiedIndex) {
-    const sym = findSymbolInUnifiedIndex(unifiedIndex, resolved.className);
+  if ((!effectiveIconCoord || effectiveIconCoord.initialScale == null) && unifiedIndex) {
+    const sym =
+      findSymbolInUnifiedIndex(unifiedIndex, resolved.className) ??
+      (rawClassName !== resolved.className ? findSymbolInUnifiedIndex(unifiedIndex, rawClassName) : null);
     if (sym && sym.startOffset != null && sym.endOffset != null && sym.endOffset > sym.startOffset) {
       const symText = sym.resourceId && sym.resourceId !== uri ? getResourceText?.(sym.resourceId) : docText;
       if (symText && sym.endOffset <= symText.length) {
-        effectiveIconCoord = parseIconCoordinateSystemFromSource(symText.slice(sym.startOffset, sym.endOffset));
+        const parsed = parseIconCoordinateSystemFromSource(symText.slice(sym.startOffset, sym.endOffset));
+        if (parsed) {
+          effectiveIconCoord = effectiveIconCoord
+            ? {
+                extent: effectiveIconCoord.extent ?? parsed.extent,
+                initialScale: effectiveIconCoord.initialScale ?? parsed.initialScale,
+              }
+            : parsed;
+        }
       }
     }
   }

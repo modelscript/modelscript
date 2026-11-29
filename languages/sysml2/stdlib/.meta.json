@@ -25,6 +25,7 @@
     "Metadata": "SysML.sysml",
     "ScalarValues": "KerML.sysml",
     "Base": "KerML.sysml",
+    "Objects": "KerML.sysml",
     "Links": "KerML.sysml",
     "Occurrences": "KerML.sysml",
     "Performances": "KerML.sysml",
@@ -34,9 +35,19 @@
     "TrigFunctions": "KerML.sysml",
     "NumericalFunctions": "KerML.sysml",
     "Collections": "KerML.sysml",
+    "VectorValues": "KerML.sysml",
     "Quantities": "KerML.sysml",
     "MeasurementReferences": "KerML.sysml",
     "ISQ": "KerML.sysml",
-    "SI": "KerML.sysml"
+    "ISQBase": "KerML.sysml",
+    "ISQSpaceTime": "KerML.sysml",
+    "ISQMechanics": "KerML.sysml",
+    "ISQThermodynamics": "KerML.sysml",
+    "ISQElectromagnetism": "KerML.sysml",
+    "ISQAcoustics": "KerML.sysml",
+    "ISQOptics": "KerML.sysml",
+    "SI": "KerML.sysml",
+    "SIBaseUnits": "KerML.sysml",
+    "SIDerivedUnits": "KerML.sysml"
   }
 }

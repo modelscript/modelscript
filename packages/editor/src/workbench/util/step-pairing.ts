@@ -1,17 +1,16 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import type { CadComponent } from "@modelscript/cad-viewer";
+import { extractStepGdtOverlay, type GdtOverlayPayload } from "@modelscript/cad/gdt-overlay";
 import {
-  extractStepGdtOverlay,
   normalizePosixPath,
   parseScadSpoolDirectives,
   parseStepProvenanceMeta,
   resolveStepPairingFromFileMap,
-  type GdtOverlayPayload,
   type ModelicaTelemetryParams,
   type ResolvedStepPairing,
   type SpoolKinematicsSpec,
-} from "@modelscript/cad";
-import type { CadComponent } from "@modelscript/cad-viewer";
+} from "@modelscript/cad/step-provenance";
 import type {
   CompileStepFromSourcesAnsatzParams,
   CompileStepFromSourcesAnsatzResult,

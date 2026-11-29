@@ -34,6 +34,14 @@ export interface UsdRelationship {
   range?: SourceRange | undefined;
 }
 
+export interface UsdVariantBranch {
+  name: string;
+  attributes: Map<string, UsdAttribute>;
+  relationships: Map<string, UsdRelationship>;
+  children: Map<string, UsdPrim>;
+  apiSchemas?: string[] | undefined;
+}
+
 export interface UsdPrim {
   specifier: UsdSpecifier;
   typeName: string;
@@ -41,6 +49,13 @@ export interface UsdPrim {
   path: string;
   apiSchemas: string[];
   kind?: string | undefined;
+  references?: string[] | undefined;
+  payload?: string[] | undefined;
+  inherits?: string[] | undefined;
+  specializes?: string[] | undefined;
+  variantSets?: string[] | undefined;
+  variantSelections?: Record<string, string> | undefined;
+  variantBlocks?: Map<string, Map<string, UsdVariantBranch>> | undefined;
   attributes: Map<string, UsdAttribute>;
   relationships: Map<string, UsdRelationship>;
   children: Map<string, UsdPrim>;
@@ -63,6 +78,7 @@ export interface UsdStage {
   metadata: UsdStageMetadata;
   prims: Map<string, UsdPrim>;
   rootPrims: UsdPrim[];
+  overrides?: UsdPrim[] | undefined;
 }
 
 export interface UsdDiagnostic {

@@ -11,7 +11,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const sysmlWasm = path.resolve(__dirname, "../dist/parser.wasm");
 
 describe("SysML v2 Comprehensive Standard Library Expansion (Phase 4)", () => {
-  it("hydrates expanded 675-symbol standard library snapshot instantly (< 50ms)", () => {
+  it("hydrates expanded 1467-symbol standard library snapshot instantly (< 50ms)", () => {
     const ws = createSysML2WorkspaceIndex();
     const start = performance.now();
     const uri = loadEmbeddedKerMLStdlib(ws);
@@ -21,7 +21,7 @@ describe("SysML v2 Comprehensive Standard Library Expansion (Phase 4)", () => {
     assert.ok(elapsed < 50, `Snapshot hydration must be fast (< 50ms), took ${elapsed.toFixed(2)}ms`);
 
     const unified = ws.getIndex({ eager: true });
-    assert.strictEqual(unified.symbols.size, 675);
+    assert.strictEqual(unified.symbols.size, 1467);
   });
 
   it("indexes and verifies all standard library packages across domains", () => {
@@ -34,11 +34,21 @@ describe("SysML v2 Comprehensive Standard Library Expansion (Phase 4)", () => {
     const expectedPackages = [
       "ScalarValues",
       "Base",
+      "Objects",
+      "Occurrences",
       "CoreTypes",
       "Collections",
+      "VectorValues",
       "Control",
       "Transfers",
       "Performances",
+      "ISQBase",
+      "ISQSpaceTime",
+      "ISQMechanics",
+      "ISQThermodynamics",
+      "ISQElectromagnetism",
+      "ISQAcoustics",
+      "ISQOptics",
       "ISQ",
       "SIBaseUnits",
       "SIDerivedUnits",
@@ -417,5 +427,102 @@ describe("SysML v2 Comprehensive Standard Library Expansion (Phase 4)", () => {
     checkAttributeType("hazardLink", "CausalConnection");
     checkAttributeType("certification", "SafetyCase");
     checkAttributeType("fsm", "StateDefinition");
+  });
+
+  it("resolves types from Objects, Occurrences, Performances, VectorValues, ISQ domain packages, and expanded SI units", async () => {
+    const { parser } = await createWasmParser(sysmlWasm);
+    const ws = createSysML2WorkspaceIndex();
+    loadEmbeddedKerMLStdlib(ws);
+
+    const userModel = `
+      package MultiDomainKermlValidation {
+        import Base::*;
+        import ScalarValues::*;
+        import Objects::*;
+        import Occurrences::*;
+        import Performances::*;
+        import Collections::*;
+        import VectorValues::*;
+        import ISQBase::*;
+        import ISQSpaceTime::*;
+        import ISQMechanics::*;
+        import ISQThermodynamics::*;
+        import ISQElectromagnetism::*;
+        import ISQAcoustics::*;
+        import ISQOptics::*;
+        import SIBaseUnits::*;
+        import SIDerivedUnits::*;
+        import SI::*;
+
+        part def OpticalAcousticSensorRig {
+          attribute scalarVal : NumericalValue;
+          attribute positionVec : CartesianThreeVectorValue;
+          attribute acousticLevel : SoundPressure;
+          attribute cSound : SpeedOfSound;
+          attribute lensFocal : FocalLength;
+          attribute indexN : RefractiveIndex;
+          attribute beamFlux : RadiantFlux;
+          attribute elasticModulus : YoungsModulus;
+          attribute heatCond : ThermalResistance;
+          attribute coilMutual : MutualInductance;
+          attribute powerFactor : PowerFactor;
+          attribute magField : Tesla;
+          attribute magFluxDensity : T;
+          attribute magFlux : Wb;
+          attribute batteryWh : kWh;
+          attribute freqGHz : GHz;
+          attribute currentMa : mA;
+
+          item physObj : PhysicalObject;
+          item timeSlice : TimeSlice;
+          item orderedTuple : Tuple;
+          action boolCheck : BooleanEvaluation;
+        }
+      }
+    `;
+
+    const userUri = "file:///workspace/MultiDomainKermlValidation.sysml";
+    ws.register(userUri, () => {
+      const tree = parser.parse(userModel);
+      return tree ? (tree.rootNode as any) : null;
+    });
+
+    const unified = await ws.getIndexAsync();
+    const qe = createSysML2QueryEngine(unified);
+    const db = qe.toQueryDB();
+
+    const rig = db.byName("OpticalAcousticSensorRig")[0];
+    assert.ok(rig, "OpticalAcousticSensorRig must be indexed");
+    const children = db.childrenOf(rig.id);
+
+    const expectResolved = (usageName: string, expectedTypeName: string) => {
+      const usage = children.find((c: any) => c.name === usageName);
+      assert.ok(usage, `Usage '${usageName}' must exist`);
+      const resolved = qe.fetch("resolvedType", usage.id);
+      assert.ok(resolved, `Type of '${usageName}' must resolve`);
+      assert.strictEqual((resolved as any).name, expectedTypeName);
+    };
+
+    expectResolved("scalarVal", "NumericalValue");
+    expectResolved("positionVec", "CartesianThreeVectorValue");
+    expectResolved("acousticLevel", "SoundPressure");
+    expectResolved("cSound", "SpeedOfSound");
+    expectResolved("lensFocal", "FocalLength");
+    expectResolved("indexN", "RefractiveIndex");
+    expectResolved("beamFlux", "RadiantFlux");
+    expectResolved("elasticModulus", "YoungsModulus");
+    expectResolved("heatCond", "ThermalResistance");
+    expectResolved("coilMutual", "MutualInductance");
+    expectResolved("powerFactor", "PowerFactor");
+    expectResolved("magField", "Tesla");
+    expectResolved("magFluxDensity", "T");
+    expectResolved("magFlux", "Wb");
+    expectResolved("batteryWh", "kWh");
+    expectResolved("freqGHz", "GHz");
+    expectResolved("currentMa", "mA");
+    expectResolved("physObj", "PhysicalObject");
+    expectResolved("timeSlice", "TimeSlice");
+    expectResolved("orderedTuple", "Tuple");
+    expectResolved("boolCheck", "BooleanEvaluation");
   });
 });

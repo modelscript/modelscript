@@ -20,6 +20,7 @@ interface ParameterSliderRibbonProps {
   hasFloatingDock?: boolean | undefined;
   defaultExpanded?: boolean | undefined;
   fullWidth?: boolean | undefined;
+  maxWidthCss?: string | undefined;
 }
 
 interface RibbonContainerProps extends React.HTMLAttributes<HTMLDivElement> {
@@ -27,6 +28,7 @@ interface RibbonContainerProps extends React.HTMLAttributes<HTMLDivElement> {
   $expanded: boolean;
   $hasFloatingDock: boolean;
   $fullWidth: boolean;
+  $maxWidthCss?: string | undefined;
 }
 
 const RibbonContainer: React.FC<RibbonContainerProps> = ({
@@ -34,6 +36,7 @@ const RibbonContainer: React.FC<RibbonContainerProps> = ({
   $expanded,
   $hasFloatingDock,
   $fullWidth,
+  $maxWidthCss,
   className,
   style,
   ...rest
@@ -44,7 +47,7 @@ const RibbonContainer: React.FC<RibbonContainerProps> = ({
       position: "absolute",
       bottom: $hasFloatingDock ? "68px" : "12px",
       left: "12px",
-      maxWidth: $fullWidth ? "calc(100% - 24px)" : "calc(100% - 190px)",
+      maxWidth: $maxWidthCss ?? ($fullWidth ? "calc(100% - 24px)" : "calc(100% - 190px)"),
       width: $expanded ? "auto" : "max-content",
       zIndex: 90,
       display: "flex",
@@ -175,7 +178,7 @@ const ValueInput: React.FC<ValueInputProps> = ({ $dark, className, style, ...res
   <input
     className={className ? `ms-param-value-input ${className}` : "ms-param-value-input"}
     style={{
-      width: "54px",
+      width: "74px",
       background: $dark ? "var(--bgColor-inset, #121214)" : "#ffffff",
       border: `1px solid ${$dark ? "rgba(48, 54, 61, 0.8)" : "rgba(208, 215, 222, 0.8)"}`,
       borderRadius: "4px",
@@ -241,6 +244,7 @@ export const ParameterSliderRibbon: React.FC<ParameterSliderRibbonProps> = ({
   hasFloatingDock = false,
   defaultExpanded = true,
   fullWidth = false,
+  maxWidthCss,
 }) => {
   const [isExpanded, setIsExpanded] = useState(defaultExpanded);
 
@@ -262,6 +266,7 @@ export const ParameterSliderRibbon: React.FC<ParameterSliderRibbonProps> = ({
       $expanded={isExpanded}
       $hasFloatingDock={effectiveHasFloatingDock}
       $fullWidth={fullWidth}
+      $maxWidthCss={maxWidthCss}
     >
       <RibbonHeader $dark={dark} $expanded={isExpanded} onClick={() => setIsExpanded(!isExpanded)}>
         <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
@@ -348,7 +353,7 @@ export const ParameterSliderRibbon: React.FC<ParameterSliderRibbonProps> = ({
                     <ValueInput
                       $dark={dark}
                       type="number"
-                      step={step}
+                      step="any"
                       value={currentVal}
                       onChange={(e) => {
                         const v = parseFloat(e.target.value);

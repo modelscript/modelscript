@@ -3,6 +3,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from "react";
 import api, { getTotalAdminBadgeCount, type AdminOverviewCounts } from "./api";
 import { groupNotifications } from "./pages/notifications/types";
+import { isModelScriptOrgHost } from "./util/host-mode";
 import { clearOfflineCache } from "./util/offline-storage";
 
 export interface User {
@@ -256,7 +257,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [token, isAdmin]);
 
   const refreshWallet = useCallback(async () => {
-    if (!token) return;
+    if (!token || isModelScriptOrgHost()) return;
     try {
       const res = await api.get("/auth/me");
       if (res.data?.user) {
@@ -271,7 +272,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [token]);
 
   useEffect(() => {
-    if (!token) {
+    if (!token || isModelScriptOrgHost()) {
       setAdminPendingCount(0);
       return;
     }
@@ -332,7 +333,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   // Validate stored or newly set token on boot or token changes
   useEffect(() => {
-    if (!token) {
+    if (!token || isModelScriptOrgHost()) {
       setIsLoading(false);
       return;
     }

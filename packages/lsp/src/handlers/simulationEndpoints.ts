@@ -376,6 +376,175 @@ export function registerSimulationEndpoints(context: LspContext) {
           }
         }
 
+        const isSpiceTarget = /\.(sp|cir|spice|net)($|\?|#)/i.test(params.uri) || doc?.languageId === "spice";
+        let companionSpiceDoc: { uri: string; text: string } | null = null;
+        if (!isSpiceTarget && (/\.(sysml|kerml|sysml2)($|\?|#)/i.test(params.uri) || doc?.languageId === "sysml2")) {
+          const openDocs = context.documents?.all?.() ?? [];
+          const hasCompanionMo = openDocs.some((d) => /\.mo($|\?|#)/i.test(d.uri));
+          if (!hasCompanionMo) {
+            const spDoc = openDocs.find((d) => /\.(sp|cir|spice|net)($|\?|#)/i.test(d.uri) || d.languageId === "spice");
+            if (spDoc) {
+              companionSpiceDoc = { uri: spDoc.uri, text: spDoc.getText() };
+            }
+          }
+        }
+
+        if (isSpiceTarget || companionSpiceDoc) {
+          const text = companionSpiceDoc
+            ? companionSpiceDoc.text
+            : (doc?.getText() ?? context.state.sharedContext?.fs?.read?.(params.uri) ?? "");
+          if (!text) {
+            return { t: [], y: [], states: [], error: `Could not read SPICE source for ${params.uri}` };
+          }
+          const t0 = Date.now();
+          const { parseSpice, solveTran } = await import("@modelscript/spice");
+          const circuit = parseSpice(text);
+          if (params.parameterOverrides && Object.keys(params.parameterOverrides).length > 0) {
+            for (const comp of circuit.components) {
+              const overrideVal = params.parameterOverrides[comp.name];
+              if (typeof overrideVal === "number" && Number.isFinite(overrideVal)) {
+                comp.value = overrideVal;
+                if (comp.sourceSpec && comp.sourceSpec.dc !== undefined) {
+                  comp.sourceSpec.dc = overrideVal;
+                }
+              }
+            }
+          }
+          const hasTranDir = circuit.directives.some((d) => d.kind === ".TRAN");
+          const startTime = params.startTime ?? 0;
+          const stopTime = params.stopTime ?? (hasTranDir ? undefined : 1e-3);
+          const tstep =
+            params.interval ?? (stopTime !== undefined ? Math.max((stopTime - startTime) / 100, 1e-6) : undefined);
+          const tran = solveTran(circuit, {
+            tstart: startTime,
+            ...(stopTime !== undefined ? { tstop: stopTime } : {}),
+            ...(tstep !== undefined ? { tstep } : {}),
+          });
+          const states: string[] = [];
+          const seriesList: number[][] = [];
+          const variableMetadata: Record<string, { unit?: string | undefined; description?: string | undefined }> = {};
+          for (const [nodeName, values] of tran.nodeVoltages.entries()) {
+            const label = `V(${nodeName})`;
+            states.push(label);
+            seriesList.push(values);
+            variableMetadata[label] = { unit: "V", description: `Node '${nodeName}' voltage` };
+          }
+          for (const [branchName, values] of tran.branchCurrents.entries()) {
+            const label = `I(${branchName})`;
+            states.push(label);
+            seriesList.push(values);
+            variableMetadata[label] = { unit: "A", description: `Branch '${branchName}' current` };
+          }
+          const tArr = tran.time;
+          const yArr: number[][] = new Array(tArr.length);
+          for (let ti = 0; ti < tArr.length; ti++) {
+            const row = new Array<number>(states.length);
+            for (let si = 0; si < states.length; si++) {
+              row[si] = seriesList[si]?.[ti] ?? 0;
+            }
+            yArr[ti] = row;
+          }
+          const spiceParams = circuit.components
+            .filter((c) => typeof c.value === "number" && Number.isFinite(c.value))
+            .map((c) => {
+              const unit =
+                c.kind === "R"
+                  ? "Ohm"
+                  : c.kind === "C"
+                    ? "F"
+                    : c.kind === "L"
+                      ? "H"
+                      : c.kind === "V"
+                        ? "V"
+                        : c.kind === "I"
+                          ? "A"
+                          : undefined;
+              const val = c.value!;
+              return {
+                name: c.name,
+                type: "real" as const,
+                defaultValue: val,
+                step: Math.abs(val) > 0 ? Math.abs(val) * 0.1 : 0.1,
+                ...(unit ? { unit } : {}),
+                description: `${c.kind} component ${c.name}`,
+              };
+            });
+          const executionTimeMs = Date.now() - t0;
+          const effectiveStop = tArr.length > 0 ? tArr[tArr.length - 1]! : (stopTime ?? 1e-3);
+          const effectiveStep = tArr.length > 1 ? tArr[1]! - tArr[0]! : (tstep ?? 1e-5);
+          return {
+            t: tArr,
+            y: yArr,
+            states,
+            parameters: spiceParams,
+            variableMetadata,
+            experiment: { startTime, stopTime: effectiveStop, interval: effectiveStep, tolerance: 1e-4 },
+            telemetry: { executionTimeMs, stepCount: tArr.length },
+          };
+        }
+
+        if (/\.(urdf|sdf|xacro)($|\?|#)/i.test(params.uri) || doc?.languageId === "urdf") {
+          const text = doc?.getText() ?? context.state.sharedContext?.fs?.read?.(params.uri) ?? "";
+          if (!text) {
+            return { t: [], y: [], states: [], error: `Could not read URDF source for ${params.uri}` };
+          }
+          const t0 = Date.now();
+          const { parseUrdf, simulateUrdfRobot } = await import("@modelscript/urdf");
+          const startTime = params.startTime ?? 0;
+          const stopTime = params.stopTime ?? 2.0;
+          const interval = params.interval ?? Math.max((stopTime - startTime) / 100, 0.005);
+          const numSteps = Math.max(10, Math.min(2000, Math.round((stopTime - startTime) / interval)));
+          const simRes = simulateUrdfRobot(parseUrdf(text), { startTime, stopTime, numSteps });
+          const tArr = simRes.time;
+          const yArr: number[][] = new Array(tArr.length);
+          for (let ti = 0; ti < tArr.length; ti++) {
+            const row = new Array<number>(simRes.states.length);
+            for (let si = 0; si < simRes.states.length; si++) {
+              const sName = simRes.states[si]!;
+              row[si] = simRes.trajectories[sName]?.[ti] ?? 0;
+            }
+            yArr[ti] = row;
+          }
+          const executionTimeMs = Date.now() - t0;
+          return {
+            t: tArr,
+            y: yArr,
+            states: simRes.states,
+            experiment: { startTime, stopTime, interval, tolerance: 1e-4 },
+            telemetry: { executionTimeMs, stepCount: tArr.length },
+          };
+        }
+
+        if (/\.(sysml|kerml|sysml2)($|\?|#)/i.test(params.uri) || doc?.languageId === "sysml2") {
+          const text = doc?.getText() ?? context.state.sharedContext?.fs?.read?.(params.uri) ?? "";
+          if (!text) {
+            return { t: [], y: [], states: [], error: `Could not read SysML v2 source for ${params.uri}` };
+          }
+          const t0 = Date.now();
+          const startTime = params.startTime ?? 0;
+          const stopTime = params.stopTime ?? 10.0;
+          const step = params.interval ?? Math.max((stopTime - startTime) / 200, 0.01);
+          try {
+            const { simulateSysml2 } = await import("@modelscript/sysml2");
+            const simRes = await simulateSysml2(text, { startTime, stopTime, step });
+            const executionTimeMs = Date.now() - t0;
+            return {
+              t: simRes.t,
+              y: simRes.y,
+              states: simRes.states,
+              experiment: { startTime, stopTime, interval: step, tolerance: 1e-6 },
+              telemetry: { executionTimeMs, stepCount: simRes.t.length },
+            };
+          } catch (err: unknown) {
+            return {
+              t: [],
+              y: [],
+              states: [],
+              error: err instanceof Error ? err.message : String(err),
+            };
+          }
+        }
+
         if (/\.(f|for|f77|f90|f95|f03|f08)($|\?|#)/i.test(params.uri)) {
           const text = doc?.getText() ?? context.state.sharedContext?.fs?.read?.(params.uri) ?? "";
           if (!text) {

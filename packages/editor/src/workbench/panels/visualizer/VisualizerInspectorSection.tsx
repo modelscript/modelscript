@@ -8,6 +8,7 @@ import React, { Suspense } from "react";
 import Spinner from "../../../internal/Spinner";
 import { CosimPanel, type HistorianSession } from "../../CosimPanel";
 import type { SimulationResultsProps } from "../../simulation-results/types";
+import { SimulationResults } from "../../SimulationResults";
 import type { AnsatzXRayTokenHeat } from "../../util/hypergraph-overlay";
 import { executeLspAction, type AnsatzRelationalHypergraphRecord } from "../../util/lsp-bridge";
 import type {
@@ -34,9 +35,6 @@ const EdaTapeoutPanel = React.lazy(() =>
 
 const AmplConstraints3D = React.lazy(() =>
   import("../ampl-viz/AmplConstraints3D").then((m) => ({ default: m.AmplConstraints3D })),
-);
-const SimulationResults = React.lazy(() =>
-  import("../../SimulationResults").then((m) => ({ default: m.SimulationResults })),
 );
 const AnsatzRtmContractsPanel = React.lazy(() =>
   import("../AnsatzRtmContractsPanel").then((m) => ({ default: m.AnsatzRtmContractsPanel })),
@@ -281,7 +279,7 @@ export const VisualizerInspectorSection: React.FC<VisualizerInspectorSectionProp
             ParetoFrontComponent={AmplParetoFront}
           />
         ) : localSimulationData || simulationStatus?.status === "failed" ? (
-          <Suspense fallback={null}>
+          <InspectorErrorBoundary panelName="Simulation Results" resetKey={`${dialect}:${documentUri ?? ""}`}>
             <SimulationResults
               localData={localSimulationData}
               complianceReport={pscadComplianceReport}
@@ -294,7 +292,7 @@ export const VisualizerInspectorSection: React.FC<VisualizerInspectorSectionProp
               colorMode={colorMode === "dark" ? "dark" : "light"}
               onRetry={onSimulate}
             />
-          </Suspense>
+          </InspectorErrorBoundary>
         ) : (
           <div
             style={{

@@ -6,6 +6,7 @@ declare const __FEATURE_FLAG_HOME_AI_AGENT__: boolean;
 declare const __FEATURE_FLAG_HOME_POLYGLOT_SANDBOX__: boolean;
 declare const __FEATURE_FLAG_HOME_TURBINE_SHOWCASE__: boolean;
 declare const __FEATURE_FLAG_PRICING__: boolean;
+declare const __FEATURE_FLAG_BENCHMARKS__: boolean;
 
 function readEnvFlag(...keys: string[]): boolean | undefined {
   if (typeof process !== "undefined" && process.env) {
@@ -90,4 +91,11 @@ export const isPricingEnabled: boolean = resolveDefinedFlag(
   false,
   "FEATURE_FLAG_PRICING",
   "VITE_FEATURE_FLAG_PRICING",
+);
+
+export const isBenchmarksEnabled: boolean = resolveDefinedFlag(
+  typeof __FEATURE_FLAG_BENCHMARKS__ !== "undefined" ? __FEATURE_FLAG_BENCHMARKS__ : undefined,
+  false,
+  "FEATURE_FLAG_BENCHMARKS",
+  "VITE_FEATURE_FLAG_BENCHMARKS",
 );

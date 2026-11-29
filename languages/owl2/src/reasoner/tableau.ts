@@ -6,16 +6,36 @@ import { detectOwl2Format, parseOwlXmlToAxioms, parseTurtleToOwl2Axioms } from "
 
 // ── SROIQ(D) Class Expressions & Facets ──────────────────────────────────────
 
-export type FacetKind = "minInclusive" | "maxInclusive" | "minExclusive" | "maxExclusive";
+export type NumericFacetKind = "minInclusive" | "maxInclusive" | "minExclusive" | "maxExclusive";
+export type StringFacetKind = "minLength" | "maxLength" | "length" | "pattern";
+export type FacetKind = NumericFacetKind | StringFacetKind;
 
 export interface NumericFacetRestriction {
   facet: FacetKind;
-  value: number;
+  value: number | string;
 }
+
+export type DataFacetRestriction = NumericFacetRestriction;
 
 export interface DataRangeSpec {
   datatypeIri: string;
   facets: NumericFacetRestriction[];
+  negated?: boolean | undefined;
+}
+
+export interface HasKeyAxiomSpec {
+  classExpr: TableauClassExpr;
+  objectProperties: string[];
+  dataProperties: string[];
+}
+
+export interface Owl2TableauOptions {
+  /** Maximum deterministic saturation iterations per tableau branch (default: 500). */
+  maxIterations?: number | undefined;
+  /** Maximum anonymous existential/cardinality witnesses before truncation (default: 512). */
+  maxWitnesses?: number | undefined;
+  /** Anonymous witness threshold before blocking anonymous-on-anonymous expansion (default: 128). */
+  maxAnonDepthWitnesses?: number | undefined;
 }
 
 export type TableauClassExpr =
@@ -121,7 +141,129 @@ function createDefaultInterval(datatypeIri = "xsd:double"): NumericInterval {
   };
 }
 
+function isNumericFacet(facet: FacetKind): facet is NumericFacetKind {
+  return facet === "minInclusive" || facet === "maxInclusive" || facet === "minExclusive" || facet === "maxExclusive";
+}
+
+function isStringFacet(facet: FacetKind): facet is StringFacetKind {
+  return facet === "minLength" || facet === "maxLength" || facet === "length" || facet === "pattern";
+}
+
+function hasStringFacets(range: DataRangeSpec): boolean {
+  return range.facets.some((f) => isStringFacet(f.facet));
+}
+
+function hasNumericFacets(range: DataRangeSpec): boolean {
+  return range.facets.some((f) => isNumericFacet(f.facet));
+}
+
+interface StringConstraint {
+  minLength: number;
+  maxLength: number;
+  patterns: string[];
+}
+
+function createDefaultStringConstraint(): StringConstraint {
+  return { minLength: 0, maxLength: Infinity, patterns: [] };
+}
+
+function intersectStringConstraintWithRange(base: StringConstraint, range: DataRangeSpec): StringConstraint {
+  let minLength = base.minLength;
+  let maxLength = base.maxLength;
+  const patterns = [...base.patterns];
+  if (range.negated) {
+    return { minLength, maxLength, patterns };
+  }
+  for (const f of range.facets) {
+    if (f.facet === "minLength") {
+      const n = Number(f.value);
+      if (!Number.isNaN(n)) minLength = Math.max(minLength, Math.ceil(n));
+    } else if (f.facet === "maxLength") {
+      const n = Number(f.value);
+      if (!Number.isNaN(n)) maxLength = Math.min(maxLength, Math.floor(n));
+    } else if (f.facet === "length") {
+      const n = Number(f.value);
+      if (!Number.isNaN(n)) {
+        minLength = Math.max(minLength, Math.ceil(n));
+        maxLength = Math.min(maxLength, Math.floor(n));
+      }
+    } else if (f.facet === "pattern") {
+      const pat = String(f.value);
+      if (!patterns.includes(pat)) patterns.push(pat);
+    }
+  }
+  return { minLength, maxLength, patterns };
+}
+
+function testXsdPattern(val: string, pattern: string): boolean {
+  try {
+    return new RegExp(`^(?:${pattern})$`).test(val);
+  } catch {
+    return true;
+  }
+}
+
+function isStringConstraintSatisfiable(sc: StringConstraint): boolean {
+  if (sc.maxLength < 0 || sc.minLength > sc.maxLength) return false;
+  if (sc.maxLength === 0) {
+    for (const pat of sc.patterns) {
+      if (!testXsdPattern("", pat)) return false;
+    }
+  }
+  return true;
+}
+
+function valueSatisfiesStringConstraint(val: string, sc: StringConstraint): boolean {
+  if (val.length < sc.minLength || val.length > sc.maxLength) return false;
+  for (const pat of sc.patterns) {
+    if (!testXsdPattern(val, pat)) return false;
+  }
+  return true;
+}
+
+function isNumericDatatypeIri(dt: string): boolean {
+  const short = dt.includes("#") ? `xsd:${dt.split("#").pop()}` : dt;
+  return (
+    INTEGER_DATATYPES.has(short) ||
+    short === "xsd:decimal" ||
+    short === "xsd:double" ||
+    short === "xsd:float" ||
+    short === "owl:real"
+  );
+}
+
+function valueSatisfiesDataRange(rawVal: string, range: DataRangeSpec): boolean {
+  const positiveRange: DataRangeSpec = range.negated ? { datatypeIri: range.datatypeIri, facets: range.facets } : range;
+  let matches = true;
+
+  const shortDt = positiveRange.datatypeIri.includes("#")
+    ? `xsd:${positiveRange.datatypeIri.split("#").pop()}`
+    : positiveRange.datatypeIri;
+
+  if (hasNumericFacets(positiveRange) || isNumericDatatypeIri(positiveRange.datatypeIri)) {
+    const num = Number(rawVal);
+    if (rawVal.trim() === "" || Number.isNaN(num)) {
+      matches = false;
+    } else {
+      const iv = intersectIntervalWithRange(createDefaultInterval(positiveRange.datatypeIri), positiveRange);
+      if (!valueSatisfiesInterval(num, iv)) matches = false;
+    }
+  } else if (shortDt === "xsd:boolean") {
+    if (rawVal !== "true" && rawVal !== "false" && rawVal !== "1" && rawVal !== "0") {
+      matches = false;
+    }
+  }
+
+  if (matches && hasStringFacets(positiveRange)) {
+    const sc = intersectStringConstraintWithRange(createDefaultStringConstraint(), positiveRange);
+    if (!valueSatisfiesStringConstraint(rawVal, sc)) matches = false;
+  }
+
+  return range.negated ? !matches : matches;
+}
+
 function intersectIntervalWithRange(base: NumericInterval, range: DataRangeSpec): NumericInterval {
+  if (range.negated) return { ...base };
   const dtInit = createDefaultInterval(range.datatypeIri);
   let min = Math.max(base.min, dtInit.min);
   let max = Math.min(base.max, dtInit.max);
@@ -130,24 +272,27 @@ function intersectIntervalWithRange(base: NumericInterval, range: DataRangeSpec)
   const integerOnly = base.integerOnly || dtInit.integerOnly;
 
   for (const f of range.facets) {
+    if (!isNumericFacet(f.facet)) continue;
+    const fVal = Number(f.value);
+    if (Number.isNaN(fVal)) continue;
     if (f.facet === "minInclusive") {
-      if (f.value > min) {
-        min = f.value;
+      if (fVal > min) {
+        min = fVal;
         minInc = true;
       }
     } else if (f.facet === "minExclusive") {
-      if (f.value > min || (f.value === min && minInc)) {
-        min = f.value;
+      if (fVal > min || (fVal === min && minInc)) {
+        min = fVal;
         minInc = false;
       }
     } else if (f.facet === "maxInclusive") {
-      if (f.value < max) {
-        max = f.value;
+      if (fVal < max) {
+        max = fVal;
         maxInc = true;
       }
     } else if (f.facet === "maxExclusive") {
-      if (f.value < max || (f.value === max && maxInc)) {
-        max = f.value;
+      if (fVal < max || (fVal === max && maxInc)) {
+        max = fVal;
         maxInc = false;
       }
     }
@@ -238,9 +383,28 @@ function tokenizeOwlFunctional(source: string): string[] {
 function parseSExprList(tokens: string[]): SExprNode[] {
   let pos = 0;
 
+  function isCallHeadToken(tok: string): boolean {
+    if (!tok || tok === "(" || tok === ")" || tok === "=") return false;
+    if (tok.startsWith("<") || tok.startsWith('"') || tok.includes(":")) return false;
+    return /^[A-Za-z_][A-Za-z0-9_-]*$/.test(tok);
+  }
+
   function parseOne(): string | SExprNode {
     const tok = tokens[pos]!;
-    if (pos + 1 < tokens.length && tokens[pos + 1] === "(") {
+    if (tok === "(") {
+      pos++; // consume '('
+      const args: (string | SExprNode)[] = [];
+      while (pos < tokens.length && tokens[pos] !== ")") {
+        if (tokens[pos] === "=") {
+          pos++;
+          continue;
+        }
+        args.push(parseOne());
+      }
+      if (pos < tokens.length && tokens[pos] === ")") pos++;
+      return { head: "__list__", args };
+    }
+    if (isCallHeadToken(tok) && pos + 1 < tokens.length && tokens[pos + 1] === "(") {
       const head = tok;
       pos += 2; // consume head and '('
       const args: (string | SExprNode)[] = [];
@@ -284,6 +448,10 @@ function normalizeFacetKind(rawFacet: string): FacetKind | null {
   if (lower.endsWith("maxinclusive")) return "maxInclusive";
   if (lower.endsWith("minexclusive")) return "minExclusive";
   if (lower.endsWith("maxexclusive")) return "maxExclusive";
+  if (lower.endsWith("minlength")) return "minLength";
+  if (lower.endsWith("maxlength")) return "maxLength";
+  if (lower.endsWith("pattern")) return "pattern";
+  if (lower.endsWith(":length") || lower.endsWith("#length") || lower === "length") return "length";
   return null;
 }
 
@@ -352,6 +520,8 @@ interface TableauState {
   negDataLiterals: Map<string, Set<string>>;
   /** Universal data property numeric intervals (`DataAllValuesFrom` & `DataPropertyRange`) `ind|prop -> NumericInterval`. */
   dataIntervals: Map<string, NumericInterval>;
+  /** Universal data property ranges with string facets or complement (`DataAllValuesFrom` & `DataPropertyRange`) `ind|prop -> DataRangeSpec[]`. */
+  dataAllRanges: Map<string, DataRangeSpec[]>;
   /** Existential data property ranges (`DataSomeValuesFrom`) `ind|prop -> DataRangeSpec[]`. */
   dataSomeRanges: Map<string, DataRangeSpec[]>;
   /** Applied existential/min-cardinality witness keys to prevent infinite re-application. */
@@ -503,12 +673,21 @@ function cloneState(st: TableauState): TableauState {
   if (st.dataIntervals.size > 0) {
     for (const [k, iv] of st.dataIntervals) dataIntervals.set(k, { ...iv });
   }
+  const dataAllRanges = new Map<string, DataRangeSpec[]>();
+  if (st.dataAllRanges.size > 0) {
+    for (const [k, list] of st.dataAllRanges) {
+      dataAllRanges.set(
+        k,
+        list.map((r) => ({ datatypeIri: r.datatypeIri, facets: [...r.facets], negated: r.negated })),
+      );
+    }
+  }
   const dataSomeRanges = new Map<string, DataRangeSpec[]>();
   if (st.dataSomeRanges.size > 0) {
     for (const [k, list] of st.dataSomeRanges) {
       dataSomeRanges.set(
         k,
-        list.map((r) => ({ datatypeIri: r.datatypeIri, facets: [...r.facets] })),
+        list.map((r) => ({ datatypeIri: r.datatypeIri, facets: [...r.facets], negated: r.negated })),
       );
     }
   }
@@ -528,6 +707,7 @@ function cloneState(st: TableauState): TableauState {
     dataLiterals,
     negDataLiterals,
     dataIntervals,
+    dataAllRanges,
     dataSomeRanges,
     appliedWitnesses: new Set(st.appliedWitnesses),
     appliedChoices: new Set(st.appliedChoices),
@@ -568,6 +748,9 @@ interface TableauAxiomInput {
   fillerDatatypeIri?: unknown;
   datatypeIri?: unknown;
   facets?: NumericFacetRestriction[];
+  negated?: boolean;
+  objectPropertyIris?: unknown[];
+  dataPropertyIris?: unknown[];
   value?: unknown;
   individualIris?: unknown[];
   cardinalityType?: string;
@@ -610,6 +793,11 @@ export class Owl2TableauReasoner {
   public objectPropertyRanges = new Map<string, TableauClassExpr[]>();
   public dataPropertyDomains = new Map<string, TableauClassExpr[]>();
   public dataPropertyRanges = new Map<string, DataRangeSpec[]>();
+  public hasKeyAxioms: HasKeyAxiomSpec[] = [];
+
+  private readonly maxIterations: number;
+  private readonly maxWitnesses: number;
+  private readonly maxAnonDepthWitnesses: number;
 
   public classAssertions: Array<{ individual: string; concept: TableauClassExpr }> = [];
   public roleAssertions: Array<{ property: string; subject: string; object: string }> = [];
@@ -803,7 +991,13 @@ export class Owl2TableauReasoner {
     };
   }
 
-  constructor(initialSourceOrAxioms?: string | OWL2Axiom[]) {
+  constructor(initialSourceOrAxioms?: string | OWL2Axiom[], options?: Owl2TableauOptions) {
+    this.maxIterations = Math.max(1, options?.maxIterations ?? 500);
+    this.maxWitnesses = Math.max(1, options?.maxWitnesses ?? 512);
+    this.maxAnonDepthWitnesses = Math.max(
+      1,
+      options?.maxAnonDepthWitnesses ?? Math.min(128, Math.max(64, Math.floor(this.maxWitnesses / 4))),
+    );
     if (typeof initialSourceOrAxioms === "string") {
       this.loadSource(initialSourceOrAxioms);
     } else if (Array.isArray(initialSourceOrAxioms)) {
@@ -1111,20 +1305,65 @@ export class Owl2TableauReasoner {
       this.differentIndividualSets.push(inds);
       return;
     }
+    if (head === "HasKey" && node.args.length >= 2) {
+      const nonAnnArgs = node.args.filter((a) => !(typeof a !== "string" && a.head === "Annotation"));
+      if (nonAnnArgs.length >= 2) {
+        const classExpr = this.parseClassExpr(nonAnnArgs[0]!);
+        const objNode = nonAnnArgs[1];
+        const dataNode = nonAnnArgs[2];
+        const objectProperties: string[] = [];
+        const dataProperties: string[] = [];
+        if (objNode && typeof objNode !== "string" && objNode.head === "__list__") {
+          for (const a of objNode.args) {
+            if (typeof a === "string") {
+              const p = this.normIri(a);
+              this.objectProperties.add(p);
+              objectProperties.push(p);
+            }
+          }
+        }
+        if (dataNode && typeof dataNode !== "string" && dataNode.head === "__list__") {
+          for (const a of dataNode.args) {
+            if (typeof a === "string") {
+              const p = this.normIri(a);
+              this.dataProperties.add(p);
+              dataProperties.push(p);
+            }
+          }
+        }
+        if (objectProperties.length > 0 || dataProperties.length > 0) {
+          this.hasKeyAxioms.push({ classExpr, objectProperties, dataProperties });
+        }
+      }
+      return;
+    }
   }
 
   private parseDataRange(raw: string | SExprNode): DataRangeSpec {
     if (typeof raw === "string") {
       return { datatypeIri: this.normIri(raw), facets: [] };
     }
+    if (raw.head === "DataComplementOf" && raw.args.length >= 1) {
+      const inner = this.parseDataRange(raw.args[0]!);
+      return {
+        datatypeIri: inner.datatypeIri,
+        facets: inner.facets,
+        negated: !inner.negated,
+      };
+    }
     if (raw.head === "DatatypeRestriction" && raw.args.length >= 1) {
       const datatypeIri = this.normIri(String(raw.args[0]));
       const facets: NumericFacetRestriction[] = [];
       for (let i = 1; i + 1 < raw.args.length; i += 2) {
         const facetName = normalizeFacetKind(this.normIri(String(raw.args[i])));
-        const numVal = parseNumericLiteral(String(raw.args[i + 1]));
-        if (facetName && numVal !== null) {
-          facets.push({ facet: facetName, value: numVal });
+        const rawVal = String(raw.args[i + 1]);
+        if (facetName === "pattern") {
+          facets.push({ facet: facetName, value: stripLiteralValue(rawVal) });
+        } else if (facetName) {
+          const numVal = parseNumericLiteral(rawVal);
+          if (numVal !== null) {
+            facets.push({ facet: facetName, value: numVal });
+          }
         }
       }
       return { datatypeIri, facets };
@@ -1446,7 +1685,11 @@ export class Owl2TableauReasoner {
           sup: {
             kind: "DataSomeValuesFrom",
             property: propIri,
-            range: { datatypeIri: rangeIri, facets: Array.isArray(a.facets) ? a.facets : [] },
+            range: {
+              datatypeIri: rangeIri,
+              facets: Array.isArray(a.facets) ? a.facets : [],
+              ...(a.negated ? { negated: true } : {}),
+            },
           },
         });
         break;
@@ -1462,7 +1705,11 @@ export class Owl2TableauReasoner {
           sup: {
             kind: "DataAllValuesFrom",
             property: propIri,
-            range: { datatypeIri: rangeIri, facets: Array.isArray(a.facets) ? a.facets : [] },
+            range: {
+              datatypeIri: rangeIri,
+              facets: Array.isArray(a.facets) ? a.facets : [],
+              ...(a.negated ? { negated: true } : {}),
+            },
           },
         });
         break;
@@ -1643,8 +1890,28 @@ export class Owl2TableauReasoner {
         const rng = String(a.rangeIri);
         this.dataProperties.add(p);
         const list = this.dataPropertyRanges.get(p) ?? [];
-        list.push({ datatypeIri: rng, facets: Array.isArray(a.facets) ? a.facets : [] });
+        list.push({
+          datatypeIri: rng,
+          facets: Array.isArray(a.facets) ? a.facets : [],
+          ...(a.negated ? { negated: true } : {}),
+        });
         this.dataPropertyRanges.set(p, list);
+        break;
+      }
+      case "HasKey": {
+        const clsIri = String(a.classIri ?? "");
+        const objectProperties = Array.isArray(a.objectPropertyIris) ? a.objectPropertyIris.map(String) : [];
+        const dataProperties = Array.isArray(a.dataPropertyIris) ? a.dataPropertyIris.map(String) : [];
+        if (clsIri && (objectProperties.length > 0 || dataProperties.length > 0)) {
+          this.addNamedClass(clsIri);
+          for (const p of objectProperties) this.objectProperties.add(p);
+          for (const p of dataProperties) this.dataProperties.add(p);
+          this.hasKeyAxioms.push({
+            classExpr: { kind: "NamedClass", iri: clsIri },
+            objectProperties,
+            dataProperties,
+          });
+        }
         break;
       }
       case "ClassAssertion": {
@@ -1860,6 +2127,18 @@ export class Owl2TableauReasoner {
         st.dataLiterals.delete(k);
       }
     }
+    for (const [k, ranges] of [...st.dataAllRanges.entries()]) {
+      const idx = k.indexOf("|");
+      const owner = k.slice(0, idx);
+      const prop = k.slice(idx + 1);
+      if (owner === absorbed) {
+        const targetKey = `${keep}|${prop}`;
+        const tList = st.dataAllRanges.get(targetKey) ?? [];
+        for (const r of ranges) tList.push(r);
+        st.dataAllRanges.set(targetKey, tList);
+        st.dataAllRanges.delete(k);
+      }
+    }
     for (const [k, ranges] of [...st.dataSomeRanges.entries()]) {
       const idx = k.indexOf("|");
       const owner = k.slice(0, idx);
@@ -1884,7 +2163,7 @@ export class Owl2TableauReasoner {
    */
   private isBlocked(st: TableauState, ind: string): boolean {
     if (!ind.startsWith("_:anon")) return false;
-    if (st.nextAnonId > 256) return true;
+    if (st.nextAnonId > this.maxWitnesses) return true;
     const indConcepts = st.conceptsByInd.get(ind);
     if (!indConcepts || indConcepts.size === 0) return false;
 
@@ -1949,6 +2228,7 @@ export class Owl2TableauReasoner {
       dataLiterals: new Map(),
       negDataLiterals: new Map(),
       dataIntervals: new Map(),
+      dataAllRanges: new Map(),
       dataSomeRanges: new Map(),
       appliedWitnesses: new Set(),
       appliedChoices: new Set(),
@@ -2042,7 +2322,8 @@ export class Owl2TableauReasoner {
     let truncated = false;
     const absorption = this.getAbsorptionIndex();
 
-    while (changed && ++iterations < 200) {
+    while (changed && iterations < this.maxIterations) {
+      iterations++;
       changed = false;
 
       // 1. Reflexive object properties: (x, x) in R for all individuals
@@ -2151,10 +2432,26 @@ export class Owl2TableauReasoner {
       for (const [prop, rngs] of this.dataPropertyRanges) {
         for (const ind of [...st.individuals]) {
           const key = `${ind}|${prop}`;
-          if (st.dataLiterals.has(key) || st.dataIntervals.has(key) || st.dataSomeRanges.has(key)) {
+          if (
+            st.dataLiterals.has(key) ||
+            st.dataIntervals.has(key) ||
+            st.dataAllRanges.has(key) ||
+            st.dataSomeRanges.has(key)
+          ) {
             let iv = st.dataIntervals.get(key) ?? createDefaultInterval(rngs[0]?.datatypeIri);
             for (const rng of rngs) {
-              iv = intersectIntervalWithRange(iv, rng);
+              if (!rng.negated && !hasStringFacets(rng)) {
+                iv = intersectIntervalWithRange(iv, rng);
+              }
+              if (rng.negated || hasStringFacets(rng)) {
+                const allList = st.dataAllRanges.get(key) ?? [];
+                const rKey = JSON.stringify(rng);
+                if (!allList.some((r) => JSON.stringify(r) === rKey)) {
+                  allList.push(rng);
+                  st.dataAllRanges.set(key, allList);
+                  changed = true;
+                }
+              }
             }
             st.dataIntervals.set(key, iv);
           }
@@ -2195,6 +2492,63 @@ export class Owl2TableauReasoner {
             }
             changed = true;
             break;
+          }
+        }
+      }
+
+      // 5b. HasKey axioms: named instances of C sharing all key object & data property values must be identical
+      for (const hk of this.hasKeyAxioms) {
+        const namedMembers = [...st.nominalIndividuals].filter(
+          (ind) => st.individuals.has(ind) && this.satisfiesConceptDeterministically(st, ind, hk.classExpr),
+        );
+        let mergedInKey = false;
+        for (let i = 0; i < namedMembers.length && !mergedInKey; i++) {
+          for (let j = i + 1; j < namedMembers.length && !mergedInKey; j++) {
+            const x = this.getRep(st, namedMembers[i]!);
+            const y = this.getRep(st, namedMembers[j]!);
+            if (x === y) continue;
+
+            let allMatch = true;
+            for (const op of hk.objectProperties) {
+              const pairs = this.getRolePairs(st, op);
+              const xVals = new Set(
+                pairs.filter(([s, o]) => s === x && st.nominalIndividuals.has(o)).map(([, o]) => o),
+              );
+              const sharesNamed = pairs.some(([s, o]) => s === y && xVals.has(o));
+              if (!sharesNamed) {
+                allMatch = false;
+                break;
+              }
+            }
+            if (!allMatch) continue;
+
+            for (const dp of hk.dataProperties) {
+              const xLits = st.dataLiterals.get(`${x}|${dp}`);
+              const yLits = st.dataLiterals.get(`${y}|${dp}`);
+              if (!xLits || !yLits) {
+                allMatch = false;
+                break;
+              }
+              let sharesLit = false;
+              for (const v of xLits) {
+                if (yLits.has(v)) {
+                  sharesLit = true;
+                  break;
+                }
+              }
+              if (!sharesLit) {
+                allMatch = false;
+                break;
+              }
+            }
+
+            if (allMatch) {
+              if (!this.mergeIndividuals(st, x, y)) {
+                return { clash: `HasKey(${exprKey(hk.classExpr)}) violated by distinct individuals '${x}' and '${y}'` };
+              }
+              changed = true;
+              mergedInKey = true;
+            }
           }
         }
       }
@@ -2590,18 +2944,29 @@ export class Owl2TableauReasoner {
             }
           } else if (c.kind === "DataAllValuesFrom") {
             const key = `${ind}|${c.property}`;
-            const prev = st.dataIntervals.get(key) ?? createDefaultInterval(c.range.datatypeIri);
-            const nextIv = intersectIntervalWithRange(prev, c.range);
-            if (
-              nextIv.min !== prev.min ||
-              nextIv.max !== prev.max ||
-              nextIv.minInclusive !== prev.minInclusive ||
-              nextIv.maxInclusive !== prev.maxInclusive ||
-              nextIv.integerOnly !== prev.integerOnly ||
-              !st.dataIntervals.has(key)
-            ) {
-              st.dataIntervals.set(key, nextIv);
-              changed = true;
+            if (!c.range.negated && !hasStringFacets(c.range)) {
+              const prev = st.dataIntervals.get(key) ?? createDefaultInterval(c.range.datatypeIri);
+              const nextIv = intersectIntervalWithRange(prev, c.range);
+              if (
+                nextIv.min !== prev.min ||
+                nextIv.max !== prev.max ||
+                nextIv.minInclusive !== prev.minInclusive ||
+                nextIv.maxInclusive !== prev.maxInclusive ||
+                nextIv.integerOnly !== prev.integerOnly ||
+                !st.dataIntervals.has(key)
+              ) {
+                st.dataIntervals.set(key, nextIv);
+                changed = true;
+              }
+            }
+            if (c.range.negated || hasStringFacets(c.range)) {
+              const allList = st.dataAllRanges.get(key) ?? [];
+              const rKey = JSON.stringify(c.range);
+              if (!allList.some((r) => JSON.stringify(r) === rKey)) {
+                allList.push(c.range);
+                st.dataAllRanges.set(key, allList);
+                changed = true;
+              }
             }
           } else if (c.kind === "DataSomeValuesFrom") {
             const key = `${ind}|${c.property}`;
@@ -2665,7 +3030,11 @@ export class Owl2TableauReasoner {
               continue;
             }
             // Ancestor subset blocking: block anonymous witness generation if an ancestor has a superset of concepts
-            if (this.isBlocked(st, ind) || (ind.startsWith("_:anon") && st.nextAnonId > 64)) {
+            if (
+              this.isBlocked(st, ind) ||
+              st.nextAnonId > this.maxWitnesses ||
+              (ind.startsWith("_:anon") && st.nextAnonId > this.maxAnonDepthWitnesses)
+            ) {
               st.appliedWitnesses.add(wKey);
               continue;
             }
@@ -2699,7 +3068,11 @@ export class Owl2TableauReasoner {
               st.appliedWitnesses.add(wKey);
               continue;
             }
-            if (this.isBlocked(st, ind) || (ind.startsWith("_:anon") && st.nextAnonId > 64)) {
+            if (
+              this.isBlocked(st, ind) ||
+              st.nextAnonId > this.maxWitnesses ||
+              (ind.startsWith("_:anon") && st.nextAnonId > this.maxAnonDepthWitnesses)
+            ) {
               st.appliedWitnesses.add(wKey);
               continue;
             }
@@ -2722,11 +3095,11 @@ export class Owl2TableauReasoner {
           }
         }
       }
-      if (changed && iterations >= 200) {
+      if (changed && iterations >= this.maxIterations) {
         truncated = true;
       }
     }
-    if (st.nextAnonId > 256) {
+    if (st.nextAnonId > this.maxWitnesses) {
       truncated = true;
     }
 
@@ -2900,20 +3273,36 @@ export class Owl2TableauReasoner {
     if (expr.kind === "DataSomeValuesFrom") {
       const rep = this.getRep(st, ind);
       const key = `${rep}|${expr.property}`;
-      const targetIv = intersectIntervalWithRange(createDefaultInterval(expr.range.datatypeIri), expr.range);
       const lits = st.dataLiterals.get(key);
       if (lits) {
         for (const lit of lits) {
-          const num = Number(lit);
-          if (!Number.isNaN(num) && valueSatisfiesInterval(num, targetIv)) return true;
+          if (valueSatisfiesDataRange(lit, expr.range)) return true;
         }
       }
       const someList = st.dataSomeRanges.get(key);
       if (someList) {
-        for (const r of someList) {
-          const rIv = intersectIntervalWithRange(createDefaultInterval(r.datatypeIri), r);
-          if (rIv.min >= targetIv.min && rIv.max <= targetIv.max && isIntervalSatisfiable(rIv)) {
-            return true;
+        if (!expr.range.negated && !hasStringFacets(expr.range)) {
+          const targetIv = intersectIntervalWithRange(createDefaultInterval(expr.range.datatypeIri), expr.range);
+          for (const r of someList) {
+            if (r.negated || hasStringFacets(r)) continue;
+            const rIv = intersectIntervalWithRange(createDefaultInterval(r.datatypeIri), r);
+            if (rIv.min >= targetIv.min && rIv.max <= targetIv.max && isIntervalSatisfiable(rIv)) {
+              return true;
+            }
+          }
+        } else if (!expr.range.negated && hasStringFacets(expr.range)) {
+          const targetSc = intersectStringConstraintWithRange(createDefaultStringConstraint(), expr.range);
+          for (const r of someList) {
+            if (r.negated) continue;
+            const rSc = intersectStringConstraintWithRange(createDefaultStringConstraint(), r);
+            if (
+              rSc.minLength >= targetSc.minLength &&
+              rSc.maxLength <= targetSc.maxLength &&
+              targetSc.patterns.every((p) => rSc.patterns.includes(p)) &&
+              isStringConstraintSatisfiable(rSc)
+            ) {
+              return true;
+            }
           }
         }
       }
@@ -3087,24 +3476,84 @@ export class Owl2TableauReasoner {
         }
       }
     }
+    for (const [key, allRanges] of st.dataAllRanges) {
+      const lits = st.dataLiterals.get(key);
+      const someList = st.dataSomeRanges.get(key);
+      let sc = createDefaultStringConstraint();
+      for (const r of allRanges) {
+        if (!r.negated && hasStringFacets(r)) {
+          sc = intersectStringConstraintWithRange(sc, r);
+        }
+      }
+      if (!isStringConstraintSatisfiable(sc) && ((lits && lits.size > 0) || (someList && someList.length > 0))) {
+        return `Unsatisfiable string DatatypeRestriction on '${key}': length [${sc.minLength}, ${sc.maxLength}]`;
+      }
+      if (lits) {
+        for (const lit of lits) {
+          for (const r of allRanges) {
+            if (!valueSatisfiesDataRange(lit, r)) {
+              const kindLabel = r.negated
+                ? `DataComplementOf(${r.datatypeIri})`
+                : `DatatypeRestriction(${r.datatypeIri})`;
+              return `DataPropertyAssertion value '${lit}' on '${key}' violates ${kindLabel}`;
+            }
+          }
+        }
+      }
+    }
     for (const [key, someList] of st.dataSomeRanges) {
       const idx = key.indexOf("|");
       const prop = key.slice(idx + 1);
       const universalIv = st.dataIntervals.get(key);
+      const universalRanges = st.dataAllRanges.get(key) ?? [];
+      let universalSc = createDefaultStringConstraint();
+      for (const ur of universalRanges) {
+        if (!ur.negated && hasStringFacets(ur)) {
+          universalSc = intersectStringConstraintWithRange(universalSc, ur);
+        }
+      }
       for (const r of someList) {
-        const baseIv = universalIv ? { ...universalIv } : createDefaultInterval(r.datatypeIri);
-        const effIv = intersectIntervalWithRange(baseIv, r);
-        if (!isIntervalSatisfiable(effIv)) {
-          return `Unsatisfiable DataSomeValuesFrom interval on '${key}': [${effIv.min}, ${effIv.max}]`;
+        if (!r.negated && !hasStringFacets(r)) {
+          const baseIv = universalIv ? { ...universalIv } : createDefaultInterval(r.datatypeIri);
+          const effIv = intersectIntervalWithRange(baseIv, r);
+          if (!isIntervalSatisfiable(effIv)) {
+            return `Unsatisfiable DataSomeValuesFrom interval on '${key}': [${effIv.min}, ${effIv.max}]`;
+          }
+        }
+        if (!r.negated && (hasStringFacets(r) || universalRanges.some((ur) => !ur.negated && hasStringFacets(ur)))) {
+          const effSc = intersectStringConstraintWithRange(universalSc, r);
+          if (!isStringConstraintSatisfiable(effSc)) {
+            return `Unsatisfiable DataSomeValuesFrom string facets on '${key}': length [${effSc.minLength}, ${effSc.maxLength}]`;
+          }
+        }
+        // Check direct contradiction with a universal DataComplementOf of the same range
+        for (const ur of universalRanges) {
+          if (
+            ur.negated &&
+            !r.negated &&
+            ur.datatypeIri === r.datatypeIri &&
+            JSON.stringify(ur.facets) === JSON.stringify(r.facets)
+          ) {
+            return `Contradictory DataSomeValuesFrom and DataComplementOf(${ur.datatypeIri}) on '${key}'`;
+          }
         }
       }
       if (this.functionalDataProperties.has(prop) && someList.length > 0) {
         let combIv = universalIv ? { ...universalIv } : createDefaultInterval(someList[0]!.datatypeIri);
+        let combSc = { ...universalSc, patterns: [...universalSc.patterns] };
         for (const r of someList) {
-          combIv = intersectIntervalWithRange(combIv, r);
+          if (!r.negated && !hasStringFacets(r)) {
+            combIv = intersectIntervalWithRange(combIv, r);
+          }
+          if (!r.negated && hasStringFacets(r)) {
+            combSc = intersectStringConstraintWithRange(combSc, r);
+          }
         }
         if (!isIntervalSatisfiable(combIv)) {
           return `FunctionalDataProperty(${prop}) violated on '${key}': disjoint DataSomeValuesFrom intervals`;
+        }
+        if (!isStringConstraintSatisfiable(combSc)) {
+          return `FunctionalDataProperty(${prop}) violated on '${key}': unsatisfiable string facet restrictions`;
         }
         const lits = st.dataLiterals.get(key);
         if (lits) {
@@ -3112,6 +3561,14 @@ export class Owl2TableauReasoner {
             const num = Number(lit);
             if (!Number.isNaN(num) && !valueSatisfiesInterval(num, combIv)) {
               return `FunctionalDataProperty(${prop}) value '${lit}' on '${key}' violates DataSomeValuesFrom interval`;
+            }
+            if (!valueSatisfiesStringConstraint(lit, combSc)) {
+              return `FunctionalDataProperty(${prop}) value '${lit}' on '${key}' violates string facet restriction`;
+            }
+            for (const r of someList) {
+              if (!valueSatisfiesDataRange(lit, r)) {
+                return `FunctionalDataProperty(${prop}) value '${lit}' on '${key}' violates DataSomeValuesFrom range`;
+              }
             }
           }
         }
@@ -3538,7 +3995,10 @@ export class Owl2TableauReasoner {
  * Convenience helper that parses an OWL 2 Functional-Style Syntax ontology (or axiom array)
  * and runs the $\mathcal{SROIQ}(D)$ tableau reasoner.
  */
-export function reasonOwl2Ontology(sourceOrAxioms: string | OWL2Axiom[]): Owl2ReasoningResult {
-  const reasoner = new Owl2TableauReasoner(sourceOrAxioms);
+export function reasonOwl2Ontology(
+  sourceOrAxioms: string | OWL2Axiom[],
+  options?: Owl2TableauOptions,
+): Owl2ReasoningResult {
+  const reasoner = new Owl2TableauReasoner(sourceOrAxioms, options);
   return reasoner.checkConsistency();
 }

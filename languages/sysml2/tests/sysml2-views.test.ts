@@ -394,4 +394,49 @@ describe("SysML v2 9-View Complete Visual Parity & Swimlanes", () => {
     assert.strictEqual(attrs.tab.height, 32);
     assert.strictEqual(attrs.label, undefined, "Central body label attrs must be omitted");
   });
+
+  it("should include package-owned PartUsage/PortUsage in BDD while excluding PartDefinition-owned sub-parts", () => {
+    const fakeIndex = {
+      symbols: new Map([
+        ["s_pkg", { id: "s_pkg", ruleName: "Package", name: "ElectricPowertrain", parentId: null, metadata: {} }],
+        [
+          "s_bat_def",
+          { id: "s_bat_def", ruleName: "PartDefinition", name: "BatteryPack", parentId: "s_pkg", metadata: {} },
+        ],
+        [
+          "s_ev_def",
+          { id: "s_ev_def", ruleName: "PartDefinition", name: "ElectricVehicle", parentId: "s_pkg", metadata: {} },
+        ],
+        // Internal sub-part inside PartDefinition ElectricVehicle -> excluded in BDD
+        [
+          "s_internal_pack",
+          { id: "s_internal_pack", ruleName: "PartUsage", name: "pack", parentId: "s_ev_def", metadata: {} },
+        ],
+        // Internal port inside PartDefinition BatteryPack -> excluded in BDD
+        [
+          "s_internal_port",
+          { id: "s_internal_port", ruleName: "PortUsage", name: "dcOut", parentId: "s_bat_def", metadata: {} },
+        ],
+        // Package-level dropped part usage inside Package ElectricPowertrain -> included in BDD
+        [
+          "s_dropped_part",
+          { id: "s_dropped_part", ruleName: "PartUsage", name: "batteryPack", parentId: "s_pkg", metadata: {} },
+        ],
+      ]),
+      childrenOf: new Map([
+        ["s_pkg", ["s_bat_def", "s_ev_def", "s_dropped_part"]],
+        ["s_ev_def", ["s_internal_pack"]],
+        ["s_bat_def", ["s_internal_port"]],
+      ]),
+    };
+
+    const data = buildSysML2DiagramData(fakeIndex as any, "file:///test.sysml", undefined, "BDD");
+    const ids = new Set(data.nodes.map((n: any) => n.id));
+    assert.ok(ids.has("n_s_pkg"), "Package node must be present");
+    assert.ok(ids.has("n_s_bat_def"), "BatteryPack PartDefinition must be present");
+    assert.ok(ids.has("n_s_ev_def"), "ElectricVehicle PartDefinition must be present");
+    assert.ok(ids.has("n_s_dropped_part"), "Package-owned PartUsage dropped from library must be visible in BDD");
+    assert.strictEqual(ids.has("n_s_internal_pack"), false, "PartDefinition-owned sub-part must stay hidden in BDD");
+    assert.strictEqual(ids.has("n_s_internal_port"), false, "PartDefinition-owned port must stay hidden in BDD");
+  });
 });

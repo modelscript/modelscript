@@ -33,17 +33,106 @@ function adaptTransportToConnection(transport: EditorLspTransport): LspConnectio
   };
 }
 
-let connection: ProtocolConnection | null = null;
+export function createMultiplexedConnection(rawConn: LspConnectionLike): LspConnectionLike {
+  const listeners = new Map<string, Set<(params: unknown) => void>>();
+  const boundMethods = new Set<string>();
+  const lastDiagnosticsByUri = new Map<string, unknown>();
+
+  const ensureBound = (method: string) => {
+    if (boundMethods.has(method)) return;
+    boundMethods.add(method);
+    rawConn.onNotification(method, (params: unknown) => {
+      if (method === "textDocument/publishDiagnostics") {
+        const uri = (params as { uri?: string } | null | undefined)?.uri;
+        if (uri) {
+          lastDiagnosticsByUri.set(uri, params);
+        }
+      }
+      const set = listeners.get(method);
+      if (!set) return;
+      for (const h of set) {
+        try {
+          h(params);
+        } catch {
+          // Isolate subscriber errors so one consumer never breaks others
+        }
+      }
+    });
+  };
+
+  // Pre-bind publishDiagnostics so diagnostics emitted before late UI subscribers mount are cached
+  ensureBound("textDocument/publishDiagnostics");
+
+  return {
+    sendRequest<R = unknown>(method: string, params?: unknown): Promise<R> {
+      return rawConn.sendRequest<R>(method, params);
+    },
+    sendNotification(method: string, params?: unknown): void {
+      if (method === "textDocument/didClose") {
+        const uri = (params as { textDocument?: { uri?: string } } | null | undefined)?.textDocument?.uri;
+        if (uri) {
+          lastDiagnosticsByUri.delete(uri);
+        }
+      }
+      rawConn.sendNotification(method, params);
+    },
+    onNotification<P = unknown>(method: string, handler: (params: P) => void): { dispose(): void } {
+      ensureBound(method);
+      let set = listeners.get(method);
+      if (!set) {
+        set = new Set();
+        listeners.set(method, set);
+      }
+      const wrapped = (params: unknown) => handler(params as P);
+      set.add(wrapped);
+      let active = true;
+      if (method === "textDocument/publishDiagnostics" && lastDiagnosticsByUri.size > 0) {
+        queueMicrotask(() => {
+          if (!active) return;
+          for (const payload of lastDiagnosticsByUri.values()) {
+            if (!active) return;
+            try {
+              handler(payload as P);
+            } catch {
+              // Isolate subscriber errors
+            }
+          }
+        });
+      }
+      return {
+        dispose() {
+          active = false;
+          set?.delete(wrapped);
+        },
+      };
+    },
+    ...(rawConn.onRequest
+      ? {
+          onRequest<P = unknown, R = unknown>(method: string, handler: (params: P) => R): { dispose(): void } {
+            return rawConn.onRequest!(method, handler);
+          },
+        }
+      : {}),
+    dispose(): void {
+      listeners.clear();
+      boundMethods.clear();
+      lastDiagnosticsByUri.clear();
+      rawConn.dispose?.();
+    },
+  };
+}
+
+let connection: LspConnectionLike | null = null;
 let worker: Worker | null = null;
-let initPromise: Promise<ProtocolConnection> | null = null;
+let initPromise: Promise<LspConnectionLike> | null = null;
 let hasEverConnected = false;
-const reconnectListeners = new Set<(conn: ProtocolConnection) => void>();
+const reconnectListeners = new Set<(conn: LspConnectionLike) => void>();
 
 /**
  * Subscribe to LSP worker reconnections after a crash or connection drop so callers
  * (such as `lsp-bridge.ts`) can replay open documents into the freshly spawned worker.
  */
-export function onLspReconnect(listener: (conn: ProtocolConnection) => void): () => void {
+export function onLspReconnect(listener: (conn: LspConnectionLike) => void): () => void {
   reconnectListeners.add(listener);
   return () => {
     reconnectListeners.delete(listener);
@@ -83,7 +172,7 @@ export async function startLsp(initialLanguageId?: string): Promise<LspConnectio
       (typeof globalThis.location !== "undefined" && globalThis.location.href) ||
       "http://localhost";
 
-    const trySpawn = async (basePath: string, useEsm = true): Promise<ProtocolConnection> => {
+    const trySpawn = async (basePath: string, useEsm = true): Promise<LspConnectionLike> => {
       const workerPath = useEsm
         ? `${basePath}/server/dist/esm/browserServerMain.js`
         : `${basePath}/server/dist/browserServerMain.js`;
@@ -115,16 +204,17 @@ export async function startLsp(initialLanguageId?: string): Promise<LspConnectio
 
       const reader = new BrowserMessageReader(candidateWorker);
       const writer = new BrowserMessageWriter(candidateWorker);
-      const conn = createProtocolConnection(reader, writer);
-      conn.onClose(() => {
+      const rawConn: ProtocolConnection = createProtocolConnection(reader, writer);
+      rawConn.onClose(() => {
         console.warn("[lsp-worker] Connection closed. Resetting connection handle.");
         connection = null;
         initPromise = null;
         worker = null;
       });
-      conn.listen();
+      rawConn.listen();
+      const conn = createMultiplexedConnection(rawConn);
 
-      conn.onRequest("window/workDoneProgress/create", () => null);
+      conn.onRequest?.("window/workDoneProgress/create", () => null);
       conn.onNotification("$/progress", (params: unknown) => {
         if (isDebugLsp()) {
           console.debug("[LSP-progress]", params);
@@ -223,8 +313,9 @@ export async function startLsp(initialLanguageId?: string): Promise<LspConnectio
             initializationOptions: (() => {
               const hostCfg = getActiveEditorLspHostConfig();
               const disableRemoteLookups = Boolean(hostCfg?.disableRemoteLookups);
+              const useLocalStdlibs = hostCfg?.enableLocalStdlibs ?? !disableRemoteLookups;
               const norm = (initialLanguageId || "modelica").toLowerCase();
-              const projectDependencies = disableRemoteLookups
+              const projectDependencies = !useLocalStdlibs
                 ? []
                 : norm === "sysml" || norm === "sysml2"
                   ? [{ name: "SysML", version: "2026.3.0" }]
@@ -234,7 +325,7 @@ export async function startLsp(initialLanguageId?: string): Promise<LspConnectio
               return {
                 extensionUri: origin.replace(/\/$/, "") + basePath,
                 registryUrl: disableRemoteLookups ? "" : origin.replace(/\/$/, ""),
-                useLocalMsl: !disableRemoteLookups,
+                useLocalMsl: useLocalStdlibs,
                 lazyLoadParsers: true,
                 disableRemoteLookups,
                 initialLanguageId: initialLanguageId ?? "modelica",
@@ -268,7 +359,7 @@ export async function startLsp(initialLanguageId?: string): Promise<LspConnectio
       } catch (err) {
         rejectStartup = null;
         try {
-          conn.dispose();
+          conn.dispose?.();
         } catch {
           // ignore
         }
@@ -340,7 +431,7 @@ export async function stopLsp(): Promise<void> {
     } catch {
       // ignore — worker may already be dead
     }
-    connection.dispose();
+    connection.dispose?.();
     connection = null;
   }
   if (worker) {

@@ -19,8 +19,10 @@ assert.strictEqual(getFileIconPath("Filter.sp"), "/file-icons/spice.svg");
 // Explicit language name overrides filename
 assert.strictEqual(getFileIconPath("custom.txt", "modelica"), "/file-icons/modelica.svg");
 
+// Dedicated polyglot SVG resolves directly
+assert.strictEqual(getFileIconPath("Grid.raw"), "/file-icons/psse.svg");
+
 // Language without dedicated SVG or unknown extension falls back to default.svg
-assert.strictEqual(getFileIconPath("Grid.raw"), "/file-icons/default.svg");
 assert.strictEqual(getFileIconPath("README.unknown"), "/file-icons/default.svg");
 assert.strictEqual(getFileIconPath("notes.txt", "nonexistent-lang"), "/file-icons/default.svg");
 

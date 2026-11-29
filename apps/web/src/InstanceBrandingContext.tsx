@@ -2,6 +2,7 @@
 
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { getPublicInstanceBanner, type AdminInstanceRule, type PublicInstanceBannerResponse } from "./api/admin";
+import { isModelScriptOrgHost } from "./util/host-mode";
 import { setActiveBrandName } from "./util/title";
 
 export interface InstanceBrandingState {
@@ -143,10 +144,17 @@ export const InstanceBrandingProvider: React.FC<{
   children: React.ReactNode;
   initialBranding?: Partial<typeof DEFAULT_BRANDING>;
 }> = ({ children, initialBranding }) => {
-  const [state, setState] = useState(() => ({
-    ...DEFAULT_BRANDING,
-    ...initialBranding,
-  }));
+  const [state, setState] = useState(() => {
+    const standalone = isModelScriptOrgHost();
+    if (standalone && !initialBranding?.instanceName) {
+      setActiveBrandName("ModelScript");
+    }
+    return {
+      ...DEFAULT_BRANDING,
+      ...(standalone ? { instanceName: "ModelScript", loaded: true } : {}),
+      ...initialBranding,
+    };
+  });
   const initialBuildVersionRef = useRef<string | null>(
     initialBranding?.buildVersion?.trim() ? initialBranding.buildVersion.trim() : null,
   );
@@ -264,6 +272,10 @@ export const InstanceBrandingProvider: React.FC<{
   }, []);
 
   const refreshBranding = useCallback(async () => {
+    if (isModelScriptOrgHost()) {
+      setState((prev) => ({ ...prev, loaded: true }));
+      return;
+    }
     try {
       const res = await getPublicInstanceBanner();
       applyBannerPayload(res, true);

@@ -42,6 +42,23 @@ export interface DarkModeColorOptions {
    * @default true
    */
   stripBackgroundRects?: boolean | undefined;
+
+  /**
+   * Rendering context hint:
+   * - `"canvas"` (default): full-scale diagram canvas where standard contrast floors apply.
+   * - `"icon"`: compact 16–24px sidebar/tree/palette icon where chromatic strokes and fills
+   *   receive a higher perceptual lightness floor and thin schematic strokes are boosted to
+   *   prevent sub-pixel anti-aliasing dimming.
+   * @default "canvas"
+   */
+  context?: "canvas" | "icon" | undefined;
+
+  /**
+   * Target rendered icon size in CSS pixels when `context === "icon"`.
+   * Used to compute the minimum stroke-width floor in SVG viewBox units.
+   * @default 20
+   */
+  iconSizePx?: number | undefined;
 }
 
 /** Clamp and round to 0-255. */
@@ -136,9 +153,83 @@ function oklchToSrgb(L: number, C: number, h: number): [number, number, number] 
   return [clamp255(linearToSrgb(lr) * 255), clamp255(linearToSrgb(lg) * 255), clamp255(linearToSrgb(lb) * 255)];
 }
 
-/** Parse CSS color string (hex or rgb/rgba) to [r, g, b, alpha]. */
+/** Common CSS/SVG named colors mapped to sRGB [r, g, b]. */
+const NAMED_CSS_COLORS: Record<string, [number, number, number]> = {
+  black: [0, 0, 0],
+  white: [255, 255, 255],
+  red: [255, 0, 0],
+  blue: [0, 0, 255],
+  green: [0, 128, 0],
+  lime: [0, 255, 0],
+  yellow: [255, 255, 0],
+  cyan: [0, 255, 255],
+  aqua: [0, 255, 255],
+  magenta: [255, 0, 255],
+  fuchsia: [255, 0, 255],
+  navy: [0, 0, 128],
+  darkblue: [0, 0, 139],
+  mediumblue: [0, 0, 205],
+  royalblue: [65, 105, 225],
+  steelblue: [70, 130, 180],
+  dodgerblue: [30, 144, 255],
+  midnightblue: [25, 25, 112],
+  teal: [0, 128, 128],
+  darkgreen: [0, 100, 0],
+  forestgreen: [34, 139, 34],
+  seagreen: [46, 139, 87],
+  olive: [128, 128, 0],
+  orange: [255, 165, 0],
+  darkorange: [255, 140, 0],
+  gold: [255, 215, 0],
+  crimson: [220, 20, 60],
+  darkred: [139, 0, 0],
+  maroon: [128, 0, 0],
+  brown: [165, 42, 42],
+  purple: [128, 0, 128],
+  indigo: [75, 0, 130],
+  violet: [238, 130, 238],
+  gray: [128, 128, 128],
+  grey: [128, 128, 128],
+  darkgray: [169, 169, 169],
+  darkgrey: [169, 169, 169],
+  dimgray: [105, 105, 105],
+  dimgrey: [105, 105, 105],
+  lightgray: [211, 211, 211],
+  lightgrey: [211, 211, 211],
+  silver: [192, 192, 192],
+  gainsboro: [220, 220, 220],
+  whitesmoke: [245, 245, 245],
+  slategray: [112, 128, 144],
+  slategrey: [112, 128, 144],
+  darkslategray: [47, 79, 79],
+  darkslategrey: [47, 79, 79],
+  beige: [245, 245, 220],
+  ivory: [255, 255, 240],
+  linen: [250, 240, 230],
+  cornsilk: [255, 248, 220],
+  wheat: [245, 222, 179],
+};
+
+/**
+ * Perceptual hue compensation when lifting deep royal/indigo blues (e.g. #0000ff, h ≈ 264°)
+ * to higher lightness in dark mode. Shifting slightly toward cerulean/sky (~250°) avoids
+ * sRGB gamut-wall desaturation and yields crisp, luminous electrical blues.
+ */
+function compensateBlueHue(origL: number, targetL: number, h: number): number {
+  if (h >= 252 && h <= 282 && targetL > origL) {
+    const lift = Math.min(1, (targetL - origL) / 0.28);
+    const pull = 1 - Math.abs(h - 264) / 18;
+    if (pull > 0) {
+      return h - 12 * lift * pull;
+    }
+  }
+  return h;
+}
+
+/** Parse CSS color string (hex, rgb/rgba, or named CSS color) to [r, g, b, alpha]. */
 function parseCssColor(color: string): { r: number; g: number; b: number; alpha?: number | undefined } | null {
-  const rgbMatch = color.match(/^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)(?:\s*,\s*([\d.]+))?\s*\)$/i);
+  const trimmed = color.trim();
+  const rgbMatch = trimmed.match(/^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)(?:\s*,\s*([\d.]+))?\s*\)$/i);
   if (rgbMatch) {
     const r = parseInt(rgbMatch[1] ?? "0", 10);
     const g = parseInt(rgbMatch[2] ?? "0", 10);
@@ -147,7 +238,7 @@ function parseCssColor(color: string): { r: number; g: number; b: number; alpha?
     return { r, g, b, alpha };
   }
 
-  const hexMatch = color.match(/^#([0-9a-fA-F]{3,8})$/);
+  const hexMatch = trimmed.match(/^#([0-9a-fA-F]{3,8})$/);
   if (hexMatch) {
     let hex = hexMatch[1] ?? "";
     let alpha: number | undefined;
@@ -168,6 +259,11 @@ function parseCssColor(color: string): { r: number; g: number; b: number; alpha?
       const b = parseInt(hex.slice(4, 6), 16);
       return { r, g, b, alpha };
     }
+  }
+
+  const named = NAMED_CSS_COLORS[trimmed.toLowerCase()];
+  if (named) {
+    return { r: named[0], g: named[1], b: named[2] };
   }
 
   return null;
@@ -191,7 +287,8 @@ export function adaptColorForDarkMode(
   if (options?.isDark === false) return color;
 
   const roleKey = role ?? "general";
-  const cacheKey = `${color}::${options?.targetBg ?? ""}::${options?.minChromaticLightness ?? ""}::${roleKey}`;
+  const contextKey = options?.context ?? "canvas";
+  const cacheKey = `${color}::${options?.targetBg ?? ""}::${options?.minChromaticLightness ?? ""}::${roleKey}::${contextKey}`;
   const cached = colorCache.get(cacheKey);
   if (cached !== undefined) return cached;
 
@@ -221,6 +318,9 @@ export function adaptColorForDarkMode(
   let outG: number;
   let outB: number;
 
+  const isIconContext = options?.context === "icon";
+  const iconLightnessBoost = isIconContext ? 0.08 : 0;
+
   if (role === "text") {
     // Text in dark mode must ALWAYS be clearly legible against dark surfaces
     if (isNeutral || isPastel) {
@@ -228,9 +328,10 @@ export function adaptColorForDarkMode(
       const textL = 0.93;
       [outR, outG, outB] = oklchToSrgb(textL, 0, 0);
     } else {
-      // Chromatic text: ensure minimum lightness 0.75
-      const textL = Math.max(0.75, L);
-      [outR, outG, outB] = oklchToSrgb(textL, Math.min(C, 0.28), h);
+      // Chromatic text: ensure minimum lightness 0.75 (0.80 in compact icons)
+      const textL = Math.min(0.9, Math.max(0.75 + (isIconContext ? 0.05 : 0), L));
+      const textH = compensateBlueHue(L, textL, h);
+      [outR, outG, outB] = oklchToSrgb(textL, Math.min(C, 0.28), textH);
     }
   } else if (role === "stroke") {
     // Strokes/lines/wires/axes must NEVER be crushed to invisible dark grey in dark mode
@@ -238,12 +339,17 @@ export function adaptColorForDarkMode(
       // S-curve inversion preserving high contrast for foreground lines
       // Dark grey lines like #5f5f5f (L=0.48) map to L >= 0.78, #c0c0c0 (L=0.81) maps to L >= 0.68
       const t = Math.max(0, Math.min(1, L));
-      const strokeL = Math.max(0.68, Math.min(0.93, 0.93 - 0.25 * Math.pow(t, 1.2) - 0.45 * Math.pow(t, 3.5)));
+      const strokeL = Math.max(
+        isIconContext ? 0.74 : 0.68,
+        Math.min(0.93, 0.93 - 0.25 * Math.pow(t, 1.2) - 0.45 * Math.pow(t, 3.5)),
+      );
       [outR, outG, outB] = oklchToSrgb(strokeL, 0, 0);
     } else {
-      // Chromatic stroke: ensure minimum lightness 0.65
-      const strokeL = Math.max(0.65, L);
-      [outR, outG, outB] = oklchToSrgb(strokeL, Math.min(C, 0.28), h);
+      // Chromatic stroke: respect targetBg, minChromaticLightness, and compact-icon boost
+      const strokeFloor = Math.max(options?.minChromaticLightness ?? 0.65, targetBgL + 0.48) + iconLightnessBoost;
+      const strokeL = Math.min(0.86, Math.max(strokeFloor, L));
+      const strokeH = compensateBlueHue(L, strokeL, h);
+      [outR, outG, outB] = oklchToSrgb(strokeL, Math.min(C, 0.28), strokeH);
     }
   } else if (role === "fill" && isNeutral && L >= 0.85) {
     // Component bodies with white/neutral fills in dark mode (e.g. Resistor box, SineVoltage circle):
@@ -263,14 +369,15 @@ export function adaptColorForDarkMode(
   } else {
     // Chromatic: PRESERVE HUE AND CHROMA.
     // Ensure sufficient lightness floor relative to dark container background.
-    const minL = Math.max(options?.minChromaticLightness ?? 0.65, targetBgL + 0.45);
+    const minL = Math.max(options?.minChromaticLightness ?? 0.65, targetBgL + 0.45) + iconLightnessBoost * 0.75;
     let adaptedL = L;
     if (adaptedL < minL) {
-      adaptedL = minL + L * 0.12;
+      adaptedL = Math.min(0.86, minL + L * 0.12);
     }
+    const adaptedH = compensateBlueHue(L, adaptedL, h);
     // Damp extreme chroma slightly to prevent ocular glare on OLED dark canvases
     const adaptedC = Math.min(C, 0.28);
-    [outR, outG, outB] = oklchToSrgb(adaptedL, adaptedC, h);
+    [outR, outG, outB] = oklchToSrgb(adaptedL, adaptedC, adaptedH);
   }
 
   let result: string;
@@ -310,15 +417,48 @@ export function isLightPaperColor(color: string): boolean {
   return L >= 0.68;
 }
 
-/** Regex matching CSS color values (hex, rgb, rgba). */
-const COLOR_VALUE_RE = /rgba?\(\s*\d+\s*,\s*\d+\s*,\s*\d+(?:\s*,\s*[\d.]+)?\s*\)|#[0-9a-fA-F]{3,8}\b/g;
+/** Extract SVG viewBox width and height (defaults to 200x200 if absent). */
+function parseSvgViewBoxDimensions(svg: string): { vw: number; vh: number; hasViewBox: boolean } {
+  const vbMatch = svg.match(/<svg\b[^>]*\bviewBox\s*=\s*["']\s*[-\d.]+\s+[-\d.]+\s+([\d.]+)\s+([\d.]+)\s*["']/i);
+  if (vbMatch) {
+    const vw = parseFloat(vbMatch[1] ?? "200");
+    const vh = parseFloat(vbMatch[2] ?? "200");
+    if (Number.isFinite(vw) && Number.isFinite(vh) && vw > 0 && vh > 0) {
+      return { vw, vh, hasViewBox: true };
+    }
+  }
+  return { vw: 200, vh: 200, hasViewBox: false };
+}
+
+/** Check whether a CSS color string is neutral/achromatic (black, white, grey). */
+function isNeutralColor(color: string, chromaThreshold = 0.04): boolean {
+  const parsed = parseCssColor(color);
+  if (!parsed) return false;
+  const [, C] = srgbToOklch(parsed.r / 255, parsed.g / 255, parsed.b / 255);
+  return C < chromaThreshold;
+}
+
+/** Parse a rect dimension attribute (absolute units or percentage) against a viewBox axis. */
+function isSpanningAxis(dimStr: string | undefined, viewBoxSpan: number, thresholdRatio = 0.75): boolean {
+  if (!dimStr) return false;
+  const trimmed = dimStr.trim();
+  if (trimmed.endsWith("%")) {
+    const pct = parseFloat(trimmed);
+    return Number.isFinite(pct) && pct >= thresholdRatio * 100;
+  }
+  const val = parseFloat(trimmed);
+  return Number.isFinite(val) && val >= viewBoxSpan * thresholdRatio;
+}
 
 /**
  * Adapt all color values in an SVG string for dark mode.
  * - Inverts neutrals (black strokes become crisp off-white).
  * - Preserves semantic chromatic colors (Modelica red dot, pins, fluid lines).
- * - Makes full-bleed white or light paper background bounding-box rectangles transparent (fill="none").
+ * - Makes full-bleed white or light paper background bounding-box rectangles transparent (fill="none")
+ *   and strips ugly outer package/card borders using viewBox-relative coverage detection.
  * - Boosts contrast on strokes and text so waveforms, axes, and labels remain crisp and readable.
+ * - In `context: "icon"` mode, enforces a minimum visual stroke-width floor to prevent sub-pixel
+ *   anti-aliasing dimming on compact 16–24px sidebar/tree icons.
  * - Preserves white foreground glyphs without strokes (e.g. Information 'i').
  */
 export function adaptSvgColors(str: string, options?: boolean | DarkModeColorOptions): string {
@@ -327,9 +467,11 @@ export function adaptSvgColors(str: string, options?: boolean | DarkModeColorOpt
   if (opts.isDark === false) return str;
 
   let out = str;
+  const { vw, vh, hasViewBox } = parseSvgViewBoxDimensions(out);
 
-  // 1. Strip or make transparent full-canvas bounding-box rectangles if requested
-  // Matches rects with width/height >= 180, 100%, or 200 spanning canvas
+  // 1. Strip or make transparent full-canvas bounding-box / package-card frame rectangles
+  // Uses viewBox-relative coverage (>= 75% of viewBox width and height) so it works for
+  // Modelica 200x200 icons (e.g. 160x160, 180x180, 200x200) as well as any other language's viewBox.
   if (opts.stripBackgroundRects !== false) {
     const RECT_TAG_RE = /<rect\b([^>]*?)>/gi;
     out = out.replace(RECT_TAG_RE, (match, attrs: string) => {
@@ -337,29 +479,41 @@ export function adaptSvgColors(str: string, options?: boolean | DarkModeColorOpt
       const hM = attrs.match(/\bheight=["']([^"']+)["']/i);
       const wStr = wM ? wM[1] : undefined;
       const hStr = hM ? hM[1] : undefined;
-      const w = wStr ? (wStr.endsWith("%") ? 200 : parseFloat(wStr)) : 0;
-      const h = hStr ? (hStr.endsWith("%") ? 200 : parseFloat(hStr)) : 0;
 
-      const isFullCanvas =
-        (w >= 180 || attrs.includes('width="100%"')) && (h >= 180 || attrs.includes('height="100%"'));
+      const isFullCanvas = isSpanningAxis(wStr, vw, 0.75) && isSpanningAxis(hStr, vh, 0.75);
+      if (!isFullCanvas) return match;
 
-      if (isFullCanvas) {
-        let updated = match;
-        const fillM = attrs.match(/\bfill=["']([^"']+)["']/i);
-        const fillVal = fillM ? fillM[1] : undefined;
-        if (fillVal && !fillVal.startsWith("url(") && isLightPaperColor(fillVal)) {
-          updated = updated.replace(/\bfill=["'][^"']+["']/i, 'fill="none"');
-        }
-        const styleFillM = attrs.match(/\bstyle=["'][^"']*\bfill:\s*([^;]+)[^"']*["']/i);
-        const styleFillVal = styleFillM ? styleFillM[1] : undefined;
-        if (styleFillVal && !styleFillVal.startsWith("url(") && isLightPaperColor(styleFillVal.trim())) {
-          updated = updated.replace(/(\bstyle=["'][^"']*\bfill:\s*)[^;]+(;?[^"']*["'])/i, "$1none$2");
-        }
+      let updated = match;
+      const fillM = attrs.match(/\bfill=["']([^"']+)["']/i);
+      const fillVal = fillM ? fillM[1]?.trim() : undefined;
+      const styleFillM = attrs.match(/\bstyle=["'][^"']*\bfill:\s*([^;]+)[^"']*["']/i);
+      const styleFillVal = styleFillM ? styleFillM[1]?.trim() : undefined;
+      const effectiveFill = fillVal ?? styleFillVal;
+
+      const hasLightPaperFill =
+        effectiveFill !== undefined && !effectiveFill.startsWith("url(") && isLightPaperColor(effectiveFill);
+      const hasNoFill = !effectiveFill || effectiveFill === "none" || effectiveFill === "transparent";
+
+      if (fillVal && !fillVal.startsWith("url(") && isLightPaperColor(fillVal)) {
+        updated = updated.replace(/\bfill=["'][^"']+["']/i, 'fill="none"');
+      }
+      if (styleFillVal && !styleFillVal.startsWith("url(") && isLightPaperColor(styleFillVal)) {
+        updated = updated.replace(/(\bstyle=["'][^"']*\bfill:\s*)[^;]+(;?[^"']*["'])/i, "$1none$2");
+      }
+
+      const strokeM = attrs.match(/\bstroke=["']([^"']+)["']/i);
+      const styleStrokeM = attrs.match(/\bstyle=["'][^"']*\bstroke:\s*([^;]+)[^"']*["']/i);
+      const effectiveStroke = (strokeM?.[1] ?? styleStrokeM?.[1])?.trim();
+      const isOuterCardFrame =
+        hasLightPaperFill ||
+        (hasNoFill && effectiveStroke !== undefined && isNeutralColor(effectiveStroke, opts.chromaThreshold)) ||
+        (isSpanningAxis(wStr, vw, 0.85) && isSpanningAxis(hStr, vh, 0.85));
+
+      if (isOuterCardFrame) {
         updated = updated.replace(/\bstroke=["'][^"']+["']/i, 'stroke="none"');
         updated = updated.replace(/(\bstyle=["'][^"']*\bstroke:\s*)[^;]+(;?[^"']*["'])/i, "$1none$2");
-        return updated;
       }
-      return match;
+      return updated;
     });
   }
 
@@ -409,9 +563,39 @@ export function adaptSvgColors(str: string, options?: boolean | DarkModeColorOpt
 
   // 6. Adapt style attributes
   out = out.replace(/\bstyle=["']([^"']+)["']/gi, (_match, styleBody: string) => {
-    const adaptedStyle = styleBody.replace(COLOR_VALUE_RE, (c) => adaptColorForDarkMode(c, opts, "general"));
+    const adaptedStyle = adaptCssStyleProperty(styleBody, opts, "general");
     return `style="${adaptedStyle}"`;
   });
+
+  // 7. Compact icon stroke-width floor: prevent sub-pixel anti-aliasing dimming when large
+  // viewBox schematics (e.g. 200x200 Modelica/SPICE icons) are rendered at 16-24px.
+  if (opts.context === "icon" && hasViewBox) {
+    const maxDim = Math.max(vw, vh);
+    const targetPx = Math.max(12, opts.iconSizePx ?? 20);
+    if (maxDim > targetPx * 2) {
+      const minStrokeUnits = Number(Math.min(maxDim * 0.042, (0.95 * maxDim) / targetPx).toFixed(2));
+      out = out.replace(
+        /<(path|line|polyline|polygon|rect|circle|ellipse)\b([^>]*?)(\/?)>/gi,
+        (match, tag: string, attrs: string, selfClose: string) => {
+          const strokeM = attrs.match(/\bstroke=["']([^"']+)["']/i);
+          const styleStrokeM = attrs.match(/\bstyle=["'][^"']*\bstroke:\s*([^;]+)[^"']*["']/i);
+          const strokeVal = (strokeM?.[1] ?? styleStrokeM?.[1])?.trim().toLowerCase();
+          if (!strokeVal || strokeVal === "none" || strokeVal === "transparent") return match;
+
+          const swM = attrs.match(/\bstroke-width=["']([^"']+)["']/i);
+          if (swM) {
+            const cur = parseFloat(swM[1] ?? "0");
+            if (Number.isFinite(cur) && cur > 0 && cur < minStrokeUnits) {
+              return `<${tag}${attrs.replace(/\bstroke-width=["'][^"']+["']/i, `stroke-width="${minStrokeUnits}"`)}${selfClose}>`;
+            }
+            return match;
+          }
+          // No explicit stroke-width defaults to 1 viewBox unit, which is sub-pixel at 20px
+          return `<${tag}${attrs} stroke-width="${minStrokeUnits}"${selfClose}>`;
+        },
+      );
+    }
+  }
 
   return out;
 }
@@ -493,9 +677,7 @@ export function adaptX6Markup(markup: unknown, options?: boolean | DarkModeColor
 
     const wStr = String(attrs["width"] ?? "");
     const hStr = String(attrs["height"] ?? "");
-    const w = parseFloat(wStr);
-    const h = parseFloat(hStr);
-    const isFullCanvas = isRect && (w >= 180 || wStr.includes("%")) && (h >= 180 || hStr.includes("%"));
+    const isFullCanvas = isRect && isSpanningAxis(wStr, 200, 0.75) && isSpanningAxis(hStr, 200, 0.75);
 
     // Fill attribute
     if (typeof attrs["fill"] === "string") {

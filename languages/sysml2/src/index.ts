@@ -6,6 +6,7 @@ export * from "./activity-soundness.js";
 export * from "./activity-verifier.js";
 export * from "./boundary-test-synthesizer.js";
 export * from "./builder/index.js";
+export * from "./cad.js";
 export * from "./code-lens.js";
 export * from "./compiler-lints.js";
 export * from "./constraint-extractor.js";

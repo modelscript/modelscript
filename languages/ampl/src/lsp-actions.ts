@@ -102,6 +102,19 @@ function resolveAmplModelAndData(
   let modelText = text;
   let dataText = params.dataText;
 
+  // Support single-file AMPL `.mod` buffers containing an inline `data;` section
+  if (!isActiveDataFile && !dataText) {
+    const inlineDataMatch = /(?:^|\r?\n)\s*data\s*;\s*(?:\r?\n|$)/i.exec(text);
+    if (inlineDataMatch && inlineDataMatch.index !== undefined) {
+      modelText = text.slice(0, inlineDataMatch.index).trimEnd();
+      let trailingData = text.slice(inlineDataMatch.index + inlineDataMatch[0].length);
+      trailingData = trailingData.replace(/(?:^|\r?\n)\s*(?:solve|model)\s*;\s*$/gim, "").trim();
+      if (trailingData) {
+        dataText = trailingData;
+      }
+    }
+  }
+
   const entries = Object.entries(virtualFiles);
   if (isActiveDataFile) {
     if (!dataText) dataText = text;
@@ -133,15 +146,23 @@ export const amplActionHandlers: Record<string, (ctx: LspActionContext, params?:
       const { parseAmplModel, parseAmplData, instantiateAmpl, solveAmpl, runAmplScript } = await import("./index.js");
       const uri = (params.uri ?? (typeof ctx["uri"] === "string" ? ctx["uri"] : "")).toLowerCase();
       const { modelText, dataText, virtualFiles } = resolveAmplModelAndData(text, params, ctx);
-      if (uri.endsWith(".run") || /^\s*(?:model|data|solve)\s*;/m.test(text)) {
+      if (uri.endsWith(".run") || /^\s*(?:model|solve)\s*;/m.test(text)) {
         const scriptRes = await runAmplScript(text, {
           virtualFiles,
           solverOptions: params?.options as Parameters<typeof solveAmpl>[1],
         });
+        const sr = scriptRes as {
+          lastResult?: unknown;
+          lastSolveResult?: unknown;
+          solveHistory?: Array<{ result?: unknown }>;
+          solveResults?: unknown[];
+        };
         const lastSolve =
-          (scriptRes as { lastSolveResult?: unknown; solveResults?: unknown[] })?.lastSolveResult ??
-          (scriptRes as { solveResults?: unknown[] })?.solveResults?.slice(-1)[0];
-        return lastSolve ?? scriptRes;
+          sr?.lastResult ??
+          sr?.lastSolveResult ??
+          sr?.solveHistory?.slice(-1)[0]?.result ??
+          sr?.solveResults?.slice(-1)[0];
+        return lastSolve ?? { status: "error", message: "No solve result returned by AMPL script." };
       }
       const data = dataText ? parseAmplData(dataText) : undefined;
       const problem = instantiateAmpl(parseAmplModel(modelText), data);

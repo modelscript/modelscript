@@ -6,10 +6,11 @@ import { Router as createRouter } from "express";
 import type { LibraryDatabase } from "../database.js";
 import { matchesPackagePattern, optionalAuth, requireAuth } from "../middleware/auth-middleware.js";
 import type { LibraryStorage } from "../storage.js";
+import { isValidFederatedPackageName } from "../util/federated-package.js";
 import { extractPkgAndVersion, isScopeInvalid } from "./packages-compliance.js";
 
 export function isValidPackageName(name: string): boolean {
-  return /^(@[a-zA-Z0-9_.-]+\/)?[a-zA-Z0-9_.-]+$/.test(name);
+  return isValidFederatedPackageName(name);
 }
 
 export function checkPackageTokenAccess(

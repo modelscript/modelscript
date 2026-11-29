@@ -129,8 +129,11 @@ describe("UnifiedVerifier", () => {
 
     assert.ok(report.stages.theory_coordination, "Theory coordination stage should be present");
     assert.equal(report.stages.theory_coordination.passed, true);
-    assert.ok(report.stages.decisions, "Decisions stage should be present");
-    assert.equal(report.stages.decisions.passed, true);
+    assert.notEqual(report.stages.theory_coordination.skipped, true);
+    assert.ok(report.stages.parameter_constraints, "Parameter constraints stage should be present");
+    assert.equal(report.stages.parameter_constraints.passed, true);
+    assert.notEqual(report.stages.parameter_constraints.skipped, true);
+    assert.equal(report.stages.taxonomy_bundles?.skipped, true, "Untouched ontology oracle should be skipped");
 
     assert.ok(ctx.contractedStateSpace, "Contracted state space should be forwarded into context");
     assert.ok(ctx.contractedStateSpace!.has("pos_x"), "pos_x should be in contracted state space");

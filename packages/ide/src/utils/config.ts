@@ -159,6 +159,7 @@ export interface ModelScriptFeatureFlags {
   formalVerification: boolean;
   caeWorkbench: boolean;
   coSimulation: boolean;
+  historian: boolean;
   cloudCompute: boolean;
   digitalThread: boolean;
   polyglotProjection: boolean;
@@ -172,6 +173,7 @@ export const FEATURE_MIN_CHANNEL: Record<keyof ModelScriptFeatureFlags, FeatureC
   formalVerification: "preview",
   caeWorkbench: "preview",
   coSimulation: "experimental",
+  historian: "dev",
   cloudCompute: "dev",
   digitalThread: "experimental",
   polyglotProjection: "experimental",
@@ -203,6 +205,11 @@ export const FEATURE_LABELS: Record<
     label: "FMI Co-Simulation & MQTT",
     description: "Multi-FMU Co-Simulation Orchestrator and live MQTT participants view",
     channel: "experimental",
+  },
+  historian: {
+    label: "Telemetry Historian & Session Replay",
+    description: "TimescaleDB and local time-series telemetry historian recording and replay",
+    channel: "dev",
   },
   cloudCompute: {
     label: "Cloud HPC Job Dispatch",
@@ -264,14 +271,14 @@ export function isFeatureEnabled(featureKey: keyof ModelScriptFeatureFlags): boo
     if (typeof explicit === "boolean") {
       return explicit;
     }
-    // Cloud HPC is disabled by default unless explicitly enabled in configuration
-    if (featureKey === "cloudCompute") {
+    // Cloud HPC and Historian are disabled by default unless explicitly enabled in configuration
+    if (featureKey === "cloudCompute" || featureKey === "historian") {
       return false;
     }
     const channel = getFeatureChannelSetting();
     return CHANNEL_RANK[channel] >= CHANNEL_RANK[FEATURE_MIN_CHANNEL[featureKey]];
   } catch {
-    if (featureKey === "cloudCompute") {
+    if (featureKey === "cloudCompute" || featureKey === "historian") {
       return false;
     }
     return CHANNEL_RANK["stable"] >= CHANNEL_RANK[FEATURE_MIN_CHANNEL[featureKey]];
@@ -286,6 +293,7 @@ export function getResolvedFeatureFlags(): ModelScriptFeatureFlags & { channel: 
     formalVerification: isFeatureEnabled("formalVerification"),
     caeWorkbench: isFeatureEnabled("caeWorkbench"),
     coSimulation: isFeatureEnabled("coSimulation"),
+    historian: isFeatureEnabled("historian"),
     cloudCompute: isFeatureEnabled("cloudCompute"),
     digitalThread: isFeatureEnabled("digitalThread"),
     polyglotProjection: isFeatureEnabled("polyglotProjection"),
@@ -475,10 +483,15 @@ export function getRegistryUrl(): string {
     if (explicitLegacy && typeof explicitLegacy === "string" && explicitLegacy.trim().length > 0) {
       return normalizeAnsatzBaseUrl(explicitLegacy);
     }
+    const apiInspect = rootCfg?.inspect<string>("apiUrl");
+    const explicitApiUrl = apiInspect?.workspaceFolderValue ?? apiInspect?.workspaceValue ?? apiInspect?.globalValue;
+    if (explicitApiUrl && typeof explicitApiUrl === "string" && explicitApiUrl.trim().length > 0) {
+      return normalizeAnsatzBaseUrl(explicitApiUrl);
+    }
   } catch {
     // Fallback
   }
-  return normalizeAnsatzBaseUrl(getApiBaseUrl());
+  return "https://registry.modelscript.org/api/v1";
 }
 
 /**

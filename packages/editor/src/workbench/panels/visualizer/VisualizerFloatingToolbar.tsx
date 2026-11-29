@@ -43,6 +43,8 @@ export interface VisualizerStencilItem {
 export interface VisualizerFloatingToolbarProps {
   colorMode: "dark" | "light";
   isNarrow: boolean;
+  embed?: boolean | undefined;
+  rightInset?: number | undefined;
   isModelScriptEditorRoute: boolean;
   nestedModelsCount: number;
   dialect: string;
@@ -83,6 +85,8 @@ export interface VisualizerFloatingToolbarProps {
 export const VisualizerFloatingToolbar: React.FC<VisualizerFloatingToolbarProps> = ({
   colorMode,
   isNarrow,
+  embed = false,
+  rightInset = 0,
   isModelScriptEditorRoute,
   nestedModelsCount,
   dialect,
@@ -116,15 +120,16 @@ export const VisualizerFloatingToolbar: React.FC<VisualizerFloatingToolbarProps>
   onAutoLayout,
 }) => {
   const hasVrRotunda = useEditorFeatureFlag("vr_rotunda");
+  const safeRightInset = rightInset > 0 ? rightInset : 0;
   return (
     <div
       style={{
         position: "absolute",
         top: nestedModelsCount > 1 ? "48px" : "12px",
-        left: "50%",
+        left: safeRightInset > 0 ? `calc(50% - ${safeRightInset / 2}px)` : "50%",
         transform: "translateX(-50%)",
         width: "max-content",
-        maxWidth: "calc(100% - 24px)",
+        maxWidth: safeRightInset > 0 ? `calc(100% - ${safeRightInset + 24}px)` : "calc(100% - 24px)",
         display: "flex",
         flexDirection: "column",
         alignItems: "center",
@@ -220,7 +225,8 @@ export const VisualizerFloatingToolbar: React.FC<VisualizerFloatingToolbarProps>
           </SegmentedControl>
         )}
 
-        {!showVrRotunda &&
+        {!embed &&
+          !showVrRotunda &&
           !showResultsView &&
           !showCadView &&
           !showAnalysisView &&
@@ -267,7 +273,7 @@ export const VisualizerFloatingToolbar: React.FC<VisualizerFloatingToolbarProps>
             </div>
           )}
 
-        {!showVrRotunda && !showResultsView && !showCadView && !showAnalysisView && (
+        {!embed && !showVrRotunda && !showResultsView && !showCadView && !showAnalysisView && (
           <button
             type="button"
             onClick={() => setShowPalette((v) => !v)}
@@ -322,7 +328,7 @@ export const VisualizerFloatingToolbar: React.FC<VisualizerFloatingToolbarProps>
           </button>
         )}
 
-        {hasVrRotunda && (
+        {!embed && hasVrRotunda && (
           <button
             type="button"
             data-testid="ansatz-vr-rotunda-toggle"

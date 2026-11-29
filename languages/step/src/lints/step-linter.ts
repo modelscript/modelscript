@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { StepErrorCode } from "../errors.js";
-import { parseStepReferences, scanStepEntities } from "../schema.js";
+import { parseStepReferences, scanStepEd3Sections, scanStepEntities } from "../schema.js";
 
 export interface StepDiagnostic {
   code: string; // e.g. "T1001", "T1005"
@@ -126,11 +126,57 @@ export function lintStepContent(content: string): StepDiagnostic[] {
     }
   }
 
+  // 2b. Check ISO 10303-21 Ed. 3 sections (ANCHOR;, REFERENCE;, SIGNATURE;) and "..." binary hex literals
+  const ed3Sections = scanStepEd3Sections(content);
+  const checkEd3SectionClosure = (kw: string, allowNoSemicolon = false) => {
+    const re = allowNoSemicolon
+      ? new RegExp(`(?:^|[\\s;])${kw}(?:\\s*;|\\s+)`, "i")
+      : new RegExp(`(?:^|[\\s;])${kw}\\s*;`, "i");
+    const m = re.exec(content);
+    if (!m) return { present: false, closed: false };
+    const kwPos = content.toUpperCase().indexOf(kw.toUpperCase(), m.index);
+    const bodyStart = m.index + m[0].length;
+    const endIdx = upperContent.indexOf("ENDSEC;", bodyStart);
+    if (endIdx === -1) {
+      const pos = offsetToLineCol(kwPos, lineStarts);
+      diagnostics.push({
+        code: `T${StepErrorCode.STEP_SYNTAX_ERROR.code}`,
+        numericCode: StepErrorCode.STEP_SYNTAX_ERROR.code,
+        rule: StepErrorCode.STEP_SYNTAX_ERROR.rule,
+        severity: StepErrorCode.STEP_SYNTAX_ERROR.severity,
+        message: StepErrorCode.STEP_SYNTAX_ERROR.message(`Unclosed '${kw};' section missing 'ENDSEC;'`),
+        line: pos.line,
+        column: pos.column,
+      });
+      return { present: true, closed: false };
+    }
+    return { present: true, closed: true };
+  };
+
+  const anchorSecState = checkEd3SectionClosure("ANCHOR");
+  const refSecState = checkEd3SectionClosure("REFERENCE");
+  checkEd3SectionClosure("SIGNATURE", true);
+
+  for (const bin of ed3Sections.binaryLiterals) {
+    if (!bin.isValidHex) {
+      const pos = offsetToLineCol(bin.startOffset, lineStarts);
+      diagnostics.push({
+        code: `T${StepErrorCode.STEP_SYNTAX_ERROR.code}`,
+        numericCode: StepErrorCode.STEP_SYNTAX_ERROR.code,
+        rule: StepErrorCode.STEP_SYNTAX_ERROR.rule,
+        severity: StepErrorCode.STEP_SYNTAX_ERROR.severity,
+        message: StepErrorCode.STEP_SYNTAX_ERROR.message(`Invalid STEP binary hex literal ${bin.raw}`),
+        line: pos.line,
+        column: pos.column,
+      });
+    }
+  }
+
   // 3. Check DATA section & Entity References
   const dataIdx = upperContent.indexOf("DATA;");
   const dataEndIdx = dataIdx !== -1 ? upperContent.indexOf("ENDSEC;", dataIdx + 5) : -1;
   const hasData = dataIdx !== -1 && dataEndIdx !== -1;
-  if (!hasData) {
+  if (!hasData && !anchorSecState.present && !refSecState.present) {
     diagnostics.push({
       code: `T${StepErrorCode.MISSING_DATA_SECTION.code}`,
       numericCode: StepErrorCode.MISSING_DATA_SECTION.code,
@@ -143,12 +189,52 @@ export function lintStepContent(content: string): StepDiagnostic[] {
     return diagnostics;
   }
 
+  const definedEntities = new Set<string>();
+  for (const extRef of ed3Sections.references) {
+    if (!extRef.id.startsWith("#")) continue;
+    const eid = extRef.id.slice(1);
+    if (definedEntities.has(extRef.id)) {
+      const pos = offsetToLineCol(extRef.startOffset, lineStarts);
+      diagnostics.push({
+        code: `T${StepErrorCode.DUPLICATE_ENTITY_ID.code}`,
+        numericCode: StepErrorCode.DUPLICATE_ENTITY_ID.code,
+        rule: StepErrorCode.DUPLICATE_ENTITY_ID.rule,
+        severity: StepErrorCode.DUPLICATE_ENTITY_ID.severity,
+        message: StepErrorCode.DUPLICATE_ENTITY_ID.message(eid),
+        line: pos.line,
+        column: pos.column,
+      });
+    } else {
+      definedEntities.add(extRef.id);
+    }
+  }
+
+  if (!hasData) {
+    for (const anchor of ed3Sections.anchors) {
+      for (const refId of anchor.entityRefs) {
+        if (!definedEntities.has(refId)) {
+          const eid = refId.startsWith("#") ? refId.slice(1) : refId;
+          const pos = offsetToLineCol(anchor.startOffset, lineStarts);
+          diagnostics.push({
+            code: `T${StepErrorCode.UNRESOLVED_ENTITY_REFERENCE.code}`,
+            numericCode: StepErrorCode.UNRESOLVED_ENTITY_REFERENCE.code,
+            rule: StepErrorCode.UNRESOLVED_ENTITY_REFERENCE.rule,
+            severity: StepErrorCode.UNRESOLVED_ENTITY_REFERENCE.severity,
+            message: StepErrorCode.UNRESOLVED_ENTITY_REFERENCE.message(eid),
+            line: pos.line,
+            column: pos.column,
+          });
+        }
+      }
+    }
+    return diagnostics;
+  }
+
   const dataBaseOffset = dataIdx + 5;
   const dataBody = content.slice(dataBaseOffset, dataEndIdx);
   const entities = scanStepEntities(dataBody);
   const { references } = parseStepReferences(dataBody);
 
-  const definedEntities = new Set<string>();
   for (const ent of entities) {
     const eid = ent.id.startsWith("#") ? ent.id.slice(1) : ent.id;
     if (definedEntities.has(ent.id)) {
@@ -179,7 +265,7 @@ export function lintStepContent(content: string): StepDiagnostic[] {
     });
   }
 
-  // Verify all entity references resolve (ignoring # inside strings and /* ... */ comments)
+  // Verify all entity references in DATA and ANCHOR sections resolve
   for (const ref of references) {
     if (!definedEntities.has(ref.id)) {
       const eid = ref.id.startsWith("#") ? ref.id.slice(1) : ref.id;
@@ -193,6 +279,23 @@ export function lintStepContent(content: string): StepDiagnostic[] {
         line: pos.line,
         column: pos.column,
       });
+    }
+  }
+  for (const anchor of ed3Sections.anchors) {
+    for (const refId of anchor.entityRefs) {
+      if (!definedEntities.has(refId)) {
+        const eid = refId.startsWith("#") ? refId.slice(1) : refId;
+        const pos = offsetToLineCol(anchor.startOffset, lineStarts);
+        diagnostics.push({
+          code: `T${StepErrorCode.UNRESOLVED_ENTITY_REFERENCE.code}`,
+          numericCode: StepErrorCode.UNRESOLVED_ENTITY_REFERENCE.code,
+          rule: StepErrorCode.UNRESOLVED_ENTITY_REFERENCE.rule,
+          severity: StepErrorCode.UNRESOLVED_ENTITY_REFERENCE.severity,
+          message: StepErrorCode.UNRESOLVED_ENTITY_REFERENCE.message(eid),
+          line: pos.line,
+          column: pos.column,
+        });
+      }
     }
   }
 
@@ -210,10 +313,11 @@ export function lintStepContent(content: string): StepDiagnostic[] {
   const extractEntityRefsFromArgs = (argsText: string): string[] => {
     const refs: string[] = [];
     let inString = false;
+    let inBinary = false;
     let i = 0;
     while (i < argsText.length) {
       const ch = argsText.charCodeAt(i);
-      if (!inString && ch === 47 && argsText.charCodeAt(i + 1) === 42) {
+      if (!inString && !inBinary && ch === 47 && argsText.charCodeAt(i + 1) === 42) {
         i += 2;
         while (i < argsText.length && !(argsText.charCodeAt(i) === 42 && argsText.charCodeAt(i + 1) === 47)) {
           i++;
@@ -221,7 +325,7 @@ export function lintStepContent(content: string): StepDiagnostic[] {
         i += 2;
         continue;
       }
-      if (ch === 39) {
+      if (!inBinary && ch === 39) {
         if (inString && argsText.charCodeAt(i + 1) === 39) {
           i += 2;
           continue;
@@ -230,7 +334,12 @@ export function lintStepContent(content: string): StepDiagnostic[] {
         i++;
         continue;
       }
-      if (!inString && ch === 35) {
+      if (!inString && ch === 34) {
+        inBinary = !inBinary;
+        i++;
+        continue;
+      }
+      if (!inString && !inBinary && ch === 35) {
         let end = i + 1;
         while (end < argsText.length && argsText.charCodeAt(end) >= 48 && argsText.charCodeAt(end) <= 57) {
           end++;

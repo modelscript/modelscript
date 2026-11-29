@@ -4,7 +4,7 @@ import * as vscode from "vscode";
 import type { HubDomainId } from "./component-hub-catalog.js";
 import { getRegistryUrl, isAirgapped } from "./utils/config.js";
 
-const VALID_PACKAGE_NAME_RE = /^(?:@[a-zA-Z0-9._-]+\/)?[a-zA-Z0-9._-]+$/;
+const VALID_PACKAGE_NAME_RE = /^(?:@[a-zA-Z0-9._-]+(?:@[a-zA-Z0-9.-]+(?::\d{1,5})?)?\/)?[a-zA-Z0-9._-]+$/;
 const VALID_VERSION_RE = /^[a-zA-Z0-9.+_-]+$/;
 
 export function isValidPackageName(name: string): boolean {

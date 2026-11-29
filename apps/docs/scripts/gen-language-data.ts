@@ -21,6 +21,7 @@ for (const entry of lintRulesData) {
   rulesBySlug[entry.slug] = entry.rules.length;
 }
 
+import { ANSATZ_LANGUAGE_MAP, getDefaultLanguageView } from "@modelscript/editor/workbench/constants";
 import { LANGUAGES } from "../docs/.vitepress/theme/data/languages.js";
 
 const declaredLanguages = LANGUAGES;
@@ -43,6 +44,13 @@ export interface GeneratedLanguageData {
     dae: boolean;
     simulate: boolean;
     projections: string[];
+  };
+  workbenchViews: {
+    diagram: boolean;
+    simulation: boolean;
+    threeD: boolean;
+    inspector: boolean;
+    defaultView: "diagram" | "code" | "simulation" | "3d" | "inspector";
   };
   ruleCount: number;
 }
@@ -262,6 +270,24 @@ export function generateLanguagesManifest(): GeneratedLanguageData[] {
       actions.includes("check") ||
       ["csv", "ccsds", "simulink"].includes(lang.slug);
 
+    const editorInfo = ANSATZ_LANGUAGE_MAP.get(lang.slug);
+    const supportsDiagram = editorInfo ? Boolean(editorInfo.supportsDiagram) : false;
+    const supportsSimulation = editorInfo ? Boolean(editorInfo.supportsSimulation) : false;
+    const supports3d = editorInfo ? Boolean(editorInfo.supports3d) : false;
+    const uiDir = path.join(dir, "src/ui");
+    const supportsInspector = fs.existsSync(uiDir) && fs.readdirSync(uiDir).some((f) => /Panel\.tsx$/i.test(f));
+    const rawDefault = editorInfo ? getDefaultLanguageView(editorInfo).view : "code";
+    const defaultView: "diagram" | "code" | "simulation" | "3d" | "inspector" =
+      rawDefault === "diagram" && supportsDiagram
+        ? "diagram"
+        : rawDefault === "3d" && supports3d
+          ? "3d"
+          : rawDefault === "simulation" && supportsSimulation
+            ? "simulation"
+            : rawDefault === "inspector" && supportsInspector
+              ? "inspector"
+              : "code";
+
     return {
       slug: lang.slug,
       name: lang.name,
@@ -280,6 +306,13 @@ export function generateLanguagesManifest(): GeneratedLanguageData[] {
         dae: hasDaeLowering,
         simulate: hasSimulate,
         projections: Array.from(new Set(projections)),
+      },
+      workbenchViews: {
+        diagram: supportsDiagram,
+        simulation: supportsSimulation,
+        threeD: supports3d,
+        inspector: supportsInspector,
+        defaultView,
       },
       ruleCount,
     };

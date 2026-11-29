@@ -95,7 +95,7 @@ export function escapeHtml(unsafe: string): string {
 /**
  * Patches VS Code Web's `out/vs/workbench/contrib/webview/browser/pre/index.html`
  * so same-origin webview hosting (`location.origin === parentOrigin`, e.g. on
- * `ansatz.social`, `modelscript.org`, `ide.modelscript.org`, or self-hosted domains)
+ * `ansatz.social`, `modelscript.org`, `studio.modelscript.org`, or self-hosted domains)
  * passes `HostMessaging.signalReady()` origin validation, and allows Cloudflare's
  * injected analytics beacon script in the outer webview frame CSP.
  */
@@ -143,6 +143,14 @@ export function renderWorkbenchHtml(
   const webEndpoint = `${protocol}://${host}/vscode-static`;
 
   const isAirgap = process.env["MODELSCRIPT_AIRGAPPED"] === "true";
+  const hostLower = host.toLowerCase();
+  const [hostNameOnly = "", hostPort = ""] = hostLower.split(":");
+  const isModelScriptSiteHost =
+    hostNameOnly === "modelscript.org" ||
+    hostNameOnly === "www.modelscript.org" ||
+    hostNameOnly.endsWith(".modelscript.org") ||
+    hostNameOnly === "docs.localhost" ||
+    ((hostNameOnly === "localhost" || hostNameOnly === "127.0.0.1") && (hostPort === "5173" || hostPort === "4173"));
   const trustedOriginsEnv = (process.env["MODELSCRIPT_TRUSTED_ORIGINS"] || "")
     .split(",")
     .map((s) => s.trim())
@@ -196,6 +204,7 @@ export function renderWorkbenchHtml(
       "security.workspace.trust.startupPrompt": "never",
       "security.workspace.trust.banner": "never",
       "modelscript.network.airgapped": isAirgap,
+      ...(isModelScriptSiteHost ? { "modelscript.statusBar.showSocialFeed": false } : {}),
       ...(trustedOriginsEnv.length > 0 ? { "modelscript.security.trustedOrigins": trustedOriginsEnv } : {}),
       "files.associations": {
         "*.cfg": "cfd",

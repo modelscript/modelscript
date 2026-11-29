@@ -95,29 +95,7 @@ body {
   -webkit-backdrop-filter: saturate(160%) blur(14px);
 }
 
-/* ───────────────────────── Top-Left Navbar 'Beta' Badge ───────────────────────── */
-.VPNavBarTitle .logo {
-  border-radius: 6px;
-}
-
-.ms-nav-beta-badge {
-  display: inline-flex;
-  align-items: center;
-  margin-left: 7px;
-  font-size: var(--text-2xs);
-  font-weight: var(--ms-fw-bold);
-  letter-spacing: var(--ms-tracking-wide);
-  text-transform: uppercase;
-  padding: 1px 5px;
-  border-radius: 4px;
-  background: var(--ms-brand-soft);
-  border: 1px solid color-mix(in srgb, var(--ms-brand) 30%, transparent);
-  color: var(--vp-c-brand-1, var(--ms-brand));
-  line-height: var(--leading-2xs);
-  flex-shrink: 0;
-}
-
-/* ───────────────────────── Highlighted 'ModelScript Editor' Pill CTA in Top Navbar ───────────────────────── */
+/* ───────────────────────── Highlighted 'Open Editor' Pill CTA in Top Navbar ───────────────────────── */
 .VPNavBarMenu .editor-nav-wrapper {
   display: flex !important;
   align-items: center !important;
@@ -139,15 +117,14 @@ body {
   font-weight: var(--ms-fw-semibold) !important;
   text-decoration: none !important;
 
-  /* Light mode default: high-contrast dark text and clean luminous backdrop */
-  color: #0f172a !important;
-  background:
-    radial-gradient(circle at 20% 20%, rgba(99, 102, 241, 0.12), transparent 70%),
-    radial-gradient(circle at 80% 80%, rgba(6, 182, 212, 0.12), transparent 70%), #ffffff !important;
-  border: 1px solid color-mix(in srgb, var(--ms-brand, #0e7490) 35%, #818cf8 45%) !important;
+  /* High-contrast primary CTA matching hero primary button */
+  color: #ffffff !important;
+  background: linear-gradient(135deg, var(--ms-brand, #0e7490) 0%, #0284c7 52%, #4f46e5 100%) !important;
+  border: 1px solid rgba(255, 255, 255, 0.18) !important;
   box-shadow:
-    0 1px 3px rgba(15, 23, 42, 0.06),
-    0 4px 12px -2px rgba(99, 102, 241, 0.14) !important;
+    inset 0 1px 0 rgba(255, 255, 255, 0.25),
+    0 2px 8px -2px rgba(14, 116, 144, 0.45),
+    0 1px 3px rgba(2, 6, 23, 0.18) !important;
   transition:
     transform 0.2s cubic-bezier(0.2, 0.8, 0.2, 1),
     border-color 0.2s ease,
@@ -159,55 +136,13 @@ body {
 /* Dark mode overrides for the pill CTA */
 .dark .VPNavBarMenu .VPNavBarMenuLink[href*="ansatz.social"],
 .dark .VPNavBarMenu .editor-nav-pill {
-  color: #f8fafc !important;
-  background:
-    radial-gradient(circle at 20% 20%, rgba(129, 140, 248, 0.3), transparent 70%),
-    radial-gradient(circle at 80% 80%, rgba(34, 211, 238, 0.22), transparent 70%),
-    var(--vp-c-bg-elv, rgba(15, 23, 42, 0.8)) !important;
-  border: 1px solid color-mix(in srgb, var(--vp-c-brand-1, #22d3ee) 45%, #818cf8 55%) !important;
+  color: #ffffff !important;
+  background: linear-gradient(135deg, var(--ms-brand, #0e7490) 0%, #0284c7 52%, #4f46e5 100%) !important;
+  border: 1px solid rgba(255, 255, 255, 0.22) !important;
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.18),
-    0 4px 16px -4px rgba(129, 140, 248, 0.45),
-    0 0 12px -2px rgba(34, 211, 238, 0.3) !important;
-}
-
-/* Pulsing live activity indicator pip */
-.VPNavBarMenu .VPNavBarMenuLink[href*="ansatz.social"]::before,
-.VPNavBarMenu .editor-nav-pill .editor-pip {
-  content: "";
-  display: inline-block;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background-color: #059669;
-  box-shadow: 0 0 8px rgba(5, 150, 105, 0.75);
-  animation: editor-pip-pulse 2.2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
-  flex-shrink: 0;
-}
-
-/* Avoid duplicate pip on component which has explicit .editor-pip child */
-.VPNavBarMenu .editor-nav-pill::before {
-  display: none !important;
-}
-
-.dark .VPNavBarMenu .VPNavBarMenuLink[href*="ansatz.social"]::before,
-.dark .VPNavBarMenu .editor-nav-pill .editor-pip {
-  background-color: #34d399;
-  box-shadow: 0 0 8px #34d399;
-}
-
-@keyframes editor-pip-pulse {
-  0%,
-  100% {
-    opacity: 1;
-    transform: scale(1);
-    box-shadow: 0 0 8px #34d399;
-  }
-  50% {
-    opacity: 0.55;
-    transform: scale(0.85);
-    box-shadow: 0 0 3px #34d399;
-  }
+    inset 0 1px 0 rgba(255, 255, 255, 0.25),
+    0 4px 16px -4px rgba(99, 102, 241, 0.55),
+    0 0 12px -2px rgba(34, 211, 238, 0.35) !important;
 }
 
 .VPNavBarMenu .VPNavBarMenuLink[href*="ansatz.social"]:hover,
@@ -215,11 +150,12 @@ body {
 .VPNavBarMenu .editor-nav-pill.has-hover,
 .VPNavBarMenu .editor-nav-pill.has-focus {
   transform: translateY(-1px);
-  color: #020617 !important;
-  border-color: color-mix(in srgb, var(--ms-brand, #0e7490) 55%, #6366f1 65%) !important;
+  color: #ffffff !important;
+  border-color: rgba(255, 255, 255, 0.3) !important;
   box-shadow:
-    0 2px 6px rgba(15, 23, 42, 0.08),
-    0 6px 18px -2px rgba(99, 102, 241, 0.25) !important;
+    inset 0 1px 0 rgba(255, 255, 255, 0.35),
+    0 6px 18px -4px rgba(14, 116, 144, 0.55),
+    0 4px 12px -2px rgba(79, 70, 229, 0.4) !important;
 }
 
 .dark .VPNavBarMenu .VPNavBarMenuLink[href*="ansatz.social"]:hover,
@@ -227,18 +163,18 @@ body {
 .dark .VPNavBarMenu .editor-nav-pill.has-hover,
 .dark .VPNavBarMenu .editor-nav-pill.has-focus {
   color: #ffffff !important;
-  border-color: var(--vp-c-brand-1, #22d3ee) !important;
+  border-color: rgba(255, 255, 255, 0.35) !important;
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.3),
+    inset 0 1px 0 rgba(255, 255, 255, 0.35),
     0 8px 24px -4px rgba(129, 140, 248, 0.65),
-    0 0 18px rgba(34, 211, 238, 0.55) !important;
+    0 0 18px rgba(34, 211, 238, 0.5) !important;
 }
 
 .VPNavBarMenu .VPNavBarMenuLink[href*="ansatz.social"] .vpi-external-link,
 .VPNavBarMenu .VPNavBarMenuLink[href*="ansatz.social"] svg,
 .VPNavBarMenu .editor-nav-pill .editor-external {
-  opacity: 0.85;
-  color: #475569 !important;
+  opacity: 0.88;
+  color: #ffffff !important;
   transition:
     opacity 0.2s ease,
     color 0.2s ease,
@@ -248,8 +184,8 @@ body {
 .dark .VPNavBarMenu .VPNavBarMenuLink[href*="ansatz.social"] .vpi-external-link,
 .dark .VPNavBarMenu .VPNavBarMenuLink[href*="ansatz.social"] svg,
 .dark .VPNavBarMenu .editor-nav-pill .editor-external {
-  color: inherit !important;
-  opacity: 0.75;
+  color: #ffffff !important;
+  opacity: 0.88;
 }
 
 .VPNavBarMenu .VPNavBarMenuLink[href*="ansatz.social"]:hover .vpi-external-link,
@@ -258,7 +194,7 @@ body {
 .VPNavBarMenu .editor-nav-pill.has-hover .editor-external,
 .VPNavBarMenu .editor-nav-pill.has-focus .editor-external {
   opacity: 1;
-  color: #0f172a !important;
+  color: #ffffff !important;
   transform: translate(1px, -1px);
 }
 
@@ -280,12 +216,6 @@ body {
 .VPNavBarSearch {
   min-width: 0;
   flex-shrink: 1;
-}
-
-@media (max-width: 380px) {
-  .ms-nav-beta-badge {
-    display: none !important;
-  }
 }
 
 @media (min-width: 768px) {
@@ -472,12 +402,8 @@ body {
 }
 
 /* Stage 3 compacting (768px - 860px, or 960px - 1020px with sidebar):
-   collapse search button to compact icon button and hide Beta badge on narrow tablets */
+   collapse search button to compact icon button on narrow tablets */
 @media (min-width: 768px) and (max-width: 860px) {
-  .ms-nav-beta-badge {
-    display: none !important;
-  }
-
   .VPNavBarSearch {
     padding-left: 8px !important;
   }
@@ -1029,4 +955,116 @@ a:hover .sx-glow {
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
   }
+}
+
+/* Primer React v38 + legacy (--color-*) theme bridge for embedded @modelscript/editor workbenches.
+   Higher specificity ensures dark/light theme overrides win even after docs-editor-mount.css loads. */
+html .ms-unified-mount,
+html .ms-unified-mount [data-color-mode],
+html .ms-unified-mount [data-color-mode][data-light-theme][data-dark-theme] {
+  /* Legacy Primer (--color-*) variables used by Properties, VisualizerPropertiesDrawer & SimulationResults */
+  --color-canvas-default: var(--vp-c-bg);
+  --color-canvas-subtle: var(--vp-c-bg-soft);
+  --color-canvas-inset: var(--vp-c-bg-alt);
+  --color-canvas-overlay: var(--vp-c-bg-elv, var(--vp-c-bg));
+  --color-fg-default: var(--vp-c-text-1);
+  --color-fg-muted: var(--vp-c-text-2);
+  --color-fg-subtle: var(--vp-c-text-3);
+  --color-border-default: var(--vp-c-border, var(--vp-c-divider));
+  --color-border-muted: var(--vp-c-divider);
+  --color-border-subtle: var(--vp-c-divider);
+  --color-accent-fg: var(--vp-c-brand-1);
+  --color-accent-emphasis: var(--ms-brand);
+  --color-accent-subtle: var(--ms-brand-soft);
+  --color-neutral-muted: var(--ms-surface-hover, rgba(125, 125, 125, 0.14));
+  --color-neutral-subtle: var(--ms-surface-hover, rgba(125, 125, 125, 0.1));
+
+  /* Primer v38 functional surface & foreground tokens */
+  --bgColor-default: var(--vp-c-bg);
+  --bgColor-muted: var(--vp-c-bg-soft);
+  --bgColor-inset: var(--vp-c-bg-alt);
+  --bgColor-emphasis: var(--vp-c-text-1);
+  --bgColor-accent-emphasis: var(--ms-brand);
+  --bgColor-accent-muted: var(--ms-brand-soft);
+  --bgColor-neutral-muted: var(--ms-surface-hover, rgba(125, 125, 125, 0.14));
+  --bgColor-danger-muted: color-mix(in srgb, var(--ms-danger, #ef4444) 12%, transparent);
+  --bgColor-danger-emphasis: var(--ms-danger, #ef4444);
+  --bgColor-success-muted: color-mix(in srgb, var(--ms-success, #10b981) 12%, transparent);
+  --bgColor-success-emphasis: var(--ms-success, #10b981);
+  --bgColor-attention-muted: color-mix(in srgb, var(--ms-warning, #f59e0b) 12%, transparent);
+  --bgColor-attention-emphasis: var(--ms-warning, #f59e0b);
+
+  --overlay-bgColor: var(--vp-c-bg-elv, var(--vp-c-bg));
+  --overlay-borderColor: var(--vp-c-border, var(--vp-c-divider));
+
+  --fgColor-default: var(--vp-c-text-1);
+  --fgColor-muted: var(--vp-c-text-2);
+  --fgColor-subtle: var(--vp-c-text-3);
+  --fgColor-accent: var(--vp-c-brand-1);
+  --fgColor-link: var(--vp-c-brand-1);
+  --fgColor-onEmphasis: #ffffff;
+  --fgColor-danger: var(--ms-danger, #ef4444);
+  --fgColor-success: var(--ms-success, #10b981);
+  --fgColor-attention: var(--ms-warning, #f59e0b);
+
+  --borderColor-default: var(--vp-c-border, var(--vp-c-divider));
+  --borderColor-muted: var(--vp-c-divider);
+  --borderColor-accent-emphasis: var(--ms-brand);
+  --borderColor-accent-muted: color-mix(in srgb, var(--ms-brand) 30%, transparent);
+  --focus-outlineColor: var(--ms-brand);
+
+  --button-primary-bgColor-rest: var(--ms-brand);
+  --button-primary-bgColor-hover: var(--ms-brand-hover);
+  --button-primary-bgColor-active: var(--ms-brand-active);
+  --button-primary-fgColor-rest: #ffffff;
+
+  --button-default-bgColor-rest: var(--vp-c-bg-soft);
+  --button-default-bgColor-hover: var(--ms-surface-hover, rgba(125, 125, 125, 0.14));
+  --button-default-borderColor-rest: var(--vp-c-border, var(--vp-c-divider));
+  --button-default-fgColor-rest: var(--vp-c-text-1);
+
+  --button-danger-bgColor-rest: var(--vp-c-bg-soft);
+  --button-danger-bgColor-hover: var(--ms-danger, #ef4444);
+  --button-danger-bgColor-active: color-mix(in srgb, var(--ms-danger, #ef4444) 85%, black);
+  --button-danger-borderColor-rest: color-mix(in srgb, var(--ms-danger, #ef4444) 40%, var(--vp-c-divider));
+  --button-danger-borderColor-hover: var(--ms-danger, #ef4444);
+  --button-danger-fgColor-rest: var(--ms-danger, #ef4444);
+  --button-danger-fgColor-hover: #ffffff;
+  --button-danger-iconColor-rest: var(--ms-danger, #ef4444);
+  --button-danger-iconColor-hover: #ffffff;
+
+  --button-invisible-bgColor-rest: transparent;
+  --button-invisible-bgColor-hover: var(--ms-surface-hover, rgba(125, 125, 125, 0.14));
+  --button-invisible-fgColor-rest: var(--vp-c-text-1);
+  --button-invisible-fgColor-hover: var(--vp-c-text-1);
+  --button-invisible-iconColor-rest: var(--vp-c-text-2);
+  --button-invisible-iconColor-hover: var(--vp-c-text-1);
+
+  /* Primer v38 SegmentedControl track, knob, and control tokens */
+  --controlTrack-bgColor-rest: var(--vp-c-bg-soft);
+  --controlTrack-bgColor-hover: var(--ms-surface-hover, rgba(125, 125, 125, 0.14));
+  --controlTrack-borderColor-rest: var(--vp-c-divider);
+  --controlKnob-bgColor-rest: var(--vp-c-bg-elv, var(--vp-c-bg));
+  --controlKnob-borderColor-rest: var(--vp-c-border, var(--vp-c-divider));
+
+  --control-bgColor-rest: var(--vp-c-bg-soft);
+  --control-bgColor-hover: var(--ms-surface-hover, rgba(125, 125, 125, 0.14));
+  --control-bgColor-active: color-mix(in srgb, var(--vp-c-text-1) 12%, transparent);
+  --control-bgColor-disabled: var(--vp-c-bg-soft);
+  --control-borderColor-rest: var(--vp-c-border, var(--vp-c-divider));
+  --control-borderColor-emphasis: var(--ms-border-strong, var(--vp-c-border));
+  --control-fgColor-rest: var(--vp-c-text-1);
+  --control-fgColor-placeholder: var(--vp-c-text-3);
+  --control-checked-bgColor-rest: var(--ms-brand);
+  --control-checked-bgColor-hover: var(--ms-brand-hover);
+  --control-checked-borderColor-rest: var(--ms-brand);
+  --control-checked-fgColor-rest: #ffffff;
+  --control-transparent-bgColor-rest: transparent;
+  --control-transparent-bgColor-hover: var(--ms-surface-hover, rgba(125, 125, 125, 0.14));
+  --control-transparent-bgColor-selected: color-mix(in srgb, var(--vp-c-text-1) 10%, transparent);
+  --treeViewItem-leadingVisual-iconColor-rest: var(--vp-c-text-2);
+  --overlay-backdrop-bgColor: rgba(0, 0, 0, 0.45);
+  --button-default-bgColor-active: color-mix(in srgb, var(--vp-c-text-1) 12%, var(--vp-c-bg-soft));
+  --button-default-borderColor-hover: var(--ms-border-strong, var(--vp-c-border));
+  --underlineNav-borderColor-active: var(--ms-brand);
 }

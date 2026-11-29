@@ -22,7 +22,6 @@ import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { createArtifactView, getArtifactView, getPost } from "../api";
 import { useAuth } from "../AuthContext";
 import { parseTrainingStudioUrlParams } from "../components/artifacts/training-recipe-composer-helpers";
-import { TrainingRecipeComposerForm } from "../components/artifacts/TrainingRecipeComposerForm";
 import { analyzeSnippetDiagnostics } from "../components/compose/snippet-diagnostics";
 import { ComposeContext, type ComposeInitialState } from "../components/ComposeContext";
 import { ErrorBoundary } from "../components/ErrorBoundary";
@@ -35,6 +34,7 @@ import {
   inferDialectFromFilename,
   isMultiFileArtifact,
 } from "../util/editor-routing";
+import { isModelScriptOrgHost } from "../util/host-mode";
 import { safeJsonParse } from "../util/json";
 import { usePageTitle } from "../util/title";
 import {
@@ -51,6 +51,12 @@ import {
   type HeroExample,
 } from "./modelscript-editor";
 import { EXAMPLE_INDEX, EXAMPLE_INDEX_BY_ID, loadExampleById } from "./modelscript-editor/generated/example-loader";
+
+const TrainingRecipeComposerForm = React.lazy(() =>
+  import("../components/artifacts/TrainingRecipeComposerForm").then((m) => ({
+    default: m.TrainingRecipeComposerForm,
+  })),
+);
 
 function sanitizeModelFileName(title: string): string {
   const leaf = title.includes(".") ? title.slice(title.lastIndexOf(".") + 1) : title;
@@ -125,7 +131,16 @@ const TEMPLATE_ALIASES: Record<string, string> = {
 function clearModelScriptEditorUrl(pathname: string): void {
   if (typeof window === "undefined") return;
   if (!window.location.search && !window.location.hash) return;
-  window.history.replaceState(window.history.state, "", pathname);
+  const params = new URLSearchParams(window.location.search);
+  const preserved = new URLSearchParams();
+  for (const key of ["standalone", "single", "lockLang"]) {
+    const val = params.get(key);
+    if (val !== null) preserved.set(key, val);
+  }
+  const qs = preserved.toString();
+  const nextUrl = qs ? `${pathname}?${qs}` : pathname;
+  if (`${window.location.pathname}${window.location.search}${window.location.hash}` === nextUrl) return;
+  window.history.replaceState(window.history.state, "", nextUrl);
 }
 
 export const ModelScriptEditorPage: React.FC = () => {
@@ -338,7 +353,7 @@ export const ModelScriptEditorPage: React.FC = () => {
   } | null>(null);
   const baselineCodeRef = useRef<string>(defaultInitialCode);
 
-  usePageTitle(currentTitle ? `${currentTitle} — Ansatz` : "Ansatz", { includeBrand: false });
+  usePageTitle(currentTitle ? `${currentTitle} — ModelScript Editor` : "ModelScript Editor", { includeBrand: false });
   const [isShareModalOpen, setShareModalOpen] = useState(false);
   const [isTemplatesModalOpen, setIsTemplatesModalOpen] = useState(isInitialLaunchWithoutTarget);
   const [isTemplateChoiceRequired, setIsTemplateChoiceRequired] = useState(isInitialLaunchWithoutTarget);
@@ -725,7 +740,7 @@ export const ModelScriptEditorPage: React.FC = () => {
           if (cancelled) return;
           const art = res?.artifactView || res;
           if (!art) {
-            toast.error("Failed to load model into Ansatz");
+            toast.error("Failed to load model into ModelScript Editor");
             setCurrentCode((prev) => prev || HERO_EXAMPLES[0]!.code);
             setCurrentTitle((prev) => (prev === "Loading Artifact…" ? HERO_EXAMPLES[0]!.title : prev));
             return;
@@ -861,7 +876,7 @@ export const ModelScriptEditorPage: React.FC = () => {
         } catch (err) {
           console.warn("[ModelScriptEditorPage] Failed to load artifact from ?fromArtifact=", effectiveArtifactId, err);
           if (!cancelled) {
-            toast.error("Failed to load model into Ansatz");
+            toast.error("Failed to load model into ModelScript Editor");
             setCurrentCode((prev) => prev || HERO_EXAMPLES[0]!.code);
             setCurrentTitle((prev) => (prev === "Loading Artifact…" ? HERO_EXAMPLES[0]!.title : prev));
           }
@@ -1211,7 +1226,7 @@ export const ModelScriptEditorPage: React.FC = () => {
 
   const getMarkdownBadge = () => {
     const url = getShareUrl();
-    return `[![Open in Ansatz](https://img.shields.io/badge/Ansatz-0284c7?style=flat&logo=codefactor)](${url})`;
+    return `[![Open in ModelScript Editor](https://img.shields.io/badge/ModelScript-0e7490?style=flat&logo=codefactor)](${url})`;
   };
 
   const handleCopy = async (text: string, label: string) => {
@@ -1900,6 +1915,8 @@ export const ModelScriptEditorPage: React.FC = () => {
         ? "Post your fork"
         : "Post";
 
+  const isStandaloneModelScript = useMemo(() => isModelScriptOrgHost(), []);
+
   return (
     <ModelScriptEditorContainer>
       <ModelScriptEditorNavbar
@@ -1942,12 +1959,13 @@ export const ModelScriptEditorPage: React.FC = () => {
         onSimulate={handleRunSimulation}
         onOpenInVsCode={handleOpenInVsCode}
         onBrandClick={handleBrandClick}
-        onSaveToArtifact={handleSaveToArtifact}
-        onCreateRepo={handleOpenCreateRepo}
+        onSaveToArtifact={isStandaloneModelScript ? undefined : handleSaveToArtifact}
+        onCreateRepo={isStandaloneModelScript ? undefined : handleOpenCreateRepo}
         onDownloadModel={handleDownloadModel}
         onCopyEmbed={() => handleCopy(getEmbedCode(), "Embed Code")}
         onOpenShare={() => setShareModalOpen(true)}
         onPublishToFeed={handlePublishToFeed}
+        hideSocialAndAuth={isStandaloneModelScript}
       />
 
       {trainingStudioParams.isTrainingStudio && !trainingBannerDismissed && (
@@ -2034,17 +2052,19 @@ export const ModelScriptEditorPage: React.FC = () => {
           </div>
           {trainingComposerOpen && (
             <div style={{ maxHeight: "48vh", overflowY: "auto" }}>
-              <TrainingRecipeComposerForm
-                forkedFromPackage={trainingStudioParams.forkRecipe ?? trainingStudioParams.recipe}
-                onDraftGenerated={({ markdown, artifactPayload }) => {
-                  setTrainingComposerOpen(false);
-                  openCompose({
-                    initialContent: markdown,
-                    initialTitle: artifactPayload.title,
-                    artifactId: trainingStudioParams.artifactId ?? undefined,
-                  });
-                }}
-              />
+              <React.Suspense fallback={null}>
+                <TrainingRecipeComposerForm
+                  forkedFromPackage={trainingStudioParams.forkRecipe ?? trainingStudioParams.recipe}
+                  onDraftGenerated={({ markdown, artifactPayload }) => {
+                    setTrainingComposerOpen(false);
+                    openCompose({
+                      initialContent: markdown,
+                      initialTitle: artifactPayload.title,
+                      artifactId: trainingStudioParams.artifactId ?? undefined,
+                    });
+                  }}
+                />
+              </React.Suspense>
             </div>
           )}
         </div>
@@ -2055,11 +2075,11 @@ export const ModelScriptEditorPage: React.FC = () => {
           <ModelScriptEditorLoadingScreen
             colorMode={theme === "dark" ? "dark" : "light"}
             loadingProgress={5}
-            loadingMessage="Loading model into Ansatz…"
+            loadingMessage="Loading model into ModelScript Editor…"
           />
         ) : (
           <ErrorBoundary
-            name="Ansatz"
+            name="ModelScript Editor"
             fallback={
               <div
                 style={{
@@ -2090,7 +2110,7 @@ export const ModelScriptEditorPage: React.FC = () => {
                 >
                   <AlertIcon size={28} />
                 </div>
-                <h2 style={{ fontSize: 20, margin: 0, fontWeight: 600 }}>Ansatz Encountered an Issue</h2>
+                <h2 style={{ fontSize: 20, margin: 0, fontWeight: 600 }}>ModelScript Editor Encountered an Issue</h2>
                 <p style={{ color: "var(--color-fg-muted)", fontSize: 14, maxWidth: 480, margin: 0, lineHeight: 1.5 }}>
                   The editor component crashed during rendering. Your draft is preserved in local storage and can be
                   recovered safely.

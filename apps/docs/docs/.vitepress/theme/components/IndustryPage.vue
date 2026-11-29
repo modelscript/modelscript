@@ -3,17 +3,18 @@
 import { useData } from "vitepress";
 import { computed, ref, watch } from "vue";
 import benchmarksData from "../data/benchmarks.generated.json";
+import { isBenchmarksEnabled } from "../data/feature-flags";
 import { INDUSTRIES, INDUSTRY_BY_SLUG, type Industry } from "../data/industries";
 import { LANGUAGE_BY_SLUG, TIER_LABELS, type LanguageSpec } from "../data/languages";
 import languagesGenerated from "../data/languages.generated.json";
 import mcpToolsData from "../data/mcp-tools.generated.json";
-import { useAnsatzOrigin } from "../util/ansatz";
+import { buildEditorHref, useWorkbenchUrls } from "../util/ansatz";
 import MsIcon from "./MsIcon.vue";
-import UnifiedModelScriptBlock from "./UnifiedModelScriptBlock.vue";
+import DocsWorkbenchBlock from "./DocsWorkbenchBlock.vue";
 
 const props = defineProps<{ slug: string }>();
 
-const { ansatzOrigin } = useAnsatzOrigin();
+const { editorUrl } = useWorkbenchUrls();
 const { frontmatter, isDark } = useData();
 
 interface IndustryExampleItem {
@@ -151,8 +152,8 @@ const activeExampleSvg = computed<string>(() => {
 });
 
 function editorHrefFor(ex: IndustryExampleItem | undefined): string {
-  if (!ex?.permalinkToken) return `${ansatzOrigin.value}/editor`;
-  return `${ansatzOrigin.value}/editor#m=${ex.permalinkToken}`;
+  if (!ex?.permalinkToken) return editorUrl.value;
+  return buildEditorHref(editorUrl.value, { hash: `m=${ex.permalinkToken}` });
 }
 
 const heroEditorHref = computed(() => editorHrefFor(industryExamples.value[0]));
@@ -333,7 +334,7 @@ async function copyText(text: string, which: "cli" | "example") {
           </p>
         </header>
 
-        <UnifiedModelScriptBlock
+        <DocsWorkbenchBlock
           :code="activeExample.code"
           :dialect="activeExample.slug"
           :filename="activeExample.filename"
@@ -341,6 +342,9 @@ async function copyText(text: string, which: "cli" | "example") {
           :description="activeExample.description"
           :highlighted-lines="activeExample.highlightedLines"
           :permalink-token="activeExample.permalinkToken"
+          :preview-svg-dark="activeExample.svgDark"
+          :preview-svg-light="activeExample.svgLight"
+          :preview-view-label="activeExample.viewLabel"
           :editor-key="`ind-${industry.slug}-${activeExample.slug}`"
           badge="Interactive Workbench"
           height="560px"
@@ -352,7 +356,7 @@ async function copyText(text: string, which: "cli" | "example") {
             </a>
           </template>
 
-          <template #toolbar>
+          <template #sub-toolbar>
             <div class="wb-topbar">
               <div class="wb-model-tabs" role="tablist" aria-label="Featured domain models">
                 <button
@@ -371,7 +375,7 @@ async function copyText(text: string, which: "cli" | "example") {
               </div>
             </div>
           </template>
-        </UnifiedModelScriptBlock>
+        </DocsWorkbenchBlock>
       </div>
     </section>
 
@@ -515,9 +519,12 @@ async function copyText(text: string, which: "cli" | "example") {
     </section>
 
     <!-- Verified Benchmarks + Reference Workspaces -->
-    <section v-if="benchmarkEntries.length || industry.workspaces?.length" class="ms-section ms-section-alt">
+    <section
+      v-if="(isBenchmarksEnabled && benchmarkEntries.length) || industry.workspaces?.length"
+      class="ms-section ms-section-alt"
+    >
       <div class="ms-container">
-        <header class="ms-section-head left">
+        <header v-if="isBenchmarksEnabled && benchmarkEntries.length" class="ms-section-head left">
           <span class="ms-eyebrow">Empirical verification</span>
           <h2 class="ms-h2">Validated against upstream reference solvers</h2>
           <p v-if="domainBenchStats.auditedFormats > 0" class="ms-lead left-lead">
@@ -528,7 +535,7 @@ async function copyText(text: string, which: "cli" | "example") {
           </p>
         </header>
 
-        <div v-if="benchmarkEntries.length" class="bench-grid">
+        <div v-if="isBenchmarksEnabled && benchmarkEntries.length" class="bench-grid">
           <a
             v-for="b in benchmarkEntries"
             :key="b.id"
@@ -1775,6 +1782,10 @@ async function copyText(text: string, which: "cli" | "example") {
 
 .ws-block {
   margin-top: 40px;
+}
+
+.ws-block:first-child {
+  margin-top: 0;
 }
 
 .ws-header h3 {

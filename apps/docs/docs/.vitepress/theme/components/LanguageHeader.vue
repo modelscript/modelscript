@@ -3,14 +3,14 @@
 import { useData } from "vitepress";
 import { computed } from "vue";
 import LANG_DATA from "../data/languages.generated.json";
-import { useAnsatzOrigin } from "../util/ansatz";
+import { buildEditorHref, useWorkbenchUrls } from "../util/ansatz";
 import MsIcon from "./MsIcon.vue";
 
 const props = defineProps<{
   slug?: string;
 }>();
 
-const { ansatzOrigin } = useAnsatzOrigin();
+const { editorUrl } = useWorkbenchUrls();
 
 const { page } = useData();
 
@@ -110,7 +110,7 @@ const maturity = computed(() => {
           <span>Source</span>
         </a>
         <a
-          :href="`${ansatzOrigin}/editor?lang=${lang.slug}`"
+          :href="buildEditorHref(editorUrl, { params: { lang: lang.slug } })"
           target="_blank"
           rel="noopener noreferrer"
           class="lang-action-btn lang-action-primary"

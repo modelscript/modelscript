@@ -2,7 +2,7 @@
 <script setup lang="ts">
 import { useData } from "vitepress";
 import { computed } from "vue";
-import UnifiedModelScriptBlock from "./UnifiedModelScriptBlock.vue";
+import DocsWorkbenchBlock from "./DocsWorkbenchBlock.vue";
 
 const props = defineProps<{
   slug?: string;
@@ -43,7 +43,7 @@ const example = computed<LanguageExampleItem | undefined>(() => {
 </script>
 
 <template>
-  <UnifiedModelScriptBlock
+  <DocsWorkbenchBlock
     v-if="example"
     :code="example.code"
     :dialect="example.slug"

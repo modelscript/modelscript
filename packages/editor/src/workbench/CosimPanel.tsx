@@ -13,7 +13,7 @@
 import { LinkExternalIcon, PauseIcon, PlayIcon, PulseIcon, ServerIcon, SyncIcon } from "@primer/octicons-react";
 import { ActionList, ActionMenu, Button, Flash, IconButton, Select } from "@primer/react";
 import { useCallback, useState } from "react";
-import { useEditorCapabilities as useCapabilities } from "../host";
+import { useEditorCapabilities as useCapabilities, useEditorFeatureFlag } from "../host";
 import type { MqttConnectionState, MqttParticipantMeta } from "./util/mqtt-client";
 import type { SimulationDataSource } from "./util/use-mqtt-simulation";
 import { useMqttSimulation } from "./util/use-mqtt-simulation";
@@ -88,7 +88,8 @@ export function CosimPanel({
 }: CosimPanelProps) {
   const { hasCapability } = useCapabilities();
   const isCosimMqttEnabled = hasCapability("cosimMqtt");
-  const isTimescaleEnabled = hasCapability("timescaleHistorian");
+  const isHistorianFlagEnabled = useEditorFeatureFlag("timescaledb_historian");
+  const isTimescaleEnabled = isHistorianFlagEnabled && hasCapability("timescaleHistorian");
   const [expanded, setExpanded] = useState<string | null>(null);
   const [selectedSessionId, setSelectedSessionId] = useState<string>("");
   const [replaySpeed, setReplaySpeed] = useState<number>(1);

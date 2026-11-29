@@ -2,10 +2,8 @@
 
 import {
   CodeIcon,
-  CpuIcon,
   DatabaseIcon,
   GitBranchIcon,
-  PackageIcon,
   PersonIcon,
   ShieldCheckIcon,
   TagIcon,
@@ -16,6 +14,7 @@ import DOMPurify from "dompurify";
 import React from "react";
 import { getKindBadgeStyle } from "../internal/kind-badge";
 import type { Translations } from "./util/i18n";
+import { LanguageIcon } from "./util/language-icons";
 import { getClassIcon, globalClassIconCache, type DiagramNode } from "./util/lsp-bridge";
 import { invertSvgColors, normalizeSvgForIcon } from "./util/x6";
 
@@ -37,15 +36,40 @@ interface ComponentIconProps {
   size?: number | undefined;
   darkMode?: boolean | undefined;
   uri?: string | undefined;
+  language?: string | null | undefined;
 }
 
-export function getSemanticKindIcon(kind: string | undefined, size = 16): React.ReactElement {
+export interface SemanticKindIconContext {
+  language?: string | null | undefined;
+  uri?: string | null | undefined;
+  className?: string | null | undefined;
+  darkMode?: boolean | undefined;
+  variant?: "library" | "component" | undefined;
+}
+
+export function getSemanticKindIcon(
+  kind: string | undefined,
+  size = 16,
+  context?: SemanticKindIconContext,
+): React.ReactElement {
   const k = (kind || "")
     .toLowerCase()
     .replace(/^owl2-/, "")
     .replace(/^ontology-/, "");
   switch (k) {
     case "class":
+      if (context?.language || context?.uri || context?.className) {
+        return (
+          <LanguageIcon
+            language={context.language}
+            uri={context.uri}
+            className={context.className}
+            variant={context.variant ?? "component"}
+            size={size}
+            darkMode={context.darkMode ?? true}
+          />
+        );
+      }
       return (
         <span style={{ color: "#ef4444", flexShrink: 0, display: "inline-flex" }}>
           <TagIcon size={size} />
@@ -85,9 +109,14 @@ export function getSemanticKindIcon(kind: string | undefined, size = 16): React.
     case "partdefinition":
     case "partusage":
       return (
-        <span style={{ color: "#06b6d4", flexShrink: 0, display: "inline-flex" }}>
-          <CpuIcon size={size} />
-        </span>
+        <LanguageIcon
+          language={context?.language}
+          uri={context?.uri}
+          className={context?.className}
+          variant={context?.variant ?? "component"}
+          size={size}
+          darkMode={context?.darkMode ?? true}
+        />
       );
     case "connector":
     case "portdefinition":
@@ -115,9 +144,14 @@ export function getSemanticKindIcon(kind: string | undefined, size = 16): React.
       );
     default:
       return (
-        <span style={{ color: "var(--fgColor-muted, #64748b)", flexShrink: 0, display: "inline-flex" }}>
-          <PackageIcon size={size} />
-        </span>
+        <LanguageIcon
+          language={context?.language}
+          uri={context?.uri}
+          className={context?.className}
+          variant={context?.variant ?? "component"}
+          size={size}
+          darkMode={context?.darkMode ?? true}
+        />
       );
   }
 }
@@ -198,7 +232,7 @@ export function getComponentDomain(className = "", classKind = ""): ComponentDom
 }
 
 export const ComponentIcon = React.memo(function ComponentIcon(props: ComponentIconProps) {
-  const { iconSvg: propSvg, className, kind, size = 18, darkMode, uri } = props;
+  const { iconSvg: propSvg, className, kind, size = 18, darkMode, uri, language } = props;
   const cleanClassName = className?.startsWith("__LIB__:") ? className.slice("__LIB__:".length) : className;
 
   const [svg, setSvg] = React.useState<string | null>(
@@ -240,15 +274,26 @@ export const ComponentIcon = React.memo(function ComponentIcon(props: ComponentI
 
   const sizedSvg = React.useMemo(() => {
     if (!effectiveSvg) return null;
-    const displaySvg = invertSvgColors(effectiveSvg, !!darkMode);
+    const displaySvg = invertSvgColors(effectiveSvg, {
+      isDark: !!darkMode,
+      targetBg: "#1e1e22",
+      context: "icon",
+      iconSizePx: size,
+    });
     const rawSizedSvg = normalizeSvgForIcon(displaySvg);
     return DOMPurify.sanitize(rawSizedSvg, {
       USE_PROFILES: { svg: true, svgFilters: true },
     });
-  }, [effectiveSvg, darkMode]);
+  }, [effectiveSvg, darkMode, size]);
 
   if (!sizedSvg) {
-    return getSemanticKindIcon(kind, size - 2);
+    return getSemanticKindIcon(kind, size - 2, {
+      language,
+      uri,
+      className: cleanClassName,
+      darkMode: !!darkMode,
+      variant: "component",
+    });
   }
 
   return (
@@ -276,6 +321,12 @@ const ComponentList = React.memo(function ComponentList(props: ComponentListProp
   const isDark = props.colorMode
     ? props.colorMode === "dark"
     : colorMode === "dark" || colorMode === "night" || resolvedColorMode === "dark" || resolvedColorMode === "night";
+
+  React.useEffect(() => {
+    return () => {
+      onHighlight?.(null);
+    };
+  }, [onHighlight]);
 
   if (!components) {
     return (
@@ -367,6 +418,7 @@ const ComponentList = React.memo(function ComponentList(props: ComponentListProp
                 kind={rawKind}
                 darkMode={isDark}
                 uri={props.uri}
+                language={props.language}
                 size={20}
               />
             </NavList.LeadingVisual>

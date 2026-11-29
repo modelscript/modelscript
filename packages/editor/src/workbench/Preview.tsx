@@ -29,7 +29,7 @@ export const ModelPreview: React.FC<ModelPreviewProps> = ({ model, colorMode = "
   }, [model?.name]);
 
   const displaySvg = svg
-    ? DOMPurify.sanitize(invertSvgColors(svg, isDark), {
+    ? DOMPurify.sanitize(invertSvgColors(svg, { isDark, targetBg: "#1e1e22", context: "canvas" }), {
         USE_PROFILES: { svg: true, svgFilters: true },
       })
     : null;

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { compileDslToWasm, CstUnparser } from "@modelscript/dsl";
+import { compileDslToWasm, CstUnparser, type SyntaxNode } from "@modelscript/dsl";
 import { createWasmParser } from "@modelscript/dsl/bindings";
 import { PolyglotNode, PolyglotTransformer, WasmPolyglotKernelBridge } from "@modelscript/runtime";
 import { GenericModelicaBridge } from "@modelscript/sysml2";
@@ -24,6 +24,7 @@ import {
 } from "vscode-languageserver";
 import type { TextDocument } from "vscode-languageserver-textdocument";
 import { globalLanguageRegistry, type LanguagePlugin } from "../registry/LanguageRegistry.js";
+import { applyStackedFaults } from "../utils/fault-catalog.js";
 import {
   isIdentContCode,
   isIdentStartCode,
@@ -1122,6 +1123,46 @@ export function registerPolyglotEndpoints(
       return { success: false, error: err instanceof Error ? err.message : String(err) };
     }
   });
+
+  // ── 9. CST-Backed Stackable Fault Injection ─────────────────────────────
+  connection.onRequest(
+    "modelscript/injectFaults",
+    async (params: { langSlug: string; originalCode: string; faultIds: string[] }) => {
+      try {
+        const { langSlug, originalCode, faultIds } = params;
+        let rootNode: SyntaxNode | null = null;
+        let parsedTree: { rootNode?: unknown; delete?: () => void } | null = null;
+        try {
+          const plugin = globalLanguageRegistry.getPluginById(langSlug);
+          const parser = plugin?.parser;
+          if (parser && typeof parser.parse === "function") {
+            parsedTree = parser.parse(originalCode) as { rootNode?: unknown; delete?: () => void };
+            if (parsedTree?.rootNode) {
+              rootNode = parsedTree.rootNode as SyntaxNode;
+            }
+          }
+        } catch {
+          // Graceful fallback to anchor-based stacking if parser is not loaded yet
+        }
+
+        const result = applyStackedFaults(langSlug, originalCode, faultIds, rootNode);
+        try {
+          parsedTree?.delete?.();
+        } catch {
+          // ignore cleanup error
+        }
+        return { success: true, ...result };
+      } catch (err: unknown) {
+        return {
+          success: false,
+          code: params.originalCode,
+          applied: [],
+          label: "",
+          error: err instanceof Error ? err.message : String(err),
+        };
+      }
+    },
+  );
 }
 
 export interface ProjectModelRequest {

@@ -16,6 +16,8 @@
  */
 
 import {
+  parseObjMesh,
+  parseStlMesh,
   quaternionFromDirections,
   quaternionFromMatrix3x3,
   quaternionMultiply,
@@ -23,6 +25,7 @@ import {
   rotateVectorByQuaternion,
   type CadDynamicBinding,
   type ComponentDefaultTransform,
+  type LoadedMeshBuffers,
   type Quat,
 } from "@modelscript/cad";
 import { BinOp, EqKind, ExprKind, UnaryOp } from "@modelscript/runtime";
@@ -35,6 +38,11 @@ export interface ProceduralMeshPayload {
   color?: [number, number, number, number] | undefined;
 }
 
+export interface ExtractArenaVisualizersOptions {
+  /** Optional resolver returning STL/OBJ file content for external URIs (e.g. `modelica://...`). */
+  resolveResource?: ((uri: string) => string | Uint8Array | undefined) | undefined;
+}
+
 export interface ExtractedVisualizerComponent {
   name: string;
   shapeType: string;
@@ -42,6 +50,8 @@ export interface ExtractedVisualizerComponent {
   dynamicBindings: CadDynamicBinding[];
   defaults: ComponentDefaultTransform;
   proceduralMesh?: ProceduralMeshPayload | undefined;
+  /** Set when an external CAD URI (`modelica://...`, `.stl`, `.obj`, etc.) could not be resolved into a mesh. */
+  unresolvedExternalUri?: string | undefined;
 }
 
 // ── Procedural Mesh Generators (Canonical MSL Unit Space) ────────────────────
@@ -1319,9 +1329,51 @@ class ArenaVisualizerInspector {
   }
 }
 
+function resolveExternalCadMesh(
+  uri: string,
+  rgba: [number, number, number, number],
+  resolveResource?: (uri: string) => string | Uint8Array | undefined,
+): { proceduralMesh: ProceduralMeshPayload; unresolvedExternalUri?: string | undefined } {
+  const cleanPath = (uri.trim().toLowerCase().split(/[?#]/)[0] ?? "").trim();
+  if (resolveResource) {
+    try {
+      const resource = resolveResource(uri);
+      if (resource !== undefined && (typeof resource === "string" ? resource.length > 0 : resource.byteLength > 0)) {
+        let loaded: LoadedMeshBuffers | undefined;
+        if (cleanPath.endsWith(".stl")) {
+          loaded = parseStlMesh(resource);
+        } else if (cleanPath.endsWith(".obj")) {
+          const objText = typeof resource === "string" ? resource : new TextDecoder().decode(resource);
+          loaded = parseObjMesh(objText);
+        }
+        if (loaded && loaded.vertices.length >= 9) {
+          return {
+            proceduralMesh: {
+              vertices: Array.from(loaded.vertices),
+              normals: Array.from(loaded.normals),
+              indices: Array.from(loaded.indices),
+              color: rgba,
+            },
+          };
+        }
+      }
+    } catch {
+      // Fall through to descriptive translucent placeholder when external resource parsing fails.
+    }
+  }
+  const placeholderColor: [number, number, number, number] = [rgba[0], rgba[1], rgba[2], Math.min(rgba[3], 0.35)];
+  return {
+    proceduralMesh: createUnitBoxMesh(placeholderColor),
+    unresolvedExternalUri: uri,
+  };
+}
+
 // ── Main Visualizer Extractor ────────────────────────────────────────────────
 
-export function extractArenaVisualizers(arena: VisualizerArenaLike | null | undefined): ExtractedVisualizerComponent[] {
+export function extractArenaVisualizers(
+  arena: VisualizerArenaLike | null | undefined,
+  options?: ExtractArenaVisualizersOptions,
+): ExtractedVisualizerComponent[] {
   if (!arena || typeof arena.varCount !== "number") return [];
 
   const inspector = new ArenaVisualizerInspector(arena);
@@ -1450,7 +1502,15 @@ export function extractArenaVisualizers(arena: VisualizerArenaLike | null | unde
       lowerShapeType.endsWith(".stp") ||
       lowerShapeType.endsWith(".dxf");
     const uri = isExternalUri ? shapeType : `procedural://msl/${shapeType.toLowerCase()}`;
-    const proceduralMesh = isExternalUri ? undefined : createMslShapeMesh(shapeType, extra, rgba, wireRatio);
+    let proceduralMesh: ProceduralMeshPayload;
+    let unresolvedExternalUri: string | undefined;
+    if (isExternalUri) {
+      const resolved = resolveExternalCadMesh(shapeType, rgba, options?.resolveResource);
+      proceduralMesh = resolved.proceduralMesh;
+      unresolvedExternalUri = resolved.unresolvedExternalUri;
+    } else {
+      proceduralMesh = createMslShapeMesh(shapeType, extra, rgba, wireRatio);
+    }
 
     const defaults: ComponentDefaultTransform = {
       position: r,
@@ -1470,7 +1530,9 @@ export function extractArenaVisualizers(arena: VisualizerArenaLike | null | unde
       `scale={${scale[0]}, ${scale[1]}, ${scale[2]}}, ` +
       `dynamicPosition="{${p}r[1], ${p}r[2], ${p}r[3]}", ` +
       `dynamicRotation="${rotMatPrefix}", ` +
-      `dynamicScale="{${p}length, ${p}width, ${isSpring ? `${p}width` : `${p}height`}}")`;
+      `dynamicScale="{${p}length, ${p}width, ${isSpring ? `${p}width` : `${p}height`}}"` +
+      (unresolvedExternalUri ? `, placeholder=true, unresolvedExternalUri="${unresolvedExternalUri}"` : "") +
+      `)`;
 
     results.push({
       name: compName,
@@ -1479,6 +1541,7 @@ export function extractArenaVisualizers(arena: VisualizerArenaLike | null | unde
       dynamicBindings,
       defaults,
       proceduralMesh,
+      ...(unresolvedExternalUri ? { unresolvedExternalUri } : {}),
     });
   }
 

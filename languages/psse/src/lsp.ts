@@ -2115,7 +2115,8 @@ export function getPsseCodeActions(
  * Formats a PSS/E `.raw` or `.dyr` document into clean tabular columns with `@!` section headers.
  */
 export function formatPsseDocument(content: string, uri: string = "model.raw"): string {
-  if (uri.toLowerCase().endsWith(".dyr") || isLikelyDyrContent(content)) {
+  const lowerUri = uri.toLowerCase();
+  if (lowerUri.endsWith(".dyr") || isLikelyDyrContent(content)) {
     const dyr = parseDyr(content);
     const out: string[] = ["@! IBUS  'MODEL ' ID   CON(1) ... CON(N) /"];
     for (const rec of dyr.records) {
@@ -2126,6 +2127,17 @@ export function formatPsseDocument(content: string, uri: string = "model.raw"): 
       out.push(`${ibusStr} ${modelStr} ${idStr} ${cons} /`);
     }
     return out.join("\n") + "\n";
+  }
+
+  // Only format PSS/E .raw files with parseRaw/writeRaw; leave .seq/.con/.mon/.sub/.idv untouched.
+  if (
+    lowerUri.endsWith(".seq") ||
+    lowerUri.endsWith(".con") ||
+    lowerUri.endsWith(".mon") ||
+    lowerUri.endsWith(".sub") ||
+    lowerUri.endsWith(".idv")
+  ) {
+    return content;
   }
 
   const psseCase = parseRaw(content);

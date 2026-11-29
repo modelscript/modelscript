@@ -454,7 +454,7 @@ export interface PolyglotProjectionConfig {
   controlNodeRules?: string[] | undefined;
   synthesizePseudoStates?: boolean | undefined;
   defaultLayout?: string | undefined;
-  filter?: ((sym: SymbolEntry) => boolean) | undefined;
+  filter?: ((sym: SymbolEntry, index?: SymbolIndex) => boolean) | undefined;
   [key: string]: unknown;
 }
 
@@ -732,8 +732,6 @@ export function buildPolyglotDiagram(
     BDD: {
       label: "Block Definition Diagram",
       excludeRules: [
-        "PartUsage",
-        "PortUsage",
         "ConnectionUsage",
         "FlowUsage",
         "BindingConnectorAsUsage",
@@ -742,7 +740,17 @@ export function buildPolyglotDiagram(
         "ExhibitStateUsage",
         "TransitionUsage",
       ],
-      filter: (sym: SymbolEntry) => !sym.ruleName?.startsWith("State") && !sym.ruleName?.startsWith("Transition"),
+      filter: (sym: SymbolEntry, idx?: SymbolIndex) => {
+        if (sym.ruleName?.startsWith("State") || sym.ruleName?.startsWith("Transition")) {
+          return false;
+        }
+        if (sym.ruleName === "PartUsage" || sym.ruleName === "PortUsage") {
+          if (sym.parentId === null || sym.parentId === undefined) return true;
+          const parent = idx?.symbols?.get(sym.parentId);
+          return !parent || parent.ruleName === "Package" || parent.ruleName === "LibraryPackage";
+        }
+        return true;
+      },
     },
     IBD: {
       label: "Internal Block Diagram",
@@ -902,7 +910,7 @@ export function buildPolyglotDiagram(
     if (activeProjection) {
       if (activeProjection.includeRules && !activeProjection.includeRules.includes(sym.ruleName)) continue;
       if (activeProjection.excludeRules && activeProjection.excludeRules.includes(sym.ruleName)) continue;
-      if (typeof activeProjection.filter === "function" && !activeProjection.filter(sym)) continue;
+      if (typeof activeProjection.filter === "function" && !activeProjection.filter(sym, index)) continue;
     }
 
     allSymbols.push(sym);

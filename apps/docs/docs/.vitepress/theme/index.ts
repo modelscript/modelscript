@@ -43,10 +43,12 @@ export default {
       "LanguageExample",
       defineAsyncComponent(() => import("./components/LanguageExample.vue")),
     );
-    app.component(
-      "LanguageBenchmarks",
-      defineAsyncComponent(() => import("./components/LanguageBenchmarks.vue")),
-    );
+    if (__FEATURE_FLAG_BENCHMARKS__) {
+      app.component(
+        "LanguageBenchmarks",
+        defineAsyncComponent(() => import("./components/LanguageBenchmarks.vue")),
+      );
+    }
     app.component(
       "HomeWhatsNew",
       defineAsyncComponent(() => import("./components/HomeWhatsNew.vue")),
@@ -55,10 +57,12 @@ export default {
       "HomeStats",
       defineAsyncComponent(() => import("./components/HomeStats.vue")),
     );
-    app.component(
-      "HomeBenchmarks",
-      defineAsyncComponent(() => import("./components/HomeBenchmarks.vue")),
-    );
+    if (__FEATURE_FLAG_BENCHMARKS__) {
+      app.component(
+        "HomeBenchmarks",
+        defineAsyncComponent(() => import("./components/HomeBenchmarks.vue")),
+      );
+    }
     app.component(
       "HomeFormatStrip",
       defineAsyncComponent(() => import("./components/HomeFormatStrip.vue")),

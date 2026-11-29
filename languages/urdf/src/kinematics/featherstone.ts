@@ -411,6 +411,13 @@ export function computeForwardKinematics(
   return poses;
 }
 
+function gravityToBaseAccel(gravity: number | [number, number, number]): SpatialVector {
+  if (Array.isArray(gravity)) {
+    return [0, 0, 0, -gravity[0], -gravity[1], -gravity[2]];
+  }
+  return [0, 0, 0, 0, 0, gravity];
+}
+
 /**
  * Computes inverse dynamics using the Recursive Newton-Euler Algorithm (RNEA):
  * Given joint positions q, velocities qd, and accelerations qdd, returns joint torques tau.
@@ -420,7 +427,7 @@ export function computeInverseDynamicsRnea(
   q: Map<string, number>,
   qd: Map<string, number>,
   qdd: Map<string, number>,
-  gravity = 9.80665,
+  gravity: number | [number, number, number] = 9.80665,
 ): RneaResult {
   const tree = buildKinematicTree(robot);
   const jointTorques = new Map<string, number>();
@@ -429,8 +436,8 @@ export function computeInverseDynamicsRnea(
   const a = new Map<string, SpatialVector>();
   const f = new Map<string, SpatialVector>();
 
-  // Base acceleration incorporates gravity: a0 = [0, 0, 0, 0, 0, g]
-  const a0: SpatialVector = [0, 0, 0, 0, 0, gravity];
+  // Base acceleration incorporates gravity: a0 = [0, 0, 0, -gx, -gy, -gz]
+  const a0: SpatialVector = gravityToBaseAccel(gravity);
 
   // Cache rotation and translation transforms per link node for backward pass
   const linkTransforms = new Map<string, SpatialTransform>();
@@ -553,7 +560,7 @@ export function computeForwardDynamicsAba(
   q: Map<string, number>,
   qd: Map<string, number>,
   tau: Map<string, number>,
-  gravity = 9.80665,
+  gravity: number | [number, number, number] = 9.80665,
 ): AbaResult {
   const tree = buildKinematicTree(robot);
   const jointAccelerations = new Map<string, number>();
@@ -725,7 +732,7 @@ export function computeForwardDynamicsAba(
 
   // Pass 3: Joint and link accelerations (Base to tips)
   const a = new Map<string, SpatialVector>();
-  const a0: SpatialVector = [0, 0, 0, 0, 0, gravity];
+  const a0: SpatialVector = gravityToBaseAccel(gravity);
 
   for (const node of tree) {
     const parentA: SpatialVector = node.parentName && a.has(node.parentName) ? (a.get(node.parentName) ?? a0) : a0;
@@ -774,4 +781,255 @@ export function computeForwardDynamicsAba(
   }
 
   return { jointAccelerations };
+}
+
+export interface SimulateUrdfOptions {
+  /** Simulation start time [s] (default: 0). */
+  startTime?: number | undefined;
+  /** Simulation stop time [s] (default: 1.0). */
+  stopTime?: number | undefined;
+  /** Number of RK4 integration steps (default: 100). */
+  numSteps?: number | undefined;
+  /** World gravity acceleration vector [gx, gy, gz] in m/s^2 (default: [0, 0, -9.80665]). */
+  gravity?: [number, number, number] | undefined;
+  /** Initial generalized joint positions q(t0) keyed by joint name. */
+  initialQ?: Record<string, number> | undefined;
+  /** Initial generalized joint velocities qd(t0) keyed by joint name. */
+  initialQd?: Record<string, number> | undefined;
+  /** Constant applied joint torques/forces keyed by joint name. */
+  torques?: Record<string, number> | undefined;
+}
+
+export interface UrdfSimulationResult {
+  time: number[];
+  trajectories: Record<string, number[]>;
+  states: string[];
+}
+
+/**
+ * Integrates coupled multi-body Featherstone ABA forward dynamics (`computeForwardDynamicsAba`)
+ * over `[startTime, stopTime]` using 4th-order Runge-Kutta (RK4), enforcing joint position,
+ * velocity, and effort limits as well as viscous damping and Coulomb friction.
+ *
+ * Returns time history with `joint.q`, `joint.qd`, and world link Cartesian positions
+ * `link.x`, `link.y`, `link.z` computed via `computeForwardKinematics`.
+ */
+export function simulateUrdfRobot(robot: UrdfRobot, opts?: SimulateUrdfOptions): UrdfSimulationResult {
+  const startTime = opts?.startTime ?? 0;
+  const stopTime = opts?.stopTime ?? 1.0;
+  const numSteps = Math.max(1, Math.floor(opts?.numSteps ?? 100));
+  const gravity: [number, number, number] = opts?.gravity ?? [0, 0, -9.80665];
+  const dt = (stopTime - startTime) / numSteps;
+
+  const tree = buildKinematicTree(robot);
+  const movableJoints: string[] = [];
+  const activeJoints: string[] = [];
+  const mimicNodes: LinkKinematicsNode[] = [];
+
+  for (const node of tree) {
+    if (
+      node.jointName &&
+      (node.jointType === "revolute" || node.jointType === "continuous" || node.jointType === "prismatic")
+    ) {
+      movableJoints.push(node.jointName);
+      if (node.mimic) {
+        mimicNodes.push(node);
+      } else {
+        activeJoints.push(node.jointName);
+      }
+    }
+  }
+
+  const syncMimicJoints = (qM: Map<string, number>, qdM: Map<string, number>): void => {
+    for (const node of mimicNodes) {
+      if (!node.jointName || !node.mimic) continue;
+      const mult = node.mimic.multiplier ?? 1;
+      const off = node.mimic.offset ?? 0;
+      const refQ = qM.get(node.mimic.joint) ?? 0;
+      const refQd = qdM.get(node.mimic.joint) ?? 0;
+      qM.set(node.jointName, mult * refQ + off);
+      qdM.set(node.jointName, mult * refQd);
+    }
+  };
+
+  const enforceLimits = (qM: Map<string, number>, qdM: Map<string, number>): void => {
+    for (const jName of activeJoints) {
+      const joint = robot.joints.get(jName);
+      if (!joint) continue;
+      let qVal = qM.get(jName) ?? 0;
+      let qdVal = qdM.get(jName) ?? 0;
+      if (!Number.isFinite(qVal)) qVal = 0;
+      if (!Number.isFinite(qdVal)) qdVal = 0;
+
+      const lim = joint.limits;
+      if (lim) {
+        if (joint.type !== "continuous") {
+          if (lim.lower !== undefined && qVal < lim.lower) {
+            qVal = lim.lower;
+            if (qdVal < 0) qdVal = 0;
+          }
+          if (lim.upper !== undefined && qVal > lim.upper) {
+            qVal = lim.upper;
+            if (qdVal > 0) qdVal = 0;
+          }
+        }
+        if (lim.velocity !== undefined && lim.velocity > 0) {
+          if (qdVal > lim.velocity) qdVal = lim.velocity;
+          else if (qdVal < -lim.velocity) qdVal = -lim.velocity;
+        }
+      }
+
+      qM.set(jName, qVal);
+      qdM.set(jName, qdVal);
+    }
+    syncMimicJoints(qM, qdM);
+  };
+
+  // Initialize state vectors
+  const q = new Map<string, number>();
+  const qd = new Map<string, number>();
+  for (const jName of activeJoints) {
+    q.set(jName, opts?.initialQ?.[jName] ?? 0);
+    qd.set(jName, opts?.initialQd?.[jName] ?? 0);
+  }
+  enforceLimits(q, qd);
+
+  // Pre-allocate trajectories and state names
+  const time: number[] = [];
+  const trajectories: Record<string, number[]> = {};
+  const states: string[] = [];
+
+  for (const jName of movableJoints) {
+    const qKey = `${jName}.q`;
+    const qdKey = `${jName}.qd`;
+    trajectories[qKey] = [];
+    trajectories[qdKey] = [];
+    states.push(qKey, qdKey);
+  }
+  for (const node of tree) {
+    const xKey = `${node.name}.x`;
+    const yKey = `${node.name}.y`;
+    const zKey = `${node.name}.z`;
+    trajectories[xKey] = [];
+    trajectories[yKey] = [];
+    trajectories[zKey] = [];
+    states.push(xKey, yKey, zKey);
+  }
+
+  const recordSample = (t: number, qM: Map<string, number>, qdM: Map<string, number>): void => {
+    time.push(t);
+    for (const jName of movableJoints) {
+      trajectories[`${jName}.q`]!.push(qM.get(jName) ?? 0);
+      trajectories[`${jName}.qd`]!.push(qdM.get(jName) ?? 0);
+    }
+    const poses = computeForwardKinematics(robot, qM);
+    for (const node of tree) {
+      const pose = poses.get(node.name);
+      trajectories[`${node.name}.x`]!.push(pose ? pose.position[0] : 0);
+      trajectories[`${node.name}.y`]!.push(pose ? pose.position[1] : 0);
+      trajectories[`${node.name}.z`]!.push(pose ? pose.position[2] : 0);
+    }
+  };
+
+  const evaluateDerivatives = (
+    qM: Map<string, number>,
+    qdM: Map<string, number>,
+  ): { dq: Map<string, number>; dqd: Map<string, number> } => {
+    syncMimicJoints(qM, qdM);
+    const tauMap = new Map<string, number>();
+
+    for (const jName of activeJoints) {
+      const joint = robot.joints.get(jName);
+      let tauExt = opts?.torques?.[jName] ?? 0;
+      const effLim = joint?.limits?.effort;
+      if (effLim !== undefined && effLim > 0) {
+        tauExt = Math.max(-effLim, Math.min(effLim, tauExt));
+      }
+      const qdVal = qdM.get(jName) ?? 0;
+      const damping = joint?.dynamics?.damping ?? 0;
+      const friction = joint?.dynamics?.friction ?? 0;
+      const tauDamp = -damping * qdVal;
+      const tauFric = friction > 0 ? -friction * Math.tanh(qdVal / 1e-3) : 0;
+      tauMap.set(jName, tauExt + tauDamp + tauFric);
+    }
+
+    const { jointAccelerations } = computeForwardDynamicsAba(robot, qM, qdM, tauMap, gravity);
+    const dq = new Map<string, number>();
+    const dqd = new Map<string, number>();
+
+    for (const jName of activeJoints) {
+      const joint = robot.joints.get(jName);
+      const qVal = qM.get(jName) ?? 0;
+      let qdVal = qdM.get(jName) ?? 0;
+      let qddVal = jointAccelerations.get(jName) ?? 0;
+      if (!Number.isFinite(qddVal)) qddVal = 0;
+
+      const lim = joint?.limits;
+      if (lim && joint && joint.type !== "continuous") {
+        if (lim.lower !== undefined && qVal <= lim.lower) {
+          if (qdVal < 0) qdVal = 0;
+          if (qddVal < 0 && qdVal <= 0) qddVal = 0;
+        }
+        if (lim.upper !== undefined && qVal >= lim.upper) {
+          if (qdVal > 0) qdVal = 0;
+          if (qddVal > 0 && qdVal >= 0) qddVal = 0;
+        }
+      }
+
+      dq.set(jName, qdVal);
+      dqd.set(jName, qddVal);
+    }
+
+    return { dq, dqd };
+  };
+
+  const addScaled = (base: Map<string, number>, delta: Map<string, number>, scale: number): Map<string, number> => {
+    const out = new Map<string, number>();
+    for (const jName of activeJoints) {
+      out.set(jName, (base.get(jName) ?? 0) + scale * (delta.get(jName) ?? 0));
+    }
+    return out;
+  };
+
+  // Record t = startTime
+  recordSample(startTime, q, qd);
+
+  // RK4 integration loop
+  for (let step = 1; step <= numSteps; step++) {
+    const k1 = evaluateDerivatives(q, qd);
+
+    const q2 = addScaled(q, k1.dq, 0.5 * dt);
+    const qd2 = addScaled(qd, k1.dqd, 0.5 * dt);
+    const k2 = evaluateDerivatives(q2, qd2);
+
+    const q3 = addScaled(q, k2.dq, 0.5 * dt);
+    const qd3 = addScaled(qd, k2.dqd, 0.5 * dt);
+    const k3 = evaluateDerivatives(q3, qd3);
+
+    const q4 = addScaled(q, k3.dq, dt);
+    const qd4 = addScaled(qd, k3.dqd, dt);
+    const k4 = evaluateDerivatives(q4, qd4);
+
+    for (const jName of activeJoints) {
+      const qCur = q.get(jName) ?? 0;
+      const qdCur = qd.get(jName) ?? 0;
+      const dqStep =
+        (dt / 6) *
+        ((k1.dq.get(jName) ?? 0) + 2 * (k2.dq.get(jName) ?? 0) + 2 * (k3.dq.get(jName) ?? 0) + (k4.dq.get(jName) ?? 0));
+      const dqdStep =
+        (dt / 6) *
+        ((k1.dqd.get(jName) ?? 0) +
+          2 * (k2.dqd.get(jName) ?? 0) +
+          2 * (k3.dqd.get(jName) ?? 0) +
+          (k4.dqd.get(jName) ?? 0));
+      q.set(jName, qCur + dqStep);
+      qd.set(jName, qdCur + dqdStep);
+    }
+
+    enforceLimits(q, qd);
+    const t = step === numSteps ? stopTime : startTime + step * dt;
+    recordSample(t, q, qd);
+  }
+
+  return { time, trajectories, states };
 }

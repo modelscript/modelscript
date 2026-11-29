@@ -3637,11 +3637,14 @@
   },
   "step": {
     "keywords": [
+      "ANCHOR",
       "DATA",
       "END-ISO-10303-21",
       "ENDSEC",
       "HEADER",
-      "ISO-10303-21"
+      "ISO-10303-21",
+      "REFERENCE",
+      "SIGNATURE"
     ],
     "types": [],
     "lineComments": [

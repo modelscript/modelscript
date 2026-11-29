@@ -58,16 +58,30 @@ import {
   validateSimpack,
 } from "@modelscript/simpack";
 import {
+  computeUrdfSemanticTokensData,
   extractUrdfTheoryConstraints,
+  formatUrdfDocument,
+  getUrdfCodeActions,
+  getUrdfCompletions,
+  getUrdfDefinition,
   getUrdfDocumentSymbols,
   getUrdfHover,
+  getUrdfInlayHints,
+  getUrdfReferences,
   urdfActionHandlers,
   urdfLanguage,
   validateUrdf,
 } from "@modelscript/urdf";
 import type { WorkspaceManager } from "../../services/workspace-manager.js";
 import { globalLanguageRegistry } from "../LanguageRegistry.js";
-import { type DocInput, docText, registerStandardPlugin } from "../standard-plugin.js";
+import {
+  type DocInput,
+  docText,
+  docUri,
+  fullDocReplaceTextEdit,
+  registerStandardPlugin,
+  toCompletionItems,
+} from "../standard-plugin.js";
 
 type CadHandlerContext =
   | { documentManager?: { documents?: { get?: (uri: string) => { getText?: () => string } | undefined } } }
@@ -166,6 +180,25 @@ export function registerMultibodyRoboticsPlugins(workspaceManager?: WorkspaceMan
     hoverOffset: getUrdfHover,
     validateWithTree: validateUrdf,
     actionHandlers: urdfActionHandlers,
+    customHandlers: {
+      complete: (offset: number, text: string) => toCompletionItems(getUrdfCompletions(text, offset)),
+      definition: (offset: number, text: string, uri?: string) => getUrdfDefinition(text, offset, uri),
+      references: (offset: number, text: string, uri?: string) => getUrdfReferences(text, offset, uri),
+      format: (doc: DocInput) => fullDocReplaceTextEdit(doc, formatUrdfDocument(docText(doc))),
+      codeActions: (
+        doc: DocInput,
+        _range: import("vscode-languageserver").Range,
+        diagnostics: import("vscode-languageserver").Diagnostic[],
+      ) =>
+        getUrdfCodeActions(
+          docText(doc),
+          diagnostics,
+          docUri(doc),
+        ) as unknown as import("vscode-languageserver").CodeAction[],
+      inlayHints: (doc: DocInput, range?: import("vscode-languageserver").Range) =>
+        getUrdfInlayHints(docText(doc), range) as unknown as import("vscode-languageserver").InlayHint[],
+      semanticTokens: (doc: DocInput) => computeUrdfSemanticTokensData(docText(doc)),
+    },
     handlers: {
       "modelscript/getCadComponents": async (context: CadHandlerContext, params: CadHandlerParams) => {
         const text =
@@ -179,29 +212,81 @@ export function registerMultibodyRoboticsPlugins(workspaceManager?: WorkspaceMan
           import("@modelscript/cad"),
         ]);
         const shapes = urdfToCadShapes(parseUrdf(text));
+        const openDocs =
+          (
+            context?.documentManager?.documents as
+              { all?: () => Array<{ uri: string; getText: () => string }> } | undefined
+          )?.all?.() ?? [];
         return shapes.map((s) => {
-          const solid =
-            s.type === "cylinder"
-              ? cad.cylinder({ radius: Math.max(1e-4, s.dimensions.x / 2), height: Math.max(1e-4, s.dimensions.z) })
-              : s.type === "sphere"
-                ? cad.sphere({ radius: Math.max(1e-4, s.dimensions.x / 2) })
-                : cad.box({
-                    width: Math.max(1e-4, s.dimensions.x),
-                    height: Math.max(1e-4, s.dimensions.y),
-                    depth: Math.max(1e-4, s.dimensions.z),
-                  });
-          const mesh = cad.ManifoldWorker.evaluateSolid(solid);
+          let vertices: number[] | null = null;
+          let indices: number[] | null = null;
+          let normals: number[] | null = null;
+
+          if (s.type === "mesh" && s.meshFilename) {
+            const cleanName = s.meshFilename.replace(/^package:\/\/[^/]+\//, "").replace(/^file:\/\//, "");
+            const baseName = cleanName.split("/").pop()?.toLowerCase() ?? "";
+            const matchedDoc = openDocs.find((d) => {
+              const u = d.uri.toLowerCase();
+              return u.endsWith(cleanName.toLowerCase()) || (baseName && u.endsWith(`/${baseName}`));
+            });
+            if (matchedDoc) {
+              try {
+                const raw = matchedDoc.getText();
+                const loaded = baseName.endsWith(".stl")
+                  ? cad.parseStlMesh(raw)
+                  : baseName.endsWith(".obj")
+                    ? cad.parseObjMesh(raw)
+                    : baseName.endsWith(".dae")
+                      ? cad.parseColladaMesh(raw)
+                      : null;
+                if (loaded && loaded.vertices.length > 0) {
+                  const sx = s.dimensions.x || 1;
+                  const sy = s.dimensions.y || 1;
+                  const sz = s.dimensions.z || 1;
+                  vertices = new Array<number>(loaded.vertices.length);
+                  for (let i = 0; i < loaded.vertices.length; i += 3) {
+                    vertices[i] = loaded.vertices[i]! * sx;
+                    vertices[i + 1] = loaded.vertices[i + 1]! * sy;
+                    vertices[i + 2] = loaded.vertices[i + 2]! * sz;
+                  }
+                  indices = Array.from(loaded.indices);
+                  normals = Array.from(loaded.normals);
+                }
+              } catch {
+                // Fall back to primitive box if mesh parsing fails
+              }
+            }
+          }
+
+          if (!vertices || !indices || !normals) {
+            const solid =
+              s.type === "cylinder"
+                ? cad.cylinder({ radius: Math.max(1e-4, s.dimensions.x / 2), height: Math.max(1e-4, s.dimensions.z) })
+                : s.type === "sphere"
+                  ? cad.sphere({ radius: Math.max(1e-4, s.dimensions.x / 2) })
+                  : cad.box({
+                      width: Math.max(1e-4, s.dimensions.x),
+                      height: Math.max(1e-4, s.dimensions.y),
+                      depth: Math.max(1e-4, s.dimensions.z),
+                    });
+            const mesh = cad.ManifoldWorker.evaluateSolid(solid);
+            vertices = Array.from(mesh.vertices);
+            indices = Array.from(mesh.indices);
+            normals = Array.from(mesh.normals);
+          }
+
           return {
             name: s.linkName,
             shapeType: s.type,
             cad: {
-              uri: params?.uri ?? "urdf://robot",
+              uri: s.meshFilename ?? params?.uri ?? "urdf://robot",
               position: [s.origin.x, s.origin.y, s.origin.z] as [number, number, number],
+              rotation: [s.rotation.x, s.rotation.y, s.rotation.z] as [number, number, number],
             },
             proceduralMesh: {
-              vertices: Array.from(mesh.vertices),
-              indices: Array.from(mesh.indices),
-              normals: Array.from(mesh.normals),
+              vertices,
+              indices,
+              normals,
               ...(s.color
                 ? { color: [s.color.r, s.color.g, s.color.b, s.color.a] as [number, number, number, number] }
                 : {}),

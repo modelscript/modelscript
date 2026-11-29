@@ -7,6 +7,7 @@ titleTemplate: false
 
 <script setup lang="ts">
 import {
+  isBenchmarksEnabled,
   isHomeAiAgentEnabled,
   isHomePolyglotSandboxEnabled,
   isHomeSemanticCoordinatorEnabled,
@@ -23,7 +24,7 @@ import {
 
 <HomeStats />
 
-<HomeBenchmarks />
+<HomeBenchmarks v-if="isBenchmarksEnabled" />
 
 <HomeFormatStrip />
 

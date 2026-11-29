@@ -3,10 +3,8 @@
 import {
   BeakerIcon,
   CodeIcon,
-  ColumnsIcon,
   GraphIcon,
   ImageIcon,
-  RowsIcon,
   SidebarExpandIcon,
   SparkleFillIcon,
   StackIcon,
@@ -44,13 +42,12 @@ const TabTrack = React.forwardRef<HTMLDivElement, React.HTMLAttributes<HTMLDivEl
         display: "inline-flex",
         alignItems: "center",
         gap: "2px",
-        height: "32px",
-        padding: "3px",
+        height: "28px",
+        padding: "2px",
         boxSizing: "border-box",
-        borderRadius: "11px",
-        background: "var(--bgColor-inset, var(--ms-bg-inset, rgba(15, 23, 42, 0.05)))",
-        border: "1px solid var(--borderColor-muted, var(--ms-divider, rgba(15, 23, 42, 0.08)))",
-        boxShadow: "inset 0 1px 2px rgba(15, 23, 42, 0.05)",
+        borderRadius: "8px",
+        background: "var(--ms-bg, var(--color-canvas-default, var(--bgColor-default)))",
+        border: "1px solid var(--ms-border, var(--borderColor-default))",
         ...style,
       }}
       {...rest}
@@ -124,7 +121,6 @@ const ViewTabList: React.FC<ViewTabListProps> = ({ tabs, activeIndex, ariaLabel 
         <TabIndicator aria-hidden style={{ width: indicator.w, transform: `translateX(${indicator.x}px)` }} />
       )}
       {tabs.map((tab, idx) => {
-        const Icon = tab.icon;
         const selected = idx === activeIndex;
         return (
           <TabButton
@@ -140,7 +136,6 @@ const ViewTabList: React.FC<ViewTabListProps> = ({ tabs, activeIndex, ariaLabel 
             title={tab.title}
             onClick={tab.onClick}
           >
-            <Icon size={14} />
             <span className="tab-label">{tab.label}</span>
           </TabButton>
         );
@@ -209,11 +204,7 @@ export const AnsatzViewSubHeader: React.FC<AnsatzViewSubHeaderProps> = ({
   showAnalysisView,
   isStudioView = false,
   isCodeView,
-  isSplitActive,
-  canSplit = true,
-  splitOrientation = "columns",
   onSelectView,
-  onToggleSplit,
   showHypergraphOverlay = false,
   onToggleHypergraphOverlay,
   isAiOpen = false,
@@ -326,16 +317,6 @@ export const AnsatzViewSubHeader: React.FC<AnsatzViewSubHeaderProps> = ({
             : "diagram";
 
   const selectedIndex = viewTabs.findIndex((t) => t.id === activeTabId);
-  const SplitIcon = splitOrientation === "rows" ? RowsIcon : ColumnsIcon;
-  const splitTitle = !canSplit
-    ? "Split view unavailable: window too small"
-    : isCodeView
-      ? "Split view is unavailable when Code tab is full"
-      : isSplitActive
-        ? "Close split view (⌥6)"
-        : splitOrientation === "rows"
-          ? "Split view: Code on top, selected view on bottom (⌥6)"
-          : "Split view: Code on left, selected view on right (⌥6)";
 
   const floatingShadow =
     colorMode === "dark"
@@ -487,26 +468,6 @@ export const AnsatzViewSubHeader: React.FC<AnsatzViewSubHeaderProps> = ({
           >
             <SparkleFillIcon size={14} />
             <span>AI</span>
-          </SplitToggleButton>
-        )}
-
-        {onToggleSplit && (
-          <SplitToggleButton
-            type="button"
-            role="button"
-            aria-pressed={isSplitActive && !isCodeView && canSplit}
-            aria-label={
-              splitOrientation === "rows"
-                ? "Split view (Code on top, visualizer on bottom)"
-                : "Split view (Code on left, visualizer on right)"
-            }
-            disabled={isCodeView || !canSplit}
-            $active={isSplitActive && !isCodeView && canSplit}
-            onClick={onToggleSplit}
-            title={splitTitle}
-          >
-            <SplitIcon size={14} />
-            <span>Split</span>
           </SplitToggleButton>
         )}
       </ViewTabsWrapper>

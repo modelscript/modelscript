@@ -217,6 +217,8 @@ export interface TheoryOracle {
   popLevel?(): void;
   reset(): void;
   getModel?(): Record<string, unknown>;
+  /** Returns true when this oracle holds at least one domain-relevant assertion or entity. */
+  hasActiveState?(): boolean;
 }
 
 /**
@@ -394,6 +396,27 @@ export class SemanticTheoryCoordinator {
    */
   public getRegisteredOracles(): TheoryOracle[] {
     return Array.from(this.oracles.values());
+  }
+
+  /**
+   * Returns the number of currently active (non-retracted) theory literals asserted into the coordinator.
+   */
+  public getActiveLiteralCount(): number {
+    return this.activeLiterals.size;
+  }
+
+  /**
+   * Returns the names of all oracles that received at least one currently active literal or shared deduction.
+   */
+  public getAffectedOracleNames(): Set<string> {
+    const out = new Set<string>();
+    for (const [litId, oracles] of this.literalAffectedOracles.entries()) {
+      if (!this.activeLiterals.has(litId)) continue;
+      for (const name of oracles) {
+        out.add(name);
+      }
+    }
+    return out;
   }
 
   /**

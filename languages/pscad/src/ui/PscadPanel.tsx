@@ -41,6 +41,7 @@ export const PscadPanel: React.FC<LanguagePanelProps> = ({
   const [canvasThemeOverride, setCanvasThemeOverride] = useState<"light" | "dark" | null>(null);
   const [selectedModule, setSelectedModule] = useState<string>("");
   const [isRunningEmt, setIsRunningEmt] = useState(false);
+  const [allowSyntheticFallback, setAllowSyntheticFallback] = useState(false);
   const [emtResult, setEmtResult] = useState<Record<string, unknown> | null>(null);
   const [emtError, setEmtError] = useState<string | null>(null);
   const canvasTheme = canvasThemeOverride ?? colorMode;
@@ -57,7 +58,7 @@ export const PscadPanel: React.FC<LanguagePanelProps> = ({
         uri: documentUri ?? "file:///project.pscx",
         documentText: code,
         verifyIeee2800: true,
-        allowSyntheticFallback: true,
+        allowSyntheticFallback,
       });
       setEmtResult(res ?? null);
     } catch (err) {
@@ -65,7 +66,7 @@ export const PscadPanel: React.FC<LanguagePanelProps> = ({
     } finally {
       setIsRunningEmt(false);
     }
-  }, [code, documentUri, host]);
+  }, [allowSyntheticFallback, code, documentUri, host]);
 
   const computed = useMemo(() => {
     if (!code.trim()) return { project: null, netlist: null, error: undefined as string | undefined };
@@ -280,9 +281,27 @@ export const PscadPanel: React.FC<LanguagePanelProps> = ({
         actions={
           <>
             {host.requestLsp && (
-              <PanelButton variant="primary" onClick={() => void handleRunEmtAndIeee2800()} disabled={isRunningEmt}>
-                {isRunningEmt ? "Simulating…" : "Run EMT + IEEE 2800"}
-              </PanelButton>
+              <>
+                <PanelButton
+                  variant={allowSyntheticFallback ? "default" : "ghost"}
+                  aria-pressed={allowSyntheticFallback}
+                  title="Opt in to fabricated Thevenin voltage sources when the PSCAD netlist lacks explicit electrical sources"
+                  onClick={() => setAllowSyntheticFallback((prev) => !prev)}
+                  style={
+                    allowSyntheticFallback
+                      ? {
+                          borderColor: "var(--ms-status-warn-fg, #d97706)",
+                          color: "var(--ms-status-warn-fg, #d97706)",
+                        }
+                      : undefined
+                  }
+                >
+                  {allowSyntheticFallback ? "Synthetic Fallback: On" : "Synthetic Fallback: Off"}
+                </PanelButton>
+                <PanelButton variant="primary" onClick={() => void handleRunEmtAndIeee2800()} disabled={isRunningEmt}>
+                  {isRunningEmt ? "Simulating…" : "Run EMT + IEEE 2800"}
+                </PanelButton>
+              </>
             )}
             {activeTab === "schematic" && host.exportFile && (
               <PanelButton

@@ -636,6 +636,16 @@ export class DiagramService {
         }
       }
       await this.parserService?.ensureLanguageParserLoaded?.(params.uri);
+      if (this.validationService && params.documentText !== undefined) {
+        const lastIndexed = this.validationService.lastIndexedText?.get(params.uri);
+        if (lastIndexed === undefined || params.documentText !== lastIndexed) {
+          if (typeof this.validationService.syncDocumentForDiagram === "function") {
+            await this.validationService.syncDocumentForDiagram(params.uri, params.documentText);
+          } else if (typeof this.validationService.flushValidation === "function") {
+            await this.validationService.flushValidation(params.uri);
+          }
+        }
+      }
       return (await this.getDiagramDispatch().getData(params)) as DiagramDataLike | null;
     }
 

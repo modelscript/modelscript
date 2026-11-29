@@ -3,7 +3,7 @@
 import * as vscode from "vscode";
 import type { HostBridgeService } from "../services/host-bridge-service.js";
 
-const VALID_PACKAGE_NAME_RE = /^(?:@[a-zA-Z0-9._-]+\/)?[a-zA-Z0-9._-]+$/;
+const VALID_PACKAGE_NAME_RE = /^(?:@[a-zA-Z0-9._-]+(?:@[a-zA-Z0-9.-]+(?::\d{1,5})?)?\/)?[a-zA-Z0-9._-]+$/;
 const VALID_PACKAGE_VERSION_RE = /^[a-zA-Z0-9.+_-]+$/;
 
 export function isValidPackageInstallSpec(pkg: string, version: string): boolean {

@@ -121,6 +121,15 @@ export function offsetToPos(text: string, offset: number): { line: number; chara
   return { line: lines.length - 1, character: lines[lines.length - 1]!.length };
 }
 
+export function fullDocReplaceTextEdit(doc: DocInput, newText: string): Array<{ range: Range; newText: string }> {
+  const oldText = docText(doc);
+  if (newText === oldText) return [];
+  const lines = oldText.split("\n");
+  const lastLine = Math.max(0, lines.length - 1);
+  const lastChar = lines[lastLine]?.length ?? 0;
+  return [{ range: { start: { line: 0, character: 0 }, end: { line: lastLine, character: lastChar } }, newText }];
+}
+
 export interface StandardPluginSpec {
   id: string;
   name: string;

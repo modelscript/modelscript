@@ -1533,7 +1533,13 @@ export default function PropertiesWidget(props: PropertiesWidgetProps) {
   return (
     <div
       className={`height-full overflow-auto ${props.floating ? "" : "border-left"}`}
-      style={{ width: props.width || 300, paddingBottom: 80, ...floatingCardStyle }}
+      style={{
+        width: props.width || 300,
+        paddingBottom: 80,
+        backgroundColor: "var(--color-canvas-default, var(--ms-bg))",
+        color: "var(--color-fg-default, var(--ms-text-1))",
+        ...floatingCardStyle,
+      }}
       onClick={(e) => e.stopPropagation()}
     >
       <CollapsibleSection

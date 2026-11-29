@@ -37,6 +37,8 @@ import {
   linearExtrude,
   ManifoldWorker,
   mirror,
+  parseObjMesh,
+  parseStlMesh,
   polyhedron,
   resetNameCounter,
   revolve,
@@ -51,12 +53,14 @@ import {
   union,
   type AABB,
   type BoundaryPatchType,
+  type LoadedMeshBuffers,
   type ManifoldSurfaceMesh,
   type Solid,
   type SolidSourceMetadata,
   type Vec3,
 } from "@modelscript/cad";
 
+import { parseXml, type XmlElement } from "@modelscript/dsl/xml";
 import type { UnifiedWorkspace } from "@modelscript/runtime";
 import type { ScadModifierChar } from "./feature-tree.js";
 import { resolveScadDependencyInfo } from "./indexing.js";
@@ -85,6 +89,8 @@ export interface ScadEvaluationOptions {
   workspaceIndex?: UnifiedWorkspace | undefined;
   /** Optional document URI for relative dependency resolution in `workspace`. */
   uri?: string | undefined;
+  /** Optional synchronous file content resolver for `import(...)` and `surface(...)`. */
+  resolveFile?: ((filename: string) => string | undefined) | undefined;
 }
 
 /**
@@ -586,6 +592,1789 @@ function buildRotateExtrudeSolid(poly: [number, number][], angleDeg: number, fn:
 }
 
 /**
+ * Computes the 2D counter-clockwise convex hull of a set of XY points using Andrew's monotone chain.
+ */
+function computeConvexHull2D(rawPoints: [number, number][]): [number, number][] {
+  if (rawPoints.length < 3) return rawPoints;
+  const dedup = new Map<string, [number, number]>();
+  for (const p of rawPoints) {
+    if (!Number.isFinite(p[0]) || !Number.isFinite(p[1])) continue;
+    const key = `${Math.round(p[0] * 1e4)},${Math.round(p[1] * 1e4)}`;
+    if (!dedup.has(key)) dedup.set(key, p);
+  }
+  const pts = Array.from(dedup.values()).sort((a, b) => (a[0] !== b[0] ? a[0] - b[0] : a[1] - b[1]));
+  if (pts.length < 3) return pts;
+
+  const cross = (o: [number, number], a: [number, number], b: [number, number]): number =>
+    (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+
+  const lower: [number, number][] = [];
+  for (const p of pts) {
+    while (lower.length >= 2 && cross(lower[lower.length - 2]!, lower[lower.length - 1]!, p) <= 1e-9) {
+      lower.pop();
+    }
+    lower.push(p);
+  }
+  const upper: [number, number][] = [];
+  for (let i = pts.length - 1; i >= 0; i--) {
+    const p = pts[i]!;
+    while (upper.length >= 2 && cross(upper[upper.length - 2]!, upper[upper.length - 1]!, p) <= 1e-9) {
+      upper.pop();
+    }
+    upper.push(p);
+  }
+  lower.pop();
+  upper.pop();
+  return [...lower, ...upper];
+}
+
+function polygonSignedArea2D(poly: [number, number][]): number {
+  let area2 = 0;
+  for (let i = 0; i < poly.length; i++) {
+    const [x0, y0] = poly[i]!;
+    const [x1, y1] = poly[(i + 1) % poly.length]!;
+    area2 += x0 * y1 - x1 * y0;
+  }
+  return area2 * 0.5;
+}
+
+function simplifyCollinearLoop2D(loop: [number, number][]): [number, number][] {
+  if (loop.length <= 3) return loop;
+  const out: [number, number][] = [];
+  const n = loop.length;
+  for (let i = 0; i < n; i++) {
+    const prev = loop[(i - 1 + n) % n]!;
+    const curr = loop[i]!;
+    const next = loop[(i + 1) % n]!;
+    const dx1 = curr[0] - prev[0];
+    const dy1 = curr[1] - prev[1];
+    const dx2 = next[0] - curr[0];
+    const dy2 = next[1] - curr[1];
+    const cross = Math.abs(dx1 * dy2 - dy1 * dx2);
+    const lenProd = Math.hypot(dx1, dy1) * Math.hypot(dx2, dy2);
+    if (lenProd < 1e-12 || cross / lenProd > 1e-4) {
+      out.push(curr);
+    }
+  }
+  return out.length >= 3 ? out : loop;
+}
+
+/**
+ * Slices a evaluated 3D triangle mesh against the `z = 0` plane (`projection(cut = true)`),
+ * intersecting all straddling triangles into oriented 2D segments and stitching them into
+ * closed outer (CCW) and hole (CW) polygon loops.
+ */
+function sliceMeshAtZ0(mesh: ManifoldSurfaceMesh): {
+  outerLoops: [number, number][][];
+  holeLoops: [number, number][][];
+  cutPoints: [number, number][];
+} {
+  const verts = mesh.vertices;
+  const idx = mesh.indices;
+  const segments: Array<{ start: [number, number]; end: [number, number] }> = [];
+  const cutPoints: [number, number][] = [];
+
+  let minZ = Infinity;
+  let maxZ = -Infinity;
+  for (let i = 2; i < verts.length; i += 3) {
+    const z = verts[i]!;
+    if (z < minZ) minZ = z;
+    if (z > maxZ) maxZ = z;
+  }
+  if (!Number.isFinite(minZ) || minZ > 1e-6 || maxZ < -1e-6) {
+    return { outerLoops: [], holeLoops: [], cutPoints: [] };
+  }
+
+  // Symbolic perturbation so exact z === 0 vertices resolve unambiguously to +eps
+  const effZ = (z: number): number => (Math.abs(z) < 1e-9 ? 1e-7 : z);
+
+  const intersectEdge = (ax: number, ay: number, az: number, bx: number, by: number, bz: number): [number, number] => {
+    const t = -az / (bz - az);
+    return [ax + t * (bx - ax), ay + t * (by - ay)];
+  };
+
+  for (let f = 0; f + 2 < idx.length; f += 3) {
+    const i0 = idx[f]! * 3;
+    const i1 = idx[f + 1]! * 3;
+    const i2 = idx[f + 2]! * 3;
+
+    const x0 = verts[i0]!;
+    const y0 = verts[i0 + 1]!;
+    const z0 = effZ(verts[i0 + 2]!);
+    const x1 = verts[i1]!;
+    const y1 = verts[i1 + 1]!;
+    const z1 = effZ(verts[i1 + 2]!);
+    const x2 = verts[i2]!;
+    const y2 = verts[i2 + 1]!;
+    const z2 = effZ(verts[i2 + 2]!);
+
+    const s0 = z0 > 0;
+    const s1 = z1 > 0;
+    const s2 = z2 > 0;
+    if (s0 === s1 && s1 === s2) continue;
+
+    // Oriented segment runs from (+ -> -) edge crossing to (- -> +) edge crossing,
+    // which yields CCW outer boundaries and CW inner holes when viewed from +Z.
+    let pPosToNeg: [number, number] | null = null;
+    let pNegToPos: [number, number] | null = null;
+
+    const edges: Array<[number, number, number, boolean, number, number, number, boolean]> = [
+      [x0, y0, z0, s0, x1, y1, z1, s1],
+      [x1, y1, z1, s1, x2, y2, z2, s2],
+      [x2, y2, z2, s2, x0, y0, z0, s0],
+    ];
+    for (const [ax, ay, az, sa, bx, by, bz, sb] of edges) {
+      if (sa === sb) continue;
+      const pt = intersectEdge(ax, ay, az, bx, by, bz);
+      if (sa && !sb) pPosToNeg = pt;
+      else pNegToPos = pt;
+    }
+
+    if (pPosToNeg && pNegToPos) {
+      const segLen = Math.hypot(pNegToPos[0] - pPosToNeg[0], pNegToPos[1] - pPosToNeg[1]);
+      if (segLen > 1e-7) {
+        segments.push({ start: pPosToNeg, end: pNegToPos });
+        cutPoints.push(pPosToNeg, pNegToPos);
+      }
+    }
+  }
+
+  if (segments.length === 0) {
+    return { outerLoops: [], holeLoops: [], cutPoints };
+  }
+
+  // Stitch directed segments into closed 2D loops
+  const quantKey = (p: [number, number]): string => `${Math.round(p[0] * 1e3)},${Math.round(p[1] * 1e3)}`;
+  const startBuckets = new Map<string, number[]>();
+  for (let i = 0; i < segments.length; i++) {
+    const key = quantKey(segments[i]!.start);
+    const bucket = startBuckets.get(key);
+    if (bucket) bucket.push(i);
+    else startBuckets.set(key, [i]);
+  }
+
+  const used = new Uint8Array(segments.length);
+  const outerLoops: [number, number][][] = [];
+  const holeLoops: [number, number][][] = [];
+
+  for (let startIdx = 0; startIdx < segments.length; startIdx++) {
+    if (used[startIdx]) continue;
+    used[startIdx] = 1;
+    const firstSeg = segments[startIdx]!;
+    const loop: [number, number][] = [firstSeg.start];
+    let currEnd = firstSeg.end;
+    const originKey = quantKey(firstSeg.start);
+    let closed = false;
+
+    for (let step = 0; step <= segments.length; step++) {
+      const endKey = quantKey(currEnd);
+      if (endKey === originKey && loop.length >= 3) {
+        closed = true;
+        break;
+      }
+      // Find next unused segment starting near currEnd
+      let nextIdx = -1;
+      const exactBucket = startBuckets.get(endKey);
+      if (exactBucket) {
+        for (const cand of exactBucket) {
+          if (!used[cand]) {
+            nextIdx = cand;
+            break;
+          }
+        }
+      }
+      if (nextIdx === -1) {
+        // Fallback: search nearest unused segment start within tolerance
+        let bestDist = 1e-2;
+        for (let cand = 0; cand < segments.length; cand++) {
+          if (used[cand]) continue;
+          const d = Math.hypot(segments[cand]!.start[0] - currEnd[0], segments[cand]!.start[1] - currEnd[1]);
+          if (d < bestDist) {
+            bestDist = d;
+            nextIdx = cand;
+          }
+        }
+      }
+      if (nextIdx === -1) {
+        if (Math.hypot(currEnd[0] - firstSeg.start[0], currEnd[1] - firstSeg.start[1]) < 1e-2 && loop.length >= 3) {
+          closed = true;
+        }
+        break;
+      }
+      used[nextIdx] = 1;
+      loop.push(currEnd);
+      currEnd = segments[nextIdx]!.end;
+    }
+
+    if (closed && loop.length >= 3) {
+      const simplified = simplifyCollinearLoop2D(loop);
+      const area = polygonSignedArea2D(simplified);
+      if (area > 1e-6) {
+        outerLoops.push(simplified);
+      } else if (area < -1e-6) {
+        holeLoops.push([...simplified].reverse());
+      }
+    }
+  }
+
+  return { outerLoops, holeLoops, cutPoints };
+}
+
+/**
+ * Projects a 3D solid onto the XY plane (`projection(cut = false)` or `projection(cut = true)`).
+ */
+function projectSolidToZ0(solid: Solid, cut: boolean): Solid | null {
+  if (cut) {
+    const mesh = ManifoldWorker.evaluateSolid(solid);
+    const { outerLoops, holeLoops, cutPoints } = sliceMeshAtZ0(mesh);
+    if (outerLoops.length > 0) {
+      let acc: Solid = linearExtrude(outerLoops[0]!, 1.0);
+      for (let i = 1; i < outerLoops.length; i++) {
+        acc = union(acc, linearExtrude(outerLoops[i]!, 1.0));
+      }
+      for (const hole of holeLoops) {
+        acc = subtract(acc, linearExtrude(hole, 1.0));
+      }
+      return acc;
+    }
+    if (cutPoints.length >= 3) {
+      const hull = computeConvexHull2D(cutPoints);
+      if (hull.length >= 3 && Math.abs(polygonSignedArea2D(hull)) > 1e-6) {
+        return linearExtrude(hull, 1.0);
+      }
+    }
+    return null;
+  }
+
+  // cut === false: recursively project Union branches so disjoint / L-shaped parts keep true footprints
+  if (solid.kind === SolidKind.Union) {
+    const leftProj = projectSolidToZ0(solid.left, false);
+    const rightProj = projectSolidToZ0(solid.right, false);
+    if (leftProj && rightProj) return union(leftProj, rightProj);
+    return leftProj ?? rightProj;
+  }
+
+  const mesh = ManifoldWorker.evaluateSolid(solid);
+  const verts = mesh.vertices;
+  const xyPts: [number, number][] = [];
+  for (let i = 0; i + 2 < verts.length; i += 3) {
+    xyPts.push([verts[i]!, verts[i + 1]!]);
+  }
+  const hull = computeConvexHull2D(xyPts);
+  if (hull.length >= 3 && Math.abs(polygonSignedArea2D(hull)) > 1e-6) {
+    return linearExtrude(hull, 1.0);
+  }
+  return null;
+}
+
+/**
+ * Compact 5×7 vector stroke font (coordinates on `[0..4] × [0..6]`, baseline at `y = 0`, cap height `y = 6`).
+ * Covers uppercase A–Z, lowercase a–z, digits 0–9, and common ASCII punctuation.
+ */
+const STROKE_FONT_5X7: Record<string, Array<Array<[number, number]>>> = {
+  // Uppercase A–Z
+  A: [
+    [
+      [0, 0],
+      [2, 6],
+      [4, 0],
+    ],
+    [
+      [0.75, 2.2],
+      [3.25, 2.2],
+    ],
+  ],
+  B: [
+    [
+      [0, 0],
+      [0, 6],
+      [2.8, 6],
+      [3.8, 5.2],
+      [3.8, 4],
+      [2.8, 3.2],
+      [0, 3.2],
+    ],
+    [
+      [2.8, 3.2],
+      [4, 2.4],
+      [4, 0.9],
+      [2.8, 0],
+      [0, 0],
+    ],
+  ],
+  C: [
+    [
+      [4, 5],
+      [3, 6],
+      [1, 6],
+      [0, 5],
+      [0, 1],
+      [1, 0],
+      [3, 0],
+      [4, 1],
+    ],
+  ],
+  D: [
+    [
+      [0, 0],
+      [0, 6],
+      [2.5, 6],
+      [4, 4.5],
+      [4, 1.5],
+      [2.5, 0],
+      [0, 0],
+    ],
+  ],
+  E: [
+    [
+      [4, 6],
+      [0, 6],
+      [0, 0],
+      [4, 0],
+    ],
+    [
+      [0, 3.2],
+      [3, 3.2],
+    ],
+  ],
+  F: [
+    [
+      [4, 6],
+      [0, 6],
+      [0, 0],
+    ],
+    [
+      [0, 3.2],
+      [3, 3.2],
+    ],
+  ],
+  G: [
+    [
+      [4, 5],
+      [3, 6],
+      [1, 6],
+      [0, 5],
+      [0, 1],
+      [1, 0],
+      [3, 0],
+      [4, 1],
+      [4, 3],
+      [2.2, 3],
+    ],
+  ],
+  H: [
+    [
+      [0, 0],
+      [0, 6],
+    ],
+    [
+      [4, 0],
+      [4, 6],
+    ],
+    [
+      [0, 3.2],
+      [4, 3.2],
+    ],
+  ],
+  I: [
+    [
+      [1, 6],
+      [3, 6],
+    ],
+    [
+      [2, 6],
+      [2, 0],
+    ],
+    [
+      [1, 0],
+      [3, 0],
+    ],
+  ],
+  J: [
+    [
+      [1, 6],
+      [3.5, 6],
+      [3.5, 1.2],
+      [2.5, 0],
+      [1, 0],
+      [0, 1.2],
+    ],
+  ],
+  K: [
+    [
+      [0, 0],
+      [0, 6],
+    ],
+    [
+      [4, 6],
+      [0, 2.8],
+      [4, 0],
+    ],
+  ],
+  L: [
+    [
+      [0, 6],
+      [0, 0],
+      [4, 0],
+    ],
+  ],
+  M: [
+    [
+      [0, 0],
+      [0, 6],
+      [2, 2.5],
+      [4, 6],
+      [4, 0],
+    ],
+  ],
+  N: [
+    [
+      [0, 0],
+      [0, 6],
+      [4, 0],
+      [4, 6],
+    ],
+  ],
+  O: [
+    [
+      [1, 0],
+      [3, 0],
+      [4, 1],
+      [4, 5],
+      [3, 6],
+      [1, 6],
+      [0, 5],
+      [0, 1],
+      [1, 0],
+    ],
+  ],
+  P: [
+    [
+      [0, 0],
+      [0, 6],
+      [2.8, 6],
+      [4, 5],
+      [4, 3.8],
+      [2.8, 2.8],
+      [0, 2.8],
+    ],
+  ],
+  Q: [
+    [
+      [1, 0],
+      [3, 0],
+      [4, 1],
+      [4, 5],
+      [3, 6],
+      [1, 6],
+      [0, 5],
+      [0, 1],
+      [1, 0],
+    ],
+    [
+      [2.4, 1.6],
+      [4.2, -0.4],
+    ],
+  ],
+  R: [
+    [
+      [0, 0],
+      [0, 6],
+      [2.8, 6],
+      [4, 5],
+      [4, 3.8],
+      [2.8, 2.8],
+      [0, 2.8],
+    ],
+    [
+      [2.2, 2.8],
+      [4, 0],
+    ],
+  ],
+  S: [
+    [
+      [4, 5],
+      [3, 6],
+      [1, 6],
+      [0, 5],
+      [0, 4],
+      [1, 3.2],
+      [3, 2.8],
+      [4, 2],
+      [4, 1],
+      [3, 0],
+      [1, 0],
+      [0, 1],
+    ],
+  ],
+  T: [
+    [
+      [0, 6],
+      [4, 6],
+    ],
+    [
+      [2, 6],
+      [2, 0],
+    ],
+  ],
+  U: [
+    [
+      [0, 6],
+      [0, 1.2],
+      [1, 0],
+      [3, 0],
+      [4, 1.2],
+      [4, 6],
+    ],
+  ],
+  V: [
+    [
+      [0, 6],
+      [2, 0],
+      [4, 6],
+    ],
+  ],
+  W: [
+    [
+      [0, 6],
+      [0.8, 0],
+      [2, 3.2],
+      [3.2, 0],
+      [4, 6],
+    ],
+  ],
+  X: [
+    [
+      [0, 6],
+      [4, 0],
+    ],
+    [
+      [4, 6],
+      [0, 0],
+    ],
+  ],
+  Y: [
+    [
+      [0, 6],
+      [2, 3],
+      [4, 6],
+    ],
+    [
+      [2, 3],
+      [2, 0],
+    ],
+  ],
+  Z: [
+    [
+      [0, 6],
+      [4, 6],
+      [0, 0],
+      [4, 0],
+    ],
+  ],
+
+  // Lowercase a–z
+  a: [
+    [
+      [0.6, 3.6],
+      [1.6, 4.2],
+      [3, 4.2],
+      [3.8, 3.4],
+      [3.8, 0],
+    ],
+    [
+      [3.8, 2.3],
+      [1.2, 2.3],
+      [0.2, 1.5],
+      [0.2, 0.7],
+      [1.2, 0],
+      [2.8, 0],
+      [3.8, 0.9],
+    ],
+  ],
+  b: [
+    [
+      [0.4, 6],
+      [0.4, 0],
+    ],
+    [
+      [0.4, 3.2],
+      [1.4, 4.2],
+      [2.8, 4.2],
+      [3.8, 3.2],
+      [3.8, 1],
+      [2.8, 0],
+      [1.4, 0],
+      [0.4, 1],
+    ],
+  ],
+  c: [
+    [
+      [3.8, 3.4],
+      [2.8, 4.2],
+      [1.2, 4.2],
+      [0.2, 3.2],
+      [0.2, 1],
+      [1.2, 0],
+      [2.8, 0],
+      [3.8, 0.8],
+    ],
+  ],
+  d: [
+    [
+      [3.6, 6],
+      [3.6, 0],
+    ],
+    [
+      [3.6, 3.2],
+      [2.6, 4.2],
+      [1.2, 4.2],
+      [0.2, 3.2],
+      [0.2, 1],
+      [1.2, 0],
+      [2.6, 0],
+      [3.6, 1],
+    ],
+  ],
+  e: [
+    [
+      [0.2, 2.2],
+      [3.8, 2.2],
+      [3.8, 3.2],
+      [2.8, 4.2],
+      [1.2, 4.2],
+      [0.2, 3.2],
+      [0.2, 1],
+      [1.2, 0],
+      [3.2, 0],
+    ],
+  ],
+  f: [
+    [
+      [3.6, 5.4],
+      [2.8, 6],
+      [2, 6],
+      [1.4, 5.2],
+      [1.4, 0],
+    ],
+    [
+      [0.4, 3.8],
+      [3, 3.8],
+    ],
+  ],
+  g: [
+    [
+      [3.6, 4.2],
+      [3.6, -1.2],
+      [2.6, -2],
+      [1, -2],
+      [0.4, -1.4],
+    ],
+    [
+      [3.6, 3.2],
+      [2.6, 4.2],
+      [1.2, 4.2],
+      [0.2, 3.2],
+      [0.2, 1],
+      [1.2, 0],
+      [2.6, 0],
+      [3.6, 1],
+    ],
+  ],
+  h: [
+    [
+      [0.4, 6],
+      [0.4, 0],
+    ],
+    [
+      [0.4, 3.2],
+      [1.4, 4.2],
+      [2.8, 4.2],
+      [3.6, 3.2],
+      [3.6, 0],
+    ],
+  ],
+  i: [
+    [
+      [2, 4],
+      [2, 0],
+    ],
+    [[2, 5.5]],
+  ],
+  j: [
+    [
+      [2.4, 4],
+      [2.4, -1.2],
+      [1.6, -2],
+      [0.8, -1.6],
+    ],
+    [[2.4, 5.5]],
+  ],
+  k: [
+    [
+      [0.4, 6],
+      [0.4, 0],
+    ],
+    [
+      [3.6, 4.2],
+      [0.4, 1.8],
+      [3.6, 0],
+    ],
+  ],
+  l: [
+    [
+      [2, 6],
+      [2, 0.5],
+      [2.8, 0],
+    ],
+  ],
+  m: [
+    [
+      [0.2, 4.2],
+      [0.2, 0],
+    ],
+    [
+      [0.2, 3.4],
+      [1.1, 4.2],
+      [1.8, 3.4],
+      [1.8, 0],
+    ],
+    [
+      [1.8, 3.4],
+      [2.8, 4.2],
+      [3.8, 3.4],
+      [3.8, 0],
+    ],
+  ],
+  n: [
+    [
+      [0.4, 4.2],
+      [0.4, 0],
+    ],
+    [
+      [0.4, 3.2],
+      [1.4, 4.2],
+      [2.8, 4.2],
+      [3.6, 3.2],
+      [3.6, 0],
+    ],
+  ],
+  o: [
+    [
+      [1.2, 0],
+      [2.8, 0],
+      [3.8, 1],
+      [3.8, 3.2],
+      [2.8, 4.2],
+      [1.2, 4.2],
+      [0.2, 3.2],
+      [0.2, 1],
+      [1.2, 0],
+    ],
+  ],
+  p: [
+    [
+      [0.4, 4.2],
+      [0.4, -2],
+    ],
+    [
+      [0.4, 3.2],
+      [1.4, 4.2],
+      [2.8, 4.2],
+      [3.8, 3.2],
+      [3.8, 1],
+      [2.8, 0],
+      [1.4, 0],
+      [0.4, 1],
+    ],
+  ],
+  q: [
+    [
+      [3.6, 4.2],
+      [3.6, -2],
+    ],
+    [
+      [3.6, 3.2],
+      [2.6, 4.2],
+      [1.2, 4.2],
+      [0.2, 3.2],
+      [0.2, 1],
+      [1.2, 0],
+      [2.6, 0],
+      [3.6, 1],
+    ],
+  ],
+  r: [
+    [
+      [0.6, 4.2],
+      [0.6, 0],
+    ],
+    [
+      [0.6, 2.8],
+      [1.8, 4.2],
+      [3.2, 4.2],
+      [3.8, 3.6],
+    ],
+  ],
+  s: [
+    [
+      [3.6, 3.5],
+      [2.8, 4.2],
+      [1.2, 4.2],
+      [0.4, 3.5],
+      [0.4, 2.8],
+      [1.2, 2.2],
+      [2.8, 1.9],
+      [3.6, 1.3],
+      [3.6, 0.7],
+      [2.8, 0],
+      [1.2, 0],
+      [0.4, 0.7],
+    ],
+  ],
+  t: [
+    [
+      [1.8, 5.8],
+      [1.8, 0.8],
+      [2.6, 0],
+      [3.4, 0.3],
+    ],
+    [
+      [0.6, 4],
+      [3.2, 4],
+    ],
+  ],
+  u: [
+    [
+      [0.4, 4.2],
+      [0.4, 1],
+      [1.2, 0],
+      [2.6, 0],
+      [3.6, 1],
+    ],
+    [
+      [3.6, 4.2],
+      [3.6, 0],
+    ],
+  ],
+  v: [
+    [
+      [0.2, 4.2],
+      [2, 0],
+      [3.8, 4.2],
+    ],
+  ],
+  w: [
+    [
+      [0, 4.2],
+      [1, 0],
+      [2, 2.4],
+      [3, 0],
+      [4, 4.2],
+    ],
+  ],
+  x: [
+    [
+      [0.4, 4.2],
+      [3.6, 0],
+    ],
+    [
+      [3.6, 4.2],
+      [0.4, 0],
+    ],
+  ],
+  y: [
+    [
+      [0.4, 4.2],
+      [2, 0.2],
+    ],
+    [
+      [3.6, 4.2],
+      [1.2, -2],
+    ],
+  ],
+  z: [
+    [
+      [0.4, 4.2],
+      [3.6, 4.2],
+      [0.4, 0],
+      [3.6, 0],
+    ],
+  ],
+
+  // Digits 0–9
+  "0": [
+    [
+      [1, 0],
+      [3, 0],
+      [4, 1],
+      [4, 5],
+      [3, 6],
+      [1, 6],
+      [0, 5],
+      [0, 1],
+      [1, 0],
+    ],
+    [
+      [0.5, 1.2],
+      [3.5, 4.8],
+    ],
+  ],
+  "1": [
+    [
+      [1, 4.8],
+      [2.2, 6],
+      [2.2, 0],
+    ],
+    [
+      [1, 0],
+      [3.4, 0],
+    ],
+  ],
+  "2": [
+    [
+      [0.2, 4.8],
+      [1.2, 6],
+      [2.8, 6],
+      [3.8, 5],
+      [3.8, 3.8],
+      [0, 0],
+      [4, 0],
+    ],
+  ],
+  "3": [
+    [
+      [0.4, 5.2],
+      [1.2, 6],
+      [2.8, 6],
+      [3.8, 5],
+      [3.8, 4],
+      [2.4, 3.1],
+      [3.8, 2.2],
+      [3.8, 1],
+      [2.8, 0],
+      [1.2, 0],
+      [0.2, 0.9],
+    ],
+  ],
+  "4": [
+    [
+      [3, 0],
+      [3, 6],
+      [0, 2],
+      [4, 2],
+    ],
+  ],
+  "5": [
+    [
+      [3.8, 6],
+      [0.4, 6],
+      [0.2, 3.4],
+      [2.8, 3.4],
+      [3.8, 2.4],
+      [3.8, 1],
+      [2.8, 0],
+      [1, 0],
+      [0.2, 0.9],
+    ],
+  ],
+  "6": [
+    [
+      [3.6, 5.4],
+      [2.6, 6],
+      [1, 6],
+      [0, 4.6],
+      [0, 1],
+      [1, 0],
+      [3, 0],
+      [4, 1],
+      [4, 2.4],
+      [3, 3.3],
+      [0, 3.3],
+    ],
+  ],
+  "7": [
+    [
+      [0, 6],
+      [4, 6],
+      [1.2, 0],
+    ],
+  ],
+  "8": [
+    [
+      [1, 3.1],
+      [3, 3.1],
+      [3.8, 4],
+      [3.8, 5],
+      [3, 6],
+      [1, 6],
+      [0.2, 5],
+      [0.2, 4],
+      [1, 3.1],
+    ],
+    [
+      [1, 3.1],
+      [0, 2.2],
+      [0, 1],
+      [1, 0],
+      [3, 0],
+      [4, 1],
+      [4, 2.2],
+      [3, 3.1],
+    ],
+  ],
+  "9": [
+    [
+      [0.4, 0.6],
+      [1.4, 0],
+      [3, 0],
+      [4, 1.4],
+      [4, 5],
+      [3, 6],
+      [1, 6],
+      [0, 5],
+      [0, 3.6],
+      [1, 2.7],
+      [4, 2.7],
+    ],
+  ],
+
+  // Punctuation & symbols
+  ".": [[[2, 0.3]]],
+  ",": [
+    [
+      [2.2, 0.4],
+      [1.6, -0.8],
+    ],
+  ],
+  ":": [[[2, 4]], [[2, 1]]],
+  ";": [
+    [[2, 4]],
+    [
+      [2.2, 1],
+      [1.6, -0.5],
+    ],
+  ],
+  "!": [
+    [
+      [2, 6],
+      [2, 1.8],
+    ],
+    [[2, 0.3]],
+  ],
+  "?": [
+    [
+      [0.4, 4.8],
+      [1.4, 6],
+      [2.8, 6],
+      [3.8, 5],
+      [3.8, 4],
+      [2, 2.6],
+      [2, 1.8],
+    ],
+    [[2, 0.3]],
+  ],
+  "-": [
+    [
+      [0.6, 3],
+      [3.4, 3],
+    ],
+  ],
+  "+": [
+    [
+      [2, 4.6],
+      [2, 1.4],
+    ],
+    [
+      [0.4, 3],
+      [3.6, 3],
+    ],
+  ],
+  "=": [
+    [
+      [0.4, 3.9],
+      [3.6, 3.9],
+    ],
+    [
+      [0.4, 2.1],
+      [3.6, 2.1],
+    ],
+  ],
+  "/": [
+    [
+      [0.4, 0],
+      [3.6, 6],
+    ],
+  ],
+  "\\": [
+    [
+      [0.4, 6],
+      [3.6, 0],
+    ],
+  ],
+  _: [
+    [
+      [0, -0.4],
+      [4, -0.4],
+    ],
+  ],
+  "(": [
+    [
+      [2.8, 6],
+      [1.4, 4.5],
+      [1.4, 1.5],
+      [2.8, 0],
+    ],
+  ],
+  ")": [
+    [
+      [1.2, 6],
+      [2.6, 4.5],
+      [2.6, 1.5],
+      [1.2, 0],
+    ],
+  ],
+  "[": [
+    [
+      [3, 6],
+      [1.4, 6],
+      [1.4, 0],
+      [3, 0],
+    ],
+  ],
+  "]": [
+    [
+      [1, 6],
+      [2.6, 6],
+      [2.6, 0],
+      [1, 0],
+    ],
+  ],
+  "{": [
+    [
+      [3, 6],
+      [2, 5.4],
+      [2, 3.6],
+      [1, 3],
+      [2, 2.4],
+      [2, 0.6],
+      [3, 0],
+    ],
+  ],
+  "}": [
+    [
+      [1, 6],
+      [2, 5.4],
+      [2, 3.6],
+      [3, 3],
+      [2, 2.4],
+      [2, 0.6],
+      [1, 0],
+    ],
+  ],
+  "<": [
+    [
+      [3.4, 5],
+      [0.6, 3],
+      [3.4, 1],
+    ],
+  ],
+  ">": [
+    [
+      [0.6, 5],
+      [3.4, 3],
+      [0.6, 1],
+    ],
+  ],
+  "*": [
+    [
+      [2, 5],
+      [2, 1],
+    ],
+    [
+      [0.4, 4],
+      [3.6, 2],
+    ],
+    [
+      [0.4, 2],
+      [3.6, 4],
+    ],
+  ],
+  "#": [
+    [
+      [1.2, 6],
+      [0.8, 0],
+    ],
+    [
+      [3.2, 6],
+      [2.8, 0],
+    ],
+    [
+      [0.2, 4.2],
+      [3.8, 4.2],
+    ],
+    [
+      [0, 1.8],
+      [3.6, 1.8],
+    ],
+  ],
+  "@": [
+    [
+      [3.2, 2.2],
+      [2.4, 3.2],
+      [1.4, 3.2],
+      [1, 2.2],
+      [1.4, 1.4],
+      [2.6, 1.4],
+      [3.2, 2.2],
+      [3.6, 1.4],
+      [4, 2.6],
+      [4, 4.6],
+      [3, 5.8],
+      [1, 5.8],
+      [0, 4.6],
+      [0, 1.2],
+      [1, 0],
+      [3.4, 0],
+    ],
+  ],
+  "%": [
+    [
+      [0.4, 0],
+      [3.6, 6],
+    ],
+    [[0.8, 5.2]],
+    [[3.2, 0.8]],
+  ],
+  "&": [
+    [
+      [3.8, 0],
+      [0.6, 4],
+      [0.6, 5.2],
+      [1.4, 6],
+      [2.4, 6],
+      [3, 5.2],
+      [3, 4.4],
+      [0.2, 1.6],
+      [0.2, 0.8],
+      [1.2, 0],
+      [2.4, 0],
+      [3.8, 2],
+    ],
+  ],
+  "'": [
+    [
+      [2, 6],
+      [1.8, 4.5],
+    ],
+  ],
+  '"': [
+    [
+      [1.3, 6],
+      [1.3, 4.6],
+    ],
+    [
+      [2.7, 6],
+      [2.7, 4.6],
+    ],
+  ],
+  "~": [
+    [
+      [0.2, 3],
+      [1.1, 3.8],
+      [2.9, 2.2],
+      [3.8, 3],
+    ],
+  ],
+  "^": [
+    [
+      [0.6, 4.2],
+      [2, 6],
+      [3.4, 4.2],
+    ],
+  ],
+  "|": [
+    [
+      [2, 6],
+      [2, 0],
+    ],
+  ],
+  $: [
+    [
+      [3.6, 5],
+      [2.6, 5.6],
+      [1.2, 5.6],
+      [0.4, 4.8],
+      [0.4, 3.8],
+      [1.4, 3.1],
+      [2.8, 2.8],
+      [3.6, 2],
+      [3.6, 1],
+      [2.6, 0.4],
+      [1.2, 0.4],
+      [0.4, 1.1],
+    ],
+    [
+      [2, 6.4],
+      [2, -0.4],
+    ],
+  ],
+};
+
+function buildStrokeSegmentQuad(x0: number, y0: number, x1: number, y1: number, halfWidth: number): [number, number][] {
+  const dx = x1 - x0;
+  const dy = y1 - y0;
+  const len = Math.hypot(dx, dy);
+  if (len < 1e-6) {
+    const r = halfWidth * 1.15;
+    return [
+      [x0 - r, y0 - r],
+      [x0 + r, y0 - r],
+      [x0 + r, y0 + r],
+      [x0 - r, y0 + r],
+    ];
+  }
+  const tx = dx / len;
+  const ty = dy / len;
+  const nx = -ty * halfWidth;
+  const ny = tx * halfWidth;
+  // Extend slightly along tangent so polyline corners meet cleanly without notches
+  const ax = x0 - tx * halfWidth * 0.85;
+  const ay = y0 - ty * halfWidth * 0.85;
+  const bx = x1 + tx * halfWidth * 0.85;
+  const by = y1 + ty * halfWidth * 0.85;
+  return [
+    [ax - nx, ay - ny],
+    [bx - nx, by - ny],
+    [bx + nx, by + ny],
+    [ax + nx, ay + ny],
+  ];
+}
+
+/**
+ * Generates clean 2D extruded vector stroke glyph solids for OpenSCAD `text()`.
+ */
+function buildVectorTextSolid(
+  txt: string,
+  size: number,
+  halign: string,
+  valign: string,
+  spacing: number,
+  direction: string,
+): Solid | null {
+  const scaleY = size / 6;
+  const scaleX = scaleY * 0.92;
+  const strokeHalfW = Math.max(0.05, size * 0.065);
+  const charW = 4 * scaleX;
+  const charAdvance = size * 0.78 * Math.max(0.25, spacing);
+  const lineAdvance = size * 1.25 * Math.max(0.25, spacing);
+
+  const isVertical = direction === "ttb" || direction === "btt";
+  const chars = direction === "rtl" ? [...txt].reverse() : [...txt];
+
+  const rawQuads: [number, number][][] = [];
+  for (let i = 0; i < chars.length; i++) {
+    const ch = chars[i]!;
+    if (ch === " " || ch === "\t" || ch === "\n") continue;
+    const glyph = STROKE_FONT_5X7[ch] ?? STROKE_FONT_5X7[ch.toUpperCase()];
+    const ox = isVertical ? 0 : i * charAdvance;
+    const oy = isVertical ? (direction === "ttb" ? (chars.length - 1 - i) * lineAdvance : i * lineAdvance) : 0;
+
+    if (!glyph) {
+      // Unrecognized glyph: draw clean hollow box outline (4 strokes) instead of solid block
+      const outline: Array<[number, number]> = [
+        [ox, oy],
+        [ox + charW, oy],
+        [ox + charW, oy + size],
+        [ox, oy + size],
+        [ox, oy],
+      ];
+      for (let s = 0; s < outline.length - 1; s++) {
+        rawQuads.push(
+          buildStrokeSegmentQuad(outline[s]![0], outline[s]![1], outline[s + 1]![0], outline[s + 1]![1], strokeHalfW),
+        );
+      }
+      continue;
+    }
+
+    for (const polyline of glyph) {
+      if (polyline.length === 1) {
+        const [gx, gy] = polyline[0]!;
+        const px = ox + gx * scaleX;
+        const py = oy + gy * scaleY;
+        rawQuads.push(buildStrokeSegmentQuad(px, py, px, py, strokeHalfW));
+      } else {
+        for (let s = 0; s < polyline.length - 1; s++) {
+          const [gx0, gy0] = polyline[s]!;
+          const [gx1, gy1] = polyline[s + 1]!;
+          rawQuads.push(
+            buildStrokeSegmentQuad(
+              ox + gx0 * scaleX,
+              oy + gy0 * scaleY,
+              ox + gx1 * scaleX,
+              oy + gy1 * scaleY,
+              strokeHalfW,
+            ),
+          );
+        }
+      }
+    }
+  }
+
+  if (rawQuads.length === 0) return null;
+
+  let minX = Infinity,
+    maxX = -Infinity,
+    minY = Infinity,
+    maxY = -Infinity;
+  for (const quad of rawQuads) {
+    for (const [qx, qy] of quad) {
+      if (qx < minX) minX = qx;
+      if (qx > maxX) maxX = qx;
+      if (qy < minY) minY = qy;
+      if (qy > maxY) maxY = qy;
+    }
+  }
+
+  const dx = halign === "center" ? -(minX + maxX) / 2 : halign === "right" ? -maxX : 0;
+  const dy = valign === "center" ? -(minY + maxY) / 2 : valign === "top" ? -maxY : valign === "bottom" ? -minY : 0;
+
+  const strokeSolids: Solid[] = rawQuads.map((quad) =>
+    linearExtrude(dx === 0 && dy === 0 ? quad : quad.map(([qx, qy]): [number, number] => [qx + dx, qy + dy]), 1.0),
+  );
+
+  // Balanced binary union tree keeps CSG tree shallow for fast evaluation
+  let level = strokeSolids;
+  while (level.length > 1) {
+    const next: Solid[] = [];
+    for (let i = 0; i < level.length; i += 2) {
+      if (i + 1 < level.length) next.push(union(level[i]!, level[i + 1]!));
+      else next.push(level[i]!);
+    }
+    level = next;
+  }
+  return level[0]!;
+}
+
+/**
+ * Converts indexed `LoadedMeshBuffers` (`.stl` or `.obj`) into a deduplicated `PolyhedronSolid`.
+ */
+function loadedMeshToSolid(mesh: LoadedMeshBuffers, center: boolean, scaleFactor = 1): Solid | null {
+  const verts = mesh.vertices;
+  const idx = mesh.indices;
+  if (verts.length < 9 || idx.length < 3) return null;
+
+  const s = Number.isFinite(scaleFactor) && scaleFactor > 0 ? scaleFactor : 1;
+  const pointMap = new Map<string, number>();
+  const points: Vec3[] = [];
+  const remap = new Uint32Array(Math.floor(verts.length / 3));
+
+  let minX = Infinity,
+    minY = Infinity,
+    minZ = Infinity;
+  let maxX = -Infinity,
+    maxY = -Infinity,
+    maxZ = -Infinity;
+
+  for (let v = 0; v < remap.length; v++) {
+    const x = verts[v * 3]! * s;
+    const y = verts[v * 3 + 1]! * s;
+    const z = verts[v * 3 + 2]! * s;
+    const key = `${Math.round(x * 1e6)},${Math.round(y * 1e6)},${Math.round(z * 1e6)}`;
+    let mapped = pointMap.get(key);
+    if (mapped === undefined) {
+      mapped = points.length;
+      pointMap.set(key, mapped);
+      points.push([x, y, z]);
+      if (x < minX) minX = x;
+      if (y < minY) minY = y;
+      if (z < minZ) minZ = z;
+      if (x > maxX) maxX = x;
+      if (y > maxY) maxY = y;
+      if (z > maxZ) maxZ = z;
+    }
+    remap[v] = mapped;
+  }
+
+  const faces: number[][] = [];
+  for (let i = 0; i + 2 < idx.length; i += 3) {
+    const a = remap[idx[i]!]!;
+    const b = remap[idx[i + 1]!]!;
+    const c = remap[idx[i + 2]!]!;
+    if (a !== b && b !== c && c !== a) {
+      faces.push([a, b, c]);
+    }
+  }
+  if (points.length < 3 || faces.length === 0) return null;
+
+  if (center && Number.isFinite(minX)) {
+    const cx = (minX + maxX) * 0.5;
+    const cy = (minY + maxY) * 0.5;
+    const cz = (minZ + maxZ) * 0.5;
+    for (let i = 0; i < points.length; i++) {
+      const p = points[i]!;
+      points[i] = [p[0] - cx, p[1] - cy, p[2] - cz];
+    }
+  }
+
+  return polyhedron({ points, faces });
+}
+
+function getSvgAttr(el: XmlElement, name: string): string | undefined {
+  const lower = name.toLowerCase();
+  return el.attributes.find((a) => a.name.toLowerCase() === lower)?.value;
+}
+
+function parseSvgNumericList(raw: string): number[] {
+  const nums: number[] = [];
+  const matches = raw.match(/[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?/g);
+  if (!matches) return nums;
+  for (const m of matches) {
+    const n = Number.parseFloat(m);
+    if (Number.isFinite(n)) nums.push(n);
+  }
+  return nums;
+}
+
+/**
+ * Parses basic SVG `<polygon>`, `<rect>`, and `<circle>` elements into 2D extruded `@modelscript/cad` solids.
+ */
+function importSvgToSolid(svgText: string, center: boolean, fn: number): Solid | null {
+  const parsed = parseXml(svgText);
+  if (!parsed.root) return null;
+
+  const shapeSolids: Solid[] = [];
+  const visit = (el: XmlElement) => {
+    const idx = el.name.indexOf(":");
+    const tag = (idx >= 0 ? el.name.slice(idx + 1) : el.name).toLowerCase();
+    if (tag === "polygon" || tag === "polyline") {
+      const nums = parseSvgNumericList(getSvgAttr(el, "points") ?? "");
+      const poly: [number, number][] = [];
+      for (let i = 0; i + 1 < nums.length; i += 2) {
+        poly.push([nums[i]!, nums[i + 1]!]);
+      }
+      if (poly.length >= 3) {
+        shapeSolids.push(linearExtrude(poly, 1.0));
+      }
+    } else if (tag === "rect") {
+      const x = Number.parseFloat(getSvgAttr(el, "x") ?? "0") || 0;
+      const y = Number.parseFloat(getSvgAttr(el, "y") ?? "0") || 0;
+      const w = Number.parseFloat(getSvgAttr(el, "width") ?? "0") || 0;
+      const h = Number.parseFloat(getSvgAttr(el, "height") ?? "0") || 0;
+      if (w > 0 && h > 0) {
+        shapeSolids.push(
+          linearExtrude(
+            [
+              [x, y],
+              [x + w, y],
+              [x + w, y + h],
+              [x, y + h],
+            ],
+            1.0,
+          ),
+        );
+      }
+    } else if (tag === "circle") {
+      const cx = Number.parseFloat(getSvgAttr(el, "cx") ?? "0") || 0;
+      const cy = Number.parseFloat(getSvgAttr(el, "cy") ?? "0") || 0;
+      const r = Number.parseFloat(getSvgAttr(el, "r") ?? "0") || 0;
+      if (r > 0) {
+        const segs = Math.max(8, fn);
+        const poly: [number, number][] = [];
+        for (let i = 0; i < segs; i++) {
+          const th = (i / segs) * 2 * Math.PI;
+          poly.push([cx + r * Math.cos(th), cy + r * Math.sin(th)]);
+        }
+        shapeSolids.push(linearExtrude(poly, 1.0));
+      }
+    }
+    for (const ch of el.children) visit(ch);
+  };
+
+  visit(parsed.root);
+  if (shapeSolids.length === 0) return null;
+
+  let acc = shapeSolids[0]!;
+  for (let i = 1; i < shapeSolids.length; i++) {
+    acc = union(acc, shapeSolids[i]!);
+  }
+  if (center) {
+    const aabb = computeSolidAABB(acc);
+    acc = translate(acc, [-(aabb.min[0] + aabb.max[0]) * 0.5, -(aabb.min[1] + aabb.max[1]) * 0.5, 0]);
+  }
+  return acc;
+}
+
+/**
+ * Generates a watertight heightmap `PolyhedronSolid` from a whitespace-delimited elevation matrix.
+ */
+function buildSurfaceSolid(matrixText: string, center: boolean, invert: boolean): Solid | null {
+  const rows: number[][] = [];
+  for (const rawLine of matrixText.split(/\r?\n/)) {
+    const trimmed = rawLine.trim();
+    if (!trimmed || trimmed.startsWith("#")) continue;
+    const vals = trimmed
+      .split(/\s+/)
+      .map((t) => Number.parseFloat(t))
+      .filter((n) => Number.isFinite(n));
+    if (vals.length >= 2) {
+      rows.push(vals);
+    }
+  }
+
+  const rowCount = rows.length;
+  if (rowCount < 2) return null;
+  const colCount = Math.min(...rows.map((r) => r.length));
+  if (colCount < 2) return null;
+
+  let minH = Infinity;
+  const zGrid: number[][] = [];
+  for (let r = 0; r < rowCount; r++) {
+    const zRow: number[] = [];
+    for (let c = 0; c < colCount; c++) {
+      const rawZ = rows[r]![c]!;
+      const z = invert ? -rawZ : rawZ;
+      if (z < minH) minH = z;
+      zRow.push(z);
+    }
+    zGrid.push(zRow);
+  }
+
+  const baseZ = minH > 0 ? 0 : minH - 1;
+  const ox = center ? -(colCount - 1) * 0.5 : 0;
+  const oy = center ? -(rowCount - 1) * 0.5 : 0;
+
+  const points: Vec3[] = [];
+  for (let r = 0; r < rowCount; r++) {
+    for (let c = 0; c < colCount; c++) {
+      points.push([ox + c, oy + r, zGrid[r]![c]!]);
+    }
+  }
+  const nTop = rowCount * colCount;
+  for (let r = 0; r < rowCount; r++) {
+    for (let c = 0; c < colCount; c++) {
+      points.push([ox + c, oy + r, baseZ]);
+    }
+  }
+
+  const topIdx = (r: number, c: number) => r * colCount + c;
+  const botIdx = (r: number, c: number) => nTop + r * colCount + c;
+  const faces: number[][] = [];
+
+  // Top & bottom surfaces
+  for (let r = 0; r < rowCount - 1; r++) {
+    for (let c = 0; c < colCount - 1; c++) {
+      const t00 = topIdx(r, c);
+      const t10 = topIdx(r, c + 1);
+      const t01 = topIdx(r + 1, c);
+      const t11 = topIdx(r + 1, c + 1);
+      faces.push([t00, t10, t11], [t00, t11, t01]);
+
+      const b00 = botIdx(r, c);
+      const b10 = botIdx(r, c + 1);
+      const b01 = botIdx(r + 1, c);
+      const b11 = botIdx(r + 1, c + 1);
+      faces.push([b00, b11, b10], [b00, b01, b11]);
+    }
+  }
+
+  // South wall (r = 0, outward -Y) and North wall (r = rowCount - 1, outward +Y)
+  for (let c = 0; c < colCount - 1; c++) {
+    const tS0 = topIdx(0, c);
+    const tS1 = topIdx(0, c + 1);
+    const bS0 = botIdx(0, c);
+    const bS1 = botIdx(0, c + 1);
+    faces.push([bS0, bS1, tS1], [bS0, tS1, tS0]);
+
+    const rLast = rowCount - 1;
+    const tN0 = topIdx(rLast, c);
+    const tN1 = topIdx(rLast, c + 1);
+    const bN0 = botIdx(rLast, c);
+    const bN1 = botIdx(rLast, c + 1);
+    faces.push([bN0, tN1, bN1], [bN0, tN0, tN1]);
+  }
+
+  // West wall (c = 0, outward -X) and East wall (c = colCount - 1, outward +X)
+  for (let r = 0; r < rowCount - 1; r++) {
+    const tW0 = topIdx(r, 0);
+    const tW1 = topIdx(r + 1, 0);
+    const bW0 = botIdx(r, 0);
+    const bW1 = botIdx(r + 1, 0);
+    faces.push([bW0, tW1, bW1], [bW0, tW0, tW1]);
+
+    const cLast = colCount - 1;
+    const tE0 = topIdx(r, cLast);
+    const tE1 = topIdx(r + 1, cLast);
+    const bE0 = botIdx(r, cLast);
+    const bE1 = botIdx(r + 1, cLast);
+    faces.push([bE0, bE1, tE1], [bE0, tE1, tE0]);
+  }
+
+  return polyhedron({ points, faces });
+}
+
+/**
+ * Recursively decomposes `Union` nodes (including across `Transform` / `TaggedPatch` wrappers)
+ * so Minkowski sums distribute over unions: `minkowski(A ∪ B, C) = minkowski(A, C) ∪ minkowski(B, C)`.
+ */
+function decomposeUnionSolids(solid: Solid): Solid[] {
+  switch (solid.kind) {
+    case SolidKind.Union:
+      return [...decomposeUnionSolids(solid.left), ...decomposeUnionSolids(solid.right)];
+    case SolidKind.Transform: {
+      const parts = decomposeUnionSolids(solid.child);
+      if (parts.length <= 1) return [solid];
+      return parts.map((p) => Object.freeze({ ...solid, child: p }) as Solid);
+    }
+    case SolidKind.TaggedPatch: {
+      const parts = decomposeUnionSolids(solid.child);
+      if (parts.length <= 1) return [solid];
+      return parts.map((p) => Object.freeze({ ...solid, child: p }) as Solid);
+    }
+    default:
+      return [solid];
+  }
+}
+
+function minkowskiConvexPair(a: Solid, b: Solid): Solid {
+  const aVerts = extractExtremeVertices(extractSolidVertices(a), 48);
+  const bVerts = extractExtremeVertices(extractSolidVertices(b), 32);
+  const sumVerts: Vec3[] = [];
+  for (const [ax, ay, az] of aVerts) {
+    for (const [bx, by, bz] of bVerts) {
+      sumVerts.push([ax + bx, ay + by, az + bz]);
+    }
+  }
+  const minkData = computeConvexHull3D(sumVerts);
+  if (minkData) {
+    return polyhedron(minkData);
+  }
+  return union(a, b);
+}
+
+function minkowskiPair(a: Solid, b: Solid): Solid {
+  const partsA = decomposeUnionSolids(a);
+  const partsB = decomposeUnionSolids(b);
+  if (partsA.length === 1 && partsB.length === 1) {
+    return minkowskiConvexPair(partsA[0]!, partsB[0]!);
+  }
+  if (partsA.length * partsB.length > 64) {
+    return minkowskiConvexPair(a, b);
+  }
+  const results: Solid[] = [];
+  for (const pa of partsA) {
+    for (const pb of partsB) {
+      results.push(minkowskiConvexPair(pa, pb));
+    }
+  }
+  let acc = results[0]!;
+  for (let i = 1; i < results.length; i++) {
+    acc = union(acc, results[i]!);
+  }
+  return acc;
+}
+
+/**
  * Interpreter that evaluates OpenSCAD CST nodes into `@modelscript/cad` CSG `Solid` trees.
  */
 export class ScadEvaluator {
@@ -595,6 +2384,7 @@ export class ScadEvaluator {
   private globalScope: Scope;
   private workspace?: UnifiedWorkspace | undefined;
   private currentUri?: string | undefined;
+  private resolveFile?: ((filename: string) => string | undefined) | undefined;
   private activeDirectiveStack = new Set<string>();
   private callDepth = 0;
   private isolatedSolids: Solid[] = [];
@@ -604,6 +2394,7 @@ export class ScadEvaluator {
     this.globalScope = new Scope();
     this.workspace = options?.workspace ?? options?.workspaceIndex;
     this.currentUri = options?.uri;
+    this.resolveFile = options?.resolveFile;
     if (options?.variables) {
       for (const [k, v] of Object.entries(options.variables)) {
         this.globalScope.setVar(k, v);
@@ -707,6 +2498,21 @@ export class ScadEvaluator {
       uri: depInfo.uri,
       rootNode: parseScadSource(depInfo.sourceText),
     };
+  }
+
+  private resolveExternalFileContent(filename: string): string | undefined {
+    if (!filename) return undefined;
+    if (this.resolveFile) {
+      const resolved = this.resolveFile(filename);
+      if (resolved !== undefined) return resolved;
+    }
+    if (this.workspace) {
+      const direct = this.workspace.getDocument(filename)?.text;
+      if (direct !== undefined) return direct;
+      const depInfo = resolveScadDependencyInfo(this.workspace, filename, this.currentUri);
+      if (depInfo?.sourceText !== undefined) return depInfo.sourceText;
+    }
+    return undefined;
   }
 
   /**
@@ -1572,24 +3378,9 @@ export class ScadEvaluator {
       }
       if (opText.startsWith("minkowski")) {
         if (childSolids.length === 1) return childSolids[0]!;
-        let accVerts = extractExtremeVertices(extractSolidVertices(childSolids[0]!), 48);
-        for (let i = 1; i < childSolids.length; i++) {
-          const bVerts = extractExtremeVertices(extractSolidVertices(childSolids[i]!), 32);
-          const sumVerts: Vec3[] = [];
-          for (const [ax, ay, az] of accVerts) {
-            for (const [bx, by, bz] of bVerts) {
-              sumVerts.push([ax + bx, ay + by, az + bz]);
-            }
-          }
-          accVerts = extractExtremeVertices(sumVerts, 64);
-        }
-        const minkData = computeConvexHull3D(accVerts);
-        if (minkData) {
-          return polyhedron(minkData);
-        }
         let acc = childSolids[0]!;
         for (let i = 1; i < childSolids.length; i++) {
-          acc = union(acc, childSolids[i]!);
+          acc = minkowskiPair(acc, childSolids[i]!);
         }
         return acc;
       }
@@ -2139,21 +3930,8 @@ export class ScadEvaluator {
         if (attached.length === 0) return null;
         let acc = attached[0]!;
         for (let i = 1; i < attached.length; i++) acc = union(acc, attached[i]!);
-        const bbox = computeSolidAABB(acc);
-        const minX = bbox.min[0];
-        const maxX = bbox.max[0];
-        const minY = bbox.min[1];
-        const maxY = bbox.max[1];
-        if (maxX - minX < 1e-6 || maxY - minY < 1e-6) return null;
-        return linearExtrude(
-          [
-            [minX, minY],
-            [maxX, minY],
-            [maxX, maxY],
-            [minX, maxY],
-          ],
-          1.0,
-        );
+        const cut = Boolean(args.positional[0] ?? args.named.get("cut") ?? false);
+        return projectSolidToZ0(acc, cut);
       }
 
       if (modName === "text") {
@@ -2162,38 +3940,48 @@ export class ScadEvaluator {
         const size = Math.max(0.5, Number(args.positional[1] ?? args.named.get("size") ?? 10));
         const halign = String(args.named.get("halign") ?? "left");
         const valign = String(args.named.get("valign") ?? "baseline");
-        const charAdvance = size * 0.72;
-        const charWidth = size * 0.56;
-        const totalWidth = Math.max(charWidth, txt.length * charAdvance - (charAdvance - charWidth));
-        const startX = halign === "center" ? -totalWidth / 2 : halign === "right" ? -totalWidth : 0;
-        const startY = valign === "center" ? -size / 2 : valign === "top" ? -size : 0;
-        const glyphSolids: Solid[] = [];
-        for (let i = 0; i < txt.length; i++) {
-          if (txt[i] === " ") continue;
-          const x0 = startX + i * charAdvance;
-          const x1 = x0 + charWidth;
-          glyphSolids.push(
-            linearExtrude(
-              [
-                [x0, startY],
-                [x1, startY],
-                [x1, startY + size],
-                [x0, startY + size],
-              ],
-              1.0,
-            ),
-          );
-        }
-        if (glyphSolids.length === 0) return null;
-        let acc = glyphSolids[0]!;
-        for (let i = 1; i < glyphSolids.length; i++) acc = union(acc, glyphSolids[i]!);
-        return acc;
+        const spacing = Number(args.named.get("spacing") ?? 1);
+        const direction = String(args.named.get("direction") ?? "ltr");
+        return buildVectorTextSolid(txt, size, halign, valign, Number.isFinite(spacing) ? spacing : 1, direction);
       }
 
       if (modName === "torus") {
         const R = Number(args.positional[0] ?? args.named.get("R") ?? args.named.get("majorRadius") ?? 10);
         const r = Number(args.positional[1] ?? args.named.get("r") ?? args.named.get("minorRadius") ?? 2);
         return torus({ major: R, minor: r });
+      }
+
+      if (modName === "import") {
+        const file = String(args.positional[0] ?? args.named.get("file") ?? "").trim();
+        const fileContent = this.resolveExternalFileContent(file);
+        if (!fileContent) return null;
+        const center = Boolean(args.named.get("center") ?? false);
+        const scaleFactor = Number(args.named.get("scale") ?? 1);
+        const ext = file.split(".").pop()?.toLowerCase() ?? "";
+        const fn = Math.max(8, Number(args.named.get("$fn") ?? scope.getVar("$fn") ?? 24));
+        if (ext === "stl" || (ext === "" && /^\s*solid\b/i.test(fileContent))) {
+          return loadedMeshToSolid(parseStlMesh(fileContent), center, scaleFactor);
+        }
+        if (ext === "obj" || (ext === "" && /^\s*(?:v|vn|f)\s+/m.test(fileContent))) {
+          return loadedMeshToSolid(parseObjMesh(fileContent), center, scaleFactor);
+        }
+        if (ext === "svg" || fileContent.trimStart().startsWith("<")) {
+          const svgSolid = importSvgToSolid(fileContent, center, fn);
+          if (svgSolid && Number.isFinite(scaleFactor) && scaleFactor > 0 && scaleFactor !== 1) {
+            return scale(svgSolid, [scaleFactor, scaleFactor, 1]);
+          }
+          return svgSolid;
+        }
+        return null;
+      }
+
+      if (modName === "surface") {
+        const file = String(args.positional[0] ?? args.named.get("file") ?? "").trim();
+        const fileContent = this.resolveExternalFileContent(file);
+        if (!fileContent) return null;
+        const center = Boolean(args.positional[1] ?? args.named.get("center") ?? false);
+        const invert = Boolean(args.positional[2] ?? args.named.get("invert") ?? false);
+        return buildSurfaceSolid(fileContent, center, invert);
       }
 
       const modDef = scope.getModule(modName);

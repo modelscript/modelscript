@@ -96,6 +96,7 @@ import { preloadOpenAlexS3Slice } from "./services/openalex.js";
 import { SysML2OmgService } from "./services/sysml2-omg-service.js";
 import { LibraryStorage } from "./storage.js";
 import { SANCTIONED_COUNTRIES, SANCTIONED_REGIONS } from "./util/compliance.js";
+import { isReadOnlyRegistryHost } from "./util/federated-package.js";
 import { PeriodicWorker } from "./util/periodic-worker.js";
 import { seedInitialAdmin } from "./util/seed-admin.js";
 import { seedPrepackagedLibraries } from "./util/seed-examples.js";
@@ -596,7 +597,13 @@ export function createApp(options?: AppOptions | LibraryStorage): express.Expres
           req.path.startsWith("/actor") ||
           req.path.startsWith("/users/")));
 
-    if (process.env["NODE_ENV"] === "production" && !isPublicFederationPath) {
+    const forwardedHost =
+      typeof req.headers["x-forwarded-host"] === "string" ? req.headers["x-forwarded-host"] : undefined;
+    const isReadOnlyRegistry = isReadOnlyRegistryHost(forwardedHost || req.get("host"));
+    const isPublicReadOnlyRegistryReq =
+      isReadOnlyRegistry && (req.method === "GET" || req.method === "HEAD" || req.method === "OPTIONS");
+
+    if (process.env["NODE_ENV"] === "production" && !isPublicFederationPath && !isPublicReadOnlyRegistryReq) {
       if (allowedOrigins.size > 0) {
         if (requestOrigin && allowedOrigins.has(requestOrigin)) {
           res.header("Access-Control-Allow-Origin", requestOrigin);
@@ -646,6 +653,18 @@ export function createApp(options?: AppOptions | LibraryStorage): express.Expres
 
     if (req.method === "OPTIONS") {
       res.sendStatus(204);
+      return;
+    }
+
+    // Enforce read-only stateless behavior on registry.modelscript.org (no sign-ins or writes; publish on a federated Ansatz node)
+    if (isReadOnlyRegistry && req.method !== "GET" && req.method !== "HEAD") {
+      const canonicalNode = (process.env["PUBLIC_URL"] || "https://ansatz.social").replace(/\/$/, "");
+      res.setHeader("Allow", "GET, HEAD, OPTIONS");
+      res.status(405).json({
+        error: "registry.modelscript.org is a read-only federated package index.",
+        hint: `Publish packages or authenticate directly on your federated Ansatz node (e.g., ${canonicalNode}).`,
+        publishOrigin: canonicalNode,
+      });
       return;
     }
     next();
@@ -990,11 +1009,12 @@ export function createApp(options?: AppOptions | LibraryStorage): express.Expres
 
   // Health check
   app.get("/health", (_req, res) => {
+    const historianEnabled = featureFlagService.isEnabled("timescaledb_historian");
     res.json({
       status: "ok",
       edition: isEnterpriseEditionActive() ? "ee" : "ce",
       mqtt: mqttClient ? "connected" : "unavailable",
-      historian: dbPool ? "connected" : "unavailable",
+      ...(historianEnabled ? { historian: dbPool ? "connected" : "unavailable" } : {}),
     });
   });
 
@@ -1007,6 +1027,7 @@ export function createApp(options?: AppOptions | LibraryStorage): express.Expres
         : { currentVersion: null, pendingCount: 0, checksumMatch: false };
       const settings = dbOpen ? database.getInstanceSettings() : null;
       const isReady = dbOpen && migStatus.pendingCount === 0;
+      const historianEnabled = featureFlagService.isEnabled("timescaledb_historian");
       res.status(dbOpen ? 200 : 503).json({
         status: isReady ? "ready" : dbOpen ? "degraded" : "unavailable",
         ready: isReady,
@@ -1021,7 +1042,7 @@ export function createApp(options?: AppOptions | LibraryStorage): express.Expres
           checksumMatch: migStatus.checksumMatch,
         },
         mqtt: mqttClient ? "connected" : "unavailable",
-        historian: dbPool ? "connected" : "unavailable",
+        ...(historianEnabled ? { historian: dbPool ? "connected" : "unavailable" } : {}),
         timestamp: new Date().toISOString(),
       });
     } catch (err: unknown) {
