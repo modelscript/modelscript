@@ -15,7 +15,7 @@ import React, { useEffect } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import styled, { keyframes } from "styled-components";
 import { useAuth } from "../AuthContext";
-import { AnsatzMark } from "../components/AnsatzLogo";
+import { BrandMark } from "../components/BrandLogo";
 import { useFeatureFlag } from "../FeatureFlagContext";
 import { useInstanceBranding } from "../InstanceBrandingContext";
 import { useTheme } from "../theme";
@@ -454,7 +454,7 @@ export const LogoutPage: React.FC = () => {
   const { user, logout, lastLoggedOutUser, clearJustLoggedOut } = useAuth();
   const branding = useInstanceBranding();
   const { theme, toggleTheme } = useTheme();
-  const brandName = branding.instanceName || "Ansatz";
+  const brandName = branding.instanceName || "ModelScript Network";
   const hasRepos = useFeatureFlag(["git_repositories", "repositories"]);
 
   // If a signed-in user navigates directly to /logout, sign them out immediately.
@@ -490,7 +490,7 @@ export const LogoutPage: React.FC = () => {
     <PageShell data-testid="logout-confirmation-page">
       <TopBar>
         <BrandLink to="/explore" onClick={() => clearJustLoggedOut()}>
-          <AnsatzMark
+          <BrandMark
             size={34}
             logoUrl={branding.brandLogoUrl}
             alt={brandName}

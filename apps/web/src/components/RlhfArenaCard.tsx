@@ -199,7 +199,7 @@ export const RlhfArenaCard: React.FC<RlhfArenaCardProps> = ({
         <span style={{ fontSize: 12, color: "var(--ms-text-2, #94a3b8)" }}>
           {annotationCount} verified community {annotationCount === 1 ? "annotation" : "annotations"}
         </span>
-        <LaunchLink to={`/annotate/${id}`}>Open Split-View Ansatz Annotator →</LaunchLink>
+        <LaunchLink to={`/annotate/${id}`}>Open Split-View ModelScript Annotator →</LaunchLink>
       </FooterRow>
     </CardRoot>
   );

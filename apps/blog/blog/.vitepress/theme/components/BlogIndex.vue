@@ -52,7 +52,7 @@ function formatDate(isoDate: string): string {
       <h1 class="ms-blog-headline">Computable Engineering, Live in the Browser</h1>
       <p class="ms-blog-lead">
         Deep dives on polyglot simulation, linear-memory WebAssembly compilers, formal verification, and interactive
-        Ansatz artifacts you can run directly inside every post.
+        ModelScript artifacts you can run directly inside every post.
       </p>
     </header>
 

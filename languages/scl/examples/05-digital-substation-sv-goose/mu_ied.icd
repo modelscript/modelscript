@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <SCL xmlns="http://www.iec.ch/61850/2003/SCL" version="2007" revision="B">
-  <Header id="MU_BAY1_ICD" version="1.0" revision="1.0" toolID="Ansatz"/>
+  <Header id="MU_BAY1_ICD" version="1.0" revision="1.0" toolID="Editor"/>
   <IED name="MU_BAY1" desc="IEC 61850-9-2LE Merging Unit" type="SAM600" manufacturer="Hitachi">
     <AccessPoint name="AP1">
       <Server>

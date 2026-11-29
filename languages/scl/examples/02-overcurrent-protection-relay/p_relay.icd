@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <SCL xmlns="http://www.iec.ch/61850/2003/SCL" version="2007" revision="B">
-  <Header id="FEEDER_OC_RELAY_ICD" version="1.0" revision="1.0" toolID="Ansatz"/>
+  <Header id="FEEDER_OC_RELAY_ICD" version="1.0" revision="1.0" toolID="Editor"/>
   <Communication>
     <SubNetwork name="STATION_BUS" type="8-MMS">
       <ConnectedAP iedName="RELAY_OC1" apName="AP1">

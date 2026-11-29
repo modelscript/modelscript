@@ -76,7 +76,7 @@ test("Email, 2FA, Registration & Admin Governance Across Deployment Modes", asyn
 
       const smtpMailer = new MailerService({
         driver: "smtp",
-        defaultFrom: "Ansatz <noreply@corp.internal>",
+        defaultFrom: "ModelScript <noreply@corp.internal>",
         publicUrl: "https://hub.corp.internal",
       });
 
@@ -450,7 +450,7 @@ test("Email, 2FA, Registration & Admin Governance Across Deployment Modes", asyn
           .set("x-admin-sudo-token", sudoToken)
           .send({
             username: "provisioned_researcher",
-            email: "researcher@ansatz.social",
+            email: "researcher@modelscript.net",
             password: "ProvisionedPassword123!",
             displayName: "Dr. Provisioned",
             role: "moderator",

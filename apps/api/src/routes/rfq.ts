@@ -40,7 +40,7 @@ export function rfqRouter(eqService?: EngineeringQueryService): Router {
       const bundle = await RfqBundleGenerator.generateBundle({
         projectName: projectName ?? `Space_${spaceId}`,
         revision: revision ?? "1.0.0",
-        oemName: oemName ?? "Ansatz Space Member",
+        oemName: oemName ?? "ModelScript Space Member",
         oemContact: oemContact ?? "oem@modelscript.org",
         layout,
         bomComponents,

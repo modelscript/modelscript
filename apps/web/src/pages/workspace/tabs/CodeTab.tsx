@@ -152,7 +152,7 @@ export const CodeTab: React.FC<CodeTabProps> = ({ projectId, repo, provider }) =
   const hasCae = useFeatureFlag("cae_cloud_solver");
   const hasMsxLang = useLanguageEnabled("modelscript");
   const branding = useInstanceBranding();
-  const brandName = branding.instanceName || "Ansatz";
+  const brandName = branding.instanceName || "ModelScript";
   const { theme } = useTheme();
   const navigate = useNavigate();
 
@@ -875,9 +875,9 @@ git push -u origin ${defaultBranch}`}
                             `/editor?dialect=${encodeURIComponent(dialect)}&title=${encodeURIComponent(title)}&code=${encodeURIComponent(fileContent)}`,
                           );
                         }}
-                        title="Simulate or inspect this model in Ansatz"
+                        title="Simulate or inspect this model in ModelScript"
                       >
-                        Open in Ansatz
+                        Open in ModelScript
                       </Button>
                     )}
 

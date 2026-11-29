@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 /**
- * @modelscript/usd — OpenUSD (.usda) 3D Scenegraph Tessellator for Ansatz & CAD Viewers.
+ * @modelscript/usd — OpenUSD (.usda) 3D Scenegraph Tessellator for Editor & CAD Viewers.
  *
  * Converts parsed UsdStage prims (Mesh, Cube, Sphere, Cylinder, Cone, Capsule, Plane,
  * PointInstancer, Xform) with UsdShade/UsdPreviewSurface PBR materials and in-stage

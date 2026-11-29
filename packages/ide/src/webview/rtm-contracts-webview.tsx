@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { useEditorTheme } from "@modelscript/editor/host";
-import { AnsatzRtmContractsPanel } from "@modelscript/editor/workbench/panels/AnsatzRtmContractsPanel.js";
+import { EditorRtmContractsPanel } from "@modelscript/editor/workbench/panels/EditorRtmContractsPanel.js";
 import React, { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { getVsCodeWebviewApi, useVsCodeHostActions, VsCodeEditorHostProvider } from "./shared/vscode-editor-host.js";
@@ -43,7 +43,7 @@ const RtmContractsWebviewInner: React.FC = () => {
 
   return (
     <div style={{ width: "100%", height: "100vh", overflow: "auto", boxSizing: "border-box" }}>
-      <AnsatzRtmContractsPanel
+      <EditorRtmContractsPanel
         documentUri={documentUri}
         colorMode={theme}
         onRevealLine={(line) => actions.revealLine(line)}

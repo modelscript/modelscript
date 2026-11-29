@@ -32,7 +32,7 @@ export const SIMULATION_COLORS: string[] = [
   "#bc8cff",
 ];
 
-export interface AnsatzIconShapeTool {
+export interface EditorIconShapeTool {
   id: string;
   label: string;
   title: string;
@@ -42,13 +42,13 @@ export interface AnsatzIconShapeTool {
   primitive: Record<string, unknown>;
 }
 
-export interface AnsatzDiagramTypeOption {
+export interface EditorDiagramTypeOption {
   id: string;
   label: string;
-  iconTools?: readonly AnsatzIconShapeTool[] | undefined;
+  iconTools?: readonly EditorIconShapeTool[] | undefined;
 }
 
-export const MODELICA_ICON_SHAPE_TOOLS: readonly AnsatzIconShapeTool[] = [
+export const MODELICA_ICON_SHAPE_TOOLS: readonly EditorIconShapeTool[] = [
   {
     id: "rect",
     label: "Rect",
@@ -140,7 +140,7 @@ export const MODELICA_ICON_SHAPE_TOOLS: readonly AnsatzIconShapeTool[] = [
   },
 ];
 
-export type AnsatzSyntaxFamily =
+export type EditorSyntaxFamily =
   | "modelica"
   | "sysml2"
   | "step"
@@ -157,16 +157,16 @@ export type AnsatzSyntaxFamily =
   | "simulink"
   | "plaintext";
 
-export type AnsatzDefaultView = "diagram" | "3d" | "simulation" | "inspector" | "code";
+export type EditorDefaultView = "diagram" | "3d" | "simulation" | "inspector" | "code";
 
-export interface AnsatzLanguageInfo {
+export interface EditorLanguageInfo {
   id: string;
   name: string;
   label?: string | undefined;
   tier?: "beta" | "alpha" | "pre-alpha" | undefined;
   ext: string;
   extensions: string[];
-  family: AnsatzSyntaxFamily;
+  family: EditorSyntaxFamily;
   defaultCode: string;
   defaultFiles?: Record<string, string> | undefined;
   defaultActiveFile?: string | undefined;
@@ -174,10 +174,10 @@ export interface AnsatzLanguageInfo {
   supportsSimulation: boolean;
   supports3d: boolean;
   /** Preferred default visualizer/editor view for this language (defaults to diagram, or 3d when 2D diagram is unsupported). */
-  defaultView?: AnsatzDefaultView | undefined;
+  defaultView?: EditorDefaultView | undefined;
   /** Whether to open in split code+visualizer mode by default (defaults to true unless defaultView is "code"). */
   defaultSplit?: boolean | undefined;
-  diagramTypes?: AnsatzDiagramTypeOption[];
+  diagramTypes?: EditorDiagramTypeOption[];
   featureFlag?: string | undefined;
   hiddenByDefault?: boolean | undefined;
 }
@@ -207,7 +207,7 @@ export function isLanguageFlagEnabled(langIdOrFlagKey?: string, defaultEnabled =
   return defaultEnabled;
 }
 
-const BASE_ANSATZ_LANGUAGES: readonly AnsatzLanguageInfo[] = [
+const BASE_EDITOR_LANGUAGES: readonly EditorLanguageInfo[] = [
   {
     id: "modelica",
     name: "Modelica",
@@ -3549,7 +3549,7 @@ BREAKPOINT {
     extensions: [".sgy"],
     family: "plaintext",
     defaultCode:
-      "C 1 CLIENT: MODELSCRIPT GEOPHYSICS   COMPANY: ANSATZ SEISMIC\nC 2 LINE: LINE-2025-01               AREA: OFFSHORE BASIN\nC 3 SURVEY: 2D MARINE REFLECTION     SAMPLE INTERVAL: 2000 US\nC 4 SAMPLES PER TRACE: 1500          DATA FORMAT: IEEE 32-BIT FLOAT\nC 5 TRACE SORT: CDP ENSEMBLE         POLARITY: SEG NORMAL\nC40 END TEXTUAL HEADER",
+      "C 1 CLIENT: MODELSCRIPT GEOPHYSICS   COMPANY: EDITOR SEISMIC\nC 2 LINE: LINE-2025-01               AREA: OFFSHORE BASIN\nC 3 SURVEY: 2D MARINE REFLECTION     SAMPLE INTERVAL: 2000 US\nC 4 SAMPLES PER TRACE: 1500          DATA FORMAT: IEEE 32-BIT FLOAT\nC 5 TRACE SORT: CDP ENSEMBLE         POLARITY: SEG NORMAL\nC40 END TEXTUAL HEADER",
     supportsDiagram: false,
     supportsSimulation: false,
     supports3d: false,
@@ -3782,7 +3782,7 @@ const CAD_3D_CAPABLE_SLUGS = new Set([
   "usgs-dem",
 ]);
 
-export const ALL_ANSATZ_LANGUAGES: readonly AnsatzLanguageInfo[] = BASE_ANSATZ_LANGUAGES.map((lang) => {
+export const ALL_EDITOR_LANGUAGES: readonly EditorLanguageInfo[] = BASE_EDITOR_LANGUAGES.map((lang) => {
   const gen = GENERATED_LANGUAGE_DEFAULTS[lang.id];
   const supportsSimulation = lang.supportsSimulation || SIMULATION_CAPABLE_SLUGS.has(lang.id);
   const supports3d = lang.supports3d || CAD_3D_CAPABLE_SLUGS.has(lang.id);
@@ -3803,12 +3803,12 @@ export const ALL_ANSATZ_LANGUAGES: readonly AnsatzLanguageInfo[] = BASE_ANSATZ_L
   };
 });
 
-export const ANSATZ_LANGUAGES: readonly AnsatzLanguageInfo[] = ALL_ANSATZ_LANGUAGES.filter((lang) =>
+export const EDITOR_LANGUAGES: readonly EditorLanguageInfo[] = ALL_EDITOR_LANGUAGES.filter((lang) =>
   isLanguageFlagEnabled(lang.featureFlag ?? getLanguageFlagKey(lang.id), !lang.hiddenByDefault),
 );
 
-export function getVisibleAnsatzLanguages(isFlagEnabled?: (key: string) => boolean): readonly AnsatzLanguageInfo[] {
-  return ALL_ANSATZ_LANGUAGES.filter((lang) => {
+export function getVisibleEditorLanguages(isFlagEnabled?: (key: string) => boolean): readonly EditorLanguageInfo[] {
+  return ALL_EDITOR_LANGUAGES.filter((lang) => {
     if (isFlagEnabled) {
       return isLanguageEnabledInFlags(lang.id, isFlagEnabled);
     }
@@ -3816,14 +3816,14 @@ export function getVisibleAnsatzLanguages(isFlagEnabled?: (key: string) => boole
   });
 }
 
-export function useVisibleAnsatzLanguages(): readonly AnsatzLanguageInfo[] {
+export function useVisibleEditorLanguages(): readonly EditorLanguageInfo[] {
   const { isEnabled } = useFeatureFlags();
-  return useMemo(() => getVisibleAnsatzLanguages(isEnabled), [isEnabled]);
+  return useMemo(() => getVisibleEditorLanguages(isEnabled), [isEnabled]);
 }
 
-export const ANSATZ_LANGUAGE_MAP: ReadonlyMap<string, AnsatzLanguageInfo> = new Map(
-  ALL_ANSATZ_LANGUAGES.flatMap((lang) => {
-    const entries: [string, AnsatzLanguageInfo][] = [[lang.id, lang]];
+export const EDITOR_LANGUAGE_MAP: ReadonlyMap<string, EditorLanguageInfo> = new Map(
+  ALL_EDITOR_LANGUAGES.flatMap((lang) => {
+    const entries: [string, EditorLanguageInfo][] = [[lang.id, lang]];
     if (lang.id === "sysml2") {
       entries.push(["sysml", lang]);
     }
@@ -3831,10 +3831,10 @@ export const ANSATZ_LANGUAGE_MAP: ReadonlyMap<string, AnsatzLanguageInfo> = new 
   }),
 );
 
-export function getLanguageInfo(idOrAlias?: string | null): AnsatzLanguageInfo {
-  if (!idOrAlias) return ANSATZ_LANGUAGES[0]!;
+export function getLanguageInfo(idOrAlias?: string | null): EditorLanguageInfo {
+  if (!idOrAlias) return EDITOR_LANGUAGES[0]!;
   const norm = idOrAlias.trim().toLowerCase();
-  return ANSATZ_LANGUAGE_MAP.get(norm) ?? ANSATZ_LANGUAGES[0]!;
+  return EDITOR_LANGUAGE_MAP.get(norm) ?? EDITOR_LANGUAGES[0]!;
 }
 
 export function getLanguageExtension(idOrAlias?: string | null): string {
@@ -3846,18 +3846,18 @@ export function getLanguageExtension(idOrAlias?: string | null): string {
  * configuration (`defaultView` / `defaultSplit`), falling back based on
  * capabilities (2D diagram -> 3D canvas -> simulation -> inspector) with split enabled.
  */
-export function getDefaultLanguageView(langInfo: AnsatzLanguageInfo): {
-  view: AnsatzDefaultView;
+export function getDefaultLanguageView(langInfo: EditorLanguageInfo): {
+  view: EditorDefaultView;
   isSplit: boolean;
 } {
-  const isViewSupported = (candidate: AnsatzDefaultView): boolean => {
+  const isViewSupported = (candidate: EditorDefaultView): boolean => {
     if (candidate === "diagram") return langInfo.supportsDiagram;
     if (candidate === "3d") return langInfo.supports3d;
     if (candidate === "simulation") return langInfo.supportsSimulation;
     return true;
   };
 
-  let view: AnsatzDefaultView;
+  let view: EditorDefaultView;
   if (langInfo.defaultView && isViewSupported(langInfo.defaultView)) {
     view = langInfo.defaultView;
   } else if (langInfo.supportsDiagram) {
@@ -3876,10 +3876,10 @@ export function getDefaultLanguageView(langInfo: AnsatzLanguageInfo): {
 
 export function detectLanguageFromFilename(filename: string): string {
   const lower = filename.trim().toLowerCase();
-  for (const lang of ALL_ANSATZ_LANGUAGES) {
+  for (const lang of ALL_EDITOR_LANGUAGES) {
     if (lower.endsWith(`.${lang.ext}`)) return lang.id;
   }
-  for (const lang of ALL_ANSATZ_LANGUAGES) {
+  for (const lang of ALL_EDITOR_LANGUAGES) {
     for (const ext of lang.extensions) {
       if (lower.endsWith(ext.toLowerCase())) return lang.id;
     }
@@ -4026,7 +4026,7 @@ export function resolveCompanionFileLanguage(filename: string, activeDialect?: s
         }
       }
     }
-    const activeInfo = ANSATZ_LANGUAGE_MAP.get(normDialect);
+    const activeInfo = EDITOR_LANGUAGE_MAP.get(normDialect);
     if (activeInfo) {
       if (lower.endsWith(`.${activeInfo.ext.toLowerCase()}`)) return activeInfo.id;
       for (const ext of activeInfo.extensions) {

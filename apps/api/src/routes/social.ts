@@ -1430,8 +1430,8 @@ export function socialRouter(
       return;
     }
 
-    const brandName = settings.instanceName || "Ansatz";
-    const host = `${req.protocol}://${req.get("host") || "ansatz.social"}`;
+    const brandName = settings.instanceName || "ModelScript Network";
+    const host = `${req.protocol}://${req.get("host") || "modelscript.net"}`;
     const postUrl = `${host}/p/${postId}`;
     const oembedUrl = `${host}/api/v1/oembed?url=${encodeURIComponent(postUrl)}&format=json`;
     const title = post.title || post.content?.slice(0, 60) || `${brandName} Engineering Simulation`;
@@ -2201,7 +2201,7 @@ export function socialRouter(
           const parsedTitle = typeof parsed["title"] === "string" ? parsed["title"] : undefined;
           const rawDialect = typeof parsed["dialect"] === "string" ? parsed["dialect"].toLowerCase().trim() : "";
           const effectiveType =
-            artifactType === "ansatz" || artifactType === "polyglot-ansatz"
+            artifactType === "modelscript" || artifactType === "polyglot-modelscript"
               ? !rawDialect || rawDialect === "modelica"
                 ? "modelica-diagram"
                 : rawDialect

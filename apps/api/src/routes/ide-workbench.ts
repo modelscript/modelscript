@@ -45,7 +45,7 @@ export function ideWorkbenchRouter(database?: LibraryDatabase): express.Router {
     next();
   });
 
-  // Dynamically patch webview host pages so same-origin deployments (e.g. ansatz.social, modelscript.org)
+  // Dynamically patch webview host pages so same-origin deployments (e.g. modelscript.net, modelscript.org)
   // always pass HostMessaging.signalReady() even if vscode-web was cached before the patch
   router.get(
     [
@@ -68,7 +68,7 @@ export function ideWorkbenchRouter(database?: LibraryDatabase): express.Router {
     },
   );
 
-  // Static mounts for VS Code Web, ModelScript Extension, Ansatz LSP, GitHub FS, and WebLLM models
+  // Static mounts for VS Code Web, ModelScript Extension, ModelScript LSP, GitHub FS, and WebLLM models
   router.use("/vscode-static", express.static(vscodeWebDir, { dotfiles: "ignore" }));
   router.use(
     ["/static/devextensions", "/lsp"],
@@ -181,21 +181,21 @@ export function ideWorkbenchRouter(database?: LibraryDatabase): express.Router {
     res.send(renderWrapper("gitlab", owner, repo, ref));
   });
 
-  // Direct Ansatz Space repository wrapper routes
-  router.get("/ansatz.social/:owner/:repo", (req, res) => {
+  // Direct ModelScript Space repository wrapper routes
+  router.get("/modelscript.net/:owner/:repo", (req, res) => {
     const { owner, repo } = req.params;
     const ref = (req.query["ref"] as string) || "main";
-    res.send(renderWrapper("ansatz", owner, repo, ref));
+    res.send(renderWrapper("modelscript", owner, repo, ref));
   });
 
-  router.get("/ansatz.social/:owner/:repo/tree/:ref", (req, res) => {
+  router.get("/modelscript.net/:owner/:repo/tree/:ref", (req, res) => {
     const { owner, repo, ref } = req.params;
-    res.send(renderWrapper("ansatz", owner, repo, ref));
+    res.send(renderWrapper("modelscript", owner, repo, ref));
   });
 
-  router.get("/ansatz.social/:owner/:repo/tree/:ref/*subpath", (req, res) => {
+  router.get("/modelscript.net/:owner/:repo/tree/:ref/*subpath", (req, res) => {
     const { owner, repo, ref } = req.params;
-    res.send(renderWrapper("ansatz", owner, repo, ref));
+    res.send(renderWrapper("modelscript", owner, repo, ref));
   });
 
   return router;

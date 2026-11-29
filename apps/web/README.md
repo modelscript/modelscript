@@ -3,7 +3,7 @@
 
 # @modelscript/web
 
-**Ansatz (`ansatz.social`) Web Platform** powered by **ModelScript** (`@modelscript/web`) — unified React 19 & Vite frontend for the Ansatz federated scientific & engineering network (Models & ActivityPub), polyglot package registry, interactive Ansatz (`/editor`) and Studio (`/studio`), embeddable viewer (`/embed`), Cloud HPC & multi-physics simulation studio, Digital Thread Explorer, and white-label enterprise instance governance.
+**ModelScript (`modelscript.net`) Web Platform** powered by **ModelScript** (`@modelscript/web`) — unified React 19 & Vite frontend for the ModelScript federated scientific & engineering network (Models & ActivityPub), polyglot package registry, interactive ModelScript (`/editor`) and Studio (`/studio`), embeddable viewer (`/embed`), Cloud HPC & multi-physics simulation studio, Digital Thread Explorer, and white-label enterprise instance governance.
 
 ---
 
@@ -14,9 +14,9 @@
 - **Polyglot Package Registry (`LibraryListPage`, `LibraryVersionPage`, `PackageDetailPage`)**: Browse, search, publish (`PublishPackageModal`), and inspect versioned ModelScript, Modelica, SysML v2, STEP, and domain libraries with dependency trees, SPDX license metadata, and one-click AASX / OKH export.
 - **Hierarchical Class & Symbol Navigation (`ClassDetailPage`, `ClassTree`)**: Navigate nested package hierarchies, inspect instantiated components and equations, and view rendered component icons and diagrams with perceptual dark-mode SVG color adaptation (`InvertedSvg`).
 
-### 2. Interactive Polyglot Ansatz, Studio, IDE & Workspaces (`src/pages/modelscript-editor/`, `src/pages/ide/`, `src/pages/workspace/`, `packages/editor/src/workbench/`)
+### 2. Interactive Polyglot ModelScript, Studio, IDE & Workspaces (`src/pages/modelscript-editor/`, `src/pages/ide/`, `src/pages/workspace/`, `packages/editor/src/workbench/`)
 
-- **Browser-Native Polyglot Editor — Ansatz (`ModelScriptEditorPage`)**: Dual-pane Monaco code editor and visual canvas powered by shared workbench components in `packages/editor/src/workbench/`, supporting in-browser WebAssembly parsing, DAE flattening, ODE/DAE numerical simulation, Vega/Recharts trajectory plotting, AntV X6 schematic editing, and Three.js / WebXR 3D CAD visualization.
+- **Browser-Native Polyglot Editor — ModelScript (`ModelScriptEditorPage`)**: Dual-pane Monaco code editor and visual canvas powered by shared workbench components in `packages/editor/src/workbench/`, supporting in-browser WebAssembly parsing, DAE flattening, ODE/DAE numerical simulation, Vega/Recharts trajectory plotting, AntV X6 schematic editing, and Three.js / WebXR 3D CAD visualization.
 - **Embedded VS Code Web & Multi-File Workspaces (`IdeWorkspacePage`, `WorkspacePage`)**: Integrated VS Code Web engineering workbench (`/ide`) and multi-file polyglot workspace management with Git repository browsing (`RepositoryListPage`).
 - **Embeddable Artifact Viewer (`EmbedModelScriptEditorPage`, `RenderArtifactPage`)**: Powers `<modelscript-editor>` and `<modelscript-viewer>` (`@modelscript/embed`) with `#m=...` DEFLATE permalink hydration, deep-linked element anchor highlighting, and `postMessage` RPC control.
 

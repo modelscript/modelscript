@@ -107,7 +107,7 @@ export function waitlistRouter(database: LibraryDatabase): Router {
       res.status(201).json({
         success: true,
         message:
-          "Thank you for your application to Ansatz. We review submissions continuously and will send an invitation code to your email.",
+          "Thank you for your application to ModelScript. We review submissions continuously and will send an invitation code to your email.",
         submission: {
           id: submission.id,
           email: submission.email,

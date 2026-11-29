@@ -759,7 +759,7 @@ const QifViewerInner: React.FC<QifViewerProps & { parsedDoc?: QifDocument }> = (
                   leadingVisual={DraftingTriangleIcon}
                   onClick={handleOpenInModelScriptEditor}
                 >
-                  Open in Ansatz
+                  Open in ModelScript
                 </Button>
               )}
             </Box>

@@ -521,3 +521,31 @@ export function inferExprUnit(
 
   return null;
 }
+
+/**
+ * Returns true if `exprNode` is a pure numeric literal expression (e.g., `1.25`, `-0.5`, `298.15`)
+ * containing a numeric literal and no identifiers or component references.
+ * Per Modelica Language Specification §19.1, numeric literals are unit-polymorphic when
+ * bound to or equated with a typed physical quantity.
+ */
+export function isPureNumericLiteralExpr(db: CodeGraph, exprNode: u32, $: ModelicaGrammarSymbols): boolean {
+  if (exprNode == 0) return false;
+  const t = db.ast.getType(exprNode);
+  if (t == $.unsigned_real || t == $.unsigned_integer || t == $.number) {
+    return true;
+  }
+  if (t == $.identifier || t == $.component_reference) {
+    return false;
+  }
+  let hasNumber = false;
+  for (const d of db.ast.getDescendants(exprNode)) {
+    const dt = db.ast.getType(d);
+    if (dt == $.identifier || dt == $.component_reference) {
+      return false;
+    }
+    if (dt == $.unsigned_real || dt == $.unsigned_integer || dt == $.number) {
+      hasNumber = true;
+    }
+  }
+  return hasNumber;
+}

@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <SCL xmlns="http://www.iec.ch/61850/2003/SCL" version="2007" revision="B">
-  <Header id="DIGITAL_SUB_400KV_SCD" version="3.0" revision="1.0" toolID="Ansatz"/>
+  <Header id="DIGITAL_SUB_400KV_SCD" version="3.0" revision="1.0" toolID="Editor"/>
   <Substation name="DIGI_SUB_400" desc="400 kV Process Bus Digital Substation">
     <VoltageLevel name="VL_400">
       <Voltage unit="V" multiplier="k">400.0</Voltage>

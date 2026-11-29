@@ -87,7 +87,7 @@ export interface ConnectedAccountsTabProps {
 
 export const ConnectedAccountsTab: React.FC<ConnectedAccountsTabProps> = ({ onBack }) => {
   const branding = useInstanceBranding();
-  const brandName = branding.instanceName || "Ansatz";
+  const brandName = branding.instanceName || "ModelScript";
   const { user } = useAuth();
   const [accounts, setAccounts] = useState<ConnectedAccount[]>([]);
   const [supportedProviders, setSupportedProviders] = useState<string[]>(["github", "gitlab"]);

@@ -178,7 +178,7 @@ import {
   reconstructTextsFromUnifiedPatch,
 } from "../src/util/semantic-diff-engine.js";
 
-describe("AnsatzSemanticDiffStudio & Polyglot Semantic Diff Engine", () => {
+describe("ModelScriptSemanticDiffStudio & Polyglot Semantic Diff Engine", () => {
   const baseActuator = `
 model ThermalActuatorDrive
   parameter Real R(unit="Ohm", min=5.0, max=24.0) = 10.0;
@@ -294,13 +294,13 @@ end ThermalActuatorDrive;
     assert.ok(newCode.includes("parameter Real R = 25;"));
   });
 
-  it("verifies AnsatzSemanticDiffStudio is integrated into SpaceChangeControlTab, PullRequestsTab, and ArtifactDiffModal", () => {
-    const studioPath = path.resolve(import.meta.dirname, "../src/components/diff/AnsatzSemanticDiffStudio.tsx");
+  it("verifies ModelScriptSemanticDiffStudio is integrated into SpaceChangeControlTab, PullRequestsTab, and ArtifactDiffModal", () => {
+    const studioPath = path.resolve(import.meta.dirname, "../src/components/diff/ModelScriptSemanticDiffStudio.tsx");
     const ecoPath = path.resolve(import.meta.dirname, "../src/pages/space/SpaceChangeControlTab.tsx");
     const prPath = path.resolve(import.meta.dirname, "../src/pages/workspace/tabs/PullRequestsTab.tsx");
     const modalPath = path.resolve(import.meta.dirname, "../src/components/artifacts/ArtifactDiffModal.tsx");
 
-    assert.ok(fs.existsSync(studioPath), "AnsatzSemanticDiffStudio.tsx must exist");
+    assert.ok(fs.existsSync(studioPath), "ModelScriptSemanticDiffStudio.tsx must exist");
     const studioSrc = fs.readFileSync(studioPath, "utf-8");
     const ecoSrc = fs.readFileSync(ecoPath, "utf-8");
     const prSrc = fs.readFileSync(prPath, "utf-8");
@@ -311,11 +311,19 @@ end ThermalActuatorDrive;
         studioSrc.includes("2. Symbolic Math &amp; DAE Balance") &&
         studioSrc.includes("3. Schematic Topology Redline") &&
         studioSrc.includes("4. 3-Way Physics-Simplex Merge"),
-      "AnsatzSemanticDiffStudio must provide all 4 synchronized engineering lenses",
+      "ModelScriptSemanticDiffStudio must provide all 4 synchronized engineering lenses",
     );
-    assert.ok(ecoSrc.includes("<AnsatzSemanticDiffStudio"), "SpaceChangeControlTab must mount AnsatzSemanticDiffStudio");
-    assert.ok(prSrc.includes("<AnsatzSemanticDiffStudio"), "PullRequestsTab must mount AnsatzSemanticDiffStudio");
-    assert.ok(modalSrc.includes("<AnsatzSemanticDiffStudio"), "ArtifactDiffModal must mount AnsatzSemanticDiffStudio");
+    assert.ok(
+      ecoSrc.includes("<ModelScriptSemanticDiffStudio"),
+      "SpaceChangeControlTab must mount ModelScriptSemanticDiffStudio",
+    );
+    assert.ok(
+      prSrc.includes("<ModelScriptSemanticDiffStudio"),
+      "PullRequestsTab must mount ModelScriptSemanticDiffStudio",
+    );
+    assert.ok(
+      modalSrc.includes("<ModelScriptSemanticDiffStudio"),
+      "ArtifactDiffModal must mount ModelScriptSemanticDiffStudio",
+    );
   });
 });
-

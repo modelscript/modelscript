@@ -255,7 +255,7 @@ function buildLlmsTxt(): string {
     "- [Official Website](https://modelscript.org/)",
     "- [GitHub Repository](https://github.com/modelscript/modelscript)",
     "- [Pricing & Commercial Licensing](https://modelscript.org/pricing): Open-Core (AGPLv3 Community Edition), Enterprise Intranet Appliance (`ee/`), and Commercial OEM SDK licensing.",
-    "- [Trademark Policy](https://modelscript.org/trademark): Official trademark and brand usage guidelines for ModelScript and Ansatz.",
+    "- [Trademark Policy](https://modelscript.org/trademark): Official trademark and brand usage guidelines for ModelScript and ModelScript.",
     "- [Full Documentation (Single File)](https://modelscript.org/llms-full.txt)",
     "",
     "## Guides & Learning",
@@ -267,13 +267,13 @@ function buildLlmsTxt(): string {
     "- [Embedding ModelScript](https://modelscript.org/guide/embedding): Headless programmatic usage in Node.js, browsers, and WebAssembly.",
     "- [Administration](https://modelscript.org/guide/administration): Enterprise deployment, licensing, and security disclosures.",
     "",
-    "## Ansatz Network (`ansatz.social`)",
-    "- [Ansatz Network Overview](https://modelscript.org/ansatz/overview): Collaborative systems engineering cloud, package registry, literature hub, and cloud HPC dispatcher.",
-    "- [Workflow Replacement Guide](https://modelscript.org/ansatz/workflow-replacement): Displacing legacy first-party engineering monoliths (Dymola, Cameo, Simulink, PSCAD, OLGA) through a 5-stage wedge.",
-    "- [ActivityPub Federation](https://modelscript.org/ansatz/federation): W3C ActivityPub S2S federation, WebFinger, and peer verification.",
-    "- [Package Registry](https://modelscript.org/ansatz/package-registry): Content-addressable package registry with Ed25519 signatures and multi-lens manifests.",
-    "- [Cloud HPC Simulation](https://modelscript.org/ansatz/cloud-hpc): Slurm HPC offload, WebGPU batched sweeps, and compute credit billing.",
-    "- [Self-Hosting Guide](https://modelscript.org/ansatz/self-hosting): Docker Compose deployment profiles, Cloudflare Zero Trust tunnels, and hot SQLite backups.",
+    "## ModelScript Network (`modelscript.net`)",
+    "- [ModelScript Network Overview](https://modelscript.org/network/overview): Collaborative systems engineering cloud, package registry, literature hub, and cloud HPC dispatcher.",
+    "- [Workflow Replacement Guide](https://modelscript.org/network/workflow-replacement): Displacing legacy first-party engineering monoliths (Dymola, Cameo, Simulink, PSCAD, OLGA) through a 5-stage wedge.",
+    "- [ActivityPub Federation](https://modelscript.org/network/federation): W3C ActivityPub S2S federation, WebFinger, and peer verification.",
+    "- [Package Registry](https://modelscript.org/network/package-registry): Content-addressable package registry with Ed25519 signatures and multi-lens manifests.",
+    "- [Cloud HPC Simulation](https://modelscript.org/network/cloud-hpc): Slurm HPC offload, WebGPU batched sweeps, and compute credit billing.",
+    "- [Self-Hosting Guide](https://modelscript.org/network/self-hosting): Docker Compose deployment profiles, Cloudflare Zero Trust tunnels, and hot SQLite backups.",
     "",
     "## Compiler Architecture & WebAssembly Runtime",
     "- [Architecture Overview](https://modelscript.org/architecture/overview): Salsa memoization, WASM linear memory DAE arena, and lowering pipeline.",
@@ -344,7 +344,7 @@ function buildLlmsTxt(): string {
 function buildLlmsFullTxt(): string {
   const sections: { title: string; route: string; file?: string; body?: string }[] = [];
 
-  // 1. Guides & Ansatz Network
+  // 1. Guides & ModelScript Network
   const guides = [
     { title: "Introduction", route: "guide/introduction", file: "guide/introduction.md" },
     { title: "Installation", route: "guide/installation", file: "guide/installation.md" },
@@ -353,16 +353,16 @@ function buildLlmsFullTxt(): string {
     { title: "CI/CD & GitHub Actions", route: "guide/ci-cd", file: "guide/ci-cd.md" },
     { title: "Embedding ModelScript", route: "guide/embedding", file: "guide/embedding.md" },
     { title: "Administration", route: "guide/administration", file: "guide/administration.md" },
-    { title: "Ansatz Network Overview", route: "ansatz/overview", file: "ansatz/overview.md" },
+    { title: "ModelScript Network Overview", route: "network/overview", file: "network/overview.md" },
     {
       title: "Workflow Replacement Guide",
-      route: "ansatz/workflow-replacement",
-      file: "ansatz/workflow-replacement.md",
+      route: "network/workflow-replacement",
+      file: "network/workflow-replacement.md",
     },
-    { title: "ActivityPub Federation", route: "ansatz/federation", file: "ansatz/federation.md" },
-    { title: "Package Registry", route: "ansatz/package-registry", file: "ansatz/package-registry.md" },
-    { title: "Cloud HPC Simulation", route: "ansatz/cloud-hpc", file: "ansatz/cloud-hpc.md" },
-    { title: "Self-Hosting Guide", route: "ansatz/self-hosting", file: "ansatz/self-hosting.md" },
+    { title: "ActivityPub Federation", route: "network/federation", file: "network/federation.md" },
+    { title: "Package Registry", route: "network/package-registry", file: "network/package-registry.md" },
+    { title: "Cloud HPC Simulation", route: "network/cloud-hpc", file: "network/cloud-hpc.md" },
+    { title: "Self-Hosting Guide", route: "network/self-hosting", file: "network/self-hosting.md" },
   ];
   for (const g of guides) sections.push(g);
 

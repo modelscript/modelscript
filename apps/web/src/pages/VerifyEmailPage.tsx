@@ -5,7 +5,7 @@ import React, { useEffect, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { resendVerificationEmail, verifyEmail } from "../api";
 import { useAuth } from "../AuthContext";
-import { AnsatzMark } from "../components/AnsatzLogo";
+import { BrandMark } from "../components/BrandLogo";
 import Spinner from "../components/Spinner";
 import { useInstanceBranding } from "../InstanceBrandingContext";
 import { getApiErrorMessage } from "../util/error";
@@ -31,7 +31,7 @@ export default function VerifyEmailPage() {
   const navigate = useNavigate();
   const { refreshWallet, refreshUser } = useAuth();
   const branding = useInstanceBranding();
-  const brandName = branding.instanceName || "Ansatz";
+  const brandName = branding.instanceName || "ModelScript Network";
 
   const [status, setStatus] = useState<"loading" | "success" | "error">(token ? "loading" : "error");
   const [message, setMessage] = useState<string>(token ? "" : "No verification token provided in URL.");
@@ -89,7 +89,7 @@ export default function VerifyEmailPage() {
     <PageWrapper>
       <Card style={{ maxWidth: "480px", textAlign: "center" }}>
         <LogoBadge style={{ width: "56px", height: "56px", marginBottom: "20px" }}>
-          <AnsatzMark
+          <BrandMark
             size={38}
             logoUrl={branding.brandLogoUrl}
             alt={brandName}

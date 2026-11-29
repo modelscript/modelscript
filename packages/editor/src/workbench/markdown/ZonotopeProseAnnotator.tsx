@@ -10,7 +10,7 @@
  */
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import type { AnsatzRelationalHypergraphRecord } from "../util/lsp-bridge.js";
+import type { EditorRelationalHypergraphRecord } from "../util/lsp-bridge.js";
 import { computeParaphraseNeighborhood, type ParaphraseVariant } from "../util/zonotope-feasibility.js";
 import { segmentProseForZonotope, splitIntoSentences, type ProseTokenSegment } from "../util/zonotope-prose-helpers.js";
 import {
@@ -24,7 +24,7 @@ import {
 export interface ZonotopeProseAnnotatorProps {
   content: string;
   colorMode?: "light" | "dark" | undefined;
-  hypergraphRecord?: AnsatzRelationalHypergraphRecord | null | undefined;
+  hypergraphRecord?: EditorRelationalHypergraphRecord | null | undefined;
   workbenchState: ZonotopeWorkbenchState;
   onAddOverride?: ((override: ZonotopePendingOverride) => void) | undefined;
   onSelectGroup?: ((groupId: number | null) => void) | undefined;
@@ -126,7 +126,7 @@ function parseProseBlocks(markdown: string): ProseVisualBlock[] {
 }
 
 function computeNextGroupId(
-  record: AnsatzRelationalHypergraphRecord | null | undefined,
+  record: EditorRelationalHypergraphRecord | null | undefined,
   overrides: ZonotopePendingOverride[],
 ): number {
   let maxId = 0;

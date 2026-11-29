@@ -2,7 +2,7 @@ REVNUM: 1.01
 PATTYP: C
 DESCR1: Half-Wave Omnidirectional Dipole Antenna
 DESCR2: 880-960MHz Vertical Polarization
-MANUF: Ansatz RF Systems
+MANUF: Editor RF Systems
 MODEL: ANS-DIP-900-2
 GAIN: 2.15
 GAINU: DBI

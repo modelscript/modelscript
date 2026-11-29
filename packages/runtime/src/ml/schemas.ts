@@ -170,7 +170,7 @@ export type BtxQuantProfile =
 export type BtxSplitKind = "pretrain" | "sft" | "router-calib" | "alignment-dpo" | "alignment-rlvr" | "eval-heldout";
 
 export interface BtxSeedReference {
-  /** Seed package reference (e.g., `"@ansatz/seed-0.6b@^1.0.0"` or `"@ansatz/seed-1.5b@^1.0.0"`). */
+  /** Seed package reference (e.g., `"@modelscript/seed-0.6b@^1.0.0"` or `"@modelscript/seed-1.5b@^1.0.0"`). */
   package: string;
   /** Immutable SHA-256 content ID of the frozen seed coordinate frame (ABI invariant). */
   baseSeedCid: string;
@@ -294,7 +294,7 @@ export interface AiGovernancePolicy {
  * Prevents untrusted remote nodes from injecting vectors or training examples without explicit allowlisting.
  */
 export interface MemoryShardPin {
-  /** Federated origin domain (e.g., "ansatz.social", "lab-a.edu"). */
+  /** Federated origin domain (e.g., "modelscript.net", "lab-a.edu"). */
   originNode: string;
   /** Package identifier (e.g., "@modelica/msl-memory"). */
   packageName: string;
@@ -311,7 +311,7 @@ export interface MemoryShardPin {
  * Ensures latent queries q = Normalize(W_q h_t + b_q) only hit vector indices sharing the exact embedder space.
  */
 export interface MemoryShardContract {
-  /** Canonical versioned embedding space ID (e.g., "ansatz-embed-v1"). */
+  /** Canonical versioned embedding space ID (e.g., "modelscript-embed-v1"). */
   embedderId: string;
   /** Immutable SHA-256 weight digest of the canonical embedder. */
   embedderHash: string;
@@ -461,7 +461,7 @@ export interface MemoryQueryResponse {
  * or `training-recipe` release. Heavy Parquet/DiskANN blobs replicate asynchronously via `mirrorUrl`.
  */
 export interface FederatedMemoryShardRelease {
-  type: "ansatz:MemoryShardRelease" | "ansatz:DatasetRelease" | "ansatz:TrainingRecipeRelease";
+  type: "msnet:MemoryShardRelease" | "msnet:DatasetRelease" | "msnet:TrainingRecipeRelease";
   id: string;
   originNode: string;
   packageName: string;
@@ -485,7 +485,7 @@ export interface FederatedMemoryShardRelease {
  * re-verifies a remote release in its local WASM sandbox.
  */
 export interface FederatedVerificationAttestation {
-  type: "ansatz:VerificationAttestation";
+  type: "msnet:VerificationAttestation";
   targetReleaseId: string;
   manifestCid: string;
   verifierNode: string;

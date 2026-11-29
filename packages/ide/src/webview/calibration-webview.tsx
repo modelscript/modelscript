@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { useEditorTheme } from "@modelscript/editor/host";
-import { AnsatzCalibrationPanel } from "@modelscript/editor/workbench/panels/AnsatzCalibrationPanel.js";
+import { EditorCalibrationPanel } from "@modelscript/editor/workbench/panels/EditorCalibrationPanel.js";
 import React, { useCallback, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { getVsCodeWebviewApi, useVsCodeHostActions, VsCodeEditorHostProvider } from "./shared/vscode-editor-host.js";
@@ -130,7 +130,7 @@ const CalibrationWebviewInner: React.FC = () => {
         </button>
       </div>
       <div style={{ flex: 1, minHeight: 0, overflow: "auto" }}>
-        <AnsatzCalibrationPanel
+        <EditorCalibrationPanel
           documentUri={docState.documentUri}
           activeFileName={docState.activeFileName}
           activeCode={docState.activeCode}

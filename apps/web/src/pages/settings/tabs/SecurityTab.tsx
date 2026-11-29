@@ -33,7 +33,7 @@ interface BackupCodesUserFields {
 export const SecurityTab: React.FC<SecurityTabProps> = ({ onBack }) => {
   const { user, updateToken, refreshUser } = useAuth();
   const branding = useInstanceBranding();
-  const brandName = branding.instanceName || "Ansatz";
+  const brandName = branding.instanceName || "ModelScript";
   const toast = useToast();
 
   const [is2FAModalOpen, setIs2FAModalOpen] = useState(false);

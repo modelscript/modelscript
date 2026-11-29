@@ -6,7 +6,7 @@
 - [Official Website](https://modelscript.org/)
 - [GitHub Repository](https://github.com/modelscript/modelscript)
 - [Pricing & Commercial Licensing](https://modelscript.org/pricing): Open-Core (AGPLv3 Community Edition), Enterprise Intranet Appliance (`ee/`), and Commercial OEM SDK licensing.
-- [Trademark Policy](https://modelscript.org/trademark): Official trademark and brand usage guidelines for ModelScript and Ansatz.
+- [Trademark Policy](https://modelscript.org/trademark): Official trademark and brand usage guidelines for ModelScript and ModelScript.
 - [Full Documentation (Single File)](https://modelscript.org/llms-full.txt)
 
 ## Guides & Learning
@@ -18,13 +18,13 @@
 - [Embedding ModelScript](https://modelscript.org/guide/embedding): Headless programmatic usage in Node.js, browsers, and WebAssembly.
 - [Administration](https://modelscript.org/guide/administration): Enterprise deployment, licensing, and security disclosures.
 
-## Ansatz Network (`ansatz.social`)
-- [Ansatz Network Overview](https://modelscript.org/ansatz/overview): Collaborative systems engineering cloud, package registry, literature hub, and cloud HPC dispatcher.
-- [Workflow Replacement Guide](https://modelscript.org/ansatz/workflow-replacement): Displacing legacy first-party engineering monoliths (Dymola, Cameo, Simulink, PSCAD, OLGA) through a 5-stage wedge.
-- [ActivityPub Federation](https://modelscript.org/ansatz/federation): W3C ActivityPub S2S federation, WebFinger, and peer verification.
-- [Package Registry](https://modelscript.org/ansatz/package-registry): Content-addressable package registry with Ed25519 signatures and multi-lens manifests.
-- [Cloud HPC Simulation](https://modelscript.org/ansatz/cloud-hpc): Slurm HPC offload, WebGPU batched sweeps, and compute credit billing.
-- [Self-Hosting Guide](https://modelscript.org/ansatz/self-hosting): Docker Compose deployment profiles, Cloudflare Zero Trust tunnels, and hot SQLite backups.
+## ModelScript Network (`modelscript.net`)
+- [ModelScript Network Overview](https://modelscript.org/network/overview): Collaborative systems engineering cloud, package registry, literature hub, and cloud HPC dispatcher.
+- [Workflow Replacement Guide](https://modelscript.org/network/workflow-replacement): Displacing legacy first-party engineering monoliths (Dymola, Cameo, Simulink, PSCAD, OLGA) through a 5-stage wedge.
+- [ActivityPub Federation](https://modelscript.org/network/federation): W3C ActivityPub S2S federation, WebFinger, and peer verification.
+- [Package Registry](https://modelscript.org/network/package-registry): Content-addressable package registry with Ed25519 signatures and multi-lens manifests.
+- [Cloud HPC Simulation](https://modelscript.org/network/cloud-hpc): Slurm HPC offload, WebGPU batched sweeps, and compute credit billing.
+- [Self-Hosting Guide](https://modelscript.org/network/self-hosting): Docker Compose deployment profiles, Cloudflare Zero Trust tunnels, and hot SQLite backups.
 
 ## Compiler Architecture & WebAssembly Runtime
 - [Architecture Overview](https://modelscript.org/architecture/overview): Salsa memoization, WASM linear memory DAE arena, and lowering pipeline.
@@ -57,7 +57,7 @@
 
 ## Command-Line Interface (`msx`)
 - [CLI Overview](https://modelscript.org/cli/overview): Overview of the `msx` binary, global flags, and architecture.
-- [Commands Reference](https://modelscript.org/cli/commands): Comprehensive reference for all 155 CLI commands and subcommands.
+- [Commands Reference](https://modelscript.org/cli/commands): Comprehensive reference for all 156 CLI commands and subcommands.
 
 ## Polyglot Languages (169 Formats)
 - [Polyglot Overview & Capability Matrix](https://modelscript.org/languages/overview): Cross-language capability matrix across all 169 formats.

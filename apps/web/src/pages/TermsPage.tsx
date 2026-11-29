@@ -66,8 +66,8 @@ const TERMS_TOC: TocItem[] = [
 export default function TermsPage() {
   usePageTitle("Terms of Service & Server Rules");
   const branding = useInstanceBranding();
-  const brandName = branding.instanceName || "Ansatz";
-  const contactEmail = branding.contactEmail || "admin@ansatz.social";
+  const brandName = branding.instanceName || "ModelScript Network";
+  const contactEmail = branding.contactEmail || "admin@modelscript.net";
 
   const [domainBlocks, setDomainBlocks] = useState<PublicDomainBlockItem[]>([]);
   const [domainBlocksLoaded, setDomainBlocksLoaded] = useState(false);

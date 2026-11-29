@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { compressAnsatzPayload } from "@modelscript/editor/workbench/util/permalink";
+import { compressEditorPayload } from "@modelscript/editor/workbench/util/permalink";
 import {
   CheckIcon,
   CodeIcon,
@@ -917,7 +917,7 @@ export const SspViewer: React.FC<SspViewerProps> = ({ viewConfig, isFullScreen =
               variant="primary"
               leadingVisual={DraftingTriangleIcon}
               onClick={() => {
-                const hash = compressAnsatzPayload({
+                const hash = compressEditorPayload({
                   v: 1,
                   lang: "ssp",
                   code: rawText || `<ssd:SystemStructureDescription name="${title}"/>\n`,
@@ -927,7 +927,7 @@ export const SspViewer: React.FC<SspViewerProps> = ({ viewConfig, isFullScreen =
                 navigate(`/editor${fromArtifact}#m=${hash}`);
               }}
             >
-              Open in Ansatz
+              Open in ModelScript
             </Button>
           )}
         </Box>

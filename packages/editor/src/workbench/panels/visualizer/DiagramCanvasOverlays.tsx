@@ -5,7 +5,7 @@ import { IconButton } from "@primer/react";
 import React from "react";
 import type { DiagramEditorHandle } from "../../Diagram";
 import type { Translations } from "../../util/i18n";
-import { AnsatzView } from "../types";
+import { EditorView } from "../types";
 
 export interface DiagramCanvasOverlaysProps {
   supportsDiagram: boolean;
@@ -20,7 +20,7 @@ export interface DiagramCanvasOverlaysProps {
   onAutoLayout?: (() => void) | undefined;
   translations: Translations;
   isFullScreenSplitCanvas: boolean;
-  view: AnsatzView;
+  view: EditorView;
   splitRatio: number;
   isFloatingLayout: boolean;
   floatingRightInset?: number | undefined;
@@ -83,7 +83,7 @@ export const DiagramCanvasOverlays: React.FC<DiagramCanvasOverlaysProps> = ({
       {/* Floating Command Island (Center-Bottom) */}
       {!hideCenterFloatingToolbar && (
         <div
-          className="ansatz-command-island"
+          className="editor-command-island"
           style={{
             position: "absolute",
             bottom: 16,
@@ -157,7 +157,7 @@ export const DiagramCanvasOverlays: React.FC<DiagramCanvasOverlaysProps> = ({
           <div style={{ display: "inline-flex", alignItems: "center", gap: 1 }}>
             <button
               type="button"
-              className="ansatz-toolbar-btn"
+              className="editor-toolbar-btn"
               onClick={handleUndo}
               aria-label="Undo"
               title="Undo (Ctrl+Z)"
@@ -201,7 +201,7 @@ export const DiagramCanvasOverlays: React.FC<DiagramCanvasOverlaysProps> = ({
             </button>
             <button
               type="button"
-              className="ansatz-toolbar-btn"
+              className="editor-toolbar-btn"
               onClick={handleRedo}
               aria-label="Redo"
               title="Redo (Ctrl+Y / Cmd+Shift+Z)"
@@ -257,7 +257,7 @@ export const DiagramCanvasOverlays: React.FC<DiagramCanvasOverlaysProps> = ({
           {/* Rotate 90° */}
           <button
             type="button"
-            className="ansatz-toolbar-btn"
+            className="editor-toolbar-btn"
             onClick={() => effectiveDiagramRef?.current?.rotateSelected(90)}
             aria-label="Rotate 90° Clockwise"
             title="Rotate 90° Clockwise (R / Shift+R)"
@@ -316,17 +316,17 @@ export const DiagramCanvasOverlays: React.FC<DiagramCanvasOverlaysProps> = ({
 
       {/* Floating Viewport HUD (Bottom-Right) */}
       <div
-        className="ansatz-viewport-hud"
+        className="editor-viewport-hud"
         style={{
           position: "absolute",
           bottom:
-            isFullScreenSplitCanvas && view === AnsatzView.SPLIT_ROWS
+            isFullScreenSplitCanvas && view === EditorView.SPLIT_ROWS
               ? `calc(${(1 - splitRatio) * 100}% + 16px)`
               : isFloatingLayout
                 ? Math.max(16, diagnosticsBottomOffset)
                 : 16,
           right:
-            isFullScreenSplitCanvas && view === AnsatzView.SPLIT_COLUMNS
+            isFullScreenSplitCanvas && view === EditorView.SPLIT_COLUMNS
               ? `calc(${(1 - splitRatio) * 100}% + ${(selectedComponent ? propertiesWidth + 24 : 16) + floatingRightInset}px)`
               : isFloatingLayout && selectedComponent
                 ? propertiesWidth + 24 + floatingRightInset
@@ -351,7 +351,7 @@ export const DiagramCanvasOverlays: React.FC<DiagramCanvasOverlaysProps> = ({
         <div style={{ display: "inline-flex", alignItems: "center", gap: 1 }}>
           <button
             type="button"
-            className="ansatz-toolbar-btn"
+            className="editor-toolbar-btn"
             onClick={() => effectiveDiagramRef?.current?.zoomOut()}
             aria-label="Zoom Out"
             title="Zoom Out (Ctrl+-)"
@@ -398,7 +398,7 @@ export const DiagramCanvasOverlays: React.FC<DiagramCanvasOverlaysProps> = ({
           <div style={{ position: "relative" }}>
             <button
               type="button"
-              className="ansatz-toolbar-btn-text"
+              className="editor-toolbar-btn-text"
               onClick={() => setShowZoomMenu((v) => !v)}
               aria-label={`Zoom level: ${Math.round(currentZoom * 100)}%`}
               title="Zoom presets / Reset to 100% (Ctrl+0)"
@@ -466,7 +466,7 @@ export const DiagramCanvasOverlays: React.FC<DiagramCanvasOverlaysProps> = ({
                     <button
                       key={preset.scale}
                       type="button"
-                      className="ansatz-menu-item"
+                      className="editor-menu-item"
                       onClick={() => {
                         effectiveDiagramRef?.current?.zoomTo(preset.scale);
                         setShowZoomMenu(false);
@@ -509,7 +509,7 @@ export const DiagramCanvasOverlays: React.FC<DiagramCanvasOverlaysProps> = ({
                 />
                 <button
                   type="button"
-                  className="ansatz-menu-item"
+                  className="editor-menu-item"
                   onClick={() => {
                     effectiveDiagramRef?.current?.zoomToFit();
                     setShowZoomMenu(false);
@@ -545,7 +545,7 @@ export const DiagramCanvasOverlays: React.FC<DiagramCanvasOverlaysProps> = ({
 
           <button
             type="button"
-            className="ansatz-toolbar-btn"
+            className="editor-toolbar-btn"
             onClick={() => effectiveDiagramRef?.current?.zoomIn()}
             aria-label="Zoom In"
             title="Zoom In (Ctrl+=)"
@@ -592,7 +592,7 @@ export const DiagramCanvasOverlays: React.FC<DiagramCanvasOverlaysProps> = ({
 
           <button
             type="button"
-            className="ansatz-toolbar-btn"
+            className="editor-toolbar-btn"
             onClick={() => effectiveDiagramRef?.current?.zoomToFit()}
             aria-label="Zoom to Fit"
             title="Zoom to Fit (Shift+1)"
@@ -720,7 +720,7 @@ export const DiagramCanvasOverlays: React.FC<DiagramCanvasOverlaysProps> = ({
                 <button
                   key={item.mode}
                   type="button"
-                  className="ansatz-menu-item"
+                  className="editor-menu-item"
                   onClick={() => {
                     handleGridModeChange(item.mode);
                     setShowGridMenu(false);
@@ -763,7 +763,7 @@ export const DiagramCanvasOverlays: React.FC<DiagramCanvasOverlaysProps> = ({
               />
               <button
                 type="button"
-                className="ansatz-menu-item"
+                className="editor-menu-item"
                 onClick={() => {
                   handleSnapToggle();
                 }}

@@ -1,7 +1,7 @@
 <?xml version="1.0"?>
 <fdm_config name="F16_Supersonic" version="2.0" release="PRODUCTION">
   <fileheader>
-    <author>Ansatz Aerospace Team</author>
+    <author>Editor Aerospace Team</author>
     <description>F-16 Fighting Falcon Supersonic 6-DOF Flight Dynamics Model</description>
   </fileheader>
   <metrics>

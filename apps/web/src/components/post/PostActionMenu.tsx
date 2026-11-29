@@ -347,7 +347,7 @@ export const PostActionMenu: React.FC<PostActionMenuProps> = ({
                   );
                 }}
               >
-                <DraftingTriangleIcon size={16} /> Edit in Ansatz / VS Code
+                <DraftingTriangleIcon size={16} /> Edit in ModelScript / VS Code
               </MenuButton>
             )}
           {canDeletePost && (

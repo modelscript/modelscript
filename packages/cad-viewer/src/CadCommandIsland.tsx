@@ -162,7 +162,7 @@ const IconSection = () => (
 );
 
 /**
- * Calm, bottom-center 3D command island mirroring 2D Diagram's `AnsatzCommandIsland`.
+ * Calm, bottom-center 3D command island mirroring 2D Diagram's `EditorCommandIsland`.
  * Consolidates 14+ legacy inline toolbar pills into crisp transform buttons +
  * upward-opening Section & Display popovers so it never overflows or collides.
  */

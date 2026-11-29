@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
-import { useWorkbenchUrls } from "../util/ansatz.js";
+import { useWorkbenchUrls } from "../util/network.js";
 import {
   closeDocsLspBuffer,
   compileStepFromSourcesDocsLsp,

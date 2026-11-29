@@ -4,7 +4,6 @@
   "description": "Model Context Protocol (MCP) server, tools, and resources for ModelScript",
   "keywords": [
     "modelscript",
-    "ansatz",
     "mcp",
     "ai-agents"
   ],

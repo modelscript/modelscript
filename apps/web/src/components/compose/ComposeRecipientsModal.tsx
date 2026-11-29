@@ -79,7 +79,7 @@ export const ComposeRecipientsModal: React.FC<ComposeRecipientsModalProps> = ({
     }
     if (trimmed.startsWith("/") && !trimmed.startsWith("//")) {
       try {
-        const origin = typeof window !== "undefined" ? window.location.origin : "https://ansatz.social";
+        const origin = typeof window !== "undefined" ? window.location.origin : "https://modelscript.net";
         const parsed = new URL(trimmed, origin);
         if (parsed.origin === origin) {
           return `${parsed.pathname}${parsed.search}${parsed.hash}`;

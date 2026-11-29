@@ -448,7 +448,7 @@ export const EngineeringNotificationCard: React.FC<EngineeringNotificationCardPr
                     navigate(meta.name ? `/editor?model=${encodeURIComponent(meta.name)}` : "/editor");
                   }}
                 >
-                  Open in Ansatz
+                  Open in ModelScript
                 </Button>
                 {meta.jobId && (
                   <Button
@@ -490,7 +490,7 @@ export const EngineeringNotificationCard: React.FC<EngineeringNotificationCardPr
                     navigate(meta.name ? `/editor?model=${encodeURIComponent(meta.name)}` : "/editor");
                   }}
                 >
-                  Open in Ansatz
+                  Open in ModelScript
                 </Button>
               </>
             )}

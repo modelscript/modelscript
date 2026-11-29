@@ -61,7 +61,7 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
   actionsCount,
 }) => {
   const branding = useInstanceBranding();
-  const brandName = branding.instanceName || "Ansatz";
+  const brandName = branding.instanceName || "ModelScript";
   const { showToast } = useToast();
   const { token } = useAuth();
   const navigate = useNavigate();

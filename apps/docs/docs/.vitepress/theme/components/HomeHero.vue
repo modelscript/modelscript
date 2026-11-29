@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script setup lang="ts">
 import { METRICS } from "../data/metrics";
-import { useWorkbenchUrls } from "../util/ansatz";
+import { useWorkbenchUrls } from "../util/network";
 import MsIcon from "./MsIcon.vue";
 
 const { editorUrl, studioUrl } = useWorkbenchUrls();

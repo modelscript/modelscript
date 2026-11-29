@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <OpenSCENARIO>
-  <FileHeader revMajor="1" revMinor="2" date="2026-11-24T12:00:00" description="Standard Vehicle Catalog for Highway Platoon" author="Ansatz"/>
+  <FileHeader revMajor="1" revMinor="2" date="2026-11-24T12:00:00" description="Standard Vehicle Catalog for Highway Platoon" author="Editor"/>
   <Catalog name="VehicleCatalog">
     <Vehicle name="Sedan_Compact" vehicleCategory="car">
       <Performance maxSpeed="60.0" maxAcceleration="4.0" maxDeceleration="9.5"/>

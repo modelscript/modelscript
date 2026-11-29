@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <SCL xmlns="http://www.iec.ch/61850/2003/SCL" version="2007" revision="B">
-  <Header id="SUB_138KV_BAY_SCD" version="2.0" revision="1.0" toolID="Ansatz"/>
+  <Header id="SUB_138KV_BAY_SCD" version="2.0" revision="1.0" toolID="Editor"/>
   <Substation name="SUB_138KV" desc="138 kV Transmission Bay">
     <VoltageLevel name="VL_138" desc="138 kV Switchyard">
       <Voltage unit="V" multiplier="k">138.0</Voltage>

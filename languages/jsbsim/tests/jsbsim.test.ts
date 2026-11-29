@@ -473,7 +473,7 @@ test("JSBSim Parser & Solver: parses 1D/2D <tableData> lookup tables, <product>/
 const MEDIUM_ALTITUDE_UAV_XML = `<?xml version="1.0"?>
 <fdm_config name="MediumAltitudeUAV" version="2.0" release="PRODUCTION">
   <fileheader>
-    <author>Ansatz Aerospace Team</author>
+    <author>Editor Aerospace Team</author>
     <description>Medium-Altitude Fixed-Wing UAV 6-DOF Flight Dynamics Model</description>
   </fileheader>
   <metrics>

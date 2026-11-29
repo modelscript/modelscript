@@ -5,6 +5,7 @@ import {
   DAEBuilder,
   ExprKind,
   UnaryOp,
+  VarType,
   evalTable1DValue,
   evalTimeTableTmax,
   evalTimeTableTmin,
@@ -910,6 +911,180 @@ export function compileArenaBlocks(host: ArenaBlockCompilerHost): ((env: Float64
   }
 }
 
+export const BC_OP_NAME = 1;
+export const BC_OP_NEG_NAME = 2;
+export const BC_OP_LIT = 3;
+export const BC_OP_ADD_NAMES = 4;
+export const BC_OP_SUB_NAMES = 5;
+export const BC_OP_MUL_NAMES = 6;
+export const BC_OP_DIV_NAMES = 7;
+export const BC_OP_EXPR = 8;
+export const BC_OP_SYSTEM = 9;
+export const BC_OP_SOLVE_SYSTEM = 10;
+
+const WASM_SUPPORTED_BUILTIN_CALLS = new Set([
+  "sin",
+  "cos",
+  "tan",
+  "asin",
+  "acos",
+  "atan",
+  "atan2",
+  "sinh",
+  "cosh",
+  "tanh",
+  "exp",
+  "log",
+  "log10",
+  "sqrt",
+  "abs",
+  "sign",
+  "min",
+  "max",
+  "floor",
+  "ceil",
+  "fmod",
+  "mod",
+  "rem",
+  "pow",
+  "noEvent",
+  "smooth",
+  "homotopy",
+  "semiLinear",
+]);
+
+function isExprWasmBytecodeSupported(
+  arena: DAEBuilder,
+  exprId: number,
+  allowTime: boolean,
+  requireNonCollidingNameIds: boolean,
+): boolean {
+  if (exprId < 0 || exprId >= arena.exprCount) return false;
+  const kind = arena.getExprKind(exprId);
+  switch (kind) {
+    case ExprKind.RealLiteral:
+    case ExprKind.IntLiteral:
+    case ExprKind.BoolLiteral:
+    case ExprKind.EnumLiteral:
+      return true;
+    case ExprKind.Name: {
+      const nameId = arena.getExprData1(exprId);
+      if (!allowTime && arena.interner.resolve(nameId) === "time") return false;
+      if (requireNonCollidingNameIds && nameId < arena.varCount) return false;
+      return true;
+    }
+    case ExprKind.Negate:
+      return isExprWasmBytecodeSupported(arena, arena.getExprLeft(exprId), allowTime, requireNonCollidingNameIds);
+    case ExprKind.Unary: {
+      const op = arena.getExprData1(exprId);
+      if (op !== UnaryOp.Negate && op !== UnaryOp.Not) return false;
+      return isExprWasmBytecodeSupported(arena, arena.getExprLeft(exprId), allowTime, requireNonCollidingNameIds);
+    }
+    case ExprKind.Binary: {
+      const op = arena.getExprData1(exprId);
+      if (
+        op !== BinOp.Add &&
+        op !== BinOp.ElemAdd &&
+        op !== BinOp.Sub &&
+        op !== BinOp.ElemSub &&
+        op !== BinOp.Mul &&
+        op !== BinOp.ElemMul &&
+        op !== BinOp.Div &&
+        op !== BinOp.ElemDiv &&
+        op !== BinOp.Pow &&
+        op !== BinOp.ElemPow &&
+        op !== BinOp.Eq &&
+        op !== BinOp.Neq &&
+        op !== BinOp.Lt &&
+        op !== BinOp.Lte &&
+        op !== BinOp.Gt &&
+        op !== BinOp.Gte &&
+        op !== BinOp.And &&
+        op !== BinOp.Or
+      ) {
+        return false;
+      }
+      return (
+        isExprWasmBytecodeSupported(arena, arena.getExprLeft(exprId), allowTime, requireNonCollidingNameIds) &&
+        isExprWasmBytecodeSupported(arena, arena.getExprRight(exprId), allowTime, requireNonCollidingNameIds)
+      );
+    }
+    case ExprKind.IfElse:
+      return (
+        isExprWasmBytecodeSupported(arena, arena.getExprData1(exprId), allowTime, requireNonCollidingNameIds) &&
+        isExprWasmBytecodeSupported(arena, arena.getExprLeft(exprId), allowTime, requireNonCollidingNameIds) &&
+        isExprWasmBytecodeSupported(arena, arena.getExprRight(exprId), allowTime, requireNonCollidingNameIds)
+      );
+    case ExprKind.Call: {
+      const fnName = arena.interner.resolve(arena.getExprData1(exprId)) ?? "";
+      const lastDot = fnName.lastIndexOf(".");
+      const cleanFn = lastDot >= 0 ? fnName.slice(lastDot + 1) : fnName;
+      if (!WASM_SUPPORTED_BUILTIN_CALLS.has(cleanFn)) return false;
+      const argCount = arena.getExprRight(exprId);
+      const firstArg = arena.getExprLeft(exprId);
+      if (argCount < 1 || !isExprWasmBytecodeSupported(arena, firstArg, allowTime, requireNonCollidingNameIds)) {
+        return false;
+      }
+      if (
+        cleanFn === "atan2" ||
+        cleanFn === "min" ||
+        cleanFn === "max" ||
+        cleanFn === "fmod" ||
+        cleanFn === "mod" ||
+        cleanFn === "rem" ||
+        cleanFn === "pow" ||
+        cleanFn === "smooth" ||
+        cleanFn === "semiLinear"
+      ) {
+        if (argCount < 2 || exprId + 1 >= arena.exprCount || arena.getExprKind(exprId + 1) !== ExprKind.Tuple) {
+          return false;
+        }
+        if (!isExprWasmBytecodeSupported(arena, arena.getExprLeft(exprId + 1), allowTime, requireNonCollidingNameIds)) {
+          return false;
+        }
+        if (cleanFn === "semiLinear" && argCount >= 3) {
+          if (exprId + 2 >= arena.exprCount || arena.getExprKind(exprId + 2) !== ExprKind.Tuple) {
+            return false;
+          }
+          if (
+            !isExprWasmBytecodeSupported(arena, arena.getExprLeft(exprId + 2), allowTime, requireNonCollidingNameIds)
+          ) {
+            return false;
+          }
+        }
+      }
+      return true;
+    }
+    default:
+      return false;
+  }
+}
+
+function isSystemBlockWasmEligible(
+  arena: DAEBuilder,
+  block: Extract<ArenaExecutionBlock, { type: "system" }>,
+): boolean {
+  const n = block.vars.length;
+  if (n === 0 || n > 64 || block.eqIdxs.length !== n) return false;
+  for (let i = 0; i < n; i++) {
+    const varIdx = block.vars[i]!;
+    if (varIdx < 0 || varIdx >= arena.varCount || arena.isVarRemoved(varIdx)) return false;
+    if (arena.getVarType(varIdx) === VarType.Boolean) return false;
+
+    const eqIdx = block.eqIdxs[i]!;
+    if (eqIdx < 0 || eqIdx >= arena.eqCount || arena.isEqRemoved(eqIdx)) return false;
+    const lhs = arena.getEqLhs(eqIdx);
+    const rhs = arena.getEqRhs(eqIdx);
+    if (
+      !isExprWasmBytecodeSupported(arena, lhs, false, true) ||
+      !isExprWasmBytecodeSupported(arena, rhs, false, true)
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
 /**
  * Prepares and caches the flat linear bytecode representation of execution blocks
  * along with WebAssembly linear memory allocations if available.
@@ -922,58 +1097,38 @@ export function prepareArenaFlatBytecode(host: ArenaBlockCompilerHost): FlatByte
   const numBlocks = blocks.length;
   if (numBlocks === 0) return null;
 
-  const OP_NAME = 1; // [OP_NAME, targetNameId, srcNameId]
-  const OP_NEG_NAME = 2; // [OP_NEG_NAME, targetNameId, srcNameId]
-  const OP_LIT = 3; // [OP_LIT, targetNameId, litIndex]
-  const OP_ADD_NAMES = 4; // [OP_ADD_NAMES, targetNameId, leftNameId, rightNameId]
-  const OP_SUB_NAMES = 5; // [OP_SUB_NAMES, targetNameId, leftNameId, rightNameId]
-  const OP_MUL_NAMES = 6; // [OP_MUL_NAMES, targetNameId, leftNameId, rightNameId]
-  const OP_DIV_NAMES = 7; // [OP_DIV_NAMES, targetNameId, leftNameId, rightNameId]
-  const OP_EXPR = 8; // [OP_EXPR, targetNameId, exprId]
-  const OP_SYSTEM = 9; // [OP_SYSTEM, sysBlockIndex]
-
-  const bc = new Int32Array(numBlocks * 4);
+  const bcWords: number[] = [];
   const literals: number[] = [];
   const systemBlocks: Extract<ArenaExecutionBlock, { type: "system" }>[] = [];
-  let pc = 0;
+  let wasmSystemEligible = true;
+  let wasmExprEligible = true;
 
   for (const block of blocks) {
     if (block.type === "single") {
       const targetVarNameId = arena.getVarNameId(block.varIdx);
       const exprId = block.exprId;
       if (exprId < 0) {
-        bc[pc++] = OP_LIT;
-        bc[pc++] = targetVarNameId;
-        bc[pc++] = literals.length;
+        bcWords.push(BC_OP_LIT, targetVarNameId, literals.length);
         literals.push(0);
         continue;
       }
 
       const kind = arena.getExprKind(exprId);
       if (kind === ExprKind.Name) {
-        bc[pc++] = OP_NAME;
-        bc[pc++] = targetVarNameId;
-        bc[pc++] = arena.getExprData1(exprId);
+        bcWords.push(BC_OP_NAME, targetVarNameId, arena.getExprData1(exprId));
       } else if (kind === ExprKind.Negate) {
         const innerId = arena.getExprLeft(exprId);
         if (innerId >= 0 && arena.getExprKind(innerId) === ExprKind.Name) {
-          bc[pc++] = OP_NEG_NAME;
-          bc[pc++] = targetVarNameId;
-          bc[pc++] = arena.getExprData1(innerId);
+          bcWords.push(BC_OP_NEG_NAME, targetVarNameId, arena.getExprData1(innerId));
         } else {
-          bc[pc++] = OP_EXPR;
-          bc[pc++] = targetVarNameId;
-          bc[pc++] = exprId;
+          if (!isExprWasmBytecodeSupported(arena, exprId, true, false)) wasmExprEligible = false;
+          bcWords.push(BC_OP_EXPR, targetVarNameId, exprId);
         }
       } else if (kind === ExprKind.RealLiteral) {
-        bc[pc++] = OP_LIT;
-        bc[pc++] = targetVarNameId;
-        bc[pc++] = literals.length;
+        bcWords.push(BC_OP_LIT, targetVarNameId, literals.length);
         literals.push(arena.getExprRealValue(exprId));
       } else if (kind === ExprKind.IntLiteral || kind === ExprKind.BoolLiteral || kind === ExprKind.EnumLiteral) {
-        bc[pc++] = OP_LIT;
-        bc[pc++] = targetVarNameId;
-        bc[pc++] = literals.length;
+        bcWords.push(BC_OP_LIT, targetVarNameId, literals.length);
         literals.push(arena.getExprData1(exprId));
       } else if (kind === ExprKind.Binary) {
         const op = arena.getExprData1(exprId);
@@ -988,49 +1143,41 @@ export function prepareArenaFlatBytecode(host: ArenaBlockCompilerHost): FlatByte
           const lName = arena.getExprData1(lId);
           const rName = arena.getExprData1(rId);
           if (op === BinOp.Add || op === BinOp.ElemAdd) {
-            bc[pc++] = OP_ADD_NAMES;
-            bc[pc++] = targetVarNameId;
-            bc[pc++] = lName;
-            bc[pc++] = rName;
+            bcWords.push(BC_OP_ADD_NAMES, targetVarNameId, lName, rName);
           } else if (op === BinOp.Sub || op === BinOp.ElemSub) {
-            bc[pc++] = OP_SUB_NAMES;
-            bc[pc++] = targetVarNameId;
-            bc[pc++] = lName;
-            bc[pc++] = rName;
+            bcWords.push(BC_OP_SUB_NAMES, targetVarNameId, lName, rName);
           } else if (op === BinOp.Mul || op === BinOp.ElemMul) {
-            bc[pc++] = OP_MUL_NAMES;
-            bc[pc++] = targetVarNameId;
-            bc[pc++] = lName;
-            bc[pc++] = rName;
+            bcWords.push(BC_OP_MUL_NAMES, targetVarNameId, lName, rName);
           } else if (op === BinOp.Div || op === BinOp.ElemDiv) {
-            bc[pc++] = OP_DIV_NAMES;
-            bc[pc++] = targetVarNameId;
-            bc[pc++] = lName;
-            bc[pc++] = rName;
+            bcWords.push(BC_OP_DIV_NAMES, targetVarNameId, lName, rName);
           } else {
-            bc[pc++] = OP_EXPR;
-            bc[pc++] = targetVarNameId;
-            bc[pc++] = exprId;
+            if (!isExprWasmBytecodeSupported(arena, exprId, true, false)) wasmExprEligible = false;
+            bcWords.push(BC_OP_EXPR, targetVarNameId, exprId);
           }
         } else {
-          bc[pc++] = OP_EXPR;
-          bc[pc++] = targetVarNameId;
-          bc[pc++] = exprId;
+          if (!isExprWasmBytecodeSupported(arena, exprId, true, false)) wasmExprEligible = false;
+          bcWords.push(BC_OP_EXPR, targetVarNameId, exprId);
         }
       } else {
-        bc[pc++] = OP_EXPR;
-        bc[pc++] = targetVarNameId;
-        bc[pc++] = exprId;
+        if (!isExprWasmBytecodeSupported(arena, exprId, true, false)) wasmExprEligible = false;
+        bcWords.push(BC_OP_EXPR, targetVarNameId, exprId);
       }
     } else if (block.type === "system") {
       const sysIdx = systemBlocks.length;
       systemBlocks.push(block);
-      bc[pc++] = OP_SYSTEM;
-      bc[pc++] = sysIdx;
+      if (isSystemBlockWasmEligible(arena, block)) {
+        const n = block.vars.length;
+        bcWords.push(BC_OP_SOLVE_SYSTEM, n);
+        for (let i = 0; i < n; i++) bcWords.push(block.eqIdxs[i]!);
+        for (let i = 0; i < n; i++) bcWords.push(block.vars[i]!);
+      } else {
+        wasmSystemEligible = false;
+        bcWords.push(BC_OP_SYSTEM, sysIdx);
+      }
     }
   }
 
-  const bytecode = bc.subarray(0, pc);
+  const bytecode = new Int32Array(bcWords);
   const litArray = new Float64Array(literals);
   const bytecodeLen = bytecode.length;
   let bcPtr = 0;
@@ -1038,7 +1185,9 @@ export function prepareArenaFlatBytecode(host: ArenaBlockCompilerHost): FlatByte
 
   const wasmExports = (arena as unknown as { exports?: WasmArenaExports }).exports;
   if (
-    systemBlocks.length === 0 &&
+    wasmSystemEligible &&
+    wasmExprEligible &&
+    bytecodeLen > 0 &&
     wasmExports &&
     typeof wasmExports.atomicChunkAlloc === "function" &&
     wasmExports.memory instanceof WebAssembly.Memory
@@ -1046,11 +1195,12 @@ export function prepareArenaFlatBytecode(host: ArenaBlockCompilerHost): FlatByte
     const mem = wasmExports.memory;
     const bcBytes = bytecode.byteLength;
     bcPtr = wasmExports.atomicChunkAlloc(bcBytes);
-    new Int32Array(mem.buffer, bcPtr, bytecode.length).set(bytecode);
-
-    const litBytes = litArray.byteLength;
-    litPtr = litArray.length > 0 ? wasmExports.atomicChunkAlloc(litBytes) : 0;
-    if (litPtr && litArray.length > 0) {
+    const litBytes = Math.max(litArray.byteLength, 8);
+    litPtr = wasmExports.atomicChunkAlloc(litBytes);
+    if (bcPtr !== 0) {
+      new Int32Array(mem.buffer, bcPtr, bytecode.length).set(bytecode);
+    }
+    if (litPtr !== 0 && litArray.length > 0) {
       new Float64Array(mem.buffer, litPtr, litArray.length).set(litArray);
     }
   }
@@ -1062,6 +1212,8 @@ export function prepareArenaFlatBytecode(host: ArenaBlockCompilerHost): FlatByte
     bytecode,
     litArray,
     hasSystemBlocks: systemBlocks.length > 0,
+    wasmSystemEligible,
+    wasmExprEligible,
     systemBlocks,
   };
   return host._cachedFlatBytecode;
@@ -1080,11 +1232,12 @@ export function compileArenaFlatBytecode(
 
   const arena = host.arena;
   const wasmExports = (arena as unknown as { exports?: WasmArenaExports }).exports;
-  const { bcPtr, bytecodeLen, litPtr, bytecode, litArray, hasSystemBlocks, systemBlocks } = flatBc;
+  const { bcPtr, bytecodeLen, litPtr, bytecode, litArray, wasmSystemEligible, wasmExprEligible, systemBlocks } = flatBc;
 
   // Direct In-WASM Linear Bytecode Execution path
   if (
-    !hasSystemBlocks &&
+    wasmSystemEligible &&
+    wasmExprEligible &&
     bcPtr !== 0 &&
     typeof wasmExports?.sim_evalFlatBytecode === "function" &&
     wasmExports?.memory instanceof WebAssembly.Memory &&
@@ -1096,18 +1249,18 @@ export function compileArenaFlatBytecode(
     const wasmScratchPtr = wasmExports.atomicChunkAlloc(scratchBytes);
 
     return (env: Float64Array) => {
-      const currentMem = mem.buffer;
       let targetEnvPtr = wasmScratchPtr;
       let needsCopyBack = false;
 
-      if (env.buffer === currentMem) {
+      if (env.buffer === mem.buffer) {
         targetEnvPtr = env.byteOffset;
       } else {
-        const scratchView = new Float64Array(currentMem, targetEnvPtr, env.length);
+        const scratchView = new Float64Array(mem.buffer, targetEnvPtr, env.length);
         scratchView.set(env);
         needsCopyBack = true;
       }
 
+      wasmExports.__setArgumentsLength?.(8);
       wasmExports.sim_evalFlatBytecode?.(
         arena.ptr,
         bcPtr,
@@ -1115,67 +1268,63 @@ export function compileArenaFlatBytecode(
         litPtr,
         targetEnvPtr,
         1, // isStringIdEnv = true
+        0,
+        0,
       );
 
       if (needsCopyBack) {
-        env.set(new Float64Array(currentMem, targetEnvPtr, env.length));
+        env.set(new Float64Array(mem.buffer, targetEnvPtr, env.length));
       }
     };
   }
 
-  // Host JavaScript bytecode interpreter fallback (handles OP_SYSTEM Newton blocks)
+  // Host JavaScript bytecode interpreter fallback (handles OP_SYSTEM and OP_SOLVE_SYSTEM blocks)
   return (env: Float64Array) => {
     let ptr = 0;
+    let sysCursor = 0;
     while (ptr < bytecodeLen) {
       const op = bytecode[ptr++];
       switch (op) {
-        case 1: {
-          // OP_NAME
+        case BC_OP_NAME: {
           const target = bytecode[ptr++] as number;
           const src = bytecode[ptr++] as number;
           env[target] = env[src] ?? 0;
           break;
         }
-        case 2: {
-          // OP_NEG_NAME
+        case BC_OP_NEG_NAME: {
           const target = bytecode[ptr++] as number;
           const src = bytecode[ptr++] as number;
           env[target] = -(env[src] ?? 0);
           break;
         }
-        case 3: {
-          // OP_LIT
+        case BC_OP_LIT: {
           const target = bytecode[ptr++] as number;
           const litIdx = bytecode[ptr++] as number;
           env[target] = litArray[litIdx] ?? 0;
           break;
         }
-        case 4: {
-          // OP_ADD_NAMES
+        case BC_OP_ADD_NAMES: {
           const target = bytecode[ptr++] as number;
           const left = bytecode[ptr++] as number;
           const right = bytecode[ptr++] as number;
           env[target] = (env[left] ?? 0) + (env[right] ?? 0);
           break;
         }
-        case 5: {
-          // OP_SUB_NAMES
+        case BC_OP_SUB_NAMES: {
           const target = bytecode[ptr++] as number;
           const left = bytecode[ptr++] as number;
           const right = bytecode[ptr++] as number;
           env[target] = (env[left] ?? 0) - (env[right] ?? 0);
           break;
         }
-        case 6: {
-          // OP_MUL_NAMES
+        case BC_OP_MUL_NAMES: {
           const target = bytecode[ptr++] as number;
           const left = bytecode[ptr++] as number;
           const right = bytecode[ptr++] as number;
           env[target] = (env[left] ?? 0) * (env[right] ?? 0);
           break;
         }
-        case 7: {
-          // OP_DIV_NAMES
+        case BC_OP_DIV_NAMES: {
           const target = bytecode[ptr++] as number;
           const left = bytecode[ptr++] as number;
           const right = bytecode[ptr++] as number;
@@ -1183,17 +1332,25 @@ export function compileArenaFlatBytecode(
           env[target] = rVal !== 0 ? (env[left] ?? 0) / rVal : 0;
           break;
         }
-        case 8: {
-          // OP_EXPR
+        case BC_OP_EXPR: {
           const target = bytecode[ptr++] as number;
           const exprId = bytecode[ptr++] as number;
           env[target] = (helpers["evalExpr"] as (exprId: number, env: Float64Array) => number)(exprId, env);
           break;
         }
-        case 9: {
-          // OP_SYSTEM
+        case BC_OP_SYSTEM: {
           const sysIdx = bytecode[ptr++] as number;
+          sysCursor = sysIdx + 1;
           const blk = systemBlocks[sysIdx];
+          if (blk) {
+            host.solveNewtonBlock(blk as Extract<ArenaExecutionBlock, { type: "system" }>, env);
+          }
+          break;
+        }
+        case BC_OP_SOLVE_SYSTEM: {
+          const n = bytecode[ptr++] as number;
+          ptr += n * 2;
+          const blk = systemBlocks[sysCursor++];
           if (blk) {
             host.solveNewtonBlock(blk as Extract<ArenaExecutionBlock, { type: "system" }>, env);
           }
@@ -1206,20 +1363,42 @@ export function compileArenaFlatBytecode(
   };
 }
 
+function mapSolverNameToWasmKind(solver: string | undefined): number {
+  if (solver === "radau5" || solver === "radau_iia") return 4;
+  if (solver === "bdf") return 3;
+  if (solver === "tsit5" || solver === "dopri5") return 2;
+  if (solver === "rk4") return 1;
+  return 0;
+}
+
+function ensureWasmBytecodeAllocated(flatBc: FlatBytecodeCache, wasmExports: WasmArenaExports): void {
+  if (
+    flatBc.bcPtr === 0 &&
+    typeof wasmExports.atomicChunkAlloc === "function" &&
+    wasmExports.memory instanceof WebAssembly.Memory
+  ) {
+    const mem = wasmExports.memory;
+    const bcCopy = new Int32Array(flatBc.bytecode);
+    const litCopy = new Float64Array(flatBc.litArray);
+    const bcPtr = wasmExports.atomicChunkAlloc(Math.max(bcCopy.byteLength, 8));
+    const litPtr = wasmExports.atomicChunkAlloc(Math.max(litCopy.byteLength, 8));
+    flatBc.bcPtr = bcPtr;
+    flatBc.litPtr = litPtr;
+    if (bcPtr !== 0 && bcCopy.length > 0) {
+      new Int32Array(mem.buffer, bcPtr, bcCopy.length).set(bcCopy);
+    }
+    if (litPtr !== 0 && litCopy.length > 0) {
+      new Float64Array(mem.buffer, litPtr, litCopy.length).set(litCopy);
+    }
+  }
+}
+
 /**
  * Determines whether the current model can be integrated directly inside WebAssembly linear memory
  * using sim_runBytecodeSimulationLoop without host context-switching.
  */
 export function canRunArenaWasmSimulationLoop(host: ArenaBlockCompilerHost): boolean {
-  const wasmExports = (
-    host.arena as unknown as {
-      exports?: {
-        sim_runBytecodeSimulationLoop?: unknown;
-        atomicChunkAlloc?: unknown;
-        memory?: unknown;
-      };
-    }
-  ).exports;
+  const wasmExports = (host.arena as unknown as { exports?: WasmArenaExports }).exports;
   if (
     !wasmExports ||
     typeof wasmExports.sim_runBytecodeSimulationLoop !== "function" ||
@@ -1229,7 +1408,7 @@ export function canRunArenaWasmSimulationLoop(host: ArenaBlockCompilerHost): boo
     return false;
   }
   const flatBc = prepareArenaFlatBytecode(host);
-  if (!flatBc || flatBc.hasSystemBlocks || flatBc.bytecodeLen === 0) {
+  if (!flatBc || flatBc.bytecodeLen === 0 || !flatBc.wasmSystemEligible || !flatBc.wasmExprEligible) {
     return false;
   }
   return true;
@@ -1269,87 +1448,51 @@ export function runArenaWasmSimulationLoop(
   safetyViolations: SafetyViolationRecord[];
   intervalIssues: string[];
 } {
-  const wasmExports = (
-    host.arena as unknown as {
-      exports?: {
-        memory: WebAssembly.Memory;
-        atomicChunkAlloc: (bytes: number) => number;
-        atomicChunkFree: (ptr: number) => void;
-        sim_runBytecodeSimulationLoop: (...args: number[]) => number;
-      } & Record<string, unknown>;
-    }
-  ).exports!;
-  const mem = wasmExports.memory;
+  const wasmExports = (host.arena as unknown as { exports?: WasmArenaExports }).exports!;
+  const mem = wasmExports.memory!;
   const n = stateStringIds.length;
   const startTime = valuesByStringId[timeId] ?? 0;
-  const solver = options?.solver ?? "rk4";
-  const solverKind = solver === "tsit5" || solver === "dopri5" ? 2 : solver === "rk4" ? 1 : 0;
+  const solverKind = mapSolverNameToWasmKind(options?.solver);
   const atol = options?.atol ?? 1e-7;
   const rtol = options?.rtol ?? 1e-7;
 
   const flatBc = prepareArenaFlatBytecode(host);
-  if (!flatBc || flatBc.hasSystemBlocks) {
-    throw new Error("WASM simulation loop requires valid flat bytecode without system blocks");
+  if (!flatBc || !flatBc.wasmSystemEligible || !flatBc.wasmExprEligible) {
+    throw new Error("WASM simulation loop requires eligible flat bytecode");
   }
 
   // Copy source TypedArrays before atomicChunkAlloc() because memory.grow() detaches prior WASM ArrayBuffer views.
   const envValuesCopy = new Float64Array(valuesByStringId);
-
-  // Ensure WASM linear memory buffers for bytecode are allocated
-  if (flatBc.bcPtr === 0 && typeof wasmExports.atomicChunkAlloc === "function") {
-    const bcCopy = new Int32Array(flatBc.bytecode);
-    const bcBytes = bcCopy.byteLength;
-    flatBc.bcPtr = wasmExports.atomicChunkAlloc(bcBytes);
-    new Int32Array(mem.buffer, flatBc.bcPtr, bcCopy.length).set(bcCopy);
-
-    const litCopy = new Float64Array(flatBc.litArray);
-    const litBytes = litCopy.byteLength;
-    flatBc.litPtr = litBytes > 0 ? wasmExports.atomicChunkAlloc(litBytes) : 0;
-    if (flatBc.litPtr && litBytes > 0) {
-      new Float64Array(mem.buffer, flatBc.litPtr, litCopy.length).set(litCopy);
-    }
-  }
+  ensureWasmBytecodeAllocated(flatBc, wasmExports);
 
   const outIds = resolveArenaOutputIds(host.arena, options?.outputStringIds ?? stateStringIds);
   const numOuts = outIds.length;
   const totalRows = steps + 1;
 
-  // 1. Allocate environment in WASM linear memory
+  // Allocate all WASM linear memory buffers BEFORE writing views (memory.grow() can detach older buffers).
+  const alloc = wasmExports.atomicChunkAlloc!;
   const envSize = Math.max(host.arena.interner.size + 256, envValuesCopy.length, 4096);
-  const envBytes = envSize * 8;
-  const envPtr = wasmExports.atomicChunkAlloc(envBytes);
-  new Float64Array(mem.buffer, envPtr, envValuesCopy.length).set(envValuesCopy);
-
-  // 2. Allocate and populate stateIds, derivIds, and outIds
-  const stateIdsBytes = Math.max(n * 4, 4);
-  const stateIdsPtr = wasmExports.atomicChunkAlloc(stateIdsBytes);
-  if (n > 0) {
-    new Int32Array(mem.buffer, stateIdsPtr, n).set(stateStringIds);
-  }
-
-  const derivIdsBytes = Math.max(n * 4, 4);
-  const derivIdsPtr = wasmExports.atomicChunkAlloc(derivIdsBytes);
-  if (n > 0) {
-    new Int32Array(mem.buffer, derivIdsPtr, n).set(derivStringIds);
-  }
-
-  const outIdsBytes = Math.max(numOuts * 4, 4);
-  const outIdsPtr = wasmExports.atomicChunkAlloc(outIdsBytes);
-  if (numOuts > 0) {
-    new Int32Array(mem.buffer, outIdsPtr, numOuts).set(outIds);
-  }
-
-  // 3. Allocate output trajectory buffer: totalRows * numOuts doubles
-  const trajBytes = Math.max(totalRows * numOuts * 8, 8);
-  const trajOutPtr = wasmExports.atomicChunkAlloc(trajBytes);
-
-  // 4. Allocate scratch buffer: RK4 needs 5*n*8, Tsit5 needs 10*n*8
+  const envPtr = alloc(envSize * 8);
+  const stateIdsPtr = alloc(Math.max(n * 4, 4));
+  const derivIdsPtr = alloc(Math.max(n * 4, 4));
+  const outIdsPtr = alloc(Math.max(numOuts * 4, 4));
+  const trajOutPtr = alloc(Math.max(totalRows * numOuts * 8, 8));
   const scratchBytes = solverKind === 2 ? Math.max(10 * n * 8, 8) : solverKind === 1 ? Math.max(5 * n * 8, 8) : 8;
-  const rk4ScratchPtr = wasmExports.atomicChunkAlloc(scratchBytes);
+  const rk4ScratchPtr = alloc(scratchBytes);
 
   try {
-    // 5. Execute in-WASM simulation loop
-    wasmExports.sim_runBytecodeSimulationLoop(
+    new Float64Array(mem.buffer, envPtr, envValuesCopy.length).set(envValuesCopy);
+    if (n > 0) {
+      new Int32Array(mem.buffer, stateIdsPtr, n).set(stateStringIds);
+      new Int32Array(mem.buffer, derivIdsPtr, n).set(derivStringIds);
+    }
+    if (numOuts > 0) {
+      new Int32Array(mem.buffer, outIdsPtr, numOuts).set(outIds);
+    }
+
+    // Execute in-WASM simulation loop
+    wasmExports.__setArgumentsLength?.(22);
+    wasmExports.sim_runBytecodeSimulationLoop!(
       host.arena.ptr,
       flatBc.bcPtr,
       flatBc.bytecodeLen,
@@ -1369,9 +1512,12 @@ export function runArenaWasmSimulationLoop(
       rk4ScratchPtr,
       atol,
       rtol,
+      0,
+      0,
+      0,
     );
 
-    // 6. Extract trajectory
+    // Extract trajectory
     const t_out = new Array<number>(totalRows);
     const y_out = new Array<Float64Array>(totalRows);
     const trajView = new Float64Array(mem.buffer, trajOutPtr, totalRows * numOuts);
@@ -1381,7 +1527,7 @@ export function runArenaWasmSimulationLoop(
       y_out[s] = numOuts > 0 ? trajView.slice(s * numOuts, (s + 1) * numOuts) : new Float64Array(0);
     }
 
-    // 7. Update valuesByStringId with final simulation state
+    // Update valuesByStringId with final simulation state
     const finalEnv = new Float64Array(mem.buffer, envPtr, valuesByStringId.length);
     if (valuesByStringId.buffer.byteLength > 0) {
       valuesByStringId.set(finalEnv);
@@ -1409,6 +1555,272 @@ export function runArenaWasmSimulationLoop(
       wasmExports.atomicChunkFree(outIdsPtr);
       wasmExports.atomicChunkFree(trajOutPtr);
       wasmExports.atomicChunkFree(rk4ScratchPtr);
+    }
+  }
+}
+
+export interface WasmSimulationScoreSummary {
+  primaryScore: number;
+  stlRho0: number;
+  stlMinRho: number;
+  stlFirstViolationTime: number;
+  b2bRmse: number;
+  b2bNmse: number;
+  b2bMaxRelErr: number;
+  b2bMaxAbsErr: number;
+  b2bDiscrepancies: number;
+  stepRiseTime: number;
+  stepSettlingTime: number;
+  stepPercentOvershoot: number;
+  stepSteadyStateError: number;
+  stepPeakValue: number;
+  passivityGrowthRatio: number;
+  passivitySatisfied: boolean;
+  numStepsRecorded: number;
+}
+
+export interface WasmSimulationAndScoreResult {
+  primaryScore: number;
+  summary: WasmSimulationScoreSummary;
+  t?: number[] | undefined;
+  y?: Float64Array[] | undefined;
+}
+
+/**
+ * Runs fused bytecode simulation and trajectory scoring (STL RPN, B2B metrics,
+ * step-response, and passivity) inside a single WebAssembly call via `sim_runBytecodeAndScore`.
+ */
+export function runArenaWasmSimulationAndScore(
+  host: ArenaBlockCompilerHost,
+  steps: number,
+  step: number,
+  valuesByStringId: Float64Array,
+  stateStringIds: number[],
+  derivStringIds: number[],
+  timeId: number,
+  options?: {
+    solver?: string | undefined;
+    atol?: number | undefined;
+    rtol?: number | undefined;
+    outputStringIds?: number[] | undefined;
+    returnTrajectory?: boolean | undefined;
+    stlOps?: Int32Array | undefined;
+    stlConsts?: Float64Array | undefined;
+    refTime?: Float64Array | number[] | undefined;
+    refTraj?: Float64Array | undefined;
+    refTrajRows?: number[][] | undefined;
+    refOuts?: number | undefined;
+    b2bAbsTol?: number | undefined;
+    b2bRelTol?: number | undefined;
+    stepSigIdx?: number | undefined;
+    hasTarget?: boolean | undefined;
+    targetVal?: number | undefined;
+    settlingBand?: number | undefined;
+    energySigIdx?: number | undefined;
+    maxEnergyGrowthRatio?: number | undefined;
+  },
+): WasmSimulationAndScoreResult {
+  const wasmExports = (host.arena as unknown as { exports?: WasmArenaExports }).exports;
+  if (
+    !wasmExports ||
+    typeof wasmExports.sim_runBytecodeAndScore !== "function" ||
+    typeof wasmExports.atomicChunkAlloc !== "function" ||
+    !(wasmExports.memory instanceof WebAssembly.Memory)
+  ) {
+    throw new Error("WASM sim_runBytecodeAndScore export is unavailable");
+  }
+
+  const mem = wasmExports.memory;
+  const alloc = wasmExports.atomicChunkAlloc;
+  const n = stateStringIds.length;
+  const startTime = valuesByStringId[timeId] ?? 0;
+  const solverKind = mapSolverNameToWasmKind(options?.solver);
+  const atol = options?.atol ?? 1e-7;
+  const rtol = options?.rtol ?? 1e-7;
+
+  const flatBc = prepareArenaFlatBytecode(host);
+  if (!flatBc || !flatBc.wasmSystemEligible || !flatBc.wasmExprEligible) {
+    throw new Error("WASM fused simulation requires eligible flat bytecode");
+  }
+
+  const envValuesCopy = new Float64Array(valuesByStringId);
+  ensureWasmBytecodeAllocated(flatBc, wasmExports);
+
+  const outIds = resolveArenaOutputIds(host.arena, options?.outputStringIds ?? stateStringIds);
+  const numOuts = outIds.length;
+  const totalRows = steps + 1;
+  const returnTrajectory = options?.returnTrajectory ?? false;
+
+  const stlOps = options?.stlOps;
+  const stlConsts = options?.stlConsts;
+  const hasStl = Boolean(stlOps && stlOps.length > 0);
+
+  const refTimeInput = options?.refTime;
+  const refSteps = refTimeInput?.length ?? 0;
+  let refOuts = options?.refOuts ?? 0;
+  let flatRefTraj: Float64Array | undefined = options?.refTraj;
+  if (!flatRefTraj && options?.refTrajRows && options.refTrajRows.length > 0) {
+    const rows = options.refTrajRows;
+    refOuts = refOuts > 0 ? refOuts : (rows[0]?.length ?? 0);
+    flatRefTraj = new Float64Array(refSteps * refOuts);
+    for (let r = 0; r < refSteps; r++) {
+      const row = rows[r];
+      if (!row) continue;
+      for (let c = 0; c < refOuts; c++) {
+        flatRefTraj[r * refOuts + c] = row[c] ?? 0;
+      }
+    }
+  } else if (flatRefTraj && refOuts <= 0 && refSteps > 0) {
+    refOuts = Math.floor(flatRefTraj.length / refSteps);
+  }
+  const hasB2b = Boolean(refTimeInput && flatRefTraj && refSteps > 0 && refOuts > 0);
+
+  const allocPtrs: number[] = [];
+  const trackAlloc = (bytes: number): number => {
+    const ptr = alloc(Math.max(bytes, 8));
+    if (ptr !== 0) allocPtrs.push(ptr);
+    return ptr;
+  };
+
+  try {
+    const envSize = Math.max(host.arena.interner.size + 256, envValuesCopy.length, 4096);
+    const envPtr = trackAlloc(envSize * 8);
+    const stateIdsPtr = trackAlloc(n * 4);
+    const derivIdsPtr = trackAlloc(n * 4);
+    const outIdsPtr = trackAlloc(numOuts * 4);
+    const scratchBytes = solverKind === 2 ? 10 * n * 8 : solverKind === 1 ? 5 * n * 8 : 8;
+    const scratchPtr = trackAlloc(scratchBytes);
+    const summaryOutPtr = trackAlloc(16 * 8);
+
+    const trajOutPtr = returnTrajectory && numOuts > 0 ? trackAlloc(totalRows * numOuts * 8) : 0;
+    const timeOutPtr = returnTrajectory ? trackAlloc(totalRows * 8) : 0;
+
+    const stlOpsPtr = hasStl ? trackAlloc(stlOps!.byteLength) : 0;
+    const stlConstsPtr = hasStl ? trackAlloc(stlConsts ? stlConsts.byteLength : 8) : 0;
+
+    const refTimePtr = hasB2b ? trackAlloc(refSteps * 8) : 0;
+    const refTrajPtr = hasB2b ? trackAlloc(refSteps * refOuts * 8) : 0;
+
+    // Populate all allocated buffers after all atomicChunkAlloc calls complete
+    new Float64Array(mem.buffer, envPtr, envValuesCopy.length).set(envValuesCopy);
+    if (n > 0) {
+      new Int32Array(mem.buffer, stateIdsPtr, n).set(stateStringIds);
+      new Int32Array(mem.buffer, derivIdsPtr, n).set(derivStringIds);
+    }
+    if (numOuts > 0) {
+      new Int32Array(mem.buffer, outIdsPtr, numOuts).set(outIds);
+    }
+    if (hasStl && stlOpsPtr !== 0) {
+      new Int32Array(mem.buffer, stlOpsPtr, stlOps!.length).set(stlOps!);
+      if (stlConsts && stlConsts.length > 0 && stlConstsPtr !== 0) {
+        new Float64Array(mem.buffer, stlConstsPtr, stlConsts.length).set(stlConsts);
+      }
+    }
+    if (hasB2b && refTimePtr !== 0 && refTrajPtr !== 0) {
+      new Float64Array(mem.buffer, refTimePtr, refSteps).set(refTimeInput!);
+      new Float64Array(mem.buffer, refTrajPtr, refSteps * refOuts).set(flatRefTraj!.subarray(0, refSteps * refOuts));
+    }
+
+    wasmExports.__setArgumentsLength?.(39);
+    const primaryScore = wasmExports.sim_runBytecodeAndScore(
+      host.arena.ptr,
+      flatBc.bcPtr,
+      flatBc.bytecodeLen,
+      flatBc.litPtr,
+      envPtr,
+      stateIdsPtr,
+      derivIdsPtr,
+      n,
+      outIdsPtr,
+      numOuts,
+      timeId,
+      startTime,
+      step,
+      steps,
+      solverKind,
+      trajOutPtr,
+      timeOutPtr,
+      scratchPtr,
+      atol,
+      rtol,
+      0, // sysTablePtr (inline BC_OP_SOLVE_SYSTEM is used)
+      0, // eventDescPtr
+      0, // eventDetectorPtr
+      stlOpsPtr,
+      hasStl ? stlOps!.length : 0,
+      stlConstsPtr,
+      refTimePtr,
+      refTrajPtr,
+      hasB2b ? refSteps : 0,
+      hasB2b ? refOuts : 0,
+      options?.b2bAbsTol ?? 1e-4,
+      options?.b2bRelTol ?? 1e-3,
+      options?.stepSigIdx ?? -1,
+      options?.hasTarget ? 1 : 0,
+      options?.targetVal ?? 0.0,
+      options?.settlingBand ?? 0.02,
+      options?.energySigIdx ?? -2,
+      options?.maxEnergyGrowthRatio ?? 1.05,
+      summaryOutPtr,
+    );
+
+    const summaryView = new Float64Array(mem.buffer, summaryOutPtr, 16);
+    const summary: WasmSimulationScoreSummary = {
+      primaryScore,
+      stlRho0: summaryView[0]!,
+      stlMinRho: summaryView[1]!,
+      stlFirstViolationTime: summaryView[2]!,
+      b2bRmse: summaryView[3]!,
+      b2bNmse: summaryView[4]!,
+      b2bMaxRelErr: summaryView[5]!,
+      b2bMaxAbsErr: summaryView[6]!,
+      b2bDiscrepancies: summaryView[7]!,
+      stepRiseTime: summaryView[8]!,
+      stepSettlingTime: summaryView[9]!,
+      stepPercentOvershoot: summaryView[10]!,
+      stepSteadyStateError: summaryView[11]!,
+      stepPeakValue: summaryView[12]!,
+      passivityGrowthRatio: summaryView[13]!,
+      passivitySatisfied: summaryView[14]! !== 0,
+      numStepsRecorded: summaryView[15]!,
+    };
+
+    let t_out: number[] | undefined;
+    let y_out: Float64Array[] | undefined;
+    if (returnTrajectory) {
+      t_out = new Array<number>(totalRows);
+      y_out = new Array<Float64Array>(totalRows);
+      const timeView = new Float64Array(mem.buffer, timeOutPtr, totalRows);
+      const trajView = numOuts > 0 ? new Float64Array(mem.buffer, trajOutPtr, totalRows * numOuts) : null;
+      for (let s = 0; s < totalRows; s++) {
+        t_out[s] = timeView[s]!;
+        y_out[s] = trajView ? trajView.slice(s * numOuts, (s + 1) * numOuts) : new Float64Array(0);
+      }
+    }
+
+    const finalEnv = new Float64Array(mem.buffer, envPtr, valuesByStringId.length);
+    if (valuesByStringId.buffer.byteLength > 0) {
+      valuesByStringId.set(finalEnv);
+    }
+    if (
+      host.preValuesByStringId &&
+      host.preValuesByStringId.buffer.byteLength > 0 &&
+      host.preValuesByStringId.length === valuesByStringId.length
+    ) {
+      host.preValuesByStringId.set(finalEnv);
+    }
+
+    return {
+      primaryScore,
+      summary,
+      t: t_out,
+      y: y_out,
+    };
+  } finally {
+    if (typeof wasmExports.atomicChunkFree === "function") {
+      for (let i = allocPtrs.length - 1; i >= 0; i--) {
+        wasmExports.atomicChunkFree(allocPtrs[i]!);
+      }
     }
   }
 }

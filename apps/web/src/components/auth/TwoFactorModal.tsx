@@ -271,12 +271,12 @@ export default function TwoFactorModal({
   };
 
   const downloadBackupCodes = () => {
-    const text = `Ansatz Two-Factor Authentication Backup Codes\nGenerated: ${new Date().toISOString()}\n\nEach code can only be used once:\n${backupCodes.join("\n")}\n\nKeep these codes in a safe place.`;
+    const text = `ModelScript Network Two-Factor Authentication Backup Codes\nGenerated: ${new Date().toISOString()}\n\nEach code can only be used once:\n${backupCodes.join("\n")}\n\nKeep these codes in a safe place.`;
     const blob = new Blob([text], { type: "text/plain" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `ansatz-backup-codes-${Date.now()}.txt`;
+    a.download = `modelscript-backup-codes-${Date.now()}.txt`;
     a.click();
     URL.revokeObjectURL(url);
   };

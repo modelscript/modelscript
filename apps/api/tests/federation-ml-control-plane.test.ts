@@ -4,27 +4,27 @@ import type { FederatedMemoryShardRelease, FederatedVerificationAttestation } fr
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  ANSATZ_CONTROL_PLANE_NS,
+  MODELSCRIPT_CONTROL_PLANE_NS,
   parseInboundMlControlPlaneActivity,
   serializeArtifactAttachment,
   serializeMlReleaseActivity,
   serializeVerificationAttestationActivity,
 } from "../src/routes/federation.js";
 
-const ACTOR_URL = "https://node-a.ansatz.example/users/mlbot";
-const PUBLIC_URL = "https://node-a.ansatz.example";
+const ACTOR_URL = "https://node-a.modelscript.example/users/mlbot";
+const PUBLIC_URL = "https://node-a.modelscript.example";
 
 function makeSampleRelease(overrides: Partial<FederatedMemoryShardRelease> = {}): FederatedMemoryShardRelease {
   return {
-    type: "ansatz:MemoryShardRelease",
-    id: "https://node-a.ansatz.example/releases/msl-memory/1.4.0",
-    originNode: "node-a.ansatz.example",
+    type: "msnet:MemoryShardRelease",
+    id: "https://node-a.modelscript.example/releases/msl-memory/1.4.0",
+    originNode: "node-a.modelscript.example",
     packageName: "@modelica/msl-memory",
     version: "1.4.0",
-    embedderId: "ansatz-embed-v1",
+    embedderId: "modelscript-embed-v1",
     embedderHash: "sha256:abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789",
     manifestCid: "bafybeigdyrzt5sfp7udm7hu76uh7y26nf3efuylqabf3oclgtqy55fbzdi",
-    mirrorUrl: "https://cdn.ansatz.example/mirrors/msl-memory-1.4.0/manifest.json",
+    mirrorUrl: "https://cdn.modelscript.example/mirrors/msl-memory-1.4.0/manifest.json",
     signerPubkey: "z6MkpTHR8VNsBxYAAWHut2Geadd9jSwuBV8xRoAnwWsdvktH",
     aiGovernance: {
       allowRag: true,
@@ -48,10 +48,10 @@ function makeSampleAttestation(
   overrides: Partial<FederatedVerificationAttestation> = {},
 ): FederatedVerificationAttestation {
   return {
-    type: "ansatz:VerificationAttestation",
-    targetReleaseId: "https://node-a.ansatz.example/releases/msl-memory/1.4.0",
+    type: "msnet:VerificationAttestation",
+    targetReleaseId: "https://node-a.modelscript.example/releases/msl-memory/1.4.0",
     manifestCid: "bafybeigdyrzt5sfp7udm7hu76uh7y26nf3efuylqabf3oclgtqy55fbzdi",
-    verifierNode: "lab-b.ansatz.example",
+    verifierNode: "lab-b.modelscript.example",
     verifierPubkey: "z6MkrJVnaZkeFzdQyMZu1cgjg7k1pZZ6pvBQ7XJPt4swbTQ2",
     passedGates: {
       gate1: true,
@@ -71,7 +71,7 @@ test("serializeArtifactAttachment maps ML artifact view types to vendor JSON MIM
       title: "Dynamic-m Zonotope Recipe",
       view_type: "training-recipe",
       source_type: "ml",
-      view_config: { url: "https://cdn.ansatz.example/recipes/101.json" },
+      view_config: { url: "https://cdn.modelscript.example/recipes/101.json" },
     },
     PUBLIC_URL,
   );
@@ -86,7 +86,7 @@ test("serializeArtifactAttachment maps ML artifact view types to vendor JSON MIM
       title: "MSL DiskANN Memory Shard",
       view_type: "memory-shard",
       source_type: "diskann",
-      view_config: { url: "https://cdn.ansatz.example/shards/102/manifest.json" },
+      view_config: { url: "https://cdn.modelscript.example/shards/102/manifest.json" },
     },
     PUBLIC_URL,
   );
@@ -127,9 +127,9 @@ test("serializeMlReleaseActivity and parseInboundMlControlPlaneActivity round-tr
   };
 
   for (const releaseType of [
-    "ansatz:MemoryShardRelease",
-    "ansatz:DatasetRelease",
-    "ansatz:TrainingRecipeRelease",
+    "msnet:MemoryShardRelease",
+    "msnet:DatasetRelease",
+    "msnet:TrainingRecipeRelease",
   ] as const) {
     const release = makeSampleRelease({ type: releaseType });
     const activity = serializeMlReleaseActivity(release, ACTOR_URL, proof);
@@ -143,7 +143,7 @@ test("serializeMlReleaseActivity and parseInboundMlControlPlaneActivity round-tr
     assert.ok(ctx.includes("https://w3id.org/security/data-integrity/v1"));
     const nsObj = ctx.find((entry) => typeof entry === "object" && entry !== null) as
       Record<string, unknown> | undefined;
-    assert.equal(nsObj?.["ansatz"], ANSATZ_CONTROL_PLANE_NS);
+    assert.equal(nsObj?.["modelscript"], MODELSCRIPT_CONTROL_PLANE_NS);
 
     const parsed = parseInboundMlControlPlaneActivity(activity);
     assert.equal(parsed.matched, true);
@@ -159,15 +159,19 @@ test("serializeVerificationAttestationActivity and parseInboundMlControlPlaneAct
   const proof = {
     type: "DataIntegrityProof",
     cryptosuite: "eddsa-jcs-2022",
-    verificationMethod: "https://lab-b.ansatz.example/actor#ed25519-key",
+    verificationMethod: "https://lab-b.modelscript.example/actor#ed25519-key",
     proofPurpose: "assertionMethod",
     proofValue: "z3FXQqF1d2E3H4J5K6L7M8N9P0Q1R2S3T4U5V6W7X8Y9Z",
   };
 
-  const activity = serializeVerificationAttestationActivity(attestation, "https://lab-b.ansatz.example/actor", proof);
+  const activity = serializeVerificationAttestationActivity(
+    attestation,
+    "https://lab-b.modelscript.example/actor",
+    proof,
+  );
 
   assert.equal(activity["type"], "Create");
-  assert.equal(activity["actor"], "https://lab-b.ansatz.example/actor");
+  assert.equal(activity["actor"], "https://lab-b.modelscript.example/actor");
   assert.equal(activity["published"], attestation.verifiedAtIso);
 
   const parsed = parseInboundMlControlPlaneActivity(activity);
@@ -182,7 +186,7 @@ test("serializeVerificationAttestationActivity and parseInboundMlControlPlaneAct
     ...activity,
     object: {
       ...(activity["object"] as Record<string, unknown>),
-      type: `${ANSATZ_CONTROL_PLANE_NS}VerificationAttestation`,
+      type: `${MODELSCRIPT_CONTROL_PLANE_NS}VerificationAttestation`,
     },
   };
   const parsedExpanded = parseInboundMlControlPlaneActivity(expandedActivity);
@@ -195,7 +199,7 @@ test("serializeVerificationAttestationActivity and parseInboundMlControlPlaneAct
 test("parseInboundMlControlPlaneActivity rejects unsafe mirrorUrl, missing manifestCid, and invalid gate summaries", () => {
   // 1. Non-HTTPS mirrorUrl
   const httpRelease = serializeMlReleaseActivity(
-    makeSampleRelease({ mirrorUrl: "http://cdn.ansatz.example/mirrors/shard.parquet" }),
+    makeSampleRelease({ mirrorUrl: "http://cdn.modelscript.example/mirrors/shard.parquet" }),
     ACTOR_URL,
   );
   const httpRes = parseInboundMlControlPlaneActivity(httpRelease);

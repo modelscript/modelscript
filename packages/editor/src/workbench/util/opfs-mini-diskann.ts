@@ -73,7 +73,7 @@ export class EdgeOpfsMiniDiskAnn {
 
   constructor(
     private readonly dim = 64,
-    private readonly opfsFileName = "ansatz-mini-diskann.json",
+    private readonly opfsFileName = "editor-mini-diskann.json",
   ) {}
 
   public upsert(

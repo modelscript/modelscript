@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { renderKinematicDiagramSvg, type KinematicBodyLike, type KinematicJointLike } from "@modelscript/diagram";
-import { compressAnsatzPayload } from "@modelscript/editor/workbench/util/permalink";
+import { compressEditorPayload } from "@modelscript/editor/workbench/util/permalink";
 import { CheckCircleIcon } from "@primer/octicons-react";
 import { Button, SegmentedControl, Text } from "@primer/react";
 import React, { useEffect, useMemo, useState } from "react";
@@ -290,7 +290,7 @@ const GensysViewer: React.FC<GensysViewerProps> = ({ viewConfig, isFullScreen = 
   }, [bodies, couplings]);
 
   const handleOpenModelScriptEditor = () => {
-    const hash = compressAnsatzPayload({
+    const hash = compressEditorPayload({
       v: 1,
       lang: "gensys",
       code: rawDeck || `## ${modelName}\n`,
@@ -337,9 +337,9 @@ const GensysViewer: React.FC<GensysViewerProps> = ({ viewConfig, isFullScreen = 
               variant="primary"
               leadingVisual={DraftingTriangleIcon}
               onClick={handleOpenModelScriptEditor}
-              title="Open in Ansatz"
+              title="Open in ModelScript"
             >
-              Open in Ansatz
+              Open in ModelScript
             </Button>
           )}
         </Box>

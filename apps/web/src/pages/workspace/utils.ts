@@ -379,8 +379,8 @@ export function parseRepositoryInput(
   } else if (host === "gitlab.com" || host.endsWith(".gitlab.com")) {
     provider = "gitlab";
   } else if (
-    host === "ansatz.social" ||
-    host.endsWith(".ansatz.social") ||
+    host === "modelscript.net" ||
+    host.endsWith(".modelscript.net") ||
     host === "modelscript.org" ||
     host.endsWith(".modelscript.org") ||
     host === "localhost" ||
@@ -388,7 +388,7 @@ export function parseRepositoryInput(
   ) {
     provider = "local";
   } else {
-    throw new Error("Supported providers are GitHub, GitLab, or Ansatz Git (owner/repo)");
+    throw new Error("Supported providers are GitHub, GitLab, or ModelScript Git (owner/repo)");
   }
 
   const parts = parsedUrl.pathname
@@ -469,8 +469,8 @@ export function parseStudioGitTarget(
     } else if (host === "gitlab.com" || host.endsWith(".gitlab.com")) {
       provider = "gitlab";
     } else if (
-      host === "ansatz.social" ||
-      host.endsWith(".ansatz.social") ||
+      host === "modelscript.net" ||
+      host.endsWith(".modelscript.net") ||
       host === "modelscript.org" ||
       host.endsWith(".modelscript.org") ||
       host === "localhost" ||

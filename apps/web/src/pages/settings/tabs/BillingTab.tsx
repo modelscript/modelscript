@@ -547,7 +547,7 @@ export const BillingTab: React.FC<BillingTabProps> = ({ onBack }) => {
     instanceName: string;
     brandName?: string;
   };
-  const brandName = brandingBrandName || instanceName || "Ansatz";
+  const brandName = brandingBrandName || instanceName || "ModelScript";
 
   const [organizations, setOrganizations] = useState<Organization[]>([]);
   const [selectedOrgId, setSelectedOrgId] = useState<number | null>(() => {
@@ -1362,7 +1362,7 @@ export const BillingTab: React.FC<BillingTabProps> = ({ onBack }) => {
               </div>
             </Box>
             <ActionLinkButton
-              href="mailto:licensing@ansatz.social?subject=Ansatz%20Commercial%20License%20%2F%20Enterprise%20Inquiry&body=Hi%20Ansatz%20Team%2C%0A%0AWe%20are%20interested%20in%20evaluating%20the%20Ansatz%20%2F%20ModelScript%20Commercial%20SDK%20%2F%20Enterprise%20Appliance%20for%20our%20engineering%20team.%0A%0ACompany%2FOrganization%3A%20%0ATeam%20Size%3A%20%0APrimary%20Engineering%20Formats%20(e.g.%20Modelica%2C%20SysML%2C%20STEP)%3A%20%0A%0ABest%20regards%2C"
+              href="mailto:licensing@modelscript.net?subject=ModelScript%20Commercial%20License%20%2F%20Enterprise%20Inquiry&body=Hi%20ModelScript%20Team%2C%0A%0AWe%20are%20interested%20in%20evaluating%20the%20ModelScript%20%2F%20ModelScript%20Commercial%20SDK%20%2F%20Enterprise%20Appliance%20for%20our%20engineering%20team.%0A%0ACompany%2FOrganization%3A%20%0ATeam%20Size%3A%20%0APrimary%20Engineering%20Formats%20(e.g.%20Modelica%2C%20SysML%2C%20STEP)%3A%20%0A%0ABest%20regards%2C"
               target="_blank"
               rel="noopener noreferrer"
             >

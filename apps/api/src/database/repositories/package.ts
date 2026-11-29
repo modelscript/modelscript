@@ -250,7 +250,7 @@ export class PackageRepository extends BaseRepository {
     }
 
     // Reserved standard/core prefixes
-    if (/^(?:modelica|complex|modelscript|sysml|ansatz)/i.test(libraryName)) {
+    if (/^(?:modelica|complex|modelscript|sysml|modelscript)/i.test(libraryName)) {
       return {
         allowed: false,
         reason: `Reserved package name '${libraryName}' can only be published by system administrators.`,

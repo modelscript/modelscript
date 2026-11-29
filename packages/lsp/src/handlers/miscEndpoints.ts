@@ -497,7 +497,7 @@ export function registerMiscEndpoints(context: LspContext) {
   context.connection.onRequest("modelscript/setActiveStandards", applyActiveStandardsUpdate);
   context.connection.onNotification("modelscript/setActiveStandards", applyActiveStandardsUpdate);
 
-  // Request-based package lifecycle endpoints (awaited by Ansatz & VS Code Package Hub)
+  // Request-based package lifecycle endpoints (awaited by Editor & VS Code Package Hub)
   context.connection.onRequest("modelscript/installPackage", performInstallPackage);
   context.connection.onRequest("modelscript/uninstallPackage", performUninstallPackage);
   context.connection.onRequest(

@@ -306,7 +306,7 @@ function createVirtualHarnessPlugin(): Plugin {
       if (id === VIRTUAL_LANGUAGE_UI_RESOLVED) {
         return `
 export const LANGUAGE_PANEL_META = [];
-export const ANSATZ_PANEL_LOADERS = {};
+export const EDITOR_PANEL_LOADERS = {};
 export const ARTIFACT_PANEL_LOADERS = {};
 export const LANGUAGE_STENCILS = {};
 export const LANGUAGE_SIMULATION_CARDS = [];
@@ -885,10 +885,10 @@ describe("Full-Stack Real Chromium + Vite + SwiftShader WebGL Canvas E2E", () =>
       );
       assert.equal(diagramWebGl.contextLost, false, "Editor Diagram WebGL context must not be lost");
 
-      // Dispatch real ansatz:time-scrub event and verify HUD + Pin Plot interaction
+      // Dispatch real msnet:time-scrub event and verify HUD + Pin Plot interaction
       await diagramPage.evaluate(() => {
         window.dispatchEvent(
-          new CustomEvent("ansatz:time-scrub", {
+          new CustomEvent("msnet:time-scrub", {
             detail: { time: 2.5, values: { "motor.omega": 142.3, "thermal.T_max": 348.2 } },
           }),
         );

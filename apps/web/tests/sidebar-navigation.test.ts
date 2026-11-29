@@ -36,16 +36,16 @@ describe("Sidebar Navigation Structure & Workbench Placement", () => {
     assert.ok(studioIndex < reposIndex, "Studio link must be placed above Repositories");
   });
 
-  it("removes redundant top-left sketch icon in favor of the split Post | Ansatz button and makes BrandHeader full width", () => {
+  it("removes redundant top-left sketch icon in favor of the split Post | ModelScript button and makes BrandHeader full width", () => {
     assert.ok(content.includes("<BrandRow>"), "Sidebar.tsx must render BrandRow container wrapping brand");
     assert.ok(
-      !content.includes("<BrandSketchLink") && !content.includes("<BrandAnsatzLink"),
+      !content.includes("<BrandSketchLink") && !content.includes("<BrandModelScriptLink"),
       "Sidebar.tsx must not render redundant BrandSketchLink in brand header",
     );
     assert.ok(
       content.includes("<SplitPostButtonContainer") &&
-        (content.includes("<SplitAnsatzButtonLink") || content.includes("<SplitSketchButtonLink")),
-      "Sidebar.tsx must provide Ansatz action via split button",
+        (content.includes("<SplitModelScriptButtonLink") || content.includes("<SplitSketchButtonLink")),
+      "Sidebar.tsx must provide ModelScript action via split button",
     );
     assert.ok(
       content.includes("const BrandHeader = styled(Link)`") && content.includes("width: 100%"),
@@ -64,7 +64,7 @@ describe("Sidebar Navigation Structure & Workbench Placement", () => {
     );
   });
 
-  it("converts big blue post button into a split button for Post | Ansatz", () => {
+  it("converts big blue post button into a split button for Post | ModelScript", () => {
     assert.ok(
       content.includes("<SplitPostButtonContainer") && content.includes("post-split-btn-group"),
       "Sidebar.tsx must render SplitPostButtonContainer with class post-split-btn-group",
@@ -78,31 +78,31 @@ describe("Sidebar Navigation Structure & Workbench Placement", () => {
       "Sidebar.tsx must provide data-testid='sidebar-post-button' for the Post action",
     );
     assert.ok(
-      content.includes('data-testid="sidebar-ansatz-button"') ||
+      content.includes('data-testid="sidebar-modelscript-button"') ||
         content.includes('data-testid="sidebar-sketch-button"'),
-      "Sidebar.tsx must provide data-testid='sidebar-ansatz-button' for the Ansatz action",
+      "Sidebar.tsx must provide data-testid='sidebar-modelscript-button' for the ModelScript action",
     );
     assert.ok(
       content.includes("<SplitPostButtonDivider") && content.includes("post-split-divider"),
-      "Sidebar.tsx must render SplitPostButtonDivider separating Post and Ansatz",
+      "Sidebar.tsx must render SplitPostButtonDivider separating Post and ModelScript",
     );
     assert.ok(content.includes("onClick={onPostClick}"), "Sidebar.tsx Post button must invoke onPostClick");
     assert.ok(
-      content.includes('to="/editor"') || content.includes('to="/ansatz"') || content.includes('to="/sketch"'),
+      content.includes('to="/editor"') || content.includes('to="/modelscript"') || content.includes('to="/sketch"'),
       "Sidebar.tsx editor button must point to /editor",
     );
     assert.ok(
-      content.includes("AnsatzIcon") || content.includes("AnsatzSketchIcon"),
-      "Sidebar.tsx Ansatz button must render AnsatzIcon or AnsatzSketchIcon",
+      content.includes("EditorIcon") || content.includes("EditorSketchIcon"),
+      "Sidebar.tsx ModelScript button must render EditorIcon or EditorSketchIcon",
     );
     assert.ok(content.includes("PlusIcon"), "Sidebar.tsx Post button must render PlusIcon");
     assert.ok(
-      content.includes("onAnsatzClick") || content.includes("onSketchClick"),
-      "SidebarProps must accept optional onAnsatzClick handler",
+      content.includes("onModelScriptClick") || content.includes("onSketchClick"),
+      "SidebarProps must accept optional onModelScriptClick handler",
     );
   });
 
-  it("verifies Twitter/X-style action buttons stack renders Post with brand bg, plus Ansatz and Studio as white/bordered buttons", () => {
+  it("verifies Twitter/X-style action buttons stack renders Post with brand bg, plus ModelScript and Studio as white/bordered buttons", () => {
     assert.ok(
       content.includes('data-testid="sidebar-studio-button"'),
       "Sidebar.tsx must render a Studio action button with data-testid='sidebar-studio-button'",
@@ -115,19 +115,19 @@ describe("Sidebar Navigation Structure & Workbench Placement", () => {
     );
   });
 
-  it("renders a prominent full-width Ansatz button when logged out without split or post button", () => {
+  it("renders a prominent full-width ModelScript button when logged out without split or post button", () => {
     assert.ok(
-      content.includes("<GuestAnsatzButtonLink") || content.includes("<GuestSketchButtonLink"),
-      "Sidebar.tsx must render GuestAnsatzButtonLink for logged-out visitors",
+      content.includes("<GuestModelScriptButtonLink") || content.includes("<GuestSketchButtonLink"),
+      "Sidebar.tsx must render GuestModelScriptButtonLink for logged-out visitors",
     );
     assert.ok(
-      content.includes('data-testid="sidebar-guest-ansatz-button"') ||
+      content.includes('data-testid="sidebar-guest-modelscript-button"') ||
         content.includes('data-testid="sidebar-guest-sketch-button"'),
-      "Sidebar.tsx must provide data-testid for the logged-out Ansatz action",
+      "Sidebar.tsx must provide data-testid for the logged-out ModelScript action",
     );
     assert.ok(
       content.includes("background: var(--ms-brand)") || content.includes("background: var(--color-btn-primary-bg)"),
-      "GuestAnsatzButtonLink must use brand background matching the logged-in button",
+      "GuestModelScriptButtonLink must use brand background matching the logged-in button",
     );
   });
 });

@@ -364,7 +364,7 @@ end ServoDriveThread;`,
     falling = 0.15,
     period = 2.0,
     startTime = 0.1) "Target shaft angle profile [rad]"
-    annotation(Placement(transformation(extent={{-110,40},{-90,60}})));
+    annotation(Placement(transformation(extent={{-155,-10},{-135,10}})));
 
   Modelica.Blocks.Continuous.LimPID pid(
     controllerType = Modelica.Blocks.Types.SimpleController.PID,
@@ -373,80 +373,96 @@ end ServoDriveThread;`,
     Td = 0.04,
     yMax = 48.0,
     yMin = -48.0) "Bounded PID position controller"
-    annotation(Placement(transformation(extent={{-70,40},{-50,60}})));
+    annotation(Placement(transformation(extent={{-110,-10},{-90,10}})));
 
   Modelica.Electrical.Analog.Sources.SignalVoltage vDrive "Controlled DC bus drive"
-    annotation(Placement(transformation(extent={{-35,10},{-15,30}})));
+    annotation(Placement(transformation(origin={-50,0}, extent={{-10,10},{10,-10}}, rotation=270)));
+
+  Modelica.Electrical.Analog.Basic.Inductor lArm(L = L_arm) "Armature inductance"
+    annotation(Placement(transformation(extent={{-30,35},{-10,55}})));
 
   Modelica.Electrical.Analog.Basic.Resistor rArm(
     R = R_arm,
     useHeatPort = true,
     T_ref = 293.15,
     alpha = 0.00393) "Copper armature winding resistance"
-    annotation(Placement(transformation(extent={{-5,30},{15,50}})));
+    annotation(Placement(transformation(extent={{20,35},{40,55}})));
 
-  Modelica.Electrical.Analog.Basic.Inductor lArm(L = L_arm) "Armature inductance"
-    annotation(Placement(transformation(extent={{25,30},{45,50}})));
-
-  Modelica.Electrical.Analog.Basic.EMF motorEmf(k = k_emf) "Electromechanical air-gap coupling"
-    annotation(Placement(transformation(extent={{55,10},{75,30}})),
+  Modelica.Electrical.Analog.Basic.RotationalEMF motorEmf(k = k_emf) "Electromechanical air-gap coupling"
+    annotation(Placement(transformation(extent={{80,-10},{100,10}})),
                CAD(shape="cylinder", dimensions={0.14,0.14,0.22}, position={-0.16,0.0,0.0}, color={0.18,0.45,0.78}));
 
   Modelica.Electrical.Analog.Basic.Ground gnd "Electrical ground reference"
-    annotation(Placement(transformation(extent={{-35,-25},{-15,-5}})));
+    annotation(Placement(transformation(extent={{-60,-85},{-40,-65}})));
 
   Modelica.Mechanics.Rotational.Components.Inertia rotorInertia(
     J = J_rotor,
     phi(start = 0.0),
     w(start = 0.0)) "Motor rotor inertia"
-    annotation(Placement(transformation(extent={{85,10},{105,30}})),
+    annotation(Placement(transformation(extent={{115,-10},{135,10}})),
                CAD(shape="cylinder", dimensions={0.05,0.05,0.14}, position={0.0,0.0,0.0}, color={0.78,0.82,0.88}));
 
   Modelica.Mechanics.Rotational.Components.SpringDamper shaftCoupling(
     c = c_shaft,
     d = d_shaft) "Compliant torque shaft coupling"
-    annotation(Placement(transformation(extent={{115,10},{135,30}})),
+    annotation(Placement(transformation(extent={{150,-10},{170,10}})),
                CAD(shape="cylinder", dimensions={0.03,0.03,0.12}, position={0.13,0.0,0.0}, color={0.85,0.52,0.16}));
 
   Modelica.Mechanics.Rotational.Components.Inertia loadInertia(
     J = J_load,
     phi(start = 0.0),
     w(start = 0.0)) "Driven flywheel payload"
-    annotation(Placement(transformation(extent={{145,10},{165,30}})),
+    annotation(Placement(transformation(extent={{185,-10},{205,10}})),
                CAD(shape="cylinder", dimensions={0.16,0.16,0.08}, position={0.24,0.0,0.0}, color={0.22,0.68,0.52}));
 
   Modelica.Mechanics.Rotational.Sensors.AngleSensor angleSensor "Output shaft encoder"
-    annotation(Placement(transformation(extent={{145,45},{165,65}})));
+    annotation(Placement(transformation(extent={{220,-10},{240,10}})));
 
   Modelica.Thermal.HeatTransfer.Components.HeatCapacitor statorThermal(
     C = 45.0,
     T(start = T_amb)) "Stator copper thermal mass"
-    annotation(Placement(transformation(extent={{-5,-20},{15,0}})));
+    annotation(Placement(transformation(extent={{44,-5},{64,15}})));
 
   Modelica.Thermal.HeatTransfer.Components.ThermalConductor housingConv(G = 1.8) "Housing convective cooling"
-    annotation(Placement(transformation(extent={{25,-20},{45,0}})));
+    annotation(Placement(transformation(extent={{5,-30},{25,-10}})));
 
   Modelica.Thermal.HeatTransfer.Sources.FixedTemperature ambient(T = T_amb) "Ambient air sink"
-    annotation(Placement(transformation(extent={{55,-20},{75,0}})));
+    annotation(Placement(transformation(extent={{-30,-30},{-10,-10}})));
 
 equation
-  connect(refAngle.y, pid.u_s);
-  connect(angleSensor.phi, pid.u_m);
-  connect(pid.y, vDrive.v);
-  connect(vDrive.p, rArm.p);
-  connect(rArm.n, lArm.p);
-  connect(lArm.n, motorEmf.p);
-  connect(motorEmf.n, vDrive.n);
-  connect(vDrive.n, gnd.p);
-  connect(rArm.heatPort, statorThermal.port);
-  connect(statorThermal.port, housingConv.port_a);
-  connect(housingConv.port_b, ambient.port);
-  connect(motorEmf.flange, rotorInertia.flange_a);
-  connect(rotorInertia.flange_b, shaftCoupling.flange_a);
-  connect(shaftCoupling.flange_b, loadInertia.flange_a);
-  connect(loadInertia.flange_b, angleSensor.flange);
+  connect(refAngle.y, pid.u_s)
+    annotation(Line(points={{-134,0},{-112,0}}, color={0,0,127}));
+  connect(angleSensor.phi, pid.u_m)
+    annotation(Line(points={{241,0},{255,0},{255,-98},{-100,-98},{-100,-12}}, color={0,0,127}));
+  connect(pid.y, vDrive.v)
+    annotation(Line(points={{-89,0},{-62,0}}, color={0,0,127}));
+  connect(vDrive.p, lArm.p)
+    annotation(Line(points={{-50,10},{-50,45},{-30,45}}, color={0,0,255}));
+  connect(lArm.n, rArm.p)
+    annotation(Line(points={{-10,45},{20,45}}, color={0,0,255}));
+  connect(rArm.n, motorEmf.p)
+    annotation(Line(points={{40,45},{90,45},{90,10}}, color={0,0,255}));
+  connect(motorEmf.n, vDrive.n)
+    annotation(Line(points={{90,-10},{90,-50},{-50,-50},{-50,-10}}, color={0,0,255}));
+  connect(vDrive.n, gnd.p)
+    annotation(Line(points={{-50,-10},{-50,-65}}, color={0,0,255}));
+  connect(rArm.heatPort, statorThermal.port)
+    annotation(Line(points={{30,35},{30,-20},{54,-20},{54,-5}}, color={191,0,0}));
+  connect(statorThermal.port, housingConv.port_b)
+    annotation(Line(points={{54,-5},{54,-20},{25,-20}}, color={191,0,0}));
+  connect(housingConv.port_a, ambient.port)
+    annotation(Line(points={{5,-20},{-10,-20}}, color={191,0,0}));
+  connect(motorEmf.flange, rotorInertia.flange_a)
+    annotation(Line(points={{100,0},{115,0}}, color={0,0,0}));
+  connect(rotorInertia.flange_b, shaftCoupling.flange_a)
+    annotation(Line(points={{135,0},{150,0}}, color={0,0,0}));
+  connect(shaftCoupling.flange_b, loadInertia.flange_a)
+    annotation(Line(points={{170,0},{185,0}}, color={0,0,0}));
+  connect(loadInertia.flange_b, angleSensor.flange)
+    annotation(Line(points={{205,0},{220,0}}, color={0,0,0}));
 
   annotation(
+    Diagram(coordinateSystem(preserveAspectRatio=false, extent={{-170,-110},{270,80}})),
     experiment(StartTime = 0.0, StopTime = 2.0, Interval = 0.005),
     uses(Modelica(version = "4.1.0")));
 end ElectroThermalServoDrive;`,
@@ -1448,7 +1464,7 @@ end subroutine thermal_node_step`,
     code: `<?xml version="1.0"?>
 <fdm_config name="MediumAltitudeUAV" version="2.0" release="PRODUCTION">
   <fileheader>
-    <author>Ansatz Aerospace Team</author>
+    <author>ModelScript Aerospace Team</author>
     <description>Medium-Altitude Fixed-Wing UAV 6-DOF Flight Dynamics Model</description>
   </fileheader>
   <metrics>

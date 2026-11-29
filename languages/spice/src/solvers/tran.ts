@@ -28,6 +28,7 @@ import {
   stampPrecomputedDiode,
   stampPrecomputedMosfet,
 } from "./op.js";
+import { solveTranWasm } from "./wasm-spice-bridge.js";
 
 interface CapacitorState {
   comp: SpiceComponent;
@@ -51,6 +52,18 @@ interface InductorState {
 }
 
 export function solveTran(circuit: SpiceCircuit, options?: Partial<TransientOptions>): TransientResult {
+  try {
+    const wasmResult = solveTranWasm(circuit, options);
+    if (wasmResult !== null) {
+      return wasmResult;
+    }
+  } catch {
+    // Fallback to TypeScript solver
+  }
+  return solveTranTs(circuit, options);
+}
+
+export function solveTranTs(circuit: SpiceCircuit, options?: Partial<TransientOptions>): TransientResult {
   const components = flattenSpiceCircuit(circuit);
   const indexing = buildMnaIndexing(components);
 

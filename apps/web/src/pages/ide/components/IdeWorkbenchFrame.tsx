@@ -27,7 +27,7 @@ export const IdeWorkbenchFrame: React.FC<IdeWorkbenchFrameProps> = ({
   onOpenInModelScriptEditor,
 }) => {
   const branding = useInstanceBranding();
-  const brandName = branding.instanceName || "Ansatz";
+  const brandName = branding.instanceName || "ModelScript";
   const [isSlowLoad, setIsSlowLoad] = useState(false);
 
   useEffect(() => {
@@ -61,7 +61,7 @@ export const IdeWorkbenchFrame: React.FC<IdeWorkbenchFrameProps> = ({
                 )}
                 {onOpenInModelScriptEditor && (
                   <Button size="small" variant="primary" leadingVisual={CodeIcon} onClick={onOpenInModelScriptEditor}>
-                    Open in Ansatz
+                    Open in ModelScript
                   </Button>
                 )}
               </div>

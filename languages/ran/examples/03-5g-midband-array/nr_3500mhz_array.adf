@@ -2,7 +2,7 @@ REVNUM: 1.01
 PATTYP: C
 DESCR1: 5G NR 3.5GHz C-Band 64T64R Broadcast Beam
 DESCR2: 3400-3800MHz n78 Dual-Slant +/-45deg
-MANUF: Ansatz 5G Networks
+MANUF: Editor 5G Networks
 MODEL: ANS-AAU-3500-21
 GAIN: 21.5
 GAINU: DBI

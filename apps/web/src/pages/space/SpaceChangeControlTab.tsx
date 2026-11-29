@@ -4,7 +4,7 @@ import { DiffEditor } from "@monaco-editor/react";
 import type React from "react";
 import { useCallback } from "react";
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { AnsatzSemanticDiffStudio } from "../../components/diff/ModelScriptSemanticDiffStudio";
+import { ModelScriptSemanticDiffStudio } from "../../components/diff/ModelScriptSemanticDiffStudio";
 import { useTheme } from "../../theme";
 import { ensureMonacoThemesDefined, getMonacoThemeName } from "../../util/monaco-theme";
 import { applyParameterConflictResolution } from "./change-control/badges";
@@ -317,7 +317,7 @@ export const SpaceChangeControlTab: React.FC<SpaceChangeControlTabProps> = ({
                 >
                   {activeDiffFile &&
                     (diffStudioMode === "studio" ? (
-                      <AnsatzSemanticDiffStudio
+                      <ModelScriptSemanticDiffStudio
                         oldCode={activeDiffFile.oldContent}
                         newCode={activeDiffFile.newContent}
                         ancestorCode={activeDiffFile.ancestorContent}

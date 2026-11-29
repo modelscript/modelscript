@@ -19,8 +19,8 @@ import {
   updateAdminInstanceRule,
   type AdminInstanceRule,
 } from "../../../api";
-import AnsatzMark from "../../../components/AnsatzLogo";
 import Box from "../../../components/Box";
+import BrandMark from "../../../components/BrandLogo";
 import { notifyInstanceBrandingUpdated } from "../../../InstanceBrandingContext";
 import {
   DEFAULT_INSTANCE_RULES,
@@ -63,7 +63,7 @@ export const AdminSettingsTab: React.FC<AdminSettingsTabProps> = ({
   onRevokeInvite,
   loading,
 }) => {
-  const [instanceName, setInstanceName] = useState(settings?.instanceName || "Ansatz");
+  const [instanceName, setInstanceName] = useState(settings?.instanceName || "ModelScript Network");
   const [instanceBadge, setInstanceBadge] = useState(settings?.instanceBadge ?? "");
   const [instanceTagline, setInstanceTagline] = useState(
     settings?.instanceTagline || "The Federated Scientific & Engineering Network",
@@ -261,7 +261,7 @@ export const AdminSettingsTab: React.FC<AdminSettingsTabProps> = ({
 
   useEffect(() => {
     if (!settings) return;
-    setInstanceName(settings.instanceName || "Ansatz");
+    setInstanceName(settings.instanceName || "ModelScript Network");
     setInstanceBadge(settings.instanceBadge ?? "");
     setInstanceTagline(settings.instanceTagline || "The Federated Scientific & Engineering Network");
     setInstanceDescription(settings.instanceDescription || "");
@@ -322,7 +322,7 @@ export const AdminSettingsTab: React.FC<AdminSettingsTabProps> = ({
       .map((p) => p.trim().toLowerCase())
       .filter(Boolean);
     const patch: Partial<AdminInstanceSettings> = {
-      instanceName: instanceName.trim() || "Ansatz",
+      instanceName: instanceName.trim() || "ModelScript Network",
       instanceBadge: instanceBadge.trim(),
       instanceTagline: instanceTagline.trim(),
       instanceDescription: instanceDescription.trim(),
@@ -406,7 +406,7 @@ export const AdminSettingsTab: React.FC<AdminSettingsTabProps> = ({
   };
 
   const handleCopyInviteLink = (code: string) => {
-    const origin = typeof window !== "undefined" ? window.location.origin : "https://ansatz.social";
+    const origin = typeof window !== "undefined" ? window.location.origin : "https://modelscript.net";
     const link = `${origin}/signup?invite=${encodeURIComponent(code)}`;
     if (typeof navigator !== "undefined" && navigator.clipboard) {
       void navigator.clipboard.writeText(link);
@@ -500,16 +500,16 @@ export const AdminSettingsTab: React.FC<AdminSettingsTabProps> = ({
           }}
         >
           <Box display="flex" alignItems="center" gap={2}>
-            <AnsatzMark
+            <BrandMark
               size={36}
               logoUrl={brandLogoUrl}
-              alt={instanceName || "Ansatz"}
+              alt={instanceName || "ModelScript Network"}
               accentColor={brandAccentColor}
             />
             <Box display="flex" flexDirection="column">
               <Box display="flex" alignItems="center" gap={1} style={{ lineHeight: 1.05 }}>
                 <span style={{ fontWeight: 800, fontSize: "17.5px", letterSpacing: "-0.035em" }}>
-                  {instanceName.trim() || "Ansatz"}
+                  {instanceName.trim() || "ModelScript Network"}
                 </span>
                 <span
                   style={{
@@ -543,7 +543,7 @@ export const AdminSettingsTab: React.FC<AdminSettingsTabProps> = ({
                   marginTop: "3px",
                 }}
               >
-                {typeof window !== "undefined" ? window.location.host : "ansatz.social"}
+                {typeof window !== "undefined" ? window.location.host : "modelscript.net"}
               </span>
             </Box>
           </Box>
@@ -574,7 +574,7 @@ export const AdminSettingsTab: React.FC<AdminSettingsTabProps> = ({
               aria-label="Instance Name"
               value={instanceName}
               onChange={(e) => setInstanceName(e.target.value)}
-              placeholder="Ansatz"
+              placeholder="ModelScript Network"
             />
           </Box>
           <Box display="flex" flexDirection="column" gap={1}>
@@ -625,7 +625,7 @@ export const AdminSettingsTab: React.FC<AdminSettingsTabProps> = ({
               aria-label="Brand Logo URL"
               value={brandLogoUrl}
               onChange={(e) => setBrandLogoUrl(e.target.value)}
-              placeholder="/ansatz-logo.svg or https://..."
+              placeholder="/network-logo.svg or https://..."
             />
           </Box>
           <Box display="flex" flexDirection="column" gap={1}>
@@ -634,7 +634,7 @@ export const AdminSettingsTab: React.FC<AdminSettingsTabProps> = ({
               aria-label="Brand Dark Logo URL"
               value={brandLogoDarkUrl}
               onChange={(e) => setBrandLogoDarkUrl(e.target.value)}
-              placeholder="/ansatz-logo.svg or https://..."
+              placeholder="/network-logo.svg or https://..."
             />
           </Box>
           <Box display="flex" flexDirection="column" gap={1}>

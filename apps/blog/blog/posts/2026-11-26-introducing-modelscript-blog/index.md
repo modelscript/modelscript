@@ -3,20 +3,20 @@ title: "Introducing the ModelScript Blog: Interactive Engineering Posts"
 slug: introducing-modelscript-blog
 date: 2026-11-26
 author: omar
-tags: [announcement, modelica, ansatz, wasm]
+tags: [announcement, modelica, network, wasm]
 featured: true
 draft: false
-description: "Why we built blog.modelscript.org with live, click-to-interact Ansatz artifacts embedded directly inside every technical post."
-ogAlt: "ModelScript Blog — Interactive Engineering Posts with Live Ansatz Artifacts"
+description: "Why we built blog.modelscript.org with live, click-to-interact ModelScript artifacts embedded directly inside every technical post."
+ogAlt: "ModelScript Blog — Interactive Engineering Posts with Live ModelScript Artifacts"
 social:
   twitter: >-
     We just launched blog.modelscript.org — static engineering deep dives with live,
-    click-to-interact Ansatz simulation & CAD artifacts embedded right inside every post.
+    click-to-interact ModelScript simulation & CAD artifacts embedded right inside every post.
   linkedin: >-
     Technical engineering blogs shouldn't be stuck with static screenshots of models and plots.
 
     Today we're launching the ModelScript Engineering Blog at blog.modelscript.org. Every post is
-    statically generated for instant loading, while letting you click into live Ansatz artifacts
+    statically generated for instant loading, while letting you click into live ModelScript artifacts
     directly inside the article—inspecting schematics, tweaking Modelica parameters, or orbiting 3D
     assemblies without leaving the page.
 
@@ -28,13 +28,13 @@ Engineering articles usually force an awkward trade-off: either you read static 
 
 With **blog.modelscript.org**, we wanted every technical deep dive to stay as fast and linkable as a static site while allowing readers to **interact directly with live engineering models** right inside the prose.
 
-## Click-to-Interact Ansatz Artifacts
+## Click-to-Interact ModelScript Artifacts
 
-Every post can embed live **Ansatz artifact blocks**. On initial page load, an artifact block renders a lightweight technical preview (or custom poster image) with zero WebAssembly or WebGL overhead. Clicking **Interact Live** mounts the full interactive viewer in place—with automatic dark/light theme syncing, fullscreen expansion, and one-click handoff to [ModelScript Studio](https://ansatz.social/studio).
+Every post can embed live **ModelScript artifact blocks**. On initial page load, an artifact block renders a lightweight technical preview (or custom poster image) with zero WebAssembly or WebGL overhead. Clicking **Interact Live** mounts the full interactive viewer in place—with automatic dark/light theme syncing, fullscreen expansion, and one-click handoff to [ModelScript Studio](https://modelscript.net/studio).
 
-Below is a self-contained Modelica RC low-pass filter embedded directly via the `::: ansatz-artifact` Markdown block. Click **Interact Live** to inspect the schematic, modify `R` or `C`, and run the browser WebAssembly solver inline:
+Below is a self-contained Modelica RC low-pass filter embedded directly via the `::: modelscript-artifact` Markdown block. Click **Interact Live** to inspect the schematic, modify `R` or `C`, and run the browser WebAssembly solver inline:
 
-::: ansatz-artifact
+::: modelscript-artifact
 title: "RC Low-Pass Filter — Interactive Modelica Simulation"
 dialect: modelica
 view: split-columns

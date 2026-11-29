@@ -195,8 +195,8 @@ describe("Core IDE Services — HostBridgeService", () => {
     assert.equal(isTrustedHostOrigin("http://[::1]:5173"), true);
     assert.equal(isTrustedHostOrigin("https://modelscript.org"), true);
     assert.equal(isTrustedHostOrigin("https://studio.modelscript.org"), true);
-    assert.equal(isTrustedHostOrigin("https://ansatz.social"), true);
-    assert.equal(isTrustedHostOrigin("https://app.ansatz.social"), true);
+    assert.equal(isTrustedHostOrigin("https://modelscript.net"), true);
+    assert.equal(isTrustedHostOrigin("https://app.modelscript.net"), true);
 
     assert.equal(isTrustedHostOrigin("http://modelscript.org"), false);
     assert.equal(isTrustedHostOrigin("https://evil-modelscript.org"), false);

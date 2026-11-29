@@ -3,7 +3,7 @@
 import pako from "pako";
 import parseDataUrl from "parse-data-url";
 
-export interface CompressedAnsatzPayload {
+export interface CompressedEditorPayload {
   v?: number | undefined;
   lang?: string | undefined;
   dialect?: string | undefined;
@@ -43,15 +43,15 @@ export interface CompressedAnsatzPayload {
 }
 
 /**
- * Resolves a server-side short-link ansatz ID (?ansatz=<id>) from /api/v1/ansatz-snippets/:id.
+ * Resolves a server-side short-link editor ID (?editor=<id>) from /api/v1/editor-snippets/:id.
  */
-export async function resolveAnsatzShortlink(
-  ansatzId: string,
+export async function resolveEditorShortlink(
+  snippetId: string,
   options?: { fallbackDialect?: string | null; fallbackTitle?: string | null; fallbackView?: string | null },
-): Promise<CompressedAnsatzPayload | null> {
-  if (!ansatzId) return null;
+): Promise<CompressedEditorPayload | null> {
+  if (!snippetId) return null;
   try {
-    const res = await fetch(`/api/v1/ansatz-snippets/${encodeURIComponent(ansatzId)}`);
+    const res = await fetch(`/api/v1/editor-snippets/${encodeURIComponent(snippetId)}`);
     if (!res.ok) return null;
     const data = await res.json();
     const filesMap =
@@ -81,10 +81,10 @@ export async function resolveAnsatzShortlink(
 }
 
 /**
- * Compresses a Ansatz payload into a URL-safe Base64 string.
+ * Compresses a Editor payload into a URL-safe Base64 string.
  */
-export function compressAnsatzPayload(payload: CompressedAnsatzPayload): string {
-  const normalized: CompressedAnsatzPayload = {
+export function compressEditorPayload(payload: CompressedEditorPayload): string {
+  const normalized: CompressedEditorPayload = {
     v: payload.v ?? 1,
     ...payload,
     lang: payload.lang ?? payload.dialect ?? "modelica",
@@ -99,13 +99,13 @@ export function compressAnsatzPayload(payload: CompressedAnsatzPayload): string 
   return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
 
-export const encodeAnsatzPermalink = compressAnsatzPayload;
+export const encodeEditorPermalink = compressEditorPayload;
 
 /**
- * Decompresses a URL-safe Base64 string into a Ansatz payload.
+ * Decompresses a URL-safe Base64 string into a Editor payload.
  * Also handles backward compatibility with raw #modelica= and #data: URLs.
  */
-export function decompressAnsatzPayload(rawHash: string): CompressedAnsatzPayload | null {
+export function decompressEditorPayload(rawHash: string): CompressedEditorPayload | null {
   if (!rawHash) return null;
   const cleaned = rawHash.startsWith("#") ? rawHash.slice(1) : rawHash;
 
@@ -146,11 +146,11 @@ export function decompressAnsatzPayload(rawHash: string): CompressedAnsatzPayloa
             ...(activeFile ? { activeFile } : {}),
             lang: parsed.lang ?? resolvedDialect,
             dialect: resolvedDialect,
-          } as CompressedAnsatzPayload;
+          } as CompressedEditorPayload;
         }
       }
     } catch (err) {
-      console.warn("Failed to decompress Ansatz payload:", err);
+      console.warn("Failed to decompress Editor payload:", err);
     }
   }
 
@@ -207,10 +207,10 @@ export function decompressAnsatzPayload(rawHash: string): CompressedAnsatzPayloa
 }
 
 /**
- * Wraps a compressed `/embed/ansatz` (or ansatz/sketch) URL inside a self-contained
+ * Wraps a compressed `/embed/editor` (or editor/sketch) URL inside a self-contained
  * full-viewport HTML page with an interactive `<iframe>`.
  */
-export function buildAnsatzEmbedHtmlPage(options: { embedSrc: string; title?: string | undefined }): string {
+export function buildEditorEmbedHtmlPage(options: { embedSrc: string; title?: string | undefined }): string {
   const safeTitle = (options.title || "ModelScript Model").replace(/[<>&"]/g, "");
   const safeSrc = options.embedSrc.replace(/"/g, "&quot;");
   return `<!DOCTYPE html>

@@ -142,7 +142,7 @@ export function resolveLocalActorUrl(username: string, rawActorUrl?: string | nu
 export const PrivacyTab: React.FC<PrivacyTabProps> = ({ subView = "privacy", onNavigate, setActiveTab, onBack }) => {
   const { user, logout, refreshUser } = useAuth();
   const branding = useInstanceBranding();
-  const brandName = branding.instanceName || "Ansatz";
+  const brandName = branding.instanceName || "ModelScript";
   const toast = useToast();
 
   const navigateTab = useCallback(
@@ -1629,7 +1629,7 @@ export const PrivacyTab: React.FC<PrivacyTabProps> = ({ subView = "privacy", onN
 
             <textarea
               aria-label="Social Graph CSV or JSON Content"
-              placeholder={"Account address,Show boosts\nalice@ansatz.social,true\nbob@mastodon.social,true"}
+              placeholder={"Account address,Show boosts\nalice@modelscript.net,true\nbob@mastodon.social,true"}
               value={importCsvText}
               onChange={(e) => setImportCsvText(e.target.value)}
               rows={4}

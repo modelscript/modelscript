@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-describe("Sketch / Ansatz Single-File Library Filtering & Lazy Loading", () => {
+describe("Sketch / ModelScript Single-File Library Filtering & Lazy Loading", () => {
   it("lsp-worker scopes projectDependencies based on initialLanguageId", () => {
     const lspWorkerFile = path.resolve(__dirname, "../../../packages/editor/src/workbench/util/lsp-worker.ts");
     const content = fs.readFileSync(lspWorkerFile, "utf-8");
@@ -39,13 +39,13 @@ describe("Sketch / Ansatz Single-File Library Filtering & Lazy Loading", () => {
     );
   });
 
-  it("AnsatzLeftSidebar receives dialect as language prop", () => {
-    const ansatzFile = path.resolve(__dirname, "../../../packages/editor/src/workbench/ModelScriptEditor.tsx");
-    const content = fs.readFileSync(ansatzFile, "utf-8");
+  it("EditorLeftSidebar receives dialect as language prop", () => {
+    const modelscriptFile = path.resolve(__dirname, "../../../packages/editor/src/workbench/ModelScriptEditor.tsx");
+    const content = fs.readFileSync(modelscriptFile, "utf-8");
 
     assert.ok(
       content.includes("language={dialect}"),
-      "Ansatz.tsx must pass dialect as language prop to AnsatzLeftSidebar",
+      "ModelScript.tsx must pass dialect as language prop to EditorLeftSidebar",
     );
   });
 

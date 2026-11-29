@@ -118,8 +118,7 @@ export async function tryPreprocessSystemsOrIndustrial(ctx: PreprocessContext): 
     case "modelica-diagram":
     case "modelica-code":
     case "modelica":
-    case "ansatz":
-    case "polyglot-ansatz": {
+    case "polyglot-modelscript": {
       const { preprocessModelicaArtifact } = await import("../modelica-artifact-renderer.js");
       const moRes = await preprocessModelicaArtifact(content, baseTitle, {
         primaryClass: options.primaryClass,

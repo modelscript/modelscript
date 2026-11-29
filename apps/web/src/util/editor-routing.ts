@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { encodeAnsatzPermalink } from "@modelscript/editor/workbench/util/permalink";
+import { encodeEditorPermalink } from "@modelscript/editor/workbench/util/permalink";
 import { safeJsonParse } from "./json";
 
 export const MULTI_FILE_VIEW_TYPES = new Set([
@@ -253,8 +253,8 @@ export const DIALECT_TO_EXTENSION: Record<string, string> = {
 export const VIEW_TYPE_TO_DIALECT: Record<string, string> = {
   "modelica-code": "modelica",
   "modelica-diagram": "modelica",
-  ansatz: "modelica",
-  "polyglot-ansatz": "modelica",
+  msnet: "modelica",
+  "polyglot-modelscript": "modelica",
   simulation: "modelica",
   "simulation-plot": "modelica",
   "simulation-result": "modelica",
@@ -422,7 +422,7 @@ function unwrapViewConfig(artifactOrConfig: unknown): {
 /**
  * Determines whether an artifact or its viewConfig represents a multi-file workspace
  * that should open in the full Studio Workbench (/studio) rather than the single-file
- * interactive Ansatz (/ansatz).
+ * interactive ModelScript (/modelscript).
  */
 export function isMultiFileArtifact(artifactOrConfig: unknown): boolean {
   const { viewType, viewConfig } = unwrapViewConfig(artifactOrConfig);
@@ -469,7 +469,7 @@ export const NON_EDITABLE_MEDIA_VIEW_TYPES = new Set([
 
 /**
  * Determines whether an artifact represents an editable/simulatable engineering model,
- * code snippet, dataset, or workspace that makes sense to open in Ansatz or Studio,
+ * code snippet, dataset, or workspace that makes sense to open in ModelScript or Studio,
  * vs. static media/document assets (PDFs, images, videos, audio, link previews).
  */
 export function isEditableCodeOrModelArtifact(artifactOrConfig: unknown): boolean {
@@ -563,7 +563,7 @@ export interface BuildEditorUrlOptions {
 
 /**
  * Builds the canonical URL to open, fork, edit, or reply to an artifact:
- * - Single-file artifacts route to `/ansatz`
+ * - Single-file artifacts route to `/modelscript`
  * - Multi-file artifacts route to `/studio`
  */
 export function buildEditorUrlForArtifact(options: BuildEditorUrlOptions): string {
@@ -636,7 +636,7 @@ export function buildEditorUrlForArtifact(options: BuildEditorUrlOptions): strin
     return `/studio${qs ? `?${qs}` : ""}${hash}`;
   }
 
-  // Single-file -> /ansatz
+  // Single-file -> /modelscript
   const params = new URLSearchParams();
   if (artifactId !== undefined && artifactId !== null && String(artifactId) !== "") {
     params.set("fromArtifact", String(artifactId));
@@ -654,7 +654,7 @@ export function buildEditorUrlForArtifact(options: BuildEditorUrlOptions): strin
     params.set("replyToPostId", String(options.replyToPostId));
   }
 
-  // Derive target Ansatz view from previewMode:
+  // Derive target ModelScript view from previewMode:
   // - "simulation": split view (code + simulation plot) with auto-simulate
   // - "diagram": split view (code + diagram schematic)
   // - "code": code view
@@ -721,7 +721,7 @@ export function buildEditorUrlForArtifact(options: BuildEditorUrlOptions): strin
         ? parsedViewConfig.dependencies
         : undefined;
 
-    const encoded = encodeAnsatzPermalink({
+    const encoded = encodeEditorPermalink({
       code,
       title: title || "Shared Model",
       dialect,

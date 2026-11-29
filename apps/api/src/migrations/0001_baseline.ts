@@ -762,7 +762,7 @@ export const baselineMigration: Migration = {
       );
       CREATE INDEX IF NOT EXISTS idx_org_members_user ON organization_members(user_id);
 
-      -- ── Ansatz Spaces (Polymorphic User & Organization Containers) ──────────────
+      -- ── ModelScript Spaces (Polymorphic User & Organization Containers) ──────────────
       CREATE TABLE IF NOT EXISTS spaces (
         id                TEXT PRIMARY KEY,
         slug              TEXT NOT NULL,
@@ -1104,7 +1104,7 @@ export const baselineMigration: Migration = {
       );
       CREATE INDEX IF NOT EXISTS idx_stripe_processed_pi ON stripe_processed_events(payment_intent_id);
 
-      CREATE TABLE IF NOT EXISTS ansatz_snippets (
+      CREATE TABLE IF NOT EXISTS editor_snippets (
         id           TEXT PRIMARY KEY,
         payload_json TEXT NOT NULL,
         dialect      TEXT NOT NULL DEFAULT 'modelica',
@@ -1112,7 +1112,7 @@ export const baselineMigration: Migration = {
         creator_id   INTEGER REFERENCES users(id) ON DELETE SET NULL,
         created_at   TEXT DEFAULT (datetime('now'))
       );
-      CREATE INDEX IF NOT EXISTS idx_ansatz_snippets_created ON ansatz_snippets(created_at);
+      CREATE INDEX IF NOT EXISTS idx_editor_snippets_created ON editor_snippets(created_at);
 
       CREATE TABLE IF NOT EXISTS script_templates (
         id          INTEGER PRIMARY KEY AUTOINCREMENT,

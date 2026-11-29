@@ -14,6 +14,7 @@
  *  - Safety certificate generation against linear hyperplane requirements
  */
 
+import { WasmScratchPool, type WasmMemoryHost } from "@modelscript/solve";
 import { getDefaultWasmExports } from "../dae/wasm_loader.js";
 import type { VerificationVerdict } from "../formal/verdict.js";
 import type { DaeSystem } from "./dae_flowpipe.js";
@@ -270,6 +271,417 @@ export function computeMatrixExponential(
   return { expM: res.expM, remainderNorm: res.remainderNorm };
 }
 
+interface ZonotopeReachWasmExports extends WasmMemoryHost {
+  zonotope_reach_steps?: (
+    dim: number,
+    aMatPtr: number,
+    inputDim: number,
+    bMatPtr: number,
+    initCenterPtr: number,
+    initGensPtr: number,
+    initNumGens: number,
+    uCenterPtr: number,
+    uGensPtr: number,
+    uNumGens: number,
+    dt: number,
+    numSteps: number,
+    maxOrder: number,
+    expansionOrder: number,
+    outLoPtr: number,
+    outHiPtr: number,
+    outTubeLoPtr: number,
+    outTubeHiPtr: number,
+    outFinalCenterPtr: number,
+    outFinalGensPtr: number,
+  ) => number;
+}
+
+const _reachScratchPools = new WeakMap<object, WasmScratchPool>();
+function getReachPool(wasm: ZonotopeReachWasmExports): WasmScratchPool | null {
+  if (
+    typeof wasm.atomicChunkAlloc !== "function" &&
+    typeof wasm.arena_alloc !== "function" &&
+    typeof wasm._malloc !== "function" &&
+    typeof wasm.malloc !== "function" &&
+    typeof wasm.__new !== "function"
+  ) {
+    return null;
+  }
+  let pool = _reachScratchPools.get(wasm);
+  if (!pool) {
+    pool = new WasmScratchPool(wasm, 65536);
+    _reachScratchPools.set(wasm, pool);
+  }
+  return pool;
+}
+
+function checkStepRequirements(
+  requirements: LinearSafetyRequirement[],
+  tube: Interval[],
+  t: number,
+  tNext: number,
+  dt: number,
+  nomX: number[],
+  nextNomX: number[],
+  initialZ0: Zonotope,
+  n: number,
+  expM: number[][],
+  psiM: number[][],
+  B: number[][] | undefined,
+  U: Zonotope | undefined,
+  nomU: number[] | null,
+  enableFalsification: boolean,
+  violations: ZonotopeReachabilityResult["violations"],
+): { hasWitnessViolation: boolean; hasLimitCrossing: boolean } {
+  let hasWitnessViolation = false;
+  let hasLimitCrossing = false;
+
+  for (const req of requirements) {
+    const inv = tube[req.stateIndex];
+    if (!inv) continue;
+
+    let crossed = false;
+    let worstVal = inv.mid;
+
+    if (req.operator === "<=" || req.operator === "<") {
+      worstVal = inv.hi;
+      if (req.operator === "<=" ? worstVal > req.limitValue : worstVal >= req.limitValue) crossed = true;
+    } else if (req.operator === ">=" || req.operator === ">") {
+      worstVal = inv.lo;
+      if (req.operator === ">=" ? worstVal < req.limitValue : worstVal <= req.limitValue) crossed = true;
+    }
+
+    if (crossed) {
+      const nomValCurrent = nomX[req.stateIndex]!;
+      const nomValNext = nextNomX[req.stateIndex]!;
+      let isWitness = false;
+      let witnessVal = nomValNext;
+      let witnessTime = tNext;
+
+      if (req.operator === "<=" || req.operator === "<") {
+        const nextViolates = req.operator === "<=" ? nomValNext > req.limitValue : nomValNext >= req.limitValue;
+        const currViolates = req.operator === "<=" ? nomValCurrent > req.limitValue : nomValCurrent >= req.limitValue;
+        if (nextViolates) {
+          isWitness = true;
+        } else if (currViolates) {
+          isWitness = true;
+          witnessVal = nomValCurrent;
+          witnessTime = t;
+        }
+      } else if (req.operator === ">=" || req.operator === ">") {
+        const nextViolates = req.operator === ">=" ? nomValNext < req.limitValue : nomValNext <= req.limitValue;
+        const currViolates = req.operator === ">=" ? nomValCurrent < req.limitValue : nomValCurrent <= req.limitValue;
+        if (nextViolates) {
+          isWitness = true;
+        } else if (currViolates) {
+          isWitness = true;
+          witnessVal = nomValCurrent;
+          witnessTime = t;
+        }
+      }
+
+      if (isWitness) {
+        hasWitnessViolation = true;
+      } else if (enableFalsification) {
+        const maximize = req.operator === "<=" || req.operator === "<";
+        const candX0 = getZonotopeExtremeSupportPoint(initialZ0, req.stateIndex, maximize, n);
+        let simX = [...candX0];
+        for (let tau = 0; tau < tNext - 1e-12; tau += dt) {
+          const Ax = matrixVectorMultiply(expM, simX);
+          if (B && U) {
+            const Bu = matrixVectorMultiply(B, nomU ?? []);
+            const psiBu = matrixVectorMultiply(psiM, Bu);
+            for (let i = 0; i < n; i++) simX[i] = Ax[i]! + psiBu[i]!;
+          } else {
+            simX = Ax;
+          }
+          const val = simX[req.stateIndex]!;
+          const violates =
+            req.operator === "<="
+              ? val > req.limitValue
+              : req.operator === "<"
+                ? val >= req.limitValue
+                : req.operator === ">="
+                  ? val < req.limitValue
+                  : val <= req.limitValue;
+          if (violates) {
+            isWitness = true;
+            witnessVal = val;
+            witnessTime = tau + dt;
+            hasWitnessViolation = true;
+            break;
+          }
+        }
+        if (!isWitness) {
+          hasLimitCrossing = true;
+        }
+      } else {
+        hasLimitCrossing = true;
+      }
+
+      violations.push({
+        time: isWitness ? witnessTime : tNext,
+        stateIndex: req.stateIndex,
+        operator: req.operator,
+        worstCaseValue: isWitness ? witnessVal : worstVal,
+        limitValue: req.limitValue,
+        isConcreteWitness: isWitness,
+        reason: isWitness
+          ? `At t = ${witnessTime.toFixed(3)}s: trajectory witness x[${req.stateIndex}]=${witnessVal.toFixed(4)} strictly violates ${req.operator} ${req.limitValue}`
+          : `At t in [${t.toFixed(3)}, ${tNext.toFixed(3)}]s: continuous enclosure x[${req.stateIndex}] worst-case ${worstVal.toFixed(4)} crosses ${req.operator} ${req.limitValue}`,
+      });
+    }
+  }
+
+  return { hasWitnessViolation, hasLimitCrossing };
+}
+
+function tryWasmLinearReachSteps(
+  options: ZonotopeReachabilityOptions,
+  initialZ0: Zonotope,
+  n: number,
+  dt: number,
+  maxOrder: number,
+  expansionOrder: number,
+  nomXInit: number[],
+  nomU: number[] | null,
+): {
+  steps: ZonotopeStepRecord[];
+  continuousEnclosures: Interval[][];
+  violations: ZonotopeReachabilityResult["violations"];
+  hasWitnessViolation: boolean;
+  hasLimitCrossing: boolean;
+  finalTime: number;
+} | null {
+  const { A, tSpan, requirements = [] } = options;
+  if (n <= 0 || dt <= 0 || !Number.isFinite(dt) || maxOrder < 1 || expansionOrder < 1) {
+    return null;
+  }
+
+  let numSteps = 0;
+  let tCheck = tSpan[0];
+  while (tCheck < tSpan[1] - 1e-12) {
+    numSteps++;
+    tCheck += dt;
+    if (numSteps > 100000) return null;
+  }
+  if (numSteps <= 0) return null;
+
+  const hasInput = Boolean(options.B && options.U);
+  const inputDim = hasInput ? options.U!.dim : 0;
+  if (hasInput && (inputDim <= 0 || options.B!.length !== n)) {
+    return null;
+  }
+
+  const wasm = getDefaultWasmExports() as ZonotopeReachWasmExports | null;
+  const pool = wasm && typeof wasm.zonotope_reach_steps === "function" ? getReachPool(wasm) : null;
+  if (!wasm || typeof wasm.zonotope_reach_steps !== "function" || !pool) {
+    return null;
+  }
+
+  const initNumGens = initialZ0.generatorCount;
+  const uNumGens = hasInput ? options.U!.generatorCount : 0;
+  const maxOrd = Math.floor(maxOrder);
+  const maxOutGens = Math.max(initNumGens, maxOrd * n);
+
+  const scope = pool.scope();
+  try {
+    const aSlice = scope.allocF64(n * n);
+    const initCSlice = scope.allocF64(n);
+    const initGSlice = initNumGens > 0 ? scope.allocF64(n * initNumGens) : null;
+    const bSlice = hasInput ? scope.allocF64(n * inputDim) : null;
+    const uCSlice = hasInput ? scope.allocF64(inputDim) : null;
+    const uGSlice = hasInput && uNumGens > 0 ? scope.allocF64(inputDim * uNumGens) : null;
+    const outLoSlice = scope.allocF64((numSteps + 1) * n);
+    const outHiSlice = scope.allocF64((numSteps + 1) * n);
+    const outTubeLoSlice = scope.allocF64(numSteps * n);
+    const outTubeHiSlice = scope.allocF64(numSteps * n);
+    const outFinalCSlice = scope.allocF64(n);
+    const outFinalGSlice = maxOutGens > 0 ? scope.allocF64(n * maxOutGens) : null;
+
+    const aView = aSlice.view();
+    for (let i = 0; i < n; i++) {
+      const row = A[i]!;
+      const off = i * n;
+      for (let j = 0; j < n; j++) aView[off + j] = row[j] ?? 0;
+    }
+
+    const icView = initCSlice.view();
+    for (let i = 0; i < n; i++) icView[i] = initialZ0.center[i] ?? 0;
+
+    if (initGSlice) {
+      const igView = initGSlice.view();
+      for (let i = 0; i < n; i++) {
+        for (let j = 0; j < initNumGens; j++) {
+          igView[i * initNumGens + j] = initialZ0.generators[j]?.[i] ?? 0;
+        }
+      }
+    }
+
+    if (hasInput && bSlice && uCSlice) {
+      const bView = bSlice.view();
+      for (let i = 0; i < n; i++) {
+        const row = options.B![i]!;
+        const off = i * inputDim;
+        for (let j = 0; j < inputDim; j++) bView[off + j] = row[j] ?? 0;
+      }
+      const ucView = uCSlice.view();
+      for (let j = 0; j < inputDim; j++) ucView[j] = options.U!.center[j] ?? 0;
+      if (uGSlice) {
+        const ugView = uGSlice.view();
+        for (let i = 0; i < inputDim; i++) {
+          for (let j = 0; j < uNumGens; j++) {
+            ugView[i * uNumGens + j] = options.U!.generators[j]?.[i] ?? 0;
+          }
+        }
+      }
+    }
+
+    const finalNumGens = wasm.zonotope_reach_steps(
+      n,
+      aSlice.ptr,
+      inputDim,
+      bSlice ? bSlice.ptr : 0,
+      initCSlice.ptr,
+      initGSlice ? initGSlice.ptr : 0,
+      initNumGens,
+      uCSlice ? uCSlice.ptr : 0,
+      uGSlice ? uGSlice.ptr : 0,
+      uNumGens,
+      dt,
+      numSteps,
+      maxOrd,
+      Math.floor(expansionOrder),
+      outLoSlice.ptr,
+      outHiSlice.ptr,
+      outTubeLoSlice.ptr,
+      outTubeHiSlice.ptr,
+      outFinalCSlice.ptr,
+      outFinalGSlice ? outFinalGSlice.ptr : 0,
+    );
+    if (finalNumGens < 0) return null;
+
+    const loView = outLoSlice.view();
+    const hiView = outHiSlice.view();
+    const tLoView = outTubeLoSlice.view();
+    const tHiView = outTubeHiSlice.view();
+    const fcView = outFinalCSlice.view();
+    const fgView = outFinalGSlice && finalNumGens > 0 ? outFinalGSlice.view() : null;
+
+    const steps: ZonotopeStepRecord[] = [];
+    const continuousEnclosures: Interval[][] = [];
+    const violations: ZonotopeReachabilityResult["violations"] = [];
+
+    const enc0: Interval[] = new Array(n);
+    for (let i = 0; i < n; i++) {
+      enc0[i] = new Interval(loView[i]!, hiView[i]!);
+    }
+    let nomX = [...nomXInit];
+    steps.push({
+      time: tSpan[0],
+      zonotope: initialZ0.clone(),
+      enclosure: enc0,
+      stateNominal: [...nomX],
+    });
+
+    let expM: number[][] | null = null;
+    let psiM: number[][] | null = null;
+    if (requirements.length > 0) {
+      const expRes = computeMatrixExponentialAndIntegral(A, dt, expansionOrder);
+      expM = expRes.expM;
+      psiM = expRes.psiM;
+    }
+
+    let hasWitnessViolation = false;
+    let hasLimitCrossing = false;
+    let t = tSpan[0];
+
+    for (let s = 0; s < numSteps; s++) {
+      const tNext = t + dt;
+      const tubeOff = s * n;
+      const tube: Interval[] = new Array(n);
+      for (let i = 0; i < n; i++) {
+        tube[i] = new Interval(tLoView[tubeOff + i]!, tHiView[tubeOff + i]!);
+      }
+      continuousEnclosures.push(tube);
+
+      const stepOff = (s + 1) * n;
+      const stepEnc: Interval[] = new Array(n);
+      for (let i = 0; i < n; i++) {
+        stepEnc[i] = new Interval(loView[stepOff + i]!, hiView[stepOff + i]!);
+      }
+
+      if (requirements.length > 0 && expM && psiM) {
+        let nextNomX = matrixVectorMultiply(expM, nomX);
+        if (options.B && nomU) {
+          const bNomU = matrixVectorMultiply(options.B, nomU);
+          const psiBNomU = matrixVectorMultiply(psiM, bNomU);
+          for (let i = 0; i < n; i++) nextNomX[i] = nextNomX[i]! + psiBNomU[i]!;
+        }
+        const check = checkStepRequirements(
+          requirements,
+          tube,
+          t,
+          tNext,
+          dt,
+          nomX,
+          nextNomX,
+          initialZ0,
+          n,
+          expM,
+          psiM,
+          options.B,
+          options.U,
+          nomU,
+          options.enableFalsification !== false,
+          violations,
+        );
+        if (check.hasWitnessViolation) hasWitnessViolation = true;
+        if (check.hasLimitCrossing) hasLimitCrossing = true;
+        nomX = nextNomX;
+      }
+
+      let stepZono: Zonotope;
+      if (s === numSteps - 1) {
+        const finalCenter = Array.from(fcView);
+        const finalGens: number[][] = [];
+        if (fgView) {
+          for (let j = 0; j < finalNumGens; j++) {
+            const col = new Array<number>(n);
+            for (let i = 0; i < n; i++) {
+              col[i] = fgView[i * finalNumGens + j]!;
+            }
+            finalGens.push(col);
+          }
+        }
+        stepZono = new Zonotope(finalCenter, finalGens);
+      } else {
+        stepZono = Zonotope.fromIntervals(stepEnc);
+      }
+
+      t = tNext;
+      steps.push({
+        time: t,
+        zonotope: stepZono,
+        enclosure: stepEnc,
+      });
+    }
+
+    return {
+      steps,
+      continuousEnclosures,
+      violations,
+      hasWitnessViolation,
+      hasLimitCrossing,
+      finalTime: t,
+    };
+  } catch {
+    return null;
+  } finally {
+    scope.dispose();
+  }
+}
+
 export class ZonotopeReachabilitySolver {
   /**
    * Solves continuous linear reachability for \dot{x} = A x + B u over [t0, tEnd]
@@ -290,237 +702,175 @@ export class ZonotopeReachabilitySolver {
       options.initialSet instanceof Zonotope ? options.initialSet : Zonotope.fromIntervals(options.initialSet);
     let currentZ = initialZ0;
 
-    const { expM, psiM, remainderNorm, psiRemainderNorm } = computeMatrixExponentialAndIntegral(A, dt, expansionOrder);
-
-    // Compute input set contribution: \Psi(A, dt) * (B * U) plus truncation error
-    let inputZ: Zonotope | null = null;
-    let normAB = 0;
-    let maxUNorm = 0;
-    if (options.B && options.U) {
-      const BU = options.U.linearMap(options.B);
-      const psiBU = BU.linearMap(psiM);
-      const buIntervals = BU.toIntervals();
-      let maxBUNorm = 0;
-      for (const iv of buIntervals) {
-        const m = Math.max(Math.abs(iv.lo), Math.abs(iv.hi));
-        if (m > maxBUNorm) maxBUNorm = m;
-      }
-      const uIntervals = options.U.toIntervals();
-      for (const iv of uIntervals) {
-        const m = Math.max(Math.abs(iv.lo), Math.abs(iv.hi));
-        if (m > maxUNorm) maxUNorm = m;
-      }
-      const inputTruncRadius = psiRemainderNorm * maxBUNorm;
-      if (inputTruncRadius > 1e-15) {
-        const inputTruncBox = Array.from({ length: n }, () => new Interval(-inputTruncRadius, inputTruncRadius));
-        inputZ = psiBU.minkowskiSum(Zonotope.fromIntervals(inputTruncBox));
-      } else {
-        inputZ = psiBU;
-      }
-      const AB = matrixMultiply(A, options.B);
-      normAB = matrixInfinityNorm(AB);
-    }
-
-    const normA = matrixInfinityNorm(A);
-    const normB = options.B ? matrixInfinityNorm(options.B) : 0;
-    const A2 = matrixMultiply(A, A);
-    const normA2 = matrixInfinityNorm(A2);
-
     let nomX = options.nominalInitial ? [...options.nominalInitial] : [...currentZ.center];
     const nomU = options.U ? [...options.U.center] : null;
 
-    const steps: ZonotopeStepRecord[] = [];
-    const continuousEnclosures: Interval[][] = [];
-    const violations: ZonotopeReachabilityResult["violations"] = [];
-
+    let steps: ZonotopeStepRecord[] = [];
+    let continuousEnclosures: Interval[][] = [];
+    let violations: ZonotopeReachabilityResult["violations"] = [];
     let t = tSpan[0];
-    const tEnd = tSpan[1];
-
-    let currentEnc = currentZ.toIntervals();
-    steps.push({
-      time: t,
-      zonotope: currentZ.clone(),
-      enclosure: currentEnc,
-      stateNominal: [...nomX],
-    });
-
     let hasWitnessViolation = false;
     let hasLimitCrossing = false;
     let timedOut = false;
 
-    while (t < tEnd - 1e-12) {
-      if (performance.now() - tStart > budgetMs) {
-        timedOut = true;
-        break;
-      }
-      const tNext = t + dt;
+    const wasmFlow =
+      budgetMs > 1 && performance.now() - tStart <= budgetMs
+        ? tryWasmLinearReachSteps(options, initialZ0, n, dt, maxOrder, expansionOrder, nomX, nomU)
+        : null;
 
-      // 1. Homogeneous propagation: exp(A*dt) * Z_k
-      let nextZ = currentZ.linearMap(expM);
+    if (wasmFlow) {
+      steps = wasmFlow.steps;
+      continuousEnclosures = wasmFlow.continuousEnclosures;
+      violations = wasmFlow.violations;
+      hasWitnessViolation = wasmFlow.hasWitnessViolation;
+      hasLimitCrossing = wasmFlow.hasLimitCrossing;
+      t = wasmFlow.finalTime;
+    } else {
+      const { expM, psiM, remainderNorm, psiRemainderNorm } = computeMatrixExponentialAndIntegral(
+        A,
+        dt,
+        expansionOrder,
+      );
 
-      // 2. Add input set if present: \oplus \Psi * B * U
-      if (inputZ) {
-        nextZ = nextZ.minkowskiSum(inputZ);
-      }
-
-      // 3. State truncation error scaled by maximum state radius R_k: ||E|| * ||x||_\infty (fixes D9)
-      let rK = 0;
-      for (const iv of currentEnc) {
-        const m = Math.max(Math.abs(iv.lo), Math.abs(iv.hi));
-        if (m > rK) rK = m;
-      }
-      const stateTruncRadius = remainderNorm * rK;
-      if (stateTruncRadius > 1e-15) {
-        const truncBox = Array.from({ length: n }, () => new Interval(-stateTruncRadius, stateTruncRadius));
-        nextZ = nextZ.minkowskiSum(Zonotope.fromIntervals(truncBox));
-      }
-
-      // 4. Order reduction if generator count exceeds maxOrder * n
-      if (nextZ.generatorCount > maxOrder * n) {
-        nextZ = nextZ.reduce(maxOrder);
-      }
-
-      const nextEnc = nextZ.toIntervals();
-
-      // 5. Sound time-interval continuous enclosure R_{[t_k, t_{k+1}]}:
-      // Interval hull of (Z_k, Z_{k+1}) \oplus curvature box [-curvRadius, curvRadius]^n
-      let rNext = 0;
-      for (const iv of nextEnc) {
-        const m = Math.max(Math.abs(iv.lo), Math.abs(iv.hi));
-        if (m > rNext) rNext = m;
-      }
-      // Gronwall bound on |x(s)| inside the step: e^{||A|| dt} (R_k + dt ||B|| ||U||). Endpoint radii alone
-      // do not bound the interior.
-      const rTube = Math.max(rK, rNext, Math.exp(normA * dt) * (rK + dt * normB * maxUNorm));
-      const curvRadius = ((dt * dt) / 8.0) * (normA2 * rTube + normAB * maxUNorm);
-
-      const tube: Interval[] = new Array(n);
-      for (let i = 0; i < n; i++) {
-        const lo = Math.min(currentEnc[i]!.lo, nextEnc[i]!.lo) - curvRadius;
-        const hi = Math.max(currentEnc[i]!.hi, nextEnc[i]!.hi) + curvRadius;
-        tube[i] = new Interval(lo, hi);
-      }
-      continuousEnclosures.push(tube);
-
-      // Nominal trajectory step
-      let nextNomX = matrixVectorMultiply(expM, nomX);
-      if (options.B && nomU) {
-        const bNomU = matrixVectorMultiply(options.B, nomU);
-        const psiBNomU = matrixVectorMultiply(psiM, bNomU);
-        for (let i = 0; i < n; i++) nextNomX[i] = nextNomX[i]! + psiBNomU[i]!;
-      }
-
-      // 6. Check safety requirements against the continuous time-interval enclosure
-      for (const req of requirements) {
-        const inv = tube[req.stateIndex];
-        if (!inv) continue;
-
-        let crossed = false;
-        let worstVal = inv.mid;
-
-        if (req.operator === "<=" || req.operator === "<") {
-          worstVal = inv.hi;
-          if (req.operator === "<=" ? worstVal > req.limitValue : worstVal >= req.limitValue) crossed = true;
-        } else if (req.operator === ">=" || req.operator === ">") {
-          worstVal = inv.lo;
-          if (req.operator === ">=" ? worstVal < req.limitValue : worstVal <= req.limitValue) crossed = true;
+      // Compute input set contribution: \Psi(A, dt) * (B * U) plus truncation error
+      let inputZ: Zonotope | null = null;
+      let normAB = 0;
+      let maxUNorm = 0;
+      if (options.B && options.U) {
+        const BU = options.U.linearMap(options.B);
+        const psiBU = BU.linearMap(psiM);
+        const buIntervals = BU.toIntervals();
+        let maxBUNorm = 0;
+        for (const iv of buIntervals) {
+          const m = Math.max(Math.abs(iv.lo), Math.abs(iv.hi));
+          if (m > maxBUNorm) maxBUNorm = m;
         }
-
-        if (crossed) {
-          // Check if nominal trajectory provides a concrete witness
-          const nomValCurrent = nomX[req.stateIndex]!;
-          const nomValNext = nextNomX[req.stateIndex]!;
-          let isWitness = false;
-          let witnessVal = nomValNext;
-          let witnessTime = tNext;
-
-          if (req.operator === "<=" || req.operator === "<") {
-            const nextViolates = req.operator === "<=" ? nomValNext > req.limitValue : nomValNext >= req.limitValue;
-            const currViolates =
-              req.operator === "<=" ? nomValCurrent > req.limitValue : nomValCurrent >= req.limitValue;
-            if (nextViolates) {
-              isWitness = true;
-            } else if (currViolates) {
-              isWitness = true;
-              witnessVal = nomValCurrent;
-              witnessTime = t;
-            }
-          } else if (req.operator === ">=" || req.operator === ">") {
-            const nextViolates = req.operator === ">=" ? nomValNext < req.limitValue : nomValNext <= req.limitValue;
-            const currViolates =
-              req.operator === ">=" ? nomValCurrent < req.limitValue : nomValCurrent <= req.limitValue;
-            if (nextViolates) {
-              isWitness = true;
-            } else if (currViolates) {
-              isWitness = true;
-              witnessVal = nomValCurrent;
-              witnessTime = t;
-            }
-          }
-
-          if (isWitness) {
-            hasWitnessViolation = true;
-          } else if (options.enableFalsification !== false) {
-            const maximize = req.operator === "<=" || req.operator === "<";
-            const candX0 = getZonotopeExtremeSupportPoint(initialZ0, req.stateIndex, maximize, n);
-            let simX = [...candX0];
-            for (let tau = 0; tau < tNext - 1e-12; tau += dt) {
-              const Ax = matrixVectorMultiply(expM, simX);
-              if (options.B && options.U) {
-                const Bu = matrixVectorMultiply(options.B, nomU ?? []);
-                const psiBu = matrixVectorMultiply(psiM, Bu);
-                for (let i = 0; i < n; i++) simX[i] = Ax[i]! + psiBu[i]!;
-              } else {
-                simX = Ax;
-              }
-              const val = simX[req.stateIndex]!;
-              const violates =
-                req.operator === "<="
-                  ? val > req.limitValue
-                  : req.operator === "<"
-                    ? val >= req.limitValue
-                    : req.operator === ">="
-                      ? val < req.limitValue
-                      : val <= req.limitValue;
-              if (violates) {
-                isWitness = true;
-                witnessVal = val;
-                witnessTime = tau + dt;
-                hasWitnessViolation = true;
-                break;
-              }
-            }
-            if (!isWitness) {
-              hasLimitCrossing = true;
-            }
-          } else {
-            hasLimitCrossing = true;
-          }
-
-          violations.push({
-            time: isWitness ? witnessTime : tNext,
-            stateIndex: req.stateIndex,
-            operator: req.operator,
-            worstCaseValue: isWitness ? witnessVal : worstVal,
-            limitValue: req.limitValue,
-            isConcreteWitness: isWitness,
-            reason: isWitness
-              ? `At t = ${witnessTime.toFixed(3)}s: trajectory witness x[${req.stateIndex}]=${witnessVal.toFixed(4)} strictly violates ${req.operator} ${req.limitValue}`
-              : `At t in [${t.toFixed(3)}, ${tNext.toFixed(3)}]s: continuous enclosure x[${req.stateIndex}] worst-case ${worstVal.toFixed(4)} crosses ${req.operator} ${req.limitValue}`,
-          });
+        const uIntervals = options.U.toIntervals();
+        for (const iv of uIntervals) {
+          const m = Math.max(Math.abs(iv.lo), Math.abs(iv.hi));
+          if (m > maxUNorm) maxUNorm = m;
         }
+        const inputTruncRadius = psiRemainderNorm * maxBUNorm;
+        if (inputTruncRadius > 1e-15) {
+          const inputTruncBox = Array.from({ length: n }, () => new Interval(-inputTruncRadius, inputTruncRadius));
+          inputZ = psiBU.minkowskiSum(Zonotope.fromIntervals(inputTruncBox));
+        } else {
+          inputZ = psiBU;
+        }
+        const AB = matrixMultiply(A, options.B);
+        normAB = matrixInfinityNorm(AB);
       }
 
-      t = tNext;
-      nomX = nextNomX;
-      currentZ = nextZ;
-      currentEnc = nextEnc;
+      const normA = matrixInfinityNorm(A);
+      const normB = options.B ? matrixInfinityNorm(options.B) : 0;
+      const A2 = matrixMultiply(A, A);
+      const normA2 = matrixInfinityNorm(A2);
 
+      const tEnd = tSpan[1];
+
+      let currentEnc = currentZ.toIntervals();
       steps.push({
         time: t,
         zonotope: currentZ.clone(),
         enclosure: currentEnc,
+        stateNominal: [...nomX],
       });
+
+      while (t < tEnd - 1e-12) {
+        if (performance.now() - tStart > budgetMs) {
+          timedOut = true;
+          break;
+        }
+        const tNext = t + dt;
+
+        // 1. Homogeneous propagation: exp(A*dt) * Z_k
+        let nextZ = currentZ.linearMap(expM);
+
+        // 2. Add input set if present: \oplus \Psi * B * U
+        if (inputZ) {
+          nextZ = nextZ.minkowskiSum(inputZ);
+        }
+
+        // 3. State truncation error scaled by maximum state radius R_k: ||E|| * ||x||_\infty (fixes D9)
+        let rK = 0;
+        for (const iv of currentEnc) {
+          const m = Math.max(Math.abs(iv.lo), Math.abs(iv.hi));
+          if (m > rK) rK = m;
+        }
+        const stateTruncRadius = remainderNorm * rK;
+        if (stateTruncRadius > 1e-15) {
+          const truncBox = Array.from({ length: n }, () => new Interval(-stateTruncRadius, stateTruncRadius));
+          nextZ = nextZ.minkowskiSum(Zonotope.fromIntervals(truncBox));
+        }
+
+        // 4. Order reduction if generator count exceeds maxOrder * n
+        if (nextZ.generatorCount > maxOrder * n) {
+          nextZ = nextZ.reduce(maxOrder);
+        }
+
+        const nextEnc = nextZ.toIntervals();
+
+        // 5. Sound time-interval continuous enclosure R_{[t_k, t_{k+1}]}:
+        // Interval hull of (Z_k, Z_{k+1}) \oplus curvature box [-curvRadius, curvRadius]^n
+        let rNext = 0;
+        for (const iv of nextEnc) {
+          const m = Math.max(Math.abs(iv.lo), Math.abs(iv.hi));
+          if (m > rNext) rNext = m;
+        }
+        // Gronwall bound on |x(s)| inside the step: e^{||A|| dt} (R_k + dt ||B|| ||U||). Endpoint radii alone
+        // do not bound the interior.
+        const rTube = Math.max(rK, rNext, Math.exp(normA * dt) * (rK + dt * normB * maxUNorm));
+        const curvRadius = ((dt * dt) / 8.0) * (normA2 * rTube + normAB * maxUNorm);
+
+        const tube: Interval[] = new Array(n);
+        for (let i = 0; i < n; i++) {
+          const lo = Math.min(currentEnc[i]!.lo, nextEnc[i]!.lo) - curvRadius;
+          const hi = Math.max(currentEnc[i]!.hi, nextEnc[i]!.hi) + curvRadius;
+          tube[i] = new Interval(lo, hi);
+        }
+        continuousEnclosures.push(tube);
+
+        // Nominal trajectory step
+        let nextNomX = matrixVectorMultiply(expM, nomX);
+        if (options.B && nomU) {
+          const bNomU = matrixVectorMultiply(options.B, nomU);
+          const psiBNomU = matrixVectorMultiply(psiM, bNomU);
+          for (let i = 0; i < n; i++) nextNomX[i] = nextNomX[i]! + psiBNomU[i]!;
+        }
+
+        // 6. Check safety requirements against the continuous time-interval enclosure
+        const check = checkStepRequirements(
+          requirements,
+          tube,
+          t,
+          tNext,
+          dt,
+          nomX,
+          nextNomX,
+          initialZ0,
+          n,
+          expM,
+          psiM,
+          options.B,
+          options.U,
+          nomU,
+          options.enableFalsification !== false,
+          violations,
+        );
+        if (check.hasWitnessViolation) hasWitnessViolation = true;
+        if (check.hasLimitCrossing) hasLimitCrossing = true;
+
+        t = tNext;
+        nomX = nextNomX;
+        currentZ = nextZ;
+        currentEnc = nextEnc;
+
+        steps.push({
+          time: t,
+          zonotope: currentZ.clone(),
+          enclosure: currentEnc,
+        });
+      }
     }
 
     if (!hasWitnessViolation && hasLimitCrossing && (options.maxBisectionDepth ?? 0) > 0) {

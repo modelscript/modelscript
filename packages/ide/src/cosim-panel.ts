@@ -633,12 +633,12 @@ export class CosimViewProvider implements vscode.WebviewViewProvider, vscode.Dis
   // ── Config Helpers ──
 
   private getApiUrl(): string {
-    return vscode.workspace.getConfiguration("modelscript.cosim").get<string>("apiUrl") ?? "https://ansatz.social";
+    return vscode.workspace.getConfiguration("modelscript.cosim").get<string>("apiUrl") ?? "https://modelscript.net";
   }
 
   private getMqttWsUrl(): string {
     return (
-      vscode.workspace.getConfiguration("modelscript.cosim").get<string>("mqttWsUrl") ?? "wss://ansatz.social/mqtt"
+      vscode.workspace.getConfiguration("modelscript.cosim").get<string>("mqttWsUrl") ?? "wss://modelscript.net/mqtt"
     );
   }
 
@@ -1000,11 +1000,11 @@ export class CosimViewProvider implements vscode.WebviewViewProvider, vscode.Dis
       <div class="connection-form">
         <div class="field">
           <label>API URL</label>
-          <input type="text" id="input-api-url" placeholder="https://ansatz.social">
+          <input type="text" id="input-api-url" placeholder="https://modelscript.net">
         </div>
         <div class="field">
           <label>MQTT WebSocket URL</label>
-          <input type="text" id="input-mqtt-url" placeholder="wss://ansatz.social/mqtt">
+          <input type="text" id="input-mqtt-url" placeholder="wss://modelscript.net/mqtt">
         </div>
         <div class="btn-row">
           <button id="btn-save-config">Save</button>

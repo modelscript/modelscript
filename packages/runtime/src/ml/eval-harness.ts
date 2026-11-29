@@ -5,7 +5,7 @@
  * Δ_t Uncertainty Calibration (ECE) Audit, and PyTorch/Slurm HPC Recipe Exporter.
  *
  * Gates every compact reasoning core (0.5B–1.5B) and LoRA adapter before promotion to
- * production or federated publication on Ansatz.
+ * production or federated publication on ModelScript.
  */
 
 import { compileRelationalHypergraph } from "./hypergraph-compiler.js";

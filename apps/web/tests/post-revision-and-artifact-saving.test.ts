@@ -42,13 +42,13 @@ describe("Post Revision History & In-Place Artifact Saving", () => {
 
     it("detects multiline replacements as removal + addition", () => {
       const oldText = "Hello World";
-      const newText = "Hello Ansatz Engineering";
+      const newText = "Hello ModelScript Engineering";
       const diff = computeSimpleLineDiff(oldText, newText);
       assert.strictEqual(diff.length, 2);
       assert.strictEqual(diff[0]?.type, "removed");
       assert.strictEqual(diff[0]?.text, "Hello World");
       assert.strictEqual(diff[1]?.type, "added");
-      assert.strictEqual(diff[1]?.text, "Hello Ansatz Engineering");
+      assert.strictEqual(diff[1]?.text, "Hello ModelScript Engineering");
     });
   });
 

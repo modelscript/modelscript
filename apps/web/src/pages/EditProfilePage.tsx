@@ -539,7 +539,7 @@ const EditProfilePage: React.FC = () => {
                 block
                 value={website}
                 onChange={(e) => setWebsite(e.target.value)}
-                placeholder="https://ansatz.social"
+                placeholder="https://modelscript.net"
                 aria-label="Website"
               />
             </Box>

@@ -20,7 +20,7 @@ import { getNonce } from "./utils/nonce.js";
 
 export type OpenModelViewMode = "split" | "diagram" | "code";
 
-export interface AnsatzStreamedModelItem {
+export interface ModelScriptStreamedModelItem {
   fqn: string;
   name: string;
   kind: string;
@@ -34,7 +34,7 @@ export interface AnsatzStreamedModelItem {
   diagramSvg?: string | undefined;
 }
 
-export interface AnsatzStreamModelsParams {
+export interface ModelScriptStreamModelsParams {
   q?: string | undefined;
   domain?: string | undefined;
   packageName?: string | undefined;
@@ -43,12 +43,12 @@ export interface AnsatzStreamModelsParams {
   includeSvg?: boolean | undefined;
 }
 
-export interface AnsatzStreamModelsResult {
+export interface ModelScriptStreamModelsResult {
   total: number;
   offset: number;
   limit: number;
   hasMore: boolean;
-  items: AnsatzStreamedModelItem[];
+  items: ModelScriptStreamedModelItem[];
   availablePackages: { name: string; version: string; count: number }[];
   packageDependencies: Record<string, Record<string, string>>;
   fromRegistry: boolean;
@@ -62,8 +62,8 @@ function isBlockedByAirgap(baseUrl: string): boolean {
     return (
       h === "api.modelscript.org" ||
       h.endsWith(".modelscript.org") ||
-      h === "ansatz.social" ||
-      h.endsWith(".ansatz.social")
+      h === "modelscript.net" ||
+      h.endsWith(".modelscript.net")
     );
   } catch {
     return true;
@@ -84,12 +84,12 @@ function buildLibraryClassPath(packageName: string, packageVersion: string, fqn:
 
 /**
  * Streams runnable models + sanitized inline `diagramSvg` schematics across all published packages
- * in the Ansatz registry (`GET /models?includeSvg=1`). Returns `fromRegistry: false` when offline/airgapped.
+ * in the ModelScript registry (`GET /models?includeSvg=1`). Returns `fromRegistry: false` when offline/airgapped.
  */
-export async function fetchAnsatzRegistryModels(
-  params: AnsatzStreamModelsParams = {},
+export async function fetchModelScriptRegistryModels(
+  params: ModelScriptStreamModelsParams = {},
   signal?: AbortSignal,
-): Promise<AnsatzStreamModelsResult> {
+): Promise<ModelScriptStreamModelsResult> {
   const limit = params.limit ?? 48;
   const offset = params.offset ?? 0;
   const baseUrl = getRegistryUrl().replace(/\/+$/, "");
@@ -136,14 +136,14 @@ export async function fetchAnsatzRegistryModels(
       offset?: number | undefined;
       limit?: number | undefined;
       hasMore?: boolean | undefined;
-      models?: AnsatzStreamedModelItem[] | undefined;
-      items?: AnsatzStreamedModelItem[] | undefined;
+      models?: ModelScriptStreamedModelItem[] | undefined;
+      items?: ModelScriptStreamedModelItem[] | undefined;
       availablePackages?: { name: string; version: string; count: number }[] | undefined;
       packageDependencies?: Record<string, Record<string, string>> | undefined;
     };
 
     const rawItems = Array.isArray(body.models) ? body.models : Array.isArray(body.items) ? body.items : [];
-    const items: AnsatzStreamedModelItem[] = rawItems.map((entry) => ({
+    const items: ModelScriptStreamedModelItem[] = rawItems.map((entry) => ({
       ...entry,
       diagramSvg: sanitizeHubSvg(entry.diagramSvg),
     }));
@@ -180,10 +180,10 @@ export async function fetchAnsatzRegistryModels(
 }
 
 /**
- * Fetches standalone source code for a published class directly from the Ansatz registry
+ * Fetches standalone source code for a published class directly from the ModelScript registry
  * (`GET /libraries/:name/:version/classes/:fqn`) when local LSP extraction is still warming up.
  */
-export async function fetchAnsatzRegistryClassSource(
+export async function fetchModelScriptRegistryClassSource(
   packageName: string,
   packageVersion: string,
   fqn: string,
@@ -915,7 +915,7 @@ export function renderOpenModelHubHtml(options: {
       </div>
       <div>
         <h1 class="hub-title">Open Model</h1>
-        <div class="hub-subtitle">Visual schematic model picker — Ansatz libraries, workspace files &amp; local archives</div>
+        <div class="hub-subtitle">Visual schematic model picker — ModelScript libraries, workspace files &amp; local archives</div>
       </div>
     </div>
 
@@ -1149,7 +1149,7 @@ export function renderOpenModelHubHtml(options: {
           mainScroll.innerHTML =
             '<div class="empty-state">' +
             '<div style="font-size:15px;font-weight:700;color:var(--hub-fg);margin-bottom:6px">' +
-              (state.isStreamingModels ? "Streaming models from Ansatz registry…" : "No matching models found") +
+              (state.isStreamingModels ? "Streaming models from ModelScript registry…" : "No matching models found") +
             '</div>' +
             '<div>Clear filters or switch to <strong>Workspace Files</strong> or <strong>Local File / Archive</strong>.</div>' +
             '</div>';
@@ -1287,7 +1287,7 @@ export function renderOpenModelHubHtml(options: {
                 escapeHtml(
                   mounted
                     ? selStreamed.fqn + " · " + selStreamed.packageName + "@" + ver + " ready"
-                    : "Auto-installs Ansatz package " + selStreamed.packageName + "@" + ver + " before opening"
+                    : "Auto-installs ModelScript package " + selStreamed.packageName + "@" + ver + " before opening"
                 ) +
               '</div>' +
             '</div>' +
@@ -1306,7 +1306,7 @@ export function renderOpenModelHubHtml(options: {
                 escapeHtml(
                   mounted
                     ? (selCurated.fqn || selCurated.suggestedFilename) + " · " + selCurated.packageName + "@" + selCurated.packageVersion + " ready"
-                    : "Auto-installs Ansatz package " + selCurated.packageName + "@" + selCurated.packageVersion + " before opening"
+                    : "Auto-installs ModelScript package " + selCurated.packageName + "@" + selCurated.packageVersion + " before opening"
                 ) +
               '</div>' +
             '</div>' +
@@ -1390,7 +1390,7 @@ export function renderOpenModelHubHtml(options: {
               '<div id="local-dropzone" class="dropzone" data-action="trigger-file-input">' +
                 '<div style="font-size:15px;font-weight:700">Drop a model file here to preview its diagram</div>' +
                 '<div style="font-size:12px;color:var(--hub-muted);max-width:420px;line-height:1.5">' +
-                  'Supports <strong>.mo</strong>, <strong>.sysml</strong>, <strong>.sp</strong>, <strong>.dss</strong>, <strong>.raw</strong>, <strong>.pscx</strong>, <strong>.urdf</strong>, <strong>.inp</strong>, <strong>.fmu</strong>, <strong>.ssp</strong>, and Ansatz <strong>.zip</strong> packages' +
+                  'Supports <strong>.mo</strong>, <strong>.sysml</strong>, <strong>.sp</strong>, <strong>.dss</strong>, <strong>.raw</strong>, <strong>.pscx</strong>, <strong>.urdf</strong>, <strong>.inp</strong>, <strong>.fmu</strong>, <strong>.ssp</strong>, and ModelScript <strong>.zip</strong> packages' +
                 '</div>' +
                 '<div class="btn-row" style="margin-top:8px">' +
                   '<button type="button" class="btn-primary" data-action="pick-native-file">Choose File from Disk…</button>' +
@@ -1699,8 +1699,8 @@ export function openModelHub(
     initialMode,
   });
 
-  const streamModelsToWebview = async (params: AnsatzStreamModelsParams, reset: boolean) => {
-    const res = await fetchAnsatzRegistryModels({
+  const streamModelsToWebview = async (params: ModelScriptStreamModelsParams, reset: boolean) => {
+    const res = await fetchModelScriptRegistryModels({
       ...params,
       limit: params.limit ?? 48,
       includeSvg: true,
@@ -1830,7 +1830,11 @@ export function openModelHub(
               }
             }
             if (resolvedCode === item.fallbackCode && item.fqn && item.packageName) {
-              const remoteSrc = await fetchAnsatzRegistryClassSource(item.packageName, item.packageVersion, item.fqn);
+              const remoteSrc = await fetchModelScriptRegistryClassSource(
+                item.packageName,
+                item.packageVersion,
+                item.fqn,
+              );
               if (remoteSrc) {
                 resolvedCode = remoteSrc;
               }
@@ -1869,12 +1873,16 @@ export function openModelHub(
                   resolvedUriHint = src.uri;
                 }
               } catch {
-                // Fall back to direct Ansatz registry class endpoint below
+                // Fall back to direct ModelScript registry class endpoint below
               }
             }
 
             if (!resolvedCode && msg.packageName) {
-              resolvedCode = await fetchAnsatzRegistryClassSource(msg.packageName, msg.packageVersion || "latest", fqn);
+              resolvedCode = await fetchModelScriptRegistryClassSource(
+                msg.packageName,
+                msg.packageVersion || "latest",
+                fqn,
+              );
             }
 
             if (resolvedCode) {

@@ -38,7 +38,7 @@ flowchart LR
   3. Built extension manifests (`dist/extension/package.json`, `apps/ide/dist/extension/package.json`) when present (write mode only).
   4. `package-lock.json` root and workspace entries (when present).
   5. `apps/docs/docs/.vitepress/theme/data/languages.generated.json`.
-  6. Six embedded TypeScript version pins: `apps/web/src/config.ts` (`ANSATZ_VERSION`), `packages/mcp/src/main.ts` (`SERVER_VERSION`), `packages/dsl/src/codegen/ide/extension-generator.ts` (`workspaceVersion`), `apps/api/src/routes/admin.ts`, `apps/cli/src/main.ts`, and `apps/desktop/src/index.ts`.
+  6. Six embedded TypeScript version pins: `apps/web/src/config.ts` (`MODELSCRIPT_VERSION`), `packages/mcp/src/main.ts` (`SERVER_VERSION`), `packages/dsl/src/codegen/ide/extension-generator.ts` (`workspaceVersion`), `apps/api/src/routes/admin.ts`, `apps/cli/src/main.ts`, and `apps/desktop/src/index.ts`.
 - **CLI flags:** `--check` (exits `1` on mismatch without writing), `--version=<ver>` or positional `<X.Y.Z|patch|minor|major>`.
 - **Callers:** Root `package.json` (`lint:versions`, `sync:versions`, `version:bump`), `ci-release-version.ts`, `scripts/lint/lint-package-manifests.ts`, `scripts/lint/repo-doctor.ts`, and `.github/workflows/release.yml`.
 

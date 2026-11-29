@@ -141,7 +141,7 @@ export function generateTotpSecret(numBytes: number = 20): string {
  * Generates an otpauth://totp/... URI suitable for scanning in standard authenticator apps.
  */
 export function generateTotpUri(options: { accountName: string; issuer?: string | undefined; secret: string }): string {
-  const issuer = options.issuer || "Ansatz";
+  const issuer = options.issuer || "ModelScript Network";
   const account = options.accountName;
   const secret = decryptTotpSecret(options.secret);
 

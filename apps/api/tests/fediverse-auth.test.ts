@@ -211,7 +211,7 @@ test("Decentralized Fediverse Authentication & Sandboxing Suite", async (t) => {
       assert.strictEqual(sandboxResult.fallbackAvailable, "wasm_in_browser");
 
       // 2. Verified user check
-      const verifiedUser = db.createUser("regular_user", "reg@ansatz.test", "hash", {
+      const verifiedUser = db.createUser("regular_user", "reg@modelscript.test", "hash", {
         emailVerified: true,
       });
       const regularUserRow = db.getUserById(verifiedUser.id);

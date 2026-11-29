@@ -336,7 +336,7 @@ export const RecipeComposerDagView: React.FC<RecipeComposerDagViewProps> = ({
   const isDark = colorMode === "dark";
   const effectiveDialect = (currentDialect ?? dialect ?? "modelica").trim().toLowerCase() || "modelica";
   const normalizedApiBase = apiBaseUrl.replace(/\/+$/, "");
-  const [recipeName, setRecipeName] = useState("@org/ansatz-training-recipe");
+  const [recipeName, setRecipeName] = useState("@org/editor-training-recipe");
   const [recipeVersion, setRecipeVersion] = useState("0.1.0");
   const [sources, setSources] = useState<SourceNodeState[]>(INITIAL_SOURCES);
   const [gates, setGates] = useState<GateNodeState[]>(INITIAL_GATES);
@@ -435,7 +435,7 @@ export const RecipeComposerDagView: React.FC<RecipeComposerDagViewProps> = ({
     const langs = Array.from(new Set([effectiveDialect, "modelica", "scad", "sysml2"]));
 
     return {
-      name: recipeName.trim() || "@org/ansatz-training-recipe",
+      name: recipeName.trim() || "@org/editor-training-recipe",
       version: recipeVersion.trim() || "0.1.0",
       modelscript: {
         category: "training-recipe",
@@ -480,7 +480,7 @@ export const RecipeComposerDagView: React.FC<RecipeComposerDagViewProps> = ({
           memoryPins: federatedEnabled
             ? [
                 {
-                  originNode: "ansatz.social",
+                  originNode: "modelscript.net",
                   packageName: "@modelica/msl-memory",
                   version: "^4.0.0",
                   signerPubkey: "z6MkpTHR8VNsBxYAAWHut2Geadd9jSwuBV8xRoAnwWsdvktH",
@@ -756,7 +756,7 @@ export const RecipeComposerDagView: React.FC<RecipeComposerDagViewProps> = ({
           recipeName: generatedManifest.name,
           exampleId: currentDocumentUri || `workspace:${currentDialect || dialect || "modelica"}`,
           action: "hypergraph_override",
-          reason: "Visual multi-modal zonotope labels & linear constraints authored in Ansatz Workbench",
+          reason: "Visual multi-modal zonotope labels & linear constraints authored in ModelScript Editor",
           hypergraphOverrides: toApiHypergraphOverrides(pendingOverrides),
           constraints: zonotopeConstraints.map((c) => ({
             id: c.id,

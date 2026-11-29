@@ -1,7 +1,7 @@
 ISO-10303-21;
 HEADER;
 FILE_DESCRIPTION(('Precision UAV Brushless Motor Mount AP242 MBD'),'2;1');
-FILE_NAME('motor_mount.step','2026-11-01T12:00:00',('Aerospace MBD'),('Ansatz Aero'),'ModelScript STEP','Ansatz','Approved');
+FILE_NAME('motor_mount.step','2026-11-01T12:00:00',('Aerospace MBD'),('Editor Aero'),'ModelScript STEP','Editor','Approved');
 FILE_SCHEMA(('AP242_MANAGED_MODEL_BASED_3D_ENGINEERING_MIM_LF'));
 ENDSEC;
 DATA;

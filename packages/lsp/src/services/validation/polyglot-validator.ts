@@ -530,6 +530,7 @@ export function collectFastStaticDiagnostics(
   langId: string,
   uri: string,
   text: string,
+  cstRoot?: unknown,
 ): Diagnostic[] {
   const fastStaticDiags: Diagnostic[] = [];
   const mapSev = (s: string): DiagnosticSeverity =>
@@ -541,7 +542,7 @@ export function collectFastStaticDiagnostics(
           ? DiagnosticSeverity.Information
           : DiagnosticSeverity.Hint;
   if (isModelica) {
-    for (const fd of runModelicaFastStaticLints(text)) {
+    for (const fd of runModelicaFastStaticLints(text, cstRoot as Parameters<typeof runModelicaFastStaticLints>[1])) {
       fastStaticDiags.push({
         severity: mapSev(fd.severity),
         range: Range.create(0, 0, 0, 1),

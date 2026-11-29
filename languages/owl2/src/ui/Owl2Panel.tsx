@@ -596,7 +596,7 @@ export const Owl2Panel: React.FC<LanguagePanelProps> = ({
     }
   }, [model, selectedClassIri, selectedPropIri, selectedIndIri]);
 
-  // Listen to Ansatz toolbar actions so clicking "Reasoner" or "SPARQL Query" activates the right tab
+  // Listen to Editor toolbar actions so clicking "Reasoner" or "SPARQL Query" activates the right tab
   useEffect(() => {
     if (typeof window === "undefined") return;
     const handler = (ev: Event) => {
@@ -609,8 +609,8 @@ export const Owl2Panel: React.FC<LanguagePanelProps> = ({
         setActiveTab("query");
       }
     };
-    window.addEventListener("ansatz:toolbar-action-result", handler);
-    return () => window.removeEventListener("ansatz:toolbar-action-result", handler);
+    window.addEventListener("msnet:toolbar-action-result", handler);
+    return () => window.removeEventListener("msnet:toolbar-action-result", handler);
   }, []);
 
   const title =

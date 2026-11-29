@@ -13,13 +13,13 @@ describe("Sketch UI/UX Polish, Design Tokens & High-Precision Properties Inspect
   const stylesPath = path.resolve(import.meta.dirname, "../src/pages/modelscript-editor/styles.ts");
   const propertiesPath = path.resolve(import.meta.dirname, "../../../packages/editor/src/workbench/Properties.tsx");
 
-  it("verifies Ansatz styles provide responsive icon-only collapse without abruptly hiding workbench view switcher", () => {
+  it("verifies ModelScript styles provide responsive icon-only collapse without abruptly hiding workbench view switcher", () => {
     const stylesContent = fs.readFileSync(stylesPath, "utf-8");
 
     // Must have responsive media query breakpoints
     assert.ok(
       stylesContent.includes("@media (max-width:"),
-      "Ansatz styles must provide responsive media query breakpoints",
+      "ModelScript styles must provide responsive media query breakpoints",
     );
     // Must NOT hide at 960px
     assert.ok(
@@ -33,7 +33,7 @@ describe("Sketch UI/UX Polish, Design Tokens & High-Precision Properties Inspect
     );
     const subHeaderPath = path.resolve(
       import.meta.dirname,
-      "../../../packages/editor/src/workbench/panels/AnsatzViewSubHeader.tsx",
+      "../../../packages/editor/src/workbench/panels/EditorViewSubHeader.tsx",
     );
     assert.ok(
       fs.readFileSync(subHeaderPath, "utf-8").includes("aria-label={tab.label}"),
@@ -50,7 +50,7 @@ describe("Sketch UI/UX Polish, Design Tokens & High-Precision Properties Inspect
     const navbarContent = fs.readFileSync(navbarPath, "utf-8");
     const sidebarPath = path.resolve(
       import.meta.dirname,
-      "../../../packages/editor/src/workbench/panels/AnsatzLeftSidebar.tsx",
+      "../../../packages/editor/src/workbench/panels/EditorLeftSidebar.tsx",
     );
     const sidebarContent = fs.readFileSync(sidebarPath, "utf-8");
 
@@ -78,12 +78,12 @@ describe("Sketch UI/UX Polish, Design Tokens & High-Precision Properties Inspect
     );
   });
 
-  it("verifies Properties inspector provides polished empty state with AnsatzSketchIcon and diagram guidance", () => {
+  it("verifies Properties inspector provides polished empty state with EditorSketchIcon and diagram guidance", () => {
     const propsContent = fs.readFileSync(propertiesPath, "utf-8");
 
     assert.ok(
-      propsContent.includes("AnsatzSketchIcon"),
-      "Properties panel must import and render AnsatzSketchIcon in empty state",
+      propsContent.includes("EditorSketchIcon"),
+      "Properties panel must import and render EditorSketchIcon in empty state",
     );
     assert.ok(
       propsContent.includes("translations.noComponentSelected"),
@@ -123,23 +123,23 @@ describe("Sketch UI/UX Polish, Design Tokens & High-Precision Properties Inspect
 
     assert.ok(
       pageContent.includes("<ErrorBoundary") &&
-        (pageContent.includes('name="Ansatz"') ||
+        (pageContent.includes('name="ModelScript"') ||
           pageContent.includes('name="ModelScript Editor"') ||
           pageContent.includes('name="ModelScript Editor"') ||
-          pageContent.includes('name="Ansatz Sketch Editor"')),
-      "ModelScriptEditorPage must wrap ModelScriptEditor in ErrorBoundary with name 'Ansatz'",
+          pageContent.includes('name="ModelScript Sketch Editor"')),
+      "ModelScriptEditorPage must wrap ModelScriptEditor in ErrorBoundary with name 'ModelScript'",
     );
     assert.ok(
-      (pageContent.includes("ansatz_ansatz_draft") || pageContent.includes("ansatz_sketch_draft")) &&
+      (pageContent.includes("modelscript_modelscript_draft") || pageContent.includes("modelscript_sketch_draft")) &&
         pageContent.includes("Recover Draft & Reload"),
       "ErrorBoundary fallback must offer Recover Draft & Reload from local storage draft",
     );
   });
 
-  it("verifies AnsatzVisualizerPane handles Escape key globally to deselect components and close inspector", () => {
+  it("verifies EditorVisualizerPane handles Escape key globally to deselect components and close inspector", () => {
     const panePath = path.resolve(
       import.meta.dirname,
-      "../../../packages/editor/src/workbench/panels/AnsatzVisualizerPane.tsx",
+      "../../../packages/editor/src/workbench/panels/EditorVisualizerPane.tsx",
     );
     const paneContent = fs.readFileSync(panePath, "utf-8");
 
@@ -147,7 +147,7 @@ describe("Sketch UI/UX Polish, Design Tokens & High-Precision Properties Inspect
       paneContent.includes("selectedComponent") &&
         paneContent.includes('e.key === "Escape"') &&
         paneContent.includes("handleSelectComponent(null)"),
-      "AnsatzVisualizerPane must handle Escape key to deselect component and close inspector",
+      "EditorVisualizerPane must handle Escape key to deselect component and close inspector",
     );
   });
 
@@ -205,10 +205,10 @@ describe("Sketch UI/UX Polish, Design Tokens & High-Precision Properties Inspect
     );
   });
 
-  it("verifies AnsatzVisualizerPane uses design tokens for model tabs, dividers, palettes, and breadcrumbs", () => {
+  it("verifies EditorVisualizerPane uses design tokens for model tabs, dividers, palettes, and breadcrumbs", () => {
     const vizPath = path.resolve(
       import.meta.dirname,
-      "../../../packages/editor/src/workbench/panels/AnsatzVisualizerPane.tsx",
+      "../../../packages/editor/src/workbench/panels/EditorVisualizerPane.tsx",
     );
     const vizContent = fs.readFileSync(vizPath, "utf-8");
 
@@ -223,10 +223,10 @@ describe("Sketch UI/UX Polish, Design Tokens & High-Precision Properties Inspect
     );
   });
 
-  it("verifies AnsatzFloatingDock and modals adopt design tokens for surfaces, borders, and dividers", () => {
+  it("verifies EditorFloatingDock and modals adopt design tokens for surfaces, borders, and dividers", () => {
     const dockPath = path.resolve(
       import.meta.dirname,
-      "../../../packages/editor/src/workbench/panels/AnsatzFloatingDock.tsx",
+      "../../../packages/editor/src/workbench/panels/EditorFloatingDock.tsx",
     );
     const galleryPath = path.resolve(
       import.meta.dirname,
@@ -237,9 +237,9 @@ describe("Sketch UI/UX Polish, Design Tokens & High-Precision Properties Inspect
 
     assert.ok(
       dockContent.includes("var(--ms-surface-glass") || dockContent.includes("var(--ms-border"),
-      "AnsatzFloatingDock must use design token surfaces and borders",
+      "EditorFloatingDock must use design token surfaces and borders",
     );
-    assert.ok(dockContent.includes("var(--ms-divider"), "AnsatzFloatingDock dividers must use --ms-divider token");
+    assert.ok(dockContent.includes("var(--ms-divider"), "EditorFloatingDock dividers must use --ms-divider token");
     assert.ok(
       galleryContent.includes("var(--ms-accent") && galleryContent.includes("var(--ms-bg"),
       "TemplateGalleryModal must use design tokens for brand accents and canvas backgrounds",
@@ -323,7 +323,7 @@ describe("Sketch UI/UX Polish, Design Tokens & High-Precision Properties Inspect
     const diagramPath = path.resolve(import.meta.dirname, "../../../packages/editor/src/workbench/Diagram.tsx");
     const panePath = path.resolve(
       import.meta.dirname,
-      "../../../packages/editor/src/workbench/panels/AnsatzVisualizerPane.tsx",
+      "../../../packages/editor/src/workbench/panels/EditorVisualizerPane.tsx",
     );
     const diagramContent = fs.readFileSync(diagramPath, "utf-8");
     const paneContent = fs.readFileSync(panePath, "utf-8");
@@ -345,34 +345,34 @@ describe("Sketch UI/UX Polish, Design Tokens & High-Precision Properties Inspect
         paneContent.includes('title="Zoom Out (Ctrl+-)"') &&
         paneContent.includes('title="Zoom In (Ctrl+=)"') &&
         paneContent.includes('title="Zoom to Fit (Shift+1)"'),
-      "AnsatzVisualizerPane must provide zoom buttons with keyboard hints",
+      "EditorVisualizerPane must provide zoom buttons with keyboard hints",
     );
     assert.ok(
       paneContent.includes("50%") && paneContent.includes("100%") && paneContent.includes("200%"),
-      "AnsatzVisualizerPane zoom preset dropdown must include 50%, 100%, and 200% presets",
+      "EditorVisualizerPane zoom preset dropdown must include 50%, 100%, and 200% presets",
     );
     assert.ok(
       paneContent.includes("import DiagramEditor, {") && paneContent.includes('from "../Diagram"'),
-      "AnsatzVisualizerPane must import DiagramEditor directly so React ref forwarding is preserved",
+      "EditorVisualizerPane must import DiagramEditor directly so React ref forwarding is preserved",
     );
     assert.ok(
       paneContent.includes("effectiveDiagramRef?.current?.zoomTo") &&
         paneContent.includes("effectiveDiagramRef?.current?.zoomIn") &&
         paneContent.includes("effectiveDiagramRef?.current?.zoomOut") &&
         paneContent.includes("effectiveDiagramRef?.current?.zoomToFit"),
-      "AnsatzVisualizerPane zoom buttons and dropdown presets must invoke effectiveDiagramRef zoom methods",
+      "EditorVisualizerPane zoom buttons and dropdown presets must invoke effectiveDiagramRef zoom methods",
     );
     assert.ok(
-      paneContent.includes("ansatz-menu-item") &&
-        paneContent.includes("ansatz-toolbar-btn") &&
+      paneContent.includes("modelscript-menu-item") &&
+        paneContent.includes("modelscript-toolbar-btn") &&
         paneContent.includes("rgba(255, 255, 255, 0.08)") &&
         paneContent.includes("rgba(0, 0, 0, 0.06)"),
-      "AnsatzVisualizerPane zoom controls and dropdown menu must include hover background styling",
+      "EditorVisualizerPane zoom controls and dropdown menu must include hover background styling",
     );
     const cssPath = path.resolve(import.meta.dirname, "../../../packages/editor/src/workbench/modelscript-editor.css");
     const cssContent = fs.readFileSync(cssPath, "utf-8");
     assert.ok(
-      cssContent.includes(".ansatz-menu-item:hover") && cssContent.includes(".ansatz-toolbar-btn:hover"),
+      cssContent.includes(".modelscript-menu-item:hover") && cssContent.includes(".modelscript-toolbar-btn:hover"),
       "modelscript-editor.css must include hover background styles for menu items and toolbar buttons",
     );
   });
@@ -399,18 +399,18 @@ describe("Sketch UI/UX Polish, Design Tokens & High-Precision Properties Inspect
   it("verifies Undo / Redo visual history buttons and canvas keyboard shortcut wiring", () => {
     const panePath = path.resolve(
       import.meta.dirname,
-      "../../../packages/editor/src/workbench/panels/AnsatzVisualizerPane.tsx",
+      "../../../packages/editor/src/workbench/panels/EditorVisualizerPane.tsx",
     );
     const paneContent = fs.readFileSync(panePath, "utf-8");
     const indexContent = readDiagramBundle();
 
     assert.ok(
       paneContent.includes('title="Undo (Ctrl+Z)"') && paneContent.includes('title="Redo (Ctrl+Y / Cmd+Shift+Z)"'),
-      "AnsatzVisualizerPane must render dedicated Undo and Redo buttons with shortcut tooltips",
+      "EditorVisualizerPane must render dedicated Undo and Redo buttons with shortcut tooltips",
     );
     assert.ok(
       paneContent.includes("handleUndo") && paneContent.includes("handleRedo"),
-      "AnsatzVisualizerPane must define handleUndo and handleRedo triggering Monaco and visualizer reload",
+      "EditorVisualizerPane must define handleUndo and handleRedo triggering Monaco and visualizer reload",
     );
     assert.ok(
       indexContent.includes('e.key.toLowerCase() === "z"') &&
@@ -436,7 +436,7 @@ describe("Sketch UI/UX Polish, Design Tokens & High-Precision Properties Inspect
     const diagramPath = path.resolve(import.meta.dirname, "../../../packages/editor/src/workbench/Diagram.tsx");
     const panePath = path.resolve(
       import.meta.dirname,
-      "../../../packages/editor/src/workbench/panels/AnsatzVisualizerPane.tsx",
+      "../../../packages/editor/src/workbench/panels/EditorVisualizerPane.tsx",
     );
 
     const alignContent = fs.readFileSync(alignPath, "utf-8");
@@ -455,7 +455,7 @@ describe("Sketch UI/UX Polish, Design Tokens & High-Precision Properties Inspect
     assert.ok(diagramContent.includes("rotateSelected:"), "DiagramEditorHandle must expose rotateSelected method");
     assert.ok(
       paneContent.includes("rotateSelected(90)") && paneContent.includes('title="Rotate 90° Clockwise (R / Shift+R)"'),
-      "AnsatzVisualizerPane must provide rotate 90° button in subheader",
+      "EditorVisualizerPane must provide rotate 90° button in subheader",
     );
   });
 
@@ -463,7 +463,7 @@ describe("Sketch UI/UX Polish, Design Tokens & High-Precision Properties Inspect
     const minimapPath = path.resolve(import.meta.dirname, "../../../packages/diagram/src/minimap.ts");
     const panePath = path.resolve(
       import.meta.dirname,
-      "../../../packages/editor/src/workbench/panels/AnsatzVisualizerPane.tsx",
+      "../../../packages/editor/src/workbench/panels/EditorVisualizerPane.tsx",
     );
 
     const minimapContent = fs.readFileSync(minimapPath, "utf-8");
@@ -485,7 +485,7 @@ describe("Sketch UI/UX Polish, Design Tokens & High-Precision Properties Inspect
     );
     assert.ok(
       paneContent.includes("toggleMinimapView") && paneContent.includes('title="Toggle Minimap (M)"'),
-      "AnsatzVisualizerPane must provide Minimap button in subheader",
+      "EditorVisualizerPane must provide Minimap button in subheader",
     );
   });
 
@@ -533,7 +533,7 @@ describe("Sketch UI/UX Polish, Design Tokens & High-Precision Properties Inspect
     const diagramPath = path.resolve(import.meta.dirname, "../../../packages/editor/src/workbench/Diagram.tsx");
     const panePath = path.resolve(
       import.meta.dirname,
-      "../../../packages/editor/src/workbench/panels/AnsatzVisualizerPane.tsx",
+      "../../../packages/editor/src/workbench/panels/EditorVisualizerPane.tsx",
     );
 
     const indexContent = readDiagramBundle();
@@ -557,11 +557,11 @@ describe("Sketch UI/UX Polish, Design Tokens & High-Precision Properties Inspect
         paneContent.includes("handleSnapToggle") &&
         paneContent.includes("Canvas Grid Style") &&
         paneContent.includes("Snap to Grid"),
-      "AnsatzVisualizerPane must provide canvas grid and snapping popover controls",
+      "EditorVisualizerPane must provide canvas grid and snapping popover controls",
     );
     assert.ok(
       paneContent.includes('return "doubleMesh";'),
-      "AnsatzVisualizerPane must default to doubleMesh (graph paper lines) on initial load",
+      "EditorVisualizerPane must default to doubleMesh (graph paper lines) on initial load",
     );
   });
 });

@@ -588,7 +588,7 @@ export async function seedMlArenaDemoData(
       extraProvenance?: Record<string, unknown>;
     }> = [
       {
-        recipeName: "@ansatz/modelica-thermal-pretrain",
+        recipeName: "@modelscript/modelica-thermal-pretrain",
         recipeVersion: "1.2.0",
         datasetKind: "dataset-pretrain",
         files: [
@@ -599,7 +599,7 @@ export async function seedMlArenaDemoData(
         ],
       },
       {
-        recipeName: "@ansatz/cad-gdt-parametric-pretrain",
+        recipeName: "@modelscript/cad-gdt-parametric-pretrain",
         recipeVersion: "1.0.0",
         datasetKind: "dataset-pretrain",
         files: [
@@ -609,7 +609,7 @@ export async function seedMlArenaDemoData(
         ],
       },
       {
-        recipeName: "@ansatz/rlhf-verified-posttrain",
+        recipeName: "@modelscript/rlhf-verified-posttrain",
         recipeVersion: "0.9.0",
         datasetKind: "dataset-posttrain",
         files: [
@@ -619,7 +619,7 @@ export async function seedMlArenaDemoData(
         ],
       },
       {
-        recipeName: "@ansatz/thermal-dae-dynamic-m-recipe",
+        recipeName: "@modelscript/thermal-dae-dynamic-m-recipe",
         recipeVersion: "1.2.0",
         datasetKind: "training-recipe",
         files: [
@@ -635,7 +635,7 @@ export async function seedMlArenaDemoData(
         },
       },
       {
-        recipeName: "@ansatz/cad-gdt-zonotope-recipe",
+        recipeName: "@modelscript/cad-gdt-zonotope-recipe",
         recipeVersion: "0.8.0",
         datasetKind: "training-recipe",
         files: [
@@ -651,7 +651,7 @@ export async function seedMlArenaDemoData(
         },
       },
       {
-        recipeName: "@ansatz/power-converter-rlvr-recipe",
+        recipeName: "@modelscript/power-converter-rlvr-recipe",
         recipeVersion: "0.6.0",
         datasetKind: "training-recipe",
         files: [{ uri: "recipe/synchronous_buck.cir", dialect: "spice", source: SPICE_BUCK_A }],
@@ -706,11 +706,11 @@ export async function seedMlArenaDemoData(
 
   const modelDefs = [
     {
-      name: "@ansatz/qwen3-1.5b-modelica-core",
+      name: "@modelscript/qwen3-1.5b-modelica-core",
       version: "1.2.0",
       kind: "model-core",
       baseModelRef: "Qwen/Qwen3-1.5B",
-      recipeName: "@ansatz/thermal-dae-dynamic-m-recipe",
+      recipeName: "@modelscript/thermal-dae-dynamic-m-recipe",
       recipeVersion: "1.2.0",
       stage: "production",
       scale: "1.5B",
@@ -738,11 +738,11 @@ export async function seedMlArenaDemoData(
       shadowPct: 0,
     },
     {
-      name: "@ansatz/thermal-dae-dynamic-m-lora",
+      name: "@modelscript/thermal-dae-dynamic-m-lora",
       version: "0.8.0",
       kind: "lora-adapter",
-      baseModelRef: "@ansatz/qwen3-1.5b-modelica-core@1.2.0",
-      recipeName: "@ansatz/thermal-dae-dynamic-m-recipe",
+      baseModelRef: "@modelscript/qwen3-1.5b-modelica-core@1.2.0",
+      recipeName: "@modelscript/thermal-dae-dynamic-m-recipe",
       recipeVersion: "1.2.0",
       stage: "production",
       scale: "1.5B",
@@ -770,11 +770,11 @@ export async function seedMlArenaDemoData(
       shadowPct: 0,
     },
     {
-      name: "@ansatz/cad-gdt-zonotope-lora",
+      name: "@modelscript/cad-gdt-zonotope-lora",
       version: "0.4.0",
       kind: "lora-adapter",
       baseModelRef: "Qwen/Qwen3-0.6B",
-      recipeName: "@ansatz/cad-gdt-zonotope-recipe",
+      recipeName: "@modelscript/cad-gdt-zonotope-recipe",
       recipeVersion: "0.8.0",
       stage: "staging",
       scale: "0.6B",
@@ -802,11 +802,11 @@ export async function seedMlArenaDemoData(
       shadowPct: 15,
     },
     {
-      name: "@ansatz/diskann-latent-proj-v2",
+      name: "@modelscript/diskann-latent-proj-v2",
       version: "2.0.0",
       kind: "projection-head",
-      baseModelRef: "@ansatz/qwen3-1.5b-modelica-core@1.2.0",
-      recipeName: "@ansatz/power-converter-rlvr-recipe",
+      baseModelRef: "@modelscript/qwen3-1.5b-modelica-core@1.2.0",
+      recipeName: "@modelscript/power-converter-rlvr-recipe",
       recipeVersion: "0.6.0",
       stage: "production",
       scale: "1.5B",
@@ -903,9 +903,9 @@ export async function seedMlArenaDemoData(
   const runDefs = [
     {
       runUid: "run-demo-thermal-slurm-01",
-      recipeName: "@ansatz/thermal-dae-dynamic-m-recipe",
+      recipeName: "@modelscript/thermal-dae-dynamic-m-recipe",
       recipeVersion: "1.2.0",
-      modelName: "@ansatz/thermal-dae-dynamic-m-lora",
+      modelName: "@modelscript/thermal-dae-dynamic-m-lora",
       backend: "slurm",
       status: "completed",
       slurmJobId: "slurm-482910",
@@ -915,9 +915,9 @@ export async function seedMlArenaDemoData(
     },
     {
       runUid: "run-demo-cad-pytorch-02",
-      recipeName: "@ansatz/cad-gdt-zonotope-recipe",
+      recipeName: "@modelscript/cad-gdt-zonotope-recipe",
       recipeVersion: "0.8.0",
-      modelName: "@ansatz/cad-gdt-zonotope-lora",
+      modelName: "@modelscript/cad-gdt-zonotope-lora",
       backend: "pytorch",
       status: "running",
       slurmJobId: null,
@@ -927,9 +927,9 @@ export async function seedMlArenaDemoData(
     },
     {
       runUid: "run-demo-edge-webgpu-03",
-      recipeName: "@ansatz/power-converter-rlvr-recipe",
+      recipeName: "@modelscript/power-converter-rlvr-recipe",
       recipeVersion: "0.6.0",
-      modelName: "@ansatz/diskann-latent-proj-v2",
+      modelName: "@modelscript/diskann-latent-proj-v2",
       backend: "webgpu",
       status: "completed",
       slurmJobId: null,
@@ -999,9 +999,16 @@ export async function seedMlArenaDemoData(
     VALUES (?, ?, ?, ?, ?, ?, 1, 1, ?)
   `);
   const triggerDefs = [
-    ["@ansatz/thermal-dae-dynamic-m-recipe", "modelica", "verified_pair_threshold", 15, "Qwen/Qwen3-1.5B", "slurm"],
-    ["@ansatz/cad-gdt-zonotope-recipe", "scad", "campaign_complete", 1, "Qwen/Qwen3-0.6B", "pytorch"],
-    ["@ansatz/power-converter-rlvr-recipe", "spice", "verified_pair_threshold", 10, "Qwen/Qwen3-1.5B", "webgpu"],
+    [
+      "@modelscript/thermal-dae-dynamic-m-recipe",
+      "modelica",
+      "verified_pair_threshold",
+      15,
+      "Qwen/Qwen3-1.5B",
+      "slurm",
+    ],
+    ["@modelscript/cad-gdt-zonotope-recipe", "scad", "campaign_complete", 1, "Qwen/Qwen3-0.6B", "pytorch"],
+    ["@modelscript/power-converter-rlvr-recipe", "spice", "verified_pair_threshold", 10, "Qwen/Qwen3-1.5B", "webgpu"],
   ] as const;
   for (const t of triggerDefs) {
     const info = insertTrigger.run(t[0], t[1], t[2], t[3], t[4], t[5], primaryUserId);
@@ -1017,7 +1024,7 @@ export async function seedMlArenaDemoData(
   const hasDemoChunk = Boolean(
     database.db
       .prepare("SELECT 1 FROM memory_chunks WHERE source_uri = ? LIMIT 1")
-      .get("ansatz://verified/ThermalRCNetwork.mo"),
+      .get("msnet://verified/ThermalRCNetwork.mo"),
   );
 
   if (!hasDemoChunk) {
@@ -1038,8 +1045,8 @@ export async function seedMlArenaDemoData(
       {
         chunkId: "demo-chunk-thermal-rc",
         sourceKind: "rlhf-verified-fix",
-        sourceUri: "ansatz://verified/ThermalRCNetwork.mo",
-        packageName: "@ansatz/thermal-pack",
+        sourceUri: "msnet://verified/ThermalRCNetwork.mo",
+        packageName: "@modelscript/thermal-pack",
         packageVersion: "1.2.0",
         dialect: "modelica",
         formalVerified: true,
@@ -1050,8 +1057,8 @@ export async function seedMlArenaDemoData(
       {
         chunkId: "demo-chunk-pid-loop",
         sourceKind: "package-symbol",
-        sourceUri: "pkg://@ansatz/control-lib@1.0.0/ThermalPidLoop.mo",
-        packageName: "@ansatz/control-lib",
+        sourceUri: "pkg://@modelscript/control-lib@1.0.0/ThermalPidLoop.mo",
+        packageName: "@modelscript/control-lib",
         packageVersion: "1.0.0",
         dialect: "modelica",
         formalVerified: true,
@@ -1062,7 +1069,7 @@ export async function seedMlArenaDemoData(
       {
         chunkId: "demo-chunk-battery-cooling",
         sourceKind: "rlhf-verified-fix",
-        sourceUri: "ansatz://verified/BatteryCoolingPlate.mo",
+        sourceUri: "msnet://verified/BatteryCoolingPlate.mo",
         dialect: "modelica",
         formalVerified: true,
         symbolTags: ["BatteryCoolingPlate", "T_max", "R_th", "C_cell", "thermal"],
@@ -1072,8 +1079,8 @@ export async function seedMlArenaDemoData(
       {
         chunkId: "demo-chunk-motor-mount-scad",
         sourceKind: "package-symbol",
-        sourceUri: "pkg://@ansatz/cad-gdt@1.0.0/motor_mount.scad",
-        packageName: "@ansatz/cad-gdt",
+        sourceUri: "pkg://@modelscript/cad-gdt@1.0.0/motor_mount.scad",
+        packageName: "@modelscript/cad-gdt",
         packageVersion: "1.0.0",
         dialect: "scad",
         formalVerified: true,
@@ -1084,7 +1091,7 @@ export async function seedMlArenaDemoData(
       {
         chunkId: "demo-chunk-actuator-arm-scad",
         sourceKind: "social-post",
-        sourceUri: "ansatz://posts/actuator-arm-linkage.scad",
+        sourceUri: "msnet://posts/actuator-arm-linkage.scad",
         dialect: "scad",
         formalVerified: true,
         symbolTags: ["actuator_arm", "hull", "pivot_radius", "clearance"],
@@ -1094,7 +1101,7 @@ export async function seedMlArenaDemoData(
       {
         chunkId: "demo-chunk-buck-snubber",
         sourceKind: "rlhf-verified-fix",
-        sourceUri: "ansatz://verified/synchronous_buck.cir",
+        sourceUri: "msnet://verified/synchronous_buck.cir",
         dialect: "spice",
         formalVerified: true,
         symbolTags: ["BuckConverter", "Rsnub", "Csnub", "SPICE", "transient"],
@@ -1104,7 +1111,7 @@ export async function seedMlArenaDemoData(
       {
         chunkId: "demo-chunk-sysml-bms",
         sourceKind: "owl2-axiom",
-        sourceUri: "ansatz://specs/BatterySafetySystem.sysml",
+        sourceUri: "msnet://specs/BatterySafetySystem.sysml",
         dialect: "sysml2",
         formalVerified: true,
         symbolTags: ["ThermalEnvelope", "ThermalController", "SysML2", "safety"],
@@ -1114,7 +1121,7 @@ export async function seedMlArenaDemoData(
       {
         chunkId: "demo-chunk-faulty-bracket",
         sourceKind: "social-post",
-        sourceUri: "ansatz://posts/quarantined-negative-wall.scad",
+        sourceUri: "msnet://posts/quarantined-negative-wall.scad",
         dialect: "scad",
         formalVerified: false,
         symbolTags: ["faulty_mount", "negative-wall", "quarantined"],
@@ -1149,7 +1156,7 @@ export async function seedMlArenaDemoData(
     INSERT OR IGNORE INTO federated_memory_peers (peer_url, label, enabled, last_seen_at, last_latency_ms)
     VALUES (?, ?, 1, datetime('now'), ?)
   `);
-  const p1 = insertPeer.run("https://federation.ansatz.social", "Ansatz Flagship Federation Node", 24.5);
+  const p1 = insertPeer.run("https://federation.modelscript.net", "ModelScript Flagship Federation Node", 24.5);
   const p2 = insertPeer.run("https://msl-mirror.modelscript.org", "Modelica Standard Library Mirror", 41.2);
   if (p1.changes > 0) seededPeers++;
   if (p2.changes > 0) seededPeers++;
@@ -1175,7 +1182,7 @@ export async function seedMlArenaDemoData(
       });
       const modelNode = recordProvenanceNode(database, {
         nodeKind: "model-weights",
-        refId: "@ansatz/thermal-dae-dynamic-m-lora@0.8.0",
+        refId: "@modelscript/thermal-dae-dynamic-m-lora@0.8.0",
         parentCids: [shardNode.cid],
         authorUserId: primaryUserId,
       });
@@ -1202,14 +1209,14 @@ export async function seedMlArenaDemoData(
         fixNode.cid,
         "retrieval_receipt",
         1.45,
-        JSON.stringify({ sourceUri: "ansatz://verified/ThermalRCNetwork.mo", receipts: 29 }),
+        JSON.stringify({ sourceUri: "msnet://verified/ThermalRCNetwork.mo", receipts: 29 }),
       );
       insertRoyalty.run(
         primaryUserId,
         modelNode.cid,
         "model_royalty",
         4.8,
-        JSON.stringify({ model: "@ansatz/thermal-dae-dynamic-m-lora@0.8.0" }),
+        JSON.stringify({ model: "@modelscript/thermal-dae-dynamic-m-lora@0.8.0" }),
       );
       insertRoyalty.run(
         primaryUserId,

@@ -92,7 +92,7 @@ export const SPACE_DOMAIN_PRESETS: Record<SpaceDomainPresetId, SpaceDomainPreset
         pathInGit: "docs/overview.md",
         contentMarkdown: `# System Architecture & Living Specification
 
-Welcome to this **Ansatz Engineering Space**. Unlike static wikis (SharePoint/Confluence), this document is backed directly by the Space's Git Vault and executes live multiphysics models in WebAssembly linear memory.
+Welcome to this **ModelScript Engineering Space**. Unlike static wikis (SharePoint/Confluence), this document is backed directly by the Space's Git Vault and executes live multiphysics models in WebAssembly linear memory.
 
 ## 1. Governing Dynamics
 Below is the baseline harmonic oscillator / thermal-electrical state model verified on every commit:

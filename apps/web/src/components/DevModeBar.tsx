@@ -719,7 +719,7 @@ export const DevModeBar: React.FC<DevModeBarProps> = ({
       <TopBarInner>
         {/* Left: Dev Brand + Live Cluster/API Health + DB Reload + Flags + Credits */}
         <LeftScrollSection>
-          <BrandBadge title="Ansatz Development Mode">
+          <BrandBadge title="ModelScript Development Mode">
             <StatusDot $color="#c084fc" $pulse />
             <span>DEV MODE</span>
           </BrandBadge>

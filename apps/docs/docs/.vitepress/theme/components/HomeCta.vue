@@ -2,7 +2,7 @@
 <script setup lang="ts">
 import { isPricingEnabled } from "../data/feature-flags";
 import type { IconName } from "../data/icons";
-import { useWorkbenchUrls } from "../util/ansatz";
+import { useWorkbenchUrls } from "../util/network";
 import MsIcon from "./MsIcon.vue";
 
 const { editorUrl, studioUrl } = useWorkbenchUrls();

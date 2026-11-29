@@ -132,7 +132,7 @@ const LOCAL_DOMAIN_MAP: Record<string, { domain: string; hashtags: string[] }> =
   modelica: { domain: "Modelica & Physical Modeling", hashtags: ["#Modelica", "#DAE", "#Simulation"] },
   "modelica-diagram": { domain: "Modelica & Physical Modeling", hashtags: ["#Modelica", "#DAE", "#Simulation"] },
   "modelica-code": { domain: "Modelica & Physical Modeling", hashtags: ["#Modelica", "#DAE", "#PhysicalModeling"] },
-  ansatz: { domain: "Multi-Domain Simulation", hashtags: ["#ModelScript", "#Simulation", "#DAE"] },
+  msnet: { domain: "Multi-Domain Simulation", hashtags: ["#ModelScript", "#Simulation", "#DAE"] },
   modelscript: {
     domain: "ModelScript Native Modeling",
     hashtags: ["#ModelScript", "#Simulation", "#SystemsEngineering"],
@@ -409,7 +409,7 @@ export function draftLocallyFromSummary(
     const draft = [
       `Sharing **${summary.title}** for ${summary.domain.toLowerCase()} verification and analysis.`,
       `### Key Highlights\n${bullets}`,
-      `Open the attached model in Ansatz to inspect parameters and simulation trajectories.\n\n${tags}`,
+      `Open the attached model in ModelScript to inspect parameters and simulation trajectories.\n\n${tags}`,
     ].join("\n\n");
     return {
       draft,
@@ -541,7 +541,7 @@ export async function runComposerAiDraft(options: {
     const localSummary = classifyArtifactLocally(rawView);
 
     const systemPrompt =
-      "You are Ansatz AI Composer Assistant (powered by ModelScript). Draft a concise, engaging technical engineering post introducing the attached model with 2-3 relevant hashtags. Output ONLY the post text.";
+      "You are ModelScript AI Composer Assistant (powered by ModelScript). Draft a concise, engaging technical engineering post introducing the attached model with 2-3 relevant hashtags. Output ONLY the post text.";
     const userPrompt = `Draft a ${tone} post for model "${localSummary.title}" (${localSummary.domain}). Highlights: ${
       localSummary.highlights.join("; ") || "Interactive model"
     }. Suggested hashtags: ${localSummary.suggestedHashtags.join(" ")}`;
@@ -631,7 +631,7 @@ export async function runComposerAiPolish(options: {
     };
 
     const systemPrompt = [
-      "You are an AI writing assistant integrated into the Ansatz social composer (powered by ModelScript).",
+      "You are an AI writing assistant integrated into the ModelScript social composer (powered by ModelScript).",
       `Instruction: ${modeInstructions[mode]}`,
       "Preserve @mentions, #hashtags, LaTeX math ($...$), code blocks, and ::artifact directives verbatim.",
       "Output ONLY the revised text without quotes or explanation.",

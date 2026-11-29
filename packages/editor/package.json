@@ -4,7 +4,6 @@
   "description": "Host-agnostic ModelScript Editor core, LSP transport abstraction, and host context adapter for ModelScript web, embed, and single-language environments",
   "keywords": [
     "modelscript",
-    "ansatz",
     "editor",
     "lsp",
     "workbench",

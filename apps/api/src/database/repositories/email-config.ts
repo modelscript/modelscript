@@ -105,7 +105,7 @@ export class EmailConfigRepository extends BaseRepository {
       defaultMailer.configure({
         driver,
         fromName: map.get("emailFromName") || `${instanceSettings.instanceName} Security`,
-        fromEmail: map.get("emailFromEmail") || "noreply@ansatz.social",
+        fromEmail: map.get("emailFromEmail") || "noreply@modelscript.net",
         replyTo: map.get("emailReplyTo") || instanceSettings.contactEmail || undefined,
         smtpHost: map.get("smtpHost") || undefined,
         smtpPort: map.get("smtpPort") ? Number.parseInt(map.get("smtpPort")!, 10) || 587 : 587,
@@ -193,7 +193,7 @@ export class EmailConfigRepository extends BaseRepository {
       configuredForLiveDelivery: defaultMailer.isConfiguredForLiveDelivery(),
       airgapEnforced: process.env["AIRGAP_ENFORCED"] === "true",
       fromName: map.get("emailFromName") || `${instanceSettings.instanceName} Security`,
-      fromEmail: process.env["EMAIL_FROM"] || map.get("emailFromEmail") || "noreply@ansatz.social",
+      fromEmail: process.env["EMAIL_FROM"] || map.get("emailFromEmail") || "noreply@modelscript.net",
       replyTo: process.env["EMAIL_REPLY_TO"] || map.get("emailReplyTo") || instanceSettings.contactEmail || "",
       smtpHost: process.env["SMTP_HOST"] || map.get("smtpHost") || "",
       smtpPort,

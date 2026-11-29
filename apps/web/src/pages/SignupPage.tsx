@@ -6,8 +6,8 @@ import { Link, useNavigate } from "react-router-dom";
 import styled from "styled-components";
 import api from "../api/client";
 import { useAuth } from "../AuthContext";
-import AnsatzMark from "../components/AnsatzLogo";
 import WaitlistModal from "../components/auth/WaitlistModal";
+import BrandMark from "../components/BrandLogo";
 import { useInstanceBranding } from "../InstanceBrandingContext";
 import { usePageTitle } from "../util/title";
 import { GitLabIcon } from "./login/icons";
@@ -236,7 +236,9 @@ export default function SignupPage() {
 
   const branding = useInstanceBranding();
   const brandName =
-    !branding.instanceName || branding.instanceName === "Ansatz" ? "Ansatz Network" : branding.instanceName;
+    !branding.instanceName || branding.instanceName === "ModelScript" || branding.instanceName === "ModelScript Network"
+      ? "ModelScript Network"
+      : branding.instanceName;
   const [waitlistOpen, setWaitlistOpen] = useState(false);
 
   const emailDomain = email.includes("@") ? email.split("@").pop()!.trim().toLowerCase() : "";
@@ -261,7 +263,7 @@ export default function SignupPage() {
     <PageWrapper>
       <Card>
         <div style={{ marginBottom: "12px" }}>
-          <AnsatzMark
+          <BrandMark
             size={48}
             logoUrl={branding.brandLogoUrl}
             alt={brandName}

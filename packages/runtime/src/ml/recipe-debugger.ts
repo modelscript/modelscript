@@ -4,7 +4,7 @@
  * @modelscript/runtime — Recipe Pre-Flight Analyzer, Semantic Dataset Diff,
  * Train/Eval Decontamination Scanner, Immutable Overlay Patches, and Single-Example X-Ray Debugger.
  *
- * Powers both Ansatz's interactive Dataset Scrubber / X-Ray Debugger and `msx dataset audit|diff`.
+ * Powers both ModelScript's interactive Dataset Scrubber / X-Ray Debugger and `msx dataset audit|diff`.
  */
 
 import {

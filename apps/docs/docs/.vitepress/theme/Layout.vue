@@ -5,7 +5,7 @@ import DefaultTheme from "vitepress/theme";
 import { computed, defineAsyncComponent, nextTick, onMounted, watch } from "vue";
 import DocBreadcrumbs from "./components/DocBreadcrumbs.vue";
 import LanguageHeader from "./components/LanguageHeader.vue";
-import { useBlogOrigin, useWorkbenchUrls } from "./util/ansatz";
+import { useBlogOrigin, useWorkbenchUrls } from "./util/network";
 
 const NotFound = defineAsyncComponent(() => import("./components/NotFound.vue"));
 const LanguageExample = defineAsyncComponent(() => import("./components/LanguageExample.vue"));
@@ -23,7 +23,7 @@ function syncLocalOriginLinks(): void {
   const links = document.querySelectorAll<HTMLAnchorElement>(".VPHero .actions a");
   links.forEach((a) => {
     const href = a.getAttribute("href") || "";
-    if (href.endsWith("/editor") || href.endsWith("/ansatz")) {
+    if (href.endsWith("/editor") || href.endsWith("/modelscript")) {
       a.href = editorUrl.value;
       a.target = "_blank";
       a.rel = "noopener noreferrer";

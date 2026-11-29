@@ -3,10 +3,10 @@
 /**
  * Federated DiskANN Query Coordinator & Ed25519 Signed Dataset Manifest Service.
  *
- * Implements Tier 3 Federation primitives for Ansatz nodes:
+ * Implements Tier 3 Federation primitives for ModelScript nodes:
  *   1. Cryptographic Ed25519 (`eddsa-jcs-2022`) signing & verification for
  *      `dataset-pretrain`, `dataset-posttrain`, and `training-recipe` manifests.
- *   2. Federated DiskANN fan-out retrieval across trusted peer Ansatz instances
+ *   2. Federated DiskANN fan-out retrieval across trusted peer ModelScript instances
  *      with strict `tenantScope: "public"` isolation, `chunkId` deduplication,
  *      `originInstance` attribution, and per-peer latency telemetry.
  */
@@ -632,7 +632,7 @@ export class FederatedDiskAnnCoordinator {
 
   /**
    * Executes a federated DiskANN fan-out query across the local DiskANN index and all
-   * enabled trusted peer Ansatz nodes.
+   * enabled trusted peer ModelScript nodes.
    *
    * SECURITY INVARIANT:
    *   Both local federated retrieval and outbound peer requests strictly enforce
@@ -698,7 +698,7 @@ export class FederatedDiskAnnCoordinator {
             headers: {
               "Content-Type": "application/json",
               Accept: "application/json",
-              "X-Ansatz-Federation": "diskann-public-v1",
+              "X-ModelScript-Federation": "diskann-public-v1",
             },
             body: JSON.stringify(sanitizedPublicQuery),
             signal: AbortSignal.timeout(peerTimeoutMs),

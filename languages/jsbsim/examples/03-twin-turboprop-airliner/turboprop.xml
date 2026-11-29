@@ -1,7 +1,7 @@
 <?xml version="1.0"?>
 <fdm_config name="Regional_TwinTurboprop" version="2.0" release="PRODUCTION">
   <fileheader>
-    <author>Ansatz Aerospace Team</author>
+    <author>Editor Aerospace Team</author>
     <description>19-Passenger Twin-Turboprop Regional Commuter Aircraft FDM</description>
   </fileheader>
   <metrics>

@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <OpenDRIVE>
-  <header revMajor="1" revMinor="6" name="Rural_TwoLane_Highway" version="1.0" date="2026-11-24" north="100.0" south="-100.0" east="500.0" west="0.0" vendor="Ansatz"/>
+  <header revMajor="1" revMinor="6" name="Rural_TwoLane_Highway" version="1.0" date="2026-11-24" north="100.0" south="-100.0" east="500.0" west="0.0" vendor="Editor"/>
   <road name="Route_101" length="400.00000000" id="1" junction="-1">
     <planView>
       <geometry s="0.00000000" x="0.00000000" y="0.00000000" hdg="0.00000000" length="400.00000000">

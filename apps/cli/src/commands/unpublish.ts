@@ -14,7 +14,7 @@ interface UnpublishArgs {
 
 export const Unpublish: CommandModule<{}, UnpublishArgs> = {
   command: "unpublish [path]",
-  describe: "Remove a published library version from the Ansatz Package Registry",
+  describe: "Remove a published library version from the ModelScript Package Registry",
   builder: (yargs) => {
     return yargs
       .version(false)

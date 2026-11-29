@@ -527,7 +527,14 @@ await yargs(rawArgs)
       "Lsp",
     ),
   )
-  .command(lazy("ansatz", "Launch the dual-editor DSL workbench", () => import("./commands/ansatz.js"), "Ansatz"))
+  .command(
+    lazy(
+      "editor [lang]",
+      "Launch the lightweight single-language UI editor (or dual-editor DSL workbench)",
+      () => import("./commands/editor.js"),
+      "Editor",
+    ),
+  )
   .command(
     lazy(
       "sandbox [entries..]",
@@ -546,12 +553,17 @@ await yargs(rawArgs)
     ),
   )
   .command(
-    lazy("login", "Log in to the Ansatz Package Registry & Platform", () => import("./commands/login.js"), "Login"),
+    lazy(
+      "login",
+      "Log in to the ModelScript Package Registry & Platform",
+      () => import("./commands/login.js"),
+      "Login",
+    ),
   )
   .command(
     lazy(
       "logout",
-      "Log out from the Ansatz Package Registry & Platform",
+      "Log out from the ModelScript Package Registry & Platform",
       () => import("./commands/logout.js"),
       "Logout",
     ),
@@ -601,7 +613,7 @@ await yargs(rawArgs)
   .command(
     lazy(
       "search <query>",
-      "Search packages in the Ansatz / ModelScript Package Registry",
+      "Search packages in the ModelScript / ModelScript Package Registry",
       () => import("./commands/search.js"),
       "Search",
     ),
@@ -625,7 +637,7 @@ await yargs(rawArgs)
   .command(
     lazy(
       "publish <path>",
-      "Publish a library directory or single Modelica file to the Ansatz Package Registry",
+      "Publish a library directory or single Modelica file to the ModelScript Package Registry",
       () => import("./commands/publish.js"),
       "Publish",
     ),
@@ -665,7 +677,7 @@ await yargs(rawArgs)
   .command(
     lazy(
       "unpublish [path]",
-      "Remove a published library version from the Ansatz Package Registry",
+      "Remove a published library version from the ModelScript Package Registry",
       () => import("./commands/unpublish.js"),
       "Unpublish",
     ),
@@ -691,10 +703,10 @@ await yargs(rawArgs)
   .command(
     lazy(
       "hub <command>",
-      "Manage, configure, and inspect Ansatz & ModelScript hub nodes",
+      "Manage, configure, and inspect ModelScript & ModelScript hub nodes",
       () => import("./commands/hub.js"),
       "Hub",
-      ["ansatz", "node"],
+      ["modelscript", "node"],
     ),
   )
   .command(

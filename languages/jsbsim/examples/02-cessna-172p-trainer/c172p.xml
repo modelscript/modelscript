@@ -1,7 +1,7 @@
 <?xml version="1.0"?>
 <fdm_config name="c172p" version="2.0" release="PRODUCTION">
   <fileheader>
-    <author>Ansatz Aerospace Team</author>
+    <author>Editor Aerospace Team</author>
     <description>Cessna 172P Skyhawk General Aviation Trainer FDM</description>
   </fileheader>
   <metrics>

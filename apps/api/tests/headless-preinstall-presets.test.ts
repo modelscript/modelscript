@@ -46,14 +46,14 @@ test("Headless Preinstall & Deployment Presets", async (t) => {
       // Perform headless preinstall
       const seedResult = await seedInitialAdmin(db, {
         username: "superadmin",
-        email: "admin@ansatz.social",
+        email: "admin@modelscript.net",
         password: "StrongSecretFlagshipPassword123!",
         preset: "tier3_flagship",
       });
 
       assert.equal(seedResult.created, true);
       assert.equal(seedResult.username, "superadmin");
-      assert.equal(seedResult.email, "admin@ansatz.social");
+      assert.equal(seedResult.email, "admin@modelscript.net");
       assert.equal(seedResult.presetApplied, "tier3_flagship");
 
       // Verify setup status is locked and needsSetup is false
@@ -64,12 +64,12 @@ test("Headless Preinstall & Deployment Presets", async (t) => {
 
       // Verify flagship settings were applied
       const settings = db.getInstanceSettings();
-      assert.equal(settings.instanceName, "Ansatz");
+      assert.equal(settings.instanceName, "ModelScript Network");
       assert.equal(settings.docsBaseUrl, "https://modelscript.org");
       assert.equal(settings.federationMode, "open");
       assert.equal(settings.registrationMode, "open");
       assert.equal(settings.waitlistEnabled, true);
-      assert.equal(settings.contactEmail, "admin@ansatz.social");
+      assert.equal(settings.contactEmail, "admin@modelscript.net");
 
       // Verify setup/complete endpoint rejects subsequent calls with 403 Forbidden
       const storage = new LibraryStorage(path.join(tmpDir, "storage"));
@@ -223,7 +223,7 @@ test("Headless Preinstall & Deployment Presets", async (t) => {
       assert.equal(seedResult.presetApplied, "tier2_corporate");
 
       const settings = db.getInstanceSettings();
-      assert.equal(settings.instanceName, "Ansatz Enterprise");
+      assert.equal(settings.instanceName, "ModelScript Enterprise");
       assert.equal(settings.docsBaseUrl, "/docs");
       assert.equal(settings.federationMode, "disabled");
       assert.equal(settings.registrationMode, "domain_allowlist");

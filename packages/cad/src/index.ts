@@ -80,6 +80,8 @@ export { intersect, subtract, union } from "./booleans.js";
 // 3D BSP CSG Clipping & Mesh Metrics
 export {
   CsgBspNode,
+  computeMeshSurfaceArea,
+  computeMeshVolume,
   computeMeshVolumeAndArea,
   createPolygon,
   csgIntersect,
@@ -147,6 +149,7 @@ export {
   computeAABBDistance,
   computeProjectedFrontalArea,
   computeSolidAABB,
+  evaluateAssemblyClearance,
   resolveClearanceRule,
   transformAABB,
   unionAABB,

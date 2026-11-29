@@ -28,11 +28,11 @@ export interface EmbedOptions {
   theme?: "dark" | "light";
   /** Library dependencies */
   dependencies?: Record<string, string>;
-  /** Whether artifact is multi-file (routes to IDE instead of Ansatz) */
+  /** Whether artifact is multi-file (routes to IDE instead of ModelScript) */
   isMultiFile?: boolean;
   artifactId?: string | number;
-  /** Server-side stored ansatz short ID for large models */
-  ansatzId?: string;
+  /** Server-side stored modelscript short ID for large models */
+  snippetId?: string;
   /** Signed embed token for private intranet artifacts */
   embedToken?: string;
   /** Wheel / scroll zoom interception policy */
@@ -74,7 +74,7 @@ export class ModelScriptEmbed {
       ...(options.dependencies ? { dependencies: options.dependencies } : {}),
       ...(options.isMultiFile !== undefined ? { isMultiFile: options.isMultiFile } : {}),
       ...(options.artifactId ? { artifactId: options.artifactId } : {}),
-      ...(options.ansatzId ? { ansatzId: options.ansatzId } : {}),
+      ...(options.snippetId ? { snippetId: options.snippetId } : {}),
       ...(options.embedToken ? { embedToken: options.embedToken } : {}),
     };
 
@@ -98,13 +98,13 @@ export class ModelScriptEmbed {
     }
 
     const queryParams = new URLSearchParams();
-    if (options.ansatzId) queryParams.set("ansatz", options.ansatzId);
+    if (options.snippetId) queryParams.set("modelscript", options.snippetId);
     if (options.artifactId) queryParams.set("fromArtifact", String(options.artifactId));
     if (options.embedToken) queryParams.set("embed_token", options.embedToken);
     if (options.theme) queryParams.set("theme", options.theme);
     const qs = queryParams.toString();
 
-    const token = options.ansatzId && !options.code ? "" : compressEmbedPayload(payload);
+    const token = options.snippetId && !options.code ? "" : compressEmbedPayload(payload);
     const hashPart = token ? `#m=${token}` : "";
     const iframeSrc = `${origin}/embed/editor${qs ? `?${qs}` : ""}${hashPart}`;
 
@@ -196,7 +196,7 @@ export class ModelScriptEmbed {
     }
   }
 
-  public getLaunchInfo(): { target: "ansatz" | "ide"; url: string } {
+  public getLaunchInfo(): { target: "modelscript" | "ide"; url: string } {
     const payload: UniversalEmbedPayload = {
       v: 1,
       lang: this.options.dialect,

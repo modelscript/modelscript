@@ -5,7 +5,7 @@ import ReactMarkdown from "react-markdown";
 import remarkDirective from "remark-directive";
 import remarkGfm from "remark-gfm";
 import { visit } from "unist-util-visit";
-import type { AnsatzRelationalHypergraphRecord } from "../util/lsp-bridge.js";
+import type { EditorRelationalHypergraphRecord } from "../util/lsp-bridge.js";
 import type { ZonotopePendingOverride, ZonotopeWorkbenchState } from "../util/zonotope-workbench-state.js";
 import { DiagramMacro } from "./macros/DiagramMacro.js";
 import { RequirementsMacro } from "./macros/RequirementsMacro.js";
@@ -50,7 +50,7 @@ export interface MarkdownViewerProps {
   context?: Record<string, unknown> | undefined;
   className?: string | undefined;
   zonotopeWorkbenchState?: ZonotopeWorkbenchState | undefined;
-  hypergraphRecord?: AnsatzRelationalHypergraphRecord | null | undefined;
+  hypergraphRecord?: EditorRelationalHypergraphRecord | null | undefined;
   showZonotopeOverlay?: boolean | undefined;
   colorMode?: "light" | "dark" | undefined;
   onAddZonotopeOverride?: ((override: ZonotopePendingOverride) => void) | undefined;
@@ -110,7 +110,7 @@ export function MarkdownViewer({
           return (
             <span
               {...rest}
-              className="ansatz-var"
+              className="editor-var"
               style={{
                 padding: "2px 4px",
                 borderRadius: 4,
@@ -132,7 +132,7 @@ export function MarkdownViewer({
 
   if (!zonotopeActive || !zonotopeWorkbenchState) {
     return (
-      <div className={`ansatz-markdown-viewer prose dark:prose-invert max-w-none ${className || ""}`}>
+      <div className={`editor-markdown-viewer prose dark:prose-invert max-w-none ${className || ""}`}>
         <ReactMarkdown
           remarkPlugins={[remarkGfm, remarkDirective, remarkInterpolation, remarkDirectiveToHast]}
           components={components}
@@ -146,7 +146,7 @@ export function MarkdownViewer({
   const isDark = colorMode !== "light";
 
   return (
-    <div className={`ansatz-markdown-viewer prose dark:prose-invert max-w-none ${className || ""}`}>
+    <div className={`editor-markdown-viewer prose dark:prose-invert max-w-none ${className || ""}`}>
       <div
         role="region"
         aria-label="Zonotope prose labeling controls"

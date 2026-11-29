@@ -2,7 +2,7 @@
 
 import { getLanguageInfo } from "@modelscript/editor/workbench/constants";
 import ModelScriptEditor from "@modelscript/editor/workbench/ModelScriptEditor";
-import { decompressAnsatzPayload, resolveAnsatzShortlink } from "@modelscript/editor/workbench/util/permalink";
+import { decompressEditorPayload, resolveEditorShortlink } from "@modelscript/editor/workbench/util/permalink";
 import { LinkExternalIcon } from "@primer/octicons-react";
 import React, { useEffect, useRef, useState } from "react";
 import { useLocation } from "react-router-dom";
@@ -110,8 +110,8 @@ export const EmbedModelScriptEditorPage: React.FC = () => {
   const [currentCode, setCurrentCode] = useState<string>(
     initialLangParam ? getLanguageInfo(initialLangParam).defaultCode : "model Example\n\nend Example;",
   );
-  const [targetInfo, setTargetInfo] = useState<{ target: "ansatz" | "ide"; url: string }>({
-    target: "ansatz",
+  const [targetInfo, setTargetInfo] = useState<{ target: "modelscript" | "ide"; url: string }>({
+    target: "modelscript",
     url: `/editor${location.search}${location.hash}`,
   });
 
@@ -347,7 +347,7 @@ export const EmbedModelScriptEditorPage: React.FC = () => {
     const params = new URLSearchParams(location.search);
     let fromArtifact = params.get("fromArtifact");
     const embedToken = params.get("embed_token");
-    const ansatzId = params.get("ansatz");
+    const snippetId = params.get("modelscript");
     const sourceParam = params.get("source");
     const langParam = params.get("lang") || params.get("dialect") || params.get("language");
     const titleParam = params.get("title");
@@ -360,10 +360,10 @@ export const EmbedModelScriptEditorPage: React.FC = () => {
       }
     }
 
-    // 0. Check ?ansatz=<id> server-side short-link snippet storage
-    if (ansatzId) {
+    // 0. Check ?modelscript=<id> server-side short-link snippet storage
+    if (snippetId) {
       (async () => {
-        const resolved = await resolveAnsatzShortlink(ansatzId, {
+        const resolved = await resolveEditorShortlink(snippetId, {
           fallbackDialect: langParam,
           fallbackTitle: titleParam,
           fallbackView: params.get("view"),
@@ -372,8 +372,8 @@ export const EmbedModelScriptEditorPage: React.FC = () => {
         setCurrentCode(resolved.code);
         setPayload(resolved);
         setTargetInfo({
-          target: "ansatz",
-          url: `/editor?ansatz=${encodeURIComponent(ansatzId)}`,
+          target: "modelscript",
+          url: `/editor?modelscript=${encodeURIComponent(snippetId)}`,
         });
       })();
       return () => {
@@ -383,7 +383,7 @@ export const EmbedModelScriptEditorPage: React.FC = () => {
 
     // 1. Check URL hash (#m=...)
     if (location.hash && location.hash.length > 1 && !location.hash.includes("m=artifact-")) {
-      const p = decompressAnsatzPayload(location.hash);
+      const p = decompressEditorPayload(location.hash);
       if (p && p.code) {
         const detectedLang = p.lang || langParam || inferDialectFromFilename(p.title || titleParam) || "modelica";
         const resolvedTitle = p.title || titleParam;
@@ -399,7 +399,7 @@ export const EmbedModelScriptEditorPage: React.FC = () => {
           const ideUrl = `/ide?fromArtifact=${encodeURIComponent(String(artId))}${anchorQuery}#memfs:artifact-${artId}`;
           setTargetInfo({ target: "ide", url: ideUrl });
         } else {
-          setTargetInfo({ target: "ansatz", url: `/editor${location.search}${location.hash}` });
+          setTargetInfo({ target: "modelscript", url: `/editor${location.search}${location.hash}` });
         }
         return;
       }
@@ -423,7 +423,7 @@ export const EmbedModelScriptEditorPage: React.FC = () => {
         dialect: detectedLang,
       });
       setTargetInfo({
-        target: "ansatz",
+        target: "modelscript",
         url: editorUrl,
       });
       return;
@@ -490,7 +490,7 @@ export const EmbedModelScriptEditorPage: React.FC = () => {
             dialect,
           });
           setTargetInfo({
-            target: isMultiFileArtifact(art) ? "ide" : "ansatz",
+            target: isMultiFileArtifact(art) ? "ide" : "modelscript",
             url: editorUrl,
           });
         } catch {
@@ -515,7 +515,7 @@ export const EmbedModelScriptEditorPage: React.FC = () => {
         ...(titleParam ? { title: titleParam } : {}),
       }));
       setTargetInfo({
-        target: "ansatz",
+        target: "modelscript",
         url: `/editor${location.search}${location.hash}`,
       });
     }

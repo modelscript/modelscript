@@ -14,7 +14,7 @@ Whether you are deploying ModelScript in an air-gapped engineering enclave, eval
 For Enterprise Edition (`ee/`) evaluation keys, commercial OEM SDK terms, NERC CIP / FDA 21 CFR Part 11 / ITAR enclave deployments, or dedicated language integrations:
 
 - **Email:** [sales@modelscript.org](mailto:sales@modelscript.org)
-- **Documentation:** [Enterprise Administration Guide](/guide/administration) · [Self-Hosting Guide](/ansatz/self-hosting)
+- **Documentation:** [Enterprise Administration Guide](/guide/administration) · [Self-Hosting Guide](/network/self-hosting)
 
 ---
 

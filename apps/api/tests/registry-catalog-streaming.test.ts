@@ -14,7 +14,7 @@ import { LibraryDatabase } from "../src/database.js";
 import { JobQueue } from "../src/jobs.js";
 import { LibraryStorage } from "../src/storage.js";
 
-test("Ansatz Registry Streaming Catalog: /api/v1/components & /api/v1/models", async (t) => {
+test("ModelScript Package Registry Streaming Catalog: /api/v1/components & /api/v1/models", async (t) => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "msx-registry-stream-test-"));
   const dbDir = path.join(tmpDir, "db");
   const storageDir = path.join(tmpDir, "storage");

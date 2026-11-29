@@ -8,6 +8,7 @@
  * signed tetrahedral volume and surface area computation.
  */
 
+import { getDefaultWasmExports } from "@modelscript/runtime";
 import type { ManifoldSurfaceMesh } from "./manifold-worker.js";
 import type { Vec3 } from "./types.js";
 
@@ -164,7 +165,23 @@ const SPANNING = 3;
 
 interface BspWasmExports {
   memory: { buffer: ArrayBuffer };
-  __new(bytes: number, id: number): number;
+  __new?: (bytes: number, id: number) => number;
+  alloc?: (size: number) => number;
+  free?: (ptr: number) => void;
+  atomicChunkAlloc?: (size: number) => number;
+  atomicChunkFree?: (ptr: number) => void;
+  cad_free_buffer?: (ptr: number) => void;
+  cad_mesh_volume_area?: (vertsPtr: number, idxPtr: number, numTris: number, outPtr: number) => void;
+  cad_csg_boolean?: (
+    op: number,
+    vertsAPtr: number,
+    idxAPtr: number,
+    numTrisA: number,
+    vertsBPtr: number,
+    idxBPtr: number,
+    numTrisB: number,
+    outMetaPtr: number,
+  ) => number;
   cad_bsp_split_polygon?: (
     nVerts: number,
     inVertsPtr: number,
@@ -174,6 +191,34 @@ interface BspWasmExports {
     outBackPtr: number,
     outCountsPtr: number,
   ) => number;
+}
+
+function getBspWasmExports(): BspWasmExports | null {
+  try {
+    return (getDefaultWasmExports() as BspWasmExports | null) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+function getWasmAllocator(
+  wasm: BspWasmExports,
+): { alloc: (bytes: number) => number; free: (ptr: number) => void } | null {
+  if (typeof wasm.alloc === "function" && typeof wasm.free === "function") {
+    return { alloc: wasm.alloc, free: wasm.free };
+  }
+  if (typeof wasm.atomicChunkAlloc === "function") {
+    const freeFn =
+      typeof wasm.atomicChunkFree === "function"
+        ? wasm.atomicChunkFree
+        : typeof wasm.cad_free_buffer === "function"
+          ? wasm.cad_free_buffer
+          : null;
+    if (freeFn) {
+      return { alloc: wasm.atomicChunkAlloc, free: freeFn };
+    }
+  }
+  return null;
 }
 
 /** Cached WebAssembly linear-memory scratch buffers for `cad_bsp_split_polygon`. */
@@ -191,7 +236,13 @@ function ensureBspWasmScratch(wasm: BspWasmExports) {
   if (bspWasmScratch && bspWasmScratch.wasm === wasm) {
     return bspWasmScratch;
   }
-  const alloc = (bytes: number): number => wasm.__new(bytes, 0);
+  const alloc =
+    typeof wasm.alloc === "function"
+      ? wasm.alloc
+      : typeof wasm.__new === "function"
+        ? (bytes: number): number => wasm.__new!(bytes, 0)
+        : null;
+  if (!alloc) return null;
   bspWasmScratch = {
     wasm,
     inVertsPtr: alloc(64 * 3 * 8),
@@ -235,13 +286,10 @@ export function splitPolygon(
   const nVerts = polygon.vertices.length;
 
   // 1. WebAssembly fast-path for convex polygons with up to 32 vertices
-  const wasm =
-    typeof globalThis !== "undefined"
-      ? ((globalThis as { __modelscript_wasm_exports__?: BspWasmExports | undefined }).__modelscript_wasm_exports__ ??
-        null)
-      : null;
-  if (wasm && typeof wasm.cad_bsp_split_polygon === "function" && nVerts <= 32) {
-    const sc = ensureBspWasmScratch(wasm);
+  const wasm = getBspWasmExports();
+  const sc =
+    wasm && typeof wasm.cad_bsp_split_polygon === "function" && nVerts <= 32 ? ensureBspWasmScratch(wasm) : null;
+  if (wasm && typeof wasm.cad_bsp_split_polygon === "function" && sc) {
     const buf = wasm.memory.buffer as ArrayBuffer;
     const inView = new Float64Array(buf, sc.inVertsPtr, nVerts * 3);
     for (let i = 0; i < nVerts; i++) {
@@ -566,6 +614,187 @@ function boundsOverlap(a: PolyBounds, b: PolyBounds): boolean {
   );
 }
 
+/**
+ * Validates and counts packed triangles for a flat-shaded `CsgPolygon[]` mesh with uniform `tagIndex`.
+ * Returns `null` if any polygon is invalid, non-flat-shaded, or has a different `tagIndex`.
+ */
+function countFlatUniformPolygons(
+  polys: CsgPolygon[],
+  expectedTag: number,
+): { numVerts: number; numTris: number } | null {
+  let numVerts = 0;
+  let numTris = 0;
+  for (let i = 0; i < polys.length; i++) {
+    const poly = polys[i]!;
+    if (poly.tagIndex !== expectedTag) return null;
+    const verts = poly.vertices;
+    if (verts.length < 3) return null;
+    const pn = poly.plane.normal;
+    if (
+      !Number.isFinite(pn[0]) ||
+      !Number.isFinite(pn[1]) ||
+      !Number.isFinite(pn[2]) ||
+      !Number.isFinite(poly.plane.w)
+    ) {
+      return null;
+    }
+    for (let j = 0; j < verts.length; j++) {
+      const v = verts[j]!;
+      if (!Number.isFinite(v.pos[0]) || !Number.isFinite(v.pos[1]) || !Number.isFinite(v.pos[2])) {
+        return null;
+      }
+      if (
+        Math.abs(v.normal[0] - pn[0]) > 1e-4 ||
+        Math.abs(v.normal[1] - pn[1]) > 1e-4 ||
+        Math.abs(v.normal[2] - pn[2]) > 1e-4
+      ) {
+        return null;
+      }
+    }
+    numVerts += verts.length;
+    numTris += verts.length - 2;
+  }
+  return { numVerts, numTris };
+}
+
+function packPolygonsIntoWasm(polys: CsgPolygon[], vertsView: Float64Array, idxView: Uint32Array): void {
+  let vCursor = 0;
+  let tCursor = 0;
+  for (let i = 0; i < polys.length; i++) {
+    const verts = polys[i]!.vertices;
+    const baseV = vCursor;
+    for (let j = 0; j < verts.length; j++) {
+      const p = verts[j]!.pos;
+      const vOff = vCursor * 3;
+      vertsView[vOff] = p[0];
+      vertsView[vOff + 1] = p[1];
+      vertsView[vOff + 2] = p[2];
+      vCursor++;
+    }
+    for (let k = 1; k < verts.length - 1; k++) {
+      const tOff = tCursor * 3;
+      idxView[tOff] = baseV;
+      idxView[tOff + 1] = baseV + k;
+      idxView[tOff + 2] = baseV + k + 1;
+      tCursor++;
+    }
+  }
+}
+
+/**
+ * Executes whole-tree CSG boolean (`op`: 0=union, 1=subtract, 2=intersect) in WASM linear memory.
+ * Falls back (`null`) when WASM exports are unavailable, polygons carry mixed per-face tags
+ * (since `cad_csg_boolean` does not carry per-face tag indices), or normals are smooth/non-flat.
+ */
+function tryWasmCsgBoolean(op: 0 | 1 | 2, leftPolys: CsgPolygon[], rightPolys: CsgPolygon[]): CsgPolygon[] | null {
+  const wasm = getBspWasmExports();
+  if (!wasm || typeof wasm.cad_csg_boolean !== "function" || typeof wasm.cad_free_buffer !== "function") {
+    return null;
+  }
+  const allocator = getWasmAllocator(wasm);
+  if (!allocator) return null;
+
+  const uniformTag = leftPolys[0]?.tagIndex ?? rightPolys[0]?.tagIndex ?? 0;
+  const statsA = countFlatUniformPolygons(leftPolys, uniformTag);
+  if (!statsA || statsA.numTris <= 0) return null;
+  const statsB = countFlatUniformPolygons(rightPolys, uniformTag);
+  if (!statsB || statsB.numTris <= 0) return null;
+
+  let vertsAPtr = 0;
+  let idxAPtr = 0;
+  let vertsBPtr = 0;
+  let idxBPtr = 0;
+  let outMetaPtr = 0;
+  let outVertsPtr = 0;
+  let outIdxPtr = 0;
+
+  try {
+    vertsAPtr = allocator.alloc(statsA.numVerts * 24);
+    idxAPtr = allocator.alloc(statsA.numTris * 12);
+    vertsBPtr = allocator.alloc(statsB.numVerts * 24);
+    idxBPtr = allocator.alloc(statsB.numTris * 12);
+    outMetaPtr = allocator.alloc(16);
+    if (!vertsAPtr || !idxAPtr || !vertsBPtr || !idxBPtr || !outMetaPtr) {
+      return null;
+    }
+
+    const buf = wasm.memory.buffer as ArrayBuffer;
+    packPolygonsIntoWasm(
+      leftPolys,
+      new Float64Array(buf, vertsAPtr, statsA.numVerts * 3),
+      new Uint32Array(buf, idxAPtr, statsA.numTris * 3),
+    );
+    packPolygonsIntoWasm(
+      rightPolys,
+      new Float64Array(buf, vertsBPtr, statsB.numVerts * 3),
+      new Uint32Array(buf, idxBPtr, statsB.numTris * 3),
+    );
+
+    const ret = wasm.cad_csg_boolean(
+      op,
+      vertsAPtr,
+      idxAPtr,
+      statsA.numTris,
+      vertsBPtr,
+      idxBPtr,
+      statsB.numTris,
+      outMetaPtr,
+    );
+    if (ret < 0) return null;
+
+    const metaBuf = wasm.memory.buffer as ArrayBuffer;
+    const meta = new Int32Array(metaBuf, outMetaPtr, 4);
+    outVertsPtr = meta[0]! >>> 0;
+    outIdxPtr = meta[1]! >>> 0;
+    const numOutVerts = meta[2]!;
+    const numOutTris = meta[3]!;
+
+    if (ret === 0 || numOutTris <= 0 || outVertsPtr === 0 || outIdxPtr === 0) {
+      return [];
+    }
+
+    const vView = new Float64Array(metaBuf, outVertsPtr, numOutVerts * 3);
+    const iView = new Uint32Array(metaBuf, outIdxPtr, numOutTris * 3);
+    const result: CsgPolygon[] = [];
+
+    for (let t = 0; t < numOutTris; t++) {
+      const tOff = t * 3;
+      const i0 = iView[tOff]! * 3;
+      const i1 = iView[tOff + 1]! * 3;
+      const i2 = iView[tOff + 2]! * 3;
+
+      const p0: [number, number, number] = [vView[i0]!, vView[i0 + 1]!, vView[i0 + 2]!];
+      const p1: [number, number, number] = [vView[i1]!, vView[i1 + 1]!, vView[i1 + 2]!];
+      const p2: [number, number, number] = [vView[i2]!, vView[i2 + 1]!, vView[i2 + 2]!];
+
+      const plane = planeFromPoints(p0, p1, p2);
+      if (!plane) continue;
+      const n = plane.normal;
+      result.push({
+        vertices: [
+          { pos: p0, normal: [n[0], n[1], n[2]] },
+          { pos: p1, normal: [n[0], n[1], n[2]] },
+          { pos: p2, normal: [n[0], n[1], n[2]] },
+        ],
+        plane,
+        tagIndex: uniformTag,
+      });
+    }
+
+    return result;
+  } catch {
+    return null;
+  } finally {
+    if (outVertsPtr) wasm.cad_free_buffer(outVertsPtr);
+    if (outIdxPtr) wasm.cad_free_buffer(outIdxPtr);
+    if (outMetaPtr) allocator.free(outMetaPtr);
+    if (idxBPtr) allocator.free(idxBPtr);
+    if (vertsBPtr) allocator.free(vertsBPtr);
+    if (idxAPtr) allocator.free(idxAPtr);
+    if (vertsAPtr) allocator.free(vertsAPtr);
+  }
+}
+
 /** Computes the boolean CSG union ($A \cup B$) of two closed polygon meshes using 3D BSP clipping. */
 export function csgUnion(leftPolys: CsgPolygon[], rightPolys: CsgPolygon[]): CsgPolygon[] {
   if (leftPolys.length === 0) return rightPolys.map(clonePolygon);
@@ -576,6 +805,9 @@ export function csgUnion(leftPolys: CsgPolygon[], rightPolys: CsgPolygon[]): Csg
   if (!boundsOverlap(boundsA, boundsB)) {
     return [...leftPolys.map(clonePolygon), ...rightPolys.map(clonePolygon)];
   }
+
+  const wasmResult = tryWasmCsgBoolean(0, leftPolys, rightPolys);
+  if (wasmResult !== null) return wasmResult;
 
   const a = new CsgBspNode(leftPolys.map(clonePolygon));
   const b = new CsgBspNode(rightPolys.map(clonePolygon));
@@ -598,6 +830,9 @@ export function csgSubtract(leftPolys: CsgPolygon[], rightPolys: CsgPolygon[]): 
   if (!boundsOverlap(boundsA, boundsB)) {
     return leftPolys.map(clonePolygon);
   }
+
+  const wasmResult = tryWasmCsgBoolean(1, leftPolys, rightPolys);
+  if (wasmResult !== null) return wasmResult;
 
   const a = new CsgBspNode(leftPolys.map(clonePolygon));
   const b = new CsgBspNode(rightPolys.map(clonePolygon));
@@ -622,6 +857,9 @@ export function csgIntersect(leftPolys: CsgPolygon[], rightPolys: CsgPolygon[]):
     return [];
   }
 
+  const wasmResult = tryWasmCsgBoolean(2, leftPolys, rightPolys);
+  if (wasmResult !== null) return wasmResult;
+
   const a = new CsgBspNode(leftPolys.map(clonePolygon));
   const b = new CsgBspNode(rightPolys.map(clonePolygon));
   a.invert();
@@ -643,6 +881,65 @@ export function computeMeshVolumeAndArea(mesh: ManifoldSurfaceMesh): {
   surfaceArea: number;
 } {
   const { vertices, indices } = mesh;
+  if (indices.length === 0 || vertices.length === 0) {
+    return { volume: 0, surfaceArea: 0 };
+  }
+
+  const numVerts = Math.floor(vertices.length / 3);
+  const numTris = Math.floor(indices.length / 3);
+  const wasm = indices.length % 3 === 0 && numTris > 0 && numVerts > 0 ? getBspWasmExports() : null;
+  const allocator = wasm && typeof wasm.cad_mesh_volume_area === "function" ? getWasmAllocator(wasm) : null;
+
+  if (wasm && typeof wasm.cad_mesh_volume_area === "function" && allocator) {
+    let vertsPtr = 0;
+    let idxPtr = 0;
+    let outPtr = 0;
+    try {
+      vertsPtr = allocator.alloc(numVerts * 24);
+      idxPtr = allocator.alloc(numTris * 12);
+      outPtr = allocator.alloc(16);
+      if (vertsPtr && idxPtr && outPtr) {
+        const buf = wasm.memory.buffer as ArrayBuffer;
+        const vertsView = new Float64Array(buf, vertsPtr, numVerts * 3);
+        let valid = true;
+        for (let i = 0; i < numVerts * 3; i++) {
+          const val = vertices[i]!;
+          if (!Number.isFinite(val)) {
+            valid = false;
+            break;
+          }
+          vertsView[i] = val;
+        }
+        if (valid) {
+          const idxView = new Uint32Array(buf, idxPtr, numTris * 3);
+          for (let i = 0; i < numTris * 3; i++) {
+            const idx = indices[i]!;
+            if (idx >= numVerts) {
+              valid = false;
+              break;
+            }
+            idxView[i] = idx;
+          }
+        }
+        if (valid) {
+          wasm.cad_mesh_volume_area(vertsPtr, idxPtr, numTris, outPtr);
+          const outView = new Float64Array(wasm.memory.buffer as ArrayBuffer, outPtr, 2);
+          const volume = outView[0]!;
+          const surfaceArea = outView[1]!;
+          if (Number.isFinite(volume) && Number.isFinite(surfaceArea)) {
+            return { volume, surfaceArea };
+          }
+        }
+      }
+    } catch {
+      // Fallback to TypeScript implementation
+    } finally {
+      if (outPtr) allocator.free(outPtr);
+      if (idxPtr) allocator.free(idxPtr);
+      if (vertsPtr) allocator.free(vertsPtr);
+    }
+  }
+
   let signedVol6 = 0;
   let totalArea = 0;
 
@@ -684,4 +981,14 @@ export function computeMeshVolumeAndArea(mesh: ManifoldSurfaceMesh): {
     volume: Math.abs(signedVol6) / 6.0,
     surfaceArea: totalArea,
   };
+}
+
+/** Computes exact signed volume of a watertight triangle mesh via `computeMeshVolumeAndArea`. */
+export function computeMeshVolume(mesh: ManifoldSurfaceMesh): number {
+  return computeMeshVolumeAndArea(mesh).volume;
+}
+
+/** Computes total surface area of a triangle mesh via `computeMeshVolumeAndArea`. */
+export function computeMeshSurfaceArea(mesh: ManifoldSurfaceMesh): number {
+  return computeMeshVolumeAndArea(mesh).surfaceArea;
 }

@@ -1196,11 +1196,11 @@ Starts the multi-language ModelScript Language Server Protocol (`@modelscript/ls
 
 ---
 
-### `ansatz`
+### `modelscript`
 
-Launches a local interactive web ansatz server for live grammar authoring, GLR parse tree visualization, Salsa query inspection, and DAE simulation.
+Launches a local interactive web modelscript server for live grammar authoring, GLR parse tree visualization, Salsa query inspection, and DAE simulation.
 
-<CliCommand name="ansatz" />
+<CliCommand name="modelscript" />
 
 ---
 
@@ -1224,7 +1224,7 @@ Initializes a new `modelscript.yaml` package manifest in the current directory.
 
 ### `login`, `logout`, `whoami`
 
-Manages authentication sessions against the Ansatz Package Registry or self-hosted Ansatz / ModelScript hub node. Credentials and signing keys are stored in `~/.ansatzrc` (or `~/.modelscriptrc`).
+Manages authentication sessions against the ModelScript Package Registry or self-hosted ModelScript / ModelScript hub node. Credentials and signing keys are stored in `~/.modelscriptrc` (or `~/.modelscriptrc`).
 
 <CliCommand name="login" />
 
@@ -1252,7 +1252,7 @@ Browses, searches, and bootstraps official standard libraries across all {{metri
 
 ### `pack`, `publish`, `unpublish`
 
-Packages, cryptographically signs, and publishes libraries to the Ansatz Package Registry.
+Packages, cryptographically signs, and publishes libraries to the ModelScript Package Registry.
 
 <CliCommand name="pack" />
 
@@ -1278,7 +1278,7 @@ Lifecycle governance and air-gapped supply-chain commands for deprecating or yan
 
 ### `cloud`
 
-Manages remote high-performance computing (HPC) simulation sweeps, Slurm batch jobs, and organization compute credit wallets on Ansatz Cloud HPC.
+Manages remote high-performance computing (HPC) simulation sweeps, Slurm batch jobs, and organization compute credit wallets on ModelScript Cloud HPC.
 
 <CliCommand name="cloud" :show-actions="false" />
 

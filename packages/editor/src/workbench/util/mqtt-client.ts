@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 /**
- * Browser-side MQTT client for Ansatz.
+ * Browser-side MQTT client for Editor.
  *
  * Provides a singleton MQTT client that runs in the browser via WebSocket.
  * Used by the MQTT model tree and real-time simulation integration to
@@ -23,8 +23,8 @@ export type MqttConnectionState = "disconnected" | "connecting" | "connected" | 
 /** Variable update callback. */
 export type VariableUpdateCallback = (participantId: string, variable: string, value: number) => void;
 
-/** Optional configuration for `AnsatzMqttClient`. */
-export interface AnsatzMqttClientOptions {
+/** Optional configuration for `EditorMqttClient`. */
+export interface EditorMqttClientOptions {
   /** Maximum number of entries retained in the variable value cache (default: 1000). */
   maxCacheEntries?: number | undefined;
   /** Custom MQTT connector factory (primarily for testing). */
@@ -50,14 +50,14 @@ export interface MqttParticipantMeta {
 }
 
 /**
- * Singleton MQTT client for the Ansatz browser environment.
+ * Singleton MQTT client for the Editor browser environment.
  *
  * Connects to the MQTT broker via WebSocket (port 9001) and provides:
  * - Live variable value caching
  * - Participant discovery from retained messages
  * - Event-driven variable update callbacks
  */
-export class AnsatzMqttClient {
+export class EditorMqttClient {
   private client: MqttJsClient | null = null;
   private boundHandlers: {
     connect: () => void;
@@ -86,7 +86,7 @@ export class AnsatzMqttClient {
   /** Participant change callbacks. */
   private participantCallbacks: ((id: string, meta: MqttParticipantMeta | null) => void)[] = [];
 
-  constructor(options: AnsatzMqttClientOptions = {}) {
+  constructor(options: EditorMqttClientOptions = {}) {
     const requestedMax = options.maxCacheEntries ?? MAX_VALUE_CACHE_ENTRIES;
     this.maxCacheEntries = Number.isFinite(requestedMax)
       ? Math.max(1, Math.floor(requestedMax))
@@ -110,7 +110,7 @@ export class AnsatzMqttClient {
     this.setState("connecting");
 
     const client = this.connectFn(brokerWsUrl, {
-      clientId: `ansatz-${Math.random().toString(36).slice(2, 8)}`,
+      clientId: `editor-${Math.random().toString(36).slice(2, 8)}`,
       clean: true,
       connectTimeout: 10_000,
       reconnectPeriod: 5_000,
@@ -305,12 +305,12 @@ export class AnsatzMqttClient {
 }
 
 /** Global singleton instance. */
-let instance: AnsatzMqttClient | null = null;
+let instance: EditorMqttClient | null = null;
 
 /** Get or create the global MQTT client instance. */
-export function getAnsatzMqttClient(): AnsatzMqttClient {
+export function getEditorMqttClient(): EditorMqttClient {
   if (!instance) {
-    instance = new AnsatzMqttClient();
+    instance = new EditorMqttClient();
   }
   return instance;
 }

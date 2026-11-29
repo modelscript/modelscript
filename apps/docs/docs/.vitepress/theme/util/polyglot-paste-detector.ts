@@ -6,7 +6,7 @@
  * alongside the stateful ModelScript Editor handoff URL encoder (`#m=<deflated-base64url>`).
  */
 
-import { buildEditorHref } from "./ansatz";
+import { buildEditorHref } from "./modelscript";
 
 export {
   applyStackedFaults,
@@ -31,10 +31,10 @@ function bytesToBase64Url(bytes: Uint8Array): string {
 
 /**
  * Compresses open sandbox tabs into a URL hash compatible with ModelScript Editor's
- * `decompressAnsatzPayload` (`#m=<deflated-base64url>`).
+ * `decompressModelScriptPayload` (`#m=<deflated-base64url>`).
  */
 export async function buildEditorHandoffUrl(
-  ansatzOrigin: string,
+  networkOrigin: string,
   tabs: Array<{ fileName: string; langSlug: string; code: string }>,
   activeIndex: number,
 ): Promise<string> {
@@ -62,12 +62,12 @@ export async function buildEditorHandoffUrl(
       await writer.close();
       const buf = await new Response(cs.readable).arrayBuffer();
       const token = bytesToBase64Url(new Uint8Array(buf));
-      return buildEditorHref(ansatzOrigin, { hash: `m=${token}` });
+      return buildEditorHref(networkOrigin, { hash: `m=${token}` });
     }
   } catch {
     // Fallback to raw dialect hash below
   }
-  return buildEditorHref(ansatzOrigin, {
+  return buildEditorHref(networkOrigin, {
     hash: `${encodeURIComponent(active.langSlug)}=${encodeURIComponent(active.code)}`,
   });
 }

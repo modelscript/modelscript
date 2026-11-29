@@ -1,7 +1,7 @@
 ISO-10303-21;
 HEADER;
 FILE_DESCRIPTION(('Countersunk Structural L-Bracket with R6 Inner Bend Fillet'),'2;1');
-FILE_NAME('l_bracket.step','2026-11-01T11:00:00',('CAD Engineer'),('Ansatz Mechanical'),'ModelScript STEP','Ansatz','Approved');
+FILE_NAME('l_bracket.step','2026-11-01T11:00:00',('CAD Engineer'),('Editor Mechanical'),'ModelScript STEP','Editor','Approved');
 FILE_SCHEMA(('AP242_MANAGED_MODEL_BASED_3D_ENGINEERING_MIM_LF'));
 ENDSEC;
 DATA;

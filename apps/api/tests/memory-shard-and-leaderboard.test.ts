@@ -47,13 +47,13 @@ test("Gap #1 & #4: Memory-Shard Contracts, Federated Attestations, Domain Leader
     "registers memory-shard, signs/verifies manifest, and enforces validateMemoryShardCompatibility",
     async () => {
       const memoryContract = {
-        embedderId: "ansatz-embed-v1",
+        embedderId: "modelscript-embed-v1",
         embedderHash: "sha256:embed-v1-canonical-hash",
         dimension: 256,
         quantization: "int8-diskann" as const,
         sourcePackages: [
           {
-            originNode: "ansatz.social",
+            originNode: "modelscript.net",
             packageName: "@modelica/msl-memory",
             version: "4.0.0",
             signerPubkey: trustedSigner.publicKeyMultibase,
@@ -69,7 +69,7 @@ test("Gap #1 & #4: Memory-Shard Contracts, Federated Attestations, Domain Leader
           recipeName: "@modelica/msl-memory",
           recipeVersion: "4.0.0",
           datasetKind: "memory-shard",
-          originNode: "ansatz.social",
+          originNode: "modelscript.net",
           signerPubkey: trustedSigner.publicKeyMultibase,
           memoryContract,
           aiGovernance: {
@@ -89,7 +89,7 @@ test("Gap #1 & #4: Memory-Shard Contracts, Federated Attestations, Domain Leader
         .expect(201);
 
       assert.equal(regRes.body.datasetKind, "memory-shard");
-      assert.equal(regRes.body.memoryContract.embedderId, "ansatz-embed-v1");
+      assert.equal(regRes.body.memoryContract.embedderId, "modelscript-embed-v1");
       assert.ok(regRes.body.shardId && regRes.body.shardId.length === 64);
       assert.ok(regRes.body.indexedChunks >= 1);
 
@@ -100,7 +100,7 @@ test("Gap #1 & #4: Memory-Shard Contracts, Federated Attestations, Domain Leader
         .expect(200);
       assert.equal(listRes.body.total, 1);
       assert.equal(listRes.body.shards[0].datasetKind, "memory-shard");
-      assert.equal(listRes.body.shards[0].memoryContract.embedderId, "ansatz-embed-v1");
+      assert.equal(listRes.body.shards[0].memoryContract.embedderId, "modelscript-embed-v1");
 
       // 3. Ed25519 sign & verify a memory-shard manifest
       const signRes = await request(app)
@@ -136,11 +136,11 @@ test("Gap #1 & #4: Memory-Shard Contracts, Federated Attestations, Domain Leader
         .send({
           mode: "latent",
           latentVector: latentVec,
-          embedderId: "ansatz-embed-v1",
+          embedderId: "modelscript-embed-v1",
           embedderHash: "sha256:embed-v1-canonical-hash",
           memoryPins: [
             {
-              originNode: "ansatz.social",
+              originNode: "modelscript.net",
               packageName: "@modelica/msl-memory",
               version: "4.0.0",
               signerPubkey: trustedSigner.publicKeyMultibase,
@@ -150,7 +150,7 @@ test("Gap #1 & #4: Memory-Shard Contracts, Federated Attestations, Domain Leader
         })
         .expect(200);
       assert.equal(okQuery.body.backend, "diskann");
-      assert.equal(okQuery.body.embedderId, "ansatz-embed-v1");
+      assert.equal(okQuery.body.embedderId, "modelscript-embed-v1");
       assert.equal(okQuery.body.shardCompatibility.compatibleShards.length, 1);
       assert.equal(okQuery.body.shardCompatibility.incompatibleShards.length, 0);
 
@@ -175,10 +175,10 @@ test("Gap #1 & #4: Memory-Shard Contracts, Federated Attestations, Domain Leader
         .send({
           mode: "latent",
           latentVector: latentVec,
-          embedderId: "ansatz-embed-v1",
+          embedderId: "modelscript-embed-v1",
           memoryPins: [
             {
-              originNode: "ansatz.social",
+              originNode: "modelscript.net",
               packageName: "@modelica/msl-memory",
               version: "4.0.0",
               signerPubkey: untrustedSigner.publicKeyMultibase,
@@ -198,7 +198,7 @@ test("Gap #1 & #4: Memory-Shard Contracts, Federated Attestations, Domain Leader
         .send({
           mode: "latent",
           latentVector: [1, 0, 0, 0],
-          embedderId: "ansatz-embed-v1",
+          embedderId: "modelscript-embed-v1",
           topK: 5,
         })
         .expect(400);
@@ -269,7 +269,7 @@ test("Gap #1 & #4: Memory-Shard Contracts, Federated Attestations, Domain Leader
         .post("/api/v1/memory/federated/attest")
         .set("Authorization", authHeader)
         .send({
-          type: "ansatz:VerificationAttestation",
+          type: "msnet:VerificationAttestation",
           targetReleaseId: "@ms/thermal-1.5b-recipe@2.0.0",
           manifestCid: shardBId,
           verifierNode: "lab-a.edu",
@@ -286,7 +286,7 @@ test("Gap #1 & #4: Memory-Shard Contracts, Federated Attestations, Domain Leader
         .post("/api/v1/memory/federated/attest")
         .set("Authorization", authHeader)
         .send({
-          type: "ansatz:VerificationAttestation",
+          type: "msnet:VerificationAttestation",
           targetReleaseId: "@ms/thermal-1.5b-recipe@2.0.0",
           manifestCid: shardBId,
           verifierNode: "lab-b.org",
@@ -302,7 +302,7 @@ test("Gap #1 & #4: Memory-Shard Contracts, Federated Attestations, Domain Leader
         .post("/api/v1/memory/federated/attest")
         .set("Authorization", authHeader)
         .send({
-          type: "ansatz:VerificationAttestation",
+          type: "msnet:VerificationAttestation",
           targetReleaseId: "@ms/thermal-1.5b-recipe@2.0.0",
           manifestCid: shardBId,
           verifierNode: "lab-b.org",

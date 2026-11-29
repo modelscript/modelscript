@@ -123,8 +123,8 @@ describe("Billing & HPC Web UI — Production Readiness Remediation Suite", () =
 
       const session = await createCheckoutSession(500, 42, {
         idempotencyKey: "checkout-idem-42",
-        successUrl: "https://ansatz.social/settings/billing?checkout=success",
-        cancelUrl: "https://ansatz.social/settings/billing?checkout=cancelled",
+        successUrl: "https://modelscript.net/settings/billing?checkout=success",
+        cancelUrl: "https://modelscript.net/settings/billing?checkout=cancelled",
       });
 
       assert.equal(capturedRequests.length, 1);
@@ -135,8 +135,8 @@ describe("Billing & HPC Web UI — Production Readiness Remediation Suite", () =
       assert.deepEqual(req.data, {
         amount: 500,
         orgId: 42,
-        successUrl: "https://ansatz.social/settings/billing?checkout=success",
-        cancelUrl: "https://ansatz.social/settings/billing?checkout=cancelled",
+        successUrl: "https://modelscript.net/settings/billing?checkout=success",
+        cancelUrl: "https://modelscript.net/settings/billing?checkout=cancelled",
       });
       assert.equal(session.sessionId, "cs_test_987654");
       assert.equal(session.checkoutUrl, "https://checkout.stripe.com/c/pay/cs_test_987654");

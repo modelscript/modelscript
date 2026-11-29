@@ -9,7 +9,7 @@ import { PscadSweepPanel } from "@modelscript/pscad/ui/PscadSweepPanel";
 import { parseUrdf } from "@modelscript/urdf";
 import React, { useEffect, useMemo, useState } from "react";
 import { useEditorHost } from "../../host";
-import { DslLanguagePanelMount, hasAnsatzLanguagePanel, triggerBrowserFileDownload } from "../util/LanguagePanelHost";
+import { DslLanguagePanelMount, hasEditorLanguagePanel, triggerBrowserFileDownload } from "../util/LanguagePanelHost";
 import { BltVisualizer } from "./BltVisualizer.js";
 import { analyzeModelBlt } from "./blt-analysis.js";
 import { InspectorTabs } from "./inspectors/InspectorTabs.js";
@@ -2716,10 +2716,10 @@ export const PolyglotDomainPanel: React.FC<PolyglotDomainPanelProps> = (props) =
     return null;
   }
 
-  if (hasAnsatzLanguagePanel(normalizedDialect)) {
+  if (hasEditorLanguagePanel(normalizedDialect)) {
     return (
       <DslLanguagePanelMount
-        registry="ansatz"
+        registry="editor"
         lookupKey={normalizedDialect}
         code={debouncedCode}
         dialect={normalizedDialect}

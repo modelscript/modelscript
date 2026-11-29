@@ -4,7 +4,7 @@
 [Date] November 24, 2026
 
 [Component] LVCMOS33_BUFFER
-[Manufacturer] Ansatz Semiconductor
+[Manufacturer] Editor Semiconductor
 [Package]
 | variable   typ          min          max
 R_pkg        0.1400       0.0800       0.2200

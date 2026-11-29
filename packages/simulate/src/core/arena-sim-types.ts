@@ -120,6 +120,8 @@ export interface FlatBytecodeCache {
   bytecode: Int32Array;
   litArray: Float64Array;
   hasSystemBlocks: boolean;
+  wasmSystemEligible: boolean;
+  wasmExprEligible: boolean;
   systemBlocks: unknown[];
 }
 
@@ -147,8 +149,17 @@ export interface WasmArenaExports {
   memory?: WebAssembly.Memory;
   atomicChunkAlloc?: (bytes: number) => number;
   atomicChunkFree?: (ptr: number, bytes?: number) => void;
+  __setArgumentsLength?: (len: number) => void;
   sim_evalFlatBytecode?: (...args: number[]) => number;
   sim_runBytecodeSimulationLoop?: (...args: number[]) => number;
+  sim_runBytecodeAndScore?: (...args: number[]) => number;
+  sim_scoreB2BMetrics?: (...args: number[]) => number;
+  sim_scoreStepResponse?: (...args: number[]) => number;
+  sim_scorePassivity?: (...args: number[]) => number;
+  stl_eval_rpn_tree?: (...args: number[]) => number;
+  stl_rpn_compute_max_depth?: (opsPtr: number, opsLen: number) => number;
+  stl_rpn_scratch_bytes?: (numSteps: number, maxStackDepth: number) => number;
+  rlvr_eval_dae_batch?: (...args: number[]) => number;
 }
 
 export type AdaptiveArenaCpuSolver =

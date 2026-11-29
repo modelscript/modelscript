@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <OpenSCENARIO>
-  <FileHeader revMajor="1" revMinor="2" date="2026-11-24T12:00:00" description="Highway 3-Lane Cut-In Maneuver" author="Ansatz"/>
+  <FileHeader revMajor="1" revMinor="2" date="2026-11-24T12:00:00" description="Highway 3-Lane Cut-In Maneuver" author="Editor"/>
   <ParameterDeclarations>
     <ParameterDeclaration name="EgoSpeed" parameterType="double" value="30.0"/>
     <ParameterDeclaration name="ChallengerSpeed" parameterType="double" value="33.5"/>

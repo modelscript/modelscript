@@ -79,7 +79,7 @@ export const EcoRationaleCard: React.FC<EcoRationaleCardProps> = ({ eco }) => (
             <Link
               key={model}
               to={`/editor?code=${encodeURIComponent(`// Modelica model: ${model}\nmodel ImpactedModel\n  // DAE verification gate\nend ImpactedModel;\n`)}`}
-              title={`Simulate ${model} in Ansatz`}
+              title={`Simulate ${model} in ModelScript`}
               style={{
                 display: "inline-flex",
                 alignItems: "center",

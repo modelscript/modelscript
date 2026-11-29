@@ -128,20 +128,20 @@ const SpaceChatPage = lazyWithRetry(() => import("./pages/SpaceChatPage"));
 const SpacePage = lazyWithRetry(() => import("./pages/SpacePage"));
 const SpacesExplorePage = lazyWithRetry(() => import("./pages/SpacesExplorePage"));
 
-function isAnsatzRoute(pathname: string): boolean {
-  return /^\/(?:embed\/)?(?:editor|ansatz|sketch|ansatz)(?:\/|$)/.test(pathname);
+function isModelScriptRoute(pathname: string): boolean {
+  return /^\/(?:embed\/)?(?:editor|modelscript|sketch|modelscript)(?:\/|$)/.test(pathname);
 }
 
 /**
  * Skeleton loading placeholder rendered while lazy-loaded route bundles are fetched.
- * Renders the Ansatz loading screen directly on editor routes so the Ansatz skeleton
+ * Renders the ModelScript loading screen directly on editor routes so the ModelScript skeleton
  * never flashes before the editor mounts.
  */
 function PageLoadingFallback() {
   const location = useLocation();
   const { theme } = useTheme();
 
-  if (isAnsatzRoute(location.pathname)) {
+  if (isModelScriptRoute(location.pathname)) {
     return <ModelScriptEditorLoadingScreen colorMode={theme === "dark" ? "dark" : "light"} />;
   }
 
@@ -482,8 +482,8 @@ export function InstanceAnnouncementBanner({
         <div>
           <strong style={{ marginRight: "8px" }}>[FIRST-BOOT SETUP]</strong>
           <span>
-            Welcome to your new {banner.instanceName || "Ansatz"} instance! No administrator account has been configured
-            yet.
+            Welcome to your new {banner.instanceName || "ModelScript Network"} instance! No administrator account has
+            been configured yet.
           </span>
         </div>
         <Link
@@ -573,7 +573,7 @@ export function InstanceAnnouncementBanner({
 }
 
 /**
- * Core Ansatz React router and layout shell (powered by ModelScript).
+ * Core ModelScript Network React router and layout shell (powered by ModelScript).
  */
 function App() {
   const { theme } = useTheme();
@@ -634,7 +634,6 @@ function App() {
                     <Route path="/reset-password" element={<ResetPasswordPage />} />
                     <Route path="/render-artifact/:id" element={<RenderArtifactPage />} />
                     <Route path="/embed/editor" element={<EmbedModelScriptEditorPage />} />
-                    <Route path="/embed/ansatz" element={<PreserveParamsNavigate to="/embed/editor" />} />
                     <Route
                       path="/annotate/queue"
                       element={hasMlArena ? <RlhfQueuePage /> : <Navigate to="/explore" replace />}
@@ -648,7 +647,6 @@ function App() {
                       element={hasMlArena ? <RlhfAnnotatorPage /> : <Navigate to="/explore" replace />}
                     />
                     <Route path="/editor" element={<ModelScriptEditorPage />} />
-                    <Route path="/ansatz" element={<PreserveParamsNavigate to="/editor" />} />
                     <Route path="/canvas" element={<SpatialCanvasPage />} />
                     <Route path="/canvas/:boardId" element={<SpatialCanvasPage />} />
                     <Route path="/solutions/:username/:slug" element={<SolutionPage />} />

@@ -15,8 +15,8 @@ ModelScript runs from the same WebAssembly compiler core across browsers, deskto
 
 To explore ModelScript without installing anything locally:
 
-- **[Ansatz (`/editor`)](https://ansatz.social/editor)**: Try curated multi-domain examples, inspect live GLR syntax trees, run stiff DAE simulations, and view rendered schematics directly in your browser tab.
-- **[Studio (`/studio`)](https://ansatz.social/studio)**: Multi-file workspace explorer, dockable 2D schematic and 3D OpenCASCADE CAD viewports, requirements traceability matrix, and in-browser WebWorker compilation.
+- **[ModelScript (`/editor`)](https://modelscript.net/editor)**: Try curated multi-domain examples, inspect live GLR syntax trees, run stiff DAE simulations, and view rendered schematics directly in your browser tab.
+- **[Studio (`/studio`)](https://modelscript.net/studio)**: Multi-file workspace explorer, dockable 2D schematic and 3D OpenCASCADE CAD viewports, requirements traceability matrix, and in-browser WebWorker compilation.
 
 ### 2. Command-Line Interface (`msx`)
 
@@ -81,9 +81,9 @@ See the [AI Agents & MCP Workflows Guide](./ai-agents.md) for closed-loop synthe
 
 For air-gapped networks, classified labs, or hardware-in-the-loop (HIL) benches, use the **VS Code Extension** (`.vsix` offline bundle), the **ModelScript Editor PWA** (installable from Chromium/Edge with offline WASM caching), or the **Air-Gapped Intranet Appliance** container below. Standalone native desktop installers (`.AppImage`, `.dmg`, `.msi`) are planned for a future release.
 
-### 6. Containerized Ansatz Network & Simulation Server (Community & Enterprise Editions)
+### 6. Containerized ModelScript Network & Simulation Server (Community & Enterprise Editions)
 
-Deploy a self-hosted federated Ansatz node or an air-gapped Enterprise Appliance via Docker in either **Community Edition** (`api-ce`, pure `AGPL-3.0-or-later` open-core) or **Enterprise Edition** (`api-ee` / `appliance`, with SSO/SAML, RBAC, Slurm HPC, and NERC CIP / FERC CEII compliance):
+Deploy a self-hosted federated ModelScript node or an air-gapped Enterprise Appliance via Docker in either **Community Edition** (`api-ce`, pure `AGPL-3.0-or-later` open-core) or **Enterprise Edition** (`api-ee` / `appliance`, with SSO/SAML, RBAC, Slurm HPC, and NERC CIP / FERC CEII compliance):
 
 ```bash
 # Option A: Self-Hosted Federated Node (Community Edition — recommended)
@@ -97,7 +97,7 @@ export JWT_SECRET=$(openssl rand -hex 32)
 docker compose -f ee/deploy/docker-compose.yml up -d
 ```
 
-See the [Self-Hosting Guide](../ansatz/self-hosting.md) for federated node upgrades and Cloudflare Tunnels, and the [Platform Administration Guide](./administration.md) for Kubernetes manifests (`ee/deploy/kubernetes-appliance.yaml`), offline `MSX_LICENSE_KEY` provisioning, and Slurm HPC worker setup.
+See the [Self-Hosting Guide](../network/self-hosting.md) for federated node upgrades and Cloudflare Tunnels, and the [Platform Administration Guide](./administration.md) for Kubernetes manifests (`ee/deploy/kubernetes-appliance.yaml`), offline `MSX_LICENSE_KEY` provisioning, and Slurm HPC worker setup.
 
 ---
 

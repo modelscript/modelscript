@@ -38,7 +38,7 @@ import {
   updateGitlabMergeRequestState,
 } from "../../../api";
 import Box from "../../../components/Box";
-import { AnsatzSemanticDiffStudio } from "../../../components/diff/ModelScriptSemanticDiffStudio";
+import { ModelScriptSemanticDiffStudio } from "../../../components/diff/ModelScriptSemanticDiffStudio";
 import { useToast } from "../../../components/ToastContext";
 import { reconstructTextsFromUnifiedPatch } from "../../../util/semantic-diff-engine";
 import { CommitRow, MarkdownBody, StyledBox } from "../styles";
@@ -694,7 +694,7 @@ export const PullRequestsTab: React.FC<PullRequestsTabProps> = ({ projectId, pro
                             ? "step"
                             : "modelica";
                     return (
-                      <AnsatzSemanticDiffStudio
+                      <ModelScriptSemanticDiffStudio
                         key={`${file.path}-${fileIdx}`}
                         oldCode={oldCode}
                         newCode={newCode}

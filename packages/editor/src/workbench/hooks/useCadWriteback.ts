@@ -12,7 +12,7 @@ import type { editor } from "monaco-editor";
 import type React from "react";
 import { useCallback } from "react";
 import { useEditorToast as useToast } from "../../host";
-import { applyCadEditInAnsatz } from "../util/lsp-bridge";
+import { applyCadEditInEditor } from "../util/lsp-bridge";
 
 export interface UseCadWritebackOptions {
   editor: editor.ICodeEditor | null;
@@ -77,7 +77,7 @@ export function useCadWriteback({
     ) => {
       const liveSource = editor?.getValue() ?? editorValue;
       try {
-        const res = await applyCadEditInAnsatz({
+        const res = await applyCadEditInEditor({
           uri: documentUri,
           documentText: liveSource,
           languageId: dialect,

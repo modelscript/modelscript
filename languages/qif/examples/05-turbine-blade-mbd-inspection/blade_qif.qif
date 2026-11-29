@@ -2,7 +2,7 @@
 <QIFDocument versionQIF="3.0.0" qpId="50000005-0000-4000-8000-000000000001">
   <Header>
     <Author><Name>Turbomachinery Metrology</Name></Author>
-    <Application><Name>Ansatz QIF MBD Bridge</Name></Application>
+    <Application><Name>Editor QIF MBD Bridge</Name></Application>
     <FileUnits>
       <PrimaryUnits>
         <LinearUnit><UnitName>mm</UnitName></LinearUnit>

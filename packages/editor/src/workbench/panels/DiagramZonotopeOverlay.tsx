@@ -17,7 +17,7 @@
 
 import { useCallback, useMemo, useState, type CSSProperties, type MouseEvent } from "react";
 import type { DiagramDataProp } from "../Diagram";
-import type { AnsatzRelationalHypergraphRecord } from "../util/lsp-bridge";
+import type { EditorRelationalHypergraphRecord } from "../util/lsp-bridge";
 import {
   buildDiagramZonotopeOverlayGeometry,
   type DiagramZonotopeEdgeFlow,
@@ -35,7 +35,7 @@ import {
 
 export interface DiagramZonotopeOverlayProps {
   diagramData: DiagramDataProp;
-  hypergraphRecord?: AnsatzRelationalHypergraphRecord | null | undefined;
+  hypergraphRecord?: EditorRelationalHypergraphRecord | null | undefined;
   workbenchState: ZonotopeWorkbenchState;
   colorMode?: "light" | "dark" | undefined;
   viewportTransform?: { x: number; y: number; scale: number } | undefined;

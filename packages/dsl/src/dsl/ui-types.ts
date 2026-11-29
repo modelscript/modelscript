@@ -10,7 +10,7 @@
  * these entry paths at build time.
  */
 
-export type LanguageUiTarget = "vscode" | "ansatz" | "artifact";
+export type LanguageUiTarget = "vscode" | "editor" | "artifact";
 
 export type LanguagePanelMode = "workbench" | "inspector" | "artifact";
 
@@ -36,7 +36,7 @@ export interface LanguagePanelDeclaration {
   selector?: string[] | undefined;
   /** VS Code custom editor priority (default: "option"). */
   priority?: "default" | "option" | undefined;
-  /** Host surfaces where this panel should be registered (default: ["vscode", "ansatz", "artifact"]). */
+  /** Host surfaces where this panel should be registered (default: ["vscode", "editor", "artifact"]). */
   targets?: LanguageUiTarget[] | undefined;
   /** Default density/interactivity mode (hosts override based on context). */
   defaultMode?: LanguagePanelMode | undefined;
@@ -52,7 +52,7 @@ export interface LanguagePanelDeclaration {
   /** Export name to mount from `entry` (default: "default"). */
   exportName?: string | undefined;
   /**
-   * Optional Ansatz Network artifact viewType aliases for backward compatibility with
+   * Optional ModelScript Network artifact viewType aliases for backward compatibility with
    * existing database records (e.g. ["olga", "olga-flow"]).
    */
   artifactViewTypes?: string[] | undefined;
@@ -128,7 +128,7 @@ export interface LanguageToolbarButtonDeclaration {
   iconSvg?: string | undefined;
   /** Which workbench views display this button (default: ["*"]). */
   views?: LanguageToolbarView[] | undefined;
-  /** Host surfaces where this button should appear (default: ["ansatz", "vscode"]). */
+  /** Host surfaces where this button should appear (default: ["editor", "vscode"]). */
   targets?: LanguageUiTarget[] | undefined;
   /**
    * "primary" renders inline in the topbar (hosts cap inline buttons, e.g. max 2,
@@ -142,7 +142,7 @@ export interface LanguageToolbarButtonDeclaration {
   kind?: LanguageToolbarButtonKind | undefined;
   /** Optional declared `LanguageAction.id` to execute when clicked. */
   actionId?: string | undefined;
-  /** Optional typed workbench/panel command string (e.g. "ansatz:autoLayout", "ansatz:flatten"). */
+  /** Optional typed workbench/panel command string (e.g. "msnet:autoLayout", "msnet:flatten"). */
   command?: string | undefined;
   /** Optional display keyboard shortcut hint (e.g. "Shift+L"). */
   shortcut?: string | undefined;

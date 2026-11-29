@@ -27,8 +27,8 @@ const PRIVACY_TOC: TocItem[] = [
 export default function PrivacyPage() {
   usePageTitle("Privacy Policy & Data Sovereignty");
   const branding = useInstanceBranding();
-  const brandName = branding.instanceName || "Ansatz";
-  const contactEmail = branding.contactEmail || "admin@ansatz.social";
+  const brandName = branding.instanceName || "ModelScript Network";
+  const contactEmail = branding.contactEmail || "admin@modelscript.net";
   const isCloudflare = branding.ingressMode === "cloudflare" || Boolean(branding.cloudflareTunnelConfigured);
 
   return (

@@ -7,7 +7,7 @@
  * uniformly across:
  *   1. ModelScript Studio (VS Code Extension Custom Editors / Webviews, `packages/ide`)
  *   2. ModelScript Editor Inspector / Workbench Panes (`apps/web`)
- *   3. Ansatz Network Feed & Package Artifact Cards (`apps/web`)
+ *   3. ModelScript Network Feed & Package Artifact Cards (`apps/web`)
  */
 
 export type LanguagePanelMode = "workbench" | "inspector" | "artifact";
@@ -27,7 +27,7 @@ export interface LanguagePanelHost {
   exportFile?: ((filename: string, content: string | Uint8Array, mimeType?: string) => void) | undefined;
   /** Show a non-blocking status, warning, or error notification. */
   notify?: ((level: LanguagePanelNotifyLevel, message: string) => void) | undefined;
-  /** Open the current model in ModelScript Editor (used in Ansatz Network artifact cards). */
+  /** Open the current model in ModelScript Editor (used in ModelScript Network artifact cards). */
   openInModelScriptEditor?: ((code: string, dialect: string, title?: string) => void) | undefined;
   /** Optional feature-flag evaluator provided by the host workbench. */
   isFeatureEnabled?: ((flag: string) => boolean) | undefined;
@@ -48,9 +48,9 @@ export interface LanguagePanelProps {
   documentUri?: string | undefined;
   /** Optional sibling workspace files keyed by relative path. */
   projectFiles?: Record<string, string> | undefined;
-  /** Optional precomputed metadata from Ansatz artifact records. */
+  /** Optional precomputed metadata from ModelScript artifact records. */
   viewConfig?: Record<string, unknown> | undefined;
-  /** Fullscreen flag (used by Ansatz artifact modal). */
+  /** Fullscreen flag (used by ModelScript artifact modal). */
   isFullScreen?: boolean | undefined;
   /** Host bridge callbacks. */
   host: LanguagePanelHost;

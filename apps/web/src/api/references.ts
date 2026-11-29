@@ -39,8 +39,8 @@ export interface ScholarlyWorkDto {
   arxivId?: string | null;
   pmid?: string | null;
   isbn?: string | null;
-  ansatzEntityType?: "work" | "post" | "package" | "artifact" | "repo" | "job" | "solution" | null;
-  ansatzEntityId?: string | null;
+  modelscriptEntityType?: "work" | "post" | "package" | "artifact" | "repo" | "job" | "solution" | null;
+  modelscriptEntityId?: string | null;
   title: string;
   subtitle?: string | null;
   abstract?: string | null;

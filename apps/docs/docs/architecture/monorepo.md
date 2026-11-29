@@ -1,11 +1,11 @@
 ---
-title: "Monorepo Architecture: ModelScript & Ansatz"
+title: "Monorepo Architecture: ModelScript & ModelScript Network"
 description: "Architectural rationale, four-layer taxonomy, and boundary enforcement mechanisms keeping the ModelScript engine decoupled from web and cloud platforms."
 ---
 
-# Monorepo Architecture: ModelScript & Ansatz
+# Monorepo Architecture: ModelScript & ModelScript Network
 
-ModelScript and Ansatz are developed together within a single unified monorepo. This document details the architectural rationale, the four-layer taxonomy, and the boundary enforcement mechanisms that keep the computational engine decoupled from web and cloud platforms.
+ModelScript and ModelScript Network are developed together within a single unified monorepo. This document details the architectural rationale, the four-layer taxonomy, and the boundary enforcement mechanisms that keep the computational engine decoupled from web and cloud platforms.
 
 ---
 
@@ -18,8 +18,8 @@ To maintain modularity and avoid circular dependencies, the codebase is structur
 │ Layer 4: Enterprise Edition (ee/)                                     │
 │   • Air-gapped Ed25519 licensing, ITAR / NERC CIP, FDA 21 CFR Part 11  │
 ├────────────────────────────────────────────────────────────────────────┤
-│ Layer 3: The Ansatz Network (apps/web, apps/api, packages/embed…)     │
-│   • ansatz.social, package registry, ActivityPub, Cloud HPC, billing   │
+│ Layer 3: ModelScript Network (apps/web, apps/api, packages/embed…)      │
+│   • modelscript.net, package registry, ActivityPub, Cloud HPC, billing   │
 ├────────────────────────────────────────────────────────────────────────┤
 │ Layer 2: Developer Tooling & Surfaces (apps/cli, ide, docs, pkgs/…)    │
 │   • msx CLI, VS Code Web IDE, editor core, examples, VitePress portal  │
@@ -40,10 +40,10 @@ To maintain modularity and avoid circular dependencies, the codebase is structur
 - **Directories:** `apps/cli`, `apps/ide`, `apps/docs`, `packages/{ide,editor,examples}`.
 - **Rule:** User-facing toolchains, embeddable editor components, reference workspaces, and documentation. Imports from Layer 1 to expose commands (`msx`), IDE extensions, and the reference manual.
 
-### Layer 3: The Ansatz Network
+### Layer 3: ModelScript Network
 
 - **Directories:** `apps/web`, `apps/api`, `packages/embed`, `packages/react`, `packages/design-tokens`.
-- **Rule:** The flagship web platform (`ansatz.social`), polyglot package registry, ActivityPub federation, Slurm HPC cluster execution, and enterprise team governance.
+- **Rule:** The flagship web platform (`modelscript.net`), polyglot package registry, ActivityPub federation, Slurm HPC cluster execution, and enterprise team governance.
 - **Relationship:** Consumes Layer 1 and Layer 2 packages via workspace dependencies, providing the visual modeling and collaborative cloud surface for the compiler.
 
 ### Layer 4: Enterprise Edition
@@ -57,7 +57,7 @@ To maintain modularity and avoid circular dependencies, the codebase is structur
 
 ### 1. Atomic Co-Evolution
 
-Ansatz is a scientific and engineering platform, not a simple CRUD service. When changes occur in the WebAssembly DAE arena, the CST parser nodes, or the solver output formats, the API dispatch layer and the browser-native WebAssembly UI are updated in the same commit.
+ModelScript Network is a scientific and engineering platform, not a simple CRUD service. When changes occur in the WebAssembly DAE arena, the CST parser nodes, or the solver output formats, the API dispatch layer and the browser-native WebAssembly UI are updated in the same commit.
 
 ### 2. Elimination of Publishing Bottlenecks
 

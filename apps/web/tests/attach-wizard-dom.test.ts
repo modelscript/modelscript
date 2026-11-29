@@ -11,7 +11,7 @@ import assert from "node:assert/strict";
 import { afterEach, beforeEach, describe, it } from "node:test";
 
 const dom = new JSDOM("<!DOCTYPE html><html><body></body></html>", {
-  url: "https://ansatz.social/",
+  url: "https://modelscript.net/",
   pretendToBeVisual: true,
 });
 const g = globalThis as Record<string, unknown>;

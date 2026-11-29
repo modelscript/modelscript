@@ -4,17 +4,17 @@ import * as vscode from "vscode";
 import { HUB_DOMAIN_FILTERS, HUB_GALLERY_COMPONENTS, type HubComponentItem } from "./component-hub-catalog.js";
 import { DiagramEditorProvider } from "./diagram-editor-provider.js";
 import {
-  type AnsatzPackageSummary,
-  type AnsatzStreamComponentsParams,
-  type AnsatzStreamComponentsResult,
-  type AnsatzStreamedComponentItem,
   CURATED_LIBRARIES,
   ensureParentLibraryInstalled,
   getEffectiveInstalledDependencies,
   isBlockedByAirgap,
   type LspClientLike,
+  type ModelScriptPackageSummary,
+  type ModelScriptStreamComponentsParams,
+  type ModelScriptStreamComponentsResult,
+  type ModelScriptStreamedComponentItem,
   registerSessionRegistryDependencies,
-  searchAnsatzPackages,
+  searchModelScriptPackages,
   sessionInstalledPackages,
 } from "./package-installer-service.js";
 import { getRegistryUrl } from "./utils/config.js";
@@ -123,12 +123,12 @@ export function sanitizeHubSvg(rawSvg: string | undefined | null): string | unde
 
 /**
  * Streams placeable schematic components + sanitized inline `iconSvg` across all published packages
- * in the Ansatz registry (`GET /components?includeSvg=1`). Returns `fromRegistry: false` when offline/airgapped.
+ * in the ModelScript registry (`GET /components?includeSvg=1`). Returns `fromRegistry: false` when offline/airgapped.
  */
-export async function fetchAnsatzRegistryComponents(
-  params: AnsatzStreamComponentsParams = {},
+export async function fetchModelScriptRegistryComponents(
+  params: ModelScriptStreamComponentsParams = {},
   signal?: AbortSignal,
-): Promise<AnsatzStreamComponentsResult> {
+): Promise<ModelScriptStreamComponentsResult> {
   const limit = params.limit ?? 72;
   const offset = params.offset ?? 0;
   const baseUrl = getRegistryUrl().replace(/\/+$/, "");
@@ -180,15 +180,15 @@ export async function fetchAnsatzRegistryComponents(
       offset?: number | undefined;
       limit?: number | undefined;
       hasMore?: boolean | undefined;
-      components?: AnsatzStreamedComponentItem[] | undefined;
-      items?: AnsatzStreamedComponentItem[] | undefined;
+      components?: ModelScriptStreamedComponentItem[] | undefined;
+      items?: ModelScriptStreamedComponentItem[] | undefined;
       availablePackages?: { name: string; version: string; count: number }[] | undefined;
       availableSubpackages?: { id: string; label: string; count: number }[] | undefined;
       packageDependencies?: Record<string, Record<string, string>> | undefined;
     };
 
     const rawItems = Array.isArray(body.components) ? body.components : Array.isArray(body.items) ? body.items : [];
-    const items: AnsatzStreamedComponentItem[] = rawItems.map((entry) => ({
+    const items: ModelScriptStreamedComponentItem[] = rawItems.map((entry) => ({
       ...entry,
       iconSvg: sanitizeHubSvg(entry.iconSvg),
     }));
@@ -270,7 +270,7 @@ async function postCatalogComponents(panel: vscode.WebviewPanel, lspClient?: Lsp
 
 async function postRemoteLibraries(panel: vscode.WebviewPanel): Promise<void> {
   try {
-    const pkgs = await searchAnsatzPackages("");
+    const pkgs = await searchModelScriptPackages("");
     if (Array.isArray(pkgs) && pkgs.length > 0) {
       await panel.webview.postMessage({
         command: "setRemotePackages",
@@ -284,10 +284,10 @@ async function postRemoteLibraries(panel: vscode.WebviewPanel): Promise<void> {
 
 async function postStreamedComponents(
   panel: vscode.WebviewPanel,
-  params: AnsatzStreamComponentsParams,
+  params: ModelScriptStreamComponentsParams,
   reset: boolean,
 ): Promise<void> {
-  const res = await fetchAnsatzRegistryComponents(params);
+  const res = await fetchModelScriptRegistryComponents(params);
   if (!res.fromRegistry) return;
   const icons: Record<string, string> = {};
   for (const item of res.items) {
@@ -413,7 +413,7 @@ async function placeComponentIntoWorkspace(
   return { ok: true, autoInstalled, message: msg };
 }
 
-export function openAnsatzPackageHub(
+export function openModelScriptPackageHub(
   _context: vscode.ExtensionContext,
   lspClient?: LspClientLike,
   initialPackageName?: string,
@@ -452,7 +452,7 @@ export function openAnsatzPackageHub(
   });
 
   // Render synchronously with session cache first so panel.webview.html is populated immediately,
-  // then hydrate live mounted libraries, local LSP catalog, and live Ansatz Registry stream.
+  // then hydrate live mounted libraries, local LSP catalog, and live ModelScript Package Registry stream.
   const initialDeps: Record<string, string> = {};
   for (const [k, v] of sessionInstalledPackages.entries()) {
     initialDeps[k] = v;
@@ -622,7 +622,7 @@ export function openAnsatzPackageHub(
                 })
                 .catch(() => [])
             : Promise.resolve([]),
-          searchAnsatzPackages(query).catch(() => []),
+          searchModelScriptPackages(query).catch(() => []),
         ]);
         const liveClasses = Array.isArray(liveClassesResp)
           ? liveClassesResp
@@ -717,7 +717,7 @@ export function escapeHtml(text: string): string {
 }
 
 export function renderPackageHubHtml(
-  packages: AnsatzPackageSummary[],
+  packages: ModelScriptPackageSummary[],
   components: HubComponentItem[],
   installedDeps: Record<string, string>,
   initialPackageName?: string,
@@ -2039,7 +2039,7 @@ export function renderPackageHubHtml(
             '<div class="empty-state">' +
               '<div style="font-size: 14px; font-weight: 600; color: var(--fg);">No matching libraries</div>' +
               (rawQ
-                ? '<div>Install <strong>' + esc(rawQ) + '</strong> directly from Ansatz or reset filters.</div>' +
+                ? '<div>Install <strong>' + esc(rawQ) + '</strong> directly from ModelScript or reset filters.</div>' +
                   '<button class="btn" data-action="install-pkg" data-pkg="' + esc(rawQ) + '" data-ver="latest">+ Add ' + esc(rawQ) + "</button>"
                 : '<div>No libraries match the active filters.</div>') +
               '<button class="btn secondary" data-action="reset-filters">Reset Filters</button>' +
@@ -2249,7 +2249,7 @@ export function renderPackageHubHtml(
           body.innerHTML =
             '<div style="font-size: 12px; line-height: 1.55; color: var(--fg);">' + esc(pkg.readme || pkg.description || "") + "</div>" +
             '<div style="margin-top: 10px; padding: 10px; border-radius: 6px; border: 1px solid var(--border); font-size: 11.5px; color: var(--muted);">' +
-              "Verified Ansatz package archive · Deterministic VFS symbol indexing" +
+              "Verified ModelScript package archive · Deterministic VFS symbol indexing" +
             "</div>";
         }
       }

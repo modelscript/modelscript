@@ -3,7 +3,7 @@
 #
 # ModelScript Automated Production Rollout & Health Sentinel
 #
-# Executes a safe, zero-downtime deployment to modelscript.org & ansatz.social
+# Executes a safe, zero-downtime deployment to modelscript.org & modelscript.net
 # with atomic pre-deploy hot backup, comprehensive health verification, and
 # automated instant rollback if any service fails to start or pass health checks.
 
@@ -190,15 +190,15 @@ if [ "${ROLLOUT_FAILED}" = "false" ]; then
     echo "    ✓ Documentation portal is healthy (including crawler & sitemap checks)."
   fi
 
-  echo "    Checking Ansatz platform (ansatz.social: /editor, /embed/editor, /lsp/server/dist/browserServerMain.js)..."
-  if ! check_endpoint "http://127.0.0.1:3001/healthz" "ansatz.social" \
-    || ! check_endpoint "http://127.0.0.1:3001/editor" "ansatz.social" \
-    || ! check_endpoint "http://127.0.0.1:3001/embed/editor" "ansatz.social" \
-    || ! check_endpoint "http://127.0.0.1:3001/lsp/server/dist/browserServerMain.js" "ansatz.social"; then
-    echo "🚨 FAIL: Ansatz platform smoke probes failed."
+  echo "    Checking ModelScript Network platform (modelscript.net: /editor, /embed/editor, /lsp/server/dist/browserServerMain.js)..."
+  if ! check_endpoint "http://127.0.0.1:3001/healthz" "modelscript.net" \
+    || ! check_endpoint "http://127.0.0.1:3001/editor" "modelscript.net" \
+    || ! check_endpoint "http://127.0.0.1:3001/embed/editor" "modelscript.net" \
+    || ! check_endpoint "http://127.0.0.1:3001/lsp/server/dist/browserServerMain.js" "modelscript.net"; then
+    echo "🚨 FAIL: ModelScript Network platform smoke probes failed."
     ROLLOUT_FAILED=true
   else
-    echo "    ✓ Ansatz platform, embeds, and browser LSP assets are healthy."
+    echo "    ✓ ModelScript Network platform, embeds, and browser LSP assets are healthy."
   fi
 fi
 

@@ -59,9 +59,9 @@ export function decompressEmbedPayload(rawHash: string): UniversalEmbedPayload |
  */
 export function getLaunchUrl(
   payload: UniversalEmbedPayload,
-  baseUrl: { ansatz?: string; ide?: string } = {},
-): { target: "ansatz" | "ide"; url: string } {
-  const modelScriptEditorBase = baseUrl.ansatz ?? "/editor";
+  baseUrl: { modelscript?: string; ide?: string } = {},
+): { target: "modelscript" | "ide"; url: string } {
+  const modelScriptEditorBase = baseUrl.modelscript ?? "/editor";
   const ideBase = baseUrl.ide ?? "/vscode/workbench";
 
   if (payload.isMultiFile && payload.artifactId) {
@@ -73,5 +73,5 @@ export function getLaunchUrl(
   }
 
   const token = compressEmbedPayload(payload);
-  return { target: "ansatz", url: `${modelScriptEditorBase}#m=${token}` };
+  return { target: "modelscript", url: `${modelScriptEditorBase}#m=${token}` };
 }

@@ -81,7 +81,7 @@ msx urdf to-adams RoverArm.urdf --out=RoverArm.adm
 
 ## Interactive ModelScript Editor & Web Platform (`UrdfViewer`)
 
-On [Ansatz](https://ansatz.social), `.urdf`, `.sdf`, and `.xacro` artifacts render directly in the interactive **Robotics Mechanism Studio**:
+On [ModelScript](https://modelscript.net), `.urdf`, `.sdf`, and `.xacro` artifacts render directly in the interactive **Robotics Mechanism Studio**:
 
 - **Kinematic Tree View**: High-resolution vector schematic visualizing parent/child links and joint types with pan-and-zoom controls.
 - **3D Pose View**: Real-time WebGPU/Three.js multibody viewport with forward kinematics joint angle sliders ($q_i \in [q_{\text{min}}, q_{\text{max}}]$).

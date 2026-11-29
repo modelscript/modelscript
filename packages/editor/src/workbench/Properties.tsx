@@ -29,7 +29,7 @@ import {
 import { Button, Textarea, TextInput, ToggleSwitch, useTheme } from "@primer/react";
 import DOMPurify from "dompurify";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AnsatzSketchIcon } from "../internal/AnsatzSketchIcon";
+import { EditorSketchIcon } from "../internal/EditorSketchIcon";
 import Spinner from "../internal/Spinner";
 import { ComponentIcon } from "./ComponentList";
 import { formatChoiceLabel, isFormula, tryEvaluateFormula } from "./util/formula";
@@ -1481,7 +1481,7 @@ export default function PropertiesWidget(props: PropertiesWidgetProps) {
             color: "var(--ms-brand, #0891b2)",
           }}
         >
-          <AnsatzSketchIcon size={24} variant="triangle" />
+          <EditorSketchIcon size={24} variant="triangle" />
         </div>
         <div style={{ fontSize: 14, fontWeight: 600, color: "var(--color-fg-default)", marginBottom: 6 }}>
           {translations.noComponentSelected}

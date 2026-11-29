@@ -227,7 +227,7 @@ export class OslcGateway {
   }
 
   /**
-   * Imports Ansatz Space issues or Jira tickets into OSLC Change Management resources.
+   * Imports ModelScript Space issues or Jira tickets into OSLC Change Management resources.
    */
   importSpaceIssues(
     issues: Array<{

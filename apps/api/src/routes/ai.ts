@@ -8,7 +8,11 @@ import path from "node:path";
 import type { LibraryDatabase } from "../database.js";
 import { requireAuth } from "../middleware/auth-middleware.js";
 import { aiChatRateLimiter } from "../middleware/rate-limiter.js";
-import { AnsatzAiService, type AnsatzChatRequest, type AnsatzComputeDial } from "../services/ai/ansatz-ai.js";
+import {
+  ModelScriptAiService,
+  type ModelScriptChatRequest,
+  type ModelScriptComputeDial,
+} from "../services/ai/modelscript-ai.js";
 import {
   escalateTraceToRlhfArena,
   processChatFeedbackAndHarvest,
@@ -23,14 +27,14 @@ import {
   issueRetrievalReceipts,
 } from "../services/provenance-attribution.js";
 
-function normalizeComputeDial(raw: unknown): AnsatzComputeDial {
+function normalizeComputeDial(raw: unknown): ModelScriptComputeDial {
   if (raw === "fast-m0" || raw === "auto-escalate" || raw === "certified-m32") {
     return raw;
   }
   return "auto-escalate";
 }
 
-function computeDialCreditCost(computeDial: AnsatzComputeDial): number {
+function computeDialCreditCost(computeDial: ModelScriptComputeDial): number {
   if (computeDial === "certified-m32") return 0.05;
   if (computeDial === "auto-escalate") return 0.02;
   return 0.01;
@@ -69,7 +73,7 @@ function resolveCallerOrgId(req: Request, database: LibraryDatabase, userId?: nu
   return requestedOrgId;
 }
 
-function formatDiskAnnMemoryBlock(computeDial: AnsatzComputeDial, chunks: MemoryChunkResult[]): string {
+function formatDiskAnnMemoryBlock(computeDial: ModelScriptComputeDial, chunks: MemoryChunkResult[]): string {
   const lines: string[] = [
     `[Verified DiskANN Engineering Memory] (computeDial=${computeDial}, chunks=${chunks.length})`,
   ];
@@ -89,12 +93,12 @@ function formatDiskAnnMemoryBlock(computeDial: AnsatzComputeDial, chunks: Memory
 
 export function aiRouter(database: LibraryDatabase, storageDir?: string): Router {
   const router = createRouter();
-  const ansatzAi = new AnsatzAiService();
+  const modelScriptAi = new ModelScriptAiService();
   const resolvedDiskAnnDir = storageDir ? path.join(storageDir, "ml-memory") : undefined;
 
   router.get("/ai/providers", async (_req: Request, res: Response) => {
     try {
-      const info = await ansatzAi.getProvidersInfo();
+      const info = await modelScriptAi.getProvidersInfo();
       res.json(info);
     } catch (err) {
       res.status(500).json({ error: err instanceof Error ? err.message : "Failed to inspect AI providers" });
@@ -102,7 +106,7 @@ export function aiRouter(database: LibraryDatabase, storageDir?: string): Router
   });
 
   const handleChat = async (req: Request, res: Response) => {
-    const body = (req.body ?? {}) as Partial<AnsatzChatRequest> & {
+    const body = (req.body ?? {}) as Partial<ModelScriptChatRequest> & {
       sessionId?: string | undefined;
       allowTrainingOptIn?: boolean | undefined;
     };
@@ -118,7 +122,7 @@ export function aiRouter(database: LibraryDatabase, storageDir?: string): Router
     if (!isCustomMode) {
       if (!userId && process.env["NODE_ENV"] !== "test") {
         res.status(401).json({
-          error: "Authentication required to use Ansatz hosted AI. Sign in or configure a custom/local provider.",
+          error: "Authentication required to use ModelScript hosted AI. Sign in or configure a custom/local provider.",
         });
         return;
       }
@@ -208,12 +212,12 @@ export function aiRouter(database: LibraryDatabase, storageDir?: string): Router
     let streamedResponse = "";
     let streamSucceeded = false;
     try {
-      for await (const chunk of ansatzAi.streamChat(
+      for await (const chunk of modelScriptAi.streamChat(
         {
           messages: body.messages,
           tools: body.tools,
           context: body.context,
-          providerMode: body.providerMode ?? "ansatz",
+          providerMode: body.providerMode ?? "modelscript",
           customProvider: body.customProvider,
           model: body.model,
           temperature: body.temperature,
@@ -231,7 +235,7 @@ export function aiRouter(database: LibraryDatabase, storageDir?: string): Router
       }
       streamSucceeded = true;
     } catch (err) {
-      const message = err instanceof Error ? err.message : "Ansatz AI stream failed";
+      const message = err instanceof Error ? err.message : "ModelScript AI stream failed";
       res.write(`data: ${JSON.stringify({ type: "error", message })}\n\n`);
     } finally {
       // Persist interaction trace, issue signed retrieval receipts, meter credits & distribute creator royalties
@@ -243,7 +247,7 @@ export function aiRouter(database: LibraryDatabase, storageDir?: string): Router
               userId,
               creditCost,
               null,
-              `Ansatz AI chat (${computeDial}, dialect=${activeDialect})`,
+              `ModelScript AI chat (${computeDial}, dialect=${activeDialect})`,
               { traceId, computeDial, dialect: activeDialect },
             );
             creditsCharged = creditCost;
@@ -261,7 +265,7 @@ export function aiRouter(database: LibraryDatabase, storageDir?: string): Router
             tenantScope: callerOrgId ? "org" : "public",
             dialect: activeDialect,
             computeDial,
-            modelRef: body.model ?? body.providerMode ?? "ansatz",
+            modelRef: body.model ?? body.providerMode ?? "modelscript",
             prompt: latestUserMessage,
             responseText: streamedResponse,
             deltaTBefore,
@@ -305,7 +309,7 @@ export function aiRouter(database: LibraryDatabase, storageDir?: string): Router
     }
   };
 
-  router.post("/ai/ansatz/chat", aiChatRateLimiter, handleChat);
+  router.post("/ai/modelscript/chat", aiChatRateLimiter, handleChat);
   router.post("/ai/chat", aiChatRateLimiter, handleChat);
 
   /**

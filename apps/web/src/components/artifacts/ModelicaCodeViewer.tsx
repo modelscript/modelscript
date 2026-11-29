@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { compressAnsatzPayload } from "@modelscript/editor/workbench/util/permalink";
+import { compressEditorPayload } from "@modelscript/editor/workbench/util/permalink";
 import { CheckIcon, CodeIcon, CopyIcon, GraphIcon, StackIcon, WorkflowIcon } from "@primer/octicons-react";
 import { Button, Text } from "@primer/react";
 import React, { Suspense, useEffect, useMemo, useRef, useState } from "react";
@@ -137,20 +137,20 @@ const ModelicaCodeViewer: React.FC<ModelicaCodeViewerProps> = ({ viewConfig, isF
   const codeLines = useMemo(() => code.split(/\r?\n/), [code]);
   const hasFooter = useHasFooterSlot();
 
-  const usesAnsatzRuntime =
+  const usesModelScriptRuntime =
     viewMode === "simulate" ||
     viewMode === "3d" ||
     viewMode === "split" ||
     (viewMode === "diagram" && (!svgMarkup || isInteractiveDiagram || isFullScreen));
 
-  const [hasActivatedAnsatz, setHasActivatedAnsatz] = useState(usesAnsatzRuntime);
+  const [hasActivatedModelScript, setHasActivatedModelScript] = useState(usesModelScriptRuntime);
   useEffect(() => {
-    if (usesAnsatzRuntime) {
-      setHasActivatedAnsatz(true);
+    if (usesModelScriptRuntime) {
+      setHasActivatedModelScript(true);
     }
-  }, [usesAnsatzRuntime]);
+  }, [usesModelScriptRuntime]);
 
-  const ansatzInitialView =
+  const modelscriptInitialView =
     viewMode === "simulate"
       ? "simulation"
       : viewMode === "3d"
@@ -349,7 +349,7 @@ const ModelicaCodeViewer: React.FC<ModelicaCodeViewerProps> = ({ viewConfig, isF
                 variant="primary"
                 leadingVisual={DraftingTriangleIcon}
                 onClick={() => {
-                  const hash = compressAnsatzPayload({
+                  const hash = compressEditorPayload({
                     v: 1,
                     lang: dialect,
                     code,
@@ -359,7 +359,7 @@ const ModelicaCodeViewer: React.FC<ModelicaCodeViewerProps> = ({ viewConfig, isF
                   navigate(`/editor${fromArtifact}#m=${hash}`);
                 }}
               >
-                Open in Ansatz
+                Open in ModelScript
               </Button>
             )}
           </Box>
@@ -367,12 +367,12 @@ const ModelicaCodeViewer: React.FC<ModelicaCodeViewerProps> = ({ viewConfig, isF
       )}
 
       <Box flex={1} style={{ minHeight: "220px", height: "100%", overflow: "auto", position: "relative" }}>
-        {hasActivatedAnsatz && (
+        {hasActivatedModelScript && (
           <div
             style={{
               width: "100%",
               height: "100%",
-              display: usesAnsatzRuntime ? "block" : "none",
+              display: usesModelScriptRuntime ? "block" : "none",
             }}
           >
             {isFetchingCode && !inlineCode && !fetchedCode ? (
@@ -398,7 +398,7 @@ const ModelicaCodeViewer: React.FC<ModelicaCodeViewerProps> = ({ viewConfig, isF
                   initialCode={code}
                   embed={true}
                   initialDialect={dialect}
-                  initialView={ansatzInitialView}
+                  initialView={modelscriptInitialView}
                   simulateTriggerCount={viewMode === "simulate" || viewMode === "3d" ? 1 : undefined}
                   showParameterRibbon={true}
                   hideFloatingDock={true}
@@ -408,7 +408,7 @@ const ModelicaCodeViewer: React.FC<ModelicaCodeViewerProps> = ({ viewConfig, isF
             )}
           </div>
         )}
-        {!usesAnsatzRuntime &&
+        {!usesModelScriptRuntime &&
           (viewMode === "diagram" && svgMarkup ? (
             <InteractiveSvgStage svgMarkup={svgMarkup} isFullScreen={isFullScreen} />
           ) : !isFullScreen ? (

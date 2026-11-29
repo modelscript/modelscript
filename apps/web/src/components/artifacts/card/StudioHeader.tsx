@@ -496,9 +496,9 @@ export const StudioHeader: React.FC<StudioHeaderProps> = ({
                   alignItems: "center",
                   gap: "6px",
                 }}
-                title="Open model in interactive Ansatz"
+                title="Open model in interactive ModelScript"
               >
-                <DraftingTriangleIcon size={14} /> Open in Ansatz
+                <DraftingTriangleIcon size={14} /> Open in ModelScript
               </button>
             )}
             {isEditable && (
@@ -646,7 +646,7 @@ export const StudioHeader: React.FC<StudioHeaderProps> = ({
                       <ActionList.LeadingVisual>
                         <DraftingTriangleIcon />
                       </ActionList.LeadingVisual>
-                      Open in Ansatz
+                      Open in ModelScript
                     </ActionList.Item>
                   )}
                   {hasCloudSolverFlag && onRunOnHpc && (

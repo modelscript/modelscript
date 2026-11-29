@@ -65,7 +65,7 @@ describe("@modelscript/editor host context & toolbar utilities", () => {
     ];
 
     const resolved = resolveLanguageToolbarButtons(buttons, "diagram", {
-      target: "ansatz",
+      target: "editor",
       maxPrimary: 2,
       isFeatureEnabled: (flag) => flag === "enabled_feature",
     });

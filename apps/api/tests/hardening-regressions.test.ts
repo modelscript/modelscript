@@ -452,9 +452,9 @@ test("Launch Hardening Regression Test Suite", async (t) => {
     async () => {
       const s1 = db.getInstanceSettings();
       assert.strictEqual(typeof s1.instanceName, "string");
-      db.updateInstanceSettings({ instanceName: "HardenedAnsatzInstance" });
+      db.updateInstanceSettings({ instanceName: "HardenedModelScriptInstance" });
       const s2 = db.getInstanceSettings();
-      assert.strictEqual(s2.instanceName, "HardenedAnsatzInstance");
+      assert.strictEqual(s2.instanceName, "HardenedModelScriptInstance");
 
       db.storeClassMetadata("TestBulkLib", "1.0.0", {
         className: "TestBulkLib.Circuit",
@@ -521,7 +521,7 @@ test("Launch Hardening Regression Test Suite", async (t) => {
 
       // 3. Unauthenticated oEmbed cannot unfurl Alice's direct post
       const oembedRes = await request(app).get(
-        `/api/v1/oembed?url=${encodeURIComponent(`https://ansatz.social/p/${directPost.id}`)}`,
+        `/api/v1/oembed?url=${encodeURIComponent(`https://modelscript.net/p/${directPost.id}`)}`,
       );
       assert.strictEqual(oembedRes.status, 403);
 
@@ -566,9 +566,9 @@ test("Launch Hardening Regression Test Suite", async (t) => {
           },
           protocol: "https",
         } as never,
-        "https://ansatz.social",
+        "https://modelscript.net",
       );
-      assert.strictEqual(injectedHost, "https://ansatz.social");
+      assert.strictEqual(injectedHost, "https://modelscript.net");
 
       const prevEnv = process.env["NODE_ENV"];
       const prevPub = process.env["PUBLIC_URL"];
@@ -583,7 +583,7 @@ test("Launch Hardening Regression Test Suite", async (t) => {
             },
             protocol: "https",
           } as never,
-          "https://ansatz.social",
+          "https://modelscript.net",
         );
         assert.strictEqual(prodHost, "https://canonical.modelscript.org");
       } finally {

@@ -63,7 +63,7 @@ const stats = computed<StatItem[]>(() => [
     label: "Air-Gapped Capable",
     description: "Runs on-device, in air-gapped enclaves, or on local Slurm HPC — no cloud service required.",
     icon: "terminal",
-    link: "/ansatz/overview",
+    link: "/network/overview",
     actionText: "Deploy",
     accent: "amber",
     metaLeft: "Browser · CLI · Slurm",

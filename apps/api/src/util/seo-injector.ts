@@ -18,7 +18,7 @@ import { extractPostTitle } from "./og-renderer.js";
 
 export { escapeHtml };
 
-export function resolveRequestHost(req: Request, fallback: string = "https://ansatz.social"): string {
+export function resolveRequestHost(req: Request, fallback: string = "https://modelscript.net"): string {
   const configuredPublicUrl = process.env["PUBLIC_URL"]?.trim();
   if (configuredPublicUrl && process.env["NODE_ENV"] === "production") {
     return configuredPublicUrl.replace(/\/+$/, "");
@@ -67,7 +67,7 @@ export interface SeoPageMetadata {
 
 export function resolveSeoMetadata(req: Request, database: LibraryDatabase): SeoPageMetadata {
   const settings = database.getInstanceSettings();
-  const brandName = settings.instanceName || "Ansatz";
+  const brandName = settings.instanceName || "ModelScript Network";
   const host = resolveRequestHost(req);
   const rawPath = String(req.path || "/");
   const path = encodeURI(rawPath).replace(/[<>'"]/g, "");
@@ -81,7 +81,7 @@ export function resolveSeoMetadata(req: Request, database: LibraryDatabase): Seo
     ogTitle: `${brandName} | The Federated Scientific & Engineering Network`,
     ogDescription:
       "Simulate, publish, and peer-review executable Modelica, SysML v2, and cyber-physical models directly in your browser.",
-    ogImage: `${host}/ansatz-social-card.png`,
+    ogImage: `${host}/network-social-card.png`,
     ogType: "website",
     twitterCard: "summary_large_image",
     oembedUrl: `${host}/api/v1/oembed?url=${encodeURIComponent(host + path)}&format=json`,
@@ -353,7 +353,7 @@ export function injectSeoIntoHtml(baseHtml: string, meta: SeoPageMetadata): stri
   const headElements: string[] = [
     `<meta name="description" content="${escapeHtml(meta.description)}" />`,
     `<link rel="canonical" href="${escapeHtml(meta.canonicalUrl)}" />`,
-    `<meta property="og:site_name" content="Ansatz" />`,
+    `<meta property="og:site_name" content="ModelScript Network" />`,
     `<meta property="og:title" content="${escapeHtml(meta.ogTitle)}" />`,
     `<meta property="og:description" content="${escapeHtml(meta.ogDescription)}" />`,
     `<meta property="og:image" content="${escapeHtml(meta.ogImage)}" />`,
@@ -364,7 +364,7 @@ export function injectSeoIntoHtml(baseHtml: string, meta: SeoPageMetadata): stri
     `<meta property="og:url" content="${escapeHtml(meta.canonicalUrl)}" />`,
     `<meta property="og:type" content="${escapeHtml(meta.ogType)}" />`,
     `<meta name="twitter:card" content="${escapeHtml(meta.twitterCard)}" />`,
-    `<meta name="twitter:site" content="@ansatz" />`,
+    `<meta name="twitter:site" content="@modelscript" />`,
     `<meta name="twitter:title" content="${escapeHtml(meta.ogTitle)}" />`,
     `<meta name="twitter:description" content="${escapeHtml(meta.ogDescription)}" />`,
     `<meta name="twitter:image" content="${escapeHtml(meta.ogImage)}" />`,

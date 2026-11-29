@@ -68,7 +68,7 @@ function resolvePackageParams(req: Request): { name: string; version: string; ba
   return { name: nameParam || "", version, baseName: nameParam || "" };
 }
 
-const RESERVED_CORE_NAMES = ["modelica", "complex", "sysml", "kerml", "openmodelica", "modelscript", "ansatz"];
+const RESERVED_CORE_NAMES = ["modelica", "complex", "sysml", "kerml", "openmodelica", "modelscript", "modelscript"];
 
 function levenshteinDistance(a: string, b: string): number {
   const an = a.length;
@@ -273,7 +273,7 @@ export function publishRouter(
       }
 
       // 1.5 Scoped namespace check to prevent dependency confusion attacks
-      const isCoreReserved = /^(?:modelica|complex|modelscript|sysml|ansatz)/i.test(name);
+      const isCoreReserved = /^(?:modelica|complex|modelscript|sysml|modelscript)/i.test(name);
       const isScoped = name.startsWith("@");
       const reqUser = req.user as { username?: string; account_type?: string; role?: string } | undefined;
       const isAdmin = req.user?.username === "admin" || reqUser?.account_type === "admin" || reqUser?.role === "admin";
@@ -767,7 +767,7 @@ export function publishRouter(
       try {
         const author = database.getUserFederationInfo(req.user.id);
         if (author && author.actor_url) {
-          const publicUrl = process.env["PUBLIC_URL"] || "https://ansatz.social";
+          const publicUrl = process.env["PUBLIC_URL"] || "https://modelscript.net";
           const packageId = `${publicUrl}/libraries/${encodeURIComponent(name)}/${encodeURIComponent(version)}`;
           const tombstoneActivity = {
             "@context": "https://www.w3.org/ns/activitystreams",

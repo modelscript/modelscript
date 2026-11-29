@@ -95,7 +95,7 @@ export function getSimulationVariableColor(varName: string, allVariables: readon
 }
 
 /**
- * Extracts time-series channels from Ansatz's `localSimulationData` rows
+ * Extracts time-series channels from ModelScript's `localSimulationData` rows
  * (Modelica, PSCAD, PSS/E, SPICE, etc.) for the currently toggled variables.
  */
 export function extractVrSimulationDataset(

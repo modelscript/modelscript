@@ -102,7 +102,7 @@ test("Cloudflare Tunnel & Ingress Verification", async (t) => {
     const res = await request(app)
       .post("/api/v1/admin/federation/verify-ingress")
       .set("Authorization", "Bearer invalid-or-expired-token")
-      .send({ targetUrl: "https://node.ansatz.social" });
+      .send({ targetUrl: "https://node.modelscript.net" });
 
     assert.equal(res.status, 401);
   });
@@ -124,16 +124,16 @@ test("Cloudflare Tunnel & Ingress Verification", async (t) => {
         .set("Authorization", `Bearer ${adminToken}`)
         .set("CF-Ray", "8d94e1b8c9d0-IAD")
         .set("CF-Connecting-IP", "198.51.100.88")
-        .send({ targetUrl: "https://homelab.ansatz.social" });
+        .send({ targetUrl: "https://homelab.modelscript.net" });
 
       assert.equal(verifyRes.status, 200);
-      assert.equal(verifyRes.body.domain, "homelab.ansatz.social");
-      assert.equal(verifyRes.body.targetUrl, "https://homelab.ansatz.social");
+      assert.equal(verifyRes.body.domain, "homelab.modelscript.net");
+      assert.equal(verifyRes.body.targetUrl, "https://homelab.modelscript.net");
       assert.equal(
         verifyRes.body.webfingerUrl,
-        "https://homelab.ansatz.social/.well-known/webfinger?resource=acct:instance@homelab.ansatz.social",
+        "https://homelab.modelscript.net/.well-known/webfinger?resource=acct:instance@homelab.modelscript.net",
       );
-      assert.equal(verifyRes.body.inboxUrl, "https://homelab.ansatz.social/inbox");
+      assert.equal(verifyRes.body.inboxUrl, "https://homelab.modelscript.net/inbox");
       assert.equal(verifyRes.body.reachable, true);
       assert.equal(verifyRes.body.tunnelDetected, true);
       assert.equal(verifyRes.body.cfRay, "8d94e1b8c9d0-IAD");
@@ -294,7 +294,7 @@ test("Cloudflare Tunnel & Ingress Verification", async (t) => {
     const s3Addr = mockS3Server.address() as net.AddressInfo;
 
     process.env["STORAGE_BACKEND"] = "s3";
-    process.env["S3_BUCKET"] = "ansatz-backups";
+    process.env["S3_BUCKET"] = "modelscript-backups";
     process.env["S3_ENDPOINT"] = `http://127.0.0.1:${s3Addr.port}`;
     process.env["S3_FORCE_PATH_STYLE"] = "true";
 
@@ -302,8 +302,8 @@ test("Cloudflare Tunnel & Ingress Verification", async (t) => {
       const snap = db.createHotBackup("s3-test");
       await db.waitForPendingBackupReplications();
 
-      const expectedDbKey = `/ansatz-backups/backups/${snap.fileName}`;
-      const expectedShaKey = `/ansatz-backups/backups/${snap.fileName}.sha256`;
+      const expectedDbKey = `/modelscript-backups/backups/${snap.fileName}`;
+      const expectedShaKey = `/modelscript-backups/backups/${snap.fileName}.sha256`;
 
       assert.ok(uploadedObjects.has(expectedDbKey), `Expected S3 PUT for ${expectedDbKey}`);
       assert.ok(uploadedObjects.has(expectedShaKey), `Expected S3 PUT for ${expectedShaKey}`);

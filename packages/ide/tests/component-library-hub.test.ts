@@ -6,9 +6,9 @@ import * as vscode from "vscode";
 import { HUB_DOMAIN_FILTERS, HUB_GALLERY_COMPONENTS } from "../src/component-hub-catalog.js";
 import {
   CURATED_LIBRARIES,
-  fetchAnsatzRegistryComponents,
+  fetchModelScriptRegistryComponents,
   getEffectiveInstalledDependencies,
-  openAnsatzPackageHub,
+  openModelScriptPackageHub,
   registerRegistryView,
   renderPackageHubHtml,
   sanitizeHubSvg,
@@ -159,7 +159,7 @@ describe("VS Code Component & Library Hub", () => {
       const fakeContext: any = { subscriptions: [] };
       registerRegistryView(fakeContext, mockLsp);
 
-      const panel = openAnsatzPackageHub(fakeContext, mockLsp);
+      const panel = openModelScriptPackageHub(fakeContext, mockLsp);
       assert.ok(panel.webview.html.includes("Component &amp; Library Hub"));
       assert.ok(panel.webview.html.includes('id="subpkg-bar"'), "Should include subpackage filter bar");
       assert.ok(panel.webview.html.includes("const PAGE_SIZE = 72;"), "Should paginate component cards progressively");
@@ -208,7 +208,7 @@ describe("VS Code Component & Library Hub", () => {
     }
   });
 
-  it("streams Ansatz registry components, sanitizes inline iconSvg, and degrades cleanly when offline", async () => {
+  it("streams ModelScript registry components, sanitizes inline iconSvg, and degrades cleanly when offline", async () => {
     const origFetch = globalThis.fetch;
     try {
       const sanitized = sanitizeHubSvg(
@@ -249,7 +249,7 @@ describe("VS Code Component & Library Hub", () => {
         );
       }) as typeof fetch;
 
-      const res = await fetchAnsatzRegistryComponents({
+      const res = await fetchModelScriptRegistryComponents({
         q: "pll",
         domain: "power-grids",
         subpackage: "Grid",
@@ -269,7 +269,7 @@ describe("VS Code Component & Library Hub", () => {
       globalThis.fetch = (async () => {
         throw new Error("ECONNREFUSED");
       }) as typeof fetch;
-      const offline = await fetchAnsatzRegistryComponents({ q: "pll" });
+      const offline = await fetchModelScriptRegistryComponents({ q: "pll" });
       assert.equal(offline.fromRegistry, false);
       assert.deepEqual(offline.items, []);
     } finally {

@@ -15,7 +15,6 @@ import {
   getLibraryTree,
   globalClassIconCache,
   setActiveLspTransport,
-  type AnsatzLspTransport,
 } from "../src/workbench/util/lsp-bridge.js";
 import { applyLspTextEditsToString } from "../src/workbench/util/text-edits.js";
 
@@ -26,11 +25,11 @@ interface RecordedCall {
 }
 
 function createMockTransport(requestHandler?: (method: string, params: unknown) => Promise<unknown> | unknown): {
-  transport: AnsatzLspTransport;
+  transport: EditorLspTransport;
   calls: RecordedCall[];
 } {
   const calls: RecordedCall[] = [];
-  const transport: AnsatzLspTransport = {
+  const transport: EditorLspTransport = {
     async sendRequest<R = unknown>(method: string, params?: unknown): Promise<R> {
       calls.push({ kind: "request", method, params });
       if (requestHandler) {

@@ -65,7 +65,7 @@ export function generateStarterFilesForSpace(
   const cleanPkgName = /^[a-zA-Z]/.test(rawPkg) ? rawPkg : `Pkg_${rawPkg}`;
 
   const files: Record<string, string> = {
-    "README.md": `# ${spaceName}\n\nDigital twin workspace hosted on Ansatz Spaces.\n\n## Overview\n- **Namespace:** @${namespace}\n- **Slug:** ${slug}\n- **Domain Blueprint:** ${preset.name} (${preset.shortLabel})\n\n## Supported Formats\n${preset.languages.map((l) => `- \`${l}\``).join("\n")}\n\n## Getting Started\nLaunch the integrated Web Studio IDE to model, flatten, or simulate directly in the browser:\n\`\`\`bash\nmsx flatten package.mo\n\`\`\`\n`,
+    "README.md": `# ${spaceName}\n\nDigital twin workspace hosted on ModelScript Spaces.\n\n## Overview\n- **Namespace:** @${namespace}\n- **Slug:** ${slug}\n- **Domain Blueprint:** ${preset.name} (${preset.shortLabel})\n\n## Supported Formats\n${preset.languages.map((l) => `- \`${l}\``).join("\n")}\n\n## Getting Started\nLaunch the integrated Web Studio IDE to model, flatten, or simulate directly in the browser:\n\`\`\`bash\nmsx flatten package.mo\n\`\`\`\n`,
     "package.mo": `package ${cleanPkgName} "${spaceName}"\n  constant String version = "0.1.0";\n  annotation(Documentation(info="<html><p>Engineering models and digital twin architectures for ${spaceName}.</p></html>"));\nend ${cleanPkgName};\n`,
   };
 
@@ -134,14 +134,14 @@ export function ensureSpaceGitVaultInitialized(opts: SpaceGitVaultInitOptions): 
       }
     }
 
-    // Write .ansatz/space.json metadata inside bare repo directory for fast inspection
-    const ansatzMetaDir = path.join(repoPath, "ansatz-space");
-    if (!fs.existsSync(ansatzMetaDir)) {
-      fs.mkdirSync(ansatzMetaDir, { recursive: true });
+    // Write .modelscript/space.json metadata inside bare repo directory for fast inspection
+    const modelscriptMetaDir = path.join(repoPath, "modelscript-space");
+    if (!fs.existsSync(modelscriptMetaDir)) {
+      fs.mkdirSync(modelscriptMetaDir, { recursive: true });
     }
     const preset = getSpaceDomainPreset(opts.domainPreset);
     fs.writeFileSync(
-      path.join(ansatzMetaDir, "space.json"),
+      path.join(modelscriptMetaDir, "space.json"),
       JSON.stringify(
         {
           namespace: opts.namespace,
@@ -211,7 +211,7 @@ export interface SpaceGitCommitOptions {
 export function commitFilesToBareGitVault(opts: SpaceGitCommitOptions): string | null {
   if (!opts.repoPath || !fs.existsSync(opts.repoPath)) return null;
   const branch = opts.branch || "main";
-  const authorName = opts.authorName || "Ansatz Space Engineer";
+  const authorName = opts.authorName || "ModelScript Space Engineer";
   const authorEmail = opts.authorEmail || "engineer@modelscript.org";
   const dateStr = opts.timestamp ? new Date(opts.timestamp).toISOString() : new Date().toISOString();
 
@@ -607,7 +607,7 @@ export function mergeSpaceGitBranches(opts: {
   if (!opts.repoPath || !fs.existsSync(opts.repoPath)) {
     return { success: false, error: "Repository does not exist" };
   }
-  const authorName = opts.authorName || "Ansatz Space Approver";
+  const authorName = opts.authorName || "ModelScript Space Approver";
   const authorEmail = opts.authorEmail || "approver@modelscript.org";
   const dateStr = new Date().toISOString();
   const env: NodeJS.ProcessEnv = {
@@ -693,7 +693,7 @@ export function tagSpaceGitCommit(opts: {
   if (!opts.repoPath || !fs.existsSync(opts.repoPath)) {
     return { success: false, error: "Repository does not exist" };
   }
-  const taggerName = opts.taggerName || "Ansatz Space Release Bot";
+  const taggerName = opts.taggerName || "ModelScript Space Release Bot";
   const taggerEmail = opts.taggerEmail || "release@modelscript.org";
   const env: NodeJS.ProcessEnv = {
     ...gitSubprocessEnv(),

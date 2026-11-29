@@ -39,7 +39,7 @@ import { discoverWorkflowsInRepo, executeWorkflowManifest } from "../../services
 import { BaseRepository } from "./base.js";
 export class SpaceRepository extends BaseRepository {
   // =========================================================================
-  // Ansatz Spaces, Polymorphic Containers, Living Docs, Chat & PLM ECOs
+  // ModelScript Spaces, Polymorphic Containers, Living Docs, Chat & PLM ECOs
   // =========================================================================
 
   #mapSpaceRow(row: Record<string, unknown>): SpaceRecord {
@@ -273,7 +273,7 @@ export class SpaceRepository extends BaseRepository {
           .prepare(
             `INSERT INTO space_messages (
               id, channel_id, space_id, author_id, sender_type, sender_name, content
-            ) VALUES (?, ?, ?, ?, 'bot', 'Ansatz Space Bot', ?)`,
+            ) VALUES (?, ?, ?, ?, 'bot', 'ModelScript Network Space Bot', ?)`,
           )
           .run(welcomeMsgId, chId, id, params.creatorUserId, welcomeContent);
       }
@@ -1585,7 +1585,7 @@ end ${modelName};
     id?: string;
     spaceId: string;
     ecoId?: string | null;
-    provider?: "github" | "gitlab" | "ansatz";
+    provider?: "github" | "gitlab" | "modelscript";
     workflowFile: string;
     workflowName: string;
     triggerEvent?: string;
@@ -2082,7 +2082,7 @@ end ${modelName};
           spaceId: params.spaceId,
           authorId: params.userId,
           senderType: "ci_runner",
-          senderName: "Release Bot (Ansatz PLM)",
+          senderName: "Release Bot (ModelScript PLM)",
           content:
             `🚀 **Change Order ECO-${eco.eco_number} Successfully Released & Merged**\n\n` +
             `* **Title:** ${eco.title}\n` +

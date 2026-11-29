@@ -554,7 +554,7 @@ export const SpacePage: React.FC = () => {
   const activeDoc = pages.find((p) => p.slug === selectedDocSlug) || pages[0];
   const activeChannel: SpaceChannelRecord | undefined =
     channels.find((c) => c.slug === activeChannelSlug) || channels[0];
-  const gitCloneUrl = `${typeof window !== "undefined" ? window.location.origin : "https://ansatz.social"}/git/${space.owner_namespace}/${space.slug}.git`;
+  const gitCloneUrl = `${typeof window !== "undefined" ? window.location.origin : "https://modelscript.net"}/git/${space.owner_namespace}/${space.slug}.git`;
 
   return (
     <div style={{ display: "flex", flexDirection: "column", width: "100%", minHeight: "100vh" }}>
@@ -1038,7 +1038,7 @@ export const SpacePage: React.FC = () => {
                     style={{ textDecoration: "none" }}
                   >
                     <Button size="small" variant="default" leadingVisual={PlayIcon}>
-                      Simulate in Ansatz
+                      Simulate in ModelScript
                     </Button>
                   </Link>
                 </CockpitBoxHeader>
@@ -1907,7 +1907,7 @@ export const SpacePage: React.FC = () => {
                             fontWeight: 700,
                           }}
                         >
-                          ▶ Run in Ansatz
+                          ▶ Run in ModelScript
                         </Link>
                       </div>
                     )}

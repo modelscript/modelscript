@@ -774,12 +774,6 @@ onBeforeUnmount(() => {
   background: rgba(217, 119, 6, 0.08);
 }
 
-:global(.dark) .dwb-fault-trigger.has-faults {
-  color: #fbbf24;
-  border-color: rgba(251, 191, 36, 0.45);
-  background: rgba(251, 191, 36, 0.1);
-}
-
 .dwb-fault-count {
   display: inline-flex;
   align-items: center;
@@ -960,12 +954,6 @@ onBeforeUnmount(() => {
   background: rgba(220, 38, 38, 0.07);
 }
 
-:global(.dark) .dwb-diag-toggle.has-errors {
-  color: #f87171;
-  border-color: rgba(248, 113, 113, 0.4);
-  background: rgba(248, 113, 113, 0.1);
-}
-
 .dwb-diag-toggle.has-errors .dwb-diag-dot {
   background: #ef4444;
 }
@@ -1032,11 +1020,6 @@ onBeforeUnmount(() => {
   border-bottom: 1px solid rgba(245, 158, 11, 0.25);
 }
 
-:global(.dark) .dwb-fault-banner {
-  color: #fcd34d;
-  background: rgba(245, 158, 11, 0.12);
-}
-
 .dwb-banner-reset {
   flex-shrink: 0;
   padding: 2px 8px;
@@ -1092,10 +1075,6 @@ onBeforeUnmount(() => {
 .dwb-diag-pill.has-issues {
   color: #dc2626;
   background: rgba(239, 68, 68, 0.14);
-}
-
-:global(.dark) .dwb-diag-pill.has-issues {
-  color: #f87171;
 }
 
 .dwb-quickfix-btn,
@@ -1174,10 +1153,6 @@ onBeforeUnmount(() => {
   background: rgba(239, 68, 68, 0.12);
 }
 
-:global(.dark) .dwb-diag-sev.is-error {
-  color: #f87171;
-}
-
 .dwb-diag-sev.is-warning {
   color: #d97706;
   background: rgba(245, 158, 11, 0.14);
@@ -1205,5 +1180,29 @@ onBeforeUnmount(() => {
 .dwb-diag-msg {
   color: var(--vp-c-text-1);
   line-height: 1.4;
+}
+</style>
+
+<style>
+html.dark .dwb-fault-trigger.has-faults {
+  color: #fbbf24;
+  border-color: rgba(251, 191, 36, 0.45);
+  background: rgba(251, 191, 36, 0.1);
+}
+
+html.dark .dwb-diag-toggle.has-errors {
+  color: #f87171;
+  border-color: rgba(248, 113, 113, 0.4);
+  background: rgba(248, 113, 113, 0.1);
+}
+
+html.dark .dwb-fault-banner {
+  color: #fcd34d;
+  background: rgba(245, 158, 11, 0.12);
+}
+
+html.dark .dwb-diag-pill.has-issues,
+html.dark .dwb-diag-sev.is-error {
+  color: #f87171;
 }
 </style>

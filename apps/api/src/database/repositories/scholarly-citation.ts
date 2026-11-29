@@ -49,14 +49,14 @@ export class ScholarlyCitationRepository extends BaseRepository {
    */
   upsertScholarlyWork(work: ScholarlyWorkRecord): ScholarlyWorkRecord {
     const normUrn = normalizeCitationUrn(work.urn);
-    if (normUrn.startsWith("urn:ansatz:")) {
+    if (normUrn.startsWith("urn:modelscript:")) {
       return work;
     }
     this.facade.openalexDb
       .prepare(
         `
       INSERT INTO scholarly_works (
-        urn, openalex_id, doi, arxiv_id, pmid, isbn, ansatz_entity_type, ansatz_entity_id,
+        urn, openalex_id, doi, arxiv_id, pmid, isbn, modelscript_entity_type, modelscript_entity_id,
         title, subtitle, abstract, work_type, publication_year, publication_date,
         venue_name, venue_issn, publisher, volume, issue, pages, language, license,
         is_oa, oa_status, oa_url, local_pdf_url, local_artifact_id,
@@ -116,8 +116,8 @@ export class ScholarlyCitationRepository extends BaseRepository {
         work.arxivId ?? null,
         work.pmid ?? null,
         work.isbn ?? null,
-        work.ansatzEntityType ?? "work",
-        work.ansatzEntityId ?? work.openalexId ?? null,
+        work.modelscriptEntityType ?? "work",
+        work.modelscriptEntityId ?? work.openalexId ?? null,
         work.title,
         work.subtitle ?? null,
         work.abstract ?? null,

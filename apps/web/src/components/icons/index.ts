@@ -1,14 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-export {
-  AnsatzAnsatzIcon,
-  AnsatzIcon,
-  AnsatzSketchIcon,
-  DraftingTriangleIcon,
-  PenIcon,
-  SketchIcon,
-} from "./AnsatzSketchIcon";
-export type { AnsatzSketchIconProps, SketchIconVariant } from "./AnsatzSketchIcon";
+export { DraftingTriangleIcon, EditorIcon, EditorSketchIcon, PenIcon, SketchIcon } from "./EditorSketchIcon";
+export type { EditorSketchIconProps, SketchIconVariant } from "./EditorSketchIcon";
 export { ModelScriptEditorIcon } from "./ModelScriptEditorIcon";
 export type { ModelScriptEditorIconFillMode, ModelScriptEditorIconProps } from "./ModelScriptEditorIcon";
 export { VsCodeIcon } from "./VsCodeIcon";

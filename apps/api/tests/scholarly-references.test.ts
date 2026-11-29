@@ -455,7 +455,7 @@ test("OpenAlex Dedicated SQLite + FTS5 Engine, S3 Partition Manager, URN Source 
   );
 
   await t.test(
-    "Posts containing textual citations automatically index into post_citations and resolve backlinks + Ansatz post URN",
+    "Posts containing textual citations automatically index into post_citations and resolve backlinks + ModelScript post URN",
     async () => {
       const postRes = await request(app)
         .post("/api/v1/social/posts")
@@ -474,24 +474,24 @@ test("OpenAlex Dedicated SQLite + FTS5 Engine, S3 Partition Manager, URN Source 
       assert.ok(Array.isArray(sourceRes.body.citedByPosts));
       assert.ok(
         sourceRes.body.citedByPosts.some((p: any) => Number(p.postId) === Number(postId)),
-        "Resolved source page payload should list the Ansatz post that cited it",
+        "Resolved source page payload should list the ModelScript post that cited it",
       );
 
-      // Verify resolving the Ansatz post itself as a citation URN (urn:ansatz:post:<id>)
+      // Verify resolving the ModelScript post itself as a citation URN (urn:modelscript:post:<id>)
       const postUrnRes = await request(app)
         .get("/api/v1/references/resolve")
-        .query({ urn: `urn:ansatz:post:${postId}` });
+        .query({ urn: `urn:modelscript:post:${postId}` });
       assert.equal(postUrnRes.status, 200);
-      assert.equal(postUrnRes.body.work.urn, `urn:ansatz:post:${postId}`);
+      assert.equal(postUrnRes.body.work.urn, `urn:modelscript:post:${postId}`);
       assert.ok(
         postUrnRes.body.citations.apa.includes("Lovelace") || postUrnRes.body.citations.apa.includes("researcher"),
       );
 
-      // Verify resolving the Ansatz post does NOT insert it into openalex.db (scholarly_works)
+      // Verify resolving the ModelScript post does NOT insert it into openalex.db (scholarly_works)
       const openalexPostCheck = (db as any).openalexDb
-        .prepare("SELECT count(*) as cnt FROM scholarly_works WHERE urn LIKE 'urn:ansatz:%'")
+        .prepare("SELECT count(*) as cnt FROM scholarly_works WHERE urn LIKE 'urn:modelscript:%'")
         .get() as { cnt: number };
-      assert.equal(openalexPostCheck.cnt, 0, "Ansatz entities must never be inserted into openalex.db");
+      assert.equal(openalexPostCheck.cnt, 0, "ModelScript entities must never be inserted into openalex.db");
     },
   );
 

@@ -32,7 +32,7 @@ services:
       - ENTERPRISE_APPLIANCE=true
       - AIRGAP_ENFORCED=true
       - DEPLOYMENT_PRESET=tier2_corporate
-      - ANSATZ_TIER=tier2_corporate
+      - MODELSCRIPT_TIER=tier2_corporate
       - FEDERATION_MODE=disabled
       - MSX_FEDERATION_MODE=disabled
       - MSX_REGISTRATION_MODE=domain_allowlist

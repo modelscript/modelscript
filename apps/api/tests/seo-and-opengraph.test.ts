@@ -152,27 +152,31 @@ test("SEO, OpenGraph Previews, and AI Bot Discoverability Infrastructure", async
     const res = await request(app).get(`/posts/${post.id}`).set("Accept", "text/html").expect(200);
 
     assert.ok(res.headers["content-type"]?.includes("text/html"));
-    assert.ok(res.text.includes("<title>Delta Robot Dynamic Trajectory Tracking | Ansatz</title>"));
+    assert.ok(res.text.includes("<title>Delta Robot Dynamic Trajectory Tracking | ModelScript Network</title>"));
     assert.ok(
-      res.text.includes(`<meta property="og:title" content="Delta Robot Dynamic Trajectory Tracking | Ansatz" />`),
+      res.text.includes(
+        `<meta property="og:title" content="Delta Robot Dynamic Trajectory Tracking | ModelScript Network" />`,
+      ),
     );
     assert.ok(
-      res.text.includes(`<meta property="og:image" content="https://ansatz.social/api/v1/og/post/${post.id}.png" />`),
+      res.text.includes(`<meta property="og:image" content="https://modelscript.net/api/v1/og/post/${post.id}.png" />`),
     );
     assert.ok(res.text.includes('<meta property="og:image:type" content="image/png" />'));
     assert.ok(res.text.includes('<meta property="og:image:width" content="1200" />'));
     assert.ok(res.text.includes('<meta property="og:image:height" content="630" />'));
     assert.ok(res.text.includes('<meta name="twitter:card" content="summary_large_image" />'));
     assert.ok(
-      res.text.includes(`<meta name="twitter:image" content="https://ansatz.social/api/v1/og/post/${post.id}.png" />`),
-    );
-    assert.ok(res.text.includes(`<link rel="canonical" href="https://ansatz.social/posts/${post.id}" />`));
-    assert.ok(
       res.text.includes(
-        `href="https://ansatz.social/api/v1/oembed?url=https%3A%2F%2Fansatz.social%2Fposts%2F${post.id}&amp;format=json"`,
+        `<meta name="twitter:image" content="https://modelscript.net/api/v1/og/post/${post.id}.png" />`,
       ),
     );
-    assert.ok(res.text.includes(`href="https://ansatz.social/posts/${post.id}.md"`));
+    assert.ok(res.text.includes(`<link rel="canonical" href="https://modelscript.net/posts/${post.id}" />`));
+    assert.ok(
+      res.text.includes(
+        `href="https://modelscript.net/api/v1/oembed?url=https%3A%2F%2Fmodelscript.net%2Fposts%2F${post.id}&amp;format=json"`,
+      ),
+    );
+    assert.ok(res.text.includes(`href="https://modelscript.net/posts/${post.id}.md"`));
     assert.ok(res.text.includes(`"@type":"TechArticle"`));
     assert.ok(res.text.includes(`Elena Vance`));
     // Semantic prerender body for crawlers
@@ -187,10 +191,12 @@ test("SEO, OpenGraph Previews, and AI Bot Discoverability Infrastructure", async
       .expect(200);
 
     assert.ok(res.headers["content-type"]?.includes("text/html"));
-    assert.ok(res.text.includes("DeltaDynamics.Robots.Delta3DOF (model) | @robotics/DeltaDynamics@2.1.0 | Ansatz"));
+    assert.ok(
+      res.text.includes("DeltaDynamics.Robots.Delta3DOF (model) | @robotics/DeltaDynamics@2.1.0 | ModelScript Network"),
+    );
     assert.ok(
       res.text.includes(
-        `https://ansatz.social/api/v1/og/class/@robotics/DeltaDynamics/2.1.0/DeltaDynamics.Robots.Delta3DOF.png`,
+        `https://modelscript.net/api/v1/og/class/@robotics/DeltaDynamics/2.1.0/DeltaDynamics.Robots.Delta3DOF.png`,
       ),
     );
     assert.ok(res.text.includes('<meta name="twitter:card" content="summary_large_image" />'));
@@ -203,10 +209,12 @@ test("SEO, OpenGraph Previews, and AI Bot Discoverability Infrastructure", async
     const res = await request(app).get(`/@${user.username}`).set("Accept", "text/html").expect(200);
 
     assert.ok(res.headers["content-type"]?.includes("text/html"));
-    assert.ok(res.text.includes("<title>Elena Vance (@elena_vance) | Ansatz</title>"));
+    assert.ok(res.text.includes("<title>Elena Vance (@elena_vance) | ModelScript Network</title>"));
     assert.ok(res.text.includes('<meta property="og:type" content="profile" />'));
-    assert.ok(res.text.includes('<link rel="canonical" href="https://ansatz.social/@elena_vance" />'));
-    assert.ok(res.text.includes('<meta property="og:title" content="Elena Vance (@elena_vance) | Ansatz" />'));
+    assert.ok(res.text.includes('<link rel="canonical" href="https://modelscript.net/@elena_vance" />'));
+    assert.ok(
+      res.text.includes('<meta property="og:title" content="Elena Vance (@elena_vance) | ModelScript Network" />'),
+    );
   });
 
   // ─────────────────────────────────────────────────────────────
@@ -219,7 +227,7 @@ test("SEO, OpenGraph Previews, and AI Bot Discoverability Infrastructure", async
     assert.ok(res.text.startsWith("---"));
     assert.ok(res.text.includes("# Delta Robot Dynamic Trajectory Tracking"));
     assert.ok(res.text.includes("## Citation (BibTeX)"));
-    assert.ok(res.text.includes(`@article{ansatz_post_${post.id},`));
+    assert.ok(res.text.includes(`@article{modelscript_post_${post.id},`));
   });
 
   await t.test("Content-negotiation: GET /posts/:id with Accept: text/markdown returns Markdown", async () => {
@@ -247,7 +255,7 @@ test("SEO, OpenGraph Previews, and AI Bot Discoverability Infrastructure", async
     const res = await request(app).get("/packages/llms.txt").expect(200);
 
     assert.ok(res.headers["content-type"]?.includes("text/plain"));
-    assert.ok(res.text.includes("# Ansatz Package Registry"));
+    assert.ok(res.text.includes("# ModelScript Network Package Registry"));
     assert.ok(res.text.includes("@robotics/DeltaDynamics"));
     assert.ok(res.text.includes("/package/@robotics/DeltaDynamics.md"));
   });
@@ -291,8 +299,8 @@ test("SEO, OpenGraph Previews, and AI Bot Discoverability Infrastructure", async
     assert.ok(res.text.includes("User-agent: GPTBot"));
     assert.ok(res.text.includes("User-agent: PerplexityBot"));
     assert.ok(res.text.includes("User-agent: ClaudeBot"));
-    assert.ok(res.text.includes("Sitemap: https://ansatz.social/sitemap.xml"));
-    assert.ok(res.text.includes("LLMs-Txt: https://ansatz.social/packages/llms.txt"));
+    assert.ok(res.text.includes("Sitemap: https://modelscript.net/sitemap.xml"));
+    assert.ok(res.text.includes("LLMs-Txt: https://modelscript.net/packages/llms.txt"));
   });
 
   // ─────────────────────────────────────────────────────────────
@@ -344,12 +352,12 @@ test("SEO, OpenGraph Previews, and AI Bot Discoverability Infrastructure", async
       assert.ok(pageRes.text.includes('<meta name="twitter:card" content="summary_large_image" />'));
       assert.ok(
         pageRes.text.includes(
-          '<meta name="twitter:image" content="https://ansatz.social/api/v1/og/class/Modelica/4.1.0/Modelica.Blocks.Examples.BooleanNetwork1.png" />',
+          '<meta name="twitter:image" content="https://modelscript.net/api/v1/og/class/Modelica/4.1.0/Modelica.Blocks.Examples.BooleanNetwork1.png" />',
         ),
       );
       assert.ok(
         pageRes.text.includes(
-          '<meta property="og:image" content="https://ansatz.social/api/v1/og/class/Modelica/4.1.0/Modelica.Blocks.Examples.BooleanNetwork1.png" />',
+          '<meta property="og:image" content="https://modelscript.net/api/v1/og/class/Modelica/4.1.0/Modelica.Blocks.Examples.BooleanNetwork1.png" />',
         ),
       );
       assert.ok(pageRes.text.includes('<meta property="og:image:type" content="image/png" />'));

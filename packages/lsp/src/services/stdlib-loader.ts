@@ -49,7 +49,10 @@ export interface ValidationServiceRefLike {
   declaredDependencies: { name: string; version: string }[];
   dependenciesReady?: boolean | undefined;
   markDependencyLoaded(name: string, version: string): void;
-  validateTextDocument?(doc: TextDocument): Promise<void>;
+  validateTextDocument?(
+    doc: TextDocument,
+    options?: { isSave?: boolean | undefined; skipLibrarySync?: boolean | undefined },
+  ): Promise<void>;
   documentLSPBridges?:
     | Map<
         string,
@@ -613,25 +616,30 @@ export async function ensureStdlibForLanguageImpl(host: StdlibLoaderHost, langId
   }
 }
 
+const inflightLibrarySyncByUri = new Set<string>();
+
 export async function syncDocumentLibraryVersionsImpl(
   host: StdlibLoaderHost,
   uri: string,
   text: string,
 ): Promise<void> {
+  if (inflightLibrarySyncByUri.has(uri)) return;
   const loaderCtx = getOrCreateLoaderContextImpl(host);
   const serverDistBase = host.getServerDistBase();
   if (!loaderCtx || !serverDistBase) return;
+  inflightLibrarySyncByUri.add(uri);
   try {
-    const swapped = await resolveWorkspaceLibraryVersions(text, loaderCtx, uri, serverDistBase);
+    const resolved = await resolveWorkspaceLibraryVersions(text, loaderCtx, uri, serverDistBase);
+    const swapped = resolved.filter((r) => r.swapped);
     if (swapped.length > 0) {
       const deps = host.getProjectDependenciesRef();
       const validationServiceRef = host.getValidationServiceRef();
       for (const dep of swapped) {
         const existingIdx = deps.findIndex((d) => d.name === dep.name);
         if (existingIdx >= 0) {
-          deps[existingIdx] = dep;
+          deps[existingIdx] = { name: dep.name, version: dep.version };
         } else {
-          deps.push(dep);
+          deps.push({ name: dep.name, version: dep.version });
         }
         validationServiceRef?.markDependencyLoaded?.(dep.name, dep.version);
       }
@@ -639,7 +647,7 @@ export async function syncDocumentLibraryVersionsImpl(
       host.sendProjectTreeChanged();
       for (const doc of host.documents.all()) {
         try {
-          await validationServiceRef?.validateTextDocument?.(doc);
+          await validationServiceRef?.validateTextDocument?.(doc, { skipLibrarySync: true });
         } catch {
           // Best-effort re-validation after library version swap; continue with remaining documents.
         }
@@ -647,6 +655,8 @@ export async function syncDocumentLibraryVersionsImpl(
     }
   } catch (err) {
     host.connection.console.warn(`[lsp] syncDocumentLibraryVersions failed for ${uri}: ${err}`);
+  } finally {
+    inflightLibrarySyncByUri.delete(uri);
   }
 }
 

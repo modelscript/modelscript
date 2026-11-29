@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-export enum AnsatzView {
+export enum EditorView {
   CODE,
   DIAGRAM,
   SPLIT_COLUMNS,

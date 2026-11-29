@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 /**
- * Formula evaluator and detector for Modelica/Ansatz parameter expressions.
+ * Formula evaluator and detector for Modelica/Editor parameter expressions.
  * Provides safe arithmetic, constant and function evaluation with variable substitution.
  */
 

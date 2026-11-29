@@ -397,14 +397,15 @@ export class SysML2DiagramBackend implements DiagramBackend {
                 insertOptions,
               ),
             );
-            // Store position in layout
+            // Store drop position in layout sidecar (leave width/height 0 so the diagram builder's
+            // content-fitted dimensions are preserved instead of shrinking long qualified labels)
             layout = this.deps.updateElementPositions(layout, [
               {
                 name: uniqueName,
                 x: Math.round(action.x),
                 y: Math.round(action.y),
-                width: 180,
-                height: 60,
+                width: 0,
+                height: 0,
               },
             ]);
             needsRender = "immediate";

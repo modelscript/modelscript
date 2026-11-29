@@ -772,7 +772,7 @@ export class ValidationService {
 
   public async validateTextDocument(
     textDocument: TextDocument,
-    options?: { isSave?: boolean | undefined },
+    options?: { isSave?: boolean | undefined; skipLibrarySync?: boolean | undefined },
   ): Promise<void> {
     const uri = textDocument.uri;
     if (this.diagnosticsConfig.enabled === false) {
@@ -782,8 +782,9 @@ export class ValidationService {
 
     const text = textDocument.getText();
     if (
-      (uri.endsWith(".mo") && text.includes("uses")) ||
-      ((uri.endsWith("/package.json") || uri.endsWith("/modelscript.json")) && text.includes("dependencies"))
+      !options?.skipLibrarySync &&
+      ((uri.endsWith(".mo") && text.includes("uses")) ||
+        ((uri.endsWith("/package.json") || uri.endsWith("/modelscript.json")) && text.includes("dependencies")))
     ) {
       void this.parserService.syncDocumentLibraryVersions?.(uri, text);
     }
@@ -988,7 +989,7 @@ export class ValidationService {
           plugin,
         )
       : rawWasmLspDiags;
-    const fastStaticDiags = collectFastStaticDiagnostics(isModelica, langId, uri, text);
+    const fastStaticDiags = collectFastStaticDiagnostics(isModelica, langId, uri, text, tree?.rootNode);
     const prevPublished = this.lastSemanticDiagnostics.get(uri);
     const cachedSemantic = (prevPublished || []).filter(
       (d) =>

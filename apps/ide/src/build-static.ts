@@ -468,7 +468,7 @@ function renderStaticWorkbench(): string {
       if (airgapped) return false;
       if (u.protocol === 'https:' && (
         u.hostname === 'modelscript.org' || u.hostname.endsWith('.modelscript.org') ||
-        u.hostname === 'ansatz.social' || u.hostname.endsWith('.ansatz.social')
+        u.hostname === 'modelscript.net' || u.hostname.endsWith('.modelscript.net')
       )) return true;
     } catch (e) { /* ignore: malformed origin URL falls through to deny */ }
     return false;

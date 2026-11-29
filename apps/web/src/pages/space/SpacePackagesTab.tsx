@@ -385,7 +385,7 @@ export const SpacePackagesTab: React.FC<SpacePackagesTabProps> = ({ detail, view
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, []);
 
-  const originUrl = typeof window !== "undefined" ? window.location.origin : "https://ansatz.social";
+  const originUrl = typeof window !== "undefined" ? window.location.origin : "https://modelscript.net";
   const gitCloneHttps = `${originUrl}/git/${space.owner_namespace}/${space.slug}.git`;
   const hostName = typeof window !== "undefined" ? window.location.hostname || "localhost" : "localhost";
   const gitCloneSsh = `git clone git@${hostName}:${space.owner_namespace}/${space.slug}.git`;

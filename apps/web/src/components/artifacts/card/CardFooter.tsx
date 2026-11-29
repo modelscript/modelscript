@@ -417,8 +417,8 @@ export const CardFooter: React.FC<CardFooterProps> = ({
             type="button"
             className="card-footer-ghost is-primary"
             onClick={handleOpenEditor}
-            data-tip={"Ansatz\nEdit and run in the browser"}
-            aria-label="Open in Ansatz"
+            data-tip={"ModelScript\nEdit and run in the browser"}
+            aria-label="Open in ModelScript"
           >
             <DraftingTriangleIcon size={14} />
           </button>

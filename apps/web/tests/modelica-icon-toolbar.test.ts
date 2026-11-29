@@ -18,7 +18,7 @@ describe("Modelica Icon Editor Top Toolbar Integration", () => {
     });
 
     const resolved = resolveLanguageToolbarButtons(modelicaButtons, "icon", {
-      target: "ansatz",
+      target: "modelscript",
       maxPrimary: 6,
     });
 
@@ -31,10 +31,10 @@ describe("Modelica Icon Editor Top Toolbar Integration", () => {
     for (const btn of resolved.primary) {
       assert.ok(btn.iconSvg && btn.iconSvg.includes("<"), `button '${btn.id}' should carry custom iconSvg`);
       assert.ok(
-        btn.command?.startsWith("ansatz:addIconPrimitive:"),
-        `button '${btn.id}' should dispatch ansatz:addIconPrimitive:<shapeId>`,
+        btn.command?.startsWith("msnet:addIconPrimitive:"),
+        `button '${btn.id}' should dispatch msnet:addIconPrimitive:<shapeId>`,
       );
-      const shapeId = btn.command.slice("ansatz:addIconPrimitive:".length);
+      const shapeId = btn.command.slice("msnet:addIconPrimitive:".length);
       assert.ok(
         MODELICA_ICON_SHAPE_TOOLS.some((t) => t.id === shapeId),
         `shape '${shapeId}' must exist in MODELICA_ICON_SHAPE_TOOLS`,
@@ -51,16 +51,16 @@ describe("Modelica Icon Editor Top Toolbar Integration", () => {
     );
   });
 
-  it("wires maxPrimary for icon view in ModelScriptEditorNavbar and AnsatzViewSubHeader, and handles addIconPrimitive in Ansatz", () => {
+  it("wires maxPrimary for icon view in ModelScriptEditorNavbar and EditorViewSubHeader, and handles addIconPrimitive in ModelScript", () => {
     const navbarSrc = fs.readFileSync(
       path.resolve(import.meta.dirname, "../src/pages/modelscript-editor/components/ModelScriptEditorNavbar.tsx"),
       "utf-8",
     );
     const subHeaderSrc = fs.readFileSync(
-      path.resolve(import.meta.dirname, "../../../packages/editor/src/workbench/panels/AnsatzViewSubHeader.tsx"),
+      path.resolve(import.meta.dirname, "../../../packages/editor/src/workbench/panels/EditorViewSubHeader.tsx"),
       "utf-8",
     );
-    const ansatzSrc = fs.readFileSync(
+    const modelscriptSrc = fs.readFileSync(
       path.resolve(import.meta.dirname, "../../../packages/editor/src/workbench/ModelScriptEditor.tsx"),
       "utf-8",
     );
@@ -72,11 +72,11 @@ describe("Modelica Icon Editor Top Toolbar Integration", () => {
     );
     assert.ok(
       subHeaderSrc.includes('maxPrimary={activeTabId === "icon" ? 6 : 2}'),
-      "AnsatzViewSubHeader should expand maxPrimary when activeTabId === 'icon'",
+      "EditorViewSubHeader should expand maxPrimary when activeTabId === 'icon'",
     );
     assert.ok(
-      ansatzSrc.includes('btn.command?.startsWith("ansatz:addIconPrimitive:")'),
-      "Ansatz.tsx must handle ansatz:addIconPrimitive:* toolbar commands",
+      modelscriptSrc.includes('btn.command?.startsWith("msnet:addIconPrimitive:")'),
+      "ModelScript.tsx must handle msnet:addIconPrimitive:* toolbar commands",
     );
   });
 });

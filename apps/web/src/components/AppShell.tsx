@@ -30,7 +30,7 @@ import { useAuth } from "../AuthContext";
 import { useTheme } from "../theme";
 import DevModeBar from "./DevModeBar";
 import ErrorBoundary from "./ErrorBoundary";
-import { AnsatzIcon } from "./icons";
+import { EditorIcon } from "./icons";
 import { isMlArenaPathname, ML_ARENA_NAV_ITEMS, MlArenaNavHeader } from "./MlArenaNavHeader";
 import RightPanel from "./RightPanel";
 import { scrollToTop } from "./ScrollToTop";
@@ -447,7 +447,9 @@ const AppShell: React.FC = () => {
   const hasFeeds = useFeatureFlag(["feeds_page", "rss_feeds"]);
   const branding = useInstanceBranding();
   const brandName =
-    !branding.instanceName || branding.instanceName === "Ansatz" ? "Ansatz Network" : branding.instanceName;
+    !branding.instanceName || branding.instanceName === "ModelScript" || branding.instanceName === "ModelScript Network"
+      ? "ModelScript Network"
+      : branding.instanceName;
 
   const handleToggleDevHeader = React.useCallback((next?: boolean) => {
     setIsDevHeaderVisible((prev) => {
@@ -491,12 +493,12 @@ const AppShell: React.FC = () => {
 
   const isDev = import.meta.env.DEV;
 
-  // Standalone full-bleed layout for /editor, /editor, /sketch, and /ansatz (renders its own navbar & viewport, but shares ComposeContext & ComposeModal)
+  // Standalone full-bleed layout for /editor, /editor, /sketch, and /modelscript (renders its own navbar & viewport, but shares ComposeContext & ComposeModal)
   const isStandaloneRoute =
     location.pathname.startsWith("/editor") ||
     location.pathname.startsWith("/editor") ||
     location.pathname.startsWith("/sketch") ||
-    location.pathname.startsWith("/ansatz");
+    location.pathname.startsWith("/modelscript");
 
   // Check if current route is part of the Spaces environment (Spaces explore, Chat, Orgs, or Space detail)
   const isSpaceRoute = React.useMemo(() => {
@@ -597,7 +599,7 @@ const AppShell: React.FC = () => {
         location.pathname.startsWith("/editor") ||
         location.pathname.startsWith("/editor") ||
         location.pathname.startsWith("/sketch") ||
-        location.pathname.startsWith("/ansatz") ||
+        location.pathname.startsWith("/modelscript") ||
         location.pathname.startsWith("/ide") ||
         location.pathname.startsWith("/studio")
       ) {
@@ -931,7 +933,7 @@ const AppShell: React.FC = () => {
                     </>
                   )}
                   <Link to="/editor" onClick={() => handleMoreLinkClick("/editor")}>
-                    <AnsatzIcon size={20} /> Ansatz
+                    <EditorIcon size={20} /> ModelScript
                   </Link>
                   {hasPackages && (
                     <Link to="/packages" onClick={() => handleMoreLinkClick("/packages")}>

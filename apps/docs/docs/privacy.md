@@ -11,7 +11,7 @@ description: ModelScript Privacy and Data Sovereignty Policy for modelscript.org
 
 ModelScript ("we", "us", or "our") is committed to protecting your privacy, personal data, and engineering intellectual property. This policy outlines our data processing practices in compliance with the European Union General Data Protection Regulation (**GDPR**), the UK GDPR, and the California Consumer Privacy Act / California Privacy Rights Act (**CCPA/CPRA**).
 
-For instance-specific privacy controls, moderation logs, and ActivityPub retention settings on the hosted **Ansatz** network, also see the [Ansatz Privacy Policy](https://ansatz.social/privacy).
+For instance-specific privacy controls, moderation logs, and ActivityPub retention settings on the hosted **ModelScript Network** (`modelscript.net`), also see the [ModelScript Network Privacy Policy](https://modelscript.net/privacy).
 
 ---
 
@@ -23,7 +23,7 @@ ModelScript operates under three distinct deployment models:
    Runs locally on user hardware or customer-managed servers under the GNU Affero General Public License v3.0 (`AGPL-3.0-or-later`). **Zero telemetry or personal data is transmitted to ModelScript.**
 2. **Enterprise Intranet Appliance (`MSX_EDITION=ee`, `AIRGAP_ENFORCED=true`)**:
    Operates strictly within customer air-gapped on-premise environments or sovereign private clouds. Cryptographic Ed25519 license verification (`MSX_LICENSE_KEY`) is 100% offline with zero network connectivity requirements. No outbound telemetry, crash analytics, engineering models, or license verification requests leave the customer's enterprise network boundary. The customer organization acts as the sole Data Controller.
-3. **ModelScript Website (`modelscript.org`) & Hosted Cloud (`ansatz.social`)**:
+3. **ModelScript Website (`modelscript.org`) & Hosted Cloud (`modelscript.net`)**:
    Our public documentation portal (`modelscript.org`) and managed cloud environment for engineering collaboration, cloud HPC simulations, and package distribution. ModelScript acts as Data Controller for account authentication and Data Processor for customer repositories and simulation workspaces.
 
 ---

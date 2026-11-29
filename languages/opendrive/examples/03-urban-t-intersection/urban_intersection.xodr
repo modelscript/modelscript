@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <OpenDRIVE>
-  <header revMajor="1" revMinor="6" name="Urban_Signalized_T_Intersection" version="1.0" date="2026-11-24" north="200.0" south="-100.0" east="250.0" west="-50.0" vendor="Ansatz"/>
+  <header revMajor="1" revMinor="6" name="Urban_Signalized_T_Intersection" version="1.0" date="2026-11-24" north="200.0" south="-100.0" east="250.0" west="-50.0" vendor="Editor"/>
   <road name="Main_St_West" length="100.00000000" id="1" junction="-1">
     <link>
       <successor elementType="junction" elementId="100"/>

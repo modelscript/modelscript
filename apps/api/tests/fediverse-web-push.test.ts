@@ -72,7 +72,7 @@ test("Web Push & Mastodon Push Subscriptions Suite", async (t) => {
 
     const seedResult = await seedInitialAdmin(db, {
       username: "engineer",
-      email: "eng@ansatz.test",
+      email: "eng@modelscript.test",
       password: "TestPassword123!",
       preset: "tier1_federated",
     });
@@ -177,7 +177,7 @@ test("Web Push & Mastodon Push Subscriptions Suite", async (t) => {
     const db = new LibraryDatabase(testDir);
     setAuthDatabase(db);
 
-    const user = db.createUser("push_tester", "push@ansatz.test", "hash");
+    const user = db.createUser("push_tester", "push@modelscript.test", "hash");
     const sub = db.upsertPushSubscription(
       user.id,
       "https://updates.push.services.mozilla.com/wpush/v2/expired-sub",

@@ -1144,7 +1144,7 @@ describe("Engineering Rotunda — Environments, Reducer, Geometry, Carousel, SSR
 
     for (const req of requiredTemplates) {
       const found = HERO_EXAMPLES.find((ex) => ex.id === req.id);
-      assert.ok(found, `Missing ansatz template '${req.id}' in HERO_EXAMPLES`);
+      assert.ok(found, `Missing modelscript template '${req.id}' in HERO_EXAMPLES`);
       assert.equal(found.lang, req.lang, `Expected template '${req.id}' to have lang '${req.lang}'`);
       assert.ok(found.code.includes(req.snippet), `Expected template '${req.id}' code to include '${req.snippet}'`);
     }
@@ -1559,7 +1559,7 @@ describe("Engineering Rotunda — Environments, Reducer, Geometry, Carousel, SSR
       hdri.dispose();
     }
 
-    // Full-bleed floating navbar mode passes topOverlayInset={72} so HUD pills clear the floating Ansatz topbar
+    // Full-bleed floating navbar mode passes topOverlayInset={72} so HUD pills clear the floating ModelScript topbar
     const insetHtml = renderToStaticMarkup(
       React.createElement(EngineeringRotunda, {
         mode: "spatial-3d",

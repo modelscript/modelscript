@@ -79,33 +79,33 @@
         }
       }
     </style>
-    <link rel="icon" type="image/svg+xml" href="/ansatz-logo.svg" />
+    <link rel="icon" type="image/svg+xml" href="/network-logo.svg" />
     <link rel="icon" href="/favicon.ico" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <meta name="description" content="Ansatz — The Federated Scientific & Engineering Network powered by ModelScript." />
-    <link rel="alternate" type="application/json+oembed" href="/api/v1/oembed?url=https%3A%2F%2Fansatz.social&format=json" title="Ansatz Interactive Engineering Model" />
-    <meta property="og:title" content="Ansatz | The Federated Scientific &amp; Engineering Network" />
+    <meta name="description" content="ModelScript Network — The Federated Scientific & Engineering Network powered by ModelScript." />
+    <link rel="alternate" type="application/json+oembed" href="/api/v1/oembed?url=https%3A%2F%2Fmodelscript.net&format=json" title="ModelScript Network Interactive Engineering Model" />
+    <meta property="og:title" content="ModelScript Network | The Federated Scientific &amp; Engineering Network" />
     <meta property="og:description" content="Simulate, publish, and peer-review executable Modelica, SysML v2, and cyber-physical models directly in your browser." />
-    <meta property="og:image" content="https://ansatz.social/ansatz-social-card.png" />
+    <meta property="og:image" content="https://modelscript.net/network-social-card.png" />
     <meta property="og:image:type" content="image/png" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
-    <meta property="og:image:alt" content="Ansatz | The Federated Scientific &amp; Engineering Network" />
+    <meta property="og:image:alt" content="ModelScript Network | The Federated Scientific &amp; Engineering Network" />
     <meta property="og:type" content="website" />
-    <meta property="og:site_name" content="Ansatz" />
+    <meta property="og:site_name" content="ModelScript Network" />
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:site" content="@ansatz" />
-    <meta name="twitter:title" content="Ansatz | The Federated Scientific &amp; Engineering Network" />
+    <meta name="twitter:site" content="@modelscript" />
+    <meta name="twitter:title" content="ModelScript Network | The Federated Scientific &amp; Engineering Network" />
     <meta name="twitter:description" content="Simulate, publish, and peer-review executable Modelica, SysML v2, and cyber-physical models directly in your browser." />
-    <meta name="twitter:image" content="https://ansatz.social/ansatz-social-card.png" />
-    <meta name="twitter:image:alt" content="Ansatz | The Federated Scientific &amp; Engineering Network" />
-    <title>Ansatz</title>
+    <meta name="twitter:image" content="https://modelscript.net/network-social-card.png" />
+    <meta name="twitter:image:alt" content="ModelScript Network | The Federated Scientific &amp; Engineering Network" />
+    <title>ModelScript Network</title>
     <script>
       (function () {
         var pathname = window.location.pathname || "";
         var hostname = (window.location.hostname || "").toLowerCase();
         var search = window.location.search || "";
-        var isEditorPath = /^\/(?:embed\/)?(editor|ansatz|sketch)(\/|$)/.test(pathname);
+        var isEditorPath = /^\/(?:embed\/)?(editor|modelscript|sketch)(\/|$)/.test(pathname);
         var isEditorHost = /^editor\.(?:modelscript\.org|localhost)$/.test(hostname);
         var isModelScriptSurface =
           isEditorPath ||
@@ -121,7 +121,7 @@
           var links = document.querySelectorAll('link[rel="icon"]');
           for (var i = 0; i < links.length; i++) {
             var link = links[i];
-            if (link.getAttribute("type") === "image/svg+xml" || (link.getAttribute("href") || "").indexOf("ansatz") !== -1) {
+            if (link.getAttribute("type") === "image/svg+xml" || (link.getAttribute("href") || "").indexOf("modelscript") !== -1) {
               link.setAttribute("type", "image/png");
               link.setAttribute("href", iconHref);
             }

@@ -991,4 +991,8 @@ export function free(ptr: usize): void {
 }
 
 export { wasmFftRadix2, wasmSimpSensitivityFilter } from "../src/wasm/dsp/wasm_fft";
+export * from "../src/wasm/formal/stl_tree";
+export * from "../src/wasm/simulation/metrics";
+export * from "../src/wasm/formal/constrained_zonotope";
+export * from "../src/wasm/rlvr/batch_eval";
 

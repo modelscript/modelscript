@@ -50,7 +50,7 @@ body {
   border: 1px solid color-mix(in srgb, var(--vp-c-brand-1) 28%, transparent);
 }
 
-/* Editorial measure for blog post content, with wider breakout for interactive Ansatz artifacts */
+/* Editorial measure for blog post content, with wider breakout for interactive ModelScript artifacts */
 .VPDoc .content-container {
   max-width: 780px !important;
 }

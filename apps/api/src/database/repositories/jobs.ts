@@ -36,9 +36,9 @@ function resolveSafeResultDir(resultDir: string | undefined): string | null {
 }
 
 export class JobsRepository extends BaseRepository {
-  // ── Ansatz Snippets ─────────────────────────────────────────────
+  // ── ModelScript Snippets ─────────────────────────────────────────────
 
-  saveAnsatzSnippet(
+  saveEditorSnippet(
     payloadJson: string,
     dialect: string = "modelica",
     title?: string | null,
@@ -47,14 +47,14 @@ export class JobsRepository extends BaseRepository {
     const id = crypto.createHash("sha256").update(payloadJson).digest("hex").slice(0, 16);
     this.db
       .prepare(
-        `INSERT OR IGNORE INTO ansatz_snippets (id, payload_json, dialect, title, creator_id)
+        `INSERT OR IGNORE INTO editor_snippets (id, payload_json, dialect, title, creator_id)
          VALUES (?, ?, ?, ?, ?)`,
       )
       .run(id, payloadJson, dialect || "modelica", title ?? null, creatorId ?? null);
     return id;
   }
 
-  getAnsatzSnippet(id: string):
+  getEditorSnippet(id: string):
     | {
         id: string;
         payload_json: string;
@@ -65,7 +65,7 @@ export class JobsRepository extends BaseRepository {
       }
     | undefined {
     return this.db
-      .prepare(`SELECT id, payload_json, dialect, title, creator_id, created_at FROM ansatz_snippets WHERE id = ?`)
+      .prepare(`SELECT id, payload_json, dialect, title, creator_id, created_at FROM editor_snippets WHERE id = ?`)
       .get(id) as
       | {
           id: string;

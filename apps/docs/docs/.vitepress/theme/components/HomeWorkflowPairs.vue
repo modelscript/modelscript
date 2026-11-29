@@ -1682,67 +1682,6 @@ onBeforeUnmount(() => {
   font-weight: 700;
 }
 
-:global(.dark) .semantic-code :deep(.tok-keyword) {
-  color: #c084fc;
-}
-
-:global(.dark) .semantic-code :deep(.tok-type) {
-  color: #38bdf8;
-}
-
-:global(.dark) .semantic-code :deep(.tok-builtin) {
-  color: #60a5fa;
-}
-
-:global(.dark) .semantic-code :deep(.tok-semantic-class) {
-  color: #2dd4bf;
-}
-
-:global(.dark) .semantic-code :deep(.tok-semantic-param) {
-  color: #fb923c;
-}
-
-:global(.dark) .semantic-code :deep(.tok-semantic-port) {
-  color: #38bdf8;
-}
-
-:global(.dark) .semantic-code :deep(.tok-semantic-state) {
-  color: #f472b6;
-}
-
-:global(.dark) .semantic-code :deep(.tok-semantic-component) {
-  color: #a78bfa;
-}
-
-:global(.dark) .semantic-code :deep(.tok-tag) {
-  color: #f472b6;
-}
-
-:global(.dark) .semantic-code :deep(.tok-attr-name) {
-  color: #93c5fd;
-}
-
-:global(.dark) .semantic-code :deep(.tok-attr-val),
-:global(.dark) .semantic-code :deep(.tok-string) {
-  color: #86efac;
-}
-
-:global(.dark) .semantic-code :deep(.tok-number) {
-  color: #fbbf24;
-}
-
-:global(.dark) .semantic-code :deep(.tok-comment) {
-  color: #64748b;
-}
-
-:global(.dark) .semantic-code :deep(.tok-pass) {
-  color: #34d399;
-}
-
-:global(.dark) .semantic-code :deep(.tok-fail) {
-  color: #f87171;
-}
-
 /* Translucent Activation Overlay over Prong 1 Static Panes */
 .editor-activation-overlay {
   position: absolute;
@@ -2380,5 +2319,54 @@ onBeforeUnmount(() => {
   .pairs-selector {
     grid-template-columns: repeat(1, 1fr);
   }
+}
+</style>
+
+<style>
+html.dark .semantic-code .tok-keyword {
+  color: #c084fc;
+}
+html.dark .semantic-code .tok-type {
+  color: #38bdf8;
+}
+html.dark .semantic-code .tok-builtin {
+  color: #60a5fa;
+}
+html.dark .semantic-code .tok-semantic-class {
+  color: #2dd4bf;
+}
+html.dark .semantic-code .tok-semantic-param {
+  color: #fb923c;
+}
+html.dark .semantic-code .tok-semantic-port {
+  color: #38bdf8;
+}
+html.dark .semantic-code .tok-semantic-state {
+  color: #f472b6;
+}
+html.dark .semantic-code .tok-semantic-component {
+  color: #a78bfa;
+}
+html.dark .semantic-code .tok-tag {
+  color: #f472b6;
+}
+html.dark .semantic-code .tok-attr-name {
+  color: #93c5fd;
+}
+html.dark .semantic-code .tok-attr-val,
+html.dark .semantic-code .tok-string {
+  color: #86efac;
+}
+html.dark .semantic-code .tok-number {
+  color: #fbbf24;
+}
+html.dark .semantic-code .tok-comment {
+  color: #64748b;
+}
+html.dark .semantic-code .tok-pass {
+  color: #34d399;
+}
+html.dark .semantic-code .tok-fail {
+  color: #f87171;
 }
 </style>

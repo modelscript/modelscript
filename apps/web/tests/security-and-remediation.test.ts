@@ -18,7 +18,7 @@ describe("Web App Security Hardening & Remediation Verification", () => {
     (globalThis as any).document = dom.window.document;
   });
 
-  describe("Ansatz Placement Coordinator", () => {
+  describe("ModelScript Placement Coordinator", () => {
     it("safely handles placement calls when handlers are not registered without throwing", () => {
       assert.doesNotThrow(() => {
         startPlacement({ className: "Modelica.Electrical.Analog.Basic.Resistor" });
@@ -113,12 +113,12 @@ describe("Web App Security Hardening & Remediation Verification", () => {
         "utf-8",
       );
       assert.ok(
-        !composeBoxSrc.includes('import AnsatzComposeModal from "./AnsatzComposeModal";'),
-        "ComposeBox must not statically import AnsatzComposeModal",
+        !composeBoxSrc.includes('import EditorComposeModal from "./EditorComposeModal";'),
+        "ComposeBox must not statically import EditorComposeModal",
       );
       assert.ok(
-        composeBoxSrc.includes('React.lazy(() => import("./AnsatzComposeModal"))'),
-        "ComposeBox must lazy load AnsatzComposeModal",
+        composeBoxSrc.includes('React.lazy(() => import("./EditorComposeModal"))'),
+        "ComposeBox must lazy load EditorComposeModal",
       );
 
       const cardSrc = fs.readFileSync(

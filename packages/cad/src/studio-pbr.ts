@@ -3,7 +3,7 @@
 /**
  * Framework-agnostic studio PBR texture synthesis, aerospace photography
  * cyclorama HDR lighting model, alloy presets, and shared GLSL shaders for
- * ModelScript 3D CAD viewports (Docs Hero, ModelScript Editor, and Ansatz).
+ * ModelScript 3D CAD viewports (Docs Hero, ModelScript Editor, and ModelScript).
  */
 
 export type AlloyPresetKey =

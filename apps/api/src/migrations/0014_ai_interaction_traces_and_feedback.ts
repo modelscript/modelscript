@@ -6,7 +6,7 @@ import type { Migration, MigrationContext } from "./types.js";
  * Migration 0014: AI Chatbox Interaction Traces & Signed Retrieval Receipts.
  *
  * Adds:
- *   - `ai_interaction_traces`: privacy-aware telemetry from Ansatz AI chatbox turns,
+ *   - `ai_interaction_traces`: privacy-aware telemetry from ModelScript AI chatbox turns,
  *     capturing uncertainty (Δ_t), formal gate results, edit outcomes, user feedback,
  *     and links to auto-harvested DPO shards or escalated RLHF challenges.
  *   - `ai_retrieval_receipts`: tamper-evident attribution receipts recording which

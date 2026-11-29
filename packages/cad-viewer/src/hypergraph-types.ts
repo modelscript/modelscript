@@ -5,7 +5,7 @@
  * Decouples `@modelscript/cad-viewer` from `@modelscript/editor`'s LSP bridge types.
  */
 
-export interface AnsatzRelationalTokenSpan {
+export interface EditorRelationalTokenSpan {
   index: number;
   text: string;
   startOffset: number;
@@ -23,7 +23,7 @@ export interface AnsatzRelationalTokenSpan {
   ontologyIri?: string | undefined;
 }
 
-export interface AnsatzGeneratorGroupSummary {
+export interface ModelScriptGeneratorGroupSummary {
   groupId: number;
   label: string;
   primaryRelType: number;
@@ -33,7 +33,7 @@ export interface AnsatzGeneratorGroupSummary {
   toleranceSpec?: { lower?: number | undefined; upper?: number | undefined; unit?: string | undefined } | undefined;
 }
 
-export interface AnsatzRelationalHypergraphRecord {
+export interface EditorRelationalHypergraphRecord {
   exampleId: string;
   uri: string;
   dialect: string;
@@ -42,8 +42,8 @@ export interface AnsatzRelationalHypergraphRecord {
   groupIds: number[];
   relTypeIds: number[];
   relSigns: number[];
-  spans: AnsatzRelationalTokenSpan[];
-  groups: AnsatzGeneratorGroupSummary[];
+  spans: EditorRelationalTokenSpan[];
+  groups: ModelScriptGeneratorGroupSummary[];
 }
 
-export type CadRelationalHypergraphRecord = AnsatzRelationalHypergraphRecord;
+export type CadRelationalHypergraphRecord = EditorRelationalHypergraphRecord;

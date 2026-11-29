@@ -69,7 +69,7 @@ export const AccountTab: React.FC<AccountTabProps> = ({ subView, onNavigate, onB
     user && (isAdmin || user.account_type === "admin" || user.role === "admin" || user.isAdmin === true),
   );
   const branding = useInstanceBranding();
-  const brandName = branding.instanceName || "Ansatz";
+  const brandName = branding.instanceName || "ModelScript";
   const navigate = useNavigate();
   const toast = useToast();
   const setSubView = onNavigate;

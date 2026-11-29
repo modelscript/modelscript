@@ -27,7 +27,7 @@ npm run build
 | Command                          | Description                                                                 |
 | :------------------------------- | :-------------------------------------------------------------------------- |
 | `npm run doctor:dev`             | Inspect local toolchains, memory, and database readiness across all tracks  |
-| `npm run dev:ansatz`             | Start Ansatz full-stack platform (API backend + Web frontend)               |
+| `npm run dev:modelscript`        | Start ModelScript Network full-stack platform (API backend + Web frontend)  |
 | `npm run dev:compiler`           | Watch and recompile core compiler & language packages                       |
 | `npm run dev:cli`                | Start interactive ModelScript CLI (`msx`) development sandbox               |
 | `npm run dev:docs`               | Start VitePress documentation portal on `localhost:5173`                    |
@@ -56,8 +56,8 @@ The repository unifies compiler engineering with cloud and web platforms. Choose
   - Run `npm run dev:compiler` for incremental TypeScript watching.
   - Test individual models: `npm run test:single -- OpenModelica/flattening/modelica/types/IntegerToEnumeration.mo`.
   - Conformance verification: `npm run test:modelica` or `npm run test:msl`.
-- **Track B: Ansatz Network & Web Applications** (`apps/web`, `apps/api`, `packages/embed`, `packages/react`)
-  - Run `npm run dev:ansatz` (or `npm run dev`) to boot the API (port 3000) and Web App (port 3001).
+- **Track B: ModelScript Network & Web Applications** (`apps/web`, `apps/api`, `packages/embed`, `packages/react`)
+  - Run `npm run dev:modelscript` (or `npm run dev`) to boot the API (port 3000) and Web App (port 3001).
   - Local database is automatically provisioned under `data/`.
   - Test platform services: `npm run test:platform`.
 - **Track C: Documentation & Engineering Models** (`apps/docs`, `packages/examples/*`)
@@ -98,7 +98,7 @@ The monorepo is organized into four distinct architectural layers to ensure clea
 | Layer                                | Workspaces & Directories                                                                                                               | Primary Responsibility                                                                                    |
 | :----------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------- | :-------------------------------------------------------------------------------------------------------- |
 | **Layer 4: Enterprise**              | [`ee/`](./ee/)                                                                                                                         | Commercial enterprise edition, offline Ed25519 licensing, NERC CIP / isolated air-gap, FDA 21 CFR Part 11 |
-| **Layer 3: Ansatz Network**          | [`apps/web/`](./apps/web/), [`apps/api/`](./apps/api/), [`packages/embed/`](./packages/embed/), [`packages/react/`](./packages/react/) | Flagship web platform (`ansatz.social`), ActivityPub federation, package registry, Slurm HPC, billing     |
+| **Layer 3: ModelScript Network**     | [`apps/web/`](./apps/web/), [`apps/api/`](./apps/api/), [`packages/embed/`](./packages/embed/), [`packages/react/`](./packages/react/) | Flagship web platform (`modelscript.net`), ActivityPub federation, package registry, Slurm HPC, billing   |
 | **Layer 2: Developer Tooling**       | [`apps/cli/`](./apps/cli/), [`apps/ide/`](./apps/ide/), [`apps/desktop/`](./apps/desktop/), [`apps/docs/`](./apps/docs/)               | Unified CLI (`msx`), VS Code Web extension, Tauri desktop app, VitePress documentation portal             |
 | **Layer 1: Core Engine & Languages** | [`languages/*`](./languages/), [`packages/{dsl,runtime,simulate,cad,diagram,exchange,lsp,mcp}`](./packages/)                           | 44 domain languages, WASM GLR parsers, linear DAE arena, numerical solvers, TGG graph rewriting, FMI/SSP  |
 
@@ -249,7 +249,7 @@ If you want `main` to reflect the upcoming version (`0.1.0`) while you land comm
    # Pass an explicit X.Y.Z version or a relative bump (patch | minor | major):
    npm run version:bump -- 0.1.0
    ```
-   This updates all 73+ `package.json` manifests, `package-lock.json`, `Cargo.toml`, `tauri.conf.json`, VitePress language metadata, and embedded version constants (`ANSATZ_VERSION`, `SERVER_VERSION`, `workspaceVersion`).
+   This updates all 73+ `package.json` manifests, `package-lock.json`, `Cargo.toml`, `tauri.conf.json`, VitePress language metadata, and embedded version constants (`MODELSCRIPT_VERSION`, `SERVER_VERSION`, `workspaceVersion`).
 2. **Commit and continue landing PRs/commits on `main`:**
    You can make as many additional commits as needed before tagging the release.
 3. **Cut the release when ready:**
@@ -296,11 +296,11 @@ If a release workflow run fails mid-flight (for example, due to a transient regi
 
 ## 7. Production Deployment & Cloud Node Bootstrapping
 
-Production deployments (serving `modelscript.org` and the `ansatz.social` flagship network) are fully automated via [`.github/workflows/ci.yml`](./.github/workflows/ci.yml) (on push to `main`) and [`.github/workflows/release.yml`](./.github/workflows/release.yml).
+Production deployments (serving `modelscript.org` and the `modelscript.net` flagship network) are fully automated via [`.github/workflows/ci.yml`](./.github/workflows/ci.yml) (on push to `main`) and [`.github/workflows/release.yml`](./.github/workflows/release.yml).
 
 ### One-Time Prerequisites
 
-1. **DNS (Namecheap or Domain Registrar):** Point an **A Record** (`@` and `www`) to your DigitalOcean Droplet's public IPv4 address for `ansatz.social` (and `modelscript.org`).
+1. **DNS (Namecheap or Domain Registrar):** Point an **A Record** (`@` and `www`) to your DigitalOcean Droplet's public IPv4 address for `modelscript.net` (and `modelscript.org`).
 2. **Droplet Access & Firewall:** Ensure your SSH public key is added to `~/.ssh/authorized_keys` on the Droplet, and ensure ports `22`, `80` (HTTP), and `443` (HTTPS / HTTP/3) are open in the DigitalOcean firewall.
 3. **Repository Secrets:** Configure the following in **GitHub → Settings → Secrets and variables → Actions**:
    - `PROD_SSH_HOST`: Droplet public IP
@@ -313,8 +313,8 @@ Production deployments (serving `modelscript.org` and the `ansatz.social` flagsh
 
 ```dotenv
 # Domains & Public Routing (Caddy automatically provisions TLS for all comma-separated domains)
-PUBLIC_DOMAIN=ansatz.social, www.ansatz.social, modelscript.org, www.modelscript.org
-PUBLIC_URL=https://ansatz.social
+PUBLIC_DOMAIN=modelscript.net, www.modelscript.net, modelscript.org, www.modelscript.org
+PUBLIC_URL=https://modelscript.net
 
 # Node & Security
 NODE_ENV=production
@@ -329,7 +329,7 @@ MSX_LICENSE_ENFORCE=false
 FEDERATION_MODE=open
 
 # Mailer & Notifications
-EMAIL_FROM=noreply@ansatz.social
+EMAIL_FROM=noreply@modelscript.net
 # SENDGRID_API_KEY=...
 
 # AI Model Keys (optional)
@@ -345,7 +345,7 @@ When code merges into `main` or a new release workflow is triggered, the GitHub 
 2. Creates the target directory and subdirectories (`mkdir -p ${TARGET_DIR}/config ${TARGET_DIR}/scripts ${TARGET_DIR}/backups`).
 3. Securely writes `.env.production` from `PROD_ENV_FILE` (plus `OAUTH_*`, `RESEND_API_KEY`, and `ADMIN_INIT_PASSWORD` secrets) with `chmod 600`.
 4. Copies `docker-compose.yml`, `docker-compose.prod.yml`, `config/*`, and operational scripts (`scripts/ops/*.sh`).
-5. Executes [`scripts/ops/deploy.sh`](./scripts/ops/deploy.sh), which takes an atomic pre-deploy SQLite hot backup (`scripts/ops/backup.sh`), pulls pre-built images from `ghcr.io/modelscript/*`, launches the stack, verifies health probes across `api`, `modelscript.org`, and `ansatz.social`, and automatically rolls back if any health check fails.
+5. Executes [`scripts/ops/deploy.sh`](./scripts/ops/deploy.sh), which takes an atomic pre-deploy SQLite hot backup (`scripts/ops/backup.sh`), pulls pre-built images from `ghcr.io/modelscript/*`, launches the stack, verifies health probes across `api`, `modelscript.org`, and `modelscript.net`, and automatically rolls back if any health check fails.
 
 ---
 
@@ -359,7 +359,7 @@ Choose the profile that matches your resource constraints and use case:
 
 | Profile                   | Active Services                                             | Target Environment                                                 | Database Engine                     | RAM Footprint |
 | :------------------------ | :---------------------------------------------------------- | :----------------------------------------------------------------- | :---------------------------------- | :------------ |
-| **`flagship`**            | `caddy`, `web`, `api` (EE), `tunnel`                        | `modelscript.org` + `ansatz.social` standard cloud cluster         | **SQLite WAL only**                 | **~1.5–2 GB** |
+| **`flagship`**            | `caddy`, `web`, `api` (EE), `tunnel`                        | `modelscript.org` + `modelscript.net` standard cloud cluster       | **SQLite WAL only**                 | **~1.5–2 GB** |
 | **`flagship-historian`**  | `caddy`, `web`, `api` (EE), `timescaledb`, `mqtt`, `tunnel` | Flagship cluster with experimental co-sim & telemetry historian    | SQLite WAL + TimescaleDB            | ~4–8 GB       |
 | **`federated`**           | `caddy`, `web`, `api`, `tunnel`                             | Standard federated node (lightweight, zero telemetry dependencies) | **SQLite WAL only**                 | **~1–2 GB**   |
 | **`federated-historian`** | `caddy`, `web`, `api`, `timescaledb`, `mqtt`, `tunnel`      | Research lab with live simulation telemetry streaming              | SQLite WAL + TimescaleDB            | ~4 GB         |

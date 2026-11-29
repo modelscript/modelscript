@@ -2,7 +2,7 @@
 
 /**
  * Typed wrappers around every custom `modelscript/*` LSP request that
- * Ansatz needs. Each function is a thin async call through the protocol
+ * Editor needs. Each function is a thin async call through the protocol
  * connection established by `lsp-worker.ts`.
  */
 
@@ -21,17 +21,17 @@ import {
 import { scanModelicaStructure } from "@modelscript/modelica/structure-scanner";
 import pako from "pako";
 import type { DocumentSymbol, TextEdit } from "vscode-languageserver-protocol";
-import { ALL_ANSATZ_LANGUAGES } from "../constants";
+import { ALL_EDITOR_LANGUAGES } from "../constants";
 import {
   createHttpLspTransport,
   getActiveLspTransport,
   hasActiveLspTransport,
   setActiveLspTransport,
-  type AnsatzLspTransport,
+  type EditorLspTransport,
 } from "./lsp-transport";
 import { onLspReconnect } from "./lsp-worker";
 
-export { createHttpLspTransport, setActiveLspTransport, type AnsatzLspTransport };
+export { createHttpLspTransport, setActiveLspTransport, type EditorLspTransport };
 export type { DiagramApplyEditsResult, DiagramData, DiagramEdge, DiagramEditAction, DiagramNode, DiagramPort };
 
 // ────────────────────────────────────────────────────────────────────
@@ -49,7 +49,7 @@ export function setPreferredLspLanguageId(languageId?: string): void {
 
 const EXTENSION_TO_LANGUAGE_ID: Map<string, string> = (() => {
   const map = new Map<string, string>();
-  for (const lang of ALL_ANSATZ_LANGUAGES) {
+  for (const lang of ALL_EDITOR_LANGUAGES) {
     for (const rawExt of lang.extensions) {
       const ext = rawExt.toLowerCase();
       if (!map.has(ext)) {
@@ -68,7 +68,7 @@ function inferLanguageIdFromUri(uri?: string): string | undefined {
   return EXTENSION_TO_LANGUAGE_ID.get(clean.slice(dotIdx));
 }
 
-async function lsp(initialLanguageId?: string): Promise<AnsatzLspTransport> {
+async function lsp(initialLanguageId?: string): Promise<EditorLspTransport> {
   return getActiveLspTransport(initialLanguageId ?? preferredInitialLanguageId);
 }
 
@@ -190,7 +190,7 @@ export function didChangeVisibleRanges(uri: string, ranges: { startLine: number;
 }
 
 // ────────────────────────────────────────────────────────────────────
-// LSP types used in Ansatz
+// LSP types used in Editor
 // ────────────────────────────────────────────────────────────────────
 
 export type LspTextEdit = TextEdit;
@@ -691,7 +691,7 @@ export interface ApplyCadEditResult {
   error?: string | undefined;
 }
 
-export async function applyCadEditInAnsatz(params: ApplyCadEditParams): Promise<ApplyCadEditResult> {
+export async function applyCadEditInEditor(params: ApplyCadEditParams): Promise<ApplyCadEditResult> {
   return (await lsp(params.languageId ?? inferLanguageIdFromUri(params.uri))).sendRequest(
     "modelscript/applyCadEdit",
     params,
@@ -1229,7 +1229,7 @@ export async function getSemanticDiff(
   });
 }
 
-export interface CompileStepFromSourcesAnsatzParams {
+export interface CompileStepFromSourcesEditorParams {
   scadText: string;
   qifText?: string | undefined;
   scadUri?: string | undefined;
@@ -1240,7 +1240,7 @@ export interface CompileStepFromSourcesAnsatzParams {
   timeStamp?: string | undefined;
 }
 
-export interface CompileStepFromSourcesAnsatzResult {
+export interface CompileStepFromSourcesEditorResult {
   stepText: string;
   featureAnchors: readonly StepFeatureAnchor[];
   spools: readonly SpoolKinematicsSpec[];
@@ -1249,7 +1249,7 @@ export interface CompileStepFromSourcesAnsatzResult {
   error?: string | undefined;
 }
 
-export interface StepMeshAnsatzResult {
+export interface StepMeshEditorResult {
   id: number;
   name: string;
   type?: string | undefined;
@@ -1262,19 +1262,19 @@ export interface StepMeshAnsatzResult {
  * Compile `.scad` (+ optional `.qif`) into an ISO-10303-21 AP242 STEP artifact
  * with embedded provenance (`/* @modelscript-meta {...} *\/`) and GD&T overlay.
  */
-export async function compileStepFromSourcesInAnsatz(
-  params: CompileStepFromSourcesAnsatzParams,
-): Promise<CompileStepFromSourcesAnsatzResult> {
+export async function compileStepFromSourcesInEditor(
+  params: CompileStepFromSourcesEditorParams,
+): Promise<CompileStepFromSourcesEditorResult> {
   const c = await lsp("scad");
-  return c.sendRequest<CompileStepFromSourcesAnsatzResult>("modelscript/compileStepFromSources", params);
+  return c.sendRequest<CompileStepFromSourcesEditorResult>("modelscript/compileStepFromSources", params);
 }
 
 /**
  * Tessellate an ISO-10303-21 STEP document into labeled triangular meshes via the LSP STEP kernel.
  */
-export async function getStepMeshesInAnsatz(uri: string, documentText?: string): Promise<StepMeshAnsatzResult[]> {
+export async function getStepMeshesInEditor(uri: string, documentText?: string): Promise<StepMeshEditorResult[]> {
   const c = await lsp("step");
-  const res = await c.sendRequest<StepMeshAnsatzResult[]>("modelscript/getStepMeshes", {
+  const res = await c.sendRequest<StepMeshEditorResult[]>("modelscript/getStepMeshes", {
     uri,
     ...(documentText !== undefined ? { documentText } : {}),
   });
@@ -1285,7 +1285,7 @@ export async function getStepMeshesInAnsatz(uri: string, documentText?: string):
 // Digital Thread & Cross-Artifact Verification
 // ────────────────────────────────────────────────────────────────────
 
-export interface AnsatzThreadGraphNode {
+export interface EditorThreadGraphNode {
   domain: string;
   domainIndex: number;
   nodeId: number;
@@ -1297,11 +1297,11 @@ export interface AnsatzThreadGraphNode {
   properties?: Record<string, unknown> | undefined;
 }
 
-export interface AnsatzThreadGraphItem {
+export interface EditorThreadGraphItem {
   threadId: number | string;
   revision: number;
   status: "synced" | "stale" | "conflict" | "removed";
-  nodes: AnsatzThreadGraphNode[];
+  nodes: EditorThreadGraphNode[];
   diagnostics?: Array<{
     domain: string;
     elementName: string;
@@ -1319,8 +1319,8 @@ export interface AnsatzThreadGraphItem {
   }>;
 }
 
-export interface AnsatzThreadGraphResponse {
-  threads: AnsatzThreadGraphItem[];
+export interface EditorThreadGraphResponse {
+  threads: EditorThreadGraphItem[];
   domains: string[];
   summary: {
     totalThreads: number;
@@ -1331,19 +1331,19 @@ export interface AnsatzThreadGraphResponse {
   };
 }
 
-export interface AnsatzBlastRadiusResult {
+export interface EditorBlastRadiusResult {
   impactedThreads: Array<number | string>;
   impactedNodes: Array<{ domain: string; nodeId: number }>;
   totalImpactedCount: number;
 }
 
-export interface AnsatzReconcileResult {
+export interface EditorReconcileResult {
   success: boolean;
   message: string;
   reconciledValue?: number | undefined;
 }
 
-export interface AnsatzVerifyAllReport {
+export interface EditorVerifyAllReport {
   uri?: string | undefined;
   summary?: {
     overallPassed?: boolean;
@@ -1389,23 +1389,23 @@ export interface AnsatzVerifyAllReport {
   [key: string]: unknown;
 }
 
-export async function getThreadGraph(): Promise<AnsatzThreadGraphResponse> {
+export async function getThreadGraph(): Promise<EditorThreadGraphResponse> {
   const c = await lsp();
-  return c.sendRequest<AnsatzThreadGraphResponse>("modelscript/getThreadGraph");
+  return c.sendRequest<EditorThreadGraphResponse>("modelscript/getThreadGraph");
 }
 
-export async function getBlastRadius(domain: string, nodeId: number): Promise<AnsatzBlastRadiusResult> {
+export async function getBlastRadius(domain: string, nodeId: number): Promise<EditorBlastRadiusResult> {
   const c = await lsp();
-  return c.sendRequest<AnsatzBlastRadiusResult>("modelscript/getBlastRadius", { domain, nodeId });
+  return c.sendRequest<EditorBlastRadiusResult>("modelscript/getBlastRadius", { domain, nodeId });
 }
 
 export async function reconcileThreadSlot(
   slot: number,
   strategy: "physics-simplex" | "source-wins" | "target-wins" | "custom" = "physics-simplex",
   customValue?: number,
-): Promise<AnsatzReconcileResult> {
+): Promise<EditorReconcileResult> {
   const c = await lsp();
-  return c.sendRequest<AnsatzReconcileResult>("modelscript/reconcileThreadSlot", {
+  return c.sendRequest<EditorReconcileResult>("modelscript/reconcileThreadSlot", {
     slot,
     strategy,
     ...(customValue !== undefined ? { customValue } : {}),
@@ -1417,14 +1417,14 @@ export async function runVerification(uri: string): Promise<{ ok: boolean; error
   return c.sendRequest<{ ok: boolean; error?: string | undefined }>("modelscript/runVerification", { uri });
 }
 
-export async function verifyAll(uri: string): Promise<AnsatzVerifyAllReport> {
+export async function verifyAll(uri: string): Promise<EditorVerifyAllReport> {
   const c = await lsp();
-  return c.sendRequest<AnsatzVerifyAllReport>("modelscript/verifyAll", { uri });
+  return c.sendRequest<EditorVerifyAllReport>("modelscript/verifyAll", { uri });
 }
 
-export type AnsatzOnDemandLintMode = "all" | "formal" | "compiler";
+export type EditorOnDemandLintMode = "all" | "formal" | "compiler";
 
-export interface AnsatzOnDemandLintDiagnostic {
+export interface EditorOnDemandLintDiagnostic {
   range: {
     start: { line: number; character: number };
     end: { line: number; character: number };
@@ -1435,10 +1435,10 @@ export interface AnsatzOnDemandLintDiagnostic {
   message: string;
 }
 
-export interface AnsatzRunFormalLintsResult {
+export interface EditorRunFormalLintsResult {
   ok: boolean;
   uri?: string | undefined;
-  diagnostics: AnsatzOnDemandLintDiagnostic[];
+  diagnostics: EditorOnDemandLintDiagnostic[];
   formalCount: number;
   compilerCount: number;
   durationMs?: number | undefined;
@@ -1451,9 +1451,9 @@ export async function runFormalLints(
     includeFormal?: boolean | undefined;
     includeCompilerLints?: boolean | undefined;
   },
-): Promise<AnsatzRunFormalLintsResult> {
+): Promise<EditorRunFormalLintsResult> {
   const c = await lsp();
-  return c.sendRequest<AnsatzRunFormalLintsResult>("modelscript/runFormalLints", {
+  return c.sendRequest<EditorRunFormalLintsResult>("modelscript/runFormalLints", {
     uri,
     includeFormal: options?.includeFormal ?? true,
     includeCompilerLints: options?.includeCompilerLints ?? true,
@@ -1464,7 +1464,7 @@ export async function runFormalLints(
 // Domain Analysis, Requirements, Actions, REPL & Ontology RPCs
 // ────────────────────────────────────────────────────────────────────
 
-export interface AnsatzBltAnalysisResult {
+export interface EditorBltAnalysisResult {
   variables?: unknown[] | undefined;
   equations?: unknown[] | undefined;
   blocks?: unknown[] | undefined;
@@ -1472,7 +1472,7 @@ export interface AnsatzBltAnalysisResult {
   [key: string]: unknown;
 }
 
-export interface AnsatzOptimizeModelResult {
+export interface EditorOptimizeModelResult {
   success?: boolean | undefined;
   status?: string | undefined;
   objectiveValue?: number | undefined;
@@ -1482,7 +1482,7 @@ export interface AnsatzOptimizeModelResult {
   [key: string]: unknown;
 }
 
-export interface AnsatzMonteCarloResult {
+export interface EditorMonteCarloResult {
   success?: boolean | undefined;
   numSamples?: number | undefined;
   statistics?: Record<string, unknown> | undefined;
@@ -1491,7 +1491,7 @@ export interface AnsatzMonteCarloResult {
   [key: string]: unknown;
 }
 
-export interface AnsatzTrainSurrogateResult {
+export interface EditorTrainSurrogateResult {
   success: boolean;
   metrics?: { trainMSE: number; valMSE: number; r2: number } | undefined;
   inputNames?: string[] | undefined;
@@ -1505,7 +1505,7 @@ export interface AnsatzTrainSurrogateResult {
   [key: string]: unknown;
 }
 
-export interface AnsatzRequirementItem {
+export interface EditorRequirementItem {
   id?: string | undefined;
   name?: string | undefined;
   text?: string | undefined;
@@ -1514,7 +1514,7 @@ export interface AnsatzRequirementItem {
   [key: string]: unknown;
 }
 
-export interface AnsatzRtmMatrixResult {
+export interface EditorRtmMatrixResult {
   rowDomain?: string | undefined;
   colDomain?: string | undefined;
   rows: unknown[];
@@ -1524,14 +1524,14 @@ export interface AnsatzRtmMatrixResult {
   [key: string]: unknown;
 }
 
-export interface AnsatzContractHierarchyResult {
+export interface EditorContractHierarchyResult {
   contracts?: unknown[] | undefined;
   root?: unknown | undefined;
   error?: string | undefined;
   [key: string]: unknown;
 }
 
-export interface AnsatzLspActionInfo {
+export interface EditorLspActionInfo {
   id: string;
   languageId: string;
   command: string;
@@ -1544,7 +1544,7 @@ export interface AnsatzLspActionInfo {
   [key: string]: unknown;
 }
 
-export interface AnsatzReplEvaluateResult {
+export interface EditorReplEvaluateResult {
   status: "ok" | "error" | "incomplete" | string;
   result?: unknown | undefined;
   output?: string | undefined;
@@ -1552,84 +1552,84 @@ export interface AnsatzReplEvaluateResult {
   [key: string]: unknown;
 }
 
-export interface AnsatzOwl2ClassNode {
+export interface EditorOwl2ClassNode {
   iri?: string | undefined;
   label?: string | undefined;
-  children?: AnsatzOwl2ClassNode[] | undefined;
+  children?: EditorOwl2ClassNode[] | undefined;
   [key: string]: unknown;
 }
 
-export async function analyzeBltInAnsatz(uri: string, className?: string): Promise<AnsatzBltAnalysisResult | null> {
+export async function analyzeBltInEditor(uri: string, className?: string): Promise<EditorBltAnalysisResult | null> {
   const c = await lsp(inferLanguageIdFromUri(uri));
-  return c.sendRequest<AnsatzBltAnalysisResult | null>("modelscript/analyzeBlt", {
+  return c.sendRequest<EditorBltAnalysisResult | null>("modelscript/analyzeBlt", {
     uri,
     ...(className !== undefined ? { className } : {}),
   });
 }
 
-export async function optimizeModelInAnsatz(params: Record<string, unknown>): Promise<AnsatzOptimizeModelResult> {
+export async function optimizeModelInEditor(params: Record<string, unknown>): Promise<EditorOptimizeModelResult> {
   const uri = typeof params.uri === "string" ? params.uri : undefined;
   const c = await lsp(inferLanguageIdFromUri(uri));
-  return c.sendRequest<AnsatzOptimizeModelResult>("modelscript/optimizeModel", params);
+  return c.sendRequest<EditorOptimizeModelResult>("modelscript/optimizeModel", params);
 }
 
-export async function runMonteCarloInAnsatz(params: Record<string, unknown>): Promise<AnsatzMonteCarloResult> {
+export async function runMonteCarloInEditor(params: Record<string, unknown>): Promise<EditorMonteCarloResult> {
   const uri = typeof params.uri === "string" ? params.uri : undefined;
   const c = await lsp(inferLanguageIdFromUri(uri));
-  return c.sendRequest<AnsatzMonteCarloResult>("modelscript/montecarlo", params);
+  return c.sendRequest<EditorMonteCarloResult>("modelscript/montecarlo", params);
 }
 
-export async function trainSurrogateInAnsatz(params: Record<string, unknown>): Promise<AnsatzTrainSurrogateResult> {
+export async function trainSurrogateInEditor(params: Record<string, unknown>): Promise<EditorTrainSurrogateResult> {
   const uri = typeof params.uri === "string" ? params.uri : undefined;
   const c = await lsp(inferLanguageIdFromUri(uri));
-  return c.sendRequest<AnsatzTrainSurrogateResult>("modelscript/trainSurrogate", params);
+  return c.sendRequest<EditorTrainSurrogateResult>("modelscript/trainSurrogate", params);
 }
 
-export async function getRequirementsInAnsatz(uri?: string): Promise<AnsatzRequirementItem[]> {
+export async function getRequirementsInEditor(uri?: string): Promise<EditorRequirementItem[]> {
   const c = await lsp(inferLanguageIdFromUri(uri));
-  const res = await c.sendRequest<AnsatzRequirementItem[] | null>("modelscript/getRequirements", {
+  const res = await c.sendRequest<EditorRequirementItem[] | null>("modelscript/getRequirements", {
     uri: uri ?? "",
   });
   return Array.isArray(res) ? res : [];
 }
 
-export async function getRtmMatrixInAnsatz(params?: Record<string, unknown>): Promise<AnsatzRtmMatrixResult> {
+export async function getRtmMatrixInEditor(params?: Record<string, unknown>): Promise<EditorRtmMatrixResult> {
   const uri = typeof params?.uri === "string" ? params.uri : undefined;
   const c = await lsp(inferLanguageIdFromUri(uri));
-  return c.sendRequest<AnsatzRtmMatrixResult>("modelscript/getRtmMatrix", params ?? {});
+  return c.sendRequest<EditorRtmMatrixResult>("modelscript/getRtmMatrix", params ?? {});
 }
 
-export async function getContractHierarchyInAnsatz(uri?: string): Promise<AnsatzContractHierarchyResult | null> {
+export async function getContractHierarchyInEditor(uri?: string): Promise<EditorContractHierarchyResult | null> {
   const c = await lsp(inferLanguageIdFromUri(uri));
-  return c.sendRequest<AnsatzContractHierarchyResult | null>("modelscript/getContractHierarchy", {
+  return c.sendRequest<EditorContractHierarchyResult | null>("modelscript/getContractHierarchy", {
     ...(uri !== undefined ? { uri } : {}),
   });
 }
 
-export async function listLspActionsInAnsatz(uri?: string, languageId?: string): Promise<AnsatzLspActionInfo[]> {
+export async function listLspActionsInEditor(uri?: string, languageId?: string): Promise<EditorLspActionInfo[]> {
   const c = await lsp(languageId ?? inferLanguageIdFromUri(uri));
-  const res = await c.sendRequest<AnsatzLspActionInfo[] | null>("modelscript/listActions", {
+  const res = await c.sendRequest<EditorLspActionInfo[] | null>("modelscript/listActions", {
     ...(uri !== undefined ? { uri } : {}),
     ...(languageId !== undefined ? { languageId } : {}),
   });
   return Array.isArray(res) ? res : [];
 }
 
-export async function evaluateReplInAnsatz(code: string, uri?: string): Promise<AnsatzReplEvaluateResult> {
+export async function evaluateReplInEditor(code: string, uri?: string): Promise<EditorReplEvaluateResult> {
   const c = await lsp(inferLanguageIdFromUri(uri));
-  return c.sendRequest<AnsatzReplEvaluateResult>("modelscript/repl/evaluate", {
+  return c.sendRequest<EditorReplEvaluateResult>("modelscript/repl/evaluate", {
     input: code,
     ...(uri !== undefined ? { uri } : {}),
   });
 }
 
-export async function getOwl2ClassHierarchyInAnsatz(uri: string): Promise<AnsatzOwl2ClassNode[]> {
+export async function getOwl2ClassHierarchyInEditor(uri: string): Promise<EditorOwl2ClassNode[]> {
   const c = await lsp(inferLanguageIdFromUri(uri) ?? "owl2");
-  const res = await c.sendRequest<AnsatzOwl2ClassNode[] | null>("modelscript/owl2/classHierarchy", { uri });
+  const res = await c.sendRequest<EditorOwl2ClassNode[] | null>("modelscript/owl2/classHierarchy", { uri });
   return Array.isArray(res) ? res : [];
 }
 
-export interface AnsatzRelationalTokenSpan {
+export interface EditorRelationalTokenSpan {
   index: number;
   text: string;
   startOffset: number;
@@ -1647,7 +1647,7 @@ export interface AnsatzRelationalTokenSpan {
   ontologyIri?: string | undefined;
 }
 
-export interface AnsatzGeneratorGroupSummary {
+export interface EditorGeneratorGroupSummary {
   groupId: number;
   label: string;
   primaryRelType: number;
@@ -1657,7 +1657,7 @@ export interface AnsatzGeneratorGroupSummary {
   toleranceSpec?: { lower?: number | undefined; upper?: number | undefined; unit?: string | undefined } | undefined;
 }
 
-export interface AnsatzRelationalHypergraphRecord {
+export interface EditorRelationalHypergraphRecord {
   exampleId: string;
   uri: string;
   dialect: string;
@@ -1666,11 +1666,11 @@ export interface AnsatzRelationalHypergraphRecord {
   groupIds: number[];
   relTypeIds: number[];
   relSigns: number[];
-  spans: AnsatzRelationalTokenSpan[];
-  groups: AnsatzGeneratorGroupSummary[];
+  spans: EditorRelationalTokenSpan[];
+  groups: EditorGeneratorGroupSummary[];
 }
 
-export interface AnsatzHypergraphTokenOverride {
+export interface EditorHypergraphTokenOverride {
   tokenIndex?: number | undefined;
   symbolName?: string | undefined;
   groupId?: number | undefined;
@@ -1680,23 +1680,23 @@ export interface AnsatzHypergraphTokenOverride {
   toleranceSpec?: { lower?: number | undefined; upper?: number | undefined; unit?: string | undefined } | undefined;
 }
 
-export interface AnsatzRelationalHypergraphResponse {
+export interface EditorRelationalHypergraphResponse {
   success: boolean;
-  record?: AnsatzRelationalHypergraphRecord | undefined;
+  record?: EditorRelationalHypergraphRecord | undefined;
   cached?: boolean | undefined;
   error?: string | undefined;
 }
 
-export async function getRelationalHypergraphInAnsatz(
+export async function getRelationalHypergraphInEditor(
   uri: string,
   options?: {
     source?: string | undefined;
     dialect?: string | undefined;
-    overrides?: AnsatzHypergraphTokenOverride[] | undefined;
+    overrides?: EditorHypergraphTokenOverride[] | undefined;
   },
-): Promise<AnsatzRelationalHypergraphResponse> {
+): Promise<EditorRelationalHypergraphResponse> {
   const c = await lsp(options?.dialect ?? inferLanguageIdFromUri(uri));
-  return c.sendRequest<AnsatzRelationalHypergraphResponse>("modelscript/getRelationalHypergraph", {
+  return c.sendRequest<EditorRelationalHypergraphResponse>("modelscript/getRelationalHypergraph", {
     uri,
     ...(options?.source !== undefined ? { source: options.source } : {}),
     ...(options?.dialect !== undefined ? { dialect: options.dialect } : {}),

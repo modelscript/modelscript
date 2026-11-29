@@ -8,7 +8,7 @@ import {
   type TabularMutationRequest,
   type TabularRow,
 } from "@modelscript/dsl/dsl";
-import { compressAnsatzPayload } from "@modelscript/editor/workbench/util/permalink";
+import { compressEditorPayload } from "@modelscript/editor/workbench/util/permalink";
 import { buildReqIfDiagram, renderReqIfDiagramSvg } from "@modelscript/reqif/diagram";
 import {
   applyReqIfTabularMutation,
@@ -738,7 +738,7 @@ export const ReqifViewer: React.FC<ReqifViewerProps> = ({
 
   const handleOpenInModelScriptEditor = useCallback(() => {
     const title = specTitle || "Specification.reqif";
-    const encoded = compressAnsatzPayload({
+    const encoded = compressEditorPayload({
       v: 1,
       lang: "reqif",
       code: xmlText,
@@ -1589,10 +1589,10 @@ export const ReqifViewer: React.FC<ReqifViewerProps> = ({
               <PillButton
                 $isDark={isDark}
                 onClick={handleOpenInModelScriptEditor}
-                title="Open in Ansatz (powered by ModelScript)"
+                title="Open in ModelScript (powered by ModelScript)"
               >
                 <DraftingTriangleIcon size={12} style={{ verticalAlign: -1, marginRight: 4 }} />
-                Ansatz
+                ModelScript
               </PillButton>
             )}
           </div>

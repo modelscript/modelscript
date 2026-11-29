@@ -227,18 +227,18 @@ Model {
       );
     });
 
-    it("assigns unique LSP document URIs per Ansatz instance and allows diagram-only edits", () => {
-      const ansatzSrc = fs.readFileSync(
+    it("assigns unique LSP document URIs per ModelScript instance and allows diagram-only edits", () => {
+      const modelscriptSrc = fs.readFileSync(
         path.resolve(import.meta.dirname, "../../../packages/editor/src/workbench/ModelScriptEditor.tsx"),
         "utf8",
       );
       assert.ok(
-        ansatzSrc.includes("file:///embed_${nextEmbedAnsatzId++}_document"),
-        "Ansatz must assign a unique per-instance LSP URI to prevent cross-card AST collisions",
+        modelscriptSrc.includes("file:///embed_${nextEmbedModelScriptId++}_document"),
+        "ModelScript must assign a unique per-instance LSP URI to prevent cross-card AST collisions",
       );
       assert.ok(
-        ansatzSrc.includes("applyLspTextEditsToString"),
-        "Ansatz must apply LSP text edits directly to source state when Monaco is unmounted",
+        modelscriptSrc.includes("applyLspTextEditsToString"),
+        "ModelScript must apply LSP text edits directly to source state when Monaco is unmounted",
       );
     });
 
@@ -277,7 +277,7 @@ Model {
       );
       assert.ok(
         dispatcherSrc.includes("standalone: false"),
-        "ViewerDispatcher must force standalone: false so embedded viewers do not duplicate CardFooter's Open in Ansatz button",
+        "ViewerDispatcher must force standalone: false so embedded viewers do not duplicate CardFooter's Open in ModelScript button",
       );
 
       const viewersWithoutTelemetrySidebar = [
@@ -304,7 +304,10 @@ Model {
         path.resolve(import.meta.dirname, "../src/components/artifacts/ReqifViewer.tsx"),
         "utf8",
       );
-      assert.ok(!reqifSrc.includes("/ansatz?m="), "ReqifViewer must route to /editor#m= rather than legacy /ansatz?m=");
+      assert.ok(
+        !reqifSrc.includes("/modelscript?m="),
+        "ReqifViewer must route to /editor#m= rather than legacy /modelscript?m=",
+      );
     });
 
     it("extracts primary simulatable Modelica class and ensures LSP parser readiness before simulation", async () => {
@@ -368,8 +371,8 @@ Model {
         "../src/components/artifacts/ArtifactViewCard.tsx",
         "../src/components/artifacts/card/CardFooter.tsx",
         "../src/components/artifacts/card/StudioHeader.tsx",
-        "../../../packages/editor/src/workbench/panels/AnsatzFloatingDock.tsx",
-        "../../../packages/editor/src/workbench/panels/AnsatzVisualizerPane.tsx",
+        "../../../packages/editor/src/workbench/panels/EditorFloatingDock.tsx",
+        "../../../packages/editor/src/workbench/panels/EditorVisualizerPane.tsx",
       ];
       for (const relPath of gatedFiles) {
         const src = fs.readFileSync(path.resolve(import.meta.dirname, relPath), "utf8");
@@ -471,10 +474,10 @@ Model {
       );
     });
 
-    it("supports multi-file maps, stateful view permalinks, and ?ansatz=<id> parity across Ansatz and Embed", async () => {
-      const { compressAnsatzPayload, decompressAnsatzPayload, resolveAnsatzShortlink } =
+    it("supports multi-file maps, stateful view permalinks, and ?modelscript=<id> parity across ModelScript and Embed", async () => {
+      const { compressEditorPayload, decompressEditorPayload, resolveEditorShortlink } =
         await import("../../../packages/editor/src/workbench/util/permalink");
-      assert.strictEqual(typeof resolveAnsatzShortlink, "function");
+      assert.strictEqual(typeof resolveEditorShortlink, "function");
 
       const multiFilePayload = {
         v: 1,
@@ -489,9 +492,9 @@ Model {
         title: "Multi-File System",
         view: "simulation",
       };
-      const token = compressAnsatzPayload(multiFilePayload);
-      const decoded = decompressAnsatzPayload(`#m=${token}`);
-      assert.ok(decoded, "Must decompress multi-file ansatz payload");
+      const token = compressEditorPayload(multiFilePayload);
+      const decoded = decompressEditorPayload(`#m=${token}`);
+      assert.ok(decoded, "Must decompress multi-file modelscript payload");
       assert.strictEqual(decoded?.activeFile, "Main.mo");
       assert.strictEqual(decoded?.view, "simulation");
       assert.deepStrictEqual(decoded?.files, multiFilePayload.files);
@@ -505,18 +508,18 @@ Model {
         "utf8",
       );
       assert.ok(
-        modelScriptEditorSrc.includes("resolveAnsatzShortlink") && embedSrc.includes("resolveAnsatzShortlink"),
-        "Both ModelScriptEditorPage and EmbedModelScriptEditorPage must share resolveAnsatzShortlink for ?ansatz=<id> parity",
+        modelScriptEditorSrc.includes("resolveEditorShortlink") && embedSrc.includes("resolveEditorShortlink"),
+        "Both ModelScriptEditorPage and EmbedModelScriptEditorPage must share resolveEditorShortlink for ?modelscript=<id> parity",
       );
       const sidebarSrc = fs.readFileSync(
-        path.resolve(import.meta.dirname, "../../../packages/editor/src/workbench/panels/AnsatzLeftSidebar.tsx"),
+        path.resolve(import.meta.dirname, "../../../packages/editor/src/workbench/panels/EditorLeftSidebar.tsx"),
         "utf8",
       );
       assert.ok(
         (modelScriptEditorSrc.includes('aria-label="Project files"') ||
           sidebarSrc.includes('aria-label="Project files"')) &&
           modelScriptEditorSrc.includes("onActiveViewChange"),
-        "ModelScriptEditorPage/AnsatzLeftSidebar must render multi-file project tabs and synchronize active view changes",
+        "ModelScriptEditorPage/EditorLeftSidebar must render multi-file project tabs and synchronize active view changes",
       );
     });
 
@@ -695,15 +698,15 @@ Model {
         "CadStepViewer must support localClippingEnabled section planes and 3D surface point coordinate probing",
       );
 
-      const ansatzCadDir = path.resolve(import.meta.dirname, "../../../packages/cad-viewer/src");
-      const ansatzCadSrc = ["CadViewer.tsx", "CadCommandIsland.tsx"]
-        .map((f) => fs.readFileSync(path.join(ansatzCadDir, f), "utf8"))
+      const modelscriptCadDir = path.resolve(import.meta.dirname, "../../../packages/cad-viewer/src");
+      const modelscriptCadSrc = ["CadViewer.tsx", "CadCommandIsland.tsx"]
+        .map((f) => fs.readFileSync(path.join(modelscriptCadDir, f), "utf8"))
         .join("\n");
       assert.ok(
-        ansatzCadSrc.includes("clipAxis") &&
-          ansatzCadSrc.includes("explosionFactor") &&
-          ansatzCadSrc.includes("Assembly explode factor"),
-        "Ansatz CadViewer must include interactive section cutting planes and assembly explosion slider",
+        modelscriptCadSrc.includes("clipAxis") &&
+          modelscriptCadSrc.includes("explosionFactor") &&
+          modelscriptCadSrc.includes("Assembly explode factor"),
+        "ModelScript CadViewer must include interactive section cutting planes and assembly explosion slider",
       );
 
       const cmdPaletteSrc = fs.readFileSync(
@@ -712,7 +715,7 @@ Model {
       );
       assert.ok(
         cmdPaletteSrc.includes("action-eng-simulate") &&
-          cmdPaletteSrc.includes("modelscript:ansatz-command") &&
+          cmdPaletteSrc.includes("modelscript:editor-command") &&
           cmdPaletteSrc.includes("Switch View: Simulation Oscilloscope"),
         "CommandPalette must expose context-aware Engineering & Simulation actions on /editor and /render-artifact routes",
       );
@@ -832,7 +835,7 @@ end DoublePendulum3D;
       );
     });
 
-    it("wires procedural meshes, quaternion transforms, and 3D preview tabs across CadViewer, Ansatz, and Post-Artifact Viewers", () => {
+    it("wires procedural meshes, quaternion transforms, and 3D preview tabs across CadViewer, ModelScript, and Post-Artifact Viewers", () => {
       const cadViewerSrc = fs.readFileSync(
         path.resolve(import.meta.dirname, "../../../packages/cad-viewer/src/CadViewer.tsx"),
         "utf8",
@@ -854,14 +857,14 @@ end DoublePendulum3D;
       );
 
       const engineSrc = fs.readFileSync(
-        path.resolve(import.meta.dirname, "../../../packages/editor/src/workbench/hooks/useAnsatzEngine.ts"),
+        path.resolve(import.meta.dirname, "../../../packages/editor/src/workbench/hooks/useEditorEngine.ts"),
         "utf8",
       );
       assert.ok(
         engineSrc.includes("parseSourceCadVariables") &&
           engineSrc.includes("...(comp.defaults ?? {})") &&
           engineSrc.includes("lastSimTrajectoryRef"),
-        "useAnsatzEngine must synchronously extract source 3D visualizers, pass MSL defaults to AnimationController, and retain simulation trajectory across async CAD resolution",
+        "useEditorEngine must synchronously extract source 3D visualizers, pass MSL defaults to AnimationController, and retain simulation trajectory across async CAD resolution",
       );
 
       const diagramViewerSrc = fs.readFileSync(
@@ -880,17 +883,17 @@ end DoublePendulum3D;
         "utf8",
       );
       assert.ok(
-        codeViewerSrc.includes('viewMode === "3d"') && codeViewerSrc.includes("initialView={ansatzInitialView}"),
-        "ModelicaCodeViewer must include a 3D animation tab wired to Ansatz initialView={ansatzInitialView}",
+        codeViewerSrc.includes('viewMode === "3d"') && codeViewerSrc.includes("initialView={modelscriptInitialView}"),
+        "ModelicaCodeViewer must include a 3D animation tab wired to ModelScript initialView={modelscriptInitialView}",
       );
 
       const visualizerPaneSrc = fs.readFileSync(
-        path.resolve(import.meta.dirname, "../../../packages/editor/src/workbench/panels/AnsatzVisualizerPane.tsx"),
+        path.resolve(import.meta.dirname, "../../../packages/editor/src/workbench/panels/EditorVisualizerPane.tsx"),
         "utf8",
       );
       assert.ok(
         visualizerPaneSrc.includes("getDiagramPalette"),
-        "AnsatzVisualizerPane must load diagram palette stencils via getDiagramPalette",
+        "EditorVisualizerPane must load diagram palette stencils via getDiagramPalette",
       );
       const modelicaLangSrc = fs.readFileSync(
         path.resolve(import.meta.dirname, "../../../languages/modelica/src/language.ts"),
@@ -1263,7 +1266,7 @@ end DoublePendulum3D;
       );
       assert.ok(
         qifViewerSrc.includes("Boolean(viewConfig?.standalone)"),
-        "QifViewer must gate Open in Ansatz header button behind viewConfig.standalone",
+        "QifViewer must gate Open in ModelScript header button behind viewConfig.standalone",
       );
       assert.ok(
         !qifViewerSrc.includes('width="335px"') && !qifViewerSrc.includes("top={10} left={10}"),
@@ -1293,7 +1296,7 @@ end DoublePendulum3D;
       );
     });
 
-    it("verifies URDF robotics viewer and diagram integration in Ansatz", async () => {
+    it("verifies URDF robotics viewer and diagram integration in ModelScript", async () => {
       const dispatcherSrc = fs.readFileSync(
         path.resolve(import.meta.dirname, "../src/components/artifacts/card/ViewerDispatcher.tsx"),
         "utf8",

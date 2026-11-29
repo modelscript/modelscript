@@ -16,11 +16,11 @@ import {
 } from "../../transport.js";
 import { getLsp, startLsp } from "./lsp-worker";
 
-export type AnsatzLspTransport = EditorLspTransport;
 export {
   createHttpLspTransport,
   getCustomEditorLspTransport as getCustomLspTransport,
   setActiveEditorLspTransport as setActiveLspTransport,
+  type EditorLspTransport,
 };
 
 /**

@@ -227,14 +227,14 @@ export function buildRecipeBlogMarkdownDraft(
 export function buildTrainingRecipeArtifactPayload(
   formInput: TrainingRecipeComposerInput,
 ): TrainingRecipeArtifactPayload {
-  const packageName = formInput.packageName.trim() || "@ansatz/untitled-recipe";
+  const packageName = formInput.packageName.trim() || "@modelscript/untitled-recipe";
   const version = formInput.version.trim() || "0.1.0";
   const title = formInput.title?.trim() || `${packageName}@${version}`;
   const viewType: "training-recipe" | "memory-shard" =
     formInput.kind === "memory-shard" ? "memory-shard" : "training-recipe";
 
   const targetModel: SmallLlmRecipeTarget = {
-    baseModel: formInput.baseModel.trim() || "ansatz-core-1.5b",
+    baseModel: formInput.baseModel.trim() || "modelscript-core-1.5b",
     parameterScale: formInput.parameterScale.trim() || "1.5B",
     mode: formInput.mode,
     ...(formInput.loraRank !== undefined ? { loraRank: formInput.loraRank } : {}),
@@ -273,7 +273,7 @@ export function buildTrainingRecipeArtifactPayload(
   const memoryPins: MemoryShardPin[] = (formInput.memoryPins ?? [])
     .filter((pin) => pin.packageName.trim().length > 0)
     .map((pin) => ({
-      originNode: pin.originNode.trim() || "ansatz.social",
+      originNode: pin.originNode.trim() || "modelscript.net",
       packageName: pin.packageName.trim(),
       version: pin.version.trim() || "latest",
       signerPubkey: pin.signerPubkey.trim(),

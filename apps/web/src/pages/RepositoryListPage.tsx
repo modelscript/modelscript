@@ -390,8 +390,8 @@ function parseRepositoryInput(
   } else if (host === "gitlab.com" || host.endsWith(".gitlab.com")) {
     provider = "gitlab";
   } else if (
-    host === "ansatz.social" ||
-    host.endsWith(".ansatz.social") ||
+    host === "modelscript.net" ||
+    host.endsWith(".modelscript.net") ||
     host === "modelscript.org" ||
     host.endsWith(".modelscript.org") ||
     host === "localhost" ||
@@ -399,7 +399,7 @@ function parseRepositoryInput(
   ) {
     provider = "local";
   } else {
-    throw new Error("Supported providers are GitHub, GitLab, or Ansatz Git (owner/repo)");
+    throw new Error("Supported providers are GitHub, GitLab, or ModelScript Git (owner/repo)");
   }
 
   const parts = parsedUrl.pathname
@@ -420,7 +420,7 @@ const RepositoryListPage: React.FC = () => {
   const hasRepos = useFeatureFlag(["git_repositories", "repositories"]);
   const { token, user } = useAuth();
   const branding = useInstanceBranding();
-  const brandName = branding.instanceName || "Ansatz";
+  const brandName = branding.instanceName || "ModelScript Network";
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const searchInputRef = useRef<HTMLInputElement>(null);

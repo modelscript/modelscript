@@ -308,7 +308,7 @@ The MCP server exposes live workspace state as URI-addressable resources (`packa
 
 ## Part II: VS Code Extension & Studio Workbench
 
-The official ModelScript extension (`modelscript.modelscript`, source in `apps/ide/` and `packages/lsp/`) runs both in **VS Code Desktop** (Node.js extension host) and **VS Code for the Web / Studio (`https://ansatz.social/studio`)** (100% browser WebWorker host).
+The official ModelScript extension (`modelscript.modelscript`, source in `apps/ide/` and `packages/lsp/`) runs both in **VS Code Desktop** (Node.js extension host) and **VS Code for the Web / Studio (`https://modelscript.net/studio`)** (100% browser WebWorker host).
 
 ### 1. Polyglot Language Server (`@modelscript/lsp`)
 
@@ -348,7 +348,7 @@ ModelScript registers a full **Debug Adapter Protocol** implementation (`"type":
 
 - **Virtual FileSystem Providers**:
   - `modelica://`: Read-only browsable virtual filesystem mounting the bundled Modelica Standard Library (MSL) and installed registry packages (`.modelscript/packages/`).
-  - `memfs://`: Ephemeral in-memory workspace used in the browser Studio (`ansatz.social/studio`).
+  - `memfs://`: Ephemeral in-memory workspace used in the browser Studio (`modelscript.net/studio`).
   - `github://`: Zero-clone direct browsing and editing of remote GitHub repositories.
 - **ModelScript Interactive Notebooks (`modelscript.monbNotebook`)**:
   - Native VS Code `NotebookSerializer` and `NotebookController` for `.monb` files.
@@ -424,5 +424,5 @@ When an engineering post or comment mentions an automated bot (`@dynamics_bot`):
    - `simulating`: The bot is running numerical integrators and preparing trajectory data.
    - `done`: The reply is posted and the UI automatically appends the completed card.
 3. **Interactive Artifact Synthesis**:
-   - `ansatz`: Inline interactive Modelica code view with syntax highlighting and verification badges.
+   - `modelscript`: Inline interactive Modelica code view with syntax highlighting and verification badges.
    - `vega-plot`: Interactive Vega-Lite timeseries charts with state variable selection and trajectory zoom.

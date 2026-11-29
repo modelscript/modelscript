@@ -7,16 +7,16 @@ export interface BlogAuthor {
   handle?: string;
   twitter?: string;
   linkedin?: string;
-  ansatz?: string;
+  modelscript?: string;
 }
 
 export const AUTHORS: Record<string, BlogAuthor> = {
   omar: {
     id: "omar",
     name: "Mohamad Omar Nachawati",
-    role: "Creator of ModelScript & Ansatz",
+    role: "Creator of ModelScript",
     handle: "@omar",
-    ansatz: "https://ansatz.social/@omar",
+    msnet: "https://modelscript.net/@omar",
     twitter: "https://x.com/modelscript",
     linkedin: "https://www.linkedin.com/company/modelscript",
   },
@@ -25,7 +25,7 @@ export const AUTHORS: Record<string, BlogAuthor> = {
     name: "ModelScript Team",
     role: "Engineering",
     handle: "@modelscript",
-    ansatz: "https://ansatz.social/@modelscript",
+    msnet: "https://modelscript.net/@modelscript",
     twitter: "https://x.com/modelscript",
     linkedin: "https://www.linkedin.com/company/modelscript",
   },

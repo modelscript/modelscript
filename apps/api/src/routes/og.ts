@@ -119,7 +119,7 @@ export function formatOgRmse(val: number): string {
 
 export function parseTrainingRecipePreview(
   input: TrainingRecipeOgInput,
-  defaultTitle: string = "Ansatz ML Artifact",
+  defaultTitle: string = "ModelScript ML Artifact",
 ): ParsedTrainingRecipePreview {
   let rawCfg: Record<string, unknown> = {};
   if (typeof input.view_config === "string" && input.view_config.trim().length > 0) {
@@ -273,8 +273,8 @@ const KIND_STYLES: Record<
  */
 export function renderTrainingRecipeOgSvg(
   input: TrainingRecipeOgInput,
-  host: string = "https://ansatz.social",
-  brandName: string = "Ansatz",
+  host: string = "https://modelscript.net",
+  brandName: string = "ModelScript Network",
 ): string {
   const parsed = parseTrainingRecipePreview(input, `${brandName} Training Recipe`);
   const style = KIND_STYLES[parsed.kind];
@@ -530,7 +530,7 @@ export function ogRouter(database: LibraryDatabase): Router {
 
   function getBaseContext(req: Request) {
     const settings = database.getInstanceSettings();
-    const brandName = settings.instanceName || "Ansatz";
+    const brandName = settings.instanceName || "ModelScript Network";
     const host = resolveRequestHost(req);
     const isCorporate = isCorporateOrAirgapTier(settings);
     return { brandName, host, isCorporate };

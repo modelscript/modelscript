@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-export type CitationStyleId = "apa" | "mla" | "ieee" | "chicago" | "harvard" | "vancouver" | "acm" | "ansatz-urn";
+export type CitationStyleId = "apa" | "mla" | "ieee" | "chicago" | "harvard" | "vancouver" | "acm" | "modelscript-urn";
 
 export type CitationExportFormatId = "bibtex" | "biblatex" | "ris" | "csl-json" | "cff" | "enw";
 
@@ -46,7 +46,7 @@ export const CITATION_STYLES: Array<{ id: CitationStyleId; label: string; descri
   { id: "harvard", label: "Harvard", description: "Harvard Reference Style" },
   { id: "vancouver", label: "Vancouver", description: "ICMJE / Biomedical & Engineering" },
   { id: "acm", label: "ACM", description: "Association for Computing Machinery" },
-  { id: "ansatz-urn", label: "Ansatz URN", description: "In-post inline citation syntax" },
+  { id: "modelscript-urn", label: "ModelScript URN", description: "In-post inline citation syntax" },
 ];
 
 export const CITATION_EXPORT_FORMATS: Array<{
@@ -101,11 +101,11 @@ export const CITATION_EXPORT_FORMATS: Array<{
 ];
 
 /**
- * Normalizes any raw citation identifier, DOI, OpenAlex ID, ArXiv ID, or URN into a canonical Ansatz URN.
+ * Normalizes any raw citation identifier, DOI, OpenAlex ID, ArXiv ID, or URN into a canonical ModelScript URN.
  */
 export function normalizeCitationUrn(raw: string): string {
   let cleaned = String(raw || "").trim();
-  if (!cleaned) return "urn:ansatz:unknown";
+  if (!cleaned) return "urn:modelscript:unknown";
 
   try {
     cleaned = decodeURIComponent(cleaned);
@@ -166,12 +166,12 @@ export function normalizeCitationUrn(raw: string): string {
 }
 
 /**
- * Builds the canonical Ansatz source page URL for any URN or identifier.
+ * Builds the canonical ModelScript source page URL for any URN or identifier.
  */
 export function buildSourcePageUrl(urnOrId: string): string {
   const norm = normalizeCitationUrn(urnOrId);
-  if (norm.startsWith("urn:ansatz:post:")) {
-    const postId = norm.slice("urn:ansatz:post:".length);
+  if (norm.startsWith("urn:modelscript:post:")) {
+    const postId = norm.slice("urn:modelscript:post:".length);
     return `/posts/${encodeURIComponent(postId)}`;
   }
   return `/sources/${encodeURIComponent(norm)}`;
@@ -183,7 +183,7 @@ export function generateCitationKey(
   title: string,
   fallbackId?: string,
 ): string {
-  const firstAuthor = authors[0]?.family || authors[0]?.name?.replace(/^@/, "").split(/\s+/).pop() || "ansatz";
+  const firstAuthor = authors[0]?.family || authors[0]?.name?.replace(/^@/, "").split(/\s+/).pop() || "modelscript";
   const cleanAuthor = firstAuthor.toLowerCase().replace(/[^a-z0-9]/g, "") || "source";
   const stopWords = new Set(["the", "a", "an", "of", "for", "in", "on", "and", "to", "with", "by", "from"]);
   const firstWord =
@@ -202,7 +202,7 @@ export function generateCitationKey(
 export function formatCitation(target: CitationTarget, style: CitationStyleId = "apa"): string {
   const year = target.publicationYear || new Date().getFullYear();
   const title = target.title || "Untitled";
-  const venue = target.venueName || target.publisher || "Ansatz";
+  const venue = target.venueName || target.publisher || "ModelScript";
   const vol = target.volume ? String(target.volume) : "";
   const iss = target.issue ? String(target.issue) : "";
   const pages = target.pages ? String(target.pages) : "";
@@ -210,9 +210,9 @@ export function formatCitation(target: CitationTarget, style: CitationStyleId = 
     ? `https://doi.org/${target.doi}`
     : target.url.startsWith("http")
       ? target.url
-      : `${typeof window !== "undefined" ? window.location.origin : "https://ansatz.social"}${target.url}`;
+      : `${typeof window !== "undefined" ? window.location.origin : "https://modelscript.net"}${target.url}`;
 
-  const authors = target.authors && target.authors.length > 0 ? target.authors : [{ name: "Ansatz Contributors" }];
+  const authors = target.authors && target.authors.length > 0 ? target.authors : [{ name: "ModelScript Contributors" }];
 
   const formatApaAuthor = (a: CitationAuthor) => {
     const cleanName = a.name.replace(/^@/, "").trim();
@@ -228,7 +228,7 @@ export function formatCitation(target: CitationTarget, style: CitationStyleId = 
     return `${family}, ${initials}`;
   };
 
-  if (style === "ansatz-urn") {
+  if (style === "modelscript-urn") {
     return `[@${target.urn}]`;
   }
 
@@ -347,8 +347,8 @@ export function exportCitation(target: CitationTarget, format: CitationExportFor
     ? `https://doi.org/${target.doi}`
     : target.url.startsWith("http")
       ? target.url
-      : `${typeof window !== "undefined" ? window.location.origin : "https://ansatz.social"}${target.url}`;
-  const authors = target.authors && target.authors.length > 0 ? target.authors : [{ name: "Ansatz Contributors" }];
+      : `${typeof window !== "undefined" ? window.location.origin : "https://modelscript.net"}${target.url}`;
+  const authors = target.authors && target.authors.length > 0 ? target.authors : [{ name: "ModelScript Contributors" }];
 
   if (format === "csl-json") {
     return JSON.stringify(
@@ -375,7 +375,7 @@ export function exportCitation(target: CitationTarget, format: CitationExportFor
           }),
           issued: { "date-parts": [[year]] },
           "container-title": target.venueName,
-          publisher: target.publisher || "Ansatz",
+          publisher: target.publisher || "ModelScript",
           volume: target.volume || undefined,
           issue: target.issue || undefined,
           page: target.pages || undefined,
@@ -472,8 +472,8 @@ export function exportCitation(target: CitationTarget, format: CitationExportFor
   const fields: Array<[string, string]> = [
     ["author", authorStr],
     ["title", `{${target.title}}`],
-    ["journal", target.venueName || "Ansatz"],
-    ["publisher", target.publisher || "Ansatz"],
+    ["journal", target.venueName || "ModelScript"],
+    ["publisher", target.publisher || "ModelScript"],
   ];
   if (format === "biblatex" && target.publicationDate) {
     fields.push(["date", target.publicationDate.slice(0, 10)]);
@@ -489,14 +489,14 @@ export function exportCitation(target: CitationTarget, format: CitationExportFor
     fields.push(["archivePrefix", "arXiv"]);
   }
   fields.push(["url", linkUrl]);
-  fields.push(["note", `Ansatz URN: ${target.urn}`]);
+  fields.push(["note", `ModelScript URN: ${target.urn}`]);
 
   const body = fields.map(([k, v]) => `  ${k} = {${v}}`).join(",\n");
   return `@${entryType}{${target.citationKey},\n${body}\n}`;
 }
 
 /**
- * Builds a `CitationTarget` from an Ansatz Post object.
+ * Builds a `CitationTarget` from an ModelScript Post object.
  */
 export function buildCitationFromPost(post: {
   id: number | string;
@@ -507,7 +507,7 @@ export function buildCitationFromPost(post: {
   metadata?: Record<string, unknown> | null | undefined;
 }): CitationTarget {
   const postIdStr = String(post.id);
-  const urn = `urn:ansatz:post:${postIdStr}`;
+  const urn = `urn:modelscript:post:${postIdStr}`;
   const rawContent = String(post.content || "").trim();
   const firstLine = rawContent
     .split("\n")[0]
@@ -525,7 +525,7 @@ export function buildCitationFromPost(post: {
       : `Engineering Post #${postIdStr}`);
   const pubDate = post.created_at ? String(post.created_at).slice(0, 10) : new Date().toISOString().slice(0, 10);
   const pubYear = Number(pubDate.slice(0, 4)) || new Date().getFullYear();
-  const authorName = post.author_display_name || post.author_username || "Ansatz Author";
+  const authorName = post.author_display_name || post.author_username || "ModelScript Author";
   const username = post.author_username || "user";
   const authors: CitationAuthor[] = [{ name: authorName, username }];
   const postUrl = `/@${username}/status/${postIdStr}`;
@@ -539,8 +539,8 @@ export function buildCitationFromPost(post: {
     authors,
     publicationYear: pubYear,
     publicationDate: pubDate,
-    venueName: "Ansatz Scientific & Engineering Network",
-    publisher: "Ansatz",
+    venueName: "ModelScript Scientific & Engineering Network",
+    publisher: "ModelScript",
     url: postUrl,
     sourcePageUrl: postUrl,
     citationKey: generateCitationKey(authors, pubYear, title, `post${postIdStr}`),
@@ -548,7 +548,7 @@ export function buildCitationFromPost(post: {
 }
 
 /**
- * Builds a `CitationTarget` from an Ansatz Package / Library release.
+ * Builds a `CitationTarget` from an ModelScript Package / Library release.
  */
 export function buildCitationFromPackage(pkg: {
   name: string;
@@ -560,10 +560,10 @@ export function buildCitationFromPackage(pkg: {
   repositoryUrl?: string | null | undefined;
 }): CitationTarget {
   const version = pkg.version || "1.0.0";
-  const urn = `urn:ansatz:package:${pkg.name}@${version}`;
+  const urn = `urn:modelscript:package:${pkg.name}@${version}`;
   const pubDate = pkg.publishedAt ? String(pkg.publishedAt).slice(0, 10) : new Date().toISOString().slice(0, 10);
   const pubYear = Number(pubDate.slice(0, 4)) || new Date().getFullYear();
-  const authorName = pkg.author || pkg.name.split(".")[0] || "Ansatz Maintainer";
+  const authorName = pkg.author || pkg.name.split(".")[0] || "ModelScript Maintainer";
   const authors: CitationAuthor[] = [{ name: authorName }];
   const title = `${pkg.name} (v${version})`;
 
@@ -573,12 +573,12 @@ export function buildCitationFromPackage(pkg: {
     entityId: `${pkg.name}@${version}`,
     title,
     subtitle: "Engineering Model & Simulation Library Package",
-    abstract: pkg.description || `Version ${version} of the ${pkg.name} engineering package on Ansatz.`,
+    abstract: pkg.description || `Version ${version} of the ${pkg.name} engineering package on ModelScript.`,
     authors,
     publicationYear: pubYear,
     publicationDate: pubDate,
-    venueName: "Ansatz Package Registry",
-    publisher: "Ansatz",
+    venueName: "ModelScript Package Registry",
+    publisher: "ModelScript",
     volume: version,
     license: pkg.license || "MIT / Modelica-2",
     url: `/packages/${encodeURIComponent(pkg.name)}/${encodeURIComponent(version)}`,
@@ -588,7 +588,7 @@ export function buildCitationFromPackage(pkg: {
 }
 
 /**
- * Builds a `CitationTarget` from an Ansatz Artifact View.
+ * Builds a `CitationTarget` from an ModelScript Artifact View.
  */
 export function buildCitationFromArtifact(artifact: {
   id: number;
@@ -602,12 +602,13 @@ export function buildCitationFromArtifact(artifact: {
   description?: string | null | undefined;
   localPdfUrl?: string | null | undefined;
 }): CitationTarget {
-  const urn = `urn:ansatz:artifact:${artifact.id}`;
+  const urn = `urn:modelscript:artifact:${artifact.id}`;
   const viewTypeLabel = String(artifact.viewType || artifact.type || "engineering").toUpperCase();
   const title = artifact.title || `${viewTypeLabel} Reproducible Artifact #${artifact.id}`;
   const pubDate = artifact.createdAt ? String(artifact.createdAt).slice(0, 10) : new Date().toISOString().slice(0, 10);
   const pubYear = Number(pubDate.slice(0, 4)) || new Date().getFullYear();
-  const authorName = artifact.authorDisplayName || artifact.authorName || artifact.authorUsername || "Ansatz Creator";
+  const authorName =
+    artifact.authorDisplayName || artifact.authorName || artifact.authorUsername || "ModelScript Creator";
   const authors: CitationAuthor[] = [{ name: authorName, username: artifact.authorUsername || undefined }];
 
   return {
@@ -616,12 +617,12 @@ export function buildCitationFromArtifact(artifact: {
     entityId: String(artifact.id),
     title,
     subtitle: `${viewTypeLabel} Interactive Engineering Artifact`,
-    abstract: artifact.description || `${title} archived on Ansatz.`,
+    abstract: artifact.description || `${title} archived on ModelScript.`,
     authors,
     publicationYear: pubYear,
     publicationDate: pubDate,
-    venueName: "Ansatz Reproducible Artifact Archive",
-    publisher: "Ansatz",
+    venueName: "ModelScript Reproducible Artifact Archive",
+    publisher: "ModelScript",
     url: `/render-artifact/${artifact.id}`,
     sourcePageUrl: buildSourcePageUrl(urn),
     localPdfUrl: artifact.localPdfUrl || null,
@@ -630,7 +631,7 @@ export function buildCitationFromArtifact(artifact: {
 }
 
 /**
- * Builds a `CitationTarget` from an Ansatz Repository card/entity.
+ * Builds a `CitationTarget` from an ModelScript Repository card/entity.
  */
 export function buildCitationFromRepo(repo: {
   provider: string;
@@ -640,9 +641,9 @@ export function buildCitationFromRepo(repo: {
   defaultBranch?: string | null | undefined;
 }): CitationTarget {
   const fullPath = `${repo.provider}/${repo.namespace}/${repo.project}`;
-  const urn = `urn:ansatz:repo:${fullPath}`;
+  const urn = `urn:modelscript:repo:${fullPath}`;
   const pubYear = new Date().getFullYear();
-  const authors: CitationAuthor[] = [{ name: repo.namespace || "Ansatz Maintainer" }];
+  const authors: CitationAuthor[] = [{ name: repo.namespace || "ModelScript Maintainer" }];
   const title = `${repo.namespace}/${repo.project}`;
 
   return {
@@ -651,12 +652,12 @@ export function buildCitationFromRepo(repo: {
     entityId: fullPath,
     title,
     subtitle: "Version-Controlled Engineering Repository",
-    abstract: repo.description || `Engineering repository ${title} hosted on Ansatz.`,
+    abstract: repo.description || `Engineering repository ${title} hosted on ModelScript.`,
     authors,
     publicationYear: pubYear,
     publicationDate: `${pubYear}-01-01`,
-    venueName: "Ansatz Git Server",
-    publisher: "Ansatz",
+    venueName: "ModelScript Git Server",
+    publisher: "ModelScript",
     volume: repo.defaultBranch || "main",
     url: `/repos/${fullPath}`,
     sourcePageUrl: buildSourcePageUrl(urn),
@@ -689,16 +690,16 @@ export function buildCitationFromScholarlyWork(work: {
   sourcePageUrl?: string | undefined;
   localPdfUrl?: string | null | undefined;
   citationKey?: string | undefined;
-  ansatzEntityType?: string | null | undefined;
-  ansatzEntityId?: string | null | undefined;
+  modelscriptEntityType?: string | null | undefined;
+  modelscriptEntityId?: string | null | undefined;
 }): CitationTarget {
   const pubYear = work.publicationYear || new Date().getFullYear();
   const authors = work.authors && work.authors.length > 0 ? work.authors : [{ name: "Unknown Author" }];
   const sourcePageUrl = work.sourcePageUrl || buildSourcePageUrl(work.urn);
   return {
     urn: work.urn,
-    entityType: (work.ansatzEntityType as CitationTarget["entityType"]) || "work",
-    entityId: work.ansatzEntityId || work.openalexId || work.urn,
+    entityType: (work.modelscriptEntityType as CitationTarget["entityType"]) || "work",
+    entityId: work.modelscriptEntityId || work.openalexId || work.urn,
     title: work.title,
     subtitle: work.subtitle,
     abstract: work.abstract,
@@ -736,14 +737,14 @@ export function formatShortCitationLabel(urn: string): string {
   if (norm.startsWith("urn:arxiv:")) {
     return `arXiv:${norm.slice("urn:arxiv:".length)}`;
   }
-  if (norm.startsWith("urn:ansatz:post:")) {
-    return `Post #${norm.slice("urn:ansatz:post:".length)}`;
+  if (norm.startsWith("urn:modelscript:post:")) {
+    return `Post #${norm.slice("urn:modelscript:post:".length)}`;
   }
-  if (norm.startsWith("urn:ansatz:package:")) {
-    return `Pkg:${norm.slice("urn:ansatz:package:".length)}`;
+  if (norm.startsWith("urn:modelscript:package:")) {
+    return `Pkg:${norm.slice("urn:modelscript:package:".length)}`;
   }
-  if (norm.startsWith("urn:ansatz:artifact:")) {
-    return `Artifact #${norm.slice("urn:ansatz:artifact:".length)}`;
+  if (norm.startsWith("urn:modelscript:artifact:")) {
+    return `Artifact #${norm.slice("urn:modelscript:artifact:".length)}`;
   }
   if (norm.startsWith("urn:cite:")) {
     return norm.slice("urn:cite:".length);
@@ -753,17 +754,17 @@ export function formatShortCitationLabel(urn: string): string {
 
 /**
  * Automatically transforms textual citations inside post Markdown into clickable Markdown links
- * that resolve to Ansatz Source Pages (`/sources/<encoded_urn>`), while preserving fenced code blocks,
+ * that resolve to ModelScript Source Pages (`/sources/<encoded_urn>`), while preserving fenced code blocks,
  * inline code spans, and existing Markdown links.
  *
  * Supported textual citation syntaxes:
  * - `[@urn:openalex:W2108598243]` or `[@W2108598243]`
  * - `[@urn:doi:10.1016/...]` or `[@doi:10.1016/...]`
  * - `[@urn:arxiv:2104.08682]` or `[@arxiv:2104.08682]`
- * - `[@urn:ansatz:post:42]`, `[@urn:ansatz:package:Modelica@4.0.0]`, `[@urn:ansatz:artifact:7]`
+ * - `[@urn:modelscript:post:42]`, `[@urn:modelscript:package:Modelica@4.0.0]`, `[@urn:modelscript:artifact:7]`
  * - `[@elmqvist2000modelica]` or `[cite:elmqvist2000modelica]`
  * - `\cite{elmqvist2000modelica}`
- * - Bare URNs in prose: `urn:openalex:W2108598243`, `urn:doi:10.1016/...`, `urn:arxiv:...`, `urn:ansatz:...`
+ * - Bare URNs in prose: `urn:openalex:W2108598243`, `urn:doi:10.1016/...`, `urn:arxiv:...`, `urn:modelscript:...`
  */
 export function transformTextualCitationsToMarkdownLinks(markdown: string): string {
   if (!markdown || typeof markdown !== "string") return markdown;
@@ -815,7 +816,7 @@ export function transformTextualCitationsToMarkdownLinks(markdown: string): stri
 
       // 3. Bare URNs in prose (not preceded by `(` or `/` or `@`)
       out = out.replace(
-        /(^|[\s(>])(urn:(?:openalex|doi|arxiv|pmid|isbn|cite|ansatz:(?:post|package|artifact|repo|job|solution|work)):[^\s\])"'>]+)/gi,
+        /(^|[\s(>])(urn:(?:openalex|doi|arxiv|pmid|isbn|cite|msnet:(?:post|package|artifact|repo|job|solution|work)):[^\s\])"'>]+)/gi,
         (_full, prefix: string, rawUrn: string) => {
           const trailingMatch = rawUrn.match(/([.,;:!?]+)$/);
           const trailing = trailingMatch ? trailingMatch[1]! : "";

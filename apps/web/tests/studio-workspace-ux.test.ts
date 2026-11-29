@@ -24,7 +24,7 @@ describe("Studio Landing Page UI/UX & Git Target Resolution", () => {
     );
     assert.ok(
       !content.includes("{brandName} IDE") &&
-        !content.includes("Ansatz IDE") &&
+        !content.includes("ModelScript IDE") &&
         !content.includes("ModelScript Studio"),
       "IdeWorkspacePage must not contain legacy IDE or ModelScript Studio header",
     );
@@ -46,7 +46,7 @@ describe("Studio Landing Page UI/UX & Git Target Resolution", () => {
   it("omits the redundant ModelScript Editor tile to keep Studio focused on multi-file workspaces", () => {
     assert.ok(
       !content.includes('data-testid="studio-editor-tile"') && !content.includes('data-testid="studio-sketch-tile"'),
-      "IdeWorkspacePage must not duplicate Ansatz as a workspace tile",
+      "IdeWorkspacePage must not duplicate ModelScript as a workspace tile",
     );
   });
 

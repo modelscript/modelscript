@@ -103,9 +103,13 @@ export class AssemblyBVH {
   readonly flatAABBs: Float64Array;
   readonly flatItemIds: Int32Array;
   readonly flatNodes: Float64Array;
+  private readonly itemIdsAreInt32: boolean;
 
   constructor(items: BVHItem[], maxLeafSize = 4) {
     this.totalItems = items.length;
+    this.itemIdsAreInt32 = items.every(
+      (it) => typeof it.id === "number" && Number.isInteger(it.id) && it.id >= 0 && it.id <= 0x7fffffff,
+    );
     let maxDepth = 0;
 
     const build = (subset: BVHItem[], currentDepth: number): BVHNode => {
@@ -453,7 +457,7 @@ export class AssemblyBVH {
         ? ((globalThis as { __modelscript_wasm_exports__?: BvhWasmExports | undefined }).__modelscript_wasm_exports__ ??
           null)
         : null;
-    if (this.totalItems > 0 && wasm) {
+    if (this.itemIdsAreInt32 && this.totalItems > 0 && wasm) {
       if (typeof wasm.cad_bvh_tree_raycast === "function" && this.totalNodes > 0) {
         const sc = ensureBvhWasmScratch(wasm, this.totalItems, this.totalNodes);
         const buf = wasm.memory.buffer as ArrayBuffer;

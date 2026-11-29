@@ -4,7 +4,7 @@ import React, { useEffect, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import api, { requestPasswordReset } from "../api";
 import { useAuth } from "../AuthContext";
-import AnsatzMark from "../components/AnsatzLogo";
+import BrandMark from "../components/BrandLogo";
 import { useInstanceBranding } from "../InstanceBrandingContext";
 import { getApiErrorMessage } from "../util/error";
 import { usePageTitle } from "../util/title";
@@ -145,7 +145,9 @@ export default function LoginPage() {
   };
 
   const brandName =
-    !branding.instanceName || branding.instanceName === "Ansatz" ? "Ansatz Network" : branding.instanceName;
+    !branding.instanceName || branding.instanceName === "ModelScript" || branding.instanceName === "ModelScript Network"
+      ? "ModelScript Network"
+      : branding.instanceName;
   const hasOAuthButtons = Boolean(
     authConfig?.oidcEnabled ||
     (!authConfig?.airgapEnforced && authConfig?.oauthProviders && authConfig.oauthProviders.length > 0),
@@ -155,7 +157,7 @@ export default function LoginPage() {
     <PageWrapper>
       <Card>
         <div style={{ marginBottom: "12px" }}>
-          <AnsatzMark
+          <BrandMark
             size={48}
             logoUrl={branding.brandLogoUrl}
             alt={brandName}

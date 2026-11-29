@@ -337,7 +337,7 @@ export const PostActionsBar: React.FC<PostActionsBarProps> = ({
                 const postUrl = `${window.location.origin}/@${displayPost.username || "post"}/status/${displayPost.id}`;
                 navigator
                   .share({
-                    title: `Post by @${displayPost.username || "user"} on Ansatz`,
+                    title: `Post by @${displayPost.username || "user"} on ModelScript`,
                     url: postUrl,
                   })
                   .catch(() => {});

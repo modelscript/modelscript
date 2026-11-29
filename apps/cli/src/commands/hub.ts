@@ -105,13 +105,13 @@ export function generateEnvConfig(options: {
     );
   } else if (options.profile === "flagship") {
     lines.push(
-      `# Public Flagship Hub Defaults (ansatz.social + modelscript.org)`,
+      `# Public Flagship Hub Defaults (modelscript.net + modelscript.org)`,
       `DEPLOYMENT_PRESET=tier3_flagship`,
       `MSX_FEDERATION_MODE=open`,
       `FEDERATION_MODE=open`,
-      `PUBLIC_DOMAIN=${options.domain || "ansatz.social"}`,
+      `PUBLIC_DOMAIN=${options.domain || "modelscript.net"}`,
       `DOCS_DOMAIN=modelscript.org`,
-      `PUBLIC_URL=https://${options.domain || "ansatz.social"}`,
+      `PUBLIC_URL=https://${options.domain || "modelscript.net"}`,
       `EMAIL_DRIVER=smtp`,
       `# Cloudflare Zero Trust Tunnel (Zero Open Inbound Ports)`,
       options.tunnelToken ? `CLOUDFLARE_TUNNEL_TOKEN=${options.tunnelToken}` : `# CLOUDFLARE_TUNNEL_TOKEN=eyJh...`,
@@ -219,7 +219,7 @@ export const HubInit: CommandModule<{}, HubInitArgs> = {
       console.log("  2) federated-lite - Lightweight federated node (embedded SQLite only, low RAM ~1-2GB)");
       console.log("  3) federated      - Full federated node with TimescaleDB telemetry streaming (~4GB RAM)");
       console.log("  4) corporate      - Corporate intranet appliance, OIDC/SSO, air-gapped security");
-      console.log("  5) flagship       - Public flagship hub cluster for ansatz.social & modelscript.org");
+      console.log("  5) flagship       - Public flagship hub cluster for modelscript.net & modelscript.org");
       const answer = await prompt("Choose profile (1-5)", "1");
       if (answer === "2" || answer.toLowerCase() === "federated-lite") profile = "federated-lite";
       else if (answer === "3" || answer.toLowerCase() === "federated") profile = "federated";
@@ -246,7 +246,7 @@ export const HubInit: CommandModule<{}, HubInitArgs> = {
       (profile === "federated" || profile === "federated-lite"
         ? "hub.example.com"
         : profile === "flagship"
-          ? "ansatz.social"
+          ? "modelscript.net"
           : "localhost");
     if (isInteractive && profile !== "standalone" && !args.domain) {
       domain = await prompt("Node domain name", domain);
@@ -307,7 +307,7 @@ export const HubInit: CommandModule<{}, HubInitArgs> = {
       console.log(
         "  2. docker compose -f docker-compose.yml -f docker-compose.prod.yml --env-file .env --profile flagship up -d",
       );
-      console.log("  3. Access Web Platform at https://ansatz.social (Docs at https://modelscript.org)");
+      console.log("  3. Access Web Platform at https://modelscript.net (Docs at https://modelscript.org)");
     } else if (profile === "federated" || profile === "federated-lite") {
       console.log("  1. Review .env and ensure domain DNS or Cloudflare Tunnel is configured");
       console.log(`  2. docker compose --profile ${profile} up -d`);
@@ -426,7 +426,7 @@ export const HubStatus: CommandModule<{}, { url?: string | undefined }> = {
           `Status:             ${readyData.ready || readyData.status === "ready" ? "🟢 READY" : "🟡 " + (readyData.status || "DEGRADED").toUpperCase()}`,
         );
         console.log(`Edition:            ${(readyData.edition || "ce").toUpperCase()}`);
-        console.log(`Instance:           ${readyData.instanceName || "Ansatz"}`);
+        console.log(`Instance:           ${readyData.instanceName || "ModelScript Network"}`);
         console.log(`Federation Mode:    ${readyData.federationMode || "open"}`);
         console.log(`Maintenance Mode:   ${readyData.maintenanceLevel || "off"}`);
         console.log(`Timestamp:          ${readyData.timestamp || new Date().toISOString()}`);
@@ -501,7 +501,7 @@ export async function runHubUpgrade(args: HubUpgradeArgs): Promise<{
     }
   }
 
-  console.log(`\n🚀 Ansatz / ModelScript Hub Rolling Upgrade Orchestrator`);
+  console.log(`\n🚀 ModelScript Network Hub Rolling Upgrade Orchestrator`);
   console.log(`   Target Node:   ${baseUrl}`);
   console.log(`   Compose Dir:   ${composeDir}`);
   console.log(`   Profile:       ${profile}`);
@@ -701,7 +701,7 @@ export const HubUpgrade: CommandModule<object, HubUpgradeArgs> = {
     return yargs
       .positional("url", {
         type: "string",
-        describe: "Base URL of the Ansatz/ModelScript hub node",
+        describe: "Base URL of the ModelScript Network hub node",
         default: "http://localhost:3000",
       })
       .option("tag", {
@@ -1126,8 +1126,8 @@ export const HubRelay: CommandModule<object, HubRelayArgs> = {
 
 export const Hub: CommandModule = {
   command: "hub <command>",
-  aliases: ["ansatz", "node"],
-  describe: "Manage, configure, and inspect Ansatz & ModelScript hub nodes",
+  aliases: ["modelscript", "node"],
+  describe: "Manage, configure, and inspect ModelScript Network hub nodes",
   builder: (yargs) => {
     return yargs
       .command(HubInit)

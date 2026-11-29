@@ -21,7 +21,7 @@ import { escapeHtml } from "../util/escape.js";
 function isSandboxTopupAllowed(): boolean {
   const nodeEnv = process.env["NODE_ENV"];
   const allowSandbox = process.env["ALLOW_SANDBOX_TOPUP"];
-  const ansatzTier = process.env["ANSATZ_TIER"];
+  const modelscriptTier = process.env["MODELSCRIPT_TIER"];
   const stripeKey = process.env["STRIPE_SECRET_KEY"] || "";
   const isLiveStripe = stripeKey.startsWith("sk_live_");
 
@@ -31,7 +31,7 @@ function isSandboxTopupAllowed(): boolean {
   }
 
   // Flagship tier requires explicit opt-in even outside production
-  if (ansatzTier === "tier3_flagship") {
+  if (modelscriptTier === "tier3_flagship") {
     return allowSandbox === "true";
   }
 
@@ -566,7 +566,7 @@ export function billingRouter(database: LibraryDatabase): Router {
         return res.json({ invoice: invoiceData });
       }
 
-      const brandName = database.getInstanceSettings().instanceName || "Ansatz";
+      const brandName = database.getInstanceSettings().instanceName || "ModelScript Network";
 
       const html = `<!DOCTYPE html>
 <html lang="en">

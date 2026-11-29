@@ -137,7 +137,7 @@ export function createInstanceAndSetupRouter({ database, featureFlagService }: A
       const airgapEnforced =
         process.env["AIRGAP_ENFORCED"] === "true" || process.env["ENTERPRISE_APPLIANCE"] === "true";
       const edition: "ce" | "ee" = isEnterpriseEditionActive() ? "ee" : "ce";
-      const rawTier = (settings as { profileTier?: string }).profileTier || process.env["ANSATZ_TIER"];
+      const rawTier = (settings as { profileTier?: string }).profileTier || process.env["MODELSCRIPT_TIER"];
       const tier =
         rawTier ||
         (airgapEnforced
@@ -204,7 +204,7 @@ export function createInstanceAndSetupRouter({ database, featureFlagService }: A
     try {
       const callerIsAdmin = req.user?.accountType === "admin" || req.user?.role === "admin";
       const envPreset = resolveTierPreset(
-        process.env["ANSATZ_TIER"] || process.env["DEPLOYMENT_PRESET"] || process.env["MSX_SETUP_PRESET"],
+        process.env["MODELSCRIPT_TIER"] || process.env["DEPLOYMENT_PRESET"] || process.env["MSX_SETUP_PRESET"],
       );
       const isProductionOrPreset =
         process.env["NODE_ENV"] === "production" || Boolean(envPreset && envPreset.id !== "tier0_local_dev");
@@ -250,7 +250,7 @@ export function createInstanceAndSetupRouter({ database, featureFlagService }: A
       const status = database.getSetupStatus();
       const callerIsAdmin = req.user?.accountType === "admin" || req.user?.role === "admin";
       const envPreset = resolveTierPreset(
-        process.env["ANSATZ_TIER"] || process.env["DEPLOYMENT_PRESET"] || process.env["MSX_SETUP_PRESET"],
+        process.env["MODELSCRIPT_TIER"] || process.env["DEPLOYMENT_PRESET"] || process.env["MSX_SETUP_PRESET"],
       );
       const isProductionOrPreset =
         process.env["NODE_ENV"] === "production" || Boolean(envPreset && envPreset.id !== "tier0_local_dev");

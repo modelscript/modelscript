@@ -225,7 +225,7 @@ describe("OSLC Core 3.0 Linked Data Gateway (RM, QM, AM)", () => {
     assert.strictEqual(single.externalKey, "AERO-1042");
   });
 
-  it("should import Ansatz space issues into OSLC-CM Change Requests", () => {
+  it("should import ModelScript space issues into OSLC-CM Change Requests", () => {
     gateway.importSpaceIssues([
       {
         issue_number: 14,

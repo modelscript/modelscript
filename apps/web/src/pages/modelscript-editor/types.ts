@@ -4,17 +4,17 @@ import type { HeroExample } from "./constants";
 
 export type { HeroExample };
 
-export interface AnsatzAnchor {
+export interface ModelScriptAnchor {
   elementId?: string;
   [key: string]: unknown;
 }
 
-export interface AnsatzDecodedPayload {
+export interface ModelScriptDecodedPayload {
   v?: number;
   lang?: string;
   code?: string;
   title?: string;
   view?: string;
-  anchor?: AnsatzAnchor;
+  anchor?: ModelScriptAnchor;
   [key: string]: unknown;
 }

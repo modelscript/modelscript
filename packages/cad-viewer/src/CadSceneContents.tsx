@@ -27,7 +27,7 @@ import { CadModel } from "./CadPrimitiveRenderers";
 import { CfdDomainGizmo } from "./CfdDomainGizmo";
 import { DynamicClearanceVector } from "./DynamicClearanceVector";
 import { Gdt3dOverlay, HeroStudioEnvironment, StencilSectionCapQuad, StudioSsaoPass } from "./HeroCadMaterials";
-import type { AnsatzRelationalHypergraphRecord } from "./hypergraph-types";
+import type { ModelScriptRelationalHypergraphRecord } from "./hypergraph-types";
 import { InstancedCadAssembly } from "./InstancedCadAssembly";
 import { JetPlumeRenderer, type JetPlumeRendererProps } from "./JetPlumeRenderer";
 import { ReachabilityTubeOverlay } from "./ReachabilityTubeOverlay";
@@ -88,7 +88,7 @@ export interface SceneContentsProps {
   ghostCadUnderlay?: boolean | undefined;
   showZonotopeOverlay?: boolean | undefined;
   zonotopeWorkbenchState?: ZonotopeWorkbenchState | undefined;
-  hypergraphRecord?: AnsatzRelationalHypergraphRecord | null | undefined;
+  hypergraphRecord?: ModelScriptRelationalHypergraphRecord | null | undefined;
   zonotopeViolatingComponents?: string[] | undefined;
   zonotopeWamWaypoints?: WamTrajectoryWaypoint[] | undefined;
   onSelectZonotopeGroup?: ((groupId: number | null) => void) | undefined;
@@ -106,7 +106,7 @@ export interface SceneContentsProps {
   caeLogScale?: boolean | undefined;
 }
 
-const CAD_CAMERA_SYNC_EVENT = "ansatz:cad-camera-sync";
+const CAD_CAMERA_SYNC_EVENT = "msnet:cad-camera-sync";
 
 interface CadCameraSyncEventDetail {
   syncGroup: string;

@@ -74,9 +74,9 @@ export function interpolateLegalMarkdown(
   >,
 ): string {
   if (!raw) return "";
-  const brandName = branding.instanceName || "Ansatz";
-  const contactEmail = branding.contactEmail || "admin@ansatz.social";
-  const domain = typeof window !== "undefined" && window.location?.host ? window.location.host : "ansatz.social";
+  const brandName = branding.instanceName || "ModelScript Network";
+  const contactEmail = branding.contactEmail || "admin@modelscript.net";
+  const domain = typeof window !== "undefined" && window.location?.host ? window.location.host : "modelscript.net";
   const jurisdiction = branding.legalJurisdiction?.trim() || "Applicable International & Local Law";
   const effectiveDate = branding.legalEffectiveDate?.trim() || "November 2026";
   const isCloudflare = branding.ingressMode === "cloudflare" || Boolean(branding.cloudflareTunnelConfigured);
@@ -603,8 +603,8 @@ export const LegalLayout: React.FC<LegalLayoutProps> = ({
 }) => {
   const navigate = useNavigate();
   const branding = useInstanceBranding();
-  const brandName = branding.instanceName || "Ansatz";
-  const contactEmail = branding.contactEmail || "admin@ansatz.social";
+  const brandName = branding.instanceName || "ModelScript Network";
+  const contactEmail = branding.contactEmail || "admin@modelscript.net";
   const effectiveDate = branding.legalEffectiveDate?.trim() || "November 2026";
   const jurisdiction = branding.legalJurisdiction?.trim() || "International / Multi-Jurisdictional";
   const isCloudflare = branding.ingressMode === "cloudflare" || Boolean(branding.cloudflareTunnelConfigured);

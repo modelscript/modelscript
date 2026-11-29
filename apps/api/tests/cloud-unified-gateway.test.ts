@@ -125,7 +125,7 @@ test("Unified Cloud Gateway API Lifecycle", async (t) => {
         assert.equal(patchWebviewPreHtml(patched), patched);
       }
 
-      const { status, html } = renderWorkbenchHtml("https", "ansatz.social", null);
+      const { status, html } = renderWorkbenchHtml("https", "modelscript.net", null);
       if (status === 200) {
         assert.ok(html.includes("&quot;extensionsGallery&quot;"));
         assert.ok(html.includes("&quot;chatParticipantRegistry&quot;:&quot;&quot;"));
@@ -152,7 +152,7 @@ test("Unified Cloud Gateway API Lifecycle", async (t) => {
     process.env["NODE_ENV"] = "production";
     try {
       const pageviewRes = await request(app).post("/api/v1/analytics/pageview").send({
-        path: "/ansatz",
+        path: "/modelscript",
         referrer: "",
       });
       assert.equal(pageviewRes.status, 202);

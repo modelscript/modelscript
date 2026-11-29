@@ -667,7 +667,7 @@ def align_btx_runnable_model(
       - Verifies `base_seed_cid` match & immutable payload SHA-256 digests before and after alignment
       - Stage 1 + Stage 2: Tunes ONLY FP16 root router gate, FP16 per-expert `scales_override`,
         and the DiskANN `QueryProjectionHead` (`W_q`, `b_q`)
-      - Computes `btx_router_utilization` weights per upstream package for Ansatz's royalty ledger
+      - Computes `btx_router_utilization` weights per upstream package for ModelScript's royalty ledger
     """
     if not experts:
         raise ValueError("btx-model requires at least one upstream expert.")

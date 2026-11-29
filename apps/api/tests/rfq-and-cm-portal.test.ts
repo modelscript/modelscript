@@ -9,7 +9,7 @@ import { RfqBundleGenerator } from "../src/services/rfq/rfq-bundle-generator.js"
 import { getSpaceDomainPreset } from "../src/services/spaces/domain-presets.js";
 import { EngineeringQueryService } from "../src/services/spaces/engineering-query-service.js";
 
-describe("Smart RFQ Bundle Generator & Ansatz CM Portal Workflows", () => {
+describe("Smart RFQ Bundle Generator & ModelScript CM Portal Workflows", () => {
   const sampleLayout: PCBLayout = {
     traces: [
       { start: [10, 10], end: [20, 20], width: 0.25, layer: "TopCopper", net: "VCC" },

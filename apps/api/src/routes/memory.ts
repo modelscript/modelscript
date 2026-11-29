@@ -670,7 +670,7 @@ export function memoryRouter(database: LibraryDatabase, storageDir: string): Rou
         }
 
         const memoryContract: MemoryShardContract = body.memoryContract ?? {
-          embedderId: "ansatz-embed-v1",
+          embedderId: "modelscript-embed-v1",
           embedderHash: "sha256:deterministic-256",
           dimension: 256,
           quantization: "int8-diskann",
@@ -1064,7 +1064,7 @@ export function memoryRouter(database: LibraryDatabase, storageDir: string): Rou
 
   /**
    * POST /api/v1/memory/federated/query
-   * Federated public-only DiskANN fan-out query across local memory and trusted peer Ansatz nodes.
+   * Federated public-only DiskANN fan-out query across local memory and trusted peer ModelScript nodes.
    * Strictly enforces `tenantScope: "public"` and never forwards private org scope or credentials.
    */
   router.post("/federated/query", optionalAuth, async (req: Request, res: Response) => {
@@ -1100,7 +1100,7 @@ export function memoryRouter(database: LibraryDatabase, storageDir: string): Rou
 
   /**
    * GET /api/v1/memory/federated/peers
-   * Lists trusted federated DiskANN peer Ansatz nodes.
+   * Lists trusted federated DiskANN peer ModelScript nodes.
    */
   router.get("/federated/peers", optionalAuth, (_req: Request, res: Response) => {
     try {
@@ -1117,7 +1117,7 @@ export function memoryRouter(database: LibraryDatabase, storageDir: string): Rou
 
   /**
    * POST /api/v1/memory/federated/peers
-   * Registers or updates a trusted peer Ansatz node URL for federated DiskANN fan-out.
+   * Registers or updates a trusted peer ModelScript node URL for federated DiskANN fan-out.
    */
   router.post("/federated/peers", requireAuth, (req: Request, res: Response) => {
     try {
@@ -1261,9 +1261,9 @@ export function memoryRouter(database: LibraryDatabase, storageDir: string): Rou
       } & Partial<FederatedVerificationAttestation>;
 
       const rawAttest = rawBody.attestation && typeof rawBody.attestation === "object" ? rawBody.attestation : rawBody;
-      const attestType = rawAttest.type ?? "ansatz:VerificationAttestation";
-      if (attestType !== "ansatz:VerificationAttestation") {
-        return res.status(400).json({ error: "attestation.type must be 'ansatz:VerificationAttestation'." });
+      const attestType = rawAttest.type ?? "msnet:VerificationAttestation";
+      if (attestType !== "msnet:VerificationAttestation") {
+        return res.status(400).json({ error: "attestation.type must be 'msnet:VerificationAttestation'." });
       }
 
       const targetReleaseId = typeof rawAttest.targetReleaseId === "string" ? rawAttest.targetReleaseId.trim() : "";
@@ -1290,7 +1290,7 @@ export function memoryRouter(database: LibraryDatabase, storageDir: string): Rou
       }
 
       const attestation: FederatedVerificationAttestation = {
-        type: "ansatz:VerificationAttestation",
+        type: "msnet:VerificationAttestation",
         targetReleaseId,
         manifestCid,
         verifierNode,
@@ -1692,7 +1692,7 @@ export function memoryRouter(database: LibraryDatabase, storageDir: string): Rou
 
   /**
    * DELETE /api/v1/memory/federated/peers
-   * Removes a peer Ansatz node from `federated_memory_peers`.
+   * Removes a peer ModelScript node from `federated_memory_peers`.
    */
   router.delete("/federated/peers", requireAuth, (req: Request, res: Response) => {
     try {

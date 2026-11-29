@@ -11,7 +11,7 @@ import {
 
 describe("Federated Memory Shard Contracts & Embedder Compatibility", () => {
   const basePin: MemoryShardPin = {
-    originNode: "ansatz.social",
+    originNode: "modelscript.net",
     packageName: "@modelica/msl-memory",
     version: "4.1.0",
     signerPubkey: "z6MkpTHR8VNsBxYAAWHut2Geadd9jSwuBV8xRoAnwWsdvktH",
@@ -19,7 +19,7 @@ describe("Federated Memory Shard Contracts & Embedder Compatibility", () => {
   };
 
   const baseContract: MemoryShardContract = {
-    embedderId: "ansatz-embed-v1",
+    embedderId: "modelscript-embed-v1",
     embedderHash: "sha256:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
     dimension: 4,
     quantization: "int8-diskann",
@@ -47,7 +47,7 @@ describe("Federated Memory Shard Contracts & Embedder Compatibility", () => {
     const res = validateMemoryShardCompatibility(
       {
         mode: "latent",
-        embedderId: "ansatz-embed-v1",
+        embedderId: "modelscript-embed-v1",
         embedderHash: baseContract.embedderHash,
         latentVector: [0.5, -0.5, 0.5, 0.5],
         memoryPins: [basePin],
@@ -79,7 +79,7 @@ describe("Federated Memory Shard Contracts & Embedder Compatibility", () => {
     const res = validateMemoryShardCompatibility(
       {
         mode: "latent",
-        embedderId: "ansatz-embed-v1",
+        embedderId: "modelscript-embed-v1",
         latentVector: [0.5, -0.5, 0.5, 0.5],
         memoryPins: [basePin],
       },

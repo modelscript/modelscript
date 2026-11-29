@@ -6,7 +6,7 @@ import path from "node:path";
 import { describe, it } from "node:test";
 import { analyzeSemanticDiff, defaultPhysicsSimplexConsensus } from "../src/util/semantic-diff-engine.js";
 
-describe("Ansatz Semantic Diff Studio - Grade-A Maturity Verification", () => {
+describe("ModelScript Semantic Diff Studio - Grade-A Maturity Verification", () => {
   const baseModel = `
 model ComplexActuatorSystem
   parameter Real R(unit="Ohm", min=5.0, max=25.0) = 10.0;

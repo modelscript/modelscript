@@ -2,7 +2,7 @@
 <QIFDocument xmlns="http://qifstandards.org/xsd/qif3" versionQIF="3.0.0">
   <Header>
     <Application>
-      <Name>Ansatz Medical AM Metrology QA</Name>
+      <Name>Editor Medical AM Metrology QA</Name>
     </Application>
     <Description>Dimensional verification plan for MandibleCuttingGuide (ISO 13485)</Description>
   </Header>

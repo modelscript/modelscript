@@ -4,4 +4,4 @@ Disallow: /admin
 Disallow: /oauth/callback
 Disallow: /settings
 
-Sitemap: https://ansatz.social/sitemap.xml
+Sitemap: https://modelscript.net/sitemap.xml

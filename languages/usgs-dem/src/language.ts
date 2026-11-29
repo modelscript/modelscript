@@ -28,7 +28,7 @@ export const usgsDemLanguage = language({
         shortTitle: "USGS DEM",
         selector: ["*.dem", "*.usgs-dem"],
         priority: "option",
-        targets: ["vscode", "ansatz", "artifact"],
+        targets: ["vscode", "editor", "artifact"],
         entry: "./src/ui/UsgsDemPanel.tsx",
         artifactViewTypes: ["usgs-dem", "dem"],
       },

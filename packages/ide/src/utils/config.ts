@@ -377,7 +377,7 @@ export function getApiBaseUrl(): string {
   } catch {
     // Fallback if running outside VS Code extension host (e.g. unit tests)
   }
-  return "https://ansatz.social/api/v1";
+  return "https://modelscript.net/api/v1";
 }
 
 /**
@@ -433,7 +433,7 @@ export function getMqttWsUrl(): string {
   } catch {
     // Fallback
   }
-  return "wss://ansatz.social/mqtt";
+  return "wss://modelscript.net/mqtt";
 }
 
 /**
@@ -457,7 +457,7 @@ export function getOllamaUrl(): string {
   return "http://localhost:11434";
 }
 
-function normalizeAnsatzBaseUrl(rawUrl: string): string {
+function normalizeModelScriptBaseUrl(rawUrl: string): string {
   const trimmed = rawUrl.trim().replace(/\/+$/, "");
   if (trimmed.endsWith("/api/v1") || trimmed.endsWith("/registry")) {
     return trimmed;
@@ -466,7 +466,7 @@ function normalizeAnsatzBaseUrl(rawUrl: string): string {
 }
 
 /**
- * Returns the configured or default Ansatz Package Registry API base URL (ending in `/api/v1`).
+ * Returns the configured or default ModelScript Package Registry API base URL (ending in `/api/v1`).
  */
 export function getRegistryUrl(): string {
   try {
@@ -474,19 +474,19 @@ export function getRegistryUrl(): string {
     const inspect = regCfg?.inspect<string>("url");
     const explicitRegUrl = inspect?.workspaceFolderValue ?? inspect?.workspaceValue ?? inspect?.globalValue;
     if (explicitRegUrl && typeof explicitRegUrl === "string" && explicitRegUrl.trim().length > 0) {
-      return normalizeAnsatzBaseUrl(explicitRegUrl);
+      return normalizeModelScriptBaseUrl(explicitRegUrl);
     }
     const rootCfg = vscode.workspace?.getConfiguration?.("modelscript");
     const legacyInspect = rootCfg?.inspect<string>("registryUrl");
     const explicitLegacy =
       legacyInspect?.workspaceFolderValue ?? legacyInspect?.workspaceValue ?? legacyInspect?.globalValue;
     if (explicitLegacy && typeof explicitLegacy === "string" && explicitLegacy.trim().length > 0) {
-      return normalizeAnsatzBaseUrl(explicitLegacy);
+      return normalizeModelScriptBaseUrl(explicitLegacy);
     }
     const apiInspect = rootCfg?.inspect<string>("apiUrl");
     const explicitApiUrl = apiInspect?.workspaceFolderValue ?? apiInspect?.workspaceValue ?? apiInspect?.globalValue;
     if (explicitApiUrl && typeof explicitApiUrl === "string" && explicitApiUrl.trim().length > 0) {
-      return normalizeAnsatzBaseUrl(explicitApiUrl);
+      return normalizeModelScriptBaseUrl(explicitApiUrl);
     }
   } catch {
     // Fallback
@@ -661,7 +661,7 @@ export function buildLspSettingsPayload(languageIds: string[] = Object.keys(LANG
 
 /**
  * Returns whether strict air-gapped / offline operation is active.
- * When enabled, all default phone-home network traffic to external public endpoints (ansatz.social, modelscript.org) is blocked.
+ * When enabled, all default phone-home network traffic to external public endpoints (modelscript.net, modelscript.org) is blocked.
  */
 export function isAirgapped(): boolean {
   try {
@@ -674,7 +674,7 @@ export function isAirgapped(): boolean {
 
 /**
  * Returns the list of explicitly configured trusted parent origins allowed to communicate
- * with ModelScript Studio via postMessage (e.g. ['https://ansatz.internal.corp']).
+ * with ModelScript Studio via postMessage (e.g. ['https://network.internal.corp']).
  */
 export function getTrustedOrigins(): string[] {
   try {

@@ -69,7 +69,7 @@ const BUILTIN_ADVISORIES: OsvAdvisory[] = [
       "When loading an unverified FMU binary, malicious resourceLocation paths can cause arbitrary native shared library injection outside the unpacking sandbox.",
     severity: "CRITICAL",
     cvssScore: 9.3,
-    packageName: "@ansatz/fmu-runtime",
+    packageName: "@modelscript/fmu-runtime",
     affectedRange: "< 1.2.0",
     fixedVersion: "1.2.0",
     published: "2024-06-20T14:30:00Z",

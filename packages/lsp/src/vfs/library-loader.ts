@@ -8,6 +8,8 @@ import {
   MSL_VERSION_KEY,
   openMSLCache,
   putSalsaIndexCache,
+  readCachedStdlibZip,
+  writeCachedStdlibZip,
 } from "./browser-file-system.js";
 
 import { loadPrebakedMslIcons } from "@modelscript/modelica/diagram";
@@ -1075,32 +1077,29 @@ export async function loadMSL(
         message: `Loading Modelica Standard Library v${version}...`,
       });
 
-      let fileEntries: Record<string, Uint8Array> | null = null;
+      // Start loading (and Cache-API caching) prebaked MSL icons immediately in parallel
+      const prebakedIconsPromise = loadPrebakedMslIcons(iconCache, serverDistBase).catch(() => 0);
 
+      const zipUrl = `${serverDistBase}/${zipFilename}`;
+      let zipData: Uint8Array | null = null;
+      let entryNames: string[] = [];
+      let fileCount = 0;
+
+      // Fast path 1: raw compressed ZIP from Cache Storage / single-blob IDB (mounted lazily in <5ms)
       try {
-        const db = await openMSLCache();
-        try {
-          const cached = await idbGet<Record<string, ArrayBuffer>>(db, cacheKey);
-          if (cached) {
-            ctx.logger.log("[msl-cache] Cache hit — loading from IndexedDB");
-            ctx.connectionState.sendNotification("modelscript/status", {
-              state: "loading",
-              message: "Loading MSL from cache...",
-            });
-            fileEntries = {};
-            for (const [name, buf] of Object.entries(cached)) {
-              fileEntries[name] = new Uint8Array(buf);
-            }
-          }
-        } finally {
-          db.close();
+        zipData = await readCachedStdlibZip(zipUrl, cacheKey);
+        if (zipData) {
+          ctx.logger.log("[msl-cache] Cache hit — lazily mounting cached MSL zip");
+          ctx.connectionState.sendNotification("modelscript/status", {
+            state: "loading",
+            message: "Mounting MSL from local cache...",
+          });
         }
       } catch (cacheErr) {
-        ctx.logger.warn(`[msl-cache] IndexedDB read failed, falling back to network: ${cacheErr}`);
+        ctx.logger.warn(`[msl-cache] Zip cache read failed, falling back to local fetch: ${cacheErr}`);
       }
 
-      if (!fileEntries) {
-        let zipData: Uint8Array | null = null;
+      if (!zipData) {
         if (
           serverDistBase.startsWith("file://") ||
           (!serverDistBase.startsWith("http://") && !serverDistBase.startsWith("https://"))
@@ -1114,14 +1113,13 @@ export async function loadMSL(
             zipData = nodeFs.readFileSync(zipPath);
           }
         } else {
-          const response = await fetch(`${serverDistBase}/${zipFilename}`);
+          const response = await fetch(zipUrl);
           if (response.ok) {
-            ctx.connectionState.sendNotification("modelscript/status", {
-              state: "loading",
-              message: "Decompressing MSL...",
-            });
+            const responseClone = response.clone();
             const buffer = await response.arrayBuffer();
             zipData = new Uint8Array(buffer);
+            // Persist the raw compressed zip in browser Cache Storage / IDB in the background
+            writeCachedStdlibZip(zipUrl, cacheKey, zipData, responseClone);
           }
         }
 
@@ -1139,49 +1137,14 @@ export async function loadMSL(
           ctx.logger.warn("MSL zip not found — library features will be unavailable");
           return;
         }
-
-        fileEntries = unzipSync(zipData);
-
-        // Cache extracted MSL in IndexedDB in the background so it doesn't block startup requests
-        const entriesToCache = fileEntries;
-        setTimeout(async () => {
-          try {
-            const db = await openMSLCache();
-            try {
-              const serializable: Record<string, ArrayBuffer> = {};
-              for (const [name, data] of Object.entries(entriesToCache)) {
-                serializable[name] =
-                  data.byteOffset === 0 && data.byteLength === data.buffer.byteLength
-                    ? (data.buffer as ArrayBuffer)
-                    : (data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength) as ArrayBuffer);
-              }
-              await idbPut(db, cacheKey, serializable);
-              ctx.logger.log("[msl-cache] Cached extracted MSL in IndexedDB");
-            } finally {
-              db.close();
-            }
-          } catch (cacheErr) {
-            ctx.logger.warn(`[msl-cache] IndexedDB write failed: ${cacheErr}`);
-          }
-        }, 500);
       }
 
-      let fileCount = 0;
-      for (const [name, data] of Object.entries(fileEntries)) {
-        if (name.endsWith("/")) {
-          ctx.sharedFs.addDir(`/lib/${name.slice(0, -1)}`);
-          continue;
-        }
-        ctx.sharedFs.addFile(`/lib/${name}`, data);
-        fileCount++;
-      }
-      ctx.logger.log(`MSL loaded: ${fileCount} files`);
-      // Defer prebaked icon loading so it never blocks MSL mounting or simulation.
-      setTimeout(() => {
-        void loadPrebakedMslIcons(iconCache, serverDistBase).catch(() => {
-          // non-fatal
-        });
-      }, 0);
+      // Mount the ZIP central directory lazily (zero eager decompression; individual .mo files inflate on-demand)
+      const mounted = ctx.sharedFs.mountZipArchive("/lib", zipData);
+      fileCount = mounted.fileCount;
+      entryNames = mounted.entryNames;
+      ctx.logger.log(`MSL lazily mounted: ${fileCount} files`);
+      void prebakedIconsPromise;
       ctx.connectionState.sendNotification("modelscript/status", {
         state: "loading",
         message: "Processing MSL classes...",
@@ -1192,7 +1155,7 @@ export async function loadMSL(
       let complexUri: string | null = null;
       let iconsUri: string | null = null;
 
-      for (const name of Object.keys(fileEntries)) {
+      for (const name of entryNames) {
         if (name.endsWith(".mo")) {
           if (name.startsWith("ModelicaReference")) continue;
           const fullPath = `/lib/${name}`;
@@ -1343,72 +1306,48 @@ export async function loadSysML2StandardLibrary(serverDistBase: string, ctx: Loa
       message: "Loading SysML v2 Standard Library...",
     });
 
-    let fileEntries: Record<string, Uint8Array> | null = null;
+    const sysmlZipUrl = `${serverDistBase}/SysML-v2-Release-2026-03.zip`;
+    let zipData: Uint8Array | null = null;
     try {
-      const db = await openMSLCache();
-      try {
-        const cached = await idbGet<Record<string, ArrayBuffer>>(db, SYSML_VERSION_KEY);
-        if (cached) {
-          ctx.logger.log("[sysml-cache] Cache hit — loading sysml stdlib from IndexedDB");
-          fileEntries = {};
-          for (const [name, buf] of Object.entries(cached)) {
-            fileEntries[name] = new Uint8Array(buf);
-          }
-        }
-      } finally {
-        db.close();
+      zipData = await readCachedStdlibZip(sysmlZipUrl, SYSML_VERSION_KEY);
+      if (zipData) {
+        ctx.logger.log("[sysml-cache] Cache hit — lazily mounting cached SysML v2 stdlib zip");
       }
     } catch {
       /* ignore */
     }
 
-    if (!fileEntries) {
-      const response = await fetch(`${serverDistBase}/SysML-v2-Release-2026-03.zip`);
+    if (!zipData) {
+      const response = await fetch(sysmlZipUrl);
       if (!response.ok) {
         loadingLibraryState.delete("SysML");
         ctx.connectionState.sendNotification("modelscript/projectTreeChanged", {});
         ctx.logger.warn("SysML v2 standard library zip not found in dist");
         return;
       }
-      ctx.connectionState.sendNotification("modelscript/status", {
-        state: "loading",
-        message: "Decompressing SysML v2 library...",
-      });
+      const responseClone = response.clone();
       const buffer = await response.arrayBuffer();
-      const zipData = new Uint8Array(buffer);
-      fileEntries = unzipSync(zipData);
-
-      try {
-        const db = await openMSLCache();
-        try {
-          const serializable: Record<string, ArrayBuffer> = {};
-          for (const [name, data] of Object.entries(fileEntries)) {
-            if (name.endsWith(".sysml")) {
-              serializable[name] = data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength) as ArrayBuffer;
-            }
-          }
-          await idbPut(db, SYSML_VERSION_KEY, serializable);
-        } finally {
-          db.close();
-        }
-      } catch {
-        /* ignore */
-      }
+      zipData = new Uint8Array(buffer);
+      writeCachedStdlibZip(sysmlZipUrl, SYSML_VERSION_KEY, zipData, responseClone);
     }
 
+    const mounted = ctx.sharedFs.mountZipArchive("/sysml-stdlib", zipData);
     let fileCount = 0;
-    const textDecoder = new TextDecoder("utf-8");
     const registeredUris: string[] = [];
-    for (const [name, data] of Object.entries(fileEntries)) {
+    for (const name of mounted.entryNames) {
       if (!name.endsWith(".sysml")) continue;
       if (!name.includes("kerml/") && !name.includes("sysml.library/")) continue;
 
-      const text = textDecoder.decode(data);
+      const fullPath = `/sysml-stdlib/${name}`;
       const uri = `sysml2://stdlib/${name}`;
 
-      ctx.documentTrees.set(uri, { text, tree: null, classCache: new Map() });
       ctx.sysml2WorkspaceIndex?.register?.(uri, () => {
         if (!ctx.sysml2Parser) return null;
+        const text = ctx.sharedFs.read(fullPath);
+        if (!text) return null;
+        if (!ctx.documentTrees.has(uri)) {
+          ctx.documentTrees.set(uri, { text, tree: null, classCache: new Map() });
+        }
         const tree = ctx.sysml2Parser.parse(text);
         if (tree) {
           // WorkspaceIndex uses the node synchronously. Schedule deletion to avoid memory leak.
@@ -1492,28 +1431,19 @@ export async function mountPolyglotLibrary(
       message: `Loading ${label} library...`,
     });
 
-    let fileEntries: Record<string, Uint8Array> | null = null;
+    const zipUrl = `${serverDistBase}/${options.filename}`;
+    let zipData: Uint8Array | null = null;
 
     try {
-      const db = await openMSLCache();
-      try {
-        const cached = await idbGet<Record<string, ArrayBuffer>>(db, cacheKey);
-        if (cached) {
-          ctx.logger.log(`[vfs-mount] Cache hit for ${label} from IndexedDB`);
-          fileEntries = {};
-          for (const [name, buf] of Object.entries(cached)) {
-            fileEntries[name] = new Uint8Array(buf);
-          }
-        }
-      } finally {
-        db.close();
+      zipData = await readCachedStdlibZip(zipUrl, cacheKey);
+      if (zipData) {
+        ctx.logger.log(`[vfs-mount] Cache hit for ${label} from local zip cache`);
       }
     } catch (cacheErr) {
-      ctx.logger.warn(`[vfs-mount] IndexedDB read failed for ${label}: ${cacheErr}`);
+      ctx.logger.warn(`[vfs-mount] Local zip cache read failed for ${label}: ${cacheErr}`);
     }
 
-    if (!fileEntries) {
-      let zipData: Uint8Array;
+    if (!zipData) {
       if (
         serverDistBase.startsWith("file://") ||
         (!serverDistBase.startsWith("http://") && !serverDistBase.startsWith("https://"))
@@ -1533,12 +1463,12 @@ export async function mountPolyglotLibrary(
         }
         zipData = nodeFs.readFileSync(zipPath);
       } else {
-        const response = await fetch(`${serverDistBase}/${options.filename}`);
+        const response = await fetch(zipUrl);
         if (!response.ok) {
           loadingLibraryState.delete(normName);
           ctx.connectionState.sendNotification("modelscript/projectTreeChanged", {});
           if (!options.quietIfMissing) {
-            ctx.logger.warn(`[vfs-mount] Library archive not found at ${serverDistBase}/${options.filename}`);
+            ctx.logger.warn(`[vfs-mount] Library archive not found at ${zipUrl}`);
           }
           return false;
         }
@@ -1546,40 +1476,21 @@ export async function mountPolyglotLibrary(
           state: "loading",
           message: `Decompressing ${label}...`,
         });
+        const responseClone = response.clone();
         const buffer = await response.arrayBuffer();
         zipData = new Uint8Array(buffer);
+        writeCachedStdlibZip(zipUrl, cacheKey, zipData, responseClone);
       }
-      if (zipData.length < 4 || zipData[0] !== 0x50 || zipData[1] !== 0x4b) {
-        loadingLibraryState.delete(normName);
-        ctx.connectionState.sendNotification("modelscript/projectTreeChanged", {});
-        if (!options.quietIfMissing) {
-          ctx.logger.warn(
-            `[vfs-mount] Library archive at ${serverDistBase}/${options.filename} is not a valid ZIP file (${zipData.length} bytes)`,
-          );
-        }
-        return false;
-      }
-      fileEntries = unzipSync(zipData);
-
-      // Cache extracted files into IndexedDB
-      setTimeout(async () => {
-        try {
-          const db = await openMSLCache();
-          try {
-            const serializable: Record<string, ArrayBuffer> = {};
-            for (const [name, data] of Object.entries(fileEntries!)) {
-              serializable[name] = data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength) as ArrayBuffer;
-            }
-            await idbPut(db, cacheKey, serializable);
-            ctx.logger.log(`[vfs-mount] Cached ${label} in IndexedDB`);
-          } finally {
-            db.close();
-          }
-        } catch (cacheErr) {
-          ctx.logger.warn(`[vfs-mount] IndexedDB write failed for ${label}: ${cacheErr}`);
-        }
-      }, 500);
     }
+    if (zipData.length < 4 || zipData[0] !== 0x50 || zipData[1] !== 0x4b) {
+      loadingLibraryState.delete(normName);
+      ctx.connectionState.sendNotification("modelscript/projectTreeChanged", {});
+      if (!options.quietIfMissing) {
+        ctx.logger.warn(`[vfs-mount] Library archive at ${zipUrl} is not a valid ZIP file (${zipData.length} bytes)`);
+      }
+      return false;
+    }
+    const fileEntries: Record<string, Uint8Array> = unzipSync(zipData);
 
     // Mount files into VFS under /lib/<packageName>/
     const basePath = `/lib/${options.packageName}`;
@@ -1945,6 +1856,11 @@ export async function ensureLibraryVersionMounted(
   }
 
   if (current && current.version !== dep.version) {
+    // When remote registry lookups are disabled, keep the bundled local MSL mounted
+    // rather than unloading it for a version that cannot be fetched locally.
+    if (normName === "Modelica" && !ctx.registryUrl && dep.version !== "4.1.0") {
+      return false;
+    }
     ctx.logger.log(`[deps] Switching ${normName} from v${current.version} to v${dep.version}...`);
     unloadLibraryPackage(normName, ctx);
   }
@@ -2001,13 +1917,11 @@ export async function ensureLibraryVersionMounted(
     }
   }
 
-  if (explicitlyInstalled) {
-    const mounted = mountedLibraryMetadata.get(normName);
-    if (mounted) {
-      mountedLibraryMetadata.set(normName, { ...mounted, explicitlyInstalled: true });
-    }
+  const mounted = mountedLibraryMetadata.get(normName);
+  if (explicitlyInstalled && mounted) {
+    mountedLibraryMetadata.set(normName, { ...mounted, explicitlyInstalled: true });
   }
-  return true;
+  return Boolean(mounted && mounted.version === dep.version);
 }
 
 /**

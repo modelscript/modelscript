@@ -26,7 +26,7 @@ import {
   parseBibtexToWorks,
   parseRisToWorks,
   preloadOpenAlexS3Slice,
-  resolveAnsatzEntityUrn,
+  resolveModelScriptEntityUrn,
   s3UriToHttpsUrl,
   type CitationExportFormatId,
   type CitationStyleId,
@@ -40,7 +40,16 @@ import {
 } from "../services/openalex.js";
 import { publicErrorMessage } from "../utils/http-error.js";
 
-const ALL_STYLES: CitationStyleId[] = ["apa", "mla", "ieee", "chicago", "harvard", "vancouver", "acm", "ansatz-urn"];
+const ALL_STYLES: CitationStyleId[] = [
+  "apa",
+  "mla",
+  "ieee",
+  "chicago",
+  "harvard",
+  "vancouver",
+  "acm",
+  "modelscript-urn",
+];
 
 const ALL_EXPORTS: CitationExportFormatId[] = ["bibtex", "biblatex", "ris", "csl-json", "cff", "enw"];
 
@@ -61,8 +70,8 @@ export interface ScholarlyWorkDbRow {
   arxiv_id?: string | null;
   pmid?: string | null;
   isbn?: string | null;
-  ansatz_entity_type?: "work" | "post" | "package" | "artifact" | "repo" | "job" | "solution" | null;
-  ansatz_entity_id?: string | null;
+  modelscript_entity_type?: "work" | "post" | "package" | "artifact" | "repo" | "job" | "solution" | null;
+  modelscript_entity_id?: string | null;
   title?: string | null;
   subtitle?: string | null;
   abstract?: string | null;
@@ -164,7 +173,7 @@ export function mapDbRowToWork(row: unknown): ScholarlyWorkRecord & {
   // Ensure if localPdfUrl is present on the record, it is also represented in externalLocations
   if (localPdfUrl && !externalLocations.some((l) => l.hostType === "local_instance" && l.pdfUrl === localPdfUrl)) {
     externalLocations.unshift({
-      source: "Ansatz Local Instance Archive",
+      source: "ModelScript Local Instance Archive",
       hostType: "local_instance",
       landingPageUrl: `/sources/${encodeURIComponent(urn)}`,
       pdfUrl: localPdfUrl,
@@ -187,8 +196,8 @@ export function mapDbRowToWork(row: unknown): ScholarlyWorkRecord & {
     arxivId: r.arxiv_id || null,
     pmid: r.pmid || null,
     isbn: r.isbn || null,
-    ansatzEntityType: r.ansatz_entity_type || "work",
-    ansatzEntityId: r.ansatz_entity_id || null,
+    modelscriptEntityType: r.modelscript_entity_type || "work",
+    modelscriptEntityId: r.modelscript_entity_id || null,
     title: String(r.title || "Untitled"),
     subtitle: r.subtitle || null,
     abstract: r.abstract || null,
@@ -219,7 +228,7 @@ export function mapDbRowToWork(row: unknown): ScholarlyWorkRecord & {
     countsByYear: safeJsonParse<ScholarlyYearCount[]>(r.counts_by_year_json, []),
     referencedUrns: safeJsonParse<string[]>(r.referenced_urns_json, []),
     relatedUrns: safeJsonParse<string[]>(r.related_urns_json, []),
-    citationKey: String(r.citation_key || "ansatz"),
+    citationKey: String(r.citation_key || "modelscript"),
     sourcePageUrl: `/sources/${encodeURIComponent(urn)}`,
     canonicalUrl: r.canonical_url || `/sources/${encodeURIComponent(urn)}`,
     fwci: typeof r.fwci === "number" ? r.fwci : null,
@@ -238,7 +247,7 @@ export function buildAllCitationStyles(work: ScholarlyWorkRecord): Record<Citati
     harvard: formatScholarlyCitation(work, "harvard"),
     vancouver: formatScholarlyCitation(work, "vancouver"),
     acm: formatScholarlyCitation(work, "acm"),
-    "ansatz-urn": formatScholarlyCitation(work, "ansatz-urn"),
+    "modelscript-urn": formatScholarlyCitation(work, "modelscript-urn"),
   };
 }
 
@@ -295,7 +304,7 @@ export function lookupLocalWork(database: LibraryDatabase, rawIdentifier: string
 }
 
 /**
- * Resolves any URN or identifier into a `ScholarlyWorkRecord` (checking `openalex.db`, Ansatz entities,
+ * Resolves any URN or identifier into a `ScholarlyWorkRecord` (checking `openalex.db`, ModelScript entities,
  * live OpenAlex if explicitly enabled, or synthesizing a structured catalog entry for custom URNs/DOIs/ArXiv IDs).
  */
 export async function resolveUrnToWork(database: LibraryDatabase, rawUrn: string): Promise<ScholarlyWorkRecord | null> {
@@ -308,9 +317,9 @@ export async function resolveUrnToWork(database: LibraryDatabase, rawUrn: string
     return existing;
   }
 
-  // 2. Check if it's an Ansatz entity URN (post, package, artifact, repo, job, solution)
-  if (norm.startsWith("urn:ansatz:")) {
-    const entityWork = resolveAnsatzEntityUrn(database, norm);
+  // 2. Check if it's an ModelScript entity URN (post, package, artifact, repo, job, solution)
+  if (norm.startsWith("urn:modelscript:")) {
+    const entityWork = resolveModelScriptEntityUrn(database, norm);
     if (entityWork) {
       return entityWork;
     }
@@ -331,7 +340,7 @@ export async function resolveUrnToWork(database: LibraryDatabase, rawUrn: string
       doi,
       title: `Scholarly Publication (${doi})`,
       subtitle: "Resolved Digital Object Identifier (DOI) Source",
-      abstract: `Bibliographic source record for DOI ${doi}. Full text and publisher metadata are accessible via the external resolver links below or by attaching a local PDF copy to this Ansatz instance.`,
+      abstract: `Bibliographic source record for DOI ${doi}. Full text and publisher metadata are accessible via the external resolver links below or by attaching a local PDF copy to this ModelScript instance.`,
       workType: "article",
       publicationYear: pubYear,
       publicationDate: `${pubYear}-01-01`,
@@ -465,7 +474,7 @@ export async function resolveUrnToWork(database: LibraryDatabase, rawUrn: string
       publicationYear: pubYear,
       publicationDate: `${pubYear}-01-01`,
       venueName: "Scholarly Reference Catalog",
-      publisher: "Ansatz Reference Manager",
+      publisher: "ModelScript Reference Manager",
       isOa: false,
       oaStatus: "closed",
       externalLocations: norm.startsWith("urn:pmid:")
@@ -517,8 +526,8 @@ export function referencesRouter(database: LibraryDatabase): Router {
       const page = Math.max(1, Number(req.query["page"] || 1));
       const perPage = Math.min(50, Math.max(1, Number(req.query["per_page"] || req.query["limit"] || 20)));
 
-      // If query is an explicit Ansatz entity URN, resolve it into openalex.db
-      if (q && q.startsWith("urn:ansatz:")) {
+      // If query is an explicit ModelScript entity URN, resolve it into openalex.db
+      if (q && q.startsWith("urn:modelscript:")) {
         await resolveUrnToWork(database, q);
       }
 
@@ -808,7 +817,7 @@ export function referencesRouter(database: LibraryDatabase): Router {
         )
         .all() as { type: string; count: number }[];
 
-      // Community cited works across local Ansatz posts
+      // Community cited works across local ModelScript posts
       const postCiteRows = database.db
         .prepare(
           `SELECT urn, work_id, COUNT(DISTINCT post_id) AS post_citation_count
@@ -884,7 +893,7 @@ export function referencesRouter(database: LibraryDatabase): Router {
       const citations = buildAllCitationStyles(work);
       const exports = buildAllCitationExports(work);
 
-      // Find Ansatz posts citing this work or its normalized URN / citationKey / DOI
+      // Find ModelScript posts citing this work or its normalized URN / citationKey / DOI
       const citingPosts = database.db
         .prepare(
           `SELECT DISTINCT p.id, p.content, p.created_at, p.like_count, p.repost_count, p.reply_count,
@@ -1067,7 +1076,7 @@ export function referencesRouter(database: LibraryDatabase): Router {
       };
 
       const meta = extMap[exportFmt];
-      const fileSlug = works.length === 1 ? works[0]!.citationKey || "citation" : "ansatz-references";
+      const fileSlug = works.length === 1 ? works[0]!.citationKey || "citation" : "modelscript-references";
       res.setHeader("Content-Type", meta.mime);
       res.setHeader("Content-Disposition", `attachment; filename="${fileSlug}.${meta.ext}"`);
       res.send(output);
@@ -1095,7 +1104,7 @@ export function referencesRouter(database: LibraryDatabase): Router {
               ? { name: a.trim() }
               : { name: String((a as { name?: string })?.name || "Unknown Author"), ...(a as Record<string, unknown>) },
           )
-        : [{ name: req.user?.username || "Ansatz Researcher" }];
+        : [{ name: req.user?.username || "ModelScript Researcher" }];
 
       const pubYear = body.publicationYear ? Number(body.publicationYear) : new Date().getFullYear();
       const citationKey = body.citationKey || buildCitationKey(authors, pubYear, title);
@@ -1120,7 +1129,7 @@ export function referencesRouter(database: LibraryDatabase): Router {
       }
       if (localPdfUrl) {
         externalLocations.unshift({
-          source: "Ansatz Local Instance Archive",
+          source: "ModelScript Local Instance Archive",
           hostType: "local_instance",
           landingPageUrl: `/sources/${encodeURIComponent(urn)}`,
           pdfUrl: localPdfUrl,
@@ -1136,8 +1145,8 @@ export function referencesRouter(database: LibraryDatabase): Router {
         arxivId: body.arxivId || null,
         pmid: body.pmid || null,
         isbn: body.isbn || null,
-        ansatzEntityType: body.ansatzEntityType || "work",
-        ansatzEntityId: body.ansatzEntityId || null,
+        modelscriptEntityType: body.modelscriptEntityType || "work",
+        modelscriptEntityId: body.modelscriptEntityId || null,
         title,
         subtitle: body.subtitle || null,
         abstract: body.abstract || null,
@@ -1210,7 +1219,7 @@ export function referencesRouter(database: LibraryDatabase): Router {
 
       const updatedLocations = [
         {
-          source: "Ansatz Local Instance Archive",
+          source: "ModelScript Local Instance Archive",
           hostType: "local_instance" as const,
           landingPageUrl: `/sources/${encodeURIComponent(work.urn)}`,
           pdfUrl: localPdfUrl,

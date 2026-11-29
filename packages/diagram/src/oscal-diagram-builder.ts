@@ -6,7 +6,7 @@
  * Provides vector visualizations and interactive AntV X6 graph models for NIST SP 800-53 / SP 800-82 and Continuous ATO workflows:
  *   1. Authorization Boundary & IEC 62443 / SP 800-82 Cyber-Physical Security Zones & Conduits.
  *   2. NIST SP 800-53 Control Family Coverage & Risk Heatmap.
- *   3. Interactive AntV X6 graph model with ports and conduits for Ansatz Sketch.
+ *   3. Interactive AntV X6 graph model with ports and conduits for ModelScript Sketch.
  */
 
 export interface OscalComponentLike {

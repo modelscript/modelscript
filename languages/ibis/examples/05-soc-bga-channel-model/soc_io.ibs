@@ -3,8 +3,8 @@
 [File Rev] 1.4
 [Date] November 24, 2026
 
-[Component] ANSATZ_SOC_BGA484
-[Manufacturer] Ansatz Silicon Corp
+[Component] EDITOR_SOC_BGA484
+[Manufacturer] Editor Silicon Corp
 [Package]
 R_pkg        0.1100       0.0650       0.1750
 L_pkg        1.850nH      1.050nH      2.900nH

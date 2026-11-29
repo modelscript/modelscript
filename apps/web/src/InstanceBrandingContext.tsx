@@ -69,11 +69,11 @@ const DEFAULT_BRANDING: Omit<
   InstanceBrandingState,
   "refreshBranding" | "applyOptimisticBranding" | "setPreviewPublicMaintenance" | "dismissUpdateAvailable"
 > = {
-  instanceName: "Ansatz",
+  instanceName: "ModelScript Network",
   instanceBadge: "",
   instanceTagline: "The Federated Scientific & Engineering Network",
   instanceDescription: "Federated polyglot engineering simulation, Modelica, SysML v2, and digital twin platform.",
-  contactEmail: "admin@ansatz.social",
+  contactEmail: "admin@modelscript.net",
   brandLogoUrl: "",
   brandLogoDarkUrl: "",
   brandFaviconUrl: "",
@@ -172,7 +172,7 @@ export const InstanceBrandingProvider: React.FC<{
     }
 
     setState((prev) => {
-      const nextName = res.instanceName?.trim() || prev.instanceName || "Ansatz";
+      const nextName = res.instanceName?.trim() || prev.instanceName || "ModelScript Network";
       setActiveBrandName(nextName);
       const nextMaintMode = res.maintenanceMode !== undefined ? Boolean(res.maintenanceMode) : prev.maintenanceMode;
       const nextMaintLevel =

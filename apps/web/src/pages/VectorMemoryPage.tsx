@@ -415,7 +415,7 @@ export default function VectorMemoryPage() {
       >
         <input
           type="url"
-          placeholder="https://peer.ansatz.social"
+          placeholder="https://peer.modelscript.net"
           value={newPeerUrl}
           onChange={(e) => setNewPeerUrl(e.target.value)}
           style={{ flex: "1 1 260px", padding: "6px 10px" }}

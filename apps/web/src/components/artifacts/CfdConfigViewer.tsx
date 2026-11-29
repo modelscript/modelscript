@@ -7,7 +7,7 @@ import {
   ScalarColorbarLegend,
   type CaeSimulationRunEntry,
 } from "@modelscript/cad-viewer";
-import { compressAnsatzPayload } from "@modelscript/editor/workbench/util/permalink";
+import { compressEditorPayload } from "@modelscript/editor/workbench/util/permalink";
 import { CodeIcon, FlameIcon, WorkflowIcon } from "@primer/octicons-react";
 import { Button } from "@primer/react";
 import React, { useEffect, useMemo, useState } from "react";
@@ -375,7 +375,7 @@ export const CfdConfigViewer: React.FC<CfdConfigViewerProps> = ({ artifactId, vi
               variant="primary"
               leadingVisual={DraftingTriangleIcon}
               onClick={() => {
-                const hash = compressAnsatzPayload({
+                const hash = compressEditorPayload({
                   v: 1,
                   lang: "cfd",
                   code: rawText || `% ${title}\nSOLVER= EULER\n`,
@@ -386,7 +386,7 @@ export const CfdConfigViewer: React.FC<CfdConfigViewerProps> = ({ artifactId, vi
                 navigate(`/editor${fromArtifact}#m=${hash}`);
               }}
             >
-              Open in Ansatz
+              Open in ModelScript
             </Button>
           )}
         </Box>

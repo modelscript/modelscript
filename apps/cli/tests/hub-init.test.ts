@@ -228,7 +228,7 @@ describe("CLI Hub Initialization & Profiles", () => {
           status: "ready",
           ready: true,
           edition: "ce",
-          instanceName: "Ansatz Test Hub",
+          instanceName: "ModelScript Test Hub",
           database: { pendingMigrations: 0 },
         }),
       })) as any;

@@ -5,8 +5,8 @@ import { describe, it } from "node:test";
 import * as vscode from "vscode";
 import { HUB_CURATED_OPEN_MODELS } from "../src/open-model-catalog.js";
 import {
-  fetchAnsatzRegistryClassSource,
-  fetchAnsatzRegistryModels,
+  fetchModelScriptRegistryClassSource,
+  fetchModelScriptRegistryModels,
   openModelHub,
   openModelTarget,
   registerOpenModelHub,
@@ -150,7 +150,7 @@ describe("VS Code Visual Open Model Hub & modelscript.openModel Wiring", () => {
     }
   });
 
-  it("auto-installs unmounted Ansatz packages on openCuratedModel and previews local staged files via LSP", async () => {
+  it("auto-installs unmounted ModelScript packages on openCuratedModel and previews local staged files via LSP", async () => {
     const postedMessages: any[] = [];
     const executedCommands: Array<{ id: string; args: any[] }> = [];
     let receiveMessageHandler: ((msg: any) => Promise<void>) | undefined;
@@ -257,7 +257,7 @@ describe("VS Code Visual Open Model Hub & modelscript.openModel Wiring", () => {
     }
   });
 
-  it("streams runnable models + sanitized diagramSvg from Ansatz registry and opens streamed models with peer-dep bump & source fallback", async () => {
+  it("streams runnable models + sanitized diagramSvg from ModelScript registry and opens streamed models with peer-dep bump & source fallback", async () => {
     const postedMessages: any[] = [];
     const executedCommands: Array<{ id: string; args: any[] }> = [];
     const writtenFiles: Array<{ uri: string; text: string }> = [];
@@ -343,14 +343,14 @@ describe("VS Code Visual Open Model Hub & modelscript.openModel Wiring", () => {
     }) as typeof fetch;
 
     try {
-      const directRes = await fetchAnsatzRegistryModels({ domain: "control" });
+      const directRes = await fetchModelScriptRegistryModels({ domain: "control" });
       assert.equal(directRes.fromRegistry, true);
       assert.equal(directRes.items.length, 1);
       assert.ok(directRes.items[0]!.diagramSvg?.includes("<path"));
       assert.equal(directRes.items[0]!.diagramSvg?.includes("<script"), false);
       assert.equal(directRes.items[0]!.diagramSvg?.includes("onload"), false);
 
-      const directSrc = await fetchAnsatzRegistryClassSource(
+      const directSrc = await fetchModelScriptRegistryClassSource(
         "@acme/drives",
         "2.4.0",
         "AcmeDrives.Examples.ServoDriveTest",

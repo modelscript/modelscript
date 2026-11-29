@@ -80,9 +80,9 @@ function modelscriptLanguageUiPlugin() {
         const { discoverWorkspaceLanguages } = await import("@modelscript/ide-packager");
         const discovered = await discoverWorkspaceLanguages(languagesRoot);
 
-        const ansatzLoaderEntries: string[] = [];
+        const modelscriptLoaderEntries: string[] = [];
         const artifactLoaderEntries: string[] = [];
-        const seenAnsatzKeys = new Set<string>();
+        const seenModelScriptKeys = new Set<string>();
         const seenArtifactKeys = new Set<string>();
 
         for (const panel of discovered.ui.panels) {
@@ -92,11 +92,11 @@ function modelscriptLanguageUiPlugin() {
               ? `() => import(${importSpec})`
               : `() => import(${importSpec}).then((m) => ({ default: m[${JSON.stringify(panel.exportName)}] }))`;
 
-          if (panel.targets.includes("ansatz")) {
+          if (panel.targets.includes("modelscript")) {
             for (const key of [panel.languageId, `${panel.languageId}:${panel.id}`]) {
-              if (!seenAnsatzKeys.has(key)) {
-                seenAnsatzKeys.add(key);
-                ansatzLoaderEntries.push(`${JSON.stringify(key)}: ${loaderExpr}`);
+              if (!seenModelScriptKeys.has(key)) {
+                seenModelScriptKeys.add(key);
+                modelscriptLoaderEntries.push(`${JSON.stringify(key)}: ${loaderExpr}`);
               }
             }
           }
@@ -122,7 +122,7 @@ function modelscriptLanguageUiPlugin() {
         });
 
         return `
-export const ANSATZ_PANEL_LOADERS = {\n  ${ansatzLoaderEntries.join(",\n  ")}\n};
+export const EDITOR_PANEL_LOADERS = {\n  ${modelscriptLoaderEntries.join(",\n  ")}\n};
 export const ARTIFACT_PANEL_LOADERS = {\n  ${artifactLoaderEntries.join(",\n  ")}\n};
 export const LANGUAGE_STENCILS = ${JSON.stringify(discovered.ui.stencilsByLanguage, null, 2)};
 export const LANGUAGE_SIMULATION_CARDS = [${simCardEntries.join(",\n")}];
@@ -131,7 +131,7 @@ export const LANGUAGE_TOOLBAR_BUTTONS = ${JSON.stringify(discovered.ui.toolbarBu
       } catch (err) {
         console.warn("[modelscript-language-ui] Discovery fallback (empty registry):", err);
         return `
-export const ANSATZ_PANEL_LOADERS = {};
+export const EDITOR_PANEL_LOADERS = {};
 export const ARTIFACT_PANEL_LOADERS = {};
 export const LANGUAGE_STENCILS = {};
 export const LANGUAGE_SIMULATION_CARDS = [];

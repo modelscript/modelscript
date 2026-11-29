@@ -7,7 +7,7 @@ import { attachExtensionWebviewBridge } from "./webview/shared/extension-lsp-bri
 
 /**
  * Unified Requirements, Traceability Matrix (RTM), and Assume/Guarantee Contracts panel.
- * Mounts `@modelscript/editor`'s shared `AnsatzRtmContractsPanel` inside VS Code.
+ * Mounts `@modelscript/editor`'s shared `EditorRtmContractsPanel` inside VS Code.
  */
 export class RtmContractsPanel extends BaseWebviewPanel {
   public static currentPanel: RtmContractsPanel | undefined;

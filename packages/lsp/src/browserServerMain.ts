@@ -172,9 +172,9 @@ registerCoreLanguagePlugins({
 /* Resolve a modification/annotation path element to its named element */
 
 /* Initialize WASM parser */
-/* Modelica keyword lists (matching ansatz's code.tsx) */
+/* Modelica keyword lists (matching editor's code.tsx) */
 
-/* Semantic token legend — matches ansatz's code.tsx exactly */
+/* Semantic token legend — matches editor's code.tsx exactly */
 
 /* Language server initialization */
 

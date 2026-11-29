@@ -302,7 +302,7 @@ test("Jira Ingestion API & Real-Time Webhook Pipeline", async (t) => {
     .post(`/api/v1/spaces/${user.username}/${space.slug}/ecos/${eco.id}/workflows/external-report`)
     .set("Authorization", `Bearer ${authToken}`)
     .send({
-      provider: "ansatz",
+      provider: "modelscript",
       status: "passed",
       workflowName: "Modelica Stiff DAE Gate",
       simulationSummary: {
@@ -324,6 +324,6 @@ test("Jira Ingestion API & Real-Time Webhook Pipeline", async (t) => {
   assert.ok(postedComments.length >= 1, "Must post verification comment to Jira ticket");
   const prop101Comment = postedComments.find((c) => c.key === "PROP-101");
   assert.ok(prop101Comment, "Must have posted to PROP-101");
-  assert.ok(prop101Comment.comment.includes("Ansatz Simulation Verification Gate: PASSED"));
+  assert.ok(prop101Comment.comment.includes("ModelScript Simulation Verification Gate: PASSED"));
   assert.ok(prop101Comment.comment.includes("SUNDIALS CVODE (BDF)"));
 });

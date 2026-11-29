@@ -1,7 +1,7 @@
 ISO-10303-21;
 HEADER;
 FILE_DESCRIPTION(('Three-Part Robotic Wrist Sub-Assembly AP242'),'2;1');
-FILE_NAME('robotic_wrist.step','2026-11-01T11:30:00',('Robotics CAD Team'),('Ansatz Robotics'),'ModelScript STEP','Ansatz','Approved');
+FILE_NAME('robotic_wrist.step','2026-11-01T11:30:00',('Robotics CAD Team'),('Editor Robotics'),'ModelScript STEP','Editor','Approved');
 FILE_SCHEMA(('AP242_MANAGED_MODEL_BASED_3D_ENGINEERING_MIM_LF'));
 ENDSEC;
 DATA;

@@ -106,8 +106,8 @@ export function extractPostTitle(
 
 export function renderPostOgSvg(
   post: OgPostData,
-  host: string = "https://ansatz.social",
-  brandName: string = "Ansatz",
+  host: string = "https://modelscript.net",
+  brandName: string = "ModelScript Network",
 ): string {
   const title = extractPostTitle(post, `${brandName} Engineering Simulation`);
   const excerpt = post.content
@@ -261,8 +261,8 @@ export function renderPostOgSvg(
 
 export function renderPackageOgSvg(
   pkg: OgPackageData,
-  host: string = "https://ansatz.social",
-  brandName: string = "Ansatz",
+  host: string = "https://modelscript.net",
+  brandName: string = "ModelScript Network",
 ): string {
   const version = pkg.version || "1.0.0";
   const desc = pkg.description || "Polyglot computational engineering package for simulation, verification, and CAD.";
@@ -371,8 +371,8 @@ export function renderPackageOgSvg(
 
 export function renderClassOgSvg(
   cls: OgClassData,
-  host: string = "https://ansatz.social",
-  brandName: string = "Ansatz",
+  host: string = "https://modelscript.net",
+  brandName: string = "ModelScript Network",
 ): string {
   const shortName = cls.className.split(".").pop() ?? cls.className;
   const stereotype = `«${(cls.classKind || "model").toLowerCase()}»`;
@@ -502,7 +502,10 @@ export function renderClassOgSvg(
 `;
 }
 
-export function renderBrandOgSvg(host: string = "https://ansatz.social", brandName: string = "Ansatz"): string {
+export function renderBrandOgSvg(
+  host: string = "https://modelscript.net",
+  brandName: string = "ModelScript Network",
+): string {
   return `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">
   <title>${escapeXml(brandName)} | The Federated Scientific &amp; Engineering Network</title>
   <defs>

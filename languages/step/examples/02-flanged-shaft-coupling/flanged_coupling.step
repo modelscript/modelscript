@@ -1,7 +1,7 @@
 ISO-10303-21;
 HEADER;
 FILE_DESCRIPTION(('ISO Metric Flanged Shaft Coupling D80 Bore D25'),'2;1');
-FILE_NAME('flanged_coupling.step','2026-11-01T10:30:00',('CAD Engineer'),('Ansatz Mechanical'),'ModelScript STEP','Ansatz','Approved');
+FILE_NAME('flanged_coupling.step','2026-11-01T10:30:00',('CAD Engineer'),('Editor Mechanical'),'ModelScript STEP','Editor','Approved');
 FILE_SCHEMA(('AUTOMOTIVE_DESIGN { 1 0 10303 214 1 1 1 1 }'));
 ENDSEC;
 DATA;

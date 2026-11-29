@@ -162,7 +162,7 @@ export const TemplateGalleryModal: React.FC<TemplateGalleryModalProps> = ({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [isOpen, onClose, requireChoice]);
 
-  // Stream openable models + diagram.svg thumbnails from the Ansatz package registry
+  // Stream openable models + diagram.svg thumbnails from the ModelScript package registry
   useEffect(() => {
     if (!isOpen) return;
     if (isModelScriptOrgHost()) {
@@ -1335,7 +1335,7 @@ export const TemplateGalleryModal: React.FC<TemplateGalleryModalProps> = ({
                     type="text"
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder="Search Ansatz models by name, package, domain, or keyword..."
+                    placeholder="Search ModelScript models by name, package, domain, or keyword..."
                     style={{
                       flex: 1,
                       border: "none",
@@ -1450,7 +1450,7 @@ export const TemplateGalleryModal: React.FC<TemplateGalleryModalProps> = ({
                 >
                   <div style={{ fontSize: 14, fontWeight: 600, color: palette.fg }}>
                     {isStreaming
-                      ? "Loading models from Ansatz package registry…"
+                      ? "Loading models from ModelScript package registry…"
                       : `No models found${searchQuery ? ` matching "${searchQuery}"` : ""}`}
                   </div>
                   {!isStreaming && (searchQuery || selectedDomain !== "all" || packageFilter || mountedOnlyFilter) && (

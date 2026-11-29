@@ -26,9 +26,9 @@ describe("Browser node:url shim & Vite bundle resolution", () => {
   });
 
   it("format formats URL objects and strings", () => {
-    const url = new URL("https://ansatz.social/explore");
-    assert.strictEqual(format(url), "https://ansatz.social/explore");
-    assert.strictEqual(format("https://ansatz.social"), "https://ansatz.social");
+    const url = new URL("https://modelscript.net/explore");
+    assert.strictEqual(format(url), "https://modelscript.net/explore");
+    assert.strictEqual(format("https://modelscript.net"), "https://modelscript.net");
   });
 
   it("vite.config.ts configures alias for node:url and url modules", () => {

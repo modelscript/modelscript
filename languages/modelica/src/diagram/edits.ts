@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 // Diagram-to-code edit computation.
-// Ported from ansatz's ansatz.tsx (getPlacementEdit, getConnectEdits,
+// Ported from editor's editor.tsx (getPlacementEdit, getConnectEdits,
 // handleEdgeDelete, handleComponentsDelete) to produce LSP TextEdit arrays.
 
 import { CstUnparser } from "@modelscript/dsl";

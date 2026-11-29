@@ -4,7 +4,7 @@ import { computed } from "vue";
 import type { IconName } from "../data/icons";
 import { METRICS } from "../data/metrics";
 import { type Tone, toneStyle } from "../data/tones";
-import { useWorkbenchUrls } from "../util/ansatz";
+import { useWorkbenchUrls } from "../util/network";
 import MsIcon from "./MsIcon.vue";
 
 type SurfaceId = "editor" | "webide" | "vscode" | "cli" | "mcp" | "desktop";

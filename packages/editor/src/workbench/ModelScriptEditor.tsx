@@ -11,7 +11,7 @@ import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } fr
 import { useEditorTheme as useSiteTheme } from "../host";
 import type { CodeEditorHandle } from "./Code";
 import {
-  ANSATZ_LANGUAGES,
+  EDITOR_LANGUAGES,
   getDefaultLanguageView,
   getLanguageExtension,
   getLanguageInfo,
@@ -48,34 +48,34 @@ import {
   useEditorToast as useToast,
 } from "../host";
 import {
-  useAnsatzDiagnostics,
-  useAnsatzDiagramEdits,
-  useAnsatzEngine,
-  useAnsatzToolbarActions,
-  useAnsatzZonotopeState,
+  useEditorDiagnostics,
+  useEditorDiagramEdits,
+  useEditorEngine,
+  useEditorToolbarActions,
+  useEditorZonotopeState,
 } from "./hooks";
-import { useAnsatzHost } from "./ModelScriptEditorHostContext";
-import { AnsatzDiagnosticsPanel, COLLAPSED_DIAGNOSTICS_HEIGHT } from "./panels/AnsatzDiagnosticsPanel";
-import { AnsatzFloatingDock } from "./panels/AnsatzFloatingDock";
-import { AnsatzLeftSidebar } from "./panels/AnsatzLeftSidebar";
-import { AnsatzMobileTabBar, type MobileTab } from "./panels/AnsatzMobileTabBar";
-import { AnsatzModals } from "./panels/AnsatzModals";
-import { AnsatzResizeHandle } from "./panels/AnsatzResizeHandle";
-import { AnsatzVisualizerPane } from "./panels/AnsatzVisualizerPane";
+import { useEditorHost } from "./ModelScriptEditorHostContext";
+import { COLLAPSED_DIAGNOSTICS_HEIGHT, EditorDiagnosticsPanel } from "./panels/EditorDiagnosticsPanel";
+import { EditorFloatingDock } from "./panels/EditorFloatingDock";
+import { EditorLeftSidebar } from "./panels/EditorLeftSidebar";
+import { EditorMobileTabBar, type MobileTab } from "./panels/EditorMobileTabBar";
+import { EditorModals } from "./panels/EditorModals";
+import { EditorResizeHandle } from "./panels/EditorResizeHandle";
+import { EditorVisualizerPane } from "./panels/EditorVisualizerPane";
 import type { TrainingStudioContextInfo } from "./panels/ModelScriptLifecycleStudioSections";
-import { AnsatzView as View } from "./panels/types";
+import { EditorView as View } from "./panels/types";
 import { ZonotopeGeneratorRibbon } from "./panels/ZonotopeGeneratorRibbon";
 import ParameterSliderRibbon, { type ParameterRibbonItem } from "./ParameterSliderRibbon";
-import { formatMonacoMarkers, type AnsatzToolHost } from "./util/ansatz-tool-bridge";
+import { formatMonacoMarkers, type EditorToolHost } from "./util/editor-tool-bridge";
 import type { ApiHypergraphOverride, LinearConstraintSpec } from "./util/zonotope-workbench-state";
 
-const AnsatzAiPanel = React.lazy(() => import("./panels/AnsatzAiPanel").then((m) => ({ default: m.AnsatzAiPanel })));
+const EditorAiPanel = React.lazy(() => import("./panels/EditorAiPanel").then((m) => ({ default: m.EditorAiPanel })));
 const CodeEditor = React.lazy(() => import("./Code"));
 const WorkspaceSymbolModal = React.lazy(() =>
   import("./panels/WorkspaceSymbolModal").then((m) => ({ default: m.WorkspaceSymbolModal })),
 );
 
-let nextEmbedAnsatzId = 1;
+let nextEmbedEditorId = 1;
 
 export interface ModelScriptEditorProps {
   dataUrl?: DataUrl | null | undefined;
@@ -217,11 +217,11 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
     redo: Array<{ prev: string | undefined; next: string | undefined; hadTextEdit: boolean }>;
   }>({ undo: [], redo: [] });
   const instanceDocPrefix = useMemo(
-    () => (props.embed ? `file:///embed_${nextEmbedAnsatzId++}_document` : "file:///document"),
+    () => (props.embed ? `file:///embed_${nextEmbedEditorId++}_document` : "file:///document"),
     [props.embed],
   );
   const embedRootPrefix = useMemo(
-    () => (props.embed ? `file:///embed_${nextEmbedAnsatzId++}` : "file://"),
+    () => (props.embed ? `file:///embed_${nextEmbedEditorId++}` : "file://"),
     [props.embed],
   );
   const documentUri = useMemo(() => {
@@ -421,12 +421,12 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
     handleUpdateZonotopeBudgets,
     handleChangeCadToleranceFraction,
     handleClearPendingOverrides,
-  } = useAnsatzZonotopeState({
+  } = useEditorZonotopeState({
     initialStudioActive: props.initialView === "studio" || props.initialVisualizerSubview === "studio",
     setShowHypergraphOverlay,
     onZonotopeOverridesChange: props.onZonotopeOverridesChange,
   });
-  const hasAnsatzAi = useFeatureFlag("ansatz_ai");
+  const hasModelScriptAi = useFeatureFlag("editor_ai");
   const codeEditorRef = useRef<CodeEditorHandle>(null);
   const [decodedContent] = decodeDataUrl(props.dataUrl ?? null);
   const baseContent = props.initialCode ?? decodedContent ?? initialLangInfo.defaultCode;
@@ -570,7 +570,7 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
     projectDiagnostics,
     fileDiagnosticCounts,
     handleToggleDiagnostics,
-  } = useAnsatzDiagnostics({
+  } = useEditorDiagnostics({
     documentUri,
     documentUriRef,
     editor,
@@ -587,14 +587,14 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
         const next = !v;
         if (typeof window !== "undefined") {
           queueMicrotask(() => {
-            window.dispatchEvent(new CustomEvent("ansatz:sidebar-changed", { detail: { open: next } }));
+            window.dispatchEvent(new CustomEvent("msnet:sidebar-changed", { detail: { open: next } }));
           });
         }
         return next;
       });
     };
-    window.addEventListener("ansatz:toggle-sidebar", handleToggle);
-    return () => window.removeEventListener("ansatz:toggle-sidebar", handleToggle);
+    window.addEventListener("msnet:toggle-sidebar", handleToggle);
+    return () => window.removeEventListener("msnet:toggle-sidebar", handleToggle);
   }, []);
 
   const applyViewMode = useCallback(
@@ -800,7 +800,7 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
           }
         })
         .catch((e) => {
-          console.error("[ansatz] Error fetching component properties:", e);
+          console.error("[editor] Error fetching component properties:", e);
         })
         .finally(() => {
           if (selectedComponentRef.current === name) {
@@ -903,7 +903,7 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
     handleCommitCadAssemblyJoint,
     handleSimulate,
     amplSolveResult,
-  } = useAnsatzEngine({
+  } = useEditorEngine({
     dialect,
     documentUri,
     selectedTreeClassName,
@@ -977,10 +977,10 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
   const [isSplitResizerDragging, setIsSplitResizerDragging] = useState(false);
   const [treeWidth, setTreeWidth] = useState(props.defaultTreeWidth ?? (props.embed ? 220 : 300));
   const [propertiesWidth, setPropertiesWidth] = useState(props.embed ? 240 : 300);
-  const ansatzHost = useAnsatzHost();
+  const editorHost = useEditorHost();
   const siteTheme = useSiteTheme();
-  const theme = props.colorMode ?? (ansatzHost.lspTransport ? ansatzHost.theme : siteTheme.theme);
-  const toggleTheme = ansatzHost.toggleTheme ?? siteTheme.toggleTheme;
+  const theme = props.colorMode ?? (editorHost.lspTransport ? editorHost.theme : siteTheme.theme);
+  const toggleTheme = editorHost.toggleTheme ?? siteTheme.toggleTheme;
   const isDark = theme === "dark";
   const colorMode = isDark ? "dark" : "light";
   const [libraryFilter, setLibraryFilter] = useState("");
@@ -995,7 +995,7 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
   const [availableLanguages, setAvailableLanguages] = useState<string[]>([]);
   const translations = useMemo(() => getTranslations(language), [language]);
 
-  const { enqueueDiagramAction, onResetSpatialCooldown, onDiagramUndo, onDiagramRedo } = useAnsatzDiagramEdits({
+  const { enqueueDiagramAction, onResetSpatialCooldown, onDiagramUndo, onDiagramRedo } = useEditorDiagramEdits({
     content,
     dialect,
     selectedTreeClassName,
@@ -1568,7 +1568,7 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
       setWindowHeight(window.innerHeight);
     };
     const handleOpenShareModal = () => setShareDialogOpen(true);
-    const handleAnsatzCommand = (ev: Event) => {
+    const handleEditorCommand = (ev: Event) => {
       const detail = (ev as CustomEvent<{ action?: string } | undefined>).detail;
       if (!detail?.action) return;
       switch (detail.action) {
@@ -1609,11 +1609,11 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
     };
     window.addEventListener("resize", handleResize);
     window.addEventListener("modelscript:open-share-modal", handleOpenShareModal);
-    window.addEventListener("modelscript:ansatz-command", handleAnsatzCommand);
+    window.addEventListener("modelscript:editor-command", handleEditorCommand);
     return () => {
       window.removeEventListener("resize", handleResize);
       window.removeEventListener("modelscript:open-share-modal", handleOpenShareModal);
-      window.removeEventListener("modelscript:ansatz-command", handleAnsatzCommand);
+      window.removeEventListener("modelscript:editor-command", handleEditorCommand);
     };
   }, [handleSimulate]);
 
@@ -1741,7 +1741,7 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
       const isDefaultOrEmpty =
         !currentVal.trim() ||
         currentVal === prevInfo.defaultCode ||
-        ANSATZ_LANGUAGES.some((l) => l.defaultCode === currentVal);
+        EDITOR_LANGUAGES.some((l) => l.defaultCode === currentVal);
       const nextCode = isDefaultOrEmpty ? nextInfo.defaultCode : currentVal;
 
       if (editorRef.current && nextCode !== currentVal) {
@@ -2064,7 +2064,7 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
     const isDefaultOrEmpty =
       currentEditorVal === undefined ||
       !currentEditorVal.trim() ||
-      ANSATZ_LANGUAGES.some((l) => l.defaultCode === currentEditorVal);
+      EDITOR_LANGUAGES.some((l) => l.defaultCode === currentEditorVal);
     const isBufferDirty =
       currentEditorVal !== undefined && !isDefaultOrEmpty && currentEditorVal !== lastLoadedContentRef.current;
 
@@ -2078,7 +2078,7 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
 
   const handleTreeHighlight = useCallback((name: string | null) => {
     if (typeof window !== "undefined") {
-      window.dispatchEvent(new CustomEvent("ansatz:highlight-component", { detail: { name } }));
+      window.dispatchEvent(new CustomEvent("msnet:highlight-component", { detail: { name } }));
     }
   }, []);
 
@@ -2143,7 +2143,7 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
             if (!cancelled) {
               setContextVersion((v) => v + 1);
             }
-          }, 600);
+          }, 150);
         } else {
           setIsDiagramLoading(false);
         }
@@ -2183,7 +2183,7 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
     }
   }, [toast]);
 
-  useAnsatzToolbarActions({
+  useEditorToolbarActions({
     dialect,
     documentUri,
     view,
@@ -2271,7 +2271,7 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
           setView((prev) => (prev === View.CODE ? splitMode : prev));
         }
         if (typeof window !== "undefined") {
-          window.dispatchEvent(new CustomEvent("ansatz:select-inspector-subtab", { detail: { subtab } }));
+          window.dispatchEvent(new CustomEvent("msnet:select-inspector-subtab", { detail: { subtab } }));
         }
       };
 
@@ -2323,7 +2323,7 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
     (window.location.pathname.startsWith("/editor") ||
       window.location.pathname.startsWith("/editor") ||
       window.location.pathname.startsWith("/sketch") ||
-      window.location.pathname.startsWith("/ansatz"));
+      window.location.pathname.startsWith("/editor"));
   const isFloatingWorkspace =
     !isNarrow && !props.embed && Boolean(props.hideCenterFloatingToolbar || isModelScriptEditorRoute);
   const isFloatingEmbedCanvas =
@@ -2340,7 +2340,7 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
       ? 12 + (isDiagnosticsExpanded ? diagnosticsPanelHeight : COLLAPSED_DIAGNOSTICS_HEIGHT) + 12
       : 12;
   const aiPanelWidth = 380;
-  const isAiDockedDesktop = hasAnsatzAi && !props.embed && isAiOpen && !isNarrow;
+  const isAiDockedDesktop = hasModelScriptAi && !props.embed && isAiOpen && !isNarrow;
   const floatingRightOffset = isAiDockedDesktop ? 12 + aiPanelWidth + 12 : 12;
   const floatingCardShadow =
     colorMode === "dark"
@@ -2360,7 +2360,7 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
           position: "relative",
         }}
       >
-        <AnsatzMobileTabBar
+        <EditorMobileTabBar
           isNarrow={isNarrow}
           mobileTab={mobileTab}
           setMobileTab={setMobileTab}
@@ -2425,7 +2425,7 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
           }}
         >
           {!props.isVrMode && (
-            <AnsatzLeftSidebar
+            <EditorLeftSidebar
               treeVisible={treeVisible}
               setTreeVisible={(next) => {
                 setTreeVisible((prev) => {
@@ -2641,7 +2641,7 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
               }
             >
               {/* Visualizer Pane (Diagram / 3D / Simulation / Inspector on the left in split view) */}
-              <AnsatzVisualizerPane
+              <EditorVisualizerPane
                 isLoadingModel={props.isLoadingModel}
                 view={view}
                 isNarrow={isNarrow}
@@ -2795,7 +2795,7 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
 
               {/* Split Resizer */}
               {!props.isVrMode && isSplit(view) && !isNarrow && (
-                <AnsatzResizeHandle
+                <EditorResizeHandle
                   orientation={view === View.SPLIT_COLUMNS ? "vertical" : "horizontal"}
                   ariaLabel="Resize split panes"
                   ariaValueNow={Math.round(splitRatio * 100)}
@@ -3146,7 +3146,7 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
               </div>
             </div>
             {!props.isVrMode && !isNarrow && !props.embed && (
-              <AnsatzDiagnosticsPanel
+              <EditorDiagnosticsPanel
                 diagnostics={mergedEditorDiagnostics}
                 projectDiagnostics={projectDiagnostics}
                 activeFileName={props.activeFileName}
@@ -3172,7 +3172,7 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
                   }
                 }}
                 onFixWithAi={
-                  hasAnsatzAi
+                  hasModelScriptAi
                     ? (marker, fileName) => {
                         setAiInitialPrompt(
                           `Please fix this diagnostic in ${fileName || props.activeFileName || "the active file"} at line ${marker.startLineNumber}: ${marker.message}`,
@@ -3185,9 +3185,9 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
             )}
           </div>
 
-          {hasAnsatzAi && !props.embed && (
+          {hasModelScriptAi && !props.embed && (
             <Suspense fallback={null}>
-              <AnsatzAiPanel
+              <EditorAiPanel
                 isOpen={isAiOpen}
                 onClose={() => setIsAiOpen(false)}
                 colorMode={colorMode}
@@ -3217,14 +3217,14 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
                         props.onCodeChange?.(nextCode);
                         return true;
                       }
-                      editor.executeEdits(description || "ansatz-ai", [
+                      editor.executeEdits(description || "modelscript-ai", [
                         { range: model.getFullModelRange(), text: nextCode, forceMoveMarkers: true },
                       ]);
                       return true;
                     },
                     runFlatten: async () => {
                       await handleFlatten();
-                      return { ok: true, output: flattenedCode || "Flatten triggered in Ansatz." };
+                      return { ok: true, output: flattenedCode || "Flatten triggered in Editor." };
                     },
                     runSimulate: async () => {
                       await handleSimulate();
@@ -3263,7 +3263,7 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
                       const diagram = await getDiagramData(documentUri, selectedTreeClassName || undefined);
                       return JSON.stringify(diagram ?? {});
                     },
-                  } satisfies AnsatzToolHost
+                  } satisfies EditorToolHost
                 }
               />
             </Suspense>
@@ -3272,7 +3272,7 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
 
         {/* Floating dock */}
         {!props.embed && !props.hideFloatingDock && (
-          <AnsatzFloatingDock
+          <EditorFloatingDock
             colorMode={colorMode}
             treeVisible={treeVisible}
             setTreeVisible={setTreeVisible}
@@ -3307,7 +3307,7 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
         )}
 
         {/* Modals & Dialogs */}
-        <AnsatzModals
+        <EditorModals
           embed={Boolean(props.embed)}
           isShareDialogOpen={isShareDialogOpen}
           setShareDialogOpen={setShareDialogOpen}

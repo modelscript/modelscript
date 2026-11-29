@@ -120,8 +120,7 @@ export function getViewerExpectedHeight(
       return "460px";
     case "modelica-diagram":
     case "modelica":
-    case "ansatz":
-    case "polyglot-ansatz":
+    case "polyglot-modelscript":
     case "modelscript":
     case "msx":
       return "380px";
@@ -258,8 +257,7 @@ export const ViewerDispatcher: React.FC<ViewerDispatcherProps> = ({
         return <ModelicaCodeViewer viewConfig={viewConfig} isFullScreen={isFullScreen} />;
       case "modelica-diagram":
       case "modelica":
-      case "ansatz":
-      case "polyglot-ansatz":
+      case "polyglot-modelscript":
         return <ModelicaDiagramViewer artifactId={artifactId} viewConfig={viewConfig} isFullScreen={isFullScreen} />;
       case "modelscript":
       case "msx":

@@ -152,9 +152,33 @@ async function doLoadPrebakedMslIcons(
         "/lsp/server/dist/msl-icons.json.gz",
       ];
 
+      let cache: Cache | null = null;
+      try {
+        if (typeof caches !== "undefined") {
+          cache = await caches.open("modelscript-stdlib-v1");
+        }
+      } catch {
+        cache = null;
+      }
+
       for (const url of fetchUrls) {
         try {
-          const res = await fetch(url);
+          let res: Response | undefined;
+          if (cache) {
+            try {
+              res = await cache.match(url);
+            } catch {
+              res = undefined;
+            }
+          }
+          if (!res) {
+            const fetched = await fetch(url);
+            if (!fetched.ok) continue;
+            if (cache) {
+              void cache.put(url, fetched.clone()).catch(() => {});
+            }
+            res = fetched;
+          }
           if (res.ok) {
             const buf = await res.arrayBuffer();
             const bytes = new Uint8Array(buf);

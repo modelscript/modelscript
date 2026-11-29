@@ -59,7 +59,7 @@ export function resolveBrandInstanceName(database: LibraryDatabase): string {
   } catch {
     // Fallback to default
   }
-  return "Ansatz";
+  return "ModelScript";
 }
 
 export function evaluateRegistrationPolicy(

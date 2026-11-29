@@ -4,7 +4,7 @@
 [Date] November 24, 2026
 
 [Component] PCIE4_SERDES_PHY
-[Manufacturer] Ansatz Photonics SerDes
+[Manufacturer] Editor Photonics SerDes
 [Package]
 R_pkg        0.0450       0.0280       0.0720
 L_pkg        0.650nH      0.380nH      0.980nH

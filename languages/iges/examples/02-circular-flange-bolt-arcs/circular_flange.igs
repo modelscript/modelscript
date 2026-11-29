@@ -1,7 +1,7 @@
 IGES 5.3 Circular Pipe Flange with 4 Bolt Holes (MM)                    S      1
 1H,,1H;,11HPIPE_FLANGE,19Hcircular_flange.igs,15HModelScript-CAD,15HModeG      1
 lScript 1.0,32,38,6,308,15,11HPIPE_FLANGE,1.0,2,2HMM,1,0.0,15H20260101.0G      2
-00000,1.0E-6,1000.0,10HAnsatz CAD,23HModelScript Engineering,11,0,15H202G      3
+00000,1.0E-6,1000.0,10HEditor CAD,23HModelScript Engineering,11,0,15H202G      3
 60101.000000;                                                           G      4
      116       1       0       1       0       0       0       000000000D      1
      116       0       0       1       0                  ORIGIN       0D      2

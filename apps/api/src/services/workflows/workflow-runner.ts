@@ -31,7 +31,7 @@ export interface WorkflowJobResult {
 
 export interface WorkflowRunResult {
   id: string;
-  provider: "github" | "gitlab" | "ansatz";
+  provider: "github" | "gitlab" | "modelscript";
   workflowFile: string;
   workflowName: string;
   ref: string;
@@ -122,7 +122,7 @@ function buildJobEnv(opts: WorkflowRunOptions, job: WorkflowJob): Record<string,
   return {
     ...safeHostEnv,
     CI: "true",
-    ANSATZ_CI: "true",
+    MODELSCRIPT_CI: "true",
     GITHUB_ACTIONS: opts.manifest.provider === "github" ? "true" : "false",
     GITLAB_CI: opts.manifest.provider === "gitlab" ? "true" : "false",
     REF: opts.ref,
@@ -275,7 +275,7 @@ export function executeWorkflowManifest(opts: WorkflowRunOptions): WorkflowRunRe
   const startedAt = new Date().toISOString();
   const startTime = Date.now();
 
-  const scratchDir = fs.mkdtempSync(path.join(os.tmpdir(), "ansatz-ci-"));
+  const scratchDir = fs.mkdtempSync(path.join(os.tmpdir(), "modelscript-ci-"));
   const gitEnv = gitSubprocessEnv();
 
   // Extract source files at ref into scratch directory using git archive
@@ -525,7 +525,7 @@ export async function executeWorkflowManifestAsync(opts: WorkflowRunOptions): Pr
   const startedAt = new Date().toISOString();
   const startTime = Date.now();
 
-  const scratchDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), "ansatz-ci-"));
+  const scratchDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), "modelscript-ci-"));
   const gitEnv = gitSubprocessEnv();
 
   try {

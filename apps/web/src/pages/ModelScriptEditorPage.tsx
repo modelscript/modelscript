@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { ANSATZ_LANGUAGE_MAP, getDefaultLanguageView, getLanguageInfo } from "@modelscript/editor/workbench/constants";
+import { EDITOR_LANGUAGE_MAP, getDefaultLanguageView, getLanguageInfo } from "@modelscript/editor/workbench/constants";
 import ModelScriptEditor from "@modelscript/editor/workbench/ModelScriptEditor";
 import { ModelScriptEditorLoadingScreen } from "@modelscript/editor/workbench/ModelScriptEditorLoadingScreen";
 import {
@@ -10,10 +10,10 @@ import {
 } from "@modelscript/editor/workbench/util/lsp-bridge";
 import { startLsp } from "@modelscript/editor/workbench/util/lsp-worker";
 import {
-  buildAnsatzEmbedHtmlPage,
-  compressAnsatzPayload,
-  decompressAnsatzPayload,
-  resolveAnsatzShortlink,
+  buildEditorEmbedHtmlPage,
+  compressEditorPayload,
+  decompressEditorPayload,
+  resolveEditorShortlink,
 } from "@modelscript/editor/workbench/util/permalink";
 import { AlertIcon } from "@primer/octicons-react";
 import { Button } from "@primer/react";
@@ -38,7 +38,7 @@ import { isModelScriptOrgHost } from "../util/host-mode";
 import { safeJsonParse } from "../util/json";
 import { usePageTitle } from "../util/title";
 import {
-  CreateAnsatzRepoModal,
+  CreateNetworkRepoModal,
   EditorArea,
   FileConflictModal,
   HERO_EXAMPLES,
@@ -47,8 +47,8 @@ import {
   ModelScriptEditorNavbar,
   ModelScriptEditorShareModal,
   TemplateGalleryModal,
-  type AnsatzDecodedPayload,
   type HeroExample,
+  type ModelScriptDecodedPayload,
 } from "./modelscript-editor";
 import { EXAMPLE_INDEX, EXAMPLE_INDEX_BY_ID, loadExampleById } from "./modelscript-editor/generated/example-loader";
 
@@ -157,7 +157,7 @@ export const ModelScriptEditorPage: React.FC = () => {
   const templateParam = searchParams.get("template");
   const sourceParam = searchParams.get("source");
   const fromArtifactParam = searchParams.get("fromArtifact");
-  const ansatzParam = searchParams.get("ansatz");
+  const modelscriptParam = searchParams.get("modelscript");
   const viewParam = searchParams.get("view");
   const subviewParam = searchParams.get("subview");
   const autoSimulateParam = searchParams.get("autoSimulate");
@@ -201,7 +201,7 @@ export const ModelScriptEditorPage: React.FC = () => {
 
   const hasInitialArtifactTarget = Boolean(
     fromArtifactParam ||
-    ansatzParam ||
+    modelscriptParam ||
     (location.hash &&
       (location.hash.startsWith("#memfs:artifact-") ||
         location.hash.startsWith("#m=artifact-") ||
@@ -228,8 +228,8 @@ export const ModelScriptEditorPage: React.FC = () => {
     ) {
       return null;
     }
-    return decompressAnsatzPayload(location.hash) as
-      | (AnsatzDecodedPayload & {
+    return decompressEditorPayload(location.hash) as
+      | (ModelScriptDecodedPayload & {
           files?: Record<string, string>;
           activeFile?: string;
           isMultiFile?: boolean;
@@ -361,7 +361,7 @@ export const ModelScriptEditorPage: React.FC = () => {
   const [isCreateRepoModalOpen, setIsCreateRepoModalOpen] = useState(false);
   const [copyStatus, setCopyStatus] = useState<string | null>(null);
 
-  const [payload, setPayload] = useState<AnsatzDecodedPayload | null>(null);
+  const [payload, setPayload] = useState<ModelScriptDecodedPayload | null>(null);
 
   useEffect(() => {
     if (fromArtifactParam) {
@@ -394,8 +394,8 @@ export const ModelScriptEditorPage: React.FC = () => {
           activeFile: activeFile ?? undefined,
           timestamp: Date.now(),
         });
-        localStorage.setItem("ansatz_ansatz_draft", draftData);
-        localStorage.setItem("ansatz_sketch_draft", draftData);
+        localStorage.setItem("modelscript_modelscript_draft", draftData);
+        localStorage.setItem("modelscript_sketch_draft", draftData);
       } catch {}
     }, 1000);
     return () => clearTimeout(timer);
@@ -405,7 +405,8 @@ export const ModelScriptEditorPage: React.FC = () => {
   useEffect(() => {
     if (hasInitialTarget) return;
     try {
-      const saved = localStorage.getItem("ansatz_ansatz_draft") || localStorage.getItem("ansatz_sketch_draft");
+      const saved =
+        localStorage.getItem("modelscript_modelscript_draft") || localStorage.getItem("modelscript_sketch_draft");
       if (saved) {
         const parsed = JSON.parse(saved);
         if (parsed?.code && typeof parsed.code === "string" && Date.now() - (parsed.timestamp || 0) < 86_400_000) {
@@ -436,7 +437,7 @@ export const ModelScriptEditorPage: React.FC = () => {
     payloadDiagramTypeRef.current = payload?.diagramType;
   }, [payload?.diagramType]);
 
-  // Initialize from URL hash, query params, location.state, ?ansatz=<id>, or ?fromArtifact=<id>
+  // Initialize from URL hash, query params, location.state, ?modelscript=<id>, or ?fromArtifact=<id>
   useEffect(() => {
     let cancelled = false;
 
@@ -453,12 +454,12 @@ export const ModelScriptEditorPage: React.FC = () => {
       return `/ide${qs ? `?${qs}` : ""}#memfs:${artifactId}`;
     };
 
-    // 0a. Check ?ansatz=<id> server-side short-link
-    if (ansatzParam) {
+    // 0a. Check ?modelscript=<id> server-side short-link
+    if (modelscriptParam) {
       setIsLoadingArtifact(true);
       (async () => {
         try {
-          const resolved = await resolveAnsatzShortlink(ansatzParam, {
+          const resolved = await resolveEditorShortlink(modelscriptParam, {
             fallbackDialect: langParam,
             fallbackTitle: titleParam,
             fallbackView: viewParam,
@@ -623,8 +624,8 @@ export const ModelScriptEditorPage: React.FC = () => {
       !location.hash.startsWith("#m=artifact-") &&
       !/^#m=\d+$/.test(location.hash)
     ) {
-      const p = decompressAnsatzPayload(location.hash) as
-        | (AnsatzDecodedPayload & {
+      const p = decompressEditorPayload(location.hash) as
+        | (ModelScriptDecodedPayload & {
             files?: Record<string, string>;
             activeFile?: string;
             isMultiFile?: boolean;
@@ -1023,7 +1024,7 @@ export const ModelScriptEditorPage: React.FC = () => {
     templateParam,
     sourceParam,
     fromArtifactParam,
-    ansatzParam,
+    modelscriptParam,
     viewParam,
     langParam,
     titleParam,
@@ -1089,7 +1090,7 @@ export const ModelScriptEditorPage: React.FC = () => {
     if (nextLang === currentLang) return;
     if (singleLangLocked) return;
     const nextStarter = HERO_EXAMPLES.find((ex) => ex.lang === nextLang);
-    const langInfo = ANSATZ_LANGUAGE_MAP.get(nextLang.toLowerCase());
+    const langInfo = EDITOR_LANGUAGE_MAP.get(nextLang.toLowerCase());
     const langOpt = MODELSCRIPT_EDITOR_LANGUAGES.find((l) => l.id === nextLang);
     const nextFiles = nextStarter?.files
       ? { ...nextStarter.files }
@@ -1129,7 +1130,7 @@ export const ModelScriptEditorPage: React.FC = () => {
     if (effectiveFiles) {
       try {
         sessionStorage.setItem(
-          "modelscript.ansatz_handoff_files",
+          "modelscript.modelscript_handoff_files",
           JSON.stringify({
             files: effectiveFiles,
             primaryFile: activeFile || Object.keys(effectiveFiles)[0],
@@ -1160,7 +1161,7 @@ export const ModelScriptEditorPage: React.FC = () => {
   const getShareUrl = () => {
     const isMulti = Boolean(projectFiles && Object.keys(projectFiles).length > 1);
     const hasParams = Boolean(payload?.params && Object.keys(payload.params).length > 0);
-    const hash = compressAnsatzPayload({
+    const hash = compressEditorPayload({
       v: 1,
       lang: currentLang,
       code: currentCode,
@@ -1177,16 +1178,16 @@ export const ModelScriptEditorPage: React.FC = () => {
       ? "/editor"
       : location.pathname.startsWith("/sketch")
         ? "/sketch"
-        : location.pathname.startsWith("/ansatz")
-          ? "/ansatz"
+        : location.pathname.startsWith("/modelscript")
+          ? "/modelscript"
           : "/editor";
     return `${window.location.origin}${basePath}#m=${hash}`;
   };
 
-  const getEmbedCode = (format: "iframe" | "html-page" | "custom-tag" | "ansatz-tag" = "iframe") => {
+  const getEmbedCode = (format: "iframe" | "html-page" | "custom-tag" | "modelscript-tag" = "iframe") => {
     const isMulti = Boolean(projectFiles && Object.keys(projectFiles).length > 0);
     const hasParams = Boolean(payload?.params && Object.keys(payload.params).length > 0);
-    const hash = compressAnsatzPayload({
+    const hash = compressEditorPayload({
       v: 1,
       lang: currentLang,
       code: currentCode,
@@ -1207,14 +1208,14 @@ export const ModelScriptEditorPage: React.FC = () => {
       ? "/embed/editor"
       : location.pathname.startsWith("/sketch")
         ? "/embed/sketch"
-        : location.pathname.startsWith("/ansatz")
-          ? "/embed/ansatz"
+        : location.pathname.startsWith("/modelscript")
+          ? "/embed/modelscript"
           : "/embed/editor";
     const embedSrc = `${window.location.origin}${embedBase}#m=${hash}`;
     if (format === "html-page") {
-      return buildAnsatzEmbedHtmlPage({ embedSrc, title: currentTitle });
+      return buildEditorEmbedHtmlPage({ embedSrc, title: currentTitle });
     }
-    if (format === "ansatz-tag") {
+    if (format === "modelscript-tag") {
       return `<script type="module" src="https://cdn.modelscript.org/embed/v1/modelscript-embed.js"></script>\n<modelscript-editor src="${embedSrc}" height="500px" theme="dark"></modelscript-editor>`;
     }
     if (format === "custom-tag") {
@@ -1258,7 +1259,7 @@ export const ModelScriptEditorPage: React.FC = () => {
     const isMulti = Boolean(projectFiles && Object.keys(projectFiles).length > 1);
     const composePayload: ComposeInitialState = {
       ...(defaultContent !== undefined ? { content: defaultContent } : {}),
-      ansatzPayload: {
+      editorPayload: {
         code: currentCode,
         title: currentTitle,
         dialect: currentLang,
@@ -1295,7 +1296,7 @@ export const ModelScriptEditorPage: React.FC = () => {
       toast.toast({
         type: "warning",
         title: "Sign in required",
-        message: "Please sign in to save models to your Ansatz artifacts library.",
+        message: "Please sign in to save models to your ModelScript artifacts library.",
         action: {
           label: "Sign In",
           onClick: () => navigate("/login"),
@@ -1326,7 +1327,7 @@ export const ModelScriptEditorPage: React.FC = () => {
         setIsDirty(false);
         toast.toast({
           type: "success",
-          title: "Saved to Ansatz",
+          title: "Saved to ModelScript",
           message: `Saved "${currentTitle}" as Model #${created.id}.`,
           action: {
             label: "Open Model",
@@ -1361,7 +1362,7 @@ export const ModelScriptEditorPage: React.FC = () => {
     toast.toast({
       type: "success",
       title: "Repository Created",
-      message: `Repository "${repoFullName}" is ready on Ansatz.`,
+      message: `Repository "${repoFullName}" is ready on ModelScript.`,
       action: {
         label: "Go to Repository",
         onClick: () => navigate(`/repos/${repoFullName}`),
@@ -1682,14 +1683,14 @@ export const ModelScriptEditorPage: React.FC = () => {
         setIsSidebarOpen(customEvent.detail.open);
       }
     };
-    window.addEventListener("ansatz:sidebar-changed", handleSidebarChange);
-    return () => window.removeEventListener("ansatz:sidebar-changed", handleSidebarChange);
+    window.addEventListener("msnet:sidebar-changed", handleSidebarChange);
+    return () => window.removeEventListener("msnet:sidebar-changed", handleSidebarChange);
   }, []);
 
   const handleToggleSidebar = useCallback(() => {
     setIsSidebarOpen((v) => !v);
     if (typeof window !== "undefined") {
-      window.dispatchEvent(new CustomEvent("ansatz:toggle-sidebar"));
+      window.dispatchEvent(new CustomEvent("msnet:toggle-sidebar"));
     }
   }, []);
 
@@ -2121,7 +2122,8 @@ export const ModelScriptEditorPage: React.FC = () => {
                     onClick={() => {
                       try {
                         const saved =
-                          localStorage.getItem("ansatz_ansatz_draft") || localStorage.getItem("ansatz_sketch_draft");
+                          localStorage.getItem("modelscript_modelscript_draft") ||
+                          localStorage.getItem("modelscript_sketch_draft");
                         if (saved) {
                           const parsed = JSON.parse(saved);
                           if (parsed?.code) setCurrentCode(parsed.code);
@@ -2136,8 +2138,8 @@ export const ModelScriptEditorPage: React.FC = () => {
                     variant="default"
                     onClick={() => {
                       try {
-                        localStorage.removeItem("ansatz_ansatz_draft");
-                        localStorage.removeItem("ansatz_sketch_draft");
+                        localStorage.removeItem("modelscript_modelscript_draft");
+                        localStorage.removeItem("modelscript_sketch_draft");
                       } catch {}
                       applySelectedExample(HERO_EXAMPLES[0]!);
                       window.location.reload();
@@ -2247,7 +2249,7 @@ export const ModelScriptEditorPage: React.FC = () => {
         <div
           role="dialog"
           aria-modal="true"
-          aria-labelledby="ansatz-dirty-modal-title"
+          aria-labelledby="modelscript-dirty-modal-title"
           style={{
             position: "fixed",
             inset: 0,
@@ -2274,7 +2276,7 @@ export const ModelScriptEditorPage: React.FC = () => {
             }}
             onClick={(e) => e.stopPropagation()}
           >
-            <h3 id="ansatz-dirty-modal-title" style={{ margin: "0 0 8px 0", fontSize: 16, fontWeight: 600 }}>
+            <h3 id="modelscript-dirty-modal-title" style={{ margin: "0 0 8px 0", fontSize: 16, fontWeight: 600 }}>
               Unsaved Changes
             </h3>
             <p style={{ margin: "0 0 20px 0", fontSize: 13, color: "var(--color-fg-muted)", lineHeight: 1.5 }}>
@@ -2304,7 +2306,7 @@ export const ModelScriptEditorPage: React.FC = () => {
         <div
           role="dialog"
           aria-modal="true"
-          aria-labelledby="ansatz-clear-modal-title"
+          aria-labelledby="modelscript-clear-modal-title"
           style={{
             position: "fixed",
             inset: 0,
@@ -2334,7 +2336,7 @@ export const ModelScriptEditorPage: React.FC = () => {
             }}
             onClick={(e) => e.stopPropagation()}
           >
-            <h3 id="ansatz-clear-modal-title" style={{ margin: "0 0 8px 0", fontSize: 16, fontWeight: 600 }}>
+            <h3 id="modelscript-clear-modal-title" style={{ margin: "0 0 8px 0", fontSize: 16, fontWeight: 600 }}>
               Clear Workspace
             </h3>
             <p style={{ margin: "0 0 20px 0", fontSize: 13, color: "var(--color-fg-muted)", lineHeight: 1.5 }}>
@@ -2423,7 +2425,7 @@ export const ModelScriptEditorPage: React.FC = () => {
         requireChoice={isTemplateChoiceRequired}
       />
 
-      <CreateAnsatzRepoModal
+      <CreateNetworkRepoModal
         isOpen={isCreateRepoModalOpen}
         onClose={() => setIsCreateRepoModalOpen(false)}
         currentTitle={currentTitle}

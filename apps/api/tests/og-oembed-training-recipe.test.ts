@@ -23,7 +23,7 @@ test("renderTrainingRecipeOgSvg renders training-recipe card with model, dynamic
       display_name: "Ada Control",
       view_type: "training-recipe",
       view_config: {
-        packageName: "@ansatz/modelica-rlvr",
+        packageName: "@modelscript/modelica-rlvr",
         version: "1.2.0",
         ml: {
           kind: "training-recipe",
@@ -38,7 +38,7 @@ test("renderTrainingRecipeOgSvg renders training-recipe card with model, dynamic
             mCap: 32,
           },
           memoryContract: {
-            embedderId: "ansatz-embed-v1",
+            embedderId: "modelscript-embed-v1",
             dimension: 768,
             quantization: "int8-diskann",
           },
@@ -51,23 +51,23 @@ test("renderTrainingRecipeOgSvg renders training-recipe card with model, dynamic
         },
       },
     },
-    "https://ansatz.social",
-    "Ansatz",
+    "https://modelscript.net",
+    "ModelScript Network",
   );
 
   assert.ok(svg.startsWith("<svg "));
   assert.ok(svg.includes("TRAINING RECIPE"));
   assert.ok(svg.includes("Modelica RLVR Post-Training"));
-  assert.ok(svg.includes("@ansatz/modelica-rlvr@1.2.0"));
+  assert.ok(svg.includes("@modelscript/modelica-rlvr@1.2.0"));
   assert.ok(svg.includes("Qwen/Qwen2.5-Coder-1.5B"));
   assert.ok(svg.includes("1.5B · posttrain-qlora"));
   assert.ok(svg.includes("m: 1→24 (cap 32)"));
-  assert.ok(svg.includes("ansatz-embed-v1"));
+  assert.ok(svg.includes("modelscript-embed-v1"));
   assert.ok(svg.includes("Gate 1–4: 94.2%"));
   assert.ok(svg.includes("Pass@1: 78.5%"));
   assert.ok(svg.includes("Sim RMSE: 4.20e-4"));
   assert.ok(svg.includes("14× Reproduced"));
-  assert.ok(svg.includes("https://ansatz.social/p/42"));
+  assert.ok(svg.includes("https://modelscript.net/p/42"));
 });
 
 test("renderTrainingRecipeOgSvg supports memory-shard, dataset-pretrain, and dataset-posttrain badges", () => {
@@ -81,7 +81,7 @@ test("renderTrainingRecipeOgSvg supports memory-shard, dataset-pretrain, and dat
       ml: {
         kind: "memory-shard",
         memoryContract: {
-          embedderId: "ansatz-embed-v1",
+          embedderId: "modelscript-embed-v1",
           dimension: 768,
           quantization: "int8-diskann",
         },
@@ -95,7 +95,7 @@ test("renderTrainingRecipeOgSvg supports memory-shard, dataset-pretrain, and dat
 
   assert.ok(shardSvg.includes("MEMORY SHARD"));
   assert.ok(shardSvg.includes("@modelica/msl-memory@4.0.0"));
-  assert.ok(shardSvg.includes("ansatz-embed-v1 · 768d · int8-diskann"));
+  assert.ok(shardSvg.includes("modelscript-embed-v1 · 768d · int8-diskann"));
   assert.ok(shardSvg.includes("Gate 1–4: 99%"));
   assert.ok(shardSvg.includes("6× Reproduced"));
 
@@ -160,7 +160,7 @@ test("formatTrainingRecipeOembedMetadata formats rich title, description, and OG
             mode: "posttrain-qlora",
           },
           dynamicM: { mStart: 1, mMax: 24, mCap: 32 },
-          memoryContract: { embedderId: "ansatz-embed-v1", dimension: 768 },
+          memoryContract: { embedderId: "modelscript-embed-v1", dimension: 768 },
         },
         evalMetrics: {
           gate1To4PassRate: 0.915,
@@ -170,7 +170,7 @@ test("formatTrainingRecipeOembedMetadata formats rich title, description, and OG
         },
       },
     },
-    { host: "https://ansatz.social", postId: 108 },
+    { host: "https://modelscript.net", postId: 108 },
   );
 
   assert.ok(meta.title.includes("Power Grid EMT QLoRA Recipe"));
@@ -181,12 +181,12 @@ test("formatTrainingRecipeOembedMetadata formats rich title, description, and OG
   assert.ok(meta.description.includes("Training Recipe"));
   assert.ok(meta.description.includes("@grid/emt-qlora@0.3.1"));
   assert.ok(meta.description.includes("m: 1→24"));
-  assert.ok(meta.description.includes("Embedder: ansatz-embed-v1 · 768d"));
+  assert.ok(meta.description.includes("Embedder: modelscript-embed-v1 · 768d"));
   assert.ok(meta.description.includes("Gate 1–4: 91.5%"));
   assert.ok(meta.description.includes("Pass@1: 74%"));
   assert.ok(meta.description.includes("Sim RMSE: 0.0025"));
   assert.ok(meta.description.includes("9× Reproduced"));
-  assert.equal(meta.thumbnailUrl, "https://ansatz.social/api/v1/og/post/108.png");
+  assert.equal(meta.thumbnailUrl, "https://modelscript.net/api/v1/og/post/108.png");
 });
 
 test("HTTP routes /api/v1/og/post/:id and /api/v1/oembed serve rich previews for training-recipe and memory-shard posts", async (t) => {
@@ -205,7 +205,7 @@ test("HTTP routes /api/v1/og/post/:id and /api/v1/oembed serve rich previews for
     "training-recipe",
     "inline",
     JSON.stringify({
-      packageName: "@ansatz/sysml-qlora",
+      packageName: "@modelscript/sysml-qlora",
       version: "2.0.0",
       ml: {
         kind: "training-recipe",
@@ -215,7 +215,7 @@ test("HTTP routes /api/v1/og/post/:id and /api/v1/oembed serve rich previews for
           mode: "posttrain-qlora",
         },
         dynamicM: { mStart: 1, mMax: 24, mCap: 32 },
-        memoryContract: { embedderId: "ansatz-embed-v1" },
+        memoryContract: { embedderId: "modelscript-embed-v1" },
       },
       evalMetrics: {
         gate1To4PassRate: 0.96,
@@ -232,15 +232,15 @@ test("HTTP routes /api/v1/og/post/:id and /api/v1/oembed serve rich previews for
   const ogSvg = Buffer.isBuffer(ogRes.body) ? ogRes.body.toString("utf8") : String(ogRes.text ?? "");
   assert.ok(String(ogRes.headers["content-type"]).includes("image/svg+xml"));
   assert.ok(ogSvg.includes("TRAINING RECIPE"));
-  assert.ok(ogSvg.includes("@ansatz/sysml-qlora@2.0.0"));
+  assert.ok(ogSvg.includes("@modelscript/sysml-qlora@2.0.0"));
   assert.ok(ogSvg.includes("1.5B · posttrain-qlora"));
   assert.ok(ogSvg.includes("m: 1→24 (cap 32)"));
-  assert.ok(ogSvg.includes("ansatz-embed-v1"));
+  assert.ok(ogSvg.includes("modelscript-embed-v1"));
   assert.ok(ogSvg.includes("Gate 1–4: 96%"));
   assert.ok(ogSvg.includes("Pass@1: 81%"));
   assert.ok(ogSvg.includes("5× Reproduced"));
 
-  const postUrl = `https://ansatz.social/p/${recipePost.id}`;
+  const postUrl = `https://modelscript.net/p/${recipePost.id}`;
   const oembedRes = await request(app)
     .get(`/api/v1/oembed?url=${encodeURIComponent(postUrl)}`)
     .expect(200);
@@ -250,8 +250,8 @@ test("HTTP routes /api/v1/og/post/:id and /api/v1/oembed serve rich previews for
   assert.ok(oembedRes.body.title.includes("Qwen/Qwen2.5-Coder-1.5B"));
   assert.ok(oembedRes.body.title.includes("Gate 1–4: 96%"));
   assert.ok(oembedRes.body.title.includes("Pass@1: 81%"));
-  assert.ok(oembedRes.body.description.includes("Embedder: ansatz-embed-v1"));
-  assert.equal(oembedRes.body.thumbnail_url, `https://ansatz.social/api/v1/og/post/${recipePost.id}.png`);
+  assert.ok(oembedRes.body.description.includes("Embedder: modelscript-embed-v1"));
+  assert.equal(oembedRes.body.thumbnail_url, `https://modelscript.net/api/v1/og/post/${recipePost.id}.png`);
 
   // Also verify memory-shard oEmbed
   const shardArtifactId = db.createArtifactView(
@@ -259,11 +259,11 @@ test("HTTP routes /api/v1/og/post/:id and /api/v1/oembed serve rich previews for
     "memory-shard",
     "inline",
     JSON.stringify({
-      packageName: "@ansatz/msl-shard",
+      packageName: "@modelscript/msl-shard",
       version: "1.0.0",
       ml: {
         kind: "memory-shard",
-        memoryContract: { embedderId: "ansatz-embed-v2", dimension: 1024, quantization: "pq-diskann" },
+        memoryContract: { embedderId: "modelscript-embed-v2", dimension: 1024, quantization: "pq-diskann" },
       },
       evalMetrics: { gate1To4PassRate: 0.98 },
     }),
@@ -271,12 +271,12 @@ test("HTTP routes /api/v1/og/post/:id and /api/v1/oembed serve rich previews for
   );
   const shardPost = db.createPost(user.id, "MSL Memory Shard", shardArtifactId);
   const shardOembedRes = await request(app)
-    .get(`/api/v1/oembed?url=${encodeURIComponent(`https://ansatz.social/p/${shardPost.id}`)}`)
+    .get(`/api/v1/oembed?url=${encodeURIComponent(`https://modelscript.net/p/${shardPost.id}`)}`)
     .expect(200);
 
   assert.ok(shardOembedRes.body.title.includes("MSL Memory Shard"));
-  assert.ok(shardOembedRes.body.title.includes("Embedder: ansatz-embed-v2"));
+  assert.ok(shardOembedRes.body.title.includes("Embedder: modelscript-embed-v2"));
   assert.ok(shardOembedRes.body.description.includes("Memory Shard"));
-  assert.ok(shardOembedRes.body.description.includes("ansatz-embed-v2 · 1024d · pq-diskann"));
-  assert.equal(shardOembedRes.body.thumbnail_url, `https://ansatz.social/api/v1/og/post/${shardPost.id}.png`);
+  assert.ok(shardOembedRes.body.description.includes("modelscript-embed-v2 · 1024d · pq-diskann"));
+  assert.equal(shardOembedRes.body.thumbnail_url, `https://modelscript.net/api/v1/og/post/${shardPost.id}.png`);
 });

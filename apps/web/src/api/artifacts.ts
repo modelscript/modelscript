@@ -109,13 +109,13 @@ export const getArtifactView = async (id: string | number, embedToken?: string |
   return data;
 };
 
-export const createAnsatzShortLink = async (payload: {
+export const createModelScriptShortLink = async (payload: {
   code: string;
   dialect?: string;
   title?: string;
   view?: string;
 }): Promise<{ id: string; embedUrl: string; dialect: string; title: string | null; view: string }> => {
-  const { data } = await api.post("/ansatz-snippets", payload);
+  const { data } = await api.post("/editor-snippets", payload);
   return data;
 };
 

@@ -16,17 +16,17 @@ import {
   buildHypergraphMonacoDecorations,
   buildPerturbationGutterDecorations,
   buildXRayHeatmapMonacoDecorations,
-  type AnsatzXRayTokenHeat,
+  type EditorXRayTokenHeat,
 } from "./util/hypergraph-overlay";
 import {
   didChange,
   didChangeVisibleRanges,
   didOpen,
   didSave,
-  getRelationalHypergraphInAnsatz,
-  type AnsatzHypergraphTokenOverride,
-  type AnsatzRelationalHypergraphRecord,
-  type AnsatzRelationalTokenSpan,
+  getRelationalHypergraphInEditor,
+  type EditorHypergraphTokenOverride,
+  type EditorRelationalHypergraphRecord,
+  type EditorRelationalTokenSpan,
 } from "./util/lsp-bridge";
 import { getLsp, startLsp } from "./util/lsp-worker";
 import { registerAllModelscriptLanguages, setupMonacoLspAdapter } from "./util/monaco-lsp-adapter";
@@ -341,15 +341,15 @@ interface CodeEditorProps {
   /** Toggle live 4-column Relational Hypergraph `group_id` (ε_k) decorations in Monaco. */
   showHypergraphOverlay?: boolean | undefined;
   /** Optional interactive annotator overrides applied on top of the compiled hypergraph. */
-  hypergraphOverrides?: AnsatzHypergraphTokenOverride[] | undefined;
+  hypergraphOverrides?: EditorHypergraphTokenOverride[] | undefined;
   /** Optional active generator group_id to isolate/highlight in the overlay. */
   activeHypergraphGroupId?: number | null | undefined;
   /** Callback fired whenever the 4-column hypergraph is recomputed. */
-  onHypergraphComputed?: ((record: AnsatzRelationalHypergraphRecord) => void) | undefined;
+  onHypergraphComputed?: ((record: EditorRelationalHypergraphRecord) => void) | undefined;
   /** Callback fired when a user clicks a token while the relational hypergraph overlay is active. */
-  onHypergraphTokenClick?: ((span: AnsatzRelationalTokenSpan) => void) | undefined;
+  onHypergraphTokenClick?: ((span: EditorRelationalTokenSpan) => void) | undefined;
   /** Optional token-level Δ_t / worst-case loss X-Ray heatmap decorations in Monaco. */
-  xrayTokenHeat?: AnsatzXRayTokenHeat[] | undefined;
+  xrayTokenHeat?: EditorXRayTokenHeat[] | undefined;
   /** Optional active zonotope generator group_id (ε_k) highlighted across modalities. */
   zonotopeActiveGroupId?: number | null | undefined;
   /** Active direct-manipulation zonotope labeling brush mode. */
@@ -363,7 +363,7 @@ interface CodeEditorProps {
   /** Callback fired when a user submits a linear constraint from the inline Monaco mini-bar. */
   onAddZonotopeConstraint?: ((constraint: LinearConstraintSpec) => void) | undefined;
   /** Callback fired whenever the compiled relational hypergraph record changes or clears. */
-  onHypergraphRecordChange?: ((record: AnsatzRelationalHypergraphRecord | null) => void) | undefined;
+  onHypergraphRecordChange?: ((record: EditorRelationalHypergraphRecord | null) => void) | undefined;
 }
 
 function makeCodeOverrideId(prefix: string, seed: string): string {
@@ -376,12 +376,12 @@ function makeCodeOverrideId(prefix: string, seed: string): string {
 }
 
 function findHypergraphSpanAtPosition(
-  record: AnsatzRelationalHypergraphRecord | null,
+  record: EditorRelationalHypergraphRecord | null,
   lineNumber: number,
   column: number,
-): AnsatzRelationalTokenSpan | undefined {
+): EditorRelationalTokenSpan | undefined {
   if (!record || record.spans.length === 0) return undefined;
-  const matchesPosition = (span: AnsatzRelationalTokenSpan, inclusiveEnd: boolean): boolean => {
+  const matchesPosition = (span: EditorRelationalTokenSpan, inclusiveEnd: boolean): boolean => {
     if (lineNumber < span.startLine || lineNumber > span.endLine) return false;
     if (lineNumber === span.startLine && column < span.startColumn) return false;
     if (lineNumber === span.endLine && (inclusiveEnd ? column > span.endColumn : column >= span.endColumn)) {
@@ -444,7 +444,7 @@ export const CodeEditor = React.forwardRef<CodeEditorHandle, CodeEditorProps>((p
   const lintOnType = typeof modelingPrefs.lintOnType === "boolean" ? modelingPrefs.lintOnType : true;
 
   const [editorMounted, setEditorMounted] = useState(false);
-  const [hypergraphRecord, setHypergraphRecord] = useState<AnsatzRelationalHypergraphRecord | null>(null);
+  const [hypergraphRecord, setHypergraphRecord] = useState<EditorRelationalHypergraphRecord | null>(null);
   const [localScramblePreview, setLocalScramblePreview] = useState(false);
   const [liveSource, setLiveSource] = useState(props.content);
   const [constraintBarOpen, setConstraintBarOpen] = useState(false);
@@ -456,7 +456,7 @@ export const CodeEditor = React.forwardRef<CodeEditorHandle, CodeEditorProps>((p
   const mouseDownDisposableRef = useRef<IDisposable | null>(null);
   const zonotopeActionsRef = useRef<IDisposable[]>([]);
   const gutterDecorationsRef = useRef<editor.IEditorDecorationsCollection | null>(null);
-  const latestHypergraphRef = useRef<AnsatzRelationalHypergraphRecord | null>(null);
+  const latestHypergraphRef = useRef<EditorRelationalHypergraphRecord | null>(null);
   const didOpenSentRef = useRef(false);
   const lastValueRef = useRef<string | undefined>(undefined);
   const uriRef = useRef(props.uri);
@@ -781,7 +781,7 @@ export const CodeEditor = React.forwardRef<CodeEditorHandle, CodeEditorProps>((p
     lastValueRef.current = code;
     if (editorRef.current) {
       editorRef.current.pushUndoStop();
-      editorRef.current.executeEdits("ansatz-external-sync", [
+      editorRef.current.executeEdits("editor-external-sync", [
         {
           range: model.getFullModelRange(),
           text: code,
@@ -921,7 +921,7 @@ export const CodeEditor = React.forwardRef<CodeEditorHandle, CodeEditorProps>((p
 
     let cancelled = false;
     const timer = setTimeout(() => {
-      getRelationalHypergraphInAnsatz(props.uri, {
+      getRelationalHypergraphInEditor(props.uri, {
         source: props.content,
         dialect: props.languageId ?? "modelica",
         overrides: props.hypergraphOverrides,
@@ -993,7 +993,7 @@ export const CodeEditor = React.forwardRef<CodeEditorHandle, CodeEditorProps>((p
     const resolveCursorToken = (
       targetEditor: editor.ICodeEditor,
     ): {
-      span?: AnsatzRelationalTokenSpan | undefined;
+      span?: EditorRelationalTokenSpan | undefined;
       text: string;
     } => {
       const pos = targetEditor.getPosition();

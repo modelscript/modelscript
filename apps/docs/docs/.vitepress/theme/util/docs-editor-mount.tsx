@@ -20,15 +20,15 @@ import { BaseStyles, ThemeProvider } from "@primer/react";
 import React from "react";
 import { createRoot, type Root } from "react-dom/client";
 import {
-  ANSATZ_PANEL_LOADERS,
   ARTIFACT_PANEL_LOADERS,
+  EDITOR_PANEL_LOADERS,
   LANGUAGE_SIMULATION_CARDS,
   LANGUAGE_STENCILS,
   LANGUAGE_TOOLBAR_BUTTONS,
 } from "virtual:modelscript-language-ui";
 
 registerEditorLanguageUi({
-  ansatzPanels: ANSATZ_PANEL_LOADERS,
+  editorPanels: EDITOR_PANEL_LOADERS,
   artifactPanels: ARTIFACT_PANEL_LOADERS,
   simulationCards: LANGUAGE_SIMULATION_CARDS,
   stencils: LANGUAGE_STENCILS,

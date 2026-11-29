@@ -67,7 +67,7 @@ function installEnterpriseFetchInterceptor(): void {
 export default function EnterpriseUpgradeModal(): React.ReactElement | null {
   const [detail, setDetail] = React.useState<EnterpriseUpgradeEventDetail | null>(null);
   const branding = useInstanceBranding();
-  const brandName = branding.instanceName || "Ansatz";
+  const brandName = branding.instanceName || "ModelScript Network";
 
   React.useEffect(() => {
     installEnterpriseFetchInterceptor();
@@ -143,7 +143,7 @@ export default function EnterpriseUpgradeModal(): React.ReactElement | null {
           </Button>
           <Button
             as="a"
-            href="mailto:enterprise@ansatz.social?subject=Ansatz%20Enterprise%20License%20Inquiry"
+            href="mailto:enterprise@modelscript.net?subject=ModelScript%20Enterprise%20License%20Inquiry"
             variant="default"
           >
             Contact Sales

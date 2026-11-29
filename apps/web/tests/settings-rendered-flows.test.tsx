@@ -497,15 +497,15 @@ describe("Phase 5 Workstream 3: Rendered React Component & Behavioral Tests for 
 
     it("validateOAuthRedirectUrl allows http/https redirects and rejects javascript: / data: schemes", () => {
       assert.strictEqual(
-        validateOAuthRedirectUrl("https://github.com/login/oauth/authorize?client_id=1", "https://ansatz.social"),
+        validateOAuthRedirectUrl("https://github.com/login/oauth/authorize?client_id=1", "https://modelscript.net"),
         "https://github.com/login/oauth/authorize?client_id=1",
       );
       assert.strictEqual(
-        validateOAuthRedirectUrl("/api/auth/github", "https://ansatz.social"),
-        "https://ansatz.social/api/auth/github",
+        validateOAuthRedirectUrl("/api/auth/github", "https://modelscript.net"),
+        "https://modelscript.net/api/auth/github",
       );
-      assert.strictEqual(validateOAuthRedirectUrl("javascript:alert(1)", "https://ansatz.social"), null);
-      assert.strictEqual(validateOAuthRedirectUrl("data:text/html,<h1>xss</h1>", "https://ansatz.social"), null);
+      assert.strictEqual(validateOAuthRedirectUrl("javascript:alert(1)", "https://modelscript.net"), null);
+      assert.strictEqual(validateOAuthRedirectUrl("data:text/html,<h1>xss</h1>", "https://modelscript.net"), null);
     });
 
     it("parseDefaultStopTimeDraft parses positive finite drafts, caps at MAX_DEFAULT_STOP_TIME, and rejects invalid input", () => {

@@ -4,7 +4,6 @@ import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "
 import { homedir } from "node:os";
 import path from "node:path";
 
-const ANSATZ_RC_PATH = path.join(homedir(), ".ansatzrc");
 const MODELSCRIPT_RC_PATH = path.join(homedir(), ".modelscriptrc");
 
 interface RcConfig {
@@ -13,12 +12,11 @@ interface RcConfig {
 }
 
 function getActiveRcPath(): string {
-  if (existsSync(ANSATZ_RC_PATH)) return ANSATZ_RC_PATH;
   return MODELSCRIPT_RC_PATH;
 }
 
 function readRc(): RcConfig {
-  for (const rcPath of [ANSATZ_RC_PATH, MODELSCRIPT_RC_PATH]) {
+  for (const rcPath of [MODELSCRIPT_RC_PATH, MODELSCRIPT_RC_PATH]) {
     try {
       if (existsSync(rcPath)) {
         return JSON.parse(readFileSync(rcPath, "utf-8"));
@@ -36,11 +34,11 @@ function writeRc(config: RcConfig): void {
 }
 
 export function getApiUrl(): string {
-  const envUrl = process.env["ANSATZ_API_URL"] || process.env["MODELSCRIPT_API_URL"];
+  const envUrl = process.env["MODELSCRIPT_API_URL"] || process.env["MODELSCRIPT_API_URL"];
   if (envUrl) return envUrl.replace(/\/+$/, "");
   const rcUrl = readRc().apiUrl;
   if (rcUrl) return rcUrl.replace(/\/+$/, "");
-  return "https://ansatz.social";
+  return "https://modelscript.net";
 }
 
 export function saveApiUrl(url: string): void {
@@ -51,8 +49,8 @@ export function saveApiUrl(url: string): void {
 
 export function getToken(): string | undefined {
   return (
-    process.env["ANSATZ_API_TOKEN"] ||
-    process.env["ANSATZ_TOKEN"] ||
+    process.env["MODELSCRIPT_API_TOKEN"] ||
+    process.env["MODELSCRIPT_TOKEN"] ||
     process.env["MODELSCRIPT_API_TOKEN"] ||
     process.env["MODELSCRIPT_AUTH_TOKEN"] ||
     process.env["MODELSCRIPT_TOKEN"] ||
@@ -67,7 +65,7 @@ export function saveToken(token: string): void {
 }
 
 export function clearToken(): void {
-  for (const rcPath of [ANSATZ_RC_PATH, MODELSCRIPT_RC_PATH]) {
+  for (const rcPath of [MODELSCRIPT_RC_PATH, MODELSCRIPT_RC_PATH]) {
     try {
       if (existsSync(rcPath)) {
         unlinkSync(rcPath);

@@ -2,14 +2,7 @@
 
 /**
  * Re-exports `@modelscript/editor`'s host-agnostic `EditorHostProvider` and
- * `useEditorHost` under backwards-compatible `Ansatz*` aliases.
+ * `useEditorHost` under backwards-compatible `Editor*` aliases.
  */
 
-export {
-  EditorHostProvider as AnsatzHostProvider,
-  EditorHostProvider,
-  useEditorHost as useAnsatzHost,
-  useEditorHost,
-  type EditorHostAdapter as AnsatzHostAdapter,
-  type EditorHostAdapter,
-} from "../host.js";
+export { EditorHostProvider, useEditorHost, type EditorHostAdapter } from "../host.js";

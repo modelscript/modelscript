@@ -247,7 +247,7 @@ function inlineStaticCopy(targets: StaticCopyTarget[]): Plugin {
 const DOCS_ROUTE_PREFIXES = [
   "/docs",
   "/guide",
-  "/ansatz",
+  "/modelscript",
   "/architecture",
   "/algorithms",
   "/cli",
@@ -451,7 +451,7 @@ const { targets: languageWasmTargets, manifest: languagesManifest } = discoverLa
 /**
  * Discovers declarative `language({ ui: { panels, stencils, simulationCards } })`
  * contributions across `languages/*` and exposes them via `virtual:modelscript-language-ui`
- * as lazy-loaded `import(...)` factories for Ansatz and Ansatz Artifact viewers.
+ * as lazy-loaded `import(...)` factories for ModelScript and ModelScript Artifact viewers.
  */
 function computeLanguageUiFingerprint(languagesRoot: string): { fingerprint: string; uiDirs: string[] } {
   if (!fs.existsSync(languagesRoot)) return { fingerprint: "empty", uiDirs: [] };
@@ -517,12 +517,12 @@ function modelscriptLanguageUiPlugin(): Plugin {
       }
 
       const panelMetaEntries: string[] = [];
-      const ansatzLoaderEntries: string[] = [];
+      const modelscriptLoaderEntries: string[] = [];
       const artifactLoaderEntries: string[] = [];
       const stencilsByLanguage: Record<string, unknown> = {};
       const toolbarButtonsByLanguage: Record<string, unknown> = {};
       const simCardEntries: string[] = [];
-      const seenAnsatzKeys = new Set<string>();
+      const seenModelScriptKeys = new Set<string>();
       const seenArtifactKeys = new Set<string>();
 
       for (const single of singles) {
@@ -551,11 +551,11 @@ function modelscriptLanguageUiPlugin(): Plugin {
             }),
           );
 
-          if (panel.targets.includes("ansatz")) {
+          if (panel.targets.includes("modelscript")) {
             for (const key of [panel.languageId, `${panel.languageId}:${panel.id}`]) {
-              if (!seenAnsatzKeys.has(key)) {
-                seenAnsatzKeys.add(key);
-                ansatzLoaderEntries.push(`${JSON.stringify(key)}: ${loaderExpr}`);
+              if (!seenModelScriptKeys.has(key)) {
+                seenModelScriptKeys.add(key);
+                modelscriptLoaderEntries.push(`${JSON.stringify(key)}: ${loaderExpr}`);
               }
             }
           }
@@ -585,7 +585,7 @@ function modelscriptLanguageUiPlugin(): Plugin {
 
       const code = `
 export const LANGUAGE_PANEL_META = [${panelMetaEntries.join(",\n")}];
-export const ANSATZ_PANEL_LOADERS = {\n  ${ansatzLoaderEntries.join(",\n  ")}\n};
+export const EDITOR_PANEL_LOADERS = {\n  ${modelscriptLoaderEntries.join(",\n  ")}\n};
 export const ARTIFACT_PANEL_LOADERS = {\n  ${artifactLoaderEntries.join(",\n  ")}\n};
 export const LANGUAGE_STENCILS = ${JSON.stringify(stencilsByLanguage, null, 2)};
 export const LANGUAGE_SIMULATION_CARDS = [${simCardEntries.join(",\n")}];
@@ -603,7 +603,7 @@ export const LANGUAGE_TOOLBAR_BUTTONS = ${JSON.stringify(toolbarButtonsByLanguag
       console.warn("[modelscript-language-ui] Discovery fallback (empty registry):", err);
       return `
 export const LANGUAGE_PANEL_META = [];
-export const ANSATZ_PANEL_LOADERS = {};
+export const EDITOR_PANEL_LOADERS = {};
 export const ARTIFACT_PANEL_LOADERS = {};
 export const LANGUAGE_STENCILS = {};
 export const LANGUAGE_SIMULATION_CARDS = [];

@@ -40,7 +40,7 @@ async function runTests() {
 
   // 2. Test routing: single-file -> ModelScript Editor
   const launch1 = getLaunchUrl(singleFilePayload);
-  assert.strictEqual(launch1.target, "ansatz");
+  assert.strictEqual(launch1.target, "modelscript");
   assert.ok(launch1.url.startsWith("/editor#m="));
 
   // 3. Test routing: multi-file -> Full IDE
@@ -157,19 +157,19 @@ async function runTests() {
   assert.strictEqual(pool.getActiveCount(), 2);
   assert.strictEqual(pool.isActive("viewer-3"), false);
 
-  // 7. Test expanded polyglot dialects & ansatzId / embedToken payload fields
+  // 7. Test expanded polyglot dialects & snippetId / embedToken payload fields
   const gensysPayload: UniversalEmbedPayload = {
     v: 1,
     lang: "gensys",
     code: "## GENSYS Vehicle Model",
     view: "diagram",
-    ansatzId: "ansatz-abc123def456",
+    snippetId: "modelscript-abc123def456",
     embedToken: "signed.token.123",
   };
   const gensysToken = compressEmbedPayload(gensysPayload);
   const decompressedGensys = decompressEmbedPayload(gensysToken);
   assert.strictEqual(decompressedGensys?.lang, "gensys");
-  assert.strictEqual(decompressedGensys?.ansatzId, "ansatz-abc123def456");
+  assert.strictEqual(decompressedGensys?.snippetId, "modelscript-abc123def456");
   assert.strictEqual(decompressedGensys?.embedToken, "signed.token.123");
 
   // 8. Test ModelScriptEmbed iframe grants WebXR & fullscreen permissions
@@ -224,12 +224,12 @@ async function runTests() {
       dialect: "step",
       code: "ISO-10303-21; END-ISO-10303-21;",
       view: "cad",
-      embedOrigin: "https://ansatz.social",
+      embedOrigin: "https://modelscript.net",
     });
 
     assert.strictEqual(appended.length, 1);
     assert.strictEqual(appended[0], mockIframe);
-    assert.ok(mockIframe.src.startsWith("https://ansatz.social/embed/editor#m="));
+    assert.ok(mockIframe.src.startsWith("https://modelscript.net/embed/editor#m="));
     const allowAttr = mockIframe.getAttribute("allow");
     assert.strictEqual(allowAttr, "clipboard-read; clipboard-write; xr-spatial-tracking; fullscreen");
     assert.ok(allowAttr.includes("xr-spatial-tracking"), "iframe allow attribute must include xr-spatial-tracking");

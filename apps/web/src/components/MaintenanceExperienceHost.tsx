@@ -15,7 +15,7 @@ import { patchAdminInstanceSettings, verifyAdminSudo as verifySudoPassword } fro
 import { setAdminSudoToken, type SudoRequiredEventDetail } from "../api/client";
 import { useAuth } from "../AuthContext";
 import { notifyInstanceBrandingUpdated, useInstanceBranding } from "../InstanceBrandingContext";
-import AnsatzMark from "./AnsatzLogo";
+import BrandMark from "./BrandLogo";
 
 /**
  * Formats an ISO timestamp or duration into a live human-readable countdown/elapsed string.
@@ -303,7 +303,7 @@ export const MaintenanceExperienceHost: React.FC = () => {
               flexShrink: 0,
             }}
           />
-          <span style={{ fontWeight: 600 }}>A new version of Ansatz is available</span>
+          <span style={{ fontWeight: 600 }}>A new version of ModelScript Network is available</span>
           <button
             type="button"
             onClick={() => {
@@ -514,7 +514,7 @@ export const MaintenanceExperienceHost: React.FC = () => {
               }}
             >
               <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
-                <AnsatzMark
+                <BrandMark
                   size={42}
                   logoUrl={branding.brandLogoDarkUrl || branding.brandLogoUrl}
                   alt={branding.instanceName}
@@ -670,7 +670,7 @@ export const MaintenanceExperienceHost: React.FC = () => {
               ))}
             </div>
 
-            {/* Action Bar: Offline WASM Ansatz Escape Hatch + Manual Status Check + Admin Sign-In */}
+            {/* Action Bar: Offline WASM ModelScript Escape Hatch + Manual Status Check + Admin Sign-In */}
             <div
               style={{
                 display: "flex",
@@ -683,7 +683,7 @@ export const MaintenanceExperienceHost: React.FC = () => {
               <div style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
                 <button
                   type="button"
-                  data-testid="launch-offline-wasm-ansatz"
+                  data-testid="launch-offline-wasm-modelscript"
                   onClick={() => navigate("/editor")}
                   style={{
                     display: "inline-flex",
@@ -701,7 +701,7 @@ export const MaintenanceExperienceHost: React.FC = () => {
                   }}
                 >
                   <CodeIcon size={15} />
-                  <span>Open Offline WASM Ansatz</span>
+                  <span>Open Offline WASM Editor</span>
                 </button>
 
                 <button

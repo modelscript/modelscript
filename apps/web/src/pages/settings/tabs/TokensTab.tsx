@@ -88,7 +88,7 @@ const ALL_PAT_SCOPES = PAT_SCOPE_GROUPS.flatMap((g) => g.scopes.map((s) => s.sco
 export const TokensTab: React.FC<TokensTabProps> = ({ onBack }) => {
   const toast = useToast();
   const branding = useInstanceBranding();
-  const brandName = branding.instanceName || "Ansatz";
+  const brandName = branding.instanceName || "ModelScript";
   const [apiTokens, setApiTokens] = useState<ApiTokenItem[]>([]);
   const [confirmingRevokeTokenId, setConfirmingRevokeTokenId] = useState<number | null>(null);
   const [revokingTokenId, setRevokingTokenId] = useState<number | null>(null);

@@ -225,9 +225,9 @@ export function rehydrateEmbeds(root?: ParentNode, options?: { embedOrigin?: str
 
   let upgraded = 0;
 
-  // 1. Upgrade <pre><code class="language-<dialect>"> blocks with data-modelscript-editor (or legacy data-ansatz-editor) or matching dialect
+  // 1. Upgrade <pre><code class="language-<dialect>"> blocks with data-modelscript-editor or matching dialect
   const codeNodes = Array.from(
-    targetRoot.querySelectorAll("pre > code[class*='language-'], [data-modelscript-editor], [data-ansatz-editor]"),
+    targetRoot.querySelectorAll("pre > code[class*='language-'], [data-modelscript-editor]"),
   );
   for (const node of codeNodes) {
     const el = node as HTMLElement;
@@ -237,11 +237,7 @@ export function rehydrateEmbeds(root?: ParentNode, options?: { embedOrigin?: str
       el.getAttribute("data-dialect") || (langMatch?.[1] ? langMatch[1].toLowerCase() : "modelica")
     ).toLowerCase();
 
-    if (
-      !el.hasAttribute("data-modelscript-editor") &&
-      !el.hasAttribute("data-ansatz-editor") &&
-      !SUPPORTED_REHYDRATION_LANGUAGES.has(dialect)
-    ) {
+    if (!el.hasAttribute("data-modelscript-editor") && !SUPPORTED_REHYDRATION_LANGUAGES.has(dialect)) {
       continue;
     }
 
@@ -267,15 +263,15 @@ export function rehydrateEmbeds(root?: ParentNode, options?: { embedOrigin?: str
   const svgNodes = Array.from(targetRoot.querySelectorAll("svg[data-modelscript-embed]"));
   for (const svg of svgNodes) {
     const code = svg.getAttribute("data-code") || "";
-    const ansatzId = svg.getAttribute("data-ansatz-id") || "";
+    const snippetId = svg.getAttribute("data-snippet-id") || "";
     const artifactId = svg.getAttribute("data-artifact-id") || "";
-    if (!code && !ansatzId && !artifactId) continue;
+    if (!code && !snippetId && !artifactId) continue;
 
     const viewer = document.createElement("modelscript-editor");
     viewer.setAttribute("dialect", svg.getAttribute("data-dialect") || "modelica");
     viewer.setAttribute("view", svg.getAttribute("data-view") || options?.view || "diagram");
     if (code) viewer.setAttribute("code", code);
-    if (ansatzId) viewer.setAttribute("ansatz-id", ansatzId);
+    if (snippetId) viewer.setAttribute("snippet-id", snippetId);
     if (artifactId) viewer.setAttribute("artifact-id", artifactId);
     if (options?.embedOrigin) {
       viewer.setAttribute("origin", options.embedOrigin);

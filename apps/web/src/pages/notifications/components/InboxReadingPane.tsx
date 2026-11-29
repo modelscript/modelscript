@@ -417,7 +417,7 @@ export const InboxReadingPane: React.FC<InboxReadingPaneProps> = ({
                     leadingVisual={PlayIcon}
                     onClick={() => navigate(meta.name ? `/editor?model=${encodeURIComponent(meta.name)}` : "/editor")}
                   >
-                    Open in Ansatz
+                    Open in ModelScript
                   </Button>
                   {(meta.jobId || selectedItem.job_id) && (
                     <Button

@@ -79,7 +79,7 @@ describe("Declarative Per-Language / Per-View Toolbar Buttons", () => {
 
   it("filters by activeView, sorts by order, caps inline primary buttons, and folds excess into overflow", () => {
     const resolved = resolveLanguageToolbarButtons(sampleButtons, "diagram", {
-      target: "ansatz",
+      target: "modelscript",
       maxPrimary: 2,
     });
 
@@ -97,7 +97,7 @@ describe("Declarative Per-Language / Per-View Toolbar Buttons", () => {
 
   it("shows code-specific and wildcard buttons when activeView is 'code'", () => {
     const resolved = resolveLanguageToolbarButtons(sampleButtons, "code", {
-      target: "ansatz",
+      target: "modelscript",
     });
 
     assert.deepEqual(
@@ -112,7 +112,7 @@ describe("Declarative Per-Language / Per-View Toolbar Buttons", () => {
 
   it("gates buttons by featureFlag when isFeatureEnabled is provided", () => {
     const disabled = resolveLanguageToolbarButtons(sampleButtons, "3d", {
-      target: "ansatz",
+      target: "modelscript",
       isFeatureEnabled: () => false,
     });
     assert.deepEqual(
@@ -121,7 +121,7 @@ describe("Declarative Per-Language / Per-View Toolbar Buttons", () => {
     );
 
     const enabled = resolveLanguageToolbarButtons(sampleButtons, "3d", {
-      target: "ansatz",
+      target: "modelscript",
       isFeatureEnabled: (flag) => flag === "experimental_3d_tools",
     });
     assert.deepEqual(
@@ -177,20 +177,20 @@ describe("Declarative Per-Language / Per-View Toolbar Buttons", () => {
     }
   });
 
-  it("verifies ModelScriptEditorNavbar, AnsatzViewSubHeader, CommandPalette, Ansatz, ansatz-app, extension-generator, and vite.config.ts are wired", () => {
+  it("verifies ModelScriptEditorNavbar, EditorViewSubHeader, CommandPalette, ModelScript, modelscript-app, extension-generator, and vite.config.ts are wired", () => {
     const navbarSrc = fs.readFileSync(
       path.resolve(import.meta.dirname, "../src/pages/modelscript-editor/components/ModelScriptEditorNavbar.tsx"),
       "utf-8",
     );
     const subHeaderSrc = fs.readFileSync(
-      path.resolve(import.meta.dirname, "../../../packages/editor/src/workbench/panels/AnsatzViewSubHeader.tsx"),
+      path.resolve(import.meta.dirname, "../../../packages/editor/src/workbench/panels/EditorViewSubHeader.tsx"),
       "utf-8",
     );
     const paletteSrc = fs.readFileSync(
       path.resolve(import.meta.dirname, "../src/components/CommandPalette.tsx"),
       "utf-8",
     );
-    const ansatzSrc = fs.readFileSync(
+    const modelscriptSrc = fs.readFileSync(
       path.resolve(import.meta.dirname, "../../../packages/editor/src/workbench/ModelScriptEditor.tsx"),
       "utf-8",
     );
@@ -199,8 +199,8 @@ describe("Declarative Per-Language / Per-View Toolbar Buttons", () => {
       "utf-8",
     );
     const viteSrc = fs.readFileSync(path.resolve(import.meta.dirname, "../vite.config.ts"), "utf-8");
-    const devAnsatzSrc = fs.readFileSync(
-      path.resolve(import.meta.dirname, "../../../scripts/ansatz/ansatz-app.tsx"),
+    const devModelScriptSrc = fs.readFileSync(
+      path.resolve(import.meta.dirname, "../../../scripts/editor/editor-app.tsx"),
       "utf-8",
     );
     const extGenSrc = fs.readFileSync(
@@ -214,16 +214,22 @@ describe("Declarative Per-Language / Per-View Toolbar Buttons", () => {
     );
     assert.ok(
       subHeaderSrc.includes("<LanguageToolbarButtons"),
-      "AnsatzViewSubHeader must render LanguageToolbarButtons",
+      "EditorViewSubHeader must render LanguageToolbarButtons",
     );
     assert.ok(paletteSrc.includes("getActiveToolbarContext"), "CommandPalette must surface active toolbar buttons");
-    assert.ok(ansatzSrc.includes("executeLspAction"), "Ansatz must execute generic actionId via executeLspAction");
+    assert.ok(
+      modelscriptSrc.includes("executeLspAction"),
+      "ModelScript must execute generic actionId via executeLspAction",
+    );
     assert.ok(
       bridgeSrc.includes("LANGUAGE_TOOLBAR_BUTTONS"),
       "WebEditorHostBridge must bridge LANGUAGE_TOOLBAR_BUTTONS",
     );
     assert.ok(viteSrc.includes("LANGUAGE_TOOLBAR_BUTTONS"), "vite.config.ts must export LANGUAGE_TOOLBAR_BUTTONS");
-    assert.ok(devAnsatzSrc.includes("toolbarButtons:"), "Single-language ansatz-app must register toolbarButtons");
+    assert.ok(
+      devModelScriptSrc.includes("toolbarButtons:"),
+      "Single-language modelscript-app must register toolbarButtons",
+    );
     assert.ok(
       extGenSrc.includes("lang.options.ui?.toolbarButtons"),
       "VS Code extension-generator must read ui.toolbarButtons",

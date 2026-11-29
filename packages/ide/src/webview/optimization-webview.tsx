@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { useEditorTheme } from "@modelscript/editor/host";
-import { AnsatzOptimizationUqPanel } from "@modelscript/editor/workbench/panels/AnsatzOptimizationUqPanel.js";
+import { EditorOptimizationUqPanel } from "@modelscript/editor/workbench/panels/EditorOptimizationUqPanel.js";
 import React, { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { getVsCodeWebviewApi, VsCodeEditorHostProvider } from "./shared/vscode-editor-host.js";
@@ -51,7 +51,7 @@ const OptimizationWebviewInner: React.FC = () => {
 
   return (
     <div style={{ width: "100%", height: "100vh", overflow: "auto", boxSizing: "border-box" }}>
-      <AnsatzOptimizationUqPanel
+      <EditorOptimizationUqPanel
         documentUri={docState.documentUri}
         dialect={docState.dialect}
         selectedClassName={docState.selectedClassName}

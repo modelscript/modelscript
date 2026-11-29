@@ -365,7 +365,7 @@ test("Mastodon Platform Parity Suite: Federation, Moderation, Trust & Safety, an
         if (url.includes("pub.orcid.org/v3.0/0000-0002-1825-0097/researcher-urls")) {
           return new Response(
             JSON.stringify({
-              "researcher-url": [{ url: { value: "http://ansatz.test/users/bob" } }],
+              "researcher-url": [{ url: { value: "http://modelscript.test/users/bob" } }],
             }),
             { status: 200, headers: { "Content-Type": "application/json" } },
           );
@@ -376,7 +376,7 @@ test("Mastodon Platform Parity Suite: Federation, Moderation, Trust & Safety, an
       try {
         verifyRes = await request(app)
           .post("/api/v1/users/me/verify-fields")
-          .set("Host", "ansatz.test")
+          .set("Host", "modelscript.test")
           .set("Authorization", `Bearer ${bobToken}`)
           .send({});
       } finally {

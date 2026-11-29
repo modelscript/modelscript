@@ -108,7 +108,7 @@ export function useSpaceSettings({
   const [savingJira, setSavingJira] = useState(false);
 
   const gitCloneUrl = `${
-    typeof window !== "undefined" ? window.location.origin : "https://ansatz.social"
+    typeof window !== "undefined" ? window.location.origin : "https://modelscript.net"
   }/git/${space.owner_namespace}/${space.slug}.git`;
 
   // Fetch all domain presets for selection

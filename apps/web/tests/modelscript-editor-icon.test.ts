@@ -9,7 +9,7 @@ import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { ModelScriptEditorIcon } from "../src/components/icons/ModelScriptEditorIcon";
 
-describe("Primer Standard CodeSquareIcon & Ansatz Integration", () => {
+describe("Primer Standard CodeSquareIcon & ModelScript Integration", () => {
   it("verifies Primer CodeSquareIcon has cleanly separated brackets avoiding diamond effect", () => {
     const markup24 = renderToStaticMarkup(React.createElement(CodeSquareIcon, { size: 24 }));
     const markup16 = renderToStaticMarkup(React.createElement(CodeSquareIcon, { size: 16 }));
@@ -25,7 +25,7 @@ describe("Primer Standard CodeSquareIcon & Ansatz Integration", () => {
     assert.ok(html.includes('height="24"'), "Should have default height 24");
     assert.ok(html.includes('viewBox="0 0 24 24"'), "Should have 24x24 viewBox");
     assert.ok(html.includes("octicon-code-square"), "Should render Primer octicon-code-square");
-    assert.ok(html.includes("var(--ansatz-facet-accent, #38bdf8)"), "Should default to iconic light blue color");
+    assert.ok(html.includes("var(--editor-facet-accent, #38bdf8)"), "Should default to iconic light blue color");
   });
 
   it("supports two-tone layered, canvas, header modes with wide chevrons", () => {
@@ -47,18 +47,18 @@ describe("Primer Standard CodeSquareIcon & Ansatz Integration", () => {
     assert.ok(layeredHtml.includes("M13.8"), "Right chevron starts at 13.8");
   });
 
-  it("integrates AnsatzIcon inside Sidebar.tsx split button", () => {
+  it("integrates EditorIcon inside Sidebar.tsx split button", () => {
     const sidebarPath = path.resolve(import.meta.dirname, "../src/components/Sidebar.tsx");
     const sidebarSrc = fs.readFileSync(sidebarPath, "utf-8");
 
     assert.ok(
-      sidebarSrc.includes("AnsatzIcon") ||
-        (sidebarSrc.includes("AnsatzSketchIcon") && sidebarSrc.includes("<AnsatzSketchIcon")),
-      "Sidebar.tsx must render AnsatzIcon or AnsatzSketchIcon in split button",
+      sidebarSrc.includes("EditorIcon") ||
+        (sidebarSrc.includes("EditorSketchIcon") && sidebarSrc.includes("<EditorSketchIcon")),
+      "Sidebar.tsx must render EditorIcon or EditorSketchIcon in split button",
     );
     assert.ok(
-      sidebarSrc.includes('title="Ansatz"') || sidebarSrc.includes('title="Ansatz"'),
-      "Sidebar.tsx split button must have title='Ansatz'",
+      sidebarSrc.includes('title="ModelScript"') || sidebarSrc.includes('title="ModelScript"'),
+      "Sidebar.tsx split button must have title='ModelScript'",
     );
   });
 
@@ -76,7 +76,7 @@ describe("Primer Standard CodeSquareIcon & Ansatz Integration", () => {
     );
   });
 
-  it("integrates AnsatzIcon inside ModelScriptEditorNavbar.tsx brand badge", () => {
+  it("integrates EditorIcon inside ModelScriptEditorNavbar.tsx brand badge", () => {
     const navbarPath = path.resolve(
       import.meta.dirname,
       "../src/pages/modelscript-editor/components/ModelScriptEditorNavbar.tsx",
@@ -84,21 +84,21 @@ describe("Primer Standard CodeSquareIcon & Ansatz Integration", () => {
     const navbarSrc = fs.readFileSync(navbarPath, "utf-8");
 
     assert.ok(
-      navbarSrc.includes("AnsatzIcon") ||
-        navbarSrc.includes("AnsatzSketchIcon") ||
+      navbarSrc.includes("EditorIcon") ||
+        navbarSrc.includes("EditorSketchIcon") ||
         navbarSrc.includes("CodeSquareIcon"),
-      "ModelScriptEditorNavbar.tsx must import AnsatzIcon, AnsatzSketchIcon or CodeSquareIcon",
+      "ModelScriptEditorNavbar.tsx must import EditorIcon, EditorSketchIcon or CodeSquareIcon",
     );
     assert.ok(
-      navbarSrc.includes("Ansatz") ||
-        navbarSrc.includes("Ansatz") ||
-        (navbarSrc.includes("AnsatzSketchIcon") && navbarSrc.includes("Sketch")) ||
-        navbarSrc.includes("<CodeSquareIcon size={14} /> Ansatz"),
-      "ModelScriptEditorNavbar.tsx must render blueprint / Ansatz icon inside brand Badge",
+      navbarSrc.includes("ModelScript") ||
+        navbarSrc.includes("ModelScript") ||
+        (navbarSrc.includes("EditorSketchIcon") && navbarSrc.includes("Sketch")) ||
+        navbarSrc.includes("<CodeSquareIcon size={14} /> ModelScript"),
+      "ModelScriptEditorNavbar.tsx must render blueprint / ModelScript icon inside brand Badge",
     );
   });
 
-  it("rebrands /editor to Ansatz with authentic brand icon", () => {
+  it("rebrands /editor to ModelScript with authentic brand icon", () => {
     const navbarPath = path.resolve(
       import.meta.dirname,
       "../src/pages/modelscript-editor/components/ModelScriptEditorNavbar.tsx",
@@ -112,12 +112,15 @@ describe("Primer Standard CodeSquareIcon & Ansatz Integration", () => {
       navbarSrc.includes("/ms-logo-light.png") && navbarSrc.includes("/ms-logo.png"),
       "ModelScriptEditorNavbar.tsx must render theme-aware ModelScript logo",
     );
-    assert.ok(!navbarSrc.includes("/ansatz-logo.svg"), "ModelScriptEditorNavbar.tsx must not render /ansatz-logo.svg");
     assert.ok(
-      !navbarSrc.includes("BrandTierBadge") && !navbarSrc.includes("ansatz-brand-beta-badge"),
+      !navbarSrc.includes("/network-logo.svg"),
+      "ModelScriptEditorNavbar.tsx must not render /network-logo.svg",
+    );
+    assert.ok(
+      !navbarSrc.includes("BrandTierBadge") && !navbarSrc.includes("modelscript-brand-beta-badge"),
       "ModelScriptEditorNavbar.tsx must not render the Beta badge",
     );
-    assert.ok(!navbarSrc.includes("AnsatzMark"), "ModelScriptEditorNavbar.tsx must not render legacy AnsatzMark");
+    assert.ok(!navbarSrc.includes("BrandMark"), "ModelScriptEditorNavbar.tsx must not render legacy BrandMark");
     assert.ok(
       navbarSrc.includes('alt="ModelScript"') && navbarSrc.includes('aria-label="ModelScript"'),
       "ModelScriptEditorNavbar.tsx must label the brand logo as ModelScript",
@@ -148,7 +151,7 @@ describe("Primer Standard CodeSquareIcon & Ansatz Integration", () => {
   it("renders authentic ModelScript brand icon and title in loading screen", () => {
     const modalsPath = path.resolve(
       import.meta.dirname,
-      "../../../packages/editor/src/workbench/panels/AnsatzModals.tsx",
+      "../../../packages/editor/src/workbench/panels/EditorModals.tsx",
     );
     const modalsSrc = fs.readFileSync(modalsPath, "utf-8");
     const loaderPath = path.resolve(
@@ -159,32 +162,28 @@ describe("Primer Standard CodeSquareIcon & Ansatz Integration", () => {
 
     assert.ok(
       modalsSrc.includes("<ModelScriptEditorLoadingScreen"),
-      "AnsatzModals.tsx must render ModelScriptEditorLoadingScreen",
+      "EditorModals.tsx must render ModelScriptEditorLoadingScreen",
     );
     assert.ok(
       loaderSrc.includes("/ms-logo-light.png") && loaderSrc.includes("/ms-logo.png"),
       "ModelScriptEditorLoadingScreen.tsx loader must render theme-aware ModelScript logo",
     );
     assert.ok(
-      !loaderSrc.includes("/ansatz-logo.svg"),
-      "ModelScriptEditorLoadingScreen.tsx loader must not render /ansatz-logo.svg",
+      !loaderSrc.includes("/network-logo.svg"),
+      "ModelScriptEditorLoadingScreen.tsx loader must not render /network-logo.svg",
     );
     assert.ok(
-      loaderSrc.includes('id={contained ? undefined : "ansatz-app-loader"}') ||
-        loaderSrc.includes('id="ansatz-app-loader"'),
-      "ModelScriptEditorLoadingScreen.tsx must define ansatz-app-loader",
+      loaderSrc.includes('id={contained ? undefined : "editor-app-loader"}') ||
+        loaderSrc.includes('id="editor-app-loader"'),
+      "ModelScriptEditorLoadingScreen.tsx must define editor-app-loader",
     );
     assert.ok(
-      loaderSrc.includes('data-testid="ansatz-brand-icon"'),
-      "ModelScriptEditorLoadingScreen.tsx loader must provide data-testid='ansatz-brand-icon'",
+      loaderSrc.includes('data-testid="editor-brand-icon"'),
+      "ModelScriptEditorLoadingScreen.tsx loader must provide data-testid='editor-brand-icon'",
     );
     assert.ok(
       loaderSrc.includes('alt="ModelScript"'),
       "ModelScriptEditorLoadingScreen.tsx loader must have alt='ModelScript'",
-    );
-    assert.ok(
-      !loaderSrc.includes('alt="Ansatz"'),
-      "ModelScriptEditorLoadingScreen.tsx loader must not use Ansatz alt text",
     );
     assert.ok(
       />\s*ModelScript\s*<\/span>/.test(loaderSrc),

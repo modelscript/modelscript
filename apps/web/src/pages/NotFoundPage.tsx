@@ -61,7 +61,7 @@ export default function NotFoundPage() {
             Explore
           </Button>
           <Button leadingVisual={CodeIcon} onClick={() => navigate("/editor")}>
-            Ansatz
+            ModelScript Network
           </Button>
         </Box>
       </NotFoundCard>

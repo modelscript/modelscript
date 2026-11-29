@@ -169,7 +169,7 @@ export function registryEntryToGalleryItem(entry: RawRegistryStreamEntry): Galle
 }
 
 /**
- * Merges curated + local LSP catalog components with streamed Ansatz registry components,
+ * Merges curated + local LSP catalog components with streamed Editor registry components,
  * deduplicating by case-insensitive FQN while upgrading package metadata/version from the registry.
  */
 export function mergeLocalAndStreamedComponents(
@@ -210,7 +210,7 @@ export function mergeLocalAndStreamedComponents(
 }
 
 /**
- * Streams placeable schematic components across all published packages in the Ansatz registry.
+ * Streams placeable schematic components across all published packages in the Editor registry.
  * Degrades gracefully (`fromRegistry: false`) when offline or running without the API server.
  */
 export async function streamRegistryComponents(
@@ -305,7 +305,7 @@ export async function streamRegistryComponents(
 }
 
 /**
- * Lazily fetches an individual component `icon.svg` from the Ansatz registry if not already cached.
+ * Lazily fetches an individual component `icon.svg` from the Editor registry if not already cached.
  */
 export async function fetchRegistryComponentIcon(
   packageName: string,
@@ -332,7 +332,7 @@ export async function fetchRegistryComponentIcon(
 }
 
 /**
- * Streams runnable/openable models + `diagram.svg` previews across all published Ansatz packages.
+ * Streams runnable/openable models + `diagram.svg` previews across all published Editor packages.
  */
 export async function streamRegistryModels(
   params: StreamRegistryModelsParams = {},
@@ -441,7 +441,7 @@ export async function streamRegistryModels(
 }
 
 /**
- * Fetches standalone source code for a class directly from the Ansatz registry API
+ * Fetches standalone source code for a class directly from the Editor registry API
  * (`GET /api/v1/libraries/:name/:version/classes/:className`), used as a fallback when
  * opening a streamed model whose source is not yet extracted locally.
  */
@@ -466,7 +466,7 @@ export async function fetchRegistryClassSource(
 }
 
 /**
- * Fetches published Ansatz packages from `/api/v1/libraries` (with `/api/v1/packages` fallback)
+ * Fetches published Editor packages from `/api/v1/libraries` (with `/api/v1/packages` fallback)
  * and normalizes response fields to `RegistryPackage`.
  */
 export async function fetchRegistryPackagesList(limit = 60, signal?: AbortSignal): Promise<RegistryPackage[]> {

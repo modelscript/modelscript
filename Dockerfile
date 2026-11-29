@@ -1,5 +1,5 @@
 # ==============================================================================
-# Unified multi-stage Dockerfile for ModelScript & Ansatz services.
+# Unified multi-stage Dockerfile for ModelScript & ModelScript Network services.
 # Named targets: api-ee (api), api-ce, web, cli-ee (cli), cli-ce, appliance.
 # Usage: docker compose build (targets configured in docker-compose.yml)
 #

@@ -1,4 +1,4 @@
-/* Ansatz utility classes (replaces full @primer/css reset to avoid global html/body font overrides) */
+/* Editor utility classes (replaces full @primer/css reset to avoid global html/body font overrides) */
 .d-flex {
   display: flex !important;
 }
@@ -95,7 +95,7 @@
   color: var(--fgColor-muted, var(--color-fg-muted)) !important;
 }
 
-/* Ansatz application specific rules */
+/* Editor application specific rules */
 .modelica-icon {
   display: inline-flex;
   align-items: center;
@@ -225,7 +225,7 @@ svg[class*="Spinner"] {
   }
 }
 
-.ansatz-menu-item {
+.editor-menu-item {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -243,12 +243,12 @@ svg[class*="Spinner"] {
   user-select: none;
 }
 
-.ansatz-menu-item:hover,
-.ansatz-menu-item:focus-visible {
+.editor-menu-item:hover,
+.editor-menu-item:focus-visible {
   background-color: var(--ms-surface-hover, rgba(125, 125, 125, 0.12)) !important;
 }
 
-.ansatz-toolbar-btn {
+.editor-toolbar-btn {
   border: none;
   background: transparent;
   border-radius: 4px;
@@ -263,13 +263,13 @@ svg[class*="Spinner"] {
     color 0.12s ease;
 }
 
-.ansatz-toolbar-btn:hover,
-.ansatz-toolbar-btn:focus-visible {
+.editor-toolbar-btn:hover,
+.editor-toolbar-btn:focus-visible {
   background-color: var(--ms-surface-hover, rgba(125, 125, 125, 0.12)) !important;
   color: var(--ms-text-1, var(--color-fg-default)) !important;
 }
 
-.ansatz-toolbar-btn-text {
+.editor-toolbar-btn-text {
   border: none;
   background: transparent;
   border-radius: 4px;
@@ -288,8 +288,8 @@ svg[class*="Spinner"] {
   transition: background-color 0.12s ease;
 }
 
-.ansatz-toolbar-btn-text:hover,
-.ansatz-toolbar-btn-text:focus-visible {
+.editor-toolbar-btn-text:hover,
+.editor-toolbar-btn-text:focus-visible {
   background-color: var(--ms-surface-hover, rgba(125, 125, 125, 0.12)) !important;
 }
 
@@ -380,7 +380,7 @@ svg[class*="Spinner"] {
   background: rgba(248, 81, 73, 0.15) !important;
 }
 
-/* AnsatzViewSubHeader.tsx */
+/* EditorViewSubHeader.tsx */
 .ms-sub-header-tab-indicator {
   position: absolute;
   top: 2px;

@@ -330,9 +330,9 @@ curl -s http://localhost:8080/api/v1/compliance/airgap | jq .
 
 ---
 
-### Scenario C: Official `modelscript.org` & `ansatz.social` Cloud Production Deployment
+### Scenario C: Official `modelscript.org` & `modelscript.net` Cloud Production Deployment
 
-`modelscript.org` and `ansatz.social` run on a shared multi-container **Enterprise Edition** stack via [`docker-compose.yml`](https://github.com/modelscript/modelscript/blob/main/docker-compose.yml) + [`docker-compose.prod.yml`](https://github.com/modelscript/modelscript/blob/main/docker-compose.prod.yml) (`--profile flagship` or `--profile federated`) behind Caddy automatic multi-domain TLS (`PUBLIC_DOMAIN=ansatz.social`, `DOCS_DOMAIN=modelscript.org`). Host-based routing in Nginx serves the **Unified VitePress Documentation & PDF Manual** (`/` and `/docs`, `/guide/*`, `/ansatz/*`, `/languages/*`, `/pricing`) on `modelscript.org` and the **Ansatz Federated Web SPA** (`/`, `/home`, `/explore`, `/packages`, `/repos`, `/editor`) on `ansatz.social`, alongside Studio (`/studio`, `/vscode`) and Enterprise API (`/api/*`, `/git/*`).
+`modelscript.org` and `modelscript.net` run on a shared multi-container **Enterprise Edition** stack via [`docker-compose.yml`](https://github.com/modelscript/modelscript/blob/main/docker-compose.yml) + [`docker-compose.prod.yml`](https://github.com/modelscript/modelscript/blob/main/docker-compose.prod.yml) (`--profile flagship` or `--profile federated`) behind Caddy automatic multi-domain TLS (`PUBLIC_DOMAIN=modelscript.net`, `DOCS_DOMAIN=modelscript.org`). Host-based routing in Nginx serves the **Unified VitePress Documentation & PDF Manual** (`/` and `/docs`, `/guide/*`, `/network/*`, `/languages/*`, `/pricing`) on `modelscript.org` and the **ModelScript Network Federated Web SPA** (`/`, `/home`, `/explore`, `/packages`, `/repos`, `/editor`) on `modelscript.net`, alongside Studio (`/studio`, `/vscode`) and Enterprise API (`/api/*`, `/git/*`).
 
 #### C.1 Initial Server Provisioning (`/opt/modelscript`)
 
@@ -345,10 +345,10 @@ cp .env.production.example .env.production
 chmod 600 .env.production
 
 # Edit .env.production to set production secrets:
-#   PUBLIC_DOMAIN=ansatz.social
+#   PUBLIC_DOMAIN=modelscript.net
 #   DOCS_DOMAIN=modelscript.org
-#   PUBLIC_URL=https://ansatz.social
-#   CORS_ALLOWED_ORIGINS=https://ansatz.social,https://modelscript.org,https://blog.modelscript.org,https://editor.modelscript.org,https://studio.modelscript.org,https://registry.modelscript.org
+#   PUBLIC_URL=https://modelscript.net
+#   CORS_ALLOWED_ORIGINS=https://modelscript.net,https://modelscript.org,https://blog.modelscript.org,https://editor.modelscript.org,https://studio.modelscript.org,https://registry.modelscript.org
 #   MSX_EDITION=ee
 #   MSX_LICENSE_ENFORCE=true
 #   MSX_LICENSE_KEY=<pre-minted modelscript-cloud-prod Ed25519 token>
@@ -371,7 +371,7 @@ Every push to `main` and every tagged release in GitHub Actions builds and pushe
 
 | GitHub Secret                          | Description                                                                                  |
 | :------------------------------------- | :------------------------------------------------------------------------------------------- |
-| `PROD_SSH_HOST`                        | Hostname or IP of the shared `modelscript.org` / `ansatz.social` production server           |
+| `PROD_SSH_HOST`                        | Hostname or IP of the shared `modelscript.org` / `modelscript.net` production server         |
 | `PROD_SSH_USER`                        | Deployment SSH user (with `docker` group permissions)                                        |
 | `PROD_SSH_KEY`                         | Ed25519 private SSH key for `PROD_SSH_USER`                                                  |
 | `PROD_SSH_KNOWN_HOSTS` _(optional)_    | Pinned SSH host key entry for `PROD_SSH_HOST` (falls back to `ssh-keyscan` if omitted)       |
@@ -405,7 +405,7 @@ npm run ee:verify-license -- msx_lic_<PAYLOAD>.<SIGNATURE>
 
 ### Upgrading & Rollback Runbook
 
-Follow this standard operating procedure whenever upgrading a self-hosted Ansatz hub or Enterprise appliance:
+Follow this standard operating procedure whenever upgrading a self-hosted ModelScript hub or Enterprise appliance:
 
 ```bash
 # 1. Place the hub in read_only maintenance mode so in-flight jobs finish cleanly
@@ -452,7 +452,7 @@ docker compose -f docker-compose.yml -f docker-compose.prod.yml \
 
 ## 10. Production Security Hardening & Pre-Flight Verification
 
-For commercial paid deployments (`modelscript.org`, `ansatz.social`, and customer VPC appliances), ModelScript applies a defense-in-depth security model designed to safeguard compute infrastructure, proprietary models, and billing ledgers.
+For commercial paid deployments (`modelscript.org`, `modelscript.net`, and customer VPC appliances), ModelScript applies a defense-in-depth security model designed to safeguard compute infrastructure, proprietary models, and billing ledgers.
 
 ### 10.1 Automated Pre-Flight Sentinel (`npm run preflight:prod`)
 

@@ -20,7 +20,7 @@ describe("TrainingRecipeArtifactCard Model & Semantic Diff", () => {
     ml: {
       kind: "training-recipe",
       targetModel: {
-        baseModel: "ansatz-core-1.5b",
+        baseModel: "modelscript-core-1.5b",
         parameterScale: "1.5B",
         mode: "posttrain-qlora",
         loraRank: 16,
@@ -45,7 +45,7 @@ describe("TrainingRecipeArtifactCard Model & Semantic Diff", () => {
         zonotopeContraction: 0.1,
       },
       memoryContract: {
-        embedderId: "ansatz-embed-v1",
+        embedderId: "modelscript-embed-v1",
         embedderHash: "sha256:abc",
         dimension: 1024,
         quantization: "int8-diskann",
@@ -53,7 +53,7 @@ describe("TrainingRecipeArtifactCard Model & Semantic Diff", () => {
       },
       memoryPins: [
         {
-          originNode: "ansatz.social",
+          originNode: "modelscript.net",
           packageName: "@modelica/msl-memory",
           version: "4.1.0",
           signerPubkey: "z6MkpTHR8VNsBxYAAW",
@@ -74,7 +74,7 @@ describe("TrainingRecipeArtifactCard Model & Semantic Diff", () => {
     assert.equal(parsed.packageName, "@grid/ieee39-qlora-recipe");
     assert.equal(parsed.webGpuRunnable, true);
     assert.equal(parsed.memoryPins.length, 1);
-    assert.equal(parsed.memoryContract?.embedderId, "ansatz-embed-v1");
+    assert.equal(parsed.memoryContract?.embedderId, "modelscript-embed-v1");
     assert.equal(parsed.evalMetrics.passAt1, 0.64);
   });
 
@@ -104,9 +104,9 @@ describe("TrainingRecipeArtifactCard Model & Semantic Diff", () => {
 
   it("generates a citable BibTeX block including embedder metadata", () => {
     const parsed = parseTrainingRecipeViewConfig(parentCfg);
-    const bib = generateRecipeBibtex(parsed, "https://ansatz.social/@alice/status/42");
+    const bib = generateRecipeBibtex(parsed, "https://modelscript.net/@alice/status/42");
     assert.match(bib, /@misc\{grid_ieee39_qlora_recipe_1_0_0_/);
-    assert.match(bib, /ansatz-embed-v1/);
-    assert.match(bib, /https:\/\/ansatz\.social\/@alice\/status\/42/);
+    assert.match(bib, /modelscript-embed-v1/);
+    assert.match(bib, /https:\/\/modelscript\.net\/@alice\/status\/42/);
   });
 });

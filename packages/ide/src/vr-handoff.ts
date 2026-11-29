@@ -2,8 +2,8 @@
 
 import * as vscode from "vscode";
 
-/** Default public Ansatz / ModelScript Web host for external top-level WebXR sessions. */
-export const DEFAULT_VR_HOST_URL = "https://ansatz.social";
+/** Default public ModelScript / ModelScript Web host for external top-level WebXR sessions. */
+export const DEFAULT_VR_HOST_URL = "https://modelscript.net";
 
 /** Maximum UTF-8 byte length of `.mscanvas` JSON safely embedded in `#vrBoard=...`. */
 export const DEFAULT_MAX_VR_BOARD_BYTES = 128 * 1024;
@@ -27,9 +27,9 @@ export type VrRotundaEnvironment = (typeof VALID_VR_ENVIRONMENTS)[number];
  * to a top-level WebXR VR/AR browser tab (bypassing VS Code's sandboxed cross-origin iframe).
  */
 export interface VrHandoffOptions {
-  /** Override base URL (defaults to VS Code setting `modelscript.vrHostUrl` / `modelscript.ansatzUrl` or `"https://ansatz.social"`). */
+  /** Override base URL (defaults to VS Code setting `modelscript.vrHostUrl` / `modelscript.networkUrl` or `"https://modelscript.net"`). */
   baseUrl?: string | undefined;
-  /** Target Ansatz route: `"/canvas"` (default) or `"/render-artifact"`. */
+  /** Target ModelScript route: `"/canvas"` (default) or `"/render-artifact"`. */
   route?: "canvas" | "render-artifact" | undefined;
   /** Optional artifact ID when launching `/render-artifact/:artifactId`. */
   artifactId?: string | number | undefined;
@@ -124,14 +124,14 @@ function generateVrHandoffId(): string {
 }
 
 /**
- * Resolves the external Ansatz / ModelScript Web base URL for WebXR handoff.
+ * Resolves the external ModelScript / ModelScript Web base URL for WebXR handoff.
  *
  * Precedence:
  * 1. Explicit `explicitBaseUrl` argument
  * 2. VS Code setting `modelscript.vrHostUrl`
- * 3. VS Code setting `modelscript.ansatzUrl`
+ * 3. VS Code setting `modelscript.networkUrl`
  * 4. VS Code setting `modelscript.vr.hostUrl`
- * 5. Default `"https://ansatz.social"`
+ * 5. Default `"https://modelscript.net"`
  */
 export function resolveVrHostBaseUrl(explicitBaseUrl?: string | undefined): string {
   const explicit = sanitizeBaseUrl(explicitBaseUrl);
@@ -142,8 +142,8 @@ export function resolveVrHostBaseUrl(explicitBaseUrl?: string | undefined): stri
     const fromVrHost = sanitizeBaseUrl(rootCfg?.get<string>("vrHostUrl"));
     if (fromVrHost) return fromVrHost;
 
-    const fromAnsatzUrl = sanitizeBaseUrl(rootCfg?.get<string>("ansatzUrl"));
-    if (fromAnsatzUrl) return fromAnsatzUrl;
+    const fromModelScriptUrl = sanitizeBaseUrl(rootCfg?.get<string>("networkUrl"));
+    if (fromModelScriptUrl) return fromModelScriptUrl;
 
     const vrCfg = vscode.workspace?.getConfiguration?.("modelscript.vr");
     const fromNestedHost = sanitizeBaseUrl(vrCfg?.get<string>("hostUrl"));
@@ -287,7 +287,7 @@ export function publishVrHandoffToBroadcastChannel(
 }
 
 /**
- * Builds the top-level browser URL for launching the Ansatz Engineering Rotunda in WebXR VR/AR.
+ * Builds the top-level browser URL for launching the ModelScript Engineering Rotunda in WebXR VR/AR.
  *
  * Serialized `.mscanvas` boards are UTF-8 base64url-encoded inside `#vrBoard=...` (URL hash fragment)
  * so payloads never hit HTTP server query length limits and are never sent to server access logs.

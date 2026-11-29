@@ -34,7 +34,7 @@ export const SEED_SIGNING_KEYS: SeedKeyDefinition[] = [
     algo: "ed25519",
     trustLevel: "hardware_or_cli",
     publicKeyOpenssh:
-      "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICrl6lG9WxQI5ydBSNo6FcjhL4k6flIUHfLBBQV0/TVS omar-yubikey-5c@ansatz.org",
+      "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICrl6lG9WxQI5ydBSNo6FcjhL4k6flIUHfLBBQV0/TVS omar-yubikey-5c@modelscript.net",
     publicKeyMultibase: "z6MkhLiWMyNpBMEmLFBhErpY6HcyYD5zNG4riteS66ZDH2Ad",
     fingerprintSha256: "SHA256:FvYsl0i6CunTJT9NWUXKQyKZDYkB6hdYttySdhfPXPw",
     privateKeyPem:
@@ -44,11 +44,11 @@ export const SEED_SIGNING_KEYS: SeedKeyDefinition[] = [
   {
     idKey: "omarDevice",
     username: "omar",
-    label: "Ansatz Workstation (CLI Device Key)",
+    label: "ModelScript Workstation (CLI Device Key)",
     algo: "ed25519",
     trustLevel: "delegated_by_master",
     publicKeyOpenssh:
-      "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKqJNpjxHEeWJ2s0y9Vk/5p3wbouLGtGjtJq3IL27mMu omar-workstation@ansatz.org",
+      "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKqJNpjxHEeWJ2s0y9Vk/5p3wbouLGtGjtJq3IL27mMu omar-workstation@modelscript.net",
     publicKeyMultibase: "z6Mkqvxhux15sGTEzzR1NgE9sqmDGb3e7bKGNK27qKKQJ1wT",
     fingerprintSha256: "SHA256:UvUl6VflCO1DgMgjrR8PssjyS6zqRvd/4/vFIw0rpfg",
     privateKeyPem:

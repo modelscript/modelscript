@@ -98,7 +98,10 @@ describe("Spaces UI/UX Layout & Polish Invariants", () => {
       spaceChatSrc.includes("SpaceTabsNav") && spaceChatSrc.includes("SpaceTabButton"),
       "SpaceChatPage must implement horizontal SpaceTabsNav and SpaceTabButton matching SpacePage tabs",
     );
-    assert.ok(spacesExploreSrc.includes("Ansatz Engineering Spaces"), "SpacesExplorePage must render catalog header");
+    assert.ok(
+      spacesExploreSrc.includes("ModelScript Engineering Spaces"),
+      "SpacesExplorePage must render catalog header",
+    );
   });
 
   it("verifies world-class UI/UX polish: no tab scrollbars, concise labels, unified toolbar & clean inspector", () => {
@@ -158,7 +161,7 @@ describe("Spaces UI/UX Layout & Polish Invariants", () => {
     );
   });
 
-  it("verifies Change Control tab implements high-density Ansatz engineering cockpit with telemetry HUD and theme tokens", () => {
+  it("verifies Change Control tab implements high-density ModelScript engineering cockpit with telemetry HUD and theme tokens", () => {
     // 1. SpacePage delegates Tab 4 to SpaceChangeControlTab supporting both 'changes' and 'plm' alias
     assert.ok(
       spacePageSrc.includes("<SpaceChangeControlTab") &&
@@ -547,7 +550,7 @@ describe("Spaces UI/UX Layout & Polish Invariants", () => {
     );
   });
 
-  it("verifies Issues tab implements GitHub-native problem reports cockpit with severity badges, Ansatz links, and PR linkages", () => {
+  it("verifies Issues tab implements GitHub-native problem reports cockpit with severity badges, ModelScript links, and PR linkages", () => {
     // 1. SpacePage delegates Tab 3 to SpaceIssuesTab
     assert.ok(
       spacePageSrc.includes("<SpaceIssuesTab") && spacePageSrc.includes('activeTab === "issues"'),
@@ -573,13 +576,13 @@ describe("Spaces UI/UX Layout & Polish Invariants", () => {
       "SpaceIssuesTab must implement issue creation modal and comment/status updates",
     );
 
-    // 4. Engineering metadata: Severity badges, impacted models linked to Ansatz, and linked PR badge
+    // 4. Engineering metadata: Severity badges, impacted models linked to ModelScript, and linked PR badge
     assert.ok(
       spaceIssuesSrc.includes("issue.severity") &&
         spaceIssuesSrc.includes("impacted_models") &&
         spaceIssuesSrc.includes("/editor?code=") &&
         spaceIssuesSrc.includes("linked_pr_number"),
-      "SpaceIssuesTab must render engineering severity badges, Ansatz links for impacted models, and linked PR badges",
+      "SpaceIssuesTab must render engineering severity badges, ModelScript links for impacted models, and linked PR badges",
     );
 
     // 5. Discussion thread and Close / Reopen state management

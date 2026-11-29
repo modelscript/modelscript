@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 /**
- * Ansatz Space-Scoped SysML v2 OMG API Bridge Router.
+ * ModelScript Space-Scoped SysML v2 OMG API Bridge Router.
  *
- * Bridges Ansatz Engineering Spaces (@namespace/slug) directly into the
+ * Bridges ModelScript Engineering Spaces (@namespace/slug) directly into the
  * OMG Systems Modeling API & Services (ptc/2024-02-03) data model:
- *   - Auto-creates / resolves canonical OMG Project: urn:ansatz:space:<namespace>:<slug>
+ *   - Auto-creates / resolves canonical OMG Project: urn:modelscript:space:<namespace>:<slug>
  *   - Native OMG REST routes scoped directly to the Space
  *   - Real-time SSE collaboration stream: /api/v1/spaces/:namespace/:slug/sysml2/events
  *   - Space-scoped GraphQL endpoint: /api/v1/spaces/:namespace/:slug/sysml2/graphql
@@ -38,7 +38,7 @@ export function createSpaceSysml2Router(database?: LibraryDatabase | null, servi
     if (req.spaceProjectId) return req.spaceProjectId;
     const ns = getParam(req.params["namespace"]).replace(/^@/, "");
     const slug = getParam(req.params["slug"]);
-    if (ns && slug) return `urn:ansatz:space:${ns}:${slug}`;
+    if (ns && slug) return `urn:modelscript:space:${ns}:${slug}`;
     return getParam(req.params["projectId"]);
   }
 
@@ -75,7 +75,7 @@ export function createSpaceSysml2Router(database?: LibraryDatabase | null, servi
     }
 
     let spaceName = `${namespace}/${slug}`;
-    let description = "Ansatz Collaborative Engineering Space";
+    let description = "ModelScript Collaborative Engineering Space";
 
     if (database) {
       const space = database.getSpaceByNamespaceAndSlug(namespace, slug);
@@ -113,7 +113,7 @@ export function createSpaceSysml2Router(database?: LibraryDatabase | null, servi
       }
     }
 
-    const projectId = `urn:ansatz:space:${namespace.replace(/^@/, "")}:${slug}`;
+    const projectId = `urn:modelscript:space:${namespace.replace(/^@/, "")}:${slug}`;
     req.spaceProjectId = projectId;
     req.params["projectId"] = projectId;
 

@@ -49,8 +49,8 @@ export interface ScholarlyWorkRecord {
   arxivId?: string | null | undefined;
   pmid?: string | null | undefined;
   isbn?: string | null | undefined;
-  ansatzEntityType?: "work" | "post" | "package" | "artifact" | "repo" | "job" | "solution" | null | undefined;
-  ansatzEntityId?: string | null | undefined;
+  modelscriptEntityType?: "work" | "post" | "package" | "artifact" | "repo" | "job" | "solution" | null | undefined;
+  modelscriptEntityId?: string | null | undefined;
   title: string;
   subtitle?: string | null | undefined;
   abstract?: string | null | undefined;
@@ -87,7 +87,7 @@ export interface ScholarlyWorkRecord {
   updatedAt?: string | undefined;
 }
 
-export type CitationStyleId = "apa" | "mla" | "ieee" | "chicago" | "harvard" | "vancouver" | "acm" | "ansatz-urn";
+export type CitationStyleId = "apa" | "mla" | "ieee" | "chicago" | "harvard" | "vancouver" | "acm" | "modelscript-urn";
 
 export type CitationExportFormatId = "bibtex" | "biblatex" | "ris" | "csl-json" | "cff" | "enw";
 
@@ -98,11 +98,11 @@ export type CitationExportFormatId = "bibtex" | "biblatex" | "ris" | "csl-json" 
 export const FOUNDATIONAL_SCHOLARLY_WORKS: ScholarlyWorkRecord[] = [];
 
 /**
- * Normalizes any raw identifier, DOI, OpenAlex ID, ArXiv ID, or URN into a canonical Ansatz URN.
+ * Normalizes any raw identifier, DOI, OpenAlex ID, ArXiv ID, or URN into a canonical ModelScript URN.
  */
 export function normalizeCitationUrn(raw: string): string {
   let cleaned = String(raw || "").trim();
-  if (!cleaned) return "urn:ansatz:unknown";
+  if (!cleaned) return "urn:modelscript:unknown";
 
   try {
     cleaned = decodeURIComponent(cleaned);
@@ -220,7 +220,7 @@ export function buildCitationKey(
   title: string,
   fallbackId?: string,
 ): string {
-  const firstAuthor = authors[0]?.family || authors[0]?.name?.split(/\s+/).pop() || "ansatz";
+  const firstAuthor = authors[0]?.family || authors[0]?.name?.split(/\s+/).pop() || "modelscript";
   const cleanAuthor = firstAuthor.toLowerCase().replace(/[^a-z0-9]/g, "") || "source";
   const cleanYear = year && Number.isFinite(year) ? String(year) : new Date().getFullYear().toString();
   const stopWords = new Set(["the", "a", "an", "of", "for", "in", "on", "and", "to", "with", "by", "from"]);
@@ -478,8 +478,8 @@ export function mapOpenAlexWorkToRecord(rawInput: unknown): ScholarlyWorkRecord 
     doi: rawDoi,
     arxivId: rawArxiv,
     pmid: rawPmid,
-    ansatzEntityType: "work",
-    ansatzEntityId: openalexId,
+    modelscriptEntityType: "work",
+    modelscriptEntityId: openalexId,
     title,
     abstract: abstractText,
     workType: String(raw?.type || "article"),
@@ -522,10 +522,10 @@ function hashCode(str: string): number {
   return h;
 }
 
-const OPENALEX_USER_AGENT = "Ansatz-ModelScript/1.0 (https://ansatz.social; mailto:research@modelscript.org)";
+const OPENALEX_USER_AGENT = "ModelScript-ModelScript/1.0 (https://modelscript.net; mailto:research@modelscript.org)";
 
 /**
- * By default, Ansatz uses its self-hosted SQLite catalog populated from the free OpenAlex AWS S3
+ * By default, ModelScript uses its self-hosted SQLite catalog populated from the free OpenAlex AWS S3
  * data dump (`s3://openalex/data/` / `https://openalex.s3.amazonaws.com/data/`) rather than
  * forwarding queries to the paid/rate-limited `api.openalex.org` REST API.
  * Live `api.openalex.org` calls are only enabled if `OPENALEX_USE_API=true` or `OPENALEX_API_KEY` is set.
@@ -634,13 +634,13 @@ export async function fetchSingleOpenAlexWorkLive(urn: string): Promise<Scholarl
 }
 
 /**
- * Resolves a local Ansatz entity URN (`urn:ansatz:post:<id>`, `urn:ansatz:package:<name>@<version>`,
- * `urn:ansatz:artifact:<id>`, `urn:ansatz:repo:<provider>/<namespace>/<project>`, `urn:ansatz:job:<id>`)
+ * Resolves a local ModelScript entity URN (`urn:modelscript:post:<id>`, `urn:modelscript:package:<name>@<version>`,
+ * `urn:modelscript:artifact:<id>`, `urn:modelscript:repo:<provider>/<namespace>/<project>`, `urn:modelscript:job:<id>`)
  * directly from the SQLite database into a full `ScholarlyWorkRecord`.
  */
-export function resolveAnsatzEntityUrn(database: LibraryDatabase, urn: string): ScholarlyWorkRecord | null {
+export function resolveModelScriptEntityUrn(database: LibraryDatabase, urn: string): ScholarlyWorkRecord | null {
   const normalized = normalizeCitationUrn(urn);
-  const match = normalized.match(/^urn:ansatz:(post|package|artifact|repo|job|solution):(.+)$/i);
+  const match = normalized.match(/^urn:modelscript:(post|package|artifact|repo|job|solution):(.+)$/i);
   if (!match || !match[1] || !match[2]) return null;
 
   const entityType = match[1].toLowerCase() as "post" | "package" | "artifact" | "repo" | "job" | "solution";
@@ -694,7 +694,7 @@ export function resolveAnsatzEntityUrn(database: LibraryDatabase, urn: string): 
         : `Engineering Post #${postIdStr} by @${row.username}`);
     const pubDate = row.created_at ? String(row.created_at).slice(0, 10) : new Date().toISOString().slice(0, 10);
     const pubYear = Number(pubDate.slice(0, 4)) || new Date().getFullYear();
-    const authorName = row.display_name || row.username || "Ansatz Author";
+    const authorName = row.display_name || row.username || "ModelScript Author";
     const postUrl = `/${row.username}/status/${postIdStr}`;
 
     let localPdfUrl: string | null = null;
@@ -714,16 +714,16 @@ export function resolveAnsatzEntityUrn(database: LibraryDatabase, urn: string): 
     }
 
     return {
-      urn: `urn:ansatz:post:${postIdStr}`,
-      ansatzEntityType: "post",
-      ansatzEntityId: postIdStr,
+      urn: `urn:modelscript:post:${postIdStr}`,
+      modelscriptEntityType: "post",
+      modelscriptEntityId: postIdStr,
       title,
-      abstract: rawContent || "Published post on Ansatz Scientific & Engineering Network.",
+      abstract: rawContent || "Published post on ModelScript Scientific & Engineering Network.",
       workType: meta?.notebook?.isNotebook ? "article" : "post",
       publicationYear: pubYear,
       publicationDate: pubDate,
-      venueName: "Ansatz Scientific & Engineering Network",
-      publisher: "Ansatz",
+      venueName: "ModelScript Scientific & Engineering Network",
+      publisher: "ModelScript",
       language: "en",
       license: "CC-BY-4.0",
       isOa: true,
@@ -733,7 +733,7 @@ export function resolveAnsatzEntityUrn(database: LibraryDatabase, urn: string): 
       localArtifactId: row.artifact_view_id ? Number(row.artifact_view_id) : null,
       externalLocations: [
         {
-          source: "Ansatz Instance (Native Post)",
+          source: "ModelScript Instance (Native Post)",
           hostType: "local_instance",
           landingPageUrl: postUrl,
           pdfUrl: localPdfUrl || undefined,
@@ -745,7 +745,7 @@ export function resolveAnsatzEntityUrn(database: LibraryDatabase, urn: string): 
         {
           name: authorName,
           username: row.username,
-          affiliation: "Ansatz Network",
+          affiliation: "ModelScript Network",
         },
       ],
       concepts: [{ name: "Engineering Communication", level: 1, score: 0.9 }],
@@ -784,7 +784,7 @@ export function resolveAnsatzEntityUrn(database: LibraryDatabase, urn: string): 
     const pubDate = (relRow?.published_at || pkgRow?.updated_at || new Date().toISOString()).slice(0, 10);
     const pubYear = Number(pubDate.slice(0, 4)) || new Date().getFullYear();
 
-    let ownerUsername = "ansatz";
+    let ownerUsername = "modelscript";
     if (pkgRow?.owner_id) {
       const u = database.db.prepare(`SELECT username, display_name FROM users WHERE id = ?`).get(pkgRow.owner_id) as
         { username?: string; display_name?: string } | undefined;
@@ -793,22 +793,22 @@ export function resolveAnsatzEntityUrn(database: LibraryDatabase, urn: string): 
 
     const pkgUrl = `/packages/${resolvedName}/${resolvedVersion}`;
     const downloadUrl = `/api/v1/libraries/${encodeURIComponent(resolvedName)}/versions/${encodeURIComponent(resolvedVersion)}/download`;
-    const canonicalUrn = `urn:ansatz:package:${resolvedName}@${resolvedVersion}`;
+    const canonicalUrn = `urn:modelscript:package:${resolvedName}@${resolvedVersion}`;
 
     return {
       urn: canonicalUrn,
-      ansatzEntityType: "package",
-      ansatzEntityId: `${resolvedName}@${resolvedVersion}`,
+      modelscriptEntityType: "package",
+      modelscriptEntityId: `${resolvedName}@${resolvedVersion}`,
       title: `${resolvedName} (v${resolvedVersion})`,
       subtitle: "Engineering Model & Simulation Library Package",
       abstract:
         pkgRow?.description ||
-        `Version ${resolvedVersion} of the ${resolvedName} engineering model package hosted on the Ansatz Package Registry.`,
+        `Version ${resolvedVersion} of the ${resolvedName} engineering model package hosted on the ModelScript Package Registry.`,
       workType: "software",
       publicationYear: pubYear,
       publicationDate: pubDate,
-      venueName: "Ansatz Package Registry",
-      publisher: "Ansatz",
+      venueName: "ModelScript Package Registry",
+      publisher: "ModelScript",
       volume: resolvedVersion,
       language: "en",
       license: pkgRow?.license || "MIT / Modelica-2",
@@ -817,7 +817,7 @@ export function resolveAnsatzEntityUrn(database: LibraryDatabase, urn: string): 
       oaUrl: pkgUrl,
       externalLocations: [
         {
-          source: "Ansatz Package Registry (Local Instance)",
+          source: "ModelScript Package Registry (Local Instance)",
           hostType: "local_instance",
           landingPageUrl: pkgUrl,
           pdfUrl: downloadUrl,
@@ -826,7 +826,7 @@ export function resolveAnsatzEntityUrn(database: LibraryDatabase, urn: string): 
           license: pkgRow?.license || "Open Source",
         },
       ],
-      authors: [{ name: `@${ownerUsername}`, username: ownerUsername, affiliation: "Ansatz Package Maintainer" }],
+      authors: [{ name: `@${ownerUsername}`, username: ownerUsername, affiliation: "ModelScript Package Maintainer" }],
       concepts: [{ name: "Simulation Package", level: 1, score: 0.95 }],
       citedByCount: 0,
       referencesCount: 0,
@@ -881,27 +881,27 @@ export function resolveAnsatzEntityUrn(database: LibraryDatabase, urn: string): 
       artRow.title || cfg.title || `${String(artRow.view_type || "Engineering").toUpperCase()} Artifact #${artId}`;
     const pubDate = (artRow.created_at || new Date().toISOString()).slice(0, 10);
     const pubYear = Number(pubDate.slice(0, 4)) || new Date().getFullYear();
-    const authorName = artRow.display_name || artRow.username || "Ansatz Creator";
+    const authorName = artRow.display_name || artRow.username || "ModelScript Creator";
     const artUrl = `/render-artifact/${artId}`;
     const isPdf = String(artRow.view_type || "").toLowerCase() === "pdf";
     const localPdfUrl = isPdf && cfg.url ? String(cfg.url) : null;
-    const canonicalUrn = `urn:ansatz:artifact:${artId}`;
+    const canonicalUrn = `urn:modelscript:artifact:${artId}`;
 
     return {
       urn: canonicalUrn,
-      ansatzEntityType: "artifact",
-      ansatzEntityId: String(artId),
+      modelscriptEntityType: "artifact",
+      modelscriptEntityId: String(artId),
       title,
       subtitle: `${String(artRow.view_type || "artifact").toUpperCase()} Reproducible Engineering Artifact`,
       abstract:
         cfg.description ||
         cfg.caption ||
-        `Interactive ${artRow.view_type} engineering artifact (#${artId}) archived and verified on Ansatz.`,
+        `Interactive ${artRow.view_type} engineering artifact (#${artId}) archived and verified on ModelScript.`,
       workType: isPdf ? "article" : "dataset",
       publicationYear: pubYear,
       publicationDate: pubDate,
-      venueName: "Ansatz Reproducible Artifact Archive",
-      publisher: "Ansatz",
+      venueName: "ModelScript Reproducible Artifact Archive",
+      publisher: "ModelScript",
       language: "en",
       license: cfg.license || "CC-BY-4.0",
       isOa: true,
@@ -911,7 +911,7 @@ export function resolveAnsatzEntityUrn(database: LibraryDatabase, urn: string): 
       localArtifactId: artId,
       externalLocations: [
         {
-          source: "Ansatz Artifact Studio (Local Instance)",
+          source: "ModelScript Artifact Studio (Local Instance)",
           hostType: "local_instance",
           landingPageUrl: artUrl,
           pdfUrl: localPdfUrl || cfg.url || cfg.downloadUrl || undefined,
@@ -919,7 +919,7 @@ export function resolveAnsatzEntityUrn(database: LibraryDatabase, urn: string): 
           version: "publishedVersion",
         },
       ],
-      authors: [{ name: authorName, username: artRow.username || undefined, affiliation: "Ansatz Network" }],
+      authors: [{ name: authorName, username: artRow.username || undefined, affiliation: "ModelScript Network" }],
       concepts: [{ name: String(artRow.view_type || "Engineering Artifact"), level: 1, score: 0.92 }],
       citedByCount: 0,
       referencesCount: 0,
@@ -933,35 +933,35 @@ export function resolveAnsatzEntityUrn(database: LibraryDatabase, urn: string): 
   }
 
   if (entityType === "repo") {
-    const canonicalUrn = `urn:ansatz:repo:${entityId}`;
+    const canonicalUrn = `urn:modelscript:repo:${entityId}`;
     const repoUrl = `/repos/${entityId}`;
     const pubYear = new Date().getFullYear();
     return {
       urn: canonicalUrn,
-      ansatzEntityType: "repo",
-      ansatzEntityId: entityId,
+      modelscriptEntityType: "repo",
+      modelscriptEntityId: entityId,
       title: `Repository: ${entityId}`,
       subtitle: "Version-Controlled Engineering Workspace",
-      abstract: `Git repository ${entityId} hosted and indexed on Ansatz.`,
+      abstract: `Git repository ${entityId} hosted and indexed on ModelScript.`,
       workType: "software",
       publicationYear: pubYear,
       publicationDate: `${pubYear}-01-01`,
-      venueName: "Ansatz Git Repositories",
-      publisher: "Ansatz",
+      venueName: "ModelScript Git Repositories",
+      publisher: "ModelScript",
       language: "en",
       isOa: true,
       oaStatus: "local",
       oaUrl: repoUrl,
       externalLocations: [
         {
-          source: "Ansatz Git Server (Local Instance)",
+          source: "ModelScript Git Server (Local Instance)",
           hostType: "local_instance",
           landingPageUrl: repoUrl,
           isOa: true,
           version: "HEAD",
         },
       ],
-      authors: [{ name: entityId.split("/")[1] || "Ansatz Maintainer" }],
+      authors: [{ name: entityId.split("/")[1] || "ModelScript Maintainer" }],
       concepts: [{ name: "Git Repository", level: 1, score: 0.9 }],
       citedByCount: 0,
       referencesCount: 0,
@@ -983,7 +983,7 @@ export function resolveAnsatzEntityUrn(database: LibraryDatabase, urn: string): 
 export function formatScholarlyCitation(work: ScholarlyWorkRecord, style: CitationStyleId = "apa"): string {
   const year = work.publicationYear || new Date().getFullYear();
   const title = work.title || "Untitled";
-  const venue = work.venueName || work.publisher || "Ansatz";
+  const venue = work.venueName || work.publisher || "ModelScript Network";
   const vol = work.volume ? String(work.volume) : "";
   const iss = work.issue ? String(work.issue) : "";
   const pages = work.pages ? String(work.pages) : "";
@@ -1004,7 +1004,7 @@ export function formatScholarlyCitation(work: ScholarlyWorkRecord, style: Citati
     return `${family}, ${initials}`;
   };
 
-  if (style === "ansatz-urn") {
+  if (style === "modelscript-urn") {
     return `[@${work.urn}]`;
   }
 
@@ -1223,11 +1223,11 @@ export function exportScholarlyCitations(
       citationKey: string;
       sourcePageUrl: string;
     } = works[0] || {
-      urn: "urn:ansatz:unknown",
+      urn: "urn:modelscript:unknown",
       title: "Untitled",
       workType: "software",
       authors: [],
-      citationKey: "ansatz",
+      citationKey: "modelscript",
       sourcePageUrl: "/sources",
     };
     const escapeYamlString = (val: string) => val.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
@@ -1238,7 +1238,7 @@ export function exportScholarlyCitations(
       `title: "${escapeYamlString(w.title)}"`,
       "authors:",
     ];
-    for (const a of w.authors && w.authors.length > 0 ? w.authors : [{ name: "Ansatz Contributors" }]) {
+    for (const a of w.authors && w.authors.length > 0 ? w.authors : [{ name: "ModelScript Contributors" }]) {
       const parts = a.name.trim().split(/\s+/);
       const family = a.family || parts[parts.length - 1] || a.name;
       const given = a.given || (parts.length > 1 ? parts.slice(0, -1).join(" ") : "");
@@ -1296,7 +1296,7 @@ export function exportScholarlyCitations(
         fields.push(["archivePrefix", "arXiv"]);
       }
       fields.push(["url", w.canonicalUrl || w.sourcePageUrl]);
-      fields.push(["note", `Ansatz URN: ${w.urn}`]);
+      fields.push(["note", `ModelScript URN: ${w.urn}`]);
 
       const body = fields.map(([k, v]) => `  ${k} = {${v}}`).join(",\n");
       return `@${entryType}{${key},\n${body}\n}`;
@@ -1501,9 +1501,9 @@ export function extractCitationUrnsFromText(text: string | null | undefined): st
     }
   }
 
-  // 3. Bare URNs: urn:openalex:..., urn:doi:..., urn:arxiv:..., urn:pmid:..., urn:isbn:..., urn:ansatz:...
+  // 3. Bare URNs: urn:openalex:..., urn:doi:..., urn:arxiv:..., urn:pmid:..., urn:isbn:..., urn:modelscript:...
   const bareUrnRe =
-    /\burn:(?:openalex|doi|arxiv|pmid|isbn|cite|ansatz:(?:post|package|artifact|repo|job|solution|work)):[^\s\])"'>]+/gi;
+    /\burn:(?:openalex|doi|arxiv|pmid|isbn|cite|msnet:(?:post|package|artifact|repo|job|solution|work)):[^\s\])"'>]+/gi;
   while ((m = bareUrnRe.exec(stripped)) !== null) {
     const rawUrn = m[0].replace(/[.,;:!?]+$/, "");
     found.add(normalizeCitationUrn(rawUrn));

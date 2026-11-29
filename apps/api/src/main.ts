@@ -129,7 +129,7 @@ const server = app.listen(port, () => {
 
   if (process.env["ENTERPRISE_APPLIANCE"] === "true") {
     console.log(`========================================================================`);
-    console.log(`▲ Ansatz Enterprise Intranet Appliance (powered by ModelScript)`);
+    console.log(`▲ ModelScript Network Enterprise Intranet Appliance (powered by ModelScript)`);
     console.log(`├── Port:       ${port} | Air-Gap Security: ENFORCED | FERC CEII Active`);
     console.log(
       `├── Memory:     ${totalRamMb} MB Host RAM | Heap Cap: ${heapLimitMb} MB | Job Concurrency: ${queueConcurrency}`,
@@ -137,7 +137,7 @@ const server = app.listen(port, () => {
     console.log(`└── Engine:     44 Polyglot Languages & WebAssembly Linear DAE Arena`);
     console.log(`========================================================================`);
   } else {
-    console.log(`▲ Ansatz API Server (powered by ModelScript)`);
+    console.log(`▲ ModelScript Network API Server (powered by ModelScript)`);
     console.log(`├── Local:      http://localhost:${port}`);
     console.log(`├── Federation: ActivityPub & NodeInfo 2.1 Enabled`);
     console.log(

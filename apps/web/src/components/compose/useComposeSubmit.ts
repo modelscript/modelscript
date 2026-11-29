@@ -28,7 +28,7 @@ import { useToast } from "../ToastContext";
 import { type AttachContext, extractArtifactSourceText, toEditableView, useAttachFlow } from "./attach";
 import type { ComposePostRef, CreatedPostItem } from "./types";
 
-export interface AttachedAnsatzDraft {
+export interface AttachedModelScriptDraft {
   id?: number | undefined;
   code: string;
   title: string;
@@ -42,8 +42,8 @@ export interface UseComposeSubmitParams {
   setContent: (val: string) => void;
   artifactId: number | string | null;
   setArtifactId: (val: number | string | null) => void;
-  attachedAnsatz?: AttachedAnsatzDraft | null | undefined;
-  setAttachedAnsatz?: ((val: AttachedAnsatzDraft | null) => void) | undefined;
+  attachedModelScript?: AttachedModelScriptDraft | null | undefined;
+  setAttachedModelScript?: ((val: AttachedModelScriptDraft | null) => void) | undefined;
   isNotebookMode: boolean;
   setIsNotebookMode: (val: boolean) => void;
   notebookTitle: string;
@@ -84,8 +84,8 @@ export function useComposeSubmit({
   setContent,
   artifactId,
   setArtifactId,
-  attachedAnsatz,
-  setAttachedAnsatz,
+  attachedModelScript,
+  setAttachedModelScript,
   isNotebookMode,
   setIsNotebookMode,
   notebookTitle,
@@ -241,27 +241,29 @@ export function useComposeSubmit({
     (notebookTitle.trim().length > 0 ||
       notebookCells.some((c) => (c.type === "markdown" ? c.content.trim().length > 0 : Boolean(c.artifactId))));
 
-  const hasAttachedAnsatz = Boolean(attachedAnsatz && (attachedAnsatz.id || attachedAnsatz.code?.trim()));
+  const hasAttachedModelScript = Boolean(
+    attachedModelScript && (attachedModelScript.id || attachedModelScript.code?.trim()),
+  );
 
   const handleSubmit = async () => {
-    if ((!content.trim() && !artifactId && !hasNotebookContent && !hasAttachedAnsatz) || !token) return;
+    if ((!content.trim() && !artifactId && !hasNotebookContent && !hasAttachedModelScript) || !token) return;
     setSubmitting(true);
     try {
       let resolvedArtifactId = artifactId;
-      if (!resolvedArtifactId && attachedAnsatz) {
-        if (attachedAnsatz.id) {
-          resolvedArtifactId = attachedAnsatz.id;
-        } else if (attachedAnsatz.code) {
-          const ansatzDialect = attachedAnsatz.dialect || attachedAnsatz.language || "modelica";
-          const ansatzTitle = attachedAnsatz.title || "Model";
+      if (!resolvedArtifactId && attachedModelScript) {
+        if (attachedModelScript.id) {
+          resolvedArtifactId = attachedModelScript.id;
+        } else if (attachedModelScript.code) {
+          const modelscriptDialect = attachedModelScript.dialect || attachedModelScript.language || "modelica";
+          const modelscriptTitle = attachedModelScript.title || "Model";
           const created = await createArtifactView({
-            artifact_type: ansatzDialect === "modelica" ? "modelica-diagram" : ansatzDialect,
-            dialect: ansatzDialect,
-            title: ansatzTitle,
+            artifact_type: modelscriptDialect === "modelica" ? "modelica-diagram" : modelscriptDialect,
+            dialect: modelscriptDialect,
+            title: modelscriptTitle,
             view_config: JSON.stringify({
-              code: attachedAnsatz.code,
-              title: ansatzTitle,
-              dialect: ansatzDialect,
+              code: attachedModelScript.code,
+              title: modelscriptTitle,
+              dialect: modelscriptDialect,
             }),
           });
           if (created?.id) {
@@ -351,7 +353,7 @@ export function useComposeSubmit({
       setContentWarning("");
       setShowContentWarning(false);
       setArtifactId(null);
-      setAttachedAnsatz?.(null);
+      setAttachedModelScript?.(null);
       setNotebookTitle("");
       setNotebookSummary("");
       setNotebookSeries("");

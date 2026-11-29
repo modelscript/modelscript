@@ -1302,7 +1302,7 @@ test("Web Admin UI Integration & Client API Verification", async (t) => {
       assert.strictEqual(bannerLegalRes.body.legalEffectiveDate, "November 2026");
 
       const complianceRes = await request(app).get("/api/v1/compliance/policy").expect(200);
-      assert.strictEqual(complianceRes.body.cookiesPolicy, "https://ansatz.social/cookies");
+      assert.strictEqual(complianceRes.body.cookiesPolicy, "https://modelscript.net/cookies");
 
       // Federation Domain Health & 1-Click Circuit Breaker
       db.enqueueFederationDelivery(
@@ -1343,7 +1343,7 @@ test("Web Admin UI Integration & Client API Verification", async (t) => {
       assert.strictEqual(supportBundleRes.body.auditChain.valid, true);
       assert.strictEqual(supportBundleRes.body.environment.JWT_SECRET, "[REDACTED]");
 
-      // 18. Pillar 6: White-Label Branding & Ansatz Identity Configuration
+      // 18. Pillar 6: White-Label Branding & ModelScript Identity Configuration
       const brandingPatchRes = await request(app)
         .patch("/api/v1/admin/settings")
         .set("Authorization", `Bearer ${adminToken}`)

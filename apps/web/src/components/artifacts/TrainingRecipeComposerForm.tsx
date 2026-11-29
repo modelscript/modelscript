@@ -62,12 +62,13 @@ export const TrainingRecipeComposerForm: React.FC<TrainingRecipeComposerFormProp
   );
   const [title, setTitle] = useState(seed?.title ?? "");
   const [packageName, setPackageName] = useState(
-    initialRecipe?.packageName ?? (forkedFromPackage ? `${forkedFromPackage}-fork` : "@ansatz/ieee39-qlora-recipe"),
+    initialRecipe?.packageName ??
+      (forkedFromPackage ? `${forkedFromPackage}-fork` : "@modelscript/ieee39-qlora-recipe"),
   );
   const [version, setVersion] = useState(initialRecipe?.version ?? "1.0.0");
   const [summary, setSummary] = useState(seed?.summary ?? "");
 
-  const [baseModel, setBaseModel] = useState(seed?.targetModel?.baseModel ?? "ansatz-core-1.5b");
+  const [baseModel, setBaseModel] = useState(seed?.targetModel?.baseModel ?? "modelscript-core-1.5b");
   const [parameterScale, setParameterScale] = useState<string>(seed?.targetModel?.parameterScale ?? "1.5B");
   const [mode, setMode] = useState<SmallLlmRecipeTarget["mode"]>(seed?.targetModel?.mode ?? "posttrain-qlora");
   const [loraRank, setLoraRank] = useState<string>(
@@ -78,7 +79,7 @@ export const TrainingRecipeComposerForm: React.FC<TrainingRecipeComposerFormProp
   const [mMax, setMMax] = useState<string>(String(seed?.dynamicM?.mMax ?? 16));
   const [mCap, setMCap] = useState<string>(String(seed?.dynamicM?.mCap ?? 32));
 
-  const [embedderId, setEmbedderId] = useState(seed?.memoryContract?.embedderId ?? "ansatz-embed-v1");
+  const [embedderId, setEmbedderId] = useState(seed?.memoryContract?.embedderId ?? "modelscript-embed-v1");
 
   const [datasets, setDatasets] = useState<DatasetRow[]>(() => {
     const entries = Object.entries(seed?.datasetDependencies ?? {});
@@ -93,7 +94,7 @@ export const TrainingRecipeComposerForm: React.FC<TrainingRecipeComposerFormProp
       ? seed.memoryPins
       : [
           {
-            originNode: "ansatz.social",
+            originNode: "modelscript.net",
             packageName: "@modelica/msl-memory",
             version: "4.1.0",
             signerPubkey: "",
@@ -266,7 +267,7 @@ export const TrainingRecipeComposerForm: React.FC<TrainingRecipeComposerFormProp
             type="text"
             value={embedderId}
             onChange={(e) => setEmbedderId(e.target.value)}
-            placeholder="ansatz-embed-v1"
+            placeholder="modelscript-embed-v1"
             style={inputStyle}
           />
         </label>
@@ -292,7 +293,7 @@ export const TrainingRecipeComposerForm: React.FC<TrainingRecipeComposerFormProp
             type="text"
             value={baseModel}
             onChange={(e) => setBaseModel(e.target.value)}
-            placeholder="ansatz-core-1.5b"
+            placeholder="modelscript-core-1.5b"
             style={inputStyle}
           />
         </label>
@@ -406,7 +407,7 @@ export const TrainingRecipeComposerForm: React.FC<TrainingRecipeComposerFormProp
           onClick={() =>
             setMemoryPins((prev) => [
               ...prev,
-              { originNode: "ansatz.social", packageName: "", version: "1.0.0", signerPubkey: "" },
+              { originNode: "modelscript.net", packageName: "", version: "1.0.0", signerPubkey: "" },
             ])
           }
           style={smallButtonStyle}
@@ -425,7 +426,7 @@ export const TrainingRecipeComposerForm: React.FC<TrainingRecipeComposerFormProp
                   prev.map((item, i) => (i === idx ? { ...item, originNode: e.target.value } : item)),
                 )
               }
-              placeholder="ansatz.social"
+              placeholder="modelscript.net"
               style={inputStyle}
             />
             <input

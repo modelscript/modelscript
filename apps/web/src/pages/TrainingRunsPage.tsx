@@ -1361,7 +1361,7 @@ export const TrainingRunsPage: React.FC = () => {
               <FieldLabel>
                 Target Model Name
                 <Input
-                  placeholder="e.g. ansatz-modelica-1.5b"
+                  placeholder="e.g. modelscript-modelica-1.5b"
                   value={modelName}
                   onChange={(e) => setModelName(e.target.value)}
                 />

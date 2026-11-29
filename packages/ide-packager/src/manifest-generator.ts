@@ -23,7 +23,7 @@ const BUILTIN_COMMANDS: Record<string, unknown>[] = [
   },
   {
     command: "modelscript.libraryView.addPackage",
-    title: "Add Package from Ansatz...",
+    title: "Add Package from ModelScript...",
     category: "ModelScript",
     icon: "$(add)",
   },
@@ -47,7 +47,7 @@ const BUILTIN_COMMANDS: Record<string, unknown>[] = [
   },
   {
     command: "modelscript.libraryView.openPackageDetails",
-    title: "View Library in Ansatz Registry",
+    title: "View Library in ModelScript Package Registry",
     category: "ModelScript",
     icon: "$(globe)",
   },
@@ -65,7 +65,7 @@ const BUILTIN_COMMANDS: Record<string, unknown>[] = [
   },
   {
     command: "modelscript.registry.search",
-    title: "Search & Install Package from Ansatz...",
+    title: "Search & Install Package from ModelScript...",
     category: "ModelScript",
     icon: "$(package)",
   },
@@ -220,8 +220,8 @@ const BUILTIN_COMMANDS: Record<string, unknown>[] = [
     icon: "$(globe)",
   },
   {
-    command: "modelscript.openAnsatzCopilot",
-    title: "ModelScript: Open Ansatz AI Copilot",
+    command: "modelscript.openAiCopilot",
+    title: "ModelScript: Open ModelScript AI Copilot",
     category: "ModelScript AI",
     icon: "$(sparkle)",
   },
@@ -475,7 +475,7 @@ function buildConfigurationSections(languages: NormalizedLanguage[]): Record<str
           enum: ["stable", "preview", "experimental", "dev"],
           default: "stable",
           enumDescriptions: [
-            "🟢 Stable: Core LSP, 1-click Simulate CodeLens, 2D/3D viewers, Libraries (+ Ansatz search) & Experiments views.",
+            "🟢 Stable: Core LSP, 1-click Simulate CodeLens, 2D/3D viewers, Libraries (+ ModelScript search) & Experiments views.",
             "🟡 Preview: Adds Formal Verification, DAE structural proofs, and CAE mesh/study workbench.",
             "🧪 Experimental: Adds FMI Co-Simulation & MQTT, Cloud HPC, Cross-Domain Digital Thread, Polyglot Projection, Multi-Domain Scaffolding, and AI Copilot.",
             "🔬 Dev / Showcase: Enables all internal vertical demos, Trade Study Tier 1-3 CodeLenses, and medical/VR showcases.",
@@ -859,14 +859,14 @@ function buildConfigurationSections(languages: NormalizedLanguage[]): Record<str
           default: [],
           scope: "machine",
           description:
-            "Explicit list of trusted parent origins allowed to communicate with ModelScript Studio via postMessage (e.g. ['https://ansatz.internal.corp']). In air-gapped environments, only origins in this list and local loopback are accepted.",
+            "Explicit list of trusted parent origins allowed to communicate with ModelScript Studio via postMessage (e.g. ['https://network.internal.corp']). In air-gapped environments, only origins in this list and local loopback are accepted.",
         },
         "modelscript.network.airgapped": {
           type: "boolean",
           default: false,
           scope: "machine",
           description:
-            "Enable strict air-gapped / offline operation. Completely blocks all automatic phone-home network access to public endpoints (ansatz.social, modelscript.org).",
+            "Enable strict air-gapped / offline operation. Completely blocks all automatic phone-home network access to public endpoints (modelscript.net, modelscript.org).",
         },
       },
     },
@@ -1054,7 +1054,7 @@ export function generatePackageJson(
     const panels = lang.options.ui?.panels;
     if (!Array.isArray(panels)) continue;
     for (const panel of panels) {
-      const targets = panel.targets ?? ["vscode", "ansatz", "artifact"];
+      const targets = panel.targets ?? ["vscode", "editor", "artifact"];
       if (!targets.includes("vscode")) continue;
       const viewType = panel.viewType ?? `modelscript.${lang.id}.${panel.id}`;
       const selector = (
@@ -1111,22 +1111,22 @@ export function generatePackageJson(
     {
       command: "modelscript.openDomainInspector",
       when: "modelscript.activeEditorSupported",
-      group: "0_ansatz@1",
+      group: "0_editor@1",
     },
     {
       command: "modelscript.openSpatialDiagram3D",
       when: "modelscript.activeEditorSupported",
-      group: "0_ansatz@2",
+      group: "0_editor@2",
     },
     {
       command: "modelscript.openRtmContracts",
       when: "modelscript.activeEditorSupported",
-      group: "0_ansatz@3",
+      group: "0_editor@3",
     },
     {
-      command: "modelscript.openAnsatzCopilot",
+      command: "modelscript.openAiCopilot",
       when: "modelscript.activeEditorSupported",
-      group: "0_ansatz@4",
+      group: "0_editor@4",
     },
     {
       command: "modelscript.openDroneReachabilityDemo",
@@ -1461,12 +1461,12 @@ export function generatePackageJson(
     let hasPrimaryTitleSlot = Boolean(primaryTitleAction);
 
     for (const btn of declaredToolbarButtons) {
-      const targets = btn.targets && btn.targets.length > 0 ? btn.targets : ["ansatz", "vscode"];
+      const targets = btn.targets && btn.targets.length > 0 ? btn.targets : ["editor", "vscode"];
       if (!targets.includes("vscode")) continue;
 
       const resolvedCommandId = btn.actionId
         ? `modelscript.${lang.id}.${btn.actionId}`
-        : btn.command && !btn.command.startsWith("ansatz:")
+        : btn.command && !btn.command.startsWith("editor:")
           ? btn.command
           : null;
       if (!resolvedCommandId || registeredEditorTitleCmds.has(resolvedCommandId)) continue;
@@ -1782,7 +1782,7 @@ export function generatePackageJson(
     {
       view: "modelscript.libraryTree",
       contents:
-        "No libraries are mounted in this workspace yet.\n[$(add) Add Package from Ansatz](command:modelscript.libraryView.addPackage)\n[$(file-zip) Import Library (.zip)](command:modelscript.libraryView.importZip)\n[$(cloud-download) Import Library from URL](command:modelscript.libraryView.importUrl)",
+        "No libraries are mounted in this workspace yet.\n[$(add) Add Package from ModelScript](command:modelscript.libraryView.addPackage)\n[$(file-zip) Import Library (.zip)](command:modelscript.libraryView.importZip)\n[$(cloud-download) Import Library from URL](command:modelscript.libraryView.importUrl)",
     },
   ];
 

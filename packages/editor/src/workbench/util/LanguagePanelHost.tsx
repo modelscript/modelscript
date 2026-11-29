@@ -10,7 +10,7 @@ import React, { Suspense, useEffect, useMemo, useState } from "react";
 import { getEditorLanguageUi, useEditorHost } from "../../host";
 import { normalizeInspectorDialect } from "../panels/inspector-capabilities";
 import { InspectorErrorBoundary, InspectorLoadingSkeleton } from "../panels/InspectorErrorBoundary";
-import { compressAnsatzPayload } from "./permalink";
+import { compressEditorPayload } from "./permalink";
 
 export type LanguagePanelLoader = () => Promise<{ default: React.ComponentType<LanguagePanelProps> }>;
 export interface LanguageSimulationCardEntry {
@@ -40,8 +40,8 @@ function getOrCreateLazyPanel(
   return cached;
 }
 
-export function hasAnsatzLanguagePanel(dialect: string): boolean {
-  const panels = getEditorLanguageUi().ansatzPanels;
+export function hasEditorLanguagePanel(dialect: string): boolean {
+  const panels = getEditorLanguageUi().editorPanels;
   return Boolean(panels[dialect] ?? panels[normalizeInspectorDialect(dialect)]);
 }
 
@@ -69,7 +69,7 @@ export function triggerBrowserFileDownload(filename: string, content: string | U
 }
 
 export interface DslLanguagePanelMountProps {
-  registry: "ansatz" | "artifact";
+  registry: "editor" | "artifact";
   lookupKey: string;
   code: string;
   dialect: string;
@@ -99,7 +99,7 @@ export const DslLanguagePanelMount: React.FC<DslLanguagePanelMountProps> = ({
 }) => {
   const resolvedKey = useMemo(() => {
     const ui = getEditorLanguageUi();
-    const map = registry === "ansatz" ? ui.ansatzPanels : ui.artifactPanels;
+    const map = registry === "editor" ? ui.editorPanels : ui.artifactPanels;
     if (map[lookupKey]) return lookupKey;
     const canonical = normalizeInspectorDialect(lookupKey);
     return map[canonical] ? canonical : lookupKey;
@@ -107,7 +107,7 @@ export const DslLanguagePanelMount: React.FC<DslLanguagePanelMountProps> = ({
 
   const LazyPanel = useMemo(() => {
     const ui = getEditorLanguageUi();
-    const map = registry === "ansatz" ? ui.ansatzPanels : ui.artifactPanels;
+    const map = registry === "editor" ? ui.editorPanels : ui.artifactPanels;
     const loader = map[resolvedKey];
     if (!loader) return null;
     return getOrCreateLazyPanel(`${registry}:${resolvedKey}`, loader as unknown as LanguagePanelLoader);
@@ -157,8 +157,8 @@ export interface DslArtifactPanelWrapperProps {
 }
 
 /**
- * Ansatz Artifact Card adapter for any DSL-declared language panel.
- * Handles remote artifact text fetching, theme detection, and Open-in-Ansatz navigation.
+ * Editor Artifact Card adapter for any DSL-declared language panel.
+ * Handles remote artifact text fetching, theme detection, and Open-in-Editor navigation.
  */
 export const DslArtifactPanelWrapper: React.FC<DslArtifactPanelWrapperProps> = ({
   viewType,
@@ -191,11 +191,11 @@ export const DslArtifactPanelWrapper: React.FC<DslArtifactPanelWrapperProps> = (
     () => ({
       exportFile: triggerBrowserFileDownload,
       openInModelScriptEditor: (codeToOpen: string, dialect: string, title?: string) => {
-        const compressed = compressAnsatzPayload({ code: codeToOpen, dialect, title });
+        const compressed = compressEditorPayload({ code: codeToOpen, dialect, title });
         if (editorHost.navigate) {
-          editorHost.navigate(`/editor#ansatz=${compressed}`);
+          editorHost.navigate(`/editor#editor=${compressed}`);
         } else if (typeof window !== "undefined") {
-          window.location.href = `/editor#ansatz=${compressed}`;
+          window.location.href = `/editor#editor=${compressed}`;
         }
       },
       openExternal: (url: string) => {

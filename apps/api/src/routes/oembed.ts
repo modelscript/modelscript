@@ -53,7 +53,7 @@ export function formatTrainingRecipeOembedMetadata(
     defaultTitle?: string | undefined;
   },
 ): TrainingRecipeOembedMetadata {
-  const parsed = parseTrainingRecipePreview(input, options?.defaultTitle || "Ansatz ML Artifact");
+  const parsed = parseTrainingRecipePreview(input, options?.defaultTitle || "ModelScript ML Artifact");
   const kindLabel = OEMBED_KIND_LABELS[parsed.kind];
 
   const scaleMode = [parsed.parameterScale, parsed.mode].filter(Boolean).join(" · ");
@@ -195,7 +195,7 @@ export function renderStandaloneEmbedBundle(defaultHost: string = ""): string {
 
   class ModelScriptViewerElement extends HTMLElement {
     static get observedAttributes() {
-      return ["src", "ansatz", "artifact-id", "embed-token", "code", "dialect", "view", "theme", "height", "host"];
+      return ["src", "modelscript", "artifact-id", "embed-token", "code", "dialect", "view", "theme", "height", "host"];
     }
     constructor() {
       super();
@@ -231,20 +231,20 @@ export function renderStandaloneEmbedBundle(defaultHost: string = ""): string {
       }
       var host = (this.getAttribute("host") || SCRIPT_ORIGIN).replace(/\\/$/, "");
       var params = new URLSearchParams();
-      var ansatz = this.getAttribute("ansatz");
+      var modelscript = this.getAttribute("modelscript");
       var artifactId = this.getAttribute("artifact-id");
       var embedToken = this.getAttribute("embed-token");
       var view = this.getAttribute("view");
       var theme = this.getAttribute("theme");
       var dialect = this.getAttribute("dialect");
       var code = this.getAttribute("code") || (this.textContent ? this.textContent.trim() : "");
-      if (ansatz) params.set("ansatz", ansatz);
+      if (modelscript) params.set("modelscript", modelscript);
       if (artifactId) params.set("fromArtifact", artifactId);
       if (embedToken) params.set("embed_token", embedToken);
       if (view) params.set("view", view);
       if (theme) params.set("theme", theme);
       if (dialect) params.set("dialect", dialect);
-      if (code && !ansatz && !artifactId) params.set("code", code);
+      if (code && !modelscript && !artifactId) params.set("code", code);
       var qs = params.toString();
       return host + "/embed/editor" + (qs ? "?" + qs : "");
     }
@@ -303,9 +303,6 @@ export function renderStandaloneEmbedBundle(defaultHost: string = ""): string {
       if (!customElements.get("modelscript-viewer")) {
         customElements.define("modelscript-viewer", ModelScriptViewerElement);
       }
-      if (!customElements.get("ansatz-editor")) {
-        customElements.define("ansatz-editor", class AnsatzEditorElement extends ModelScriptViewerElement {});
-      }
     }
   }
 
@@ -318,12 +315,12 @@ export function renderStandaloneEmbedBundle(defaultHost: string = ""): string {
       if (node.getAttribute("data-ms-hydrated") === "true") return;
       node.setAttribute("data-ms-hydrated", "true");
       var el = document.createElement("modelscript-editor");
-      ["ansatz", "artifact-id", "embed-token", "view", "theme", "height", "dialect", "src", "host"].forEach(function(attr) {
+      ["modelscript", "artifact-id", "embed-token", "view", "theme", "height", "dialect", "src", "host"].forEach(function(attr) {
         var val = node.getAttribute("data-" + attr) || node.getAttribute(attr);
         if (val) el.setAttribute(attr, val);
       });
       var link = node.querySelector("a[href]");
-      if (link && !el.getAttribute("src") && !el.getAttribute("ansatz")) {
+      if (link && !el.getAttribute("src") && !el.getAttribute("modelscript")) {
         el.setAttribute("src", link.getAttribute("href"));
       }
       node.replaceWith(el);
@@ -354,7 +351,7 @@ export function renderStandaloneEmbedBundle(defaultHost: string = ""): string {
 export function oembedRouter(database: LibraryDatabase): Router {
   const router = createRouter();
 
-  // ── Standalone Browser Bundle for <ansatz-editor> / <modelscript-viewer> ──
+  // ── Standalone Browser Bundle for <modelscript-editor> / <modelscript-viewer> ──
   router.get("/embed.js", (req: Request, res: Response): void => {
     const origin = resolveRequestHost(req, "http://localhost:3000");
     res.setHeader("Content-Type", "application/javascript; charset=utf-8");
@@ -363,10 +360,12 @@ export function oembedRouter(database: LibraryDatabase): Router {
     res.send(renderStandaloneEmbedBundle(origin));
   });
 
-  // ── Short-Link Ansatz Snippet Storage (Solves URL length limits for large models) ──
-  router.post("/ansatz-snippets", optionalAuth, (req: Request, res: Response): void => {
+  // ── Short-Link ModelScript Snippet Storage (Solves URL length limits for large models) ──
+  router.post("/editor-snippets", optionalAuth, (req: Request, res: Response): void => {
     if (requiresCorporateEmbedAuth(database) && !req.user) {
-      res.status(401).json({ error: "Authentication required to create ansatzs on corporate air-gapped instances." });
+      res
+        .status(401)
+        .json({ error: "Authentication required to create modelscripts on corporate air-gapped instances." });
       return;
     }
 
@@ -376,7 +375,7 @@ export function oembedRouter(database: LibraryDatabase): Router {
       return;
     }
     if (code.length > 2 * 1024 * 1024) {
-      res.status(413).json({ error: "Ansatz snippet exceeds maximum size of 2 MB." });
+      res.status(413).json({ error: "ModelScript snippet exceeds maximum size of 2 MB." });
       return;
     }
 
@@ -392,31 +391,31 @@ export function oembedRouter(database: LibraryDatabase): Router {
       view: effectiveView,
     });
     if (serializedPayload.length > 2.5 * 1024 * 1024) {
-      res.status(413).json({ error: "Ansatz payload exceeds maximum size of 2.5 MB." });
+      res.status(413).json({ error: "ModelScript payload exceeds maximum size of 2.5 MB." });
       return;
     }
 
-    const id = database.saveAnsatzSnippet(serializedPayload, effectiveDialect, effectiveTitle, req.user?.id ?? null);
+    const id = database.saveEditorSnippet(serializedPayload, effectiveDialect, effectiveTitle, req.user?.id ?? null);
 
     res.status(201).json({
       id,
       dialect: effectiveDialect,
       title: effectiveTitle,
       view: effectiveView,
-      embedUrl: `/embed/editor?ansatz=${id}`,
+      embedUrl: `/embed/editor?modelscript=${id}`,
     });
   });
 
-  router.get("/ansatz-snippets/:id", optionalAuth, (req: Request, res: Response): void => {
+  router.get("/editor-snippets/:id", optionalAuth, (req: Request, res: Response): void => {
     const rawId = req.params["id"];
     const id = Array.isArray(rawId) ? rawId[0] : rawId;
     if (!id) {
-      res.status(400).json({ error: "Missing ansatz ID" });
+      res.status(400).json({ error: "Missing modelscript ID" });
       return;
     }
-    const snippet = database.getAnsatzSnippet(id);
+    const snippet = database.getEditorSnippet(id);
     if (!snippet) {
-      res.status(404).json({ error: "Ansatz snippet not found" });
+      res.status(404).json({ error: "ModelScript snippet not found" });
       return;
     }
     let parsedPayload: Record<string, unknown> = {};
@@ -535,7 +534,7 @@ export function oembedRouter(database: LibraryDatabase): Router {
 
     const settings = database.getInstanceSettings();
     const isCorporate = isCorporateOrAirgapTier(settings);
-    const brandName = settings.instanceName || "Ansatz";
+    const brandName = settings.instanceName || "ModelScript Network";
     const host = process.env["NODE_ENV"] === "production" ? canonicalHost : parsedUrl.origin;
     let title = `${brandName} Interactive Engineering Model`;
     let description: string | undefined;
@@ -544,17 +543,17 @@ export function oembedRouter(database: LibraryDatabase): Router {
     let thumbnailUrl = `${host}/api/v1/artifacts/default-thumb.webp`;
     let embedSrc = "";
 
-    // 1. Check if URL references a stored ansatz snippet (?ansatz=<id>)
-    const ansatzId = parsedUrl.searchParams.get("ansatz");
-    if (ansatzId) {
-      const snippet = database.getAnsatzSnippet(ansatzId);
+    // 1. Check if URL references a stored modelscript snippet (?modelscript=<id>)
+    const snippetId = parsedUrl.searchParams.get("modelscript");
+    if (snippetId) {
+      const snippet = database.getEditorSnippet(snippetId);
       if (snippet) {
         title = snippet.title || `${snippet.dialect.toUpperCase()} Engineering Simulation`;
       }
-      embedSrc = `${host}/embed/editor?ansatz=${encodeURIComponent(ansatzId)}`;
+      embedSrc = `${host}/embed/editor?modelscript=${encodeURIComponent(snippetId)}`;
     }
 
-    // 2. Check if URL contains compressed Ansatz/Embed permalink hash (#m=...)
+    // 2. Check if URL contains compressed ModelScript/Embed permalink hash (#m=...)
     if (!embedSrc && parsedUrl.hash && parsedUrl.hash.includes("m=")) {
       const hashPart = parsedUrl.hash.startsWith("#") ? parsedUrl.hash.slice(1) : parsedUrl.hash;
       const mIdx = hashPart.indexOf("m=");

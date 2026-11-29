@@ -6,7 +6,7 @@
  * Inspects local machine environment, required toolchains, memory headroom,
  * and data directories for all three development tracks:
  *   - Track A: Compiler, WASM GLR parsers, and Modelica solvers
- *   - Track B: Ansatz Web Platform, API server, and ActivityPub federation
+ *   - Track B: Editor Web Platform, API server, and ActivityPub federation
  *   - Track C: Documentation portal & reference manual
  */
 
@@ -32,7 +32,7 @@ function checkCommand(cmd: string, args = "--version"): { available: boolean; ve
 
 export function runDevDoctor(): boolean {
   console.log("\n========================================================");
-  console.log("   ModelScript & Ansatz Developer Preflight Doctor");
+  console.log("   ModelScript & Editor Developer Preflight Doctor");
   console.log("========================================================\n");
 
   let allRequiredPassed = true;
@@ -85,8 +85,8 @@ export function runDevDoctor(): boolean {
     );
   }
 
-  // 4. Track B: Ansatz Network & Cloud
-  console.log("\n--- Track B: Ansatz Network (Web, API & Federation) ---");
+  // 4. Track B: ModelScript Network & Cloud
+  console.log("\n--- Track B: ModelScript Network (Web, API & Federation) ---");
   const dataDir = path.join(REPO_ROOT, "data");
   if (!fs.existsSync(dataDir)) {
     fs.mkdirSync(dataDir, { recursive: true });
@@ -113,7 +113,7 @@ export function runDevDoctor(): boolean {
   if (allRequiredPassed) {
     console.log("✓ Environment is healthy and ready for development!\n");
     console.log("Suggested quick starts:");
-    console.log("  • Ansatz Web Platform:  npm run dev:ansatz");
+    console.log("  • Editor Web Platform:  npm run dev:editor");
     console.log("  • Compiler & WASM:      npm run dev:compiler");
     console.log("  • Documentation site:   npm run dev:docs");
     console.log("  • CLI interactive:      npm run dev:cli");

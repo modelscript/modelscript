@@ -91,7 +91,7 @@ const DOMAIN_MAP: Record<string, DomainClassification> = {
     domain: "Modelica & Physical Modeling",
     hashtags: ["#Modelica", "#DAE", "#PhysicalModeling"],
   },
-  ansatz: {
+  msnet: {
     domain: "Multi-Domain Simulation",
     hashtags: ["#ModelScript", "#Simulation", "#DAE"],
   },
@@ -476,7 +476,7 @@ export function buildDeterministicArtifactDraft(
     const expanded = [
       `Sharing **${ctx.title}** for ${ctx.domain.toLowerCase()} verification and collaborative analysis.`,
       `### Key Engineering Highlights\n${bulletLines}`,
-      `Open the attached artifact in the ansatz or workbench to inspect parameters, boundary conditions, and trajectories.\n\n${tags}`,
+      `Open the attached artifact in the modelscript or workbench to inspect parameters, boundary conditions, and trajectories.\n\n${tags}`,
     ].join("\n\n");
     return {
       draft: expanded.trim(),
@@ -491,7 +491,7 @@ export function buildDeterministicArtifactDraft(
     return { draft: draft.trim(), notebookTitle, notebookSummary };
   }
   if (ctx.viewType === "repository") {
-    const draft = `Sharing engineering repository **${ctx.title}** (${highlightText}). Clone or open directly in the Ansatz Web IDE (powered by ModelScript) to run simulations.\n\n${tags}`;
+    const draft = `Sharing engineering repository **${ctx.title}** (${highlightText}). Clone or open directly in the ModelScript Web IDE (powered by ModelScript) to run simulations.\n\n${tags}`;
     return { draft: draft.trim(), notebookTitle, notebookSummary };
   }
 
@@ -840,7 +840,7 @@ Rules:
     };
 
     const systemPrompt = [
-      "You are an AI writing assistant integrated into the Ansatz social composer (powered by ModelScript).",
+      "You are an AI writing assistant integrated into the ModelScript social composer (powered by ModelScript).",
       `Task: ${modeInstructions[mode]}`,
       "Rules:",
       "- Preserve all @mentions (e.g. @alice, @user@domain), existing #hashtags, LaTeX math ($...$, $$...$$), code blocks (```...```), and ::artifact[...]{...} directives verbatim.",

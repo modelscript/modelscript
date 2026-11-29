@@ -23,7 +23,7 @@ declare const __FEATURE_FLAG_BENCHMARKS__: boolean;
 
 declare module "virtual:modelscript-language-ui" {
   import type { EditorLanguageUiRegistry } from "@modelscript/editor";
-  export const ANSATZ_PANEL_LOADERS: EditorLanguageUiRegistry["ansatzPanels"];
+  export const EDITOR_PANEL_LOADERS: EditorLanguageUiRegistry["editorPanels"];
   export const ARTIFACT_PANEL_LOADERS: EditorLanguageUiRegistry["artifactPanels"];
   export const LANGUAGE_STENCILS: EditorLanguageUiRegistry["stencils"];
   export const LANGUAGE_SIMULATION_CARDS: EditorLanguageUiRegistry["simulationCards"];

@@ -3,7 +3,7 @@
 import { useData } from "vitepress";
 import { computed } from "vue";
 import LANG_DATA from "../data/languages.generated.json";
-import { buildEditorHref, useWorkbenchUrls } from "../util/ansatz";
+import { buildEditorHref, useWorkbenchUrls } from "../util/network";
 import MsIcon from "./MsIcon.vue";
 
 const props = defineProps<{

@@ -357,14 +357,14 @@ ModelScript is managed with **Nx** and **pnpm workspaces**:
 
 ### Applications (`apps/`)
 
-| Package                             | Responsibility                                                                                                                                    |
-| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [`@modelscript/cli`](./apps/cli/)   | `modelscript` (`msx`) unified command-line toolchain — 146 commands across compilation, simulation, verification, grid/water/telecom, and domains |
-| [`@modelscript/api`](./apps/api/)   | Ansatz & ModelScript backend — REST, GraphQL, SPARQL, Git Smart HTTP, ActivityPub, SysML v2 REST, Slurm HPC, and MCP SSE                          |
-| [`@modelscript/ide`](./apps/ide/)   | Browser-based VS Code Web engineering workbench with GitHub virtual filesystem (`github://`) and static CDN bundling                              |
-| [`@modelscript/web`](./apps/web/)   | Ansatz (`ansatz.social`) web platform — package registry, federated engineering network, scholarly citations, Git vault, Cloud HPC, & `/editor`   |
-| [`@modelscript/docs`](./apps/docs/) | Unified `modelscript.org` documentation portal (VitePress) and automated PDF Reference Manual generator                                           |
-| [`@modelscript/blog`](./apps/blog/) | Statically generated `blog.modelscript.org` engineering blog (VitePress) with interactive Ansatz artifacts and Twitter/LinkedIn social packs      |
+| Package                             | Responsibility                                                                                                                                                 |
+| ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [`@modelscript/cli`](./apps/cli/)   | `modelscript` (`msx`) unified command-line toolchain — 146 commands across compilation, simulation, verification, grid/water/telecom, and domains              |
+| [`@modelscript/api`](./apps/api/)   | ModelScript & ModelScript Network backend — REST, GraphQL, SPARQL, Git Smart HTTP, ActivityPub, SysML v2 REST, Slurm HPC, and MCP SSE                          |
+| [`@modelscript/ide`](./apps/ide/)   | Browser-based VS Code Web engineering workbench with GitHub virtual filesystem (`github://`) and static CDN bundling                                           |
+| [`@modelscript/web`](./apps/web/)   | ModelScript Network (`modelscript.net`) web platform — package registry, federated engineering network, scholarly citations, Git vault, Cloud HPC, & `/editor` |
+| [`@modelscript/docs`](./apps/docs/) | Unified `modelscript.org` documentation portal (VitePress) and automated PDF Reference Manual generator                                                        |
+| [`@modelscript/blog`](./apps/blog/) | Statically generated `blog.modelscript.org` engineering blog (VitePress) with interactive ModelScript artifacts and Twitter/LinkedIn social packs              |
 
 ### Enterprise Edition (`ee/`)
 

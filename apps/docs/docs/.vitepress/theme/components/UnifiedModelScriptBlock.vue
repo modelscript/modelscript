@@ -1,8 +1,8 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script setup lang="ts">
-import { inBrowser, useData } from "vitepress";
+import { inBrowser, useData, withBase } from "vitepress";
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
-import { buildEditorHref, useWorkbenchUrls } from "../util/ansatz.js";
+import { buildEditorHref, useWorkbenchUrls } from "../util/network.js";
 import type { DocsEditorMountHandle, DocsEditorMountProps } from "../util/docs-editor-mount.js";
 import { loadDocsEditorModule } from "../util/load-docs-editor.js";
 import { buildEditorHandoffUrl } from "../util/polyglot-paste-detector.js";
@@ -398,6 +398,10 @@ defineExpose({
     <header v-if="showHeader" class="ms-unified-header">
       <div class="ms-unified-meta">
         <div class="ms-unified-title-row">
+          <span class="ms-unified-brand-icon" aria-hidden="true" title="ModelScript">
+            <img :src="withBase('/ms-logo.png')" alt="" class="ms-brand-logo-light" width="16" height="16" />
+            <img :src="withBase('/ms-logo-light.png')" alt="" class="ms-brand-logo-dark" width="16" height="16" />
+          </span>
           <span v-if="badge" class="ms-unified-pill">{{ badge }}</span>
           <code class="ms-unified-filename">{{ displayFilename }}</code>
           <h3 v-if="title" class="ms-unified-title">{{ title }}</h3>
@@ -767,7 +771,37 @@ defineExpose({
   color: var(--shiki-light, inherit);
 }
 
-:global(.dark) .ms-unified-code-pre.shiki :deep(span[style*="--shiki-dark"]) {
+.ms-unified-brand-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
+}
+
+.ms-unified-brand-icon img {
+  width: 16px;
+  height: 16px;
+  object-fit: contain;
+  display: block;
+}
+
+.ms-unified-brand-icon .ms-brand-logo-dark {
+  display: none;
+}
+</style>
+
+<style>
+html.dark .ms-unified-code-pre.shiki span[style*="--shiki-dark"] {
   color: var(--shiki-dark, inherit);
+}
+
+html.dark .ms-unified-brand-icon .ms-brand-logo-light {
+  display: none;
+}
+
+html.dark .ms-unified-brand-icon .ms-brand-logo-dark {
+  display: block;
 }
 </style>

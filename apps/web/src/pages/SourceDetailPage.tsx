@@ -139,8 +139,8 @@ export const SourceDetailPage: React.FC = () => {
   usePageTitle(resolved?.work?.title ? `${resolved.work.title} — Source Catalog` : `Source ${normalizedUrn}`);
 
   useEffect(() => {
-    if (normalizedUrn.startsWith("urn:ansatz:post:")) {
-      const postId = normalizedUrn.slice("urn:ansatz:post:".length).trim();
+    if (normalizedUrn.startsWith("urn:modelscript:post:")) {
+      const postId = normalizedUrn.slice("urn:modelscript:post:".length).trim();
       if (postId) {
         navigate(`/posts/${encodeURIComponent(postId)}`, { replace: true });
         return;
@@ -273,12 +273,12 @@ export const SourceDetailPage: React.FC = () => {
           </H2>
           <Text $muted>{error || `Unable to resolve scholarly source for identifier '${rawIdentifier}'.`}</Text>
           <Row>
-            {normalizedUrn.startsWith("urn:ansatz:post:") ? (
+            {normalizedUrn.startsWith("urn:modelscript:post:") ? (
               <RLink
-                to={`/posts/${encodeURIComponent(normalizedUrn.slice("urn:ansatz:post:".length))}`}
+                to={`/posts/${encodeURIComponent(normalizedUrn.slice("urn:modelscript:post:".length))}`}
                 $variant="primary"
               >
-                <span>View Post #{normalizedUrn.slice("urn:ansatz:post:".length)}</span>
+                <span>View Post #{normalizedUrn.slice("urn:modelscript:post:".length)}</span>
               </RLink>
             ) : (
               <RLink to="/references" $variant="primary">
@@ -483,7 +483,7 @@ export const SourceDetailPage: React.FC = () => {
             <Row $between $wrap={false}>
               <H2>
                 <HardDriveDownload size={18} style={work.localPdfUrl ? { color: "var(--ms-success)" } : undefined} />
-                Ansatz Instance Full-Text Storage
+                ModelScript Instance Full-Text Storage
               </H2>
               {token && (
                 <TextButton
@@ -499,7 +499,7 @@ export const SourceDetailPage: React.FC = () => {
 
             {work.localPdfUrl ? (
               <Text $size={12.5} $muted>
-                A verified full-text PDF copy of this source is stored locally on this Ansatz instance (
+                A verified full-text PDF copy of this source is stored locally on this ModelScript instance (
                 <Code style={{ color: "var(--ms-success)" }}>{work.localPdfUrl}</Code>) for air-gapped and zero-latency
                 access.
               </Text>
@@ -566,11 +566,11 @@ export const SourceDetailPage: React.FC = () => {
                 </ALink>
               </>
             ) : (
-              work.ansatzEntityType &&
-              work.ansatzEntityType !== "work" &&
+              work.modelscriptEntityType &&
+              work.modelscriptEntityType !== "work" &&
               work.canonicalUrl && (
                 <RLink to={work.canonicalUrl} $variant="primary" data-testid="source-open-native-entity-link">
-                  <span>Open Native {work.ansatzEntityType} on Ansatz</span>
+                  <span>Open Native {work.modelscriptEntityType} on ModelScript</span>
                   <ExternalLink size={13} />
                 </RLink>
               )
@@ -798,7 +798,7 @@ export const SourceDetailPage: React.FC = () => {
             Cite This Source
           </H2>
           <ChipRow>
-            {(["apa", "ieee", "mla", "chicago", "ansatz-urn"] as CitationStyleId[]).map((st) => (
+            {(["apa", "ieee", "mla", "chicago", "modelscript-urn"] as CitationStyleId[]).map((st) => (
               <Chip key={st} type="button" $active={activeInlineStyle === st} onClick={() => setActiveInlineStyle(st)}>
                 {st.toUpperCase()}
               </Chip>
@@ -849,12 +849,12 @@ export const SourceDetailPage: React.FC = () => {
         </Row>
       </Card>
 
-      {/* Backlinks: Ansatz Posts Citing This Source */}
+      {/* Backlinks: ModelScript Posts Citing This Source */}
       <Card data-testid="source-cited-by-posts">
         <Row $between>
           <H2>
             <MessageSquareQuote size={16} />
-            <span>Cited in Ansatz Posts ({resolved?.citedByPosts?.length || 0})</span>
+            <span>Cited in ModelScript Posts ({resolved?.citedByPosts?.length || 0})</span>
           </H2>
           <TextButton type="button" onClick={handleCiteInNewPost}>
             <PlusCircle size={13} />
@@ -864,7 +864,7 @@ export const SourceDetailPage: React.FC = () => {
 
         {!resolved?.citedByPosts || resolved.citedByPosts.length === 0 ? (
           <Tile style={{ padding: 16, color: "var(--ms-text-2)", lineHeight: 1.6 }}>
-            No public posts on this Ansatz instance have cited <Code>[@{work.urn}]</Code> yet. Include{" "}
+            No public posts on this ModelScript instance have cited <Code>[@{work.urn}]</Code> yet. Include{" "}
             <Code>[@{work.urn}]</Code> in any post to automatically link back to this source page!
           </Tile>
         ) : (

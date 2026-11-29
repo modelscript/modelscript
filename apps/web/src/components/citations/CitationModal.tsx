@@ -63,7 +63,7 @@ const SourceLink = styled(Link)`
   ${buttonStyles("ghost")}
 `;
 
-const STYLE_STORAGE_KEY = "ansatz_citation_style";
+const STYLE_STORAGE_KEY = "modelscript_citation_style";
 
 const ENTITY_LABELS: Record<string, string> = {
   package: "Software Package",
@@ -193,7 +193,7 @@ export const CitationModal: React.FC<CitationModalProps> = ({ isOpen, onClose, t
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `${target.citationKey || "ansatz-citation"}.${fmtMeta.ext}`;
+    a.download = `${target.citationKey || "modelscript-citation"}.${fmtMeta.ext}`;
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
@@ -210,7 +210,7 @@ export const CitationModal: React.FC<CitationModalProps> = ({ isOpen, onClose, t
     try {
       await saveToReferenceLibrary({ urn: target.urn });
       setSavedToLibrary(true);
-      addToast("Saved to your Ansatz Reference Library", "success");
+      addToast("Saved to your ModelScript Reference Library", "success");
     } catch {
       addToast("Failed to save to Reference Library", "error");
     } finally {

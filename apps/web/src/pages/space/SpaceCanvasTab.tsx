@@ -72,7 +72,7 @@ function isEditableKeyboardTarget(target: EventTarget | null): boolean {
 }
 
 /**
- * Embedded Polyglot Infinite Spatial Canvas tab for Ansatz Spaces (`SpacePage`).
+ * Embedded Polyglot Infinite Spatial Canvas tab for ModelScript Spaces (`SpacePage`).
  * Scopes the multiplayer CRDT room to `space_${spaceSlug}` with live WebSocket sync,
  * offline IndexedDB caching, single-context scissor 3D viewports, 3D/VR Spatial Surface
  * toggling with full write-back editing, and a one-click fullscreen link to `/canvas/:boardId`.

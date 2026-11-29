@@ -993,7 +993,9 @@ export class DiagramService {
               }
 
               if (layout.elements && data.nodes) {
+                const nodeById = new Map<string, (typeof data.nodes)[number]>();
                 for (const node of data.nodes) {
+                  nodeById.set(node.id, node);
                   const sym = [...unified.symbols.values()].find(
                     (s) => `n_${s.id}` === node.id && s.resourceId === params.uri,
                   );
@@ -1007,9 +1009,42 @@ export class DiagramService {
                   if (el) {
                     if (el.x !== undefined) node.x = el.x;
                     if (el.y !== undefined) node.y = el.y;
-                    if (el.width) node.width = el.width;
-                    if (el.height) node.height = el.height;
+                    // Never shrink a node below its computed text/compartment minimum dimensions
+                    if (el.width && el.width > (node.width ?? 0)) node.width = el.width;
+                    if (el.height && el.height > (node.height ?? 0)) node.height = el.height;
                     node.autoLayout = false;
+                    const existingData = ((node as { data?: Record<string, unknown> }).data ?? {}) as Record<
+                      string,
+                      unknown
+                    >;
+                    (node as { data?: Record<string, unknown> }).data = {
+                      ...existingData,
+                      hasExplicitPosition: true,
+                    };
+                  }
+                }
+
+                // If a node has an explicit saved position outside its parent package bounds (or the parent
+                // itself is auto-laid out), detach its visual parent so it stays at its exact drop location.
+                for (const node of data.nodes) {
+                  const nodeParent = (node as { parent?: string }).parent;
+                  const nodeData = (node as { data?: Record<string, unknown> }).data;
+                  if (!nodeParent || nodeData?.["hasExplicitPosition"] !== true) continue;
+                  const parentNode = nodeById.get(nodeParent);
+                  if (!parentNode) continue;
+                  const parentData = (parentNode as { data?: Record<string, unknown> }).data;
+                  if (parentData?.["hasExplicitPosition"] !== true) {
+                    delete (node as { parent?: string }).parent;
+                    continue;
+                  }
+                  const px = parentNode.x ?? 0;
+                  const py = parentNode.y ?? 0;
+                  const pw = parentNode.width ?? 0;
+                  const ph = parentNode.height ?? 0;
+                  const nx = node.x ?? 0;
+                  const ny = node.y ?? 0;
+                  if (pw > 0 && ph > 0 && (nx < px || ny < py || nx > px + pw || ny > py + ph)) {
+                    delete (node as { parent?: string }).parent;
                   }
                 }
               }

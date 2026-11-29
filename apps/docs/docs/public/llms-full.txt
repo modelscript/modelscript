@@ -46,14 +46,14 @@ flowchart LR
 
 ### Traditional Passive PLM vs. Computable Digital Thread
 
-| Dimension                    | Traditional Passive PLM / MBSE                              | ModelScript Computable Digital Thread                                                          |
-| :--------------------------- | :---------------------------------------------------------- | :--------------------------------------------------------------------------------------------- |
-| **Artifact Storage**         | Proprietary binary blobs in centralized SQL/PLM vaults      | Plain-text, human-readable source files versioned in Git                                       |
-| **Cross-Domain Links**       | Manual, untyped hyperlinks that silently go stale           | Typed `@satisfies` / `@verifies` bindings & bidirectional Triple Graph Grammars (TGG)          |
-| **Static Analysis**          | Checked manually during design reviews                      | **2,381 static lint rules** across **148 formats** evaluated on every keystroke and CI push    |
-| **Requirement Verification** | Post-hoc spreadsheet sign-offs                              | Automated $\text{CDCL}(\mathcal{T})$ SMT, IC3/PDR, and Taylor-model reachability proofs        |
-| **Code Review & Diffs**      | Opaque binary attachments or screenshot exports             | Structural AST/DAE diffs and visual schematic PR diffs (`msx pr-diff`)                         |
-| **AI Copilot Integration**   | Unverified text generation prone to physical hallucinations | Closed-loop MCP server (`@modelscript/mcp`) grounded in DAE solvers and formal counterexamples |
+| Dimension                    | Traditional Passive PLM / MBSE                              | ModelScript Computable Digital Thread                                                                                               |
+| :--------------------------- | :---------------------------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------- |
+| **Artifact Storage**         | Proprietary binary blobs in centralized SQL/PLM vaults      | Plain-text, human-readable source files versioned in Git                                                                            |
+| **Cross-Domain Links**       | Manual, untyped hyperlinks that silently go stale           | Typed `@satisfies` / `@verifies` bindings & bidirectional Triple Graph Grammars (TGG)                                               |
+| **Static Analysis**          | Checked manually during design reviews                      | **2,381 static lint rules** across **148 formats** evaluated on every keystroke and CI push |
+| **Requirement Verification** | Post-hoc spreadsheet sign-offs                              | Automated $\text{CDCL}(\mathcal{T})$ SMT, IC3/PDR, and Taylor-model reachability proofs                                             |
+| **Code Review & Diffs**      | Opaque binary attachments or screenshot exports             | Structural AST/DAE diffs and visual schematic PR diffs (`msx pr-diff`)                                                              |
+| **AI Copilot Integration**   | Unverified text generation prone to physical hallucinations | Closed-loop MCP server (`@modelscript/mcp`) grounded in DAE solvers and formal counterexamples                                      |
 
 ---
 
@@ -123,8 +123,8 @@ ModelScript runs from the same WebAssembly compiler core across browsers, deskto
 
 To explore ModelScript without installing anything locally:
 
-- **[Ansatz (`/editor`)](https://ansatz.social/editor)**: Try curated multi-domain examples, inspect live GLR syntax trees, run stiff DAE simulations, and view rendered schematics directly in your browser tab.
-- **[Studio (`/studio`)](https://ansatz.social/studio)**: Multi-file workspace explorer, dockable 2D schematic and 3D OpenCASCADE CAD viewports, requirements traceability matrix, and in-browser WebWorker compilation.
+- **[ModelScript (`/editor`)](https://modelscript.net/editor)**: Try curated multi-domain examples, inspect live GLR syntax trees, run stiff DAE simulations, and view rendered schematics directly in your browser tab.
+- **[Studio (`/studio`)](https://modelscript.net/studio)**: Multi-file workspace explorer, dockable 2D schematic and 3D OpenCASCADE CAD viewports, requirements traceability matrix, and in-browser WebWorker compilation.
 
 ### 2. Command-Line Interface (`msx`)
 
@@ -189,9 +189,9 @@ See the [AI Agents & MCP Workflows Guide](./ai-agents.md) for closed-loop synthe
 
 For air-gapped networks, classified labs, or hardware-in-the-loop (HIL) benches, use the **VS Code Extension** (`.vsix` offline bundle), the **ModelScript Editor PWA** (installable from Chromium/Edge with offline WASM caching), or the **Air-Gapped Intranet Appliance** container below. Standalone native desktop installers (`.AppImage`, `.dmg`, `.msi`) are planned for a future release.
 
-### 6. Containerized Ansatz Network & Simulation Server (Community & Enterprise Editions)
+### 6. Containerized ModelScript Network & Simulation Server (Community & Enterprise Editions)
 
-Deploy a self-hosted federated Ansatz node or an air-gapped Enterprise Appliance via Docker in either **Community Edition** (`api-ce`, pure `AGPL-3.0-or-later` open-core) or **Enterprise Edition** (`api-ee` / `appliance`, with SSO/SAML, RBAC, Slurm HPC, and NERC CIP / FERC CEII compliance):
+Deploy a self-hosted federated ModelScript node or an air-gapped Enterprise Appliance via Docker in either **Community Edition** (`api-ce`, pure `AGPL-3.0-or-later` open-core) or **Enterprise Edition** (`api-ee` / `appliance`, with SSO/SAML, RBAC, Slurm HPC, and NERC CIP / FERC CEII compliance):
 
 ```bash
 # Option A: Self-Hosted Federated Node (Community Edition — recommended)
@@ -205,7 +205,7 @@ export JWT_SECRET=$(openssl rand -hex 32)
 docker compose -f ee/deploy/docker-compose.yml up -d
 ```
 
-See the [Self-Hosting Guide](../ansatz/self-hosting.md) for federated node upgrades and Cloudflare Tunnels, and the [Platform Administration Guide](./administration.md) for Kubernetes manifests (`ee/deploy/kubernetes-appliance.yaml`), offline `MSX_LICENSE_KEY` provisioning, and Slurm HPC worker setup.
+See the [Self-Hosting Guide](../network/self-hosting.md) for federated node upgrades and Cloudflare Tunnels, and the [Platform Administration Guide](./administration.md) for Kubernetes manifests (`ee/deploy/kubernetes-appliance.yaml`), offline `MSX_LICENSE_KEY` provisioning, and Slurm HPC worker setup.
 
 ---
 
@@ -242,7 +242,7 @@ pnpm run dev           # Start API backend, LSP workers, and Studio
 ## Next Steps
 
 - Follow the **[Getting Started Tutorial](./getting-started.md)** to build, verify, simulate, and export your first connected multi-domain model.
-- Explore **[CLI Overview](../cli/overview.md)** for global flags, environment variables, and all 155 registered `msx` commands.
+- Explore **[CLI Overview](../cli/overview.md)** for global flags, environment variables, and all 156 registered `msx` commands.
 
 ================================================================================
 DOCUMENT: Getting Started
@@ -725,14 +725,14 @@ flowchart LR
     Verify --> Artifacts["4. Release Artifacts<br/>(msx fmu / msx dhf export)"]
 ```
 
-| Stage                      | Command                                        | Output Format                             | Purpose                                                                                                 |
-| :------------------------- | :--------------------------------------------- | :---------------------------------------- | :------------------------------------------------------------------------------------------------------ |
-| **Static Analysis**        | `msx lint ./models ./requirements`             | `json`, `text`                            | Enforces 2,381 static syntax, type, unit, and structural rules across 169 documented formats.          |
-| **Cross-Domain Alignment** | `msx polyglot verify .`                        | Terminal / Exit Code                      | Verifies `@satisfies` / `@verifies` bindings and cross-language port compatibility.                     |
-| **Visual PR Review**       | `msx pr-diff --base origin/main`               | `pr-comment`, `visual-svg`, `visual-html` | Generates color-coded schematic diffs (added = green, modified = amber, deleted = red).                 |
-| **Formal Verification**    | `msx verify <Class> <file> --format sarif`     | `sarif`, `junit`, `ctrf`, `html`, `dhf`   | Runs $\text{CDCL}(\mathcal{T})$ SMT, IC3/PDR, and flowpipe proofs; integrates with GitHub Security tab. |
-| **STL Falsification**      | `msx falsify --modelica <file> --sysml <file>` | Counterexample trace JSON                 | Searches parameter and disturbance spaces via CMA-ES / Differential Evolution for safety violations.    |
-| **Deliverables & DHF**     | `msx fmu` & `msx dhf export`                   | `.fmu`, `.md`, `.html`, `.json`           | Packages FMI 3.0 Co-Simulation FMUs and signed FDA 21 CFR Part 820 / ISO 26262 DHF dossiers.            |
+| Stage                      | Command                                        | Output Format                             | Purpose                                                                                                                         |
+| :------------------------- | :--------------------------------------------- | :---------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------ |
+| **Static Analysis**        | `msx lint ./models ./requirements`             | `json`, `text`                            | Enforces 2,381 static syntax, type, unit, and structural rules across 169 documented formats. |
+| **Cross-Domain Alignment** | `msx polyglot verify .`                        | Terminal / Exit Code                      | Verifies `@satisfies` / `@verifies` bindings and cross-language port compatibility.                                             |
+| **Visual PR Review**       | `msx pr-diff --base origin/main`               | `pr-comment`, `visual-svg`, `visual-html` | Generates color-coded schematic diffs (added = green, modified = amber, deleted = red).                                         |
+| **Formal Verification**    | `msx verify <Class> <file> --format sarif`     | `sarif`, `junit`, `ctrf`, `html`, `dhf`   | Runs $\text{CDCL}(\mathcal{T})$ SMT, IC3/PDR, and flowpipe proofs; integrates with GitHub Security tab.                         |
+| **STL Falsification**      | `msx falsify --modelica <file> --sysml <file>` | Counterexample trace JSON                 | Searches parameter and disturbance spaces via CMA-ES / Differential Evolution for safety violations.                            |
+| **Deliverables & DHF**     | `msx fmu` & `msx dhf export`                   | `.fmu`, `.md`, `.html`, `.json`           | Packages FMI 3.0 Co-Simulation FMUs and signed FDA 21 CFR Part 820 / ISO 26262 DHF dossiers.                                    |
 
 ---
 
@@ -911,7 +911,7 @@ msx cloud download job_01j8x9k2m ./artifacts
 ## Next Steps
 
 - **[CLI Overview](../cli/overview.md)** — Global flags (`--daemon`), environment variables, and exit code conventions.
-- **[CLI Commands Reference](../cli/commands.md)** — Exhaustive flag tables for all 155 registered `msx` commands.
+- **[CLI Commands Reference](../cli/commands.md)** — Exhaustive flag tables for all 156 registered `msx` commands.
 - **[Standards & Export Formats](../reference/export-formats.md)** — Details on SARIF 2.1.0, FMI 2.0/3.0, SSP, ReqIF, OSLC 3.0, and FDA/ISO DHF bundles.
 
 ================================================================================
@@ -956,7 +956,7 @@ end RLC;"
 | `controls`    | `"none"`       | Set to `"parameters"` to display an interactive live parameter slider ribbon below the model.                                                  |
 | `zoom-mode`   | `"ctrl-wheel"` | Scroll protection mode: `"ctrl-wheel"` (requires Ctrl/⌘ to zoom, preventing iframe page wheel-trapping), `"always"`, or `"click-to-interact"`. |
 | `multi-file`  | `false`        | If set, the watermark pill routes the user to **ModelScript Studio** instead of **ModelScript Editor**.                                        |
-| `artifact-id` | `undefined`    | Numerical ID of a published artifact on Ansatz.                                                                                                |
+| `artifact-id` | `undefined`    | Numerical ID of a published artifact on ModelScript.                                                                                                |
 
 ---
 
@@ -1589,9 +1589,9 @@ curl -s http://localhost:8080/api/v1/compliance/airgap | jq .
 
 ---
 
-### Scenario C: Official `modelscript.org` & `ansatz.social` Cloud Production Deployment
+### Scenario C: Official `modelscript.org` & `modelscript.net` Cloud Production Deployment
 
-`modelscript.org` and `ansatz.social` run on a shared multi-container **Enterprise Edition** stack via [`docker-compose.yml`](https://github.com/modelscript/modelscript/blob/main/docker-compose.yml) + [`docker-compose.prod.yml`](https://github.com/modelscript/modelscript/blob/main/docker-compose.prod.yml) (`--profile flagship` or `--profile federated`) behind Caddy automatic multi-domain TLS (`PUBLIC_DOMAIN=ansatz.social`, `DOCS_DOMAIN=modelscript.org`). Host-based routing in Nginx serves the **Unified VitePress Documentation & PDF Manual** (`/` and `/docs`, `/guide/*`, `/ansatz/*`, `/languages/*`, `/pricing`) on `modelscript.org` and the **Ansatz Federated Web SPA** (`/`, `/home`, `/explore`, `/packages`, `/repos`, `/editor`) on `ansatz.social`, alongside Studio (`/studio`, `/vscode`) and Enterprise API (`/api/*`, `/git/*`).
+`modelscript.org` and `modelscript.net` run on a shared multi-container **Enterprise Edition** stack via [`docker-compose.yml`](https://github.com/modelscript/modelscript/blob/main/docker-compose.yml) + [`docker-compose.prod.yml`](https://github.com/modelscript/modelscript/blob/main/docker-compose.prod.yml) (`--profile flagship` or `--profile federated`) behind Caddy automatic multi-domain TLS (`PUBLIC_DOMAIN=modelscript.net`, `DOCS_DOMAIN=modelscript.org`). Host-based routing in Nginx serves the **Unified VitePress Documentation & PDF Manual** (`/` and `/docs`, `/guide/*`, `/network/*`, `/languages/*`, `/pricing`) on `modelscript.org` and the **ModelScript Network Federated Web SPA** (`/`, `/home`, `/explore`, `/packages`, `/repos`, `/editor`) on `modelscript.net`, alongside Studio (`/studio`, `/vscode`) and Enterprise API (`/api/*`, `/git/*`).
 
 #### C.1 Initial Server Provisioning (`/opt/modelscript`)
 
@@ -1604,10 +1604,10 @@ cp .env.production.example .env.production
 chmod 600 .env.production
 
 # Edit .env.production to set production secrets:
-#   PUBLIC_DOMAIN=ansatz.social
+#   PUBLIC_DOMAIN=modelscript.net
 #   DOCS_DOMAIN=modelscript.org
-#   PUBLIC_URL=https://ansatz.social
-#   CORS_ALLOWED_ORIGINS=https://ansatz.social,https://modelscript.org,https://ide.ansatz.social,https://ide.modelscript.org
+#   PUBLIC_URL=https://modelscript.net
+#   CORS_ALLOWED_ORIGINS=https://modelscript.net,https://modelscript.org,https://blog.modelscript.org,https://editor.modelscript.org,https://studio.modelscript.org,https://registry.modelscript.org
 #   MSX_EDITION=ee
 #   MSX_LICENSE_ENFORCE=true
 #   MSX_LICENSE_KEY=<pre-minted modelscript-cloud-prod Ed25519 token>
@@ -1630,7 +1630,7 @@ Every push to `main` and every tagged release in GitHub Actions builds and pushe
 
 | GitHub Secret                          | Description                                                                                  |
 | :------------------------------------- | :------------------------------------------------------------------------------------------- |
-| `PROD_SSH_HOST`                        | Hostname or IP of the shared `modelscript.org` / `ansatz.social` production server           |
+| `PROD_SSH_HOST`                        | Hostname or IP of the shared `modelscript.org` / `modelscript.net` production server           |
 | `PROD_SSH_USER`                        | Deployment SSH user (with `docker` group permissions)                                        |
 | `PROD_SSH_KEY`                         | Ed25519 private SSH key for `PROD_SSH_USER`                                                  |
 | `PROD_SSH_KNOWN_HOSTS` _(optional)_    | Pinned SSH host key entry for `PROD_SSH_HOST` (falls back to `ssh-keyscan` if omitted)       |
@@ -1664,7 +1664,7 @@ npm run ee:verify-license -- msx_lic_<PAYLOAD>.<SIGNATURE>
 
 ### Upgrading & Rollback Runbook
 
-Follow this standard operating procedure whenever upgrading a self-hosted Ansatz hub or Enterprise appliance:
+Follow this standard operating procedure whenever upgrading a self-hosted ModelScript hub or Enterprise appliance:
 
 ```bash
 # 1. Place the hub in read_only maintenance mode so in-flight jobs finish cleanly
@@ -1711,7 +1711,7 @@ docker compose -f docker-compose.yml -f docker-compose.prod.yml \
 
 ## 10. Production Security Hardening & Pre-Flight Verification
 
-For commercial paid deployments (`modelscript.org`, `ansatz.social`, and customer VPC appliances), ModelScript applies a defense-in-depth security model designed to safeguard compute infrastructure, proprietary models, and billing ledgers.
+For commercial paid deployments (`modelscript.org`, `modelscript.net`, and customer VPC appliances), ModelScript applies a defense-in-depth security model designed to safeguard compute infrastructure, proprietary models, and billing ledgers.
 
 ### 10.1 Automated Pre-Flight Sentinel (`npm run preflight:prod`)
 
@@ -1758,19 +1758,19 @@ Native C simulation models and external FMU binaries execute within a multi-laye
 - **Clock Rollback Protection**: Monotonic timestamp checks reject system clock manipulation attempts to extend expired offline licenses.
 
 ================================================================================
-DOCUMENT: Ansatz Network Overview
-CANONICAL URL: https://modelscript.org/ansatz/overview
+DOCUMENT: ModelScript Network Overview
+CANONICAL URL: https://modelscript.org/network/overview
 ================================================================================
 
-# Ansatz Network Overview
+# ModelScript Network Overview
 
-**Ansatz** (`ansatz.social`) is a federated engineering network and cloud computational platform powered by **ModelScript**. It extends the local ModelScript compiler and numerical solvers into a collaborative, web-native environment for systems engineers, dynamicists, researchers, and CAE practitioners.
+**ModelScript Network** (`modelscript.net`) is a federated engineering network and cloud computational platform powered by **ModelScript**. It extends the local ModelScript compiler and numerical solvers into a collaborative, web-native environment for systems engineers, dynamicists, researchers, and CAE practitioners.
 
 ---
 
-## What is Ansatz?
+## What is ModelScript Network?
 
-While **ModelScript** provides the core command-line toolchain (`msx`), WebAssembly GLR parsers, and linear-memory DAE simulation engine, **Ansatz** serves as the collaborative platform layer. It provides:
+While **ModelScript** provides the core command-line toolchain (`msx`), WebAssembly GLR parsers, and linear-memory DAE simulation engine, **ModelScript Network** serves as the collaborative platform layer. It provides:
 
 1. **A Polyglot Package Registry:** A centralized and federated index for publishing and versioning Modelica, SysML v2, STEP, SBML, and ModelScript libraries with SPDX license auditing and polyglot standard library discovery (`msx stdlib`).
 2. **Federated Engineering Feeds:** W3C ActivityPub-powered social collaboration where engineers share reproducible models and simulation runs across 169 documented engineering formats, 3D CAD/FEA/CFD snapshots, and schematic diffs across independent nodes.
@@ -1782,14 +1782,14 @@ While **ModelScript** provides the core command-line toolchain (`msx`), WebAssem
 
 ---
 
-## Architectural Separation: ModelScript vs. Ansatz
+## Architectural Separation: ModelScript Engine vs. ModelScript Network
 
 The monorepo maintains a clear boundary between the engine and the platform:
 
 ```
 ┌────────────────────────────────────────────────────────────────────────┐
-│                        Ansatz Network (apps/)                         │
-│   • apps/web: React 19 SPA (ansatz.social, /editor, /references)       │
+│                     ModelScript Network (apps/)                        │
+│   • apps/web: React 19 SPA (modelscript.net, /editor, /references)       │
 │   • apps/api: Express, GraphQL, SPARQL, Git Smart HTTP, ActivityPub   │
 ├────────────────────────────────────────────────────────────────────────┤
 │             Enterprise Edition (ee/ — LicenseRef-Enterprise)           │
@@ -1803,7 +1803,7 @@ The monorepo maintains a clear boundary between the engine and the platform:
 └────────────────────────────────────────────────────────────────────────┘
 ```
 
-The ModelScript engine is designed to be completely headless and can run inside the CLI (`msx`), inside local Node.js environments, or embedded directly inside the browser using WebAssembly. Ansatz is the cloud platform that hosts, shares, and coordinates these computations.
+The ModelScript engine is designed to be completely headless and can run inside the CLI (`msx`), inside local Node.js environments, or embedded directly inside the browser using WebAssembly. ModelScript Network is the cloud platform that hosts, shares, and coordinates these computations.
 
 ---
 
@@ -1811,9 +1811,9 @@ The ModelScript engine is designed to be completely headless and can run inside 
 
 | Surface                  | Route               | Description                                                                                       |
 | :----------------------- | :------------------ | :------------------------------------------------------------------------------------------------ |
-| **Home & Feeds**         | `/home`, `/explore` | ActivityPub engineering posts on Ansatz Network, reproducible simulation models, and discussions. |
-| **ModelScript Editor**        | `/editor`           | Dual-pane Monaco editor and live simulation canvas powered by client-side WebAssembly.            |
-| **ModelScript Studio**        | `/studio`           | VS Code Web & desktop extension workbench with LSP intelligence and DAP simulation debugger.      |
+| **Home & Feeds**         | `/home`, `/explore` | ActivityPub engineering posts on ModelScript Network, reproducible simulation models, and discussions. |
+| **ModelScript Editor**   | `/editor`           | Dual-pane Monaco editor and live simulation canvas powered by client-side WebAssembly.            |
+| **ModelScript Studio**   | `/studio`           | VS Code Web & desktop extension workbench with LSP intelligence and DAP simulation debugger.      |
 | **Scholarly References** | `/references`       | OpenAlex / DOI / BibTeX citation manager and literature-to-model traceability graph.              |
 | **Package Registry**     | `/packages`         | Search, publish, and inspect versioned engineering libraries with dependency trees.               |
 | **Digital Thread**       | `/thread`           | Visual hypergraph explorer tracing requirements and Triple Graph Grammar correspondences.         |
@@ -1825,20 +1825,20 @@ The ModelScript engine is designed to be completely headless and can run inside 
 
 ## Replacing Legacy Desktop Workflows
 
-Ansatz serves as the collaborative platform layer designed to systematically displace the file silos, seat-tax barriers, and isolated environments of legacy first-party engineering tools (Dassault Systèmes Dymola and Cameo, MathWorks Simulink, Manitoba Hydro PSCAD, and SLB OLGA).
+ModelScript Network serves as the collaborative platform layer designed to systematically displace the file silos, seat-tax barriers, and isolated environments of legacy first-party engineering tools (Dassault Systèmes Dymola and Cameo, MathWorks Simulink, Manitoba Hydro PSCAD, and SLB OLGA).
 
-For a detailed analysis of the 5-stage adoption wedge (Zero-Install Review, Cross-Domain Digital Thread, Git-Native CI/CD, Executable Decision Records, and Cloud HPC Offload) and tool-specific displacement playbooks, see the [Workflow Replacement Guide](/ansatz/workflow-replacement).
+For a detailed analysis of the 5-stage adoption wedge (Zero-Install Review, Cross-Domain Digital Thread, Git-Native CI/CD, Executable Decision Records, and Cloud HPC Offload) and tool-specific displacement playbooks, see the [Workflow Replacement Guide](/network/workflow-replacement).
 
 ================================================================================
 DOCUMENT: Workflow Replacement Guide
-CANONICAL URL: https://modelscript.org/ansatz/workflow-replacement
+CANONICAL URL: https://modelscript.org/network/workflow-replacement
 ================================================================================
 
-# Replacing First-Party Engineering Workflows with Ansatz
+# Replacing First-Party Engineering Workflows with ModelScript Network
 
-**Ansatz** (`ansatz.social`) is designed to displace the fragmented, desktop-bound workflows of legacy first-party engineering tools—including Dassault Systèmes Dymola, Cameo / MagicDraw, MathWorks MATLAB/Simulink, Manitoba Hydro PSCAD, and SLB OLGA.
+**ModelScript Network** (`modelscript.net`) is designed to displace the fragmented, desktop-bound workflows of legacy first-party engineering tools—including Dassault Systèmes Dymola, Cameo / MagicDraw, MathWorks MATLAB/Simulink, Manitoba Hydro PSCAD, and SLB OLGA.
 
-Rather than functioning as a generic consumer social network, Ansatz serves as the **Collaborative Systems Engineering Cloud**: uniting the zero-install accessibility of web-native CAD/vector tools, the branching and review rigor of modern software version control, and the model distribution capabilities of contemporary package registries for 90 physical and mathematical engineering domains.
+Rather than functioning as a generic consumer social network, ModelScript Network serves as the **Collaborative Systems Engineering Cloud**: uniting the zero-install accessibility of web-native CAD/vector tools, the branching and review rigor of modern software version control, and the model distribution capabilities of contemporary package registries for 90 physical and mathematical engineering domains.
 
 ---
 
@@ -1850,7 +1850,7 @@ Practicing engineers in automotive, aerospace, energy, defense, and biomedical s
 ┌────────────────────────────────────────────────────────────────────────┐
 │ The First-Party Workflow Bottleneck Matrix                             │
 ├────────────────────┬─────────────────────────────┬─────────────────────┤
-│ Dimension          │ Legacy First-Party Status   │ Ansatz Architecture │
+│ Dimension          │ Legacy First-Party Status   │ ModelScript Network │
 ├────────────────────┼─────────────────────────────┼─────────────────────┤
 │ Licensing          │ $20k–$80k/seat FlexLM node  │ Open-core engine &  │
 │                    │ locks & floating starvation │ web-native access   │
@@ -1873,7 +1873,7 @@ Practicing engineers in automotive, aerospace, energy, defense, and biomedical s
 
 ## The 5-Stage Replacement Wedge
 
-Displacing an entrenched engineering monolith cannot occur through immediate, disruptive rip-and-replace mandates. Ansatz employs a phased adoption wedge that provides immediate utility before expanding into primary authoring:
+Displacing an entrenched engineering monolith cannot occur through immediate, disruptive rip-and-replace mandates. ModelScript Network employs a phased adoption wedge that provides immediate utility before expanding into primary authoring:
 
 ```mermaid
 flowchart TD
@@ -1892,8 +1892,8 @@ flowchart TD
 ### Stage 1: Zero-Install Review and Client Handoff
 
 - **The Problem:** Non-authoring stakeholders—project managers, systems certifiers, contracting officers, and downstream integration teams—are routinely locked out of inspecting engineering models because acquiring a dedicated desktop license seat cannot be justified for read-only evaluation.
-- **The Ansatz Workflow:**
-  1. An author opens or imports an existing model in **Ansatz** (`/editor`).
+- **The ModelScript Network Workflow:**
+  1. An author opens or imports an existing model in **ModelScript Editor** (`/editor`).
   2. The entire multi-domain model is encoded into a deterministic, compressed permalink or published as a versioned engineering model.
   3. The reviewer opens the URL in any standard web browser on Linux, macOS, Windows, or iPadOS.
   4. The model compiles and simulates directly on the client using WebAssembly, exposing interactive parameter sliders, schematic diagrams, 3D CAD viewports, and numerical time-series charts.
@@ -1905,8 +1905,8 @@ flowchart TD
 ### Stage 2: Cross-Disciplinary Digital Thread Integration
 
 - **The Problem:** Single-domain tools are fundamentally incapable of validating multi-physics and cross-domain constraints. Systems architects define requirements in Cameo; thermal engineers model heat exchangers in Dymola; electrical teams model protection schemes in PSCAD; structural teams model casings in STEP CAD. Cross-domain inconsistencies are typically identified late during physical test-bench integration.
-- **The Ansatz Workflow:**
-  - Ansatz maintains a unified **Digital Thread Explorer** (`/thread`) powered by Triple Graph Grammars (TGG) and ModelScript's Salsa query engine.
+- **The ModelScript Network Workflow:**
+  - ModelScript Network maintains a unified **Digital Thread Explorer** (`/thread`) powered by Triple Graph Grammars (TGG) and ModelScript's Salsa query engine.
   - Requirements authored in SysML v2 (`requirement def`) are bound directly to continuous differential algebraic equations (DAEs) in Modelica and electrical grid components in PSCAD.
   - Mathematical balance and constraint satisfaction are verified automatically across domain boundaries.
 - **Workflows Replaced:**
@@ -1917,8 +1917,8 @@ flowchart TD
 ### Stage 3: Git-Native Engineering CI/CD and Pull Requests
 
 - **The Problem:** Legacy tools treat source control as an afterthought. Binary model files cannot be inspected in traditional git diff tools, leading to blind merges, undetected regressions, and parameter drift.
-- **The Ansatz Workflow:**
-  - Repositories in Ansatz are backed by standard Git Smart HTTP storage.
+- **The ModelScript Network Workflow:**
+  - Repositories in ModelScript Network are backed by standard Git Smart HTTP storage.
   - Pull requests trigger automated validation pipelines:
     - **Visual Schematic Diffs:** Identifies added, removed, and modified components, connector ports, and routing coordinates.
     - **Trajectory Regression Testing:** Compares simulation trajectories against reference baselines using RMSE and Normalized Max Relative Error thresholds.
@@ -1931,7 +1931,7 @@ flowchart TD
 ### Stage 4: Living Engineering Decision Records (EDRs)
 
 - **The Problem:** Organizational knowledge is commonly fragmented across internal wikis, static PDFs, and local spreadsheets. When project personnel change, the physical rationale, experimental telemetry, and bibliographic citations behind critical parameters are lost.
-- **The Ansatz Workflow:**
+- **The ModelScript Network Workflow:**
   - Replaces static wiki entries with **Executable Engineering Decision Records (EDRs)**.
   - Each EDR incorporates:
     - Bibliographic references queried directly from OpenAlex and Crossref (`[@cite_key]`).
@@ -1945,9 +1945,9 @@ flowchart TD
 ### Stage 5: Primary Authoring and Cloud HPC Offload
 
 - **The Problem:** High-dimension parameter sweeps, Monte Carlo reliability studies, and 3D continuum simulations monopolize local workstation CPU cores for hours, halting other engineering activities.
-- **The Ansatz Workflow:**
+- **The ModelScript Network Workflow:**
   - Authors construct models within **ModelScript Studio** (`/studio`), utilizing Monaco code editing, language server diagnostics (`@modelscript/lsp`), and equation-level Debug Adapter Protocol (DAP) stepping.
-  - Parametric sweeps and surrogate model training are dispatched directly to remote Slurm HPC clusters or batched WebGPU kernels via the Ansatz Cloud Dispatcher.
+  - Parametric sweeps and surrogate model training are dispatched directly to remote Slurm HPC clusters or batched WebGPU kernels via the ModelScript Cloud Dispatcher.
 - **Workflows Replaced:**
   - Workstation lockups during large computational batch sweeps.
   - Purchasing dedicated parallel computing toolbox licenses per user workstation.
@@ -1966,9 +1966,9 @@ graph LR
         OLGA["SLB OLGA / Aspen HYSYS"]
     end
 
-    subgraph "Ansatz Network Architecture"
+    subgraph "ModelScript Network Architecture"
         Studio["ModelScript Studio (/studio)"]
-        Editor["Ansatz (/editor)"]
+        Editor["ModelScript Editor (/editor)"]
         Registry["Package Registry (/packages)"]
         Thread["Digital Thread (/thread)"]
     end
@@ -1983,7 +1983,7 @@ graph LR
 ### 1. Modelica & Multi-Physics (vs. Dymola & Wolfram SystemModeler)
 
 - **Incumbent Pain:** Dymola licenses require dedicated Windows workstations and flex license management; OpenModelica lacks collaborative web workspaces.
-- **Ansatz Solution:**
+- **ModelScript Network Solution:**
   - Native in-browser GLR parsing and linear-memory DAE compilation.
   - Debug Adapter Protocol (DAP) simulation debugging: engineers step through continuous-time integration intervals ($\Delta t$), monitor Jacobian condition numbers, and inspect algebraic state iterations inside VS Code / Studio.
   - Content-Addressable Package Registry (`/packages`) with automated dependency resolution, replacing manual folder unzipping.
@@ -1991,7 +1991,7 @@ graph LR
 ### 2. Systems Modeling & MBSE (vs. Cameo & IBM Rhapsody)
 
 - **Incumbent Pain:** Cameo is constrained by legacy SysML v1 constructs and heavyweight desktop runtimes, lacking direct numerical execution of physical differential equations.
-- **Ansatz Solution:**
+- **ModelScript Network Solution:**
   - Native parser and Salsa query engine for **SysML v2** and **KerML**.
   - Direct translation of SysML v2 parts into continuous DAE representations for dynamic simulation.
   - Bidirectional visual editing between textual SysML v2 source code and graphical block definition diagrams (BDD) / internal block diagrams (IBD).
@@ -1999,7 +1999,7 @@ graph LR
 ### 3. Electrical Power Systems (vs. PSCAD & PSS/E)
 
 - **Incumbent Pain:** PSCAD relies on legacy Fortran toolchains, Windows operating system constraints, and cannot be integrated into automated cloud CI/CD pipelines.
-- **Ansatz Solution:**
+- **ModelScript Network Solution:**
   - Fixed-step nodal admittance electromagnetic transient (EMT) simulation directly from `.pscx` XML models.
   - Automated **IEEE Std 2800-2022** grid compliance testing (LVRT/HVRT voltage and frequency ride-through verification) executing as automated pull request checks.
   - Direct export of PSCAD schematics into standardized Modelica and FMI/SSP container topologies.
@@ -2007,7 +2007,7 @@ graph LR
 ### 4. Dynamic Control Systems (vs. MATLAB / Simulink)
 
 - **Incumbent Pain:** Massive software footprints (exceeding 40GB), proprietary binary `.slx` formats that resist version control, and costly per-toolbox pricing structures.
-- **Ansatz Solution:**
+- **ModelScript Network Solution:**
   - Parsing and AST transformation of Simulink models into readable Modelica and C99 code.
   - Automated ISO 26262 Back-to-Back (B2B) trajectory equivalence testing verifying numeric output tolerances.
   - Shareable URL permalinks for instantaneous stakeholder evaluation without MATLAB installed.
@@ -2015,7 +2015,7 @@ graph LR
 ### 5. Flow Assurance & Chemical Process (vs. SLB OLGA & Aspen HYSYS)
 
 - **Incumbent Pain:** Specialized transient multiphase and chemical licenses represent substantial ongoing software expenditures ($50k+ per seat).
-- **Ansatz Solution:**
+- **ModelScript Network Solution:**
   - Pre-flight automated linting for multiphase pipelines (evaluating Courant-Friedrichs-Lewy stability criteria, hydrate formation subcooling margins, and severe riser slugging risks).
   - Parsing and visualization of `.tpl` and `.ppl` trend/profile logs into interactive web charts and spatial pipeline elevation diagrams.
 
@@ -2023,26 +2023,26 @@ graph LR
 
 ## Enterprise Trust and Security
 
-To satisfy operational requirements in regulated and defense engineering environments, Ansatz provides specific architectural guarantees:
+To satisfy operational requirements in regulated and defense engineering environments, ModelScript Network provides specific architectural guarantees:
 
-1. **Client-Side Sandbox Execution:** In Ansatz, compilation, Salsa dependency resolution, and numerical integration execute inside the client's WebAssembly sandbox. Model source code and equations do not need to be transmitted to remote servers.
+1. **Client-Side Sandbox Execution:** In ModelScript Network, compilation, Salsa dependency resolution, and numerical integration execute inside the client's WebAssembly sandbox. Model source code and equations do not need to be transmitted to remote servers.
 2. **Cryptographic Data Sovereignty:** Every project repository is backed by standard Git Smart HTTP infrastructure with support for Ed25519 commit verification. Teams retain complete local data ownership and can clone or export full histories at any time.
-3. **Air-Gapped On-Premises Deployment:** Organizations can deploy standalone Ansatz nodes (`ghcr.io/modelscript/api-ce` or `ghcr.io/modelscript/api-ee`) inside sovereign VPCs, Kubernetes clusters, or air-gapped internal intranets with LDAP, SAML/SSO, and Slurm HPC cluster federation.
+3. **Air-Gapped On-Premises Deployment:** Organizations can deploy standalone ModelScript Network nodes (`ghcr.io/modelscript/api-ce` or `ghcr.io/modelscript/api-ee`) inside sovereign VPCs, Kubernetes clusters, or air-gapped internal intranets with LDAP, SAML/SSO, and Slurm HPC cluster federation.
 
 ================================================================================
 DOCUMENT: ActivityPub Federation
-CANONICAL URL: https://modelscript.org/ansatz/federation
+CANONICAL URL: https://modelscript.org/network/federation
 ================================================================================
 
 # ActivityPub Federation & Engineering Models
 
-Ansatz implements the **W3C ActivityPub** standard (Server-to-Server and Client-to-Server) extended with an engineering namespace (`https://modelscript.org/ns/ansatz#` for wire compatibility) to enable decentralized collaboration across research labs, universities, and enterprise engineering hubs. Rather than confining models, simulations, and peer reviews to a single centralized silo, independent Ansatz instances federate, exchange reproducible artifacts, and verify cryptographic proofs across domains.
+ModelScript Network implements the **W3C ActivityPub** standard (Server-to-Server and Client-to-Server) extended with an engineering namespace (`https://modelscript.org/ns/network#` for wire compatibility) to enable decentralized collaboration across research labs, universities, and enterprise engineering hubs. Rather than confining models, simulations, and peer reviews to a single centralized silo, independent ModelScript Network instances federate, exchange reproducible artifacts, and verify cryptographic proofs across domains.
 
 ---
 
 ## 1. What is a Reproducible Engineering Model?
 
-In conventional social networks, posts consist of plain text, raster images, or static video. In **Ansatz Network**, posts carry **reproducible models**—compact, self-contained model, simulation, and experiment payloads embedded directly inside ActivityStreams 2.0 `Note` or `Article` objects:
+In conventional social networks, posts consist of plain text, raster images, or static video. In **ModelScript Network**, posts carry **reproducible models**—compact, self-contained model, simulation, and experiment payloads embedded directly inside ActivityStreams 2.0 `Note` or `Article` objects:
 
 1. **Executable Multi-Physics Models**: Deflate-compressed (`#m=...`) or content-addressed source bundles across any of the 169 documented engineering formats (`Modelica`, `SysML v2`, `PSCAD`, `CIM/CGMES`, `OLGA`, `SPICE`, `URDF`, `OpenSCAD`, `DICOM-RT`).
 2. **Reproducible Simulation Trajectories**: Encapsulated DAE/ODE time-series datasets (`Vega-Lite` / Arrow binary attachments) paired with exact solver tolerances, Pantelides index metrics, and initial conditions.
@@ -2056,8 +2056,8 @@ In conventional social networks, posts consist of plain text, raster images, or 
 ```mermaid
 sequenceDiagram
     participant Alice as "Alice (@alice@lab-a.org)"
-    participant NodeA as "Ansatz Node A (Outbox)"
-    participant NodeB as "Ansatz Node B (Inbox)"
+    participant NodeA as "Network Node A (Outbox)"
+    participant NodeB as "Network Node B (Inbox)"
     participant WorkerB as "Node B WASM Verification Worker"
 
     Alice->>NodeA: Sign post via `msx sign` (eddsa-jcs-2022) & publish model
@@ -2070,11 +2070,11 @@ sequenceDiagram
 
 ### 2.1 Actor Discovery via WebFinger (RFC 7033)
 
-Every engineer and autonomous verification bot on an Ansatz node has a federated handle formatted as `@username@domain`. Remote instances resolve actor endpoints via RFC 7033 WebFinger:
+Every engineer and autonomous verification bot on a ModelScript Network node has a federated handle formatted as `@username@domain`. Remote instances resolve actor endpoints via RFC 7033 WebFinger:
 
 ```http
-GET /.well-known/webfinger?resource=acct:alice@ansatz.social HTTP/1.1
-Host: ansatz.social
+GET /.well-known/webfinger?resource=acct:alice@modelscript.net HTTP/1.1
+Host: modelscript.net
 Accept: application/jrd+json
 ```
 
@@ -2082,7 +2082,7 @@ The server returns a JSON Resource Descriptor (JRD) linking to the actor's Activ
 
 ### 2.2 ActivityStreams 2.0 Payload with Engineering Extensions
 
-When an engineer publishes an Ansatz, the instance serializes an ActivityStreams 2.0 `Create` activity carrying both the human-readable Markdown/LaTeX commentary and the structured engineering attachment:
+When an engineer publishes a model, the instance serializes an ActivityStreams 2.0 `Create` activity carrying both the human-readable Markdown/LaTeX commentary and the structured engineering attachment:
 
 ```json
 {
@@ -2091,31 +2091,31 @@ When an engineer publishes an Ansatz, the instance serializes an ActivityStreams
     "https://w3id.org/security/v1",
     "https://w3id.org/security/data-integrity/v2",
     {
-      "ansatz": "https://modelscript.org/ns/ansatz#",
-      "dialect": "ansatz:dialect",
-      "codeHash": "ansatz:codeHash",
-      "daeMetrics": "ansatz:daeMetrics"
+      "modelscript": "https://modelscript.org/ns/network#",
+      "dialect": "msnet:dialect",
+      "codeHash": "msnet:codeHash",
+      "daeMetrics": "msnet:daeMetrics"
     }
   ],
-  "id": "https://ansatz.social/activities/98412",
+  "id": "https://modelscript.net/activities/98412",
   "type": "Create",
-  "actor": "https://ansatz.social/api/v1/users/alice",
+  "actor": "https://modelscript.net/api/v1/users/alice",
   "object": {
-    "id": "https://ansatz.social/posts/4821",
+    "id": "https://modelscript.net/posts/4821",
     "type": "Note",
     "content": "<p>Verified LVRT reactive current injection on the 380 kV interconnector.</p>",
     "attachment": [
       {
         "type": "PropertyValue",
-        "ansatz:dialect": "modelica",
-        "ansatz:codeHash": "sha256:8f4e2b9a1c3d...",
-        "ansatz:daeMetrics": { "variables": 42, "equations": 42, "index": 1 }
+        "msnet:dialect": "modelica",
+        "msnet:codeHash": "sha256:8f4e2b9a1c3d...",
+        "msnet:daeMetrics": { "variables": 42, "equations": 42, "index": 1 }
       }
     ],
     "proof": {
       "type": "DataIntegrityProof",
       "cryptosuite": "eddsa-jcs-2022",
-      "verificationMethod": "https://ansatz.social/api/v1/users/alice#ed25519-key-1",
+      "verificationMethod": "https://modelscript.net/api/v1/users/alice#ed25519-key-1",
       "proofPurpose": "assertionMethod",
       "proofValue": "z3y8Bk7..."
     }
@@ -2127,7 +2127,7 @@ When an engineer publishes an Ansatz, the instance serializes an ActivityStreams
 
 ## 3. Dual-Layer Cryptographic Security
 
-Ansatz separates **transport authentication** from **author non-repudiation**:
+ModelScript Network separates **transport authentication** from **author non-repudiation**:
 
 1. **Server-to-Server HTTP Signatures (`draft-cavage-http-signatures`)**: Every outbound `POST /api/v1/inbox` delivery is signed over `(request-target)`, `host`, `date`, and `digest` (`SHA-256` of the HTTP body) using the originating node's RSA-2048/Ed25519 actor key.
 2. **End-to-End W3C Data Integrity Proofs (`eddsa-jcs-2022`)**: Engineers with **Signed Accounts** (`msx keys register`) sign the canonicalized JSON (RFC 8785 JCS) of their posts and models using their personal, non-custodial Ed25519 keypair (`msx sign`). Even if a remote server forwards or boosts (`Announce`) the post across multiple hops, any receiving node can independently verify that the author's mathematical equations and source code were not altered in transit.
@@ -2160,12 +2160,12 @@ Instance administrators control inbound and outbound federation traffic via the 
 
 ================================================================================
 DOCUMENT: Package Registry
-CANONICAL URL: https://modelscript.org/ansatz/package-registry
+CANONICAL URL: https://modelscript.org/network/package-registry
 ================================================================================
 
 # Polyglot Package Registry
 
-The **Ansatz Package Registry** ([ansatz.social/packages](https://ansatz.social/packages)) provides versioned dependency management, cryptographic supply-chain verification, and pre-indexed symbol distribution for multi-domain engineering libraries. It supports native ModelScript packages alongside standard Modelica 3.x libraries, SysML v2 / KerML architecture packages, STEP AP242 CAD assemblies, and FMI/SSP containers.
+The **ModelScript Package Registry** ([modelscript.net/packages](https://modelscript.net/packages)) provides versioned dependency management, cryptographic supply-chain verification, and pre-indexed symbol distribution for multi-domain engineering libraries. It supports native ModelScript packages alongside standard Modelica 3.x libraries, SysML v2 / KerML architecture packages, STEP AP242 CAD assemblies, and FMI/SSP containers.
 
 ---
 
@@ -2198,7 +2198,7 @@ When `modelscript.yaml` is absent in an existing repository, ModelScript automat
 ```mermaid
 flowchart LR
     A["Author Workspace (modelscript.yaml)"] -->|"msx pack --pre-index"| B["Deterministic .zip + .lsp-bundle.zip"]
-    B -->|"msx publish --signature"| C["Ansatz Package Registry (SHA-256 CAS)"]
+    B -->|"msx publish --signature"| C["ModelScript Package Registry (SHA-256 CAS)"]
     C -->|"msx install @scope/pkg"| D["Consumer Workspace (.modelscript/packages/ + modelscript.lock)"]
 ```
 
@@ -2256,7 +2256,7 @@ Engineering simulations for safety-critical aerospace, nuclear, and medical syst
 
 ## 4. Industrial Handover & Standards Export Gateways
 
-Any package version hosted in the Ansatz Registry (or packed locally) can be cross-compiled into standardized industrial exchange containers:
+Any package version hosted in the ModelScript Package Registry (or packed locally) can be cross-compiled into standardized industrial exchange containers:
 
 - **IDTA Asset Administration Shell (`.aasx`)**: Generates an Industry 4.0 AAS v3.0 package containing `TechnicalData`, `SimulationModels` (FMI/FMU), and `HandoverDocumentation` submodels (`msx ddp to-aasx`).
 - **ISO/PAS 81346 Digital Data Package (`.ddp`)**: Packages multi-aspect system reference designations (`=` function, `+` location, `-` product) and traceability graphs (`msx ddp pack`).
@@ -2264,12 +2264,12 @@ Any package version hosted in the Ansatz Registry (or packed locally) can be cro
 
 ================================================================================
 DOCUMENT: Cloud HPC Simulation
-CANONICAL URL: https://modelscript.org/ansatz/cloud-hpc
+CANONICAL URL: https://modelscript.org/network/cloud-hpc
 ================================================================================
 
 # Cloud HPC & Distributed Simulation
 
-While interactive 1D DAE and multibody simulations execute directly in the browser via WebAssembly and WebGPU, large-scale multi-physics parameter sweeps, high-dimensional Monte Carlo uncertainty quantification, and continuum 3D finite-element (CalculiX/FEBio) or finite-volume CFD (SU2/OpenFOAM) meshes require dedicated cluster compute. Ansatz provides a unified **Cloud HPC Launcher** connecting the browser workbench and `msx cloud` CLI with remote Slurm HPC clusters and GPU worker pools.
+While interactive 1D DAE and multibody simulations execute directly in the browser via WebAssembly and WebGPU, large-scale multi-physics parameter sweeps, high-dimensional Monte Carlo uncertainty quantification, and continuum 3D finite-element (CalculiX/FEBio) or finite-volume CFD (SU2/OpenFOAM) meshes require dedicated cluster compute. ModelScript Network provides a unified **Cloud HPC Launcher** connecting the browser workbench and `msx cloud` CLI with remote Slurm HPC clusters and GPU worker pools.
 
 ---
 
@@ -2277,7 +2277,7 @@ While interactive 1D DAE and multibody simulations execute directly in the brows
 
 ```mermaid
 flowchart LR
-    A["Studio / Ansatz / msx cloud"] -->|"POST /api/v1/cloud/jobs"| B["Ansatz API Gateway & Credit Ledger"]
+    A["Studio / Editor / msx cloud"] -->|"POST /api/v1/cloud/jobs"| B["ModelScript API Gateway & Credit Ledger"]
     B -->|"Deterministic .zip Bundle"| C["Slurm Controller (slurmctld / sbatch)"]
     C -->|"MPI / CUDA Allocation"| D["Compute Nodes (CPU / A100 / H100)"]
     D -->|"Zero-Copy RingBuffer Logs"| B
@@ -2346,25 +2346,25 @@ When continuum or ensemble simulations complete, results are indexed in object s
 
 ================================================================================
 DOCUMENT: Self-Hosting Guide
-CANONICAL URL: https://modelscript.org/ansatz/self-hosting
+CANONICAL URL: https://modelscript.org/network/self-hosting
 ================================================================================
 
-# Self-Hosting Ansatz & ModelScript
+# Self-Hosting ModelScript & ModelScript Network
 
-Ansatz can be deployed as an independent federated instance, a public flagship cluster, or a private corporate intranet appliance using **Docker Compose**, **Cloudflare Tunnels (Zero Open Ports)**, or **Caddy** for automated TLS certificate provisioning.
+ModelScript Network can be deployed as an independent federated instance, a public flagship cluster, or a private corporate intranet appliance using **Docker Compose**, **Cloudflare Tunnels (Zero Open Ports)**, or **Caddy** for automated TLS certificate provisioning.
 
 ---
 
 ## Deployment Architecture Profiles
 
-Ansatz offers targeted deployment profiles to match your infrastructure sizing and operational goals:
+ModelScript Network offers targeted deployment profiles to match your infrastructure sizing and operational goals:
 
 | Deployment File / Profile                        | Active Containers                                      | Target Use Case                                                                | Database Engine                     | Min. RAM   |
 | :----------------------------------------------- | :----------------------------------------------------- | :----------------------------------------------------------------------------- | :---------------------------------- | :--------- |
 | **`docker-compose.federated.yml`** _(default)_   | `caddy`, `web`, `api` (`api-ce`)                       | **Recommended** self-hosted federated node (homelab, university, lab VPS)      | **SQLite WAL only**                 | **1–2 GB** |
 | **`docker-compose.federated.yml` + `historian`** | `caddy`, `web`, `api`, `timescaledb`, `mqtt`           | Federated research lab with live IoT simulation telemetry streaming            | SQLite WAL + TimescaleDB            | 4 GB       |
 | **`ee/deploy/docker-compose.yml`**               | `modelscript-appliance` (EE)                           | Hardened air-gapped Enterprise Intranet Appliance (NERC CIP / FERC CEII / SSO) | SQLite WAL (embedded)               | 2–4 GB     |
-| **`docker-compose.yml` + `flagship`**            | `caddy`, `web`, `api` (`api-ee`) (+ optional `tunnel`) | `modelscript.org` + `ansatz.social` flagship cluster with dual-domain routing  | SQLite WAL (+ optional TimescaleDB) | 4–8 GB     |
+| **`docker-compose.yml` + `flagship`**            | `caddy`, `web`, `api` (`api-ee`) (+ optional `tunnel`) | `modelscript.org` + `modelscript.net` flagship cluster with dual-domain routing  | SQLite WAL (+ optional TimescaleDB) | 4–8 GB     |
 | **`docker-compose.yml` + `quick-tunnel`**        | `caddy`, `web`, `api`, `quick-tunnel`                  | Zero-config demo with ephemeral `trycloudflare.com` URL                        | SQLite WAL only                     | 1.5 GB     |
 
 _(Add `--profile tunnel` to either `docker-compose.federated.yml` or `docker-compose.yml` to enable Cloudflare Zero Trust Tunnel ingress; add `--profile historian` and set `ENABLE_TIMESCALE=true ENABLE_MQTT=true` to enable TimescaleDB + Mosquitto.)_
@@ -2394,7 +2394,7 @@ If you are hosting behind residential CGNAT, corporate firewalls, or on a develo
 ### 1. Download Standalone Federated Node Configuration
 
 ```bash
-mkdir -p ansatz/config && cd ansatz
+mkdir -p modelscript/config && cd modelscript
 curl -fsSLO https://raw.githubusercontent.com/modelscript/modelscript/main/docker-compose.federated.yml
 curl -fsSLO https://raw.githubusercontent.com/modelscript/modelscript/main/.env.example
 curl -fsSL https://raw.githubusercontent.com/modelscript/modelscript/main/config/Caddyfile.federated -o config/Caddyfile.federated
@@ -2644,20 +2644,20 @@ Nineteen specialized **Domain Theory Oracles**—spanning OWL2 Description Logic
 | `@modelscript/cad`           | `packages/cad`           | OpenCascade (OCCT) B-Rep kernel, CSG evaluator, STEP AP214/AP242 serializer, swept-volume clearance, GD&T stack-up, 3D formal verification overlays, Gerber ECAD & PCB router/DRC                       |
 | `@modelscript/diagram`       | `packages/diagram`       | Polyglot schematic layout engine, orthogonal Manhattan router, TCC / R-X / P-Q / Water Diff specialized builders, SVG/Canvas renderer                                                                   |
 | `@modelscript/exchange`      | `packages/exchange`      | FMI 2.0/3.0 FMU import/export, SSP 1.0/2.0 container toolkit, Co-Simulation Master Orchestrator, MISRA-C / Q8.24 fixed-point firmware synthesizer, WebSerial HIL                                        |
-| `@modelscript/lsp`           | `packages/lsp`           | Multi-language LSP server across all 169 documented languages, semantic tokens, hover, go-to-definition, code actions, background worker pool                                                           |
-| `@modelscript/mcp`           | `packages/mcp`           | Unified Model Context Protocol server exposing 124 core and domain-specific ModelScript compilation, simulation, verification, grid/water/telecom, and KG tools                                         |
+| `@modelscript/lsp`           | `packages/lsp`           | Multi-language LSP server across all 169 documented languages, semantic tokens, hover, go-to-definition, code actions, background worker pool                                         |
+| `@modelscript/mcp`           | `packages/mcp`           | Unified Model Context Protocol server exposing 124 core and domain-specific ModelScript compilation, simulation, verification, grid/water/telecom, and KG tools                        |
 | `@modelscript/sdk`           | `packages/sdk`           | TypeScript and AssemblyScript SDK for authoring user-defined ModelScript capabilities, visual artifacts, and WASM kernels                                                                               |
-| `@modelscript/editor`        | `packages/editor`        | Host-agnostic visual modeling & code editor core, LSP transport abstraction, and host context adapter for web, embed, and single-language editor environments                                            |
+| `@modelscript/editor`        | `packages/editor`        | Host-agnostic visual modeling & code editor core, LSP transport abstraction, and host context adapter for web, embed, and single-language editor environments                                           |
 | `@modelscript/ide-client`    | `packages/ide`           | Reusable WebAssembly IDE client components, Monaco/CodeMirror language bindings, and dockable engineering viewports with 3D verification overlays                                                       |
-| `@modelscript/react`         | `packages/react`         | ModelScript & Ansatz React SDK and widgets — engineering UI primitives, WebAssembly solver hooks, and IDE bridges                                                                                       |
-| `@modelscript/embed`         | `packages/embed`         | ModelScript & Ansatz embed client SDK — iframe bridge, Web Component custom elements, and permalink codec                                                                                               |
+| `@modelscript/react`         | `packages/react`         | ModelScript & ModelScript Network React SDK and widgets — engineering UI primitives, WebAssembly solver hooks, and IDE bridges                                                                                       |
+| `@modelscript/embed`         | `packages/embed`         | ModelScript & ModelScript Network embed client SDK — iframe bridge, Web Component custom elements, and permalink codec                                                                                               |
 | `@modelscript/design-tokens` | `packages/design-tokens` | Shared CSS design tokens and primitive component styles for the documentation site, web application, and IDE webviews                                                                                   |
 | `@modelscript/examples`      | `packages/examples`      | Curated multi-domain reference workspaces (`alm-gitops`, `asme-bpvc-viii-1`, `drone-chassis`, `drone-reachability`, `emt-screening-pack`, `pscad-microgrid`, `sysml-wasm-pack`, `telecom-co-microgrid`) |
-| `modelscript` (`msx`)        | `apps/cli`               | Unified command-line interface (155 commands across `flatten`, `simulate`, `verify`, `dossier`, `gatekeeper`, `ampl`, `powerfactory`, `pslf`, `fmu`, `csg`, `surrogate`, etc.)                          |
+| `modelscript` (`msx`)        | `apps/cli`               | Unified command-line interface (156 commands across `flatten`, `simulate`, `verify`, `dossier`, `gatekeeper`, `ampl`, `powerfactory`, `pslf`, `fmu`, `csg`, `surrogate`, etc.)      |
 | `@modelscript/api`           | `apps/api`               | REST, GraphQL, SPARQL, Regulatory Dossier, Grid Gatekeeper, and WebSocket simulation backend server                                                                                                     |
 | `@modelscript/docs`          | `apps/docs`              | Unified `modelscript.org` website and VitePress documentation portal                                                                                                                                    |
-| `@modelscript/ide`           | `apps/ide`               | ModelScript Studio (VS Code Web) with GitHub/GitLab repository integration                                                                                                                                   |
-| `@modelscript/web`           | `apps/web`               | Ansatz Web application (ModelScript Editor, ModelScript Studio, Package Registry, and social modeling platform)                                                                                         |
+| `@modelscript/ide`           | `apps/ide`               | ModelScript Studio (VS Code Web) with GitHub/GitLab repository integration                                                                                                                              |
+| `@modelscript/web`           | `apps/web`               | ModelScript Web application (ModelScript Editor, ModelScript Studio, Package Registry, and social modeling platform)                                                                                         |
 | `@modelscript/ee`            | `ee`                     | Enterprise Edition (`LicenseRef-ModelScript-Enterprise`) — Ed25519 license verification, SSO/SAML, RBAC, Slurm HPC dispatcher, Digital Twin Historian, HIL                                              |
 
 ================================================================================
@@ -2665,9 +2665,9 @@ DOCUMENT: Monorepo & Taxonomy
 CANONICAL URL: https://modelscript.org/architecture/monorepo
 ================================================================================
 
-# Monorepo Architecture: ModelScript & Ansatz
+# Monorepo Architecture: ModelScript & ModelScript Network
 
-ModelScript and Ansatz are developed together within a single unified monorepo. This document details the architectural rationale, the four-layer taxonomy, and the boundary enforcement mechanisms that keep the computational engine decoupled from web and cloud platforms.
+ModelScript and ModelScript Network are developed together within a single unified monorepo. This document details the architectural rationale, the four-layer taxonomy, and the boundary enforcement mechanisms that keep the computational engine decoupled from web and cloud platforms.
 
 ---
 
@@ -2680,8 +2680,8 @@ To maintain modularity and avoid circular dependencies, the codebase is structur
 │ Layer 4: Enterprise Edition (ee/)                                     │
 │   • Air-gapped Ed25519 licensing, ITAR / NERC CIP, FDA 21 CFR Part 11  │
 ├────────────────────────────────────────────────────────────────────────┤
-│ Layer 3: The Ansatz Network (apps/web, apps/api, packages/embed…)     │
-│   • ansatz.social, package registry, ActivityPub, Cloud HPC, billing   │
+│ Layer 3: ModelScript Network (apps/web, apps/api, packages/embed…)      │
+│   • modelscript.net, package registry, ActivityPub, Cloud HPC, billing   │
 ├────────────────────────────────────────────────────────────────────────┤
 │ Layer 2: Developer Tooling & Surfaces (apps/cli, ide, docs, pkgs/…)    │
 │   • msx CLI, VS Code Web IDE, editor core, examples, VitePress portal  │
@@ -2702,10 +2702,10 @@ To maintain modularity and avoid circular dependencies, the codebase is structur
 - **Directories:** `apps/cli`, `apps/ide`, `apps/docs`, `packages/{ide,editor,examples}`.
 - **Rule:** User-facing toolchains, embeddable editor components, reference workspaces, and documentation. Imports from Layer 1 to expose commands (`msx`), IDE extensions, and the reference manual.
 
-### Layer 3: The Ansatz Network
+### Layer 3: ModelScript Network
 
 - **Directories:** `apps/web`, `apps/api`, `packages/embed`, `packages/react`, `packages/design-tokens`.
-- **Rule:** The flagship web platform (`ansatz.social`), polyglot package registry, ActivityPub federation, Slurm HPC cluster execution, and enterprise team governance.
+- **Rule:** The flagship web platform (`modelscript.net`), polyglot package registry, ActivityPub federation, Slurm HPC cluster execution, and enterprise team governance.
 - **Relationship:** Consumes Layer 1 and Layer 2 packages via workspace dependencies, providing the visual modeling and collaborative cloud surface for the compiler.
 
 ### Layer 4: Enterprise Edition
@@ -2719,7 +2719,7 @@ To maintain modularity and avoid circular dependencies, the codebase is structur
 
 ### 1. Atomic Co-Evolution
 
-Ansatz is a scientific and engineering platform, not a simple CRUD service. When changes occur in the WebAssembly DAE arena, the CST parser nodes, or the solver output formats, the API dispatch layer and the browser-native WebAssembly UI are updated in the same commit.
+ModelScript Network is a scientific and engineering platform, not a simple CRUD service. When changes occur in the WebAssembly DAE arena, the CST parser nodes, or the solver output formats, the API dispatch layer and the browser-native WebAssembly UI are updated in the same commit.
 
 ### 2. Elimination of Publishing Bottlenecks
 
@@ -6055,8 +6055,8 @@ The CLI parser (`apps/cli/src/main.ts`) intercepts global execution flags prior 
 | Variable                                     | Default                  | Description                                                                                                                                                                                    |
 | :------------------------------------------- | :----------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `NO_COLOR`                                   | Unset                    | When set to any non-empty value, disables ANSI color sequences in terminal diagnostics, tables, and diff output.                                                                               |
-| `ANSATZ_API_URL` / `MODELSCRIPT_API_URL`     | `http://localhost:3000`  | Base URL for the Ansatz Network, Package Registry, and Cloud HPC dispatch API (`~/.ansatzrc` / `~/.modelscriptrc` fallback).                                                                   |
-| `ANSATZ_API_TOKEN` / `MODELSCRIPT_API_TOKEN` | Unset                    | Bearer token (`JWT` or `ms_bot_*` service token) used for non-interactive authentication against the Registry, Cloud HPC, and Hub APIs (also accepts `ANSATZ_TOKEN` or `MODELSCRIPT_TOKEN`).   |
+| `MODELSCRIPT_API_URL` / `MODELSCRIPT_API_URL`     | `http://localhost:3000`  | Base URL for the ModelScript Network, Package Registry, and Cloud HPC dispatch API (`~/.modelscriptrc` / `~/.modelscriptrc` fallback).                                                                   |
+| `MODELSCRIPT_API_TOKEN` / `MODELSCRIPT_API_TOKEN` | Unset                    | Bearer token (`JWT` or `ms_bot_*` service token) used for non-interactive authentication against the Registry, Cloud HPC, and Hub APIs (also accepts `MODELSCRIPT_TOKEN` or `MODELSCRIPT_TOKEN`).   |
 | `MSX_EDITION`                                | `ee`                     | Runtime edition selector (`ee` for Enterprise Edition, `ce` for pure `AGPL-3.0-or-later` Community Edition). Setting `MSX_EDITION=ce` disables all `@modelscript/ee` commands and subsystems.  |
 | `MSX_LICENSE_KEY`                            | Unset                    | Offline Ed25519-signed Enterprise license token (`msx_lic_<payload>.<sig>`) unlocking Enterprise CLI commands (`cloud`, `hil`, `attest`, `digital-twin`, `compliance`, `oslc`, `sysmlv2-api`). |
 | `MSX_LICENSE_ENFORCE`                        | `false` (`true` in prod) | When `true`, strictly requires a valid `MSX_LICENSE_KEY` before executing Enterprise CLI commands (otherwise runs in 30-day local evaluation mode).                                            |
@@ -6079,7 +6079,7 @@ When `--daemon` is passed, `msx` connects to the local Unix domain socket (`~/.m
 
 ## Complete Command Reference by Category
 
-The `msx` CLI registers **155 commands** organized across **169 documented engineering formats** (119 Beta, 47 Alpha, 3 Pre-Alpha) and six functional domains. See [CLI Commands](./commands.md) for exhaustive flag tables and examples for every command.
+The `msx` CLI registers **156 commands** organized across **169 documented engineering formats** (119 Beta, 47 Alpha, 3 Pre-Alpha) and six functional domains. See [CLI Commands](./commands.md) for exhaustive flag tables and examples for every command.
 
 ### 1. Compilation, Simulation & Optimization
 
@@ -6127,94 +6127,94 @@ The `msx` CLI registers **155 commands** organized across **169 documented engin
 
 ### 4. Polyglot Digital Thread, Co-Simulation & Domain Solvers
 
-| Command                                               | Aliases                | Summary                                                                                                                                       |
-| :---------------------------------------------------- | :--------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------- |
-| [`domain`](./commands.md#domain)                      | `tool`                 | Invoke domain-specific engineering actions and solvers for any registered language.                                                           |
-| [`inspect`](./commands.md#inspect)                    | `info`, `summary`      | Inspect and summarize engineering models across any supported language.                                                                       |
-| [`render`](./commands.md#render)                      | —                      | Render headless SVG diagrams for Modelica icons/schematics, SysML v2 (BDD/IBD/State/Activity), and PSCAD SLDs.                                |
-| [`fmu`](./commands.md#fmu)                            | `export-fmu`           | Package models into FMI 2.0/3.0 Functional Mock-up Units (`.fmu`) or inspect/import existing FMUs.                                            |
-| [`import-fmu`](./commands.md#import-fmu)              | `fmu-import`           | Unpack an external `.fmu` archive and generate typed Modelica wrapper blocks and SSP bindings.                                                |
-| [`cosim`](./commands.md#cosim)                        | —                      | Orchestrate and inspect distributed FMI/SSP Co-Simulation sessions, participants, and adaptive step optimizers.                               |
-| [`polyglot`](./commands.md#polyglot)                  | —                      | Query cross-language symbol indices, verify digital thread links, and check operational digital twin drift across 169 documented formats.     |
-| [`align`](./commands.md#align)                        | —                      | Reconcile Triple Graph Grammar (TGG) correspondences across SysML v2, Modelica, Spice, and STEP artifacts.                                    |
-| [`sysml`](./commands.md#sysml)                        | —                      | Export, import, check, inspect, and bi-directionally synchronize SysML v2 `.sysml` and Modelica `.mo` models.                                 |
-| [`magicdraw`](./commands.md#magicdraw)                | —                      | Inspect, lint, diff, render diagrams, and migrate MagicDraw / Cameo (`.mdzip`, `.mdxml`, `.xmi`) models to SysML v2, ReqIF, or Modelica.      |
-| [`oslc`](./commands.md#oslc)                          | —                      | Export OSLC 3.0 RDF/Turtle/JSON-LD catalogs or launch a live OSLC Tracked Resource Set (TRS 3.0) server.                                      |
-| [`reqif`](./commands.md#reqif)                        | —                      | Import and export OMG ReqIF 1.2 (`.reqif` / `.reqifz`) requirements exchange archives.                                                        |
-| [`ddp`](./commands.md#ddp)                            | —                      | Inspect, pack, and convert ISO/PAS 81346 Digital Data Packages (`.ddp`) and Asset Administration Shells (`.aasx`).                            |
-| [`dhf`](./commands.md#dhf)                            | —                      | Generate, audit, and inspect FDA 21 CFR Part 820 / ISO 13485 Design History File (DHF) compliance dossiers.                                   |
-| [`ampl`](./commands.md#ampl)                          | —                      | Parse, lint (`M9801`–`M9810`), solve LP/MILP/NLP via COIN-OR CLP/CBC, export ASL `.nl`, and lower AMPL (`.mod`, `.dat`) models.               |
-| [`pscad`](./commands.md#pscad)                        | —                      | Lint, render SLDs, diff, simulate EMT transients, verify IEEE 2800 ride-through, and export `.pscx`/`.pswx` projects.                         |
-| [`psse`](./commands.md#psse)                          | —                      | Inspect, lint, solve AC power flow ($\mathbf{Y}_{\text{bus}}$), short-circuit, and project Siemens PSS/E (`.raw`, `.dyr`).                    |
-| [`matpower`](./commands.md#matpower)                  | —                      | Inspect, lint (`MP2001`–`MP4001`), solve OPF, and project MATPOWER (`.m`) transmission cases to PSS/E and DAE arenas.                         |
-| [`opf`](./opf.md)                                     | —                      | Solve DC/AC Optimal Power Flow, export to AMPL or PNNL ExaGO, solve Unit Commitment, and evaluate N-1 contingency redispatch.                 |
-| [`powerfactory`](./commands.md#powerfactory)          | `pf`                   | Parse, lint (`PF1001`–`PF1008`), compile DSL blocks, solve AC power flow, and project DIgSILENT PowerFactory (`.dz`, `.pfd`, `.xml`, `.dsl`). |
-| [`pslf`](./commands.md#pslf)                          | —                      | Parse, lint (`PSLF-E001`–`PSLF-W003`), solve power flow, and project GE PSLF (`.epc`, `.dyd`) transmission decks.                             |
-| [`cgmes`](./commands.md#cgmes)                        | —                      | Inspect, lint (`C1001`–`C1010`), solve AC/DC OPF, and convert ENTSO-E CIM / CGMES (`.xml`, `.rdf`) grid profiles.                             |
-| [`opendss`](./commands.md#opendss)                    | —                      | Solve unbalanced 3-phase power flow, harmonics, QSTS, IEEE 1547 hosting capacity, and FLISR on OpenDSS (`.dss`) feeders.                      |
-| [`atp`](./commands.md#atp)                            | —                      | Inspect, lint, simulate, and convert ATP-EMTP transient card decks (`.atp`, `.dat`).                                                          |
-| [`comtrade`](./commands.md#comtrade)                  | —                      | Inspect, lint, analyze, and convert IEEE C37.111 COMTRADE fault recordings (`.cfg`, `.dat`, `.cff`).                                          |
-| [`scl`](./commands.md#scl)                            | —                      | Inspect, lint, audit, and convert IEC 61850 Substation Configuration files (`.scd`, `.cid`, `.ssd`).                                          |
-| [`dnp3`](./commands.md#dnp3)                          | —                      | Inspect, lint, process telemetry, and convert IEEE 1815 / DNP3 device profiles (`.dnp3`, `.xml`, `.json`).                                    |
-| [`oneliner`](./commands.md#oneliner)                  | —                      | Inspect, lint, solve short-circuit faults, and convert ASPEN OneLiner / CAPE cases (`.olx`, `.dxt`).                                          |
-| [`sel`](./commands.md#sel)                            | —                      | Inspect, lint, evaluate protection, and convert SEL relay settings (`.rcf`, `.rdb`, `.sel`, `.txt`).                                          |
-| [`ocpp`](./commands.md#ocpp-openadr)                  | —                      | Validate, simulate smart-charging sessions, and lower OCPP 1.6J / 2.0.1 (`.ocpp`) EV charging transcripts.                                    |
-| [`openadr`](./commands.md#ocpp-openadr)               | —                      | Validate, simulate demand-response curtailment events, and lower OpenADR 2.0b / 3.0 (`.openadr`) payloads.                                    |
-| [`optical`](./commands.md#optical-ran-fiber)          | —                      | Compute ITU-T G.694.1 DWDM OSNR/GSNR link budgets and analyze Telcordia SR-4731 OTDR (`.sor`) traces.                                         |
-| [`ran`](./commands.md#optical-ran-fiber)              | —                      | Compute 3GPP TR 38.901 5G NR / LTE RF link budgets, SINR coverage grids, and parse NSMA (`.adf`, `.msi`) antennas.                            |
-| [`fiber`](./commands.md#optical-ran-fiber)            | —                      | Resolve TIA-598-D fiber color codes, trace splice enclosures, and audit SRLG diversity on `.fiber` outside-plant cables.                      |
-| [`spice`](./commands.md#spice)                        | —                      | Simulate DC operating point, transient, and AC frequency sweeps on SPICE (`.cir`, `.sp`, `.net`) netlists.                                    |
-| [`kicad`](./commands.md#kicad)                        | —                      | Lint KiCad `.kicad_pcb`/`.kicad_sch`, run ERC/DRC, extract RLGC parasitics, check consistency, and translate IPC-2581 / IDX / SPICE.          |
-| [`atopile`](./commands.md#atopile)                    | —                      | Lint Atopile (`.ato`) code-first hardware designs, run tolerance UQ, elaborate netlists, and export IPC-2581C XML.                            |
-| [`verilog-a`](./commands.md#verilog-a)                | —                      | Inspect, validate, lower to DAE, and project Verilog-A / Verilog-AMS compact models (`.va`, `.vams`).                                         |
-| [`ibis`](./commands.md#ibis)                          | —                      | Inspect, lint, evaluate, and lower ANSI/EIA-656-B IBIS buffer models (`.ibs`).                                                                |
-| [`touchstone`](./commands.md#touchstone)              | —                      | Inspect, lint, verify passivity, and lower Touchstone N-Port models (`.s1p` ... `.sNp`, `.ts`).                                               |
-| [`olga`](./commands.md#olga)                          | —                      | Simulate 1D drift-flux multiphase flow, severe slugging, PVT flash, and verify flow assurance on OLGA (`.opi`, `.key`) decks.                 |
-| [`lps`](./commands.md#lps)                            | —                      | Simulate transient gas/liquid networks, line pack, and hydrogen blends in PipelineStudio (`.lps`, `.tgx`, `.tlx`) models.                     |
-| [`eclipse`](./commands.md#eclipse)                    | —                      | Inspect, lint, solve reservoir depletion, and lower ECLIPSE-format reservoir decks (`.data`, `.dat`, `.inc`).                                 |
-| [`aspen`](./commands.md#aspen)                        | —                      | Inspect, lint, solve, and lower Aspen-compatible chemical process flowsheets (`.in`, `.inp`, `.bkp`).                                         |
-| [`relap5`](./commands.md#relap5)                      | —                      | Inspect, lint, solve kinetics, and lower RELAP5-3D thermal-hydraulic reactor decks (`.i`, `.inp`, `.r5`).                                     |
-| [`energyplus`](./commands.md#energyplus)              | —                      | Inspect, validate, lower to DAE, and project US DOE EnergyPlus building models (`.idf`, `.epJSON`).                                           |
-| [`epanet`](./commands.md#epanet-swmm-hec-ras)         | —                      | Solve Global Gradient hydraulics, WQ chlorine decay, fire-flow, pump energy, and AWWA M36 audits on EPANET (`.inp`) networks.                 |
-| [`swmm`](./commands.md#epanet-swmm-hec-ras)           | —                      | Solve 1D Saint-Venant dynamic wave stormwater routing, detention pond sizing, and LID controls on EPA SWMM (`.inp`) models.                   |
-| [`hec-ras`](./commands.md#epanet-swmm-hec-ras)        | `hecras`               | Solve 1D standard-step steady water surface profiles and floodplains on USACE HEC-RAS (`.prj`, `.g01`) river geometries.                      |
-| [`hec-hms`](./commands.md#hec-hms)                    | —                      | Inspect, lint, simulate runoff, and convert HEC-HMS hydrologic basin models (`.basin`, `.hms`).                                               |
-| [`waterml`](./commands.md#waterml)                    | —                      | Inspect, lint, fit rating curves, and convert OGC WaterML timeseries (`.waterml`, `.wml2`, `.xml`, `.json`).                                  |
-| [`asm`](./commands.md#asm)                            | —                      | Inspect, lint, simulate biokinetics, and convert IWA Activated Sludge Models (`.asm`, `.bsm`, `.wrrf`).                                       |
-| [`tough`](./commands.md#tough-modflow-landgem-gtfs)   | `tough2`               | Parse, lint, and simulate non-isothermal multiphase subsurface & geothermal reservoirs on TOUGH2/TOUGH3 (`.tough`) decks.                     |
-| [`modflow`](./commands.md#tough-modflow-landgem-gtfs) | `mf6`                  | Solve 3D Darcy finite-difference groundwater head and pumping drawdowns on USGS MODFLOW 6 (`.nam`, `.dis`) models.                            |
-| [`landgem`](./commands.md#tough-modflow-landgem-gtfs) | —                      | Compute first-order landfill methane generation kinetics and biogas CHP energy yield on US EPA LandGEM (`.landgem`) decks.                    |
-| [`gtfs`](./commands.md#tough-modflow-landgem-gtfs)    | —                      | Validate transit feeds, headways, and lower electric bus/rail fleet schedules to DAE on GTFS (`.gtfs`) datasets.                              |
-| [`simulink`](./commands.md#simulink)                  | —                      | Inspect, lint, lower to DAE, and project MATLAB Simulink (`.slx`, `.mdl`) control block diagrams to Modelica.                                 |
-| [`autosar`](./commands.md#autosar)                    | —                      | Inspect, lint, simulate the discrete Virtual RTE scheduler, and project AUTOSAR (`.arxml`) architectures.                                     |
-| [`opendrive`](./commands.md#opendrive)                | —                      | Inspect, validate, sample clothoids, lower to DAE, and project OpenDRIVE road networks (`.xodr`, `.xml`).                                     |
-| [`openscenario`](./commands.md#openscenario)          | —                      | Inspect, lint, simulate, and lower ASAM OpenSCENARIO scenario files (`.xosc`, `.osc`).                                                        |
-| [`plcopen`](./commands.md#plcopen)                    | —                      | Inspect, validate, simulate, and project IEC 61131-3 PLCopen XML & Structured Text models (`.xml`, `.plcopen`, `.st`).                        |
-| [`urdf`](./commands.md#urdf)                          | —                      | Validate kinematic trees, evaluate Featherstone RNEA inverse dynamics, and project ROS URDF/Xacro (`.urdf`, `.xacro`) robots.                 |
-| [`simpack`](./commands.md#simpack)                    | —                      | Analyze Grübler spatial mobility, lint markers/joints, and simulate SIMPACK (`.spck`, `.sim`) multibody systems.                              |
-| [`gensys`](./commands.md#gensys)                      | —                      | Verify EN 14363 derailment safety ($Y/Q \le 0.80$), FASTSIM contact, and simulate GENSYS (`.calc`) rail vehicles.                             |
-| [`adams`](./commands.md#adams)                        | —                      | Analyze spatial mobility, lint markers, and project MSC Adams (`.adm`, `.cmd`) multibody mechanisms.                                          |
-| [`jsbsim`](./commands.md#jsbsim)                      | —                      | Inspect, lint, simulate 6-DOF flight dynamics, and lower JSBSim models (`.xml`).                                                              |
-| [`ccsds`](./commands.md#ccsds)                        | —                      | Inspect, validate, propagate, lower to DAE, and project CCSDS and XTCE spacecraft data (`.oem`, `.opm`, `.omm`, `.xtce`).                     |
-| [`easy5`](./commands.md#easy5)                        | —                      | Inspect, lint, linearize, and project EASY5 (`.ez5`, `.ezm`) aerospace and fluid-thermal schematics.                                          |
-| [`gtsuite`](./commands.md#gtsuite)                    | —                      | Inspect, lint compressor surge/CFL bounds, and simulate GT-SUITE (`.gtm`, `.gtd`) engine and powertrain models.                               |
-| [`sima`](./commands.md#sima)                          | —                      | Verify DNV-OS-E301 mooring tension safety factors and vessel offsets on SIMA (`.sima`, `.inp`) offshore models.                               |
-| [`rocets`](./commands.md#rocets)                      | —                      | Balance turbopump flows, check chamber mixture ratios, and simulate NASA ROCETS (`.roc`, `.deck`) propulsion decks.                           |
-| [`cfd`](./commands.md#cfd)                            | —                      | Inspect, lint, solve, and project CFD aerodynamic models (`.cfg`, `.foam`, `.su2`).                                                           |
-| [`fea`](./commands.md#fea)                            | —                      | Inspect, lint, solve, and project FEA structural models (`.inp`, `.bdf`, `.dat`).                                                             |
-| [`c`](./commands.md#c)                                | —                      | Inspect, lint, and bridge C99/ANSI C files and headers (`.c`, `.h`).                                                                          |
-| [`qif`](./commands.md#qif)                            | —                      | Validate ASME Y14.5 GD&T rules, compute SPC capability ($C_p, C_{pk}$, TUR), and reconcile STEP AP242 with ISO 23952 `.qif`.                  |
-| [`oscal`](./commands.md#oscal)                        | —                      | Resolve control baselines, audit NIST SP 800-53 / SP 800-82 CPS compliance, and project NIST OSCAL security models.                           |
-| [`aml`](./commands.md#aml)                            | `automationml`, `caex` | Validate IEC 62714 CAEX hierarchies, run closed-loop Virtual PLC commissioning, and project `.aml` workcells.                                 |
-| [`sbml`](./commands.md#sbml)                          | —                      | Inspect, lint, simulate biochemical networks, and lower SBML models (`.sbml`, `.xml`).                                                        |
-| [`opensim`](./commands.md#opensim)                    | —                      | Validate musculoskeletal kinematics & Hill-type muscles (`M9101`–`M9110`), simulate activation, and project `.osim` models.                   |
-| [`dicom-rt`](./commands.md#dicom-rt)                  | —                      | Verify QUANTEC OAR dose limits & MLC kinematics (`M9201`–`M9210`), compute DVH/BED/$\text{EQD}_2$, and project `.rtplan`.                     |
-| [`cellml`](./commands.md#cellml)                      | —                      | Validate SI dimensional consistency (`M9301`–`M9310`), integrate electrophysiology ODEs, and project `.cellml` models.                        |
-| [`febio`](./commands.md#febio)                        | `sofa`                 | Validate hyperelastic/biphasic tissue mechanics (`M9401`–`M9410`), solve strain energy, and project `.feb`/`.scn` scenes.                     |
-| [`nifti`](./commands.md#nifti)                        | `nrrd`                 | Validate `qform`/`sform` RAS affine transforms (`M9501`–`M9510`), extract iso-surface meshes, and project `.nii`/`.nrrd`.                     |
-| [`topas`](./commands.md#topas)                        | `gate`                 | Validate hadrontherapy beamlines (`M9601`–`M9610`), compute analytical Bragg peak depth-dose curves, and project `.topas`.                    |
-| [`three-mf`](./commands.md#three-mf)                  | `3mf`                  | Verify 2-manifold watertightness, wall thickness & osteotomy guides (`M9701`–`M9710`), and project `.3mf` surgical guides.                    |
-| [`igtl`](./commands.md#igtl)                          | `openigtlink`          | Validate $SE(3)$ transforms (`M9801`–`M9810`), solve stylus pivot calibration & TRE, and project `.igtl`/`.plus.xml`.                         |
+| Command                                               | Aliases                | Summary                                                                                                                                                     |
+| :---------------------------------------------------- | :--------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [`domain`](./commands.md#domain)                      | `tool`                 | Invoke domain-specific engineering actions and solvers for any registered language.                                                                         |
+| [`inspect`](./commands.md#inspect)                    | `info`, `summary`      | Inspect and summarize engineering models across any supported language.                                                                                     |
+| [`render`](./commands.md#render)                      | —                      | Render headless SVG diagrams for Modelica icons/schematics, SysML v2 (BDD/IBD/State/Activity), and PSCAD SLDs.                                              |
+| [`fmu`](./commands.md#fmu)                            | `export-fmu`           | Package models into FMI 2.0/3.0 Functional Mock-up Units (`.fmu`) or inspect/import existing FMUs.                                                          |
+| [`import-fmu`](./commands.md#import-fmu)              | `fmu-import`           | Unpack an external `.fmu` archive and generate typed Modelica wrapper blocks and SSP bindings.                                                              |
+| [`cosim`](./commands.md#cosim)                        | —                      | Orchestrate and inspect distributed FMI/SSP Co-Simulation sessions, participants, and adaptive step optimizers.                                             |
+| [`polyglot`](./commands.md#polyglot)                  | —                      | Query cross-language symbol indices, verify digital thread links, and check operational digital twin drift across 169 documented formats. |
+| [`align`](./commands.md#align)                        | —                      | Reconcile Triple Graph Grammar (TGG) correspondences across SysML v2, Modelica, Spice, and STEP artifacts.                                                  |
+| [`sysml`](./commands.md#sysml)                        | —                      | Export, import, check, inspect, and bi-directionally synchronize SysML v2 `.sysml` and Modelica `.mo` models.                                               |
+| [`magicdraw`](./commands.md#magicdraw)                | —                      | Inspect, lint, diff, render diagrams, and migrate MagicDraw / Cameo (`.mdzip`, `.mdxml`, `.xmi`) models to SysML v2, ReqIF, or Modelica.                    |
+| [`oslc`](./commands.md#oslc)                          | —                      | Export OSLC 3.0 RDF/Turtle/JSON-LD catalogs or launch a live OSLC Tracked Resource Set (TRS 3.0) server.                                                    |
+| [`reqif`](./commands.md#reqif)                        | —                      | Import and export OMG ReqIF 1.2 (`.reqif` / `.reqifz`) requirements exchange archives.                                                                      |
+| [`ddp`](./commands.md#ddp)                            | —                      | Inspect, pack, and convert ISO/PAS 81346 Digital Data Packages (`.ddp`) and Asset Administration Shells (`.aasx`).                                          |
+| [`dhf`](./commands.md#dhf)                            | —                      | Generate, audit, and inspect FDA 21 CFR Part 820 / ISO 13485 Design History File (DHF) compliance dossiers.                                                 |
+| [`ampl`](./commands.md#ampl)                          | —                      | Parse, lint (`M9801`–`M9810`), solve LP/MILP/NLP via COIN-OR CLP/CBC, export ASL `.nl`, and lower AMPL (`.mod`, `.dat`) models.                             |
+| [`pscad`](./commands.md#pscad)                        | —                      | Lint, render SLDs, diff, simulate EMT transients, verify IEEE 2800 ride-through, and export `.pscx`/`.pswx` projects.                                       |
+| [`psse`](./commands.md#psse)                          | —                      | Inspect, lint, solve AC power flow ($\mathbf{Y}_{\text{bus}}$), short-circuit, and project Siemens PSS/E (`.raw`, `.dyr`).                                  |
+| [`matpower`](./commands.md#matpower)                  | —                      | Inspect, lint (`MP2001`–`MP4001`), solve OPF, and project MATPOWER (`.m`) transmission cases to PSS/E and DAE arenas.                                       |
+| [`opf`](./opf.md)                                     | —                      | Solve DC/AC Optimal Power Flow, export to AMPL or PNNL ExaGO, solve Unit Commitment, and evaluate N-1 contingency redispatch.                               |
+| [`powerfactory`](./commands.md#powerfactory)          | `pf`                   | Parse, lint (`PF1001`–`PF1008`), compile DSL blocks, solve AC power flow, and project DIgSILENT PowerFactory (`.dz`, `.pfd`, `.xml`, `.dsl`).               |
+| [`pslf`](./commands.md#pslf)                          | —                      | Parse, lint (`PSLF-E001`–`PSLF-W003`), solve power flow, and project GE PSLF (`.epc`, `.dyd`) transmission decks.                                           |
+| [`cgmes`](./commands.md#cgmes)                        | —                      | Inspect, lint (`C1001`–`C1010`), solve AC/DC OPF, and convert ENTSO-E CIM / CGMES (`.xml`, `.rdf`) grid profiles.                                           |
+| [`opendss`](./commands.md#opendss)                    | —                      | Solve unbalanced 3-phase power flow, harmonics, QSTS, IEEE 1547 hosting capacity, and FLISR on OpenDSS (`.dss`) feeders.                                    |
+| [`atp`](./commands.md#atp)                            | —                      | Inspect, lint, simulate, and convert ATP-EMTP transient card decks (`.atp`, `.dat`).                                                                        |
+| [`comtrade`](./commands.md#comtrade)                  | —                      | Inspect, lint, analyze, and convert IEEE C37.111 COMTRADE fault recordings (`.cfg`, `.dat`, `.cff`).                                                        |
+| [`scl`](./commands.md#scl)                            | —                      | Inspect, lint, audit, and convert IEC 61850 Substation Configuration files (`.scd`, `.cid`, `.ssd`).                                                        |
+| [`dnp3`](./commands.md#dnp3)                          | —                      | Inspect, lint, process telemetry, and convert IEEE 1815 / DNP3 device profiles (`.dnp3`, `.xml`, `.json`).                                                  |
+| [`oneliner`](./commands.md#oneliner)                  | —                      | Inspect, lint, solve short-circuit faults, and convert ASPEN OneLiner / CAPE cases (`.olx`, `.dxt`).                                                        |
+| [`sel`](./commands.md#sel)                            | —                      | Inspect, lint, evaluate protection, and convert SEL relay settings (`.rcf`, `.rdb`, `.sel`, `.txt`).                                                        |
+| [`ocpp`](./commands.md#ocpp-openadr)                  | —                      | Validate, simulate smart-charging sessions, and lower OCPP 1.6J / 2.0.1 (`.ocpp`) EV charging transcripts.                                                  |
+| [`openadr`](./commands.md#ocpp-openadr)               | —                      | Validate, simulate demand-response curtailment events, and lower OpenADR 2.0b / 3.0 (`.openadr`) payloads.                                                  |
+| [`optical`](./commands.md#optical-ran-fiber)          | —                      | Compute ITU-T G.694.1 DWDM OSNR/GSNR link budgets and analyze Telcordia SR-4731 OTDR (`.sor`) traces.                                                       |
+| [`ran`](./commands.md#optical-ran-fiber)              | —                      | Compute 3GPP TR 38.901 5G NR / LTE RF link budgets, SINR coverage grids, and parse NSMA (`.adf`, `.msi`) antennas.                                          |
+| [`fiber`](./commands.md#optical-ran-fiber)            | —                      | Resolve TIA-598-D fiber color codes, trace splice enclosures, and audit SRLG diversity on `.fiber` outside-plant cables.                                    |
+| [`spice`](./commands.md#spice)                        | —                      | Simulate DC operating point, transient, and AC frequency sweeps on SPICE (`.cir`, `.sp`, `.net`) netlists.                                                  |
+| [`kicad`](./commands.md#kicad)                        | —                      | Lint KiCad `.kicad_pcb`/`.kicad_sch`, run ERC/DRC, extract RLGC parasitics, check consistency, and translate IPC-2581 / IDX / SPICE.                        |
+| [`atopile`](./commands.md#atopile)                    | —                      | Lint Atopile (`.ato`) code-first hardware designs, run tolerance UQ, elaborate netlists, and export IPC-2581C XML.                                          |
+| [`verilog-a`](./commands.md#verilog-a)                | —                      | Inspect, validate, lower to DAE, and project Verilog-A / Verilog-AMS compact models (`.va`, `.vams`).                                                       |
+| [`ibis`](./commands.md#ibis)                          | —                      | Inspect, lint, evaluate, and lower ANSI/EIA-656-B IBIS buffer models (`.ibs`).                                                                              |
+| [`touchstone`](./commands.md#touchstone)              | —                      | Inspect, lint, verify passivity, and lower Touchstone N-Port models (`.s1p` ... `.sNp`, `.ts`).                                                             |
+| [`olga`](./commands.md#olga)                          | —                      | Simulate 1D drift-flux multiphase flow, severe slugging, PVT flash, and verify flow assurance on OLGA (`.opi`, `.key`) decks.                               |
+| [`lps`](./commands.md#lps)                            | —                      | Simulate transient gas/liquid networks, line pack, and hydrogen blends in PipelineStudio (`.lps`, `.tgx`, `.tlx`) models.                                   |
+| [`eclipse`](./commands.md#eclipse)                    | —                      | Inspect, lint, solve reservoir depletion, and lower ECLIPSE-format reservoir decks (`.data`, `.dat`, `.inc`).                                               |
+| [`aspen`](./commands.md#aspen)                        | —                      | Inspect, lint, solve, and lower Aspen-compatible chemical process flowsheets (`.in`, `.inp`, `.bkp`).                                                       |
+| [`relap5`](./commands.md#relap5)                      | —                      | Inspect, lint, solve kinetics, and lower RELAP5-3D thermal-hydraulic reactor decks (`.i`, `.inp`, `.r5`).                                                   |
+| [`energyplus`](./commands.md#energyplus)              | —                      | Inspect, validate, lower to DAE, and project US DOE EnergyPlus building models (`.idf`, `.epJSON`).                                                         |
+| [`epanet`](./commands.md#epanet-swmm-hec-ras)         | —                      | Solve Global Gradient hydraulics, WQ chlorine decay, fire-flow, pump energy, and AWWA M36 audits on EPANET (`.inp`) networks.                               |
+| [`swmm`](./commands.md#epanet-swmm-hec-ras)           | —                      | Solve 1D Saint-Venant dynamic wave stormwater routing, detention pond sizing, and LID controls on EPA SWMM (`.inp`) models.                                 |
+| [`hec-ras`](./commands.md#epanet-swmm-hec-ras)        | `hecras`               | Solve 1D standard-step steady water surface profiles and floodplains on USACE HEC-RAS (`.prj`, `.g01`) river geometries.                                    |
+| [`hec-hms`](./commands.md#hec-hms)                    | —                      | Inspect, lint, simulate runoff, and convert HEC-HMS hydrologic basin models (`.basin`, `.hms`).                                                             |
+| [`waterml`](./commands.md#waterml)                    | —                      | Inspect, lint, fit rating curves, and convert OGC WaterML timeseries (`.waterml`, `.wml2`, `.xml`, `.json`).                                                |
+| [`asm`](./commands.md#asm)                            | —                      | Inspect, lint, simulate biokinetics, and convert IWA Activated Sludge Models (`.asm`, `.bsm`, `.wrrf`).                                                     |
+| [`tough`](./commands.md#tough-modflow-landgem-gtfs)   | `tough2`               | Parse, lint, and simulate non-isothermal multiphase subsurface & geothermal reservoirs on TOUGH2/TOUGH3 (`.tough`) decks.                                   |
+| [`modflow`](./commands.md#tough-modflow-landgem-gtfs) | `mf6`                  | Solve 3D Darcy finite-difference groundwater head and pumping drawdowns on USGS MODFLOW 6 (`.nam`, `.dis`) models.                                          |
+| [`landgem`](./commands.md#tough-modflow-landgem-gtfs) | —                      | Compute first-order landfill methane generation kinetics and biogas CHP energy yield on US EPA LandGEM (`.landgem`) decks.                                  |
+| [`gtfs`](./commands.md#tough-modflow-landgem-gtfs)    | —                      | Validate transit feeds, headways, and lower electric bus/rail fleet schedules to DAE on GTFS (`.gtfs`) datasets.                                            |
+| [`simulink`](./commands.md#simulink)                  | —                      | Inspect, lint, lower to DAE, and project MATLAB Simulink (`.slx`, `.mdl`) control block diagrams to Modelica.                                               |
+| [`autosar`](./commands.md#autosar)                    | —                      | Inspect, lint, simulate the discrete Virtual RTE scheduler, and project AUTOSAR (`.arxml`) architectures.                                                   |
+| [`opendrive`](./commands.md#opendrive)                | —                      | Inspect, validate, sample clothoids, lower to DAE, and project OpenDRIVE road networks (`.xodr`, `.xml`).                                                   |
+| [`openscenario`](./commands.md#openscenario)          | —                      | Inspect, lint, simulate, and lower ASAM OpenSCENARIO scenario files (`.xosc`, `.osc`).                                                                      |
+| [`plcopen`](./commands.md#plcopen)                    | —                      | Inspect, validate, simulate, and project IEC 61131-3 PLCopen XML & Structured Text models (`.xml`, `.plcopen`, `.st`).                                      |
+| [`urdf`](./commands.md#urdf)                          | —                      | Validate kinematic trees, evaluate Featherstone RNEA inverse dynamics, and project ROS URDF/Xacro (`.urdf`, `.xacro`) robots.                               |
+| [`simpack`](./commands.md#simpack)                    | —                      | Analyze Grübler spatial mobility, lint markers/joints, and simulate SIMPACK (`.spck`, `.sim`) multibody systems.                                            |
+| [`gensys`](./commands.md#gensys)                      | —                      | Verify EN 14363 derailment safety ($Y/Q \le 0.80$), FASTSIM contact, and simulate GENSYS (`.calc`) rail vehicles.                                           |
+| [`adams`](./commands.md#adams)                        | —                      | Analyze spatial mobility, lint markers, and project MSC Adams (`.adm`, `.cmd`) multibody mechanisms.                                                        |
+| [`jsbsim`](./commands.md#jsbsim)                      | —                      | Inspect, lint, simulate 6-DOF flight dynamics, and lower JSBSim models (`.xml`).                                                                            |
+| [`ccsds`](./commands.md#ccsds)                        | —                      | Inspect, validate, propagate, lower to DAE, and project CCSDS and XTCE spacecraft data (`.oem`, `.opm`, `.omm`, `.xtce`).                                   |
+| [`easy5`](./commands.md#easy5)                        | —                      | Inspect, lint, linearize, and project EASY5 (`.ez5`, `.ezm`) aerospace and fluid-thermal schematics.                                                        |
+| [`gtsuite`](./commands.md#gtsuite)                    | —                      | Inspect, lint compressor surge/CFL bounds, and simulate GT-SUITE (`.gtm`, `.gtd`) engine and powertrain models.                                             |
+| [`sima`](./commands.md#sima)                          | —                      | Verify DNV-OS-E301 mooring tension safety factors and vessel offsets on SIMA (`.sima`, `.inp`) offshore models.                                             |
+| [`rocets`](./commands.md#rocets)                      | —                      | Balance turbopump flows, check chamber mixture ratios, and simulate NASA ROCETS (`.roc`, `.deck`) propulsion decks.                                         |
+| [`cfd`](./commands.md#cfd)                            | —                      | Inspect, lint, solve, and project CFD aerodynamic models (`.cfg`, `.foam`, `.su2`).                                                                         |
+| [`fea`](./commands.md#fea)                            | —                      | Inspect, lint, solve, and project FEA structural models (`.inp`, `.bdf`, `.dat`).                                                                           |
+| [`c`](./commands.md#c)                                | —                      | Inspect, lint, and bridge C99/ANSI C files and headers (`.c`, `.h`).                                                                                        |
+| [`qif`](./commands.md#qif)                            | —                      | Validate ASME Y14.5 GD&T rules, compute SPC capability ($C_p, C_{pk}$, TUR), and reconcile STEP AP242 with ISO 23952 `.qif`.                                |
+| [`oscal`](./commands.md#oscal)                        | —                      | Resolve control baselines, audit NIST SP 800-53 / SP 800-82 CPS compliance, and project NIST OSCAL security models.                                         |
+| [`aml`](./commands.md#aml)                            | `automationml`, `caex` | Validate IEC 62714 CAEX hierarchies, run closed-loop Virtual PLC commissioning, and project `.aml` workcells.                                               |
+| [`sbml`](./commands.md#sbml)                          | —                      | Inspect, lint, simulate biochemical networks, and lower SBML models (`.sbml`, `.xml`).                                                                      |
+| [`opensim`](./commands.md#opensim)                    | —                      | Validate musculoskeletal kinematics & Hill-type muscles (`M9101`–`M9110`), simulate activation, and project `.osim` models.                                 |
+| [`dicom-rt`](./commands.md#dicom-rt)                  | —                      | Verify QUANTEC OAR dose limits & MLC kinematics (`M9201`–`M9210`), compute DVH/BED/$\text{EQD}_2$, and project `.rtplan`.                                   |
+| [`cellml`](./commands.md#cellml)                      | —                      | Validate SI dimensional consistency (`M9301`–`M9310`), integrate electrophysiology ODEs, and project `.cellml` models.                                      |
+| [`febio`](./commands.md#febio)                        | `sofa`                 | Validate hyperelastic/biphasic tissue mechanics (`M9401`–`M9410`), solve strain energy, and project `.feb`/`.scn` scenes.                                   |
+| [`nifti`](./commands.md#nifti)                        | `nrrd`                 | Validate `qform`/`sform` RAS affine transforms (`M9501`–`M9510`), extract iso-surface meshes, and project `.nii`/`.nrrd`.                                   |
+| [`topas`](./commands.md#topas)                        | `gate`                 | Validate hadrontherapy beamlines (`M9601`–`M9610`), compute analytical Bragg peak depth-dose curves, and project `.topas`.                                  |
+| [`three-mf`](./commands.md#three-mf)                  | `3mf`                  | Verify 2-manifold watertightness, wall thickness & osteotomy guides (`M9701`–`M9710`), and project `.3mf` surgical guides.                                  |
+| [`igtl`](./commands.md#igtl)                          | `openigtlink`          | Validate $SE(3)$ transforms (`M9801`–`M9810`), solve stylus pivot calibration & TRE, and project `.igtl`/`.plus.xml`.                                       |
 
 ### 5. Language Workbench, Daemon & IDE Tooling
 
@@ -6226,35 +6226,35 @@ The `msx` CLI registers **155 commands** organized across **169 documented engin
 | [`init-kernel`](./commands.md#init-kernel) | —       | Scaffold a SysML v2 + AssemblyScript or TypeScript capability kernel package.                                |
 | [`language`](./commands.md#language)       | `lang`  | List, dynamically register, or unregister custom language plugins in the workspace registry.                 |
 | [`lsp`](./commands.md#lsp)                 | —       | Launch the multi-language ModelScript Language Server Protocol (LSP) server over `stdio` or TCP/IPC sockets. |
-| [`ansatz`](./commands.md#ansatz)           | —       | Start a local interactive web ansatz server for testing grammars, CSTs, and DAE compilation.                 |
+| [`modelscript`](./commands.md#modelscript)           | —       | Start a local interactive web modelscript server for testing grammars, CSTs, and DAE compilation.                 |
 | [`sandbox`](./commands.md#sandbox)         | —       | Execute untrusted scripts or models inside a resource-capped, capability-isolated WebAssembly sandbox.       |
 
 ### 6. Package Registry, ALM Sync, Cloud HPC & Hub Administration
 
-| Command                                                   | Aliases          | Summary                                                                                                             |
-| :-------------------------------------------------------- | :--------------- | :------------------------------------------------------------------------------------------------------------------ |
-| [`init`](./commands.md#init)                              | —                | Initialize a new `modelscript.yaml` package manifest in the current directory.                                      |
-| [`remote`](./commands.md#remote)                          | —                | Manage protocol/API ALM remotes (DOORS Next, Jama, Codebeamer, Polarion, Jira) in `modelscript.yaml`.               |
-| [`sync`](./commands.md#sync)                              | —                | Synchronize protocol/API ALM dependencies (`pull`, `status`, `push`) and update `modelscript.lock`.                 |
-| [`login`](./commands.md#login-logout-whoami)              | —                | Authenticate with the Ansatz Package Registry / Platform and store credentials in `~/.ansatzrc`.                    |
-| [`logout`](./commands.md#login-logout-whoami)             | —                | Remove stored authentication tokens from `~/.ansatzrc` / `~/.modelscriptrc`.                                        |
-| [`whoami`](./commands.md#login-logout-whoami)             | —                | Display the currently authenticated user, organization roles, and active registry endpoint.                         |
-| [`token`](./commands.md#token)                            | —                | Manage granular personal access tokens (`create`, `list`, `revoke`).                                                |
-| [`install`](./commands.md#install)                        | `i`, `add`       | Resolve, verify, and install versioned dependencies from the Ansatz Package Registry into `.modelscript/packages/`. |
-| [`stdlib`](./commands.md#stdlib)                          | —                | Browse, search, and bootstrap official standard libraries across all 169 documented engineering formats.            |
-| [`pack`](./commands.md#pack-publish-unpublish)            | —                | Create a deterministic, SHA-256 content-addressed `.zip` package archive from the workspace.                        |
-| [`publish`](./commands.md#pack-publish-unpublish)         | —                | Sign (Ed25519) and publish a package archive to the Ansatz Package Registry.                                        |
-| [`unpublish`](./commands.md#pack-publish-unpublish)       | —                | Retract or deprecate a published package version from the Ansatz Package Registry.                                  |
-| [`deprecate`](./commands.md#deprecate-yank-vendor-mirror) | `undeprecate`    | Mark or unmark a published package version or range as deprecated in the Ansatz Package Registry.                   |
-| [`yank`](./commands.md#deprecate-yank-vendor-mirror)      | `unyank`         | Yank or restore a package version in new dependency resolutions while preserving `modelscript.lock` builds.         |
-| [`vendor`](./commands.md#deprecate-yank-vendor-mirror)    | —                | Vendor all transitive dependencies into a self-contained offline directory with SHA-256 integrity manifests.        |
-| [`mirror`](./commands.md#deprecate-yank-vendor-mirror)    | —                | Synchronize registry packages into an air-gapped enterprise mirror bundle.                                          |
-| [`cloud`](./commands.md#cloud)                            | —                | Dispatch containerized simulation and CAE jobs to remote Slurm HPC clusters and manage compute credits.             |
-| [`hub`](./commands.md#hub-db-archive)                     | `ansatz`, `node` | Initialize or check the health status of a self-hosted Ansatz / ModelScript node.                                   |
-| [`db`](./commands.md#hub-db-archive)                      | —                | Inspect, migrate, and cryptographically verify the Hub SQLite/PostgreSQL database schema and audit chains.          |
-| [`archive`](./commands.md#hub-db-archive)                 | —                | Request, monitor, and download cold-storage compliance archives from the Hub.                                       |
-| [`keys`](./commands.md#keys)                              | `key`            | Manage Ed25519 cryptographic signing keys (`list`, `generate`, `register`, `revoke`, `policy`).                     |
-| [`sign`](./commands.md#sign)                              | —                | Cryptographically sign Markdown posts and artifacts or verify W3C Data Integrity (`eddsa-jcs-2022`) proofs.         |
+| Command                                                   | Aliases          | Summary                                                                                                                    |
+| :-------------------------------------------------------- | :--------------- | :------------------------------------------------------------------------------------------------------------------------- |
+| [`init`](./commands.md#init)                              | —                | Initialize a new `modelscript.yaml` package manifest in the current directory.                                             |
+| [`remote`](./commands.md#remote)                          | —                | Manage protocol/API ALM remotes (DOORS Next, Jama, Codebeamer, Polarion, Jira) in `modelscript.yaml`.                      |
+| [`sync`](./commands.md#sync)                              | —                | Synchronize protocol/API ALM dependencies (`pull`, `status`, `push`) and update `modelscript.lock`.                        |
+| [`login`](./commands.md#login-logout-whoami)              | —                | Authenticate with the ModelScript Package Registry / Platform and store credentials in `~/.modelscriptrc`.                           |
+| [`logout`](./commands.md#login-logout-whoami)             | —                | Remove stored authentication tokens from `~/.modelscriptrc` / `~/.modelscriptrc`.                                               |
+| [`whoami`](./commands.md#login-logout-whoami)             | —                | Display the currently authenticated user, organization roles, and active registry endpoint.                                |
+| [`token`](./commands.md#token)                            | —                | Manage granular personal access tokens (`create`, `list`, `revoke`).                                                       |
+| [`install`](./commands.md#install)                        | `i`, `add`       | Resolve, verify, and install versioned dependencies from the ModelScript Package Registry into `.modelscript/packages/`.        |
+| [`stdlib`](./commands.md#stdlib)                          | —                | Browse, search, and bootstrap official standard libraries across all 169 documented engineering formats. |
+| [`pack`](./commands.md#pack-publish-unpublish)            | —                | Create a deterministic, SHA-256 content-addressed `.zip` package archive from the workspace.                               |
+| [`publish`](./commands.md#pack-publish-unpublish)         | —                | Sign (Ed25519) and publish a package archive to the ModelScript Package Registry.                                               |
+| [`unpublish`](./commands.md#pack-publish-unpublish)       | —                | Retract or deprecate a published package version from the ModelScript Package Registry.                                         |
+| [`deprecate`](./commands.md#deprecate-yank-vendor-mirror) | `undeprecate`    | Mark or unmark a published package version or range as deprecated in the ModelScript Package Registry.                          |
+| [`yank`](./commands.md#deprecate-yank-vendor-mirror)      | `unyank`         | Yank or restore a package version in new dependency resolutions while preserving `modelscript.lock` builds.                |
+| [`vendor`](./commands.md#deprecate-yank-vendor-mirror)    | —                | Vendor all transitive dependencies into a self-contained offline directory with SHA-256 integrity manifests.               |
+| [`mirror`](./commands.md#deprecate-yank-vendor-mirror)    | —                | Synchronize registry packages into an air-gapped enterprise mirror bundle.                                                 |
+| [`cloud`](./commands.md#cloud)                            | —                | Dispatch containerized simulation and CAE jobs to remote Slurm HPC clusters and manage compute credits.                    |
+| [`hub`](./commands.md#hub-db-archive)                     | `modelscript`, `node` | Initialize or check the health status of a self-hosted ModelScript / ModelScript node.                                          |
+| [`db`](./commands.md#hub-db-archive)                      | —                | Inspect, migrate, and cryptographically verify the Hub SQLite/PostgreSQL database schema and audit chains.                 |
+| [`archive`](./commands.md#hub-db-archive)                 | —                | Request, monitor, and download cold-storage compliance archives from the Hub.                                              |
+| [`keys`](./commands.md#keys)                              | `key`            | Manage Ed25519 cryptographic signing keys (`list`, `generate`, `register`, `revoke`, `policy`).                            |
+| [`sign`](./commands.md#sign)                              | —                | Cryptographically sign Markdown posts and artifacts or verify W3C Data Integrity (`eddsa-jcs-2022`) proofs.                |
 
 ## Workspace Manifests & Virtual Manifest Projection
 
@@ -6287,7 +6287,7 @@ CANONICAL URL: https://modelscript.org/cli/commands
 
 # CLI Commands Reference
 
-This reference documents the core and domain-specific commands, subcommands, and flags registered in `@modelscript/cli` (`apps/cli/src/main.ts` and `apps/cli/src/commands/`). All **155 registered commands** across **169 documented engineering formats** (106 total monorepo packages) can be invoked via `modelscript` or its shorthand alias `msx`, and any command can be accelerated with the global `--daemon` flag.
+This reference documents the core and domain-specific commands, subcommands, and flags registered in `@modelscript/cli` (`apps/cli/src/main.ts` and `apps/cli/src/commands/`). All **156 registered commands** across **169 documented engineering formats** (106 total monorepo packages) can be invoked via `modelscript` or its shorthand alias `msx`, and any command can be accelerated with the global `--daemon` flag.
 
 ---
 
@@ -8208,21 +8208,11 @@ Options:
 
 ---
 
-### `ansatz`
+### `modelscript`
 
-Launches a local interactive web ansatz server for live grammar authoring, GLR parse tree visualization, Salsa query inspection, and DAE simulation.
+Launches a local interactive web modelscript server for live grammar authoring, GLR parse tree visualization, Salsa query inspection, and DAE simulation.
 
-### CLI Command: `ansatz`
-Launch the dual-editor DSL workbench
-
-Options:
-  - `--grammar <boolean>`: Launch the legacy dual-editor grammar-DSL workbench (default: false)
-  - `--port, -p <number>`: Dev server port (default: 5179 for language ansatz, 3002 for grammar workbench)
-  - `--file, -f <string>`: Initial source file to load in language ansatz mode
-  - `--mode, -m <string>`: Initial host mode (workbench | inspector | artifact)
-  - `--theme, -t <string>`: Initial color theme (dark | light)
-  - `--open <boolean>`: Open browser automatically (default: false)
-  - `--ansatz <boolean>`: Launch the full Ansatz web editor locked to this single language (?lang=<id>&single=1) (default: false)
+`msx modelscript`
 
 ---
 
@@ -8255,10 +8245,10 @@ Options:
 
 ### `login`, `logout`, `whoami`
 
-Manages authentication sessions against the Ansatz Package Registry or self-hosted Ansatz / ModelScript hub node. Credentials and signing keys are stored in `~/.ansatzrc` (or `~/.modelscriptrc`).
+Manages authentication sessions against the ModelScript Package Registry or self-hosted ModelScript / ModelScript hub node. Credentials and signing keys are stored in `~/.modelscriptrc` (or `~/.modelscriptrc`).
 
 ### CLI Command: `login`
-Log in to the Ansatz Package Registry & Platform
+Log in to the ModelScript Package Registry & Platform
 
 Options:
   - `--host, -H <string>`: External ALM host to store credentials for (e.g. 'elm.corp.com', 'corp.atlassian.net')
@@ -8269,7 +8259,7 @@ Options:
   - `--registry, -r <string>`: Registry API URL
 
 ### CLI Command: `logout`
-Log out from the Ansatz Package Registry & Platform
+Log out from the ModelScript Package Registry & Platform
 
 Options:
   - `--host, -H <string>`: External ALM host to remove stored credentials for
@@ -8324,7 +8314,7 @@ Options:
 
 ### `pack`, `publish`, `unpublish`
 
-Packages, cryptographically signs, and publishes libraries to the Ansatz Package Registry.
+Packages, cryptographically signs, and publishes libraries to the ModelScript Package Registry.
 
 ### CLI Command: `pack [path]`
 Create an offline distribution zip archive from a package
@@ -8336,7 +8326,7 @@ Options:
   - `--json <boolean>`: Output archive metadata as JSON (default: false)
 
 ### CLI Command: `publish <path>`
-Publish a library directory or single Modelica file to the Ansatz Package Registry
+Publish a library directory or single Modelica file to the ModelScript Package Registry
 
 Options:
   - `--signature <string>`: Cryptographic detached signature for supply chain verification
@@ -8350,7 +8340,7 @@ Options:
   - `--no-verify <boolean>`: Skip pre-flight syntax and manifest verification (default: false)
 
 ### CLI Command: `unpublish [path]`
-Remove a published library version from the Ansatz Package Registry
+Remove a published library version from the ModelScript Package Registry
 
 Options:
   - `--name, -n <string>`: Library name (used with --version instead of a path)
@@ -8398,7 +8388,7 @@ Options:
 
 ### `cloud`
 
-Manages remote high-performance computing (HPC) simulation sweeps, Slurm batch jobs, and organization compute credit wallets on Ansatz Cloud HPC.
+Manages remote high-performance computing (HPC) simulation sweeps, Slurm batch jobs, and organization compute credit wallets on ModelScript Cloud HPC.
 
 ### CLI Command: `cloud <action> [target]`
 Manage cloud HPC jobs, compute profiles, credit wallet, and live telemetry
@@ -8428,7 +8418,7 @@ Options:
 Administrative CLI commands for operators managing a self-hosted **ModelScript Enterprise Hub** instance (see [Platform Administration Guide](../guide/administration.md)).
 
 ### CLI Command: `hub <command>`
-Manage, configure, and inspect Ansatz & ModelScript hub nodes
+Manage, configure, and inspect ModelScript & ModelScript hub nodes
 
 ### CLI Command: `db <action>`
 Database schema migration, health verification, and pre-flight snapshot management
@@ -9071,11 +9061,11 @@ ModelScript is not a single-language compiler—it is a **polyglot systems engin
 
 Every language package under `languages/<slug>/` declares an explicit maturity tier in `package.json#modelscript.tier`, continuously audited in CI by `scripts/lint/lint-package-manifests.ts` and `scripts/lint/audit-language-maturity.ts` (**119 Beta**, **47 Alpha**, **3 Pre-Alpha** across **170 total workspace packages**):
 
-| Tier          |    Badge    | Criteria & Guarantees                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
-| :------------ | :---------: | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Beta**      |   `Beta`    | Production-ready (**119 visible documented formats**) with complete Ahead-of-Time WASM GLR parser, static domain linter, `DAEBuilder` / solver lowering, and verification against official industry benchmarks, standard library snapshots, or homologation suites (Modelica, AMPL, SysML v2, ReqIF, SSP, OWL 2, SPARQL 1.1, MagicDraw / Cameo, Simulink, STEP, OpenSCAD, CSV, atopile, KiCad, ROCETS, CCSDS, EASY5, OpenDRIVE, GENSYS, PSCAD, PSS/E, DIgSILENT PowerFactory, OLGA, PipelineStudio, RELAP5, SPICE, Fiber OSP, URDF, ADAMS, EPANET, SWMM, and Cantera).                                                                                                                                                                |
+| Tier          |    Badge    | Criteria & Guarantees                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| :------------ | :---------: | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Beta**      |   `Beta`    | Production-ready (**119 visible documented formats**) with complete Ahead-of-Time WASM GLR parser, static domain linter, `DAEBuilder` / solver lowering, and verification against official industry benchmarks, standard library snapshots, or homologation suites (Modelica, AMPL, SysML v2, ReqIF, SSP, OWL 2, SPARQL 1.1, MagicDraw / Cameo, Simulink, STEP, OpenSCAD, CSV, atopile, KiCad, ROCETS, CCSDS, EASY5, OpenDRIVE, GENSYS, PSCAD, PSS/E, DIgSILENT PowerFactory, OLGA, PipelineStudio, RELAP5, SPICE, Fiber OSP, URDF, ADAMS, EPANET, SWMM, and Cantera).                                                                                                                                                                                         |
 | **Alpha**     |   `Alpha`   | Domain-complete (**47 languages**) with native WASM GLR parser, static domain linter, `DAEBuilder` / domain solver lowering, cross-language projections, and $\ge 5$ unit and integration test suites (including OpenDSS, MATPOWER, CYME, GridLAB-D, PowerWorld, PyPSA, RTDS, PLS-CADD, IEEE C37.118, IEC 60870-5-104, IEEE COMTRADE, IEC 61850 SCL, IWA ASM, OGC WaterML 2.0, ATP-EMTP, IEEE 1815 DNP3, ASPEN OneLiner, SEL Settings, USACE HEC-HMS, GE PSLF, CIM/CGMES, OCPP, OpenADR, Optical/DWDM, 5G/6G RAN, EnergyPlus, HEC-RAS, TOUGH, MODFLOW 6, LandGEM, GTFS, AUTOSAR, SIMPACK, PLCopen, AutomationML, NIST OSCAL, ISO 23952 QIF, OpenUSD, C, Fortran, CFD, FEA, Chemical/Bio, MLXTRAN, NMODL, and the Radiology / Oncology / Surgical CAS suite). |
-| **Pre-Alpha** | `Pre-Alpha` | Early-access tier (**3 documented languages**) providing native parsing, dataset conversion, Modelica export, and structural linting prior to full benchmark verification.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| **Pre-Alpha** | `Pre-Alpha` | Early-access tier (**3 documented languages**) providing native parsing, dataset conversion, Modelica export, and structural linting prior to full benchmark verification.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 
 ---
 
@@ -18400,7 +18390,7 @@ msx urdf to-adams RoverArm.urdf --out=RoverArm.adm
 
 ## Interactive ModelScript Editor & Web Platform (`UrdfViewer`)
 
-On [Ansatz](https://ansatz.social), `.urdf`, `.sdf`, and `.xacro` artifacts render directly in the interactive **Robotics Mechanism Studio**:
+On [ModelScript](https://modelscript.net), `.urdf`, `.sdf`, and `.xacro` artifacts render directly in the interactive **Robotics Mechanism Studio**:
 
 - **Kinematic Tree View**: High-resolution vector schematic visualizing parent/child links and joint types with pan-and-zoom controls.
 - **3D Pose View**: Real-time WebGPU/Three.js multibody viewport with forward kinematics joint angle sliders ($q_i \in [q_{\text{min}}, q_{\text{max}}]$).
@@ -25026,23 +25016,23 @@ Native **Unidata NetCDF Classic v1/v2 (CDF1 / CDF2) & CDL (Common Data form Lang
 
 ## Package Structure
 
-| Path                                | Description                                                                       |
-| :---------------------------------- | :-------------------------------------------------------------------------------- |
-| `src/index.ts`                      | Public package exports                                                            |
-| `src/language.ts`                   | `netcdfLanguage` DSL grammar, file extensions, and UI panel registration          |
-| `src/types.ts`                      | Core TypeScript interfaces (`NetcdfDataset`, `NetcdfVariable`, `NetcdfDimension`) |
-| `src/errors.ts`                     | Diagnostic error codes (`NC1001`–`NC5006`)                                        |
-| `src/parser/cdl-parser.ts`          | CDL ASCII parser (`parseCdl`) and serializer (`formatCdl`)                        |
-| `src/parser/binary-codec.ts`        | NetCDF Classic CDF1/CDF2 big-endian binary codec                                  |
-| `src/lints/index.ts`                | `lintNetcdf` structural and CF-1.x validator                                      |
-| `src/solver/field-ops.ts`           | Array slicing, field statistics, RMSE, and 2D bilinear interpolation              |
-| `src/dae/lowering.ts`               | `lowerNetcdfToDae` linear-memory `IDaeBuilder` lowering                           |
-| `src/projections/`                  | Projections to CSV, NASA PLOT3D, and Modelica 3.x                                 |
-| `src/catalog/netcdf-std-schemas.ts` | Cleanroom CF-1.x & NetCDF Classic data type schemas                               |
-| `src/diagram/heatmap-svg.ts`        | Pure SVG 2D heatmap & contour slice visualizer (`renderNetcdfHeatmapSvg`)         |
+| Path                                | Description                                                                          |
+| :---------------------------------- | :----------------------------------------------------------------------------------- |
+| `src/index.ts`                      | Public package exports                                                               |
+| `src/language.ts`                   | `netcdfLanguage` DSL grammar, file extensions, and UI panel registration             |
+| `src/types.ts`                      | Core TypeScript interfaces (`NetcdfDataset`, `NetcdfVariable`, `NetcdfDimension`)    |
+| `src/errors.ts`                     | Diagnostic error codes (`NC1001`–`NC5006`)                                           |
+| `src/parser/cdl-parser.ts`          | CDL ASCII parser (`parseCdl`) and serializer (`formatCdl`)                           |
+| `src/parser/binary-codec.ts`        | NetCDF Classic CDF1/CDF2 big-endian binary codec                                     |
+| `src/lints/index.ts`                | `lintNetcdf` structural and CF-1.x validator                                         |
+| `src/solver/field-ops.ts`           | Array slicing, field statistics, RMSE, and 2D bilinear interpolation                 |
+| `src/dae/lowering.ts`               | `lowerNetcdfToDae` linear-memory `IDaeBuilder` lowering                              |
+| `src/projections/`                  | Projections to CSV, NASA PLOT3D, and Modelica 3.x                                    |
+| `src/catalog/netcdf-std-schemas.ts` | Cleanroom CF-1.x & NetCDF Classic data type schemas                                  |
+| `src/diagram/heatmap-svg.ts`        | Pure SVG 2D heatmap & contour slice visualizer (`renderNetcdfHeatmapSvg`)            |
 | `src/ui/NetcdfPanel.tsx`            | Interactive React viewer/editor panel for VS Code, ModelScript Editor, and Artifacts |
-| `src/indexing.ts`                   | Declarative `UnifiedWorkspace` symbol indexing                                    |
-| `src/lsp.ts`                        | LSP diagnostics, document symbols, hover, and completions                         |
+| `src/indexing.ts`                   | Declarative `UnifiedWorkspace` symbol indexing                                       |
+| `src/lsp.ts`                        | LSP diagnostics, document symbols, hover, and completions                            |
 
 ---
 
@@ -31423,7 +31413,7 @@ The MCP server exposes live workspace state as URI-addressable resources (`packa
 
 ## Part II: VS Code Extension & Studio Workbench
 
-The official ModelScript extension (`modelscript.modelscript`, source in `apps/ide/` and `packages/lsp/`) runs both in **VS Code Desktop** (Node.js extension host) and **VS Code for the Web / Studio (`https://ansatz.social/studio`)** (100% browser WebWorker host).
+The official ModelScript extension (`modelscript.modelscript`, source in `apps/ide/` and `packages/lsp/`) runs both in **VS Code Desktop** (Node.js extension host) and **VS Code for the Web / Studio (`https://modelscript.net/studio`)** (100% browser WebWorker host).
 
 ### 1. Polyglot Language Server (`@modelscript/lsp`)
 
@@ -31463,7 +31453,7 @@ ModelScript registers a full **Debug Adapter Protocol** implementation (`"type":
 
 - **Virtual FileSystem Providers**:
   - `modelica://`: Read-only browsable virtual filesystem mounting the bundled Modelica Standard Library (MSL) and installed registry packages (`.modelscript/packages/`).
-  - `memfs://`: Ephemeral in-memory workspace used in the browser Studio (`ansatz.social/studio`).
+  - `memfs://`: Ephemeral in-memory workspace used in the browser Studio (`modelscript.net/studio`).
   - `github://`: Zero-clone direct browsing and editing of remote GitHub repositories.
 - **ModelScript Interactive Notebooks (`modelscript.monbNotebook`)**:
   - Native VS Code `NotebookSerializer` and `NotebookController` for `.monb` files.
@@ -31539,7 +31529,7 @@ When an engineering post or comment mentions an automated bot (`@dynamics_bot`):
    - `simulating`: The bot is running numerical integrators and preparing trajectory data.
    - `done`: The reply is posted and the UI automatically appends the completed card.
 3. **Interactive Artifact Synthesis**:
-   - `ansatz`: Inline interactive Modelica code view with syntax highlighting and verification badges.
+   - `modelscript`: Inline interactive Modelica code view with syntax highlighting and verification badges.
    - `vega-plot`: Interactive Vega-Lite timeseries charts with state variable selection and trajectory zoom.
 
 ================================================================================
@@ -32224,7 +32214,7 @@ DOCUMENT: Trademark Policy
 CANONICAL URL: https://modelscript.org/trademark
 ================================================================================
 
-# ModelScript & Ansatz Trademark Policy
+# ModelScript Trademark Policy
 
 **Effective Date:** November 1, 2026  
 **Owner & Licensor:** Mohamad Omar Nachawati ("Maintainer")
@@ -32233,7 +32223,7 @@ CANONICAL URL: https://modelscript.org/trademark
 
 ## 1. Overview & Purpose
 
-The ModelScript project develops an open-core computational modeling, simulation, and multi-domain engineering framework, alongside the Ansatz federated network platform.
+The ModelScript project develops an open-core computational modeling, simulation, and multi-domain engineering framework, alongside the ModelScript Network federated platform.
 
 We are deeply committed to free and open-source software and open collaboration. ModelScript follows an **Open-Core** licensing model: the core compiler, language parsers, simulation engine, and Community Edition applications (`packages/*`, `languages/*`, and open-core components of `apps/*`) are published under the **GNU Affero General Public License v3.0 or later (`AGPL-3.0-or-later`)**, while the Enterprise Edition (`ee/`, `@modelscript/ee`) is governed by the proprietary **ModelScript Enterprise License (`LicenseRef-ModelScript-Enterprise`)** and commercial OEM dual-licensing agreements.
 
@@ -32250,19 +32240,19 @@ This policy applies to all trademarks, service marks, and trade names owned by M
 ### Word Marks
 
 - **ModelScript™** / **ModelScript Editor™** / **ModelScript Studio™**
-- **Ansatz™** / **Ansatz Network™**
+- **ModelScript Network™**
 - **msx™** (the ModelScript CLI)
 
 ### Domain Names
 
 - **`modelscript.org`** (and all official subdomains)
-- **`ansatz.social`** (and all official subdomains)
+- **`modelscript.net`** (and all official subdomains)
 
 ### Visual Marks & Brand Assets
 
 - The official ModelScript logo, logomarks, and stylized typography.
-- The official Ansatz logo, network glyphs, and iconography.
-- Official visual design elements, theme styles, and promotional graphics originating from `modelscript.org` or `ansatz.social`.
+- The official ModelScript Network logo, network glyphs, and iconography.
+- Official visual design elements, theme styles, and promotional graphics originating from `modelscript.org` or `modelscript.net`.
 
 ---
 
@@ -32297,13 +32287,13 @@ You may truthfully and accurately use the word marks to indicate compatibility, 
 - _"ACME Plugin for ModelScript"_
 - _"SimTool: A Modelica editor compatible with ModelScript"_
 - _"Python bindings for the msx CLI"_
-- _"Federated node connecting to the Ansatz network"_
+- _"Federated node connecting to the ModelScript Network"_
 
 **Unacceptable examples (Prohibited without prior written authorization):**
 
 - _"ModelScript ACME Edition"_
 - _"Official ModelScript Cloud"_
-- _"Ansatz Enterprise Suite"_
+- _"ModelScript Network Enterprise Suite"_
 - _"The ModelScript Company"_
 
 ### C. Community, Academic & Educational Discussion
@@ -32312,7 +32302,7 @@ You may freely use the word marks in articles, conference presentations, academi
 
 ### D. Hyperlinks
 
-You may use the word marks or official project badges/logos on your website solely as hyperlinks directed to `https://modelscript.org`, `https://ansatz.social`, or the official GitHub repository (`https://github.com/modelscript/modelscript`).
+You may use the word marks or official project badges/logos on your website solely as hyperlinks directed to `https://modelscript.org`, `https://modelscript.net`, or the official GitHub repository (`https://github.com/modelscript/modelscript`).
 
 ---
 
@@ -32322,23 +32312,23 @@ The following uses are **strictly prohibited** unless you have obtained explicit
 
 ### A. Modified Forks & Independent SaaS Offerings (The "Fork" Rule)
 
-If you modify the ModelScript or Ansatz software, or if you operate an independent commercial or hosted cloud simulation service based on a fork:
+If you modify the ModelScript or ModelScript Network software, or if you operate an independent commercial or hosted cloud simulation service based on a fork:
 
 - You **must remove** all official logos, visual identity assets, and proprietary brand styling.
-- You **must not** name the service "ModelScript", "Ansatz", or any confusingly similar variant.
+- You **must not** name the service "ModelScript", "ModelScript Network", or any confusingly similar variant.
 - You must choose a distinctive name and brand identity for your distribution or service. You may state truthful compatibility (e.g. _"Powered by open-source ModelScript technology"_).
 
 ### B. Domain Names, Social Handles & App Store Identifiers
 
 You may not register, use, or operate:
 
-- Domain names containing "modelscript", "ansatz", or confusingly similar phonetic variants.
-- Social media accounts, channels, or organizations named "modelscript" or "ansatz" that create a false impression of being official project channels.
+- Domain names containing "modelscript" or confusingly similar phonetic variants.
+- Social media accounts, channels, or organizations named "modelscript" that create a false impression of being official project channels.
 - Desktop, mobile, or cloud app store listings named in a manner that confuses users regarding official origin.
 
 ### C. Clone Sites & Mirror Portals
 
-You may not deploy a public website or mirror portal that replicates the visual brand, logos, and header styling of `modelscript.org` or `ansatz.social` in a way that deceives visitors into believing they are interacting with the official flagship platform.
+You may not deploy a public website or mirror portal that replicates the visual brand, logos, and header styling of `modelscript.org` or `modelscript.net` in a way that deceives visitors into believing they are interacting with the official flagship platform.
 
 ### D. Merchandise & Commercial Branding
 
@@ -32350,7 +32340,7 @@ You may not manufacture, sell, or distribute physical merchandise (t-shirts, sti
 
 When using the Marks under permitted fair use, please include the following attribution statement when reasonably practical (e.g., in documentation footers, legal notices, or about pages):
 
-> _ModelScript™ and Ansatz™ are trademarks of Mohamad Omar Nachawati. All rights reserved._
+> _ModelScript™ and ModelScript Network™ are trademarks of Mohamad Omar Nachawati. All rights reserved._
 
 ---
 

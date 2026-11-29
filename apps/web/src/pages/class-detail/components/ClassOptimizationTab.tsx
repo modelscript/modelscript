@@ -175,7 +175,7 @@ export const ClassOptimizationTab: React.FC<ClassOptimizationTabProps> = ({ libr
     setRunning(true);
     setError(null);
     try {
-      const uri = `inmemory://ansatz/${libraryName}/${version}/${className}.${target.ext}`;
+      const uri = `inmemory://editor/${libraryName}/${version}/${className}.${target.ext}`;
       const res = (await executeLspAction(target.action, target.dialect, uri, {
         documentText: sourceText,
         options: {

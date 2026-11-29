@@ -198,8 +198,8 @@ export function syncVersions(options?: { checkOnly?: boolean; explicitVersion?: 
   }> = [
     {
       relPath: "apps/web/src/config.ts",
-      pattern: /export const ANSATZ_VERSION\s*=\s*"([^"]+)"/,
-      replace: (ver) => `export const ANSATZ_VERSION = "${ver}"`,
+      pattern: /export const MODELSCRIPT_VERSION\s*=\s*"([^"]+)"/,
+      replace: (ver) => `export const MODELSCRIPT_VERSION = "${ver}"`,
     },
     {
       relPath: "packages/mcp/src/main.ts",

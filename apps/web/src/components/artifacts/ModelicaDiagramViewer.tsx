@@ -425,7 +425,7 @@ export const ModelicaDiagramViewer: React.FC<ModelicaDiagramViewerProps> = ({
     }
   }, [validInlineSvg, previewMode]);
 
-  // Hibernate heavy Ansatz runtime when scrolled out of view in feed mode
+  // Hibernate heavy ModelScript runtime when scrolled out of view in feed mode
   useEffect(() => {
     if (!interactive || isFullScreen) return;
     const observer = new IntersectionObserver(
@@ -470,7 +470,7 @@ export const ModelicaDiagramViewer: React.FC<ModelicaDiagramViewerProps> = ({
     e.stopPropagation();
     const svgEl =
       containerRef.current?.querySelector(".x6-graph-svg") ||
-      containerRef.current?.querySelector("svg.ansatz-diagram-svg") ||
+      containerRef.current?.querySelector("svg.modelscript-diagram-svg") ||
       Array.from(containerRef.current?.querySelectorAll("svg") || []).find((el) => (el.clientWidth || 0) > 48);
     if (svgEl) {
       const svgStr = serializeInteractiveGraphSvg(svgEl as SVGSVGElement, {
@@ -540,7 +540,7 @@ export const ModelicaDiagramViewer: React.FC<ModelicaDiagramViewerProps> = ({
             ? "▶ Interactive Editor"
             : "▶ Interactive Schematic";
 
-  const activeAnsatzView =
+  const activeModelScriptView =
     viewMode === "simulation"
       ? "plot"
       : viewMode === "3d"
@@ -754,7 +754,7 @@ export const ModelicaDiagramViewer: React.FC<ModelicaDiagramViewerProps> = ({
             )}
             {Boolean(viewConfig?.standalone) && (
               <Button size="small" variant="primary" leadingVisual={DraftingTriangleIcon} onClick={handleFork}>
-                Ansatz
+                ModelScript
               </Button>
             )}
           </ToolbarRight>
@@ -821,7 +821,7 @@ export const ModelicaDiagramViewer: React.FC<ModelicaDiagramViewerProps> = ({
                   dataUrl={null}
                   initialCode={code}
                   initialDialect={dialect}
-                  initialView={activeAnsatzView}
+                  initialView={activeModelScriptView}
                   initialClassName={typeof viewConfig.primaryClass === "string" ? viewConfig.primaryClass : undefined}
                   initialSimulationVariables={initialSimVars}
                   initialStartTime={initialStartTime}

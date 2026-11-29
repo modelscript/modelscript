@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 /**
- * Publish MINLPLib as a hybrid polyglot package on Ansatz.
+ * Publish MINLPLib as a hybrid polyglot package on Editor.
  *
  * Packages the MINLPLib formats currently supported by ModelScript:
  *   - .mod (AMPL)
@@ -11,10 +11,10 @@
  *
  * Enriches each model's leading comment block with MINLPLib properties
  * (problem type, convexity, variable/constraint counts, primal/dual bounds,
- * source/reference) so Ansatz's polyglot indexer populates each model page.
+ * source/reference) so Editor's polyglot indexer populates each model page.
  *
  * Usage:
- *   npx tsx scripts/tools/publish-minlplib.ts --input /path/to/minlplib --name MINLPLib --version 1.0.0 --token $ANSATZ_TOKEN
+ *   npx tsx scripts/tools/publish-minlplib.ts --input /path/to/minlplib --name MINLPLib --version 1.0.0 --token $MODELSCRIPT_TOKEN
  *   npx tsx scripts/tools/publish-minlplib.ts --download --limit 25 --dry-run --out ./minlplib-sample.zip
  */
 
@@ -48,8 +48,8 @@ function parseArgs(argv: string[]): CliArgs {
     formats: [...SUPPORTED_FORMATS],
     name: "MINLPLib",
     version: "1.0.0",
-    registry: process.env["ANSATZ_REGISTRY_URL"] || "http://localhost:3001/api/publish",
-    token: process.env["ANSATZ_TOKEN"],
+    registry: process.env["MODELSCRIPT_REGISTRY_URL"] || "http://localhost:3001/api/publish",
+    token: process.env["MODELSCRIPT_TOKEN"],
     dryRun: false,
   };
 
@@ -331,7 +331,7 @@ async function main(): Promise<void> {
     }
 
     if (!args.token) {
-      throw new Error("Missing publish token. Pass --token <token> or set ANSATZ_TOKEN.");
+      throw new Error("Missing publish token. Pass --token <token> or set MODELSCRIPT_TOKEN.");
     }
 
     const bytes = fs.readFileSync(zipPath);

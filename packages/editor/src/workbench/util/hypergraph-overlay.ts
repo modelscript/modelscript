@@ -9,7 +9,7 @@
  */
 
 import * as monaco from "monaco-editor";
-import type { AnsatzRelationalHypergraphRecord } from "./lsp-bridge";
+import type { EditorRelationalHypergraphRecord } from "./lsp-bridge";
 
 export const REL_TYPE_LABELS: Record<number, string> = {
   0: "NONE (Locked)",
@@ -72,11 +72,11 @@ export function ensureHypergraphOverlayStyles(): void {
 }
 
 /**
- * Converts a compiled `AnsatzRelationalHypergraphRecord` into Monaco editor delta decorations
+ * Converts a compiled `EditorRelationalHypergraphRecord` into Monaco editor delta decorations
  * highlighting each generator group ε_k (and optionally emphasizing a selected `activeGroupId`).
  */
 export function buildHypergraphMonacoDecorations(
-  record: AnsatzRelationalHypergraphRecord,
+  record: EditorRelationalHypergraphRecord,
   activeGroupId?: number | null,
 ): monaco.editor.IModelDeltaDecoration[] {
   ensureHypergraphOverlayStyles();
@@ -126,7 +126,7 @@ export function buildHypergraphMonacoDecorations(
  * (`POST /api/v1/recipes/xray`), mapping each token span to its zonotope spread `Δ_t`,
  * worst-case logit cross-entropy loss, normalized heat intensity `[0, 1]`, and `Δ_t > τ` trigger flag.
  */
-export interface AnsatzXRayTokenHeat {
+export interface EditorXRayTokenHeat {
   index: number;
   text: string;
   startLine: number;
@@ -160,12 +160,12 @@ export function ensureXRayHeatmapStyles(): void {
 }
 
 /**
- * Converts token-level X-Ray heat telemetry (`AnsatzXRayTokenHeat[]`) into Monaco editor
+ * Converts token-level X-Ray heat telemetry (`EditorXRayTokenHeat[]`) into Monaco editor
  * delta decorations rendering a cool cyan -> amber -> crimson heatmap with `Δ_t > τ` breach
  * outlines and rich Markdown hover tooltips.
  */
 export function buildXRayHeatmapMonacoDecorations(
-  tokenHeat: AnsatzXRayTokenHeat[],
+  tokenHeat: EditorXRayTokenHeat[],
 ): monaco.editor.IModelDeltaDecoration[] {
   if (!tokenHeat || tokenHeat.length === 0) return [];
   ensureXRayHeatmapStyles();
@@ -220,8 +220,8 @@ export function buildXRayHeatmapMonacoDecorations(
  * generator line highlight.
  */
 export function buildPerturbationGutterDecorations(
-  record: AnsatzRelationalHypergraphRecord,
-  tokenHeat?: AnsatzXRayTokenHeat[],
+  record: EditorRelationalHypergraphRecord,
+  tokenHeat?: EditorXRayTokenHeat[],
   activeGroupId?: number | null,
 ): monaco.editor.IModelDeltaDecoration[] {
   ensureHypergraphOverlayStyles();

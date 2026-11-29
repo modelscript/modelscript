@@ -342,7 +342,7 @@ def wrap_hf_causal_lm_with_dynamic_m_lora(
     target_modules: Sequence[str] = DEFAULT_TARGET_MODULES,
     projection_layer_index: Optional[int] = None,
     retriever_dim: int = 256,
-    embedder_id: str = "ansatz-embed-v1",
+    embedder_id: str = "modelscript-embed-v1",
     zero_init_lora_b: bool = False,
     seed: int = 42,
 ) -> Any:
@@ -485,7 +485,7 @@ def load_and_wrap_hf_model(
     target_modules: Sequence[str] = DEFAULT_TARGET_MODULES,
     projection_layer_index: Optional[int] = None,
     retriever_dim: int = 256,
-    embedder_id: str = "ansatz-embed-v1",
+    embedder_id: str = "modelscript-embed-v1",
     zero_init_lora_b: bool = False,
     seed: int = 42,
     torch_dtype: Optional[Any] = None,

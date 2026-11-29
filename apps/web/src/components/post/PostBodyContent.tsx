@@ -333,8 +333,8 @@ export const PostBodyContent: React.FC<PostBodyContentProps> = ({
                 </span>
                 <span style={{ fontSize: "12.5px", color: "var(--color-text-secondary)" }}>
                   {notebookData.companionRepo
-                    ? `Full source available in ${notebookData.companionRepo} — or launch directly in Ansatz.`
-                    : "All code snippets and equations in this article can be compiled and simulated directly in Ansatz."}
+                    ? `Full source available in ${notebookData.companionRepo} — or launch directly in ModelScript.`
+                    : "All code snippets and equations in this article can be compiled and simulated directly in ModelScript."}
                 </span>
               </div>
               <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
@@ -414,7 +414,7 @@ export const PostBodyContent: React.FC<PostBodyContentProps> = ({
                   ) : (
                     <>
                       <DraftingTriangleIcon size={13} />
-                      Open in Ansatz
+                      Open in ModelScript
                     </>
                   )}
                 </button>

@@ -5,10 +5,10 @@
 
 Host-agnostic visual modeling, diagramming, simulation, and code editor core for ModelScript.
 
-Provides the shared **LSP Transport** (`EditorLspTransport`, `createHttpLspTransport`), **Host Context** (`EditorHostProvider`, `useEditorHost`), and reusable **Ansatz Workbench** (`Ansatz`, Monaco code editor, AntV X6 schematic canvas, 3D CAD viewer, and simulation plotters) so the same editor workbench runs seamlessly across:
+Provides the shared **LSP Transport** (`EditorLspTransport`, `createHttpLspTransport`), **Host Context** (`EditorHostProvider`, `useEditorHost`), and reusable **ModelScript Editor** (`Editor`, Monaco code editor, AntV X6 schematic canvas, 3D CAD viewer, and simulation plotters) so the same editor workbench runs seamlessly across:
 
 - Production web (`apps/web`) over a WebWorker LSP connection
-- Single-language dev ansatz (`scripts/tools/language-ansatz.ts`) over `/__ansatz/lsp` (`@modelscript/lsp/core`)
+- Single-language dev editor (`scripts/tools/language-editor.ts`) over `/__editor/lsp` (`@modelscript/lsp/core`)
 - Docs embeds (`apps/docs`, `@modelscript/embed`) and deterministic in-memory tests
 
 ---
@@ -40,7 +40,7 @@ Provides the shared **LSP Transport** (`EditorLspTransport`, `createHttpLspTrans
 | `@modelscript/editor`            | `src/index.ts`     | Root barrel re-exporting `host` and `transport`        |
 | `@modelscript/editor/transport`  | `src/transport.ts` | `EditorLspTransport` and `createHttpLspTransport`      |
 | `@modelscript/editor/host`       | `src/host.tsx`     | `EditorHostProvider` and `useEditorHost` React context |
-| `@modelscript/editor/workbench`  | `src/workbench/`   | Shared `Ansatz` workbench components (`./workbench/*`) |
+| `@modelscript/editor/workbench`  | `src/workbench/`   | Shared `Editor` workbench components (`./workbench/*`) |
 | `@modelscript/editor/internal/*` | `src/internal/*`   | Internal plotting, telemetry, and theme utilities      |
 
 ---

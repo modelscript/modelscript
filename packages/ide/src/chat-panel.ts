@@ -646,16 +646,16 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
         }
       }
 
-      // 2. Fallback: Check if configured proxy or Ansatz IDE backend endpoint is reachable
+      // 2. Fallback: Check if configured proxy or ModelScript IDE backend endpoint is reachable
       const configuredApiUrl =
         (typeof process !== "undefined" ? process.env["MODELSCRIPT_API_URL"] : undefined) || getApiBaseUrl();
       const normalizedApiUrl = configuredApiUrl.trim().replace(/\/+$/, "");
       const serverUrl =
-        normalizedApiUrl.endsWith("/ai/ansatz/chat") || normalizedApiUrl.endsWith("/llm/chat")
+        normalizedApiUrl.endsWith("/ai/modelscript/chat") || normalizedApiUrl.endsWith("/llm/chat")
           ? normalizedApiUrl
           : normalizedApiUrl.endsWith("/api/v1")
-            ? `${normalizedApiUrl}/ai/ansatz/chat`
-            : `${normalizedApiUrl}/api/v1/ai/ansatz/chat`;
+            ? `${normalizedApiUrl}/ai/modelscript/chat`
+            : `${normalizedApiUrl}/api/v1/ai/modelscript/chat`;
       try {
         const llmApiKey = await this.resolveLlmApiKey();
         const headers: Record<string, string> = { "Content-Type": "application/json" };

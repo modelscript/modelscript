@@ -14,7 +14,7 @@ interface Crumb {
 
 const SECTION_MAP: Record<string, { label: string; link: string }> = {
   guide: { label: "Guide", link: "/guide/introduction" },
-  ansatz: { label: "Ansatz Network", link: "/ansatz/overview" },
+  network: { label: "ModelScript Network", link: "/network/overview" },
   architecture: { label: "Architecture", link: "/architecture/overview" },
   algorithms: { label: "Algorithms", link: "/algorithms/overview" },
   cli: { label: "CLI Reference", link: "/cli/overview" },

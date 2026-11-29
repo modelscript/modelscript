@@ -8,7 +8,7 @@ export type ModelScriptEditorIconFillMode = "layered" | "canvas" | "header" | "o
 export interface ModelScriptEditorIconProps {
   /** Icon size in pixels (width and height). Defaults to 24. */
   size?: number | undefined;
-  /** Primary tone color (window frame, divider, and code chevrons). Defaults to iconic light blue ("var(--ansatz-facet-accent, #38bdf8)"). */
+  /** Primary tone color (window frame, divider, and code chevrons). Defaults to iconic light blue ("var(--editor-facet-accent, #38bdf8)"). */
   color?: string | undefined;
   /** Secondary tone color (translucent canvas and title bar fills). Defaults to the primary color. */
   secondaryColor?: string | undefined;
@@ -25,13 +25,13 @@ export interface ModelScriptEditorIconProps {
 }
 
 /**
- * Standard Ansatz icon for ModelScript / Ansatz.
+ * Standard ModelScript icon for ModelScript / ModelScript.
  * Features Primer's standard CodeSquareIcon with wide bracket spacing in iconic light blue (#38bdf8),
  * with optional two-tone styling support.
  */
 export const ModelScriptEditorIcon: React.FC<ModelScriptEditorIconProps> = ({
   size = 24,
-  color = "var(--ansatz-facet-accent, #38bdf8)",
+  color = "var(--editor-facet-accent, #38bdf8)",
   secondaryColor,
   secondaryOpacity = 0.16,
   fillMode = "outline",

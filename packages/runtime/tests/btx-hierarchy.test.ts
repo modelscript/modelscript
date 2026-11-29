@@ -17,9 +17,9 @@ const SEED_15B_CID = "sha256:seed15b_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
 
 function makeBaseGraph(): Record<string, BtxPackageNode> {
   return {
-    "@ansatz/math-pde@1.0.0": {
-      id: "@ansatz/math-pde@1.0.0",
-      packageName: "@ansatz/math-pde",
+    "@modelscript/math-pde@1.0.0": {
+      id: "@modelscript/math-pde@1.0.0",
+      packageName: "@modelscript/math-pde",
       version: "1.0.0",
       kind: "btx-expert",
       dependencies: [],
@@ -28,8 +28,8 @@ function makeBaseGraph(): Record<string, BtxPackageNode> {
       btx: {
         runnable: false,
         domainId: "math.pde",
-        baseSeed: { package: "@ansatz/seed-0.6b@^1.0.0", baseSeedCid: SEED_06B_CID },
-        lazySeeds: [{ package: "@ansatz/seed-1.5b@^1.0.0", baseSeedCid: SEED_15B_CID }],
+        baseSeed: { package: "@modelscript/seed-0.6b@^1.0.0", baseSeedCid: SEED_06B_CID },
+        lazySeeds: [{ package: "@modelscript/seed-1.5b@^1.0.0", baseSeedCid: SEED_15B_CID }],
         quantization: {
           defaultProfile: "bipolar-1bit",
           supportedProfiles: ["bipolar-1bit", "ternary-1.58bit", "int4-g128", "bf16"],
@@ -41,18 +41,18 @@ function makeBaseGraph(): Record<string, BtxPackageNode> {
         },
       },
     },
-    "@ansatz/cfd-fvm@1.2.0": {
-      id: "@ansatz/cfd-fvm@1.2.0",
-      packageName: "@ansatz/cfd-fvm",
+    "@modelscript/cfd-fvm@1.2.0": {
+      id: "@modelscript/cfd-fvm@1.2.0",
+      packageName: "@modelscript/cfd-fvm",
       version: "1.2.0",
       kind: "btx-expert",
-      dependencies: ["@ansatz/math-pde@1.0.0"],
+      dependencies: ["@modelscript/math-pde@1.0.0"],
       datasetShardCids: ["sha256:cfd_shard_1"],
       materializedDerivations: [{ baseSeedCid: SEED_06B_CID, quantProfile: "bf16" }],
       btx: {
         runnable: false,
         domainId: "fluid.cfd.fvm",
-        baseSeed: { package: "@ansatz/seed-0.6b@^1.0.0", baseSeedCid: SEED_06B_CID },
+        baseSeed: { package: "@modelscript/seed-0.6b@^1.0.0", baseSeedCid: SEED_06B_CID },
         quantization: {
           defaultProfile: "bf16",
           supportedProfiles: ["bf16", "int4-g128", "fp8-e4m3", "ternary-1.58bit"],
@@ -63,18 +63,18 @@ function makeBaseGraph(): Record<string, BtxPackageNode> {
         },
       },
     },
-    "@ansatz/scad-cad@1.1.0": {
-      id: "@ansatz/scad-cad@1.1.0",
-      packageName: "@ansatz/scad-cad",
+    "@modelscript/scad-cad@1.1.0": {
+      id: "@modelscript/scad-cad@1.1.0",
+      packageName: "@modelscript/scad-cad",
       version: "1.1.0",
       kind: "btx-expert",
-      dependencies: ["@ansatz/math-pde@1.0.0"],
+      dependencies: ["@modelscript/math-pde@1.0.0"],
       datasetShardCids: ["sha256:cad_shard_1"],
       materializedDerivations: [{ baseSeedCid: SEED_06B_CID, quantProfile: "ternary-1.58bit" }],
       btx: {
         runnable: false,
         domainId: "cad.scad",
-        baseSeed: { package: "@ansatz/seed-0.6b@^1.0.0", baseSeedCid: SEED_06B_CID },
+        baseSeed: { package: "@modelscript/seed-0.6b@^1.0.0", baseSeedCid: SEED_06B_CID },
         quantization: {
           defaultProfile: "ternary-1.58bit",
           supportedProfiles: ["ternary-1.58bit", "bipolar-1bit", "int4-g128"],
@@ -84,16 +84,16 @@ function makeBaseGraph(): Record<string, BtxPackageNode> {
         },
       },
     },
-    "@ansatz/thermo-fluid@2.0.0": {
-      id: "@ansatz/thermo-fluid@2.0.0",
-      packageName: "@ansatz/thermo-fluid",
+    "@modelscript/thermo-fluid@2.0.0": {
+      id: "@modelscript/thermo-fluid@2.0.0",
+      packageName: "@modelscript/thermo-fluid",
       version: "2.0.0",
       kind: "btx-composite",
-      dependencies: ["@ansatz/cfd-fvm@1.2.0", "@ansatz/math-pde@1.0.0"],
+      dependencies: ["@modelscript/cfd-fvm@1.2.0", "@modelscript/math-pde@1.0.0"],
       btx: {
         runnable: false,
         domainId: "physics.thermo_fluid",
-        baseSeed: { package: "@ansatz/seed-0.6b@^1.0.0", baseSeedCid: SEED_06B_CID },
+        baseSeed: { package: "@modelscript/seed-0.6b@^1.0.0", baseSeedCid: SEED_06B_CID },
         quantization: { defaultProfile: "bipolar-1bit" },
         mixing: {
           topology: "hierarchical-2level",
@@ -102,23 +102,23 @@ function makeBaseGraph(): Record<string, BtxPackageNode> {
         },
       },
     },
-    "@ansatz/propulsion-copilot@1.0.0": {
-      id: "@ansatz/propulsion-copilot@1.0.0",
-      packageName: "@ansatz/propulsion-copilot",
+    "@modelscript/propulsion-copilot@1.0.0": {
+      id: "@modelscript/propulsion-copilot@1.0.0",
+      packageName: "@modelscript/propulsion-copilot",
       version: "1.0.0",
       kind: "btx-model",
-      dependencies: ["@ansatz/thermo-fluid@2.0.0", "@ansatz/scad-cad@1.1.0"],
+      dependencies: ["@modelscript/thermo-fluid@2.0.0", "@modelscript/scad-cad@1.1.0"],
       btx: {
         runnable: true,
         domainId: "aerospace.propulsion",
-        baseSeed: { package: "@ansatz/seed-0.6b@^1.0.0", baseSeedCid: SEED_06B_CID },
+        baseSeed: { package: "@modelscript/seed-0.6b@^1.0.0", baseSeedCid: SEED_06B_CID },
         quantization: { defaultProfile: "bipolar-1bit" },
         mixing: {
           topology: "hierarchical-2level",
           topK: 2,
           maxExperts: 16,
           perExpertQuantOverride: {
-            "@ansatz/cfd-fvm": "int4-g128",
+            "@modelscript/cfd-fvm": "int4-g128",
           },
         },
         finalAlignment: {
@@ -148,32 +148,32 @@ describe("Hierarchical Multi-Quant BTX Closure & Guardrails", () => {
     const graph = makeBaseGraph();
     assert.throws(
       () =>
-        assertBtxRunnable("@ansatz/thermo-fluid", {
+        assertBtxRunnable("@modelscript/thermo-fluid", {
           kind: "btx-composite",
-          btx: graph["@ansatz/thermo-fluid@2.0.0"]!.btx,
+          btx: graph["@modelscript/thermo-fluid@2.0.0"]!.btx,
         }),
       (err: unknown) => err instanceof BtxValidationError && err.code === "BTX_ERR_UNALIGNED_MODULE",
     );
 
     assert.doesNotThrow(() =>
-      assertBtxRunnable("@ansatz/propulsion-copilot", {
+      assertBtxRunnable("@modelscript/propulsion-copilot", {
         kind: "btx-model",
-        btx: graph["@ansatz/propulsion-copilot@1.0.0"]!.btx,
+        btx: graph["@modelscript/propulsion-copilot@1.0.0"]!.btx,
       }),
     );
   });
 
   it("validates heterogeneous multi-quant DAG, deduplicates diamonds, synthesizes L1 cluster routing, and identifies lazy PTQ derivations", () => {
     const graph = makeBaseGraph();
-    const res = validateBtxHierarchyClosure("@ansatz/propulsion-copilot@1.0.0", graph);
+    const res = validateBtxHierarchyClosure("@modelscript/propulsion-copilot@1.0.0", graph);
 
     assert.equal(res.valid, true);
     assert.equal(res.runnable, true);
     assert.equal(res.baseSeedCid, SEED_06B_CID);
 
-    // 3 unique experts despite @ansatz/math-pde appearing in multiple paths
+    // 3 unique experts despite @modelscript/math-pde appearing in multiple paths
     assert.equal(res.resolvedExperts.length, 3);
-    assert.ok(res.deduplicatedDiamondIds.includes("@ansatz/math-pde@1.0.0"));
+    assert.ok(res.deduplicatedDiamondIds.includes("@modelscript/math-pde@1.0.0"));
 
     // Heterogeneous quant profiles: bipolar-1bit, int4-g128 (derived from bf16), ternary-1.58bit
     assert.deepEqual([...res.memoryEstimate.heterogeneousQuantProfiles].sort(), [
@@ -183,9 +183,9 @@ describe("Hierarchical Multi-Quant BTX Closure & Guardrails", () => {
     ]);
     assert.equal(res.memoryEstimate.browserCompatible, true);
 
-    // @ansatz/cfd-fvm requested int4-g128 while only bf16 is materialized -> lazy ptq-from-bf16
+    // @modelscript/cfd-fvm requested int4-g128 while only bf16 is materialized -> lazy ptq-from-bf16
     assert.equal(res.lazyDerivationsNeeded.length, 1);
-    assert.equal(res.lazyDerivationsNeeded[0]!.packageName, "@ansatz/cfd-fvm");
+    assert.equal(res.lazyDerivationsNeeded[0]!.packageName, "@modelscript/cfd-fvm");
     assert.equal(res.lazyDerivationsNeeded[0]!.lazyDerivationAction, "ptq-from-bf16");
 
     // Upward propagated splits include DPO, RLVR, and router-calib anchors
@@ -194,16 +194,16 @@ describe("Hierarchical Multi-Quant BTX Closure & Guardrails", () => {
     assert.ok(res.propagatedAlignmentSplits.filter((s) => s.splitKind === "router-calib").length === 3);
 
     // Level-1 composite cluster router preserved in routingTree
-    const compositeChild = res.routingTree?.children.find((c) => c.packageName === "@ansatz/thermo-fluid");
+    const compositeChild = res.routingTree?.children.find((c) => c.packageName === "@modelscript/thermo-fluid");
     assert.equal(compositeChild?.hasL1ClusterRouter, true);
   });
 
   it("rejects baseSeedCid mismatches and immutable weight violations", () => {
     const graph = makeBaseGraph();
-    graph["@ansatz/scad-cad@1.1.0"]!.btx.baseSeed.baseSeedCid = SEED_15B_CID;
-    graph["@ansatz/propulsion-copilot@1.0.0"]!.btx.finalAlignment!.immutableExpertWeights = false;
+    graph["@modelscript/scad-cad@1.1.0"]!.btx.baseSeed.baseSeedCid = SEED_15B_CID;
+    graph["@modelscript/propulsion-copilot@1.0.0"]!.btx.finalAlignment!.immutableExpertWeights = false;
 
-    const res = validateBtxHierarchyClosure("@ansatz/propulsion-copilot@1.0.0", graph);
+    const res = validateBtxHierarchyClosure("@modelscript/propulsion-copilot@1.0.0", graph);
     assert.equal(res.valid, false);
     assert.equal(res.runnable, false);
     assert.ok(res.diagnostics.some((d) => d.code === "BTX_ERR_SEED_MISMATCH"));
@@ -212,21 +212,21 @@ describe("Hierarchical Multi-Quant BTX Closure & Guardrails", () => {
 
   it("computes deterministic order-independent derivation keys", () => {
     const k1 = computeBtxDerivationKey({
-      packageName: "@ansatz/cfd-fvm",
+      packageName: "@modelscript/cfd-fvm",
       packageVersion: "1.2.0",
       datasetShardCids: ["sha256:b", "sha256:a"],
       baseSeedCid: SEED_06B_CID,
       quantProfile: "int4-g128",
     });
     const k2 = computeBtxDerivationKey({
-      packageName: "@ansatz/cfd-fvm",
+      packageName: "@modelscript/cfd-fvm",
       packageVersion: "1.2.0",
       datasetShardCids: ["sha256:a", "sha256:b"],
       baseSeedCid: SEED_06B_CID,
       quantProfile: "int4-g128",
     });
     const k3 = computeBtxDerivationKey({
-      packageName: "@ansatz/cfd-fvm",
+      packageName: "@modelscript/cfd-fvm",
       packageVersion: "1.2.0",
       datasetShardCids: ["sha256:a", "sha256:b"],
       baseSeedCid: SEED_06B_CID,

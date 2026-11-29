@@ -313,8 +313,8 @@ end X;
       );
       assert.ok(
         notebookStateSrc.includes("Short posts are limited to a maximum of 4 models") ||
-          notebookStateSrc.includes("Short posts are limited to a maximum of 4 ansatzes") ||
-          notebookStateSrc.includes("Short posts are limited to a maximum of 4 ansatzs") ||
+          notebookStateSrc.includes("Short posts are limited to a maximum of 4 modelscriptes") ||
+          notebookStateSrc.includes("Short posts are limited to a maximum of 4 modelscripts") ||
           notebookStateSrc.includes("Short posts are limited to a maximum of 4 artifacts"),
         "attachArtifactToComposer must notify user when 4 model limit is reached",
       );

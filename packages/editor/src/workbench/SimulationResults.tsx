@@ -600,10 +600,10 @@ export function SimulationResults({
   const dispatchTimeScrub = (t: number | null) => {
     if (typeof window === "undefined") return;
     if (t === null || !Number.isFinite(t)) {
-      window.dispatchEvent(new CustomEvent("ansatz:time-scrub", { detail: { time: null, values: null } }));
+      window.dispatchEvent(new CustomEvent("msnet:time-scrub", { detail: { time: null, values: null } }));
       return;
     }
-    window.dispatchEvent(new CustomEvent("ansatz:time-scrub", { detail: { time: t, values: getValuesAtTime(t) } }));
+    window.dispatchEvent(new CustomEvent("msnet:time-scrub", { detail: { time: t, values: getValuesAtTime(t) } }));
   };
 
   // Publish full Float64Array simulation trajectories so Diagram.tsx & UnifiedGraph can drive
@@ -645,7 +645,7 @@ export function SimulationResults({
     if (validTimeCount < 2) return;
 
     window.dispatchEvent(
-      new CustomEvent("ansatz:simulation-result", {
+      new CustomEvent("msnet:simulation-result", {
         detail: { time, signals },
       }),
     );

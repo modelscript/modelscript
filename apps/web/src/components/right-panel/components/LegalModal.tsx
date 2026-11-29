@@ -13,7 +13,7 @@ export interface LegalModalProps {
 
 export const LegalModal: React.FC<LegalModalProps> = ({ legalModal, onClose }) => {
   const branding = useInstanceBranding();
-  const brandName = branding.instanceName || "Ansatz";
+  const brandName = branding.instanceName || "ModelScript Network";
 
   if (!legalModal) return null;
 

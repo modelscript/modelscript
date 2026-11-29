@@ -843,14 +843,14 @@ export function spacesRouter(database: LibraryDatabase): Router {
 
     // Built-in interactive bot responses for /run or @bot commands
     let botReply: ReturnType<LibraryDatabase["createSpaceMessage"]> | null = null;
-    if (content.startsWith("/run") || content.includes("@ansatz-sim-bot")) {
+    if (content.startsWith("/run") || content.includes("@modelscript-sim-bot")) {
       const preset = getSpaceDomainPreset(space.domain_preset);
       botReply = database.createSpaceMessage({
         channelId: channel.id,
         spaceId: space.id,
         authorId: req.user!.id,
         senderType: "ci_runner",
-        senderName: "Ansatz WASM Solver Bot",
+        senderName: "ModelScript WASM Solver Bot",
         content: `✅ **WASM Linear-Memory Simulation Completed** (\`14.2 ms\`)\n- **Preset**: ${preset.shortLabel} (${preset.complianceStandards[0] || "OMC Parity"})\n- **DAE System**: \`2 continuous states\`, \`0 algebraic loops\`, \`RMSE = 1.4e-5\`\n\n\`\`\`${preset.sampleCodeSnippet.language}\n${preset.sampleCodeSnippet.code}\n\`\`\``,
         replyToId: message.reply_to_id || message.id,
       });
@@ -1603,7 +1603,7 @@ export function spacesRouter(database: LibraryDatabase): Router {
       }
 
       const body = (req.body || {}) as Record<string, unknown>;
-      const provider = String(body["provider"] || "github") as "github" | "gitlab" | "ansatz";
+      const provider = String(body["provider"] || "github") as "github" | "gitlab" | "modelscript";
       const status = body["status"] === "failed" ? "failed" : "passed";
       const workflowName = String(body["workflowName"] || "External CI Pipeline");
       const workflowFile = String(
@@ -2136,7 +2136,7 @@ export function spacesRouter(database: LibraryDatabase): Router {
       repoPath,
       branch,
       message: "feat: initialize Space Git Vault with starter domain models and README",
-      authorName: req.user?.username || "Ansatz Space Engineer",
+      authorName: req.user?.username || "ModelScript Space Engineer",
       authorEmail: req.user?.email || "engineer@modelscript.org",
       files: starterFiles,
     });

@@ -68,7 +68,7 @@ export function registerAnalyticalCommands(
       SpatialDiagramPanel.createOrShow(context.extensionUri, client);
     }),
 
-    vscode.commands.registerCommand("modelscript.openAnsatzCopilot", () => {
+    vscode.commands.registerCommand("modelscript.openAiCopilot", () => {
       AiCopilotPanel.createOrShow(context.extensionUri, client);
     }),
 

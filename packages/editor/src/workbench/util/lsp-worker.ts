@@ -151,7 +151,7 @@ function isDebugLsp(): boolean {
  * Start the LSP WebWorker and send `initialize` + `initialized`.
  * Resolves once the server has acknowledged `initialize`.
  *
- * If the worker is already running (or a custom `AnsatzLspTransport` is active),
+ * If the worker is already running (or a custom `EditorLspTransport` is active),
  * the existing connection is returned.
  */
 export async function startLsp(initialLanguageId?: string): Promise<LspConnectionLike> {

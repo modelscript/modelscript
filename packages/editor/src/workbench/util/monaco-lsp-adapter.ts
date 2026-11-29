@@ -7,7 +7,7 @@
  */
 
 import type * as Monaco from "monaco-editor";
-import { ALL_ANSATZ_LANGUAGES, ANSATZ_LANGUAGES, type AnsatzSyntaxFamily } from "../constants";
+import { ALL_EDITOR_LANGUAGES, EDITOR_LANGUAGES, type EditorSyntaxFamily } from "../constants";
 import { startLsp } from "./lsp-worker";
 
 // ────────────────────────────────────────────────────────────────────
@@ -1165,7 +1165,7 @@ const PLAINTEXT_MONARCH: Monaco.languages.IMonarchLanguage = {
   },
 };
 
-function getMonarchForFamily(family: AnsatzSyntaxFamily | string): Monaco.languages.IMonarchLanguage {
+function getMonarchForFamily(family: EditorSyntaxFamily | string): Monaco.languages.IMonarchLanguage {
   switch (family) {
     case "modelica":
       return MODELICA_MONARCH;
@@ -1214,16 +1214,16 @@ export function registerAllModelscriptLanguages(monaco: typeof Monaco): void {
     id: string;
     name: string;
     extensions: string[];
-    family: AnsatzSyntaxFamily | string;
+    family: EditorSyntaxFamily | string;
   }> = [];
   const seenLangIds = new Set<string>();
-  const addLang = (lang: { id: string; name: string; extensions: string[]; family: AnsatzSyntaxFamily | string }) => {
+  const addLang = (lang: { id: string; name: string; extensions: string[]; family: EditorSyntaxFamily | string }) => {
     if (seenLangIds.has(lang.id)) return;
     seenLangIds.add(lang.id);
     languagesToRegister.push(lang);
   };
 
-  for (const lang of ALL_ANSATZ_LANGUAGES) {
+  for (const lang of ALL_EDITOR_LANGUAGES) {
     addLang(lang);
     if (lang.id === "sysml2") {
       addLang({
@@ -1234,7 +1234,7 @@ export function registerAllModelscriptLanguages(monaco: typeof Monaco): void {
       });
     }
   }
-  for (const lang of ANSATZ_LANGUAGES) {
+  for (const lang of EDITOR_LANGUAGES) {
     addLang(lang);
   }
   if (!seenLangIds.has("sysml")) {
@@ -1355,7 +1355,7 @@ export function setupMonacoLspAdapter(
     disposables.push(cmdDisp);
   };
   const languageSelector = Array.from(
-    new Set([...ALL_ANSATZ_LANGUAGES.map((l) => l.id), ...ANSATZ_LANGUAGES.map((l) => l.id), "sysml", "modelscript"]),
+    new Set([...ALL_EDITOR_LANGUAGES.map((l) => l.id), ...EDITOR_LANGUAGES.map((l) => l.id), "sysml", "modelscript"]),
   );
 
   // ── Status notifications ──

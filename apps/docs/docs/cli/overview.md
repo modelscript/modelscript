@@ -34,14 +34,14 @@ The CLI parser (`apps/cli/src/main.ts`) intercepts global execution flags prior 
 
 ### Environment Variables
 
-| Variable                                     | Default                  | Description                                                                                                                                                                                    |
-| :------------------------------------------- | :----------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `NO_COLOR`                                   | Unset                    | When set to any non-empty value, disables ANSI color sequences in terminal diagnostics, tables, and diff output.                                                                               |
-| `ANSATZ_API_URL` / `MODELSCRIPT_API_URL`     | `http://localhost:3000`  | Base URL for the Ansatz Network, Package Registry, and Cloud HPC dispatch API (`~/.ansatzrc` / `~/.modelscriptrc` fallback).                                                                   |
-| `ANSATZ_API_TOKEN` / `MODELSCRIPT_API_TOKEN` | Unset                    | Bearer token (`JWT` or `ms_bot_*` service token) used for non-interactive authentication against the Registry, Cloud HPC, and Hub APIs (also accepts `ANSATZ_TOKEN` or `MODELSCRIPT_TOKEN`).   |
-| `MSX_EDITION`                                | `ee`                     | Runtime edition selector (`ee` for Enterprise Edition, `ce` for pure `AGPL-3.0-or-later` Community Edition). Setting `MSX_EDITION=ce` disables all `@modelscript/ee` commands and subsystems.  |
-| `MSX_LICENSE_KEY`                            | Unset                    | Offline Ed25519-signed Enterprise license token (`msx_lic_<payload>.<sig>`) unlocking Enterprise CLI commands (`cloud`, `hil`, `attest`, `digital-twin`, `compliance`, `oslc`, `sysmlv2-api`). |
-| `MSX_LICENSE_ENFORCE`                        | `false` (`true` in prod) | When `true`, strictly requires a valid `MSX_LICENSE_KEY` before executing Enterprise CLI commands (otherwise runs in 30-day local evaluation mode).                                            |
+| Variable                                          | Default                  | Description                                                                                                                                                                                       |
+| :------------------------------------------------ | :----------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `NO_COLOR`                                        | Unset                    | When set to any non-empty value, disables ANSI color sequences in terminal diagnostics, tables, and diff output.                                                                                  |
+| `MODELSCRIPT_API_URL` / `MODELSCRIPT_API_URL`     | `http://localhost:3000`  | Base URL for the ModelScript Network, Package Registry, and Cloud HPC dispatch API (`~/.modelscriptrc` / `~/.modelscriptrc` fallback).                                                            |
+| `MODELSCRIPT_API_TOKEN` / `MODELSCRIPT_API_TOKEN` | Unset                    | Bearer token (`JWT` or `ms_bot_*` service token) used for non-interactive authentication against the Registry, Cloud HPC, and Hub APIs (also accepts `MODELSCRIPT_TOKEN` or `MODELSCRIPT_TOKEN`). |
+| `MSX_EDITION`                                     | `ee`                     | Runtime edition selector (`ee` for Enterprise Edition, `ce` for pure `AGPL-3.0-or-later` Community Edition). Setting `MSX_EDITION=ce` disables all `@modelscript/ee` commands and subsystems.     |
+| `MSX_LICENSE_KEY`                                 | Unset                    | Offline Ed25519-signed Enterprise license token (`msx_lic_<payload>.<sig>`) unlocking Enterprise CLI commands (`cloud`, `hil`, `attest`, `digital-twin`, `compliance`, `oslc`, `sysmlv2-api`).    |
+| `MSX_LICENSE_ENFORCE`                             | `false` (`true` in prod) | When `true`, strictly requires a valid `MSX_LICENSE_KEY` before executing Enterprise CLI commands (otherwise runs in 30-day local evaluation mode).                                               |
 
 ## Persistent Compiler Daemon (`--daemon`)
 
@@ -208,35 +208,35 @@ The `msx` CLI registers **{{metrics.cliCommands}} commands** organized across **
 | [`init-kernel`](./commands.md#init-kernel) | —       | Scaffold a SysML v2 + AssemblyScript or TypeScript capability kernel package.                                |
 | [`language`](./commands.md#language)       | `lang`  | List, dynamically register, or unregister custom language plugins in the workspace registry.                 |
 | [`lsp`](./commands.md#lsp)                 | —       | Launch the multi-language ModelScript Language Server Protocol (LSP) server over `stdio` or TCP/IPC sockets. |
-| [`ansatz`](./commands.md#ansatz)           | —       | Start a local interactive web ansatz server for testing grammars, CSTs, and DAE compilation.                 |
+| [`modelscript`](./commands.md#modelscript) | —       | Start a local interactive web modelscript server for testing grammars, CSTs, and DAE compilation.            |
 | [`sandbox`](./commands.md#sandbox)         | —       | Execute untrusted scripts or models inside a resource-capped, capability-isolated WebAssembly sandbox.       |
 
 ### 6. Package Registry, ALM Sync, Cloud HPC & Hub Administration
 
-| Command                                                   | Aliases          | Summary                                                                                                                    |
-| :-------------------------------------------------------- | :--------------- | :------------------------------------------------------------------------------------------------------------------------- |
-| [`init`](./commands.md#init)                              | —                | Initialize a new `modelscript.yaml` package manifest in the current directory.                                             |
-| [`remote`](./commands.md#remote)                          | —                | Manage protocol/API ALM remotes (DOORS Next, Jama, Codebeamer, Polarion, Jira) in `modelscript.yaml`.                      |
-| [`sync`](./commands.md#sync)                              | —                | Synchronize protocol/API ALM dependencies (`pull`, `status`, `push`) and update `modelscript.lock`.                        |
-| [`login`](./commands.md#login-logout-whoami)              | —                | Authenticate with the Ansatz Package Registry / Platform and store credentials in `~/.ansatzrc`.                           |
-| [`logout`](./commands.md#login-logout-whoami)             | —                | Remove stored authentication tokens from `~/.ansatzrc` / `~/.modelscriptrc`.                                               |
-| [`whoami`](./commands.md#login-logout-whoami)             | —                | Display the currently authenticated user, organization roles, and active registry endpoint.                                |
-| [`token`](./commands.md#token)                            | —                | Manage granular personal access tokens (`create`, `list`, `revoke`).                                                       |
-| [`install`](./commands.md#install)                        | `i`, `add`       | Resolve, verify, and install versioned dependencies from the Ansatz Package Registry into `.modelscript/packages/`.        |
-| [`stdlib`](./commands.md#stdlib)                          | —                | Browse, search, and bootstrap official standard libraries across all {{metrics.languages}} documented engineering formats. |
-| [`pack`](./commands.md#pack-publish-unpublish)            | —                | Create a deterministic, SHA-256 content-addressed `.zip` package archive from the workspace.                               |
-| [`publish`](./commands.md#pack-publish-unpublish)         | —                | Sign (Ed25519) and publish a package archive to the Ansatz Package Registry.                                               |
-| [`unpublish`](./commands.md#pack-publish-unpublish)       | —                | Retract or deprecate a published package version from the Ansatz Package Registry.                                         |
-| [`deprecate`](./commands.md#deprecate-yank-vendor-mirror) | `undeprecate`    | Mark or unmark a published package version or range as deprecated in the Ansatz Package Registry.                          |
-| [`yank`](./commands.md#deprecate-yank-vendor-mirror)      | `unyank`         | Yank or restore a package version in new dependency resolutions while preserving `modelscript.lock` builds.                |
-| [`vendor`](./commands.md#deprecate-yank-vendor-mirror)    | —                | Vendor all transitive dependencies into a self-contained offline directory with SHA-256 integrity manifests.               |
-| [`mirror`](./commands.md#deprecate-yank-vendor-mirror)    | —                | Synchronize registry packages into an air-gapped enterprise mirror bundle.                                                 |
-| [`cloud`](./commands.md#cloud)                            | —                | Dispatch containerized simulation and CAE jobs to remote Slurm HPC clusters and manage compute credits.                    |
-| [`hub`](./commands.md#hub-db-archive)                     | `ansatz`, `node` | Initialize or check the health status of a self-hosted Ansatz / ModelScript node.                                          |
-| [`db`](./commands.md#hub-db-archive)                      | —                | Inspect, migrate, and cryptographically verify the Hub SQLite/PostgreSQL database schema and audit chains.                 |
-| [`archive`](./commands.md#hub-db-archive)                 | —                | Request, monitor, and download cold-storage compliance archives from the Hub.                                              |
-| [`keys`](./commands.md#keys)                              | `key`            | Manage Ed25519 cryptographic signing keys (`list`, `generate`, `register`, `revoke`, `policy`).                            |
-| [`sign`](./commands.md#sign)                              | —                | Cryptographically sign Markdown posts and artifacts or verify W3C Data Integrity (`eddsa-jcs-2022`) proofs.                |
+| Command                                                   | Aliases               | Summary                                                                                                                    |
+| :-------------------------------------------------------- | :-------------------- | :------------------------------------------------------------------------------------------------------------------------- |
+| [`init`](./commands.md#init)                              | —                     | Initialize a new `modelscript.yaml` package manifest in the current directory.                                             |
+| [`remote`](./commands.md#remote)                          | —                     | Manage protocol/API ALM remotes (DOORS Next, Jama, Codebeamer, Polarion, Jira) in `modelscript.yaml`.                      |
+| [`sync`](./commands.md#sync)                              | —                     | Synchronize protocol/API ALM dependencies (`pull`, `status`, `push`) and update `modelscript.lock`.                        |
+| [`login`](./commands.md#login-logout-whoami)              | —                     | Authenticate with the ModelScript Package Registry / Platform and store credentials in `~/.modelscriptrc`.                 |
+| [`logout`](./commands.md#login-logout-whoami)             | —                     | Remove stored authentication tokens from `~/.modelscriptrc` / `~/.modelscriptrc`.                                          |
+| [`whoami`](./commands.md#login-logout-whoami)             | —                     | Display the currently authenticated user, organization roles, and active registry endpoint.                                |
+| [`token`](./commands.md#token)                            | —                     | Manage granular personal access tokens (`create`, `list`, `revoke`).                                                       |
+| [`install`](./commands.md#install)                        | `i`, `add`            | Resolve, verify, and install versioned dependencies from the ModelScript Package Registry into `.modelscript/packages/`.   |
+| [`stdlib`](./commands.md#stdlib)                          | —                     | Browse, search, and bootstrap official standard libraries across all {{metrics.languages}} documented engineering formats. |
+| [`pack`](./commands.md#pack-publish-unpublish)            | —                     | Create a deterministic, SHA-256 content-addressed `.zip` package archive from the workspace.                               |
+| [`publish`](./commands.md#pack-publish-unpublish)         | —                     | Sign (Ed25519) and publish a package archive to the ModelScript Package Registry.                                          |
+| [`unpublish`](./commands.md#pack-publish-unpublish)       | —                     | Retract or deprecate a published package version from the ModelScript Package Registry.                                    |
+| [`deprecate`](./commands.md#deprecate-yank-vendor-mirror) | `undeprecate`         | Mark or unmark a published package version or range as deprecated in the ModelScript Package Registry.                     |
+| [`yank`](./commands.md#deprecate-yank-vendor-mirror)      | `unyank`              | Yank or restore a package version in new dependency resolutions while preserving `modelscript.lock` builds.                |
+| [`vendor`](./commands.md#deprecate-yank-vendor-mirror)    | —                     | Vendor all transitive dependencies into a self-contained offline directory with SHA-256 integrity manifests.               |
+| [`mirror`](./commands.md#deprecate-yank-vendor-mirror)    | —                     | Synchronize registry packages into an air-gapped enterprise mirror bundle.                                                 |
+| [`cloud`](./commands.md#cloud)                            | —                     | Dispatch containerized simulation and CAE jobs to remote Slurm HPC clusters and manage compute credits.                    |
+| [`hub`](./commands.md#hub-db-archive)                     | `modelscript`, `node` | Initialize or check the health status of a self-hosted ModelScript / ModelScript node.                                     |
+| [`db`](./commands.md#hub-db-archive)                      | —                     | Inspect, migrate, and cryptographically verify the Hub SQLite/PostgreSQL database schema and audit chains.                 |
+| [`archive`](./commands.md#hub-db-archive)                 | —                     | Request, monitor, and download cold-storage compliance archives from the Hub.                                              |
+| [`keys`](./commands.md#keys)                              | `key`                 | Manage Ed25519 cryptographic signing keys (`list`, `generate`, `register`, `revoke`, `policy`).                            |
+| [`sign`](./commands.md#sign)                              | —                     | Cryptographically sign Markdown posts and artifacts or verify W3C Data Integrity (`eddsa-jcs-2022`) proofs.                |
 
 ## Workspace Manifests & Virtual Manifest Projection
 

@@ -439,7 +439,7 @@ export default function RenderArtifactPage() {
                 textDecoration: "none",
               }}
             >
-              ← Back to Ansatz
+              ← Back to ModelScript
             </Link>
           </Box>
         </BaseStyles>
@@ -480,8 +480,8 @@ export default function RenderArtifactPage() {
         "modelica",
         "modelica-code",
         "modelica-diagram",
-        "ansatz",
-        "polyglot-ansatz",
+        "modelscript",
+        "polyglot-modelscript",
         "modelscript",
         "msx",
         "simulation",

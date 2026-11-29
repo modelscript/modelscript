@@ -159,7 +159,7 @@ describe("Tabular Grid Parser & Editor Helpers", () => {
     );
     const subHeaderPath = path.resolve(
       import.meta.dirname,
-      "../../../packages/editor/src/workbench/panels/AnsatzViewSubHeader.tsx",
+      "../../../packages/editor/src/workbench/panels/EditorViewSubHeader.tsx",
     );
     const navbarPath = path.resolve(
       import.meta.dirname,
@@ -179,7 +179,7 @@ describe("Tabular Grid Parser & Editor Helpers", () => {
     assert.ok(biochemSrc.includes("Compound Table"), "BiochemInspector should expose SMILES Compound Table");
 
     const subHeaderSrc = fs.readFileSync(subHeaderPath, "utf-8");
-    assert.ok(subHeaderSrc.includes('"Table"'), "AnsatzViewSubHeader should label csv tab as Table");
+    assert.ok(subHeaderSrc.includes('"Table"'), "EditorViewSubHeader should label csv tab as Table");
 
     const navbarSrc = fs.readFileSync(navbarPath, "utf-8");
     assert.ok(navbarSrc.includes('"Table"'), "ModelScriptEditorNavbar should label csv tab as Table");

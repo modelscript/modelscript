@@ -1177,7 +1177,7 @@ class QueryProjectionHead(Module):
         self,
         hidden_dim: int,
         retriever_dim: int = 256,
-        embedder_id: str = "ansatz-embed-v1",
+        embedder_id: str = "modelscript-embed-v1",
         seed: int = 777,
     ) -> None:
         super().__init__()
@@ -1257,7 +1257,7 @@ class DiskAnnMemoryClient:
     def __init__(
         self,
         base_url: str,
-        embedder_id: str = "ansatz-embed-v1",
+        embedder_id: str = "modelscript-embed-v1",
         embedder_hash: Optional[str] = None,
         timeout: float = 5.0,
     ) -> None:

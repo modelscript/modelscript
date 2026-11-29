@@ -103,7 +103,7 @@ export function createAnalyticsAndAuditRouter({ database }: AdminRouteContext): 
           return;
         }
         const docsPrefixRe =
-          /^\/(docs|guide|architecture|algorithms|cli|languages|reference|industries|ansatz|pricing)(\/|$)/i;
+          /^\/(docs|guide|architecture|algorithms|cli|languages|reference|industries|modelscript|pricing)(\/|$)/i;
         const surface: "web" | "docs" =
           body["surface"] === "docs" || (body["surface"] !== "web" && docsPrefixRe.test(cleanPath)) ? "docs" : "web";
 

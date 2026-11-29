@@ -286,7 +286,7 @@ export class SqliteMigrationRunner {
       "0017_commercial_hardening",
       "0018_unified_page_analytics",
       "0019_instance_admin_lifecycle",
-      "0020_ansatz_onboarding_and_referrals",
+      "0020_network_onboarding_and_referrals",
       "0021_schema_consolidation",
       "0022_instance_invites_columns",
       "0023_mastodon_platform_parity",
@@ -320,7 +320,7 @@ export class SqliteMigrationRunner {
           '0017_commercial_hardening',
           '0018_unified_page_analytics',
           '0019_instance_admin_lifecycle',
-          '0020_ansatz_onboarding_and_referrals',
+          '0020_network_onboarding_and_referrals',
           '0021_schema_consolidation',
           '0022_instance_invites_columns',
           '0023_mastodon_platform_parity'

@@ -516,7 +516,7 @@ export const DatasetBrowserPage: React.FC = () => {
   // Per-row Blast-Radius Drawer
   const [blastRow, setBlastRow] = useState<ShardBrowserRow | null>(null);
 
-  // Per-row Ansatz X-Ray Drawer
+  // Per-row ModelScript X-Ray Drawer
   const [xrayRow, setXrayRow] = useState<ShardBrowserRow | null>(null);
   const [xrayLoading, setXrayLoading] = useState(false);
   const [xrayError, setXrayError] = useState<string | null>(null);
@@ -765,7 +765,7 @@ export const DatasetBrowserPage: React.FC = () => {
     });
   };
 
-  const handleOpenVariantInAnsatz = (variant: SynthesizedVariantItem) => {
+  const handleOpenVariantInModelScript = (variant: SynthesizedVariantItem) => {
     const params = new URLSearchParams();
     if (variant.dialect) params.set("dialect", variant.dialect);
     if (variant.uri) params.set("title", variant.uri);
@@ -1285,10 +1285,10 @@ export const DatasetBrowserPage: React.FC = () => {
                             type="button"
                             $variant="subtle"
                             onClick={() => void handleOpenXRay(row)}
-                            title="Run Dynamic-m Ansatz X-Ray or open in Studio"
+                            title="Run Dynamic-m ModelScript X-Ray or open in Studio"
                           >
                             <BeakerIcon size={12} />
-                            Inspect in Ansatz X-Ray
+                            Inspect in ModelScript X-Ray
                           </Btn>
                         </div>
                       </td>
@@ -1359,10 +1359,10 @@ export const DatasetBrowserPage: React.FC = () => {
         </DrawerBackdrop>
       )}
 
-      {/* Per-Row Ansatz X-Ray Slide-Over Drawer */}
+      {/* Per-Row ModelScript X-Ray Slide-Over Drawer */}
       {xrayRow && (
         <DrawerBackdrop onClick={() => setXrayRow(null)}>
-          <DrawerSheet onClick={(e) => e.stopPropagation()} aria-label="Ansatz X-Ray Diagnostics Drawer">
+          <DrawerSheet onClick={(e) => e.stopPropagation()} aria-label="ModelScript X-Ray Diagnostics Drawer">
             <div
               style={{
                 display: "flex",
@@ -1376,7 +1376,7 @@ export const DatasetBrowserPage: React.FC = () => {
               <div>
                 <h2 style={{ margin: 0, fontSize: 16, fontWeight: 700, display: "flex", alignItems: "center", gap: 8 }}>
                   <BeakerIcon size={16} />
-                  Ansatz X-Ray Inspector: <code>{xrayRow.uri}</code>
+                  ModelScript X-Ray Inspector: <code>{xrayRow.uri}</code>
                 </h2>
                 <div style={{ fontSize: 12, color: "var(--color-text-secondary, #94a3b8)", marginTop: 3 }}>
                   example_id: <code>{xrayRow.exampleId}</code> · dialect: <code>{xrayRow.dialect}</code> · m_init:{" "}
@@ -1964,11 +1964,11 @@ export const DatasetBrowserPage: React.FC = () => {
                             <Btn
                               type="button"
                               $variant="primary"
-                              onClick={() => handleOpenVariantInAnsatz(variant)}
-                              data-testid={`open-variant-ansatz-${variant.index}`}
+                              onClick={() => handleOpenVariantInModelScript(variant)}
+                              data-testid={`open-variant-modelscript-${variant.index}`}
                             >
                               <CodeIcon size={12} />
-                              Open in Ansatz
+                              Open in ModelScript
                               <LinkExternalIcon size={11} />
                             </Btn>
                           </div>

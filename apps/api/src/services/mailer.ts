@@ -249,7 +249,8 @@ export class MailerService {
     if (options?.runtimeConfig) {
       this.runtimeConfig = { ...options.runtimeConfig };
     }
-    this.defaultFrom = options?.defaultFrom || process.env["EMAIL_FROM"] || "Ansatz Security <noreply@ansatz.social>";
+    this.defaultFrom =
+      options?.defaultFrom || process.env["EMAIL_FROM"] || "ModelScript Network Security <noreply@modelscript.net>";
     this.publicUrl =
       options?.publicUrl || process.env["PUBLIC_URL"] || process.env["FRONTEND_URL"] || "https://hub.modelscript.org";
   }
@@ -1335,7 +1336,8 @@ export class MailerService {
       ...(ov?.enabled !== undefined ? { enabled: Boolean(ov.enabled) } : {}),
     };
 
-    const brandName = variables["instanceName"]?.trim() || this.runtimeConfig.instanceName?.trim() || "Ansatz";
+    const brandName =
+      variables["instanceName"]?.trim() || this.runtimeConfig.instanceName?.trim() || "ModelScript Network";
     const vars: Record<string, string> = {
       instanceName: brandName,
       username: "user",
@@ -1431,7 +1433,8 @@ export class MailerService {
       themeOverride?: EmailThemeConfig | undefined;
     },
   ): { subject: string; text: string; html: string; sampleVariables: Record<string, string> } {
-    const brandName = options?.variables?.["instanceName"] || this.runtimeConfig.instanceName?.trim() || "Ansatz";
+    const brandName =
+      options?.variables?.["instanceName"] || this.runtimeConfig.instanceName?.trim() || "ModelScript Network";
     const sampleVariables: Record<string, string> = {
       instanceName: brandName,
       username: "dr_lovelace",
@@ -1494,7 +1497,7 @@ export class MailerService {
     verificationToken: string,
     options?: { instanceName?: string | undefined },
   ): Promise<{ success: boolean; messageId?: string | undefined; error?: string | undefined }> {
-    const brandName = options?.instanceName?.trim() || this.runtimeConfig.instanceName?.trim() || "Ansatz";
+    const brandName = options?.instanceName?.trim() || this.runtimeConfig.instanceName?.trim() || "ModelScript Network";
     const verifyUrl = `${this.publicUrl}/verify-email?token=${encodeURIComponent(verificationToken)}`;
 
     const rendered = this.renderTemplate("verification", {
@@ -1520,7 +1523,7 @@ export class MailerService {
     resetToken: string,
     options?: { instanceName?: string | undefined },
   ): Promise<{ success: boolean; messageId?: string | undefined; error?: string | undefined }> {
-    const brandName = options?.instanceName?.trim() || this.runtimeConfig.instanceName?.trim() || "Ansatz";
+    const brandName = options?.instanceName?.trim() || this.runtimeConfig.instanceName?.trim() || "ModelScript Network";
     const resetUrl = `${this.publicUrl}/reset-password?token=${encodeURIComponent(resetToken)}`;
 
     const rendered = this.renderTemplate("password_reset", {
@@ -1544,7 +1547,7 @@ export class MailerService {
     to: string,
     opts: SecurityAlertEmailOptions,
   ): Promise<{ success: boolean; messageId?: string | undefined; error?: string | undefined }> {
-    const brandName = opts.instanceName?.trim() || this.runtimeConfig.instanceName?.trim() || "Ansatz";
+    const brandName = opts.instanceName?.trim() || this.runtimeConfig.instanceName?.trim() || "ModelScript Network";
     const settingsUrl = `${this.publicUrl}/settings`;
     const timestamp = new Date().toISOString();
 
@@ -1585,7 +1588,7 @@ export class MailerService {
     inviteCode: string,
     options?: { instanceName?: string | undefined; invitedBy?: string | undefined },
   ): Promise<{ success: boolean; messageId?: string | undefined; error?: string | undefined }> {
-    const brandName = options?.instanceName?.trim() || this.runtimeConfig.instanceName?.trim() || "Ansatz";
+    const brandName = options?.instanceName?.trim() || this.runtimeConfig.instanceName?.trim() || "ModelScript Network";
     const signupUrl = `${this.publicUrl}/signup?invite=${encodeURIComponent(inviteCode)}`;
     const inviterNote = options?.invitedBy ? ` by ${options.invitedBy}` : "";
 
@@ -1617,7 +1620,7 @@ export class MailerService {
     to: string,
     opts: NotificationEmailOptions,
   ): Promise<{ success: boolean; messageId?: string | undefined; error?: string | undefined }> {
-    const brandName = opts.instanceName?.trim() || this.runtimeConfig.instanceName?.trim() || "Ansatz";
+    const brandName = opts.instanceName?.trim() || this.runtimeConfig.instanceName?.trim() || "ModelScript Network";
     const actionUrl = opts.link
       ? opts.link.startsWith("http")
         ? opts.link
@@ -1666,7 +1669,7 @@ export class MailerService {
     to: string,
     opts: DigestEmailOptions,
   ): Promise<{ success: boolean; messageId?: string | undefined; error?: string | undefined }> {
-    const brandName = opts.instanceName?.trim() || this.runtimeConfig.instanceName?.trim() || "Ansatz";
+    const brandName = opts.instanceName?.trim() || this.runtimeConfig.instanceName?.trim() || "ModelScript Network";
     const actionUrl = `${this.publicUrl}/notifications`;
     const items = opts.items || [];
     if (items.length === 0) {

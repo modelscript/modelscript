@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import { describe, it } from "node:test";
 import {
-  AnsatzMqttClient,
+  EditorMqttClient,
   MAX_VALUE_CACHE_ENTRIES,
   type MqttConnectionState,
   type MqttParticipantMeta,
@@ -38,7 +38,7 @@ class MockMqttClient extends EventEmitter {
 
 function createHarness(maxCacheEntries?: number) {
   const createdClients: Array<{ url: string; opts: IClientOptions; mock: MockMqttClient }> = [];
-  const client = new AnsatzMqttClient({
+  const client = new EditorMqttClient({
     maxCacheEntries,
     connectFn: (url, opts) => {
       const mock = new MockMqttClient();
@@ -49,7 +49,7 @@ function createHarness(maxCacheEntries?: number) {
   return { client, createdClients };
 }
 
-describe("AnsatzMqttClient", () => {
+describe("EditorMqttClient", () => {
   it("exports MAX_VALUE_CACHE_ENTRIES = 1000 and enforces the default cap", () => {
     assert.equal(MAX_VALUE_CACHE_ENTRIES, 1000);
     const { client, createdClients } = createHarness();

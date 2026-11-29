@@ -38,7 +38,7 @@ describe("MLCommons Croissant 1.0 Adapter", () => {
     ];
 
     const croissant = buildCroissantDataset({
-      name: "@ansatz/cfd-compressible",
+      name: "@modelscript/cfd-compressible",
       version: "1.2.0",
       license: "AGPL-3.0-or-later",
       resources,
@@ -55,7 +55,7 @@ describe("MLCommons Croissant 1.0 Adapter", () => {
     assert.equal(croissant.recordSet.length, 3);
 
     const parsed = parseCroissantDataset(croissant);
-    assert.equal(parsed.name, "@ansatz/cfd-compressible");
+    assert.equal(parsed.name, "@modelscript/cfd-compressible");
     assert.equal(parsed.version, "1.2.0");
     assert.equal(parsed.resources.length, 3);
     assert.equal(parsed.resources[0]!.schema?.fields[1]!.unit, "1");

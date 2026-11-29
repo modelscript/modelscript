@@ -163,32 +163,32 @@ export function serializeArtifactAttachment(
   return attachment;
 }
 
-export const ANSATZ_CONTROL_PLANE_NS = "https://modelscript.org/ns/ansatz#";
+export const MODELSCRIPT_CONTROL_PLANE_NS = "https://modelscript.org/ns/network#";
 
-const ANSATZ_JSONLD_CONTEXT = {
-  ansatz: ANSATZ_CONTROL_PLANE_NS,
-  MemoryShardRelease: "ansatz:MemoryShardRelease",
-  DatasetRelease: "ansatz:DatasetRelease",
-  TrainingRecipeRelease: "ansatz:TrainingRecipeRelease",
-  VerificationAttestation: "ansatz:VerificationAttestation",
-  originNode: "ansatz:originNode",
-  packageName: "ansatz:packageName",
-  version: "ansatz:version",
-  embedderId: "ansatz:embedderId",
-  embedderHash: "ansatz:embedderHash",
-  manifestCid: "ansatz:manifestCid",
-  mirrorUrl: { "@id": "ansatz:mirrorUrl", "@type": "@id" },
-  signerPubkey: "ansatz:signerPubkey",
-  aiGovernance: "ansatz:aiGovernance",
-  formalCertSummary: "ansatz:formalCertSummary",
-  targetReleaseId: { "@id": "ansatz:targetReleaseId", "@type": "@id" },
-  verifierNode: "ansatz:verifierNode",
-  verifierPubkey: "ansatz:verifierPubkey",
-  passedGates: "ansatz:passedGates",
-  verifiedAtIso: "ansatz:verifiedAtIso",
+const MODELSCRIPT_JSONLD_CONTEXT = {
+  msnet: MODELSCRIPT_CONTROL_PLANE_NS,
+  MemoryShardRelease: "msnet:MemoryShardRelease",
+  DatasetRelease: "msnet:DatasetRelease",
+  TrainingRecipeRelease: "msnet:TrainingRecipeRelease",
+  VerificationAttestation: "msnet:VerificationAttestation",
+  originNode: "msnet:originNode",
+  packageName: "msnet:packageName",
+  version: "msnet:version",
+  embedderId: "msnet:embedderId",
+  embedderHash: "msnet:embedderHash",
+  manifestCid: "msnet:manifestCid",
+  mirrorUrl: { "@id": "msnet:mirrorUrl", "@type": "@id" },
+  signerPubkey: "msnet:signerPubkey",
+  aiGovernance: "msnet:aiGovernance",
+  formalCertSummary: "msnet:formalCertSummary",
+  targetReleaseId: { "@id": "msnet:targetReleaseId", "@type": "@id" },
+  verifierNode: "msnet:verifierNode",
+  verifierPubkey: "msnet:verifierPubkey",
+  passedGates: "msnet:passedGates",
+  verifiedAtIso: "msnet:verifiedAtIso",
 };
 
-type AnsatzControlPlaneObjectType = FederatedMemoryShardRelease["type"] | FederatedVerificationAttestation["type"];
+type ModelScriptControlPlaneObjectType = FederatedMemoryShardRelease["type"] | FederatedVerificationAttestation["type"];
 
 export type ParseInboundMlControlPlaneResult =
   | {
@@ -215,25 +215,28 @@ export type ParseInboundMlControlPlaneResult =
       proof?: Record<string, unknown> | undefined;
     };
 
-function normalizeAnsatzControlPlaneType(rawType: unknown): AnsatzControlPlaneObjectType | null {
+function normalizeModelScriptControlPlaneType(rawType: unknown): ModelScriptControlPlaneObjectType | null {
   const candidates = Array.isArray(rawType) ? rawType : typeof rawType === "string" ? [rawType] : [];
   for (const entry of candidates) {
     if (typeof entry !== "string") continue;
     const trimmed = entry.trim();
-    if (trimmed === "ansatz:MemoryShardRelease" || trimmed === `${ANSATZ_CONTROL_PLANE_NS}MemoryShardRelease`) {
-      return "ansatz:MemoryShardRelease";
+    if (trimmed === "msnet:MemoryShardRelease" || trimmed === `${MODELSCRIPT_CONTROL_PLANE_NS}MemoryShardRelease`) {
+      return "msnet:MemoryShardRelease";
     }
-    if (trimmed === "ansatz:DatasetRelease" || trimmed === `${ANSATZ_CONTROL_PLANE_NS}DatasetRelease`) {
-      return "ansatz:DatasetRelease";
-    }
-    if (trimmed === "ansatz:TrainingRecipeRelease" || trimmed === `${ANSATZ_CONTROL_PLANE_NS}TrainingRecipeRelease`) {
-      return "ansatz:TrainingRecipeRelease";
+    if (trimmed === "msnet:DatasetRelease" || trimmed === `${MODELSCRIPT_CONTROL_PLANE_NS}DatasetRelease`) {
+      return "msnet:DatasetRelease";
     }
     if (
-      trimmed === "ansatz:VerificationAttestation" ||
-      trimmed === `${ANSATZ_CONTROL_PLANE_NS}VerificationAttestation`
+      trimmed === "msnet:TrainingRecipeRelease" ||
+      trimmed === `${MODELSCRIPT_CONTROL_PLANE_NS}TrainingRecipeRelease`
     ) {
-      return "ansatz:VerificationAttestation";
+      return "msnet:TrainingRecipeRelease";
+    }
+    if (
+      trimmed === "msnet:VerificationAttestation" ||
+      trimmed === `${MODELSCRIPT_CONTROL_PLANE_NS}VerificationAttestation`
+    ) {
+      return "msnet:VerificationAttestation";
     }
   }
   return null;
@@ -306,7 +309,7 @@ function parseAiGovernancePolicy(raw: unknown): AiGovernancePolicy | null {
 
 /**
  * Serializes a signed ML control-plane release (`memory-shard`, `dataset-*`, or `training-recipe`)
- * into a compliant ActivityStreams 2.0 `Create` JSON-LD payload under `https://modelscript.org/ns/ansatz#`.
+ * into a compliant ActivityStreams 2.0 `Create` JSON-LD payload under `https://modelscript.org/ns/network#`.
  * Heavy Parquet/DiskANN blobs are never embedded inline; peers replicate them asynchronously via `mirrorUrl`.
  */
 export function serializeMlReleaseActivity(
@@ -351,7 +354,7 @@ export function serializeMlReleaseActivity(
     "@context": [
       "https://www.w3.org/ns/activitystreams",
       ...(proof ? ["https://w3id.org/security/data-integrity/v1"] : []),
-      ANSATZ_JSONLD_CONTEXT,
+      MODELSCRIPT_JSONLD_CONTEXT,
     ],
     id: `${normalizedId}/activity`,
     type: "Create",
@@ -364,7 +367,7 @@ export function serializeMlReleaseActivity(
 }
 
 /**
- * Serializes an independent peer `ansatz:VerificationAttestation` into a compliant
+ * Serializes an independent peer `msnet:VerificationAttestation` into a compliant
  * ActivityStreams 2.0 `Create` JSON-LD payload.
  */
 export function serializeVerificationAttestationActivity(
@@ -382,7 +385,7 @@ export function serializeVerificationAttestationActivity(
 
   const object: Record<string, unknown> = {
     id: attestationId,
-    type: "ansatz:VerificationAttestation",
+    type: "msnet:VerificationAttestation",
     attributedTo: actorUrl,
     targetReleaseId: attestation.targetReleaseId,
     manifestCid: attestation.manifestCid,
@@ -405,7 +408,7 @@ export function serializeVerificationAttestationActivity(
     "@context": [
       "https://www.w3.org/ns/activitystreams",
       ...(proof ? ["https://w3id.org/security/data-integrity/v1"] : []),
-      ANSATZ_JSONLD_CONTEXT,
+      MODELSCRIPT_JSONLD_CONTEXT,
     ],
     id: `${attestationId}/activity`,
     type: "Create",
@@ -419,8 +422,8 @@ export function serializeVerificationAttestationActivity(
 
 /**
  * Parses and validates an inbound ActivityPub `Create` activity carrying an ML control-plane object
- * (`ansatz:MemoryShardRelease`, `ansatz:DatasetRelease`, `ansatz:TrainingRecipeRelease`, or
- * `ansatz:VerificationAttestation`).
+ * (`msnet:MemoryShardRelease`, `msnet:DatasetRelease`, `msnet:TrainingRecipeRelease`, or
+ * `msnet:VerificationAttestation`).
  */
 export function parseInboundMlControlPlaneActivity(
   activity: Record<string, unknown>,
@@ -437,7 +440,7 @@ export function parseInboundMlControlPlaneActivity(
   }
 
   const obj = rawObj as Record<string, unknown>;
-  const normalizedType = normalizeAnsatzControlPlaneType(obj["type"]);
+  const normalizedType = normalizeModelScriptControlPlaneType(obj["type"]);
   if (!normalizedType) {
     return { matched: false, valid: false };
   }
@@ -453,7 +456,7 @@ export function parseInboundMlControlPlaneActivity(
   }
   const manifestCid = obj["manifestCid"].trim();
 
-  if (normalizedType === "ansatz:VerificationAttestation") {
+  if (normalizedType === "msnet:VerificationAttestation") {
     if (!isNonEmptyString(obj["targetReleaseId"])) {
       return { matched: true, valid: false, error: "Missing or invalid targetReleaseId" };
     }
@@ -476,7 +479,7 @@ export function parseInboundMlControlPlaneActivity(
     }
 
     const attestation: FederatedVerificationAttestation = {
-      type: "ansatz:VerificationAttestation",
+      type: "msnet:VerificationAttestation",
       targetReleaseId: obj["targetReleaseId"].trim(),
       manifestCid,
       verifierNode: obj["verifierNode"].trim(),
@@ -494,7 +497,7 @@ export function parseInboundMlControlPlaneActivity(
     };
   }
 
-  // Release object: ansatz:MemoryShardRelease | ansatz:DatasetRelease | ansatz:TrainingRecipeRelease
+  // Release object: msnet:MemoryShardRelease | msnet:DatasetRelease | msnet:TrainingRecipeRelease
   if (!isNonEmptyString(obj["id"])) {
     return { matched: true, valid: false, error: "Missing or invalid release id" };
   }
@@ -741,7 +744,7 @@ export function federationRouter(db: LibraryDatabase, _worker?: FederationWorker
     const customName =
       settings.instanceName && settings.instanceName !== "ModelScript Engineering Hub"
         ? settings.instanceName
-        : "Ansatz";
+        : "ModelScript Network";
     const customDesc =
       settings.instanceDescription &&
       settings.instanceDescription !==
@@ -801,7 +804,7 @@ export function federationRouter(db: LibraryDatabase, _worker?: FederationWorker
     const instanceKeys = db.getInstanceKeys();
     const instanceEdKeys = db.getInstanceEd25519Keys();
     const settings = db.getInstanceSettings();
-    const brandName = settings.instanceName || "Ansatz";
+    const brandName = settings.instanceName || "ModelScript Network";
     const actorUrl = `${publicUrl}/actor`;
     const edMultibase = ed25519PemToMultibase(instanceEdKeys.publicKey);
 
@@ -960,7 +963,7 @@ export function federationRouter(db: LibraryDatabase, _worker?: FederationWorker
       }
     }
 
-    const brandName = db.getInstanceSettings().instanceName || "Ansatz";
+    const brandName = db.getInstanceSettings().instanceName || "ModelScript Network";
 
     res.type("application/activity+json").json({
       "@context": [
@@ -1319,7 +1322,7 @@ export function federationRouter(db: LibraryDatabase, _worker?: FederationWorker
 
     try {
       const upstream = await safePublicFetch(safeUrl.href, {
-        headers: { "User-Agent": "Ansatz-MediaProxy/1.0" },
+        headers: { "User-Agent": "ModelScript-MediaProxy/1.0" },
       });
       if (!upstream.ok) {
         res.status(502).json({ error: `Upstream media fetch failed (${upstream.status})` });
@@ -2034,7 +2037,7 @@ export function federationRouter(db: LibraryDatabase, _worker?: FederationWorker
           console.info(
             `[Federation] Accepted ${release.type} '${release.packageName}@${release.version}' (cid=${release.manifestCid}) from ${remoteActorUrl}`,
           );
-          if (release.type === "ansatz:MemoryShardRelease") {
+          if (release.type === "msnet:MemoryShardRelease") {
             try {
               const memContract = {
                 embedderId: release.embedderId ?? "unknown",
@@ -2103,7 +2106,7 @@ export function federationRouter(db: LibraryDatabase, _worker?: FederationWorker
         } else {
           const { attestation } = mlControlPlane;
           console.info(
-            `[Federation] Accepted ansatz:VerificationAttestation for '${attestation.targetReleaseId}' (cid=${attestation.manifestCid}) from ${remoteActorUrl}`,
+            `[Federation] Accepted msnet:VerificationAttestation for '${attestation.targetReleaseId}' (cid=${attestation.manifestCid}) from ${remoteActorUrl}`,
           );
           try {
             const allGatesPassed = Boolean(

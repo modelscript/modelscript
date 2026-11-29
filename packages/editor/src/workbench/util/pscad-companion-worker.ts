@@ -6,20 +6,20 @@ import {
   type EmtCustomFortranBlock,
 } from "@modelscript/pscad";
 
-export interface AnsatzCompanionCompileResult {
+export interface EditorCompanionCompileResult {
   source?: string | undefined;
   wasmBytes?: Uint8Array | undefined;
   stderr: string;
 }
 
 /**
- * Compiles custom PSCAD AssemblyScript companion code off the main thread in Ansatz
+ * Compiles custom PSCAD AssemblyScript companion code off the main thread in Editor
  * using a Web Worker when an `ascModuleUrl` is available, falling back cleanly otherwise.
  */
-export async function compilePscadCompanionInAnsatz(
+export async function compilePscadCompanionInEditor(
   sources: string | Record<string, string>,
   options?: { optimizeLevel?: number; memoryBase?: number; ascModuleUrl?: string },
-): Promise<AnsatzCompanionCompileResult> {
+): Promise<EditorCompanionCompileResult> {
   const defaultAscUrl =
     typeof window !== "undefined" &&
     typeof (import.meta as { env?: Record<string, string> }).env?.VITE_ASC_MODULE_URL === "string"
@@ -35,13 +35,13 @@ export async function compilePscadCompanionInAnsatz(
 
 /**
  * Generates a clean-room AssemblyScript `fmi-ls-emt` scaffold from a `P6104`
- * `EmtCustomFortranBlock` and compiles it off the main thread in Ansatz.
+ * `EmtCustomFortranBlock` and compiles it off the main thread in Editor.
  */
-export async function generateAndCompilePscadCompanionInAnsatz(
+export async function generateAndCompilePscadCompanionInEditor(
   block: EmtCustomFortranBlock,
   options?: { optimizeLevel?: number; memoryBase?: number; ascModuleUrl?: string },
-): Promise<AnsatzCompanionCompileResult> {
+): Promise<EditorCompanionCompileResult> {
   const source = generateCleanRoomCompanionFromFortran(block);
-  const compiled = await compilePscadCompanionInAnsatz(source, options);
+  const compiled = await compilePscadCompanionInEditor(source, options);
   return { source, ...compiled };
 }

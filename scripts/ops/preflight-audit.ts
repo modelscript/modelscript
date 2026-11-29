@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 /**
- * ModelScript / Ansatz: Production Hardening & Pre-Flight Audit Sentinel
+ * ModelScript / ModelScript: Production Hardening & Pre-Flight Audit Sentinel
  *
  * Usage:
  *   npx tsx scripts/ops/preflight-audit.ts [--strict]
@@ -83,7 +83,7 @@ export function runPreflightAudit(): { checks: AuditCheck[]; allPassed: boolean;
   {
     const jwtSecret = process.env["JWT_SECRET"] || "";
     const isWeakJwt =
-      jwtSecret.length < 32 || /^(secret|changeme|password|modelscript|ansatz|12345678|default)$/i.test(jwtSecret);
+      jwtSecret.length < 32 || /^(secret|changeme|password|modelscript|modelscript|12345678|default)$/i.test(jwtSecret);
 
     checks.push({
       id: "SEC_JWT_ENTROPY",
@@ -247,7 +247,7 @@ export function runPreflightAudit(): { checks: AuditCheck[]; allPassed: boolean;
 
 if (import.meta.url === `file://${process.argv[1]}`) {
   console.log("================================================================================");
-  console.log(" ModelScript / Ansatz: Production Hardening Pre-Flight Audit Sentinel");
+  console.log(" ModelScript / ModelScript: Production Hardening Pre-Flight Audit Sentinel");
   console.log(` Host:     ${os.hostname()} (${os.platform()} ${os.arch()})`);
   console.log(` Time:     ${new Date().toISOString()}`);
   console.log("================================================================================");

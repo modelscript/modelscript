@@ -226,7 +226,7 @@ export interface LoadingLibraryInfo {
   message?: string | undefined;
 }
 
-/** Tracks metadata (version, language) for all mounted libraries (stdlibs and custom Ansatz packages alike). */
+/** Tracks metadata (version, language) for all mounted libraries (stdlibs and custom Editor packages alike). */
 export const mountedLibraryMetadata = new Map<string, MountedLibraryInfo>();
 
 /** Tracks libraries currently downloading, decompressing, or indexing in the background. */

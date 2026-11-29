@@ -147,7 +147,7 @@ export const LanguageToolbarButtons: React.FC<LanguageToolbarButtonsProps> = ({
     overflow: baseOverflow,
     all,
   } = useLanguageToolbarButtons(languageId, activeView, {
-    target: "ansatz",
+    target: "editor",
     maxPrimary: maxPrimary === 0 ? 0 : autoFit ? 99 : maxPrimary,
   });
 

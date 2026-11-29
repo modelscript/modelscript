@@ -84,7 +84,7 @@ const GENERATED_LANGUAGE_FLAGS: Record<string, FeatureFlagDefinition> = Object.f
       {
         key,
         name: `Language: ${spec.name} (${spec.ext})`,
-        description: `Enable or hide ${spec.name} (${spec.ext}) across ansatz, composer, IDE, and study template dialect pickers.`,
+        description: `Enable or hide ${spec.name} (${spec.ext}) across modelscript, composer, IDE, and study template dialect pickers.`,
         defaultValue: spec.defaultValue,
         category: "languages",
         maturity: spec.maturity,
@@ -184,7 +184,7 @@ export const FEATURE_FLAGS: Record<string, FeatureFlagDefinition> = {
   },
   spaces_hub: {
     key: "spaces_hub",
-    name: "Ansatz Spaces & Organization Portals",
+    name: "ModelScript Spaces & Organization Portals",
     description:
       "Polymorphic Organization and User Spaces bundling Living Docs (CMS), Engineering Blog, Repositories, Packages, and Digital Thread.",
     defaultValue: false,
@@ -195,7 +195,7 @@ export const FEATURE_FLAGS: Record<string, FeatureFlagDefinition> = {
   spaces: {
     key: "spaces",
     name: "Spaces [Alias]",
-    description: "Alias for spaces_hub — enable Ansatz Spaces & Organization Portals.",
+    description: "Alias for spaces_hub — enable ModelScript Spaces & Organization Portals.",
     defaultValue: false,
     category: "social",
     maturity: "beta",
@@ -458,11 +458,11 @@ export const FEATURE_FLAGS: Record<string, FeatureFlagDefinition> = {
     maturity: "beta",
     allowedRoles: ["admin", "beta_tester"],
   },
-  ansatz_ai: {
-    key: "ansatz_ai",
-    name: "Ansatz AI Assistant",
+  modelscript_ai: {
+    key: "modelscript_ai",
+    name: "ModelScript AI Assistant",
     description:
-      "Enable hybrid AI copilot in Ansatz (local WebGPU/Prompt API, local Ollama/vLLM, Ansatz cloud models, and 3rd-party BYOK providers with MCP tool calling).",
+      "Enable hybrid AI copilot in ModelScript (local WebGPU/Prompt API, local Ollama/vLLM, ModelScript cloud models, and 3rd-party BYOK providers with MCP tool calling).",
     defaultValue: false,
     category: "developer",
     maturity: "beta",
@@ -472,7 +472,7 @@ export const FEATURE_FLAGS: Record<string, FeatureFlagDefinition> = {
     key: "ml_arena",
     name: "ML & AI Training Arena / Studio",
     description:
-      "Enable RLHF Arena, Datasets & Recipes, Models Hub, Training Runs, Leaderboards, Vector Memory, and Ansatz AI Studio.",
+      "Enable RLHF Arena, Datasets & Recipes, Models Hub, Training Runs, Leaderboards, Vector Memory, and ModelScript AI Studio.",
     defaultValue: false,
     category: "experimental",
     maturity: "alpha",
@@ -617,7 +617,7 @@ export const FEATURE_FLAGS: Record<string, FeatureFlagDefinition> = {
     key: "lang_modelscript_msx",
     name: "Language: ModelScript (.msx) [Alias]",
     description:
-      "Expose the experimental native ModelScript (.msx) language in ansatz, composer, and IDE language pickers.",
+      "Expose the experimental native ModelScript (.msx) language in modelscript, composer, and IDE language pickers.",
     defaultValue: false,
     category: "languages",
     maturity: "alpha",

@@ -16,7 +16,7 @@ import { renderQifMbdHeatmapSvg } from "@modelscript/diagram/qif-diagram-builder
 import { parseSimulinkTextToSystem, renderSimulinkSvg } from "@modelscript/diagram/simulink-diagram-builder";
 import { renderPolyglotDiagramToSvg } from "@modelscript/diagram/svg";
 import { parseDicomRt } from "@modelscript/dicom-rt/parser";
-import { compressAnsatzPayload } from "@modelscript/editor/workbench/util/permalink";
+import { compressEditorPayload } from "@modelscript/editor/workbench/util/permalink";
 import { parseIgtl } from "@modelscript/igtl/parser";
 import { parseOpenSim } from "@modelscript/opensim/parser";
 import { parseOscal } from "@modelscript/oscal";
@@ -1548,7 +1548,7 @@ export const PolyglotArtifactViewer: React.FC<PolyglotArtifactViewerProps> = ({
     }
     const ext = meta.ext || ".msx";
     const resolvedTitle = title.includes(".") ? title : `${title.replace(/\s+/g, "_")}${ext}`;
-    const hash = compressAnsatzPayload({
+    const hash = compressEditorPayload({
       v: 1,
       lang: dialect,
       code: rawCode || `// ${title}\n`,
@@ -1665,8 +1665,8 @@ export const PolyglotArtifactViewer: React.FC<PolyglotArtifactViewerProps> = ({
               type="button"
               $primary
               onClick={handleOpenAction}
-              title={isMultiFile ? "Open in VS Code" : "Open in Ansatz"}
-              aria-label={isMultiFile ? "Open in VS Code" : "Open in Ansatz"}
+              title={isMultiFile ? "Open in VS Code" : "Open in ModelScript"}
+              aria-label={isMultiFile ? "Open in VS Code" : "Open in ModelScript"}
             >
               <DraftingTriangleIcon size={14} />
             </IconBtn>

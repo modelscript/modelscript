@@ -159,7 +159,7 @@ export class TrainingStudioPanelProvider implements vscode.WebviewViewProvider, 
         ...DEFAULT_RLVR_REWARD_WEIGHTS,
         ...(initialState?.rewardWeights ?? {}),
       },
-      embedderId: initialState?.embedderId ?? "ansatz-embed-v1",
+      embedderId: initialState?.embedderId ?? "modelscript-embed-v1",
       diskAnnOnline: false,
     };
 
@@ -862,7 +862,7 @@ export class TrainingStudioPanelProvider implements vscode.WebviewViewProvider, 
         <option value="hybrid">Hybrid Text + Semver</option>
         <option value="latent">Latent W_q Projection</option>
       </select>
-      <input id="embedderIdInput" type="text" value="ansatz-embed-v1" style="flex:1;" placeholder="embedderId" />
+      <input id="embedderIdInput" type="text" value="modelscript-embed-v1" style="flex:1;" placeholder="embedderId" />
     </div>
     <div class="row">
       <input id="diskAnnQueryInput" type="text" style="flex:1;" placeholder="Query verified symbols, OWL2 axioms, or fixes..." />
@@ -917,7 +917,7 @@ export class TrainingStudioPanelProvider implements vscode.WebviewViewProvider, 
       }
       document.getElementById("weightSumBadge").textContent = "sum " + sum.toFixed(2);
       document.getElementById("overlayBadge").textContent = state.groupIdOverlayEnabled ? "ON" : "OFF";
-      document.getElementById("embedderIdInput").value = state.embedderId || "ansatz-embed-v1";
+      document.getElementById("embedderIdInput").value = state.embedderId || "modelscript-embed-v1";
     }
 
     document.getElementById("computeDialSlider").addEventListener("input", (e) => {

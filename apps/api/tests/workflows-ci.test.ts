@@ -23,8 +23,8 @@ import {
   parseGitLabWorkflow,
 } from "../src/services/workflows/index.js";
 
-test("Ansatz CI/CD Engine: GitHub Actions & GitLab CI Native Execution & External Ingestion", async (t) => {
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "ansatz-workflows-"));
+test("ModelScript CI/CD Engine: GitHub Actions & GitLab CI Native Execution & External Ingestion", async (t) => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "modelscript-workflows-"));
   const gitDir = path.join(tmpDir, "git-repos");
   process.env["GIT_REPOS_DIR"] = gitDir;
 

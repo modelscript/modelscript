@@ -75,7 +75,7 @@ const DomainInspectorWebviewInner: React.FC = () => {
         }}
       >
         Open any engineering file (Modelica, PSS/E, PSCAD, SysML v2, URDF, FEA/CFD, SBML, OLGA, HEC-RAS, PLCopen, GTFS,
-        CSV, etc.) to launch the Ansatz Polyglot Domain Inspector…
+        CSV, etc.) to launch the ModelScript Polyglot Domain Inspector…
       </div>
     );
   }

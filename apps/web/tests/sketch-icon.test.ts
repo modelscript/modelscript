@@ -7,17 +7,17 @@ import { describe, it } from "node:test";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import {
-  AnsatzIcon,
-  AnsatzSketchIcon,
   DraftingTriangleIcon,
+  EditorIcon,
+  EditorSketchIcon,
   PenIcon,
   SketchIcon,
-} from "../src/components/icons/AnsatzSketchIcon";
+} from "../src/components/icons/EditorSketchIcon";
 
-describe("Ansatz Sketch Blueprint Icon & Routing Architecture", () => {
-  it("verifies public/ansatz-sketch.svg contains authentic blueprint drafting geometry", () => {
-    const svgPath = path.resolve(import.meta.dirname, "../public/ansatz-sketch.svg");
-    assert.ok(fs.existsSync(svgPath), "public/ansatz-sketch.svg must exist");
+describe("ModelScript Sketch Blueprint Icon & Routing Architecture", () => {
+  it("verifies public/editor-sketch.svg contains authentic blueprint drafting geometry", () => {
+    const svgPath = path.resolve(import.meta.dirname, "../public/editor-sketch.svg");
+    assert.ok(fs.existsSync(svgPath), "public/editor-sketch.svg must exist");
     const svgContent = fs.readFileSync(svgPath, "utf-8");
 
     // Dimensions and canvas
@@ -52,19 +52,19 @@ describe("Ansatz Sketch Blueprint Icon & Routing Architecture", () => {
     assert.ok(svgContent.includes("pencilSpark"), "Must render active drawing spark/glow at stylus point");
   });
 
-  it("renders AnsatzSketchIcon React component with blueprint mode by default", () => {
-    const html = renderToStaticMarkup(React.createElement(AnsatzSketchIcon, { size: 32 }));
+  it("renders EditorSketchIcon React component with blueprint mode by default", () => {
+    const html = renderToStaticMarkup(React.createElement(EditorSketchIcon, { size: 32 }));
 
     assert.ok(html.includes('width="32"'), "Should apply requested size width");
     assert.ok(html.includes('height="32"'), "Should apply requested size height");
     assert.ok(html.includes('viewBox="0 0 48 48"'), "Blueprint variant should have 48x48 viewBox");
     assert.ok(html.includes("drafting-stylus"), "Should include drafting stylus in blueprint mode");
-    assert.ok(html.includes("ansatz-sketch-icon"), "Should apply default CSS class");
+    assert.ok(html.includes("editor-sketch-icon"), "Should apply default CSS class");
   });
 
-  it("renders AnsatzSketchIcon React component with crisp outline mode", () => {
+  it("renders EditorSketchIcon React component with crisp outline mode", () => {
     const html = renderToStaticMarkup(
-      React.createElement(AnsatzSketchIcon, {
+      React.createElement(EditorSketchIcon, {
         size: 20,
         variant: "outline",
         color: "#38bdf8",
@@ -77,9 +77,9 @@ describe("Ansatz Sketch Blueprint Icon & Routing Architecture", () => {
     assert.ok(html.includes('<line x1="16.5" y1="14.5" x2="20.5" y2="10.5"'), "Should render stylus drafting line");
   });
 
-  it("renders AnsatzSketchIcon React component with crisp drafting triangle mode", () => {
+  it("renders EditorSketchIcon React component with crisp drafting triangle mode", () => {
     const html = renderToStaticMarkup(
-      React.createElement(AnsatzSketchIcon, {
+      React.createElement(EditorSketchIcon, {
         size: 16,
         variant: "triangle",
         color: "#ffffff",
@@ -90,7 +90,7 @@ describe("Ansatz Sketch Blueprint Icon & Routing Architecture", () => {
     assert.ok(html.includes('viewBox="0 0 24 24"'), "Triangle variant should have 24x24 viewBox");
     assert.ok(html.includes('d="M3 21h18L3 3v18z"'), "Should render outer set square right triangle");
     assert.ok(html.includes('d="M7 17h6L7 11v6z"'), "Should render inner set square cutout");
-    assert.ok(html.includes("ansatz-sketch-triangle"), "Should include ansatz-sketch-triangle CSS class");
+    assert.ok(html.includes("editor-sketch-triangle"), "Should include editor-sketch-triangle CSS class");
 
     const helperHtml = renderToStaticMarkup(
       React.createElement(DraftingTriangleIcon, {
@@ -100,9 +100,9 @@ describe("Ansatz Sketch Blueprint Icon & Routing Architecture", () => {
     assert.ok(helperHtml.includes('d="M3 21h18L3 3v18z"'), "DraftingTriangleIcon helper must render triangle geometry");
   });
 
-  it("renders AnsatzSketchIcon React component with pen mode and exports PenIcon / AnsatzIcon", () => {
+  it("renders EditorSketchIcon React component with pen mode and exports PenIcon / EditorIcon", () => {
     const html = renderToStaticMarkup(
-      React.createElement(AnsatzSketchIcon, {
+      React.createElement(EditorSketchIcon, {
         size: 16,
         variant: "pen",
       }),
@@ -110,19 +110,19 @@ describe("Ansatz Sketch Blueprint Icon & Routing Architecture", () => {
 
     assert.ok(html.includes('width="16"'), "Should apply size 16");
     assert.ok(html.includes('viewBox="0 0 24 24"'), "Pen variant should have 24x24 viewBox");
-    assert.ok(html.includes("ansatz-sketch-pen"), "Should include ansatz-sketch-pen CSS class");
+    assert.ok(html.includes("editor-sketch-pen"), "Should include editor-sketch-pen CSS class");
 
     const helperHtml = renderToStaticMarkup(
       React.createElement(PenIcon, {
         size: 18,
       }),
     );
-    assert.ok(helperHtml.includes("ansatz-sketch-pen"), "PenIcon helper must render pen geometry");
-    assert.strictEqual(AnsatzIcon, PenIcon, "AnsatzIcon must be an alias for PenIcon");
+    assert.ok(helperHtml.includes("editor-sketch-pen"), "PenIcon helper must render pen geometry");
+    assert.strictEqual(EditorIcon, PenIcon, "EditorIcon must be an alias for PenIcon");
   });
 
-  it("exports SketchIcon as an alias for AnsatzSketchIcon", () => {
-    assert.strictEqual(SketchIcon, AnsatzSketchIcon, "SketchIcon must be an exact alias of AnsatzSketchIcon");
+  it("exports SketchIcon as an alias for EditorSketchIcon", () => {
+    assert.strictEqual(SketchIcon, EditorSketchIcon, "SketchIcon must be an exact alias of EditorSketchIcon");
   });
 
   it("verifies Caddyfile serves editor, studio, and registry subdomains without legacy redirect blocks", () => {
@@ -130,8 +130,8 @@ describe("Ansatz Sketch Blueprint Icon & Routing Architecture", () => {
     const caddySrc = fs.readFileSync(caddyPath, "utf-8");
 
     assert.ok(
-      !caddySrc.includes("ansatz.modelscript.org {"),
-      "Caddyfile must not define legacy ansatz.modelscript.org server block",
+      !caddySrc.includes("modelscript.modelscript.org {"),
+      "Caddyfile must not define legacy modelscript.modelscript.org server block",
     );
     assert.ok(
       !caddySrc.includes("ide.modelscript.org {"),
@@ -145,7 +145,7 @@ describe("Ansatz Sketch Blueprint Icon & Routing Architecture", () => {
     );
   });
 
-  it("verifies App.tsx mounts /editor and /studio with backward-compatible redirects", () => {
+  it("verifies App.tsx mounts /editor and /studio", () => {
     const appPath = path.resolve(import.meta.dirname, "../src/App.tsx");
     const appSrc = fs.readFileSync(appPath, "utf-8");
 
@@ -158,14 +158,6 @@ describe("Ansatz Sketch Blueprint Icon & Routing Architecture", () => {
       "App.tsx must route /embed/editor to EmbedModelScriptEditorPage",
     );
     assert.ok(
-      appSrc.includes('<Route path="/ansatz" element={<PreserveParamsNavigate to="/editor" />} />'),
-      "App.tsx must redirect /ansatz to /editor",
-    );
-    assert.ok(
-      appSrc.includes('<Route path="/embed/ansatz" element={<PreserveParamsNavigate to="/embed/editor" />} />'),
-      "App.tsx must redirect /embed/ansatz to /embed/editor",
-    );
-    assert.ok(
       appSrc.includes('<Route path="/studio" element={hasIde ? <IdeWorkspacePage /> : <IdeFallbackNavigate />} />'),
       "App.tsx must route /studio to IdeWorkspacePage",
     );
@@ -175,34 +167,34 @@ describe("Ansatz Sketch Blueprint Icon & Routing Architecture", () => {
     );
   });
 
-  it("verifies Sidebar.tsx integrates AnsatzIcon in split button pointing to /editor and omits redundant top-left icon", () => {
+  it("verifies Sidebar.tsx integrates EditorIcon in split button pointing to /editor and omits redundant top-left icon", () => {
     const sidebarPath = path.resolve(import.meta.dirname, "../src/components/Sidebar.tsx");
     const sidebarSrc = fs.readFileSync(sidebarPath, "utf-8");
 
     assert.ok(sidebarSrc.includes('to="/editor"'), "Sidebar.tsx must link editor button to /editor");
     assert.ok(
-      sidebarSrc.includes("AnsatzIcon") || sidebarSrc.includes("AnsatzSketchIcon"),
-      "Sidebar.tsx must render AnsatzIcon or AnsatzSketchIcon",
+      sidebarSrc.includes("EditorIcon") || sidebarSrc.includes("EditorSketchIcon"),
+      "Sidebar.tsx must render EditorIcon or EditorSketchIcon",
     );
-    assert.ok(sidebarSrc.includes('title="Ansatz"'), "Sidebar.tsx editor button must have title='Ansatz'");
+    assert.ok(sidebarSrc.includes('title="ModelScript"'), "Sidebar.tsx editor button must have title='ModelScript'");
     assert.ok(
-      !sidebarSrc.includes("<BrandSketchLink") && !sidebarSrc.includes("<BrandAnsatzLink"),
+      !sidebarSrc.includes("<BrandSketchLink") && !sidebarSrc.includes("<BrandModelScriptLink"),
       "Sidebar.tsx must not render redundant BrandSketchLink in brand row",
     );
   });
 
-  it("verifies post components and artifact card viewers use DraftingTriangleIcon and 'Ansatz' label", () => {
+  it("verifies post components and artifact card viewers use DraftingTriangleIcon and 'ModelScript' label", () => {
     // CardFooter.tsx
     const cardFooterPath = path.resolve(import.meta.dirname, "../src/components/artifacts/card/CardFooter.tsx");
     const cardFooterSrc = fs.readFileSync(cardFooterPath, "utf-8");
     assert.ok(cardFooterSrc.includes("DraftingTriangleIcon"), "CardFooter must import and render DraftingTriangleIcon");
     assert.ok(
-      cardFooterSrc.includes('aria-label="Open in Ansatz"'),
-      "CardFooter must have aria-label='Open in Ansatz'",
+      cardFooterSrc.includes('aria-label="Open in ModelScript"'),
+      "CardFooter must have aria-label='Open in ModelScript'",
     );
     assert.ok(
-      cardFooterSrc.includes('data-tip={"Ansatz\\nEdit and run in the browser"}'),
-      "CardFooter must have Ansatz tooltip",
+      cardFooterSrc.includes('data-tip={"ModelScript\\nEdit and run in the browser"}'),
+      "CardFooter must have ModelScript tooltip",
     );
 
     // ModelicaCodeViewer.tsx
@@ -212,7 +204,7 @@ describe("Ansatz Sketch Blueprint Icon & Routing Architecture", () => {
       codeViewerSrc.includes("leadingVisual={DraftingTriangleIcon}"),
       "ModelicaCodeViewer must use DraftingTriangleIcon",
     );
-    assert.ok(codeViewerSrc.includes("Open in Ansatz"), "ModelicaCodeViewer must say 'Open in Ansatz'");
+    assert.ok(codeViewerSrc.includes("Open in ModelScript"), "ModelicaCodeViewer must say 'Open in ModelScript'");
     assert.ok(codeViewerSrc.includes("navigate(`/editor"), "ModelicaCodeViewer must navigate to /editor");
 
     // ModelicaDiagramViewer.tsx
@@ -228,20 +220,20 @@ describe("Ansatz Sketch Blueprint Icon & Routing Architecture", () => {
     const postBodyPath = path.resolve(import.meta.dirname, "../src/components/post/PostBodyContent.tsx");
     const postBodySrc = fs.readFileSync(postBodyPath, "utf-8");
     assert.ok(postBodySrc.includes("<DraftingTriangleIcon"), "PostBodyContent must render DraftingTriangleIcon");
-    assert.ok(postBodySrc.includes("Open in Ansatz"), "PostBodyContent must say 'Open in Ansatz'");
+    assert.ok(postBodySrc.includes("Open in ModelScript"), "PostBodyContent must say 'Open in ModelScript'");
 
     // PostMarkdownContent.tsx
     const postMdPath = path.resolve(import.meta.dirname, "../src/components/post/PostMarkdownContent.tsx");
     const postMdSrc = fs.readFileSync(postMdPath, "utf-8");
-    assert.ok(postMdSrc.includes("Open in Ansatz"), "PostMarkdownContent must say 'Open in Ansatz'");
+    assert.ok(postMdSrc.includes("Open in ModelScript"), "PostMarkdownContent must say 'Open in ModelScript'");
     assert.ok(postMdSrc.includes("navigate(`/editor#m="), "PostMarkdownContent must navigate to /editor");
 
     // PostActionMenu.tsx
     const postActionPath = path.resolve(import.meta.dirname, "../src/components/post/PostActionMenu.tsx");
     const postActionSrc = fs.readFileSync(postActionPath, "utf-8");
     assert.ok(
-      postActionSrc.includes("<DraftingTriangleIcon size={16} /> Edit in Ansatz / VS Code"),
-      "PostActionMenu must say Ansatz / VS Code",
+      postActionSrc.includes("<DraftingTriangleIcon size={16} /> Edit in ModelScript / VS Code"),
+      "PostActionMenu must say ModelScript / VS Code",
     );
 
     // Polyglot and specialized viewers

@@ -95,7 +95,7 @@ export function escapeHtml(unsafe: string): string {
 /**
  * Patches VS Code Web's `out/vs/workbench/contrib/webview/browser/pre/index.html`
  * so same-origin webview hosting (`location.origin === parentOrigin`, e.g. on
- * `ansatz.social`, `modelscript.org`, `studio.modelscript.org`, or self-hosted domains)
+ * `modelscript.net`, `modelscript.org`, `studio.modelscript.org`, or self-hosted domains)
  * passes `HostMessaging.signalReady()` origin validation, and allows Cloudflare's
  * injected analytics beacon script in the outer webview frame CSP.
  */
@@ -465,9 +465,9 @@ export function renderWorkbenchHtml(
       }
       if (airgapped) return false;
       if (
-        origin === 'https://ansatz.social' ||
+        origin === 'https://modelscript.net' ||
         origin === 'https://modelscript.org' ||
-        (parsed.protocol === 'https:' && (parsed.hostname.endsWith('.ansatz.social') || parsed.hostname.endsWith('.modelscript.org')))
+        (parsed.protocol === 'https:' && (parsed.hostname.endsWith('.modelscript.net') || parsed.hostname.endsWith('.modelscript.org')))
       ) {
         return true;
       }
@@ -586,7 +586,7 @@ export function renderWrapper(provider: string, owner: string, repo: string, ref
   const safeOwner = escapeHtml(owner);
   const safeRepo = escapeHtml(repo);
   const safeRef = escapeHtml(ref);
-  const providerDomain = provider === "ansatz" ? "ansatz.social" : `${escapeHtml(provider)}.com`;
+  const providerDomain = provider === "modelscript" ? "modelscript.net" : `${escapeHtml(provider)}.com`;
 
   return `<!DOCTYPE html>
 <html><head>
@@ -604,7 +604,7 @@ export function renderWrapper(provider: string, owner: string, repo: string, ref
 </style>
 </head><body>
 <div class="header">
-  <a href="/">Ansatz</a>
+  <a href="/">ModelScript</a>
   <span class="sep">/</span>
   <a href="/${providerDomain}/${safeOwner}/${safeRepo}">${safeOwner}<span class="sep">/</span><span class="repo">${safeRepo}</span></a>
   <span class="sep">@</span>
@@ -671,7 +671,7 @@ export function parseWorkbenchFolderConfig(
       normalized.isWorkspace && normalized.workspaceId !== "scratch" ? normalized.workspaceId : rawTemplate;
     return { ok: true, folderConfig: { scheme: "memfs", authority: "", path: "/" + template } };
   }
-  const match = rawFolder.match(/^(?:github|gitlab|ansatz):\/\/\/([^/]+)\/([^/?]+)(?:\?ref=(.+))?$/);
+  const match = rawFolder.match(/^(?:github|gitlab|modelscript):\/\/\/([^/]+)\/([^/?]+)(?:\?ref=(.+))?$/);
   if (!match) {
     return {
       ok: false,
@@ -908,11 +908,11 @@ export async function proxyGitHubApiRequest(
     const serverGithubToken = process.env["GITHUB_TOKEN"];
     const clientAuth = typeof req.headers["authorization"] === "string" ? req.headers["authorization"].trim() : "";
     const clientTokenRaw = clientAuth.replace(/^(?:Bearer|token)\s+/i, "").trim();
-    // Never forward an internal Ansatz JWT (3-part base64url token starting with eyJ...) to api.github.com
-    const isAnsatzJwt = clientTokenRaw.startsWith("eyJ") || clientTokenRaw.split(".").length === 3;
+    // Never forward an internal ModelScript JWT (3-part base64url token starting with eyJ...) to api.github.com
+    const isModelScriptJwt = clientTokenRaw.startsWith("eyJ") || clientTokenRaw.split(".").length === 3;
     const isExplicitGitHubToken =
       Boolean(clientTokenRaw) &&
-      !isAnsatzJwt &&
+      !isModelScriptJwt &&
       (/^(?:gh[pousr]_|github_pat_)/i.test(clientTokenRaw) ||
         /^token\s+/i.test(clientAuth) ||
         !clientTokenRaw.includes("."));

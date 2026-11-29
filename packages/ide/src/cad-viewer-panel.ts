@@ -614,7 +614,7 @@ export class CadViewerPanel extends BaseWebviewPanel {
   }
 
   /**
-   * Push a SampledTelemetryFrame to overlay Ansatz's SimulatorTelemetryHud inside the 3D viewport.
+   * Push a SampledTelemetryFrame to overlay ModelScript's SimulatorTelemetryHud inside the 3D viewport.
    */
   public sendTelemetryFrame(frame: unknown): void {
     this._panel.webview.postMessage({

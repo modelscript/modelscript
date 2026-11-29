@@ -23,7 +23,7 @@ import { useDropzone } from "react-dropzone";
 import { useEditorToast as useToast } from "../host";
 import {
   buildGenericSchematicSvg,
-  CURATED_ANSATZ_PACKAGES,
+  CURATED_PACKAGES,
   DOMAIN_FILTERS,
   GALLERY_COMPONENTS,
   inferDomainForFqn,
@@ -55,7 +55,7 @@ import {
 } from "./util/registry-stream";
 import { invertSvgColors, normalizeSvgForIcon } from "./util/x6";
 
-export { CURATED_ANSATZ_PACKAGES as CURATED_STDLIB_PACKAGES };
+export { CURATED_PACKAGES as CURATED_STDLIB_PACKAGES };
 export type { PackageComponentSummary, RegistryPackage };
 
 type HubViewMode = "components" | "libraries" | "import";
@@ -240,14 +240,14 @@ const AddLibraryModal: React.FC<AddLibraryModalProps> = ({
   const [visibleCount, setVisibleCount] = useState<number>(COMPONENT_PAGE_SIZE);
   const [iconRev, setIconRev] = useState(0);
 
-  // Authoritative mounted packages, local LSP fallback catalog & live Ansatz registry stream
+  // Authoritative mounted packages, local LSP fallback catalog & live Editor registry stream
   const [mountedMap, setMountedMap] = useState<Map<string, MountedLibraryEntry>>(new Map());
   const [catalogEntries, setCatalogEntries] = useState<CatalogComponentInfo[]>([]);
   const [remotePackages, setRemotePackages] = useState<RegistryPackage[]>([]);
   const [liveClassMatches, setLiveClassMatches] = useState<GalleryComponentItem[]>([]);
   const [isSearchingLive, setIsSearchingLive] = useState(false);
 
-  // Live Ansatz Registry component stream state
+  // Live ModelScript Package Registry component stream state
   const [streamedRegistryItems, setStreamedRegistryItems] = useState<GalleryComponentItem[]>([]);
   const [registryTotal, setRegistryTotal] = useState<number | null>(null);
   const [registryHasMore, setRegistryHasMore] = useState(false);
@@ -321,7 +321,7 @@ const AddLibraryModal: React.FC<AddLibraryModalProps> = ({
     };
   }, [isOpen, syncMountedState]);
 
-  // Stream components live from the Ansatz Registry (/api/v1/components) when modal opens or filters change
+  // Stream components live from the ModelScript Package Registry (/api/v1/components) when modal opens or filters change
   useEffect(() => {
     if (!isOpen || viewMode !== "components" || mountedOnlyFilter) {
       if (mountedOnlyFilter) {
@@ -523,7 +523,7 @@ const AddLibraryModal: React.FC<AddLibraryModalProps> = ({
   // Unified merged package list (curated + any extra remote packages + any custom mounted packages)
   const allPackages = useMemo<RegistryPackage[]>(() => {
     const merged = new Map<string, RegistryPackage>();
-    for (const pkg of CURATED_ANSATZ_PACKAGES) {
+    for (const pkg of CURATED_PACKAGES) {
       merged.set(pkg.name.toLowerCase(), pkg);
     }
     for (const remote of remotePackages) {
@@ -564,7 +564,7 @@ const AddLibraryModal: React.FC<AddLibraryModalProps> = ({
     return Array.from(merged.values());
   }, [remotePackages, mountedMap]);
 
-  // Full merged Component Gallery (curated + pre-baked MSL & mounted workspace + live streamed Ansatz registry components)
+  // Full merged Component Gallery (curated + pre-baked MSL & mounted workspace + live streamed Editor registry components)
   const allGalleryComponents = useMemo<GalleryComponentItem[]>(() => {
     const seen = new Set<string>();
     const out: GalleryComponentItem[] = [];
@@ -652,7 +652,7 @@ const AddLibraryModal: React.FC<AddLibraryModalProps> = ({
     return baseFilteredComponents.filter((item) => extractSubpackageGroup(item.fqn) === subpackageFilter);
   }, [baseFilteredComponents, subpackageFilter]);
 
-  // Progressive visible slice for 60fps scrolling + batched official MSL & Ansatz Registry SVG hydration
+  // Progressive visible slice for 60fps scrolling + batched official MSL & ModelScript Package Registry SVG hydration
   const visibleComponents = useMemo<GalleryComponentItem[]>(
     () => filteredComponents.slice(0, visibleCount),
     [filteredComponents, visibleCount],
@@ -717,7 +717,7 @@ const AddLibraryModal: React.FC<AddLibraryModalProps> = ({
     return counts;
   }, [allGalleryComponents]);
 
-  // Filtered Ansatz Library cards (matches library name, description, language, AND its component names!)
+  // Filtered Editor Library cards (matches library name, description, language, AND its component names!)
   const filteredPackages = useMemo<RegistryPackage[]>(() => {
     const q = searchQuery.trim().toLowerCase();
     const matchingPkgFromComponents = new Set<string>();
@@ -1084,7 +1084,7 @@ const AddLibraryModal: React.FC<AddLibraryModalProps> = ({
               <div style={{ fontSize: 11.5, color: palette.muted }}>
                 {initialViewMode === "components"
                   ? "Drag or place schematic components"
-                  : "Manage Ansatz packages or import local/remote libraries"}
+                  : "Manage Editor packages or import local/remote libraries"}
               </div>
             </div>
           </div>
@@ -1186,7 +1186,7 @@ const AddLibraryModal: React.FC<AddLibraryModalProps> = ({
                   placeholder={
                     viewMode === "components"
                       ? "Search 1,350+ schematic components (resistor, opamp, PID, gear, fluxtube, MOSFET, pump, UR5)..."
-                      : "Search Ansatz libraries by name, domain, language, or included component..."
+                      : "Search Editor libraries by name, domain, language, or included component..."
                   }
                   style={{
                     flex: 1,
@@ -1394,7 +1394,7 @@ const AddLibraryModal: React.FC<AddLibraryModalProps> = ({
                   <div style={{ fontSize: 15, fontWeight: 600 }}>No matching schematic components</div>
                   <div style={{ fontSize: 13, color: palette.muted, maxWidth: 420 }}>
                     No components matched &ldquo;{searchQuery || subpackageFilter || selectedDomain}&rdquo;. Try
-                    clearing active filters or check Ansatz Libraries to mount additional domain packages.
+                    clearing active filters or check Editor Libraries to mount additional domain packages.
                   </div>
                   <div style={{ display: "flex", gap: 8, marginTop: 6 }}>
                     <button
@@ -1433,7 +1433,7 @@ const AddLibraryModal: React.FC<AddLibraryModalProps> = ({
                         cursor: "pointer",
                       }}
                     >
-                      Browse Ansatz Libraries
+                      Browse Editor Libraries
                     </button>
                   </div>
                 </div>
@@ -1698,7 +1698,7 @@ const AddLibraryModal: React.FC<AddLibraryModalProps> = ({
             </>
           )}
 
-          {/* ════════ VIEW 2: ANSATZ LIBRARIES CATALOG ════════ */}
+          {/* ════════ VIEW 2: EDITOR LIBRARIES CATALOG ════════ */}
           {viewMode === "libraries" && (
             <>
               {searchQuery.trim().length > 0 && filteredComponents.length > 0 && (
@@ -1906,7 +1906,7 @@ const AddLibraryModal: React.FC<AddLibraryModalProps> = ({
                         </div>
 
                         <div style={{ fontSize: 12.5, color: palette.muted, lineHeight: 1.45 }}>
-                          {pkg.description || "Ansatz engineering library package."}
+                          {pkg.description || "Editor engineering library package."}
                         </div>
 
                         <div
@@ -2150,11 +2150,11 @@ const AddLibraryModal: React.FC<AddLibraryModalProps> = ({
                 </div>
 
                 <div style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: 4 }}>
-                  <label htmlFor="ansatz-remote-url-input" style={{ fontSize: 12, fontWeight: 600 }}>
+                  <label htmlFor="editor-remote-url-input" style={{ fontSize: 12, fontWeight: 600 }}>
                     Archive or Raw File URL
                   </label>
                   <input
-                    id="ansatz-remote-url-input"
+                    id="editor-remote-url-input"
                     type="url"
                     value={importUrl}
                     onChange={(e) => setImportUrl(e.target.value)}

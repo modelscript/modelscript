@@ -11,7 +11,7 @@ import type React from "react";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import type { CadComponent } from "./CadViewer";
-import type { AnsatzRelationalHypergraphRecord } from "./hypergraph-types";
+import type { ModelScriptRelationalHypergraphRecord } from "./hypergraph-types";
 import {
   buildCadGhostShellSpecs,
   buildSymmetryCouplingPair,
@@ -29,7 +29,7 @@ import {
 
 export interface ZonotopeCadOverlayProps {
   components: CadComponent[];
-  hypergraphRecord?: AnsatzRelationalHypergraphRecord | null | undefined;
+  hypergraphRecord?: ModelScriptRelationalHypergraphRecord | null | undefined;
   workbenchState: ZonotopeWorkbenchState;
   violatingComponents?: string[] | undefined;
   wamWaypoints?: WamTrajectoryWaypoint[] | undefined;

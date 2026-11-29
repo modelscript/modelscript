@@ -25,6 +25,7 @@ import {
   isIntEnumConversionActive,
   isLiteralInValuePosition,
   isOldFrontendActive,
+  isPureNumericLiteralExpr,
   isSimpleNumericLiteral,
   isStreamVariable,
   isTypeCompatible,
@@ -1059,11 +1060,13 @@ export const modelicaTypeLints: Record<string, CompilerLint> = {
       }
 
       if (lhs != 0 && rhs != 0) {
-        const lhsUnit = inferExprUnit(db, lhs, $, classNode);
-        const rhsUnit = inferExprUnit(db, rhs, $, classNode);
+        if (!isPureNumericLiteralExpr(db, lhs, $) && !isPureNumericLiteralExpr(db, rhs, $)) {
+          const lhsUnit = inferExprUnit(db, lhs, $, classNode);
+          const rhsUnit = inferExprUnit(db, rhs, $, classNode);
 
-        if (lhsUnit != null && rhsUnit != null && !unitsCompatible(lhsUnit, rhsUnit)) {
-          db.diagnosticAt(rhs, node, 1);
+          if (lhsUnit != null && rhsUnit != null && !unitsCompatible(lhsUnit, rhsUnit)) {
+            db.diagnosticAt(rhs, node, 1);
+          }
         }
       }
     },
@@ -1133,7 +1136,7 @@ export const modelicaTypeLints: Record<string, CompilerLint> = {
         }
       }
 
-      if (exprNode != 0) {
+      if (exprNode != 0 && !isPureNumericLiteralExpr(db, exprNode, $)) {
         const exprUnit = inferExprUnit(db, exprNode, $, classNode);
         if (exprUnit != null && !unitsCompatible(compUnit, exprUnit)) {
           db.diagnosticAt(exprNode, node);

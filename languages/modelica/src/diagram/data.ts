@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 // Server-side diagram data builder for the VS Code webview.
-// Mirrors ansatz's renderDiagram() + x6.ts but produces serializable JSON
+// Mirrors editor's renderDiagram() + x6.ts but produces serializable JSON
 // that the webview can feed to an X6 Graph.
 
 import {
@@ -2116,7 +2116,7 @@ export async function buildDiagramData(
   };
 }
 
-// ── X6 Markup rendering (ported from ansatz's x6.ts, DOM-free) ──
+// ── X6 Markup rendering (ported from editor's x6.ts, DOM-free) ──
 
 function renderDiagramX6(classInstance: ModelicaClassInstance, precomputedDiagram?: IDiagram | null): X6Markup | null {
   const defs: X6Markup[] = [];
@@ -3377,7 +3377,7 @@ function renderTextX6(
   };
 }
 
-// ── Shape styling helpers (matching ansatz's x6.ts) ──
+// ── Shape styling helpers (matching editor's x6.ts) ──
 
 function renderFilledShapeX6(shape: X6Markup, filledShape: IFilledShape, defs: X6Markup[]): void {
   applyFillX6(shape, filledShape, defs);

@@ -91,7 +91,7 @@ export const DisplayAndPreferencesTab: React.FC<DisplayAndPreferencesTabProps> =
   const branding = useInstanceBranding();
   const { tier, edition, airgapEnforced, capabilities } = useCapabilities();
   const isModelScriptEnabled = useLanguageEnabled("modelscript");
-  const brandName = branding.instanceName || "Ansatz";
+  const brandName = branding.instanceName || "ModelScript";
 
   const [topics, setTopics] = useState<{ concept: string; is_active: boolean }[]>([]);
   const [topicsLoading, setTopicsLoading] = useState(false);

@@ -675,7 +675,7 @@ jobs:
           echo "All required CI jobs succeeded."
 
   deploy_production:
-    name: Deploy Stack to modelscript.org & ansatz.social
+    name: Deploy Stack to modelscript.org & modelscript.net
     environment: production
     needs: [docker_build, ci_status_gate]
     if: >-

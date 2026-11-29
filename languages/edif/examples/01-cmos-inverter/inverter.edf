@@ -5,7 +5,7 @@
   (status
     (written
       (timeStamp 2026 11 24 16 0 0)
-      (author "Ansatz EDA")
+      (author "Editor EDA")
       (program "edif-gen" (version "2.0.0"))
       (comment "CMOS Inverter Standard Cell Netlist")))
   (external STDCELLS

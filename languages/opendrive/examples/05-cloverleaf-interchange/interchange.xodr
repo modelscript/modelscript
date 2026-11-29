@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <OpenDRIVE>
-  <header revMajor="1" revMinor="6" name="Cloverleaf_Interchange" version="1.0" date="2026-11-24" north="400.0" south="-400.0" east="400.0" west="-400.0" vendor="Ansatz"/>
+  <header revMajor="1" revMinor="6" name="Cloverleaf_Interchange" version="1.0" date="2026-11-24" north="400.0" south="-400.0" east="400.0" west="-400.0" vendor="Editor"/>
   <road name="Freeway_EW" length="600.00000000" id="1" junction="-1">
     <planView>
       <geometry s="0.0" x="-300.0" y="0.0" hdg="0.0" length="600.0"><line/></geometry>

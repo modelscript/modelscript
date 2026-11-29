@@ -102,16 +102,18 @@ end PartialTwoPin;`;
     },
   );
 
-  await t.test("End-to-end POST /api/v1/social/artifact-views enriches ansatz and modelica-diagram posts", async () => {
-    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "modelica-artifact-e2e-"));
-    const db = new LibraryDatabase(tmpDir);
-    const app = createApp({ database: db });
+  await t.test(
+    "End-to-end POST /api/v1/social/artifact-views enriches modelscript and modelica-diagram posts",
+    async () => {
+      const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "modelica-artifact-e2e-"));
+      const db = new LibraryDatabase(tmpDir);
+      const app = createApp({ database: db });
 
-    try {
-      const author = db.createUser("dana", "dana@modelscript.test", "hashed_pwd", { emailVerified: true });
-      const token = jwt.sign({ id: author.id, username: author.username, email: author.email }, JWT_SECRET);
+      try {
+        const author = db.createUser("dana", "dana@modelscript.test", "hashed_pwd", { emailVerified: true });
+        const token = jwt.sign({ id: author.id, username: author.username, email: author.email }, JWT_SECRET);
 
-      const mySystemCode = `model MySystem
+        const mySystemCode = `model MySystem
   parameter Real k = 10.0;
   parameter Real m = 1.0;
   parameter Real d = 0.5;
@@ -123,36 +125,36 @@ equation
   annotation(experiment(StopTime = 5.0, StepSize = 0.01));
 end MySystem;`;
 
-      const postArtRes = await request(app)
-        .post("/api/v1/social/artifact-views")
-        .set("Authorization", `Bearer ${token}`)
-        .send({
-          artifact_type: "modelica-diagram",
-          view_config: JSON.stringify({ code: mySystemCode, dialect: "modelica", title: "test" }),
-          title: "test",
-        });
+        const postArtRes = await request(app)
+          .post("/api/v1/social/artifact-views")
+          .set("Authorization", `Bearer ${token}`)
+          .send({
+            artifact_type: "modelica-diagram",
+            view_config: JSON.stringify({ code: mySystemCode, dialect: "modelica", title: "test" }),
+            title: "test",
+          });
 
-      assert.strictEqual(postArtRes.status, 201);
-      assert.ok(postArtRes.body.id);
-      assert.ok(postArtRes.body.thumbnail_url, "Should return generated thumbnail_url");
+        assert.strictEqual(postArtRes.status, 201);
+        assert.ok(postArtRes.body.id);
+        assert.ok(postArtRes.body.thumbnail_url, "Should return generated thumbnail_url");
 
-      const getRes = await request(app).get(`/api/v1/social/artifact-views/${postArtRes.body.id}`);
-      assert.strictEqual(getRes.status, 200);
-      const cfg = JSON.parse(getRes.body.artifactView.view_config);
-      assert.strictEqual(cfg.previewMode, "simulation");
-      assert.ok(typeof cfg.svg === "string" && cfg.svg.includes('data-preview-mode="simulation"'));
-      assert.ok(typeof cfg.thumbnail_url === "string" && cfg.thumbnail_url.endsWith(".thumb.svg"));
+        const getRes = await request(app).get(`/api/v1/social/artifact-views/${postArtRes.body.id}`);
+        assert.strictEqual(getRes.status, 200);
+        const cfg = JSON.parse(getRes.body.artifactView.view_config);
+        assert.strictEqual(cfg.previewMode, "simulation");
+        assert.ok(typeof cfg.svg === "string" && cfg.svg.includes('data-preview-mode="simulation"'));
+        assert.ok(typeof cfg.thumbnail_url === "string" && cfg.thumbnail_url.endsWith(".thumb.svg"));
 
-      // Also verify pregenerateServerSvgThumbnail directly on a temp file
-      const tmpFile = path.join(tmpDir, "PartialModel.mo");
-      fs.writeFileSync(tmpFile, "partial model PartialBase\n  Real x;\nend PartialBase;", "utf-8");
-      const pregen = await pregenerateServerSvgThumbnail(tmpFile, "modelica-diagram", "PartialBase.mo", tmpDir);
-      assert.ok(pregen.svg?.includes('data-preview-mode="code"'));
-      assert.strictEqual(pregen.metadata?.["previewMode"], "code");
+        // Also verify pregenerateServerSvgThumbnail directly on a temp file
+        const tmpFile = path.join(tmpDir, "PartialModel.mo");
+        fs.writeFileSync(tmpFile, "partial model PartialBase\n  Real x;\nend PartialBase;", "utf-8");
+        const pregen = await pregenerateServerSvgThumbnail(tmpFile, "modelica-diagram", "PartialBase.mo", tmpDir);
+        assert.ok(pregen.svg?.includes('data-preview-mode="code"'));
+        assert.strictEqual(pregen.metadata?.["previewMode"], "code");
 
-      // Verify PSS/E pregeneration handles parsed raw case and svg generation
-      const psseFile = path.join(tmpDir, "test.raw");
-      const psseRaw = `0, 100.0 / PSS/E RAW
+        // Verify PSS/E pregeneration handles parsed raw case and svg generation
+        const psseFile = path.join(tmpDir, "test.raw");
+        const psseRaw = `0, 100.0 / PSS/E RAW
 TEST CASE
 500 KV
 101, 'BUS 1', 500.0, 3, 1, 1, 1, 1.0, 0.0
@@ -171,14 +173,14 @@ TEST CASE
 0 / END OF VSC DC
 0 / END OF SWITCHED SHUNT
 Q`;
-      fs.writeFileSync(psseFile, psseRaw, "utf-8");
-      const pssePregen = await pregenerateServerSvgThumbnail(psseFile, "psse", "test.raw", tmpDir);
-      assert.ok(pssePregen.svg?.includes("<svg"));
-      assert.strictEqual(pssePregen.metadata?.["busCount"], 2);
+        fs.writeFileSync(psseFile, psseRaw, "utf-8");
+        const pssePregen = await pregenerateServerSvgThumbnail(psseFile, "psse", "test.raw", tmpDir);
+        assert.ok(pssePregen.svg?.includes("<svg"));
+        assert.strictEqual(pssePregen.metadata?.["busCount"], 2);
 
-      // Verify QIF 3D isometric SVG pregeneration
-      const qifFile = path.join(tmpDir, "TurbineBladeRoot.qif");
-      const qifXml = `<?xml version="1.0" encoding="UTF-8"?>
+        // Verify QIF 3D isometric SVG pregeneration
+        const qifFile = path.join(tmpDir, "TurbineBladeRoot.qif");
+        const qifXml = `<?xml version="1.0" encoding="UTF-8"?>
 <QIFDocument versionQIF="3.0.0" qpId="11111111-2222-3333-4444-555555555555">
   <DatumDefinitions>
     <DatumDefinition id="D_A"><DatumLabel>A</DatumLabel><FeatureNominalIds><Id>F1</Id></FeatureNominalIds></DatumDefinition>
@@ -199,25 +201,26 @@ Q`;
     </CharacteristicItem>
   </CharacteristicItems>
 </QIFDocument>`;
-      fs.writeFileSync(qifFile, qifXml, "utf-8");
-      const qifPregen = await pregenerateServerSvgThumbnail(qifFile, "qif", "TurbineBladeRoot.qif", tmpDir);
-      assert.ok(qifPregen.svg?.includes("<svg"));
-      assert.ok(
-        qifPregen.svg?.includes('data-qif-3d="true"'),
-        "Must render 3D QIF isometric thumbnail with data-qif-3d",
-      );
-      assert.ok(qifPregen.svg?.includes("3D Datum Reference Frame Origin Triad"), "Must render 3D DRF origin triad");
-      assert.ok(
-        qifPregen.viewConfigAdditions?.["heatmapSvg"],
-        "Must preserve 2D SPC heatmapSvg in viewConfigAdditions",
-      );
-    } finally {
-      try {
-        db.db.close();
-        fs.rmSync(tmpDir, { recursive: true, force: true });
-      } catch {
-        // ignore cleanup error
+        fs.writeFileSync(qifFile, qifXml, "utf-8");
+        const qifPregen = await pregenerateServerSvgThumbnail(qifFile, "qif", "TurbineBladeRoot.qif", tmpDir);
+        assert.ok(qifPregen.svg?.includes("<svg"));
+        assert.ok(
+          qifPregen.svg?.includes('data-qif-3d="true"'),
+          "Must render 3D QIF isometric thumbnail with data-qif-3d",
+        );
+        assert.ok(qifPregen.svg?.includes("3D Datum Reference Frame Origin Triad"), "Must render 3D DRF origin triad");
+        assert.ok(
+          qifPregen.viewConfigAdditions?.["heatmapSvg"],
+          "Must preserve 2D SPC heatmapSvg in viewConfigAdditions",
+        );
+      } finally {
+        try {
+          db.db.close();
+          fs.rmSync(tmpDir, { recursive: true, force: true });
+        } catch {
+          // ignore cleanup error
+        }
       }
-    }
-  });
+    },
+  );
 });

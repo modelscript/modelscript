@@ -31,7 +31,7 @@ export interface ComposeInitialState {
   initialDialect?: string | undefined;
   initialTitle?: string | undefined;
   companionRepo?: string | undefined;
-  ansatzPayload?:
+  editorPayload?:
     | {
         code: string;
         title?: string | undefined;

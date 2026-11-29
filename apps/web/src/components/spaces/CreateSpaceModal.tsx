@@ -1186,7 +1186,7 @@ export const CreateSpaceModal: React.FC<CreateSpaceModalProps> = ({
                   wordBreak: "break-all",
                 }}
               >
-                git@ansatz.social:{ownerNamespacePreview.replace("@", "")}/{currentSlugDisplay}.git
+                git@modelscript.net:{ownerNamespacePreview.replace("@", "")}/{currentSlugDisplay}.git
               </div>
             </div>
 

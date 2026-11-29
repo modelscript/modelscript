@@ -8,7 +8,7 @@ import { discoverPosts, SITE_URL } from "../../scripts/blog-schema";
 
 const SITE_TITLE = "ModelScript Blog";
 const SITE_DESCRIPTION =
-  "Engineering deep dives on polyglot simulation, linear-memory WebAssembly compilers, and interactive Ansatz artifacts.";
+  "Engineering deep dives on polyglot simulation, linear-memory WebAssembly compilers, and interactive ModelScript artifacts.";
 
 function escapeHtmlAttr(value: string): string {
   return value.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -16,7 +16,7 @@ function escapeHtmlAttr(value: string): string {
 
 /**
  * Lightweight zero-dependency markdown-it block rule for:
- *   ::: ansatz-artifact
+ *   ::: modelscript-artifact
  *   title: "..."
  *   artifactId: "42"
  *   ...
@@ -25,7 +25,7 @@ function escapeHtmlAttr(value: string): string {
  *   ```
  *   :::
  */
-function ansatzArtifactMarkdownPlugin(md: {
+function modelscriptArtifactMarkdownPlugin(md: {
   block: {
     ruler: {
       before: (
@@ -36,12 +36,12 @@ function ansatzArtifactMarkdownPlugin(md: {
     };
   };
 }): void {
-  md.block.ruler.before("fence", "ansatz_artifact", (state, startLine, endLine, silent) => {
+  md.block.ruler.before("fence", "modelscript_artifact", (state, startLine, endLine, silent) => {
     const startPos = state.bMarks[startLine] + state.tShift[startLine];
     const startMax = state.eMarks[startLine];
     const openLine = state.src.slice(startPos, startMax).trim();
 
-    if (!/^:::\s*ansatz-artifact\b/.test(openLine)) {
+    if (!/^:::\s*modelscript-artifact\b/.test(openLine)) {
       return false;
     }
     if (silent) return true;
@@ -131,7 +131,7 @@ function ansatzArtifactMarkdownPlugin(md: {
 
     const token = state.push("html_block", "", 0);
     token.map = [startLine, nextLine + 1];
-    token.content = `<AnsatzArtifact ${attrPairs.join(" ")} />\n`;
+    token.content = `<ModelScriptArtifact ${attrPairs.join(" ")} />\n`;
 
     state.line = nextLine + 1;
     return true;
@@ -206,7 +206,7 @@ export default defineConfig({
     math: true,
     languages: loadBlogLanguageGrammars() as any,
     config(md) {
-      ansatzArtifactMarkdownPlugin(md);
+      modelscriptArtifactMarkdownPlugin(md);
     },
   },
 
@@ -326,7 +326,7 @@ export default defineConfig({
     nav: [
       { text: "Posts", link: "/" },
       { text: "Docs", link: "https://modelscript.org/guide/introduction" },
-      { text: "Ansatz", link: "https://ansatz.social" },
+      { text: "Network", link: "https://modelscript.net" },
       { text: "RSS", link: "/rss.xml", target: "_blank" },
     ],
     socialLinks: [
@@ -336,7 +336,7 @@ export default defineConfig({
     ],
     footer: {
       message:
-        'Published by <a href="https://modelscript.org">ModelScript</a> &amp; <a href="https://ansatz.social">Ansatz</a> · <a href="/rss.xml">RSS</a> · <a href="/atom.xml">Atom</a>',
+        'Published by <a href="https://modelscript.org">ModelScript</a> &amp; <a href="https://modelscript.net">ModelScript Network</a> · <a href="/rss.xml">RSS</a> · <a href="/atom.xml">Atom</a>',
       copyright: "Copyright © 2025-2026 Mohamad Omar Nachawati and ModelScript Contributors.",
     },
   },

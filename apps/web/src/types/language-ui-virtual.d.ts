@@ -10,7 +10,7 @@ declare module "virtual:modelscript-language-ui" {
     viewType: string;
     title: string;
     shortTitle?: string;
-    targets: ("vscode" | "ansatz" | "artifact")[];
+    targets: ("vscode" | "editor" | "artifact")[];
     artifactViewTypes: string[];
   }
 
@@ -37,7 +37,7 @@ declare module "virtual:modelscript-language-ui" {
     tooltip?: string;
     icon?: string;
     views: ("diagram" | "icon" | "3d" | "simulation" | "inspector" | "code" | "*")[];
-    targets: ("vscode" | "ansatz" | "artifact")[];
+    targets: ("vscode" | "editor" | "artifact")[];
     placement: "primary" | "overflow";
     order: number;
     kind: "action" | "toggle";
@@ -50,7 +50,7 @@ declare module "virtual:modelscript-language-ui" {
   export type LanguagePanelLoader = () => Promise<{ default: React.ComponentType<LanguagePanelProps> }>;
 
   export const LANGUAGE_PANEL_META: LanguagePanelMetaEntry[];
-  export const ANSATZ_PANEL_LOADERS: Record<string, LanguagePanelLoader>;
+  export const EDITOR_PANEL_LOADERS: Record<string, LanguagePanelLoader>;
   export const ARTIFACT_PANEL_LOADERS: Record<string, LanguagePanelLoader>;
   export const LANGUAGE_STENCILS: Record<string, LanguageStencilEntry[]>;
   export const LANGUAGE_SIMULATION_CARDS: LanguageSimulationCardEntry[];

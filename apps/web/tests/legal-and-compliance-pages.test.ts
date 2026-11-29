@@ -112,7 +112,7 @@ describe("Mastodon-Grade Legal, Privacy & Cookies Pages + Admin Studio Suite", (
           InstanceBrandingProvider,
           {
             initialBranding: {
-              instanceName: "Ansatz",
+              instanceName: "ModelScript",
               ingressMode: "direct",
               cloudflareTunnelConfigured: false,
               remoteContentRetentionDays: 60,
@@ -138,7 +138,7 @@ describe("Mastodon-Grade Legal, Privacy & Cookies Pages + Admin Studio Suite", (
           InstanceBrandingProvider,
           {
             initialBranding: {
-              instanceName: "Ansatz",
+              instanceName: "ModelScript",
               ingressMode: "cloudflare",
               cloudflareTunnelConfigured: true,
             },
@@ -162,7 +162,7 @@ describe("Mastodon-Grade Legal, Privacy & Cookies Pages + Admin Studio Suite", (
           InstanceBrandingProvider,
           {
             initialBranding: {
-              instanceName: "Ansatz",
+              instanceName: "ModelScript",
               ingressMode: "cloudflare",
               cloudflareTunnelConfigured: true,
             },
@@ -213,9 +213,9 @@ describe("Mastodon-Grade Legal, Privacy & Cookies Pages + Admin Studio Suite", (
         null,
         React.createElement(AdminSettingsTab, {
           settings: {
-            instanceName: "Ansatz",
+            instanceName: "ModelScript",
             instanceDescription: "Engineering network",
-            contactEmail: "admin@ansatz.social",
+            contactEmail: "admin@modelscript.net",
             registrationMode: "open",
             allowedEmailDomains: [],
             federationMode: "open",
@@ -249,7 +249,7 @@ describe("Mastodon-Grade Legal, Privacy & Cookies Pages + Admin Studio Suite", (
     assert.ok(html.includes("November 2026"));
   });
 
-  it("wires RightPanel footer links directly to /terms, /privacy, and /cookies and displays the Ansatz version", () => {
+  it("wires RightPanel footer links directly to /terms, /privacy, and /cookies and displays the ModelScript version", () => {
     const rightPanelPath = path.resolve(import.meta.dirname, "../src/components/RightPanel.tsx");
     const src = fs.readFileSync(rightPanelPath, "utf8");
     assert.ok(src.includes('to="/terms"'), "RightPanel must link directly to /terms");
@@ -260,7 +260,7 @@ describe("Mastodon-Grade Legal, Privacy & Cookies Pages + Admin Studio Suite", (
       "RightPanel version link must point to https://github.com/modelscript/modelscript",
     );
     assert.ok(
-      src.includes("ModelScript v{version}") || src.includes('{branding.instanceName || "Ansatz"} v{version}'),
+      src.includes("ModelScript v{version}") || src.includes('{branding.instanceName || "ModelScript"} v{version}'),
       "RightPanel footer must display the ModelScript version",
     );
   });

@@ -33,7 +33,7 @@ interface PublishArgs {
 
 export const Publish: CommandModule<{}, PublishArgs> = {
   command: "publish <path>",
-  describe: "Publish a library directory or single Modelica file to the Ansatz Package Registry",
+  describe: "Publish a library directory or single Modelica file to the ModelScript Package Registry",
   builder: ((yargs: Argv) => {
     return yargs
       .positional("path", {

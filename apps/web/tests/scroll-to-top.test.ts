@@ -31,7 +31,7 @@ describe("Page Scroll Restoration & Navigation Scroll-to-Top", () => {
           </div>
         </body>
       </html>`,
-      { url: "https://ansatz.social/home" },
+      { url: "https://modelscript.net/home" },
     );
 
     originalWindow = globalThis.window;
@@ -320,9 +320,9 @@ describe("Page Scroll Restoration & Navigation Scroll-to-Top", () => {
     );
     assert.ok(
       (authPromptCard.includes("Join {brandName}") ||
-        authPromptCard.includes('Join {branding.instanceName || "Ansatz Network"}')) &&
+        authPromptCard.includes('Join {branding.instanceName || "ModelScript Network"}')) &&
         !authPromptCard.includes("Engineering Platform"),
-      "AuthPromptCard must display 'Join Ansatz Network' instead of 'Engineering Platform'",
+      "AuthPromptCard must display 'Join ModelScript Network' instead of 'Engineering Platform'",
     );
 
     const stickyFiles = [

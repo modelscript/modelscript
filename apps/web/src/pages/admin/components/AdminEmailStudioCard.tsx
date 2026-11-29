@@ -593,7 +593,11 @@ export const AdminEmailStudioCard: React.FC<AdminEmailStudioCardProps> = ({ onSt
 
             <Box display="flex" flexDirection="column" gap={1}>
               <label style={{ fontSize: "12px", fontWeight: 600 }}>Sender Display Name</label>
-              <Input value={fromName} onChange={(e) => setFromName(e.target.value)} placeholder="Ansatz Security" />
+              <Input
+                value={fromName}
+                onChange={(e) => setFromName(e.target.value)}
+                placeholder="ModelScript Network Security"
+              />
             </Box>
 
             <Box display="flex" flexDirection="column" gap={1}>
@@ -601,13 +605,17 @@ export const AdminEmailStudioCard: React.FC<AdminEmailStudioCardProps> = ({ onSt
               <Input
                 value={fromEmail}
                 onChange={(e) => setFromEmail(e.target.value)}
-                placeholder="noreply@ansatz.social"
+                placeholder="noreply@modelscript.net"
               />
             </Box>
 
             <Box display="flex" flexDirection="column" gap={1}>
               <label style={{ fontSize: "12px", fontWeight: 600 }}>Reply-To Email Address</label>
-              <Input value={replyTo} onChange={(e) => setReplyTo(e.target.value)} placeholder="support@ansatz.social" />
+              <Input
+                value={replyTo}
+                onChange={(e) => setReplyTo(e.target.value)}
+                placeholder="support@modelscript.net"
+              />
             </Box>
           </Box>
 

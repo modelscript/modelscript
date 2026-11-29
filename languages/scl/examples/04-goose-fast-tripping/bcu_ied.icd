@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <SCL xmlns="http://www.iec.ch/61850/2003/SCL" version="2007" revision="B">
-  <Header id="BCU_01_ICD" version="1.0" revision="1.0" toolID="Ansatz"/>
+  <Header id="BCU_01_ICD" version="1.0" revision="1.0" toolID="Editor"/>
   <IED name="BCU_01" desc="Breaker Control Unit" type="BCU-500" manufacturer="Siemens">
     <AccessPoint name="AP1">
       <Server>

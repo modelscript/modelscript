@@ -15,7 +15,7 @@ import { LibraryDatabase } from "../src/database.js";
 import { JWT_SECRET } from "../src/middleware/auth-middleware.js";
 import { LibraryStorage } from "../src/storage.js";
 
-test("Ansatz Onboarding, Waitlist & Referral HTTP Routes Suite", async (t) => {
+test("ModelScript Onboarding, Waitlist & Referral HTTP Routes Suite", async (t) => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "msx-onboarding-routes-test-"));
   const db = new LibraryDatabase(path.join(tmpDir, "db"));
   const storage = new LibraryStorage(path.join(tmpDir, "storage"));
@@ -33,7 +33,7 @@ test("Ansatz Onboarding, Waitlist & Referral HTTP Routes Suite", async (t) => {
   });
 
   // Provision admin & standard users
-  const adminUser = db.createUser("admin_node", "admin@ansatz.social", "hashed_pw", {
+  const adminUser = db.createUser("admin_node", "admin@modelscript.net", "hashed_pw", {
     accountType: "admin",
     emailVerified: true,
   });
@@ -43,7 +43,7 @@ test("Ansatz Onboarding, Waitlist & Referral HTTP Routes Suite", async (t) => {
     { expiresIn: "1h" },
   );
 
-  const memberUser = db.createUser("alice_member", "alice@ansatz.social", "hashed_pw", {
+  const memberUser = db.createUser("alice_member", "alice@modelscript.net", "hashed_pw", {
     accountType: "user",
     emailVerified: true,
   });
@@ -298,10 +298,10 @@ test("Ansatz Onboarding, Waitlist & Referral HTTP Routes Suite", async (t) => {
   });
 
   await t.test("Tier 2 Enterprise / Air-Gapped decoupling verification", async () => {
-    // 1. Switch instance settings to Tier 2 Ansatz Enterprise configuration
+    // 1. Switch instance settings to Tier 2 ModelScript Enterprise configuration
     db.updateInstanceSettings(
       {
-        instanceName: "Ansatz Enterprise",
+        instanceName: "ModelScript Enterprise",
         instanceBadge: "Enterprise",
         registrationMode: "domain_allowlist",
         allowedEmailDomains: ["corp.internal", "aerospace.com"],
@@ -315,7 +315,7 @@ test("Ansatz Onboarding, Waitlist & Referral HTTP Routes Suite", async (t) => {
 
     // 2. GET /instance/banner should reflect enterprise settings and disabled waitlist
     const bannerRes = await request(app).get("/api/v1/instance/banner").expect(200);
-    assert.strictEqual(bannerRes.body.instanceName, "Ansatz Enterprise");
+    assert.strictEqual(bannerRes.body.instanceName, "ModelScript Enterprise");
     assert.strictEqual(bannerRes.body.instanceBadge, "Enterprise");
     assert.strictEqual(bannerRes.body.registrationMode, "domain_allowlist");
     assert.strictEqual(bannerRes.body.waitlistEnabled, false);

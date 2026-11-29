@@ -6,19 +6,19 @@
  * Supported forms:
  *   - Bare / stdlib:     `Modelica`, `SysML`
  *   - Local scoped:      `@alice/propulsion`
- *   - Federated scoped:  `@alice@ansatz.social/propulsion`, `@aero@ansatz.mit.edu/nozzle`
+ *   - Federated scoped:  `@alice@modelscript.net/propulsion`, `@aero@network.mit.edu/nozzle`
  */
 
 const FEDERATED_PACKAGE_NAME_RE = /^(?:@([a-zA-Z0-9._-]+)(?:@([a-zA-Z0-9.-]+(?::\d{1,5})?))?\/)?([a-zA-Z0-9._-]+)$/;
 
 export interface ParsedFederatedPackage {
-  /** Normalized full specifier, e.g. "@alice@ansatz.social/propulsion", "@alice/propulsion", or "Modelica". */
+  /** Normalized full specifier, e.g. "@alice@modelscript.net/propulsion", "@alice/propulsion", or "Modelica". */
   raw: string;
   /** Local package name without federated node suffix, e.g. "@alice/propulsion" or "Modelica". */
   localName: string;
   /** Scope without leading '@', e.g. "alice", or null for unscoped packages. */
   scope: string | null;
-  /** Lowercase federated node host (with optional port), e.g. "ansatz.social", or null if unspecified. */
+  /** Lowercase federated node host (with optional port), e.g. "modelscript.net", or null if unspecified. */
   node: string | null;
   /** Base package name without scope, e.g. "propulsion". */
   packageName: string;
@@ -30,7 +30,7 @@ export interface ResolvedFederatedPackageTarget {
   parsed: ParsedFederatedPackage;
   /** Name to query against the local DB / storage (e.g. "@alice/propulsion" for local node, or raw for remote cache). */
   lookupName: string;
-  /** Remote origin node host when the package belongs to another federated Ansatz instance, otherwise null. */
+  /** Remote origin node host when the package belongs to another federated ModelScript instance, otherwise null. */
   remoteNode: string | null;
   /** Package name to request from the remote node (always without `@node`, e.g. "@aero/nozzle"). */
   remotePackageName: string;
@@ -117,21 +117,21 @@ export function parseFederatedPackageName(name: string): ParsedFederatedPackage 
 }
 
 /**
- * Validates bare (`Modelica`), scoped (`@alice/propulsion`), and federated (`@alice@ansatz.social/propulsion`) names.
+ * Validates bare (`Modelica`), scoped (`@alice/propulsion`), and federated (`@alice@modelscript.net/propulsion`) names.
  */
 export function isValidFederatedPackageName(name: string): boolean {
   return parseFederatedPackageName(name) !== null;
 }
 
 /**
- * Returns the canonical local node host from `PUBLIC_URL` (defaulting to `ansatz.social`).
+ * Returns the canonical local node host from `PUBLIC_URL` (defaulting to `modelscript.net`).
  */
 export function getLocalNodeHost(publicUrl?: string): string {
-  const raw = (publicUrl || process.env["PUBLIC_URL"] || "https://ansatz.social").trim();
+  const raw = (publicUrl || process.env["PUBLIC_URL"] || "https://modelscript.net").trim();
   try {
     return new URL(raw).host.toLowerCase();
   } catch {
-    return "ansatz.social";
+    return "modelscript.net";
   }
 }
 
@@ -144,9 +144,13 @@ export function isLocalFederatedNode(node: string | null, publicUrl?: string): b
   const localHost = getLocalNodeHost(publicUrl);
   if (normalized === localHost) return true;
   // Shadow subdomains on modelscript.org resolve directly against the local flagship deployment
-  if (normalized === "registry.modelscript.org" || normalized === "modelscript.org" || normalized === "ansatz.social") {
+  if (
+    normalized === "registry.modelscript.org" ||
+    normalized === "modelscript.org" ||
+    normalized === "modelscript.net"
+  ) {
     return (
-      localHost === "ansatz.social" ||
+      localHost === "modelscript.net" ||
       localHost.endsWith(".modelscript.org") ||
       localHost === "modelscript.org" ||
       localHost.startsWith("localhost")
@@ -156,7 +160,7 @@ export function isLocalFederatedNode(node: string | null, publicUrl?: string): b
 }
 
 /**
- * Resolves whether a package specifier maps to the local database/storage or to a remote federated Ansatz node.
+ * Resolves whether a package specifier maps to the local database/storage or to a remote federated ModelScript node.
  */
 export function resolveFederatedPackageTarget(name: string, publicUrl?: string): ResolvedFederatedPackageTarget | null {
   const parsed = parseFederatedPackageName(name);
@@ -180,7 +184,7 @@ export function resolveFederatedPackageTarget(name: string, publicUrl?: string):
 }
 
 /**
- * Formats a local package name with its federated node handle (e.g. `@alice/propulsion` -> `@alice@ansatz.social/propulsion`).
+ * Formats a local package name with its federated node handle (e.g. `@alice/propulsion` -> `@alice@modelscript.net/propulsion`).
  * Unscoped packages (such as `Modelica`) are returned unchanged.
  */
 export function formatFederatedPackageName(name: string, node?: string | null): string {

@@ -45,7 +45,7 @@ export const nasaCdfLanguage = language({
         shortTitle: "NASA CDF",
         selector: ["*.skt", "*.cdf"],
         priority: "option",
-        targets: ["vscode", "ansatz", "artifact"],
+        targets: ["vscode", "editor", "artifact"],
         entry: "./src/ui/NasaCdfPanel.tsx",
         artifactViewTypes: ["nasa-cdf", "cdf", "skt"],
       },

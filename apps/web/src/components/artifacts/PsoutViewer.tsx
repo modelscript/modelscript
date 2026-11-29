@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { compressAnsatzPayload } from "@modelscript/editor/workbench/util/permalink";
+import { compressEditorPayload } from "@modelscript/editor/workbench/util/permalink";
 import { readPscadPsout } from "@modelscript/pscad";
 import type { IndexedDataset } from "@modelscript/simulate/charts";
 import { CodeIcon, PulseIcon } from "@primer/octicons-react";
@@ -506,7 +506,7 @@ export const PsoutViewer: React.FC<PsoutViewerProps> = ({ viewConfig, isFullScre
               variant="primary"
               leadingVisual={DraftingTriangleIcon}
               onClick={() => {
-                const hash = compressAnsatzPayload({
+                const hash = compressEditorPayload({
                   v: 1,
                   lang: "pscad",
                   code: rawText || `# ${title}\n`,
@@ -516,7 +516,7 @@ export const PsoutViewer: React.FC<PsoutViewerProps> = ({ viewConfig, isFullScre
                 navigate(`/editor${fromArtifact}#m=${hash}`);
               }}
             >
-              Open in Ansatz
+              Open in ModelScript
             </Button>
           )}
         </Box>

@@ -797,7 +797,7 @@ const RegisterModelModal: React.FC<RegisterModalProps> = ({ onClose, onRegistere
               Model Name *
               <Input
                 required
-                placeholder="e.g. ansatz-modelica-core"
+                placeholder="e.g. modelscript-modelica-core"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
               />
@@ -831,7 +831,7 @@ const RegisterModelModal: React.FC<RegisterModalProps> = ({ onClose, onRegistere
             <FieldLabel>
               Base Model Ref {kind !== "model-core" ? "(Recommended)" : "(Optional)"}
               <Input
-                placeholder="e.g. ansatz-core@1.0.0"
+                placeholder="e.g. modelscript-core@1.0.0"
                 value={baseModelRef}
                 onChange={(e) => setBaseModelRef(e.target.value)}
               />

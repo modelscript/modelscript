@@ -34,7 +34,7 @@ export interface CadSelectionRibbonProps {
 
 /**
  * Calm, compact 3D selection ribbon stacked directly above `CadCommandIsland`
- * inside the safe-zone bottom flex column (mirroring 2D Diagram's `AnsatzSelectionRibbon`).
+ * inside the safe-zone bottom flex column (mirroring 2D Diagram's `EditorSelectionRibbon`).
  */
 export const CadSelectionRibbon: React.FC<CadSelectionRibbonProps> = ({
   component,

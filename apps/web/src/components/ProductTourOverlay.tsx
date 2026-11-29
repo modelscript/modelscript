@@ -90,10 +90,10 @@ export function getProductTourSteps(flags: ProductTourFlagConfig = DEFAULT_FRONT
     selector: '[data-tour-id="tour-workbenches"]',
     fallbackSelector: "header",
     badge: hasIde ? "Simulation & IDE" : "Simulation & Docs",
-    title: hasIde ? "Zero-Install Ansatz & IDE" : "Zero-Install Ansatz & Docs",
+    title: hasIde ? "Zero-Install ModelScript & IDE" : "Zero-Install ModelScript & Docs",
     description: hasIde
-      ? "Launch instant WebAssembly simulations in the Ansatz or open the full VS Code-powered IDE Workbench for multi-file projects."
-      : "Launch instant in-browser WebAssembly simulations in the Ansatz and browse the engineering documentation.",
+      ? "Launch instant WebAssembly simulations in the ModelScript or open the full VS Code-powered IDE Workbench for multi-file projects."
+      : "Launch instant in-browser WebAssembly simulations in the ModelScript and browse the engineering documentation.",
     preferredPlacement: "right",
   });
 
@@ -601,7 +601,12 @@ export const ProductTourOverlay: React.FC<ProductTourOverlayProps> = ({
   const isLastStep = safeStepIndex === tourSteps.length - 1;
 
   return (
-    <OverlayRoot role="dialog" aria-modal="true" aria-label="Ansatz Product Tour" data-testid="product-tour-overlay">
+    <OverlayRoot
+      role="dialog"
+      aria-modal="true"
+      aria-label="ModelScript Product Tour"
+      data-testid="product-tour-overlay"
+    >
       <svg
         width="100%"
         height="100%"
@@ -609,7 +614,7 @@ export const ProductTourOverlay: React.FC<ProductTourOverlayProps> = ({
         onClick={handleClose}
       >
         <defs>
-          <mask id="ansatz-tour-spotlight-mask">
+          <mask id="modelscript-tour-spotlight-mask">
             <rect x="0" y="0" width="100%" height="100%" fill="white" />
             {targetRect && (
               <rect
@@ -630,7 +635,7 @@ export const ProductTourOverlay: React.FC<ProductTourOverlayProps> = ({
           width="100%"
           height="100%"
           fill={theme === "light" ? "rgba(15, 23, 42, 0.45)" : "rgba(2, 6, 23, 0.72)"}
-          mask="url(#ansatz-tour-spotlight-mask)"
+          mask="url(#modelscript-tour-spotlight-mask)"
         />
       </svg>
 

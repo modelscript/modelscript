@@ -395,7 +395,7 @@ export interface SpaceWorkflowRunRecord {
   id: string;
   space_id: string;
   eco_id: string | null;
-  provider: "github" | "gitlab" | "ansatz";
+  provider: "github" | "gitlab" | "modelscript";
   workflow_file: string;
   workflow_name: string;
   trigger_event: string;

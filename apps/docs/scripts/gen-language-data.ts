@@ -21,7 +21,7 @@ for (const entry of lintRulesData) {
   rulesBySlug[entry.slug] = entry.rules.length;
 }
 
-import { ANSATZ_LANGUAGE_MAP, getDefaultLanguageView } from "@modelscript/editor/workbench/constants";
+import { EDITOR_LANGUAGE_MAP, getDefaultLanguageView } from "@modelscript/editor/workbench/constants";
 import { LANGUAGES } from "../docs/.vitepress/theme/data/languages.js";
 
 const declaredLanguages = LANGUAGES;
@@ -270,7 +270,7 @@ export function generateLanguagesManifest(): GeneratedLanguageData[] {
       actions.includes("check") ||
       ["csv", "ccsds", "simulink"].includes(lang.slug);
 
-    const editorInfo = ANSATZ_LANGUAGE_MAP.get(lang.slug);
+    const editorInfo = EDITOR_LANGUAGE_MAP.get(lang.slug);
     const supportsDiagram = editorInfo ? Boolean(editorInfo.supportsDiagram) : false;
     const supportsSimulation = editorInfo ? Boolean(editorInfo.supportsSimulation) : false;
     const supports3d = editorInfo ? Boolean(editorInfo.supports3d) : false;

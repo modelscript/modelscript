@@ -3,7 +3,7 @@
 import { computed } from "vue";
 import { INDUSTRIES, INDUSTRY_GROUPS } from "../data/industries";
 import { METRICS } from "../data/metrics";
-import { useWorkbenchUrls } from "../util/ansatz";
+import { useWorkbenchUrls } from "../util/network";
 import NavMegaMenu, { type MegaMenuColumn, type MegaMenuFeature, type MegaMenuFooterLink } from "./NavMegaMenu.vue";
 
 const props = defineProps<{ screenMenu?: boolean }>();

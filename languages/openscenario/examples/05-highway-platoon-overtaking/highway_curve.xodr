@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <OpenDRIVE>
-  <header revMajor="1" revMinor="6" name="Curved_Motorway_TwoLane" version="1.0" date="2026-11-24" north="300.0" south="-100.0" east="900.0" west="0.0" vendor="Ansatz"/>
+  <header revMajor="1" revMinor="6" name="Curved_Motorway_TwoLane" version="1.0" date="2026-11-24" north="300.0" south="-100.0" east="900.0" west="0.0" vendor="Editor"/>
   <road name="Motorway_Curve" length="800.0" id="1" junction="-1">
     <planView>
       <geometry s="0.0" x="0.0" y="0.0" hdg="0.0" length="300.0"><line/></geometry>

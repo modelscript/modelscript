@@ -37,8 +37,10 @@ import {
   canRunArenaWasmSimulationLoop,
   compileArenaBlocks,
   prepareArenaFlatBytecode,
+  runArenaWasmSimulationAndScore,
   runArenaWasmSimulationLoop,
   type ArenaBlockCompilerHost,
+  type WasmSimulationAndScoreResult,
 } from "./arena-block-compiler.js";
 import {
   checkArenaAssertions,
@@ -822,6 +824,30 @@ export class ArenaSimulator {
     intervalIssues: string[];
   } {
     return runArenaWasmSimulationLoop(
+      this.internalHost,
+      steps,
+      step,
+      valuesByStringId,
+      stateStringIds,
+      derivStringIds,
+      timeId,
+      options,
+    );
+  }
+
+  /**
+   * Runs fused simulation + trajectory scoring in WebAssembly linear memory via `sim_runBytecodeAndScore`.
+   */
+  public runWasmSimulationAndScore(
+    steps: number,
+    step: number,
+    valuesByStringId: Float64Array,
+    stateStringIds: number[],
+    derivStringIds: number[],
+    timeId: number,
+    options?: Parameters<typeof runArenaWasmSimulationAndScore>[7],
+  ): WasmSimulationAndScoreResult {
+    return runArenaWasmSimulationAndScore(
       this.internalHost,
       steps,
       step,

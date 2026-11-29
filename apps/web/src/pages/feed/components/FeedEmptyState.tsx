@@ -34,7 +34,7 @@ export const FeedEmptyState: React.FC<FeedEmptyStateProps> = ({
 }) => {
   const navigate = useNavigate();
   const branding = useInstanceBranding();
-  const brandName = branding.instanceName || "Ansatz";
+  const brandName = branding.instanceName || "ModelScript";
 
   return (
     <EmptyStateContainer>

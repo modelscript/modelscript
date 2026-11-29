@@ -31,9 +31,9 @@ test("TOTP Utility - Secret and URI generation", () => {
     secret,
   });
 
-  assert.ok(defaultUri.startsWith("otpauth://totp/Ansatz:alice%40modelscript.org?"));
+  assert.ok(defaultUri.startsWith("otpauth://totp/ModelScript%20Network:alice%40modelscript.org?"));
   assert.ok(defaultUri.includes(`secret=${secret}`));
-  assert.ok(defaultUri.includes("issuer=Ansatz"));
+  assert.ok(defaultUri.includes("issuer=ModelScript+Network"));
   assert.ok(defaultUri.includes("digits=6"));
   assert.ok(defaultUri.includes("period=30"));
 

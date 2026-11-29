@@ -25,7 +25,7 @@ export const irig106Language = language({
         shortTitle: "IRIG 106",
         selector: ["*.tmats", "*.tmt", "*.tma"],
         priority: "option",
-        targets: ["vscode", "ansatz", "artifact"],
+        targets: ["vscode", "editor", "artifact"],
         entry: "./src/ui/Irig106Panel.tsx",
         artifactViewTypes: ["irig106", "tmats"],
       },

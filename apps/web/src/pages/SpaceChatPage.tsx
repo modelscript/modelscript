@@ -158,7 +158,7 @@ function renderLatex(expr: string, displayMode = false): string {
 }
 
 /**
- * Formats a message timestamp into a clean, human-readable Slack/Ansatz friendly time string.
+ * Formats a message timestamp into a clean, human-readable Slack/ModelScript friendly time string.
  */
 function formatMessageTime(isoString: string): string {
   try {

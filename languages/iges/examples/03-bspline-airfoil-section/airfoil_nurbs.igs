@@ -1,7 +1,7 @@
 IGES 5.3 Cubic B-Spline Airfoil Upper Camber Curve (Entity 126)         S      1
 1H,,1H;,14HAIRFOIL_SPLINE,17Hairfoil_nurbs.igs,15HModelScript-CAD,15HModG      1
 elScript 1.0,32,38,6,308,15,14HAIRFOIL_SPLINE,1.0,2,2HMM,1,0.0,15H202601G      2
-01.000000,1.0E-6,1000.0,11HAnsatz Aero,23HModelScript Engineering,11,0,1G      3
+01.000000,1.0E-6,1000.0,11HEditor Aero,23HModelScript Engineering,11,0,1G      3
 5H20260101.000000;                                                      G      4
      126       1       0       1       0       0       0       000000000D      1
      126       0       0       2       0                UPPER_SU       0D      2

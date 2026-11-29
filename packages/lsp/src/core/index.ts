@@ -2,7 +2,7 @@
 
 export { LanguageRegistry, type LanguagePlugin } from "../registry/LanguageRegistry.js";
 export {
-  ANSATZ_SEMANTIC_TOKEN_TYPES,
+  EDITOR_SEMANTIC_TOKEN_TYPES,
   buildLanguagePluginFromModule,
   createLspRuntime,
   type BuildLanguagePluginOptions,

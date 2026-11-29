@@ -1022,7 +1022,7 @@ function FileCarouselCard({
 
 /**
  * Curved 3D Workspace File Carousel floating cleanly at eye level, displaying
- * all available files in the current Ansatz workspace with smooth orbital
+ * all available files in the current ModelScript workspace with smooth orbital
  * slide animation when switching files.
  */
 export function VrFileCarousel3D({

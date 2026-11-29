@@ -216,10 +216,10 @@ describe("Zero-chrome component hover optical spotlight", () => {
       assert.equal(r1El.children.length, 1);
       assert.equal(r1El.children[0], glyphEl);
 
-      // Three-tier topological hierarchy: connected wire & solder dot crisp, neighbor readable, unrelated dimmed
-      assert.equal(e1El.classList.contains("modelscript-hover-connected"), true);
-      assert.equal(dotConnectedEl.classList.contains("modelscript-hover-connected"), true);
-      assert.equal(c1El.classList.contains("modelscript-hover-neighbor"), true);
+      // Component spotlight dims all connections, solder dots, and other components so only the hovered component stands out
+      assert.equal(e1El.classList.contains("modelscript-hover-connected"), false);
+      assert.equal(dotConnectedEl.classList.contains("modelscript-hover-connected"), false);
+      assert.equal(c1El.classList.contains("modelscript-hover-neighbor"), false);
       assert.equal(e2El.classList.contains("modelscript-hover-connected"), false);
       assert.equal(unrelatedEl.classList.contains("modelscript-hover-neighbor"), false);
       assert.equal(dotUnrelatedEl.classList.contains("modelscript-hover-connected"), false);

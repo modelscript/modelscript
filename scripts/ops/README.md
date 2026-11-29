@@ -1,6 +1,6 @@
 # `scripts/ops` — Production Operations, Deployment & Disaster Recovery
 
-This directory contains host-level production rollout, security preflight, SQLite backup/restore, and VPS swap-provisioning scripts for running `modelscript.org` and `ansatz.social` via Docker Compose.
+This directory contains host-level production rollout, security preflight, SQLite backup/restore, and VPS swap-provisioning scripts for running `modelscript.org` and `modelscript.net` via Docker Compose.
 
 ## Deployment & Rollback Lifecycle
 
@@ -41,7 +41,7 @@ flowchart TD
   - `IMAGE_TAG` (default `latest`): Container image tag to pull and deploy.
   - `DEPLOY_PROFILE` (default `flagship`): Docker Compose profile.
   - `TARGET_DIR` (default `/opt/modelscript`): Host deployment directory containing compose files, `.env.production`, and `backups/`.
-- **Health checks:** Polls `http://127.0.0.1:3000/health`, `http://127.0.0.1:3001/healthz` (`Host: modelscript.org`), and `http://127.0.0.1:3001/healthz` (`Host: ansatz.social`) up to 15 attempts (2s interval).
+- **Health checks:** Polls `http://127.0.0.1:3000/health`, `http://127.0.0.1:3001/healthz` (`Host: modelscript.org`), and `http://127.0.0.1:3001/healthz` (`Host: modelscript.net`) up to 15 attempts (2s interval).
 - **Exit codes:** `0` on healthy rollout; `1` on backup failure, preflight failure, or rollout failure (after dumping container logs and attempting rollback).
 
 ---

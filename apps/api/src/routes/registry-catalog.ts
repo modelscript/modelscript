@@ -119,7 +119,7 @@ function parseBoolParam(raw: unknown): boolean {
 }
 
 /**
- * Cross-package Ansatz Registry streaming endpoints for Component & Library Hub
+ * Cross-package ModelScript Package Registry streaming endpoints for Component & Library Hub
  * (`GET /api/v1/components`) and Open Model Hub (`GET /api/v1/models`).
  */
 export function registryCatalogRouter(storage: LibraryStorage, database: LibraryDatabase): Router {

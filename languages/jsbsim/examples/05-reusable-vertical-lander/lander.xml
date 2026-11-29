@@ -1,7 +1,7 @@
 <?xml version="1.0"?>
 <fdm_config name="VTVL_ReusableBooster" version="2.0" release="PRODUCTION">
   <fileheader>
-    <author>Ansatz Spaceflight Team</author>
+    <author>ModelScript Spaceflight Team</author>
     <description>Reusable Vertical-Landing Methalox First-Stage Booster FDM</description>
   </fileheader>
   <metrics>

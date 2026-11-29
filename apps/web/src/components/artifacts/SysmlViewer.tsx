@@ -1423,10 +1423,10 @@ const SysmlViewer: React.FC<SysmlViewerProps> = ({ viewConfig, isFullScreen = fa
                     size="small"
                     variant="primary"
                     onClick={handleOpenModelScriptEditor}
-                    title="Open SysML v2 model in Ansatz"
+                    title="Open SysML v2 model in ModelScript"
                   >
                     <DraftingTriangleIcon size={13} />
-                    <Text style={{ fontSize: "11px", marginLeft: "4px" }}>Open in Ansatz</Text>
+                    <Text style={{ fontSize: "11px", marginLeft: "4px" }}>Open in ModelScript</Text>
                   </Button>
                 )}
               </Box>

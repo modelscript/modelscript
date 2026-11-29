@@ -12,7 +12,7 @@ import {
   type PsseTransformerLike,
   renderPsseSldSvg,
 } from "@modelscript/diagram";
-import { compressAnsatzPayload } from "@modelscript/editor/workbench/util/permalink";
+import { compressEditorPayload } from "@modelscript/editor/workbench/util/permalink";
 import {
   type PowerFlowResult,
   type PsseCase,
@@ -920,7 +920,7 @@ export const PsseSldViewer: React.FC<PsseSldViewerProps> = ({ viewConfig, isFull
   };
 
   const handleOpenInModelScriptEditor = () => {
-    const hash = compressAnsatzPayload({
+    const hash = compressEditorPayload({
       v: 1,
       lang: "psse",
       code: rawText,
@@ -978,7 +978,7 @@ export const PsseSldViewer: React.FC<PsseSldViewerProps> = ({ viewConfig, isFull
           </Button>
           {Boolean(viewConfig?.standalone) && !isFullScreen && (
             <Button size="small" leadingVisual={DraftingTriangleIcon} onClick={handleOpenInModelScriptEditor}>
-              Open in Ansatz
+              Open in ModelScript
             </Button>
           )}
         </Box>

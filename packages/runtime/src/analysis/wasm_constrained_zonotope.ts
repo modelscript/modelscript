@@ -39,9 +39,212 @@
  *   - Directly feeds the dynamic 3D CAD spatial collision pipeline (`dynamic-clearance.ts`).
  */
 
+import { WasmScratchPool, type WasmMemoryHost, type WasmScratchScope } from "@modelscript/solve";
 import { getDefaultWasmExports } from "../dae/wasm_dae.js";
 import { Interval } from "./wasm_interval.js";
 import { Zonotope } from "./wasm_zonotope.js";
+
+interface CzWasmExports extends WasmMemoryHost {
+  cz_create?: (
+    dim: number,
+    numGens: number,
+    numEq: number,
+    numIneq: number,
+    centerPtr: number,
+    gensPtr: number,
+    aPtr: number,
+    bPtr: number,
+    cPtr: number,
+    dPtr: number,
+  ) => number;
+  cz_destroy?: (czPtr: number) => void;
+  cz_dim?: (czPtr: number) => number;
+  cz_num_gens?: (czPtr: number) => number;
+  cz_num_eq?: (czPtr: number) => number;
+  cz_num_ineq?: (czPtr: number) => number;
+  cz_center_ptr?: (czPtr: number) => number;
+  cz_gens_ptr?: (czPtr: number) => number;
+  cz_a_ptr?: (czPtr: number) => number;
+  cz_b_ptr?: (czPtr: number) => number;
+  cz_c_ptr?: (czPtr: number) => number;
+  cz_d_ptr?: (czPtr: number) => number;
+  cz_linear_map?: (czPtr: number, outDim: number, matPtr: number) => number;
+  cz_minkowski_sum?: (cz1Ptr: number, cz2Ptr: number) => number;
+  cz_intersect_halfspace?: (czPtr: number, hPtr: number, gamma: number) => number;
+  cz_is_empty?: (czPtr: number) => number;
+  cz_bounds?: (czPtr: number, outLoPtr: number, outHiPtr: number) => number;
+}
+
+const _czScratchPools = new WeakMap<object, WasmScratchPool>();
+function getCzPool(wasm: CzWasmExports): WasmScratchPool | null {
+  if (
+    typeof wasm.atomicChunkAlloc !== "function" &&
+    typeof wasm.arena_alloc !== "function" &&
+    typeof wasm._malloc !== "function" &&
+    typeof wasm.malloc !== "function" &&
+    typeof wasm.__new !== "function"
+  ) {
+    return null;
+  }
+  let pool = _czScratchPools.get(wasm);
+  if (!pool) {
+    pool = new WasmScratchPool(wasm, 65536);
+    _czScratchPools.set(wasm, pool);
+  }
+  return pool;
+}
+
+function getCzWasmExports(): CzWasmExports | null {
+  try {
+    return (getDefaultWasmExports() as CzWasmExports | null) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+function packWasmCz(
+  cz: ConstrainedZonotope,
+  wasm: CzWasmExports,
+  scope: WasmScratchScope,
+  includeGeometry = true,
+): number {
+  if (typeof wasm.cz_create !== "function") return 0;
+  const n = cz.dim;
+  const p = cz.numGenerators;
+  const me = cz.A.length;
+  const mi = cz.C.length;
+
+  const cSlice = includeGeometry && n > 0 ? scope.allocF64(n) : null;
+  const gSlice = includeGeometry && n > 0 && p > 0 ? scope.allocF64(n * p) : null;
+  const aSlice = me > 0 && p > 0 ? scope.allocF64(me * p) : null;
+  const bSlice = me > 0 ? scope.allocF64(me) : null;
+  const cMatSlice = mi > 0 && p > 0 ? scope.allocF64(mi * p) : null;
+  const dSlice = mi > 0 ? scope.allocF64(mi) : null;
+
+  if (cSlice) {
+    const cv = cSlice.view();
+    for (let i = 0; i < n; i++) cv[i] = cz.center[i] ?? 0;
+  }
+  if (gSlice) {
+    const gv = gSlice.view();
+    for (let i = 0; i < n; i++) {
+      for (let j = 0; j < p; j++) {
+        gv[i * p + j] = cz.generators[j]?.[i] ?? 0;
+      }
+    }
+  }
+  if (aSlice) {
+    const av = aSlice.view();
+    for (let r = 0; r < me; r++) {
+      const row = cz.A[r]!;
+      const off = r * p;
+      for (let j = 0; j < p; j++) av[off + j] = row[j] ?? 0;
+    }
+  }
+  if (bSlice) {
+    const bv = bSlice.view();
+    for (let r = 0; r < me; r++) bv[r] = cz.b[r] ?? 0;
+  }
+  if (cMatSlice) {
+    const cmv = cMatSlice.view();
+    for (let r = 0; r < mi; r++) {
+      const row = cz.C[r]!;
+      const off = r * p;
+      for (let j = 0; j < p; j++) cmv[off + j] = row[j] ?? 0;
+    }
+  }
+  if (dSlice) {
+    const dv = dSlice.view();
+    for (let r = 0; r < mi; r++) dv[r] = cz.d[r] ?? 0;
+  }
+
+  return wasm.cz_create(
+    n,
+    p,
+    me,
+    mi,
+    cSlice ? cSlice.ptr : 0,
+    gSlice ? gSlice.ptr : 0,
+    aSlice ? aSlice.ptr : 0,
+    bSlice ? bSlice.ptr : 0,
+    cMatSlice ? cMatSlice.ptr : 0,
+    dSlice ? dSlice.ptr : 0,
+  );
+}
+
+function readWasmCz(wasm: CzWasmExports, czPtr: number): ConstrainedZonotope | null {
+  if (
+    !czPtr ||
+    typeof wasm.cz_dim !== "function" ||
+    typeof wasm.cz_num_gens !== "function" ||
+    typeof wasm.cz_num_eq !== "function" ||
+    typeof wasm.cz_num_ineq !== "function" ||
+    typeof wasm.cz_center_ptr !== "function" ||
+    typeof wasm.cz_gens_ptr !== "function" ||
+    typeof wasm.cz_a_ptr !== "function" ||
+    typeof wasm.cz_b_ptr !== "function" ||
+    typeof wasm.cz_c_ptr !== "function" ||
+    typeof wasm.cz_d_ptr !== "function"
+  ) {
+    return null;
+  }
+
+  const n = wasm.cz_dim(czPtr);
+  const p = wasm.cz_num_gens(czPtr);
+  const me = wasm.cz_num_eq(czPtr);
+  const mi = wasm.cz_num_ineq(czPtr);
+
+  const buf = wasm.memory.buffer as ArrayBuffer;
+  const cPtr = wasm.cz_center_ptr(czPtr);
+  const gPtr = wasm.cz_gens_ptr(czPtr);
+  const aPtr = wasm.cz_a_ptr(czPtr);
+  const bPtr = wasm.cz_b_ptr(czPtr);
+  const cMatPtr = wasm.cz_c_ptr(czPtr);
+  const dPtr = wasm.cz_d_ptr(czPtr);
+
+  const center = n > 0 && cPtr ? Array.from(new Float64Array(buf, cPtr, n)) : new Array<number>(n).fill(0);
+
+  const generators: number[][] = Array.from({ length: p }, () => new Array<number>(n).fill(0));
+  if (n > 0 && p > 0 && gPtr) {
+    const gv = new Float64Array(buf, gPtr, n * p);
+    for (let j = 0; j < p; j++) {
+      const col = generators[j]!;
+      for (let i = 0; i < n; i++) {
+        col[i] = gv[i * p + j]!;
+      }
+    }
+  }
+
+  const A: number[][] = [];
+  if (me > 0) {
+    const av = p > 0 && aPtr ? new Float64Array(buf, aPtr, me * p) : null;
+    for (let r = 0; r < me; r++) {
+      const row = new Array<number>(p).fill(0);
+      if (av) {
+        const off = r * p;
+        for (let j = 0; j < p; j++) row[j] = av[off + j]!;
+      }
+      A.push(row);
+    }
+  }
+  const b = me > 0 && bPtr ? Array.from(new Float64Array(buf, bPtr, me)) : new Array<number>(me).fill(0);
+
+  const C: number[][] = [];
+  if (mi > 0) {
+    const cmv = p > 0 && cMatPtr ? new Float64Array(buf, cMatPtr, mi * p) : null;
+    for (let r = 0; r < mi; r++) {
+      const row = new Array<number>(p).fill(0);
+      if (cmv) {
+        const off = r * p;
+        for (let j = 0; j < p; j++) row[j] = cmv[off + j]!;
+      }
+      C.push(row);
+    }
+  }
+  const d = mi > 0 && dPtr ? Array.from(new Float64Array(buf, dPtr, mi)) : new Array<number>(mi).fill(0);
+
+  return new ConstrainedZonotope(center, generators, A, b, C, d);
+}
 
 export class ConstrainedZonotope {
   /**
@@ -98,6 +301,45 @@ export class ConstrainedZonotope {
     const outDim = M.length;
     const inDim = this.dim;
 
+    const wasm = getCzWasmExports();
+    const pool = wasm && typeof wasm.cz_linear_map === "function" ? getCzPool(wasm) : null;
+    if (
+      wasm &&
+      pool &&
+      typeof wasm.cz_create === "function" &&
+      typeof wasm.cz_linear_map === "function" &&
+      typeof wasm.cz_destroy === "function" &&
+      outDim > 0 &&
+      inDim > 0
+    ) {
+      const scope = pool.scope();
+      let czPtr = 0;
+      let outPtr = 0;
+      try {
+        const matSlice = scope.allocF64(outDim * inDim);
+        czPtr = packWasmCz(this, wasm, scope, true);
+        if (czPtr) {
+          const matView = matSlice.view();
+          for (let i = 0; i < outDim; i++) {
+            const row = M[i]!;
+            const off = i * inDim;
+            for (let j = 0; j < inDim; j++) matView[off + j] = row[j] ?? 0;
+          }
+          outPtr = wasm.cz_linear_map(czPtr, outDim, matSlice.ptr);
+          if (outPtr) {
+            const mapped = readWasmCz(wasm, outPtr);
+            if (mapped) return mapped;
+          }
+        }
+      } catch {
+        // Fallback to TS
+      } finally {
+        if (outPtr) wasm.cz_destroy(outPtr);
+        if (czPtr) wasm.cz_destroy(czPtr);
+        scope.dispose();
+      }
+    }
+
     // Center = M * c
     const newCenter = new Array<number>(outDim).fill(0);
     for (let i = 0; i < outDim; i++) {
@@ -139,6 +381,41 @@ export class ConstrainedZonotope {
    * Appends this linear constraint directly to matrix C with ZERO over-approximation!
    */
   public intersectHalfspace(h: number[], gamma: number): ConstrainedZonotope {
+    const n = this.dim;
+    const wasm = getCzWasmExports();
+    const pool = wasm && typeof wasm.cz_intersect_halfspace === "function" ? getCzPool(wasm) : null;
+    if (
+      wasm &&
+      pool &&
+      typeof wasm.cz_create === "function" &&
+      typeof wasm.cz_intersect_halfspace === "function" &&
+      typeof wasm.cz_destroy === "function" &&
+      n > 0
+    ) {
+      const scope = pool.scope();
+      let czPtr = 0;
+      let outPtr = 0;
+      try {
+        const hSlice = scope.allocF64(n);
+        czPtr = packWasmCz(this, wasm, scope, true);
+        if (czPtr) {
+          const hv = hSlice.view();
+          for (let i = 0; i < n; i++) hv[i] = h[i] ?? 0;
+          outPtr = wasm.cz_intersect_halfspace(czPtr, hSlice.ptr, gamma);
+          if (outPtr) {
+            const intersected = readWasmCz(wasm, outPtr);
+            if (intersected) return intersected;
+          }
+        }
+      } catch {
+        // Fallback to TS
+      } finally {
+        if (outPtr) wasm.cz_destroy(outPtr);
+        if (czPtr) wasm.cz_destroy(czPtr);
+        scope.dispose();
+      }
+    }
+
     const p = this.numGenerators;
     const row = new Array<number>(p).fill(0);
 
@@ -203,6 +480,40 @@ export class ConstrainedZonotope {
     }
 
     const n = this.dim;
+    const wasm = getCzWasmExports();
+    const pool = wasm && typeof wasm.cz_minkowski_sum === "function" ? getCzPool(wasm) : null;
+    if (
+      wasm &&
+      pool &&
+      typeof wasm.cz_create === "function" &&
+      typeof wasm.cz_minkowski_sum === "function" &&
+      typeof wasm.cz_destroy === "function" &&
+      n > 0
+    ) {
+      const scope = pool.scope();
+      let cz1Ptr = 0;
+      let cz2Ptr = 0;
+      let outPtr = 0;
+      try {
+        cz1Ptr = packWasmCz(this, wasm, scope, true);
+        cz2Ptr = packWasmCz(other, wasm, scope, true);
+        if (cz1Ptr && cz2Ptr) {
+          outPtr = wasm.cz_minkowski_sum(cz1Ptr, cz2Ptr);
+          if (outPtr) {
+            const sum = readWasmCz(wasm, outPtr);
+            if (sum) return sum;
+          }
+        }
+      } catch {
+        // Fallback to TS
+      } finally {
+        if (outPtr) wasm.cz_destroy(outPtr);
+        if (cz2Ptr) wasm.cz_destroy(cz2Ptr);
+        if (cz1Ptr) wasm.cz_destroy(cz1Ptr);
+        scope.dispose();
+      }
+    }
+
     const p1 = this.numGenerators;
     const p2 = other.numGenerators;
 
@@ -295,80 +606,27 @@ export class ConstrainedZonotope {
       return true;
     }
 
-    const wasm = getDefaultWasmExports() as {
-      simplex_create?: (m: number, p: number) => number;
-      simplex_destroy?: (ptr: number) => void;
-      simplex_initDutertreDeMoura?: (ptr: number, m: number, p: number) => void;
-      simplex_setBound?: (ptr: number, varIdx: number, isLower: number, r: number, kDelta: number) => void;
-      simplex_setEntry?: (ptr: number, row: number, col: number, val: number) => void;
-      simplex_solveDutertreDeMoura?: (ptr: number, maxIter: number) => number;
-    } | null;
+    const wasm = getCzWasmExports();
+    const pool = wasm && typeof wasm.cz_is_empty === "function" ? getCzPool(wasm) : null;
     if (
       wasm &&
-      typeof wasm.simplex_create === "function" &&
-      typeof wasm.simplex_initDutertreDeMoura === "function" &&
-      typeof wasm.simplex_setBound === "function" &&
-      typeof wasm.simplex_setEntry === "function" &&
-      typeof wasm.simplex_solveDutertreDeMoura === "function"
+      pool &&
+      typeof wasm.cz_create === "function" &&
+      typeof wasm.cz_is_empty === "function" &&
+      typeof wasm.cz_destroy === "function"
     ) {
+      const scope = pool.scope();
+      let czPtr = 0;
       try {
-        const p = this.numGenerators;
-        const me = this.A.length;
-        const mi = this.C.length;
-        const m = me + mi;
-
-        if (m > 0 && p > 0) {
-          const sPtr = wasm.simplex_create(m, p);
-          if (sPtr) {
-            wasm.simplex_initDutertreDeMoura(sPtr, m, p);
-
-            // Variable bounds: xi_j in [-1, 1] for j = 0..p-1
-            for (let j = 0; j < p; j++) {
-              wasm.simplex_setBound(sPtr, j, 1, -1.0, 0); // lower bound -1
-              wasm.simplex_setBound(sPtr, j, 0, 1.0, 0); // upper bound 1
-            }
-
-            // Row constraints:
-            // A * xi = b => y_i = sum A_ij xi_j with y_i in [b_i, b_i]
-            for (let i = 0; i < me; i++) {
-              const row = this.A[i]!;
-              for (let j = 0; j < p; j++) {
-                const val = row[j] ?? 0;
-                if (Math.abs(val) > 1e-15) {
-                  wasm.simplex_setEntry(sPtr, i, j, val);
-                }
-              }
-              const bVal = this.b[i] ?? 0;
-              const varIdx = p + i;
-              wasm.simplex_setBound(sPtr, varIdx, 1, bVal, 0); // lower = bVal
-              wasm.simplex_setBound(sPtr, varIdx, 0, bVal, 0); // upper = bVal
-            }
-
-            // C * xi <= d => y_{me + k} = sum C_kj xi_j with y_{me + k} in [-inf, d_k]
-            for (let k = 0; k < mi; k++) {
-              const row = this.C[k]!;
-              const r = me + k;
-              for (let j = 0; j < p; j++) {
-                const val = row[j] ?? 0;
-                if (Math.abs(val) > 1e-15) {
-                  wasm.simplex_setEntry(sPtr, r, j, val);
-                }
-              }
-              const dVal = this.d[k] ?? 0;
-              const varIdx = p + r;
-              wasm.simplex_setBound(sPtr, varIdx, 0, dVal, 0); // upper = dVal
-            }
-
-            const res = wasm.simplex_solveDutertreDeMoura(sPtr, 2000);
-            if (typeof wasm.simplex_destroy === "function") {
-              wasm.simplex_destroy(sPtr);
-            }
-            if (res === 1) return true; // SIMPLEX_RESULT_OPTIMAL
-            if (res === 2) return false; // SIMPLEX_RESULT_INFEASIBLE
-          }
+        czPtr = packWasmCz(this, wasm, scope, false);
+        if (czPtr) {
+          return wasm.cz_is_empty(czPtr) === 0;
         }
       } catch {
         // Fallback to TS simplex
+      } finally {
+        if (czPtr) wasm.cz_destroy(czPtr);
+        scope.dispose();
       }
     }
 
@@ -376,6 +634,13 @@ export class ConstrainedZonotope {
     const res = solveBoundedLp(zeroObj, this.A, this.b, this.C, this.d);
     // Soundness: only return false when infeasibility is actually proven (never on TIMEOUT)
     return res.status !== "INFEASIBLE";
+  }
+
+  /**
+   * Returns true if the constrained zonotope is empty (infeasible).
+   */
+  public isEmpty(): boolean {
+    return !this.isFeasible();
   }
 
   /**
@@ -400,6 +665,48 @@ export class ConstrainedZonotope {
       return result;
     }
 
+    if (n > 0) {
+      const wasm = getCzWasmExports();
+      const pool = wasm && typeof wasm.cz_bounds === "function" ? getCzPool(wasm) : null;
+      if (
+        wasm &&
+        pool &&
+        typeof wasm.cz_create === "function" &&
+        typeof wasm.cz_bounds === "function" &&
+        typeof wasm.cz_destroy === "function"
+      ) {
+        const scope = pool.scope();
+        let czPtr = 0;
+        try {
+          const outLoSlice = scope.allocF64(n);
+          const outHiSlice = scope.allocF64(n);
+          czPtr = packWasmCz(this, wasm, scope, true);
+          if (czPtr) {
+            const feasible = wasm.cz_bounds(czPtr, outLoSlice.ptr, outHiSlice.ptr);
+            const loView = outLoSlice.view();
+            const hiView = outHiSlice.view();
+            if (feasible === 0) {
+              for (let i = 0; i < n; i++) {
+                result.push(new Interval(Infinity, -Infinity));
+              }
+            } else {
+              for (let i = 0; i < n; i++) {
+                const lo = loView[i]!;
+                const hi = hiView[i]!;
+                result.push(new Interval(Math.min(lo, hi), Math.max(lo, hi)));
+              }
+            }
+            return result;
+          }
+        } catch {
+          // Fallback to TS LP evaluation
+        } finally {
+          if (czPtr) wasm.cz_destroy(czPtr);
+          scope.dispose();
+        }
+      }
+    }
+
     // Exact LP evaluation along coordinate axes
     for (let i = 0; i < n; i++) {
       const ePos = new Array<number>(n).fill(0);
@@ -421,6 +728,16 @@ export class ConstrainedZonotope {
     }
 
     return result;
+  }
+
+  /** Alias for {@link toIntervals} returning the coordinate axis-aligned interval box. */
+  public bounds(): Interval[] {
+    return this.toIntervals();
+  }
+
+  /** Alias for {@link toIntervals} returning the coordinate axis-aligned interval box. */
+  public toIntervalBox(): Interval[] {
+    return this.toIntervals();
   }
 
   /**

@@ -80,7 +80,7 @@ test("Feature Flag System & Launch Readiness Matrix Verification", async (t) => 
     assert.strictEqual(guestRes.body.sysml2_omg_api, false);
     assert.strictEqual(guestRes.body.experimental_viewers, false);
     assert.strictEqual(guestRes.body.composer_ai_polish, false);
-    assert.strictEqual(guestRes.body.ansatz_ai, false);
+    assert.strictEqual(guestRes.body.modelscript_ai, false);
     assert.strictEqual(guestRes.body.ml_arena, false);
     assert.strictEqual(guestRes.body.ai_studio, false);
     assert.strictEqual(guestRes.body.rlhf_arena, false);
@@ -175,7 +175,7 @@ test("Feature Flag System & Launch Readiness Matrix Verification", async (t) => 
 
         const allOnRes = await request(app).get("/api/v1/flags").expect(200);
         assert.strictEqual(allOnRes.body.vr_rotunda, true);
-        assert.strictEqual(allOnRes.body.ansatz_ai, true);
+        assert.strictEqual(allOnRes.body.modelscript_ai, true);
         assert.strictEqual(allOnRes.body.ml_arena, true);
         assert.strictEqual(allOnRes.body.cae_cloud_solver, true);
         assert.strictEqual(allOnRes.body.composer_ai_polish, true);
@@ -188,7 +188,7 @@ test("Feature Flag System & Launch Readiness Matrix Verification", async (t) => 
         const overrideRes = await request(app).get("/api/v1/flags").expect(200);
         assert.strictEqual(overrideRes.body.vr_rotunda, false);
         assert.strictEqual(overrideRes.body.vr, false);
-        assert.strictEqual(overrideRes.body.ansatz_ai, true);
+        assert.strictEqual(overrideRes.body.modelscript_ai, true);
       } finally {
         if (prevEnableAll === undefined) delete process.env["FEATURE_FLAGS_ENABLE_ALL"];
         else process.env["FEATURE_FLAGS_ENABLE_ALL"] = prevEnableAll;

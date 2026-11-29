@@ -12,25 +12,25 @@ import {
   type SpoolKinematicsSpec,
 } from "@modelscript/cad/step-provenance";
 import type {
-  CompileStepFromSourcesAnsatzParams,
-  CompileStepFromSourcesAnsatzResult,
-  StepMeshAnsatzResult,
+  CompileStepFromSourcesEditorParams,
+  CompileStepFromSourcesEditorResult,
+  StepMeshEditorResult,
 } from "./lsp-bridge";
 
-export interface AnsatzSpoolRule {
+export interface EditorSpoolRule {
   readonly match: string;
   readonly axisIndex: 0 | 1 | 2;
   readonly degPerSec: number;
   readonly varName: string;
 }
 
-export function deriveAnsatzUri(pathOrName: string | undefined, fallbackUri: string): string {
+export function deriveEditorUri(pathOrName: string | undefined, fallbackUri: string): string {
   if (!pathOrName) return fallbackUri;
   const clean = normalizePosixPath(pathOrName).replace(/^\/+/, "");
   return clean ? `file:///${clean}` : fallbackUri;
 }
 
-export function buildAnsatzEffectiveFileMap(
+export function buildEditorEffectiveFileMap(
   projectFiles: Readonly<Record<string, string>> | undefined,
   activeFileName: string | undefined,
   documentUri: string,
@@ -60,7 +60,7 @@ export function buildAnsatzEffectiveFileMap(
 }
 
 export function stepMeshesToCadComponents(
-  meshes: readonly StepMeshAnsatzResult[],
+  meshes: readonly StepMeshEditorResult[],
   uriPrefix = "step://compiled",
 ): CadComponent[] {
   const out: CadComponent[] = [];
@@ -93,12 +93,12 @@ export function stepMeshesToCadComponents(
  * Resolves `@spool(...)` directives (both Option-A `part`/`spool`/`axis=[x,y,z]` and legacy
  * `match`/`axis`/`rpm`/`degPerSec`) scaled by optional paired Modelica `n1_rpm`/`n2_rpm` telemetry.
  */
-export function resolveSpoolRulesForAnsatz(
+export function resolveSpoolRulesForEditor(
   scadCode: string,
   structuredSpools?: readonly SpoolKinematicsSpec[],
   telemetry?: ModelicaTelemetryParams,
-): AnsatzSpoolRule[] {
-  const rules: AnsatzSpoolRule[] = [];
+): EditorSpoolRule[] {
+  const rules: EditorSpoolRule[] = [];
   let idx = 0;
 
   const parsedStructured =
@@ -128,7 +128,7 @@ export function resolveSpoolRulesForAnsatz(
     });
   }
 
-  // Legacy Ansatz syntax: // @spool(match="rotor", axis="x", rpm=1800)
+  // Legacy Editor syntax: // @spool(match="rotor", axis="x", rpm=1800)
   const legacyRegex = /\/\/\s*@spool\s*\(([^)]*)\)/gi;
   let m: RegExpExecArray | null;
   while ((m = legacyRegex.exec(scadCode)) !== null) {
@@ -161,13 +161,13 @@ export function resolveSpoolRulesForAnsatz(
   return rules;
 }
 
-export interface CachedAnsatzStepCompilation {
+export interface CachedEditorStepCompilation {
   readonly sig: string;
-  readonly result: CompileStepFromSourcesAnsatzResult;
+  readonly result: CompileStepFromSourcesEditorResult;
   readonly components: CadComponent[];
 }
 
-export interface AnsatzOptionAOutcome {
+export interface EditorOptionAOutcome {
   readonly pairing: ResolvedStepPairing | null;
   readonly components: CadComponent[];
   readonly gdtOverlay: GdtOverlayPayload | null;
@@ -176,32 +176,32 @@ export interface AnsatzOptionAOutcome {
   readonly stepPath?: string | undefined;
   readonly stepText?: string | undefined;
   readonly updatedStepArtifact: boolean;
-  readonly cachedCompilation?: CachedAnsatzStepCompilation | undefined;
+  readonly cachedCompilation?: CachedEditorStepCompilation | undefined;
 }
 
-export interface AnsatzOptionARunParams {
+export interface EditorOptionARunParams {
   readonly files: Readonly<Record<string, string>>;
   readonly activePath: string;
   readonly dialect: string;
   readonly documentUri: string;
   readonly isStepText: boolean;
-  readonly cachedCompilation?: CachedAnsatzStepCompilation | null | undefined;
+  readonly cachedCompilation?: CachedEditorStepCompilation | null | undefined;
   readonly compileStepFromSources: (
-    params: CompileStepFromSourcesAnsatzParams,
-  ) => Promise<CompileStepFromSourcesAnsatzResult>;
-  readonly getStepMeshes: (uri: string, documentText?: string) => Promise<StepMeshAnsatzResult[]>;
+    params: CompileStepFromSourcesEditorParams,
+  ) => Promise<CompileStepFromSourcesEditorResult>;
+  readonly getStepMeshes: (uri: string, documentText?: string) => Promise<StepMeshEditorResult[]>;
 }
 
 /**
- * Executes the Option-A multi-file STEP compilation & B-Rep meshing workflow for Ansatz:
+ * Executes the Option-A multi-file STEP compilation & B-Rep meshing workflow for Editor:
  * - If active file is `.step`, extracts embedded provenance + QIF overlay + AP242 meshes.
  * - If paired `.scad` (+ optional `.qif`, `.mo`) exists, compiles AP242 `.step` via LSP,
  *   tessellates via `getStepMeshes`, attaches `@spool` + Modelica telemetry, and returns the
  *   generated `.step` text so the host workspace updates `projectFiles`.
  */
-export async function compileAnsatzOptionAAssembly(
-  params: AnsatzOptionARunParams,
-): Promise<AnsatzOptionAOutcome | null> {
+export async function compileEditorOptionAAssembly(
+  params: EditorOptionARunParams,
+): Promise<EditorOptionAOutcome | null> {
   const {
     files,
     activePath,
@@ -222,7 +222,7 @@ export async function compileAnsatzOptionAAssembly(
     const rawOverlay = extractStepGdtOverlay(stepText, qifText);
     const gdtOverlay = rawOverlay.callouts.length > 0 || rawOverlay.datums.length > 0 ? rawOverlay : null;
     const spools = (pairing?.spools?.length ? pairing.spools : meta?.spools) ?? [];
-    const meshes = await getStepMeshes(deriveAnsatzUri(activePath, documentUri), stepText);
+    const meshes = await getStepMeshes(deriveEditorUri(activePath, documentUri), stepText);
     const components = stepMeshesToCadComponents(meshes, "step://viewer");
     return {
       pairing,
@@ -252,14 +252,14 @@ export async function compileAnsatzOptionAAssembly(
   const modelicaPath = pairing.modelicaPath;
   const assemblyName = pairing.assemblyName;
 
-  const scadUri = deriveAnsatzUri(scadPath, documentUri);
-  const qifUri = qifPath ? deriveAnsatzUri(qifPath, documentUri) : undefined;
-  const stepUri = deriveAnsatzUri(stepPath, documentUri);
-  const modelicaUri = modelicaPath ? deriveAnsatzUri(modelicaPath, documentUri) : undefined;
+  const scadUri = deriveEditorUri(scadPath, documentUri);
+  const qifUri = qifPath ? deriveEditorUri(qifPath, documentUri) : undefined;
+  const stepUri = deriveEditorUri(stepPath, documentUri);
+  const modelicaUri = modelicaPath ? deriveEditorUri(modelicaPath, documentUri) : undefined;
 
   const sig = `${scadText}\0${qifText ?? ""}\0${stepPath ?? ""}\0${modelicaPath ?? ""}\0${assemblyName}`;
 
-  let compiled: CompileStepFromSourcesAnsatzResult;
+  let compiled: CompileStepFromSourcesEditorResult;
   let components: CadComponent[];
   let updatedStepArtifact = false;
 

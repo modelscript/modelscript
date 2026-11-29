@@ -91,7 +91,7 @@ import {
 } from "./CaeSimulationTree";
 import { CaeTelemetryPanel, type AerodynamicMonitorSnapshot, type TelemetryDataPoint } from "./CaeTelemetryPanel";
 import { DEFAULT_NASA_CFD_2030_VV_CASES, DigitalThreadCaePanel, type NasaVvCaseResult } from "./DigitalThreadCaePanel";
-import type { AnsatzRelationalHypergraphRecord } from "./hypergraph-types";
+import type { ModelScriptRelationalHypergraphRecord } from "./hypergraph-types";
 import type { JetPlumeRendererProps } from "./JetPlumeRenderer";
 import { ProbeTooltip } from "./ProbeTooltip";
 import { RequirementVerdictCard, type RequirementVerdictPayload } from "./RequirementVerdictCard";
@@ -228,7 +228,7 @@ export interface CadViewerProps {
   /** Shared Multi-Modal Zonotope workbench state */
   zonotopeWorkbenchState?: ZonotopeWorkbenchState | undefined;
   /** Compiled relational hypergraph record for mapping CAD parts to perturbation generator groups */
-  hypergraphRecord?: AnsatzRelationalHypergraphRecord | null | undefined;
+  hypergraphRecord?: ModelScriptRelationalHypergraphRecord | null | undefined;
   /** Component names flagged as violating by feasibility or verification checks */
   zonotopeViolatingComponents?: string[] | undefined;
   /** Explicit 3D WAM trajectory tube waypoints */
@@ -813,8 +813,8 @@ export default function CadViewer({
         animationController.seek(detail.time);
       }
     };
-    window.addEventListener("ansatz:time-scrub", handleTimeScrub);
-    return () => window.removeEventListener("ansatz:time-scrub", handleTimeScrub);
+    window.addEventListener("msnet:time-scrub", handleTimeScrub);
+    return () => window.removeEventListener("msnet:time-scrub", handleTimeScrub);
   }, [animationController]);
 
   const primaryCadSurfaceMesh = useMemo(() => {

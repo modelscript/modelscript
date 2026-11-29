@@ -8,6 +8,7 @@
  * requirements into real-time CAD verification.
  */
 
+import { getDefaultWasmExports } from "@modelscript/runtime";
 import { type ManifoldSurfaceMesh, ManifoldWorker } from "./manifold-worker.js";
 import { IDENTITY, mat4Multiply } from "./transforms.js";
 import type { Assembly, Mat4, Solid, Vec3 } from "./types.js";
@@ -300,8 +301,39 @@ export function resolveClearanceRule(
 
 interface AabbWasmExports {
   memory: { buffer: ArrayBuffer };
-  __new(bytes: number, id: number): number;
+  __new?: (bytes: number, id: number) => number;
+  alloc?: (size: number) => number;
+  free?: (ptr: number) => void;
+  atomicChunkAlloc?: (size: number) => number;
+  atomicChunkFree?: (ptr: number) => void;
   cad_aabb_distance?: (aPtr: number, bPtr: number) => number;
+  cad_assembly_clearance_sweep?: (
+    meshesMetaPtr: number,
+    numMeshes: number,
+    constraintsPtr: number,
+    numConstraints: number,
+    outResultsPtr: number,
+  ) => number;
+}
+
+function getClearanceWasmExports(): AabbWasmExports | null {
+  try {
+    return (getDefaultWasmExports() as AabbWasmExports | null) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+function getClearanceAllocator(
+  wasm: AabbWasmExports,
+): { alloc: (bytes: number) => number; free: (ptr: number) => void } | null {
+  if (typeof wasm.alloc === "function" && typeof wasm.free === "function") {
+    return { alloc: wasm.alloc, free: wasm.free };
+  }
+  if (typeof wasm.atomicChunkAlloc === "function" && typeof wasm.atomicChunkFree === "function") {
+    return { alloc: wasm.atomicChunkAlloc, free: wasm.atomicChunkFree };
+  }
+  return null;
 }
 
 /**
@@ -314,35 +346,41 @@ interface AabbWasmExports {
 let aabbWasmScratch: { wasm: AabbWasmExports; aPtr: number; bPtr: number } | null = null;
 
 export function computeAABBDistance(a: AABB, b: AABB): number {
-  const wasm =
-    typeof globalThis !== "undefined"
-      ? ((globalThis as { __modelscript_wasm_exports__?: AabbWasmExports | undefined }).__modelscript_wasm_exports__ ??
-        null)
-      : null;
+  const wasm = getClearanceWasmExports();
   if (wasm && typeof wasm.cad_aabb_distance === "function") {
     if (!aabbWasmScratch || aabbWasmScratch.wasm !== wasm) {
-      aabbWasmScratch = {
-        wasm,
-        aPtr: wasm.__new(6 * 8, 0),
-        bPtr: wasm.__new(6 * 8, 0),
-      };
+      const allocFn =
+        typeof wasm.alloc === "function"
+          ? wasm.alloc
+          : typeof wasm.__new === "function"
+            ? (bytes: number): number => wasm.__new!(bytes, 0)
+            : null;
+      if (allocFn) {
+        aabbWasmScratch = {
+          wasm,
+          aPtr: allocFn(6 * 8),
+          bPtr: allocFn(6 * 8),
+        };
+      }
     }
-    const buf = wasm.memory.buffer as ArrayBuffer;
-    const va = new Float64Array(buf, aabbWasmScratch.aPtr, 6);
-    va[0] = a.min[0];
-    va[1] = a.min[1];
-    va[2] = a.min[2];
-    va[3] = a.max[0];
-    va[4] = a.max[1];
-    va[5] = a.max[2];
-    const vb = new Float64Array(buf, aabbWasmScratch.bPtr, 6);
-    vb[0] = b.min[0];
-    vb[1] = b.min[1];
-    vb[2] = b.min[2];
-    vb[3] = b.max[0];
-    vb[4] = b.max[1];
-    vb[5] = b.max[2];
-    return wasm.cad_aabb_distance(aabbWasmScratch.aPtr, aabbWasmScratch.bPtr);
+    if (aabbWasmScratch && aabbWasmScratch.wasm === wasm && aabbWasmScratch.aPtr && aabbWasmScratch.bPtr) {
+      const buf = wasm.memory.buffer as ArrayBuffer;
+      const va = new Float64Array(buf, aabbWasmScratch.aPtr, 6);
+      va[0] = a.min[0];
+      va[1] = a.min[1];
+      va[2] = a.min[2];
+      va[3] = a.max[0];
+      va[4] = a.max[1];
+      va[5] = a.max[2];
+      const vb = new Float64Array(buf, aabbWasmScratch.bPtr, 6);
+      vb[0] = b.min[0];
+      vb[1] = b.min[1];
+      vb[2] = b.min[2];
+      vb[3] = b.max[0];
+      vb[4] = b.max[1];
+      vb[5] = b.max[2];
+      return wasm.cad_aabb_distance(aabbWasmScratch.aPtr, aabbWasmScratch.bPtr);
+    }
   }
 
   let dx = 0;
@@ -396,6 +434,521 @@ export function computeAABBClosestPoints(a: AABB, b: AABB): [[number, number, nu
   return [ptA, ptB];
 }
 
+function runWasmClearanceSweep(
+  partBoxes: readonly { name: string; box: AABB; mesh?: ManifoldSurfaceMesh | undefined }[],
+  defaultMinClearance: number,
+  specificRules: ClearanceConstraint[],
+): { violations: SpatialClearanceViolation[]; pairEvaluations: SpatialClearanceReport["pairEvaluations"] } | null {
+  const numMeshes = partBoxes.length;
+  if (numMeshes < 2) {
+    return { violations: [], pairEvaluations: [] };
+  }
+
+  const wasm = getClearanceWasmExports();
+  const allocator =
+    wasm && typeof wasm.cad_assembly_clearance_sweep === "function" ? getClearanceAllocator(wasm) : null;
+  if (!wasm || typeof wasm.cad_assembly_clearance_sweep !== "function" || !allocator) {
+    return null;
+  }
+
+  const numPairs = (numMeshes * (numMeshes - 1)) >> 1;
+  const resolvedConstraints: { i: number; j: number; req: number }[] = [];
+  for (let i = 0; i < numMeshes; i++) {
+    for (let j = i + 1; j < numMeshes; j++) {
+      const req = resolveClearanceRule(partBoxes[i]!.name, partBoxes[j]!.name, defaultMinClearance, specificRules);
+      if (req !== defaultMinClearance) {
+        resolvedConstraints.push({ i, j, req });
+      }
+    }
+  }
+  resolvedConstraints.push({ i: -1, j: -1, req: defaultMinClearance });
+
+  const meshTriPtrs: number[] = new Array(numMeshes).fill(0);
+  const meshTriCounts: number[] = new Array(numMeshes).fill(0);
+  let meshesMetaPtr = 0;
+  let constraintsPtr = 0;
+  let outResultsPtr = 0;
+
+  try {
+    meshesMetaPtr = allocator.alloc(numMeshes * 64);
+    constraintsPtr = allocator.alloc(resolvedConstraints.length * 16);
+    outResultsPtr = allocator.alloc(numPairs * 32);
+    if (!meshesMetaPtr || !constraintsPtr || !outResultsPtr) {
+      return null;
+    }
+
+    for (let m = 0; m < numMeshes; m++) {
+      const mesh = partBoxes[m]!.mesh;
+      if (mesh && mesh.indices.length >= 3 && mesh.indices.length % 3 === 0) {
+        const numTris = Math.floor(mesh.indices.length / 3);
+        const triPtr = allocator.alloc(numTris * 9 * 8);
+        if (!triPtr) return null;
+        meshTriPtrs[m] = triPtr;
+        meshTriCounts[m] = numTris;
+      }
+    }
+
+    const buf = wasm.memory.buffer as ArrayBuffer;
+    const metaDv = new DataView(buf);
+
+    for (let m = 0; m < numMeshes; m++) {
+      const box = partBoxes[m]!.box;
+      const base = meshesMetaPtr + m * 64;
+      metaDv.setFloat64(base + 0, box.min[0], true);
+      metaDv.setFloat64(base + 8, box.min[1], true);
+      metaDv.setFloat64(base + 16, box.min[2], true);
+      metaDv.setFloat64(base + 24, box.max[0], true);
+      metaDv.setFloat64(base + 32, box.max[1], true);
+      metaDv.setFloat64(base + 40, box.max[2], true);
+      metaDv.setUint32(base + 48, meshTriPtrs[m]!, true);
+      metaDv.setInt32(base + 52, meshTriCounts[m]!, true);
+      metaDv.setInt32(base + 56, m, true);
+      metaDv.setInt32(base + 60, 0, true);
+
+      const numTris = meshTriCounts[m]!;
+      const triPtr = meshTriPtrs[m]!;
+      const mesh = partBoxes[m]!.mesh;
+      if (numTris > 0 && triPtr && mesh) {
+        const triView = new Float64Array(buf, triPtr, numTris * 9);
+        const verts = mesh.vertices;
+        const indices = mesh.indices;
+        const numVerts = Math.floor(verts.length / 3);
+        for (let t = 0; t < numTris; t++) {
+          const tOff = t * 3;
+          const v0 = indices[tOff]!;
+          const v1 = indices[tOff + 1]!;
+          const v2 = indices[tOff + 2]!;
+          if (v0 >= numVerts || v1 >= numVerts || v2 >= numVerts) {
+            return null;
+          }
+          const dst = t * 9;
+          const p0 = v0 * 3;
+          const p1 = v1 * 3;
+          const p2 = v2 * 3;
+          triView[dst + 0] = verts[p0]!;
+          triView[dst + 1] = verts[p0 + 1]!;
+          triView[dst + 2] = verts[p0 + 2]!;
+          triView[dst + 3] = verts[p1]!;
+          triView[dst + 4] = verts[p1 + 1]!;
+          triView[dst + 5] = verts[p1 + 2]!;
+          triView[dst + 6] = verts[p2]!;
+          triView[dst + 7] = verts[p2 + 1]!;
+          triView[dst + 8] = verts[p2 + 2]!;
+        }
+      }
+    }
+
+    for (let c = 0; c < resolvedConstraints.length; c++) {
+      const rule = resolvedConstraints[c]!;
+      const cBase = constraintsPtr + c * 16;
+      metaDv.setInt32(cBase + 0, rule.i, true);
+      metaDv.setInt32(cBase + 4, rule.j, true);
+      metaDv.setFloat64(cBase + 8, rule.req, true);
+    }
+
+    wasm.cad_assembly_clearance_sweep(
+      meshesMetaPtr,
+      numMeshes,
+      constraintsPtr,
+      resolvedConstraints.length,
+      outResultsPtr,
+    );
+
+    const outDv = new DataView(wasm.memory.buffer as ArrayBuffer);
+    const violations: SpatialClearanceViolation[] = [];
+    const pairEvaluations: SpatialClearanceReport["pairEvaluations"] = [];
+
+    for (let p = 0; p < numPairs; p++) {
+      const outBase = outResultsPtr + p * 32;
+      const i = outDv.getInt32(outBase + 0, true);
+      const j = outDv.getInt32(outBase + 4, true);
+      const status = outDv.getInt32(outBase + 8, true);
+      const distance = outDv.getFloat64(outBase + 16, true);
+      const requiredClearance = outDv.getFloat64(outBase + 24, true);
+
+      const pA = partBoxes[i]!;
+      const pB = partBoxes[j]!;
+
+      pairEvaluations.push({
+        partA: pA.name,
+        partB: pB.name,
+        distance,
+        aabbA: pA.box,
+        aabbB: pB.box,
+      });
+
+      if (status === 1) {
+        violations.push({
+          partA: pA.name,
+          partB: pB.name,
+          actualDistance: distance,
+          requiredClearance,
+          status: "collision",
+          description: `Geometric collision detected between '${pA.name}' and '${pB.name}' (penetration depth: ${Math.abs(distance).toFixed(4)}).`,
+        });
+      } else if (status === 2) {
+        violations.push({
+          partA: pA.name,
+          partB: pB.name,
+          actualDistance: distance,
+          requiredClearance,
+          status: "clearance_violation",
+          description: `Clearance violation between '${pA.name}' and '${pB.name}': actual clearance is ${distance.toFixed(4)}, required >= ${requiredClearance.toFixed(4)}.`,
+        });
+      }
+    }
+
+    return { violations, pairEvaluations };
+  } catch {
+    return null;
+  } finally {
+    for (const ptr of meshTriPtrs) {
+      if (ptr) allocator.free(ptr);
+    }
+    if (outResultsPtr) allocator.free(outResultsPtr);
+    if (constraintsPtr) allocator.free(constraintsPtr);
+    if (meshesMetaPtr) allocator.free(meshesMetaPtr);
+  }
+}
+
+function pointToTriangleDistSqTs(
+  px: number,
+  py: number,
+  pz: number,
+  ax: number,
+  ay: number,
+  az: number,
+  bx: number,
+  by: number,
+  bz: number,
+  cx: number,
+  cy: number,
+  cz: number,
+): number {
+  const abx = bx - ax,
+    aby = by - ay,
+    abz = bz - az;
+  const acx = cx - ax,
+    acy = cy - ay,
+    acz = cz - az;
+  const apx = px - ax,
+    apy = py - ay,
+    apz = pz - az;
+
+  const d1 = abx * apx + aby * apy + abz * apz;
+  const d2 = acx * apx + acy * apy + acz * apz;
+  if (d1 <= 0 && d2 <= 0) return apx * apx + apy * apy + apz * apz;
+
+  const bpx = px - bx,
+    bpy = py - by,
+    bpz = pz - bz;
+  const d3 = abx * bpx + aby * bpy + abz * bpz;
+  const d4 = acx * bpx + acy * bpy + acz * bpz;
+  if (d3 >= 0 && d4 <= d3) return bpx * bpx + bpy * bpy + bpz * bpz;
+
+  const vc = d1 * d4 - d3 * d2;
+  if (vc <= 0 && d1 >= 0 && d3 <= 0) {
+    const v = d1 / (d1 - d3);
+    const qx = ax + v * abx - px;
+    const qy = ay + v * aby - py;
+    const qz = az + v * abz - pz;
+    return qx * qx + qy * qy + qz * qz;
+  }
+
+  const cpx = px - cx,
+    cpy = py - cy,
+    cpz = pz - cz;
+  const d5 = abx * cpx + aby * cpy + abz * cpz;
+  const d6 = acx * cpx + acy * cpy + acz * cpz;
+  if (d6 >= 0 && d5 <= d6) return cpx * cpx + cpy * cpy + cpz * cpz;
+
+  const vb = d5 * d2 - d1 * d6;
+  if (vb <= 0 && d2 >= 0 && d6 <= 0) {
+    const w = d2 / (d2 - d6);
+    const qx = ax + w * acx - px;
+    const qy = ay + w * acy - py;
+    const qz = az + w * acz - pz;
+    return qx * qx + qy * qy + qz * qz;
+  }
+
+  const va = d3 * d6 - d5 * d4;
+  if (va <= 0 && d4 - d3 >= 0 && d5 - d6 >= 0) {
+    const w = (d4 - d3) / (d4 - d3 + (d5 - d6));
+    const qx = bx + w * (cx - bx) - px;
+    const qy = by + w * (cy - by) - py;
+    const qz = bz + w * (cz - bz) - pz;
+    return qx * qx + qy * qy + qz * qz;
+  }
+
+  const denom = 1.0 / (va + vb + vc);
+  const v = vb * denom;
+  const w = vc * denom;
+  const qx = ax + abx * v + acx * w - px;
+  const qy = ay + aby * v + acy * w - py;
+  const qz = az + abz * v + acz * w - pz;
+  return qx * qx + qy * qy + qz * qz;
+}
+
+function segToSegDistSqTs(
+  p1x: number,
+  p1y: number,
+  p1z: number,
+  q1x: number,
+  q1y: number,
+  q1z: number,
+  p2x: number,
+  p2y: number,
+  p2z: number,
+  q2x: number,
+  q2y: number,
+  q2z: number,
+): number {
+  const d1x = q1x - p1x,
+    d1y = q1y - p1y,
+    d1z = q1z - p1z;
+  const d2x = q2x - p2x,
+    d2y = q2y - p2y,
+    d2z = q2z - p2z;
+  const rx = p1x - p2x,
+    ry = p1y - p2y,
+    rz = p1z - p2z;
+
+  const a = d1x * d1x + d1y * d1y + d1z * d1z;
+  const e = d2x * d2x + d2y * d2y + d2z * d2z;
+  const f = d2x * rx + d2y * ry + d2z * rz;
+
+  let s = 0;
+  let t = 0;
+  if (a <= 1e-15 && e <= 1e-15) return rx * rx + ry * ry + rz * rz;
+  if (a <= 1e-15) {
+    t = Math.max(0, Math.min(1, f / e));
+  } else {
+    const c = d1x * rx + d1y * ry + d1z * rz;
+    if (e <= 1e-15) {
+      s = Math.max(0, Math.min(1, -c / a));
+    } else {
+      const b = d1x * d2x + d1y * d2y + d1z * d2z;
+      const denom = a * e - b * b;
+      if (denom !== 0) s = Math.max(0, Math.min(1, (b * f - c * e) / denom));
+      t = (b * s + f) / e;
+      if (t < 0) {
+        t = 0;
+        s = Math.max(0, Math.min(1, -c / a));
+      } else if (t > 1) {
+        t = 1;
+        s = Math.max(0, Math.min(1, (b - c) / a));
+      }
+    }
+  }
+  const cx = p1x + d1x * s - (p2x + d2x * t);
+  const cy = p1y + d1y * s - (p2y + d2y * t);
+  const cz = p1z + d1z * s - (p2z + d2z * t);
+  return cx * cx + cy * cy + cz * cz;
+}
+
+function computeMeshPairMinClearanceTs(meshA: ManifoldSurfaceMesh, meshB: ManifoldSurfaceMesh): number {
+  const va = meshA.vertices;
+  const ia = meshA.indices;
+  const vb = meshB.vertices;
+  const ib = meshB.indices;
+  let minSq = 1e30;
+
+  for (let i = 0; i < ia.length; i += 3) {
+    const i0 = ia[i]! * 3,
+      i1 = ia[i + 1]! * 3,
+      i2 = ia[i + 2]! * 3;
+    const a0x = va[i0]!,
+      a0y = va[i0 + 1]!,
+      a0z = va[i0 + 2]!;
+    const a1x = va[i1]!,
+      a1y = va[i1 + 1]!,
+      a1z = va[i1 + 2]!;
+    const a2x = va[i2]!,
+      a2y = va[i2 + 1]!,
+      a2z = va[i2 + 2]!;
+
+    const aMinX = Math.min(a0x, a1x, a2x),
+      aMaxX = Math.max(a0x, a1x, a2x);
+    const aMinY = Math.min(a0y, a1y, a2y),
+      aMaxY = Math.max(a0y, a1y, a2y);
+    const aMinZ = Math.min(a0z, a1z, a2z),
+      aMaxZ = Math.max(a0z, a1z, a2z);
+
+    for (let j = 0; j < ib.length; j += 3) {
+      const j0 = ib[j]! * 3,
+        j1 = ib[j + 1]! * 3,
+        j2 = ib[j + 2]! * 3;
+      const b0x = vb[j0]!,
+        b0y = vb[j0 + 1]!,
+        b0z = vb[j0 + 2]!;
+      const b1x = vb[j1]!,
+        b1y = vb[j1 + 1]!,
+        b1z = vb[j1 + 2]!;
+      const b2x = vb[j2]!,
+        b2y = vb[j2 + 1]!,
+        b2z = vb[j2 + 2]!;
+
+      const bMinX = Math.min(b0x, b1x, b2x),
+        bMaxX = Math.max(b0x, b1x, b2x);
+      let dx = 0;
+      if (aMaxX < bMinX) dx = bMinX - aMaxX;
+      else if (bMaxX < aMinX) dx = aMinX - bMaxX;
+      if (dx * dx >= minSq) continue;
+
+      const bMinY = Math.min(b0y, b1y, b2y),
+        bMaxY = Math.max(b0y, b1y, b2y);
+      let dy = 0;
+      if (aMaxY < bMinY) dy = bMinY - aMaxY;
+      else if (bMaxY < aMinY) dy = aMinY - bMaxY;
+      if (dx * dx + dy * dy >= minSq) continue;
+
+      const bMinZ = Math.min(b0z, b1z, b2z),
+        bMaxZ = Math.max(b0z, b1z, b2z);
+      let dz = 0;
+      if (aMaxZ < bMinZ) dz = bMinZ - aMaxZ;
+      else if (bMaxZ < aMinZ) dz = aMinZ - bMaxZ;
+      if (dx * dx + dy * dy + dz * dz >= minSq) continue;
+
+      let dSq = pointToTriangleDistSqTs(a0x, a0y, a0z, b0x, b0y, b0z, b1x, b1y, b1z, b2x, b2y, b2z);
+      let d = pointToTriangleDistSqTs(a1x, a1y, a1z, b0x, b0y, b0z, b1x, b1y, b1z, b2x, b2y, b2z);
+      if (d < dSq) dSq = d;
+      d = pointToTriangleDistSqTs(a2x, a2y, a2z, b0x, b0y, b0z, b1x, b1y, b1z, b2x, b2y, b2z);
+      if (d < dSq) dSq = d;
+
+      d = pointToTriangleDistSqTs(b0x, b0y, b0z, a0x, a0y, a0z, a1x, a1y, a1z, a2x, a2y, a2z);
+      if (d < dSq) dSq = d;
+      d = pointToTriangleDistSqTs(b1x, b1y, b1z, a0x, a0y, a0z, a1x, a1y, a1z, a2x, a2y, a2z);
+      if (d < dSq) dSq = d;
+      d = pointToTriangleDistSqTs(b2x, b2y, b2z, a0x, a0y, a0z, a1x, a1y, a1z, a2x, a2y, a2z);
+      if (d < dSq) dSq = d;
+
+      const aVerts = [
+        [a0x, a0y, a0z],
+        [a1x, a1y, a1z],
+        [a2x, a2y, a2z],
+      ] as const;
+      const bVerts = [
+        [b0x, b0y, b0z],
+        [b1x, b1y, b1z],
+        [b2x, b2y, b2z],
+      ] as const;
+      for (let eA = 0; eA < 3; eA++) {
+        const p1 = aVerts[eA]!;
+        const q1 = aVerts[(eA + 1) % 3]!;
+        for (let eB = 0; eB < 3; eB++) {
+          const p2 = bVerts[eB]!;
+          const q2 = bVerts[(eB + 1) % 3]!;
+          d = segToSegDistSqTs(p1[0], p1[1], p1[2], q1[0], q1[1], q1[2], p2[0], p2[1], p2[2], q2[0], q2[1], q2[2]);
+          if (d < dSq) dSq = d;
+        }
+      }
+      if (dSq < minSq) minSq = dSq;
+    }
+  }
+  return Math.sqrt(minSq);
+}
+
+/**
+ * Evaluates spatial clearance and interference across all parts in an Assembly using
+ * broadphase AABB culling and optional exact triangle-mesh clearance evaluation.
+ *
+ * Delegates the full pair sweep to `cad_assembly_clearance_sweep` in WebAssembly linear memory
+ * when available, with automatic TypeScript fallback.
+ */
+export function evaluateAssemblyClearance(
+  asm: Assembly,
+  defaultMinClearance: number = 0.0,
+  specificRules: ClearanceConstraint[] = [],
+  options: { exactMesh?: boolean } = {},
+): SpatialClearanceReport {
+  const exactMesh = options.exactMesh ?? true;
+  const partBoxes = asm.parts.map((p, idx) => ({
+    name: p.solid.name || `part_${idx}`,
+    box: computeSolidAABB(p.solid),
+    mesh: exactMesh ? ManifoldWorker.evaluateSolid(p.solid) : undefined,
+  }));
+
+  const wasmSweep = runWasmClearanceSweep(partBoxes, defaultMinClearance, specificRules);
+  if (wasmSweep) {
+    return {
+      assemblyName: asm.name,
+      isCompliant: wasmSweep.violations.length === 0,
+      violations: wasmSweep.violations,
+      pairEvaluations: wasmSweep.pairEvaluations,
+    };
+  }
+
+  const violations: SpatialClearanceViolation[] = [];
+  const pairEvaluations: SpatialClearanceReport["pairEvaluations"] = [];
+
+  for (let i = 0; i < partBoxes.length; i++) {
+    for (let j = i + 1; j < partBoxes.length; j++) {
+      const pA = partBoxes[i]!;
+      const pB = partBoxes[j]!;
+      const requiredClearance = resolveClearanceRule(pA.name, pB.name, defaultMinClearance, specificRules);
+      const aabbDist = computeAABBDistance(pA.box, pB.box);
+
+      let distance = aabbDist;
+      let status: "ok" | "collision" | "clearance_violation" = "ok";
+
+      if (aabbDist >= 0 && aabbDist >= requiredClearance) {
+        status = "ok";
+      } else if (exactMesh && pA.mesh && pB.mesh && pA.mesh.indices.length > 0 && pB.mesh.indices.length > 0) {
+        const meshDist = computeMeshPairMinClearanceTs(pA.mesh, pB.mesh);
+        if (meshDist <= 1e-9) {
+          distance = 0;
+          if (aabbDist < -1e-9) {
+            status = "collision";
+          } else {
+            status = requiredClearance > 0 ? "clearance_violation" : "ok";
+          }
+        } else {
+          distance = meshDist;
+          status = meshDist < requiredClearance ? "clearance_violation" : "ok";
+        }
+      } else {
+        if (aabbDist < 0) status = "collision";
+        else if (aabbDist < requiredClearance) status = "clearance_violation";
+      }
+
+      pairEvaluations.push({
+        partA: pA.name,
+        partB: pB.name,
+        distance,
+        aabbA: pA.box,
+        aabbB: pB.box,
+      });
+
+      if (status === "collision") {
+        violations.push({
+          partA: pA.name,
+          partB: pB.name,
+          actualDistance: distance,
+          requiredClearance,
+          status: "collision",
+          description: `Geometric collision detected between '${pA.name}' and '${pB.name}' (penetration depth: ${Math.abs(distance).toFixed(4)}).`,
+        });
+      } else if (status === "clearance_violation") {
+        violations.push({
+          partA: pA.name,
+          partB: pB.name,
+          actualDistance: distance,
+          requiredClearance,
+          status: "clearance_violation",
+          description: `Clearance violation between '${pA.name}' and '${pB.name}': actual clearance is ${distance.toFixed(4)}, required >= ${requiredClearance.toFixed(4)}.`,
+        });
+      }
+    }
+  }
+
+  return {
+    assemblyName: asm.name,
+    isCompliant: violations.length === 0,
+    violations,
+    pairEvaluations,
+  };
+}
+
 /**
  * Verifies spatial clearance and interference across all parts in an Assembly.
  *
@@ -408,13 +961,23 @@ export function verifyAssemblyClearance(
   defaultMinClearance: number = 0.0,
   specificRules: ClearanceConstraint[] = [],
 ): SpatialClearanceReport {
-  const violations: SpatialClearanceViolation[] = [];
-  const pairEvaluations: SpatialClearanceReport["pairEvaluations"] = [];
-
   const partBoxes = asm.parts.map((p, idx) => ({
     name: p.solid.name || `part_${idx}`,
     box: computeSolidAABB(p.solid),
   }));
+
+  const wasmSweep = runWasmClearanceSweep(partBoxes, defaultMinClearance, specificRules);
+  if (wasmSweep) {
+    return {
+      assemblyName: asm.name,
+      isCompliant: wasmSweep.violations.length === 0,
+      violations: wasmSweep.violations,
+      pairEvaluations: wasmSweep.pairEvaluations,
+    };
+  }
+
+  const violations: SpatialClearanceViolation[] = [];
+  const pairEvaluations: SpatialClearanceReport["pairEvaluations"] = [];
 
   for (let i = 0; i < partBoxes.length; i++) {
     for (let j = i + 1; j < partBoxes.length; j++) {

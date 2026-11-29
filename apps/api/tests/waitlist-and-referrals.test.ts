@@ -7,7 +7,7 @@ import path from "node:path";
 import test from "node:test";
 import { LibraryDatabase } from "../src/database.js";
 
-test("Ansatz Onboarding, User Referrals & Waitlist Submissions Suite", async (t) => {
+test("ModelScript Onboarding, User Referrals & Waitlist Submissions Suite", async (t) => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "msx-onboarding-test-"));
   const db = new LibraryDatabase(tmpDir);
 
@@ -53,9 +53,9 @@ test("Ansatz Onboarding, User Referrals & Waitlist Submissions Suite", async (t)
   });
 
   // Create test users for referrals & onboarding
-  const aliceId = db.createUser("alice", "alice@ansatz.social", "hashed_pw").id;
+  const aliceId = db.createUser("alice", "alice@modelscript.net", "hashed_pw").id;
   const bobId = db.createUser("bob", "bob@mit.edu", "hashed_pw").id;
-  const adminId = db.createUser("admin_operator", "admin@ansatz.social", "hashed_pw").id;
+  const adminId = db.createUser("admin_operator", "admin@modelscript.net", "hashed_pw").id;
 
   await t.test("User Onboarding lifecycle (status, persona, and completion)", () => {
     const initialStatus = db.getUserOnboardingStatus(aliceId);

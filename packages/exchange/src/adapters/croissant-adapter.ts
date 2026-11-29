@@ -46,7 +46,7 @@ export interface CroissantRecordSet {
   "@id": string;
   name: string;
   description?: string | undefined;
-  /** Optional Ansatz/ModelScript BTX split role tag (`pretrain`, `sft`, `router-calib`, `alignment-dpo`, `alignment-rlvr`, `eval-heldout`). */
+  /** Optional ModelScript/ModelScript BTX split role tag (`pretrain`, `sft`, `router-calib`, `alignment-dpo`, `alignment-rlvr`, `eval-heldout`). */
   "msx:btxSplitRole"?: CroissantSplitRole | undefined;
   /** Optional formal gate threshold (`0..4`) required for examples in this split. */
   "msx:minFormalGates"?: number | undefined;

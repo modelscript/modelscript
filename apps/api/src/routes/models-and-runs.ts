@@ -1034,7 +1034,7 @@ export function modelsRouter(database: LibraryDatabase, storageDir: string): Rou
    * Lists registered models filtered by optional `kind`, `promotionStage`, `name`.
    */
   router.get("/", optionalAuth, (req: Request, res: Response, next) => {
-    // Allow Ansatz Registry Streaming Catalog queries (`/api/v1/models?includeSvg=1|domain=...|package=...|subpackage=...|q=...`)
+    // Allow ModelScript Package Registry Streaming Catalog queries (`/api/v1/models?includeSvg=1|domain=...|package=...|subpackage=...|q=...`)
     // to fall through to `registryCatalogRouter`.
     if (
       req.query["includeSvg"] !== undefined ||

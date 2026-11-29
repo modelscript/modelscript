@@ -17,7 +17,7 @@ import {
   type UnifiedJob,
 } from "../api";
 import { useAuth } from "../AuthContext";
-import { ANSATZ_VERSION } from "../config";
+import { MODELSCRIPT_VERSION } from "../config";
 import { useFeatureFlag } from "../FeatureFlagContext";
 import { useInstanceBranding } from "../InstanceBrandingContext";
 import {
@@ -50,7 +50,7 @@ interface ArticleInspectorDetail extends TutorialGuideDockPaneProps {
 export const RightPanel: React.FC<RightPanelProps> = ({ clusterInfo: propClusterInfo, onOpenCommandPalette }) => {
   const { token, user, creditBalance } = useAuth();
   const branding = useInstanceBranding();
-  const version = (branding.buildVersion || ANSATZ_VERSION).replace(/^v/i, "");
+  const version = (branding.buildVersion || MODELSCRIPT_VERSION).replace(/^v/i, "");
   const hasBilling = useFeatureFlag("billing_stripe_live");
   const hasCloudSolver = useFeatureFlag("cae_cloud_solver");
   const hasPackages = useFeatureFlag("package_browser");

@@ -118,8 +118,8 @@ export function formatViewType(
     vt === "modelica" ||
     vt === "modelica-code" ||
     vt === "modelica-diagram" ||
-    vt === "ansatz" ||
-    vt === "polyglot-ansatz"
+    vt === "modelscript" ||
+    vt === "polyglot-modelscript"
   ) {
     if (dialect === "msx" || dialect === "modelscript") return "MODELSCRIPT";
     return "MODELICA";

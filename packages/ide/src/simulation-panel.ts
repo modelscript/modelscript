@@ -687,7 +687,7 @@ export class SimulationPanel {
    */
   static createOrShowLive(extensionUri: vscode.Uri, sessionId?: string, participantId?: string): void {
     const mqttWsUrl =
-      vscode.workspace.getConfiguration("modelscript.cosim").get<string>("mqttWsUrl") ?? "wss://ansatz.social/mqtt";
+      vscode.workspace.getConfiguration("modelscript.cosim").get<string>("mqttWsUrl") ?? "wss://modelscript.net/mqtt";
 
     // Always create a new panel for live mode (don't reuse batch panels)
     if (SimulationPanel.currentPanel?.liveMode) {

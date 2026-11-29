@@ -65,7 +65,7 @@ function formatPressureDrop(pa: number): string {
 /**
  * Live solver telemetry & convergence console.
  * Uses ModelScript design tokens for full light/dark parity and supports a docked
- * bottom console strip layout (matching AnsatzDiagnosticsPanel) to avoid 3D HUD collisions.
+ * bottom console strip layout (matching EditorDiagnosticsPanel) to avoid 3D HUD collisions.
  */
 export const CaeTelemetryPanel: React.FC<CaeTelemetryPanelProps> = ({
   isOpen,

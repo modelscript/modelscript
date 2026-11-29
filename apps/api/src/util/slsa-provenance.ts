@@ -153,7 +153,7 @@ export function generateSlsaProvenance(options: GenerateProvenanceOptions): Slsa
           entryPoint: manifest?.["main"] || "package.mo",
           sourceUri:
             (manifest?.["repository"] as string | undefined) ||
-            `https://ansatz.social/packages/${packageName.startsWith("@") ? packageName : packageName}`,
+            `https://modelscript.net/packages/${packageName.startsWith("@") ? packageName : packageName}`,
           license: manifest?.["license"] || "NOASSERTION",
           description: manifest?.["description"] || packageRecord?.description || "",
         },

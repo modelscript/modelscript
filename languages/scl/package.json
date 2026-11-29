@@ -37,10 +37,10 @@
     "src-gen/**"
   ],
   "scripts": {
-    "ansatz": "npx tsx ../../scripts/tools/language-ansatz.ts .",
     "build": "node ../../scripts/build/build-language-parser.js && tsc -b",
     "build:parser": "node ../../scripts/build/build-language-parser.js --force",
     "clean": "rm -rf dist tsconfig.tsbuildinfo",
+    "editor": "npx tsx ../../scripts/tools/language-editor.ts .",
     "lint": "eslint src/ --ext .ts --no-warn-ignored",
     "test": "node ../../scripts/ci/test-runner.js"
   },

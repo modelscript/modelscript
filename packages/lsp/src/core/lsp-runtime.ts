@@ -4,7 +4,7 @@
  * Language-agnostic LSP runtime core (`@modelscript/lsp/core`).
  *
  * Designed to run seamlessly in BOTH:
- *   1. Single-language dev ansatz mode (`scripts/tools/language-ansatz.ts`)
+ *   1. Single-language dev editor mode (`scripts/tools/language-editor.ts`)
  *      with 1 dynamically loaded `LanguagePlugin` and zero imports of other languages.
  *   2. Multi-language production mode (`browserServerMain.ts` / `nodeServerMain.ts`)
  *      with all registered `LanguagePlugin`s in a shared `LanguageRegistry`.
@@ -87,7 +87,7 @@ interface ManagedDocEntry {
   languageId: string;
 }
 
-export const ANSATZ_SEMANTIC_TOKEN_TYPES = [
+export const EDITOR_SEMANTIC_TOKEN_TYPES = [
   "keyword",
   "type",
   "class",
@@ -897,7 +897,7 @@ export interface LspRuntime {
 
 /**
  * Creates a lightweight, transport-independent LSP runtime backed by a `LanguageRegistry`.
- * Works identically for 1 language (ansatz) or N languages (production).
+ * Works identically for 1 language (editor) or N languages (production).
  */
 export function createLspRuntime(options: LspRuntimeOptions = {}): LspRuntime {
   const registry = options.registry ?? new LanguageRegistry();

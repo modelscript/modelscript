@@ -1,7 +1,7 @@
 IGES 5.3 2D Rectangular Wireframe Profile (100 mm x 60 mm)              S      1
 1H,,1H;,12HRECT_PROFILE,18Hrect_wireframe.igs,15HModelScript-CAD,15HModeG      1
 lScript 1.0,32,38,6,308,15,12HRECT_PROFILE,1.0,2,2HMM,1,0.0,15H20260101.G      2
-000000,1.0E-6,1000.0,10HAnsatz CAD,23HModelScript Engineering,11,0,15H20G      3
+000000,1.0E-6,1000.0,10HEditor CAD,23HModelScript Engineering,11,0,15H20G      3
 260101.000000;                                                          G      4
      110       1       0       1       0       0       0       000000000D      1
      110       0       0       1       0                  BOTTOM       0D      2

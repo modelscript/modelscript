@@ -24,7 +24,7 @@ import {
   registerFmu,
   searchClasses,
 } from "./util/lsp-bridge";
-import { decompressAnsatzPayload, resolveAnsatzShortlink } from "./util/permalink";
+import { decompressEditorPayload, resolveEditorShortlink } from "./util/permalink";
 import { fetchRegistryClassSource, type StreamedRegistryModelItem, streamRegistryModels } from "./util/registry-stream";
 
 function sanitizeSvgMarkup(rawSvg: string, _options?: { maxHeight?: string; isDark?: boolean }): string {
@@ -325,7 +325,7 @@ export const OpenModelModal: React.FC<OpenModelModalProps> = ({
     };
   }, [isOpen, mode, documentModels, currentContent, currentDocumentUri, currentDialect, isDark]);
 
-  // Stream runnable models + connected diagram.svg previews live from the Ansatz Registry (/api/v1/models)
+  // Stream runnable models + connected diagram.svg previews live from the ModelScript Package Registry (/api/v1/models)
   useEffect(() => {
     if (!isOpen || mode !== "gallery") return;
     let cancelled = false;
@@ -718,7 +718,7 @@ export const OpenModelModal: React.FC<OpenModelModalProps> = ({
     setIsResolvingUrl(true);
     try {
       let hashPart = "";
-      let ansatzId = "";
+      let snippetId = "";
       if (raw.includes("#")) {
         hashPart = raw.slice(raw.indexOf("#"));
       } else if (raw.startsWith("m=")) {
@@ -726,7 +726,7 @@ export const OpenModelModal: React.FC<OpenModelModalProps> = ({
       }
       try {
         const parsedUrl = new URL(raw, window.location.origin);
-        ansatzId = parsedUrl.searchParams.get("ansatz") || "";
+        snippetId = parsedUrl.searchParams.get("editor") || "";
         if (!hashPart && parsedUrl.hash) {
           hashPart = parsedUrl.hash;
         }
@@ -735,9 +735,9 @@ export const OpenModelModal: React.FC<OpenModelModalProps> = ({
       }
 
       const payload = hashPart
-        ? decompressAnsatzPayload(hashPart)
-        : ansatzId
-          ? await resolveAnsatzShortlink(ansatzId)
+        ? decompressEditorPayload(hashPart)
+        : snippetId
+          ? await resolveEditorShortlink(snippetId)
           : null;
 
       if (!payload?.code) {
@@ -860,7 +860,7 @@ export const OpenModelModal: React.FC<OpenModelModalProps> = ({
             <div>
               <div style={{ fontSize: 16, fontWeight: 700, letterSpacing: "-0.01em" }}>Open Model</div>
               <div style={{ fontSize: 12, color: textMuted }}>
-                Open runnable schematics from Ansatz packages, workspace classes, or local files
+                Open runnable schematics from Editor packages, workspace classes, or local files
               </div>
             </div>
           </div>
@@ -1312,7 +1312,7 @@ export const OpenModelModal: React.FC<OpenModelModalProps> = ({
                     );
                   })}
 
-                  {/* Live Streamed Ansatz Registry Models (with pre-rendered diagram.svg) */}
+                  {/* Live Streamed ModelScript Package Registry Models (with pre-rendered diagram.svg) */}
                   {filteredStreamed.map((reg) => {
                     const live = livePreviews[reg.id];
                     const mounted = isPackageMounted(reg.packageName);
@@ -1411,7 +1411,7 @@ export const OpenModelModal: React.FC<OpenModelModalProps> = ({
                               color: textMuted,
                             }}
                           >
-                            {live?.svg || reg.diagramSvg ? "Ansatz Diagram" : "Ansatz Model"}
+                            {live?.svg || reg.diagramSvg ? "Editor Diagram" : "Editor Model"}
                           </span>
                         </div>
 
@@ -1679,7 +1679,7 @@ export const OpenModelModal: React.FC<OpenModelModalProps> = ({
                       cursor: isStreamingModels ? "wait" : "pointer",
                     }}
                   >
-                    {isStreamingModels ? "Streaming models from Ansatz Registry…" : "Load more models"}
+                    {isStreamingModels ? "Streaming models from ModelScript Package Registry…" : "Load more models"}
                   </button>
                 </div>
               )}
@@ -1745,12 +1745,12 @@ export const OpenModelModal: React.FC<OpenModelModalProps> = ({
                       {selectedStreamed
                         ? isPackageMounted(selectedStreamed.packageName)
                           ? `${selectedStreamed.fqn} · ${selectedStreamed.packageName}@${selectedStreamed.packageVersion} ready`
-                          : `Auto-mounts Ansatz package ${selectedStreamed.packageName}@${selectedStreamed.packageVersion} before opening`
+                          : `Auto-mounts Editor package ${selectedStreamed.packageName}@${selectedStreamed.packageVersion} before opening`
                         : selectedDynamic
                           ? `${selectedDynamic.fqn} · Mounted in ${selectedDynamic.packageName}`
                           : isPackageMounted(selectedCurated!.packageName, selectedCurated!.bundledByDefault)
                             ? `${selectedCurated!.fqn || selectedCurated!.suggestedFilename} · ${selectedCurated!.packageName}@${selectedCurated!.packageVersion} ready`
-                            : `Auto-mounts Ansatz package ${selectedCurated!.packageName}@${selectedCurated!.packageVersion} before opening`}
+                            : `Auto-mounts Editor package ${selectedCurated!.packageName}@${selectedCurated!.packageVersion} before opening`}
                     </div>
                   </div>
                 </div>
@@ -2073,7 +2073,7 @@ export const OpenModelModal: React.FC<OpenModelModalProps> = ({
                 <div style={{ fontSize: 12, color: textMuted, maxWidth: 440, lineHeight: 1.5 }}>
                   Supports <strong>.mo</strong>, <strong>.sysml</strong>, <strong>.sp</strong>, <strong>.dss</strong>,{" "}
                   <strong>.raw</strong>, <strong>.pscx</strong>, <strong>.urdf</strong>, <strong>.inp</strong>,{" "}
-                  <strong>.fmu</strong>, <strong>.ssp</strong>, and Ansatz <strong>.zip</strong> bundles
+                  <strong>.fmu</strong>, <strong>.ssp</strong>, and Editor <strong>.zip</strong> bundles
                 </div>
               </div>
 
@@ -2089,7 +2089,7 @@ export const OpenModelModal: React.FC<OpenModelModalProps> = ({
                   gap: 8,
                 }}
               >
-                <div style={{ fontSize: 12.5, fontWeight: 600 }}>Open from Ansatz Permalink or Share URL</div>
+                <div style={{ fontSize: 12.5, fontWeight: 600 }}>Open from Editor Permalink or Share URL</div>
                 <div style={{ display: "flex", gap: 8 }}>
                   <input
                     type="text"
@@ -2098,7 +2098,7 @@ export const OpenModelModal: React.FC<OpenModelModalProps> = ({
                     onKeyDown={(e) => {
                       if (e.key === "Enter") void handleResolveShareLink();
                     }}
-                    placeholder="Paste https://ansatz.social/editor#m=... or ?ansatz=..."
+                    placeholder="Paste https://modelscript.net/editor#m=... or ?editor=..."
                     style={{
                       flex: 1,
                       height: 34,

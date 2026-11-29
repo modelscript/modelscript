@@ -379,7 +379,7 @@ class TestDynamicMZonotopeOps(unittest.TestCase):
                 received_requests.append({"path": self.path, "body": body})
                 resp = {
                     "backend": "diskann",
-                    "embedderId": body.get("embedderId", "ansatz-embed-v1"),
+                    "embedderId": body.get("embedderId", "modelscript-embed-v1"),
                     "latencyMs": 3.2,
                     "chunks": [
                         {
@@ -409,7 +409,7 @@ class TestDynamicMZonotopeOps(unittest.TestCase):
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
         try:
-            client = DiskAnnMemoryClient(f"http://127.0.0.1:{port}/api/v1/memory", embedder_id="ansatz-embed-v1")
+            client = DiskAnnMemoryClient(f"http://127.0.0.1:{port}/api/v1/memory", embedder_id="modelscript-embed-v1")
             q_vec = head.project(h_batch[0])
             resp = client.query_latent(q_vec, top_k=3, package_pins={"@modelica/msl": "4.0.0"}, dialects=["modelica"])
             self.assertEqual(resp["backend"], "diskann")

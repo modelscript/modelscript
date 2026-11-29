@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-export { CreateAnsatzRepoModal } from "./components/CreateAnsatzRepoModal";
-export type { CreateAnsatzRepoModalProps } from "./components/CreateAnsatzRepoModal";
+export { CreateNetworkRepoModal } from "./components/CreateNetworkRepoModal";
+export type { CreateNetworkRepoModalProps } from "./components/CreateNetworkRepoModal";
 export { FileConflictModal } from "./components/FileConflictModal";
 export type { FileConflictModalProps } from "./components/FileConflictModal";
 export { ModelScriptEditorNavbar } from "./components/ModelScriptEditorNavbar";

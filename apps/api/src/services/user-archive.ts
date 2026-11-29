@@ -133,9 +133,9 @@ export function gatherUserDataBundle(database: LibraryDatabase, userId: number):
  * Builds a Twitter-style offline HTML viewer page.
  * Self-contained: 0 external CDN scripts or stylesheets. Runs completely offline.
  */
-export function buildOfflineViewerHtml(bundle: UserArchiveBundle, instanceName = "Ansatz"): string {
+export function buildOfflineViewerHtml(bundle: UserArchiveBundle, instanceName = "ModelScript"): string {
   const jsonPayload = JSON.stringify(bundle).replace(/</g, "\\u003c");
-  const safeBrand = escapeHtml(instanceName || "Ansatz");
+  const safeBrand = escapeHtml(instanceName || "ModelScript Network");
 
   return `<!DOCTYPE html>
 <html lang="en">
@@ -696,7 +696,7 @@ export function generateUserArchiveZip(database: LibraryDatabase, userId: number
   const bundle = gatherUserDataBundle(database, userId);
   if (!bundle) return null;
 
-  const brandName = database.getInstanceSettings().instanceName || "Ansatz";
+  const brandName = database.getInstanceSettings().instanceName || "ModelScript Network";
   const zip = new AdmZip();
 
   // 1. Offline Interactive Viewer

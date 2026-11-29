@@ -3,7 +3,7 @@
 import { type CadDynamicProperty, type ModelicaTelemetryParams, type SpoolKinematicsSpec } from "@modelscript/cad";
 import { type CadComponent } from "@modelscript/cad-viewer";
 import { AnimationController } from "@modelscript/cad-viewer/animation-controller";
-import { resolveSpoolRulesForAnsatz } from "../util/step-pairing";
+import { resolveSpoolRulesForEditor } from "../util/step-pairing";
 
 export function attachScadKinematicController(
   scadCode: string,
@@ -13,7 +13,7 @@ export function attachScadKinematicController(
   structuredSpools?: readonly SpoolKinematicsSpec[],
   telemetry?: ModelicaTelemetryParams,
 ): CadComponent[] {
-  const spoolRules = resolveSpoolRulesForAnsatz(scadCode, structuredSpools, telemetry);
+  const spoolRules = resolveSpoolRulesForEditor(scadCode, structuredSpools, telemetry);
 
   if (spoolRules.length === 0 || components.length === 0) {
     return components;

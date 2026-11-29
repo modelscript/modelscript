@@ -261,7 +261,7 @@ export function generateDefaultRegulatoryPackage(
     documentDate: now,
     companyName,
     contactName: "Regulatory Affairs Department",
-    contactEmail: "compliance@modelscript.ansatz.social",
+    contactEmail: "compliance@modelscript.net",
     authorizerName: authorizer,
     authorizerTitle: "Director of Product Stewardship",
     productNumber,
@@ -356,7 +356,7 @@ export function generateDefaultRegulatoryPackage(
     productNumber,
     completionDate: now,
     contactName: "Responsible Sourcing Program",
-    contactEmail: "minerals-compliance@modelscript.ansatz.social",
+    contactEmail: "minerals-compliance@modelscript.net",
     questions: {
       q1_intentionallyAdded3TG: true,
       q2_necessaryToProduction: true,

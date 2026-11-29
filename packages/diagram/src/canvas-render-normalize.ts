@@ -120,6 +120,36 @@ export function prepareDiagramRenderModel(
       if (rawNodeLabel && (!attrsCopy["label"] || attrsCopy["label"]["text"] === undefined)) {
         attrsCopy["label"] = { ...(attrsCopy["label"] || {}), text: rawNodeLabel };
       }
+      // Keep header band path and horizontal section separators aligned with the final node width
+      const finalWidth = nodeData.width;
+      if (finalWidth > 12) {
+        const hb = attrsCopy["headerBody"];
+        if (hb && typeof hb === "object" && typeof hb["d"] === "string" && hb["d"].length > 0) {
+          const hMatch = hb["d"].match(/L\s+[\d.]+\s+([\d.]+)\s+L\s+0\s+[\d.]+\s+Z$/);
+          if (hMatch) {
+            const hh = Number(hMatch[1]);
+            if (Number.isFinite(hh) && hh > 0) {
+              attrsCopy["headerBody"] = {
+                ...hb,
+                d: `M 0 6 A 6 6 0 0 1 6 0 L ${finalWidth - 6} 0 A 6 6 0 0 1 ${finalWidth} 6 L ${finalWidth} ${hh} L 0 ${hh} Z`,
+              };
+            }
+          }
+        }
+        if (attrsCopy["headerSep"] && typeof attrsCopy["headerSep"] === "object" && node.shape !== "ellipse") {
+          attrsCopy["headerSep"] = { ...attrsCopy["headerSep"], x2: finalWidth };
+        }
+        for (const [sepKey, sepVal] of Object.entries(attrsCopy)) {
+          if (
+            (sepKey.startsWith("sep_") || sepKey === "separator") &&
+            sepVal &&
+            typeof sepVal === "object" &&
+            node.shape !== "ellipse"
+          ) {
+            attrsCopy[sepKey] = { ...sepVal, x2: finalWidth };
+          }
+        }
+      }
       if (!isDark) {
         const bodyFill = attrsCopy["body"]?.["fill"];
         if (bodyFill === "#1e1e1e" || bodyFill === "#1e293b" || bodyFill === "#0f172a") {
@@ -168,7 +198,10 @@ export function prepareDiagramRenderModel(
               selKey === "sublabel" ||
               selKey === "header" ||
               selKey === "stereotype" ||
-              selKey.includes("text");
+              selKey.startsWith("entry_") ||
+              selKey.startsWith("secHead_") ||
+              selKey.includes("text") ||
+              typeof valObj["text"] === "string";
             if (typeof valObj["fill"] === "string" && valObj["fill"] !== "none" && valObj["fill"] !== "transparent") {
               valObj["fill"] = adaptColorForDarkMode(
                 valObj["fill"],
@@ -670,8 +703,14 @@ export function prepareDiagramRenderModel(
       const parentNode = nodes.find((n) => n.id === parentId);
       if (!parentNode) continue;
 
+      const autoChildren = childNodes.filter((c) => c.data?.["hasExplicitPosition"] !== true);
+      if (autoChildren.length === 0) {
+        // Every child already has an explicit saved layout position; preserve all positions
+        continue;
+      }
+
       const PAD = { top: 48, left: 24, right: 24, bottom: 24 };
-      const childIds = new Set(childNodes.map((c) => c.id));
+      const childIds = new Set(autoChildren.map((c) => c.id));
 
       const subDagre = new DagreLayout({
         type: "dagre",
@@ -700,7 +739,7 @@ export function prepareDiagramRenderModel(
         connectedSub.add(e.source);
         connectedSub.add(e.target);
       });
-      const isolatedSub = childNodes.filter((n) => !connectedSub.has(n.id)).map((n) => n.id);
+      const isolatedSub = autoChildren.filter((n) => !connectedSub.has(n.id)).map((n) => n.id);
       if (isolatedSub.length > 2) {
         const cols = Math.ceil(Math.sqrt(isolatedSub.length));
         for (let i = 0; i < isolatedSub.length - cols; i++) {
@@ -709,7 +748,7 @@ export function prepareDiagramRenderModel(
       }
 
       const subModel = {
-        nodes: childNodes.map((c) => ({
+        nodes: autoChildren.map((c) => ({
           id: c.id,
           width: c.width,
           height: c.height,
@@ -725,7 +764,7 @@ export function prepareDiagramRenderModel(
       const layoutCoords = new Map<string, { leftX: number; topY: number }>();
 
       subResult.nodes?.forEach((laid: DagreLayoutResultNode) => {
-        const childNode = childNodes.find((c) => c.id === laid.id);
+        const childNode = autoChildren.find((c) => c.id === laid.id);
         if (childNode) {
           const leftX = laid.x - childNode.width / 2;
           const topY = laid.y - childNode.height / 2;
@@ -738,7 +777,7 @@ export function prepareDiagramRenderModel(
       let maxRight = 0;
       let maxBottom = 0;
 
-      for (const childNode of childNodes) {
+      for (const childNode of autoChildren) {
         const coords = layoutCoords.get(childNode.id);
         if (coords) {
           const dx = PAD.left + (coords.leftX - minX);
@@ -749,10 +788,12 @@ export function prepareDiagramRenderModel(
         }
       }
 
-      const tabAttr = parentNode.attrs?.["tab"] as { width?: number | undefined } | undefined;
-      const minParentWidth = tabAttr?.width ? Math.round(tabAttr.width + 30) : 220;
-      parentNode.width = Math.max(maxRight, minParentWidth);
-      parentNode.height = Math.max(maxBottom, 80);
+      if (parentNode.data?.["hasExplicitPosition"] !== true) {
+        const tabAttr = parentNode.attrs?.["tab"] as { width?: number | undefined } | undefined;
+        const minParentWidth = tabAttr?.width ? Math.round(tabAttr.width + 30) : 220;
+        parentNode.width = Math.max(maxRight, minParentWidth);
+        parentNode.height = Math.max(maxBottom, 80);
+      }
     }
 
     // ── Phase 2: Top-level Dagre layout with expanded container sizes ──
@@ -792,8 +833,8 @@ export function prepareDiagramRenderModel(
         type: "dagre",
         rankdir: "TB",
         ...(hasHierarchyEdges ? {} : { align: "UL" }),
-        ranksep: hasHierarchyEdges ? 92 : 60,
-        nodesep: hasHierarchyEdges ? 56 : 60,
+        ranksep: hasHierarchyEdges ? 110 : 60,
+        nodesep: hasHierarchyEdges ? 72 : 60,
         begin: [20, 20],
         controlPoints: true,
       });

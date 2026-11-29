@@ -246,12 +246,12 @@ test("End-to-End AI / Geometry / WAM Lifecycle Flywheel across all 6 categories"
     await request(app)
       .post("/api/v1/memory/federated/peers")
       .set("Authorization", `Bearer ${adminToken}`)
-      .send({ peerUrl: "https://peer-unit.ansatz.social", label: "Peer Unit" })
+      .send({ peerUrl: "https://peer-unit.modelscript.net", label: "Peer Unit" })
       .expect(201);
     await request(app)
       .delete("/api/v1/memory/federated/peers")
       .set("Authorization", `Bearer ${adminToken}`)
-      .query({ peerUrl: "https://peer-unit.ansatz.social" })
+      .query({ peerUrl: "https://peer-unit.modelscript.net" })
       .expect(200);
   });
 
@@ -277,9 +277,9 @@ test("End-to-End AI / Geometry / WAM Lifecycle Flywheel across all 6 categories"
         })
         .expect(201);
 
-      // Run an Ansatz AI chat turn (as admin, retrieving authorId's HeatPump chunk!)
+      // Run an ModelScript AI chat turn (as admin, retrieving authorId's HeatPump chunk!)
       const chatRes = await request(app)
-        .post("/api/v1/ai/ansatz/chat")
+        .post("/api/v1/ai/modelscript/chat")
         .set("Authorization", `Bearer ${adminToken}`)
         .send({
           computeDial: "auto-escalate",

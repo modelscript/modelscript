@@ -47,7 +47,7 @@ describe("Air-Gap Offline Tooling: msx install --offline & msx mirror import", (
     const pkgABuffer = createPackageZip("Modelica", "4.0.0", {}, "model Resistor parameter Real R=1; end Resistor;");
     const pkgAHash = computeBufferIntegrity(pkgABuffer);
 
-    const pkgBBuffer = createPackageZip("@ansatz/hydraulics", "2.1.0", { Modelica: "^4.0.0" });
+    const pkgBBuffer = createPackageZip("@modelscript/hydraulics", "2.1.0", { Modelica: "^4.0.0" });
     const pkgBHash = computeBufferIntegrity(pkgBBuffer);
 
     const mockSalsaBuffer = Buffer.from("SQLITE3_MOCK_PRECOMPUTED_SALSA_CACHE_INDEX");
@@ -56,7 +56,7 @@ describe("Air-Gap Offline Tooling: msx install --offline & msx mirror import", (
     const bundleZip = new AdmZip();
     bundleZip.addFile("archives/Modelica-4.0.0.zip", pkgABuffer);
     bundleZip.addFile("archives/Modelica-4.0.0.salsa-index.db", mockSalsaBuffer);
-    bundleZip.addFile("archives/ansatz-hydraulics-2.1.0.zip", pkgBBuffer);
+    bundleZip.addFile("archives/modelscript-hydraulics-2.1.0.zip", pkgBBuffer);
 
     const mirrorManifest = {
       version: "1.0.0",
@@ -69,10 +69,10 @@ describe("Air-Gap Offline Tooling: msx install --offline & msx mirror import", (
           salsaDb: "archives/Modelica-4.0.0.salsa-index.db",
           dependencies: {},
         },
-        "@ansatz/hydraulics": {
+        "@modelscript/hydraulics": {
           version: "2.1.0",
           integrity: pkgBHash,
-          archive: "archives/ansatz-hydraulics-2.1.0.zip",
+          archive: "archives/modelscript-hydraulics-2.1.0.zip",
           dependencies: { Modelica: "^4.0.0" },
         },
       },
@@ -95,8 +95,8 @@ describe("Air-Gap Offline Tooling: msx install --offline & msx mirror import", (
     // Verify packages exist in store
     assert.ok(testStore.hasPackage("Modelica", "4.0.0", pkgAHash), "Modelica must be in test store");
     assert.ok(
-      testStore.hasPackage("@ansatz/hydraulics", "2.1.0", pkgBHash),
-      "@ansatz/hydraulics must be in test store",
+      testStore.hasPackage("@modelscript/hydraulics", "2.1.0", pkgBHash),
+      "@modelscript/hydraulics must be in test store",
     );
 
     // Verify Salsa DB was extracted into store
@@ -182,9 +182,13 @@ describe("Air-Gap Offline Tooling: msx install --offline & msx mirror import", (
     // Workspace modelscript.yaml
     fs.writeFileSync(
       path.join(workspaceDir, "modelscript.yaml"),
-      ["name: my-airgap-subsystem", 'version: "1.0.0"', "dependencies:", '  "@ansatz/actuators": "^1.0.0"', ""].join(
-        "\n",
-      ),
+      [
+        "name: my-airgap-subsystem",
+        'version: "1.0.0"',
+        "dependencies:",
+        '  "@modelscript/actuators": "^1.0.0"',
+        "",
+      ].join("\n"),
     );
 
     // Setup ./vendor directory with vendored package
@@ -194,7 +198,7 @@ describe("Air-Gap Offline Tooling: msx install --offline & msx mirror import", (
 
     fs.writeFileSync(
       path.join(pkgDir, "modelscript.yaml"),
-      ['name: "@ansatz/actuators"', 'version: "1.0.0"', "dependencies: {}", ""].join("\n"),
+      ['name: "@modelscript/actuators"', 'version: "1.0.0"', "dependencies: {}", ""].join("\n"),
     );
     fs.writeFileSync(path.join(pkgDir, "Actuator.mo"), "model Actuator parameter Real force = 100; end Actuator;\n");
 
@@ -213,7 +217,7 @@ describe("Air-Gap Offline Tooling: msx install --offline & msx mirror import", (
       generatedAt: new Date().toISOString(),
       sourceWorkspace: workspaceDir,
       packages: {
-        "@ansatz/actuators": {
+        "@modelscript/actuators": {
           version: "1.0.0",
           integrity: vendorIntegrity,
           directory: "actuators/1.0.0",
@@ -234,8 +238,8 @@ describe("Air-Gap Offline Tooling: msx install --offline & msx mirror import", (
         save: true,
       });
 
-      // Verify installed into .modelscript/packages/@ansatz/actuators/
-      const installedDir = path.join(workspaceDir, ".modelscript", "packages", "@ansatz", "actuators");
+      // Verify installed into .modelscript/packages/@modelscript/actuators/
+      const installedDir = path.join(workspaceDir, ".modelscript", "packages", "@modelscript", "actuators");
       assert.ok(fs.existsSync(installedDir), ".modelscript/packages directory must contain installed package");
       assert.ok(fs.existsSync(path.join(installedDir, "Actuator.mo")));
       assert.ok(fs.existsSync(path.join(installedDir, "modelscript.yaml")));
@@ -243,8 +247,8 @@ describe("Air-Gap Offline Tooling: msx install --offline & msx mirror import", (
       // Verify modelscript.lock was written with vendor: resolution
       const lockfile = readLockfile(workspaceDir);
       assert.ok(lockfile, "modelscript.lock must exist");
-      const lockedPkg = lockfile.packages["@ansatz/actuators"];
-      assert.ok(lockedPkg, "@ansatz/actuators must be in modelscript.lock");
+      const lockedPkg = lockfile.packages["@modelscript/actuators"];
+      assert.ok(lockedPkg, "@modelscript/actuators must be in modelscript.lock");
       assert.strictEqual(lockedPkg.version, "1.0.0");
       assert.ok(lockedPkg.resolved.startsWith("vendor:"));
       assert.strictEqual(lockedPkg.integrity, vendorIntegrity);

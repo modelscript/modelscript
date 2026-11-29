@@ -27,7 +27,7 @@ test("Federation Tier Defaults & Air-Gap Compliance Suite", async (t) => {
   });
 
   await t.test(
-    "Tier 1 (Ansatz Lab) automatically seeds open federation and enables activitypub_federation flag",
+    "Tier 1 (ModelScript Lab) automatically seeds open federation and enables activitypub_federation flag",
     async () => {
       const labDir = path.join(tmpDir, "lab");
       fs.mkdirSync(labDir, { recursive: true });
@@ -36,7 +36,7 @@ test("Federation Tier Defaults & Air-Gap Compliance Suite", async (t) => {
 
       await seedInitialAdmin(db, {
         username: "lab_admin",
-        email: "lab@ansatz.test",
+        email: "lab@modelscript.test",
         password: "LabAdminPassword!2026",
         preset: "tier1_federated",
       });
@@ -66,7 +66,7 @@ test("Federation Tier Defaults & Air-Gap Compliance Suite", async (t) => {
   );
 
   await t.test(
-    "Tier 3 (Ansatz Flagship) automatically seeds open federation and enables activitypub_federation flag",
+    "Tier 3 (ModelScript Flagship) automatically seeds open federation and enables activitypub_federation flag",
     async () => {
       const flagDir = path.join(tmpDir, "flagship");
       fs.mkdirSync(flagDir, { recursive: true });
@@ -75,7 +75,7 @@ test("Federation Tier Defaults & Air-Gap Compliance Suite", async (t) => {
 
       await seedInitialAdmin(db, {
         username: "flag_admin",
-        email: "flagship@ansatz.test",
+        email: "flagship@modelscript.test",
         password: "FlagAdminPassword!2026",
         preset: "tier3_flagship",
       });

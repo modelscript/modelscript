@@ -759,7 +759,7 @@ process.on(
             embedderId:
               typeof rawContract?.embedderId === "string" && rawContract.embedderId.trim()
                 ? rawContract.embedderId.trim()
-                : "ansatz-embed-v1",
+                : "modelscript-embed-v1",
             embedderHash:
               typeof rawContract?.embedderHash === "string" && rawContract.embedderHash.trim()
                 ? rawContract.embedderHash.trim()
@@ -775,7 +775,7 @@ process.on(
 
           const originNode =
             (typeof msMeta["originNode"] === "string" && msMeta["originNode"].trim()) ||
-            process.env["ANSATZ_INSTANCE_DOMAIN"] ||
+            process.env["MODELSCRIPT_INSTANCE_DOMAIN"] ||
             "local";
           const signerPubkey = typeof msMeta["signerPubkey"] === "string" ? msMeta["signerPubkey"].trim() : "";
           const uniqueDialects = Array.from(new Set(sourceFiles.map((f) => f.dialect).filter(Boolean)));
@@ -892,7 +892,7 @@ process.on(
           const baseSeedPackage =
             typeof baseSeed["package"] === "string" && baseSeed["package"].trim()
               ? baseSeed["package"].trim()
-              : "@ansatz/seed-0.6b@^1.0.0";
+              : "@modelscript/seed-0.6b@^1.0.0";
           const baseSeedCid =
             typeof baseSeed["baseSeedCid"] === "string" && baseSeed["baseSeedCid"].trim()
               ? baseSeed["baseSeedCid"].trim()

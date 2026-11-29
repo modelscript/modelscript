@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 /**
- * ModelScript & Ansatz Design Tokens — Runtime Color & Theme Resolver
+ * ModelScript & ModelScript Network Design Tokens — Runtime Color & Theme Resolver
  *
  * Provides resolved hex / rgba values for non-DOM visualization engines
  * (Three.js WebGL / WebGPU, Canvas 2D, Monaco Editor, Vega-Lite, SVG exporters)

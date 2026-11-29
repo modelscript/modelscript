@@ -15,7 +15,7 @@ export interface CachedPost<T = Record<string, unknown>> {
   timestamp: number;
 }
 
-export interface AnsatzDraft {
+export interface ModelScriptDraft {
   id: string;
   code: string;
   title: string;
@@ -43,8 +43,8 @@ function openDatabase(): Promise<IDBDatabase> {
       if (!db.objectStoreNames.contains("timeline")) {
         db.createObjectStore("timeline", { keyPath: "id" });
       }
-      if (!db.objectStoreNames.contains("ansatz_drafts")) {
-        db.createObjectStore("ansatz_drafts", { keyPath: "id" });
+      if (!db.objectStoreNames.contains("modelscript_drafts")) {
+        db.createObjectStore("modelscript_drafts", { keyPath: "id" });
       }
     };
 
@@ -161,13 +161,13 @@ export async function getCachedTimelinePosts<T = Record<string, unknown>>(): Pro
 }
 
 /**
- * Save an active model draft from Ansatz to persistent IndexedDB.
+ * Save an active model draft from ModelScript to persistent IndexedDB.
  */
-export async function saveAnsatzDraft(id: string, code: string, title: string): Promise<void> {
+export async function saveModelScriptDraft(id: string, code: string, title: string): Promise<void> {
   try {
     const db = await openDatabase();
-    const tx = db.transaction("ansatz_drafts", "readwrite");
-    const store = tx.objectStore("ansatz_drafts");
+    const tx = db.transaction("modelscript_drafts", "readwrite");
+    const store = tx.objectStore("modelscript_drafts");
     store.put({
       id,
       code,
@@ -176,19 +176,19 @@ export async function saveAnsatzDraft(id: string, code: string, title: string): 
     });
     await awaitTx(tx);
   } catch (err) {
-    console.warn("[offline-storage] Failed to save ansatz draft:", err);
+    console.warn("[offline-storage] Failed to save modelscript draft:", err);
   }
 }
 
 /**
  * Retrieve a saved model draft from IndexedDB.
  */
-export async function getAnsatzDraft(id: string): Promise<AnsatzDraft | null> {
+export async function getModelScriptDraft(id: string): Promise<ModelScriptDraft | null> {
   try {
     const db = await openDatabase();
     return new Promise((resolve) => {
-      const tx = db.transaction("ansatz_drafts", "readonly");
-      const store = tx.objectStore("ansatz_drafts");
+      const tx = db.transaction("modelscript_drafts", "readonly");
+      const store = tx.objectStore("modelscript_drafts");
       const req = store.get(id);
       req.onsuccess = () => resolve(req.result ?? null);
       req.onerror = () => resolve(null);
@@ -204,7 +204,9 @@ export async function getAnsatzDraft(id: string): Promise<AnsatzDraft | null> {
 export async function clearOfflineCache(): Promise<void> {
   try {
     const db = await openDatabase();
-    const storeNames = ["artifacts", "timeline", "ansatz_drafts"].filter((name) => db.objectStoreNames.contains(name));
+    const storeNames = ["artifacts", "timeline", "modelscript_drafts"].filter((name) =>
+      db.objectStoreNames.contains(name),
+    );
     if (storeNames.length === 0) return;
     const tx = db.transaction(storeNames, "readwrite");
     for (const name of storeNames) {

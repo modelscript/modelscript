@@ -27,7 +27,7 @@ for (const file of ["symbols.json", "diagrams.json"]) {
   }
 }
 
-// Emit browser-safe TypeScript bundle so @modelscript/pscad-master-lib loads in browser/Ansatz without node:fs
+// Emit browser-safe TypeScript bundle so @modelscript/pscad-master-lib loads in browser/Editor without node:fs
 const pkgJsonPath = path.join(masterLibDir, "package.json");
 const symbolsPath = path.join(masterLibSrc, "symbols.json");
 const diagramsPath = path.join(masterLibSrc, "diagrams.json");

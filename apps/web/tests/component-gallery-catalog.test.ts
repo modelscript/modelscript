@@ -6,7 +6,7 @@ import path from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import {
-  CURATED_ANSATZ_PACKAGES,
+  CURATED_PACKAGES,
   DOMAIN_FILTERS,
   GALLERY_COMPONENTS,
   inferDomainForFqn,
@@ -15,7 +15,7 @@ import {
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-describe("Ansatz Component Gallery Catalog & Full MSL Hydration", () => {
+describe("ModelScript Component Gallery Catalog & Full MSL Hydration", () => {
   it("classifies Magnetic, ComplexBlocks, StateGraph, and polyglot namespaces into clean domains", () => {
     assert.equal(inferDomainForFqn("Modelica.Magnetic.FluxTubes.Basic.ConstantReluctance"), "electrical");
     assert.equal(inferDomainForFqn("Modelica.ComplexBlocks.Sources.ComplexConstant"), "control");
@@ -24,7 +24,7 @@ describe("Ansatz Component Gallery Catalog & Full MSL Hydration", () => {
     assert.equal(inferDomainForFqn("Modelica.Fluid.Pipes.DynamicPipe"), "fluids-thermal");
     assert.equal(DOMAIN_FILTERS.length, 8);
     assert.ok(GALLERY_COMPONENTS.length >= 38);
-    assert.ok(CURATED_ANSATZ_PACKAGES.length >= 10);
+    assert.ok(CURATED_PACKAGES.length >= 10);
   });
 
   it("hydrates the full component catalog via getComponentCatalog and batches SVG icons via getClassIcons", () => {

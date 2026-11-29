@@ -40,7 +40,7 @@ import { useInstanceBranding } from "../InstanceBrandingContext";
 import { getSearchCompletions } from "../api";
 import { useFocusTrap } from "../hooks/useFocusTrap";
 import { useTheme } from "../theme";
-import { AnsatzIcon } from "./icons";
+import { EditorIcon } from "./icons";
 
 interface CommandItem {
   id: string;
@@ -272,7 +272,9 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ isOpen, onClose,
   const { theme, toggleTheme, isOverridden, clearThemeOverride } = useTheme();
   const branding = useInstanceBranding();
   const brandName =
-    !branding.instanceName || branding.instanceName === "Ansatz" ? "Ansatz Network" : branding.instanceName;
+    !branding.instanceName || branding.instanceName === "ModelScript" || branding.instanceName === "ModelScript Network"
+      ? "ModelScript Network"
+      : branding.instanceName;
   const hasIde = useFeatureFlag("heavy_vscode_ide");
   const hasCae = useFeatureFlag("cae_cloud_solver");
   const hasRepos = useFeatureFlag(["git_repositories", "repositories"]);
@@ -378,11 +380,11 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ isOpen, onClose,
         },
       },
       {
-        id: "nav-ansatz",
+        id: "nav-modelscript",
         category: "Navigation",
-        title: "Ansatz",
+        title: "ModelScript",
         subtitle: "Draft, simulate, and visualize models in the browser",
-        icon: <AnsatzIcon size={16} />,
+        icon: <EditorIcon size={16} />,
         action: () => {
           navigate("/editor");
           onClose();
@@ -621,7 +623,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ isOpen, onClose,
       location.pathname.startsWith("/editor") ||
       location.pathname.startsWith("/editor") ||
       location.pathname.startsWith("/sketch") ||
-      location.pathname.startsWith("/ansatz") ||
+      location.pathname.startsWith("/modelscript") ||
       location.pathname.startsWith("/render-artifact");
 
     const activeToolbarCtx = getActiveToolbarContext();
@@ -629,7 +631,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ isOpen, onClose,
       ? resolveLanguageToolbarButtons(
           getEditorLanguageUi().toolbarButtons[activeToolbarCtx.languageId],
           activeToolbarCtx.view,
-          { target: "ansatz" },
+          { target: "modelscript" },
         ).all.map((btn) => {
           const IconComp = resolveToolbarIcon(btn.icon);
           return {
@@ -657,7 +659,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ isOpen, onClose,
             icon: <PlayIcon size={16} />,
             action: () => {
               onClose();
-              window.dispatchEvent(new CustomEvent("modelscript:ansatz-command", { detail: { action: "simulate" } }));
+              window.dispatchEvent(new CustomEvent("modelscript:editor-command", { detail: { action: "simulate" } }));
             },
           },
           {
@@ -669,7 +671,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ isOpen, onClose,
             action: () => {
               onClose();
               window.dispatchEvent(
-                new CustomEvent("modelscript:ansatz-command", { detail: { action: "view:diagram" } }),
+                new CustomEvent("modelscript:editor-command", { detail: { action: "view:diagram" } }),
               );
             },
           },
@@ -681,7 +683,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ isOpen, onClose,
             icon: <CpuIcon size={16} />,
             action: () => {
               onClose();
-              window.dispatchEvent(new CustomEvent("modelscript:ansatz-command", { detail: { action: "view:3d" } }));
+              window.dispatchEvent(new CustomEvent("modelscript:editor-command", { detail: { action: "view:3d" } }));
             },
           },
           {
@@ -693,7 +695,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ isOpen, onClose,
             action: () => {
               onClose();
               window.dispatchEvent(
-                new CustomEvent("modelscript:ansatz-command", { detail: { action: "view:simulation" } }),
+                new CustomEvent("modelscript:editor-command", { detail: { action: "view:simulation" } }),
               );
             },
           },
@@ -706,7 +708,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ isOpen, onClose,
             action: () => {
               onClose();
               window.dispatchEvent(
-                new CustomEvent("modelscript:ansatz-command", { detail: { action: "view:inspector" } }),
+                new CustomEvent("modelscript:editor-command", { detail: { action: "view:inspector" } }),
               );
             },
           },
@@ -718,7 +720,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ isOpen, onClose,
             icon: <CodeIcon size={16} />,
             action: () => {
               onClose();
-              window.dispatchEvent(new CustomEvent("modelscript:ansatz-command", { detail: { action: "view:split" } }));
+              window.dispatchEvent(new CustomEvent("modelscript:editor-command", { detail: { action: "view:split" } }));
             },
           },
           {

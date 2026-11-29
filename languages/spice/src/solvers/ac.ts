@@ -21,6 +21,7 @@ import {
   stampPrecomputedDiode,
   stampPrecomputedMosfet,
 } from "./op.js";
+import { solveAcWasm } from "./wasm-spice-bridge.js";
 
 interface AcInductorEntry {
   comp: SpiceComponent;
@@ -30,6 +31,18 @@ interface AcInductorEntry {
 }
 
 export function solveAc(circuit: SpiceCircuit, options?: Partial<AcOptions>): AcResult {
+  try {
+    const wasmResult = solveAcWasm(circuit, options);
+    if (wasmResult !== null) {
+      return wasmResult;
+    }
+  } catch {
+    // Fallback to TypeScript solver
+  }
+  return solveAcTs(circuit, options);
+}
+
+export function solveAcTs(circuit: SpiceCircuit, options?: Partial<AcOptions>): AcResult {
   const components = flattenSpiceCircuit(circuit);
   const indexing = buildMnaIndexing(components);
 

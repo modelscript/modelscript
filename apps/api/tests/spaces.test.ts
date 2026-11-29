@@ -20,7 +20,7 @@ import { organizationsRouter } from "../src/routes/organizations.js";
 import { spacesRouter } from "../src/routes/spaces.js";
 import { seedPolyglotSpaces } from "../src/seed/spaces.js";
 
-test("Ansatz Spaces, Polymorphic Containers, Living Docs, PLM ECOs & Slack-Style Chat", async (t) => {
+test("ModelScript Spaces, Polymorphic Containers, Living Docs, PLM ECOs & Slack-Style Chat", async (t) => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "ms-spaces-test-"));
   const gitDir = path.join(tmpDir, "git-repos");
   process.env["GIT_REPOS_DIR"] = gitDir;

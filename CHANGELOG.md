@@ -8,7 +8,7 @@
 - **exchange:** FMI 2.0 and FMI 3.0 FMU export/import (Model Exchange, Co-Simulation, Scheduled Execution), directional derivatives, terminals and icons XML, SSP 1.0 container toolkit, and distributed MQTT/WASM co-simulation orchestrator (`@modelscript/exchange`)
 - **cad:** Constructive Solid Geometry (CSG), OpenCascade/Manifold B-Rep kernel, STEP AP242 tessellation and assembly extraction, web-native ECAD PCB layout, netlist extraction, and Gerber DRC (`@modelscript/cad`, `@modelscript/diagram`)
 - **tooling:** polyglot Language Server Protocol (`@modelscript/lsp`), Model Context Protocol server with formal verification tools (`@modelscript/mcp`), unified `msx` CLI (`@modelscript/cli`), VS Code Web IDE (`@modelscript/ide`), and Tauri v2 desktop application (`@modelscript/desktop`)
-- **platform:** Ansatz federated engineering platform (`@modelscript/api`, `@modelscript/web`, `@modelscript/react`, `@modelscript/embed`) with ActivityPub federation, Personal Activity Git Vault (Git Smart HTTP), SED-ML/SSP/DAKOTA simulation studies, and polyglot package registry
+- **platform:** ModelScript federated engineering platform (`@modelscript/api`, `@modelscript/web`, `@modelscript/react`, `@modelscript/embed`) with ActivityPub federation, Personal Activity Git Vault (Git Smart HTTP), SED-ML/SSP/DAKOTA simulation studies, and polyglot package registry
 - **ee:** Enterprise Edition (`@modelscript/ee`) with offline Ed25519 license verification, NERC CIP / FERC CEII / FDA 21 CFR Part 11 compliance, SSO/SAML, RBAC, Slurm HPC dispatch, and Digital Twin historian
 
 ### 🩹 Fixes

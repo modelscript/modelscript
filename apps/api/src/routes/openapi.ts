@@ -1045,10 +1045,10 @@ export function generateOpenApiSpec(app: express.Express): OpenApiDocument {
   return {
     openapi: "3.1.0",
     info: {
-      title: "ModelScript & Ansatz API",
+      title: "ModelScript & ModelScript Network API",
       version: "1.0.0",
       description:
-        "REST, GraphQL, SPARQL, Git Smart HTTP, ActivityPub federation, co-simulation, and engineering computation API for ModelScript and Ansatz.",
+        "REST, GraphQL, SPARQL, Git Smart HTTP, ActivityPub federation, co-simulation, and engineering computation API for ModelScript and ModelScript Network.",
       license: {
         name: "AGPL-3.0-or-later",
         identifier: "AGPL-3.0-or-later",

@@ -6,7 +6,7 @@ import { runLocalModalityCertification } from "../src/workbench/panels/ModelScri
 import { EdgeOpfsMiniDiskAnn } from "../src/workbench/util/opfs-mini-diskann.js";
 import { createInitialZonotopeWorkbenchState } from "../src/workbench/util/zonotope-workbench-state.js";
 
-describe("Ansatz AI Lifecycle Studio — Local Certification & OPFS Edge Cache", () => {
+describe("Editor AI Lifecycle Studio — Local Certification & OPFS Edge Cache", () => {
   it("certifies a valid Modelica model and produces a renaming-invariant physical fingerprint", () => {
     const state = createInitialZonotopeWorkbenchState();
     const m1 = `model ThermalRC
@@ -65,7 +65,7 @@ end HeatLoop;`;
     const cache = new EdgeOpfsMiniDiskAnn(64);
     cache.upsert({
       chunkId: "fix-1",
-      sourceUri: "ansatz://thermal-pid.mo",
+      sourceUri: "msnet://thermal-pid.mo",
       dialect: "modelica",
       content: "parameter Real Kp = 2.5; parameter Real Ti = 0.4; // verified PID tuning",
       symbolTags: ["modelica", "Kp", "PID"],
@@ -73,7 +73,7 @@ end HeatLoop;`;
     });
     cache.upsert({
       chunkId: "fix-2",
-      sourceUri: "ansatz://bracket.scad",
+      sourceUri: "msnet://bracket.scad",
       dialect: "scad",
       content: "module bracket(t=4) { cube([40, 20, t]); }",
       symbolTags: ["scad", "bracket"],

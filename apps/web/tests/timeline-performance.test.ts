@@ -107,7 +107,7 @@ describe("Timeline Performance, Artifact Lifecycle & Memory Efficiency", () => {
       );
     });
 
-    it("ensures ModelicaDiagramViewer guards against auto-mounting Ansatz without user interaction", () => {
+    it("ensures ModelicaDiagramViewer guards against auto-mounting ModelScript without user interaction", () => {
       const src = fs.readFileSync(
         path.resolve(import.meta.dirname, "../src/components/artifacts/ModelicaDiagramViewer.tsx"),
         "utf-8",

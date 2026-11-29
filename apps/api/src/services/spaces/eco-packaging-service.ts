@@ -77,8 +77,8 @@ export function generateAasxPackage(opts: {
   releaseTag: string;
   outputDir: string;
 }): AasxPackageMetadata {
-  const filename = `ansatz-space-${opts.spaceId}-eco${opts.ecoNumber}.aasx`;
-  const assetId = `urn:ansatz:space:${opts.spaceId}:eco:${opts.ecoNumber}`;
+  const filename = `modelscript-space-${opts.spaceId}-eco${opts.ecoNumber}.aasx`;
+  const assetId = `urn:modelscript:space:${opts.spaceId}:eco:${opts.ecoNumber}`;
   const version = "3.0.0";
   const submodels = ["TechnicalData", "OperationalData", "SimulationVerificationTrace", "Security21CFR11"];
   const targetZipPath = path.join(opts.outputDir, filename);
@@ -101,7 +101,7 @@ export function generateAasxPackage(opts: {
   <assetAdministrationShells>
     <assetAdministrationShell>
       <id>${assetId}</id>
-      <idShort>AnsatzSpace_${opts.spaceId}_ECO${opts.ecoNumber}</idShort>
+      <idShort>ModelScriptSpace_${opts.spaceId}_ECO${opts.ecoNumber}</idShort>
       <assetInformation>
         <assetKind>Instance</assetKind>
         <globalAssetId>${assetId}</globalAssetId>
@@ -184,7 +184,7 @@ export function generateDdpContainer(opts: {
   const manifestXml = `<?xml version="1.0" encoding="utf-8"?>
 <DigitalDataPackage xmlns="http://www.prostep.org/ddp/2020" standard="${standard}">
   <Header>
-    <PackageId>urn:ansatz:ddp:space:${opts.spaceId}:eco:${opts.ecoNumber}</PackageId>
+    <PackageId>urn:modelscript:ddp:space:${opts.spaceId}:eco:${opts.ecoNumber}</PackageId>
     <ReleaseTag>${opts.releaseTag}</ReleaseTag>
     <CommitSha>${opts.commitSha}</CommitSha>
     <Timestamp>${new Date().toISOString()}</Timestamp>

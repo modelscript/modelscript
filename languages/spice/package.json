@@ -54,6 +54,7 @@
       "default": "./dist/src/grammar/index.js"
     },
     "./parser.wasm": "./dist/parser.wasm",
+    "./spice-solver.wasm": "./dist/spice-solver.wasm",
     "./wasm-parser": {
       "types": "./src-gen/bindings.d.ts",
       "default": "./src-gen/bindings.js"
@@ -69,11 +70,12 @@
     "assets/**"
   ],
   "scripts": {
-    "ansatz": "npx tsx ../../scripts/tools/language-ansatz.ts .",
-    "build": "node ../../scripts/build/build-language-parser.js && node scripts/build-stdlib.js && tsc",
+    "build": "node ../../scripts/build/build-language-parser.js && node scripts/build-stdlib.js && node scripts/build-solver-wasm.js && tsc",
     "build:parser": "node ../../scripts/build/build-language-parser.js --force",
+    "build:solver": "node scripts/build-solver-wasm.js --force",
     "build:stdlib": "node scripts/build-stdlib.js --force",
     "clean": "rimraf dist",
+    "editor": "npx tsx ../../scripts/tools/language-editor.ts .",
     "lint": "eslint src tests --no-warn-ignored",
     "test": "node ../../scripts/ci/test-runner.js",
     "typecheck": "tsc --noEmit"

@@ -335,7 +335,7 @@ export function serializePhysicsToDeckDirectives(dialect: "cfd" | "fea", config:
     return `\n${lines.join("\n")}\n`;
   }
 
-  // FEA (.inp CalculiX / Ansatz directives)
+  // FEA (.inp CalculiX / ModelScript directives)
   const f = config.fea;
   const precondMap: Record<CaeFeaPreconditioner, string> = {
     "jacobi-pcg": "JACOBI_PCG",

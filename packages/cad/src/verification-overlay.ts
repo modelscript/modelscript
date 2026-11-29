@@ -5,7 +5,7 @@
  *
  * Defines the unified data contracts for projecting formal verification results
  * (continuous reachability flowpipes, dynamic clearance vectors, barrier certificates,
- * and counterexample assemblies) into 3D viewports across Ansatz, VS Code, and Artifact Viewers.
+ * and counterexample assemblies) into 3D viewports across ModelScript, VS Code, and Artifact Viewers.
  */
 
 import type { DynamicClearanceReport } from "./dynamic-clearance.js";

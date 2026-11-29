@@ -25,7 +25,7 @@ import { analyzeSemanticDiff, type SemanticDiffItem, type SemanticDiffReport } f
 
 export type SemanticStudioLens = "code" | "equations" | "schematic" | "merge";
 
-export interface AnsatzSemanticDiffStudioProps {
+export interface ModelScriptSemanticDiffStudioProps {
   oldCode: string;
   newCode: string;
   theirsCode?: string | undefined;
@@ -204,7 +204,7 @@ function renderLatexHtml(latex: string): string {
   }
 }
 
-export const AnsatzSemanticDiffStudio: React.FC<AnsatzSemanticDiffStudioProps> = ({
+export const ModelScriptSemanticDiffStudio: React.FC<ModelScriptSemanticDiffStudioProps> = ({
   oldCode,
   newCode,
   theirsCode,
@@ -327,7 +327,7 @@ export const AnsatzSemanticDiffStudio: React.FC<AnsatzSemanticDiffStudioProps> =
   };
 
   return (
-    <StudioShell data-testid="ansatz-semantic-diff-studio">
+    <StudioShell data-testid="modelscript-semantic-diff-studio">
       {/* ── Top Multi-Lens & Semantic Filter Bar ── */}
       <TopControlBar>
         <ControlRow>
@@ -1551,4 +1551,4 @@ export const AnsatzSemanticDiffStudio: React.FC<AnsatzSemanticDiffStudioProps> =
   );
 };
 
-export default AnsatzSemanticDiffStudio;
+export default ModelScriptSemanticDiffStudio;

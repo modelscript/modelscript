@@ -62,12 +62,12 @@ describe("Certified WAM / Neural Control Policy FMU Exporter (FMI 2.0 & 3.0)", (
       ],
       formalCert: VERIFIED_CERT,
       provenance: {
-        modelPackage: "@ansatz/reactor-wam-policy",
+        modelPackage: "@modelscript/reactor-wam-policy",
         version: "1.2.0",
         gitSha: "abcdef1234567890",
         signerPubkey: "z6MkpTHR8VNsBxYAAWHut2Geadd9jSwuBV8xRoAnwWsdvktH",
         trainingRecipeId: "recipe-thermal-rlvr-v1",
-        embedderId: "ansatz-embed-v1",
+        embedderId: "modelscript-embed-v1",
         exportedAtIso: "2026-11-26T12:00:00.000Z",
       },
     });
@@ -138,7 +138,7 @@ describe("Certified WAM / Neural Control Policy FMU Exporter (FMI 2.0 & 3.0)", (
     assert.equal(integrity.cSourceHashValid, true);
     assert.equal(integrity.computedHash, exported.certificate.certificateSha256);
     assert.equal(exported.certificate.mCap, 16);
-    assert.equal(exported.certificate.provenance.modelPackage, "@ansatz/reactor-wam-policy");
+    assert.equal(exported.certificate.provenance.modelPackage, "@modelscript/reactor-wam-policy");
     assert.equal(exported.certificate.formalCert.gate4DaeBalance, true);
     assert.equal(exported.certificate.outputBounds.length, 2);
   });

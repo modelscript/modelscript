@@ -1,7 +1,7 @@
 IGES 5.3 Lofted Transition Duct NURBS Surface Patch (Entity 128)        S      1
 1H,,1H;,11HLOFTED_DUCT,16Hduct_surface.igs,15HModelScript-CAD,15HModelScG      1
 ript 1.0,32,38,6,308,15,11HLOFTED_DUCT,1.0,2,2HMM,1,0.0,15H20260101.0000G      2
-00,1.0E-6,1000.0,10HAnsatz CAD,23HModelScript Engineering,11,0,15H202601G      3
+00,1.0E-6,1000.0,10HEditor CAD,23HModelScript Engineering,11,0,15H202601G      3
 01.000000;                                                              G      4
      128       1       0       1       0       0       0       000000000D      1
      128       0       0       2       0                DUCT_TOP       0D      2

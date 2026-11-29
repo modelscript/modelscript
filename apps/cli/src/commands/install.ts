@@ -312,7 +312,7 @@ export function installLocalArchive(
 export const Install: CommandModule<{}, InstallArgs> = {
   command: "install [package]",
   aliases: ["i", "add"],
-  describe: "Install a package from the Ansatz Package Registry into the local workspace",
+  describe: "Install a package from the ModelScript Package Registry into the local workspace",
   builder: (yargs) => {
     return yargs
       .positional("package", {

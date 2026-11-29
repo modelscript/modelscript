@@ -76,9 +76,9 @@ test("Aspen LSP: executeAspenAction executes registered actions", async () => {
   assert.equal(flashRes.kValues.length, 2);
 });
 
-test("Aspen LSP: WASM GLR parser parses Ansatz defaultCode cleanly and surfaces M8100 on invalid syntax", async () => {
+test("Aspen LSP: WASM GLR parser parses Editor defaultCode cleanly and surfaces M8100 on invalid syntax", async () => {
   const { getAspenWasmParser } = await import("../src/index.js");
-  const ansatzDefault = `TITLE "Flash Separation Process"
+  const editorDefault = `TITLE "Flash Separation Process"
 COMPONENTS
   METHANOL CH4O /
   WATER H2O
@@ -87,7 +87,7 @@ FLOWSHEET
 BLOCK FLASH1 FLASH2
   PARAM TEMP=78.5 PRES=1.013
 `;
-  const tree = getAspenWasmParser().parse(ansatzDefault);
+  const tree = getAspenWasmParser().parse(editorDefault);
   assert.equal(tree?.rootNode.hasError, false);
 
   const badSyntaxDiags = validateAspen(`TITLE 'UNTERMINATED QUOTE\nCOMPONENTS\n  WATER H2O {{\n`);

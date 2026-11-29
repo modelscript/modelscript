@@ -25,7 +25,7 @@ describe("WCAG 2.1 AA Accessibility & Focus Trapping", () => {
           </div>
         </body>
       </html>`,
-      { url: "https://ansatz.social/" },
+      { url: "https://modelscript.net/" },
     );
     (globalThis as any).window = dom.window;
     (globalThis as any).document = dom.window.document;

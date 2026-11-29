@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <OpenSCENARIO>
-  <FileHeader revMajor="1" revMinor="2" date="2026-11-24T12:00:00" description="Multi-Agent Highway Platoon Overtaking Scenario" author="Ansatz"/>
+  <FileHeader revMajor="1" revMinor="2" date="2026-11-24T12:00:00" description="Multi-Agent Highway Platoon Overtaking Scenario" author="Editor"/>
   <ParameterDeclarations>
     <ParameterDeclaration name="PlatoonSpeed" parameterType="double" value="22.22"/>
     <ParameterDeclaration name="EgoOvertakeSpeed" parameterType="double" value="33.33"/>

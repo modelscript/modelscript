@@ -34,7 +34,7 @@ export class ModelScriptEditorElement extends BaseElement {
     const anchorId = this.getAttribute("anchor");
     const isMultiFile = this.hasAttribute("multi-file");
     const artifactId = this.getAttribute("artifact-id") || undefined;
-    const ansatzId = this.getAttribute("ansatz-id") || undefined;
+    const snippetId = this.getAttribute("snippet-id") || undefined;
     const embedToken = this.getAttribute("embed-token") || undefined;
     const theme = (this.getAttribute("theme") as "dark" | "light") || undefined;
     const origin = this.getAttribute("origin") || undefined;
@@ -54,7 +54,7 @@ export class ModelScriptEditorElement extends BaseElement {
       ...(anchorId ? { anchor: { elementId: anchorId } } : {}),
       ...(zoomMode ? { zoomMode } : {}),
       ...(artifactId ? { artifactId } : {}),
-      ...(ansatzId ? { ansatzId } : {}),
+      ...(snippetId ? { snippetId } : {}),
       ...(embedToken ? { embedToken } : {}),
       ...(theme ? { theme } : {}),
       ...(origin ? { embedOrigin: origin } : {}),
@@ -103,12 +103,6 @@ export class ModelScriptEditorElement extends BaseElement {
  */
 export class ModelScriptViewerElement extends ModelScriptEditorElement {}
 
-/**
- * @deprecated Use `ModelScriptEditorElement` / `<modelscript-editor>`.
- * Legacy alias Web Component `<ansatz-editor>` kept for backwards compatibility.
- */
-export class AnsatzEditorElement extends ModelScriptEditorElement {}
-
 // Automatically define custom elements if in browser environment
 if (typeof customElements !== "undefined") {
   if (!customElements.get("modelscript-editor")) {
@@ -116,8 +110,5 @@ if (typeof customElements !== "undefined") {
   }
   if (!customElements.get("modelscript-viewer")) {
     customElements.define("modelscript-viewer", ModelScriptViewerElement);
-  }
-  if (!customElements.get("ansatz-editor")) {
-    customElements.define("ansatz-editor", AnsatzEditorElement);
   }
 }

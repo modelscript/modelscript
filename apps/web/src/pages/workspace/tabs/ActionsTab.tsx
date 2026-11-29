@@ -455,7 +455,7 @@ export const ActionsTab: React.FC<ActionsTabProps> = ({ projectId, provider, def
                 onClick={() => {
                   const text =
                     activeLogJob.log_output ||
-                    `[Ansatz CI Runner] Job '${activeLogJob.name}' (${activeLogJob.stage}) completed with status: ${activeLogJob.status}`;
+                    `[ModelScript CI Runner] Job '${activeLogJob.name}' (${activeLogJob.stage}) completed with status: ${activeLogJob.status}`;
                   navigator.clipboard?.writeText(text).catch(() => {});
                   setCopiedLog(true);
                   setTimeout(() => setCopiedLog(false), 1600);
@@ -480,7 +480,7 @@ export const ActionsTab: React.FC<ActionsTabProps> = ({ projectId, provider, def
               }}
             >
               {activeLogJob.log_output ||
-                `[Ansatz CI Runner] Starting job '${activeLogJob.name}' in stage '${activeLogJob.stage}'...\n[Ansatz CI Runner] Repository: ${projectId} (${defaultBranch})\n[Ansatz CI Runner] Status: ${activeLogJob.status.toUpperCase()} ✓`}
+                `[ModelScript CI Runner] Starting job '${activeLogJob.name}' in stage '${activeLogJob.stage}'...\n[ModelScript CI Runner] Repository: ${projectId} (${defaultBranch})\n[ModelScript CI Runner] Status: ${activeLogJob.status.toUpperCase()} ✓`}
             </pre>
 
             <Box display="flex" justifyContent="flex-end">

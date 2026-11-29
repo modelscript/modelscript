@@ -44,8 +44,8 @@ export function isBlockedByAirgap(baseUrl: string): boolean {
     return (
       h === "api.modelscript.org" ||
       h.endsWith(".modelscript.org") ||
-      h === "ansatz.social" ||
-      h.endsWith(".ansatz.social")
+      h === "modelscript.net" ||
+      h.endsWith(".modelscript.net")
     );
   } catch {
     return true;
@@ -57,7 +57,7 @@ export interface LspClientLike {
   sendRequest?: (<R = unknown>(method: string, params?: unknown) => Promise<R>) | undefined;
 }
 
-export interface AnsatzPackageSummary {
+export interface ModelScriptPackageSummary {
   name: string;
   versions?: string[] | undefined;
   latestVersion?: string | null | undefined;
@@ -92,7 +92,7 @@ export interface MountedLibSnapshot {
   explicitlyInstalled?: boolean | undefined;
 }
 
-export interface AnsatzStreamedComponentItem {
+export interface ModelScriptStreamedComponentItem {
   fqn: string;
   name: string;
   kind: string;
@@ -106,7 +106,7 @@ export interface AnsatzStreamedComponentItem {
   iconSvg?: string | undefined;
 }
 
-export interface AnsatzStreamComponentsParams {
+export interface ModelScriptStreamComponentsParams {
   q?: string | undefined;
   domain?: string | undefined;
   packageName?: string | undefined;
@@ -116,19 +116,19 @@ export interface AnsatzStreamComponentsParams {
   includeSvg?: boolean | undefined;
 }
 
-export interface AnsatzStreamComponentsResult {
+export interface ModelScriptStreamComponentsResult {
   total: number;
   offset: number;
   limit: number;
   hasMore: boolean;
-  items: AnsatzStreamedComponentItem[];
+  items: ModelScriptStreamedComponentItem[];
   availablePackages: { name: string; version: string; count: number }[];
   availableSubpackages: { id: string; label: string; count: number }[];
   packageDependencies: Record<string, Record<string, string>>;
   fromRegistry: boolean;
 }
 
-export const CURATED_LIBRARIES: AnsatzPackageSummary[] = [
+export const CURATED_LIBRARIES: ModelScriptPackageSummary[] = [
   {
     name: "Modelica",
     latestVersion: "4.1.0",
@@ -482,9 +482,12 @@ export function registerSessionRegistryDependencies(deps: Record<string, Record<
 }
 
 /**
- * Fetches matching packages from the Ansatz registry (`/api/v1/packages` with fallback to `/api/v1/libraries`).
+ * Fetches matching packages from the ModelScript registry (`/api/v1/packages` with fallback to `/api/v1/libraries`).
  */
-export async function searchAnsatzPackages(query: string, signal?: AbortSignal): Promise<AnsatzPackageSummary[]> {
+export async function searchModelScriptPackages(
+  query: string,
+  signal?: AbortSignal,
+): Promise<ModelScriptPackageSummary[]> {
   const baseUrl = getRegistryUrl().replace(/\/+$/, "");
   if (isBlockedByAirgap(baseUrl)) {
     return [];
@@ -500,7 +503,7 @@ export async function searchAnsatzPackages(query: string, signal?: AbortSignal):
         lastError = new Error(`HTTP ${resp.status}`);
         continue;
       }
-      const data = (await resp.json()) as { packages?: AnsatzPackageSummary[] | undefined };
+      const data = (await resp.json()) as { packages?: ModelScriptPackageSummary[] | undefined };
       if (Array.isArray(data.packages)) {
         return data.packages;
       }
@@ -512,11 +515,11 @@ export async function searchAnsatzPackages(query: string, signal?: AbortSignal):
     }
   }
 
-  throw lastError instanceof Error ? lastError : new Error(String(lastError ?? "Failed to reach Ansatz registry"));
+  throw lastError instanceof Error ? lastError : new Error(String(lastError ?? "Failed to reach ModelScript registry"));
 }
 
 /**
- * Resolves `"latest"` version against Ansatz if needed so the LSP loader receives a concrete semver when available.
+ * Resolves `"latest"` version against ModelScript if needed so the LSP loader receives a concrete semver when available.
  */
 export async function resolveConcreteVersion(packageName: string, requestedVersion: string): Promise<string> {
   if (requestedVersion && requestedVersion !== "latest") {

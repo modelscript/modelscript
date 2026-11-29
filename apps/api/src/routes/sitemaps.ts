@@ -146,7 +146,7 @@ export function sitemapsRouter(database: LibraryDatabase): Router {
   router.get("/robots.txt", (req: Request, res: Response): void => {
     const { host } = getBaseContext(req);
 
-    const txt = `# robots.txt for Ansatz & ModelScript Engineering Network
+    const txt = `# robots.txt for ModelScript & ModelScript Network Engineering Network
 User-agent: *
 Allow: /
 Allow: /api/v1/og/

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-export * from "./useAnsatzDiagnostics";
-export * from "./useAnsatzDiagramEdits";
-export * from "./useAnsatzEngine";
-export * from "./useAnsatzToolbarActions";
-export * from "./useAnsatzZonotopeState";
+export * from "./useEditorDiagnostics";
+export * from "./useEditorDiagramEdits";
+export * from "./useEditorEngine";
+export * from "./useEditorToolbarActions";
+export * from "./useEditorZonotopeState";

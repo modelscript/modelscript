@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { useEditorTheme } from "@modelscript/editor/host";
-import { AnsatzDigitalThreadPanel } from "@modelscript/editor/workbench/panels/AnsatzDigitalThreadPanel.js";
+import { EditorDigitalThreadPanel } from "@modelscript/editor/workbench/panels/EditorDigitalThreadPanel.js";
 import React, { useCallback, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { getVsCodeWebviewApi, useVsCodeHostActions, VsCodeEditorHostProvider } from "./shared/vscode-editor-host.js";
@@ -78,7 +78,7 @@ export function ThreadExplorerApp(): React.ReactElement {
         </button>
       </div>
       <div style={{ flex: 1, minHeight: 0, overflow: "auto" }}>
-        <AnsatzDigitalThreadPanel
+        <EditorDigitalThreadPanel
           documentUri={docState.documentUri || undefined}
           activeFileName={docState.activeFileName || undefined}
           projectFiles={docState.projectFiles}

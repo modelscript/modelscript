@@ -59,12 +59,12 @@ describe("Multi-Quant BTX WebGPU WGSL Shaders & BMMA Executor", () => {
     assert.throws(
       () =>
         dispatchBtxExpertProjection(
-          "@ansatz/thermo-fluid",
+          "@modelscript/thermo-fluid",
           {
             kind: "btx-composite",
             btx: {
               runnable: false,
-              baseSeed: { package: "@ansatz/seed-0.6b@^1.0.0", baseSeedCid: "sha256:seed" },
+              baseSeed: { package: "@modelscript/seed-0.6b@^1.0.0", baseSeedCid: "sha256:seed" },
               quantization: { defaultProfile: "bipolar-1bit" },
             },
           },

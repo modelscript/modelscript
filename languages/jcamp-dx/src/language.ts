@@ -26,7 +26,7 @@ export const jcampDxLanguage = language({
         shortTitle: "JCAMP-DX",
         selector: ["*.jdx", "*.dx", "*.jcamp"],
         priority: "option",
-        targets: ["vscode", "ansatz", "artifact"],
+        targets: ["vscode", "editor", "artifact"],
         entry: "./src/ui/JcampDxPanel.tsx",
         artifactViewTypes: ["jcamp-dx", "jdx", "jcamp"],
       },

@@ -2,20 +2,20 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import { METRICS } from "../data/metrics";
-import { useAnsatzOrigin, useWorkbenchUrls } from "../util/ansatz";
+import { useNetworkOrigin, useWorkbenchUrls } from "../util/network";
 import NavMegaMenu, { type MegaMenuColumn, type MegaMenuFeature, type MegaMenuFooterLink } from "./NavMegaMenu.vue";
 
 const props = defineProps<{ screenMenu?: boolean }>();
 
-const { ansatzOrigin } = useAnsatzOrigin();
+const { networkOrigin } = useNetworkOrigin();
 const { editorUrl, studioUrl } = useWorkbenchUrls();
-const ansatzHref = computed(() => `${ansatzOrigin.value}/explore`);
-const ansatzLabel = computed(() => {
+const networkHref = computed(() => `${networkOrigin.value}/explore`);
+const networkLabel = computed(() => {
   try {
-    const host = new URL(ansatzOrigin.value).host;
-    return `Ansatz Network (${host})`;
+    const host = new URL(networkOrigin.value).host;
+    return `ModelScript Network (${host})`;
   } catch {
-    return "Ansatz Network (ansatz.social)";
+    return "ModelScript Network (modelscript.net)";
   }
 });
 
@@ -51,7 +51,7 @@ const columns = computed<MegaMenuColumn[]>(() => [
       {
         name: "Self-Hosted & Air-Gapped",
         tagline: "Docker & Kubernetes builds for offline environments",
-        href: "/ansatz/self-hosting",
+        href: "/network/self-hosting",
         icon: "download",
         accent: "#34d399",
       },
@@ -110,23 +110,23 @@ const columns = computed<MegaMenuColumn[]>(() => [
         accent: "#fb7185",
       },
       {
-        name: "Ansatz Network & Hub",
+        name: "ModelScript Network & Hub",
         tagline: "Federated engineering network, registry & CAS",
-        href: "/ansatz/overview",
+        href: "/network/overview",
         icon: "globe",
         accent: "#38bdf8",
       },
       {
         name: "Cloud HPC Simulation",
         tagline: "Slurm cluster offload & batched parameter sweeps",
-        href: "/ansatz/cloud-hpc",
+        href: "/network/cloud-hpc",
         icon: "zap",
         accent: "#fbbf24",
       },
       {
         name: "ActivityPub Federation",
         tagline: "Decentralized model graphs, peer remotes & follow",
-        href: "/ansatz/federation",
+        href: "/network/federation",
         icon: "link",
         accent: "#34d399",
       },
@@ -144,9 +144,9 @@ const feature: MegaMenuFeature = {
 };
 
 const footerLinks = computed<MegaMenuFooterLink[]>(() => [
-  { label: ansatzLabel.value, href: ansatzHref.value, icon: "globe", target: "_blank" },
-  { label: "Self-Hosting Guide", href: "/ansatz/self-hosting", icon: "database" },
-  { label: "Package Registry", href: "/ansatz/package-registry", icon: "box" },
+  { label: networkLabel.value, href: networkHref.value, icon: "globe", target: "_blank" },
+  { label: "Self-Hosting Guide", href: "/network/self-hosting", icon: "database" },
+  { label: "Package Registry", href: "/network/package-registry", icon: "box" },
   { label: "Compiler Architecture", href: "/architecture/overview", icon: "cpu" },
   { label: "Algorithms Catalog (15 engines)", href: "/algorithms/overview", icon: "activity" },
   { label: "Documentation Home", href: "/guide/introduction", icon: "globe" },
@@ -157,7 +157,7 @@ const footerLinks = computed<MegaMenuFooterLink[]>(() => [
   <NavMegaMenu
     menu-id="platform"
     label="Platform"
-    :active-prefixes="['/architecture/', '/algorithms/', '/ansatz/']"
+    :active-prefixes="['/architecture/', '/algorithms/', '/network/']"
     :columns="columns"
     :feature="feature"
     :footer-links="footerLinks"

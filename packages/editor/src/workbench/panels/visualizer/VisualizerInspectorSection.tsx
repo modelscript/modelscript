@@ -9,8 +9,8 @@ import Spinner from "../../../internal/Spinner";
 import { CosimPanel, type HistorianSession } from "../../CosimPanel";
 import type { SimulationResultsProps } from "../../simulation-results/types";
 import { SimulationResults } from "../../SimulationResults";
-import type { AnsatzXRayTokenHeat } from "../../util/hypergraph-overlay";
-import { executeLspAction, type AnsatzRelationalHypergraphRecord } from "../../util/lsp-bridge";
+import type { EditorXRayTokenHeat } from "../../util/hypergraph-overlay";
+import { executeLspAction, type EditorRelationalHypergraphRecord } from "../../util/lsp-bridge";
 import type {
   ModalityPerturbationBudgets,
   ZonotopePendingOverride,
@@ -19,13 +19,13 @@ import type {
 import { AmplConstraints2D } from "../ampl-viz/AmplConstraints2D";
 import { AmplFitnessLandscape } from "../ampl-viz/AmplFitnessLandscape";
 import { AmplParetoFront } from "../ampl-viz/AmplParetoFront";
-import { AnsatzCalibrationPanel } from "../AnsatzCalibrationPanel";
-import { AnsatzDigitalThreadPanel } from "../AnsatzDigitalThreadPanel";
+import { EditorCalibrationPanel } from "../EditorCalibrationPanel";
+import { EditorDigitalThreadPanel } from "../EditorDigitalThreadPanel";
 import type { InspectorSubtabId } from "../inspector-capabilities";
 import { InspectorErrorBoundary, InspectorLoadingSkeleton } from "../InspectorErrorBoundary";
 import type { TrainingStudioContextInfo } from "../ModelScriptLifecycleStudioSections";
 import type { ComputeDialPreset } from "../ModelScriptTrainingStudioPanel";
-import { AnsatzView } from "../types";
+import { EditorView } from "../types";
 const PolyglotDomainPanel = React.lazy(() =>
   import("../PolyglotDomainPanel").then((m) => ({ default: m.PolyglotDomainPanel })),
 );
@@ -36,13 +36,13 @@ const EdaTapeoutPanel = React.lazy(() =>
 const AmplConstraints3D = React.lazy(() =>
   import("../ampl-viz/AmplConstraints3D").then((m) => ({ default: m.AmplConstraints3D })),
 );
-const AnsatzRtmContractsPanel = React.lazy(() =>
-  import("../AnsatzRtmContractsPanel").then((m) => ({ default: m.AnsatzRtmContractsPanel })),
+const EditorRtmContractsPanel = React.lazy(() =>
+  import("../EditorRtmContractsPanel").then((m) => ({ default: m.EditorRtmContractsPanel })),
 );
-const AnsatzOptimizationUqPanel = React.lazy(() =>
-  import("../AnsatzOptimizationUqPanel").then((m) => ({ default: m.AnsatzOptimizationUqPanel })),
+const EditorOptimizationUqPanel = React.lazy(() =>
+  import("../EditorOptimizationUqPanel").then((m) => ({ default: m.EditorOptimizationUqPanel })),
 );
-const AnsatzReplPanel = React.lazy(() => import("../AnsatzReplPanel").then((m) => ({ default: m.AnsatzReplPanel })));
+const EditorReplPanel = React.lazy(() => import("../EditorReplPanel").then((m) => ({ default: m.EditorReplPanel })));
 const ModelScriptTrainingStudioPanel = React.lazy(() =>
   import("../ModelScriptTrainingStudioPanel").then((m) => ({ default: m.ModelScriptTrainingStudioPanel })),
 );
@@ -63,7 +63,7 @@ const inspectAmplGeometry = async (params: {
 
 export interface VisualizerInspectorSectionProps {
   dialect: string;
-  view: AnsatzView;
+  view: EditorView;
   splitRatio: number;
   isFloatingLayout: boolean;
   isFullScreenSplitCanvas: boolean;
@@ -122,10 +122,10 @@ export interface VisualizerInspectorSectionProps {
   onToggleHypergraphOverlay?: ((enabled: boolean) => void) | undefined;
   computeDial?: ComputeDialPreset | undefined;
   onChangeComputeDial?: ((dial: ComputeDialPreset) => void) | undefined;
-  onXRayTokenHeatChange?: ((heat: AnsatzXRayTokenHeat[] | null) => void) | undefined;
+  onXRayTokenHeatChange?: ((heat: EditorXRayTokenHeat[] | null) => void) | undefined;
   onLoadExampleSource?: ((source: string, dialect: string, uri?: string) => void) | undefined;
   zonotopeWorkbenchState?: ZonotopeWorkbenchState | undefined;
-  hypergraphRecord?: AnsatzRelationalHypergraphRecord | null | undefined;
+  hypergraphRecord?: EditorRelationalHypergraphRecord | null | undefined;
   onUpdateZonotopeBudgets?: ((patch: Partial<ModalityPerturbationBudgets>) => void) | undefined;
   onAddZonotopeOverride?: ((override: ZonotopePendingOverride) => void) | undefined;
   onSelectZonotopeGroup?: ((groupId: number | null) => void) | undefined;
@@ -209,13 +209,13 @@ export const VisualizerInspectorSection: React.FC<VisualizerInspectorSectionProp
           paddingTop: isFloatingLayout ? 70 : hideCenterFloatingToolbar ? 0 : 56,
           paddingLeft: isFloatingLayout ? floatingLeftOffset : 0,
           paddingRight:
-            isFullScreenSplitCanvas && view === AnsatzView.SPLIT_COLUMNS
+            isFullScreenSplitCanvas && view === EditorView.SPLIT_COLUMNS
               ? `calc(${(1 - splitRatio) * 100}% + 12px)`
               : isFloatingLayout
                 ? 12
                 : 0,
           paddingBottom:
-            isFullScreenSplitCanvas && view === AnsatzView.SPLIT_ROWS
+            isFullScreenSplitCanvas && view === EditorView.SPLIT_ROWS
               ? `calc(${(1 - splitRatio) * 100}% + 12px)`
               : isFloatingLayout
                 ? Math.max(12, diagnosticsBottomOffset)
@@ -248,7 +248,7 @@ export const VisualizerInspectorSection: React.FC<VisualizerInspectorSectionProp
               onToggleSimulationVariable?.(candidate);
               if (typeof window !== "undefined") {
                 window.dispatchEvent(
-                  new CustomEvent("ansatz:toggle-simulation-variable", {
+                  new CustomEvent("msnet:toggle-simulation-variable", {
                     detail: { participantId, variable: candidate },
                   }),
                 );
@@ -346,13 +346,13 @@ export const VisualizerInspectorSection: React.FC<VisualizerInspectorSectionProp
           paddingTop: isFloatingLayout ? 70 : hideCenterFloatingToolbar ? 0 : nestedModels.length > 1 ? 96 : 64,
           paddingLeft: isFloatingLayout ? floatingLeftOffset : 0,
           paddingRight:
-            isFullScreenSplitCanvas && view === AnsatzView.SPLIT_COLUMNS
+            isFullScreenSplitCanvas && view === EditorView.SPLIT_COLUMNS
               ? `calc(${(1 - splitRatio) * 100}% + 12px)`
               : isFloatingLayout
                 ? 12
                 : 0,
           paddingBottom:
-            isFullScreenSplitCanvas && view === AnsatzView.SPLIT_ROWS
+            isFullScreenSplitCanvas && view === EditorView.SPLIT_ROWS
               ? `calc(${(1 - splitRatio) * 100}% + 12px)`
               : isFloatingLayout
                 ? Math.max(12, diagnosticsBottomOffset)
@@ -403,7 +403,7 @@ export const VisualizerInspectorSection: React.FC<VisualizerInspectorSectionProp
               resetKey={`${dialect}:${documentUri ?? ""}:${inspectorSubtab}`}
             >
               {hasMultiFileProject && inspectorSubtab === "thread" ? (
-                <AnsatzDigitalThreadPanel
+                <EditorDigitalThreadPanel
                   projectFiles={projectFiles}
                   activeFileName={activeFileName}
                   documentUri={documentUri}
@@ -413,7 +413,7 @@ export const VisualizerInspectorSection: React.FC<VisualizerInspectorSectionProp
                   onRevealLine={onRevealLine}
                 />
               ) : inspectorSubtab === "calibrate" ? (
-                <AnsatzCalibrationPanel
+                <EditorCalibrationPanel
                   projectFiles={projectFiles}
                   activeFileName={activeFileName}
                   activeCode={editorValue}
@@ -434,7 +434,7 @@ export const VisualizerInspectorSection: React.FC<VisualizerInspectorSectionProp
                 />
               ) : inspectorSubtab === "rtm" ? (
                 <Suspense fallback={<InspectorLoadingSkeleton label="Loading RTM & Contracts…" />}>
-                  <AnsatzRtmContractsPanel
+                  <EditorRtmContractsPanel
                     documentUri={documentUri ?? "file:///document.mo"}
                     colorMode={colorMode}
                     onRevealLine={onRevealLine}
@@ -442,7 +442,7 @@ export const VisualizerInspectorSection: React.FC<VisualizerInspectorSectionProp
                 </Suspense>
               ) : inspectorSubtab === "uq" ? (
                 <Suspense fallback={<InspectorLoadingSkeleton label="Loading Optimization & UQ…" />}>
-                  <AnsatzOptimizationUqPanel
+                  <EditorOptimizationUqPanel
                     documentUri={documentUri ?? "file:///document.mo"}
                     dialect={dialect}
                     selectedClassName={selectedTreeClassName ?? nestedModels[selectedModelIndex]?.name ?? undefined}
@@ -451,7 +451,7 @@ export const VisualizerInspectorSection: React.FC<VisualizerInspectorSectionProp
                 </Suspense>
               ) : inspectorSubtab === "repl" ? (
                 <Suspense fallback={<InspectorLoadingSkeleton label="Loading REPL…" />}>
-                  <AnsatzReplPanel
+                  <EditorReplPanel
                     documentUri={documentUri ?? "file:///document.mo"}
                     dialect={dialect}
                     colorMode={colorMode}

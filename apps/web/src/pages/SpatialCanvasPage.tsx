@@ -417,7 +417,7 @@ export default function SpatialCanvasPage(): React.ReactElement {
     return () => window.removeEventListener("hashchange", onHashChange);
   }, [applyVrBoardHash]);
 
-  // Same-origin local-file BroadcastChannel relay for `?handoffId=<id>` launches (e.g., from VS Code for Web / Ansatz)
+  // Same-origin local-file BroadcastChannel relay for `?handoffId=<id>` launches (e.g., from VS Code for Web / ModelScript)
   useEffect(() => {
     if (!handoffId || typeof BroadcastChannel === "undefined") return;
     let received = false;

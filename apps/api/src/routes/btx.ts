@@ -348,7 +348,7 @@ export function btxRouter(database: LibraryDatabase): Router {
     const baseSeedPackage =
       typeof body["baseSeedPackage"] === "string" && body["baseSeedPackage"].trim()
         ? body["baseSeedPackage"].trim()
-        : "@ansatz/seed-0.6b@^1.0.0";
+        : "@modelscript/seed-0.6b@^1.0.0";
     const baseSeedCid =
       typeof body["baseSeedCid"] === "string" && body["baseSeedCid"].trim()
         ? body["baseSeedCid"].trim()

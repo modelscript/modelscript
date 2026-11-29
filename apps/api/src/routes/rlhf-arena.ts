@@ -3,7 +3,7 @@
 /**
  * Crowd-Sourced Engineering RLHF Arena & Relational Hypergraph Annotation API.
  *
- * Powers special `rlhf_arena` social posts that launch the Split-View Embedded Ansatz Annotator:
+ * Powers special `rlhf_arena` social posts that launch the Split-View Embedded ModelScript Annotator:
  *   - `pairwise_arena`: Side-by-side preference collection over live CAD/DAE/code candidates with 4-gate badges
  *   - `fix_it_bounty`: Verified patch submissions checked by the formal verification gates
  *   - `tolerance_labeling`: Crowd-sourced `group_id` / `rel_sign` / GD&T tolerance overrides
@@ -978,7 +978,7 @@ export function rlhfArenaRouter(
 
   /**
    * GET /api/v1/rlhf/challenges/:id
-   * Fetch full challenge details for the Split-View Embedded Ansatz Annotator.
+   * Fetch full challenge details for the Split-View Embedded ModelScript Annotator.
    */
   router.get("/challenges/:id", optionalAuth, (req: Request, res: Response) => {
     try {

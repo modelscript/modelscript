@@ -414,7 +414,7 @@ export const IdeWorkspacePage: React.FC = () => {
       let handoffPrimary: string | undefined;
       if (searchParams.get("handoff") === "1") {
         try {
-          const rawHandoff = sessionStorage.getItem("modelscript.ansatz_handoff_files");
+          const rawHandoff = sessionStorage.getItem("modelscript.modelscript_handoff_files");
           if (rawHandoff) {
             const parsed = JSON.parse(rawHandoff) as {
               files?: Record<string, string>;
@@ -631,7 +631,7 @@ export const IdeWorkspacePage: React.FC = () => {
       isMultiFile?: boolean | undefined;
       files?: Record<string, string> | undefined;
       primaryFile?: string | undefined;
-      ansatzPayload?:
+      editorPayload?:
         | {
             title?: string | undefined;
             code?: string | undefined;
@@ -649,32 +649,32 @@ export const IdeWorkspacePage: React.FC = () => {
 
       const forkedId = resolveForkedFromId();
       const numericForkedId = forkedId !== undefined && !Number.isNaN(Number(forkedId)) ? Number(forkedId) : undefined;
-      const baseAnsatz = incomingPayload?.ansatzPayload || {};
+      const baseModelScript = incomingPayload?.editorPayload || {};
       const rawArtifactFiles = artifactMetadata?.viewConfig?.files;
       const artifactFiles =
         rawArtifactFiles && typeof rawArtifactFiles === "object" && !Array.isArray(rawArtifactFiles)
           ? (rawArtifactFiles as Record<string, string>)
           : undefined;
-      const filesMap = incomingPayload?.files || baseAnsatz.files || artifactFiles;
+      const filesMap = incomingPayload?.files || baseModelScript.files || artifactFiles;
       const isMulti =
         incomingPayload?.isMultiFile ??
-        baseAnsatz.isMultiFile ??
+        baseModelScript.isMultiFile ??
         (filesMap && typeof filesMap === "object" && Object.keys(filesMap).length > 1) ??
         isMultiFileArtifact(artifactMetadata);
 
       const code =
         incomingPayload?.codeSnippet ??
-        baseAnsatz.code ??
+        baseModelScript.code ??
         (typeof artifactMetadata?.viewConfig?.code === "string" ? artifactMetadata.viewConfig.code : "");
 
       const dialect =
         incomingPayload?.dialect ||
-        baseAnsatz.dialect ||
+        baseModelScript.dialect ||
         langParam ||
         inferDialectFromArtifact(artifactMetadata, displayTitle);
 
       const cleanTitle =
-        baseAnsatz.title || incomingPayload?.title || displayTitle.replace(/\.[^/.]+$/, "") || "Workspace";
+        baseModelScript.title || incomingPayload?.title || displayTitle.replace(/\.[^/.]+$/, "") || "Workspace";
 
       const defaultContent = editPostId
         ? (editPostContent ?? undefined)
@@ -687,14 +687,14 @@ export const IdeWorkspacePage: React.FC = () => {
 
       const composeInit: ComposeInitialState = {
         ...(defaultContent !== undefined ? { content: defaultContent } : {}),
-        ansatzPayload: {
+        editorPayload: {
           title: cleanTitle,
           code,
           dialect,
           isMultiFile: Boolean(isMulti),
           ...(filesMap && typeof filesMap === "object" ? { files: filesMap } : {}),
-          ...(incomingPayload?.primaryFile || baseAnsatz.primaryFile
-            ? { primaryFile: incomingPayload?.primaryFile || baseAnsatz.primaryFile }
+          ...(incomingPayload?.primaryFile || baseModelScript.primaryFile
+            ? { primaryFile: incomingPayload?.primaryFile || baseModelScript.primaryFile }
             : {}),
           ...(numericForkedId !== undefined ? { forkedFromArtifactId: numericForkedId } : {}),
         },
@@ -830,7 +830,7 @@ export const IdeWorkspacePage: React.FC = () => {
     handleLaunchVsCodeUrl(workbenchUrl);
   };
 
-  const canOpenInAnsatz = !namespace && !project && !isMultiFileArtifact(artifactMetadata);
+  const canOpenInModelScript = !namespace && !project && !isMultiFileArtifact(artifactMetadata);
 
   const handleOpenInModelScriptEditor = () => {
     const url = buildEditorUrlForArtifact({
@@ -946,7 +946,7 @@ export const IdeWorkspacePage: React.FC = () => {
               Studio
             </Heading>
             <Text style={{ fontSize: "13px", color: "var(--color-text-muted)" }}>
-              Engineering creation suite — interactive in-browser ansatz modeling and full VS Code workspaces
+              Engineering creation suite — interactive in-browser modelscript modeling and full VS Code workspaces
             </Text>
           </Box>
 
@@ -1017,7 +1017,7 @@ export const IdeWorkspacePage: React.FC = () => {
                 <span>↗</span>
               </LaunchButton>
 
-              {canOpenInAnsatz && (
+              {canOpenInModelScript && (
                 <button
                   type="button"
                   onClick={handleOpenInModelScriptEditor}
@@ -1036,7 +1036,7 @@ export const IdeWorkspacePage: React.FC = () => {
                   }}
                 >
                   <PlayIcon size={13} />
-                  <span>Open in Ansatz</span>
+                  <span>Open in ModelScript</span>
                 </button>
               )}
 

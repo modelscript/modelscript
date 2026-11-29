@@ -32,7 +32,7 @@ export interface DataArchiveTabProps {
 export const DataArchiveTab: React.FC<DataArchiveTabProps> = ({ onBack }) => {
   const { user } = useAuth();
   const branding = useInstanceBranding();
-  const brandName = branding.instanceName || "Ansatz";
+  const brandName = branding.instanceName || "ModelScript";
   const [archiveJob, setArchiveJob] = useState<ArchiveJobInfo | null>(null);
   const [submittingFormat, setSubmittingFormat] = useState<"zip" | "json" | null>(null);
   const isSubmittingArchiveJob = submittingFormat !== null;

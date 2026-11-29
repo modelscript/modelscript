@@ -33,9 +33,9 @@ import { useClickOutside } from "../hooks/useClickOutside";
 import { useInstanceBranding } from "../InstanceBrandingContext";
 import { useTheme } from "../theme";
 import { safeCssImageUrl } from "../util/url";
-import AnsatzMark from "./AnsatzLogo";
 import Box from "./Box";
-import { AnsatzIcon } from "./icons";
+import BrandMark from "./BrandLogo";
+import { EditorIcon } from "./icons";
 import { isMlArenaPathname } from "./MlArenaNavHeader";
 import { scrollToTop } from "./ScrollToTop";
 
@@ -106,7 +106,7 @@ const SidebarContainer = styled.header`
     }
   }
 
-  .post-split-ansatz-icon {
+  .post-split-modelscript-icon {
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -320,22 +320,22 @@ const BrandHeader = styled(Link)`
     flex-shrink: 0;
   }
 
-  &:hover .ansatz-mark:not(.ansatz-mark--custom),
-  &:focus-visible .ansatz-mark:not(.ansatz-mark--custom) {
+  &:hover .modelscript-mark:not(.modelscript-mark--custom),
+  &:focus-visible .modelscript-mark:not(.modelscript-mark--custom) {
     box-shadow:
-      inset 0 1px 0 var(--ansatz-tile-highlight),
-      inset 0 0 0 1px var(--ansatz-tile-ring),
-      var(--ansatz-tile-shadow-hover);
+      inset 0 1px 0 var(--editor-tile-highlight),
+      inset 0 0 0 1px var(--editor-tile-ring),
+      var(--editor-tile-shadow-hover);
   }
 
-  &:hover .ansatz-facet-accent {
+  &:hover .modelscript-facet-accent {
     filter: brightness(1.12) saturate(1.1);
   }
 
   @media (prefers-reduced-motion: reduce) {
     transition: none;
-    .ansatz-mark,
-    .ansatz-facet-accent {
+    .modelscript-mark,
+    .modelscript-facet-accent {
       transition: none;
     }
   }
@@ -853,7 +853,7 @@ const SplitPostButtonAction = styled.button`
   }
 `;
 
-const SplitAnsatzButtonLink = styled(Link)`
+const SplitModelScriptButtonLink = styled(Link)`
   display: flex;
   align-items: center;
   justify-content: center;
@@ -969,7 +969,7 @@ const SplitPostButtonDivider = styled.div`
   display: none;
 `;
 
-const GuestAnsatzButtonLink = styled(Link)`
+const GuestModelScriptButtonLink = styled(Link)`
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1032,14 +1032,14 @@ interface SidebarLinkItem {
 
 interface SidebarProps {
   onPostClick?: (() => void) | undefined;
-  onAnsatzClick?: (() => void) | undefined;
+  onModelScriptClick?: (() => void) | undefined;
   onSketchClick?: (() => void) | undefined;
 }
 
 const THEME_THUMB_TRAVEL_PX = 26;
 const THEME_DRAG_THRESHOLD_PX = 6;
 
-const Sidebar: React.FC<SidebarProps> = ({ onPostClick, onAnsatzClick, onSketchClick }) => {
+const Sidebar: React.FC<SidebarProps> = ({ onPostClick, onModelScriptClick, onSketchClick }) => {
   const { user, isAdmin, logout, unreadCount, setUnreadCount, adminPendingCount } = useAuth();
   const { theme, toggleTheme, setTheme } = useTheme();
   const ThemeIcon = theme === "dark" ? SunIcon : MoonIcon;
@@ -1159,13 +1159,13 @@ const Sidebar: React.FC<SidebarProps> = ({ onPostClick, onAnsatzClick, onSketchC
       const h = window.location.hostname;
       if (h !== "localhost" && h !== "127.0.0.1") return h;
     }
-    return "ansatz.social";
+    return "modelscript.net";
   }, []);
 
-  const handleAnsatzClick = (e: React.MouseEvent) => {
-    if (onAnsatzClick) {
+  const handleModelScriptClick = (e: React.MouseEvent) => {
+    if (onModelScriptClick) {
       e.preventDefault();
-      onAnsatzClick();
+      onModelScriptClick();
       return;
     }
     if (onSketchClick) {
@@ -1176,8 +1176,8 @@ const Sidebar: React.FC<SidebarProps> = ({ onPostClick, onAnsatzClick, onSketchC
     if (
       location.pathname === "/editor" ||
       location.pathname.startsWith("/editor/") ||
-      location.pathname === "/ansatz" ||
-      location.pathname.startsWith("/ansatz/") ||
+      location.pathname === "/modelscript" ||
+      location.pathname.startsWith("/modelscript/") ||
       location.pathname === "/sketch" ||
       location.pathname.startsWith("/sketch/")
     ) {
@@ -1309,7 +1309,9 @@ const Sidebar: React.FC<SidebarProps> = ({ onPostClick, onAnsatzClick, onSketchC
   };
 
   const brandDisplayName =
-    !branding.instanceName || branding.instanceName === "Ansatz" ? "Ansatz Network" : branding.instanceName;
+    !branding.instanceName || branding.instanceName === "ModelScript" || branding.instanceName === "ModelScript Network"
+      ? "ModelScript Network"
+      : branding.instanceName;
 
   return (
     <SidebarContainer>
@@ -1327,7 +1329,7 @@ const Sidebar: React.FC<SidebarProps> = ({ onPostClick, onAnsatzClick, onSketchC
           }}
         >
           <div className="brand-icon-wrap">
-            <AnsatzMark
+            <BrandMark
               size={34}
               logoUrl={customLogoSrc}
               alt={brandDisplayName}
@@ -1383,17 +1385,17 @@ const Sidebar: React.FC<SidebarProps> = ({ onPostClick, onAnsatzClick, onSketchC
                 <span className="post-text">Post</span>
               </SplitPostButtonAction>
               <SplitPostButtonDivider aria-hidden="true" className="post-split-divider" />
-              <SplitAnsatzButtonLink
+              <SplitModelScriptButtonLink
                 to="/editor"
-                onClick={handleAnsatzClick}
-                className="post-split-btn post-split-btn-ansatz"
-                aria-label="Ansatz"
-                title="Ansatz"
-                data-testid="sidebar-ansatz-button"
+                onClick={handleModelScriptClick}
+                className="post-split-btn post-split-btn-modelscript"
+                aria-label="ModelScript"
+                title="ModelScript"
+                data-testid="sidebar-modelscript-button"
               >
-                <AnsatzIcon size={16} color="currentColor" className="post-split-icon post-split-ansatz-icon" />
-                <span className="post-text">Ansatz</span>
-              </SplitAnsatzButtonLink>
+                <EditorIcon size={16} color="currentColor" className="post-split-icon post-split-modelscript-icon" />
+                <span className="post-text">ModelScript</span>
+              </SplitModelScriptButtonLink>
               <SplitStudioButtonLink
                 to="/studio"
                 className="post-split-btn post-split-btn-studio"
@@ -1409,17 +1411,17 @@ const Sidebar: React.FC<SidebarProps> = ({ onPostClick, onAnsatzClick, onSketchC
         ) : (
           <Box mt={2} width="100%" px={1} className="post-btn-container">
             <SplitPostButtonContainer className="post-split-btn-group">
-              <GuestAnsatzButtonLink
+              <GuestModelScriptButtonLink
                 to="/editor"
-                onClick={handleAnsatzClick}
-                className="post-split-btn post-split-btn-ansatz"
-                aria-label="Ansatz"
-                title="Ansatz"
-                data-testid="sidebar-guest-ansatz-button"
+                onClick={handleModelScriptClick}
+                className="post-split-btn post-split-btn-modelscript"
+                aria-label="ModelScript"
+                title="ModelScript"
+                data-testid="sidebar-guest-modelscript-button"
               >
-                <AnsatzIcon size={16} color="currentColor" className="post-split-icon" />
-                <span className="post-text">Ansatz</span>
-              </GuestAnsatzButtonLink>
+                <EditorIcon size={16} color="currentColor" className="post-split-icon" />
+                <span className="post-text">ModelScript</span>
+              </GuestModelScriptButtonLink>
               <SplitStudioButtonLink
                 to="/studio"
                 className="post-split-btn post-split-btn-studio"
@@ -1585,7 +1587,7 @@ const Sidebar: React.FC<SidebarProps> = ({ onPostClick, onAnsatzClick, onSketchC
                 $bottom={guestPopoverPos.bottom}
               >
                 <div className="popover-header">
-                  <AnsatzMark
+                  <BrandMark
                     size={26}
                     logoUrl={customLogoSrc}
                     alt={brandDisplayName}

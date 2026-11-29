@@ -295,7 +295,7 @@ export const ComposeCitationPickerModal: React.FC<ComposeCitationPickerModalProp
                 <div
                   style={{ padding: "24px", textAlign: "center", color: "var(--color-text-muted)", fontSize: "13px" }}
                 >
-                  Searching OpenAlex & Ansatz scholarly catalog...
+                  Searching OpenAlex & ModelScript scholarly catalog...
                 </div>
               ) : results.length === 0 ? (
                 <div
@@ -504,13 +504,13 @@ export const ComposeCitationPickerModal: React.FC<ComposeCitationPickerModalProp
                     color: "var(--color-text-secondary)",
                   }}
                 >
-                  Citation URN, DOI, ArXiv ID, OpenAlex ID, or Ansatz Entity URN
+                  Citation URN, DOI, ArXiv ID, OpenAlex ID, or ModelScript Entity URN
                 </label>
                 <input
                   type="text"
                   value={directInput}
                   onChange={(e) => setDirectInput(e.target.value)}
-                  placeholder="e.g. 10.1137/0909014, arxiv:1706.03762, W2108598243, or urn:ansatz:package:Modelica@4.1.0"
+                  placeholder="e.g. 10.1137/0909014, arxiv:1706.03762, W2108598243, or urn:modelscript:package:Modelica@4.1.0"
                   data-testid="citation-picker-direct-input"
                   style={{
                     width: "100%",
@@ -568,7 +568,7 @@ export const ComposeCitationPickerModal: React.FC<ComposeCitationPickerModalProp
                 }}
               >
                 <div style={{ color: "var(--color-text-muted)", marginBottom: "4px" }}>
-                  Resolves automatically to Ansatz Source Page:
+                  Resolves automatically to ModelScript Source Page:
                 </div>
                 <code style={{ color: "var(--color-accent-cyan, #06b6d4)", wordBreak: "break-all" }}>
                   {buildSourcePageUrl(normalizedDirectPreview)}

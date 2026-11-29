@@ -59,7 +59,7 @@ import { AttachWizard, getAttachAcceptList } from "./compose/attach";
 import type { ComposeBoxProps } from "./compose/types";
 
 const HpcArtifactPickerModal = React.lazy(() => import("./HpcArtifactPickerModal"));
-const AnsatzComposeModal = React.lazy(() => import("./AnsatzComposeModal"));
+const EditorComposeModal = React.lazy(() => import("./EditorComposeModal"));
 const PackageRepoPickerModal = React.lazy(() => import("./PackageRepoPickerModal"));
 
 export type { ComposeBoxProps } from "./compose/types";
@@ -161,7 +161,7 @@ export default function ComposeBox(props: ComposeBoxProps) {
     }
   }, [controlledContentWarning]);
   const [showHpcPicker, setShowHpcPicker] = useState(false);
-  const [showAnsatzModal, setShowAnsatzModal] = useState(false);
+  const [showModelScriptModal, setShowModelScriptModal] = useState(false);
   const [showPackageRepoPicker, setShowPackageRepoPicker] = useState(false);
   const [showCitationPicker, setShowCitationPicker] = useState(false);
   const hasHpc = useFeatureFlag("cae_cloud_solver");
@@ -1236,7 +1236,7 @@ export default function ComposeBox(props: ComposeBoxProps) {
                   setHashtagQuery={autocomplete.setHashtagQuery}
                   setPendingInsertAfterCellId={notebook.setPendingInsertAfterCellId}
                   setShowCodeSnippetModal={setShowCodeSnippetModal}
-                  setShowAnsatzModal={setShowAnsatzModal}
+                  setShowModelScriptModal={setShowModelScriptModal}
                   setShowPackageRepoPicker={setShowPackageRepoPicker}
                   fileInputRef={fileInputRef}
                   onPolishCell={hasAiPolish ? (cellId) => void handleAiPolish("polish", cellId) : undefined}
@@ -1318,7 +1318,7 @@ export default function ComposeBox(props: ComposeBoxProps) {
                 setHashtagQuery={autocomplete.setHashtagQuery}
                 setPendingInsertAfterCellId={notebook.setPendingInsertAfterCellId}
                 setShowCodeSnippetModal={setShowCodeSnippetModal}
-                setShowAnsatzModal={setShowAnsatzModal}
+                setShowModelScriptModal={setShowModelScriptModal}
                 setShowPackageRepoPicker={setShowPackageRepoPicker}
                 fileInputRef={fileInputRef}
                 onPolishCell={hasAiPolish ? (cellId) => void handleAiPolish("polish", cellId) : undefined}
@@ -1666,7 +1666,7 @@ export default function ComposeBox(props: ComposeBoxProps) {
                   content={content}
                   setContent={setContent}
                   handleToggleNotebookMode={notebook.handleToggleNotebookMode}
-                  setShowAnsatzModal={setShowAnsatzModal}
+                  setShowModelScriptModal={setShowModelScriptModal}
                   setShowPackageRepoPicker={setShowPackageRepoPicker}
                   setShowCodeSnippetModal={setShowCodeSnippetModal}
                   setShowHpcPicker={setShowHpcPicker}
@@ -1831,15 +1831,15 @@ export default function ComposeBox(props: ComposeBoxProps) {
           />
         )}
 
-        {showAnsatzModal && (
-          <AnsatzComposeModal
-            isOpen={showAnsatzModal}
-            onClose={() => setShowAnsatzModal(false)}
+        {showModelScriptModal && (
+          <EditorComposeModal
+            isOpen={showModelScriptModal}
+            onClose={() => setShowModelScriptModal(false)}
             onAttach={(art) => {
               if (art.id) {
                 notebook.attachArtifactToComposer(art.id, art.title);
               }
-              setShowAnsatzModal(false);
+              setShowModelScriptModal(false);
             }}
           />
         )}

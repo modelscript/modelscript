@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 /**
- * Ansatz Relational Zonotope & RLVR Training Studio Panel.
+ * Editor Relational Zonotope & RLVR Training Studio Panel.
  *
  * Provides interactive workbench controls for:
  *   1. Formal RLVR Multi-Gate Reward Weighting & Dynamic-m Curriculum Schedule
@@ -12,8 +12,8 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { MarkdownViewer } from "../markdown/MarkdownViewer";
-import type { AnsatzXRayTokenHeat } from "../util/hypergraph-overlay";
-import { getRelationalHypergraphInAnsatz, type AnsatzRelationalHypergraphRecord } from "../util/lsp-bridge";
+import type { EditorXRayTokenHeat } from "../util/hypergraph-overlay";
+import { getRelationalHypergraphInEditor, type EditorRelationalHypergraphRecord } from "../util/lsp-bridge";
 import {
   BrowserOpfsDatasetLoader,
   type CompiledHypergraphShardRow,
@@ -55,10 +55,10 @@ export interface ModelScriptTrainingStudioPanelProps {
   computeDial?: ComputeDialPreset | undefined;
   onChangeComputeDial?: ((preset: ComputeDialPreset) => void) | undefined;
   onLoadExampleSource?: ((source: string, dialect: string, uri?: string) => void) | undefined;
-  onXRayTokenHeatChange?: ((heat: AnsatzXRayTokenHeat[] | null) => void) | undefined;
+  onXRayTokenHeatChange?: ((heat: EditorXRayTokenHeat[] | null) => void) | undefined;
   apiBaseUrl?: string | undefined;
   zonotopeState?: ZonotopeWorkbenchState | undefined;
-  hypergraphRecord?: AnsatzRelationalHypergraphRecord | null | undefined;
+  hypergraphRecord?: EditorRelationalHypergraphRecord | null | undefined;
   onUpdateZonotopeBudgets?: ((patch: Partial<ModalityPerturbationBudgets>) => void) | undefined;
   onAddZonotopeOverride?: ((override: ZonotopePendingOverride) => void) | undefined;
   onSelectZonotopeGroup?: ((groupId: number | null) => void) | undefined;
@@ -118,7 +118,7 @@ interface XRayDiagnosticsPayload {
   peakTokenIndex: number;
   peakTokenText: string;
   retrievalTau: number;
-  tokenHeat: AnsatzXRayTokenHeat[];
+  tokenHeat: EditorXRayTokenHeat[];
   layerWaterfall: XRayLayerWaterfallEntry[];
   worstCaseCorner: XRayWorstCaseCornerEntry[];
   rewardHackingAudit?:
@@ -209,7 +209,7 @@ function buildDefaultEngineeringSpec(
   sourceCode: string,
   dialect: string,
   documentUri: string,
-  record: AnsatzRelationalHypergraphRecord | null,
+  record: EditorRelationalHypergraphRecord | null,
 ): string {
   const lowerDialect = dialect.toLowerCase();
   if ((lowerDialect === "markdown" || lowerDialect === "reqif") && sourceCode.trim().length > 0) {
@@ -301,7 +301,7 @@ export const ModelScriptTrainingStudioPanel: React.FC<ModelScriptTrainingStudioP
   const [retrievalTau, setRetrievalTau] = useState(0.35);
 
   // Hypergraph & OPFS shard state
-  const [hypergraph, setHypergraph] = useState<AnsatzRelationalHypergraphRecord | null>(null);
+  const [hypergraph, setHypergraph] = useState<EditorRelationalHypergraphRecord | null>(null);
   const fallbackZonotopeState = useMemo(() => createInitialZonotopeWorkbenchState(), []);
   const effectiveZonotopeState = zonotopeState ?? fallbackZonotopeState;
   const effectiveHypergraph = hypergraphRecord ?? hypergraph;
@@ -370,7 +370,7 @@ export const ModelScriptTrainingStudioPanel: React.FC<ModelScriptTrainingStudioP
   // Refresh live 4-column hypergraph when source/dialect changes
   useEffect(() => {
     let cancelled = false;
-    getRelationalHypergraphInAnsatz(documentUri, { source: sourceCode, dialect })
+    getRelationalHypergraphInEditor(documentUri, { source: sourceCode, dialect })
       .then((res) => {
         if (!cancelled && res.success && res.record) {
           setHypergraph(res.record);
@@ -442,7 +442,7 @@ export const ModelScriptTrainingStudioPanel: React.FC<ModelScriptTrainingStudioP
           body: JSON.stringify({
             exampleId: row.example_id,
             action: "quarantine",
-            reason: `Quarantined from Ansatz Visual Recipe Debugger (${row.uri}, m_init=${row.m_init})`,
+            reason: `Quarantined from Editor Visual Recipe Debugger (${row.uri}, m_init=${row.m_init})`,
             uri: row.uri,
             dialect: row.dialect,
             ...(primaryShard ? { recipeName: primaryShard.recipeName, recipeVersion: primaryShard.recipeVersion } : {}),

@@ -1,5 +1,5 @@
 # ==============================================================================
-# Production Docker Compose Overlay for modelscript.org & ansatz.social (Cloud EE)
+# Production Docker Compose Overlay for modelscript.org & modelscript.net (Cloud EE)
 #
 # Usage on the production host (Flagship cluster with Cloudflare Tunnel):
 #   docker compose -f docker-compose.yml -f docker-compose.prod.yml \
@@ -11,7 +11,7 @@
 services:
   caddy:
     environment:
-      - PUBLIC_DOMAIN=${PUBLIC_DOMAIN:-ansatz.social}
+      - PUBLIC_DOMAIN=${PUBLIC_DOMAIN:-modelscript.net}
       - DOCS_DOMAIN=${DOCS_DOMAIN:-modelscript.org}
       - BLOG_DOMAIN=${BLOG_DOMAIN:-blog.modelscript.org}
       - EDITOR_DOMAIN=${EDITOR_DOMAIN:-editor.modelscript.org}
@@ -35,14 +35,14 @@ services:
       - MSX_LICENSE_ENFORCE=${MSX_LICENSE_ENFORCE:-true}
       - MSX_LICENSE_KEY=${MSX_LICENSE_KEY:-}
       - TRUST_PROXY=true
-      - PUBLIC_URL=${PUBLIC_URL:-https://ansatz.social}
-      - CORS_ALLOWED_ORIGINS=${CORS_ALLOWED_ORIGINS:-https://ansatz.social,https://modelscript.org,https://blog.modelscript.org,https://editor.modelscript.org,https://studio.modelscript.org,https://registry.modelscript.org}
+      - PUBLIC_URL=${PUBLIC_URL:-https://modelscript.net}
+      - CORS_ALLOWED_ORIGINS=${CORS_ALLOWED_ORIGINS:-https://modelscript.net,https://modelscript.org,https://blog.modelscript.org,https://editor.modelscript.org,https://studio.modelscript.org,https://registry.modelscript.org}
       - FEDERATION_MODE=${FEDERATION_MODE:-open}
       - DEPLOYMENT_PRESET=${DEPLOYMENT_PRESET:-tier3_flagship}
       - MSX_REGISTRATION_MODE=${MSX_REGISTRATION_MODE:-invite_only}
       - AUTO_SEED_ADMIN=${AUTO_SEED_ADMIN:-true}
       - ADMIN_INIT_USERNAME=${ADMIN_INIT_USERNAME:-admin}
-      - ADMIN_INIT_EMAIL=${ADMIN_INIT_EMAIL:-admin@ansatz.social}
+      - ADMIN_INIT_EMAIL=${ADMIN_INIT_EMAIL:-admin@modelscript.net}
       - ADMIN_INIT_PASSWORD=${ADMIN_INIT_PASSWORD:-}
       - SEED_STDLIB_ON_BOOT=${SEED_STDLIB_ON_BOOT:-true}
       - STDLIB_PACKS=${STDLIB_PACKS:-modelica}
@@ -73,7 +73,7 @@ services:
       - SENDGRID_API_KEY=${SENDGRID_API_KEY:-}
       - RESEND_API_KEY=${RESEND_API_KEY:-}
       - EMAIL_DRIVER=${EMAIL_DRIVER:-}
-      - EMAIL_FROM=${EMAIL_FROM:-noreply@ansatz.social}
+      - EMAIL_FROM=${EMAIL_FROM:-noreply@modelscript.net}
       - EMAIL_REPLY_TO=${EMAIL_REPLY_TO:-}
       - SMTP_HOST=${SMTP_HOST:-}
       - SMTP_PORT=${SMTP_PORT:-}
@@ -115,7 +115,7 @@ services:
       - OLLAMA_BASE_URL=${OLLAMA_BASE_URL:-}
       - OLLAMA_MODEL=${OLLAMA_MODEL:-}
       - FEATURE_FLAG_VR_ROTUNDA=${FEATURE_FLAG_VR_ROTUNDA:-false}
-      - FEATURE_FLAG_ANSATZ_AI=${FEATURE_FLAG_ANSATZ_AI:-false}
+      - FEATURE_FLAG_MODELSCRIPT_AI=${FEATURE_FLAG_MODELSCRIPT_AI:-false}
       - FEATURE_FLAG_ML_ARENA=${FEATURE_FLAG_ML_ARENA:-false}
       - FEATURE_FLAG_COMPOSER_AI_POLISH=${FEATURE_FLAG_COMPOSER_AI_POLISH:-false}
       - FEATURE_FLAG_BOT_ACCOUNTS=${FEATURE_FLAG_BOT_ACCOUNTS:-false}

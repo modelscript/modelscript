@@ -86,32 +86,35 @@ describe("Profile Page Tab Bar & Reposts Tab Suite", () => {
 
   it("verifies formatProfileTitle formats browser window titles for all profile tabs", async () => {
     const { formatPageTitle, formatProfileTitle, setActiveBrandName } = await import("../src/util/title.js");
-    setActiveBrandName("Ansatz");
+    setActiveBrandName("ModelScript");
 
     const userWithDisplayName = "Ada Lovelace (@ada)";
     const userHandleOnly = "@ada";
 
     // Posts tab: displays user directly without prefix
     assert.equal(formatProfileTitle("Posts", userWithDisplayName), "Ada Lovelace (@ada)");
-    assert.equal(formatPageTitle(formatProfileTitle("Posts", userWithDisplayName)), "Ada Lovelace (@ada) | Ansatz");
+    assert.equal(
+      formatPageTitle(formatProfileTitle("Posts", userWithDisplayName)),
+      "Ada Lovelace (@ada) | ModelScript",
+    );
     assert.equal(formatProfileTitle("Posts", userHandleOnly), "@ada");
-    assert.equal(formatPageTitle(formatProfileTitle("Posts", userHandleOnly)), "@ada | Ansatz");
+    assert.equal(formatPageTitle(formatProfileTitle("Posts", userHandleOnly)), "@ada | ModelScript");
     assert.equal(formatProfileTitle("posts", userWithDisplayName), "Ada Lovelace (@ada)");
 
     // Non-posts tabs: format as "${tab} by ..."
     assert.equal(formatProfileTitle("Replies", userWithDisplayName), "Replies by Ada Lovelace (@ada)");
     assert.equal(
       formatPageTitle(formatProfileTitle("Replies", userWithDisplayName)),
-      "Replies by Ada Lovelace (@ada) | Ansatz",
+      "Replies by Ada Lovelace (@ada) | ModelScript",
     );
     assert.equal(formatProfileTitle("reply", userWithDisplayName), "Replies by Ada Lovelace (@ada)");
     assert.equal(formatProfileTitle("Replies", userHandleOnly), "Replies by @ada");
-    assert.equal(formatPageTitle(formatProfileTitle("Replies", userHandleOnly)), "Replies by @ada | Ansatz");
+    assert.equal(formatPageTitle(formatProfileTitle("Replies", userHandleOnly)), "Replies by @ada | ModelScript");
 
     assert.equal(formatProfileTitle("Reposts", userWithDisplayName), "Reposts by Ada Lovelace (@ada)");
     assert.equal(
       formatPageTitle(formatProfileTitle("Reposts", userWithDisplayName)),
-      "Reposts by Ada Lovelace (@ada) | Ansatz",
+      "Reposts by Ada Lovelace (@ada) | ModelScript",
     );
     assert.equal(formatProfileTitle("repost", userWithDisplayName), "Reposts by Ada Lovelace (@ada)");
     assert.equal(formatProfileTitle("Reposts", userHandleOnly), "Reposts by @ada");
@@ -119,19 +122,19 @@ describe("Profile Page Tab Bar & Reposts Tab Suite", () => {
     assert.equal(formatProfileTitle("Packages", userWithDisplayName), "Packages by Ada Lovelace (@ada)");
     assert.equal(
       formatPageTitle(formatProfileTitle("Packages", userWithDisplayName)),
-      "Packages by Ada Lovelace (@ada) | Ansatz",
+      "Packages by Ada Lovelace (@ada) | ModelScript",
     );
 
     assert.equal(formatProfileTitle("Articles", userWithDisplayName), "Articles by Ada Lovelace (@ada)");
     assert.equal(
       formatPageTitle(formatProfileTitle("Articles", userWithDisplayName)),
-      "Articles by Ada Lovelace (@ada) | Ansatz",
+      "Articles by Ada Lovelace (@ada) | ModelScript",
     );
 
     assert.equal(formatProfileTitle("Repos", userWithDisplayName), "Repos by Ada Lovelace (@ada)");
     assert.equal(
       formatPageTitle(formatProfileTitle("Repos", userWithDisplayName)),
-      "Repos by Ada Lovelace (@ada) | Ansatz",
+      "Repos by Ada Lovelace (@ada) | ModelScript",
     );
 
     // Fallbacks when user identifier is empty

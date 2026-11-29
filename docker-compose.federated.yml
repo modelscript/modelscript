@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-# ModelScript / Ansatz Federated Node — Standalone Production Compose Stack
+# ModelScript / ModelScript Federated Node — Standalone Production Compose Stack
 #
 # Quick Start (Community Edition — AGPL-3.0, ActivityPub federated):
 #   export PUBLIC_DOMAIN=models.example.edu

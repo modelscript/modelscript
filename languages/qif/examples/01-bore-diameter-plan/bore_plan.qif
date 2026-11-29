@@ -2,7 +2,7 @@
 <QIFDocument versionQIF="3.0.0" qpId="10000001-0000-4000-8000-000000000001">
   <Header>
     <Author><Name>Metrology Engineer</Name></Author>
-    <Application><Name>Ansatz QIF Suite</Name></Application>
+    <Application><Name>Editor QIF Suite</Name></Application>
     <FileUnits>
       <PrimaryUnits>
         <LinearUnit><UnitName>mm</UnitName></LinearUnit>

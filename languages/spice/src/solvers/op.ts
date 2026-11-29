@@ -20,6 +20,7 @@ import {
   stampCurrentSource,
   stampVoltageSource,
 } from "./mna.js";
+import { solveOpWasm } from "./wasm-spice-bridge.js";
 
 const THERMAL_VOLTAGE_VT = 0.02585; // Vt = kT/q at 300K (~26mV)
 const DEFAULT_DIODE_IS = 1e-14;
@@ -32,6 +33,18 @@ export interface OpSolverOptions {
 }
 
 export function solveOp(circuit: SpiceCircuit, options?: OpSolverOptions): OperatingPoint {
+  try {
+    const wasmResult = solveOpWasm(circuit, options);
+    if (wasmResult !== null) {
+      return wasmResult;
+    }
+  } catch {
+    // Fallback to TypeScript solver
+  }
+  return solveOpTs(circuit, options);
+}
+
+export function solveOpTs(circuit: SpiceCircuit, options?: OpSolverOptions): OperatingPoint {
   const components = flattenSpiceCircuit(circuit);
   const indexing = buildMnaIndexing(components);
 

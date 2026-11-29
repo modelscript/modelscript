@@ -47,7 +47,7 @@ const modelicaLikeGrammar = language({
   extras: ($) => [/\s+/],
 });
 
-describe("Modelica Ansatz Model Parsing", () => {
+describe("Modelica Editor Model Parsing", () => {
   let facade;
   let tmpDir;
 

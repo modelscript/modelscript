@@ -190,7 +190,7 @@ function patchWorkerIframeHtml(html: string): string {
 }
 
 function patchWebviewPreHtml(html: string): string {
-  // Allow same-origin webview hosting (e.g. ansatz.social, modelscript.org, localhost) in addition to wildcard hash subdomains
+  // Allow same-origin webview hosting (e.g. modelscript.net, modelscript.org, localhost) in addition to wildcard hash subdomains
   let out = html.replace(
     /if \((?:hostname === "localhost" \|\| hostname === "127\.0\.0\.1" \|\| )?(?:location\.origin === parentOrigin \|\| )?hostname === parentOriginHash/g,
     'if (hostname === "localhost" || hostname === "127.0.0.1" || location.origin === parentOrigin || hostname === parentOriginHash',

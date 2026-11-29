@@ -64,7 +64,7 @@ describe("Admin Email & SMTP Studio, Template Engine, Rich Social Emails & Diges
         replyTo: "helpdesk@acme.internal",
         smtpHost: "smtp.acme.internal",
         smtpPort: 587,
-        smtpUser: "svc-ansatz",
+        smtpUser: "svc-modelscript",
         smtpPass: "SuperSecretSmtpPass!2026",
         smtpTlsMode: "starttls",
         smtpTlsRejectUnauthorized: false,
@@ -107,7 +107,7 @@ describe("Admin Email & SMTP Studio, Template Engine, Rich Social Emails & Diges
         driver: "smtp",
         smtpHost: "smtp.acme.internal",
         smtpPort: 587,
-        smtpUser: "svc-ansatz",
+        smtpUser: "svc-modelscript",
         smtpTlsMode: "starttls",
       })
       .expect(200);

@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <OpenSCENARIO>
-  <FileHeader revMajor="1" revMinor="2" date="2026-11-24T12:00:00" description="Constant-Speed Cruise Follow Scenario" author="Ansatz"/>
+  <FileHeader revMajor="1" revMinor="2" date="2026-11-24T12:00:00" description="Constant-Speed Cruise Follow Scenario" author="Editor"/>
   <ParameterDeclarations>
     <ParameterDeclaration name="CruiseSpeed" parameterType="double" value="25.0"/>
   </ParameterDeclarations>

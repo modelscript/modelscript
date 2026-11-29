@@ -37,7 +37,7 @@ export default function WaitlistModal({
   isOpen,
   onClose,
   defaultEmail = "",
-  brandName = "Ansatz",
+  brandName = "ModelScript Network",
 }: WaitlistModalProps) {
   const [email, setEmail] = useState(defaultEmail);
   const [fullName, setFullName] = useState("");

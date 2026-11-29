@@ -1,10 +1,9 @@
 {
   "name": "@modelscript/embed",
   "version": "0.1.0",
-  "description": "ModelScript & Ansatz embed client SDK — iframe bridge, Web Component custom elements, and permalink codec",
+  "description": "ModelScript & ModelScript embed client SDK — iframe bridge, Web Component custom elements, and permalink codec",
   "keywords": [
     "modelscript",
-    "ansatz",
     "embed",
     "web-components"
   ],

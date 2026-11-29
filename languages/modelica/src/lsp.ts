@@ -4,7 +4,7 @@
  * Single-language LSP adapter for `@modelscript/modelica`.
  *
  * Automatically discovered by `@modelscript/lsp/core` (`buildLanguagePluginFromModule`)
- * in the lightweight dev ansatz and standalone Ansatz hosts, exposing:
+ * in the lightweight dev editor and standalone Editor hosts, exposing:
  *   - `getModelicaDiagramData` (`modelscript/getDiagramData`)
  *   - `applyModelicaDiagramEdits` (`modelscript/applyDiagramEdits`)
  *   - `getModelicaComponentProperties` (`modelscript/getComponentProperties`)

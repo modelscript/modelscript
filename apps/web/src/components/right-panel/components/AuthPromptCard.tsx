@@ -12,7 +12,9 @@ export const AuthPromptCard: React.FC = () => {
   const navigate = useNavigate();
   const branding = useInstanceBranding();
   const brandName =
-    !branding.instanceName || branding.instanceName === "Ansatz" ? "Ansatz Network" : branding.instanceName;
+    !branding.instanceName || branding.instanceName === "ModelScript" || branding.instanceName === "ModelScript Network"
+      ? "ModelScript Network"
+      : branding.instanceName;
 
   return (
     <Card>

@@ -644,7 +644,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({ repo, provider = "gith
                 <Text style={{ fontWeight: "bold", display: "block", marginBottom: "8px" }}>Add webhook</Text>
                 <Box display="flex" flexDirection="column" gap={2}>
                   <TextInput
-                    placeholder="https://example.com/webhooks/ansatz"
+                    placeholder="https://example.com/webhooks/modelscript"
                     value={newWebhookUrl}
                     onChange={(e) => setNewWebhookUrl(e.target.value)}
                     block

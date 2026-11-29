@@ -590,7 +590,8 @@ export const PostSignatureModal: React.FC<PostSignatureModalProps> = ({
               overflowX: "auto",
             }}
           >
-            curl -s https://{typeof window !== "undefined" ? window.location.host : "ansatz.org"}/api/v1/social/posts/
+            curl -s https://{typeof window !== "undefined" ? window.location.host : "modelscript.net"}
+            /api/v1/social/posts/
             {displayPost.id || 1} | msx verify
           </Box>
         </Box>

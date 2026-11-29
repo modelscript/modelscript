@@ -2220,7 +2220,7 @@ const CadStepViewer: React.FC<CadStepViewerProps> = ({
                   leadingVisual={DraftingTriangleIcon}
                   onClick={handleOpenInModelScriptEditor}
                 >
-                  Open in Ansatz
+                  Open in ModelScript
                 </Button>
               )}
             </Box>
@@ -2289,7 +2289,7 @@ const CadStepViewer: React.FC<CadStepViewerProps> = ({
                     leadingVisual={DraftingTriangleIcon}
                     onClick={handleOpenInModelScriptEditor}
                   >
-                    Open in Ansatz
+                    Open in ModelScript
                   </Button>
                 )}
               </Box>

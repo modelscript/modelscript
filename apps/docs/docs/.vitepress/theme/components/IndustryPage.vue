@@ -8,7 +8,7 @@ import { INDUSTRIES, INDUSTRY_BY_SLUG, type Industry } from "../data/industries"
 import { LANGUAGE_BY_SLUG, TIER_LABELS, type LanguageSpec } from "../data/languages";
 import languagesGenerated from "../data/languages.generated.json";
 import mcpToolsData from "../data/mcp-tools.generated.json";
-import { buildEditorHref, useWorkbenchUrls } from "../util/ansatz";
+import { buildEditorHref, useWorkbenchUrls } from "../util/network";
 import MsIcon from "./MsIcon.vue";
 import DocsWorkbenchBlock from "./DocsWorkbenchBlock.vue";
 
@@ -1587,10 +1587,6 @@ async function copyText(text: string, which: "cli" | "example") {
   color: var(--shiki-light, inherit);
 }
 
-:global(.dark) .wb-code-pre.shiki :deep(span[style*="--shiki-dark"]) {
-  color: var(--shiki-dark, inherit);
-}
-
 .wb-svg-stage {
   flex: 1;
   display: flex;
@@ -2080,5 +2076,11 @@ async function copyText(text: string, which: "cli" | "example") {
   .cap-grid {
     grid-template-columns: 1fr;
   }
+}
+</style>
+
+<style>
+html.dark .wb-code-pre.shiki span[style*="--shiki-dark"] {
+  color: var(--shiki-dark, inherit);
 }
 </style>

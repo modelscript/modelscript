@@ -3,18 +3,14 @@
 import * as vscode from "vscode";
 import {
   escapeHtml,
-  fetchAnsatzRegistryComponents,
+  fetchModelScriptRegistryComponents,
   notifyActivePackageHubInstalledChanged,
-  openAnsatzPackageHub,
+  openModelScriptPackageHub,
   recordActiveModelUri,
   renderPackageHubHtml,
   sanitizeHubSvg,
 } from "./package-hub-webview.js";
 import {
-  type AnsatzPackageSummary,
-  type AnsatzStreamComponentsParams,
-  type AnsatzStreamComponentsResult,
-  type AnsatzStreamedComponentItem,
   CURATED_LIBRARIES,
   ensureParentLibraryInstalled,
   extractPackageNameFromArg,
@@ -24,9 +20,13 @@ import {
   importLibraryFromZip,
   installRegistryPackage,
   type LspClientLike,
+  type ModelScriptPackageSummary,
+  type ModelScriptStreamComponentsParams,
+  type ModelScriptStreamComponentsResult,
+  type ModelScriptStreamedComponentItem,
   registerSessionRegistryDependencies,
   type RegistryPackument,
-  searchAnsatzPackages,
+  searchModelScriptPackages,
   switchLibraryVersion,
   toggleStandardPackProfile,
   uninstallRegistryPackage,
@@ -37,24 +37,24 @@ export {
   CURATED_LIBRARIES,
   ensureParentLibraryInstalled,
   escapeHtml,
-  fetchAnsatzRegistryComponents,
+  fetchModelScriptRegistryComponents,
   getEffectiveInstalledDependencies,
   getWorkspaceDependencies,
-  openAnsatzPackageHub,
+  openModelScriptPackageHub,
   registerSessionRegistryDependencies,
   renderPackageHubHtml,
   sanitizeHubSvg,
-  searchAnsatzPackages,
-  type AnsatzPackageSummary,
-  type AnsatzStreamComponentsParams,
-  type AnsatzStreamComponentsResult,
-  type AnsatzStreamedComponentItem,
+  searchModelScriptPackages,
   type LspClientLike,
+  type ModelScriptPackageSummary,
+  type ModelScriptStreamComponentsParams,
+  type ModelScriptStreamComponentsResult,
+  type ModelScriptStreamedComponentItem,
   type RegistryPackument,
 };
 
 interface PackageQuickPickItem extends vscode.QuickPickItem {
-  pkg?: AnsatzPackageSummary | undefined;
+  pkg?: ModelScriptPackageSummary | undefined;
   actionCommand?: string | undefined;
 }
 
@@ -62,7 +62,7 @@ const PINNED_QUICK_ACTIONS: PackageQuickPickItem[] = [
   {
     label: "$(circuit-board) Open Model Gallery...",
     description: "Visual schematic diagrams",
-    detail: "Browse and open runnable models with schematic diagrams from examples, Ansatz libraries, or files",
+    detail: "Browse and open runnable models with schematic diagrams from examples, ModelScript libraries, or files",
     alwaysShow: true,
     actionCommand: "modelscript.openModelGallery",
   },
@@ -82,7 +82,7 @@ const PINNED_QUICK_ACTIONS: PackageQuickPickItem[] = [
   },
 ];
 
-function toQuickPickItem(pkg: AnsatzPackageSummary): PackageQuickPickItem {
+function toQuickPickItem(pkg: ModelScriptPackageSummary): PackageQuickPickItem {
   const version = pkg.latestVersion || pkg.versions?.[0] || "latest";
   const domainBadges = pkg.domains && pkg.domains.length > 0 ? ` · [${pkg.domains.join(", ")}]` : "";
   const downloads =
@@ -94,7 +94,7 @@ function toQuickPickItem(pkg: AnsatzPackageSummary): PackageQuickPickItem {
   return {
     label: `$(package) ${pkg.name}`,
     description: `v${version}${domainBadges}${downloads}${deprecated}`,
-    detail: pkg.description || `Install ${pkg.name}@${version} from Ansatz into Libraries`,
+    detail: pkg.description || `Install ${pkg.name}@${version} from ModelScript into Libraries`,
     alwaysShow: true,
     buttons: [
       {
@@ -107,21 +107,21 @@ function toQuickPickItem(pkg: AnsatzPackageSummary): PackageQuickPickItem {
 }
 
 /**
- * Opens an interactive VS Code QuickPick that searches Ansatz live and installs the chosen package
+ * Opens an interactive VS Code QuickPick that searches ModelScript live and installs the chosen package
  * directly into the workspace and Libraries tree view.
  */
-export async function showAnsatzPackagePicker(): Promise<void> {
+export async function showModelScriptPackagePicker(): Promise<void> {
   const quickPick = vscode.window.createQuickPick<PackageQuickPickItem>();
   quickPick.title = "Add Library to Workspace";
   quickPick.placeholder =
-    "Search Ansatz packages by name, domain, or keyword (e.g., Modelica, SysML, Buildings, PlanarMechanics)...";
+    "Search ModelScript packages by name, domain, or keyword (e.g., Modelica, SysML, Buildings, PlanarMechanics)...";
   quickPick.matchOnDescription = true;
   quickPick.matchOnDetail = true;
 
   let debounceTimer: ReturnType<typeof setTimeout> | null = null;
   let activeAbort: AbortController | null = null;
 
-  const filterCurated = (q: string): AnsatzPackageSummary[] => {
+  const filterCurated = (q: string): ModelScriptPackageSummary[] => {
     const trimmed = q.trim().toLowerCase();
     if (!trimmed) return CURATED_LIBRARIES;
     return CURATED_LIBRARIES.filter(
@@ -141,7 +141,7 @@ export async function showAnsatzPackagePicker(): Promise<void> {
     quickPick.busy = true;
 
     try {
-      const results = await searchAnsatzPackages(query, controller.signal);
+      const results = await searchModelScriptPackages(query, controller.signal);
       if (controller.signal.aborted) return;
 
       const seen = new Set(results.map((r) => r.name.toLowerCase()));
@@ -150,10 +150,10 @@ export async function showAnsatzPackagePicker(): Promise<void> {
 
       if (merged.length === 0 && query.trim().length > 0) {
         const [rawName, rawVer] = query.trim().split("@");
-        const directPkg: AnsatzPackageSummary = {
+        const directPkg: ModelScriptPackageSummary = {
           name: rawName || query.trim(),
           latestVersion: rawVer || "latest",
-          description: `Install '${query.trim()}' directly from Ansatz registry`,
+          description: `Install '${query.trim()}' directly from ModelScript registry`,
         };
         quickPick.items = [toQuickPickItem(directPkg), ...PINNED_QUICK_ACTIONS];
       } else {
@@ -169,7 +169,7 @@ export async function showAnsatzPackagePicker(): Promise<void> {
           toQuickPickItem({
             name: rawName || raw,
             latestVersion: rawVer || "latest",
-            description: `Install '${raw}' from Ansatz (${getRegistryUrl()})`,
+            description: `Install '${raw}' from ModelScript (${getRegistryUrl()})`,
           }),
           ...curated,
           ...PINNED_QUICK_ACTIONS,
@@ -247,11 +247,11 @@ export function registerRegistryView(context: vscode.ExtensionContext, lspClient
   );
 
   const openPicker = async () => {
-    await showAnsatzPackagePicker();
+    await showModelScriptPackagePicker();
   };
 
   const openHub = (initialPackageName?: string) => {
-    openAnsatzPackageHub(context, lspClient, initialPackageName);
+    openModelScriptPackageHub(context, lspClient, initialPackageName);
   };
 
   const notifyHub = () => notifyActivePackageHubInstalledChanged(lspClient);
@@ -265,13 +265,13 @@ export function registerRegistryView(context: vscode.ExtensionContext, lspClient
     vscode.commands.registerCommand("modelscript.registry.quickPick", openPicker),
   );
 
-  // Install package from Ansatz into Libraries & workspace package.json
+  // Install package from ModelScript into Libraries & workspace package.json
   context.subscriptions.push(
     vscode.commands.registerCommand(
       "modelscript.registry.install",
       async (packageName?: string, packageVersion = "latest"): Promise<boolean> => {
         if (!packageName || typeof packageName !== "string") {
-          await showAnsatzPackagePicker();
+          await showModelScriptPackagePicker();
           return false;
         }
         return installRegistryPackage(packageName, packageVersion, lspClient, notifyHub);
@@ -311,10 +311,10 @@ export function registerRegistryView(context: vscode.ExtensionContext, lspClient
     vscode.commands.registerCommand("modelscript.libraryView.removePackage", uninstallHandler),
   );
 
-  // Open package details / README in Ansatz Package Hub & standard pack toggle
+  // Open package details / README in ModelScript Package Hub & standard pack toggle
   context.subscriptions.push(
     vscode.commands.registerCommand("modelscript.registry.openPackage", async (name: string, _version?: string) => {
-      openAnsatzPackageHub(context, lspClient, name);
+      openModelScriptPackageHub(context, lspClient, name);
     }),
     vscode.commands.registerCommand(
       "modelscript.libraryView.toggleStandardProfile",

@@ -1002,7 +1002,7 @@ export class SocialRepository extends BaseRepository {
     }
     if (norm === "modelica" || norm === "code") {
       return {
-        sql: " AND a.view_type IN ('modelica-code', 'modelica-diagram', 'ansatz', 'sysml', 'sysml2')",
+        sql: " AND a.view_type IN ('modelica-code', 'modelica-diagram', 'modelscript', 'sysml', 'sysml2')",
         params: [],
       };
     }
@@ -1979,7 +1979,7 @@ export class SocialRepository extends BaseRepository {
         const recipient = this.facade.getUserById(userId);
         if (recipient?.email && (recipient.email_verified === 1 || type === "security_alert")) {
           const rawInstanceName = this.facade.getInstanceSettings().instanceName?.trim();
-          const instanceName = rawInstanceName || "Ansatz";
+          const instanceName = rawInstanceName || "ModelScript Network";
           const richCopy = this.formatSocialNotificationCopy(type, actorId, postId ?? null, metadataObj, instanceName);
           void defaultMailer
             .sendNotificationEmail(recipient.email, {
@@ -2006,7 +2006,7 @@ export class SocialRepository extends BaseRepository {
       const browserPushEnabled = channels?.browserPush !== false;
       if (browserPushEnabled) {
         const rawInstanceName = this.facade.getInstanceSettings().instanceName?.trim();
-        const instanceName = rawInstanceName || "Ansatz";
+        const instanceName = rawInstanceName || "ModelScript Network";
         const richCopy = this.formatSocialNotificationCopy(type, actorId, postId ?? null, metadataObj, instanceName);
         void this.facade.webPushService
           .dispatchUserPush(userId, {
@@ -2147,7 +2147,7 @@ export class SocialRepository extends BaseRepository {
     totalItemsCompiled: number;
     results: { userId: number; username: string; email: string; frequency: "daily" | "weekly"; itemCount: number }[];
   }> {
-    const rawInstanceName = this.facade.getInstanceSettings().instanceName?.trim() || "Ansatz";
+    const rawInstanceName = this.facade.getInstanceSettings().instanceName?.trim() || "ModelScript Network";
     const rows = this.db
       .prepare(
         `SELECT id, username, email, email_verified, notification_settings

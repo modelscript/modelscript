@@ -2,7 +2,7 @@
 
 import { useEffect } from "react";
 
-let activeBrandName = "Ansatz";
+let activeBrandName = "ModelScript Network";
 
 export function setActiveBrandName(name: string): void {
   const clean = name.trim();

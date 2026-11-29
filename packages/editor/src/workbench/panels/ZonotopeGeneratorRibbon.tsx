@@ -14,7 +14,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState, type FC, type FormEvent } from "react";
-import type { AnsatzRelationalHypergraphRecord } from "../util/lsp-bridge.js";
+import type { EditorRelationalHypergraphRecord } from "../util/lsp-bridge.js";
 import {
   checkZonotopeFeasibility,
   extractNumericParamsFromSource,
@@ -34,7 +34,7 @@ import {
 export interface ZonotopeGeneratorRibbonProps {
   colorMode: "light" | "dark";
   sourceCode: string;
-  hypergraphRecord: AnsatzRelationalHypergraphRecord | null;
+  hypergraphRecord: EditorRelationalHypergraphRecord | null;
   state: ZonotopeWorkbenchState;
   worstCaseXiByGroupId?: Record<number, number> | undefined;
   apiBaseUrl?: string | undefined;

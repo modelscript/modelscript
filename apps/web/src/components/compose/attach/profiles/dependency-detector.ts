@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { CURATED_ANSATZ_PACKAGES, type RegistryPackage } from "@modelscript/editor/workbench/componentGalleryCatalog";
+import { CURATED_PACKAGES, type RegistryPackage } from "@modelscript/editor/workbench/componentGalleryCatalog";
 
 export interface ArtifactLibraryDependency {
   name: string;
@@ -73,7 +73,7 @@ export function extractModelicaUsesDependencies(source: string): Array<{ name: s
  */
 export function findCuratedPackage(name: string): RegistryPackage | undefined {
   const norm = name.trim().toLowerCase();
-  return CURATED_ANSATZ_PACKAGES.find((pkg) => pkg.name.toLowerCase() === norm);
+  return CURATED_PACKAGES.find((pkg) => pkg.name.toLowerCase() === norm);
 }
 
 /**
@@ -319,7 +319,7 @@ export function extractSpiceDependencies(source: string): string[] {
 
 /**
  * Detects all external library dependencies for any supported polyglot language source,
- * cross-referencing against the Ansatz Package Registry and curated packages.
+ * cross-referencing against the ModelScript Package Registry and curated packages.
  */
 export async function detectPolyglotDependencies(
   source: string,

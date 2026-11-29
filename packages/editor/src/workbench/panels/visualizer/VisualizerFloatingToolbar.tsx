@@ -331,7 +331,7 @@ export const VisualizerFloatingToolbar: React.FC<VisualizerFloatingToolbarProps>
         {!embed && hasVrRotunda && (
           <button
             type="button"
-            data-testid="ansatz-vr-rotunda-toggle"
+            data-testid="editor-vr-rotunda-toggle"
             onClick={toggleVrRotunda}
             aria-pressed={showVrRotunda}
             style={{

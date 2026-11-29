@@ -13,7 +13,7 @@ export interface LoginPromptModalProps {
 export const LoginPromptModal: React.FC<LoginPromptModalProps> = ({ onClose }) => {
   const branding = useInstanceBranding();
   const brandName =
-    !branding.instanceName || branding.instanceName === "Ansatz" ? "Ansatz Network" : branding.instanceName;
+    !branding.instanceName || branding.instanceName === "ModelScript" ? "ModelScript Network" : branding.instanceName;
   const navigate = useNavigate();
 
   return (

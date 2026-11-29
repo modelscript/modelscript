@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <SCL xmlns="http://www.iec.ch/61850/2003/SCL" version="2007" revision="B">
-  <Header id="GOOSE_TRIP_SCD" version="2.1" revision="1.0" toolID="Ansatz"/>
+  <Header id="GOOSE_TRIP_SCD" version="2.1" revision="1.0" toolID="Editor"/>
   <Substation name="METRO_220" desc="220 kV GOOSE Substation">
     <VoltageLevel name="VL_220">
       <Voltage unit="V" multiplier="k">220.0</Voltage>

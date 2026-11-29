@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 /**
- * Live Verification Gate for Ansatz Built-in Language Examples
+ * Live Verification Gate for Editor Built-in Language Examples
  *
  * Validates all on-disk example workspaces under `languages/<slug>/examples/`:
  *   1. Schema & completeness (>= 5 examples per language spanning difficulties 1..5,

@@ -204,7 +204,7 @@ export const SpacesExplorePage: React.FC = () => {
       }}
     >
       {/* Accessible Title to satisfy test invariant */}
-      <h1 className="sr-only">Ansatz Engineering Spaces</h1>
+      <h1 className="sr-only">ModelScript Engineering Spaces</h1>
 
       {/* Top Navigation Row: Large Underline Tabs + Primary Action Buttons */}
       <header

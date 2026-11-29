@@ -441,7 +441,7 @@ export default defineConfig({
       const section = parts[0];
       const sectionLabels: Record<string, { name: string; link: string }> = {
         guide: { name: "Guide", link: "https://modelscript.org/guide/introduction" },
-        ansatz: { name: "Ansatz Network", link: "https://modelscript.org/ansatz/overview" },
+        network: { name: "ModelScript Network", link: "https://modelscript.org/network/overview" },
         architecture: { name: "Architecture", link: "https://modelscript.org/architecture/overview" },
         algorithms: { name: "Algorithms", link: "https://modelscript.org/algorithms/overview" },
         cli: { name: "CLI Reference", link: "https://modelscript.org/cli/overview" },
@@ -624,30 +624,30 @@ export default defineConfig({
           ],
         },
         {
-          text: "Ansatz Network",
+          text: "ModelScript Network",
           items: [
-            { text: "Overview & Architecture", link: "/ansatz/overview" },
-            { text: "Workflow Replacement Guide", link: "/ansatz/workflow-replacement" },
-            { text: "ActivityPub Federation", link: "/ansatz/federation" },
-            { text: "Federated Engineering Memory", link: "/ansatz/engineering-memory" },
-            { text: "Package Registry", link: "/ansatz/package-registry" },
-            { text: "Cloud HPC Simulation", link: "/ansatz/cloud-hpc" },
-            { text: "Self-Hosting Guide", link: "/ansatz/self-hosting" },
+            { text: "Overview & Architecture", link: "/network/overview" },
+            { text: "Workflow Replacement Guide", link: "/network/workflow-replacement" },
+            { text: "ActivityPub Federation", link: "/network/federation" },
+            { text: "Federated Engineering Memory", link: "/network/engineering-memory" },
+            { text: "Package Registry", link: "/network/package-registry" },
+            { text: "Cloud HPC Simulation", link: "/network/cloud-hpc" },
+            { text: "Self-Hosting Guide", link: "/network/self-hosting" },
           ],
         },
       ];
 
-      const ansatzSidebar: DefaultTheme.SidebarItem[] = [
+      const modelscriptSidebar: DefaultTheme.SidebarItem[] = [
         {
-          text: "Ansatz Network",
+          text: "ModelScript Network",
           items: [
-            { text: "Overview & Architecture", link: "/ansatz/overview" },
-            { text: "Workflow Replacement Guide", link: "/ansatz/workflow-replacement" },
-            { text: "ActivityPub Federation", link: "/ansatz/federation" },
-            { text: "Federated Engineering Memory", link: "/ansatz/engineering-memory" },
-            { text: "Package Registry", link: "/ansatz/package-registry" },
-            { text: "Cloud HPC Simulation", link: "/ansatz/cloud-hpc" },
-            { text: "Self-Hosting Guide", link: "/ansatz/self-hosting" },
+            { text: "Overview & Architecture", link: "/network/overview" },
+            { text: "Workflow Replacement Guide", link: "/network/workflow-replacement" },
+            { text: "ActivityPub Federation", link: "/network/federation" },
+            { text: "Federated Engineering Memory", link: "/network/engineering-memory" },
+            { text: "Package Registry", link: "/network/package-registry" },
+            { text: "Cloud HPC Simulation", link: "/network/cloud-hpc" },
+            { text: "Self-Hosting Guide", link: "/network/self-hosting" },
           ],
         },
         {
@@ -703,7 +703,7 @@ export default defineConfig({
 
       return {
         "/guide/": docsSidebar,
-        "/ansatz/": ansatzSidebar,
+        "/network/": modelscriptSidebar,
         "/cli/": docsSidebar,
         "/reference/": docsSidebar,
         ...(isPricingEnabled ? { "/pricing": docsSidebar } : {}),

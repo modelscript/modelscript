@@ -1179,7 +1179,7 @@ export const DatasetNutritionLabelCard: React.FC<DatasetNutritionLabelCardProps>
           )}
           <StudioCtaLink to={studioUrl}>
             <BeakerIcon size={13} />
-            Open in Ansatz RLVR Studio
+            Open in ModelScript RLVR Studio
           </StudioCtaLink>
         </ActionGroup>
       </FooterRow>

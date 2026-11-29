@@ -143,9 +143,9 @@ describe("@modelscript/docs LiveExample component verification", () => {
               monacoHeight: monacoRect?.height ?? 0,
               lineCount,
               visualCount: visualBoxes.length,
-              hasFullScreenLoader: Boolean(document.querySelector("#ansatz-app-loader")),
+              hasFullScreenLoader: Boolean(document.querySelector("#modelscript-app-loader")),
               hasFixedContainedLoader: Array.from(
-                document.querySelectorAll<HTMLElement>("[data-testid='ansatz-contained-loader']"),
+                document.querySelectorAll<HTMLElement>("[data-testid='modelscript-contained-loader']"),
               ).some((el) => getComputedStyle(el).position === "fixed"),
             };
           });
@@ -153,7 +153,7 @@ describe("@modelscript/docs LiveExample component verification", () => {
           assert.strictEqual(
             metrics.hasFullScreenLoader,
             false,
-            `${slug} (${mode}): did not expect full-viewport #ansatz-app-loader inside embedded docs card`,
+            `${slug} (${mode}): did not expect full-viewport #modelscript-app-loader inside embedded docs card`,
           );
           assert.strictEqual(
             metrics.hasFixedContainedLoader,
@@ -238,15 +238,15 @@ describe("@modelscript/docs LiveExample component verification", () => {
         .waitFor({ state: "visible", timeout: 25000 });
 
       const sandboxLoaderLeak = await page.evaluate(() => ({
-        hasFullScreenLoader: Boolean(document.querySelector("#ansatz-app-loader")),
+        hasFullScreenLoader: Boolean(document.querySelector("#modelscript-app-loader")),
         hasFixedContainedLoader: Array.from(
-          document.querySelectorAll<HTMLElement>("[data-testid='ansatz-contained-loader']"),
+          document.querySelectorAll<HTMLElement>("[data-testid='modelscript-contained-loader']"),
         ).some((el) => getComputedStyle(el).position === "fixed"),
       }));
       assert.strictEqual(
         sandboxLoaderLeak.hasFullScreenLoader,
         false,
-        "HomePolyglotSandbox must not render full-viewport #ansatz-app-loader",
+        "HomePolyglotSandbox must not render full-viewport #modelscript-app-loader",
       );
       assert.strictEqual(
         sandboxLoaderLeak.hasFixedContainedLoader,

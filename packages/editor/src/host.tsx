@@ -6,7 +6,7 @@
  * Decouples visual/code editor workbenches from app-shell contexts (`Theme`,
  * `FeatureFlags`, `Capabilities`, `ModelingPreferences`, `Toast`, `api.ts`,
  * `react-router-dom`, and `virtual:modelscript-language-ui`) so the exact same
- * editor workbench can mount in `apps/web`, the single-language dev ansatz,
+ * editor workbench can mount in `apps/web`, the single-language dev editor,
  * docs embeds, and automated tests.
  */
 
@@ -45,7 +45,7 @@ export interface EditorLanguageToolbarButton {
   icon?: string | undefined;
   iconSvg?: string | undefined;
   views?: EditorToolbarView[] | undefined;
-  targets?: Array<"vscode" | "ansatz" | "artifact"> | undefined;
+  targets?: Array<"vscode" | "editor" | "artifact"> | undefined;
   placement?: "primary" | "overflow" | undefined;
   order?: number | undefined;
   kind?: "action" | "toggle" | undefined;
@@ -62,7 +62,7 @@ export interface ResolvedLanguageToolbarButtons {
 }
 
 export interface EditorLanguageUiRegistry {
-  ansatzPanels: Record<string, () => Promise<{ default: React.ComponentType<never> }>>;
+  editorPanels: Record<string, () => Promise<{ default: React.ComponentType<never> }>>;
   artifactPanels: Record<string, () => Promise<{ default: React.ComponentType<never> }>>;
   simulationCards: Array<{
     id: string;
@@ -81,7 +81,7 @@ function getGlobalLanguageUi(): EditorLanguageUiRegistry {
   const g = globalThis as Record<symbol, EditorLanguageUiRegistry | undefined>;
   if (!g[LANGUAGE_UI_REGISTRY_SYMBOL]) {
     g[LANGUAGE_UI_REGISTRY_SYMBOL] = {
-      ansatzPanels: {},
+      editorPanels: {},
       artifactPanels: {},
       simulationCards: [],
       stencils: {},
@@ -94,12 +94,12 @@ function getGlobalLanguageUi(): EditorLanguageUiRegistry {
 /**
  * Registers language UI panels, simulation cards, stencils, and toolbar buttons into `@modelscript/editor`.
  * Called once at boot by `apps/web` (from `virtual:modelscript-language-ui`) or by
- * `scripts/tools/language-ansatz.ts` (from `virtual:modelscript-ansatz-lang`).
+ * `scripts/tools/language-editor.ts` (from `virtual:modelscript-editor-lang`).
  */
 export function registerEditorLanguageUi(registry: Partial<EditorLanguageUiRegistry>): void {
   const current = getGlobalLanguageUi();
   (globalThis as Record<symbol, EditorLanguageUiRegistry>)[LANGUAGE_UI_REGISTRY_SYMBOL] = {
-    ansatzPanels: registry.ansatzPanels ?? current.ansatzPanels,
+    editorPanels: registry.editorPanels ?? current.editorPanels,
     artifactPanels: registry.artifactPanels ?? current.artifactPanels,
     simulationCards: registry.simulationCards ?? current.simulationCards,
     stencils: registry.stencils ?? current.stencils,
@@ -120,7 +120,7 @@ export function resolveLanguageToolbarButtons(
   buttons: readonly EditorLanguageToolbarButton[] | undefined,
   activeView: Exclude<EditorToolbarView, "*">,
   options?: {
-    target?: "vscode" | "ansatz" | "artifact" | undefined;
+    target?: "vscode" | "editor" | "artifact" | undefined;
     maxPrimary?: number | undefined;
     isFeatureEnabled?: ((flag: string) => boolean) | undefined;
   },
@@ -129,13 +129,13 @@ export function resolveLanguageToolbarButtons(
     return { primary: [], overflow: [], all: [] };
   }
 
-  const target = options?.target ?? "ansatz";
+  const target = options?.target ?? "editor";
   const maxPrimary = options?.maxPrimary ?? 2;
   const isFeatureEnabled = options?.isFeatureEnabled;
 
   const matching = buttons
     .filter((btn) => {
-      const targets = btn.targets && btn.targets.length > 0 ? btn.targets : ["ansatz", "vscode"];
+      const targets = btn.targets && btn.targets.length > 0 ? btn.targets : ["editor", "vscode"];
       if (!targets.includes(target)) return false;
 
       const views = btn.views && btn.views.length > 0 ? btn.views : ["*"];
@@ -166,12 +166,12 @@ export function resolveLanguageToolbarButtons(
 export function useLanguageToolbarButtons(
   languageId: string,
   activeView: Exclude<EditorToolbarView, "*">,
-  options?: { target?: "vscode" | "ansatz" | "artifact"; maxPrimary?: number },
+  options?: { target?: "vscode" | "editor" | "artifact"; maxPrimary?: number },
 ): ResolvedLanguageToolbarButtons {
   const host = useEditorHost();
   const rawButtons = getGlobalLanguageUi().toolbarButtons[languageId];
   return resolveLanguageToolbarButtons(rawButtons, activeView, {
-    target: options?.target ?? "ansatz",
+    target: options?.target ?? "editor",
     maxPrimary: options?.maxPrimary ?? 2,
     isFeatureEnabled: host.isFeatureEnabled ? (flag) => Boolean(host.isFeatureEnabled!(flag)) : undefined,
   });
@@ -280,15 +280,15 @@ export function useEditorToolbarAction(
         handler(detail);
       }
     };
-    window.addEventListener("ansatz:toolbar-action", listener);
-    return () => window.removeEventListener("ansatz:toolbar-action", listener);
+    window.addEventListener("editor:toolbar-action", listener);
+    return () => window.removeEventListener("editor:toolbar-action", listener);
   }, [matcher, handler]);
 }
 
 /**
- * Dispatches a declarative toolbar button click to Ansatz and active language panels.
- * Fires `ansatz:toolbar-action` for general handlers and, when `command` uses the
- * `ansatz:<action>` convention, also dispatches `modelscript:ansatz-command`.
+ * Dispatches a declarative toolbar button click to Editor and active language panels.
+ * Fires `msnet:toolbar-action` for general handlers and, when `command` uses the
+ * `msnet:<action>` convention, also dispatches `modelscript:editor-command`.
  */
 export function dispatchEditorToolbarAction(
   button: EditorLanguageToolbarButton,
@@ -301,11 +301,11 @@ export function dispatchEditorToolbarAction(
     view: context.view,
     active: context.active,
   };
-  window.dispatchEvent(new CustomEvent<EditorToolbarActionEventDetail>("ansatz:toolbar-action", { detail }));
+  window.dispatchEvent(new CustomEvent<EditorToolbarActionEventDetail>("editor:toolbar-action", { detail }));
 
-  if (button.command?.startsWith("ansatz:")) {
-    const action = button.command.slice("ansatz:".length);
-    window.dispatchEvent(new CustomEvent("modelscript:ansatz-command", { detail: { action, button } }));
+  if (button.command?.startsWith("editor:")) {
+    const action = button.command.slice("editor:".length);
+    window.dispatchEvent(new CustomEvent("modelscript:editor-command", { detail: { action, button } }));
   }
 }
 

@@ -695,7 +695,7 @@ export const StudioInspectorSidebar: React.FC<StudioInspectorSidebarProps> = ({
                     font: "inherit",
                     display: "inline",
                   }}
-                  title={isMultiFile ? "Open in VS Code IDE (R)" : "Open in Ansatz (R)"}
+                  title={isMultiFile ? "Open in VS Code IDE (R)" : "Open in ModelScript (R)"}
                 >
                   [R] {isMultiFile ? "IDE" : "Editor"}
                 </button>{" "}

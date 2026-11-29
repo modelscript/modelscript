@@ -72,7 +72,7 @@ function prompt(question: string, hidden = false): Promise<string> {
 export const Login: CommandModule<{}, LoginArgs> = {
   command: "login",
   describe:
-    "Log in to the Ansatz Package Registry or an external ALM host (DOORS Next, Jama, Codebeamer, Polarion, Jira)",
+    "Log in to the ModelScript Package Registry or an external ALM host (DOORS Next, Jama, Codebeamer, Polarion, Jira)",
   builder: (yargs) => {
     return yargs
       .option("host", {

@@ -25,7 +25,7 @@ const LANGUAGE_FLAG_METADATA: Record<string, FlagMetadata> = Object.fromEntries(
       {
         title: `Language: ${lang.label} (${lang.ext})`,
         category: "Languages",
-        description: `Enable or hide ${lang.label} (${lang.ext}) across ansatz, composer, IDE, and study template dialect pickers.`,
+        description: `Enable or hide ${lang.label} (${lang.ext}) across modelscript, composer, IDE, and study template dialect pickers.`,
       } satisfies FlagMetadata,
     ];
   }),
@@ -216,17 +216,17 @@ const FLAG_METADATA: Record<string, FlagMetadata> = {
     category: "Community & Federation",
     description: "Alias for composer_ai_polish — enable AI text polishing in the composer.",
   },
-  ansatz_ai: {
-    title: "Ansatz AI Assistant",
+  modelscript_ai: {
+    title: "ModelScript AI Assistant",
     category: "Advanced",
     description:
-      "Enable hybrid AI copilot in Ansatz (local WebGPU, local Ollama/vLLM, Ansatz cloud models, and 3rd-party BYOK providers with MCP tool calling).",
+      "Enable hybrid AI copilot in ModelScript (local WebGPU, local Ollama/vLLM, ModelScript cloud models, and 3rd-party BYOK providers with MCP tool calling).",
   },
   ml_arena: {
     title: "ML & AI Training Arena / Studio",
     category: "Advanced",
     description:
-      "Enable RLHF Arena, Datasets & Recipes, Models Hub, Training Runs, Leaderboards, Vector Memory, and Ansatz AI Studio.",
+      "Enable RLHF Arena, Datasets & Recipes, Models Hub, Training Runs, Leaderboards, Vector Memory, and ModelScript AI Studio.",
   },
   ai_studio: {
     title: "AI Studio [Alias]",

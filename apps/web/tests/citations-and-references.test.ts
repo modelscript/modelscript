@@ -26,16 +26,19 @@ import {
 } from "../src/util/citations.js";
 
 test("Universal Citations, OpenAlex Scholarly Reference Manager & Source URN Resolution", async (t) => {
-  await t.test("normalizes citation URNs across OpenAlex, DOI, ArXiv, PMID, ISBN, and Ansatz entities", () => {
+  await t.test("normalizes citation URNs across OpenAlex, DOI, ArXiv, PMID, ISBN, and ModelScript entities", () => {
     assert.equal(normalizeCitationUrn("W2108598243"), "urn:openalex:W2108598243");
     assert.equal(normalizeCitationUrn("https://openalex.org/W2108598243"), "urn:openalex:W2108598243");
     assert.equal(normalizeCitationUrn("10.1137/0909014"), "urn:doi:10.1137/0909014");
     assert.equal(normalizeCitationUrn("https://doi.org/10.1137/0909014"), "urn:doi:10.1137/0909014");
     assert.equal(normalizeCitationUrn("arxiv:1706.03762"), "urn:arxiv:1706.03762");
-    assert.equal(normalizeCitationUrn("urn:ansatz:package:Modelica@4.1.0"), "urn:ansatz:package:Modelica@4.1.0");
+    assert.equal(
+      normalizeCitationUrn("urn:modelscript:package:Modelica@4.1.0"),
+      "urn:modelscript:package:Modelica@4.1.0",
+    );
     assert.equal(buildSourcePageUrl("10.1137/0909014"), "/sources/urn%3Adoi%3A10.1137%2F0909014");
-    assert.equal(buildSourcePageUrl("urn:ansatz:post:42"), "/posts/42");
-    assert.equal(buildSourcePageUrl("urn:ansatz:post:2117862858644525056"), "/posts/2117862858644525056");
+    assert.equal(buildSourcePageUrl("urn:modelscript:post:42"), "/posts/42");
+    assert.equal(buildSourcePageUrl("urn:modelscript:post:2117862858644525056"), "/posts/2117862858644525056");
   });
 
   await t.test(
@@ -48,7 +51,7 @@ test("Universal Citations, OpenAlex Scholarly Reference Manager & Source URN Res
         author_display_name: "Constantinos C. Pantelides",
         created_at: "2026-03-15T12:00:00Z",
       });
-      assert.equal(postMeta.urn, "urn:ansatz:post:2117862858644525056");
+      assert.equal(postMeta.urn, "urn:modelscript:post:2117862858644525056");
       assert.equal(postMeta.url, "/@pantelides/status/2117862858644525056");
       assert.equal(postMeta.sourcePageUrl, "/@pantelides/status/2117862858644525056");
       assert.ok(formatCitation(postMeta, "apa").includes("Pantelides"));
@@ -56,7 +59,7 @@ test("Universal Citations, OpenAlex Scholarly Reference Manager & Source URN Res
       assert.ok(formatCitation(postMeta, "ieee").includes("[1]"));
       assert.ok(exportCitation(postMeta, "bibtex").includes("@misc{"));
       assert.ok(exportCitation(postMeta, "ris").includes("TY  - "));
-      assert.ok(exportCitation(postMeta, "csl-json").includes('"id": "urn:ansatz:post:2117862858644525056"'));
+      assert.ok(exportCitation(postMeta, "csl-json").includes('"id": "urn:modelscript:post:2117862858644525056"'));
       assert.ok(exportCitation(postMeta, "cff").includes("cff-version: 1.2.0"));
       assert.ok(exportCitation(postMeta, "enw").includes("%0 "));
 
@@ -66,7 +69,7 @@ test("Universal Citations, OpenAlex Scholarly Reference Manager & Source URN Res
         description: "Modelica Standard Library",
         author: "Modelica Association",
       });
-      assert.equal(pkgMeta.urn, "urn:ansatz:package:Modelica@4.1.0");
+      assert.equal(pkgMeta.urn, "urn:modelscript:package:Modelica@4.1.0");
       assert.ok(exportCitation(pkgMeta, "bibtex").includes("@software{"));
 
       const artMeta = buildCitationFromArtifact({
@@ -75,7 +78,7 @@ test("Universal Citations, OpenAlex Scholarly Reference Manager & Source URN Res
         type: "simulation",
         authorName: "Leon Chua",
       });
-      assert.equal(artMeta.urn, "urn:ansatz:artifact:108");
+      assert.equal(artMeta.urn, "urn:modelscript:artifact:108");
       assert.ok(formatCitation(artMeta, "apa").includes("Chua"));
 
       const repoMeta = buildCitationFromRepo({
@@ -84,7 +87,7 @@ test("Universal Citations, OpenAlex Scholarly Reference Manager & Source URN Res
         project: "lqr-flight-controller",
         description: "LQR flight controller in ModelScript",
       });
-      assert.equal(repoMeta.urn, "urn:ansatz:repo:local/control/lqr-flight-controller");
+      assert.equal(repoMeta.urn, "urn:modelscript:repo:local/control/lqr-flight-controller");
 
       const workMeta = buildCitationFromScholarlyWork({
         urn: "urn:openalex:W2108598243",
@@ -109,7 +112,7 @@ test("Universal Citations, OpenAlex Scholarly Reference Manager & Source URN Res
       const input = [
         "See Pantelides [@urn:openalex:W2108598243] and DASSL [@doi:10.1137/0909014].",
         "Also compare Transformer [@arxiv:1706.03762] and LaTeX style \\cite{urn:openalex:W2045613891}.",
-        "Bare URN reference: urn:ansatz:package:Modelica@4.1.0 in prose.",
+        "Bare URN reference: urn:modelscript:package:Modelica@4.1.0 in prose.",
         "Inline code `[@urn:openalex:W2108598243]` and fenced block:",
         "```modelica",
         "// Do not convert [@doi:10.1137/0909014] inside code",
@@ -122,7 +125,7 @@ test("Universal Citations, OpenAlex Scholarly Reference Manager & Source URN Res
       assert.ok(transformed.includes("(/sources/urn%3Adoi%3A10.1137%2F0909014)"));
       assert.ok(transformed.includes("(/sources/urn%3Aarxiv%3A1706.03762)"));
       assert.ok(transformed.includes("(/sources/urn%3Aopenalex%3AW2045613891)"));
-      assert.ok(transformed.includes("(/sources/urn%3Aansatz%3Apackage%3AModelica%404.1.0)"));
+      assert.ok(transformed.includes("(/sources/urn%3Amodelscript%3Apackage%3AModelica%404.1.0)"));
       assert.ok(transformed.includes("`[@urn:openalex:W2108598243]`"), "Inline code must not be modified");
       assert.ok(
         transformed.includes("// Do not convert [@doi:10.1137/0909014] inside code"),
@@ -161,7 +164,7 @@ test("Universal Citations, OpenAlex Scholarly Reference Manager & Source URN Res
       ),
     );
     assert.ok(modalHtml.includes("Cite this Software Package"));
-    assert.ok(modalHtml.includes("urn:ansatz:package:Modelica@4.1.0"));
+    assert.ok(modalHtml.includes("urn:modelscript:package:Modelica@4.1.0"));
     assert.ok(modalHtml.includes("BibTeX"));
     assert.ok(modalHtml.includes("Open Source Page"));
     assert.ok(modalHtml.includes("Save to References"));
@@ -216,7 +219,7 @@ test("Universal Citations, OpenAlex Scholarly Reference Manager & Source URN Res
         isNotebookMode: false,
         content: "",
         setContent: () => {},
-        setShowAnsatzModal: () => {},
+        setShowModelScriptModal: () => {},
         setShowPackageRepoPicker: () => {},
         setShowCodeSnippetModal: () => {},
         setShowHpcPicker: () => {},
@@ -257,7 +260,7 @@ test("Universal Citations, OpenAlex Scholarly Reference Manager & Source URN Res
           isNotebookMode: false,
           content: "",
           setContent: () => {},
-          setShowAnsatzModal: () => {},
+          setShowModelScriptModal: () => {},
           setShowPackageRepoPicker: () => {},
           setShowCodeSnippetModal: () => {},
           setShowHpcPicker: () => {},

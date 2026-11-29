@@ -1,7 +1,7 @@
 ISO-10303-21;
 HEADER;
 FILE_DESCRIPTION(('High-Pressure Turbine Blade Nominal AP242 CAD'),'2;1');
-FILE_NAME('blade_nominal.step','2026-11-01T14:00:00',('Turbomachinery CAD'),('Ansatz Aero'),'ModelScript STEP','Ansatz','Approved');
+FILE_NAME('blade_nominal.step','2026-11-01T14:00:00',('Turbomachinery CAD'),('Editor Aero'),'ModelScript STEP','Editor','Approved');
 FILE_SCHEMA(('AP242_MANAGED_MODEL_BASED_3D_ENGINEERING_MIM_LF'));
 ENDSEC;
 DATA;

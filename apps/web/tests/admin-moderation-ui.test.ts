@@ -506,11 +506,11 @@ describe("Admin Console & Moderation UI Components Suite", () => {
 
   it("renders SetupWizardPage with 3 deployment tier presets when needsSetup is true and locked view when completed", () => {
     const baseSettings = {
-      instanceName: "Ansatz",
+      instanceName: "ModelScript Network",
       instanceBadge: "",
       instanceTagline: "The Federated Scientific & Engineering Network",
       instanceDescription: "Federated engineering network",
-      contactEmail: "admin@ansatz.social",
+      contactEmail: "admin@modelscript.net",
       brandLogoUrl: "",
       brandLogoDarkUrl: "",
       brandFaviconUrl: "",
@@ -530,13 +530,13 @@ describe("Admin Console & Moderation UI Components Suite", () => {
     const presets = {
       tier0_local_dev: {
         id: "tier0_local_dev" as const,
-        label: "Tier 0: Ansatz Local (Offline Developer Sandbox)",
+        label: "Tier 0: ModelScript Local (Offline Developer Sandbox)",
         description: "Open local registration with zero federation or internet dependencies.",
         registrationMode: "open" as const,
         federationMode: "disabled" as const,
         autoQuarantineReportThreshold: 10,
         backupRetentionCount: 3,
-        instanceName: "Ansatz Local",
+        instanceName: "ModelScript Local",
         instanceBadge: "Local",
         instanceTagline: "Offline Workstation Modeling",
         showPoweredBy: false,
@@ -549,20 +549,20 @@ describe("Admin Console & Moderation UI Components Suite", () => {
         federationMode: "open" as const,
         autoQuarantineReportThreshold: 3,
         backupRetentionCount: 7,
-        instanceName: "Ansatz",
+        instanceName: "ModelScript",
         instanceBadge: "Lab",
         instanceTagline: "Federated Scientific & Engineering Node",
         showPoweredBy: true,
       },
       tier2_corporate: {
         id: "tier2_corporate" as const,
-        label: "Tier 2: Ansatz Enterprise (Corporate Intranet / Air-Gapped Appliance)",
+        label: "Tier 2: ModelScript Enterprise (Corporate Intranet / Air-Gapped Appliance)",
         description: "Email domain allowlist registration with outbound ActivityPub federation disabled.",
         registrationMode: "domain_allowlist" as const,
         federationMode: "disabled" as const,
         autoQuarantineReportThreshold: 5,
         backupRetentionCount: 14,
-        instanceName: "Ansatz Enterprise",
+        instanceName: "ModelScript Enterprise",
         instanceBadge: "Enterprise",
         instanceTagline: "Private Multiphysics Modeling & Simulation Appliance",
         showPoweredBy: true,
@@ -575,7 +575,7 @@ describe("Admin Console & Moderation UI Components Suite", () => {
         federationMode: "open" as const,
         autoQuarantineReportThreshold: 5,
         backupRetentionCount: 30,
-        instanceName: "Ansatz",
+        instanceName: "ModelScript",
         instanceBadge: "",
         instanceTagline: "The Federated Scientific & Engineering Network",
         showPoweredBy: true,
@@ -601,9 +601,9 @@ describe("Admin Console & Moderation UI Components Suite", () => {
       ),
     );
 
-    assert.ok(wizardHtml.includes("Ansatz First-Run Install Wizard"));
+    assert.ok(wizardHtml.includes("ModelScript Network First-Run Install Wizard"));
     assert.ok(wizardHtml.includes("Tier 1: Independent Federated Node"));
-    assert.ok(wizardHtml.includes("Tier 2: Ansatz Enterprise (Corporate Intranet / Air-Gapped Appliance)"));
+    assert.ok(wizardHtml.includes("Tier 2: ModelScript Enterprise (Corporate Intranet / Air-Gapped Appliance)"));
     assert.ok(wizardHtml.includes("Tier 3: Public Flagship Hub"));
     assert.ok(wizardHtml.includes("Upload Bundle (.json)"));
 
@@ -627,7 +627,7 @@ describe("Admin Console & Moderation UI Components Suite", () => {
     );
     assert.ok(lockedHtml.includes("Instance Setup Already Completed"));
     assert.ok(lockedHtml.includes("Re-run Setup Wizard"));
-    assert.ok(lockedHtml.includes("Ansatz"));
+    assert.ok(lockedHtml.includes("ModelScript Network"));
 
     const devModeBarSource = fs.readFileSync(new URL("../src/components/DevModeBar.tsx", import.meta.url), "utf-8");
     assert.ok(devModeBarSource.includes("resetInstanceSetupWizard"));
@@ -647,11 +647,11 @@ describe("Admin Console & Moderation UI Components Suite", () => {
         null,
         React.createElement(AdminSettingsTab, {
           settings: {
-            instanceName: "Ansatz",
+            instanceName: "ModelScript",
             instanceBadge: "Lab",
             instanceTagline: "The Federated Scientific & Engineering Network",
             instanceDescription: "Federated engineering network",
-            contactEmail: "admin@ansatz.social",
+            contactEmail: "admin@modelscript.net",
             registrationMode: "open",
             allowedEmailDomains: [],
             federationMode: "open",
@@ -712,13 +712,13 @@ describe("Admin Console & Moderation UI Components Suite", () => {
         ),
       ),
     );
-    assert.ok(hostHtml.includes("We’re upgrading Ansatz infrastructure"));
-    assert.ok(hostHtml.includes("Open Offline WASM Ansatz"));
+    assert.ok(hostHtml.includes("We’re upgrading ModelScript Network infrastructure"));
+    assert.ok(hostHtml.includes("Open Offline WASM Editor"));
     assert.ok(hostHtml.includes("Subsystem Telemetry Status"));
     assert.ok(hostHtml.includes("Client-Side WASM Compiler &amp; Local DAE Solver"));
 
     const staticMaintHtml = fs.readFileSync(new URL("../public/maintenance.html", import.meta.url), "utf-8");
-    assert.ok(staticMaintHtml.includes("Launch Offline WASM Ansatz"));
+    assert.ok(staticMaintHtml.includes("Launch Offline WASM Editor"));
     assert.ok(staticMaintHtml.includes("/api/v1/instance/banner"));
   });
 
@@ -759,7 +759,7 @@ describe("Admin Console & Moderation UI Components Suite", () => {
         React.createElement(AdminFederationTab, {
           domains: [],
           settings: {
-            instanceName: "Ansatz Lab",
+            instanceName: "ModelScript Lab",
             instanceDescription: "Lab Node",
             contactEmail: "admin@lab.org",
             registrationMode: "invite_only",
@@ -802,7 +802,7 @@ describe("Admin Console & Moderation UI Components Suite", () => {
         ),
       ),
     );
-    assert.ok(upgradeBannerHtml.includes("A new version of Ansatz is available"));
+    assert.ok(upgradeBannerHtml.includes("A new version of ModelScript Network is available"));
     assert.ok(upgradeBannerHtml.includes("Reload"));
     assert.ok(upgradeBannerHtml.includes("Dismiss"));
 

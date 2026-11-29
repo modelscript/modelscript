@@ -441,7 +441,10 @@ export function gitServerRouter(database: LibraryDatabase, options?: GitServerOp
     }
     const { user } = authenticate(req);
     if (!user) {
-      res.setHeader("WWW-Authenticate", `Basic realm="${database.getInstanceSettings().instanceName || "Ansatz"} Git"`);
+      res.setHeader(
+        "WWW-Authenticate",
+        `Basic realm="${database.getInstanceSettings().instanceName || "ModelScript Network"} Git"`,
+      );
       res.status(401).send("Authentication required to access private repository");
       return false;
     }
@@ -535,7 +538,7 @@ export function gitServerRouter(database: LibraryDatabase, options?: GitServerOp
       if (!user) {
         res.setHeader(
           "WWW-Authenticate",
-          `Basic realm="${database.getInstanceSettings().instanceName || "Ansatz"} Git"`,
+          `Basic realm="${database.getInstanceSettings().instanceName || "ModelScript Network"} Git"`,
         );
         res.status(401).send("Authentication required for push");
         return;
@@ -635,7 +638,10 @@ export function gitServerRouter(database: LibraryDatabase, options?: GitServerOp
 
     const { user, tokenScopes } = authenticate(req);
     if (!user) {
-      res.setHeader("WWW-Authenticate", `Basic realm="${database.getInstanceSettings().instanceName || "Ansatz"} Git"`);
+      res.setHeader(
+        "WWW-Authenticate",
+        `Basic realm="${database.getInstanceSettings().instanceName || "ModelScript Network"} Git"`,
+      );
       res.status(401).send("Authentication required for push");
       return;
     }

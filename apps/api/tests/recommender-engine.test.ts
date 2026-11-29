@@ -11,7 +11,7 @@ process.env["NODE_ENV"] = "test";
 
 import jwt from "jsonwebtoken";
 
-const JWT_SECRET = process.env["JWT_SECRET"] || "ansatz-dev-jwt-secret-do-not-use-in-prod";
+const JWT_SECRET = process.env["JWT_SECRET"] || "modelscript-dev-jwt-secret-do-not-use-in-prod";
 
 import { createApp } from "../src/app.js";
 import { LibraryDatabase } from "../src/database.js";

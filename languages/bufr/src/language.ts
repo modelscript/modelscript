@@ -26,7 +26,7 @@ export const bufrLanguage = language({
         shortTitle: "BUFR",
         selector: ["*.bufr", "*.bfr", "*.bufr.txt"],
         priority: "option",
-        targets: ["vscode", "ansatz", "artifact"],
+        targets: ["vscode", "editor", "artifact"],
         entry: "./src/ui/BufrPanel.tsx",
         artifactViewTypes: ["bufr", "bfr"],
       },

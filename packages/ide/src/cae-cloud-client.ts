@@ -59,7 +59,7 @@ export class CaeCloudClient {
   private authToken?: string | undefined;
 
   constructor(
-    private readonly apiBaseUrl = "https://ansatz.social/api/v1",
+    private readonly apiBaseUrl = "https://modelscript.net/api/v1",
     authToken?: string,
   ) {
     this.authToken = authToken;

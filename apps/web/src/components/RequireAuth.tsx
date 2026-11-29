@@ -21,7 +21,7 @@ export interface RequireAuthProps {
 export const RequireAuth: React.FC<RequireAuthProps> = ({ feature, children }) => {
   const { user, isLoading, justLoggedOut } = useAuth();
   const branding = useInstanceBranding();
-  const brandName = branding.instanceName || "Ansatz";
+  const brandName = branding.instanceName || "ModelScript Network";
   const location = useLocation();
 
   if (isLoading) return null;

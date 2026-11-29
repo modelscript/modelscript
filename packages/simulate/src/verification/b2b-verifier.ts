@@ -9,7 +9,7 @@
  * zero-allocation C99 Software-in-the-Loop (SiL).
  */
 
-import { initBltWasm, type DAEBuilder } from "@modelscript/runtime";
+import { getDefaultWasmExports, initBltWasm, type DAEBuilder } from "@modelscript/runtime";
 import type * as cryptoType from "node:crypto";
 import type * as fsType from "node:fs";
 import type * as osType from "node:os";
@@ -55,6 +55,9 @@ export interface B2BVerificationResult {
   maxError: number;
   maxErrorTime: number;
   maxErrorVariable: string;
+  rmse?: number | undefined;
+  nmse?: number | undefined;
+  maxRelError?: number | undefined;
   testedVariables: string[];
   totalSamples: number;
   discrepancies: B2BDiscrepancy[];
@@ -435,7 +438,11 @@ export class B2BEquivalenceVerifier {
     return { times, columns };
   }
 
-  private static compareTrajectories(
+  /**
+   * Compares MiL reference and SiL trajectories, delegating RMSE / NMSE / maxRelErr / discrepancy
+   * computation to WASM `sim_scoreB2BMetrics` when available with automatic TS fallback.
+   */
+  public static compareTrajectories(
     mil: { t: number[]; states: string[]; y: number[][] },
     sil: { times: number[]; columns: Map<string, number[]> },
     meta: {
@@ -445,21 +452,34 @@ export class B2BEquivalenceVerifier {
       compilerUsed: string;
       modelId: string;
       dt: number;
+      disableWasm?: boolean | undefined;
     },
   ): B2BVerificationResult {
     const discrepancies: B2BDiscrepancy[] = [];
     const testedVariables: string[] = [];
-    let maxError = 0.0;
-    let maxErrorTime = 0.0;
-    let maxErrorVar = "";
 
     // Map MiL state names to column index
     const milVarIndex = new Map<string, number>();
     for (let j = 0; j < mil.states.length; j++) {
       milVarIndex.set(mil.states[j]!, j);
-      // Also map sanitized name
       const sanitized = mil.states[j]!.replace(/[^a-zA-Z0-9_]/g, "_");
       milVarIndex.set(sanitized, j);
+    }
+
+    const matchedCols: Array<{ name: string; silVals: number[]; milIdx: number }> = [];
+    for (const [silVarName, silVals] of sil.columns.entries()) {
+      let milIdx = milVarIndex.get(silVarName);
+      if (milIdx === undefined) {
+        for (const [k, v] of milVarIndex.entries()) {
+          if (k.toLowerCase() === silVarName.toLowerCase()) {
+            milIdx = v;
+            break;
+          }
+        }
+      }
+      if (milIdx === undefined) continue;
+      testedVariables.push(silVarName);
+      matchedCols.push({ name: silVarName, silVals, milIdx });
     }
 
     const nSamples = sil.times.length;
@@ -471,7 +491,6 @@ export class B2BEquivalenceVerifier {
       const lastIdx = mil.t.length - 1;
       if (t >= mil.t[lastIdx]!) return mil.y[lastIdx]?.[varIdx] ?? 0.0;
 
-      // Binary search for bracket [low, high]
       let low = 0;
       let high = lastIdx;
       while (high - low > 1) {
@@ -493,49 +512,194 @@ export class B2BEquivalenceVerifier {
       return y0 + alpha * (y1 - y0);
     };
 
-    for (const [silVarName, silVals] of sil.columns.entries()) {
-      let milIdx = milVarIndex.get(silVarName);
-      if (milIdx === undefined) {
-        // Try fuzzy match
-        for (const [k, v] of milVarIndex.entries()) {
-          if (k.toLowerCase() === silVarName.toLowerCase()) {
-            milIdx = v;
-            break;
+    const collectDiscrepanciesTs = (): void => {
+      for (const col of matchedCols) {
+        for (let i = 0; i < nSamples; i++) {
+          const t = sil.times[i]!;
+          if (t < mil.t[0]! - 1e-9 || t > mil.t[mil.t.length - 1]! + 1e-9) continue;
+          const silVal = col.silVals[i] ?? 0.0;
+          const milVal = interpolateMil(t, col.milIdx);
+          const absError = Math.abs(milVal - silVal);
+          const relError = absError / (Math.abs(milVal) + 1e-9);
+          const allowedTol = meta.absTol + meta.relTol * Math.abs(milVal);
+          if (absError > allowedTol) {
+            discrepancies.push({
+              variable: col.name,
+              time: t,
+              milValue: milVal,
+              silValue: silVal,
+              absError,
+              relError,
+              tolerance: allowedTol,
+            });
+          }
+        }
+      }
+    };
+
+    let rmse = 0.0;
+    let nmse = 0.0;
+    let maxRelError = 0.0;
+    let maxError = 0.0;
+    let maxErrorTime = 0.0;
+    let maxErrorVar = "";
+    let usedWasm = false;
+
+    if (
+      !meta.disableWasm &&
+      matchedCols.length > 0 &&
+      nSamples > 0 &&
+      mil.t.length > 0 &&
+      meta.absTol > 0 &&
+      meta.relTol >= 0
+    ) {
+      type B2BWasmExports = {
+        memory?: WebAssembly.Memory;
+        atomicChunkAlloc?: (bytes: number) => number;
+        atomicChunkFree?: (ptr: number, bytes?: number) => void;
+        alloc?: (bytes: number) => number;
+        free?: (ptr: number) => void;
+        __setArgumentsLength?: (len: number) => void;
+        sim_scoreB2BMetrics?: (...args: number[]) => number;
+      };
+      const wasm = getDefaultWasmExports() as B2BWasmExports | null | undefined;
+      if (
+        wasm &&
+        typeof wasm.sim_scoreB2BMetrics === "function" &&
+        wasm.memory instanceof WebAssembly.Memory &&
+        (typeof wasm.atomicChunkAlloc === "function" || typeof wasm.alloc === "function")
+      ) {
+        const numCols = matchedCols.length;
+        const refSteps = mil.t.length;
+        const refOuts = mil.states.length;
+        const allocPtrs: number[] = [];
+        const allocBuf = (bytes: number): number => {
+          const sz = Math.max(bytes, 8);
+          const p =
+            typeof wasm.atomicChunkAlloc === "function" ? wasm.atomicChunkAlloc(sz) >>> 0 : wasm.alloc!(sz) >>> 0;
+          if (p) allocPtrs.push(p);
+          return p;
+        };
+
+        try {
+          const timePtr = allocBuf(nSamples * 8);
+          const trajPtr = allocBuf(nSamples * numCols * 8);
+          const refTimePtr = allocBuf(refSteps * 8);
+          const refTrajPtr = allocBuf(refSteps * refOuts * 8);
+          const sigMapPtr = allocBuf(numCols * 4);
+          const outMetricsPtr = allocBuf(7 * 8);
+
+          if (timePtr && trajPtr && refTimePtr && refTrajPtr && sigMapPtr && outMetricsPtr) {
+            const mem = wasm.memory;
+            new Float64Array(mem.buffer, timePtr, nSamples).set(sil.times);
+            const trajView = new Float64Array(mem.buffer, trajPtr, nSamples * numCols);
+            for (let c = 0; c < numCols; c++) {
+              const vals = matchedCols[c]!.silVals;
+              for (let i = 0; i < nSamples; i++) {
+                trajView[i * numCols + c] = vals[i] ?? 0.0;
+              }
+            }
+
+            new Float64Array(mem.buffer, refTimePtr, refSteps).set(mil.t);
+            const refTrajView = new Float64Array(mem.buffer, refTrajPtr, refSteps * refOuts);
+            for (let i = 0; i < refSteps; i++) {
+              const row = mil.y[i];
+              if (!row) continue;
+              for (let c = 0; c < refOuts; c++) {
+                refTrajView[i * refOuts + c] = row[c] ?? 0.0;
+              }
+            }
+
+            const sigMapView = new Int32Array(mem.buffer, sigMapPtr, numCols);
+            for (let c = 0; c < numCols; c++) {
+              sigMapView[c] = matchedCols[c]!.milIdx;
+            }
+
+            wasm.__setArgumentsLength?.(13);
+            wasm.sim_scoreB2BMetrics(
+              timePtr,
+              trajPtr,
+              nSamples,
+              numCols,
+              refTimePtr,
+              refTrajPtr,
+              refSteps,
+              refOuts,
+              sigMapPtr,
+              numCols,
+              meta.absTol,
+              meta.relTol,
+              outMetricsPtr,
+            );
+
+            const metricsView = new Float64Array(mem.buffer, outMetricsPtr, 7);
+            rmse = metricsView[0]!;
+            nmse = metricsView[1]!;
+            maxRelError = metricsView[2]!;
+            maxError = metricsView[3]!;
+            maxErrorTime = metricsView[4]!;
+            const maxErrCol = Math.round(metricsView[5]!);
+            const discrepancyCount = Math.round(metricsView[6]!);
+            maxErrorVar = matchedCols[maxErrCol]?.name ?? "";
+            if (discrepancyCount > 0) {
+              collectDiscrepanciesTs();
+            }
+            usedWasm = true;
+          }
+        } finally {
+          for (let i = allocPtrs.length - 1; i >= 0; i--) {
+            const p = allocPtrs[i]!;
+            if (typeof wasm.atomicChunkFree === "function") wasm.atomicChunkFree(p);
+            else wasm.free?.(p);
+          }
+        }
+      }
+    }
+
+    if (!usedWasm) {
+      let sumSqErr = 0.0;
+      let sumSqRef = 0.0;
+      let sampleCount = 0;
+
+      for (const col of matchedCols) {
+        for (let i = 0; i < nSamples; i++) {
+          const t = sil.times[i]!;
+          if (t < mil.t[0]! - 1e-9 || t > mil.t[mil.t.length - 1]! + 1e-9) continue;
+          const silVal = col.silVals[i] ?? 0.0;
+          const milVal = interpolateMil(t, col.milIdx);
+
+          const err = silVal - milVal;
+          const absError = Math.abs(err);
+          const relError = absError / (Math.abs(milVal) + 1e-9);
+          const allowedTol = meta.absTol + meta.relTol * Math.abs(milVal);
+
+          sumSqErr += err * err;
+          sumSqRef += milVal * milVal;
+          sampleCount++;
+          if (relError > maxRelError) maxRelError = relError;
+
+          if (absError > maxError) {
+            maxError = absError;
+            maxErrorTime = t;
+            maxErrorVar = col.name;
+          }
+
+          if (absError > allowedTol) {
+            discrepancies.push({
+              variable: col.name,
+              time: t,
+              milValue: milVal,
+              silValue: silVal,
+              absError,
+              relError,
+              tolerance: allowedTol,
+            });
           }
         }
       }
 
-      if (milIdx === undefined) continue;
-      testedVariables.push(silVarName);
-
-      for (let i = 0; i < nSamples; i++) {
-        const t = sil.times[i]!;
-        if (t < mil.t[0]! - 1e-9 || t > mil.t[mil.t.length - 1]! + 1e-9) continue;
-        const silVal = silVals[i] ?? 0.0;
-        const milVal = interpolateMil(t, milIdx);
-
-        const absError = Math.abs(milVal - silVal);
-        const relError = absError / (Math.abs(milVal) + 1e-9);
-        const allowedTol = meta.absTol + meta.relTol * Math.abs(milVal);
-
-        if (absError > maxError) {
-          maxError = absError;
-          maxErrorTime = t;
-          maxErrorVar = silVarName;
-        }
-
-        if (absError > allowedTol) {
-          discrepancies.push({
-            variable: silVarName,
-            time: t,
-            milValue: milVal,
-            silValue: silVal,
-            absError,
-            relError,
-            tolerance: allowedTol,
-          });
-        }
-      }
+      rmse = sampleCount > 0 ? Math.sqrt(sumSqErr / sampleCount) : 0.0;
+      nmse = sampleCount > 0 ? sumSqErr / (sumSqRef + 1e-18) : 0.0;
     }
 
     const passed = discrepancies.length === 0;
@@ -549,6 +713,9 @@ export class B2BEquivalenceVerifier {
       maxError,
       maxErrorTime,
       maxErrorVariable: maxErrorVar || (testedVariables[0] ?? "none"),
+      rmse,
+      nmse,
+      maxRelError,
       testedVariables,
       totalSamples: nSamples,
       discrepancies,

@@ -1,6 +1,6 @@
 {
-  "name": "Ansatz — The Federated Scientific & Engineering Network",
-  "short_name": "Ansatz",
+  "name": "ModelScript Network — The Federated Scientific & Engineering Network",
+  "short_name": "ModelScript",
   "description": "Browser-native simulation, modeling, and cyber-physical systems engineering network powered by ModelScript.",
   "start_url": "/home",
   "display": "standalone",
@@ -9,7 +9,7 @@
   "theme_color": "#0a0f1c",
   "icons": [
     {
-      "src": "/ansatz-logo.svg",
+      "src": "/network-logo.svg",
       "sizes": "any",
       "type": "image/svg+xml",
       "purpose": "any"

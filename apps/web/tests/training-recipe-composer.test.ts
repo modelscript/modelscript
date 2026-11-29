@@ -50,14 +50,14 @@ describe("Training Recipe Composer Helpers & Deep-Link UX", () => {
         version: "1.1.0",
         authorHandle: "@alice@lab-a.edu",
         summary: "QLoRA fine-tune with expanded Dynamic-m zonotope schedule.",
-        baseModel: "ansatz-core-1.5b",
+        baseModel: "modelscript-core-1.5b",
         parameterScale: "1.5B",
         mode: "posttrain-qlora",
         loraRank: 16,
         mStart: 1,
         mMax: 24,
         mCap: 32,
-        embedderId: "ansatz-embed-v1",
+        embedderId: "modelscript-embed-v1",
         embedderHash: "sha256:abc123",
         embedderDimension: 1024,
         quantization: "int8-diskann",
@@ -67,7 +67,7 @@ describe("Training Recipe Composer Helpers & Deep-Link UX", () => {
         },
         memoryPins: [
           {
-            originNode: "ansatz.social",
+            originNode: "modelscript.net",
             packageName: "@modelica/msl-memory",
             version: "4.1.0",
             signerPubkey: "z6MkpTHR8VNsBxYAAW",
@@ -97,12 +97,12 @@ describe("Training Recipe Composer Helpers & Deep-Link UX", () => {
       assert.equal(parsed.packageName, "@grid/ieee39-qlora-recipe");
       assert.equal(parsed.version, "1.1.0");
       assert.equal(parsed.webGpuRunnable, true);
-      assert.equal(parsed.targetModel?.baseModel, "ansatz-core-1.5b");
+      assert.equal(parsed.targetModel?.baseModel, "modelscript-core-1.5b");
       assert.equal(parsed.targetModel?.mode, "posttrain-qlora");
       assert.equal(parsed.dynamicM?.mStart, 1);
       assert.equal(parsed.dynamicM?.mMax, 24);
       assert.equal(parsed.dynamicM?.mCap, 32);
-      assert.equal(parsed.memoryContract?.embedderId, "ansatz-embed-v1");
+      assert.equal(parsed.memoryContract?.embedderId, "modelscript-embed-v1");
       assert.equal(parsed.memoryPins.length, 1);
       assert.equal(parsed.datasetDependencies["@ieee/grid-faults-posttrain"], "^2.1.0");
       assert.equal(parsed.evalMetrics.gate1To4PassRate, 0.94);
@@ -116,20 +116,20 @@ describe("Training Recipe Composer Helpers & Deep-Link UX", () => {
         kind: "memory-shard",
         packageName: "@modelica/msl-memory",
         version: "4.1.0",
-        baseModel: "ansatz-core-1.5b",
+        baseModel: "modelscript-core-1.5b",
         parameterScale: "1.5B",
         mode: "projection-head-align",
         mStart: 1,
         mMax: 16,
         mCap: 32,
-        embedderId: "ansatz-embed-v1",
+        embedderId: "modelscript-embed-v1",
       });
 
       assert.equal(payload.view_type, "memory-shard");
       const parsed = parseTrainingRecipeViewConfig(payload.view_config, payload.title, payload.view_type);
       assert.equal(parsed.kind, "memory-shard");
       assert.equal(parsed.packageName, "@modelica/msl-memory");
-      assert.equal(parsed.memoryContract?.embedderId, "ansatz-embed-v1");
+      assert.equal(parsed.memoryContract?.embedderId, "modelscript-embed-v1");
     });
   });
 
@@ -140,19 +140,19 @@ describe("Training Recipe Composer Helpers & Deep-Link UX", () => {
       packageName: "@grid/ieee39-qlora-recipe",
       version: "1.0.0",
       authorHandle: "@alice@lab-a.edu",
-      baseModel: "ansatz-core-1.5b",
+      baseModel: "modelscript-core-1.5b",
       parameterScale: "1.5B",
       mode: "posttrain-qlora",
       mStart: 1,
       mMax: 16,
       mCap: 32,
-      embedderId: "ansatz-embed-v1",
+      embedderId: "modelscript-embed-v1",
       datasetDependencies: {
         "@modelica/msl-dataset": "^4.1.0",
       },
       memoryPins: [
         {
-          originNode: "ansatz.social",
+          originNode: "modelscript.net",
           packageName: "@modelica/msl-memory",
           version: "4.1.0",
           signerPubkey: "z6MkpTHR8VNsBxYAAW",
@@ -171,20 +171,20 @@ describe("Training Recipe Composer Helpers & Deep-Link UX", () => {
       packageName: "@grid/ieee39-qlora-recipe",
       version: "1.1.0",
       authorHandle: "@bob@lab-b.edu",
-      baseModel: "ansatz-core-1.5b",
+      baseModel: "modelscript-core-1.5b",
       parameterScale: "1.5B",
       mode: "posttrain-qlora",
       mStart: 1,
       mMax: 24,
       mCap: 32,
-      embedderId: "ansatz-embed-v1",
+      embedderId: "modelscript-embed-v1",
       datasetDependencies: {
         "@modelica/msl-dataset": "^4.1.0",
         "@ieee/grid-faults-posttrain": "^2.1.0",
       },
       memoryPins: [
         {
-          originNode: "ansatz.social",
+          originNode: "modelscript.net",
           packageName: "@modelica/msl-memory",
           version: "4.1.0",
           signerPubkey: "z6MkpTHR8VNsBxYAAW",
@@ -218,12 +218,12 @@ describe("Training Recipe Composer Helpers & Deep-Link UX", () => {
     );
 
     it("generates a standalone lab report with eval table, pins, bounties, and BibTeX", () => {
-      const md = buildRecipeBlogMarkdownDraft(childRecipe, undefined, "https://ansatz.social/@bob/status/99");
+      const md = buildRecipeBlogMarkdownDraft(childRecipe, undefined, "https://modelscript.net/@bob/status/99");
 
       assert.match(md, /# IEEE 39-Bus Fault Recovery QLoRA \(1\.5B\)/);
-      assert.match(md, /\| Base Model \| ansatz-core-1\.5b · 1\.5B \(posttrain-qlora\) \|/);
+      assert.match(md, /\| Base Model \| modelscript-core-1\.5b · 1\.5B \(posttrain-qlora\) \|/);
       assert.match(md, /\| Dynamic-m Schedule \| mStart=1 → mMax=24 \(cap 32/);
-      assert.match(md, /\| Embedder \| ansatz-embed-v1 \(1024d, int8-diskann\) \|/);
+      assert.match(md, /\| Embedder \| modelscript-embed-v1 \(1024d, int8-diskann\) \|/);
       assert.match(md, /\| Gate 1–4 Pass Rate \| 94% \|/);
       assert.match(md, /\| Pass@1 \| 78% \|/);
       assert.match(md, /\| Sim RMSE \| 0\.012 \|/);
@@ -234,7 +234,7 @@ describe("Training Recipe Composer Helpers & Deep-Link UX", () => {
       assert.match(md, /Three-phase fault crowbar oscillation/);
       assert.match(md, /\/annotate\/107/);
       assert.match(md, /```bibtex[\s\S]*@misc\{grid_ieee39_qlora_recipe_1_1_0_/);
-      assert.match(md, /https:\/\/ansatz\.social\/@bob\/status\/99/);
+      assert.match(md, /https:\/\/modelscript\.net\/@bob\/status\/99/);
       assert.doesNotMatch(md, /## Semantic Diff/);
     });
 

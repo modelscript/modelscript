@@ -23,7 +23,7 @@ export default function ProfileRepos({ username, isOwnProfile }: { username: str
   const hasRepos = useFeatureFlag(["git_repositories", "repositories"]);
   const { token } = useAuth();
   const branding = useInstanceBranding();
-  const brandName = branding.instanceName || "Ansatz";
+  const brandName = branding.instanceName || "ModelScript Network";
   const navigate = useNavigate();
   const [repos, setRepos] = useState<ProfileRepoItem[]>([]);
   const [loading, setLoading] = useState(true);

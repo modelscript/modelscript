@@ -438,5 +438,5 @@
     "composite": false
   },
   "include": ["scripts/**/*", "eslint.config.ts"],
-  "exclude": ["scripts/ansatz/**"]
+  "exclude": ["scripts/editor/**"]
 }

@@ -19,7 +19,7 @@ import {
   type AdminInstanceSettings,
   type InstanceSetupStatus,
 } from "../api/admin";
-import AnsatzMark from "../components/AnsatzLogo";
+import BrandMark from "../components/BrandLogo";
 import { notifyInstanceBrandingUpdated } from "../InstanceBrandingContext";
 
 export interface SetupWizardPageProps {
@@ -33,13 +33,13 @@ export interface SetupWizardPageProps {
 const DEFAULT_PRESETS: InstanceSetupStatus["presets"] = {
   tier0_local_dev: {
     id: "tier0_local_dev",
-    label: "Tier 0: Ansatz Local (Offline Developer Sandbox)",
+    label: "Tier 0: ModelScript Local (Offline Developer Sandbox)",
     description: "Standalone workstation modeling with open local signup and zero internet dependencies.",
     registrationMode: "open",
     federationMode: "disabled",
     autoQuarantineReportThreshold: 10,
     backupRetentionCount: 3,
-    defaultInstanceName: "Ansatz Local",
+    defaultInstanceName: "ModelScript Local",
     defaultInstanceBadge: "Local",
     defaultDocsBaseUrl: "/docs",
     defaultShowPoweredBy: false,
@@ -50,13 +50,13 @@ const DEFAULT_PRESETS: InstanceSetupStatus["presets"] = {
   },
   tier1_federated: {
     id: "tier1_federated",
-    label: "Tier 1: Ansatz Lab (Independent Federated Node)",
+    label: "Tier 1: ModelScript Lab (Independent Federated Node)",
     description: "Invite-only registration with open ActivityPub federation for research labs and teams.",
     registrationMode: "invite_only",
     federationMode: "open",
     autoQuarantineReportThreshold: 3,
     backupRetentionCount: 7,
-    defaultInstanceName: "Ansatz Lab",
+    defaultInstanceName: "ModelScript Lab",
     defaultInstanceBadge: "Lab",
     defaultDocsBaseUrl: "https://modelscript.org",
     defaultShowPoweredBy: true,
@@ -67,13 +67,13 @@ const DEFAULT_PRESETS: InstanceSetupStatus["presets"] = {
   },
   tier2_corporate: {
     id: "tier2_corporate",
-    label: "Tier 2: Ansatz Enterprise (Corporate Intranet / Air-Gapped Appliance)",
+    label: "Tier 2: ModelScript Enterprise (Corporate Intranet / Air-Gapped Appliance)",
     description: "Email domain allowlist with outbound federation disabled for internal R&D intranets.",
     registrationMode: "domain_allowlist",
     federationMode: "disabled",
     autoQuarantineReportThreshold: 5,
     backupRetentionCount: 14,
-    defaultInstanceName: "Ansatz Enterprise",
+    defaultInstanceName: "ModelScript Enterprise",
     defaultInstanceBadge: "Enterprise",
     defaultDocsBaseUrl: "/docs",
     defaultShowPoweredBy: true,
@@ -84,13 +84,13 @@ const DEFAULT_PRESETS: InstanceSetupStatus["presets"] = {
   },
   tier3_flagship: {
     id: "tier3_flagship",
-    label: "Tier 3: Ansatz Network (Public Community Hub)",
+    label: "Tier 3: ModelScript Network (Public Community Hub)",
     description: "Open public registration with ActivityPub federation, waitlist, and peer invites.",
     registrationMode: "open",
     federationMode: "open",
     autoQuarantineReportThreshold: 5,
     backupRetentionCount: 30,
-    defaultInstanceName: "Ansatz",
+    defaultInstanceName: "ModelScript Network",
     defaultInstanceBadge: "",
     defaultDocsBaseUrl: "https://modelscript.org",
     defaultShowPoweredBy: true,
@@ -150,7 +150,7 @@ export const SetupWizardPage: React.FC<SetupWizardPageProps> = ({ initialStatus 
   const [showPassword, setShowPassword] = useState(false);
 
   // Instance Identity & Core Policies
-  const [instanceName, setInstanceName] = useState(initialStatus?.settings.instanceName || "Ansatz");
+  const [instanceName, setInstanceName] = useState(initialStatus?.settings.instanceName || "ModelScript Network");
   const [instanceNameTouched, setInstanceNameTouched] = useState(false);
   const [instanceBadge, setInstanceBadge] = useState(initialStatus?.settings.instanceBadge ?? "");
   const [registrationMode, setRegistrationMode] = useState<"open" | "invite_only" | "domain_allowlist" | "closed">(
@@ -175,7 +175,7 @@ export const SetupWizardPage: React.FC<SetupWizardPageProps> = ({ initialStatus 
 
   const applyLoadedStatus = (res: InstanceSetupStatus) => {
     setStatus(res);
-    setInstanceName(res.settings.instanceName || "Ansatz");
+    setInstanceName(res.settings.instanceName || "ModelScript Network");
     setInstanceBadge(res.settings.instanceBadge ?? "");
     if (res.settings.registrationMode) {
       setRegistrationMode(res.settings.registrationMode);
@@ -191,14 +191,14 @@ export const SetupWizardPage: React.FC<SetupWizardPageProps> = ({ initialStatus 
       setIngressMode(res.settings.ingressMode);
     }
     if (res.reopened) {
-      setAdminEmail((prev) => prev || res.settings.contactEmail || "admin@ansatz.local");
+      setAdminEmail((prev) => prev || res.settings.contactEmail || "admin@modelscript.local");
       setAdminPassword((prev) => prev || "password123");
     }
     if (res.airgapEnforced) {
       setSelectedTier("tier2_corporate");
       setRegistrationMode("domain_allowlist");
       setFederationMode("disabled");
-      setInstanceName(res.presets?.tier2_corporate?.defaultInstanceName || "Ansatz Enterprise");
+      setInstanceName(res.presets?.tier2_corporate?.defaultInstanceName || "ModelScript Enterprise");
       setInstanceBadge(res.presets?.tier2_corporate?.defaultInstanceBadge ?? "Enterprise");
     }
   };
@@ -340,9 +340,9 @@ export const SetupWizardPage: React.FC<SetupWizardPageProps> = ({ initialStatus 
               },
             }),
         settings: {
-          instanceName: instanceName.trim() || "Ansatz",
+          instanceName: instanceName.trim() || "ModelScript Network",
           instanceBadge: instanceBadge.trim(),
-          contactEmail: adminEmail.trim() || status?.settings.contactEmail || "admin@ansatz.local",
+          contactEmail: adminEmail.trim() || status?.settings.contactEmail || "admin@modelscript.local",
           registrationMode,
           allowedEmailDomains,
           federationMode,
@@ -422,8 +422,8 @@ export const SetupWizardPage: React.FC<SetupWizardPageProps> = ({ initialStatus 
         <ShieldCheckIcon size={36} />
         <h2 style={{ margin: "12px 0 8px", fontSize: "20px", fontWeight: 700 }}>Instance Setup Already Completed</h2>
         <p style={{ margin: "0 0 20px", fontSize: "14px", color: "var(--color-fg-muted)" }}>
-          This {status.settings.instanceName || "Ansatz"} instance (<strong>{status.settings.instanceName}</strong>) is
-          configured and its first-boot setup endpoint is locked.
+          This {status.settings.instanceName || "ModelScript Network"} instance (
+          <strong>{status.settings.instanceName}</strong>) is configured and its first-boot setup endpoint is locked.
         </p>
         <div style={{ display: "flex", gap: "10px", justifyContent: "center", flexWrap: "wrap" }}>
           <button
@@ -495,10 +495,10 @@ export const SetupWizardPage: React.FC<SetupWizardPageProps> = ({ initialStatus 
         }}
       >
         <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
-          <AnsatzMark size={38} accentColor="#06b6d4" />
+          <BrandMark size={38} accentColor="#06b6d4" />
           <div>
             <h1 style={{ margin: 0, fontSize: "21px", fontWeight: 800 }}>
-              {instanceName || "Ansatz"} First-Run Install Wizard
+              {instanceName || "ModelScript Network"} First-Run Install Wizard
             </h1>
             <p style={{ margin: "2px 0 0", fontSize: "13px", color: "var(--color-fg-muted)" }}>
               Choose a deployment profile and create your founding administrator account.
@@ -750,7 +750,7 @@ export const SetupWizardPage: React.FC<SetupWizardPageProps> = ({ initialStatus 
                       setInstanceName(e.target.value);
                       setInstanceNameTouched(true);
                     }}
-                    placeholder="Ansatz"
+                    placeholder="ModelScript Network"
                     style={inputStyle}
                   />
                 </div>
@@ -775,7 +775,7 @@ export const SetupWizardPage: React.FC<SetupWizardPageProps> = ({ initialStatus 
                         setInstanceName(e.target.value);
                         setInstanceNameTouched(true);
                       }}
-                      placeholder="Ansatz"
+                      placeholder="ModelScript Network"
                       style={inputStyle}
                     />
                   </div>

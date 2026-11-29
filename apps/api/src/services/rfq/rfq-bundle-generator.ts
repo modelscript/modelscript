@@ -187,7 +187,7 @@ export class RfqBundleGenerator {
       `Minimum Trace: ${specs.minTraceMm} mm`,
       `Minimum Clearance: ${specs.minClearanceMm} mm`,
       `-----------------------------------------`,
-      `ALL ENGINEERING QUERIES (EQ) MUST BE FILED IN THE ANSATZ CM PORTAL SPACE.`,
+      `ALL ENGINEERING QUERIES (EQ) MUST BE FILED IN THE MODELSCRIPT CM PORTAL SPACE.`,
     ].join("\n");
     files.set("assembly/fabrication_notes.txt", fabNotes);
 

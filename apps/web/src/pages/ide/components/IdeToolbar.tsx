@@ -164,9 +164,9 @@ export const IdeToolbar: React.FC<IdeToolbarProps> = ({
             variant="default"
             leadingVisual={CodeIcon}
             onClick={onOpenInModelScriptEditor}
-            title="Open in Ansatz"
+            title="Open in ModelScript"
           >
-            <ToolbarText>Open in Ansatz</ToolbarText>
+            <ToolbarText>Open in ModelScript</ToolbarText>
           </Button>
         )}
 

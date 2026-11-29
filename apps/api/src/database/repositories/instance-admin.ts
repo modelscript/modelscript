@@ -851,11 +851,17 @@ export class InstanceAdminRepository extends BaseRepository {
 
     return {
       instanceName:
-        process.env["ANSATZ_INSTANCE_NAME"] || process.env["MSX_INSTANCE_NAME"] || map.get("instanceName") || "Ansatz",
+        process.env["MODELSCRIPT_INSTANCE_NAME"] ||
+        process.env["MSX_INSTANCE_NAME"] ||
+        map.get("instanceName") ||
+        "ModelScript Network",
       instanceBadge:
-        process.env["ANSATZ_INSTANCE_BADGE"] ?? process.env["MSX_INSTANCE_BADGE"] ?? map.get("instanceBadge") ?? "",
+        process.env["MODELSCRIPT_INSTANCE_BADGE"] ??
+        process.env["MSX_INSTANCE_BADGE"] ??
+        map.get("instanceBadge") ??
+        "",
       instanceTagline:
-        process.env["ANSATZ_INSTANCE_TAGLINE"] ||
+        process.env["MODELSCRIPT_INSTANCE_TAGLINE"] ||
         process.env["MSX_INSTANCE_TAGLINE"] ||
         map.get("instanceTagline") ||
         "The Federated Scientific & Engineering Network",
@@ -863,24 +869,24 @@ export class InstanceAdminRepository extends BaseRepository {
         map.get("instanceDescription") ||
         "Federated polyglot engineering simulation, Modelica, SysML v2, and digital twin platform.",
       contactEmail:
-        process.env["ANSATZ_CONTACT_EMAIL"] ||
+        process.env["MODELSCRIPT_CONTACT_EMAIL"] ||
         process.env["MSX_CONTACT_EMAIL"] ||
         map.get("contactEmail") ||
-        "admin@ansatz.social",
+        "admin@modelscript.net",
       brandLogoUrl:
-        process.env["ANSATZ_BRAND_LOGO_URL"] || process.env["MSX_BRAND_LOGO_URL"] || map.get("brandLogoUrl") || "",
+        process.env["MODELSCRIPT_BRAND_LOGO_URL"] || process.env["MSX_BRAND_LOGO_URL"] || map.get("brandLogoUrl") || "",
       brandLogoDarkUrl:
-        process.env["ANSATZ_BRAND_LOGO_DARK_URL"] ||
+        process.env["MODELSCRIPT_BRAND_LOGO_DARK_URL"] ||
         process.env["MSX_BRAND_LOGO_DARK_URL"] ||
         map.get("brandLogoDarkUrl") ||
         "",
       brandFaviconUrl:
-        process.env["ANSATZ_BRAND_FAVICON_URL"] ||
+        process.env["MODELSCRIPT_BRAND_FAVICON_URL"] ||
         process.env["MSX_BRAND_FAVICON_URL"] ||
         map.get("brandFaviconUrl") ||
         "",
       brandAccentColor:
-        process.env["ANSATZ_BRAND_ACCENT_COLOR"] ||
+        process.env["MODELSCRIPT_BRAND_ACCENT_COLOR"] ||
         process.env["MSX_BRAND_ACCENT_COLOR"] ||
         map.get("brandAccentColor") ||
         "",
@@ -1249,7 +1255,7 @@ export class InstanceAdminRepository extends BaseRepository {
         ? `Configured as '${publicUrl}'.`
         : publicUrl
           ? `Set to '${publicUrl}' (HTTPS domain recommended for ActivityPub federation).`
-          : "PUBLIC_URL env var not set; defaulting to https://ansatz.social.",
+          : "PUBLIC_URL env var not set; defaulting to https://modelscript.net.",
     });
 
     // 4. JWT_SECRET hardened
@@ -1318,7 +1324,7 @@ export class InstanceAdminRepository extends BaseRepository {
       rawRows.find((r) => r.key === "tunnelToken")?.value ||
       "";
     const tunnelTokenVal = process.env["CLOUDFLARE_TUNNEL_TOKEN"]?.trim() || storedToken.trim();
-    const publicUrl = process.env["PUBLIC_URL"] || "https://ansatz.social";
+    const publicUrl = process.env["PUBLIC_URL"] || "https://modelscript.net";
     const generatedAt = new Date().toISOString();
     const escapeEnvValue = (val: string): string => val.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
     const envLines = [
@@ -1354,7 +1360,7 @@ export class InstanceAdminRepository extends BaseRepository {
 
     const dockerComposeLines = [
       `services:`,
-      `  ansatz-node:`,
+      `  modelscript-node:`,
       `    image: ghcr.io/modelscript/api-ce:latest`,
       `    restart: unless-stopped`,
       `    ports:`,

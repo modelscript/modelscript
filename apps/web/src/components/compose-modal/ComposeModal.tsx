@@ -123,9 +123,9 @@ export const ComposeModal: React.FC<ComposeModalProps> = ({
     if (initializedPayloadRef.current === initialState) return;
     initializedPayloadRef.current = initialState;
 
-    if (initialState.ansatzPayload && artifactId === null) {
+    if (initialState.editorPayload && artifactId === null) {
       const { code, title, dialect, isMultiFile, files, primaryFile, forkedFromArtifactId } =
-        initialState.ansatzPayload;
+        initialState.editorPayload;
       const viewConfigObj: Record<string, unknown> = {
         code,
         dialect: dialect || "modelica",

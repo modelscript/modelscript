@@ -533,7 +533,7 @@ describe("3D WebXR Spatial Diagram Editor — Pure Engines & Integration", () =>
 
     // JSDOM interactive click verification (zero React 19 hook errors)
     const dom = new JSDOM("<!doctype html><html><body><div id='root'></div></body></html>", {
-      url: "https://ansatz.local/spatial",
+      url: "https://modelscript.local/spatial",
     });
     const prevWin = globalThis.window;
     const prevDoc = globalThis.document;

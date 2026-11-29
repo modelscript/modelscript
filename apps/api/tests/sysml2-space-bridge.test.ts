@@ -6,7 +6,7 @@ import test from "node:test";
 import request from "supertest";
 import { createSpaceSysml2Router } from "../src/routes/spaces-sysml2.js";
 
-test("Ansatz Space-Scoped SysML v2 OMG Bridge & GraphQL", async (t) => {
+test("ModelScript Space-Scoped SysML v2 OMG Bridge & GraphQL", async (t) => {
   const app = express();
   app.use(express.json());
   // Mount space-scoped router under /api/v1/spaces
@@ -16,7 +16,7 @@ test("Ansatz Space-Scoped SysML v2 OMG Bridge & GraphQL", async (t) => {
     const res = await request(app).get("/api/v1/spaces/@nasa/artemis-lander/sysml2").expect(200);
 
     assert.equal(res.body["@type"], "Project");
-    assert.equal(res.body["@id"], "urn:ansatz:space:nasa:artemis-lander");
+    assert.equal(res.body["@id"], "urn:modelscript:space:nasa:artemis-lander");
     assert.equal(res.body.defaultBranch.name, "main");
   });
 
@@ -92,7 +92,7 @@ test("Ansatz Space-Scoped SysML v2 OMG Bridge & GraphQL", async (t) => {
       .expect(200);
 
     assert.ok(res.body.data?.projects);
-    const spaceProj = res.body.data.projects.find((p: any) => p.id === "urn:ansatz:space:nasa:artemis-lander");
+    const spaceProj = res.body.data.projects.find((p: any) => p.id === "urn:modelscript:space:nasa:artemis-lander");
     assert.ok(spaceProj, "Space project should be resolved in GraphQL");
     assert.ok(spaceProj.commits.length >= 1);
     const commit = spaceProj.commits.find((c: any) => c.elements.length > 0);

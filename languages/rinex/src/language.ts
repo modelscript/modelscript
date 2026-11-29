@@ -26,7 +26,7 @@ export const rinexLanguage = language({
         shortTitle: "RINEX",
         selector: ["*.obs", "*.nav", "*.rnx", "*.24o", "*.24n"],
         priority: "option",
-        targets: ["vscode", "ansatz", "artifact"],
+        targets: ["vscode", "editor", "artifact"],
         entry: "./src/ui/RinexPanel.tsx",
         artifactViewTypes: ["rinex", "obs", "nav"],
       },

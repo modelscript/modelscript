@@ -1455,13 +1455,21 @@ export function resolveVarToArrayCtor(dae: DaeBuilder, pool: ArenaStringPool, ex
           let flPtrArr = g_activeFlattenerPtr;
           let probe1 = pool.concatIds(concatArrayIndex1D(pool, prefixId, 1), suffixId);
           let hasProbe1 = dae.lookupVariableByName(probe1) >= 0 ||
-            (flPtrArr != 0 && changetype<ModelicaFlattener>(flPtrArr).isRecordPrefix(probe1));
+            dae.lookupVariableByName(concatArrayIndex1D(pool, probe1, 1)) >= 0 ||
+            dae.lookupVariableByName(concatArrayIndex2D(pool, probe1, 1, 1)) >= 0 ||
+            (flPtrArr != 0 &&
+              (changetype<ModelicaFlattener>(flPtrArr).isRecordPrefix(probe1) ||
+                changetype<ModelicaFlattener>(flPtrArr).hasArrayShape(probe1)));
           if (hasProbe1) {
             let count: u32 = 1;
             while (true) {
               let probeNext = pool.concatIds(concatArrayIndex1D(pool, prefixId, count + 1), suffixId);
               if (dae.lookupVariableByName(probeNext) >= 0 ||
-                  (flPtrArr != 0 && changetype<ModelicaFlattener>(flPtrArr).isRecordPrefix(probeNext))) {
+                  dae.lookupVariableByName(concatArrayIndex1D(pool, probeNext, 1)) >= 0 ||
+                  dae.lookupVariableByName(concatArrayIndex2D(pool, probeNext, 1, 1)) >= 0 ||
+                  (flPtrArr != 0 &&
+                    (changetype<ModelicaFlattener>(flPtrArr).isRecordPrefix(probeNext) ||
+                      changetype<ModelicaFlattener>(flPtrArr).hasArrayShape(probeNext)))) {
                 count++;
               } else {
                 break;
@@ -1482,13 +1490,21 @@ export function resolveVarToArrayCtor(dae: DaeBuilder, pool: ArenaStringPool, ex
           }
           let probe2 = pool.concatIds(concatArrayIndex2D(pool, prefixId, 1, 1), suffixId);
           let hasProbe2 = dae.lookupVariableByName(probe2) >= 0 ||
-            (flPtrArr != 0 && changetype<ModelicaFlattener>(flPtrArr).isRecordPrefix(probe2));
+            dae.lookupVariableByName(concatArrayIndex1D(pool, probe2, 1)) >= 0 ||
+            dae.lookupVariableByName(concatArrayIndex2D(pool, probe2, 1, 1)) >= 0 ||
+            (flPtrArr != 0 &&
+              (changetype<ModelicaFlattener>(flPtrArr).isRecordPrefix(probe2) ||
+                changetype<ModelicaFlattener>(flPtrArr).hasArrayShape(probe2)));
           if (hasProbe2) {
             let dim1: u32 = 1;
             while (true) {
               let pRow = pool.concatIds(concatArrayIndex2D(pool, prefixId, dim1 + 1, 1), suffixId);
               if (dae.lookupVariableByName(pRow) >= 0 ||
-                  (flPtrArr != 0 && changetype<ModelicaFlattener>(flPtrArr).isRecordPrefix(pRow))) {
+                  dae.lookupVariableByName(concatArrayIndex1D(pool, pRow, 1)) >= 0 ||
+                  dae.lookupVariableByName(concatArrayIndex2D(pool, pRow, 1, 1)) >= 0 ||
+                  (flPtrArr != 0 &&
+                    (changetype<ModelicaFlattener>(flPtrArr).isRecordPrefix(pRow) ||
+                      changetype<ModelicaFlattener>(flPtrArr).hasArrayShape(pRow)))) {
                 dim1++;
               } else {
                 break;
@@ -1498,7 +1514,11 @@ export function resolveVarToArrayCtor(dae: DaeBuilder, pool: ArenaStringPool, ex
             while (true) {
               let pCol = pool.concatIds(concatArrayIndex2D(pool, prefixId, 1, dim2 + 1), suffixId);
               if (dae.lookupVariableByName(pCol) >= 0 ||
-                  (flPtrArr != 0 && changetype<ModelicaFlattener>(flPtrArr).isRecordPrefix(pCol))) {
+                  dae.lookupVariableByName(concatArrayIndex1D(pool, pCol, 1)) >= 0 ||
+                  dae.lookupVariableByName(concatArrayIndex2D(pool, pCol, 1, 1)) >= 0 ||
+                  (flPtrArr != 0 &&
+                    (changetype<ModelicaFlattener>(flPtrArr).isRecordPrefix(pCol) ||
+                      changetype<ModelicaFlattener>(flPtrArr).hasArrayShape(pCol)))) {
                 dim2++;
               } else {
                 break;
@@ -1509,7 +1529,11 @@ export function resolveVarToArrayCtor(dae: DaeBuilder, pool: ArenaStringPool, ex
               let rowStart = tempBuffer.length;
               for (let j: u32 = 1; j <= dim2; j++) {
                 let elemNameId = pool.concatIds(concatArrayIndex2D(pool, prefixId, i, j), suffixId);
-                tempBuffer.push(dae.addExpression(ExprKind.Name, elemNameId));
+                let elemExpr = dae.addExpression(ExprKind.Name, elemNameId);
+                if (!allowRecordPrefix) {
+                  elemExpr = resolveVarToArrayCtor(dae, pool, elemExpr, tempBuffer, false);
+                }
+                tempBuffer.push(elemExpr);
               }
               let rowCtorId = addArrayCtorFromChunked(dae, tempBuffer, rowStart, dim2);
               tempBuffer.length = rowStart;
@@ -12205,27 +12229,10 @@ export class WasmExprVisitor {
         let argExpr = this.visitLoc(argChild);
         if (argExpr != 0xffffffff) {
           let argKind = this.dae.getExprKind(argExpr);
-          if (argKind == ExprKind.IntLiteral || argKind == ExprKind.RealLiteral) {
-            return this.dae.addRealLiteral(0.0);
-          }
-          if (argKind == ExprKind.Name) {
-            let nameId = this.dae.getExprData1(argExpr);
-            let vi = this.dae.lookupVariableByName(nameId);
-            if (vi >= 0) {
-              let vari = VarAccessor.at(this.dae.getVarData(), vi as u32).variability;
-              if (vari == Variability.Constant || vari == Variability.Parameter) {
-                return this.dae.addRealLiteral(0.0);
-              }
-            } else if (this.hasArrayShape(nameId)) {
-              let ndims = this.getArrayNDims(nameId);
-              if (ndims >= 1 && this.isArrayConstOrParam(nameId)) {
-                let zeroArr = this.buildZeroArrayForShape(nameId, 1, ndims);
-                if (zeroArr != 0xffffffff) return zeroArr;
-              }
-            }
-            return this.dae.addDer(argExpr);
-          }
           if (
+            argKind == ExprKind.IntLiteral ||
+            argKind == ExprKind.RealLiteral ||
+            argKind == ExprKind.Name ||
             argKind == ExprKind.Subscript ||
             argKind == ExprKind.ArrayCtor ||
             argKind == ExprKind.Binary ||
@@ -12234,7 +12241,8 @@ export class WasmExprVisitor {
             argKind == ExprKind.Call ||
             argKind == ExprKind.IfElse
           ) {
-            return this.dae.addDer(argExpr);
+            let isOmcCompat = this.flattenerPtr != 0 && changetype<ModelicaFlattener>(this.flattenerPtr).isOmcCompatibility;
+            return this.distributeDerExpr(argExpr, isOmcCompat);
           }
           return 0xffffffff;
         }
@@ -12242,6 +12250,139 @@ export class WasmExprVisitor {
     }
 
     return 0xffffffff;
+  }
+
+  private isZeroRealExpr(id: u32): boolean {
+    return id < this.dae.exprCount &&
+      this.dae.getExprKind(id) == ExprKind.RealLiteral &&
+      this.dae.getExprRealValue(id) == 0.0;
+  }
+
+  private distributeDerExpr(exprId: u32, isOmcCompat: boolean, depth: i32 = 0): u32 {
+    if (exprId >= this.dae.exprCount || depth > 24) return this.dae.addDer(exprId);
+    let k = this.dae.getExprKind(exprId);
+    if (k == ExprKind.IntLiteral || k == ExprKind.RealLiteral) {
+      return this.dae.addRealLiteral(0.0);
+    }
+    if (k == ExprKind.Name) {
+      let nameId = this.dae.getExprData1(exprId);
+      let vi = this.dae.lookupVariableByName(nameId);
+      if (vi >= 0) {
+        let vari = VarAccessor.at(this.dae.getVarData(), vi as u32).variability;
+        if (vari == Variability.Constant || vari == Variability.Parameter) {
+          return this.dae.addRealLiteral(0.0);
+        }
+      } else if (this.hasArrayShape(nameId)) {
+        let ndims = this.getArrayNDims(nameId);
+        if (ndims >= 1 && this.isArrayConstOrParam(nameId)) {
+          let zeroArr = this.buildZeroArrayForShape(nameId, 1, ndims);
+          if (zeroArr != 0xffffffff) return zeroArr;
+        }
+      }
+      return this.dae.addDer(exprId);
+    }
+    if (k == ExprKind.ArrayCtor) {
+      let n = getArrayCtorCount(this.dae, exprId);
+      let elems = new StaticArray<u32>(n as i32);
+      for (let i: u32 = 0; i < n; i++) {
+        unchecked(elems[i as i32] = this.distributeDerExpr(getArrayCtorElement(this.dae, exprId, i), isOmcCompat, depth + 1));
+      }
+      let start = this.tempBuffer.length;
+      for (let i: u32 = 0; i < n; i++) {
+        this.tempBuffer.push(unchecked(elems[i as i32]));
+      }
+      let res = addArrayCtorFromChunked(this.dae, this.tempBuffer, start, n);
+      this.tempBuffer.length = start;
+      return res;
+    }
+    if (k == ExprKind.Negate) {
+      let innerDer = this.distributeDerExpr(this.dae.getExprLeft(exprId), isOmcCompat, depth + 1);
+      if (this.isZeroRealExpr(innerDer)) return innerDer;
+      return this.dae.addExpression(ExprKind.Negate, 0, innerDer);
+    }
+    if (k == ExprKind.Unary && this.dae.getExprData1(exprId) == (UnaryOp.Negate as u32)) {
+      let innerDer = this.distributeDerExpr(this.dae.getExprLeft(exprId), isOmcCompat, depth + 1);
+      if (this.isZeroRealExpr(innerDer)) return innerDer;
+      return this.dae.addExpression(ExprKind.Unary, UnaryOp.Negate as u32, innerDer);
+    }
+    if (k == ExprKind.IfElse && !isOmcCompat) {
+      let condId = this.dae.getExprData1(exprId);
+      let dThen = this.distributeDerExpr(this.dae.getExprLeft(exprId), isOmcCompat, depth + 1);
+      let dElse = this.distributeDerExpr(this.dae.getExprRight(exprId), isOmcCompat, depth + 1);
+      return this.dae.addIfElse(condId, dThen, dElse);
+    }
+    if (k == ExprKind.Binary) {
+      let op = this.dae.getExprData1(exprId) as u16;
+      let leftId = this.dae.getExprLeft(exprId);
+      let rightId = this.dae.getExprRight(exprId);
+      if (op == (BinOp.Add as u16) || op == (BinOp.Sub as u16)) {
+        let dLeft = this.distributeDerExpr(leftId, isOmcCompat, depth + 1);
+        let dRight = this.distributeDerExpr(rightId, isOmcCompat, depth + 1);
+        if (!isOmcCompat) {
+          let lZero = this.isZeroRealExpr(dLeft);
+          let rZero = this.isZeroRealExpr(dRight);
+          if (lZero && rZero) return dLeft;
+          if (rZero) return dLeft;
+          if (lZero) {
+            return op == (BinOp.Add as u16) ? dRight : this.dae.addExpression(ExprKind.Negate, 0, dRight);
+          }
+        }
+        return this.dae.addBinaryExpr(op, dLeft, dRight);
+      }
+      if (!isOmcCompat) {
+        if (op == (BinOp.Mul as u16)) {
+          let dLeft = this.distributeDerExpr(leftId, isOmcCompat, depth + 1);
+          let dRight = this.distributeDerExpr(rightId, isOmcCompat, depth + 1);
+          let lZero = this.isZeroRealExpr(dLeft);
+          let rZero = this.isZeroRealExpr(dRight);
+          if (lZero && rZero) return dLeft;
+          if (lZero) return this.dae.addBinaryExpr(BinOp.Mul as u16, leftId, dRight);
+          if (rZero) return this.dae.addBinaryExpr(BinOp.Mul as u16, dLeft, rightId);
+          return this.dae.addBinaryExpr(
+            BinOp.Add as u16,
+            this.dae.addBinaryExpr(BinOp.Mul as u16, dLeft, rightId),
+            this.dae.addBinaryExpr(BinOp.Mul as u16, leftId, dRight),
+          );
+        }
+        if (op == (BinOp.Div as u16)) {
+          let dLeft = this.distributeDerExpr(leftId, isOmcCompat, depth + 1);
+          let dRight = this.distributeDerExpr(rightId, isOmcCompat, depth + 1);
+          let lZero = this.isZeroRealExpr(dLeft);
+          let rZero = this.isZeroRealExpr(dRight);
+          if (lZero && rZero) return dLeft;
+          if (rZero) return this.dae.addBinaryExpr(BinOp.Div as u16, dLeft, rightId);
+          let prodR = this.dae.addBinaryExpr(BinOp.Mul as u16, leftId, dRight);
+          let num = lZero
+            ? this.dae.addExpression(ExprKind.Negate, 0, prodR)
+            : this.dae.addBinaryExpr(BinOp.Sub as u16, this.dae.addBinaryExpr(BinOp.Mul as u16, dLeft, rightId), prodR);
+          let den = this.dae.addBinaryExpr(BinOp.Pow as u16, rightId, this.dae.addRealLiteral(2.0));
+          return this.dae.addBinaryExpr(BinOp.Div as u16, num, den);
+        }
+        if (op == (BinOp.Pow as u16) && rightId < this.dae.exprCount) {
+          let rk = this.dae.getExprKind(rightId);
+          let hasExp = rk == ExprKind.RealLiteral || rk == ExprKind.IntLiteral;
+          if (hasExp) {
+            let expVal: f64 = rk == ExprKind.RealLiteral
+              ? this.dae.getExprRealValue(rightId)
+              : (this.dae.getExprData1(rightId) as i32) as f64;
+            if (expVal == 0.0) return this.dae.addRealLiteral(0.0);
+            let dLeft = this.distributeDerExpr(leftId, isOmcCompat, depth + 1);
+            if (this.isZeroRealExpr(dLeft)) return dLeft;
+            if (expVal == 1.0) return dLeft;
+            let coeff = this.dae.addRealLiteral(expVal);
+            let basePow = expVal == 2.0
+              ? leftId
+              : this.dae.addBinaryExpr(BinOp.Pow as u16, leftId, this.dae.addRealLiteral(expVal - 1.0));
+            return this.dae.addBinaryExpr(
+              BinOp.Mul as u16,
+              this.dae.addBinaryExpr(BinOp.Mul as u16, coeff, basePow),
+              dLeft,
+            );
+          }
+        }
+      }
+    }
+    return this.dae.addDer(exprId);
   }
 
   private isArrayConstOrParam(baseNameId: u32): boolean {
@@ -16941,6 +17082,73 @@ export class ModelicaFlattener {
     return emitted;
   }
 
+  /**
+   * Distributes an array-valued `if ... elseif ... else ...` expression into an `ArrayCtor`
+   * of element-wise `IfElse` expressions. Returns `exprId` unchanged when all branches are scalar.
+   */
+  distributeIfElseOverArrays(exprId: u32, pool: ArenaStringPool, depth: i32 = 0): u32 {
+    if (exprId >= this.dae.exprCount || depth > 24) return exprId;
+    if (this.dae.getExprKind(exprId) != ExprKind.IfElse) return exprId;
+    let condId = this.dae.getExprData1(exprId);
+    let rawThen = this.dae.getExprLeft(exprId);
+    let rawElse = this.dae.getExprRight(exprId);
+
+    let thenExpr = resolveVarToArrayCtor(this.dae, pool, rawThen, this.exprVisitor.tempBuffer);
+    if (this.dae.getExprKind(thenExpr) == ExprKind.IfElse) {
+      thenExpr = this.distributeIfElseOverArrays(thenExpr, pool, depth + 1);
+      if (this.hasError) return exprId;
+    }
+
+    let elseExpr = resolveVarToArrayCtor(this.dae, pool, rawElse, this.exprVisitor.tempBuffer);
+    if (this.dae.getExprKind(elseExpr) == ExprKind.IfElse) {
+      elseExpr = this.distributeIfElseOverArrays(elseExpr, pool, depth + 1);
+      if (this.hasError) return exprId;
+    }
+
+    let tKind = this.dae.getExprKind(thenExpr);
+    let eKind = this.dae.getExprKind(elseExpr);
+    if (tKind == ExprKind.ArrayCtor && eKind == ExprKind.ArrayCtor) {
+      let tCount = getArrayCtorCount(this.dae, thenExpr);
+      let eCount = getArrayCtorCount(this.dae, elseExpr);
+      if (tCount != eCount) {
+        this.setError(WasmBailReason.IfExprArraySize);
+        return exprId;
+      }
+      if (tCount == 0) return thenExpr;
+      let tFirst = getArrayCtorElement(this.dae, thenExpr, 0);
+      let eFirst = getArrayCtorElement(this.dae, elseExpr, 0);
+      let tFirstKind = this.dae.getExprKind(tFirst);
+      let eFirstKind = this.dae.getExprKind(eFirst);
+      if ((tFirstKind == ExprKind.ArrayCtor && eFirstKind != ExprKind.ArrayCtor) ||
+          (tFirstKind != ExprKind.ArrayCtor && eFirstKind == ExprKind.ArrayCtor)) {
+        this.setError(WasmBailReason.IfExprArrayNesting);
+        return exprId;
+      }
+      let elemIds = new StaticArray<u32>(tCount as i32);
+      for (let i: u32 = 0; i < tCount; i++) {
+        let tElem = getArrayCtorElement(this.dae, thenExpr, i);
+        let eElem = getArrayCtorElement(this.dae, elseExpr, i);
+        let elemIf = this.dae.addIfElse(condId, tElem, eElem);
+        if (this.dae.getExprKind(tElem) == ExprKind.ArrayCtor) {
+          elemIf = this.distributeIfElseOverArrays(elemIf, pool, depth + 1);
+          if (this.hasError) return exprId;
+        }
+        unchecked(elemIds[i as i32] = elemIf);
+      }
+      let start = this.exprVisitor.tempBuffer.length;
+      for (let i: u32 = 0; i < tCount; i++) {
+        this.exprVisitor.tempBuffer.push(unchecked(elemIds[i as i32]));
+      }
+      let arrId = addArrayCtorFromChunked(this.dae, this.exprVisitor.tempBuffer, start, tCount);
+      this.exprVisitor.tempBuffer.length = start;
+      return arrId;
+    } else if (tKind == ExprKind.ArrayCtor || eKind == ExprKind.ArrayCtor) {
+      this.setError(WasmBailReason.IfExprArrayScalarMix);
+      return exprId;
+    }
+    return exprId;
+  }
+
   emitExpandedEquation(lhs: u32, rhs: u32, isInitial: boolean): u32 {
     let exprData = this.dae.getExprData();
     let lExpr = ExprAccessor.at(exprData, lhs);
@@ -17024,55 +17232,20 @@ export class ModelicaFlattener {
     }
 
     if (rKind == ExprKind.IfElse || lKind == ExprKind.IfElse) {
-      let ifExpr = rKind == ExprKind.IfElse ? rhs : lhs;
       let pool = this.dae.getStringPool();
-      let thenExpr = resolveVarToArrayCtor(this.dae, pool, this.dae.getExprLeft(ifExpr), this.exprVisitor.tempBuffer);
-      let elseExpr = resolveVarToArrayCtor(this.dae, pool, this.dae.getExprRight(ifExpr), this.exprVisitor.tempBuffer);
-      let tKind = this.dae.getExprKind(thenExpr);
-      let eKind = this.dae.getExprKind(elseExpr);
-      if (tKind == ExprKind.ArrayCtor && eKind == ExprKind.ArrayCtor) {
-        let tCount = getArrayCtorCount(this.dae, thenExpr);
-        let eCount = getArrayCtorCount(this.dae, elseExpr);
-        if (tCount != eCount) {
-          this.setError(WasmBailReason.IfExprArraySize);
-          return 0;
+      if (lKind == ExprKind.IfElse) {
+        let expandedL = this.distributeIfElseOverArrays(lhs, pool);
+        if (this.hasError) return 0;
+        if (expandedL != lhs) {
+          return this.emitExpandedEquation(expandedL, rhs, isInitial);
         }
-        if (tCount > 0) {
-          let tFirst = getArrayCtorElement(this.dae, thenExpr, 0);
-          let eFirst = getArrayCtorElement(this.dae, elseExpr, 0);
-          let tFirstKind = this.dae.getExprKind(tFirst);
-          let eFirstKind = this.dae.getExprKind(eFirst);
-          if ((tFirstKind == ExprKind.ArrayCtor && eFirstKind != ExprKind.ArrayCtor) ||
-              (tFirstKind != ExprKind.ArrayCtor && eFirstKind == ExprKind.ArrayCtor)) {
-            this.setError(WasmBailReason.IfExprArrayNesting);
-            return 0;
-          }
-          let otherExpr = resolveVarToArrayCtor(this.dae, pool, rKind == ExprKind.IfElse ? lhs : rhs, this.exprVisitor.tempBuffer);
-          if (this.dae.getExprKind(otherExpr) == ExprKind.ArrayCtor) {
-            let oCount = getArrayCtorCount(this.dae, otherExpr);
-            if (oCount != tCount) {
-              this.setError(WasmBailReason.ArrayEquationSize);
-              return 0;
-            }
-            let condId = this.dae.getExprData1(ifExpr);
-            let total: u32 = 0;
-            for (let i: u32 = 0; i < tCount; i++) {
-              let tElem = getArrayCtorElement(this.dae, thenExpr, i);
-              let eElem = getArrayCtorElement(this.dae, elseExpr, i);
-              let oElem = getArrayCtorElement(this.dae, otherExpr, i);
-              let elemIf = this.dae.addIfElse(condId, tElem, eElem);
-              let count = rKind == ExprKind.IfElse
-                ? this.emitExpandedEquation(oElem, elemIf, isInitial)
-                : this.emitExpandedEquation(elemIf, oElem, isInitial);
-              if (this.hasError) return 0;
-              total += count;
-            }
-            return total;
-          }
+      }
+      if (rKind == ExprKind.IfElse) {
+        let expandedR = this.distributeIfElseOverArrays(rhs, pool);
+        if (this.hasError) return 0;
+        if (expandedR != rhs) {
+          return this.emitExpandedEquation(lhs, expandedR, isInitial);
         }
-      } else if (tKind == ExprKind.ArrayCtor || eKind == ExprKind.ArrayCtor) {
-        this.setError(WasmBailReason.IfExprArrayScalarMix);
-        return 0;
       }
     }
 
@@ -22401,6 +22574,10 @@ export class ModelicaFlattener {
     }
 
     // 5. Infer flexible (`:`) array dimensions from binding expressions and validate array/binding shape consistency
+    if (valExprId != 0xffffffff && this.dae.getExprKind(valExprId) == ExprKind.IfElse) {
+      valExprId = this.distributeIfElseOverArrays(valExprId, pool);
+      if (this.hasError) return 0;
+    }
     let hasSubscripts = declNDims > 0 || clauseNDims > 0 || !locIsNull(declSubscripts) || clauseDim1 > 0 || declHasExplicitZero || clauseHasExplicitZero;
     let isExplicitZero = declHasExplicitZero || clauseHasExplicitZero;
     let isArrayCtor = valExprId != 0xffffffff && this.dae.getExprKind(valExprId) == ExprKind.ArrayCtor;

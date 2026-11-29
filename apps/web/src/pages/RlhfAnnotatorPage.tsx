@@ -3,9 +3,9 @@
 import CodeEditor from "@modelscript/editor/workbench/Code";
 import ModelScriptEditor from "@modelscript/editor/workbench/ModelScriptEditor";
 import type {
-  AnsatzHypergraphTokenOverride,
-  AnsatzRelationalHypergraphRecord,
-  AnsatzRelationalTokenSpan,
+  EditorHypergraphTokenOverride,
+  EditorRelationalHypergraphRecord,
+  EditorRelationalTokenSpan,
 } from "@modelscript/editor/workbench/util/lsp-bridge";
 import type {
   ApiHypergraphOverride,
@@ -35,7 +35,7 @@ interface CandidateDetail {
   tokenCount: number;
   weightedVotes: number;
   formalCert: FormalCert | null;
-  hypergraph?: AnsatzRelationalHypergraphRecord | undefined;
+  hypergraph?: EditorRelationalHypergraphRecord | undefined;
 }
 
 interface ChallengeDetail {
@@ -45,7 +45,7 @@ interface ChallengeDetail {
   title: string;
   prompt: string;
   sourceCode: string | null;
-  sourceHypergraph: AnsatzRelationalHypergraphRecord | null;
+  sourceHypergraph: EditorRelationalHypergraphRecord | null;
   deltaTTrigger: number | null;
   candidates: CandidateDetail[];
   stats: { totalAnnotations: number; tieWeight: number; bothBadWeight: number };
@@ -160,7 +160,7 @@ const RATIONALE_TAGS = [
   "idiomatic-structure",
 ];
 
-function isPunctuationOnlyToken(span: AnsatzRelationalTokenSpan): boolean {
+function isPunctuationOnlyToken(span: EditorRelationalTokenSpan): boolean {
   const trimmed = span.text.trim();
   if (!trimmed) return true;
   if (span.symbolName) return false;
@@ -174,15 +174,15 @@ function normalizeRelSign(sign: number): -1 | 0 | 1 {
 }
 
 function mergeVisualOverrides(
-  prev: AnsatzHypergraphTokenOverride[],
+  prev: EditorHypergraphTokenOverride[],
   incoming: ApiHypergraphOverride[],
-): AnsatzHypergraphTokenOverride[] {
+): EditorHypergraphTokenOverride[] {
   if (incoming.length === 0) return prev;
   const next = [...prev];
   let changed = false;
 
   for (const item of incoming) {
-    const normalized: AnsatzHypergraphTokenOverride = {
+    const normalized: EditorHypergraphTokenOverride = {
       groupId: item.groupId,
       relTypeId: item.relTypeId,
       relSign: normalizeRelSign(item.relSign),
@@ -210,7 +210,7 @@ function mergeVisualOverrides(
       changed = true;
     } else {
       const existing = next[matchIdx]!;
-      const merged: AnsatzHypergraphTokenOverride = { ...existing, ...normalized };
+      const merged: EditorHypergraphTokenOverride = { ...existing, ...normalized };
       if (
         existing.groupId !== merged.groupId ||
         existing.relTypeId !== merged.relTypeId ||
@@ -261,16 +261,16 @@ export const RlhfAnnotatorPage: React.FC = () => {
   const [fixCode, setFixCode] = useState("");
 
   // Tolerance / group_id labeling state
-  const [overrides, setOverrides] = useState<AnsatzHypergraphTokenOverride[]>([]);
+  const [overrides, setOverrides] = useState<EditorHypergraphTokenOverride[]>([]);
   const [visualConstraints, setVisualConstraints] = useState<LinearConstraintSpec[]>([]);
-  const [liveHypergraph, setLiveHypergraph] = useState<AnsatzRelationalHypergraphRecord | null>(null);
+  const [liveHypergraph, setLiveHypergraph] = useState<EditorRelationalHypergraphRecord | null>(null);
   const [activeGroupId, setActiveGroupId] = useState<number | null>(null);
   const [clickedToken, setClickedToken] = useState<{
-    span: AnsatzRelationalTokenSpan;
+    span: EditorRelationalTokenSpan;
     baseGroupId: number;
   } | null>(null);
 
-  usePageTitle(challenge ? `Annotate: ${challenge.title}` : "Ansatz RLHF Annotator");
+  usePageTitle(challenge ? `Annotate: ${challenge.title}` : "ModelScript RLHF Annotator");
 
   useEffect(() => {
     if (!challengeId) return;
@@ -296,7 +296,7 @@ export const RlhfAnnotatorPage: React.FC = () => {
     setRationaleTags((prev) => (prev.includes(tag) ? prev.filter((t) => t !== tag) : [...prev, tag]));
   }, []);
 
-  const upsertOverride = useCallback((symbolName: string, patch: Partial<AnsatzHypergraphTokenOverride>) => {
+  const upsertOverride = useCallback((symbolName: string, patch: Partial<EditorHypergraphTokenOverride>) => {
     setOverrides((prev) => {
       const idx = prev.findIndex((o) => o.symbolName === symbolName);
       if (idx === -1) return [...prev, { symbolName, ...patch }];
@@ -316,7 +316,7 @@ export const RlhfAnnotatorPage: React.FC = () => {
     [],
   );
 
-  const handleHypergraphTokenClick = useCallback((span: AnsatzRelationalTokenSpan) => {
+  const handleHypergraphTokenClick = useCallback((span: EditorRelationalTokenSpan) => {
     if (isPunctuationOnlyToken(span)) return;
     setActiveGroupId(span.groupId);
     setClickedToken((prev) => {
@@ -418,7 +418,7 @@ export const RlhfAnnotatorPage: React.FC = () => {
     };
   }, [clickedToken, liveHypergraph, displayedGroups, overrides]);
 
-  if (loading) return <PageRoot style={{ padding: 24 }}>Loading Ansatz RLHF Annotator…</PageRoot>;
+  if (loading) return <PageRoot style={{ padding: 24 }}>Loading ModelScript RLHF Annotator…</PageRoot>;
   if (error || !challenge) return <PageRoot style={{ padding: 24 }}>Error: {error ?? "Challenge not found"}</PageRoot>;
 
   const defaultShowHypergraphOverlay = challenge.challengeType === "tolerance_labeling";

@@ -23,7 +23,7 @@ interface DocSection {
 
 const DOCUMENT_STRUCTURE: DocSection[] = [
   {
-    partTitle: "Part I: Getting Started, Operations & Ansatz Network",
+    partTitle: "Part I: Getting Started, Operations & ModelScript Network",
     files: [
       { title: "Introduction", relativePath: "guide/introduction.md" },
       { title: "Installation & Requirements", relativePath: "guide/installation.md" },
@@ -32,12 +32,12 @@ const DOCUMENT_STRUCTURE: DocSection[] = [
       { title: "CI/CD & GitHub Actions", relativePath: "guide/ci-cd.md" },
       { title: "Embedding & React SDK", relativePath: "guide/embedding.md" },
       { title: "Platform Administration", relativePath: "guide/administration.md" },
-      { title: "Ansatz Network Overview", relativePath: "ansatz/overview.md" },
-      { title: "Legacy Workflow Replacement", relativePath: "ansatz/workflow-replacement.md" },
-      { title: "ActivityPub Federation", relativePath: "ansatz/federation.md" },
-      { title: "Content-Addressable Package Registry", relativePath: "ansatz/package-registry.md" },
-      { title: "Cloud HPC Simulation", relativePath: "ansatz/cloud-hpc.md" },
-      { title: "Self-Hosting Guide", relativePath: "ansatz/self-hosting.md" },
+      { title: "ModelScript Network Overview", relativePath: "network/overview.md" },
+      { title: "Legacy Workflow Replacement", relativePath: "network/workflow-replacement.md" },
+      { title: "ActivityPub Federation", relativePath: "network/federation.md" },
+      { title: "Content-Addressable Package Registry", relativePath: "network/package-registry.md" },
+      { title: "Cloud HPC Simulation", relativePath: "network/cloud-hpc.md" },
+      { title: "Self-Hosting Guide", relativePath: "network/self-hosting.md" },
     ],
   },
   {

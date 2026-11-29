@@ -581,7 +581,7 @@ export const TutorialGuideDockPane: React.FC<TutorialGuideDockPaneProps> = ({
             }}
           >
             <ZapIcon size={13} />
-            <span>{isMultiFileArticle ? "Open in Studio" : "Open in Ansatz"}</span>
+            <span>{isMultiFileArticle ? "Open in Studio" : "Open in ModelScript"}</span>
           </button>
         )}
 

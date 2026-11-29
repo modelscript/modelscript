@@ -201,7 +201,7 @@ jobs:
             appliance.tags=ghcr.io/modelscript/appliance:latest
             appliance.tags=ghcr.io/modelscript/appliance:${{ steps.version.outputs.version }}
 
-      # --- Roll Out Tagged Release to modelscript.org & ansatz.social via Docker ---
+      # --- Roll Out Tagged Release to modelscript.org & modelscript.net via Docker ---
       - uses: ./.github/actions/deploy-production
         with:
           image-tag: ${{ steps.version.outputs.version }}

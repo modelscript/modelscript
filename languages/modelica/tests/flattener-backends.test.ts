@@ -1130,6 +1130,77 @@ end FinalAndAttributes;
     );
   }
 
+  // ---------------------------------------------------------------------------
+  // Test 27: Array If-ElseIf Expressions, Component-Array Matrix Equations & Relaxed Hybrid Guards
+  // ---------------------------------------------------------------------------
+  {
+    console.log(
+      "\n27. Testing array if-elseif expressions, component-array dot equations, and relaxed hybrid guards...",
+    );
+    const modelCode = `
+      package BailoutAuditPkg
+        model Vector
+          Real x[2];
+        end Vector;
+
+        model ArrayIfAndMatrix
+          constant Real c = 1.0;
+          Boolean startForward = time < 0.2;
+          Boolean startBackward = time > 0.8;
+          Real table_signs[2];
+          Real arr[2] = if time > 0.5 then {1.0, 2.0} elseif time > 0.2 then {3.0, 4.0} else {5.0, 6.0};
+          Vector v[2];
+          Real interp[2, 2];
+          Real s[2](stateSelect = StateSelect.prefer);
+          Real opt if true;
+          Integer diagMat[2, 2] = diagonal({1, 2});
+        equation
+          table_signs =
+            if startForward then {1, 1}
+            elseif startBackward then {-1, -1}
+            else {0, 0};
+          v.x = {{1, 2}, {3, cos(time)}};
+          for i in 1:size(interp, 2) loop
+            interp[1, i] = i * c;
+            interp[2, i] = s[i];
+          end for;
+          der(s) = -s;
+          opt = 1.0;
+        end ArrayIfAndMatrix;
+      end BailoutAuditPkg;
+    `;
+    const { ctx, uri } = await initContext(modelCode, "BailoutAuditPkg.ArrayIfAndMatrix");
+    const tsRes = ctx.flattenArena("BailoutAuditPkg.ArrayIfAndMatrix", undefined, uri, {
+      backend: "ts",
+      omcCompatibility: true,
+    });
+    assert(tsRes !== null, "ts arena should not be null");
+
+    const wasmRes = ctx.flattenArena("BailoutAuditPkg.ArrayIfAndMatrix", undefined, uri, {
+      backend: "wasm",
+      omcCompatibility: true,
+    });
+    assert(wasmRes !== null, "wasm arena should not be null");
+    assert.strictEqual((wasmRes as any).wasmErrorCode ?? 0, 0, "wasmErrorCode should be 0");
+    assert.strictEqual((wasmRes as any).wasmBail, undefined, "wasmBail should be undefined");
+    assert.strictEqual(wasmRes.varCount, tsRes.varCount, "varCount should match TS");
+    assert.strictEqual(wasmRes.eqCount, tsRes.eqCount, "eqCount should match TS");
+
+    const printedWasm = printArenaDAE(wasmRes);
+    assert(printedWasm.includes("table_signs[1] = if startForward then 1.0 else if startBackward then -1.0 else 0.0;"));
+    assert(printedWasm.includes("v[1].x[1] = 1.0;"));
+    assert(printedWasm.includes("v[2].x[2] = cos(time);"));
+
+    const hybridRes = ctx.flattenArena("BailoutAuditPkg.ArrayIfAndMatrix", undefined, uri, {
+      backend: "hybrid",
+    });
+    assert(hybridRes !== null, "hybrid arena should not be null");
+    assert.strictEqual((hybridRes as any).wasmErrorCode ?? 0, 0, "hybrid should run in WASM without bailout");
+    assert.strictEqual((hybridRes as any).wasmBail, undefined, "hybrid wasmBail should be undefined");
+
+    console.log("   ✔ array if-elseif expressions, component-array dot equations, and relaxed hybrid guards verified");
+  }
+
   console.log("\nAll dual-engine backend tests passed successfully!");
 }
 

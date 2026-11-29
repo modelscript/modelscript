@@ -156,7 +156,7 @@ export interface WorkspaceSnapshotPayload {
   primaryFile: string;
   dialect: string;
   forkedFromArtifactId?: number | string | null;
-  ansatzPayload: {
+  editorPayload: {
     title: string;
     code: string;
     dialect: string;
@@ -206,14 +206,14 @@ export function isTrustedHostOrigin(origin: string): boolean {
       return false;
     }
 
-    // 5. Default public flagship domains (modelscript.org, ansatz.social) allowed only when NOT in air-gapped mode
+    // 5. Default public flagship domains (modelscript.org, modelscript.net) allowed only when NOT in air-gapped mode
     if (parsed.protocol === "https:") {
       const h = parsed.hostname.toLowerCase();
       if (
         h === "modelscript.org" ||
         h.endsWith(".modelscript.org") ||
-        h === "ansatz.social" ||
-        h.endsWith(".ansatz.social")
+        h === "modelscript.net" ||
+        h.endsWith(".modelscript.net")
       ) {
         return true;
       }
@@ -472,7 +472,7 @@ export class HostBridgeService implements vscode.Disposable {
       primaryFile,
       dialect: meta.dialect,
       forkedFromArtifactId,
-      ansatzPayload: {
+      editorPayload: {
         title: baseTitle,
         code: snippet,
         dialect: meta.dialect,
@@ -581,7 +581,7 @@ export class HostBridgeService implements vscode.Disposable {
       primaryFile: cleanFileName,
       dialect: "vtk",
       forkedFromArtifactId,
-      ansatzPayload: {
+      editorPayload: {
         title: options.title || snapshot.title,
         code: options.vtuXml,
         dialect: "vtk",

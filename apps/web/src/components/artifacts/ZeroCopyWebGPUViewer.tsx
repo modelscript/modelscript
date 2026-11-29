@@ -9,7 +9,7 @@ import Box from "../Box";
 export interface ZeroCopyWebGPUViewerProps {
   // If runner is provided, run in main thread (for VS Code Webview fallback)
   runner?: WebGPUSimulationRunner | undefined;
-  // If uri and className are provided, run via OffscreenCanvas in the LSP worker (for Ansatz / Studio)
+  // If uri and className are provided, run via OffscreenCanvas in the LSP worker (for ModelScript / Studio)
   uri?: string | undefined;
   className?: string | undefined;
   width?: string | undefined;

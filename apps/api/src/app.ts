@@ -211,7 +211,7 @@ export function createApp(options?: AppOptions | LibraryStorage): express.Expres
   }
 
   const activePreset = resolveTierPreset(
-    process.env["ANSATZ_TIER"] || process.env["DEPLOYMENT_PRESET"] || process.env["MSX_SETUP_PRESET"],
+    process.env["MODELSCRIPT_TIER"] || process.env["DEPLOYMENT_PRESET"] || process.env["MSX_SETUP_PRESET"],
   );
   const isFlagship = activePreset?.id === "tier3_flagship";
   const isProductionPreset =
@@ -582,9 +582,9 @@ export function createApp(options?: AppOptions | LibraryStorage): express.Expres
       req.path.startsWith("/embed") ||
       req.path.startsWith("/render-artifact") ||
       req.path.startsWith("/editor") ||
-      req.path.startsWith("/ansatz") ||
+      req.path.startsWith("/modelscript") ||
       req.path.startsWith("/api/v1/oembed") ||
-      req.path.startsWith("/api/v1/ansatz-snippets") ||
+      req.path.startsWith("/api/v1/editor-snippets") ||
       req.path.startsWith("/static/solutions/") ||
       req.path === "/static/embed.js" ||
       req.path === "/api/v1/embed.js";
@@ -656,13 +656,13 @@ export function createApp(options?: AppOptions | LibraryStorage): express.Expres
       return;
     }
 
-    // Enforce read-only stateless behavior on registry.modelscript.org (no sign-ins or writes; publish on a federated Ansatz node)
+    // Enforce read-only stateless behavior on registry.modelscript.org (no sign-ins or writes; publish on a federated ModelScript node)
     if (isReadOnlyRegistry && req.method !== "GET" && req.method !== "HEAD") {
-      const canonicalNode = (process.env["PUBLIC_URL"] || "https://ansatz.social").replace(/\/$/, "");
+      const canonicalNode = (process.env["PUBLIC_URL"] || "https://modelscript.net").replace(/\/$/, "");
       res.setHeader("Allow", "GET, HEAD, OPTIONS");
       res.status(405).json({
         error: "registry.modelscript.org is a read-only federated package index.",
-        hint: `Publish packages or authenticate directly on your federated Ansatz node (e.g., ${canonicalNode}).`,
+        hint: `Publish packages or authenticate directly on your federated ModelScript Network node (e.g., ${canonicalNode}).`,
         publishOrigin: canonicalNode,
       });
       return;
@@ -878,7 +878,7 @@ export function createApp(options?: AppOptions | LibraryStorage): express.Expres
   app.use("/api/v1/supply-chain", supplyChainRouter());
   app.use("/api/v1/provisioning", provisioningRouter());
   const mlArenaFeatureGuard = requireFeatureFlag(() => featureFlagService, "ml_arena");
-  const ansatzAiFeatureGuard = requireFeatureFlag(() => featureFlagService, "ansatz_ai");
+  const modelScriptAiFeatureGuard = requireFeatureFlag(() => featureFlagService, "modelscript_ai");
 
   app.use("/api/v1/social", socialRouter(database, federationWorker, featureFlagService));
   app.use("/api/v1/rlhf", optionalAuth, mlArenaFeatureGuard, rlhfArenaRouter(database));
@@ -905,7 +905,7 @@ export function createApp(options?: AppOptions | LibraryStorage): express.Expres
   app.use("/api/v1/libraries", publishRouter(libraryStorage, jobQueue, database, federationWorker));
   app.use("/api/v1", optionalAuth, simulateRouter(libraryStorage, jobQueue, database));
   app.use("/api/v1", optionalAuth, physicsRouter(jobQueue, database));
-  app.use("/api/v1/ai", optionalAuth, ansatzAiFeatureGuard);
+  app.use("/api/v1/ai", optionalAuth, modelScriptAiFeatureGuard);
   app.use("/api/v1", optionalAuth, aiRouter(database, libraryStorage.dataDir));
 
   const mountedScriptsRouter = scriptsRouter(database);
@@ -984,17 +984,17 @@ export function createApp(options?: AppOptions | LibraryStorage): express.Expres
   // ── Legal, Privacy & AGPLv3 § 13 Source Disclosure ──
   const legalHandler = (_req: express.Request, res: express.Response) => {
     const settings = database.getInstanceSettings();
-    const brandName = settings.instanceName || "Ansatz";
+    const brandName = settings.instanceName || "ModelScript Network";
     res.json({
       name: brandName,
       poweredBy: "ModelScript",
       edition: isEnterpriseEditionActive() ? "ee" : "ce",
       license: "AGPL-3.0-or-later",
       enterpriseLicense: "LicenseRef-ModelScript-Enterprise",
-      termsOfService: "https://ansatz.social/terms",
-      privacyPolicy: "https://ansatz.social/privacy",
-      cookiesPolicy: "https://ansatz.social/cookies",
-      exportPolicy: "https://ansatz.social/export-compliance",
+      termsOfService: "https://modelscript.net/terms",
+      privacyPolicy: "https://modelscript.net/privacy",
+      cookiesPolicy: "https://modelscript.net/cookies",
+      exportPolicy: "https://modelscript.net/export-compliance",
       securityPolicy: "https://modelscript.org/.well-known/security.txt",
       sourceCode: "https://github.com/modelscript/modelscript",
       agplNotice:
@@ -1032,7 +1032,7 @@ export function createApp(options?: AppOptions | LibraryStorage): express.Expres
         status: isReady ? "ready" : dbOpen ? "degraded" : "unavailable",
         ready: isReady,
         edition: isEnterpriseEditionActive() ? "ee" : "ce",
-        instanceName: settings?.instanceName || "Ansatz",
+        instanceName: settings?.instanceName || "ModelScript Network",
         federationMode: settings?.federationMode || "open",
         maintenanceLevel: settings?.maintenanceLevel || "off",
         database: {
@@ -1092,7 +1092,7 @@ export function createApp(options?: AppOptions | LibraryStorage): express.Expres
       "/languages",
       "/reference",
       "/industries",
-      "/ansatz",
+      "/modelscript",
       "/pricing",
       "/trademark",
       "/llms.txt",
@@ -1251,7 +1251,7 @@ export function createApp(options?: AppOptions | LibraryStorage): express.Expres
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Ansatz</title>
+    <title>ModelScript Network</title>
   </head>
   <body>
     <div id="root"></div>

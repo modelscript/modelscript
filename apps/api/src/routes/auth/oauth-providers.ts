@@ -123,7 +123,7 @@ export function handleFediverseLogin(
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            client_name: settings.instanceName || "Ansatz",
+            client_name: settings.instanceName || "ModelScript Network",
             redirect_uris: redirectUri,
             scopes: "read:accounts",
             website: publicBase,

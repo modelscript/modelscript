@@ -5,11 +5,11 @@ import { Link } from "react-router-dom";
 import { getTimeline } from "../api";
 import type { SocialPostRecord } from "../api/social";
 import { useAuth } from "../AuthContext";
-import { AnsatzMark } from "../components/AnsatzLogo";
 import Box from "../components/Box";
+import { BrandMark } from "../components/BrandLogo";
 import ComposeBox from "../components/ComposeBox";
 import { ComposeContext } from "../components/ComposeContext";
-import { AnsatzIcon } from "../components/icons";
+import { EditorIcon } from "../components/icons";
 import PostSkeleton from "../components/PostSkeleton";
 import { RlhfArenaFeedSection } from "../components/RlhfArenaFeedSection";
 import { scrollToTop } from "../components/ScrollToTop";
@@ -41,7 +41,9 @@ const HomeFeedPage: React.FC = () => {
   const { theme } = useTheme();
   const branding = useInstanceBranding();
   const brandName =
-    !branding.instanceName || branding.instanceName === "Ansatz" ? "Ansatz Network" : branding.instanceName;
+    !branding.instanceName || branding.instanceName === "ModelScript" || branding.instanceName === "ModelScript Network"
+      ? "ModelScript Network"
+      : branding.instanceName;
   const customLogoSrc = theme === "dark" ? branding.brandLogoDarkUrl || branding.brandLogoUrl : branding.brandLogoUrl;
   const [posts, setPosts] = useState<FeedPostItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -222,13 +224,13 @@ const HomeFeedPage: React.FC = () => {
           }}
           aria-label={`${brandName} — scroll to top`}
         >
-          <AnsatzMark size={24} logoUrl={customLogoSrc} alt={brandName} accentColor={branding.brandAccentColor} />
+          <BrandMark size={24} logoUrl={customLogoSrc} alt={brandName} accentColor={branding.brandAccentColor} />
           <span>{brandName}</span>
         </button>
         <Link
           to="/editor"
-          title="Open Ansatz"
-          aria-label="Open Ansatz"
+          title="Open ModelScript"
+          aria-label="Open ModelScript"
           style={{
             width: 30,
             height: 30,
@@ -242,7 +244,7 @@ const HomeFeedPage: React.FC = () => {
             flexShrink: 0,
           }}
         >
-          <AnsatzIcon size={16} />
+          <EditorIcon size={16} />
         </Link>
       </MobileFeedTopBar>
 

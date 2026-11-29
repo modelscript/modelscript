@@ -63,9 +63,9 @@ test("Tier 1 Auto-Indexing & Tier 3 Federated DiskANN + Ed25519 Signed Dataset S
     for (const datasetKind of ["dataset-pretrain", "dataset-posttrain", "training-recipe"] as const) {
       const manifest: DatasetManifestPayload = {
         datasetKind,
-        recipeName: `@ms/ansatz-${datasetKind}`,
+        recipeName: `@ms/modelscript-${datasetKind}`,
         recipeVersion: "1.2.0",
-        originInstance: "https://node-a.ansatz.test",
+        originInstance: "https://node-a.modelscript.test",
         shards: [
           {
             shardId: "a".repeat(64),
@@ -81,7 +81,7 @@ test("Tier 1 Auto-Indexing & Tier 3 Federated DiskANN + Ed25519 Signed Dataset S
 
       const signed = signDatasetManifestEd25519(manifest, {
         privateKeyPem: keyPairA.privateKeyPem,
-        verificationMethod: `https://node-a.ansatz.test/keys#${keyPairA.publicKeyMultibase}`,
+        verificationMethod: `https://node-a.modelscript.test/keys#${keyPairA.publicKeyMultibase}`,
       });
 
       assert.equal(signed.proof.type, "DataIntegrityProof");
@@ -249,7 +249,7 @@ test("Tier 1 Auto-Indexing & Tier 3 Federated DiskANN + Ed25519 Signed Dataset S
         })
         .expect(201);
 
-      // 2. Start mocked peer Ansatz server recording inbound request body & headers
+      // 2. Start mocked peer ModelScript server recording inbound request body & headers
       const recordedPeerRequests: Array<{ body: Record<string, unknown>; headers: http.IncomingHttpHeaders }> = [];
       const peerServer = http.createServer((req, res) => {
         if (req.method === "POST" && req.url === "/api/v1/memory/query") {

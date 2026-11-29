@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <OpenSCENARIO>
-  <FileHeader revMajor="1" revMinor="2" date="2026-11-24T12:00:00" description="Urban Pedestrian Crosswalk Occlusion AEB Test" author="Ansatz"/>
+  <FileHeader revMajor="1" revMinor="2" date="2026-11-24T12:00:00" description="Urban Pedestrian Crosswalk Occlusion AEB Test" author="Editor"/>
   <ParameterDeclarations>
     <ParameterDeclaration name="EgoSpeed" parameterType="double" value="11.11"/>
     <ParameterDeclaration name="PedWalkSpeed" parameterType="double" value="1.5"/>

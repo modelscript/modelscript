@@ -36,9 +36,6 @@ export const UNSUPPORTED_WASM_IDENTIFIERS = new Set([
   "homotopy",
   "semiLinear",
   "outerProduct",
-  "identity",
-  "diagonal",
-  "StateSelect",
   "Connections",
   "inStream",
   "actualStream",
@@ -206,10 +203,6 @@ export function classHasUnsupportedWasmFeatures(
     cache.set(classId, true);
     return true;
   }
-  if (cstNode?.text && /\bder\s*\(\s*(?:if\b|[^)]*[+\-*/^])/.test(cstNode.text)) {
-    cache.set(classId, true);
-    return true;
-  }
 
   if (
     cstNode &&
@@ -217,8 +210,7 @@ export function classHasUnsupportedWasmFeatures(
       cstHasWholeSliceAssign(cstNode) ||
       cstHasFloatFillArg(cstNode) ||
       cstHasExternalLanguage(cstNode, "FORTRAN 77") ||
-      cstHasLeadingDotAfterEqOrParen(cstNode) ||
-      (sym?.parentId != null && cstHasKeywordToken(cstNode, "constant")))
+      cstHasLeadingDotAfterEqOrParen(cstNode))
   ) {
     cache.set(classId, true);
     return true;
@@ -239,6 +231,16 @@ export function classHasUnsupportedWasmFeatures(
       findForEqs(cst);
       const collectCstIdentifiers = (n: CstNodeLike | null | undefined, out: string[]) => {
         if (!n) return;
+        if (
+          n.type === "function_call" ||
+          (n.type === "primary" && n.children?.some((c) => c.type === "function_call_args"))
+        ) {
+          const callee = n.children?.find((c) => c.type === "component_reference" || c.type === "identifier");
+          const calleeName = callee?.text?.trim();
+          if (calleeName === "size" || calleeName === "ndims") {
+            return;
+          }
+        }
         if (n.type === "identifier" || n.type === "IDENT") {
           const idTxt = n.text?.trim();
           if (idTxt) out.push(idTxt);
@@ -299,10 +301,6 @@ export function classHasUnsupportedWasmFeatures(
         ctx.db.byName(child.name)?.[0] ??
         (child.name.includes(".") ? ctx.db.byName(child.name.split(".").pop()!)?.[0] : undefined);
       if (baseClass) {
-        if (sym?.resourceId && baseClass.resourceId && baseClass.resourceId !== sym.resourceId) {
-          cache.set(classId, true);
-          return true;
-        }
         const extModRaw = ctx.db.query<ModArgLike[] | EffectiveModLike | null>("extendsModificationParsed", child.id);
         const extModArgs: ModArgLike[] = Array.isArray(extModRaw) ? extModRaw : (extModRaw?.args ?? []);
         if (extModArgs.length > 0) {
@@ -352,20 +350,6 @@ export function classHasUnsupportedWasmFeatures(
       }
     }
     if (child.kind === "Component") {
-      const childCst = ctx.db.cstNode(child.id) as CstNodeLike | null | undefined;
-      const hasConditionAttr = (n: CstNodeLike | null | undefined): boolean => {
-        if (!n) return false;
-        if (n.type === "condition_attribute" || n.type === "ConditionAttribute") return true;
-        if (n.type === "modification" || n.type === "comment" || n.type === "string_comment") return false;
-        for (const c of n.children || []) {
-          if (hasConditionAttr(c)) return true;
-        }
-        return false;
-      };
-      if (hasConditionAttr(childCst)) {
-        cache.set(classId, true);
-        return true;
-      }
       const compInst = ctx.db.query<{
         typeSpecifier?: string;
         typeName?: string;
@@ -383,7 +367,7 @@ export function classHasUnsupportedWasmFeatures(
       }
       const targetClassId =
         ctx.db.query<SymbolId | null>("classInstance", child.id) ?? compInst?.classInstance ?? compInst?.classTargetId;
-      const targetClass = targetClassId
+      const targetClass: SymbolEntry | undefined = targetClassId
         ? ctx.db.symbol(targetClassId)
         : ((classId && compInst?.typeSpecifier
             ? (ctx.db.query<NameResolverFn | null>("resolveName", classId)?.(compInst.typeSpecifier) ??
@@ -412,8 +396,7 @@ export function classHasUnsupportedWasmFeatures(
       }
       if (
         targetClass &&
-        ((sym?.resourceId && targetClass.resourceId && targetClass.resourceId !== sym.resourceId) ||
-          (targetClass.language && targetClass.language !== "modelica") ||
+        ((targetClass.language && targetClass.language !== "modelica") ||
           typeof (targetClass.metadata as Record<string, unknown> | undefined)?.["lowerComponentToDae"] ===
             "function" ||
           isOperatorRecordSym(ctx.db, targetClass) ||
@@ -425,7 +408,7 @@ export function classHasUnsupportedWasmFeatures(
       const isTypeTarget =
         targetClass &&
         (targetClass.kind === "Type" || String(targetClass.metadata?.["classKind"] ?? "").toLowerCase() === "type");
-      if (targetClass && !isTypeTarget && localCompNames.size > 0) {
+      if (targetClass && !isTypeTarget && localCompNames.size > 0 && targetClass.parentId === classId) {
         const targetCst = ctx.db.cstNode(targetClass.id) as CstNodeLike | null;
         if (targetCst && !cstHasKeywordToken(targetCst, "outer") && cstHasEqualsRhsIdent(targetCst, localCompNames)) {
           cache.set(classId, true);
@@ -456,9 +439,7 @@ export function classHasUnsupportedWasmFeatures(
     }
   }
   {
-    let fileRootCst: CstNodeLike | null = cstNode;
-    while (fileRootCst?.parent) fileRootCst = fileRootCst.parent;
-    if (fileRootCst && cstHasExternalBuiltinOrDerivative(fileRootCst)) {
+    if (cstNode && cstHasExternalBuiltinOrDerivative(cstNode)) {
       cache.set(classId, true);
       return true;
     }
@@ -471,13 +452,6 @@ export function classHasUnsupportedWasmFeatures(
         return true;
       }
       topNames.add(s.name);
-      if (s.kind === "Function" || s.kind === "Class" || s.kind === "Package") {
-        const sCst = ctx.db.cstNode(s.id) as CstNodeLike | null;
-        if (cstHasExternalBuiltinOrDerivative(sCst)) {
-          cache.set(classId, true);
-          return true;
-        }
-      }
     }
   }
 

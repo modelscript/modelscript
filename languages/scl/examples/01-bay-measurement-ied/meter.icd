@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <SCL xmlns="http://www.iec.ch/61850/2003/SCL" version="2007" revision="B">
-  <Header id="METER_BAY_ICD" version="1.0" revision="1.0" toolID="Ansatz"/>
-  <IED name="METER_01" desc="Feeder Power Quality Meter" type="PM-8000" manufacturer="Ansatz">
+  <Header id="METER_BAY_ICD" version="1.0" revision="1.0" toolID="Editor"/>
+  <IED name="METER_01" desc="Feeder Power Quality Meter" type="PM-8000" manufacturer="Editor">
     <AccessPoint name="AP1">
       <Server>
         <LDevice inst="MEAS">

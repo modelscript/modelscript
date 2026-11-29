@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { compressAnsatzPayload } from "@modelscript/editor/workbench/util/permalink";
+import { compressEditorPayload } from "@modelscript/editor/workbench/util/permalink";
 import DOMPurify from "dompurify";
 import { marked } from "marked";
 import React, { useEffect, useRef, useState } from "react";
@@ -888,13 +888,13 @@ export const PostMarkdownContent: React.FC<{
       const modelScriptEditorBtn = document.createElement("button");
       modelScriptEditorBtn.type = "button";
       modelScriptEditorBtn.className = "msx-code-btn msx-code-btn-ide";
-      modelScriptEditorBtn.innerHTML = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-1px;margin-right:4px;"><path d="M3 21h18L3 3v18z"/><path d="M7 17h6L7 11v6z"/><line x1="10" y1="21" x2="10" y2="18.5"/><line x1="14" y1="21" x2="14" y2="18.5"/></svg>Open in Ansatz`;
+      modelScriptEditorBtn.innerHTML = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-1px;margin-right:4px;"><path d="M3 21h18L3 3v18z"/><path d="M7 17h6L7 11v6z"/><line x1="10" y1="21" x2="10" y2="18.5"/><line x1="14" y1="21" x2="14" y2="18.5"/></svg>Open in ModelScript`;
       modelScriptEditorBtn.onclick = (e) => {
         e.preventDefault();
         e.stopPropagation();
-        const hash = compressAnsatzPayload({
+        const hash = compressEditorPayload({
           v: 1,
-          lang: lang as Parameters<typeof compressAnsatzPayload>[0]["lang"],
+          lang: lang as Parameters<typeof compressEditorPayload>[0]["lang"],
           code: rawCode,
           title: fileTitle,
         });
@@ -942,7 +942,7 @@ export const PostMarkdownContent: React.FC<{
         );
       } else if (href && href.startsWith("/sources/")) {
         link.classList.add("msx-citation-pill");
-        link.title = `View scholarly source on Ansatz (${decodeURIComponent(href.replace(/^\/sources\//, ""))})`;
+        link.title = `View scholarly source on ModelScript (${decodeURIComponent(href.replace(/^\/sources\//, ""))})`;
         link.onclick = (e: MouseEvent) => {
           e.preventDefault();
           e.stopPropagation();

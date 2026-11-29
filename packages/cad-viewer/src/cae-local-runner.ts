@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 /**
- * Browser-local WASM / WebGPU CAE study runner for Ansatz, FeaDeckViewer, and CfdConfigViewer.
+ * Browser-local WASM / WebGPU CAE study runner for ModelScript, FeaDeckViewer, and CfdConfigViewer.
  * Executes @modelscript/simulate's FeaSolver (Tet4/Tet10, corotational, transient, CLT laminates),
  * WebGPULbmRunner (D3Q19 LBM + WMLES/LES + D3Q7 thermal + Bouzidi curved walls), OctreeLbmRunner,
  * CompressibleFvmSolver (HLLC/Roe + SA/DDES + implicit GMRES), CompressibleDgSolver (p=1..3),

@@ -37,7 +37,7 @@ test("Jira Connector — ADF to Markdown parser", () => {
           {
             type: "text",
             text: "benchmark docs",
-            marks: [{ type: "link", attrs: { href: "https://ansatz.social/docs" } }],
+            marks: [{ type: "link", attrs: { href: "https://modelscript.net/docs" } }],
           },
           { type: "text", text: "." },
         ],
@@ -72,7 +72,7 @@ test("Jira Connector — ADF to Markdown parser", () => {
   assert.ok(md.includes("## Thermal Convergence Failure"));
   assert.ok(md.includes("**compressor model**"));
   assert.ok(md.includes("`t = 4.2s`"));
-  assert.ok(md.includes("[benchmark docs](https://ansatz.social/docs)"));
+  assert.ok(md.includes("[benchmark docs](https://modelscript.net/docs)"));
   assert.ok(md.includes("* Solver: SUNDIALS CVODE"));
   assert.ok(md.includes("```modelica\nmodel TestChattering"));
 

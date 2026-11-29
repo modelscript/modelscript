@@ -989,7 +989,7 @@ export function ensureBuiltInPscadLibraryRegistered(): LoadedLibraryPackage | un
 
 /**
  * Registers an external `package.json#modelscript` library bundle (e.g. mined clean-room
- * `symbols.json` + `diagrams.json` + optional `.wasm`) for PSCAD in Node or Browser/Ansatz.
+ * `symbols.json` + `diagrams.json` + optional `.wasm`) for PSCAD in Node or Browser/Editor.
  */
 export function registerPscadLibraryBundle(
   pkgJson: { name: string; version?: string; modelscript: ModelscriptLibraryManifest },

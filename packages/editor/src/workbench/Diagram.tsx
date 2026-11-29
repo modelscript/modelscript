@@ -31,7 +31,7 @@ import type { Theme } from "@monaco-editor/react";
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from "react";
 import { DiagramZonotopeOverlay } from "./panels/DiagramZonotopeOverlay";
 import { clearPlacement, movePlacementGhost } from "./placement";
-import type { AnsatzRelationalHypergraphRecord } from "./util/lsp-bridge";
+import type { EditorRelationalHypergraphRecord } from "./util/lsp-bridge";
 import type {
   FaultGeneratorSpec,
   LinearConstraintSpec,
@@ -134,6 +134,14 @@ export interface DiagramEditorHandle {
   pauseSimulation: () => void;
   seekSimulation: (time: number) => void;
   exportSvgDataUrl?: () => string | null;
+  getNodePositionsSnapshot?: () => Array<{
+    name: string;
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+    symbolId?: string | undefined;
+  }>;
 }
 
 export type DiagramDataProp = (DiagramData & { isLoading?: boolean }) | null;
@@ -192,7 +200,7 @@ interface DiagramEditorProps {
   onTessellateStep?: ((artifactUri: string) => Promise<string | Uint8Array | null>) | undefined;
   showZonotopeOverlay?: boolean | undefined;
   zonotopeWorkbenchState?: ZonotopeWorkbenchState | undefined;
-  hypergraphRecord?: AnsatzRelationalHypergraphRecord | null | undefined;
+  hypergraphRecord?: EditorRelationalHypergraphRecord | null | undefined;
   onSelectZonotopeGroup?: ((groupId: number | null) => void) | undefined;
   onAddZonotopeOverride?: ((override: ZonotopePendingOverride) => void) | undefined;
   onAddZonotopeConstraint?: ((constraint: LinearConstraintSpec) => void) | undefined;
@@ -1316,6 +1324,47 @@ const DiagramEditor = forwardRef<DiagramEditorHandle, DiagramEditorProps>((props
         return null;
       }
     },
+    getNodePositionsSnapshot: () => {
+      const g = getGraphFor(containerRef.current);
+      if (!g || typeof g.getNodes !== "function") return [];
+      const items: Array<{
+        name: string;
+        x: number;
+        y: number;
+        width: number;
+        height: number;
+        symbolId?: string | undefined;
+      }> = [];
+      for (const cell of g.getNodes()) {
+        const id = cell.id ?? "";
+        if (
+          !id ||
+          id.startsWith("__") ||
+          id.startsWith("solder_dot_") ||
+          id.startsWith("ghost_") ||
+          id.startsWith("drop_placeholder_")
+        ) {
+          continue;
+        }
+        const data = (cell.getData?.() ?? {}) as {
+          name?: string;
+          properties?: { name?: string };
+        };
+        const name = data.name || data.properties?.name || id;
+        const pos = cell.getPosition?.();
+        const size = cell.getSize?.();
+        if (!pos || !size) continue;
+        items.push({
+          name,
+          x: Math.round(pos.x),
+          y: Math.round(pos.y),
+          width: Math.round(size.width),
+          height: Math.round(size.height),
+          ...(id.startsWith("n_") ? { symbolId: id.slice(2) } : {}),
+        });
+      }
+      return items;
+    },
   }));
 
   useEffect(() => {
@@ -1724,8 +1773,8 @@ const DiagramEditor = forwardRef<DiagramEditorHandle, DiagramEditorProps>((props
       if (!detail || !detail.time || !detail.signals) return;
       loadSimulationResult(detail);
     };
-    window.addEventListener("ansatz:simulation-result", handleSimulationResult);
-    return () => window.removeEventListener("ansatz:simulation-result", handleSimulationResult);
+    window.addEventListener("msnet:simulation-result", handleSimulationResult);
+    return () => window.removeEventListener("msnet:simulation-result", handleSimulationResult);
   }, [loadSimulationResult]);
 
   useEffect(() => {
@@ -1787,8 +1836,8 @@ const DiagramEditor = forwardRef<DiagramEditorHandle, DiagramEditorProps>((props
         g?.syncPlotCrosshair?.(undefined);
       }
     };
-    window.addEventListener("ansatz:time-scrub", handleTimeScrub);
-    return () => window.removeEventListener("ansatz:time-scrub", handleTimeScrub);
+    window.addEventListener("msnet:time-scrub", handleTimeScrub);
+    return () => window.removeEventListener("msnet:time-scrub", handleTimeScrub);
   }, []);
 
   const hoverSpotlightRef = useRef<ReturnType<typeof createComponentHoverSpotlight> | null>(null);
@@ -1814,12 +1863,12 @@ const DiagramEditor = forwardRef<DiagramEditorHandle, DiagramEditorProps>((props
     };
 
     const containerEl = containerRef.current;
-    window.addEventListener("ansatz:highlight-component", handleHighlight);
+    window.addEventListener("msnet:highlight-component", handleHighlight);
     containerEl?.addEventListener("pointerdown", handleCanvasPointerDown, { passive: true });
     return () => {
       spotlight.clear();
       hoverSpotlightRef.current = null;
-      window.removeEventListener("ansatz:highlight-component", handleHighlight);
+      window.removeEventListener("msnet:highlight-component", handleHighlight);
       containerEl?.removeEventListener("pointerdown", handleCanvasPointerDown);
     };
   }, []);

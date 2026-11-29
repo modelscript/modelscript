@@ -87,7 +87,7 @@ function createMockTextDocument(uriStr: string, content: string): vscode.TextDoc
 
 describe("VR Handoff & Spatial Canvas WebXR Integration", () => {
   describe("buildExternalVrRotundaUrl & resolveVrHostBaseUrl", () => {
-    it("builds default Ansatz /canvas WebXR VR URL with dark-lab environment", () => {
+    it("builds default ModelScript /canvas WebXR VR URL with dark-lab environment", () => {
       const url = buildExternalVrRotundaUrl();
       assert.strictEqual(url, `${DEFAULT_VR_HOST_URL}/canvas?mode=webxr-vr&env=dark-lab`);
     });
@@ -116,7 +116,7 @@ describe("VR Handoff & Spatial Canvas WebXR Integration", () => {
 
     it("supports render-artifact route with optional artifactId", () => {
       const urlWithId = buildExternalVrRotundaUrl({
-        baseUrl: "https://ansatz.social",
+        baseUrl: "https://modelscript.net",
         route: "render-artifact",
         artifactId: 42,
         environment: "passthrough",
@@ -127,7 +127,7 @@ describe("VR Handoff & Spatial Canvas WebXR Integration", () => {
       assert.strictEqual(parsed.searchParams.get("env"), "passthrough");
     });
 
-    it("reads modelscript.vrHostUrl and falls back to modelscript.ansatzUrl from VS Code configuration", () => {
+    it("reads modelscript.vrHostUrl and falls back to modelscript.networkUrl from VS Code configuration", () => {
       const origGetConfig = vscode.workspace.getConfiguration;
       try {
         (vscode.workspace as unknown as { getConfiguration: typeof origGetConfig }).getConfiguration = ((
@@ -150,8 +150,8 @@ describe("VR Handoff & Spatial Canvas WebXR Integration", () => {
           section?: string,
         ) => ({
           get: <T>(key: string): T | undefined => {
-            if (section === "modelscript" && key === "ansatzUrl") {
-              return "https://ansatz.corp.local/" as unknown as T;
+            if (section === "modelscript" && key === "networkUrl") {
+              return "https://modelscript.corp.local/" as unknown as T;
             }
             return undefined;
           },
@@ -160,7 +160,7 @@ describe("VR Handoff & Spatial Canvas WebXR Integration", () => {
           update: async () => {},
         })) as unknown as typeof origGetConfig;
 
-        assert.strictEqual(resolveVrHostBaseUrl(), "https://ansatz.corp.local");
+        assert.strictEqual(resolveVrHostBaseUrl(), "https://modelscript.corp.local");
       } finally {
         (vscode.workspace as unknown as { getConfiguration: typeof origGetConfig }).getConfiguration = origGetConfig;
       }
@@ -274,7 +274,7 @@ describe("VR Handoff & Spatial Canvas WebXR Integration", () => {
 
         const board = createCanonicalPolyglotDemoBoard();
         const result = await openExternalVrRotunda({
-          baseUrl: "https://ansatz.social",
+          baseUrl: "https://modelscript.net",
           environment: "office",
           title: "Actuator Twin",
           boardJson: serializeCanvasDocument(board),
@@ -283,7 +283,7 @@ describe("VR Handoff & Spatial Canvas WebXR Integration", () => {
         assert.strictEqual(result, true);
         assert.strictEqual(openedUris.length, 1);
         const launched = openedUris[0]!.toString(true);
-        assert.ok(launched.startsWith("https://ansatz.social/canvas?mode=webxr-vr&env=office"));
+        assert.ok(launched.startsWith("https://modelscript.net/canvas?mode=webxr-vr&env=office"));
         assert.ok(launched.includes("#vrBoard="));
         assert.strictEqual(decodeVrBoardFromHash(launched), serializeCanvasDocument(board));
         assert.strictEqual(infoMessages.length, 1);
@@ -499,7 +499,7 @@ describe("VR Handoff & Spatial Canvas WebXR Integration", () => {
 
     it("attaches handoffId query parameter in buildExternalVrRotundaUrl when provided", () => {
       const url = buildExternalVrRotundaUrl({
-        baseUrl: "https://ansatz.social",
+        baseUrl: "https://modelscript.net",
         environment: "warehouse",
         handoffId: "vr-local-step-123",
         kind: "step",
@@ -614,7 +614,7 @@ describe("VR Handoff & Spatial Canvas WebXR Integration", () => {
           "model ThermalActuator\n  Real T(start = 300);\nequation\n  der(T) = -0.1 * (T - 293.15);\nend ThermalActuator;";
 
         const ok = await openExternalVrRotunda({
-          baseUrl: "https://ansatz.social",
+          baseUrl: "https://modelscript.net",
           environment: "outdoors",
           boardJson: serializedBoard,
           fileContent: moSource,

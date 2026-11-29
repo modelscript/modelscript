@@ -1003,6 +1003,17 @@ export class UsdLspService {
       }
     };
 
+    const getDiagLine0 = (diag: LspDiagnostic, fallback: number): number => {
+      if (typeof diag?.range?.start?.line === "number") {
+        return diag.range.start.line;
+      }
+      const rangeObj = diag?.range as (LspRange & { startLine?: number }) | undefined;
+      if (typeof rangeObj?.startLine === "number") {
+        return Math.max(0, rangeObj.startLine - 1);
+      }
+      return fallback;
+    };
+
     for (const diag of diagnostics) {
       const code = String(diag?.code ?? "");
 
@@ -1040,12 +1051,7 @@ export class UsdLspService {
 
       // USD1004: Non-positive / negative mass -> 1.0
       if (code === "USD1004") {
-        const diagLine0 =
-          typeof diag?.range?.start?.line === "number"
-            ? diag.range.start.line
-            : typeof diag?.range?.startLine === "number"
-              ? Math.max(0, diag.range.startLine - 1)
-              : -1;
+        const diagLine0 = getDiagLine0(diag, -1);
 
         const searchLines =
           diagLine0 >= 0 && diagLine0 < lines.length
@@ -1088,12 +1094,7 @@ export class UsdLspService {
 
       // USD1006: Inverted joint limits -> swap lowerLimit and upperLimit
       if (code === "USD1006") {
-        const diagLine0 =
-          typeof diag?.range?.start?.line === "number"
-            ? diag.range.start.line
-            : typeof diag?.range?.startLine === "number"
-              ? Math.max(0, diag.range.startLine - 1)
-              : 0;
+        const diagLine0 = getDiagLine0(diag, 0);
 
         // Locate enclosing joint prim span to swap limits strictly within that joint
         const stage = parseUsd(content);

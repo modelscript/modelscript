@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <OpenSCENARIO>
-  <FileHeader revMajor="1" revMinor="2" date="2026-11-24T12:00:00" description="Euro NCAP AEB CCRs 50 km/h Braking Test" author="Ansatz"/>
+  <FileHeader revMajor="1" revMinor="2" date="2026-11-24T12:00:00" description="Euro NCAP AEB CCRs 50 km/h Braking Test" author="Editor"/>
   <ParameterDeclarations>
     <ParameterDeclaration name="EgoInitSpeed" parameterType="double" value="13.89"/>
   </ParameterDeclarations>

@@ -107,8 +107,7 @@ export function buildOWL2DiagramData(
   axioms: readonly OWL2DiagramAxiom[],
   layout?: {
     elements?:
-      | Record<string, { x: number; y: number; width?: number | undefined; height?: number | undefined }>
-      | undefined;
+      Record<string, { x: number; y: number; width?: number | undefined; height?: number | undefined }> | undefined;
   },
   diagramType: string = "All",
   options?: OWL2DiagramOptions,
@@ -221,6 +220,7 @@ export function buildOWL2DiagramData(
         target: ax.fillerClassIri,
         label: `∃${getShortLabel(ax.propertyIri)}`,
         type: "objectProperty",
+        isHorizontalPeer: true,
       });
     } else if (ax.type === "DataSomeValuesFrom" && ax.subClassIri && ax.propertyIri) {
       ensureNode(ax.subClassIri, "class");
@@ -381,18 +381,26 @@ export function buildOWL2DiagramData(
         });
       }
     } else if (ax.type === "DisjointClasses" && Array.isArray(ax.classIris) && ax.classIris.length >= 2) {
-      for (let i = 0; i < ax.classIris.length - 1; i++) {
-        const c1 = ax.classIris[i]!;
-        const c2 = ax.classIris[i + 1]!;
-        ensureNode(c1, "class");
-        ensureNode(c2, "class");
-        rawEdgesData.push({
-          source: c1,
-          target: c2,
-          label: "«disjoint» ≠",
-          type: "disjointWith",
-          isHorizontalPeer: true,
-        });
+      // Multi-way DisjointClasses (> 2 classes) create long cross-graph chains that clutter the "All" view;
+      // show them cleanly in the dedicated "Taxonomy" view and keep pairwise disjointness everywhere.
+      if (isTaxonomyView || ax.classIris.length === 2) {
+        for (let i = 0; i < ax.classIris.length - 1; i++) {
+          const c1 = ax.classIris[i]!;
+          const c2 = ax.classIris[i + 1]!;
+          ensureNode(c1, "class");
+          ensureNode(c2, "class");
+          rawEdgesData.push({
+            source: c1,
+            target: c2,
+            label: "«disjoint» ≠",
+            type: "disjointWith",
+            isHorizontalPeer: true,
+          });
+        }
+      } else {
+        for (const c of ax.classIris) {
+          ensureNode(c, "class");
+        }
       }
     }
   }
@@ -477,6 +485,7 @@ export function buildOWL2DiagramData(
               target: rngIri,
               label,
               type: "objectProperty",
+              isHorizontalPeer: true,
             });
           }
         }
@@ -563,7 +572,7 @@ export function buildOWL2DiagramData(
 
     filteredEntities = filteredEntities.filter((e) => {
       if (
-        (foldedObjectProperties.has(e.iri) || foldedDataProperties.has(e.iri) || foldedDatatypes.has(e.iri)) &&
+        (e.type === "objectProperty" || e.type === "dataProperty" || e.type === "datatype") &&
         !referencedByEdge.has(e.iri)
       ) {
         return false;
@@ -575,13 +584,15 @@ export function buildOWL2DiagramData(
   const nodes: DiagramNode[] = [];
   const edges: DiagramEdge[] = [];
 
+  // Light-mode semantic palette so both light mode and canvas-render-normalize dark-mode adaptation
+  // render crisp high-contrast cards (white -> dark charcoal card, #0f172a -> crisp off-white text).
   const typeStyles: Record<string, { fill: string; stroke: string; header: string }> = {
-    class: { fill: "#1e293b", stroke: "#ca8a04", header: "«owl:Class»" },
-    definedClass: { fill: "#1e293b", stroke: "#eab308", header: "«owl:DefinedClass»" },
-    objectProperty: { fill: "#1e293b", stroke: "#0284c7", header: "«owl:ObjectProperty»" },
-    dataProperty: { fill: "#1e293b", stroke: "#16a34a", header: "«owl:DataProperty»" },
-    individual: { fill: "#1e293b", stroke: "#7c3aed", header: "«owl:NamedIndividual»" },
-    datatype: { fill: "#1e293b", stroke: "#059669", header: "«rdfs:Datatype»" },
+    class: { fill: "#ffffff", stroke: "#ca8a04", header: "«owl:Class»" },
+    definedClass: { fill: "#ffffff", stroke: "#eab308", header: "«owl:DefinedClass»" },
+    objectProperty: { fill: "#ffffff", stroke: "#0284c7", header: "«owl:ObjectProperty»" },
+    dataProperty: { fill: "#ffffff", stroke: "#16a34a", header: "«owl:DataProperty»" },
+    individual: { fill: "#ffffff", stroke: "#7c3aed", header: "«owl:NamedIndividual»" },
+    datatype: { fill: "#ffffff", stroke: "#059669", header: "«rdfs:Datatype»" },
   };
 
   const invisiblePortAttrs = { circle: { r: 0, fill: "transparent", stroke: "transparent" } };
@@ -614,8 +625,8 @@ export function buildOWL2DiagramData(
     const computedWidth = Math.max(176, Math.min(360, Math.ceil(maxTextWidth)));
     const computedHeight = hasEntries ? TITLE_SECTION_H + entries.length * LINE_H + 10 : subtitle ? 62 : 52;
 
-    const width = savedPos?.width ?? computedWidth;
-    const height = savedPos?.height ?? computedHeight;
+    const width = Math.max(computedWidth, savedPos?.width ?? 0);
+    const height = Math.max(computedHeight, savedPos?.height ?? 0);
     const x = savedPos?.x ?? 0;
     const y = savedPos?.y ?? 0;
     const autoLayout = !savedPos;
@@ -683,7 +694,7 @@ export function buildOWL2DiagramData(
       },
       label: {
         text: entity.label,
-        fill: "#f8fafc",
+        fill: "#0f172a",
         fontSize: 12.5,
         fontWeight: "700",
         textAnchor: "middle",
@@ -695,7 +706,7 @@ export function buildOWL2DiagramData(
         ? {
             subtitle: {
               text: subtitle,
-              fill: "#94a3b8",
+              fill: "#475569",
               fontSize: 10,
               fontStyle: "italic",
               textAnchor: "middle",
@@ -725,7 +736,7 @@ export function buildOWL2DiagramData(
       markup.push({ tagName: "text", selector: sel });
       attrs[sel] = {
         text: entries[i]!,
-        fill: "#cbd5e1",
+        fill: "#334155",
         fontSize: 10.5,
         fontFamily: "JetBrains Mono, ui-monospace, SFMono-Regular, Menlo, monospace",
         textAnchor: "start",
@@ -819,7 +830,7 @@ export function buildOWL2DiagramData(
       targetMarker = {
         name: "path",
         d: "M 0 -6 L 11 0 L 0 6 Z",
-        fill: "#1e1e1e",
+        fill: "#ffffff",
         stroke: "#a855f7",
         strokeWidth: 1.75,
       };
@@ -861,7 +872,7 @@ export function buildOWL2DiagramData(
       rel.type === "inferredSubClassOf" ||
       rel.type === "classAssertion" ||
       rel.type === "domain";
-    const isDownwardHierarchy = rel.type === "range" || rel.type === "objectProperty";
+    const isDownwardHierarchy = rel.type === "range";
 
     const sourcePort = isUpwardHierarchy ? "top" : isDownwardHierarchy ? "bottom" : "right";
     const targetPort = isUpwardHierarchy ? "bottom" : isDownwardHierarchy ? "top" : "left";
@@ -871,7 +882,7 @@ export function buildOWL2DiagramData(
       source: { cell: rel.source, port: sourcePort, anchor: sourcePort, connectionPoint: { name: "boundary" } },
       target: { cell: rel.target, port: targetPort, anchor: targetPort, connectionPoint: { name: "boundary" } },
       zIndex: 0,
-      router: { name: "manhattan", args: { padding: 20 } },
+      router: { name: "port-orthogonal-astar" },
       connector: "rounded",
       style: { type: rel.type, isHorizontalPeer: rel.isHorizontalPeer },
       data: { type: rel.type, isHorizontalPeer: rel.isHorizontalPeer },

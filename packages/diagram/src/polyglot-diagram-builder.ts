@@ -1811,9 +1811,9 @@ export function buildPolyglotDiagram(
       // Find the required width based on longest text content and badge spacing
       let maxContentWidth = Math.max(
         size.width,
-        nameText.length * 9.5 + 40,
-        stereoText.length * 7.5 + 32,
-        shortName ? nameText.length * 9.5 + badgeWidth * 2 + 28 : 0,
+        nameText.length * 9.5 + 48,
+        stereoText.length * 7.5 + 36,
+        shortName ? nameText.length * 9.5 + badgeWidth * 2 + 36 : 0,
       );
 
       for (let si = 0; si < sections.length; si++) {

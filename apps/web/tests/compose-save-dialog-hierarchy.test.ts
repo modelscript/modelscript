@@ -102,14 +102,14 @@ describe("Compose Modal Multi-Level Blur & Stacking Hierarchy", () => {
     const composeBoxPath = path.resolve(__dirname, "../src/components/ComposeBox.tsx");
     const composeBoxSrc = fs.readFileSync(composeBoxPath, "utf-8");
 
-    // 1. Must offer Full Screen instead of "Edit in Ansatz" navigation
+    // 1. Must offer Full Screen instead of "Edit in ModelScript" navigation
     assert.ok(
       attachedArtifactSrc.includes("<span>Full Screen</span>"),
       "ComposeAttachedArtifact must provide a 'Full Screen' button",
     );
     assert.ok(
-      !attachedArtifactSrc.includes("Edit in Ansatz"),
-      "ComposeAttachedArtifact must NOT have 'Edit in Ansatz' button that triggers route navigation and save dialogs",
+      !attachedArtifactSrc.includes("Edit in ModelScript"),
+      "ComposeAttachedArtifact must NOT have 'Edit in ModelScript' button that triggers route navigation and save dialogs",
     );
     assert.ok(
       attachedArtifactSrc.includes("isFullScreen={isFullScreen}") &&
@@ -134,7 +134,7 @@ describe("Compose Modal Multi-Level Blur & Stacking Hierarchy", () => {
   it("interactive runtime flow: typing in Home ComposeBox and clicking Explore tab opens Save post modal, preserves text on cancel, saves draft on Save, and navigates on Discard", async () => {
     const { JSDOM } = await import("jsdom");
     const dom = new JSDOM(`<!DOCTYPE html><html><body><div id="root"></div></body></html>`, {
-      url: "https://ansatz.social/home",
+      url: "https://modelscript.net/home",
     });
 
     const prevWindow = (globalThis as any).window;

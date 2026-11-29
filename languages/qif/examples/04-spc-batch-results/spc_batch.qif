@@ -2,7 +2,7 @@
 <QIFDocument versionQIF="3.0.0" qpId="40000004-0000-4000-8000-000000000001">
   <Header>
     <Author><Name>Quality Assurance Lab</Name></Author>
-    <Application><Name>Ansatz QIF Suite</Name></Application>
+    <Application><Name>Editor QIF Suite</Name></Application>
     <FileUnits>
       <PrimaryUnits>
         <LinearUnit><UnitName>mm</UnitName></LinearUnit>

@@ -353,87 +353,6 @@
     "subcommands": []
   },
   {
-    "name": "ansatz",
-    "specs": [
-      "ansatz"
-    ],
-    "aliases": [],
-    "describe": "Launch the dual-editor DSL workbench",
-    "positionals": [
-      {
-        "name": "lang",
-        "aliases": [],
-        "type": "string",
-        "description": "Language ID or directory (e.g. olga, psse, fea, epanet) to open in lightweight UI ansatz mode"
-      }
-    ],
-    "options": [
-      {
-        "name": "grammar",
-        "aliases": [],
-        "type": "boolean",
-        "description": "Launch the legacy dual-editor grammar-DSL workbench",
-        "default": false
-      },
-      {
-        "name": "port",
-        "aliases": [
-          "p"
-        ],
-        "type": "number",
-        "description": "Dev server port (default: 5179 for language ansatz, 3002 for grammar workbench)"
-      },
-      {
-        "name": "file",
-        "aliases": [
-          "f"
-        ],
-        "type": "string",
-        "description": "Initial source file to load in language ansatz mode"
-      },
-      {
-        "name": "mode",
-        "aliases": [
-          "m"
-        ],
-        "type": "string",
-        "description": "Initial host mode (workbench | inspector | artifact)",
-        "choices": [
-          "workbench",
-          "inspector",
-          "artifact"
-        ]
-      },
-      {
-        "name": "theme",
-        "aliases": [
-          "t"
-        ],
-        "type": "string",
-        "description": "Initial color theme (dark | light)",
-        "choices": [
-          "dark",
-          "light"
-        ]
-      },
-      {
-        "name": "open",
-        "aliases": [],
-        "type": "boolean",
-        "description": "Open browser automatically",
-        "default": false
-      },
-      {
-        "name": "ansatz",
-        "aliases": [],
-        "type": "boolean",
-        "description": "Launch the full Ansatz web editor locked to this single language (?lang=<id>&single=1)",
-        "default": false
-      }
-    ],
-    "subcommands": []
-  },
-  {
     "name": "archive",
     "specs": [
       "archive [action] [users..]"
@@ -2975,6 +2894,87 @@
     "subcommands": []
   },
   {
+    "name": "editor",
+    "specs": [
+      "editor [lang]"
+    ],
+    "aliases": [],
+    "describe": "Launch the lightweight single-language UI editor (or dual-editor DSL workbench)",
+    "positionals": [
+      {
+        "name": "lang",
+        "aliases": [],
+        "type": "string",
+        "description": "Language ID or directory (e.g. olga, psse, fea, epanet) to open in lightweight UI editor mode"
+      }
+    ],
+    "options": [
+      {
+        "name": "grammar",
+        "aliases": [],
+        "type": "boolean",
+        "description": "Launch the legacy dual-editor grammar-DSL workbench",
+        "default": false
+      },
+      {
+        "name": "port",
+        "aliases": [
+          "p"
+        ],
+        "type": "number",
+        "description": "Dev server port (default: 5179 for language editor, 3002 for grammar workbench)"
+      },
+      {
+        "name": "file",
+        "aliases": [
+          "f"
+        ],
+        "type": "string",
+        "description": "Initial source file to load in language editor mode"
+      },
+      {
+        "name": "mode",
+        "aliases": [
+          "m"
+        ],
+        "type": "string",
+        "description": "Initial host mode (workbench | inspector | artifact)",
+        "choices": [
+          "workbench",
+          "inspector",
+          "artifact"
+        ]
+      },
+      {
+        "name": "theme",
+        "aliases": [
+          "t"
+        ],
+        "type": "string",
+        "description": "Initial color theme (dark | light)",
+        "choices": [
+          "dark",
+          "light"
+        ]
+      },
+      {
+        "name": "open",
+        "aliases": [],
+        "type": "boolean",
+        "description": "Open browser automatically",
+        "default": false
+      },
+      {
+        "name": "editor",
+        "aliases": [],
+        "type": "boolean",
+        "description": "Launch the full Editor web editor locked to this single language (?lang=<id>&single=1)",
+        "default": false
+      }
+    ],
+    "subcommands": []
+  },
+  {
     "name": "energyplus",
     "specs": [
       "energyplus <action> [files..]"
@@ -4700,10 +4700,10 @@
       "hub <command>"
     ],
     "aliases": [
-      "ansatz",
+      "modelscript",
       "node"
     ],
-    "describe": "Manage, configure, and inspect Ansatz & ModelScript hub nodes",
+    "describe": "Manage, configure, and inspect ModelScript & ModelScript hub nodes",
     "positionals": [],
     "options": [],
     "subcommands": [
@@ -4823,7 +4823,7 @@
             "name": "url",
             "aliases": [],
             "type": "string",
-            "description": "Base URL of the Ansatz/ModelScript hub node",
+            "description": "Base URL of the ModelScript Network hub node",
             "default": "http://localhost:3000"
           }
         ],
@@ -6294,7 +6294,7 @@
       "login"
     ],
     "aliases": [],
-    "describe": "Log in to the Ansatz Package Registry & Platform",
+    "describe": "Log in to the ModelScript Package Registry & Platform",
     "positionals": [],
     "options": [
       {
@@ -6352,7 +6352,7 @@
       "logout"
     ],
     "aliases": [],
-    "describe": "Log out from the Ansatz Package Registry & Platform",
+    "describe": "Log out from the ModelScript Package Registry & Platform",
     "positionals": [],
     "options": [
       {
@@ -9353,7 +9353,7 @@
       "publish <path>"
     ],
     "aliases": [],
-    "describe": "Publish a library directory or single Modelica file to the Ansatz Package Registry",
+    "describe": "Publish a library directory or single Modelica file to the ModelScript Package Registry",
     "positionals": [
       {
         "name": "path",
@@ -10451,7 +10451,7 @@
       "search <query>"
     ],
     "aliases": [],
-    "describe": "Search packages in the Ansatz / ModelScript Package Registry",
+    "describe": "Search packages in the ModelScript / ModelScript Package Registry",
     "positionals": [
       {
         "name": "query",
@@ -12301,6 +12301,133 @@
     "subcommands": []
   },
   {
+    "name": "tapeout",
+    "specs": [
+      "tapeout <file>"
+    ],
+    "aliases": [],
+    "describe": "Synthesize, verify (SAT LEC), place, route, and export Verilog RTL to GDSII",
+    "positionals": [
+      {
+        "name": "file",
+        "aliases": [],
+        "type": "string",
+        "description": "input Verilog (.v/.sv) or VHDL (.vhd/.vhdl) RTL file"
+      }
+    ],
+    "options": [
+      {
+        "name": "output",
+        "aliases": [
+          "o"
+        ],
+        "type": "string",
+        "description": "output binary .gds file path (defaults to <basename>.gds)"
+      },
+      {
+        "name": "png",
+        "aliases": [],
+        "type": "string",
+        "description": "optional photorealistic die-shot PNG output path"
+      },
+      {
+        "name": "style",
+        "aliases": [],
+        "description": "die-shot optical style when --png is specified",
+        "choices": [
+          "optical-microscope",
+          "iridescent",
+          "darkfield",
+          "sem"
+        ],
+        "default": "optical-microscope"
+      },
+      {
+        "name": "utilization",
+        "aliases": [
+          "u"
+        ],
+        "type": "number",
+        "description": "core standard-cell row utilization (0.2 to 0.9)",
+        "default": 0.65
+      },
+      {
+        "name": "verify",
+        "aliases": [],
+        "type": "boolean",
+        "description": "run CDCL SAT Logic Equivalence Checking (LEC) after synthesis",
+        "default": true
+      },
+      {
+        "name": "signoff",
+        "aliases": [],
+        "type": "boolean",
+        "description": "run full signoff (Affine STA, VF2 LVS, Density/Antenna DRC, Yield UQ, Thermal, ProofManifest)",
+        "default": false
+      },
+      {
+        "name": "manifest",
+        "aliases": [],
+        "type": "string",
+        "description": "optional output path for signed DigitalThreadProofManifest JSON"
+      },
+      {
+        "name": "backend",
+        "aliases": [],
+        "description": "tapeout execution backend ('native' cleanroom GDSII or 'librelane' open PDK flow)",
+        "choices": [
+          "native",
+          "librelane"
+        ],
+        "default": "native"
+      },
+      {
+        "name": "extraFiles",
+        "aliases": [
+          "extra-files"
+        ],
+        "type": "array",
+        "description": "additional Verilog/VHDL source files for multi-file hierarchical synthesis"
+      },
+      {
+        "name": "top",
+        "aliases": [],
+        "type": "string",
+        "description": "explicit top module name for hierarchical designs"
+      },
+      {
+        "name": "pdk",
+        "aliases": [],
+        "description": "target open PDK when using --backend librelane",
+        "choices": [
+          "sky130A",
+          "gf180mcuD",
+          "ihp-sg13g2"
+        ],
+        "default": "sky130A"
+      },
+      {
+        "name": "docker",
+        "aliases": [],
+        "type": "boolean",
+        "description": "allow Docker fallback when native librelane executable is absent",
+        "default": false
+      },
+      {
+        "name": "placer",
+        "aliases": [],
+        "description": "global placement solver ('auto' uses electrostatic above 200 cells)",
+        "choices": [
+          "auto",
+          "force",
+          "electrostatic"
+        ],
+        "default": "auto"
+      }
+    ],
+    "subcommands": []
+  },
+  {
     "name": "three-mf",
     "specs": [
       "three-mf <action> [files..]"
@@ -12780,7 +12907,7 @@
       "unpublish [path]"
     ],
     "aliases": [],
-    "describe": "Remove a published library version from the Ansatz Package Registry",
+    "describe": "Remove a published library version from the ModelScript Package Registry",
     "positionals": [
       {
         "name": "path",

@@ -471,9 +471,45 @@ export function runArenaAdaptiveSimulation(
       : undefined;
   const eventDirs = host.eventIndicators.map((ei) => ei.direction);
 
+  const canUseWasmBytecodeLoop = (eventCount: number): boolean =>
+    eventCount === 0 &&
+    (!options?.stlMonitors || options.stlMonitors.length === 0) &&
+    !options?.intervalBarrierCheck &&
+    host.whenClauses.length === 0 &&
+    host.stateMachineRuntimes.length === 0 &&
+    host.fmuMappings.length === 0 &&
+    host.arena.algorithmSections.length === 0 &&
+    host.frictionStateMappings.length === 0 &&
+    host.assertions.length === 0 &&
+    host.canRunWasmSimulationLoop();
+
+  const runWasmBytecodeSolver = (wasmSolverName: "tsit5" | "bdf" | "radau5", fEvalsPerStep: number) => {
+    const wasmRes = host.runWasmSimulationLoop(steps, step, valuesByStringId, stateStringIds, derivStringIds, timeId, {
+      ...options,
+      solver: wasmSolverName,
+    });
+    return {
+      t: wasmRes.t,
+      y: wasmRes.y,
+      terminatedEarly: wasmRes.terminatedEarly,
+      safetyViolations: wasmRes.safetyViolations,
+      intervalIssues: wasmRes.intervalIssues,
+      stats: {
+        steps,
+        acceptedSteps: steps,
+        rejectedSteps: 0,
+        fEvals: steps * fEvalsPerStep,
+        converged: true,
+      },
+    };
+  };
+
   let rawResult: { times: number[]; states: number[][]; converged?: boolean; rejectedSteps?: number };
 
   if (solver === "bdf") {
+    if (canUseWasmBytecodeLoop(eventFns.length)) {
+      return runWasmBytecodeSolver("bdf", 3);
+    }
     // Build analytical Jacobian via reverse-mode AD (if available).
     // This avoids O(n) finite-difference RHS evaluations per Jacobian update.
     const adJacobian = buildAdJacobian(host.arena);
@@ -496,41 +532,8 @@ export function runArenaAdaptiveSimulation(
     );
   } else if (solver === "tsit5") {
     // In-WASM fast path if no events or complex features
-    if (
-      eventFns.length === 0 &&
-      (!options?.stlMonitors || options.stlMonitors.length === 0) &&
-      !options?.intervalBarrierCheck &&
-      host.whenClauses.length === 0 &&
-      host.stateMachineRuntimes.length === 0 &&
-      host.fmuMappings.length === 0 &&
-      host.arena.algorithmSections.length === 0 &&
-      host.frictionStateMappings.length === 0 &&
-      host.assertions.length === 0 &&
-      host.canRunWasmSimulationLoop()
-    ) {
-      const wasmRes = host.runWasmSimulationLoop(
-        steps,
-        step,
-        valuesByStringId,
-        stateStringIds,
-        derivStringIds,
-        timeId,
-        { ...options, solver: "tsit5" },
-      );
-      return {
-        t: wasmRes.t,
-        y: wasmRes.y,
-        terminatedEarly: wasmRes.terminatedEarly,
-        safetyViolations: wasmRes.safetyViolations,
-        intervalIssues: wasmRes.intervalIssues,
-        stats: {
-          steps: steps,
-          acceptedSteps: steps,
-          rejectedSteps: 0,
-          fEvals: steps * 6,
-          converged: true,
-        },
-      };
+    if (canUseWasmBytecodeLoop(eventFns.length)) {
+      return runWasmBytecodeSolver("tsit5", 6);
     }
     rawResult = tsit5(rhsFn, startTime, y0, stopTime, outputTimes, {
       atol,
@@ -582,6 +585,9 @@ export function runArenaAdaptiveSimulation(
       eventDirections: eventDirs,
     });
   } else if (solver === "radau5" || solver === "radau9") {
+    if (solver === "radau5" && canUseWasmBytecodeLoop(eventFns.length)) {
+      return runWasmBytecodeSolver("radau5", 9);
+    }
     const order = solver === "radau9" ? 9 : 5;
     const adJacobian = buildAdJacobian(host.arena);
     const res = solveRadauIIA(
@@ -684,41 +690,8 @@ export function runArenaAdaptiveSimulation(
     });
   } else if (solver === "auto") {
     // In-WASM fast path if no events or complex features
-    if (
-      eventFns.length === 0 &&
-      (!options?.stlMonitors || options.stlMonitors.length === 0) &&
-      !options?.intervalBarrierCheck &&
-      host.whenClauses.length === 0 &&
-      host.stateMachineRuntimes.length === 0 &&
-      host.fmuMappings.length === 0 &&
-      host.arena.algorithmSections.length === 0 &&
-      host.frictionStateMappings.length === 0 &&
-      host.assertions.length === 0 &&
-      host.canRunWasmSimulationLoop()
-    ) {
-      const wasmRes = host.runWasmSimulationLoop(
-        steps,
-        step,
-        valuesByStringId,
-        stateStringIds,
-        derivStringIds,
-        timeId,
-        { ...options, solver: "tsit5" },
-      );
-      return {
-        t: wasmRes.t,
-        y: wasmRes.y,
-        terminatedEarly: wasmRes.terminatedEarly,
-        safetyViolations: wasmRes.safetyViolations,
-        intervalIssues: wasmRes.intervalIssues,
-        stats: {
-          steps: steps,
-          acceptedSteps: steps,
-          rejectedSteps: 0,
-          fEvals: steps * 6,
-          converged: true,
-        },
-      };
+    if (canUseWasmBytecodeLoop(eventFns.length)) {
+      return runWasmBytecodeSolver("tsit5", 6);
     }
     const adaptiveMaxStep = eventFns.length > 0 ? step : Math.abs(stopTime - startTime);
     rawResult = dopri5(

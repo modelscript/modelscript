@@ -4,8 +4,8 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { amplActionHandlers } from "../../../languages/ampl/src/lsp-actions.js";
 import {
-  ALL_ANSATZ_LANGUAGES,
-  ANSATZ_LANGUAGE_MAP,
+  ALL_EDITOR_LANGUAGES,
+  EDITOR_LANGUAGE_MAP,
   resolveCompanionFileLanguage,
 } from "../../../packages/editor/src/workbench/constants.js";
 
@@ -33,15 +33,15 @@ describe("Phase 0 Multi-File Example Plumbing", () => {
     assert.equal(resolveCompanionFileLanguage("data.csv", "nmtran"), "csv");
   });
 
-  it("registers twentysim in ALL_ANSATZ_LANGUAGES and ANSATZ_LANGUAGE_MAP", () => {
-    const info = ANSATZ_LANGUAGE_MAP.get("twentysim");
-    assert.ok(info, "twentysim must be registered in ANSATZ_LANGUAGE_MAP");
+  it("registers twentysim in ALL_EDITOR_LANGUAGES and EDITOR_LANGUAGE_MAP", () => {
+    const info = EDITOR_LANGUAGE_MAP.get("twentysim");
+    assert.ok(info, "twentysim must be registered in EDITOR_LANGUAGE_MAP");
     assert.equal(info.ext, "emx");
     assert.equal(info.supportsDiagram, true);
     assert.equal(info.supportsSimulation, true);
     assert.ok(
-      ALL_ANSATZ_LANGUAGES.length >= 170,
-      `Expected >= 170 ModelScript Editor languages, got ${ALL_ANSATZ_LANGUAGES.length}`,
+      ALL_EDITOR_LANGUAGES.length >= 170,
+      `Expected >= 170 ModelScript Editor languages, got ${ALL_EDITOR_LANGUAGES.length}`,
     );
   });
 

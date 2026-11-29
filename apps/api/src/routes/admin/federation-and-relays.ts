@@ -207,7 +207,7 @@ export function createFederationAndRelaysRouter({ database }: AdminRouteContext)
         const rawTarget =
           typeof req.body?.targetUrl === "string" && req.body.targetUrl.trim()
             ? req.body.targetUrl.trim()
-            : process.env["PUBLIC_URL"] || "https://ansatz.social";
+            : process.env["PUBLIC_URL"] || "https://modelscript.net";
 
         let parsedUrl: URL;
         try {

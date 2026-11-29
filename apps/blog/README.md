@@ -3,7 +3,7 @@
 
 # @modelscript/blog (`blog.modelscript.org`)
 
-Statically generated engineering blog for ModelScript & Ansatz, built with VitePress and hosted alongside `modelscript.org` inside the unified `web` Nginx container.
+Statically generated engineering blog for ModelScript & ModelScript Network, built with VitePress and hosted alongside `modelscript.org` inside the unified `web` Nginx container.
 
 ## Authoring a New Post
 
@@ -35,13 +35,13 @@ social:
 ---
 ```
 
-### Embedding Interactive Ansatz Artifacts
+### Embedding Interactive ModelScript Artifacts
 
-Use the `::: ansatz-artifact` Markdown block (click-to-interact by default):
+Use the `::: modelscript-artifact` Markdown block (click-to-interact by default):
 
-- **Hosted Ansatz artifact** (by ID on `ansatz.social`):
+- **Hosted ModelScript Network artifact** (by ID on `modelscript.net`):
   ```markdown
-  ::: ansatz-artifact
+  ::: modelscript-artifact
   artifactId: "42"
   title: "Turbine Assembly (STEP)"
   kind: cad
@@ -51,7 +51,7 @@ Use the `::: ansatz-artifact` Markdown block (click-to-interact by default):
   ```
 - **Inline self-contained model**:
   ````markdown
-  ::: ansatz-artifact
+  ::: modelscript-artifact
   title: "RC Low-Pass Filter"
   dialect: modelica
   view: split-columns

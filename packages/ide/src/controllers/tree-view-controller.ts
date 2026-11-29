@@ -110,7 +110,7 @@ export class TreeViewController implements vscode.Disposable {
       console.warn("Could not register modelscript.experimentsView view:", e);
     }
 
-    // 4. Ansatz Package Commands, Visual Open Model Hub, and SCM Views
+    // 4. ModelScript Package Commands, Visual Open Model Hub, and SCM Views
     registerRegistryView(context, client);
     this._disposables.push(...registerOpenModelHub(context, () => this.getClient()));
     registerScmTreeView(context, client);

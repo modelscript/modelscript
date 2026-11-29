@@ -10,7 +10,7 @@ export interface ModelScriptEditorShareModalProps {
   copyStatus: string | null;
   shareUrl: string;
   embedCode: string;
-  getEmbedCode?: (format: "iframe" | "html-page" | "custom-tag" | "ansatz-tag") => string;
+  getEmbedCode?: (format: "iframe" | "html-page" | "custom-tag" | "modelscript-tag") => string;
   markdownBadge: string;
   onCopy: (text: string, label: string) => void;
 }
@@ -25,27 +25,27 @@ export const ModelScriptEditorShareModal: React.FC<ModelScriptEditorShareModalPr
   markdownBadge,
   onCopy,
 }) => {
-  const [embedFormat, setEmbedFormat] = useState<"iframe" | "html-page" | "custom-tag" | "ansatz-tag">("iframe");
+  const [embedFormat, setEmbedFormat] = useState<"iframe" | "html-page" | "custom-tag" | "modelscript-tag">("iframe");
 
   if (!isOpen) return null;
 
   const embedSrc = shareUrl.includes("/editor")
     ? shareUrl.replace("/editor", "/embed/editor")
-    : shareUrl.includes("/ansatz")
-      ? shareUrl.replace("/ansatz", "/embed/editor")
+    : shareUrl.includes("/modelscript")
+      ? shareUrl.replace("/modelscript", "/embed/editor")
       : shareUrl.includes("/sketch")
         ? shareUrl.replace("/sketch", "/embed/editor")
         : shareUrl.replace("/editor", "/embed/editor");
-  const origin = typeof window !== "undefined" ? window.location.origin : "https://ansatz.social";
-  const defaultAnsatzTag = `<script src="${origin}/static/embed.js" defer></script>\n<modelscript-editor src="${embedSrc}" height="480px"></modelscript-editor>`;
+  const origin = typeof window !== "undefined" ? window.location.origin : "https://modelscript.net";
+  const defaultModelScriptTag = `<script src="${origin}/static/embed.js" defer></script>\n<modelscript-editor src="${embedSrc}" height="480px"></modelscript-editor>`;
   const defaultCustomTag = `<script src="${origin}/static/embed.js" defer></script>\n<modelscript-viewer src="${embedSrc}" height="480px"></modelscript-viewer>`;
   const defaultHtmlPage = `<!DOCTYPE html>\n<html lang="en">\n<head><meta charset="utf-8" /><title>ModelScript Embed</title><style>html,body,iframe{margin:0;padding:0;width:100%;height:100%;border:0;overflow:hidden;}</style></head>\n<body><iframe src="${embedSrc}" allow="clipboard-write; fullscreen"></iframe></body>\n</html>`;
   const activeEmbedCode = getEmbedCode
     ? getEmbedCode(embedFormat)
     : embedFormat === "html-page"
       ? defaultHtmlPage
-      : embedFormat === "ansatz-tag"
-        ? defaultAnsatzTag
+      : embedFormat === "modelscript-tag"
+        ? defaultModelScriptTag
         : embedFormat === "custom-tag"
           ? defaultCustomTag
           : embedCode;
@@ -185,16 +185,17 @@ export const ModelScriptEditorShareModal: React.FC<ModelScriptEditorShareModalPr
               </button>
               <button
                 type="button"
-                onClick={() => setEmbedFormat("ansatz-tag")}
+                onClick={() => setEmbedFormat("modelscript-tag")}
                 style={{
                   border: "none",
                   padding: "2px 8px",
                   fontSize: "11px",
                   fontFamily: "var(--font-mono, monospace)",
-                  fontWeight: embedFormat === "ansatz-tag" ? 600 : 400,
+                  fontWeight: embedFormat === "modelscript-tag" ? 600 : 400,
                   cursor: "pointer",
-                  background: embedFormat === "ansatz-tag" ? "var(--ms-accent, var(--color-accent-fg))" : "transparent",
-                  color: embedFormat === "ansatz-tag" ? "#ffffff" : "var(--color-fg-muted)",
+                  background:
+                    embedFormat === "modelscript-tag" ? "var(--ms-accent, var(--color-accent-fg))" : "transparent",
+                  color: embedFormat === "modelscript-tag" ? "#ffffff" : "var(--color-fg-muted)",
                 }}
               >
                 &lt;modelscript-editor&gt;

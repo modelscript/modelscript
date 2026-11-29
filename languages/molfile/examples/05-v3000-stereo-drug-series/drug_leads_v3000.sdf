@@ -1,5 +1,5 @@
 L-Alanine
-  Ansatz-Mol          2D
+  Editor-Mol          2D
 (S)-2-Aminopropanoic acid (MDL V3000)
   0  0  0     0  0              0 V3000
 M  V30 BEGIN CTAB
@@ -32,7 +32,7 @@ S
 
 $$$$
 Acetaminophen
-  Ansatz-Mol          2D
+  Editor-Mol          2D
 N-(4-Hydroxyphenyl)acetamide (MDL V3000)
   0  0  0     0  0              0 V3000
 M  V30 BEGIN CTAB

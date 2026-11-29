@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { getLanguageInfo, useVisibleAnsatzLanguages } from "@modelscript/editor/workbench/constants";
+import { getLanguageInfo, useVisibleEditorLanguages } from "@modelscript/editor/workbench/constants";
 import {
   AlertIcon,
   ArrowDownIcon,
@@ -61,7 +61,7 @@ export interface ComposeNotebookCellsEditorProps {
   setHashtagQuery: (q: { query: string; index: number } | null) => void;
   setPendingInsertAfterCellId: (id: string | null) => void;
   setShowCodeSnippetModal: (show: boolean) => void;
-  setShowAnsatzModal: (show: boolean) => void;
+  setShowModelScriptModal: (show: boolean) => void;
   setShowPackageRepoPicker?: ((show: boolean) => void) | undefined;
   fileInputRef: React.RefObject<HTMLInputElement | null>;
   onPolishCell?: ((cellId: string) => void) | undefined;
@@ -185,12 +185,12 @@ const SLASH_COMMANDS: SlashCommandItem[] = [
     keywords: ["table", "grid", "parameters", "rows"],
   },
   {
-    id: "ansatz",
+    id: "modelscript",
     category: "Interactive engineering",
     title: "Interactive Model",
     description: "Embed a live runnable simulation model",
     icon: <PulseIcon size={14} />,
-    keywords: ["model", "ansatz", "simulation", "interactive", "circuit", "dae"],
+    keywords: ["model", "modelscript", "simulation", "interactive", "circuit", "dae"],
   },
   {
     id: "chart",
@@ -212,7 +212,7 @@ const SLASH_COMMANDS: SlashCommandItem[] = [
     id: "package",
     category: "Interactive engineering",
     title: "Package or Repository",
-    description: "Embed an Ansatz package or Git repo",
+    description: "Embed an ModelScript package or Git repo",
     icon: <PackageIcon size={14} />,
     keywords: ["package", "repo", "repository", "library", "git"],
   },
@@ -270,7 +270,7 @@ export const ComposeNotebookCellsEditor: React.FC<ComposeNotebookCellsEditorProp
   setHashtagQuery,
   setPendingInsertAfterCellId,
   setShowCodeSnippetModal,
-  setShowAnsatzModal,
+  setShowModelScriptModal,
   setShowPackageRepoPicker,
   fileInputRef,
   onPolishCell,
@@ -278,7 +278,7 @@ export const ComposeNotebookCellsEditor: React.FC<ComposeNotebookCellsEditorProp
   onEditCodeCellInModal,
   aiBusy,
 }) => {
-  const visibleAnsatzLanguages = useVisibleAnsatzLanguages();
+  const visibleModelScriptLanguages = useVisibleEditorLanguages();
   const hasComposerAiPolish = useFeatureFlag("composer_ai_polish");
   const hasAiPolishAlias = useFeatureFlag("ai_polish");
   const isAiPolishFeatureEnabled = hasComposerAiPolish || hasAiPolishAlias;
@@ -429,12 +429,12 @@ export const ComposeNotebookCellsEditor: React.FC<ComposeNotebookCellsEditorProp
           setPendingInsertAfterCellId(targetCellId);
           setPendingFileOpen(true);
           break;
-        case "ansatz":
+        case "modelscript":
           if (cell && cell.type === "markdown" && replaceSlashText) {
             updateMarkdownCell(targetCellId, baseText);
           }
           setPendingInsertAfterCellId(targetCellId);
-          setShowAnsatzModal(true);
+          setShowModelScriptModal(true);
           break;
         case "package":
           if (cell && cell.type === "markdown" && replaceSlashText) {
@@ -444,7 +444,7 @@ export const ComposeNotebookCellsEditor: React.FC<ComposeNotebookCellsEditorProp
           if (setShowPackageRepoPicker) {
             setShowPackageRepoPicker(true);
           } else {
-            setShowAnsatzModal(true);
+            setShowModelScriptModal(true);
           }
           break;
       }
@@ -455,7 +455,7 @@ export const ComposeNotebookCellsEditor: React.FC<ComposeNotebookCellsEditorProp
       focusCell,
       addMarkdownCellAfter,
       setPendingInsertAfterCellId,
-      setShowAnsatzModal,
+      setShowModelScriptModal,
       setShowPackageRepoPicker,
     ],
   );
@@ -586,8 +586,8 @@ export const ComposeNotebookCellsEditor: React.FC<ComposeNotebookCellsEditorProp
                   const activeCodeBody = mdInfo.codeBody || "";
                   const activeCodeFile = mdInfo.codeFilename || "";
                   const generalMatch = GENERAL_CODE_LANGUAGES.find((g) => g.id === activeCodeLang);
-                  const ansatzMatch = generalMatch ? null : getLanguageInfo(activeCodeLang);
-                  const ext = generalMatch?.ext || ansatzMatch?.ext || activeCodeLang;
+                  const modelscriptMatch = generalMatch ? null : getLanguageInfo(activeCodeLang);
+                  const ext = generalMatch?.ext || modelscriptMatch?.ext || activeCodeLang;
                   const autoName = inferSnippetFilename(activeCodeBody, activeCodeLang, ext);
                   const cellDiagnostics = analyzeSnippetDiagnostics(activeCodeBody, activeCodeLang);
                   const firstError = cellDiagnostics[0];
@@ -636,8 +636,10 @@ export const ComposeNotebookCellsEditor: React.FC<ComposeNotebookCellsEditorProp
                               cursor: "pointer",
                             }}
                           >
-                            <optgroup label={`Engineering & Simulation Languages (${visibleAnsatzLanguages.length})`}>
-                              {visibleAnsatzLanguages.map((lang) => (
+                            <optgroup
+                              label={`Engineering & Simulation Languages (${visibleModelScriptLanguages.length})`}
+                            >
+                              {visibleModelScriptLanguages.map((lang) => (
                                 <option key={lang.id} value={lang.id}>
                                   {lang.label || lang.name} (.{lang.ext})
                                 </option>
@@ -1376,7 +1378,7 @@ export const ComposeNotebookCellsEditor: React.FC<ComposeNotebookCellsEditorProp
             onClick={() => {
               const lastId = notebookCells[notebookCells.length - 1]?.id || null;
               setPendingInsertAfterCellId(lastId);
-              setShowAnsatzModal(true);
+              setShowModelScriptModal(true);
             }}
           >
             <PulseIcon size={12} />

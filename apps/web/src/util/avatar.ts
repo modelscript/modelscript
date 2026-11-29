@@ -22,7 +22,7 @@ function sanitizeAvatarOrBannerUrl(rawUrl: string): string | undefined {
   }
   if (trimmed.startsWith("/") && !trimmed.startsWith("//")) {
     try {
-      const baseUrl = typeof window !== "undefined" ? window.location.origin : "https://ansatz.social";
+      const baseUrl = typeof window !== "undefined" ? window.location.origin : "https://modelscript.net";
       const parsed = new URL(trimmed, baseUrl);
       if (parsed.origin !== baseUrl) return undefined;
       return `${parsed.pathname}${parsed.search}${parsed.hash}`;
@@ -92,7 +92,7 @@ export function getBannerUrl(username: string, originalUrl?: string | null): str
   }
 
   let hash = 0;
-  const cleanName = username || "ansatz";
+  const cleanName = username || "modelscript";
   for (let i = 0; i < cleanName.length; i++) {
     hash = cleanName.charCodeAt(i) + ((hash << 5) - hash);
   }

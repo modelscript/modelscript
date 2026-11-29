@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script setup lang="ts">
 import { computed, inject, onBeforeUnmount, onMounted, ref } from "vue";
-import { useWorkbenchUrls } from "../util/ansatz";
+import { useWorkbenchUrls } from "../util/network";
 import { activeMenuId, cancelSharedMenuTimers } from "./NavMegaMenu.vue";
 
 const props = defineProps<{
@@ -287,13 +287,6 @@ onBeforeUnmount(() => {
   height: 12px;
 }
 
-:global(.dark) .editor-tooltip {
-  background: #0b1120;
-  color: #f8fafc;
-  border: 1px solid rgba(148, 163, 184, 0.22);
-  box-shadow: 0 18px 40px -8px rgba(0, 0, 0, 0.75);
-}
-
 /* Triangle arrow pointer */
 .editor-tooltip-arrow {
   position: absolute;
@@ -305,12 +298,6 @@ onBeforeUnmount(() => {
   background: var(--vp-c-bg-elv, #ffffff);
   border-left: 1px solid var(--vp-c-divider, rgba(15, 23, 42, 0.12));
   border-top: 1px solid var(--vp-c-divider, rgba(15, 23, 42, 0.12));
-}
-
-:global(.dark) .editor-tooltip-arrow {
-  background: #0b1120;
-  border-left: 1px solid rgba(148, 163, 184, 0.22);
-  border-top: 1px solid rgba(148, 163, 184, 0.22);
 }
 
 /* Header */
@@ -358,5 +345,20 @@ onBeforeUnmount(() => {
 .editor-tooltip-fade-leave-to {
   opacity: 0;
   transform: translateY(-4px);
+}
+</style>
+
+<style>
+html.dark .editor-tooltip {
+  background: #0b1120;
+  color: #f8fafc;
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  box-shadow: 0 18px 40px -8px rgba(0, 0, 0, 0.75);
+}
+
+html.dark .editor-tooltip-arrow {
+  background: #0b1120;
+  border-left: 1px solid rgba(148, 163, 184, 0.22);
+  border-top: 1px solid rgba(148, 163, 184, 0.22);
 }
 </style>

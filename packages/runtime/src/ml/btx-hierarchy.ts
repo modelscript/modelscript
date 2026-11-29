@@ -153,7 +153,7 @@ export interface OfficialBtxSeedTier {
 export const OFFICIAL_BTX_SEED_TIERS: readonly OfficialBtxSeedTier[] = [
   {
     id: "seed-0.6b",
-    packageName: "@ansatz/seed-0.6b",
+    packageName: "@modelscript/seed-0.6b",
     parameterScale: "0.6B",
     hiddenSize: 1024,
     intermediateSize: 3072,
@@ -163,7 +163,7 @@ export const OFFICIAL_BTX_SEED_TIERS: readonly OfficialBtxSeedTier[] = [
   },
   {
     id: "seed-1.5b",
-    packageName: "@ansatz/seed-1.5b",
+    packageName: "@modelscript/seed-1.5b",
     parameterScale: "1.5B",
     hiddenSize: 1536,
     intermediateSize: 8960,
@@ -257,7 +257,7 @@ export function computeBtxDerivationKey(input: BtxDerivationKeyInput): string {
 }
 
 export interface BtxPackageNode {
-  /** Canonical package ID (e.g., `"@ansatz/cfd-compressible@1.2.0"`). */
+  /** Canonical package ID (e.g., `"@modelscript/cfd-compressible@1.2.0"`). */
   id: string;
   packageName: string;
   version: string;

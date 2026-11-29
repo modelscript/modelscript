@@ -1,7 +1,7 @@
 IGES 5.3 3D Precision Housing Transformed NURBS and Manifold B-Rep      S      1
 1H,,1H;,12HHOUSING_BREP,21Hprecision_housing.igs,15HModelScript-CAD,15HMG      1
 odelScript 1.0,32,38,6,308,15,12HHOUSING_BREP,1.0,2,2HMM,1,0.0,15H202601G      2
-01.000000,1.0E-6,1000.0,10HAnsatz CAD,23HModelScript Engineering,11,0,15G      3
+01.000000,1.0E-6,1000.0,10HEditor CAD,23HModelScript Engineering,11,0,15G      3
 H20260101.000000;                                                       G      4
      124       1       0       1       0       0       0       000000000D      1
      124       0       0       1       0                HOUSING_       0D      2

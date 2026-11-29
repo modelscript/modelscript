@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { useEditorHost, useEditorTheme } from "@modelscript/editor/host";
-import { AnsatzAiPanel } from "@modelscript/editor/workbench/panels/AnsatzAiPanel.js";
+import { EditorAiPanel } from "@modelscript/editor/workbench/panels/EditorAiPanel.js";
 import type { ComputeDialPreset } from "@modelscript/editor/workbench/panels/ModelScriptTrainingStudioPanel.js";
-import type { AnsatzDiagnosticSummary, AnsatzToolHost } from "@modelscript/editor/workbench/util/ansatz-tool-bridge.js";
+import type { EditorDiagnosticSummary, EditorToolHost } from "@modelscript/editor/workbench/util/editor-tool-bridge.js";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { getVsCodeWebviewApi, useVsCodeHostActions, VsCodeEditorHostProvider } from "./shared/vscode-editor-host.js";
@@ -13,7 +13,7 @@ interface CopilotContextSync {
   fileName: string;
   dialect: string;
   code: string;
-  diagnostics: AnsatzDiagnosticSummary[];
+  diagnostics: EditorDiagnosticSummary[];
 }
 
 const vscodeApi = getVsCodeWebviewApi();
@@ -48,7 +48,7 @@ const AiCopilotWebviewInner: React.FC = () => {
     return () => window.removeEventListener("message", onMessage);
   }, []);
 
-  const toolHost = useMemo<AnsatzToolHost>(
+  const toolHost = useMemo<EditorToolHost>(
     () => ({
       getFileName: () => ctxRef.current.fileName,
       getDialect: () => ctxRef.current.dialect,
@@ -101,7 +101,7 @@ const AiCopilotWebviewInner: React.FC = () => {
 
   return (
     <div style={{ width: "100%", height: "100vh", overflow: "hidden", position: "relative" }}>
-      <AnsatzAiPanel
+      <EditorAiPanel
         isOpen={true}
         onClose={() => vscodeApi.postMessage({ type: "closeCopilot" })}
         colorMode={theme}

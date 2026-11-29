@@ -267,7 +267,7 @@ export interface RotundaState {
   inspectorOverlayOpen: boolean;
   /** Left-docked companion Inspector wing open alongside the 3D Diagram Stage. */
   diagramInspectorWingOpen: boolean;
-  /** Curved 3D workspace file switcher carousel showing all available Ansatz project files. */
+  /** Curved 3D workspace file switcher carousel showing all available ModelScript project files. */
   fileCarouselOpen: boolean;
   /** Curved 3D VR Simulation & Multi-Channel Oscilloscope Theater panel. */
   simulationPanelOpen: boolean;
@@ -1179,7 +1179,7 @@ export interface BuildRotundaBoardOptions {
 
 /**
  * Synthesizes a cohesive `.mscanvas` `CanvasDocument` for the 45° Drafting Podium whenever
- * the Engineering Rotunda is opened from a standalone Artifact Viewer or the Ansatz Web Editor
+ * the Engineering Rotunda is opened from a standalone Artifact Viewer or the ModelScript Web Editor
  * (rather than an existing `.mscanvas` file).
  */
 export function buildRotundaCanvasDocument(opts: BuildRotundaBoardOptions): CanvasDocument {
@@ -1406,7 +1406,7 @@ export interface EngineeringRotundaProps {
   diagramType?: string | undefined;
   /** Live source code text of the active file rendered in the VR floating code panel. */
   sourceCode?: string | undefined;
-  /** All available files in the current Ansatz workspace for the VR 3D File Switcher Carousel. */
+  /** All available files in the current ModelScript workspace for the VR 3D File Switcher Carousel. */
   workspaceFiles?: readonly RotundaWorkspaceFile[] | undefined;
   /** Path of the currently active workspace file. */
   activeFilePath?: string | undefined;

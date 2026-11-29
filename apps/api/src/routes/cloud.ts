@@ -869,7 +869,7 @@ getErrorString();
         profile: profile.id,
         lockfile,
         streamUrl: `/api/v1/cloud/jobs/${jobId}/events`,
-        message: `Job ${jobId} successfully dispatched to Ansatz Cloud (powered by ModelScript) with profile '${profile.name}'.`,
+        message: `Job ${jobId} successfully dispatched to ModelScript Cloud with profile '${profile.name}'.`,
       });
     },
   );
@@ -1016,7 +1016,7 @@ getErrorString();
   });
 
   // ── 7. GET /api/v1/cloud/jobs/:id/events ──
-  // Real-time Server-Sent Events (SSE) stream for terminal, webview, and ansatz
+  // Real-time Server-Sent Events (SSE) stream for terminal, webview, and modelscript
   router.get("/cloud/jobs/:id/events", (req: Request, res: Response): void => {
     const job = activeJobs.get(req.params["id"] as string);
     if (!job) {

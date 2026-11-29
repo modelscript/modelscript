@@ -93,8 +93,7 @@ export function estimatePostHeight(post: PostLayoutTarget | null | undefined): n
 
       case "modelica-diagram":
       case "modelica":
-      case "ansatz":
-      case "polyglot-ansatz":
+      case "polyglot-modelscript":
       case "modelscript":
       case "msx":
       case "simulation-plot":

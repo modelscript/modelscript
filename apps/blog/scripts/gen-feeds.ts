@@ -90,7 +90,7 @@ ${cats}
   <channel>
     <title>ModelScript Engineering Blog</title>
     <link>${SITE_URL}/</link>
-    <description>Engineering deep dives on polyglot simulation, WebAssembly compilers, and interactive Ansatz artifacts.</description>
+    <description>Engineering deep dives on polyglot simulation, WebAssembly compilers, and interactive ModelScript artifacts.</description>
     <language>en-us</language>
     <lastBuildDate>${lastBuild}</lastBuildDate>
     <atom:link href="${SITE_URL}/rss.xml" rel="self" type="application/rss+xml" />

@@ -44,7 +44,7 @@ describe("Popup Menus Outside Click & Dismissal Suite", () => {
           </aside>
         </body>
       </html>`,
-      { url: "https://ansatz.social/" },
+      { url: "https://modelscript.net/" },
     );
     (globalThis as any).window = dom.window;
     (globalThis as any).document = dom.window.document;

@@ -1,5 +1,5 @@
 name: Deploy Production Stack
-description: Hardened production rollout to modelscript.org & ansatz.social via webhook and/or SSH.
+description: Hardened production rollout to modelscript.org & modelscript.net via webhook and/or SSH.
 
 inputs:
   image-tag:
@@ -23,9 +23,9 @@ runs:
         curl --fail --silent --show-error -X POST "$PROD_DEPLOY_WEBHOOK_URL" \
           -H "Authorization: Bearer $PROD_DEPLOY_TOKEN" \
           -H "Content-Type: application/json" \
-          -d "{\"sha\":\"${GITHUB_SHA}\",\"tag\":\"${{ inputs.image-tag }}\",\"domains\":[\"modelscript.org\",\"ansatz.social\"],\"edition\":\"ee\"}"
+          -d "{\"sha\":\"${GITHUB_SHA}\",\"tag\":\"${{ inputs.image-tag }}\",\"domains\":[\"modelscript.org\",\"modelscript.net\"],\"edition\":\"ee\"}"
 
-    - name: Roll Out Docker Stack to modelscript.org & ansatz.social via SSH
+    - name: Roll Out Docker Stack to modelscript.org & modelscript.net via SSH
       if: env.PROD_SSH_HOST != ''
       shell: bash
       env:

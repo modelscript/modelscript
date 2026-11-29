@@ -28,7 +28,7 @@ export function markdownMirrorRouter(database: LibraryDatabase): Router {
 
   function getBaseContext(req: Request) {
     const settings = database.getInstanceSettings();
-    const brandName = settings.instanceName || "Ansatz";
+    const brandName = settings.instanceName || "ModelScript Network";
     const host = resolveRequestHost(req);
     const isCorporate = isCorporateOrAirgapTier(settings);
     return { brandName, host, isCorporate };
@@ -126,7 +126,7 @@ ${post.content || "(No textual content)"}
     }
 
     // Add BibTeX academic citation block for AI agents
-    const citeKey = `ansatz_post_${postId}`;
+    const citeKey = `modelscript_post_${postId}`;
     md += `\n## Citation (BibTeX)
 \`\`\`bibtex
 @article{${citeKey},
@@ -253,7 +253,7 @@ ${cls.extends.map((e) => `- \`${e}\``).join("\n")}
 This model is compiled to linear WebAssembly DAE structures for real-time simulation using SUNDIALS CVODE, IDA, or WebGPU batched integrators.
 
 \`\`\`bibtex
-@software{ansatz_${fullPkgName.replace(/[^a-zA-Z0-9]/g, "_")}_${shortName},
+@software{modelscript_${fullPkgName.replace(/[^a-zA-Z0-9]/g, "_")}_${shortName},
   author = {${brandName} Registry},
   title = {{${className}: ${stereotype} specification in ${fullPkgName}}},
   version = {${targetVersion}},

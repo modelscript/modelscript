@@ -282,7 +282,7 @@ export const ClassEquationsTab: React.FC<ClassEquationsTabProps> = ({ equations,
     setTimeout(() => setCopiedEquations(false), 2000);
   };
 
-  const ansatzSnippet = useMemo(() => {
+  const editorSnippet = useMemo(() => {
     if (cls?.sourceCode && cls.sourceCode.trim().length > 0) {
       return cls.sourceCode;
     }
@@ -372,13 +372,13 @@ export const ClassEquationsTab: React.FC<ClassEquationsTabProps> = ({ equations,
             <Box display="flex" alignItems="center" gap="6px">
               <Button
                 as={Link}
-                to={`/editor?source=${encodeURIComponent(ansatzSnippet)}&title=${encodeURIComponent(className || "Equations")}`}
+                to={`/editor?source=${encodeURIComponent(editorSnippet)}&title=${encodeURIComponent(className || "Equations")}`}
                 size="small"
                 variant="invisible"
                 leadingVisual={PlayIcon}
                 style={{ textDecoration: "none" }}
               >
-                Open in Ansatz
+                Open in ModelScript
               </Button>
               <Button
                 size="small"
@@ -448,7 +448,7 @@ export const ClassSourceTab: React.FC<ClassSourceTabProps> = ({ sourceCode, sour
                 leadingVisual={PlayIcon}
                 style={{ textDecoration: "none" }}
               >
-                Open in Ansatz
+                Open in ModelScript
               </Button>
               <Button
                 size="small"

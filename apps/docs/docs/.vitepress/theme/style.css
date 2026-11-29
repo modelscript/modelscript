@@ -102,7 +102,7 @@ body {
   height: var(--vp-nav-height) !important;
 }
 
-.VPNavBarMenu .VPNavBarMenuLink[href*="ansatz.social"],
+.VPNavBarMenu .VPNavBarMenuLink[href*="modelscript.net"],
 .VPNavBarMenu .editor-nav-pill {
   display: inline-flex !important;
   align-items: center !important;
@@ -134,7 +134,7 @@ body {
 }
 
 /* Dark mode overrides for the pill CTA */
-.dark .VPNavBarMenu .VPNavBarMenuLink[href*="ansatz.social"],
+.dark .VPNavBarMenu .VPNavBarMenuLink[href*="modelscript.net"],
 .dark .VPNavBarMenu .editor-nav-pill {
   color: #ffffff !important;
   background: linear-gradient(135deg, var(--ms-brand, #0e7490) 0%, #0284c7 52%, #4f46e5 100%) !important;
@@ -145,7 +145,7 @@ body {
     0 0 12px -2px rgba(34, 211, 238, 0.35) !important;
 }
 
-.VPNavBarMenu .VPNavBarMenuLink[href*="ansatz.social"]:hover,
+.VPNavBarMenu .VPNavBarMenuLink[href*="modelscript.net"]:hover,
 .VPNavBarMenu .editor-nav-pill:hover,
 .VPNavBarMenu .editor-nav-pill.has-hover,
 .VPNavBarMenu .editor-nav-pill.has-focus {
@@ -158,7 +158,7 @@ body {
     0 4px 12px -2px rgba(79, 70, 229, 0.4) !important;
 }
 
-.dark .VPNavBarMenu .VPNavBarMenuLink[href*="ansatz.social"]:hover,
+.dark .VPNavBarMenu .VPNavBarMenuLink[href*="modelscript.net"]:hover,
 .dark .VPNavBarMenu .editor-nav-pill:hover,
 .dark .VPNavBarMenu .editor-nav-pill.has-hover,
 .dark .VPNavBarMenu .editor-nav-pill.has-focus {
@@ -170,8 +170,8 @@ body {
     0 0 18px rgba(34, 211, 238, 0.5) !important;
 }
 
-.VPNavBarMenu .VPNavBarMenuLink[href*="ansatz.social"] .vpi-external-link,
-.VPNavBarMenu .VPNavBarMenuLink[href*="ansatz.social"] svg,
+.VPNavBarMenu .VPNavBarMenuLink[href*="modelscript.net"] .vpi-external-link,
+.VPNavBarMenu .VPNavBarMenuLink[href*="modelscript.net"] svg,
 .VPNavBarMenu .editor-nav-pill .editor-external {
   opacity: 0.88;
   color: #ffffff !important;
@@ -181,15 +181,15 @@ body {
     transform 0.2s ease;
 }
 
-.dark .VPNavBarMenu .VPNavBarMenuLink[href*="ansatz.social"] .vpi-external-link,
-.dark .VPNavBarMenu .VPNavBarMenuLink[href*="ansatz.social"] svg,
+.dark .VPNavBarMenu .VPNavBarMenuLink[href*="modelscript.net"] .vpi-external-link,
+.dark .VPNavBarMenu .VPNavBarMenuLink[href*="modelscript.net"] svg,
 .dark .VPNavBarMenu .editor-nav-pill .editor-external {
   color: #ffffff !important;
   opacity: 0.88;
 }
 
-.VPNavBarMenu .VPNavBarMenuLink[href*="ansatz.social"]:hover .vpi-external-link,
-.VPNavBarMenu .VPNavBarMenuLink[href*="ansatz.social"]:hover svg,
+.VPNavBarMenu .VPNavBarMenuLink[href*="modelscript.net"]:hover .vpi-external-link,
+.VPNavBarMenu .VPNavBarMenuLink[href*="modelscript.net"]:hover svg,
 .VPNavBarMenu .editor-nav-pill:hover .editor-external,
 .VPNavBarMenu .editor-nav-pill.has-hover .editor-external,
 .VPNavBarMenu .editor-nav-pill.has-focus .editor-external {
@@ -198,8 +198,8 @@ body {
   transform: translate(1px, -1px);
 }
 
-.dark .VPNavBarMenu .VPNavBarMenuLink[href*="ansatz.social"]:hover .vpi-external-link,
-.dark .VPNavBarMenu .VPNavBarMenuLink[href*="ansatz.social"]:hover svg,
+.dark .VPNavBarMenu .VPNavBarMenuLink[href*="modelscript.net"]:hover .vpi-external-link,
+.dark .VPNavBarMenu .VPNavBarMenuLink[href*="modelscript.net"]:hover svg,
 .dark .VPNavBarMenu .editor-nav-pill:hover .editor-external,
 .dark .VPNavBarMenu .editor-nav-pill.has-hover .editor-external,
 .dark .VPNavBarMenu .editor-nav-pill.has-focus .editor-external {

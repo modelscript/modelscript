@@ -155,5 +155,22 @@ end BindingMismatch;
       expect(unitDiags[0].code).toBe(3022);
       expect(unitDiags[0].message).toContain("Unit mismatch in component binding");
     });
+
+    it("should accept numeric literal bindings on SI-typed parameters without M3022/M3010 warnings", () => {
+      const code = `model ServoParams
+  import SI = Modelica.Units.SI;
+  parameter SI.Resistance R_arm = 1.25;
+  parameter SI.Inductance L_arm = 0.012;
+  parameter SI.Temperature T_amb = 298.15;
+  Real x(unit="m");
+equation
+  x = 1.0;
+end ServoParams;
+`;
+      const astNode = facade.parse(code);
+      const diags = facade.getDiagnostics(astNode);
+      const unitDiags = diags.filter((d: any) => d.code === 3022 || d.code === 3010);
+      expect(unitDiags.length).toBe(0);
+    });
   });
 });

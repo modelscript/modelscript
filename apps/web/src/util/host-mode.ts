@@ -4,7 +4,7 @@ let latchedStandaloneSession = false;
 
 /**
  * Returns true when the current page is served as part of the standalone
- * `modelscript.org` site (rather than the Ansatz social platform) or explicitly
+ * `modelscript.org` site (rather than the ModelScript social platform) or explicitly
  * opened with `?standalone=1` (e.g. from local docs dev).
  */
 export function isModelScriptOrgHost(loc?: { hostname?: string; port?: string; search?: string }): boolean {

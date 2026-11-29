@@ -75,12 +75,12 @@ async function githubFetch(apiPath: string): Promise<Response> {
   };
   const ghToken = vscode.workspace.getConfiguration("github-fs").get<string>("token")?.trim();
   const msConfig = vscode.workspace.getConfiguration("modelscript");
-  const ansatzToken = msConfig.get<string>("cloud.authToken")?.trim() || msConfig.get<string>("apiKey")?.trim();
+  const modelscriptToken = msConfig.get<string>("cloud.authToken")?.trim() || msConfig.get<string>("apiKey")?.trim();
   if (ghToken) {
     headers["Authorization"] = `Bearer ${ghToken}`;
-  } else if (isSameOriginProxy && ansatzToken) {
-    // Authenticate private/internal Ansatz Spaces via the same-origin /api/github endpoint
-    headers["Authorization"] = `Bearer ${ansatzToken}`;
+  } else if (isSameOriginProxy && modelscriptToken) {
+    // Authenticate private/internal ModelScript Spaces via the same-origin /api/github endpoint
+    headers["Authorization"] = `Bearer ${modelscriptToken}`;
   }
 
   const response = await fetch(url, {

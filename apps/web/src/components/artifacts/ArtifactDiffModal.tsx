@@ -85,7 +85,7 @@ interface ParameterDelta {
 }
 
 import { parseModelicaParameters } from "../../util/modelica-params";
-import { AnsatzSemanticDiffStudio } from "../diff/ModelScriptSemanticDiffStudio";
+import { ModelScriptSemanticDiffStudio } from "../diff/ModelScriptSemanticDiffStudio";
 
 export const ArtifactDiffModal: React.FC<ArtifactDiffModalProps> = ({
   isOpen,
@@ -345,7 +345,7 @@ export const ArtifactDiffModal: React.FC<ArtifactDiffModalProps> = ({
             </Box>
           ) : activeTab === "studio" ? (
             <Box height="100%" overflow="auto" p={3} bg="var(--color-canvas-default)">
-              <AnsatzSemanticDiffStudio
+              <ModelScriptSemanticDiffStudio
                 oldCode={parentCode}
                 newCode={currentCode}
                 filename={`Artifact #${currentArtifact?.id || "fork"}`}

@@ -15,26 +15,26 @@ import type { editor } from "monaco-editor";
 import React, { Suspense, useState } from "react";
 import Spinner from "../../../internal/Spinner";
 import type { DiagramDataProp } from "../../Diagram";
-import type { AnsatzRelationalHypergraphRecord } from "../../util/lsp-bridge";
+import type { EditorRelationalHypergraphRecord } from "../../util/lsp-bridge";
 import type {
   LinearConstraintSpec,
   ZonotopePendingOverride,
   ZonotopeWorkbenchState,
 } from "../../util/zonotope-workbench-state";
-import { AnsatzView } from "../types";
+import { EditorView } from "../types";
 import { UrdfJointSlidersOverlay } from "./UrdfJointSlidersOverlay";
 
 const CadViewerPanel = React.lazy(() => import("@modelscript/cad-viewer").then((m) => ({ default: m.CadViewer })));
 const EngineeringRotundaPanel = React.lazy(() => import("@modelscript/rotunda/EngineeringRotunda"));
 
-const isSplitView = (v: AnsatzView) => v === AnsatzView.SPLIT_COLUMNS || v === AnsatzView.SPLIT_ROWS;
+const isSplitView = (v: EditorView) => v === EditorView.SPLIT_COLUMNS || v === EditorView.SPLIT_ROWS;
 
 export interface Cad3DVisualizerSectionProps {
   embed?: boolean | undefined;
   dialect: string;
   diagramType?: string | undefined;
   setDiagramType?: ((type: string) => void) | undefined;
-  view: AnsatzView;
+  view: EditorView;
   showCadView: boolean;
   setShowCadView: (v: boolean) => void;
   showResultsView: boolean;
@@ -97,7 +97,7 @@ export interface Cad3DVisualizerSectionProps {
   cameraSyncGroup?: string | undefined;
   showHypergraphOverlay?: boolean | undefined;
   zonotopeWorkbenchState?: ZonotopeWorkbenchState | undefined;
-  hypergraphRecord?: AnsatzRelationalHypergraphRecord | null | undefined;
+  hypergraphRecord?: EditorRelationalHypergraphRecord | null | undefined;
   onSelectZonotopeGroup?: ((groupId: number | null) => void) | undefined;
   onAddZonotopeOverride?: ((override: ZonotopePendingOverride) => void) | undefined;
   onAddZonotopeConstraint?: ((constraint: LinearConstraintSpec) => void) | undefined;
@@ -329,7 +329,7 @@ export const Cad3DVisualizerSection: React.FC<Cad3DVisualizerSectionProps> = ({
         (() => {
           const isHostedWorkbench = Boolean(hideCenterFloatingToolbar || isModelScriptEditorRoute);
           const activeVrView: RotundaActiveView =
-            view === AnsatzView.CODE
+            view === EditorView.CODE
               ? "code"
               : showResultsView
                 ? "simulation"
@@ -348,7 +348,7 @@ export const Cad3DVisualizerSection: React.FC<Cad3DVisualizerSectionProps> = ({
           const isVrSplitOpen = Boolean((isSplitActive ?? isSplitView(view)) && activeVrView !== "code");
           return (
             <div
-              data-testid="ansatz-vr-rotunda-pane"
+              data-testid="editor-vr-rotunda-pane"
               style={
                 isModelScriptEditorRoute || isFloatingLayout
                   ? {

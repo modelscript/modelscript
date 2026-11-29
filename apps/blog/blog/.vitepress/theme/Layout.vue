@@ -5,11 +5,11 @@ import DefaultTheme from "vitepress/theme";
 import { nextTick, onMounted, watch } from "vue";
 import PostFooter from "./components/PostFooter.vue";
 import PostHeader from "./components/PostHeader.vue";
-import { useAnsatzOrigin } from "./util/ansatz";
+import { useNetworkOrigin } from "./util/network";
 
 const { Layout } = DefaultTheme;
 const route = useRoute();
-const { ansatzOrigin } = useAnsatzOrigin();
+const { networkOrigin } = useNetworkOrigin();
 
 function syncLocalNavLinks(): void {
   if (!inBrowser) return;
@@ -20,13 +20,13 @@ function syncLocalNavLinks(): void {
 
   const docsOrigin =
     hostname === "blog.localhost" && !port ? `${protocol}//docs.localhost` : `${protocol}//${hostname}:5173`;
-  const ansatzTarget = ansatzOrigin.value.replace(/\/$/, "");
+  const networkTarget = networkOrigin.value.replace(/\/$/, "");
 
   document.querySelectorAll<HTMLAnchorElement>('a[href^="https://modelscript.org"]').forEach((a) => {
     a.href = a.href.replace(/^https:\/\/modelscript\.org/, docsOrigin);
   });
-  document.querySelectorAll<HTMLAnchorElement>('a[href^="https://ansatz.social"]').forEach((a) => {
-    a.href = a.href.replace(/^https:\/\/ansatz\.social/, ansatzTarget);
+  document.querySelectorAll<HTMLAnchorElement>('a[href^="https://modelscript.net"]').forEach((a) => {
+    a.href = a.href.replace(/^https:\/\/modelscript\.net/, networkTarget);
   });
 }
 
@@ -35,7 +35,7 @@ onMounted(() => {
 });
 
 watch(
-  [() => route.path, ansatzOrigin],
+  [() => route.path, networkOrigin],
   () => {
     nextTick(() => syncLocalNavLinks());
   },

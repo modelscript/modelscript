@@ -141,10 +141,10 @@ async function main(): Promise<void> {
   writeCard("index", {
     title: "ModelScript Engineering Blog",
     subtitle:
-      "Deep dives on polyglot simulation, linear-memory WebAssembly compilers, and interactive Ansatz artifacts.",
+      "Deep dives on polyglot simulation, linear-memory WebAssembly compilers, and interactive ModelScript artifacts.",
     eyebrow: "MODELSCRIPT BLOG",
     metaLine: "blog.modelscript.org · Computable Digital Thread",
-    tags: ["modelica", "wasm", "ansatz", "simulation"],
+    tags: ["modelica", "wasm", "network", "simulation"],
   });
 
   const { posts } = discoverPosts({ includeDrafts: true });
@@ -155,7 +155,7 @@ async function main(): Promise<void> {
 
     writeCard(post.slug, {
       title: post.title || post.slug,
-      subtitle: post.description || "ModelScript & Ansatz Engineering",
+      subtitle: post.description || "ModelScript & ModelScript Network Engineering",
       eyebrow: `MODELSCRIPT BLOG · ${post.date}`,
       metaLine: `blog.modelscript.org/${post.slug} · ${post.readingTimeMinutes} min read`,
       tags: post.tags,

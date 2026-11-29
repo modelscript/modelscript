@@ -167,7 +167,7 @@ type InviteItem = UserInvitesData["invites"][number] & {
 export const InvitesTab: React.FC<InvitesTabProps> = ({ onBack }) => {
   const toast = useToast();
   const branding = useInstanceBranding();
-  const brandName = branding.instanceName || "Ansatz";
+  const brandName = branding.instanceName || "ModelScript";
 
   const [loading, setLoading] = useState(true);
   const [invitesEnabled, setInvitesEnabled] = useState(true);

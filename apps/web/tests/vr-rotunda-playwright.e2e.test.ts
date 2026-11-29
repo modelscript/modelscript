@@ -210,7 +210,7 @@ function createVirtualHarnessPlugin(): Plugin {
       if (id === VIRTUAL_LANGUAGE_UI_RESOLVED) {
         return `
 export const LANGUAGE_PANEL_META = [];
-export const ANSATZ_PANEL_LOADERS = {};
+export const EDITOR_PANEL_LOADERS = {};
 export const ARTIFACT_PANEL_LOADERS = {};
 export const LANGUAGE_STENCILS = {};
 export const LANGUAGE_SIMULATION_CARDS = [];
@@ -930,7 +930,7 @@ describe("Engineering Rotunda VR Mode — Real Headless Chromium WebGL E2E", () 
     }
   });
 
-  test("Test 4 — Ansatz Web Editor VR Rotunda Launch & Return to 2D", { timeout: 90_000 }, async (t) => {
+  test("Test 4 — ModelScript Web Editor VR Rotunda Launch & Return to 2D", { timeout: 90_000 }, async (t) => {
     if (!executablePath || !context) {
       t.skip("No Chromium binary available for Playwright WebGL E2E");
       return;
@@ -940,10 +940,10 @@ describe("Engineering Rotunda VR Mode — Real Headless Chromium WebGL E2E", () 
     const { page, pageErrors, fatalWebGlErrors } = session;
 
     try {
-      // 4A. Full Ansatz / Editor route with SCAD 3D template — topbar VR button + 1:1 view sync
+      // 4A. Full ModelScript / Editor route with SCAD 3D template — topbar VR button + 1:1 view sync
       await page.goto(`${baseUrl}/editor?template=scad-flanged-hub`, { waitUntil: "domcontentloaded" });
 
-      const editorVrTrigger = page.locator('[data-testid="ansatz-vr-rotunda-toggle"]').first();
+      const editorVrTrigger = page.locator('[data-testid="modelscript-vr-rotunda-toggle"]').first();
       await editorVrTrigger.waitFor({ state: "visible", timeout: 25_000 });
       await editorVrTrigger.click();
 
@@ -955,7 +955,7 @@ describe("Engineering Rotunda VR Mode — Real Headless Chromium WebGL E2E", () 
       assertHealthyWebGl(editorWebGl, "ModelScriptEditorPage VR Rotunda WebGL canvas");
 
       const fullBleedMetrics = await page.evaluate(() => {
-        const pane = document.querySelector<HTMLElement>('[data-testid="ansatz-vr-rotunda-pane"]');
+        const pane = document.querySelector<HTMLElement>('[data-testid="modelscript-vr-rotunda-pane"]');
         const header = document.querySelector<HTMLElement>("header");
         const dock = document.querySelector<HTMLElement>('[data-testid="rotunda-control-dock"]');
         const paneRect = pane?.getBoundingClientRect();
@@ -978,7 +978,7 @@ describe("Engineering Rotunda VR Mode — Real Headless Chromium WebGL E2E", () 
           dockTop: dockRect ? Math.round(dockRect.top) : 0,
         };
       });
-      assert.ok(fullBleedMetrics.paneRect, "Expected ansatz-vr-rotunda-pane bounding rect");
+      assert.ok(fullBleedMetrics.paneRect, "Expected modelscript-vr-rotunda-pane bounding rect");
       assert.equal(fullBleedMetrics.paneRect.x, 0, "VR Rotunda pane must start at x=0");
       assert.equal(fullBleedMetrics.paneRect.y, 0, "VR Rotunda pane must stretch behind floating topbar from y=0");
       assert.equal(
@@ -993,11 +993,11 @@ describe("Engineering Rotunda VR Mode — Real Headless Chromium WebGL E2E", () 
       );
       assert.ok(
         fullBleedMetrics.headerZ > fullBleedMetrics.paneZ,
-        `Floating Ansatz navbar z-index (${fullBleedMetrics.headerZ}) must sit above VR Rotunda pane (${fullBleedMetrics.paneZ})`,
+        `Floating ModelScript navbar z-index (${fullBleedMetrics.headerZ}) must sit above VR Rotunda pane (${fullBleedMetrics.paneZ})`,
       );
       assert.ok(
         fullBleedMetrics.dockTop >= fullBleedMetrics.headerBottom,
-        `VR Rotunda control dock (${fullBleedMetrics.dockTop}px) must clear floating Ansatz navbar bottom (${fullBleedMetrics.headerBottom}px)`,
+        `VR Rotunda control dock (${fullBleedMetrics.dockTop}px) must clear floating ModelScript navbar bottom (${fullBleedMetrics.headerBottom}px)`,
       );
 
       const snapDir = process.env.CAPTURE_VISUAL_SCREENSHOTS_DIR;
@@ -1091,22 +1091,22 @@ describe("Engineering Rotunda VR Mode — Real Headless Chromium WebGL E2E", () 
       await page.keyboard.press("Escape");
       await editorRotunda.waitFor({ state: "detached", timeout: 10_000 });
 
-      // 4B. Ansatz embedded editor floating toolbar toggle (`ansatz-vr-rotunda-toggle`)
+      // 4B. ModelScript embedded editor floating toolbar toggle (`modelscript-vr-rotunda-toggle`)
       await page.goto(`${baseUrl}/embed/editor?lang=modelica`, { waitUntil: "domcontentloaded" });
 
-      const ansatzToggle = page.locator('[data-testid="ansatz-vr-rotunda-toggle"]');
-      await ansatzToggle.waitFor({ state: "visible", timeout: 25_000 });
-      await ansatzToggle.click();
+      const modelscriptToggle = page.locator('[data-testid="modelscript-vr-rotunda-toggle"]');
+      await modelscriptToggle.waitFor({ state: "visible", timeout: 25_000 });
+      await modelscriptToggle.click();
 
-      const ansatzRotunda = page.locator('[data-testid="spatial-vr-surface"][data-rotunda="engineering-rotunda"]');
-      await ansatzRotunda.waitFor({ state: "visible", timeout: 20_000 });
+      const modelscriptRotunda = page.locator('[data-testid="spatial-vr-surface"][data-rotunda="engineering-rotunda"]');
+      await modelscriptRotunda.waitFor({ state: "visible", timeout: 20_000 });
       await waitForLiveWebGlCanvas(page, '[data-testid="spatial-vr-surface"]', 20_000);
 
-      const ansatzWebGl = await inspectWebGlCanvas(page, '[data-testid="spatial-vr-surface"]');
-      assertHealthyWebGl(ansatzWebGl, "AnsatzVisualizerPane VR Rotunda WebGL canvas");
+      const modelscriptWebGl = await inspectWebGlCanvas(page, '[data-testid="spatial-vr-surface"]');
+      assertHealthyWebGl(modelscriptWebGl, "EditorVisualizerPane VR Rotunda WebGL canvas");
 
       await page.getByRole("button", { name: "Return to 2D Canvas" }).click();
-      await ansatzRotunda.waitFor({ state: "detached", timeout: 10_000 });
+      await modelscriptRotunda.waitFor({ state: "detached", timeout: 10_000 });
 
       assert.deepEqual(pageErrors, [], `Uncaught pageerror exceptions in Editor VR launch: ${pageErrors.join("; ")}`);
       assert.deepEqual(
@@ -1532,7 +1532,7 @@ describe("Engineering Rotunda VR Mode — Real Headless Chromium WebGL E2E", () 
         return out;
       });
 
-      assert.ok(rects.header, "Expected visible Ansatz navbar header");
+      assert.ok(rects.header, "Expected visible ModelScript navbar header");
       assert.ok(rects.codePane, "Expected visible floating Split Code Editor");
       assert.ok(rects.safeArea, "Expected visible cad-viewport-safe-area");
       assert.ok(rects.island, "Expected visible cad-command-island");

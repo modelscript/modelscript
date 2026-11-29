@@ -3,8 +3,8 @@
 /**
  * Typed in-memory store for an optional simulation initial snapshot (`.snp` / `.json`).
  *
- * Replaces ad-hoc `window.__ansatzInitialSnapshot` global IPC between the simulation
- * toolbar/results file picker and the `useAnsatzEngine` simulation runner.
+ * Replaces ad-hoc `window.__editorInitialSnapshot` global IPC between the simulation
+ * toolbar/results file picker and the `useEditorEngine` simulation runner.
  */
 
 export type InitialSnapshotValue = string | Record<string, unknown>;

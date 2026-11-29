@@ -352,7 +352,7 @@ export function packagesComplianceRouter(storage: LibraryStorage, database: Libr
               name,
               SPDXID: rootSpdxId,
               versionInfo: version,
-              downloadLocation: `https://ansatz.social/api/v1/libraries/${encodePkgPath(name)}/${encodeURIComponent(version)}/download`,
+              downloadLocation: `https://modelscript.net/api/v1/libraries/${encodePkgPath(name)}/${encodeURIComponent(version)}/download`,
               filesAnalyzed: false,
               checksums: contentHash
                 ? [
@@ -395,7 +395,7 @@ export function packagesComplianceRouter(storage: LibraryStorage, database: Libr
               name: depName,
               SPDXID: depSpdxId,
               versionInfo: depVer,
-              downloadLocation: `https://ansatz.social/api/v1/libraries/${encodePkgPath(depName)}/${encodeURIComponent(depVer)}/download`,
+              downloadLocation: `https://modelscript.net/api/v1/libraries/${encodePkgPath(depName)}/${encodeURIComponent(depVer)}/download`,
               filesAnalyzed: false,
               checksums: dep.integrity
                 ? [
@@ -430,7 +430,7 @@ export function packagesComplianceRouter(storage: LibraryStorage, database: Libr
             dataLicense: "CC0-1.0",
             SPDXID: "SPDXRef-DOCUMENT",
             name: `${name}@${version}`,
-            documentNamespace: `https://ansatz.social/spdx/${name.replace(/\//g, "-")}-${version}-${crypto.randomUUID()}`,
+            documentNamespace: `https://modelscript.net/spdx/${name.replace(/\//g, "-")}-${version}-${crypto.randomUUID()}`,
             creationInfo: {
               created: new Date().toISOString(),
               creators: ["Tool: ModelScript Package Security Engine 1.0.0"],

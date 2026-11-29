@@ -12,7 +12,7 @@ export interface OpenModelGalleryItem {
   category: Exclude<EngineeringDomainId, "all">;
   packageName: string;
   packageVersion: string;
-  /** True if package is mounted by default (e.g. Modelica Standard Library / SysML stdlib) rather than an optional Ansatz add-on. */
+  /** True if package is mounted by default (e.g. Modelica Standard Library / SysML stdlib) rather than an optional Editor add-on. */
   bundledByDefault?: boolean | undefined;
   summary: string;
   nodeCount: number;

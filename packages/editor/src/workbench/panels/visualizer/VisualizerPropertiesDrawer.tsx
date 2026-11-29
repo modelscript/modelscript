@@ -8,7 +8,7 @@ import type { DiagramDataProp, DiagramEditorHandle } from "../../Diagram";
 import PropertiesWidget from "../../Properties";
 import type { Translations } from "../../util/i18n";
 import { IconPrimitiveInspector } from "../inspectors/IconPrimitiveInspector";
-import { AnsatzView } from "../types";
+import { EditorView } from "../types";
 
 export function extractNodeDuplicateInfo(
   node: object,
@@ -39,7 +39,7 @@ export interface VisualizerPropertiesDrawerProps {
   floatingTopOffset?: number | undefined;
   floatingRightInset?: number | undefined;
   isFullScreenSplitCanvas: boolean;
-  view: AnsatzView;
+  view: EditorView;
   splitRatio: number;
   diagnosticsBottomOffset: number;
   diagramData: DiagramDataProp | null;
@@ -92,11 +92,11 @@ export const VisualizerPropertiesDrawer: React.FC<VisualizerPropertiesDrawerProp
               position: "absolute",
               top: floatingTopOffset,
               right:
-                isFullScreenSplitCanvas && view === AnsatzView.SPLIT_COLUMNS
+                isFullScreenSplitCanvas && view === EditorView.SPLIT_COLUMNS
                   ? `calc(${(1 - splitRatio) * 100}% + ${12 + floatingRightInset}px)`
                   : 12 + floatingRightInset,
               bottom:
-                isFullScreenSplitCanvas && view === AnsatzView.SPLIT_ROWS
+                isFullScreenSplitCanvas && view === EditorView.SPLIT_ROWS
                   ? `calc(${(1 - splitRatio) * 100}% + 12px)`
                   : diagnosticsBottomOffset,
               zIndex: 26,

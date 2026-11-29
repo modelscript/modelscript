@@ -2,7 +2,7 @@
 
 /**
  * Curated stdlib catalog entries and standalone fallback source bundles so
- * Ansatz Hub packages mount deterministically even in offline/browser-only
+ * Editor Hub packages mount deterministically even in offline/browser-only
  * workspaces where local `.zip` archives or registry endpoints are unavailable.
  */
 

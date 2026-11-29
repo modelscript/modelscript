@@ -154,9 +154,9 @@ export const SimulationTelemetryHeader: React.FC<SimulationTelemetryHeaderProps>
           size="small"
           leadingVisual={LinkExternalIcon}
           style={{ textDecoration: "none" }}
-          title="Open this model in the full Ansatz visualizer and editor"
+          title="Open this model in the full ModelScript visualizer and editor"
         >
-          Open in Ansatz
+          Open in ModelScript
         </Button>
 
         {hasCae && onOpenCloudStudies && (

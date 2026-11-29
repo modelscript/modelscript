@@ -30,7 +30,7 @@ describe("Reply Scroll Alignment (X/Twitter Pixel-Perfect Behavior)", () => {
           <div id="root"></div>
         </body>
       </html>`,
-      { url: "https://ansatz.social/@bob/status/456" },
+      { url: "https://modelscript.net/@bob/status/456" },
     );
 
     originalWindow = globalThis.window;

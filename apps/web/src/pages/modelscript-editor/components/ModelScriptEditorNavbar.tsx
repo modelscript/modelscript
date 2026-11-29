@@ -28,7 +28,7 @@ import { ActionList, ActionMenu, Button, IconButton, SegmentedControl } from "@p
 import React, { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { useAuth } from "../../../AuthContext";
-import { AnsatzIcon } from "../../../components/icons";
+import { EditorIcon } from "../../../components/icons";
 import { useFeatureFlag } from "../../../FeatureFlagContext";
 import { useInstanceBranding } from "../../../InstanceBrandingContext";
 import { useTheme } from "../../../theme";
@@ -187,7 +187,7 @@ export const ModelScriptEditorNavbar: React.FC<ModelScriptEditorNavbarProps> = (
   const activeLangInfo = getLanguageInfo(currentLang);
   const hasMlArena = useFeatureFlag(["ml_arena", "ai_studio", "rlhf_arena"]);
   const hasVrRotunda = useFeatureFlag(["vr_rotunda", "vr", "webxr_vr"]);
-  const hasAnsatzAi = useFeatureFlag("ansatz_ai");
+  const hasModelScriptAi = useFeatureFlag("modelscript_ai");
   const supportsDiagram = activeLangInfo.supportsDiagram ?? true;
   const supportsSimulation = activeLangInfo.supportsSimulation ?? true;
   const hasIconMode = Boolean(supportsDiagram && activeLangInfo.diagramTypes?.some((dt) => dt.id === "icon"));
@@ -322,12 +322,12 @@ export const ModelScriptEditorNavbar: React.FC<ModelScriptEditorNavbarProps> = (
             alt="ModelScript"
             height={22}
             style={{ height: "22px", width: "auto", flexShrink: 0, display: "block", borderRadius: "4px" }}
-            data-testid="ansatz-brand-icon"
+            data-testid="modelscript-brand-icon"
           />
           {Boolean(customLogoSrc) && (
-            <Badge data-testid="ansatz-brand-badge" title="Ansatz" className="nav-hide-xl">
-              <AnsatzIcon size={13} style={{ marginRight: "3px" }} />
-              <span>Ansatz</span>
+            <Badge data-testid="modelscript-brand-badge" title="ModelScript" className="nav-hide-xl">
+              <EditorIcon size={13} style={{ marginRight: "3px" }} />
+              <span>ModelScript</span>
             </Badge>
           )}
         </BrandLink>
@@ -338,7 +338,7 @@ export const ModelScriptEditorNavbar: React.FC<ModelScriptEditorNavbarProps> = (
             variant="default"
             leadingVisual={PlusIcon}
             onClick={handleNewModel}
-            data-testid="ansatz-new-model-btn"
+            data-testid="modelscript-new-model-btn"
             aria-label="New model"
             title="New workspace & New Model"
             style={{
@@ -390,7 +390,7 @@ export const ModelScriptEditorNavbar: React.FC<ModelScriptEditorNavbarProps> = (
           )}
 
           <DocMeta
-            data-testid="ansatz-language-badge"
+            data-testid="modelscript-language-badge"
             title={
               lockedLanguage
                 ? `Single-language mode: ${currentLangOption.label} (${currentLangOption.ext})`
@@ -476,7 +476,7 @@ export const ModelScriptEditorNavbar: React.FC<ModelScriptEditorNavbarProps> = (
               <VrToggleButton
                 type="button"
                 role="button"
-                data-testid="ansatz-zonotope-overlay-toggle"
+                data-testid="modelscript-zonotope-overlay-toggle"
                 aria-pressed={showHypergraphOverlay}
                 aria-label={
                   showHypergraphOverlay
@@ -500,7 +500,7 @@ export const ModelScriptEditorNavbar: React.FC<ModelScriptEditorNavbarProps> = (
               <VrToggleButton
                 type="button"
                 role="button"
-                data-testid="ansatz-vr-rotunda-toggle"
+                data-testid="modelscript-vr-rotunda-toggle"
                 aria-pressed={isVrMode}
                 aria-label={isVrMode ? "Exit VR Spatial Mode" : "Enter VR Spatial Mode"}
                 $active={isVrMode}
@@ -564,20 +564,20 @@ export const ModelScriptEditorNavbar: React.FC<ModelScriptEditorNavbarProps> = (
           </button>
         )}
 
-        {/* Ansatz AI Copilot Toggle */}
-        {hasAnsatzAi && onToggleAi && (
+        {/* ModelScript AI Copilot Toggle */}
+        {hasModelScriptAi && onToggleAi && (
           <VrToggleButton
             type="button"
             role="button"
-            data-testid="ansatz-ai-copilot-toggle"
+            data-testid="modelscript-ai-copilot-toggle"
             aria-pressed={isAiOpen}
-            aria-label={isAiOpen ? "Close Ansatz AI Copilot" : "Open Ansatz AI Copilot"}
+            aria-label={isAiOpen ? "Close ModelScript AI Copilot" : "Open ModelScript AI Copilot"}
             $active={isAiOpen}
             onClick={onToggleAi}
             title={
               isAiOpen
-                ? "Close Ansatz AI Copilot (⌥A)"
-                : "Open Ansatz AI Copilot — chat, verify fixes, contribute to DiskANN & escalate to RLHF Arena (⌥A)"
+                ? "Close ModelScript AI Copilot (⌥A)"
+                : "Open ModelScript AI Copilot — chat, verify fixes, contribute to DiskANN & escalate to RLHF Arena (⌥A)"
             }
           >
             <SparkleFillIcon size={13} />
@@ -657,7 +657,7 @@ export const ModelScriptEditorNavbar: React.FC<ModelScriptEditorNavbarProps> = (
               variant="invisible"
               aria-label="Workspace options"
               title="Appearance & workspace options"
-              data-testid="ansatz-workspace-options-btn"
+              data-testid="modelscript-workspace-options-btn"
               style={{ height: 28, width: 28, borderRadius: 8 }}
             />
           </ActionMenu.Anchor>
@@ -768,8 +768,8 @@ export const ModelScriptEditorNavbar: React.FC<ModelScriptEditorNavbarProps> = (
                   size="small"
                   variant="invisible"
                   style={{ padding: "0 4px", minWidth: 28, height: 28, borderRadius: 8 }}
-                  aria-label="Ansatz Account & Workspaces"
-                  title={`Ansatz Account (@${user.username || "user"})`}
+                  aria-label="ModelScript Account & Workspaces"
+                  title={`ModelScript Account (@${user.username || "user"})`}
                 >
                   <img
                     src={user.avatar_url || (theme === "dark" ? "/ms-logo-light.png" : "/ms-logo.png")}
@@ -788,7 +788,7 @@ export const ModelScriptEditorNavbar: React.FC<ModelScriptEditorNavbarProps> = (
                     </ActionList.Item>
                     <ActionList.Divider />
                     <ActionList.LinkItem as={Link} to="/home">
-                      Ansatz Feed
+                      ModelScript Feed
                     </ActionList.LinkItem>
                     <ActionList.LinkItem as={Link} to="/repos">
                       My Workspaces & Repos

@@ -14,7 +14,7 @@
  */
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { AnsatzRelationalHypergraphRecord } from "../util/lsp-bridge";
+import type { EditorRelationalHypergraphRecord } from "../util/lsp-bridge";
 import { EdgeOpfsMiniDiskAnn, type EdgeMemoryHit } from "../util/opfs-mini-diskann";
 import type { ZonotopeWorkbenchState } from "../util/zonotope-workbench-state";
 
@@ -124,7 +124,7 @@ function inferModalityFromDialect(dialect: string): "code" | "cad" | "wam" {
 export function runLocalModalityCertification(
   sourceCode: string,
   dialect: string,
-  hypergraph: AnsatzRelationalHypergraphRecord | null,
+  hypergraph: EditorRelationalHypergraphRecord | null,
   zonotopeState: ZonotopeWorkbenchState,
 ): LocalCertificationSummary {
   const modality = inferModalityFromDialect(dialect);
@@ -267,7 +267,7 @@ export const TrainAndDispatchSection: React.FC<TrainAndDispatchSectionProps> = (
         ? `Train: ${trainingStudioContext.recipe}`
         : `Dynamic-m LoRA (${dialect})`,
   );
-  const [baseModelId, setBaseModelId] = useState("qwen3-1.5b-ansatz");
+  const [baseModelId, setBaseModelId] = useState("qwen3-1.5b-editor");
   const [backend, setBackend] = useState<"webgpu" | "pytorch" | "slurm">(() => {
     const req = trainingStudioContext?.runBackend?.toLowerCase();
     if (req === "slurm") return "slurm";
@@ -289,7 +289,7 @@ export const TrainAndDispatchSection: React.FC<TrainAndDispatchSectionProps> = (
   // Living recipe triggers state
   const [triggers, setTriggers] = useState<LivingTriggerRow[]>([]);
   const [triggerRecipeName, setTriggerRecipeName] = useState(
-    () => trainingStudioContext?.recipe || `@ansatz/${dialect}-rlvr-recipe`,
+    () => trainingStudioContext?.recipe || `@modelscript/${dialect}-rlvr-recipe`,
   );
   const [triggerKind, setTriggerKind] = useState<
     "verified_fix_threshold" | "arena_resolution_threshold" | "drift_alert"
@@ -469,7 +469,7 @@ export const TrainAndDispatchSection: React.FC<TrainAndDispatchSectionProps> = (
         headers: { "Content-Type": "application/json" },
         credentials: "include",
         body: JSON.stringify({
-          recipeName: triggerRecipeName.trim() || `@ansatz/${dialect}-rlvr-recipe`,
+          recipeName: triggerRecipeName.trim() || `@modelscript/${dialect}-rlvr-recipe`,
           triggerKind,
           thresholdCount: triggerThreshold,
           targetBackend: backend,
@@ -560,10 +560,10 @@ export const TrainAndDispatchSection: React.FC<TrainAndDispatchSectionProps> = (
                 fontSize: 11,
               }}
             >
-              <option value="qwen3-0.6b-ansatz">Qwen3-0.6B-Ansatz (Edge WebGPU)</option>
-              <option value="qwen3-1.5b-ansatz">Qwen3-1.5B-Ansatz (Code + DAE)</option>
-              <option value="ansatz-wam-residual-v1">Ansatz-WAM-Residual-v1 (Robotics/Dynamics)</option>
-              <option value="ansatz-cad-gdt-v1">Ansatz-CAD-GDT-v1 (OpenSCAD/STEP)</option>
+              <option value="qwen3-0.6b-editor">Qwen3-0.6B-Editor (Edge WebGPU)</option>
+              <option value="qwen3-1.5b-editor">Qwen3-1.5B-Editor (Code + DAE)</option>
+              <option value="editor-wam-residual-v1">Editor-WAM-Residual-v1 (Robotics/Dynamics)</option>
+              <option value="editor-cad-gdt-v1">Editor-CAD-GDT-v1 (OpenSCAD/STEP)</option>
             </select>
           </label>
         </div>
@@ -912,7 +912,7 @@ export const TrainAndDispatchSection: React.FC<TrainAndDispatchSectionProps> = (
 export interface CertifyAndVisualizeSectionProps {
   sourceCode: string;
   dialect: string;
-  hypergraph: AnsatzRelationalHypergraphRecord | null;
+  hypergraph: EditorRelationalHypergraphRecord | null;
   zonotopeState: ZonotopeWorkbenchState;
   showHypergraphOverlay: boolean;
   onToggleHypergraphOverlay?: ((enabled: boolean) => void) | undefined;
@@ -1186,7 +1186,7 @@ export const AnnotateAndRefineSection: React.FC<AnnotateAndRefineSectionProps> =
         headers: { "Content-Type": "application/json" },
         credentials: "include",
         body: JSON.stringify({
-          postId: `ansatz-fix-${Date.now()}`,
+          postId: `editor-fix-${Date.now()}`,
           dialect,
           title: fixSummary.trim() || `Verified refinement for ${documentUri.split("/").pop() || dialect}`,
           content: sourceCode,
@@ -1393,7 +1393,7 @@ export const AnnotateAndRefineSection: React.FC<AnnotateAndRefineSectionProps> =
         }}
       >
         <span style={{ fontSize: 11, color: fgMuted }}>
-          Collaborate with domain stewards &amp; earn provenance royalties across the Ansatz network:
+          Collaborate with domain stewards &amp; earn provenance royalties across the Editor network:
         </span>
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap", fontSize: 11, fontWeight: 600 }}>
           <a href="/annotate/queue" style={{ color: accent, textDecoration: "none" }}>

@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 /**
- * Shared hero-grade Three.js / R3F CAD rendering helpers used by both Ansatz (CadViewer)
- * and Ansatz (CadStepViewer):
+ * Shared hero-grade Three.js / R3F CAD rendering helpers used by both ModelScript (CadViewer)
+ * and ModelScript (CadStepViewer):
  * - Procedural lathe-brushed alloy PBR maps & 7-lobe aerospace softbox studio environment
  * - Dual-pass Solid-Ahead / Feature-Edge-Wireframe-Behind split sectioning + GPU stencil cap
  * - 3D ASME Y14.5 GD&T Feature Control Frame & Datum callout overlays

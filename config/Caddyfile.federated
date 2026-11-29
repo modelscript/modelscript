@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-# Caddy configuration for Self-Hosted Federated Ansatz / ModelScript Nodes
+# Caddy configuration for Self-Hosted Federated ModelScript / ModelScript Nodes
 # Automatically provisions and renews Let's Encrypt TLS certificates for {$PUBLIC_DOMAIN}.
 #
 # Usage:

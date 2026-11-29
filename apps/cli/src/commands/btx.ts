@@ -55,7 +55,7 @@ export const BtxCommand: CommandModule<{}, BtxArgs> = {
       if (args.json) {
         console.log(JSON.stringify(OFFICIAL_BTX_SEED_TIERS, null, 2));
       } else {
-        console.log("Official Ansatz BTX Seed Tiers:");
+        console.log("Official ModelScript BTX Seed Tiers:");
         for (const s of OFFICIAL_BTX_SEED_TIERS) {
           console.log(
             `  - ${s.packageName} (${s.parameterScale}, L=${s.numLayers}, d=${s.hiddenSize}, default=${s.defaultQuantProfile}, target=${s.defaultTarget})`,

@@ -129,7 +129,7 @@ import {
 } from "./references/styles";
 
 export const ReferencesPage: React.FC = () => {
-  usePageTitle("Scholarly References & OpenAlex Catalog — Ansatz");
+  usePageTitle("Scholarly References & OpenAlex Catalog — ModelScript");
   const hasReferences = useFeatureFlag(["references", "scientific_references"]);
 
   const [searchParams, setSearchParams] = useSearchParams();
@@ -466,9 +466,9 @@ export const ReferencesPage: React.FC = () => {
         .map((name) => ({ name }));
       const { work } = await createCustomScholarlyWork({
         title: customTitle.trim(),
-        authors: authors.length > 0 ? authors : [{ name: "Ansatz Researcher" }],
+        authors: authors.length > 0 ? authors : [{ name: "ModelScript Researcher" }],
         publicationYear: Number(customYear) || new Date().getFullYear(),
-        venueName: customVenue.trim() || "Ansatz Scholarly Archive",
+        venueName: customVenue.trim() || "ModelScript Scholarly Archive",
         doi: customDoi.trim() || null,
         localPdfUrl: customLocalPdf.trim() || null,
         abstract: customAbstract.trim() || null,
@@ -506,7 +506,7 @@ export const ReferencesPage: React.FC = () => {
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = `ansatz-references.${fmtMeta.ext}`;
+      a.download = `modelscript-references.${fmtMeta.ext}`;
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
@@ -1255,7 +1255,8 @@ export const ReferencesPage: React.FC = () => {
                   <SectionHeader>
                     <h2>
                       <MessageSquareQuote size={16} />
-                      Cited in Ansatz Posts &amp; Notebooks <ResultCount>{facets.communityCited.length}</ResultCount>
+                      Cited in ModelScript Posts &amp; Notebooks{" "}
+                      <ResultCount>{facets.communityCited.length}</ResultCount>
                     </h2>
                   </SectionHeader>
                   <FacetGrid $cols={2}>
@@ -1378,8 +1379,8 @@ export const ReferencesPage: React.FC = () => {
                 <Library size={48} />
                 <h2>Sign in to manage your Reference Library</h2>
                 <p>
-                  Organize OpenAlex papers and Ansatz packages into collections, track reading status, write research
-                  notes, and export BibTeX/RIS bibliographies.
+                  Organize OpenAlex papers and ModelScript packages into collections, track reading status, write
+                  research notes, and export BibTeX/RIS bibliographies.
                 </p>
                 <Button variant="primary" onClick={() => navigate("/login")}>
                   Sign In
@@ -1633,7 +1634,7 @@ export const ReferencesPage: React.FC = () => {
               </FormGrid>
               <div>
                 <FieldLabel htmlFor="ref-custom-pdf" $tone="success">
-                  Local Instance PDF URL (if stored on this Ansatz instance)
+                  Local Instance PDF URL (if stored on this ModelScript instance)
                 </FieldLabel>
                 <Field
                   id="ref-custom-pdf"

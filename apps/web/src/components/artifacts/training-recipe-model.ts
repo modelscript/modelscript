@@ -130,7 +130,7 @@ export function parseTrainingRecipeViewConfig(
     ? (rawKind as MlPackageKind)
     : "training-recipe";
 
-  const packageName = asString(cfg["packageName"]) || asString(cfg["name"]) || "@ansatz/untitled-recipe";
+  const packageName = asString(cfg["packageName"]) || asString(cfg["name"]) || "@modelscript/untitled-recipe";
   const version = asString(cfg["version"]) || "0.1.0";
   const title = asString(cfg["title"]) || fallbackTitle || `${packageName}@${version}`;
   const authorHandle = asString(cfg["authorHandle"]) || asString(cfg["author"]);
@@ -153,7 +153,7 @@ export function parseTrainingRecipeViewConfig(
     .map((p) => asRecord(p))
     .filter((p): p is Record<string, unknown> => Boolean(p && asString(p["packageName"])))
     .map((p) => ({
-      originNode: asString(p["originNode"]) || "ansatz.social",
+      originNode: asString(p["originNode"]) || "modelscript.net",
       packageName: asString(p["packageName"])!,
       version: asString(p["version"]) || "latest",
       signerPubkey: asString(p["signerPubkey"]) || "",
@@ -333,7 +333,7 @@ export function generateRecipeBibtex(recipe: NormalizedTrainingRecipeCard, postU
   const year = new Date().getFullYear();
   const slug = recipe.packageName.replace(/[^a-zA-Z0-9]+/g, "_").replace(/^_+|_+$/g, "");
   const citeKey = `${slug}_${recipe.version.replace(/[^a-zA-Z0-9]+/g, "_")}_${year}`;
-  const author = recipe.authorHandle || "Ansatz Community";
+  const author = recipe.authorHandle || "ModelScript Community";
   const urlLine = postUrl ? `,\n  url          = {${postUrl}}` : "";
   const embedderNote = recipe.memoryContract?.embedderId ? ` (embedder: ${recipe.memoryContract.embedderId})` : "";
 
@@ -341,6 +341,6 @@ export function generateRecipeBibtex(recipe: NormalizedTrainingRecipeCard, postU
   title        = {{${recipe.title}}},
   author       = {${author}},
   year         = {${year}},
-  howpublished = {Ansatz Federated Engineering Commons, ${recipe.kind} ${recipe.packageName}@${recipe.version}${embedderNote}}${urlLine}
+  howpublished = {ModelScript Federated Engineering Commons, ${recipe.kind} ${recipe.packageName}@${recipe.version}${embedderNote}}${urlLine}
 }`;
 }

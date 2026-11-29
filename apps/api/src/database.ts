@@ -3112,16 +3112,16 @@ export class LibraryDatabase {
     return this.billing.recordProcessedStripeEvent(eventId, paymentIntentId, userId, amountCredits);
   }
 
-  saveAnsatzSnippet(
+  saveEditorSnippet(
     payloadJson: string,
     dialect: string = "modelica",
     title?: string | null,
     creatorId?: number | null,
   ): string {
-    return this.jobs.saveAnsatzSnippet(payloadJson, dialect, title, creatorId);
+    return this.jobs.saveEditorSnippet(payloadJson, dialect, title, creatorId);
   }
 
-  getAnsatzSnippet(id: string):
+  getEditorSnippet(id: string):
     | {
         id: string;
         payload_json: string;
@@ -3134,7 +3134,7 @@ export class LibraryDatabase {
     return this.#db
       .prepare(
         `SELECT id, payload_json, dialect, title, creator_id, created_at
-         FROM ansatz_snippets WHERE id = ?`,
+         FROM editor_snippets WHERE id = ?`,
       )
       .get(id) as
       | {
@@ -4627,7 +4627,7 @@ export class LibraryDatabase {
     id?: string;
     spaceId: string;
     ecoId?: string | null;
-    provider?: "github" | "gitlab" | "ansatz";
+    provider?: "github" | "gitlab" | "modelscript";
     workflowFile: string;
     workflowName: string;
     triggerEvent?: string;

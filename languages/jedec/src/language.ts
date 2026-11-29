@@ -26,7 +26,7 @@ export const jedecLanguage = language({
         shortTitle: "JEDEC",
         selector: ["*.jed", "*.jedec"],
         priority: "option",
-        targets: ["vscode", "ansatz", "artifact"],
+        targets: ["vscode", "editor", "artifact"],
         entry: "./src/ui/JedecPanel.tsx",
         artifactViewTypes: ["jedec", "jed"],
       },

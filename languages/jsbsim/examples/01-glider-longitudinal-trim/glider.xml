@@ -1,7 +1,7 @@
 <?xml version="1.0"?>
 <fdm_config name="ASW28_Glider" version="2.0" release="PRODUCTION">
   <fileheader>
-    <author>Ansatz Aerospace Team</author>
+    <author>Editor Aerospace Team</author>
     <description>15-meter Standard-Class Sailplane Longitudinal Flight Dynamics Model</description>
   </fileheader>
   <metrics>

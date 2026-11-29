@@ -254,22 +254,40 @@ export function hasConnectionsOrEqualityConstraintCst(cst: CstNodeLike | null | 
 }
 
 export function cstHasWholeSliceAssign(cst: CstNodeLike | null | undefined): boolean {
-  const leaves = collectCstLeafTexts(cst, { skipStrings: true });
-  for (let i = 0; i < leaves.length; i++) {
-    if (
-      i + 3 < leaves.length &&
-      leaves[i] === "[" &&
-      leaves[i + 1] === ":" &&
-      leaves[i + 2] === "]" &&
-      leaves[i + 3] === "="
-    ) {
-      return true;
+  if (!cst) return false;
+  const hasSliceAssignTokens = (node: CstNodeLike): boolean => {
+    const leaves = collectCstLeafTexts(node, { skipStrings: true });
+    for (let i = 0; i < leaves.length; i++) {
+      if (
+        i + 3 < leaves.length &&
+        leaves[i] === "[" &&
+        leaves[i + 1] === ":" &&
+        leaves[i + 2] === "]" &&
+        leaves[i + 3] === "="
+      ) {
+        return true;
+      }
+      if (i + 1 < leaves.length && leaves[i] === "[:]" && leaves[i + 1] === "=") {
+        return true;
+      }
     }
-    if (i + 1 < leaves.length && leaves[i] === "[:]" && leaves[i + 1] === "=") {
-      return true;
+    return false;
+  };
+  let found = false;
+  const visit = (n: CstNodeLike): void => {
+    if (found) return;
+    if (n !== cst && n.type === "class_definition") return;
+    if (n.type === "equation_section" || n.type === "algorithm_section") {
+      if (hasSliceAssignTokens(n)) {
+        found = true;
+        return;
+      }
+      return;
     }
-  }
-  return false;
+    for (const c of n.children ?? []) visit(c);
+  };
+  visit(cst);
+  return found;
 }
 
 export function isDecimalFloatTokenText(s: string): boolean {

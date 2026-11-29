@@ -21,8 +21,8 @@ export const ModelScriptEditorLoadingScreen: React.FC<ModelScriptEditorLoadingSc
   contained = false,
 }) => (
   <div
-    id={contained ? undefined : "ansatz-app-loader"}
-    data-testid={contained ? "ansatz-contained-loader" : undefined}
+    id={contained ? undefined : "editor-app-loader"}
+    data-testid={contained ? "editor-contained-loader" : undefined}
     style={{
       position: contained ? "absolute" : "fixed",
       inset: 0,
@@ -50,7 +50,7 @@ export const ModelScriptEditorLoadingScreen: React.FC<ModelScriptEditorLoadingSc
         alt="ModelScript"
         height={36}
         style={{ height: "36px", width: "auto", display: "block", borderRadius: "6px" }}
-        data-testid="ansatz-brand-icon"
+        data-testid="editor-brand-icon"
       />
       <span
         style={{

@@ -11,7 +11,7 @@ interface LogoutArgs {
 
 export const Logout: CommandModule<{}, LogoutArgs> = {
   command: "logout",
-  describe: "Log out from the Ansatz Package Registry or an external ALM host",
+  describe: "Log out from the ModelScript Package Registry or an external ALM host",
   builder: (yargs) => {
     return yargs
       .option("host", {

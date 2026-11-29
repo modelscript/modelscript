@@ -193,7 +193,7 @@ export class FactoryProvisioningService {
     const cipher = crypto.createCipheriv("aes-256-gcm", aesKey, iv);
     const secretPayload = JSON.stringify({
       provisioningToken: crypto.randomBytes(16).toString("hex"),
-      fleetEndpoint: "https://hub.modelscript.ansatz.social/telemetry",
+      fleetEndpoint: "https://hub.modelscript.net/telemetry",
     });
     const encrypted = Buffer.concat([cipher.update(secretPayload, "utf8"), cipher.final()]);
     const tag = cipher.getAuthTag();

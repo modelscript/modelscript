@@ -31,10 +31,10 @@ describe("BTX Derivation Matrix & Platform Quota Enforcement", () => {
 
     // 1. Primary auto-publish derivation
     const first = enqueueBtxDerivation(db, {
-      packageName: "@ansatz/cfd-fvm",
+      packageName: "@modelscript/cfd-fvm",
       packageVersion: "1.0.0",
       btxKind: "btx-expert",
-      baseSeedPackage: "@ansatz/seed-0.6b@^1.0.0",
+      baseSeedPackage: "@modelscript/seed-0.6b@^1.0.0",
       baseSeedCid: seed06,
       quantProfile: "bipolar-1bit",
       datasetShardCids: ["sha256:shard1"],
@@ -49,10 +49,10 @@ describe("BTX Derivation Matrix & Platform Quota Enforcement", () => {
 
     // 2. Idempotent re-enqueue returns existing derivation without consuming extra quota
     const dup = enqueueBtxDerivation(db, {
-      packageName: "@ansatz/cfd-fvm",
+      packageName: "@modelscript/cfd-fvm",
       packageVersion: "1.0.0",
       btxKind: "btx-expert",
-      baseSeedPackage: "@ansatz/seed-0.6b@^1.0.0",
+      baseSeedPackage: "@modelscript/seed-0.6b@^1.0.0",
       baseSeedCid: seed06,
       quantProfile: "bipolar-1bit",
       datasetShardCids: ["sha256:shard1"],
@@ -65,10 +65,10 @@ describe("BTX Derivation Matrix & Platform Quota Enforcement", () => {
 
     // 3. Lazy on-demand derivation for secondary 1.5B seed + int4-g128 quant
     const lazy = enqueueBtxDerivation(db, {
-      packageName: "@ansatz/cfd-fvm",
+      packageName: "@modelscript/cfd-fvm",
       packageVersion: "1.0.0",
       btxKind: "btx-expert",
-      baseSeedPackage: "@ansatz/seed-1.5b@^1.0.0",
+      baseSeedPackage: "@modelscript/seed-1.5b@^1.0.0",
       baseSeedCid: seed15,
       quantProfile: "int4-g128",
       datasetShardCids: ["sha256:shard1"],
@@ -81,10 +81,10 @@ describe("BTX Derivation Matrix & Platform Quota Enforcement", () => {
 
     // 4. Runnable btx-model consumes 1/1 free-tier public model quota; 2nd model is quota_blocked
     const m1 = enqueueBtxDerivation(db, {
-      packageName: "@ansatz/propulsion-copilot",
+      packageName: "@modelscript/propulsion-copilot",
       packageVersion: "1.0.0",
       btxKind: "btx-model",
-      baseSeedPackage: "@ansatz/seed-0.6b@^1.0.0",
+      baseSeedPackage: "@modelscript/seed-0.6b@^1.0.0",
       baseSeedCid: seed06,
       quantProfile: "bipolar-1bit",
       requestedByUserId: userId,
@@ -93,10 +93,10 @@ describe("BTX Derivation Matrix & Platform Quota Enforcement", () => {
     assert.equal(m1.derivation.is_runnable, 1);
 
     const m2 = enqueueBtxDerivation(db, {
-      packageName: "@ansatz/propulsion-copilot-v2",
+      packageName: "@modelscript/propulsion-copilot-v2",
       packageVersion: "1.0.0",
       btxKind: "btx-model",
-      baseSeedPackage: "@ansatz/seed-0.6b@^1.0.0",
+      baseSeedPackage: "@modelscript/seed-0.6b@^1.0.0",
       baseSeedCid: seed06,
       quantProfile: "ternary-1.58bit",
       requestedByUserId: userId,

@@ -59,7 +59,7 @@ export default function ResetPasswordPage() {
   const token = searchParams.get("token") || "";
   const navigate = useNavigate();
   const branding = useInstanceBranding();
-  const brandName = branding.instanceName || "Ansatz";
+  const brandName = branding.instanceName || "ModelScript Network";
 
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");

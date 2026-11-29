@@ -185,9 +185,9 @@ self.addEventListener("push", (event) => {
     }
   }
 
-  const title = data.title || "Ansatz Notification";
+  const title = data.title || "ModelScript Notification";
   const options = {
-    body: data.body || "New engineering event in Ansatz.",
+    body: data.body || "New engineering event in ModelScript.",
     icon: data.icon || "/favicon.ico",
     badge: data.badge || "/favicon.ico",
     data: data.data || { url: "/notifications" },

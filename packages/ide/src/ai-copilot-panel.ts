@@ -6,15 +6,15 @@ import { BaseWebviewPanel } from "./webview/base-panel.js";
 import { attachExtensionWebviewBridge } from "./webview/shared/extension-lsp-bridge.js";
 
 /**
- * Full-featured Ansatz AI Copilot panel inside VS Code.
- * Mounts `@modelscript/editor`'s shared `AnsatzAiPanel` (multi-task history,
+ * Full-featured ModelScript AI Copilot panel inside VS Code.
+ * Mounts `@modelscript/editor`'s shared `EditorAiPanel` (multi-task history,
  * WebLLM / Prompt API / Ollama / BYOK providers, inline undoable code diffs,
  * DiskANN memory provenance, and compute dial) alongside VS Code's native
  * `@modelscript` chat participant.
  */
 export class AiCopilotPanel extends BaseWebviewPanel {
   public static currentPanel: AiCopilotPanel | undefined;
-  public static readonly viewType = "modelscript.ansatzCopilot";
+  public static readonly viewType = "modelscript.modelscriptCopilot";
 
   private document: vscode.TextDocument | undefined;
 
@@ -29,7 +29,7 @@ export class AiCopilotPanel extends BaseWebviewPanel {
       return;
     }
 
-    const panel = vscode.window.createWebviewPanel(AiCopilotPanel.viewType, "Ansatz AI Copilot", column, {
+    const panel = vscode.window.createWebviewPanel(AiCopilotPanel.viewType, "ModelScript AI Copilot", column, {
       enableScripts: true,
       retainContextWhenHidden: true,
       localResourceRoots: [vscode.Uri.joinPath(extensionUri, "dist")],
@@ -48,14 +48,14 @@ export class AiCopilotPanel extends BaseWebviewPanel {
     this.document = document;
 
     this._panel.webview.html = this.getHtmlShell({
-      title: "Ansatz AI Copilot",
+      title: "ModelScript AI Copilot",
       scriptName: "ai-copilot-webview.js",
     });
 
     const bridgeSub = attachExtensionWebviewBridge(this._panel.webview, {
       client,
       getDocument: () => this.document ?? vscode.window.activeTextEditor?.document,
-      title: "Ansatz AI Copilot",
+      title: "ModelScript AI Copilot",
       languageId: this.document?.languageId,
       onUnhandledMessage: async (msg) => {
         if (msg.type === "ready") {

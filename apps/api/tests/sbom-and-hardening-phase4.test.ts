@@ -137,7 +137,7 @@ test("Phase 3 & 4 Hardening: SBOM Generation (CycloneDX 1.6 & SPDX 2.3), Breakin
     assert.strictEqual(spdx.spdxVersion, "SPDX-2.3");
     assert.strictEqual(spdx.dataLicense, "CC0-1.0");
     assert.strictEqual(spdx.SPDXID, "SPDXRef-DOCUMENT");
-    assert.ok(spdx.documentNamespace?.startsWith("https://ansatz.social/spdx/"));
+    assert.ok(spdx.documentNamespace?.startsWith("https://modelscript.net/spdx/"));
 
     // Check packages
     assert.ok(Array.isArray(spdx.packages));

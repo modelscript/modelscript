@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <OpenDRIVE>
-  <header revMajor="1" revMinor="6" name="Highway_OnRamp_Merge" version="1.0" date="2026-11-24" north="150.0" south="-150.0" east="700.0" west="0.0" vendor="Ansatz"/>
+  <header revMajor="1" revMinor="6" name="Highway_OnRamp_Merge" version="1.0" date="2026-11-24" north="150.0" south="-150.0" east="700.0" west="0.0" vendor="Editor"/>
   <road name="Motorway_Upstream" length="200.00000000" id="1" junction="-1">
     <link><successor elementType="road" elementId="2" contactPoint="start"/></link>
     <planView>

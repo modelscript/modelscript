@@ -867,7 +867,7 @@ export const AdminUsersTab: React.FC<AdminUsersTabProps> = ({
                 <label style={{ fontSize: "12px", fontWeight: 600 }}>Email Address</label>
                 <Input
                   type="email"
-                  placeholder="e.g. alice@ansatz.social"
+                  placeholder="e.g. alice@modelscript.net"
                   value={newEmail}
                   onChange={(e) => setNewEmail(e.target.value)}
                   required

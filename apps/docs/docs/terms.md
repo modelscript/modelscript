@@ -15,7 +15,7 @@ description: Terms of Service, open-core and enterprise licensing terms, export 
 
 By accessing `modelscript.org`, downloading or running the ModelScript command-line interface (`msx`), language servers, WebAssembly runtime, or documentation assets ("Services"), you agree to these Terms of Service and our [Privacy Policy](/privacy) and [Trademark Policy](/trademark).
 
-If you access or register an account on the federated **Ansatz** platform (`ansatz.social`) or another independent Ansatz node, your use of that instance is additionally governed by its instance-specific [Ansatz Terms of Service & Server Rules](https://ansatz.social/terms).
+If you access or register an account on the federated **ModelScript Network** (`modelscript.net`) or another independent ModelScript Network node, your use of that instance is additionally governed by its instance-specific [ModelScript Network Terms of Service & Server Rules](https://modelscript.net/terms).
 
 ---
 
@@ -36,7 +36,7 @@ ModelScript is distributed under a dual open-core model. Nothing in these Terms 
 
 ## 3. Trademarks & Brand Assets
 
-Open-source copyright licenses do not grant trademark rights. All uses of the **ModelScript™**, **Ansatz™**, and **msx™** marks, logos, and `modelscript.org` / `ansatz.social` brand assets are governed by our [Trademark Policy](/trademark).
+Open-source copyright licenses do not grant trademark rights. All uses of the **ModelScript™**, **ModelScript Network™**, and **msx™** marks, logos, and `modelscript.org` / `modelscript.net` brand assets are governed by our [Trademark Policy](/trademark).
 
 ---
 

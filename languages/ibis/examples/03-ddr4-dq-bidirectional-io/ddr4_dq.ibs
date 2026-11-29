@@ -4,7 +4,7 @@
 [Date] November 24, 2026
 
 [Component] DDR4_DRAM_X8
-[Manufacturer] Ansatz Memory Systems
+[Manufacturer] Editor Memory Systems
 [Package]
 R_pkg        0.0800       0.0450       0.1250
 L_pkg        1.200nH      0.700nH      1.850nH

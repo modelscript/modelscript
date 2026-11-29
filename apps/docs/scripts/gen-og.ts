@@ -122,7 +122,7 @@ async function main(): Promise<void> {
     const slug = cleanRoute ? cleanRoute.replace(/\//g, "-") : "index";
     const content = fs.readFileSync(mdFile, "utf8");
     const { title, subtitle } = extractTitleAndDesc(content, slug === "index" ? "ModelScript" : slug);
-    const section = cleanRoute.split("/")[0]?.toUpperCase() || "MODELSCRIPT & ANSATZ";
+    const section = cleanRoute.split("/")[0]?.toUpperCase() || "MODELSCRIPT & MODELSCRIPT";
     writeCard(slug, slug === "index" ? "ModelScript" : title, subtitle, section);
   }
 

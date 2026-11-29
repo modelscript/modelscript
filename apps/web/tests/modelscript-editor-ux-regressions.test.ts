@@ -65,15 +65,15 @@ describe("ModelScript Editor UX & Stability Regressions", () => {
     );
   });
 
-  it("AnsatzLeftSidebar vertically stacks Libraries above Components on desktop and passes colorMode", () => {
+  it("EditorLeftSidebar vertically stacks Libraries above Components on desktop and passes colorMode", () => {
     const sidebarSrc = fs.readFileSync(
-      path.join(repoRoot, "packages/editor/src/workbench/panels/AnsatzLeftSidebar.tsx"),
+      path.join(repoRoot, "packages/editor/src/workbench/panels/EditorLeftSidebar.tsx"),
       "utf-8",
     );
 
     assert.ok(
       !sidebarSrc.includes("desktopTab"),
-      "AnsatzLeftSidebar must not gate desktop Libraries/Components behind tabs",
+      "EditorLeftSidebar must not gate desktop Libraries/Components behind tabs",
     );
     assert.ok(
       sidebarSrc.includes('const showLibrariesSection = isNarrow ? mobileSection === "libraries" : !showResultsView;'),
@@ -87,11 +87,11 @@ describe("ModelScript Editor UX & Stability Regressions", () => {
     );
     assert.ok(
       sidebarSrc.includes("<TreeWidget") && sidebarSrc.includes("colorMode={_colorMode}"),
-      "AnsatzLeftSidebar must pass colorMode={_colorMode} to TreeWidget",
+      "EditorLeftSidebar must pass colorMode={_colorMode} to TreeWidget",
     );
     assert.ok(
       sidebarSrc.includes("<ComponentList") && sidebarSrc.includes("colorMode={_colorMode}"),
-      "AnsatzLeftSidebar must pass colorMode={_colorMode} to ComponentList",
+      "EditorLeftSidebar must pass colorMode={_colorMode} to ComponentList",
     );
   });
 
@@ -114,7 +114,7 @@ describe("ModelScript Editor UX & Stability Regressions", () => {
 
   it("tessellateStepSource attributes shell faces per MANIFOLD_SOLID_BREP and skips inner hole polygon fill", () => {
     const engineSrc = fs.readFileSync(
-      path.join(repoRoot, "packages/editor/src/workbench/hooks/useAnsatzEngine.ts"),
+      path.join(repoRoot, "packages/editor/src/workbench/hooks/useEditorEngine.ts"),
       "utf-8",
     );
     assert.ok(engineSrc.includes("CLOSED_SHELL") && engineSrc.includes("solidMeshes"));
@@ -123,7 +123,7 @@ describe("ModelScript Editor UX & Stability Regressions", () => {
 
   it("tessellateStepSource tessellates curved STEP surfaces (CYLINDRICAL_SURFACE, SPHERICAL_SURFACE) and holed plates", async () => {
     const { box, cylinder, sphere, compileToStep, subtract, translate } = await import("@modelscript/cad");
-    const { tessellateStepSource } = await import("../../../packages/editor/src/workbench/hooks/useAnsatzEngine.ts");
+    const { tessellateStepSource } = await import("../../../packages/editor/src/workbench/hooks/useEditorEngine.ts");
 
     const holed = subtract(
       box({ width: 20, height: 15, depth: 8, name: "Plate" }),
@@ -149,14 +149,14 @@ describe("ModelScript Editor UX & Stability Regressions", () => {
   });
 
   it("tessellateScadSource evaluates nested difference/intersection/rotate CSG trees via ManifoldWorker", async (t) => {
-    const engineMod = (await import("../../../packages/editor/src/workbench/hooks/useAnsatzEngine.ts")) as Record<
+    const engineMod = (await import("../../../packages/editor/src/workbench/hooks/useEditorEngine.ts")) as Record<
       string,
       unknown
     >;
     const tessellateScadSource = engineMod.tessellateScadSource as
       ((src: string) => { components: Array<{ cad?: { uri?: string } }>; vtkBuffer: Uint8Array }) | undefined;
     if (typeof tessellateScadSource !== "function") {
-      t.skip("tessellateScadSource moved out of useAnsatzEngine.ts");
+      t.skip("tessellateScadSource moved out of useEditorEngine.ts");
       return;
     }
 
@@ -181,33 +181,33 @@ describe("ModelScript Editor UX & Stability Regressions", () => {
     );
   });
 
-  it("Ansatz unifies .layout sidecar undo/redo with diagram Undo/Redo and clears spatial cooldown", () => {
-    const ansatzSrc = fs.readFileSync(
+  it("ModelScript unifies .layout sidecar undo/redo with diagram Undo/Redo and clears spatial cooldown", () => {
+    const modelscriptSrc = fs.readFileSync(
       path.join(repoRoot, "packages/editor/src/workbench/ModelScriptEditor.tsx"),
       "utf-8",
     );
     const paneSrc = fs.readFileSync(
-      path.join(repoRoot, "packages/editor/src/workbench/panels/AnsatzVisualizerPane.tsx"),
+      path.join(repoRoot, "packages/editor/src/workbench/panels/EditorVisualizerPane.tsx"),
       "utf-8",
     );
-    assert.ok(ansatzSrc.includes("sidecarHistoryRef"), "Ansatz.tsx must track sidecarHistoryRef stack");
+    assert.ok(modelscriptSrc.includes("sidecarHistoryRef"), "ModelScript.tsx must track sidecarHistoryRef stack");
     assert.ok(
-      ansatzSrc.includes("persistSidecarToProjectFiles"),
-      "Ansatz.tsx must mirror sidecar changes into projectFiles",
+      modelscriptSrc.includes("persistSidecarToProjectFiles"),
+      "ModelScript.tsx must mirror sidecar changes into projectFiles",
     );
     assert.ok(
-      ansatzSrc.includes('.endsWith(".layout")'),
-      "Ansatz.tsx must skip compiling .layout sidecars as model sources",
+      modelscriptSrc.includes('.endsWith(".layout")'),
+      "ModelScript.tsx must skip compiling .layout sidecars as model sources",
     );
-    assert.ok(ansatzSrc.includes("onDiagramUndo"), "Ansatz.tsx must wire onDiagramUndo");
-    assert.ok(ansatzSrc.includes("onDiagramRedo"), "Ansatz.tsx must wire onDiagramRedo");
+    assert.ok(modelscriptSrc.includes("onDiagramUndo"), "ModelScript.tsx must wire onDiagramUndo");
+    assert.ok(modelscriptSrc.includes("onDiagramRedo"), "ModelScript.tsx must wire onDiagramRedo");
     assert.ok(
       paneSrc.includes("onDiagramUndo"),
-      "AnsatzVisualizerPane must consult onDiagramUndo before Monaco trigger",
+      "EditorVisualizerPane must consult onDiagramUndo before Monaco trigger",
     );
     assert.ok(
       paneSrc.includes("onDiagramRedo"),
-      "AnsatzVisualizerPane must consult onDiagramRedo before Monaco trigger",
+      "EditorVisualizerPane must consult onDiagramRedo before Monaco trigger",
     );
   });
 });

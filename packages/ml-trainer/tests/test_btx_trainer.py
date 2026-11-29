@@ -65,7 +65,7 @@ class TestHierarchicalMultiQuantBtx(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             cad_expert = train_btx_expert(
-                package_name="@ansatz/scad-cad",
+                package_name="@modelscript/scad-cad",
                 version="1.0.0",
                 domain_id="cad.scad",
                 base_seed_cid=seed_cid,
@@ -78,7 +78,7 @@ class TestHierarchicalMultiQuantBtx(unittest.TestCase):
                 group_size=32,
             )
             cfd_expert = train_btx_expert(
-                package_name="@ansatz/cfd-fvm",
+                package_name="@modelscript/cfd-fvm",
                 version="1.2.0",
                 domain_id="fluid.cfd",
                 base_seed_cid=seed_cid,
@@ -101,7 +101,7 @@ class TestHierarchicalMultiQuantBtx(unittest.TestCase):
             calib_x = np.concatenate([x_cad[:12], x_cfd[:12]], axis=0)
             calib_y = np.array([0] * 12 + [1] * 12, dtype=np.int64)
             composite = train_btx_composite_l1_router(
-                package_name="@ansatz/aero-mech-composite",
+                package_name="@modelscript/aero-mech-composite",
                 version="1.0.0",
                 base_seed_cid=seed_cid,
                 child_experts=[cad_expert, cfd_expert],
@@ -115,7 +115,7 @@ class TestHierarchicalMultiQuantBtx(unittest.TestCase):
             # Align runnable btx-model with strictly immutable upstream experts
             align_y = np.concatenate([y_cad[:12], y_cfd[:12]], axis=0)
             model = align_btx_runnable_model(
-                package_name="@ansatz/propulsion-copilot",
+                package_name="@modelscript/propulsion-copilot",
                 version="1.0.0",
                 base_seed_cid=seed_cid,
                 experts=[cad_expert, cfd_expert],
