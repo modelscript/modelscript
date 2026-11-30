@@ -219,7 +219,7 @@ export const CaeContinuumInspector: React.FC<CaeContinuumInspectorProps> = ({
   const { brep, gdt, fea, cfd } = useMemo(() => analyzeCaeContinuum(code, lines), [code, lines]);
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+    <div style={{ display: "flex", flexDirection: "column", gap: 14, fontSize: 13 }}>
       <InspectorTabs
         ariaLabel="CAE continuum inspector views"
         value={subView}
@@ -245,25 +245,25 @@ export const CaeContinuumInspector: React.FC<CaeContinuumInspectorProps> = ({
           ) : brep.faces > 0 || brep.edges > 0 ? (
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(135px, 1fr))", gap: 10 }}>
               <div style={{ padding: 10, borderRadius: 6, border: `1px solid ${borderCol}` }}>
-                <div style={{ fontSize: 11, color: textMuted }}>Vertices (V)</div>
+                <div style={{ fontSize: 12, color: textMuted }}>Vertices (V)</div>
                 <div style={{ fontSize: 18, fontWeight: 800, fontFamily: "monospace" }}>{brep.vertices}</div>
               </div>
               <div style={{ padding: 10, borderRadius: 6, border: `1px solid ${borderCol}` }}>
-                <div style={{ fontSize: 11, color: textMuted }}>Edges (E)</div>
+                <div style={{ fontSize: 12, color: textMuted }}>Edges (E)</div>
                 <div style={{ fontSize: 18, fontWeight: 800, fontFamily: "monospace" }}>{brep.edges}</div>
               </div>
               <div style={{ padding: 10, borderRadius: 6, border: `1px solid ${borderCol}` }}>
-                <div style={{ fontSize: 11, color: textMuted }}>Faces (F)</div>
+                <div style={{ fontSize: 12, color: textMuted }}>Faces (F)</div>
                 <div style={{ fontSize: 18, fontWeight: 800, fontFamily: "monospace" }}>{brep.faces}</div>
               </div>
               <div style={{ padding: 10, borderRadius: 6, border: `1px solid ${borderCol}` }}>
-                <div style={{ fontSize: 11, color: textMuted }}>Shells S / Genus G</div>
+                <div style={{ fontSize: 12, color: textMuted }}>Shells S / Genus G</div>
                 <div style={{ fontSize: 18, fontWeight: 800, fontFamily: "monospace" }}>
                   {brep.shells} / {brep.genus}
                 </div>
               </div>
               <div style={{ padding: 10, borderRadius: 6, border: `1px solid ${borderCol}` }}>
-                <div style={{ fontSize: 11, color: textMuted }}>Euler χ = V − E + F</div>
+                <div style={{ fontSize: 12, color: textMuted }}>Euler χ = V − E + F</div>
                 <div
                   style={{
                     fontSize: 16,
@@ -289,7 +289,7 @@ export const CaeContinuumInspector: React.FC<CaeContinuumInspectorProps> = ({
                     borderRadius: 6,
                     border: `1px solid ${borderCol}`,
                     cursor: "pointer",
-                    fontSize: 11,
+                    fontSize: 12,
                     fontFamily: "monospace",
                   }}
                 >
@@ -324,7 +324,7 @@ export const CaeContinuumInspector: React.FC<CaeContinuumInspectorProps> = ({
                     cursor: "pointer",
                     display: "flex",
                     justifyContent: "space-between",
-                    fontSize: 11,
+                    fontSize: 12,
                     fontFamily: "monospace",
                   }}
                 >
@@ -349,12 +349,12 @@ export const CaeContinuumInspector: React.FC<CaeContinuumInspectorProps> = ({
           ) : (
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 10 }}>
               <div style={{ padding: 10, borderRadius: 6, border: `1px solid ${borderCol}` }}>
-                <div style={{ fontSize: 11, color: textMuted }}>Mesh Nodes</div>
+                <div style={{ fontSize: 12, color: textMuted }}>Mesh Nodes</div>
                 <div style={{ fontSize: 18, fontWeight: 800, fontFamily: "monospace" }}>{fea.nodeCount}</div>
-                <div style={{ fontSize: 10, color: textMuted }}>{fea.nodeCount * 3} structural DOF</div>
+                <div style={{ fontSize: 12, color: textMuted }}>{fea.nodeCount * 3} structural DOF</div>
               </div>
               <div style={{ padding: 10, borderRadius: 6, border: `1px solid ${borderCol}` }}>
-                <div style={{ fontSize: 11, color: textMuted }}>Elements</div>
+                <div style={{ fontSize: 12, color: textMuted }}>Elements</div>
                 <div
                   style={{
                     fontSize: 18,
@@ -365,20 +365,20 @@ export const CaeContinuumInspector: React.FC<CaeContinuumInspectorProps> = ({
                 >
                   {fea.elementCount}
                 </div>
-                <div style={{ fontSize: 10, color: textMuted }}>
+                <div style={{ fontSize: 12, color: textMuted }}>
                   {Object.entries(fea.elementTypes)
                     .map(([k, v]) => `${k}: ${v}`)
                     .join(", ")}
                 </div>
               </div>
               <div style={{ padding: 10, borderRadius: 6, border: `1px solid ${borderCol}` }}>
-                <div style={{ fontSize: 11, color: textMuted }}>Materials</div>
+                <div style={{ fontSize: 12, color: textMuted }}>Materials</div>
                 <div style={{ fontSize: 14, fontWeight: 700, fontFamily: "monospace" }}>
                   {fea.materials.join(", ") || "Unassigned"}
                 </div>
               </div>
               <div style={{ padding: 10, borderRadius: 6, border: `1px solid ${borderCol}` }}>
-                <div style={{ fontSize: 11, color: textMuted }}>BCs / Loads</div>
+                <div style={{ fontSize: 12, color: textMuted }}>BCs / Loads</div>
                 <div style={{ fontSize: 16, fontWeight: 800, fontFamily: "monospace", color: "#3fb950" }}>
                   {fea.boundaryCount} BC / {fea.loadCount} Load
                 </div>
@@ -419,7 +419,7 @@ export const CaeContinuumInspector: React.FC<CaeContinuumInspectorProps> = ({
                     borderRadius: 6,
                     border: `1px solid ${borderCol}`,
                     cursor: "pointer",
-                    fontSize: 11,
+                    fontSize: 12,
                     fontFamily: "monospace",
                     display: "flex",
                     justifyContent: "space-between",

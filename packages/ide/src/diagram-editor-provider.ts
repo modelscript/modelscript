@@ -86,7 +86,10 @@ export class DiagramEditorProvider implements vscode.CustomTextEditorProvider {
   ): Promise<void> {
     webviewPanel.webview.options = {
       enableScripts: true,
-      localResourceRoots: [vscode.Uri.joinPath(this.context.extensionUri, "dist")],
+      localResourceRoots: [
+        vscode.Uri.joinPath(this.context.extensionUri, "dist"),
+        vscode.Uri.joinPath(this.context.extensionUri, "server", "dist"),
+      ],
     };
 
     this.activeWebviews.add(webviewPanel);
@@ -255,9 +258,10 @@ export class DiagramEditorProvider implements vscode.CustomTextEditorProvider {
 
     // Listen for messages from the webview (diagram mutations)
     webviewPanel.webview.onDidReceiveMessage(
-      (message) => {
+      async (message) => {
         try {
           let actions: ({ type: string } & Record<string, unknown>)[] | undefined;
+          let triggerSimulateAfterEdit = false;
 
           switch (message.type) {
             case "move":
@@ -385,7 +389,7 @@ export class DiagramEditorProvider implements vscode.CustomTextEditorProvider {
                   value: message.targetStatus,
                 },
               ];
-              vscode.commands.executeCommand("modelscript.diagram.simulate", document.uri);
+              triggerSimulateAfterEdit = true;
               break;
             case "interactiveWrite":
               actions = [
@@ -741,7 +745,7 @@ export class DiagramEditorProvider implements vscode.CustomTextEditorProvider {
 
             if (isOptimisticOnly) {
               // ── Optimistic path: silent text update, no spinner, no re-render ──
-              diagramEditRunner.enqueue(
+              await diagramEditRunner.enqueue(
                 async (reqSeq) => {
                   const response = await this.client.sendRequest<ApplyEditsResponse | null>(DiagramMethods.applyEdits, {
                     uri: uriString,
@@ -786,7 +790,7 @@ export class DiagramEditorProvider implements vscode.CustomTextEditorProvider {
               if (actions.some((a) => a.type === "addComponent")) {
                 isAddComponentPending = true;
               }
-              diagramEditRunner.enqueue(
+              await diagramEditRunner.enqueue(
                 async (reqSeq) => {
                   const response = await this.client.sendRequest<ApplyEditsResponse | null>(DiagramMethods.applyEdits, {
                     uri: uriString,
@@ -839,6 +843,9 @@ export class DiagramEditorProvider implements vscode.CustomTextEditorProvider {
                   webviewPanel.webview.postMessage({ type: "stopLoading" }); // Always recover
                 },
               );
+            }
+            if (triggerSimulateAfterEdit) {
+              vscode.commands.executeCommand("modelscript.diagram.simulate", document.uri);
             }
           }
         } catch (e) {

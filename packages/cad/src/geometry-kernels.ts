@@ -9,6 +9,8 @@
  *   3. FABRIK (Forward And Backward Reaching Inverse Kinematics) for articulated chains (`urdf`/`opensim`)
  */
 
+import { solveConstrainedFabrikIkWasm } from "./kinematics.js";
+
 export interface Point2D {
   readonly x: number;
   readonly y: number;
@@ -173,10 +175,22 @@ export function solveFabrikIk(
   const n = initialJoints.length;
   const tol = opts?.tolerance ?? 1e-4;
   const maxIter = opts?.maxIterations ?? 50;
-  const joints = initialJoints.map((j) => ({ x: j.x, y: j.y, z: j.z }));
   if (n <= 1) {
-    return { joints, reached: true, residualDistance: 0, iterations: 0 };
+    return {
+      joints: initialJoints.map((j) => ({ x: j.x, y: j.y, z: j.z })),
+      reached: true,
+      residualDistance: 0,
+      iterations: 0,
+    };
   }
+  const wasmResult = solveConstrainedFabrikIkWasm(initialJoints, target, {
+    tolerance: tol,
+    maxIterations: maxIter,
+    constrained: false,
+  });
+  if (wasmResult) return wasmResult;
+
+  const joints = initialJoints.map((j) => ({ x: j.x, y: j.y, z: j.z }));
 
   const dist = (a: Point3D, b: Point3D): number => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
   const lengths = new Float64Array(n - 1);
@@ -327,10 +341,23 @@ export function solveConstrainedChainIk(
   const n = initialJoints.length;
   const tol = opts?.tolerance ?? 1e-4;
   const maxIter = opts?.maxIterations ?? 40;
-  const joints = initialJoints.map((j) => ({ x: j.x, y: j.y, z: j.z }));
   if (n <= 1) {
-    return { joints, reached: true, residualDistance: 0, iterations: 0 };
+    return {
+      joints: initialJoints.map((j) => ({ x: j.x, y: j.y, z: j.z })),
+      reached: true,
+      residualDistance: 0,
+      iterations: 0,
+    };
   }
+  const wasmResult = solveConstrainedFabrikIkWasm(initialJoints, target, {
+    ...opts,
+    tolerance: tol,
+    maxIterations: maxIter,
+    constrained: true,
+  });
+  if (wasmResult) return wasmResult;
+
+  const joints = initialJoints.map((j) => ({ x: j.x, y: j.y, z: j.z }));
 
   const dist = (a: Point3D, b: Point3D): number => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
   const lengths = new Float64Array(n - 1);

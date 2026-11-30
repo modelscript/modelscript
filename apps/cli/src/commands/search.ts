@@ -54,7 +54,7 @@ interface NpmSearchApiResponse {
 }
 
 /**
- * Searches the ModelScript / ModelScript Package Registry via `/api/v1/libraries?q=...`,
+ * Searches the ModelScript Package Registry via `/api/v1/libraries?q=...`,
  * falling back gracefully to `/api/v1/npm/-/v1/search?text=...` if the primary endpoint
  * is unavailable or returns an unexpected payload.
  */
@@ -147,7 +147,7 @@ function truncate(str: string, maxLen: number): string {
 
 export const Search: CommandModule<{}, SearchArgs> = {
   command: "search <query>",
-  describe: "Search packages in the ModelScript / ModelScript Package Registry",
+  describe: "Search packages in the ModelScript Package Registry",
   builder: (yargs) => {
     return yargs
       .positional("query", {

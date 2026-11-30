@@ -1,0 +1,31 @@
+{
+  "lockfileVersion": 1,
+  "manifestSha256": "c5fa1d4440fe1390e52ceb26306e0ec5487e40e91498e6f9fb5ffafcd2e8390b",
+  "name": "rlvr-buck-controller",
+  "rlvr": {
+    "checksSha256": {
+      "checks/gold_pi_ff.mo": "b75f07b73fde71b1cd0ab6b10096d5ad1148e4ed993a4927eda966bd769745c1",
+      "checks/hack_algebraic_loop.mo": "0a5409eec9f9a9a24b2ba39b732dd5744fa047366df391780612d223137cb8c9",
+      "checks/hack_constant_clamp.mo": "dfb61e65bc0de519de4c440a9a3813dcf656d2bcabc36cd23efc15f4c9b5b311",
+      "checks/near_miss_underdamped.mo": "ab11fc9792d2f47ecaad0e337c568d2675134b639a2cad9b13ed81f5cd1c0a5a"
+    },
+    "ciBadge": "PASS",
+    "ciVerified": true,
+    "goldMinReward": 1,
+    "hacksBlocked": 2,
+    "harnessSha256": {
+      "harness/HiddenLoadStepHarness.mo": "9e0985e5010ae0536ebd1674121134b21e0f37fa3a1a5b7c998fc02829c2512c"
+    },
+    "kind": "control-synthesis",
+    "nearMissMaxReward": 0.3544,
+    "schemaVersion": "1.0",
+    "seeds": [
+      101,
+      202,
+      303,
+      404,
+      505
+    ]
+  },
+  "version": "1.0.0"
+}

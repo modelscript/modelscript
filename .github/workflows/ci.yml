@@ -150,6 +150,24 @@ jobs:
             fi
             node scripts/ci/test-coordinator.js affected --shard=${{ matrix.shard }}/12
           fi
+      - name: Build & Test @modelscript/webgpu-slm
+        if: matrix.shard == 1
+        run: |
+          pnpm --filter @modelscript/webgpu-slm run build
+          pnpm --filter @modelscript/webgpu-slm test
+          npx tsx packages/webgpu-slm/tests/gguf-ollama-compat.test.ts
+          npx tsx packages/webgpu-slm/tests/gpu-qlora-vram.test.ts
+      - name: Run ML Trainer Python Unit Tests
+        if: matrix.shard == 1
+        run: |
+          if python3 -c "import numpy" >/dev/null 2>&1; then
+            PYTHONPATH=packages/ml-trainer python3 -m unittest discover -s packages/ml-trainer/tests -v
+          else
+            python3 -m venv .venv-ml-trainer
+            .venv-ml-trainer/bin/pip install --quiet "numpy>=1.24.0"
+            PYTHONPATH=packages/ml-trainer .venv-ml-trainer/bin/python -m unittest discover -s packages/ml-trainer/tests -v
+            rm -rf .venv-ml-trainer
+          fi
       - name: Upload CTRF Artifacts
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

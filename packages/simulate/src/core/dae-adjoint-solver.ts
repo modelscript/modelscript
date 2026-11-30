@@ -19,6 +19,7 @@ import { luFactorFlat, luSolveFlat } from "@modelscript/runtime/wasm_gaussian.js
 import { rodas4p } from "../solvers/rodas4p.js";
 import { autoCompositeSolve, rodas5p } from "../solvers/rodas5p.js";
 import { tsit5 } from "../solvers/tsit5.js";
+import { getSimulateWasmSync } from "../wasm/simulate-wasm.js";
 import { DenseHermiteCheckpointTape } from "./dense-checkpoint-tape.js";
 import type { ArenaSimulationResult } from "./simulate-arena.js";
 import { ArenaSimulator, initializeArenaEnvironment } from "./simulate-arena.js";
@@ -451,356 +452,657 @@ export class DaeAdjointSolver {
       adjointTrajectoryMap.set(name, [lambda.get(name) ?? 0]);
     }
 
-    for (let k = tValues.length - 2; k >= 0; k--) {
-      if (options.signal?.aborted) {
-        throw new Error("DAE Adjoint integration aborted during backward pass.");
-      }
+    const wasm = getSimulateWasmSync();
+    const nParams = paramsToDiff.length;
+    const nSteps = tValues.length;
+    const nSegs = tape.length;
+    const useWasmPhase3 = wasm !== null && nStates > 0 && nSegs > 0 && nSteps >= 2;
+    const stride = tape.getStride();
 
-      const tNext = tValues[k + 1]!;
-      const tCurr = tValues[k]!;
-      const dt = tNext - tCurr;
+    const tapePtr = useWasmPhase3 ? wasm.alloc(nSegs * stride * 8) : 0;
+    const interpXPtr = useWasmPhase3 ? wasm.alloc(nStates * 8) : 0;
+    const interpAlgPtr = useWasmPhase3 && nAlg > 0 ? wasm.alloc(nAlg * 8) : 0;
+    const lamPtr = useWasmPhase3 ? wasm.alloc(nStates * 8) : 0;
+    const jyNextPtr = useWasmPhase3 ? wasm.alloc(nStates * nStates * 8) : 0;
+    const jyMidPtr = useWasmPhase3 ? wasm.alloc(nStates * nStates * 8) : 0;
+    const jyCurrPtr = useWasmPhase3 ? wasm.alloc(nStates * nStates * 8) : 0;
+    const gyNextPtr = useWasmPhase3 ? wasm.alloc(nStates * 8) : 0;
+    const gyMidPtr = useWasmPhase3 ? wasm.alloc(nStates * 8) : 0;
+    const gyCurrPtr = useWasmPhase3 ? wasm.alloc(nStates * 8) : 0;
+    const jpQ1Ptr = useWasmPhase3 && nParams > 0 ? wasm.alloc(nStates * nParams * 8) : 0;
+    const jpQ2Ptr = useWasmPhase3 && nParams > 0 ? wasm.alloc(nStates * nParams * 8) : 0;
+    const accumGradPPtr = useWasmPhase3 && nParams > 0 ? wasm.alloc(nParams * 8) : 0;
 
-      const stateNext = tape.getStateMap(tNext);
-      const stateCurr = tape.getStateMap(tCurr);
-      const algNext = tape.getAlgebraicMap(tNext);
-      const algCurr = tape.getAlgebraicMap(tCurr);
+    // Packed trajectory buffers for batch quadrature (when trapezoidal rule is used)
+    const timesPtr = useWasmPhase3 && nParams > 0 ? wasm.alloc(nSteps * 8) : 0;
+    const lambdasPtr = useWasmPhase3 && nParams > 0 ? wasm.alloc(nSteps * nStates * 8) : 0;
+    const jpsPtr = useWasmPhase3 && nParams > 0 ? wasm.alloc(nSteps * nStates * nParams * 8) : 0;
+    const dgDpPtr = useWasmPhase3 && nParams > 0 ? wasm.alloc(nSteps * nParams * 8) : 0;
+    const batchGradPPtr = useWasmPhase3 && nParams > 0 ? wasm.alloc(nParams * 8) : 0;
 
-      // Evaluate system Jacobians at tNext and tCurr
-      const jacNext = this.sim.evaluateRHSWithJacobian(tNext, stateNext, undefined, seedVars);
-      const jacCurr = this.sim.evaluateRHSWithJacobian(tCurr, stateCurr, undefined, seedVars);
+    let hintSegIdx = Math.max(0, nSegs - 1);
+    const invSqrt3 = 1.0 / Math.sqrt(3.0);
 
-      // Evaluate stage loss gradients at tNext and tCurr
-      let stageGradXNext = new Map<string, number>();
-      let stageGradPNext = new Map<string, number>();
-      let stageGradXCurr = new Map<string, number>();
-      let stageGradPCurr = new Map<string, number>();
-
-      if (options.stageLoss) {
-        const evalNext = options.stageLoss(tNext, stateNext, algNext, currentParams);
-        const evalCurr = options.stageLoss(tCurr, stateCurr, algCurr, currentParams);
-        totalLoss += 0.5 * (evalNext.loss + evalCurr.loss) * dt;
-
-        stageGradXNext = evalNext.gradState ?? new Map();
-        stageGradPNext = evalNext.gradParam ?? new Map();
-        stageGradXCurr = evalCurr.gradState ?? new Map();
-        stageGradPCurr = evalCurr.gradParam ?? new Map();
-
-        // Propagate algebraic stage gradients
-        if (evalNext.gradAlgebraic && evalNext.gradAlgebraic.size > 0) {
-          const algSensNext = this.evaluateVariableSensitivities(
-            tNext,
-            stateNext,
-            Array.from(evalNext.gradAlgebraic.keys()),
-            seedVars,
-          );
-          for (const [algName, dL_dy] of evalNext.gradAlgebraic) {
-            const sens = algSensNext.get(algName);
-            if (sens) {
-              for (const sName of this.stateNames) {
-                stageGradXNext.set(sName, (stageGradXNext.get(sName) ?? 0) + dL_dy * (sens.get(sName) ?? 0));
-              }
-              for (const pName of paramsToDiff) {
-                stageGradPNext.set(pName, (stageGradPNext.get(pName) ?? 0) + dL_dy * (sens.get(pName) ?? 0));
-              }
-            }
-          }
+    try {
+      if (useWasmPhase3 && wasm) {
+        new Float64Array(wasm.memory.buffer, tapePtr, nSegs * stride).set(
+          tape.getFlatBuffer().subarray(0, nSegs * stride),
+        );
+        if (accumGradPPtr !== 0) {
+          new Float64Array(wasm.memory.buffer, accumGradPPtr, nParams).fill(0.0);
         }
-
-        if (evalCurr.gradAlgebraic && evalCurr.gradAlgebraic.size > 0) {
-          const algSensCurr = this.evaluateVariableSensitivities(
-            tCurr,
-            stateCurr,
-            Array.from(evalCurr.gradAlgebraic.keys()),
-            seedVars,
-          );
-          for (const [algName, dL_dy] of evalCurr.gradAlgebraic) {
-            const sens = algSensCurr.get(algName);
-            if (sens) {
-              for (const sName of this.stateNames) {
-                stageGradXCurr.set(sName, (stageGradXCurr.get(sName) ?? 0) + dL_dy * (sens.get(sName) ?? 0));
-              }
-              for (const pName of paramsToDiff) {
-                stageGradPCurr.set(pName, (stageGradPCurr.get(pName) ?? 0) + dL_dy * (sens.get(pName) ?? 0));
-              }
-            }
-          }
+        if (timesPtr !== 0) {
+          new Float64Array(wasm.memory.buffer, timesPtr, nSteps).set(tValues);
         }
       }
 
-      // Trajectory tracking stage loss contribution
-      if (options.targetTrajectory) {
-        const target = options.targetTrajectory;
-        const targetTimes = target.t ?? tValues;
-        for (let nameIdx = 0; nameIdx < target.names.length; nameIdx++) {
-          const varName = target.names[nameIdx]!;
-          if (this.stateNames.includes(varName)) {
-            const series =
-              Array.isArray(target.y[nameIdx]) && (target.y[nameIdx] as number[]).length === targetTimes.length
-                ? (target.y[nameIdx] as number[])
-                : target.y.map((row) => row[nameIdx] ?? 0);
-
-            const actualValNext = stateNext.get(varName) ?? 0;
-            const targetValNext = target.t
-              ? interpolateSeries(targetTimes, series, tNext)
-              : (target.y[nameIdx]?.[k + 1] ?? target.y[k + 1]?.[nameIdx] ?? 0);
-            const diffNext = actualValNext - targetValNext;
-            stageGradXNext.set(varName, (stageGradXNext.get(varName) ?? 0) + diffNext);
-
-            const actualValCurr = stateCurr.get(varName) ?? 0;
-            const targetValCurr = target.t
-              ? interpolateSeries(targetTimes, series, tCurr)
-              : (target.y[nameIdx]?.[k] ?? target.y[k]?.[nameIdx] ?? 0);
-            const diffCurr = actualValCurr - targetValCurr;
-            stageGradXCurr.set(varName, (stageGradXCurr.get(varName) ?? 0) + diffCurr);
+      const getTapeStateMap = (t: number): Map<string, number> => {
+        if (useWasmPhase3 && wasm && tapePtr !== 0) {
+          const segIdx = wasm.adjoint_hermite_interp(tapePtr, nSegs, nStates, nAlg, t, hintSegIdx, interpXPtr, 0, 0);
+          if (segIdx >= 0) {
+            hintSegIdx = segIdx;
+            const arr = new Float64Array(wasm.memory.buffer, interpXPtr, nStates);
+            const m = new Map<string, number>();
+            for (let i = 0; i < nStates; i++) m.set(this.stateNames[i]!, arr[i]!);
+            return m;
           }
         }
-      }
+        return tape.getStateMap(t);
+      };
 
-      const lambdaNext = new Map(lambda);
-
-      // Estimate stiffness norm: ||J||_F and max diagonal entry of J
-      let jNormSq = 0;
-      let maxDiag = 0;
-      for (let i = 0; i < nStates; i++) {
-        const sNameI = this.stateNames[i]!;
-        for (let j = 0; j < nStates; j++) {
-          const sNameJ = this.stateNames[j]!;
-          const df_dx = jacCurr.J.get(sNameI)?.get(sNameJ) ?? 0;
-          jNormSq += df_dx * df_dx;
-          if (i === j) {
-            maxDiag = Math.max(maxDiag, Math.abs(df_dx));
+      const getTapeAlgMap = (t: number): Map<string, number> => {
+        if (useWasmPhase3 && wasm && tapePtr !== 0 && nAlg > 0 && interpAlgPtr !== 0) {
+          const segIdx = wasm.adjoint_hermite_interp(tapePtr, nSegs, nStates, nAlg, t, hintSegIdx, 0, 0, interpAlgPtr);
+          if (segIdx >= 0) {
+            hintSegIdx = segIdx;
+            const arr = new Float64Array(wasm.memory.buffer, interpAlgPtr, nAlg);
+            const m = new Map<string, number>();
+            for (let i = 0; i < nAlg; i++) m.set(this.algebraicNames[i]!, arr[i]!);
+            return m;
           }
         }
-      }
-      const isStiff = dt * Math.sqrt(jNormSq) > 1.0 || dt * maxDiag > 1.5;
-      const adjointScheme =
-        options.adjointMethod && options.adjointMethod !== "auto"
-          ? options.adjointMethod
-          : isStiff
-            ? "implicit-trapezoidal"
-            : "explicit-heun";
+        return tape.getAlgebraicMap(t);
+      };
 
-      if (
-        (adjointScheme === "implicit-trapezoidal" || adjointScheme === "quadrature" || adjointScheme === "gauss") &&
-        nStates > 0
-      ) {
-        // Unconditionally A-stable Implicit Trapezoidal (Crank-Nicolson) backward step:
-        // (I - (dt/2) * J(tCurr)^T) * lambda(tCurr) = lambda(tNext) + (dt/2) * (J(tNext)^T * lambda(tNext) + g(tNext) + g(tCurr))
-        const n = nStates;
-        const M_flat = new Float64Array(n * n);
-        const b = new Float64Array(n);
-
-        // Compute vjpNext = J(tNext)^T * lambda(tNext)
-        const vjpNext = new Float64Array(n);
-        for (let i = 0; i < n; i++) {
-          const xName = this.stateNames[i]!;
-          let sum = 0;
-          for (let j = 0; j < n; j++) {
-            const fName = this.stateNames[j]!;
-            const df_dx = jacNext.J.get(fName)?.get(xName) ?? 0;
-            const lambda_f = lambdaNext.get(fName) ?? 0;
-            sum += df_dx * lambda_f;
-          }
-          vjpNext[i] = sum;
-        }
-
-        // Construct RHS vector b and Matrix M = I - (dt/2) * J(tCurr)^T
-        for (let i = 0; i < n; i++) {
-          const xNameI = this.stateNames[i]!;
-          const gNextI = stageGradXNext.get(xNameI) ?? 0;
-          const gCurrI = stageGradXCurr.get(xNameI) ?? 0;
-          const lamNextI = lambdaNext.get(xNameI) ?? 0;
-          b[i] = lamNextI + 0.5 * dt * (vjpNext[i]! + gNextI + gCurrI);
-
-          for (let j = 0; j < n; j++) {
-            const xNameJ = this.stateNames[j]!;
-            // J(tCurr)^T[i, j] = J(tCurr)[j, i] = d f_j / d x_i
-            const df_dx = jacCurr.J.get(xNameJ)?.get(xNameI) ?? 0;
-            const identity = i === j ? 1.0 : 0.0;
-            M_flat[i * n + j] = identity - 0.5 * dt * df_dx;
-          }
-        }
-
-        const fact = luFactorFlat(M_flat, n);
-        const lambdaSol = new Float64Array(b);
-        luSolveFlat(fact, lambdaSol);
-
-        for (let i = 0; i < n; i++) {
-          const xName = this.stateNames[i]!;
-          const updated = lambdaSol[i]!;
-          lambda.set(xName, updated);
-          adjointTrajectoryMap.get(xName)?.push(updated);
-        }
-      } else if (adjointScheme === "tr-bdf2" && nStates > 0) {
-        // L-stable TR-BDF2 backward step for ultra-stiff systems
-        const n = nStates;
-        const gamma = 2.0 - Math.SQRT2; // ≈ 0.585786
-        const d = gamma / 2.0; // ≈ 0.292893
-        const h1 = gamma * dt;
-        const tMid = tNext - h1;
-
-        const stateMid = tape.getStateMap(tMid);
-        const jacMid = this.sim.evaluateRHSWithJacobian(tMid, stateMid, undefined, seedVars);
-
-        let stageGradXMid = new Map<string, number>();
+      const evalStageGradAt = (
+        tEval: number,
+        stateMap: Map<string, number>,
+      ): { gradX: Map<string, number>; gradP: Map<string, number>; loss: number } => {
+        let gradX = new Map<string, number>();
+        let gradP = new Map<string, number>();
+        let loss = 0;
         if (options.stageLoss) {
-          const algMid = tape.getAlgebraicMap(tMid);
-          const evalMid = options.stageLoss(tMid, stateMid, algMid, currentParams);
-          stageGradXMid = evalMid.gradState ?? new Map();
-        }
-
-        // Stage 1: Trapezoidal half-step to tMid
-        const M1_flat = new Float64Array(n * n);
-        const b1 = new Float64Array(n);
-
-        const vjpNext = new Float64Array(n);
-        for (let i = 0; i < n; i++) {
-          const xName = this.stateNames[i]!;
-          let sum = 0;
-          for (let j = 0; j < n; j++) {
-            const fName = this.stateNames[j]!;
-            const df_dx = jacNext.J.get(fName)?.get(xName) ?? 0;
-            const lambda_f = lambdaNext.get(fName) ?? 0;
-            sum += df_dx * lambda_f;
-          }
-          vjpNext[i] = sum;
-        }
-
-        for (let i = 0; i < n; i++) {
-          const xNameI = this.stateNames[i]!;
-          const gNextI = stageGradXNext.get(xNameI) ?? 0;
-          const gMidI = stageGradXMid.get(xNameI) ?? 0;
-          const lamNextI = lambdaNext.get(xNameI) ?? 0;
-          b1[i] = lamNextI + 0.5 * h1 * (vjpNext[i]! + gNextI + gMidI);
-
-          for (let j = 0; j < n; j++) {
-            const xNameJ = this.stateNames[j]!;
-            const df_dx = jacMid.J.get(xNameJ)?.get(xNameI) ?? 0;
-            const identity = i === j ? 1.0 : 0.0;
-            M1_flat[i * n + j] = identity - 0.5 * h1 * df_dx;
+          const algMap = getTapeAlgMap(tEval);
+          const evalRes = options.stageLoss(tEval, stateMap, algMap, currentParams);
+          loss = evalRes.loss;
+          gradX = evalRes.gradState ?? new Map();
+          gradP = evalRes.gradParam ?? new Map();
+          if (evalRes.gradAlgebraic && evalRes.gradAlgebraic.size > 0) {
+            const algSens = this.evaluateVariableSensitivities(
+              tEval,
+              stateMap,
+              Array.from(evalRes.gradAlgebraic.keys()),
+              seedVars,
+            );
+            for (const [algName, dL_dy] of evalRes.gradAlgebraic) {
+              const sens = algSens.get(algName);
+              if (sens) {
+                for (const sName of this.stateNames) {
+                  gradX.set(sName, (gradX.get(sName) ?? 0) + dL_dy * (sens.get(sName) ?? 0));
+                }
+                for (const pName of paramsToDiff) {
+                  gradP.set(pName, (gradP.get(pName) ?? 0) + dL_dy * (sens.get(pName) ?? 0));
+                }
+              }
+            }
           }
         }
+        return { gradX, gradP, loss };
+      };
 
-        const fact1 = luFactorFlat(M1_flat, n);
-        const lambdaMid = new Float64Array(b1);
-        luSolveFlat(fact1, lambdaMid);
+      const packStateJacobian = (jacMap: Map<string, Map<string, number>>, out: Float64Array): void => {
+        for (let i = 0; i < nStates; i++) {
+          const rowMap = jacMap.get(this.stateNames[i]!);
+          const rowOff = i * nStates;
+          for (let j = 0; j < nStates; j++) {
+            out[rowOff + j] = rowMap?.get(this.stateNames[j]!) ?? 0;
+          }
+        }
+      };
 
-        // Stage 2: BDF2 step to tCurr
-        const w1 = 1.0 / (gamma * (2.0 - gamma));
-        const w2 = Math.pow(1.0 - gamma, 2) / (gamma * (2.0 - gamma));
+      const packParamJacobian = (jacMap: Map<string, Map<string, number>>, out: Float64Array, baseOffset = 0): void => {
+        for (let i = 0; i < nStates; i++) {
+          const rowMap = jacMap.get(this.stateNames[i]!);
+          const rowOff = baseOffset + i * nParams;
+          for (let p = 0; p < nParams; p++) {
+            out[rowOff + p] = rowMap?.get(paramsToDiff[p]!) ?? 0;
+          }
+        }
+      };
 
-        const M2_flat = new Float64Array(n * n);
-        const b2 = new Float64Array(n);
+      const packStageGradX = (gMap: Map<string, number>, out: Float64Array): void => {
+        for (let i = 0; i < nStates; i++) {
+          out[i] = gMap.get(this.stateNames[i]!) ?? 0;
+        }
+      };
 
-        for (let i = 0; i < n; i++) {
-          const xNameI = this.stateNames[i]!;
-          const gCurrI = stageGradXCurr.get(xNameI) ?? 0;
-          const lamNextI = lambdaNext.get(xNameI) ?? 0;
-          b2[i] = w1 * lambdaMid[i]! - w2 * lamNextI + d * dt * gCurrI;
+      let usedRk4Count = 0;
+      let usedTrapCount = 0;
+      const trapMixedIndices: number[] = [];
 
-          for (let j = 0; j < n; j++) {
-            const xNameJ = this.stateNames[j]!;
-            const df_dx = jacCurr.J.get(xNameJ)?.get(xNameI) ?? 0;
-            const identity = i === j ? 1.0 : 0.0;
-            M2_flat[i * n + j] = identity - d * dt * df_dx;
+      const storeBatchNode = (
+        stepIdx: number,
+        lamMap: Map<string, number>,
+        jacMap: Map<string, Map<string, number>>,
+        stageGradP: Map<string, number>,
+      ): void => {
+        if (!useWasmPhase3 || !wasm || nParams <= 0 || lambdasPtr === 0) return;
+        const lamView = new Float64Array(wasm.memory.buffer, lambdasPtr + stepIdx * nStates * 8, nStates);
+        for (let i = 0; i < nStates; i++) lamView[i] = lamMap.get(this.stateNames[i]!) ?? 0;
+
+        const jpView = new Float64Array(
+          wasm.memory.buffer,
+          jpsPtr + stepIdx * nStates * nParams * 8,
+          nStates * nParams,
+        );
+        packParamJacobian(jacMap, jpView);
+
+        const dgView = new Float64Array(wasm.memory.buffer, dgDpPtr + stepIdx * nParams * 8, nParams);
+        for (let p = 0; p < nParams; p++) dgView[p] = stageGradP.get(paramsToDiff[p]!) ?? 0;
+      };
+
+      for (let k = nSteps - 2; k >= 0; k--) {
+        if (options.signal?.aborted) {
+          throw new Error("DAE Adjoint integration aborted during backward pass.");
+        }
+
+        const tNext = tValues[k + 1]!;
+        const tCurr = tValues[k]!;
+        const dt = tNext - tCurr;
+
+        const stateNext = getTapeStateMap(tNext);
+        const stateCurr = getTapeStateMap(tCurr);
+
+        // Evaluate system Jacobians at tNext and tCurr
+        const jacNext = this.sim.evaluateRHSWithJacobian(tNext, stateNext, undefined, seedVars);
+        const jacCurr = this.sim.evaluateRHSWithJacobian(tCurr, stateCurr, undefined, seedVars);
+
+        // Evaluate stage loss gradients at tNext and tCurr
+        const stageNext = evalStageGradAt(tNext, stateNext);
+        const stageCurr = evalStageGradAt(tCurr, stateCurr);
+        if (options.stageLoss) {
+          totalLoss += 0.5 * (stageNext.loss + stageCurr.loss) * dt;
+        }
+        const stageGradXNext = stageNext.gradX;
+        const stageGradPNext = stageNext.gradP;
+        const stageGradXCurr = stageCurr.gradX;
+        const stageGradPCurr = stageCurr.gradP;
+
+        // Trajectory tracking stage loss contribution
+        if (options.targetTrajectory) {
+          const target = options.targetTrajectory;
+          const targetTimes = target.t ?? tValues;
+          for (let nameIdx = 0; nameIdx < target.names.length; nameIdx++) {
+            const varName = target.names[nameIdx]!;
+            if (this.stateNames.includes(varName)) {
+              const series =
+                Array.isArray(target.y[nameIdx]) && (target.y[nameIdx] as number[]).length === targetTimes.length
+                  ? (target.y[nameIdx] as number[])
+                  : target.y.map((row) => row[nameIdx] ?? 0);
+
+              const actualValNext = stateNext.get(varName) ?? 0;
+              const targetValNext = target.t
+                ? interpolateSeries(targetTimes, series, tNext)
+                : (target.y[nameIdx]?.[k + 1] ?? target.y[k + 1]?.[nameIdx] ?? 0);
+              const diffNext = actualValNext - targetValNext;
+              stageGradXNext.set(varName, (stageGradXNext.get(varName) ?? 0) + diffNext);
+
+              const actualValCurr = stateCurr.get(varName) ?? 0;
+              const targetValCurr = target.t
+                ? interpolateSeries(targetTimes, series, tCurr)
+                : (target.y[nameIdx]?.[k] ?? target.y[k]?.[nameIdx] ?? 0);
+              const diffCurr = actualValCurr - targetValCurr;
+              stageGradXCurr.set(varName, (stageGradXCurr.get(varName) ?? 0) + diffCurr);
+            }
           }
         }
 
-        const fact2 = luFactorFlat(M2_flat, n);
-        const lambdaSol = new Float64Array(b2);
-        luSolveFlat(fact2, lambdaSol);
-
-        for (let i = 0; i < n; i++) {
-          const xName = this.stateNames[i]!;
-          const updated = lambdaSol[i]!;
-          lambda.set(xName, updated);
-          adjointTrajectoryMap.get(xName)?.push(updated);
+        const lambdaNext = new Map(lambda);
+        if (k === nSteps - 2 && useWasmPhase3 && nParams > 0) {
+          storeBatchNode(k + 1, lambdaNext, jacNext.J, stageGradPNext);
         }
-      } else {
-        // Explicit Heun (RK2) backward step for lambda
-        const k1 = new Map<string, number>();
-        for (const xName of this.stateNames) {
-          let vjpX = 0;
-          for (const [fName, fJac] of jacNext.J) {
-            const lambda_f = lambdaNext.get(fName) ?? 0;
-            const df_dx = fJac.get(xName) ?? 0;
-            vjpX += lambda_f * df_dx;
+
+        // Estimate stiffness norm: ||J||_F and max diagonal entry of J
+        let jNormSq = 0;
+        let maxDiag = 0;
+        for (let i = 0; i < nStates; i++) {
+          const sNameI = this.stateNames[i]!;
+          for (let j = 0; j < nStates; j++) {
+            const sNameJ = this.stateNames[j]!;
+            const df_dx = jacCurr.J.get(sNameI)?.get(sNameJ) ?? 0;
+            jNormSq += df_dx * df_dx;
+            if (i === j) {
+              maxDiag = Math.max(maxDiag, Math.abs(df_dx));
+            }
           }
-          const gX = stageGradXNext.get(xName) ?? 0;
-          k1.set(xName, -vjpX - gX);
         }
+        const isStiff = dt * Math.sqrt(jNormSq) > 1.0 || dt * maxDiag > 1.5;
+        const adjointScheme =
+          options.adjointMethod && options.adjointMethod !== "auto"
+            ? options.adjointMethod
+            : isStiff
+              ? "implicit-trapezoidal"
+              : "explicit-heun";
 
-        const lambdaPred = new Map<string, number>();
-        for (const xName of this.stateNames) {
-          lambdaPred.set(xName, (lambdaNext.get(xName) ?? 0) - dt * (k1.get(xName) ?? 0));
-        }
+        let stepHandledGradPWithRk4 = false;
 
-        const k2 = new Map<string, number>();
-        for (const xName of this.stateNames) {
-          let vjpX = 0;
-          for (const [fName, fJac] of jacCurr.J) {
-            const lambda_f = lambdaPred.get(fName) ?? 0;
-            const df_dx = fJac.get(xName) ?? 0;
-            vjpX += lambda_f * df_dx;
+        if (
+          useWasmPhase3 &&
+          wasm &&
+          (!options.adjointMethod || options.adjointMethod === "auto") &&
+          !isStiff &&
+          dt >= 0
+        ) {
+          // Non-stiff auto path: 4th-order RK4 backward step + 2-point Gauss-Legendre quadrature in WASM
+          const tMid = 0.5 * (tCurr + tNext);
+          const stateMid = getTapeStateMap(tMid);
+          const jacMid = this.sim.evaluateRHSWithJacobian(tMid, stateMid, undefined, seedVars);
+
+          const lamView = new Float64Array(wasm.memory.buffer, lamPtr, nStates);
+          for (let i = 0; i < nStates; i++) lamView[i] = lambdaNext.get(this.stateNames[i]!) ?? 0;
+          packStateJacobian(jacNext.J, new Float64Array(wasm.memory.buffer, jyNextPtr, nStates * nStates));
+          packStateJacobian(jacMid.J, new Float64Array(wasm.memory.buffer, jyMidPtr, nStates * nStates));
+          packStateJacobian(jacCurr.J, new Float64Array(wasm.memory.buffer, jyCurrPtr, nStates * nStates));
+
+          const hasStageX =
+            stageGradXNext.size > 0 ||
+            stageGradXCurr.size > 0 ||
+            Boolean(options.stageLoss) ||
+            Boolean(options.targetTrajectory);
+          let effGyMidPtr = 0;
+          if (hasStageX) {
+            packStageGradX(stageGradXNext, new Float64Array(wasm.memory.buffer, gyNextPtr, nStates));
+            packStageGradX(stageGradXCurr, new Float64Array(wasm.memory.buffer, gyCurrPtr, nStates));
+            let stageGradXMid = evalStageGradAt(tMid, stateMid).gradX;
+            if (options.targetTrajectory) {
+              const target = options.targetTrajectory;
+              const targetTimes = target.t ?? tValues;
+              for (let nameIdx = 0; nameIdx < target.names.length; nameIdx++) {
+                const varName = target.names[nameIdx]!;
+                if (this.stateNames.includes(varName)) {
+                  const series =
+                    Array.isArray(target.y[nameIdx]) && (target.y[nameIdx] as number[]).length === targetTimes.length
+                      ? (target.y[nameIdx] as number[])
+                      : target.y.map((row) => row[nameIdx] ?? 0);
+                  const targetValMid = interpolateSeries(targetTimes, series, tMid);
+                  const diffMid = (stateMid.get(varName) ?? 0) - targetValMid;
+                  stageGradXMid.set(varName, (stageGradXMid.get(varName) ?? 0) + diffMid);
+                }
+              }
+            }
+            packStageGradX(stageGradXMid, new Float64Array(wasm.memory.buffer, gyMidPtr, nStates));
+            effGyMidPtr = gyMidPtr;
           }
-          const gX = stageGradXCurr.get(xName) ?? 0;
-          k2.set(xName, -vjpX - gX);
+
+          if (nParams > 0) {
+            const offset = 0.5 * dt * invSqrt3;
+            const tQ1 = tMid - offset;
+            const tQ2 = tMid + offset;
+            const stateQ1 = getTapeStateMap(tQ1);
+            const stateQ2 = getTapeStateMap(tQ2);
+            const jacQ1 = this.sim.evaluateRHSWithJacobian(tQ1, stateQ1, undefined, seedVars);
+            const jacQ2 = this.sim.evaluateRHSWithJacobian(tQ2, stateQ2, undefined, seedVars);
+            packParamJacobian(jacQ1.J, new Float64Array(wasm.memory.buffer, jpQ1Ptr, nStates * nParams));
+            packParamJacobian(jacQ2.J, new Float64Array(wasm.memory.buffer, jpQ2Ptr, nStates * nParams));
+          }
+
+          const rkOk = wasm.adjoint_rk4_backward_step(
+            nStates,
+            nParams,
+            dt,
+            lamPtr,
+            jyNextPtr,
+            jyMidPtr,
+            jyCurrPtr,
+            hasStageX ? gyNextPtr : 0,
+            effGyMidPtr,
+            hasStageX ? gyCurrPtr : 0,
+            jpQ1Ptr,
+            jpQ2Ptr,
+            lamPtr,
+            accumGradPPtr,
+          );
+
+          if (rkOk === 1) {
+            const outLam = new Float64Array(wasm.memory.buffer, lamPtr, nStates);
+            for (let i = 0; i < nStates; i++) {
+              const xName = this.stateNames[i]!;
+              const updated = outLam[i]!;
+              lambda.set(xName, updated);
+              adjointTrajectoryMap.get(xName)?.push(updated);
+            }
+            for (const pName of paramsToDiff) {
+              const directP = 0.5 * ((stageGradPNext.get(pName) ?? 0) + (stageGradPCurr.get(pName) ?? 0)) * dt;
+              if (directP !== 0) {
+                gradParams.set(pName, (gradParams.get(pName) ?? 0) + directP);
+              }
+            }
+            stepHandledGradPWithRk4 = true;
+            usedRk4Count++;
+          }
         }
 
-        for (const xName of this.stateNames) {
-          const nextVal = lambdaNext.get(xName) ?? 0;
-          const slope = 0.5 * ((k1.get(xName) ?? 0) + (k2.get(xName) ?? 0));
-          const updated = nextVal - slope * dt;
-          lambda.set(xName, updated);
-          adjointTrajectoryMap.get(xName)?.push(updated);
+        if (!stepHandledGradPWithRk4) {
+          if (
+            (adjointScheme === "implicit-trapezoidal" || adjointScheme === "quadrature" || adjointScheme === "gauss") &&
+            nStates > 0
+          ) {
+            // Unconditionally A-stable Implicit Trapezoidal (Crank-Nicolson) backward step:
+            // (I - (dt/2) * J(tCurr)^T) * lambda(tCurr) = lambda(tNext) + (dt/2) * (J(tNext)^T * lambda(tNext) + g(tNext) + g(tCurr))
+            const n = nStates;
+            const M_flat = new Float64Array(n * n);
+            const b = new Float64Array(n);
+
+            // Compute vjpNext = J(tNext)^T * lambda(tNext)
+            const vjpNext = new Float64Array(n);
+            for (let i = 0; i < n; i++) {
+              const xName = this.stateNames[i]!;
+              let sum = 0;
+              for (let j = 0; j < n; j++) {
+                const fName = this.stateNames[j]!;
+                const df_dx = jacNext.J.get(fName)?.get(xName) ?? 0;
+                const lambda_f = lambdaNext.get(fName) ?? 0;
+                sum += df_dx * lambda_f;
+              }
+              vjpNext[i] = sum;
+            }
+
+            // Construct RHS vector b and Matrix M = I - (dt/2) * J(tCurr)^T
+            for (let i = 0; i < n; i++) {
+              const xNameI = this.stateNames[i]!;
+              const gNextI = stageGradXNext.get(xNameI) ?? 0;
+              const gCurrI = stageGradXCurr.get(xNameI) ?? 0;
+              const lamNextI = lambdaNext.get(xNameI) ?? 0;
+              b[i] = lamNextI + 0.5 * dt * (vjpNext[i]! + gNextI + gCurrI);
+
+              for (let j = 0; j < n; j++) {
+                const xNameJ = this.stateNames[j]!;
+                // J(tCurr)^T[i, j] = J(tCurr)[j, i] = d f_j / d x_i
+                const df_dx = jacCurr.J.get(xNameJ)?.get(xNameI) ?? 0;
+                const identity = i === j ? 1.0 : 0.0;
+                M_flat[i * n + j] = identity - 0.5 * dt * df_dx;
+              }
+            }
+
+            const fact = luFactorFlat(M_flat, n);
+            const lambdaSol = new Float64Array(b);
+            luSolveFlat(fact, lambdaSol);
+
+            for (let i = 0; i < n; i++) {
+              const xName = this.stateNames[i]!;
+              const updated = lambdaSol[i]!;
+              lambda.set(xName, updated);
+              adjointTrajectoryMap.get(xName)?.push(updated);
+            }
+          } else if (adjointScheme === "tr-bdf2" && nStates > 0) {
+            // L-stable TR-BDF2 backward step for ultra-stiff systems
+            const n = nStates;
+            const gamma = 2.0 - Math.SQRT2; // ≈ 0.585786
+            const d = gamma / 2.0; // ≈ 0.292893
+            const h1 = gamma * dt;
+            const tMid = tNext - h1;
+
+            const stateMid = getTapeStateMap(tMid);
+            const jacMid = this.sim.evaluateRHSWithJacobian(tMid, stateMid, undefined, seedVars);
+
+            let stageGradXMid = new Map<string, number>();
+            if (options.stageLoss) {
+              const algMid = getTapeAlgMap(tMid);
+              const evalMid = options.stageLoss(tMid, stateMid, algMid, currentParams);
+              stageGradXMid = evalMid.gradState ?? new Map();
+            }
+
+            // Stage 1: Trapezoidal half-step to tMid
+            const M1_flat = new Float64Array(n * n);
+            const b1 = new Float64Array(n);
+
+            const vjpNext = new Float64Array(n);
+            for (let i = 0; i < n; i++) {
+              const xName = this.stateNames[i]!;
+              let sum = 0;
+              for (let j = 0; j < n; j++) {
+                const fName = this.stateNames[j]!;
+                const df_dx = jacNext.J.get(fName)?.get(xName) ?? 0;
+                const lambda_f = lambdaNext.get(fName) ?? 0;
+                sum += df_dx * lambda_f;
+              }
+              vjpNext[i] = sum;
+            }
+
+            for (let i = 0; i < n; i++) {
+              const xNameI = this.stateNames[i]!;
+              const gNextI = stageGradXNext.get(xNameI) ?? 0;
+              const gMidI = stageGradXMid.get(xNameI) ?? 0;
+              const lamNextI = lambdaNext.get(xNameI) ?? 0;
+              b1[i] = lamNextI + 0.5 * h1 * (vjpNext[i]! + gNextI + gMidI);
+
+              for (let j = 0; j < n; j++) {
+                const xNameJ = this.stateNames[j]!;
+                const df_dx = jacMid.J.get(xNameJ)?.get(xNameI) ?? 0;
+                const identity = i === j ? 1.0 : 0.0;
+                M1_flat[i * n + j] = identity - 0.5 * h1 * df_dx;
+              }
+            }
+
+            const fact1 = luFactorFlat(M1_flat, n);
+            const lambdaMid = new Float64Array(b1);
+            luSolveFlat(fact1, lambdaMid);
+
+            // Stage 2: BDF2 step to tCurr
+            const w1 = 1.0 / (gamma * (2.0 - gamma));
+            const w2 = Math.pow(1.0 - gamma, 2) / (gamma * (2.0 - gamma));
+
+            const M2_flat = new Float64Array(n * n);
+            const b2 = new Float64Array(n);
+
+            for (let i = 0; i < n; i++) {
+              const xNameI = this.stateNames[i]!;
+              const gCurrI = stageGradXCurr.get(xNameI) ?? 0;
+              const lamNextI = lambdaNext.get(xNameI) ?? 0;
+              b2[i] = w1 * lambdaMid[i]! - w2 * lamNextI + d * dt * gCurrI;
+
+              for (let j = 0; j < n; j++) {
+                const xNameJ = this.stateNames[j]!;
+                const df_dx = jacCurr.J.get(xNameJ)?.get(xNameI) ?? 0;
+                const identity = i === j ? 1.0 : 0.0;
+                M2_flat[i * n + j] = identity - d * dt * df_dx;
+              }
+            }
+
+            const fact2 = luFactorFlat(M2_flat, n);
+            const lambdaSol = new Float64Array(b2);
+            luSolveFlat(fact2, lambdaSol);
+
+            for (let i = 0; i < n; i++) {
+              const xName = this.stateNames[i]!;
+              const updated = lambdaSol[i]!;
+              lambda.set(xName, updated);
+              adjointTrajectoryMap.get(xName)?.push(updated);
+            }
+          } else {
+            // Explicit Heun (RK2) backward step for lambda
+            const k1 = new Map<string, number>();
+            for (const xName of this.stateNames) {
+              let vjpX = 0;
+              for (const [fName, fJac] of jacNext.J) {
+                const lambda_f = lambdaNext.get(fName) ?? 0;
+                const df_dx = fJac.get(xName) ?? 0;
+                vjpX += lambda_f * df_dx;
+              }
+              const gX = stageGradXNext.get(xName) ?? 0;
+              k1.set(xName, -vjpX - gX);
+            }
+
+            const lambdaPred = new Map<string, number>();
+            for (const xName of this.stateNames) {
+              lambdaPred.set(xName, (lambdaNext.get(xName) ?? 0) - dt * (k1.get(xName) ?? 0));
+            }
+
+            const k2 = new Map<string, number>();
+            for (const xName of this.stateNames) {
+              let vjpX = 0;
+              for (const [fName, fJac] of jacCurr.J) {
+                const lambda_f = lambdaPred.get(fName) ?? 0;
+                const df_dx = fJac.get(xName) ?? 0;
+                vjpX += lambda_f * df_dx;
+              }
+              const gX = stageGradXCurr.get(xName) ?? 0;
+              k2.set(xName, -vjpX - gX);
+            }
+
+            for (const xName of this.stateNames) {
+              const nextVal = lambdaNext.get(xName) ?? 0;
+              const slope = 0.5 * ((k1.get(xName) ?? 0) + (k2.get(xName) ?? 0));
+              const updated = nextVal - slope * dt;
+              lambda.set(xName, updated);
+              adjointTrajectoryMap.get(xName)?.push(updated);
+            }
+          }
+
+          // Accumulate parameter sensitivity integral over [tCurr, tNext]
+          if (adjointScheme === "quadrature" || adjointScheme === "gauss") {
+            // 2-point Gauss-Legendre quadrature (4th-order accurate per segment):
+            // nodes t_{q1,2} = tMid ± dt / (2 * sqrt(3)), weights = dt / 2
+            const tMid = 0.5 * (tCurr + tNext);
+            const offset = 0.5 * dt * invSqrt3;
+            const qNodes = [tMid - offset, tMid + offset];
+            const qAlphas = [0.5 - 0.5 * invSqrt3, 0.5 + 0.5 * invSqrt3];
+            for (let q = 0; q < 2; q++) {
+              const tq = qNodes[q]!;
+              const alpha = qAlphas[q]!;
+              const stateQ = getTapeStateMap(tq);
+              const jacQ = this.sim.evaluateRHSWithJacobian(tq, stateQ, undefined, seedVars);
+              for (const pName of paramsToDiff) {
+                let vjpPQ = 0;
+                for (const [fName, fJac] of jacQ.J) {
+                  const lamQ = (1 - alpha) * (lambda.get(fName) ?? 0) + alpha * (lambdaNext.get(fName) ?? 0);
+                  vjpPQ += lamQ * (fJac.get(pName) ?? 0);
+                }
+                const stagePQ =
+                  (1 - alpha) * (stageGradPCurr.get(pName) ?? 0) + alpha * (stageGradPNext.get(pName) ?? 0);
+                gradParams.set(pName, (gradParams.get(pName) ?? 0) + 0.5 * dt * (vjpPQ + stagePQ));
+              }
+            }
+          } else if (useWasmPhase3 && nParams > 0) {
+            usedTrapCount++;
+            trapMixedIndices.push(k);
+          } else {
+            for (const pName of paramsToDiff) {
+              let vjpPNext = 0;
+              for (const [fName, fJac] of jacNext.J) {
+                const lambda_f = lambdaNext.get(fName) ?? 0;
+                const df_dp = fJac.get(pName) ?? 0;
+                vjpPNext += lambda_f * df_dp;
+              }
+              const contribNext = vjpPNext + (stageGradPNext.get(pName) ?? 0);
+
+              let vjpPCurr = 0;
+              for (const [fName, fJac] of jacCurr.J) {
+                const lambda_f = lambda.get(fName) ?? 0;
+                const df_dp = fJac.get(pName) ?? 0;
+                vjpPCurr += lambda_f * df_dp;
+              }
+              const contribCurr = vjpPCurr + (stageGradPCurr.get(pName) ?? 0);
+
+              const deltaP = 0.5 * (contribNext + contribCurr) * dt;
+              gradParams.set(pName, (gradParams.get(pName) ?? 0) + deltaP);
+            }
+          }
+        }
+
+        if (useWasmPhase3 && nParams > 0) {
+          storeBatchNode(k, lambda, jacCurr.J, stageGradPCurr);
         }
       }
 
-      // Accumulate parameter sensitivity integral over [tCurr, tNext]
-      if (adjointScheme === "quadrature" || adjointScheme === "gauss") {
-        // 2-point Gauss-Legendre quadrature (4th-order accurate per segment):
-        // nodes t_{q1,2} = tMid ± dt / (2 * sqrt(3)), weights = dt / 2
-        const tMid = 0.5 * (tCurr + tNext);
-        const invSqrt3 = 1.0 / Math.sqrt(3.0);
-        const offset = 0.5 * dt * invSqrt3;
-        const qNodes = [tMid - offset, tMid + offset];
-        const qAlphas = [0.5 - 0.5 * invSqrt3, 0.5 + 0.5 * invSqrt3];
-        for (let q = 0; q < 2; q++) {
-          const tq = qNodes[q]!;
-          const alpha = qAlphas[q]!;
-          const stateQ = tape.getStateMap(tq);
-          const jacQ = this.sim.evaluateRHSWithJacobian(tq, stateQ, undefined, seedVars);
-          for (const pName of paramsToDiff) {
-            let vjpPQ = 0;
-            for (const [fName, fJac] of jacQ.J) {
-              const lamQ = (1 - alpha) * (lambda.get(fName) ?? 0) + alpha * (lambdaNext.get(fName) ?? 0);
-              vjpPQ += lamQ * (fJac.get(pName) ?? 0);
+      if (useWasmPhase3 && wasm && nParams > 0) {
+        if (usedRk4Count > 0 && accumGradPPtr !== 0) {
+          const rk4GradP = new Float64Array(wasm.memory.buffer, accumGradPPtr, nParams);
+          for (let p = 0; p < nParams; p++) {
+            const pName = paramsToDiff[p]!;
+            gradParams.set(pName, (gradParams.get(pName) ?? 0) + rk4GradP[p]!);
+          }
+        }
+        if (usedTrapCount > 0 && batchGradPPtr !== 0) {
+          if (usedRk4Count === 0 && usedTrapCount === nSteps - 1) {
+            // Single vectorized WASM batch quadrature pass across the entire trajectory
+            const qOk = wasm.adjoint_batch_quadrature(
+              nSteps,
+              nStates,
+              nParams,
+              timesPtr,
+              lambdasPtr,
+              jpsPtr,
+              dgDpPtr,
+              0,
+              batchGradPPtr,
+            );
+            if (qOk === 1) {
+              const outGrad = new Float64Array(wasm.memory.buffer, batchGradPPtr, nParams);
+              for (let p = 0; p < nParams; p++) {
+                const pName = paramsToDiff[p]!;
+                gradParams.set(pName, (gradParams.get(pName) ?? 0) + outGrad[p]!);
+              }
             }
-            const stagePQ = (1 - alpha) * (stageGradPCurr.get(pName) ?? 0) + alpha * (stageGradPNext.get(pName) ?? 0);
-            gradParams.set(pName, (gradParams.get(pName) ?? 0) + 0.5 * dt * (vjpPQ + stagePQ));
+          } else {
+            // Mixed auto trajectory: run batch quadrature on each contiguous non-RK4 segment
+            for (const segStart of trapMixedIndices) {
+              const tOff = segStart * 8;
+              const lOff = segStart * nStates * 8;
+              const jpOff = segStart * nStates * nParams * 8;
+              const dgOff = segStart * nParams * 8;
+              const qOk = wasm.adjoint_batch_quadrature(
+                2,
+                nStates,
+                nParams,
+                timesPtr + tOff,
+                lambdasPtr + lOff,
+                jpsPtr + jpOff,
+                dgDpPtr + dgOff,
+                0,
+                batchGradPPtr,
+              );
+              if (qOk === 1) {
+                const outGrad = new Float64Array(wasm.memory.buffer, batchGradPPtr, nParams);
+                for (let p = 0; p < nParams; p++) {
+                  const pName = paramsToDiff[p]!;
+                  gradParams.set(pName, (gradParams.get(pName) ?? 0) + outGrad[p]!);
+                }
+              }
+            }
           }
         }
-      } else {
-        for (const pName of paramsToDiff) {
-          let vjpPNext = 0;
-          for (const [fName, fJac] of jacNext.J) {
-            const lambda_f = lambdaNext.get(fName) ?? 0;
-            const df_dp = fJac.get(pName) ?? 0;
-            vjpPNext += lambda_f * df_dp;
-          }
-          const contribNext = vjpPNext + (stageGradPNext.get(pName) ?? 0);
-
-          let vjpPCurr = 0;
-          for (const [fName, fJac] of jacCurr.J) {
-            const lambda_f = lambda.get(fName) ?? 0;
-            const df_dp = fJac.get(pName) ?? 0;
-            vjpPCurr += lambda_f * df_dp;
-          }
-          const contribCurr = vjpPCurr + (stageGradPCurr.get(pName) ?? 0);
-
-          const deltaP = 0.5 * (contribNext + contribCurr) * dt;
-          gradParams.set(pName, (gradParams.get(pName) ?? 0) + deltaP);
-        }
+      }
+    } finally {
+      if (useWasmPhase3 && wasm) {
+        if (tapePtr) wasm.free(tapePtr);
+        if (interpXPtr) wasm.free(interpXPtr);
+        if (interpAlgPtr) wasm.free(interpAlgPtr);
+        if (lamPtr) wasm.free(lamPtr);
+        if (jyNextPtr) wasm.free(jyNextPtr);
+        if (jyMidPtr) wasm.free(jyMidPtr);
+        if (jyCurrPtr) wasm.free(jyCurrPtr);
+        if (gyNextPtr) wasm.free(gyNextPtr);
+        if (gyMidPtr) wasm.free(gyMidPtr);
+        if (gyCurrPtr) wasm.free(gyCurrPtr);
+        if (jpQ1Ptr) wasm.free(jpQ1Ptr);
+        if (jpQ2Ptr) wasm.free(jpQ2Ptr);
+        if (accumGradPPtr) wasm.free(accumGradPPtr);
+        if (timesPtr) wasm.free(timesPtr);
+        if (lambdasPtr) wasm.free(lambdasPtr);
+        if (jpsPtr) wasm.free(jpsPtr);
+        if (dgDpPtr) wasm.free(dgDpPtr);
+        if (batchGradPPtr) wasm.free(batchGradPPtr);
       }
     }
 

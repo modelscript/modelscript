@@ -260,6 +260,7 @@ export function preprocessFortranSegment(
 ): PreprocessedFortran {
   let numRealStates = 0;
   let numIntStates = 0;
+  let macroRealStates = 0;
   const localReals = new Set<string>();
   const localInts = new Set<string>();
   const referencedPorts = new Set<string>();
@@ -344,6 +345,9 @@ export function preprocessFortranSegment(
             numIntStates = Math.max(numIntStates, parseInt(intMatch[1]!, 10));
           }
           continue;
+        } else if (dir === "SUBROUTINE") {
+          // PSCAD #SUBROUTINE <name> [<description>] directive: declaration metadata only
+          continue;
         } else if (dir === "LOCAL") {
           const typeMatch = /^(REAL|INTEGER)\b(.*)$/i.exec(arg);
           if (typeMatch) {
@@ -378,11 +382,12 @@ export function preprocessFortranSegment(
       return String(dim);
     });
 
-    // 4. Substitute compile-time parameter values: $ParamName
+    // 4. Substitute compile-time parameter values: $ParamName (stripping any trailing [unit] suffix)
     substituted = substituted.replace(/\$([A-Za-z0-9_]+)/g, (fullMatch, varName) => {
       const paramVal = params[varName] ?? params[varName.toLowerCase()] ?? params[varName.toUpperCase()];
       if (paramVal !== undefined) {
-        return String(paramVal);
+        const cleaned = typeof paramVal === "string" ? paramVal.replace(/\s*\[[^\]]*\]\s*$/, "").trim() : paramVal;
+        return String(cleaned);
       }
       return fullMatch;
     });
@@ -395,12 +400,12 @@ export function preprocessFortranSegment(
       const sub = callMatch[1]!.toUpperCase();
       const rawArgs = callMatch[2]!.split(",").map((s) => s.trim());
 
-      // Automatic storage reservation if #STORAGE was omitted
-      if (sub === "REALPOLE") numRealStates = Math.max(numRealStates, 2);
-      else if (sub === "DELAY1") numRealStates = Math.max(numRealStates, 1);
-      else if (sub === "INTGRL") numRealStates = Math.max(numRealStates, 2);
-      else if (sub === "LEADLAG") numRealStates = Math.max(numRealStates, 2);
-      else if (sub === "DIFF") numRealStates = Math.max(numRealStates, 2);
+      // Accumulate automatic storage reservations across multiple macro calls in a step
+      if (sub === "REALPOLE") macroRealStates += 2;
+      else if (sub === "DELAY1") macroRealStates += 1;
+      else if (sub === "INTGRL") macroRealStates += 2;
+      else if (sub === "LEADLAG") macroRealStates += 2;
+      else if (sub === "DIFF") macroRealStates += 2;
 
       const outputArgIndices =
         sub === "SIN_COS"
@@ -440,7 +445,7 @@ export function preprocessFortranSegment(
   return {
     lines: outputLines,
     code: outputLines.join("\n"),
-    numRealStates,
+    numRealStates: Math.max(numRealStates, macroRealStates),
     numIntStates,
     localReals,
     localInts,

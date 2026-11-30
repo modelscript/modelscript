@@ -114,9 +114,12 @@ export function urdfToCadShapes(robot: UrdfRobot): CadBoundingShape[] {
       } else if (geom.type === "sphere") {
         const r = geom.radius ?? 0.05;
         dimensions = { x: 2 * r, y: 2 * r, z: 2 * r };
-      } else if (geom.type === "mesh" && geom.scale) {
-        dimensions = { ...geom.scale };
+      } else if (geom.type === "mesh") {
+        dimensions = geom.scale ? { ...geom.scale } : { x: 1, y: 1, z: 1 };
       }
+
+      const resolvedColor =
+        vis.material?.color ?? (vis.material?.name ? robot.materials.get(vis.material.name)?.color : undefined);
 
       shapes.push({
         linkName: link.name,
@@ -125,7 +128,7 @@ export function urdfToCadShapes(robot: UrdfRobot): CadBoundingShape[] {
         rotation,
         dimensions,
         ...(geom.type === "mesh" && geom.filename ? { meshFilename: geom.filename } : {}),
-        color: vis.material?.color,
+        color: resolvedColor,
       });
     }
   }
@@ -173,4 +176,191 @@ export function urdfToCadShapes(robot: UrdfRobot): CadBoundingShape[] {
   }
 
   return shapes;
+}
+
+export interface UrdfCameraTourStop {
+  id: string;
+  label: string;
+  subtitle?: string | undefined;
+  position: [number, number, number];
+  target: [number, number, number];
+  durationSec: number;
+  holdSec?: number | undefined;
+  highlightComponent?: string | undefined;
+}
+
+export interface UrdfCameraTour {
+  id: string;
+  title: string;
+  sourceFormat?: string | undefined;
+  stops: UrdfCameraTourStop[];
+  loop?: boolean | undefined;
+}
+
+/**
+ * Generates a kinematic-chain 3D camera flythrough tour walking from root base links
+ * through actuated joints (`revolute`, `continuous`, `prismatic`) out to the end-effector.
+ */
+export function urdfToCameraTour(robot: UrdfRobot): UrdfCameraTour | null {
+  if (robot.links.size === 0) return null;
+
+  const poses = computeForwardKinematics(robot);
+  const childLinks = new Set<string>();
+  const childrenByParent = new Map<string, Array<{ childLink: string; jointName: string; jointType: string }>>();
+  for (const joint of robot.joints.values()) {
+    childLinks.add(joint.childLink);
+    let list = childrenByParent.get(joint.parentLink);
+    if (!list) {
+      list = [];
+      childrenByParent.set(joint.parentLink, list);
+    }
+    list.push({ childLink: joint.childLink, jointName: joint.name, jointType: joint.type });
+  }
+
+  let minX = Infinity;
+  let minY = Infinity;
+  let minZ = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  let maxZ = -Infinity;
+  for (const link of robot.links.values()) {
+    const p = poses.get(link.name)?.position ?? [0, 0, 0];
+    if (p[0] < minX) minX = p[0];
+    if (p[1] < minY) minY = p[1];
+    if (p[2] < minZ) minZ = p[2];
+    if (p[0] > maxX) maxX = p[0];
+    if (p[1] > maxY) maxY = p[1];
+    if (p[2] > maxZ) maxZ = p[2];
+  }
+  const cx = (minX + maxX) * 0.5;
+  const cy = (minY + maxY) * 0.5;
+  const cz = (minZ + maxZ) * 0.5;
+  const radius = Math.max(0.5, Math.hypot(maxX - minX, maxY - minY, maxZ - minZ) * 0.5);
+
+  // BFS traversal along the kinematic tree
+  interface ChainNode {
+    linkName: string;
+    jointName?: string | undefined;
+    jointType?: string | undefined;
+    position: [number, number, number];
+    isRoot: boolean;
+    isLeaf: boolean;
+    depth: number;
+  }
+
+  const rootNames = Array.from(robot.links.keys()).filter((name) => !childLinks.has(name));
+  const seeds = rootNames.length > 0 ? rootNames : [Array.from(robot.links.keys())[0]!];
+  const visited = new Set<string>();
+  const chain: ChainNode[] = [];
+  const queue: Array<{ linkName: string; jointName?: string; jointType?: string; isRoot: boolean; depth: number }> =
+    seeds.map((name) => ({ linkName: name, isRoot: true, depth: 0 }));
+
+  while (queue.length > 0) {
+    const curr = queue.shift()!;
+    if (visited.has(curr.linkName)) continue;
+    visited.add(curr.linkName);
+    const p = poses.get(curr.linkName)?.position ?? [0, 0, 0];
+    const outgoing = childrenByParent.get(curr.linkName) ?? [];
+    chain.push({
+      linkName: curr.linkName,
+      jointName: curr.jointName,
+      jointType: curr.jointType,
+      position: [p[0], p[1], p[2]],
+      isRoot: curr.isRoot,
+      isLeaf: outgoing.length === 0,
+      depth: curr.depth,
+    });
+    for (const edge of outgoing) {
+      if (!visited.has(edge.childLink)) {
+        queue.push({
+          linkName: edge.childLink,
+          jointName: edge.jointName,
+          jointType: edge.jointType,
+          isRoot: false,
+          depth: curr.depth + 1,
+        });
+      }
+    }
+  }
+
+  const stops: UrdfCameraTourStop[] = [
+    {
+      id: "urdf-overview",
+      label: `Robot: ${robot.name}`,
+      subtitle: `${robot.links.size} links · ${robot.joints.size} joints`,
+      position: [cx + radius * 1.45, cy + radius * 0.95, cz + radius * 1.45],
+      target: [cx, cy, cz],
+      durationSec: 2.3,
+      holdSec: 1.2,
+    },
+  ];
+
+  const rootNode = chain.find((n) => n.isRoot) ?? chain[0];
+  const actuated = chain.filter((n) => !n.isRoot && n.jointType && n.jointType !== "fixed");
+  const leaves = chain.filter((n) => n.isLeaf && n.linkName !== rootNode?.linkName).sort((a, b) => b.depth - a.depth);
+  const endEffector = leaves[0] ?? (chain.length > 1 ? chain[chain.length - 1] : undefined);
+
+  const chainStops: ChainNode[] = [];
+  if (rootNode) chainStops.push(rootNode);
+  if (actuated.length > 0) {
+    chainStops.push(actuated[0]!);
+    if (actuated.length > 1) {
+      const midIdx = Math.floor(actuated.length / 2);
+      const mid = actuated[midIdx]!;
+      if (mid.linkName !== actuated[0]!.linkName) chainStops.push(mid);
+    }
+  }
+  if (endEffector && !chainStops.some((n) => n.linkName === endEffector.linkName)) {
+    chainStops.push(endEffector);
+  }
+
+  const anglesDeg = [28, -44, 124, -138];
+  const localDist = Math.max(0.45, radius * 0.62);
+  const localElev = Math.max(0.25, radius * 0.36);
+
+  chainStops.forEach((node, idx) => {
+    const theta = ((anglesDeg[idx % anglesDeg.length] ?? 32) * Math.PI) / 180;
+    const isEnd = endEffector && node.linkName === endEffector.linkName && !node.isRoot;
+    const label = node.isRoot
+      ? `Base: ${node.linkName}`
+      : isEnd
+        ? `End-Effector: ${node.linkName}`
+        : `Joint: ${node.jointName ?? node.linkName}`;
+    const subtitle = node.isRoot ? "Kinematic root link" : `${node.jointType ?? "joint"} → ${node.linkName}`;
+
+    stops.push({
+      id: `urdf-chain-${idx}-${node.linkName}`,
+      label,
+      subtitle,
+      position: [
+        node.position[0] + Math.cos(theta) * localDist,
+        node.position[1] + localElev,
+        node.position[2] + Math.sin(theta) * localDist,
+      ],
+      target: node.position,
+      durationSec: 2.2,
+      holdSec: 1.1,
+      highlightComponent: node.linkName,
+    });
+  });
+
+  if (chainStops.length > 0) {
+    stops.push({
+      id: "urdf-reverse-orbit",
+      label: `Reverse Orbit: ${robot.name}`,
+      subtitle: "Full kinematic chain",
+      position: [cx - radius * 1.38, cy + radius * 0.85, cz - radius * 1.28],
+      target: [cx, cy, cz],
+      durationSec: 2.4,
+      holdSec: 1.0,
+    });
+  }
+
+  return {
+    id: `urdf:${robot.name}:${robot.links.size}:${robot.joints.size}`,
+    title: `${robot.name} Kinematic Flythrough`,
+    sourceFormat: "urdf",
+    stops,
+    loop: true,
+  };
 }

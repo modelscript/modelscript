@@ -53,7 +53,7 @@ export function lintPscadWorkspace(
     } catch {
       continue;
     }
-    for (const d of lintPscx(project, options)) {
+    for (const d of lintPscx(project, { tier: options?.tier ?? "fast" })) {
       diagnostics.push({
         uri,
         code: d.code,

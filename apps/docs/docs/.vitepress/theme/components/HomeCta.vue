@@ -4,6 +4,7 @@ import { isPricingEnabled } from "../data/feature-flags";
 import type { IconName } from "../data/icons";
 import { useWorkbenchUrls } from "../util/network";
 import MsIcon from "./MsIcon.vue";
+import WaitlistCapture from "./WaitlistCapture.vue";
 
 const { editorUrl, studioUrl } = useWorkbenchUrls();
 
@@ -57,13 +58,47 @@ const pillars: { icon: IconName; title: string; body: string }[] = [
             >
               <MsIcon name="play" :size="16" /> ModelScript Editor
             </a>
+            <a
+              class="ms-btn ms-btn-lg ms-btn-ghost cta-star-btn"
+              href="https://github.com/modelscript/modelscript"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              <svg
+                class="cta-star-icon"
+                width="16"
+                height="16"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" />
+              </svg>
+              Star on GitHub
+            </a>
           </div>
           <nav class="cta-links" aria-label="More ways to get started">
             <a :href="studioUrl" target="_blank" rel="noopener noreferrer">ModelScript Studio</a>
             <a v-if="isPricingEnabled" href="/pricing">Plans &amp; Pricing</a>
-            <a href="https://github.com/modelscript/modelscript" target="_blank" rel="noopener noreferrer">GitHub</a>
           </nav>
         </div>
+      </div>
+
+      <div class="ms-cta-waitlist">
+        <div class="ms-cta-waitlist-copy">
+          <h3>Get early access to ModelScript Network &amp; release updates</h3>
+          <p>Drop your work or academic email and primary domain — we send invite codes to modelscript.net continuously.</p>
+        </div>
+        <WaitlistCapture
+          mode="inline"
+          source="home-cta"
+          default-plan="early-access"
+          submit-label="Request Early Access"
+        />
       </div>
     </div>
   </section>
@@ -167,7 +202,50 @@ const pillars: { icon: IconName; title: string; body: string }[] = [
   border-bottom-color: currentColor;
 }
 
+.cta-star-icon {
+  color: #f59e0b;
+  fill: rgba(245, 158, 11, 0.2);
+  flex-shrink: 0;
+  transition:
+    fill 0.18s ease,
+    transform 0.18s ease;
+}
+
+.cta-star-btn:hover .cta-star-icon {
+  fill: #f59e0b;
+  transform: scale(1.1);
+}
+
+.ms-cta-waitlist {
+  margin-top: 28px;
+  padding: 24px 28px;
+  border: 1px solid var(--vp-c-divider);
+  border-radius: 14px;
+  background: var(--vp-c-bg-soft);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr);
+  gap: 20px;
+  align-items: center;
+}
+
+.ms-cta-waitlist-copy h3 {
+  margin: 0 0 4px;
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--vp-c-text-1);
+}
+
+.ms-cta-waitlist-copy p {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: var(--vp-c-text-2);
+}
+
 @media (max-width: 1000px) {
+  .ms-cta-waitlist {
+    grid-template-columns: 1fr;
+  }
   .pillars {
     grid-template-columns: repeat(2, 1fr);
   }

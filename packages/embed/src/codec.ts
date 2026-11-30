@@ -34,15 +34,38 @@ export function decompressEmbedPayload(rawHash: string): UniversalEmbedPayload |
       base64 += "=";
     }
     const binary = atob(base64);
-    if (binary.length > MAX_DECODED_PAYLOAD_LENGTH) {
+    if (binary.length > MAX_ENCODED_PAYLOAD_LENGTH) {
       return null;
     }
-    const len = Math.min(binary.length, MAX_DECODED_PAYLOAD_LENGTH);
+    const len = binary.length;
     const bytes = new Uint8Array(len);
     for (let i = 0; i < len; i++) {
       bytes[i] = binary.charCodeAt(i);
     }
-    const decompressed = pako.inflate(bytes, { to: "string" });
+
+    // Stream-inflate with incremental size tracking to reject decompression bombs early
+    const inflator = new pako.Inflate({ to: "string", chunkSize: 65536 });
+    const chunks: string[] = [];
+    let totalInflatedLength = 0;
+    inflator.onData = ((chunk: string | Uint8Array | ArrayBuffer) => {
+      const chunkLen = typeof chunk === "string" ? chunk.length : chunk.byteLength;
+      totalInflatedLength += chunkLen;
+      if (totalInflatedLength > MAX_DECODED_PAYLOAD_LENGTH) {
+        throw new Error(`Decompressed payload exceeds maximum allowed length (${MAX_DECODED_PAYLOAD_LENGTH})`);
+      }
+      if (typeof chunk === "string") {
+        chunks.push(chunk);
+      } else {
+        chunks.push(new TextDecoder().decode(chunk));
+      }
+    }) as unknown as typeof inflator.onData;
+
+    const ok = inflator.push(bytes, true);
+    if (!ok || inflator.err) {
+      throw new Error(inflator.msg || `Inflate failed with error code ${inflator.err}`);
+    }
+
+    const decompressed = chunks.join("");
     const parsed = JSON.parse(decompressed);
     if (parsed && typeof parsed.code === "string") {
       return parsed as UniversalEmbedPayload;

@@ -18,12 +18,16 @@
   },
   "license": "AGPL-3.0-or-later",
   "author": "ModelScript Contributors",
+  "sideEffects": [
+    "./dist/element.js"
+  ],
   "type": "module",
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
     },
+    "./browser": "./dist/modelscript-embed.browser.js",
     "./protocol": {
       "types": "./dist/protocol.d.ts",
       "default": "./dist/protocol.js"
@@ -43,7 +47,7 @@
     "dist/**"
   ],
   "scripts": {
-    "build": "tsc",
+    "build": "tsc && esbuild src/index.ts --bundle --format=esm --platform=browser --minify --outfile=dist/modelscript-embed.browser.js",
     "clean": "rimraf dist tsconfig.tsbuildinfo",
     "lint": "eslint src tests --no-warn-ignored",
     "test": "node ../../scripts/ci/test-runner.js",

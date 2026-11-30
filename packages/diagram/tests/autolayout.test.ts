@@ -1,10 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import assert from "node:assert/strict";
+import * as fs from "node:fs";
+import * as path from "node:path";
 import { describe, it } from "node:test";
 import { autoLayoutDiagram, autoLayoutDiagramAsync, layoutWithElk } from "../src/auto-layout.js";
 import { groupSelectedNodesOnGraph, ungroupSelectedNodesOnGraph } from "../src/group-actions.js";
 import { solvePortPlacements } from "../src/port-ilp-solver.js";
+import { getDiagramWasmExports, setDiagramWasmExports } from "../src/wasm-hydration.js";
 
 describe("Diagram Auto-layout Engine & Coordinate Preservation", () => {
   it("should NOT move or perturb the square box (__diagram_background__) when no components exist", () => {
@@ -486,5 +489,276 @@ describe("Diagram Auto-layout Engine & Coordinate Preservation", () => {
       cIn.y,
       "3-hop chain segment B_top.b1_out -> C.c_in must snap collinearly within straightTolerance",
     );
+  });
+
+  it("differential parity: WASM Sugiyama kernels and TS fallback produce valid non-overlapping layered coordinates across LR/TB/RL/BT", () => {
+    const wasmPath = path.resolve(import.meta.dirname, "../../runtime/build/release.wasm");
+    assert.ok(fs.existsSync(wasmPath), `Expected release.wasm at ${wasmPath}`);
+
+    const bytes = fs.readFileSync(wasmPath);
+    const mod = new WebAssembly.Module(bytes);
+    const inst = new WebAssembly.Instance(mod, {
+      env: { abort: () => {} },
+    });
+    const rawExports = inst.exports as Record<string, unknown>;
+    assert.strictEqual(typeof rawExports.diagram_sugiyama_assign_layers, "function");
+    assert.strictEqual(typeof rawExports.diagram_sugiyama_minimize_crossings, "function");
+    assert.strictEqual(typeof rawExports.diagram_sugiyama_assign_coords, "function");
+
+    const buildLayeredTestGraph = () => {
+      const specs: { id: string; w: number; h: number; ports?: { id: string; group: string }[] }[] = [
+        {
+          id: "N0",
+          w: 100,
+          h: 60,
+          ports: [
+            { id: "out_top", group: "right" },
+            { id: "out_bot", group: "right" },
+          ],
+        },
+        { id: "N1_bot", w: 90, h: 50, ports: [{ id: "in", group: "left" }] },
+        { id: "N1_top", w: 110, h: 70, ports: [{ id: "in", group: "left" }] },
+        { id: "N2", w: 120, h: 80 },
+        { id: "ISO", w: 70, h: 45 },
+      ];
+      const positions = new Map<string, { x: number; y: number; w: number; h: number }>();
+      const nodes = specs.map((s) => {
+        positions.set(s.id, { x: 0, y: 0, w: s.w, h: s.h });
+        return {
+          id: s.id,
+          isNode: () => true,
+          getParent: () => null,
+          getPosition: () => {
+            const p = positions.get(s.id)!;
+            return { x: p.x, y: p.y };
+          },
+          getSize: () => ({ width: s.w, height: s.h }),
+          getAngle: () => 0,
+          setPosition: (x: number, y: number) => {
+            const p = positions.get(s.id)!;
+            p.x = x;
+            p.y = y;
+          },
+          getPorts: s.ports ? () => s.ports! : undefined,
+        };
+      });
+
+      const nodeMap = new Map(nodes.map((n) => [n.id, n]));
+      const edgeDefs = [
+        { id: "e0", s: "N0", sp: "out_top", t: "N1_top", tp: "in" },
+        { id: "e1", s: "N0", sp: "out_bot", t: "N1_bot", tp: "in" },
+        { id: "e2", s: "N1_top", sp: undefined, t: "N2", tp: undefined },
+        { id: "e3", s: "N1_bot", sp: undefined, t: "N2", tp: undefined },
+      ];
+      const edges = edgeDefs.map((e) => ({
+        id: e.id,
+        getSourceCellId: () => e.s,
+        getTargetCellId: () => e.t,
+        getSourcePortId: () => e.sp,
+        getTargetPortId: () => e.tp,
+        setVertices: () => {},
+      }));
+
+      const graph: any = {
+        disposed: false,
+        getNodes: () => nodes,
+        getEdges: () => edges,
+        getCellById: (id: string) => nodeMap.get(id) ?? null,
+        batchUpdate: (_name: string, fn: () => void) => fn(),
+      };
+      return { graph, positions };
+    };
+
+    const assertValidLayout = (
+      mode: string,
+      rankdir: "LR" | "TB" | "RL" | "BT",
+      positions: Map<string, { x: number; y: number; w: number; h: number }>,
+    ) => {
+      const boxes = Array.from(positions.entries()).map(([id, p]) => ({ id, ...p }));
+      for (const b of boxes) {
+        assert.ok(Number.isFinite(b.x) && Number.isFinite(b.y), `${mode} ${rankdir}: non-finite pos for ${b.id}`);
+      }
+      // Verify zero pairwise bounding-box overlaps across all nodes
+      for (let i = 0; i < boxes.length; i++) {
+        for (let j = i + 1; j < boxes.length; j++) {
+          const a = boxes[i]!;
+          const b = boxes[j]!;
+          const overlapX = a.x < b.x + b.w && b.x < a.x + a.w;
+          const overlapY = a.y < b.y + b.h && b.y < a.y + a.h;
+          assert.ok(
+            !(overlapX && overlapY),
+            `${mode} ${rankdir}: overlap between ${a.id} (${a.x},${a.y},${a.w}x${a.h}) and ${b.id} (${b.x},${b.y},${b.w}x${b.h})`,
+          );
+        }
+      }
+
+      const c = (id: string) => {
+        const b = positions.get(id)!;
+        return { cx: b.x + b.w / 2, cy: b.y + b.h / 2 };
+      };
+      const n0 = c("N0");
+      const n1Top = c("N1_top");
+      const n1Bot = c("N1_bot");
+      const n2 = c("N2");
+
+      if (rankdir === "LR") {
+        assert.ok(n0.cx < n1Top.cx && n0.cx < n1Bot.cx && n1Top.cx < n2.cx, `${mode} LR: x must increase by layer`);
+        assert.ok(n1Top.cy < n1Bot.cy, `${mode} LR: port bias must place N1_top above N1_bot`);
+      } else if (rankdir === "RL") {
+        assert.ok(n0.cx > n1Top.cx && n0.cx > n1Bot.cx && n1Top.cx > n2.cx, `${mode} RL: x must decrease by layer`);
+        assert.ok(n1Top.cy < n1Bot.cy, `${mode} RL: port bias must place N1_top above N1_bot`);
+      } else if (rankdir === "TB") {
+        assert.ok(n0.cy < n1Top.cy && n0.cy < n1Bot.cy && n1Top.cy < n2.cy, `${mode} TB: y must increase by layer`);
+        assert.ok(n1Top.cx < n1Bot.cx, `${mode} TB: port bias must place N1_top left of N1_bot`);
+      } else {
+        assert.ok(n0.cy > n1Top.cy && n0.cy > n1Bot.cy && n1Top.cy > n2.cy, `${mode} BT: y must decrease by layer`);
+        assert.ok(n1Top.cx < n1Bot.cx, `${mode} BT: port bias must place N1_top left of N1_bot`);
+      }
+    };
+
+    const prevExports = getDiagramWasmExports();
+    const rankdirs: ("LR" | "TB" | "RL" | "BT")[] = ["LR", "TB", "RL", "BT"];
+    let layerCalls = 0;
+    let crossingCalls = 0;
+    let coordCalls = 0;
+    let activeAllocs = 0;
+
+    try {
+      const spiedExports = {
+        ...rawExports,
+        alloc: (bytesArg: number) => {
+          activeAllocs++;
+          return (rawExports.alloc as (n: number) => number)(bytesArg);
+        },
+        free: (ptr: number) => {
+          activeAllocs--;
+          (rawExports.free as (p: number) => void)(ptr);
+        },
+        diagram_sugiyama_assign_layers: (...args: unknown[]) => {
+          layerCalls++;
+          return (rawExports.diagram_sugiyama_assign_layers as (...a: unknown[]) => number)(...args);
+        },
+        diagram_sugiyama_minimize_crossings: (...args: unknown[]) => {
+          crossingCalls++;
+          return (rawExports.diagram_sugiyama_minimize_crossings as (...a: unknown[]) => number)(...args);
+        },
+        diagram_sugiyama_assign_coords: (...args: unknown[]) => {
+          coordCalls++;
+          return (rawExports.diagram_sugiyama_assign_coords as (...a: unknown[]) => number)(...args);
+        },
+      };
+
+      for (const rankdir of rankdirs) {
+        // 1. WASM-enabled path
+        setDiagramWasmExports(spiedExports);
+        const wasmCase = buildLayeredTestGraph();
+        const wasmOk = autoLayoutDiagram(wasmCase.graph, {
+          algorithm: "layered",
+          rankdir,
+          ranksep: 80,
+          nodesep: 50,
+          optimizePorts: false,
+        });
+        assert.strictEqual(wasmOk, true);
+        assertValidLayout("WASM", rankdir, wasmCase.positions);
+        assert.strictEqual(activeAllocs, 0, `WASM allocations leaked on rankdir=${rankdir}`);
+
+        // 2. TS-fallback path (no WASM exports registered)
+        (globalThis as { __modelscript_wasm_exports__?: unknown }).__modelscript_wasm_exports__ = undefined;
+        const tsCase = buildLayeredTestGraph();
+        const tsOk = autoLayoutDiagram(tsCase.graph, {
+          algorithm: "layered",
+          rankdir,
+          ranksep: 80,
+          nodesep: 50,
+          optimizePorts: false,
+        });
+        assert.strictEqual(tsOk, true);
+        assertValidLayout("TS", rankdir, tsCase.positions);
+      }
+
+      assert.strictEqual(layerCalls, rankdirs.length);
+      assert.strictEqual(crossingCalls, rankdirs.length);
+      assert.strictEqual(coordCalls, rankdirs.length);
+
+      // 3. Crossed bipartite + cycle graph + memory.grow() detachment stress test
+      const crossingGraph = (() => {
+        const ids = ["A0", "A1", "B0", "B1"];
+        const positions = new Map(ids.map((id) => [id, { x: 0, y: 0, w: 80, h: 50 }]));
+        const nodes = ids.map((id) => ({
+          id,
+          isNode: () => true,
+          getParent: () => null,
+          getPosition: () => ({ x: positions.get(id)!.x, y: positions.get(id)!.y }),
+          getSize: () => ({ width: 80, height: 50 }),
+          setPosition: (x: number, y: number) => {
+            positions.get(id)!.x = x;
+            positions.get(id)!.y = y;
+          },
+        }));
+        const nodeMap = new Map(nodes.map((n) => [n.id, n]));
+        const edges = [
+          { id: "e1", getSourceCellId: () => "A0", getTargetCellId: () => "B1", setVertices: () => {} },
+          { id: "e2", getSourceCellId: () => "A1", getTargetCellId: () => "B0", setVertices: () => {} },
+          { id: "e_cyc", getSourceCellId: () => "B0", getTargetCellId: () => "A0", setVertices: () => {} },
+        ];
+        return {
+          positions,
+          graph: {
+            disposed: false,
+            getNodes: () => nodes,
+            getEdges: () => edges,
+            getCellById: (id: string) => nodeMap.get(id) ?? null,
+            batchUpdate: (_name: string, fn: () => void) => fn(),
+          } as any,
+        };
+      })();
+
+      let didGrow = false;
+      setDiagramWasmExports({
+        ...rawExports,
+        alloc: (bytesArg: number) => {
+          activeAllocs++;
+          const ptr = (rawExports.alloc as (n: number) => number)(bytesArg);
+          if (!didGrow) {
+            didGrow = true;
+            (rawExports.memory as WebAssembly.Memory).grow(1);
+          }
+          return ptr;
+        },
+        free: (ptr: number) => {
+          activeAllocs--;
+          (rawExports.free as (p: number) => void)(ptr);
+        },
+      });
+      assert.strictEqual(
+        autoLayoutDiagram(crossingGraph.graph, { algorithm: "layered", rankdir: "LR", optimizePorts: false }),
+        true,
+      );
+      assert.strictEqual(activeAllocs, 0, "Allocations must remain balanced after memory.grow()");
+      for (const p of crossingGraph.positions.values()) {
+        assert.ok(Number.isFinite(p.x) && Number.isFinite(p.y));
+      }
+      const a0 = crossingGraph.positions.get("A0")!;
+      const a1 = crossingGraph.positions.get("A1")!;
+      const b0 = crossingGraph.positions.get("B0")!;
+      const b1 = crossingGraph.positions.get("B1")!;
+      assert.ok(a0.x < b1.x && a1.x < b0.x, "Cyclic crossed graph must still progress left-to-right");
+
+      // 4. Incomplete WASM exports cleanly fall back to TS without throwing
+      setDiagramWasmExports({
+        memory: rawExports.memory,
+        diagram_sugiyama_assign_layers: rawExports.diagram_sugiyama_assign_layers,
+      });
+      const fallbackCase = buildLayeredTestGraph();
+      assert.strictEqual(
+        autoLayoutDiagram(fallbackCase.graph, { algorithm: "elk", rankdir: "LR", optimizePorts: false }),
+        true,
+      );
+      assertValidLayout("PartialWasmFallback", "LR", fallbackCase.positions);
+    } finally {
+      if (prevExports) setDiagramWasmExports(prevExports);
+      else (globalThis as { __modelscript_wasm_exports__?: unknown }).__modelscript_wasm_exports__ = undefined;
+    }
   });
 });

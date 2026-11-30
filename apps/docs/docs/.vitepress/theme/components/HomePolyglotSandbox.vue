@@ -88,6 +88,7 @@ interface LanguageExampleEntry {
 
 const FEATURED_LANGUAGE_SLUGS: readonly string[] = [
   "modelica",
+  "verilog",
   "sysml2",
   "owl2",
   "pscad",
@@ -136,9 +137,11 @@ const allLanguages = computed(() =>
 );
 
 const langFilter = ref("");
-const filteredLanguages = computed(() => {
-  const q = langFilter.value.trim().toLowerCase();
-  if (!q) return allLanguages.value;
+const addFileSearch = ref("");
+
+function filterLanguagesList(langs: LanguageMeta[], query: string): LanguageMeta[] {
+  const q = query.trim().toLowerCase();
+  if (!q) return langs;
   const rank = (l: LanguageMeta): number => {
     const name = l.name.toLowerCase();
     const slug = l.slug.toLowerCase();
@@ -149,29 +152,32 @@ const filteredLanguages = computed(() => {
     if ((l.role ?? "").toLowerCase().includes(q)) return 3;
     return 99;
   };
-  return allLanguages.value
+  return langs
     .map((l) => ({ lang: l, r: rank(l) }))
     .filter((x) => x.r < 99)
     .sort((a, b) => a.r - b.r || a.lang.name.localeCompare(b.lang.name))
     .map((x) => x.lang);
-});
+}
 
-const groupedFilteredLanguages = computed(() => {
-  const q = langFilter.value.trim();
+function groupLanguagesList(
+  langs: LanguageMeta[],
+  query: string,
+): Array<{ group: string; title: string; items: LanguageMeta[] }> {
+  const q = query.trim();
   if (q) {
-    return filteredLanguages.value.length > 0
+    return langs.length > 0
       ? [
           {
             group: "matches",
-            title: `Matches (${filteredLanguages.value.length})`,
-            items: filteredLanguages.value,
+            title: `Matches (${langs.length})`,
+            items: langs,
           },
         ]
       : [];
   }
 
   const bySlug = new Map<string, LanguageMeta>();
-  for (const lang of filteredLanguages.value) {
+  for (const lang of langs) {
     bySlug.set(lang.slug, lang);
   }
 
@@ -182,7 +188,7 @@ const groupedFilteredLanguages = computed(() => {
   }
 
   const byGroup = new Map<string, LanguageMeta[]>();
-  for (const lang of filteredLanguages.value) {
+  for (const lang of langs) {
     if (FEATURED_LANGUAGE_SET.has(lang.slug)) continue;
     const g = lang.group || "core";
     const list = byGroup.get(g) ?? [];
@@ -206,7 +212,14 @@ const groupedFilteredLanguages = computed(() => {
     });
   }
   return groups;
-});
+}
+
+const filteredLanguages = computed(() => filterLanguagesList(allLanguages.value, langFilter.value));
+const groupedFilteredLanguages = computed(() => groupLanguagesList(filteredLanguages.value, langFilter.value));
+const filteredAddFileLanguages = computed(() => filterLanguagesList(allLanguages.value, addFileSearch.value));
+const groupedAddFileLanguages = computed(() =>
+  groupLanguagesList(filteredAddFileLanguages.value, addFileSearch.value),
+);
 
 const DEFAULT_MODELICA_EXAMPLE: LanguageExampleEntry = {
   slug: "modelica",
@@ -444,6 +457,14 @@ const langSearchInputRef = ref<HTMLInputElement | null>(null);
 const faultMenuOpen = ref(false);
 const faultDropdownRef = ref<HTMLElement | null>(null);
 const confirmModal = ref<ConfirmModalState | null>(null);
+const addFileModalOpen = ref(false);
+const addFileSearchInputRef = ref<HTMLInputElement | null>(null);
+const tabsStripRef = ref<HTMLElement | null>(null);
+const tabsScrollIndicator = ref({
+  visible: false,
+  thumbLeftPct: 0,
+  thumbWidthPct: 100,
+});
 const showThreadConflicts = ref(false);
 const activeView = ref<"diagram" | "code" | "simulation" | "3d" | "inspector">("diagram");
 const isFloatingCanvasMode = computed(
@@ -929,11 +950,83 @@ function onDocumentPointerDown(ev: MouseEvent): void {
   }
 }
 
+function updateTabsScrollIndicator(): void {
+  const el = tabsStripRef.value;
+  if (!el) {
+    tabsScrollIndicator.value = { visible: false, thumbLeftPct: 0, thumbWidthPct: 100 };
+    return;
+  }
+  const { scrollWidth, clientWidth, scrollLeft } = el;
+  if (scrollWidth <= clientWidth + 1) {
+    tabsScrollIndicator.value = { visible: false, thumbLeftPct: 0, thumbWidthPct: 100 };
+    return;
+  }
+  const thumbWidthPct = Math.max(15, (clientWidth / scrollWidth) * 100);
+  const maxScroll = scrollWidth - clientWidth;
+  const scrollFrac = maxScroll > 0 ? Math.min(1, Math.max(0, scrollLeft / maxScroll)) : 0;
+  const thumbLeftPct = scrollFrac * (100 - thumbWidthPct);
+  tabsScrollIndicator.value = { visible: true, thumbLeftPct, thumbWidthPct };
+}
+
+function onTabsStripWheel(ev: WheelEvent): void {
+  const el = tabsStripRef.value;
+  if (!el || el.scrollWidth <= el.clientWidth + 1) return;
+  if (Math.abs(ev.deltaY) > Math.abs(ev.deltaX) && ev.deltaY !== 0) {
+    ev.preventDefault();
+    el.scrollLeft += ev.deltaY;
+    updateTabsScrollIndicator();
+  }
+}
+
+function scrollActiveTabIntoView(): void {
+  void nextTick(() => {
+    const el = tabsStripRef.value;
+    if (!el) return;
+    const activeEl = el.querySelector<HTMLElement>(".sb-tab.active");
+    activeEl?.scrollIntoView({ behavior: "smooth", block: "nearest", inline: "nearest" });
+    updateTabsScrollIndicator();
+  });
+}
+
+function openAddFileModal(): void {
+  closeLangMenu();
+  closeFaultMenu();
+  addFileSearch.value = "";
+  addFileModalOpen.value = true;
+  void nextTick(() => {
+    addFileSearchInputRef.value?.focus();
+  });
+}
+
+function closeAddFileModal(): void {
+  addFileModalOpen.value = false;
+}
+
+function makeUniqueFileName(baseFileName: string): string {
+  const existing = new Set(tabs.value.map((t) => t.fileName));
+  if (!existing.has(baseFileName)) return baseFileName;
+  const dotIdx = baseFileName.lastIndexOf(".");
+  const stem = dotIdx > 0 ? baseFileName.slice(0, dotIdx) : baseFileName;
+  const ext = dotIdx > 0 ? baseFileName.slice(dotIdx) : "";
+  let suffix = 2;
+  while (existing.has(`${stem}_${suffix}${ext}`)) {
+    suffix++;
+  }
+  return `${stem}_${suffix}${ext}`;
+}
+
+let tabsResizeObserver: ResizeObserver | null = null;
+
 function onDocumentKeydown(ev: KeyboardEvent): void {
   if (ev.key !== "Escape") return;
   if (confirmModal.value) {
     ev.preventDefault();
     dismissConfirmModal();
+    return;
+  }
+  if (addFileModalOpen.value) {
+    ev.preventDefault();
+    closeAddFileModal();
     return;
   }
   if (faultMenuOpen.value) {
@@ -946,14 +1039,30 @@ watch(langFilter, () => {
   highlightedLangIndex.value = 0;
 });
 
+watch(
+  () => tabs.value.length,
+  () => {
+    void nextTick(updateTabsScrollIndicator);
+  },
+);
+
 onMounted(() => {
   document.addEventListener("mousedown", onDocumentPointerDown);
   document.addEventListener("keydown", onDocumentKeydown);
+  if (typeof ResizeObserver !== "undefined" && tabsStripRef.value) {
+    tabsResizeObserver = new ResizeObserver(() => {
+      updateTabsScrollIndicator();
+    });
+    tabsResizeObserver.observe(tabsStripRef.value);
+  }
+  void nextTick(updateTabsScrollIndicator);
 });
 
 onBeforeUnmount(() => {
   document.removeEventListener("mousedown", onDocumentPointerDown);
   document.removeEventListener("keydown", onDocumentKeydown);
+  tabsResizeObserver?.disconnect();
+  tabsResizeObserver = null;
   if (quickFixTimer) clearTimeout(quickFixTimer);
   if (autoVerifyTimer) clearTimeout(autoVerifyTimer);
   stopDiagSub?.();
@@ -987,6 +1096,7 @@ async function switchTabLanguage(tab: SandboxTab, newSlug: string, keepExistingC
   detectedHint.value = null;
   faultBanner.value = null;
   hasSimulatedCurrentModel.value = false;
+  activeView.value = fallbackViewForActiveLang();
   editorKey.value++;
 }
 
@@ -1016,6 +1126,7 @@ async function performLanguageSwitch(newSlug: string): Promise<void> {
   faultBanner.value = null;
   faultMenuOpen.value = false;
   hasSimulatedCurrentModel.value = false;
+  activeView.value = fallbackViewForActiveLang();
   editorKey.value++;
   await nextTick();
   await runVerifyAll();
@@ -1068,22 +1179,27 @@ async function onDropFiles(ev: DragEvent): Promise<void> {
   }
 }
 
-async function addCrossFileTab(): Promise<void> {
+async function addFileForLanguage(slug: string): Promise<void> {
+  closeAddFileModal();
   eagerEditor.value = true;
   await ensureLanguageExamplesLoaded();
+  const meta = allLanguages.value.find((l) => l.slug === slug) ?? allLanguages.value[0]!;
+  const ex = examplesBySlug.value.get(meta.slug);
   const idx = tabs.value.length + 1;
-  const nextSlug =
-    tabs.value.length === 0
-      ? selectedLangSlug.value
-      : tabs.value.some((t) => t.langSlug === "spice")
-        ? "sysml2"
-        : "spice";
-  const tab = createTabForLang(nextSlug, idx, undefined, undefined, tabs.value.length > 0);
+  const ext = makePrimaryExt(meta.ext);
+  const baseFileName = ex?.filename || `model_${idx}${ext}`;
+  const uniqueFileName = makeUniqueFileName(baseFileName);
+  const tab = createTabForLang(meta.slug, idx, undefined, uniqueFileName, tabs.value.length > 0);
   tabs.value.push(tab);
   activeTabId.value = tab.id;
   selectedLangSlug.value = tab.langSlug;
   editorKey.value++;
+  if (!isViewSupportedForActiveLang(activeView.value)) {
+    activeView.value = fallbackViewForActiveLang();
+  }
   await nextTick();
+  scrollActiveTabIntoView();
+  updateTabsScrollIndicator();
   await runVerifyAll();
 }
 
@@ -1241,6 +1357,7 @@ async function runVerifyAll(): Promise<void> {
 }
 
 watch(activeTabId, () => {
+  scrollActiveTabIntoView();
   if (activeTab.value && editorMounted.value) {
     scheduleAutoVerify(120);
   }
@@ -1399,6 +1516,11 @@ function faultCategoryLabel(category: FaultDefinition["category"]): string {
       >
         <div class="sb-toolbar">
           <div class="sb-toolbar-left">
+            <span class="sb-brand-mark" aria-hidden="true" title="ModelScript">
+              <img :src="withBase('/ms-logo.png')" alt="" class="sb-brand-logo-light" width="18" height="18" />
+              <img :src="withBase('/ms-logo-light.png')" alt="" class="sb-brand-logo-dark" width="18" height="18" />
+            </span>
+            <span class="sb-brand-divider" aria-hidden="true" />
             <button
               type="button"
               class="sb-sidebar-toggle"
@@ -1423,43 +1545,79 @@ function faultCategoryLabel(category: FaultDefinition["category"]): string {
                 <line x1="6" y1="2.5" x2="6" y2="13.5" />
               </svg>
             </button>
-            <span class="sb-brand-mark" aria-hidden="true" title="ModelScript">
-              <img :src="withBase('/ms-logo.png')" alt="" class="sb-brand-logo-light" width="18" height="18" />
-              <img :src="withBase('/ms-logo-light.png')" alt="" class="sb-brand-logo-dark" width="18" height="18" />
-            </span>
             <div class="sb-tabs">
-              <button
-                v-for="tab in tabs"
-                :key="tab.id"
-                type="button"
-                class="sb-tab"
-                :class="{ active: activeTab?.id === tab.id }"
-                @click="activeTabId = tab.id"
+              <div
+                v-show="tabs.length > 0"
+                ref="tabsStripRef"
+                class="sb-tabs-strip"
+                @scroll="updateTabsScrollIndicator"
+                @wheel="onTabsStripWheel"
               >
-                <LanguageFileIcon :lang="tab.langSlug" :size="18" class="sb-tab-icon" />
-                <span
-                  v-if="isTabUserModified(tab)"
-                  class="sb-tab-dirty"
-                  title="Edited file"
-                  aria-label="Edited"
-                />
-                <span class="sb-tab-name">{{ tab.fileName }}</span>
-                <span
-                  v-if="(diagnosticsByFile[tab.fileName]?.length ?? 0) > 0"
-                  class="sb-tab-badge"
+                <button
+                  v-for="tab in tabs"
+                  :key="tab.id"
+                  type="button"
+                  class="sb-tab"
+                  :class="{ active: activeTab?.id === tab.id }"
+                  :title="tab.fileName"
+                  @click="activeTabId = tab.id"
                 >
-                  {{ diagnosticsByFile[tab.fileName]!.length }}
-                </span>
-                <span
-                  class="sb-tab-close"
-                  role="button"
-                  :aria-label="`Close ${tab.fileName}`"
-                  @click.stop="removeTab(tab.id)"
-                >×</span>
+                  <LanguageFileIcon :lang="tab.langSlug" :size="18" class="sb-tab-icon" />
+                  <span
+                    v-if="isTabUserModified(tab)"
+                    class="sb-tab-dirty"
+                    title="Edited file"
+                    aria-label="Edited"
+                  />
+                  <span class="sb-tab-name">{{ tab.fileName }}</span>
+                  <span
+                    v-if="(diagnosticsByFile[tab.fileName]?.length ?? 0) > 0"
+                    class="sb-tab-badge"
+                  >
+                    {{ diagnosticsByFile[tab.fileName]!.length }}
+                  </span>
+                  <span
+                    class="sb-tab-close"
+                    role="button"
+                    :aria-label="`Close ${tab.fileName}`"
+                    @click.stop="removeTab(tab.id)"
+                  >×</span>
+                </button>
+              </div>
+              <button
+                type="button"
+                class="sb-tab sb-tab-add"
+                title="Add file"
+                aria-label="Add file"
+                @click="openAddFileModal"
+              >
+                <svg
+                  width="15"
+                  height="15"
+                  viewBox="0 0 16 16"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  aria-hidden="true"
+                >
+                  <line x1="8" y1="3" x2="8" y2="13" />
+                  <line x1="3" y1="8" x2="13" y2="8" />
+                </svg>
               </button>
-              <button type="button" class="sb-tab sb-tab-add" @click="addCrossFileTab">
-                + Add File
-              </button>
+              <div
+                v-if="tabsScrollIndicator.visible"
+                class="sb-tabs-scroll-track"
+                aria-hidden="true"
+              >
+                <div
+                  class="sb-tabs-scroll-thumb"
+                  :style="{
+                    left: `${tabsScrollIndicator.thumbLeftPct}%`,
+                    width: `${tabsScrollIndicator.thumbWidthPct}%`,
+                  }"
+                />
+              </div>
             </div>
           </div>
 
@@ -1697,7 +1855,7 @@ function faultCategoryLabel(category: FaultDefinition["category"]): string {
               :floating-embed-panels="isFloatingCanvasMode"
               :floating-right-inset="isFloatingCanvasMode ? 308 : 0"
               :simulate-trigger-count="simulateTriggerCount"
-              height="560px"
+              height="var(--sb-stage-height, clamp(560px, 70vh, 720px))"
               :initial-view="activeView"
               card-class="sb-embedded-workbench"
               @update:code="handleCodeChange"
@@ -1728,7 +1886,7 @@ function faultCategoryLabel(category: FaultDefinition["category"]): string {
                 >
                   Load {{ activeLangMeta.name }} Example
                 </button>
-                <button type="button" class="sb-btn sb-btn-outline" @click="addCrossFileTab">
+                <button type="button" class="sb-btn sb-btn-outline" @click="openAddFileModal">
                   + Add File
                 </button>
               </div>
@@ -1907,6 +2065,74 @@ function faultCategoryLabel(category: FaultDefinition["category"]): string {
                   </li>
                 </ul>
               </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div
+      v-if="addFileModalOpen"
+      class="sb-modal-backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="sb-add-file-modal-title"
+      data-testid="add-file-modal"
+      @mousedown.self="closeAddFileModal"
+    >
+      <div class="sb-file-modal">
+        <div class="sb-file-modal-head">
+          <div class="sb-file-modal-title-wrap">
+            <h3 id="sb-add-file-modal-title" class="sb-modal-title">Add File</h3>
+            <span class="sb-file-modal-count">
+              {{ filteredAddFileLanguages.length }} / {{ allLanguages.length }} formats
+            </span>
+          </div>
+          <button
+            type="button"
+            class="sb-file-modal-close"
+            aria-label="Close Add File modal"
+            @click="closeAddFileModal"
+          >
+            ×
+          </button>
+        </div>
+
+        <div class="sb-file-search-wrap">
+          <input
+            ref="addFileSearchInputRef"
+            v-model="addFileSearch"
+            type="search"
+            class="sb-file-search"
+            :placeholder="`Search ${allLanguages.length} formats by name, extension (.mo, .cir, .sysml), or domain…`"
+            aria-label="Search file formats"
+            @keydown.enter.prevent="filteredAddFileLanguages[0] && addFileForLanguage(filteredAddFileLanguages[0].slug)"
+          />
+        </div>
+
+        <div class="sb-file-modal-body">
+          <div v-if="groupedAddFileLanguages.length === 0" class="sb-file-empty">
+            No matching file format for “{{ addFileSearch }}”.
+          </div>
+          <div v-for="group in groupedAddFileLanguages" :key="group.group" class="sb-file-group">
+            <div class="sb-file-group-head">
+              <span class="sb-file-group-title">{{ group.title }}</span>
+              <span class="sb-file-group-count">{{ group.items.length }}</span>
+            </div>
+            <div class="sb-file-grid">
+              <button
+                v-for="lang in group.items"
+                :key="lang.slug"
+                type="button"
+                class="sb-file-tile"
+                :data-lang="lang.slug"
+                :title="`${lang.name} (${lang.ext})${lang.role ? ' — ' + lang.role : ''}`"
+                @click="addFileForLanguage(lang.slug)"
+              >
+                <LanguageFileIcon :lang="lang.slug" :ext="lang.ext" :size="28" class="sb-file-tile-icon" />
+                <span class="sb-file-tile-name">{{ lang.name }}</span>
+                <span class="sb-file-tile-ext">{{ makePrimaryExt(lang.ext) }}</span>
+              </button>
             </div>
           </div>
         </div>
@@ -2131,6 +2357,7 @@ function faultCategoryLabel(category: FaultDefinition["category"]): string {
   min-width: 0;
 }
 .sb-tabs {
+  position: relative;
   display: inline-flex;
   flex-wrap: nowrap;
   align-items: center;
@@ -2144,20 +2371,40 @@ function faultCategoryLabel(category: FaultDefinition["category"]): string {
   border-radius: var(--sb-control-r);
   border: 1px solid var(--vp-c-divider);
   background: var(--vp-c-bg);
+  overflow: hidden;
+}
+.sb-tabs-strip {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 2px;
+  height: 100%;
+  flex: 1 1 auto;
+  min-width: 0;
   overflow-x: auto;
   overflow-y: hidden;
-  scrollbar-width: thin;
-  scrollbar-color: var(--vp-c-divider) transparent;
+  scrollbar-width: none;
 }
-.sb-tabs::-webkit-scrollbar {
-  height: 4px;
+.sb-tabs-strip::-webkit-scrollbar {
+  display: none;
 }
-.sb-tabs::-webkit-scrollbar-track {
-  background: transparent;
-}
-.sb-tabs::-webkit-scrollbar-thumb {
-  background: var(--vp-c-divider);
+.sb-tabs-scroll-track {
+  position: absolute;
+  left: 4px;
+  right: 32px;
+  bottom: 0;
+  height: 2px;
+  pointer-events: none;
+  overflow: hidden;
   border-radius: 999px;
+}
+.sb-tabs-scroll-thumb {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--vp-c-text-3) 55%, transparent);
+  transition: left 0.08s linear, width 0.12s ease;
 }
 .sb-sidebar-toggle {
   display: inline-flex;
@@ -2191,15 +2438,26 @@ function faultCategoryLabel(category: FaultDefinition["category"]): string {
   justify-content: center;
   width: var(--sb-control-h);
   height: var(--sb-control-h);
+  box-sizing: border-box;
   flex-shrink: 0;
   border-radius: var(--sb-control-r);
+  border: 1px solid var(--vp-c-divider);
+  background: var(--vp-c-bg);
   user-select: none;
 }
 .sb-brand-mark img {
   width: 18px;
   height: 18px;
+  border-radius: 0;
   object-fit: contain;
   display: block;
+}
+.sb-brand-divider {
+  width: 1px;
+  height: 18px;
+  flex-shrink: 0;
+  margin: 0 2px;
+  background: var(--vp-c-divider);
 }
 .sb-brand-mark .sb-brand-logo-dark {
   display: none;
@@ -2207,9 +2465,14 @@ function faultCategoryLabel(category: FaultDefinition["category"]): string {
 .sb-tab {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
+  flex: 1 1 180px;
+  width: 180px;
+  min-width: 64px;
+  max-width: 180px;
   height: 100%;
-  padding: 0 10px;
+  box-sizing: border-box;
+  padding: 0 6px 0 8px;
   border-radius: 6px;
   border: none;
   background: transparent;
@@ -2218,7 +2481,7 @@ function faultCategoryLabel(category: FaultDefinition["category"]): string {
   font-weight: 500;
   line-height: 1;
   white-space: nowrap;
-  flex-shrink: 0;
+  overflow: hidden;
   cursor: pointer;
   transition: background-color 0.15s ease, color 0.15s ease;
 }
@@ -2233,16 +2496,52 @@ function faultCategoryLabel(category: FaultDefinition["category"]): string {
 .sb-tab-icon {
   flex-shrink: 0;
 }
+.sb-tab-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
+}
 .sb-tab-badge {
   padding: 0 6px;
   border-radius: 999px;
   background: rgba(239, 68, 68, 0.16);
   color: #ef4444;
   font-size: 11px;
+  flex-shrink: 0;
 }
 .sb-tab-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 4px;
+  flex-shrink: 0;
   opacity: 0.7;
-  padding-left: 2px;
+  font-size: 14px;
+  line-height: 1;
+  padding: 0;
+  transition: background-color 0.12s ease, opacity 0.12s ease;
+}
+.sb-tab-close:hover {
+  opacity: 1;
+  background: color-mix(in srgb, var(--vp-c-text-3) 18%, transparent);
+}
+.sb-tab.sb-tab-add {
+  flex: 0 0 auto;
+  width: 26px;
+  min-width: 26px;
+  max-width: 26px;
+  padding: 0;
+  justify-content: center;
+  color: var(--vp-c-text-2);
+}
+.sb-tab.sb-tab-add:hover {
+  background: var(--vp-c-bg-soft);
+  color: var(--vp-c-text-1);
 }
 .sb-controls {
   display: flex;
@@ -2504,9 +2803,10 @@ function faultCategoryLabel(category: FaultDefinition["category"]): string {
   font-weight: 600;
 }
 .sb-body {
+  --sb-stage-height: clamp(560px, 70vh, 720px);
   display: grid;
   grid-template-columns: minmax(0, 1.72fr) minmax(300px, 0.52fr);
-  min-height: 560px;
+  min-height: var(--sb-stage-height);
   border-bottom-left-radius: inherit;
   border-bottom-right-radius: inherit;
 }
@@ -2528,7 +2828,7 @@ function faultCategoryLabel(category: FaultDefinition["category"]): string {
   display: flex;
   flex-direction: column;
   min-height: 0;
-  max-height: 560px;
+  max-height: var(--sb-stage-height);
   padding: 12px 14px;
   gap: 10px;
   background: var(--vp-c-bg);
@@ -2548,7 +2848,7 @@ function faultCategoryLabel(category: FaultDefinition["category"]): string {
   .sb-body.is-floating-canvas {
     display: block;
     position: relative;
-    height: 560px;
+    height: var(--sb-stage-height);
     overflow: hidden;
   }
   .sb-body.is-floating-canvas .sb-editor-pane {
@@ -3258,6 +3558,168 @@ function faultCategoryLabel(category: FaultDefinition["category"]): string {
   background: #b91c1c;
   border-color: #b91c1c;
 }
+.sb-file-modal {
+  width: min(820px, 100%);
+  max-height: min(82vh, 720px);
+  border-radius: 14px;
+  border: 1px solid var(--vp-c-divider);
+  background: var(--vp-c-bg);
+  color: var(--vp-c-text-1);
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.38);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.sb-file-modal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--vp-c-divider);
+}
+.sb-file-modal-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.sb-file-modal-count {
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--vp-c-divider);
+  background: var(--vp-c-bg-soft);
+  color: var(--vp-c-text-2);
+  font-size: 11px;
+  font-weight: 600;
+}
+.sb-file-modal-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--vp-c-text-2);
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+  transition: background-color 0.12s ease, color 0.12s ease;
+}
+.sb-file-modal-close:hover {
+  background: var(--vp-c-bg-soft);
+  color: var(--vp-c-text-1);
+}
+.sb-file-search-wrap {
+  padding: 12px 18px;
+  border-bottom: 1px solid var(--vp-c-divider);
+  background: var(--vp-c-bg-alt);
+}
+.sb-file-search {
+  width: 100%;
+  height: 36px;
+  box-sizing: border-box;
+  padding: 0 12px;
+  border-radius: 8px;
+  border: 1px solid var(--vp-c-divider);
+  background: var(--vp-c-bg);
+  color: var(--vp-c-text-1);
+  font-size: 13px;
+  outline: none;
+}
+.sb-file-search:focus {
+  border-color: var(--vp-c-brand-1);
+}
+.sb-file-modal-body {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  max-height: min(62vh, 520px);
+  padding: 14px 18px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.sb-file-empty {
+  padding: 36px 16px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--vp-c-text-2);
+}
+.sb-file-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.sb-file-group-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 4px;
+  border-bottom: 1px solid color-mix(in srgb, var(--vp-c-divider) 65%, transparent);
+}
+.sb-file-group-title {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--vp-c-text-2);
+}
+.sb-file-group-count {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--vp-c-text-3);
+}
+.sb-file-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(128px, 1fr));
+  gap: 8px;
+}
+.sb-file-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 12px 8px 10px;
+  border-radius: 9px;
+  border: 1px solid var(--vp-c-divider);
+  background: var(--vp-c-bg-soft);
+  color: var(--vp-c-text-1);
+  text-align: center;
+  cursor: pointer;
+  transition: border-color 0.14s ease, background-color 0.14s ease, transform 0.12s ease;
+}
+.sb-file-tile:hover {
+  border-color: var(--vp-c-brand-1);
+  background: var(--vp-c-brand-soft);
+  transform: translateY(-1px);
+}
+.sb-file-tile-icon {
+  flex-shrink: 0;
+}
+.sb-file-tile-name {
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.25;
+  color: var(--vp-c-text-1);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  max-width: 100%;
+  word-break: break-word;
+}
+.sb-file-tile-ext {
+  font-family: var(--vp-font-family-mono);
+  font-size: 10.5px;
+  color: var(--vp-c-text-3);
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 </style>
 
 <style>
@@ -3283,6 +3745,36 @@ html.dark #polyglot-sandbox .sb-fault-option:hover {
 html.dark #polyglot-sandbox .sb-modal {
   background: #161b22;
   border-color: #30363d;
+}
+html.dark #polyglot-sandbox .sb-file-modal {
+  background: #161b22;
+  border-color: #30363d;
+  color: #f0f6fc;
+}
+html.dark #polyglot-sandbox .sb-file-modal-head,
+html.dark #polyglot-sandbox .sb-file-search-wrap {
+  border-color: #30363d;
+}
+html.dark #polyglot-sandbox .sb-file-search-wrap {
+  background: #0d1117;
+}
+html.dark #polyglot-sandbox .sb-file-search {
+  background: #161b22;
+  border-color: #30363d;
+  color: #f0f6fc;
+}
+html.dark #polyglot-sandbox .sb-file-modal-count {
+  background: #0d1117;
+  border-color: #30363d;
+}
+html.dark #polyglot-sandbox .sb-file-tile {
+  background: #0d1117;
+  border-color: #30363d;
+  color: #f0f6fc;
+}
+html.dark #polyglot-sandbox .sb-file-tile:hover {
+  border-color: #58a6ff;
+  background: rgba(56, 139, 253, 0.14);
 }
 html.dark #polyglot-sandbox .sb-primer-popover {
   border-color: #30363d;

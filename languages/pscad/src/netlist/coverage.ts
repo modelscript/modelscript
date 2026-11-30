@@ -58,8 +58,10 @@ function idsInNetlist(netlist: EmtNetlist): Set<string> {
     (netlist as unknown as Record<string, unknown>)["synchronousMachines"],
     (netlist as unknown as Record<string, unknown>)["inductionMachines"],
     (netlist as unknown as Record<string, unknown>)["converterBridges"],
+    (netlist as unknown as Record<string, unknown>)["protectionRelays"],
     (netlist as unknown as Record<string, unknown>)["controlBlocks"],
     (netlist as unknown as Record<string, unknown>)["customFortranBlocks"],
+    (netlist as unknown as Record<string, unknown>)["voltageDependentLoads"],
   ];
   for (const list of lists) {
     if (!Array.isArray(list)) continue;
@@ -75,45 +77,65 @@ function idsInNetlist(netlist: EmtNetlist): Set<string> {
 /**
  * Measures how much of a project actually reaches the EMT netlist and returns the dropped component nodes.
  */
+const LOWERED_ID_SUFFIX_RE = /^(?:_phase[ABC]|_[RLCdq0]|_shunt|_status|_P|_Q|_Vrms|_Irms|_V|_I|_br\d+|_sens)?$/;
+
 export function analyzeSimulationCoverage(
   project: PscxProject,
   netlist: EmtNetlist,
 ): SimulationCoverage & { unlowered: PscxComponent[] } {
-  const ids = [...idsInNetlist(netlist)];
-  const reached = (cmpId: string, instanceName: string) =>
-    ids.some(
-      (id) =>
-        id === cmpId ||
-        id === instanceName ||
-        id.endsWith(`_${cmpId}`) ||
-        id.startsWith(`${cmpId}_`) ||
-        id.includes(`_${cmpId}_`) ||
-        (instanceName !== "" && id.endsWith(`_${instanceName}`)) ||
-        // Blocks expanded per phase (e.g. inverse abcdq0) are named `<instance>_phaseA/B/C`.
-        (instanceName !== "" && /_phase[ABC]$/.test(id) && id.slice(0, -"_phaseA".length).endsWith(instanceName)),
-    );
+  const idSet = idsInNetlist(netlist);
+  const stemSet = new Set<string>();
+  for (const id of idSet) {
+    const lastU = id.lastIndexOf("_");
+    if (lastU > 0 && LOWERED_ID_SUFFIX_RE.test(id.slice(lastU))) {
+      stemSet.add(id.slice(0, lastU));
+    }
+  }
+  const matchesIdToken = (target: string, qualifiedTarget: string): boolean => {
+    if (!target) return false;
+    return idSet.has(qualifiedTarget) || idSet.has(target) || stemSet.has(qualifiedTarget) || stemSet.has(target);
+  };
+  const reached = (cmpId: string, instanceName: string, prefix: string) => {
+    const qCmpId = prefix ? `${prefix}_${cmpId}` : cmpId;
+    const qInst = prefix && instanceName ? `${prefix}_${instanceName}` : instanceName;
+    return matchesIdToken(cmpId, qCmpId) || (instanceName !== "" && matchesIdToken(instanceName, qInst));
+  };
   let simulatable = 0;
   let lowered = 0;
   const dropped = new Map<string, number>();
   const unlowered: PscxComponent[] = [];
   // Walk the instantiated hierarchy (root plus every resolvable user module reached from it).
-  const seen = new Set<PscxModule>();
-  const queue: PscxModule[] = [project.rootModule];
+  const subCache = new Map<string, PscxModule | undefined>();
+  const seen = new Set<string>();
+  const queue: { mod: PscxModule; prefix: string; ancestors: Set<string> }[] = [
+    { mod: project.rootModule, prefix: "", ancestors: new Set([project.rootModule.name]) },
+  ];
   while (queue.length > 0) {
-    const mod = queue.shift()!;
-    if (seen.has(mod)) continue;
-    seen.add(mod);
+    const { mod, prefix, ancestors } = queue.shift()!;
+    const modKey = `${mod.name}::${prefix}`;
+    if (seen.has(modKey)) continue;
+    seen.add(modKey);
     for (const cmp of mod.components) {
+      if (cmp.disabled) continue;
       const short = (cmp.definitionName.split(":").pop() ?? cmp.definitionName).toLowerCase();
       if (NON_SIMULATED.has(short)) continue;
       // User definitions with their own schematic are flattened; their children are counted instead.
-      const sub = resolveSubModule(project, cmp.definitionName);
+      let sub = subCache.get(cmp.definitionName);
+      if (sub === undefined && !subCache.has(cmp.definitionName)) {
+        sub = resolveSubModule(project, cmp.definitionName);
+        subCache.set(cmp.definitionName, sub);
+      }
       if (sub) {
-        queue.push(sub);
+        if (ancestors.has(sub.name)) continue;
+        const instLocal = cmp.instanceName || cmp.id;
+        const nextPrefix = prefix ? `${prefix}_${instLocal}` : instLocal;
+        const nextAncestors = new Set(ancestors);
+        nextAncestors.add(sub.name);
+        queue.push({ mod: sub, prefix: nextPrefix, ancestors: nextAncestors });
         continue;
       }
       simulatable++;
-      if (reached(cmp.id, cmp.instanceName ?? "")) {
+      if (reached(cmp.id, cmp.instanceName ?? "", prefix)) {
         lowered++;
       } else {
         dropped.set(cmp.definitionName, (dropped.get(cmp.definitionName) ?? 0) + 1);

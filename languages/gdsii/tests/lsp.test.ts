@@ -3,7 +3,13 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { gdsiiIndexing } from "../src/indexing.js";
-import { getGdsiiCompletions, getGdsiiDocumentSymbols, getGdsiiHover, validateGdsii } from "../src/lsp.js";
+import {
+  executeGdsiiAction,
+  getGdsiiCompletions,
+  getGdsiiDocumentSymbols,
+  getGdsiiHover,
+  validateGdsii,
+} from "../src/lsp.js";
 
 const LSP_SAMPLE = `HEADER 600
 BGNLIB
@@ -68,5 +74,43 @@ describe("GDSII Indexing & LSP Services", () => {
     assert.ok(completions.some((c) => c.label === "BOUNDARY"));
     assert.ok(completions.some((c) => c.label === "METAL1"));
     assert.ok(completions.some((c) => c.label === "NAND2"));
+  });
+
+  it("executes GDSII domain actions (extract_netlist, to_spice, ir_drop, lithography, thermal, rf_sparam, waveguide, closed_loop, transient)", async () => {
+    const netRes = (await executeGdsiiAction("extract_netlist", { content: LSP_SAMPLE })) as {
+      netCount: number;
+    };
+    assert.ok(netRes.netCount >= 1);
+
+    const spice = (await executeGdsiiAction("to_spice", { content: LSP_SAMPLE })) as string;
+    assert.ok(spice.includes(".model NMOS"));
+
+    const irRes = (await executeGdsiiAction("ir_drop", { content: LSP_SAMPLE })) as { svg: string };
+    assert.ok(irRes.svg.includes("<svg"));
+
+    const lithoRes = (await executeGdsiiAction("lithography", { content: LSP_SAMPLE })) as { svg: string };
+    assert.ok(lithoRes.svg.includes("<svg"));
+
+    const thermalRes = (await executeGdsiiAction("thermal", { content: LSP_SAMPLE })) as {
+      maxTempC: number;
+      svg: string;
+    };
+    assert.ok(thermalRes.maxTempC > 25);
+    assert.ok(thermalRes.svg.includes("<svg"));
+
+    const rfRes = (await executeGdsiiAction("rf_sparam", { content: LSP_SAMPLE })) as { touchstoneS2p: string };
+    assert.ok(rfRes.touchstoneS2p.includes("# GHz S RI R 50"));
+
+    const wgRes = (await executeGdsiiAction("waveguide", { content: LSP_SAMPLE })) as { svg: string };
+    assert.ok(wgRes.svg.includes("<svg"));
+
+    const clRes = (await executeGdsiiAction("closed_loop", {
+      content: LSP_SAMPLE,
+      netActivity: { net_0: { toggleRate: 0.5 } },
+    })) as { totalDynamicPowerW: number };
+    assert.ok(clRes.totalDynamicPowerW > 0);
+
+    const trRes = (await executeGdsiiAction("transient", { content: LSP_SAMPLE })) as { vOut: number[] };
+    assert.ok(trRes.vOut.length > 10);
   });
 });

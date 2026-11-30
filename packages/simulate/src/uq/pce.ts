@@ -17,8 +17,15 @@
 
 import { DAEBuilder } from "@modelscript/runtime";
 import { simulateArena, type ArenaSimulateOptions } from "../core/simulate-arena.js";
+import { getSimulateWasmSync } from "../wasm/simulate-wasm.js";
 import { interpolateTrajectoryAt, type AnalyticalUqRigor } from "./fosm.js";
-import { SobolSequence, inverseCDF, normalQuantile, type Distribution, type RandomVariable } from "./monte-carlo.js";
+import {
+  generateQmcSamples,
+  inverseCDF,
+  normalQuantile,
+  type Distribution,
+  type RandomVariable,
+} from "./monte-carlo.js";
 
 // ─────────────────────────────────────────────────────────────────────
 // Univariate Orthonormal Polynomial Families
@@ -390,6 +397,59 @@ function evalBasisRow(xi: number[], families: BasisFamily[], maxDegree: number, 
   return row;
 }
 
+function evalBasisMatrix(
+  xiPoints: number[][],
+  families: BasisFamily[],
+  maxDegree: number,
+  multiIndices: number[][],
+): Float64Array {
+  const nSamples = xiPoints.length;
+  const dim = families.length;
+  const numBasis = multiIndices.length;
+  if (nSamples > 0 && dim > 0 && numBasis > 0) {
+    const w = getSimulateWasmSync();
+    if (w) {
+      const xiPtr = w.alloc(nSamples * dim * 8);
+      const famPtr = w.alloc(dim * 4);
+      const miPtr = w.alloc(numBasis * dim * 4);
+      const outPsiPtr = w.alloc(nSamples * numBasis * 8);
+      try {
+        const xiView = new Float64Array(w.memory.buffer, xiPtr, nSamples * dim);
+        for (let i = 0; i < nSamples; i++) {
+          const row = xiPoints[i]!;
+          const off = i * dim;
+          for (let j = 0; j < dim; j++) xiView[off + j] = row[j]!;
+        }
+        const famView = new Int32Array(w.memory.buffer, famPtr, dim);
+        for (let j = 0; j < dim; j++) famView[j] = families[j] === "hermite" ? 0 : 1;
+        const miView = new Int32Array(w.memory.buffer, miPtr, numBasis * dim);
+        for (let k = 0; k < numBasis; k++) {
+          const alpha = multiIndices[k]!;
+          const off = k * dim;
+          for (let j = 0; j < dim; j++) miView[off + j] = alpha[j]!;
+        }
+        const ok = w.uq_pce_eval_basis(xiPtr, nSamples, dim, famPtr, 0, maxDegree, miPtr, numBasis, outPsiPtr);
+        if (ok === 1) {
+          const psi = new Float64Array(nSamples * numBasis);
+          psi.set(new Float64Array(w.memory.buffer, outPsiPtr, nSamples * numBasis));
+          return psi;
+        }
+      } finally {
+        w.free(xiPtr);
+        w.free(famPtr);
+        w.free(miPtr);
+        w.free(outPsiPtr);
+      }
+    }
+  }
+
+  const flat = new Float64Array(nSamples * numBasis);
+  for (let i = 0; i < nSamples; i++) {
+    flat.set(evalBasisRow(xiPoints[i]!, families, maxDegree, multiIndices), i * numBasis);
+  }
+  return flat;
+}
+
 function computeAnalyticalPCESobol(
   coefficients: number[],
   multiIndices: number[][],
@@ -577,13 +637,12 @@ export function fitPCE(
     const N = sparse
       ? Math.max(4, options?.numSamples ?? defaultN)
       : Math.max(numBasis + 1, options?.numSamples ?? defaultN);
-    const sobol = new SobolSequence(d);
-    sobol.skip(options?.sobolSkip ?? 32);
+    const sobolFlat = generateQmcSamples("sobol", N, d, options?.sobolSkip ?? 32);
     for (let i = 0; i < N; i++) {
-      const uPt = sobol.next();
       const xi = new Array<number>(d);
+      const rowOff = i * d;
       for (let j = 0; j < d; j++) {
-        const u = Math.min(1 - 1e-12, Math.max(1e-12, uPt[j] ?? 0.5));
+        const u = Math.min(1 - 1e-12, Math.max(1e-12, sobolFlat[rowOff + j] ?? 0.5));
         xi[j] = families[j] === "hermite" ? normalQuantile(u) : 2 * u - 1;
       }
       xiPoints.push(xi);
@@ -591,12 +650,11 @@ export function fitPCE(
   }
 
   const N = xiPoints.length;
-  const designMatrix: number[][] = new Array(N);
+  const psiFlat = evalBasisMatrix(xiPoints, families, degree, multiIndices);
   const rawOutputs: Record<string, number>[] = new Array(N);
 
   for (let i = 0; i < N; i++) {
     const xi = xiPoints[i]!;
-    designMatrix[i] = evalBasisRow(xi, families, degree, multiIndices);
     const sample = new Map<string, number>();
     for (let j = 0; j < d; j++) {
       sample.set(paramNames[j]!, germToPhysical(randomVars[j]!.distribution, xi[j]!));
@@ -607,12 +665,23 @@ export function fitPCE(
   const outputNames = Object.keys(rawOutputs[0] ?? {});
   const outputs = new Map<string, PCEOutputExpansion>();
 
-  // Precompute normal equations matrix Psi^T Psi + lambda*I and inverse (for dense regression)
-  let gramMatrix: number[][] | null = null;
-  let gramInv: number[][] | null = null;
-  let leverageH: number[] | null = null;
+  let designMatrixCache: number[][] | null = null;
+  const getDesignMatrix = (): number[][] => {
+    if (!designMatrixCache) {
+      designMatrixCache = new Array(N);
+      for (let i = 0; i < N; i++) {
+        designMatrixCache[i] = Array.from(psiFlat.subarray(i * numBasis, (i + 1) * numBasis));
+      }
+    }
+    return designMatrixCache;
+  };
 
-  if (method === "regression" && !sparse) {
+  // Lazy TS normal-equation cache (used when WASM is unavailable or Cholesky detects rank deficiency)
+  let gramMatrix: number[][] | null = null;
+  let leverageH: number[] | null = null;
+  const ensureTsGramAndLeverage = (): void => {
+    if (gramMatrix && leverageH) return;
+    const designMatrix = getDesignMatrix();
     gramMatrix = Array.from({ length: numBasis }, () => new Array<number>(numBasis).fill(0));
     for (let i = 0; i < N; i++) {
       const row = designMatrix[i]!;
@@ -630,7 +699,7 @@ export function fitPCE(
       }
     }
 
-    gramInv = invertSPD(gramMatrix);
+    const gramInv = invertSPD(gramMatrix);
     leverageH = new Array<number>(N);
     for (let i = 0; i < N; i++) {
       const row = designMatrix[i]!;
@@ -644,6 +713,36 @@ export function fitPCE(
       }
       leverageH[i] = h;
     }
+  };
+
+  // Try batched WASM OLS/Ridge + LOO Q^2 fit for dense regression
+  const wasmOlsResults = new Map<string, { coeffs: number[]; q2Loo: number }>();
+  if (method === "regression" && !sparse && N > 0 && numBasis > 0 && outputNames.length > 0) {
+    const w = getSimulateWasmSync();
+    if (w) {
+      const psiPtr = w.alloc(N * numBasis * 8);
+      const yPtr = w.alloc(N * 8);
+      const coeffsPtr = w.alloc(numBasis * 8);
+      const q2Ptr = w.alloc(8);
+      try {
+        new Float64Array(w.memory.buffer, psiPtr, N * numBasis).set(psiFlat);
+        for (const outName of outputNames) {
+          const yView = new Float64Array(w.memory.buffer, yPtr, N);
+          for (let i = 0; i < N; i++) yView[i] = rawOutputs[i]![outName] ?? 0;
+          const ok = w.uq_pce_fit_ols(psiPtr, yPtr, N, numBasis, ridgeLambda, coeffsPtr, q2Ptr);
+          if (ok === 1) {
+            const cView = new Float64Array(w.memory.buffer, coeffsPtr, numBasis);
+            const qView = new Float64Array(w.memory.buffer, q2Ptr, 1);
+            wasmOlsResults.set(outName, { coeffs: Array.from(cView), q2Loo: qView[0]! });
+          }
+        }
+      } finally {
+        w.free(psiPtr);
+        w.free(yPtr);
+        w.free(coeffsPtr);
+        w.free(q2Ptr);
+      }
+    }
   }
 
   for (const outName of outputNames) {
@@ -655,12 +754,13 @@ export function fitPCE(
       coeffs = new Array<number>(numBasis).fill(0);
       for (let i = 0; i < N; i++) {
         const wy = quadWeights[i]! * yVec[i]!;
-        const row = designMatrix[i]!;
+        const rowOff = i * numBasis;
         for (let k = 0; k < numBasis; k++) {
-          coeffs[k]! += wy * row[k]!;
+          coeffs[k]! += wy * psiFlat[rowOff + k]!;
         }
       }
     } else if (sparse) {
+      const designMatrix = getDesignMatrix();
       const maxActive = options?.maxActiveTerms ?? Math.min(numBasis, Math.max(2, Math.floor(N / 2)));
       const omp = fitSparseOMP(designMatrix, yVec, maxActive, ridgeLambda);
       coeffs = omp.coeffs;
@@ -704,7 +804,13 @@ export function fitPCE(
         looSum += eLoo * eLoo;
       }
       q2Loo = yVar > 1e-30 ? 1 - looSum / yVar : 1;
+    } else if (wasmOlsResults.has(outName)) {
+      const hit = wasmOlsResults.get(outName)!;
+      coeffs = hit.coeffs;
+      q2Loo = hit.q2Loo;
     } else {
+      ensureTsGramAndLeverage();
+      const designMatrix = getDesignMatrix();
       const rhs = new Array<number>(numBasis).fill(0);
       for (let i = 0; i < N; i++) {
         const yi = yVec[i]!;

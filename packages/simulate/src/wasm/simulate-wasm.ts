@@ -255,6 +255,390 @@ export interface SimulateWasmExports {
     outMeanPtr: number,
     outVarPtr: number,
   ): void;
+
+  // SCOPF, AC-OPF & Unit Commitment
+  scopf_screen_n1_contingencies(
+    nBranch: number,
+    nCont: number,
+    contBranchIdxPtr: number,
+    baseFlowsPtr: number,
+    lodfPtr: number,
+    rateEmergPtr: number,
+    islandingMaskPtr: number,
+    tolMw: number,
+    maxOut: number,
+    outContIdxPtr: number,
+    outMonIdxPtr: number,
+    outPostFlowPtr: number,
+    outViolMwPtr: number,
+    outSummaryPtr: number,
+  ): number;
+  scopf_solve_projected_qp(
+    nBus: number,
+    nBranch: number,
+    nGen: number,
+    genBusPtr: number,
+    pMinPtr: number,
+    pMaxPtr: number,
+    c2Ptr: number,
+    c1Ptr: number,
+    c0Ptr: number,
+    busLoadPtr: number,
+    ptdfPtr: number,
+    lodfPtr: number,
+    rateAPtr: number,
+    rateEmergPtr: number,
+    islandingMaskPtr: number,
+    nInitCuts: number,
+    initCutContPtr: number,
+    initCutMonPtr: number,
+    tolMw: number,
+    maxCuttingIter: number,
+    outPgPtr: number,
+    outFlowsPtr: number,
+    outShadowPtr: number,
+    outSummaryPtr: number,
+  ): number;
+  ac_opf_newton_step(
+    nBus: number,
+    nGen: number,
+    nRated: number,
+    sbase: number,
+    gBusPtr: number,
+    bBusPtr: number,
+    pLoadPuPtr: number,
+    qLoadPuPtr: number,
+    genBusPtr: number,
+    c2Ptr: number,
+    c1Ptr: number,
+    brFromPtr: number,
+    brToPtr: number,
+    brRPtr: number,
+    brXPtr: number,
+    brBChgPtr: number,
+    brRatePuPtr: number,
+    xLBPtr: number,
+    xUBPtr: number,
+    xPtr: number,
+    sPtr: number,
+    lamPtr: number,
+    nuPtr: number,
+    zLPtr: number,
+    zUPtr: number,
+    mu: number,
+    tau: number,
+    reg: number,
+    outDiagPtr: number,
+  ): number;
+  uc_dp_dispatch(
+    nGen: number,
+    nPeriods: number,
+    dtHours: number,
+    demandPtr: number,
+    reserveRatio: number,
+    pMinPtr: number,
+    pMaxPtr: number,
+    c1Ptr: number,
+    c0Ptr: number,
+    startupCostPtr: number,
+    shutdownCostPtr: number,
+    minUpPtr: number,
+    minDownPtr: number,
+    rampUpPtr: number,
+    rampDownPtr: number,
+    initStatePtr: number,
+    initPgPtr: number,
+    outCommitPtr: number,
+    outPgPtr: number,
+    outSummaryPtr: number,
+  ): number;
+  rlvr_eval_powergrid_batch(
+    nBus: number,
+    nBranch: number,
+    nGen: number,
+    slackBus: number,
+    fromPtr: number,
+    toPtr: number,
+    xPtr: number,
+    rateAPtr: number,
+    rateEmergPtr: number,
+    busLoadPtr: number,
+    busVmPtr: number,
+    busVMinPtr: number,
+    busVMaxPtr: number,
+    genBusPtr: number,
+    pMinPtr: number,
+    pMaxPtr: number,
+    c2Ptr: number,
+    c1Ptr: number,
+    c0Ptr: number,
+    pgBatchPtr: number,
+    numCandidates: number,
+    tolMw: number,
+    refCost: number,
+    ptdfPtr: number,
+    lodfPtr: number,
+    outVerdictsPtr: number,
+  ): number;
+
+  // Continuous & Hybrid Adjoint Kernels
+  adjoint_hermite_interp(
+    tapePtr: number,
+    nSegs: number,
+    nStates: number,
+    nAlg: number,
+    t: number,
+    hintSegIdx: number,
+    outXPtr: number,
+    outDxPtr: number,
+    outYPtr: number,
+  ): number;
+  adjoint_rk4_backward_step(
+    nStates: number,
+    nParams: number,
+    dt: number,
+    lambdaNextPtr: number,
+    jyNextPtr: number,
+    jyMidPtr: number,
+    jyCurrPtr: number,
+    gyNextPtr: number,
+    gyMidPtr: number,
+    gyCurrPtr: number,
+    jpQ1Ptr: number,
+    jpQ2Ptr: number,
+    outLambdaCurrPtr: number,
+    accumGradPPtr: number,
+  ): number;
+  adjoint_saltation_apply(
+    nStates: number,
+    lambdaPlusPtr: number,
+    fMinusPtr: number,
+    fPlusPtr: number,
+    normalPtr: number,
+    jacResetPtr: number,
+    denomTol: number,
+    outLambdaMinusPtr: number,
+  ): number;
+  adjoint_batch_quadrature(
+    nSteps: number,
+    nStates: number,
+    nParams: number,
+    timesPtr: number,
+    lambdasPtr: number,
+    jpsPtr: number,
+    dgDpPtr: number,
+    rule: number,
+    outGradPPtr: number,
+  ): number;
+
+  // Control Synthesis, Box QP & UQ Kernels
+  ctrl_solve_care(
+    aPtr: number,
+    sPtr: number,
+    qPtr: number,
+    n: number,
+    maxIter: number,
+    tol: number,
+    resTol: number,
+    outXPtr: number,
+  ): number;
+  ctrl_solve_box_qp(
+    hPtr: number,
+    gPtr: number,
+    lbPtr: number,
+    ubPtr: number,
+    x0Ptr: number,
+    n: number,
+    maxIter: number,
+    tol: number,
+    outXPtr: number,
+  ): number;
+  uq_pce_eval_basis(
+    xiPtr: number,
+    nSamples: number,
+    dim: number,
+    familiesPtr: number,
+    alphaBetaPtr: number,
+    maxDegree: number,
+    multiIndicesPtr: number,
+    numBasis: number,
+    outPsiPtr: number,
+  ): number;
+  uq_pce_fit_ols(
+    psiPtr: number,
+    yPtr: number,
+    nSamples: number,
+    numBasis: number,
+    ridgeLambda: number,
+    outCoeffsPtr: number,
+    outQ2LooPtr: number,
+  ): number;
+  uq_form_hlrf_step(
+    uPtr: number,
+    gradPtr: number,
+    gVal: number,
+    n: number,
+    stepSize: number,
+    outUNextPtr: number,
+    outDirPtr: number,
+    outAlphaPtr: number,
+    outStatsPtr: number,
+  ): number;
+  uq_fosm_moments(
+    y0Ptr: number,
+    jacPtr: number,
+    covXPtr: number,
+    m: number,
+    n: number,
+    outMeanYPtr: number,
+    outCovYPtr: number,
+    outStdYPtr: number,
+    outVarContribPtr: number,
+  ): number;
+  uq_sobol_halton_samples(
+    sequenceKind: number,
+    nSamples: number,
+    dim: number,
+    skip: number,
+    outPtr: number,
+  ): number;
+
+  // Optimizer Kernels (L-BFGS, Levenberg-Marquardt, Adam/AdamW, Dense SQP)
+  opt_lbfgs_two_loop(
+    n: number,
+    m: number,
+    sPtr: number,
+    yPtr: number,
+    rhoPtr: number,
+    gPtr: number,
+    hasBounds: number,
+    lbPtr: number,
+    ubPtr: number,
+    xPtr: number,
+    outDirPtr: number,
+  ): number;
+  opt_lm_step(
+    m: number,
+    n: number,
+    jacPtr: number,
+    resPtr: number,
+    lambda: number,
+    diagScaleMode: number,
+    outDxPtr: number,
+  ): number;
+  opt_adam_step(
+    n: number,
+    stepIdx: number,
+    lr: number,
+    beta1: number,
+    beta2: number,
+    eps: number,
+    weightDecay: number,
+    isAdamW: number,
+    paramsPtr: number,
+    gradsPtr: number,
+    mPtr: number,
+    vPtr: number,
+    hasBounds: number,
+    lbPtr: number,
+    ubPtr: number,
+  ): number;
+  opt_sqp_kkt_step(
+    n: number,
+    nEq: number,
+    hPtr: number,
+    jPtr: number,
+    gradPtr: number,
+    cPtr: number,
+    zPtr: number,
+    lbPtr: number,
+    ubPtr: number,
+    outDPtr: number,
+    outLambdaPtr: number,
+  ): number;
+  opt_sqp_bfgs_update(n: number, hPtr: number, sPtr: number, yPtr: number): number;
+
+  // DSP & Water Hydraulic Sensitivity Kernels
+  dsp_welch_psd(
+    signalPtr: number,
+    n: number,
+    sampleRate: number,
+    segLen: number,
+    overlap: number,
+    windowKind: number,
+    detrendMean: number,
+    outFreqPtr: number,
+    outPsdPtr: number,
+  ): number;
+  dsp_dwt_db4_forward(
+    signalPtr: number,
+    n: number,
+    levels: number,
+    outCoeffsPtr: number,
+    outLengthsPtr: number,
+  ): number;
+  dsp_dwt_db4_inverse(
+    coeffsPtr: number,
+    lengthsPtr: number,
+    levels: number,
+    outSignalPtr: number,
+  ): number;
+  dsp_biquad_sos_filter(
+    signalPtr: number,
+    n: number,
+    sosPtr: number,
+    numSections: number,
+    zeroPhase: number,
+    outPtr: number,
+  ): number;
+  dsp_savgol_filter(
+    signalPtr: number,
+    n: number,
+    coeffsPtr: number,
+    windowSize: number,
+    outPtr: number,
+  ): number;
+  water_gga_sensitivity_solve(
+    nJunc: number,
+    nPipes: number,
+    jacPtr: number,
+    pipeFromPtr: number,
+    pipeToPtr: number,
+    pipeCondPtr: number,
+    outDhDqPtr: number,
+    outDqPipeDqPtr: number,
+  ): number;
+
+  // WAM Residual MLP Trainer Kernels
+  wam_mlp_forward(
+    xPtr: number,
+    nSamples: number,
+    layerDimsPtr: number,
+    numLayers: number,
+    weightsPtr: number,
+    biasesPtr: number,
+    actKind: number,
+    outYPtr: number,
+  ): void;
+  wam_mlp_train_epoch(
+    xPtr: number,
+    yPtr: number,
+    nSamples: number,
+    batchSize: number,
+    layerDimsPtr: number,
+    numLayers: number,
+    weightsPtr: number,
+    biasesPtr: number,
+    mWeightsPtr: number,
+    vWeightsPtr: number,
+    mBiasesPtr: number,
+    vBiasesPtr: number,
+    epochStepBase: number,
+    lr: number,
+    l2Reg: number,
+    actKind: number,
+    shuffleOrderPtr: number,
+  ): number;
 }
 
 let _cachedExports: SimulateWasmExports | null = null;
@@ -891,6 +1275,97 @@ export function wasmOpfEvalAcBalanceAndJac(
     w.free(nPtr);
     w.free(mPtr);
     w.free(lPtr);
+  }
+}
+
+export function wasmSqpKktStep(
+  n: number,
+  nEq: number,
+  H: Float64Array,
+  J: Float64Array,
+  grad: Float64Array,
+  c: Float64Array,
+  z: Float64Array,
+  lb: Float64Array,
+  ub: Float64Array,
+  outD?: Float64Array,
+  outLambda?: Float64Array,
+): { d: Float64Array; lambda: Float64Array } | null {
+  const w = getSimulateWasmSync();
+  if (!w || typeof w.opt_sqp_kkt_step !== "function" || n <= 0 || nEq < 0) return null;
+  if (H.length < n * n || grad.length < n || z.length < n || lb.length < n || ub.length < n) return null;
+  if (nEq > 0 && (J.length < nEq * n || c.length < nEq)) return null;
+
+  const hPtr = w.alloc(n * n * 8);
+  const jPtr = nEq > 0 ? w.alloc(nEq * n * 8) : 0;
+  const gPtr = w.alloc(n * 8);
+  const cPtr = nEq > 0 ? w.alloc(nEq * 8) : 0;
+  const zPtr = w.alloc(n * 8);
+  const lbPtr = w.alloc(n * 8);
+  const ubPtr = w.alloc(n * 8);
+  const outDPtr = w.alloc(n * 8);
+  const outLamPtr = nEq > 0 ? w.alloc(nEq * 8) : 0;
+
+  try {
+    const buf = w.memory.buffer;
+    new Float64Array(buf, hPtr, n * n).set(H.subarray(0, n * n));
+    if (nEq > 0) {
+      new Float64Array(buf, jPtr, nEq * n).set(J.subarray(0, nEq * n));
+      new Float64Array(buf, cPtr, nEq).set(c.subarray(0, nEq));
+    }
+    new Float64Array(buf, gPtr, n).set(grad.subarray(0, n));
+    new Float64Array(buf, zPtr, n).set(z.subarray(0, n));
+    new Float64Array(buf, lbPtr, n).set(lb.subarray(0, n));
+    new Float64Array(buf, ubPtr, n).set(ub.subarray(0, n));
+
+    const ok = w.opt_sqp_kkt_step(n, nEq, hPtr, jPtr, gPtr, cPtr, zPtr, lbPtr, ubPtr, outDPtr, outLamPtr);
+    if (ok !== 1) return null;
+
+    const outBuf = w.memory.buffer;
+    const d = outD && outD.length >= n ? outD : new Float64Array(n);
+    const lambda = outLambda && outLambda.length >= nEq ? outLambda : new Float64Array(nEq);
+    d.set(new Float64Array(outBuf, outDPtr, n));
+    if (nEq > 0) {
+      lambda.set(new Float64Array(outBuf, outLamPtr, nEq));
+    }
+    return { d, lambda };
+  } finally {
+    w.free(hPtr);
+    if (jPtr) w.free(jPtr);
+    w.free(gPtr);
+    if (cPtr) w.free(cPtr);
+    w.free(zPtr);
+    w.free(lbPtr);
+    w.free(ubPtr);
+    w.free(outDPtr);
+    if (outLamPtr) w.free(outLamPtr);
+  }
+}
+
+export function wasmSqpBfgsUpdate(n: number, H: Float64Array, s: Float64Array, y: Float64Array): boolean {
+  const w = getSimulateWasmSync();
+  if (!w || typeof w.opt_sqp_bfgs_update !== "function" || n <= 0) return false;
+  if (H.length < n * n || s.length < n || y.length < n) return false;
+
+  const hPtr = w.alloc(n * n * 8);
+  const sPtr = w.alloc(n * 8);
+  const yPtr = w.alloc(n * 8);
+
+  try {
+    const buf = w.memory.buffer;
+    new Float64Array(buf, hPtr, n * n).set(H.subarray(0, n * n));
+    new Float64Array(buf, sPtr, n).set(s.subarray(0, n));
+    new Float64Array(buf, yPtr, n).set(y.subarray(0, n));
+
+    const ok = w.opt_sqp_bfgs_update(n, hPtr, sPtr, yPtr);
+    if (ok !== 1) return false;
+
+    H.set(new Float64Array(w.memory.buffer, hPtr, n * n));
+    return true;
+  } finally {
+    w.free(hPtr);
+    w.free(sPtr);
+    w.free(yPtr);
   }
 }
 

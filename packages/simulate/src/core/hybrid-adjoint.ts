@@ -26,6 +26,7 @@ import {
   type DAEBuilder,
   type EventRelaxerOptions,
 } from "@modelscript/runtime";
+import { getSimulateWasmSync } from "../wasm/simulate-wasm.js";
 import type { DaeAdjointSolverOptions, DaeAdjointSolverResult } from "./dae-adjoint-solver.js";
 import { DenseHermiteCheckpointTape } from "./dense-checkpoint-tape.js";
 import type { ArenaSimulationResult } from "./simulate-arena.js";
@@ -577,18 +578,78 @@ export class HybridAdjointSolver {
 
           // State adjoint jump:
           // lambda(tE^-) = [dDelta/dx]^T lambda(tE^+) + (lambda(tE^+)^T (dxPlus - D_x Delta * dxMinus) / hDot) * grad_x h(tE^-)
-          for (const sName of this.stateNames) {
-            let jumpedLambda = 0;
-            for (const [targetName, row] of jacResetX) {
-              if (row.has(sName)) {
-                jumpedLambda += (row.get(sName) ?? 0) * (lambdaOld.get(targetName) ?? 0);
+          const wasm = getSimulateWasmSync();
+          let saltationAppliedWasm = false;
+          if (wasm && nStates > 0) {
+            const lamPlusPtr = wasm.alloc(nStates * 8);
+            const fMinusPtr = wasm.alloc(nStates * 8);
+            const fPlusPtr = wasm.alloc(nStates * 8);
+            const normalPtr = wasm.alloc(nStates * 8);
+            const jacResetPtr = wasm.alloc(nStates * nStates * 8);
+            const outLamMinusPtr = wasm.alloc(nStates * 8);
+            try {
+              const lamPlusView = new Float64Array(wasm.memory.buffer, lamPlusPtr, nStates);
+              const fMinusView = new Float64Array(wasm.memory.buffer, fMinusPtr, nStates);
+              const fPlusView = new Float64Array(wasm.memory.buffer, fPlusPtr, nStates);
+              const normalView = new Float64Array(wasm.memory.buffer, normalPtr, nStates);
+              const jacResetView = new Float64Array(wasm.memory.buffer, jacResetPtr, nStates * nStates);
+              jacResetView.fill(0.0);
+
+              for (let i = 0; i < nStates; i++) {
+                const sName = this.stateNames[i]!;
+                lamPlusView[i] = lambdaOld.get(sName) ?? 0;
+                fMinusView[i] = occ.dxMinus.get(sName) ?? 0;
+                fPlusView[i] = occ.dxPlus.get(sName) ?? 0;
+                normalView[i] = gradH_x.get(sName) ?? 0;
+                const row = jacResetX.get(sName);
+                if (row) {
+                  for (let j = 0; j < nStates; j++) {
+                    jacResetView[i * nStates + j] = row.get(this.stateNames[j]!) ?? 0;
+                  }
+                }
               }
+
+              const rc = wasm.adjoint_saltation_apply(
+                nStates,
+                lamPlusPtr,
+                fMinusPtr,
+                fPlusPtr,
+                normalPtr,
+                jacResetPtr,
+                1e-12,
+                outLamMinusPtr,
+              );
+              if (rc >= 0) {
+                const outLam = new Float64Array(wasm.memory.buffer, outLamMinusPtr, nStates);
+                for (let i = 0; i < nStates; i++) {
+                  lambda.set(this.stateNames[i]!, outLam[i]!);
+                }
+                saltationAppliedWasm = true;
+              }
+            } finally {
+              wasm.free(lamPlusPtr);
+              wasm.free(fMinusPtr);
+              wasm.free(fPlusPtr);
+              wasm.free(normalPtr);
+              wasm.free(jacResetPtr);
+              wasm.free(outLamMinusPtr);
             }
-            const ghX = gradH_x.get(sName) ?? 0;
-            if (ghX !== 0 && Math.abs(hDot) > 1e-12) {
-              jumpedLambda += (lambdaDotDeltaF / hDot) * ghX;
+          }
+
+          if (!saltationAppliedWasm) {
+            for (const sName of this.stateNames) {
+              let jumpedLambda = 0;
+              for (const [targetName, row] of jacResetX) {
+                if (row.has(sName)) {
+                  jumpedLambda += (row.get(sName) ?? 0) * (lambdaOld.get(targetName) ?? 0);
+                }
+              }
+              const ghX = gradH_x.get(sName) ?? 0;
+              if (ghX !== 0 && Math.abs(hDot) > 1e-12) {
+                jumpedLambda += (lambdaDotDeltaF / hDot) * ghX;
+              }
+              lambda.set(sName, jumpedLambda);
             }
-            lambda.set(sName, jumpedLambda);
           }
         }
       }

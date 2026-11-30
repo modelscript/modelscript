@@ -135,11 +135,76 @@ export interface DiagramCstTree {
   rootNode?: DiagramCstNode | null | undefined;
 }
 
+function isSysmlErrorCstNode(node: DiagramCstNode | null | undefined): boolean {
+  if (!node) return true;
+  if (node.type === "ERROR") return true;
+  const anyNode = node as unknown as {
+    isError?: boolean | (() => boolean);
+    isMissing?: boolean | (() => boolean);
+  };
+  if (typeof anyNode.isError === "function" ? anyNode.isError() : Boolean(anyNode.isError)) return true;
+  if (typeof anyNode.isMissing === "function" ? anyNode.isMissing() : Boolean(anyNode.isMissing)) return true;
+  return false;
+}
+
+function isSysmlIdentChar(code: number): boolean {
+  return (code >= 65 && code <= 90) || (code >= 97 && code <= 122) || (code >= 48 && code <= 57) || code === 95;
+}
+
+function containsWholeSysmlIdent(text: string, ident: string): boolean {
+  if (!ident) return true;
+  let pos = 0;
+  while (pos <= text.length - ident.length) {
+    const idx = text.indexOf(ident, pos);
+    if (idx === -1) return false;
+    const beforeOk = idx === 0 || !isSysmlIdentChar(text.charCodeAt(idx - 1));
+    const afterIdx = idx + ident.length;
+    const afterOk = afterIdx >= text.length || !isSysmlIdentChar(text.charCodeAt(afterIdx));
+    if (beforeOk && afterOk) return true;
+    pos = idx + 1;
+  }
+  return false;
+}
+
+function buildSysmlNodeDeleteEdit(
+  lines: string[],
+  startLine: number,
+  startCol: number,
+  endLine: number,
+  endCol: number,
+): TextEdit {
+  const startLineText = lines[startLine] ?? "";
+  const endLineText = lines[endLine] ?? "";
+  const before = startLineText.slice(0, startCol).trim();
+  const afterRaw = endLineText.slice(endCol);
+  let consumedEndCol = endCol;
+  // Consume an immediately trailing `;` if it sits outside the CST node span
+  let ws = 0;
+  while (ws < afterRaw.length && (afterRaw[ws] === " " || afterRaw[ws] === "\t")) ws++;
+  if (afterRaw[ws] === ";") {
+    consumedEndCol = endCol + ws + 1;
+  }
+  const afterRemaining = endLineText.slice(consumedEndCol).trim();
+  const isWholeLine = before === "" && (afterRemaining === "" || afterRemaining.startsWith("//"));
+  if (isWholeLine) {
+    if (endLine + 1 < lines.length) {
+      return TextEdit.del(Range.create(startLine, 0, endLine + 1, 0));
+    }
+    return TextEdit.del(Range.create(startLine, 0, endLine, endLineText.length));
+  }
+  // Shared line (e.g. `package P { part a : A; part b : B; }`): delete only the intra-line span + trailing spaces
+  let trimEndCol = consumedEndCol;
+  while (trimEndCol < endLineText.length && (endLineText[trimEndCol] === " " || endLineText[trimEndCol] === "\t")) {
+    trimEndCol++;
+  }
+  return TextEdit.del(Range.create(startLine, startCol, endLine, trimEndCol));
+}
+
 /**
  * Searches the parsed CST tree for a definition or usage node whose identifier matches `name`.
  */
 export function findCstNodeByName(node: DiagramCstNode | null | undefined, name: string): DiagramCstNode | null {
-  if (!node) return null;
+  if (!node || isSysmlErrorCstNode(node)) return null;
   const isDecl =
     node.type?.endsWith("Usage") ||
     node.type?.endsWith("Def") ||
@@ -151,6 +216,7 @@ export function findCstNodeByName(node: DiagramCstNode | null | undefined, name:
   const children = getCstNodeChildren(node);
   if (isDecl) {
     for (const child of children) {
+      if (isSysmlErrorCstNode(child)) continue;
       if (
         (child.type === "Name" || child.type === "Identifier" || child.type?.includes("Identification")) &&
         child.text === name
@@ -223,7 +289,7 @@ export function findCstConnectionNodes(
 ): DiagramCstNode[] {
   const matches: DiagramCstNode[] = [];
   function walk(node: DiagramCstNode | null | undefined) {
-    if (!node) return;
+    if (!node || isSysmlErrorCstNode(node)) return;
     const isConn =
       node.type === "ConnectionUsage" ||
       node.type === "TransitionUsage" ||
@@ -231,7 +297,7 @@ export function findCstConnectionNodes(
       node.type?.includes("Succession");
     if (isConn) {
       const text = node.text || "";
-      if ((text.includes(source) && text.includes(target)) || (text.includes(target) && text.includes(source))) {
+      if (containsWholeSysmlIdent(text, source) && containsWholeSysmlIdent(text, target)) {
         matches.push(node);
       }
     }
@@ -539,18 +605,21 @@ export function computeSysML2ElementDelete(
   const lines = docText.split("\n");
   const edits: TextEdit[] = [];
   const nameSet = new Set(elementNames);
+  const effectiveRoot = tree?.rootNode ?? (parseSysmlSource(docText) as unknown as DiagramCstNode | null);
 
   for (const name of nameSet) {
-    if (tree?.rootNode) {
-      const cstNode = findCstNodeByName(tree.rootNode, name);
+    if (effectiveRoot) {
+      const cstNode = findCstNodeByName(effectiveRoot, name);
       if (cstNode?.startPosition && cstNode?.endPosition) {
-        const startLine = cstNode.startPosition.row;
-        const endLine = cstNode.endPosition.row;
-        if (endLine + 1 < lines.length) {
-          edits.push(TextEdit.del(Range.create(startLine, 0, endLine + 1, 0)));
-        } else {
-          edits.push(TextEdit.del(Range.create(startLine, 0, endLine, lines[endLine]?.length ?? 0)));
-        }
+        edits.push(
+          buildSysmlNodeDeleteEdit(
+            lines,
+            cstNode.startPosition.row,
+            cstNode.startPosition.column,
+            cstNode.endPosition.row,
+            cstNode.endPosition.column,
+          ),
+        );
         continue;
       }
     }
@@ -558,6 +627,23 @@ export function computeSysML2ElementDelete(
     // Fallback: regex search
     const { startLine, endLine } = findElementRange(lines, name);
     if (startLine === -1) continue;
+
+    if (startLine === endLine) {
+      const singleLine = lines[startLine] ?? "";
+      const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      const inlineRe = new RegExp(
+        `\\b(?:part|port|attribute|item|action|state|calc|requirement|concern|constraint|connection|interface|allocation|flow|actor|view|viewpoint|rendering|occurrence|use\\s+case|analysis|verification|case|enum|package)(?:\\s+def)?\\s+${escaped}\\b[^;{]*;\\s*`,
+      );
+      const inlineMatch = inlineRe.exec(singleLine);
+      if (inlineMatch && (singleLine.includes("{") || singleLine.includes("}"))) {
+        edits.push(
+          TextEdit.del(
+            Range.create(startLine, inlineMatch.index, startLine, inlineMatch.index + inlineMatch[0].length),
+          ),
+        );
+        continue;
+      }
+    }
 
     if (endLine + 1 < lines.length) {
       edits.push(TextEdit.del(Range.create(startLine, 0, endLine + 1, 0)));
@@ -567,27 +653,32 @@ export function computeSysML2ElementDelete(
   }
 
   // Also delete connection usages that reference deleted elements
-  if (tree?.rootNode) {
+  let foundViaCst = false;
+  if (effectiveRoot) {
     for (const name of nameSet) {
-      const conns = findCstConnectionNodes(tree.rootNode, name, "");
+      const conns = findCstConnectionNodes(effectiveRoot, name, "");
       for (const conn of conns) {
         if (conn.startPosition && conn.endPosition) {
-          const cs = conn.startPosition.row;
-          const ce = conn.endPosition.row;
-          if (ce + 1 < lines.length) {
-            edits.push(TextEdit.del(Range.create(cs, 0, ce + 1, 0)));
-          } else {
-            edits.push(TextEdit.del(Range.create(cs, 0, ce, lines[ce]?.length ?? 0)));
-          }
+          foundViaCst = true;
+          edits.push(
+            buildSysmlNodeDeleteEdit(
+              lines,
+              conn.startPosition.row,
+              conn.startPosition.column,
+              conn.endPosition.row,
+              conn.endPosition.column,
+            ),
+          );
         }
       }
     }
-  } else {
+  }
+  if (!effectiveRoot || !foundViaCst) {
     for (let i = 0; i < lines.length; i++) {
       const line = lines[i]!.trim();
       if (line.startsWith("connection") && line.includes("connect")) {
         for (const name of nameSet) {
-          if (line.includes(name)) {
+          if (containsWholeSysmlIdent(line, name)) {
             const { startLine: cs, endLine: ce } = findStatementRange(lines, i);
             if (ce + 1 < lines.length) {
               edits.push(TextEdit.del(Range.create(cs, 0, ce + 1, 0)));
@@ -776,18 +867,21 @@ export function computeSysML2ConnectionDelete(
 ): TextEdit[] {
   const lines = docText.split("\n");
   const edits: TextEdit[] = [];
+  const effectiveRoot = tree?.rootNode ?? (parseSysmlSource(docText) as unknown as DiagramCstNode | null);
 
-  if (tree?.rootNode) {
-    const conns = findCstConnectionNodes(tree.rootNode, source, target);
+  if (effectiveRoot) {
+    const conns = findCstConnectionNodes(effectiveRoot, source, target);
     for (const conn of conns) {
       if (conn.startPosition && conn.endPosition) {
-        const startLine = conn.startPosition.row;
-        const endLine = conn.endPosition.row;
-        if (endLine + 1 < lines.length) {
-          edits.push(TextEdit.del(Range.create(startLine, 0, endLine + 1, 0)));
-        } else {
-          edits.push(TextEdit.del(Range.create(startLine, 0, endLine, lines[endLine]?.length ?? 0)));
-        }
+        edits.push(
+          buildSysmlNodeDeleteEdit(
+            lines,
+            conn.startPosition.row,
+            conn.startPosition.column,
+            conn.endPosition.row,
+            conn.endPosition.column,
+          ),
+        );
       }
     }
     if (edits.length > 0) {
@@ -798,10 +892,7 @@ export function computeSysML2ConnectionDelete(
   // Fallback: line scanning
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i]!.trim();
-    if (
-      line.includes("connect") &&
-      ((line.includes(source) && line.includes(target)) || (line.includes(target) && line.includes(source)))
-    ) {
+    if (line.includes("connect") && containsWholeSysmlIdent(line, source) && containsWholeSysmlIdent(line, target)) {
       const { startLine, endLine } = findStatementRange(lines, i);
       if (endLine + 1 < lines.length) {
         edits.push(TextEdit.del(Range.create(startLine, 0, endLine + 1, 0)));

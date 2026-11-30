@@ -165,9 +165,9 @@ export function stepSynchronousMachine(st: SynchronousMachineState, vVec: Float6
 
   // 2. Stator subtransient algebraic current equations:
   //    E''_q - V_q = R_a * I_q + X''_d * I_d  => I_d ≈ (E''_q - V_q) / X''_d
-  //    V_d - E''_d = X''_q * I_q - R_a * I_d  => I_q ≈ (V_d - E''_d) / X''_q + pmPu * 0.5
+  //    V_d - E''_d = X''_q * I_q - R_a * I_d  => I_q ≈ (V_d - E''_d) / X''_q
   const idPu = Math.max(-5.0, Math.min(5.0, (st.eqDoublePrimePu - vqPu) / xd2));
-  const iqPu = Math.max(-5.0, Math.min(5.0, (vdPu - st.edDoublePrimePu) / xq2 + pmPu * Math.max(0.2, vqPu)));
+  const iqPu = Math.max(-5.0, Math.min(5.0, (vdPu - st.edDoublePrimePu) / xq2));
 
   // 3. Air-gap electromagnetic torque: T_e = E''_q * I_q + E''_d * I_d + (X''_q - X''_d) * I_d * I_q
   const tePu = st.eqDoublePrimePu * iqPu + st.edDoublePrimePu * idPu;

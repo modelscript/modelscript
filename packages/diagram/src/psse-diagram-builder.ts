@@ -38,6 +38,7 @@ export interface PsseBranchLike {
   b: number;
   rateA?: number | undefined;
   st: number;
+  vertices?: { x: number; y: number }[] | undefined;
 }
 
 export interface PsseTransformerLike {
@@ -52,6 +53,8 @@ export interface PsseTransformerLike {
   x12?: number | undefined;
   sbase12?: number | undefined;
   stat: number;
+  vertices?: { x: number; y: number }[] | undefined;
+  tertiaryVertices?: { x: number; y: number }[] | undefined;
 }
 
 export interface PsseGeneratorLike {
@@ -110,6 +113,9 @@ export interface PsseTwoTerminalDcLike {
   vschd?: number | undefined;
   ipr?: number | undefined;
   ipi?: number | undefined;
+  recPosition?: { x: number; y: number } | undefined;
+  invPosition?: { x: number; y: number } | undefined;
+  vertices?: { x: number; y: number }[] | undefined;
 }
 
 export interface PsseVscDcLike {
@@ -117,6 +123,9 @@ export interface PsseVscDcLike {
   mdc: number;
   ibus1?: number | undefined;
   ibus2?: number | undefined;
+  recPosition?: { x: number; y: number } | undefined;
+  invPosition?: { x: number; y: number } | undefined;
+  vertices?: { x: number; y: number }[] | undefined;
 }
 
 /**
@@ -1278,12 +1287,15 @@ export function buildPsseDiagram(
     const parallelIndex = pairIndices.get(pairKey) ?? 0;
     pairIndices.set(pairKey, parallelIndex + 1);
 
-    let vertices: { x: number; y: number }[] | undefined;
+    let vertices: { x: number; y: number }[] | undefined =
+      Array.isArray(br.vertices) && br.vertices.length > 0 ? br.vertices : undefined;
     let sourcePort: string | undefined;
     let targetPort: string | undefined;
     const gridI = busGridPos.get(br.i);
     const gridJ = busGridPos.get(toBus);
-    if (
+    if (vertices) {
+      // Explicit .sld sidecar vertices override heuristic bypass/parallel routing
+    } else if (
       gridI &&
       gridJ &&
       gridI.row === gridJ.row &&
@@ -1431,6 +1443,7 @@ export function buildPsseDiagram(
         shape: "edge",
         source: { cell: `bus_${t.i}` },
         target: { cell: `bus_${t.j}` },
+        ...(Array.isArray(t.vertices) && t.vertices.length > 0 ? { vertices: t.vertices } : {}),
         ...(xfLabel
           ? {
               label: xfLabel,
@@ -1492,6 +1505,9 @@ export function buildPsseDiagram(
           shape: "edge",
           source: { cell: `bus_${t.i}` },
           target: { cell: `bus_${t.k}` },
+          ...(Array.isArray(t.tertiaryVertices) && t.tertiaryVertices.length > 0
+            ? { vertices: t.tertiaryVertices }
+            : {}),
           ...(w3Label
             ? {
                 label: w3Label,
@@ -1543,8 +1559,24 @@ export function buildPsseDiagram(
     stroke: string;
     setvl?: number | undefined;
     vschd?: number | undefined;
+    recPosition?: { x: number; y: number } | undefined;
+    invPosition?: { x: number; y: number } | undefined;
+    vertices?: { x: number; y: number }[] | undefined;
   }): void => {
-    const { prefix, dcType, fromBus, toBus, dcName, edgeLabel, stroke, setvl, vschd } = params;
+    const {
+      prefix,
+      dcType,
+      fromBus,
+      toBus,
+      dcName,
+      edgeLabel,
+      stroke,
+      setvl,
+      vschd,
+      recPosition,
+      invPosition,
+      vertices,
+    } = params;
     const edgeId = `${prefix}_${fromBus}_${toBus}_${dcName}`;
     const posFrom = busCoords.get(fromBus);
     const posTo = busCoords.get(toBus);
@@ -1555,6 +1587,7 @@ export function buildPsseDiagram(
         shape: "edge",
         source: { cell: `bus_${fromBus}` },
         target: { cell: `bus_${toBus}` },
+        ...(Array.isArray(vertices) && vertices.length > 0 ? { vertices } : {}),
         ...(edgeLabel ? { label: edgeLabel } : {}),
         attrs: {
           line: {
@@ -1590,10 +1623,10 @@ export function buildPsseDiagram(
     const alongOffset = Math.min(98, Math.max(58, dist * 0.28));
     const perpShift = linkIdx === 0 ? 0 : (linkIdx % 2 === 1 ? 1 : -1) * Math.ceil(linkIdx / 2) * 58;
 
-    const recCx = Math.round(posFrom.x + ux * alongOffset + nx * perpShift);
-    const recCy = Math.round(posFrom.y + uy * alongOffset + ny * perpShift);
-    const invCx = Math.round(posTo.x - ux * alongOffset + nx * perpShift);
-    const invCy = Math.round(posTo.y - uy * alongOffset + ny * perpShift);
+    const recCx = recPosition ? Math.round(recPosition.x) : Math.round(posFrom.x + ux * alongOffset + nx * perpShift);
+    const recCy = recPosition ? Math.round(recPosition.y) : Math.round(posFrom.y + uy * alongOffset + ny * perpShift);
+    const invCx = invPosition ? Math.round(invPosition.x) : Math.round(posTo.x - ux * alongOffset + nx * perpShift);
+    const invCy = invPosition ? Math.round(invPosition.y) : Math.round(posTo.y - uy * alongOffset + ny * perpShift);
 
     const recId = `${prefix}_rec_${fromBus}_${toBus}_${dcName}`;
     const invId = `${prefix}_inv_${fromBus}_${toBus}_${dcName}`;
@@ -1728,6 +1761,7 @@ export function buildPsseDiagram(
       shape: "edge",
       source: { cell: recId },
       target: { cell: invId },
+      ...(Array.isArray(vertices) && vertices.length > 0 ? { vertices } : {}),
       ...(edgeLabel ? { label: edgeLabel } : {}),
       attrs: {
         line: {
@@ -1764,6 +1798,9 @@ export function buildPsseDiagram(
         stroke: "#a855f7",
         setvl: dc.setvl,
         vschd: dc.vschd,
+        recPosition: dc.recPosition,
+        invPosition: dc.invPosition,
+        vertices: dc.vertices,
       });
     }
   }
@@ -1782,6 +1819,9 @@ export function buildPsseDiagram(
         dcName: vscName,
         edgeLabel: vscLabel,
         stroke: "#c084fc",
+        recPosition: vsc.recPosition,
+        invPosition: vsc.invPosition,
+        vertices: vsc.vertices,
       });
     }
   }
@@ -1975,7 +2015,43 @@ export function renderPsseSvg(
   let maxY = -Infinity;
 
   type BBox = { x: number; y: number; w: number; h: number };
-  const occupiedBoxes: BBox[] = [];
+  const SPATIAL_CELL = 120;
+  const occupiedGrid = new Map<string, BBox[]>();
+
+  function insertOccupiedBox(box: BBox): void {
+    const x0 = Math.floor(box.x / SPATIAL_CELL);
+    const x1 = Math.floor((box.x + box.w) / SPATIAL_CELL);
+    const y0 = Math.floor(box.y / SPATIAL_CELL);
+    const y1 = Math.floor((box.y + box.h) / SPATIAL_CELL);
+    for (let gx = x0; gx <= x1; gx++) {
+      for (let gy = y0; gy <= y1; gy++) {
+        const key = `${gx}:${gy}`;
+        let bucket = occupiedGrid.get(key);
+        if (!bucket) {
+          bucket = [];
+          occupiedGrid.set(key, bucket);
+        }
+        bucket.push(box);
+      }
+    }
+  }
+
+  function hasOccupiedCollision(box: BBox): boolean {
+    const x0 = Math.floor(box.x / SPATIAL_CELL);
+    const x1 = Math.floor((box.x + box.w) / SPATIAL_CELL);
+    const y0 = Math.floor(box.y / SPATIAL_CELL);
+    const y1 = Math.floor((box.y + box.h) / SPATIAL_CELL);
+    for (let gx = x0; gx <= x1; gx++) {
+      for (let gy = y0; gy <= y1; gy++) {
+        const bucket = occupiedGrid.get(`${gx}:${gy}`);
+        if (!bucket) continue;
+        for (const occ of bucket) {
+          if (boxesOverlap(box, occ)) return true;
+        }
+      }
+    }
+    return false;
+  }
 
   const cellMap = new Map<string, PsseDiagramCell>();
   for (const cell of diag.cells) {
@@ -1991,7 +2067,7 @@ export function renderPsseSvg(
       if (cell.x + w > maxX) maxX = cell.x + w;
       if (cell.y + h > maxY) maxY = cell.y + h;
       // Register every node's bounding box (+ padding) to prevent edge labels from overlapping nodes
-      occupiedBoxes.push({ x: cell.x - 8, y: cell.y - topExtra - 6, w: w + 16, h: h + topExtra + 12 });
+      insertOccupiedBox({ x: cell.x - 8, y: cell.y - topExtra - 6, w: w + 16, h: h + topExtra + 12 });
     }
   }
 
@@ -2045,21 +2121,14 @@ export function renderPsseSvg(
         const cx = base.x + nx * off;
         const cy = base.y + ny * off;
         const box: BBox = { x: cx - pillW / 2 - 4, y: cy - pillH / 2 - 3, w: pillW + 8, h: pillH + 6 };
-        let collides = false;
-        for (const occ of occupiedBoxes) {
-          if (boxesOverlap(box, occ)) {
-            collides = true;
-            break;
-          }
-        }
-        if (!collides) {
-          occupiedBoxes.push(box);
+        if (!hasOccupiedCollision(box)) {
+          insertOccupiedBox(box);
           return { x: cx, y: cy };
         }
       }
     }
     const fallback = sampleAt(0.5);
-    occupiedBoxes.push({ x: fallback.x - pillW / 2, y: fallback.y - pillH / 2, w: pillW, h: pillH });
+    insertOccupiedBox({ x: fallback.x - pillW / 2, y: fallback.y - pillH / 2, w: pillW, h: pillH });
     return fallback;
   }
 

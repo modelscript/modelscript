@@ -257,21 +257,80 @@ export function psseToEmtNetlist(psseCase: PsseCase, options?: PsseToEmtOptions)
       const tertBusId = String(xfmr.k);
       const tertBus = psseCase.buses.get(xfmr.k);
       const baseKv3 = tertBus && tertBus.baseKv > 0 ? tertBus.baseKv : 13.8;
-      const w3Id = `XFMR_${xfmr.i}_${xfmr.k}_${xfmr.ckt.trim() || xfmrIdx}_W3`;
-      transformers.push({
-        id: w3Id,
-        fromBus: fromBusId,
-        toBus: tertBusId,
-        mvaRating: xfmr.sbase31 && xfmr.sbase31 > 0 ? xfmr.sbase31 : sbase,
-        primaryKv: baseKv1,
-        secondaryKv: baseKv3,
-        leakageReactancePu: xfmr.x31 ?? xfmr.x12,
-        noLoadLossesPu: 0,
-        tapRatio: 1.0,
-        phaseShiftDeg: -30.0,
-        windingConnection: "Yg-D",
-      });
-      buses.get(fromBusId)?.connectedBranchIds.push(w3Id);
+      const starBusId = `STAR_${xfmr.i}_${xfmr.j}_${xfmr.k}_${xfmr.ckt.trim() || xfmrIdx}`;
+      if (!buses.has(starBusId)) {
+        buses.set(starBusId, {
+          id: starBusId,
+          name: starBusId,
+          baseKv: baseKv1,
+          phaseCount: 3,
+          connectedBranchIds: [],
+        });
+      }
+
+      // Remove direct i->j entry pushed above and replace with 3-winding delta-to-star legs Z1, Z2, Z3
+      transformers.pop();
+      buses.get(fromBusId)?.connectedBranchIds.pop();
+      buses.get(toBusId)?.connectedBranchIds.pop();
+
+      const scaleX = (xVal: number, sb: number | undefined): number => {
+        if (xfmr.cz === 2 && sb && sb > 0) return xVal * (sbase / sb);
+        return xVal;
+      };
+      const x12Pu = scaleX(xfmr.x12, xfmr.sbase12);
+      const x23Pu = scaleX(xfmr.x23 ?? xfmr.x12, xfmr.sbase23 ?? xfmr.sbase12);
+      const x31Pu = scaleX(xfmr.x31 ?? xfmr.x12, xfmr.sbase31 ?? xfmr.sbase12);
+      const x1Star = Math.max(1e-4, 0.5 * (x12Pu + x31Pu - x23Pu));
+      const x2Star = Math.max(1e-4, 0.5 * (x12Pu + x23Pu - x31Pu));
+      const x3Star = Math.max(1e-4, 0.5 * (x23Pu + x31Pu - x12Pu));
+
+      const w1Id = `${xfmrId}_W1`;
+      const w2Id = `${xfmrId}_W2`;
+      const w3Id = `${xfmrId}_W3`;
+      transformers.push(
+        {
+          id: w1Id,
+          fromBus: fromBusId,
+          toBus: starBusId,
+          mvaRating: xfmr.sbase12 > 0 ? xfmr.sbase12 : sbase,
+          primaryKv: baseKv1,
+          secondaryKv: baseKv1,
+          leakageReactancePu: x1Star,
+          noLoadLossesPu: xfmr.mag1,
+          tapRatio: xfmr.windv1 > 0 ? xfmr.windv1 : 1.0,
+          phaseShiftDeg,
+          windingConnection,
+        },
+        {
+          id: w2Id,
+          fromBus: starBusId,
+          toBus: toBusId,
+          mvaRating: xfmr.sbase23 && xfmr.sbase23 > 0 ? xfmr.sbase23 : sbase,
+          primaryKv: baseKv1,
+          secondaryKv: baseKv2,
+          leakageReactancePu: x2Star,
+          noLoadLossesPu: 0,
+          tapRatio: xfmr.windv2 && xfmr.windv2 > 0 ? 1.0 / xfmr.windv2 : 1.0,
+          phaseShiftDeg: 0.0,
+          windingConnection: "Yg-Yg",
+        },
+        {
+          id: w3Id,
+          fromBus: starBusId,
+          toBus: tertBusId,
+          mvaRating: xfmr.sbase31 && xfmr.sbase31 > 0 ? xfmr.sbase31 : sbase,
+          primaryKv: baseKv1,
+          secondaryKv: baseKv3,
+          leakageReactancePu: x3Star,
+          noLoadLossesPu: 0,
+          tapRatio: xfmr.windv3 && xfmr.windv3 > 0 ? 1.0 / xfmr.windv3 : 1.0,
+          phaseShiftDeg: -30.0,
+          windingConnection: "Yg-D",
+        },
+      );
+      buses.get(fromBusId)?.connectedBranchIds.push(w1Id);
+      buses.get(starBusId)?.connectedBranchIds.push(w1Id, w2Id, w3Id);
+      buses.get(toBusId)?.connectedBranchIds.push(w2Id);
       buses.get(tertBusId)?.connectedBranchIds.push(w3Id);
     }
   }
@@ -380,7 +439,7 @@ export function psseToEmtNetlist(psseCase: PsseCase, options?: PsseToEmtOptions)
     const busId = String(sw.i);
     const bus = psseCase.buses.get(sw.i);
     const baseKv = bus && bus.baseKv > 0 ? bus.baseKv : 138.0;
-    const bMvar = sw.binit + sw.n1 * sw.b1;
+    const bMvar = Math.abs(sw.binit) > 1e-6 ? sw.binit : sw.n1 * sw.b1;
     const swTag = `SWSHUNT_${sw.i}_${switchedShuntIdx}`;
 
     if (bMvar > 0.001) {
@@ -422,31 +481,52 @@ export function psseToEmtNetlist(psseCase: PsseCase, options?: PsseToEmtOptions)
 
       if (name === "GENROU" || name === "GENSAL" || name === "GENCLS") {
         emtTargetKind = "sync_generator";
+        const np = rec.namedParams;
         if (name === "GENCLS") {
-          params["H"] = rec.con[0] ?? 4.0;
-          params["D"] = rec.con[1] ?? 2.0;
+          params["H"] = np["H"] ?? rec.con[0] ?? 4.0;
+          params["D"] = np["D"] ?? rec.con[1] ?? 2.0;
+        } else if (name === "GENSAL") {
+          params["Td0p"] = np["Td0p"] ?? np["Tdp0"] ?? rec.con[0] ?? 6.0;
+          params["Td0pp"] = np["Td0pp"] ?? np["Tdpp0"] ?? rec.con[1] ?? 0.05;
+          params["H"] = np["H"] ?? rec.con[3] ?? 4.0;
+          params["D"] = np["D"] ?? rec.con[4] ?? 2.0;
+          params["Xd"] = np["Xd"] ?? rec.con[5] ?? 1.8;
+          params["Xq"] = np["Xq"] ?? rec.con[6] ?? 1.2;
+          params["Xdp"] = np["Xdp"] ?? rec.con[7] ?? 0.3;
+          params["Xdpp"] = np["Xdpp"] ?? rec.con[8] ?? 0.2;
         } else {
-          params["Td0p"] = rec.con[0] ?? 6.0;
-          params["Td0pp"] = rec.con[1] ?? 0.05;
-          params["H"] = rec.con[4] ?? 4.0;
-          params["D"] = rec.con[5] ?? 2.0;
-          params["Xd"] = rec.con[6] ?? 1.8;
-          params["Xq"] = rec.con[7] ?? 1.7;
-          params["Xdp"] = rec.con[8] ?? 0.3;
-          params["Xdpp"] = rec.con[10] ?? 0.2;
+          params["Td0p"] = np["Td0p"] ?? np["Tdp0"] ?? rec.con[0] ?? 6.0;
+          params["Td0pp"] = np["Td0pp"] ?? np["Tdpp0"] ?? rec.con[1] ?? 0.05;
+          params["H"] = np["H"] ?? rec.con[4] ?? 4.0;
+          params["D"] = np["D"] ?? rec.con[5] ?? 2.0;
+          params["Xd"] = np["Xd"] ?? rec.con[6] ?? 1.8;
+          params["Xq"] = np["Xq"] ?? rec.con[7] ?? 1.7;
+          params["Xdp"] = np["Xdp"] ?? rec.con[8] ?? 0.3;
+          params["Xdpp"] = np["Xdpp"] ?? rec.con[10] ?? 0.2;
         }
       } else if (name.startsWith("EX") || name === "SEXS" || name === "IEEEX1" || name === "ESST4B") {
         emtTargetKind = "exciter_csmf";
-        params["Ka"] = rec.con[1] ?? 50.0;
-        params["Ta"] = rec.con[2] ?? 0.05;
-        params["Vrmax"] = rec.con[4] ?? 5.0;
-        params["Vrmin"] = rec.con[5] ?? -5.0;
+        const np = rec.namedParams;
+        params["Ka"] = np["Ka"] ?? np["K"] ?? np["KA"] ?? (name === "SEXS" ? rec.con[2] : rec.con[1]) ?? 50.0;
+        params["Ta"] = np["Ta"] ?? np["Te"] ?? np["TA"] ?? (name === "SEXS" ? rec.con[3] : rec.con[2]) ?? 0.05;
+        const rawVmax =
+          np["Vrmax"] ?? np["Emax"] ?? np["Vamax"] ?? np["VRMAX"] ?? (name === "SEXS" ? rec.con[5] : rec.con[4]) ?? 5.0;
+        const rawVmin =
+          np["Vrmin"] ??
+          np["Emin"] ??
+          np["Vamin"] ??
+          np["VRMIN"] ??
+          (name === "SEXS" ? rec.con[4] : rec.con[5]) ??
+          -5.0;
+        params["Vrmax"] = Math.max(rawVmin, rawVmax);
+        params["Vrmin"] = Math.min(rawVmin, rawVmax);
       } else if (name.startsWith("TGOV") || name === "HYGOV" || name === "IEESGO" || name === "GGOV1") {
         emtTargetKind = "governor_csmf";
-        params["R"] = rec.con[0] ?? 0.05;
-        params["T1"] = rec.con[1] ?? 0.5;
-        params["Vmax"] = rec.con[2] ?? 1.05;
-        params["Vmin"] = rec.con[3] ?? 0.0;
+        const np = rec.namedParams;
+        params["R"] = np["R"] ?? rec.con[0] ?? 0.05;
+        params["T1"] = np["T1"] ?? rec.con[1] ?? 0.5;
+        params["Vmax"] = np["Vmax"] ?? rec.con[2] ?? 1.05;
+        params["Vmin"] = np["Vmin"] ?? rec.con[3] ?? 0.0;
       } else if (name.startsWith("REG") || name.startsWith("REE") || name.startsWith("REP")) {
         emtTargetKind = "ibr_controller";
         for (let i = 0; i < Math.min(rec.con.length, 8); i++) {
@@ -819,7 +899,7 @@ export function psseToPscxSchematic(
     return idx % 2 === 1 ? -mag : mag;
   };
 
-  // 4. Place series transmission lines
+  // 4. Place series transmission lines using `master:tline` with lowercase `model` and per-km R, L, C
   for (const tl of netlist.transmissionLines) {
     const pFrom = busPos.get(tl.fromBus);
     const pTo = busPos.get(tl.toBus);
@@ -827,28 +907,27 @@ export function psseToPscxSchematic(
     const yOff = nextEdgeOffset(tl.fromBus, tl.toBus);
     const xMid = snap18(0.5 * (pFrom.x + pTo.x));
     const yMid = snap18(0.5 * (pFrom.y + pTo.y) + yOff);
-    const defn = tl.modelType === "bergeron" ? "master:tline" : "master:pi_section";
     components.push({
       id: nextCompId("TL"),
-      definitionName: defn,
+      definitionName: "master:tline",
       instanceName: tl.id,
       x: xMid,
       y: yMid,
       width: 72,
       height: 36,
       parameters: {
-        Model: tl.modelType,
+        model: tl.modelType.toLowerCase(),
         Length: Number(tl.lengthKm.toFixed(4)),
-        R: Number((tl.rPerKm * tl.lengthKm).toFixed(6)),
-        L: Number((tl.lPerKm * tl.lengthKm).toFixed(6)),
-        C: Number((tl.cPerKm * tl.lengthKm).toFixed(9)),
+        R: Number(tl.rPerKm.toFixed(6)),
+        L: Number(tl.lPerKm.toFixed(8)),
+        C: Number(tl.cPerKm.toFixed(11)),
       },
     });
     wires.push({ id: nextWireId(), vertices: routeOrthogonal(pFrom, { x: xMid - 36, y: yMid }) });
     wires.push({ id: nextWireId(), vertices: routeOrthogonal({ x: xMid + 36, y: yMid }, pTo) });
   }
 
-  // 5. Place series transformers
+  // 5. Place series transformers (`master:xfmr-3p2w` N1 at x-54, N2 at x+36, Connection parameter)
   for (const tf of netlist.transformers) {
     const pFrom = busPos.get(tf.fromBus);
     const pTo = busPos.get(tf.toBus);
@@ -862,7 +941,7 @@ export function psseToPscxSchematic(
       instanceName: tf.id,
       x: xMid,
       y: yMid,
-      width: 72,
+      width: 90,
       height: 54,
       parameters: {
         Tmva: Number(tf.mvaRating.toFixed(3)),
@@ -870,14 +949,14 @@ export function psseToPscxSchematic(
         V1: Number(tf.primaryKv.toFixed(3)),
         V2: Number(tf.secondaryKv.toFixed(3)),
         Xl: Number(tf.leakageReactancePu.toFixed(6)),
-        Winding: tf.windingConnection,
+        Connection: tf.windingConnection,
       },
     });
-    wires.push({ id: nextWireId(), vertices: routeOrthogonal(pFrom, { x: xMid - 36, y: yMid }) });
+    wires.push({ id: nextWireId(), vertices: routeOrthogonal(pFrom, { x: xMid - 54, y: yMid }) });
     wires.push({ id: nextWireId(), vertices: routeOrthogonal({ x: xMid + 36, y: yMid }, pTo) });
   }
 
-  // 6. Place sources / generators to the left of their buses
+  // 6. Place sources / generators to the left of their buses (`V` = L-L RMS kV, `f`, `Ph`, `R`, `L`)
   const srcCountPerBus = new Map<string, number>();
   for (const src of netlist.sources) {
     const pBus = busPos.get(src.bus);
@@ -896,52 +975,95 @@ export function psseToPscxSchematic(
       width: 54,
       height: 54,
       parameters: {
-        Vm: Number(vRmsLLKv.toFixed(4)),
-        F: src.frequencyHz,
+        V: Number(vRmsLLKv.toFixed(4)),
+        f: src.frequencyHz,
         Ph: Number(((src.phaseRad * 180.0) / Math.PI).toFixed(4)),
-        R1s: Number((src.rSourceOhm ?? 1.0).toFixed(6)),
-        L1s: Number((src.lSourceH ?? 0.05).toFixed(6)),
+        R: Number((src.rSourceOhm ?? 1.0).toFixed(6)),
+        L: Number((src.lSourceH ?? 0.05).toFixed(6)),
+        MVA: Number(src.mvaRating.toFixed(3)),
       },
     });
     wires.push({ id: nextWireId(), vertices: routeOrthogonal({ x: xSrc + 36, y: ySrc }, pBus) });
   }
 
-  // 7. Place shunt loads + ground below their buses
+  // 7. Place 1-port `master:fixed_load` (port N at (0,-18), { PO, QO, VBO, FR }) & 2-port shunt C/L/RLC to ground
   const loadCountPerBus = new Map<string, number>();
-  for (const ld of netlist.loads) {
-    const pBus = busPos.get(ld.fromBus);
+  let psseLoadIdx = 0;
+  for (const ld of psseCase.loads) {
+    if (ld.status === 0) continue;
+    psseLoadIdx++;
+    const busId = String(ld.i);
+    const pBus = busPos.get(busId);
     if (!pBus) continue;
-    const idx = loadCountPerBus.get(ld.fromBus) ?? 0;
-    loadCountPerBus.set(ld.fromBus, idx + 1);
+    const bus = psseCase.buses.get(ld.i);
+    const baseKv = bus && bus.baseKv > 0 ? bus.baseKv : 138.0;
+    const idx = loadCountPerBus.get(busId) ?? 0;
+    loadCountPerBus.set(busId, idx + 1);
     const xLd = snap18(pBus.x + idx * 72);
     const yLd = snap18(pBus.y + 72);
+    const instName = `LOAD_${ld.i}_${ld.id.trim() || psseLoadIdx}`;
     components.push({
       id: nextCompId("LOAD"),
       definitionName: "master:fixed_load",
-      instanceName: ld.id,
+      instanceName: instName,
       x: xLd,
       y: yLd,
       width: 54,
       height: 54,
       parameters: {
-        R: Number(ld.resistanceOhm.toFixed(4)),
-        L: Number(ld.inductanceH.toFixed(6)),
-        C: Number(ld.capacitanceF.toFixed(9)),
+        PO: Number(ld.pl.toFixed(4)),
+        QO: Number(ld.ql.toFixed(4)),
+        VBO: Number(baseKv.toFixed(3)),
+        FR: Number(netlist.frequencyHz.toFixed(2)),
       },
     });
-    const yGnd = snap18(yLd + 54);
+    wires.push({ id: nextWireId(), vertices: routeOrthogonal(pBus, { x: xLd, y: yLd - 18 }) });
+  }
+
+  for (const sh of netlist.loads) {
+    if (sh.id.startsWith("LOAD_")) continue;
+    const pBus = busPos.get(sh.fromBus);
+    if (!pBus) continue;
+    const idx = loadCountPerBus.get(sh.fromBus) ?? 0;
+    loadCountPerBus.set(sh.fromBus, idx + 1);
+    const xSh = snap18(pBus.x + idx * 90);
+    const ySh = snap18(pBus.y + 72);
+    const isPureC = sh.capacitanceF > 0 && sh.resistanceOhm === 0 && sh.inductanceH === 0;
+    const isPureL = sh.inductanceH > 0 && sh.resistanceOhm === 0 && sh.capacitanceF === 0;
+    const defn = isPureC ? "master:capacitor" : isPureL ? "master:inductor" : "master:rlc";
+    const parameters: Record<string, string | number> = isPureC
+      ? { C: Number(sh.capacitanceF.toFixed(11)) }
+      : isPureL
+        ? { L: Number(sh.inductanceH.toFixed(8)) }
+        : {
+            R: Number(sh.resistanceOhm.toFixed(4)),
+            L: Number(sh.inductanceH.toFixed(8)),
+            C: Number(sh.capacitanceF.toFixed(11)),
+          };
+    components.push({
+      id: nextCompId("SHUNT"),
+      definitionName: defn,
+      instanceName: sh.id,
+      x: xSh,
+      y: ySh,
+      width: 36,
+      height: 36,
+      parameters,
+    });
+    const xGnd = snap18(xSh + 18);
+    const yGnd = snap18(ySh + 54);
     components.push({
       id: nextCompId("GND"),
       definitionName: "master:ground",
-      instanceName: `GND_${ld.id}`,
-      x: xLd,
+      instanceName: `GND_${sh.id}`,
+      x: xGnd,
       y: yGnd,
       width: 36,
       height: 36,
       parameters: {},
     });
-    wires.push({ id: nextWireId(), vertices: routeOrthogonal(pBus, { x: xLd, y: yLd - 18 }) });
-    wires.push({ id: nextWireId(), vertices: routeOrthogonal({ x: xLd, y: yLd + 18 }, { x: xLd, y: yGnd }) });
+    wires.push({ id: nextWireId(), vertices: routeOrthogonal(pBus, { x: xSh - 18, y: ySh }) });
+    wires.push({ id: nextWireId(), vertices: routeOrthogonal({ x: xSh + 18, y: ySh }, { x: xGnd, y: yGnd - 18 }) });
   }
 
   // 8. Compute schematic bounding box
@@ -981,7 +1103,7 @@ export function psseToPscxSchematic(
   ];
   for (const b of layoutBuses) {
     xmlLines.push(
-      `      <Bus id="${escapePscxAttr(b.id)}" name="${escapePscxAttr(b.name)}" x="${b.x}" y="${b.y}" phases="${b.phaseCount}" basekv="${b.baseKv}" />`,
+      `      <Bus id="${escapePscxAttr(b.id)}" name="${escapePscxAttr(b.name)}" x="${b.x}" y="${b.y}" phases="${b.phaseCount}" vbase="${b.baseKv}" />`,
     );
   }
   for (const c of components) {

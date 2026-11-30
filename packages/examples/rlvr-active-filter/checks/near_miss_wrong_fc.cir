@@ -1,0 +1,26 @@
+* Near-Miss Reference — Valid Active Bandpass Topology with Detuned Center Frequency
+* Resistors are sized for C = 10 nF, but capacitors are set to 15 nF (~33% lower f0).
+* Passes Gate 0 (anti-hack) and Gate 1 (netlist connectivity), fails Gate 2 (AC response).
+
+.subckt ActiveFilter in out vcc gnd
+.param f0=${f_center_hz}
+.param Q=${q_factor}
+.param Gdb=${gain_db}
+.param H0={pow(10, Gdb/20)}
+.param w0={2*3.141592653589793*f0}
+.param Cnom=10n
+.param Cdetuned=15n
+.param R3_val={2*Q/(w0*Cnom)}
+.param R1_val={R3_val/(2*H0)}
+.param R2_val={Q/(w0*Cnom*(2*Q*Q - H0))}
+
+R1 in n1 {R1_val}
+R2 n1 gnd {R2_val}
+C1 n1 vm {Cdetuned}
+C2 n1 out {Cdetuned}
+R3 vm out {R3_val}
+
+Eopamp out_int gnd gnd vm 1e5
+Rout out_int out 10
+Rbias vcc gnd 100k
+.ends ActiveFilter

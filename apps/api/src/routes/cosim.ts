@@ -28,6 +28,40 @@ const fmuStorage = new FmuStorage();
 const orchestrators = new Map<string, Orchestrator>();
 const cosimBillingContext = new Map<string, { userId: number; dbJobId: number; startTimeMs: number }>();
 const cosimSessionOwners = new Map<string, number>();
+const cosimSessionLastAccess = new Map<string, number>();
+const COSIM_SESSION_TTL_MS = 30 * 60 * 1000;
+const MAX_COSIM_SESSIONS = 64;
+
+function pruneExpiredCosimSessions(): void {
+  const now = Date.now();
+  for (const [sid, lastMs] of cosimSessionLastAccess) {
+    if (now - lastMs > COSIM_SESSION_TTL_MS && !orchestrators.has(sid)) {
+      cosimSessionLastAccess.delete(sid);
+      cosimSessionOwners.delete(sid);
+      cosimBillingContext.delete(sid);
+      sessionManager.removeSession(sid);
+    }
+  }
+  while (cosimSessionLastAccess.size >= MAX_COSIM_SESSIONS) {
+    let oldestId: string | undefined;
+    for (const sid of cosimSessionLastAccess.keys()) {
+      if (!orchestrators.has(sid)) {
+        oldestId = sid;
+        break;
+      }
+    }
+    if (!oldestId) break;
+    cosimSessionLastAccess.delete(oldestId);
+    cosimSessionOwners.delete(oldestId);
+    cosimBillingContext.delete(oldestId);
+    sessionManager.removeSession(oldestId);
+  }
+}
+
+function touchCosimSession(sessionId: string): void {
+  cosimSessionLastAccess.delete(sessionId);
+  cosimSessionLastAccess.set(sessionId, Date.now());
+}
 
 export function listCosimSessionsForHistorian(): {
   id: string;
@@ -165,8 +199,10 @@ export function cosimRouter(
         warnings.push(...couplingWarnings);
         applySspParameters(session, system);
 
+        pruneExpiredCosimSessions();
         // Register session in session manager
         sessionManager.registerSession(session);
+        touchCosimSession(session.sessionId);
         const reqUserId = (req as express.Request & { user?: { id?: number | undefined } | undefined }).user?.id;
         if (reqUserId) {
           cosimSessionOwners.set(session.sessionId, reqUserId);
@@ -224,6 +260,7 @@ export function cosimRouter(
       return;
     }
 
+    pruneExpiredCosimSessions();
     const session = sessionManager.createSession(
       { startTime, stopTime, stepSize },
       realtimeFactor,
@@ -232,6 +269,7 @@ export function cosimRouter(
       autoRemediateLoops,
       directFeedthrough,
     );
+    touchCosimSession(session.sessionId);
     const reqUserId = (req as express.Request & { user?: { id?: number | undefined } | undefined }).user?.id;
     if (reqUserId) {
       cosimSessionOwners.set(session.sessionId, reqUserId);
@@ -242,6 +280,7 @@ export function cosimRouter(
 
   // GET /api/v1/cosim/sessions — List all sessions
   router.get("/sessions", (_req, res) => {
+    pruneExpiredCosimSessions();
     const sessions = sessionManager.listSessions().map((s: { toJSON(): unknown }) => s.toJSON());
     res.json({ sessions });
   });
@@ -546,8 +585,125 @@ export function cosimRouter(
     if (!checkSessionOwnership(req, res, sessionId)) return;
     orchestrators.delete(sessionId);
     cosimSessionOwners.delete(sessionId);
+    cosimSessionLastAccess.delete(sessionId);
+    cosimBillingContext.delete(sessionId);
     sessionManager.removeSession(sessionId);
     res.json({ ok: true });
+  });
+
+  // POST /api/v1/cosim/eval — Evaluate parameter vector against an active session or FMU/PSCAD/PSS/E model
+  router.post("/eval", optionalAuth, requireCosimAuthInProd, async (req, res) => {
+    try {
+      pruneExpiredCosimSessions();
+      const {
+        sessionId,
+        fmuId,
+        parameters,
+        objective,
+        stopTime = 1.0,
+        stepSize = 0.01,
+      } = (req.body ?? {}) as {
+        sessionId?: string | undefined;
+        fmuId?: string | undefined;
+        parameters?: Record<string, number> | undefined;
+        objective?: string | undefined;
+        stopTime?: number | undefined;
+        stepSize?: number | undefined;
+      };
+
+      if (!parameters || typeof parameters !== "object") {
+        return res.status(400).json({ error: "Missing 'parameters' object in request body" });
+      }
+      if (
+        !Number.isFinite(stopTime) ||
+        !Number.isFinite(stepSize) ||
+        stepSize <= 0 ||
+        stopTime <= 0 ||
+        stopTime / stepSize > 50_000
+      ) {
+        return res.status(400).json({ error: "Invalid simulation bounds for /api/v1/cosim/eval (max 50,000 steps)" });
+      }
+
+      if (sessionId) {
+        if (!checkSessionOwnership(req, res, sessionId)) return;
+        const session = sessionManager.getSession(sessionId);
+        if (!session) {
+          return res.status(404).json({ error: "Co-simulation session not found" });
+        }
+        touchCosimSession(sessionId);
+        const paramMap = new Map<string, number>();
+        for (const [k, v] of Object.entries(parameters)) {
+          if (typeof v === "number" && Number.isFinite(v)) paramMap.set(k, v);
+        }
+        for (const part of session.participants.values()) {
+          if (typeof part.setInputs === "function") {
+            await part.setInputs(paramMap);
+          }
+        }
+        let targetVal: number | undefined;
+        const outputs: Record<string, number> = {};
+        for (const part of session.participants.values()) {
+          await part.initialize(0, stopTime, stepSize);
+          await part.doStep(0, stopTime);
+          const out = await part.getOutputs();
+          for (const [k, v] of out) {
+            if (typeof v === "number" && Number.isFinite(v)) {
+              outputs[k] = v;
+              if (objective && (k === objective || k.endsWith(`.${objective}`))) {
+                targetVal = v;
+              }
+            }
+          }
+        }
+        if (targetVal === undefined) {
+          const firstVal = Object.values(outputs)[0];
+          if (firstVal === undefined) {
+            return res
+              .status(422)
+              .json({ error: `Objective '${objective ?? ""}' produced no numeric outputs from session.` });
+          }
+          targetVal = firstVal;
+        }
+        const score = Math.abs(targetVal);
+        return res.json({ ok: true, score, loss: score, objective, value: targetVal, outputs });
+      }
+
+      if (fmuId) {
+        const stored = storage.get(fmuId);
+        if (!stored) {
+          return res.status(404).json({ error: `FMU '${fmuId}' not found in storage` });
+        }
+        const part = new FmuJsParticipant({ id: "eval", fmuId, storage });
+        const paramMap = new Map<string, number>();
+        for (const [k, v] of Object.entries(parameters)) {
+          if (typeof v === "number" && Number.isFinite(v)) paramMap.set(k, v);
+        }
+        await part.initialize(0, stopTime, stepSize);
+        await part.setInputs(paramMap);
+        const nSteps = Math.max(1, Math.round(stopTime / stepSize));
+        for (let s = 0; s < nSteps; s++) {
+          await part.doStep(s * stepSize, stepSize);
+        }
+        const out = await part.getOutputs();
+        const outputs: Record<string, number> = {};
+        for (const [k, v] of out) {
+          if (typeof v === "number" && Number.isFinite(v)) outputs[k] = v;
+        }
+        const val = objective && outputs[objective] !== undefined ? outputs[objective]! : Object.values(outputs)[0];
+        if (val === undefined) {
+          return res.status(422).json({ error: `Objective '${objective ?? ""}' produced no numeric FMU outputs.` });
+        }
+        const score = Math.abs(val);
+        return res.json({ ok: true, score, loss: score, objective, value: val, outputs });
+      }
+
+      return res
+        .status(400)
+        .json({ error: "Provide either 'sessionId' or 'fmuId' to evaluate co-simulation objective." });
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : String(err);
+      return res.status(500).json({ error: message });
+    }
   });
 
   return router;

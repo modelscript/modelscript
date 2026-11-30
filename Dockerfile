@@ -37,6 +37,9 @@ COPY packages/design-tokens/package.json packages/design-tokens/
 COPY packages/diagram/package.json packages/diagram/
 COPY packages/dsl/package.json packages/dsl/
 COPY packages/eda/package.json packages/eda/
+COPY packages/pdk-sky130/package.json packages/pdk-sky130/
+COPY packages/pdk-gf180mcu/package.json packages/pdk-gf180mcu/
+COPY packages/pdk-ihp-sg13g2/package.json packages/pdk-ihp-sg13g2/
 COPY packages/editor/package.json packages/editor/
 COPY packages/embed/package.json packages/embed/
 COPY packages/examples/drone-chassis/package.json packages/examples/drone-chassis/
@@ -48,6 +51,8 @@ COPY packages/ide-packager/package.json packages/ide-packager/
 COPY packages/lsp/package.json packages/lsp/
 COPY packages/mcp/package.json packages/mcp/
 COPY packages/react/package.json packages/react/
+COPY packages/rlvr-core/package.json packages/rlvr-core/
+COPY packages/webgpu-slm/package.json packages/webgpu-slm/
 COPY packages/native/package.json packages/native/
 COPY packages/rotunda/package.json packages/rotunda/
 COPY packages/runtime/package.json packages/runtime/
@@ -351,13 +356,16 @@ FROM api-ee AS api
 # Web, Unified Documentation Portal (modelscript.org) & Blog (blog.modelscript.org)
 # ==============================================================================
 FROM deps AS build-web-false
+RUN apk add --no-cache chromium ttf-freefont
 COPY scripts scripts
 COPY packages packages
 COPY languages languages
 COPY apps/blog apps/blog
 COPY apps/docs apps/docs
 COPY apps/web apps/web
-RUN npx nx run-many -t build --projects=@modelscript/web,@modelscript/docs,@modelscript/blog
+RUN npx nx run-many -t build --projects=@modelscript/web,@modelscript/docs,@modelscript/blog \
+    && pnpm --filter @modelscript/docs run build:pdf \
+    && cp apps/docs/docs/public/modelscript-reference-manual.pdf apps/docs/docs/.vitepress/dist/modelscript-reference-manual.pdf
 
 
 FROM alpine:3.21 AS build-web-true

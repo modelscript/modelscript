@@ -217,7 +217,13 @@ export function renderStandaloneEmbedBundle(defaultHost: string = ""): string {
     }
     _targetOrigin() {
       var host = this.getAttribute("host") || SCRIPT_ORIGIN;
-      try { return new URL(host, window.location.href).origin; } catch (e) { return "*"; }
+      try {
+        var parsed = new URL(host, window.location.href);
+        if (parsed.protocol === "https:" || parsed.protocol === "http:") {
+          return parsed.origin;
+        }
+      } catch (e) { /* invalid origin */ }
+      return null;
     }
     _buildUrl() {
       var directSrc = this.getAttribute("src");
@@ -244,7 +250,7 @@ export function renderStandaloneEmbedBundle(defaultHost: string = ""): string {
       if (view) params.set("view", view);
       if (theme) params.set("theme", theme);
       if (dialect) params.set("dialect", dialect);
-      if (code && !modelscript && !artifactId) params.set("code", code);
+      if (code && !modelscript && !artifactId) params.set("source", code);
       var qs = params.toString();
       return host + "/embed/editor" + (qs ? "?" + qs : "");
     }
@@ -264,7 +270,7 @@ export function renderStandaloneEmbedBundle(defaultHost: string = ""): string {
     _onMessage(ev) {
       if (!this._iframe || ev.source !== this._iframe.contentWindow) return;
       var expected = this._targetOrigin();
-      if (expected !== "*" && ev.origin !== expected) return;
+      if (!expected || ev.origin !== expected) return;
       var msg = ev.data;
       if (!msg || typeof msg !== "object" || msg.namespace !== "modelscript-embed") return;
       if (msg.type === "EMBED_READY") {
@@ -277,12 +283,14 @@ export function renderStandaloneEmbedBundle(defaultHost: string = ""): string {
     }
     _post(payload) {
       if (!this._iframe || !this._iframe.contentWindow) return;
+      var targetOrigin = this._targetOrigin();
+      if (!targetOrigin) return;
       var msg = Object.assign({ namespace: "modelscript-embed" }, payload);
       if (!this._ready) {
         this._queue.push(msg);
         return;
       }
-      this._iframe.contentWindow.postMessage(msg, this._targetOrigin());
+      this._iframe.contentWindow.postMessage(msg, targetOrigin);
     }
     setParam(name, value) {
       this._post({ type: "SET_PARAM", name: name, value: value });

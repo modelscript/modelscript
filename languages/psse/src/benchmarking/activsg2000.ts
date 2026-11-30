@@ -161,14 +161,15 @@ export function generateActivSg2000Case(): PsseCase {
     });
 
     // Central Base-Load Generators at 500 kV Hubs
-    const genP = isCoast ? 1200.0 : isWestOrPanhandle ? 600.0 : 900.0;
+    const genP1 = isCoast ? 900.0 : isWestOrPanhandle ? 550.0 : 750.0;
+    const genP2 = isCoast ? 500.0 : isWestOrPanhandle ? 350.0 : 400.0;
     generators.push({
       i: hub1,
       id: "G1",
-      pg: genP,
-      qg: 150.0,
-      qt: 800.0,
-      qb: -400.0,
+      pg: genP1,
+      qg: 120.0,
+      qt: 1200.0,
+      qb: -600.0,
       vs: 1.03,
       ireg: hub1,
       mbase: 1500.0,
@@ -179,8 +180,28 @@ export function generateActivSg2000Case(): PsseCase {
       gtap: 1.0,
       stat: 1,
       rmpct: 100.0,
-      pt: 1600.0,
-      pb: 100.0,
+      pt: 2500.0,
+      pb: 50.0,
+    });
+    generators.push({
+      i: hub2,
+      id: "G2",
+      pg: genP2,
+      qg: 80.0,
+      qt: 800.0,
+      qb: -400.0,
+      vs: 1.025,
+      ireg: hub2,
+      mbase: 1000.0,
+      zr: 0.0,
+      zx: 0.12,
+      rt: 0.0,
+      xt: 0.0,
+      gtap: 1.0,
+      stat: 1,
+      rmpct: 100.0,
+      pt: 1200.0,
+      pb: 40.0,
     });
 
     // 2. Sub-transmission (230 kV) & Distribution Delivery (115 kV)
@@ -201,23 +222,22 @@ export function generateActivSg2000Case(): PsseCase {
         area: a,
         zone: is230kV ? 1 : 2,
         owner: 1,
-        vm: 1.0,
-        va: -0.02 * a,
+        vm: hasGen ? 1.01 : 1.0,
+        va: -0.05 * a,
       });
 
       if (hasGen) {
-        const isRenewable = isWestOrPanhandle && b % 2 === 0;
-        const pGen = isRenewable ? 180.0 : 250.0;
+        const pGen = is230kV ? (isWestOrPanhandle ? 110.0 : 140.0) : isWestOrPanhandle ? 70.0 : 85.0;
         generators.push({
           i: bNum,
           id: `G${genIdCounter++}`,
           pg: pGen,
-          qg: 25.0,
-          qt: 150.0,
-          qb: -80.0,
+          qg: 20.0,
+          qt: is230kV ? 160.0 : 110.0,
+          qb: is230kV ? -100.0 : -70.0,
           vs: 1.01,
           ireg: bNum,
-          mbase: 300.0,
+          mbase: is230kV ? 220.0 : 140.0,
           zr: 0.0,
           zx: 0.15,
           rt: 0.0,
@@ -225,22 +245,23 @@ export function generateActivSg2000Case(): PsseCase {
           gtap: 1.0,
           stat: 1,
           rmpct: 100.0,
-          pt: 350.0,
+          pt: is230kV ? 250.0 : 160.0,
           pb: 10.0,
         });
       }
 
-      // Loads on PQ buses
-      if (!hasGen && b % 2 === 0) {
-        const loadMult = isCoast ? 1.6 : 1.0;
+      // Loads on PQ buses (balanced per area so inter-area transfers stay within thermal & voltage limits)
+      if (!hasGen && (isWestOrPanhandle || b % 2 === 0)) {
+        const pl = isWestOrPanhandle ? (is230kV ? 112.0 : 72.0) : (is230kV ? 140.0 : 95.0) * (isCoast ? 1.25 : 1.12);
+        const ql = pl * 0.22;
         loads.push({
           i: bNum,
           id: "1",
           status: 1,
           area: a,
           zone: is230kV ? 1 : 2,
-          pl: (is230kV ? 42.0 : 18.0) * loadMult,
-          ql: (is230kV ? 12.0 : 5.0) * loadMult,
+          pl,
+          ql,
           ip: 0,
           iq: 0,
           yp: 0,
@@ -251,7 +272,7 @@ export function generateActivSg2000Case(): PsseCase {
         });
       }
 
-      // Connecting branches
+      // Connecting branches & step-down autotransformers
       let parentBus: number;
       if (b < 10) {
         // Direct step-down from 500 kV hubs via 500/230 kV autotransformers
@@ -268,8 +289,8 @@ export function generateActivSg2000Case(): PsseCase {
           nmetr: 1,
           name: `XFR_${parentBus}_${bNum}`,
           stat: 1,
-          r12: 0.0005,
-          x12: 0.045,
+          r12: 0.0004,
+          x12: 0.025,
           sbase12: 600.0,
           windv1: 500.0,
           nomv1: 500.0,
@@ -292,26 +313,67 @@ export function generateActivSg2000Case(): PsseCase {
           nomv2: 230.0,
         });
       } else {
-        // Primary feeder/trunk within area
-        parentBus = areaBase + Math.floor(b / 2);
-        branches.push({
-          i: parentBus,
-          j: bNum,
-          ckt: "1",
-          r: is230kV ? 0.0035 : 0.008,
-          x: is230kV ? 0.035 : 0.065,
-          b: is230kV ? 0.04 : 0.005,
-          rateA: is230kV ? 450.0 : 180.0,
-          rateB: is230kV ? 500.0 : 200.0,
-          rateC: is230kV ? 550.0 : 220.0,
-          gi: 0,
-          bi: 0,
-          gj: 0,
-          bj: 0,
-          st: 1,
-          met: 1,
-          len: is230kV ? 25.0 : 12.0,
-        });
+        const parentOffset = Math.floor(b / 2);
+        parentBus = areaBase + parentOffset;
+        const parentIs230 = parentOffset < 60;
+        if (parentIs230 && !is230kV) {
+          // 230/115 kV step-down autotransformer crossing voltage tiers
+          transformers.push({
+            i: parentBus,
+            j: bNum,
+            k: 0,
+            ckt: "1",
+            cw: 2,
+            cm: 1,
+            mag1: 0,
+            mag2: 0,
+            nmetr: 1,
+            name: `XFR_${parentBus}_${bNum}`,
+            stat: 1,
+            r12: 0.0008,
+            x12: 0.03,
+            sbase12: 300.0,
+            windv1: 230.0,
+            nomv1: 230.0,
+            ang1: 0,
+            rata1: 300.0,
+            ratb1: 330.0,
+            ratc1: 360.0,
+            cod1: 0,
+            cont1: 0,
+            rma1: 1.1,
+            rmi1: 0.9,
+            vma1: 1.1,
+            vmi1: 0.9,
+            ntp1: 33,
+            tab1: 0,
+            cr1: 0,
+            cx1: 0,
+            cnxa1: 0,
+            windv2: 115.0,
+            nomv2: 115.0,
+          });
+        } else {
+          // Same-voltage primary feeder/trunk within area
+          branches.push({
+            i: parentBus,
+            j: bNum,
+            ckt: "1",
+            r: is230kV ? 0.0015 : 0.003,
+            x: is230kV ? 0.015 : 0.024,
+            b: is230kV ? 0.025 : 0.006,
+            rateA: is230kV ? 450.0 : 220.0,
+            rateB: is230kV ? 500.0 : 240.0,
+            rateC: is230kV ? 550.0 : 260.0,
+            gi: 0,
+            bi: 0,
+            gj: 0,
+            bj: 0,
+            st: 1,
+            met: 1,
+            len: is230kV ? 25.0 : 12.0,
+          });
+        }
       }
 
       // Lateral ring/mesh tie within the same voltage tier so N-1 single-line contingencies stay interconnected
@@ -323,12 +385,12 @@ export function generateActivSg2000Case(): PsseCase {
           i: bNum,
           j: meshPeer,
           ckt: "1",
-          r: is230kV ? 0.004 : 0.009,
-          x: is230kV ? 0.04 : 0.07,
-          b: is230kV ? 0.035 : 0.004,
-          rateA: is230kV ? 400.0 : 160.0,
-          rateB: is230kV ? 450.0 : 180.0,
-          rateC: is230kV ? 500.0 : 200.0,
+          r: is230kV ? 0.002 : 0.004,
+          x: is230kV ? 0.02 : 0.032,
+          b: is230kV ? 0.02 : 0.004,
+          rateA: is230kV ? 400.0 : 200.0,
+          rateB: is230kV ? 450.0 : 220.0,
+          rateC: is230kV ? 500.0 : 240.0,
           gi: 0,
           bi: 0,
           gj: 0,
@@ -417,10 +479,10 @@ export function exportActivSg2000RawString(psseCase: PsseCase = generateActivSg2
   lines.push(`${psseCase.title1}`);
   lines.push(`${psseCase.title2}`);
 
-  // BUS SECTION
+  // BUS SECTION (`bus.va` is stored in degrees in BusRecord)
   for (const bus of psseCase.buses.values()) {
     lines.push(
-      `${bus.i}, '${bus.name}', ${bus.baseKv.toFixed(2)}, ${bus.ide}, ${bus.area}, ${bus.zone}, ${bus.owner}, ${bus.vm.toFixed(4)}, ${(bus.va * (180 / Math.PI)).toFixed(2)}`,
+      `${bus.i}, '${bus.name}', ${bus.baseKv.toFixed(2)}, ${bus.ide}, ${bus.area}, ${bus.zone}, ${bus.owner}, ${bus.vm.toFixed(4)}, ${bus.va.toFixed(4)}`,
     );
   }
   lines.push("0 / END OF BUS DATA");
@@ -457,7 +519,9 @@ export function exportActivSg2000RawString(psseCase: PsseCase = generateActivSg2
 
   // TRANSFORMER SECTION
   for (const xfr of psseCase.transformers) {
-    lines.push(`${xfr.i}, ${xfr.j}, 0, '${xfr.ckt}', ${xfr.cw}, ${xfr.cm}, 0.0, 0.0, 1, '${xfr.name}', 1, 1, 1.0`);
+    lines.push(
+      `${xfr.i}, ${xfr.j}, 0, '${xfr.ckt}', ${xfr.cw}, ${xfr.cz ?? 1}, ${xfr.cm}, 0.0, 0.0, ${xfr.nmetr}, '${xfr.name}', ${xfr.stat}, 1, 1.0`,
+    );
     lines.push(`${xfr.r12.toFixed(5)}, ${xfr.x12.toFixed(5)}, ${xfr.sbase12.toFixed(1)}`);
     lines.push(
       `${xfr.windv1.toFixed(4)}, ${xfr.nomv1.toFixed(2)}, 0.0, ${xfr.rata1.toFixed(1)}, ${xfr.ratb1.toFixed(1)}, ${xfr.ratc1.toFixed(1)}, 0, 0, 1.1, 0.9, 1.1, 0.9, 33, 0, 0, 0`,
@@ -466,6 +530,9 @@ export function exportActivSg2000RawString(psseCase: PsseCase = generateActivSg2
   }
   lines.push("0 / END OF TRANSFORMER DATA");
 
+  for (const ar of psseCase.areas) {
+    lines.push(`${ar.i}, ${ar.isw}, ${ar.pdes.toFixed(1)}, ${ar.ptol.toFixed(1)}, '${ar.arname}'`);
+  }
   lines.push("0 / END OF AREA DATA");
   lines.push("0 / END OF TWO-TERMINAL DC DATA");
   lines.push("0 / END OF VSC DC DATA");

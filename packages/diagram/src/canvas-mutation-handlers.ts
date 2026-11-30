@@ -142,6 +142,7 @@ export function attachDiagramMutationHandlers(params: {
           const curData = n.getData?.() || {};
           const name = (curData["name"] as string) || n.id;
           items.push({
+            id: n.id,
             name,
             x: p.x,
             y: p.y,
@@ -185,6 +186,7 @@ export function attachDiagramMutationHandlers(params: {
         type: "move",
         items: [
           {
+            id: node.id,
             name,
             x: p.x,
             y: p.y,
@@ -226,6 +228,7 @@ export function attachDiagramMutationHandlers(params: {
       {
         type: "resize",
         item: {
+          id: node.id,
           name: nodeName,
           x: p.x,
           y: p.y,
@@ -812,10 +815,14 @@ export function attachDiagramMutationHandlers(params: {
     if (getIsRenderingDiagram() || getReadOnlyForGraph(g) || !edge || !edge.isEdge()) return;
     const src = edge.getSource() as { cell?: string; port?: string } | undefined;
     const tgt = edge.getTarget() as { cell?: string; port?: string } | undefined;
+    const wireId = edge.getData?.()?.wireId;
+    const idStr = wireId || edge.id ? String(wireId || edge.id) : undefined;
     if (src?.cell && tgt?.cell) {
       const source = src.port ? `${src.cell}.${src.port}` : src.cell;
       const target = tgt.port ? `${tgt.cell}.${tgt.port}` : tgt.cell;
-      enqueueDiagramAction({ type: "disconnect", source, target }, g);
+      enqueueDiagramAction({ type: "disconnect", ...(idStr ? { id: idStr } : {}), source, target }, g);
+    } else if (idStr) {
+      enqueueDiagramAction({ type: "disconnect", id: idStr, source: idStr, target: idStr }, g);
     }
     scheduleUpdateSolderDots(g);
   });

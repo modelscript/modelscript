@@ -251,7 +251,7 @@ export function createDiagramDispatch(backends: DiagramDispatchDeps) {
       if (typeof matcher === "string" && uri.endsWith(matcher)) return backend;
       if (matcher instanceof RegExp && matcher.test(uri)) return backend;
     }
-    if (uri.endsWith(".raw") || uri.endsWith(".dyr")) {
+    if (/\.(raw|dyr|sld)($|\?|#)/i.test(uri)) {
       return createPsseDiagramBackend(backends);
     }
     if (uri.endsWith(".pscx") || uri.endsWith(".pslx") || uri.endsWith(".pswx") || uri.endsWith(".psmx")) {
@@ -510,7 +510,113 @@ export function createDiagramDispatch(backends: DiagramDispatchDeps) {
     },
 
     async getData(params: DiagramGetDataParams): Promise<DiagramData | null> {
-      return await getBackend(params.uri, params.documentText).getData(params);
+      const readCompanionText = async (targetUri: string): Promise<string | undefined> => {
+        const memText =
+          (backends.generic as BackendWithDepsLike | undefined)?.deps?.getDocumentText?.(targetUri) ??
+          (backends.modelica as BackendWithDepsLike | undefined)?.deps?.getDocumentText?.(targetUri);
+        if (typeof memText === "string") return memText;
+        if (!targetUri.startsWith("file://")) return undefined;
+        try {
+          const fs = await import("node:fs");
+          const { fileURLToPath } = await import("node:url");
+          return await fs.promises.readFile(fileURLToPath(targetUri), "utf-8");
+        } catch {
+          return undefined;
+        }
+      };
+
+      const isSld = /\.sld($|\?|#)/i.test(params.uri);
+      const isRaw = /\.raw($|\?|#)/i.test(params.uri);
+
+      if (isSld) {
+        try {
+          const sldText = params.documentText ?? params.sidecarContent ?? (await readCompanionText(params.uri));
+          if (sldText) {
+            const { parsePsseSld, sldToDiagramGraph } = await import("@modelscript/diagram/psse-sld-parser");
+            const drawing = parsePsseSld(sldText);
+            const rawUri = params.uri.replace(/\.sld($|\?|#)/i, ".raw$1");
+            const rawText = await readCompanionText(rawUri);
+            let psseCase: unknown;
+            let pf: unknown;
+            if (rawText) {
+              const { parseRaw, solvePowerFlow } = await import("@modelscript/psse");
+              const parsed = parseRaw(rawText);
+              psseCase = parsed;
+              if (parsed.buses.size > 0) {
+                try {
+                  pf = solvePowerFlow(parsed);
+                } catch {
+                  pf = undefined;
+                }
+              }
+            }
+            const graph = sldToDiagramGraph(
+              drawing,
+              psseCase as Parameters<typeof sldToDiagramGraph>[1],
+              pf as Parameters<typeof sldToDiagramGraph>[2],
+            );
+            return {
+              nodes: graph.cells.filter((c) => c.shape !== "edge") as unknown as DiagramData["nodes"],
+              edges: graph.cells.filter((c) => c.shape === "edge") as unknown as DiagramData["edges"],
+              coordinateSystem: null,
+              diagramBackground: null,
+              metadata: {
+                title: graph.title,
+                busCount: drawing.buses.size,
+                branchCount: drawing.branches.length,
+                sidecarUri: params.uri,
+              },
+              cells: graph.cells,
+            } as unknown as DiagramData;
+          }
+        } catch {
+          // Fall back to standard PSS/E backend dispatch
+        }
+      }
+
+      let effectiveParams = params;
+      if (isRaw && !params.sidecarContent) {
+        const sldUri = params.uri.replace(/\.raw($|\?|#)/i, ".sld$1");
+        const loadedSld = await readCompanionText(sldUri);
+        if (loadedSld) {
+          effectiveParams = { ...params, sidecarContent: loadedSld };
+        }
+      }
+
+      const data = await getBackend(effectiveParams.uri, effectiveParams.documentText).getData(effectiveParams);
+      if (data && isRaw && effectiveParams.sidecarContent && Array.isArray(data.nodes)) {
+        try {
+          const { parsePsseSld } = await import("@modelscript/diagram/psse-sld-parser");
+          const drawing = parsePsseSld(effectiveParams.sidecarContent);
+          const posByBus = new Map<number, { x: number; y: number }>();
+          for (const b of drawing.buses.values()) {
+            posByBus.set(b.busNumber, { x: b.x, y: b.y });
+          }
+          if (posByBus.size > 0) {
+            for (const node of data.nodes as Array<{
+              id?: string;
+              x?: number;
+              y?: number;
+              position?: { x: number; y: number };
+            }>) {
+              const m = /^bus_(\d+)$/.exec(node.id ?? "");
+              if (!m) continue;
+              const pos = posByBus.get(Number(m[1]));
+              if (pos) {
+                node.x = pos.x;
+                node.y = pos.y;
+                if (node.position) {
+                  node.position.x = pos.x;
+                  node.position.y = pos.y;
+                }
+              }
+            }
+          }
+        } catch {
+          // Ignore malformed .sld sidecar
+        }
+      }
+      return data;
     },
 
     async getComponentProperties(params: DiagramGetComponentPropertiesParams): Promise<ComponentPropertyData | null> {
@@ -582,6 +688,7 @@ export function createDiagramDispatch(backends: DiagramDispatchDeps) {
         if (plugin?.customHandlers?.buildDiagram || DOMAIN_BUILDERS[pluginId]) return true;
       }
       if (uri.endsWith(".mo") || pluginId === "modelica") return true;
+      if (/\.(raw|dyr|sld)($|\?|#)/i.test(uri) || pluginId === "psse") return true;
       const lowerUri = uri.toLowerCase();
       if (
         lowerUri.endsWith(".sysml") ||

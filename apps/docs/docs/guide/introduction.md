@@ -31,7 +31,7 @@ flowchart LR
     A["Architecture & Requirements<br/>(SysML v2 / ReqIF / OSCAL / OWL2)"] <-->|"Bidirectional TGG"| P["1D & Multibody Physics<br/>(Modelica / Simulink / PSCAD)"]
     P <-->|"Dynamic Kinematic & CSG Binding"| G["3D CAD, Metrology & Robotics<br/>(STEP / QIF / OpenSCAD / URDF)"]
     P <-->|"ROM Surrogates & Field Coupling"| C["Continuum CAE, Process & Bio/Med<br/>(FEA / CFD / OLGA / DICOM-RT)"]
-    A & P & G & C -->|"19 Nelson-Oppen Theory Oracles"| V["SARIF Proof Manifests<br/>& Regulatory DHF Dossiers"]
+    A & P & G & C -->|"13 Nelson-Oppen Theory Oracles"| V["SARIF Proof Manifests<br/>& Regulatory DHF Dossiers"]
     M["AI Agents (@modelscript/mcp)"] <-->|"Closed-Loop Synthesis"| P & V
 ```
 

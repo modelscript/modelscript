@@ -148,6 +148,79 @@ function isDebugLsp(): boolean {
 }
 
 /**
+ * Returns true when `url` has a different origin from `currentOrigin` (defaulting to
+ * `globalThis.location?.origin`).
+ */
+export function isCrossOriginWorkerUrl(
+  url: URL,
+  currentOrigin: string | undefined = typeof globalThis.location?.origin === "string"
+    ? globalThis.location.origin
+    : undefined,
+): boolean {
+  if (typeof currentOrigin !== "string" || currentOrigin.length === 0) {
+    return false;
+  }
+  return url.origin !== currentOrigin;
+}
+
+/**
+ * Generates a same-origin Blob worker bootstrap script that loads the cross-origin
+ * worker entrypoint using ESM `import` (for `type: "module"`) or `importScripts`.
+ */
+export function buildCrossOriginWorkerBootstrap(url: URL, options?: WorkerOptions): string {
+  const targetHref = JSON.stringify(url.href);
+  if (options?.type === "module") {
+    return `import ${targetHref};`;
+  }
+  return `importScripts(${targetHref});`;
+}
+
+/**
+ * Spawns a WebWorker, wrapping cross-origin entrypoints in a same-origin Blob
+ * bootstrap when `Blob` and `URL.createObjectURL` are available and revoking the
+ * object URL after worker startup, error, or termination.
+ */
+export function createCrossOriginSafeWorker(url: URL, options?: WorkerOptions): Worker {
+  if (isCrossOriginWorkerUrl(url) && typeof Blob !== "undefined" && typeof URL.createObjectURL === "function") {
+    const bootstrap = buildCrossOriginWorkerBootstrap(url, options);
+    const blob = new Blob([bootstrap], { type: "text/javascript" });
+    const blobUrl = URL.createObjectURL(blob);
+    let revoked = false;
+    const revokeBlobUrl = () => {
+      if (revoked) return;
+      revoked = true;
+      try {
+        URL.revokeObjectURL?.(blobUrl);
+      } catch {
+        // Ignore object URL revocation errors
+      }
+    };
+
+    let spawned: Worker;
+    try {
+      spawned = new Worker(blobUrl, options);
+    } catch (err) {
+      revokeBlobUrl();
+      throw err;
+    }
+
+    if (typeof spawned.addEventListener === "function") {
+      spawned.addEventListener("message", revokeBlobUrl, { once: true });
+      spawned.addEventListener("error", revokeBlobUrl, { once: true });
+    }
+    const origTerminate = spawned.terminate?.bind(spawned);
+    if (origTerminate) {
+      spawned.terminate = () => {
+        revokeBlobUrl();
+        origTerminate();
+      };
+    }
+    return spawned;
+  }
+  return new Worker(url, options);
+}
+
+/**
  * Start the LSP WebWorker and send `initialize` + `initialized`.
  * Resolves once the server has acknowledged `initialize`.
  *
@@ -176,7 +249,7 @@ export async function startLsp(initialLanguageId?: string): Promise<LspConnectio
       const workerPath = useEsm
         ? `${basePath}/server/dist/esm/browserServerMain.js`
         : `${basePath}/server/dist/browserServerMain.js`;
-      const candidateWorker = new Worker(new URL(workerPath, origin), {
+      const candidateWorker = createCrossOriginSafeWorker(new URL(workerPath, origin), {
         name: "modelscript-lsp",
         ...(useEsm ? { type: "module" as const } : {}),
       });
@@ -375,9 +448,11 @@ export async function startLsp(initialLanguageId?: string): Promise<LspConnectio
       }
     };
 
-    const rawBasePath = getActiveEditorLspHostConfig()?.lspBasePath;
+    const rawBasePath = getActiveEditorLspHostConfig()?.lspBasePath?.trim();
     const configuredBasePath = rawBasePath
-      ? `/${rawBasePath.replace(/^\/+|\/+$/g, "")}`.replace(/^\/$/, "") || "/lsp"
+      ? rawBasePath.startsWith("http://") || rawBasePath.startsWith("https://")
+        ? rawBasePath.replace(/\/+$/, "")
+        : `/${rawBasePath.replace(/^\/+|\/+$/g, "")}`.replace(/^\/$/, "") || "/lsp"
       : "/lsp";
 
     try {

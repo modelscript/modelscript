@@ -141,6 +141,7 @@ interface ModelicaDiagramOps {
     docText?: string,
   ) => TextEdit[];
   healStrandedClassAnnotationsInText?: (docText: string, targetClassName?: string) => string;
+  validatePostEditModelicaSyntax?: (beforeText: string, afterText: string) => { ok: boolean; reason?: string };
 }
 
 function getModelicaDiagramOps(): ModelicaDiagramOps {
@@ -408,22 +409,30 @@ export class ModelicaDiagramBackend implements DiagramBackend {
     const needsUnifiedIndex = params.actions.some((a) => a.type === "addComponent");
 
     if (iconActions.length > 0) {
-      const workingText = applyIconEditActions(docText, targetInstance.name ?? params.className ?? "", iconActions);
+      const targetNameForIcon = targetInstance.compositeName ?? targetInstance.name ?? params.className ?? "";
+      const workingText = applyIconEditActions(docText, targetNameForIcon, iconActions);
       const ops = getModelicaDiagramOps();
       if (remainingActions.length === 0) {
         if (workingText !== docText) {
           const lines = docText.split("\n");
+          const edits =
+            typeof ops.computeMinimalNonOverlappingEdits === "function"
+              ? ops.computeMinimalNonOverlappingEdits(docText, workingText)
+              : [
+                  {
+                    range: {
+                      start: { line: 0, character: 0 },
+                      end: { line: lines.length - 1, character: lines[lines.length - 1]?.length ?? 0 },
+                    },
+                    newText: workingText,
+                  },
+                ];
+          if (!validatePostEditBalance(docText, edits, targetNameForIcon || undefined, ops)) {
+            return { seq: params.seq, edits: [], renderHint: "none" };
+          }
           return {
             seq: params.seq,
-            edits: [
-              {
-                range: {
-                  start: { line: 0, character: 0 },
-                  end: { line: lines.length - 1, character: lines[lines.length - 1]?.length ?? 0 },
-                },
-                newText: workingText,
-              },
-            ],
+            edits,
             renderHint: "immediate",
           };
         }
@@ -433,7 +442,7 @@ export class ModelicaDiagramBackend implements DiagramBackend {
       // Mixed batch: apply remaining non-icon edits on top of the updated icon text
       const updatedTarget =
         (typeof ops.buildFallbackClassInstance === "function"
-          ? ops.buildFallbackClassInstance(workingText, targetInstance.name)
+          ? ops.buildFallbackClassInstance(workingText, targetNameForIcon || targetInstance.name)
           : null) ?? targetInstance;
       const effectiveParams: DiagramApplyEditsParams = { ...params, actions: remainingActions };
       const unifiedIndex = needsUnifiedIndex ? (this.deps.getUnifiedIndex?.() ?? null) : null;
@@ -468,6 +477,9 @@ export class ModelicaDiagramBackend implements DiagramBackend {
                   newText: finalText,
                 },
               ];
+        if (!validatePostEditBalance(docText, edits, targetNameForIcon || undefined, ops)) {
+          return { seq: params.seq, edits: [], renderHint: "none" };
+        }
         return { seq: params.seq, edits, renderHint: "immediate" };
       }
       return { seq: params.seq, edits: [], renderHint: "none" };
@@ -615,6 +627,12 @@ function validatePostEditBalance(
       const afterLayout = ops.scanModelicaClassLayout(afterText, beforeLayout.className);
       if (!afterLayout) return false;
     }
+  }
+
+  // Enforce WASM GLR CST syntax non-regression when registered
+  if (typeof ops?.validatePostEditModelicaSyntax === "function") {
+    const syntaxCheck = ops.validatePostEditModelicaSyntax(beforeText, afterText);
+    if (!syntaxCheck.ok) return false;
   }
 
   return true;

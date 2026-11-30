@@ -39,10 +39,9 @@ import {
 import { lowerPsseToDae } from "../dae/psse-to-dae.js";
 import { reduceNodeBreakerToBuses } from "../netlist/node-breaker.js";
 import {
+  computeTransformerBranchFlows,
   extractPowerFlowNetlist,
   extractPowerFlowNetlistFromSoa,
-  normalizeXfmrImpedance,
-  normalizeXfmrTap,
   type PowerFlowNetlist,
 } from "../netlist/powerflow-netlist.js";
 import { parseRaw } from "../parser/raw-parser.js";
@@ -80,6 +79,10 @@ export interface PowerFlowOptions {
   areaInterchange?: boolean | undefined;
   /** Enforce generator remote-bus voltage regulation via `ireg` (default: true). */
   remoteVoltageControl?: boolean | undefined;
+  /** Optional Newton step damping factor in `(0, 1]` (default: `1.0`). */
+  dampingFactor?: number | undefined;
+  /** Internal callback delivering the post-outer-control working `PsseCase` (taps/shunts/dispatch) when converged. */
+  onAdjustedCase?: ((adjustedCase: PsseCase) => void) | undefined;
 }
 
 export interface BusPowerFlowResult {
@@ -205,11 +208,252 @@ function collectSwitchedShuntDiscreteSteps(sw: SwitchedShuntRecord): number[] {
   return unique.length > 0 ? unique : [sw.binit + sw.n1 * sw.b1];
 }
 
+type VscDcExtended = import("../types.js").VscDcRecord & {
+  pTransferMw?: number | undefined;
+  pset?: number | undefined;
+  dcset?: number | undefined;
+  dcset1?: number | undefined;
+  dcset2?: number | undefined;
+  type1?: number | undefined;
+  type2?: number | undefined;
+  mode1?: number | undefined;
+  mode2?: number | undefined;
+  acset1?: number | undefined;
+  acset2?: number | undefined;
+  qset1?: number | undefined;
+  qset2?: number | undefined;
+  vschd?: number | undefined;
+  vdc?: number | undefined;
+  aloss1?: number | undefined;
+  aloss2?: number | undefined;
+  bloss1?: number | undefined;
+  bloss2?: number | undefined;
+  maxq1?: number | undefined;
+  minq1?: number | undefined;
+  maxq2?: number | undefined;
+  minq2?: number | undefined;
+};
+
+function hydrateVscDcFields(vscRaw: import("../types.js").VscDcRecord): VscDcExtended {
+  const base = vscRaw as VscDcExtended;
+  const parseLine = (line: string | undefined): number[] | undefined => {
+    if (!line) return undefined;
+    const toks = line
+      .trim()
+      .split(/[\s,]+/)
+      .filter(Boolean);
+    return toks.length >= 2 ? toks.map((t) => Number(t)) : undefined;
+  };
+  const c1 = parseLine(vscRaw.conv1Line);
+  const c2 = parseLine(vscRaw.conv2Line);
+  const num = (existing: number | undefined, arr: number[] | undefined, idx: number): number | undefined =>
+    existing !== undefined && Number.isFinite(existing)
+      ? existing
+      : arr && arr[idx] !== undefined && Number.isFinite(arr[idx])
+        ? arr[idx]
+        : undefined;
+  return {
+    ...base,
+    ibus1: num(base.ibus1, c1, 0),
+    type1: num(base.type1, c1, 1),
+    mode1: num(base.mode1, c1, 2),
+    dcset1: num(base.dcset1, c1, 3),
+    acset1: num(base.acset1, c1, 4),
+    aloss1: num(base.aloss1, c1, 5),
+    bloss1: num(base.bloss1, c1, 6),
+    maxq1: num(base.maxq1, c1, 11),
+    minq1: num(base.minq1, c1, 12),
+    ibus2: num(base.ibus2, c2, 0),
+    type2: num(base.type2, c2, 1),
+    mode2: num(base.mode2, c2, 2),
+    dcset2: num(base.dcset2, c2, 3),
+    acset2: num(base.acset2, c2, 4),
+    aloss2: num(base.aloss2, c2, 5),
+    bloss2: num(base.bloss2, c2, 6),
+    maxq2: num(base.maxq2, c2, 11),
+    minq2: num(base.minq2, c2, 12),
+  };
+}
+
+function computeVscDcTerminalLoads(
+  vscRaw: import("../types.js").VscDcRecord,
+  workCase: PsseCase,
+  sbase: number,
+  vmByBus?: Map<number, number>,
+  prevLoads?: Map<string, { pl: number; ql: number }>,
+): { ibus1?: number | undefined; ibus2?: number | undefined; p1: number; q1: number; p2: number; q2: number } {
+  const vsc = hydrateVscDcFields(vscRaw);
+  const bus1 = vsc.ibus1 ? workCase.buses.get(vsc.ibus1) : undefined;
+  const bus2 = vsc.ibus2 ? workCase.buses.get(vsc.ibus2) : undefined;
+
+  // Determine scheduled active power transfer (MW) from VscDcRecord fields or DYR metadata
+  let pTransfer: number;
+  if (vsc.pTransferMw !== undefined && Number.isFinite(vsc.pTransferMw)) {
+    pTransfer = vsc.pTransferMw;
+  } else if (vsc.pset !== undefined && Number.isFinite(vsc.pset)) {
+    pTransfer = vsc.pset;
+  } else if (vsc.dcset !== undefined && Number.isFinite(vsc.dcset)) {
+    pTransfer = vsc.dcset;
+  } else if (vsc.type1 === 2 && vsc.dcset1 !== undefined && Number.isFinite(vsc.dcset1)) {
+    pTransfer = vsc.dcset1;
+  } else if (vsc.type2 === 2 && vsc.dcset2 !== undefined && Number.isFinite(vsc.dcset2)) {
+    pTransfer = -vsc.dcset2;
+  } else if (vsc.dcset2 !== undefined && Number.isFinite(vsc.dcset2)) {
+    pTransfer = -vsc.dcset2;
+  } else if (vsc.dcset1 !== undefined && Number.isFinite(vsc.dcset1)) {
+    pTransfer = vsc.dcset1;
+  } else {
+    // Derive nominal MW transfer from VSC record participation f1 / sbase and angle difference if unstated
+    const fScale = vsc.f1 !== undefined && vsc.f1 > 0 ? vsc.f1 : 1.0;
+    const va1 = bus1 ? (bus1.va * Math.PI) / 180.0 : 0.0;
+    const va2 = bus2 ? (bus2.va * Math.PI) / 180.0 : 0.0;
+    const dAng = va1 - va2;
+    pTransfer = Math.abs(dAng) > 1e-3 ? sbase * fScale * Math.sin(dAng) : sbase * fScale;
+  }
+
+  const vdcKv = Math.max(
+    1.0,
+    Math.abs(
+      vsc.vdc ??
+        vsc.vschd ??
+        (vsc.type1 === 1 ? vsc.dcset1 : undefined) ??
+        (vsc.type2 === 1 ? vsc.dcset2 : undefined) ??
+        300.0,
+    ),
+  );
+  const iDcKa = pTransfer / vdcKv;
+  const fixedLoss = Math.max(0.0, vsc.aloss1 ?? 0.0) + Math.max(0.0, vsc.aloss2 ?? 0.0);
+  const linLoss = (Math.max(0.0, vsc.bloss1 ?? 0.0) + Math.max(0.0, vsc.bloss2 ?? 0.0)) * Math.abs(iDcKa);
+  const rLoss = iDcKa * iDcKa * Math.max(0.0, vsc.rdc);
+  const pLossMw = fixedLoss + linLoss + rLoss;
+
+  let p1: number;
+  let p2: number;
+  if (vsc.type2 === 2 && vsc.type1 === 1 && vsc.dcset2 !== undefined) {
+    // Converter 2 controls P into DC link (`dcset2`), converter 1 balances DC bus + losses
+    p2 = vsc.dcset2;
+    p1 = -(vsc.dcset2 - pLossMw);
+  } else {
+    p1 = pTransfer;
+    p2 = -(pTransfer - pLossMw);
+  }
+
+  const computeConverterQ = (
+    busNum: number,
+    key: string,
+    mode: number | undefined,
+    acset: number | undefined,
+    qset: number | undefined,
+    qMin: number | undefined,
+    qMax: number | undefined,
+  ): number => {
+    const lo = qMin ?? -sbase * 2.0;
+    const hi = qMax ?? sbase * 2.0;
+    if (mode === 2 && acset !== undefined && Number.isFinite(acset)) {
+      return -Math.max(lo, Math.min(hi, acset));
+    }
+    if (qset !== undefined && Number.isFinite(qset)) {
+      return -Math.max(lo, Math.min(hi, qset));
+    }
+    if ((mode === 1 || acset !== undefined) && vmByBus) {
+      const vTarget = acset !== undefined && acset > 0 ? acset : (workCase.buses.get(busNum)?.vm ?? 1.0);
+      const vMeas = vmByBus.get(busNum);
+      if (vMeas !== undefined) {
+        const prevQInj = -(prevLoads?.get(key)?.ql ?? 0.0);
+        const kVac = 5.0 * sbase;
+        const nextQInj = Math.max(lo, Math.min(hi, prevQInj + 0.5 * kVac * (vTarget - vMeas)));
+        return -nextQInj;
+      }
+    }
+    return 0.0;
+  };
+
+  const q1 = computeConverterQ(
+    vsc.ibus1!,
+    `VSC:${vsc.name}:1:${vsc.ibus1}`,
+    vsc.mode1,
+    vsc.acset1,
+    vsc.qset1,
+    vsc.minq1,
+    vsc.maxq1,
+  );
+  const q2 = computeConverterQ(
+    vsc.ibus2!,
+    `VSC:${vsc.name}:2:${vsc.ibus2}`,
+    vsc.mode2,
+    vsc.acset2,
+    vsc.qset2,
+    vsc.minq2,
+    vsc.maxq2,
+  );
+
+  return { ibus1: vsc.ibus1, ibus2: vsc.ibus2, p1, q1, p2, q2 };
+}
+
+function stampHvdcConverterLoads(
+  workCase: PsseCase,
+  sbase: number,
+  tolPu: number,
+  vmByBus?: Map<number, number>,
+  prevLoads?: Map<string, { pl: number; ql: number }>,
+): { changed: boolean; currentLoads: Map<string, { pl: number; ql: number }> } {
+  workCase.loads = workCase.loads.filter((l) => l.id !== "DC");
+  const currentLoads = new Map<string, { pl: number; ql: number }>();
+  let changed = false;
+
+  const pushDcLoad = (key: string, busNum: number, pl: number, ql: number) => {
+    const prev = prevLoads?.get(key);
+    if (!prev || Math.abs(pl - prev.pl) / sbase > tolPu || Math.abs(ql - prev.ql) / sbase > tolPu) {
+      changed = true;
+    }
+    currentLoads.set(key, { pl, ql });
+    workCase.loads.push({
+      i: busNum,
+      id: "DC",
+      status: 1,
+      area: 1,
+      zone: 1,
+      pl,
+      ql,
+      ip: 0,
+      iq: 0,
+      yp: 0,
+      yq: 0,
+      owner: 1,
+      scale: 0,
+      intrct: 0,
+    });
+  };
+
+  for (let idx = 0; idx < workCase.twoTerminalDc.length; idx++) {
+    const dc = workCase.twoTerminalDc[idx]!;
+    if (dc.mdc === 0 || !dc.ipr || !dc.ipi) continue;
+    const vdc = Math.max(1.0, Math.abs(dc.vschd));
+    const pRectMw = dc.mdc === 1 ? dc.setvl : (dc.setvl * vdc) / 1000.0;
+    const iDcKa = pRectMw / vdc;
+    const pLossMw = iDcKa * iDcKa * Math.max(0, dc.rdc);
+    const pInvMw = pRectMw - pLossMw;
+    const dcTag = dc.name ?? String(dc.i || idx);
+    pushDcLoad(`2T:${dcTag}:R:${dc.ipr}`, dc.ipr, pRectMw, Math.abs(pRectMw) * 0.4);
+    pushDcLoad(`2T:${dcTag}:I:${dc.ipi}`, dc.ipi, -pInvMw, Math.abs(pInvMw) * 0.4);
+  }
+
+  for (const vsc of workCase.vscDc) {
+    if (vsc.mdc === 0) continue;
+    const { ibus1, ibus2, p1, q1, p2, q2 } = computeVscDcTerminalLoads(vsc, workCase, sbase, vmByBus, prevLoads);
+    if (!ibus1 || !ibus2) continue;
+    pushDcLoad(`VSC:${vsc.name}:1:${ibus1}`, ibus1, p1, q1);
+    pushDcLoad(`VSC:${vsc.name}:2:${ibus2}`, ibus2, p2, q2);
+  }
+
+  return { changed, currentLoads };
+}
+
 /**
  * Solves the non-linear AC Power Flow equations for a PSS/E base case.
- * Includes ZIP low-voltage quadratic regularization, Iwamoto-style backtracking,
+ * Includes ZIP low-voltage C1 regularization, Iwamoto-style backtracking,
  * outer ULTC/switched-shunt discrete control loops with hysteresis, optional distributed slack,
- * automatic island partitioning, and automatic HELM fallback when `options.algorithm` is unset.
+ * automatic island partitioning, and automatic HELM fallback when `options.algorithm` is unset and `N <= 500`.
  */
 export function solvePowerFlow(psseCase: PsseCase, options: PowerFlowOptions = {}): PowerFlowSolution {
   if (psseCase.substations && psseCase.substations.length > 0) {
@@ -254,15 +498,49 @@ export function solvePowerFlow(psseCase: PsseCase, options: PowerFlowOptions = {
 
   if (!doTaps && !doShunts && !doDistSlack && !doAreaInterchange && !doRemoteV && !doHvdc) {
     const netlist = extractPowerFlowNetlist(psseCase);
-    const sol = solvePowerFlowFromNetlist(netlist, options, { kind: "case", psseCase });
+    let sol = solvePowerFlowFromNetlist(netlist, options, { kind: "case", psseCase });
+    if (sol.converged && options.onAdjustedCase) {
+      options.onAdjustedCase(psseCase);
+    }
     if (!sol.converged && options.algorithm === undefined) {
-      try {
-        const helmSol = solveHelmPowerFlow(psseCase, options);
-        if (helmSol.converged || helmSol.maxMismatchPu < sol.maxMismatchPu) {
-          return { ...helmSol, algorithm: "newton_raphson+helm_fallback" };
+      if (netlist.nBuses <= 500) {
+        try {
+          const helmSol = solveHelmPowerFlow(psseCase, options);
+          if (helmSol.converged || helmSol.maxMismatchPu < sol.maxMismatchPu) {
+            if (helmSol.converged && options.onAdjustedCase) {
+              options.onAdjustedCase(psseCase);
+            }
+            return { ...helmSol, algorithm: "newton_raphson+helm_fallback" };
+          }
+        } catch {
+          // Retain NR solution if HELM encounters an ungrounded/disconnected singularity
         }
-      } catch {
-        // Retain NR solution if HELM encounters an ungrounded/disconnected singularity
+      } else if (!options.autoIslandPartition) {
+        // Large-grid fallback (N > 500): multi-island partitioning if disconnected
+        const islands = detectElectricalIslands(psseCase);
+        if (islands.length > 1 || (islands.length === 1 && islands[0]!.slackBusNumber === undefined)) {
+          const multiSol = solveMultiIslandPowerFlow(psseCase, { ...options, autoIslandPartition: false });
+          if (multiSol.converged || multiSol.maxMismatchPu < sol.maxMismatchPu) {
+            return { ...multiSol, algorithm: "newton_raphson+island_fallback" };
+          }
+        }
+      }
+      if (!sol.converged) {
+        const dampedSol = solvePowerFlowFromNetlist(
+          netlist,
+          {
+            ...options,
+            maxIterations: Math.max(40, (options.maxIterations ?? 25) * 2),
+            dampingFactor: 0.5,
+          },
+          { kind: "case", psseCase },
+        );
+        if (dampedSol.converged || dampedSol.maxMismatchPu < sol.maxMismatchPu) {
+          if (dampedSol.converged && options.onAdjustedCase) {
+            options.onAdjustedCase(psseCase);
+          }
+          sol = { ...dampedSol, algorithm: "newton_raphson+damped_fallback" };
+        }
       }
     }
     return sol;
@@ -270,6 +548,7 @@ export function solvePowerFlow(psseCase: PsseCase, options: PowerFlowOptions = {
 
   const { workCase, busMap, transformers, switchedShunts, generators } = cloneCaseForOuterControl(psseCase);
   const sbase = workCase.header.sbase > 0 ? workCase.header.sbase : 100.0;
+  const tolPu = options.tolerance ?? 1e-4;
   const scheduledSlackGen = new Map<number, number>();
   if (doDistSlack) {
     for (const g of generators) {
@@ -278,6 +557,12 @@ export function solvePowerFlow(psseCase: PsseCase, options: PowerFlowOptions = {
         scheduledSlackGen.set(g.i, (scheduledSlackGen.get(g.i) ?? 0) + g.pg);
       }
     }
+  }
+
+  let prevDcLoads = new Map<string, { pl: number; ql: number }>();
+  if (doHvdc) {
+    // Stamp initial HVDC / VSC-DC converter P/Q injections before outer = 0 solve
+    prevDcLoads = stampHvdcConverterLoads(workCase, sbase, tolPu).currentLoads;
   }
 
   const tapLastDir = new Int8Array(transformers.length);
@@ -310,83 +595,10 @@ export function solvePowerFlow(psseCase: PsseCase, options: PowerFlowOptions = {
     let anyOuterChange = false;
 
     if (doHvdc) {
-      // Stamp coupled AC/DC converter P/Q equivalents as temporary loads on rectifier/inverter buses
-      workCase.loads = workCase.loads.filter((l) => l.id !== "DC");
-      for (const dc of workCase.twoTerminalDc) {
-        if (dc.mdc === 0 || !dc.ipr || !dc.ipi) continue;
-        const vdc = Math.max(1.0, Math.abs(dc.vschd));
-        const pRectMw = dc.mdc === 1 ? dc.setvl : (dc.setvl * vdc) / 1000.0;
-        const iDcKa = pRectMw / vdc;
-        const pLossMw = iDcKa * iDcKa * Math.max(0, dc.rdc);
-        const pInvMw = Math.max(0, pRectMw - pLossMw);
-        workCase.loads.push({
-          i: dc.ipr,
-          id: "DC",
-          status: 1,
-          area: 1,
-          zone: 1,
-          pl: pRectMw,
-          ql: Math.abs(pRectMw) * 0.4,
-          ip: 0,
-          iq: 0,
-          yp: 0,
-          yq: 0,
-          owner: 1,
-          scale: 0,
-          intrct: 0,
-        });
-        workCase.loads.push({
-          i: dc.ipi,
-          id: "DC",
-          status: 1,
-          area: 1,
-          zone: 1,
-          pl: -pInvMw,
-          ql: Math.abs(pInvMw) * 0.4,
-          ip: 0,
-          iq: 0,
-          yp: 0,
-          yq: 0,
-          owner: 1,
-          scale: 0,
-          intrct: 0,
-        });
-      }
-      for (const vsc of workCase.vscDc) {
-        if (vsc.mdc === 0 || !vsc.ibus1 || !vsc.ibus2) continue;
-        const pTransfer = 100.0; // Default nominal VSC setpoint when detailed converter records are omitted
-        workCase.loads.push({
-          i: vsc.ibus1,
-          id: "DC",
-          status: 1,
-          area: 1,
-          zone: 1,
-          pl: pTransfer,
-          ql: 0,
-          ip: 0,
-          iq: 0,
-          yp: 0,
-          yq: 0,
-          owner: 1,
-          scale: 0,
-          intrct: 0,
-        });
-        workCase.loads.push({
-          i: vsc.ibus2,
-          id: "DC",
-          status: 1,
-          area: 1,
-          zone: 1,
-          pl: -pTransfer * 0.99,
-          ql: 0,
-          ip: 0,
-          iq: 0,
-          yp: 0,
-          yq: 0,
-          owner: 1,
-          scale: 0,
-          intrct: 0,
-        });
+      const dcRes = stampHvdcConverterLoads(workCase, sbase, tolPu, vmByBus, prevDcLoads);
+      prevDcLoads = dcRes.currentLoads;
+      if (dcRes.changed) {
+        anyOuterChange = true;
       }
     }
 
@@ -400,8 +612,12 @@ export function solvePowerFlow(psseCase: PsseCase, options: PowerFlowOptions = {
 
         if (codAbs === 3) {
           // Phase-shifter active power flow control (vmi1..vma1 in MW, rmi1..rma1 in deg)
+          const xfCkt = xf.ckt.trim() || "T1";
           const bSol = sol.branches.find(
-            (b) => b.fromBus === xf.i && b.toBus === xf.j && b.ckt.trim() === xf.ckt.trim(),
+            (b) =>
+              b.fromBus === xf.i &&
+              (b.toBus === xf.j || (xf.k !== 0 && b.toBus === 0 && b.ckt.startsWith(`${xfCkt}:`))) &&
+              (b.ckt.trim() === xfCkt || b.ckt.startsWith(`${xfCkt}:`)),
           );
           if (!bSol) continue;
           const pMeas = bSol.pFromMw;
@@ -560,6 +776,10 @@ export function solvePowerFlow(psseCase: PsseCase, options: PowerFlowOptions = {
     if (!anyOuterChange) break;
   }
 
+  if (sol.converged && options.onAdjustedCase) {
+    options.onAdjustedCase(workCase);
+  }
+
   return {
     ...sol,
     controlSummary: {
@@ -594,14 +814,16 @@ export function solvePowerFlowFromRawText(rawText: string, options: PowerFlowOpt
     if (soaSol.converged || options.algorithm !== undefined) {
       return soaSol;
     }
-    try {
-      const fullCase = parseRaw(rawText);
-      const helmSol = solveHelmPowerFlow(fullCase, options);
-      if (helmSol.converged || helmSol.maxMismatchPu < soaSol.maxMismatchPu) {
-        return { ...helmSol, algorithm: "newton_raphson+helm_fallback" };
+    if (soa.nBuses <= 500) {
+      try {
+        const fullCase = parseRaw(rawText);
+        const helmSol = solveHelmPowerFlow(fullCase, options);
+        if (helmSol.converged || helmSol.maxMismatchPu < soaSol.maxMismatchPu) {
+          return { ...helmSol, algorithm: "newton_raphson+helm_fallback" };
+        }
+      } catch {
+        // Keep SoA NR result
       }
-    } catch {
-      // Keep SoA NR result
     }
     return soaSol;
   }
@@ -664,7 +886,7 @@ function solvePowerFlowFromNetlist(
       if (idx !== undefined && idx < N) {
         Pgen[idx] = (Pgen[idx] ?? 0) + soa.genPg[g]! / sbase;
         Qgen[idx] = (Qgen[idx] ?? 0) + soa.genQg[g]! / sbase;
-        if (soa.genVs[g]! > 0 && busTypes[idx] !== 3) {
+        if (soa.genVs[g]! > 0 && busTypes[idx] === 2) {
           Vm[idx] = soa.genVs[g]!;
         }
         Qmin[idx] = (Qmin[idx] ?? 0) + soa.genQb[g]! / sbase;
@@ -706,8 +928,8 @@ function solvePowerFlowFromNetlist(
       if (idx !== undefined && idx < N) {
         Pgen[idx] = (Pgen[idx] ?? 0) + gen.pg / sbase;
         Qgen[idx] = (Qgen[idx] ?? 0) + gen.qg / sbase;
-        if (gen.vs > 0 && busTypes[idx] !== 3) {
-          Vm[idx] = gen.vs; // Voltage setpoint for PV buses
+        if (gen.vs > 0 && busTypes[idx] === 2) {
+          Vm[idx] = gen.vs; // Voltage setpoint for PV buses only; preserve explicit PQ (ide === 1)
         }
         Qmin[idx] = (Qmin[idx] ?? 0) + gen.qb / sbase;
         Qmax[idx] = (Qmax[idx] ?? 0) + gen.qt / sbase;
@@ -715,6 +937,11 @@ function solvePowerFlowFromNetlist(
       }
     }
   }
+
+  const origBusTypes = new Int8Array(busTypes);
+  const vSched = new Float64Array(Vm);
+  const qClampState = new Int8Array(N); // 0=normal, +1=clamped at Qmax, -1=clamped at Qmin
+  const qSwitchCount = new Uint8Array(N);
 
   for (let i = 0; i < N; i++) {
     if (!hasGenAtBus[i]) {
@@ -764,26 +991,61 @@ function solvePowerFlowFromNetlist(
   }
   yRowPtr[N] = yPos;
 
-  // Evaluate ZIP load and derivatives at bus i with smooth C0 quadratic regularization below V < 0.5 pu
+  // Evaluate ZIP load and derivatives at bus i with C1-smooth narrow-collar constant-Z regularization around 0.5 pu
   const V_ZIP_REG = 0.5;
-  const evalPload = (i: number): number => {
-    const v = Vm[i]!;
-    if (v >= V_ZIP_REG) {
-      return Pload0[i]! + IloadP[i]! * v + YloadP[i]! * v * v;
+  const V_ZIP_LOW = 0.48;
+  const V_ZIP_HIGH = 0.52;
+  const V_ZIP_SPAN = V_ZIP_HIGH - V_ZIP_LOW;
+  const evalZipC1 = (p0: number, ip: number, yp: number, v: number): number => {
+    if (v <= 0.0) return 0.0;
+    if (v >= V_ZIP_HIGH) {
+      return p0 + ip * v + yp * v * v;
     }
-    return (Pload0[i]! * 4.0 + IloadP[i]! * 2.0 + YloadP[i]!) * v * v;
-  };
-  const evalQload = (i: number): number => {
-    const v = Vm[i]!;
-    if (v >= V_ZIP_REG) {
-      return Qload0[i]! + IloadQ[i]! * v - YloadQ[i]! * v * v;
+    const gEq = (p0 + ip * V_ZIP_REG + yp * V_ZIP_REG * V_ZIP_REG) / (V_ZIP_REG * V_ZIP_REG);
+    if (v <= V_ZIP_LOW) {
+      return gEq * v * v;
     }
-    return (Qload0[i]! * 4.0 + IloadQ[i]! * 2.0 - YloadQ[i]!) * v * v;
+    const t = (v - V_ZIP_LOW) / V_ZIP_SPAN;
+    const t2 = t * t;
+    const t3 = t2 * t;
+    const f0 = gEq * V_ZIP_LOW * V_ZIP_LOW;
+    const m0 = 2.0 * gEq * V_ZIP_LOW;
+    const f1 = p0 + ip * V_ZIP_HIGH + yp * V_ZIP_HIGH * V_ZIP_HIGH;
+    const m1 = ip + 2.0 * yp * V_ZIP_HIGH;
+    return (
+      (2.0 * t3 - 3.0 * t2 + 1.0) * f0 +
+      (t3 - 2.0 * t2 + t) * V_ZIP_SPAN * m0 +
+      (-2.0 * t3 + 3.0 * t2) * f1 +
+      (t3 - t2) * V_ZIP_SPAN * m1
+    );
   };
-  const evalDPloadDv = (i: number, v: number): number =>
-    v >= V_ZIP_REG ? IloadP[i]! + 2.0 * YloadP[i]! * v : 2.0 * (Pload0[i]! * 4.0 + IloadP[i]! * 2.0 + YloadP[i]!) * v;
-  const evalDQloadDv = (i: number, v: number): number =>
-    v >= V_ZIP_REG ? IloadQ[i]! - 2.0 * YloadQ[i]! * v : 2.0 * (Qload0[i]! * 4.0 + IloadQ[i]! * 2.0 - YloadQ[i]!) * v;
+  const evalDZipC1Dv = (p0: number, ip: number, yp: number, v: number): number => {
+    if (v <= 0.0) return 0.0;
+    if (v >= V_ZIP_HIGH) {
+      return ip + 2.0 * yp * v;
+    }
+    const gEq = (p0 + ip * V_ZIP_REG + yp * V_ZIP_REG * V_ZIP_REG) / (V_ZIP_REG * V_ZIP_REG);
+    if (v <= V_ZIP_LOW) {
+      return 2.0 * gEq * v;
+    }
+    const t = (v - V_ZIP_LOW) / V_ZIP_SPAN;
+    const t2 = t * t;
+    const f0 = gEq * V_ZIP_LOW * V_ZIP_LOW;
+    const m0 = 2.0 * gEq * V_ZIP_LOW;
+    const f1 = p0 + ip * V_ZIP_HIGH + yp * V_ZIP_HIGH * V_ZIP_HIGH;
+    const m1 = ip + 2.0 * yp * V_ZIP_HIGH;
+    return (
+      ((6.0 * t2 - 6.0 * t) * f0 +
+        (3.0 * t2 - 4.0 * t + 1.0) * V_ZIP_SPAN * m0 +
+        (-6.0 * t2 + 6.0 * t) * f1 +
+        (3.0 * t2 - 2.0 * t) * V_ZIP_SPAN * m1) /
+      V_ZIP_SPAN
+    );
+  };
+  const evalPload = (i: number): number => evalZipC1(Pload0[i]!, IloadP[i]!, YloadP[i]!, Vm[i]!);
+  const evalQload = (i: number): number => evalZipC1(Qload0[i]!, IloadQ[i]!, -YloadQ[i]!, Vm[i]!);
+  const evalDPloadDv = (i: number, v: number): number => evalDZipC1Dv(Pload0[i]!, IloadP[i]!, YloadP[i]!, v);
+  const evalDQloadDv = (i: number, v: number): number => evalDZipC1Dv(Qload0[i]!, IloadQ[i]!, -YloadQ[i]!, v);
 
   // Compute Pcalc and Qcalc in O(nnz) over CSR Ybus
   const Pcalc = new Float64Array(N);
@@ -817,22 +1079,47 @@ function solvePowerFlowFromNetlist(
   const useFastDecoupled = options.algorithm === "fast_decoupled";
   const enforceQ = options.enforceQLimits ?? !useFastDecoupled;
 
-  // Helper to check PV bus reactive limits and switch violated PV buses to PQ
-  const checkAndSwitchPvQLimits = (QcalcVec: Float64Array): boolean => {
+  // Helper to check PV bus reactive limits (PV->PQ switching and PQ->PV backoff)
+  const checkAndSwitchPvQLimits = (QcalcVec: Float64Array, allowPqToPvBackoff = true): boolean => {
     let switched = false;
     for (let i = 0; i < N; i++) {
-      if (busTypes[i] === 2 && hasGenAtBus[i] && Qmin[i]! < Qmax[i]!) {
+      if (origBusTypes[i] !== 2 || !hasGenAtBus[i] || !(Qmin[i]! < Qmax[i]!)) continue;
+      if (qSwitchCount[i]! >= 6) continue;
+      if (busTypes[i] === 2) {
         const qReq = QcalcVec[i]! + evalQload(i);
         if (qReq > Qmax[i]! + 1e-5) {
           Qgen[i] = Qmax[i]!;
           busTypes[i] = 1; // Switch PV -> PQ at upper limit
+          qClampState[i] = 1;
+          qSwitchCount[i] = (qSwitchCount[i] ?? 0) + 1;
           switched = true;
         } else if (qReq < Qmin[i]! - 1e-5) {
           Qgen[i] = Qmin[i]!;
           busTypes[i] = 1; // Switch PV -> PQ at lower limit
+          qClampState[i] = -1;
+          qSwitchCount[i] = (qSwitchCount[i] ?? 0) + 1;
+          switched = true;
+        }
+      } else if (busTypes[i] === 1 && qClampState[i] !== 0 && allowPqToPvBackoff) {
+        // PQ -> PV backoff when voltage crosses back past scheduled voltage setpoint
+        if (
+          (qClampState[i] === 1 && Vm[i]! > vSched[i]! + 1e-5) ||
+          (qClampState[i] === -1 && Vm[i]! < vSched[i]! - 1e-5)
+        ) {
+          busTypes[i] = 2;
+          Vm[i] = vSched[i]!;
+          qClampState[i] = 0;
+          qSwitchCount[i] = (qSwitchCount[i] ?? 0) + 1;
           switched = true;
         }
       }
+    }
+    if (switched) {
+      cachedLu = null;
+      cachedCcs = undefined;
+      cachedTripletMap = undefined;
+      cachedColPerm = undefined;
+      cachedNVars = -1;
     }
     return switched;
   };
@@ -856,15 +1143,15 @@ function solvePowerFlowFromNetlist(
   const prevVm = new Float64Array(N);
   let converged = false;
   let iter = 0;
-  let maxMismatch = 0;
+  let maxMismatch = Infinity;
 
   for (; iter < maxIter; iter++) {
     // 1. Calculate Pcalc and Qcalc in O(nnz)
     computePQCalc(true);
 
-    // PV-to-PQ Q-limit switching
-    if (enforceQ && iter >= 1) {
-      checkAndSwitchPvQLimits(Qcalc);
+    // PV-to-PQ Q-limit switching & PQ-to-PV backoff (starts at iter >= 2; backoff only when settling)
+    if (enforceQ && iter >= 2 && checkAndSwitchPvQLimits(Qcalc, maxMismatch < 0.5)) {
+      computePQCalc(true);
     }
 
     const nonSlackIndices: number[] = [];
@@ -1186,7 +1473,8 @@ function solvePowerFlowFromNetlist(
     // 5. Update State with adaptive clamping & Iwamoto-style backtracking when NR step overshoots
     prevVa.set(Va);
     prevVm.set(Vm);
-    applyStep(1.0);
+    const baseAlpha = options.dampingFactor !== undefined ? Math.max(0.1, Math.min(1.0, options.dampingFactor)) : 1.0;
+    applyStep(baseAlpha);
 
     if (!useFastDecoupled && nVars > 0) {
       const evalStepMismatch = (): number => {
@@ -1207,10 +1495,10 @@ function solvePowerFlowFromNetlist(
 
       const fullMm = evalStepMismatch();
       if (!Number.isFinite(fullMm) || fullMm > maxMismatch * 1.05) {
-        let bestAlpha = 1.0;
-        let currentAlpha = 1.0;
+        let bestAlpha = baseAlpha;
+        let currentAlpha = baseAlpha;
         let bestMm = Number.isFinite(fullMm) ? fullMm : Infinity;
-        for (const alpha of [0.5, 0.25, 0.125]) {
+        for (const alpha of [0.5 * baseAlpha, 0.25 * baseAlpha, 0.125 * baseAlpha]) {
           currentAlpha = alpha;
           applyStep(alpha);
           const mm = evalStepMismatch();
@@ -1412,64 +1700,11 @@ function solvePowerFlowFromNetlist(
       );
     }
 
-    // Include Two-Winding Transformers in branchResults and loss totals
-    for (const xf of psseCase.transformers) {
-      if (xf.stat === 0) continue;
-      const fIdx = busIndices.get(xf.i);
-      const tIdx = busIndices.get(xf.j);
-      if (fIdx === undefined || tIdx === undefined) continue;
-
-      const vi = Vm[fIdx]!;
-      const vj = Vm[tIdx]!;
-      const thetaI = Va[fIdx]!;
-      const thetaJ = Va[tIdx]!;
-
-      const [rNorm, xNorm] = normalizeXfmrImpedance(xf.r12, xf.x12, xf.cz, sbase, xf.sbase12);
-      const r = rNorm;
-      const x = xNorm !== 0 ? xNorm : 1e-5;
-      const zMagSq = r * r + x * x;
-      const g = r / zMagSq;
-      const b = -x / zMagSq;
-
-      const t1 = normalizeXfmrTap(xf.windv1, xf.cw, psseCase.buses.get(xf.i)?.baseKv ?? 0);
-      const t2 = normalizeXfmrTap(xf.windv2, xf.cw, psseCase.buses.get(xf.j)?.baseKv ?? 0);
-      const a = t1 / t2;
-      const alpha = ((xf.ang1 || 0) * Math.PI) / 180.0;
-      const delta = thetaI - thetaJ - alpha;
-
-      const pFrom = (vi * vi * g) / (a * a) - ((vi * vj) / a) * (g * Math.cos(delta) + b * Math.sin(delta));
-      const qFrom = (-vi * vi * b) / (a * a) - ((vi * vj) / a) * (g * Math.sin(delta) - b * Math.cos(delta));
-
-      const pTo = vj * vj * g - ((vi * vj) / a) * (g * Math.cos(-delta) + b * Math.sin(-delta));
-      const qTo = -vj * vj * b - ((vi * vj) / a) * (g * Math.sin(-delta) - b * Math.cos(-delta));
-
-      const pFromMw = pFrom * sbase;
-      const qFromMvar = qFrom * sbase;
-      const pToMw = pTo * sbase;
-      const qToMvar = qTo * sbase;
-
-      const lossMw = pFromMw + pToMw;
-      const lossMvar = qFromMvar + qToMvar;
-      totalLossMw += lossMw;
-      totalLossMvar += lossMvar;
-
-      const mvaFlow = Math.sqrt(pFromMw * pFromMw + qFromMvar * qFromMvar);
-      const loadingPercent = xf.rata1 && xf.rata1 > 0 ? (mvaFlow / xf.rata1) * 100.0 : undefined;
-
-      branchResults.push({
-        fromBus: xf.i,
-        toBus: xf.j,
-        ckt: xf.ckt.trim() || "T1",
-        pFromMw,
-        qFromMvar,
-        pToMw,
-        qToMvar,
-        lossMw,
-        lossMvar,
-        mvaFlow,
-        rateMva: xf.rata1 && xf.rata1 > 0 ? xf.rata1 : undefined,
-        loadingPercent,
-      });
+    // Include Two-Winding & Three-Winding Transformers (with CW=1/2/3, two-sided taps, mag1/mag2, V_star)
+    for (const xfFlow of computeTransformerBranchFlows(psseCase, busIndices, Vm, Va, sbase)) {
+      totalLossMw += xfFlow.lossMw;
+      totalLossMvar += xfFlow.lossMvar;
+      branchResults.push(xfFlow);
     }
   }
 
@@ -1708,7 +1943,7 @@ function simulatePsseTransientDae(psseCase: PsseCase, options: PsseTransientOpti
       startTime: t0,
       stopTime: t1,
       step: dt,
-      solver: "rk4",
+      solver: "bdf",
       skipPantelides: true,
     });
 
@@ -1971,7 +2206,7 @@ export function simulatePsseTransient(psseCase: PsseCase, options: PsseTransient
       dyrGov?.namedParams["Rp"] ??
       dyrGov?.namedParams["Rperm"] ??
       dyrGov?.namedParams["Droop"];
-    const govDroopInv = dyrR !== undefined && dyrR > 0.005 ? (0.25 / dyrR) * ratingScale : 0.0;
+    const govDroopInv = dyrR !== undefined && dyrR > 0.005 ? (1.0 / dyrR) * ratingScale : 0.0;
     const tGov = Math.max(
       0.08,
       dyrGov?.namedParams["T1"] ??
@@ -1994,7 +2229,7 @@ export function simulatePsseTransient(psseCase: PsseCase, options: PsseTransient
     // Automatic Voltage Regulator (EXST1 / IEEET1 / SEXS / ESAC1A / ESAC4A / ESST1A / ESST4B / EXAC1 / EXAC2 / SCRX / IEEEX1)
     const hasExciter = Boolean(dyrExc || dyrGen);
     const rawKa = dyrExc?.namedParams["KA"] ?? dyrExc?.namedParams["KPR"] ?? dyrExc?.namedParams["K"] ?? 40.0;
-    const ka = Math.min(80.0, Math.max(5.0, rawKa * 0.25));
+    const ka = Math.min(500.0, Math.max(1.0, rawKa));
     const ta = Math.max(
       0.03,
       dyrExc?.namedParams["TA"] ?? dyrExc?.namedParams["TE"] ?? dyrExc?.namedParams["TB"] ?? 0.06,
@@ -2037,28 +2272,61 @@ export function simulatePsseTransient(psseCase: PsseCase, options: PsseTransient
 
   const M = machines.length;
 
-  // Build augmented nodal admittance matrix (real 2N x 2N system) including constant-impedance loads + machine Norton admittances
-  const baseG = new Float64Array(N * N);
-  const baseB = new Float64Array(N * N);
+  // Build augmented sparse nodal admittance representation (O(nnz) instead of dense O(N^2))
+  const baseDiagG = new Float64Array(N);
+  const baseDiagB = new Float64Array(N);
+  const offDiagI: number[] = [];
+  const offDiagK: number[] = [];
+  const offDiagG: number[] = [];
+  const offDiagB: number[] = [];
+  const offDiagVisited = new Set<number>();
+
   for (let i = 0; i < N; i++) {
-    for (let k = 0; k < N; k++) {
-      baseG[i * N + k] = netlist.ybus.g.get(i)?.get(k) ?? 0;
-      baseB[i * N + k] = netlist.ybus.b.get(i)?.get(k) ?? 0;
-    }
+    const rowG = netlist.ybus.g.get(i);
+    const rowB = netlist.ybus.b.get(i);
+    let diagGVal = rowG?.get(i) ?? 0.0;
+    let diagBVal = rowB?.get(i) ?? 0.0;
+
     // Constant-admittance equivalent load at initial voltage Vm0[i]
     const bRes = pf.buses[i];
     if (bRes) {
       const vSq = Math.max(0.25, Vm0[i]! * Vm0[i]!);
-      const gLoad = bRes.plMw / sbase / vSq;
-      const bLoad = -(bRes.qlMvar / sbase) / vSq;
-      baseG[i * N + i] = (baseG[i * N + i] ?? 0) + gLoad;
-      baseB[i * N + i] = (baseB[i * N + i] ?? 0) + bLoad;
+      diagGVal += bRes.plMw / sbase / vSq;
+      diagBVal += -(bRes.qlMvar / sbase) / vSq;
+    }
+    baseDiagG[i] = diagGVal;
+    baseDiagB[i] = diagBVal;
+
+    offDiagVisited.clear();
+    if (rowG) {
+      for (const [k, g] of rowG) {
+        if (k === i) continue;
+        offDiagVisited.add(k);
+        const b = rowB?.get(k) ?? 0.0;
+        if (g !== 0 || b !== 0) {
+          offDiagI.push(i);
+          offDiagK.push(k);
+          offDiagG.push(g);
+          offDiagB.push(b);
+        }
+      }
+    }
+    if (rowB) {
+      for (const [k, b] of rowB) {
+        if (k === i || offDiagVisited.has(k)) continue;
+        if (b !== 0) {
+          offDiagI.push(i);
+          offDiagK.push(k);
+          offDiagG.push(0.0);
+          offDiagB.push(b);
+        }
+      }
     }
   }
   for (const m of machines) {
     const idx = m.busIdx;
-    baseG[idx * N + idx] = (baseG[idx * N + idx] ?? 0) + m.ygReal;
-    baseB[idx * N + idx] = (baseB[idx * N + idx] ?? 0) + m.ygImag;
+    baseDiagG[idx] = (baseDiagG[idx] ?? 0) + m.ygReal;
+    baseDiagB[idx] = (baseDiagB[idx] ?? 0) + m.ygImag;
   }
 
   // Treat any Slack bus (ide === 3) without an online generator record as an infinite-bus voltage source
@@ -2076,7 +2344,7 @@ export function simulatePsseTransient(psseCase: PsseCase, options: PsseTransient
       // Norton current I_N = (j * bInf) * (er + j * ei) = -bInf * ei + j * bInf * er
       const irInf = -bInf * ei;
       const iiInf = bInf * er;
-      baseB[i * N + i] = (baseB[i * N + i] ?? 0) + bInf;
+      baseDiagB[i] = (baseDiagB[i] ?? 0) + bInf;
       slackInfiniteBuses.push({ busIdx: i, bInf, irInf, iiInf });
     }
   }
@@ -2132,23 +2400,11 @@ export function simulatePsseTransient(psseCase: PsseCase, options: PsseTransient
     }
   }
 
-  // Pre-extract off-diagonal non-zero admittances for O(nnz) sparse assembly
-  const offDiagI: number[] = [];
-  const offDiagK: number[] = [];
-  const offDiagG: number[] = [];
-  const offDiagB: number[] = [];
+  const lastBusVr = new Float64Array(N);
+  const lastBusVi = new Float64Array(N);
   for (let i = 0; i < N; i++) {
-    for (let k = 0; k < N; k++) {
-      if (i === k) continue;
-      const g = baseG[i * N + k]!;
-      const b = baseB[i * N + k]!;
-      if (g !== 0 || b !== 0) {
-        offDiagI.push(i);
-        offDiagK.push(k);
-        offDiagG.push(g);
-        offDiagB.push(b);
-      }
-    }
+    lastBusVr[i] = Vm0[i]! * Math.cos(Va0[i]!);
+    lastBusVi[i] = Vm0[i]! * Math.sin(Va0[i]!);
   }
 
   const eventShuntG = new Float64Array(N);
@@ -2199,12 +2455,12 @@ export function simulatePsseTransient(psseCase: PsseCase, options: PsseTransient
       }
     }
 
-    // External boundary current injections from TS-EMT co-simulation
+    // External boundary current injections from TS-EMT co-simulation (using live bus phasor voltages)
     if (options.boundaryInjections) {
       for (const binj of options.boundaryInjections) {
         const bIdx = netlist.busIndices.get(binj.busNumber);
         if (bIdx !== undefined) {
-          const inj = binj.inject(tSec, Vm0[bIdx]!, 0.0);
+          const inj = binj.inject(tSec, lastBusVr[bIdx]!, lastBusVi[bIdx]!);
           rhs[2 * bIdx] = (rhs[2 * bIdx] ?? 0) + inj.irPu;
           rhs[2 * bIdx + 1] = (rhs[2 * bIdx + 1] ?? 0) + inj.iiPu;
         }
@@ -2250,8 +2506,8 @@ export function simulatePsseTransient(psseCase: PsseCase, options: PsseTransient
       const diagG = new Float64Array(N);
       const diagB = new Float64Array(N);
       for (let i = 0; i < N; i++) {
-        diagG[i] = baseG[i * N + i]! + eventShuntG[i]!;
-        let b = baseB[i * N + i]! + motorStallShuntB[i]! + eventShuntB[i]! + branchFaultB[i]!;
+        diagG[i] = baseDiagG[i]! + eventShuntG[i]!;
+        let b = baseDiagB[i]! + motorStallShuntB[i]! + eventShuntB[i]! + branchFaultB[i]!;
         if (faultActive && i === faultBusIdx) {
           b -= faultB;
         }
@@ -2284,6 +2540,8 @@ export function simulatePsseTransient(psseCase: PsseCase, options: PsseTransient
     for (let i = 0; i < N; i++) {
       vr[i] = netSolVec[2 * i] ?? Vm0[i]!;
       vi[i] = netSolVec[2 * i + 1] ?? 0;
+      lastBusVr[i] = vr[i]!;
+      lastBusVi[i] = vi[i]!;
     }
 
     const pe = new Float64Array(M);
@@ -2433,6 +2691,24 @@ export function simulatePsseTransient(psseCase: PsseCase, options: PsseTransient
     model.init({ eterm: eterm0, speedDev: 0.0, efd: efdInit, pmech: pmechInit, vr: vr0, vi: vi0 });
     return { model, machIdx, busIdx };
   });
+
+  // Track external component ownership per machine to prevent TS RK4 from fighting WASM/DLL/FMU updates
+  const hasExternalExciter = new Uint8Array(M);
+  const hasExternalGovernor = new Uint8Array(M);
+  const extVsPss = new Float64Array(M);
+  for (const dm of dllRuntimeModels) {
+    if (dm.machIdx >= 0) hasExternalExciter[dm.machIdx] = 1;
+  }
+  for (const b of wasmBatchBinding) {
+    if (b.machIdx < 0) continue;
+    if (b.slot.category === "exciter" || b.slot.category === "limiter") hasExternalExciter[b.machIdx] = 1;
+    if (b.slot.category === "governor") hasExternalGovernor[b.machIdx] = 1;
+  }
+  for (const lm of linkedDynamicModels) {
+    if (lm.machIdx < 0) continue;
+    if (lm.model.category === "exciter" || lm.model.category === "limiter") hasExternalExciter[lm.machIdx] = 1;
+    if (lm.model.category === "governor") hasExternalGovernor[lm.machIdx] = 1;
+  }
 
   const nSteps = Math.max(10, Math.round(stopTime / dt));
   let maxRotorAngleSpreadDeg = 0;
@@ -2642,9 +2918,11 @@ export function simulatePsseTransient(psseCase: PsseCase, options: PsseTransient
         dDelta[m] = curDOmega[m]!;
         const speedDevPu = curDOmega[m]! / omega0;
 
-        // Turbine-governor first-order servo dynamics
-        const pTarget = Math.min(mach.pMaxPu, Math.max(0.0, mach.Pm0 - mach.govDroopInv * speedDevPu));
-        dPm[m] = (pTarget - curPm[m]!) / mach.tGov;
+        // Turbine-governor first-order servo dynamics (delegated to WASM/FMU when externally owned)
+        if (!hasExternalGovernor[m]) {
+          const pTarget = Math.min(mach.pMaxPu, Math.max(0.0, mach.Pm0 - mach.govDroopInv * speedDevPu));
+          dPm[m] = (pTarget - curPm[m]!) / mach.tGov;
+        }
 
         // Swing equation
         const pAccel = curPm[m]! - curPe[m]! - mach.D * speedDevPu;
@@ -2652,9 +2930,11 @@ export function simulatePsseTransient(psseCase: PsseCase, options: PsseTransient
 
         // Flux-decay transient EMF equation + open-circuit saturation S(E'q) + AVR excitation system
         if (mach.hasExciter) {
-          const vPss = mach.ksPss * speedDevPu;
-          const efdTarget = Math.min(mach.efdMax, Math.max(mach.efdMin, mach.ka * (mach.vRef - curVt[m]! + vPss)));
-          dEfd[m] = (efdTarget - curEfd[m]!) / mach.ta;
+          if (!hasExternalExciter[m]) {
+            const vPss = mach.ksPss * speedDevPu + extVsPss[m]!;
+            const efdTarget = Math.min(mach.efdMax, Math.max(mach.efdMin, mach.ka * (mach.vRef - curVt[m]! + vPss)));
+            dEfd[m] = (efdTarget - curEfd[m]!) / mach.ta;
+          }
           const satTerm = 0.08 * Math.pow(Math.max(0.0, curEqPrime[m]! - 0.8), 2);
           dEqPrime[m] = (curEfd[m]! - curEqPrime[m]! - satTerm - (mach.xd - mach.xdPrime) * curId[m]!) / mach.td0Prime;
         }
@@ -2803,7 +3083,11 @@ export function simulatePsseTransient(psseCase: PsseCase, options: PsseTransient
             pm[m] = Math.min(mach.pMaxPu, Math.max(0.0, out.pmech));
           }
           if (cat === "stabilizer" && Number.isFinite(out.vsPss)) {
-            efd[m] = Math.min(mach.efdMax, Math.max(mach.efdMin, efd[m]! + out.vsPss * mach.ka * 0.05));
+            if (!hasExternalExciter[m]) {
+              extVsPss[m] = out.vsPss;
+            } else {
+              efd[m] = Math.min(mach.efdMax, Math.max(mach.efdMin, efd[m]! + out.vsPss));
+            }
           }
           if (cat === "relay" && Number.isFinite(out.tripMult) && out.tripMult < 0.5) {
             wasmMachTripMult[m] = 0.0;
@@ -2844,13 +3128,19 @@ export function simulatePsseTransient(psseCase: PsseCase, options: PsseTransient
       const cat = lm.model.category;
       if (mach && m >= 0) {
         if ((!cat || cat === "exciter" || cat === "limiter") && out.efd !== undefined && Number.isFinite(out.efd)) {
+          hasExternalExciter[m] = 1;
           efd[m] = Math.min(mach.efdMax, Math.max(mach.efdMin, out.efd));
         }
         if ((!cat || cat === "governor") && out.pmech !== undefined && Number.isFinite(out.pmech)) {
+          hasExternalGovernor[m] = 1;
           pm[m] = Math.min(mach.pMaxPu, Math.max(0.0, out.pmech));
         }
         if (cat === "stabilizer" && out.vsPss !== undefined && Number.isFinite(out.vsPss)) {
-          efd[m] = Math.min(mach.efdMax, Math.max(mach.efdMin, efd[m]! + out.vsPss * mach.ka * 0.05));
+          if (!hasExternalExciter[m]) {
+            extVsPss[m] = out.vsPss;
+          } else {
+            efd[m] = Math.min(mach.efdMax, Math.max(mach.efdMin, efd[m]! + out.vsPss));
+          }
         }
         if (out.tripMult !== undefined && Number.isFinite(out.tripMult) && out.tripMult < 0.5) {
           wasmMachTripMult[m] = 0.0;
@@ -2991,6 +3281,7 @@ export function formatPowerFlowReport(
 
     const tieFlows = new Map<string, { aFrom: number; aTo: number; pMw: number; qMvar: number; count: number }>();
     for (const br of sol.branches) {
+      if (br.toBus <= 0) continue;
       const a1 = psseCase.buses.get(br.fromBus)?.area ?? 1;
       const a2 = psseCase.buses.get(br.toBus)?.area ?? 1;
       if (a1 !== a2) {

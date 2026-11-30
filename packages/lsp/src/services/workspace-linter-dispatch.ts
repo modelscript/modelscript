@@ -6,6 +6,7 @@ import { DiagnosticSeverity, type Diagnostic } from "vscode-languageserver";
 export type WorkspaceLinterFn = (
   workspace: WorkspaceDocumentInput,
   rootUri?: string,
+  options?: { tier?: "fast" | "deep" | "formal" },
 ) => Promise<WorkspaceLintDiagnostic[]> | WorkspaceLintDiagnostic[];
 
 /**
@@ -70,11 +71,12 @@ export async function lintWorkspaceByLanguage(
   langId: string,
   workspace: WorkspaceDocumentInput,
   rootUri?: string,
+  options?: { tier?: "fast" | "deep" | "formal" },
 ): Promise<WorkspaceLintDiagnostic[]> {
   const loader = WORKSPACE_LINTER_LOADERS[langId];
   if (!loader) return [];
   const linter = await loader();
-  return linter(workspace, rootUri);
+  return linter(workspace, rootUri, options);
 }
 
 function toDiagnosticSeverity(sev: WorkspaceLintDiagnostic["severity"]): DiagnosticSeverity {
@@ -528,7 +530,8 @@ export async function runWorkspaceLinterForDocument(
   const wsDiags: WorkspaceLintDiagnostic[] = [];
   if (loader) {
     const linter = await loader();
-    wsDiags.push(...(await linter(workspaceDocs, rootUri)));
+    const fastTierOpts = langId === "psse" || langId === "pscad" ? { tier: "fast" as const } : undefined;
+    wsDiags.push(...(await linter(workspaceDocs, rootUri, fastTierOpts)));
   }
   if (runCrossDomain) {
     wsDiags.push(...(await lintPssePscadCrossDomain(workspaceDocs)));

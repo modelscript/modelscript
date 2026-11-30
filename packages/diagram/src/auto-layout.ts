@@ -12,6 +12,7 @@ import {
 } from "./port-ilp-solver.js";
 import type { PlacementItem } from "./protocol.js";
 import * as Spinner from "./spinner.js";
+import { getDiagramWasmExports } from "./wasm-hydration.js";
 
 const antvLayoutModule = antvLayout as unknown as {
   DagreLayout?: new (options: Record<string, unknown>) => {
@@ -95,6 +96,7 @@ export interface AutoLayoutOptions {
   align?: "UL" | "UR" | "DL" | "DR";
   ranksep?: number;
   nodesep?: number;
+  snapGrid?: number | undefined;
   optimizePorts?: boolean | undefined;
   showProgress?: boolean | undefined;
   onAction?: (action: { type: "move"; items: PlacementItem[] }) => void;
@@ -199,7 +201,418 @@ function applyPortOptimization(
   }
 }
 
+interface SugiyamaWasmExports {
+  memory: WebAssembly.Memory;
+  atomicChunkAlloc?: ((size: number) => number) | undefined;
+  atomicChunkFree?: ((ptr: number) => void) | undefined;
+  alloc?: ((size: number) => number) | undefined;
+  free?: ((ptr: number) => void) | undefined;
+  diagram_sugiyama_assign_layers: (
+    numNodes: number,
+    outRowPtr: number,
+    outColsPtr: number,
+    outLayersPtr: number,
+  ) => number;
+  diagram_sugiyama_minimize_crossings: (
+    numNodes: number,
+    numLayers: number,
+    layersPtr: number,
+    outRowPtr: number,
+    outColsPtr: number,
+    edgeSrcPortFracPtr: number,
+    edgeTgtPortFracPtr: number,
+    numSweeps: number,
+    outOrderPtr: number,
+    outLayerOffsetsPtr: number,
+    outPosInLayerPtr: number,
+  ) => number;
+  diagram_sugiyama_assign_coords: (
+    numNodes: number,
+    numLayers: number,
+    layersPtr: number,
+    orderPtr: number,
+    layerOffsetsPtr: number,
+    outRowPtr: number,
+    outColsPtr: number,
+    nodeWidthsPtr: number,
+    nodeHeightsPtr: number,
+    ranksep: number,
+    nodesep: number,
+    rankdir: number,
+    outXPtr: number,
+    outYPtr: number,
+  ) => number;
+}
+
+const SUGIYAMA_RANKDIR_CODE: Record<"LR" | "TB" | "RL" | "BT", number> = {
+  LR: 0,
+  TB: 1,
+  RL: 2,
+  BT: 3,
+};
+
+function resolveSugiyamaWasmRuntime(): {
+  wasm: SugiyamaWasmExports;
+  alloc: (size: number) => number;
+  free: (ptr: number) => void;
+} | null {
+  const raw = getDiagramWasmExports() as Partial<SugiyamaWasmExports> | null | undefined;
+  if (
+    !raw ||
+    !raw.memory ||
+    typeof raw.memory.buffer !== "object" ||
+    typeof raw.diagram_sugiyama_assign_layers !== "function" ||
+    typeof raw.diagram_sugiyama_minimize_crossings !== "function" ||
+    typeof raw.diagram_sugiyama_assign_coords !== "function"
+  ) {
+    return null;
+  }
+
+  // Pair atomicChunkAlloc/atomicChunkFree or alloc/free so allocator metadata always matches.
+  if (typeof raw.atomicChunkAlloc === "function" && typeof raw.atomicChunkFree === "function") {
+    return {
+      wasm: raw as SugiyamaWasmExports,
+      alloc: raw.atomicChunkAlloc,
+      free: raw.atomicChunkFree,
+    };
+  }
+  if (typeof raw.alloc === "function" && typeof raw.free === "function") {
+    return {
+      wasm: raw as SugiyamaWasmExports,
+      alloc: raw.alloc,
+      free: raw.free,
+    };
+  }
+  return null;
+}
+
+interface IndexedLayeredEdge {
+  from: number;
+  to: number;
+  srcFrac: number;
+  tgtFrac: number;
+}
+
+function hasZeroAdjacentCrossings(
+  layerA: number,
+  layerB: number,
+  layers: Int32Array,
+  posInLayer: Int32Array,
+  edges: IndexedLayeredEdge[],
+): boolean {
+  const pairs: [number, number][] = [];
+  for (const e of edges) {
+    const lf = layers[e.from]!;
+    const lt = layers[e.to]!;
+    if (lf === layerA && lt === layerB) {
+      pairs.push([posInLayer[e.from]!, posInLayer[e.to]!]);
+    } else if (lf === layerB && lt === layerA) {
+      pairs.push([posInLayer[e.to]!, posInLayer[e.from]!]);
+    }
+  }
+  if (pairs.length <= 1) return true;
+  pairs.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  let prevTop = pairs[0]![0];
+  let prevGroupMaxBot = -1;
+  let curGroupMaxBot = pairs[0]![1];
+  for (let i = 1; i < pairs.length; i++) {
+    const [topPos, botPos] = pairs[i]!;
+    if (topPos > prevTop) {
+      prevGroupMaxBot = Math.max(prevGroupMaxBot, curGroupMaxBot);
+      prevTop = topPos;
+      curGroupMaxBot = botPos;
+    } else if (botPos > curGroupMaxBot) {
+      curGroupMaxBot = botPos;
+    }
+    if (botPos < prevGroupMaxBot) return false;
+  }
+  return true;
+}
+
+/**
+ * Applies port-order tie-breaking when WASM crossing minimization short-circuits
+ * at 0 node-level crossings (e.g. single-parent fan-out with ordered port fractions).
+ */
+function refineZeroCrossingPortOrder(
+  numNodes: number,
+  numLayers: number,
+  layers: Int32Array,
+  order: Int32Array,
+  layerOffsets: Int32Array,
+  inAdj: IndexedLayeredEdge[][],
+  outAdj: IndexedLayeredEdge[][],
+): void {
+  const posInLayer = new Int32Array(numNodes);
+  for (let r = 0; r < numLayers; r++) {
+    const lStart = layerOffsets[r]!;
+    const lEnd = layerOffsets[r + 1]!;
+    for (let idx = lStart; idx < lEnd; idx++) {
+      posInLayer[order[idx]!] = idx - lStart;
+    }
+  }
+
+  const allEdges: IndexedLayeredEdge[] = [];
+  for (let u = 0; u < numNodes; u++) {
+    for (const e of outAdj[u]!) allEdges.push(e);
+  }
+
+  const applyLayerSort = (r: number, forward: boolean): void => {
+    const lStart = layerOffsets[r]!;
+    const lEnd = layerOffsets[r + 1]!;
+    const lLen = lEnd - lStart;
+    if (lLen <= 1) return;
+
+    const prevSlice = Array.from(order.subarray(lStart, lEnd));
+    const scored = prevSlice.map((u, origPos) => {
+      let baseSum = 0;
+      let biasedSum = 0;
+      let cnt = 0;
+      if (forward) {
+        for (const e of inAdj[u]!) {
+          if (layers[e.from]! < r) {
+            const pPos = posInLayer[e.from]!;
+            const bias = (e.srcFrac - 0.5) * 0.4 - (e.tgtFrac - 0.5) * 0.15;
+            baseSum += pPos;
+            biasedSum += pPos + bias;
+            cnt++;
+          }
+        }
+      } else {
+        for (const e of outAdj[u]!) {
+          if (layers[e.to]! > r) {
+            const sPos = posInLayer[e.to]!;
+            const bias = (e.tgtFrac - 0.5) * 0.4 - (e.srcFrac - 0.5) * 0.15;
+            baseSum += sPos;
+            biasedSum += sPos + bias;
+            cnt++;
+          }
+        }
+      }
+      return {
+        u,
+        origPos,
+        baseScore: cnt > 0 ? baseSum / cnt : origPos,
+        biasedScore: cnt > 0 ? biasedSum / cnt : origPos,
+      };
+    });
+
+    scored.sort((a, b) => {
+      if (Math.abs(a.baseScore - b.baseScore) > 1e-9) return a.baseScore - b.baseScore;
+      if (Math.abs(a.biasedScore - b.biasedScore) > 1e-9) return a.biasedScore - b.biasedScore;
+      return a.origPos - b.origPos;
+    });
+
+    for (let i = 0; i < lLen; i++) {
+      const u = scored[i]!.u;
+      order[lStart + i] = u;
+      posInLayer[u] = i;
+    }
+
+    const okUp = r === 0 || hasZeroAdjacentCrossings(r - 1, r, layers, posInLayer, allEdges);
+    const okDown = r === numLayers - 1 || hasZeroAdjacentCrossings(r, r + 1, layers, posInLayer, allEdges);
+    if (!okUp || !okDown) {
+      for (let i = 0; i < lLen; i++) {
+        const u = prevSlice[i]!;
+        order[lStart + i] = u;
+        posInLayer[u] = i;
+      }
+    }
+  };
+
+  for (let r = 1; r < numLayers; r++) applyLayerSort(r, true);
+  for (let r = numLayers - 2; r >= 0; r--) applyLayerSort(r, false);
+}
+
+function tryComputeLayeredLayoutWasm(
+  model: {
+    nodes: { id: string; width: number; height: number }[];
+    edges: { source: string; target: string; sourcePortFrac?: number; targetPortFrac?: number }[];
+  },
+  options?: AutoLayoutOptions,
+): { nodes: { id: string; x: number; y: number }[] } | null {
+  const numNodes = model.nodes.length;
+  if (numNodes === 0) return { nodes: [] };
+
+  const rankdir = options?.rankdir ?? "LR";
+  const rankdirCode = SUGIYAMA_RANKDIR_CODE[rankdir];
+  if (rankdirCode === undefined) return null;
+
+  const ranksep = Math.max(20, options?.ranksep ?? 80);
+  const nodesep = Math.max(16, options?.nodesep ?? 60);
+  if (!Number.isFinite(ranksep) || !Number.isFinite(nodesep)) return null;
+
+  const runtime = resolveSugiyamaWasmRuntime();
+  if (!runtime) return null;
+
+  const nodeIndexById = new Map<string, number>();
+  const nodeWidths = new Float64Array(numNodes);
+  const nodeHeights = new Float64Array(numNodes);
+  for (let i = 0; i < numNodes; i++) {
+    const n = model.nodes[i]!;
+    if (nodeIndexById.has(n.id)) return null;
+    nodeIndexById.set(n.id, i);
+    nodeWidths[i] = n.width;
+    nodeHeights[i] = n.height;
+  }
+
+  const validEdges: IndexedLayeredEdge[] = [];
+  const outCounts = new Int32Array(numNodes);
+  const outAdj: IndexedLayeredEdge[][] = Array.from({ length: numNodes }, () => []);
+  const inAdj: IndexedLayeredEdge[][] = Array.from({ length: numNodes }, () => []);
+  let hasCustomPortFrac = false;
+
+  for (const e of model.edges) {
+    const from = nodeIndexById.get(e.source);
+    const to = nodeIndexById.get(e.target);
+    if (from === undefined || to === undefined || from === to) continue;
+    const srcFrac = e.sourcePortFrac ?? 0.5;
+    const tgtFrac = e.targetPortFrac ?? 0.5;
+    if (Math.abs(srcFrac - 0.5) > 1e-6 || Math.abs(tgtFrac - 0.5) > 1e-6) {
+      hasCustomPortFrac = true;
+    }
+    const edge: IndexedLayeredEdge = { from, to, srcFrac, tgtFrac };
+    validEdges.push(edge);
+    outCounts[from] = outCounts[from]! + 1;
+    outAdj[from]!.push(edge);
+    inAdj[to]!.push(edge);
+  }
+
+  const numEdges = validEdges.length;
+  const outRow = new Int32Array(numNodes + 1);
+  for (let i = 0; i < numNodes; i++) {
+    outRow[i + 1] = outRow[i]! + outCounts[i]!;
+  }
+  const outCols = new Int32Array(numEdges);
+  const edgeSrcPortFrac = new Float64Array(numEdges);
+  const edgeTgtPortFrac = new Float64Array(numEdges);
+  const cursor = outRow.slice(0, numNodes);
+  for (const edge of validEdges) {
+    const pos = cursor[edge.from]!;
+    cursor[edge.from] = pos + 1;
+    outCols[pos] = edge.to;
+    edgeSrcPortFrac[pos] = edge.srcFrac;
+    edgeTgtPortFrac[pos] = edge.tgtFrac;
+  }
+
+  const { wasm, alloc, free } = runtime;
+  const allocatedPtrs: number[] = [];
+  const allocChecked = (bytes: number): number => {
+    const ptr = alloc(bytes) >>> 0;
+    if (ptr === 0) {
+      throw new Error("WASM Sugiyama allocator returned null pointer");
+    }
+    allocatedPtrs.push(ptr);
+    return ptr;
+  };
+
+  try {
+    const outRowPtr = allocChecked((numNodes + 1) * 4);
+    const layersPtr = allocChecked(numNodes * 4);
+    const orderPtr = allocChecked(numNodes * 4);
+    const nodeWidthsPtr = allocChecked(numNodes * 8);
+    const nodeHeightsPtr = allocChecked(numNodes * 8);
+    const outXPtr = allocChecked(numNodes * 8);
+    const outYPtr = allocChecked(numNodes * 8);
+
+    const outColsPtr = numEdges > 0 ? allocChecked(numEdges * 4) : 0;
+    const edgeSrcPortFracPtr = numEdges > 0 ? allocChecked(numEdges * 8) : 0;
+    const edgeTgtPortFracPtr = numEdges > 0 ? allocChecked(numEdges * 8) : 0;
+
+    // Construct TypedArray views only after all allocations above so memory.grow() cannot detach them.
+    new Int32Array(wasm.memory.buffer, outRowPtr, numNodes + 1).set(outRow);
+    new Float64Array(wasm.memory.buffer, nodeWidthsPtr, numNodes).set(nodeWidths);
+    new Float64Array(wasm.memory.buffer, nodeHeightsPtr, numNodes).set(nodeHeights);
+    if (numEdges > 0) {
+      new Int32Array(wasm.memory.buffer, outColsPtr, numEdges).set(outCols);
+      new Float64Array(wasm.memory.buffer, edgeSrcPortFracPtr, numEdges).set(edgeSrcPortFrac);
+      new Float64Array(wasm.memory.buffer, edgeTgtPortFracPtr, numEdges).set(edgeTgtPortFrac);
+    }
+
+    const numLayers = wasm.diagram_sugiyama_assign_layers(numNodes, outRowPtr, outColsPtr, layersPtr) | 0;
+    if (numLayers <= 0) return null;
+
+    const layerOffsetsPtr = allocChecked((numLayers + 1) * 4);
+
+    const crossings =
+      wasm.diagram_sugiyama_minimize_crossings(
+        numNodes,
+        numLayers,
+        layersPtr,
+        outRowPtr,
+        outColsPtr,
+        edgeSrcPortFracPtr,
+        edgeTgtPortFracPtr,
+        8,
+        orderPtr,
+        layerOffsetsPtr,
+        0,
+      ) | 0;
+
+    if (crossings === 0 && hasCustomPortFrac && numLayers > 1) {
+      const layersCopy = new Int32Array(new Int32Array(wasm.memory.buffer, layersPtr, numNodes));
+      const orderCopy = new Int32Array(new Int32Array(wasm.memory.buffer, orderPtr, numNodes));
+      const layerOffsetsCopy = new Int32Array(new Int32Array(wasm.memory.buffer, layerOffsetsPtr, numLayers + 1));
+      refineZeroCrossingPortOrder(numNodes, numLayers, layersCopy, orderCopy, layerOffsetsCopy, inAdj, outAdj);
+      new Int32Array(wasm.memory.buffer, orderPtr, numNodes).set(orderCopy);
+    }
+
+    const placed =
+      wasm.diagram_sugiyama_assign_coords(
+        numNodes,
+        numLayers,
+        layersPtr,
+        orderPtr,
+        layerOffsetsPtr,
+        outRowPtr,
+        outColsPtr,
+        nodeWidthsPtr,
+        nodeHeightsPtr,
+        ranksep,
+        nodesep,
+        rankdirCode,
+        outXPtr,
+        outYPtr,
+      ) | 0;
+    if (placed !== numNodes) return null;
+
+    // Re-read memory.buffer after WASM kernel calls in case internal allocations grew memory.
+    const outX = new Float64Array(wasm.memory.buffer, outXPtr, numNodes);
+    const outY = new Float64Array(wasm.memory.buffer, outYPtr, numNodes);
+    const outNodes: { id: string; x: number; y: number }[] = [];
+    for (let i = 0; i < numNodes; i++) {
+      const x = outX[i]!;
+      const y = outY[i]!;
+      if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
+      outNodes.push({ id: model.nodes[i]!.id, x, y });
+    }
+    return { nodes: outNodes };
+  } catch {
+    return null;
+  } finally {
+    for (let i = allocatedPtrs.length - 1; i >= 0; i--) {
+      try {
+        free(allocatedPtrs[i]!);
+      } catch {
+        // ignore free error during cleanup
+      }
+    }
+  }
+}
+
 function computeLayeredLayout(
+  model: {
+    nodes: { id: string; width: number; height: number }[];
+    edges: { source: string; target: string; sourcePortFrac?: number; targetPortFrac?: number }[];
+  },
+  options?: AutoLayoutOptions,
+): { nodes: { id: string; x: number; y: number }[] } {
+  if (model.nodes.length === 0) return { nodes: [] };
+  const wasmResult = tryComputeLayeredLayoutWasm(model, options);
+  if (wasmResult) return wasmResult;
+  return computeLayeredLayoutTs(model, options);
+}
+
+function computeLayeredLayoutTs(
   model: {
     nodes: { id: string; width: number; height: number }[];
     edges: { source: string; target: string; sourcePortFrac?: number; targetPortFrac?: number }[];
@@ -514,6 +927,9 @@ export function autoLayoutDiagram(g?: AutoLayoutGraphLike | null, options?: Auto
   const shiftY = targetCenterY - layoutCenterY;
 
   const moveItems: PlacementItem[] = [];
+  const snapGrid = options?.snapGrid ?? (g.options as { snapGrid?: number } | undefined)?.snapGrid;
+  const snapCoord = (v: number): number =>
+    typeof snapGrid === "number" && snapGrid > 1 ? Math.round(v / snapGrid) * snapGrid : Math.round(v);
 
   g.batchUpdate("layout", () => {
     // 1. Atomic position updates: apply new coordinates inside batch
@@ -529,8 +945,8 @@ export function autoLayoutDiagram(g?: AutoLayoutGraphLike | null, options?: Auto
         const size = node.getSize();
         const w = size.width || 80;
         const h = size.height || 60;
-        const newX = Math.round(n.x - w / 2 + shiftX);
-        const newY = Math.round(n.y - h / 2 + shiftY);
+        const newX = snapCoord(n.x - w / 2 + shiftX);
+        const newY = snapCoord(n.y - h / 2 + shiftY);
         node.setPosition(newX, newY);
         nodePositions.set(node.id, { x: newX, y: newY });
         moveItems.push({
@@ -671,6 +1087,9 @@ export async function autoLayoutDiagramAsync(
       if (workerRes.nodes.length > 0 && !g.disposed) {
         const moveItems: PlacementItem[] = [];
         const nodePositions = new Map<string, { x: number; y: number }>();
+        const snapGrid = options?.snapGrid ?? (g.options as { snapGrid?: number } | undefined)?.snapGrid;
+        const snapCoord = (v: number): number =>
+          typeof snapGrid === "number" && snapGrid > 1 ? Math.round(v / snapGrid) * snapGrid : Math.round(v);
         g.batchUpdate("autoLayoutWorker", () => {
           for (const placed of workerRes.nodes) {
             const node = g.getCellById(placed.id);
@@ -683,8 +1102,8 @@ export async function autoLayoutDiagramAsync(
             const size = node.getSize();
             const w = size.width || 80;
             const h = size.height || 60;
-            const newX = Math.round(placed.x - w / 2);
-            const newY = Math.round(placed.y - h / 2);
+            const newX = snapCoord(placed.x - w / 2);
+            const newY = snapCoord(placed.y - h / 2);
             node.setPosition(newX, newY);
             nodePositions.set(node.id, { x: newX, y: newY });
             moveItems.push({

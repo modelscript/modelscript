@@ -113,14 +113,21 @@ export function kicadBoardToPcbLayout(board: KiCadBoard): PCBLayout {
     }
   }
 
+  const seenRefs = new Set<string>();
+  let anonCounter = 1;
   for (const fp of board.footprints) {
-    const ref = fp.refDes || fp.libId;
+    let ref = fp.refDes || fp.libId || `FP_${anonCounter}`;
+    if (ref === "REF**" || seenRefs.has(ref)) {
+      while (seenRefs.has(`${ref === "REF**" ? "MH" : ref}_${anonCounter}`)) anonCounter++;
+      ref = `${ref === "REF**" ? "MH" : ref}_${anonCounter++}`;
+    }
+    seenRefs.add(ref);
     const pinNames: string[] = [];
 
     for (const pad of fp.pads) {
       pinNames.push(pad.number);
       const layer = resolvePadCopperLayer(pad, fp.layer);
-      pads.push({
+      const padDef: PadDefinition = {
         center: pad.boardPos,
         shape: mapPadShape(pad.shape),
         width: pad.size[0],
@@ -129,7 +136,11 @@ export function kicadBoardToPcbLayout(board: KiCadBoard): PCBLayout {
         layer,
         net: pad.netName,
         component: ref,
-      });
+      };
+      if (pad.rotation || fp.rotation) {
+        padDef.rotation = pad.rotation || fp.rotation;
+      }
+      pads.push(padDef);
 
       if (pad.netName) {
         let pins = netPins.get(pad.netName);
@@ -161,6 +172,9 @@ export function kicadBoardToPcbLayout(board: KiCadBoard): PCBLayout {
     if (fp.value) bomEntry.value = fp.value;
     if (fp.libId) bomEntry.footprint = fp.libId;
     if (fp.mpn !== undefined) bomEntry.mpn = fp.mpn;
+    if (fp.bodySizeMm !== undefined) bomEntry.bodySizeMm = fp.bodySizeMm;
+    if (fp.fabPolygon !== undefined) bomEntry.fabPolygon = fp.fabPolygon;
+    if (fp.models3d !== undefined) bomEntry.models3d = fp.models3d;
     if (fp.dnp !== undefined) bomEntry.dnp = fp.dnp;
     bom[ref] = bomEntry;
   }
@@ -196,15 +210,39 @@ export function kicadBoardToPcbLayout(board: KiCadBoard): PCBLayout {
     net: v.netName,
   }));
 
-  const zones: CopperZone[] = board.zones.map((z) => {
-    const out: CopperZone = {
-      net: z.netName,
-      layer: kicadLayerToCanonical(z.layer),
-      vertices: z.vertices,
-    };
-    if (z.clearance !== undefined) out.clearance = z.clearance;
-    return out;
-  });
+  const zones: CopperZone[] = [];
+  for (const z of board.zones) {
+    if (z.filledPolygons && z.filledPolygons.length > 0) {
+      const byLayer = new Map<string, [number, number][][]>();
+      for (const fp of z.filledPolygons) {
+        const canonLayer = kicadLayerToCanonical(fp.layer);
+        let arr = byLayer.get(canonLayer);
+        if (!arr) {
+          arr = [];
+          byLayer.set(canonLayer, arr);
+        }
+        arr.push(fp.vertices);
+      }
+      for (const [canonLayer, polys] of byLayer) {
+        const out: CopperZone = {
+          net: z.netName,
+          layer: canonLayer,
+          vertices: z.vertices,
+          filledPolygons: polys,
+        };
+        if (z.clearance !== undefined) out.clearance = z.clearance;
+        zones.push(out);
+      }
+    } else {
+      const out: CopperZone = {
+        net: z.netName,
+        layer: kicadLayerToCanonical(z.layer),
+        vertices: z.vertices,
+      };
+      if (z.clearance !== undefined) out.clearance = z.clearance;
+      zones.push(out);
+    }
+  }
 
   const stackup: LayerStackup[] = board.stackup.map((sl, idx) => {
     const canonicalName = kicadLayerToCanonical(sl.name);
@@ -227,7 +265,13 @@ export function kicadBoardToPcbLayout(board: KiCadBoard): PCBLayout {
     traces,
     pads,
     vias,
-    outline: board.outline.length >= 3 ? { vertices: board.outline } : null,
+    outline:
+      board.outline.length >= 3
+        ? {
+            vertices: board.outline,
+            ...(board.outlineHoles && board.outlineHoles.length > 0 ? { holes: board.outlineHoles } : {}),
+          }
+        : null,
     netlist: {
       nets,
       components,
@@ -240,6 +284,192 @@ export function kicadBoardToPcbLayout(board: KiCadBoard): PCBLayout {
   if (arcs.length > 0) layout.arcs = arcs;
   if (zones.length > 0) layout.zones = zones;
   if (Object.keys(bom).length > 0) layout.bom = bom;
+  if (board.graphicLines && board.graphicLines.length > 0) layout.graphicLines = board.graphicLines;
+  if (board.graphicPolys && board.graphicPolys.length > 0) layout.graphicPolys = board.graphicPolys;
+  if (board.graphicTexts && board.graphicTexts.length > 0) layout.graphicTexts = board.graphicTexts;
 
   return layout;
+}
+
+export interface KiCadCameraTourStop {
+  id: string;
+  label: string;
+  subtitle?: string | undefined;
+  position: [number, number, number];
+  target: [number, number, number];
+  durationSec: number;
+  holdSec?: number | undefined;
+  easing?: "auto" | "linear" | "ease-in" | "ease-out" | "smooth" | undefined;
+  highlightComponent?: string | undefined;
+}
+
+export interface KiCadCameraTour {
+  id: string;
+  title: string;
+  sourceFormat?: string | undefined;
+  stops: KiCadCameraTourStop[];
+  loop?: boolean | undefined;
+}
+
+/**
+ * Generates a PCB-structure-driven 3D camera flythrough tour from a `KiCadBoard`:
+ * board overview -> top IC/connector footprints -> copper & via stack grazing pass -> reverse orbit.
+ */
+export function kicadBoardToCameraTour(board: KiCadBoard): KiCadCameraTour | null {
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minY = Infinity;
+  let maxY = -Infinity;
+
+  const includePt = (x: number, y: number) => {
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+    if (x < minX) minX = x;
+    if (x > maxX) maxX = x;
+    if (y < minY) minY = y;
+    if (y > maxY) maxY = y;
+  };
+
+  for (const pt of board.outline) includePt(pt[0], pt[1]);
+  for (const fp of board.footprints) {
+    includePt(fp.at[0], fp.at[1]);
+    for (const pad of fp.pads) includePt(pad.boardPos[0], pad.boardPos[1]);
+  }
+  for (const seg of board.segments) {
+    includePt(seg.start[0], seg.start[1]);
+    includePt(seg.end[0], seg.end[1]);
+  }
+
+  if (!Number.isFinite(minX)) return null;
+
+  const cx = (minX + maxX) * 0.5;
+  const cz = -(minY + maxY) * 0.5;
+  const spanX = Math.max(10, maxX - minX);
+  const spanY = Math.max(10, maxY - minY);
+  const boardSpan = Math.hypot(spanX, spanY);
+  const boardThicknessMm = Math.max(
+    1.6,
+    board.stackup.reduce((acc, s) => acc + (s.thicknessMm ?? 0.2), 0),
+  );
+
+  const stops: KiCadCameraTourStop[] = [
+    {
+      id: "kicad-board-overview",
+      label: "PCB Board Overview",
+      subtitle: `${spanX.toFixed(1)} × ${spanY.toFixed(1)} mm · ${board.footprints.length} footprints`,
+      position: [cx + boardSpan * 0.65, boardSpan * 0.52 + boardThicknessMm, cz + boardSpan * 0.68],
+      target: [cx, 0, cz],
+      durationSec: 2.4,
+      holdSec: 1.2,
+    },
+  ];
+
+  // Pick up to 3 largest/highest-pad-count footprints (ICs, connectors, packages)
+  const rankedFootprints = [...board.footprints]
+    .map((fp) => {
+      let fMinX = fp.at[0];
+      let fMaxX = fp.at[0];
+      let fMinY = fp.at[1];
+      let fMaxY = fp.at[1];
+      for (const p of fp.pads) {
+        if (p.boardPos[0] < fMinX) fMinX = p.boardPos[0];
+        if (p.boardPos[0] > fMaxX) fMaxX = p.boardPos[0];
+        if (p.boardPos[1] < fMinY) fMinY = p.boardPos[1];
+        if (p.boardPos[1] > fMaxY) fMaxY = p.boardPos[1];
+      }
+      const fpSpan = Math.max(4, Math.hypot(fMaxX - fMinX, fMaxY - fMinY));
+      return {
+        fp,
+        score: fp.pads.length * 10 + fpSpan,
+        fx: (fMinX + fMaxX) * 0.5,
+        fz: -(fMinY + fMaxY) * 0.5,
+        fpSpan,
+      };
+    })
+    .sort((a, b) => b.score - a.score)
+    .slice(0, 3);
+
+  const fpAngles = [32, -48, 134];
+  rankedFootprints.forEach((item, idx) => {
+    const theta = ((fpAngles[idx % fpAngles.length] ?? 32) * Math.PI) / 180;
+    const dist = Math.max(boardSpan * 0.16, item.fpSpan * 1.35);
+    const elev = Math.max(boardThicknessMm * 2.2, item.fpSpan * 0.72);
+    stops.push({
+      id: `kicad-fp-${idx}-${item.fp.refDes}`,
+      label: `${item.fp.refDes}: ${item.fp.value || item.fp.libId}`,
+      subtitle: `${item.fp.pads.length} pads · ${item.fp.layer}`,
+      position: [item.fx + Math.cos(theta) * dist, elev, item.fz + Math.sin(theta) * dist],
+      target: [item.fx, 0, item.fz],
+      durationSec: 2.0,
+      holdSec: 0,
+      ...(idx > 0 ? { easing: "linear" as const } : {}),
+      highlightComponent: item.fp.refDes,
+    });
+  });
+
+  // Continuous end-to-end low-altitude copper trace & via corridor sweep
+  const viaSample = board.vias[Math.floor(board.vias.length / 2)];
+  const vx = viaSample ? viaSample.at[0] : cx;
+  const vz = viaSample ? -viaSample.at[1] : cz;
+  let segXLen = 0;
+  let segZLen = 0;
+  for (const s of board.segments) {
+    segXLen += Math.abs(s.end[0] - s.start[0]);
+    segZLen += Math.abs(s.end[1] - s.start[1]);
+  }
+  const sweepX = segXLen >= segZLen;
+  const halfTravel = (sweepX ? spanX : spanY) * 0.52;
+  const corridorAlt = Math.max(boardThicknessMm * 2.4, boardSpan * 0.085);
+  const edgeAlt = corridorAlt * 1.65;
+  const lookAhead = Math.max(6, boardSpan * 0.28);
+  const makeBoardVec = (t: number, yVal: number): [number, number, number] =>
+    sweepX ? [cx + t, yVal, vz] : [vx, yVal, cz + t];
+
+  stops.push({
+    id: "kicad-copper-entry",
+    label: "Copper & Via Stack",
+    subtitle: `${board.segments.length} traces · ${board.vias.length} vias (entry)`,
+    position: makeBoardVec(-halfTravel, edgeAlt),
+    target: makeBoardVec(-halfTravel + lookAhead, 0),
+    durationSec: 1.8,
+    holdSec: 0,
+    easing: "linear",
+  });
+  stops.push({
+    id: "kicad-copper-stack",
+    label: "Copper & Via Stack",
+    subtitle: `${board.segments.length} traces · ${board.vias.length} vias`,
+    position: makeBoardVec(0, corridorAlt),
+    target: makeBoardVec(lookAhead * 0.85, 0),
+    durationSec: 1.9,
+    holdSec: 0,
+    easing: "linear",
+  });
+  stops.push({
+    id: "kicad-copper-exit",
+    label: "Copper & Via Stack",
+    subtitle: `${board.segments.length} traces · ${board.vias.length} vias (exit)`,
+    position: makeBoardVec(halfTravel, edgeAlt),
+    target: makeBoardVec(halfTravel + lookAhead * 0.5, 0),
+    durationSec: 1.9,
+    holdSec: 0,
+    easing: "linear",
+  });
+
+  stops.push({
+    id: "kicad-reverse-orbit",
+    label: "PCB Reverse Orbit",
+    subtitle: `${board.nets.length} nets`,
+    position: [cx - boardSpan * 0.62, boardSpan * 0.46 + boardThicknessMm, cz - boardSpan * 0.66],
+    target: [cx, 0, cz],
+    durationSec: 2.5,
+    holdSec: 1.2,
+  });
+
+  return {
+    id: `kicad:${board.footprints.length}:${board.segments.length}:${board.vias.length}:${boardSpan.toFixed(1)}`,
+    title: "KiCad PCB Flythrough",
+    sourceFormat: "kicad",
+    stops,
+    loop: true,
+  };
 }

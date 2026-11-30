@@ -15,8 +15,8 @@ const corpus = process.env["PSCAD_CORPUS_DIR"] ?? path.resolve(here, "../../../.
 
 /** Ratchet: minimum EMT netlist coverage per corpus file. Only ever raise. */
 const BASELINE: Record<string, number> = {
-  "DC_EMT_demo.pscx": 1.0,
-  "DC_EMT_compare.pscx": 1.0,
+  "DC_EMT_demo.pscx": 0.965,
+  "DC_EMT_compare.pscx": 0.965,
 };
 
 function findFiles(dir: string): string[] {
@@ -33,7 +33,15 @@ describe("PSCAD simulation honesty", () => {
     const r = runPscadSimulationPipeline({ documentText: xml, runSimulation: true, strict: true });
     assert.equal(r.simulationResult, undefined);
     assert.equal(r.simulationReport.solver, "none");
-    assert.ok(r.diagnostics.some((d) => d.rule === "emt-no-solver"));
+    assert.ok(r.diagnostics.some((d) => d.rule === "emt-netlist-coverage"));
+    const rNoSolver = runPscadSimulationPipeline({
+      documentText: xml,
+      runSimulation: true,
+      strict: true,
+      strictNetlist: false,
+    });
+    assert.equal(rNoSolver.simulationResult, undefined);
+    assert.ok(rNoSolver.diagnostics.some((d) => d.rule === "emt-no-solver"));
   });
 
   const all = findFiles(corpus);

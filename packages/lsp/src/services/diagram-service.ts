@@ -582,20 +582,65 @@ export class DiagramService {
             return cachedPscad.data;
           }
 
-          const { parsePscx } = await import("@modelscript/pscad");
+          const { parsePscx, PSCAD_MASTER_LIB_DIAGRAMS } = await import("@modelscript/pscad");
           const { buildPscadDiagram } = await import("@modelscript/diagram/pscad-diagram-builder");
           const project = parsePscx(text);
-          const rawDiagram = buildPscadDiagram(project, targetModule);
+          const cleanroomIcons = new Map<string, string>();
+          for (const d of PSCAD_MASTER_LIB_DIAGRAMS) {
+            if (!d.svg) continue;
+            cleanroomIcons.set(d.namePath, d.svg);
+            cleanroomIcons.set(d.namePath.toLowerCase(), d.svg);
+          }
+          const rawDiagram = buildPscadDiagram(project, targetModule, { cleanroomIcons });
           const nodes = rawDiagram.cells.filter((c) => c.shape !== "edge");
           const edges = rawDiagram.cells.filter((c) => c.shape === "edge");
           const rootName = project.rootModule.name || "Main";
           const isSubModule = Boolean(targetModule && targetModule !== rootName);
-          const breadcrumbs = isSubModule
-            ? [
-                { id: rootName, label: `${rootName} (Overview)`, uri: params.uri },
-                { id: targetModule!, label: targetModule!, uri: params.uri },
-              ]
-            : [{ id: rootName, label: rootName, uri: params.uri }];
+          const existingBreadcrumbs = (rawDiagram.metadata as { breadcrumbs?: unknown } | undefined)?.breadcrumbs;
+          let breadcrumbs: Array<{ id: string; label: string; uri: string }>;
+          if (Array.isArray(existingBreadcrumbs) && existingBreadcrumbs.length > 0) {
+            breadcrumbs = existingBreadcrumbs as Array<{ id: string; label: string; uri: string }>;
+          } else if (isSubModule && targetModule) {
+            // Preserve multi-level hierarchy path from root module to target sub-module
+            const queue: string[][] = [[rootName]];
+            const visited = new Set<string>([rootName]);
+            let foundPath: string[] | null = null;
+            while (queue.length > 0) {
+              const path = queue.shift()!;
+              const curr = path[path.length - 1]!;
+              if (curr === targetModule) {
+                foundPath = path;
+                break;
+              }
+              const modObj = curr === rootName ? project.rootModule : project.subModules?.get(curr);
+              if (modObj) {
+                for (const cmp of modObj.components) {
+                  const def = cmp.definitionName.includes(":")
+                    ? cmp.definitionName.split(":").pop()!
+                    : cmp.definitionName;
+                  const childKey = project.subModules?.has(def)
+                    ? def
+                    : project.subModules?.has(cmp.definitionName)
+                      ? cmp.definitionName
+                      : cmp.instanceName && project.subModules?.has(cmp.instanceName)
+                        ? cmp.instanceName
+                        : undefined;
+                  if (childKey && !visited.has(childKey)) {
+                    visited.add(childKey);
+                    queue.push([...path, childKey]);
+                  }
+                }
+              }
+            }
+            const crumbPath = foundPath ?? [rootName, targetModule];
+            breadcrumbs = crumbPath.map((mName, idx) => ({
+              id: mName,
+              label: idx === 0 ? `${mName} (Overview)` : mName,
+              uri: params.uri,
+            }));
+          } else {
+            breadcrumbs = [{ id: rootName, label: rootName, uri: params.uri }];
+          }
           const pscadResult = {
             nodes: nodes as unknown as DiagramNodeLike[],
             edges: edges as unknown as DiagramEdgeLike[],

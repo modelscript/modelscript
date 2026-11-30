@@ -132,56 +132,6 @@ export function decodeIbmReal64(bytes: Uint8Array, offset = 0): number {
   return sign * mantissa * Math.pow(16, exp16);
 }
 
-function writeRecord(chunks: Uint8Array[], recordType: number, payload?: Uint8Array): void {
-  const payloadLen = payload ? payload.length : 0;
-  const totalLen = 4 + payloadLen;
-  const rec = new Uint8Array(totalLen);
-  const view = new DataView(rec.buffer);
-  view.setUint16(0, totalLen, false);
-  view.setUint16(2, recordType, false);
-  if (payload && payloadLen > 0) {
-    rec.set(payload, 4);
-  }
-  chunks.push(rec);
-}
-
-function encodeInt16Array(values: number[]): Uint8Array {
-  const buf = new Uint8Array(values.length * 2);
-  const view = new DataView(buf.buffer);
-  for (let i = 0; i < values.length; i++) {
-    view.setInt16(i * 2, values[i]!, false);
-  }
-  return buf;
-}
-
-function encodeUint16Array(values: number[]): Uint8Array {
-  const buf = new Uint8Array(values.length * 2);
-  const view = new DataView(buf.buffer);
-  for (let i = 0; i < values.length; i++) {
-    view.setUint16(i * 2, values[i]!, false);
-  }
-  return buf;
-}
-
-function encodeInt32Array(values: number[]): Uint8Array {
-  const buf = new Uint8Array(values.length * 4);
-  const view = new DataView(buf.buffer);
-  for (let i = 0; i < values.length; i++) {
-    view.setInt32(i * 4, Math.round(values[i]!), false);
-  }
-  return buf;
-}
-
-function encodeAsciiString(text: string): Uint8Array {
-  const rawLen = text.length;
-  const paddedLen = rawLen % 2 === 1 ? rawLen + 1 : rawLen;
-  const buf = new Uint8Array(paddedLen);
-  for (let i = 0; i < rawLen; i++) {
-    buf[i] = text.charCodeAt(i) & 0x7f;
-  }
-  return buf;
-}
-
 function decodeAsciiString(payload: Uint8Array): string {
   let end = payload.length;
   while (end > 0 && payload[end - 1] === 0) {
@@ -192,25 +142,6 @@ function decodeAsciiString(payload: Uint8Array): string {
     out += String.fromCharCode(payload[i]!);
   }
   return out;
-}
-
-function encodeTimestampPair(creation?: GdsiiTimestamp, modification?: GdsiiTimestamp): Uint8Array {
-  const c = creation ?? { year: 2026, month: 1, day: 1, hour: 0, minute: 0, second: 0 };
-  const m = modification ?? c;
-  return encodeInt16Array([
-    m.year,
-    m.month,
-    m.day,
-    m.hour,
-    m.minute,
-    m.second,
-    c.year,
-    c.month,
-    c.day,
-    c.hour,
-    c.minute,
-    c.second,
-  ]);
 }
 
 function decodeTimestampPair(payload: Uint8Array): {
@@ -257,129 +188,238 @@ function decodeStrans(mask: number): GdsiiStrans {
 }
 
 /**
- * Encodes a `GdsiiLibrary` into standard binary GDSII stream bytes.
+ * Encodes a `GdsiiLibrary` into standard binary GDSII stream bytes using a single growable buffer.
  */
 export function encodeGdsiiBinary(library: GdsiiLibrary): Uint8Array {
-  const chunks: Uint8Array[] = [];
+  let estimatedBytes = 1024;
+  for (let i = 0; i < library.structures.length; i++) {
+    estimatedBytes += 64 + library.structures[i]!.elements.length * 48;
+  }
+  let buf = new Uint8Array(Math.max(4096, Math.min(16 * 1024 * 1024, estimatedBytes)));
+  let view = new DataView(buf.buffer);
+  let pos = 0;
 
-  writeRecord(chunks, GdsiiRecordType.HEADER, encodeInt16Array([library.version || 600]));
-  writeRecord(chunks, GdsiiRecordType.BGNLIB, encodeTimestampPair(library.creationTime, library.modificationTime));
-  writeRecord(chunks, GdsiiRecordType.LIBNAME, encodeAsciiString(library.name || "LIB"));
+  const ensure = (extraBytes: number): void => {
+    const needed = pos + extraBytes;
+    if (needed <= buf.length) return;
+    let nextCap = buf.length * 2;
+    while (nextCap < needed) nextCap *= 2;
+    const nextBuf = new Uint8Array(nextCap);
+    nextBuf.set(buf.subarray(0, pos));
+    buf = nextBuf;
+    view = new DataView(buf.buffer);
+  };
 
-  const unitsBuf = new Uint8Array(16);
-  unitsBuf.set(encodeIbmReal64(library.units.dbUnitInUserUnits), 0);
-  unitsBuf.set(encodeIbmReal64(library.units.dbUnitInMeters), 8);
-  writeRecord(chunks, GdsiiRecordType.UNITS, unitsBuf);
+  const writeEmpty = (recordType: number): void => {
+    ensure(4);
+    view.setUint16(pos, 4, false);
+    view.setUint16(pos + 2, recordType, false);
+    pos += 4;
+  };
+
+  const writeInt16 = (recordType: number, v0: number): void => {
+    ensure(6);
+    view.setUint16(pos, 6, false);
+    view.setUint16(pos + 2, recordType, false);
+    view.setInt16(pos + 4, v0, false);
+    pos += 6;
+  };
+
+  const writeInt16Pair = (recordType: number, v0: number, v1: number): void => {
+    ensure(8);
+    view.setUint16(pos, 8, false);
+    view.setUint16(pos + 2, recordType, false);
+    view.setInt16(pos + 4, v0, false);
+    view.setInt16(pos + 6, v1, false);
+    pos += 8;
+  };
+
+  const writeUint16 = (recordType: number, v0: number): void => {
+    ensure(6);
+    view.setUint16(pos, 6, false);
+    view.setUint16(pos + 2, recordType, false);
+    view.setUint16(pos + 4, v0, false);
+    pos += 6;
+  };
+
+  const writeInt32 = (recordType: number, v0: number): void => {
+    ensure(8);
+    view.setUint16(pos, 8, false);
+    view.setUint16(pos + 2, recordType, false);
+    view.setInt32(pos + 4, Math.round(v0), false);
+    pos += 8;
+  };
+
+  const writeBytes = (recordType: number, payload: Uint8Array): void => {
+    const totalLen = 4 + payload.length;
+    ensure(totalLen);
+    view.setUint16(pos, totalLen, false);
+    view.setUint16(pos + 2, recordType, false);
+    buf.set(payload, pos + 4);
+    pos += totalLen;
+  };
+
+  const writeAscii = (recordType: number, text: string): void => {
+    const rawLen = text.length;
+    const paddedLen = rawLen % 2 === 1 ? rawLen + 1 : rawLen;
+    const totalLen = 4 + paddedLen;
+    ensure(totalLen);
+    view.setUint16(pos, totalLen, false);
+    view.setUint16(pos + 2, recordType, false);
+    for (let i = 0; i < rawLen; i++) {
+      buf[pos + 4 + i] = text.charCodeAt(i) & 0x7f;
+    }
+    if (paddedLen > rawLen) {
+      buf[pos + 4 + rawLen] = 0;
+    }
+    pos += totalLen;
+  };
+
+  const writeTimestamp = (recordType: number, creation?: GdsiiTimestamp, modification?: GdsiiTimestamp): void => {
+    const c = creation ?? { year: 2026, month: 1, day: 1, hour: 0, minute: 0, second: 0 };
+    const m = modification ?? c;
+    ensure(28);
+    view.setUint16(pos, 28, false);
+    view.setUint16(pos + 2, recordType, false);
+    view.setInt16(pos + 4, m.year, false);
+    view.setInt16(pos + 6, m.month, false);
+    view.setInt16(pos + 8, m.day, false);
+    view.setInt16(pos + 10, m.hour, false);
+    view.setInt16(pos + 12, m.minute, false);
+    view.setInt16(pos + 14, m.second, false);
+    view.setInt16(pos + 16, c.year, false);
+    view.setInt16(pos + 18, c.month, false);
+    view.setInt16(pos + 20, c.day, false);
+    view.setInt16(pos + 22, c.hour, false);
+    view.setInt16(pos + 24, c.minute, false);
+    view.setInt16(pos + 26, c.second, false);
+    pos += 28;
+  };
+
+  const writeXyPoints = (pts: readonly GdsiiPoint[]): void => {
+    const payloadLen = pts.length * 8;
+    const totalLen = 4 + payloadLen;
+    ensure(totalLen);
+    view.setUint16(pos, totalLen, false);
+    view.setUint16(pos + 2, GdsiiRecordType.XY, false);
+    let cursor = pos + 4;
+    for (let i = 0; i < pts.length; i++) {
+      const p = pts[i]!;
+      view.setInt32(cursor, Math.round(p.x), false);
+      view.setInt32(cursor + 4, Math.round(p.y), false);
+      cursor += 8;
+    }
+    pos += totalLen;
+  };
+
+  const writeXyPoint = (x: number, y: number): void => {
+    ensure(12);
+    view.setUint16(pos, 12, false);
+    view.setUint16(pos + 2, GdsiiRecordType.XY, false);
+    view.setInt32(pos + 4, Math.round(x), false);
+    view.setInt32(pos + 8, Math.round(y), false);
+    pos += 12;
+  };
+
+  writeInt16(GdsiiRecordType.HEADER, library.version || 600);
+  writeTimestamp(GdsiiRecordType.BGNLIB, library.creationTime, library.modificationTime);
+  writeAscii(GdsiiRecordType.LIBNAME, library.name || "LIB");
+
+  ensure(20);
+  view.setUint16(pos, 20, false);
+  view.setUint16(pos + 2, GdsiiRecordType.UNITS, false);
+  buf.set(encodeIbmReal64(library.units.dbUnitInUserUnits), pos + 4);
+  buf.set(encodeIbmReal64(library.units.dbUnitInMeters), pos + 12);
+  pos += 20;
 
   for (const struct of library.structures) {
-    writeRecord(chunks, GdsiiRecordType.BGNSTR, encodeTimestampPair(struct.creationTime, struct.modificationTime));
-    writeRecord(chunks, GdsiiRecordType.STRNAME, encodeAsciiString(struct.name));
+    writeTimestamp(GdsiiRecordType.BGNSTR, struct.creationTime, struct.modificationTime);
+    writeAscii(GdsiiRecordType.STRNAME, struct.name);
 
     for (const el of struct.elements) {
       if (el.kind === "boundary") {
-        writeRecord(chunks, GdsiiRecordType.BOUNDARY);
-        writeRecord(chunks, GdsiiRecordType.LAYER, encodeInt16Array([el.layer]));
-        writeRecord(chunks, GdsiiRecordType.DATATYPE, encodeInt16Array([el.datatype]));
-        const coords: number[] = [];
-        for (const p of el.xy) {
-          coords.push(p.x, p.y);
-        }
-        writeRecord(chunks, GdsiiRecordType.XY, encodeInt32Array(coords));
+        writeEmpty(GdsiiRecordType.BOUNDARY);
+        writeInt16(GdsiiRecordType.LAYER, el.layer);
+        writeInt16(GdsiiRecordType.DATATYPE, el.datatype);
+        writeXyPoints(el.xy);
       } else if (el.kind === "path") {
-        writeRecord(chunks, GdsiiRecordType.PATH);
-        writeRecord(chunks, GdsiiRecordType.LAYER, encodeInt16Array([el.layer]));
-        writeRecord(chunks, GdsiiRecordType.DATATYPE, encodeInt16Array([el.datatype]));
+        writeEmpty(GdsiiRecordType.PATH);
+        writeInt16(GdsiiRecordType.LAYER, el.layer);
+        writeInt16(GdsiiRecordType.DATATYPE, el.datatype);
         if (el.pathtype !== undefined) {
-          writeRecord(chunks, GdsiiRecordType.PATHTYPE, encodeInt16Array([el.pathtype]));
+          writeInt16(GdsiiRecordType.PATHTYPE, el.pathtype);
         }
         if (el.width !== undefined) {
-          writeRecord(chunks, GdsiiRecordType.WIDTH, encodeInt32Array([el.width]));
+          writeInt32(GdsiiRecordType.WIDTH, el.width);
         }
         if (el.bgnextn !== undefined) {
-          writeRecord(chunks, GdsiiRecordType.BGNEXTN, encodeInt32Array([el.bgnextn]));
+          writeInt32(GdsiiRecordType.BGNEXTN, el.bgnextn);
         }
         if (el.endextn !== undefined) {
-          writeRecord(chunks, GdsiiRecordType.ENDEXTN, encodeInt32Array([el.endextn]));
+          writeInt32(GdsiiRecordType.ENDEXTN, el.endextn);
         }
-        const coords: number[] = [];
-        for (const p of el.xy) {
-          coords.push(p.x, p.y);
-        }
-        writeRecord(chunks, GdsiiRecordType.XY, encodeInt32Array(coords));
+        writeXyPoints(el.xy);
       } else if (el.kind === "sref") {
-        writeRecord(chunks, GdsiiRecordType.SREF);
-        writeRecord(chunks, GdsiiRecordType.SNAME, encodeAsciiString(el.sname));
+        writeEmpty(GdsiiRecordType.SREF);
+        writeAscii(GdsiiRecordType.SNAME, el.sname);
         if (el.strans) {
-          writeRecord(chunks, GdsiiRecordType.STRANS, encodeUint16Array([encodeStrans(el.strans)]));
+          writeUint16(GdsiiRecordType.STRANS, encodeStrans(el.strans));
         }
         if (el.mag !== undefined) {
-          writeRecord(chunks, GdsiiRecordType.MAG, encodeIbmReal64(el.mag));
+          writeBytes(GdsiiRecordType.MAG, encodeIbmReal64(el.mag));
         }
         if (el.angle !== undefined) {
-          writeRecord(chunks, GdsiiRecordType.ANGLE, encodeIbmReal64(el.angle));
+          writeBytes(GdsiiRecordType.ANGLE, encodeIbmReal64(el.angle));
         }
-        writeRecord(chunks, GdsiiRecordType.XY, encodeInt32Array([el.xy.x, el.xy.y]));
+        writeXyPoint(el.xy.x, el.xy.y);
       } else if (el.kind === "aref") {
-        writeRecord(chunks, GdsiiRecordType.AREF);
-        writeRecord(chunks, GdsiiRecordType.SNAME, encodeAsciiString(el.sname));
+        writeEmpty(GdsiiRecordType.AREF);
+        writeAscii(GdsiiRecordType.SNAME, el.sname);
         if (el.strans) {
-          writeRecord(chunks, GdsiiRecordType.STRANS, encodeUint16Array([encodeStrans(el.strans)]));
+          writeUint16(GdsiiRecordType.STRANS, encodeStrans(el.strans));
         }
         if (el.mag !== undefined) {
-          writeRecord(chunks, GdsiiRecordType.MAG, encodeIbmReal64(el.mag));
+          writeBytes(GdsiiRecordType.MAG, encodeIbmReal64(el.mag));
         }
         if (el.angle !== undefined) {
-          writeRecord(chunks, GdsiiRecordType.ANGLE, encodeIbmReal64(el.angle));
+          writeBytes(GdsiiRecordType.ANGLE, encodeIbmReal64(el.angle));
         }
-        writeRecord(chunks, GdsiiRecordType.COLROW, encodeInt16Array([el.columns, el.rows]));
-        writeRecord(
-          chunks,
-          GdsiiRecordType.XY,
-          encodeInt32Array([el.xy[0].x, el.xy[0].y, el.xy[1].x, el.xy[1].y, el.xy[2].x, el.xy[2].y]),
-        );
+        writeInt16Pair(GdsiiRecordType.COLROW, el.columns, el.rows);
+        writeXyPoints(el.xy);
       } else if (el.kind === "text") {
-        writeRecord(chunks, GdsiiRecordType.TEXT);
-        writeRecord(chunks, GdsiiRecordType.LAYER, encodeInt16Array([el.layer]));
-        writeRecord(chunks, GdsiiRecordType.TEXTTYPE, encodeInt16Array([el.texttype]));
+        writeEmpty(GdsiiRecordType.TEXT);
+        writeInt16(GdsiiRecordType.LAYER, el.layer);
+        writeInt16(GdsiiRecordType.TEXTTYPE, el.texttype);
         if (el.presentation !== undefined) {
-          writeRecord(chunks, GdsiiRecordType.PRESENTATION, encodeUint16Array([el.presentation]));
+          writeUint16(GdsiiRecordType.PRESENTATION, el.presentation);
         }
         if (el.strans) {
-          writeRecord(chunks, GdsiiRecordType.STRANS, encodeUint16Array([encodeStrans(el.strans)]));
+          writeUint16(GdsiiRecordType.STRANS, encodeStrans(el.strans));
         }
         if (el.mag !== undefined) {
-          writeRecord(chunks, GdsiiRecordType.MAG, encodeIbmReal64(el.mag));
+          writeBytes(GdsiiRecordType.MAG, encodeIbmReal64(el.mag));
         }
         if (el.angle !== undefined) {
-          writeRecord(chunks, GdsiiRecordType.ANGLE, encodeIbmReal64(el.angle));
+          writeBytes(GdsiiRecordType.ANGLE, encodeIbmReal64(el.angle));
         }
-        writeRecord(chunks, GdsiiRecordType.XY, encodeInt32Array([el.xy.x, el.xy.y]));
-        writeRecord(chunks, GdsiiRecordType.STRING, encodeAsciiString(el.string));
+        writeXyPoint(el.xy.x, el.xy.y);
+        writeAscii(GdsiiRecordType.STRING, el.string);
       }
 
       if (el.properties) {
         for (const prop of el.properties) {
-          writeRecord(chunks, GdsiiRecordType.PROPATTR, encodeInt16Array([prop.attr]));
-          writeRecord(chunks, GdsiiRecordType.PROPVALUE, encodeAsciiString(prop.value));
+          writeInt16(GdsiiRecordType.PROPATTR, prop.attr);
+          writeAscii(GdsiiRecordType.PROPVALUE, prop.value);
         }
       }
-      writeRecord(chunks, GdsiiRecordType.ENDEL);
+      writeEmpty(GdsiiRecordType.ENDEL);
     }
 
-    writeRecord(chunks, GdsiiRecordType.ENDSTR);
+    writeEmpty(GdsiiRecordType.ENDSTR);
   }
 
-  writeRecord(chunks, GdsiiRecordType.ENDLIB);
-
-  let totalBytes = 0;
-  for (const c of chunks) totalBytes += c.length;
-  const result = new Uint8Array(totalBytes);
-  let pos = 0;
-  for (const c of chunks) {
-    result.set(c, pos);
-    pos += c.length;
-  }
-  return result;
+  writeEmpty(GdsiiRecordType.ENDLIB);
+  return buf.slice(0, pos);
 }
 
 /**

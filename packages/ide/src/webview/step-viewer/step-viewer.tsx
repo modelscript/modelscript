@@ -1,6 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { formatFeatureControlFrameText, type GdtCallout3D, type GdtOverlayPayload } from "@modelscript/cad";
+import { BatchedStepAssembly, type BatchedStepSolidInput } from "@modelscript/cad-viewer/BatchedStepAssembly.js";
+import {
+  HERO_BRUSHED_NORMAL_SCALE,
+  HeroStudioEnvironment,
+  StudioSsaoPass,
+  ensureGeometryBrushedUvs,
+  getCachedHeroPbrTextures,
+} from "@modelscript/cad-viewer/HeroCadMaterials.js";
 import { ContactShadows, GizmoHelper, GizmoViewport, Html, Line, OrbitControls } from "@react-three/drei";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { Component, Suspense, useEffect, useMemo, useRef, useState } from "react";
@@ -43,11 +51,11 @@ class ErrorBoundary extends Component<
     return { hasError: true, error };
   }
 
-  componentDidCatch(error: Error, errorInfo: React.ErrorInfo) {
+  override componentDidCatch(error: Error, errorInfo: React.ErrorInfo) {
     console.error("[StepViewer] Error caught by boundary:", error, errorInfo);
   }
 
-  render() {
+  override render() {
     if (this.state.hasError) {
       return (
         this.props.fallback || (
@@ -108,6 +116,8 @@ function StepModel({
   spoolSpeedMultiplier?: number;
   dark?: boolean;
 }) {
+  const { gl } = useThree();
+  const pbr = useMemo(() => getCachedHeroPbrTextures(gl), [gl]);
   const pivotRef = useRef<THREE.Group>(null);
   const angleRef = useRef<number>(0);
 
@@ -123,6 +133,7 @@ function StepModel({
     if (!payload.normals || payload.normals.length === 0) {
       geo.computeVertexNormals();
     }
+    ensureGeometryBrushedUvs(geo);
     geo.computeBoundingSphere();
     return geo;
   }, [payload]);
@@ -185,16 +196,23 @@ function StepModel({
     <mesh
       geometry={geometry}
       position={explosionOffset}
+      castShadow
+      receiveShadow
       onClick={(e) => {
         e.stopPropagation();
         onSelect?.(payload.id);
       }}
       userData={{ stepId: payload.id, type: payload.type, name: payload.name }}
     >
-      <meshStandardMaterial
+      <meshPhysicalMaterial
         color={selected ? "#ffaa00" : defaultColor}
-        roughness={0.38}
-        metalness={0.18}
+        normalMap={pbr.normal}
+        normalScale={HERO_BRUSHED_NORMAL_SCALE}
+        roughnessMap={pbr.roughness}
+        roughness={0.34}
+        metalness={0.55}
+        clearcoat={0.18}
+        clearcoatRoughness={0.28}
         side={THREE.DoubleSide}
       />
       {edgesGeometry && (
@@ -368,6 +386,8 @@ function SceneContents({
   dark,
   explosionFactor = 0,
   showWireframe = false,
+  showSsao = false,
+  useBatched = true,
   gdtOverlay,
   showGdtOverlay = true,
   selectedCalloutId,
@@ -384,6 +404,8 @@ function SceneContents({
   dark: boolean;
   explosionFactor: number;
   showWireframe: boolean;
+  showSsao?: boolean;
+  useBatched?: boolean;
   gdtOverlay?: GdtOverlayPayload;
   showGdtOverlay: boolean;
   selectedCalloutId?: string | null;
@@ -442,37 +464,92 @@ function SceneContents({
     }
   }, [meshes, camera]);
 
+  const shouldBatch = useBatched && meshes.length >= 16 && !isPlayingSpools;
+
+  const batchedSolids = useMemo<BatchedStepSolidInput[]>(() => {
+    if (!shouldBatch) return [];
+    const scratchColor = new THREE.Color();
+    return meshes.map((m) => {
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute("position", new THREE.BufferAttribute(m.vertices, 3));
+      if (m.normals && m.normals.length > 0) {
+        geo.setAttribute("normal", new THREE.BufferAttribute(m.normals, 3));
+      }
+      if (m.indices && m.indices.length > 0) {
+        geo.setIndex(new THREE.BufferAttribute(m.indices, 1));
+      }
+      if (!m.normals || m.normals.length === 0) {
+        geo.computeVertexNormals();
+      }
+      ensureGeometryBrushedUvs(geo);
+      geo.computeBoundingSphere();
+
+      const color = m.color ? `#${scratchColor.setRGB(m.color[0], m.color[1], m.color[2]).getHexString()}` : "#aaaaaa";
+
+      return {
+        id: String(m.id),
+        geometry: geo,
+        color,
+      };
+    });
+  }, [shouldBatch, meshes]);
+
+  useEffect(() => {
+    return () => {
+      for (const solid of batchedSolids) {
+        solid.geometry.dispose();
+      }
+    };
+  }, [batchedSolids]);
+
   return (
     <>
-      <ambientLight intensity={dark ? 0.45 : 0.65} />
-      <directionalLight position={[100, 100, 50]} intensity={dark ? 0.9 : 1.05} castShadow />
-      <directionalLight position={[-100, -100, -50]} intensity={0.35} />
+      <HeroStudioEnvironment dark={dark} shadowExtent={Math.max(12, assemblySize * 1.1)} />
 
       <group rotation={[-Math.PI / 2, 0, 0]}>
-        {meshes.map((m) => {
-          const matchedSpool = matchSpoolSpec(m.name, spools);
-          const telemetryScale =
-            matchedSpool?.spool === "n1" && typeof n1Rpm === "number"
-              ? n1Rpm / 3850
-              : matchedSpool?.spool === "n2" && typeof n2Rpm === "number"
-                ? n2Rpm / 14200
-                : 1;
-          return (
-            <StepModel
-              key={m.id}
-              payload={m}
-              selected={m.id === selectedId}
-              onSelect={onSelect}
-              explosionFactor={explosionFactor}
-              assemblyCenter={assemblyCenter}
-              showWireframe={showWireframe}
-              spoolSpec={matchedSpool}
-              isPlayingSpools={isPlayingSpools}
-              spoolSpeedMultiplier={spoolSpeedMultiplier * telemetryScale}
-              dark={dark}
-            />
-          );
-        })}
+        {shouldBatch ? (
+          <BatchedStepAssembly
+            solids={batchedSolids}
+            selectedId={selectedId != null ? String(selectedId) : null}
+            explosionFactor={explosionFactor}
+            assemblyCenter={assemblyCenter}
+            showEdges={showWireframe}
+            dark={dark}
+            onSelect={(id) => {
+              if (id == null) {
+                onSelect?.(null);
+              } else {
+                const parsed = Number(id);
+                onSelect?.(Number.isFinite(parsed) ? parsed : null);
+              }
+            }}
+          />
+        ) : (
+          meshes.map((m) => {
+            const matchedSpool = matchSpoolSpec(m.name, spools);
+            const telemetryScale =
+              matchedSpool?.spool === "n1" && typeof n1Rpm === "number"
+                ? n1Rpm / 3850
+                : matchedSpool?.spool === "n2" && typeof n2Rpm === "number"
+                  ? n2Rpm / 14200
+                  : 1;
+            return (
+              <StepModel
+                key={m.id}
+                payload={m}
+                selected={m.id === selectedId}
+                onSelect={onSelect}
+                explosionFactor={explosionFactor}
+                assemblyCenter={assemblyCenter}
+                showWireframe={showWireframe}
+                spoolSpec={matchedSpool}
+                isPlayingSpools={isPlayingSpools}
+                spoolSpeedMultiplier={spoolSpeedMultiplier * telemetryScale}
+                dark={dark}
+              />
+            );
+          })
+        )}
 
         {showGdtOverlay && gdtOverlay && (gdtOverlay.datums.length > 0 || gdtOverlay.callouts.length > 0) && (
           <GdtOverlay3D
@@ -487,6 +564,8 @@ function SceneContents({
 
         <ContactShadows position={[0, 0, 0]} opacity={dark ? 0.4 : 0.25} scale={100} blur={2} far={10} />
       </group>
+
+      <StudioSsaoPass enabled={showSsao} />
 
       <OrbitControls makeDefault enableDamping dampingFactor={0.1} />
 
@@ -511,6 +590,8 @@ export default function StepViewer({
 }: StepViewerProps) {
   const [explosionFactor, setExplosionFactor] = useState(0);
   const [showWireframe, setShowWireframe] = useState(false);
+  const [showSsao, setShowSsao] = useState(false);
+  const [useBatched, setUseBatched] = useState(true);
   const [showGdtOverlay, setShowGdtOverlay] = useState(true);
   const [selectedCalloutId, setSelectedCalloutId] = useState<string | null>(null);
   const [isPlayingSpools, setIsPlayingSpools] = useState(true);
@@ -647,6 +728,24 @@ export default function StepViewer({
         >
           Edges
         </button>
+        <button
+          type="button"
+          onClick={() => setShowSsao((s) => !s)}
+          style={secondaryBtnStyle(showSsao)}
+          title="Toggle Screen-Space Ambient Occlusion (SSAO)"
+        >
+          SSAO
+        </button>
+        {meshes.length >= 2 && (
+          <button
+            type="button"
+            onClick={() => setUseBatched((b) => !b)}
+            style={secondaryBtnStyle(useBatched)}
+            title="Batch STEP solids into a single BatchedMesh draw call (active for 16+ solids when rotors are paused)"
+          >
+            Batch
+          </button>
+        )}
         {gdtCount > 0 && (
           <button
             type="button"
@@ -846,12 +945,14 @@ export default function StepViewer({
               dark={dark}
               explosionFactor={explosionFactor}
               showWireframe={showWireframe}
+              showSsao={showSsao}
+              useBatched={useBatched}
               gdtOverlay={overlay?.gdtOverlay}
               showGdtOverlay={showGdtOverlay}
               selectedCalloutId={selectedCalloutId}
               onSelectCallout={setSelectedCalloutId}
               spools={spools}
-              isPlayingSpools={isPlayingSpools}
+              isPlayingSpools={hasSpools && isPlayingSpools}
               spoolSpeedMultiplier={spoolSpeedMultiplier}
               n1Rpm={overlay?.modelicaTelemetry?.n1Rpm}
               n2Rpm={overlay?.modelicaTelemetry?.n2Rpm}

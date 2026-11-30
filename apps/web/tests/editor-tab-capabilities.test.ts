@@ -46,11 +46,26 @@ describe("ModelScript Language Capability Tab Hiding", () => {
     assert.ok(modelicaHtml.includes(">Diagram<"), "Modelica should show Diagram tab");
     assert.ok(modelicaHtml.includes(">3D<"), "Modelica should show 3D tab");
 
-    // SysML v2 supports diagram & simulation, NOT 3D
+    // SysML v2 tabs match its declared language capabilities
+    const sysmlInfo = getLanguageInfo("sysml2");
     const sysmlHtml = renderMobileBar("sysml2");
-    assert.ok(sysmlHtml.includes(">Results<"), "SysML v2 should show Results tab");
-    assert.ok(sysmlHtml.includes(">Diagram<"), "SysML v2 should show Diagram tab");
-    assert.ok(!sysmlHtml.includes(">3D<"), "SysML v2 should hide 3D tab");
+    assert.equal(
+      sysmlHtml.includes(">Results<"),
+      sysmlInfo.supportsSimulation,
+      "SysML v2 Results tab should match supportsSimulation",
+    );
+    assert.equal(
+      sysmlHtml.includes(">Diagram<"),
+      sysmlInfo.supportsDiagram,
+      "SysML v2 Diagram tab should match supportsDiagram",
+    );
+    assert.equal(sysmlHtml.includes(">3D<"), sysmlInfo.supports3d, "SysML v2 3D tab should match supports3d");
+
+    // PSS/E supports diagram & simulation, NOT 3D
+    const psseHtml = renderMobileBar("psse");
+    assert.ok(psseHtml.includes(">Results<"), "PSS/E should show Results tab");
+    assert.ok(psseHtml.includes(">Diagram<"), "PSS/E should show Diagram tab");
+    assert.ok(!psseHtml.includes(">3D<"), "PSS/E should hide 3D tab");
 
     // OpenSCAD supports 3D (and SCAD feature tree diagram), NOT simulation results
     const scadHtml = renderMobileBar("scad");
@@ -100,9 +115,15 @@ describe("ModelScript Language Capability Tab Hiding", () => {
       content.includes("!activeLangInfo.supportsDiagram && !nextResults && !nextCad && !showAnalysisView"),
       "EditorVisualizerPane must redirect away from diagram view when supportsDiagram is false",
     );
+
+    const toolbarPath = path.resolve(
+      import.meta.dirname,
+      "../../../packages/editor/src/workbench/panels/visualizer/VisualizerFloatingToolbar.tsx",
+    );
+    const toolbarContent = fs.readFileSync(toolbarPath, "utf-8");
     assert.ok(
-      content.includes("activeLangInfo.supportsDiagram &&\n                activeLangInfo.diagramTypes"),
-      "EditorVisualizerPane must guard diagramTypes switcher with activeLangInfo.supportsDiagram",
+      toolbarContent.includes("activeLangInfo.supportsDiagram &&\n          activeLangInfo.diagramTypes"),
+      "VisualizerFloatingToolbar must guard diagramTypes switcher with activeLangInfo.supportsDiagram",
     );
   });
 

@@ -219,6 +219,285 @@ export function stepOltcTapChangers(
 }
 
 /**
+ * Precomputes coupled multi-port Thévenin response vectors `xThPhase` and impedance matrix `zSatPorts`
+ * for all registered saturable transformers (supporting both grounded Yg and phase-to-phase Delta primaries).
+ */
+export function updateSatXfmrTheveninVectors(
+  satXfmrStates: readonly SatXfmrRuntimeState[],
+  nPhaseNodes: number,
+  solveLinear: (rhs: Float64Array, out: Float64Array) => void,
+  zSatPorts: Float64Array,
+): Float64Array {
+  const nSat = satXfmrStates.length;
+  if (nSat === 0) return zSatPorts;
+  const e = new Float64Array(nPhaseNodes);
+
+  for (const xf of satXfmrStates) {
+    if (!xf.xThPhase) {
+      xf.xThPhase = [new Float64Array(nPhaseNodes), new Float64Array(nPhaseNodes), new Float64Array(nPhaseNodes)];
+    }
+    if (!xf.zThPhase) {
+      xf.zThPhase = [50.0, 50.0, 50.0];
+    }
+    for (let p = 0; p < 3; p++) {
+      const u = xf.primIdx >= 0 ? 3 * xf.primIdx + p : -1;
+      const v = xf.isDeltaPrimary && xf.primIdx >= 0 ? 3 * xf.primIdx + ((p + 1) % 3) : -1;
+      if (u < 0) continue;
+      e.fill(0);
+      e[u] = 1.0;
+      if (v >= 0) e[v] = -1.0;
+      const x = xf.xThPhase[p]!;
+      solveLinear(e, x);
+      const zTh = x[u]! - (v >= 0 ? x[v]! : 0.0);
+      xf.zThPhase[p] = Math.max(1e-6, zTh);
+    }
+  }
+
+  const M = nSat * 3;
+  const ports = zSatPorts.length === M * M ? zSatPorts : new Float64Array(M * M);
+  for (let a = 0; a < nSat; a++) {
+    const xfA = satXfmrStates[a]!;
+    for (let pA = 0; pA < 3; pA++) {
+      const row = a * 3 + pA;
+      const uA = xfA.primIdx >= 0 ? 3 * xfA.primIdx + pA : -1;
+      const vA = xfA.isDeltaPrimary && xfA.primIdx >= 0 ? 3 * xfA.primIdx + ((pA + 1) % 3) : -1;
+      for (let b = 0; b < nSat; b++) {
+        const xfB = satXfmrStates[b]!;
+        for (let pB = 0; pB < 3; pB++) {
+          const col = b * 3 + pB;
+          const xB = xfB.xThPhase![pB]!;
+          const zAb = (uA >= 0 ? xB[uA]! : 0.0) - (vA >= 0 ? xB[vA]! : 0.0);
+          ports[row * M + col] = zAb;
+        }
+      }
+    }
+  }
+  return ports;
+}
+
+function stepJilesAthertonFluxOde(
+  xf: SatXfmrRuntimeState,
+  fluxPrev: number,
+  fluxCand: number,
+  mPrev: number,
+  hPrev: number,
+): { iMag: number; lInc: number; mNext: number; hNext: number } {
+  const hTotScale = (0.9 * xf.jaMs) / Math.max(1e-6, xf.lambdaKnee);
+  const lSat = Math.max(1e-6, xf.lSatH);
+  const kI = 1.0 / (lSat * hTotScale);
+  const dFlux = fluxCand - fluxPrev;
+  const delta = dFlux >= 0 ? 1.0 : -1.0;
+
+  const diffSuscept = (hVal: number, mVal: number): number => {
+    const hEff = hVal + xf.jaAlpha * mVal;
+    const x = hEff / Math.max(1e-3, xf.jaA);
+    let mAn: number;
+    let dManDh: number;
+    if (Math.abs(x) < 1e-3) {
+      mAn = xf.jaMs * (x / 3.0 - (x * x * x) / 45.0);
+      dManDh = (xf.jaMs / Math.max(1e-3, xf.jaA)) * (1.0 / 3.0 - (x * x) / 15.0);
+    } else {
+      const tanhX = Math.tanh(x);
+      const sinhX = Math.sinh(x);
+      mAn = xf.jaMs * (1.0 / tanhX - 1.0 / x);
+      dManDh = (xf.jaMs / Math.max(1e-3, xf.jaA)) * (1.0 / (x * x) - 1.0 / (sinhX * sinhX));
+    }
+    const diffM = mAn - mVal;
+    const pin = delta * diffM > 0.0 ? 1.0 : 0.0;
+    const denomIrr = delta * xf.jaK - xf.jaAlpha * diffM;
+    const chiIrr = pin > 0 && Math.abs(denomIrr) > 1e-6 ? Math.max(0.0, diffM / denomIrr) : 0.0;
+    const num = chiIrr + xf.jaC * dManDh;
+    const denomRev = 1.0 + xf.jaC - xf.jaC * xf.jaAlpha * dManDh;
+    const chi = denomRev > 1e-6 ? Math.max(0.0, num / denomRev) : 0.0;
+    return Math.min(1e5, chi);
+  };
+
+  let m = mPrev;
+  let h = hPrev;
+  const nSub = 4;
+  const df = dFlux / nSub;
+  if (Math.abs(dFlux) > 1e-18) {
+    for (let s = 0; s < nSub; s++) {
+      const chi1 = diffSuscept(h, m);
+      const dh1 = (hTotScale * df) / (1.0 + chi1);
+      const dm1 = (chi1 * hTotScale * df) / (1.0 + chi1);
+      const mTrial = Math.max(-xf.jaMs, Math.min(xf.jaMs, m + dm1));
+      const chi2 = diffSuscept(h + dh1, mTrial);
+      const dh2 = (hTotScale * df) / (1.0 + chi2);
+      const dm2 = (chi2 * hTotScale * df) / (1.0 + chi2);
+      h += 0.5 * (dh1 + dh2);
+      m = Math.max(-xf.jaMs, Math.min(xf.jaMs, m + 0.5 * (dm1 + dm2)));
+    }
+  }
+  const chiEnd = diffSuscept(h, m);
+  const lInc = lSat * (1.0 + chiEnd);
+  return { iMag: kI * h, lInc, mNext: m, hNext: h };
+}
+
+function evaluateSatCorePhase(
+  xf: SatXfmrRuntimeState,
+  fluxPrev: number,
+  fluxCand: number,
+  mPrev: number,
+  hPrev: number,
+): { iMag: number; lInc: number; mNext: number; hNext: number } {
+  if (xf.coreModel === "JILES_ATHERTON") {
+    return stepJilesAthertonFluxOde(xf, fluxPrev, fluxCand, mPrev, hPrev);
+  }
+  const lSat = Math.max(1e-6, xf.lSatH);
+  const lUnsat = Math.max(lSat * 10.0, xf.lUnsatH ?? lSat * 100.0);
+  const absF = Math.abs(fluxCand);
+  if (absF <= xf.lambdaKnee) {
+    return { iMag: fluxCand / lUnsat, lInc: lUnsat, mNext: mPrev, hNext: hPrev };
+  }
+  const sign = Math.sign(fluxCand);
+  const iMag = (sign * xf.lambdaKnee) / lUnsat + (fluxCand - sign * xf.lambdaKnee) / lSat;
+  return { iMag, lInc: lSat, mNext: mPrev, hNext: hPrev };
+}
+
+/**
+ * Solves saturable transformer nonlinear magnetizing branches implicitly within the time step
+ * via coupled multi-port Thévenin Newton-Raphson compensation (`J = I + diag(G_sat) * Z_sat`).
+ * Unconditionally stable even when `L_th > L_sat`. Updates `v3Step` and commits flux / JA states.
+ */
+export function applySaturableXfmrCompensation(
+  satXfmrStates: readonly SatXfmrRuntimeState[],
+  zSatPorts: Float64Array,
+  nPhaseNodes: number,
+  timeStepSec: number,
+  v3Step: Float64Array,
+  loopState: EmtSolveLoopState,
+): number {
+  const { nSat, satM, satV0, satCurr, satRes, satDelta, satJac } = loopState;
+  if (satM <= 0 || zSatPorts.length < satM * satM || !satV0 || !satCurr || !satRes || !satDelta || !satJac) {
+    return 0;
+  }
+
+  for (let s = 0; s < nSat; s++) {
+    const xf = satXfmrStates[s]!;
+    for (let p = 0; p < 3; p++) {
+      const row = s * 3 + p;
+      const u = xf.primIdx >= 0 ? 3 * xf.primIdx + p : -1;
+      const v = xf.isDeltaPrimary && xf.primIdx >= 0 ? 3 * xf.primIdx + ((p + 1) % 3) : -1;
+      const vOpen = (u >= 0 ? v3Step[u]! : 0.0) - (v >= 0 ? v3Step[v]! : 0.0);
+      satV0[row] = vOpen;
+      satCurr[row] = p === 0 ? xf.iMagA : p === 1 ? xf.iMagB : xf.iMagC;
+    }
+  }
+
+  let iterations = 0;
+  const Z = zSatPorts;
+  const evalResiduals = (currVec: Float64Array, outRes: Float64Array, outJac?: Float64Array): number => {
+    let maxR = 0.0;
+    for (let row = 0; row < satM; row++) {
+      const s = Math.floor(row / 3);
+      const p = row % 3;
+      const xf = satXfmrStates[s]!;
+      let zI = 0.0;
+      const zOff = row * satM;
+      for (let col = 0; col < satM; col++) {
+        zI += Z[zOff + col]! * currVec[col]!;
+      }
+      const vPort = satV0[row]! - zI;
+      const fluxPrev = p === 0 ? xf.fluxA : p === 1 ? xf.fluxB : xf.fluxC;
+      const vPrev = p === 0 ? xf.vPrevA : p === 1 ? xf.vPrevB : xf.vPrevC;
+      const mPrev = p === 0 ? xf.mA : p === 1 ? xf.mB : xf.mC;
+      const hPrev = p === 0 ? xf.hPrevA : p === 1 ? xf.hPrevB : xf.hPrevC;
+      const fluxCand = fluxPrev + 0.5 * timeStepSec * (vPrev + vPort);
+      const evalCore = evaluateSatCorePhase(xf, fluxPrev, fluxCand, mPrev, hPrev);
+      const rVal = currVec[row]! - evalCore.iMag;
+      outRes[row] = -rVal;
+      const absR = Math.abs(rVal);
+      if (absR > maxR) maxR = absR;
+      if (outJac) {
+        const gSat = (0.5 * timeStepSec) / Math.max(1e-9, evalCore.lInc);
+        for (let col = 0; col < satM; col++) {
+          outJac[zOff + col] = (row === col ? 1.0 : 0.0) + gSat * Z[zOff + col]!;
+        }
+      }
+    }
+    return maxR;
+  };
+
+  const trialCurr = new Float64Array(satM);
+  const trialRes = new Float64Array(satM);
+  let curMaxRes = evalResiduals(satCurr, satRes, satJac);
+  for (let iter = 0; iter < 40 && curMaxRes >= 1e-6; iter++) {
+    iterations++;
+    if (!solveSmallDenseSystem(satJac, satRes, satDelta, satM)) break;
+    // Damped Armijo backtracking line search so steep knee transitions never overshoot into limit cycles
+    let stepScale = 1.0;
+    let accepted = false;
+    let nextMaxRes = curMaxRes;
+    for (let ls = 0; ls < 12; ls++) {
+      for (let row = 0; row < satM; row++) {
+        trialCurr[row] = satCurr[row]! + stepScale * satDelta[row]!;
+      }
+      nextMaxRes = evalResiduals(trialCurr, trialRes);
+      if (Number.isFinite(nextMaxRes) && nextMaxRes < curMaxRes * (1.0 - 1e-4 * stepScale)) {
+        accepted = true;
+        break;
+      }
+      stepScale *= 0.5;
+    }
+    if (accepted) {
+      satCurr.set(trialCurr);
+    } else {
+      for (let row = 0; row < satM; row++) {
+        satCurr[row] = satCurr[row]! + stepScale * satDelta[row]!;
+      }
+    }
+    curMaxRes = evalResiduals(satCurr, satRes, satJac);
+  }
+
+  for (let s = 0; s < nSat; s++) {
+    const xf = satXfmrStates[s]!;
+    for (let p = 0; p < 3; p++) {
+      const row = s * 3 + p;
+      const iCorr = satCurr[row]!;
+      let zI = 0.0;
+      const zOff = row * satM;
+      for (let col = 0; col < satM; col++) {
+        zI += Z[zOff + col]! * satCurr[col]!;
+      }
+      const vPort = satV0[row]! - zI;
+      if (xf.xThPhase && Math.abs(iCorr) > 1e-15) {
+        const xTh = xf.xThPhase[p]!;
+        for (let j = 0; j < nPhaseNodes; j++) {
+          v3Step[j] = v3Step[j]! - xTh[j]! * iCorr;
+        }
+      }
+      const fluxPrev = p === 0 ? xf.fluxA : p === 1 ? xf.fluxB : xf.fluxC;
+      const vPrev = p === 0 ? xf.vPrevA : p === 1 ? xf.vPrevB : xf.vPrevC;
+      const mPrev = p === 0 ? xf.mA : p === 1 ? xf.mB : xf.mC;
+      const hPrev = p === 0 ? xf.hPrevA : p === 1 ? xf.hPrevB : xf.hPrevC;
+      const fluxNext = fluxPrev + 0.5 * timeStepSec * (vPrev + vPort);
+      const evalFinal = evaluateSatCorePhase(xf, fluxPrev, fluxNext, mPrev, hPrev);
+      if (p === 0) {
+        xf.fluxA = fluxNext;
+        xf.vPrevA = vPort;
+        xf.iMagA = evalFinal.iMag;
+        xf.mA = evalFinal.mNext;
+        xf.hPrevA = evalFinal.hNext;
+      } else if (p === 1) {
+        xf.fluxB = fluxNext;
+        xf.vPrevB = vPort;
+        xf.iMagB = evalFinal.iMag;
+        xf.mB = evalFinal.mNext;
+        xf.hPrevB = evalFinal.hNext;
+      } else {
+        xf.fluxC = fluxNext;
+        xf.vPrevC = vPort;
+        xf.iMagC = evalFinal.iMag;
+        xf.mC = evalFinal.mNext;
+        xf.hPrevC = evalFinal.hNext;
+      }
+    }
+  }
+  return iterations;
+}
+
+/**
  * Updates saturable transformer flux linkages and nonlinear magnetizing currents
  * (piecewise-linear saturation curve or Jiles-Atherton ferromagnetic hysteresis core).
  */
@@ -230,62 +509,33 @@ export function stepSaturableTransformers(
   timeStepSec: number,
 ): void {
   for (const xf of satXfmrStates) {
-    const va = vaStep[xf.primIdx] ?? 0;
-    const vb = vbStep[xf.primIdx] ?? 0;
-    const vc = vcStep[xf.primIdx] ?? 0;
+    const vaBus = vaStep[xf.primIdx] ?? 0;
+    const vbBus = vbStep[xf.primIdx] ?? 0;
+    const vcBus = vcStep[xf.primIdx] ?? 0;
+    const va = xf.isDeltaPrimary ? vaBus - vbBus : vaBus;
+    const vb = xf.isDeltaPrimary ? vbBus - vcBus : vbBus;
+    const vc = xf.isDeltaPrimary ? vcBus - vaBus : vcBus;
+    const fluxPrevA = xf.fluxA;
+    const fluxPrevB = xf.fluxB;
+    const fluxPrevC = xf.fluxC;
     xf.fluxA += 0.5 * (va + xf.vPrevA) * timeStepSec;
     xf.fluxB += 0.5 * (vb + xf.vPrevB) * timeStepSec;
     xf.fluxC += 0.5 * (vc + xf.vPrevC) * timeStepSec;
     xf.vPrevA = va;
     xf.vPrevB = vb;
     xf.vPrevC = vc;
-    if (xf.coreModel === "JILES_ATHERTON") {
-      const stepJa = (flux: number, mPrev: number, hPrev: number): { iMag: number; mNext: number; hNext: number } => {
-        const fluxNorm = flux / Math.max(1e-6, xf.lambdaKnee);
-        const hNext = fluxNorm * xf.jaA * 2.5;
-        const dH = hNext - hPrev;
-        const hEff = hNext + xf.jaAlpha * mPrev;
-        const x = hEff / Math.max(1e-3, xf.jaA);
-        const mAn = Math.abs(x) < 1e-4 ? (xf.jaMs * x) / 3.0 : xf.jaMs * (1 / Math.tanh(x) - 1 / x);
-        const delta = dH >= 0 ? 1 : -1;
-        const denom = delta * xf.jaK - xf.jaAlpha * (mAn - mPrev);
-        const dmIrrev = Math.abs(denom) > 1e-6 ? ((mAn - mPrev) * dH) / denom : 0;
-        const dManDh =
-          Math.abs(x) < 1e-4 ? xf.jaMs / (3 * xf.jaA) : (xf.jaMs / xf.jaA) * (1 / (x * x) - 1 / Math.sinh(x) ** 2);
-        const dmTotal = Math.max(
-          -0.5 * xf.jaMs,
-          Math.min(0.5 * xf.jaMs, (dmIrrev + xf.jaC * dManDh * dH) / (1 + xf.jaC)),
-        );
-        const mNext = Math.max(-xf.jaMs, Math.min(xf.jaMs, mPrev + dmTotal));
-        const absF = Math.abs(flux);
-        const iSat = absF > xf.lambdaKnee ? (Math.sign(flux) * (absF - xf.lambdaKnee)) / xf.lSatH : 0;
-        const iHyst =
-          0.02 *
-          (xf.lambdaKnee / Math.max(1e-4, xf.lSatH)) *
-          ((hNext / Math.max(1, xf.jaA)) * 0.1 - mNext / Math.max(1, xf.jaMs));
-        return { iMag: iSat + iHyst, mNext, hNext };
-      };
-      const rA = stepJa(xf.fluxA, xf.mA, xf.hPrevA);
-      xf.iMagA = rA.iMag;
-      xf.mA = rA.mNext;
-      xf.hPrevA = rA.hNext;
-      const rB = stepJa(xf.fluxB, xf.mB, xf.hPrevB);
-      xf.iMagB = rB.iMag;
-      xf.mB = rB.mNext;
-      xf.hPrevB = rB.hNext;
-      const rC = stepJa(xf.fluxC, xf.mC, xf.hPrevC);
-      xf.iMagC = rC.iMag;
-      xf.mC = rC.mNext;
-      xf.hPrevC = rC.hNext;
-    } else {
-      const satCurrent = (flux: number): number => {
-        const absF = Math.abs(flux);
-        if (absF <= xf.lambdaKnee) return 0;
-        return (Math.sign(flux) * (absF - xf.lambdaKnee)) / xf.lSatH;
-      };
-      xf.iMagA = satCurrent(xf.fluxA);
-      xf.iMagB = satCurrent(xf.fluxB);
-      xf.iMagC = satCurrent(xf.fluxC);
-    }
+
+    const rA = evaluateSatCorePhase(xf, fluxPrevA, xf.fluxA, xf.mA, xf.hPrevA);
+    xf.iMagA = rA.iMag;
+    xf.mA = rA.mNext;
+    xf.hPrevA = rA.hNext;
+    const rB = evaluateSatCorePhase(xf, fluxPrevB, xf.fluxB, xf.mB, xf.hPrevB);
+    xf.iMagB = rB.iMag;
+    xf.mB = rB.mNext;
+    xf.hPrevB = rB.hNext;
+    const rC = evaluateSatCorePhase(xf, fluxPrevC, xf.fluxC, xf.mC, xf.hPrevC);
+    xf.iMagC = rC.iMag;
+    xf.mC = rC.mNext;
+    xf.hPrevC = rC.hNext;
   }
 }

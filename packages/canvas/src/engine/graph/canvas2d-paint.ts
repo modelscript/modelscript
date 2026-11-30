@@ -4,13 +4,14 @@ import type { CameraController } from "../../core/camera.js";
 import type { Scissor3DPortalManager } from "../../renderers/scissor-3d-manager.js";
 import type { ScissorSnapshotBaker } from "../../renderers/snapshot-baker.js";
 import type { WebGpuSchematicRenderer } from "../../renderers/webgpu-renderer.js";
+import type { WorldPoint } from "../../schema/canvas-document.js";
 import { paintCanvasPlot } from "../../widgets/canvas-plot.js";
 import { paintCanvasTable, paintStickyBadge } from "../../widgets/canvas-table.js";
 import { AnimationPropKind, type CompiledAnimationUpdate } from "../animation-engine.js";
 import { paintGlyphToCanvas2D, type Canvas2DContextLike } from "../glyph-compiler.js";
 import type { SoaSceneGraph } from "../soa-scene.js";
 import type { UnifiedCell } from "./cell.js";
-import { isDarkColorString } from "./geometry.js";
+import { isDarkColorString, samplePointAlongPolyline } from "./geometry.js";
 import type { EdgeRenderPathResult, UnifiedCanvasWidgetSpec } from "./types.js";
 
 export interface Canvas2DPaintContext {
@@ -27,6 +28,161 @@ export interface Canvas2DPaintContext {
   webGpuRenderer: WebGpuSchematicRenderer;
   getEdges: () => UnifiedCell[];
   computeEdgeRenderPath: (edge: UnifiedCell) => EdgeRenderPathResult;
+}
+
+const edgePath2DCache = new WeakMap<UnifiedCell, { d: string; path: Path2D }>();
+
+function parseLineDash(raw: string | undefined): number[] {
+  if (typeof raw !== "string" || raw.trim().length === 0) return [];
+  return raw
+    .trim()
+    .split(/[\s,]+/)
+    .map(Number)
+    .filter((n) => Number.isFinite(n) && n >= 0);
+}
+
+function resolveTerminalFromPoint(
+  tip: WorldPoint,
+  routePoints: WorldPoint[],
+  fallback: WorldPoint,
+  fromEnd: boolean,
+): WorldPoint {
+  if (fromEnd) {
+    for (let i = routePoints.length - 1; i >= 0; i--) {
+      const pt = routePoints[i]!;
+      if (Math.hypot(tip.x - pt.x, tip.y - pt.y) > 1e-6) return pt;
+    }
+  } else {
+    for (let i = 0; i < routePoints.length; i++) {
+      const pt = routePoints[i]!;
+      if (Math.hypot(tip.x - pt.x, tip.y - pt.y) > 1e-6) return pt;
+    }
+  }
+  return fallback;
+}
+
+/**
+ * Renders an edge endpoint marker (filled/open triangle, classic/async, diamond, or circle)
+ * oriented along the terminal segment tangent from `from` to `tip`.
+ */
+export function paintEdgeMarker(
+  ctx: Canvas2DContextLike,
+  tip: WorldPoint,
+  from: WorldPoint,
+  marker: unknown,
+  stroke: string,
+  lineWidth: number,
+): void {
+  if (!marker) return;
+  const markerObj = typeof marker === "object" && marker !== null ? (marker as Record<string, unknown>) : null;
+  const rawName =
+    typeof marker === "string"
+      ? marker.trim().toLowerCase()
+      : markerObj
+        ? String(markerObj["name"] ?? markerObj["type"] ?? "block")
+            .trim()
+            .toLowerCase()
+        : "block";
+  if (!rawName || rawName === "none") return;
+
+  const dx = tip.x - from.x;
+  const dy = tip.y - from.y;
+  const dist = Math.hypot(dx, dy);
+  if (dist <= 1e-6) return;
+
+  const ux = dx / dist;
+  const uy = dy / dist;
+  const nx = -uy;
+  const ny = ux;
+
+  const markerLen =
+    markerObj && typeof markerObj["width"] === "number" && Number.isFinite(markerObj["width"])
+      ? Math.max(1, markerObj["width"])
+      : markerObj && typeof markerObj["size"] === "number" && Number.isFinite(markerObj["size"])
+        ? Math.max(1, markerObj["size"])
+        : Math.max(8, lineWidth * 4);
+  const markerW =
+    markerObj && typeof markerObj["height"] === "number" && Number.isFinite(markerObj["height"])
+      ? Math.max(1, markerObj["height"])
+      : markerObj && typeof markerObj["size"] === "number" && Number.isFinite(markerObj["size"])
+        ? Math.max(1, markerObj["size"] * 0.8)
+        : markerLen * 0.8;
+  const halfW = markerW / 2;
+
+  const rawFill = markerObj && typeof markerObj["fill"] === "string" ? markerObj["fill"] : undefined;
+  const markerStroke = markerObj && typeof markerObj["stroke"] === "string" ? markerObj["stroke"] : stroke;
+  const isOpen =
+    rawName === "open" ||
+    rawName === "vee" ||
+    markerObj?.["open"] === true ||
+    rawFill === "none" ||
+    rawFill === "transparent";
+  const fillColor = rawFill && rawFill !== "none" && rawFill !== "transparent" ? rawFill : stroke;
+
+  const backX = tip.x - ux * markerLen;
+  const backY = tip.y - uy * markerLen;
+
+  ctx.save();
+  if (rawName === "circle") {
+    const r = Math.min(markerLen, markerW) * 0.45;
+    const cx = tip.x - ux * r;
+    const cy = tip.y - uy * r;
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    if (!isOpen) {
+      ctx.fillStyle = fillColor;
+      ctx.fill();
+    }
+    ctx.strokeStyle = markerStroke;
+    ctx.lineWidth = lineWidth;
+    ctx.stroke();
+  } else if (rawName === "diamond") {
+    const midX = tip.x - ux * (markerLen * 0.5);
+    const midY = tip.y - uy * (markerLen * 0.5);
+    ctx.beginPath();
+    ctx.moveTo(tip.x, tip.y);
+    ctx.lineTo(midX + nx * halfW, midY + ny * halfW);
+    ctx.lineTo(backX, backY);
+    ctx.lineTo(midX - nx * halfW, midY - ny * halfW);
+    ctx.closePath();
+    if (!isOpen) {
+      ctx.fillStyle = fillColor;
+      ctx.fill();
+    }
+    if (isOpen || (markerObj && typeof markerObj["stroke"] === "string")) {
+      ctx.strokeStyle = markerStroke;
+      ctx.lineWidth = lineWidth;
+      ctx.stroke();
+    }
+  } else if (isOpen) {
+    ctx.beginPath();
+    ctx.moveTo(backX + nx * halfW, backY + ny * halfW);
+    ctx.lineTo(tip.x, tip.y);
+    ctx.lineTo(backX - nx * halfW, backY - ny * halfW);
+    ctx.strokeStyle = markerStroke;
+    ctx.lineWidth = lineWidth;
+    ctx.stroke();
+  } else if (rawName === "classic" || rawName === "async") {
+    const notchX = tip.x - ux * (markerLen * 0.75);
+    const notchY = tip.y - uy * (markerLen * 0.75);
+    ctx.beginPath();
+    ctx.moveTo(tip.x, tip.y);
+    ctx.lineTo(backX + nx * halfW, backY + ny * halfW);
+    ctx.lineTo(notchX, notchY);
+    ctx.lineTo(backX - nx * halfW, backY - ny * halfW);
+    ctx.closePath();
+    ctx.fillStyle = fillColor;
+    ctx.fill();
+  } else {
+    ctx.beginPath();
+    ctx.moveTo(tip.x, tip.y);
+    ctx.lineTo(backX + nx * halfW, backY + ny * halfW);
+    ctx.lineTo(backX - nx * halfW, backY - ny * halfW);
+    ctx.closePath();
+    ctx.fillStyle = fillColor;
+    ctx.fill();
+  }
+  ctx.restore();
 }
 
 export function paintSceneToCanvas2D(
@@ -54,7 +210,8 @@ export function paintSceneToCanvas2D(
 
   let drawnEdges = 0;
   for (const edge of host.getEdges()) {
-    const { d, sourcePt, targetPt, routePoints, stroke, strokeWidth } = host.computeEdgeRenderPath(edge);
+    const { d, sourcePt, targetPt, routePoints, stroke, strokeWidth, strokeDasharray, sourceMarker, targetMarker } =
+      host.computeEdgeRenderPath(edge);
     if (!d) continue;
     // Frustum-cull offscreen edges
     let eMinX = Math.min(sourcePt.x, targetPt.x);
@@ -68,10 +225,106 @@ export function paintSceneToCanvas2D(
       if (rp.y > eMaxY) eMaxY = rp.y;
     }
     if (eMaxX < vMinX || eMinX > vMaxX || eMaxY < vMinY || eMinY > vMaxY) continue;
+
+    const scaledLineWidth = strokeWidth / Math.max(0.25, cam.zoom);
     if (typeof Path2D !== "undefined") {
+      let cached = edgePath2DCache.get(edge);
+      if (!cached || cached.d !== d) {
+        cached = { d, path: new Path2D(d) };
+        edgePath2DCache.set(edge, cached);
+      }
       ctx.strokeStyle = stroke;
-      ctx.lineWidth = strokeWidth / Math.max(0.25, cam.zoom);
-      ctx.stroke(new Path2D(d));
+      ctx.lineWidth = scaledLineWidth;
+      const dashSegs = parseLineDash(strokeDasharray);
+      const hasDash = dashSegs.length > 0 && typeof ctx.setLineDash === "function";
+      if (hasDash) ctx.setLineDash!(dashSegs);
+      ctx.stroke(cached.path);
+      if (hasDash) ctx.setLineDash!([]);
+    }
+
+    if (sourceMarker) {
+      const fromPt = resolveTerminalFromPoint(sourcePt, routePoints, targetPt, false);
+      paintEdgeMarker(ctx, sourcePt, fromPt, sourceMarker, stroke, scaledLineWidth);
+    }
+    if (targetMarker) {
+      const fromPt = resolveTerminalFromPoint(targetPt, routePoints, sourcePt, true);
+      paintEdgeMarker(ctx, targetPt, fromPt, targetMarker, stroke, scaledLineWidth);
+    }
+
+    if (cam.zoom >= 0.35) {
+      const rawLabels =
+        (
+          edge as {
+            getLabels?: () => Array<{
+              attrs?: {
+                label?: { text?: string | undefined } | undefined;
+                text?:
+                  { text?: string | undefined; fill?: string | undefined; fontSize?: number | undefined } | undefined;
+                rect?: { fill?: string | undefined; stroke?: string | undefined } | undefined;
+              };
+              position?: number | { distance?: number | undefined } | undefined;
+            }>;
+          }
+        ).getLabels?.() ?? edge.labels;
+
+      if (Array.isArray(rawLabels) && rawLabels.length > 0) {
+        const pts = [sourcePt, ...routePoints, targetPt];
+        for (const rawLabel of rawLabels) {
+          if (!rawLabel || typeof rawLabel !== "object") continue;
+          const lbl = rawLabel as {
+            attrs?: {
+              label?: { text?: string | undefined } | undefined;
+              text?:
+                { text?: string | undefined; fill?: string | undefined; fontSize?: number | undefined } | undefined;
+              rect?: { fill?: string | undefined; stroke?: string | undefined } | undefined;
+            };
+            position?: number | { distance?: number | undefined } | undefined;
+          };
+          const text = (lbl.attrs?.text?.text ?? lbl.attrs?.label?.text ?? "").trim();
+          if (!text) continue;
+
+          const frac =
+            typeof lbl.position === "number"
+              ? lbl.position <= 1 && lbl.position >= 0
+                ? lbl.position
+                : 0.5
+              : typeof lbl.position?.distance === "number" && lbl.position.distance <= 1 && lbl.position.distance >= 0
+                ? lbl.position.distance
+                : 0.5;
+          const midPt = samplePointAlongPolyline(pts, frac);
+          const fontSize = lbl.attrs?.text?.fontSize ?? 11;
+          const padX = 5;
+
+          ctx.save();
+          ctx.font = `500 ${fontSize}px sans-serif`;
+          const measuredW =
+            typeof ctx.measureText === "function" ? ctx.measureText(text).width : text.length * (fontSize * 0.62);
+          const boxW = Math.max(18, measuredW + padX * 2);
+          const boxH = fontSize + 6;
+          const bx = midPt.x - boxW / 2;
+          const by = midPt.y - boxH / 2;
+
+          ctx.beginPath();
+          if (typeof ctx.roundRect === "function") {
+            ctx.roundRect(bx, by, boxW, boxH, 3);
+          } else {
+            ctx.rect(bx, by, boxW, boxH);
+          }
+          ctx.fillStyle = lbl.attrs?.rect?.fill ?? "rgba(15, 23, 42, 0.85)";
+          ctx.fill();
+          if (lbl.attrs?.rect?.stroke) {
+            ctx.strokeStyle = lbl.attrs.rect.stroke;
+            ctx.lineWidth = 1 / Math.max(0.25, cam.zoom);
+            ctx.stroke();
+          }
+
+          ctx.fillStyle = lbl.attrs?.text?.fill ?? "#e2e8f0";
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillText(text, midPt.x, midPt.y);
+          ctx.restore();
+        }
+      }
     }
     drawnEdges++;
   }

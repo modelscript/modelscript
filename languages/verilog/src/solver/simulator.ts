@@ -703,6 +703,12 @@ export class VerilogSimulator {
         for (let i = 0; i < count; i++) repeated.push(inner);
         return repeated.length > 0 ? vecConcat(repeated) : new LogicVector(["0"]);
       }
+
+      case "call":
+        return LogicVector.fromInt(0, 1);
+
+      case "member":
+        return this.evalExpr(expr.target, state);
     }
   }
 }

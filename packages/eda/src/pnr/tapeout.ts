@@ -7,19 +7,24 @@ import {
   type GdsiiDiagnostic,
   type GdsiiDieStyle,
   type GdsiiElement,
+  type GdsiiLayerDrcRule,
   type GdsiiLibrary,
   type GdsiiStructure,
 } from "@modelscript/gdsii";
 import { verifySynthesisEquivalence, type LecResult } from "../formal/lec.js";
+import { TileIncrementalDrcEngine } from "../incremental/incremental-drc-3d.js";
 import {
   detectRtlLanguage,
   synthesizeVerilogToGateNetlist,
   synthesizeVhdlToGateNetlist,
   type MappedGateNetlist,
+  type SynthesisDiagnostic,
 } from "../synth/synthesize.js";
 import { routePlacedDesign, type RoutingResult } from "./cts-route.js";
 import { placeGateNetlist, type PlacementResult } from "./floorplan-place.js";
-import { CLEANROOM_STDCELLS } from "./stdcells.js";
+import { CLEANROOM_STDCELLS, type StdCellMacro } from "./stdcells.js";
+
+export { CLEANROOM_DRC_RULES } from "./stdcells.js";
 
 export interface TapeoutOptions {
   /** Source RTL language; auto-detected when omitted. */
@@ -53,8 +58,12 @@ export interface TapeoutResult {
   library: GdsiiLibrary;
   gdsBytes: Uint8Array;
   drcDiagnostics: GdsiiDiagnostic[];
+  synthesisDiagnostics: SynthesisDiagnostic[];
   diePng?: Uint8Array | undefined;
 }
+
+const cachedWireElement = new WeakMap<RoutingResult["wires"][number], GdsiiElement>();
+const cachedViaElement = new WeakMap<RoutingResult["vias"][number], GdsiiElement>();
 
 function viaCutBoundary(layer: number, cx: number, cy: number, half = 100): GdsiiElement {
   return {
@@ -71,65 +80,96 @@ function viaCutBoundary(layer: number, cx: number, cy: number, half = 100): Gdsi
   };
 }
 
-/**
- * Executes the complete cleanroom RTL-to-GDSII tapeout pipeline on Verilog or VHDL RTL:
- * Elaborate & AIG Synthesize -> SAT LEC -> Floorplan & Place -> CTS & M1-M4 Route ->
- * Binary GDSII Assembly -> Geometric DRC -> Optional Die-Shot PNG.
- */
-export function runRtlToGdsiiTapeout(rtlSource: string, options?: TapeoutOptions): TapeoutResult {
-  const lang = options?.language ?? detectRtlLanguage(rtlSource);
-  const synthOpts = {
-    topModule: options?.topModule,
-    extraSources: options?.extraSources,
-  };
-  const { aig, netlist } =
-    lang === "vhdl"
-      ? synthesizeVhdlToGateNetlist(rtlSource, options?.topModule, synthOpts)
-      : synthesizeVerilogToGateNetlist(rtlSource, synthOpts);
-  const lec = options?.verifyLec !== false ? verifySynthesisEquivalence(aig, netlist) : null;
-  const placement = placeGateNetlist(netlist, {
-    utilization: options?.utilization,
-    aspectRatio: options?.aspectRatio,
-    placerMode: options?.placerMode,
-  });
-  const routing = routePlacedDesign(placement);
+export interface AssembleTapeoutOptions {
+  /** Override standard-cell GDSII macros (for example streamed from a foundry `.msgds` PDK). */
+  cellMacros?: Partial<Record<string, StdCellMacro>> | undefined;
+  /** Override filler GDSII structure name (default: `"FILL_X1"`). */
+  fillerName?: string | undefined;
+  /** Override IO pad GDSII structure name (default: `"IO_PAD"`). */
+  ioPadName?: string | undefined;
+  /** Database unit in meters (default: 1e-9 = 1 nm). */
+  dbUnitInMeters?: number | undefined;
+  /** Custom geometric DRC rules (defaults to `CLEANROOM_DRC_RULES`). */
+  drcRules?: GdsiiLayerDrcRule[] | undefined;
+  /** Synthesis diagnostics propagated from RTL elaboration. */
+  synthesisDiagnostics?: SynthesisDiagnostic[] | undefined;
+  /** Optional precomputed DRC diagnostics (e.g., from tile-incremental DRC engine). */
+  precomputedDrcDiagnostics?: GdsiiDiagnostic[] | undefined;
+  renderPng?: boolean | undefined;
+  dieStyle?: GdsiiDieStyle | undefined;
+  dieImageSize?: number | undefined;
+}
 
-  // Assemble hierarchical GDSII library with used standard cells + IO_PAD + TOP
+/**
+ * Assembles the hierarchical GDSII library, binary `.gds` bytes, DRC diagnostics,
+ * and optional die-shot PNG from pre-placed and routed design data.
+ */
+export function assembleTapeoutFromPlacement(
+  netlist: MappedGateNetlist,
+  lec: LecResult | null,
+  placement: PlacementResult,
+  routing: RoutingResult,
+  options?: AssembleTapeoutOptions,
+): TapeoutResult {
+  const fillerName = options?.fillerName ?? "FILL_X1";
+  const ioPadName = options?.ioPadName ?? "IO_PAD";
+
   const usedCellMacros = new Map<string, GdsiiStructure>();
-  usedCellMacros.set("IO_PAD", CLEANROOM_STDCELLS.IO_PAD.structure);
+  const ioPadStruct = options?.cellMacros?.[ioPadName]?.structure ?? CLEANROOM_STDCELLS.IO_PAD.structure;
+  usedCellMacros.set(ioPadName, ioPadStruct);
   for (const c of placement.cells) {
-    usedCellMacros.set(c.macro.name, c.macro.structure);
+    usedCellMacros.set(c.macro.name, options?.cellMacros?.[c.macro.name]?.structure ?? c.macro.structure);
   }
   if (placement.fillers.length > 0) {
-    usedCellMacros.set("FILL_X1", CLEANROOM_STDCELLS.FILL_X1.structure);
+    const fillerStruct = options?.cellMacros?.[fillerName]?.structure ?? CLEANROOM_STDCELLS.FILL_X1.structure;
+    usedCellMacros.set(fillerName, fillerStruct);
   }
 
   const topElements: GdsiiElement[] = [];
 
-  // 1. Seal ring around die perimeter (Metal4)
+  // 1. Seal ring around die perimeter (Metal4, 4 clean 2-point orthogonal segments)
   const srMargin = 1000;
-  topElements.push({
-    kind: "path",
-    layer: 11,
-    datatype: 0,
-    pathtype: 2,
-    width: 600,
-    xy: [
-      { x: srMargin, y: srMargin },
-      { x: placement.dieWidthDb - srMargin, y: srMargin },
-      { x: placement.dieWidthDb - srMargin, y: placement.dieHeightDb - srMargin },
-      { x: srMargin, y: placement.dieHeightDb - srMargin },
-      { x: srMargin, y: srMargin },
+  const srX0 = srMargin;
+  const srX1 = placement.dieWidthDb - srMargin;
+  const srY0 = srMargin;
+  const srY1 = placement.dieHeightDb - srMargin;
+  const sealRingSegments: ReadonlyArray<[{ x: number; y: number }, { x: number; y: number }]> = [
+    [
+      { x: srX0, y: srY0 },
+      { x: srX1, y: srY0 },
     ],
-  });
-
-  // 2. Vertical VDD/GND Metal3 power straps across core
-  const numStraps = Math.max(2, Math.floor(placement.coreWidthDb / 16000) + 1);
-  for (let s = 0; s < numStraps; s++) {
-    const sx = Math.round(placement.coreX0Db + (s / Math.max(1, numStraps - 1)) * placement.coreWidthDb);
+    [
+      { x: srX1, y: srY0 },
+      { x: srX1, y: srY1 },
+    ],
+    [
+      { x: srX1, y: srY1 },
+      { x: srX0, y: srY1 },
+    ],
+    [
+      { x: srX0, y: srY1 },
+      { x: srX0, y: srY0 },
+    ],
+  ];
+  for (const [p0, p1] of sealRingSegments) {
     topElements.push({
       kind: "path",
-      layer: 9,
+      layer: 11,
+      datatype: 0,
+      pathtype: 2,
+      width: 600,
+      xy: [p0, p1],
+    });
+  }
+
+  // 2. Sparse vertical VDD/GND Metal4 power straps across core (aligned to reserved M4 track columns)
+  const numStraps = Math.max(2, Math.floor(placement.coreWidthDb / 24000) + 1);
+  for (let s = 0; s < numStraps; s++) {
+    const rawSx = Math.round(placement.coreX0Db + (s / Math.max(1, numStraps - 1)) * placement.coreWidthDb);
+    const sx = Math.round(rawSx / 400) * 400;
+    topElements.push({
+      kind: "path",
+      layer: 11,
       datatype: 0,
       pathtype: 2,
       width: 400,
@@ -140,29 +180,11 @@ export function runRtlToGdsiiTapeout(rtlSource: string, options?: TapeoutOptions
     });
   }
 
-  // 3. Standard-cell SREF instances & fillers
-  for (const cell of placement.cells) {
-    topElements.push({
-      kind: "sref",
-      sname: cell.macro.name,
-      strans: cell.reflectX ? { reflectX: true } : undefined,
-      xy: { x: cell.xDb, y: cell.yDb },
-    });
-  }
-  for (const filler of placement.fillers) {
-    topElements.push({
-      kind: "sref",
-      sname: "FILL_X1",
-      strans: filler.reflectX ? { reflectX: true } : undefined,
-      xy: { x: filler.xDb, y: filler.yDb },
-    });
-  }
-
-  // 4. Perimeter IO Pads + pin labels
+  // 3. Perimeter IO Pads + pin labels
   for (const io of placement.ioPins) {
     topElements.push({
       kind: "sref",
-      sname: "IO_PAD",
+      sname: ioPadName,
       xy: { x: io.padXDb, y: io.padYDb },
     });
     topElements.push({
@@ -172,33 +194,116 @@ export function runRtlToGdsiiTapeout(rtlSource: string, options?: TapeoutOptions
       xy: { x: io.padXDb + 3000, y: io.padYDb + 3000 },
       string: io.name,
     });
-  }
-
-  // 5. Routed metal PATHs & VIA cuts
-  for (const wire of routing.wires) {
-    if (wire.points.length < 2) continue;
     topElements.push({
-      kind: "path",
-      layer: wire.layer,
-      datatype: 0,
-      pathtype: 2,
-      width: wire.widthDb,
-      xy: wire.points,
+      kind: "text",
+      layer: 7,
+      texttype: 0,
+      xy: { x: io.xDb, y: io.yDb },
+      string: io.name,
     });
   }
-  for (const via of routing.vias) {
-    topElements.push(viaCutBoundary(via.viaLayer, via.xDb, via.yDb, 100));
+
+  // 4. Routed metal PATHs & VIA cuts (emitted before dense cell SREFs so capped 3D extraction preserves global routing)
+  for (let wi = 0; wi < routing.wires.length; wi++) {
+    const wire = routing.wires[wi]!;
+    if (wire.points.length < 2) continue;
+    let el = cachedWireElement.get(wire);
+    if (!el) {
+      el = {
+        kind: "path",
+        layer: wire.layer,
+        datatype: 0,
+        pathtype: 2,
+        width: wire.widthDb,
+        xy: wire.points,
+      };
+      cachedWireElement.set(wire, el);
+    }
+    topElements.push(el);
+  }
+  for (let vi = 0; vi < routing.vias.length; vi++) {
+    const via = routing.vias[vi]!;
+    let el = cachedViaElement.get(via);
+    if (!el) {
+      el = viaCutBoundary(via.viaLayer, via.xDb, via.yDb, 100);
+      cachedViaElement.set(via, el);
+    }
+    topElements.push(el);
   }
 
+  // 5. Standard-cell SREF instances & fillers
+  for (const cell of placement.cells) {
+    topElements.push({
+      kind: "sref",
+      sname: cell.macro.name,
+      strans: cell.reflectX ? { reflectX: true } : undefined,
+      xy: { x: cell.xDb, y: cell.yDb },
+    });
+  }
+  // Emit contiguous filler runs as compact AREF structures (10x smaller GDSII & faster 3D)
+  const fillers = placement.fillers;
+  if (fillers.length > 0) {
+    const fillerMacro = options?.cellMacros?.[fillerName] ?? CLEANROOM_STDCELLS.FILL_X1;
+    const stepX = Math.max(10, fillerMacro.widthDb);
+    const stepY = Math.max(100, fillerMacro.heightDb);
+    let i = 0;
+    while (i < fillers.length) {
+      const f0 = fillers[i]!;
+      let runLen = 1;
+      while (i + runLen < fillers.length) {
+        const fn = fillers[i + runLen]!;
+        if (fn.yDb === f0.yDb && fn.reflectX === f0.reflectX && fn.xDb === f0.xDb + runLen * stepX) {
+          runLen++;
+        } else {
+          break;
+        }
+      }
+      if (runLen >= 2) {
+        topElements.push({
+          kind: "aref",
+          sname: fillerName,
+          strans: f0.reflectX ? { reflectX: true } : undefined,
+          columns: runLen,
+          rows: 1,
+          xy: [
+            { x: f0.xDb, y: f0.yDb },
+            { x: f0.xDb + runLen * stepX, y: f0.yDb },
+            { x: f0.xDb, y: f0.yDb + stepY },
+          ],
+        });
+      } else {
+        topElements.push({
+          kind: "sref",
+          sname: fillerName,
+          strans: f0.reflectX ? { reflectX: true } : undefined,
+          xy: { x: f0.xDb, y: f0.yDb },
+        });
+      }
+      i += runLen;
+    }
+  }
+
+  const dbUnitInMeters = options?.dbUnitInMeters ?? 1e-9;
   const library: GdsiiLibrary = {
     version: 600,
     name: netlist.moduleName.slice(0, 32),
-    units: { dbUnitInUserUnits: 1e-3, dbUnitInMeters: 1e-9 },
+    units: { dbUnitInUserUnits: dbUnitInMeters * 1e6, dbUnitInMeters },
     structures: [...usedCellMacros.values(), { name: netlist.moduleName || "TOP", elements: topElements }],
   };
 
   const gdsBytes = encodeGdsiiBinary(library);
-  const drcDiagnostics = lintGdsii(library);
+  const drcDiagnostics =
+    options?.precomputedDrcDiagnostics && !options?.drcRules
+      ? options.precomputedDrcDiagnostics
+      : !options?.drcRules
+        ? new TileIncrementalDrcEngine().checkIncremental(placement, routing, {
+            cellMacros: options?.cellMacros,
+            fillerName,
+            ioPadName,
+          }).diagnostics
+        : lintGdsii(library, {
+            drcRules: options.drcRules,
+          });
 
   let diePng: Uint8Array | undefined;
   if (options?.renderPng) {
@@ -219,6 +324,39 @@ export function runRtlToGdsiiTapeout(rtlSource: string, options?: TapeoutOptions
     library,
     gdsBytes,
     drcDiagnostics,
+    synthesisDiagnostics: options?.synthesisDiagnostics ? [...options.synthesisDiagnostics] : [],
     diePng,
   };
+}
+
+/**
+ * Executes the complete cleanroom RTL-to-GDSII tapeout pipeline on Verilog or VHDL RTL:
+ * Elaborate & AIG Synthesize -> SAT LEC -> Floorplan & Place -> CTS & M1-M4 Route ->
+ * Binary GDSII Assembly -> Geometric DRC -> Optional Die-Shot PNG.
+ */
+export function runRtlToGdsiiTapeout(rtlSource: string, options?: TapeoutOptions): TapeoutResult {
+  const lang = options?.language ?? detectRtlLanguage(rtlSource);
+  const synthOpts = {
+    topModule: options?.topModule,
+    extraSources: options?.extraSources,
+  };
+  const synthRes =
+    lang === "vhdl"
+      ? synthesizeVhdlToGateNetlist(rtlSource, options?.topModule, synthOpts)
+      : synthesizeVerilogToGateNetlist(rtlSource, synthOpts);
+  const { aig, netlist } = synthRes;
+  const synthesisDiagnostics = (synthRes as { diagnostics?: SynthesisDiagnostic[] }).diagnostics ?? [];
+  const lec = options?.verifyLec !== false ? verifySynthesisEquivalence(aig, netlist) : null;
+  const placement = placeGateNetlist(netlist, {
+    utilization: options?.utilization,
+    aspectRatio: options?.aspectRatio,
+    placerMode: options?.placerMode,
+  });
+  const routing = routePlacedDesign(placement);
+  return assembleTapeoutFromPlacement(netlist, lec, placement, routing, {
+    synthesisDiagnostics,
+    renderPng: options?.renderPng,
+    dieStyle: options?.dieStyle,
+    dieImageSize: options?.dieImageSize,
+  });
 }

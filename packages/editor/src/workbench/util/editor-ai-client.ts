@@ -32,6 +32,7 @@ export interface ModelScriptAiSettings {
 }
 
 const SETTINGS_STORAGE_KEY = "modelscript:editor_ai_settings";
+const API_KEY_SESSION_STORAGE_KEY = "modelscript:editor_ai_api_key";
 
 export const DEFAULT_MODELSCRIPT_AI_SETTINGS: ModelScriptAiSettings = {
   mode: "auto",
@@ -46,20 +47,62 @@ export const DEFAULT_MODELSCRIPT_AI_SETTINGS: ModelScriptAiSettings = {
 
 export function loadModelScriptAiSettings(): ModelScriptAiSettings {
   if (typeof window === "undefined") return DEFAULT_MODELSCRIPT_AI_SETTINGS;
+  let sessionApiKey = "";
+  try {
+    sessionApiKey = window.sessionStorage?.getItem(API_KEY_SESSION_STORAGE_KEY) ?? "";
+  } catch {
+    sessionApiKey = "";
+  }
+
+  let parsed: Partial<ModelScriptAiSettings> | null = null;
   try {
     const raw = window.localStorage.getItem(SETTINGS_STORAGE_KEY);
-    if (!raw) return DEFAULT_MODELSCRIPT_AI_SETTINGS;
-    const parsed = JSON.parse(raw) as Partial<ModelScriptAiSettings>;
-    return { ...DEFAULT_MODELSCRIPT_AI_SETTINGS, ...parsed };
+    if (raw) {
+      parsed = JSON.parse(raw) as Partial<ModelScriptAiSettings>;
+    }
   } catch {
-    return DEFAULT_MODELSCRIPT_AI_SETTINGS;
+    parsed = null;
   }
+
+  const legacyApiKey =
+    parsed && typeof parsed.customApiKey === "string" && parsed.customApiKey.length > 0 ? parsed.customApiKey : "";
+  if (legacyApiKey) {
+    if (!sessionApiKey) {
+      sessionApiKey = legacyApiKey;
+      try {
+        window.sessionStorage?.setItem(API_KEY_SESSION_STORAGE_KEY, legacyApiKey);
+      } catch {
+        // Ignore storage errors
+      }
+    }
+    try {
+      const { customApiKey: _scrubbed, ...rest } = parsed!;
+      window.localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify({ ...rest, customApiKey: "" }));
+    } catch {
+      // Ignore storage errors
+    }
+  }
+
+  return {
+    ...DEFAULT_MODELSCRIPT_AI_SETTINGS,
+    ...(parsed ?? {}),
+    customApiKey: sessionApiKey,
+  };
 }
 
 export function saveModelScriptAiSettings(settings: ModelScriptAiSettings): void {
   if (typeof window === "undefined") return;
   try {
-    window.localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(settings));
+    window.localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify({ ...settings, customApiKey: "" }));
+  } catch {
+    // Ignore storage errors
+  }
+  try {
+    if (settings.customApiKey) {
+      window.sessionStorage?.setItem(API_KEY_SESSION_STORAGE_KEY, settings.customApiKey);
+    } else {
+      window.sessionStorage?.removeItem(API_KEY_SESSION_STORAGE_KEY);
+    }
   } catch {
     // Ignore storage errors
   }

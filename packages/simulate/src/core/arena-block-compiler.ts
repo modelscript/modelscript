@@ -27,6 +27,8 @@ import {
   type SystemExecutionBlock,
   type TornExecutionPlan,
   type WasmArenaExports,
+  type WasmEventLogEntry,
+  type WasmZcfDescriptor,
 } from "./arena-sim-types.js";
 import { resolveArenaOutputIds } from "./arena-structural-reduction.js";
 
@@ -36,6 +38,12 @@ export interface ArenaBlockCompilerHost {
   executionBlocks: ArenaExecutionBlock[];
   preValuesByStringId: Float64Array;
   _cachedFlatBytecode: FlatBytecodeCache | null;
+  whenClauses?: Array<{ conditionExprId: number }> | undefined;
+  eventIndicators?: Array<{ exprId: number; direction: -1 | 0 | 1; clauseIndices?: number[] | undefined }> | undefined;
+  stateMachineRuntimes?: unknown[] | undefined;
+  assertions?: unknown[] | undefined;
+  fmuMappings?: unknown[] | undefined;
+  frictionStateMappings?: unknown[] | undefined;
   fmuRegistry?: FmuSubsystemRegistry | undefined;
   fmuLoader?: ((fmuPath: string, instance: FmuInstanceMetadata) => FmuSubsystem) | undefined;
   getNewtonScratchDualStack(): Float64Array;
@@ -1085,14 +1093,34 @@ function isSystemBlockWasmEligible(
   return true;
 }
 
+function hasComplexArenaEventCallbacks(host: ArenaBlockCompilerHost): boolean {
+  return (
+    (host.whenClauses?.length ?? 0) > 0 ||
+    (host.stateMachineRuntimes?.length ?? 0) > 0 ||
+    (host.fmuMappings?.length ?? 0) > 0 ||
+    (host.frictionStateMappings?.length ?? 0) > 0 ||
+    (host.assertions?.length ?? 0) > 0 ||
+    (host.arena.algorithmSections?.length ?? 0) > 0
+  );
+}
+
 /**
  * Prepares and caches the flat linear bytecode representation of execution blocks
- * along with WebAssembly linear memory allocations if available.
+ * along with WebAssembly linear memory allocations and StringId ZCF event descriptors if available.
  */
 export function prepareArenaFlatBytecode(host: ArenaBlockCompilerHost): FlatBytecodeCache | null {
-  if (host._cachedFlatBytecode) return host._cachedFlatBytecode;
-
   const arena = host.arena;
+  const indicators = host.eventIndicators ?? [];
+  if (host._cachedFlatBytecode && (host._cachedFlatBytecode.zcfCheckedCount ?? 0) === indicators.length) {
+    return host._cachedFlatBytecode;
+  }
+
+  const wasmExports = (arena as unknown as { exports?: WasmArenaExports }).exports;
+  if (host._cachedFlatBytecode && typeof wasmExports?.atomicChunkFree === "function") {
+    if (host._cachedFlatBytecode.bcPtr !== 0) wasmExports.atomicChunkFree(host._cachedFlatBytecode.bcPtr);
+    if (host._cachedFlatBytecode.litPtr !== 0) wasmExports.atomicChunkFree(host._cachedFlatBytecode.litPtr);
+  }
+
   const blocks = host.executionBlocks;
   const numBlocks = blocks.length;
   if (numBlocks === 0) return null;
@@ -1177,13 +1205,42 @@ export function prepareArenaFlatBytecode(host: ArenaBlockCompilerHost): FlatByte
     }
   }
 
+  let wasmEventEligible = true;
+  const zcfDescriptors: WasmZcfDescriptor[] = [];
+  if (indicators.length > 0) {
+    if (hasComplexArenaEventCallbacks(host)) {
+      wasmEventEligible = false;
+    } else {
+      for (let i = 0; i < indicators.length; i++) {
+        const ei = indicators[i]!;
+        if ((ei.clauseIndices?.length ?? 0) > 0 || !isExprWasmBytecodeSupported(arena, ei.exprId, true, false)) {
+          wasmEventEligible = false;
+          zcfDescriptors.length = 0;
+          break;
+        }
+        let zcfStringId: number;
+        if (arena.getExprKind(ei.exprId) === ExprKind.Name) {
+          zcfStringId = arena.getExprData1(ei.exprId);
+        } else {
+          zcfStringId = arena.interner.intern(`__msx_zcf_${i}`);
+          bcWords.push(BC_OP_EXPR, zcfStringId, ei.exprId);
+        }
+        zcfDescriptors.push({
+          kind: 1,
+          stringId: zcfStringId,
+          direction: ei.direction,
+          exprId: ei.exprId,
+        });
+      }
+    }
+  }
+
   const bytecode = new Int32Array(bcWords);
   const litArray = new Float64Array(literals);
   const bytecodeLen = bytecode.length;
   let bcPtr = 0;
   let litPtr = 0;
 
-  const wasmExports = (arena as unknown as { exports?: WasmArenaExports }).exports;
   if (
     wasmSystemEligible &&
     wasmExprEligible &&
@@ -1214,6 +1271,9 @@ export function prepareArenaFlatBytecode(host: ArenaBlockCompilerHost): FlatByte
     hasSystemBlocks: systemBlocks.length > 0,
     wasmSystemEligible,
     wasmExprEligible,
+    wasmEventEligible,
+    zcfCheckedCount: indicators.length,
+    zcfDescriptors,
     systemBlocks,
   };
   return host._cachedFlatBytecode;
@@ -1393,6 +1453,69 @@ function ensureWasmBytecodeAllocated(flatBc: FlatBytecodeCache, wasmExports: Was
   }
 }
 
+const DEFAULT_MAX_LOGGED_WASM_EVENTS = 1024;
+
+interface WasmEventDescAllocation {
+  eventDescPtr: number;
+  outLogPtr: number;
+  maxLogged: number;
+}
+
+function allocateWasmEventDesc(
+  alloc: (bytes: number) => number,
+  zcfDescriptors: WasmZcfDescriptor[] | undefined,
+  maxLoggedEvents: number,
+  trackAlloc?: (bytes: number) => number,
+): WasmEventDescAllocation {
+  if (!zcfDescriptors || zcfDescriptors.length === 0) {
+    return { eventDescPtr: 0, outLogPtr: 0, maxLogged: 0 };
+  }
+  const allocFn = trackAlloc ?? alloc;
+  const maxLogged = Math.max(0, maxLoggedEvents);
+  const outLogPtr = maxLogged > 0 ? allocFn(8 + maxLogged * 16) : 0;
+  const eventDescPtr = allocFn(12 + zcfDescriptors.length * 12);
+  return { eventDescPtr, outLogPtr, maxLogged };
+}
+
+function populateWasmEventDesc(
+  mem: WebAssembly.Memory,
+  allocation: WasmEventDescAllocation,
+  zcfDescriptors: WasmZcfDescriptor[] | undefined,
+): void {
+  const { eventDescPtr, outLogPtr, maxLogged } = allocation;
+  if (eventDescPtr === 0 || !zcfDescriptors || zcfDescriptors.length === 0) return;
+  const numEvents = zcfDescriptors.length;
+  const descView = new Int32Array(mem.buffer, eventDescPtr, 3 + numEvents * 3);
+  descView[0] = numEvents;
+  descView[1] = outLogPtr | 0;
+  descView[2] = maxLogged;
+  for (let k = 0; k < numEvents; k++) {
+    const zcf = zcfDescriptors[k]!;
+    const base = 3 + k * 3;
+    descView[base] = zcf.kind;
+    descView[base + 1] = zcf.stringId;
+    descView[base + 2] = zcf.direction;
+  }
+}
+
+function readWasmEventLog(
+  mem: WebAssembly.Memory,
+  allocation: WasmEventDescAllocation,
+): WasmEventLogEntry[] | undefined {
+  const { outLogPtr, maxLogged } = allocation;
+  if (outLogPtr === 0 || maxLogged <= 0) return undefined;
+  const logView = new Float64Array(mem.buffer, outLogPtr, 1 + maxLogged * 2);
+  const count = Math.min(Math.max(0, Math.trunc(logView[0] ?? 0)), maxLogged);
+  const events: WasmEventLogEntry[] = new Array(count);
+  for (let i = 0; i < count; i++) {
+    events[i] = {
+      t: logView[1 + i * 2] ?? 0,
+      index: Math.trunc(logView[1 + i * 2 + 1] ?? 0),
+    };
+  }
+  return events;
+}
+
 /**
  * Determines whether the current model can be integrated directly inside WebAssembly linear memory
  * using sim_runBytecodeSimulationLoop without host context-switching.
@@ -1403,12 +1526,19 @@ export function canRunArenaWasmSimulationLoop(host: ArenaBlockCompilerHost): boo
     !wasmExports ||
     typeof wasmExports.sim_runBytecodeSimulationLoop !== "function" ||
     typeof wasmExports.atomicChunkAlloc !== "function" ||
-    !(wasmExports.memory instanceof WebAssembly.Memory)
+    !(wasmExports.memory instanceof WebAssembly.Memory) ||
+    hasComplexArenaEventCallbacks(host)
   ) {
     return false;
   }
   const flatBc = prepareArenaFlatBytecode(host);
-  if (!flatBc || flatBc.bytecodeLen === 0 || !flatBc.wasmSystemEligible || !flatBc.wasmExprEligible) {
+  if (
+    !flatBc ||
+    flatBc.bytecodeLen === 0 ||
+    !flatBc.wasmSystemEligible ||
+    !flatBc.wasmExprEligible ||
+    flatBc.wasmEventEligible === false
+  ) {
     return false;
   }
   return true;
@@ -1447,6 +1577,7 @@ export function runArenaWasmSimulationLoop(
   terminatedEarly: boolean;
   safetyViolations: SafetyViolationRecord[];
   intervalIssues: string[];
+  eventLog?: WasmEventLogEntry[] | undefined;
 } {
   const wasmExports = (host.arena as unknown as { exports?: WasmArenaExports }).exports!;
   const mem = wasmExports.memory!;
@@ -1457,7 +1588,13 @@ export function runArenaWasmSimulationLoop(
   const rtol = options?.rtol ?? 1e-7;
 
   const flatBc = prepareArenaFlatBytecode(host);
-  if (!flatBc || !flatBc.wasmSystemEligible || !flatBc.wasmExprEligible) {
+  if (
+    !flatBc ||
+    !flatBc.wasmSystemEligible ||
+    !flatBc.wasmExprEligible ||
+    flatBc.wasmEventEligible === false ||
+    hasComplexArenaEventCallbacks(host)
+  ) {
     throw new Error("WASM simulation loop requires eligible flat bytecode");
   }
 
@@ -1479,6 +1616,7 @@ export function runArenaWasmSimulationLoop(
   const trajOutPtr = alloc(Math.max(totalRows * numOuts * 8, 8));
   const scratchBytes = solverKind === 2 ? Math.max(10 * n * 8, 8) : solverKind === 1 ? Math.max(5 * n * 8, 8) : 8;
   const rk4ScratchPtr = alloc(scratchBytes);
+  const eventAlloc = allocateWasmEventDesc(alloc, flatBc.zcfDescriptors, DEFAULT_MAX_LOGGED_WASM_EVENTS);
 
   try {
     new Float64Array(mem.buffer, envPtr, envValuesCopy.length).set(envValuesCopy);
@@ -1489,6 +1627,7 @@ export function runArenaWasmSimulationLoop(
     if (numOuts > 0) {
       new Int32Array(mem.buffer, outIdsPtr, numOuts).set(outIds);
     }
+    populateWasmEventDesc(mem, eventAlloc, flatBc.zcfDescriptors);
 
     // Execute in-WASM simulation loop
     wasmExports.__setArgumentsLength?.(22);
@@ -1513,7 +1652,7 @@ export function runArenaWasmSimulationLoop(
       atol,
       rtol,
       0,
-      0,
+      eventAlloc.eventDescPtr,
       0,
     );
 
@@ -1526,6 +1665,8 @@ export function runArenaWasmSimulationLoop(
       t_out[s] = startTime + s * step;
       y_out[s] = numOuts > 0 ? trajView.slice(s * numOuts, (s + 1) * numOuts) : new Float64Array(0);
     }
+
+    const eventLog = readWasmEventLog(mem, eventAlloc);
 
     // Update valuesByStringId with final simulation state
     const finalEnv = new Float64Array(mem.buffer, envPtr, valuesByStringId.length);
@@ -1546,9 +1687,12 @@ export function runArenaWasmSimulationLoop(
       terminatedEarly: false,
       safetyViolations: [],
       intervalIssues: [],
+      ...(eventLog !== undefined ? { eventLog } : {}),
     };
   } finally {
     if (typeof wasmExports.atomicChunkFree === "function") {
+      if (eventAlloc.eventDescPtr !== 0) wasmExports.atomicChunkFree(eventAlloc.eventDescPtr);
+      if (eventAlloc.outLogPtr !== 0) wasmExports.atomicChunkFree(eventAlloc.outLogPtr);
       wasmExports.atomicChunkFree(envPtr);
       wasmExports.atomicChunkFree(stateIdsPtr);
       wasmExports.atomicChunkFree(derivIdsPtr);
@@ -1639,7 +1783,13 @@ export function runArenaWasmSimulationAndScore(
   const rtol = options?.rtol ?? 1e-7;
 
   const flatBc = prepareArenaFlatBytecode(host);
-  if (!flatBc || !flatBc.wasmSystemEligible || !flatBc.wasmExprEligible) {
+  if (
+    !flatBc ||
+    !flatBc.wasmSystemEligible ||
+    !flatBc.wasmExprEligible ||
+    flatBc.wasmEventEligible === false ||
+    hasComplexArenaEventCallbacks(host)
+  ) {
     throw new Error("WASM fused simulation requires eligible flat bytecode");
   }
 
@@ -1700,6 +1850,7 @@ export function runArenaWasmSimulationAndScore(
 
     const refTimePtr = hasB2b ? trackAlloc(refSteps * 8) : 0;
     const refTrajPtr = hasB2b ? trackAlloc(refSteps * refOuts * 8) : 0;
+    const eventAlloc = allocateWasmEventDesc(alloc, flatBc.zcfDescriptors, 0, trackAlloc);
 
     // Populate all allocated buffers after all atomicChunkAlloc calls complete
     new Float64Array(mem.buffer, envPtr, envValuesCopy.length).set(envValuesCopy);
@@ -1720,6 +1871,7 @@ export function runArenaWasmSimulationAndScore(
       new Float64Array(mem.buffer, refTimePtr, refSteps).set(refTimeInput!);
       new Float64Array(mem.buffer, refTrajPtr, refSteps * refOuts).set(flatRefTraj!.subarray(0, refSteps * refOuts));
     }
+    populateWasmEventDesc(mem, eventAlloc, flatBc.zcfDescriptors);
 
     wasmExports.__setArgumentsLength?.(39);
     const primaryScore = wasmExports.sim_runBytecodeAndScore(
@@ -1744,7 +1896,7 @@ export function runArenaWasmSimulationAndScore(
       atol,
       rtol,
       0, // sysTablePtr (inline BC_OP_SOLVE_SYSTEM is used)
-      0, // eventDescPtr
+      eventAlloc.eventDescPtr, // eventDescPtr
       0, // eventDetectorPtr
       stlOpsPtr,
       hasStl ? stlOps!.length : 0,

@@ -241,6 +241,12 @@ export interface ExtensionOptions {
   platformTarget?: "web" | "darwin-arm64" | "darwin-x64" | "win32-x64" | "linux-x64" | "linux-arm64" | undefined;
   /** Explicit path to compiled modelscript_native.node addon to bundle into desktop VSIX */
   nativeAddonPath?: string | undefined;
+  /**
+   * When true, bake all 170+ language WASMs and standard library ZIPs into `server/dist/`
+   * (used for offline GitHub Release VSIXs). When false (default), bundle only core WASMs
+   * so niche WASMs and stdlibs lazy-download from `https://modelscript.org/lsp/server/dist/`.
+   */
+  bundleAllAssets?: boolean | undefined;
   /** Minify bundled JavaScript assets (default: true in buildIdeExtension) */
   minify?: boolean | undefined;
   /** Emit source maps for bundled JavaScript assets (default: false in buildIdeExtension) */

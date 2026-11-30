@@ -3217,7 +3217,9 @@ function evalDimExpr(dae: DaeBuilder, pool: ArenaStringPool, text: SourceTextVie
       if (ek == ExprKind.RealLiteral) return dae.getExprRealValue(modVal) as i32;
       if (g_activeFlattenerPtr != 0) {
         let fl = changetype<ModelicaFlattener>(g_activeFlattenerPtr);
-        if (fl.evalConstScalar(modVal, 0, true)) return fl.scalarOutVal as i32;
+        if (fl.evalConstScalar(modVal, 0, true, false, false, true) || fl.evalConstScalar(modVal, 0, true)) {
+          return fl.scalarOutVal as i32;
+        }
       }
     }
   }
@@ -3231,7 +3233,9 @@ function evalDimExpr(dae: DaeBuilder, pool: ArenaStringPool, text: SourceTextVie
       let bExprP = dae.getVarAttrExpr(pvIdx as u32, VarAttrKind.Binding as u32);
       if (g_activeFlattenerPtr != 0 && bExprP != 0xffffffff) {
         let fl = changetype<ModelicaFlattener>(g_activeFlattenerPtr);
-        if (fl.evalConstScalar(bExprP, 0, true)) return fl.scalarOutVal as i32;
+        if (fl.evalConstScalar(bExprP, 0, true) || fl.evalConstScalar(bExprP, 0, true, false, false, true)) {
+          return fl.scalarOutVal as i32;
+        }
       }
       let val = dae.getVarStartValue(pvIdx as u32);
       if (bExprP == 0xffffffff || val != 0.0) return val as i32;
@@ -3245,7 +3249,9 @@ function evalDimExpr(dae: DaeBuilder, pool: ArenaStringPool, text: SourceTextVie
     let bExprV = dae.getVarAttrExpr(vIdx as u32, VarAttrKind.Binding as u32);
     if (g_activeFlattenerPtr != 0 && bExprV != 0xffffffff) {
       let fl = changetype<ModelicaFlattener>(g_activeFlattenerPtr);
-      if (fl.evalConstScalar(bExprV, 0, true)) return fl.scalarOutVal as i32;
+      if (fl.evalConstScalar(bExprV, 0, true) || fl.evalConstScalar(bExprV, 0, true, false, false, true)) {
+        return fl.scalarOutVal as i32;
+      }
     }
     let val = dae.getVarStartValue(vIdx as u32);
     if (bExprV == 0xffffffff || val != 0.0) return val as i32;
@@ -5325,7 +5331,8 @@ export class WasmExprVisitor {
           poolMatchesSimple(pool, fnId, "exp") || poolMatchesSimple(pool, fnId, "log") ||
           poolMatchesSimple(pool, fnId, "log10") || poolMatchesSimple(pool, fnId, "sqrt") ||
           poolMatchesSimple(pool, fnId, "zeros") || poolMatchesSimple(pool, fnId, "/*Real*/") ||
-          poolMatchesSimple(pool, fnId, "Real") || poolMatchesSimple(pool, fnId, "delay")) {
+          poolMatchesSimple(pool, fnId, "Real") || poolMatchesSimple(pool, fnId, "delay") ||
+          poolMatchesSimple(pool, fnId, "semiLinear")) {
         return true;
       }
       if (poolMatchesSimple(pool, fnId, "smooth")) {
@@ -5372,7 +5379,7 @@ export class WasmExprVisitor {
           poolMatchesSimple(pool, fnId, "diagonal") || poolMatchesSimple(pool, fnId, "linspace") ||
           poolMatchesSimple(pool, fnId, "vector") || poolMatchesSimple(pool, fnId, "matrix") ||
           poolMatchesSimple(pool, fnId, "scalar") || poolMatchesSimple(pool, fnId, "inStream") ||
-          poolMatchesSimple(pool, fnId, "actualStream") || poolMatchesSimple(pool, fnId, "semiLinear") ||
+          poolMatchesSimple(pool, fnId, "actualStream") ||
           poolMatchesSimple(pool, fnId, "spatialDistribution")) {
         return false;
       }
@@ -7266,6 +7273,29 @@ export class WasmExprVisitor {
       for (let i = 0; i < namedVals.length; i++) out.push(unchecked(namedVals[i]));
       return;
     }
+    if (poolMatchesSimple(pool, fnNameId, "homotopy")) {
+      let posArgs = new Array<u32>();
+      let namedKeys = new Array<u32>();
+      let namedVals = new Array<u32>();
+      this.collectPosAndNamedArgs(callArgsLoc, posArgs, namedKeys, namedVals, pool);
+      if (namedKeys.length > 0) {
+        let actualExpr: u32 = posArgs.length >= 1 ? unchecked(posArgs[0]) : 0xffffffff;
+        let simplifiedExpr: u32 = posArgs.length >= 2 ? unchecked(posArgs[1]) : 0xffffffff;
+        for (let k = 0; k < namedKeys.length; k++) {
+          let nk = unchecked(namedKeys[k]);
+          if (poolMatchesSimple(pool, nk, "actual")) actualExpr = unchecked(namedVals[k]);
+          else if (poolMatchesSimple(pool, nk, "simplified")) simplifiedExpr = unchecked(namedVals[k]);
+        }
+        if (actualExpr != 0xffffffff && simplifiedExpr != 0xffffffff) {
+          out.push(actualExpr);
+          out.push(simplifiedExpr);
+          return;
+        }
+      }
+      for (let i = 0; i < posArgs.length; i++) out.push(unchecked(posArgs[i]));
+      for (let i = 0; i < namedVals.length; i++) out.push(unchecked(namedVals[i]));
+      return;
+    }
     let flattener = changetype<ModelicaFlattener>(this.flattenerPtr);
     let fnLoc = flattener.findClassLoc(flattener.currentClassLoc, fnNameId, pool);
     if (locIsNull(fnLoc)) fnLoc = flattener.findClassLoc(flattener.rootProgramLoc, fnNameId, pool);
@@ -7552,7 +7582,9 @@ export class WasmExprVisitor {
       poolMatchesSimple(pool, fnNameId, "interval") || poolMatchesSimple(pool, fnNameId, "noClock") ||
       poolMatchesSimple(pool, fnNameId, "sample") ||
       poolMatchesSimple(pool, fnNameId, "shiftSample") ||
-      poolMatchesSimple(pool, fnNameId, "backSample"));
+      poolMatchesSimple(pool, fnNameId, "backSample") ||
+      poolMatchesSimple(pool, fnNameId, "homotopy") ||
+      poolMatchesSimple(pool, fnNameId, "semiLinear"));
     if (isVectorizableBuiltin) {
       let hasArrayArg = false;
       let arrayLen: u32 = 0;
@@ -8078,6 +8110,22 @@ export class WasmExprVisitor {
         } else if (!this.isRealExpr(a0) && this.isRealExpr(a1)) {
           this.tempBuffer.set(argStart, this.castToReal(a0));
         }
+      } else if (poolMatchesSimple(pool, fnNameId, "homotopy")) {
+        if (this.isRealExpr(a0) && !this.isRealExpr(a1)) {
+          this.tempBuffer.set(argStart + 1, this.castToReal(a1));
+        } else if (!this.isRealExpr(a0) && this.isRealExpr(a1)) {
+          this.tempBuffer.set(argStart, this.castToReal(a0));
+        }
+      }
+    }
+    if (argCount == 3 && poolMatchesSimple(pool, fnNameId, "semiLinear")) {
+      let a0 = this.tempBuffer.get(argStart);
+      let a1 = this.tempBuffer.get(argStart + 1);
+      let a2 = this.tempBuffer.get(argStart + 2);
+      if (this.isRealExpr(a0) || this.isRealExpr(a1) || this.isRealExpr(a2)) {
+        if (!this.isRealExpr(a0)) this.tempBuffer.set(argStart, this.castToReal(a0));
+        if (!this.isRealExpr(a1)) this.tempBuffer.set(argStart + 1, this.castToReal(a1));
+        if (!this.isRealExpr(a2)) this.tempBuffer.set(argStart + 2, this.castToReal(a2));
       }
     }
 
@@ -14630,7 +14678,16 @@ export class ModelicaFlattener {
 
   isArrayExplicitZero(nameId: u32): boolean {
     if (nameId == 0 || this.explicitZeroArraySetPtr == 0) return false;
-    return changetype<UnmanagedSet64>(this.explicitZeroArraySetPtr).has(nameId as u64);
+    let set = changetype<UnmanagedSet64>(this.explicitZeroArraySetPtr);
+    if (set.has(nameId as u64)) return true;
+    let pool = this.dae.getStringPool();
+    let cur = nameId;
+    while (pool.hasDot(cur)) {
+      cur = pool.getParentPrefix(cur);
+      if (cur == 0) break;
+      if (set.has(cur as u64)) return true;
+    }
+    return false;
   }
 
   markDeferredFinal(nameId: u32): void {
@@ -17149,6 +17206,17 @@ export class ModelicaFlattener {
     return exprId;
   }
 
+  isEmptyArrayCtor(exprId: u32, depth: i32 = 0): boolean {
+    if (exprId >= this.dae.exprCount || depth > 8) return false;
+    if (this.dae.getExprKind(exprId) != ExprKind.ArrayCtor) return false;
+    let cnt = getArrayCtorCount(this.dae, exprId);
+    if (cnt == 0) return true;
+    for (let i: u32 = 0; i < cnt; i++) {
+      if (!this.isEmptyArrayCtor(getArrayCtorElement(this.dae, exprId, i), depth + 1)) return false;
+    }
+    return true;
+  }
+
   emitExpandedEquation(lhs: u32, rhs: u32, isInitial: boolean): u32 {
     let exprData = this.dae.getExprData();
     let lExpr = ExprAccessor.at(exprData, lhs);
@@ -17341,6 +17409,9 @@ export class ModelicaFlattener {
           : this.emitExpandedEquation(arrSide, resolvedNameSide, isInitial);
       }
       let arrCount = getArrayCtorCount(this.dae, arrSide);
+      if (this.isEmptyArrayCtor(arrSide) && this.exprVisitor.isArrayExplicitZero(otherNameId)) {
+        return 0;
+      }
       if (arrCount > 0 && this.isRecordPrefix(concatArrayIndex1D(pool, otherNameId, 1))) {
         let allRecElems = this.isRecordPrefix(concatArrayIndex1D(pool, otherNameId, arrCount)) &&
           !this.isRecordPrefix(concatArrayIndex1D(pool, otherNameId, arrCount + 1));

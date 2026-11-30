@@ -97,6 +97,8 @@ export const PsseSpreadsheetView: React.FC<PsseSpreadsheetViewProps> = ({
       branches: psseCase.branches.map((b) => ({ ...b })),
       transformers: psseCase.transformers.map((t) => ({ ...t })),
       switchedShunts: psseCase.switchedShunts.map((s) => ({ ...s })),
+      twoTerminalDc: psseCase.twoTerminalDc.map((d) => ({ ...d })),
+      vscDc: psseCase.vscDc.map((v) => ({ ...v })),
       ...(psseCase.substations
         ? {
             substations: psseCase.substations.map((sub) => ({
@@ -522,6 +524,7 @@ export const PsseSpreadsheetView: React.FC<PsseSpreadsheetViewProps> = ({
                   </td>
                   <td style={{ padding: "4px 6px" }}>
                     <input
+                      key={`b-name-${b.i}-${b.name}`}
                       type="text"
                       defaultValue={b.name}
                       disabled={!onCodeChange}
@@ -536,6 +539,7 @@ export const PsseSpreadsheetView: React.FC<PsseSpreadsheetViewProps> = ({
                   </td>
                   <td style={{ padding: "4px 6px" }}>
                     <input
+                      key={`b-kv-${b.i}-${b.baseKv}`}
                       type="number"
                       step="1"
                       defaultValue={b.baseKv}
@@ -567,6 +571,7 @@ export const PsseSpreadsheetView: React.FC<PsseSpreadsheetViewProps> = ({
                   </td>
                   <td style={{ padding: "4px 6px" }}>
                     <input
+                      key={`b-vm-${b.i}-${b.vm}`}
                       type="number"
                       step="0.005"
                       defaultValue={b.vm}
@@ -582,6 +587,7 @@ export const PsseSpreadsheetView: React.FC<PsseSpreadsheetViewProps> = ({
                   </td>
                   <td style={{ padding: "4px 6px" }}>
                     <input
+                      key={`b-va-${b.i}-${b.va}`}
                       type="number"
                       step="0.1"
                       defaultValue={b.va}
@@ -604,7 +610,15 @@ export const PsseSpreadsheetView: React.FC<PsseSpreadsheetViewProps> = ({
                         onClick={() =>
                           commitRaw((d) => {
                             d.buses.delete(b.i);
-                          }, `Deleted Bus ${b.i}`)
+                            d.loads = d.loads.filter((l) => l.i !== b.i);
+                            d.fixedShunts = d.fixedShunts.filter((s) => s.i !== b.i);
+                            d.switchedShunts = d.switchedShunts.filter((s) => s.i !== b.i);
+                            d.generators = d.generators.filter((g) => g.i !== b.i);
+                            d.branches = d.branches.filter((br) => br.i !== b.i && Math.abs(br.j) !== b.i);
+                            d.transformers = d.transformers.filter((t) => t.i !== b.i && t.j !== b.i && t.k !== b.i);
+                            d.twoTerminalDc = d.twoTerminalDc.filter((dc) => dc.ipr !== b.i && dc.ipi !== b.i);
+                            d.vscDc = d.vscDc.filter((vsc) => vsc.ibus1 !== b.i && vsc.ibus2 !== b.i);
+                          }, `Deleted Bus ${b.i} and attached elements`)
                         }
                       >
                         ×
@@ -638,6 +652,7 @@ export const PsseSpreadsheetView: React.FC<PsseSpreadsheetViewProps> = ({
                   <td style={{ padding: "4px 6px" }}>{g.id}</td>
                   <td style={{ padding: "4px 6px" }}>
                     <input
+                      key={`g-pg-${g.i}-${g.id}-${g.pg}`}
                       type="number"
                       step="1"
                       defaultValue={g.pg}
@@ -656,6 +671,7 @@ export const PsseSpreadsheetView: React.FC<PsseSpreadsheetViewProps> = ({
                   <td style={{ padding: "4px 6px" }}>{g.qb.toFixed(1)}</td>
                   <td style={{ padding: "4px 6px" }}>
                     <input
+                      key={`g-vs-${g.i}-${g.id}-${g.vs}`}
                       type="number"
                       step="0.005"
                       defaultValue={g.vs}
@@ -704,6 +720,7 @@ export const PsseSpreadsheetView: React.FC<PsseSpreadsheetViewProps> = ({
                   <td style={{ padding: "4px 6px" }}>{l.id}</td>
                   <td style={{ padding: "4px 6px" }}>
                     <input
+                      key={`l-pl-${l.i}-${l.id}-${l.pl}`}
                       type="number"
                       step="1"
                       defaultValue={l.pl}
@@ -719,6 +736,7 @@ export const PsseSpreadsheetView: React.FC<PsseSpreadsheetViewProps> = ({
                   </td>
                   <td style={{ padding: "4px 6px" }}>
                     <input
+                      key={`l-ql-${l.i}-${l.id}-${l.ql}`}
                       type="number"
                       step="1"
                       defaultValue={l.ql}
@@ -771,6 +789,7 @@ export const PsseSpreadsheetView: React.FC<PsseSpreadsheetViewProps> = ({
                   <td style={{ padding: "4px 6px" }}>{br.ckt}</td>
                   <td style={{ padding: "4px 6px" }}>
                     <input
+                      key={`br-r-${br.i}-${br.j}-${br.ckt}-${br.r}`}
                       type="number"
                       step="0.001"
                       defaultValue={br.r}
@@ -786,6 +805,7 @@ export const PsseSpreadsheetView: React.FC<PsseSpreadsheetViewProps> = ({
                   </td>
                   <td style={{ padding: "4px 6px" }}>
                     <input
+                      key={`br-x-${br.i}-${br.j}-${br.ckt}-${br.x}`}
                       type="number"
                       step="0.001"
                       defaultValue={br.x}
@@ -802,6 +822,7 @@ export const PsseSpreadsheetView: React.FC<PsseSpreadsheetViewProps> = ({
                   <td style={{ padding: "4px 6px" }}>{br.b.toFixed(4)}</td>
                   <td style={{ padding: "4px 6px" }}>
                     <input
+                      key={`br-ratea-${br.i}-${br.j}-${br.ckt}-${br.rateA}`}
                       type="number"
                       step="10"
                       defaultValue={br.rateA}
@@ -856,6 +877,7 @@ export const PsseSpreadsheetView: React.FC<PsseSpreadsheetViewProps> = ({
                   <td style={{ padding: "4px 6px" }}>{t.name}</td>
                   <td style={{ padding: "4px 6px" }}>
                     <input
+                      key={`xf-r12-${t.i}-${t.j}-${t.ckt}-${t.r12}`}
                       type="number"
                       step="0.001"
                       defaultValue={t.r12}
@@ -871,6 +893,7 @@ export const PsseSpreadsheetView: React.FC<PsseSpreadsheetViewProps> = ({
                   </td>
                   <td style={{ padding: "4px 6px" }}>
                     <input
+                      key={`xf-x12-${t.i}-${t.j}-${t.ckt}-${t.x12}`}
                       type="number"
                       step="0.005"
                       defaultValue={t.x12}
@@ -886,6 +909,7 @@ export const PsseSpreadsheetView: React.FC<PsseSpreadsheetViewProps> = ({
                   </td>
                   <td style={{ padding: "4px 6px" }}>
                     <input
+                      key={`xf-tap1-${t.i}-${t.j}-${t.ckt}-${t.windv1}`}
                       type="number"
                       step="0.00625"
                       defaultValue={t.windv1}
@@ -901,6 +925,7 @@ export const PsseSpreadsheetView: React.FC<PsseSpreadsheetViewProps> = ({
                   </td>
                   <td style={{ padding: "4px 6px" }}>
                     <input
+                      key={`xf-ang1-${t.i}-${t.j}-${t.ckt}-${t.ang1}`}
                       type="number"
                       step="1"
                       defaultValue={t.ang1}
@@ -949,6 +974,7 @@ export const PsseSpreadsheetView: React.FC<PsseSpreadsheetViewProps> = ({
                     <td style={{ padding: "4px 6px" }}>{s.id}</td>
                     <td style={{ padding: "4px 6px" }}>
                       <input
+                        key={`sh-gl-${s.i}-${s.id}-${s.gl}`}
                         type="number"
                         step="1"
                         defaultValue={s.gl}
@@ -964,6 +990,7 @@ export const PsseSpreadsheetView: React.FC<PsseSpreadsheetViewProps> = ({
                     </td>
                     <td style={{ padding: "4px 6px" }}>
                       <input
+                        key={`sh-bl-${s.i}-${s.id}-${s.bl}`}
                         type="number"
                         step="5"
                         defaultValue={s.bl}
@@ -1012,6 +1039,7 @@ export const PsseSpreadsheetView: React.FC<PsseSpreadsheetViewProps> = ({
                       <td style={{ padding: "4px 6px" }}>{ss.vswlo.toFixed(3)}</td>
                       <td style={{ padding: "4px 6px" }}>
                         <input
+                          key={`ss-binit-${ss.i}-${idx}-${ss.binit}`}
                           type="number"
                           step="5"
                           defaultValue={ss.binit}
@@ -1080,6 +1108,7 @@ export const PsseSpreadsheetView: React.FC<PsseSpreadsheetViewProps> = ({
                         >
                           <span title={paramMeta?.description}>{label}</span>
                           <input
+                            key={`dyr-${rec.ibus}-${rec.model}-${cIdx}-${val}`}
                             type="number"
                             step="0.01"
                             defaultValue={val}
@@ -1181,6 +1210,7 @@ export const PsseSpreadsheetView: React.FC<PsseSpreadsheetViewProps> = ({
                       <td style={{ padding: "4px 6px" }}>{a.isw}</td>
                       <td style={{ padding: "4px 6px" }}>
                         <input
+                          key={`area-pdes-${a.i}-${a.pdes}`}
                           type="number"
                           step="10"
                           defaultValue={a.pdes}
@@ -1199,6 +1229,7 @@ export const PsseSpreadsheetView: React.FC<PsseSpreadsheetViewProps> = ({
                       </td>
                       <td style={{ padding: "4px 6px" }}>
                         <input
+                          key={`area-ptol-${a.i}-${a.ptol}`}
                           type="number"
                           step="1"
                           defaultValue={a.ptol}
@@ -1239,6 +1270,7 @@ export const PsseSpreadsheetView: React.FC<PsseSpreadsheetViewProps> = ({
                       <td style={{ padding: "4px 6px" }}>{dc.ipi}</td>
                       <td style={{ padding: "4px 6px" }}>
                         <input
+                          key={`dc-setvl-${idx}-${dc.setvl}`}
                           type="number"
                           step="10"
                           defaultValue={dc.setvl}
@@ -1260,6 +1292,7 @@ export const PsseSpreadsheetView: React.FC<PsseSpreadsheetViewProps> = ({
                       </td>
                       <td style={{ padding: "4px 6px" }}>
                         <input
+                          key={`dc-vschd-${idx}-${dc.vschd}`}
                           type="number"
                           step="10"
                           defaultValue={dc.vschd}
@@ -1300,6 +1333,7 @@ export const PsseSpreadsheetView: React.FC<PsseSpreadsheetViewProps> = ({
                       <td style={{ padding: "4px 6px" }}>{vsc.ibus2}</td>
                       <td style={{ padding: "4px 6px" }}>
                         <input
+                          key={`vsc-rdc-${idx}-${vsc.rdc}`}
                           type="number"
                           step="0.5"
                           defaultValue={vsc.rdc}

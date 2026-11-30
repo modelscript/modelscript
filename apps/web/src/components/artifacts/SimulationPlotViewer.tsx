@@ -13,8 +13,8 @@ import {
   type ChartViewMode,
   type IndexedDataset,
 } from "@modelscript/simulate/charts";
-import { DownloadIcon, GraphIcon, SearchIcon } from "@primer/octicons-react";
-import { Button, Text } from "@primer/react";
+import { DownloadIcon, GraphIcon, SearchIcon, SlidersIcon } from "@primer/octicons-react";
+import { ActionList, ActionMenu, Button, Text } from "@primer/react";
 import Papa from "papaparse";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
@@ -515,53 +515,60 @@ const SimulationPlotViewer: React.FC<SimulationPlotViewerProps> = ({ viewConfig,
           >
             Measure
           </Button>
-          <Button
-            size="small"
-            onClick={() => setIsNormalized(!isNormalized)}
-            title="Normalize all variables to [0, 1] range"
-            style={{
-              background: isNormalized ? "rgba(168, 85, 247, 0.15)" : undefined,
-              borderColor: isNormalized ? "rgba(168, 85, 247, 0.4)" : undefined,
-              color: isNormalized ? "#c084fc" : undefined,
-              fontFamily: "var(--font-mono)",
-              fontSize: "11px",
-            }}
-          >
-            Norm [0,1]
-          </Button>
-          <Button
-            size="small"
-            onClick={() => setIsLogScale(!isLogScale)}
-            title="Toggle Logarithmic Y-axis scale"
-            style={{
-              background: isLogScale ? "rgba(6, 182, 212, 0.15)" : undefined,
-              borderColor: isLogScale ? "rgba(6, 182, 212, 0.4)" : undefined,
-              color: isLogScale ? "#06b6d4" : undefined,
-              fontFamily: "var(--font-mono)",
-              fontSize: "11px",
-            }}
-          >
-            {isLogScale ? "Log Y" : "Linear Y"}
-          </Button>
-          <select
-            aria-label="Plot View Mode"
-            value={viewMode}
-            onChange={(e) => setViewMode(e.target.value as ChartViewMode)}
-            style={{
-              background: "var(--color-canvas-default, #0d1117)",
-              color: "var(--color-fg-default, #e6edf3)",
-              border: "1px solid var(--color-border-default, #30363d)",
-              borderRadius: "6px",
-              padding: "3px 6px",
-              fontFamily: "var(--font-mono)",
-              fontSize: "11px",
-            }}
-          >
-            <option value="overlay">Overlay</option>
-            <option value="multitrack">Multi-Track</option>
-            <option value="crossplot">Crossplot</option>
-            <option value="histogram">Histogram</option>
-          </select>
+          <ActionMenu>
+            <ActionMenu.Button
+              size="small"
+              leadingVisual={() => <SlidersIcon size={12} />}
+              style={{
+                background:
+                  viewMode !== "overlay" || isNormalized || isLogScale ? "rgba(6, 182, 212, 0.12)" : undefined,
+                borderColor:
+                  viewMode !== "overlay" || isNormalized || isLogScale ? "rgba(6, 182, 212, 0.35)" : undefined,
+                color: viewMode !== "overlay" || isNormalized || isLogScale ? "#06b6d4" : undefined,
+                fontFamily: "var(--font-mono)",
+                fontSize: "11px",
+              }}
+            >
+              {viewMode === "multitrack"
+                ? "View · Multi-Track"
+                : viewMode === "crossplot"
+                  ? "View · Crossplot"
+                  : viewMode === "histogram"
+                    ? "View · Histogram"
+                    : isNormalized || isLogScale
+                      ? `View · ${[isNormalized ? "Norm" : "", isLogScale ? "Log" : ""].filter(Boolean).join(", ")}`
+                      : "View"}
+            </ActionMenu.Button>
+            <ActionMenu.Overlay width="medium">
+              <ActionList>
+                <ActionList.Group selectionVariant="single">
+                  <ActionList.GroupHeading>Plot Mode</ActionList.GroupHeading>
+                  <ActionList.Item selected={viewMode === "overlay"} onSelect={() => setViewMode("overlay")}>
+                    Overlay
+                  </ActionList.Item>
+                  <ActionList.Item selected={viewMode === "multitrack"} onSelect={() => setViewMode("multitrack")}>
+                    Multi-Track
+                  </ActionList.Item>
+                  <ActionList.Item selected={viewMode === "crossplot"} onSelect={() => setViewMode("crossplot")}>
+                    Crossplot
+                  </ActionList.Item>
+                  <ActionList.Item selected={viewMode === "histogram"} onSelect={() => setViewMode("histogram")}>
+                    Histogram
+                  </ActionList.Item>
+                </ActionList.Group>
+                <ActionList.Divider />
+                <ActionList.Group selectionVariant="multiple">
+                  <ActionList.GroupHeading>Y-Axis Scale</ActionList.GroupHeading>
+                  <ActionList.Item selected={isNormalized} onSelect={() => setIsNormalized(!isNormalized)}>
+                    Normalize [0, 1]
+                  </ActionList.Item>
+                  <ActionList.Item selected={isLogScale} onSelect={() => setIsLogScale(!isLogScale)}>
+                    Logarithmic Y-Axis
+                  </ActionList.Item>
+                </ActionList.Group>
+              </ActionList>
+            </ActionMenu.Overlay>
+          </ActionMenu>
           <Button
             size="small"
             onClick={() => setShowStatsDrawer(!showStatsDrawer)}
@@ -576,19 +583,24 @@ const SimulationPlotViewer: React.FC<SimulationPlotViewerProps> = ({ viewConfig,
           >
             Stats
           </Button>
-          <Button size="small" leadingVisual={DownloadIcon} onClick={exportCsv} title="Download trajectory as CSV">
-            CSV
-          </Button>
-          {(isFullScreen || lasDataset !== null) && (
-            <Button size="small" leadingVisual={DownloadIcon} onClick={exportLas} title="Download as CWLS LAS 2.0">
-              LAS
-            </Button>
-          )}
-          {isFullScreen && (
-            <Button size="small" leadingVisual={DownloadIcon} onClick={exportJson} title="Download trajectory as JSON">
-              JSON
-            </Button>
-          )}
+          <ActionMenu>
+            <ActionMenu.Button
+              size="small"
+              leadingVisual={() => <DownloadIcon size={12} />}
+              style={{ fontFamily: "var(--font-mono)", fontSize: "11px" }}
+            >
+              Export
+            </ActionMenu.Button>
+            <ActionMenu.Overlay>
+              <ActionList>
+                <ActionList.Item onSelect={exportCsv}>CSV</ActionList.Item>
+                {(isFullScreen || lasDataset !== null) && (
+                  <ActionList.Item onSelect={exportLas}>CWLS LAS 2.0</ActionList.Item>
+                )}
+                {isFullScreen && <ActionList.Item onSelect={exportJson}>JSON</ActionList.Item>}
+              </ActionList>
+            </ActionMenu.Overlay>
+          </ActionMenu>
         </Box>
       </Toolbar>
 

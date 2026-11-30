@@ -2,6 +2,7 @@
 
 export {
   MAT2D_IDENTITY,
+  cifLayoutToCameraTour,
   computePointsBBox,
   flattenCifLayout,
   lowerCifToCadAssembly,
@@ -14,6 +15,8 @@ export {
   polygonArea,
   polygonPerimeter,
   type BBox2D,
+  type CifCameraTour,
+  type CifCameraTourStop,
   type CifFlattenOptions,
   type DrcViolation,
   type FlatPolygon,

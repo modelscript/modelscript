@@ -6,10 +6,10 @@
 
 import type { GdtOverlayPayload, Verification3DOverlayPayload } from "@modelscript/cad";
 import { ContactShadows, GizmoHelper, GizmoViewport, Grid, OrbitControls } from "@react-three/drei";
-import { useFrame, useThree } from "@react-three/fiber";
+import { useFrame, useThree, type ThreeEvent } from "@react-three/fiber";
 import { useXR } from "@react-three/xr";
 import type React from "react";
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 import type { AnimationController } from "./animation-controller";
 import type { AssemblyVisibilityState } from "./assembly-visibility";
@@ -21,12 +21,27 @@ import type {
   CfdDomainPreviewState,
   FaceTagHit,
   GizmoCommitPayload,
-  GizmoMode,
 } from "./cad-viewer-helpers";
+import type { CadGizmoMode } from "./CadCommandIsland";
+import { CadMeasureOverlay } from "./CadMeasureOverlay";
 import { CadModel } from "./CadPrimitiveRenderers";
+import { CalloutLabels3D, type CalloutPin3D } from "./CalloutLabels3D";
+import {
+  getCameraTourStopArrivalTime,
+  getCameraTourTotalDuration,
+  sampleCameraTour,
+  type CameraTour,
+} from "./camera-tour";
 import { CfdDomainGizmo } from "./CfdDomainGizmo";
 import { DynamicClearanceVector } from "./DynamicClearanceVector";
-import { Gdt3dOverlay, HeroStudioEnvironment, StencilSectionCapQuad, StudioSsaoPass } from "./HeroCadMaterials";
+import {
+  Gdt3dOverlay,
+  HeroStudioEnvironment,
+  isEcadComponent,
+  SiliconStudioEnvironment,
+  StencilSectionCapQuad,
+  StudioSsaoPass,
+} from "./HeroCadMaterials";
 import type { ModelScriptRelationalHypergraphRecord } from "./hypergraph-types";
 import { InstancedCadAssembly } from "./InstancedCadAssembly";
 import { JetPlumeRenderer, type JetPlumeRendererProps } from "./JetPlumeRenderer";
@@ -40,7 +55,10 @@ export interface SceneContentsProps {
   components: CadComponent[];
   assetBaseUrl: string;
   selectedName?: string | null | undefined;
-  gizmoMode?: GizmoMode | undefined;
+  gizmoMode?: CadGizmoMode | undefined;
+  measurePoints?: [number, number, number][] | undefined;
+  onAddMeasurePoint?: ((point: [number, number, number]) => void) | undefined;
+  onClearMeasure?: (() => void) | undefined;
   isDraggingGizmo?: boolean | undefined;
   onDraggingGizmoChange?: ((dragging: boolean) => void) | undefined;
   onCommitGizmoDelta?: ((payload: GizmoCommitPayload) => void) | undefined;
@@ -104,6 +122,17 @@ export interface SceneContentsProps {
   onSelectBoundary?: ((action: BoundaryActionPayload) => void) | undefined;
   caeColormap?: VtkColormapId | undefined;
   caeLogScale?: boolean | undefined;
+  /** Optional camera flythrough tour & playback controls */
+  cameraTour?: CameraTour | null | undefined;
+  calloutPins?: readonly CalloutPin3D[] | null | undefined;
+  tourPlaying?: boolean | undefined;
+  tourSpeed?: number | undefined;
+  tourLoop?: boolean | undefined;
+  tourReducedMotion?: boolean | undefined;
+  tourSeekRequest?: { stopIndex: number; nonce: number } | null | undefined;
+  onTourStopChange?: ((stopIndex: number) => void) | undefined;
+  onTourFinish?: (() => void) | undefined;
+  onUserCameraInteract?: (() => void) | undefined;
 }
 
 const CAD_CAMERA_SYNC_EVENT = "msnet:cad-camera-sync";
@@ -121,6 +150,9 @@ export function SceneContents({
   assetBaseUrl,
   selectedName,
   gizmoMode = "select",
+  measurePoints = [],
+  onAddMeasurePoint,
+  onClearMeasure,
   isDraggingGizmo = false,
   onDraggingGizmoChange,
   onCommitGizmoDelta,
@@ -183,11 +215,29 @@ export function SceneContents({
   onSelectBoundary,
   caeColormap = "turbo",
   caeLogScale = false,
+  cameraTour = null,
+  calloutPins = null,
+  tourPlaying = false,
+  tourSpeed = 1,
+  tourLoop,
+  tourReducedMotion = false,
+  tourSeekRequest = null,
+  onTourStopChange,
+  onTourFinish,
+  onUserCameraInteract,
 }: SceneContentsProps) {
-  const { gl, scene, camera, size } = useThree();
+  const { gl, scene, camera, size, invalidate } = useThree();
   const controlsRef = useRef<React.ComponentRef<typeof OrbitControls>>(null);
+  const assemblyGroupRef = useRef<THREE.Group>(null);
+  const handledMeasureClicksRef = useRef<WeakSet<Event>>(new WeakSet());
   const framedSignatureRef = useRef<string>("");
   const sweepPhaseRef = useRef(0);
+  const tourElapsedRef = useRef(0);
+  const lastReportedStopRef = useRef(-1);
+  const tourIsWritingCameraRef = useRef(false);
+  const prevTourPlayingRef = useRef(false);
+  const prevTourIdRef = useRef<string | null>(null);
+  const lastSeekRequestRef = useRef<{ stopIndex: number; nonce: number } | null>(null);
   const cameraSyncInstanceIdRef = useRef<string>("");
   const isApplyingRemoteSyncRef = useRef(false);
   const lastSyncDispatchMsRef = useRef(0);
@@ -323,10 +373,12 @@ export function SceneContents({
     camera.updateProjectionMatrix();
   }, [camera, isInXr, size.width, size.height, fitInsets?.top, fitInsets?.right, fitInsets?.bottom, fitInsets?.left]);
 
+  const isPcbScene = useMemo(() => components.some((c) => c.cad?.uri?.startsWith("pcb://")), [components]);
+
   useEffect(() => {
-    if (isInXr) return;
+    if (isInXr || tourPlaying) return;
     if (components.length === 0) return;
-    const sig = `${components.length}:${Math.round(Math.log10(Math.max(0.1, sceneBounds.radius)))}:${cameraResetTick}`;
+    const sig = `${isPcbScene ? "pcb" : "cad"}:${components.length}:${Math.round(sceneBounds.radius * 2)}:${cameraResetTick}`;
     if (framedSignatureRef.current === sig) return;
     framedSignatureRef.current = sig;
 
@@ -334,17 +386,25 @@ export function SceneContents({
     const r = sceneBounds.radius;
     const fovRad = ((camera instanceof THREE.PerspectiveCamera ? camera.fov : 50) * Math.PI) / 180;
     const tanHalfFov = Math.tan(fovRad / 2);
-    const baseDist = r * Math.hypot(1.4, 1.15, 1.4);
+    const dirVec = isPcbScene ? new THREE.Vector3(0.18, 0.52, 0.96) : new THREE.Vector3(1.4, 1.15, 1.4);
+    const baseDist = isPcbScene ? r * 1.05 : r * Math.hypot(1.4, 1.15, 1.4);
     let fitDist = baseDist;
     if (size.width > 0 && size.height > 0 && tanHalfFov > 0) {
       const visW = Math.max(120, size.width - (fitInsets?.left ?? 0) - (fitInsets?.right ?? 0));
       const visH = Math.max(120, size.height - (fitInsets?.top ?? 0) - (fitInsets?.bottom ?? 0));
-      const minVis = Math.min(visW, visH);
-      fitDist = Math.max(baseDist, (r / tanHalfFov) * (size.height / minVis) * 1.15);
+      if (isPcbScene) {
+        // Fit horizontal PCB span tightly across visible width (`visW`) while ensuring vertical projected depth fits `visH`
+        const horizFit = (r / tanHalfFov) * (size.height / visW) * 0.92;
+        const vertFit = ((r * 0.52) / tanHalfFov) * (size.height / visH) * 1.08;
+        fitDist = Math.max(r * 0.85, horizFit, vertFit);
+      } else {
+        const minVis = Math.min(visW, visH);
+        fitDist = Math.max(baseDist, (r / tanHalfFov) * (size.height / minVis) * 1.15);
+      }
     }
-    const dir = new THREE.Vector3(1.4, 1.15, 1.4).normalize();
+    const dir = dirVec.normalize();
 
-    camera.near = Math.max(0.01, r * 0.002);
+    camera.near = Math.max(0.002, r * 0.002);
     camera.far = Math.max(1000, r * 30, fitDist * 10);
     camera.position.set(cx + dir.x * fitDist, cy + dir.y * fitDist, cz + dir.z * fitDist);
     camera.lookAt(cx, cy, cz);
@@ -359,7 +419,20 @@ export function SceneContents({
         isApplyingRemoteSyncRef.current = false;
       }
     }
-  }, [isInXr, components.length, sceneBounds, camera, size.width, size.height, fitInsets, cameraResetTick]);
+    invalidate();
+  }, [
+    isInXr,
+    tourPlaying,
+    components.length,
+    sceneBounds,
+    camera,
+    size.width,
+    size.height,
+    fitInsets,
+    cameraResetTick,
+    invalidate,
+    isPcbScene,
+  ]);
 
   useEffect(() => {
     gl.localClippingEnabled = Boolean(solidPlane || wirePlane);
@@ -380,9 +453,59 @@ export function SceneContents({
     };
   }, [gl]);
 
+  // Reset tour playhead when tour changes or when resuming after completion
+  useEffect(() => {
+    const nextId = cameraTour?.id ?? null;
+    if (prevTourIdRef.current !== nextId) {
+      prevTourIdRef.current = nextId;
+      tourElapsedRef.current = 0;
+      lastReportedStopRef.current = -1;
+    }
+  }, [cameraTour?.id]);
+
+  useEffect(() => {
+    const wasPlaying = prevTourPlayingRef.current;
+    prevTourPlayingRef.current = Boolean(tourPlaying);
+    if (!wasPlaying && tourPlaying && cameraTour) {
+      const effectiveLoop = tourLoop ?? Boolean(cameraTour.loop);
+      const total = getCameraTourTotalDuration(cameraTour, effectiveLoop);
+      if (!effectiveLoop && total > 0 && tourElapsedRef.current >= total - 0.05) {
+        tourElapsedRef.current = 0;
+        lastReportedStopRef.current = -1;
+      }
+    }
+  }, [tourPlaying, cameraTour, tourLoop]);
+
+  // Apply explicit seek requests to a specific stop
+  useEffect(() => {
+    if (!tourSeekRequest || !cameraTour || cameraTour.stops.length === 0 || isInXr) return;
+    if (lastSeekRequestRef.current === tourSeekRequest) return;
+    lastSeekRequestRef.current = tourSeekRequest;
+    const idx = Math.max(0, Math.min(cameraTour.stops.length - 1, tourSeekRequest.stopIndex));
+    const arrivalSec = getCameraTourStopArrivalTime(cameraTour, idx, tourLoop);
+    tourElapsedRef.current = arrivalSec;
+    lastReportedStopRef.current = idx;
+    const stop = cameraTour.stops[idx];
+    const ctrl = controlsRef.current;
+    if (!stop || !ctrl) return;
+    tourIsWritingCameraRef.current = true;
+    try {
+      camera.position.set(stop.position[0], stop.position[1], stop.position[2]);
+      if (ctrl.target) {
+        ctrl.target.set(stop.target[0], stop.target[1], stop.target[2]);
+        ctrl.update();
+      } else {
+        camera.lookAt(stop.target[0], stop.target[1], stop.target[2]);
+      }
+      camera.updateProjectionMatrix();
+    } finally {
+      tourIsWritingCameraRef.current = false;
+    }
+  }, [tourSeekRequest, cameraTour, camera, isInXr, tourLoop]);
+
   // Smoothly orbit and focus camera on target component anchor
   useEffect(() => {
-    if (isInXr || !selectedName || !controlsRef.current) return;
+    if (isInXr || tourPlaying || !selectedName || !controlsRef.current) return;
     const targetComp = components.find((c) => c.name === selectedName);
     if (!targetComp?.cad?.position) return;
     const [tx, ty, tz] = targetComp.cad.position;
@@ -391,11 +514,39 @@ export function SceneContents({
       controlsRef.current.target.lerp(targetVec, 0.8);
       controlsRef.current.update();
     }
-  }, [isInXr, selectedName, components]);
+  }, [isInXr, tourPlaying, selectedName, components]);
 
-  // Drive the animation clock & optional split-section sweep from the render loop
+  // Drive the animation clock, camera flythrough, & optional split-section sweep from the render loop
   useFrame((_, delta) => {
     animationController?.tick(delta);
+    const ctrl = controlsRef.current;
+    if (tourPlaying && !isInXr && cameraTour && cameraTour.stops.length > 0 && ctrl?.target) {
+      const speedMul = Number.isFinite(tourSpeed) && tourSpeed > 0 ? tourSpeed : 1;
+      tourElapsedRef.current += Math.min(delta, 0.05) * speedMul;
+      const sample = sampleCameraTour(cameraTour, tourElapsedRef.current, tourLoop, tourReducedMotion);
+      if (sample) {
+        tourIsWritingCameraRef.current = true;
+        try {
+          const desiredNear = Math.max(0.005, Math.min(camera.near, 0.02));
+          if (Math.abs(camera.near - desiredNear) > 1e-4) {
+            camera.near = desiredNear;
+            camera.updateProjectionMatrix();
+          }
+          camera.position.set(sample.position[0], sample.position[1], sample.position[2]);
+          ctrl.target.set(sample.target[0], sample.target[1], sample.target[2]);
+          ctrl.update();
+        } finally {
+          tourIsWritingCameraRef.current = false;
+        }
+        if (sample.activeStopIndex !== lastReportedStopRef.current) {
+          lastReportedStopRef.current = sample.activeStopIndex;
+          onTourStopChange?.(sample.activeStopIndex);
+        }
+        if (sample.finished) {
+          onTourFinish?.();
+        }
+      }
+    }
     if (autoSweep && solidPlane) {
       sweepPhaseRef.current += Math.min(delta, 0.05) * 0.72;
       const baseD = -(
@@ -416,41 +567,112 @@ export function SceneContents({
     onSelect?.(null);
   }, [onSelect]);
 
+  // Capture 3D intersection clicks on assembly meshes while in "measure" mode
+  const handleAssemblyClick = useCallback(
+    (e: ThreeEvent<MouseEvent>) => {
+      if (gizmoMode !== "measure" || !onAddMeasurePoint) return;
+      e.stopPropagation();
+      if (e.nativeEvent) {
+        handledMeasureClicksRef.current.add(e.nativeEvent);
+      }
+      onAddMeasurePoint([e.point.x, e.point.y, e.point.z]);
+    },
+    [gizmoMode, onAddMeasurePoint],
+  );
+
+  // Fallback raycast when child CadModel / InstancedCadAssembly stops R3F event propagation
+  useEffect(() => {
+    if (gizmoMode !== "measure" || !onAddMeasurePoint) return;
+    const dom = gl.domElement;
+    let downX = 0;
+    let downY = 0;
+    const raycaster = new THREE.Raycaster();
+    const ndc = new THREE.Vector2();
+
+    const handlePointerDown = (e: PointerEvent) => {
+      downX = e.clientX;
+      downY = e.clientY;
+    };
+
+    const handleDomClick = (e: MouseEvent) => {
+      if (handledMeasureClicksRef.current.has(e)) return;
+      if (Math.hypot(e.clientX - downX, e.clientY - downY) > 5) return;
+      const group = assemblyGroupRef.current;
+      if (!group) return;
+      const rect = dom.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return;
+      ndc.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+      ndc.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+      raycaster.setFromCamera(ndc, camera);
+      const hits = raycaster.intersectObject(group, true);
+      const firstHit = hits.find(
+        (h) =>
+          h.object.visible && Number.isFinite(h.point.x) && Number.isFinite(h.point.y) && Number.isFinite(h.point.z),
+      );
+      if (!firstHit) return;
+      onAddMeasurePoint([firstHit.point.x, firstHit.point.y, firstHit.point.z]);
+    };
+
+    dom.addEventListener("pointerdown", handlePointerDown);
+    dom.addEventListener("click", handleDomClick);
+    return () => {
+      dom.removeEventListener("pointerdown", handlePointerDown);
+      dom.removeEventListener("click", handleDomClick);
+    };
+  }, [gizmoMode, onAddMeasurePoint, gl, camera]);
+
   const gridUnit = Math.pow(10, Math.floor(Math.log10(Math.max(0.1, sceneBounds.radius / 3))));
   const gridSpan = Math.max(20, sceneBounds.radius * 8);
   const gridFade = Math.max(30, sceneBounds.radius * 6);
   const shadowScale = Math.max(20, sceneBounds.radius * 3.5);
   const shadowFar = Math.max(4, sceneBounds.radius * 2);
   const groundY = sceneBounds.minY - Math.max(0.002, sceneBounds.radius * 0.001);
+  const isEcadScene = useMemo(() => components.some((c) => isEcadComponent(c)), [components]);
+  const ecadShadowDirtyKey = useMemo(
+    () => (isEcadScene ? components.map((c) => c.name).join("|") : undefined),
+    [isEcadScene, components],
+  );
 
   return (
     <>
-      <HeroStudioEnvironment dark={Boolean(dark)} />
-
-      {/* Ground */}
-      <Grid
-        position={[sceneBounds.center[0], groundY, sceneBounds.center[2]]}
-        args={[gridSpan, gridSpan]}
-        cellSize={gridUnit}
-        cellThickness={0.5}
-        cellColor={dark ? "#333" : "#ccc"}
-        sectionSize={gridUnit * 5}
-        sectionThickness={1}
-        sectionColor={dark ? "#555" : "#999"}
-        fadeDistance={gridFade}
-        infiniteGrid
-      />
+      {isEcadScene ? (
+        <SiliconStudioEnvironment
+          center={sceneBounds.center}
+          radius={sceneBounds.radius}
+          minY={sceneBounds.minY}
+          pcbMode={isPcbScene}
+          dark={Boolean(dark)}
+          shadowDirtyKey={ecadShadowDirtyKey}
+        />
+      ) : (
+        <>
+          <HeroStudioEnvironment dark={Boolean(dark)} />
+          <Grid
+            position={[sceneBounds.center[0], groundY, sceneBounds.center[2]]}
+            args={[gridSpan, gridSpan]}
+            cellSize={gridUnit}
+            cellThickness={0.5}
+            cellColor={dark ? "#333" : "#ccc"}
+            sectionSize={gridUnit * 5}
+            sectionThickness={1}
+            sectionColor={dark ? "#555" : "#999"}
+            fadeDistance={gridFade}
+            infiniteGrid
+          />
+        </>
+      )}
       <ContactShadows
         position={[sceneBounds.center[0], groundY - Math.max(0.01, sceneBounds.radius * 0.002), sceneBounds.center[2]]}
         frames={1}
-        opacity={0.4}
+        opacity={isPcbScene ? 0.42 : isEcadScene ? 0.55 : 0.4}
+        color={isPcbScene ? "#1a1e24" : isEcadScene ? "#050302" : "#000000"}
         scale={shadowScale}
         blur={2}
         far={shadowFar}
       />
 
       {/* Models: GPU Instanced rendering for clusters, fallback to CadModel for singletons */}
-      <group onPointerMissed={handlePointerMissed}>
+      <group ref={assemblyGroupRef} onPointerMissed={handlePointerMissed} onClick={handleAssemblyClick}>
         <InstancedCadAssembly
           components={components}
           assetBaseUrl={assetBaseUrl}
@@ -464,7 +686,7 @@ export function SceneContents({
               component={comp}
               assetBaseUrl={assetBaseUrl}
               selected={selectedName === comp.name}
-              gizmoMode={gizmoMode}
+              gizmoMode={gizmoMode === "measure" ? "select" : gizmoMode}
               onSelect={onSelect}
               onDraggingGizmoChange={onDraggingGizmoChange}
               onCommitGizmoDelta={onCommitGizmoDelta}
@@ -481,6 +703,15 @@ export function SceneContents({
           )}
         />
       </group>
+
+      {measurePoints.length > 0 && (
+        <CadMeasureOverlay
+          points={measurePoints}
+          mode={measurePoints.length >= 3 ? "angle" : "distance"}
+          dark={dark}
+          onClear={onClearMeasure}
+        />
+      )}
 
       {sectionSplit && solidPlane && (
         <StencilSectionCapQuad
@@ -620,6 +851,17 @@ export function SceneContents({
       {/* Cavity Ambient Occlusion (SSAO) — disabled during WebXR stereo rendering */}
       {!isInXr && <StudioSsaoPass enabled={Boolean(enableSsao)} />}
 
+      {calloutPins && calloutPins.length > 0 && (
+        <CalloutLabels3D
+          pins={calloutPins}
+          visible={true}
+          mode={isInXr || isPcbScene ? "sprite" : "dom"}
+          dark={dark}
+          distanceFactor={isPcbScene ? null : 2.6}
+          sizeAttenuation={!isPcbScene}
+        />
+      )}
+
       {/* Controls — unmounted during WebXR so OrbitControls never fights headset pose */}
       {!isInXr && (
         <OrbitControls
@@ -628,8 +870,13 @@ export function SceneContents({
           enabled={!isDraggingGizmo}
           enableDamping
           dampingFactor={0.1}
-          autoRotate={Boolean(autoTurntable)}
+          autoRotate={Boolean(autoTurntable) && !tourPlaying}
           autoRotateSpeed={1.6}
+          onStart={() => {
+            if (!tourIsWritingCameraRef.current) {
+              onUserCameraInteract?.();
+            }
+          }}
           onChange={() => dispatchCameraSync(false)}
           onEnd={() => dispatchCameraSync(true)}
           touches={

@@ -249,6 +249,12 @@ export function parseMon(source: string): PsseMonCase {
       continue;
     }
 
+    if ((upper[1] === "BRANCH" || upper[1] === "BRANCHES") && upper[2] === "IN" && upper[3] === "SUBSYSTEM") {
+      const subName = toks[4];
+      if (subName) monitoredSubsystems.push(subName);
+      continue;
+    }
+
     if (upper[1] === "BRANCH") {
       let idx = 2;
       if (upper[idx] === "FROM") idx++;
@@ -262,12 +268,6 @@ export function parseMon(source: string): PsseMonCase {
       if (Number.isFinite(fromBus) && Number.isFinite(toBus)) {
         monitoredBranches.push({ fromBus, toBus, ckt });
       }
-      continue;
-    }
-
-    if ((upper[1] === "BRANCH" || upper[1] === "BRANCHES") && upper[2] === "IN" && upper[3] === "SUBSYSTEM") {
-      const subName = toks[4];
-      if (subName) monitoredSubsystems.push(subName);
       continue;
     }
 

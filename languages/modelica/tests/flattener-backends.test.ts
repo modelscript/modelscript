@@ -1201,6 +1201,280 @@ end FinalAndAttributes;
     console.log("   ✔ array if-elseif expressions, component-array dot equations, and relaxed hybrid guards verified");
   }
 
+  // ---------------------------------------------------------------------------
+  // Test 28: Track 5 — Guard Reduction, Parameter Shadowing Dimensions, Homotopy/SemiLinear, Records & Extends Mods
+  // ---------------------------------------------------------------------------
+  {
+    console.log(
+      "\n28. Testing parameter-shadowed array dimensions, extends local-param mods, records, homotopy/semiLinear, leading dot & ExternalObject in WASM & Hybrid...",
+    );
+    const modelCode = `
+      package Track5AuditPkg
+        type Mode = enumeration(A, B);
+
+        record Medium
+          parameter Real rho = 1.2;
+          parameter Real cp = 1005.0;
+        end Medium;
+
+        class ExtTable
+          extends ExternalObject;
+        end ExtTable;
+
+        partial model BaseHeat
+          parameter Real T = 293.15;
+          Real T_port;
+        equation
+          T_port = T;
+        end BaseHeat;
+
+        model SubConv
+          Real y[N];
+          parameter Integer N(min = 1, start = 8);
+        equation
+          for i in 1:N loop
+            y[i] = i * 1.0;
+          end for;
+        end SubConv;
+
+        model GuardReductionModel
+          parameter Real T_ref = 300.15;
+          extends BaseHeat(T = T_ref);
+          parameter Integer N = 7;
+          SubConv conv(N = N);
+          Medium med(rho = 2.0);
+          parameter .Track5AuditPkg.Mode mode = .Track5AuditPkg.Mode.A;
+          Real x = time;
+          Real h1 = homotopy(actual = x ^ 2, simplified = x);
+          Real h2 = homotopy(simplified = x, actual = 2 * x);
+          Real hv[2] = homotopy({x, 2}, {0, 1});
+          Real sl = semiLinear(x, 2, 5);
+          Real m_rho;
+        equation
+          m_rho = med.rho + med.cp;
+        end GuardReductionModel;
+      end Track5AuditPkg;
+    `;
+    const { ctx, uri } = await initContext(modelCode, "Track5AuditPkg.GuardReductionModel");
+    const tsRes = ctx.flattenArena("Track5AuditPkg.GuardReductionModel", undefined, uri, {
+      backend: "ts",
+      omcCompatibility: true,
+    });
+    assert(tsRes !== null, "ts arena should not be null");
+
+    const wasmRes = ctx.flattenArena("Track5AuditPkg.GuardReductionModel", undefined, uri, {
+      backend: "wasm",
+      omcCompatibility: true,
+    });
+    assert(wasmRes !== null, "wasm arena should not be null");
+    assert.strictEqual((wasmRes as any).wasmErrorCode ?? 0, 0, "wasmErrorCode should be 0");
+    assert.strictEqual((wasmRes as any).wasmBail, undefined, "wasmBail should be undefined");
+    assert.strictEqual(
+      wasmRes.varCount,
+      tsRes.varCount,
+      `varCount mismatch: wasm=${wasmRes.varCount}, ts=${tsRes.varCount}`,
+    );
+    assert.strictEqual(
+      wasmRes.eqCount,
+      tsRes.eqCount,
+      `eqCount mismatch: wasm=${wasmRes.eqCount}, ts=${tsRes.eqCount}`,
+    );
+
+    const printedWasm = printArenaDAE(wasmRes);
+    assert(printedWasm.includes("Real conv.y[7];"), "Shadowed conv(N=N) should size conv.y to 7, not start=8");
+    assert(!printedWasm.includes("conv.y[8]"), "Shadowed conv(N=N) must not emit conv.y[8]");
+    assert(printedWasm.includes("homotopy(x ^ 2.0, x)"), "homotopy(actual=..., simplified=...) should preserve order");
+    assert(
+      printedWasm.includes("homotopy(2.0 * x, x)"),
+      "homotopy(simplified=..., actual=...) should reorder named args",
+    );
+    assert(printedWasm.includes("homotopy(x, 0.0)"), "vectorized homotopy[1] should coerce Int to Real");
+    assert(printedWasm.includes("semiLinear(x, 2.0, 5.0)"), "semiLinear should coerce Int args to Real");
+
+    const hybridRes = ctx.flattenArena("Track5AuditPkg.GuardReductionModel", undefined, uri, {
+      backend: "hybrid",
+    });
+    assert(hybridRes !== null, "hybrid arena should not be null");
+    assert.strictEqual((hybridRes as any).wasmErrorCode ?? 0, 0, "hybrid should run in WASM without bailout");
+    assert.strictEqual((hybridRes as any).wasmBail, undefined, "hybrid wasmBail should be undefined");
+
+    // Also verify ExternalObject subclass is not falsely blocked by root Clock check
+    const extRes = ctx.flattenArena("Track5AuditPkg.ExtTable", undefined, uri, { backend: "hybrid" });
+    assert(extRes !== null, "ExtTable hybrid arena should not be null");
+    assert.strictEqual(
+      (extRes as any).wasmBail,
+      undefined,
+      "ExternalObject subclass should not trigger top-Clock guard",
+    );
+
+    console.log("   ✔ Track 5 guard reductions and WASM fixes verified in wasm & hybrid backends");
+  }
+
+  // ---------------------------------------------------------------------------
+  // Test 29: Zero-dim composite array fill, shadowed/encapsulated nested classes, and pure derivative annotations
+  // ---------------------------------------------------------------------------
+  {
+    console.log(
+      "\n29. Testing zero-dim composite array fill, shadowed/encapsulated nested classes, and pure derivative annotations...",
+    );
+    const modelCode = `
+      package MslParityLiftPkg
+        connector HeatPort
+          Real T;
+          flow Real Q_flow;
+        end HeatPort;
+
+        model CollectorMatrix
+          parameter Integer Ns(min = 1);
+          parameter Integer Np(min = 1);
+          HeatPort port_a[Ns, Np];
+          HeatPort port_b;
+        equation
+          port_b.Q_flow + sum(port_a.Q_flow) = 0;
+          port_a.T = fill(port_b.T, Ns, Np);
+        end CollectorMatrix;
+
+        model CollectorBound
+          CollectorMatrix tc(Ns = 2, Np = 3);
+        end CollectorBound;
+
+        model EncapsulatedNestedShadow
+          parameter Real phi_start = 1.0;
+          Real y;
+        protected
+          encapsulated model SetPhi
+            Real phi;
+            Real phi_start;
+          equation
+            phi = phi_start;
+          end SetPhi;
+          SetPhi setPhi(phi_start = phi_start);
+        equation
+          y = setPhi.phi;
+        end EncapsulatedNestedShadow;
+
+        model ShadowedNestedParam
+          parameter Integer lines = 2;
+          parameter Real T = 300.0;
+          model Segment
+            parameter Integer lines = 1;
+            parameter Real T = 290.0;
+            Real v[lines] = fill(T, lines);
+          end Segment;
+          Segment s(lines = lines, T = T);
+        end ShadowedNestedParam;
+
+        model MoveComp
+          Real u[2];
+          Real phi;
+        protected
+          function position
+            input Real q_qd[2];
+            input Real dummy;
+            output Real q;
+          algorithm
+            q := q_qd[1];
+            annotation(derivative(noDerivative = q_qd) = position_der);
+          end position;
+          function position_der
+            input Real q_qd[2];
+            input Real dummy;
+            input Real dummy_der;
+            output Real qd;
+          algorithm
+            qd := q_qd[2];
+          end position_der;
+        equation
+          u = {sin(time), cos(time)};
+          phi = position(u, time);
+        end MoveComp;
+
+        model WrapperWithMove
+          MoveComp move;
+        end WrapperWithMove;
+
+        model BuiltinGuardModel
+          function myBuiltin
+            input Real x;
+            output Real y;
+            external "builtin" y = sin(x);
+          end myBuiltin;
+          Real y = myBuiltin(1.0);
+        end BuiltinGuardModel;
+      end MslParityLiftPkg;
+    `;
+    const { ctx, uri } = await initContext(modelCode, "MslParityLiftPkg.CollectorMatrix");
+
+    // 29a. Unbound CollectorMatrix should not bail with 3363 (ArrayEquationNonCtor)
+    const unboundHybrid = ctx.flattenArena("MslParityLiftPkg.CollectorMatrix", undefined, uri, { backend: "hybrid" });
+    assert(unboundHybrid !== null, "unbound CollectorMatrix hybrid arena should not be null");
+    assert.strictEqual((unboundHybrid as any).wasmErrorCode ?? 0, 0, "CollectorMatrix wasmErrorCode should be 0");
+    assert.strictEqual((unboundHybrid as any).wasmBail, undefined, "CollectorMatrix should not bail in hybrid");
+
+    // 29b. Bound CollectorMatrix matches TS in wasm & hybrid
+    const boundTs = ctx.flattenArena("MslParityLiftPkg.CollectorBound", undefined, uri, {
+      backend: "ts",
+      omcCompatibility: true,
+    });
+    const boundWasm = ctx.flattenArena("MslParityLiftPkg.CollectorBound", undefined, uri, {
+      backend: "wasm",
+      omcCompatibility: true,
+    });
+    assert(boundTs !== null && boundWasm !== null);
+    assert.strictEqual((boundWasm as any).wasmErrorCode ?? 0, 0);
+    assert.strictEqual((boundWasm as any).wasmBail, undefined);
+    assert.strictEqual(boundWasm.varCount, boundTs.varCount, "CollectorBound varCount should match TS");
+    assert.strictEqual(boundWasm.eqCount, boundTs.eqCount, "CollectorBound eqCount should match TS");
+
+    // 29c. Encapsulated & shadowed nested classes match TS without triggering nestedClassEqualsRhsLocalComp
+    for (const mName of ["MslParityLiftPkg.EncapsulatedNestedShadow", "MslParityLiftPkg.ShadowedNestedParam"]) {
+      const tsRes = ctx.flattenArena(mName, undefined, uri, { backend: "ts", omcCompatibility: true });
+      const wasmRes = ctx.flattenArena(mName, undefined, uri, { backend: "wasm", omcCompatibility: true });
+      const hybRes = ctx.flattenArena(mName, undefined, uri, { backend: "hybrid" });
+      assert(tsRes !== null && wasmRes !== null && hybRes !== null);
+      assert.strictEqual((wasmRes as any).wasmErrorCode ?? 0, 0, `${mName} wasmErrorCode should be 0`);
+      assert.strictEqual((hybRes as any).wasmBail, undefined, `${mName} hybrid should not bail`);
+      assert.strictEqual(wasmRes.varCount, tsRes.varCount, `${mName} varCount should match TS`);
+      assert.strictEqual(wasmRes.eqCount, tsRes.eqCount, `${mName} eqCount should match TS`);
+    }
+
+    // 29d. Pure Modelica derivative annotation + component-qualified function resolution
+    const moveTs = ctx.flattenArena("MslParityLiftPkg.WrapperWithMove", undefined, uri, {
+      backend: "ts",
+      omcCompatibility: true,
+    });
+    const moveWasm = ctx.flattenArena("MslParityLiftPkg.WrapperWithMove", undefined, uri, {
+      backend: "wasm",
+      omcCompatibility: true,
+    });
+    const moveHyb = ctx.flattenArena("MslParityLiftPkg.WrapperWithMove", undefined, uri, { backend: "hybrid" });
+    assert(moveTs !== null && moveWasm !== null && moveHyb !== null);
+    assert.strictEqual((moveWasm as any).wasmErrorCode ?? 0, 0, "WrapperWithMove wasmErrorCode should be 0");
+    assert.strictEqual((moveHyb as any).wasmBail, undefined, "WrapperWithMove hybrid should not bail");
+    assert.strictEqual(moveWasm.varCount, moveTs.varCount, "WrapperWithMove varCount should match TS");
+    assert.strictEqual(moveWasm.eqCount, moveTs.eqCount, "WrapperWithMove eqCount should match TS");
+    assert(
+      [...moveWasm.functions.keys()].some((k) => typeof k === "string" && k.includes("position_der")),
+      "WrapperWithMove WASM arena should emit derivative function position_der",
+    );
+
+    // 29e. True external "builtin" FFI calls must remain guarded in hybrid mode
+    const { ModelicaFlattener } = await import("../src/flattener/class-flattener.js");
+    const qdb = (ctx as any).queryEngine.toQueryDB();
+    const fl = new ModelicaFlattener(qdb, { backend: "hybrid", useWasmKernel: true });
+    const builtinSymId = ctx.queryEngine.index.byName.get("BuiltinGuardModel")?.[0];
+    assert(builtinSymId !== undefined, "BuiltinGuardModel should be indexed");
+    assert.strictEqual(
+      fl.classHasUnsupportedWasmFeatures(builtinSymId),
+      true,
+      'external "builtin" FFI calls must stay guarded',
+    );
+
+    console.log(
+      "   ✔ Zero-dim composite array fill, shadowed/encapsulated nested classes, pure derivative annotations & external builtin guard verified",
+    );
+  }
+
   console.log("\nAll dual-engine backend tests passed successfully!");
 }
 

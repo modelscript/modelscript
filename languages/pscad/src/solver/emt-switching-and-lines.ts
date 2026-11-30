@@ -16,11 +16,12 @@ import { computeLineHistoryCurrents } from "./emt-line-history.js";
 import {
   assembleDynamicInjections,
   computeCompanionDrop,
+  evalBusSourceEmf,
   solveFromLU3Phase,
   solveWithCachedLu,
   type EmtNetworkStampContext,
 } from "./emt-network-stamp.js";
-import type { EmtSolveLoopState, MmcRuntimeState, SwitchState } from "./emt-solver-types.js";
+import type { CompanionBranch, EmtSolveLoopState, MmcRuntimeState, SwitchState } from "./emt-solver-types.js";
 import { stepNConductorUlm, stepUlmLine } from "./universal-line-model.js";
 
 export interface EmtSwitchingContext {
@@ -178,8 +179,221 @@ export function evaluateSwitchToggles(
 }
 
 /**
- * Executes a true `dt/2` CDA half-step (Backward Euler at `t - 0.5 * dt`) to resynchronize
- * companion branch histories onto the main grid without numerical chatter.
+ * Computes Backward-Euler (`dt/2`) companion history currents for a branch from a known terminal state
+ * `(curA, curB, curC)`, branch drop `(dvA, dvB, dvC)`, and capacitor voltage `(br.vCapA/B/C)`.
+ */
+function setCompanionBeHistory(
+  br: CompanionBranch,
+  curA: number,
+  curB: number,
+  curC: number,
+  dvA: number,
+  dvB: number,
+  dvC: number,
+  dt: number,
+): void {
+  if (br.isSeriesRlc) {
+    const rL1 = (2.0 * br.lHenry) / dt;
+    const g1 = br.gEq1 ?? br.gEq;
+    const vcA = br.vCapA ?? 0.0;
+    const vcB = br.vCapB ?? 0.0;
+    const vcC = br.vCapC ?? 0.0;
+    if (br.hasZeroSeqSeries) {
+      const rL0 = (2.0 * (br.l0Henry ?? br.lHenry)) / dt;
+      const g0 = br.gEq0 ?? g1;
+      const i0 = (curA + curB + curC) / 3.0;
+      const vc0 = (vcA + vcB + vcC) / 3.0;
+      const h0 = g0 * (rL0 * i0 - vc0);
+      br.iHistA = g1 * (rL1 * (curA - i0) - (vcA - vc0)) + h0;
+      br.iHistB = g1 * (rL1 * (curB - i0) - (vcB - vc0)) + h0;
+      br.iHistC = g1 * (rL1 * (curC - i0) - (vcC - vc0)) + h0;
+    } else {
+      br.iHistA = g1 * (rL1 * curA - vcA);
+      br.iHistB = g1 * (rL1 * curB - vcB);
+      br.iHistC = g1 * (rL1 * curC - vcC);
+    }
+    return;
+  }
+  if (br.vCoeffHist < 0) {
+    br.iHistA = -br.gEq * (dvA - br.rOhm * curA);
+    br.iHistB = -br.gEq * (dvB - br.rOhm * curB);
+    br.iHistC = -br.gEq * (dvC - br.rOhm * curC);
+    return;
+  }
+  if (br.gMut !== 0 && (br.l0Henry !== undefined || br.r0Ohm !== undefined)) {
+    const L0 = br.l0Henry ?? br.lHenry;
+    const R0 = br.r0Ohm ?? br.rOhm;
+    const alphaBe0 = L0 > 0.0 ? L0 / Math.max(1e-12, L0 + 0.5 * R0 * dt) : 0.0;
+    const i0 = (curA + curB + curC) / 3.0;
+    const h0 = alphaBe0 * i0;
+    br.iHistA = br.alphaBe * (curA - i0) + h0;
+    br.iHistB = br.alphaBe * (curB - i0) + h0;
+    br.iHistC = br.alphaBe * (curC - i0) + h0;
+    return;
+  }
+  br.iHistA = br.alphaBe * curA;
+  br.iHistB = br.alphaBe * curB;
+  br.iHistC = br.alphaBe * curC;
+}
+
+/**
+ * Advances a companion branch state and writes its next-step history current (Trapezoidal, Backward-Euler,
+ * BE sub-step 2 -> Trapezoidal, or linear switching interpolation).
+ */
+export function advanceCompanionBranchHistory(
+  br: CompanionBranch,
+  dvA: number,
+  dvB: number,
+  dvC: number,
+  curA: number,
+  curB: number,
+  curC: number,
+  dt: number,
+  mode: "trap" | "be" | "be2trap" | "interp",
+  interpAlpha: number = 1.0,
+): void {
+  if (br.isSeriesRlc) {
+    const r1 = br.rOhm;
+    const l1 = br.lHenry;
+    const c1 = br.cFarad;
+    const rL1 = (2.0 * l1) / dt;
+    const rC1 = dt / (2.0 * Math.max(1e-18, c1));
+    const g1 = br.gEq1 ?? br.gEq;
+    const vcOldA = br.vCapA ?? 0.0;
+    const vcOldB = br.vCapB ?? 0.0;
+    const vcOldC = br.vCapC ?? 0.0;
+    const ipOldA = br.iPrevA ?? 0.0;
+    const ipOldB = br.iPrevB ?? 0.0;
+    const ipOldC = br.iPrevC ?? 0.0;
+
+    // BE half-step uses vCap_new = vCap_old + (dt/2C) * i_new = vCap_old + rC * cur;
+    // Trapezoidal uses vCap_new = vCap_old + (dt/2C) * (i_new + i_old) = vCap_old + rC * (cur + ipOld).
+    const useBeCap = mode === "be" || mode === "be2trap";
+
+    if (br.hasZeroSeqSeries) {
+      const r0 = br.r0Ohm ?? r1;
+      const l0 = br.l0Henry ?? l1;
+      const c0 = br.c0Farad ?? c1;
+      const rL0 = (2.0 * l0) / dt;
+      const rC0 = dt / (2.0 * Math.max(1e-18, c0));
+      const g0 = br.gEq0 ?? g1;
+
+      const dv0 = (dvA + dvB + dvC) / 3.0;
+      const cur0 = (curA + curB + curC) / 3.0;
+      const vcOld0 = (vcOldA + vcOldB + vcOldC) / 3.0;
+      const ipOld0 = (ipOldA + ipOldB + ipOldC) / 3.0;
+      const vcNew0 = useBeCap ? vcOld0 + rC0 * cur0 : vcOld0 + rC0 * (cur0 + ipOld0);
+
+      const vcNewA =
+        vcNew0 + (vcOldA - vcOld0 + (useBeCap ? rC1 * (curA - cur0) : rC1 * (curA - cur0 + (ipOldA - ipOld0))));
+      const vcNewB =
+        vcNew0 + (vcOldB - vcOld0 + (useBeCap ? rC1 * (curB - cur0) : rC1 * (curB - cur0 + (ipOldB - ipOld0))));
+      const vcNewC =
+        vcNew0 + (vcOldC - vcOld0 + (useBeCap ? rC1 * (curC - cur0) : rC1 * (curC - cur0 + (ipOldC - ipOld0))));
+      br.vCapA = vcNewA;
+      br.vCapB = vcNewB;
+      br.vCapC = vcNewC;
+      br.iPrevA = curA;
+      br.iPrevB = curB;
+      br.iPrevC = curC;
+
+      if (mode === "be") {
+        setCompanionBeHistory(br, curA, curB, curC, dvA, dvB, dvC, dt);
+        return;
+      }
+      const hist0 = l0 > 0 ? g0 * (dv0 + (rL0 - r0 - rC0) * cur0 - 2.0 * vcNew0) : -g0 * (vcNew0 + rC0 * cur0);
+      const calcTrap1 = (dvP: number, curP: number, vcP: number) =>
+        l1 > 0
+          ? g1 * (dvP - dv0 + (rL1 - r1 - rC1) * (curP - cur0) - 2.0 * (vcP - vcNew0))
+          : -g1 * (vcP - vcNew0 + rC1 * (curP - cur0));
+      const tA = calcTrap1(dvA, curA, vcNewA) + hist0;
+      const tB = calcTrap1(dvB, curB, vcNewB) + hist0;
+      const tC = calcTrap1(dvC, curC, vcNewC) + hist0;
+      if (mode === "interp") {
+        const beH0 = g0 * (rL0 * cur0 - vcNew0);
+        const beA = g1 * (rL1 * (curA - cur0) - (vcNewA - vcNew0)) + beH0;
+        const beB = g1 * (rL1 * (curB - cur0) - (vcNewB - vcNew0)) + beH0;
+        const beC = g1 * (rL1 * (curC - cur0) - (vcNewC - vcNew0)) + beH0;
+        br.iHistA = (1.0 - interpAlpha) * beA + interpAlpha * tA;
+        br.iHistB = (1.0 - interpAlpha) * beB + interpAlpha * tB;
+        br.iHistC = (1.0 - interpAlpha) * beC + interpAlpha * tC;
+      } else {
+        br.iHistA = tA;
+        br.iHistB = tB;
+        br.iHistC = tC;
+      }
+      return;
+    }
+
+    const vcNewA = useBeCap ? vcOldA + rC1 * curA : vcOldA + rC1 * (curA + ipOldA);
+    const vcNewB = useBeCap ? vcOldB + rC1 * curB : vcOldB + rC1 * (curB + ipOldB);
+    const vcNewC = useBeCap ? vcOldC + rC1 * curC : vcOldC + rC1 * (curC + ipOldC);
+    br.vCapA = vcNewA;
+    br.vCapB = vcNewB;
+    br.vCapC = vcNewC;
+    br.iPrevA = curA;
+    br.iPrevB = curB;
+    br.iPrevC = curC;
+
+    if (mode === "be") {
+      br.iHistA = g1 * (rL1 * curA - vcNewA);
+      br.iHistB = g1 * (rL1 * curB - vcNewB);
+      br.iHistC = g1 * (rL1 * curC - vcNewC);
+      return;
+    }
+
+    const calcTrap = (dvP: number, curP: number, vcP: number) =>
+      l1 > 0 ? g1 * (dvP + (rL1 - r1 - rC1) * curP - 2.0 * vcP) : -g1 * (vcP + rC1 * curP);
+    const tA = calcTrap(dvA, curA, vcNewA);
+    const tB = calcTrap(dvB, curB, vcNewB);
+    const tC = calcTrap(dvC, curC, vcNewC);
+    if (mode === "interp") {
+      const beA = g1 * (rL1 * curA - vcNewA);
+      const beB = g1 * (rL1 * curB - vcNewB);
+      const beC = g1 * (rL1 * curC - vcNewC);
+      br.iHistA = (1.0 - interpAlpha) * beA + interpAlpha * tA;
+      br.iHistB = (1.0 - interpAlpha) * beB + interpAlpha * tB;
+      br.iHistC = (1.0 - interpAlpha) * beC + interpAlpha * tC;
+    } else {
+      br.iHistA = tA;
+      br.iHistB = tB;
+      br.iHistC = tC;
+    }
+    return;
+  }
+
+  if (mode === "be") {
+    setCompanionBeHistory(br, curA, curB, curC, dvA, dvB, dvC, dt);
+    return;
+  }
+
+  const iHistTrapA =
+    br.alphaHist * curA + br.alphaMutHist * (curB + curC) + br.vCoeffHist * (br.gEq * dvA + br.gMut * (dvB + dvC));
+  const iHistTrapB =
+    br.alphaHist * curB + br.alphaMutHist * (curA + curC) + br.vCoeffHist * (br.gEq * dvB + br.gMut * (dvA + dvC));
+  const iHistTrapC =
+    br.alphaHist * curC + br.alphaMutHist * (curA + curB) + br.vCoeffHist * (br.gEq * dvC + br.gMut * (dvA + dvB));
+
+  if (mode === "interp") {
+    const iHistBeA = br.vCoeffHist < 0 ? -br.gEq * (dvA - br.rOhm * curA) : br.alphaBe * curA;
+    const iHistBeB = br.vCoeffHist < 0 ? -br.gEq * (dvB - br.rOhm * curB) : br.alphaBe * curB;
+    const iHistBeC = br.vCoeffHist < 0 ? -br.gEq * (dvC - br.rOhm * curC) : br.alphaBe * curC;
+    br.iHistA = (1.0 - interpAlpha) * iHistBeA + interpAlpha * iHistTrapA;
+    br.iHistB = (1.0 - interpAlpha) * iHistBeB + interpAlpha * iHistTrapB;
+    br.iHistC = (1.0 - interpAlpha) * iHistBeC + interpAlpha * iHistTrapC;
+  } else {
+    br.iHistA = iHistTrapA;
+    br.iHistB = iHistTrapB;
+    br.iHistC = iHistTrapC;
+  }
+}
+
+/**
+ * Executes Marti–Lin Critical Damping Adjustment (CDA) Sub-step 1 (`t_prev -> t_prev + 0.5*dt`)
+ * using Backward Euler with `dt/2`, and prepares Backward-Euler `dt/2` history currents so the
+ * main nodal solve executes Sub-step 2 (`t_prev + 0.5*dt -> t_k`). Because two consecutive `dt/2`
+ * Backward-Euler sub-steps match the main grid step `dt`, step `k+1` resumes normal Trapezoidal
+ * stepping directly without doubling `L` or `C`.
  */
 export function executeCdaHalfStep(
   ctx: EmtSwitchingContext,
@@ -187,26 +401,75 @@ export function executeCdaHalfStep(
   k: number,
   anyFaultActive: boolean,
   mmcRuntimeStates: readonly MmcRuntimeState[],
+  loopState?: EmtSolveLoopState,
 ): void {
   const { stampCtx, timeStepSec, vaStep, vbStep, vcStep } = ctx;
-  const { mat, companionBranches } = stampCtx;
+  const { mat, companionBranches, busSources } = stampCtx;
   const tHalf = t - 0.5 * timeStepSec;
+  const vaPrev = loopState ? loopState.vaPrevStep : vaStep;
+  const vbPrev = loopState ? loopState.vbPrevStep : vbStep;
+  const vcPrev = loopState ? loopState.vcPrevStep : vcStep;
+
+  // Sub-step 1 setup: convert companion branches from t_{k-1} state to Backward-Euler (dt/2) history
+  for (const br of companionBranches) {
+    const [dvPrevA, dvPrevB, dvPrevC] = computeCompanionDrop(br, mat.v3Step, vaPrev, vbPrev, vcPrev, false);
+    const curPrevA = k > 0 ? br.ia[k - 1]! : 0.0;
+    const curPrevB = k > 0 ? br.ib[k - 1]! : 0.0;
+    const curPrevC = k > 0 ? br.ic[k - 1]! : 0.0;
+    setCompanionBeHistory(br, curPrevA, curPrevB, curPrevC, dvPrevA, dvPrevB, dvPrevC, timeStepSec);
+  }
+  for (const [bIdx, srcs] of busSources.entries()) {
+    for (const s of srcs) {
+      const lSrc = s.lSrc ?? 0;
+      if (lSrc > 0 && k > 0 && s.lastStep !== k) {
+        const rSrc = s.rSrc ?? 0;
+        const curA = s.gSrc * ((s.prevEA ?? 0) - (vaPrev[bIdx] ?? 0)) + (s.iHistA ?? 0);
+        const curB = s.gSrc * ((s.prevEB ?? 0) - (vbPrev[bIdx] ?? 0)) + (s.iHistB ?? 0);
+        const curC = s.gSrc * ((s.prevEC ?? 0) - (vcPrev[bIdx] ?? 0)) + (s.iHistC ?? 0);
+        const alphaBeSrc = lSrc / Math.max(1e-12, lSrc + 0.5 * rSrc * timeStepSec);
+        s.iHistA = alphaBeSrc * curA;
+        s.iHistB = alphaBeSrc * curB;
+        s.iHistC = alphaBeSrc * curC;
+        s.lastStep = k;
+      }
+    }
+  }
+
+  // Solve Sub-step 1 at tHalf = t_{k-1} + 0.5*dt
   assembleDynamicInjections(stampCtx, tHalf, k, false, anyFaultActive, mmcRuntimeStates);
   solveFromLU3Phase(mat, mat.LU3, mat.piv3, mat.J3, mat.v3Step);
+
+  // Advance Sub-step 1 states and emit Backward-Euler (dt/2) history for Sub-step 2 (tHalf -> t)
   for (const br of companionBranches) {
     const [dvA, dvB, dvC] = computeCompanionDrop(br, mat.v3Step, vaStep, vbStep, vcStep, true);
     const curA = br.gEq * dvA + br.gMut * (dvB + dvC) + br.iHistA;
     const curB = br.gEq * dvB + br.gMut * (dvA + dvC) + br.iHistB;
     const curC = br.gEq * dvC + br.gMut * (dvA + dvB) + br.iHistC;
-    br.iHistA = br.vCoeffHist < 0 ? -br.gEq * (dvA - br.rOhm * curA) : br.alphaBe * curA;
-    br.iHistB = br.vCoeffHist < 0 ? -br.gEq * (dvB - br.rOhm * curB) : br.alphaBe * curB;
-    br.iHistC = br.vCoeffHist < 0 ? -br.gEq * (dvC - br.rOhm * curC) : br.alphaBe * curC;
+    advanceCompanionBranchHistory(br, dvA, dvB, dvC, curA, curB, curC, timeStepSec, "be");
+  }
+  for (const [bIdx, srcs] of busSources.entries()) {
+    for (const s of srcs) {
+      const lSrc = s.lSrc ?? 0;
+      if (lSrc > 0) {
+        const rSrc = s.rSrc ?? 0;
+        const [eaHalf, ebHalf, ecHalf] = evalBusSourceEmf(s, tHalf);
+        const curA = s.gSrc * (eaHalf - (mat.v3Step[3 * bIdx + 0] ?? 0)) + (s.iHistA ?? 0);
+        const curB = s.gSrc * (ebHalf - (mat.v3Step[3 * bIdx + 1] ?? 0)) + (s.iHistB ?? 0);
+        const curC = s.gSrc * (ecHalf - (mat.v3Step[3 * bIdx + 2] ?? 0)) + (s.iHistC ?? 0);
+        const alphaBeSrc = lSrc / Math.max(1e-12, lSrc + 0.5 * rSrc * timeStepSec);
+        s.iHistA = alphaBeSrc * curA;
+        s.iHistB = alphaBeSrc * curB;
+        s.iHistC = alphaBeSrc * curC;
+        s.lastStep = k;
+      }
+    }
   }
 }
 
 /**
  * Executes switching rollback double-interpolation when topology toggled sub-step at `t_sw = tPrev + alpha * dt`.
  * Returns `true` if a pre-switch solution was computed into `loopState.vPreStep3`.
+ * Operates cleanly from `loopState.preStepBranchHist` and is mutually exclusive with CDA on the same switching event.
  */
 export function executeSwitchingRollbackInterpolation(
   ctx: EmtSwitchingContext,
@@ -234,7 +497,26 @@ export function executeSwitchingRollbackInterpolation(
   const prevEntry = mat.luCache.get(prevTopoKey);
   if (!prevEntry) return false;
 
-  const { vaPrevStep, vbPrevStep, vcPrevStep, vPreStep3 } = loopState;
+  const { vaPrevStep, vbPrevStep, vcPrevStep, vPreStep3, preStepBranchHist } = loopState;
+  const hasSnap = preStepBranchHist.length >= companionBranches.length * 9;
+  if (hasSnap) {
+    for (let bi = 0; bi < companionBranches.length; bi++) {
+      const br = companionBranches[bi]!;
+      const off = bi * 9;
+      br.iHistA = preStepBranchHist[off + 0]!;
+      br.iHistB = preStepBranchHist[off + 1]!;
+      br.iHistC = preStepBranchHist[off + 2]!;
+      if (br.isSeriesRlc) {
+        br.vCapA = preStepBranchHist[off + 3]!;
+        br.vCapB = preStepBranchHist[off + 4]!;
+        br.vCapC = preStepBranchHist[off + 5]!;
+        br.iPrevA = preStepBranchHist[off + 6]!;
+        br.iPrevB = preStepBranchHist[off + 7]!;
+        br.iPrevC = preStepBranchHist[off + 8]!;
+      }
+    }
+  }
+
   assembleDynamicInjections(stampCtx, t, k, false, anyFaultActive, mmcRuntimeStates);
   solveWithCachedLu(prevEntry, mat.J3, vPreStep3, mat.nPhaseNodes);
 
@@ -255,21 +537,38 @@ export function executeSwitchingRollbackInterpolation(
     mat.v3Step[3 * i + 2] = (1.0 - alphaSw) * vcPrevStep[i]! + alphaSw * vPreStep3[3 * i + 2]!;
   }
 
-  // Roll companion branch histories smoothly to the switching instant t_sw
-  for (const br of companionBranches) {
+  // Roll companion branch histories cleanly from pre-step state to the switching instant t_sw
+  for (let bi = 0; bi < companionBranches.length; bi++) {
+    const br = companionBranches[bi]!;
+    const preA = hasSnap ? preStepBranchHist[bi * 9 + 0]! : br.iHistA;
+    const preB = hasSnap ? preStepBranchHist[bi * 9 + 1]! : br.iHistB;
+    const preC = hasSnap ? preStepBranchHist[bi * 9 + 2]! : br.iHistC;
     const [dvA, dvB, dvC] = computeCompanionDrop(br, mat.v3Step, vaStep, vbStep, vcStep, true);
-    const curA = br.gEq * dvA + br.gMut * (dvB + dvC) + br.iHistA;
-    const curB = br.gEq * dvB + br.gMut * (dvA + dvC) + br.iHistB;
-    const curC = br.gEq * dvC + br.gMut * (dvA + dvB) + br.iHistC;
-    const iHistSwA =
-      br.alphaHist * curA + br.alphaMutHist * (curB + curC) + br.vCoeffHist * (br.gEq * dvA + br.gMut * (dvB + dvC));
-    const iHistSwB =
-      br.alphaHist * curB + br.alphaMutHist * (curA + curC) + br.vCoeffHist * (br.gEq * dvB + br.gMut * (dvA + dvC));
-    const iHistSwC =
-      br.alphaHist * curC + br.alphaMutHist * (curA + curB) + br.vCoeffHist * (br.gEq * dvC + br.gMut * (dvA + dvB));
-    br.iHistA = (1.0 - alphaSw) * br.iHistA + alphaSw * iHistSwA;
-    br.iHistB = (1.0 - alphaSw) * br.iHistB + alphaSw * iHistSwB;
-    br.iHistC = (1.0 - alphaSw) * br.iHistC + alphaSw * iHistSwC;
+    const curA = br.gEq * dvA + br.gMut * (dvB + dvC) + preA;
+    const curB = br.gEq * dvB + br.gMut * (dvA + dvC) + preB;
+    const curC = br.gEq * dvC + br.gMut * (dvA + dvB) + preC;
+    if (br.isSeriesRlc) {
+      const vcOldA = hasSnap ? preStepBranchHist[bi * 9 + 3]! : (br.vCapA ?? 0);
+      const vcOldB = hasSnap ? preStepBranchHist[bi * 9 + 4]! : (br.vCapB ?? 0);
+      const vcOldC = hasSnap ? preStepBranchHist[bi * 9 + 5]! : (br.vCapC ?? 0);
+      advanceCompanionBranchHistory(br, dvA, dvB, dvC, curA, curB, curC, timeStepSec, "trap");
+      br.vCapA = (1.0 - alphaSw) * vcOldA + alphaSw * (br.vCapA ?? vcOldA);
+      br.vCapB = (1.0 - alphaSw) * vcOldB + alphaSw * (br.vCapB ?? vcOldB);
+      br.vCapC = (1.0 - alphaSw) * vcOldC + alphaSw * (br.vCapC ?? vcOldC);
+      br.iHistA = (1.0 - alphaSw) * preA + alphaSw * br.iHistA;
+      br.iHistB = (1.0 - alphaSw) * preB + alphaSw * br.iHistB;
+      br.iHistC = (1.0 - alphaSw) * preC + alphaSw * br.iHistC;
+    } else {
+      const iHistSwA =
+        br.alphaHist * curA + br.alphaMutHist * (curB + curC) + br.vCoeffHist * (br.gEq * dvA + br.gMut * (dvB + dvC));
+      const iHistSwB =
+        br.alphaHist * curB + br.alphaMutHist * (curA + curC) + br.vCoeffHist * (br.gEq * dvB + br.gMut * (dvA + dvC));
+      const iHistSwC =
+        br.alphaHist * curC + br.alphaMutHist * (curA + curB) + br.vCoeffHist * (br.gEq * dvC + br.gMut * (dvA + dvB));
+      br.iHistA = (1.0 - alphaSw) * preA + alphaSw * iHistSwA;
+      br.iHistB = (1.0 - alphaSw) * preB + alphaSw * iHistSwB;
+      br.iHistC = (1.0 - alphaSw) * preC + alphaSw * iHistSwC;
+    }
   }
 
   // Half-step resynchronization injection at t_sw -> t_k
@@ -286,8 +585,9 @@ export function updateCompanionBranchesAndLines(
   k: number,
   isCdaActive: boolean,
   switchedBusInterpolation: ReadonlyMap<number, number>,
+  executedCdaHalfStepThisStep: boolean = false,
 ): void {
-  const { enableSwitchingInterpolation, vaStep, vbStep, vcStep, branchPhaseCurrents, stampCtx } = ctx;
+  const { timeStepSec, enableSwitchingInterpolation, vaStep, vbStep, vcStep, branchPhaseCurrents, stampCtx } = ctx;
   const { mat, companionBranches, bergeronLines, ulmLines, nUlmLines } = stampCtx;
 
   for (const br of companionBranches) {
@@ -300,30 +600,19 @@ export function updateCompanionBranchesAndLines(
     br.ib[k] = curB;
     br.ic[k] = curC;
 
-    const interpAlpha = switchedBusInterpolation.get(br.fromIdx) ?? switchedBusInterpolation.get(br.toIdx);
-    const iHistBeA = br.vCoeffHist < 0 ? -br.gEq * (dvA - br.rOhm * curA) : br.alphaBe * curA;
-    const iHistBeB = br.vCoeffHist < 0 ? -br.gEq * (dvB - br.rOhm * curB) : br.alphaBe * curB;
-    const iHistBeC = br.vCoeffHist < 0 ? -br.gEq * (dvC - br.rOhm * curC) : br.alphaBe * curC;
-
-    const iHistTrapA =
-      br.alphaHist * curA + br.alphaMutHist * (curB + curC) + br.vCoeffHist * (br.gEq * dvA + br.gMut * (dvB + dvC));
-    const iHistTrapB =
-      br.alphaHist * curB + br.alphaMutHist * (curA + curC) + br.vCoeffHist * (br.gEq * dvB + br.gMut * (dvA + dvC));
-    const iHistTrapC =
-      br.alphaHist * curC + br.alphaMutHist * (curA + curB) + br.vCoeffHist * (br.gEq * dvC + br.gMut * (dvA + dvB));
-
-    if (interpAlpha !== undefined && enableSwitchingInterpolation) {
-      br.iHistA = (1.0 - interpAlpha) * iHistBeA + interpAlpha * iHistTrapA;
-      br.iHistB = (1.0 - interpAlpha) * iHistBeB + interpAlpha * iHistTrapB;
-      br.iHistC = (1.0 - interpAlpha) * iHistBeC + interpAlpha * iHistTrapC;
-    } else if (isCdaActive) {
-      br.iHistA = iHistBeA;
-      br.iHistB = iHistBeB;
-      br.iHistC = iHistBeC;
+    if (executedCdaHalfStepThisStep) {
+      // Sub-step 2 (BE dt/2 from tHalf -> t_k) has just landed on t_k: advance vCap with BE and emit
+      // standard Trapezoidal history so step k+1 resumes trapezoidal integration without doubling L or C.
+      advanceCompanionBranchHistory(br, dvA, dvB, dvC, curA, curB, curC, timeStepSec, "be2trap");
     } else {
-      br.iHistA = iHistTrapA;
-      br.iHistB = iHistTrapB;
-      br.iHistC = iHistTrapC;
+      const interpAlpha = switchedBusInterpolation.get(br.fromIdx) ?? switchedBusInterpolation.get(br.toIdx);
+      if (interpAlpha !== undefined && enableSwitchingInterpolation) {
+        advanceCompanionBranchHistory(br, dvA, dvB, dvC, curA, curB, curC, timeStepSec, "interp", interpAlpha);
+      } else if (isCdaActive) {
+        advanceCompanionBranchHistory(br, dvA, dvB, dvC, curA, curB, curC, timeStepSec, "be");
+      } else {
+        advanceCompanionBranchHistory(br, dvA, dvB, dvC, curA, curB, curC, timeStepSec, "trap");
+      }
     }
   }
 

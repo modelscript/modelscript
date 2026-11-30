@@ -126,20 +126,43 @@ export function parsePscadClient(code: string): PscadClientModel {
     const tag = el.name.toLowerCase();
 
     if (tag === "user" || tag === "component") {
-      const defName = getXmlAttr(el, "name") || getXmlAttr(el, "defn");
+      const defName = getXmlAttr(el, "defn") || getXmlAttr(el, "name");
       if (defName) {
         const id = getXmlAttr(el, "id") || `c_${idx + 1}`;
         const xStr = getXmlAttr(el, "x");
         const yStr = getXmlAttr(el, "y");
-        const rotStr = getXmlAttr(el, "rotation") || getXmlAttr(el, "orient");
+        const rotAttr = getXmlAttr(el, "rotation");
+        const orientAttr = getXmlAttr(el, "orient");
+        const mirrorAttr = getXmlAttr(el, "mirror");
+        const orientRaw = orientAttr !== undefined ? Number.parseInt(orientAttr, 10) : NaN;
+        const mirror =
+          mirrorAttr === "true" ||
+          mirrorAttr === "1" ||
+          (Number.isFinite(orientRaw) && orientRaw >= 4 && orientRaw <= 7);
+        const rotation =
+          rotAttr !== undefined
+            ? optionalFiniteNum(rotAttr)
+            : Number.isFinite(orientRaw)
+              ? orientRaw >= 0 && orientRaw <= 3
+                ? orientRaw * 90
+                : orientRaw >= 4 && orientRaw <= 7
+                  ? (orientRaw - 4) * 90
+                  : orientRaw % 360
+              : undefined;
         const params: Record<string, string> = {};
-        for (const child of el.children) {
-          if (child.name.toLowerCase() === "param") {
-            const pName = getXmlAttr(child, "name");
-            const pVal = getXmlAttr(child, "value");
-            if (pName) params[pName] = pVal || "";
+        const collectParams = (node: XmlElement) => {
+          for (const child of node.children) {
+            const cTag = child.name.toLowerCase();
+            if (cTag === "param") {
+              const pName = getXmlAttr(child, "name");
+              const pVal = getXmlAttr(child, "value") ?? child.text?.trim();
+              if (pName) params[pName] = pVal ?? "";
+            } else if (cTag === "paramlist") {
+              collectParams(child);
+            }
           }
-        }
+        };
+        collectParams(el);
         const col = idx % 4;
         const row = Math.floor(idx / 4);
         components.push({
@@ -150,7 +173,8 @@ export function parsePscadClient(code: string): PscadClientModel {
             x: finiteNum(xStr, 140 + col * 180),
             y: finiteNum(yStr, 140 + row * 120),
           },
-          rotation: optionalFiniteNum(rotStr),
+          rotation,
+          ...(mirror ? { mirror: true } : {}),
           parameters: params,
         });
         idx++;
@@ -212,13 +236,19 @@ export function parsePscadClient(code: string): PscadClientModel {
       if (classId === "bus" && vertices.length >= 2) {
         let nameParam: string | undefined;
         let kvParam: string | undefined;
-        for (const child of el.children) {
-          if (child.name.toLowerCase() === "param") {
-            const pName = (getXmlAttr(child, "name") || "").toLowerCase();
-            if (pName === "name") nameParam = getXmlAttr(child, "value");
-            if (pName === "basekv" || pName === "vbase") kvParam = getXmlAttr(child, "value");
+        const collectBusParams = (node: XmlElement) => {
+          for (const child of node.children) {
+            const cTag = child.name.toLowerCase();
+            if (cTag === "param") {
+              const pName = (getXmlAttr(child, "name") || "").toLowerCase();
+              if (pName === "name") nameParam = getXmlAttr(child, "value");
+              if (pName === "basekv" || pName === "vbase") kvParam = getXmlAttr(child, "value");
+            } else if (cTag === "paramlist") {
+              collectBusParams(child);
+            }
           }
-        }
+        };
+        collectBusParams(el);
         const p0 = vertices[0]!;
         const p1 = vertices[vertices.length - 1]!;
         const busId = id || nameParam || `Bus_${++bIdx}`;

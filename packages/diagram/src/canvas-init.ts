@@ -99,6 +99,9 @@ export function initGraph(isDark: boolean, targetContainer?: HTMLElement): Graph
     }
     const reused = existingInst.graph;
     setActiveGraph(reused);
+    if (typeof currentOptions?.snapGrid === "number" && currentOptions.snapGrid > 0) {
+      reused.setGridSize?.(currentOptions.snapGrid);
+    }
     reused.drawBackground({ color: bgColor });
     reused.drawGrid({
       type: "doubleMesh",
@@ -151,7 +154,7 @@ export function initGraph(isDark: boolean, targetContainer?: HTMLElement): Graph
     autoResize: true,
     background: { color: bgColor },
     grid: {
-      size: 2,
+      size: currentOptions?.snapGrid ?? 2,
       visible: true,
       type: "doubleMesh",
       args: [

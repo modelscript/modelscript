@@ -80,7 +80,7 @@ export function lowerIbrUnitToDae(
     const e0Mag = Math.max(0.2, Math.hypot(e0r, e0i));
     const delta0 = Math.atan2(e0i, e0r);
 
-    const deltaVar = dae.addVariable(`delta_gfm_${gId}`, VarType.Real, Variability.Continuous, Causality.Local, delta0);
+    dae.addVariable(`delta_gfm_${gId}`, VarType.Real, Variability.Continuous, Causality.Local, delta0);
     dae.addVariable(`Ir_gfm_${gId}`, VarType.Real, Variability.Continuous, Causality.Local, genInit.irNet);
     dae.addVariable(`Ii_gfm_${gId}`, VarType.Real, Variability.Continuous, Causality.Local, genInit.iiNet);
     const deltaExpr = dae.addNameExpr(`delta_gfm_${gId}`);
@@ -93,27 +93,21 @@ export function lowerIbrUnitToDae(
     const qFltr = emitFirstOrderLag(ctx, `Qfltr_gfm_${gId}`, qMeas, addReal(dae, 1.0), addReal(dae, tq), tq, q0Pu);
 
     if (modeVsm && hSynth > 0.05) {
-      const omegaVar = dae.addVariable(
-        `omega_gfm_${gId}`,
-        VarType.Real,
-        Variability.Continuous,
-        Causality.Local,
-        omega0,
-      );
+      dae.addVariable(`omega_gfm_${gId}`, VarType.Real, Variability.Continuous, Causality.Local, omega0);
       const omegaExpr = dae.addNameExpr(`omega_gfm_${gId}`);
       const dwPu = div(dae, sub(dae, omegaExpr, addReal(dae, omega0)), addReal(dae, omega0));
-      dae.addEquation(EqKind.Simple, dae.addDerExpr(deltaVar), sub(dae, omegaExpr, addReal(dae, omega0)));
+      dae.addEquation(EqKind.Simple, dae.addDerExpr(deltaExpr), sub(dae, omegaExpr, addReal(dae, omega0)));
       // 2*H * der(dwPu) = (P0 - Pfltr) - (1/mp) * dwPu
       dae.addEquation(
         EqKind.Simple,
-        mul(dae, addReal(dae, (2.0 * hSynth) / omega0), dae.addDerExpr(omegaVar)),
+        mul(dae, addReal(dae, (2.0 * hSynth) / omega0), dae.addDerExpr(omegaExpr)),
         sub(dae, sub(dae, addReal(dae, p0Pu), pFltr), div(dae, dwPu, addReal(dae, mp))),
       );
     } else {
       // P-f droop: der(delta) = omega0 * mp * (P0 - Pfltr)
       dae.addEquation(
         EqKind.Simple,
-        dae.addDerExpr(deltaVar),
+        dae.addDerExpr(deltaExpr),
         mul(dae, addReal(dae, omega0 * mp), sub(dae, addReal(dae, p0Pu), pFltr)),
       );
     }
@@ -205,6 +199,11 @@ export function lowerIbrUnitToDae(
   }
 
   // === Standard WECC 2nd-Gen Chain: REPC -> REEC -> REGC ===
+  const ipRegcName = `Ip_regc_${gId}`;
+  const iqRegcName = `Iq_regc_${gId}`;
+  const pGenPuExpr = mul(dae, vtExpr, dae.addNameExpr(ipRegcName));
+  const qGenPuExpr = mul(dae, vtExpr, dae.addNameExpr(iqRegcName));
+
   let pExtPu = addReal(dae, p0Pu);
   let qExtPu = addReal(dae, q0Pu);
 
@@ -271,7 +270,7 @@ export function lowerIbrUnitToDae(
     const pMeasFltr = emitFirstOrderLag(
       ctx,
       `Pmeas_repc_${gId}`,
-      mul(dae, vtExpr, addReal(dae, genInit.ip0)),
+      pGenPuExpr,
       addReal(dae, 1.0),
       addReal(dae, tpP),
       tpP,
@@ -318,8 +317,14 @@ export function lowerIbrUnitToDae(
     const tiq = Math.max(0.0, enp["Tiq"] ?? 0.02);
     const dPmax = Math.max(0.05, enp["dPmax"] ?? 99.0);
     const dPmin = Math.min(-0.05, enp["dPmin"] ?? -99.0);
+    const reecModelUpper = dyrReec.model.toUpperCase();
+    const isReecC =
+      reecModelUpper.startsWith("REEC_C") ||
+      reecModelUpper.startsWith("REECC") ||
+      enp["SOCini"] !== undefined ||
+      enp["Teng"] !== undefined;
     const pMax = enp["Pmax"] ?? 1.0;
-    const pMin = enp["Pmin"] ?? 0.0;
+    const pMin = enp["Pmin"] ?? (isReecC ? -1.0 : 0.0);
     const iMax = Math.max(0.5, enp["Imax"] ?? 1.3);
     const tpOrd = Math.max(0.0, enp["Tpord"] ?? 0.02);
     const pqFlag = dyrReec.icons?.[4] === 1;
@@ -328,8 +333,8 @@ export function lowerIbrUnitToDae(
     const vErrDb = emitDeadband(ctx, sub(dae, addReal(dae, vt0), vFltr), addReal(dae, dbd1), addReal(dae, dbd2));
     const iqInj = emitClamp(ctx, mul(dae, addReal(dae, kqv), vErrDb), addReal(dae, iql1), addReal(dae, iqh1));
 
-    // Inner Q regulator
-    const qErr = sub(dae, qExtPu, addReal(dae, q0Pu));
+    // Inner Q regulator with live electrical Qgen = Vt * Iq_regc feedback
+    const qErr = sub(dae, qExtPu, qGenPuExpr);
     const qInt =
       kqi > 1e-6
         ? emitNonWindupIntegrator(
@@ -360,6 +365,38 @@ export function lowerIbrUnitToDae(
     );
     const iqTotal = add(dae, iqBase, iqInj);
 
+    // Optional REEC_C BESS State-of-Charge integration and charge/discharge limits
+    let pOrdMinExpr = addReal(dae, pMin);
+    let pOrdMaxExpr = addReal(dae, pMax);
+    if (isReecC) {
+      const socMin = Math.max(0.0, enp["SOCmin"] ?? 0.05);
+      const socMax = Math.max(socMin + 0.01, enp["SOCmax"] ?? 0.95);
+      const socIni = Math.min(socMax, Math.max(socMin, enp["SOCini"] ?? 0.5));
+      const tEng = Math.max(1.0, enp["Teng"] ?? 3600.0);
+      const socExpr = emitNonWindupIntegrator(
+        ctx,
+        `SOC_reec_${gId}`,
+        mul(dae, addReal(dae, -1.0 / tEng), pGenPuExpr),
+        addReal(dae, 1.0),
+        1.0,
+        addReal(dae, socMin),
+        addReal(dae, socMax),
+        socIni,
+      );
+      if (!ctx.smoothLimits) {
+        pOrdMinExpr = dae.addIfElseExpr(
+          dae.addBinaryExpr(BinOp.Gte, socExpr, addReal(dae, socMax)),
+          addReal(dae, 0.0),
+          addReal(dae, pMin),
+        );
+        pOrdMaxExpr = dae.addIfElseExpr(
+          dae.addBinaryExpr(BinOp.Lte, socExpr, addReal(dae, socMin)),
+          addReal(dae, 0.0),
+          addReal(dae, pMax),
+        );
+      }
+    }
+
     // Active power order ramp & lag
     const pOrd = emitRateLimitedLag(
       ctx,
@@ -369,8 +406,8 @@ export function lowerIbrUnitToDae(
       Math.max(0.01, tpOrd),
       addReal(dae, dPmin),
       addReal(dae, dPmax),
-      addReal(dae, pMin),
-      addReal(dae, pMax),
+      pOrdMinExpr,
+      pOrdMaxExpr,
       p0Pu,
     );
     const ipRaw = div(dae, pOrd, emitMax(ctx, addReal(dae, 0.2), vFltr));

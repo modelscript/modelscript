@@ -224,5 +224,80 @@ export const pssePolyglotConfig: PolyglotConfig = {
         tggComplement(["unit", "variability"]),
       ],
     }),
+
+    // Map a PSS/E .raw case (`psse_case`) to a PSCAD project (`pscad_project`)
+    tggRule({
+      name: "PsseCaseToPscadProject",
+      sourceLang: "psse",
+      targetLang: "pscad",
+      priority: 10,
+      source: ($, v) =>
+        $["psse_case"]?.({
+          name: v("caseName"),
+          sbase: v("sbase"),
+          basfrq: v("basfrq"),
+        }),
+      target: ($, v) =>
+        $["pscad_project"]?.({
+          name: v("caseName"),
+        }),
+      where: (v) => [
+        tggEq(v("caseName"), v("caseName")),
+        tggComplement(["sbase", "basfrq", "rev", "nBuses", "nBranches", "nGenerators", "nLoads"]),
+      ],
+    }),
+
+    // Map a PSS/E dynamic block (`psse_dyr_record`) to a PSCAD component (`pscad_component`)
+    tggRule({
+      name: "PsseDyrRecordToPscadComponent",
+      sourceLang: "psse",
+      targetLang: "pscad",
+      priority: 10,
+      context: ($, v) => ({
+        source: $["psse_dyr_case"]?.({ name: v("caseName") }),
+        target: $["pscad_project"]?.({ name: v("caseName") }),
+      }),
+      source: ($, v) =>
+        $["psse_dyr_record"]?.({
+          name: v("compName"),
+          typeSpecifier: v("typeName"),
+        }),
+      target: ($, v) =>
+        $["pscad_component"]?.({
+          name: v("compName"),
+        }),
+      where: (v) => [
+        tggEq(v("compName"), v("compName")),
+        tggComplement(["typeSpecifier", "busNumber", "model", "machineId", "category", "namedParams"]),
+      ],
+    }),
+
+    // Map a PSS/E component port (`psse_port`) to a PSCAD schematic port (`pscad_port`)
+    tggRule({
+      name: "PssePortToPscadPort",
+      sourceLang: "psse",
+      targetLang: "pscad",
+      priority: 15,
+      context: ($, v) => ({
+        source: $["psse_model"]?.({ name: v("parentName") }),
+        target: $["pscad_component"]?.({ name: v("parentName") }),
+      }),
+      source: ($, v) =>
+        $["psse_port"]?.({
+          name: v("portName"),
+          typeSpecifier: v("typeName"),
+          causality: v("dir"),
+        }),
+      target: ($, v) =>
+        $["pscad_port"]?.({
+          name: v("portName"),
+          typeSpecifier: v("typeName"),
+        }),
+      where: (v) => [
+        tggEq(v("portName"), v("portName")),
+        tggTypeMap(v("typeName"), v("typeName"), "pscad"),
+        tggComplement(["causality", "unit", "isConnectorPort"]),
+      ],
+    }),
   ],
 };

@@ -89,19 +89,40 @@ export interface CsmfBlockRuntimeState {
   output: number;
 }
 
+const SIM_CYCLE_BREAKER_KINDS = new Set<CsmfBlockKind>([
+  "const",
+  "sensor_v",
+  "sensor_i",
+  "upramp",
+  "tbreakn",
+  "bin_delay",
+  "time_sig",
+  "pi",
+  "lag",
+  "leadlag",
+  "integral",
+  "fp_int",
+  "trans_filt",
+  "ratelimit",
+  "rms3ph",
+]);
+
 export class CsmfControlGraph {
   public readonly blocks: CsmfBlockRuntimeState[];
   public readonly blockMap = new Map<string, number>();
   private readonly dt: number;
+  private readonly delayEdges = new Set<string>();
+  private readonly prevOutputs: Float64Array;
   /** Elapsed simulation time, advanced by one `dt` after each `step()`. */
   private elapsed = 0;
 
   constructor(configs: CsmfBlockConfig[], dt: number, nominalFreqHz = 60.0) {
     this.dt = dt;
-    const sorted = CsmfControlGraph.topologicalSort(configs);
+    const { ordered, delayEdges } = CsmfControlGraph.topologicalSortWithCycles(configs);
+    for (const e of delayEdges) this.delayEdges.add(e);
     const rmsWin = Math.max(2, Math.round(1.0 / (nominalFreqHz * dt)));
 
-    this.blocks = sorted.map((cfg, idx) => {
+    this.blocks = ordered.map((cfg, idx) => {
       this.blockMap.set(cfg.id, idx);
       const p = cfg.params ?? {};
       const defaultSigns =
@@ -128,6 +149,10 @@ export class CsmfControlGraph {
         output: cfg.kind === "const" ? initConst : 0,
       };
     });
+    this.prevOutputs = new Float64Array(this.blocks.length);
+    for (let i = 0; i < this.blocks.length; i++) {
+      this.prevOutputs[i] = this.blocks[i]!.output;
+    }
 
     // Resolve upstream block indices
     for (const st of this.blocks) {
@@ -169,36 +194,154 @@ export class CsmfControlGraph {
   }
 
   /**
-   * Performs Kahn's topological sort on CSMF blocks, breaking feedback loops at dynamic
-   * delay/state blocks ('pi', 'lag', 'leadlag').
+   * Performs deterministic canonical SCC-aware Kahn topological sort on CSMF blocks,
+   * breaking feedback loops at dynamic delay/state blocks ('pi', 'lag', 'integral', 'leadlag', etc.)
+   * independent of input array order.
    */
   public static topologicalSort(configs: CsmfBlockConfig[]): CsmfBlockConfig[] {
-    if (configs.length <= 1) return [...configs];
+    return CsmfControlGraph.topologicalSortWithCycles(configs).ordered;
+  }
 
-    const byId = new Map<string, CsmfBlockConfig>();
-    for (const c of configs) byId.set(c.id, c);
-
-    const visited = new Set<string>();
-    const visiting = new Set<string>();
-    const result: CsmfBlockConfig[] = [];
-
-    const visit = (cfg: CsmfBlockConfig) => {
-      if (visited.has(cfg.id)) return;
-      if (visiting.has(cfg.id)) return; // Break algebraic/feedback cycle at state boundary
-      visiting.add(cfg.id);
-      for (const inpId of cfg.inputs ?? []) {
-        const up = byId.get(inpId);
-        if (up) visit(up);
+  private static topologicalSortWithCycles(configs: CsmfBlockConfig[]): {
+    ordered: CsmfBlockConfig[];
+    delayEdges: Set<string>;
+  } {
+    if (configs.length <= 1) {
+      const delayEdges = new Set<string>();
+      if (configs.length === 1 && (configs[0]!.inputs ?? []).includes(configs[0]!.id)) {
+        delayEdges.add(`${configs[0]!.id}->${configs[0]!.id}`);
       }
-      visiting.delete(cfg.id);
-      visited.add(cfg.id);
-      result.push(cfg);
+      return { ordered: [...configs], delayEdges };
+    }
+
+    const canonical = [...configs].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+    const byId = new Map<string, CsmfBlockConfig>();
+    for (const c of canonical) byId.set(c.id, c);
+
+    let index = 0;
+    const indices = new Map<string, number>();
+    const lowlink = new Map<string, number>();
+    const onStack = new Set<string>();
+    const stack: string[] = [];
+    const sccs: string[][] = [];
+
+    const strongConnect = (id: string) => {
+      indices.set(id, index);
+      lowlink.set(id, index);
+      index++;
+      stack.push(id);
+      onStack.add(id);
+
+      const b = byId.get(id)!;
+      const deps = [...(b.inputs ?? [])].sort();
+      for (const inp of deps) {
+        if (!byId.has(inp)) continue;
+        if (!indices.has(inp)) {
+          strongConnect(inp);
+          lowlink.set(id, Math.min(lowlink.get(id)!, lowlink.get(inp)!));
+        } else if (onStack.has(inp)) {
+          lowlink.set(id, Math.min(lowlink.get(id)!, indices.get(inp)!));
+        }
+      }
+
+      if (lowlink.get(id) === indices.get(id)) {
+        const comp: string[] = [];
+        while (true) {
+          const w = stack.pop()!;
+          onStack.delete(w);
+          comp.push(w);
+          if (w === id) break;
+        }
+        sccs.push(comp);
+      }
     };
 
-    for (const c of configs) {
-      visit(c);
+    for (const c of canonical) {
+      if (!indices.has(c.id)) strongConnect(c.id);
     }
-    return result;
+
+    const delayEdges = new Set<string>();
+    for (const comp of sccs) {
+      if (comp.length === 1) {
+        const only = byId.get(comp[0]!)!;
+        if ((only.inputs ?? []).includes(only.id)) delayEdges.add(`${only.id}->${only.id}`);
+        continue;
+      }
+      const compSet = new Set(comp);
+      let anyBroken = false;
+      for (const id of comp) {
+        const b = byId.get(id)!;
+        for (const inp of b.inputs ?? []) {
+          if (!compSet.has(inp)) continue;
+          const src = byId.get(inp)!;
+          if (SIM_CYCLE_BREAKER_KINDS.has(src.kind)) {
+            delayEdges.add(`${inp}->${id}`);
+            anyBroken = true;
+          }
+        }
+      }
+      if (!anyBroken) {
+        const sortedComp = [...comp].sort();
+        const firstId = sortedComp[0]!;
+        const b = byId.get(firstId)!;
+        for (const inp of b.inputs ?? []) {
+          if (compSet.has(inp)) delayEdges.add(`${inp}->${firstId}`);
+        }
+      }
+    }
+
+    const adj = new Map<string, string[]>();
+    const inDeg = new Map<string, number>();
+    for (const c of canonical) {
+      adj.set(c.id, []);
+      inDeg.set(c.id, 0);
+    }
+    for (const c of canonical) {
+      const seen = new Set<string>();
+      for (const inp of c.inputs ?? []) {
+        if (!byId.has(inp) || seen.has(inp)) continue;
+        seen.add(inp);
+        if (delayEdges.has(`${inp}->${c.id}`)) continue;
+        adj.get(inp)!.push(c.id);
+        inDeg.set(c.id, (inDeg.get(c.id) ?? 0) + 1);
+      }
+    }
+
+    const ordered: CsmfBlockConfig[] = [];
+    const emitted = new Set<string>();
+    const ready: string[] = [];
+    for (const c of canonical) {
+      if ((inDeg.get(c.id) ?? 0) === 0) ready.push(c.id);
+    }
+    ready.sort();
+
+    while (ordered.length < canonical.length) {
+      if (ready.length === 0) {
+        for (const c of canonical) {
+          if (!emitted.has(c.id)) {
+            for (const inp of c.inputs ?? []) {
+              if (byId.has(inp) && !emitted.has(inp)) delayEdges.add(`${inp}->${c.id}`);
+            }
+            ready.push(c.id);
+            break;
+          }
+        }
+      }
+      const nextId = ready.shift()!;
+      if (emitted.has(nextId)) continue;
+      emitted.add(nextId);
+      ordered.push(byId.get(nextId)!);
+      for (const dst of adj.get(nextId) ?? []) {
+        const nd = (inDeg.get(dst) ?? 1) - 1;
+        inDeg.set(dst, nd);
+        if (nd === 0 && !emitted.has(dst)) {
+          ready.push(dst);
+          ready.sort();
+        }
+      }
+    }
+
+    return { ordered, delayEdges };
   }
 
   /**
@@ -210,6 +353,9 @@ export class CsmfControlGraph {
     getExternalSignal?: ((signalId: string) => number | undefined) | undefined,
   ): void {
     const dt = this.dt;
+    for (let i = 0; i < this.blocks.length; i++) {
+      this.prevOutputs[i] = this.blocks[i]!.output;
+    }
 
     for (let i = 0; i < this.blocks.length; i++) {
       const b = this.blocks[i]!;
@@ -218,7 +364,11 @@ export class CsmfControlGraph {
 
       const getInVal = (k: number): number => {
         const idx = b.inputIndices[k] ?? -1;
-        if (idx >= 0) return this.blocks[idx]!.output;
+        if (idx >= 0) {
+          const inpId = this.blocks[idx]!.config.id;
+          const usePrev = idx >= i || this.delayEdges.has(`${inpId}->${cfg.id}`);
+          return usePrev ? (this.prevOutputs[idx] ?? 0) : this.blocks[idx]!.output;
+        }
         if (getExternalSignal) {
           const inpName = cfg.inputs?.[k];
           if (inpName) {
@@ -471,8 +621,7 @@ export class CsmfControlGraph {
         }
         case "select": {
           // Two-input selector: inputs [A, B, Ctrl]; A passes when Ctrl equals the integer selection value.
-          const idx2 = b.inputIndices[2] ?? -1;
-          const ctrl = idx2 >= 0 ? this.blocks[idx2]!.output : 0;
+          const ctrl = getInVal(2);
           const opval = Number(p["A"] ?? p["OPVAL"] ?? 1);
           y = Math.trunc(ctrl) === Math.trunc(opval) ? u0 : u1;
           break;

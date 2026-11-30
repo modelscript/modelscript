@@ -15,6 +15,8 @@ import {
   isPsseSavBuffer,
   lintPsse,
   parseIdv,
+  parseNativePtiSav,
+  parsePsseOut,
   parsePsseSav,
   parsePsseSavWithDiagnostics,
   parseRaw,
@@ -25,6 +27,8 @@ import {
   PsseSavParseError,
   psseSavSoaCodec,
   readPsseOutWindow,
+  serializeNativePtiSav,
+  serializePsseOut,
   serializePsseRaw,
   serializePsseSav,
   serializePsseSeq,
@@ -581,5 +585,177 @@ Q
     assert.equal(flatInsp.detectedVersion, 33);
     assert.ok(flatInsp.busLabels.includes("BUS_ALPHA"));
     assert.ok(flatInsp.busLabels.includes("BUS_BETA"));
+
+    // 4. Complete native PTI v34 Fortran-framed .sav round-trip preserves buses, DC, switching devices & substations
+    const richCase = parseRaw(`0, 100.0, 34, 0, 1, 60.0 /
+PTI COMPLETE ROUNDTRIP
+LINE 2
+1, 'NORTH_500   ', 500.0, 3, 1, 1, 1, 1.02, 0.0
+2, 'SOUTH_230   ', 230.0, 1, 1, 1, 1, 1.00, -3.5
+3, 'TERT_13     ', 13.8, 1, 1, 1, 1, 1.00, -4.0
+0 / END OF BUS DATA
+0 / END OF LOAD DATA
+0 / END OF FIXED SHUNT DATA
+1, '1 ', 100.0, 10.0, 200.0, -200.0, 1.02, 0, 100.0, 0.0, 0.2, 0.0, 0.0, 1.0, 1, 100.0, 200.0, 0.0
+0 / END OF GENERATOR DATA
+1, 2, '1 ', 0.002, 0.04, 0.01, 300.0, 350.0, 400.0, 0, 0, 0, 0, 1, 1, 5.0
+0 / END OF BRANCH DATA, BEGIN SYSTEM SWITCHING DEVICE DATA
+1, 2, '99', 0.0001, 500.0, 500.0, 500.0, 1, 1, 1, 1, 'TIE_BRK'
+0 / END OF SYSTEM SWITCHING DEVICE DATA, BEGIN TRANSFORMER DATA
+1, 2, 3, '1 ', 1, 2, 1, 0.0, 0.0, 2, 'AUTO_3W', 1, 1, 1.0
+0.001, 0.08, 100.0, 0.002, 0.09, 100.0, 0.003, 0.10, 100.0, 1.01, -1.5
+1.0, 500.0, 0.0, 300.0, 300.0, 300.0, 0, 0, 1.1, 0.9, 1.1, 0.9, 33, 0, 0.0, 0.0, 0.0
+1.0, 230.0, 0.0, 250.0, 250.0, 250.0
+1.02, 13.8, -30.0, 100.0, 100.0, 100.0
+0 / END OF TRANSFORMER DATA
+0 / END OF AREA DATA
+'HVDC_1', 1, 2.5, 100.0, 500.0, 0.0, 0.0, 0.0
+1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
+2, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
+0 / END OF TWO-TERMINAL DC DATA
+'VSC_1', 1, 1.5, 1, 1.0
+1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
+2, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
+0 / END OF VSC DC DATA
+0 / END OF SWITCHED SHUNT DATA
+0 / BEGIN SUBSTATION DATA
+10, 'NORTH_SUB', 40.0, -74.0, 1.0
+101, 'N1', 1, 1
+102, 'N2', 1, 1
+0 / END OF NODE DATA
+101, 102, '1 ', 0.0001, 400.0, 400.0, 400.0, 1, 1, 'BRK_101'
+0 / END OF SWITCH DATA
+'BRANCH', 1, 2, 0, '1 ', 102
+0 / END OF TERMINAL DATA
+0 / END OF SUBSTATION DATA
+Q
+`);
+    const nativeFullBuf = serializeNativePtiSav(richCase);
+    assert.equal(isNativeSiemensPtiSavBuffer(nativeFullBuf), true);
+    const nativeFullInsp = inspectPsseSavBuffer(nativeFullBuf);
+    assert.equal(nativeFullInsp.format, "siemens_pti_sav");
+    assert.equal(nativeFullInsp.detectedVersion, 34);
+    assert.equal(
+      nativeFullInsp.diagnostics.some((d) => d.severity === "error"),
+      false,
+    );
+
+    const diagFull = parsePsseSavWithDiagnostics(nativeFullBuf);
+    assert.equal(diagFull.ok, true);
+    assert.equal(diagFull.psseCase?.buses.size, 3);
+    assert.equal(diagFull.psseCase?.transformers[0]?.cz, 2);
+    assert.equal(diagFull.psseCase?.transformers[0]?.x23, 0.09);
+    assert.equal(diagFull.psseCase?.transformers[0]?.windv3, 1.02);
+    assert.equal(diagFull.psseCase?.twoTerminalDc[0]?.ipr, 1);
+    assert.equal(diagFull.psseCase?.vscDc[0]?.ibus2, 2);
+    assert.equal(diagFull.psseCase?.systemSwitchingDevices?.length, 1);
+    assert.equal(diagFull.psseCase?.substations?.[0]?.terminals[0]?.j, 2);
+
+    const parsedDirect = parseNativePtiSav(nativeFullBuf);
+    assert.equal(parsedDirect.buses.size, 3);
+    assert.equal(parsePsseSav(nativeFullBuf).buses.size, 3);
+  });
+
+  it("unifies serializePsseOut with streamPsseOut/readPsseOutWindow and parses native PTI v33 Fortran .out", async () => {
+    const outBuf = serializePsseOut(
+      {
+        t: [0.0, 0.01, 0.02, 0.03],
+        states: ["delta_Bus1_deg", "Vm_Bus1_pu"],
+        y: [
+          [10.0, 10.5, 11.2, 11.8],
+          [1.02, 1.01, 1.0, 0.995],
+        ],
+        variables: {},
+        summary: {
+          convergedPowerFlow: true,
+          stable: true,
+          faultBus: 1,
+          faultStartSec: 0,
+          faultClearSec: 0,
+          maxRotorAngleSpreadDeg: 1.8,
+          maxFreqDeviationHz: 0.02,
+          minBusVoltagePu: 0.995,
+        },
+      },
+      "UNIFIED STREAM TEST",
+    );
+
+    // Works seamlessly across all three readers: parsePsseOut, readPsseOutWindow, and streamPsseOut
+    const parsed = parsePsseOut(outBuf);
+    assert.equal(parsed.caseTitle, "UNIFIED STREAM TEST");
+    assert.deepEqual(parsed.channelNames, ["delta_Bus1_deg", "Vm_Bus1_pu"]);
+    assert.equal(parsed.time.length, 4);
+    assert.ok(Math.abs(parsed.byName["delta_Bus1_deg"]![3]! - 11.8) < 1e-9);
+
+    const win = await readPsseOutWindow(
+      {
+        byteLength: outBuf.byteLength,
+        read: (offset, length) => outBuf.subarray(offset, offset + length),
+      },
+      1,
+      2,
+    );
+    assert.equal(win.frames.length, 2);
+    assert.ok(Math.abs(win.frames[0]!.time - 0.01) < 1e-9);
+    assert.ok(Math.abs(win.frames[1]!.values[1]! - 1.0) < 1e-9);
+
+    const streamed: number[] = [];
+    async function* chunks() {
+      yield outBuf.subarray(0, 64);
+      yield outBuf.subarray(64);
+    }
+    const streamRes = await streamPsseOut(chunks(), (f) => streamed.push(f.time));
+    assert.equal(streamRes.framesEmitted, 4);
+    assert.deepEqual(streamed, [0.0, 0.01, 0.02, 0.03]);
+
+    // Legacy native Siemens PTI v33 Fortran .out sequential record buffer
+    const buildRec = (payload: Uint8Array): Uint8Array => {
+      const rec = new Uint8Array(8 + payload.byteLength);
+      const dv = new DataView(rec.buffer);
+      dv.setUint32(0, payload.byteLength, true);
+      rec.set(payload, 4);
+      dv.setUint32(4 + payload.byteLength, payload.byteLength, true);
+      return rec;
+    };
+    const enc = new TextEncoder();
+    const r0 = new Uint8Array(4);
+    new DataView(r0.buffer).setFloat32(0, -1.0, true);
+    const r1 = enc.encode("PTI V33 DYNAMIC RUN                                         ");
+    const r2 = enc.encode("CASE LINE 2                                                 ");
+    const r3 = new Uint8Array(4);
+    new DataView(r3.buffer).setInt32(0, 2, true);
+    const r4 = enc.encode("ANGL 1 [BUS1]                   VOLT 1 [BUS1]                   ");
+    const mkFrame = (t: number, v0: number, v1: number) => {
+      const f = new Uint8Array(12);
+      const dv = new DataView(f.buffer);
+      dv.setFloat32(0, t, true);
+      dv.setFloat32(4, v0, true);
+      dv.setFloat32(8, v1, true);
+      return buildRec(f);
+    };
+    const eofSentinel = new Uint8Array(4);
+    new DataView(eofSentinel.buffer).setFloat32(0, -1.0, true);
+    const parts = [
+      buildRec(r0),
+      buildRec(r1),
+      buildRec(r2),
+      buildRec(r3),
+      buildRec(r4),
+      mkFrame(0, 5.0, 1.01),
+      mkFrame(0.05, 6.5, 0.98),
+      buildRec(eofSentinel),
+    ];
+    const totalLen = parts.reduce((acc, p) => acc + p.byteLength, 0);
+    const ptiOutBuf = new Uint8Array(totalLen);
+    let pos = 0;
+    for (const p of parts) {
+      ptiOutBuf.set(p, pos);
+      pos += p.byteLength;
+    }
+    const decodedPtiOut = parsePsseOut(ptiOutBuf);
+    assert.equal(decodedPtiOut.channelNames.length, 2);
+    assert.equal(decodedPtiOut.channelNames[0], "ANGL 1 [BUS1]");
+    assert.equal(decodedPtiOut.time.length, 2);
+    assert.ok(Math.abs(decodedPtiOut.channels[0]![1]! - 6.5) < 1e-4);
   });
 });

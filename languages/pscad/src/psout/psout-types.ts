@@ -63,4 +63,5 @@ export interface PscadPsoutWriteOptions {
   pageSize?: 1024 | 2048 | 4096 | undefined;
   runDescription?: string | undefined;
   createdEpochSec?: number | undefined;
+  valueType?: "real64" | "real32" | "int32" | undefined;
 }

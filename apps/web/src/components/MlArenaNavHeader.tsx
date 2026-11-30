@@ -20,6 +20,7 @@ export { isMlArenaPathname };
 
 const ICON_MAP = {
   arena: BeakerIcon,
+  envs: BeakerIcon,
   datasets: DatabaseIcon,
   models: CpuIcon,
   runs: PulseIcon,

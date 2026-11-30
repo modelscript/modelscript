@@ -64,10 +64,12 @@ export interface PscadSimulationPipelineOptions {
    */
   strict?: boolean | undefined;
   /**
-   * When true, fail simulation with a `P6100` error if EMT netlist lowering coverage is below 90%
-   * or if the extracted netlist contains no sources.
+   * When true (default), fail simulation with a `P6100` error if EMT netlist lowering coverage
+   * is below 90% or if the extracted netlist contains no sources.
    */
   strictNetlist?: boolean | undefined;
+  /** Opt-in override allowing synthetic companion fallback even when `strictNetlist` is unset. */
+  allowSyntheticFallback?: boolean | undefined;
   /** Optional `fmi-ls-emt` Norton-companion instances (e.g. compiled Modelica electrical leaves) keyed by component/FMU ID. */
   fmuCompanions?: Map<string, FmiLsEmtCompanionInstance> | undefined;
   /** Optional `.snp` snapshot object or serialized text to warm-start the EMT solver. */
@@ -178,6 +180,7 @@ export function runPscadSimulationPipeline(options: PscadSimulationPipelineOptio
     fidelitySummary: `${coverage.lowered}/${coverage.simulatable} simulatable components lowered (${(coverage.ratio * 100).toFixed(0)}%)`,
   };
   let strictNetlistFailed = false;
+  const effectiveStrictNetlist = options.allowSyntheticFallback ? false : (options.strictNetlist ?? true);
   if (coverage.simulatable > 0 && coverage.ratio < 0.9) {
     const top = coverage.dropped
       .slice(0, 5)
@@ -186,10 +189,10 @@ export function runPscadSimulationPipeline(options: PscadSimulationPipelineOptio
     diagnostics.push({
       code: "P6100",
       rule: "emt-netlist-coverage",
-      severity: options.strictNetlist ? "error" : "warning",
+      severity: effectiveStrictNetlist ? "error" : "warning",
       message: `Only ${coverage.lowered} of ${coverage.simulatable} simulatable components are supported by the EMT netlist; unsupported: ${top}.`,
     });
-    if (options.strictNetlist) {
+    if (effectiveStrictNetlist) {
       strictNetlistFailed = true;
     }
   }
@@ -203,7 +206,7 @@ export function runPscadSimulationPipeline(options: PscadSimulationPipelineOptio
     netlist.branches.length === 0 &&
     netlist.transformers.length === 0 &&
     netlist.transmissionLines.length === 0;
-  if (options.strictNetlist && !hasActiveSource && !isControlOnly) {
+  if (effectiveStrictNetlist && !hasActiveSource && !isControlOnly) {
     diagnostics.push({
       code: "P6100",
       rule: "emt-netlist-coverage",
@@ -223,12 +226,13 @@ export function runPscadSimulationPipeline(options: PscadSimulationPipelineOptio
     });
   }
 
-  if (netlist.customFortranBlocks && netlist.customFortranBlocks.length > 0) {
+  const userScriptFortranBlocks = (netlist.customFortranBlocks ?? []).filter((b) => Boolean(b.scriptSource?.trim()));
+  if (userScriptFortranBlocks.length > 0) {
     diagnostics.push({
       code: "P6104",
       rule: "fortran-companion-fallback",
       severity: "warning",
-      message: `${netlist.customFortranBlocks.length} custom Fortran (DSDYN/DSOUT) block(s) detected; provide clean-room AssemblyScript fmi-ls-emt companions via compileAssemblyScriptCompanion for native WASM execution.`,
+      message: `${userScriptFortranBlocks.length} custom Fortran (DSDYN/DSOUT) block(s) detected; provide clean-room AssemblyScript fmi-ls-emt companions via compileAssemblyScriptCompanion for native WASM execution.`,
     });
   }
 

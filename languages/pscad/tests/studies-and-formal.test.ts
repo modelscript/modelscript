@@ -62,34 +62,34 @@ describe("PSCAD Tier 1/2 Studies & Phase 3 Formal Verification", () => {
     assert.ok(ssci.summary.includes("SSR/SSCI Screening"));
   });
 
-  it("M6084-M6088, UDM ArraySegmentState, and ProofManifest verify EMT models", () => {
+  it("M6090-M6094, UDM ArraySegmentState, and ProofManifest verify EMT models", () => {
     const project = parsePscx(SAMPLE_PSCX);
     const netlist = extractEmtNetlist(project);
 
-    // M6084: Hybrid Zeno chattering on inverted comparator hysteresis
+    // M6090: Hybrid Zeno chattering on inverted comparator hysteresis
     const blocks: EmtControlBlock[] = [
       { id: "CMP1", kind: "compar", inputs: ["IN1"], params: { lo: 1.05, hi: 0.95 } },
       { id: "G1", kind: "gain", inputs: ["IN1"], params: { G: 120.0 } },
     ];
     const hybridDiags = verifySwitchingHybridConsistency(netlist, blocks);
-    assert.ok(hybridDiags.some((d) => d.code === "M6084"));
+    assert.ok(hybridDiags.some((d) => d.code === "M6090"));
 
-    // M6085: IC3 unbounded lockout safety
+    // M6091: IC3 unbounded lockout safety
     const safeLockout = verifyProtectionLockoutIc3({ breakerId: "BRK1", enforceLockoutInterlock: true });
     assert.equal(safeLockout.isProvenSafe, true);
     const unsafeLockout = verifyProtectionLockoutIc3({ breakerId: "BRK2", enforceLockoutInterlock: false });
     assert.equal(unsafeLockout.isProvenSafe, false);
-    assert.ok(unsafeLockout.diagnostics.some((d) => d.code === "M6085"));
+    assert.ok(unsafeLockout.diagnostics.some((d) => d.code === "M6091"));
 
-    // M6086: HJI adversarial PLL reachability + ConstrainedZonotope
+    // M6092: HJI adversarial PLL reachability + ConstrainedZonotope
     const hji = verifyPllAdversarialReachabilityHji({ componentId: "PLL1", maxPhaseJumpRad: 0.2, tEndSec: 0.01 });
     assert.ok(hji.constrainedCurrentHull[0] <= hji.constrainedCurrentHull[1]);
 
-    // M6087: Relational 2-safety Lipschitz robustness
+    // M6093: Relational 2-safety Lipschitz robustness
     const relDiags = verifyControlLoopRelationalRobustness(blocks, 50.0);
-    assert.ok(relDiags.some((d) => d.code === "M6087"));
+    assert.ok(relDiags.some((d) => d.code === "M6093"));
 
-    // M6088: Polyglot drift
+    // M6094: Polyglot drift
     netlist.branches.push({
       id: "LINE_1",
       kind: "transmission_line",
@@ -102,7 +102,7 @@ describe("PSCAD Tier 1/2 Studies & Phase 3 Formal Verification", () => {
     const driftDiags = verifyPscadPolyglotDrift(netlist, [
       { lang: "psse", uri: "grid.raw", component: "LINE_1", param: "r", value: 1.5 },
     ]);
-    assert.ok(driftDiags.some((d) => d.code === "M6088"));
+    assert.ok(driftDiags.some((d) => d.code === "M6094"));
 
     // Fortran UDM ArraySegmentState loop OOB check
     const fortranCode = `
@@ -136,7 +136,7 @@ describe("PSCAD Tier 1/2 Studies & Phase 3 Formal Verification", () => {
     assert.equal(manifest.isCertifiedCompliant, true);
     assert.equal(manifest.compositeRootHash.length, 64);
 
-    // Auto CSMF -> IC3 lockout extractor (M6085)
+    // Auto CSMF -> IC3 lockout extractor (M6091)
     const autoLockoutDiags = verifyControlBlocksLockoutIc3([
       {
         id: "TRIP_DRV",
@@ -153,7 +153,7 @@ describe("PSCAD Tier 1/2 Studies & Phase 3 Formal Verification", () => {
         actuator: { type: "breaker_status", targetId: "BRK_MAIN" },
       },
     ]);
-    assert.ok(autoLockoutDiags.some((d) => d.code === "M6085"));
+    assert.ok(autoLockoutDiags.some((d) => d.code === "M6091"));
 
     // ReducedProductState Fortran UDM numerical safety (div-by-zero + negative SQRT)
     const numHazards = analyzeUdmNumericalSafety(`

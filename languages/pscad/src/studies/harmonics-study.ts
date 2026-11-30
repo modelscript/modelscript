@@ -65,6 +65,8 @@ export interface HarmonicsStudyReport {
   nominalFrequencyHz: number;
   limits: Ieee519Limits;
   voltageHarmonics: HarmonicDistortionResult;
+  currentHarmonics: HarmonicDistortionResult;
+  currentTddPercent: number;
   orders: HarmonicOrderEntry[];
   frequencyScan: FrequencyScanResult;
   impedancePeaks: ImpedanceResonancePeak[];
@@ -146,6 +148,19 @@ export function runHarmonicsStudy(
 
   const voltageHarmonics = evaluateHarmonicDistortion(sim.time, va, f0, maxOrder);
 
+  // Find target branch connected to busId for IEEE 519 branch current harmonics & TDD
+  const netExt = netlist as unknown as EmtNetlistInput;
+  const connectedBranch = (netlist.branches ?? []).find((b) => b.fromBus === busId || b.toBus === busId);
+  const connectedSwitch = (netExt.switches ?? []).find((s) => s.fromBus === busId || s.toBus === busId);
+  const connectedXfmr = (netlist.transformers ?? []).find((t) => t.fromBus === busId || t.toBus === busId);
+  const targetBranchId = connectedBranch?.id ?? connectedSwitch?.id ?? connectedXfmr?.id;
+  const iTrace =
+    (targetBranchId ? sim.branchCurrents.get(targetBranchId) : undefined) ??
+    sim.branchCurrents.values().next().value ??
+    new Float64Array(sim.time.length);
+  const currentHarmonics = evaluateHarmonicDistortion(sim.time, iTrace, f0, maxOrder);
+  const currentTddPercent = currentHarmonics.thdPercent;
+
   const orders: HarmonicOrderEntry[] = [];
   let allIndividualPass = true;
   const h1Mag = Math.max(1e-9, voltageHarmonics.harmonics[0] ?? 1);
@@ -198,10 +213,12 @@ export function runHarmonicsStudy(
   }
 
   const thdPassed = voltageHarmonics.thdPercent <= limits.voltageThdLimitPercent;
-  const overallPassed = thdPassed && allIndividualPass;
+  const tddPassed = currentTddPercent <= limits.currentTddLimitPercent;
+  const overallPassed = thdPassed && allIndividualPass && tddPassed;
   const summary =
     `IEEE 519 Harmonics Study at '${busId}' (${nominalKv} kV): ` +
     `THD = ${voltageHarmonics.thdPercent.toFixed(3)}% (limit ${limits.voltageThdLimitPercent}%), ` +
+    `Current TDD = ${currentTddPercent.toFixed(3)}% (limit ${limits.currentTddLimitPercent}%), ` +
     `Max Individual = ${voltageHarmonics.maxIndividualHarmonicPercent.toFixed(3)}% at h=${voltageHarmonics.maxHarmonicOrder} ` +
     `(limit ${limits.voltageIndividualLimitPercent}%), Resonance Peaks = ${impedancePeaks.length} — ${overallPassed ? "PASS" : "FAIL"}.`;
 
@@ -212,6 +229,8 @@ export function runHarmonicsStudy(
     nominalFrequencyHz: f0,
     limits,
     voltageHarmonics,
+    currentHarmonics,
+    currentTddPercent: Number(currentTddPercent.toFixed(4)),
     orders,
     frequencyScan,
     impedancePeaks,

@@ -90,6 +90,7 @@ export interface PscadComponentLike {
   disabled?: boolean | undefined;
   z?: number | undefined;
   parameters: Record<string, string | number>;
+  line?: number | undefined;
   sourceRange?: { startOffset: number; endOffset: number } | undefined;
   ports?:
     | {
@@ -108,6 +109,7 @@ export interface PscadBusLike {
   position: { x: number; y: number };
   length?: number | undefined;
   vertices?: { x: number; y: number }[] | undefined;
+  line?: number | undefined;
   sourceRange?: { startOffset: number; endOffset: number } | undefined;
 }
 
@@ -117,6 +119,7 @@ export interface PscadWireLike {
   connectedPortIds?: string[] | undefined;
   startPortId?: string | undefined;
   endPortId?: string | undefined;
+  line?: number | undefined;
   sourceRange?: { startOffset: number; endOffset: number } | undefined;
 }
 
@@ -884,6 +887,51 @@ function parseSvgXmlToMarkup(
   return markup.length > 0 ? { markup, attrs } : undefined;
 }
 
+/**
+ * Horizontally mirrors an array of built-in X6 SVG markup items about `width / 2`
+ * while keeping text content forward-readable.
+ */
+function mirrorBuiltinMarkupHoriz(markup: X6Markup[], width: number): X6Markup[] {
+  return markup.map((item) => {
+    const a = item.attrs ? { ...item.attrs } : undefined;
+    if (!a) return item;
+    const tag = item.tagName.toLowerCase();
+    if (tag === "line") {
+      if (typeof a["x1"] === "number") a["x1"] = width - a["x1"];
+      if (typeof a["x2"] === "number") a["x2"] = width - a["x2"];
+    } else if (tag === "circle" || tag === "ellipse") {
+      if (typeof a["cx"] === "number") a["cx"] = width - a["cx"];
+    } else if (tag === "rect") {
+      if (a["refWidth"] === undefined && typeof a["x"] === "number" && typeof a["width"] === "number") {
+        a["x"] = width - a["x"] - a["width"];
+      }
+    } else if (tag === "polygon" || tag === "polyline") {
+      if (typeof a["points"] === "string") {
+        a["points"] = a["points"]
+          .trim()
+          .split(/\s+/)
+          .map((pair) => {
+            const [px, py] = pair.split(",").map(Number);
+            if (!Number.isFinite(px) || !Number.isFinite(py)) return pair;
+            return `${width - px!},${py!}`;
+          })
+          .join(" ");
+      }
+    } else if (tag === "path") {
+      const prevTf = typeof a["transform"] === "string" ? a["transform"] : "";
+      a["transform"] = prevTf ? `translate(${width}, 0) scale(-1, 1) ${prevTf}` : `translate(${width}, 0) scale(-1, 1)`;
+    } else if (tag === "text") {
+      if (typeof a["x"] === "number") a["x"] = width - a["x"];
+      if (typeof a["refX"] === "number") {
+        a["refX"] = a["refX"] <= 1 ? 1 - a["refX"] : width - a["refX"];
+      }
+      if (a["textAnchor"] === "start") a["textAnchor"] = "end";
+      else if (a["textAnchor"] === "end") a["textAnchor"] = "start";
+    }
+    return { ...item, attrs: a };
+  });
+}
+
 export interface PscadViewportOptions {
   /** Optional world-space bounding box to cull off-screen buses, components, and wires */
   viewport?: { minX: number; minY: number; maxX: number; maxY: number } | undefined;
@@ -1092,6 +1140,7 @@ export function buildPscadDiagram(
         name: bus.name,
         vbase,
         centerPosition: isVertical ? { x: anchorX, y: busY + height / 2 } : { x: bus.position.x, y: bus.position.y },
+        ...(typeof bus.line === "number" ? { line: bus.line } : {}),
         properties: busProps,
       },
     });
@@ -1248,6 +1297,22 @@ export function buildPscadDiagram(
           consumedLineIds.add(l.id);
         }
       }
+    }
+  }
+
+  // Build wireless virtual net lookup (portId -> net summaries, label -> endpoints)
+  const wirelessNetEntries = Object.entries(mod.wirelessNets ?? {});
+  const wirelessNetByPortId = new Map<string, Array<{ label: string; fanout: number }>>();
+  const wirelessNetByLabel = new Map<string, number>();
+  for (const [netLabel, portIds] of wirelessNetEntries) {
+    wirelessNetByLabel.set(netLabel, portIds.length);
+    for (const pid of portIds) {
+      let arr = wirelessNetByPortId.get(pid);
+      if (!arr) {
+        arr = [];
+        wirelessNetByPortId.set(pid, arr);
+      }
+      arr.push({ label: netLabel, fanout: portIds.length });
     }
   }
 
@@ -1739,6 +1804,9 @@ export function buildPscadDiagram(
         width = 44;
         height = 24;
       }
+      if (markup && cmp.mirror && !hasCustomSvgDef) {
+        markup = mirrorBuiltinMarkupHoriz(markup, width);
+      }
     }
 
     // Build ports positioned at their exact PSCAD local offset relative to component center
@@ -1784,8 +1852,7 @@ export function buildPscadDiagram(
       const seenPortIds = new Set<string>();
       for (const p of cmp.ports) {
         let group = "left";
-        const hasExactPos =
-          p.position !== undefined && (Math.abs(p.position.x) > 0.01 || Math.abs(p.position.y) > 0.01);
+        const hasExactPos = p.position !== undefined && Number.isFinite(p.position.x) && Number.isFinite(p.position.y);
         if (hasExactPos) {
           group = "exact";
         } else if (p.name.toLowerCase().includes("out") || p.name.toLowerCase().includes("term")) {
@@ -1975,6 +2042,37 @@ export function buildPscadDiagram(
     const labelColor = "var(--vscode-editor-foreground, var(--vscode-foreground, #0f172a))";
     const includeSublabel = Boolean(!hasCustomSvgDef && !isAnnotation && !isPageNav && !isProbeOrPin && ratingSubtitle);
 
+    const matchedWirelessNets: Array<{ label: string; fanout: number }> = [];
+    const seenNetLabels = new Set<string>();
+    for (const p of cmp.ports ?? []) {
+      const pId = p.id || `${cmp.id}_${p.name}`;
+      for (const hit of [...(wirelessNetByPortId.get(pId) ?? []), ...(wirelessNetByPortId.get(p.id) ?? [])]) {
+        if (!seenNetLabels.has(hit.label)) {
+          seenNetLabels.add(hit.label);
+          matchedWirelessNets.push(hit);
+        }
+      }
+    }
+    if (matchedWirelessNets.length === 0 && isProbeOrPin) {
+      const labelName = String(
+        cmp.parameters["Name"] ?? cmp.parameters["name"] ?? cmp.parameters["Label"] ?? cleanName,
+      ).trim();
+      const fanout = labelName ? wirelessNetByLabel.get(labelName) : undefined;
+      if (fanout !== undefined) {
+        matchedWirelessNets.push({ label: labelName, fanout });
+      }
+    }
+    const wirelessTooltip =
+      matchedWirelessNets.length > 0
+        ? matchedWirelessNets
+            .map((n) => `Virtual net '${n.label}' (${n.fanout} endpoint${n.fanout === 1 ? "" : "s"})`)
+            .join(" • ")
+        : undefined;
+    const wirelessBadgeText =
+      matchedWirelessNets.length > 0 && !isProbeOrPin && !isAnnotation && !isPageNav
+        ? `((${matchedWirelessNets.map((n) => n.label).join(",")}))`
+        : undefined;
+
     const baseMarkup: X6Markup[] = markup
       ? markup.some((m) => m.selector === "label")
         ? markup
@@ -1986,10 +2084,14 @@ export function buildPscadDiagram(
           { tagName: "text", selector: "label" },
         ];
 
-    const finalMarkup: X6Markup[] =
+    const withSublabel: X6Markup[] =
       includeSublabel && !baseMarkup.some((m) => m.selector === "sublabel")
         ? [...baseMarkup, { tagName: "text", selector: "sublabel" }]
         : baseMarkup;
+    const finalMarkup: X6Markup[] =
+      wirelessBadgeText && !withSublabel.some((m) => m.selector === "wirelessBadge")
+        ? [...withSublabel, { tagName: "text", selector: "wirelessBadge" }]
+        : withSublabel;
 
     cells.push({
       id: cmp.id,
@@ -2105,6 +2207,21 @@ export function buildPscadDiagram(
               },
             }
           : {}),
+        ...(wirelessBadgeText
+          ? {
+              wirelessBadge: {
+                text: wirelessBadgeText,
+                fill: "#0ea5e9",
+                fontSize: 8,
+                fontWeight: "600",
+                fontFamily: "monospace",
+                textAnchor: "middle",
+                textVerticalAnchor: "bottom",
+                refX: 0.5,
+                refY: -4,
+              },
+            }
+          : {}),
       },
       ports: portItems.length > 0 ? { groups: portGroups, items: portItems } : undefined,
       properties: nodeProperties,
@@ -2115,8 +2232,12 @@ export function buildPscadDiagram(
         definition: cmp.definitionName,
         name: cmp.instanceName,
         disabled: cmp.disabled,
+        flipX: Boolean(cmp.mirror),
+        ...(cmp.mirror ? { bakedMirror: true } : {}),
         parameters: cmp.parameters,
         ratingSubtitle: ratingSubtitle || undefined,
+        ...(matchedWirelessNets.length > 0 ? { wirelessNets: matchedWirelessNets, wirelessTooltip } : {}),
+        ...(typeof cmp.line === "number" ? { line: cmp.line } : {}),
         centerPosition: { x: cmp.position.x, y: cmp.position.y },
         properties: nodeProperties,
         interactive: buildPscadInteractiveBindings(cleanDefn, cmp),
@@ -2258,6 +2379,7 @@ export function buildPscadDiagram(
           connectedPorts: wire.connectedPortIds ?? [],
           sourcePoint: { x: firstPt.x, y: firstPt.y },
           targetPoint: { x: lastPt.x, y: lastPt.y },
+          ...(typeof wire.line === "number" ? { line: wire.line } : {}),
           sourceRange: wire.sourceRange,
         },
       });
@@ -2652,7 +2774,11 @@ export function renderPscadSvg(
     const w = c.width ?? 60;
     const h = c.height ?? 60;
     const cellKind = String(c.data?.["kind"] ?? "component");
-    const dataAttrs = ` data-id="${escapeHtml(c.id)}" data-kind="${escapeHtml(cellKind)}"`;
+    const lineNo = c.data?.["line"];
+    const lineAttr = typeof lineNo === "number" && lineNo > 0 ? ` data-line="${lineNo}"` : "";
+    const dataAttrs = ` data-id="${escapeHtml(c.id)}" data-kind="${escapeHtml(cellKind)}"${lineAttr}`;
+    const wirelessTip = typeof c.data?.["wirelessTooltip"] === "string" ? c.data["wirelessTooltip"] : undefined;
+    const titleEl = wirelessTip ? `    <title>${escapeHtml(wirelessTip)}</title>\n` : "";
 
     if (cellKind === "junction") {
       if (project.projectType === "library") return "";
@@ -2689,7 +2815,7 @@ export function renderPscadSvg(
       return res;
     } else if (c.markup && Array.isArray(c.markup) && c.markup.length > 0) {
       const rotStr = c.angle ? ` rotate(${c.angle}, ${w / 2}, ${h / 2})` : "";
-      let res = `  <g transform="translate(${c.x}, ${c.y})${rotStr}"${dataAttrs} style="cursor: pointer;">\n`;
+      let res = `  <g transform="translate(${c.x}, ${c.y})${rotStr}"${dataAttrs} style="cursor: pointer;">\n${titleEl}`;
       for (const m of c.markup) {
         const merged: X6MarkupAttr = {
           ...(m.attrs || {}),
@@ -2763,7 +2889,7 @@ export function renderPscadSvg(
       const name = rawName.includes(":") ? rawName.split(":").pop()! : rawName;
       const defn = String(c.data?.["definition"] || "Component");
       const rotStr = c.angle ? ` rotate(${c.angle}, ${w / 2}, ${h / 2})` : "";
-      let res = `  <g transform="translate(${c.x}, ${c.y})${rotStr}"${dataAttrs} style="cursor: pointer;">\n`;
+      let res = `  <g transform="translate(${c.x}, ${c.y})${rotStr}"${dataAttrs} style="cursor: pointer;">\n${titleEl}`;
       res += `    <rect width="${w}" height="${h}" rx="4" fill="${isDark ? "#1e293b" : "#f1f5f9"}" stroke="#38bdf8" stroke-width="1.5" />\n`;
       res += `    <text x="${w / 2}" y="${h / 2 - 4}" fill="${isDark ? "#f8fafc" : "#0f172a"}" font-size="10" font-weight="bold" font-family="sans-serif" text-anchor="middle">${escapeHtml(name)}</text>\n`;
       res += `    <text x="${w / 2}" y="${h / 2 + 10}" fill="#64748b" font-size="8" font-family="sans-serif" text-anchor="middle">${escapeHtml(defn)}</text>\n`;
@@ -2796,7 +2922,9 @@ export function renderPscadSvg(
       const stroke = resolveVar(lineAttrs?.stroke, isDark) ?? "#0284c7";
       const sw = lineAttrs?.strokeWidth ?? 2;
       const sda = lineAttrs?.strokeDasharray ? ` stroke-dasharray="${lineAttrs.strokeDasharray}"` : "";
-      elementsSvg += `  <path d="${pathData}" fill="none" stroke="${stroke}" stroke-width="${sw}"${sda} stroke-linecap="round" />\n`;
+      const lineNo = c.data?.["line"];
+      const lineAttr = typeof lineNo === "number" && lineNo > 0 ? ` data-line="${lineNo}"` : "";
+      elementsSvg += `  <path d="${pathData}" fill="none" stroke="${stroke}" stroke-width="${sw}"${sda} stroke-linecap="round" data-id="${escapeHtml(c.id)}"${lineAttr} />\n`;
     }
   }
 

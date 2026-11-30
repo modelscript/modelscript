@@ -30,12 +30,19 @@ export interface FortranExecutionContext {
   time?: number | undefined;
   dt?: number | undefined;
   firstStep?: boolean | undefined;
+  timezero?: boolean | undefined;
+  lastStep?: boolean | undefined;
   inputs?: ((portName: string) => number) | Record<string, number> | Map<string, number> | undefined;
   getInput?: ((portName: string) => number) | undefined;
   setOutput?: ((portName: string, value: number) => void) | undefined;
   outputs?: Record<string, number> | Map<string, number> | undefined;
   storf?: Float64Array | undefined;
   stori?: Int32Array | undefined;
+  storl?: Uint8Array | Int32Array | undefined;
+  stord?: Float64Array | undefined;
+  storc?: string[] | undefined;
+  nstorf?: number | undefined;
+  nstori?: number | undefined;
   locals?: Record<string, number | boolean | string> | undefined;
   arrays?: Record<string, RuntimeFortranArray> | undefined;
   onStatementSync?: ((line: number, locals: Record<string, number | boolean | string>) => void) | undefined;
@@ -230,15 +237,25 @@ export function buildStepFunction(
 
   const defaultStorf = new Float64Array(64);
   const defaultStori = new Int32Array(64);
+  const defaultStorl = new Uint8Array(64);
+  const defaultStord = new Float64Array(64);
+  const defaultStorc: string[] = new Array<string>(64).fill("");
 
   return function step(rawCtx: FortranExecutionContext = {}): void {
     const locals: Record<string, number | boolean | string> = rawCtx.locals ?? {};
     const arrays: Record<string, RuntimeFortranArray> = rawCtx.arrays ?? {};
     const storf = rawCtx.storf ?? defaultStorf;
     const stori = rawCtx.stori ?? defaultStori;
+    const storl = rawCtx.storl ?? defaultStorl;
+    const stord = rawCtx.stord ?? defaultStord;
+    const storc = rawCtx.storc ?? defaultStorc;
     const ctxTime = rawCtx.time ?? 0;
     const ctxDt = rawCtx.dt ?? 0.001;
     const ctxFirstStep = rawCtx.firstStep ?? false;
+    const ctxTimezero = rawCtx.timezero ?? (ctxTime === 0 || ctxFirstStep);
+    const ctxLastStep = rawCtx.lastStep ?? false;
+    // Converts 1-based Fortran STOR* index to 0-based typed array slot (keeping slot 0 compatible for legacy STORF(0) callers)
+    const stateBufIdx = (idx: number): number => (idx >= 1 ? idx - 1 : 0);
 
     const readInput = (portName: string): number => {
       if (typeof rawCtx.inputs === "function") return rawCtx.inputs(portName);
@@ -277,10 +294,15 @@ export function buildStepFunction(
       time: ctxTime,
       dt: ctxDt,
       firstStep: ctxFirstStep,
+      timezero: ctxTimezero,
+      lastStep: ctxLastStep,
       inputs: readInput,
       setOutput: writeOutput,
       storf,
       stori,
+      storl,
+      stord,
+      storc,
     };
 
     for (const [k, v] of Object.entries(initialConstants)) {
@@ -295,8 +317,12 @@ export function buildStepFunction(
       }
     }
 
-    let nstorf = 0;
-    let nstori = 0;
+    // Standard 1-based EMTDC storage cursors within this UDM's slice
+    let nstorf = rawCtx.nstorf ?? 1;
+    let nstori = rawCtx.nstori ?? 1;
+    let nstorl = 1;
+    let nstord = 1;
+    let nstorc = 1;
 
     function lookupUnit(nameUpper: string): FortranUnitAst | undefined {
       return inlineUnits.get(nameUpper) ?? moduleAst?.units.get(nameUpper);
@@ -548,6 +574,9 @@ export function buildStepFunction(
           const upper = expr.name.toUpperCase();
           if (upper === "NSTORF") return nstorf;
           if (upper === "NSTORI") return nstori;
+          if (upper === "NSTORL") return nstorl;
+          if (upper === "NSTORD") return nstord;
+          if (upper === "NSTORC") return nstorc;
           const val = locals[expr.name] ?? locals[expr.name.toLowerCase()] ?? locals[upper];
           if (val !== undefined) return val;
           return ctx.inputs(expr.name);
@@ -559,15 +588,23 @@ export function buildStepFunction(
           if (expr.name === "TIME") return ctx.time;
           if (expr.name === "DELT") return ctx.dt;
           if (expr.name === "FIRSTSTEP") return ctx.firstStep;
+          if (expr.name === "TIMEZERO") return ctx.timezero;
+          if (expr.name === "LASTSTEP") return ctx.lastStep;
           return 0;
         }
         case "state": {
           const rawIdx = evalExpr(expr.indexExpr);
-          const idx = Math.trunc(Number(rawIdx));
+          const bufIdx = stateBufIdx(Math.trunc(Number(rawIdx)));
           if (expr.array === "storf") {
-            return idx >= 0 && idx < ctx.storf.length ? ctx.storf[idx]! : 0;
+            return bufIdx >= 0 && bufIdx < ctx.storf.length ? ctx.storf[bufIdx]! : 0;
+          } else if (expr.array === "stori") {
+            return bufIdx >= 0 && bufIdx < ctx.stori.length ? ctx.stori[bufIdx]! : 0;
+          } else if (expr.array === "storl") {
+            return bufIdx >= 0 && bufIdx < ctx.storl.length ? Boolean(ctx.storl[bufIdx]) : false;
+          } else if (expr.array === "stord") {
+            return bufIdx >= 0 && bufIdx < ctx.stord.length ? ctx.stord[bufIdx]! : 0;
           } else {
-            return idx >= 0 && idx < ctx.stori.length ? ctx.stori[idx]! : 0;
+            return bufIdx >= 0 && bufIdx < ctx.storc.length ? ctx.storc[bufIdx]! : "";
           }
         }
         case "arrayConstructor": {
@@ -730,13 +767,16 @@ export function buildStepFunction(
       return String(evalExpr(expr));
     }
 
-    function assignTarget(expr: FortranExpr, val: number): void {
+    function assignTarget(expr: FortranExpr, val: number | boolean | string): void {
       if (expr.kind === "port") {
         ctx.setOutput(expr.portName, Number(val));
       } else if (expr.kind === "var") {
         const upper = expr.name.toUpperCase();
         if (upper === "NSTORF") nstorf = Math.trunc(Number(val));
         else if (upper === "NSTORI") nstori = Math.trunc(Number(val));
+        else if (upper === "NSTORL") nstorl = Math.trunc(Number(val));
+        else if (upper === "NSTORD") nstord = Math.trunc(Number(val));
+        else if (upper === "NSTORC") nstorc = Math.trunc(Number(val));
         else {
           locals[expr.name] = val;
           if (rawCtx.outputs instanceof Map) {
@@ -747,11 +787,17 @@ export function buildStepFunction(
         }
       } else if (expr.kind === "state") {
         const rawIdx = evalExpr(expr.indexExpr);
-        const idx = Math.trunc(Number(rawIdx));
+        const bufIdx = stateBufIdx(Math.trunc(Number(rawIdx)));
         if (expr.array === "storf") {
-          if (idx >= 0 && idx < ctx.storf.length) ctx.storf[idx] = Number(val);
+          if (bufIdx >= 0 && bufIdx < ctx.storf.length) ctx.storf[bufIdx] = Number(val);
+        } else if (expr.array === "stori") {
+          if (bufIdx >= 0 && bufIdx < ctx.stori.length) ctx.stori[bufIdx] = Math.trunc(Number(val));
+        } else if (expr.array === "storl") {
+          if (bufIdx >= 0 && bufIdx < ctx.storl.length) ctx.storl[bufIdx] = val ? 1 : 0;
+        } else if (expr.array === "stord") {
+          if (bufIdx >= 0 && bufIdx < ctx.stord.length) ctx.stord[bufIdx] = Number(val);
         } else {
-          if (idx >= 0 && idx < ctx.stori.length) ctx.stori[idx] = Math.trunc(Number(val));
+          if (bufIdx >= 0 && bufIdx < ctx.storc.length) ctx.storc[bufIdx] = String(val);
         }
       } else if (expr.kind === "arrayAccess") {
         const arr = getArray(expr.name);
@@ -873,16 +919,25 @@ export function buildStepFunction(
             ctx.setOutput(t.portName, Number(val));
           } else if (t.type === "state") {
             const rawIdx = evalExpr(t.indexExpr);
-            const idx = Math.trunc(Number(rawIdx));
+            const bufIdx = stateBufIdx(Math.trunc(Number(rawIdx)));
             if (t.array === "storf") {
-              if (idx >= 0 && idx < ctx.storf.length) ctx.storf[idx] = Number(val);
+              if (bufIdx >= 0 && bufIdx < ctx.storf.length) ctx.storf[bufIdx] = Number(val);
+            } else if (t.array === "stori") {
+              if (bufIdx >= 0 && bufIdx < ctx.stori.length) ctx.stori[bufIdx] = Math.trunc(Number(val));
+            } else if (t.array === "storl") {
+              if (bufIdx >= 0 && bufIdx < ctx.storl.length) ctx.storl[bufIdx] = val ? 1 : 0;
+            } else if (t.array === "stord") {
+              if (bufIdx >= 0 && bufIdx < ctx.stord.length) ctx.stord[bufIdx] = Number(val);
             } else {
-              if (idx >= 0 && idx < ctx.stori.length) ctx.stori[idx] = Math.trunc(Number(val));
+              if (bufIdx >= 0 && bufIdx < ctx.storc.length) ctx.storc[bufIdx] = String(val);
             }
           } else if (t.type === "var") {
             const upper = t.name.toUpperCase();
             if (upper === "NSTORF") nstorf = Math.trunc(Number(val));
             else if (upper === "NSTORI") nstori = Math.trunc(Number(val));
+            else if (upper === "NSTORL") nstorl = Math.trunc(Number(val));
+            else if (upper === "NSTORD") nstord = Math.trunc(Number(val));
+            else if (upper === "NSTORC") nstorc = Math.trunc(Number(val));
             else {
               locals[t.name] = val;
               if (rawCtx.outputs instanceof Map) {
@@ -895,8 +950,12 @@ export function buildStepFunction(
           break;
         }
         case "stateAdvance": {
-          if (stmt.array === "storf") nstorf += stmt.delta;
-          else if (stmt.array === "stori") nstori += stmt.delta;
+          const deltaVal = stmt.deltaExpr ? Math.trunc(Number(evalExpr(stmt.deltaExpr))) : stmt.delta;
+          if (stmt.array === "storf") nstorf += deltaVal;
+          else if (stmt.array === "stori") nstori += deltaVal;
+          else if (stmt.array === "storl") nstorl += deltaVal;
+          else if (stmt.array === "stord") nstord += deltaVal;
+          else if (stmt.array === "storc") nstorc += deltaVal;
           break;
         }
         case "if": {
@@ -1014,7 +1073,7 @@ export function buildStepFunction(
               const u = Number(evalExpr(inExpr));
               const dt = ctx.dt;
 
-              const sIdx = nstorf;
+              const sIdx = stateBufIdx(nstorf);
               nstorf += 2;
 
               let y: number;
@@ -1046,7 +1105,7 @@ export function buildStepFunction(
               if (!outExpr) break;
 
               const u = Number(evalExpr(inExpr));
-              const sIdx = nstorf++;
+              const sIdx = stateBufIdx(nstorf++);
 
               let y: number;
               if (ctx.firstStep) {
@@ -1070,7 +1129,7 @@ export function buildStepFunction(
               const u = Number(evalExpr(inExpr));
               const dt = ctx.dt;
 
-              const sIdx = nstorf;
+              const sIdx = stateBufIdx(nstorf);
               nstorf += 2;
 
               let y: number;
@@ -1107,7 +1166,7 @@ export function buildStepFunction(
               const u = Number(evalExpr(inExpr));
               const dt = ctx.dt;
 
-              const sIdx = nstorf;
+              const sIdx = stateBufIdx(nstorf);
               nstorf += 2;
 
               let y: number;
@@ -1145,7 +1204,7 @@ export function buildStepFunction(
               const u = Number(evalExpr(inExpr));
               const dt = ctx.dt;
 
-              const sIdx = nstorf;
+              const sIdx = stateBufIdx(nstorf);
               nstorf += 2;
 
               let y: number;

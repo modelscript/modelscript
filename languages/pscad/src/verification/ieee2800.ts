@@ -325,7 +325,7 @@ export function extractSequencePhasors(
 
     if (magV2 > 1e-3) {
       i2d[k] = (V2Re * I2Re + V2Im * I2Im) / magV2;
-      i2q[k] = Math.abs(V2Im * I2Re - V2Re * I2Im) / magV2;
+      i2q[k] = (V2Im * I2Re - V2Re * I2Im) / magV2;
     }
 
     // Track positive-sequence phase angle, frequency, and RoCoF
@@ -707,26 +707,51 @@ export function verifyIeee2800Compliance(
         : "Insufficient positive-sequence reactive current boost during voltage sag.",
     });
 
-    // Check 6: Clause 7.2.2.3.5 Post-Fault Active Power Recovery
-    let postFaultMaxEnvelope = 0;
-    let hasPostFaultWindow = false;
+    // Check 6: Clause 7.2.2.3.5 Post-Fault Active Power P(t) Recovery within 1.0 s of fault clearing
+    let pPreSum = 0;
+    let pPreCount = 0;
+    const pTraj = new Float64Array(n);
     for (let i = 0; i < n; i++) {
-      if (time[i]! > faultEnd) {
-        hasPostFaultWindow = true;
-        if (envelopes[i]! > postFaultMaxEnvelope) postFaultMaxEnvelope = envelopes[i]!;
+      const pVal =
+        vPoiAbc && iIbrAbc
+          ? (vPoiAbc.a[i]! * iIbrAbc.a[i]! + vPoiAbc.b[i]! * iIbrAbc.b[i]! + vPoiAbc.c[i]! * iIbrAbc.c[i]!) / 1.5
+          : sequencePhasors.v1[i]! * sequencePhasors.i1d[i]!;
+      pTraj[i] = pVal;
+      if (time[i]! < faultStart) {
+        pPreSum += pVal;
+        pPreCount++;
       }
     }
-    const recoveryRatio = !hasPostFaultWindow || iPreFault <= 0 ? 1.0 : postFaultMaxEnvelope / iPreFault;
+    const pPreFault = pPreCount > 0 ? pPreSum / pPreCount : vBase * iPreFault;
+    let postFaultMaxPower = -Infinity;
+    let hasPostFaultWindow = false;
+    const recoveryDeadline = faultEnd + 1.0;
+    const avgWin = Math.max(1, cycleSteps);
+    for (let i = 0; i < n; i++) {
+      const t = time[i]!;
+      if (t > faultEnd && t <= recoveryDeadline) {
+        hasPostFaultWindow = true;
+        // Use 1-cycle moving average when available past faultEnd+cycleSec, else instantaneous active power / V1*I1d
+        let pMeas = pTraj[i]!;
+        if (i >= avgWin && time[i - avgWin]! >= faultEnd) {
+          let sumP = 0;
+          for (let j = i - avgWin + 1; j <= i; j++) sumP += pTraj[j]!;
+          pMeas = sumP / avgWin;
+        }
+        if (pMeas > postFaultMaxPower) postFaultMaxPower = pMeas;
+      }
+    }
+    const recoveryRatio = !hasPostFaultWindow || pPreFault <= 1e-6 ? 1.0 : Math.max(0, postFaultMaxPower) / pPreFault;
     const recoveryPass = recoveryRatio >= 0.9;
     checks.push({
       clause: "7.2.2.3.5",
-      title: "Post-Fault Active Current / Power Recovery",
+      title: "Post-Fault Active Power Recovery",
       status: recoveryPass ? "PASS" : "FAIL",
-      measuredValue: `I_post / I_pre = ${(recoveryRatio * 100).toFixed(1)}%`,
-      requiredLimit: ">= 90.0% recovery within 1.0 s of fault clearing",
+      measuredValue: `P_post / P_pre = ${(recoveryRatio * 100).toFixed(1)}%`,
+      requiredLimit: ">= 90.0% active power recovery within 1.0 s of fault clearing",
       details: recoveryPass
-        ? "Active current restored to >= 90% of pre-disturbance magnitude promptly after fault clearing."
-        : "Post-fault active power recovery lagged below the 90% threshold.",
+        ? "Active power P(t) restored to >= 90% of pre-disturbance level within 1.0 s after fault clearing."
+        : "Post-fault active power recovery P(t) lagged below the 90% threshold within 1.0 s.",
     });
 
     // Check 7: Clause 7.3.2 Frequency, RoCoF & Phase-Angle Jump Ride-Through
@@ -889,7 +914,7 @@ export function verifyIeee2800Compliance(
     const minK2 = faultSpec.minK2Gain ?? 1.5;
     const isUnbalanced = dV2Pu >= 0.05;
     const measuredK2 = isUnbalanced ? dI2qPu / dV2Pu : minK2;
-    const k2Pass = !isUnbalanced || measuredK2 >= minK2 || iPeakFault >= 0.95 * iBase;
+    const k2Pass = !isUnbalanced || measuredK2 >= minK2 || (iPeakFault >= 0.95 * iBase && dI2qPu > 0);
 
     checks.push({
       clause: "7.2.2.3.4-NegSeq",

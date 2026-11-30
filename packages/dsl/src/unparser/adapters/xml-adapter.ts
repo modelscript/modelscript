@@ -463,16 +463,42 @@ export class CstXmlAdapter {
     return true;
   }
 
-  /** Deletes an XML element together with its leading horizontal indentation and trailing line break. */
+  /**
+   * Deletes an XML element cleanly: removes leading indentation and trailing line break when the
+   * element is the sole content on its line(s), or removes only the intra-line element span when
+   * sharing a line with sibling or parent tags.
+   */
   static deleteElement(tx: CstTransaction, elNode: SyntaxNode): void {
     const source = tx.session.text;
-    let start = nodeStartOffset(elNode);
-    while (start > 0 && (source[start - 1] === " " || source[start - 1] === "\t")) start--;
-    let end = nodeEndOffset(elNode);
-    if (source[end] === "\r") end++;
-    if (source[end] === "\r") end++;
-    if (source[end] === "\n") end++;
-    tx.deleteRange(start, end);
+    const rawStart = nodeStartOffset(elNode);
+    const rawEnd = nodeEndOffset(elNode);
+
+    let leadStart = rawStart;
+    while (leadStart > 0 && (source[leadStart - 1] === " " || source[leadStart - 1] === "\t")) leadStart--;
+    const atLineStart = leadStart === 0 || source[leadStart - 1] === "\n";
+
+    let trailEnd = rawEnd;
+    while (trailEnd < source.length && (source[trailEnd] === " " || source[trailEnd] === "\t")) trailEnd++;
+    const atLineEnd = trailEnd === source.length || source[trailEnd] === "\r" || source[trailEnd] === "\n";
+
+    if (atLineStart && atLineEnd) {
+      let end = trailEnd;
+      if (source[end] === "\r") end++;
+      if (source[end] === "\r") end++;
+      if (source[end] === "\n") end++;
+      tx.deleteRange(leadStart, end);
+      return;
+    }
+
+    if (trailEnd > rawEnd && !atLineEnd) {
+      tx.deleteRange(rawStart, trailEnd);
+      return;
+    }
+    if (!atLineStart && leadStart < rawStart) {
+      tx.deleteRange(leadStart, rawEnd);
+      return;
+    }
+    tx.deleteRange(rawStart, rawEnd);
   }
 
   /** Extracts decoded inner text of a non-self-closing XML element directly from CST spans. */

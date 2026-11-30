@@ -9,7 +9,163 @@
  *   - Force-Directed Analytical PCB Component Placement (for `kicad` / `atopile` / `gerber`)
  */
 
+import { getDefaultWasmExports } from "@modelscript/runtime";
 import type { Point3D } from "./geometry-kernels.js";
+
+interface MarchingCubesWasmExports {
+  memory: { buffer: ArrayBuffer };
+  alloc?: (size: number) => number;
+  free?: (ptr: number) => void;
+  atomicChunkAlloc?: (size: number) => number;
+  atomicChunkFree?: (ptr: number) => void;
+  cad_free_buffer?: (ptr: number) => void;
+  cad_marching_cubes_grid?: (
+    fieldPtr: number,
+    nx: number,
+    ny: number,
+    nz: number,
+    isoLevel: number,
+    originX: number,
+    originY: number,
+    originZ: number,
+    spacingX: number,
+    spacingY: number,
+    spacingZ: number,
+    outMetaPtr: number,
+  ) => number;
+}
+
+function getMarchingCubesWasmExports(): MarchingCubesWasmExports | null {
+  try {
+    return (getDefaultWasmExports() as MarchingCubesWasmExports | null) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+function getMarchingCubesAllocator(
+  wasm: MarchingCubesWasmExports,
+): { alloc: (bytes: number) => number; free: (ptr: number) => void; freeOutput: (ptr: number) => void } | null {
+  const freeOutput =
+    typeof wasm.cad_free_buffer === "function"
+      ? wasm.cad_free_buffer
+      : typeof wasm.atomicChunkFree === "function"
+        ? wasm.atomicChunkFree
+        : typeof wasm.free === "function"
+          ? wasm.free
+          : null;
+  if (!freeOutput) return null;
+
+  if (typeof wasm.atomicChunkAlloc === "function" && typeof wasm.atomicChunkFree === "function") {
+    return { alloc: wasm.atomicChunkAlloc, free: wasm.atomicChunkFree, freeOutput };
+  }
+  if (typeof wasm.alloc === "function" && typeof wasm.free === "function") {
+    return { alloc: wasm.alloc, free: wasm.free, freeOutput };
+  }
+  return null;
+}
+
+function extractIsosurfaceMeshWasm(
+  field: Float64Array,
+  nx: number,
+  ny: number,
+  nz: number,
+  isoLevel: number,
+  spacing: readonly [number, number, number],
+): IsoMesh | null {
+  if (
+    nx < 2 ||
+    ny < 2 ||
+    nz < 2 ||
+    spacing[0] <= 0 ||
+    spacing[1] <= 0 ||
+    spacing[2] <= 0 ||
+    !Number.isFinite(isoLevel) ||
+    field.length < nx * ny * nz
+  ) {
+    return null;
+  }
+
+  const wasm = getMarchingCubesWasmExports();
+  const allocator = wasm && typeof wasm.cad_marching_cubes_grid === "function" ? getMarchingCubesAllocator(wasm) : null;
+  if (!wasm || typeof wasm.cad_marching_cubes_grid !== "function" || !allocator) {
+    return null;
+  }
+
+  const totalElems = nx * ny * nz;
+  let fieldPtr = 0;
+  let outMetaPtr = 0;
+  let outVertsPtr = 0;
+  let outNormalsPtr = 0;
+  let outIdxPtr = 0;
+
+  try {
+    fieldPtr = allocator.alloc(totalElems * 8);
+    outMetaPtr = allocator.alloc(20);
+    if (!fieldPtr || !outMetaPtr) {
+      return null;
+    }
+
+    const fieldView = new Float64Array(wasm.memory.buffer, fieldPtr, totalElems);
+    fieldView.set(field.subarray(0, totalElems));
+
+    const rc = wasm.cad_marching_cubes_grid(
+      fieldPtr,
+      nx,
+      ny,
+      nz,
+      isoLevel,
+      0,
+      0,
+      0,
+      spacing[0],
+      spacing[1],
+      spacing[2],
+      outMetaPtr,
+    );
+    if (rc < 0) {
+      return null;
+    }
+
+    // Re-read views after WASM call (internal allocations may trigger memory.grow)
+    const buf = wasm.memory.buffer;
+    const dv = new DataView(buf);
+    outVertsPtr = dv.getUint32(outMetaPtr + 0, true);
+    outNormalsPtr = dv.getUint32(outMetaPtr + 4, true);
+    outIdxPtr = dv.getUint32(outMetaPtr + 8, true);
+    const numVerts = dv.getInt32(outMetaPtr + 12, true);
+    const numTris = dv.getInt32(outMetaPtr + 16, true);
+
+    if (numTris <= 0 || numVerts <= 0 || !outVertsPtr || !outIdxPtr) {
+      return { vertices: [], triangles: [] };
+    }
+
+    const vertsView = new Float64Array(buf, outVertsPtr, numVerts * 3);
+    const idxView = new Uint32Array(buf, outIdxPtr, numTris * 3);
+
+    const vertices: Point3D[] = new Array(numVerts);
+    for (let i = 0; i < numVerts; i++) {
+      const off = i * 3;
+      vertices[i] = { x: vertsView[off]!, y: vertsView[off + 1]!, z: vertsView[off + 2]! };
+    }
+
+    const triangles: Array<[number, number, number]> = new Array(numTris);
+    for (let t = 0; t < numTris; t++) {
+      const off = t * 3;
+      triangles[t] = [idxView[off]!, idxView[off + 1]!, idxView[off + 2]!];
+    }
+
+    return { vertices, triangles };
+  } catch {
+    return null;
+  } finally {
+    if (outVertsPtr) allocator.freeOutput(outVertsPtr);
+    if (outNormalsPtr) allocator.freeOutput(outNormalsPtr);
+    if (outIdxPtr) allocator.freeOutput(outIdxPtr);
+    if (fieldPtr) allocator.free(fieldPtr);
+    if (outMetaPtr) allocator.free(outMetaPtr);
+  }
+}
 
 export type SdfFn = (x: number, y: number, z: number) => number;
 
@@ -60,6 +216,9 @@ export function extractIsosurfaceMesh(
   isoLevel = 0.0,
   spacing: readonly [number, number, number] = [1, 1, 1],
 ): IsoMesh {
+  const wasmMesh = extractIsosurfaceMeshWasm(field, nx, ny, nz, isoLevel, spacing);
+  if (wasmMesh) return wasmMesh;
+
   const vertices: Point3D[] = [];
   const triangles: Array<[number, number, number]> = [];
   const valAt = (x: number, y: number, z: number): number => field[(x * ny + y) * nz + z]!;

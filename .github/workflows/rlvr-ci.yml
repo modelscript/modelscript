@@ -1,0 +1,96 @@
+name: RLVR CI
+
+on:
+  push:
+    paths:
+      - "packages/runtime/src/ml/rlvr-*"
+      - "packages/rlvr-py/**"
+      - "packages/examples/rlvr-*/**"
+      - "packages/editor/src/workbench/panels/AnsatzRlvrSandboxPanel.tsx"
+      - "apps/cli/src/commands/rlvr*"
+      - "apps/api/src/routes/rlvr.ts"
+      - "apps/api/src/services/rlvr-publish-ci.ts"
+      - "apps/web/src/pages/RlvrEnvsHubPage.tsx"
+      - ".github/workflows/rlvr-ci.yml"
+  pull_request:
+    paths:
+      - "packages/runtime/src/ml/rlvr-*"
+      - "packages/rlvr-py/**"
+      - "packages/examples/rlvr-*/**"
+      - "packages/editor/src/workbench/panels/AnsatzRlvrSandboxPanel.tsx"
+      - "apps/cli/src/commands/rlvr*"
+      - "apps/api/src/routes/rlvr.ts"
+      - "apps/api/src/services/rlvr-publish-ci.ts"
+      - "apps/web/src/pages/RlvrEnvsHubPage.tsx"
+      - ".github/workflows/rlvr-ci.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.head_ref || github.run_id }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  rlvr-ci:
+    name: RLVR Verification & SDK Suite
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Enable Corepack (pnpm)
+        run: corepack enable
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22"
+          cache: "pnpm"
+
+      - name: Setup Python 3.11
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.11"
+
+      - name: Install Workspace Dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build DSL Templates & RLVR Workspace Packages
+        run: |
+          pnpm --filter @modelscript/dsl run build:templates
+          npx nx run-many -t build --projects=@modelscript/dsl,@modelscript/runtime,@modelscript/cad,@modelscript/modelica,@modelscript/spice,@modelscript/psse,@modelscript/mps,@modelscript/acsl,@modelscript/editor,@modelscript/cli
+
+      - name: Run RLVR TypeScript Unit & Integration Tests (runtime, editor, cli, api)
+        run: |
+          set -euo pipefail
+          (cd packages/runtime && node ../../scripts/ci/test-runner.js tests/rlvr-*.test.ts)
+          (cd packages/editor && node ../../scripts/ci/test-runner.js --tsconfig tsconfig.json tests/rlvr-*.test.ts)
+          (cd apps/cli && node ../../scripts/ci/test-runner.js --timeout=120000 tests/rlvr-*.test.ts)
+          (cd apps/api && node ../../scripts/ci/test-runner.js tests/rlvr-*.test.ts)
+
+      - name: Run msx rlvr ci Across All 5 Flagship Environments
+        run: |
+          set -euo pipefail
+          for env_dir in \
+            packages/examples/rlvr-buck-controller \
+            packages/examples/rlvr-sensor-bracket \
+            packages/examples/rlvr-active-filter \
+            packages/examples/rlvr-grid-redispatch \
+            packages/examples/rlvr-acsl-migration; do
+            echo "=== Running msx rlvr ci on ${env_dir} ==="
+            node apps/cli/dist/main.js rlvr ci "${env_dir}"
+          done
+
+      - name: Run Python RLVR SDK Unittest Suite
+        env:
+          PYTHONPATH: packages/rlvr-py
+        run: python3 -m unittest packages/rlvr-py/tests/test_rlvr_sdk.py -v
+
+      - name: Verify RLVR Daemon Binary Build Plan (--dry-run)
+        run: node packages/rlvr-py/scripts/build_daemon_binary.mjs --dry-run
+
+      - name: Run Live Pure-Python GRPO Smoke Trainer
+        run: python3 packages/rlvr-py/examples/grpo_smoke_train.py --steps 3 --group-size 4

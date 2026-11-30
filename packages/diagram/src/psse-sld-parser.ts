@@ -30,20 +30,27 @@ export interface PsseSldBusItem {
 }
 
 export interface PsseSldBranchItem {
+  kind?: "branch" | "transformer" | "transformer_w3" | "hvdc" | "vscdc" | undefined;
   fromBus: number;
   toBus: number;
   ckt: string;
   vertices: Array<{ x: number; y: number }>;
+  label?: string | undefined;
 }
 
 export interface PsseSldComponentItem {
-  kind: "generator" | "load" | "shunt" | "transformer";
+  kind: "generator" | "load" | "shunt" | "switched_shunt" | "transformer" | "hvdc" | "vscdc";
   busNumber: number;
   id: string;
-  toBus?: number | undefined; // For transformers
+  toBus?: number | undefined; // For transformers / HVDC links
+  role?: "rec" | "inv" | undefined; // For HVDC/VSC-DC converter stations
   x: number;
   y: number;
+  width?: number | undefined;
+  height?: number | undefined;
   orientation?: number | undefined;
+  label?: string | undefined;
+  vertices?: Array<{ x: number; y: number }> | undefined;
 }
 
 export interface PsseSldAnnotationItem {
@@ -65,21 +72,53 @@ export interface PsseSldDrawing {
   annotations: PsseSldAnnotationItem[];
 }
 
+function escapeXml(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&apos;");
+}
+
 /**
  * Strips comments and splits line into clean tokens.
  */
 function tokenizeSldLine(line: string): string[] {
   let cleaned = line.trim();
-  // Strip trailing slashes and comments
-  const slashIdx = cleaned.indexOf("/");
-  if (slashIdx >= 0) {
-    cleaned = cleaned.slice(0, slashIdx).trim();
+  // Strip trailing slashes and comments (respecting quotes)
+  let inQ = false;
+  let qCh = "";
+  for (let i = 0; i < cleaned.length; i++) {
+    const ch = cleaned[i]!;
+    if ((ch === '"' || ch === "'") && (!inQ || ch === qCh)) {
+      inQ = !inQ;
+      qCh = inQ ? ch : "";
+    } else if (ch === "/" && !inQ) {
+      cleaned = cleaned.slice(0, i).trim();
+      break;
+    }
   }
-  if (!cleaned || cleaned.startsWith("@!") || cleaned.startsWith("//") || cleaned.startsWith("#")) {
+  if (!cleaned || cleaned.startsWith("@!") || cleaned.startsWith("#")) {
     return [];
   }
 
-  // Parse comma- or space-separated tokens with support for quotes
+  // Detect whether line uses comma/tab delimiters outside quotes; otherwise split on whitespace
+  let hasCommaOrTab = false;
+  inQ = false;
+  qCh = "";
+  for (let i = 0; i < cleaned.length; i++) {
+    const ch = cleaned[i]!;
+    if ((ch === '"' || ch === "'") && (!inQ || ch === qCh)) {
+      inQ = !inQ;
+      qCh = inQ ? ch : "";
+    } else if ((ch === "," || ch === "\t") && !inQ) {
+      hasCommaOrTab = true;
+      break;
+    }
+  }
+
+  // Parse comma-, tab-, or whitespace-separated tokens with support for quotes
   const tokens: string[] = [];
   let current = "";
   let inQuotes = false;
@@ -90,9 +129,11 @@ function tokenizeSldLine(line: string): string[] {
     if ((ch === '"' || ch === "'") && (!inQuotes || ch === quoteChar)) {
       inQuotes = !inQuotes;
       quoteChar = inQuotes ? ch : "";
-    } else if ((ch === "," || ch === "\t") && !inQuotes) {
-      tokens.push(current.trim());
-      current = "";
+    } else if (!inQuotes && (hasCommaOrTab ? ch === "," || ch === "\t" : /\s/.test(ch))) {
+      if (hasCommaOrTab || current.trim().length > 0) {
+        tokens.push(current.trim());
+        current = "";
+      }
     } else {
       current += ch;
     }
@@ -136,14 +177,28 @@ function parseXmlSld(content: string): PsseSldDrawing {
     const num = parseInt(extractAttr(attrs, "number") || extractAttr(attrs, "id") || "0", 10);
     const x = parseFloat(extractAttr(attrs, "x") || "0");
     const y = parseFloat(extractAttr(attrs, "y") || "0");
-    const w = parseFloat(extractAttr(attrs, "width") || "100");
-    const h = parseFloat(extractAttr(attrs, "height") || "10");
+    const w = parseFloat(extractAttr(attrs, "width") || "210");
+    const h = parseFloat(extractAttr(attrs, "height") || "46");
+    const orientation = parseFloat(extractAttr(attrs, "orientation") || "0") || 0;
     const label = (extractAttr(attrs, "name") || extractAttr(attrs, "label")) ?? undefined;
     const baseKv = parseFloat(extractAttr(attrs, "basekv") || "0") || undefined;
     if (num > 0) {
-      drawing.buses.set(num, { busNumber: num, x, y, width: w, height: h, label, baseKv });
+      drawing.buses.set(num, { busNumber: num, x, y, width: w, height: h, orientation, label, baseKv });
     }
   }
+
+  const extractPoints = (body: string): Array<{ x: number; y: number }> => {
+    const pts: Array<{ x: number; y: number }> = [];
+    const ptRegex = /<Point\b([^>]*)\/?>/gi;
+    let ptMatch: RegExpExecArray | null;
+    while ((ptMatch = ptRegex.exec(body)) !== null) {
+      const pAttrs = ptMatch[1] || "";
+      const px = parseFloat(extractAttr(pAttrs, "x") || "0");
+      const py = parseFloat(extractAttr(pAttrs, "y") || "0");
+      if (Number.isFinite(px) && Number.isFinite(py)) pts.push({ x: px, y: py });
+    }
+    return pts;
+  };
 
   // Extract Branches & Polyline Vertices
   const branchBlockRegex = /<Branch\b([^>]*)>([\s\S]*?)<\/Branch>/gi;
@@ -153,45 +208,90 @@ function parseXmlSld(content: string): PsseSldDrawing {
     const fromBus = parseInt(extractAttr(attrs, "from") || extractAttr(attrs, "i") || "0", 10);
     const toBus = parseInt(extractAttr(attrs, "to") || extractAttr(attrs, "j") || "0", 10);
     const ckt = extractAttr(attrs, "ckt") || "1";
-    const vertices: Array<{ x: number; y: number }> = [];
-
-    const ptRegex = /<Point\b([^>]*)\/?>/gi;
-    let ptMatch: RegExpExecArray | null;
-    while ((ptMatch = ptRegex.exec(body)) !== null) {
-      const pAttrs = ptMatch[1] || "";
-      const px = parseFloat(extractAttr(pAttrs, "x") || "0");
-      const py = parseFloat(extractAttr(pAttrs, "y") || "0");
-      vertices.push({ x: px, y: py });
-    }
+    const kindAttr = (extractAttr(attrs, "kind") || "branch").toLowerCase();
+    const kind: PsseSldBranchItem["kind"] =
+      kindAttr === "transformer" || kindAttr === "transformer_w3" || kindAttr === "hvdc" || kindAttr === "vscdc"
+        ? kindAttr
+        : "branch";
+    const vertices = extractPoints(body);
 
     if (fromBus > 0 && toBus > 0) {
-      drawing.branches.push({ fromBus, toBus, ckt, vertices });
+      drawing.branches.push({ kind, fromBus, toBus, ckt, vertices });
     }
   }
 
-  // Extract Generators
-  const genRegex = /<Generator\b([^>]*)\/?>/gi;
-  while ((match = genRegex.exec(content)) !== null) {
+  // Extract Transformers (both block <Transformer>...</Transformer> polylines and self-closing glyphs)
+  const xfmrBlockRegex = /<Transformer\b([^>]*)(?:\/>|>([\s\S]*?)<\/Transformer>)/gi;
+  while ((match = xfmrBlockRegex.exec(content)) !== null) {
     const attrs = match[1] || "";
-    const bus = parseInt(extractAttr(attrs, "bus") || extractAttr(attrs, "i") || "0", 10);
-    const id = extractAttr(attrs, "id") || "1";
-    const x = parseFloat(extractAttr(attrs, "x") || "0");
-    const y = parseFloat(extractAttr(attrs, "y") || "0");
-    if (bus > 0) {
-      drawing.components.push({ kind: "generator", busNumber: bus, id, x, y });
+    const body = match[2] || "";
+    const fromBus = parseInt(
+      extractAttr(attrs, "from") || extractAttr(attrs, "i") || extractAttr(attrs, "bus") || "0",
+      10,
+    );
+    const toBus = parseInt(extractAttr(attrs, "to") || extractAttr(attrs, "j") || "0", 10);
+    const ckt = extractAttr(attrs, "ckt") || extractAttr(attrs, "id") || "1";
+    const vertices = body ? extractPoints(body) : [];
+    const kindAttr = (extractAttr(attrs, "kind") || "transformer").toLowerCase();
+    if (vertices.length > 0 && fromBus > 0 && toBus > 0) {
+      drawing.branches.push({
+        kind: kindAttr === "transformer_w3" ? "transformer_w3" : "transformer",
+        fromBus,
+        toBus,
+        ckt,
+        vertices,
+      });
+    } else if (fromBus > 0) {
+      const x = parseFloat(extractAttr(attrs, "x") || "0");
+      const y = parseFloat(extractAttr(attrs, "y") || "0");
+      const orientation = parseFloat(extractAttr(attrs, "orientation") || "0") || 0;
+      drawing.components.push({
+        kind: "transformer",
+        busNumber: fromBus,
+        toBus: toBus || undefined,
+        id: ckt,
+        x,
+        y,
+        orientation,
+      });
     }
   }
 
-  // Extract Loads
-  const loadRegex = /<Load\b([^>]*)\/?>/gi;
-  while ((match = loadRegex.exec(content)) !== null) {
-    const attrs = match[1] || "";
-    const bus = parseInt(extractAttr(attrs, "bus") || extractAttr(attrs, "i") || "0", 10);
-    const id = extractAttr(attrs, "id") || "1";
-    const x = parseFloat(extractAttr(attrs, "x") || "0");
-    const y = parseFloat(extractAttr(attrs, "y") || "0");
-    if (bus > 0) {
-      drawing.components.push({ kind: "load", busNumber: bus, id, x, y });
+  // Extract Generators, Loads, Shunts, Switched Shunts, HVDC, VSC-DC
+  const compTags: Array<{ regex: RegExp; kind: PsseSldComponentItem["kind"] }> = [
+    { regex: /<Generator\b([^>]*)\/?>/gi, kind: "generator" },
+    { regex: /<Load\b([^>]*)\/?>/gi, kind: "load" },
+    { regex: /<Shunt\b([^>]*)\/?>/gi, kind: "shunt" },
+    { regex: /<SwitchedShunt\b([^>]*)\/?>/gi, kind: "switched_shunt" },
+    { regex: /<(?:Hvdc|TwoTerminalDc)\b([^>]*)\/?>/gi, kind: "hvdc" },
+    { regex: /<VscDc\b([^>]*)\/?>/gi, kind: "vscdc" },
+  ];
+  for (const { regex, kind } of compTags) {
+    while ((match = regex.exec(content)) !== null) {
+      const attrs = match[1] || "";
+      const bus = parseInt(
+        extractAttr(attrs, "bus") || extractAttr(attrs, "i") || extractAttr(attrs, "from") || "0",
+        10,
+      );
+      const toBus = parseInt(extractAttr(attrs, "to") || extractAttr(attrs, "j") || "0", 10) || undefined;
+      const id = extractAttr(attrs, "id") || extractAttr(attrs, "name") || "1";
+      const x = parseFloat(extractAttr(attrs, "x") || "0");
+      const y = parseFloat(extractAttr(attrs, "y") || "0");
+      const orientation = parseFloat(extractAttr(attrs, "orientation") || "0") || 0;
+      const roleAttr = (extractAttr(attrs, "role") || "").toLowerCase();
+      const role = roleAttr === "rec" || roleAttr === "inv" ? roleAttr : undefined;
+      if (bus > 0 || kind === "hvdc" || kind === "vscdc") {
+        drawing.components.push({
+          kind,
+          busNumber: bus,
+          ...(toBus ? { toBus } : {}),
+          ...(role ? { role } : {}),
+          id,
+          x,
+          y,
+          orientation,
+        });
+      }
     }
   }
 
@@ -215,13 +315,30 @@ function extractAttr(tagAttrs: string, name: string): string | null {
   return m ? m[1]! : null;
 }
 
+function parseSldVertices(tokens: string[], startTokenIdx: number): Array<{ x: number; y: number }> {
+  const vertices: Array<{ x: number; y: number }> = [];
+  if (tokens.length <= startTokenIdx + 1) return vertices;
+  const remaining = tokens.length - startTokenIdx;
+  const hasExplicitCount = !isNaN(parseInt(tokens[startTokenIdx]!, 10)) && remaining % 2 === 1;
+  const startIdx = hasExplicitCount ? startTokenIdx + 1 : startTokenIdx;
+  for (let i = startIdx; i < tokens.length - 1; i += 2) {
+    const vx = parseFloat(tokens[i]!);
+    const vy = parseFloat(tokens[i + 1]!);
+    if (!isNaN(vx) && !isNaN(vy)) {
+      vertices.push({ x: vx, y: vy });
+    }
+  }
+  return vertices;
+}
+
 /**
  * Ingests a PSS/E .sld or .drw text/binary buffer and constructs a structured `PsseSldDrawing`.
  */
 export function parsePsseSld(input: string | Uint8Array): PsseSldDrawing {
   const text = typeof input === "string" ? input : new TextDecoder().decode(input);
 
-  if (text.includes("<Drawing") || text.includes("<Bus")) {
+  const trimmed = text.trimStart();
+  if (trimmed.startsWith("<") && (trimmed.includes("<Drawing") || trimmed.includes("<Bus"))) {
     return parseXmlSld(text);
   }
 
@@ -295,21 +412,25 @@ export function parsePsseSld(input: string | Uint8Array): PsseSldDrawing {
           const fromBus = parseInt(tokens[1]!, 10);
           const toBus = parseInt(tokens[2]!, 10);
           const ckt = tokens[3] || "1";
-          const vertices: Array<{ x: number; y: number }> = [];
+          const vertices = parseSldVertices(tokens, 4);
+          drawing.branches.push({ kind: "branch", fromBus, toBus, ckt, vertices });
+        }
+        break;
+      }
 
-          if (tokens.length > 5) {
-            const hasExplicitCount = !isNaN(parseInt(tokens[4]!, 10)) && tokens.length % 2 === 1;
-            const startIdx = hasExplicitCount ? 5 : 4;
-            for (let i = startIdx; i < tokens.length - 1; i += 2) {
-              const vx = parseFloat(tokens[i]!);
-              const vy = parseFloat(tokens[i + 1]!);
-              if (!isNaN(vx) && !isNaN(vy)) {
-                vertices.push({ x: vx, y: vy });
-              }
-            }
-          }
-
-          drawing.branches.push({ fromBus, toBus, ckt, vertices });
+      case "EDGE": {
+        // Format: EDGE, <kind>, <fromBus>, <toBus>, <ckt>, [numPts], [x1], [y1]...
+        if (tokens.length >= 5) {
+          const rawKind = (tokens[1] || "branch").toLowerCase();
+          const kind: PsseSldBranchItem["kind"] =
+            rawKind === "transformer" || rawKind === "transformer_w3" || rawKind === "hvdc" || rawKind === "vscdc"
+              ? rawKind
+              : "branch";
+          const fromBus = parseInt(tokens[2]!, 10);
+          const toBus = parseInt(tokens[3]!, 10);
+          const ckt = tokens[4] || "1";
+          const vertices = parseSldVertices(tokens, 5);
+          drawing.branches.push({ kind, fromBus, toBus, ckt, vertices });
         }
         break;
       }
@@ -324,76 +445,85 @@ export function parsePsseSld(input: string | Uint8Array): PsseSldDrawing {
           const x = parseFloat(tokens[4]!);
           const y = parseFloat(tokens[5]!);
           const orientation = tokens.length > 6 ? parseFloat(tokens[6]!) : 0;
-          drawing.components.push({
-            kind: "transformer",
-            busNumber: fromBus,
-            toBus,
-            id: ckt,
-            x,
-            y,
-            orientation,
-          });
+          if (!isNaN(x) && !isNaN(y)) {
+            drawing.components.push({
+              kind: "transformer",
+              busNumber: fromBus,
+              toBus,
+              id: ckt,
+              x,
+              y,
+              orientation,
+            });
+          }
         }
         break;
       }
 
       case "GEN":
-      case "GENERATOR": {
-        // Format: GEN, <busNumber>, <id>, <x>, <y>, [orientation]
+      case "GENERATOR":
+      case "LOAD":
+      case "SHUNT":
+      case "SWSHUNT":
+      case "SWITCHED_SHUNT": {
+        const kind: PsseSldComponentItem["kind"] =
+          cmd === "LOAD"
+            ? "load"
+            : cmd === "SHUNT"
+              ? "shunt"
+              : cmd === "SWSHUNT" || cmd === "SWITCHED_SHUNT"
+                ? "switched_shunt"
+                : "generator";
+        // Format: KIND, <busNumber>, <id>, <x>, <y>, [orientation]
         if (tokens.length >= 5) {
           const busNumber = parseInt(tokens[1]!, 10);
           const id = tokens[2] || "1";
           const x = parseFloat(tokens[3]!);
           const y = parseFloat(tokens[4]!);
           const orientation = tokens.length > 5 ? parseFloat(tokens[5]!) : 0;
-          drawing.components.push({
-            kind: "generator",
-            busNumber,
-            id,
-            x,
-            y,
-            orientation,
-          });
+          if (!isNaN(busNumber) && !isNaN(x) && !isNaN(y)) {
+            drawing.components.push({ kind, busNumber, id, x, y, orientation });
+          }
         }
         break;
       }
 
-      case "LOAD": {
-        // Format: LOAD, <busNumber>, <id>, <x>, <y>, [orientation]
-        if (tokens.length >= 5) {
+      case "HVDC":
+      case "TWO_TERMINAL_DC":
+      case "VSCDC":
+      case "VSC_DC": {
+        const kind: PsseSldComponentItem["kind"] = cmd === "VSCDC" || cmd === "VSC_DC" ? "vscdc" : "hvdc";
+        // Format: HVDC, <busNumber>, <toBus>, <id>, <x>, <y>, [role], [orientation]
+        // OR short: HVDC, <busNumber>, <id>, <x>, <y>, [orientation]
+        if (tokens.length >= 6 && !isNaN(parseFloat(tokens[4]!)) && !isNaN(parseFloat(tokens[5]!))) {
           const busNumber = parseInt(tokens[1]!, 10);
-          const id = tokens[2] || "1";
-          const x = parseFloat(tokens[3]!);
-          const y = parseFloat(tokens[4]!);
-          const orientation = tokens.length > 5 ? parseFloat(tokens[5]!) : 0;
+          const toBus = parseInt(tokens[2]!, 10) || undefined;
+          const id = tokens[3] || "1";
+          const x = parseFloat(tokens[4]!);
+          const y = parseFloat(tokens[5]!);
+          const rawRole = (tokens[6] || "").toLowerCase();
+          const role = rawRole === "rec" || rawRole === "inv" ? rawRole : undefined;
+          const orientToken = role ? tokens[7] : tokens[6];
+          const orientation = orientToken !== undefined ? parseFloat(orientToken) || 0 : 0;
           drawing.components.push({
-            kind: "load",
+            kind,
             busNumber,
+            ...(toBus ? { toBus } : {}),
+            ...(role ? { role } : {}),
             id,
             x,
             y,
             orientation,
           });
-        }
-        break;
-      }
-
-      case "SHUNT": {
-        // Format: SHUNT, <busNumber>, <id>, <x>, <y>, [orientation]
-        if (tokens.length >= 5) {
+        } else if (tokens.length >= 5) {
           const busNumber = parseInt(tokens[1]!, 10);
           const id = tokens[2] || "1";
           const x = parseFloat(tokens[3]!);
           const y = parseFloat(tokens[4]!);
-          const orientation = tokens.length > 5 ? parseFloat(tokens[5]!) : 0;
-          drawing.components.push({
-            kind: "shunt",
-            busNumber,
-            id,
-            x,
-            y,
-            orientation,
-          });
+          const orientation = tokens.length > 5 ? parseFloat(tokens[5]!) || 0 : 0;
+          if (!isNaN(x) && !isNaN(y)) {
+            drawing.components.push({ kind, busNumber, id, x, y, orientation });
+          }
         }
         break;
       }
@@ -450,20 +580,24 @@ export function serializePsseSld(drawing: PsseSldDrawing): string {
   for (const b of drawing.buses.values()) {
     const lbl = b.label ? `"${b.label}"` : '""';
     lines.push(
-      `BUS, ${b.busNumber}, ${b.x.toFixed(1)}, ${b.y.toFixed(1)}, ${(b.width ?? 100).toFixed(1)}, ${(b.height ?? 10).toFixed(1)}, ${b.orientation ?? 0}, ${lbl}, ${b.baseKv ?? 0} /`,
+      `BUS, ${b.busNumber}, ${b.x.toFixed(1)}, ${b.y.toFixed(1)}, ${(b.width ?? 210).toFixed(1)}, ${(b.height ?? 46).toFixed(1)}, ${b.orientation ?? 0}, ${lbl}, ${b.baseKv ?? 0} /`,
     );
   }
   lines.push("");
 
-  lines.push("// Branches: BRANCH, <from>, <to>, <ckt>, <numPts>, <x1>, <y1>...");
+  lines.push("// Branches & Edges: BRANCH/EDGE");
   for (const br of drawing.branches) {
     const pts = br.vertices.map((v) => `${v.x.toFixed(1)}, ${v.y.toFixed(1)}`).join(", ");
     const ptStr = br.vertices.length > 0 ? `, ${br.vertices.length}, ${pts}` : "";
-    lines.push(`BRANCH, ${br.fromBus}, ${br.toBus}, "${br.ckt}"${ptStr} /`);
+    if (!br.kind || br.kind === "branch") {
+      lines.push(`BRANCH, ${br.fromBus}, ${br.toBus}, "${br.ckt}"${ptStr} /`);
+    } else {
+      lines.push(`EDGE, ${br.kind}, ${br.fromBus}, ${br.toBus}, "${br.ckt}"${ptStr} /`);
+    }
   }
   lines.push("");
 
-  lines.push("// Equipment Glyphs: GEN/LOAD/SHUNT/TRANSFORMER");
+  lines.push("// Equipment Glyphs: GEN/LOAD/SHUNT/SWSHUNT/TRANSFORMER/HVDC/VSCDC");
   for (const c of drawing.components) {
     if (c.kind === "generator") {
       lines.push(`GEN, ${c.busNumber}, "${c.id}", ${c.x.toFixed(1)}, ${c.y.toFixed(1)}, ${c.orientation ?? 0} /`);
@@ -471,9 +605,17 @@ export function serializePsseSld(drawing: PsseSldDrawing): string {
       lines.push(`LOAD, ${c.busNumber}, "${c.id}", ${c.x.toFixed(1)}, ${c.y.toFixed(1)}, ${c.orientation ?? 0} /`);
     } else if (c.kind === "shunt") {
       lines.push(`SHUNT, ${c.busNumber}, "${c.id}", ${c.x.toFixed(1)}, ${c.y.toFixed(1)}, ${c.orientation ?? 0} /`);
+    } else if (c.kind === "switched_shunt") {
+      lines.push(`SWSHUNT, ${c.busNumber}, "${c.id}", ${c.x.toFixed(1)}, ${c.y.toFixed(1)}, ${c.orientation ?? 0} /`);
     } else if (c.kind === "transformer") {
       lines.push(
         `TRANSFORMER, ${c.busNumber}, ${c.toBus ?? 0}, "${c.id}", ${c.x.toFixed(1)}, ${c.y.toFixed(1)}, ${c.orientation ?? 0} /`,
+      );
+    } else if (c.kind === "hvdc" || c.kind === "vscdc") {
+      const cmd = c.kind === "vscdc" ? "VSCDC" : "HVDC";
+      const roleStr = c.role ? `, "${c.role}"` : "";
+      lines.push(
+        `${cmd}, ${c.busNumber}, ${c.toBus ?? 0}, "${c.id}", ${c.x.toFixed(1)}, ${c.y.toFixed(1)}${roleStr}, ${c.orientation ?? 0} /`,
       );
     }
   }
@@ -487,8 +629,24 @@ export function serializePsseSld(drawing: PsseSldDrawing): string {
   return lines.join("\n");
 }
 
+function findSldEdge(
+  branches: PsseSldBranchItem[],
+  edgeKind: NonNullable<PsseSldBranchItem["kind"]>,
+  fromBus: number,
+  toBus: number,
+  ckt: string,
+): PsseSldBranchItem | undefined {
+  const cktTrim = ckt.trim() || "1";
+  return branches.find((br) => {
+    const k = br.kind ?? "branch";
+    if (k !== edgeKind) return false;
+    if ((br.ckt.trim() || "1") !== cktTrim) return false;
+    return (br.fromBus === fromBus && br.toBus === toBus) || (br.fromBus === toBus && br.toBus === fromBus);
+  });
+}
+
 /**
- * Merges explicit coordinates from a `.sld` drawing into a `PsseCaseLike` instance.
+ * Merges explicit coordinates, orientations, and edge polylines from a `.sld` drawing into a `PsseCaseLike` instance.
  */
 export function applySldLayoutToCase(c: PsseCaseLike, drawing: PsseSldDrawing): PsseCaseLike {
   const busList = Array.isArray(c.buses) ? c.buses : Array.from(c.buses.values());
@@ -496,9 +654,272 @@ export function applySldLayoutToCase(c: PsseCaseLike, drawing: PsseSldDrawing): 
     const sldBus = drawing.buses.get(b.i);
     if (sldBus) {
       b.position = { x: sldBus.x, y: sldBus.y };
+      if (sldBus.orientation === 90 || sldBus.orientation === 0) {
+        b.orientation = sldBus.orientation;
+      }
     }
   }
+
+  const applyCompPos = (
+    items:
+      | Array<{
+          i: number;
+          id?: string;
+          position?: { x: number; y: number } | undefined;
+          orientation?: number | undefined;
+        }>
+      | undefined,
+    kind: PsseSldComponentItem["kind"],
+  ) => {
+    if (!items) return;
+    for (const item of items) {
+      const itemId = (item.id ?? "1").trim() || "1";
+      const match = drawing.components.find(
+        (comp) =>
+          comp.kind === kind &&
+          comp.busNumber === item.i &&
+          ((comp.id.trim() || "1") === itemId || kind === "switched_shunt"),
+      );
+      if (match) {
+        item.position = { x: match.x, y: match.y };
+        if (match.orientation !== undefined) {
+          item.orientation = match.orientation;
+        }
+      }
+    }
+  };
+
+  applyCompPos(c.generators, "generator");
+  applyCompPos(c.loads, "load");
+  applyCompPos(c.fixedShunts, "shunt");
+  applyCompPos(c.switchedShunts, "switched_shunt");
+
+  for (const br of c.branches) {
+    const match = findSldEdge(drawing.branches, "branch", br.i, br.j, br.ckt);
+    if (match && match.vertices.length > 0) {
+      (br as { vertices?: Array<{ x: number; y: number }> }).vertices = match.vertices.map((v) => ({ ...v }));
+    }
+  }
+
+  if (c.transformers) {
+    for (const t of c.transformers) {
+      const matchW2 = findSldEdge(drawing.branches, "transformer", t.i, t.j, t.ckt);
+      if (matchW2 && matchW2.vertices.length > 0) {
+        (t as { vertices?: Array<{ x: number; y: number }> }).vertices = matchW2.vertices.map((v) => ({ ...v }));
+      }
+      if (t.k && t.k > 0) {
+        const matchW3 = findSldEdge(drawing.branches, "transformer_w3", t.i, t.k, t.ckt);
+        if (matchW3 && matchW3.vertices.length > 0) {
+          (t as { tertiaryVertices?: Array<{ x: number; y: number }> }).tertiaryVertices = matchW3.vertices.map(
+            (v) => ({ ...v }),
+          );
+        }
+      }
+    }
+  }
+
+  if (c.twoTerminalDc) {
+    for (let idx = 0; idx < c.twoTerminalDc.length; idx++) {
+      const dc = c.twoTerminalDc[idx]!;
+      const dcName = (dc.name ?? String(dc.i ?? idx + 1)).trim();
+      const fromBus = dc.ipr ?? 0;
+      const toBus = dc.ipi ?? 0;
+      const rec = drawing.components.find(
+        (comp) => comp.kind === "hvdc" && comp.id === dcName && (comp.role === "rec" || comp.busNumber === fromBus),
+      );
+      const inv = drawing.components.find(
+        (comp) => comp.kind === "hvdc" && comp.id === dcName && (comp.role === "inv" || comp.busNumber === toBus),
+      );
+      if (rec) (dc as { recPosition?: { x: number; y: number } }).recPosition = { x: rec.x, y: rec.y };
+      if (inv) (dc as { invPosition?: { x: number; y: number } }).invPosition = { x: inv.x, y: inv.y };
+      const edge = findSldEdge(drawing.branches, "hvdc", fromBus, toBus, dcName);
+      if (edge && edge.vertices.length > 0) {
+        (dc as { vertices?: Array<{ x: number; y: number }> }).vertices = edge.vertices.map((v) => ({ ...v }));
+      }
+    }
+  }
+
+  if (c.vscDc) {
+    for (const vsc of c.vscDc) {
+      const dcName = vsc.name.trim();
+      const fromBus = vsc.ibus1 ?? 0;
+      const toBus = vsc.ibus2 ?? 0;
+      const rec = drawing.components.find(
+        (comp) => comp.kind === "vscdc" && comp.id === dcName && (comp.role === "rec" || comp.busNumber === fromBus),
+      );
+      const inv = drawing.components.find(
+        (comp) => comp.kind === "vscdc" && comp.id === dcName && (comp.role === "inv" || comp.busNumber === toBus),
+      );
+      if (rec) (vsc as { recPosition?: { x: number; y: number } }).recPosition = { x: rec.x, y: rec.y };
+      if (inv) (vsc as { invPosition?: { x: number; y: number } }).invPosition = { x: inv.x, y: inv.y };
+      const edge = findSldEdge(drawing.branches, "vscdc", fromBus, toBus, dcName);
+      if (edge && edge.vertices.length > 0) {
+        (vsc as { vertices?: Array<{ x: number; y: number }> }).vertices = edge.vertices.map((v) => ({ ...v }));
+      }
+    }
+  }
+
   return c;
+}
+
+export type PsseSldLayoutEdit =
+  | {
+      kind: "bus";
+      busNumber: number;
+      x?: number | undefined;
+      y?: number | undefined;
+      width?: number | undefined;
+      height?: number | undefined;
+      orientation?: number | undefined;
+      label?: string | undefined;
+      baseKv?: number | undefined;
+    }
+  | {
+      kind: "component";
+      componentKind: PsseSldComponentItem["kind"];
+      busNumber: number;
+      id: string;
+      toBus?: number | undefined;
+      role?: "rec" | "inv" | undefined;
+      x?: number | undefined;
+      y?: number | undefined;
+      orientation?: number | undefined;
+    }
+  | {
+      kind: "edge";
+      edgeKind?: PsseSldBranchItem["kind"] | undefined;
+      fromBus: number;
+      toBus: number;
+      ckt: string;
+      vertices: Array<{ x: number; y: number }>;
+    }
+  | {
+      kind: "deleteBus";
+      busNumber: number;
+    }
+  | {
+      kind: "deleteComponent";
+      componentKind: PsseSldComponentItem["kind"];
+      busNumber: number;
+      id: string;
+      role?: "rec" | "inv" | undefined;
+    }
+  | {
+      kind: "deleteEdge";
+      edgeKind?: PsseSldBranchItem["kind"] | undefined;
+      fromBus: number;
+      toBus: number;
+      ckt: string;
+    };
+
+/**
+ * Applies one or more spatial layout edits onto a `.sld` string, creating a clean `.sld` document if empty.
+ */
+export function upsertSldLayoutEdit(
+  sldText: string,
+  editOrEdits: PsseSldLayoutEdit | PsseSldLayoutEdit[],
+  defaults?: { title?: string | undefined },
+): string {
+  const drawing: PsseSldDrawing = sldText.trim()
+    ? parsePsseSld(sldText)
+    : {
+        title: defaults?.title || "PSS/E Drawing",
+        version: "33",
+        width: 2400,
+        height: 1800,
+        buses: new Map(),
+        branches: [],
+        components: [],
+        annotations: [],
+      };
+
+  const edits = Array.isArray(editOrEdits) ? editOrEdits : [editOrEdits];
+  for (const edit of edits) {
+    if (edit.kind === "bus") {
+      const prev = drawing.buses.get(edit.busNumber);
+      drawing.buses.set(edit.busNumber, {
+        busNumber: edit.busNumber,
+        x: edit.x ?? prev?.x ?? 200,
+        y: edit.y ?? prev?.y ?? 200,
+        width: edit.width ?? prev?.width ?? 210,
+        height: edit.height ?? prev?.height ?? 46,
+        orientation: edit.orientation ?? prev?.orientation ?? 0,
+        label: edit.label ?? prev?.label,
+        baseKv: edit.baseKv ?? prev?.baseKv,
+      });
+    } else if (edit.kind === "component") {
+      const idNorm = edit.id.trim() || "1";
+      const idx = drawing.components.findIndex(
+        (c) =>
+          c.kind === edit.componentKind &&
+          c.busNumber === edit.busNumber &&
+          (c.id.trim() || "1") === idNorm &&
+          (edit.role === undefined || c.role === edit.role),
+      );
+      const prev = idx >= 0 ? drawing.components[idx] : undefined;
+      const next: PsseSldComponentItem = {
+        kind: edit.componentKind,
+        busNumber: edit.busNumber,
+        id: idNorm,
+        ...((edit.toBus ?? prev?.toBus) ? { toBus: edit.toBus ?? prev?.toBus } : {}),
+        ...((edit.role ?? prev?.role) ? { role: edit.role ?? prev?.role } : {}),
+        x: edit.x ?? prev?.x ?? 200,
+        y: edit.y ?? prev?.y ?? 200,
+        orientation: edit.orientation ?? prev?.orientation ?? 0,
+      };
+      if (idx >= 0) {
+        drawing.components[idx] = next;
+      } else {
+        drawing.components.push(next);
+      }
+    } else if (edit.kind === "edge") {
+      const kind = edit.edgeKind ?? "branch";
+      const cktNorm = edit.ckt.trim() || "1";
+      const existing = findSldEdge(drawing.branches, kind, edit.fromBus, edit.toBus, cktNorm);
+      const cleanVerts = edit.vertices.map((v) => ({ x: v.x, y: v.y }));
+      if (existing) {
+        existing.vertices = cleanVerts;
+      } else {
+        drawing.branches.push({
+          kind,
+          fromBus: edit.fromBus,
+          toBus: edit.toBus,
+          ckt: cktNorm,
+          vertices: cleanVerts,
+        });
+      }
+    } else if (edit.kind === "deleteBus") {
+      drawing.buses.delete(edit.busNumber);
+      drawing.components = drawing.components.filter(
+        (c) => c.busNumber !== edit.busNumber && c.toBus !== edit.busNumber,
+      );
+      drawing.branches = drawing.branches.filter((br) => br.fromBus !== edit.busNumber && br.toBus !== edit.busNumber);
+    } else if (edit.kind === "deleteComponent") {
+      const idNorm = edit.id.trim() || "1";
+      drawing.components = drawing.components.filter(
+        (c) =>
+          !(
+            c.kind === edit.componentKind &&
+            c.busNumber === edit.busNumber &&
+            (c.id.trim() || "1") === idNorm &&
+            (edit.role === undefined || c.role === edit.role)
+          ),
+      );
+    } else if (edit.kind === "deleteEdge") {
+      const kind = edit.edgeKind;
+      const cktNorm = edit.ckt.trim() || "1";
+      drawing.branches = drawing.branches.filter((br) => {
+        if (kind && (br.kind ?? "branch") !== kind) return true;
+        if ((br.ckt.trim() || "1") !== cktNorm) return true;
+        return !(
+          (br.fromBus === edit.fromBus && br.toBus === edit.toBus) ||
+          (br.fromBus === edit.toBus && br.toBus === edit.fromBus)
+        );
+      });
+    }
+  }
+
+  return serializePsseSld(drawing);
 }
 
 /**
@@ -765,19 +1186,36 @@ export function renderSldSvg(drawing: PsseSldDrawing, c?: PsseCaseLike, powerflo
   svg += `    .line-wire { fill: none; stroke-linecap: round; stroke-linejoin: round; }\n`;
   svg += `    .gen-node { fill: #0f172a; stroke: #38bdf8; stroke-width: 2; }\n`;
   svg += `    .load-node { fill: #0f172a; stroke: #f59e0b; stroke-width: 2; }\n`;
+  svg += `    .shunt-node { fill: #0f172a; stroke: #10b981; stroke-width: 2; }\n`;
+  svg += `    .xfmr-node { fill: #0f172a; stroke: #ec4899; stroke-width: 2; }\n`;
+  svg += `    .hvdc-node { fill: #0f172a; stroke: #a855f7; stroke-width: 2; }\n`;
   svg += `    .annot-text { fill: #cbd5e1; font-size: 11px; }\n`;
   svg += `  </style>\n`;
 
   // Title
-  svg += `  <text x="30" y="40" fill="#e2e8f0" font-size="20" font-weight="700">${drawing.title}</text>\n`;
+  svg += `  <text x="30" y="40" fill="#e2e8f0" font-size="20" font-weight="700">${escapeXml(drawing.title)}</text>\n`;
 
-  // Draw Branches
+  // Draw Branches & Polylines
   for (const br of drawing.branches) {
     const fromBus = drawing.buses.get(br.fromBus);
     const toBus = drawing.buses.get(br.toBus);
     if (!fromBus || !toBus) continue;
 
-    const color = fromBus.baseKv ? getVoltageColor(fromBus.baseKv) : "#38bdf8";
+    const kind = br.kind ?? "branch";
+    const color =
+      kind === "transformer" || kind === "transformer_w3"
+        ? "#ec4899"
+        : kind === "hvdc" || kind === "vscdc"
+          ? "#a855f7"
+          : fromBus.baseKv
+            ? getVoltageColor(fromBus.baseKv)
+            : "#38bdf8";
+    const dashAttr =
+      kind === "transformer" || kind === "transformer_w3"
+        ? ' stroke-dasharray="6 3"'
+        : kind === "hvdc" || kind === "vscdc"
+          ? ' stroke-dasharray="8 4"'
+          : "";
     const x1 = fromBus.x + (fromBus.width ?? 100) / 2;
     const y1 = fromBus.y + (fromBus.height ?? 12) / 2;
     const x2 = toBus.x + (toBus.width ?? 100) / 2;
@@ -791,7 +1229,7 @@ export function renderSldSvg(drawing: PsseSldDrawing, c?: PsseCaseLike, powerflo
     }
     pathD += ` L ${x2} ${y2}`;
 
-    svg += `  <path d="${pathD}" stroke="${color}" stroke-width="2.5" class="line-wire" />\n`;
+    svg += `  <path d="${pathD}" stroke="${color}" stroke-width="2.5"${dashAttr} class="line-wire" />\n`;
   }
 
   // Draw Buses
@@ -803,7 +1241,7 @@ export function renderSldSvg(drawing: PsseSldDrawing, c?: PsseCaseLike, powerflo
     svg += `  <g transform="translate(${b.x}, ${b.y})">\n`;
     svg += `    <rect x="0" y="0" width="${w}" height="${h}" rx="3" fill="#1e293b" stroke="${vColor}" stroke-width="2" />\n`;
     svg += `    <line x1="2" y1="2" x2="${w - 2}" y2="2" stroke="${vColor}" stroke-width="3" stroke-linecap="round" />\n`;
-    const label = b.label || `Bus ${b.busNumber}`;
+    const label = escapeXml(b.label || `Bus ${b.busNumber}`);
     svg += `    <text x="${w / 2}" y="${h + 14}" text-anchor="middle" class="bus-lbl">${label}</text>\n`;
     if (b.baseKv) {
       svg += `    <text x="${w / 2}" y="${h + 25}" text-anchor="middle" class="bus-sub">${b.baseKv} kV</text>\n`;
@@ -813,22 +1251,46 @@ export function renderSldSvg(drawing: PsseSldDrawing, c?: PsseCaseLike, powerflo
 
   // Draw Equipment Glyphs
   for (const c of drawing.components) {
+    const rot = c.orientation ? ` rotate(${c.orientation} 12 12)` : "";
+    const tag = escapeXml(c.label ?? c.id);
     if (c.kind === "generator") {
-      svg += `  <g transform="translate(${c.x}, ${c.y})">\n`;
+      svg += `  <g transform="translate(${c.x}, ${c.y})${rot}">\n`;
       svg += `    <circle cx="12" cy="12" r="12" class="gen-node" />\n`;
       svg += `    <text x="12" y="16" text-anchor="middle" fill="#38bdf8" font-size="10" font-weight="bold">G</text>\n`;
       svg += `  </g>\n`;
     } else if (c.kind === "load") {
-      svg += `  <g transform="translate(${c.x}, ${c.y})">\n`;
+      svg += `  <g transform="translate(${c.x}, ${c.y})${rot}">\n`;
       svg += `    <polygon points="0,0 24,0 12,24" class="load-node" />\n`;
       svg += `    <text x="12" y="10" text-anchor="middle" fill="#f59e0b" font-size="9" font-weight="bold">L</text>\n`;
+      svg += `  </g>\n`;
+    } else if (c.kind === "shunt" || c.kind === "switched_shunt") {
+      const sym = c.kind === "switched_shunt" ? "SW" : "C";
+      svg += `  <g transform="translate(${c.x}, ${c.y})${rot}">\n`;
+      svg += `    <rect x="0" y="0" width="24" height="24" rx="3" class="shunt-node" />\n`;
+      svg += `    <line x1="4" y1="9" x2="20" y2="9" stroke="#10b981" stroke-width="2" />\n`;
+      svg += `    <line x1="4" y1="15" x2="20" y2="15" stroke="#10b981" stroke-width="2" />\n`;
+      svg += `    <title>${tag}</title>\n`;
+      svg += `    <text x="12" y="34" text-anchor="middle" fill="#10b981" font-size="8" font-weight="bold">${sym}</text>\n`;
+      svg += `  </g>\n`;
+    } else if (c.kind === "transformer") {
+      svg += `  <g transform="translate(${c.x}, ${c.y})${rot}">\n`;
+      svg += `    <circle cx="9" cy="12" r="8" class="xfmr-node" />\n`;
+      svg += `    <circle cx="17" cy="12" r="8" class="xfmr-node" />\n`;
+      svg += `    <title>${tag}</title>\n`;
+      svg += `  </g>\n`;
+    } else if (c.kind === "hvdc" || c.kind === "vscdc") {
+      const sym = c.kind === "vscdc" ? "VSC" : "HVDC";
+      svg += `  <g transform="translate(${c.x}, ${c.y})${rot}">\n`;
+      svg += `    <rect x="0" y="0" width="32" height="22" rx="4" class="hvdc-node" />\n`;
+      svg += `    <text x="16" y="14" text-anchor="middle" fill="#e9d5ff" font-size="8" font-weight="bold">${sym}</text>\n`;
+      svg += `    <title>${tag}</title>\n`;
       svg += `  </g>\n`;
     }
   }
 
   // Draw Annotations
   for (const a of drawing.annotations) {
-    svg += `  <text x="${a.x}" y="${a.y}" class="annot-text" font-size="${a.fontSize ?? 11}">${a.text}</text>\n`;
+    svg += `  <text x="${a.x}" y="${a.y}" class="annot-text" font-size="${a.fontSize ?? 11}">${escapeXml(a.text)}</text>\n`;
   }
 
   svg += `</svg>\n`;

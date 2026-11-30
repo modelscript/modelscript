@@ -21,7 +21,13 @@
  *   via Promise.all asynchronous worker pools.
  */
 
-import { FdneDommelCompanion, fitFdneFromRlThevenin, fitFdneRational } from "./fdne-fitter.js";
+import {
+  type FdneRationalModel,
+  FdneDommelCompanion,
+  evaluateFdneModel,
+  fitFdneFromRlThevenin,
+  fitFdneRational,
+} from "./fdne-fitter.js";
 import { EmtFmuParticipant } from "./participants/emt-fmu-participant.js";
 import { PhasorFmuParticipant } from "./participants/phasor-fmu-participant.js";
 import type {
@@ -154,6 +160,8 @@ export interface MultiPlantTsEmtOptions {
   concurrency?: number | undefined;
   /** Extrapolation method for boundary voltage phasor between macro-steps (default: "quadratic"). */
   extrapolation?: "constant" | "linear" | "quadratic" | undefined;
+  /** Closed-loop waveform-relaxation iterations when running full-horizon callback runners (default: 2). */
+  relaxationIterations?: number | undefined;
 }
 
 export interface MultiPlantMacroRecord {
@@ -293,8 +301,60 @@ interface ActivePortState {
   recentIa: number[];
   recentIb: number[];
   recentIc: number[];
+  sampleTimes: number[];
+  samplesIa: number[];
+  samplesIb: number[];
+  samplesIc: number[];
+  tsTimeline: Array<{ t: number; vm: number; va: number }>;
   historyVm: Array<{ t: number; vm: number }>;
   historyVa: Array<{ t: number; va: number }>;
+}
+
+function interpolateTsTimeline(
+  timeline: Array<{ t: number; vm: number; va: number }>,
+  t: number,
+): { vm: number; va: number } | null {
+  const n = timeline.length;
+  if (n === 0) return null;
+  if (t <= timeline[0]!.t || n === 1) {
+    return { vm: timeline[0]!.vm, va: timeline[0]!.va };
+  }
+  if (t >= timeline[n - 1]!.t) {
+    return { vm: timeline[n - 1]!.vm, va: timeline[n - 1]!.va };
+  }
+  let lo = 0;
+  let hi = n - 1;
+  while (hi - lo > 1) {
+    const mid = (lo + hi) >> 1;
+    if (timeline[mid]!.t <= t) lo = mid;
+    else hi = mid;
+  }
+  const p0 = timeline[lo]!;
+  const p1 = timeline[hi]!;
+  const dt = p1.t - p0.t;
+  if (dt <= 1e-12) return { vm: p1.vm, va: p1.va };
+  const alpha = (t - p0.t) / dt;
+  let dVa = p1.va - p0.va;
+  dVa = dVa - 2 * Math.PI * Math.round(dVa / (2 * Math.PI));
+  return {
+    vm: p0.vm + alpha * (p1.vm - p0.vm),
+    va: p0.va + alpha * dVa,
+  };
+}
+
+function findUpperTimeIndex(times: number[], t: number, tol: number): number {
+  const n = times.length;
+  if (n === 0) return -1;
+  if (t + tol < times[0]!) return -1;
+  if (t + tol >= times[n - 1]!) return n - 1;
+  let lo = 0;
+  let hi = n - 1;
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1;
+    if (times[mid]! <= t + tol) lo = mid;
+    else hi = mid - 1;
+  }
+  return lo;
 }
 
 function extrapolateVoltage(
@@ -397,9 +457,11 @@ export async function runMultiPlantTsEmtCoSimulation(
   const f0 = options.frequencyHz ?? 60.0;
   const omega0 = 2.0 * Math.PI * f0;
   const ratioM = Math.max(1, Math.round(dtTsSec / dtEmtSec));
+  const nCycleSamples = Math.max(4, Math.round(1.0 / (f0 * dtEmtSec)));
   const extrapMode = options.extrapolation ?? "quadratic";
+  const relaxPasses = Math.max(1, options.relaxationIterations ?? 2);
 
-  const macroRecords: MultiPlantMacroRecord[] = [];
+  let macroRecords: MultiPlantMacroRecord[] = [];
 
   // Initialize port states across all plants
   const portStates: ActivePortState[] = [];
@@ -424,137 +486,189 @@ export async function runMultiPlantTsEmtCoSimulation(
         recentIa: [],
         recentIb: [],
         recentIc: [],
+        sampleTimes: [],
+        samplesIa: [],
+        samplesIb: [],
+        samplesIc: [],
+        tsTimeline: [],
         historyVm: [{ t: 0.0, vm: 1.0 }],
         historyVa: [{ t: 0.0, va: 0.0 }],
       });
     }
   }
 
-  // 1. Run all EMT plants concurrently via Promise.all
   const plantTrajectories = new Map<string, TsEmtCoSimResult["emtTrajectory"]>();
-  const emtPromises = options.plants.map(async (plant) => {
-    const plantPorts = portStates.filter((p) => p.plantId === plant.id);
+  const uniqueBusNumbers = Array.from(new Set(portStates.map((ps) => ps.port.psseBusNumber)));
 
-    const boundaryFeeds = plantPorts.map((ps) => {
+  const evalPortInjectionAtTime = (ps: ActivePortState, t: number): { irPu: number; iiPu: number } => {
+    const endIdx = findUpperTimeIndex(ps.sampleTimes, t, 0.5 * dtEmtSec);
+    if (endIdx < 0) {
+      return { irPu: ps.lastInjIrPu, iiPu: ps.lastInjIiPu };
+    }
+    const winLen = Math.max(nCycleSamples, ratioM * 2);
+    const startIdx = Math.max(0, endIdx + 1 - winLen);
+    const winIa = ps.samplesIa.slice(startIdx, endIdx + 1);
+    const winIb = ps.samplesIb.slice(startIdx, endIdx + 1);
+    const winIc = ps.samplesIc.slice(startIdx, endIdx + 1);
+    const tWinEnd = ps.sampleTimes[endIdx] ?? t;
+
+    const fa = extractFundamentalPhasor(winIa, dtEmtSec, f0, f0, tWinEnd);
+    const fb = extractFundamentalPhasor(winIb, dtEmtSec, f0, f0, tWinEnd);
+    const fc = extractFundamentalPhasor(winIc, dtEmtSec, f0, f0, tWinEnd);
+    const f1 = toPositiveSequencePhasor(fa, fb, fc);
+
+    const irPu = f1.re / Math.SQRT2 / ps.iBaseAmpRms;
+    const iiPu = f1.im / Math.SQRT2 / ps.iBaseAmpRms;
+    ps.lastInjIrPu = irPu;
+    ps.lastInjIiPu = iiPu;
+    return { irPu, iiPu };
+  };
+
+  let tsRes!: MultiPlantTsEmtResult["tsTrajectory"];
+
+  // Closed-loop coupled passes between concurrent EMT plants and PSS/E TS solver
+  for (let pass = 0; pass < relaxPasses; pass++) {
+    for (const ps of portStates) {
+      ps.recentIa = [];
+      ps.recentIb = [];
+      ps.recentIc = [];
+      ps.sampleTimes = [];
+      ps.samplesIa = [];
+      ps.samplesIb = [];
+      ps.samplesIc = [];
+      ps.lastInjIrPu = 0.0;
+      ps.lastInjIiPu = 0.0;
+    }
+
+    const emtPromises = options.plants.map(async (plant) => {
+      const plantPorts = portStates.filter((p) => p.plantId === plant.id);
+
+      const boundaryFeeds = plantPorts.map((ps) => {
+        return {
+          busId: ps.port.pscadBusId,
+          thevenin: (t: number) => {
+            const interp = interpolateTsTimeline(ps.tsTimeline, t);
+            const { vm, va } = interp ?? extrapolateVoltage(ps, t, extrapMode);
+            const vPeak = (vm * ps.baseKv * 1e3 * Math.SQRT2) / Math.sqrt(3.0);
+            return {
+              vPeak,
+              freqRad: omega0,
+              phaseRad: va,
+              gSrc: ps.gSrc,
+            };
+          },
+        };
+      });
+
+      const plantRes = await plant.runner({
+        durationSec,
+        timeStepSec: dtEmtSec,
+        boundaryFeeds,
+        onStep: (t, _stepIdx, busVoltages) => {
+          for (const ps of plantPorts) {
+            const vObj = busVoltages.get(ps.port.pscadBusId);
+            if (vObj) {
+              const interp = interpolateTsTimeline(ps.tsTimeline, t);
+              const { vm, va } = interp ?? extrapolateVoltage(ps, t, extrapMode);
+              const peak = (vm * ps.baseKv * 1e3 * Math.SQRT2) / Math.sqrt(3.0);
+              const ea = peak * Math.sin(omega0 * t + va);
+              const eb = peak * Math.sin(omega0 * t + va - (2 * Math.PI) / 3);
+              const ec = peak * Math.sin(omega0 * t + va + (2 * Math.PI) / 3);
+
+              // Current flowing OUT of EMT INTO TS grid (iInj = -iFromGrid)
+              const ia = ps.gSrc * (vObj.a - ea);
+              const ib = ps.gSrc * (vObj.b - eb);
+              const ic = ps.gSrc * (vObj.c - ec);
+
+              ps.sampleTimes.push(t);
+              ps.samplesIa.push(ia);
+              ps.samplesIb.push(ib);
+              ps.samplesIc.push(ic);
+
+              ps.recentIa.push(ia);
+              ps.recentIb.push(ib);
+              ps.recentIc.push(ic);
+
+              const maxWin = Math.max(nCycleSamples, ratioM * 2);
+              if (ps.recentIa.length > maxWin) {
+                ps.recentIa.shift();
+                ps.recentIb.shift();
+                ps.recentIc.shift();
+              }
+            }
+          }
+        },
+      });
+
+      plantTrajectories.set(plant.id, plantRes);
+    });
+
+    await Promise.all(emtPromises);
+
+    const boundaryInjections = uniqueBusNumbers.map((busNumber) => {
+      const portsOnBus = portStates.filter((ps) => ps.port.psseBusNumber === busNumber);
+
       return {
-        busId: ps.port.pscadBusId,
-        thevenin: (t: number) => {
-          const { vm, va } = extrapolateVoltage(ps, t, extrapMode);
-          const vPeak = (vm * ps.baseKv * 1e3 * Math.SQRT2) / Math.sqrt(3.0);
-          return {
-            vPeak,
-            freqRad: omega0,
-            phaseRad: va,
-            gSrc: ps.gSrc,
-          };
+        busNumber,
+        inject: (t: number) => {
+          let totalIrPu = 0.0;
+          let totalIiPu = 0.0;
+
+          for (const ps of portsOnBus) {
+            const inj = evalPortInjectionAtTime(ps, t);
+            totalIrPu += inj.irPu;
+            totalIiPu += inj.iiPu;
+          }
+
+          return { irPu: totalIrPu, iiPu: totalIiPu };
         },
       };
     });
 
-    const plantRes = await plant.runner({
-      durationSec,
-      timeStepSec: dtEmtSec,
-      boundaryFeeds,
-      onStep: (t, _stepIdx, busVoltages) => {
-        for (const ps of plantPorts) {
-          const vObj = busVoltages.get(ps.port.pscadBusId);
-          if (vObj) {
-            const { vm, va } = extrapolateVoltage(ps, t, extrapMode);
-            const peak = (vm * ps.baseKv * 1e3 * Math.SQRT2) / Math.sqrt(3.0);
-            const ea = peak * Math.sin(omega0 * t + va);
-            const eb = peak * Math.sin(omega0 * t + va - (2 * Math.PI) / 3);
-            const ec = peak * Math.sin(omega0 * t + va + (2 * Math.PI) / 3);
+    const nextTimelines = new Map<ActivePortState, Array<{ t: number; vm: number; va: number }>>();
+    for (const ps of portStates) nextTimelines.set(ps, []);
+    macroRecords = [];
 
-            const ia = ps.gSrc * (ea - vObj.a);
-            const ib = ps.gSrc * (eb - vObj.b);
-            const ic = ps.gSrc * (ec - vObj.c);
-
-            ps.recentIa.push(ia);
-            ps.recentIb.push(ib);
-            ps.recentIc.push(ic);
-
-            if (ps.recentIa.length > ratioM * 2) {
-              ps.recentIa.shift();
-              ps.recentIb.shift();
-              ps.recentIc.shift();
+    tsRes = await psseRunner({
+      stopTime: durationSec,
+      timeStep: dtTsSec,
+      boundaryInjections,
+      fault: options.fault,
+      onStep: (t, busMap) => {
+        for (const ps of portStates) {
+          const b = busMap.get(ps.port.psseBusNumber);
+          if (b) {
+            ps.currentVmPu = b.vmPu;
+            ps.currentVaRad = b.vaRad;
+            nextTimelines.get(ps)!.push({ t, vm: b.vmPu, va: b.vaRad });
+            ps.historyVm.push({ t, vm: b.vmPu });
+            ps.historyVa.push({ t, va: b.vaRad });
+            if (ps.historyVm.length > 5) {
+              ps.historyVm.shift();
+              ps.historyVa.shift();
             }
+
+            macroRecords.push({
+              timeSec: Number(t.toFixed(4)),
+              plantId: ps.plantId,
+              psseBusNumber: ps.port.psseBusNumber,
+              pscadBusId: ps.port.pscadBusId,
+              vTsMagPu: Number(b.vmPu.toFixed(4)),
+              vTsAngleDeg: Number(((b.vaRad * 180.0) / Math.PI).toFixed(2)),
+              vEmtPeakKv: Number((((b.vmPu * ps.baseKv * 1e3 * Math.SQRT2) / Math.sqrt(3.0)) * 1e-3).toFixed(2)),
+              iEmtInjAmpRms: Number((Math.hypot(ps.lastInjIrPu, ps.lastInjIiPu) * ps.iBaseAmpRms).toFixed(1)),
+              iTsInjPuRe: Number(ps.lastInjIrPu.toFixed(4)),
+              iTsInjPuIm: Number(ps.lastInjIiPu.toFixed(4)),
+            });
           }
         }
       },
     });
 
-    plantTrajectories.set(plant.id, plantRes);
-  });
-
-  await Promise.all(emtPromises);
-
-  // 2. Aggregate boundary current injections per unique PSS/E bus
-  const uniqueBusNumbers = Array.from(new Set(portStates.map((ps) => ps.port.psseBusNumber)));
-  const boundaryInjections = uniqueBusNumbers.map((busNumber) => {
-    const portsOnBus = portStates.filter((ps) => ps.port.psseBusNumber === busNumber);
-
-    return {
-      busNumber,
-      inject: (_t: number) => {
-        let totalIrPu = 0.0;
-        let totalIiPu = 0.0;
-
-        for (const ps of portsOnBus) {
-          const fa = extractFundamentalPhasor(ps.recentIa, dtEmtSec, f0);
-          const fb = extractFundamentalPhasor(ps.recentIb, dtEmtSec, f0);
-          const fc = extractFundamentalPhasor(ps.recentIc, dtEmtSec, f0);
-          const f1 = toPositiveSequencePhasor(fa, fb, fc);
-
-          const irPu = f1.re / Math.SQRT2 / ps.iBaseAmpRms;
-          const iiPu = f1.im / Math.SQRT2 / ps.iBaseAmpRms;
-
-          ps.lastInjIrPu = irPu;
-          ps.lastInjIiPu = iiPu;
-
-          totalIrPu += irPu;
-          totalIiPu += iiPu;
-        }
-
-        return { irPu: totalIrPu, iiPu: totalIiPu };
-      },
-    };
-  });
-
-  // 3. Run PSS/E transient stability simulation with aggregated boundary injections
-  const tsRes = await psseRunner({
-    stopTime: durationSec,
-    timeStep: dtTsSec,
-    boundaryInjections,
-    fault: options.fault,
-    onStep: (t, busMap) => {
-      for (const ps of portStates) {
-        const b = busMap.get(ps.port.psseBusNumber);
-        if (b) {
-          ps.currentVmPu = b.vmPu;
-          ps.currentVaRad = b.vaRad;
-          ps.historyVm.push({ t, vm: b.vmPu });
-          ps.historyVa.push({ t, va: b.vaRad });
-          if (ps.historyVm.length > 5) {
-            ps.historyVm.shift();
-            ps.historyVa.shift();
-          }
-
-          macroRecords.push({
-            timeSec: Number(t.toFixed(4)),
-            plantId: ps.plantId,
-            psseBusNumber: ps.port.psseBusNumber,
-            pscadBusId: ps.port.pscadBusId,
-            vTsMagPu: Number(b.vmPu.toFixed(4)),
-            vTsAngleDeg: Number(((b.vaRad * 180.0) / Math.PI).toFixed(2)),
-            vEmtPeakKv: Number((((b.vmPu * ps.baseKv * 1e3 * Math.SQRT2) / Math.sqrt(3.0)) * 1e-3).toFixed(2)),
-            iEmtInjAmpRms: Number((Math.hypot(ps.lastInjIrPu, ps.lastInjIiPu) * ps.iBaseAmpRms).toFixed(1)),
-            iTsInjPuRe: Number(ps.lastInjIrPu.toFixed(4)),
-            iTsInjPuIm: Number(ps.lastInjIiPu.toFixed(4)),
-          });
-        }
-      }
-    },
-  });
+    for (const ps of portStates) {
+      ps.tsTimeline = nextTimelines.get(ps)!;
+    }
+  }
 
   const wallClockTimeMs = Date.now() - t0;
   const totalMacroSteps = Math.round(durationSec / dtTsSec);
@@ -906,8 +1020,11 @@ interface HybridPortRuntime {
   iBaseAmpRms: number;
   gSelf: number;
   gMatrix3x3: Float64Array;
+  zEqPosPu: ComplexPhasor;
+  zEqNegPu: ComplexPhasor;
+  zEqZeroPu: ComplexPhasor;
   mutualCouplings?: Array<{ peerBusId: string; gMatrix3x3: Float64Array }> | undefined;
-  fdneModel?: import("./fdne-fitter.js").FdneRationalModel | undefined;
+  fdneModel?: FdneRationalModel | undefined;
   fdne?: FdneDommelCompanion | undefined;
   trackedFreqHz: number;
   currentSeqV: SequencePhasors;
@@ -919,6 +1036,22 @@ interface HybridPortRuntime {
   recentIc: number[];
   historyVm: Array<{ t: number; vm: number }>;
   historyVa: Array<{ t: number; va: number }>;
+}
+
+function invertPhasorAdmittancePu(y: ComplexPhasor, fallbackR: number): ComplexPhasor {
+  const magSq = y.re * y.re + y.im * y.im;
+  if (!Number.isFinite(magSq) || magSq <= 1e-12) {
+    return { re: fallbackR, im: 0.0 };
+  }
+  return { re: y.re / magSq, im: -y.im / magSq };
+}
+
+function subtractImpedanceDrop(v: ComplexPhasor, z: ComplexPhasor, iInj: ComplexPhasor): ComplexPhasor {
+  // E_th = V_TS - Z_eq * I_inj = V_TS + Z_eq * I_EMT
+  return {
+    re: v.re - (z.re * iInj.re - z.im * iInj.im),
+    im: v.im - (z.re * iInj.im + z.im * iInj.re),
+  };
 }
 
 const DEFAULT_FDNE_FREQ_GRID_HZ: number[] = (() => {
@@ -941,6 +1074,7 @@ function updatePortConductanceFromEquivalent(
   f0: number,
   allPorts?: HybridPortRuntime[],
   phasor?: PhasorNetworkParticipant,
+  sysBaseMva?: number,
 ): void {
   const idx = equiv.busIds.indexOf(pr.port.phasorBusId);
   if (idx < 0) return;
@@ -950,9 +1084,12 @@ function updatePortConductanceFromEquivalent(
   const y0 = sequences === 3 ? equiv.yEqZero?.[idx * n + idx] : undefined;
 
   const fallbackG = pr.port.theveninConductanceSiemens ?? 20.0;
+  const fallbackZPu = pr.zBaseOhm > 1e-12 ? 1.0 / (fallbackG * pr.zBaseOhm) : 0.05;
   const { gSelf, gMatrix3x3 } = computePhaseConductanceMatrix3x3(y1, y2, y0, pr.zBaseOhm, fallbackG);
   pr.gSelf = gSelf;
   pr.gMatrix3x3 = gMatrix3x3;
+  pr.fdneModel = undefined;
+  pr.fdne = undefined;
 
   // Populate off-diagonal multi-port mutual couplings to peer boundary ports in the SAME EMT plant
   if (allPorts && n > 1) {
@@ -965,8 +1102,10 @@ function updatePortConductanceFromEquivalent(
       if (!yOff1 || Math.hypot(yOff1.re, yOff1.im) < 1e-9) continue;
       const yOff2 = sequences === 3 ? equiv.yEqNeg?.[idx * n + peerIdx] : undefined;
       const yOff0 = sequences === 3 ? equiv.yEqZero?.[idx * n + peerIdx] : undefined;
-      // Off-diagonal Y_ij is negative of tie admittance; stamp real part preserving sign
-      const yBaseS = pr.zBaseOhm > 1e-12 ? 1.0 / pr.zBaseOhm : 1.0;
+      // Scale off-diagonal Y_{ij,pu} by S_base / (V_base,i * V_base,j) across differing kV bases
+      const sBase = sysBaseMva ?? pr.baseMva;
+      const vProdKv2 = pr.baseKv * peer.baseKv;
+      const yBaseS = vProdKv2 > 1e-12 ? sBase / vProdKv2 : 1.0;
       const g1 = yOff1.re * yBaseS;
       const g2 = yOff2 ? yOff2.re * yBaseS : g1;
       const g0 = yOff0 ? yOff0.re * yBaseS : g1 / 3.0;
@@ -998,6 +1137,11 @@ function updatePortConductanceFromEquivalent(
       pr.gMatrix3x3 = new Float64Array([pr.gSelf, 0, 0, 0, pr.gSelf, 0, 0, 0, pr.gSelf]);
       // Single-port FDNE models the self-port Norton equivalent; do not mix with 60 Hz off-diagonal Kron mutuals
       pr.mutualCouplings = undefined;
+      const yFit0 = evaluateFdneModel(fdneModel, f0);
+      const yFitPu: ComplexPhasor = { re: yFit0.re * pr.zBaseOhm, im: yFit0.im * pr.zBaseOhm };
+      pr.zEqPosPu = invertPhasorAdmittancePu(yFitPu, fallbackZPu);
+      pr.zEqNegPu = y2 ? invertPhasorAdmittancePu(y2, fallbackZPu) : pr.zEqPosPu;
+      pr.zEqZeroPu = y0 ? invertPhasorAdmittancePu(y0, fallbackZPu) : pr.zEqPosPu;
       return;
     }
 
@@ -1013,7 +1157,41 @@ function updatePortConductanceFromEquivalent(
       pr.gSelf = pr.fdne.getConductanceSiemens();
       pr.gMatrix3x3 = new Float64Array([pr.gSelf, 0, 0, 0, pr.gSelf, 0, 0, 0, pr.gSelf]);
       pr.mutualCouplings = undefined;
+      pr.zEqPosPu = invertPhasorAdmittancePu(y1, fallbackZPu);
+      pr.zEqNegPu = y2 ? invertPhasorAdmittancePu(y2, fallbackZPu) : pr.zEqPosPu;
+      pr.zEqZeroPu = y0 ? invertPhasorAdmittancePu(y0, fallbackZPu) : pr.zEqPosPu;
+      return;
     }
+  }
+
+  // Non-FDNE mode: build exact fundamental RL Dommel companion (R_eq + j X_eq) when inductive
+  const yMagSq = y1.re * y1.re + y1.im * y1.im;
+  if (yMagSq > 1e-12) {
+    const rOhm = Math.max(1e-3, (y1.re / yMagSq) * pr.zBaseOhm);
+    const xOhm = (-y1.im / yMagSq) * pr.zBaseOhm;
+    if (xOhm > 1e-4 * pr.zBaseOhm) {
+      const lHenry = xOhm / (2.0 * Math.PI * f0);
+      const rlModel: FdneRationalModel = {
+        d: 0.0,
+        e: 0.0,
+        poles: [{ pole: -rOhm / lHenry, residue: 1.0 / lHenry }],
+        rmsRelError: 0.0,
+        minRealPart: rOhm / (rOhm * rOhm + xOhm * xOhm),
+        isPassive: true,
+      };
+      pr.fdneModel = rlModel;
+      pr.fdne = new FdneDommelCompanion(rlModel, dtEmtSec, 3);
+      pr.gSelf = pr.fdne.getConductanceSiemens();
+      pr.gMatrix3x3 = new Float64Array([pr.gSelf, 0, 0, 0, pr.gSelf, 0, 0, 0, pr.gSelf]);
+    }
+    pr.zEqPosPu = { re: rOhm / pr.zBaseOhm, im: xOhm / pr.zBaseOhm };
+    pr.zEqNegPu = y2 ? invertPhasorAdmittancePu(y2, fallbackZPu) : pr.zEqPosPu;
+    pr.zEqZeroPu = y0 ? invertPhasorAdmittancePu(y0, fallbackZPu) : pr.zEqPosPu;
+  } else {
+    const gPu = gSelf * pr.zBaseOhm;
+    pr.zEqPosPu = { re: gPu > 1e-12 ? 1.0 / gPu : fallbackZPu, im: 0.0 };
+    pr.zEqNegPu = pr.zEqPosPu;
+    pr.zEqZeroPu = pr.zEqPosPu;
   }
 }
 
@@ -1087,6 +1265,7 @@ export async function runHybridPhasorEmtCoSimulation(
       const vPeakPhaseVolts = (baseKv * 1e3 * Math.SQRT2) / Math.sqrt(3.0);
       const iBaseAmpRms = (baseMva * 1e6) / (Math.sqrt(3.0) * baseKv * 1e3);
       const gFallback = port.theveninConductanceSiemens ?? 20.0;
+      const zFallbackPu = zBaseOhm > 1e-12 ? 1.0 / (gFallback * zBaseOhm) : 0.05;
       const initSeq: SequencePhasors = initBusV?.voltagePu ?? { pos: { re: 1.0, im: 0.0 } };
       const vm0 = Math.hypot(initSeq.pos.re, initSeq.pos.im);
       const va0 = Math.atan2(initSeq.pos.im, initSeq.pos.re);
@@ -1101,6 +1280,9 @@ export async function runHybridPhasorEmtCoSimulation(
         iBaseAmpRms,
         gSelf: gFallback,
         gMatrix3x3: new Float64Array([gFallback, 0, 0, 0, gFallback, 0, 0, 0, gFallback]),
+        zEqPosPu: { re: zFallbackPu, im: 0.0 },
+        zEqNegPu: { re: zFallbackPu, im: 0.0 },
+        zEqZeroPu: { re: zFallbackPu, im: 0.0 },
         trackedFreqHz: initBusV?.freqHz ?? f0,
         currentSeqV: initSeq,
         prevSeqV: initSeq,
@@ -1128,6 +1310,7 @@ export async function runHybridPhasorEmtCoSimulation(
         f0,
         portStates,
         activePhasor,
+        sysBaseMva,
       );
     }
   }
@@ -1186,7 +1369,21 @@ export async function runHybridPhasorEmtCoSimulation(
           };
         }
 
-        const v3 = synthesizeThreePhaseFromSequences(seqV, omega0, tSec, pr.vPeakPhaseVolts);
+        // Open-circuit Thévenin EMF compensation: E_th = V_TS + Z_eq * I_EMT = V_TS - Z_eq * I_inj
+        // eliminating the double Z_eq voltage drop across the boundary Norton/FDNE equivalent.
+        const ethSeq: SequencePhasors = {
+          pos: subtractImpedanceDrop(seqV.pos, pr.zEqPosPu, pr.lastInjSeqPu.pos),
+          neg:
+            sequences === 3 && seqV.neg
+              ? subtractImpedanceDrop(seqV.neg, pr.zEqNegPu, pr.lastInjSeqPu.neg ?? { re: 0, im: 0 })
+              : undefined,
+          zero:
+            sequences === 3 && seqV.zero
+              ? subtractImpedanceDrop(seqV.zero, pr.zEqZeroPu, pr.lastInjSeqPu.zero ?? { re: 0, im: 0 })
+              : undefined,
+        };
+
+        const v3 = synthesizeThreePhaseFromSequences(ethSeq, omega0, tSec, pr.vPeakPhaseVolts);
         return {
           ea: v3.a,
           eb: v3.b,
@@ -1374,7 +1571,17 @@ export async function runHybridPhasorEmtCoSimulation(
       const newEquiv = stepRes.boundaryEquivalent ?? activePhasor.computeBoundaryEquivalent(uniquePhasorBusIds);
       if (useDynamicEquivalent && newEquiv) {
         for (const pr of portStates) {
-          updatePortConductanceFromEquivalent(pr, newEquiv, sequences, useFdne, dtEmtSec, f0, portStates, activePhasor);
+          updatePortConductanceFromEquivalent(
+            pr,
+            newEquiv,
+            sequences,
+            useFdne,
+            dtEmtSec,
+            f0,
+            portStates,
+            activePhasor,
+            sysBaseMva,
+          );
         }
       }
     }

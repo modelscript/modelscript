@@ -182,7 +182,7 @@ describe("PSS/E Full Multi-State DAE Lowering, Steady-State Equilibrium & Fault 
         const flatSim = simulateArena(dae, {
           startTime: 0,
           stopTime: 10.0,
-          step: 0.1,
+          step: 0.02, // Td0'' = 0.03s subtransient damper requires dt < 2.785 * 0.03s = 0.083s for explicit RK4 stability
           solver: "rk4",
           outputs: ["Vr_1", "delta_1_1", "delta_2_1", "delta_3_1"],
         });

@@ -14,7 +14,6 @@ import {
   cstHasExternalLanguage,
   cstHasFloatFillArg,
   cstHasKeywordToken,
-  cstHasLeadingDotAfterEqOrParen,
   cstHasWholeSliceAssign,
   hasClassPrefixWordCst,
   hasConnectionsOrEqualityConstraintCst,
@@ -32,14 +31,7 @@ import type {
   SymbolMetaLike,
 } from "./types.js";
 
-export const UNSUPPORTED_WASM_IDENTIFIERS = new Set([
-  "homotopy",
-  "semiLinear",
-  "outerProduct",
-  "Connections",
-  "inStream",
-  "actualStream",
-]);
+export const UNSUPPORTED_WASM_IDENTIFIERS = new Set(["outerProduct", "Connections", "inStream", "actualStream"]);
 
 export function classHasRedeclare(
   db: QueryDB,
@@ -209,8 +201,7 @@ export function classHasUnsupportedWasmFeatures(
     (hasNonStandardEnumKeywordCst(cstNode) ||
       cstHasWholeSliceAssign(cstNode) ||
       cstHasFloatFillArg(cstNode) ||
-      cstHasExternalLanguage(cstNode, "FORTRAN 77") ||
-      cstHasLeadingDotAfterEqOrParen(cstNode))
+      cstHasExternalLanguage(cstNode, "FORTRAN 77"))
   ) {
     cache.set(classId, true);
     return true;
@@ -314,7 +305,7 @@ export function classHasUnsupportedWasmFeatures(
               return true;
             }
             const valTxt = String(mArg?.value?.text ?? mArg?.bindingExpression ?? "").trim();
-            if (valTxt && localCompNames.has(valTxt)) {
+            if (valTxt && localCompNames.has(valTxt) && mArg?.name === valTxt) {
               cache.set(classId, true);
               return true;
             }
@@ -410,18 +401,29 @@ export function classHasUnsupportedWasmFeatures(
         (targetClass.kind === "Type" || String(targetClass.metadata?.["classKind"] ?? "").toLowerCase() === "type");
       if (targetClass && !isTypeTarget && localCompNames.size > 0 && targetClass.parentId === classId) {
         const targetCst = ctx.db.cstNode(targetClass.id) as CstNodeLike | null;
-        if (targetCst && !cstHasKeywordToken(targetCst, "outer") && cstHasEqualsRhsIdent(targetCst, localCompNames)) {
-          cache.set(classId, true);
-          return true;
+        if (targetCst && !hasClassPrefixWordCst(targetCst, "encapsulated") && !cstHasKeywordToken(targetCst, "outer")) {
+          const targetLocalNames = new Set<string>();
+          for (const tc of ctx.db.childrenOf(targetClass.id)) {
+            if (tc.name && tc.kind === "Component") targetLocalNames.add(tc.name);
+          }
+          const targetElems = ctx.db.query<SymbolId[]>("instantiate", targetClass.id);
+          if (targetElems) {
+            for (const eid of targetElems) {
+              const eSym = ctx.db.symbol(eid);
+              if (eSym?.name && eSym.kind === "Component") targetLocalNames.add(eSym.name);
+            }
+          }
+          const unshadowedCompNames = new Set<string>();
+          for (const n of localCompNames) {
+            if (!targetLocalNames.has(n)) unshadowedCompNames.add(n);
+          }
+          if (unshadowedCompNames.size > 0 && cstHasEqualsRhsIdent(targetCst, unshadowedCompNames)) {
+            cache.set(classId, true);
+            return true;
+          }
         }
       }
-      if (
-        targetClass &&
-        !isTypeTarget &&
-        (targetClass.kind === "Record" ||
-          isRecordSym(ctx.db, targetClass) ||
-          classHasUnsupportedWasmFeatures(ctx, cache, targetClass.id, visited))
-      ) {
+      if (targetClass && !isTypeTarget && classHasUnsupportedWasmFeatures(ctx, cache, targetClass.id, visited)) {
         cache.set(classId, true);
         return true;
       }
@@ -443,15 +445,19 @@ export function classHasUnsupportedWasmFeatures(
       cache.set(classId, true);
       return true;
     }
-    const rootChildren = ctx.db.childrenOf(null) ?? [];
-    const topSymbols = rootChildren.filter((s) => !sym?.resourceId || s.resourceId === sym.resourceId);
-    const topNames = new Set<string>();
-    for (const s of topSymbols) {
-      if (s.name === "Clock" || topNames.has(s.name)) {
-        cache.set(classId, true);
-        return true;
+    if (sym?.resourceId) {
+      const rootChildren = ctx.db.childrenOf(null) ?? [];
+      const topSymbols = rootChildren.filter(
+        (s) => s.resourceId === sym.resourceId && !(s.metadata as SymbolMetaLike | undefined)?.isPredefined,
+      );
+      const topNames = new Set<string>();
+      for (const s of topSymbols) {
+        if (s.name === "Clock" || topNames.has(s.name)) {
+          cache.set(classId, true);
+          return true;
+        }
+        topNames.add(s.name);
       }
-      topNames.add(s.name);
     }
   }
 

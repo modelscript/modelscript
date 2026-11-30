@@ -1,0 +1,17 @@
+* Starter SPICE Netlist — Active Bandpass Filter
+* Target specs (seeded):
+*   f_center_hz = ${f_center_hz} Hz
+*   q_factor    = ${q_factor}
+*   gain_db     = ${gain_db} dB
+
+.subckt ActiveFilter in out vcc gnd
+* TODO: Replace placeholder components with a tuned Sallen-Key or MFB active bandpass filter.
+* Ensure low output impedance to drive an unknown resistive load (1 kOhm - 10 kOhm).
+.param f0=${f_center_hz}
+.param Q=${q_factor}
+.param Gdb=${gain_db}
+
+R1 in n1 10k
+C1 n1 out 10n
+R2 out gnd 10k
+.ends ActiveFilter

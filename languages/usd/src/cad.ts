@@ -42,6 +42,15 @@ export interface UsdProceduralMeshData {
 
 export interface ExtractUsdCadOptions {
   resolveAsset?: UsdAssetResolver | undefined;
+  timeCode?: number | undefined;
+}
+
+export interface UsdTimelineInfo {
+  hasTimeSamples: boolean;
+  startTimeCode: number;
+  endTimeCode: number;
+  timeCodesPerSecond: number;
+  animatedPrimPaths: string[];
 }
 
 export interface UsdCadComponent {
@@ -237,14 +246,46 @@ function transformNormal(
 
 // ── Attribute Value Helpers ──────────────────────────────────────────────────
 
-function resolveAttrValue(attr: UsdAttribute | undefined, startTimeCode = 0): UsdValue {
-  if (!attr) return undefined;
-  if (attr.value !== undefined && attr.value !== null) return attr.value;
-  if (attr.timeSamples && attr.timeSamples.size > 0) {
-    if (attr.timeSamples.has(startTimeCode)) return attr.timeSamples.get(startTimeCode);
-    const firstKey = attr.timeSamples.keys().next().value;
-    if (firstKey !== undefined) return attr.timeSamples.get(firstKey);
+function interpolateUsdValues(v0: UsdValue, v1: UsdValue, alpha: number): UsdValue {
+  if (typeof v0 === "number" && typeof v1 === "number") {
+    return v0 + (v1 - v0) * alpha;
   }
+  if (Array.isArray(v0) && Array.isArray(v1) && v0.length === v1.length) {
+    const out: UsdValue[] = new Array(v0.length);
+    for (let i = 0; i < v0.length; i++) {
+      const a = v0[i];
+      const b = v1[i];
+      if (typeof a === "number" && typeof b === "number") {
+        out[i] = a + (b - a) * alpha;
+      } else {
+        out[i] = alpha < 0.5 ? a : b;
+      }
+    }
+    return out;
+  }
+  return alpha < 0.5 ? v0 : v1;
+}
+
+function resolveAttrValue(attr: UsdAttribute | undefined, timeCode = 0): UsdValue {
+  if (!attr) return undefined;
+  if (attr.timeSamples && attr.timeSamples.size > 0) {
+    if (attr.timeSamples.has(timeCode)) return attr.timeSamples.get(timeCode);
+    const times = Array.from(attr.timeSamples.keys()).sort((a, b) => a - b);
+    if (times.length === 1) return attr.timeSamples.get(times[0]!);
+    if (timeCode <= times[0]!) return attr.timeSamples.get(times[0]!);
+    const lastTime = times[times.length - 1]!;
+    if (timeCode >= lastTime) return attr.timeSamples.get(lastTime);
+    for (let i = 0; i < times.length - 1; i++) {
+      const t0 = times[i]!;
+      const t1 = times[i + 1]!;
+      if (timeCode >= t0 && timeCode <= t1) {
+        const dt = t1 - t0;
+        const alpha = dt > 1e-12 ? (timeCode - t0) / dt : 0;
+        return interpolateUsdValues(attr.timeSamples.get(t0), attr.timeSamples.get(t1), alpha);
+      }
+    }
+  }
+  if (attr.value !== undefined && attr.value !== null) return attr.value;
   return undefined;
 }
 
@@ -1102,17 +1143,14 @@ function buildGeometryForPrim(prim: UsdPrim, startTimeCode: number): RawGeometry
 }
 
 /**
- * Parse an OpenUSD (.usda, .usdc, or .usdz) document, resolve LIVRPS composition,
- * and tessellate all geometric prims into CadComponent descriptors ready for 3D viewers.
+ * Parse an OpenUSD (.usda, .usdc, or .usdz) document and resolve LIVRPS composition.
+ * Returns null if the input is empty or fails to parse.
  */
-export function extractUsdCadComponents(
-  content: string | Uint8Array,
-  options?: ExtractUsdCadOptions,
-): UsdCadComponent[] {
+export function parseUsdComposedStage(content: string | Uint8Array, options?: ExtractUsdCadOptions): UsdStage | null {
   if (typeof content === "string") {
-    if (!content.trim()) return [];
+    if (!content.trim()) return null;
   } else if (content.length === 0) {
-    return [];
+    return null;
   }
 
   let effectiveResolver = options?.resolveAsset;
@@ -1122,15 +1160,97 @@ export function extractUsdCadComponents(
     effectiveResolver = (assetPath: string) => userResolver?.(assetPath) ?? resolveUsdzAsset(archive, assetPath);
   }
 
-  let composed: UsdStage;
   try {
     const rawStage = parseUsd(content);
-    composed = resolveUsdComposition(rawStage, effectiveResolver);
+    return resolveUsdComposition(rawStage, effectiveResolver);
   } catch {
-    return [];
+    return null;
+  }
+}
+
+/**
+ * Inspect a parsed/composed UsdStage (or raw USD content) for animated `timeSamples`
+ * and return its effective timeline bounds and playback rate.
+ */
+export function extractUsdTimelineInfo(
+  stageOrContent: UsdStage | string | Uint8Array,
+  options?: ExtractUsdCadOptions,
+): UsdTimelineInfo {
+  const composed =
+    typeof stageOrContent === "string" || stageOrContent instanceof Uint8Array
+      ? parseUsdComposedStage(stageOrContent, options)
+      : stageOrContent;
+
+  if (!composed) {
+    return {
+      hasTimeSamples: false,
+      startTimeCode: 0,
+      endTimeCode: 0,
+      timeCodesPerSecond: 1,
+      animatedPrimPaths: [],
+    };
   }
 
-  const startTimeCode = composed.metadata.startTimeCode ?? 0;
+  const animatedPrimPaths: string[] = [];
+  let minSample = Infinity;
+  let maxSample = -Infinity;
+
+  for (const prim of composed.prims.values()) {
+    let primAnimated = false;
+    for (const attr of prim.attributes.values()) {
+      if (attr.timeSamples && attr.timeSamples.size >= 2) {
+        primAnimated = true;
+        for (const t of attr.timeSamples.keys()) {
+          if (Number.isFinite(t)) {
+            if (t < minSample) minSample = t;
+            if (t > maxSample) maxSample = t;
+          }
+        }
+      }
+    }
+    if (primAnimated) {
+      animatedPrimPaths.push(prim.path);
+    }
+  }
+
+  const hasTimeSamples = animatedPrimPaths.length > 0 && Number.isFinite(minSample) && maxSample > minSample;
+  const startTimeCode =
+    typeof composed.metadata.startTimeCode === "number" && Number.isFinite(composed.metadata.startTimeCode)
+      ? composed.metadata.startTimeCode
+      : hasTimeSamples
+        ? minSample
+        : 0;
+  const endTimeCode =
+    typeof composed.metadata.endTimeCode === "number" && Number.isFinite(composed.metadata.endTimeCode)
+      ? composed.metadata.endTimeCode
+      : hasTimeSamples
+        ? maxSample
+        : startTimeCode;
+  const span = Math.max(0, endTimeCode - startTimeCode);
+  const explicitTps = composed.metadata.timeCodesPerSecond;
+  const timeCodesPerSecond =
+    typeof explicitTps === "number" && Number.isFinite(explicitTps) && explicitTps > 0
+      ? explicitTps
+      : span <= 10
+        ? 1
+        : 24;
+
+  return {
+    hasTimeSamples: hasTimeSamples && endTimeCode > startTimeCode,
+    startTimeCode,
+    endTimeCode,
+    timeCodesPerSecond,
+    animatedPrimPaths,
+  };
+}
+
+/**
+ * Tessellate a pre-composed UsdStage at a specific `timeCode` into CadComponent descriptors.
+ * Avoids re-parsing USD source text on every animation frame.
+ */
+export function extractUsdCadComponentsFromStage(composed: UsdStage, timeCode?: number): UsdCadComponent[] {
+  const startTimeCode =
+    typeof timeCode === "number" && Number.isFinite(timeCode) ? timeCode : (composed.metadata.startTimeCode ?? 0);
   const metersPerUnit =
     typeof composed.metadata.metersPerUnit === "number" && Number.isFinite(composed.metadata.metersPerUnit)
       ? composed.metadata.metersPerUnit
@@ -1349,4 +1469,189 @@ export function extractUsdCadComponents(
   }
 
   return components;
+}
+
+/**
+ * Parse an OpenUSD (.usda, .usdc, or .usdz) document, resolve LIVRPS composition,
+ * and tessellate all geometric prims into CadComponent descriptors ready for 3D viewers.
+ */
+export function extractUsdCadComponents(
+  content: string | Uint8Array,
+  options?: ExtractUsdCadOptions,
+): UsdCadComponent[] {
+  const composed = parseUsdComposedStage(content, options);
+  if (!composed) return [];
+  return extractUsdCadComponentsFromStage(composed, options?.timeCode);
+}
+
+export interface UsdCameraTourStop {
+  id: string;
+  label: string;
+  subtitle?: string | undefined;
+  position: [number, number, number];
+  target: [number, number, number];
+  durationSec: number;
+  holdSec?: number | undefined;
+  highlightComponent?: string | undefined;
+}
+
+export interface UsdCameraTour {
+  id: string;
+  title: string;
+  sourceFormat?: string | undefined;
+  stops: UsdCameraTourStop[];
+  loop?: boolean | undefined;
+}
+
+function getUsdPrimScope(primPath: string): string {
+  const segs = primPath.replace(/^\/+/, "").split("/").filter(Boolean);
+  if (segs.length === 0) return "/";
+  if (segs.length >= 2 && /^(world|root|scene|stage)$/i.test(segs[0]!)) {
+    return `/${segs[0]}/${segs[1]}`;
+  }
+  return `/${segs[0]}`;
+}
+
+/**
+ * Generates a scene-graph prim-hierarchy 3D camera flythrough tour from extracted
+ * `UsdCadComponent[]` meshes.
+ */
+export function extractUsdCameraTour(
+  components: readonly UsdCadComponent[],
+  stageName = "USD Stage",
+): UsdCameraTour | null {
+  if (components.length === 0) return null;
+
+  let sceneMinX = Infinity;
+  let sceneMinY = Infinity;
+  let sceneMinZ = Infinity;
+  let sceneMaxX = -Infinity;
+  let sceneMaxY = -Infinity;
+  let sceneMaxZ = -Infinity;
+
+  interface ScopeBox {
+    scope: string;
+    count: number;
+    firstComp: string;
+    minX: number;
+    minY: number;
+    minZ: number;
+    maxX: number;
+    maxY: number;
+    maxZ: number;
+  }
+
+  const scopeMap = new Map<string, ScopeBox>();
+  for (const comp of components) {
+    const verts = comp.proceduralMesh.vertices;
+    if (verts.length < 3) continue;
+    const p = comp.cad.position ?? [0, 0, 0];
+    const s = comp.cad.scale ?? [1, 1, 1];
+    const scope = getUsdPrimScope(comp.name);
+    let entry = scopeMap.get(scope);
+    if (!entry) {
+      entry = {
+        scope,
+        count: 0,
+        firstComp: comp.name,
+        minX: Infinity,
+        minY: Infinity,
+        minZ: Infinity,
+        maxX: -Infinity,
+        maxY: -Infinity,
+        maxZ: -Infinity,
+      };
+      scopeMap.set(scope, entry);
+    }
+    entry.count += 1;
+
+    for (let i = 0; i < verts.length; i += 3) {
+      const vx = verts[i]! * s[0] + p[0];
+      const vy = verts[i + 1]! * s[1] + p[1];
+      const vz = verts[i + 2]! * s[2] + p[2];
+      if (vx < entry.minX) entry.minX = vx;
+      if (vy < entry.minY) entry.minY = vy;
+      if (vz < entry.minZ) entry.minZ = vz;
+      if (vx > entry.maxX) entry.maxX = vx;
+      if (vy > entry.maxY) entry.maxY = vy;
+      if (vz > entry.maxZ) entry.maxZ = vz;
+      if (vx < sceneMinX) sceneMinX = vx;
+      if (vy < sceneMinY) sceneMinY = vy;
+      if (vz < sceneMinZ) sceneMinZ = vz;
+      if (vx > sceneMaxX) sceneMaxX = vx;
+      if (vy > sceneMaxY) sceneMaxY = vy;
+      if (vz > sceneMaxZ) sceneMaxZ = vz;
+    }
+  }
+
+  if (!Number.isFinite(sceneMinX)) return null;
+
+  const cx = (sceneMinX + sceneMaxX) * 0.5;
+  const cy = (sceneMinY + sceneMaxY) * 0.5;
+  const cz = (sceneMinZ + sceneMaxZ) * 0.5;
+  const radius = Math.max(0.5, Math.hypot(sceneMaxX - sceneMinX, sceneMaxY - sceneMinY, sceneMaxZ - sceneMinZ) * 0.5);
+
+  const stops: UsdCameraTourStop[] = [
+    {
+      id: "usd-stage-overview",
+      label: stageName,
+      subtitle: `${components.length} prim ${components.length === 1 ? "mesh" : "meshes"} · ${scopeMap.size} scopes`,
+      position: [cx + radius * 1.45, cy + radius * 0.92, cz + radius * 1.45],
+      target: [cx, cy, cz],
+      durationSec: 2.4,
+      holdSec: 1.2,
+    },
+  ];
+
+  const rankedScopes = [...scopeMap.values()]
+    .map((b) => {
+      const dx = Math.max(0.01, b.maxX - b.minX);
+      const dy = Math.max(0.01, b.maxY - b.minY);
+      const dz = Math.max(0.01, b.maxZ - b.minZ);
+      return {
+        ...b,
+        center: [(b.minX + b.maxX) * 0.5, (b.minY + b.maxY) * 0.5, (b.minZ + b.maxZ) * 0.5] as [number, number, number],
+        radius: Math.max(0.25, Math.hypot(dx, dy, dz) * 0.5),
+        volume: dx * dy * dz,
+      };
+    })
+    .sort((a, b) => b.volume - a.volume)
+    .slice(0, 4);
+
+  const anglesDeg = [34, -46, 132, -134];
+  rankedScopes.forEach((sb, idx) => {
+    const theta = ((anglesDeg[idx % anglesDeg.length] ?? 35) * Math.PI) / 180;
+    const dist = Math.max(radius * 0.42, sb.radius * 2.25);
+    const elev = Math.max(sb.radius * 0.8, radius * 0.25);
+    stops.push({
+      id: `usd-prim-${idx}-${sb.scope}`,
+      label: `Prim: ${sb.scope}`,
+      subtitle: `${sb.count} ${sb.count === 1 ? "mesh" : "meshes"}`,
+      position: [sb.center[0] + Math.cos(theta) * dist, sb.center[1] + elev, sb.center[2] + Math.sin(theta) * dist],
+      target: sb.center,
+      durationSec: 2.3,
+      holdSec: 1.1,
+      highlightComponent: sb.firstComp,
+    });
+  });
+
+  if (rankedScopes.length > 0) {
+    stops.push({
+      id: "usd-reverse-orbit",
+      label: `Reverse Orbit: ${stageName}`,
+      subtitle: "Full stage perspective",
+      position: [cx - radius * 1.38, cy + radius * 0.84, cz - radius * 1.28],
+      target: [cx, cy, cz],
+      durationSec: 2.5,
+      holdSec: 1.0,
+    });
+  }
+
+  return {
+    id: `usd:${stageName}:${components.length}:${scopeMap.size}:${radius.toFixed(2)}`,
+    title: `${stageName} Prim Flythrough`,
+    sourceFormat: "usd",
+    stops,
+    loop: true,
+  };
 }

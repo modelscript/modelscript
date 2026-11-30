@@ -286,10 +286,14 @@ function ensureWasmReady(origin: string): Promise<void> {
   if (!wasmInitPromise) {
     wasmInitPromise = (async () => {
       const base = `${origin}/lsp/server/dist`;
-      const [{ parser }] = await Promise.all([
-        createWasmParser(`${base}/modelica.wasm`),
-        initBltWasm(`${base}/release.wasm`),
-      ]);
+      const loadModelicaParser = async () => {
+        try {
+          return await createWasmParser(`${base}/modelica.wasm`);
+        } catch {
+          return await createWasmParser("https://modelscript.org/lsp/server/dist/modelica.wasm");
+        }
+      };
+      const [{ parser }] = await Promise.all([loadModelicaParser(), initBltWasm(`${base}/release.wasm`)]);
       sharedParser = parser;
       Context.registerParser(".mo", parser as unknown as Parameters<typeof Context.registerParser>[1]);
       sharedFs = new HttpPackageFileSystem(origin);

@@ -34,6 +34,12 @@ const BUILTIN_COMMANDS: Record<string, unknown>[] = [
     icon: "$(file-zip)",
   },
   {
+    command: "modelscript.libraryView.importUrl",
+    title: "Import Library from URL...",
+    category: "ModelScript",
+    icon: "$(cloud-download)",
+  },
+  {
     command: "modelscript.libraryView.refresh",
     title: "Refresh Libraries",
     category: "ModelScript",
@@ -230,6 +236,75 @@ const BUILTIN_COMMANDS: Record<string, unknown>[] = [
     title: "ModelScript: Open Polyglot Domain Inspector",
     category: "ModelScript Inspector",
     icon: "$(inspect)",
+  },
+  {
+    command: "modelscript.trainingStudio.open",
+    title: "ModelScript: Open Dynamic-m Training Studio",
+    category: "ModelScript",
+    icon: "$(beaker)",
+  },
+  {
+    command: "modelscript.trainingStudio.toggleGroupIdOverlay",
+    title: "ModelScript: Toggle Relational group_id Overlay",
+    category: "ModelScript",
+  },
+  {
+    command: "modelscript.trainingStudio.setComputeDialM",
+    title: "ModelScript: Set Test-Time Compute Dial (m)",
+    category: "ModelScript",
+  },
+  {
+    command: "modelscript.trainingStudio.queryDiskAnn",
+    title: "ModelScript: Query DiskANN Vector Memory",
+    category: "ModelScript",
+  },
+  {
+    command: "modelscript.openEdaTapeout",
+    title: "ModelScript: Open EDA Tapeout Studio (RTL to GDSII)",
+    category: "ModelScript",
+    icon: "$(circuit-board)",
+  },
+  {
+    command: "modelscript.openDigitalWaveforms",
+    title: "ModelScript: Open Digital Waveform Viewer (VCD / RTL)",
+    category: "ModelScript",
+    icon: "$(pulse)",
+  },
+  {
+    command: "modelscript.openParameterSliders",
+    title: "ModelScript: Open Interactive Parameter Sliders",
+    category: "ModelScript",
+    icon: "$(sliders)",
+  },
+  {
+    command: "modelscript.openIconEditor",
+    title: "ModelScript: Open Modelica Icon Graphic Editor",
+    category: "ModelScript",
+    icon: "$(symbol-color)",
+  },
+  {
+    command: "modelscript.openZonotopeReachability",
+    title: "ModelScript: Open Zonotope Reachability & Constraints",
+    category: "ModelScript",
+    icon: "$(shield)",
+  },
+  {
+    command: "modelscript.openRlvrSandbox",
+    title: "ModelScript: Open Ansatz RLVR Sandbox",
+    category: "ModelScript",
+    icon: "$(beaker)",
+  },
+  {
+    command: "modelscript.openTelecomAasViewer",
+    title: "ModelScript: Open Telecom & AAS Artifact Studio",
+    category: "ModelScript",
+    icon: "$(radio-tower)",
+  },
+  {
+    command: "modelscript.openSemanticDiffStudio",
+    title: "ModelScript: Open Semantic Equation Diff Studio",
+    category: "ModelScript",
+    icon: "$(diff)",
   },
 ];
 
@@ -431,7 +506,7 @@ function buildConfigurationSections(languages: NormalizedLanguage[]): Record<str
       enumDescriptions: [
         "Enable only Tier 1 Stable languages (Modelica, SysML v2, STEP, OWL2, OpenSCAD, CSV, SSP, PSCAD).",
         "Enable Tier 1 Stable and Tier 2 Beta languages (recommended; avoids experimental extension collisions).",
-        "Enable all 44 languages including Tier 3 Experimental domain dialects.",
+        `Enable all ${languages.length} languages including Tier 3 Experimental domain dialects.`,
       ],
       markdownDescription:
         "Minimum language maturity tier enabled by default across the workspace (`🟢 Stable`, `🟡 Beta`, or `🧪 Experimental`). Individual languages can also be toggled below.",
@@ -1045,6 +1120,82 @@ export function generatePackageJson(
     priority: "option",
   });
 
+  // Scientific & Domain Visualization Custom Editors
+  customEditors.push(
+    {
+      viewType: "modelscript.reactionCoordinateEditor",
+      displayName: "Reaction Coordinate & PES Viewer",
+      selector: [{ filenamePattern: "*.cti" }, { filenamePattern: "*.yaml" }, { filenamePattern: "*.yml" }],
+      priority: "option",
+    },
+    {
+      viewType: "modelscript.climateRasterEditor",
+      displayName: "Climate & NetCDF Raster Viewer",
+      selector: [{ filenamePattern: "*.nc" }, { filenamePattern: "*.cdl" }],
+      priority: "option",
+    },
+    {
+      viewType: "modelscript.seismicViewer",
+      displayName: "SEG-Y Seismic Survey Viewer",
+      selector: [{ filenamePattern: "*.segy" }, { filenamePattern: "*.sgy" }],
+      priority: "option",
+    },
+    {
+      viewType: "modelscript.waterDiffEditor",
+      displayName: "Water Network Diff Viewer",
+      selector: [{ filenamePattern: "*.inp" }, { filenamePattern: "*.epanet" }, { filenamePattern: "*.swmm" }],
+      priority: "option",
+    },
+    {
+      viewType: "modelscript.crystallographyEditor",
+      displayName: "Crystallography & Materials Viewer",
+      selector: [{ filenamePattern: "*.cif" }, { filenamePattern: "*.mcif" }],
+      priority: "option",
+    },
+    {
+      viewType: "modelscript.tokamakEquilibriumEditor",
+      displayName: "Tokamak Plasma Equilibrium Viewer",
+      selector: [{ filenamePattern: "*.eqdsk" }, { filenamePattern: "*.geqdsk" }],
+      priority: "option",
+    },
+    {
+      viewType: "modelscript.fitsImageEditor",
+      displayName: "FITS Astronomical Image Viewer",
+      selector: [{ filenamePattern: "*.fits" }, { filenamePattern: "*.fit" }, { filenamePattern: "*.fts" }],
+      priority: "option",
+    },
+    {
+      viewType: "modelscript.acceleratorLatticeEditor",
+      displayName: "Accelerator Lattice & Optics Viewer",
+      selector: [{ filenamePattern: "*.madx" }, { filenamePattern: "*.tfs" }],
+      priority: "option",
+    },
+    {
+      viewType: "modelscript.hepEventEditor",
+      displayName: "Particle Event & Dalitz Kinematics Viewer",
+      selector: [{ filenamePattern: "*.hepmc" }, { filenamePattern: "*.lhe" }],
+      priority: "option",
+    },
+    {
+      viewType: "modelscript.quantumChemistryEditor",
+      displayName: "Quantum Chemistry & Spectroscopy Viewer",
+      selector: [{ filenamePattern: "*.gjf" }, { filenamePattern: "*.com" }, { filenamePattern: "*.inp" }],
+      priority: "option",
+    },
+    {
+      viewType: "modelscript.neuralSpikeEditor",
+      displayName: "Neural Spike Electrophysiology Viewer",
+      selector: [{ filenamePattern: "*.nwb" }, { filenamePattern: "*.edf" }],
+      priority: "option",
+    },
+    {
+      viewType: "modelscript.opticalBenchEditor",
+      displayName: "Optical Bench & Ray-Tracing Viewer",
+      selector: [{ filenamePattern: "*.zmx" }, { filenamePattern: "*.len" }, { filenamePattern: "*.sor" }],
+      priority: "option",
+    },
+  );
+
   // Declarative Language DSL UI panels (`language({ ui: { panels: [...] } })`)
   const seenCustomEditorViewTypes = new Set<string>(
     customEditors.map((ce) => String(ce["viewType"] ?? "")).filter(Boolean),
@@ -1127,6 +1278,46 @@ export function generatePackageJson(
       command: "modelscript.openAiCopilot",
       when: "modelscript.activeEditorSupported",
       group: "0_editor@4",
+    },
+    {
+      command: "modelscript.openParameterSliders",
+      when: "modelscript.activeEditorSupported",
+      group: "0_editor@5",
+    },
+    {
+      command: "modelscript.openZonotopeReachability",
+      when: "modelscript.activeEditorSupported",
+      group: "0_editor@6",
+    },
+    {
+      command: "modelscript.openIconEditor",
+      when: "resourceLangId == modelica || resourceExtname == .mo",
+      group: "0_editor@7",
+    },
+    {
+      command: "modelscript.openEdaTapeout",
+      when: "resourceLangId == verilog || resourceLangId == systemverilog || resourceLangId == vhdl || resourceExtname =~ /^\\.(v|sv|vhd|vhdl)$/i",
+      group: "0_editor@8",
+    },
+    {
+      command: "modelscript.openDigitalWaveforms",
+      when: "modelscript.activeEditorSupported || resourceExtname == .vcd",
+      group: "0_editor@9",
+    },
+    {
+      command: "modelscript.openRlvrSandbox",
+      when: "modelscript.activeEditorSupported",
+      group: "0_editor@10",
+    },
+    {
+      command: "modelscript.openTelecomAasViewer",
+      when: "modelscript.activeEditorSupported || resourceExtname =~ /^\\.(fiber|otdr|mw|aas|aasx|json)$/i",
+      group: "0_editor@11",
+    },
+    {
+      command: "modelscript.openSemanticDiffStudio",
+      when: "modelscript.activeEditorSupported",
+      group: "0_editor@12",
     },
     {
       command: "modelscript.openDroneReachabilityDemo",
@@ -1569,7 +1760,7 @@ export function generatePackageJson(
     commands,
     submenus,
     "markdown.markdownItPlugins": true,
-    "markdown.previewScripts": ["./dist/markdownPreview.js"],
+    "markdown.previewScripts": ["./dist/markdown-preview.js"],
     menus: {
       "editor/title": editorTitleMenus,
       "modelscript.editorTitle.moreActions": editorMoreActionsMenus,
@@ -1687,6 +1878,14 @@ export function generatePackageJson(
         priority: "default",
       },
     ];
+    contributes["notebookRenderer"] = [
+      {
+        id: "modelscript-diagram-renderer",
+        displayName: "ModelScript Diagram Renderer",
+        entrypoint: "./dist/notebook-renderer.js",
+        mimeTypes: ["application/x.modelscript-diagram"],
+      },
+    ];
   }
 
   contributes["debuggers"] = [
@@ -1751,6 +1950,11 @@ export function generatePackageJson(
       { id: "modelscript.libraryTree", name: "Libraries" },
       { id: "modelscript.experimentsView", name: "Experiments & Studies" },
       { id: "modelscript.verificationGatesView", name: "Verification Gates" },
+      {
+        id: "modelscript.trainingStudio",
+        name: "Dynamic-m Training Studio",
+        type: "webview",
+      },
       {
         id: "modelscript.chat",
         name: "ModelScript AI Copilot",

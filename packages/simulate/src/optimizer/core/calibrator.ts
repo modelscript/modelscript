@@ -32,6 +32,7 @@ import { DAEBuilder, getDefaultWasmExports } from "@modelscript/runtime";
 import { luFactorFlat, luSolveFlat } from "@modelscript/runtime/wasm_gaussian.js";
 import { solveDaeAdjoint } from "../../core/dae-adjoint-solver.js";
 import { ArenaSimulator, simulateArena } from "../../core/simulate-arena.js";
+import { getSimulateWasmSync } from "../../wasm/simulate-wasm.js";
 import { type BlackBoxProblem } from "../solvers/blackbox.js";
 import { cmaesSolveSync } from "../solvers/cma-es.js";
 import { deSolveSync } from "../solvers/differential-evolution.js";
@@ -469,85 +470,112 @@ export class ModelicaCalibrator {
     let iter: number;
 
     for (iter = 0; iter < maxIter; iter++) {
-      // Build normal equations: (J'J + λI) Δθ = -J'r
-      const JtJ = new Float64Array(nParams * nParams);
-      const Jtr = new Float64Array(nParams);
-
-      let usedWasmLm = false;
-      if (nResiduals * nParams >= 64) {
-        const wasm = getDefaultWasmExports() as {
-          memory?: WebAssembly.Memory;
-          __new?: (size: number, id: number) => number;
-          __pin?: (ptr: number) => number;
-          __unpin?: (ptr: number) => void;
-          lmNormalEquationsWasm?: (
-            jPtr: number,
-            rPtr: number,
-            nResiduals: number,
-            nParams: number,
-            lambda: number,
-            jtjPtr: number,
-            negJtrPtr: number,
-          ) => void;
-        } | null;
-        if (
-          wasm &&
-          typeof wasm.lmNormalEquationsWasm === "function" &&
-          typeof wasm.__new === "function" &&
-          wasm.memory instanceof WebAssembly.Memory
-        ) {
-          const jCount = nResiduals * nParams;
-          const totalBytes = (jCount + nResiduals + nParams * nParams + nParams) * 8 + 16;
-          const ptr = wasm.__new(totalBytes, 0);
-          if (typeof wasm.__pin === "function") wasm.__pin(ptr);
-          const jPtr = (ptr + 7) & ~7;
-          const rPtr = jPtr + jCount * 8;
-          const jtjPtr = rPtr + nResiduals * 8;
-          const negJtrPtr = jtjPtr + nParams * nParams * 8;
-
-          const buf = wasm.memory.buffer;
-          const jView = new Float64Array(buf, jPtr, jCount);
+      // Build and solve normal equations: (J'J + λI) Δθ = -J'r
+      let step: Float64Array | null = null;
+      const simWasm = nResiduals > 0 && nParams > 0 ? getSimulateWasmSync() : null;
+      if (simWasm) {
+        const jCount = nResiduals * nParams;
+        const jPtr = simWasm.alloc(jCount * 8);
+        const rPtr = simWasm.alloc(nResiduals * 8);
+        const dxPtr = simWasm.alloc(nParams * 8);
+        try {
+          const jView = new Float64Array(simWasm.memory.buffer, jPtr, jCount);
           for (let k = 0; k < nResiduals; k++) {
             jView.set(jacobian[k]!, k * nParams);
           }
-          new Float64Array(buf, rPtr, nResiduals).set(residuals);
-
-          wasm.lmNormalEquationsWasm(jPtr, rPtr, nResiduals, nParams, lambda, jtjPtr, negJtrPtr);
-
-          const outBuf = wasm.memory.buffer;
-          JtJ.set(new Float64Array(outBuf, jtjPtr, nParams * nParams));
-          Jtr.set(new Float64Array(outBuf, negJtrPtr, nParams));
-          if (typeof wasm.__unpin === "function") wasm.__unpin(ptr);
-          usedWasmLm = true;
+          new Float64Array(simWasm.memory.buffer, rPtr, nResiduals).set(residuals);
+          const ok = simWasm.opt_lm_step(nResiduals, nParams, jPtr, rPtr, lambda, 0, dxPtr);
+          if (ok === 1) {
+            step = new Float64Array(nParams);
+            step.set(new Float64Array(simWasm.memory.buffer, dxPtr, nParams));
+          }
+        } finally {
+          simWasm.free(jPtr);
+          simWasm.free(rPtr);
+          simWasm.free(dxPtr);
         }
       }
 
-      if (!usedWasmLm) {
-        for (let i = 0; i < nParams; i++) {
-          for (let j = 0; j <= i; j++) {
-            let sum = 0;
+      if (!step) {
+        const JtJ = new Float64Array(nParams * nParams);
+        const Jtr = new Float64Array(nParams);
+
+        let usedWasmLm = false;
+        if (nResiduals * nParams >= 64) {
+          const wasm = getDefaultWasmExports() as {
+            memory?: WebAssembly.Memory;
+            __new?: (size: number, id: number) => number;
+            __pin?: (ptr: number) => number;
+            __unpin?: (ptr: number) => void;
+            lmNormalEquationsWasm?: (
+              jPtr: number,
+              rPtr: number,
+              nResiduals: number,
+              nParams: number,
+              lambda: number,
+              jtjPtr: number,
+              negJtrPtr: number,
+            ) => void;
+          } | null;
+          if (
+            wasm &&
+            typeof wasm.lmNormalEquationsWasm === "function" &&
+            typeof wasm.__new === "function" &&
+            wasm.memory instanceof WebAssembly.Memory
+          ) {
+            const jCount = nResiduals * nParams;
+            const totalBytes = (jCount + nResiduals + nParams * nParams + nParams) * 8 + 16;
+            const ptr = wasm.__new(totalBytes, 0);
+            if (typeof wasm.__pin === "function") wasm.__pin(ptr);
+            const jPtr = (ptr + 7) & ~7;
+            const rPtr = jPtr + jCount * 8;
+            const jtjPtr = rPtr + nResiduals * 8;
+            const negJtrPtr = jtjPtr + nParams * nParams * 8;
+
+            const buf = wasm.memory.buffer;
+            const jView = new Float64Array(buf, jPtr, jCount);
             for (let k = 0; k < nResiduals; k++) {
-              sum += jacobian[k]![i]! * jacobian[k]![j]!;
+              jView.set(jacobian[k]!, k * nParams);
             }
-            JtJ[i * nParams + j] = sum;
-            JtJ[j * nParams + i] = sum;
-          }
-          // Add damping
-          JtJ[i * nParams + i] = (JtJ[i * nParams + i] ?? 0) + lambda;
+            new Float64Array(buf, rPtr, nResiduals).set(residuals);
 
-          // Compute J'r
-          let jtr = 0;
-          for (let k = 0; k < nResiduals; k++) {
-            jtr += jacobian[k]![i]! * residuals[k]!;
+            wasm.lmNormalEquationsWasm(jPtr, rPtr, nResiduals, nParams, lambda, jtjPtr, negJtrPtr);
+
+            const outBuf = wasm.memory.buffer;
+            JtJ.set(new Float64Array(outBuf, jtjPtr, nParams * nParams));
+            Jtr.set(new Float64Array(outBuf, negJtrPtr, nParams));
+            if (typeof wasm.__unpin === "function") wasm.__unpin(ptr);
+            usedWasmLm = true;
           }
-          Jtr[i] = -jtr;
         }
-      }
 
-      // Solve for step: (J'J + λI) Δθ = -J'r
-      const lu = luFactorFlat(JtJ, nParams);
-      luSolveFlat(lu, Jtr);
-      const step = Jtr;
+        if (!usedWasmLm) {
+          for (let i = 0; i < nParams; i++) {
+            for (let j = 0; j <= i; j++) {
+              let sum = 0;
+              for (let k = 0; k < nResiduals; k++) {
+                sum += jacobian[k]![i]! * jacobian[k]![j]!;
+              }
+              JtJ[i * nParams + j] = sum;
+              JtJ[j * nParams + i] = sum;
+            }
+            // Add damping
+            JtJ[i * nParams + i] = (JtJ[i * nParams + i] ?? 0) + lambda;
+
+            // Compute J'r
+            let jtr = 0;
+            for (let k = 0; k < nResiduals; k++) {
+              jtr += jacobian[k]![i]! * residuals[k]!;
+            }
+            Jtr[i] = -jtr;
+          }
+        }
+
+        // Solve for step: (J'J + λI) Δθ = -J'r
+        const lu = luFactorFlat(JtJ, nParams);
+        luSolveFlat(lu, Jtr);
+        step = Jtr;
+      }
 
       // Project step onto box constraints
       const thetaTrial = new Float64Array(nParams);

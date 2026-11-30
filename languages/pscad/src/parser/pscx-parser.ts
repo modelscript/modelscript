@@ -22,6 +22,7 @@ import type {
   PscadFlyByDoc,
   PscadGraphFrame,
   PscadScriptSegment,
+  PscxBus,
   PscxDefinitionGraphic,
   PscxLine,
   PscxModule,
@@ -29,6 +30,9 @@ import type {
   PscxProject,
   PscxProjectSettings,
   PscxSticky,
+  PswxDependency,
+  PswxProjectEntry,
+  PswxWorkspace,
 } from "../types.js";
 import { parsePscadXmlDocument } from "./wasm-loader.js";
 
@@ -354,11 +358,15 @@ export function parsePscxCst(
   const targetOrType = attr(rootEl, "type") || attr(rootEl, "target") || "";
   const projectType: "case" | "library" = targetOrType.toLowerCase().includes("library") ? "library" : "case";
   const linkedLibraries: string[] = [];
+  const seenLibraries = new Set<string>();
 
   // Traverse all elements for filepath attributes
   function collectFilepaths(el: XmlElement) {
     const fp = attr(el, "filepath");
-    if (fp) linkedLibraries.push(fp);
+    if (fp && !seenLibraries.has(fp)) {
+      seenLibraries.add(fp);
+      linkedLibraries.push(fp);
+    }
     for (const c of el.children) collectFilepaths(c);
   }
   collectFilepaths(rootEl);
@@ -380,6 +388,7 @@ export function parsePscxCst(
   if (settingParams.length === 0) {
     settingParams = rootEl.children.filter((c) => c.name.toLowerCase() === "param");
   }
+  const settingParamSet = new Set<XmlElement>(settingParams);
 
   for (const p of settingParams) {
     const nameAttr = attr(p, "name");
@@ -413,6 +422,30 @@ export function parsePscxCst(
   const projectDefinitions = new Map<string, PscxDefinitionGraphic>();
   const excludedElements = new Set<XmlElement>();
   const subModuleDefs: { name: string; element: XmlElement }[] = [];
+  const rawProjectXml: string[] = [];
+  const rawDefinitionsXml: string[] = [];
+
+  const modeledProjectTags = new Set([
+    "definitions",
+    "schematic",
+    "user",
+    "component",
+    "bus",
+    "wire",
+    "sticky",
+    "line",
+    "frame",
+    "graph",
+  ]);
+  if (!isHeadless) {
+    for (const ch of rootEl.children) {
+      const ctag = ch.name.toLowerCase();
+      if (ctag === "paramlist" && attr(ch, "name")?.toLowerCase() === "settings") continue;
+      if (ctag === "param" && settingParamSet.has(ch)) continue;
+      if (modeledProjectTags.has(ctag)) continue;
+      rawProjectXml.push(xmlContent.slice(ch.start, ch.end));
+    }
+  }
 
   function findDefinitions(el: XmlElement): XmlElement[] {
     const out: XmlElement[] = [];
@@ -441,13 +474,20 @@ export function parsePscxCst(
   }
 
   const allDefinitions = findDefinitions(rootEl);
+  const hasMainDef = allDefinitions.some((d) => attr(d, "name") === "Main");
+  const stationRootEl = !hasMainDef
+    ? (allDefinitions.find((d) => attr(d, "classid") === "Station") ??
+      allDefinitions.find((d) => attr(d, "name") === projectName))
+    : undefined;
   for (const defEl of allDefinitions) {
     const defName = attr(defEl, "name");
+    const defId = attr(defEl, "id");
     const classId = attr(defEl, "classid");
     const defType = attr(defEl, "type");
 
     if (classId === "StationDefn" || classId === "TLineDefn" || classId === "CableDefn" || defName === "DS") {
       excludedElements.add(defEl);
+      if (!isHeadless) rawDefinitionsXml.push(xmlContent.slice(defEl.start, defEl.end));
       continue;
     }
 
@@ -460,8 +500,8 @@ export function parsePscxCst(
           const portX = parseFloat(attr(el, "x") || "0");
           const portY = parseFloat(attr(el, "y") || "0");
 
-          let pName = "p";
-          let pDim = 1;
+          let pName = attr(el, "name") || "p";
+          let pDim = parseInt(attr(el, "dim") || "1", 10);
           let pElectype: string | undefined;
           let pMode: string | undefined;
 
@@ -480,14 +520,17 @@ export function parsePscxCst(
 
           if (!seenPortNames.has(pName)) {
             seenPortNames.add(pName);
+            const kindAttr = attr(el, "kind");
             const kind: PortKind =
-              pMode !== undefined
-                ? pMode === "3"
-                  ? "electrical"
-                  : "signal"
-                : pElectype === "0" || pElectype === "signal"
-                  ? "signal"
-                  : "electrical";
+              kindAttr === "signal" || kindAttr === "control" || kindAttr === "electrical"
+                ? kindAttr
+                : pMode !== undefined
+                  ? pMode === "3"
+                    ? "electrical"
+                    : "signal"
+                  : pElectype === "0" || pElectype === "signal"
+                    ? "signal"
+                    : "electrical";
 
             defPorts.push({
               id: pName,
@@ -510,10 +553,13 @@ export function parsePscxCst(
     if (defName && (classId === "UserCmpDefn" || defType === "module")) {
       let svgXml: string | undefined;
       let graphicsXml: string | undefined;
+      let formXml: string | undefined;
       let desc: string | undefined;
       let scriptSegments: Map<string, PscadScriptSegment> | undefined;
       let flyBy: PscadFlyByDoc | undefined;
       let checks: PscadCheckRule[] | undefined;
+      let parameterConditions: Record<string, string> | undefined;
+      const defRawExtraXml: string[] = [];
 
       for (const c of defEl.children) {
         const cname = c.name.toLowerCase();
@@ -521,11 +567,31 @@ export function parsePscxCst(
           if (!isHeadless) svgXml = xmlContent.slice(c.start, c.end);
         } else if (cname === "graphics") {
           if (!isHeadless) graphicsXml = xmlContent.slice(c.start, c.end);
+        } else if (cname === "form") {
+          if (!isHeadless) formXml = xmlContent.slice(c.start, c.end);
+          // Collect parameter conditions even in fast parse if present
+          const walkConds = (fel: XmlElement) => {
+            if (fel.name.toLowerCase() === "parameter") {
+              const pn = attr(fel, "name");
+              const cond = attr(fel, "cond");
+              if (pn && cond) {
+                parameterConditions ??= {};
+                parameterConditions[pn] = cond;
+              }
+            }
+            for (const fc of fel.children) walkConds(fc);
+          };
+          walkConds(c);
         } else if (cname === "paramlist" && !isHeadless) {
+          let handledDesc = false;
           for (const p of c.children) {
             if (attr(p, "name")?.toLowerCase() === "description") {
               desc = attr(p, "value") ?? p.text.trim();
+              handledDesc = true;
             }
+          }
+          if (!handledDesc || attr(c, "name")?.toLowerCase() !== "description") {
+            if (!handledDesc) defRawExtraXml.push(xmlContent.slice(c.start, c.end));
           }
         } else if (cname === "script") {
           scriptSegments = parseScriptElement(c, xmlContent, lineStarts);
@@ -539,6 +605,8 @@ export function parsePscxCst(
               checks = parseChecksSegment(checksText);
             }
           }
+        } else if (cname !== "schematic" && !isHeadless) {
+          defRawExtraXml.push(xmlContent.slice(c.start, c.end));
         }
       }
 
@@ -548,18 +616,30 @@ export function parsePscxCst(
       }
 
       projectDefinitions.set(defName, {
+        ...(defId ? { id: defId } : {}),
         name: defName,
+        ...(classId ? { classId } : {}),
         description: desc,
         svgXml,
         graphicsXml,
+        formXml,
+        ports: definitionPorts.get(defName),
+        parameterConditions,
         scriptSegments,
         flyBy,
         checks,
+        ...(defRawExtraXml.length > 0 ? { rawExtraXml: defRawExtraXml } : {}),
       });
     }
 
     const hasSchematic = defEl.children.some((c) => c.name.toLowerCase() === "schematic");
-    if (defName && defName !== "Main" && (classId === "UserCmpDefn" || defType === "module") && hasSchematic) {
+    if (
+      defEl !== stationRootEl &&
+      defName &&
+      defName !== "Main" &&
+      (classId === "UserCmpDefn" || classId === "Station" || defType === "module") &&
+      hasSchematic
+    ) {
       subModuleDefs.push({ name: defName, element: defEl });
       excludedElements.add(defEl);
     }
@@ -582,6 +662,101 @@ export function parsePscxCst(
     const stickies: PscxSticky[] = [];
     const lines: PscxLine[] = [];
     const graphFrames: PscadGraphFrame[] = [];
+    const rawExtraXml: string[] = [];
+
+    function parseBusElement(el: XmlElement, verticesFromWire: Point2D[], isWireBus: boolean): void {
+      let innerName: string | undefined;
+      let innerNameOffset: number | undefined;
+      let innerNameLen: number | undefined;
+      let paramBaseKv: string | undefined;
+      let paramPhases: string | undefined;
+
+      function findBusParams(bel: XmlElement) {
+        if (bel.name.toLowerCase() === "param") {
+          const pname = attr(bel, "name");
+          const pvalAttr = attrObj(bel, "value");
+          const pval = pvalAttr?.value ?? bel.text.trim();
+          const lower = pname?.toLowerCase();
+          if (lower === "name") {
+            innerName = pval;
+            innerNameOffset = pvalAttr ? (pvalAttr.valueStart ?? pvalAttr.start) : bel.start + 1;
+            innerNameLen = pval.length;
+          } else if (lower === "basekv" || lower === "vbase" || lower === "v_base") {
+            paramBaseKv = pval;
+          } else if (lower === "phases" || lower === "phasecount") {
+            paramPhases = pval;
+          }
+        }
+        for (const c of bel.children) findBusParams(c);
+      }
+      findBusParams(el);
+
+      const posX = parseFloat(attr(el, "x") || "0");
+      const posY = parseFloat(attr(el, "y") || "0");
+      const vertices: Point2D[] = [...verticesFromWire];
+      if (!isWireBus) {
+        for (const ch of el.children) {
+          if (ch.name.toLowerCase() === "vertex") {
+            vertices.push({
+              x: posX + parseFloat(attr(ch, "x") || "0"),
+              y: posY + parseFloat(attr(ch, "y") || "0"),
+            });
+          }
+        }
+        if (vertices.length === 0) {
+          const wAttr = attr(el, "w");
+          const hAttr = attr(el, "h");
+          if (wAttr !== undefined || hAttr !== undefined) {
+            const dw = parseFloat(wAttr || "0");
+            const dh = parseFloat(hAttr || "0");
+            if ((dw !== 0 && !isNaN(dw)) || (dh !== 0 && !isNaN(dh))) {
+              vertices.push({ x: posX, y: posY }, { x: posX + (isNaN(dw) ? 0 : dw), y: posY + (isNaN(dh) ? 0 : dh) });
+            }
+          }
+        }
+      }
+
+      const attrNameAttr = attrObj(el, "name");
+      const attrIdAttr = attrObj(el, "id");
+      const busName = innerName || attrNameAttr?.value || `Bus_${autoIdCounter++}`;
+      const busId = attrIdAttr?.value || busName;
+      const busLocOffset =
+        innerNameOffset ??
+        (attrNameAttr ? (attrNameAttr.valueStart ?? attrNameAttr.start) : undefined) ??
+        (attrIdAttr ? (attrIdAttr.valueStart ?? attrIdAttr.start) : undefined) ??
+        el.start + 1;
+      const busTokenLen = innerNameLen ?? attrNameAttr?.value.length ?? attrIdAttr?.value.length ?? el.name.length;
+      const loc = offsetToLineCol(lineStarts, busLocOffset);
+
+      const vbaseStr =
+        attr(el, "vbase") || attr(el, "v_base") || attr(el, "basekv") || attr(el, "BaseKV") || paramBaseKv || "0";
+      const vbase = parseFloat(vbaseStr);
+      const phasesParsed = parseInt(attr(el, "phases") || paramPhases || "3", 10);
+      const phaseCount = isNaN(phasesParsed) || phasesParsed <= 0 ? 3 : phasesParsed;
+      const startPt = vertices[0] ?? { x: posX, y: posY };
+      const lengthAttr = parseFloat(attr(el, "length") || attr(el, "w") || attr(el, "h") || "");
+      const segLen =
+        vertices.length >= 2
+          ? distance(startPt, vertices[vertices.length - 1]!) || (Number.isFinite(lengthAttr) ? lengthAttr : 50)
+          : Number.isFinite(lengthAttr) && lengthAttr > 0
+            ? lengthAttr
+            : 50;
+
+      const busEntry: PscxBus = {
+        id: busId,
+        name: busName,
+        voltageBaseKv: vbase > 0 ? vbase : undefined,
+        position: startPt,
+        length: segLen,
+        ...(vertices.length >= 2 ? { vertices } : {}),
+        phaseCount,
+        line: loc.line,
+        column: loc.column,
+        endColumn: loc.column + Math.max(1, busTokenLen),
+        sourceRange: { startOffset: el.start, endOffset: el.end },
+      };
+      mod.buses.push(busEntry);
+    }
 
     function readElementParams(pel: XmlElement): Record<string, string> {
       const out: Record<string, string> = {};
@@ -862,38 +1037,7 @@ export function parsePscxCst(
       }
 
       if (tag === "bus") {
-        const busNameAttr = attrObj(el, "name");
-        const busIdAttr = attrObj(el, "id");
-        const busName = busNameAttr?.value || `Bus_${autoIdCounter++}`;
-        const busId = busIdAttr?.value || busName;
-        const busLocOffset = busNameAttr
-          ? (busNameAttr.valueStart ?? busNameAttr.start)
-          : busIdAttr
-            ? (busIdAttr.valueStart ?? busIdAttr.start)
-            : el.start + 1;
-        const busTokenLen = busNameAttr
-          ? busNameAttr.value.length
-          : busIdAttr
-            ? busIdAttr.value.length
-            : el.name.length;
-        const loc = offsetToLineCol(lineStarts, busLocOffset);
-        const posX = parseFloat(attr(el, "x") || "0");
-        const posY = parseFloat(attr(el, "y") || "0");
-        const vbase = parseFloat(attr(el, "vbase") || attr(el, "v_base") || "0");
-        const length = parseFloat(attr(el, "length") || "50");
-
-        mod.buses.push({
-          id: busId,
-          name: busName,
-          voltageBaseKv: vbase > 0 ? vbase : undefined,
-          position: { x: posX, y: posY },
-          length,
-          phaseCount: 3,
-          line: loc.line,
-          column: loc.column,
-          endColumn: loc.column + Math.max(1, busTokenLen),
-          sourceRange: { startOffset: el.start, endOffset: el.end },
-        });
+        parseBusElement(el, [], false);
         return;
       }
 
@@ -909,7 +1053,7 @@ export function parsePscxCst(
         const vertices: Point2D[] = [];
 
         function collectVertices(wel: XmlElement) {
-          if (wel.name.toLowerCase() === "vertex") {
+          if (wel.name.toLowerCase() === "vertex" || wel.name.toLowerCase() === "point") {
             const vx = parseFloat(attr(wel, "x") || "0") + wireX;
             const vy = parseFloat(attr(wel, "y") || "0") + wireY;
             vertices.push({ x: vx, y: vy });
@@ -943,57 +1087,7 @@ export function parsePscxCst(
         }
 
         if (classId.toLowerCase() === "bus") {
-          let innerName: string | undefined;
-          let innerNameOffset: number | undefined;
-          let innerNameLen: number | undefined;
-          let vbaseStr = "0";
-
-          function findWireBusParams(wel: XmlElement) {
-            if (wel.name.toLowerCase() === "param") {
-              const pname = attr(wel, "name");
-              const pvalAttr = attrObj(wel, "value");
-              const pval = pvalAttr?.value ?? wel.text.trim();
-              if (pname && pname.toLowerCase() === "name") {
-                innerName = pval;
-                innerNameOffset = pvalAttr ? (pvalAttr.valueStart ?? pvalAttr.start) : wel.start + 1;
-                innerNameLen = pval.length;
-              } else if (pname && ["basekv", "vbase"].includes(pname.toLowerCase())) {
-                vbaseStr = pval;
-              }
-            }
-            for (const c of wel.children) findWireBusParams(c);
-          }
-          findWireBusParams(el);
-
-          const attrNameAttr = attrObj(el, "name");
-          const attrIdAttr = attrObj(el, "id");
-          const busName = innerName || attrNameAttr?.value || `Bus_${autoIdCounter++}`;
-          const busId = attrIdAttr?.value || busName;
-          const busLocOffset =
-            innerNameOffset ??
-            (attrNameAttr ? (attrNameAttr.valueStart ?? attrNameAttr.start) : undefined) ??
-            (attrIdAttr ? (attrIdAttr.valueStart ?? attrIdAttr.start) : undefined) ??
-            el.start + 1;
-          const busTokenLen = innerNameLen ?? attrNameAttr?.value.length ?? attrIdAttr?.value.length ?? el.name.length;
-          const loc = offsetToLineCol(lineStarts, busLocOffset);
-          const vbase = parseFloat(vbaseStr);
-          const startPt = vertices[0] ?? { x: wireX, y: wireY };
-          const endPt = vertices[vertices.length - 1] ?? { x: wireX + 50, y: wireY };
-          const segLen = distance(startPt, endPt) || 50;
-
-          mod.buses.push({
-            id: busId,
-            name: busName,
-            voltageBaseKv: vbase > 0 ? vbase : undefined,
-            position: startPt,
-            length: segLen,
-            vertices: vertices.length >= 2 ? vertices : undefined,
-            phaseCount: 3,
-            line: loc.line,
-            column: loc.column,
-            endColumn: loc.column + Math.max(1, busTokenLen),
-            sourceRange: { startOffset: el.start, endOffset: el.end },
-          });
+          parseBusElement(el, vertices, true);
           return;
         }
 
@@ -1045,12 +1139,16 @@ export function parsePscxCst(
 
       if (tag === "line") {
         const classId = attr(el, "classid") || "";
-        if (classId.toLowerCase() !== "divider") return;
+        if (classId.toLowerCase() !== "divider") {
+          if (!isHeadless) rawExtraXml.push(xmlContent.slice(el.start, el.end));
+          return;
+        }
         const lx = parseFloat(attr(el, "x") || "0");
         const ly = parseFloat(attr(el, "y") || "0");
         const lw = parseFloat(attr(el, "w") || "0");
         const lh = parseFloat(attr(el, "h") || "0");
         const lid = attr(el, "id") || `line_${lineId++}`;
+        const lcolor = attr(el, "color");
         lines.push({
           id: lid,
           classId,
@@ -1058,9 +1156,44 @@ export function parsePscxCst(
           y1: ly,
           x2: lx + lw,
           y2: ly + lh,
+          ...(lcolor ? { color: lcolor } : {}),
           sourceRange: { startOffset: el.start, endOffset: el.end },
         });
         return;
+      }
+
+      if (
+        !isHeadless &&
+        el !== container &&
+        tag !== "schematic" &&
+        tag !== "definition" &&
+        tag !== "definitions" &&
+        tag !== "project" &&
+        tag !== "paramlist" &&
+        tag !== "param" &&
+        tag !== "layers" &&
+        tag !== "hierarchy"
+      ) {
+        // Check if this element contains modeled schematic children; if not, preserve as rawExtraXml
+        const hasSchematicChild = el.children.some((c) => {
+          const ct = c.name.toLowerCase();
+          return (
+            ct === "user" ||
+            ct === "component" ||
+            ct === "bus" ||
+            ct === "wire" ||
+            ct === "sticky" ||
+            ct === "line" ||
+            ct === "frame" ||
+            ct === "graph" ||
+            ct === "schematic" ||
+            ct === "definition"
+          );
+        });
+        if (!hasSchematicChild) {
+          rawExtraXml.push(xmlContent.slice(el.start, el.end));
+          return;
+        }
       }
 
       for (const c of el.children) walk(c);
@@ -1077,6 +1210,13 @@ export function parsePscxCst(
     if (graphFrames.length > 0) {
       mod.graphFrames = graphFrames;
     }
+    if (rawExtraXml.length > 0) {
+      mod.rawExtraXml = rawExtraXml;
+    }
+    const modDefGraphic = projectDefinitions.get(modName);
+    if (modDefGraphic?.description) {
+      mod.description = modDefGraphic.description;
+    }
 
     const modelDef = modelDefs?.get(modName);
     refineModulePorts(mod, modelDef);
@@ -1092,9 +1232,27 @@ export function parsePscxCst(
     return mod;
   }
 
-  const rootModule = parseModule("Main", "Main", rootEl, true);
+  const rootDefEl = allDefinitions.find((d) => attr(d, "name") === "Main") ?? stationRootEl;
+  const rootModId = (rootDefEl && attr(rootDefEl, "id")) || "Main";
+  const rootModule = parseModule(rootModId, "Main", rootEl, true);
+  const envSigParts: string[] = [projectName];
+  for (const dp of definitionPorts.get("Main") ?? []) {
+    envSigParts.push(`M:${dp.name}@${dp.position.x},${dp.position.y},${dp.kind},${dp.dimension}`);
+  }
+  if (modelDefs) {
+    for (const [dName, dModel] of modelDefs) {
+      if (dModel.ports.length > 0) {
+        envSigParts.push(
+          `D:${dName}=${dModel.ports.map((p) => `${p.name}@${p.x},${p.y},${p.mode},${p.datatype},${p.electype},${p.dim}`).join(";")}`,
+        );
+      }
+    }
+  }
+  const envHash = fnv1a32(envSigParts.join("|")).toString(16);
+
   const subModules = new Map<string, PscxModule>();
   for (const sub of subModuleDefs) {
+    const subId = attr(sub.element, "id") || sub.name;
     const canCache =
       !isHeadless &&
       !options?.external &&
@@ -1104,7 +1262,7 @@ export function parsePscxCst(
     if (canCache) {
       const slice = xmlContent.slice(sub.element.start, sub.element.end);
       const baseLine = offsetToLineCol(lineStarts, sub.element.start).line;
-      const cacheKey = `${sub.name}:${fnv1a32(slice).toString(16)}`;
+      const cacheKey = `${sub.name}:${envHash}:${fnv1a32(slice).toString(16)}`;
       const hit = subModuleIncrementalCache.get(cacheKey);
       if (hit && hit.sliceText === slice) {
         subModuleCacheHits++;
@@ -1112,7 +1270,7 @@ export function parsePscxCst(
         continue;
       }
       subModuleCacheMisses++;
-      const parsedMod = parseModule(sub.name, sub.name, sub.element, false);
+      const parsedMod = parseModule(subId, sub.name, sub.element, false);
       if (subModuleIncrementalCache.size >= MAX_SUBMODULE_CACHE_ENTRIES) {
         const oldestKey = subModuleIncrementalCache.keys().next().value;
         if (oldestKey !== undefined) subModuleIncrementalCache.delete(oldestKey);
@@ -1126,7 +1284,7 @@ export function parsePscxCst(
       subModuleIncrementalCache.set(cacheKey, entry);
       subModules.set(sub.name, cloneAndShiftModule(entry, sub.element.start, baseLine));
     } else {
-      subModules.set(sub.name, parseModule(sub.name, sub.name, sub.element, false));
+      subModules.set(sub.name, parseModule(subId, sub.name, sub.element, false));
     }
   }
 
@@ -1139,6 +1297,8 @@ export function parsePscxCst(
     subModules,
     linkedLibraries,
     definitions: projectDefinitions,
+    ...(rawProjectXml.length > 0 ? { rawProjectXml } : {}),
+    ...(rawDefinitionsXml.length > 0 ? { rawDefinitionsXml } : {}),
     ...(doc.errors.length > 0 ? { xmlErrors: doc.errors } : {}),
   };
 }
@@ -1204,27 +1364,147 @@ export function computePortWorldPosition(
 }
 
 /**
+ * Spatial hash grid with 36px cell size for O(W) schematic wire/port/bus proximity queries.
+ */
+const SPATIAL_GRID_CELL = 36;
+
+function gridCellKey(cx: number, cy: number): string {
+  return `${cx},${cy}`;
+}
+
+function addPointToGrid<T>(grid: Map<string, T[]>, pt: Point2D, item: T): void {
+  const key = gridCellKey(Math.floor(pt.x / SPATIAL_GRID_CELL), Math.floor(pt.y / SPATIAL_GRID_CELL));
+  let bucket = grid.get(key);
+  if (!bucket) {
+    bucket = [];
+    grid.set(key, bucket);
+  }
+  bucket.push(item);
+}
+
+function addSegmentToGrid<T>(grid: Map<string, T[]>, a: Point2D, b: Point2D, item: T): void {
+  const minCx = Math.floor(Math.min(a.x, b.x) / SPATIAL_GRID_CELL);
+  const maxCx = Math.floor(Math.max(a.x, b.x) / SPATIAL_GRID_CELL);
+  const minCy = Math.floor(Math.min(a.y, b.y) / SPATIAL_GRID_CELL);
+  const maxCy = Math.floor(Math.max(a.y, b.y) / SPATIAL_GRID_CELL);
+  const spanX = maxCx - minCx;
+  const spanY = maxCy - minCy;
+  if ((spanX + 1) * (spanY + 1) <= 64) {
+    for (let cx = minCx; cx <= maxCx; cx++) {
+      for (let cy = minCy; cy <= maxCy; cy++) {
+        const key = gridCellKey(cx, cy);
+        let bucket = grid.get(key);
+        if (!bucket) {
+          bucket = [];
+          grid.set(key, bucket);
+        }
+        bucket.push(item);
+      }
+    }
+    return;
+  }
+  const steps = Math.max(spanX, spanY, 1) * 2;
+  const visited = new Set<string>();
+  for (let s = 0; s <= steps; s++) {
+    const t = s / steps;
+    const cx = Math.floor((a.x + (b.x - a.x) * t) / SPATIAL_GRID_CELL);
+    const cy = Math.floor((a.y + (b.y - a.y) * t) / SPATIAL_GRID_CELL);
+    const key = gridCellKey(cx, cy);
+    if (visited.has(key)) continue;
+    visited.add(key);
+    let bucket = grid.get(key);
+    if (!bucket) {
+      bucket = [];
+      grid.set(key, bucket);
+    }
+    bucket.push(item);
+  }
+}
+
+function queryGridNeighborhood<T>(grid: Map<string, T[]>, pt: Point2D, out: Set<T>): void {
+  const cx = Math.floor(pt.x / SPATIAL_GRID_CELL);
+  const cy = Math.floor(pt.y / SPATIAL_GRID_CELL);
+  for (let dx = -1; dx <= 1; dx++) {
+    for (let dy = -1; dy <= 1; dy++) {
+      const bucket = grid.get(gridCellKey(cx + dx, cy + dy));
+      if (bucket) {
+        for (const item of bucket) out.add(item);
+      }
+    }
+  }
+}
+
+function querySegmentNeighborhood<T>(grid: Map<string, T[]>, a: Point2D, b: Point2D, out: Set<T>): void {
+  const minCx = Math.floor(Math.min(a.x, b.x) / SPATIAL_GRID_CELL) - 1;
+  const maxCx = Math.floor(Math.max(a.x, b.x) / SPATIAL_GRID_CELL) + 1;
+  const minCy = Math.floor(Math.min(a.y, b.y) / SPATIAL_GRID_CELL) - 1;
+  const maxCy = Math.floor(Math.max(a.y, b.y) / SPATIAL_GRID_CELL) + 1;
+  if ((maxCx - minCx + 1) * (maxCy - minCy + 1) <= 100) {
+    for (let cx = minCx; cx <= maxCx; cx++) {
+      for (let cy = minCy; cy <= maxCy; cy++) {
+        const bucket = grid.get(gridCellKey(cx, cy));
+        if (bucket) {
+          for (const item of bucket) out.add(item);
+        }
+      }
+    }
+    return;
+  }
+  const steps = Math.max(maxCx - minCx, maxCy - minCy, 1) * 2;
+  for (let s = 0; s <= steps; s++) {
+    const t = s / steps;
+    const pt = { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t };
+    queryGridNeighborhood(grid, pt, out);
+  }
+}
+
+/**
  * Resolves schematic electrical and control connectivity by snapping `<Wire>` vertices
  * to component ports and `<Bus>` segments within `SNAP_TOLERANCE`, grouping wireless
  * Data Labels / XNodes by name, and merging transitive multi-segment wire chains via Union-Find.
  */
 function snapWireConnections(mod: PscxModule): void {
-  // Precompute world positions for all component ports
-  const allPorts: { id: string; world: Point2D }[] = [];
+  type PortRef = { id: string; world: Point2D };
+  const portGrid = new Map<string, PortRef[]>();
+  const portById = new Map<string, PortRef>();
   for (const cmp of mod.components) {
     for (const port of cmp.ports) {
-      allPorts.push({
+      const ref: PortRef = {
         id: port.id,
         world: computePortWorldPosition(cmp.position, port.position, cmp.rotation ?? 0, Boolean(cmp.mirror)),
-      });
+      };
+      portById.set(port.id, ref);
+      addPointToGrid(portGrid, ref.world, ref);
+    }
+  }
+
+  type BusSegRef = { busId: string; a: Point2D; b: Point2D };
+  const busGrid = new Map<string, BusSegRef[]>();
+  for (const bus of mod.buses) {
+    if (bus.vertices && bus.vertices.length >= 2) {
+      for (let k = 0; k < bus.vertices.length - 1; k++) {
+        const a = bus.vertices[k]!;
+        const b = bus.vertices[k + 1]!;
+        addSegmentToGrid(busGrid, a, b, { busId: bus.id, a, b });
+      }
+    } else {
+      const a = bus.position;
+      const b: Point2D = { x: bus.position.x + (bus.length ?? 50), y: bus.position.y };
+      addSegmentToGrid(busGrid, a, b, { busId: bus.id, a, b });
     }
   }
 
   const rawJunctions: Point2D[] = [];
+  const junctionGrid = new Map<string, Point2D[]>();
   const addJunction = (pt: Point2D) => {
-    if (!rawJunctions.some((j) => distance(j, pt) <= 6.0)) {
-      rawJunctions.push({ x: Math.round(pt.x), y: Math.round(pt.y) });
+    const cand = new Set<Point2D>();
+    queryGridNeighborhood(junctionGrid, pt, cand);
+    for (const j of cand) {
+      if (distance(j, pt) <= 6.0) return;
     }
+    const rounded = { x: Math.round(pt.x), y: Math.round(pt.y) };
+    rawJunctions.push(rounded);
+    addPointToGrid(junctionGrid, rounded, rounded);
   };
 
   for (const wire of mod.wires) {
@@ -1235,7 +1515,12 @@ function snapWireConnections(mod: PscxModule): void {
     let bestStartDist = SNAP_TOLERANCE + 1;
     let bestEndDist = SNAP_TOLERANCE + 1;
 
-    for (const p of allPorts) {
+    const candPorts = new Set<PortRef>();
+    for (let k = 0; k < wire.vertices.length - 1; k++) {
+      querySegmentNeighborhood(portGrid, wire.vertices[k]!, wire.vertices[k + 1]!, candPorts);
+    }
+
+    for (const p of candPorts) {
       const dStart = distance(start, p.world);
       const dEnd = distance(end, p.world);
       if (dStart <= SNAP_TOLERANCE) {
@@ -1253,7 +1538,6 @@ function snapWireConnections(mod: PscxModule): void {
         }
       }
       if (dStart > SNAP_TOLERANCE && dEnd > SNAP_TOLERANCE) {
-        // Bundle taps (datatap) sit up to one 18-unit grid step off the end of their wire.
         const segTol = p.id.endsWith("_tap") ? 19 : SNAP_TOLERANCE;
         for (let k = 0; k < wire.vertices.length - 1; k++) {
           if (pointToSegmentDistance(p.world, wire.vertices[k]!, wire.vertices[k + 1]!) <= segTol) {
@@ -1269,50 +1553,51 @@ function snapWireConnections(mod: PscxModule): void {
       }
     }
 
-    for (const bus of mod.buses) {
-      if (bus.vertices && bus.vertices.length >= 2) {
-        for (let k = 0; k < bus.vertices.length - 1; k++) {
-          const segA = bus.vertices[k]!;
-          const segB = bus.vertices[k + 1]!;
-          const dStart = pointToSegmentDistance(start, segA, segB);
-          const dEnd = pointToSegmentDistance(end, segA, segB);
-          if (dStart <= SNAP_TOLERANCE || dEnd <= SNAP_TOLERANCE) {
-            connectedSet.add(bus.id);
-            if (dStart <= SNAP_TOLERANCE && !wire.startPortId) wire.startPortId = bus.id;
-            if (dEnd <= SNAP_TOLERANCE && !wire.endPortId) wire.endPortId = bus.id;
-            break;
-          }
-        }
-      } else {
-        const busStart = bus.position;
-        const busEnd: Point2D = { x: bus.position.x + (bus.length ?? 50), y: bus.position.y };
-        const dStart = pointToSegmentDistance(start, busStart, busEnd);
-        const dEnd = pointToSegmentDistance(end, busStart, busEnd);
-
-        // Check true point-to-segment distance along the entire busbar
-        if (dStart <= SNAP_TOLERANCE || dEnd <= SNAP_TOLERANCE) {
-          connectedSet.add(bus.id);
-          if (dStart <= SNAP_TOLERANCE && !wire.startPortId) wire.startPortId = bus.id;
-          if (dEnd <= SNAP_TOLERANCE && !wire.endPortId) wire.endPortId = bus.id;
-        }
+    const candBuses = new Set<BusSegRef>();
+    queryGridNeighborhood(busGrid, start, candBuses);
+    queryGridNeighborhood(busGrid, end, candBuses);
+    for (const bseg of candBuses) {
+      const dStart = pointToSegmentDistance(start, bseg.a, bseg.b);
+      const dEnd = pointToSegmentDistance(end, bseg.a, bseg.b);
+      if (dStart <= SNAP_TOLERANCE || dEnd <= SNAP_TOLERANCE) {
+        connectedSet.add(bseg.busId);
+        if (dStart <= SNAP_TOLERANCE && !wire.startPortId) wire.startPortId = bseg.busId;
+        if (dEnd <= SNAP_TOLERANCE && !wire.endPortId) wire.endPortId = bseg.busId;
       }
     }
 
     wire.connectedPortIds = Array.from(connectedSet);
   }
 
+  // Build wire segment grid once for ground voltmeters and wire-to-wire connectivity
+  type WireSegRef = { wireIdx: number; a: Point2D; b: Point2D };
+  const wireSegGrid = new Map<string, WireSegRef[]>();
+  for (let wi = 0; wi < mod.wires.length; wi++) {
+    const w = mod.wires[wi]!;
+    for (let k = 0; k < w.vertices.length - 1; k++) {
+      const a = w.vertices[k]!;
+      const b = w.vertices[k + 1]!;
+      addSegmentToGrid(wireSegGrid, a, b, { wireIdx: wi, a, b });
+    }
+  }
+
+  const wiredPortSet = new Set<string>();
+  for (const w of mod.wires) {
+    for (const pid of w.connectedPortIds) wiredPortSet.add(pid);
+  }
+
   // A ground voltmeter dropped on top of a wire (terminal unconnected, origin on the wire) taps that wire.
   for (const cmp of mod.components) {
     if (!cmp.definitionName.toLowerCase().endsWith(":voltmetergnd")) continue;
     const port = cmp.ports.find((p) => p.kind === "electrical");
-    if (!port || mod.wires.some((w) => w.connectedPortIds.includes(port.id))) continue;
-    for (const w of mod.wires) {
-      let onWire = false;
-      for (let k = 0; k < w.vertices.length - 1 && !onWire; k++) {
-        onWire = pointToSegmentDistance(cmp.position, w.vertices[k]!, w.vertices[k + 1]!) <= 2;
-      }
-      if (onWire) {
+    if (!port || wiredPortSet.has(port.id)) continue;
+    const candSegs = new Set<WireSegRef>();
+    queryGridNeighborhood(wireSegGrid, cmp.position, candSegs);
+    for (const seg of candSegs) {
+      if (pointToSegmentDistance(cmp.position, seg.a, seg.b) <= 2) {
+        const w = mod.wires[seg.wireIdx]!;
         w.connectedPortIds = [...w.connectedPortIds, port.id];
+        wiredPortSet.add(port.id);
         break;
       }
     }
@@ -1343,8 +1628,9 @@ function snapWireConnections(mod: PscxModule): void {
         for (const p of cmp.ports) {
           portSet.add(p.id);
         }
-        // Also snap any colocated component port within SNAP_TOLERANCE of the wireless label
-        for (const ap of allPorts) {
+        const nearPorts = new Set<PortRef>();
+        queryGridNeighborhood(portGrid, cmp.position, nearPorts);
+        for (const ap of nearPorts) {
           if (distance(cmp.position, ap.world) <= SNAP_TOLERANCE) {
             portSet.add(ap.id);
           }
@@ -1378,18 +1664,32 @@ function snapWireConnections(mod: PscxModule): void {
       if (ra !== rb) parent[ra] = rb;
     };
 
-    // Track endpoint clustering for 3+ wire junctions
-    const endpointCounts: { pt: Point2D; count: number }[] = [];
+    type EndpointCluster = { pt: Point2D; count: number };
+    const endpointGrid = new Map<string, EndpointCluster[]>();
+    const endpointClusters: EndpointCluster[] = [];
     for (let i = 0; i < nWires; i++) {
       const w = mod.wires[i]!;
       if (w.vertices.length < 2) continue;
       for (const ep of [w.vertices[0]!, w.vertices[w.vertices.length - 1]!]) {
-        const existing = endpointCounts.find((e) => distance(e.pt, ep) <= SNAP_TOLERANCE);
-        if (existing) existing.count++;
-        else endpointCounts.push({ pt: ep, count: 1 });
+        const cand = new Set<EndpointCluster>();
+        queryGridNeighborhood(endpointGrid, ep, cand);
+        let matched: EndpointCluster | undefined;
+        for (const c of cand) {
+          if (distance(c.pt, ep) <= SNAP_TOLERANCE) {
+            matched = c;
+            break;
+          }
+        }
+        if (matched) {
+          matched.count++;
+        } else {
+          const cluster = { pt: ep, count: 1 };
+          endpointClusters.push(cluster);
+          addPointToGrid(endpointGrid, ep, cluster);
+        }
       }
     }
-    for (const ec of endpointCounts) {
+    for (const ec of endpointClusters) {
       if (ec.count >= 3) addJunction(ec.pt);
     }
 
@@ -1398,95 +1698,76 @@ function snapWireConnections(mod: PscxModule): void {
       return `junc_${Math.round(pt.x)}_${Math.round(pt.y)}`;
     };
 
+    type WireEndRef = { wireIdx: number; isStart: boolean; pt: Point2D };
+    const wireEndGrid = new Map<string, WireEndRef[]>();
+    for (let i = 0; i < nWires; i++) {
+      const w = mod.wires[i]!;
+      if (w.vertices.length < 2) continue;
+      const startPt = w.vertices[0]!;
+      const endPt = w.vertices[w.vertices.length - 1]!;
+      addPointToGrid(wireEndGrid, startPt, { wireIdx: i, isStart: true, pt: startPt });
+      addPointToGrid(wireEndGrid, endPt, { wireIdx: i, isStart: false, pt: endPt });
+    }
+
     for (let i = 0; i < nWires; i++) {
       const wA = mod.wires[i]!;
       if (wA.vertices.length < 2) continue;
       const aStart = wA.vertices[0]!;
       const aEnd = wA.vertices[wA.vertices.length - 1]!;
 
-      for (let j = i + 1; j < nWires; j++) {
-        const wB = mod.wires[j]!;
-        if (wB.vertices.length < 2) continue;
-        const bStart = wB.vertices[0]!;
-        const bEnd = wB.vertices[wB.vertices.length - 1]!;
+      for (const [isAStart, aPt] of [[true, aStart] as const, [false, aEnd] as const]) {
+        const segCand = new Set<WireSegRef>();
+        queryGridNeighborhood(wireSegGrid, aPt, segCand);
+        for (const seg of segCand) {
+          if (seg.wireIdx === i) continue;
+          if (pointToSegmentDistance(aPt, seg.a, seg.b) <= SNAP_TOLERANCE) {
+            const jId = getOrCreateJunctionId(aPt);
+            if (isAStart && !wA.startPortId) wA.startPortId = jId;
+            if (!isAStart && !wA.endPortId) wA.endPortId = jId;
+            union(i, seg.wireIdx);
+          }
+        }
 
-        let touches = false;
-        for (let k = 0; k < wB.vertices.length - 1; k++) {
-          const segStart = wB.vertices[k]!;
-          const segEnd = wB.vertices[k + 1]!;
-          if (pointToSegmentDistance(aStart, segStart, segEnd) <= SNAP_TOLERANCE) {
-            touches = true;
-            const jId = getOrCreateJunctionId(aStart);
-            if (!wA.startPortId) wA.startPortId = jId;
-            break;
+        const endCand = new Set<WireEndRef>();
+        queryGridNeighborhood(wireEndGrid, aPt, endCand);
+        for (const epB of endCand) {
+          if (epB.wireIdx === i) continue;
+          if (distance(aPt, epB.pt) <= SNAP_TOLERANCE) {
+            const jId = getOrCreateJunctionId(aPt);
+            if (isAStart && !wA.startPortId) wA.startPortId = jId;
+            if (!isAStart && !wA.endPortId) wA.endPortId = jId;
+            const wB = mod.wires[epB.wireIdx]!;
+            if (epB.isStart && !wB.startPortId) wB.startPortId = jId;
+            if (!epB.isStart && !wB.endPortId) wB.endPortId = jId;
+            union(i, epB.wireIdx);
           }
-          if (pointToSegmentDistance(aEnd, segStart, segEnd) <= SNAP_TOLERANCE) {
-            touches = true;
-            const jId = getOrCreateJunctionId(aEnd);
-            if (!wA.endPortId) wA.endPortId = jId;
-            break;
-          }
-        }
-        if (!touches) {
-          for (let k = 0; k < wA.vertices.length - 1; k++) {
-            const segStart = wA.vertices[k]!;
-            const segEnd = wA.vertices[k + 1]!;
-            if (pointToSegmentDistance(bStart, segStart, segEnd) <= SNAP_TOLERANCE) {
-              touches = true;
-              const jId = getOrCreateJunctionId(bStart);
-              if (!wB.startPortId) wB.startPortId = jId;
-              break;
-            }
-            if (pointToSegmentDistance(bEnd, segStart, segEnd) <= SNAP_TOLERANCE) {
-              touches = true;
-              const jId = getOrCreateJunctionId(bEnd);
-              if (!wB.endPortId) wB.endPortId = jId;
-              break;
-            }
-          }
-        }
-        if (distance(aStart, bStart) <= SNAP_TOLERANCE) {
-          touches = true;
-          const jId = getOrCreateJunctionId(aStart);
-          if (!wA.startPortId) wA.startPortId = jId;
-          if (!wB.startPortId) wB.startPortId = jId;
-        }
-        if (distance(aStart, bEnd) <= SNAP_TOLERANCE) {
-          touches = true;
-          const jId = getOrCreateJunctionId(aStart);
-          if (!wA.startPortId) wA.startPortId = jId;
-          if (!wB.endPortId) wB.endPortId = jId;
-        }
-        if (distance(aEnd, bStart) <= SNAP_TOLERANCE) {
-          touches = true;
-          const jId = getOrCreateJunctionId(aEnd);
-          if (!wA.endPortId) wA.endPortId = jId;
-          if (!wB.startPortId) wB.startPortId = jId;
-        }
-        if (distance(aEnd, bEnd) <= SNAP_TOLERANCE) {
-          touches = true;
-          const jId = getOrCreateJunctionId(aEnd);
-          if (!wA.endPortId) wA.endPortId = jId;
-          if (!wB.endPortId) wB.endPortId = jId;
-        }
-        if (touches) {
-          union(i, j);
         }
       }
     }
 
     // Union wires that connect to the same wireless Data Label / XNode net
     if (wirelessNetMap.size > 0) {
+      const wiresByPort = new Map<string, number[]>();
+      for (let i = 0; i < nWires; i++) {
+        for (const pid of mod.wires[i]!.connectedPortIds) {
+          let list = wiresByPort.get(pid);
+          if (!list) {
+            list = [];
+            wiresByPort.set(pid, list);
+          }
+          list.push(i);
+        }
+      }
       for (const [, portSet] of wirelessNetMap.entries()) {
         if (portSet.size < 2) continue;
-        const matchingWireIndices: number[] = [];
-        for (let i = 0; i < nWires; i++) {
-          if (mod.wires[i]!.connectedPortIds.some((pid) => portSet.has(pid))) {
-            matchingWireIndices.push(i);
+        let firstWireIdx = -1;
+        for (const pid of portSet) {
+          const matching = wiresByPort.get(pid);
+          if (!matching) continue;
+          for (const wi of matching) {
+            if (firstWireIdx < 0) firstWireIdx = wi;
+            else union(firstWireIdx, wi);
           }
-        }
-        for (let k = 1; k < matchingWireIndices.length; k++) {
-          union(matchingWireIndices[0]!, matchingWireIndices[k]!);
         }
       }
     }
@@ -1512,6 +1793,76 @@ function snapWireConnections(mod: PscxModule): void {
   if (rawJunctions.length > 0) {
     mod.junctions = rawJunctions;
   }
+}
+
+/**
+ * Parses a PSCAD `.pswx` workspace file into a typed `PswxWorkspace` structure.
+ */
+export function parsePswx(xmlContent: string): PswxWorkspace {
+  const doc = parsePscadXmlDocument(xmlContent);
+  if (!doc.root) {
+    throw new Error("PSCAD .pswx workspace XML has no root element");
+  }
+  const root = doc.root;
+  const projects: PswxProjectEntry[] = [];
+  const rawExtraXml: string[] = [];
+  let activeProject: string | undefined = attr(root, "active") || attr(root, "active_project") || undefined;
+
+  function parseProjectNode(el: XmlElement): PswxProjectEntry {
+    const name = attr(el, "name") || attr(el, "id") || "";
+    const typeRaw = (attr(el, "type") || "case").toLowerCase();
+    const type: "case" | "library" = typeRaw.includes("lib") ? "library" : "case";
+    const filepath = attr(el, "filepath") || attr(el, "path") || "";
+    const isActive = attr(el, "active") === "true" || attr(el, "active") === "1";
+    const deps: PswxDependency[] = [];
+
+    const walkDeps = (node: XmlElement) => {
+      for (const ch of node.children) {
+        const ct = ch.name.toLowerCase();
+        if (ct === "dependency" || ct === "reference" || (ct === "param" && attr(ch, "filepath"))) {
+          deps.push({
+            name: attr(ch, "name") || attr(ch, "id") || "",
+            filepath: attr(ch, "filepath") || attr(ch, "value") || "",
+          });
+        } else {
+          walkDeps(ch);
+        }
+      }
+    };
+    walkDeps(el);
+
+    if (isActive && name && !activeProject) activeProject = name;
+    return {
+      name,
+      type,
+      filepath,
+      ...(isActive ? { active: true } : {}),
+      ...(deps.length > 0 ? { dependencies: deps } : {}),
+    };
+  }
+
+  for (const child of root.children) {
+    const ct = child.name.toLowerCase();
+    if (ct === "projects") {
+      for (const pel of child.children) {
+        if (pel.name.toLowerCase() === "project") {
+          projects.push(parseProjectNode(pel));
+        }
+      }
+    } else if (ct === "project") {
+      projects.push(parseProjectNode(child));
+    } else {
+      rawExtraXml.push(xmlContent.slice(child.start, child.end));
+    }
+  }
+
+  return {
+    ...(attr(root, "name") ? { name: attr(root, "name") } : {}),
+    ...(attr(root, "version") ? { version: attr(root, "version") } : {}),
+    projects,
+    ...(activeProject ? { activeProject } : {}),
+    ...(rawExtraXml.length > 0 ? { rawExtraXml } : {}),
+  };
 }
 
 /**

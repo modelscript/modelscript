@@ -14,6 +14,7 @@ import {
   getActiveFlipSelectedNodes,
   getActiveGraph,
   getActiveRotateSelectedNodes,
+  getCurrentOptions,
   getOptionsForGraph,
   getPendingDiagramData,
   getPropertyCacheForGraph,
@@ -94,8 +95,10 @@ if (typeof document !== "undefined") {
 export function autoLayoutDiagram(targetGraph?: Graph | null, options?: AutoLayoutOptions): boolean {
   const g = targetGraph ?? getActiveGraph();
   if (!g || g.disposed) return false;
+  const snapGrid = options?.snapGrid ?? getOptionsForGraph(g)?.snapGrid ?? getCurrentOptions()?.snapGrid;
   return coreAutoLayoutDiagram(g as unknown as Parameters<typeof coreAutoLayoutDiagram>[0], {
     ...options,
+    ...(snapGrid !== undefined ? { snapGrid } : {}),
     onAction: (act) => enqueueDiagramAction(act, g),
     updateSolderDots: (target) => updateSolderDots(target as unknown as Graph),
   });
@@ -116,8 +119,10 @@ export async function autoLayoutDiagramAsync(
 ): Promise<boolean> {
   const g = targetGraph ?? getActiveGraph();
   if (!g || g.disposed) return false;
+  const snapGrid = options?.snapGrid ?? getOptionsForGraph(g)?.snapGrid ?? getCurrentOptions()?.snapGrid;
   return coreAutoLayoutDiagramAsync(g as unknown as Parameters<typeof coreAutoLayoutDiagramAsync>[0], {
     ...options,
+    ...(snapGrid !== undefined ? { snapGrid } : {}),
     onAction: (act) => enqueueDiagramAction(act, g),
     updateSolderDots: (target) => updateSolderDots(target as unknown as Graph),
   });
@@ -129,8 +134,10 @@ export async function autoLayoutDiagramAsync(
 export function layoutWithElk(targetGraph?: Graph | null, options?: AutoLayoutOptions): boolean {
   const g = targetGraph ?? getActiveGraph();
   if (!g || g.disposed) return false;
+  const snapGrid = options?.snapGrid ?? getOptionsForGraph(g)?.snapGrid ?? getCurrentOptions()?.snapGrid;
   return coreLayoutWithElk(g as unknown as Parameters<typeof coreLayoutWithElk>[0], {
     ...options,
+    ...(snapGrid !== undefined ? { snapGrid } : {}),
     onAction: (act) => enqueueDiagramAction(act, g),
     updateSolderDots: (target) => updateSolderDots(target as unknown as Graph),
   });
@@ -411,8 +418,9 @@ if (typeof window !== "undefined") {
         const { clientX, clientY } = message;
         if (typeof clientX === "number" && typeof clientY === "number") {
           const p = graph.clientToLocal(clientX, clientY);
-          const snappedX = Math.round(p.x / 20) * 20;
-          const snappedY = Math.round(p.y / 20) * 20;
+          const raster = getOptionsForGraph(graph)?.snapGrid ?? getCurrentOptions()?.snapGrid ?? 20;
+          const snappedX = Math.round(p.x / raster) * raster;
+          const snappedY = Math.round(p.y / raster) * raster;
           win.__movePlacementGhost?.(snappedX, snappedY);
         }
         break;

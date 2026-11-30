@@ -527,6 +527,12 @@ function extractStepGeometryCacheKey(text: string): string {
   return dataSection;
 }
 
+export interface IndexStepDocumentOptions {
+  serverDistBase?: string | null | undefined;
+  linearDeflection?: number | undefined;
+  angularDeflection?: number | undefined;
+}
+
 /**
  * Asynchronously tessellates a STEP document via OpenCascade (`occt-import-js` or pure-TS B-Rep fallback)
  * and indexes its products, shapes, meshes, and assembly hierarchy into `workspace`.
@@ -535,7 +541,7 @@ export async function indexStepDocument(
   workspace: UnifiedWorkspace,
   uri: string,
   bufferOrText: Uint8Array | string,
-  options?: { serverDistBase?: string | null | undefined },
+  options?: IndexStepDocumentOptions,
 ): Promise<SymbolIndex> {
   if (!workspace.getLanguageDef("step")) {
     const { stepLanguage } = await import("./language.js");
@@ -572,7 +578,13 @@ export async function indexStepDocument(
       const occt = await getOcct(options?.serverDistBase ?? null);
       if (occt) {
         try {
-          const result = occt.ReadStepFile(buffer, null);
+          const occtParams = {
+            linearUnit: "millimeter",
+            linearDeflectionType: "bounding_box_ratio",
+            linearDeflection: options?.linearDeflection ?? 0.001,
+            angularDeflection: options?.angularDeflection ?? 0.35,
+          };
+          const result = occt.ReadStepFile(buffer, occtParams);
           meshes = result?.meshes || [];
           if (result?.root && meshes.length > 0) {
             const assignNodeNames = (node: unknown, inheritedName: string): void => {

@@ -442,6 +442,65 @@ export function registerDiagramHandlers(context: LspContext) {
   );
 
   context.connection.onRequest(
+    "modelscript/getCameraTour",
+    async (params: { uri: string; documentText?: string | undefined }) => {
+      const effectiveUri = params.uri.startsWith("modelscript-lib://global")
+        ? "file://" + params.uri.substring("modelscript-lib://global".length)
+        : params.uri;
+      const sourceText =
+        params.documentText ??
+        context.validationService.lastIndexedText.get(effectiveUri) ??
+        context.documentManager.documents.get(effectiveUri)?.getText() ??
+        context.documentManager.documentTrees.get(effectiveUri)?.text;
+      if (!sourceText || !sourceText.trim()) return null;
+
+      const lowerUri = effectiveUri.toLowerCase();
+      const fileName = effectiveUri.split("/").pop() || "scene";
+
+      try {
+        if (/\.(gds|gdsii|gdt)$/i.test(lowerUri)) {
+          const { extractGdsiiCameraTour } = await import("@modelscript/gdsii/cad");
+          return extractGdsiiCameraTour(sourceText);
+        }
+        if (/\.urdf$/i.test(lowerUri)) {
+          const { parseUrdf, urdfToCameraTour } = await import("@modelscript/urdf");
+          return urdfToCameraTour(parseUrdf(sourceText));
+        }
+        if (/\.(usda|usdc|usd)$/i.test(lowerUri)) {
+          const { extractUsdCadComponents, extractUsdCameraTour } = await import("@modelscript/usd");
+          const comps = extractUsdCadComponents(sourceText);
+          return extractUsdCameraTour(comps, fileName);
+        }
+        if (/\.(nc|gcode|ngc|tap|cnc)$/i.test(lowerUri)) {
+          const { simulateToolpath, toolpathToCameraTour } = await import("@modelscript/gcode");
+          return toolpathToCameraTour(simulateToolpath(sourceText), fileName);
+        }
+        if (/\.dem$/i.test(lowerUri)) {
+          const { buildTerrainCameraTour, parseUsgsDem } = await import("@modelscript/usgs-dem");
+          return buildTerrainCameraTour(parseUsgsDem(sourceText));
+        }
+        if (/\.kicad_pcb$/i.test(lowerUri)) {
+          const { kicadBoardToCameraTour, parseKiCadBoard } = await import("@modelscript/kicad");
+          return kicadBoardToCameraTour(parseKiCadBoard(sourceText));
+        }
+        if (/\.cif$/i.test(lowerUri)) {
+          const { cifLayoutToCameraTour, flattenCifLayout, parseCif } = await import("@modelscript/cif");
+          return cifLayoutToCameraTour(flattenCifLayout(parseCif(sourceText)), fileName);
+        }
+        if (/\.(mcnp|mcnp5|mcnp6)$/i.test(lowerUri)) {
+          const { mcnpDeckToCameraTour, parseMcnpDeck } = await import("@modelscript/mcnp");
+          return mcnpDeckToCameraTour(parseMcnpDeck(sourceText));
+        }
+        return null;
+      } catch (e: unknown) {
+        const msg = e instanceof Error ? e.message : String(e);
+        context.connection.console.warn(`[cad] Error generating camera tour: ${msg}`);
+        return null;
+      }
+    },
+  );
+
+  context.connection.onRequest(
     "modelscript/getCadFeatureTree",
     async (params: { uri: string; documentText?: string | undefined }) => {
       try {
@@ -571,7 +630,25 @@ export function registerDiagramHandlers(context: LspContext) {
   );
 
   context.connection.onRequest(DiagramMethods.applyEdits, async (params: DiagramApplyEditsParams) => {
-    return await context.diagramService.getDiagramDispatch().applyEdits(params);
+    const result = await context.diagramService.getDiagramDispatch().applyEdits(params);
+    if (result?.sidecarUri && typeof result.sidecarContent === "string") {
+      try {
+        if (result.sidecarUri.startsWith("file://")) {
+          const fs = await import("node:fs");
+          const path = await import("node:path");
+          const { fileURLToPath } = await import("node:url");
+          const filePath = fileURLToPath(result.sidecarUri);
+          await fs.promises.mkdir(path.dirname(filePath), { recursive: true });
+          await fs.promises.writeFile(filePath, result.sidecarContent, "utf-8");
+        }
+        context.diagramService.deleteCacheForUri(params.uri);
+        context.diagramService.deleteCacheForUri(result.sidecarUri);
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : String(err);
+        context.connection.console.warn(`[diagram] Failed to persist sidecar ${result.sidecarUri}: ${msg}`);
+      }
+    }
+    return result;
   });
 
   context.connection.onRequest(DiagramMethods.getPalette, async (params: DiagramGetPaletteParams) => {

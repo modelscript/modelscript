@@ -212,12 +212,16 @@ export interface SimulateParams {
   flattenerBackend?: "hybrid" | "wasm" | "ts" | "diff" | undefined;
   initialSnapshot?: string | Record<string, unknown> | undefined;
   skipValidation?: boolean | undefined;
+  pcbAnalysisMode?: "transient" | "ac" | undefined;
+  targetNets?: string[] | undefined;
 }
 
 export interface SimulateResult {
   t: number[];
   y: number[][];
   states: string[];
+  pcbAvailableNets?:
+    Array<{ net: string; role: "signal" | "power"; totalLengthMm: number; nominalZ0Ohm: number }> | undefined;
   parameters?:
     | {
         name: string;
@@ -357,9 +361,11 @@ export async function onSimulationProgress(
 export async function simulate(uri: string, params: SimulateParams = {}): Promise<SimulateResult> {
   const opened = openedDocuments.get(uri);
   const isPscad = /\.(pscx|pslx|pswx|psmx)$/i.test(uri) || opened?.languageId === "pscad";
+  const isKicad = /\.(kicad_pcb|kicad_sch)$/i.test(uri) || opened?.languageId === "kicad";
+  const isAtopile = /\.ato$/i.test(uri) || opened?.languageId === "atopile";
 
   let effectiveClassName = params.className;
-  if (!effectiveClassName && !isPscad) {
+  if (!effectiveClassName && !isPscad && !isKicad && !isAtopile) {
     if (hasActiveLspTransport()) {
       try {
         const listed = await listClasses();
@@ -1467,7 +1473,8 @@ export async function runFormalLints(
 export interface EditorBltAnalysisResult {
   variables?: unknown[] | undefined;
   equations?: unknown[] | undefined;
-  blocks?: unknown[] | undefined;
+  states?: string[] | undefined;
+  blocks?: Array<{ index: number; isLoop: boolean; variables: string[]; equations: string[] }> | undefined;
   error?: string | undefined;
   [key: string]: unknown;
 }

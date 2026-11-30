@@ -42,6 +42,8 @@ import {
   type TrainingStudioContextInfo,
 } from "./ModelScriptLifecycleStudioSections";
 import { RecipeComposerDagView } from "./RecipeComposerDagView";
+import { RlvrRolloutReplaySection } from "./RlvrRolloutReplaySection";
+import { WebGpuSlmStudioSection } from "./WebGpuSlmStudioSection";
 
 export type ComputeDialPreset = "fast-m0" | "auto-escalate" | "certified-m32";
 
@@ -65,9 +67,11 @@ export interface ModelScriptTrainingStudioPanelProps {
   onClearPendingOverrides?: (() => void) | undefined;
   onWorstCaseXiChange?: ((xiMap: Record<number, number>) => void) | undefined;
   trainingStudioContext?: TrainingStudioContextInfo | undefined;
+  onModelRegistered?: ((modelId: string) => void) | undefined;
 }
 
-type StudioTab = "train" | "certify" | "annotate" | "rlvr" | "dag" | "prose" | "generators" | "diskann" | "debugger";
+type StudioTab =
+  "train" | "slm" | "certify" | "annotate" | "rlvr" | "dag" | "prose" | "generators" | "diskann" | "debugger";
 type ScrubberSortMode = "m_init_desc" | "dialect_asc";
 
 interface DiskAnnChunkPreview {
@@ -289,6 +293,7 @@ export const ModelScriptTrainingStudioPanel: React.FC<ModelScriptTrainingStudioP
   onClearPendingOverrides,
   onWorstCaseXiChange,
   trainingStudioContext,
+  onModelRegistered,
 }) => {
   const isDark = colorMode === "dark";
   const [activeTab, setActiveTab] = useState<StudioTab>("train");
@@ -723,6 +728,7 @@ export const ModelScriptTrainingStudioPanel: React.FC<ModelScriptTrainingStudioP
           {(
             [
               ["train", "Train & Dispatch"],
+              ["slm", "WebGPU SLM"],
               ["certify", "Certify & Viz"],
               [
                 "annotate",
@@ -784,6 +790,16 @@ export const ModelScriptTrainingStudioPanel: React.FC<ModelScriptTrainingStudioP
             rewards={rewards}
             trainingStudioContext={trainingStudioContext}
             palette={{ border, bg, bgSubtle, fg, fgMuted, accent, isDark }}
+          />
+        )}
+
+        {activeTab === "slm" && (
+          <WebGpuSlmStudioSection
+            dialect={dialect}
+            sourceCode={sourceCode}
+            apiBaseUrl={apiBaseUrl}
+            colorMode={colorMode}
+            onModelRegistered={onModelRegistered}
           />
         )}
 
@@ -1051,6 +1067,15 @@ export const ModelScriptTrainingStudioPanel: React.FC<ModelScriptTrainingStudioP
                 </div>
               )}
             </div>
+
+            <RlvrRolloutReplaySection
+              sourceCode={sourceCode}
+              dialect={dialect}
+              documentUri={documentUri}
+              onLoadExampleSource={onLoadExampleSource}
+              rewards={rewards}
+              palette={{ border, bg, bgSubtle, fg, fgMuted, accent, isDark }}
+            />
           </>
         )}
 

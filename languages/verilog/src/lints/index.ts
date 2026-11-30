@@ -131,6 +131,10 @@ function inferExprWidth(expr: VerilogExpr, mod: VerilogModule): number | undefin
       }
       return undefined;
     }
+    case "call":
+      return expr.name === "$clog2" ? 32 : undefined;
+    case "member":
+      return inferExprWidth(expr.target, mod);
   }
 }
 

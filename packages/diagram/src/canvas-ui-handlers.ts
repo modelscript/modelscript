@@ -172,11 +172,14 @@ export function attachCanvasUiHandlers(params: {
           action: () => {
             const src = edge.getSource() as { cell?: string; port?: string } | undefined;
             const tgt = edge.getTarget() as { cell?: string; port?: string } | undefined;
-            if (src?.cell && src?.port && tgt?.cell && tgt?.port) {
-              enqueueDiagramAction(
-                { type: "disconnect", source: `${src.cell}.${src.port}`, target: `${tgt.cell}.${tgt.port}` },
-                g,
-              );
+            const wireId = edge.getData?.()?.wireId;
+            const idStr = wireId || edge.id ? String(wireId || edge.id) : undefined;
+            if (src?.cell && tgt?.cell) {
+              const source = src.port ? `${src.cell}.${src.port}` : src.cell;
+              const target = tgt.port ? `${tgt.cell}.${tgt.port}` : tgt.cell;
+              enqueueDiagramAction({ type: "disconnect", ...(idStr ? { id: idStr } : {}), source, target }, g);
+            } else if (idStr) {
+              enqueueDiagramAction({ type: "disconnect", id: idStr, source: idStr, target: idStr }, g);
             }
             g.removeCell?.(edge);
             scheduleUpdateSolderDots(g);
@@ -376,6 +379,7 @@ export function attachCanvasUiHandlers(params: {
                   const edges = getConnectedEdges(g, n);
                   const name = (n.getData?.()?.["name"] as string) || n.id;
                   moveItems.push({
+                    id: n.id,
                     name,
                     x: p.x,
                     y: p.y,

@@ -390,6 +390,14 @@ await yargs(rawArgs)
   )
   .command(
     lazy(
+      "pdk <action> [pdk]",
+      "List, pull, or inspect cached open-source PDK packs",
+      () => import("./commands/pdk.js"),
+      "PdkCommand",
+    ),
+  )
+  .command(
+    lazy(
       "i18n <paths..>",
       "Extract internationalization (.pot) translation templates from Modelica models",
       () => import("./commands/i18n.js"),
@@ -613,7 +621,7 @@ await yargs(rawArgs)
   .command(
     lazy(
       "search <query>",
-      "Search packages in the ModelScript / ModelScript Package Registry",
+      "Search packages in the ModelScript Package Registry",
       () => import("./commands/search.js"),
       "Search",
     ),
@@ -1407,6 +1415,22 @@ await yargs(rawArgs)
       "Inspect hierarchical multi-quant BTX dependency graphs, lazy derivations, or check runnability",
       () => import("./commands/btx.js"),
       "BtxCommand",
+    ),
+  )
+  .command(
+    lazy(
+      "rlvr <action> [envDir]",
+      "Headless RLVR verification daemon, 4-gate Modelica controller verifier, and anti-hack CI gate",
+      () => import("./commands/rlvr.js"),
+      "RlvrCommand",
+    ),
+  )
+  .command(
+    lazy(
+      "rlvr-serve",
+      "Start headless HTTP RLVR evaluation daemon for Python Gymnasium/GRPO/veRL/TRL SDKs",
+      () => import("./commands/rlvr-serve.js"),
+      "RlvrServeCommand",
     ),
   )
   .strictCommands()

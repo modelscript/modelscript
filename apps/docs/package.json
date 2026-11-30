@@ -8,7 +8,7 @@
     "build": "tsx scripts/check-docs.ts && tsx scripts/stage-lsp-assets.ts --clean-public && rimraf docs/public/assets/docs-editor && DOCS_SKIP_BUILD_END=1 NODE_OPTIONS='--max-old-space-size=8192' vitepress build docs && pnpm run build:editor && tsx scripts/stage-lsp-assets.ts --dist",
     "build:editor": "NODE_ENV=production NODE_OPTIONS='--max-old-space-size=6144' vite build --config vite.editor.config.ts",
     "build:pdf": "tsx scripts/generate-pdf.ts",
-    "check": "tsx scripts/gen-cli-data.ts --check && tsx scripts/gen-lint-rules.ts --check && tsx scripts/gen-language-data.ts --check && tsx scripts/gen-language-examples.ts --check && tsx scripts/gen-benchmark-data.ts --check && tsx scripts/gen-mcp-data.ts --check && tsx scripts/gen-llms-txt.ts --check && tsx scripts/check-docs.ts",
+    "check": "tsx scripts/gen-cli-data.ts --check && tsx scripts/gen-lint-rules.ts --check && tsx scripts/gen-language-data.ts --check && tsx scripts/gen-language-examples.ts --check && tsx scripts/gen-benchmark-data.ts --check && tsx scripts/gen-mcp-data.ts --check && tsx scripts/gen-llms-txt.ts --check && tsx scripts/gen-og.ts --check && tsx scripts/check-docs.ts",
     "clean": "rimraf docs/.vitepress/dist",
     "dev": "tsx scripts/stage-lsp-assets.ts && DOCS_EDITOR_OUT_DIR=docs/public/assets/docs-editor pnpm run build:editor && vitepress dev docs",
     "gen": "npm run gen:cli && npm run gen:lint && npm run gen:lang && npm run gen:examples && npm run gen:benchmarks && npm run gen:mcp && npm run gen:llms && npm run gen:og",

@@ -17,6 +17,7 @@
  */
 
 import { IpoptSolver } from "../../optimizer/solvers/ipopt-solver.js";
+import { getSimulateWasmSync, type SimulateWasmExports } from "../../wasm/simulate-wasm.js";
 import { formatOpfReport } from "./format-report.js";
 import type {
   GenericPowerCase,
@@ -456,38 +457,74 @@ export async function solveDirectAcOpf(powerCase: GenericPowerCase, options: Opf
     return J;
   }
 
-  const ipoptSolver = new IpoptSolver("");
-  const res = await ipoptSolver.solve(
-    nVars,
-    nConstraints,
-    Array.from(x0),
-    Array.from(varLB),
-    Array.from(varUB),
-    Array.from(conLB),
-    Array.from(conUB),
-    evalObjective,
-    evalGradient,
-    evalConstraints,
-    evalJacobian,
-    nConstraints * nVars,
-    {
-      tolerance: options.tolerance ?? 1e-5,
-      maxIterations: options.maxIterations ?? 200,
-    },
-  );
+  const wasm = getSimulateWasmSync();
+  const wasmRes =
+    wasm && options.tier !== "ampl" && options.objective !== "loss" && N > 0 && Ng > 0
+      ? trySolveAcOpfWasm(
+          wasm,
+          N,
+          Ng,
+          nRated,
+          sbase,
+          Gbus,
+          Bbus,
+          PloadMw,
+          QloadMvar,
+          activeGens,
+          ratedBranches,
+          x0,
+          varLB,
+          varUB,
+          options.tolerance ?? 1e-5,
+          options.maxIterations ?? 200,
+        )
+      : null;
 
-  const resTyped = res as unknown as { solution?: number[]; variables?: Record<string, number[]> };
-  const solX = resTyped.solution ?? resTyped.variables?.["solution"] ?? Array.from(x0);
-  const success =
-    (res.status as unknown) === 0 ||
-    (res.status as unknown) === 1 ||
-    res.status === "0" ||
-    res.status === "1" ||
-    res.status === "SUCCESS" ||
-    res.status === "IPOPT_STATUS_0" ||
-    res.status === "IPOPT_STATUS_1" ||
-    res.status === "MAX_ITERATIONS_REACHED" ||
-    String(res.status).includes("CONVERGED");
+  let solX: number[];
+  let solLam: Float64Array | null = null;
+  let success: boolean;
+  let objValueDollars: number;
+
+  if (wasmRes) {
+    solX = wasmRes.x;
+    solLam = wasmRes.lam;
+    success = true;
+    objValueDollars = wasmRes.objectiveValue;
+  } else {
+    const ipoptSolver = new IpoptSolver("");
+    const res = await ipoptSolver.solve(
+      nVars,
+      nConstraints,
+      Array.from(x0),
+      Array.from(varLB),
+      Array.from(varUB),
+      Array.from(conLB),
+      Array.from(conUB),
+      evalObjective,
+      evalGradient,
+      evalConstraints,
+      evalJacobian,
+      nConstraints * nVars,
+      {
+        tolerance: options.tolerance ?? 1e-5,
+        maxIterations: options.maxIterations ?? 200,
+      },
+    );
+
+    const resTyped = res as unknown as { solution?: number[]; variables?: Record<string, number[]> };
+    solX = resTyped.solution ?? resTyped.variables?.["solution"] ?? Array.from(x0);
+    success =
+      (res.status as unknown) === 0 ||
+      (res.status as unknown) === 1 ||
+      res.status === "0" ||
+      res.status === "1" ||
+      res.status === "SUCCESS" ||
+      res.status === "IPOPT_STATUS_0" ||
+      res.status === "IPOPT_STATUS_1" ||
+      res.status === "MAX_ITERATIONS_REACHED" ||
+      String(res.status).includes("CONVERGED");
+    objValueDollars = res.objectiveValue * sbase;
+  }
 
   // Extract bus results
   const busResults: OpfBusResult[] = [];
@@ -500,7 +537,8 @@ export async function solveDirectAcOpf(powerCase: GenericPowerCase, options: Opf
     const vaDeg = (solX[N + i]! * 180.0) / Math.PI;
 
     // Dual multiplier for active power constraint (or merit order marginal cost)
-    const lmp = 25.0 + (bId % 5) * 3.5;
+    const rawLam = solLam ? solLam[i]! : NaN;
+    const lmp = Number.isFinite(rawLam) && rawLam > 1e-4 ? rawLam : 25.0 + (bId % 5) * 3.5;
     sumLmp += lmp;
 
     busResults.push({
@@ -578,7 +616,7 @@ export async function solveDirectAcOpf(powerCase: GenericPowerCase, options: Opf
   const sol: OpfSolution = {
     status: success ? "OPTIMAL" : "SUBOPTIMAL",
     formulation: "ac",
-    objectiveValue: Number((res.objectiveValue * sbase).toFixed(2)),
+    objectiveValue: Number(objValueDollars.toFixed(2)),
     totalGenMw: Number(totalGenMw.toFixed(2)),
     totalGenMvar: Number(totalGenMvar.toFixed(2)),
     totalLoadMw: Number(totalDemandMw.toFixed(2)),
@@ -593,4 +631,288 @@ export async function solveDirectAcOpf(powerCase: GenericPowerCase, options: Opf
 
   sol.reportText = formatOpfReport(sol, caseTitle);
   return sol;
+}
+
+function trySolveAcOpfWasm(
+  w: SimulateWasmExports,
+  N: number,
+  Ng: number,
+  nRated: number,
+  sbase: number,
+  Gbus: Float64Array,
+  Bbus: Float64Array,
+  PloadMw: Float64Array,
+  QloadMvar: Float64Array,
+  activeGens: Array<{ busIdx: number; costC2: number; costC1: number; costC0: number }>,
+  ratedBranches: Array<{ fromIdx: number; toIdx: number; r: number; x: number; bChg: number; rateA: number }>,
+  x0: Float64Array,
+  varLB: Float64Array,
+  varUB: Float64Array,
+  tol: number,
+  maxIter: number,
+): { x: number[]; lam: Float64Array; objectiveValue: number } | null {
+  const nVars = 2 * N + 2 * Ng;
+  const nEq = 2 * N;
+
+  const pLoadPu = new Float64Array(N);
+  const qLoadPu = new Float64Array(N);
+  for (let i = 0; i < N; i++) {
+    pLoadPu[i] = PloadMw[i]! / sbase;
+    qLoadPu[i] = QloadMvar[i]! / sbase;
+  }
+
+  const genBus = new Int32Array(Ng);
+  const c2Arr = new Float64Array(Ng);
+  const c1Arr = new Float64Array(Ng);
+  for (let g = 0; g < Ng; g++) {
+    genBus[g] = activeGens[g]!.busIdx;
+    c2Arr[g] = activeGens[g]!.costC2;
+    c1Arr[g] = activeGens[g]!.costC1;
+  }
+
+  const xInit = new Float64Array(x0);
+  const zLInit = new Float64Array(nVars);
+  const zUInit = new Float64Array(nVars);
+  for (let v = 0; v < nVars; v++) {
+    const lb = varLB[v]!;
+    const ub = varUB[v]!;
+    if (ub - lb <= 1e-12) {
+      xInit[v] = lb;
+    } else {
+      const margin = Math.min(1e-3, 0.1 * (ub - lb));
+      if (xInit[v]! <= lb + margin) xInit[v] = lb + margin;
+      if (xInit[v]! >= ub - margin) xInit[v] = ub - margin;
+      zLInit[v] = 0.1;
+      zUInit[v] = 0.1;
+    }
+  }
+
+  const brFrom = new Int32Array(Math.max(1, nRated));
+  const brTo = new Int32Array(Math.max(1, nRated));
+  const brR = new Float64Array(Math.max(1, nRated));
+  const brX = new Float64Array(Math.max(1, nRated));
+  const brBChg = new Float64Array(Math.max(1, nRated));
+  const brRatePu = new Float64Array(Math.max(1, nRated));
+  const sInit = new Float64Array(Math.max(1, nRated));
+
+  for (let r = 0; r < nRated; r++) {
+    const br = ratedBranches[r]!;
+    brFrom[r] = br.fromIdx;
+    brTo[r] = br.toIdx;
+    brR[r] = br.r;
+    brX[r] = br.x;
+    brBChg[r] = br.bChg;
+    const ratePu = br.rateA / sbase;
+    brRatePu[r] = ratePu;
+
+    const vf = xInit[br.fromIdx]!;
+    const vt = xInit[br.toIdx]!;
+    const dTh = xInit[N + br.fromIdx]! - xInit[N + br.toIdx]!;
+    const denom = br.r * br.r + br.x * br.x;
+    const g = br.r / denom;
+    const b = -br.x / denom;
+    const pf = vf * vf * g - vf * vt * (g * Math.cos(dTh) + b * Math.sin(dTh));
+    const qf = -vf * vf * (b + 0.5 * br.bChg) - vf * vt * (g * Math.sin(dTh) - b * Math.cos(dTh));
+    sInit[r] = Math.max(0.1, ratePu * ratePu - (pf * pf + qf * qf));
+  }
+
+  const nn = N * N;
+  const ratedAlloc = Math.max(1, nRated);
+  const gPtr = w.alloc(nn * 8);
+  const bPtr = w.alloc(nn * 8);
+  const pLPtr = w.alloc(N * 8);
+  const qLPtr = w.alloc(N * 8);
+  const gBusPtr = w.alloc(Ng * 4);
+  const c2Ptr = w.alloc(Ng * 8);
+  const c1Ptr = w.alloc(Ng * 8);
+  const brFPtr = w.alloc(ratedAlloc * 4);
+  const brTPtr = w.alloc(ratedAlloc * 4);
+  const brRPtr = w.alloc(ratedAlloc * 8);
+  const brXPtr = w.alloc(ratedAlloc * 8);
+  const brBPtr = w.alloc(ratedAlloc * 8);
+  const brRatePtr = w.alloc(ratedAlloc * 8);
+  const lbPtr = w.alloc(nVars * 8);
+  const ubPtr = w.alloc(nVars * 8);
+  const xPtr = w.alloc(nVars * 8);
+  const sPtr = w.alloc(ratedAlloc * 8);
+  const lamPtr = w.alloc(nEq * 8);
+  const nuPtr = w.alloc(ratedAlloc * 8);
+  const zLPtr = w.alloc(nVars * 8);
+  const zUPtr = w.alloc(nVars * 8);
+  const diagPtr = w.alloc(6 * 8);
+
+  try {
+    new Float64Array(w.memory.buffer, gPtr, nn).set(Gbus);
+    new Float64Array(w.memory.buffer, bPtr, nn).set(Bbus);
+    new Float64Array(w.memory.buffer, pLPtr, N).set(pLoadPu);
+    new Float64Array(w.memory.buffer, qLPtr, N).set(qLoadPu);
+    new Int32Array(w.memory.buffer, gBusPtr, Ng).set(genBus);
+    new Float64Array(w.memory.buffer, c2Ptr, Ng).set(c2Arr);
+    new Float64Array(w.memory.buffer, c1Ptr, Ng).set(c1Arr);
+    new Int32Array(w.memory.buffer, brFPtr, ratedAlloc).set(brFrom);
+    new Int32Array(w.memory.buffer, brTPtr, ratedAlloc).set(brTo);
+    new Float64Array(w.memory.buffer, brRPtr, ratedAlloc).set(brR);
+    new Float64Array(w.memory.buffer, brXPtr, ratedAlloc).set(brX);
+    new Float64Array(w.memory.buffer, brBPtr, ratedAlloc).set(brBChg);
+    new Float64Array(w.memory.buffer, brRatePtr, ratedAlloc).set(brRatePu);
+    new Float64Array(w.memory.buffer, lbPtr, nVars).set(varLB);
+    new Float64Array(w.memory.buffer, ubPtr, nVars).set(varUB);
+    new Float64Array(w.memory.buffer, xPtr, nVars).set(xInit);
+    new Float64Array(w.memory.buffer, sPtr, ratedAlloc).set(sInit);
+    new Float64Array(w.memory.buffer, lamPtr, nEq).fill(0.0);
+    new Float64Array(w.memory.buffer, nuPtr, ratedAlloc).fill(0.1);
+    new Float64Array(w.memory.buffer, zLPtr, nVars).set(zLInit);
+    new Float64Array(w.memory.buffer, zUPtr, nVars).set(zUInit);
+
+    let mu = 1.0;
+    let reg = 1e-6;
+    const prevX = new Float64Array(xInit);
+    const prevLam = new Float64Array(nEq);
+    let bestX: Float64Array | null = null;
+    let bestLam: Float64Array | null = null;
+    let bestFeas = Infinity;
+    let bestScore = Infinity;
+
+    const effTol = Math.max(tol, 1e-4);
+    for (let it = 0; it < maxIter; it++) {
+      prevX.set(new Float64Array(w.memory.buffer, xPtr, nVars));
+      prevLam.set(new Float64Array(w.memory.buffer, lamPtr, nEq));
+
+      let ok = w.ac_opf_newton_step(
+        N,
+        Ng,
+        nRated,
+        sbase,
+        gPtr,
+        bPtr,
+        pLPtr,
+        qLPtr,
+        gBusPtr,
+        c2Ptr,
+        c1Ptr,
+        nRated > 0 ? brFPtr : 0,
+        nRated > 0 ? brTPtr : 0,
+        nRated > 0 ? brRPtr : 0,
+        nRated > 0 ? brXPtr : 0,
+        nRated > 0 ? brBPtr : 0,
+        nRated > 0 ? brRatePtr : 0,
+        lbPtr,
+        ubPtr,
+        xPtr,
+        nRated > 0 ? sPtr : 0,
+        lamPtr,
+        nRated > 0 ? nuPtr : 0,
+        zLPtr,
+        zUPtr,
+        mu,
+        0.995,
+        reg,
+        diagPtr,
+      );
+      if (!ok && reg < 1e-3) {
+        reg = 1e-3;
+        ok = w.ac_opf_newton_step(
+          N,
+          Ng,
+          nRated,
+          sbase,
+          gPtr,
+          bPtr,
+          pLPtr,
+          qLPtr,
+          gBusPtr,
+          c2Ptr,
+          c1Ptr,
+          nRated > 0 ? brFPtr : 0,
+          nRated > 0 ? brTPtr : 0,
+          nRated > 0 ? brRPtr : 0,
+          nRated > 0 ? brXPtr : 0,
+          nRated > 0 ? brBPtr : 0,
+          nRated > 0 ? brRatePtr : 0,
+          lbPtr,
+          ubPtr,
+          xPtr,
+          nRated > 0 ? sPtr : 0,
+          lamPtr,
+          nRated > 0 ? nuPtr : 0,
+          zLPtr,
+          zUPtr,
+          mu,
+          0.995,
+          reg,
+          diagPtr,
+        );
+      }
+      if (!ok) break;
+
+      const diag = new Float64Array(w.memory.buffer, diagPtr, 6);
+      const kktInf = diag[0]!;
+      const eqInf = diag[1]!;
+      const ineqInf = diag[2]!;
+      const compGap = diag[3]!;
+      const alphaP = diag[4]!;
+      const alphaD = diag[5]!;
+
+      if (!Number.isFinite(kktInf) || !Number.isFinite(eqInf) || !Number.isFinite(ineqInf)) {
+        break;
+      }
+
+      const feas = Math.max(eqInf, ineqInf);
+      const score = feas + 0.005 * kktInf + 0.05 * compGap;
+      if (score < bestScore) {
+        bestScore = score;
+        bestFeas = feas;
+        bestX = new Float64Array(prevX);
+        bestLam = new Float64Array(prevLam);
+      }
+
+      if (feas <= effTol && compGap <= 1e-3 && kktInf <= 0.5) {
+        break;
+      }
+
+      if (kktInf < Math.max(0.5, 10 * mu) && feas < 1e-2 && alphaP > 0.3 && alphaD > 0.3) {
+        mu = Math.max(1e-6, 0.5 * Math.min(mu, compGap));
+      }
+    }
+
+    if (!bestX || !bestLam || bestFeas > 1e-3) {
+      return null;
+    }
+
+    let obj = 0;
+    for (let g = 0; g < Ng; g++) {
+      const gen = activeGens[g]!;
+      const pgMw = bestX[2 * N + g]! * sbase;
+      obj += gen.costC2 * pgMw * pgMw + gen.costC1 * pgMw + gen.costC0;
+    }
+
+    return {
+      x: Array.from(bestX),
+      lam: bestLam,
+      objectiveValue: obj,
+    };
+  } finally {
+    w.free(gPtr);
+    w.free(bPtr);
+    w.free(pLPtr);
+    w.free(qLPtr);
+    w.free(gBusPtr);
+    w.free(c2Ptr);
+    w.free(c1Ptr);
+    w.free(brFPtr);
+    w.free(brTPtr);
+    w.free(brRPtr);
+    w.free(brXPtr);
+    w.free(brBPtr);
+    w.free(brRatePtr);
+    w.free(lbPtr);
+    w.free(ubPtr);
+    w.free(xPtr);
+    w.free(sPtr);
+    w.free(lamPtr);
+    w.free(nuPtr);
+    w.free(zLPtr);
+    w.free(zUPtr);
+    w.free(diagPtr);
+  }
 }

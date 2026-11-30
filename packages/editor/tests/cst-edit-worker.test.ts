@@ -172,7 +172,7 @@ describe("CstEditWorkerCore (Dedicated Lightweight CST Edit Worker)", () => {
     core.dispose();
   });
 
-  it("plans surgical PSS/E .raw column-level edits and @pos moves without re-serializing untouched columns", () => {
+  it("plans surgical PSS/E .raw column-level edits while delegating spatial sidecar actions to LSP", () => {
     const core = new CstEditWorkerCore();
     core.setLanguageParser("psse", getPsseWasmParser() as unknown as CstIncrementalParser);
 
@@ -190,25 +190,45 @@ describe("CstEditWorkerCore (Dedicated Lightweight CST Edit Worker)", () => {
     const uri = "file:///case.raw";
     core.handleMessage({ type: "open", uri, langId: "psse", text: raw, version: 1 });
 
+    // Electrical parameter edits stay fast in the worker without polluting .raw
     const editRes = core.handleMessage({
       type: "applyActions",
       id: 4,
       uri,
       langId: "psse",
       version: 1,
-      actions: [
-        { type: "updateProperty", name: "bus_101", key: "vm", value: 1.025 },
-        { type: "move", items: [{ name: "bus_101", x: 200, y: 120, width: 156, height: 40 }] },
-      ],
+      actions: [{ type: "updateProperty", name: "bus_101", key: "vm", value: 1.025 }],
     });
 
-    assert.ok(editRes && editRes.handled, "PSS/E optimistic edits should be handled in CST Edit Worker");
+    assert.ok(editRes && editRes.handled, "PSS/E electrical parameter edits should be handled in CST Edit Worker");
     const updated = applyEdits(raw, editRes.edits);
     assert.ok(updated.includes("1.0250"), "vm column should be surgically updated");
     assert.ok(updated.includes("custom user note"), "user trailing comment must be preserved verbatim");
-    assert.ok(updated.includes("@pos(278, 140)"), "@pos tag should be appended after user comment");
+    assert.ok(!updated.includes("@pos("), ".raw must not receive @pos comments");
 
-    // Structural connect + deleteComponents directly via CstTransaction in the worker
+    // Spatial/sidecar actions delegate to LSP .sld sidecar backend (handled: false)
+    for (const sidecarAction of [
+      { type: "move", items: [{ name: "bus_101", x: 200, y: 120, width: 210, height: 46 }] },
+      { type: "resize", item: { name: "bus_101", x: 200, y: 120, width: 240, height: 46 } },
+      { type: "rotate", item: { name: "bus_101", rotation: 90 } },
+      { type: "moveEdge", edges: [{ source: "bus_101", target: "bus_102", points: [{ x: 100, y: 100 }] }] },
+      { type: "updateProperty", name: "bus_101", key: "orientation", value: 90 },
+      { type: "updateProperty", name: "branch_101_102_1", key: "vertices", value: [{ x: 100, y: 100 }] },
+      { type: "addComponent", className: "PSS/E.PQBus", x: 300, y: 200 },
+      { type: "deleteComponents", names: ["bus_102"] },
+    ]) {
+      const res = core.handleMessage({
+        type: "applyActions",
+        id: 40,
+        uri,
+        langId: "psse",
+        version: 1,
+        actions: [sidecarAction as never],
+      });
+      assert.equal(res?.handled, false, `PSS/E ${sidecarAction.type} must delegate to LSP .sld sidecar backend`);
+    }
+
+    // Structural connect directly via CstTransaction in the worker
     const structRaw = [
       `0, 100.00, 33, 0, 1, 60.00 / PSS/E-33.0`,
       `TEST CASE`,
@@ -242,22 +262,6 @@ describe("CstEditWorkerCore (Dedicated Lightweight CST Edit Worker)", () => {
       afterConnect.includes("101, 102, '2 '"),
       "new parallel circuit '2 ' should be inserted before branch terminator",
     );
-
-    core.handleMessage({ type: "syncText", uri: structUri, langId: "psse", text: afterConnect, version: 2 });
-    const delRes = core.handleMessage({
-      type: "applyActions",
-      id: 6,
-      uri: structUri,
-      langId: "psse",
-      version: 2,
-      actions: [{ type: "deleteComponents", names: ["bus_102"] }],
-    });
-    assert.ok(delRes && delRes.handled, "PSS/E deleteComponents should be handled in CST Edit Worker");
-    assert.equal(delRes.renderHint, "immediate");
-    const afterDel = applyEdits(afterConnect, delRes.edits);
-    assert.ok(!afterDel.includes("'BUS 102"), "deleted bus record should be removed");
-    assert.ok(!afterDel.includes("101, 102,"), "branches attached to deleted bus should be removed");
-    assert.ok(afterDel.includes("'BUS 101"), "remaining bus must stay untouched");
 
     core.dispose();
   });
@@ -378,6 +382,22 @@ describe("CstEditWorkerCore (Dedicated Lightweight CST Edit Worker)", () => {
     assert.ok(updatedMo.includes("R=250"));
     assert.ok(updatedMo.includes("connect(R1.n, C1.p)"));
 
+    core.handleMessage({ type: "syncText", uri: "file:///RC.mo", langId: "modelica", text: updatedMo, version: 2 });
+    const moDelRes = core.handleMessage({
+      type: "applyActions",
+      id: 160,
+      uri: "file:///RC.mo",
+      langId: "modelica",
+      version: 2,
+      className: "RC",
+      actions: [{ type: "deleteComponents", names: ["R1"] }],
+    });
+    assert.ok(moDelRes && moDelRes.handled);
+    const afterMoDel = applyEdits(updatedMo, moDelRes.edits);
+    assert.ok(!afterMoDel.includes("Resistor R1"));
+    assert.ok(!afterMoDel.includes("connect(R1.n, C1.p)"));
+    assert.ok(afterMoDel.includes("Capacitor C1"));
+
     // 7. SysML v2 off-main-thread addComponent + connect
     const sysml = `package Vehicle {\n  part engine;\n  part wheels;\n}\n`;
     core.handleMessage({ type: "open", uri: "file:///vehicle.sysml", langId: "sysml2", text: sysml, version: 1 });
@@ -484,7 +504,22 @@ describe("CstEditWorkerCore (Dedicated Lightweight CST Edit Worker)", () => {
       disposeCstEditWorker();
 
       // 3. Worker path: terminates worker, clears handlers, and rejects in-flight requests
-      globalWithMock.Worker = class {};
+      class MockCstEditWorker implements MockWorkerInstance {
+        onmessage: ((event: MessageEvent) => void) | null = null;
+        onerror: ((event: Event) => void) | null = null;
+        terminated = false;
+        postedMessages: unknown[] = [];
+        constructor() {
+          createdWorkers.push(this);
+        }
+        postMessage(msg: unknown) {
+          this.postedMessages.push(msg);
+        }
+        terminate() {
+          this.terminated = true;
+        }
+      }
+      globalWithMock.Worker = MockCstEditWorker;
       const pendingPromise = applyDiagramActionsViaCstWorker({
         uri,
         langId: "spice",
@@ -503,6 +538,34 @@ describe("CstEditWorkerCore (Dedicated Lightweight CST Edit Worker)", () => {
       assert.equal(activeWorker.onmessage, null, "disposeCstEditWorker must clear onmessage");
       assert.equal(activeWorker.onerror, null, "disposeCstEditWorker must clear onerror");
       await assert.rejects(pendingPromise, /CST edit worker disposed/);
+
+      // 4. Worker boot degradation: rehydrates fallbackCore with cached open document snapshots on w.onerror or invalid Worker
+      globalWithMock.Worker = class {};
+      notifyCstWorkerOpen(uri, "spice", cir, 1);
+      const resInvalidWorker = await applyDiagramActionsViaCstWorker({
+        uri,
+        langId: "spice",
+        version: 1,
+        actions: [{ type: "updateParameter", name: "R1", parameter: "value", value: "5.6k" }],
+      });
+      assert.ok(resInvalidWorker.handled, "invalid Worker should fall back to rehydrated fallbackCore");
+      assert.ok(applyEdits(cir, resInvalidWorker.edits).includes("5.6k"));
+      disposeCstEditWorker();
+
+      createdWorkers.length = 0;
+      globalWithMock.Worker = MockCstEditWorker;
+      notifyCstWorkerOpen(uri, "spice", cir, 1);
+      assert.equal(createdWorkers.length, 1);
+      const errWorker = createdWorkers[0]!;
+      errWorker.onerror?.(new Event("error"));
+      const resAfterError = await applyDiagramActionsViaCstWorker({
+        uri,
+        langId: "spice",
+        version: 1,
+        actions: [{ type: "updateParameter", name: "R1", parameter: "value", value: "6.8k" }],
+      });
+      assert.ok(resAfterError.handled, "w.onerror should degrade to fallbackCore rehydrated with open documents");
+      assert.ok(applyEdits(cir, resAfterError.edits).includes("6.8k"));
 
       // Idempotent second disposal
       disposeCstEditWorker();

@@ -2,13 +2,18 @@
 
 import type { BrowserFileSystem } from "./browser-file-system.js";
 import {
+  fetchWithTimeout,
+  getRemoteLspCdnUrls,
   getSalsaIndexCache,
+  hasAssetHashManifest,
   idbGet,
   idbPut,
+  loadAssetHashes,
   MSL_VERSION_KEY,
   openMSLCache,
   putSalsaIndexCache,
   readCachedStdlibZip,
+  verifySha256,
   writeCachedStdlibZip,
 } from "./browser-file-system.js";
 
@@ -103,7 +108,141 @@ export interface LoaderContext {
   sysml2Parser: Parser | LoaderParserLike | null;
   cacheStore?: FederatedQueryCacheStore | undefined;
   registryUrl?: string | undefined;
+  disableRemoteLookups?: boolean | undefined;
   federatedEndpoints: string[];
+}
+
+export const REMOTE_LSP_CDN_BASE = "https://modelscript.org/lsp/server/dist";
+export const MAX_STDLIB_UNZIP_BYTES = 150 * 1024 * 1024; // 150 MB upper bound against zip bombs
+
+/**
+ * Decompresses a ZIP archive with an explicit total-uncompressed-byte cap to guard against zip bombs.
+ */
+export function safeUnzipSync(
+  zipBytes: Uint8Array,
+  maxTotalBytes = MAX_STDLIB_UNZIP_BYTES,
+): Record<string, Uint8Array> {
+  let totalSize = 0;
+  return unzipSync(zipBytes, {
+    filter: (file) => {
+      totalSize += file.originalSize || 0;
+      if (totalSize > maxTotalBytes) {
+        throw new Error(`ZIP archive exceeds maximum uncompressed size (${maxTotalBytes} bytes)`);
+      }
+      return true;
+    },
+  });
+}
+
+function isValidZipBytes(bytes: Uint8Array | null | undefined): bytes is Uint8Array {
+  return Boolean(bytes && bytes.length >= 4 && bytes[0] === 0x50 && bytes[1] === 0x4b);
+}
+
+/**
+ * Resolves a standard library `.zip` archive from:
+ * 1. Versioned local cache (`Cache` API / IndexedDB / desktop disk cache) with SHA-256 check
+ * 2. Bundled local asset (`node:fs` or `fetchWithTimeout(serverDistBase/filename)`)
+ * 3. Cloudflare-cached `https://modelscript.org/lsp/server/dist/<filename>` (unless `disableRemoteLookups`),
+ *    verified against build-time SHA-256 hash when present in `asset-hashes.json`
+ */
+export async function fetchStdlibArchive(
+  serverDistBase: string,
+  filename: string,
+  cacheKey: string,
+  ctx: LoaderContext,
+  options?: { quietIfMissing?: boolean | undefined },
+): Promise<Uint8Array | null> {
+  const cleanBase = serverDistBase.replace(/\/+$/, "");
+  const localUrl = `${cleanBase}/${filename}`;
+  const manifest = await loadAssetHashes(cleanBase);
+  const cdnUrls = getRemoteLspCdnUrls(filename, manifest.version);
+  const expectedSha256 = manifest.assets[filename];
+  const failClosed = hasAssetHashManifest(manifest);
+  const versionedCacheKey = `v${manifest.version}:${cacheKey}`;
+
+  try {
+    const cachedLocal = await readCachedStdlibZip(localUrl, versionedCacheKey);
+    if (isValidZipBytes(cachedLocal) && (await verifySha256(cachedLocal, expectedSha256, failClosed))) {
+      return cachedLocal;
+    }
+    for (const cdnUrl of cdnUrls) {
+      if (cdnUrl === localUrl) continue;
+      const cachedCdn = await readCachedStdlibZip(cdnUrl, versionedCacheKey);
+      if (isValidZipBytes(cachedCdn) && (await verifySha256(cachedCdn, expectedSha256, failClosed))) {
+        return cachedCdn;
+      }
+    }
+  } catch (cacheErr) {
+    ctx.logger.warn(`[vfs-mount] Cache read failed for ${filename}: ${cacheErr}`);
+  }
+
+  if (
+    cleanBase.startsWith("file://") ||
+    (!cleanBase.startsWith("http://") && !cleanBase.startsWith("https://") && !cleanBase.startsWith("vscode-file://"))
+  ) {
+    try {
+      const filePath = cleanBase.startsWith("file://") ? cleanBase.replace(/^file:\/\//, "") : cleanBase;
+      const zipPath = `${filePath}/${filename}`;
+      const fsMod = "node" + ":fs";
+      const nodeFs = (await import(/* @vite-ignore */ fsMod)) as typeof import("node:fs");
+      if (nodeFs.existsSync(zipPath)) {
+        const bytes = nodeFs.readFileSync(zipPath);
+        if (isValidZipBytes(bytes)) return bytes;
+      }
+    } catch {
+      // Fall through to remote CDN if allowed
+    }
+  } else if (typeof fetch === "function") {
+    try {
+      const response = await fetchWithTimeout(localUrl, 15_000);
+      if (response.ok) {
+        const responseClone = response.clone();
+        const bytes = new Uint8Array(await response.arrayBuffer());
+        if (isValidZipBytes(bytes) && (await verifySha256(bytes, expectedSha256))) {
+          writeCachedStdlibZip(localUrl, versionedCacheKey, bytes, responseClone);
+          return bytes;
+        }
+      }
+    } catch {
+      // Fall through to remote CDN if allowed
+    }
+  }
+
+  if (!ctx.disableRemoteLookups && typeof fetch === "function") {
+    for (const cdnUrl of cdnUrls) {
+      if (cdnUrl === localUrl) continue;
+      if (failClosed && !expectedSha256) {
+        ctx.logger.warn(`[vfs-mount] Refusing unhashed remote archive ${filename} (not in asset-hashes.json)`);
+        return null;
+      }
+      try {
+        ctx.logger.log(`[vfs-mount] Lazy-downloading ${filename} from ${cdnUrl}`);
+        const response = await fetchWithTimeout(cdnUrl, 15_000);
+        if (!response.ok) continue;
+        const responseClone = response.clone();
+        const bytes = new Uint8Array(await response.arrayBuffer());
+        if (!isValidZipBytes(bytes)) {
+          ctx.logger.warn(`[vfs-mount] Invalid ZIP header from ${cdnUrl}`);
+          continue;
+        }
+        if (!(await verifySha256(bytes, expectedSha256, failClosed))) {
+          ctx.logger.warn(`[vfs-mount] SHA-256 verification failed for ${cdnUrl}; rejecting archive`);
+          continue;
+        }
+        writeCachedStdlibZip(cdnUrl, versionedCacheKey, bytes, responseClone);
+        return bytes;
+      } catch (cdnErr) {
+        if (!options?.quietIfMissing) {
+          ctx.logger.warn(`[vfs-mount] Remote fetch failed for ${cdnUrl}: ${cdnErr}`);
+        }
+      }
+    }
+  }
+
+  if (!options?.quietIfMissing) {
+    ctx.logger.warn(`[vfs-mount] Library archive not found at ${localUrl}`);
+  }
+  return null;
 }
 /**
  * Largest file in the Modelica Standard Library (MSL 4.1.0) is
@@ -1080,69 +1219,30 @@ export async function loadMSL(
       // Start loading (and Cache-API caching) prebaked MSL icons immediately in parallel
       const prebakedIconsPromise = loadPrebakedMslIcons(iconCache, serverDistBase).catch(() => 0);
 
-      const zipUrl = `${serverDistBase}/${zipFilename}`;
-      let zipData: Uint8Array | null = null;
-      let entryNames: string[] = [];
-      let fileCount = 0;
-
-      // Fast path 1: raw compressed ZIP from Cache Storage / single-blob IDB (mounted lazily in <5ms)
-      try {
-        zipData = await readCachedStdlibZip(zipUrl, cacheKey);
-        if (zipData) {
-          ctx.logger.log("[msl-cache] Cache hit — lazily mounting cached MSL zip");
-          ctx.connectionState.sendNotification("modelscript/status", {
-            state: "loading",
-            message: "Mounting MSL from local cache...",
-          });
-        }
-      } catch (cacheErr) {
-        ctx.logger.warn(`[msl-cache] Zip cache read failed, falling back to local fetch: ${cacheErr}`);
-      }
+      // Fast path: local cache -> bundled archive -> modelscript.org Cloudflare CDN
+      const zipData = await fetchStdlibArchive(serverDistBase, zipFilename, cacheKey, ctx, {
+        quietIfMissing: true,
+      });
 
       if (!zipData) {
-        if (
-          serverDistBase.startsWith("file://") ||
-          (!serverDistBase.startsWith("http://") && !serverDistBase.startsWith("https://"))
-        ) {
-          const filePath = serverDistBase.startsWith("file://")
-            ? serverDistBase.replace(/^file:\/\//, "")
-            : serverDistBase;
-          const zipPath = `${filePath}/${zipFilename}`;
-          const nodeFs = await import("node:fs");
-          if (nodeFs.existsSync(zipPath)) {
-            zipData = nodeFs.readFileSync(zipPath);
-          }
-        } else {
-          const response = await fetch(zipUrl);
-          if (response.ok) {
-            const responseClone = response.clone();
-            const buffer = await response.arrayBuffer();
-            zipData = new Uint8Array(buffer);
-            // Persist the raw compressed zip in browser Cache Storage / IDB in the background
-            writeCachedStdlibZip(zipUrl, cacheKey, zipData, responseClone);
+        if (!options?.skipRegistryRetry && (ctx.registryUrl || version !== "4.1.0")) {
+          try {
+            await loadDependencyFromRegistry({ name: "Modelica", version }, ctx);
+            return;
+          } catch {
+            // Fall through to warning
           }
         }
-
-        if (!zipData) {
-          if (!options?.skipRegistryRetry && (ctx.registryUrl || version !== "4.1.0")) {
-            try {
-              await loadDependencyFromRegistry({ name: "Modelica", version }, ctx);
-              return;
-            } catch {
-              // Fall through to warning
-            }
-          }
-          loadingLibraryState.delete("Modelica");
-          ctx.connectionState.sendNotification("modelscript/projectTreeChanged", {});
-          ctx.logger.warn("MSL zip not found — library features will be unavailable");
-          return;
-        }
+        loadingLibraryState.delete("Modelica");
+        ctx.connectionState.sendNotification("modelscript/projectTreeChanged", {});
+        ctx.logger.warn("MSL zip not found — library features will be unavailable");
+        return;
       }
 
       // Mount the ZIP central directory lazily (zero eager decompression; individual .mo files inflate on-demand)
       const mounted = ctx.sharedFs.mountZipArchive("/lib", zipData);
-      fileCount = mounted.fileCount;
-      entryNames = mounted.entryNames;
+      const fileCount = mounted.fileCount;
+      const entryNames = mounted.entryNames;
       ctx.logger.log(`MSL lazily mounted: ${fileCount} files`);
       void prebakedIconsPromise;
       ctx.connectionState.sendNotification("modelscript/status", {
@@ -1306,29 +1406,14 @@ export async function loadSysML2StandardLibrary(serverDistBase: string, ctx: Loa
       message: "Loading SysML v2 Standard Library...",
     });
 
-    const sysmlZipUrl = `${serverDistBase}/SysML-v2-Release-2026-03.zip`;
-    let zipData: Uint8Array | null = null;
-    try {
-      zipData = await readCachedStdlibZip(sysmlZipUrl, SYSML_VERSION_KEY);
-      if (zipData) {
-        ctx.logger.log("[sysml-cache] Cache hit — lazily mounting cached SysML v2 stdlib zip");
-      }
-    } catch {
-      /* ignore */
-    }
-
+    const zipData = await fetchStdlibArchive(serverDistBase, "SysML-v2-Release-2026-03.zip", SYSML_VERSION_KEY, ctx, {
+      quietIfMissing: true,
+    });
     if (!zipData) {
-      const response = await fetch(sysmlZipUrl);
-      if (!response.ok) {
-        loadingLibraryState.delete("SysML");
-        ctx.connectionState.sendNotification("modelscript/projectTreeChanged", {});
-        ctx.logger.warn("SysML v2 standard library zip not found in dist");
-        return;
-      }
-      const responseClone = response.clone();
-      const buffer = await response.arrayBuffer();
-      zipData = new Uint8Array(buffer);
-      writeCachedStdlibZip(sysmlZipUrl, SYSML_VERSION_KEY, zipData, responseClone);
+      loadingLibraryState.delete("SysML");
+      ctx.connectionState.sendNotification("modelscript/projectTreeChanged", {});
+      ctx.logger.warn("SysML v2 standard library zip not found in dist");
+      return;
     }
 
     const mounted = ctx.sharedFs.mountZipArchive("/sysml-stdlib", zipData);
@@ -1431,66 +1516,19 @@ export async function mountPolyglotLibrary(
       message: `Loading ${label} library...`,
     });
 
-    const zipUrl = `${serverDistBase}/${options.filename}`;
-    let zipData: Uint8Array | null = null;
-
-    try {
-      zipData = await readCachedStdlibZip(zipUrl, cacheKey);
-      if (zipData) {
-        ctx.logger.log(`[vfs-mount] Cache hit for ${label} from local zip cache`);
-      }
-    } catch (cacheErr) {
-      ctx.logger.warn(`[vfs-mount] Local zip cache read failed for ${label}: ${cacheErr}`);
-    }
-
+    const zipData = await fetchStdlibArchive(serverDistBase, options.filename, cacheKey, ctx, {
+      quietIfMissing: options.quietIfMissing,
+    });
     if (!zipData) {
-      if (
-        serverDistBase.startsWith("file://") ||
-        (!serverDistBase.startsWith("http://") && !serverDistBase.startsWith("https://"))
-      ) {
-        const filePath = serverDistBase.startsWith("file://")
-          ? serverDistBase.replace(/^file:\/\//, "")
-          : serverDistBase;
-        const zipPath = `${filePath}/${options.filename}`;
-        const nodeFs = await import("node:fs");
-        if (!nodeFs.existsSync(zipPath)) {
-          loadingLibraryState.delete(normName);
-          ctx.connectionState.sendNotification("modelscript/projectTreeChanged", {});
-          if (!options.quietIfMissing) {
-            ctx.logger.warn(`[vfs-mount] Library archive not found at ${zipPath}`);
-          }
-          return false;
-        }
-        zipData = nodeFs.readFileSync(zipPath);
-      } else {
-        const response = await fetch(zipUrl);
-        if (!response.ok) {
-          loadingLibraryState.delete(normName);
-          ctx.connectionState.sendNotification("modelscript/projectTreeChanged", {});
-          if (!options.quietIfMissing) {
-            ctx.logger.warn(`[vfs-mount] Library archive not found at ${zipUrl}`);
-          }
-          return false;
-        }
-        ctx.connectionState.sendNotification("modelscript/status", {
-          state: "loading",
-          message: `Decompressing ${label}...`,
-        });
-        const responseClone = response.clone();
-        const buffer = await response.arrayBuffer();
-        zipData = new Uint8Array(buffer);
-        writeCachedStdlibZip(zipUrl, cacheKey, zipData, responseClone);
-      }
-    }
-    if (zipData.length < 4 || zipData[0] !== 0x50 || zipData[1] !== 0x4b) {
       loadingLibraryState.delete(normName);
       ctx.connectionState.sendNotification("modelscript/projectTreeChanged", {});
-      if (!options.quietIfMissing) {
-        ctx.logger.warn(`[vfs-mount] Library archive at ${zipUrl} is not a valid ZIP file (${zipData.length} bytes)`);
-      }
       return false;
     }
-    const fileEntries: Record<string, Uint8Array> = unzipSync(zipData);
+    ctx.connectionState.sendNotification("modelscript/status", {
+      state: "loading",
+      message: `Decompressing ${label}...`,
+    });
+    const fileEntries: Record<string, Uint8Array> = safeUnzipSync(zipData);
 
     // Mount files into VFS under /lib/<packageName>/
     const basePath = `/lib/${options.packageName}`;

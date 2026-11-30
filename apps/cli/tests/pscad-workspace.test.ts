@@ -104,8 +104,8 @@ describe("PSCAD Microgrid & IBR Example Workspace", () => {
 
     const vB3 = result.busVoltages.get("B3")!;
     const maxV = Math.max(...vB3);
-    // 230 kV nominal bus voltage peak in Volts
-    expect(maxV).toBeGreaterThan(200000);
+    // 230 kV L-L RMS 3-phase nominal bus voltage L-G peak (~187.8 kV) in Volts
+    expect(maxV).toBeGreaterThan(175000);
     expect(maxV).toBeLessThan(350000);
   });
 

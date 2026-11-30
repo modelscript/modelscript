@@ -2,6 +2,7 @@
 
 import { AmplOptimizationResults, type AmplGeomInfo } from "@modelscript/ampl/ui/AmplOptimizationResults";
 import type { AnimationController } from "@modelscript/cad-viewer/animation-controller";
+import type { PcbSolderMaskColor } from "@modelscript/cad/ecad";
 import { SegmentedControl } from "@primer/react";
 import type { editor } from "monaco-editor";
 import React, { Suspense } from "react";
@@ -32,6 +33,9 @@ const PolyglotDomainPanel = React.lazy(() =>
 const EdaTapeoutPanel = React.lazy(() =>
   import("../../../internal/EdaTapeoutPanel").then((m) => ({ default: m.EdaTapeoutPanel })),
 );
+const PcbTapeoutPanel = React.lazy(() =>
+  import("../../../internal/PcbTapeoutPanel").then((m) => ({ default: m.PcbTapeoutPanel })),
+);
 
 const AmplConstraints3D = React.lazy(() =>
   import("../ampl-viz/AmplConstraints3D").then((m) => ({ default: m.AmplConstraints3D })),
@@ -45,6 +49,9 @@ const EditorOptimizationUqPanel = React.lazy(() =>
 const EditorReplPanel = React.lazy(() => import("../EditorReplPanel").then((m) => ({ default: m.EditorReplPanel })));
 const ModelScriptTrainingStudioPanel = React.lazy(() =>
   import("../ModelScriptTrainingStudioPanel").then((m) => ({ default: m.ModelScriptTrainingStudioPanel })),
+);
+const AnsatzRlvrSandboxPanel = React.lazy(() =>
+  import("../AnsatzRlvrSandboxPanel").then((m) => ({ default: m.AnsatzRlvrSandboxPanel })),
 );
 
 const inspectAmplGeometry = async (params: {
@@ -69,6 +76,8 @@ export interface VisualizerInspectorSectionProps {
   isFullScreenSplitCanvas: boolean;
   floatingLeftOffset: number;
   diagnosticsBottomOffset: number;
+  embed?: boolean | undefined;
+  topInset?: number | undefined;
   hideCenterFloatingToolbar?: boolean | undefined;
   showResultsView: boolean;
   setShowResultsView: (v: boolean) => void;
@@ -132,6 +141,14 @@ export interface VisualizerInspectorSectionProps {
   onClearPendingOverrides?: (() => void) | undefined;
   onWorstCaseXiChange?: ((xiMap: Record<number, number>) => void) | undefined;
   trainingStudioContext?: TrainingStudioContextInfo | undefined;
+  pcbSolderMaskColor?: PcbSolderMaskColor | undefined;
+  onChangePcbSolderMaskColor?: ((color: PcbSolderMaskColor) => void) | undefined;
+  pcbAnalysisMode?: "transient" | "ac" | undefined;
+  onChangePcbAnalysisMode?: ((mode: "transient" | "ac") => void) | undefined;
+  pcbTargetNets?: string[] | undefined;
+  onChangePcbTargetNets?: ((nets: string[]) => void) | undefined;
+  pcbAvailableNets?:
+    Array<{ net: string; role: "signal" | "power"; totalLengthMm: number; nominalZ0Ohm: number }> | undefined;
 }
 
 export const VisualizerInspectorSection: React.FC<VisualizerInspectorSectionProps> = ({
@@ -142,6 +159,8 @@ export const VisualizerInspectorSection: React.FC<VisualizerInspectorSectionProp
   isFullScreenSplitCanvas,
   floatingLeftOffset,
   diagnosticsBottomOffset,
+  embed = false,
+  topInset,
   hideCenterFloatingToolbar,
   showResultsView,
   setShowResultsView,
@@ -198,6 +217,13 @@ export const VisualizerInspectorSection: React.FC<VisualizerInspectorSectionProp
   onClearPendingOverrides,
   onWorstCaseXiChange,
   trainingStudioContext,
+  pcbSolderMaskColor = "green",
+  onChangePcbSolderMaskColor,
+  pcbAnalysisMode = "transient",
+  onChangePcbAnalysisMode,
+  pcbTargetNets = [],
+  onChangePcbTargetNets,
+  pcbAvailableNets = [],
 }) => {
   return (
     <>
@@ -263,35 +289,144 @@ export const VisualizerInspectorSection: React.FC<VisualizerInspectorSectionProp
           />
         )}
         {dialect.toLowerCase() === "ampl" ? (
-          <AmplOptimizationResults
-            result={amplSolveResult ?? null}
-            status={simulationStatus}
-            documentUri={documentUri}
-            documentText={editorValue}
-            projectFiles={projectFiles}
-            activeFileName={activeFileName}
-            onSolve={() => onSimulate?.()}
-            onBackToInspector={() => setShowResultsView(false)}
-            inspectGeometry={inspectAmplGeometry}
-            Constraints2DComponent={AmplConstraints2D}
-            Constraints3DComponent={AmplConstraints3D}
-            FitnessLandscapeComponent={AmplFitnessLandscape}
-            ParetoFrontComponent={AmplParetoFront}
-          />
+          <div style={{ flex: 1, minHeight: 0, overflowY: "auto", display: "flex", flexDirection: "column" }}>
+            <AmplOptimizationResults
+              result={amplSolveResult ?? null}
+              status={simulationStatus}
+              documentUri={documentUri}
+              documentText={editorValue}
+              projectFiles={projectFiles}
+              activeFileName={activeFileName}
+              onSolve={() => onSimulate?.()}
+              onBackToInspector={() => setShowResultsView(false)}
+              inspectGeometry={inspectAmplGeometry}
+              Constraints2DComponent={AmplConstraints2D}
+              Constraints3DComponent={AmplConstraints3D}
+              FitnessLandscapeComponent={AmplFitnessLandscape}
+              ParetoFrontComponent={AmplParetoFront}
+            />
+          </div>
         ) : localSimulationData || simulationStatus?.status === "failed" ? (
           <InspectorErrorBoundary panelName="Simulation Results" resetKey={`${dialect}:${documentUri ?? ""}`}>
-            <SimulationResults
-              localData={localSimulationData}
-              complianceReport={pscadComplianceReport}
-              pscadExports={(pscadExports ?? undefined) as unknown as SimulationResultsProps["pscadExports"]}
-              sweepResults={sweepResults}
-              simulationVariables={simulationVariables}
-              selectedVariables={selectedSimulationVariables}
-              onVariablesLoaded={handleVariablesLoaded}
-              error={simulationStatus?.status === "failed" ? simulationStatus.error : null}
-              colorMode={colorMode === "dark" ? "dark" : "light"}
-              onRetry={onSimulate}
-            />
+            <div style={{ display: "flex", flexDirection: "column", flex: 1, minHeight: 0, height: "100%" }}>
+              {dialect === "kicad" &&
+                !activeFileName?.toLowerCase().endsWith(".kicad_sch") &&
+                !editorValue.trimStart().startsWith("(kicad_sch") &&
+                (onChangePcbAnalysisMode || pcbAvailableNets.length > 0) && (
+                  <div
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      flexWrap: "wrap",
+                      gap: "8px",
+                      padding: "6px 12px",
+                      borderBottom: "1px solid var(--borderColor-default, rgba(128,128,128,0.22))",
+                      backgroundColor: colorMode === "dark" ? "rgba(22, 27, 34, 0.72)" : "rgba(246, 248, 250, 0.9)",
+                      fontSize: "12px",
+                      flexShrink: 0,
+                    }}
+                  >
+                    {onChangePcbAnalysisMode && (
+                      <div style={{ display: "inline-flex", alignItems: "center", gap: "4px" }}>
+                        <button
+                          type="button"
+                          onClick={() => onChangePcbAnalysisMode("transient")}
+                          style={{
+                            padding: "3px 9px",
+                            borderRadius: "6px",
+                            fontSize: "11px",
+                            fontWeight: pcbAnalysisMode === "transient" ? 600 : 500,
+                            border:
+                              pcbAnalysisMode === "transient"
+                                ? "1px solid var(--color-accent, #2f81f7)"
+                                : "1px solid var(--borderColor-default, rgba(128,128,128,0.28))",
+                            backgroundColor:
+                              pcbAnalysisMode === "transient" ? "rgba(47, 129, 247, 0.16)" : "transparent",
+                            color: "inherit",
+                            cursor: "pointer",
+                          }}
+                        >
+                          Transient SI/PI
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onChangePcbAnalysisMode("ac")}
+                          style={{
+                            padding: "3px 9px",
+                            borderRadius: "6px",
+                            fontSize: "11px",
+                            fontWeight: pcbAnalysisMode === "ac" ? 600 : 500,
+                            border:
+                              pcbAnalysisMode === "ac"
+                                ? "1px solid var(--color-accent, #2f81f7)"
+                                : "1px solid var(--borderColor-default, rgba(128,128,128,0.28))",
+                            backgroundColor: pcbAnalysisMode === "ac" ? "rgba(47, 129, 247, 0.16)" : "transparent",
+                            color: "inherit",
+                            cursor: "pointer",
+                          }}
+                        >
+                          AC / PDN Z(f)
+                        </button>
+                      </div>
+                    )}
+                    {onChangePcbTargetNets && pcbAvailableNets.length > 0 && (
+                      <label style={{ display: "inline-flex", alignItems: "center", gap: "6px", fontSize: "11px" }}>
+                        <span style={{ opacity: 0.75 }}>Probe Net:</span>
+                        <select
+                          value={pcbTargetNets[0] ?? ""}
+                          onChange={(e) => {
+                            const v = e.target.value;
+                            onChangePcbTargetNets(v ? [v] : []);
+                          }}
+                          style={{
+                            padding: "2px 6px",
+                            borderRadius: "6px",
+                            fontSize: "11px",
+                            border: "1px solid var(--borderColor-default, rgba(128,128,128,0.3))",
+                            backgroundColor: colorMode === "dark" ? "#0d1117" : "#ffffff",
+                            color: "inherit",
+                            maxWidth: "240px",
+                          }}
+                        >
+                          <option value="">Auto (Top Nets)</option>
+                          {pcbAvailableNets.map((n) => (
+                            <option key={n.net} value={n.net}>
+                              {n.net} [{n.role === "power" ? "PWR" : "SIG"} · {n.totalLengthMm.toFixed(1)}mm · Z0≈
+                              {n.nominalZ0Ohm.toFixed(0)}Ω]
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    )}
+                  </div>
+                )}
+              <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column" }}>
+                <SimulationResults
+                  localData={localSimulationData}
+                  complianceReport={pscadComplianceReport}
+                  pscadExports={(pscadExports ?? undefined) as unknown as SimulationResultsProps["pscadExports"]}
+                  sweepResults={sweepResults}
+                  simulationVariables={simulationVariables}
+                  selectedVariables={selectedSimulationVariables}
+                  onVariablesLoaded={handleVariablesLoaded}
+                  error={simulationStatus?.status === "failed" ? simulationStatus.error : null}
+                  colorMode={colorMode === "dark" ? "dark" : "light"}
+                  compact={Boolean(embed || hideCenterFloatingToolbar)}
+                  dialect={dialect}
+                  xAxisLabel={
+                    dialect === "kicad" &&
+                    pcbAnalysisMode === "ac" &&
+                    !activeFileName?.toLowerCase().endsWith(".kicad_sch") &&
+                    !editorValue.trimStart().startsWith("(kicad_sch")
+                      ? "Frequency (Hz)"
+                      : undefined
+                  }
+                  modelName={selectedTreeClassName ?? activeFileName ?? documentUri}
+                  onRetry={onSimulate}
+                />
+              </div>
+            </div>
           </InspectorErrorBoundary>
         ) : (
           <div
@@ -343,7 +478,20 @@ export const VisualizerInspectorSection: React.FC<VisualizerInspectorSectionProp
         style={{
           position: "absolute",
           inset: 0,
-          paddingTop: isFloatingLayout ? 70 : hideCenterFloatingToolbar ? 0 : nestedModels.length > 1 ? 96 : 64,
+          paddingTop:
+            topInset !== undefined
+              ? topInset
+              : isFloatingLayout
+                ? embed
+                  ? nestedModels.length > 1
+                    ? 96
+                    : 64
+                  : 120
+                : hideCenterFloatingToolbar
+                  ? 0
+                  : nestedModels.length > 1
+                    ? 96
+                    : 64,
           paddingLeft: isFloatingLayout ? floatingLeftOffset : 0,
           paddingRight:
             isFullScreenSplitCanvas && view === EditorView.SPLIT_COLUMNS
@@ -355,8 +503,10 @@ export const VisualizerInspectorSection: React.FC<VisualizerInspectorSectionProp
             isFullScreenSplitCanvas && view === EditorView.SPLIT_ROWS
               ? `calc(${(1 - splitRatio) * 100}% + 12px)`
               : isFloatingLayout
-                ? Math.max(12, diagnosticsBottomOffset)
-                : 0,
+                ? Math.max(embed ? 44 : 12, diagnosticsBottomOffset)
+                : embed
+                  ? Math.max(44, diagnosticsBottomOffset)
+                  : 0,
           boxSizing: "border-box",
           display: showAnalysisView && !showVrRotunda ? "flex" : "none",
           flexDirection: "column",
@@ -372,7 +522,7 @@ export const VisualizerInspectorSection: React.FC<VisualizerInspectorSectionProp
               display: "flex",
               alignItems: "center",
               gap: 6,
-              padding: "6px 12px",
+              padding: "8px 14px",
               borderBottom: "1px solid var(--ms-divider, rgba(15,23,42,0.08))",
               background: "var(--ms-bg-alt, var(--color-canvas-subtle, transparent))",
               overflowX: "auto",
@@ -382,7 +532,7 @@ export const VisualizerInspectorSection: React.FC<VisualizerInspectorSectionProp
           >
             <SegmentedControl
               aria-label="Inspector Mode"
-              size="small"
+              size="medium"
               onChange={(idx) => {
                 const chosen = availableInspectorSubtabs[idx];
                 if (chosen) setInspectorSubtab(chosen.id);
@@ -480,6 +630,16 @@ export const VisualizerInspectorSection: React.FC<VisualizerInspectorSectionProp
                     trainingStudioContext={trainingStudioContext}
                   />
                 </Suspense>
+              ) : inspectorSubtab === "rlvr-sandbox" ? (
+                <Suspense fallback={<InspectorLoadingSkeleton label="Loading RLVR Sandbox…" />}>
+                  <AnsatzRlvrSandboxPanel
+                    documentUri={documentUri ?? "file:///document.mo"}
+                    dialect={dialect}
+                    sourceCode={editorValue}
+                    colorMode={colorMode}
+                    {...(onLoadExampleSource ? { onLoadSource: onLoadExampleSource } : {})}
+                  />
+                </Suspense>
               ) : dialect === "verilog" || dialect === "vhdl" ? (
                 <Suspense fallback={<InspectorLoadingSkeleton />}>
                   <EdaTapeoutPanel
@@ -488,6 +648,18 @@ export const VisualizerInspectorSection: React.FC<VisualizerInspectorSectionProp
                     projectFiles={projectFiles}
                     activeFileName={activeFileName}
                     colorMode={colorMode}
+                  />
+                </Suspense>
+              ) : dialect === "kicad" || dialect === "atopile" || dialect === "gerber" ? (
+                <Suspense fallback={<InspectorLoadingSkeleton />}>
+                  <PcbTapeoutPanel
+                    source={editorValue}
+                    dialect={dialect}
+                    projectFiles={projectFiles}
+                    activeFileName={activeFileName}
+                    colorMode={colorMode}
+                    solderMaskColor={pcbSolderMaskColor}
+                    onChangeSolderMaskColor={onChangePcbSolderMaskColor}
                   />
                 </Suspense>
               ) : (

@@ -220,7 +220,16 @@ END
     assert.ok(p3001);
     const fixes = getPsseCodeActions(badQRaw, p3001.range, [p3001], "file:///c.raw");
     assert.equal(fixes.length, 1);
-    const fixed = parseRaw(fixes[0]!.edit.changes["file:///c.raw"]![0]!.newText);
+    const fixLines = badQRaw.split("\n");
+    const fixOff = (p: { line: number; character: number }) =>
+      fixLines.slice(0, p.line).reduce((acc, l) => acc + l.length + 1, 0) + p.character;
+    let fixedRaw = badQRaw;
+    for (const ed of [...fixes[0]!.edit.changes["file:///c.raw"]!].sort(
+      (a, b) => fixOff(b.range.start) - fixOff(a.range.start),
+    )) {
+      fixedRaw = fixedRaw.slice(0, fixOff(ed.range.start)) + ed.newText + fixedRaw.slice(fixOff(ed.range.end));
+    }
+    const fixed = parseRaw(fixedRaw);
     assert.ok(fixed.generators[0]!.qb <= fixed.generators[0]!.qt);
   });
 

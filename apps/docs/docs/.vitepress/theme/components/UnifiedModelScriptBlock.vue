@@ -677,13 +677,24 @@ defineExpose({
 
 @media (max-width: 768px) {
   .ms-unified-preview-split {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .ms-unified-preview-visual {
-    display: none;
+    display: flex;
+    flex-direction: column;
   }
   .ms-unified-preview-split .ms-unified-code-scroll {
+    flex: 1 1 50%;
+    min-height: 0;
+    max-height: 52%;
     border-right: none;
+    border-bottom: 1px solid var(--vp-c-divider);
+  }
+  .ms-unified-preview-visual {
+    display: flex;
+    flex: 1 1 50%;
+    min-height: 140px;
+    max-height: 52%;
+  }
+  .ms-unified-preview-svg {
+    padding: 8px;
   }
 }
 

@@ -42,21 +42,24 @@ export class DslCustomEditorProvider extends BaseCustomEditorProvider {
     webviewPanel: vscode.WebviewPanel,
     _token: vscode.CancellationToken,
   ): Promise<void> {
-    this.configureWebview(webviewPanel, [vscode.Uri.joinPath(this.extensionUri, "dist", "webviews")]);
+    this.configureWebview(webviewPanel, [vscode.Uri.joinPath(this.extensionUri, "dist")]);
 
-    const cssName = this.panelMeta.webviewScriptName.replace(/\.js$/, ".css");
-    let hasCss = false;
-    try {
-      await vscode.workspace.fs.stat(vscode.Uri.joinPath(this.extensionUri, "dist", cssName));
-      hasCss = true;
-    } catch {
-      hasCss = false;
+    const panelCssName = this.panelMeta.webviewScriptName.replace(/\.js$/, ".css");
+    let cssName: string | undefined;
+    for (const candidate of [panelCssName, "webviews/dsl-panel-tokens.css"]) {
+      try {
+        await vscode.workspace.fs.stat(vscode.Uri.joinPath(this.extensionUri, "dist", candidate));
+        cssName = candidate;
+        break;
+      } catch {
+        // try next candidate
+      }
     }
 
     webviewPanel.webview.html = this.getHtmlShell(webviewPanel.webview, {
       title: this.panelMeta.title,
       scriptName: this.panelMeta.webviewScriptName,
-      ...(hasCss ? { styleName: cssName } : {}),
+      ...(cssName ? { styleName: cssName } : {}),
     });
 
     let disposed = false;

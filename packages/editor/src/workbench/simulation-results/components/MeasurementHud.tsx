@@ -33,18 +33,19 @@ export const MeasurementHud: React.FC<MeasurementHudProps> = ({
         alignItems: "center",
         justifyContent: "space-between",
         flexWrap: "wrap",
-        gap: "8px",
-        padding: "6px 12px",
+        gap: "6px 10px",
+        padding: "4px 10px",
         background: "var(--bgColor-muted, var(--ms-bg-elv))",
         border: "1px solid var(--color-accent-cyan, #06b6d4)",
         borderRadius: "6px",
         fontSize: "11px",
         fontFamily: "var(--font-mono, monospace)",
+        flexShrink: 0,
       }}
     >
-      <div style={{ display: "flex", alignItems: "center", gap: "12px", flexWrap: "wrap" }}>
+      <div style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap", minWidth: 0 }}>
         <span style={{ fontWeight: 600, color: "var(--color-accent-cyan, #06b6d4)" }}>
-          📏 Measurement (Click plot to place C{activeCursorPlacement}):
+          Measurement (C{activeCursorPlacement}):
         </span>
         {cursor1Time !== null && (
           <span style={{ color: "#06b6d4" }}>
@@ -78,18 +79,20 @@ export const MeasurementHud: React.FC<MeasurementHudProps> = ({
         )}
       </div>
       <button
+        type="button"
         onClick={onClearCursors}
         style={{
-          padding: "2px 6px",
-          fontSize: "11px",
+          padding: "1px 6px",
+          fontSize: "10.5px",
           borderRadius: "4px",
           border: "1px solid var(--color-border-default)",
           background: "transparent",
           color: "var(--color-fg-muted)",
           cursor: "pointer",
+          flexShrink: 0,
         }}
       >
-        Clear Cursors
+        Clear
       </button>
     </div>
   );

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { createWllamaOrWasmChatEngine, loadSlmWasm } from "@modelscript/webgpu-slm";
 import {
   CheckCircleFillIcon,
   ChecklistIcon,
@@ -14,6 +15,12 @@ import {
 } from "@primer/octicons-react";
 import { Button, IconButton, Label } from "@primer/react";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  ensureSharedWllamaEngine,
+  getLastLocalAiError,
+  listLocalGgufModels,
+  type WllamaLocalModelRecord,
+} from "../../internal/local-ai-runtime.js";
 import {
   DEFAULT_MODELSCRIPT_AI_SETTINGS,
   escalateEditorTurnToArena,
@@ -124,6 +131,8 @@ export const EditorAiPanel: React.FC<EditorAiPanelProps> = ({
 }) => {
   const [settings, setSettings] = useState<ModelScriptAiSettings>(() => loadModelScriptAiSettings());
   const [providersInfo, setProvidersInfo] = useState<EditorProvidersInfo | null>(null);
+  const [localGgufModels, setLocalGgufModels] = useState<WllamaLocalModelRecord[]>([]);
+  const [selectedGgufModelId, setSelectedGgufModelId] = useState<string | null>(null);
   const [showSettings, setShowSettings] = useState(false);
   const [localComputeDial, setLocalComputeDial] = useState<ComputeDialPreset>(computeDial ?? "auto-escalate");
   const [tasks, setTasks] = useState<ModelScriptAiTask[]>([]);
@@ -157,14 +166,29 @@ export const EditorAiPanel: React.FC<EditorAiPanelProps> = ({
     saveModelScriptAiSettings(settings);
   }, [settings]);
 
+  const refreshLocalGgufModels = useCallback(() => {
+    void listLocalGgufModels().then((models) => {
+      setLocalGgufModels(models);
+      setSelectedGgufModelId((prev) => (prev && !models.some((m) => m.modelId === prev) ? null : prev));
+    });
+  }, []);
+
   useEffect(() => {
     if (!isOpen) return;
+    refreshLocalGgufModels();
     const ctrl = new AbortController();
     void fetchEditorProvidersInfo(ctrl.signal).then((info) => {
       if (info) setProvidersInfo(info);
     });
     return () => ctrl.abort();
-  }, [isOpen]);
+  }, [isOpen, refreshLocalGgufModels]);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const onGgufUpdated = () => refreshLocalGgufModels();
+    window.addEventListener("modelscript:local-gguf-updated", onGgufUpdated);
+    return () => window.removeEventListener("modelscript:local-gguf-updated", onGgufUpdated);
+  }, [refreshLocalGgufModels]);
 
   useEffect(() => {
     if (scrollRef.current) {
@@ -246,13 +270,21 @@ export const EditorAiPanel: React.FC<EditorAiPanelProps> = ({
         setIsTasksDrawerOpen(true);
 
         // Generate concise LLM task title in parallel without blocking the main turn
-        void generateEditorTaskTitle(trimmed, settings).then((generatedTitle) => {
+        if (selectedGgufModelId) {
           updateTask(taskId, (t) => ({
             ...t,
-            title: generatedTitle,
+            title: fallbackTaskTitle(trimmed),
             isTitleGenerating: false,
           }));
-        });
+        } else {
+          void generateEditorTaskTitle(trimmed, settings).then((generatedTitle) => {
+            updateTask(taskId, (t) => ({
+              ...t,
+              title: generatedTitle,
+              isTitleGenerating: false,
+            }));
+          });
+        }
       } else {
         updateTask(taskId, (t) => ({
           ...t,
@@ -274,6 +306,69 @@ export const EditorAiPanel: React.FC<EditorAiPanelProps> = ({
       abortControllersRef.current.set(taskId, controller);
 
       try {
+        if (selectedGgufModelId) {
+          updateTask(taskId, (t) => ({
+            ...t,
+            localProgress: `Loading local GGUF model '${selectedGgufModelId}'…`,
+          }));
+          const wllamaEngine = await ensureSharedWllamaEngine(selectedGgufModelId, async (record) => {
+            const wasm = await loadSlmWasm();
+            return createWllamaOrWasmChatEngine({
+              ggufBytes: record.ggufBytes,
+              wasm,
+              modelName: record.modelName,
+              preferWllama: true,
+            });
+          });
+          if (!wllamaEngine) {
+            throw new Error(getLastLocalAiError() || `Local GGUF model '${selectedGgufModelId}' could not be loaded.`);
+          }
+          if (controller.signal.aborted) {
+            throw new Error("Aborted");
+          }
+          updateTask(taskId, (t) => ({
+            ...t,
+            localProgress: `Generating reply with ${wllamaEngine.modelName}…`,
+          }));
+          const systemContext = [
+            `You are Editor AI, a concise ${toolHost.getDialect()} modeling assistant.`,
+            `Active file: ${toolHost.getFileName()}`,
+          ].join("\n");
+          const completion = await wllamaEngine.engine.chat.completions.create({
+            messages: [
+              { role: "system", content: systemContext },
+              ...history.map((m) => ({
+                role: (m.role === "tool" ? "user" : m.role) as "system" | "user" | "assistant",
+                content: m.content,
+              })),
+            ],
+            temperature: 0.2,
+            max_tokens: 128,
+            stream: false,
+          });
+          const replyText = completion.choices?.[0]?.message?.content?.trim() || "(empty response)";
+          if (controller.signal.aborted) {
+            throw new Error("Aborted");
+          }
+          updateTask(taskId, (t) => ({
+            ...t,
+            status: "completed",
+            localProgress: null,
+            updatedAt: Date.now(),
+            turns: t.turns.map((turn) =>
+              turn.id === assistantId
+                ? {
+                    ...turn,
+                    content: replyText,
+                    model: wllamaEngine.modelName,
+                    providerUsed: "local",
+                  }
+                : turn,
+            ),
+          }));
+          return;
+        }
+
         const res = await runModelScriptAiTurn(history, toolHost, settings, {
           signal: controller.signal,
           computeDial: activeComputeDial,
@@ -360,7 +455,7 @@ export const EditorAiPanel: React.FC<EditorAiPanelProps> = ({
         abortControllersRef.current.delete(taskId);
       }
     },
-    [activeComputeDial, activeTaskId, packagePins, settings, toolHost, updateTask],
+    [activeComputeDial, activeTaskId, packagePins, selectedGgufModelId, settings, toolHost, updateTask],
   );
 
   useEffect(() => {
@@ -442,7 +537,7 @@ export const EditorAiPanel: React.FC<EditorAiPanelProps> = ({
             <SparklesFillIcon size={16} />
             <span style={{ fontWeight: 600, fontSize: 13, whiteSpace: "nowrap" }}>Editor AI</span>
             <Label size="small" variant="accent">
-              {settings.mode}
+              {selectedGgufModelId ? "local-gguf" : settings.mode}
             </Label>
           </div>
           <div style={{ display: "flex", alignItems: "center", gap: 2 }}>
@@ -504,8 +599,17 @@ export const EditorAiPanel: React.FC<EditorAiPanelProps> = ({
             </label>
             <select
               id="modelscript-ai-mode"
-              value={settings.mode}
-              onChange={(e) => setSettings((s) => ({ ...s, mode: e.target.value as ModelScriptAiProviderMode }))}
+              value={selectedGgufModelId ? `gguf:${selectedGgufModelId}` : settings.mode}
+              onChange={(e) => {
+                const value = e.target.value;
+                if (value.startsWith("gguf:")) {
+                  setSelectedGgufModelId(value.slice("gguf:".length));
+                  setSettings((s) => ({ ...s, mode: "local" }));
+                } else {
+                  setSelectedGgufModelId(null);
+                  setSettings((s) => ({ ...s, mode: value as ModelScriptAiProviderMode }));
+                }
+              }}
               style={{
                 flex: 1,
                 fontSize: 12,
@@ -518,6 +622,15 @@ export const EditorAiPanel: React.FC<EditorAiPanelProps> = ({
             >
               <option value="auto">Auto (Local WebGPU / ModelScript Cloud)</option>
               <option value="local">Local Browser (WebGPU / Prompt API + MCP)</option>
+              {localGgufModels.length > 0 && (
+                <optgroup label="Browser-Trained GGUF (wllama / WASM)">
+                  {localGgufModels.map((m) => (
+                    <option key={m.modelId} value={`gguf:${m.modelId}`}>
+                      {m.modelName} [{m.quantFormat}]
+                    </option>
+                  ))}
+                </optgroup>
+              )}
               <option value="local-endpoint">Local Endpoint (Ollama / vLLM)</option>
               <option value="editor">
                 ModelScript Cloud ({providersInfo?.ollamaQualityModel || providersInfo?.defaultModel || "Heavy Backend"}
@@ -716,14 +829,53 @@ export const EditorAiPanel: React.FC<EditorAiPanelProps> = ({
             )}
 
             {settings.mode !== "local-endpoint" && settings.mode !== "custom" && (
-              <div style={{ opacity: 0.75, fontSize: 11 }}>
-                {settings.mode === "local"
-                  ? "Runs Qwen3 WebGPU or Chrome Prompt API locally with EditorToolBridge."
-                  : "Uses Editor backend heavy models & hosted MCP tools (falls back to deterministic engineering mode if unconfigured)."}
+              <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                <div style={{ opacity: 0.75, fontSize: 11 }}>
+                  {selectedGgufModelId
+                    ? `Runs local GGUF model '${selectedGgufModelId}' in-browser via wllama / WASM-Nano.`
+                    : settings.mode === "local"
+                      ? "Runs Qwen3 WebGPU or Chrome Prompt API locally with EditorToolBridge."
+                      : "Uses Editor backend heavy models & hosted MCP tools (falls back to deterministic engineering mode if unconfigured)."}
+                </div>
+                {settings.mode === "local" && (
+                  <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                    <select
+                      aria-label="Local GGUF Model"
+                      value={selectedGgufModelId ?? ""}
+                      onChange={(e) => setSelectedGgufModelId(e.target.value || null)}
+                      style={{
+                        flex: 1,
+                        padding: "3px 6px",
+                        borderRadius: 6,
+                        fontSize: 11,
+                        background: isDark ? "#0d1117" : "#ffffff",
+                        color: "inherit",
+                        border: "1px solid var(--borderColor-default, #30363d)",
+                      }}
+                    >
+                      <option value="">Default (WebLLM Qwen3 / Prompt API)</option>
+                      {localGgufModels.map((m) => (
+                        <option key={m.modelId} value={m.modelId}>
+                          GGUF: {m.modelName} ({m.quantFormat})
+                        </option>
+                      ))}
+                    </select>
+                    <Button size="small" variant="invisible" onClick={refreshLocalGgufModels}>
+                      Refresh
+                    </Button>
+                  </div>
+                )}
               </div>
             )}
 
-            <Button size="small" variant="invisible" onClick={() => setSettings(DEFAULT_MODELSCRIPT_AI_SETTINGS)}>
+            <Button
+              size="small"
+              variant="invisible"
+              onClick={() => {
+                setSelectedGgufModelId(null);
+                setSettings(DEFAULT_MODELSCRIPT_AI_SETTINGS);
+              }}
+            >
               Reset AI settings
             </Button>
           </div>

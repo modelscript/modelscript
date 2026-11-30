@@ -15,8 +15,57 @@ import {
   type PropertyTabConfig,
   type DiagramTextEdit as TextEdit,
 } from "@modelscript/diagram/protocol";
+import { buildPsseDiagram } from "@modelscript/diagram/psse-diagram-builder";
+import {
+  applySldLayoutToCase,
+  parsePsseSld,
+  sldToDiagramGraph,
+  upsertSldLayoutEdit,
+  type PsseSldLayoutEdit,
+} from "@modelscript/diagram/psse-sld-parser";
 import { CstSessionCache } from "@modelscript/dsl/unparser";
 import { globalLibraryRegistry } from "@modelscript/runtime";
+import {
+  addPsseDiagramComponent,
+  applyPsseDiagramWriteback,
+  connectPsseDiagramBuses,
+  createPsseCstSession,
+  deletePsseDiagramComponents,
+  disconnectPsseDiagramBuses,
+  planPsseOptimisticEditsOnSession,
+  planPsseStructuralEditsOnSession,
+} from "./lsp.js";
+import { isLikelyDyrContent, parseDyr } from "./parser/dyr-parser.js";
+import { parseRaw } from "./parser/raw-parser.js";
+import { resolveDyrModelSchema } from "./schema/index.js";
+import { solvePowerFlow } from "./solver/ac-powerflow.js";
+
+let cachedNodeFsAndUrl:
+  { fs: typeof import("node:fs"); fileURLToPath: typeof import("node:url").fileURLToPath } | null | undefined;
+
+async function getNodeFsAndUrl(): Promise<{
+  fs: typeof import("node:fs");
+  fileURLToPath: typeof import("node:url").fileURLToPath;
+} | null> {
+  if (cachedNodeFsAndUrl !== undefined) return cachedNodeFsAndUrl;
+  try {
+    const getBuiltin = (process as { getBuiltinModule?: (id: string) => unknown } | undefined)?.getBuiltinModule;
+    if (typeof getBuiltin === "function") {
+      const fs = getBuiltin("node:fs") as typeof import("node:fs") | undefined;
+      const urlMod = getBuiltin("node:url") as typeof import("node:url") | undefined;
+      if (fs && urlMod) {
+        cachedNodeFsAndUrl = { fs, fileURLToPath: urlMod.fileURLToPath };
+        return cachedNodeFsAndUrl;
+      }
+    }
+    const fs = await import("node:fs");
+    const { fileURLToPath } = await import("node:url");
+    cachedNodeFsAndUrl = { fs, fileURLToPath };
+  } catch {
+    cachedNodeFsAndUrl = null;
+  }
+  return cachedNodeFsAndUrl;
+}
 
 function getUnifiedIndexFromDeps(backends: DiagramBackendHost): unknown {
   return (
@@ -83,6 +132,14 @@ function buildPropertyResponse(
  */
 export function createPsseDiagramBackend(backends: DiagramBackendHost): DiagramBackend {
   const sessionCache = new CstSessionCache(16);
+  const sldCache = new Map<string, string>();
+
+  const deriveSldUri = (uri: string): string => {
+    if (/\.(sld|drw)$/i.test(uri)) return uri;
+    if (/\.(raw|dyr)$/i.test(uri)) return uri.replace(/\.(raw|dyr)$/i, ".sld");
+    return `${uri}.sld`;
+  };
+
   const resolveCrossLanguageComponentDrop = (
     ...args: unknown[]
   ): { sourceLanguage?: string; className?: string } | null =>
@@ -94,16 +151,51 @@ export function createPsseDiagramBackend(backends: DiagramBackendHost): DiagramB
     const memText = getHostDocumentText(backends, targetUri);
     if (typeof memText === "string") return memText;
     try {
-      const fs = await import("node:fs");
-      const { fileURLToPath } = await import("node:url");
-      const filePath = targetUri.startsWith("file://") ? fileURLToPath(targetUri) : targetUri;
-      if (fs.existsSync(filePath)) {
-        return fs.readFileSync(filePath, "utf-8");
+      const node = await getNodeFsAndUrl();
+      if (!node) return null;
+      const filePath = targetUri.startsWith("file://") ? node.fileURLToPath(targetUri) : targetUri;
+      if (node.fs.existsSync(filePath)) {
+        return node.fs.readFileSync(filePath, "utf-8");
       }
     } catch {
       // ignore fs lookup failures
     }
     return null;
+  };
+
+  const readSldSidecar = async (sldUri: string, sidecarOverride?: string): Promise<string | null> => {
+    if (typeof sidecarOverride === "string") return sidecarOverride;
+    const memText = getHostDocumentText(backends, sldUri);
+    if (typeof memText === "string") return memText;
+    const cached = sldCache.get(sldUri);
+    if (typeof cached === "string") return cached;
+    try {
+      const node = await getNodeFsAndUrl();
+      if (!node) return null;
+      const filePath = sldUri.startsWith("file://") ? node.fileURLToPath(sldUri) : sldUri;
+      if (node.fs.existsSync(filePath)) {
+        const diskText = node.fs.readFileSync(filePath, "utf-8");
+        sldCache.set(sldUri, diskText);
+        return diskText;
+      }
+    } catch {
+      // ignore fs lookup failures
+    }
+    return null;
+  };
+
+  const writeSldToDiskIfExists = async (sldUri: string, content: string): Promise<void> => {
+    if (!sldUri.startsWith("file://")) return;
+    try {
+      const node = await getNodeFsAndUrl();
+      if (!node) return;
+      const filePath = node.fileURLToPath(sldUri);
+      if (node.fs.existsSync(filePath)) {
+        node.fs.writeFileSync(filePath, content, "utf-8");
+      }
+    } catch {
+      // ignore unwritable fs paths
+    }
   };
 
   const computeMinimalPsseTextEdits = async (before: string, after: string): Promise<TextEdit[]> => {
@@ -209,13 +301,67 @@ export function createPsseDiagramBackend(backends: DiagramBackendHost): DiagramB
   return {
     async getData(params: DiagramGetDataParams): Promise<DiagramData | null> {
       try {
+        const lowerUri = params.uri.toLowerCase();
+        const isSldUri = lowerUri.endsWith(".sld") || lowerUri.endsWith(".drw");
         const text = await readPsseSource(params.uri, params.documentText);
         if (!text) return null;
 
-        const { parseRaw, solvePowerFlow, isLikelyDyrContent, parseDyr } = await import("@modelscript/psse");
-        const { buildPsseDiagram } = await import("@modelscript/diagram/psse-diagram-builder");
+        if (isSldUri) {
+          sldCache.set(params.uri, text);
+          const sldDrawing = parsePsseSld(text);
+          const companionRawUri = params.uri.replace(/\.(sld|drw)$/i, ".raw");
+          const rawText = await readPsseSource(companionRawUri);
+          if (rawText) {
+            const parsed = parseRaw(rawText);
+            applySldLayoutToCase(parsed as unknown as Parameters<typeof applySldLayoutToCase>[0], sldDrawing);
+            let pf: unknown;
+            if (parsed.buses.size > 0 && parsed.buses.size <= 500) {
+              try {
+                pf = solvePowerFlow(parsed);
+              } catch {
+                pf = undefined;
+              }
+            }
+            const graph = buildPsseDiagram(
+              parsed as Parameters<typeof buildPsseDiagram>[0],
+              pf as Parameters<typeof buildPsseDiagram>[1],
+              params.psseOptions,
+            );
+            return {
+              nodes: graph.cells.filter((c) => c.shape !== "edge") as unknown as DiagramData["nodes"],
+              edges: graph.cells.filter((c) => c.shape === "edge") as unknown as DiagramData["edges"],
+              coordinateSystem: null,
+              diagramBackground: null,
+              metadata: {
+                title: graph.title,
+                title1: parsed.title1,
+                title2: parsed.title2,
+                busCount: parsed.buses.size,
+                branchCount: parsed.branches.length,
+                transformerCount: parsed.transformers.length,
+                sidecarUri: params.uri,
+              },
+              cells: graph.cells,
+            } as DiagramData;
+          }
 
-        if (params.uri.toLowerCase().endsWith(".dyr") || isLikelyDyrContent(text)) {
+          const sldGraph = sldToDiagramGraph(sldDrawing);
+          return {
+            nodes: sldGraph.cells.filter((c) => c.shape !== "edge") as unknown as DiagramData["nodes"],
+            edges: sldGraph.cells.filter((c) => c.shape === "edge") as unknown as DiagramData["edges"],
+            coordinateSystem: null,
+            diagramBackground: null,
+            metadata: {
+              title: sldGraph.title,
+              busCount: sldDrawing.buses.size,
+              branchCount: sldDrawing.branches.length,
+              sidecarUri: params.uri,
+            },
+            cells: sldGraph.cells,
+          } as DiagramData;
+        }
+
+        if (lowerUri.endsWith(".dyr") || isLikelyDyrContent(text)) {
           const dyr = parseDyr(text);
           if (dyr.records.length > 0) {
             const buses = new Map<
@@ -291,8 +437,15 @@ export function createPsseDiagramBackend(backends: DiagramBackendHost): DiagramB
         }
 
         const parsed = parseRaw(text);
+        const sldUri = deriveSldUri(params.uri);
+        const sldText = await readSldSidecar(sldUri, params.sidecarContent);
+        if (sldText) {
+          const sldDrawing = parsePsseSld(sldText);
+          applySldLayoutToCase(parsed as unknown as Parameters<typeof applySldLayoutToCase>[0], sldDrawing);
+        }
+
         let pf: unknown;
-        if (parsed.buses.size > 0) {
+        if (parsed.buses.size > 0 && parsed.buses.size <= 500) {
           try {
             pf = solvePowerFlow(parsed);
           } catch {
@@ -305,6 +458,8 @@ export function createPsseDiagramBackend(backends: DiagramBackendHost): DiagramB
           pf as Parameters<typeof buildPsseDiagram>[1],
           params.psseOptions,
         );
+
+        // Legacy fallback for historical `.raw` files with inline `@! @edge` comments when absent from `.sld`
         const edgeVerticesMap = new Map<string, Array<{ x: number; y: number }>>();
         for (const rawLine of text.split(/\r?\n/)) {
           const m = /^@!\s*@edge\s+(\S+)\s+vertices=([^\s]+)/i.exec(rawLine.trim());
@@ -321,7 +476,7 @@ export function createPsseDiagramBackend(backends: DiagramBackendHost): DiagramB
         }
         if (edgeVerticesMap.size > 0) {
           for (const cell of graph.cells) {
-            if (cell.shape === "edge") {
+            if (cell.shape === "edge" && !(Array.isArray(cell.vertices) && cell.vertices.length > 0)) {
               const srcCell = (cell as unknown as { source?: { cell?: string } }).source?.cell;
               const tgtCell = (cell as unknown as { target?: { cell?: string } }).target?.cell;
               const pts =
@@ -347,6 +502,7 @@ export function createPsseDiagramBackend(backends: DiagramBackendHost): DiagramB
             busCount: parsed.buses.size,
             branchCount: parsed.branches.length,
             transformerCount: parsed.transformers.length,
+            sidecarUri: sldUri,
           },
           cells: graph.cells,
         } as DiagramData;
@@ -359,7 +515,6 @@ export function createPsseDiagramBackend(backends: DiagramBackendHost): DiagramB
       try {
         const text = await readPsseSource(params.uri);
         if (!text) return null;
-        const { parseRaw, isLikelyDyrContent, parseDyr, resolveDyrModelSchema } = await import("@modelscript/psse");
         const cellId = params.componentName;
 
         if (params.uri.toLowerCase().endsWith(".dyr") || isLikelyDyrContent(text) || cellId.startsWith("dyr_")) {
@@ -683,10 +838,15 @@ export function createPsseDiagramBackend(backends: DiagramBackendHost): DiagramB
         }
 
         if (cellId.startsWith("xfmr_")) {
-          const [, iStr, jStr, ckt] = cellId.split("_");
+          const isW3Leg = cellId.endsWith("_w3");
+          const normId = isW3Leg ? cellId.slice(0, -3) : cellId;
+          const [, iStr, jStr, ckt] = normId.split("_");
           const iBus = Number.parseInt(iStr ?? "0", 10);
           const jBus = Number.parseInt(jStr ?? "0", 10);
-          const xf = psseCase.transformers.find((t) => t.i === iBus && t.j === jBus && (!ckt || t.ckt.trim() === ckt));
+          const xf = psseCase.transformers.find(
+            (t) =>
+              (isW3Leg ? t.i === iBus && t.k === jBus : t.i === iBus && t.j === jBus) && (!ckt || t.ckt.trim() === ckt),
+          );
           if (!xf) return null;
           const values = {
             i: xf.i,
@@ -697,31 +857,115 @@ export function createPsseDiagramBackend(backends: DiagramBackendHost): DiagramB
             r12: xf.r12,
             x12: xf.x12,
             sbase12: xf.sbase12,
+            r23: xf.r23 ?? 0,
+            x23: xf.x23 ?? 0,
+            r31: xf.r31 ?? 0,
+            x31: xf.x31 ?? 0,
             windv1: xf.windv1,
             nomv1: xf.nomv1,
             windv2: xf.windv2,
             nomv2: xf.nomv2,
+            windv3: xf.windv3 ?? 1.0,
             ang1: xf.ang1,
             rata1: xf.rata1,
             stat: xf.stat,
           };
+          const fields: PropertyFieldConfig[] = [
+            strField("name", "Transformer Name", values.name),
+            numField("r12", "R1-2 Resistance", values.r12, "pu"),
+            numField("x12", "X1-2 Reactance", values.x12, "pu"),
+            numField("windv1", "Winding 1 Off-Nominal Tap (WINDV1)", values.windv1, "pu"),
+            numField("windv2", "Winding 2 Off-Nominal Tap (WINDV2)", values.windv2, "pu"),
+            ...(xf.k !== 0
+              ? [
+                  numField("r23", "R2-3 Resistance", values.r23, "pu"),
+                  numField("x23", "X2-3 Reactance", values.x23, "pu"),
+                  numField("r31", "R3-1 Resistance", values.r31, "pu"),
+                  numField("x31", "X3-1 Reactance", values.x31, "pu"),
+                  numField("windv3", "Winding 3 Off-Nominal Tap (WINDV3)", values.windv3, "pu"),
+                ]
+              : []),
+            numField("ang1", "Phase Shift Angle (ANG1)", values.ang1, "deg"),
+            numField("rata1", "Winding 1 Rate A (RATA1)", values.rata1, "MVA"),
+            numField("stat", "Transformer Status (STAT)", values.stat),
+          ];
           return buildPropertyResponse(
             xf.k !== 0 ? "PSS/E 3-Winding Transformer" : "PSS/E 2-Winding Transformer",
             `XFMR ${xf.i}-${xf.j}${xf.k !== 0 ? `-${xf.k}` : ""} (${xf.ckt.trim()})`,
             "PSS/E transformer record",
+            [{ id: "winding", label: "Winding Impedance & Tap Settings", fields }],
+            values,
+          );
+        }
+
+        if (cellId.startsWith("hvdc_")) {
+          const rest = cellId.replace(/^hvdc_(?:rec_|inv_)?/, "");
+          const parts = rest.split("_");
+          const iBus = Number.parseInt(parts[0] ?? "0", 10);
+          const jBus = Number.parseInt(parts[1] ?? "0", 10);
+          const dcName = parts.slice(2).join("_");
+          const dc = psseCase.twoTerminalDc.find(
+            (d) =>
+              (dcName && (d.name === dcName || String(d.i ?? "") === dcName)) || (d.ipr === iBus && d.ipi === jBus),
+          );
+          if (!dc) return null;
+          const values = {
+            name: dc.name ?? String(dc.i ?? dcName),
+            ipr: dc.ipr ?? iBus,
+            ipi: dc.ipi ?? jBus,
+            mdc: dc.mdc,
+            rdc: dc.rdc,
+            setvl: dc.setvl,
+            vschd: dc.vschd,
+          };
+          return buildPropertyResponse(
+            "PSS/E Two-Terminal DC Line",
+            `HVDC ${values.name} (${values.ipr}-${values.ipi})`,
+            "PSS/E LCC two-terminal HVDC transmission link",
             [
               {
-                id: "winding",
-                label: "Winding Impedance & Tap Settings",
+                id: "dc",
+                label: "HVDC Control & Schedule",
                 fields: [
-                  strField("name", "Transformer Name", values.name),
-                  numField("r12", "R1-2 Resistance", values.r12, "pu"),
-                  numField("x12", "X1-2 Reactance", values.x12, "pu"),
-                  numField("windv1", "Winding 1 Off-Nominal Tap (WINDV1)", values.windv1, "pu"),
-                  numField("windv2", "Winding 2 Off-Nominal Tap (WINDV2)", values.windv2, "pu"),
-                  numField("ang1", "Phase Shift Angle (ANG1)", values.ang1, "deg"),
-                  numField("rata1", "Winding 1 Rate A (RATA1)", values.rata1, "MVA"),
-                  numField("stat", "Transformer Status (STAT)", values.stat),
+                  numField("mdc", "Control Mode (MDC)", values.mdc),
+                  numField("rdc", "DC Line Resistance (RDC)", values.rdc, "Ohm"),
+                  numField("setvl", "Scheduled DC Power/Current (SETVL)", values.setvl, "MW"),
+                  numField("vschd", "Scheduled DC Voltage (VSCHD)", values.vschd, "kV"),
+                ],
+              },
+            ],
+            values,
+          );
+        }
+
+        if (cellId.startsWith("vscdc_")) {
+          const rest = cellId.replace(/^vscdc_(?:rec_|inv_)?/, "");
+          const parts = rest.split("_");
+          const iBus = Number.parseInt(parts[0] ?? "0", 10);
+          const jBus = Number.parseInt(parts[1] ?? "0", 10);
+          const dcName = parts.slice(2).join("_");
+          const vsc = psseCase.vscDc.find(
+            (d) => (dcName && d.name === dcName) || (d.ibus1 === iBus && d.ibus2 === jBus),
+          );
+          if (!vsc) return null;
+          const values = {
+            name: vsc.name,
+            ibus1: vsc.ibus1 ?? iBus,
+            ibus2: vsc.ibus2 ?? jBus,
+            mdc: vsc.mdc,
+            rdc: vsc.rdc,
+          };
+          return buildPropertyResponse(
+            "PSS/E VSC-HVDC Link",
+            `VSC-HVDC ${values.name} (${values.ibus1}-${values.ibus2})`,
+            "PSS/E voltage-source converter HVDC link",
+            [
+              {
+                id: "vsc",
+                label: "VSC-HVDC Link Parameters",
+                fields: [
+                  numField("mdc", "Control Mode (MDC)", values.mdc),
+                  numField("rdc", "DC Line Resistance (RDC)", values.rdc, "Ohm"),
                 ],
               },
             ],
@@ -741,350 +985,569 @@ export function createPsseDiagramBackend(backends: DiagramBackendHost): DiagramB
         return { seq: params.seq, edits: [], renderHint: "none" };
       }
 
-      const {
-        applyPsseDiagramWriteback,
-        addPsseDiagramComponent,
-        deletePsseDiagramComponents,
-        connectPsseDiagramBuses,
-        disconnectPsseDiagramBuses,
-        createPsseCstSession,
-        planPsseOptimisticEditsOnSession,
-        planPsseStructuralEditsOnSession,
-      } = await import("@modelscript/psse");
+      const lowerUri = params.uri.toLowerCase();
+      const isDirectSldUri = lowerUri.endsWith(".sld") || lowerUri.endsWith(".drw");
+      const sldUri = deriveSldUri(params.uri);
+      type SldEdit = PsseSldLayoutEdit;
 
-      const isFastCstOnly =
-        params.actions.length > 0 &&
-        params.actions.every((a) => {
-          const t = (a as { type: string }).type;
-          return (
-            t === "move" ||
-            t === "resize" ||
-            t === "rotate" ||
-            t === "toggleDisable" ||
-            t === "moveEdge" ||
-            t === "updateParameter" ||
-            t === "updateProperty" ||
-            t === "updateName"
-          );
-        });
-
-      // Fast surgical CST transaction path for optimistic/property/move/rotate/edge edits (zero whole-file diffing)
-      if (isFastCstOnly) {
-        const fastChanges = new Map<string, Record<string, unknown>>();
-        const fastEdges: Array<{ key: string; ptsStr: string }> = [];
-        for (const act of params.actions) {
-          if (act.type === "updateProperty" && act.key === "vertices" && Array.isArray(act.value)) {
-            const ptsStr = (act.value as Array<{ x: number; y: number }>)
-              .filter((p) => p && Number.isFinite(p.x) && Number.isFinite(p.y))
-              .map((p) => `${Math.round(p.x)},${Math.round(p.y)}`)
-              .join(";");
-            if (ptsStr.length > 0) fastEdges.push({ key: act.name, ptsStr });
-          } else if (act.type === "updateProperty") {
-            const bag = fastChanges.get(act.name) ?? {};
-            bag[act.key] = act.value;
-            fastChanges.set(act.name, bag);
-          } else if (act.type === "updateParameter") {
-            const bag = fastChanges.get(act.name) ?? {};
-            bag[act.parameter] = act.value;
-            fastChanges.set(act.name, bag);
-          } else if (act.type === "updateName") {
-            const bag = fastChanges.get(act.oldName) ?? {};
-            bag["name"] = act.newName;
-            fastChanges.set(act.oldName, bag);
-          } else if (act.type === "moveEdge") {
-            for (const edge of act.edges) {
-              const srcBus = edge.source.split(".")[0] ?? edge.source;
-              const tgtBus = edge.target.split(".")[0] ?? edge.target;
-              const pts = edge.points.length > 2 ? edge.points.slice(1, -1) : edge.points;
-              const ptsStr = pts
-                .filter((p) => Number.isFinite(p.x) && Number.isFinite(p.y))
-                .map((p) => `${Math.round(p.x)},${Math.round(p.y)}`)
-                .join(";");
-              if (ptsStr.length > 0) fastEdges.push({ key: edge.id || `${srcBus}__${tgtBus}`, ptsStr });
-            }
-          } else if (act.type === "move") {
-            for (const item of act.items) {
-              if (item.connectedOnly) continue;
-              const name = item.id || item.name;
-              let defaultW = 156;
-              let defaultH = 40;
-              if (name.startsWith("gen_")) {
-                defaultW = 48;
-                defaultH = 48;
-              } else if (name.startsWith("load_")) {
-                defaultW = 84;
-                defaultH = 30;
-              } else if (name.startsWith("shunt_") || name.startsWith("swshunt_")) {
-                defaultW = 64;
-                defaultH = 30;
-              }
-              const cx = Math.round(item.x + (item.width ?? defaultW) / 2);
-              const cy = Math.round(item.y + (item.height ?? defaultH) / 2);
-              const bag = fastChanges.get(name) ?? {};
-              bag["x"] = cx;
-              bag["y"] = cy;
-              fastChanges.set(name, bag);
-            }
-          } else if (act.type === "resize") {
-            const item = (
-              act as { item?: { id?: string; name: string; x: number; y: number; width?: number; height?: number } }
-            ).item;
-            if (item) {
-              const name = item.id || item.name;
-              const cx = Math.round(item.x + (item.width ?? 156) / 2);
-              const cy = Math.round(item.y + (item.height ?? 40) / 2);
-              const bag = fastChanges.get(name) ?? {};
-              bag["x"] = cx;
-              bag["y"] = cy;
-              fastChanges.set(name, bag);
-            }
-          } else if (act.type === "rotate") {
-            const item = (act as { item?: { id?: string; name: string; rotation?: number } }).item;
-            if (item) {
-              const name = item.id || item.name;
-              const deg = ((Math.round(item.rotation ?? 0) % 360) + 360) % 360;
-              const orient = deg === 90 || deg === 270 ? 90 : 0;
-              const bag = fastChanges.get(name) ?? {};
-              bag["orientation"] = orient;
-              fastChanges.set(name, bag);
-            }
-          } else if ((act as { type: string }).type === "toggleDisable") {
-            const td = act as unknown as { name: string; disabled?: boolean };
-            const bag = fastChanges.get(td.name) ?? {};
-            const inService = td.disabled ? 0 : 1;
-            if (td.name.startsWith("bus_")) {
-              bag["ide"] = td.disabled ? 4 : 1;
-            } else {
-              bag["stat"] = inService;
-              bag["status"] = inService;
-              bag["st"] = inService;
-            }
-            fastChanges.set(td.name, bag);
-          }
+      const defaultNodeSize = (cellId: string): { w: number; h: number } => {
+        if (cellId.startsWith("gen_")) return { w: 118, h: 42 };
+        if (cellId.startsWith("load_")) return { w: 114, h: 38 };
+        if (cellId.startsWith("shunt_") || cellId.startsWith("swshunt_")) return { w: 102, h: 36 };
+        if (
+          cellId.startsWith("hvdc_rec_") ||
+          cellId.startsWith("hvdc_inv_") ||
+          cellId.startsWith("vscdc_rec_") ||
+          cellId.startsWith("vscdc_inv_")
+        ) {
+          return { w: 96, h: 44 };
         }
-
-        const session = sessionCache.getOrUpdate(params.uri, initialText, () =>
-          createPsseCstSession(initialText, params.uri),
-        );
-        try {
-          const cstEdits = planPsseOptimisticEditsOnSession(session, fastChanges, fastEdges);
-          if (cstEdits !== null) {
-            const hasRename = params.actions.some((a) => a.type === "updateName");
-            return {
-              seq: params.seq,
-              edits: cstEdits,
-              renderHint: cstEdits.length > 0 && hasRename ? "immediate" : "none",
-            };
-          }
-        } catch {
-          // Fall through to general path below
-        }
-      }
-
-      const isStructuralCstOnly =
-        params.actions.length > 0 &&
-        params.actions.every((a) => {
-          const t = (a as { type: string }).type;
-          return t === "deleteComponents" || t === "connect" || t === "disconnect" || t === "reconnect";
-        });
-
-      // Fast surgical CST transaction path for structural edits (delete/connect/disconnect/reconnect)
-      if (isStructuralCstOnly) {
-        const session = sessionCache.getOrUpdate(params.uri, initialText, () =>
-          createPsseCstSession(initialText, params.uri),
-        );
-        try {
-          const cstEdits = planPsseStructuralEditsOnSession(
-            session,
-            params.actions as Parameters<typeof planPsseStructuralEditsOnSession>[1],
-          );
-          if (cstEdits !== null) {
-            return {
-              seq: params.seq,
-              edits: cstEdits,
-              renderHint: cstEdits.length > 0 ? "immediate" : "none",
-            };
-          }
-        } catch {
-          // Fall through to general path below
-        }
-      }
-
-      let workingText = initialText;
-
-      const batchedChanges = new Map<string, Record<string, unknown>>();
-      const flushBatchedChanges = () => {
-        for (const [cellId, changes] of batchedChanges) {
-          workingText = applyPsseDiagramWriteback(workingText, cellId, changes);
-        }
-        batchedChanges.clear();
+        return { w: 210, h: 46 };
       };
 
+      const cellToSldSpatialEdit = (
+        cellId: string,
+        opts: { x?: number; y?: number; width?: number; height?: number; orientation?: number },
+      ): SldEdit | null => {
+        if (cellId.startsWith("bus_")) {
+          const busNumber = Number.parseInt(cellId.slice(4), 10);
+          if (!Number.isFinite(busNumber)) return null;
+          return { kind: "bus", busNumber, ...opts };
+        }
+        if (cellId.startsWith("gen_")) {
+          const parts = cellId.split("_");
+          const busNumber = Number.parseInt(parts[1] ?? "0", 10);
+          const id = parts.slice(2).join("_") || "1";
+          if (!Number.isFinite(busNumber)) return null;
+          return { kind: "component", componentKind: "generator", busNumber, id, ...opts };
+        }
+        if (cellId.startsWith("load_")) {
+          const parts = cellId.split("_");
+          const busNumber = Number.parseInt(parts[1] ?? "0", 10);
+          const id = parts.slice(2).join("_") || "1";
+          if (!Number.isFinite(busNumber)) return null;
+          return { kind: "component", componentKind: "load", busNumber, id, ...opts };
+        }
+        if (cellId.startsWith("shunt_")) {
+          const parts = cellId.split("_");
+          const busNumber = Number.parseInt(parts[1] ?? "0", 10);
+          const id = parts.slice(2).join("_") || "1";
+          if (!Number.isFinite(busNumber)) return null;
+          return { kind: "component", componentKind: "shunt", busNumber, id, ...opts };
+        }
+        if (cellId.startsWith("swshunt_")) {
+          const parts = cellId.split("_");
+          const busNumber = Number.parseInt(parts[1] ?? "0", 10);
+          const id = parts.slice(2).join("_") || "SW";
+          if (!Number.isFinite(busNumber)) return null;
+          return { kind: "component", componentKind: "switched_shunt", busNumber, id, ...opts };
+        }
+        if (
+          cellId.startsWith("hvdc_rec_") ||
+          cellId.startsWith("hvdc_inv_") ||
+          cellId.startsWith("vscdc_rec_") ||
+          cellId.startsWith("vscdc_inv_")
+        ) {
+          const isVsc = cellId.startsWith("vscdc_");
+          const role = cellId.includes("_rec_") ? "rec" : "inv";
+          const rest = cellId.replace(/^(?:hvdc|vscdc)_(?:rec|inv)_/, "");
+          const parts = rest.split("_");
+          const busNumber = Number.parseInt(parts[0] ?? "0", 10);
+          const toBus = Number.parseInt(parts[1] ?? "0", 10) || undefined;
+          const id = parts.slice(2).join("_") || "1";
+          return {
+            kind: "component",
+            componentKind: isVsc ? "vscdc" : "hvdc",
+            busNumber: role === "rec" ? busNumber : (toBus ?? busNumber),
+            toBus: role === "rec" ? toBus : busNumber,
+            role,
+            id,
+            ...opts,
+          };
+        }
+        return null;
+      };
+
+      const edgeKeyToSldEdit = (
+        key: string,
+        vertices: Array<{ x: number; y: number }>,
+        fallbackSrc?: string,
+        fallbackTgt?: string,
+      ): SldEdit | null => {
+        const cleanVerts = vertices
+          .filter((p) => p && Number.isFinite(p.x) && Number.isFinite(p.y))
+          .map((p) => ({
+            x: Math.round(p.x),
+            y: Math.round(p.y),
+          }));
+        if (key.startsWith("branch_") || key.startsWith("line_")) {
+          const parts = key.split("_");
+          const fromBus = Number.parseInt(parts[1] ?? "0", 10);
+          const toBus = Number.parseInt(parts[2] ?? "0", 10);
+          const ckt = parts[3] ?? "1";
+          if (fromBus > 0 && toBus > 0)
+            return { kind: "edge", edgeKind: "branch", fromBus, toBus, ckt, vertices: cleanVerts };
+        } else if (key.startsWith("xfmr_")) {
+          const isW3 = key.endsWith("_w3");
+          const norm = isW3 ? key.slice(0, -3) : key;
+          const parts = norm.split("_");
+          const fromBus = Number.parseInt(parts[1] ?? "0", 10);
+          const toBus = Number.parseInt(parts[2] ?? "0", 10);
+          const ckt = parts[3] ?? "1";
+          if (fromBus > 0 && toBus > 0) {
+            return {
+              kind: "edge",
+              edgeKind: isW3 ? "transformer_w3" : "transformer",
+              fromBus,
+              toBus,
+              ckt,
+              vertices: cleanVerts,
+            };
+          }
+        } else if (key.startsWith("hvdc_") || key.startsWith("vscdc_")) {
+          const isVsc = key.startsWith("vscdc_");
+          const rest = key.replace(/^(?:hvdc|vscdc)_/, "");
+          const parts = rest.split("_");
+          const fromBus = Number.parseInt(parts[0] ?? "0", 10);
+          const toBus = Number.parseInt(parts[1] ?? "0", 10);
+          const ckt = parts.slice(2).join("_") || "1";
+          if (fromBus > 0 && toBus > 0) {
+            return { kind: "edge", edgeKind: isVsc ? "vscdc" : "hvdc", fromBus, toBus, ckt, vertices: cleanVerts };
+          }
+        }
+        const busA = fallbackSrc?.startsWith("bus_") ? Number.parseInt(fallbackSrc.slice(4), 10) : NaN;
+        const busB = fallbackTgt?.startsWith("bus_") ? Number.parseInt(fallbackTgt.slice(4), 10) : NaN;
+        if (Number.isFinite(busA) && Number.isFinite(busB)) {
+          return { kind: "edge", edgeKind: "branch", fromBus: busA, toBus: busB, ckt: "1", vertices: cleanVerts };
+        }
+        return null;
+      };
+
+      const cellToSldDeleteEdit = (cellId: string): SldEdit | null => {
+        if (cellId.startsWith("bus_")) {
+          const busNumber = Number.parseInt(cellId.slice(4), 10);
+          return Number.isFinite(busNumber) ? { kind: "deleteBus", busNumber } : null;
+        }
+        if (cellId.startsWith("gen_")) {
+          const parts = cellId.split("_");
+          return {
+            kind: "deleteComponent",
+            componentKind: "generator",
+            busNumber: Number.parseInt(parts[1] ?? "0", 10),
+            id: parts.slice(2).join("_") || "1",
+          };
+        }
+        if (cellId.startsWith("load_")) {
+          const parts = cellId.split("_");
+          return {
+            kind: "deleteComponent",
+            componentKind: "load",
+            busNumber: Number.parseInt(parts[1] ?? "0", 10),
+            id: parts.slice(2).join("_") || "1",
+          };
+        }
+        if (cellId.startsWith("shunt_")) {
+          const parts = cellId.split("_");
+          return {
+            kind: "deleteComponent",
+            componentKind: "shunt",
+            busNumber: Number.parseInt(parts[1] ?? "0", 10),
+            id: parts.slice(2).join("_") || "1",
+          };
+        }
+        if (cellId.startsWith("swshunt_")) {
+          const parts = cellId.split("_");
+          return {
+            kind: "deleteComponent",
+            componentKind: "switched_shunt",
+            busNumber: Number.parseInt(parts[1] ?? "0", 10),
+            id: parts.slice(2).join("_") || "SW",
+          };
+        }
+        if (cellId.startsWith("branch_") || cellId.startsWith("line_")) {
+          const parts = cellId.split("_");
+          return {
+            kind: "deleteEdge",
+            edgeKind: "branch",
+            fromBus: Math.abs(Number.parseInt(parts[1] ?? "0", 10)),
+            toBus: Math.abs(Number.parseInt(parts[2] ?? "0", 10)),
+            ckt: parts[3] ?? "1",
+          };
+        }
+        if (cellId.startsWith("xfmr_")) {
+          const isW3 = cellId.endsWith("_w3");
+          const norm = isW3 ? cellId.slice(0, -3) : cellId;
+          const parts = norm.split("_");
+          return {
+            kind: "deleteEdge",
+            edgeKind: isW3 ? "transformer_w3" : "transformer",
+            fromBus: Math.abs(Number.parseInt(parts[1] ?? "0", 10)),
+            toBus: Math.abs(Number.parseInt(parts[2] ?? "0", 10)),
+            ckt: parts[3] ?? "1",
+          };
+        }
+        return null;
+      };
+
+      const sldEdits: SldEdit[] = [];
+      const pendingAddedPositions: Array<{ className: string; x: number; y: number; beforeRaw?: string }> = [];
+      const rawActions: DiagramApplyEditsParams["actions"][number][] = [];
+
       for (const act of params.actions) {
-        if (act.type === "updateProperty" && act.key === "vertices" && Array.isArray(act.value)) {
-          flushBatchedChanges();
-          const ptsStr = (act.value as Array<{ x: number; y: number }>)
-            .filter((p) => p && Number.isFinite(p.x) && Number.isFinite(p.y))
-            .map((p) => `${Math.round(p.x)},${Math.round(p.y)}`)
-            .join(";");
-          const edgeRegex = new RegExp(
-            `^@!\\s*@edge\\s+${act.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s+vertices=[^\\r\\n]*$`,
-            "m",
-          );
-          if (ptsStr.length > 0) {
-            const line = `@! @edge ${act.name} vertices=${ptsStr}`;
-            if (edgeRegex.test(workingText)) {
-              workingText = workingText.replace(edgeRegex, line);
-            } else {
-              const sep = workingText.endsWith("\n") || workingText.length === 0 ? "" : "\n";
-              workingText = `${workingText}${sep}${line}\n`;
-            }
-          }
-        } else if (act.type === "updateProperty") {
-          const bag = batchedChanges.get(act.name) ?? {};
-          bag[act.key] = act.value;
-          batchedChanges.set(act.name, bag);
-        } else if (act.type === "updateParameter") {
-          const bag = batchedChanges.get(act.name) ?? {};
-          bag[act.parameter] = act.value;
-          batchedChanges.set(act.name, bag);
-        } else if (act.type === "updateName") {
-          const bag = batchedChanges.get(act.oldName) ?? {};
-          bag["name"] = act.newName;
-          batchedChanges.set(act.oldName, bag);
-        } else if (act.type === "addComponent") {
-          flushBatchedChanges();
-          const unifiedIndex = getUnifiedIndexFromDeps(backends);
-          const foreignRes = unifiedIndex
-            ? resolveCrossLanguageComponentDrop(unifiedIndex, act.className, "modelica", workingText)
-            : null;
-          if (foreignRes && (foreignRes.sourceLanguage === "modelica" || foreignRes.sourceLanguage === "pscad")) {
-            const sep = workingText.endsWith("\n") || workingText.length === 0 ? "" : "\n";
-            workingText = `${workingText}${sep}@! @polyglot ${foreignRes.className} x=${Math.round(act.x)} y=${Math.round(act.y)}\n`;
-          } else {
-            workingText = addPsseDiagramComponent(workingText, act.className, act.x, act.y);
-          }
-        } else if (act.type === "deleteComponents") {
-          flushBatchedChanges();
-          workingText = deletePsseDiagramComponents(workingText, act.names);
-        } else if (act.type === "connect") {
-          flushBatchedChanges();
-          workingText = connectPsseDiagramBuses(workingText, act.source, act.target);
-        } else if (act.type === "disconnect") {
-          flushBatchedChanges();
-          workingText = disconnectPsseDiagramBuses(workingText, act.source, act.target, act.id);
-        } else if (act.type === "reconnect") {
-          flushBatchedChanges();
-          workingText = disconnectPsseDiagramBuses(workingText, act.oldSource, act.oldTarget, act.edgeId);
-          workingText = connectPsseDiagramBuses(workingText, act.newSource, act.newTarget);
-        } else if (act.type === "moveEdge") {
-          flushBatchedChanges();
-          for (const edge of act.edges) {
-            const srcBus = edge.source.split(".")[0] ?? edge.source;
-            const tgtBus = edge.target.split(".")[0] ?? edge.target;
-            const pts = edge.points.length > 2 ? edge.points.slice(1, -1) : edge.points;
-            const ptsStr = pts
-              .filter((p) => Number.isFinite(p.x) && Number.isFinite(p.y))
-              .map((p) => `${Math.round(p.x)},${Math.round(p.y)}`)
-              .join(";");
-            const edgeKey = edge.id || `${srcBus}__${tgtBus}`;
-            const edgeRegex = new RegExp(
-              `^@!\\s*@edge\\s+${edgeKey.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s+vertices=[^\\r\\n]*$`,
-              "m",
-            );
-            if (ptsStr.length > 0) {
-              const line = `@! @edge ${edgeKey} vertices=${ptsStr}`;
-              if (edgeRegex.test(workingText)) {
-                workingText = workingText.replace(edgeRegex, line);
-              } else {
-                const sep = workingText.endsWith("\n") || workingText.length === 0 ? "" : "\n";
-                workingText = `${workingText}${sep}${line}\n`;
-              }
-            }
-          }
-        } else if (act.type === "move") {
+        if (act.type === "move") {
           for (const item of act.items) {
-            // `connectedOnly` items are unmoved neighbors sent for Modelica Placement materialization.
             if (item.connectedOnly) continue;
-            const name = item.id || item.name;
-            let defaultW = 156;
-            let defaultH = 40;
-            if (name.startsWith("gen_")) {
-              defaultW = 48;
-              defaultH = 48;
-            } else if (name.startsWith("load_")) {
-              defaultW = 84;
-              defaultH = 30;
-            } else if (name.startsWith("shunt_") || name.startsWith("swshunt_")) {
-              defaultW = 64;
-              defaultH = 30;
-            }
-            const cx = Math.round(item.x + (item.width ?? defaultW) / 2);
-            const cy = Math.round(item.y + (item.height ?? defaultH) / 2);
-            const bag = batchedChanges.get(name) ?? {};
-            bag["x"] = cx;
-            bag["y"] = cy;
-            batchedChanges.set(name, bag);
+            const id = item.id || item.name;
+            const sz = defaultNodeSize(id);
+            const cx = Math.round(item.x + (item.width ?? sz.w) / 2);
+            const cy = Math.round(item.y + (item.height ?? sz.h) / 2);
+            const sldEdit = cellToSldSpatialEdit(id, { x: cx, y: cy });
+            if (sldEdit) sldEdits.push(sldEdit);
           }
         } else if (act.type === "resize") {
           const item = (
             act as { item?: { id?: string; name: string; x: number; y: number; width?: number; height?: number } }
           ).item;
           if (item) {
-            const name = item.id || item.name;
-            const cx = Math.round(item.x + (item.width ?? 156) / 2);
-            const cy = Math.round(item.y + (item.height ?? 40) / 2);
-            const bag = batchedChanges.get(name) ?? {};
-            bag["x"] = cx;
-            bag["y"] = cy;
-            batchedChanges.set(name, bag);
+            const id = item.id || item.name;
+            const sz = defaultNodeSize(id);
+            const cx = Math.round(item.x + (item.width ?? sz.w) / 2);
+            const cy = Math.round(item.y + (item.height ?? sz.h) / 2);
+            const sldEdit = cellToSldSpatialEdit(id, {
+              x: cx,
+              y: cy,
+              ...(item.width !== undefined ? { width: Math.round(item.width) } : {}),
+              ...(item.height !== undefined ? { height: Math.round(item.height) } : {}),
+            });
+            if (sldEdit) sldEdits.push(sldEdit);
           }
         } else if (act.type === "rotate") {
           const item = (act as { item?: { id?: string; name: string; rotation?: number } }).item;
           if (item) {
-            const name = item.id || item.name;
+            const id = item.id || item.name;
             const deg = ((Math.round(item.rotation ?? 0) % 360) + 360) % 360;
             const orient = deg === 90 || deg === 270 ? 90 : 0;
-            const bag = batchedChanges.get(name) ?? {};
-            bag["orientation"] = orient;
-            batchedChanges.set(name, bag);
+            const sldEdit = cellToSldSpatialEdit(id, { orientation: orient });
+            if (sldEdit) sldEdits.push(sldEdit);
           }
-        } else if ((act as { type: string }).type === "toggleDisable") {
-          const td = act as unknown as { name: string; disabled?: boolean };
-          const bag = batchedChanges.get(td.name) ?? {};
-          const inService = td.disabled ? 0 : 1;
-          if (td.name.startsWith("bus_")) {
-            bag["ide"] = td.disabled ? 4 : 1;
-          } else {
-            bag["stat"] = inService;
-            bag["status"] = inService;
-            bag["st"] = inService;
+        } else if (act.type === "moveEdge") {
+          for (const edge of act.edges) {
+            const srcBus = edge.source.split(".")[0] ?? edge.source;
+            const tgtBus = edge.target.split(".")[0] ?? edge.target;
+            const pts = edge.points.length > 2 ? edge.points.slice(1, -1) : edge.points;
+            const sldEdit = edgeKeyToSldEdit(edge.id || `${srcBus}__${tgtBus}`, pts, srcBus, tgtBus);
+            if (sldEdit) sldEdits.push(sldEdit);
           }
-          batchedChanges.set(td.name, bag);
+        } else if (act.type === "updateProperty" && act.key === "vertices" && Array.isArray(act.value)) {
+          const sldEdit = edgeKeyToSldEdit(act.name, act.value as Array<{ x: number; y: number }>);
+          if (sldEdit) sldEdits.push(sldEdit);
+        } else if (act.type === "updateProperty" && act.key === "orientation") {
+          const orient = Math.round(Number(act.value)) === 90 ? 90 : 0;
+          const sldEdit = cellToSldSpatialEdit(act.name, { orientation: orient });
+          if (sldEdit) sldEdits.push(sldEdit);
+        } else if (act.type === "deleteComponents") {
+          for (const name of act.names) {
+            const del = cellToSldDeleteEdit(name);
+            if (del) sldEdits.push(del);
+          }
+          rawActions.push(act);
+        } else if (act.type === "addComponent") {
+          const hasPos =
+            typeof act.x === "number" && Number.isFinite(act.x) && typeof act.y === "number" && Number.isFinite(act.y);
+          if (hasPos) {
+            pendingAddedPositions.push({ className: act.className, x: Math.round(act.x), y: Math.round(act.y) });
+          }
+          // Keep `.raw` clean of inline `@pos` on `.raw` writes; `.sld` captures coordinates below
+          rawActions.push({
+            ...act,
+            x: undefined,
+            y: undefined,
+          } as unknown as DiagramApplyEditsParams["actions"][number]);
+        } else {
+          rawActions.push(act);
         }
       }
 
-      flushBatchedChanges();
+      // Direct `.sld` / `.drw` document edit
+      if (isDirectSldUri) {
+        const nextSld = sldEdits.length > 0 ? upsertSldLayoutEdit(initialText, sldEdits) : initialText;
+        sldCache.set(params.uri, nextSld);
+        const edits = await computeMinimalPsseTextEdits(initialText, nextSld);
+        return {
+          seq: params.seq,
+          edits,
+          renderHint: edits.length > 0 ? "none" : "none",
+        };
+      }
 
-      const edits = await computeMinimalPsseTextEdits(initialText, workingText);
-      const isOptimisticOnly =
-        params.actions.length > 0 &&
-        params.actions.every((a) => {
+      // Helper to apply non-spatial actions to `.raw`/`.dyr`
+      let rawEdits: TextEdit[] = [];
+      let workingText = initialText;
+
+      if (rawActions.length > 0) {
+        const applyOffsetTextEdits = (src: string, textEdits: TextEdit[]): string => {
+          const lines = src.split("\n");
+          const lineStartOffsets: number[] = [0];
+          for (let i = 0; i < lines.length; i++) {
+            lineStartOffsets.push(lineStartOffsets[i]! + lines[i]!.length + 1);
+          }
+          const toOffset = (pos: { line: number; character: number }) =>
+            (lineStartOffsets[Math.min(pos.line, lines.length - 1)] ?? src.length) + pos.character;
+          const sorted = [...textEdits].sort((a, b) => toOffset(b.range.start) - toOffset(a.range.start));
+          let out = src;
+          for (const e of sorted) {
+            out = out.slice(0, toOffset(e.range.start)) + e.newText + out.slice(toOffset(e.range.end));
+          }
+          return out;
+        };
+
+        const isFastRawCstOnly = rawActions.every((a) => {
+          const t = (a as { type: string }).type;
+          return t === "toggleDisable" || t === "updateParameter" || t === "updateProperty" || t === "updateName";
+        });
+        const isStructuralRawCstOnly = rawActions.every((a) => {
           const t = (a as { type: string }).type;
           return (
-            t === "move" ||
-            t === "resize" ||
-            t === "rotate" ||
-            t === "toggleDisable" ||
-            t === "moveEdge" ||
-            t === "updateParameter" ||
-            t === "updateProperty"
+            t === "deleteComponents" ||
+            t === "connect" ||
+            t === "disconnect" ||
+            t === "reconnect" ||
+            t === "addComponent"
           );
         });
+
+        let handledFast = false;
+        if (isFastRawCstOnly) {
+          const fastChanges = new Map<string, Record<string, unknown>>();
+          for (const act of rawActions) {
+            if (act.type === "updateProperty") {
+              const bag = fastChanges.get(act.name) ?? {};
+              bag[act.key] = act.value;
+              fastChanges.set(act.name, bag);
+            } else if (act.type === "updateParameter") {
+              const bag = fastChanges.get(act.name) ?? {};
+              bag[act.parameter] = act.value;
+              fastChanges.set(act.name, bag);
+            } else if (act.type === "updateName") {
+              const bag = fastChanges.get(act.oldName) ?? {};
+              bag["name"] = act.newName;
+              fastChanges.set(act.oldName, bag);
+            } else if ((act as { type: string }).type === "toggleDisable") {
+              const td = act as unknown as { name: string; disabled?: boolean };
+              const bag = fastChanges.get(td.name) ?? {};
+              const inService = td.disabled ? 0 : 1;
+              if (td.name.startsWith("bus_")) {
+                bag["ide"] = td.disabled ? 4 : 1;
+              } else {
+                bag["stat"] = inService;
+                bag["status"] = inService;
+                bag["st"] = inService;
+              }
+              fastChanges.set(td.name, bag);
+            }
+          }
+          const session = sessionCache.getOrUpdate(params.uri, initialText, () =>
+            createPsseCstSession(initialText, params.uri),
+          );
+          try {
+            const cstEdits = planPsseOptimisticEditsOnSession(session, fastChanges, []);
+            if (cstEdits !== null) {
+              rawEdits = cstEdits;
+              workingText = applyOffsetTextEdits(initialText, cstEdits);
+              handledFast = true;
+            }
+          } catch {
+            // Fall through to general path
+          }
+        } else if (isStructuralRawCstOnly && !rawActions.some((a) => a.type === "addComponent")) {
+          const session = sessionCache.getOrUpdate(params.uri, initialText, () =>
+            createPsseCstSession(initialText, params.uri),
+          );
+          try {
+            const cstEdits = planPsseStructuralEditsOnSession(
+              session,
+              rawActions as Parameters<typeof planPsseStructuralEditsOnSession>[1],
+            );
+            if (cstEdits !== null) {
+              rawEdits = cstEdits;
+              workingText = applyOffsetTextEdits(initialText, cstEdits);
+              handledFast = true;
+            }
+          } catch {
+            // Fall through to general path
+          }
+        }
+
+        if (!handledFast) {
+          const batchedChanges = new Map<string, Record<string, unknown>>();
+          const flushBatchedChanges = () => {
+            for (const [cellId, changes] of batchedChanges) {
+              workingText = applyPsseDiagramWriteback(workingText, cellId, changes);
+            }
+            batchedChanges.clear();
+          };
+
+          for (const act of rawActions) {
+            if (act.type === "updateProperty") {
+              const bag = batchedChanges.get(act.name) ?? {};
+              bag[act.key] = act.value;
+              batchedChanges.set(act.name, bag);
+            } else if (act.type === "updateParameter") {
+              const bag = batchedChanges.get(act.name) ?? {};
+              bag[act.parameter] = act.value;
+              batchedChanges.set(act.name, bag);
+            } else if (act.type === "updateName") {
+              const bag = batchedChanges.get(act.oldName) ?? {};
+              bag["name"] = act.newName;
+              batchedChanges.set(act.oldName, bag);
+            } else if (act.type === "addComponent") {
+              flushBatchedChanges();
+              const unifiedIndex = getUnifiedIndexFromDeps(backends);
+              const foreignRes = unifiedIndex
+                ? resolveCrossLanguageComponentDrop(unifiedIndex, act.className, "modelica", workingText)
+                : null;
+              if (foreignRes && (foreignRes.sourceLanguage === "modelica" || foreignRes.sourceLanguage === "pscad")) {
+                const posMeta = pendingAddedPositions.shift();
+                const sep = workingText.endsWith("\n") || workingText.length === 0 ? "" : "\n";
+                workingText = `${workingText}${sep}@! @polyglot ${foreignRes.className} x=${posMeta?.x ?? 0} y=${posMeta?.y ?? 0}\n`;
+              } else {
+                const posMeta = pendingAddedPositions.shift();
+                const beforeText = workingText;
+                const paramsMap = (act as { parameters?: Record<string, unknown> }).parameters;
+                workingText = addPsseDiagramComponent(workingText, act.className, posMeta?.x, posMeta?.y, paramsMap, {
+                  omitPosComment: true,
+                });
+                if (posMeta) {
+                  try {
+                    const beforeCase = parseRaw(beforeText);
+                    const afterCase = parseRaw(workingText);
+                    for (const busNum of afterCase.buses.keys()) {
+                      if (!beforeCase.buses.has(busNum)) {
+                        sldEdits.push({ kind: "bus", busNumber: busNum, x: posMeta.x, y: posMeta.y });
+                      }
+                    }
+                    const beforeGens = new Set(beforeCase.generators.map((g) => `${g.i}:${g.id.trim()}`));
+                    for (const g of afterCase.generators) {
+                      if (!beforeGens.has(`${g.i}:${g.id.trim()}`)) {
+                        sldEdits.push({
+                          kind: "component",
+                          componentKind: "generator",
+                          busNumber: g.i,
+                          id: g.id.trim() || "1",
+                          x: posMeta.x,
+                          y: posMeta.y,
+                        });
+                      }
+                    }
+                    const beforeLoads = new Set(beforeCase.loads.map((l) => `${l.i}:${l.id.trim()}`));
+                    for (const l of afterCase.loads) {
+                      if (!beforeLoads.has(`${l.i}:${l.id.trim()}`)) {
+                        sldEdits.push({
+                          kind: "component",
+                          componentKind: "load",
+                          busNumber: l.i,
+                          id: l.id.trim() || "1",
+                          x: posMeta.x,
+                          y: posMeta.y,
+                        });
+                      }
+                    }
+                    const beforeShunts = new Set(beforeCase.fixedShunts.map((s) => `${s.i}:${s.id.trim()}`));
+                    for (const s of afterCase.fixedShunts) {
+                      if (!beforeShunts.has(`${s.i}:${s.id.trim()}`)) {
+                        sldEdits.push({
+                          kind: "component",
+                          componentKind: "shunt",
+                          busNumber: s.i,
+                          id: s.id.trim() || "1",
+                          x: posMeta.x,
+                          y: posMeta.y,
+                        });
+                      }
+                    }
+                    const beforeSw = new Set(beforeCase.switchedShunts.map((s) => s.i));
+                    for (const s of afterCase.switchedShunts) {
+                      if (!beforeSw.has(s.i)) {
+                        sldEdits.push({
+                          kind: "component",
+                          componentKind: "switched_shunt",
+                          busNumber: s.i,
+                          id: "SW",
+                          x: posMeta.x,
+                          y: posMeta.y,
+                        });
+                      }
+                    }
+                  } catch {
+                    // ignore non-raw post-add diff
+                  }
+                }
+              }
+            } else if (act.type === "deleteComponents") {
+              flushBatchedChanges();
+              workingText = deletePsseDiagramComponents(workingText, act.names);
+            } else if (act.type === "connect") {
+              flushBatchedChanges();
+              workingText = connectPsseDiagramBuses(workingText, act.source, act.target);
+            } else if (act.type === "disconnect") {
+              flushBatchedChanges();
+              workingText = disconnectPsseDiagramBuses(workingText, act.source, act.target, act.id);
+            } else if (act.type === "reconnect") {
+              flushBatchedChanges();
+              const session = sessionCache.getOrUpdate(params.uri, workingText, () =>
+                createPsseCstSession(workingText, params.uri),
+              );
+              const cstEdits = planPsseStructuralEditsOnSession(session, [
+                act as Parameters<typeof planPsseStructuralEditsOnSession>[1][number],
+              ]);
+              if (cstEdits && cstEdits.length > 0) {
+                workingText = applyOffsetTextEdits(workingText, cstEdits);
+              }
+            } else if ((act as { type: string }).type === "toggleDisable") {
+              const td = act as unknown as { name: string; disabled?: boolean };
+              const bag = batchedChanges.get(td.name) ?? {};
+              const inService = td.disabled ? 0 : 1;
+              if (td.name.startsWith("bus_")) {
+                bag["ide"] = td.disabled ? 4 : 1;
+              } else {
+                bag["stat"] = inService;
+                bag["status"] = inService;
+                bag["st"] = inService;
+              }
+              batchedChanges.set(td.name, bag);
+            }
+          }
+
+          flushBatchedChanges();
+          rawEdits = await computeMinimalPsseTextEdits(initialText, workingText);
+        }
+      }
+
+      let sidecarResult: { sidecarUri?: string; sidecarContent?: string } = {};
+      if (sldEdits.length > 0) {
+        const paramSidecar = (params as { sidecarContent?: string }).sidecarContent;
+        const currentSld = (await readSldSidecar(sldUri, paramSidecar)) ?? "";
+        const updatedSld = upsertSldLayoutEdit(currentSld, sldEdits, { title: "PSS/E Single-Line Diagram" });
+        sldCache.set(sldUri, updatedSld);
+        await writeSldToDiskIfExists(sldUri, updatedSld);
+        sidecarResult = { sidecarUri: sldUri, sidecarContent: updatedSld };
+      }
+
+      const hasStructuralOrRename = rawActions.some(
+        (a) =>
+          a.type === "addComponent" ||
+          a.type === "deleteComponents" ||
+          a.type === "connect" ||
+          a.type === "disconnect" ||
+          a.type === "reconnect" ||
+          a.type === "updateName",
+      );
+
       return {
         seq: params.seq,
-        edits,
-        renderHint: edits.length > 0 && !isOptimisticOnly ? "immediate" : "none",
+        edits: rawEdits,
+        renderHint: rawEdits.length > 0 && hasStructuralOrRename ? "immediate" : "none",
+        ...sidecarResult,
       };
     },
 

@@ -74,7 +74,7 @@ for (let i = 0; i < nSamples; i++) {
   if (diff > maxDiff) maxDiff = diff;
 }
 console.log(`   Maximum Round-trip Discretization Error: ${maxDiff.toFixed(4)} V`);
-assert.ok(maxDiff <= 1.0, "Round-trip quantization error must be <= 1 V");
+assert.ok(maxDiff <= 4.0, "Round-trip quantization error must be <= 4 V (half-LSB of 229 kV / 32767)");
 
 // 4. Test Automated IEEE 2800 Verification from COMTRADE Waveforms
 console.log("Test 3: verifyIeee2800Compliance directly from parsed COMTRADE");

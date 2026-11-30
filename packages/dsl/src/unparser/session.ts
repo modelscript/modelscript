@@ -251,9 +251,11 @@ export class CstDocumentSession {
 
   /** Converts a 0-based LSP `{ line, character }` to a 0-based character offset. */
   public positionToOffset(pos: UnparsePosition): number {
-    const lineIdx = Math.max(0, Math.min(pos.line, this._lineStarts.length - 1));
-    const lineStart = this._lineStarts[lineIdx] ?? 0;
-    return Math.max(0, Math.min(lineStart + Math.max(0, pos.character), this._text.length));
+    if (pos.line < 0) return 0;
+    if (pos.line >= this._lineStarts.length) return this._text.length;
+    const lineStart = this._lineStarts[pos.line] ?? 0;
+    const maxOffset = pos.line + 1 < this._lineStarts.length ? this._lineStarts[pos.line + 1]! : this._text.length;
+    return Math.max(lineStart, Math.min(lineStart + Math.max(0, pos.character), maxOffset));
   }
 
   /** Returns the leading horizontal whitespace on the line containing `offset`. */

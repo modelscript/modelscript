@@ -7,6 +7,7 @@ export function CustomInspectionTooltip({
   payload,
   label,
   xAxisVar,
+  xAxisLabel,
   minMaxMap,
   isNormalized,
   isComparingBaseline,
@@ -15,7 +16,18 @@ export function CustomInspectionTooltip({
   if (!active || !payload || !payload.length) return null;
 
   const numLabel = typeof label === "number" ? label : Number(label);
-  const formattedLabel = `${xAxisVar}: ${isNaN(numLabel) ? label : numLabel.toFixed(4)}${xAxisVar === "time" ? "s" : ""}`;
+  const formatFreq = (hz: number) => {
+    if (hz >= 1e9) return `${(hz / 1e9).toFixed(2)} GHz`;
+    if (hz >= 1e6) return `${(hz / 1e6).toFixed(2)} MHz`;
+    if (hz >= 1e3) return `${(hz / 1e3).toFixed(2)} kHz`;
+    return `${hz.toFixed(2)} Hz`;
+  };
+  const formattedLabel =
+    xAxisVar === "time" && xAxisLabel
+      ? xAxisLabel.toLowerCase().includes("freq") && !isNaN(numLabel)
+        ? `freq: ${formatFreq(numLabel)}`
+        : `${xAxisLabel}: ${isNaN(numLabel) ? label : numLabel.toFixed(4)}`
+      : `${xAxisVar}: ${isNaN(numLabel) ? label : numLabel.toFixed(4)}${xAxisVar === "time" ? "s" : ""}`;
   const xKey = xAxisVar || "time";
   const rawRow = rawData?.find((r) => Math.abs(Number(r[xKey]) - Number(label)) < 1e-6);
 

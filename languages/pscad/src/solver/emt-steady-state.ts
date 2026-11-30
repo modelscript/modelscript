@@ -6,11 +6,13 @@ import { evalBusSourceEmf, updateBusSourceHistory } from "./emt-network-stamp.js
 import type {
   BergeronLineState,
   CompanionBranch,
+  EmtBoundaryFeed,
   SourceInfo,
   SurgeArresterState,
   SwitchState,
   SyncGenState,
 } from "./emt-solver-types.js";
+import { advanceCompanionBranchHistory } from "./emt-switching-and-lines.js";
 import {
   stepNConductorUlm,
   stepUlmLine,
@@ -50,6 +52,8 @@ export interface EmtSteadyStateContext {
     udm: EmtdcRegisteredUdm;
     busIdx: number;
   }>;
+  readonly busIdxMap?: ReadonlyMap<string, number> | undefined;
+  readonly boundaryFeeds?: readonly EmtBoundaryFeed[] | undefined;
   resetConductanceMatrix(): void;
   stampDiagonal(pNode: number, g: number): void;
   stampEntry(r: number, c: number, g: number): void;
@@ -159,7 +163,50 @@ export function initializeEmtSteadyState(ctx: EmtSteadyStateContext): void {
     }
   }
 
-  ctx.factorize3Phase(ctx.G3, ctx.LU3, ctx.piv3);
+  if (ctx.boundaryFeeds && ctx.busIdxMap) {
+    for (const bf of ctx.boundaryFeeds) {
+      const bIdx = ctx.busIdxMap.get(bf.busId);
+      if (bIdx === undefined) continue;
+      if (bf.thevenin) {
+        const th = bf.thevenin(0);
+        if (th) {
+          for (let p = 0; p < 3; p++) ctx.stampDiagonal(3 * bIdx + p, th.gSrc);
+        }
+      }
+      if (bf.threePhaseThevenin) {
+        const th3 = bf.threePhaseThevenin(0);
+        if (th3) {
+          const gm = th3.gMatrix3x3;
+          if (gm && gm.length >= 9) {
+            for (let p = 0; p < 3; p++) {
+              for (let q = 0; q < 3; q++) {
+                const val = gm[p * 3 + q]!;
+                if (val !== 0) ctx.stampEntry(3 * bIdx + p, 3 * bIdx + q, val);
+              }
+            }
+          } else {
+            const gSrc = th3.gSrc ?? 10.0;
+            for (let p = 0; p < 3; p++) ctx.stampDiagonal(3 * bIdx + p, gSrc);
+          }
+          if (th3.mutualCouplings) {
+            for (const mc of th3.mutualCouplings) {
+              const peerIdx = ctx.busIdxMap.get(mc.peerBusId);
+              if (peerIdx === undefined || mc.gMatrix3x3.length < 9) continue;
+              for (let p = 0; p < 3; p++) {
+                for (let q = 0; q < 3; q++) {
+                  const val = mc.gMatrix3x3[p * 3 + q]!;
+                  if (val !== 0) ctx.stampEntry(3 * bIdx + p, 3 * peerIdx + q, val);
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+
+  const luOk = ctx.factorize3Phase(ctx.G3, ctx.LU3, ctx.piv3);
+  if (!luOk) return;
   ctx.updateSurgeArresterTheveninVectors();
   const activeTopoKey = ctx.computeTopologyKey(0);
   ctx.onSteadyStateFactorized(activeTopoKey);
@@ -177,6 +224,68 @@ export function initializeEmtSteadyState(ctx: EmtSteadyStateContext): void {
         ctx.J3[3 * bIdx + 0] = ctx.J3[3 * bIdx + 0]! + s.gSrc * ea + (s.iHistA ?? 0);
         ctx.J3[3 * bIdx + 1] = ctx.J3[3 * bIdx + 1]! + s.gSrc * eb + (s.iHistB ?? 0);
         ctx.J3[3 * bIdx + 2] = ctx.J3[3 * bIdx + 2]! + s.gSrc * ec + (s.iHistC ?? 0);
+      }
+    }
+    if (ctx.boundaryFeeds && ctx.busIdxMap) {
+      type Th3Res = NonNullable<ReturnType<NonNullable<EmtBoundaryFeed["threePhaseThevenin"]>>>;
+      const th3Map = new Map<string, Th3Res>();
+      for (const bf of ctx.boundaryFeeds) {
+        if (bf.threePhaseThevenin) {
+          const th3 = bf.threePhaseThevenin(t);
+          if (th3) th3Map.set(bf.busId, th3);
+        }
+      }
+      for (const bf of ctx.boundaryFeeds) {
+        const bIdx = ctx.busIdxMap.get(bf.busId);
+        if (bIdx === undefined) continue;
+        if (bf.thevenin) {
+          const th = bf.thevenin(t);
+          if (th) {
+            ctx.J3[3 * bIdx + 0] = ctx.J3[3 * bIdx + 0]! + th.gSrc * th.vPeak * Math.sin(th.freqRad * t + th.phaseRad);
+            ctx.J3[3 * bIdx + 1] =
+              ctx.J3[3 * bIdx + 1]! + th.gSrc * th.vPeak * Math.sin(th.freqRad * t + th.phaseRad - (2 * Math.PI) / 3);
+            ctx.J3[3 * bIdx + 2] =
+              ctx.J3[3 * bIdx + 2]! + th.gSrc * th.vPeak * Math.sin(th.freqRad * t + th.phaseRad + (2 * Math.PI) / 3);
+          }
+        }
+        const th3 = th3Map.get(bf.busId);
+        if (th3) {
+          const gm = th3.gMatrix3x3;
+          if (gm && gm.length >= 9) {
+            ctx.J3[3 * bIdx + 0] =
+              ctx.J3[3 * bIdx + 0]! + gm[0]! * th3.ea + gm[1]! * th3.eb + gm[2]! * th3.ec + (th3.iHistA ?? 0.0);
+            ctx.J3[3 * bIdx + 1] =
+              ctx.J3[3 * bIdx + 1]! + gm[3]! * th3.ea + gm[4]! * th3.eb + gm[5]! * th3.ec + (th3.iHistB ?? 0.0);
+            ctx.J3[3 * bIdx + 2] =
+              ctx.J3[3 * bIdx + 2]! + gm[6]! * th3.ea + gm[7]! * th3.eb + gm[8]! * th3.ec + (th3.iHistC ?? 0.0);
+          } else {
+            ctx.J3[3 * bIdx + 0] = ctx.J3[3 * bIdx + 0]! + th3.gSrc * th3.ea + (th3.iHistA ?? 0.0);
+            ctx.J3[3 * bIdx + 1] = ctx.J3[3 * bIdx + 1]! + th3.gSrc * th3.eb + (th3.iHistB ?? 0.0);
+            ctx.J3[3 * bIdx + 2] = ctx.J3[3 * bIdx + 2]! + th3.gSrc * th3.ec + (th3.iHistC ?? 0.0);
+          }
+          if (th3.mutualCouplings) {
+            for (const mc of th3.mutualCouplings) {
+              if (mc.gMatrix3x3.length < 9) continue;
+              const peerTh3 = th3Map.get(mc.peerBusId);
+              if (!peerTh3) continue;
+              const m = mc.gMatrix3x3;
+              ctx.J3[3 * bIdx + 0] =
+                ctx.J3[3 * bIdx + 0]! + m[0]! * peerTh3.ea + m[1]! * peerTh3.eb + m[2]! * peerTh3.ec;
+              ctx.J3[3 * bIdx + 1] =
+                ctx.J3[3 * bIdx + 1]! + m[3]! * peerTh3.ea + m[4]! * peerTh3.eb + m[5]! * peerTh3.ec;
+              ctx.J3[3 * bIdx + 2] =
+                ctx.J3[3 * bIdx + 2]! + m[6]! * peerTh3.ea + m[7]! * peerTh3.eb + m[8]! * peerTh3.ec;
+            }
+          }
+        }
+        if (bf.currentInjection) {
+          const cinj = bf.currentInjection(t);
+          if (cinj) {
+            ctx.J3[3 * bIdx + 0] = ctx.J3[3 * bIdx + 0]! + cinj.ia;
+            ctx.J3[3 * bIdx + 1] = ctx.J3[3 * bIdx + 1]! + cinj.ib;
+            ctx.J3[3 * bIdx + 2] = ctx.J3[3 * bIdx + 2]! + cinj.ic;
+          }
+        }
       }
     }
     for (const sg of ctx.syncGenerators) {
@@ -326,12 +435,7 @@ export function initializeEmtSteadyState(ctx: EmtSteadyStateContext): void {
       const curA = br.gEq * dvA + br.gMut * (dvB + dvC) + br.iHistA;
       const curB = br.gEq * dvB + br.gMut * (dvA + dvC) + br.iHistB;
       const curC = br.gEq * dvC + br.gMut * (dvA + dvB) + br.iHistC;
-      br.iHistA =
-        br.alphaHist * curA + br.alphaMutHist * (curB + curC) + br.vCoeffHist * (br.gEq * dvA + br.gMut * (dvB + dvC));
-      br.iHistB =
-        br.alphaHist * curB + br.alphaMutHist * (curA + curC) + br.vCoeffHist * (br.gEq * dvB + br.gMut * (dvA + dvC));
-      br.iHistC =
-        br.alphaHist * curC + br.alphaMutHist * (curA + curB) + br.vCoeffHist * (br.gEq * dvC + br.gMut * (dvA + dvB));
+      advanceCompanionBranchHistory(br, dvA, dvB, dvC, curA, curB, curC, ctx.timeStepSec, "trap");
     }
 
     for (const sg of ctx.syncGenerators) {

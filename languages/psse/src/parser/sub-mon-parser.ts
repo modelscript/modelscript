@@ -45,6 +45,22 @@ export interface PsseMonFile {
   monitoredSubsystems: string[];
 }
 
+/** Strips trailing `/` or `//` comments outside single/double quoted literals. */
+function stripSlashComment(rawLine: string): string {
+  let quote: string | null = null;
+  for (let i = 0; i < rawLine.length; i++) {
+    const ch = rawLine[i]!;
+    if (quote) {
+      if (ch === quote) quote = null;
+    } else if (ch === "'" || ch === '"') {
+      quote = ch;
+    } else if (ch === "/") {
+      return rawLine.slice(0, i).trim();
+    }
+  }
+  return rawLine.trim();
+}
+
 /**
  * Parses a PSS/E `.sub` Subsystem definition file.
  */
@@ -53,7 +69,7 @@ export function parseSubFile(text: string): PsseSubFile {
   let current: PsseSubsystemSpec | null = null;
 
   for (const rawLine of text.split(/\r?\n/)) {
-    const line = rawLine.replace(/\/.*$/, "").trim();
+    const line = stripSlashComment(rawLine);
     if (!line || line.startsWith("COM")) continue;
     const upper = line.toUpperCase();
 
@@ -129,7 +145,7 @@ export function parseMonFile(text: string): PsseMonFile {
   const monitoredSubsystems: string[] = [];
 
   for (const rawLine of text.split(/\r?\n/)) {
-    const line = rawLine.replace(/\/.*$/, "").trim();
+    const line = stripSlashComment(rawLine);
     if (!line || line.startsWith("COM") || line.toUpperCase() === "END") continue;
     const upper = line.toUpperCase();
 

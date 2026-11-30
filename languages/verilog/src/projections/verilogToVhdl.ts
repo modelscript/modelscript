@@ -82,6 +82,10 @@ function exprToVhdl(expr: VerilogExpr): string {
       return `(${expr.elements.map(exprToVhdl).join(" & ")})`;
     case "replicate":
       return `(others => ${expr.elements.length > 0 ? exprToVhdl(expr.elements[0]!) : "'0'"})`;
+    case "call":
+      return `${expr.name.replace(/^\$/, "")}(${expr.args.map(exprToVhdl).join(", ")})`;
+    case "member":
+      return `${exprToVhdl(expr.target)}.${expr.field}`;
   }
 }
 
@@ -129,6 +133,8 @@ function stmtToVhdlLines(stmt: VerilogStmt, indent: string): string[] {
       lines.push(`${indent}end case;`);
       return lines;
     }
+    case "for":
+      return stmtToVhdlLines(stmt.body, indent);
   }
 }
 

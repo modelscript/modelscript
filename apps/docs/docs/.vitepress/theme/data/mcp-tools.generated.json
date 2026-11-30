@@ -1,5 +1,5 @@
 {
-  "toolCount": 124,
+  "toolCount": 132,
   "tools": [
     {
       "name": "ecad_dfm_audit",
@@ -30,6 +30,16 @@
       "name": "ecad_ipc2581_convert",
       "description": "Import an IPC-2581B/C XML board (Altium, Cadence, Siemens, KiCad) and convert to KiCad 8 (.kicad_pcb) or Specctra autorouter (.dsn) format.",
       "category": "ECAD, PCB Signal Integrity & Supply-Chain BOM"
+    },
+    {
+      "name": "eda_incremental_tapeout",
+      "description": "Run stateful Salsa-incremental RTL-to-GDSII tapeout (Verilog/VHDL -> AIG synthesis -> COI SAT LEC -> ECO PnR -> GDSII/DRC -> Affine STA/Thermal) for a persistent sessionId.",
+      "category": "OWL2 Ontology & Fault Diagnostics"
+    },
+    {
+      "name": "eda_tapeout_session_reset",
+      "description": "Dispose and reset a stateful incremental EDA tapeout session (or all sessions if sessionId is omitted).",
+      "category": "OWL2 Ontology & Fault Diagnostics"
     },
     {
       "name": "olga_simulate",
@@ -445,6 +455,36 @@
       "name": "sel_evaluate_protection",
       "description": "Evaluate Schweitzer Engineering Laboratories (SEL) relay trip logic, 50P instantaneous, and 51P TOC curves.",
       "category": "Power Systems, EMT & Distribution (PSCAD / OpenDSS / Protection)"
+    },
+    {
+      "name": "rlvr_list_envs",
+      "description": "Lists all available RLVR environments (starter procedural families plus registered custom bundles).",
+      "category": "OWL2 Ontology & Fault Diagnostics"
+    },
+    {
+      "name": "rlvr_list_benchmarks",
+      "description": "Queries the 250-task deterministic RLVR benchmark suite filtered by split, difficulty, dialect, family, or envId with pagination.",
+      "category": "OWL2 Ontology & Fault Diagnostics"
+    },
+    {
+      "name": "rlvr_create_episode",
+      "description": "Creates and resets a sandboxed RLVR environment episode, returning public workspace files (never hidden verification files), task prompt, initial observation, and OpenAI tool schemas.",
+      "category": "OWL2 Ontology & Fault Diagnostics"
+    },
+    {
+      "name": "rlvr_step_episode",
+      "description": "Executes one RLVR agent action (read_file, edit_file, apply_patch, check_diagnostics, run_public_sim, or submit) on an active episode and returns the observation/verdict.",
+      "category": "OWL2 Ontology & Fault Diagnostics"
+    },
+    {
+      "name": "rlvr_fork_episode",
+      "description": "Forks an active RLVR episode via RlvrEnvironment.clone(), isolating branched edits from the parent episode for tree search or parallel rollouts.",
+      "category": "OWL2 Ontology & Fault Diagnostics"
+    },
+    {
+      "name": "rlvr_delete_episode",
+      "description": "Deletes an active RLVR episode from the in-memory session store to release resources.",
+      "category": "OWL2 Ontology & Fault Diagnostics"
     },
     {
       "name": "optical_inspect_otdr",

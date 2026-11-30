@@ -119,20 +119,24 @@ function findFunctionalAxiomSpans(docText: string, cstRoot?: GenericSyntaxNode |
 
   const expandSpan = (startIndex: number, endIndex: number, axiomType: string) => {
     let expandStart = startIndex;
+    let expandEnd = endIndex;
     const startPos = offsetToPos(startIndex);
+    const endPos = offsetToPos(endIndex);
     const lineStartOffset = lineStarts[startPos.line]!;
     const prefix = docText.substring(lineStartOffset, startIndex);
-    if (/^\s*$/.test(prefix)) {
-      expandStart = lineStartOffset;
-    }
+    const atLineStart = /^\s*$/.test(prefix);
 
-    let expandEnd = endIndex;
-    const endPos = offsetToPos(endIndex);
     const nextLineStart = lineStarts[endPos.line + 1];
-    if (nextLineStart !== undefined) {
-      const suffix = docText.substring(endIndex, nextLineStart - 1);
-      if (/^\s*$/.test(suffix)) {
-        expandEnd = nextLineStart;
+    const suffix =
+      nextLineStart !== undefined ? docText.substring(endIndex, nextLineStart - 1) : docText.substring(endIndex);
+    const atLineEnd = /^\s*(?:#.*|\/\/.*)?$/.test(suffix);
+
+    if (atLineStart && atLineEnd) {
+      expandStart = lineStartOffset;
+      expandEnd = nextLineStart !== undefined ? nextLineStart : docText.length;
+    } else if (!atLineEnd) {
+      while (expandEnd < docText.length && (docText[expandEnd] === " " || docText[expandEnd] === "\t")) {
+        expandEnd++;
       }
     }
 
@@ -166,6 +170,7 @@ function findFunctionalAxiomSpans(docText: string, cstRoot?: GenericSyntaxNode |
     };
 
     const walk = (node: GenericSyntaxNode) => {
+      if (!node || node.type === "ERROR") return;
       const start = node.startIndex ?? node.startOffset;
       const end = node.endIndex ?? node.endOffset;
       if (isAxiomType(node.type) && typeof start === "number" && typeof end === "number" && end > start) {

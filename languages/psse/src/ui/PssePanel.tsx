@@ -83,6 +83,7 @@ export const PssePanel: React.FC<LanguagePanelProps> = ({
     null,
   );
   const [studyError, setStudyError] = useState<string | null>(null);
+  const [manualPfCode, setManualPfCode] = useState<string | null>(null);
 
   const canvasTheme = canvasThemeOverride ?? colorMode;
 
@@ -131,14 +132,17 @@ export const PssePanel: React.FC<LanguagePanelProps> = ({
       const parsed = parseRaw(code);
       let pf: ReturnType<typeof solvePowerFlow> | null = null;
       let pfError: string | undefined;
-      try {
-        pf = solvePowerFlow(parsed, { algorithm, maxIterations: 40 });
-      } catch (err) {
-        pf = null;
-        pfError = err instanceof Error ? err.message : String(err);
+      const shouldSolvePf = parsed.buses.size <= 500 || manualPfCode === code;
+      if (shouldSolvePf) {
+        try {
+          pf = solvePowerFlow(parsed, { algorithm, maxIterations: 40 });
+        } catch (err) {
+          pf = null;
+          pfError = err instanceof Error ? err.message : String(err);
+        }
       }
       const lints = lintPsse(parsed);
-      return { parsed, pf, pfError, lints, parseError: undefined, loading: false };
+      return { parsed, pf, pfError, lints, parseError: undefined, loading: false, pfDeferred: !shouldSolvePf };
     } catch (err) {
       return {
         parsed: null,
@@ -147,9 +151,10 @@ export const PssePanel: React.FC<LanguagePanelProps> = ({
         lints: [],
         parseError: err instanceof Error ? err.message : String(err),
         loading: false,
+        pfDeferred: false,
       };
     }
-  }, [code, parserReady, parserLoadError, algorithm]);
+  }, [code, parserReady, parserLoadError, algorithm, manualPfCode]);
 
   const title = (typeof viewConfig?.["title"] === "string" && viewConfig["title"]) || "PSS/E Power Flow Grid";
 
@@ -580,6 +585,11 @@ export const PssePanel: React.FC<LanguagePanelProps> = ({
               <option value="newton_raphson">Newton-Raphson</option>
               <option value="fast_decoupled">Fast Decoupled</option>
             </select>
+            {computed.pfDeferred && computed.parsed && (
+              <PanelButton onClick={() => setManualPfCode(code)} variant="primary">
+                Run Power Flow ({computed.parsed.buses.size} buses)
+              </PanelButton>
+            )}
             {activeTab === "sld" && host.exportFile && (
               <PanelButton onClick={handleExportSvg} disabled={!sldSvg}>
                 Export SVG

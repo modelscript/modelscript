@@ -40,6 +40,8 @@ export interface PadDefinition {
   width: number;
   /** Pad height in mm. */
   height: number;
+  /** Optional pad rotation in degrees (board-global). */
+  rotation?: number;
   /** Drill diameter (0 = SMD). */
   drill: number;
   /** Layer name. */
@@ -66,6 +68,8 @@ export interface ViaDefinition {
 export interface BoardOutline {
   /** Polygon vertices [[x1,y1], [x2,y2], ...] in mm. */
   vertices: [number, number][];
+  /** Optional interior cutout / routed slot loops [[x1,y1], ...][] in mm. */
+  holes?: [number, number][][];
 }
 
 /** Layer stackup entry (copper, dielectric, mask, silkscreen). */
@@ -112,6 +116,8 @@ export interface CopperZone {
   layer: string;
   /** Polygon outline vertices [[x, y], ...] in mm. */
   vertices: [number, number][];
+  /** Pre-filled poured copper polygons from CAD (e.g. KiCad filled_polygon). */
+  filledPolygons?: [number, number][][];
   /** Copper clearance in mm. */
   clearance?: number;
 }
@@ -128,13 +134,50 @@ export interface KeepoutRegion {
   noComponents?: boolean;
 }
 
+export interface PcbModel3dSpec {
+  path: string;
+  offsetMm: [number, number, number];
+  scale: [number, number, number];
+  rotateDeg: [number, number, number];
+}
+
 /** Bill-of-materials metadata for a placed component. */
 export interface BomEntry {
   refDes: string;
   value?: string;
   mpn?: string;
   footprint?: string;
+  /** Physical body/courtyard extents [widthMm, heightMm] in footprint-local XY. */
+  bodySizeMm?: [number, number];
+  /** Closed F.Fab / B.Fab silhouette polygon in board XY (mm), if present. */
+  fabPolygon?: [number, number][];
+  /** Declared KiCad (model ...) 3D CAD assets & transforms from footprint. */
+  models3d?: PcbModel3dSpec[];
   dnp?: boolean;
+}
+
+export interface PcbGraphicLine {
+  start: [number, number];
+  end: [number, number];
+  width: number;
+  layer: string;
+}
+
+export interface PcbGraphicPoly {
+  vertices: [number, number][];
+  layer: string;
+  filled: boolean;
+}
+
+export interface PcbGraphicText {
+  text: string;
+  at: [number, number];
+  rotation?: number;
+  charHeightMm: number;
+  strokeWidthMm: number;
+  layer: string;
+  mirrored?: boolean;
+  justify?: "left" | "center" | "right";
 }
 
 /** Complete PCB layout data for import, analysis, and manufacturing export. */
@@ -154,6 +197,12 @@ export interface PCBLayout {
   keepouts?: KeepoutRegion[];
   /** Optional BOM metadata keyed by reference designator. */
   bom?: Record<string, BomEntry>;
+  /** Optional silkscreen / solder-mask graphic strokes (e.g. F.SilkS, F.Mask). */
+  graphicLines?: PcbGraphicLine[];
+  /** Optional silkscreen / solder-mask graphic polygons (e.g. F.Mask bare-copper openings). */
+  graphicPolys?: PcbGraphicPoly[];
+  /** Optional silkscreen / solder-mask text strings (e.g. gr_text, visible fp_text). */
+  graphicTexts?: PcbGraphicText[];
 }
 
 /** Generated manufacturing file. */

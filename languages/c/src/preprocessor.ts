@@ -10,6 +10,11 @@
  *  - Include tracking: #include "..." / #include <...>
  */
 
+export interface CFunctionMacro {
+  params: string[];
+  body: string;
+}
+
 export interface PreprocessedC {
   lines: string[];
   numRealStates: number;
@@ -18,6 +23,182 @@ export interface PreprocessedC {
   assignedPorts: Set<string>;
   includes: string[];
   defines: Map<string, string>;
+  funcMacros: Map<string, CFunctionMacro>;
+  staticVars: Set<string>;
+}
+
+function splitMacroArgs(rawArgs: string): string[] {
+  const args: string[] = [];
+  let cur = "";
+  let depth = 0;
+  let quote: string | null = null;
+  for (let i = 0; i < rawArgs.length; i++) {
+    const ch = rawArgs[i]!;
+    if (quote) {
+      cur += ch;
+      if (ch === "\\" && i + 1 < rawArgs.length) {
+        cur += rawArgs[++i]!;
+      } else if (ch === quote) {
+        quote = null;
+      }
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      quote = ch;
+      cur += ch;
+    } else if (ch === "(") {
+      depth++;
+      cur += ch;
+    } else if (ch === ")") {
+      depth = Math.max(0, depth - 1);
+      cur += ch;
+    } else if (ch === "," && depth === 0) {
+      args.push(cur.trim());
+      cur = "";
+    } else {
+      cur += ch;
+    }
+  }
+  if (cur.trim().length > 0 || args.length > 0) {
+    args.push(cur.trim());
+  }
+  return args;
+}
+
+function expandMacroLineOnce(
+  line: string,
+  objectMacros: Map<string, string>,
+  funcMacros: Map<string, CFunctionMacro>,
+): { text: string; changed: boolean } {
+  let out = "";
+  let changed = false;
+  let i = 0;
+  let quote: string | null = null;
+
+  while (i < line.length) {
+    const ch = line[i]!;
+    if (quote) {
+      out += ch;
+      if (ch === "\\" && i + 1 < line.length) {
+        out += line[++i]!;
+      } else if (ch === quote) {
+        quote = null;
+      }
+      i++;
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      quote = ch;
+      out += ch;
+      i++;
+      continue;
+    }
+    if (/[A-Za-z_]/.test(ch)) {
+      let end = i + 1;
+      while (end < line.length && /[A-Za-z0-9_]/.test(line[end]!)) end++;
+      const ident = line.slice(i, end);
+      const isPrecededByDollar = i > 0 && line[i - 1] === "$";
+      if (!isPrecededByDollar) {
+        const fMacro = funcMacros.get(ident);
+        if (fMacro) {
+          let wsEnd = end;
+          while (wsEnd < line.length && /\s/.test(line[wsEnd]!)) wsEnd++;
+          if (line[wsEnd] === "(") {
+            let p = wsEnd + 1;
+            let depth = 1;
+            let innerQ: string | null = null;
+            while (p < line.length && depth > 0) {
+              const c = line[p]!;
+              if (innerQ) {
+                if (c === "\\" && p + 1 < line.length) p++;
+                else if (c === innerQ) innerQ = null;
+              } else if (c === '"' || c === "'") {
+                innerQ = c;
+              } else if (c === "(") {
+                depth++;
+              } else if (c === ")") {
+                depth--;
+              }
+              p++;
+            }
+            if (depth === 0) {
+              const rawArgsStr = line.slice(wsEnd + 1, p - 1);
+              const actuals = splitMacroArgs(rawArgsStr);
+              let expanded = fMacro.body;
+              for (let pi = 0; pi < fMacro.params.length; pi++) {
+                const pName = fMacro.params[pi]!;
+                const argVal = actuals[pi] ?? "";
+                expanded = expanded.replace(new RegExp(`\\b${pName}\\b`, "g"), () => argVal);
+              }
+              out += expanded;
+              i = p;
+              changed = true;
+              continue;
+            }
+          }
+        }
+        const oVal = objectMacros.get(ident);
+        if (oVal !== undefined) {
+          out += oVal;
+          i = end;
+          changed = true;
+          continue;
+        }
+      }
+      out += ident;
+      i = end;
+      continue;
+    }
+    out += ch;
+    i++;
+  }
+  return { text: out, changed };
+}
+
+function expandMacros(
+  line: string,
+  objectMacros: Map<string, string>,
+  funcMacros: Map<string, CFunctionMacro>,
+): string {
+  if (objectMacros.size === 0 && funcMacros.size === 0) return line;
+  let cur = line;
+  for (let pass = 0; pass < 8; pass++) {
+    const res = expandMacroLineOnce(cur, objectMacros, funcMacros);
+    cur = res.text;
+    if (!res.changed) break;
+  }
+  return cur;
+}
+
+function extractDeclaredNamesFromDecl(strippedLine: string): string[] {
+  const noComment = strippedLine
+    .replace(/\/\/.*$/, "")
+    .replace(/;[\s\S]*$/, "")
+    .trim();
+  const typeMatch =
+    /^(?:(?:unsigned|signed|long|short|const|volatile)\s+)*(?:double|float|int|char|bool|void|size_t|uint8_t|uint16_t|uint32_t|int8_t|int16_t|int32_t)\b(?:\s*\*+)?\s+([\s\S]+)$/i.exec(
+      noComment,
+    );
+  if (!typeMatch) return [];
+  const names: string[] = [];
+  let depth = 0;
+  let cur = "";
+  const rhs = typeMatch[1]!;
+  for (let i = 0; i < rhs.length; i++) {
+    const c = rhs[i]!;
+    if (c === "(" || c === "[" || c === "{") depth++;
+    else if (c === ")" || c === "]" || c === "}") depth = Math.max(0, depth - 1);
+    else if (c === "," && depth === 0) {
+      const m = /^\s*\*?\s*([A-Za-z_][A-Za-z0-9_]*)/.exec(cur);
+      if (m) names.push(m[1]!);
+      cur = "";
+      continue;
+    }
+    cur += c;
+  }
+  const last = /^\s*\*?\s*([A-Za-z_][A-Za-z0-9_]*)/.exec(cur);
+  if (last) names.push(last[1]!);
+  return names;
 }
 
 export function preprocessCSegment(source: string, params: Record<string, string | number> = {}): PreprocessedC {
@@ -27,10 +208,14 @@ export function preprocessCSegment(source: string, params: Record<string, string
   const assignedPorts = new Set<string>();
   const includes: string[] = [];
   const defines = new Map<string, string>();
+  const objectMacros = new Map<string, string>();
+  const funcMacros = new Map<string, CFunctionMacro>();
+  const staticVars = new Set<string>();
 
   // Initialize defines from params
   for (const [k, v] of Object.entries(params)) {
-    defines.set(k, String(v));
+    const cleaned = typeof v === "string" ? v.replace(/\s*\[[^\]]*\]\s*$/, "").trim() : String(v);
+    defines.set(k, cleaned);
   }
 
   let numRealStates = 0;
@@ -60,23 +245,40 @@ export function preprocessCSegment(source: string, params: Record<string, string
 
       if (directive === "define") {
         const trimmedRest = rest.trim();
+        const funcMatch = /^([A-Za-z_][A-Za-z0-9_]*)\(([^)]*)\)\s*([\s\S]*)$/.exec(trimmedRest);
+        if (funcMatch) {
+          const macroName = funcMatch[1]!;
+          const macroParams = funcMatch[2]!
+            .split(",")
+            .map((p) => p.trim())
+            .filter(Boolean);
+          const macroBody = funcMatch[3]!.trim();
+          funcMacros.set(macroName, { params: macroParams, body: macroBody });
+          defines.set(macroName, macroBody || "1");
+          continue;
+        }
         const spaceIdx = trimmedRest.search(/\s/);
         if (spaceIdx === -1) {
           if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(trimmedRest)) {
             defines.set(trimmedRest, "1");
+            objectMacros.set(trimmedRest, "1");
           }
         } else {
           const name = trimmedRest.slice(0, spaceIdx);
           const val = trimmedRest.slice(spaceIdx).trim();
           if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) {
             defines.set(name, val);
+            objectMacros.set(name, val);
           }
         }
         continue;
       }
 
       if (directive === "undef") {
-        defines.delete(rest.trim());
+        const name = rest.trim();
+        defines.delete(name);
+        objectMacros.delete(name);
+        funcMacros.delete(name);
         continue;
       }
 
@@ -152,20 +354,31 @@ export function preprocessCSegment(source: string, params: Record<string, string
 
     if (!isCurrentBranchActive()) continue;
 
+    let expandedLine = expandMacros(rawLine, objectMacros, funcMacros);
+    // Track and strip leading `static` storage qualifier so the procedural C parser builds a normal decl node
+    if (/^\s*static\s+/.test(expandedLine)) {
+      const stripped = expandedLine.replace(/\bstatic\s+/, "");
+      for (const sName of extractDeclaredNamesFromDecl(stripped)) {
+        staticVars.add(sName);
+      }
+      expandedLine = stripped;
+    }
+
+    const expandedTrimmed = expandedLine.trim();
     // Scan for port references ($Port)
-    const portMatches = trimmed.matchAll(/\$([A-Za-z_][A-Za-z0-9_]*)/g);
+    const portMatches = expandedTrimmed.matchAll(/\$([A-Za-z_][A-Za-z0-9_]*)/g);
     for (const match of portMatches) {
       const portName = match[1]!;
       // Check if it appears on the LHS of assignment
-      const assignIdx = trimmed.indexOf("=");
-      if (assignIdx > 0 && trimmed.indexOf(match[0]) < assignIdx) {
+      const assignIdx = expandedTrimmed.indexOf("=");
+      if (assignIdx > 0 && expandedTrimmed.indexOf(match[0]) < assignIdx) {
         assignedPorts.add(portName);
       } else {
         referencedPorts.add(portName);
       }
     }
 
-    outputLines.push(rawLine);
+    outputLines.push(expandedLine);
   }
 
   return {
@@ -176,6 +389,8 @@ export function preprocessCSegment(source: string, params: Record<string, string
     assignedPorts,
     includes,
     defines,
+    funcMacros,
+    staticVars,
   };
 }
 

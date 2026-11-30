@@ -5,6 +5,42 @@ import { lintPscx } from "./lints/index.js";
 import { registerPscadSource } from "./model/workspace-registry.js";
 import { parsePscx } from "./parser/pscx-parser.js";
 
+const LSP_VALIDATOR_CACHE_LIMIT = 32;
+const parsedProjectByUri = new Map<string, { text: string; project: ReturnType<typeof parsePscx> }>();
+const parsedXmlByUri = new Map<string, { text: string; xmlDoc: ReturnType<typeof parseXmlSync> }>();
+
+function getCachedParsedProject(uri: string, text: string): ReturnType<typeof parsePscx> {
+  const cached = parsedProjectByUri.get(uri);
+  if (cached && cached.text === text) {
+    parsedProjectByUri.delete(uri);
+    parsedProjectByUri.set(uri, cached);
+    return cached.project;
+  }
+  const project = parsePscx(text);
+  if (parsedProjectByUri.size >= LSP_VALIDATOR_CACHE_LIMIT) {
+    const oldest = parsedProjectByUri.keys().next().value;
+    if (oldest !== undefined) parsedProjectByUri.delete(oldest);
+  }
+  parsedProjectByUri.set(uri, { text, project });
+  return project;
+}
+
+function getCachedXmlSync(uri: string, text: string): ReturnType<typeof parseXmlSync> {
+  const cached = parsedXmlByUri.get(uri);
+  if (cached && cached.text === text) {
+    parsedXmlByUri.delete(uri);
+    parsedXmlByUri.set(uri, cached);
+    return cached.xmlDoc;
+  }
+  const xmlDoc = parseXmlSync(text);
+  if (parsedXmlByUri.size >= LSP_VALIDATOR_CACHE_LIMIT) {
+    const oldest = parsedXmlByUri.keys().next().value;
+    if (oldest !== undefined) parsedXmlByUri.delete(oldest);
+  }
+  parsedXmlByUri.set(uri, { text, xmlDoc });
+  return xmlDoc;
+}
+
 export interface PscadLspDiagnostic {
   severity: 1 | 2 | 3 | 4;
   range: { start: { line: number; character: number }; end: { line: number; character: number } };
@@ -48,8 +84,9 @@ export function validatePscadDocumentCore(
   }
   registerPscadSource(opts.uri, text);
 
-  const project = parsePscx(text, opts.wasmTree !== undefined ? { cstTree: opts.wasmTree } : undefined);
-  const xmlErrors = project.xmlErrors !== undefined ? project.xmlErrors : parseXmlSync(text).errors;
+  const project =
+    opts.wasmTree !== undefined ? parsePscx(text, { cstTree: opts.wasmTree }) : getCachedParsedProject(opts.uri, text);
+  const xmlErrors = project.xmlErrors !== undefined ? project.xmlErrors : getCachedXmlSync(opts.uri, text).errors;
   if (xmlErrors.length > 0) {
     for (const err of xmlErrors) {
       const start = opts.positionAt(err.start);
@@ -158,7 +195,7 @@ export function getPscadCodeLenses(
   const showVerification = ctx.flags?.showVerification ?? false;
   const showDiagram = ctx.flags?.showDiagram ?? false;
 
-  const xmlDoc = parseXmlSync(text);
+  const xmlDoc = getCachedXmlSync(uri, text);
   if (xmlDoc.root) {
     const lineOffsets = computePscadLineOffsets(text);
     const walkPscad = (el: XmlElement): void => {

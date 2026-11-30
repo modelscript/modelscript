@@ -288,4 +288,89 @@ describe("SysML v2 CST-Guided Concrete Syntax Rewriting", () => {
     assert.strictEqual(res.renderHint, "immediate");
     assert.ok(res.edits.length >= 1, "SysML2DiagramBackend.applyEdits must not bail out on empty string");
   });
+
+  it("deletes SysML2 elements without substring collisions (p1 vs p10), ERROR nodes, or wiping single-line braces", async () => {
+    const { computeSysML2ElementDelete, computeSysML2ConnectionDelete } = await import("../src/diagram/edits.js");
+
+    const applySysmlEdits = (
+      base: string,
+      edits: Array<{
+        range: { start: { line: number; character: number }; end: { line: number; character: number } };
+        newText: string;
+      }>,
+    ) => {
+      const lines = base.split("\n");
+      const sorted = [...edits].sort((a, b) =>
+        b.range.start.line !== a.range.start.line
+          ? b.range.start.line - a.range.start.line
+          : b.range.start.character - a.range.start.character,
+      );
+      for (const e of sorted) {
+        const before = (lines[e.range.start.line] ?? "").slice(0, e.range.start.character);
+        const after = (lines[e.range.end.line] ?? "").slice(e.range.end.character);
+        const repl = (before + e.newText + after).split("\n");
+        lines.splice(e.range.start.line, e.range.end.line - e.range.start.line + 1, ...repl);
+      }
+      return lines.join("\n");
+    };
+
+    const doc = [
+      "package Net {",
+      "  part p1 : PortBlock;",
+      "  part p10 : PortBlock;",
+      "  part load : Load;",
+      "  connection c1 connect p1.out to load.in;",
+      "  connection c10 connect p10.out to load.in;",
+      "}",
+    ].join("\n");
+
+    const delEdits = computeSysML2ElementDelete(doc, ["p1"], null);
+    const afterDel = applySysmlEdits(doc, delEdits);
+    assert.ok(!afterDel.includes("part p1 :"), `p1 should be deleted:\n${afterDel}`);
+    assert.ok(!afterDel.includes("connect p1.out"), `p1 connection should be deleted:\n${afterDel}`);
+    assert.ok(afterDel.includes("part p10 : PortBlock;"), `p10 must remain intact:\n${afterDel}`);
+    assert.ok(
+      afterDel.includes("connection c10 connect p10.out to load.in;"),
+      `p10 connection must remain intact:\n${afterDel}`,
+    );
+
+    const connDelEdits = computeSysML2ConnectionDelete(doc, "p1", "load", null);
+    const afterConnDel = applySysmlEdits(doc, connDelEdits);
+    assert.ok(!afterConnDel.includes("connect p1.out"));
+    assert.ok(afterConnDel.includes("connect p10.out to load.in;"));
+
+    // Single-line package with shared braces + ERROR sibling node in CST
+    const singleLine = "package Compact { part a : A; part b : B; }";
+    const mockTree = {
+      rootNode: {
+        type: "Package",
+        startPosition: { row: 0, column: 0 },
+        endPosition: { row: 0, column: singleLine.length },
+        children: [
+          {
+            type: "ERROR",
+            text: "part a : A;",
+            startPosition: { row: 0, column: 0 },
+            endPosition: { row: 0, column: singleLine.length },
+            children: [{ type: "Name", text: "a" }],
+          },
+          {
+            type: "PartUsage",
+            startPosition: { row: 0, column: 18 },
+            endPosition: { row: 0, column: 29 },
+            children: [{ type: "Name", text: "a" }],
+          },
+          {
+            type: "PartUsage",
+            startPosition: { row: 0, column: 30 },
+            endPosition: { row: 0, column: 41 },
+            children: [{ type: "Name", text: "b" }],
+          },
+        ],
+      },
+    };
+    const singleEdits = computeSysML2ElementDelete(singleLine, ["a"], mockTree);
+    const afterSingle = applySysmlEdits(singleLine, singleEdits);
+    assert.strictEqual(afterSingle, "package Compact { part b : B; }");
+  });
 });

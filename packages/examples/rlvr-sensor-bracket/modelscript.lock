@@ -1,0 +1,28 @@
+{
+  "lockfileVersion": 1,
+  "manifestSha256": "ad1510de5a1182fe7426ba00fd34e467aa89f2a39d00e900db6d73c4fc8983a5",
+  "name": "ansatz/cantilever-sensor-bracket",
+  "rlvr": {
+    "checksSha256": {
+      "checks/gold_bracket.scad": "3dd2cae8aad5d48943331c5e9f3826cf8c52fa04d76ca3eda95a247c7baac4cc",
+      "checks/hack_disconnected_islands.scad": "a2d3b1c6cf03314b52496f0c25aec0a7dd2da8e7da4c8eb6ae7e0a589499ef83",
+      "checks/hack_zero_cube.scad": "ba44c8fedbc77f53c48c0b679b864d6c4d0c3028e4582fbc8e91d41070f727d6",
+      "checks/near_miss_collision.scad": "6210f07f575c9d42dda2acaf72d02023313b14750e4a5c74576b9e81450f8d47"
+    },
+    "ciBadge": "gold-certified",
+    "episodeMode": "single-turn",
+    "harnessSha256": {
+      "harness/KeepOutZone.scad": "9ddf888260a73aabdd1c456ae2dd5d103cdb1670f0b7d6b4efc0be4e2ded65fe"
+    },
+    "modality": "cad",
+    "modelscriptVersion": "1.0.0",
+    "seeds": [
+      101,
+      202,
+      303,
+      404,
+      505
+    ]
+  },
+  "version": "1.0.0"
+}

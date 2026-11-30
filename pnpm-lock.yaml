@@ -252,6 +252,9 @@ importers:
       '@modelscript/relap5':
         specifier: workspace:*
         version: link:../../languages/relap5
+      '@modelscript/rlvr-core':
+        specifier: workspace:*
+        version: link:../../packages/rlvr-core
       '@modelscript/rocets':
         specifier: workspace:*
         version: link:../../languages/rocets
@@ -850,6 +853,9 @@ importers:
       '@modelscript/rinex':
         specifier: workspace:*
         version: link:../../languages/rinex
+      '@modelscript/rlvr-core':
+        specifier: workspace:*
+        version: link:../../packages/rlvr-core
       '@modelscript/rocets':
         specifier: workspace:*
         version: link:../../languages/rocets
@@ -1324,6 +1330,9 @@ importers:
       '@modelscript/usd':
         specifier: workspace:*
         version: link:../../languages/usd
+      '@modelscript/webgpu-slm':
+        specifier: workspace:*
+        version: link:../../packages/webgpu-slm
       '@monaco-editor/react':
         specifier: ^4.7.0
         version: 4.7.0(monaco-editor@0.55.1)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -1351,6 +1360,9 @@ importers:
       '@tanstack/react-virtual':
         specifier: ^3.13.21
         version: 3.14.26(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      '@wllama/wllama':
+        specifier: ^4.0.0
+        version: 4.0.0
       axios:
         specifier: ^1.20.0
         version: 1.21.1(debug@4.4.3(supports-color@7.2.0))(supports-color@7.2.0)
@@ -5258,6 +5270,9 @@ importers:
       '@modelscript/ampl':
         specifier: workspace:*
         version: link:../../languages/ampl
+      '@modelscript/atopile':
+        specifier: workspace:*
+        version: link:../../languages/atopile
       '@modelscript/cad':
         specifier: workspace:*
         version: link:../cad
@@ -5288,6 +5303,12 @@ importers:
       '@modelscript/gdsii':
         specifier: workspace:*
         version: link:../../languages/gdsii
+      '@modelscript/gerber':
+        specifier: workspace:*
+        version: link:../../languages/gerber
+      '@modelscript/kicad':
+        specifier: workspace:*
+        version: link:../../languages/kicad
       '@modelscript/lsp':
         specifier: workspace:*
         version: link:../lsp
@@ -5351,6 +5372,9 @@ importers:
       '@modelscript/usd':
         specifier: workspace:*
         version: link:../../languages/usd
+      '@modelscript/webgpu-slm':
+        specifier: workspace:*
+        version: link:../webgpu-slm
       '@monaco-editor/react':
         specifier: ^4.7.0
         version: 4.7.0(monaco-editor@0.55.1)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -6374,6 +6398,9 @@ importers:
       '@modelscript/ran':
         specifier: workspace:*
         version: link:../../languages/ran
+      '@modelscript/rlvr-core':
+        specifier: workspace:*
+        version: link:../rlvr-core
       '@modelscript/runtime':
         specifier: workspace:*
         version: link:../runtime
@@ -6433,6 +6460,45 @@ importers:
         specifier: ^5.9.3
         version: 5.9.3
 
+  packages/pdk-gf180mcu:
+    dependencies:
+      '@modelscript/eda':
+        specifier: workspace:*
+        version: link:../eda
+    devDependencies:
+      rimraf:
+        specifier: ^6.1.0
+        version: 6.1.4
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+
+  packages/pdk-ihp-sg13g2:
+    dependencies:
+      '@modelscript/eda':
+        specifier: workspace:*
+        version: link:../eda
+    devDependencies:
+      rimraf:
+        specifier: ^6.1.0
+        version: 6.1.4
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+
+  packages/pdk-sky130:
+    dependencies:
+      '@modelscript/eda':
+        specifier: workspace:*
+        version: link:../eda
+    devDependencies:
+      rimraf:
+        specifier: ^6.1.0
+        version: 6.1.4
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+
   packages/react:
     dependencies:
       '@modelscript/design-tokens':
@@ -6463,6 +6529,40 @@ importers:
       react-dom:
         specifier: ^19.2.7
         version: 19.3.1(react@19.3.1)
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+
+  packages/rlvr-core:
+    dependencies:
+      '@modelscript/cad':
+        specifier: workspace:*
+        version: link:../cad
+      '@modelscript/dsl':
+        specifier: workspace:*
+        version: link:../dsl
+      '@modelscript/modelica':
+        specifier: workspace:*
+        version: link:../../languages/modelica
+      '@modelscript/runtime':
+        specifier: workspace:*
+        version: link:../runtime
+      '@modelscript/scad':
+        specifier: workspace:*
+        version: link:../../languages/scad
+      '@modelscript/simulate':
+        specifier: workspace:*
+        version: link:../simulate
+      '@modelscript/spice':
+        specifier: workspace:*
+        version: link:../../languages/spice
+    devDependencies:
+      '@types/node':
+        specifier: ^25.3.2
+        version: 25.9.9
+      rimraf:
+        specifier: ^6.1.0
+        version: 6.1.4
       typescript:
         specifier: ^5.9.3
         version: 5.9.3
@@ -6601,6 +6701,25 @@ importers:
       '@types/node':
         specifier: ^25.3.2
         version: 25.9.9
+      rimraf:
+        specifier: ^6.1.0
+        version: 6.1.4
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+
+  packages/webgpu-slm:
+    dependencies:
+      '@modelscript/runtime':
+        specifier: workspace:*
+        version: link:../runtime
+    devDependencies:
+      '@types/node':
+        specifier: ^25.3.2
+        version: 25.9.9
+      assemblyscript:
+        specifier: ^0.28.19
+        version: 0.28.20
       rimraf:
         specifier: ^6.1.0
         version: 6.1.4
@@ -9064,6 +9183,9 @@ packages:
 
   '@webgpu/types@0.1.74':
     resolution: {integrity: sha512-lgiI4hbuLcI9unnm2cL/tvCaQU45dp0xcLWJh5uB/9MBGvIA4F8XIk7nSiBeg+K4xWGYwgZKn80LmERI5CxoTA==}
+
+  '@wllama/wllama@4.0.0':
+    resolution: {integrity: sha512-fIDWRlHPT9J+kLQouL0PPSVYfrnNz3WkKRA2QvJCW+gd8Fk50MNfe1tj/per7EG60CQwd8gFvaK/DoHHzttnJA==}
 
   '@xmldom/xmldom@0.9.12':
     resolution: {integrity: sha512-5AXjrcMClTryPe9LgZrygpB1lj7s0S9E0+W+AHaVKAVyHanafK86iPSvG5xHVSp/jC+VH1UXu0TAEmY279xH7A==}
@@ -16165,6 +16287,8 @@ snapshots:
       - typescript
 
   '@webgpu/types@0.1.74': {}
+
+  '@wllama/wllama@4.0.0': {}
 
   '@xmldom/xmldom@0.9.12': {}
 

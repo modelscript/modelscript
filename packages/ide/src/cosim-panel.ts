@@ -564,6 +564,10 @@ export class CosimViewProvider implements vscode.WebviewViewProvider, vscode.Dis
 
   // ── Publish Model ──
 
+  public async publishParticipant(sessionId: string): Promise<void> {
+    return this.publishCurrentModel(sessionId);
+  }
+
   private async publishCurrentModel(sessionId: string): Promise<void> {
     const editor = vscode.window.activeTextEditor;
     if (!editor) {
@@ -571,25 +575,85 @@ export class CosimViewProvider implements vscode.WebviewViewProvider, vscode.Dis
       return;
     }
 
+    const uri = editor.document.uri.toString();
+    const rawFileName = editor.document.uri.path.split("/").pop() ?? "Model";
+    const modelName = rawFileName.replace(/\.[^.]+$/, "") || "Model";
+    const language = editor.document.languageId || "modelscript";
+    const source = editor.document.getText();
+
+    let lspError: string | undefined;
+
     try {
-      const uri = editor.document.uri.toString();
       // Request the LSP server to simulate and register the model
-      const result = await this.client.sendRequest<{
+      const result = await this.client?.sendRequest<{
         ok: boolean;
         participantId?: string | undefined;
         error?: string | undefined;
       }>("modelscript/publishParticipant", { uri, sessionId });
 
-      if (result.ok) {
-        vscode.window.showInformationMessage(`Published model as participant: ${result.participantId}`);
+      if (result?.ok) {
+        vscode.window.showInformationMessage(`Published model as participant: ${result.participantId ?? modelName}`);
         void this.fetchSessionParticipants(sessionId);
-      } else {
-        vscode.window.showErrorMessage(`Failed to publish: ${result.error}`);
+        return;
       }
+      lspError = result?.error ?? "LSP publish returned ok: false";
     } catch (e) {
-      // Fall back to API-based simulation registration
-      vscode.window.showWarningMessage(`LSP publish not supported yet. Use the API to register participants.`);
-      console.error("[cosim] publish error:", e);
+      lspError = e instanceof Error ? e.message : String(e);
+      console.error("[cosim] LSP publish unavailable, attempting fallback:", e);
+    }
+
+    // Fallback: register locally if running in local mode, otherwise register via Co-Sim REST API
+    if (this.localEngine.isLocalMode) {
+      this.localEngine.localPublishModel(sessionId);
+      return;
+    }
+
+    const apiUrl = this.getApiUrl().trim();
+    if (!apiUrl) {
+      vscode.window.showErrorMessage(
+        `Failed to publish participant '${modelName}': ${lspError ?? "LSP publish unavailable"} and no co-simulation API URL is configured. Set 'modelscript.cosim.apiUrl' or enable Browser-Local Mode.`,
+      );
+      return;
+    }
+
+    try {
+      const normalizedApiUrl = apiUrl.replace(/\/+$/, "");
+      const resp = await fetch(
+        `${normalizedApiUrl}/api/v1/cosim/sessions/${encodeURIComponent(sessionId)}/participants`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            uri,
+            name: modelName,
+            modelName,
+            language,
+            source,
+          }),
+        },
+      );
+
+      if (resp.ok) {
+        const data = (await resp.json().catch(() => ({}))) as {
+          participantId?: string | undefined;
+          id?: string | undefined;
+        };
+        const participantId = data.participantId ?? data.id ?? modelName;
+        vscode.window.showInformationMessage(`Published model as participant: ${participantId}`);
+        await this.fetchSessionParticipants(sessionId);
+        return;
+      }
+
+      const errText = await resp.text().catch(() => resp.statusText);
+      vscode.window.showErrorMessage(
+        `Failed to publish participant '${modelName}' via API (${resp.status}): ${errText || resp.statusText}. Verify session '${sessionId}' exists or enable Browser-Local Mode.`,
+      );
+    } catch (apiErr) {
+      const reason = apiErr instanceof Error ? apiErr.message : String(apiErr);
+      vscode.window.showErrorMessage(
+        `Failed to publish participant '${modelName}' to session '${sessionId}': ${reason}. Check co-simulation API connectivity ('${apiUrl}') or enable Browser-Local Mode.`,
+      );
+      console.error("[cosim] API publish fallback error:", apiErr);
     }
   }
 

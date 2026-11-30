@@ -204,6 +204,12 @@ export function lowerVerilogToDae(
 
       case "replicate":
         return expr.elements.length > 0 ? lowerExpr(expr.elements[0]!) : builder.addIntLiteral(0);
+
+      case "call":
+        return builder.addIntLiteral(0);
+
+      case "member":
+        return lowerExpr(expr.target);
     }
   };
 

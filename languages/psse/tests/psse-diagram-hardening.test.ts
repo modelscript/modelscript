@@ -70,7 +70,7 @@ describe("PSS/E Diagram & Parser Hardening", () => {
     const props2 = await backend.getComponentProperties!({ uri, componentName: "bus_2" });
     assert.equal(props2?.values?.["orientation"], 0);
 
-    // Simultaneous move + rotate on bus_2 (no existing '/') writes BOTH @pos and @orient without collision
+    // Simultaneous move + rotate on bus_2 persists into `.sld` sidecar without mutating `.raw`
     const editRes = await backend.applyEdits!({
       uri,
       seq: 1,
@@ -79,10 +79,34 @@ describe("PSS/E Diagram & Parser Hardening", () => {
         { type: "rotate", item: { id: "bus_2", name: "bus_2", x: 522, y: 380, rotation: 90 } },
       ],
     });
-    currentDoc = applyEditsToString(currentDoc, editRes.edits);
-    const reparsed = parseRaw(currentDoc);
-    assert.deepEqual(reparsed.buses.get(2)?.position, { x: 600, y: 400 });
-    assert.equal(reparsed.buses.get(2)?.orientation, 90);
+    assert.equal(editRes.edits.length, 0, "Spatial move/rotate must keep .raw untouched");
+    assert.equal(editRes.sidecarUri, "file:///workspace/orient.sld");
+    assert.ok(editRes.sidecarContent?.includes("BUS, 2, 600.0, 400.0"));
+
+    const overlaidData = await backend.getData!({ uri, sidecarContent: editRes.sidecarContent });
+    const cells =
+      (
+        overlaidData as {
+          cells?: Array<{
+            id: string;
+            x?: number;
+            y?: number;
+            width?: number;
+            height?: number;
+            data?: Record<string, unknown>;
+          }>;
+        }
+      )?.cells ?? [];
+    const overlaidBus1 = cells.find((c) => c.id === "bus_1");
+    const overlaidBus2 = cells.find((c) => c.id === "bus_2");
+    assert.ok(overlaidBus1 && overlaidBus2);
+    // Legacy @pos(300, 200) @orient(90) still honored on bus_1
+    assert.equal(overlaidBus1.data?.["orientation"], 90);
+    assert.equal(Math.round((overlaidBus1.x ?? 0) + (overlaidBus1.width ?? 0) / 2), 300);
+    // Sidecar position + orientation honored on bus_2
+    assert.equal(overlaidBus2.data?.["orientation"], 90);
+    assert.equal(Math.round((overlaidBus2.x ?? 0) + (overlaidBus2.width ?? 0) / 2), 600);
+    assert.equal(Math.round((overlaidBus2.y ?? 0) + (overlaidBus2.height ?? 0) / 2), 400);
 
     // Fallback writeback preserves existing @orient(90) when editing another field on a malformed/truncated line
     const malformedBusRaw = [

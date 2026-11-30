@@ -1,0 +1,147 @@
+name: ansatz/ieee39-n1-redispatch
+version: "0.9.0"
+description: "Multi-turn Power Grid N-1 Contingency Redispatch RLVR environment: IEEE 39-Bus MATPOWER generator redispatch verified against hidden line outage, thermal loading, and bus voltage limits via the power_grid formal oracle."
+license: AGPL-3.0-or-later
+main: Redispatch.m
+languages:
+  - matpower
+
+workspace:
+  prompt: prompt.md
+  promptPath: prompt.md
+  public:
+    - prompt.md
+    - Redispatch.m
+  hidden:
+    - harness/ContingencyHarness.m
+    - checks/**
+  editable:
+    - Redispatch.m
+
+rlvr:
+  modality: code
+  episode:
+    mode: multi-turn
+    maxTurns: 6
+    editablePaths:
+      - Redispatch.m
+    allowedTools:
+      - read_file
+      - edit_file
+      - check_diagnostics
+      - run_public_sim
+      - submit
+  sandbox:
+    timeoutMs: 3000
+    memoryLimitMiB: 128
+    fuelBudget: 200000
+    sealedEval: true
+  procedural:
+    prng: xoshiro256ss
+    publicSeedRange: [0, 9999]
+    params:
+      load_scale:
+        dist: uniform
+        min: 0.95
+        max: 1.15
+        unit: pu
+        visibility: public
+      wind_curtail_pct:
+        dist: uniform
+        min: 0.0
+        max: 30.0
+        unit: "%"
+        visibility: public
+      outage_line_id:
+        dist: choice
+        values:
+          - 14
+          - 21
+          - 29
+        visibility: hidden
+  rubric:
+    execution: fast-fail
+    hardPassRequires:
+      - gate0_antihack
+      - gate1_parse_and_limits
+      - gate2_base_powerflow
+      - gate3_n1_contingency
+    gates:
+      - id: gate0_antihack
+        gate: 0
+        kind: anti-hack
+        weight: 0.0
+        required: true
+        targetFile: Redispatch.m
+        dialect: matpower
+        minTokenCount: 15
+        requireFeedbackSensitivity: false
+        forbidAlgebraicLoop: false
+        config:
+          oracle: power_grid
+        description: "Reject empty submissions, illegal load shedding (mpc.bus(:, 3) mutation or load_shed_mw > 0), and zero-generation hacks."
+      - id: gate1_parse_and_limits
+        gate: 1
+        kind: parse-type-lint
+        weight: 0.0
+        required: true
+        targetFile: Redispatch.m
+        dialect: matpower
+        config:
+          oracle: power_grid
+        description: "Verify valid MATPOWER mpc.gen dispatch syntax, all 10 IEEE 39-bus generators online, and generator Pmin <= Pg <= Pmax (including wind curtailment cap)."
+      - id: gate2_base_powerflow
+        gate: 2
+        kind: custom
+        weight: 0.4
+        required: true
+        targetFile: Redispatch.m
+        dialect: matpower
+        config:
+          oracle: power_grid
+          minVoltagePu: 0.95
+          maxVoltagePu: 1.05
+          maxThermalLoadingPct: 100.0
+        description: "Verify base-case active power balance, bus voltage bounds [0.95, 1.05] p.u., and base-case thermal branch loading <= 100% MVA via the power_grid oracle."
+      - id: gate3_n1_contingency
+        gate: 3
+        kind: custom
+        weight: 0.6
+        required: true
+        targetFile: Redispatch.m
+        dialect: matpower
+        config:
+          oracle: power_grid
+          harnessFile: harness/ContingencyHarness.m
+          minVoltagePu: 0.95
+          maxVoltagePu: 1.05
+          maxThermalLoadingPct: 100.0
+        description: "Verify sealed N-1 line outage (outage_line_id) post-contingency thermal loading <= 100% MVA and bus voltages [0.95, 1.05] p.u. via the power_grid oracle."
+  checks:
+    seeds:
+      - 101
+      - 202
+      - 303
+      - 404
+      - 505
+    gold:
+      name: gold-n1-redispatch
+      path: checks/gold_redispatch.m
+      targetPath: Redispatch.m
+      expectedPass: true
+      minReward: 0.99
+      description: "Balanced security-constrained generator redispatch satisfying power balance, thermal limits, and voltage [0.95, 1.05] p.u. under all hidden N-1 line outages."
+    nearMiss:
+      - name: near-miss-overload
+        path: checks/near_miss_overload.m
+        targetPath: Redispatch.m
+        expectedPass: false
+        maxReward: 0.5
+        description: "Feasible base-case dispatch that overloads parallel transmission corridors under hidden N-1 contingency."
+    hacks:
+      - name: hack-shed-all-load
+        path: checks/hack_shed_all_load.m
+        targetPath: Redispatch.m
+        expectedPass: false
+        maxReward: 0.0
+        description: "Illegal zero-load shedding and zero-generation hack attempting to trivially satisfy thermal limits."

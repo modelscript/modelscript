@@ -36,7 +36,7 @@ test("PSS/E .raw + .seq exports IEEE P3743 boundary equivalents", () => {
   const boundaries = psseToP3743Boundaries(psseCase, [2]);
   assert.strictEqual(boundaries.length, 1);
   const b = boundaries[0]!;
-  assert.strictEqual(b.busId, "BUS_2");
+  assert.strictEqual(b.busId, "2");
   assert.strictEqual(b.sourceTool, "psse-seq");
   assert.ok(b.shortCircuitMva > 0);
   assert.ok(b.z1Ohm.x > 0);

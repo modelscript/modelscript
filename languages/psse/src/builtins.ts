@@ -5,6 +5,7 @@ import type { DAEBuilder, UnifiedWorkspace } from "@modelscript/runtime";
 import { lowerPsseComponentToDae, type PsseComponentLowerOptions } from "./dae/psse-to-dae.js";
 import { DYR_MODEL_SCHEMAS, isLikelyDyrContent, parseDyr, type DyrModelSchema } from "./parser/dyr-parser.js";
 import { parseRaw } from "./parser/raw-parser.js";
+import { parseRawToSoa } from "./parser/raw-soa.js";
 import { parseSeq } from "./parser/seq-parser.js";
 import type { PsseCase, PsseDyrCase, PsseDyrCategory } from "./types.js";
 
@@ -988,12 +989,55 @@ export function buildPsseBuiltinSymbols(): DslBuiltinSymbol[] {
   ];
 }
 
+const MAX_INDEX_CHILDREN = 2000;
+
 /**
- * Declarative `language({ indexing: { indexFile } })` hook for `.raw` and `.dyr` documents.
+ * Declarative `language({ indexing: { indexFile } })` hook for `.raw`, `.dyr`, `.seq`,
+ * and companion PSS/E documents.
  */
 export function indexPsseDocument(ctx: DslIndexFileContext): void {
   const { uri, text } = ctx;
-  if (uri.toLowerCase().endsWith(".seq")) {
+  const lowerUri = uri.toLowerCase();
+
+  if (lowerUri.endsWith(".sav") || lowerUri.endsWith(".out")) {
+    ctx.emitSymbol({
+      name: lowerUri.endsWith(".sav") ? "PsseSavedCaseBinary" : "PsseOutputChannelsBinary",
+      kind: "Class",
+      ruleName: lowerUri.endsWith(".sav") ? "psse_sav_binary" : "psse_out_binary",
+      startOffset: 0,
+      endOffset: text.length,
+      metadata: { classPrefixes: ["model"], binaryFormat: true },
+      children: [],
+    });
+    return;
+  }
+
+  if (
+    lowerUri.endsWith(".con") ||
+    lowerUri.endsWith(".mon") ||
+    lowerUri.endsWith(".sub") ||
+    lowerUri.endsWith(".idv")
+  ) {
+    const extRule = lowerUri.endsWith(".con")
+      ? "psse_con_file"
+      : lowerUri.endsWith(".mon")
+        ? "psse_mon_file"
+        : lowerUri.endsWith(".sub")
+          ? "psse_sub_file"
+          : "psse_idv_file";
+    ctx.emitSymbol({
+      name: extRule === "psse_idv_file" ? "PsseIdvMacro" : "PsseAuxFile",
+      kind: "Class",
+      ruleName: extRule,
+      startOffset: 0,
+      endOffset: text.length,
+      metadata: { classPrefixes: ["model"] },
+      children: [],
+    });
+    return;
+  }
+
+  if (lowerUri.endsWith(".seq")) {
     const seqCase = parseSeq(text);
     ctx.setParsedModel(seqCase, "seq");
     ctx.emitSymbol({
@@ -1038,7 +1082,7 @@ export function indexPsseDocument(ctx: DslIndexFileContext): void {
     return;
   }
 
-  const isDyr = uri.toLowerCase().endsWith(".dyr") || isLikelyDyrContent(text);
+  const isDyr = lowerUri.endsWith(".dyr") || (!lowerUri.endsWith(".raw") && isLikelyDyrContent(text));
 
   if (isDyr) {
     const dyrCase = parseDyr(text);
@@ -1063,7 +1107,7 @@ export function indexPsseDocument(ctx: DslIndexFileContext): void {
         classPrefixes: ["model"],
         recordCount: dyrCase.records.length,
       },
-      children: dyrCase.records.map((rec) => ({
+      children: dyrCase.records.slice(0, MAX_INDEX_CHILDREN).map((rec) => ({
         name: `Dyr_${rec.model}_${rec.ibus}_${rec.id}`,
         kind: "Component",
         ruleName: "psse_dyr_record",
@@ -1082,7 +1126,52 @@ export function indexPsseDocument(ctx: DslIndexFileContext): void {
     return;
   }
 
-  // Otherwise parse as PSS/E .raw power flow case
+  // Otherwise parse as PSS/E .raw power flow case using zero-GC SoA fast path on large (>2,000 bus) grids
+  const soa = parseRawToSoa(text);
+  if (soa.nBuses > MAX_INDEX_CHILDREN) {
+    const children: DslBuiltinSymbol[] = [];
+    const emitCount = Math.min(soa.nBuses, MAX_INDEX_CHILDREN);
+    for (let idx = 0; idx < emitCount; idx++) {
+      const id = soa.busId[idx]!;
+      children.push({
+        name: `Bus_${id}`,
+        aliases: [String(id)],
+        kind: "Component",
+        ruleName: "psse_component",
+        startOffset: 0,
+        endOffset: 0,
+        metadata: {
+          busNumber: id,
+          baseKv: soa.busBaseKv[idx]!,
+          ide: soa.busIde[idx]!,
+          vm: soa.busVm[idx]!,
+          va: soa.busVaDeg[idx]!,
+        },
+      });
+    }
+    ctx.setParsedModel(soa, "raw_soa");
+    ctx.emitSymbol({
+      name: "PsseCase",
+      kind: "Class",
+      ruleName: "psse_case",
+      startOffset: 0,
+      endOffset: text.length,
+      metadata: {
+        classPrefixes: ["model"],
+        sbase: soa.header.sbase,
+        rev: soa.header.rev,
+        basfrq: soa.header.basfrq,
+        nBuses: soa.nBuses,
+        nBranches: soa.nBranches,
+        nGenerators: soa.nGenerators,
+        nLoads: soa.nLoads,
+        indexedTruncated: true,
+      },
+      children,
+    });
+    return;
+  }
+
   const parsedCase = parseRaw(text);
   const companionDyrUri = ctx.findCompanionUri([".dyr"]) ?? ctx.listDocumentUris(".dyr")[0];
   if (companionDyrUri) {
@@ -1093,112 +1182,141 @@ export function indexPsseDocument(ctx: DslIndexFileContext): void {
   }
   ctx.setParsedModel<PsseCase>(parsedCase, "raw");
 
-  const children = [];
+  const children: DslBuiltinSymbol[] = [];
+  const pushChild = (sym: DslBuiltinSymbol): boolean => {
+    if (children.length >= MAX_INDEX_CHILDREN) return false;
+    children.push(sym);
+    return true;
+  };
 
   for (const b of parsedCase.buses.values()) {
-    children.push({
-      name: `Bus_${b.i}`,
-      aliases: [String(b.i)],
-      kind: "Component",
-      ruleName: "psse_component",
-      startOffset: b.span?.startOffset ?? 0,
-      endOffset: b.span?.endOffset ?? 0,
-      metadata: {
-        busNumber: b.i,
-        busName: b.name,
-        baseKv: b.baseKv,
-        ide: b.ide,
-        vm: b.vm,
-        va: b.va,
-      },
-    });
+    if (
+      !pushChild({
+        name: `Bus_${b.i}`,
+        aliases: [String(b.i)],
+        kind: "Component",
+        ruleName: "psse_component",
+        startOffset: b.span?.startOffset ?? 0,
+        endOffset: b.span?.endOffset ?? 0,
+        metadata: {
+          busNumber: b.i,
+          busName: b.name,
+          baseKv: b.baseKv,
+          ide: b.ide,
+          vm: b.vm,
+          va: b.va,
+        },
+      })
+    ) {
+      break;
+    }
   }
 
   for (const g of parsedCase.generators) {
-    children.push({
-      name: `Gen_${g.i}_${g.id}`,
-      kind: "Component",
-      ruleName: "psse_component",
-      startOffset: g.span?.startOffset ?? 0,
-      endOffset: g.span?.endOffset ?? 0,
-      metadata: {
-        busNumber: g.i,
-        genId: g.id,
-        pg: g.pg,
-        qg: g.qg,
-        status: g.stat,
-      },
-    });
+    if (
+      !pushChild({
+        name: `Gen_${g.i}_${g.id}`,
+        kind: "Component",
+        ruleName: "psse_component",
+        startOffset: g.span?.startOffset ?? 0,
+        endOffset: g.span?.endOffset ?? 0,
+        metadata: {
+          busNumber: g.i,
+          genId: g.id,
+          pg: g.pg,
+          qg: g.qg,
+          status: g.stat,
+        },
+      })
+    ) {
+      break;
+    }
   }
 
   for (const br of parsedCase.branches) {
-    children.push({
-      name: `Branch_${br.i}_${br.j}_${br.ckt}`,
-      kind: "Component",
-      ruleName: "psse_component",
-      startOffset: br.span?.startOffset ?? 0,
-      endOffset: br.span?.endOffset ?? 0,
-      metadata: {
-        fromBus: br.i,
-        toBus: br.j,
-        ckt: br.ckt,
-        r: br.r,
-        x: br.x,
-        rateA: br.rateA,
-        status: br.st,
-      },
-    });
+    if (
+      !pushChild({
+        name: `Branch_${br.i}_${br.j}_${br.ckt}`,
+        kind: "Component",
+        ruleName: "psse_component",
+        startOffset: br.span?.startOffset ?? 0,
+        endOffset: br.span?.endOffset ?? 0,
+        metadata: {
+          fromBus: br.i,
+          toBus: br.j,
+          ckt: br.ckt,
+          r: br.r,
+          x: br.x,
+          rateA: br.rateA,
+          status: br.st,
+        },
+      })
+    ) {
+      break;
+    }
   }
 
   for (const t of parsedCase.transformers) {
-    children.push({
-      name: `Xfmr_${t.i}_${t.j}_${t.ckt}`,
-      kind: "Component",
-      ruleName: "psse_component",
-      startOffset: t.span?.startOffset ?? 0,
-      endOffset: t.span?.endOffset ?? 0,
-      metadata: {
-        fromBus: t.i,
-        toBus: t.j,
-        ckt: t.ckt,
-        windv1: t.windv1,
-        status: t.stat,
-      },
-    });
+    if (
+      !pushChild({
+        name: `Xfmr_${t.i}_${t.j}_${t.ckt}`,
+        kind: "Component",
+        ruleName: "psse_component",
+        startOffset: t.span?.startOffset ?? 0,
+        endOffset: t.span?.endOffset ?? 0,
+        metadata: {
+          fromBus: t.i,
+          toBus: t.j,
+          ckt: t.ckt,
+          windv1: t.windv1,
+          status: t.stat,
+        },
+      })
+    ) {
+      break;
+    }
   }
 
   for (const l of parsedCase.loads) {
-    children.push({
-      name: `Load_${l.i}_${l.id}`,
-      kind: "Component",
-      ruleName: "psse_component",
-      startOffset: l.span?.startOffset ?? 0,
-      endOffset: l.span?.endOffset ?? 0,
-      metadata: {
-        busNumber: l.i,
-        loadId: l.id,
-        pl: l.pl,
-        ql: l.ql,
-        status: l.status,
-      },
-    });
+    if (
+      !pushChild({
+        name: `Load_${l.i}_${l.id}`,
+        kind: "Component",
+        ruleName: "psse_component",
+        startOffset: l.span?.startOffset ?? 0,
+        endOffset: l.span?.endOffset ?? 0,
+        metadata: {
+          busNumber: l.i,
+          loadId: l.id,
+          pl: l.pl,
+          ql: l.ql,
+          status: l.status,
+        },
+      })
+    ) {
+      break;
+    }
   }
 
   for (const s of parsedCase.fixedShunts) {
-    children.push({
-      name: `Shunt_${s.i}_${s.id}`,
-      kind: "Component",
-      ruleName: "psse_component",
-      startOffset: s.span?.startOffset ?? 0,
-      endOffset: s.span?.endOffset ?? 0,
-      metadata: {
-        busNumber: s.i,
-        shuntId: s.id,
-        gl: s.gl,
-        bl: s.bl,
-        status: s.status,
-      },
-    });
+    if (
+      !pushChild({
+        name: `Shunt_${s.i}_${s.id}`,
+        kind: "Component",
+        ruleName: "psse_component",
+        startOffset: s.span?.startOffset ?? 0,
+        endOffset: s.span?.endOffset ?? 0,
+        metadata: {
+          busNumber: s.i,
+          shuntId: s.id,
+          gl: s.gl,
+          bl: s.bl,
+          status: s.status,
+        },
+      })
+    ) {
+      break;
+    }
   }
 
   const rawTitle = parsedCase.title1?.trim();

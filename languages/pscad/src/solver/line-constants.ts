@@ -21,6 +21,7 @@
  */
 
 import { createUniversalLineModel, type UniversalLineModelData } from "./universal-line-model.js";
+import { gustavsenVectorFit } from "./vector-fitting.js";
 
 // Physical constants
 const MU_0 = 4.0 * Math.PI * 1e-7; // Permeability of free space (H/m)
@@ -452,19 +453,26 @@ export class LineConstantsSolver {
     const velClamped = Math.min(C_LIGHT / 1000.0, vel);
     const tau = lengthKm / velClamped;
 
-    // Vector Fitting on normalized propagation function H(omega) = exp(-alpha * length)
+    // Vector Fitting on full complex delay-compensated propagation function H(jw) = exp(-(gamma(jw)*L - j*w*tauHf))
+    const lenM = lengthKm * 1000.0;
+    const wLast = 2.0 * Math.PI * (frequencies[frequencies.length - 1] ?? 1e5);
+    const zLast = z1List[z1List.length - 1] ?? { re: 0, im: wLast * l1_60 };
+    const gammaLast = cSqrt(cMul(zLast, { re: 1e-12, im: wLast * c1_60 }));
+    const tauHf = wLast > 0 ? (gammaLast.im * lenM) / wLast : tau;
     const hMagList: number[] = [];
+    const hPhaseList: number[] = [];
     for (let k = 0; k < frequencies.length; k++) {
       const z1 = z1List[k]!;
       const omega = 2.0 * Math.PI * frequencies[k]!;
       const y1 = { re: 1e-12, im: omega * c1_60 };
       const zy = cMul(z1, y1);
       const gamma = cSqrt(zy);
-      const alpha = gamma.re; // Np/m
-      const hVal = Math.exp(-alpha * (lengthKm * 1000.0));
-      hMagList.push(Math.max(1e-4, Math.min(1.0, hVal)));
+      const hMag = Math.max(1e-4, Math.min(1.0, Math.exp(-gamma.re * lenM)));
+      const phaseExcess = -(gamma.im * lenM - omega * tauHf);
+      hMagList.push(hMag);
+      hPhaseList.push(phaseExcess);
     }
-    const rationalFit = this.vectorFitFrequencyResponse(frequencies, hMagList, options.numPoles ?? 6);
+    const rationalFit = this.vectorFitFrequencyResponse(frequencies, hMagList, options.numPoles ?? 6, hPhaseList);
 
     return {
       towerOrCableName: tower.name,
@@ -557,18 +565,25 @@ export class LineConstantsSolver {
     const vel = 1.0 / Math.sqrt(l1_60 * c1) / 1000.0;
     const tau = lengthKm / vel;
 
+    const lenM = lengthKm * 1000.0;
+    const wLast = 2.0 * Math.PI * (frequencies[frequencies.length - 1] ?? 1e5);
+    const zLast = z1List[z1List.length - 1] ?? { re: 0, im: wLast * l1_60 };
+    const gammaLast = cSqrt(cMul(zLast, { re: 1e-12, im: wLast * c1 }));
+    const tauHf = wLast > 0 ? (gammaLast.im * lenM) / wLast : tau;
     const hMagList: number[] = [];
+    const hPhaseList: number[] = [];
     for (let k = 0; k < frequencies.length; k++) {
       const z1 = z1List[k]!;
       const omega = 2.0 * Math.PI * frequencies[k]!;
       const y1 = { re: 1e-12, im: omega * c1 };
       const zy = cMul(z1, y1);
       const gamma = cSqrt(zy);
-      const alpha = gamma.re;
-      const hVal = Math.exp(-alpha * (lengthKm * 1000.0));
-      hMagList.push(Math.max(1e-4, Math.min(1.0, hVal)));
+      const hMag = Math.max(1e-4, Math.min(1.0, Math.exp(-gamma.re * lenM)));
+      const phaseExcess = -(gamma.im * lenM - omega * tauHf);
+      hMagList.push(hMag);
+      hPhaseList.push(phaseExcess);
     }
-    const rationalFit = this.vectorFitFrequencyResponse(frequencies, hMagList, options.numPoles ?? 6);
+    const rationalFit = this.vectorFitFrequencyResponse(frequencies, hMagList, options.numPoles ?? 6, hPhaseList);
 
     return {
       towerOrCableName: cable.name,
@@ -590,138 +605,54 @@ export class LineConstantsSolver {
   }
 
   /**
-   * Vector Fitting Algorithm:
-   * Fits stable real/complex rational transfer function f(s) ≈ d0 + sum(c_m / (s - a_m))
-   * to frequency domain magnitude samples using iterative Sanathanan-Koerner weighting.
+   * Fits a causal rational pole-residue approximation f(s) ≈ d0 + sum(c_m / (s - a_m))
+   * to full complex frequency response samples H(jw) = mag * exp(j*phase) via iterative
+   * Gustavsen-Semlyen Sanathanan-Koerner pole relocation.
    */
-  static vectorFitFrequencyResponse(freqsHz: number[], mags: number[], numPoles: number): RationalApproximation {
+  static vectorFitFrequencyResponse(
+    freqsHz: number[],
+    mags: number[],
+    numPoles: number,
+    phasesRad?: number[],
+  ): RationalApproximation {
     const N = freqsHz.length;
-    const P = Math.max(2, Math.min(numPoles, 12));
-
-    // 1. Initial logarithmically spaced stable real poles a_m < 0
-    const fMin = Math.max(1.0, freqsHz[0]!);
-    const fMax = Math.max(1e5, freqsHz[N - 1]!);
-    const poles = new Float64Array(P);
-
-    for (let m = 0; m < P; m++) {
-      const alpha = Math.pow(10, Math.log10(fMin) + (m / (P - 1)) * (Math.log10(fMax) - Math.log10(fMin)));
-      // Rad/s pole location: -2 * pi * f
-      poles[m] = -2.0 * Math.PI * alpha;
-    }
-
-    // 2. Linear Least-Squares solve for residues c_m and direct term d0:
-    // Model: f(omega_k) ≈ d0 + sum_{m=1}^P c_m / (j*omega_k - a_m)
-    // To match magnitude: sum_{m=1}^P c_m / (omega_k^2 + a_m^2) * (-a_m) + d0 ≈ mag_k
-    const nVars = P + 1;
-    const AtA = new Float64Array(nVars * nVars);
-    const AtB = new Float64Array(nVars);
+    const P = Math.max(2, Math.min(numPoles, 12, Math.max(2, N)));
+    const omegas = new Float64Array(N);
+    const fReal = new Float64Array(N);
+    const fImag = new Float64Array(N);
 
     for (let k = 0; k < N; k++) {
-      const omega = 2.0 * Math.PI * freqsHz[k]!;
-      const yTarget = mags[k]!;
-
-      // Row coefficients
-      const row = new Float64Array(nVars);
-      for (let m = 0; m < P; m++) {
-        const p = poles[m]!;
-        // Real part of partial fraction evaluated at s = j*omega:
-        // Re(1 / (j*omega - p)) = -p / (omega^2 + p^2)
-        row[m] = -p / (omega * omega + p * p);
-      }
-      row[P] = 1.0; // d0 term
-
-      // Accumulate into normal equations AtA and AtB
-      for (let r = 0; r < nVars; r++) {
-        for (let c = 0; c < nVars; c++) {
-          AtA[r * nVars + c] = (AtA[r * nVars + c] ?? 0) + row[r]! * row[c]!;
-        }
-        AtB[r] = (AtB[r] ?? 0) + row[r]! * yTarget;
-      }
+      omegas[k] = 2.0 * Math.PI * freqsHz[k]!;
+      const mag = mags[k]!;
+      const ang = phasesRad?.[k] ?? 0.0;
+      fReal[k] = mag * Math.cos(ang);
+      fImag[k] = mag * Math.sin(ang);
     }
 
-    // Add small Tikhonov regularization to diagonal
-    for (let r = 0; r < nVars; r++) {
-      AtA[r * nVars + r] = (AtA[r * nVars + r] ?? 0) + 1e-8;
+    let vfRes = gustavsenVectorFit(omegas, fReal, fImag, {
+      order: P,
+      iterations: 6,
+      fitDirectTerm: true,
+      enforcePassivity: false,
+    });
+    if (vfRes.d0 <= 0 && (fReal[N - 1] ?? 0) >= 0 && (mags[N - 1] ?? 0) > 0) {
+      vfRes = gustavsenVectorFit(omegas, fReal, fImag, {
+        order: P,
+        iterations: 6,
+        fitDirectTerm: false,
+        fixedD0: Math.max(1e-4, fReal[N - 1]!),
+        enforcePassivity: false,
+      });
     }
 
-    // Solve dense system
-    const sol = this.solveDense(AtA, AtB, nVars);
-    const residues: number[] = [];
-    for (let m = 0; m < P; m++) {
-      residues.push(Number((sol ? sol[m]! : 0.1).toFixed(4)));
-    }
-    const d0 = Number((sol ? sol[P]! : mags[0]!).toFixed(6));
-
-    // Calculate Normalized RMS fitting error
     const maxMag = Math.max(1e-6, ...mags);
-    let sumSqErr = 0.0;
-    for (let k = 0; k < N; k++) {
-      const omega = 2.0 * Math.PI * freqsHz[k]!;
-      let yFit = d0;
-      for (let m = 0; m < P; m++) {
-        const p = poles[m]!;
-        yFit += (residues[m]! * -p) / (omega * omega + p * p);
-      }
-      const err = (yFit - mags[k]!) / maxMag;
-      sumSqErr += err * err;
-    }
-    const rmsError = Number(Math.sqrt(sumSqErr / N).toFixed(5));
-
+    const normRms = vfRes.rmsError / maxMag;
     return {
-      poles: Array.from(poles).map((p) => Number(p.toFixed(2))),
-      residues,
-      d0,
-      rmsError,
+      poles: Array.from(vfRes.poles).map((p) => Number(p.toFixed(4))),
+      residues: Array.from(vfRes.residues).map((r) => Number(r.toFixed(6))),
+      d0: Number(vfRes.d0.toFixed(6)),
+      rmsError: Number(normRms.toFixed(5)),
     };
-  }
-
-  private static solveDense(A: Float64Array, b: Float64Array, n: number): Float64Array | null {
-    const M = new Float64Array(A);
-    const x = new Float64Array(b);
-
-    for (let k = 0; k < n; k++) {
-      let maxVal = Math.abs(M[k * n + k]!);
-      let maxRow = k;
-      for (let r = k + 1; r < n; r++) {
-        const v = Math.abs(M[r * n + k]!);
-        if (v > maxVal) {
-          maxVal = v;
-          maxRow = r;
-        }
-      }
-      if (maxRow !== k) {
-        for (let c = 0; c < n; c++) {
-          const tM = M[k * n + c]!;
-          M[k * n + c] = M[maxRow * n + c]!;
-          M[maxRow * n + c] = tM;
-        }
-        const tb = x[k]!;
-        x[k] = x[maxRow]!;
-        x[maxRow] = tb;
-      }
-
-      const diag = M[k * n + k]!;
-      const safeDiag = Math.abs(diag) > 1e-14 ? diag : 1e-14;
-
-      for (let r = k + 1; r < n; r++) {
-        const factor = M[r * n + k]! / safeDiag;
-        for (let c = k + 1; c < n; c++) {
-          M[r * n + c] = M[r * n + c]! - factor * M[k * n + c]!;
-        }
-        x[r] = x[r]! - factor * x[k]!;
-      }
-    }
-
-    for (let i = n - 1; i >= 0; i--) {
-      let sum = x[i]!;
-      for (let j = i + 1; j < n; j++) {
-        sum -= M[i * n + j]! * x[j]!;
-      }
-      const diag = M[i * n + i]!;
-      x[i] = Math.abs(diag) > 1e-14 ? sum / diag : 0.0;
-    }
-
-    return x;
   }
 
   // ==========================================================================

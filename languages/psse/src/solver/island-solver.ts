@@ -29,32 +29,86 @@ import {
   type PowerFlowSolution,
 } from "./ac-powerflow.js";
 
+const DENSE_DSU_MAX_ID = 2_000_000;
+
 /**
  * Disjoint Set Union (Union-Find) with path compression and rank optimization.
+ * Backed by flat `Int32Array` / `Uint8Array` buffers when elements fit in `0..2_000_000`.
  */
 export class DisjointSetUnion {
-  private readonly parent = new Map<number, number>();
-  private readonly rank = new Map<number, number>();
+  private readonly denseParent: Int32Array | null;
+  private readonly denseRank: Uint8Array | null;
+  private readonly mapParent: Map<number, number> | null;
+  private readonly mapRank: Map<number, number> | null;
 
   constructor(elements: Iterable<number>) {
-    for (const elem of elements) {
-      this.parent.set(elem, elem);
-      this.rank.set(elem, 0);
+    const list: number[] = Array.isArray(elements) ? elements : Array.from(elements);
+    let maxElem = -1;
+    let canDense = true;
+    for (let i = 0; i < list.length; i++) {
+      const elem = list[i]!;
+      if (!Number.isInteger(elem) || elem < 0 || elem > DENSE_DSU_MAX_ID) {
+        canDense = false;
+        break;
+      }
+      if (elem > maxElem) maxElem = elem;
     }
+
+    if (canDense && maxElem >= 0) {
+      const dp = new Int32Array(maxElem + 1).fill(-1);
+      const dr = new Uint8Array(maxElem + 1);
+      for (let i = 0; i < list.length; i++) {
+        const elem = list[i]!;
+        dp[elem] = elem;
+      }
+      this.denseParent = dp;
+      this.denseRank = dr;
+      this.mapParent = null;
+      this.mapRank = null;
+      return;
+    }
+
+    this.denseParent = null;
+    this.denseRank = null;
+    const mp = new Map<number, number>();
+    const mr = new Map<number, number>();
+    for (let i = 0; i < list.length; i++) {
+      const elem = list[i]!;
+      mp.set(elem, elem);
+      mr.set(elem, 0);
+    }
+    this.mapParent = mp;
+    this.mapRank = mr;
   }
 
   find(x: number): number {
+    const dp = this.denseParent;
+    if (dp !== null) {
+      if (x < 0 || x >= dp.length || dp[x] === -1) return x;
+      let root = x;
+      while (dp[root] !== root) {
+        root = dp[root]!;
+      }
+      let curr = x;
+      while (curr !== root) {
+        const next = dp[curr]!;
+        dp[curr] = root;
+        curr = next;
+      }
+      return root;
+    }
+
+    const mp = this.mapParent!;
     let root = x;
-    while (this.parent.get(root) !== root) {
-      const p = this.parent.get(root);
+    while (mp.get(root) !== root) {
+      const p = mp.get(root);
       if (p === undefined) return x;
       root = p;
     }
-    // Path compression
     let curr = x;
     while (curr !== root) {
-      const next = this.parent.get(curr)!;
-      this.parent.set(curr, root);
+      const next = mp.get(curr)!;
+      mp.set(curr, root);
       curr = next;
     }
     return root;
@@ -65,16 +119,36 @@ export class DisjointSetUnion {
     const rootY = this.find(y);
     if (rootX === rootY) return false;
 
-    const rankX = this.rank.get(rootX) ?? 0;
-    const rankY = this.rank.get(rootY) ?? 0;
+    const dp = this.denseParent;
+    const dr = this.denseRank;
+    if (dp !== null && dr !== null) {
+      if (rootX < 0 || rootX >= dp.length || rootY < 0 || rootY >= dp.length || dp[rootX] === -1 || dp[rootY] === -1) {
+        return false;
+      }
+      const rankX = dr[rootX]!;
+      const rankY = dr[rootY]!;
+      if (rankX < rankY) {
+        dp[rootX] = rootY;
+      } else if (rankX > rankY) {
+        dp[rootY] = rootX;
+      } else {
+        dp[rootY] = rootX;
+        dr[rootX] = rankX + 1;
+      }
+      return true;
+    }
 
+    const mp = this.mapParent!;
+    const mr = this.mapRank!;
+    const rankX = mr.get(rootX) ?? 0;
+    const rankY = mr.get(rootY) ?? 0;
     if (rankX < rankY) {
-      this.parent.set(rootX, rootY);
+      mp.set(rootX, rootY);
     } else if (rankX > rankY) {
-      this.parent.set(rootY, rootX);
+      mp.set(rootY, rootX);
     } else {
-      this.parent.set(rootY, rootX);
-      this.rank.set(rootX, rankX + 1);
+      mp.set(rootY, rootX);
+      mr.set(rootX, rankX + 1);
     }
     return true;
   }
@@ -141,177 +215,224 @@ export interface MultiIslandPowerFlowSolution extends PowerFlowSolution {
 }
 
 /**
- * Detects all electrically connected components (islands) in a PSS/E base case.
+ * Detects all electrically connected components (islands) in a PSS/E base case
+ * using contiguous `Int32Array` union-find and single-pass equipment bucketing.
  */
 export function detectElectricalIslands(
   psCase: PsseCase,
   activeBranchFilter?: (br: BranchRecord | TransformerRecord) => boolean,
 ): ElectricalIsland[] {
-  // 1. Gather all in-service buses (excluding explicit BusType.Isolated unless energized)
-  const allBusNumbers: number[] = [];
+  const maxBuses = psCase.buses.size;
+  if (maxBuses === 0) return [];
+
+  // 1. Gather all in-service buses (excluding explicit BusType.Isolated) into compact 0..nBuses-1 indices
+  const busNums = new Int32Array(maxBuses);
+  const busIsSwing = new Uint8Array(maxBuses);
+  let nBuses = 0;
+  let minBus = Infinity;
+  let maxBus = -Infinity;
   for (const [bNum, bRec] of psCase.buses.entries()) {
     if (bRec.ide !== BusType.Isolated) {
-      allBusNumbers.push(bNum);
+      busNums[nBuses] = bNum;
+      busIsSwing[nBuses] = bRec.ide === BusType.Swing ? 1 : 0;
+      nBuses++;
+      if (bNum < minBus) minBus = bNum;
+      if (bNum > maxBus) maxBus = bNum;
     }
   }
+  if (nBuses === 0) return [];
 
-  const dsu = new DisjointSetUnion(allBusNumbers);
+  const useDenseBusMap = minBus >= 0 && maxBus <= Math.max(4 * nBuses, 200_000);
+  const denseBusToIdx = useDenseBusMap ? new Int32Array(maxBus + 1).fill(-1) : null;
+  const sparseBusToIdx = useDenseBusMap ? null : new Map<number, number>();
+  if (denseBusToIdx !== null) {
+    for (let i = 0; i < nBuses; i++) denseBusToIdx[busNums[i]!] = i;
+  } else {
+    for (let i = 0; i < nBuses; i++) sparseBusToIdx!.set(busNums[i]!, i);
+  }
+  const getBusIdx = (busNum: number): number =>
+    denseBusToIdx !== null
+      ? busNum >= 0 && busNum < denseBusToIdx.length
+        ? denseBusToIdx[busNum]!
+        : -1
+      : (sparseBusToIdx!.get(busNum) ?? -1);
 
-  // 2. Connect buses through in-service transmission branches
-  for (const br of psCase.branches) {
+  // Dense 0..nBuses-1 Union-Find
+  const parent = new Int32Array(nBuses);
+  const rank = new Uint8Array(nBuses);
+  for (let i = 0; i < nBuses; i++) parent[i] = i;
+
+  const findIdx = (x: number): number => {
+    let root = x;
+    while (parent[root] !== root) root = parent[root]!;
+    let curr = x;
+    while (curr !== root) {
+      const next = parent[curr]!;
+      parent[curr] = root;
+      curr = next;
+    }
+    return root;
+  };
+  const unionIdx = (a: number, b: number): void => {
+    const ra = findIdx(a);
+    const rb = findIdx(b);
+    if (ra === rb) return;
+    const rankA = rank[ra]!;
+    const rankB = rank[rb]!;
+    if (rankA < rankB) parent[ra] = rb;
+    else if (rankA > rankB) parent[rb] = ra;
+    else {
+      parent[rb] = ra;
+      rank[ra] = rankA + 1;
+    }
+  };
+
+  // 2. Single pass over branches: union endpoints and cache active branch indices & owner bus index
+  const allBranches = psCase.branches;
+  const activeBrIdx = new Int32Array(allBranches.length);
+  const activeBrBusIdx = new Int32Array(allBranches.length);
+  let nActiveBr = 0;
+  for (let i = 0; i < allBranches.length; i++) {
+    const br = allBranches[i]!;
     if (br.st === 0) continue;
+    const iIdx = getBusIdx(br.i);
+    if (iIdx < 0) continue;
+    const jIdx = getBusIdx(Math.abs(br.j));
+    if (jIdx < 0) continue;
     if (activeBranchFilter && !activeBranchFilter(br)) continue;
-    const toBus = Math.abs(br.j);
-    if (psCase.buses.has(br.i) && psCase.buses.has(toBus)) {
-      dsu.union(br.i, toBus);
-    }
+    unionIdx(iIdx, jIdx);
+    activeBrIdx[nActiveBr] = i;
+    activeBrBusIdx[nActiveBr] = iIdx;
+    nActiveBr++;
   }
 
-  // 3. Connect buses through in-service transformers
-  for (const tr of psCase.transformers) {
+  // 3. Single pass over transformers: union endpoints and cache active transformer indices
+  const allTransformers = psCase.transformers;
+  const activeTrIdx = new Int32Array(allTransformers.length);
+  const activeTrBusIdx = new Int32Array(allTransformers.length);
+  let nActiveTr = 0;
+  for (let i = 0; i < allTransformers.length; i++) {
+    const tr = allTransformers[i]!;
     if (tr.stat === 0) continue;
+    const iIdx = getBusIdx(tr.i);
+    const jIdx = getBusIdx(tr.j);
+    const kIdx = tr.k > 0 ? getBusIdx(tr.k) : -2;
+    if (iIdx < 0 || jIdx < 0) continue;
+    if (tr.k > 0 && kIdx < 0) continue;
     if (activeBranchFilter && !activeBranchFilter(tr)) continue;
-    if (psCase.buses.has(tr.i) && psCase.buses.has(tr.j)) {
-      dsu.union(tr.i, tr.j);
+    unionIdx(iIdx, jIdx);
+    if (kIdx >= 0) unionIdx(iIdx, kIdx);
+    activeTrIdx[nActiveTr] = i;
+    activeTrBusIdx[nActiveTr] = iIdx;
+    nActiveTr++;
+  }
+
+  // 4. Map DSU roots to compact island IDs 0..nIslands-1 in one pass
+  const rootToIsland = new Int32Array(nBuses).fill(-1);
+  const busIsland = new Int32Array(nBuses);
+  const islandBusLists: number[][] = [];
+  const islandSwingBus: number[] = [];
+
+  for (let idx = 0; idx < nBuses; idx++) {
+    const root = findIdx(idx);
+    let isl = rootToIsland[root]!;
+    if (isl === -1) {
+      isl = islandBusLists.length;
+      rootToIsland[root] = isl;
+      islandBusLists.push([]);
+      islandSwingBus.push(-1);
     }
-    if (tr.k > 0 && psCase.buses.has(tr.k)) {
-      dsu.union(tr.i, tr.k);
+    busIsland[idx] = isl;
+    const bNum = busNums[idx]!;
+    islandBusLists[isl]!.push(bNum);
+    if (busIsSwing[idx] === 1 && islandSwingBus[isl] === -1) {
+      islandSwingBus[isl] = bNum;
     }
   }
 
-  // 4. Group bus numbers by root representative
-  const rootToBuses = new Map<number, Set<number>>();
-  for (const bNum of allBusNumbers) {
-    const root = dsu.find(bNum);
-    let set = rootToBuses.get(root);
-    if (!set) {
-      set = new Set<number>();
-      rootToBuses.set(root, set);
+  const nIslands = islandBusLists.length;
+  const islandGens: GeneratorRecord[][] = Array.from({ length: nIslands }, () => []);
+  const islandLoads: LoadRecord[][] = Array.from({ length: nIslands }, () => []);
+  const islandBranches: BranchRecord[][] = Array.from({ length: nIslands }, () => []);
+  const islandTransformers: TransformerRecord[][] = Array.from({ length: nIslands }, () => []);
+  const totalGenMwArr = new Float64Array(nIslands);
+  const totalGenMvarArr = new Float64Array(nIslands);
+  const totalGenCapArr = new Float64Array(nIslands);
+  const totalLoadMwArr = new Float64Array(nIslands);
+  const totalLoadMvarArr = new Float64Array(nIslands);
+  const bestGenCapArr = new Float64Array(nIslands).fill(-1);
+  const bestGenBusArr = new Int32Array(nIslands).fill(-1);
+
+  // 5. Bucket generators, loads, branches, transformers into islands in one linear pass each
+  for (let i = 0; i < psCase.generators.length; i++) {
+    const g = psCase.generators[i]!;
+    if (g.stat === 0) continue;
+    const bIdx = getBusIdx(g.i);
+    if (bIdx < 0) continue;
+    const isl = busIsland[bIdx]!;
+    islandGens[isl]!.push(g);
+    totalGenMwArr[isl]! += g.pg;
+    totalGenMvarArr[isl]! += g.qg;
+    totalGenCapArr[isl]! += g.pt > 0 ? g.pt : g.mbase > 0 ? g.mbase : g.pg * 1.25;
+    const cap = g.pt > 0 ? g.pt : g.mbase > 0 ? g.mbase : g.pg;
+    if (cap > bestGenCapArr[isl]!) {
+      bestGenCapArr[isl] = cap;
+      bestGenBusArr[isl] = g.i;
     }
-    set.add(bNum);
   }
 
-  // 5. Index equipment by bus
-  const gensByBus = new Map<number, GeneratorRecord[]>();
-  for (const gen of psCase.generators) {
-    if (gen.stat === 0) continue;
-    const list = gensByBus.get(gen.i) ?? [];
-    list.push(gen);
-    gensByBus.set(gen.i, list);
+  for (let i = 0; i < psCase.loads.length; i++) {
+    const l = psCase.loads[i]!;
+    if (l.status === 0) continue;
+    const bIdx = getBusIdx(l.i);
+    if (bIdx < 0) continue;
+    const isl = busIsland[bIdx]!;
+    islandLoads[isl]!.push(l);
+    totalLoadMwArr[isl]! += l.pl;
+    totalLoadMvarArr[isl]! += l.ql;
   }
 
-  const loadsByBus = new Map<number, LoadRecord[]>();
-  for (const load of psCase.loads) {
-    if (load.status === 0) continue;
-    const list = loadsByBus.get(load.i) ?? [];
-    list.push(load);
-    loadsByBus.set(load.i, list);
+  for (let i = 0; i < nActiveBr; i++) {
+    const isl = busIsland[activeBrBusIdx[i]!]!;
+    islandBranches[isl]!.push(allBranches[activeBrIdx[i]!]!);
+  }
+
+  for (let i = 0; i < nActiveTr; i++) {
+    const isl = busIsland[activeTrBusIdx[i]!]!;
+    islandTransformers[isl]!.push(allTransformers[activeTrIdx[i]!]!);
   }
 
   // 6. Build ElectricalIsland objects sorted by bus count descending
-  const islands: ElectricalIsland[] = [];
-  let nextId = 1;
-
-  for (const busSet of rootToBuses.values()) {
-    const generators: GeneratorRecord[] = [];
-    const loads: LoadRecord[] = [];
-    let totalGenMw = 0;
-    let totalGenMvar = 0;
-    let totalGenCapacityMw = 0;
-    let totalLoadMw = 0;
-    let totalLoadMvar = 0;
-
-    for (const bNum of busSet) {
-      const gList = gensByBus.get(bNum);
-      if (gList) {
-        for (const g of gList) {
-          generators.push(g);
-          totalGenMw += g.pg;
-          totalGenMvar += g.qg;
-          totalGenCapacityMw += g.pt > 0 ? g.pt : g.mbase > 0 ? g.mbase : g.pg * 1.25;
-        }
-      }
-      const lList = loadsByBus.get(bNum);
-      if (lList) {
-        for (const l of lList) {
-          loads.push(l);
-          totalLoadMw += l.pl;
-          totalLoadMvar += l.ql;
-        }
-      }
-    }
-
-    // Collect branches internal to this island
-    const branches: BranchRecord[] = [];
-    for (const br of psCase.branches) {
-      if (br.st !== 0 && busSet.has(br.i) && busSet.has(Math.abs(br.j))) {
-        if (!activeBranchFilter || activeBranchFilter(br)) {
-          branches.push(br);
-        }
-      }
-    }
-
-    // Collect transformers internal to this island
-    const transformers: TransformerRecord[] = [];
-    for (const tr of psCase.transformers) {
-      if (tr.stat !== 0 && busSet.has(tr.i) && busSet.has(tr.j)) {
-        if (tr.k <= 0 || busSet.has(tr.k)) {
-          if (!activeBranchFilter || activeBranchFilter(tr)) {
-            transformers.push(tr);
-          }
-        }
-      }
-    }
-
-    const isDead = generators.length === 0;
-
-    // Elect slack bus:
+  const islands: ElectricalIsland[] = new Array<ElectricalIsland>(nIslands);
+  for (let isl = 0; isl < nIslands; isl++) {
+    const gens = islandGens[isl]!;
+    const isDead = gens.length === 0;
     let slackBusNumber: number | undefined;
     if (!isDead) {
-      // First check if any bus is already marked as Swing in the original case
-      for (const bNum of busSet) {
-        const bRec = psCase.buses.get(bNum);
-        if (bRec && bRec.ide === BusType.Swing) {
-          slackBusNumber = bNum;
-          break;
-        }
-      }
-
-      // If no swing bus exists in this island, auto-elect generator bus with highest capacity
-      if (slackBusNumber === undefined) {
-        let bestCap = -1;
-        let bestBus: number | undefined;
-        for (const gen of generators) {
-          const cap = gen.pt > 0 ? gen.pt : gen.mbase > 0 ? gen.mbase : gen.pg;
-          if (cap > bestCap) {
-            bestCap = cap;
-            bestBus = gen.i;
-          }
-        }
-        slackBusNumber = bestBus;
+      if (islandSwingBus[isl] !== -1) {
+        slackBusNumber = islandSwingBus[isl]!;
+      } else if (bestGenBusArr[isl] !== -1) {
+        slackBusNumber = bestGenBusArr[isl]!;
       }
     }
-
-    islands.push({
-      id: nextId++,
-      busNumbers: busSet,
-      generators,
-      loads,
-      branches,
-      transformers,
-      totalGenMw,
-      totalGenMvar,
-      totalLoadMw,
-      totalLoadMvar,
-      totalGenCapacityMw,
+    islands[isl] = {
+      id: isl + 1,
+      busNumbers: new Set(islandBusLists[isl]!),
+      generators: gens,
+      loads: islandLoads[isl]!,
+      branches: islandBranches[isl]!,
+      transformers: islandTransformers[isl]!,
+      totalGenMw: totalGenMwArr[isl]!,
+      totalGenMvar: totalGenMvarArr[isl]!,
+      totalGenCapacityMw: totalGenCapArr[isl]!,
+      totalLoadMw: totalLoadMwArr[isl]!,
+      totalLoadMvar: totalLoadMvarArr[isl]!,
       slackBusNumber,
       isDead,
-    });
+    };
   }
 
-  // Sort islands by bus count descending (largest main grid first)
   islands.sort((a, b) => b.busNumbers.size - a.busNumbers.size);
-  // Re-number IDs 1, 2, ...
   for (let i = 0; i < islands.length; i++) {
     islands[i]!.id = i + 1;
   }
@@ -324,15 +445,19 @@ export function detectElectricalIslands(
  * - Under-frequency load shedding (UFLS): scales loads down if generation capacity is insufficient.
  * - Generation curtailment: scales generator active power down if generation exceeds load + losses.
  */
-export function balanceIslandActivePower(island: ElectricalIsland, _psCase?: PsseCase): void {
-  if (island.isDead || island.loads.length === 0) return;
+export function balanceIslandActivePower(island: ElectricalIsland, psCase?: PsseCase): PsseCase | undefined {
+  if (island.isDead || island.loads.length === 0) return psCase ? cloneCaseArrays(psCase) : undefined;
 
   const targetLossFactor = 1.03; // Expected 3% transmission loss
   const totalGen = island.totalGenMw;
   const totalCap = island.totalGenCapacityMw;
   const totalLoad = island.totalLoadMw;
 
-  if (totalLoad <= 0) return;
+  if (totalLoad <= 0) return psCase ? cloneCaseArrays(psCase) : undefined;
+
+  // Clone island loads and generators so caller PsseCase records are never mutated
+  island.loads = island.loads.map((l) => ({ ...l }));
+  island.generators = island.generators.map((g) => ({ ...g }));
 
   // Case 1: Generation deficit (Load > Generation capacity) -> Shed load (UFLS)
   if (totalLoad * targetLossFactor > totalCap && totalCap > 0) {
@@ -348,12 +473,36 @@ export function balanceIslandActivePower(island: ElectricalIsland, _psCase?: Pss
   else if (totalGen > totalLoad * 1.25 && totalGen > 0) {
     const targetGen = totalLoad * targetLossFactor;
     const redispatchRatio = targetGen / totalGen;
+    let newTotalGen = 0;
     for (const gen of island.generators) {
       if (gen.i !== island.slackBusNumber) {
         gen.pg = Math.max(gen.pb, gen.pg * redispatchRatio);
       }
+      newTotalGen += gen.pg;
     }
+    island.totalGenMw = newTotalGen;
   }
+
+  if (!psCase) return undefined;
+  const cloned = cloneCaseArrays(psCase);
+  const loadByKey = new Map(island.loads.map((l) => [`${l.i}_${l.id}`, l]));
+  const genByKey = new Map(island.generators.map((g) => [`${g.i}_${g.id}`, g]));
+  cloned.loads = cloned.loads.map((l) => loadByKey.get(`${l.i}_${l.id}`) ?? l);
+  cloned.generators = cloned.generators.map((g) => genByKey.get(`${g.i}_${g.id}`) ?? g);
+  return cloned;
+}
+
+function cloneCaseArrays(psCase: PsseCase): PsseCase {
+  return {
+    ...psCase,
+    buses: new Map(Array.from(psCase.buses.entries()).map(([k, v]) => [k, { ...v }])),
+    loads: psCase.loads.map((l) => ({ ...l })),
+    fixedShunts: psCase.fixedShunts.map((s) => ({ ...s })),
+    generators: psCase.generators.map((g) => ({ ...g })),
+    branches: psCase.branches.map((b) => ({ ...b })),
+    transformers: psCase.transformers.map((t) => ({ ...t })),
+    switchedShunts: psCase.switchedShunts.map((s) => ({ ...s })),
+  };
 }
 
 /**

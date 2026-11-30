@@ -26,6 +26,7 @@ const EmbedContainer = styled.div`
   position: relative;
   overflow: hidden;
   background-color: var(--ms-bg-canvas, var(--color-canvas-default));
+  --ms-embed-hud-bottom: 44px;
 `;
 
 const WatermarkPill = styled.a`
@@ -99,6 +100,104 @@ interface EmbedPayload {
   artifactId?: string | number | undefined;
 }
 
+interface EmbedErrorBoundaryProps {
+  children: React.ReactNode;
+  onRetry?: (() => void) | undefined;
+}
+
+interface EmbedErrorBoundaryState {
+  hasError: boolean;
+  message: string;
+}
+
+class EmbedErrorBoundary extends React.Component<EmbedErrorBoundaryProps, EmbedErrorBoundaryState> {
+  constructor(props: EmbedErrorBoundaryProps) {
+    super(props);
+    this.state = { hasError: false, message: "" };
+  }
+
+  static getDerivedStateFromError(error: unknown): EmbedErrorBoundaryState {
+    return {
+      hasError: true,
+      message: error instanceof Error ? error.message : "Failed to render embedded model.",
+    };
+  }
+
+  override render() {
+    if (this.state.hasError) {
+      return (
+        <div
+          role="alert"
+          style={{
+            width: "100%",
+            height: "100%",
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            justifyContent: "center",
+            gap: 10,
+            padding: 16,
+            textAlign: "center",
+            backgroundColor: "var(--ms-bg-canvas, #0d1117)",
+            color: "var(--ms-text-1, #e6edf3)",
+            fontFamily: "var(--font-sans, system-ui, sans-serif)",
+          }}
+        >
+          <div style={{ fontSize: 14, fontWeight: 600 }}>Unable to load embedded model</div>
+          <div style={{ fontSize: 12, opacity: 0.8, maxWidth: 420 }}>{this.state.message}</div>
+          <button
+            type="button"
+            onClick={() => {
+              this.setState({ hasError: false, message: "" });
+              this.props.onRetry?.();
+            }}
+            style={{
+              padding: "6px 14px",
+              borderRadius: 6,
+              border: "1px solid rgba(6, 182, 212, 0.5)",
+              background: "rgba(6, 182, 212, 0.16)",
+              color: "inherit",
+              fontSize: 12,
+              fontWeight: 600,
+              cursor: "pointer",
+            }}
+          >
+            Retry
+          </button>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
+function getTargetOrigin(search: string): string | null {
+  if (search) {
+    const parentOriginParam = new URLSearchParams(search).get("parentOrigin");
+    if (parentOriginParam) {
+      try {
+        const parsed = new URL(parentOriginParam);
+        if (parsed.protocol === "http:" || parsed.protocol === "https:") {
+          return parsed.origin;
+        }
+      } catch {
+        // invalid parentOrigin query param
+      }
+    }
+  }
+  if (typeof document !== "undefined" && document.referrer) {
+    try {
+      const refUrl = new URL(document.referrer);
+      if (refUrl.protocol === "http:" || refUrl.protocol === "https:") {
+        return refUrl.origin;
+      }
+    } catch {
+      // invalid referrer URL
+    }
+  }
+  return null;
+}
+
 export const EmbedModelScriptEditorPage: React.FC = () => {
   const location = useLocation();
   const branding = useInstanceBranding();
@@ -125,6 +224,11 @@ export const EmbedModelScriptEditorPage: React.FC = () => {
 
   const [showScrollHint, setShowScrollHint] = useState<boolean>(false);
   const [simulateTriggerCount, setSimulateTriggerCount] = useState<number>(0);
+  const [editorRetryCount, setEditorRetryCount] = useState<number>(0);
+  const initialThemeParam = initialSearchParams.get("theme");
+  const [embedTheme, setEmbedTheme] = useState<"dark" | "light" | undefined>(
+    initialThemeParam === "dark" || initialThemeParam === "light" ? initialThemeParam : undefined,
+  );
   const [externalParams, setExternalParams] = useState<Record<string, string | number | boolean> | undefined>(
     undefined,
   );
@@ -158,27 +262,27 @@ export const EmbedModelScriptEditorPage: React.FC = () => {
     };
   }, []);
 
-  const getTargetOrigin = (): string => {
-    if (typeof document !== "undefined" && document.referrer) {
-      try {
-        const refUrl = new URL(document.referrer);
-        return refUrl.origin;
-      } catch {
-        // invalid referrer URL
+  useEffect(() => {
+    const themeParam = new URLSearchParams(location.search).get("theme");
+    if (themeParam === "dark" || themeParam === "light") {
+      setEmbedTheme(themeParam);
+      if (typeof document !== "undefined") {
+        document.documentElement.setAttribute("data-color-mode", themeParam);
+        document.documentElement.setAttribute("data-theme", themeParam);
       }
     }
-    return "*";
-  };
+  }, [location.search]);
 
   // Bidirectional postMessage RPC bridge with parent host page (@modelscript/embed)
   useEffect(() => {
     if (typeof window === "undefined") return;
 
-    const targetOrigin = getTargetOrigin();
+    const targetOrigin = getTargetOrigin(location.search);
 
     const handleMessage = (ev: MessageEvent) => {
+      if (!targetOrigin) return;
       if (ev.source !== window.parent) return;
-      if (targetOrigin !== "*" && ev.origin !== targetOrigin) return;
+      if (ev.origin !== targetOrigin) return;
       if (!ev.data || typeof ev.data !== "object" || typeof ev.data.type !== "string") return;
       const msg = ev.data as Record<string, unknown>;
       switch (msg.type) {
@@ -207,6 +311,7 @@ export const EmbedModelScriptEditorPage: React.FC = () => {
           break;
         case "SET_THEME":
           if (msg.theme === "dark" || msg.theme === "light") {
+            setEmbedTheme(msg.theme);
             document.documentElement.setAttribute("data-color-mode", msg.theme);
             document.documentElement.setAttribute("data-theme", msg.theme);
           }
@@ -242,7 +347,7 @@ export const EmbedModelScriptEditorPage: React.FC = () => {
           break;
         case "REQUEST_EXPORT_SVG": {
           const svgEl = containerRef.current?.querySelector("svg");
-          if (svgEl && window.parent && window.parent !== window) {
+          if (svgEl && targetOrigin && window.parent && window.parent !== window) {
             window.parent.postMessage(
               { namespace: "modelscript-embed", type: "EXPORTED_SVG", svg: svgEl.outerHTML },
               targetOrigin,
@@ -257,7 +362,7 @@ export const EmbedModelScriptEditorPage: React.FC = () => {
 
     window.addEventListener("message", handleMessage);
 
-    if (window.parent && window.parent !== window) {
+    if (targetOrigin && window.parent && window.parent !== window) {
       window.parent.postMessage(
         {
           namespace: "modelscript-embed",
@@ -281,7 +386,7 @@ export const EmbedModelScriptEditorPage: React.FC = () => {
     return () => {
       window.removeEventListener("message", handleMessage);
     };
-  }, []);
+  }, [location.search]);
 
   const handleCodeChange = (nextCode: string) => {
     setCurrentCode(nextCode);
@@ -295,7 +400,8 @@ export const EmbedModelScriptEditorPage: React.FC = () => {
         files: { ...prev.files, [targetKey]: nextCode },
       };
     });
-    if (typeof window !== "undefined" && window.parent && window.parent !== window) {
+    const targetOrigin = getTargetOrigin(location.search);
+    if (targetOrigin && typeof window !== "undefined" && window.parent && window.parent !== window) {
       if (codeChangedPostTimerRef.current) {
         clearTimeout(codeChangedPostTimerRef.current);
       }
@@ -303,7 +409,7 @@ export const EmbedModelScriptEditorPage: React.FC = () => {
         codeChangedPostTimerRef.current = null;
         window.parent.postMessage(
           { namespace: "modelscript-embed", type: "CODE_CHANGED", code: nextCode },
-          getTargetOrigin(),
+          targetOrigin,
         );
       }, 180);
     }
@@ -315,23 +421,25 @@ export const EmbedModelScriptEditorPage: React.FC = () => {
       if (prev?.files?.[fileName] === nextContent) return prev;
       return { ...(prev ?? { v: 1 }), files: nextFiles };
     });
-    if (typeof window !== "undefined" && window.parent && window.parent !== window) {
+    const targetOrigin = getTargetOrigin(location.search);
+    if (targetOrigin && typeof window !== "undefined" && window.parent && window.parent !== window) {
       window.parent.postMessage(
         { namespace: "modelscript-embed", type: "PROJECT_FILES_CHANGED", fileName, content: nextContent },
-        getTargetOrigin(),
+        targetOrigin,
       );
     }
   };
 
   const handleAnchorClick = (anchor: { elementId: string; kind: "component" }) => {
-    if (typeof window !== "undefined" && window.parent && window.parent !== window) {
-      window.parent.postMessage({ namespace: "modelscript-embed", type: "ANCHOR_CLICKED", anchor }, getTargetOrigin());
+    const targetOrigin = getTargetOrigin(location.search);
+    if (targetOrigin && typeof window !== "undefined" && window.parent && window.parent !== window) {
+      window.parent.postMessage({ namespace: "modelscript-embed", type: "ANCHOR_CLICKED", anchor }, targetOrigin);
     }
   };
 
   const handleSimulationStatus = (status: string, data?: unknown) => {
-    if (typeof window !== "undefined" && window.parent && window.parent !== window) {
-      const targetOrigin = getTargetOrigin();
+    const targetOrigin = getTargetOrigin(location.search);
+    if (targetOrigin && typeof window !== "undefined" && window.parent && window.parent !== window) {
       window.parent.postMessage({ namespace: "modelscript-embed", type: "SIMULATION_STATUS", status }, targetOrigin);
       if (status === "completed" && data) {
         window.parent.postMessage(
@@ -348,7 +456,7 @@ export const EmbedModelScriptEditorPage: React.FC = () => {
     let fromArtifact = params.get("fromArtifact");
     const embedToken = params.get("embed_token");
     const snippetId = params.get("modelscript");
-    const sourceParam = params.get("source");
+    const sourceParam = params.get("source") ?? params.get("code");
     const langParam = params.get("lang") || params.get("dialect") || params.get("language");
     const titleParam = params.get("title");
 
@@ -528,6 +636,8 @@ export const EmbedModelScriptEditorPage: React.FC = () => {
   const isMac = typeof navigator !== "undefined" && navigator.platform.toUpperCase().indexOf("MAC") >= 0;
   const searchParams = new URLSearchParams(location.search);
   const showRibbon = searchParams.get("controls") !== "none";
+  const readOnlyParam = searchParams.get("readOnly");
+  const isReadOnly = readOnlyParam === "1" || readOnlyParam === "true";
   const singleLangLocked =
     searchParams.get("single") === "1" || searchParams.get("single") === "true" || searchParams.get("lockLang") === "1";
   const resolvedDialect =
@@ -538,23 +648,28 @@ export const EmbedModelScriptEditorPage: React.FC = () => {
     undefined;
 
   const editorNode = (
-    <ModelScriptEditor
-      dataUrl={null}
-      initialCode={currentCode}
-      projectFiles={payload?.files}
-      activeFileName={payload?.activeFile}
-      embed={true}
-      showParameterRibbon={showRibbon}
-      initialDialect={resolvedDialect}
-      initialView={payload?.view || searchParams.get("view") || "diagram"}
-      initialAnchor={payload?.anchor}
-      simulateTriggerCount={simulateTriggerCount}
-      externalParams={externalParams ?? payload?.params}
-      onCodeChange={handleCodeChange}
-      onUpdateProjectFile={handleUpdateProjectFile}
-      onAnchorClick={handleAnchorClick}
-      onSimulationStatus={handleSimulationStatus}
-    />
+    <EmbedErrorBoundary onRetry={() => setEditorRetryCount((c) => c + 1)}>
+      <ModelScriptEditor
+        key={editorRetryCount}
+        dataUrl={null}
+        initialCode={currentCode}
+        projectFiles={payload?.files}
+        activeFileName={payload?.activeFile}
+        embed={true}
+        readOnly={isReadOnly}
+        colorMode={embedTheme}
+        showParameterRibbon={showRibbon}
+        initialDialect={resolvedDialect}
+        initialView={payload?.view || searchParams.get("view") || "diagram"}
+        initialAnchor={payload?.anchor}
+        simulateTriggerCount={simulateTriggerCount}
+        externalParams={externalParams ?? payload?.params}
+        onCodeChange={handleCodeChange}
+        onUpdateProjectFile={handleUpdateProjectFile}
+        onAnchorClick={handleAnchorClick}
+        onSimulationStatus={handleSimulationStatus}
+      />
+    </EmbedErrorBoundary>
   );
 
   return (
@@ -564,7 +679,9 @@ export const EmbedModelScriptEditorPage: React.FC = () => {
       data-single-lang={singleLangLocked ? resolvedDialect : undefined}
     >
       {editorNode}
-      <ScrollHintBadge $visible={showScrollHint}>{isMac ? "Hold ⌘ to zoom" : "Hold Ctrl to zoom"}</ScrollHintBadge>
+      <ScrollHintBadge $visible={showScrollHint} role="status" aria-live="polite">
+        {isMac ? "Hold ⌘ to zoom" : "Hold Ctrl to zoom"}
+      </ScrollHintBadge>
       <WatermarkPill
         href={targetInfo.url}
         target="_blank"

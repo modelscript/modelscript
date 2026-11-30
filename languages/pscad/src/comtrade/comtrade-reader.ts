@@ -17,6 +17,37 @@ import type {
   ComtradeSamplingRate,
 } from "./comtrade-types.js";
 
+function ratioScaleFactor(ch: ComtradeAnalogChannel): number {
+  if (
+    ch.scalingIdentifier === "S" &&
+    Number.isFinite(ch.primaryRatio) &&
+    Number.isFinite(ch.secondaryRatio) &&
+    ch.primaryRatio > 0 &&
+    ch.secondaryRatio > 0
+  ) {
+    return ch.primaryRatio / ch.secondaryRatio;
+  }
+  return 1.0;
+}
+
+function reconstructTimestampsFromRates(samplingRates: ComtradeSamplingRate[], nSamples: number): Float64Array {
+  const out = new Float64Array(nSamples);
+  if (nSamples === 0) return out;
+  const rates = samplingRates.length > 0 ? samplingRates : [{ rateHz: 50000.0, lastSampleNumber: nSamples }];
+  let tCur = 0;
+  let rateIdx = 0;
+  for (let i = 0; i < nSamples; i++) {
+    out[i] = tCur;
+    const sampleNum = i + 1;
+    while (rateIdx + 1 < rates.length && sampleNum >= rates[rateIdx]!.lastSampleNumber) {
+      rateIdx++;
+    }
+    const r = rates[rateIdx]!.rateHz;
+    tCur += r > 0 ? 1.0 / r : 20e-6;
+  }
+  return out;
+}
+
 /**
  * Parses COMTRADE .cfg and .dat (ASCII string or Binary `Uint8Array`) into a ComtradeRecord.
  */
@@ -170,17 +201,21 @@ export function readComtrade(cfgContent: string, datContent: string | Uint8Array
     digitalData.set(ch.name, new Uint8Array(nSamples));
   }
 
+  const reconstructedTimes = reconstructTimestampsFromRates(samplingRates, nSamples);
   for (let i = 0; i < nSamples; i++) {
     const parts = datLines[i]!.split(",").map((s) => s.trim());
-    const timeUs = parseFloat(parts[1] || "0");
-    // Convert timestamp from scaled microseconds to seconds: t_sec = t_raw * timeMult * 1e-6
-    timeSec[i] = timeUs * timeMultiplicationFactor * 1e-6;
+    const rawTimeVal = parseFloat(parts[1] || "0");
+    // Convert timestamp from scaled microseconds to seconds, reconstructing 0xFFFFFFFF missing timestamps
+    timeSec[i] =
+      rawTimeVal === 0xffffffff || Number.isNaN(rawTimeVal)
+        ? reconstructedTimes[i]!
+        : rawTimeVal * timeMultiplicationFactor * 1e-6;
 
     let col = 2;
     for (const ch of analogChannels) {
       const rawVal = parseFloat(parts[col++] || "0");
-      // IEEE C37.111 linear scaling conversion: y = a * x + b
-      const physicalVal = ch.multiplierA * rawVal + ch.offsetB;
+      // IEEE C37.111 linear scaling conversion: y = (a * x + b) * (P/S ratio if secondary)
+      const physicalVal = (ch.multiplierA * rawVal + ch.offsetB) * ratioScaleFactor(ch);
       analogData.get(ch.name)![i] = physicalVal;
     }
 
@@ -224,6 +259,7 @@ function parseBinaryDat(config: ComtradeConfig, bytes: Uint8Array): ComtradeReco
     digitalData.set(ch.name, new Uint8Array(nSamples));
   }
 
+  const reconstructedTimes = reconstructTimestampsFromRates(config.samplingRates, nSamples);
   let offset = 0;
   for (let i = 0; i < nSamples; i++) {
     // Skip 4-byte little-endian sample number (uint32) and read 4-byte timestamp (uint32)
@@ -231,7 +267,7 @@ function parseBinaryDat(config: ComtradeConfig, bytes: Uint8Array): ComtradeReco
     const timeUs = view.getUint32(offset, true);
     offset += 4;
 
-    timeSec[i] = timeUs * config.timeMultiplicationFactor * 1e-6;
+    timeSec[i] = timeUs === 0xffffffff ? reconstructedTimes[i]! : timeUs * config.timeMultiplicationFactor * 1e-6;
 
     for (let c = 0; c < nAnalog; c++) {
       const ch = config.analogChannels[c]!;
@@ -246,7 +282,7 @@ function parseBinaryDat(config: ComtradeConfig, bytes: Uint8Array): ComtradeReco
         rawVal = view.getFloat32(offset, true);
         offset += 4;
       }
-      analogData.get(ch.name)![i] = ch.multiplierA * rawVal + ch.offsetB;
+      analogData.get(ch.name)![i] = (ch.multiplierA * rawVal + ch.offsetB) * ratioScaleFactor(ch);
     }
 
     // Unpack 16-bit little-endian status words (LSB = first digital channel in group of 16)

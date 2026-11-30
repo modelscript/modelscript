@@ -50,6 +50,8 @@ function mulRot9(a: Rot9, b: Rot9): Rot9 {
   ];
 }
 
+const Z_UP_TO_Y_UP: Rot9 = [1, 0, 0, 0, 0, 1, 0, -1, 0];
+
 function rot9ToEulerXyz(r: Rot9): [number, number, number] {
   const sy = Math.max(-1, Math.min(1, r[2]));
   const y = Math.asin(sy);
@@ -74,14 +76,17 @@ function poseUrdfComponents(
   const poses = computeForwardKinematics(robot, jointAngles);
   const visIndexByLink = new Map<string, number>();
 
+  const RAD2DEG = 180 / Math.PI;
   return baseComponents.map((comp) => {
-    const link = robot.links.get(comp.name);
-    const linkPose = poses.get(comp.name);
-    const basePose = basePoses.get(comp.name);
+    const hashIdx = comp.name.indexOf("#");
+    const linkName = hashIdx >= 0 ? comp.name.slice(0, hashIdx) : comp.name;
+    const link = robot.links.get(linkName);
+    const linkPose = poses.get(linkName);
+    const basePose = basePoses.get(linkName);
     if (!link || !linkPose || !basePose) return comp;
 
-    const visIdx = visIndexByLink.get(comp.name) ?? 0;
-    visIndexByLink.set(comp.name, visIdx + 1);
+    const visIdx = hashIdx >= 0 ? Number(comp.name.slice(hashIdx + 1)) || 0 : (visIndexByLink.get(linkName) ?? 0);
+    visIndexByLink.set(linkName, visIdx + 1);
     const vis = link.visuals[visIdx] ?? link.visuals[0];
 
     const r = linkPose.rotation;
@@ -115,17 +120,72 @@ function poseUrdfComponents(
       pz = linkPose.position[2] + r[6] * lx + r[7] * ly + r[8] * lz;
       worldRot = r;
     }
-    const euler = rot9ToEulerXyz(worldRot);
+    const euler = rot9ToEulerXyz(mulRot9(Z_UP_TO_Y_UP, worldRot));
 
     return {
       ...comp,
       cad: {
         ...comp.cad,
-        position: [px, py, pz],
-        rotation: euler,
+        position: [px, pz, -py],
+        rotation: [euler[0] * RAD2DEG, euler[1] * RAD2DEG, euler[2] * RAD2DEG],
       },
     };
   });
+}
+
+function clampJointAngle(joint: UrdfJoint, value: number): number {
+  const isPrismatic = joint.type === "prismatic";
+  const min = joint.limits?.lower ?? (isPrismatic ? -0.5 : -Math.PI);
+  const max = joint.limits?.upper ?? (isPrismatic ? 0.5 : Math.PI);
+  return Math.max(min, Math.min(max, value));
+}
+
+function evaluateDemoGaitPose(joints: readonly UrdfJoint[], timeSec: number): Record<string, number> {
+  const omega = Math.PI * 2 * 0.65; // ~0.65 Hz lively gait cycle
+  const phase = omega * timeSec;
+  const pose: Record<string, number> = {};
+
+  for (let idx = 0; idx < joints.length; idx++) {
+    const j = joints[idx]!;
+    const n = j.name.toLowerCase();
+    const isLeft = n.includes("left") || n.startsWith("l_");
+    const isRight = n.includes("right") || n.startsWith("r_");
+    const sideSign = isLeft ? 1 : isRight ? -1 : 1;
+
+    let raw = 0;
+    if (n.includes("hip") && n.includes("pitch")) {
+      raw = 0.32 * sideSign * Math.sin(phase);
+    } else if (n.includes("hip") && n.includes("roll")) {
+      raw = 0.1 * Math.sin(phase);
+    } else if (n.includes("hip") && n.includes("yaw")) {
+      raw = 0.08 * sideSign * Math.cos(phase);
+    } else if (n.includes("knee")) {
+      const lift = Math.max(0, sideSign * Math.sin(phase));
+      raw = 0.45 * lift;
+    } else if (n.includes("ankle")) {
+      raw = -0.22 * sideSign * Math.sin(phase);
+    } else if ((n.includes("neck") || n.includes("head")) && n.includes("pitch")) {
+      raw = 0.16 * Math.sin(phase * 2);
+    } else if ((n.includes("neck") || n.includes("head")) && n.includes("yaw")) {
+      raw = 0.28 * Math.sin(phase * 0.5);
+    } else if ((n.includes("neck") || n.includes("head")) && n.includes("roll")) {
+      raw = 0.1 * Math.cos(phase);
+    } else if (n.includes("beak") || n.includes("jaw") || n.includes("mouth")) {
+      raw = 0.09 * (0.5 + 0.5 * Math.sin(phase * 3));
+    } else if (n.includes("antenna") || n.includes("ear")) {
+      raw = 0.28 * Math.sin(phase * 2 + (isRight ? 0.45 : 0));
+    } else {
+      const isPrismatic = j.type === "prismatic";
+      const min = j.limits?.lower ?? (isPrismatic ? -0.05 : -0.6);
+      const max = j.limits?.upper ?? (isPrismatic ? 0.05 : 0.6);
+      const mid = 0.5 * (min + max);
+      const amp = 0.28 * (max - min);
+      raw = mid + amp * Math.sin(phase + idx * 0.7);
+    }
+
+    pose[j.name] = clampJointAngle(j, raw);
+  }
+  return pose;
 }
 
 export const UrdfJointSlidersOverlay: React.FC<UrdfJointSlidersOverlayProps> = ({
@@ -140,6 +200,7 @@ export const UrdfJointSlidersOverlay: React.FC<UrdfJointSlidersOverlayProps> = (
   const [collapsed, setCollapsed] = useState(false);
   const [jointAngles, setJointAngles] = useState<Record<string, number>>({});
   const [isPlaying, setIsPlaying] = useState(false);
+  const [isDemoPlaying, setIsDemoPlaying] = useState(true);
   const [frameIdx, setFrameIdx] = useState(0);
 
   const robot = useMemo<UrdfRobot | null>(() => {
@@ -168,13 +229,25 @@ export const UrdfJointSlidersOverlay: React.FC<UrdfJointSlidersOverlayProps> = (
     return hasJointData ? localSimulationData : [];
   }, [localSimulationData, movableJoints]);
 
-  // Reset pose when robot text changes
+  // Reset pose when robot text changes; start demo gait animation when no sim data is loaded
   useEffect(() => {
     setJointAngles({});
     setIsPlaying(false);
     setFrameIdx(0);
+    setIsDemoPlaying(movableJoints.length > 0);
     onPosedComponentsChange(null);
-  }, [robot, onPosedComponentsChange]);
+  }, [robot, movableJoints.length, onPosedComponentsChange]);
+
+  // Procedural demo gait animation loop when no simulation frames are active
+  useEffect(() => {
+    if (!isDemoPlaying || simFrames.length > 0 || movableJoints.length === 0) return;
+    const startMs = performance.now();
+    const timer = window.setInterval(() => {
+      const elapsedSec = (performance.now() - startMs) / 1000;
+      setJointAngles(evaluateDemoGaitPose(movableJoints, elapsedSec));
+    }, 33);
+    return () => window.clearInterval(timer);
+  }, [isDemoPlaying, simFrames.length, movableJoints]);
 
   // Step playback timer across simulation frames
   useEffect(() => {
@@ -274,27 +347,54 @@ export const UrdfJointSlidersOverlay: React.FC<UrdfJointSlidersOverlayProps> = (
           <span>{collapsed ? "▸" : "▾"}</span>
           <span>Joint Pose ({movableJoints.length})</span>
         </button>
-        {!collapsed && (
-          <button
-            type="button"
-            onClick={() => {
-              setIsPlaying(false);
-              setFrameIdx(0);
-              setJointAngles({});
-            }}
-            style={{
-              background: "transparent",
-              border: `1px solid ${border}`,
-              borderRadius: 5,
-              padding: "2px 7px",
-              color: textMuted,
-              fontSize: 11,
-              cursor: "pointer",
-            }}
-          >
-            Reset
-          </button>
-        )}
+        <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+          {simFrames.length === 0 && (
+            <button
+              type="button"
+              onClick={() => setIsDemoPlaying((p) => !p)}
+              style={{
+                background: isDemoPlaying
+                  ? isDark
+                    ? "rgba(14, 165, 233, 0.18)"
+                    : "rgba(14, 165, 233, 0.12)"
+                  : "transparent",
+                border: `1px solid ${
+                  isDemoPlaying ? (isDark ? "rgba(56, 189, 248, 0.45)" : "rgba(2, 132, 199, 0.35)") : border
+                }`,
+                borderRadius: 5,
+                padding: "2px 7px",
+                color: textPrimary,
+                fontSize: 11,
+                fontWeight: 600,
+                cursor: "pointer",
+              }}
+            >
+              {isDemoPlaying ? "Pause" : "Animate"}
+            </button>
+          )}
+          {!collapsed && (
+            <button
+              type="button"
+              onClick={() => {
+                setIsPlaying(false);
+                setIsDemoPlaying(false);
+                setFrameIdx(0);
+                setJointAngles({});
+              }}
+              style={{
+                background: "transparent",
+                border: `1px solid ${border}`,
+                borderRadius: 5,
+                padding: "2px 7px",
+                color: textMuted,
+                fontSize: 11,
+                cursor: "pointer",
+              }}
+            >
+              Reset
+            </button>
+          )}
+        </div>
       </div>
 
       {!collapsed && (
@@ -364,6 +464,7 @@ export const UrdfJointSlidersOverlay: React.FC<UrdfJointSlidersOverlayProps> = (
                   onChange={(e) => {
                     const nextVal = Number(e.target.value);
                     setIsPlaying(false);
+                    setIsDemoPlaying(false);
                     setJointAngles((prev) => ({ ...prev, [j.name]: nextVal }));
                   }}
                 />

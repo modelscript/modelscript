@@ -43,11 +43,16 @@ export function normalizeXfmrImpedance(
 /**
  * Normalizes PSS/E transformer off-nominal winding tap `windv` to per-unit turns ratio.
  * - `cw === 2`: `windv` is expressed in kV -> normalized by `busBaseKv`
+ * - `cw === 3`: `windv` is p.u. on winding nominal voltage `nomv` -> `windv * nomv / busBaseKv`
  * - `cw === 1` (default): `windv` is already in p.u. on bus base kV
  */
-export function normalizeXfmrTap(windv: number, cw: number | undefined, busBaseKv: number): number {
+export function normalizeXfmrTap(windv: number, cw: number | undefined, busBaseKv: number, nomv?: number): number {
   if (cw === 2 && windv > 0 && busBaseKv > 0) {
     return windv / busBaseKv;
+  }
+  if (cw === 3 && windv > 0 && busBaseKv > 0) {
+    const nom = nomv !== undefined && nomv > 0 ? nomv : busBaseKv;
+    return (windv * nom) / busBaseKv;
   }
   return windv > 0 ? windv : 1.0;
 }
@@ -104,10 +109,16 @@ export interface PowerFlowNetlist {
   };
 }
 
+export interface ExtractNetlistOptions {
+  /** Include constant-admittance ZIP load terms `(yp, yq)` in `ybus` (default: `false`; power flow evaluates ZIP dynamically). */
+  includeZipInYbus?: boolean | undefined;
+}
+
 /**
  * Extracts a structured PowerFlowNetlist and computes the complex nodal admittance matrix (Ybus).
  */
-export function extractPowerFlowNetlist(c: PsseCase): PowerFlowNetlist {
+export function extractPowerFlowNetlist(c: PsseCase, options: ExtractNetlistOptions = {}): PowerFlowNetlist {
+  const includeZipInYbus = options.includeZipInYbus ?? false;
   if (c.substations && c.substations.length > 0) {
     c = reduceNodeBreakerToBuses(c).reducedCase;
   }
@@ -174,10 +185,11 @@ export function extractPowerFlowNetlist(c: PsseCase): PowerFlowNetlist {
       qNetMvar[bIdx] = (qNetMvar[bIdx] ?? 0) - qConstAndCurr;
       ipNetMw[bIdx] = (ipNetMw[bIdx] ?? 0) + l.ip;
       iqNetMvar[bIdx] = (iqNetMvar[bIdx] ?? 0) + l.iq;
-      totalLoadMw += pConstAndCurr + l.yp * v0 * v0;
-      totalLoadMvar += qConstAndCurr + l.yq * v0 * v0;
-      if (l.yp !== 0 || l.yq !== 0) {
-        zipShunts.push({ bIdx, gPu: l.yp / sbaseMva, bPu: -l.yq / sbaseMva });
+      totalLoadMw += pConstAndCurr + (l.yp ?? 0) * v0 * v0;
+      totalLoadMvar += qConstAndCurr - (l.yq ?? 0) * v0 * v0;
+      if (includeZipInYbus && (l.yp !== 0 || l.yq !== 0)) {
+        // PSS/E ZIP convention: P = yp*V^2 (G = +yp/sbase), Q_absorbed = -yq*V^2 (B = +yq/sbase)
+        zipShunts.push({ bIdx, gPu: l.yp / sbaseMva, bPu: l.yq / sbaseMva });
       }
     }
   }
@@ -231,8 +243,10 @@ export function extractPowerFlowNetlist(c: PsseCase): PowerFlowNetlist {
     to: number,
     r: number,
     x: number,
-    windv1: number,
+    t1: number,
+    t2: number,
     ang1Deg: number,
+    ang2Deg: number,
     mag1: number,
     mag2: number,
   ) {
@@ -242,25 +256,39 @@ export function extractPowerFlowNetlist(c: PsseCase): PowerFlowNetlist {
     const gSeries = r / denom;
     const bSeries = -x / denom;
 
-    const tap = windv1 > 0 ? windv1 : 1.0;
-    const phiRad = (ang1Deg * Math.PI) / 180.0;
-    const tapSq = tap * tap;
+    const tap1 = t1 > 0 ? t1 : 1.0;
+    const tap2 = t2 > 0 ? t2 : 1.0;
+    const phi1Rad = (ang1Deg * Math.PI) / 180.0;
+    const phi2Rad = (ang2Deg * Math.PI) / 180.0;
 
-    const aRe = tap * Math.cos(phiRad);
-    const aIm = tap * Math.sin(phiRad);
-    const denomA = aRe * aRe + aIm * aIm;
+    // Exact two-sided off-nominal complex tap stamping:
+    // Y_11 = (y + y_mag) / t1^2, Y_22 = y / t2^2
+    // Y_12 = -y / (a1* a2), Y_21 = -y / (a1 a2*)
+    const a1Re = tap1 * Math.cos(phi1Rad);
+    const a1Im = tap1 * Math.sin(phi1Rad);
+    const a2Re = tap2 * Math.cos(phi2Rad);
+    const a2Im = tap2 * Math.sin(phi2Rad);
 
-    const yOverAStarRe = (gSeries * aRe - bSeries * aIm) / denomA;
-    const yOverAStarIm = (bSeries * aRe + gSeries * aIm) / denomA;
+    // c12 = conj(a1) * a2
+    const c12Re = a1Re * a2Re + a1Im * a2Im;
+    const c12Im = a1Re * a2Im - a1Im * a2Re;
+    const d12 = c12Re * c12Re + c12Im * c12Im;
+    const y12Re = -(gSeries * c12Re + bSeries * c12Im) / d12;
+    const y12Im = -(bSeries * c12Re - gSeries * c12Im) / d12;
 
-    const yOverARe = (gSeries * aRe + bSeries * aIm) / denomA;
-    const yOverAIm = (bSeries * aRe - gSeries * aIm) / denomA;
+    // c21 = a1 * conj(a2) = conj(c12)
+    const c21Re = c12Re;
+    const c21Im = -c12Im;
+    const y21Re = -(gSeries * c21Re + bSeries * c21Im) / d12;
+    const y21Im = -(bSeries * c21Re - gSeries * c21Im) / d12;
 
-    addY(from, to, -yOverAStarRe, -yOverAStarIm);
-    addY(to, from, -yOverARe, -yOverAIm);
+    addY(from, to, y12Re, y12Im);
+    addY(to, from, y21Re, y21Im);
 
-    addY(from, from, (gSeries + mag1) / tapSq, (bSeries + mag2) / tapSq);
-    addY(to, to, gSeries, bSeries);
+    const t1Sq = tap1 * tap1;
+    const t2Sq = tap2 * tap2;
+    addY(from, from, (gSeries + mag1) / t1Sq, (bSeries + mag2) / t1Sq);
+    addY(to, to, gSeries / t2Sq, bSeries / t2Sq);
   }
 
   for (const t of c.transformers) {
@@ -313,9 +341,9 @@ export function extractPowerFlowNetlist(c: PsseCase): PowerFlowNetlist {
         };
         if (ySum.re * ySum.re + ySum.im * ySum.im <= 1e-18) continue;
 
-        const t1 = normalizeXfmrTap(t.windv1, t.cw, busI?.baseKv ?? 0);
-        const t2 = normalizeXfmrTap(t.windv2, t.cw, busJ?.baseKv ?? 0);
-        const t3 = normalizeXfmrTap(t.windv3 ?? 1.0, t.cw, busK?.baseKv ?? 0);
+        const t1 = normalizeXfmrTap(t.windv1, t.cw, busI?.baseKv ?? 0, t.nomv1);
+        const t2 = normalizeXfmrTap(t.windv2, t.cw, busJ?.baseKv ?? 0, t.nomv2);
+        const t3 = normalizeXfmrTap(t.windv3 ?? 1.0, t.cw, busK?.baseKv ?? 0, t.nomv3);
 
         const phi1 = (t.ang1 * Math.PI) / 180.0;
         const phi2 = ((t.ang2 ?? 0.0) * Math.PI) / 180.0;
@@ -369,10 +397,9 @@ export function extractPowerFlowNetlist(c: PsseCase): PowerFlowNetlist {
     }
 
     const [r12, x12] = normalizeXfmrImpedance(t.r12, t.x12, t.cz, sbaseMva, sbase12);
-    const t1 = normalizeXfmrTap(t.windv1, t.cw, busI?.baseKv ?? 0);
-    const t2 = normalizeXfmrTap(t.windv2, t.cw, busJ?.baseKv ?? 0);
-    const effTap12 = t1 / t2;
-    stampTwoWindingAdmittance(iIdx, jIdx, r12, x12, effTap12, t.ang1, gMag, bMag);
+    const t1 = normalizeXfmrTap(t.windv1, t.cw, busI?.baseKv ?? 0, t.nomv1);
+    const t2 = normalizeXfmrTap(t.windv2, t.cw, busJ?.baseKv ?? 0, t.nomv2);
+    stampTwoWindingAdmittance(iIdx, jIdx, r12, x12, t1, t2, t.ang1, t.ang2 ?? 0.0, gMag, bMag);
   }
 
   // 3. Add Fixed Shunts
@@ -381,8 +408,8 @@ export function extractPowerFlowNetlist(c: PsseCase): PowerFlowNetlist {
     const bIdx = busIndices.get(s.i);
     if (bIdx !== undefined) {
       // In PSS/E, gl is in MW, bl is in MVAR at 1.0 p.u. voltage on sbase
-      const gPu = s.gl / c.header.sbase;
-      const bPu = s.bl / c.header.sbase;
+      const gPu = s.gl / sbaseMva;
+      const bPu = s.bl / sbaseMva;
       addY(bIdx, bIdx, gPu, bPu);
       totalShuntMvar += s.bl;
     }
@@ -393,7 +420,7 @@ export function extractPowerFlowNetlist(c: PsseCase): PowerFlowNetlist {
     if (sw.stat !== 1) continue;
     const bIdx = busIndices.get(sw.i);
     if (bIdx !== undefined) {
-      const bPu = (sw.binit + sw.n1 * sw.b1) / c.header.sbase;
+      const bPu = (sw.binit + sw.n1 * sw.b1) / sbaseMva;
       addY(bIdx, bIdx, 0.0, bPu);
       totalShuntMvar += sw.binit + sw.n1 * sw.b1;
     }
@@ -479,7 +506,7 @@ export function extractPowerFlowNetlistFromSoa(soa: PsseSoaTables): PowerFlowNet
       qNetMvar[bIdx] = (qNetMvar[bIdx] ?? 0) + qg;
       totalGenMw += pg;
       totalGenMvar += qg;
-      if (busTypes[bIdx] !== 3 && vs > 0) {
+      if (busTypes[bIdx] === 2 && vs > 0) {
         vMagPu[bIdx] = vs;
       }
     }
@@ -559,6 +586,210 @@ export function extractPowerFlowNetlistFromSoa(soa: PsseSoaTables): PowerFlowNet
       totalShuntMvar,
     },
   };
+}
+
+export interface ComputedXfmrBranchFlow {
+  fromBus: number;
+  toBus: number;
+  ckt: string;
+  pFromMw: number;
+  qFromMvar: number;
+  pToMw: number;
+  qToMvar: number;
+  lossMw: number;
+  lossMvar: number;
+  mvaFlow: number;
+  rateMva?: number | undefined;
+  loadingPercent?: number | undefined;
+}
+
+/**
+ * Computes exact branch flows and losses for all in-service 2-winding and 3-winding transformers
+ * (including `CW=1/2/3`, `CZ`, `CM`, two-sided taps `t1, t2`, `mag1/mag2`, and 3W star-point `V_star`).
+ */
+export function computeTransformerBranchFlows(
+  psseCase: PsseCase,
+  busIndices: Map<number, number>,
+  Vm: Float64Array,
+  Va: Float64Array,
+  sbase: number,
+): ComputedXfmrBranchFlow[] {
+  const results: ComputedXfmrBranchFlow[] = [];
+  const cMul = (u: Complex, v: Complex): Complex => ({
+    re: u.re * v.re - u.im * v.im,
+    im: u.re * v.im + u.im * v.re,
+  });
+  const cConj = (u: Complex): Complex => ({ re: u.re, im: -u.im });
+  const cDiv = (num: Complex, den: Complex): Complex => {
+    const d = den.re * den.re + den.im * den.im;
+    if (d <= 1e-24) return { re: 0.0, im: 0.0 };
+    return {
+      re: (num.re * den.re + num.im * den.im) / d,
+      im: (num.im * den.re - num.re * den.im) / d,
+    };
+  };
+
+  for (const xf of psseCase.transformers) {
+    if (xf.stat === 0) continue;
+    const fIdx = busIndices.get(xf.i);
+    const tIdx = busIndices.get(xf.j);
+    if (fIdx === undefined || tIdx === undefined) continue;
+
+    const busI = psseCase.buses.get(xf.i);
+    const busJ = psseCase.buses.get(xf.j);
+    const sbase12 = xf.sbase12 > 0 ? xf.sbase12 : sbase;
+    const [gMag, bMag] = normalizeXfmrMag(xf.mag1, xf.mag2, xf.cm, sbase, sbase12);
+    const baseCkt = xf.ckt.trim() || "T1";
+
+    if (xf.k !== 0) {
+      const kIdx = busIndices.get(xf.k);
+      if (kIdx !== undefined) {
+        const busK = psseCase.buses.get(xf.k);
+        const sbase23 = (xf.sbase23 ?? 0) > 0 ? xf.sbase23! : sbase12;
+        const sbase31 = (xf.sbase31 ?? 0) > 0 ? xf.sbase31! : sbase12;
+        const [r12, x12] = normalizeXfmrImpedance(xf.r12, xf.x12, xf.cz, sbase, sbase12);
+        const [r23, x23] = normalizeXfmrImpedance(xf.r23 ?? 0.0, xf.x23 ?? xf.x12, xf.cz, sbase, sbase23);
+        const [r31, x31] = normalizeXfmrImpedance(xf.r31 ?? 0.0, xf.x31 ?? xf.x12, xf.cz, sbase, sbase31);
+
+        const invZ = (r: number, x: number): Complex => {
+          const d = r * r + x * x;
+          if (d <= 1e-12) return { re: 0.0, im: -1e6 };
+          return { re: r / d, im: -x / d };
+        };
+
+        const y1 = xf.stat === 4 ? { re: 0.0, im: 0.0 } : invZ(0.5 * (r12 + r31 - r23), 0.5 * (x12 + x31 - x23));
+        const y2 = xf.stat === 2 ? { re: 0.0, im: 0.0 } : invZ(0.5 * (r12 + r23 - r31), 0.5 * (x12 + x23 - x31));
+        const y3 = xf.stat === 3 ? { re: 0.0, im: 0.0 } : invZ(0.5 * (r23 + r31 - r12), 0.5 * (x23 + x31 - x12));
+        const yMag: Complex = { re: gMag, im: bMag };
+        const ySum: Complex = {
+          re: y1.re + y2.re + y3.re + yMag.re,
+          im: y1.im + y2.im + y3.im + yMag.im,
+        };
+        if (ySum.re * ySum.re + ySum.im * ySum.im <= 1e-18) continue;
+
+        const t1 = normalizeXfmrTap(xf.windv1, xf.cw, busI?.baseKv ?? 0, xf.nomv1);
+        const t2 = normalizeXfmrTap(xf.windv2, xf.cw, busJ?.baseKv ?? 0, xf.nomv2);
+        const t3 = normalizeXfmrTap(xf.windv3 ?? 1.0, xf.cw, busK?.baseKv ?? 0, xf.nomv3);
+
+        const phi1 = (xf.ang1 * Math.PI) / 180.0;
+        const phi2 = ((xf.ang2 ?? 0.0) * Math.PI) / 180.0;
+        const phi3 = ((xf.ang3 ?? 0.0) * Math.PI) / 180.0;
+
+        const a1: Complex = { re: t1 * Math.cos(phi1), im: t1 * Math.sin(phi1) };
+        const a2: Complex = { re: t2 * Math.cos(phi2), im: t2 * Math.sin(phi2) };
+        const a3: Complex = { re: t3 * Math.cos(phi3), im: t3 * Math.sin(phi3) };
+
+        const v1: Complex = { re: Vm[fIdx]! * Math.cos(Va[fIdx]!), im: Vm[fIdx]! * Math.sin(Va[fIdx]!) };
+        const v2: Complex = { re: Vm[tIdx]! * Math.cos(Va[tIdx]!), im: Vm[tIdx]! * Math.sin(Va[tIdx]!) };
+        const v3: Complex = { re: Vm[kIdx]! * Math.cos(Va[kIdx]!), im: Vm[kIdx]! * Math.sin(Va[kIdx]!) };
+
+        const v1p = cDiv(v1, a1);
+        const v2p = cDiv(v2, a2);
+        const v3p = cDiv(v3, a3);
+
+        const y1v1 = cMul(y1, v1p);
+        const y2v2 = cMul(y2, v2p);
+        const y3v3 = cMul(y3, v3p);
+        const vStar = cDiv({ re: y1v1.re + y2v2.re + y3v3.re, im: y1v1.im + y2v2.im + y3v3.im }, ySum);
+
+        const vStarSq = vStar.re * vStar.re + vStar.im * vStar.im;
+        const pMagMw = vStarSq * gMag * sbase;
+        const qMagMvar = -vStarSq * bMag * sbase;
+
+        const windings = [
+          { busNum: xf.i, v: v1, vp: v1p, a: a1, y: y1, rate: xf.rata1, tag: "W1", addMag: true },
+          { busNum: xf.j, v: v2, vp: v2p, a: a2, y: y2, rate: xf.rata2 ?? xf.rata1, tag: "W2", addMag: false },
+          { busNum: xf.k, v: v3, vp: v3p, a: a3, y: y3, rate: xf.rata3 ?? xf.rata1, tag: "W3", addMag: false },
+        ] as const;
+
+        for (const w of windings) {
+          const dv: Complex = { re: w.vp.re - vStar.re, im: w.vp.im - vStar.im };
+          const iPrime = cMul(w.y, dv);
+          const iBus = cDiv(iPrime, cConj(w.a));
+          const sFrom = cMul(w.v, cConj(iBus));
+          const sStar = cMul(vStar, cConj(iPrime));
+
+          const pFromMw = sFrom.re * sbase;
+          const qFromMvar = sFrom.im * sbase;
+          const pToMw = -sStar.re * sbase + (w.addMag ? pMagMw : 0.0);
+          const qToMvar = -sStar.im * sbase + (w.addMag ? qMagMvar : 0.0);
+          const lossMw = pFromMw + pToMw;
+          const lossMvar = qFromMvar + qToMvar;
+          const mvaFlow = Math.hypot(pFromMw, qFromMvar);
+          const rateMva = w.rate && w.rate > 0 ? w.rate : undefined;
+          const loadingPercent = rateMva ? (mvaFlow / rateMva) * 100.0 : undefined;
+
+          results.push({
+            fromBus: w.busNum,
+            toBus: 0,
+            ckt: `${baseCkt}:${w.tag}`,
+            pFromMw,
+            qFromMvar,
+            pToMw,
+            qToMvar,
+            lossMw,
+            lossMvar,
+            mvaFlow,
+            rateMva,
+            loadingPercent,
+          });
+        }
+        continue;
+      }
+    }
+
+    const vi = Vm[fIdx]!;
+    const vj = Vm[tIdx]!;
+    const thetaI = Va[fIdx]!;
+    const thetaJ = Va[tIdx]!;
+
+    const [rNorm, xNorm] = normalizeXfmrImpedance(xf.r12, xf.x12, xf.cz, sbase, sbase12);
+    const r = rNorm;
+    const x = xNorm !== 0 ? xNorm : 1e-5;
+    const zMagSq = r * r + x * x;
+    const g = r / zMagSq;
+    const b = -x / zMagSq;
+
+    const t1 = normalizeXfmrTap(xf.windv1, xf.cw, busI?.baseKv ?? 0, xf.nomv1);
+    const t2 = normalizeXfmrTap(xf.windv2, xf.cw, busJ?.baseKv ?? 0, xf.nomv2);
+    const alpha = (((xf.ang1 || 0) - (xf.ang2 ?? 0)) * Math.PI) / 180.0;
+    const delta = thetaI - thetaJ - alpha;
+
+    const pFrom =
+      (vi * vi * (g + gMag)) / (t1 * t1) - ((vi * vj) / (t1 * t2)) * (g * Math.cos(delta) + b * Math.sin(delta));
+    const qFrom =
+      (-vi * vi * (b + bMag)) / (t1 * t1) - ((vi * vj) / (t1 * t2)) * (g * Math.sin(delta) - b * Math.cos(delta));
+
+    const pTo = (vj * vj * g) / (t2 * t2) - ((vi * vj) / (t1 * t2)) * (g * Math.cos(-delta) + b * Math.sin(-delta));
+    const qTo = (-vj * vj * b) / (t2 * t2) - ((vi * vj) / (t1 * t2)) * (g * Math.sin(-delta) - b * Math.cos(-delta));
+
+    const pFromMw = pFrom * sbase;
+    const qFromMvar = qFrom * sbase;
+    const pToMw = pTo * sbase;
+    const qToMvar = qTo * sbase;
+    const lossMw = pFromMw + pToMw;
+    const lossMvar = qFromMvar + qToMvar;
+    const mvaFlow = Math.hypot(pFromMw, qFromMvar);
+    const rateMva = xf.rata1 && xf.rata1 > 0 ? xf.rata1 : undefined;
+    const loadingPercent = rateMva ? (mvaFlow / rateMva) * 100.0 : undefined;
+
+    results.push({
+      fromBus: xf.i,
+      toBus: xf.j,
+      ckt: baseCkt,
+      pFromMw,
+      qFromMvar,
+      pToMw,
+      qToMvar,
+      lossMw,
+      lossMvar,
+      mvaFlow,
+      rateMva,
+      loadingPercent,
+    });
+  }
+
+  return results;
 }
 
 export interface SerializedYbusEntry {

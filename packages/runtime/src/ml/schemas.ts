@@ -592,3 +592,258 @@ export interface RlhfAnnotationSubmission {
   /** Crowd-sourced relational zonotope overrides in `tolerance_labeling` mode. */
   hypergraphOverrides?: HypergraphTokenOverride[] | undefined;
 }
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 5. Browser WebGPU & HPC Unified SLM Training Recipe Contracts
+// ─────────────────────────────────────────────────────────────────────────────
+
+export interface SlmNanoScratchModelConfig {
+  mode: "nano-scratch";
+  arch: "llama";
+  vocabSize: number;
+  dim: number;
+  nLayers: number;
+  nHeads: number;
+  nKvHeads: number;
+  ffnDim: number;
+  seqLen: number;
+}
+
+export interface SlmQloraBaseModelConfig {
+  mode: "qlora-base";
+  baseModelUri: string;
+  quantFormat: "q4_0" | "q8_0" | "f16";
+  loraRank: number;
+  loraAlpha: number;
+  targetModules: ("q" | "k" | "v" | "o" | "gate" | "up" | "down")[];
+}
+
+export interface SlmPretrainStageConfig {
+  datasetRefs: string[];
+  steps: number;
+  microBatchSize: number;
+  gradAccumSteps: number;
+  lr: number;
+  warmupSteps?: number | undefined;
+  weightDecay?: number | undefined;
+}
+
+export interface SlmSftQaStageConfig {
+  qaPackRefs: string[];
+  requireCompilerVerified: boolean;
+  minUpvotes?: number | undefined;
+  epochs: number;
+  lr: number;
+}
+
+export interface SlmRlvrStageConfig {
+  algorithm: "grpo" | "reinforce-pp";
+  envRefs: { envId: string; version: string; seedRange: [number, number] }[];
+  groupSize: number;
+  maxCompletionTokens: number;
+  klBeta: number;
+  steps: number;
+  lr: number;
+}
+
+export interface SlmExportConfig {
+  format: "gguf-f16" | "gguf-q8_0" | "gguf-q4_0" | "gguf-lora";
+  generateOllamaModelfile: boolean;
+  registerInEditorChat: boolean;
+}
+
+export interface SlmTrainingRecipeV1 {
+  schema: "modelscript.slm-recipe.v1";
+  id: string;
+  name: string;
+  target: "browser-webgpu" | "hpc-slurm";
+  model: SlmNanoScratchModelConfig | SlmQloraBaseModelConfig;
+  pretrain?: SlmPretrainStageConfig | undefined;
+  sft?: SlmSftQaStageConfig | undefined;
+  rlvr?: SlmRlvrStageConfig | undefined;
+  export: SlmExportConfig;
+}
+
+export interface SlmRecipeValidationResult {
+  valid: boolean;
+  errors: string[];
+}
+
+const BROWSER_WEBGPU_MAX_NANO_PARAMS = 150_000_000;
+
+/**
+ * Estimates parameter count for a Llama-style nano-scratch architecture
+ * (token embedding + output head + N transformer blocks with GQA + SwiGLU FFN + RMSNorms).
+ */
+function estimateLlamaNanoParameters(model: SlmNanoScratchModelConfig): number {
+  const headDim = model.dim / model.nHeads;
+  const kvDim = model.nKvHeads * headDim;
+  const attnParams = 2 * model.dim * model.dim + 2 * model.dim * kvDim;
+  const ffnParams = 3 * model.dim * model.ffnDim;
+  const normParams = 2 * model.dim;
+  const perLayerParams = attnParams + ffnParams + normParams;
+  const embedAndHeadParams = 2 * model.vocabSize * model.dim;
+  return embedAndHeadParams + model.nLayers * perLayerParams + model.dim;
+}
+
+/**
+ * Validates a unified Browser WebGPU / HPC Slurm SLM training recipe (`modelscript.slm-recipe.v1`).
+ */
+export function validateSlmTrainingRecipe(recipe: SlmTrainingRecipeV1): SlmRecipeValidationResult {
+  const errors: string[] = [];
+
+  if (recipe.schema !== "modelscript.slm-recipe.v1") {
+    errors.push(`Unsupported recipe schema '${String(recipe.schema)}'; expected 'modelscript.slm-recipe.v1'.`);
+  }
+  if (typeof recipe.id !== "string" || recipe.id.trim().length === 0) {
+    errors.push("Recipe 'id' must be a non-empty string.");
+  }
+  if (typeof recipe.name !== "string" || recipe.name.trim().length === 0) {
+    errors.push("Recipe 'name' must be a non-empty string.");
+  }
+
+  if (recipe.model.mode === "nano-scratch") {
+    const m = recipe.model;
+    if (!Number.isFinite(m.vocabSize) || m.vocabSize < 256) {
+      errors.push(`Nano-scratch 'vocabSize' must be >= 256 (got ${m.vocabSize}).`);
+    }
+    if (!Number.isFinite(m.dim) || m.dim <= 0) {
+      errors.push(`Nano-scratch 'dim' must be > 0 (got ${m.dim}).`);
+    }
+    if (!Number.isFinite(m.nLayers) || m.nLayers <= 0) {
+      errors.push(`Nano-scratch 'nLayers' must be > 0 (got ${m.nLayers}).`);
+    }
+    if (!Number.isFinite(m.nHeads) || m.nHeads <= 0) {
+      errors.push(`Nano-scratch 'nHeads' must be > 0 (got ${m.nHeads}).`);
+    } else if (Number.isFinite(m.dim) && m.dim > 0 && m.dim % m.nHeads !== 0) {
+      errors.push(`Nano-scratch 'dim' (${m.dim}) must be divisible by 'nHeads' (${m.nHeads}).`);
+    }
+    if (!Number.isFinite(m.nKvHeads) || m.nKvHeads <= 0) {
+      errors.push(`Nano-scratch 'nKvHeads' must be > 0 (got ${m.nKvHeads}).`);
+    } else if (Number.isFinite(m.nHeads) && m.nHeads > 0 && m.nHeads % m.nKvHeads !== 0) {
+      errors.push(`Nano-scratch 'nHeads' (${m.nHeads}) must be divisible by 'nKvHeads' (${m.nKvHeads}).`);
+    }
+    if (!Number.isFinite(m.ffnDim) || m.ffnDim <= 0) {
+      errors.push(`Nano-scratch 'ffnDim' must be > 0 (got ${m.ffnDim}).`);
+    }
+    if (!Number.isFinite(m.seqLen) || m.seqLen <= 0) {
+      errors.push(`Nano-scratch 'seqLen' must be > 0 (got ${m.seqLen}).`);
+    }
+
+    if (
+      recipe.target === "browser-webgpu" &&
+      m.nHeads > 0 &&
+      m.nKvHeads > 0 &&
+      m.dim > 0 &&
+      m.nLayers > 0 &&
+      m.ffnDim > 0 &&
+      m.vocabSize > 0
+    ) {
+      const estimatedParams = estimateLlamaNanoParameters(m);
+      if (estimatedParams > BROWSER_WEBGPU_MAX_NANO_PARAMS) {
+        const millions = (estimatedParams / 1_000_000).toFixed(1);
+        errors.push(
+          `Browser WebGPU nano-scratch model exceeds 150M parameter VRAM limit (estimated ${millions}M parameters); reduce dimensions or target 'hpc-slurm'.`,
+        );
+      }
+    }
+  } else if (recipe.model.mode === "qlora-base") {
+    const m = recipe.model;
+    if (typeof m.baseModelUri !== "string" || m.baseModelUri.trim().length === 0) {
+      errors.push("QLoRA base model 'baseModelUri' must be a non-empty string.");
+    }
+    if (!Number.isFinite(m.loraRank) || m.loraRank <= 0) {
+      errors.push(`QLoRA 'loraRank' must be > 0 (got ${m.loraRank}).`);
+    }
+    if (!Number.isFinite(m.loraAlpha) || m.loraAlpha <= 0) {
+      errors.push(`QLoRA 'loraAlpha' must be > 0 (got ${m.loraAlpha}).`);
+    }
+    if (!Array.isArray(m.targetModules) || m.targetModules.length === 0) {
+      errors.push("QLoRA 'targetModules' must contain at least one target module.");
+    }
+  }
+
+  if (recipe.pretrain) {
+    const p = recipe.pretrain;
+    if (
+      !Array.isArray(p.datasetRefs) ||
+      p.datasetRefs.length === 0 ||
+      p.datasetRefs.some((r) => r.trim().length === 0)
+    ) {
+      errors.push("Pretrain stage 'datasetRefs' must contain at least one non-empty reference.");
+    }
+    if (!Number.isFinite(p.steps) || p.steps <= 0) {
+      errors.push(`Pretrain stage 'steps' must be > 0 (got ${p.steps}).`);
+    }
+    if (!Number.isFinite(p.microBatchSize) || p.microBatchSize <= 0) {
+      errors.push(`Pretrain stage 'microBatchSize' must be > 0 (got ${p.microBatchSize}).`);
+    }
+    if (!Number.isFinite(p.gradAccumSteps) || p.gradAccumSteps <= 0) {
+      errors.push(`Pretrain stage 'gradAccumSteps' must be > 0 (got ${p.gradAccumSteps}).`);
+    }
+    if (!Number.isFinite(p.lr) || p.lr <= 0) {
+      errors.push(`Pretrain stage 'lr' must be > 0 (got ${p.lr}).`);
+    }
+    if (p.warmupSteps !== undefined && (!Number.isFinite(p.warmupSteps) || p.warmupSteps < 0)) {
+      errors.push(`Pretrain stage 'warmupSteps' must be >= 0 (got ${p.warmupSteps}).`);
+    }
+    if (p.weightDecay !== undefined && (!Number.isFinite(p.weightDecay) || p.weightDecay < 0)) {
+      errors.push(`Pretrain stage 'weightDecay' must be >= 0 (got ${p.weightDecay}).`);
+    }
+  }
+
+  if (recipe.sft) {
+    const s = recipe.sft;
+    if (!Array.isArray(s.qaPackRefs) || s.qaPackRefs.length === 0 || s.qaPackRefs.some((r) => r.trim().length === 0)) {
+      errors.push("SFT stage 'qaPackRefs' must contain at least one non-empty reference.");
+    }
+    if (!Number.isFinite(s.epochs) || s.epochs <= 0) {
+      errors.push(`SFT stage 'epochs' must be > 0 (got ${s.epochs}).`);
+    }
+    if (!Number.isFinite(s.lr) || s.lr <= 0) {
+      errors.push(`SFT stage 'lr' must be > 0 (got ${s.lr}).`);
+    }
+  }
+
+  if (recipe.rlvr) {
+    const r = recipe.rlvr;
+    if (!Array.isArray(r.envRefs) || r.envRefs.length === 0) {
+      errors.push("RLVR stage 'envRefs' must contain at least one environment reference.");
+    } else {
+      for (const env of r.envRefs) {
+        if (typeof env.envId !== "string" || env.envId.trim().length === 0) {
+          errors.push("RLVR environment reference 'envId' must be non-empty.");
+        }
+        if (typeof env.version !== "string" || env.version.trim().length === 0) {
+          errors.push("RLVR environment reference 'version' must be non-empty.");
+        }
+        if (
+          !Array.isArray(env.seedRange) ||
+          env.seedRange.length !== 2 ||
+          !Number.isFinite(env.seedRange[0]) ||
+          !Number.isFinite(env.seedRange[1]) ||
+          env.seedRange[0] > env.seedRange[1]
+        ) {
+          errors.push(`RLVR environment '${env.envId}' has an invalid 'seedRange'.`);
+        }
+      }
+    }
+    if (!Number.isFinite(r.groupSize) || r.groupSize < 2) {
+      errors.push(`RLVR stage 'groupSize' must be >= 2 (got ${r.groupSize}).`);
+    }
+    if (!Number.isFinite(r.maxCompletionTokens) || r.maxCompletionTokens <= 0) {
+      errors.push(`RLVR stage 'maxCompletionTokens' must be > 0 (got ${r.maxCompletionTokens}).`);
+    }
+    if (!Number.isFinite(r.klBeta) || r.klBeta < 0) {
+      errors.push(`RLVR stage 'klBeta' must be >= 0 (got ${r.klBeta}).`);
+    }
+    if (!Number.isFinite(r.steps) || r.steps <= 0) {
+      errors.push(`RLVR stage 'steps' must be > 0 (got ${r.steps}).`);
+    }
+    if (!Number.isFinite(r.lr) || r.lr <= 0) {
+      errors.push(`RLVR stage 'lr' must be > 0 (got ${r.lr}).`);
+    }
+  }
+
+  return { valid: errors.length === 0, errors };
+}

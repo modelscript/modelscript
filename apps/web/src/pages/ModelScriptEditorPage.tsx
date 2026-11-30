@@ -1204,19 +1204,13 @@ export const ModelScriptEditorPage: React.FC = () => {
       anchor: payload?.anchor,
       ...(resolvedFromArtifact ? { artifactId: resolvedFromArtifact } : {}),
     });
-    const embedBase = location.pathname.startsWith("/editor")
-      ? "/embed/editor"
-      : location.pathname.startsWith("/sketch")
-        ? "/embed/sketch"
-        : location.pathname.startsWith("/modelscript")
-          ? "/embed/modelscript"
-          : "/embed/editor";
+    const embedBase = "/embed/editor";
     const embedSrc = `${window.location.origin}${embedBase}#m=${hash}`;
     if (format === "html-page") {
       return buildEditorEmbedHtmlPage({ embedSrc, title: currentTitle });
     }
     if (format === "modelscript-tag") {
-      return `<script type="module" src="https://cdn.modelscript.org/embed/v1/modelscript-embed.js"></script>\n<modelscript-editor src="${embedSrc}" height="500px" theme="dark"></modelscript-editor>`;
+      return `<script type="module" src="${window.location.origin}/static/embed.js"></script>\n<modelscript-editor src="${embedSrc}" height="500px" theme="dark"></modelscript-editor>`;
     }
     if (format === "custom-tag") {
       const anchorAttr = payload?.anchor?.elementId ? ` anchor="${payload.anchor.elementId}"` : "";

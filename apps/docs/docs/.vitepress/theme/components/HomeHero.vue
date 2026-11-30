@@ -23,13 +23,8 @@ const { editorUrl, studioUrl } = useWorkbenchUrls();
       </p>
 
       <div class="hero-actions">
-        <a class="hero-btn hero-btn--primary" href="/guide/getting-started">
-          <span>Get Started</span>
-          <MsIcon name="arrowRight" :size="16" :stroke="2.2" class="hero-btn-icon" />
-        </a>
-
         <a
-          class="hero-btn hero-btn--editor"
+          class="hero-btn hero-btn--primary"
           :href="editorUrl"
           target="_blank"
           rel="noopener noreferrer"
@@ -40,12 +35,36 @@ const { editorUrl, studioUrl } = useWorkbenchUrls();
         </a>
 
         <a
-          class="hero-btn hero-btn--secondary"
+          class="hero-btn hero-btn--editor"
           :href="studioUrl"
           target="_blank"
           rel="noopener noreferrer"
         >
           <span>ModelScript Studio</span>
+          <MsIcon name="arrow-up-right" :size="15" :stroke="2.1" class="hero-btn-icon" />
+        </a>
+
+        <a
+          class="hero-btn hero-btn--secondary hero-btn--github"
+          href="https://github.com/modelscript/modelscript"
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          <svg
+            class="hero-star-icon"
+            width="15"
+            height="15"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" />
+          </svg>
+          <span>Star on GitHub</span>
           <MsIcon name="arrow-up-right" :size="15" :stroke="2.1" class="hero-btn-icon" />
         </a>
       </div>
@@ -57,8 +76,6 @@ const { editorUrl, studioUrl } = useWorkbenchUrls();
         </span>
         <svg
           class="hero-try-arrow"
-          width="64"
-          height="56"
           viewBox="0 0 56 50"
           fill="none"
           aria-hidden="true"
@@ -66,14 +83,14 @@ const { editorUrl, studioUrl } = useWorkbenchUrls();
           <path
             d="M 26 3 C 18 16, 24 30, 36 44"
             stroke="currentColor"
-            stroke-width="2.5"
+            stroke-width="2.4"
             stroke-linecap="round"
             stroke-linejoin="round"
           />
           <path
             d="M 37 33 Q 36.5 38.5 36 44 Q 30.5 42.5 25 41"
             stroke="currentColor"
-            stroke-width="2.5"
+            stroke-width="2.4"
             stroke-linecap="round"
             stroke-linejoin="round"
           />
@@ -209,7 +226,7 @@ const { editorUrl, studioUrl } = useWorkbenchUrls();
 }
 
 .hero-btn--primary:hover .hero-btn-icon {
-  transform: translateX(2px);
+  transform: translate(1px, -1px);
 }
 
 .hero-btn--secondary {
@@ -233,6 +250,19 @@ const { editorUrl, studioUrl } = useWorkbenchUrls();
 
 .hero-btn--secondary:hover .hero-btn-icon {
   transform: translate(1px, -1px);
+}
+
+.hero-star-icon {
+  color: #f59e0b;
+  fill: rgba(245, 158, 11, 0.18);
+  transition:
+    fill 0.18s ease,
+    transform 0.18s ease;
+}
+
+.hero-btn--github:hover .hero-star-icon {
+  fill: #f59e0b;
+  transform: scale(1.1);
 }
 
 .hero-btn--editor {
@@ -265,8 +295,8 @@ const { editorUrl, studioUrl } = useWorkbenchUrls();
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background-color: #059669;
-  box-shadow: 0 0 8px rgba(5, 150, 105, 0.75);
+  background-color: #34d399;
+  box-shadow: 0 0 8px rgba(52, 211, 153, 0.85);
   animation: hero-editor-pip-pulse 2.2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
   flex-shrink: 0;
 }
@@ -295,8 +325,8 @@ const { editorUrl, studioUrl } = useWorkbenchUrls();
   flex-direction: column;
   align-items: center;
   gap: 2px;
-  margin-top: 12px;
-  margin-bottom: -8px;
+  margin-top: 14px;
+  margin-bottom: -10px;
   padding: 2px 6px;
   color: var(--vp-c-brand-1);
   text-decoration: none;
@@ -313,15 +343,17 @@ const { editorUrl, studioUrl } = useWorkbenchUrls();
 
 .hero-try-text {
   font-family: "Caveat", "Segoe Print", "Bradley Hand", cursive;
-  font-size: 27px;
+  font-size: clamp(32px, 3.2vw, 38px);
   font-weight: 600;
-  line-height: 1.04;
+  line-height: 1.02;
   letter-spacing: 0.01em;
   text-align: center;
   transform: rotate(-5deg);
 }
 
 .hero-try-arrow {
+  width: clamp(72px, 6.2vw, 86px);
+  height: auto;
   flex-shrink: 0;
   margin-top: -2px;
   overflow: visible;
@@ -332,11 +364,11 @@ const { editorUrl, studioUrl } = useWorkbenchUrls();
   transform: translate(1px, 2px);
 }
 
-@media (min-width: 1024px) {
+@media (min-width: 1120px) {
   .hero-try-cta {
     position: absolute;
-    left: clamp(12px, 3vw, 48px);
-    bottom: -10px;
+    left: clamp(16px, 2.5vw, 48px);
+    bottom: -16px;
     margin: 0;
   }
 }

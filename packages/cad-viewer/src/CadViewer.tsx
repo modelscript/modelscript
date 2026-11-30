@@ -43,6 +43,7 @@ import {
   mapPhysicsToFeaOptions,
   vtkProbeToProbeData,
   type AssignedBoundaryCondition,
+  type GizmoMode as BaseGizmoMode,
   type CadAnnotation,
   type CadComponent,
   type CadPortAnnotation,
@@ -54,7 +55,6 @@ import {
   type FaceTagDraft,
   type FaceTagHit,
   type GizmoCommitPayload,
-  type GizmoMode,
   type MateDraft,
   type ProceduralMeshData,
 } from "./cad-viewer-helpers";
@@ -90,7 +90,10 @@ import {
   type CaeSimulationRunEntry,
 } from "./CaeSimulationTree";
 import { CaeTelemetryPanel, type AerodynamicMonitorSnapshot, type TelemetryDataPoint } from "./CaeTelemetryPanel";
+import type { CalloutPin3D } from "./CalloutLabels3D";
+import { buildGenericCameraTour, type CameraTour } from "./camera-tour";
 import { DEFAULT_NASA_CFD_2030_VV_CASES, DigitalThreadCaePanel, type NasaVvCaseResult } from "./DigitalThreadCaePanel";
+import { isEcadComponent } from "./HeroCadMaterials";
 import type { ModelScriptRelationalHypergraphRecord } from "./hypergraph-types";
 import type { JetPlumeRendererProps } from "./JetPlumeRenderer";
 import { ProbeTooltip } from "./ProbeTooltip";
@@ -118,6 +121,16 @@ import type { LinearConstraintSpec, ZonotopePendingOverride, ZonotopeWorkbenchSt
 // ── Re-exported Types & Helpers (100% backward-compatible public surface) ───
 
 export { formatCadAssetLabel };
+export type GizmoMode = BaseGizmoMode | "measure";
+
+function isDefaultHiddenOverlay(c: CadComponent): boolean {
+  return (
+    c.shapeType === "gdsii_thermal_overlay" ||
+    c.shapeType === "gdsii_critical_path_overlay" ||
+    c.name === "Overlay_Thermal_Heatmap" ||
+    c.name === "Overlay_Critical_Path"
+  );
+}
 export type {
   CadAnnotation,
   CadComponent,
@@ -127,7 +140,6 @@ export type {
   CommitDimensionPayload,
   CommitFaceTagPayload,
   GizmoCommitPayload,
-  GizmoMode,
   ProceduralMeshData,
 };
 
@@ -243,6 +255,14 @@ export interface CadViewerProps {
   onChangeCadToleranceFraction?: ((nextFraction: number) => void) | undefined;
   /** Callback when user drags a 3D WAM trajectory waypoint ring handle to adjust its radius */
   onChangeWamWaypointRadius?: ((waypointIndex: number, nextRadius: number) => void) | undefined;
+  /** Optional structure-driven camera flythrough tour (falls back to generic component tour if omitted) */
+  cameraTour?: CameraTour | null | undefined;
+  /** Optional 3D callout labels anchored to hero subassemblies */
+  calloutPins?: readonly CalloutPin3D[] | null | undefined;
+  /** Automatically start the flythrough tour on load (honors prefers-reduced-motion) */
+  autoPlayTour?: boolean | undefined;
+  /** Notifies host whenever flythrough playback state changes (e.g. for VR handoff) */
+  onTourPlayingChange?: ((playing: boolean) => void) | undefined;
 }
 
 // ── Main component ───────────────────────────────────────────────────────────
@@ -301,12 +321,17 @@ export default function CadViewer({
   onAddZonotopeConstraint,
   onChangeCadToleranceFraction,
   onChangeWamWaypointRadius,
+  cameraTour = null,
+  calloutPins = null,
+  autoPlayTour = false,
+  onTourPlayingChange,
 }: CadViewerProps) {
   const xrStore = useMemo(() => (onOpenVrRotunda ? null : getSharedXrStore()), [onOpenVrRotunda]);
   const xrCaps = useXrCapabilities();
   const [error, setError] = useState<string | null>(null);
   const [isBindingPickerOpen, setIsBindingPickerOpen] = useState(false);
   const [gizmoMode, setGizmoMode] = useState<GizmoMode>(() => (onCommitGizmoDelta ? "translate" : "select"));
+  const [measurePoints, setMeasurePoints] = useState<[number, number, number][]>([]);
   const [isDraggingGizmo, setIsDraggingGizmo] = useState(false);
   const [faceTagDraft, setFaceTagDraft] = useState<FaceTagDraft | null>(null);
   const [matePartA, setMatePartA] = useState<string | null>(null);
@@ -599,6 +624,159 @@ export default function CadViewer({
   }, [components, explosionFactor, partOverrides, ghostCadUnderlay, effectiveVtkBuffer]);
 
   const sceneBounds = useMemo(() => computeSceneBounds(effectiveComponents), [effectiveComponents]);
+  const effectiveTour = useMemo(
+    () =>
+      cameraTour && cameraTour.stops.length > 0
+        ? cameraTour
+        : buildGenericCameraTour(effectiveComponents, sceneBounds, { gdtOverlay, showGdt }),
+    [cameraTour, effectiveComponents, sceneBounds, gdtOverlay, showGdt],
+  );
+  const [isTourPlaying, setIsTourPlaying] = useState<boolean>(false);
+  const [activeTourStopIndex, setActiveTourStopIndex] = useState<number>(0);
+  const [tourSeekRequest, setTourSeekRequest] = useState<{ stopIndex: number; nonce: number } | null>(null);
+  const [tourSpeed, setTourSpeed] = useState<0.5 | 1 | 2>(1);
+  const [tourLoop, setTourLoop] = useState<boolean>(() => effectiveTour?.loop ?? true);
+  const [prefersReducedMotion, setPrefersReducedMotion] = useState<boolean>(() =>
+    typeof window !== "undefined" && typeof window.matchMedia === "function"
+      ? window.matchMedia("(prefers-reduced-motion: reduce)").matches
+      : false,
+  );
+  const autoPlayedTourIdRef = useRef<string | null>(null);
+  const savedSectionRef = useRef<{ clipAxis: "none" | "x" | "y" | "z"; clipOffset: number; autoSweep: boolean } | null>(
+    null,
+  );
+  const latestSectionStateRef = useRef({ clipAxis, clipOffset, autoSweep });
+  useEffect(() => {
+    latestSectionStateRef.current = { clipAxis, clipOffset, autoSweep };
+  }, [clipAxis, clipOffset, autoSweep]);
+
+  useEffect(() => {
+    if (typeof window === "undefined" || typeof window.matchMedia !== "function") return;
+    const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
+    setPrefersReducedMotion(mq.matches);
+    const onChange = (ev: MediaQueryListEvent) => setPrefersReducedMotion(ev.matches);
+    mq.addEventListener?.("change", onChange);
+    return () => mq.removeEventListener?.("change", onChange);
+  }, []);
+
+  useEffect(() => {
+    setIsTourPlaying(false);
+    setActiveTourStopIndex(0);
+    setTourSeekRequest(null);
+    setTourLoop(effectiveTour?.loop ?? true);
+  }, [effectiveTour?.id, cameraResetTick, effectiveTour?.loop]);
+
+  useEffect(() => {
+    onTourPlayingChange?.(isTourPlaying);
+  }, [isTourPlaying, onTourPlayingChange]);
+
+  useEffect(() => {
+    if (!autoPlayTour || !effectiveTour || effectiveTour.stops.length === 0 || prefersReducedMotion) return;
+    if (autoPlayedTourIdRef.current === effectiveTour.id) return;
+    autoPlayedTourIdRef.current = effectiveTour.id;
+    setIsTourPlaying(true);
+  }, [autoPlayTour, effectiveTour, prefersReducedMotion]);
+
+  const activeTourStop = useMemo(() => {
+    if (!effectiveTour || effectiveTour.stops.length === 0) return null;
+    const idx = Math.max(0, Math.min(effectiveTour.stops.length - 1, activeTourStopIndex));
+    return effectiveTour.stops[idx] ?? null;
+  }, [effectiveTour, activeTourStopIndex]);
+
+  const isEcadScene = useMemo(() => components.some((c) => isEcadComponent(c)), [components]);
+  const isPcbScene = useMemo(() => components.some((c) => c.cad?.uri?.startsWith("pcb://")), [components]);
+
+  const renderedComponents = useMemo(() => {
+    const pv = isTourPlaying ? activeTourStop?.partVisibility : undefined;
+    const out: CadComponent[] = [];
+    for (const c of effectiveComponents) {
+      const ovVisible = partOverrides[c.name]?.visible;
+      const tourHighlight = Boolean(isTourPlaying && activeTourStop?.highlightComponent === c.name);
+      if (ovVisible === false) continue;
+      if (ovVisible === undefined && isDefaultHiddenOverlay(c) && !tourHighlight) continue;
+      const mode = pv?.[c.name];
+      if (mode === "hidden") continue;
+      if (mode === "ghost" && c.proceduralMesh) {
+        const baseRgba = c.proceduralMesh.color ?? [0.55, 0.6, 0.68, 1.0];
+        out.push({
+          ...c,
+          proceduralMesh: {
+            ...c.proceduralMesh,
+            color: [baseRgba[0], baseRgba[1], baseRgba[2], Math.min(baseRgba[3], 0.16)],
+          },
+        });
+      } else {
+        out.push(c);
+      }
+    }
+    return out;
+  }, [effectiveComponents, partOverrides, isTourPlaying, activeTourStop]);
+
+  // Section-plane choreography during tour stops (restoring user section settings when finished/left)
+  useEffect(() => {
+    if (isTourPlaying && activeTourStop?.sectionPlane) {
+      if (!savedSectionRef.current) {
+        savedSectionRef.current = { ...latestSectionStateRef.current };
+      }
+      setClipAxis(activeTourStop.sectionPlane.axis);
+      setClipOffset(activeTourStop.sectionPlane.offset ?? 0);
+      setAutoSweep(Boolean(activeTourStop.sectionPlane.autoSweep));
+    } else if (savedSectionRef.current) {
+      const prev = savedSectionRef.current;
+      savedSectionRef.current = null;
+      setClipAxis(prev.clipAxis);
+      setClipOffset(prev.clipOffset);
+      setAutoSweep(prev.autoSweep);
+    }
+  }, [isTourPlaying, activeTourStop]);
+
+  // Keyboard shortcuts: Shift+F toggles flythrough, Escape stops an active flythrough
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      if (e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey && e.key.toLowerCase() === "f") {
+        if (effectiveTour && effectiveTour.stops.length > 0) {
+          e.preventDefault();
+          setIsTourPlaying((prev) => !prev);
+        }
+      } else if (e.key === "Escape" && isTourPlaying) {
+        e.preventDefault();
+        setIsTourPlaying(false);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [effectiveTour, isTourPlaying]);
+
+  const handleStopTour = useCallback(() => {
+    setIsTourPlaying(false);
+  }, []);
+
+  const handleCycleTourSpeed = useCallback(() => {
+    setTourSpeed((prev) => (prev === 1 ? 2 : prev === 2 ? 0.5 : 1));
+  }, []);
+
+  const handleStepTourStop = useCallback(
+    (delta: number) => {
+      if (!effectiveTour || effectiveTour.stops.length === 0) return;
+      const n = effectiveTour.stops.length;
+      const next = (((activeTourStopIndex + delta) % n) + n) % n;
+      setActiveTourStopIndex(next);
+      setTourSeekRequest((prev) => ({ stopIndex: next, nonce: (prev?.nonce ?? 0) + 1 }));
+    },
+    [effectiveTour, activeTourStopIndex],
+  );
+
   const clipSpan = Math.max(1.5, sceneBounds.radius * 1.15);
 
   const clipNormalTuple = useMemo<[number, number, number] | null>(() => {
@@ -654,9 +832,16 @@ export default function CadViewer({
     }
   }, [gizmoMode, selectedName]);
 
-  // Direct-manipulation gizmo keyboard shortcuts (W/E/R/T/M/Escape)
+  // Clear measure points when switching away from "measure" mode
   useEffect(() => {
-    if ((!onCommitGizmoDelta && !onCommitAssemblyJoint) || typeof window === "undefined") return;
+    if (gizmoMode !== "measure") {
+      setMeasurePoints([]);
+    }
+  }, [gizmoMode]);
+
+  // Direct-manipulation gizmo keyboard shortcuts (W/E/R/T/M/D/Escape)
+  useEffect(() => {
+    if (typeof window === "undefined") return;
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       const target = e.target as HTMLElement | null;
@@ -672,6 +857,10 @@ export default function CadViewer({
 
       const key = e.key.toLowerCase();
       if (key === "escape") {
+        if (gizmoMode === "measure" && measurePoints.length > 0) {
+          setMeasurePoints([]);
+          return;
+        }
         if (mateDraft || matePartA) {
           setMateDraft(null);
           setMatePartA(null);
@@ -690,13 +879,31 @@ export default function CadViewer({
         setGizmoMode("scale");
       } else if (key === "t" && onCommitFaceTag) {
         setGizmoMode("tag_face");
-      } else if (key === "m") {
+      } else if (key === "m" && (onCommitGizmoDelta || onCommitAssemblyJoint)) {
         setGizmoMode("mate");
+      } else if (key === "d") {
+        setGizmoMode("measure");
       }
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [onCommitGizmoDelta, onCommitFaceTag, onCommitAssemblyJoint, mateDraft, matePartA]);
+  }, [
+    onCommitGizmoDelta,
+    onCommitFaceTag,
+    onCommitAssemblyJoint,
+    mateDraft,
+    matePartA,
+    gizmoMode,
+    measurePoints.length,
+  ]);
+
+  const handleAddMeasurePoint = useCallback((point: [number, number, number]) => {
+    setMeasurePoints((prev) => (prev.length >= 3 ? [point] : [...prev, point]));
+  }, []);
+
+  const handleClearMeasure = useCallback(() => {
+    setMeasurePoints([]);
+  }, []);
 
   const handleFaceTagClick = useCallback(
     (hit: FaceTagHit) => {
@@ -1343,7 +1550,7 @@ export default function CadViewer({
         baseName: (activeFileName ?? "ModelScript_CAE").replace(/\.[^.]+$/, ""),
         zoneName: "Zone1",
         nodeCoords: firstMesh?.vertices,
-        elements: firstMesh?.indices,
+        elements: firstMesh?.indices instanceof Uint16Array ? new Uint32Array(firstMesh.indices) : firstMesh?.indices,
         elementType: "TRI_3",
         metadata: {
           dialect: effectivePhysicsDialect,
@@ -1384,22 +1591,47 @@ export default function CadViewer({
     }
   };
 
+  const isDemandFrameloop =
+    isEcadScene &&
+    !isTourPlaying &&
+    !autoTurntable &&
+    !assemblyVisibility.autoTurntable &&
+    !autoSweep &&
+    !enableSsao &&
+    !animationController?.hasData &&
+    !effectiveVtkBuffer &&
+    !jetPlume;
+
   return (
     <div style={{ height: "100%", position: "relative" }}>
       <Canvas
         shadows
+        frameloop={isDemandFrameloop ? "demand" : "always"}
         dpr={[1, 1.5]}
         camera={{ position: [3, 2.5, 3], fov: 50 }}
         gl={{ antialias: true, stencil: true, toneMapping: THREE.ACESFilmicToneMapping, localClippingEnabled: true }}
-        style={{ background: dark ? "#1a1a2e" : "#f0f4f8" }}
+        style={{
+          background: isPcbScene
+            ? dark
+              ? "#383e48"
+              : "#dde2e9"
+            : isEcadScene
+              ? "#22252a"
+              : dark
+                ? "#1a1a2e"
+                : "#f0f4f8",
+        }}
         onError={(e) => setError(String(e))}
       >
         {(() => {
           const sceneProps: Omit<SceneContentsProps, "isInXr"> = {
-            components: effectiveComponents,
+            components: renderedComponents,
             assetBaseUrl,
-            selectedName,
+            selectedName: isTourPlaying ? null : selectedName,
             gizmoMode,
+            measurePoints,
+            onAddMeasurePoint: handleAddMeasurePoint,
+            onClearMeasure: handleClearMeasure,
             isDraggingGizmo,
             onDraggingGizmoChange: setIsDraggingGizmo,
             onCommitGizmoDelta,
@@ -1461,6 +1693,16 @@ export default function CadViewer({
             onSelectBoundary: handleSelectBoundary,
             caeColormap,
             caeLogScale,
+            cameraTour: effectiveTour,
+            calloutPins,
+            tourPlaying: isTourPlaying,
+            tourSpeed,
+            tourLoop,
+            tourReducedMotion: prefersReducedMotion,
+            tourSeekRequest,
+            onTourStopChange: setActiveTourStopIndex,
+            onTourFinish: handleStopTour,
+            onUserCameraInteract: handleStopTour,
           };
           return (
             <Suspense fallback={null}>
@@ -1604,7 +1846,14 @@ export default function CadViewer({
                               (c) => c.proceduralMesh && c.proceduralMesh.vertices.length >= 12,
                             )?.proceduralMesh;
                             const surfaceMesh = firstSurf
-                              ? { vertices: firstSurf.vertices, indices: firstSurf.indices }
+                              ? {
+                                  vertices: Array.isArray(firstSurf.vertices)
+                                    ? firstSurf.vertices
+                                    : Array.from(firstSurf.vertices),
+                                  indices: Array.isArray(firstSurf.indices)
+                                    ? firstSurf.indices
+                                    : Array.from(firstSurf.indices),
+                                }
                               : undefined;
                             setCaeJobStatus({
                               state: "meshing",
@@ -1874,7 +2123,7 @@ export default function CadViewer({
             {/* Mate Mode Status Hint & Assembly Joint Popover */}
             <MateWorkflowPopovers
               dark={dark}
-              gizmoMode={gizmoMode}
+              gizmoMode={gizmoMode === "measure" ? "select" : gizmoMode}
               matePartA={matePartA}
               mateDraft={mateDraft}
               onClearMatePartA={() => setMatePartA(null)}
@@ -1918,10 +2167,154 @@ export default function CadViewer({
             alignItems: "center",
             gap: 8,
             paddingBottom: animationController?.hasData ? 62 : 0,
-            paddingRight: isCompactSafeArea ? 0 : 76,
-            paddingLeft: isCompactSafeArea ? 0 : 76,
+            paddingRight: isCompactSafeArea ? 4 : 58,
+            paddingLeft: isCompactSafeArea ? 4 : 8,
+            maxWidth: "100%",
+            boxSizing: "border-box",
           }}
         >
+          {isTourPlaying &&
+            effectiveTour &&
+            effectiveTour.stops.length > 0 &&
+            (() => {
+              const safeStopIdx = Math.max(0, Math.min(effectiveTour.stops.length - 1, activeTourStopIndex));
+              const stop = effectiveTour.stops[safeStopIdx];
+              if (!stop) return null;
+              const hudBtnStyle: React.CSSProperties = {
+                pointerEvents: "auto",
+                border: `1px solid ${dark ? "rgba(255, 255, 255, 0.16)" : "rgba(15, 23, 42, 0.14)"}`,
+                background: dark ? "rgba(30, 41, 59, 0.72)" : "rgba(241, 245, 249, 0.85)",
+                color: dark ? "#e2e8f0" : "#0f172a",
+                borderRadius: 6,
+                height: 20,
+                minWidth: 20,
+                padding: "0 5px",
+                fontSize: 11,
+                fontWeight: 600,
+                cursor: "pointer",
+                display: "inline-flex",
+                alignItems: "center",
+                justifyContent: "center",
+              };
+              return (
+                <div
+                  data-testid="cad-tour-caption-hud"
+                  style={{
+                    pointerEvents: "auto",
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: 8,
+                    padding: "4px 8px 4px 10px",
+                    borderRadius: 999,
+                    background: dark ? "rgba(15, 23, 42, 0.88)" : "rgba(255, 255, 255, 0.94)",
+                    border: `1px solid ${dark ? "rgba(34, 211, 238, 0.36)" : "rgba(8, 145, 178, 0.32)"}`,
+                    color: dark ? "#e2e8f0" : "#0f172a",
+                    fontSize: 11.5,
+                    boxShadow: "0 4px 14px rgba(0, 0, 0, 0.22)",
+                    backdropFilter: "blur(8px)",
+                    maxWidth: "100%",
+                    boxSizing: "border-box",
+                  }}
+                >
+                  <span
+                    style={{
+                      fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace",
+                      fontSize: 10.5,
+                      fontWeight: 700,
+                      padding: "1px 6px",
+                      borderRadius: 999,
+                      background: "rgba(8, 145, 178, 0.18)",
+                      color: dark ? "#22d3ee" : "#0e7490",
+                      flexShrink: 0,
+                    }}
+                  >
+                    {safeStopIdx + 1}/{effectiveTour.stops.length}
+                  </span>
+                  <span style={{ fontWeight: 600, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                    {stop.label}
+                  </span>
+                  {stop.subtitle && !isCompactSafeArea && (
+                    <span
+                      style={{
+                        color: dark ? "#94a3b8" : "#64748b",
+                        fontSize: 11,
+                        whiteSpace: "nowrap",
+                        overflow: "hidden",
+                        textOverflow: "ellipsis",
+                      }}
+                    >
+                      · {stop.subtitle}
+                    </span>
+                  )}
+                  <div style={{ display: "inline-flex", alignItems: "center", gap: 4, flexShrink: 0 }}>
+                    <button
+                      type="button"
+                      data-testid="cad-tour-speed"
+                      aria-label="Cycle flythrough speed"
+                      title="Cycle playback speed (0.5× / 1× / 2×)"
+                      onClick={handleCycleTourSpeed}
+                      style={{
+                        ...hudBtnStyle,
+                        fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace",
+                        fontSize: 10,
+                      }}
+                    >
+                      {tourSpeed}×
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="cad-tour-loop"
+                      aria-pressed={tourLoop}
+                      aria-label="Toggle flythrough loop"
+                      title={tourLoop ? "Loop enabled" : "Loop disabled"}
+                      onClick={() => setTourLoop((v) => !v)}
+                      style={{
+                        ...hudBtnStyle,
+                        background: tourLoop ? "rgba(8, 145, 178, 0.22)" : hudBtnStyle.background,
+                        color: tourLoop ? (dark ? "#22d3ee" : "#0e7490") : hudBtnStyle.color,
+                      }}
+                    >
+                      ↻
+                    </button>
+                    {effectiveTour.stops.length > 1 && (
+                      <>
+                        <button
+                          type="button"
+                          data-testid="cad-tour-prev"
+                          aria-label="Previous flythrough stop"
+                          title="Previous stop"
+                          onClick={() => handleStepTourStop(-1)}
+                          style={hudBtnStyle}
+                        >
+                          ‹
+                        </button>
+                        <button
+                          type="button"
+                          data-testid="cad-tour-next"
+                          aria-label="Next flythrough stop"
+                          title="Next stop"
+                          onClick={() => handleStepTourStop(1)}
+                          style={hudBtnStyle}
+                        >
+                          ›
+                        </button>
+                      </>
+                    )}
+                    <button
+                      type="button"
+                      data-testid="cad-tour-stop"
+                      aria-label="Stop flythrough"
+                      title="Stop flythrough"
+                      onClick={handleStopTour}
+                      style={hudBtnStyle}
+                    >
+                      ×
+                    </button>
+                  </div>
+                </div>
+              );
+            })()}
+
           {showZonotopeOverlay && zonotopeWorkbenchState && (
             <div
               data-testid="cad-zonotope-hud-pill"
@@ -2021,6 +2414,12 @@ export default function CadViewer({
             onToggleDrawer={() => setIsDrawerOpen((o) => !o)}
             hasCaeContext={hasCaeContext}
             onResetCamera={() => setCameraResetTick((t) => t + 1)}
+            hasTour={Boolean(effectiveTour && effectiveTour.stops.length > 0)}
+            isTourPlaying={isTourPlaying}
+            onToggleTour={() => {
+              if (!effectiveTour || effectiveTour.stops.length === 0) return;
+              setIsTourPlaying((prev) => !prev);
+            }}
             onOpenVrRotunda={onOpenVrRotunda}
             canEnterWebXr={Boolean(xrCaps.vrSupported && xrStore)}
             onEnterWebXr={

@@ -13,6 +13,10 @@
       "types": "./dist/src/ir/index.d.ts",
       "default": "./dist/src/ir/index.js"
     },
+    "./pdk": {
+      "types": "./dist/src/pdk/index.d.ts",
+      "default": "./dist/src/pdk/index.js"
+    },
     "./diagrams": {
       "types": "./dist/src/diagrams/index.d.ts",
       "default": "./dist/src/diagrams/index.js"
@@ -36,6 +40,10 @@
     "./formats": {
       "types": "./dist/src/formats/index.d.ts",
       "default": "./dist/src/formats/index.js"
+    },
+    "./incremental": {
+      "types": "./dist/src/incremental/index.d.ts",
+      "default": "./dist/src/incremental/index.js"
     },
     "./sta": {
       "types": "./dist/src/sta/index.d.ts",

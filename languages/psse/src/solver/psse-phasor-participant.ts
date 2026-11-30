@@ -29,6 +29,7 @@ import {
 } from "@modelscript/runtime";
 import { extractPowerFlowNetlist, type PowerFlowNetlist } from "../netlist/powerflow-netlist.js";
 import { computeMultiPortThevenin, scanExternalNetworkAdmittance } from "../netlist/ward-equivalencer.js";
+import { resolveDyrModelSchema } from "../schema/index.js";
 import type { PsseCase, PsseDyrCase, PsseSeqCase } from "../types.js";
 import { solvePowerFlow } from "./ac-powerflow.js";
 
@@ -36,6 +37,7 @@ interface DynamicGenState {
   busIdx: number;
   busNumber: number;
   id: string;
+  mbase: number;
   hSec: number;
   damping: number;
   xdPrimePu: number; // on system MVA base
@@ -49,6 +51,7 @@ interface DynamicGenState {
   ka: number;
   taSec: number;
   td0pSec: number;
+  efd0: number;
   efdPu: number;
   efdMin: number;
   efdMax: number;
@@ -103,11 +106,13 @@ export class PssePhasorParticipant implements PhasorNetworkParticipant {
   private readonly dyrCase?: PsseDyrCase | undefined;
   private readonly seqCase?: PsseSeqCase | undefined;
   private readonly nortonCompanions: FmiLsRmsCompanionInstance[];
+  private readonly tearBusSet: ReadonlySet<number>;
 
   private netlist!: PowerFlowNetlist;
   private sbaseMva = 100.0;
   private f0 = 60.0;
   private omega0 = 2.0 * Math.PI * 60.0;
+  private currentDtSec = 0.005;
   private sequences: 1 | 3 = 1;
   private boundaryBusNumbers: number[] = [];
   private convergedPowerFlow = false;
@@ -149,12 +154,14 @@ export class PssePhasorParticipant implements PhasorNetworkParticipant {
       dyrCase?: PsseDyrCase | undefined;
       seqCase?: PsseSeqCase | undefined;
       nortonCompanions?: FmiLsRmsCompanionInstance[] | undefined;
+      tearBuses?: number[] | undefined;
     },
   ) {
     this.psseCase = psseCase;
     this.dyrCase = options?.dyrCase;
     this.seqCase = options?.seqCase;
     this.nortonCompanions = options?.nortonCompanions ?? [];
+    this.tearBusSet = new Set(options?.tearBuses ?? []);
     this.id = options?.id ?? "PSS_E_BulkGrid";
   }
 
@@ -176,6 +183,7 @@ export class PssePhasorParticipant implements PhasorNetworkParticipant {
     this.f0 = this.psseCase.header.basfrq > 0 ? this.psseCase.header.basfrq : 60.0;
     this.omega0 = 2.0 * Math.PI * this.f0;
     this.sbaseMva = this.psseCase.header.sbase > 0 ? this.psseCase.header.sbase : 100.0;
+    this.currentDtSec = options.dtMacroSec > 0 ? options.dtMacroSec : 0.005;
     this.sequences = options.sequences ?? 1;
     this.boundaryBusNumbers = options.boundaryBusIds.map((id) => parseInt(id, 10)).filter((n) => Number.isFinite(n));
 
@@ -205,8 +213,8 @@ export class PssePhasorParticipant implements PhasorNetworkParticipant {
       this.vPosRe[i] = vm * Math.cos(vaRad);
       this.vPosIm[i] = vm * Math.sin(vaRad);
 
-      // Convert steady-state loads to constant-impedance shunts Y_L = (P - j Q) / |V|^2
-      if (pfB && vm > 0.1) {
+      // Convert steady-state loads to constant-impedance shunts Y_L = (P - j Q) / |V|^2 (skip EMT torn buses)
+      if (pfB && vm > 0.1 && !this.tearBusSet.has(bNum)) {
         const v2 = vm * vm;
         const plPu = pfB.plMw / this.sbaseMva;
         const qlPu = pfB.qlMvar / this.sbaseMva;
@@ -226,38 +234,79 @@ export class PssePhasorParticipant implements PhasorNetworkParticipant {
 
     if (this.dyrCase) {
       for (const rec of this.dyrCase.records) {
-        const model = rec.model.toUpperCase();
+        const schema = resolveDyrModelSchema(rec.model);
+        const model = (schema?.model ?? rec.model).toUpperCase();
+        const np = rec.namedParams;
         const key = `${rec.ibus}:${(rec.id ?? "1").trim() || "1"}`;
-        if (model === "GENCLS" || model === "GENROU" || model === "GENSAL") {
-          if (model === "GENCLS") {
+        if (schema?.category === "generator" || model === "GENCLS" || model === "GENROU" || model === "GENSAL") {
+          if (
+            schema?.subCategory?.startsWith("ibr") ||
+            model.startsWith("REGC") ||
+            model.startsWith("WT4G") ||
+            model.startsWith("DER")
+          ) {
+            dyrIbrKeys.add(key);
+          } else if (model === "GENCLS") {
+            const hVal = np["H"] ?? rec.con[0];
             dyrHMap.set(key, {
-              h: rec.con[0] && rec.con[0] > 0 ? rec.con[0] : 4.0,
-              d: rec.con[1] ?? 2.0,
+              h: hVal !== undefined && hVal > 0 ? hVal : 4.0,
+              d: np["D"] ?? rec.con[1] ?? 2.0,
               xdPrime: 0.25,
               td0p: 6.0,
             });
           } else {
+            const hVal = np["H"] ?? rec.con[4];
+            const xdpVal = np["Xdp"] ?? rec.con[8];
+            const td0pVal = np["Td0p"] ?? rec.con[0];
             dyrHMap.set(key, {
-              h: rec.con[4] && rec.con[4] > 0 ? rec.con[4] : 4.0,
-              d: rec.con[5] ?? 2.0,
-              xdPrime: rec.con[8] && rec.con[8] > 0 ? rec.con[8] : 0.25,
-              td0p: rec.con[0] && rec.con[0] > 0.1 ? rec.con[0] : 6.0,
+              h: hVal !== undefined && hVal > 0 ? hVal : 4.0,
+              d: np["D"] ?? rec.con[5] ?? 2.0,
+              xdPrime: xdpVal !== undefined && xdpVal > 0 ? xdpVal : 0.25,
+              td0p: td0pVal !== undefined && td0pVal > 0.1 ? td0pVal : 6.0,
             });
           }
-        } else if (model.startsWith("EX") || model === "SEXS" || model === "IEEEX1" || model === "ESST4B") {
-          dyrExcMap.set(key, {
-            ka: Math.max(5.0, rec.con[2] ?? rec.con[1] ?? 50.0),
-            ta: Math.max(0.01, rec.con[3] ?? rec.con[2] ?? 0.05),
-            efdMin: rec.con[4] !== undefined && rec.con[4] < 0 ? rec.con[4] : -3.0,
-            efdMax: rec.con[5] !== undefined && rec.con[5] > 0 ? rec.con[5] : 5.0,
-          });
-        } else if (model.startsWith("TGOV") || model === "HYGOV" || model === "IEESGO" || model === "GGOV1") {
-          dyrGovMap.set(key, {
-            r: Math.max(0.01, rec.con[0] ?? 0.05),
-            t1: Math.max(0.05, rec.con[1] ?? 0.5),
-            pMax: rec.con[2] && rec.con[2] > 0 ? rec.con[2] : 1.2,
-            pMin: rec.con[3] ?? 0.0,
-          });
+        } else if (
+          schema?.category === "exciter" ||
+          model.startsWith("EX") ||
+          model === "SEXS" ||
+          model === "IEEEX1" ||
+          model === "ESST4B"
+        ) {
+          if (schema?.subCategory?.startsWith("ibr") || model.startsWith("REEC")) {
+            dyrIbrKeys.add(key);
+          } else {
+            const kaVal = np["KA"] ?? np["KPR"] ?? np["K"] ?? rec.con[2] ?? rec.con[1];
+            const taVal = np["TA"] ?? np["TE"] ?? np["TB"] ?? rec.con[3] ?? rec.con[2];
+            const eMinRaw = np["VRMIN"] ?? np["EMIN"] ?? rec.con[4];
+            const eMaxRaw = np["VRMAX"] ?? np["EMAX"] ?? rec.con[5];
+            dyrExcMap.set(key, {
+              ka: Math.max(5.0, kaVal ?? 50.0),
+              ta: Math.max(0.01, taVal ?? 0.05),
+              efdMin: eMinRaw !== undefined && eMinRaw < 0 ? eMinRaw : -3.0,
+              efdMax: eMaxRaw !== undefined && eMaxRaw > 0 ? eMaxRaw : 5.0,
+            });
+          }
+        } else if (
+          schema?.category === "governor" ||
+          model.startsWith("TGOV") ||
+          model === "HYGOV" ||
+          model === "IEESGO" ||
+          model === "GGOV1"
+        ) {
+          if (schema?.subCategory?.startsWith("ibr") || model.startsWith("REPC")) {
+            dyrIbrKeys.add(key);
+          } else {
+            const rVal = np["R"] ?? np["Rp"] ?? np["Rperm"] ?? np["Droop"] ?? rec.con[0];
+            const t1Val = np["T1"] ?? np["Tg"] ?? np["Ta"] ?? rec.con[1];
+            const pMaxRaw = np["VMAX"] ?? np["GMAX"] ?? np["Pmax"] ?? np["PMAX"] ?? rec.con[2];
+            const pMinRaw = np["VMIN"] ?? np["GMIN"] ?? np["Pmin"] ?? np["PMIN"] ?? rec.con[3];
+            dyrGovMap.set(key, {
+              r: Math.max(0.01, rVal ?? 0.05),
+              t1: Math.max(0.05, t1Val ?? 0.5),
+              pMax: pMaxRaw !== undefined && pMaxRaw > 0 ? pMaxRaw : 1.2,
+              pMin: pMinRaw ?? 0.0,
+            });
+          }
         } else if (model.startsWith("REGC") || model.startsWith("REEC") || model.startsWith("REPC")) {
           dyrIbrKeys.add(key);
         }
@@ -265,7 +314,7 @@ export class PssePhasorParticipant implements PhasorNetworkParticipant {
     }
 
     for (const gen of this.psseCase.generators) {
-      if (gen.stat === 0) continue;
+      if (gen.stat === 0 || this.tearBusSet.has(gen.i)) continue;
       const bIdx = this.netlist.busIndices.get(gen.i);
       if (bIdx === undefined) continue;
       const pfB = pfBusMap.get(gen.i);
@@ -322,6 +371,7 @@ export class PssePhasorParticipant implements PhasorNetworkParticipant {
         busIdx: bIdx,
         busNumber: gen.i,
         id: genIdTrim,
+        mbase,
         hSec: Math.max(0.5, hSec),
         damping,
         xdPrimePu: Math.max(0.02, xdPrimeOnSys),
@@ -334,6 +384,7 @@ export class PssePhasorParticipant implements PhasorNetworkParticipant {
         ka: excP?.ka ?? 50.0,
         taSec: excP?.ta ?? 0.05,
         td0pSec: dyrP?.td0p ?? 6.0,
+        efd0: ePrimeMag,
         efdPu: ePrimeMag,
         efdMin: excP?.efdMin ?? -3.0,
         efdMax: excP?.efdMax ?? 5.0,
@@ -532,7 +583,7 @@ export class PssePhasorParticipant implements PhasorNetworkParticipant {
     for (const comp of this.nortonCompanions) {
       const bIdx = this.netlist.busIndices.get(comp.busNumber);
       if (bIdx === undefined) continue;
-      const st = comp.stampNorton(tSec, 0.005);
+      const st = comp.stampNorton(tSec, this.currentDtSec);
       rhsPosRe[bIdx] = rhsPosRe[bIdx]! + st.irHist;
       rhsPosIm[bIdx] = rhsPosIm[bIdx]! + st.iiHist;
       if (st.gEq !== 0) extraPosG.set(bIdx, (extraPosG.get(bIdx) ?? 0) + st.gEq);
@@ -571,14 +622,16 @@ export class PssePhasorParticipant implements PhasorNetworkParticipant {
       extraPosB.set(this.fault.busIdx, (extraPosB.get(this.fault.busIdx) ?? 0) + this.fault.susceptancePu * scalePos);
     }
 
-    // Apply extraPosG into loadShuntG temporarily if nortonCompanions added conductance
-    if (extraPosG.size > 0) {
-      for (const [bi, gAdd] of extraPosG) this.loadShuntG[bi] = this.loadShuntG[bi]! + gAdd;
-    }
-    this.solveSequenceNetwork(1.0, extraPosB, rhsPosRe, rhsPosIm, this.vPosRe, this.vPosIm);
-    if (extraPosG.size > 0) {
-      for (const [bi, gAdd] of extraPosG) this.loadShuntG[bi] = this.loadShuntG[bi]! - gAdd;
-    }
+    // Pass extraPosG directly into solveSequenceNetwork so cacheKey encodes companion conductance shifts
+    this.solveSequenceNetwork(
+      1.0,
+      extraPosB,
+      rhsPosRe,
+      rhsPosIm,
+      this.vPosRe,
+      this.vPosIm,
+      extraPosG.size > 0 ? extraPosG : undefined,
+    );
 
     if (this.sequences === 3) {
       // If unbalanced fault is active at fault.busIdx, inject negative/zero sequence fault currents
@@ -686,8 +739,9 @@ export class PssePhasorParticipant implements PhasorNetworkParticipant {
         for (const sg of seq.generators) seqGenMap.set(`${sg.i}:${sg.id.trim()}`, sg);
         for (const gen of this.gens) {
           const sg = seqGenMap.get(`${gen.busNumber}:${gen.id}`);
-          const r2 = sg && sg.zrneg >= 0 ? sg.zrneg : 0.0;
-          const x2 = sg && sg.zxneg > 0 ? sg.zxneg : gen.xdPrimePu;
+          const zScale = this.sbaseMva / Math.max(1e-3, gen.mbase);
+          const r2 = sg && sg.zrneg >= 0 ? sg.zrneg * zScale : 0.0;
+          const x2 = sg && sg.zxneg > 0 ? sg.zxneg * zScale : gen.xdPrimePu;
           const denom = r2 * r2 + x2 * x2;
           if (denom > 1e-12) addY(gen.busIdx, gen.busIdx, r2 / denom, -x2 / denom);
         }
@@ -745,8 +799,9 @@ export class PssePhasorParticipant implements PhasorNetworkParticipant {
         for (const sg of seq.generators) seqGenMap.set(`${sg.i}:${sg.id.trim()}`, sg);
         for (const gen of this.gens) {
           const sg = seqGenMap.get(`${gen.busNumber}:${gen.id}`);
-          const r0 = sg ? sg.zr0 + 3.0 * sg.zrg : 0.0;
-          const x0 = sg && sg.zx0 > 0 ? sg.zx0 + 3.0 * sg.zxg : gen.xdPrimePu * 0.5;
+          const zScale = this.sbaseMva / Math.max(1e-3, gen.mbase);
+          const r0 = sg ? (sg.zr0 + 3.0 * sg.zrg) * zScale : 0.0;
+          const x0 = sg && sg.zx0 > 0 ? (sg.zx0 + 3.0 * sg.zxg) * zScale : gen.xdPrimePu * 0.5;
           const denom = r0 * r0 + x0 * x0;
           if (denom > 1e-12) addY(gen.busIdx, gen.busIdx, r0 / denom, -x0 / denom);
         }
@@ -802,6 +857,7 @@ export class PssePhasorParticipant implements PhasorNetworkParticipant {
   }
 
   public stepMacro(tSec: number, dtSec: number, injections: PhasorBoundaryInjection[]): PhasorMacroStepResult {
+    if (dtSec > 0) this.currentDtSec = dtSec;
     const nG = this.gens.length;
     const d0 = new Float64Array(nG);
     const w0 = new Float64Array(nG);
@@ -864,7 +920,7 @@ export class PssePhasorParticipant implements PhasorNetworkParticipant {
       const vm = Math.hypot(this.vPosRe[gen.busIdx]!, this.vPosIm[gen.busIdx]!);
       if (gen.hasExciter) {
         const vErr = gen.vRefPu - vm;
-        const efdTarget = Math.max(gen.efdMin, Math.min(gen.efdMax, gen.efdPu + gen.ka * vErr));
+        const efdTarget = Math.max(gen.efdMin, Math.min(gen.efdMax, gen.efd0 + gen.ka * vErr));
         const alphaExc = Math.min(1.0, dtSec / Math.max(1e-3, gen.taSec));
         gen.efdPu = Math.max(gen.efdMin, Math.min(gen.efdMax, gen.efdPu + alphaExc * (efdTarget - gen.efdPu)));
         const alphaField = Math.min(1.0, dtSec / Math.max(0.05, gen.td0pSec));

@@ -21,6 +21,7 @@ function collectTsFiles(dir, baseDir = dir) {
     if (entry.isDirectory()) {
       if (
         entry.name === "formal" ||
+        entry.name === "rlvr" ||
         entry.name === "fea" ||
         entry.name === "cad" ||
         entry.name === "diagram" ||

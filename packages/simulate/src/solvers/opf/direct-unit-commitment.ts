@@ -14,6 +14,7 @@
  */
 
 import { type LpProblem } from "../../optimizer/solvers/coinor-wasm.js";
+import { getSimulateWasmSync, type SimulateWasmExports } from "../../wasm/simulate-wasm.js";
 import { DEFAULT_24H_LOAD_PROFILE } from "./multi-period-opf.js";
 import type {
   BessModel,
@@ -118,6 +119,42 @@ export function solveDirectUnitCommitment(
   const Ng = activeGens.length;
   const bessList: BessModel[] = options.bess ?? [];
   const Nb = bessList.length;
+
+  // WASM Priority-List Dynamic Programming fast path when eligible (no BESS / custom constraints)
+  const wasm = getSimulateWasmSync();
+  if (
+    wasm &&
+    Nb === 0 &&
+    Ng > 0 &&
+    T > 0 &&
+    options.tier !== "ampl" &&
+    (!options.customAmplConstraints || options.customAmplConstraints.length === 0) &&
+    (!options.renewableProfile || options.renewableProfile.length === 0)
+  ) {
+    const wasmUc = trySolveUnitCommitmentWasm(wasm, activeGens, hourlyDemandMw, T, dt, reserveRatio);
+    if (wasmUc) {
+      return buildUnitCommitmentSolution(
+        activeGens,
+        bessList,
+        hourlyDemandMw,
+        T,
+        dt,
+        powerCase.title1 || "GRID POWER CASE",
+        (t, g) => ({
+          pg: wasmUc.pg[t * Ng + g]!,
+          u: wasmUc.commit[t * Ng + g]! !== 0,
+          v:
+            t === 0
+              ? !activeGens[g]!.initialOn && wasmUc.commit[g] !== 0
+              : wasmUc.commit[(t - 1) * Ng + g] === 0 && wasmUc.commit[t * Ng + g] !== 0,
+          w:
+            t === 0
+              ? activeGens[g]!.initialOn && wasmUc.commit[g] === 0
+              : wasmUc.commit[(t - 1) * Ng + g] !== 0 && wasmUc.commit[t * Ng + g] === 0,
+        }),
+      );
+    }
+  }
 
   // Decision Variable Layout:
   // For each t in [0..T-1]:
@@ -416,7 +453,160 @@ export function solveDirectUnitCommitment(
   // Branch-and-Bound / Simplex Solver Execution
   const solution = solveMilpBranchAndBound(problem);
 
-  // Extract period results
+  return buildUnitCommitmentSolution(
+    activeGens,
+    bessList,
+    hourlyDemandMw,
+    T,
+    dt,
+    powerCase.title1 || "GRID POWER CASE",
+    (t, g) => ({
+      pg: solution[varOffsetP + t * Ng + g]!,
+      u: solution[varOffsetU + t * Ng + g]! >= 0.5,
+      v: solution[varOffsetV + t * Ng + g]! >= 0.5,
+      w: solution[varOffsetW + t * Ng + g]! >= 0.5,
+    }),
+    (t, b) => ({
+      ch: solution[varOffsetCh + t * Nb + b]!,
+      dis: solution[varOffsetDis + t * Nb + b]!,
+      soc: solution[varOffsetSoc + (t + 1) * Nb + b]!,
+    }),
+  );
+}
+
+function trySolveUnitCommitmentWasm(
+  w: SimulateWasmExports,
+  activeGens: ActiveUnit[],
+  hourlyDemandMw: number[],
+  T: number,
+  dt: number,
+  reserveRatio: number,
+): { commit: Uint8Array; pg: Float64Array } | null {
+  const Ng = activeGens.length;
+  if (Ng <= 0 || T <= 0) return null;
+
+  const pMin = new Float64Array(Ng);
+  const pMax = new Float64Array(Ng);
+  const c1 = new Float64Array(Ng);
+  const c0 = new Float64Array(Ng);
+  const su = new Float64Array(Ng);
+  const sd = new Float64Array(Ng);
+  const minUp = new Int32Array(Ng);
+  const minDn = new Int32Array(Ng);
+  const rampUp = new Float64Array(Ng);
+  const rampDn = new Float64Array(Ng);
+  const initState = new Int32Array(Ng);
+  const initPg = new Float64Array(Ng);
+
+  for (let g = 0; g < Ng; g++) {
+    const gen = activeGens[g]!;
+    pMin[g] = gen.pMinMw;
+    pMax[g] = gen.pMaxMw;
+    c1[g] = gen.c1;
+    c0[g] = gen.c0;
+    su[g] = gen.startupCost;
+    sd[g] = gen.shutdownCost;
+    minUp[g] = gen.minUpTime;
+    minDn[g] = gen.minDownTime;
+    rampUp[g] = gen.rampUp;
+    rampDn[g] = gen.rampDown;
+    initState[g] = gen.initialOn ? gen.minUpTime : 0;
+    initPg[g] = gen.initialOn ? 0.5 * (gen.pMinMw + gen.pMaxMw) : 0.0;
+  }
+
+  const demandPtr = w.alloc(T * 8);
+  const pMinPtr = w.alloc(Ng * 8);
+  const pMaxPtr = w.alloc(Ng * 8);
+  const c1Ptr = w.alloc(Ng * 8);
+  const c0Ptr = w.alloc(Ng * 8);
+  const suPtr = w.alloc(Ng * 8);
+  const sdPtr = w.alloc(Ng * 8);
+  const minUpPtr = w.alloc(Ng * 4);
+  const minDnPtr = w.alloc(Ng * 4);
+  const rampUpPtr = w.alloc(Ng * 8);
+  const rampDnPtr = w.alloc(Ng * 8);
+  const initStatePtr = w.alloc(Ng * 4);
+  const initPgPtr = w.alloc(Ng * 8);
+  const outCommitPtr = w.alloc(T * Ng);
+  const outPgPtr = w.alloc(T * Ng * 8);
+  const outSumPtr = w.alloc(5 * 8);
+
+  try {
+    new Float64Array(w.memory.buffer, demandPtr, T).set(hourlyDemandMw);
+    new Float64Array(w.memory.buffer, pMinPtr, Ng).set(pMin);
+    new Float64Array(w.memory.buffer, pMaxPtr, Ng).set(pMax);
+    new Float64Array(w.memory.buffer, c1Ptr, Ng).set(c1);
+    new Float64Array(w.memory.buffer, c0Ptr, Ng).set(c0);
+    new Float64Array(w.memory.buffer, suPtr, Ng).set(su);
+    new Float64Array(w.memory.buffer, sdPtr, Ng).set(sd);
+    new Int32Array(w.memory.buffer, minUpPtr, Ng).set(minUp);
+    new Int32Array(w.memory.buffer, minDnPtr, Ng).set(minDn);
+    new Float64Array(w.memory.buffer, rampUpPtr, Ng).set(rampUp);
+    new Float64Array(w.memory.buffer, rampDnPtr, Ng).set(rampDn);
+    new Int32Array(w.memory.buffer, initStatePtr, Ng).set(initState);
+    new Float64Array(w.memory.buffer, initPgPtr, Ng).set(initPg);
+
+    const rc = w.uc_dp_dispatch(
+      Ng,
+      T,
+      dt,
+      demandPtr,
+      reserveRatio,
+      pMinPtr,
+      pMaxPtr,
+      c1Ptr,
+      c0Ptr,
+      suPtr,
+      sdPtr,
+      minUpPtr,
+      minDnPtr,
+      rampUpPtr,
+      rampDnPtr,
+      initStatePtr,
+      initPgPtr,
+      outCommitPtr,
+      outPgPtr,
+      outSumPtr,
+    );
+    if (rc !== 0) return null;
+
+    const commit = new Uint8Array(T * Ng);
+    const pg = new Float64Array(T * Ng);
+    commit.set(new Uint8Array(w.memory.buffer, outCommitPtr, T * Ng));
+    pg.set(new Float64Array(w.memory.buffer, outPgPtr, T * Ng));
+    return { commit, pg };
+  } finally {
+    w.free(demandPtr);
+    w.free(pMinPtr);
+    w.free(pMaxPtr);
+    w.free(c1Ptr);
+    w.free(c0Ptr);
+    w.free(suPtr);
+    w.free(sdPtr);
+    w.free(minUpPtr);
+    w.free(minDnPtr);
+    w.free(rampUpPtr);
+    w.free(rampDnPtr);
+    w.free(initStatePtr);
+    w.free(initPgPtr);
+    w.free(outCommitPtr);
+    w.free(outPgPtr);
+    w.free(outSumPtr);
+  }
+}
+
+function buildUnitCommitmentSolution(
+  activeGens: ActiveUnit[],
+  bessList: BessModel[],
+  hourlyDemandMw: number[],
+  T: number,
+  dt: number,
+  caseTitle: string,
+  readGen: (t: number, g: number) => { pg: number; u: boolean; v: boolean; w: boolean },
+  readBess?: (t: number, b: number) => { ch: number; dis: number; soc: number },
+): UnitCommitmentSolution {
+  const Ng = activeGens.length;
+  const Nb = bessList.length;
   const periodResults: UnitCommitmentPeriodResult[] = [];
   const generatorSchedules = new Map<string, GeneratorPeriodSchedule[]>();
   for (const g of activeGens) {
@@ -437,10 +627,11 @@ export function solveDirectUnitCommitment(
 
     for (let g = 0; g < Ng; g++) {
       const gen = activeGens[g]!;
-      const pg = Number(solution[varOffsetP + t * Ng + g]!.toFixed(2));
-      const u = solution[varOffsetU + t * Ng + g]! >= 0.5;
-      const v = solution[varOffsetV + t * Ng + g]! >= 0.5;
-      const w = solution[varOffsetW + t * Ng + g]! >= 0.5;
+      const raw = readGen(t, g);
+      const pg = Number(raw.pg.toFixed(2));
+      const u = raw.u;
+      const v = raw.v;
+      const w = raw.w;
 
       const fuel = u ? gen.c1 * pg + gen.c0 : 0.0;
       const startup = v ? gen.startupCost : 0.0;
@@ -474,21 +665,24 @@ export function solveDirectUnitCommitment(
     }
 
     const bessPeriod: BessPeriodResult[] = [];
-    for (let b = 0; b < Nb; b++) {
-      const batt = bessList[b]!;
-      const ch = Number(solution[varOffsetCh + t * Nb + b]!.toFixed(2));
-      const dis = Number(solution[varOffsetDis + t * Nb + b]!.toFixed(2));
-      const soc = Number(solution[varOffsetSoc + (t + 1) * Nb + b]!.toFixed(2));
-      bessPeriod.push({
-        bessId: batt.id,
-        busNumber: batt.busNumber,
-        timeStep: t,
-        chargeMw: ch,
-        dischargeMw: dis,
-        netPowerMw: Number((dis - ch).toFixed(2)),
-        energyMwh: soc,
-        socPercent: Number(((soc / batt.energyCapacityMwh) * 100.0).toFixed(1)),
-      });
+    if (readBess) {
+      for (let b = 0; b < Nb; b++) {
+        const batt = bessList[b]!;
+        const rb = readBess(t, b);
+        const ch = Number(rb.ch.toFixed(2));
+        const dis = Number(rb.dis.toFixed(2));
+        const soc = Number(rb.soc.toFixed(2));
+        bessPeriod.push({
+          bessId: batt.id,
+          busNumber: batt.busNumber,
+          timeStep: t,
+          chargeMw: ch,
+          dischargeMw: dis,
+          netPowerMw: Number((dis - ch).toFixed(2)),
+          energyMwh: soc,
+          socPercent: Number(((soc / batt.energyCapacityMwh) * 100.0).toFixed(1)),
+        });
+      }
     }
 
     totalCost += periodCost;
@@ -520,7 +714,7 @@ export function solveDirectUnitCommitment(
     reportText: "",
   };
 
-  sol.reportText = formatUcReport(sol, powerCase.title1 || "GRID POWER CASE");
+  sol.reportText = formatUcReport(sol, caseTitle);
   return sol;
 }
 

@@ -1,0 +1,10 @@
+
+[dev]
+pytest>=8.0.0
+
+[gym]
+gymnasium>=0.29.0
+numpy>=1.24.0
+
+[wasm]
+wasmtime>=18.0.0

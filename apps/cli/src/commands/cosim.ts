@@ -479,6 +479,68 @@ export const optimizeCosim: CommandModule<{}, CosimOptimizeArgs> = {
                 }
               }
 
+              // Execute genuine PSCAD EMT or PSS/E simulation if target archive is .pscx / .raw
+              if (args.archive.endsWith(".pscx")) {
+                const { parsePscx, extractEmtNetlist, EmtSolver } = await import("@modelscript/pscad");
+                let modifiedXml = raw;
+                for (let i = 0; i < dim; i++) {
+                  const pName = paramRanges[i]?.name;
+                  const pVal = x[i];
+                  if (pName !== undefined && pVal !== undefined) {
+                    modifiedXml = modifiedXml.replace(
+                      new RegExp(`(name=["']${pName}["'][^>]*value=["'])[^"']*(["'])`, "g"),
+                      `$1${pVal}$2`,
+                    );
+                  }
+                }
+                const proj = parsePscx(modifiedXml);
+                const netlist = extractEmtNetlist(proj);
+                const solver = new EmtSolver(netlist, {
+                  timeStepSec: 50e-6,
+                  durationSec: proj.settings.durationSec || 0.1,
+                  nominalFrequencyHz: netlist.nominalFrequencyHz,
+                  initializeFromLoadFlow: true,
+                });
+                const simRes = solver.solve();
+                const objSeries = simRes.busVoltages.get(args.objective) ?? simRes.branchCurrents.get(args.objective);
+                const fallbackSeries = objSeries ?? Array.from(simRes.busVoltages.values())[0];
+                if (fallbackSeries && fallbackSeries.length > 0) {
+                  const lastVal = fallbackSeries[fallbackSeries.length - 1] ?? 0;
+                  if (Number.isFinite(lastVal)) return Math.abs(lastVal);
+                }
+              } else if (args.archive.endsWith(".raw")) {
+                const { parseRaw, solvePowerFlow } = await import("@modelscript/psse");
+                const psseCase = parseRaw(raw);
+                for (let i = 0; i < dim; i++) {
+                  const pName = paramRanges[i]?.name;
+                  const pVal = x[i];
+                  if (pName !== undefined && pVal !== undefined) {
+                    const genMatch = /^gen_(\d+)_(pg|qg|vs)$/i.exec(pName);
+                    if (genMatch) {
+                      const busNum = Number(genMatch[1]);
+                      const field = genMatch[2]!.toLowerCase();
+                      for (const g of psseCase.generators) {
+                        if (g.i === busNum) {
+                          if (field === "pg") g.pg = pVal;
+                          else if (field === "qg") g.qg = pVal;
+                          else if (field === "vs") g.vs = pVal;
+                        }
+                      }
+                    }
+                  }
+                }
+                const pf = solvePowerFlow(psseCase);
+                if (args.objective.toLowerCase().includes("loss")) {
+                  return Math.abs(pf.totalLossMw);
+                }
+                const busMatch = /(\d+)/.exec(args.objective);
+                if (busMatch) {
+                  const busRes = pf.buses.find((b) => b.busNumber === Number(busMatch[1]));
+                  if (busRes) return Math.abs(busRes.vm - 1.0);
+                }
+                return Math.abs(pf.totalLossMw);
+              }
+
               // If the archive is a compilable Modelica (.mo) model, run real local DAE simulation
               if (args.archive.endsWith(".mo") && /\b(model|class|block)\s+([A-Za-z_]\w*)/.test(raw)) {
                 try {
@@ -667,19 +729,25 @@ const tsEmt: CommandModule<CosimArgs, TsEmtArgs> = {
     const psseBusId = String(parseInt(bTsStr || "1", 10));
     const pscadBusId = (bEmtStr || "Bus1").trim();
 
-    const { parseRaw, PssePhasorParticipant } = await import("@modelscript/psse");
+    const { parseRaw, parseDyr, parseSeq, PssePhasorParticipant } = await import("@modelscript/psse");
     const { parsePscx, extractEmtNetlist, PscadEmtParticipant } = await import("@modelscript/pscad");
     const { lintHybridBoundary, runHybridPhasorEmtCoSimulation } = await import("@modelscript/exchange");
 
     const pCase = parseRaw(rawContent);
     const pProj = parsePscx(pscxContent);
     const netlist = extractEmtNetlist(pProj);
+    const rawStem = args.raw.replace(/\.raw$/i, "");
+    const dyrPath = `${rawStem}.dyr`;
+    const seqPath = `${rawStem}.seq`;
+    const dyrCase = fs.existsSync(dyrPath) ? parseDyr(fs.readFileSync(dyrPath, "utf-8")) : undefined;
+    const seqCase = fs.existsSync(seqPath) ? parseSeq(fs.readFileSync(seqPath, "utf-8")) : undefined;
+    const emtFreqHz = netlist.nominalFrequencyHz || pProj.settings?.frequencyHz || 60.0;
 
     const psseBusRec = pCase.buses.get(parseInt(psseBusId, 10));
     const emtBusRec = netlist.buses.get(pscadBusId);
     const preflightDiags = lintHybridBoundary({
       phasorFrequencyHz: pCase.header.basfrq > 0 ? pCase.header.basfrq : 60.0,
-      emtFrequencyHz: pProj.settings?.frequencyHz ?? 60.0,
+      emtFrequencyHz: emtFreqHz,
       baseMva: pCase.header.sbase > 0 ? pCase.header.sbase : 100.0,
       ports: [
         {
@@ -694,7 +762,7 @@ const tsEmt: CommandModule<CosimArgs, TsEmtArgs> = {
       console.log(`  [Preflight ${d.severity.toUpperCase()} ${d.code}] ${d.message}`);
     }
 
-    const phasorParticipant = new PssePhasorParticipant(pCase, { id: "PSS_E" });
+    const phasorParticipant = new PssePhasorParticipant(pCase, { id: "PSS_E", dyrCase, seqCase });
     const emtParticipant = new PscadEmtParticipant(netlist, { id: "PSCAD_Plant_1" });
 
     console.log(`Starting Closed-Loop TS-EMT Hybrid Co-Simulation [${args.mode.toUpperCase()}]...`);
@@ -854,28 +922,38 @@ const multiTsEmt: CommandModule<CosimArgs, MultiTsEmtArgs> = {
   },
   handler: async (args) => {
     const rawContent = fs.readFileSync(args.raw, "utf-8");
-    const { parseRaw, PssePhasorParticipant } = await import("@modelscript/psse");
+    const { parseRaw, parseDyr, parseSeq, PssePhasorParticipant } = await import("@modelscript/psse");
     const { parsePscx, extractEmtNetlist, PscadEmtParticipant } = await import("@modelscript/pscad");
     const { runHybridPhasorEmtCoSimulation } = await import("@modelscript/exchange");
 
     const pCase = parseRaw(rawContent);
+    const rawStem = args.raw.replace(/\.raw$/i, "");
+    const dyrPath = `${rawStem}.dyr`;
+    const seqPath = `${rawStem}.seq`;
+    const dyrCase = fs.existsSync(dyrPath) ? parseDyr(fs.readFileSync(dyrPath, "utf-8")) : undefined;
+    const seqCase = fs.existsSync(seqPath) ? parseSeq(fs.readFileSync(seqPath, "utf-8")) : undefined;
 
     const plantSpecs = (args.plant as string[]).map((pStr) => {
+      // Split safely so Windows drive paths like 'id:C:\dir\plant.pscx:7:Bus1' preserve 'C:\dir\plant.pscx'
       const parts = pStr.split(":");
       if (parts.length < 4) {
         throw new Error(`Invalid plant specification '${pStr}'. Expected format 'id:path.pscx:psseBusNumber:emtBusId'`);
       }
-      const [id, pscxPath, psseBusStr, emtBusId] = parts;
-      const psseBusId = String(parseInt(psseBusStr!, 10));
-      const content = fs.readFileSync(pscxPath!, "utf-8");
+      const id = parts[0]!;
+      const emtBusId = parts[parts.length - 1]!;
+      const psseBusStr = parts[parts.length - 2]!;
+      const pscxPath = parts.slice(1, parts.length - 2).join(":");
+      const psseBusId = String(parseInt(psseBusStr, 10));
+      const content = fs.readFileSync(pscxPath, "utf-8");
       const proj = parsePscx(content);
       const netlist = extractEmtNetlist(proj);
 
       return {
-        id: id!,
-        pscxPath: pscxPath!,
+        id,
+        pscxPath,
         psseBusId,
-        emtBusId: emtBusId!,
+        emtBusId,
+        proj,
         netlist,
       };
     });
@@ -892,9 +970,11 @@ const multiTsEmt: CommandModule<CosimArgs, MultiTsEmtArgs> = {
     console.log(`  Duration: ${args.duration} s | Extrapolation: ${args.extrapolation}`);
 
     const { lintHybridBoundary } = await import("@modelscript/exchange");
+    const firstPlant = plantSpecs[0];
+    const emtFreqHz = firstPlant?.netlist.nominalFrequencyHz || firstPlant?.proj.settings?.frequencyHz || 60.0;
     const preflightDiags = lintHybridBoundary({
       phasorFrequencyHz: pCase.header.basfrq > 0 ? pCase.header.basfrq : 60.0,
-      emtFrequencyHz: 60.0,
+      emtFrequencyHz: emtFreqHz,
       baseMva: pCase.header.sbase > 0 ? pCase.header.sbase : 100.0,
       ports: plantSpecs.map((p) => ({
         phasorBusId: p.psseBusId,
@@ -907,7 +987,7 @@ const multiTsEmt: CommandModule<CosimArgs, MultiTsEmtArgs> = {
       console.log(`  [Preflight ${d.severity.toUpperCase()} ${d.code}] ${d.message}`);
     }
 
-    const phasorParticipant = new PssePhasorParticipant(pCase, { id: "PSS_E_BulkGrid" });
+    const phasorParticipant = new PssePhasorParticipant(pCase, { id: "PSS_E_BulkGrid", dyrCase, seqCase });
     const plants = plantSpecs.map((p) => ({
       id: p.id,
       participant: new PscadEmtParticipant(p.netlist, { id: p.id }),

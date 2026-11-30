@@ -8,6 +8,7 @@ import { registerModelicaTools } from "./tools/modelica-tools.js";
 import { registerMultibodyBioComplianceTools } from "./tools/multibody-bio-compliance-tools.js";
 import { registerOntologyTggRtmTools } from "./tools/ontology-tgg-rtm-tools.js";
 import { registerPowerGridTools } from "./tools/power-grid-tools.js";
+import { registerRlvrTools } from "./tools/rlvr-tools.js";
 import { registerTelecomOpticalTools } from "./tools/telecom-optical-tools.js";
 import { registerWorkspaceSynthesisTools } from "./tools/workspace-synthesis-tools.js";
 import type { ServerContext } from "./types.js";
@@ -30,4 +31,5 @@ export function registerTools(server: McpServer, ctx: ServerContext): void {
   registerEcadTools(server, ctx);
   registerTelecomOpticalTools(server, ctx);
   registerMemoryHypergraphTools(server, ctx);
+  registerRlvrTools(server, ctx);
 }

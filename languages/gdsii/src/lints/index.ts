@@ -169,27 +169,42 @@ export function lintGdsii(library: GdsiiLibrary, options?: GdsiiLintOptions): Gd
           });
         }
 
-        // GDS3002: zero-area degenerate polygon
-        const area = polygonArea(el.xy);
-        if (area <= 1e-12) {
-          diagnostics.push({
-            code: GdsiiErrorCode.ZERO_AREA_POLYGON.code,
-            id: GdsiiErrorCode.ZERO_AREA_POLYGON.id,
-            rule: GdsiiErrorCode.ZERO_AREA_POLYGON.rule,
-            severity: GdsiiErrorCode.ZERO_AREA_POLYGON.severity,
-            message: GdsiiErrorCode.ZERO_AREA_POLYGON.message(struct.name, el.layer),
-            structureName: struct.name,
-            layer: el.layer,
-            line: el.line,
-          });
-        }
+        if (drcByLayer.has(el.layer)) {
+          const area = polygonArea(el.xy);
+          if (area <= 1e-12) {
+            diagnostics.push({
+              code: GdsiiErrorCode.ZERO_AREA_POLYGON.code,
+              id: GdsiiErrorCode.ZERO_AREA_POLYGON.id,
+              rule: GdsiiErrorCode.ZERO_AREA_POLYGON.rule,
+              severity: GdsiiErrorCode.ZERO_AREA_POLYGON.severity,
+              message: GdsiiErrorCode.ZERO_AREA_POLYGON.message(struct.name, el.layer),
+              structureName: struct.name,
+              layer: el.layer,
+              line: el.line,
+            });
+          }
 
-        const bbox = computeBBox(el.xy);
-        if (bbox && area > 1e-12) {
-          const minDim = Math.min(bbox.width, bbox.height);
-          const list = layerShapes.get(el.layer) ?? [];
-          list.push({ bbox, width: minDim, line: el.line });
-          layerShapes.set(el.layer, list);
+          const bbox = computeBBox(el.xy);
+          if (bbox && area > 1e-12) {
+            const minDim = Math.min(bbox.width, bbox.height);
+            const list = layerShapes.get(el.layer) ?? [];
+            list.push({ bbox, width: minDim, line: el.line });
+            layerShapes.set(el.layer, list);
+          }
+        } else {
+          const area = polygonArea(el.xy);
+          if (area <= 1e-12) {
+            diagnostics.push({
+              code: GdsiiErrorCode.ZERO_AREA_POLYGON.code,
+              id: GdsiiErrorCode.ZERO_AREA_POLYGON.id,
+              rule: GdsiiErrorCode.ZERO_AREA_POLYGON.rule,
+              severity: GdsiiErrorCode.ZERO_AREA_POLYGON.severity,
+              message: GdsiiErrorCode.ZERO_AREA_POLYGON.message(struct.name, el.layer),
+              structureName: struct.name,
+              layer: el.layer,
+              line: el.line,
+            });
+          }
         }
       } else if (el.kind === "path") {
         if (el.layer < 0 || el.layer > 65535 || !Number.isInteger(el.layer)) {
@@ -233,9 +248,26 @@ export function lintGdsii(library: GdsiiLibrary, options?: GdsiiLintOptions): Gd
           });
         }
         const pathW = el.width ?? 0;
-        if (pathW > 0 && el.xy.length >= 2) {
-          const ribbon = expandPathToPolygon(el.xy, pathW, el.pathtype ?? 0);
-          const bbox = computeBBox(ribbon);
+        if (pathW > 0 && el.xy.length >= 2 && drcByLayer.has(el.layer)) {
+          let bbox: GdsiiBBox | null = null;
+          if (el.xy.length === 2) {
+            const p0 = el.xy[0]!;
+            const p1 = el.xy[1]!;
+            if (p0.x === p1.x || p0.y === p1.y) {
+              const halfW = pathW * 0.5;
+              const pathtype = el.pathtype ?? 0;
+              const ext = pathtype === 1 || pathtype === 2 ? halfW : 0;
+              const minX = p0.y === p1.y ? Math.min(p0.x, p1.x) - ext : p0.x - halfW;
+              const maxX = p0.y === p1.y ? Math.max(p0.x, p1.x) + ext : p0.x + halfW;
+              const minY = p0.x === p1.x ? Math.min(p0.y, p1.y) - ext : p0.y - halfW;
+              const maxY = p0.x === p1.x ? Math.max(p0.y, p1.y) + ext : p0.y + halfW;
+              bbox = { minX, minY, maxX, maxY, width: maxX - minX, height: maxY - minY };
+            }
+          }
+          if (!bbox) {
+            const ribbon = expandPathToPolygon(el.xy, pathW, el.pathtype ?? 0);
+            bbox = computeBBox(ribbon);
+          }
           if (bbox) {
             const list = layerShapes.get(el.layer) ?? [];
             list.push({ bbox, width: pathW, line: el.line });
@@ -314,21 +346,93 @@ export function lintGdsii(library: GdsiiLibrary, options?: GdsiiLintOptions): Gd
         }
       }
 
-      for (let i = 0; i < shapes.length; i++) {
-        for (let j = i + 1; j < shapes.length; j++) {
-          const dist = bboxDistance(shapes[i]!.bbox, shapes[j]!.bbox);
-          // Only flag strictly disjoint shapes whose separation violates minSpacing
-          if (dist > 1e-9 && dist + 1e-9 < rule.minSpacing) {
-            diagnostics.push({
-              code: GdsiiErrorCode.DRC_MIN_SPACING.code,
-              id: GdsiiErrorCode.DRC_MIN_SPACING.id,
-              rule: GdsiiErrorCode.DRC_MIN_SPACING.rule,
-              severity: GdsiiErrorCode.DRC_MIN_SPACING.severity,
-              message: GdsiiErrorCode.DRC_MIN_SPACING.message(struct.name, layer, dist, rule.minSpacing),
-              structureName: struct.name,
-              layer,
-              line: shapes[i]!.line ?? shapes[j]!.line,
-            });
+      // Active Y-bucket X-sorted sweep-line for GDS5002 min-spacing checks (evicts expired shapes in X)
+      const minSpacing = rule.minSpacing;
+      const pushSpacingDiag = (
+        si: { bbox: GdsiiBBox; line?: number | undefined },
+        sj: { bbox: GdsiiBBox; line?: number | undefined },
+        dist: number,
+      ): void => {
+        diagnostics.push({
+          code: GdsiiErrorCode.DRC_MIN_SPACING.code,
+          id: GdsiiErrorCode.DRC_MIN_SPACING.id,
+          rule: GdsiiErrorCode.DRC_MIN_SPACING.rule,
+          severity: GdsiiErrorCode.DRC_MIN_SPACING.severity,
+          message: GdsiiErrorCode.DRC_MIN_SPACING.message(struct.name, layer, dist, minSpacing),
+          structureName: struct.name,
+          layer,
+          line: si.line ?? sj.line,
+        });
+      };
+
+      shapes.sort((a, b) => a.bbox.minX - b.bbox.minX || a.bbox.minY - b.bbox.minY);
+      if (shapes.length <= 64) {
+        for (let i = 0; i < shapes.length; i++) {
+          const si = shapes[i]!;
+          const bi = si.bbox;
+          const xCutoff = bi.maxX + minSpacing;
+          for (let j = i + 1; j < shapes.length; j++) {
+            const sj = shapes[j]!;
+            const bj = sj.bbox;
+            if (bj.minX + 1e-9 >= xCutoff) break;
+            const dy = Math.max(0, bi.minY - bj.maxY, bj.minY - bi.maxY);
+            if (dy + 1e-9 >= minSpacing) continue;
+            const dist = bboxDistance(bi, bj);
+            if (dist > 1e-9 && dist + 1e-9 < minSpacing) {
+              pushSpacingDiag(si, sj, dist);
+            }
+          }
+        }
+      } else {
+        let globalMinY = Infinity;
+        let globalMaxY = -Infinity;
+        for (let i = 0; i < shapes.length; i++) {
+          const b = shapes[i]!.bbox;
+          if (b.minY < globalMinY) globalMinY = b.minY;
+          if (b.maxY > globalMaxY) globalMaxY = b.maxY;
+        }
+        const numBuckets = 256;
+        const bucketH = Math.max(minSpacing * 2, (globalMaxY - globalMinY) / numBuckets + 1);
+        const toBucket = (y: number): number => {
+          const b = Math.floor((y - globalMinY) / bucketH);
+          return b < 0 ? 0 : b >= numBuckets ? numBuckets - 1 : b;
+        };
+        const activeBuckets: number[][] = Array.from({ length: numBuckets }, () => []);
+        const seenStamp = new Int32Array(shapes.length);
+
+        for (let j = 0; j < shapes.length; j++) {
+          const sj = shapes[j]!;
+          const bj = sj.bbox;
+          const curMinX = bj.minX;
+          const stamp = j + 1;
+          const q0 = toBucket(bj.minY - minSpacing - 1);
+          const q1 = toBucket(bj.maxY + minSpacing + 1);
+
+          for (let b = q0; b <= q1; b++) {
+            const bucket = activeBuckets[b]!;
+            let writeIdx = 0;
+            for (let k = 0; k < bucket.length; k++) {
+              const i = bucket[k]!;
+              const si = shapes[i]!;
+              const bi = si.bbox;
+              if (bi.maxX + minSpacing <= curMinX + 1e-9) continue;
+              bucket[writeIdx++] = i;
+              if (seenStamp[i] === stamp) continue;
+              seenStamp[i] = stamp;
+              const dy = Math.max(0, bi.minY - bj.maxY, bj.minY - bi.maxY);
+              if (dy + 1e-9 >= minSpacing) continue;
+              const dist = bboxDistance(bi, bj);
+              if (dist > 1e-9 && dist + 1e-9 < minSpacing) {
+                pushSpacingDiag(si, sj, dist);
+              }
+            }
+            bucket.length = writeIdx;
+          }
+
+          const ins0 = toBucket(bj.minY);
+          const ins1 = toBucket(bj.maxY);
+          for (let b = ins0; b <= ins1; b++) {
+            activeBuckets[b]!.push(j);
           }
         }
       }

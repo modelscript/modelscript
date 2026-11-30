@@ -33,7 +33,10 @@ export async function tryPreprocessPowerOrElectronics(ctx: PreprocessContext): P
         },
         viewConfigAdditions: {
           code: inlineCode,
-          netlist,
+          netlist: {
+            ...netlist,
+            buses: Array.from(netlist.buses.values()),
+          },
           title: project.name || baseTitle,
           projectTitle: project.name || baseTitle,
           definitionName: firstDef?.name,
@@ -65,12 +68,15 @@ export async function tryPreprocessPowerOrElectronics(ctx: PreprocessContext): P
           totalGenMw: netlist.metrics.totalGenMw,
           totalLoadMw: netlist.metrics.totalLoadMw,
           lossesMw,
+          converged: pf.converged,
         },
         viewConfigAdditions: {
           code: inlineCode,
+          converged: pf.converged,
           metrics: {
             ...netlist.metrics,
             lossesMw,
+            converged: pf.converged,
           },
           buses: busList.slice(0, 50).map((b) => ({
             id: b.i,

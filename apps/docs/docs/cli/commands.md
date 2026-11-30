@@ -1224,7 +1224,7 @@ Initializes a new `modelscript.yaml` package manifest in the current directory.
 
 ### `login`, `logout`, `whoami`
 
-Manages authentication sessions against the ModelScript Package Registry or self-hosted ModelScript / ModelScript hub node. Credentials and signing keys are stored in `~/.modelscriptrc` (or `~/.modelscriptrc`).
+Manages authentication sessions against the ModelScript Package Registry or self-hosted ModelScript hub node. Credentials and signing keys are stored in `~/.modelscriptrc`.
 
 <CliCommand name="login" />
 

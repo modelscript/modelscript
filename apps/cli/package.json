@@ -166,6 +166,7 @@
     "@modelscript/relap5": "workspace:*",
     "@modelscript/reqif": "workspace:*",
     "@modelscript/rinex": "workspace:*",
+    "@modelscript/rlvr-core": "workspace:*",
     "@modelscript/rocets": "workspace:*",
     "@modelscript/runtime": "workspace:*",
     "@modelscript/sbml": "workspace:*",

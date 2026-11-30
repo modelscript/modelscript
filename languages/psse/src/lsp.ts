@@ -11,7 +11,9 @@ import { findCompanionPsseDyr, findCompanionPsseRaw } from "./builtins.js";
 import { lowerPsseToDae } from "./dae/psse-to-dae.js";
 import { PsseErrorCode } from "./errors.js";
 import { lintPsse } from "./lints/index.js";
+import { lintPsseSoa } from "./lints/soa.js";
 import { extractPowerFlowNetlist, serializePowerFlowNetlist } from "./netlist/powerflow-netlist.js";
+import { parseCon, parseMon, parseSub } from "./parser/con-parser.js";
 import {
   buildCstFieldReplacementEdit,
   extractDyrCstRecords,
@@ -25,6 +27,8 @@ import {
 import { DYR_MODEL_SCHEMAS, isLikelyDyrContent, parseDyr } from "./parser/dyr-parser.js";
 import { applyDyrCstParameterUpdates } from "./parser/dyr-serializer.js";
 import { parseRaw, writeRaw } from "./parser/raw-parser.js";
+import { parseRawToSoa } from "./parser/raw-soa.js";
+import { inspectPsseSavBuffer, isPsseSavBuffer, parsePsseOut } from "./parser/sav-parser.js";
 import { parseSeq } from "./parser/seq-parser.js";
 import { getPsseWasmParser } from "./parser/wasm-loader.js";
 import { psseToModelica } from "./projections/psse-to-modelica.js";
@@ -38,6 +42,78 @@ import {
   solvePowerFlow,
 } from "./solver/ac-powerflow.js";
 import type { PsseCase, SourceSpan, TransformerRecord } from "./types.js";
+
+interface PsseLspParseCacheEntry {
+  content: string;
+  cstDoc: PsseCstDocument;
+  psseCase?: PsseCase | undefined;
+}
+
+const MAX_PSSE_LSP_PARSE_CACHE = 8;
+const psseLspParseCache = new Map<string, PsseLspParseCacheEntry>();
+
+function getCachedCstDoc(content: string, uri: string = "model.raw", precomputedTree?: unknown): PsseCstDocument {
+  const existing = psseLspParseCache.get(uri);
+  if (existing && existing.content === content && !precomputedTree) {
+    psseLspParseCache.delete(uri);
+    psseLspParseCache.set(uri, existing);
+    return existing.cstDoc;
+  }
+  const cstDoc = parsePsseCstDocument(content, precomputedTree as { rootNode?: unknown } | null | undefined);
+  if (psseLspParseCache.has(uri)) psseLspParseCache.delete(uri);
+  psseLspParseCache.set(uri, { content, cstDoc });
+  if (psseLspParseCache.size > MAX_PSSE_LSP_PARSE_CACHE) {
+    const oldestKey = psseLspParseCache.keys().next().value;
+    if (oldestKey !== undefined) psseLspParseCache.delete(oldestKey);
+  }
+  return cstDoc;
+}
+
+function getCachedRawParse(
+  content: string,
+  uri: string = "model.raw",
+  precomputedTree?: unknown,
+): { cstDoc: PsseCstDocument; psseCase: PsseCase } {
+  const existing = psseLspParseCache.get(uri);
+  if (existing && existing.content === content && !precomputedTree && existing.psseCase) {
+    psseLspParseCache.delete(uri);
+    psseLspParseCache.set(uri, existing);
+    return { cstDoc: existing.cstDoc, psseCase: existing.psseCase };
+  }
+  const cstDoc = getCachedCstDoc(content, uri, precomputedTree);
+  const psseCase = parseRaw(content, cstDoc);
+  const entry = psseLspParseCache.get(uri);
+  if (entry && entry.content === content) {
+    entry.psseCase = psseCase;
+  }
+  return { cstDoc, psseCase };
+}
+
+function offsetToLspPosition(cstDoc: PsseCstDocument, content: string, offset: number): LspPosition {
+  const clamped = Math.max(0, Math.min(offset, content.length));
+  const lines = cstDoc.lines;
+  let lo = 0;
+  let hi = lines.length - 1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    const l = lines[mid]!;
+    if (clamped < l.startOffset) hi = mid - 1;
+    else if (clamped > l.endOffset) lo = mid + 1;
+    else return { line: l.row, character: clamped - l.startOffset };
+  }
+  const last = lines[Math.max(0, lines.length - 1)];
+  if (!last) return { line: 0, character: 0 };
+  if (clamped >= last.endOffset) return { line: last.row, character: last.line.length };
+  return { line: 0, character: 0 };
+}
+
+function toLatin1Bytes(text: string): Uint8Array {
+  const bytes = new Uint8Array(text.length);
+  for (let i = 0; i < text.length; i++) {
+    bytes[i] = text.charCodeAt(i) & 0xff;
+  }
+  return bytes;
+}
 
 export interface LspPosition {
   line: number;
@@ -334,6 +410,34 @@ function collectRawSyntaxErrors(content: string, cstDoc: PsseCstDocument, precom
   return syntaxDiags;
 }
 
+function countLinesFast(content: string): number {
+  let count = 1;
+  for (let i = 0; i < content.length; i++) {
+    if (content.charCodeAt(i) === 10) count++;
+  }
+  return count;
+}
+
+function buildLineStartOffsetsFast(content: string): number[] {
+  const starts = [0];
+  let pos = 0;
+  for (;;) {
+    const nl = content.indexOf("\n", pos);
+    if (nl === -1) break;
+    starts.push(nl + 1);
+    pos = nl + 1;
+  }
+  return starts;
+}
+
+function getLineLengthFromOffsets(content: string, lineStarts: number[], line0: number): number {
+  if (line0 < 0 || line0 >= lineStarts.length) return 1;
+  const start = lineStarts[line0]!;
+  let end = line0 + 1 < lineStarts.length ? lineStarts[line0 + 1]! - 1 : content.length;
+  if (end > start && content.charCodeAt(end - 1) === 13) end--;
+  return Math.max(1, end - start);
+}
+
 /**
  * Validates a PSS/E RAW power flow deck or DYR dynamic data file and returns diagnostics.
  * Defaults to `"fast"` tier for `<20ms` keystroke LSP responsiveness; pass `{ tier: "deep" | "formal" }` for solver/formal passes.
@@ -344,9 +448,100 @@ export function validatePsse(
   precomputedTree?: unknown,
   options?: { tier?: "fast" | "deep" | "formal" },
 ): LspDiagnostic[] {
-  const cstDoc = parsePsseCstDocument(content, precomputedTree as { rootNode?: unknown } | null | undefined);
+  const lowerUri = uri.toLowerCase();
+  const tier = options?.tier ?? "fast";
   try {
-    if (uri.toLowerCase().endsWith(".seq")) {
+    if (lowerUri.endsWith(".sav")) {
+      const bytes = toLatin1Bytes(content);
+      if (isPsseSavBuffer(bytes) || bytes.length > 0) {
+        const info = inspectPsseSavBuffer(bytes);
+        return info.diagnostics.map((d) => ({
+          range: { start: { line: 0, character: 0 }, end: { line: 0, character: 1 } },
+          severity: (d.severity === "error" ? 1 : d.severity === "warning" ? 2 : 3) as 1 | 2 | 3,
+          code: d.code,
+          source: "modelscript-psse",
+          message: d.message,
+        }));
+      }
+      return [];
+    }
+
+    if (lowerUri.endsWith(".out")) {
+      const bytes = toLatin1Bytes(content);
+      try {
+        parsePsseOut(bytes);
+        return [];
+      } catch (err: unknown) {
+        return [
+          {
+            range: { start: { line: 0, character: 0 }, end: { line: 0, character: 1 } },
+            severity: 2,
+            code: PsseErrorCode.RAW_SYNTAX_ERROR.code,
+            source: "modelscript-psse",
+            message: `PSS/E .out channel file check: ${err instanceof Error ? err.message : String(err)}`,
+          },
+        ];
+      }
+    }
+
+    const isAuxiliaryPsseText =
+      lowerUri.endsWith(".con") ||
+      lowerUri.endsWith(".mon") ||
+      lowerUri.endsWith(".sub") ||
+      lowerUri.endsWith(".seq") ||
+      lowerUri.endsWith(".dyr") ||
+      isLikelyDyrContent(content);
+    if (tier === "fast" && !isAuxiliaryPsseText && countLinesFast(content) > 1500) {
+      const soa = parseRawToSoa(content);
+      const soaDiags = lintPsseSoa(soa);
+      const lineStarts = soaDiags.length > 0 ? buildLineStartOffsetsFast(content) : [];
+      return soaDiags.map((d) => {
+        const lineNum = Math.max(0, (d.line ?? 1) - 1);
+        const colNum = Math.max(0, (d.column ?? 1) - 1);
+        const lineLen = getLineLengthFromOffsets(content, lineStarts, lineNum);
+        return {
+          range: {
+            start: { line: lineNum, character: colNum },
+            end: { line: lineNum, character: Math.max(colNum + 1, lineLen) },
+          },
+          severity: (d.severity === "error" ? 1 : d.severity === "warning" ? 2 : 3) as 1 | 2 | 3,
+          code: d.code,
+          source: "modelscript-psse",
+          message: d.message,
+        };
+      });
+    }
+
+    const cstDoc = getCachedCstDoc(content, uri, precomputedTree);
+
+    if (lowerUri.endsWith(".con")) {
+      const con = parseCon(content);
+      const diags: LspDiagnostic[] = [];
+      for (const c of con.contingencies) {
+        if (c.actions.length === 0) {
+          diags.push({
+            range: spanToRange(c.span, cstDoc),
+            severity: 2,
+            code: "P5101",
+            source: "modelscript-psse",
+            message: `Contingency '${c.id}' declares no outage or tripping actions.`,
+          });
+        }
+      }
+      return diags;
+    }
+
+    if (lowerUri.endsWith(".mon")) {
+      parseMon(content);
+      return [];
+    }
+
+    if (lowerUri.endsWith(".sub")) {
+      parseSub(content);
+      return [];
+    }
+
+    if (lowerUri.endsWith(".seq")) {
       const seq = parseSeq(content, cstDoc);
       const diags: LspDiagnostic[] = [];
       for (const g of seq.generators) {
@@ -503,9 +698,9 @@ export function validatePsse(
       return diags;
     }
 
-    const psseCase = parseRaw(content, cstDoc);
+    const { psseCase } = getCachedRawParse(content, uri, precomputedTree);
     const syntaxDiags = collectRawSyntaxErrors(content, cstDoc, precomputedTree);
-    const diags = lintPsse(psseCase, { tier: options?.tier ?? "fast" });
+    const diags = lintPsse(psseCase, { tier });
 
     return [
       ...syntaxDiags,
@@ -529,7 +724,7 @@ export function validatePsse(
   } catch (err: unknown) {
     return [
       {
-        range: firstTokenRange(cstDoc),
+        range: { start: { line: 0, character: 0 }, end: { line: 0, character: 1 } },
         severity: 1,
         code: PsseErrorCode.RAW_SYNTAX_ERROR.code,
         source: "modelscript-psse",
@@ -544,7 +739,7 @@ export function validatePsse(
  */
 export function getPsseDocumentSymbols(content: string, uri: string = "model.raw"): LspDocumentSymbol[] {
   try {
-    const cstDoc = parsePsseCstDocument(content);
+    const cstDoc = getCachedCstDoc(content, uri);
     const docRange = fullCstDocRange(cstDoc);
 
     if (uri.toLowerCase().endsWith(".seq")) {
@@ -629,7 +824,7 @@ export function getPsseDocumentSymbols(content: string, uri: string = "model.raw
       ];
     }
 
-    const psseCase = parseRaw(content);
+    const { psseCase } = getCachedRawParse(content, uri);
     const children: LspDocumentSymbol[] = [];
 
     // Buses
@@ -910,7 +1105,7 @@ export function getPsseHover(
   workspace?: UnifiedWorkspace,
 ): LspHover | undefined {
   try {
-    const cstDoc = parsePsseCstDocument(content);
+    const cstDoc = getCachedCstDoc(content, uri);
     const cstLine = cstDoc.byRow.get(position.line);
     const line = cstLine?.line ?? "";
     const targetLine1 = position.line + 1;
@@ -990,7 +1185,7 @@ export function getPsseHover(
       return undefined;
     }
 
-    const psseCase = parseRaw(content);
+    const { psseCase } = getCachedRawParse(content, uri);
     const companionDyr = psseCase.dyr ?? (workspace ? findCompanionPsseDyr(workspace, uri)?.dyr : undefined);
     const colIdx = getColumnIndexAtCursor(cstLine, content, position.character);
 
@@ -1339,7 +1534,7 @@ export function getPsseDefinition(
   workspace?: UnifiedWorkspace,
 ): LspLocation | undefined {
   try {
-    const cstDoc = parsePsseCstDocument(content);
+    const cstDoc = getCachedCstDoc(content, uri);
     const targetLine1 = position.line + 1;
 
     if (workspace && !workspace.getNativeFileIndex(uri)) {
@@ -1386,7 +1581,7 @@ export function getPsseDefinition(
       return undefined;
     }
 
-    const psseCase = parseRaw(content);
+    const { psseCase } = getCachedRawParse(content, uri);
     const colIdx = getColumnIndexAtCursor(cstDoc.byRow.get(position.line), content, position.character);
 
     // Header line jump to cross-language case wrapper (Modelica / SysML2) if aligned
@@ -1446,7 +1641,7 @@ export function getPsseReferences(
   workspace?: UnifiedWorkspace,
 ): LspLocation[] {
   try {
-    const cstDoc = parsePsseCstDocument(content);
+    const cstDoc = getCachedCstDoc(content, uri);
     const isDyr = uri.toLowerCase().endsWith(".dyr") || isLikelyDyrContent(content);
 
     if (workspace && !workspace.getNativeFileIndex(uri)) {
@@ -1491,7 +1686,7 @@ export function getPsseReferences(
       return locations;
     }
 
-    rawCase = parseRaw(content);
+    rawCase = getCachedRawParse(content, uri).psseCase;
     busNum = resolveTargetBusAtPosition(rawCase, cstDoc, content, position);
     if (busNum === undefined) return [];
 
@@ -1560,43 +1755,44 @@ export function getPsseReferences(
  */
 export function getPsseCompletions(
   content: string,
-  _position: LspPosition,
+  position: LspPosition,
   uri: string = "model.raw",
 ): LspCompletionItem[] {
+  const MAX_COMPLETIONS = 200;
+  const cstDoc = getCachedCstDoc(content, uri);
+  const lineText = cstDoc.byRow.get(position.line)?.line ?? "";
+  const prefixMatch = /[A-Za-z0-9_/-]*$/.exec(lineText.slice(0, position.character));
+  const prefix = (prefixMatch?.[0] ?? "").toLowerCase();
+  const matchesPrefix = (label: string, detail?: string): boolean => {
+    if (!prefix) return true;
+    const l = label.toLowerCase();
+    return l.startsWith(prefix) || l.includes(prefix) || (detail ? detail.toLowerCase().includes(prefix) : false);
+  };
+
   const items: LspCompletionItem[] = [];
+  const isDyr = uri.toLowerCase().endsWith(".dyr") || isLikelyDyrContent(content);
 
-  // 1. Dynamic model completions for .dyr files (also helpful in general PSS/E editing)
-  for (const schema of Object.values(DYR_MODEL_SCHEMAS)) {
-    const paramNames = schema.params.map((p) => p.name).join(", ");
-    items.push({
-      label: schema.model,
-      kind: 7, // Class
-      detail: `${schema.title} (${schema.category})`,
-      documentation: `${schema.description}\nParameters: ${paramNames}`,
-      insertText: `'${schema.model}'`,
-    });
-  }
-
-  if (uri.toLowerCase().endsWith(".dyr") || isLikelyDyrContent(content)) {
-    return items;
-  }
-
-  // 2. Bus completions from current .raw file
-  try {
-    const psseCase = parseRaw(content);
-    for (const [busNum, bus] of psseCase.buses) {
-      const role = bus.ide === 3 ? "Slack" : bus.ide === 2 ? "PV" : "PQ";
+  const pushDyrSchemas = () => {
+    for (const schema of Object.values(DYR_MODEL_SCHEMAS)) {
+      if (items.length >= MAX_COMPLETIONS) break;
+      if (!matchesPrefix(schema.model, schema.title)) continue;
+      const paramNames = schema.params.map((p) => p.name).join(", ");
       items.push({
-        label: String(busNum),
-        kind: 12, // Value
-        detail: `Bus ${busNum} — ${bus.name} (${bus.baseKv} kV, ${role})`,
-        documentation: `Bus ${busNum} ('${bus.name}'), Base ${bus.baseKv} kV, V = ${bus.vm.toFixed(4)} p.u. ∠ ${bus.va.toFixed(2)}°`,
-        insertText: String(busNum),
+        label: schema.model,
+        kind: 7, // Class
+        detail: `${schema.title} (${schema.category})`,
+        documentation: `${schema.description}\nParameters: ${paramNames}`,
+        insertText: `'${schema.model}'`,
       });
     }
-  } catch {}
+  };
 
-  // 3. Standard PSS/E v33 section terminators
+  if (isDyr) {
+    pushDyrSchemas();
+    return items.slice(0, MAX_COMPLETIONS);
+  }
+
+  // 1. Standard PSS/E v33 section terminators (high priority in .raw files)
   const sectionTerminators = [
     "0 / END OF BUS DATA, BEGIN LOAD DATA",
     "0 / END OF LOAD DATA, BEGIN FIXED SHUNT DATA",
@@ -1610,6 +1806,8 @@ export function getPsseCompletions(
     "0 / END OF SWITCHED SHUNT DATA",
   ];
   for (const sentinel of sectionTerminators) {
+    if (items.length >= MAX_COMPLETIONS) break;
+    if (!matchesPrefix(sentinel)) continue;
     items.push({
       label: sentinel,
       kind: 14, // Keyword
@@ -1618,7 +1816,31 @@ export function getPsseCompletions(
     });
   }
 
-  return items;
+  // 2. Bus completions from current .raw file (cached & capped)
+  if (items.length < MAX_COMPLETIONS) {
+    try {
+      const { psseCase } = getCachedRawParse(content, uri);
+      for (const [busNum, bus] of psseCase.buses) {
+        if (items.length >= MAX_COMPLETIONS) break;
+        const label = String(busNum);
+        const detail = `Bus ${busNum} — ${bus.name} (${bus.baseKv} kV)`;
+        if (!matchesPrefix(label, detail)) continue;
+        const role = bus.ide === 3 ? "Slack" : bus.ide === 2 ? "PV" : "PQ";
+        items.push({
+          label,
+          kind: 12, // Value
+          detail: `Bus ${busNum} — ${bus.name} (${bus.baseKv} kV, ${role})`,
+          documentation: `Bus ${busNum} ('${bus.name}'), Base ${bus.baseKv} kV, V = ${bus.vm.toFixed(4)} p.u. ∠ ${bus.va.toFixed(2)}°`,
+          insertText: label,
+        });
+      }
+    } catch {}
+  }
+
+  // 3. Remaining slots up to 200 can include dynamic model completions
+  pushDyrSchemas();
+
+  return items.slice(0, MAX_COMPLETIONS);
 }
 
 export interface LspInlayHint {
@@ -1650,17 +1872,25 @@ export interface LspCodeAction {
  * Generates inline parameter hints for PSS/E `.raw` and `.dyr` files so engineers
  * can read dense positional CSV/space-separated records without counting columns.
  */
-export function getPsseInlayHints(content: string, uri: string = "model.raw"): LspInlayHint[] {
+export function getPsseInlayHints(content: string, uri: string = "model.raw", range?: LspRange): LspInlayHint[] {
   const hints: LspInlayHint[] = [];
+  const startLine = range ? Math.max(0, range.start.line) : 0;
+  const endLine = range ? Math.max(startLine, range.end.line) : Number.MAX_SAFE_INTEGER;
+  const MAX_UNRANGED_HINTS = 1000;
+  const inRange = (lineIdx: number): boolean => lineIdx >= startLine && lineIdx <= endLine;
+  const limitReached = (): boolean => !range && hints.length >= MAX_UNRANGED_HINTS;
+
   try {
-    const cstDoc = parsePsseCstDocument(content);
+    const cstDoc = getCachedCstDoc(content, uri);
     if (uri.toLowerCase().endsWith(".dyr") || isLikelyDyrContent(content)) {
       const dyr = parseDyr(content);
       for (const rec of dyr.records) {
+        if (limitReached()) break;
         if (!rec.span) continue;
+        const lineIdx = Math.max(0, rec.span.line - 1);
+        if (!inRange(lineIdx)) continue;
         const schema = DYR_MODEL_SCHEMAS[rec.model];
         if (!schema) continue;
-        const lineIdx = Math.max(0, rec.span.line - 1);
         const lineText = cstDoc.byRow.get(lineIdx)?.line ?? "";
         const summaryParts: string[] = [];
         if (rec.icons && rec.icons.length > 0 && schema.icons) {
@@ -1685,10 +1915,12 @@ export function getPsseInlayHints(content: string, uri: string = "model.raw"): L
       return hints;
     }
 
-    const psseCase = parseRaw(content);
+    const { psseCase } = getCachedRawParse(content, uri);
     for (const [, bus] of psseCase.buses) {
+      if (limitReached()) break;
       if (!bus.span) continue;
       const lineIdx = Math.max(0, bus.span.line - 1);
+      if (!inRange(lineIdx)) continue;
       const lineText = cstDoc.byRow.get(lineIdx)?.line ?? "";
       const role = bus.ide === 3 ? "Slack" : bus.ide === 2 ? "PV" : bus.ide === 4 ? "Iso" : "PQ";
       hints.push({
@@ -1699,8 +1931,10 @@ export function getPsseInlayHints(content: string, uri: string = "model.raw"): L
       });
     }
     for (const g of psseCase.generators) {
+      if (limitReached()) break;
       if (!g.span) continue;
       const lineIdx = Math.max(0, g.span.line - 1);
+      if (!inRange(lineIdx)) continue;
       const lineText = cstDoc.byRow.get(lineIdx)?.line ?? "";
       hints.push({
         position: { line: lineIdx, character: lineText.length },
@@ -1710,8 +1944,10 @@ export function getPsseInlayHints(content: string, uri: string = "model.raw"): L
       });
     }
     for (const l of psseCase.loads) {
+      if (limitReached()) break;
       if (!l.span) continue;
       const lineIdx = Math.max(0, l.span.line - 1);
+      if (!inRange(lineIdx)) continue;
       const lineText = cstDoc.byRow.get(lineIdx)?.line ?? "";
       hints.push({
         position: { line: lineIdx, character: lineText.length },
@@ -1721,8 +1957,10 @@ export function getPsseInlayHints(content: string, uri: string = "model.raw"): L
       });
     }
     for (const br of psseCase.branches) {
+      if (limitReached()) break;
       if (!br.span) continue;
       const lineIdx = Math.max(0, br.span.line - 1);
+      if (!inRange(lineIdx)) continue;
       const lineText = cstDoc.byRow.get(lineIdx)?.line ?? "";
       hints.push({
         position: { line: lineIdx, character: lineText.length },
@@ -1767,8 +2005,7 @@ export function getPsseRenameEdits(
   }
 
   try {
-    const cstDoc = parsePsseCstDocument(content);
-    const psseCase = parseRaw(content);
+    const { cstDoc, psseCase } = getCachedRawParse(content, uri);
     const oldBusNum = resolveTargetBusAtPosition(psseCase, cstDoc, content, position);
     if (oldBusNum === undefined || oldBusNum === newBusNum) return undefined;
     if (psseCase.buses.has(newBusNum)) return undefined;
@@ -1895,8 +2132,62 @@ export function getPsseCodeActions(
   uri: string = "model.raw",
 ): LspCodeAction[] {
   const actions: LspCodeAction[] = [];
-  const cstDoc = parsePsseCstDocument(content);
+  if (diagnostics.length === 0) return actions;
+
+  const cstDoc = getCachedCstDoc(content, uri);
   const fullDocRange = fullCstDocRange(cstDoc);
+  let cachedRawCase: PsseCase | undefined;
+  const getRawCase = (): PsseCase => {
+    if (!cachedRawCase) {
+      cachedRawCase = getCachedRawParse(content, uri).psseCase;
+    }
+    return cachedRawCase;
+  };
+
+  const toTextEdits = (patches: Array<{ startOffset: number; endOffset: number; newText: string }>): LspTextEdit[] => {
+    const byLine = new Map<number, Array<{ startOffset: number; endOffset: number; newText: string }>>();
+    for (const p of patches) {
+      const row = offsetToLspPosition(cstDoc, content, p.startOffset).line;
+      let list = byLine.get(row);
+      if (!list) {
+        list = [];
+        byLine.set(row, list);
+      }
+      list.push(p);
+    }
+    const edits: LspTextEdit[] = [];
+    for (const [row, linePatches] of byLine) {
+      const lineInfo = cstDoc.byRow.get(row);
+      if (!lineInfo) {
+        for (const p of linePatches) {
+          edits.push({
+            range: {
+              start: offsetToLspPosition(cstDoc, content, p.startOffset),
+              end: offsetToLspPosition(cstDoc, content, p.endOffset),
+            },
+            newText: p.newText,
+          });
+        }
+        continue;
+      }
+      let editedLine = lineInfo.line;
+      for (const p of [...linePatches].sort((a, b) => b.startOffset - a.startOffset)) {
+        const relStart = p.startOffset - lineInfo.startOffset;
+        const relEnd = p.endOffset - lineInfo.startOffset;
+        if (relStart >= 0 && relEnd <= editedLine.length) {
+          editedLine = editedLine.slice(0, relStart) + p.newText + editedLine.slice(relEnd);
+        }
+      }
+      edits.push({
+        range: {
+          start: { line: row, character: 0 },
+          end: { line: row, character: lineInfo.line.length },
+        },
+        newText: editedLine,
+      });
+    }
+    return edits;
+  };
 
   const patchCsvField = (
     patches: Array<{ startOffset: number; endOffset: number; newText: string }>,
@@ -1921,88 +2212,107 @@ export function getPsseCodeActions(
         const m = diag.message.match(/Bus\s+'?(\d+)'?/i);
         const busId = m ? parseInt(m[1]!, 10) : NaN;
         if (Number.isFinite(busId)) {
-          const psseCase = parseRaw(content);
+          const psseCase = getRawCase();
           const bus = psseCase.buses.get(busId);
           if (bus && bus.ide !== 4) {
             const patches: Array<{ startOffset: number; endOffset: number; newText: string }> = [];
             const patched = patchCsvField(patches, bus.span?.line, 3, "4");
-            const newText = patched
-              ? applyOffsetPatches(content, patches)
-              : (() => {
-                  bus.ide = 4;
-                  return writeRaw(psseCase);
-                })();
+            const edits: LspTextEdit[] =
+              patched && patches.length > 0
+                ? toTextEdits(patches)
+                : [
+                    {
+                      range: fullDocRange,
+                      newText: (() => {
+                        const cloned = parseRaw(content, cstDoc);
+                        const b = cloned.buses.get(busId);
+                        if (b) b.ide = 4;
+                        return writeRaw(cloned);
+                      })(),
+                    },
+                  ];
             actions.push({
               title: `Set Bus ${busId} type to Isolated (IDE = 4)`,
               kind: "quickfix",
               diagnostics: [diag],
               isPreferred: true,
-              edit: {
-                changes: {
-                  [uri]: [{ range: fullDocRange, newText }],
-                },
-              },
+              edit: { changes: { [uri]: edits } },
             });
           }
         }
       } else if (diag.code === "P2002") {
         // Missing Slack bus: promote first PV or PQ bus to Slack (IDE = 3)
-        const psseCase = parseRaw(content);
+        const psseCase = getRawCase();
         const candidate =
           Array.from(psseCase.buses.values()).find((b) => b.ide === 2) ?? Array.from(psseCase.buses.values())[0];
         if (candidate) {
           const patches: Array<{ startOffset: number; endOffset: number; newText: string }> = [];
           const patched = patchCsvField(patches, candidate.span?.line, 3, "3");
-          const newText = patched
-            ? applyOffsetPatches(content, patches)
-            : (() => {
-                candidate.ide = 3;
-                return writeRaw(psseCase);
-              })();
+          const edits: LspTextEdit[] =
+            patched && patches.length > 0
+              ? toTextEdits(patches)
+              : [
+                  {
+                    range: fullDocRange,
+                    newText: (() => {
+                      const cloned = parseRaw(content, cstDoc);
+                      const c = cloned.buses.get(candidate.i);
+                      if (c) c.ide = 3;
+                      return writeRaw(cloned);
+                    })(),
+                  },
+                ];
           actions.push({
             title: `Promote Bus ${candidate.i} (${candidate.name}) to Swing/Slack Bus (IDE = 3)`,
             kind: "quickfix",
             diagnostics: [diag],
             isPreferred: true,
-            edit: {
-              changes: {
-                [uri]: [{ range: fullDocRange, newText }],
-              },
-            },
+            edit: { changes: { [uri]: edits } },
           });
         }
       } else if (diag.code === "P3001") {
         // Inverted Qmin / Qmax limits on generator (cols 4=QT, 5=QB)
-        const psseCase = parseRaw(content);
+        const psseCase = getRawCase();
         const patches: Array<{ startOffset: number; endOffset: number; newText: string }> = [];
         let fixed = false;
         for (const g of psseCase.generators) {
           if (g.qb > g.qt) {
-            const ok1 = patchCsvField(patches, g.span?.line, 4, g.qb.toFixed(3));
-            const ok2 = patchCsvField(patches, g.span?.line, 5, g.qt.toFixed(3));
-            const tmp = g.qb;
-            g.qb = g.qt;
-            g.qt = tmp;
-            fixed = ok1 && ok2 ? true : fixed || true;
+            patchCsvField(patches, g.span?.line, 4, g.qb.toFixed(3));
+            patchCsvField(patches, g.span?.line, 5, g.qt.toFixed(3));
+            fixed = true;
           }
         }
         if (fixed) {
-          const newText = patches.length > 0 ? applyOffsetPatches(content, patches) : writeRaw(psseCase);
+          const edits: LspTextEdit[] =
+            patches.length > 0
+              ? toTextEdits(patches)
+              : [
+                  {
+                    range: fullDocRange,
+                    newText: (() => {
+                      const cloned = parseRaw(content, cstDoc);
+                      for (const g of cloned.generators) {
+                        if (g.qb > g.qt) {
+                          const tmp = g.qb;
+                          g.qb = g.qt;
+                          g.qt = tmp;
+                        }
+                      }
+                      return writeRaw(cloned);
+                    })(),
+                  },
+                ];
           actions.push({
             title: "Swap inverted generator reactive limits (Qmin / Qmax)",
             kind: "quickfix",
             diagnostics: [diag],
             isPreferred: true,
-            edit: {
-              changes: {
-                [uri]: [{ range: fullDocRange, newText }],
-              },
-            },
+            edit: { changes: { [uri]: edits } },
           });
         }
       } else if (diag.code === "P3002") {
         // Inverted Pmin / Pmax limits on generator (cols 16=PT, 17=PB; +1 in v35)
-        const psseCase = parseRaw(content);
+        const psseCase = getRawCase();
         const patches: Array<{ startOffset: number; endOffset: number; newText: string }> = [];
         let fixed = false;
         for (const g of psseCase.generators) {
@@ -2012,55 +2322,75 @@ export function getPsseCodeActions(
             const off = psseCase.header.rev >= 35 && fields.length >= 20 ? 1 : 0;
             patchCsvField(patches, g.span?.line, 16 + off, g.pb.toFixed(3));
             patchCsvField(patches, g.span?.line, 17 + off, g.pt.toFixed(3));
-            const tmp = g.pb;
-            g.pb = g.pt;
-            g.pt = tmp;
             fixed = true;
           }
         }
         if (fixed) {
-          const newText = patches.length > 0 ? applyOffsetPatches(content, patches) : writeRaw(psseCase);
+          const edits: LspTextEdit[] =
+            patches.length > 0
+              ? toTextEdits(patches)
+              : [
+                  {
+                    range: fullDocRange,
+                    newText: (() => {
+                      const cloned = parseRaw(content, cstDoc);
+                      for (const g of cloned.generators) {
+                        if (g.pb > g.pt) {
+                          const tmp = g.pb;
+                          g.pb = g.pt;
+                          g.pt = tmp;
+                        }
+                      }
+                      return writeRaw(cloned);
+                    })(),
+                  },
+                ];
           actions.push({
             title: "Swap inverted generator active power limits (Pmin / Pmax)",
             kind: "quickfix",
             diagnostics: [diag],
             isPreferred: true,
-            edit: {
-              changes: {
-                [uri]: [{ range: fullDocRange, newText }],
-              },
-            },
+            edit: { changes: { [uri]: edits } },
           });
         }
       } else if (diag.code === "P4003") {
         // Off-nominal tap ratio out of [0.8, 1.2] range: clamp to 1.000 (line+2 col 0 = WINDV1, line+3 col 0 = WINDV2)
-        const psseCase = parseRaw(content);
+        const psseCase = getRawCase();
         const patches: Array<{ startOffset: number; endOffset: number; newText: string }> = [];
         let fixed = false;
         for (const xf of psseCase.transformers) {
           if (xf.windv1 < 0.8 || xf.windv1 > 1.2) {
             if (xf.span) patchCsvField(patches, xf.span.line + 2, 0, "1.0000");
-            xf.windv1 = 1.0;
             fixed = true;
           }
           if (xf.windv2 < 0.8 || xf.windv2 > 1.2) {
             if (xf.span) patchCsvField(patches, xf.span.line + 3, 0, "1.0000");
-            xf.windv2 = 1.0;
             fixed = true;
           }
         }
         if (fixed) {
-          const newText = patches.length > 0 ? applyOffsetPatches(content, patches) : writeRaw(psseCase);
+          const edits: LspTextEdit[] =
+            patches.length > 0
+              ? toTextEdits(patches)
+              : [
+                  {
+                    range: fullDocRange,
+                    newText: (() => {
+                      const cloned = parseRaw(content, cstDoc);
+                      for (const xf of cloned.transformers) {
+                        if (xf.windv1 < 0.8 || xf.windv1 > 1.2) xf.windv1 = 1.0;
+                        if (xf.windv2 < 0.8 || xf.windv2 > 1.2) xf.windv2 = 1.0;
+                      }
+                      return writeRaw(cloned);
+                    })(),
+                  },
+                ];
           actions.push({
             title: "Reset transformer off-nominal tap ratio to 1.000 p.u.",
             kind: "quickfix",
             diagnostics: [diag],
             isPreferred: true,
-            edit: {
-              changes: {
-                [uri]: [{ range: fullDocRange, newText }],
-              },
-            },
+            edit: { changes: { [uri]: edits } },
           });
         }
       } else if (diag.code === "P5001") {
@@ -2086,22 +2416,24 @@ export function getPsseCodeActions(
           }
         }
         if (fixed) {
-          const newText =
+          const edits: LspTextEdit[] =
             patches.length > 0
-              ? applyOffsetPatches(content, patches)
-              : dyr.records
-                  .map((r) => `${r.ibus} '${r.model.padEnd(6, " ")}' ${r.id} ${r.con.join(" ")} /`)
-                  .join("\n") + "\n";
+              ? toTextEdits(patches)
+              : [
+                  {
+                    range: fullDocRange,
+                    newText:
+                      dyr.records
+                        .map((r) => `${r.ibus} '${r.model.padEnd(6, " ")}' ${r.id} ${r.con.join(" ")} /`)
+                        .join("\n") + "\n",
+                  },
+                ];
           actions.push({
             title: "Pad missing dynamic model CON parameters with defaults",
             kind: "quickfix",
             diagnostics: [diag],
             isPreferred: true,
-            edit: {
-              changes: {
-                [uri]: [{ range: fullDocRange, newText }],
-              },
-            },
+            edit: { changes: { [uri]: edits } },
           });
         }
       }
@@ -2112,36 +2444,102 @@ export function getPsseCodeActions(
 }
 
 /**
- * Formats a PSS/E `.raw` or `.dyr` document into clean tabular columns with `@!` section headers.
+ * Formats a PSS/E `.raw` or `.dyr` document cleanly while preserving comments,
+ * `ICON`s, `USRMDL` headers, `@!` metadata, and section boundaries.
  */
 export function formatPsseDocument(content: string, uri: string = "model.raw"): string {
   const lowerUri = uri.toLowerCase();
   if (lowerUri.endsWith(".dyr") || isLikelyDyrContent(content)) {
     const dyr = parseDyr(content);
-    const out: string[] = ["@! IBUS  'MODEL ' ID   CON(1) ... CON(N) /"];
+    const patches: Array<{ startOffset: number; endOffset: number; newText: string }> = [];
     for (const rec of dyr.records) {
-      const ibusStr = String(rec.ibus).padStart(6, " ");
-      const modelStr = `'${rec.model.padEnd(6, " ")}'`;
-      const idStr = `'${rec.id.padEnd(2, " ")}'`;
+      if (!rec.span || rec.span.startOffset === undefined || rec.span.endOffset === undefined) continue;
+      const paddedModel = `'${rec.model.padEnd(6, " ")}'`;
+      const iconPart =
+        rec.icons && rec.icons.length > 0
+          ? rec.icons.map((v) => (typeof v === "string" ? `'${v}'` : String(v))).join(" ") + " "
+          : "";
       const cons = rec.con.map((v) => Number(v.toPrecision(6)).toString().padStart(8, " ")).join(" ");
-      out.push(`${ibusStr} ${modelStr} ${idStr} ${cons} /`);
+      const trailing = `${iconPart}${cons}`.trim();
+
+      let head: string;
+      if (rec.headerKind === "usrmdl" && rec.usrMeta) {
+        const u = rec.usrMeta;
+        head = `${String(rec.ibus).padStart(6, " ")} 'USRMDL' '${rec.id.padEnd(2, " ")}' ${paddedModel} ${u.ic} ${u.it} ${u.ni} ${u.nc} ${u.ns} ${u.nv} ${trailing}`;
+      } else if (rec.headerKind === "branch" && rec.jbus && rec.jbus > 0) {
+        head = `${String(rec.ibus).padStart(6, " ")} ${String(rec.jbus).padStart(6, " ")} '${(rec.ckt ?? rec.id).padEnd(2, " ")}' ${paddedModel} ${trailing}`;
+      } else if (rec.deviceName) {
+        head = `'${rec.deviceName}' ${paddedModel} ${trailing}`;
+      } else if (rec.headerKind === "bus") {
+        head = `${String(rec.ibus).padStart(6, " ")} ${paddedModel} ${trailing}`;
+      } else {
+        head = `${String(rec.ibus).padStart(6, " ")} ${paddedModel} '${rec.id.padEnd(2, " ")}' ${trailing}`;
+      }
+
+      // Preserve inline comment after the closing slash `/` within the record span if present
+      const rawSlice = content.slice(rec.span.startOffset, rec.span.endOffset);
+      let inSingle = false;
+      let inDouble = false;
+      let slashIdx = -1;
+      for (let i = 0; i < rawSlice.length; i++) {
+        const ch = rawSlice[i]!;
+        if (ch === "'" && !inDouble) inSingle = !inSingle;
+        else if (ch === '"' && !inSingle) inDouble = !inDouble;
+        else if (ch === "/" && !inSingle && !inDouble) {
+          slashIdx = i;
+          break;
+        }
+      }
+      const afterSlash = slashIdx >= 0 ? rawSlice.slice(slashIdx + 1) : "";
+      patches.push({
+        startOffset: rec.span.startOffset,
+        endOffset: rec.span.endOffset,
+        newText: `${head} /${afterSlash}`,
+      });
     }
-    return out.join("\n") + "\n";
+
+    let formatted = patches.length > 0 ? applyOffsetPatches(content, patches) : content;
+    if (!formatted.trimStart().startsWith("@!")) {
+      formatted = `@! IBUS  'MODEL ' ID   CON(1) ... CON(N) /\n${formatted}`;
+    }
+    return formatted.endsWith("\n") ? formatted : `${formatted}\n`;
   }
 
-  // Only format PSS/E .raw files with parseRaw/writeRaw; leave .seq/.con/.mon/.sub/.idv untouched.
+  // Only format PSS/E .raw files; leave .seq/.con/.mon/.sub/.idv/.sav/.out untouched.
   if (
     lowerUri.endsWith(".seq") ||
     lowerUri.endsWith(".con") ||
     lowerUri.endsWith(".mon") ||
     lowerUri.endsWith(".sub") ||
-    lowerUri.endsWith(".idv")
+    lowerUri.endsWith(".idv") ||
+    lowerUri.endsWith(".sav") ||
+    lowerUri.endsWith(".out")
   ) {
     return content;
   }
 
-  const psseCase = parseRaw(content);
-  return writeRaw(psseCase);
+  // Normalize comma-delimited field spacing per CST line while preserving comments, `@!` headers, and all sections verbatim
+  const cstDoc = getCachedCstDoc(content, uri);
+  const outLines: string[] = [];
+  for (const info of cstDoc.lines) {
+    if (info.isCommentOrBlank) {
+      outLines.push(info.line);
+      continue;
+    }
+    const fields = extractFieldsFromCstTokens(info.tokens, content, "delimited");
+    if (fields.length === 0 || isPsseSectionTerminator(fields)) {
+      outLines.push(info.line);
+      continue;
+    }
+    const lastFieldEnd = fields[fields.length - 1]!.endOffset - info.startOffset;
+    const formattedFields = fields
+      .map((f) => (f.tokenType === "QuotedString" ? `'${f.value.replaceAll("'", "''")}'` : f.value))
+      .join(", ");
+    const trailing = info.line.slice(Math.max(0, lastFieldEnd));
+    outLines.push(`${formattedFields}${trailing}`);
+  }
+  const joined = outLines.join("\n");
+  return content.endsWith("\n") && !joined.endsWith("\n") ? `${joined}\n` : joined;
 }
 
 /**
@@ -2154,7 +2552,8 @@ export async function executePsseAction(action: string, args: Record<string, unk
       : typeof args["documentText"] === "string"
         ? args["documentText"]
         : "";
-  const psseCase: PsseCase = parseRaw(content);
+  const uriArg = typeof args["uri"] === "string" ? args["uri"] : "model.raw";
+  const psseCase: PsseCase = getCachedRawParse(content, uriArg).psseCase;
   if (typeof args["dyrText"] === "string" && args["dyrText"].trim().length > 0) {
     psseCase.dyr = parseDyr(args["dyrText"]);
   }
@@ -2226,7 +2625,7 @@ export async function executePsseAction(action: string, args: Record<string, unk
 
 function formatTransformerRecord(t: TransformerRecord): string {
   const lines: string[] = [
-    `${t.i}, ${t.j}, ${t.k}, '${t.ckt}', ${t.cw}, ${t.cm}, ${t.mag1.toFixed(5)}, ${t.mag2.toFixed(5)}, ${t.nmetr}, '${t.name}', ${t.stat}`,
+    `${t.i}, ${t.j}, ${t.k}, '${t.ckt}', ${t.cw}, ${t.cz ?? 1}, ${t.cm}, ${t.mag1.toFixed(5)}, ${t.mag2.toFixed(5)}, ${t.nmetr}, '${t.name}', ${t.stat}`,
     t.k !== 0
       ? `${t.r12.toFixed(5)}, ${t.x12.toFixed(5)}, ${t.sbase12.toFixed(2)}, ${(t.r23 ?? 0).toFixed(5)}, ${(t.x23 ?? 0.0001).toFixed(5)}, ${(t.sbase23 ?? t.sbase12).toFixed(2)}, ${(t.r31 ?? 0).toFixed(5)}, ${(t.x31 ?? 0.0001).toFixed(5)}, ${(t.sbase31 ?? t.sbase12).toFixed(2)}, ${(t.vmstar ?? 1).toFixed(4)}, ${(t.anstar ?? 0).toFixed(4)}`
       : `${t.r12.toFixed(5)}, ${t.x12.toFixed(5)}, ${t.sbase12.toFixed(2)}`,
@@ -2313,14 +2712,63 @@ export function planPsseWritebackIntoTransaction(
   const posX = "x" in changes ? Math.round(num(changes["x"], 0)) : undefined;
   const posY = "y" in changes ? Math.round(num(changes["y"], 0)) : undefined;
 
+  /** Finds the `@!` metadata header row column map for a single-line record (or specific header offset within a multi-line `@!` block). */
+  const resolveAtBangCols = (row: number, multiLineIndex = 0): Map<string, number> => {
+    const colMap = new Map<string, number>();
+    const headerLines: string[] = [];
+    for (let r = row - 1; r >= 0; r--) {
+      const info = cstDoc.byRow.get(r);
+      if (!info) continue;
+      const t = info.line.trim();
+      if (/^0(?:\s|\/|$)/.test(t) || /BEGIN /i.test(t)) break;
+      if (t.startsWith("@!")) {
+        if (/^@!\s*@/i.test(t)) continue; // Skip ModelScript annotations like @! @pos / @! @edge
+        headerLines.unshift(t.slice(2));
+      } else if (headerLines.length > 0 && !info.isCommentOrBlank) {
+        // Reached data rows above the @! block only if we somehow crossed another block; stop once header block ends
+        break;
+      }
+    }
+    // For single-line records take the closest @! header; for multi-line transformers match block index if stacked
+    const selected =
+      headerLines.length === 0
+        ? undefined
+        : multiLineIndex > 0 && headerLines.length > multiLineIndex
+          ? headerLines[multiLineIndex]
+          : headerLines[headerLines.length - 1];
+    if (selected) {
+      const names = selected.split(",").map((s) => s.replace(/['"\s]/g, "").toUpperCase());
+      names.forEach((n, idx) => {
+        if (n) colMap.set(n, idx);
+      });
+    }
+    return colMap;
+  };
+
+  /** Skips blank and comment/`@!` lines starting from `baseRow` to locate the Nth non-comment data row (0-based). */
+  const findDataRow = (baseRow: number, dataLineIndex: number): number | null => {
+    let seen = 0;
+    for (let r = baseRow; r <= baseRow + 64; r++) {
+      const cstLine = cstDoc.byRow.get(r);
+      if (!cstLine) break;
+      if (!cstLine.isCommentOrBlank) {
+        if (seen === dataLineIndex) return r;
+        seen++;
+      }
+    }
+    return null;
+  };
+
   const patchLineFields = (
     span: SourceSpan | undefined,
-    lineDelta: number,
+    dataLineIndex: number,
     colUpdates: Array<[number, string]>,
   ): boolean => {
     if (!span || span.startOffset === undefined || span.endOffset === undefined) return false;
-    const row = tx.session.offsetToPosition(span.startOffset).line + lineDelta;
-    const cstLine = cstDoc.byRow.get(row);
+    const baseRow = tx.session.offsetToPosition(span.startOffset).line;
+    const targetRow = dataLineIndex === 0 ? baseRow : findDataRow(baseRow, dataLineIndex);
+    if (targetRow === null) return false;
+    const cstLine = cstDoc.byRow.get(targetRow);
     if (!cstLine) return false;
     const fields = extractFieldsFromCstTokens(cstLine.tokens, sourceText, "delimited");
     for (const [colIdx, val] of colUpdates) {
@@ -2329,6 +2777,21 @@ export function planPsseWritebackIntoTransaction(
       tx.replaceRange(f.startOffset, f.endOffset, val);
     }
     return true;
+  };
+
+  const getRowFields = (span: SourceSpan, dataLineIndex = 0) => {
+    const baseRow = tx.session.offsetToPosition(span.startOffset).line;
+    const targetRow = dataLineIndex === 0 ? baseRow : findDataRow(baseRow, dataLineIndex);
+    if (targetRow === null)
+      return {
+        row: baseRow,
+        fields: [] as ReturnType<typeof extractFieldsFromCstTokens>,
+        cols: new Map<string, number>(),
+      };
+    const cstLine = cstDoc.byRow.get(targetRow);
+    const fields = cstLine ? extractFieldsFromCstTokens(cstLine.tokens, sourceText, "delimited") : [];
+    const cols = resolveAtBangCols(targetRow, dataLineIndex);
+    return { row: targetRow, fields, cols };
   };
 
   const applyFirstLineTags = (span: SourceSpan | undefined, orient?: number): void => {
@@ -2409,12 +2872,16 @@ export function planPsseWritebackIntoTransaction(
     const busId = parseInt(cellId.slice(4), 10);
     const bus = psseCase.buses.get(busId);
     if (!bus?.span) return false;
+    const { fields, cols: colMap } = getRowFields(bus.span, 0);
+    const hasInlineGlBl =
+      psseCase.header.rev <= 30 && fields.length >= 10 && fields.length <= 11 && !colMap.has("NVHI");
+    const col = (name: string, fallback: number) => colMap.get(name) ?? fallback;
     const cols: Array<[number, string]> = [];
-    if (typeof changes["name"] === "string") cols.push([1, `'${changes["name"].padEnd(12)}'`]);
-    if ("baseKv" in changes) cols.push([2, num(changes["baseKv"], bus.baseKv).toFixed(3)]);
-    if ("ide" in changes) cols.push([3, String(Math.round(num(changes["ide"], bus.ide)))]);
-    if ("vm" in changes) cols.push([7, num(changes["vm"], bus.vm).toFixed(4)]);
-    if ("va" in changes) cols.push([8, num(changes["va"], bus.va).toFixed(4)]);
+    if (typeof changes["name"] === "string") cols.push([col("NAME", 1), `'${changes["name"].padEnd(12)}'`]);
+    if ("baseKv" in changes) cols.push([col("BASKV", col("BASEKV", 2)), num(changes["baseKv"], bus.baseKv).toFixed(3)]);
+    if ("ide" in changes) cols.push([col("IDE", 3), String(Math.round(num(changes["ide"], bus.ide)))]);
+    if ("vm" in changes) cols.push([col("VM", hasInlineGlBl ? 8 : 7), num(changes["vm"], bus.vm).toFixed(4)]);
+    if ("va" in changes) cols.push([col("VA", hasInlineGlBl ? 9 : 8), num(changes["va"], bus.va).toFixed(4)]);
     const orient = "orientation" in changes ? (Math.round(num(changes["orientation"], 0)) === 90 ? 90 : 0) : undefined;
     if (cols.length > 0 && !patchLineFields(bus.span, 0, cols)) return false;
     applyFirstLineTags(bus.span, orient);
@@ -2427,15 +2894,18 @@ export function planPsseWritebackIntoTransaction(
     const ckt = parts[2]?.trim();
     const gen = psseCase.generators.find((g) => g.i === busId && (!ckt || g.id.trim() === ckt));
     if (!gen?.span) return false;
+    const { fields, cols: colMap } = getRowFields(gen.span, 0);
+    const off = colMap.has("NREG") || (psseCase.header.rev >= 35 && fields.length >= 20) ? 1 : 0;
+    const col = (name: string, fallback: number) => colMap.get(name) ?? fallback;
     const cols: Array<[number, string]> = [];
-    if ("pg" in changes) cols.push([2, num(changes["pg"], gen.pg).toFixed(3)]);
-    if ("qg" in changes) cols.push([3, num(changes["qg"], gen.qg).toFixed(3)]);
-    if ("qt" in changes) cols.push([4, num(changes["qt"], gen.qt).toFixed(3)]);
-    if ("qb" in changes) cols.push([5, num(changes["qb"], gen.qb).toFixed(3)]);
-    if ("vs" in changes) cols.push([6, num(changes["vs"], gen.vs).toFixed(4)]);
-    if ("mbase" in changes) cols.push([8, num(changes["mbase"], gen.mbase).toFixed(2)]);
+    if ("pg" in changes) cols.push([col("PG", 2), num(changes["pg"], gen.pg).toFixed(3)]);
+    if ("qg" in changes) cols.push([col("QG", 3), num(changes["qg"], gen.qg).toFixed(3)]);
+    if ("qt" in changes) cols.push([col("QT", 4), num(changes["qt"], gen.qt).toFixed(3)]);
+    if ("qb" in changes) cols.push([col("QB", 5), num(changes["qb"], gen.qb).toFixed(3)]);
+    if ("vs" in changes) cols.push([col("VS", 6), num(changes["vs"], gen.vs).toFixed(4)]);
+    if ("mbase" in changes) cols.push([col("MBASE", 8 + off), num(changes["mbase"], gen.mbase).toFixed(2)]);
     const stVal = changes["stat"] ?? changes["status"] ?? changes["st"];
-    if (stVal !== undefined) cols.push([14, String(Math.round(num(stVal, gen.stat)))]);
+    if (stVal !== undefined) cols.push([col("STAT", 14 + off), String(Math.round(num(stVal, gen.stat)))]);
     if (cols.length > 0 && !patchLineFields(gen.span, 0, cols)) return false;
     applyFirstLineTags(gen.span);
     return cols.length > 0 || (posX !== undefined && posY !== undefined);
@@ -2447,15 +2917,17 @@ export function planPsseWritebackIntoTransaction(
     const ckt = parts[2]?.trim();
     const load = psseCase.loads.find((l) => l.i === busId && (!ckt || l.id.trim() === ckt));
     if (!load?.span) return false;
+    const { cols: colMap } = getRowFields(load.span, 0);
+    const col = (name: string, fallback: number) => colMap.get(name) ?? fallback;
     const cols: Array<[number, string]> = [];
     const stVal = changes["status"] ?? changes["stat"] ?? changes["st"];
-    if (stVal !== undefined) cols.push([2, String(Math.round(num(stVal, load.status)))]);
-    if ("pl" in changes) cols.push([5, num(changes["pl"], load.pl).toFixed(3)]);
-    if ("ql" in changes) cols.push([6, num(changes["ql"], load.ql).toFixed(3)]);
-    if ("ip" in changes) cols.push([7, num(changes["ip"], load.ip).toFixed(3)]);
-    if ("iq" in changes) cols.push([8, num(changes["iq"], load.iq).toFixed(3)]);
-    if ("yp" in changes) cols.push([9, num(changes["yp"], load.yp).toFixed(3)]);
-    if ("yq" in changes) cols.push([10, num(changes["yq"], load.yq).toFixed(3)]);
+    if (stVal !== undefined) cols.push([col("STATUS", col("STAT", 2)), String(Math.round(num(stVal, load.status)))]);
+    if ("pl" in changes) cols.push([col("PL", 5), num(changes["pl"], load.pl).toFixed(3)]);
+    if ("ql" in changes) cols.push([col("QL", 6), num(changes["ql"], load.ql).toFixed(3)]);
+    if ("ip" in changes) cols.push([col("IP", 7), num(changes["ip"], load.ip).toFixed(3)]);
+    if ("iq" in changes) cols.push([col("IQ", 8), num(changes["iq"], load.iq).toFixed(3)]);
+    if ("yp" in changes) cols.push([col("YP", 9), num(changes["yp"], load.yp).toFixed(3)]);
+    if ("yq" in changes) cols.push([col("YQ", 10), num(changes["yq"], load.yq).toFixed(3)]);
     if (cols.length > 0 && !patchLineFields(load.span, 0, cols)) return false;
     applyFirstLineTags(load.span);
     return cols.length > 0 || (posX !== undefined && posY !== undefined);
@@ -2467,12 +2939,14 @@ export function planPsseWritebackIntoTransaction(
     const ckt = parts[2]?.trim();
     const shunt = psseCase.fixedShunts.find((s) => s.i === busId && (!ckt || s.id.trim() === ckt));
     if (!shunt?.span) return false;
+    const { cols: colMap } = getRowFields(shunt.span, 0);
+    const col = (name: string, fallback: number) => colMap.get(name) ?? fallback;
     const cols: Array<[number, string]> = [];
     const stVal = changes["status"] ?? changes["stat"] ?? changes["st"];
-    if (stVal !== undefined) cols.push([2, String(Math.round(num(stVal, shunt.status)))]);
-    if ("gl" in changes) cols.push([3, num(changes["gl"], shunt.gl).toFixed(3)]);
+    if (stVal !== undefined) cols.push([col("STATUS", col("STAT", 2)), String(Math.round(num(stVal, shunt.status)))]);
+    if ("gl" in changes) cols.push([col("GL", 3), num(changes["gl"], shunt.gl).toFixed(3)]);
     if ("bl" in changes || "bMvar" in changes) {
-      cols.push([4, num(changes["bl"] ?? changes["bMvar"], shunt.bl).toFixed(3)]);
+      cols.push([col("BL", 4), num(changes["bl"] ?? changes["bMvar"], shunt.bl).toFixed(3)]);
     }
     if (cols.length > 0 && !patchLineFields(shunt.span, 0, cols)) return false;
     applyFirstLineTags(shunt.span);
@@ -2484,13 +2958,15 @@ export function planPsseWritebackIntoTransaction(
     const busId = parseInt(parts[1] ?? "0", 10);
     const sw = psseCase.switchedShunts.find((s) => s.i === busId);
     if (!sw?.span) return false;
+    const { cols: colMap } = getRowFields(sw.span, 0);
+    const col = (name: string, fallback: number) => colMap.get(name) ?? fallback;
     const cols: Array<[number, string]> = [];
     const stVal = changes["stat"] ?? changes["status"] ?? changes["st"];
-    if (stVal !== undefined) cols.push([3, String(Math.round(num(stVal, sw.stat)))]);
-    if ("vswhi" in changes) cols.push([4, num(changes["vswhi"], sw.vswhi).toFixed(4)]);
-    if ("vswlo" in changes) cols.push([5, num(changes["vswlo"], sw.vswlo).toFixed(4)]);
+    if (stVal !== undefined) cols.push([col("STAT", col("STATUS", 3)), String(Math.round(num(stVal, sw.stat)))]);
+    if ("vswhi" in changes) cols.push([col("VSWHI", 4), num(changes["vswhi"], sw.vswhi).toFixed(4)]);
+    if ("vswlo" in changes) cols.push([col("VSWLO", 5), num(changes["vswlo"], sw.vswlo).toFixed(4)]);
     if ("binit" in changes || "bMvar" in changes) {
-      cols.push([9, num(changes["binit"] ?? changes["bMvar"], sw.binit).toFixed(3)]);
+      cols.push([col("BINIT", 9), num(changes["binit"] ?? changes["bMvar"], sw.binit).toFixed(3)]);
     }
     if (cols.length > 0 && !patchLineFields(sw.span, 0, cols)) return false;
     applyFirstLineTags(sw.span);
@@ -2504,62 +2980,137 @@ export function planPsseWritebackIntoTransaction(
     const ckt = parts[3]?.trim();
     const br = psseCase.branches.find((b) => b.i === iBus && Math.abs(b.j) === jBus && (!ckt || b.ckt.trim() === ckt));
     if (!br?.span) return false;
+    const { fields, cols: colMap } = getRowFields(br.span, 0);
+    const isFullV35 = colMap.has("NAME") || colMap.has("RATE4") || (psseCase.header.rev >= 35 && fields.length >= 26);
+    const rateOff = colMap.has("NAME") || isFullV35 ? 1 : 0;
+    const off = colMap.has("RATE4") || isFullV35 ? 10 : 0;
+    const col = (name: string, fallback: number) => colMap.get(name) ?? fallback;
+
     const cols: Array<[number, string]> = [];
-    if ("r" in changes) cols.push([3, num(changes["r"], br.r).toFixed(5)]);
-    if ("x" in changes) cols.push([4, num(changes["x"], br.x).toFixed(5)]);
-    if ("b" in changes) cols.push([5, num(changes["b"], br.b).toFixed(5)]);
-    if ("rateA" in changes) cols.push([6, num(changes["rateA"], br.rateA).toFixed(2)]);
-    if ("rateB" in changes) cols.push([7, num(changes["rateB"], br.rateB).toFixed(2)]);
-    if ("rateC" in changes) cols.push([8, num(changes["rateC"], br.rateC).toFixed(2)]);
+    if ("r" in changes) cols.push([col("R", 3), num(changes["r"], br.r).toFixed(5)]);
+    if ("x" in changes) cols.push([col("X", 4), num(changes["x"], br.x).toFixed(5)]);
+    if ("b" in changes) cols.push([col("B", 5), num(changes["b"], br.b).toFixed(5)]);
+    if (typeof changes["name"] === "string" && (colMap.has("NAME") || isFullV35)) {
+      const nameCol = colMap.get("NAME") ?? 6;
+      if (fields[nameCol]?.tokenType === "QuotedString") {
+        cols.push([nameCol, `'${changes["name"].trim()}'`]);
+      }
+    }
+    if ("rateA" in changes)
+      cols.push([col("RATE1", col("RATEA", 6 + rateOff)), num(changes["rateA"], br.rateA).toFixed(2)]);
+    if ("rateB" in changes)
+      cols.push([col("RATE2", col("RATEB", 7 + rateOff)), num(changes["rateB"], br.rateB).toFixed(2)]);
+    if ("rateC" in changes)
+      cols.push([col("RATE3", col("RATEC", 8 + rateOff)), num(changes["rateC"], br.rateC).toFixed(2)]);
     const stVal = changes["st"] ?? changes["status"] ?? changes["stat"];
-    if (stVal !== undefined) cols.push([13, String(Math.round(num(stVal, br.st)))]);
+    if (stVal !== undefined) cols.push([col("STAT", col("ST", 13 + off)), String(Math.round(num(stVal, br.st)))]);
     if (cols.length > 0 && !patchLineFields(br.span, 0, cols)) return false;
     applyFirstLineTags(br.span);
     return cols.length > 0 || (posX !== undefined && posY !== undefined);
   }
 
-  if (cellId.startsWith("xfmr_") && !cellId.endsWith("_w3")) {
-    const parts = cellId.split("_");
+  if (cellId.startsWith("xfmr_")) {
+    const isW3Leg = cellId.endsWith("_w3");
+    const normId = isW3Leg ? cellId.slice(0, -3) : cellId;
+    const parts = normId.split("_");
     const iBus = parseInt(parts[1] ?? "0", 10);
     const jBus = parseInt(parts[2] ?? "0", 10);
     const ckt = parts[3]?.trim();
-    const xf = psseCase.transformers.find((x) => x.i === iBus && x.j === jBus && (!ckt || x.ckt.trim() === ckt));
+    const xf = psseCase.transformers.find(
+      (x) => (isW3Leg ? x.i === iBus && x.k === jBus : x.i === iBus && x.j === jBus) && (!ckt || x.ckt.trim() === ckt),
+    );
     if (!xf?.span) return false;
-    const row0 = tx.session.offsetToPosition(xf.span.startOffset).line;
-    const cstLine0 = cstDoc.byRow.get(row0);
-    const fields0 = cstLine0 ? extractFieldsFromCstTokens(cstLine0.tokens, sourceText, "delimited") : [];
-    const is11Col =
-      fields0.length <= 11 || (fields0[9]?.tokenType === "QuotedString" && fields0[10]?.tokenType !== "QuotedString");
-    const nameCol = is11Col ? 9 : 10;
-    const statCol = is11Col ? 10 : 11;
+    const { fields: fields0, cols: cols0 } = getRowFields(xf.span, 0);
+    const { fields: fields2, cols: cols2 } = getRowFields(xf.span, 2);
+    const hasCzCol =
+      cols0.has("CZ") ||
+      fields0[10]?.tokenType === "QuotedString" ||
+      (fields0[9]?.tokenType !== "QuotedString" && fields0.length >= 12);
+    const nameCol = cols0.get("NAME") ?? (hasCzCol ? 10 : 9);
+    const statCol = cols0.get("STAT") ?? (hasCzCol ? 11 : 10);
+    const l3Off = cols2.has("RATE4") || (psseCase.header.rev >= 35 && fields2.length >= 23) ? 9 : 0;
 
     const line0Cols: Array<[number, string]> = [];
     const line1Cols: Array<[number, string]> = [];
     const line2Cols: Array<[number, string]> = [];
     const line3Cols: Array<[number, string]> = [];
+    const line4Cols: Array<[number, string]> = [];
     if (typeof changes["name"] === "string") line0Cols.push([nameCol, `'${changes["name"].padEnd(12)}'`]);
     const stVal = changes["stat"] ?? changes["status"] ?? changes["st"];
     if (stVal !== undefined) line0Cols.push([statCol, String(Math.round(num(stVal, xf.stat)))]);
     if ("r12" in changes) line1Cols.push([0, num(changes["r12"], xf.r12).toFixed(5)]);
     if ("x12" in changes) line1Cols.push([1, num(changes["x12"], xf.x12).toFixed(5)]);
     if ("sbase12" in changes) line1Cols.push([2, num(changes["sbase12"], xf.sbase12).toFixed(2)]);
-    if ("windv1" in changes) line2Cols.push([0, num(changes["windv1"], xf.windv1).toFixed(5)]);
-    if ("ang1" in changes) line2Cols.push([2, num(changes["ang1"], xf.ang1).toFixed(3)]);
-    if ("rata1" in changes) line2Cols.push([3, num(changes["rata1"], xf.rata1).toFixed(2)]);
+    if (xf.k !== 0) {
+      if ("r23" in changes) line1Cols.push([3, num(changes["r23"], xf.r23 ?? 0).toFixed(5)]);
+      if ("x23" in changes) line1Cols.push([4, num(changes["x23"], xf.x23 ?? 0.0001).toFixed(5)]);
+      if ("sbase23" in changes) line1Cols.push([5, num(changes["sbase23"], xf.sbase23 ?? xf.sbase12).toFixed(2)]);
+      if ("r31" in changes) line1Cols.push([6, num(changes["r31"], xf.r31 ?? 0).toFixed(5)]);
+      if ("x31" in changes) line1Cols.push([7, num(changes["x31"], xf.x31 ?? 0.0001).toFixed(5)]);
+      if ("sbase31" in changes) line1Cols.push([8, num(changes["sbase31"], xf.sbase31 ?? xf.sbase12).toFixed(2)]);
+    }
+    if ("windv1" in changes) line2Cols.push([cols2.get("WINDV1") ?? 0, num(changes["windv1"], xf.windv1).toFixed(5)]);
+    if ("ang1" in changes) line2Cols.push([cols2.get("ANG1") ?? 2, num(changes["ang1"], xf.ang1).toFixed(3)]);
+    if ("rata1" in changes)
+      line2Cols.push([cols2.get("RATE1") ?? cols2.get("RATA1") ?? 3, num(changes["rata1"], xf.rata1).toFixed(2)]);
+    if ("cod1" in changes)
+      line2Cols.push([cols2.get("COD1") ?? 6 + l3Off, String(Math.round(num(changes["cod1"], xf.cod1)))]);
     if ("windv2" in changes) line3Cols.push([0, num(changes["windv2"], xf.windv2).toFixed(5)]);
+    if (xf.k !== 0) {
+      if ("windv3" in changes) line4Cols.push([0, num(changes["windv3"], xf.windv3 ?? 1).toFixed(5)]);
+      if ("ang3" in changes) line4Cols.push([2, num(changes["ang3"], 0).toFixed(3)]);
+    }
 
     if (line0Cols.length > 0 && !patchLineFields(xf.span, 0, line0Cols)) return false;
     if (line1Cols.length > 0 && !patchLineFields(xf.span, 1, line1Cols)) return false;
     if (line2Cols.length > 0 && !patchLineFields(xf.span, 2, line2Cols)) return false;
     if (line3Cols.length > 0 && !patchLineFields(xf.span, 3, line3Cols)) return false;
+    if (line4Cols.length > 0 && !patchLineFields(xf.span, 4, line4Cols)) return false;
     applyFirstLineTags(xf.span);
     return (
       line0Cols.length > 0 ||
       line1Cols.length > 0 ||
       line2Cols.length > 0 ||
       line3Cols.length > 0 ||
+      line4Cols.length > 0 ||
       (posX !== undefined && posY !== undefined)
     );
+  }
+
+  if (cellId.startsWith("hvdc_")) {
+    const rest = cellId.replace(/^hvdc_(?:rec_|inv_)?/, "");
+    const parts = rest.split("_");
+    const iBus = parseInt(parts[0] ?? "0", 10);
+    const jBus = parseInt(parts[1] ?? "0", 10);
+    const dcName = parts.slice(2).join("_");
+    const dc = psseCase.twoTerminalDc.find(
+      (d) => (dcName && (d.name === dcName || String(d.i ?? "") === dcName)) || (d.ipr === iBus && d.ipi === jBus),
+    );
+    if (!dc?.span) return false;
+    const line0Cols: Array<[number, string]> = [];
+    const mdcVal = changes["mdc"] ?? changes["stat"] ?? changes["status"];
+    if (mdcVal !== undefined) line0Cols.push([1, String(Math.round(num(mdcVal, dc.mdc)))]);
+    if ("rdc" in changes) line0Cols.push([2, num(changes["rdc"], dc.rdc).toFixed(4)]);
+    if ("setvl" in changes) line0Cols.push([3, num(changes["setvl"], dc.setvl).toFixed(2)]);
+    if ("vschd" in changes) line0Cols.push([4, num(changes["vschd"], dc.vschd).toFixed(2)]);
+    if (line0Cols.length > 0 && !patchLineFields(dc.span, 0, line0Cols)) return false;
+    return line0Cols.length > 0;
+  }
+
+  if (cellId.startsWith("vscdc_")) {
+    const rest = cellId.replace(/^vscdc_(?:rec_|inv_)?/, "");
+    const parts = rest.split("_");
+    const iBus = parseInt(parts[0] ?? "0", 10);
+    const jBus = parseInt(parts[1] ?? "0", 10);
+    const dcName = parts.slice(2).join("_");
+    const vsc = psseCase.vscDc.find((d) => (dcName && d.name === dcName) || (d.ibus1 === iBus && d.ibus2 === jBus));
+    if (!vsc?.span) return false;
+    const line0Cols: Array<[number, string]> = [];
+    const mdcVal = changes["mdc"] ?? changes["stat"] ?? changes["status"];
+    if (mdcVal !== undefined) line0Cols.push([1, String(Math.round(num(mdcVal, vsc.mdc)))]);
+    if ("rdc" in changes) line0Cols.push([2, num(changes["rdc"], vsc.rdc).toFixed(4)]);
+    if (line0Cols.length > 0 && !patchLineFields(vsc.span, 0, line0Cols)) return false;
+    return line0Cols.length > 0;
   }
 
   return false;
@@ -2592,8 +3143,8 @@ export function applyPsseDiagramWriteback(
   // Fast surgical CST column-level writeback (preserves untouched columns, Rev 34/35 fields, and comments)
   const session = createPsseCstSession(sourceText);
   try {
-    const psseCase = parseRaw(sourceText);
     const cstDoc = parsePsseCstDocument(sourceText, session.tree);
+    const psseCase = parseRaw(sourceText, cstDoc);
     const tx = new CstTransaction(session);
     if (planPsseWritebackIntoTransaction(tx, cellId, changes, psseCase, cstDoc)) {
       return tx.commit().applyToString(sourceText);
@@ -2830,8 +3381,8 @@ export function planPsseOptimisticEditsOnSession(
 ): CstTextEdit[] | null {
   const sourceText = session.text;
   if (isLikelyDyrContent(sourceText)) return null;
-  const psseCase = parseRaw(sourceText);
   const cstDoc = parsePsseCstDocument(sourceText, session.tree);
+  const psseCase = parseRaw(sourceText, cstDoc);
   const tx = new CstTransaction(session);
 
   for (const [cellId, changes] of batchedChanges) {
@@ -2870,6 +3421,107 @@ export function planPsseOptimisticEditsOnSession(
  * Emits exact surgical `CstTextEdit[]` directly from a live {@link CstDocumentSession}
  * with zero whole-file diffing.
  */
+function normalizeWireOrComponentCellId(id: string): string {
+  if (id.startsWith("wire_bus_") && id.includes("_to_")) {
+    return id.slice(id.indexOf("_to_") + 4);
+  }
+  if (id.startsWith("wire_") && id.includes("_to_bus_")) {
+    return id.slice(5, id.indexOf("_to_bus_"));
+  }
+  return id;
+}
+
+function findSpansForPsseCellId(psseCase: PsseCase, rawId: string): SourceSpan[] {
+  const cellId = normalizeWireOrComponentCellId(rawId);
+  const out: SourceSpan[] = [];
+  const push = (sp?: SourceSpan) => {
+    if (sp && sp.startOffset !== undefined && sp.endOffset !== undefined) out.push(sp);
+  };
+
+  if (cellId.startsWith("bus_")) {
+    const busId = Number.parseInt(cellId.slice(4), 10);
+    push(psseCase.buses.get(busId)?.span);
+    for (const l of psseCase.loads) if (l.i === busId) push(l.span);
+    for (const g of psseCase.generators) if (g.i === busId) push(g.span);
+    for (const s of psseCase.fixedShunts) if (s.i === busId) push(s.span);
+    for (const s of psseCase.switchedShunts) if (s.i === busId) push(s.span);
+    for (const b of psseCase.branches) if (b.i === busId || Math.abs(b.j) === busId) push(b.span);
+    for (const t of psseCase.transformers) {
+      if (t.i === busId || t.j === busId || t.k === busId) push(t.span);
+    }
+    for (const dc of psseCase.twoTerminalDc) {
+      if (dc.ipr === busId || dc.ipi === busId) push(dc.span);
+    }
+    for (const vsc of psseCase.vscDc) {
+      if (vsc.ibus1 === busId || vsc.ibus2 === busId) push(vsc.span);
+    }
+  } else if (cellId.startsWith("load_")) {
+    const parts = cellId.split("_");
+    const busId = Number.parseInt(parts[1] ?? "0", 10);
+    const ckt = parts[2]?.trim();
+    push(psseCase.loads.find((l) => l.i === busId && (!ckt || l.id.trim() === ckt))?.span);
+  } else if (cellId.startsWith("gen_")) {
+    const parts = cellId.split("_");
+    const busId = Number.parseInt(parts[1] ?? "0", 10);
+    const ckt = parts[2]?.trim();
+    push(psseCase.generators.find((g) => g.i === busId && (!ckt || g.id.trim() === ckt))?.span);
+  } else if (cellId.startsWith("shunt_")) {
+    const parts = cellId.split("_");
+    const busId = Number.parseInt(parts[1] ?? "0", 10);
+    const ckt = parts[2]?.trim();
+    push(psseCase.fixedShunts.find((s) => s.i === busId && (!ckt || s.id.trim() === ckt))?.span);
+  } else if (cellId.startsWith("swshunt_")) {
+    const parts = cellId.split("_");
+    const busId = Number.parseInt(parts[1] ?? "0", 10);
+    push(psseCase.switchedShunts.find((s) => s.i === busId)?.span);
+  } else if (cellId.startsWith("branch_") || cellId.startsWith("line_")) {
+    const parts = cellId.split("_");
+    const iBus = Math.abs(Number.parseInt(parts[1] ?? "0", 10));
+    const jBus = Math.abs(Number.parseInt(parts[2] ?? "0", 10));
+    const ckt = parts[3]?.trim();
+    push(
+      psseCase.branches.find(
+        (b) =>
+          ((b.i === iBus && Math.abs(b.j) === jBus) || (b.i === jBus && Math.abs(b.j) === iBus)) &&
+          (!ckt || b.ckt.trim() === ckt),
+      )?.span,
+    );
+  } else if (cellId.startsWith("xfmr_")) {
+    const isW3Leg = cellId.endsWith("_w3");
+    const norm = isW3Leg ? cellId.slice(0, -3) : cellId;
+    const parts = norm.split("_");
+    const iBus = Math.abs(Number.parseInt(parts[1] ?? "0", 10));
+    const jBus = Math.abs(Number.parseInt(parts[2] ?? "0", 10));
+    const ckt = parts[3]?.trim();
+    push(
+      psseCase.transformers.find(
+        (x) =>
+          ((x.i === iBus && (x.j === jBus || x.k === jBus)) || (x.j === iBus && (x.i === jBus || x.k === jBus))) &&
+          (!ckt || x.ckt.trim() === ckt),
+      )?.span,
+    );
+  } else if (cellId.startsWith("hvdc_")) {
+    const rest = cellId.replace(/^hvdc_(?:rec_|inv_)?/, "");
+    const parts = rest.split("_");
+    const iBus = Number.parseInt(parts[0] ?? "0", 10);
+    const jBus = Number.parseInt(parts[1] ?? "0", 10);
+    const dcName = parts.slice(2).join("_");
+    push(
+      psseCase.twoTerminalDc.find(
+        (d) => (dcName && (d.name === dcName || String(d.i ?? "") === dcName)) || (d.ipr === iBus && d.ipi === jBus),
+      )?.span,
+    );
+  } else if (cellId.startsWith("vscdc_")) {
+    const rest = cellId.replace(/^vscdc_(?:rec_|inv_)?/, "");
+    const parts = rest.split("_");
+    const iBus = Number.parseInt(parts[0] ?? "0", 10);
+    const jBus = Number.parseInt(parts[1] ?? "0", 10);
+    const dcName = parts.slice(2).join("_");
+    push(psseCase.vscDc.find((d) => (dcName && d.name === dcName) || (d.ibus1 === iBus && d.ibus2 === jBus))?.span);
+  }
+  return out;
+}
+
 export function planPsseStructuralEditsOnSession(
   session: CstDocumentSession,
   actions: ReadonlyArray<{
@@ -2886,6 +3538,7 @@ export function planPsseStructuralEditsOnSession(
     className?: string | undefined;
     x?: number | undefined;
     y?: number | undefined;
+    parameters?: Record<string, unknown> | undefined;
     foreignLanguage?: string | undefined;
   }>,
 ): CstTextEdit[] | null {
@@ -2905,8 +3558,8 @@ export function planPsseStructuralEditsOnSession(
     return null;
   }
 
-  const psseCase = parseRaw(sourceText);
   const cstDoc = parsePsseCstDocument(sourceText, session.tree);
+  const psseCase = parseRaw(sourceText, cstDoc);
   const tx = new CstTransaction(session);
   const deletedSpans = new Set<string>();
   const deletedKeys = new Set<string>();
@@ -2924,80 +3577,122 @@ export function planPsseStructuralEditsOnSession(
   };
 
   const queueDeleteIds = (cellIds: string[]) => {
-    const normalizedIds: string[] = [];
-    for (const id of cellIds) {
-      deletedKeys.add(id);
-      if (id.startsWith("wire_bus_") && id.includes("_to_load_")) {
-        normalizedIds.push(id.slice(id.indexOf("_to_") + 4));
-      } else if (id.startsWith("wire_gen_") && id.includes("_to_bus_")) {
-        normalizedIds.push(id.slice(5, id.indexOf("_to_bus_")));
-      } else if (id.startsWith("wire_bus_") && id.includes("_to_shunt_")) {
-        normalizedIds.push(id.slice(id.indexOf("_to_") + 4));
-      } else if (id.startsWith("wire_bus_") && id.includes("_to_swshunt_")) {
-        normalizedIds.push(id.slice(id.indexOf("_to_") + 4));
-      } else {
-        normalizedIds.push(id);
+    for (const rawId of cellIds) {
+      deletedKeys.add(rawId);
+      deletedKeys.add(normalizeWireOrComponentCellId(rawId));
+      for (const sp of findSpansForPsseCellId(psseCase, rawId)) {
+        queueDeleteSpan(sp);
       }
     }
-    for (const n of normalizedIds) deletedKeys.add(n);
+  };
 
-    for (const cellId of normalizedIds) {
-      if (cellId.startsWith("bus_")) {
-        const busId = Number.parseInt(cellId.slice(4), 10);
-        queueDeleteSpan(psseCase.buses.get(busId)?.span);
-        for (const l of psseCase.loads) if (l.i === busId) queueDeleteSpan(l.span);
-        for (const g of psseCase.generators) if (g.i === busId) queueDeleteSpan(g.span);
-        for (const s of psseCase.fixedShunts) if (s.i === busId) queueDeleteSpan(s.span);
-        for (const s of psseCase.switchedShunts) if (s.i === busId) queueDeleteSpan(s.span);
-        for (const b of psseCase.branches) if (b.i === busId || Math.abs(b.j) === busId) queueDeleteSpan(b.span);
-        for (const t of psseCase.transformers) {
-          if (t.i === busId || t.j === busId || t.k === busId) queueDeleteSpan(t.span);
+  const patchFirstLineColumn = (span: SourceSpan | undefined, colIdx: number, newVal: string): boolean => {
+    if (!span || span.startOffset === undefined) return false;
+    const row = tx.session.offsetToPosition(span.startOffset).line;
+    const cstLine = cstDoc.byRow.get(row);
+    if (!cstLine) return false;
+    const fields = extractFieldsFromCstTokens(cstLine.tokens, sourceText, "delimited");
+    const f = fields[colIdx];
+    if (!f || f.tokenType === "empty") return false;
+    tx.replaceRange(f.startOffset, f.endOffset, newVal);
+    return true;
+  };
+
+  const queueReconnectInPlace = (
+    oldSource: string,
+    oldTarget: string,
+    newSource: string,
+    newTarget: string,
+    edgeId?: string,
+  ): boolean => {
+    const oldSrcBase = oldSource.split(".")[0] ?? oldSource;
+    const oldTgtBase = oldTarget.split(".")[0] ?? oldTarget;
+    const newSrcBase = newSource.split(".")[0] ?? newSource;
+    const newTgtBase = newTarget.split(".")[0] ?? newTarget;
+    const parseBus = (id: string) => (id.startsWith("bus_") ? Number.parseInt(id.slice(4), 10) : NaN);
+
+    // 1. Reconnecting attached equipment lead (gen/load/shunt/swshunt <-> bus)
+    const oldEquip = isPsseAttachedEquipmentId(oldSrcBase)
+      ? oldSrcBase
+      : isPsseAttachedEquipmentId(oldTgtBase)
+        ? oldTgtBase
+        : undefined;
+    if (oldEquip) {
+      const targetBusId = isPsseAttachedEquipmentId(oldSrcBase) ? parseBus(newTgtBase) : parseBus(newSrcBase);
+      if (!Number.isFinite(targetBusId)) return false;
+      const spans = findSpansForPsseCellId(psseCase, oldEquip);
+      return spans.length > 0 && patchFirstLineColumn(spans[0], 0, String(targetBusId));
+    }
+
+    const oldIBus = parseBus(oldSrcBase);
+    const oldJBus = parseBus(oldTgtBase);
+    const newIBus = parseBus(newSrcBase);
+    const newJBus = parseBus(newTgtBase);
+    if (
+      !Number.isFinite(oldIBus) ||
+      !Number.isFinite(oldJBus) ||
+      !Number.isFinite(newIBus) ||
+      !Number.isFinite(newJBus)
+    ) {
+      return false;
+    }
+
+    // 2. Transformer reconnection (update I, J, or K in-place without destroying transformer parameters/windings)
+    if (edgeId?.startsWith("xfmr_") || !edgeId?.startsWith("branch_")) {
+      const isW3 = Boolean(edgeId?.endsWith("_w3"));
+      const normEdge = isW3 && edgeId ? edgeId.slice(0, -3) : edgeId;
+      const parts = normEdge?.startsWith("xfmr_") ? normEdge.split("_") : undefined;
+      const ckt = parts?.[3]?.trim();
+      const xf = psseCase.transformers.find((x) => {
+        if (ckt && x.ckt.trim() !== ckt) return false;
+        return (
+          (x.i === oldIBus && (x.j === oldJBus || x.k === oldJBus)) ||
+          (x.j === oldIBus && (x.i === oldJBus || x.k === oldJBus))
+        );
+      });
+      if (xf?.span) {
+        let patched = false;
+        if (xf.i === oldIBus && newIBus !== xf.i) {
+          patched = patchFirstLineColumn(xf.span, 0, String(newIBus)) || patched;
         }
-      } else if (cellId.startsWith("load_")) {
-        const parts = cellId.split("_");
-        const busId = Number.parseInt(parts[1] ?? "0", 10);
-        const ckt = parts[2]?.trim();
-        queueDeleteSpan(psseCase.loads.find((l) => l.i === busId && (!ckt || l.id.trim() === ckt))?.span);
-      } else if (cellId.startsWith("gen_")) {
-        const parts = cellId.split("_");
-        const busId = Number.parseInt(parts[1] ?? "0", 10);
-        const ckt = parts[2]?.trim();
-        queueDeleteSpan(psseCase.generators.find((g) => g.i === busId && (!ckt || g.id.trim() === ckt))?.span);
-      } else if (cellId.startsWith("shunt_")) {
-        const parts = cellId.split("_");
-        const busId = Number.parseInt(parts[1] ?? "0", 10);
-        const ckt = parts[2]?.trim();
-        queueDeleteSpan(psseCase.fixedShunts.find((s) => s.i === busId && (!ckt || s.id.trim() === ckt))?.span);
-      } else if (cellId.startsWith("swshunt_")) {
-        const parts = cellId.split("_");
-        const busId = Number.parseInt(parts[1] ?? "0", 10);
-        queueDeleteSpan(psseCase.switchedShunts.find((s) => s.i === busId)?.span);
-      } else if (cellId.startsWith("branch_") || cellId.startsWith("line_")) {
-        const parts = cellId.split("_");
-        const iBus = Math.abs(Number.parseInt(parts[1] ?? "0", 10));
-        const jBus = Math.abs(Number.parseInt(parts[2] ?? "0", 10));
-        const ckt = parts[3]?.trim();
-        queueDeleteSpan(
-          psseCase.branches.find(
-            (b) =>
-              ((b.i === iBus && Math.abs(b.j) === jBus) || (b.i === jBus && Math.abs(b.j) === iBus)) &&
-              (!ckt || b.ckt.trim() === ckt),
-          )?.span,
-        );
-      } else if (cellId.startsWith("xfmr_")) {
-        const parts = cellId.split("_");
-        const iBus = Math.abs(Number.parseInt(parts[1] ?? "0", 10));
-        const jBus = Math.abs(Number.parseInt(parts[2] ?? "0", 10));
-        const ckt = parts[3]?.trim();
-        queueDeleteSpan(
-          psseCase.transformers.find(
-            (x) =>
-              ((x.i === iBus && (x.j === jBus || x.k === jBus)) || (x.j === iBus && (x.i === jBus || x.k === jBus))) &&
-              (!ckt || x.ckt.trim() === ckt),
-          )?.span,
-        );
+        if (isW3 && xf.k === oldJBus && newJBus !== xf.k) {
+          patched = patchFirstLineColumn(xf.span, 2, String(newJBus)) || patched;
+        } else if (xf.j === oldJBus && newJBus !== xf.j) {
+          patched = patchFirstLineColumn(xf.span, 1, String(newJBus)) || patched;
+        } else if (xf.i === oldJBus && newJBus !== xf.i) {
+          patched = patchFirstLineColumn(xf.span, 0, String(newJBus)) || patched;
+        } else if (xf.j === oldIBus && newIBus !== xf.j) {
+          patched = patchFirstLineColumn(xf.span, 1, String(newIBus)) || patched;
+        }
+        return patched;
       }
     }
+
+    // 3. AC Branch reconnection (update I or J in-place, preserving sign on J if metered)
+    const brParts =
+      edgeId && (edgeId.startsWith("branch_") || edgeId.startsWith("line_")) ? edgeId.split("_") : undefined;
+    const brCkt = brParts?.[3]?.trim();
+    const br = psseCase.branches.find((b) => {
+      if (brCkt && b.ckt.trim() !== brCkt) return false;
+      return (b.i === oldIBus && Math.abs(b.j) === oldJBus) || (b.i === oldJBus && Math.abs(b.j) === oldIBus);
+    });
+    if (br?.span) {
+      let patched = false;
+      const signJ = br.j < 0 ? -1 : 1;
+      if (br.i === oldIBus && newIBus !== br.i) {
+        patched = patchFirstLineColumn(br.span, 0, String(newIBus)) || patched;
+      } else if (br.i === oldJBus && newJBus !== br.i) {
+        patched = patchFirstLineColumn(br.span, 0, String(newJBus)) || patched;
+      }
+      if (Math.abs(br.j) === oldJBus && newJBus !== Math.abs(br.j)) {
+        patched = patchFirstLineColumn(br.span, 1, String(signJ * newJBus)) || patched;
+      } else if (Math.abs(br.j) === oldIBus && newIBus !== Math.abs(br.j)) {
+        patched = patchFirstLineColumn(br.span, 1, String(signJ * newIBus)) || patched;
+      }
+      return patched;
+    }
+
+    return false;
   };
 
   const queueDisconnect = (sourceCellId: string, targetCellId: string, edgeId?: string) => {
@@ -3085,6 +3780,13 @@ export function planPsseStructuralEditsOnSession(
   const allocatedLoadCktsByBus = new Map<number, Set<string>>();
   const allocatedGenCktsByBus = new Map<number, Set<string>>();
 
+  const paramNum = (params: Record<string, unknown> | undefined, key: string, fallback: number): number => {
+    if (!params || !(key in params)) return fallback;
+    const v = params[key];
+    const n = typeof v === "number" ? v : typeof v === "string" ? parseFloat(v) : NaN;
+    return Number.isFinite(n) ? n : fallback;
+  };
+
   for (const act of actions) {
     if (act.type === "deleteComponents" && Array.isArray(act.names)) {
       queueDeleteIds(act.names);
@@ -3093,8 +3795,9 @@ export function planPsseStructuralEditsOnSession(
     } else if (act.type === "disconnect" && act.source && act.target) {
       queueDisconnect(act.source, act.target, act.id);
     } else if (act.type === "reconnect" && act.oldSource && act.oldTarget && act.newSource && act.newTarget) {
-      queueDisconnect(act.oldSource, act.oldTarget, act.edgeId);
-      queueConnect(act.newSource, act.newTarget);
+      if (!queueReconnectInPlace(act.oldSource, act.oldTarget, act.newSource, act.newTarget, act.edgeId ?? act.id)) {
+        return null;
+      }
     } else if (act.type === "addComponent" && act.className) {
       const rawClass = act.className.trim();
       const rx = typeof act.x === "number" && Number.isFinite(act.x) ? Math.round(act.x) : 0;
@@ -3109,22 +3812,27 @@ export function planPsseStructuralEditsOnSession(
         continue;
       }
 
+      const normKind = normalizePsseComponentKind(rawClass);
       const cleanClass = stripPsseLibraryPrefix(rawClass);
-      const lower = cleanClass.toLowerCase();
+      const p = act.parameters;
 
       if (busInsertOffset === null) {
         // Blank or headerless .raw file: let LSP scaffold full header
         return null;
       }
 
-      if (lower === "psse:bus_pq" || lower === "psse:bus_pv" || lower === "psse:bus_slack" || lower === "bus") {
+      if (normKind === "bus_pq" || normKind === "bus_pv" || normKind === "bus_slack") {
         const newBusId = ++maxBusId;
-        const ide = lower === "psse:bus_slack" ? 3 : lower === "psse:bus_pv" ? 2 : 1;
-        const record = `${newBusId}, '${`BUS ${newBusId}`.padEnd(12)}', ${defaultBaseKv.toFixed(1)}, ${ide}, 1, 1, 1, 1.0000, 0.0000${posSuffix}`;
+        const ide = Math.round(paramNum(p, "ide", normKind === "bus_slack" ? 3 : normKind === "bus_pv" ? 2 : 1));
+        const busName = typeof p?.["name"] === "string" && p["name"].trim() ? p["name"].trim() : `BUS ${newBusId}`;
+        const baseKv = paramNum(p, "baseKv", defaultBaseKv);
+        const vm = paramNum(p, "vm", 1.0);
+        const va = paramNum(p, "va", 0.0);
+        const record = `${newBusId}, '${busName.padEnd(12)}', ${baseKv.toFixed(1)}, ${ide}, 1, 1, 1, ${vm.toFixed(4)}, ${va.toFixed(4)}${posSuffix}`;
         tx.insertAt(busInsertOffset, `${record}\n`);
         existingBusIds.push(newBusId);
         if (hasPos) effectiveBusPositions.set(newBusId, { x: rx, y: ry });
-      } else if (lower === "psse:load" || lower === "load") {
+      } else if (normKind === "load") {
         if (existingBusIds.length === 0) return null;
         const loadOffset = findRawSectionInsertOffset(sourceText, /BEGIN LOAD/i, /END OF LOAD/i, 1);
         if (loadOffset === null) return null;
@@ -3145,11 +3853,14 @@ export function planPsseStructuralEditsOnSession(
         let ckt = 1;
         while (used.has(String(ckt))) ckt++;
         used.add(String(ckt));
+        const pl = paramNum(p, "pl", 50.0);
+        const ql = paramNum(p, "ql", 15.0);
+        const st = Math.round(paramNum(p, "status", 1));
         tx.insertAt(
           loadOffset,
-          `${targetBus}, '${String(ckt).padEnd(2)}', 1, 1, 1, 50.0, 15.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 0${posSuffix}\n`,
+          `${targetBus}, '${String(ckt).padEnd(2)}', ${st}, 1, 1, ${pl.toFixed(1)}, ${ql.toFixed(1)}, 0.0, 0.0, 0.0, 0.0, 1, 1, 0${posSuffix}\n`,
         );
-      } else if (lower === "psse:generator" || lower === "generator") {
+      } else if (normKind === "generator") {
         if (existingBusIds.length === 0) return null;
         const genOffset = findRawSectionInsertOffset(sourceText, /BEGIN GENERATOR/i, /END OF GENERATOR/i, 3);
         if (genOffset === null) return null;
@@ -3175,12 +3886,26 @@ export function planPsseStructuralEditsOnSession(
         let ckt = 1;
         while (used.has(String(ckt))) ckt++;
         used.add(String(ckt));
+        const pg = paramNum(p, "pg", 100.0);
+        const qg = paramNum(p, "qg", 0.0);
+        const qt = paramNum(p, "qt", 50.0);
+        const qb = paramNum(p, "qb", -50.0);
+        const vs = paramNum(p, "vs", 1.0);
+        const mbase = paramNum(p, "mbase", 100.0);
+        const stat = Math.round(paramNum(p, "stat", 1));
+        const isPrimitiveGen =
+          cleanClass.toLowerCase() === "psse:generator" || cleanClass.toLowerCase() === "generator";
+        const modelTag = !isPrimitiveGen ? cleanClass.replace(/^psse:/i, "") : "";
+        const trailing = [posSuffix ? posSuffix.slice(3) : "", modelTag ? `/* ${modelTag} */` : ""]
+          .filter(Boolean)
+          .join(" ");
+        const tailStr = trailing ? ` / ${trailing}` : "";
         tx.insertAt(
           genOffset,
-          `${targetBus}, '${String(ckt).padEnd(2)}', 100.000, 0.000, 50.000, -50.000, 1.0000, 0, 100.00, 0.00000, 0.20000, 0.00000, 0.00000, 1.0000, 1, 100.0, 200.000, 0.000${posSuffix}\n`,
+          `${targetBus}, '${String(ckt).padEnd(2)}', ${pg.toFixed(3)}, ${qg.toFixed(3)}, ${qt.toFixed(3)}, ${qb.toFixed(3)}, ${vs.toFixed(4)}, 0, ${mbase.toFixed(2)}, 0.00000, 0.20000, 0.00000, 0.00000, 1.0000, ${stat}, 100.0, 200.000, 0.000${tailStr}\n`,
         );
       } else {
-        // Other specialized PSS/E drops (e.g. missing section terminators, xfmr, shunts, ABBSVC1) fall back cleanly
+        // Specialized drops or missing section terminators fall back to full section padding in addPsseDiagramComponent
         return null;
       }
     }
@@ -3205,14 +3930,11 @@ export function planPsseStructuralEditsOnSession(
   }
 
   if (newBranchLines.length > 0) {
-    const block = `0 / BEGIN BRANCH DATA\n${newBranchLines.join("\n")}\n0 / END OF BRANCH DATA\n`;
-    const qMatch = /\n[ \t]*Q[ \t]*\r?\n?$/i.exec(sourceText);
-    if (qMatch) {
-      tx.insertAt(qMatch.index + 1, block);
-    } else {
-      const sep = sourceText.endsWith("\n") || sourceText.length === 0 ? "" : "\n";
-      tx.insertAt(sourceText.length, `${sep}${block}`);
-    }
+    const qMatch = /\n[ \t]*Q[ \t]*(?:\/.*)?\r?\n?$/i.exec(sourceText);
+    const insertPos = qMatch ? qMatch.index + 1 : sourceText.length;
+    const prefixSep = !qMatch && !sourceText.endsWith("\n") && sourceText.length > 0 ? "\n" : "";
+    const block = buildCanonicalMissingSectionBlock(sourceText, 4, newBranchLines.join("\n"));
+    tx.insertAt(insertPos, `${prefixSep}${block}`);
   }
 
   return tx.commit().edits;
@@ -3223,7 +3945,63 @@ function stripPsseLibraryPrefix(className: string): string {
     .replace(/^__LIB__:[^/]+\//, "")
     .replace(/^__LIB__:/, "")
     .replace(/^PSSEDynamics\./i, "")
+    .replace(/^PSS\/E\./i, "")
     .trim();
+}
+
+function normalizePsseComponentKind(
+  className: string,
+):
+  | "bus_pq"
+  | "bus_pv"
+  | "bus_slack"
+  | "load"
+  | "fixed_shunt"
+  | "switched_shunt"
+  | "branch"
+  | "xfmr_2w"
+  | "xfmr_3w"
+  | "hvdc"
+  | "vscdc"
+  | "generator" {
+  const lower = stripPsseLibraryPrefix(className).toLowerCase();
+  if (lower === "psse:bus_slack" || lower === "bus_slack" || lower === "slackbus") return "bus_slack";
+  if (lower === "psse:bus_pv" || lower === "bus_pv" || lower === "pvbus") return "bus_pv";
+  if (lower === "psse:bus_pq" || lower === "bus_pq" || lower === "pqbus" || lower === "bus") return "bus_pq";
+  if (lower === "psse:load" || lower === "load") return "load";
+  if (lower === "psse:switched_shunt" || lower === "switched_shunt" || lower === "switchedshunt") {
+    return "switched_shunt";
+  }
+  if (
+    lower === "psse:fixed_shunt" ||
+    lower === "fixed_shunt" ||
+    lower === "fixedshunt" ||
+    lower.includes("svc") ||
+    lower.includes("shunt")
+  ) {
+    return "fixed_shunt";
+  }
+  if (lower === "psse:branch" || lower === "branch" || lower === "line") return "branch";
+  if (
+    lower === "psse:xfmr_3w" ||
+    lower === "xfmr_3w" ||
+    lower === "transformer3w" ||
+    lower === "threewindingtransformer"
+  ) {
+    return "xfmr_3w";
+  }
+  if (
+    lower === "psse:xfmr_2w" ||
+    lower === "xfmr_2w" ||
+    lower === "transformer" ||
+    lower === "transformer2w" ||
+    lower === "twowindingtransformer"
+  ) {
+    return "xfmr_2w";
+  }
+  if (lower === "psse:vscdc" || lower === "vscdc" || lower === "vscdclink" || lower === "vschvdc") return "vscdc";
+  if (lower === "psse:hvdc" || lower === "hvdc" || lower === "hvdclink" || lower === "twoterminaldc") return "hvdc";
+  return "generator";
 }
 
 function computeEffectiveBusPositions(psseCase: PsseCase): Map<number, { x: number; y: number }> {
@@ -3511,22 +4289,27 @@ function findRawSectionInsertOffset(
         else if (commentUpper.includes("BEGIN LOAD")) section = 1;
         else if (commentUpper.includes("BEGIN FIXED SHUNT")) section = 2;
         else if (commentUpper.includes("BEGIN GENERATOR")) section = 3;
+        else if (commentUpper.includes("BEGIN SYSTEM SWITCHING DEVICE")) section = 20;
         else if (commentUpper.includes("BEGIN BRANCH") || commentUpper.includes("BEGIN NON-TRANSFORMER")) section = 4;
         else if (commentUpper.includes("BEGIN TRANSFORMER")) section = 5;
         else if (commentUpper.includes("BEGIN AREA")) section = 6;
         else if (commentUpper.includes("BEGIN TWO-TERMINAL DC")) section = 7;
         else if (commentUpper.includes("BEGIN VSC DC")) section = 8;
-        else if (commentUpper.includes("BEGIN IMPEDANCE CORRECTION")) section = 10;
-        else if (commentUpper.includes("BEGIN MULTI-TERMINAL DC")) section = 11;
-        else if (commentUpper.includes("BEGIN MULTI-SECTION LINE")) section = 12;
-        else if (commentUpper.includes("BEGIN ZONE")) section = 13;
-        else if (commentUpper.includes("BEGIN INTER-AREA TRANSFER")) section = 14;
-        else if (commentUpper.includes("BEGIN OWNER") || commentUpper.includes("BEGIN FACTS")) section = 15;
-        else if (commentUpper.includes("BEGIN SWITCHED SHUNT")) section = 9;
+        else if (commentUpper.includes("BEGIN IMPEDANCE CORRECTION")) section = 9;
+        else if (commentUpper.includes("BEGIN MULTI-TERMINAL DC")) section = 10;
+        else if (commentUpper.includes("BEGIN MULTI-SECTION LINE")) section = 11;
+        else if (commentUpper.includes("BEGIN ZONE")) section = 12;
+        else if (commentUpper.includes("BEGIN INTER-AREA TRANSFER")) section = 13;
+        else if (commentUpper.includes("BEGIN OWNER")) section = 14;
+        else if (commentUpper.includes("BEGIN FACTS")) section = 15;
+        else if (commentUpper.includes("BEGIN SWITCHED SHUNT")) section = 16;
+        else if (commentUpper.includes("END OF SYSTEM SWITCHING DEVICE")) section = 5;
+        else if (commentUpper.includes("END OF VSC DC")) section = 9;
+        else if (commentUpper.includes("END OF OWNER")) section = 15;
+        else if (commentUpper.includes("END OF FACTS")) section = 16;
         else if (commentUpper.includes("END OF SWITCHED SHUNT")) section = 17;
         else if (commentUpper.includes("BEGIN SUBSTATION")) section = 18;
         else if (commentUpper.includes("END OF SUBSTATION DATA")) section = 19;
-        else if (commentUpper.includes("BEGIN SYSTEM SWITCHING DEVICE")) section = 20;
         else if (section === 1 && headerRev <= 30) section = 3;
         else section += 1;
       }
@@ -3535,6 +4318,100 @@ function findRawSectionInsertOffset(
   }
 
   return null;
+}
+
+const CANONICAL_RAW_SECTION_NAMES: readonly string[] = [
+  "BUS",
+  "LOAD",
+  "FIXED SHUNT",
+  "GENERATOR",
+  "BRANCH",
+  "TRANSFORMER",
+  "AREA INTERCHANGE",
+  "TWO-TERMINAL DC",
+  "VSC DC",
+  "IMPEDANCE CORRECTION",
+  "MULTI-TERMINAL DC",
+  "MULTI-SECTION LINE",
+  "ZONE",
+  "INTER-AREA TRANSFER",
+  "OWNER",
+  "FACTS DEVICES",
+  "SWITCHED SHUNT",
+];
+
+function detectNextMissingRawSectionIndex(sourceText: string): { nextSection: number; headerRev: number } {
+  const lines = sourceText.split(/\r?\n/);
+  let idx = 0;
+  while (idx < lines.length) {
+    const t = lines[idx]!.trim();
+    if (t.length > 0 && !t.startsWith("/") && !t.startsWith("@!")) break;
+    idx++;
+  }
+  let headerRev = 33;
+  if (idx < lines.length) {
+    const hdrFields = lines[idx]!.trim()
+      .split("/")[0]!
+      .split(",")
+      .map((p) => p.trim());
+    const revField = Number(hdrFields[2]);
+    if (Number.isFinite(revField) && hdrFields[2]) headerRev = revField;
+    else if (hdrFields.length <= 2) headerRev = 29;
+    idx++;
+    for (let tStep = 0; tStep < 2 && idx < lines.length; tStep++) {
+      const lt = lines[idx]!.trim();
+      if (lt.startsWith("@!") || /^0(?:\s|\/|$)/.test(lt) || /^Q(?:\s|\/|$)/i.test(lt)) break;
+      idx++;
+    }
+  }
+  let section = 0;
+  for (; idx < lines.length; idx++) {
+    const trimmed = lines[idx]!.trim();
+    if (/^Q(?:\s|\/|$)/i.test(trimmed)) break;
+    if (!/^0(?:\s|\/|$)/.test(trimmed)) continue;
+    const slashIdx = trimmed.indexOf("/");
+    const commentUpper = (slashIdx >= 0 ? trimmed.slice(slashIdx + 1) : trimmed).toUpperCase();
+    if (commentUpper.includes("END OF BUS")) section = 1;
+    else if (commentUpper.includes("END OF LOAD")) section = headerRev <= 30 ? 3 : 2;
+    else if (commentUpper.includes("END OF FIXED SHUNT")) section = 3;
+    else if (commentUpper.includes("END OF GENERATOR")) section = 4;
+    else if (commentUpper.includes("END OF BRANCH") || commentUpper.includes("END OF NON-TRANSFORMER")) section = 5;
+    else if (commentUpper.includes("END OF TRANSFORMER")) section = 6;
+    else if (commentUpper.includes("END OF AREA")) section = 7;
+    else if (commentUpper.includes("END OF TWO-TERMINAL DC")) section = 8;
+    else if (commentUpper.includes("END OF VSC DC")) section = 9;
+    else if (commentUpper.includes("END OF IMPEDANCE")) section = 10;
+    else if (commentUpper.includes("END OF MULTI-TERMINAL")) section = 11;
+    else if (commentUpper.includes("END OF MULTI-SECTION")) section = 12;
+    else if (commentUpper.includes("END OF ZONE")) section = 13;
+    else if (commentUpper.includes("END OF INTER-AREA")) section = 14;
+    else if (commentUpper.includes("END OF OWNER")) section = 15;
+    else if (commentUpper.includes("END OF FACTS")) section = 16;
+    else if (commentUpper.includes("END OF SWITCHED SHUNT")) section = 17;
+    else if (section === 1 && headerRev <= 30) section = 3;
+    else section += 1;
+  }
+  return { nextSection: section, headerRev };
+}
+
+function buildCanonicalMissingSectionBlock(
+  sourceText: string,
+  targetSectionIndex: number,
+  recordText: string,
+  fallbackSectionName?: string,
+): string {
+  const { nextSection, headerRev } = detectNextMissingRawSectionIndex(sourceText);
+  const lines: string[] = [];
+  if (targetSectionIndex >= 0 && targetSectionIndex < CANONICAL_RAW_SECTION_NAMES.length) {
+    for (let s = nextSection; s < targetSectionIndex; s++) {
+      if (headerRev <= 30 && s === 2) continue; // v26-v30 skips Fixed Shunt section cleanly
+      lines.push(`0 / END OF ${CANONICAL_RAW_SECTION_NAMES[s]} DATA`);
+    }
+  }
+  lines.push(recordText);
+  const endLabel = CANONICAL_RAW_SECTION_NAMES[targetSectionIndex] ?? fallbackSectionName ?? "SECTION";
+  lines.push(`0 / END OF ${endLabel} DATA`);
+  return `${lines.join("\n")}\n`;
 }
 
 function insertRawRecordInSection(
@@ -3546,12 +4423,8 @@ function insertRawRecordInSection(
   isBusSection = false,
   canonicalSectionIndex?: number,
 ): string {
-  const insertAt = findRawSectionInsertOffset(
-    sourceText,
-    sectionBeginPattern,
-    sectionEndPattern,
-    canonicalSectionIndex ?? (isBusSection ? 0 : undefined),
-  );
+  const targetIndex = canonicalSectionIndex ?? (isBusSection ? 0 : undefined);
+  const insertAt = findRawSectionInsertOffset(sourceText, sectionBeginPattern, sectionEndPattern, targetIndex);
   if (insertAt !== null) {
     return sourceText.slice(0, insertAt) + recordLine + "\n" + sourceText.slice(insertAt);
   }
@@ -3573,9 +4446,9 @@ function insertRawRecordInSection(
     }
   }
 
-  // Append new section before trailing Q / end-of-file
-  const qMatch = /\n[ \t]*Q[ \t]*\r?\n?$/i.exec(sourceText);
-  const block = `0 / BEGIN ${sectionName} DATA\n${recordLine}\n0 / END OF ${sectionName} DATA\n`;
+  // Pad bare `0 / END OF <SECTION> DATA` terminators in canonical order before Q (never emit `0 / BEGIN ...`)
+  const qMatch = /\n[ \t]*Q[ \t]*(?:\/.*)?\r?\n?$/i.exec(sourceText);
+  const block = buildCanonicalMissingSectionBlock(sourceText, targetIndex ?? 16, recordLine, sectionName);
   if (qMatch) {
     const head = sourceText.slice(0, qMatch.index + 1);
     return head + block + sourceText.slice(qMatch.index + 1);
@@ -3588,13 +4461,27 @@ function insertRawRecordInSection(
  * Adds a PSS/E component (from the diagram palette or `PSSEDynamics` library)
  * to a `.raw` or `.dyr` document and returns the updated source text.
  */
-export function addPsseDiagramComponent(sourceText: string, className: string, x?: number, y?: number): string {
+export function addPsseDiagramComponent(
+  sourceText: string,
+  className: string,
+  x?: number,
+  y?: number,
+  parameters?: Record<string, unknown>,
+  options?: { omitPosComment?: boolean | undefined },
+): string {
   const cleanClass = stripPsseLibraryPrefix(className);
   const lower = cleanClass.toLowerCase();
+  const normKind = normalizePsseComponentKind(className);
   const hasPos = typeof x === "number" && Number.isFinite(x) && typeof y === "number" && Number.isFinite(y);
   const rx = hasPos ? Math.round(x) : 0;
   const ry = hasPos ? Math.round(y) : 0;
-  const posTag = hasPos ? `@pos(${rx}, ${ry})` : "";
+  const posTag = hasPos && !options?.omitPosComment ? `@pos(${rx}, ${ry})` : "";
+  const paramNum = (key: string, fallback: number): number => {
+    if (!parameters || !(key in parameters)) return fallback;
+    const v = parameters[key];
+    const n = typeof v === "number" ? v : typeof v === "string" ? parseFloat(v) : NaN;
+    return Number.isFinite(n) ? n : fallback;
+  };
 
   if (isLikelyDyrContent(sourceText)) {
     const modelName = cleanClass.replace(/^psse:/i, "").toUpperCase() || "GENROU";
@@ -3630,7 +4517,7 @@ export function addPsseDiagramComponent(sourceText: string, className: string, x
     const newId = ++maxBusId;
     const rbx = Math.round(bx);
     const rby = Math.round(by);
-    const busPos = hasPos ? ` / @pos(${rbx}, ${rby})` : "";
+    const busPos = hasPos && !options?.omitPosComment ? ` / @pos(${rbx}, ${rby})` : "";
     const busRec = `${newId}, '${`BUS ${newId}`.padEnd(12)}', ${defaultBaseKv.toFixed(1)}, ${ide}, 1, 1, 1, 1.0000, 0.0000${busPos}`;
     workingText = insertRawRecordInSection(workingText, "BUS", /BEGIN BUS/i, /END OF BUS/i, busRec, true, 0);
     existingBusIds.push(newId);
@@ -3638,15 +4525,22 @@ export function addPsseDiagramComponent(sourceText: string, className: string, x
     return newId;
   };
 
-  if (lower === "psse:bus_pq" || lower === "psse:bus_pv" || lower === "psse:bus_slack" || lower === "bus") {
+  if (normKind === "bus_pq" || normKind === "bus_pv" || normKind === "bus_slack") {
     const newBusId = maxBusId + 1;
-    const ide = lower === "psse:bus_slack" ? 3 : lower === "psse:bus_pv" ? 2 : 1;
+    const ide = Math.round(paramNum("ide", normKind === "bus_slack" ? 3 : normKind === "bus_pv" ? 2 : 1));
+    const busName =
+      typeof parameters?.["name"] === "string" && parameters["name"].trim()
+        ? parameters["name"].trim()
+        : `BUS ${newBusId}`;
+    const baseKv = paramNum("baseKv", defaultBaseKv);
+    const vm = paramNum("vm", 1.0);
+    const va = paramNum("va", 0.0);
     const posSuffix = posTag ? ` / ${posTag}` : "";
-    const record = `${newBusId}, '${`BUS ${newBusId}`.padEnd(12)}', ${defaultBaseKv.toFixed(1)}, ${ide}, 1, 1, 1, 1.0000, 0.0000${posSuffix}`;
+    const record = `${newBusId}, '${busName.padEnd(12)}', ${baseKv.toFixed(1)}, ${ide}, 1, 1, 1, ${vm.toFixed(4)}, ${va.toFixed(4)}${posSuffix}`;
     return insertRawRecordInSection(workingText, "BUS", /BEGIN BUS/i, /END OF BUS/i, record, true, 0);
   }
 
-  if (lower === "psse:load" || lower === "load") {
+  if (normKind === "load") {
     const targetBus =
       existingBusIds.length > 0
         ? findNearestBusInCase(
@@ -3662,26 +4556,26 @@ export function addPsseDiagramComponent(sourceText: string, className: string, x
     const existingIds = new Set(psseCase.loads.filter((l) => l.i === targetBus).map((l) => l.id.trim()));
     let ckt = 1;
     while (existingIds.has(String(ckt))) ckt++;
+    const pl = paramNum("pl", 50.0);
+    const ql = paramNum("ql", 15.0);
+    const st = Math.round(paramNum("status", 1));
     const posSuffix = posTag ? ` / ${posTag}` : "";
-    const record = `${targetBus}, '${String(ckt).padEnd(2)}', 1, 1, 1, 50.0, 15.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 0${posSuffix}`;
+    const record = `${targetBus}, '${String(ckt).padEnd(2)}', ${st}, 1, 1, ${pl.toFixed(1)}, ${ql.toFixed(1)}, 0.0, 0.0, 0.0, 0.0, 1, 1, 0${posSuffix}`;
     return insertRawRecordInSection(workingText, "LOAD", /BEGIN LOAD/i, /END OF LOAD/i, record, false, 1);
   }
 
-  if (
-    lower === "psse:fixed_shunt" ||
-    lower === "fixed_shunt" ||
-    lower === "psse:switched_shunt" ||
-    lower === "switched_shunt" ||
-    lower.includes("svc") ||
-    lower.includes("shunt")
-  ) {
+  if (normKind === "fixed_shunt" || normKind === "switched_shunt") {
     const targetBus =
       existingBusIds.length > 0
         ? findNearestBusInCase(psseCase, existingBusIds, effectiveBusPositions, rx, ry, hasPos)
         : ensureBus(1, rx, ry - 82);
-    if (lower === "psse:switched_shunt" || lower === "switched_shunt") {
+    if (normKind === "switched_shunt") {
       const posSuffix = posTag ? ` / ${posTag}` : "";
-      const record = `${targetBus}, 1, 1, 1, 1.0200, 0.9800, 0, 100.0, '', 0.000, 1, 25.000${posSuffix}`;
+      const vswhi = paramNum("vswhi", 1.02);
+      const vswlo = paramNum("vswlo", 0.98);
+      const binit = paramNum("binit", 25.0);
+      const stat = Math.round(paramNum("stat", 1));
+      const record = `${targetBus}, 1, 1, ${stat}, ${vswhi.toFixed(4)}, ${vswlo.toFixed(4)}, 0, 100.0, '', 0.000, 1, ${binit.toFixed(3)}${posSuffix}`;
       return insertRawRecordInSection(
         workingText,
         "SWITCHED SHUNT",
@@ -3689,19 +4583,22 @@ export function addPsseDiagramComponent(sourceText: string, className: string, x
         /END OF SWITCHED SHUNT/i,
         record,
         false,
-        9,
+        16,
       );
     }
     const existingIds = new Set(psseCase.fixedShunts.filter((s) => s.i === targetBus).map((s) => s.id.trim()));
     let ckt = 1;
     while (existingIds.has(String(ckt))) ckt++;
-    const isPrimitiveFixedShunt = lower === "psse:fixed_shunt" || lower === "fixed_shunt";
+    const isPrimitiveFixedShunt = lower === "psse:fixed_shunt" || lower === "fixed_shunt" || lower === "fixedshunt";
     const modelTag = cleanClass.replace(/^psse:/i, "");
     const commentParts: string[] = [];
     if (posTag) commentParts.push(posTag);
     if (!isPrimitiveFixedShunt && modelTag) commentParts.push(`/* ${modelTag} */`);
     const trailingComment = commentParts.length > 0 ? ` / ${commentParts.join(" ")}` : "";
-    const record = `${targetBus}, '${String(ckt).padEnd(2)}', 1, 0.000, 25.000${trailingComment}`;
+    const gl = paramNum("gl", 0.0);
+    const bl = paramNum("bl", 25.0);
+    const st = Math.round(paramNum("status", 1));
+    const record = `${targetBus}, '${String(ckt).padEnd(2)}', ${st}, ${gl.toFixed(3)}, ${bl.toFixed(3)}${trailingComment}`;
     return insertRawRecordInSection(
       workingText,
       "FIXED SHUNT",
@@ -3713,7 +4610,7 @@ export function addPsseDiagramComponent(sourceText: string, className: string, x
     );
   }
 
-  if (lower === "psse:branch" || lower === "branch") {
+  if (normKind === "branch") {
     while (existingBusIds.length < 2) {
       ensureBus(existingBusIds.length === 0 ? 3 : 1, rx + (existingBusIds.length === 0 ? -100 : 100), ry);
     }
@@ -3725,7 +4622,12 @@ export function addPsseDiagramComponent(sourceText: string, className: string, x
     );
     let ckt = 1;
     while (existingCkts.has(String(ckt))) ckt++;
-    const record = `${busA}, ${busB}, '${String(ckt).padEnd(2)}', 0.01000, 0.05000, 0.02000, 100.00, 120.00, 140.00, 0.00000, 0.00000, 0.00000, 0.00000, 1, 1, 0.00`;
+    const r = paramNum("r", 0.01);
+    const xVal = paramNum("x", 0.05);
+    const bVal = paramNum("b", 0.02);
+    const rateA = paramNum("rateA", 100.0);
+    const st = Math.round(paramNum("st", 1));
+    const record = `${busA}, ${busB}, '${String(ckt).padEnd(2)}', ${r.toFixed(5)}, ${xVal.toFixed(5)}, ${bVal.toFixed(5)}, ${rateA.toFixed(2)}, 120.00, 140.00, 0.00000, 0.00000, 0.00000, 0.00000, ${st}, 1, 0.00`;
     return insertRawRecordInSection(
       workingText,
       "BRANCH",
@@ -3737,8 +4639,8 @@ export function addPsseDiagramComponent(sourceText: string, className: string, x
     );
   }
 
-  if (lower === "psse:xfmr_2w" || lower === "psse:xfmr_3w") {
-    const needed = lower === "psse:xfmr_3w" ? 3 : 2;
+  if (normKind === "xfmr_2w" || normKind === "xfmr_3w") {
+    const needed = normKind === "xfmr_3w" ? 3 : 2;
     while (existingBusIds.length < needed) {
       const offset = existingBusIds.length === 0 ? -100 : existingBusIds.length === 1 ? 100 : 0;
       const offsetY = existingBusIds.length === 2 ? 120 : 0;
@@ -3748,9 +4650,16 @@ export function addPsseDiagramComponent(sourceText: string, className: string, x
     const busA = near[0] ?? 1;
     const busB = near[1] ?? busA + 1;
     const busK = needed === 3 ? (near[2] ?? busB + 1) : 0;
+    const r12 = paramNum("r12", 0.002);
+    const x12 = paramNum("x12", 0.08);
+    const sbase12 = paramNum("sbase12", 100.0);
+    const line2 =
+      busK !== 0
+        ? `${r12.toFixed(5)}, ${x12.toFixed(5)}, ${sbase12.toFixed(2)}, ${paramNum("r23", 0.002).toFixed(5)}, ${paramNum("x23", 0.08).toFixed(5)}, ${paramNum("sbase23", 100.0).toFixed(2)}, ${paramNum("r31", 0.002).toFixed(5)}, ${paramNum("x31", 0.08).toFixed(5)}, ${paramNum("sbase31", 100.0).toFixed(2)}`
+        : `${r12.toFixed(5)}, ${x12.toFixed(5)}, ${sbase12.toFixed(2)}`;
     const recordLines = [
-      `${busA}, ${busB}, ${busK}, '1 ', 1, 1, 1, 0.00000, 0.00000, 2, 'XFMR_${busA}_${busB}', 1, 1, 1.0000`,
-      `0.00200, 0.08000, 100.00`,
+      `${busA}, ${busB}, ${busK}, '1 ', 1, 1, 1, 0.00000, 0.00000, 2, 'XFMR_${busA}_${busB}', 1`,
+      line2,
       `1.00000, 0.000, 0.000, 100.00, 120.00, 140.00, 0, 0, 1.10000, 0.90000, 1.10000, 0.90000, 33, 0, 0.00000, 0.00000`,
       `1.00000, 0.000`,
     ];
@@ -3766,6 +4675,41 @@ export function addPsseDiagramComponent(sourceText: string, className: string, x
       false,
       5,
     );
+  }
+
+  if (normKind === "hvdc" || normKind === "vscdc") {
+    while (existingBusIds.length < 2) {
+      ensureBus(existingBusIds.length === 0 ? 3 : 1, rx + (existingBusIds.length === 0 ? -120 : 120), ry);
+    }
+    const near = findNearestBusesInCase(psseCase, existingBusIds, effectiveBusPositions, rx, ry, hasPos, 2);
+    const busA = near[0] ?? 1;
+    const busB = near[1] ?? busA + 1;
+    if (normKind === "hvdc") {
+      const name = `DC${psseCase.twoTerminalDc.length + 1}`;
+      const setvl = paramNum("setvl", 100.0);
+      const vschd = paramNum("vschd", 500.0);
+      const record = [
+        `'${name}', 1, 2.5000, ${setvl.toFixed(2)}, ${vschd.toFixed(2)}, 0.00, 0.00, 0.0000, 0, 0.0, 20.0, 1.0`,
+        `${busA}, 1, 15.0, 25.0, 100.0, 50.0, 0.50, 0.0100, 0.1000, 1.000, 1.10, 0.90, 0.001, 0.000, 0`,
+        `${busB}, 1, 18.0, 28.0, 100.0, 50.0, 0.50, 0.0100, 0.1000, 1.000, 1.10, 0.90, 0.001, 0.000, 0`,
+      ].join("\n");
+      return insertRawRecordInSection(
+        workingText,
+        "TWO-TERMINAL DC",
+        /BEGIN TWO-TERMINAL DC/i,
+        /END OF TWO-TERMINAL DC/i,
+        record,
+        false,
+        7,
+      );
+    }
+    const vscName = `VSC${psseCase.vscDc.length + 1}`;
+    const record = [
+      `'${vscName}', 1, 2.5000, 1, 1.0000`,
+      `${busA}, 1, 100.0, 1.0000, 100.0, 100.0, 50.0, -50.0, 1, 0.0, 1.0`,
+      `${busB}, 1, -100.0, 1.0000, 100.0, 100.0, 50.0, -50.0, 1, 0.0, 1.0`,
+    ].join("\n");
+    return insertRawRecordInSection(workingText, "VSC DC", /BEGIN VSC DC/i, /END OF VSC DC/i, record, false, 8);
   }
 
   // Default for `psse:generator` or any PSSEDynamics.* model: attach to nearest bus (or create Slack bus on blank file)
@@ -3795,7 +4739,14 @@ export function addPsseDiagramComponent(sourceText: string, className: string, x
   if (posTag) commentParts.push(posTag);
   if (!isPrimitiveGenerator && modelTag) commentParts.push(`/* ${modelTag} */`);
   const trailingComment = commentParts.length > 0 ? ` / ${commentParts.join(" ")}` : "";
-  const record = `${targetBus}, '${String(ckt).padEnd(2)}', 100.000, 0.000, 50.000, -50.000, 1.0000, 0, 100.00, 0.00000, 0.20000, 0.00000, 0.00000, 1.0000, 1, 100.0, 200.000, 0.000${trailingComment}`;
+  const pg = paramNum("pg", 100.0);
+  const qg = paramNum("qg", 0.0);
+  const qt = paramNum("qt", 50.0);
+  const qb = paramNum("qb", -50.0);
+  const vs = paramNum("vs", 1.0);
+  const mbase = paramNum("mbase", 100.0);
+  const stat = Math.round(paramNum("stat", 1));
+  const record = `${targetBus}, '${String(ckt).padEnd(2)}', ${pg.toFixed(3)}, ${qg.toFixed(3)}, ${qt.toFixed(3)}, ${qb.toFixed(3)}, ${vs.toFixed(4)}, 0, ${mbase.toFixed(2)}, 0.00000, 0.20000, 0.00000, 0.00000, 1.0000, ${stat}, 100.0, 200.000, 0.000${trailingComment}`;
   return insertRawRecordInSection(workingText, "GENERATOR", /BEGIN GENERATOR/i, /END OF GENERATOR/i, record, false, 3);
 }
 
@@ -3870,77 +4821,11 @@ export function deletePsseDiagramComponents(sourceText: string, cellIds: string[
     }
   };
 
-  // Normalize wire_* IDs to the underlying attached element
-  const normalizedIds: string[] = [];
-  for (const id of cellIds) {
-    if (id.startsWith("wire_bus_") && id.includes("_to_load_")) {
-      normalizedIds.push(id.slice(id.indexOf("_to_") + 4));
-    } else if (id.startsWith("wire_gen_") && id.includes("_to_bus_")) {
-      normalizedIds.push(id.slice(5, id.indexOf("_to_bus_")));
-    } else if (id.startsWith("wire_bus_") && id.includes("_to_shunt_")) {
-      normalizedIds.push(id.slice(id.indexOf("_to_") + 4));
-    } else if (id.startsWith("wire_bus_") && id.includes("_to_swshunt_")) {
-      normalizedIds.push(id.slice(id.indexOf("_to_") + 4));
-    } else {
-      normalizedIds.push(id);
-    }
-  }
-
+  // Reuse shared span resolver for buses, loads, gens, shunts, branches, transformers, HVDC, VSC-DC
+  const normalizedIds = cellIds.map(normalizeWireOrComponentCellId);
   for (const cellId of normalizedIds) {
-    if (cellId.startsWith("bus_")) {
-      const busId = Number.parseInt(cellId.slice(4), 10);
-      addSpan(psseCase.buses.get(busId)?.span);
-      for (const l of psseCase.loads) if (l.i === busId) addSpan(l.span);
-      for (const g of psseCase.generators) if (g.i === busId) addSpan(g.span);
-      for (const s of psseCase.fixedShunts) if (s.i === busId) addSpan(s.span);
-      for (const s of psseCase.switchedShunts) if (s.i === busId) addSpan(s.span);
-      for (const b of psseCase.branches) if (b.i === busId || Math.abs(b.j) === busId) addSpan(b.span);
-      for (const t of psseCase.transformers) if (t.i === busId || t.j === busId || t.k === busId) addSpan(t.span);
-    } else if (cellId.startsWith("load_")) {
-      const parts = cellId.split("_");
-      const busId = Number.parseInt(parts[1] ?? "0", 10);
-      const ckt = parts[2]?.trim();
-      const load = psseCase.loads.find((l) => l.i === busId && (!ckt || l.id.trim() === ckt));
-      addSpan(load?.span);
-    } else if (cellId.startsWith("gen_")) {
-      const parts = cellId.split("_");
-      const busId = Number.parseInt(parts[1] ?? "0", 10);
-      const ckt = parts[2]?.trim();
-      const gen = psseCase.generators.find((g) => g.i === busId && (!ckt || g.id.trim() === ckt));
-      addSpan(gen?.span);
-    } else if (cellId.startsWith("shunt_")) {
-      const parts = cellId.split("_");
-      const busId = Number.parseInt(parts[1] ?? "0", 10);
-      const ckt = parts[2]?.trim();
-      const shunt = psseCase.fixedShunts.find((s) => s.i === busId && (!ckt || s.id.trim() === ckt));
-      addSpan(shunt?.span);
-    } else if (cellId.startsWith("swshunt_")) {
-      const parts = cellId.split("_");
-      const busId = Number.parseInt(parts[1] ?? "0", 10);
-      const sw = psseCase.switchedShunts.find((s) => s.i === busId);
-      addSpan(sw?.span);
-    } else if (cellId.startsWith("branch_") || cellId.startsWith("line_")) {
-      const parts = cellId.split("_");
-      const iBus = Math.abs(Number.parseInt(parts[1] ?? "0", 10));
-      const jBus = Math.abs(Number.parseInt(parts[2] ?? "0", 10));
-      const ckt = parts[3]?.trim();
-      const br = psseCase.branches.find(
-        (b) =>
-          ((b.i === iBus && Math.abs(b.j) === jBus) || (b.i === jBus && Math.abs(b.j) === iBus)) &&
-          (!ckt || b.ckt.trim() === ckt),
-      );
-      addSpan(br?.span);
-    } else if (cellId.startsWith("xfmr_")) {
-      const parts = cellId.split("_");
-      const iBus = Math.abs(Number.parseInt(parts[1] ?? "0", 10));
-      const jBus = Math.abs(Number.parseInt(parts[2] ?? "0", 10));
-      const ckt = parts[3]?.trim();
-      const xf = psseCase.transformers.find(
-        (x) =>
-          ((x.i === iBus && (x.j === jBus || x.k === jBus)) || (x.j === iBus && (x.i === jBus || x.k === jBus))) &&
-          (!ckt || x.ckt.trim() === ckt),
-      );
-      addSpan(xf?.span);
+    for (const sp of findSpansForPsseCellId(psseCase, cellId)) {
+      addSpan(sp);
     }
   }
 
@@ -4004,7 +4889,12 @@ export function connectPsseDiagramBuses(sourceText: string, sourceCellId: string
 }
 
 const isPsseEdgeCellId = (id: string): boolean =>
-  id.startsWith("branch_") || id.startsWith("line_") || id.startsWith("xfmr_") || id.startsWith("wire_");
+  id.startsWith("branch_") ||
+  id.startsWith("line_") ||
+  id.startsWith("xfmr_") ||
+  id.startsWith("wire_") ||
+  id.startsWith("hvdc_") ||
+  id.startsWith("vscdc_");
 
 const isPsseAttachedEquipmentId = (id: string): boolean =>
   id.startsWith("gen_") || id.startsWith("load_") || id.startsWith("shunt_") || id.startsWith("swshunt_");

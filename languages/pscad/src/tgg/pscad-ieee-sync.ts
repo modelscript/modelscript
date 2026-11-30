@@ -294,19 +294,28 @@ export function synchronizeIeee2800ToPscad(
           return upper === "USER" || upper === "COMPONENT";
         })
       : [];
-    const ibrCompEl =
-      compEls.find((el) => {
-        const defn =
-          CstXmlAdapter.getAttribute(el, "defn", originalPscadXml)?.value ??
-          CstXmlAdapter.getAttribute(el, "type", originalPscadXml)?.value ??
-          "";
-        return /ibr|renewable|inverter|pv/i.test(defn);
-      }) ?? compEls[compEls.length - 1];
+    const ibrCompEl = compEls.find((el) => {
+      const defn =
+        CstXmlAdapter.getAttribute(el, "defn", originalPscadXml)?.value ??
+        CstXmlAdapter.getAttribute(el, "type", originalPscadXml)?.value ??
+        "";
+      return /ibr|renewable|inverter|pv/i.test(defn);
+    });
 
     const upsertParamInTx = (compEl: SyntaxNode, paramName: string, paramValue: string) => {
-      const paramEls = CstXmlAdapter.getChildElements(compEl).filter(
+      const children = CstXmlAdapter.getChildElements(compEl);
+      const paramlistEl = children.find(
+        (c) => (CstXmlAdapter.getTagName(c, originalPscadXml) ?? "").toLowerCase() === "paramlist",
+      );
+      const directParamEls = children.filter(
         (c) => (CstXmlAdapter.getTagName(c, originalPscadXml) ?? "").toLowerCase() === "param",
       );
+      const listParamEls = paramlistEl
+        ? CstXmlAdapter.getChildElements(paramlistEl).filter(
+            (c) => (CstXmlAdapter.getTagName(c, originalPscadXml) ?? "").toLowerCase() === "param",
+          )
+        : [];
+      const paramEls = [...listParamEls, ...directParamEls];
       const existingParam = paramEls.find(
         (p) => CstXmlAdapter.getAttribute(p, "name", originalPscadXml)?.value === paramName,
       );
@@ -315,6 +324,8 @@ export function synchronizeIeee2800ToPscad(
         if (curVal !== paramValue) {
           CstXmlAdapter.setAttribute(tx, existingParam, "value", paramValue);
         }
+      } else if (paramlistEl && !CstXmlAdapter.isSelfClosing(paramlistEl, originalPscadXml)) {
+        CstXmlAdapter.appendChild(tx, paramlistEl, `<param name="${paramName}" value="${paramValue}"/>`);
       } else if (!CstXmlAdapter.isSelfClosing(compEl, originalPscadXml)) {
         CstXmlAdapter.appendChild(tx, compEl, `<param name="${paramName}" value="${paramValue}"/>`);
       } else {

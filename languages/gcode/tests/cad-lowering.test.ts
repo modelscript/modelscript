@@ -3,7 +3,7 @@
 import { DAEBuilder } from "@modelscript/runtime";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { gcodeToDae, lowerGCodeToDae, simulateToolpath, toolpathToCad } from "../src/index.js";
+import { gcodeToDae, lowerGCodeToDae, simulateToolpath, toolpathToCad, toolpathToCameraTour } from "../src/index.js";
 
 test("G-code Toolpath Simulation: rapid, linear, arcs (I/J and R), dwell, subprograms, and canned drilling", () => {
   const program = [
@@ -109,4 +109,16 @@ test("G-code DAE Lowering: gcodeToDae and lowerGCodeToDae build linear-memory ma
   const dae = gcodeToDae(program, { modelName: "PocketCut" });
   assert.equal(dae.getEqCount(), 7);
   assert.ok(dae.getVarCount() >= 16);
+
+  const summary = simulateToolpath(program);
+  const tour = toolpathToCameraTour(summary, "PocketCut.nc");
+  assert.ok(tour);
+  assert.equal(tour.sourceFormat, "gcode");
+  assert.ok(tour.stops.length >= 3);
+  assert.ok(tour.stops.some((s) => s.id.startsWith("gcode-pass-")));
+  for (const s of tour.stops) {
+    for (const v of [...s.position, ...s.target]) {
+      assert.ok(Number.isFinite(v));
+    }
+  }
 });

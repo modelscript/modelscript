@@ -84,6 +84,7 @@ export type PscadEditOp =
       h?: number;
       text: string;
     }
+  | { type: "removeSticky"; id: string }
   | {
       type: "renameNet";
       oldName: string;
@@ -612,6 +613,38 @@ export function planPscadEditsOnSession(
       case "setParameter": {
         const cmpNode = findCstElementById(root, text, op.id, CMP_TAGS);
         if (!cmpNode) {
+          const busNode = findCstWireOrBusById(root, text, op.id, WIRE_BUS_TAGS);
+          if (!busNode) {
+            errors.push(`Component '${op.id}' not found.`);
+            break;
+          }
+          const lower = op.name.toLowerCase();
+          const busTag = (CstXmlAdapter.getTagName(busNode, text) ?? "").toLowerCase();
+          const paramlist = findCstChildByTag(busNode, text, "paramlist");
+          if (lower === "basekv" || lower === "vbase" || lower === "v_base" || lower === "vm") {
+            if (busTag === "bus") {
+              CstXmlAdapter.setAttribute(tx, busNode, "vbase", op.value);
+            }
+            const kvParam = paramlist
+              ? getCstChildrenByTag(paramlist, text, "param").find((p) => {
+                  const n = CstXmlAdapter.getAttribute(p, "name", text)?.value?.toLowerCase();
+                  return n === "basekv" || n === "vbase" || n === "vm";
+                })
+              : undefined;
+            if (kvParam) CstXmlAdapter.setAttribute(tx, kvParam, "value", op.value);
+            else if (busTag !== "bus") CstXmlAdapter.setAttribute(tx, busNode, "vbase", op.value);
+            break;
+          }
+          if (lower === "name") {
+            CstXmlAdapter.setAttribute(tx, busNode, "name", op.value);
+            const nameParam = paramlist
+              ? getCstChildrenByTag(paramlist, text, "param").find(
+                  (p) => CstXmlAdapter.getAttribute(p, "name", text)?.value?.toLowerCase() === "name",
+                )
+              : undefined;
+            if (nameParam) CstXmlAdapter.setAttribute(tx, nameParam, "value", op.value);
+            break;
+          }
           errors.push(`Component '${op.id}' not found.`);
           break;
         }
@@ -731,14 +764,23 @@ export function planPscadEditsOnSession(
         const bh = Math.round(op.h ?? 72);
         const bx = Math.round(op.x);
         const by = Math.round(op.y);
+        const len = Math.max(1, Math.round(Math.hypot(bw, bh) || bw || bh || 72));
         const kv = op.baseKV ?? "230.0";
-        const buildBus = (indent: string) =>
-          `<Bus id="${id}" name="${escapeAttr(busName)}" x="${bx}" y="${by}" w="${bw}" h="${bh}" BaseKV="${escapeAttr(kv)}">` +
-          `${eol}${indent}  <paramlist>` +
-          `${eol}${indent}    <param name="Name" value="${escapeAttr(busName)}"/>` +
-          `${eol}${indent}    <param name="BaseKV" value="${escapeAttr(kv)}"/>` +
-          `${eol}${indent}  </paramlist>` +
-          `${eol}${indent}</Bus>`;
+        const needsVertices = bh > 0 && (bw === 0 || (bw > 0 && bh > 0));
+        const buildBus = (indent: string) => {
+          const verticesXml = needsVertices
+            ? `${eol}${indent}  <vertex x="0" y="0" />${eol}${indent}  <vertex x="${bw}" y="${bh}" />`
+            : "";
+          return (
+            `<Bus id="${id}" name="${escapeAttr(busName)}" x="${bx}" y="${by}" length="${len}" vbase="${escapeAttr(kv)}">` +
+            verticesXml +
+            `${eol}${indent}  <paramlist>` +
+            `${eol}${indent}    <param name="Name" value="${escapeAttr(busName)}"/>` +
+            `${eol}${indent}    <param name="BaseKV" value="${escapeAttr(kv)}"/>` +
+            `${eol}${indent}  </paramlist>` +
+            `${eol}${indent}</Bus>`
+          );
+        };
         if (insertIntoSchematic(op.definition, buildBus)) {
           createdIds.push(id);
         }
@@ -777,10 +819,26 @@ export function planPscadEditsOnSession(
           errors.push(`Bus '${op.id}' not found.`);
           break;
         }
+        const busTagLower = (CstXmlAdapter.getTagName(busNode, text) ?? "").toLowerCase();
         if (op.x !== undefined) CstXmlAdapter.setAttribute(tx, busNode, "x", String(Math.round(op.x)));
         if (op.y !== undefined) CstXmlAdapter.setAttribute(tx, busNode, "y", String(Math.round(op.y)));
-        if (op.w !== undefined) CstXmlAdapter.setAttribute(tx, busNode, "w", String(Math.round(op.w)));
-        if (op.h !== undefined) CstXmlAdapter.setAttribute(tx, busNode, "h", String(Math.round(op.h)));
+        if (op.w !== undefined || op.h !== undefined) {
+          if (busTagLower === "bus") {
+            const bw = Math.round(op.w ?? 0);
+            const bh = Math.round(op.h ?? 0);
+            const len = Math.max(1, Math.round(Math.hypot(bw, bh) || Math.max(bw, bh)));
+            CstXmlAdapter.setAttribute(tx, busNode, "length", String(len));
+            if (CstXmlAdapter.getAttribute(busNode, "w", text) !== undefined && op.w !== undefined) {
+              CstXmlAdapter.setAttribute(tx, busNode, "w", String(bw));
+            }
+            if (CstXmlAdapter.getAttribute(busNode, "h", text) !== undefined && op.h !== undefined) {
+              CstXmlAdapter.setAttribute(tx, busNode, "h", String(bh));
+            }
+          } else {
+            if (op.w !== undefined) CstXmlAdapter.setAttribute(tx, busNode, "w", String(Math.round(op.w)));
+            if (op.h !== undefined) CstXmlAdapter.setAttribute(tx, busNode, "h", String(Math.round(op.h)));
+          }
+        }
         if (op.name !== undefined) {
           CstXmlAdapter.setAttribute(tx, busNode, "name", op.name);
           const paramlist = findCstChildByTag(busNode, text, "paramlist");
@@ -793,6 +851,9 @@ export function planPscadEditsOnSession(
           if (nameParam) CstXmlAdapter.setAttribute(tx, nameParam, "value", op.name);
         }
         if (op.baseKV !== undefined) {
+          if (busTagLower === "bus") {
+            CstXmlAdapter.setAttribute(tx, busNode, "vbase", op.baseKV);
+          }
           const paramlist = findCstChildByTag(busNode, text, "paramlist");
           const kvParam = paramlist
             ? getCstChildrenByTag(paramlist, text, "param").find((p) => {
@@ -801,7 +862,7 @@ export function planPscadEditsOnSession(
               })
             : undefined;
           if (kvParam) CstXmlAdapter.setAttribute(tx, kvParam, "value", op.baseKV);
-          else CstXmlAdapter.setAttribute(tx, busNode, "vbase", op.baseKV);
+          else if (busTagLower !== "bus") CstXmlAdapter.setAttribute(tx, busNode, "vbase", op.baseKV);
         }
         if (op.points && op.points.length >= 2) {
           const verts = getCstChildrenByTag(busNode, text, "vertex");
@@ -813,6 +874,11 @@ export function planPscadEditsOnSession(
           const y0 = ys[0] ?? 0;
           CstXmlAdapter.setAttribute(tx, busNode, "x", String(x0));
           CstXmlAdapter.setAttribute(tx, busNode, "y", String(y0));
+          if (busTagLower === "bus") {
+            const dx = (xs[xs.length - 1] ?? x0) - x0;
+            const dy = (ys[ys.length - 1] ?? y0) - y0;
+            CstXmlAdapter.setAttribute(tx, busNode, "length", String(Math.max(1, Math.round(Math.hypot(dx, dy)))));
+          }
           if (first && last) {
             const vTag = CstXmlAdapter.getTagName(first, text) ?? "vertex";
             const vIndent = session.lineIndentAt(nodeStartOffset(first));
@@ -821,17 +887,32 @@ export function planPscadEditsOnSession(
               nodeEndOffset(last),
               op.points.map((_, i) => `<${vTag} x="${xs[i]! - x0}" y="${ys[i]! - y0}" />`).join(`${eol}${vIndent}`),
             );
+          } else if (busTagLower === "bus") {
+            const bIndent = session.lineIndentAt(nodeStartOffset(busNode));
+            const vText = op.points
+              .map((_, i) => `<vertex x="${xs[i]! - x0}" y="${ys[i]! - y0}" />`)
+              .join(`${eol}${bIndent}  `);
+            CstXmlAdapter.appendChild(tx, busNode, vText);
           }
         } else if (op.w !== undefined || op.h !== undefined) {
           const verts = getCstChildrenByTag(busNode, text, "vertex");
+          const bw = Math.round(op.w ?? 0);
+          const bh = Math.round(op.h ?? 0);
           if (verts.length >= 2) {
             const last = verts[verts.length - 1]!;
-            const isVertical = (op.h ?? 0) >= (op.w ?? 0);
+            const isVertical = bh >= bw;
             if (isVertical && op.h !== undefined) {
-              CstXmlAdapter.setAttribute(tx, last, "y", String(Math.round(op.h)));
+              CstXmlAdapter.setAttribute(tx, last, "y", String(bh));
             } else if (!isVertical && op.w !== undefined) {
-              CstXmlAdapter.setAttribute(tx, last, "x", String(Math.round(op.w)));
+              CstXmlAdapter.setAttribute(tx, last, "x", String(bw));
             }
+          } else if (busTagLower === "bus" && bh > 0 && (bw === 0 || (bw > 0 && bh > 0))) {
+            const bIndent = session.lineIndentAt(nodeStartOffset(busNode));
+            CstXmlAdapter.appendChild(
+              tx,
+              busNode,
+              `<vertex x="0" y="0" />${eol}${bIndent}  <vertex x="${bw}" y="${bh}" />`,
+            );
           }
         }
         break;
@@ -883,6 +964,20 @@ export function planPscadEditsOnSession(
         const id = newId(used, seed++);
         if (insertIntoSchematic(op.definition, (indent) => stickyXml(id, op, eol, indent))) {
           createdIds.push(id);
+        }
+        break;
+      }
+
+      case "removeSticky": {
+        const stickyNode = findCstElementById(root, text, op.id, STICKY_TAGS);
+        if (!stickyNode) {
+          errors.push(`Sticky '${op.id}' not found.`);
+          break;
+        }
+        const s = nodeStartOffset(stickyNode);
+        if (!removedStarts.has(s)) {
+          removedStarts.add(s);
+          CstXmlAdapter.deleteElement(tx, stickyNode);
         }
         break;
       }
@@ -1095,10 +1190,127 @@ export function planPscadEditsOnSession(
           (el) => (CstXmlAdapter.getAttribute(el, "name", text)?.value ?? "").trim().toLowerCase() === targetLower,
         );
         if (existingDef) {
-          const extraSch = getCstChildrenByTag(existingDef, text, "schematic")
-            .map((sc) => text.slice(nodeStartOffset(sc), nodeEndOffset(sc)))
-            .join(eol);
-          tx.replaceNode(existingDef, buildDefinitionXml(op, eol, extraSch ? `  ${extraSch}` : ""));
+          if (op.description !== undefined) {
+            CstXmlAdapter.setAttribute(tx, existingDef, "desc", op.description);
+          }
+
+          if (op.ports !== undefined || op.shapes !== undefined) {
+            const ports = op.ports ?? [];
+            const portsXml = ports
+              .map((p, idx) => {
+                const side = p.side ?? (p.mode === "Out" ? "right" : "left");
+                const slotOffset = (idx - (ports.length - 1) / 2) * 18;
+                const defaultX = side === "left" ? -54 : side === "right" ? 54 : Math.round(slotOffset);
+                const defaultY = side === "top" ? -36 : side === "bottom" ? 36 : idx * 18;
+                const x = p.x ?? defaultX;
+                const y = p.y ?? defaultY;
+                const modeNum = p.mode === "Out" ? "2" : p.mode === "In" ? "1" : "3";
+                const portType = p.mode === "Electrical" ? "Electrical" : "Signal";
+                return (
+                  `      <port name="${escapeAttr(p.name)}" x="${x}" y="${y}" dim="${p.dim ?? 1}" mode="${modeNum}" type="${portType}">` +
+                  `<param name="name" value="${escapeAttr(p.name)}"/>` +
+                  `<param name="dim" value="${p.dim ?? 1}"/>` +
+                  `<param name="mode" value="${modeNum}"/>` +
+                  `</port>`
+                );
+              })
+              .join(eol);
+            const shapesXml = (op.shapes ?? [])
+              .map((s) => {
+                const strokeAttr = s.stroke ? ` stroke="${escapeAttr(s.stroke)}"` : "";
+                const fillAttr = s.fill ? ` fill-style="solid" fill-fg="${escapeAttr(s.fill)}"` : "";
+                if (s.kind === "rect") {
+                  return `      <Gfx classid="Graphics.Rectangle" x="${s.x}" y="${s.y}" w="${s.w ?? 40}" h="${s.h ?? 32}"${strokeAttr}${fillAttr}/>`;
+                }
+                if (s.kind === "line") {
+                  return `      <Gfx classid="Graphics.Line" x1="${s.x}" y1="${s.y}" x2="${s.x2 ?? s.x + 24}" y2="${s.y2 ?? s.y}"${strokeAttr}/>`;
+                }
+                if (s.kind === "circle") {
+                  const d = (s.r ?? 12) * 2;
+                  return `      <Gfx classid="Graphics.Ellipse" x="${s.x}" y="${s.y}" w="${d}" h="${d}"${strokeAttr}${fillAttr}/>`;
+                }
+                return `      <Gfx classid="Graphics.Text" x="${s.x}" y="${s.y}"${strokeAttr}><param name="text" value="${escapeAttr(s.text ?? "")}"/></Gfx>`;
+              })
+              .join(eol);
+
+            const existingGfx = findCstChildByTag(existingDef, text, "graphics", "graphic");
+            if (existingGfx) {
+              const existingChildren = CstXmlAdapter.getChildElements(existingGfx);
+              const preservedShapesXml =
+                op.shapes === undefined
+                  ? existingChildren
+                      .filter((c) => (CstXmlAdapter.getTagName(c, text) ?? "").toLowerCase() !== "port")
+                      .map((c) => `      ${text.slice(nodeStartOffset(c), nodeEndOffset(c))}`)
+                      .join(eol)
+                  : shapesXml;
+              const preservedPortsXml =
+                op.ports === undefined
+                  ? existingChildren
+                      .filter((c) => (CstXmlAdapter.getTagName(c, text) ?? "").toLowerCase() === "port")
+                      .map((c) => `      ${text.slice(nodeStartOffset(c), nodeEndOffset(c))}`)
+                      .join(eol)
+                  : portsXml;
+              const gfxBody = [preservedShapesXml, preservedPortsXml].filter(Boolean).join(eol);
+              const gfxTag = CstXmlAdapter.getTagName(existingGfx, text) ?? "graphics";
+              tx.replaceNode(existingGfx, `<${gfxTag}>${gfxBody ? eol + gfxBody + eol + "  " : ""}</${gfxTag}>`);
+            } else {
+              const gfxBody = [shapesXml, portsXml].filter(Boolean).join(eol);
+              CstXmlAdapter.appendChild(
+                tx,
+                existingDef,
+                `<graphics>${gfxBody ? eol + gfxBody + eol + "  " : ""}</graphics>`,
+              );
+            }
+          }
+
+          if (op.parameters !== undefined) {
+            const paramsXml = op.parameters
+              .map((p) => {
+                const condAttr = p.cond?.trim() ? ` cond="${escapeAttr(p.cond.trim())}"` : "";
+                const visAttr = p.vis?.trim() ? ` vis="${escapeAttr(p.vis.trim())}"` : "";
+                return `        <parameter desc="${escapeAttr(p.label || p.name)}" name="${escapeAttr(p.name)}" type="${p.type ?? "Real"}" unit="${escapeAttr(p.unit ?? "")}" content_type="Literal"${condAttr}${visAttr}><value><![CDATA[${p.defaultValue ?? "0"}]]></value></parameter>`;
+              })
+              .join(eol);
+            const catXml = `<category name="Parameters">${paramsXml ? eol + paramsXml + eol + "    " : ""}</category>`;
+            const existingForm = findCstChildByTag(existingDef, text, "form");
+            if (existingForm) {
+              const paramCat = getCstChildrenByTag(existingForm, text, "category").find(
+                (c) => (CstXmlAdapter.getAttribute(c, "name", text)?.value ?? "").toLowerCase() === "parameters",
+              );
+              if (paramCat) {
+                tx.replaceNode(paramCat, catXml);
+              } else {
+                CstXmlAdapter.appendChild(tx, existingForm, catXml);
+              }
+            } else {
+              CstXmlAdapter.appendChild(tx, existingDef, `<form>${eol}    ${catXml}${eol}  </form>`);
+            }
+          }
+
+          if (op.dsdyn !== undefined) {
+            const safeDsdyn = op.dsdyn.replace(/]]>/g, "]]]]><![CDATA[>");
+            const existingScript = findCstChildByTag(existingDef, text, "script");
+            if (existingScript) {
+              const dsdynSeg = getCstChildrenByTag(existingScript, text, "segment").find(
+                (s) => (CstXmlAdapter.getAttribute(s, "name", text)?.value ?? "").toLowerCase() === "dsdyn",
+              );
+              if (dsdynSeg) {
+                tx.replaceNode(dsdynSeg, `<segment name="Dsdyn"><![CDATA[${safeDsdyn}]]></segment>`);
+              } else {
+                CstXmlAdapter.appendChild(
+                  tx,
+                  existingScript,
+                  `<segment name="Dsdyn"><![CDATA[${safeDsdyn}]]></segment>`,
+                );
+              }
+            } else {
+              CstXmlAdapter.appendChild(
+                tx,
+                existingDef,
+                `<script>${eol}    <segment name="Dsdyn"><![CDATA[${safeDsdyn}]]></segment>${eol}  </script>`,
+              );
+            }
+          }
         } else {
           CstXmlAdapter.appendChild(tx, defsEl, buildDefinitionXml(op, eol));
         }

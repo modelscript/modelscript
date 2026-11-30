@@ -14,9 +14,6 @@ services:
       - PUBLIC_DOMAIN=${PUBLIC_DOMAIN:-modelscript.net}
       - DOCS_DOMAIN=${DOCS_DOMAIN:-modelscript.org}
       - BLOG_DOMAIN=${BLOG_DOMAIN:-blog.modelscript.org}
-      - EDITOR_DOMAIN=${EDITOR_DOMAIN:-editor.modelscript.org}
-      - STUDIO_DOMAIN=${STUDIO_DOMAIN:-studio.modelscript.org}
-      - REGISTRY_DOMAIN=${REGISTRY_DOMAIN:-registry.modelscript.org}
     restart: always
 
   mqtt:
@@ -36,7 +33,7 @@ services:
       - MSX_LICENSE_KEY=${MSX_LICENSE_KEY:-}
       - TRUST_PROXY=true
       - PUBLIC_URL=${PUBLIC_URL:-https://modelscript.net}
-      - CORS_ALLOWED_ORIGINS=${CORS_ALLOWED_ORIGINS:-https://modelscript.net,https://modelscript.org,https://blog.modelscript.org,https://editor.modelscript.org,https://studio.modelscript.org,https://registry.modelscript.org}
+      - CORS_ALLOWED_ORIGINS=${CORS_ALLOWED_ORIGINS:-https://modelscript.net,https://modelscript.org,https://blog.modelscript.org}
       - FEDERATION_MODE=${FEDERATION_MODE:-open}
       - DEPLOYMENT_PRESET=${DEPLOYMENT_PRESET:-tier3_flagship}
       - MSX_REGISTRATION_MODE=${MSX_REGISTRATION_MODE:-invite_only}

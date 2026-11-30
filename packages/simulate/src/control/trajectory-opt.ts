@@ -8,6 +8,7 @@
  */
 
 import { solveDenseLinear } from "@modelscript/runtime";
+import { solveBoxQp } from "./box-qp.js";
 
 function lcg(seed: number): () => number {
   let s = seed >>> 0;
@@ -166,6 +167,8 @@ export interface IlqrProblem {
   readonly x0: readonly number[];
   readonly uInit: readonly (readonly number[])[];
   readonly maxIterations?: number | undefined;
+  readonly uMin?: readonly number[] | undefined;
+  readonly uMax?: readonly number[] | undefined;
 }
 
 export interface IlqrResult {
@@ -196,7 +199,17 @@ export function solveIlqr(prob: IlqrProblem): IlqrResult {
     return { xs, cost };
   };
 
-  let us = prob.uInit.map((u) => [...u]);
+  const clampControl = (u: number[]): number[] => {
+    if (!prob.uMin && !prob.uMax) return u;
+    return u.map((v, i) => {
+      let c = v;
+      if (prob.uMin && c < prob.uMin[i]!) c = prob.uMin[i]!;
+      if (prob.uMax && c > prob.uMax[i]!) c = prob.uMax[i]!;
+      return c;
+    });
+  };
+
+  let us = prob.uInit.map((u) => clampControl([...u]));
   let { xs, cost: curCost } = rollout(us);
   let reg = 1e-4;
 
@@ -306,16 +319,61 @@ export function solveIlqr(prob: IlqrProblem): IlqrResult {
         }
       }
 
-      // Feedforward k_ff = -Quu^{-1} Qu, Feedback K_fb = -Quu^{-1} Qux
-      const negQu = new Float64Array(nu);
-      for (let i = 0; i < nu; i++) negQu[i] = -Qu[i]!;
-      const kff = solveDenseLinear(Quu, negQu, nu);
+      // Feedforward k_ff via box-constrained QP (or unbounded QP) + feedback K_fb on free controls
+      const hasBounds = Boolean(prob.uMin || prob.uMax);
+      const lb = prob.uMin ? Float64Array.from(prob.uMin, (v, i) => v - uk[i]!) : null;
+      const ub = prob.uMax ? Float64Array.from(prob.uMax, (v, i) => v - uk[i]!) : null;
+
+      let kff = solveBoxQp(Quu, Qu, lb, ub, null, nu, 60, 1e-10);
+      if (!kff) {
+        const negQu = new Float64Array(nu);
+        for (let i = 0; i < nu; i++) negQu[i] = -Qu[i]!;
+        kff = solveDenseLinear(Quu, negQu, nu);
+        if (hasBounds) {
+          for (let i = 0; i < nu; i++) {
+            if (lb && kff[i]! < lb[i]!) kff[i] = lb[i]!;
+            if (ub && kff[i]! > ub[i]!) kff[i] = ub[i]!;
+          }
+        }
+      }
+
       const Kfb = new Float64Array(nu * nx);
-      for (let col = 0; col < nx; col++) {
-        const rhs = new Float64Array(nu);
-        for (let i = 0; i < nu; i++) rhs[i] = -Qux[i * nx + col]!;
-        const sol = solveDenseLinear(Quu, rhs, nu);
-        for (let i = 0; i < nu; i++) Kfb[i * nx + col] = sol[i]!;
+      if (!hasBounds) {
+        for (let col = 0; col < nx; col++) {
+          const rhs = new Float64Array(nu);
+          for (let i = 0; i < nu; i++) rhs[i] = -Qux[i * nx + col]!;
+          const sol = solveDenseLinear(Quu, rhs, nu);
+          for (let i = 0; i < nu; i++) Kfb[i * nx + col] = sol[i]!;
+        }
+      } else {
+        const freeIdx: number[] = [];
+        for (let i = 0; i < nu; i++) {
+          const atLo = lb !== null && kff[i]! <= lb[i]! + 1e-9 && Qu[i]! > 0;
+          const atHi = ub !== null && kff[i]! >= ub[i]! - 1e-9 && Qu[i]! < 0;
+          if (!atLo && !atHi) freeIdx.push(i);
+        }
+        const nf = freeIdx.length;
+        if (nf === nu) {
+          for (let col = 0; col < nx; col++) {
+            const rhs = new Float64Array(nu);
+            for (let i = 0; i < nu; i++) rhs[i] = -Qux[i * nx + col]!;
+            const sol = solveDenseLinear(Quu, rhs, nu);
+            for (let i = 0; i < nu; i++) Kfb[i * nx + col] = sol[i]!;
+          }
+        } else if (nf > 0) {
+          const QuuFF = new Float64Array(nf * nf);
+          for (let a = 0; a < nf; a++) {
+            for (let b = 0; b < nf; b++) {
+              QuuFF[a * nf + b] = Quu[freeIdx[a]! * nu + freeIdx[b]!]!;
+            }
+          }
+          for (let col = 0; col < nx; col++) {
+            const rhs = new Float64Array(nf);
+            for (let a = 0; a < nf; a++) rhs[a] = -Qux[freeIdx[a]! * nx + col]!;
+            const sol = solveDenseLinear(QuuFF, rhs, nf);
+            for (let a = 0; a < nf; a++) Kfb[freeIdx[a]! * nx + col] = sol[a]!;
+          }
+        }
       }
 
       ks[k] = kff;
@@ -349,9 +407,9 @@ export function solveIlqr(prob: IlqrProblem): IlqrResult {
           for (let j = 0; j < nx; j++) delta += Kfb[i * nx + j]! * (candXs[k]![j]! - xs[k]![j]!);
           uNew[i] = us[k]![i]! + delta;
         }
-        candUs[k] = uNew;
-        candCost += prob.stageCost(candXs[k]!, uNew);
-        candXs.push(prob.stepDynamics(candXs[k]!, uNew));
+        candUs[k] = clampControl(uNew);
+        candCost += prob.stageCost(candXs[k]!, candUs[k]!);
+        candXs.push(prob.stepDynamics(candXs[k]!, candUs[k]!));
       }
       candCost += prob.terminalCost(candXs[N]!);
       if (candCost < curCost - 1e-9) {

@@ -4,12 +4,12 @@
  * @modelscript/pscad — Advanced Formal Verification Checks (Phase 3)
  *
  * Wires untapped `@modelscript/runtime` formal verification engines into PSCAD:
- * - `M6084`: `HybridModeConsistencyVerifier` for switching Zeno chattering & impulsive state jumps.
- * - `M6085`: `IC3Engine` unbounded safety proof for breaker reclose/lockout protection state machines.
- * - `M6086`: `HjiLevelSetSolver` 2D adversarial Backward Reachable Tube (BRT) for IBR PLL / GFM ride-through
+ * - `M6090`: `HybridModeConsistencyVerifier` for switching Zeno chattering & impulsive state jumps.
+ * - `M6091`: `IC3Engine` unbounded safety proof for breaker reclose/lockout protection state machines.
+ * - `M6092`: `HjiLevelSetSolver` 2D adversarial Backward Reachable Tube (BRT) for IBR PLL / GFM ride-through
  *            + `ConstrainedZonotope` converter saturation reachability.
- * - `M6087`: `RelationalVerifier` + `TvpiDomain` 2-safety Lipschitz & CT/VT sensor noise robustness for CSMF loops.
- * - `M6088`: `PolyglotDriftChecker` cross-language parameter drift between PSCAD and PSS/E / Modelica models.
+ * - `M6093`: `RelationalVerifier` + `TvpiDomain` 2-safety Lipschitz & CT/VT sensor noise robustness for CSMF loops.
+ * - `M6094`: `PolyglotDriftChecker` cross-language parameter drift between PSCAD and PSS/E / Modelica models.
  * - `generatePscadProofManifest`: `PowerGridTheoryOracle` + `ProofManifestGenerator` for IEEE 2800-2022 audits.
  */
 
@@ -52,7 +52,7 @@ export function verifySwitchingHybridConsistency(
       Math.abs(br.closeTimeSec - br.openTimeSec) < 1e-4
     ) {
       diagnostics.push({
-        code: "M6084",
+        code: "M6090",
         rule: "emt-hybrid-zeno-chattering",
         severity: "error",
         componentId: br.id,
@@ -69,7 +69,7 @@ export function verifySwitchingHybridConsistency(
       const hi = Number(b.params["hi"] ?? b.params["HI"] ?? NaN);
       if (Number.isFinite(lo) && Number.isFinite(hi) && lo >= hi) {
         diagnostics.push({
-          code: "M6084",
+          code: "M6090",
           rule: "emt-hybrid-zeno-chattering",
           severity: "error",
           componentId: b.componentId ?? b.id,
@@ -86,7 +86,7 @@ export function verifySwitchingHybridConsistency(
   const res = verifier.verify();
   for (const issue of res.issues) {
     diagnostics.push({
-      code: "M6084",
+      code: "M6090",
       rule: "emt-hybrid-zeno-chattering",
       severity: issue.severity === "definite" ? "error" : "warning",
       componentId: issue.varName ?? "emt_dae",
@@ -132,7 +132,7 @@ export function verifyProtectionLockoutIc3(spec: { breakerId: string; enforceLoc
 
   if (!res.isProvenInvariant) {
     diagnostics.push({
-      code: "M6085",
+      code: "M6091",
       rule: "protection-lockout-ic3-violation",
       severity: "error",
       componentId: spec.breakerId,
@@ -255,7 +255,7 @@ export function verifyPllAdversarialReachabilityHji(
   const diagnostics: PscadDiagnostic[] = [];
   if (!hjiRes.isSafe) {
     diagnostics.push({
-      code: "M6086",
+      code: "M6092",
       rule: "pll-adversarial-hji-instability",
       severity: "error",
       componentId: compId,
@@ -309,7 +309,7 @@ export function verifyControlLoopRelationalRobustness(
     const res = verifier.verifyLipschitz("x", "y", constraints, maxAllowedGain, { min: -2.0, max: 2.0 });
     if (res.status === "VIOLATED" || Math.abs(gain) > maxAllowedGain) {
       diagnostics.push({
-        code: "M6087",
+        code: "M6093",
         rule: "csmf-relational-lipschitz-violation",
         severity: "warning",
         componentId: b.componentId ?? b.id,
@@ -323,7 +323,7 @@ export function verifyControlLoopRelationalRobustness(
 }
 
 /**
- * `M6088`: Cross-language parameter drift detection between a PSCAD EMT netlist and external
+ * `M6094`: Cross-language parameter drift detection between a PSCAD EMT netlist and external
  * PSS/E or Modelica sources using `PolyglotDriftChecker`.
  */
 export function verifyPscadPolyglotDrift(
@@ -342,7 +342,7 @@ export function verifyPscadPolyglotDrift(
   }
   const violations = PolyglotDriftChecker.checkDrift([...pscadSources, ...externalSources], { tolerance });
   return violations.map((v) => ({
-    code: "M6088",
+    code: "M6094",
     rule: "pscad-polyglot-parameter-drift",
     severity: "warning",
     componentId: v.componentName,

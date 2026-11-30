@@ -489,7 +489,6 @@ export class ArenaSimulator {
   }
 
   private finishPrepareSubsystems(): void {
-    this.compiledBlocks = compileArenaBlocks(this.internalHost);
     this.whenClauses = extractArenaWhenClauses(this.arena);
     this.assertions = extractArenaAssertions(this.arena);
     this.eventIndicators = extractArenaEventIndicators(this.arena, this.whenClauses, this.parameters);
@@ -497,6 +496,7 @@ export class ArenaSimulator {
     this.stateMachineRuntimes = extractArenaStateMachines(this.arena);
     this.prepareFmuMappings();
     this.frictionStateMappings = prepareArenaFrictionMappings(this.arena, this.stateVars, this.parameters);
+    this.compiledBlocks = compileArenaBlocks(this.internalHost);
     this.initDummyConstraintGroups();
   }
 
@@ -816,13 +816,7 @@ export class ArenaSimulator {
       intervalMode?: boolean | undefined;
       outputStringIds?: number[] | undefined;
     },
-  ): {
-    t: number[];
-    y: Float64Array[];
-    terminatedEarly: boolean;
-    safetyViolations: SafetyViolationRecord[];
-    intervalIssues: string[];
-  } {
+  ): ReturnType<typeof runArenaWasmSimulationLoop> {
     return runArenaWasmSimulationLoop(
       this.internalHost,
       steps,
@@ -1168,7 +1162,6 @@ export class ArenaSimulator {
       stlMonitors.length === 0 &&
       !callbackDispatcher.hasCallbacks &&
       !options?.intervalBarrierCheck &&
-      this.eventIndicators.length === 0 &&
       this.whenClauses.length === 0 &&
       this.stateMachineRuntimes.length === 0 &&
       this.fmuMappings.length === 0 &&

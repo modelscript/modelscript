@@ -16,15 +16,22 @@ function resolveTargetVersion(currentVersion: string, requested?: string): strin
   if (!requested) return currentVersion;
   const trimmed = requested.replace(/^v/, "").trim();
   const match = currentVersion.match(/^(\d+)\.(\d+)\.(\d+)$/);
-  if (trimmed === "patch" || trimmed === "minor" || trimmed === "major") {
+  if (
+    trimmed === "patch" ||
+    trimmed === "minor" ||
+    trimmed === "major" ||
+    trimmed === "prepatch" ||
+    trimmed === "preminor" ||
+    trimmed === "premajor"
+  ) {
     if (!match) {
       throw new Error(`Cannot compute ${trimmed} bump from non-numeric version "${currentVersion}".`);
     }
     const major = Number(match[1]);
     const minor = Number(match[2]);
     const patch = Number(match[3]);
-    if (trimmed === "major") return `${major + 1}.0.0`;
-    if (trimmed === "minor") return `${major}.${minor + 1}.0`;
+    if (trimmed === "major" || trimmed === "premajor") return `${major + 1}.0.0`;
+    if (trimmed === "minor" || trimmed === "preminor") return `${major}.${minor + 1}.0`;
     return `${major}.${minor}.${patch + 1}`;
   }
   if (!/^\d+\.\d+\.\d+$/.test(trimmed)) {

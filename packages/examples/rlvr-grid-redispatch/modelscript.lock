@@ -1,0 +1,27 @@
+{
+  "lockfileVersion": 1,
+  "manifestSha256": "126b6fc9a3fce1d0d9ca5e0ec08f45d921bca1a4763295578a80eb30db1d061a",
+  "name": "ansatz/ieee39-n1-redispatch",
+  "rlvr": {
+    "checksSha256": {
+      "checks/gold_redispatch.m": "b9500c15cdba52ca11a998824c7912fd89b866094283c44717a88b0e8085a6dd",
+      "checks/hack_shed_all_load.m": "7e3c5bec7b66548616bbc56c79c5fe1ea4891a9e0ff7874b18a018feedd2d00e",
+      "checks/near_miss_overload.m": "e566c103d3070987913656e69cfb9b31e750c54ab8fa44eb20f39862dc21e8c5"
+    },
+    "ciBadge": "gold-certified",
+    "episodeMode": "multi-turn",
+    "harnessSha256": {
+      "harness/ContingencyHarness.m": "bdd7ca942138b43d8a9bd5f3cda6a93226c3883a7900d7c6439a0d7fbf51a7a4"
+    },
+    "modality": "code",
+    "modelscriptVersion": "0.9.0",
+    "seeds": [
+      101,
+      202,
+      303,
+      404,
+      505
+    ]
+  },
+  "version": "0.9.0"
+}

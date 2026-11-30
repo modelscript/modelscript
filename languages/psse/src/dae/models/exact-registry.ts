@@ -16,7 +16,6 @@ export const CANONICAL_EXACT_MODELS = new Set<string>([
   "GENTPJ",
   "WT1G",
   "WT2G",
-  "WT3G1",
   "WT4G1",
   "PVGU1",
   // Exciters & Limiters
@@ -35,21 +34,16 @@ export const CANONICAL_EXACT_MODELS = new Set<string>([
   "MAXEX1",
   "UEL1",
   "VHZL1",
-  "COMP",
   // Governors & Prime Movers
   "TGOV1",
   "TGOV2",
   "IEEEG1",
   "IEESGO",
   "GAST",
-  "GGOV1",
   "HYGOV",
   "PIDGOV",
   "LCFB1",
   "DEGOV1",
-  "WTDTA1",
-  "WTPTA1",
-  "WTTQA1",
   // Stabilizers (PSS)
   "IEEEST",
   "STAB1",
@@ -66,7 +60,6 @@ export const CANONICAL_EXACT_MODELS = new Set<string>([
   "REPC_B",
   "DER_A",
   "REGFM_A1",
-  "CMPLDW",
   "CLOD",
   "CIM5",
   "IEEEL",
@@ -87,7 +80,7 @@ export const CANONICAL_EXACT_MODELS = new Set<string>([
  * Canonical PSS/E DYR models lowered via validated family archetypes in `languages/psse/src/dae/models/`.
  */
 export const ARCHETYPE_MAPPED_MODELS = new Set<string>([
-  // Generators & Motors
+  // Generators, Wind & Motors
   "GENTRA",
   "CGEN1",
   "GENCC",
@@ -96,11 +89,18 @@ export const ARCHETYPE_MAPPED_MODELS = new Set<string>([
   "GENSDO",
   "GENEQU",
   "GENTB1",
+  "WT3G1",
   "CIMTR1",
   "CIMTR3",
   "MOTOR1",
-  // Exciters
+  // Exciters & Compensators
   "EX2000",
+  "COMP",
+  // Governors & Wind Mechanical
+  "GGOV1",
+  "WTDTA1",
+  "WTPTA1",
+  "WTTQA1",
   // Stabilizers
   "STAB2A",
   "STAB3",
@@ -110,6 +110,7 @@ export const ARCHETYPE_MAPPED_MODELS = new Set<string>([
   "REGC_C",
   "REEC_B",
   "REAX4B1",
+  "CMPLDW",
   "CMLDBL",
   "CMLDAL",
   "CMLDZL",

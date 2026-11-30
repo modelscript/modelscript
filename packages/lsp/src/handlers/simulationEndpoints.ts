@@ -20,7 +20,13 @@ import {
   simulateDroneReachability,
   Variability,
 } from "@modelscript/runtime";
-import { ArenaSimulator, simulateArena, simulateArenaAsync, StepMesher, Tet4Mesher } from "@modelscript/simulate";
+import {
+  ArenaSimulator,
+  initializeArenaEnvironment,
+  simulateArenaAsync,
+  StepMesher,
+  Tet4Mesher,
+} from "@modelscript/simulate";
 import { LspContext } from "../lsp-context.js";
 import {
   detectPolyglotPlan,
@@ -36,7 +42,28 @@ import { ModelScriptParticipant } from "./modelscriptParticipant.js";
 
 type SimSolverOption = NonNullable<Parameters<typeof simulateArenaAsync>[1]>["solver"];
 
-const notebookSessions = new Map<string, ArenaScriptInterpreter>();
+const SESSION_TTL_MS = 30 * 60 * 1000;
+const MAX_ACTIVE_SESSIONS = 64;
+
+interface SessionEntry<T> {
+  value: T;
+  lastAccessMs: number;
+}
+
+function pruneSessionMap<T>(map: Map<string, SessionEntry<T>>, now: number): void {
+  for (const [k, entry] of map) {
+    if (now - entry.lastAccessMs > SESSION_TTL_MS) {
+      map.delete(k);
+    }
+  }
+  while (map.size >= MAX_ACTIVE_SESSIONS) {
+    const oldestKey = map.keys().next().value;
+    if (oldestKey === undefined) break;
+    map.delete(oldestKey);
+  }
+}
+
+const notebookSessions = new Map<string, SessionEntry<ArenaScriptInterpreter>>();
 
 export function _formatDebugValue(val: unknown): string {
   if (typeof val === "number") return val.toFixed(4);
@@ -226,8 +253,19 @@ export function flattenTargetClass(
 
 const activeCosimSessions = new Map<string, Orchestrator>();
 
+interface CosimSimulatorEntry {
+  arena: DAEBuilder;
+  sim: ArenaSimulator;
+  valuesByStringId: Float64Array;
+  stateStringIds: number[];
+  derivStringIds: number[];
+  knownVarIds: Map<string, number>;
+  timeId: number;
+  stepSize: number;
+}
+
 export function registerSimulationEndpoints(context: LspContext) {
-  const cosimSimulators = new Map<string, unknown>();
+  const cosimSimulators = new Map<string, SessionEntry<CosimSimulatorEntry>>();
   const breakpointsMap = new Map<string, { line: number; column?: number | undefined }[]>();
   let debuggerResumeCallback: (() => void) | undefined;
   let currentDebugEnv: Map<string, number> | undefined;
@@ -256,6 +294,8 @@ export function registerSimulationEndpoints(context: LspContext) {
       cadUri?: string | undefined;
       initialSnapshot?: string | undefined;
       skipValidation?: boolean | undefined;
+      pcbAnalysisMode?: "transient" | "ac" | undefined;
+      targetNets?: string[] | undefined;
     }): Promise<{
       t: number[];
       y: number[][];
@@ -287,6 +327,8 @@ export function registerSimulationEndpoints(context: LspContext) {
       telemetry?: { executionTimeMs: number; stepCount: number } | undefined;
       complianceReport?: unknown | undefined;
       simulationReport?: unknown | undefined;
+      pcbAvailableNets?:
+        Array<{ net: string; role: "signal" | "power"; totalLengthMm: number; nominalZ0Ohm: number }> | undefined;
       pscadExports?:
         | {
             projectName?: string | undefined;
@@ -477,6 +519,390 @@ export function registerSimulationEndpoints(context: LspContext) {
             y: yArr,
             states,
             parameters: spiceParams,
+            variableMetadata,
+            experiment: { startTime, stopTime: effectiveStop, interval: effectiveStep, tolerance: 1e-4 },
+            telemetry: { executionTimeMs, stepCount: tArr.length },
+          };
+        }
+
+        const isKicadTarget = /\.(kicad_pcb|kicad_sch)($|\?|#)/i.test(params.uri) || doc?.languageId === "kicad";
+        if (isKicadTarget) {
+          const text = doc?.getText() ?? context.state.sharedContext?.fs?.read?.(params.uri) ?? "";
+          if (!text) {
+            return { t: [], y: [], states: [], error: `Could not read KiCad source for ${params.uri}` };
+          }
+          const t0 = Date.now();
+          const [
+            {
+              parseKiCadBoard,
+              parseKiCadSchematic,
+              exportKiCadSchematicToSpice,
+              buildKiCadBoardSiPiSpice,
+              buildKiCadBoardAcSweep,
+              listKiCadSimulatableNets,
+            },
+            { parseSpice, solveTran },
+          ] = await Promise.all([import("@modelscript/kicad"), import("@modelscript/spice")]);
+
+          const trimmed = text.trimStart();
+          const isSchematic = /\.kicad_sch($|\?|#)/i.test(params.uri) || trimmed.startsWith("(kicad_sch");
+          const openDocs = context.documents?.all?.() ?? [];
+
+          let spiceNetlist = "";
+          let defaultStopTime = 1e-3;
+          let defaultTstep = 5e-6;
+          let probeNodeSet: Set<string> | null = null;
+          let probeBranchSet: Set<string> | null = null;
+          let pcbAvailableNets:
+            Array<{ net: string; role: "signal" | "power"; totalLengthMm: number; nominalZ0Ohm: number }> | undefined;
+          const variableMetadata: Record<string, { unit?: string | undefined; description?: string | undefined }> = {};
+
+          if (isSchematic) {
+            const sch = parseKiCadSchematic(text);
+            const companionPcbDoc = openDocs.find((d) => /\.kicad_pcb($|\?|#)/i.test(d.uri));
+            const pairedBoard = companionPcbDoc ? parseKiCadBoard(companionPcbDoc.getText()) : undefined;
+            const stopT = params.stopTime ?? 1e-3;
+            const stepT = params.interval ?? Math.max(stopT / 200, 1e-9);
+            spiceNetlist = exportKiCadSchematicToSpice(sch, "KiCad Schematic", {
+              board: pairedBoard,
+              transient: true,
+              stepSources: true,
+              stopTime: stopT,
+              tstep: stepT,
+            });
+            defaultStopTime = stopT;
+            defaultTstep = stepT;
+          } else {
+            const board = parseKiCadBoard(text);
+            pcbAvailableNets = listKiCadSimulatableNets(board).map((n) => ({
+              net: n.net,
+              role: n.role,
+              totalLengthMm: n.totalLengthMm,
+              nominalZ0Ohm: n.nominalZ0Ohm,
+            }));
+
+            // Frequency-domain AC / PDN impedance sweep mode
+            if (params.pcbAnalysisMode === "ac") {
+              const ac = buildKiCadBoardAcSweep(board, {
+                targetNets: params.targetNets,
+              });
+              const acStates = Object.keys(ac.series);
+              const acY: number[][] = new Array(ac.frequenciesHz.length);
+              for (let fi = 0; fi < ac.frequenciesHz.length; fi++) {
+                const row = new Array<number>(acStates.length);
+                for (let si = 0; si < acStates.length; si++) {
+                  row[si] = ac.series[acStates[si]!]?.[fi] ?? 0;
+                }
+                acY[fi] = row;
+              }
+              const executionTimeMs = Date.now() - t0;
+              return {
+                t: ac.frequenciesHz,
+                y: acY,
+                states: acStates,
+                parameters: [],
+                variableMetadata: ac.variableMetadata,
+                pcbAvailableNets,
+                experiment: {
+                  startTime: ac.frequenciesHz[0] ?? 1e6,
+                  stopTime: ac.frequenciesHz[ac.frequenciesHz.length - 1] ?? 1e9,
+                  interval: 1e6,
+                  tolerance: 1e-4,
+                },
+                telemetry: { executionTimeMs, stepCount: ac.frequenciesHz.length },
+              };
+            }
+
+            const companionSchDoc = openDocs.find((d) => /\.kicad_sch($|\?|#)/i.test(d.uri));
+            let usedCoupledSchematic = false;
+
+            if (companionSchDoc && (!params.targetNets || params.targetNets.length === 0)) {
+              const sch = parseKiCadSchematic(companionSchDoc.getText());
+              if (sch.symbols.length > 0) {
+                const stopT = params.stopTime ?? 1e-3;
+                const stepT = params.interval ?? Math.max(stopT / 200, 1e-9);
+                const candidate = exportKiCadSchematicToSpice(sch, "KiCad Coupled Post-Layout", {
+                  board,
+                  transient: true,
+                  stepSources: true,
+                  stopTime: stopT,
+                  tstep: stepT,
+                });
+                const candidateCircuit = parseSpice(candidate);
+                if (candidateCircuit.components.length > 0) {
+                  spiceNetlist = candidate;
+                  defaultStopTime = stopT;
+                  defaultTstep = stepT;
+                  usedCoupledSchematic = true;
+                }
+              }
+            }
+
+            if (!usedCoupledSchematic) {
+              const siPi = buildKiCadBoardSiPiSpice(board, {
+                targetNets: params.targetNets,
+                stopTime: params.stopTime,
+                tstep: params.interval,
+              });
+              spiceNetlist = siPi.spiceNetlist;
+              defaultStopTime = siPi.stopTime;
+              defaultTstep = siPi.tstep;
+              probeNodeSet = new Set(siPi.probeNodes.map((n) => n.toLowerCase()));
+              probeBranchSet = new Set(siPi.probeBranches.map((b) => b.toLowerCase()));
+              Object.assign(variableMetadata, siPi.variableMetadata);
+            }
+          }
+
+          const circuit = parseSpice(spiceNetlist);
+          if (params.parameterOverrides && Object.keys(params.parameterOverrides).length > 0) {
+            for (const comp of circuit.components) {
+              const overrideVal = params.parameterOverrides[comp.name];
+              if (typeof overrideVal === "number" && Number.isFinite(overrideVal)) {
+                comp.value = overrideVal;
+                if (comp.sourceSpec && comp.sourceSpec.dc !== undefined) {
+                  comp.sourceSpec.dc = overrideVal;
+                }
+              }
+            }
+          }
+
+          const startTime = params.startTime ?? 0;
+          const stopTime = params.stopTime ?? defaultStopTime;
+          const tstep = params.interval ?? defaultTstep;
+          const tran = solveTran(circuit, {
+            tstart: startTime,
+            tstop: stopTime,
+            tstep,
+          });
+
+          const states: string[] = [];
+          const seriesList: number[][] = [];
+          const metaByLower = new Map<string, { unit?: string | undefined; description?: string | undefined }>();
+          for (const [k, v] of Object.entries(variableMetadata)) {
+            metaByLower.set(k.toLowerCase(), v);
+          }
+          for (const [nodeName, values] of tran.nodeVoltages.entries()) {
+            const lowerNode = nodeName.toLowerCase();
+            if (probeNodeSet && !probeNodeSet.has(lowerNode)) continue;
+            if (!probeNodeSet && lowerNode.endsWith("_tr_mid")) continue;
+            const label = `V(${nodeName})`;
+            states.push(label);
+            seriesList.push(values);
+            if (!variableMetadata[label]) {
+              variableMetadata[label] = metaByLower.get(label.toLowerCase()) ?? {
+                unit: "V",
+                description: `Node '${nodeName}' voltage`,
+              };
+            }
+          }
+          for (const [branchName, values] of tran.branchCurrents.entries()) {
+            const lowerBranch = branchName.toLowerCase();
+            if (probeBranchSet && !probeBranchSet.has(lowerBranch)) continue;
+            const label = `I(${branchName})`;
+            states.push(label);
+            seriesList.push(values);
+            if (!variableMetadata[label]) {
+              variableMetadata[label] = metaByLower.get(label.toLowerCase()) ?? {
+                unit: "A",
+                description: `Branch '${branchName}' current`,
+              };
+            }
+          }
+
+          const tArr = tran.time;
+          const yArr: number[][] = new Array(tArr.length);
+          for (let ti = 0; ti < tArr.length; ti++) {
+            const row = new Array<number>(states.length);
+            for (let si = 0; si < states.length; si++) {
+              row[si] = seriesList[si]?.[ti] ?? 0;
+            }
+            yArr[ti] = row;
+          }
+
+          const kicadParams = circuit.components
+            .filter((c) => {
+              if (typeof c.value !== "number" || !Number.isFinite(c.value)) return false;
+              // Hide internal multi-section π-ladder duplicates from parameter sliders
+              if (/^(C_pi[AB]_|R_tr_|L_tr_)/i.test(c.name)) return false;
+              return true;
+            })
+            .map((c) => {
+              const unit =
+                c.kind === "R"
+                  ? "Ohm"
+                  : c.kind === "C"
+                    ? "F"
+                    : c.kind === "L"
+                      ? "H"
+                      : c.kind === "V"
+                        ? "V"
+                        : c.kind === "I"
+                          ? "A"
+                          : undefined;
+              const val = c.value!;
+              return {
+                name: c.name,
+                type: "real" as const,
+                defaultValue: val,
+                step: Math.abs(val) > 0 ? Math.abs(val) * 0.1 : 0.1,
+                ...(unit ? { unit } : {}),
+                description: `${c.kind} parameter ${c.name}`,
+              };
+            });
+
+          const executionTimeMs = Date.now() - t0;
+          const effectiveStop = tArr.length > 0 ? tArr[tArr.length - 1]! : stopTime;
+          const effectiveStep = tArr.length > 1 ? tArr[1]! - tArr[0]! : tstep;
+          return {
+            t: tArr,
+            y: yArr,
+            states,
+            parameters: kicadParams,
+            variableMetadata,
+            ...(pcbAvailableNets ? { pcbAvailableNets } : {}),
+            experiment: { startTime, stopTime: effectiveStop, interval: effectiveStep, tolerance: 1e-4 },
+            telemetry: { executionTimeMs, stepCount: tArr.length },
+          };
+        }
+
+        const isAtopileTarget = /\.ato($|\?|#)/i.test(params.uri) || doc?.languageId === "atopile";
+        if (isAtopileTarget) {
+          const text = doc?.getText() ?? context.state.sharedContext?.fs?.read?.(params.uri) ?? "";
+          if (!text) {
+            return { t: [], y: [], states: [], error: `Could not read atopile source for ${params.uri}` };
+          }
+          const t0 = Date.now();
+          const [{ buildAtopileSimSpice }, { parseSpice, solveTran }] = await Promise.all([
+            import("@modelscript/atopile"),
+            import("@modelscript/spice"),
+          ]);
+
+          const openDocs = context.documents?.all?.() ?? [];
+          const projectFiles: Record<string, string> = {};
+          for (const d of openDocs) {
+            if (/\.ato($|\?|#)/i.test(d.uri) && d.uri !== params.uri) {
+              projectFiles[d.uri] = d.getText();
+            }
+          }
+
+          const simSpec = buildAtopileSimSpice(text, {
+            projectFiles,
+            activeFileName: params.uri,
+            stopTime: params.stopTime,
+            tstep: params.interval,
+          });
+
+          const circuit = parseSpice(simSpec.spiceNetlist);
+          if (params.parameterOverrides && Object.keys(params.parameterOverrides).length > 0) {
+            for (const comp of circuit.components) {
+              const overrideVal = params.parameterOverrides[comp.name];
+              if (typeof overrideVal === "number" && Number.isFinite(overrideVal)) {
+                comp.value = overrideVal;
+                if (comp.sourceSpec && comp.sourceSpec.dc !== undefined) {
+                  comp.sourceSpec.dc = overrideVal;
+                }
+              }
+            }
+          }
+
+          const startTime = params.startTime ?? 0;
+          const stopTime = params.stopTime ?? simSpec.stopTime;
+          const tstep = params.interval ?? simSpec.tstep;
+          const tran = solveTran(circuit, {
+            tstart: startTime,
+            tstop: stopTime,
+            tstep,
+          });
+
+          const probeNodeSet =
+            simSpec.probeNodes.length > 0 ? new Set(simSpec.probeNodes.map((n) => n.toLowerCase())) : null;
+          const probeBranchSet =
+            simSpec.probeBranches.length > 0 ? new Set(simSpec.probeBranches.map((b) => b.toLowerCase())) : null;
+          const variableMetadata: Record<string, { unit?: string | undefined; description?: string | undefined }> = {
+            ...simSpec.variableMetadata,
+          };
+          const metaByLower = new Map<string, { unit?: string | undefined; description?: string | undefined }>();
+          for (const [k, v] of Object.entries(variableMetadata)) {
+            metaByLower.set(k.toLowerCase(), v);
+          }
+
+          const states: string[] = [];
+          const seriesList: number[][] = [];
+          for (const [nodeName, values] of tran.nodeVoltages.entries()) {
+            const lowerNode = nodeName.toLowerCase();
+            if (probeNodeSet && !probeNodeSet.has(lowerNode)) continue;
+            const label = `V(${nodeName})`;
+            states.push(label);
+            seriesList.push(values);
+            if (!variableMetadata[label]) {
+              variableMetadata[label] = metaByLower.get(label.toLowerCase()) ?? {
+                unit: "V",
+                description: `Node '${nodeName}' voltage`,
+              };
+            }
+          }
+          for (const [branchName, values] of tran.branchCurrents.entries()) {
+            const lowerBranch = branchName.toLowerCase();
+            if (probeBranchSet && !probeBranchSet.has(lowerBranch)) continue;
+            const label = `I(${branchName})`;
+            states.push(label);
+            seriesList.push(values);
+            if (!variableMetadata[label]) {
+              variableMetadata[label] = metaByLower.get(label.toLowerCase()) ?? {
+                unit: "A",
+                description: `Branch '${branchName}' current`,
+              };
+            }
+          }
+
+          const tArr = tran.time;
+          const yArr: number[][] = new Array(tArr.length);
+          for (let ti = 0; ti < tArr.length; ti++) {
+            const row = new Array<number>(states.length);
+            for (let si = 0; si < states.length; si++) {
+              row[si] = seriesList[si]?.[ti] ?? 0;
+            }
+            yArr[ti] = row;
+          }
+
+          const atopileParams = circuit.components
+            .filter((c) => {
+              if (typeof c.value !== "number" || !Number.isFinite(c.value)) return false;
+              if (/^(C_pi[AB]_|R_tr_|L_tr_|R_gmin_)/i.test(c.name)) return false;
+              return true;
+            })
+            .map((c) => {
+              const unit =
+                c.kind === "R"
+                  ? "Ohm"
+                  : c.kind === "C"
+                    ? "F"
+                    : c.kind === "L"
+                      ? "H"
+                      : c.kind === "V"
+                        ? "V"
+                        : c.kind === "I"
+                          ? "A"
+                          : undefined;
+              const val = c.value!;
+              return {
+                name: c.name,
+                type: "real" as const,
+                defaultValue: val,
+                step: Math.abs(val) > 0 ? Math.abs(val) * 0.1 : 0.1,
+                ...(unit ? { unit } : {}),
+                description: `${c.kind} parameter ${c.name}`,
+              };
+            });
+
+          const executionTimeMs = Date.now() - t0;
+          const effectiveStop = tArr.length > 0 ? tArr[tArr.length - 1]! : stopTime;
+          const effectiveStep = tArr.length > 1 ? tArr[1]! - tArr[0]! : tstep;
+          return {
+            t: tArr,
+            y: yArr,
+            states,
+            parameters: atopileParams,
             variableMetadata,
             experiment: { startTime, stopTime: effectiveStop, interval: effectiveStep, tolerance: 1e-4 },
             telemetry: { executionTimeMs, stepCount: tArr.length },
@@ -1535,21 +1961,35 @@ export function registerSimulationEndpoints(context: LspContext) {
         }
         const { arena } = flat;
 
-        // Initialize current values from start attributes
-        const currentValues = new Map<string, number>();
+        const sim = new ArenaSimulator(arena);
+        sim.prepare();
+        const init = initializeArenaEnvironment(arena, sim, { startTime: 0 });
+        const knownVarIds = new Map<string, number>();
         for (let i = 0; i < arena.varCount; i++) {
           if (arena.isVarRemoved(i)) continue;
-          const startVal = arena.getVarStartValue(i);
-          if (startVal !== undefined && typeof startVal === "number") {
-            currentValues.set(arena.getVarName(i), startVal);
+          const id = arena.getVarNameId(i);
+          if (id >= 0 && id < init.valuesByStringId.length) {
+            knownVarIds.set(arena.getVarName(i), id);
           }
         }
 
-        // Store the simulation state
+        const now = Date.now();
+        pruneSessionMap(cosimSimulators, now);
+        if (cosimSimulators.has(params.participantId)) {
+          cosimSimulators.delete(params.participantId);
+        }
         cosimSimulators.set(params.participantId, {
-          arena,
-          currentValues,
-          stepSize: params.stepSize ?? 0.01,
+          value: {
+            arena,
+            sim,
+            valuesByStringId: init.valuesByStringId,
+            stateStringIds: init.stateStringIds,
+            derivStringIds: init.derivStringIds,
+            knownVarIds,
+            timeId: arena.interner.intern("time"),
+            stepSize: params.stepSize ?? 0.01,
+          },
+          lastAccessMs: now,
         });
 
         // Build variable list with causality info
@@ -1583,52 +2023,38 @@ export function registerSimulationEndpoints(context: LspContext) {
       outputs: Record<string, number>;
       error?: string | undefined;
     } => {
-      const simState = cosimSimulators.get(params.participantId) as
-        { arena: DAEBuilder; currentValues: Map<string, number>; stepSize: number } | undefined;
-      if (!simState) {
+      const now = Date.now();
+      pruneSessionMap(cosimSimulators, now);
+      const entry = cosimSimulators.get(params.participantId);
+      if (!entry) {
         return { outputs: {}, error: `No simulator found for participant ${params.participantId}` };
       }
+      entry.lastAccessMs = now;
+      cosimSimulators.delete(params.participantId);
+      cosimSimulators.set(params.participantId, entry);
 
       try {
-        const { arena, currentValues, stepSize } = simState;
+        const { arena, sim, valuesByStringId, stateStringIds, derivStringIds, knownVarIds, timeId, stepSize } =
+          entry.value;
 
-        // Apply input values
+        valuesByStringId[timeId] = params.time;
         for (const [name, val] of Object.entries(params.inputs)) {
-          currentValues.set(name, val);
-        }
-
-        // Set up parameter overrides with current values
-        const overrides = new Map<string, number>(currentValues);
-
-        // Step the simulation forward by stepSize
-        const stepResult = simulateArena(arena, {
-          startTime: params.time,
-          stopTime: params.time + stepSize,
-          step: stepSize,
-          solver: "euler",
-          outputStringIds: getArenaOutputStringIds(arena, { isSecondaryName: isSecondaryOutputName }),
-          parameterOverrides: overrides,
-        });
-
-        // Update current values with the final state
-        const lastIdx = stepResult.t.length - 1;
-        if (lastIdx >= 0) {
-          for (let vi = 0; vi < stepResult.states.length; vi++) {
-            const stateName = stepResult.states[vi];
-            const val = stepResult.y[lastIdx]?.[vi];
-            if (stateName !== undefined && val !== undefined) {
-              currentValues.set(stateName, val);
-            }
+          const id = knownVarIds.get(name);
+          if (id !== undefined && Number.isFinite(val)) {
+            valuesByStringId[id] = val;
           }
         }
 
-        // Collect outputs
+        sim.step(stepSize, valuesByStringId, stateStringIds, derivStringIds, { solver: "rk4" });
+
+        // Collect outputs from the live continuous state vector
         const outputs: Record<string, number> = {};
         for (let i = 0; i < arena.varCount; i++) {
           if (arena.isVarRemoved(i)) continue;
           if (arena.getVarCausality(i) === Causality.Output) {
             const name = arena.getVarName(i);
-            outputs[name] = currentValues.get(name) ?? 0;
+            const id = arena.getVarNameId(i);
+            outputs[name] = valuesByStringId[id] ?? 0;
           }
         }
 
@@ -1884,13 +2310,18 @@ export function registerSimulationEndpoints(context: LspContext) {
       qe.updateTree(tree as unknown as Parameters<typeof qe.updateTree>[0]);
     }
 
-    let interpreter = notebookSessions.get(params.sessionId);
-    if (!interpreter) {
-      interpreter = new ArenaScriptInterpreter(qe);
-      notebookSessions.set(params.sessionId, interpreter);
+    const now = Date.now();
+    pruneSessionMap(notebookSessions, now);
+    let sessionEntry = notebookSessions.get(params.sessionId);
+    if (!sessionEntry) {
+      sessionEntry = { value: new ArenaScriptInterpreter(qe), lastAccessMs: now };
+    } else {
+      sessionEntry.lastAccessMs = now;
+      notebookSessions.delete(params.sessionId);
     }
+    notebookSessions.set(params.sessionId, sessionEntry);
 
-    const result = interpreter.execute(tree.rootNode);
+    const result = sessionEntry.value.execute(tree.rootNode);
     return result;
   });
 

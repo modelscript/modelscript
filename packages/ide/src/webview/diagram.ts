@@ -1657,10 +1657,12 @@ function initContextMenu() {
       const defn = String(node.getData()?.definition || "").toLowerCase();
       const name = String(node.getData()?.name || node.id).toLowerCase();
       if (defn.includes("breaker") || defn.includes("switch") || name.includes("brk") || name.includes("breaker")) {
-        const isCurrentlyOpen =
-          String(node.getData()?.parameters?.Status ?? node.getData()?.parameters?.status ?? "closed").toLowerCase() ===
-          "open";
-        const targetStatus = isCurrentlyOpen ? "Closed" : "Open";
+        const curRaw = String(
+          node.getData()?.parameters?.Status ?? node.getData()?.parameters?.status ?? "1",
+        ).toLowerCase();
+        const isCurrentlyOpen = curRaw === "open" || curRaw === "0";
+        const targetStatus = isCurrentlyOpen ? "1" : "0";
+        const isClosed = targetStatus === "1";
         const curData = node.getData() || {};
         node.setData({
           ...curData,
@@ -1669,8 +1671,12 @@ function initContextMenu() {
             Status: targetStatus,
           },
         });
+        const strokeColor = isClosed ? "#dc2626" : "#16a34a";
+        const fillColor = isClosed ? "rgba(220, 38, 38, 0.14)" : "rgba(22, 163, 74, 0.12)";
         node.setAttrs({
-          body: { stroke: targetStatus === "Closed" ? "#10b981" : "#ef4444" },
+          brkBox: { stroke: strokeColor, fill: fillColor },
+          brkCross1: { stroke: strokeColor },
+          brkCross2: { stroke: strokeColor },
         });
         vscode.postMessage({
           type: "toggleBreakerState",
@@ -1721,9 +1727,10 @@ function initContextMenu() {
       const name = String(node.getData()?.name || node.id).toLowerCase();
       const isBreaker = defn.includes("breaker") || defn.includes("switch") || name.includes("brk");
       const isLineOrCable = defn.includes("tline") || defn.includes("cable");
-      const isBreakerOpen =
-        String(node.getData()?.parameters?.Status ?? node.getData()?.parameters?.status ?? "closed").toLowerCase() ===
-        "open";
+      const curRaw = String(
+        node.getData()?.parameters?.Status ?? node.getData()?.parameters?.status ?? "1",
+      ).toLowerCase();
+      const isBreakerOpen = curRaw === "open" || curRaw === "0";
 
       const items: ContextMenuItem[] = [
         {
@@ -1741,9 +1748,16 @@ function initContextMenu() {
           label: isBreakerOpen ? "Close Breaker Contact" : "Trip / Open Breaker",
           shortcut: "K",
           action: () => {
-            const targetStatus = isBreakerOpen ? "Closed" : "Open";
+            const targetStatus = isBreakerOpen ? "1" : "0";
+            const isClosed = targetStatus === "1";
             node.setData({ ...node.getData(), parameters: { ...node.getData()?.parameters, Status: targetStatus } });
-            node.setAttrs({ body: { stroke: targetStatus === "Closed" ? "#10b981" : "#ef4444" } });
+            const strokeColor = isClosed ? "#dc2626" : "#16a34a";
+            const fillColor = isClosed ? "rgba(220, 38, 38, 0.14)" : "rgba(22, 163, 74, 0.12)";
+            node.setAttrs({
+              brkBox: { stroke: strokeColor, fill: fillColor },
+              brkCross1: { stroke: strokeColor },
+              brkCross2: { stroke: strokeColor },
+            });
             vscode.postMessage({
               type: "toggleBreakerState",
               name: node.id,
@@ -2349,11 +2363,12 @@ function initKeyboardAccelerators() {
           const name = String(node.getData()?.name || node.id).toLowerCase();
           if (defn.includes("breaker") || defn.includes("switch") || name.includes("brk")) {
             e.preventDefault();
-            const isCurrentlyOpen =
-              String(
-                node.getData()?.parameters?.Status ?? node.getData()?.parameters?.status ?? "closed",
-              ).toLowerCase() === "open";
-            const targetStatus = isCurrentlyOpen ? "Closed" : "Open";
+            const curRaw = String(
+              node.getData()?.parameters?.Status ?? node.getData()?.parameters?.status ?? "1",
+            ).toLowerCase();
+            const isCurrentlyOpen = curRaw === "open" || curRaw === "0";
+            const targetStatus = isCurrentlyOpen ? "1" : "0";
+            const isClosed = targetStatus === "1";
             const curData = node.getData() || {};
             node.setData({
               ...curData,
@@ -2362,8 +2377,12 @@ function initKeyboardAccelerators() {
                 Status: targetStatus,
               },
             });
+            const strokeColor = isClosed ? "#dc2626" : "#16a34a";
+            const fillColor = isClosed ? "rgba(220, 38, 38, 0.14)" : "rgba(22, 163, 74, 0.12)";
             node.setAttrs({
-              body: { stroke: targetStatus === "Closed" ? "#10b981" : "#ef4444" },
+              brkBox: { stroke: strokeColor, fill: fillColor },
+              brkCross1: { stroke: strokeColor },
+              brkCross2: { stroke: strokeColor },
             });
             vscode.postMessage({
               type: "toggleBreakerState",
@@ -2411,7 +2430,10 @@ function showBulkProperties(selectedNodes: DiagramNodeCell[]) {
   if (!panel || !content || !title) return;
 
   const propItems = selectedNodes
-    .map((n) => n.getData()?.properties)
+    .map((n) => {
+      const p = n.getData()?.properties;
+      return p ? { ...p, name: n.id } : undefined;
+    })
     .filter((p): p is ComponentPropertyData => Boolean(p));
   const summary = mergeMultiSelectPropertyData(propItems);
 

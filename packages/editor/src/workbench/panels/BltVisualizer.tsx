@@ -17,8 +17,8 @@ export interface BltVisualizerProps {
 type BltViewMode = "matrix" | "pipeline" | "dag" | "tables";
 type MatrixRenderMode = "grid" | "spy";
 
-const ROW_HEIGHT = 24;
-const COL_WIDTH = 28;
+const ROW_HEIGHT = 28;
+const COL_WIDTH = 32;
 const ROW_HEADER_WIDTH = 230;
 const COL_HEADER_HEIGHT = 128;
 const ROW_OVERSCAN = 8;
@@ -50,7 +50,9 @@ export const BltVisualizer: React.FC<BltVisualizerProps> = ({
 
   // Virtualization scroll state
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+  const spyContainerRef = useRef<HTMLDivElement | null>(null);
   const spyCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const [spySize, setSpySize] = useState(440);
   const [scrollState, setScrollState] = useState({
     scrollTop: 0,
     scrollLeft: 0,
@@ -289,6 +291,25 @@ export const BltVisualizer: React.FC<BltVisualizerProps> = ({
     [equations, variables, onRevealLine],
   );
 
+  // Measure Spy Plot container width responsively (clamped 240..440)
+  useEffect(() => {
+    if (viewMode !== "matrix" || matrixMode !== "spy") return;
+    const el = spyContainerRef.current;
+    if (!el) return;
+    const updateSpySize = () => {
+      const available = Math.max(0, el.clientWidth - 16);
+      const clamped = available > 0 ? Math.max(240, Math.min(440, available)) : 440;
+      setSpySize((prev) => (prev === clamped ? prev : clamped));
+    };
+    updateSpySize();
+    if (typeof ResizeObserver !== "undefined") {
+      const ro = new ResizeObserver(updateSpySize);
+      ro.observe(el);
+      return () => ro.disconnect();
+    }
+    return undefined;
+  }, [viewMode, matrixMode]);
+
   // Draw HiDPI Spy Plot Canvas when in `"spy"` mode
   useEffect(() => {
     if (viewMode !== "matrix" || matrixMode !== "spy") return;
@@ -297,7 +318,7 @@ export const BltVisualizer: React.FC<BltVisualizerProps> = ({
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
 
-    const cssSize = 440;
+    const cssSize = spySize;
     const dpr = typeof window !== "undefined" ? window.devicePixelRatio || 1 : 1;
     canvas.width = cssSize * dpr;
     canvas.height = cssSize * dpr;
@@ -377,41 +398,50 @@ export const BltVisualizer: React.FC<BltVisualizerProps> = ({
     isDark,
     useCanonicalOrder,
     loopBlockBounds,
+    spySize,
   ]);
 
-  // Status badge styling (explicitly handles balanced, under-determined, over-determined, AND singular!)
+  // Status badge styling (explicitly handles empty, balanced, under-determined, over-determined, AND singular!)
   const statusTheme =
-    diagnostics.status === "balanced"
+    diagnostics.status === "empty"
       ? {
-          color: "#3fb950",
-          bg: "rgba(63, 185, 80, 0.15)",
-          border: "rgba(63, 185, 80, 0.3)",
-          glow: "rgba(63, 185, 80, 0.6)",
-          label: "✓ Well-Determined System",
+          color: textMuted,
+          bg: isDark ? "rgba(148,163,184,0.14)" : "rgba(100,116,139,0.1)",
+          border: borderCol,
+          glow: "transparent",
+          label: "No Equations",
         }
-      : diagnostics.status === "under-determined"
+      : diagnostics.status === "balanced"
         ? {
-            color: "#d29922",
-            bg: "rgba(210, 153, 34, 0.15)",
-            border: "rgba(210, 153, 34, 0.3)",
-            glow: "rgba(210, 153, 34, 0.6)",
-            label: `⚠ Under-Determined (DOF: +${diagnostics.degreesOfFreedom})`,
+            color: "#3fb950",
+            bg: "rgba(63, 185, 80, 0.15)",
+            border: "rgba(63, 185, 80, 0.3)",
+            glow: "rgba(63, 185, 80, 0.6)",
+            label: "✓ Well-Determined System",
           }
-        : diagnostics.status === "singular"
+        : diagnostics.status === "under-determined"
           ? {
-              color: "#f85149",
-              bg: "rgba(248, 81, 73, 0.15)",
-              border: "rgba(248, 81, 73, 0.3)",
-              glow: "rgba(248, 81, 73, 0.6)",
-              label: `✕ Structurally Singular (${diagnostics.unmatchedEqs.length} Unmatched)`,
+              color: "#d29922",
+              bg: "rgba(210, 153, 34, 0.15)",
+              border: "rgba(210, 153, 34, 0.3)",
+              glow: "rgba(210, 153, 34, 0.6)",
+              label: `⚠ Under-Determined (DOF: +${diagnostics.degreesOfFreedom})`,
             }
-          : {
-              color: "#f85149",
-              bg: "rgba(248, 81, 73, 0.15)",
-              border: "rgba(248, 81, 73, 0.3)",
-              glow: "rgba(248, 81, 73, 0.6)",
-              label: `✕ Over-Determined (DOF: ${diagnostics.degreesOfFreedom})`,
-            };
+          : diagnostics.status === "singular"
+            ? {
+                color: "#f85149",
+                bg: "rgba(248, 81, 73, 0.15)",
+                border: "rgba(248, 81, 73, 0.3)",
+                glow: "rgba(248, 81, 73, 0.6)",
+                label: `✕ Structurally Singular (${diagnostics.unmatchedEqs.length} Unmatched)`,
+              }
+            : {
+                color: "#f85149",
+                bg: "rgba(248, 81, 73, 0.15)",
+                border: "rgba(248, 81, 73, 0.3)",
+                glow: "rgba(248, 81, 73, 0.6)",
+                label: `✕ Over-Determined (DOF: ${diagnostics.degreesOfFreedom})`,
+              };
 
   const hoveredBlockIdx = hoveredCell ? (eqToBlock[hoveredCell.eqIdx] ?? -1) : -1;
   const hoveredBlock: BltBlock | undefined = hoveredBlockIdx >= 0 ? blocks[hoveredBlockIdx] : undefined;
@@ -464,15 +494,15 @@ export const BltVisualizer: React.FC<BltVisualizerProps> = ({
                     borderRadius: 5,
                     border: `1px solid ${borderCol}`,
                     overflow: "hidden",
-                    fontSize: 11,
+                    fontSize: 12,
                   }}
                 >
                   <button
                     type="button"
                     onClick={() => onSourceModeChange("flattened")}
                     style={{
-                      padding: "2px 8px",
-                      fontSize: 10,
+                      padding: "3px 10px",
+                      fontSize: 12,
                       fontWeight: 600,
                       border: "none",
                       cursor: "pointer",
@@ -486,8 +516,8 @@ export const BltVisualizer: React.FC<BltVisualizerProps> = ({
                     type="button"
                     onClick={() => onSourceModeChange("source")}
                     style={{
-                      padding: "2px 8px",
-                      fontSize: 10,
+                      padding: "3px 10px",
+                      fontSize: 12,
                       fontWeight: 600,
                       border: "none",
                       cursor: "pointer",
@@ -499,10 +529,7 @@ export const BltVisualizer: React.FC<BltVisualizerProps> = ({
                   </button>
                 </span>
               )}
-              {isFlattening && <span style={{ fontSize: 11, fontWeight: 500, color: textMuted }}>Flattening DAE…</span>}
-            </div>
-            <div style={{ fontSize: 11, color: textMuted }}>
-              Block Lower Triangular Tarjan Decomposition & Hopcroft-Karp Causal Matching (Cellier & Kofman)
+              {isFlattening && <span style={{ fontSize: 12, fontWeight: 500, color: textMuted }}>Flattening DAE…</span>}
             </div>
           </div>
         </div>
@@ -512,7 +539,7 @@ export const BltVisualizer: React.FC<BltVisualizerProps> = ({
             style={{
               padding: "4px 10px",
               borderRadius: 6,
-              fontSize: 11,
+              fontSize: 12,
               fontWeight: 700,
               textTransform: "uppercase",
               backgroundColor: statusTheme.bg,
@@ -555,13 +582,13 @@ export const BltVisualizer: React.FC<BltVisualizerProps> = ({
             borderLeft: "3px solid var(--ms-brand)",
           }}
         >
-          <div style={{ fontSize: 11, color: textMuted, textTransform: "uppercase", fontWeight: 600 }}>
+          <div style={{ fontSize: 12, color: textMuted, textTransform: "uppercase", fontWeight: 600 }}>
             System Equations / Unknowns
           </div>
           <div style={{ fontSize: 20, fontWeight: 700, marginTop: 4, fontFamily: "monospace" }}>
             {diagnostics.equationCount} eq / {diagnostics.unknownCount} var
           </div>
-          <div style={{ fontSize: 11, color: textMuted, marginTop: 2 }}>
+          <div style={{ fontSize: 12, color: textMuted, marginTop: 2 }}>
             {diagnostics.parameterCount} parameters · {stateVariables.length} integrated states
           </div>
         </div>
@@ -575,13 +602,13 @@ export const BltVisualizer: React.FC<BltVisualizerProps> = ({
             borderLeft: `3px solid ${diagnostics.loopCount > 0 ? "#d29922" : "#3fb950"}`,
           }}
         >
-          <div style={{ fontSize: 11, color: textMuted, textTransform: "uppercase", fontWeight: 600 }}>
+          <div style={{ fontSize: 12, color: textMuted, textTransform: "uppercase", fontWeight: 600 }}>
             Algebraic Loops (SCCs)
           </div>
           <div style={{ fontSize: 20, fontWeight: 700, marginTop: 4, fontFamily: "monospace" }}>
             {diagnostics.loopCount > 0 ? `${diagnostics.loopCount} loops (Max: ${diagnostics.maxLoopSize}D)` : "None ✓"}
           </div>
-          <div style={{ fontSize: 11, color: textMuted, marginTop: 2 }}>
+          <div style={{ fontSize: 12, color: textMuted, marginTop: 2 }}>
             {diagnostics.loopCount > 0 ? "Coupled iteration required (Torn)" : "100% Sequential analytic solve"}
           </div>
         </div>
@@ -595,13 +622,13 @@ export const BltVisualizer: React.FC<BltVisualizerProps> = ({
             borderLeft: "3px solid #bc8cff",
           }}
         >
-          <div style={{ fontSize: 11, color: textMuted, textTransform: "uppercase", fontWeight: 600 }}>
+          <div style={{ fontSize: 12, color: textMuted, textTransform: "uppercase", fontWeight: 600 }}>
             Dynamic ODE States
           </div>
           <div style={{ fontSize: 20, fontWeight: 700, marginTop: 4, fontFamily: "monospace" }}>
             {stateVariables.length} states (der)
           </div>
-          <div style={{ fontSize: 11, color: textMuted, marginTop: 2 }}>Integrated via CVODE / IDA / DOPRI5</div>
+          <div style={{ fontSize: 12, color: textMuted, marginTop: 2 }}>Integrated via CVODE / IDA / DOPRI5</div>
         </div>
 
         <div
@@ -613,13 +640,13 @@ export const BltVisualizer: React.FC<BltVisualizerProps> = ({
             borderLeft: "3px solid #3fb950",
           }}
         >
-          <div style={{ fontSize: 11, color: textMuted, textTransform: "uppercase", fontWeight: 600 }}>
+          <div style={{ fontSize: 12, color: textMuted, textTransform: "uppercase", fontWeight: 600 }}>
             Total BLT Blocks
           </div>
           <div style={{ fontSize: 20, fontWeight: 700, marginTop: 4, fontFamily: "monospace" }}>
             {blocks.length} execution stages
           </div>
-          <div style={{ fontSize: 11, color: textMuted, marginTop: 2 }}>
+          <div style={{ fontSize: 12, color: textMuted, marginTop: 2 }}>
             {diagnostics.analyticCount} scalar · {analysis.dagLevels.length} parallel levels
           </div>
         </div>
@@ -695,10 +722,10 @@ export const BltVisualizer: React.FC<BltVisualizerProps> = ({
             }}
           >
             <div>
-              <div style={{ fontWeight: 600, fontSize: 13 }}>
+              <div style={{ fontWeight: 600, fontSize: 14 }}>
                 Incidence Matrix & Canonical BLT Partitioning (Equations × Variables)
               </div>
-              <div style={{ fontSize: 11, color: textMuted }}>
+              <div style={{ fontSize: 12, color: textMuted }}>
                 Rows represent equations ({rowOrder.length}); columns represent unknown variables ({colOrder.length}).
                 Diamonds indicate causal pivot matching; dashed boxes along the diagonal highlight coupled algebraic
                 loops.
@@ -742,12 +769,12 @@ export const BltVisualizer: React.FC<BltVisualizerProps> = ({
                 value={filterText}
                 onChange={(e) => setFilterText(e.target.value)}
                 style={{
-                  padding: "4px 8px",
+                  padding: "5px 10px",
                   borderRadius: 6,
                   border: `1px solid ${borderCol}`,
                   backgroundColor: "var(--color-bg-primary)",
                   color: textPrimary,
-                  fontSize: 11,
+                  fontSize: 12,
                   minWidth: 190,
                 }}
               />
@@ -764,7 +791,7 @@ export const BltVisualizer: React.FC<BltVisualizerProps> = ({
               padding: "6px 10px",
               borderRadius: 6,
               backgroundColor: isDark ? "rgba(0,0,0,0.2)" : "rgba(0,0,0,0.03)",
-              fontSize: 11,
+              fontSize: 12,
             }}
           >
             <div style={{ display: "flex", alignItems: "center", gap: 5 }}>
@@ -819,16 +846,22 @@ export const BltVisualizer: React.FC<BltVisualizerProps> = ({
           </div>
 
           {rowOrder.length === 0 || colOrder.length === 0 ? (
-            <div style={{ padding: 24, textAlign: "center", color: textMuted, fontSize: 12 }}>
-              No matching equations or unknown variables for the current filter.
+            <div style={{ padding: 24, textAlign: "center", color: textMuted, fontSize: 13 }}>
+              {equations.length === 0 || variables.length === 0
+                ? "No scalar equations detected yet. Flatten a component model or add an equation section (e.g. der(x) = -x;) to inspect BLT causality."
+                : "No equations or variables match the current filter."}
             </div>
           ) : matrixMode === "spy" ? (
-            <div style={{ display: "flex", justifyContent: "center", padding: 8 }}>
+            <div
+              ref={spyContainerRef}
+              style={{ display: "flex", justifyContent: "center", padding: 8, width: "100%", boxSizing: "border-box" }}
+            >
               <canvas
                 ref={spyCanvasRef}
                 style={{
-                  width: 440,
-                  height: 440,
+                  width: spySize,
+                  height: spySize,
+                  maxWidth: "100%",
                   borderRadius: 6,
                   border: `1px solid ${borderCol}`,
                 }}
@@ -842,7 +875,8 @@ export const BltVisualizer: React.FC<BltVisualizerProps> = ({
               style={{
                 overflowX: "auto",
                 overflowY: "auto",
-                maxHeight: 520,
+                maxHeight: "62vh",
+                minHeight: 340,
                 position: "relative",
                 border: `1px solid ${borderCol}`,
                 borderRadius: 6,
@@ -853,7 +887,7 @@ export const BltVisualizer: React.FC<BltVisualizerProps> = ({
                 style={{
                   borderCollapse: "separate",
                   borderSpacing: 0,
-                  fontSize: 11,
+                  fontSize: 12,
                   fontFamily: "monospace",
                   tableLayout: "fixed",
                   width: ROW_HEADER_WIDTH + totalCols * COL_WIDTH,
@@ -1191,7 +1225,7 @@ export const BltVisualizer: React.FC<BltVisualizerProps> = ({
                 </div>
               </>
             ) : (
-              <span style={{ color: textMuted, fontSize: 11 }}>
+              <span style={{ color: textMuted, fontSize: 12 }}>
                 Hover any cell to inspect equation–variable causality, or click any header/cell to jump to its
                 declaration in the editor.
               </span>
@@ -1209,208 +1243,225 @@ export const BltVisualizer: React.FC<BltVisualizerProps> = ({
             (Newton-Raphson) accelerated by feedback-vertex tearing.
           </div>
 
-          {blocks.map((block, idx) => {
-            const isSelected = selectedBlockIdx === idx;
-            return (
-              <div
-                key={idx}
-                onClick={() => setSelectedBlockIdx(isSelected ? null : idx)}
-                style={{
-                  borderRadius: 8,
-                  border: `1px solid ${
-                    isSelected
-                      ? "var(--fgColor-accent, var(--ms-brand))"
-                      : block.isLoop
-                        ? "rgba(210, 153, 34, 0.4)"
-                        : block.blockType === "ode"
-                          ? "rgba(188, 140, 255, 0.4)"
-                          : borderCol
-                  }`,
-                  boxShadow: isSelected ? "0 0 0 2px var(--ms-brand-soft)" : "none",
-                  backgroundColor: cardBg,
-                  overflow: "hidden",
-                  cursor: "pointer",
-                }}
-              >
-                {/* Block Header */}
+          {blocks.length === 0 ? (
+            <div
+              style={{
+                padding: 24,
+                borderRadius: 8,
+                border: `1px solid ${borderCol}`,
+                backgroundColor: cardBg,
+                textAlign: "center",
+                color: textMuted,
+                fontSize: 13,
+              }}
+            >
+              No causal BLT blocks to display yet. Flatten a component model or add an equation section (e.g.{" "}
+              <code>der(x) = -x;</code>) to inspect strongly connected blocks and tearing.
+            </div>
+          ) : (
+            blocks.map((block, idx) => {
+              const isSelected = selectedBlockIdx === idx;
+              return (
                 <div
+                  key={idx}
+                  onClick={() => setSelectedBlockIdx(isSelected ? null : idx)}
                   style={{
-                    padding: "10px 14px",
-                    display: "flex",
-                    flexWrap: "wrap",
-                    alignItems: "center",
-                    justifyContent: "space-between",
-                    gap: 10,
-                    borderBottom: `1px solid ${borderCol}`,
-                    backgroundColor: block.isLoop
-                      ? "rgba(210, 153, 34, 0.08)"
-                      : block.blockType === "ode"
-                        ? "rgba(188, 140, 255, 0.08)"
-                        : "transparent",
+                    borderRadius: 8,
+                    border: `1px solid ${
+                      isSelected
+                        ? "var(--fgColor-accent, var(--ms-brand))"
+                        : block.isLoop
+                          ? "rgba(210, 153, 34, 0.4)"
+                          : block.blockType === "ode"
+                            ? "rgba(188, 140, 255, 0.4)"
+                            : borderCol
+                    }`,
+                    boxShadow: isSelected ? "0 0 0 2px var(--ms-brand-soft)" : "none",
+                    backgroundColor: cardBg,
+                    overflow: "hidden",
+                    cursor: "pointer",
                   }}
                 >
-                  <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                    <span
-                      style={{
-                        padding: "2px 8px",
-                        borderRadius: 4,
-                        fontSize: 11,
-                        fontWeight: 700,
-                        backgroundColor: "var(--color-bg-primary)",
-                        border: `1px solid ${borderCol}`,
-                        fontFamily: "monospace",
-                      }}
-                    >
-                      Stage #{idx + 1}
-                    </span>
-                    <span style={{ fontWeight: 700, fontSize: 13 }}>
-                      {block.isLoop
-                        ? `Coupled Algebraic Loop (${block.size}×${block.size} Dimension)`
+                  {/* Block Header */}
+                  <div
+                    style={{
+                      padding: "10px 14px",
+                      display: "flex",
+                      flexWrap: "wrap",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      gap: 10,
+                      borderBottom: `1px solid ${borderCol}`,
+                      backgroundColor: block.isLoop
+                        ? "rgba(210, 153, 34, 0.08)"
                         : block.blockType === "ode"
-                          ? `ODE Dynamic State Equation (${block.variables[0]?.name})`
-                          : `Scalar Analytic Assignment (${block.variables[0]?.name})`}
-                    </span>
-                  </div>
-
-                  <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                    <span
-                      style={{
-                        padding: "2px 8px",
-                        borderRadius: 12,
-                        fontSize: 11,
-                        fontWeight: 600,
-                        backgroundColor: block.isLoop
-                          ? "rgba(210, 153, 34, 0.2)"
+                          ? "rgba(188, 140, 255, 0.08)"
+                          : "transparent",
+                    }}
+                  >
+                    <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                      <span
+                        style={{
+                          padding: "2px 8px",
+                          borderRadius: 4,
+                          fontSize: 12,
+                          fontWeight: 700,
+                          backgroundColor: "var(--color-bg-primary)",
+                          border: `1px solid ${borderCol}`,
+                          fontFamily: "monospace",
+                        }}
+                      >
+                        Stage #{idx + 1}
+                      </span>
+                      <span style={{ fontWeight: 700, fontSize: 14 }}>
+                        {block.isLoop
+                          ? `Coupled Algebraic Loop (${block.size}×${block.size} Dimension)`
                           : block.blockType === "ode"
-                            ? "rgba(188, 140, 255, 0.2)"
-                            : "rgba(63, 185, 80, 0.2)",
-                        color: block.isLoop ? "#d29922" : block.blockType === "ode" ? "#bc8cff" : "#3fb950",
-                      }}
-                    >
-                      {block.isLoop ? `${block.blockType.toUpperCase()} SYSTEM` : block.blockType.toUpperCase()}
-                    </span>
+                            ? `ODE Dynamic State Equation (${block.variables[0]?.name})`
+                            : `Scalar Analytic Assignment (${block.variables[0]?.name})`}
+                      </span>
+                    </div>
 
-                    {block.tearing && (
+                    <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                       <span
                         style={{
                           padding: "2px 8px",
                           borderRadius: 12,
-                          fontSize: 11,
-                          fontWeight: 700,
-                          backgroundColor: "var(--ms-brand-soft)",
-                          color: "var(--fgColor-accent, var(--ms-brand))",
+                          fontSize: 12,
+                          fontWeight: 600,
+                          backgroundColor: block.isLoop
+                            ? "rgba(210, 153, 34, 0.2)"
+                            : block.blockType === "ode"
+                              ? "rgba(188, 140, 255, 0.2)"
+                              : "rgba(63, 185, 80, 0.2)",
+                          color: block.isLoop ? "#d29922" : block.blockType === "ode" ? "#bc8cff" : "#3fb950",
                         }}
                       >
-                        ⚡ Torn: -{block.tearing.reductionPercent}% Iteration Dim ({block.tearing.tearingVars.length}/
-                        {block.size})
+                        {block.isLoop ? `${block.blockType.toUpperCase()} SYSTEM` : block.blockType.toUpperCase()}
                       </span>
+
+                      {block.tearing && (
+                        <span
+                          style={{
+                            padding: "2px 8px",
+                            borderRadius: 12,
+                            fontSize: 12,
+                            fontWeight: 700,
+                            backgroundColor: "var(--ms-brand-soft)",
+                            color: "var(--fgColor-accent, var(--ms-brand))",
+                          }}
+                        >
+                          ⚡ Torn: -{block.tearing.reductionPercent}% Iteration Dim ({block.tearing.tearingVars.length}/
+                          {block.size})
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Block Content */}
+                  <div style={{ padding: 12, display: "flex", flexDirection: "column", gap: 10 }}>
+                    <div>
+                      <div style={{ fontSize: 12, color: textMuted, marginBottom: 4, fontWeight: 600 }}>
+                        EQUATIONS IN STAGE:
+                      </div>
+                      {block.equations.map((eq, eI) => (
+                        <div
+                          key={eI}
+                          onClick={(ev) => {
+                            ev.stopPropagation();
+                            onRevealLine?.(eq.line);
+                          }}
+                          style={{
+                            padding: "6px 10px",
+                            borderRadius: 6,
+                            backgroundColor: "var(--color-bg-primary)",
+                            border: `1px solid ${borderCol}`,
+                            marginBottom: 4,
+                            fontFamily: "monospace",
+                            fontSize: 12,
+                            display: "flex",
+                            justifyContent: "space-between",
+                            gap: 12,
+                            cursor: "pointer",
+                          }}
+                        >
+                          <span style={{ color: "var(--fgColor-accent, var(--ms-brand))", wordBreak: "break-word" }}>
+                            {eq.text}
+                          </span>
+                          <span style={{ color: textMuted, fontSize: 12, whiteSpace: "nowrap" }}>Line {eq.line}</span>
+                        </div>
+                      ))}
+                    </div>
+
+                    <div>
+                      <div style={{ fontSize: 12, color: textMuted, marginBottom: 4, fontWeight: 600 }}>
+                        SOLVED CAUSAL VARIABLES:
+                      </div>
+                      <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                        {block.variables.map((vr, vI) => (
+                          <span
+                            key={vI}
+                            onClick={(ev) => {
+                              ev.stopPropagation();
+                              onRevealLine?.(vr.line, vr.baseStateName ?? vr.name);
+                            }}
+                            style={{
+                              padding: "3px 8px",
+                              borderRadius: 4,
+                              backgroundColor: "var(--color-bg-primary)",
+                              border: `1px solid ${borderCol}`,
+                              fontSize: 12,
+                              fontFamily: "monospace",
+                              color: "#3fb950",
+                              cursor: "pointer",
+                              fontWeight: 600,
+                            }}
+                          >
+                            {vr.name} ({vr.typeName})
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+
+                    {block.tearing && (
+                      <div
+                        style={{
+                          padding: 10,
+                          borderRadius: 6,
+                          border: "1px dashed rgba(210, 153, 34, 0.4)",
+                          backgroundColor: isDark ? "rgba(0,0,0,0.2)" : "rgba(0,0,0,0.02)",
+                        }}
+                      >
+                        <div style={{ fontWeight: 700, fontSize: 13, color: "#d29922", marginBottom: 6 }}>
+                          Cycle-Breaking Tearing Decomposition (Feedback Vertex Set)
+                        </div>
+                        <div style={{ fontSize: 12, color: textMuted, marginBottom: 6 }}>
+                          Iteration / Guessed Variables ({block.tearing.tearingVars.length}):{" "}
+                          <strong style={{ color: textPrimary, fontFamily: "monospace" }}>
+                            {block.tearing.tearingVars.join(", ")}
+                          </strong>
+                        </div>
+                        <div style={{ fontSize: 12, color: textMuted, marginBottom: 6 }}>
+                          Residual Equations ({block.tearing.residualEqs.length}):{" "}
+                          <strong style={{ color: textPrimary, fontFamily: "monospace" }}>
+                            {block.tearing.residualEqs.join(" | ")}
+                          </strong>
+                        </div>
+                        {block.tearing.causalChain.length > 0 && (
+                          <div style={{ fontSize: 12, color: textMuted }}>
+                            Inner Topological Forward Chain:{" "}
+                            <span style={{ color: "var(--fgColor-accent, var(--ms-brand))", fontFamily: "monospace" }}>
+                              {block.tearing.causalChain.map((c) => `${c.solvedVar} ← [${c.eqText}]`).join(" → ")}
+                            </span>
+                          </div>
+                        )}
+                      </div>
                     )}
                   </div>
                 </div>
-
-                {/* Block Content */}
-                <div style={{ padding: 12, display: "flex", flexDirection: "column", gap: 10 }}>
-                  <div>
-                    <div style={{ fontSize: 11, color: textMuted, marginBottom: 4, fontWeight: 600 }}>
-                      EQUATIONS IN STAGE:
-                    </div>
-                    {block.equations.map((eq, eI) => (
-                      <div
-                        key={eI}
-                        onClick={(ev) => {
-                          ev.stopPropagation();
-                          onRevealLine?.(eq.line);
-                        }}
-                        style={{
-                          padding: "6px 10px",
-                          borderRadius: 6,
-                          backgroundColor: "var(--color-bg-primary)",
-                          border: `1px solid ${borderCol}`,
-                          marginBottom: 4,
-                          fontFamily: "monospace",
-                          fontSize: 12,
-                          display: "flex",
-                          justifyContent: "space-between",
-                          gap: 12,
-                          cursor: "pointer",
-                        }}
-                      >
-                        <span style={{ color: "var(--fgColor-accent, var(--ms-brand))", wordBreak: "break-word" }}>
-                          {eq.text}
-                        </span>
-                        <span style={{ color: textMuted, fontSize: 11, whiteSpace: "nowrap" }}>Line {eq.line}</span>
-                      </div>
-                    ))}
-                  </div>
-
-                  <div>
-                    <div style={{ fontSize: 11, color: textMuted, marginBottom: 4, fontWeight: 600 }}>
-                      SOLVED CAUSAL VARIABLES:
-                    </div>
-                    <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
-                      {block.variables.map((vr, vI) => (
-                        <span
-                          key={vI}
-                          onClick={(ev) => {
-                            ev.stopPropagation();
-                            onRevealLine?.(vr.line, vr.baseStateName ?? vr.name);
-                          }}
-                          style={{
-                            padding: "3px 8px",
-                            borderRadius: 4,
-                            backgroundColor: "var(--color-bg-primary)",
-                            border: `1px solid ${borderCol}`,
-                            fontSize: 11,
-                            fontFamily: "monospace",
-                            color: "#3fb950",
-                            cursor: "pointer",
-                            fontWeight: 600,
-                          }}
-                        >
-                          {vr.name} ({vr.typeName})
-                        </span>
-                      ))}
-                    </div>
-                  </div>
-
-                  {block.tearing && (
-                    <div
-                      style={{
-                        padding: 10,
-                        borderRadius: 6,
-                        border: "1px dashed rgba(210, 153, 34, 0.4)",
-                        backgroundColor: isDark ? "rgba(0,0,0,0.2)" : "rgba(0,0,0,0.02)",
-                      }}
-                    >
-                      <div style={{ fontWeight: 700, fontSize: 12, color: "#d29922", marginBottom: 6 }}>
-                        Cycle-Breaking Tearing Decomposition (Feedback Vertex Set)
-                      </div>
-                      <div style={{ fontSize: 11, color: textMuted, marginBottom: 6 }}>
-                        Iteration / Guessed Variables ({block.tearing.tearingVars.length}):{" "}
-                        <strong style={{ color: textPrimary, fontFamily: "monospace" }}>
-                          {block.tearing.tearingVars.join(", ")}
-                        </strong>
-                      </div>
-                      <div style={{ fontSize: 11, color: textMuted, marginBottom: 6 }}>
-                        Residual Equations ({block.tearing.residualEqs.length}):{" "}
-                        <strong style={{ color: textPrimary, fontFamily: "monospace" }}>
-                          {block.tearing.residualEqs.join(" | ")}
-                        </strong>
-                      </div>
-                      {block.tearing.causalChain.length > 0 && (
-                        <div style={{ fontSize: 11, color: textMuted }}>
-                          Inner Topological Forward Chain:{" "}
-                          <span style={{ color: "var(--fgColor-accent, var(--ms-brand))", fontFamily: "monospace" }}>
-                            {block.tearing.causalChain.map((c) => `${c.solvedVar} ← [${c.eqText}]`).join(" → ")}
-                          </span>
-                        </div>
-                      )}
-                    </div>
-                  )}
-                </div>
-              </div>
-            );
-          })}
+              );
+            })
+          )}
         </div>
       )}
 
@@ -1428,296 +1479,362 @@ export const BltVisualizer: React.FC<BltVisualizerProps> = ({
           }}
         >
           <div>
-            <div style={{ fontWeight: 600, fontSize: 13 }}>
+            <div style={{ fontWeight: 600, fontSize: 14 }}>
               Causal Dataflow Graph ({analysis.dagLevels.length} Wave-Front Levels · {analysis.dagEdges.length} Dataflow
               Edges)
             </div>
-            <div style={{ fontSize: 11, color: textMuted }}>
+            <div style={{ fontSize: 12, color: textMuted }}>
               Stages within the same wave-front depth have zero mutual dependencies and can execute in parallel across
               SIMD / WebGPU lanes.
             </div>
           </div>
 
-          <div
-            style={{
-              padding: 16,
-              borderRadius: 6,
-              backgroundColor: "var(--color-bg-primary)",
-              border: `1px solid ${borderCol}`,
-              overflowX: "auto",
-              display: "flex",
-              flexDirection: "column",
-              gap: 14,
-            }}
-          >
-            {analysis.dagLevels.map((levelBlocks, lvlIdx) => (
-              <div
-                key={lvlIdx}
-                style={{
-                  display: "flex",
-                  flexDirection: "column",
-                  gap: 8,
-                  padding: 10,
-                  borderRadius: 6,
-                  border: `1px dashed ${borderCol}`,
-                }}
-              >
-                <div style={{ fontSize: 11, fontWeight: 700, color: textMuted, textTransform: "uppercase" }}>
-                  Wave-Front Level {lvlIdx + 1} ({levelBlocks.length}{" "}
-                  {levelBlocks.length === 1 ? "stage" : "parallel stages"})
-                </div>
-                <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-                  {levelBlocks.map((bIdx) => {
-                    const b = blocks[bIdx]!;
-                    const incomingEdges = incomingByBlock[bIdx] ?? [];
-                    const outgoingEdges = outgoingByBlock[bIdx] ?? [];
+          {blocks.length === 0 || analysis.dagLevels.length === 0 ? (
+            <div
+              style={{
+                padding: 24,
+                borderRadius: 6,
+                backgroundColor: "var(--color-bg-primary)",
+                border: `1px solid ${borderCol}`,
+                textAlign: "center",
+                color: textMuted,
+                fontSize: 13,
+              }}
+            >
+              No causal dependency DAG stages available yet. Flatten a component model or add an equation section to
+              visualize wave-front dataflow stages.
+            </div>
+          ) : (
+            <div
+              style={{
+                padding: 16,
+                borderRadius: 6,
+                backgroundColor: "var(--color-bg-primary)",
+                border: `1px solid ${borderCol}`,
+                overflowX: "auto",
+                display: "flex",
+                flexDirection: "column",
+                gap: 14,
+              }}
+            >
+              {analysis.dagLevels.map((levelBlocks, lvlIdx) => (
+                <div
+                  key={lvlIdx}
+                  style={{
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: 8,
+                    padding: 10,
+                    borderRadius: 6,
+                    border: `1px dashed ${borderCol}`,
+                  }}
+                >
+                  <div style={{ fontSize: 12, fontWeight: 700, color: textMuted, textTransform: "uppercase" }}>
+                    Wave-Front Level {lvlIdx + 1} ({levelBlocks.length}{" "}
+                    {levelBlocks.length === 1 ? "stage" : "parallel stages"})
+                  </div>
+                  <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                    {levelBlocks.map((bIdx) => {
+                      const b = blocks[bIdx]!;
+                      const incomingEdges = incomingByBlock[bIdx] ?? [];
+                      const outgoingEdges = outgoingByBlock[bIdx] ?? [];
 
-                    return (
-                      <div
-                        key={bIdx}
-                        style={{
-                          display: "flex",
-                          alignItems: "center",
-                          gap: 12,
-                          padding: 10,
-                          borderRadius: 6,
-                          border: `1px solid ${borderCol}`,
-                          backgroundColor: cardBg,
-                        }}
-                      >
+                      return (
                         <div
+                          key={bIdx}
                           style={{
-                            padding: "4px 8px",
-                            borderRadius: 4,
-                            fontSize: 11,
-                            fontWeight: 700,
-                            backgroundColor: b.isLoop ? "#d29922" : b.blockType === "ode" ? "#bc8cff" : "#3fb950",
-                            color: "#ffffff",
-                            fontFamily: "monospace",
-                            minWidth: 74,
-                            textAlign: "center",
+                            display: "flex",
+                            alignItems: "center",
+                            gap: 12,
+                            padding: 10,
+                            borderRadius: 6,
+                            border: `1px solid ${borderCol}`,
+                            backgroundColor: cardBg,
                           }}
                         >
-                          Stage #{bIdx + 1}
-                        </div>
-
-                        <div style={{ flex: 1, minWidth: 0 }}>
-                          <div style={{ fontWeight: 600, fontSize: 12, fontFamily: "monospace" }}>
-                            {b.variables.map((v) => v.name).join(", ")}
+                          <div
+                            style={{
+                              padding: "4px 8px",
+                              borderRadius: 4,
+                              fontSize: 12,
+                              fontWeight: 700,
+                              backgroundColor: b.isLoop ? "#d29922" : b.blockType === "ode" ? "#bc8cff" : "#3fb950",
+                              color: "#ffffff",
+                              fontFamily: "monospace",
+                              minWidth: 74,
+                              textAlign: "center",
+                            }}
+                          >
+                            Stage #{bIdx + 1}
                           </div>
-                          <div style={{ fontSize: 11, color: textMuted, marginTop: 2, fontFamily: "monospace" }}>
-                            {b.equations.map((e) => e.text).join(" ; ")}
+
+                          <div style={{ flex: 1, minWidth: 0 }}>
+                            <div style={{ fontWeight: 600, fontSize: 12, fontFamily: "monospace" }}>
+                              {b.variables.map((v) => v.name).join(", ")}
+                            </div>
+                            <div style={{ fontSize: 12, color: textMuted, marginTop: 2, fontFamily: "monospace" }}>
+                              {b.equations.map((e) => e.text).join(" ; ")}
+                            </div>
+                          </div>
+
+                          <div style={{ textAlign: "right", fontSize: 12, color: textMuted }}>
+                            {incomingEdges.length > 0 && (
+                              <div>
+                                Inputs from:{" "}
+                                <span
+                                  style={{ color: "var(--fgColor-accent, var(--ms-brand))", fontFamily: "monospace" }}
+                                >
+                                  {incomingEdges
+                                    .slice(0, 5)
+                                    .map((e) => `#${e.fromBlock + 1} (${e.sharedVar})`)
+                                    .join(", ")}
+                                  {incomingEdges.length > 5 ? ` +${incomingEdges.length - 5}` : ""}
+                                </span>
+                              </div>
+                            )}
+                            {outgoingEdges.length > 0 && (
+                              <div>
+                                Feeds into:{" "}
+                                <span style={{ color: "#3fb950", fontFamily: "monospace" }}>
+                                  {Array.from(new Set(outgoingEdges.map((e) => `Stage #${e.toBlock + 1}`)))
+                                    .slice(0, 6)
+                                    .join(", ")}
+                                </span>
+                              </div>
+                            )}
                           </div>
                         </div>
-
-                        <div style={{ textAlign: "right", fontSize: 11, color: textMuted }}>
-                          {incomingEdges.length > 0 && (
-                            <div>
-                              Inputs from:{" "}
-                              <span
-                                style={{ color: "var(--fgColor-accent, var(--ms-brand))", fontFamily: "monospace" }}
-                              >
-                                {incomingEdges
-                                  .slice(0, 5)
-                                  .map((e) => `#${e.fromBlock + 1} (${e.sharedVar})`)
-                                  .join(", ")}
-                                {incomingEdges.length > 5 ? ` +${incomingEdges.length - 5}` : ""}
-                              </span>
-                            </div>
-                          )}
-                          {outgoingEdges.length > 0 && (
-                            <div>
-                              Feeds into:{" "}
-                              <span style={{ color: "#3fb950", fontFamily: "monospace" }}>
-                                {Array.from(new Set(outgoingEdges.map((e) => `Stage #${e.toBlock + 1}`)))
-                                  .slice(0, 6)
-                                  .join(", ")}
-                              </span>
-                            </div>
-                          )}
-                        </div>
-                      </div>
-                    );
-                  })}
+                      );
+                    })}
+                  </div>
                 </div>
-              </div>
-            ))}
-          </div>
+              ))}
+            </div>
+          )}
         </div>
       )}
 
       {/* ── 6. View: System Equations & Unknowns Table ── */}
       {viewMode === "tables" && (
         <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-          <div
-            style={{
-              display: "flex",
-              flexDirection: "column",
-              gap: 12,
-              padding: 14,
-              borderRadius: 8,
-              border: `1px solid ${borderCol}`,
-              backgroundColor: cardBg,
-            }}
-          >
-            <div style={{ fontWeight: 600, fontSize: 13 }}>
-              System Differential & Algebraic Equations ({equations.length})
+          {equations.length === 0 && variables.length === 0 ? (
+            <div
+              style={{
+                padding: 24,
+                borderRadius: 8,
+                border: `1px solid ${borderCol}`,
+                backgroundColor: cardBg,
+                textAlign: "center",
+                color: textMuted,
+                fontSize: 13,
+              }}
+            >
+              No scalar equations or unknown variables detected yet. Flatten a component model or add an equation
+              section (e.g. <code>der(x) = -x;</code>) to inspect the system tables.
             </div>
+          ) : (
+            <>
+              <div
+                style={{
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: 12,
+                  padding: 14,
+                  borderRadius: 8,
+                  border: `1px solid ${borderCol}`,
+                  backgroundColor: cardBg,
+                }}
+              >
+                <div style={{ fontWeight: 600, fontSize: 14 }}>
+                  System Differential & Algebraic Equations ({equations.length})
+                </div>
 
-            <div style={{ overflowX: "auto", maxHeight: 420, overflowY: "auto" }}>
-              <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12 }}>
-                <thead>
-                  <tr
-                    style={{
-                      textAlign: "left",
-                      borderBottom: `1px solid ${borderCol}`,
-                      backgroundColor: solidHeaderBg,
-                      position: "sticky",
-                      top: 0,
-                    }}
-                  >
-                    <th style={{ padding: "8px 12px", color: textMuted }}>#</th>
-                    <th style={{ padding: "8px 12px", color: textMuted }}>Kind</th>
-                    <th style={{ padding: "8px 12px", color: textMuted }}>Equation Text</th>
-                    <th style={{ padding: "8px 12px", color: textMuted }}>Matched Variable</th>
-                    <th style={{ padding: "8px 12px", color: textMuted }}>Stage</th>
-                    <th style={{ padding: "8px 12px", color: textMuted }}>Line</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {equations.map((eq, idx) => {
-                    const matchedVIdx = matchedEqToVar[eq.id];
-                    const matchedVar = matchedVIdx !== undefined && matchedVIdx !== -1 ? variables[matchedVIdx] : null;
-                    const blkIdx = eqToBlock[eq.id] ?? -1;
+                {equations.length === 0 ? (
+                  <div style={{ padding: 16, textAlign: "center", color: textMuted, fontSize: 13 }}>
+                    No scalar equations detected yet.
+                  </div>
+                ) : (
+                  <div style={{ overflowX: "auto", maxHeight: 420, overflowY: "auto" }}>
+                    <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12 }}>
+                      <thead>
+                        <tr
+                          style={{
+                            textAlign: "left",
+                            borderBottom: `1px solid ${borderCol}`,
+                            backgroundColor: solidHeaderBg,
+                            position: "sticky",
+                            top: 0,
+                          }}
+                        >
+                          <th style={{ padding: "8px 12px", color: textMuted }}>#</th>
+                          <th style={{ padding: "8px 12px", color: textMuted }}>Kind</th>
+                          <th style={{ padding: "8px 12px", color: textMuted }}>Equation Text</th>
+                          <th style={{ padding: "8px 12px", color: textMuted }}>Matched Variable</th>
+                          <th style={{ padding: "8px 12px", color: textMuted }}>Stage</th>
+                          <th style={{ padding: "8px 12px", color: textMuted }}>Line</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {equations.map((eq, idx) => {
+                          const matchedVIdx = matchedEqToVar[eq.id];
+                          const matchedVar =
+                            matchedVIdx !== undefined && matchedVIdx !== -1 ? variables[matchedVIdx] : null;
+                          const blkIdx = eqToBlock[eq.id] ?? -1;
 
-                    return (
-                      <tr
-                        key={idx}
-                        onClick={() => onRevealLine?.(eq.line)}
-                        style={{
-                          borderBottom: `1px solid ${borderCol}`,
-                          cursor: "pointer",
-                          backgroundColor: "var(--color-bg-primary)",
-                        }}
-                      >
-                        <td style={{ padding: "7px 12px", fontFamily: "monospace", color: textMuted }}>e{eq.id + 1}</td>
-                        <td style={{ padding: "7px 12px" }}>
-                          <span
-                            style={{
-                              padding: "2px 6px",
-                              borderRadius: 4,
-                              fontSize: 11,
-                              fontWeight: 600,
-                              backgroundColor: isDark ? "rgba(255,255,255,0.08)" : "rgba(0,0,0,0.06)",
-                            }}
-                          >
-                            {eq.kind}
-                          </span>
-                        </td>
-                        <td style={{ padding: "7px 12px", fontFamily: "monospace", fontWeight: 600 }}>{eq.text}</td>
-                        <td style={{ padding: "7px 12px", fontFamily: "monospace", color: "#3fb950" }}>
-                          {matchedVar ? matchedVar.name : <span style={{ color: "#f85149" }}>Unmatched</span>}
-                        </td>
-                        <td style={{ padding: "7px 12px", fontFamily: "monospace", color: textMuted }}>
-                          {blkIdx >= 0 ? `#${blkIdx + 1}` : "—"}
-                        </td>
-                        <td style={{ padding: "7px 12px", fontFamily: "monospace", color: textMuted }}>{eq.line}</td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          </div>
+                          return (
+                            <tr
+                              key={idx}
+                              onClick={() => onRevealLine?.(eq.line)}
+                              style={{
+                                borderBottom: `1px solid ${borderCol}`,
+                                cursor: "pointer",
+                                backgroundColor: "var(--color-bg-primary)",
+                              }}
+                            >
+                              <td style={{ padding: "7px 12px", fontFamily: "monospace", color: textMuted }}>
+                                e{eq.id + 1}
+                              </td>
+                              <td style={{ padding: "7px 12px" }}>
+                                <span
+                                  style={{
+                                    padding: "2px 6px",
+                                    borderRadius: 4,
+                                    fontSize: 12,
+                                    fontWeight: 600,
+                                    backgroundColor: isDark ? "rgba(255,255,255,0.08)" : "rgba(0,0,0,0.06)",
+                                  }}
+                                >
+                                  {eq.kind}
+                                </span>
+                              </td>
+                              <td style={{ padding: "7px 12px", fontFamily: "monospace", fontWeight: 600 }}>
+                                {eq.text}
+                              </td>
+                              <td style={{ padding: "7px 12px", fontFamily: "monospace", color: "#3fb950" }}>
+                                {matchedVar ? matchedVar.name : <span style={{ color: "#f85149" }}>Unmatched</span>}
+                              </td>
+                              <td style={{ padding: "7px 12px", fontFamily: "monospace", color: textMuted }}>
+                                {blkIdx >= 0 ? `#${blkIdx + 1}` : "—"}
+                              </td>
+                              <td style={{ padding: "7px 12px", fontFamily: "monospace", color: textMuted }}>
+                                {eq.line}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
 
-          {/* Unknowns & States Table */}
-          <div
-            style={{
-              display: "flex",
-              flexDirection: "column",
-              gap: 12,
-              padding: 14,
-              borderRadius: 8,
-              border: `1px solid ${borderCol}`,
-              backgroundColor: cardBg,
-            }}
-          >
-            <div style={{ fontWeight: 600, fontSize: 13 }}>
-              Solved Unknowns & State Derivatives ({variables.length})
-            </div>
+              {/* Unknowns & States Table */}
+              <div
+                style={{
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: 12,
+                  padding: 14,
+                  borderRadius: 8,
+                  border: `1px solid ${borderCol}`,
+                  backgroundColor: cardBg,
+                }}
+              >
+                <div style={{ fontWeight: 600, fontSize: 14 }}>
+                  Solved Unknowns & State Derivatives ({variables.length})
+                </div>
 
-            <div style={{ overflowX: "auto", maxHeight: 360, overflowY: "auto" }}>
-              <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12 }}>
-                <thead>
-                  <tr
-                    style={{
-                      textAlign: "left",
-                      borderBottom: `1px solid ${borderCol}`,
-                      backgroundColor: solidHeaderBg,
-                      position: "sticky",
-                      top: 0,
-                    }}
-                  >
-                    <th style={{ padding: "8px 12px", color: textMuted }}>#</th>
-                    <th style={{ padding: "8px 12px", color: textMuted }}>Variable</th>
-                    <th style={{ padding: "8px 12px", color: textMuted }}>Type</th>
-                    <th style={{ padding: "8px 12px", color: textMuted }}>Role</th>
-                    <th style={{ padding: "8px 12px", color: textMuted }}>Solved By Equation</th>
-                    <th style={{ padding: "8px 12px", color: textMuted }}>Line</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {variables.map((vr) => {
-                    const eqIdx = matchedVarToEq[vr.id];
-                    const solvedEq = eqIdx !== undefined && eqIdx !== -1 ? equations[eqIdx] : null;
-                    return (
-                      <tr
-                        key={vr.id}
-                        onClick={() => onRevealLine?.(vr.line, vr.baseStateName ?? vr.name)}
-                        style={{
-                          borderBottom: `1px solid ${borderCol}`,
-                          cursor: "pointer",
-                          backgroundColor: "var(--color-bg-primary)",
-                        }}
-                      >
-                        <td style={{ padding: "7px 12px", fontFamily: "monospace", color: textMuted }}>v{vr.id + 1}</td>
-                        <td style={{ padding: "7px 12px", fontFamily: "monospace", fontWeight: 600, color: "#3fb950" }}>
-                          {vr.name}
-                        </td>
-                        <td style={{ padding: "7px 12px", fontFamily: "monospace" }}>{vr.typeName}</td>
-                        <td style={{ padding: "7px 12px" }}>
-                          <span
-                            style={{
-                              padding: "2px 6px",
-                              borderRadius: 4,
-                              fontSize: 11,
-                              fontWeight: 600,
-                              backgroundColor: vr.isDerivative
-                                ? "rgba(188, 140, 255, 0.16)"
-                                : isDark
-                                  ? "rgba(255,255,255,0.08)"
-                                  : "rgba(0,0,0,0.06)",
-                              color: vr.isDerivative ? "#bc8cff" : textPrimary,
-                            }}
-                          >
-                            {vr.isDerivative ? "State Derivative" : vr.variability}
-                          </span>
-                        </td>
-                        <td style={{ padding: "7px 12px", fontFamily: "monospace" }}>
-                          {solvedEq ? (
-                            `e${solvedEq.id + 1}: ${solvedEq.text}`
-                          ) : (
-                            <span style={{ color: "#f85149" }}>Unmatched</span>
-                          )}
-                        </td>
-                        <td style={{ padding: "7px 12px", fontFamily: "monospace", color: textMuted }}>{vr.line}</td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          </div>
+                {variables.length === 0 ? (
+                  <div style={{ padding: 16, textAlign: "center", color: textMuted, fontSize: 13 }}>
+                    No unknown continuous variables detected yet.
+                  </div>
+                ) : (
+                  <div style={{ overflowX: "auto", maxHeight: 360, overflowY: "auto" }}>
+                    <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12 }}>
+                      <thead>
+                        <tr
+                          style={{
+                            textAlign: "left",
+                            borderBottom: `1px solid ${borderCol}`,
+                            backgroundColor: solidHeaderBg,
+                            position: "sticky",
+                            top: 0,
+                          }}
+                        >
+                          <th style={{ padding: "8px 12px", color: textMuted }}>#</th>
+                          <th style={{ padding: "8px 12px", color: textMuted }}>Variable</th>
+                          <th style={{ padding: "8px 12px", color: textMuted }}>Type</th>
+                          <th style={{ padding: "8px 12px", color: textMuted }}>Role</th>
+                          <th style={{ padding: "8px 12px", color: textMuted }}>Solved By Equation</th>
+                          <th style={{ padding: "8px 12px", color: textMuted }}>Line</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {variables.map((vr) => {
+                          const eqIdx = matchedVarToEq[vr.id];
+                          const solvedEq = eqIdx !== undefined && eqIdx !== -1 ? equations[eqIdx] : null;
+                          return (
+                            <tr
+                              key={vr.id}
+                              onClick={() => onRevealLine?.(vr.line, vr.baseStateName ?? vr.name)}
+                              style={{
+                                borderBottom: `1px solid ${borderCol}`,
+                                cursor: "pointer",
+                                backgroundColor: "var(--color-bg-primary)",
+                              }}
+                            >
+                              <td style={{ padding: "7px 12px", fontFamily: "monospace", color: textMuted }}>
+                                v{vr.id + 1}
+                              </td>
+                              <td
+                                style={{
+                                  padding: "7px 12px",
+                                  fontFamily: "monospace",
+                                  fontWeight: 600,
+                                  color: "#3fb950",
+                                }}
+                              >
+                                {vr.name}
+                              </td>
+                              <td style={{ padding: "7px 12px", fontFamily: "monospace" }}>{vr.typeName}</td>
+                              <td style={{ padding: "7px 12px" }}>
+                                <span
+                                  style={{
+                                    padding: "2px 6px",
+                                    borderRadius: 4,
+                                    fontSize: 12,
+                                    fontWeight: 600,
+                                    backgroundColor: vr.isDerivative
+                                      ? "rgba(188, 140, 255, 0.16)"
+                                      : isDark
+                                        ? "rgba(255,255,255,0.08)"
+                                        : "rgba(0,0,0,0.06)",
+                                    color: vr.isDerivative ? "#bc8cff" : textPrimary,
+                                  }}
+                                >
+                                  {vr.isDerivative ? "State Derivative" : vr.variability}
+                                </span>
+                              </td>
+                              <td style={{ padding: "7px 12px", fontFamily: "monospace" }}>
+                                {solvedEq ? (
+                                  `e${solvedEq.id + 1}: ${solvedEq.text}`
+                                ) : (
+                                  <span style={{ color: "#f85149" }}>Unmatched</span>
+                                )}
+                              </td>
+                              <td style={{ padding: "7px 12px", fontFamily: "monospace", color: textMuted }}>
+                                {vr.line}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+            </>
+          )}
         </div>
       )}
     </div>

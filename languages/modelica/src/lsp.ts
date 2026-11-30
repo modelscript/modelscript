@@ -27,10 +27,13 @@ import {
   computeComponentsDelete,
   computeConnectInsert,
   computeConnectRemove,
+  computeDescriptionEdit,
   computeEdgePointEdits,
+  computeMinimalNonOverlappingEdits,
   computeNameEdit,
   computeParameterEdit,
   computePlacementEdits,
+  validatePostEditModelicaSyntax,
 } from "./diagram/edits.js";
 import { buildFallbackClassInstance } from "./diagram/scanner.js";
 import { parseModelicaModelForPanel } from "./ui/modelica-analysis.js";
@@ -568,6 +571,17 @@ export function applyModelicaDiagramEdits(
       if (oldName && newName) {
         stepEdits = computeNameEdit(currentCi, oldName, newName, currentText);
       }
+    } else if (kind === "updateDescription" || kind === "setDescription") {
+      const compName =
+        typeof action["componentName"] === "string"
+          ? action["componentName"]
+          : typeof action["name"] === "string"
+            ? action["name"]
+            : "";
+      const desc = typeof action["description"] === "string" ? action["description"] : "";
+      if (compName) {
+        stepEdits = computeDescriptionEdit(currentText, currentCi, compName, desc);
+      }
     }
 
     if (stepEdits.length > 0) {
@@ -578,10 +592,23 @@ export function applyModelicaDiagramEdits(
     }
   }
 
+  if (currentText === code) {
+    return { seq, edits: [], renderHint: "none", newText: code };
+  }
+
+  const syntaxCheck = validatePostEditModelicaSyntax(code, currentText);
+  if (!syntaxCheck.ok) {
+    return { seq, edits: [], renderHint: "none", newText: code };
+  }
+
+  const hasMultiStepEdits =
+    actions.length > 1 || actions.some((a) => (a as Record<string, unknown>)["type"] === "reconnect");
+  const resolvedEdits = hasMultiStepEdits ? computeMinimalNonOverlappingEdits(code, currentText) : allEdits;
+
   return {
     seq,
-    edits: allEdits as unknown as DiagramApplyEditsResult["edits"],
-    renderHint: allEdits.length > 0 ? "immediate" : "none",
+    edits: resolvedEdits as unknown as DiagramApplyEditsResult["edits"],
+    renderHint: resolvedEdits.length > 0 ? "immediate" : "none",
     newText: currentText,
   };
 }

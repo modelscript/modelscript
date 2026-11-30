@@ -7,6 +7,7 @@ import {
   type ArenaSimulateOptions,
   type ArenaSimulationResult,
 } from "../core/simulate-arena.js";
+import { getSimulateWasmSync } from "../wasm/simulate-wasm.js";
 
 // ─────────────────────────────────────────────────────────────────────
 // Distribution & Option Types
@@ -32,6 +33,7 @@ export interface MonteCarloOptions {
   antithetic?: boolean | undefined;
   latinHypercube?: boolean | undefined;
   sobol?: boolean | undefined;
+  halton?: boolean | undefined;
   storeTrajectories?: boolean | undefined;
 }
 
@@ -374,22 +376,114 @@ export function latinHypercubeSample(vars: RandomVariable[], N: number, rng: Xos
   return samples;
 }
 
-export function sobolSample(vars: RandomVariable[], N: number): Map<string, number>[] {
+const HALTON_PRIMES = [
+  2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47, 53, 59, 61, 67, 71, 73, 79, 83, 89, 97, 101, 103, 107, 109,
+  113, 127, 131, 137, 139, 149, 151, 157, 163, 167, 173, 179, 181, 191, 193, 197, 199, 211, 223, 227, 229,
+];
+
+function nthPrime(dimIdx: number): number {
+  if (dimIdx < HALTON_PRIMES.length) return HALTON_PRIMES[dimIdx]!;
+  let count = HALTON_PRIMES.length;
+  let candidate = 231;
+  while (true) {
+    let isPrime = true;
+    for (let f = 3; f * f <= candidate; f += 2) {
+      if (candidate % f === 0) {
+        isPrime = false;
+        break;
+      }
+    }
+    if (isPrime) {
+      if (count === dimIdx) return candidate;
+      count++;
+    }
+    candidate += 2;
+  }
+}
+
+/**
+ * Generates `nSamples` quasi-Monte Carlo points in `[0, 1)^dim` (row-major `Float64Array`)
+ * using `simulate.wasm`'s `uq_sobol_halton_samples` with automatic TypeScript fallback.
+ */
+export function generateQmcSamples(kind: "sobol" | "halton", nSamples: number, dim: number, skip = 0): Float64Array {
+  if (nSamples <= 0 || dim <= 0) return new Float64Array(0);
+  const effSkip = skip > 0 ? Math.floor(skip) : 0;
+
+  const w = getSimulateWasmSync();
+  if (w) {
+    const outPtr = w.alloc(nSamples * dim * 8);
+    try {
+      const seqKind = kind === "halton" ? 1 : 0;
+      const count = w.uq_sobol_halton_samples(seqKind, nSamples, dim, effSkip, outPtr);
+      if (count === nSamples) {
+        const out = new Float64Array(nSamples * dim);
+        out.set(new Float64Array(w.memory.buffer, outPtr, nSamples * dim));
+        return out;
+      }
+    } finally {
+      w.free(outPtr);
+    }
+  }
+
+  const out = new Float64Array(nSamples * dim);
+  if (kind === "halton") {
+    const bases = Array.from({ length: dim }, (_, d) => nthPrime(d));
+    for (let i = 0; i < nSamples; i++) {
+      const idx = effSkip + 1 + i;
+      const rowOff = i * dim;
+      for (let d = 0; d < dim; d++) {
+        const base = bases[d]!;
+        const invBase = 1.0 / base;
+        let invBaseN = invBase;
+        let acc = 0.0;
+        let k = idx;
+        while (k > 0) {
+          const digit = k % base;
+          acc += digit * invBaseN;
+          k = Math.floor(k / base);
+          invBaseN *= invBase;
+        }
+        out[rowOff + d] = acc;
+      }
+    }
+    return out;
+  }
+
+  const sobol = new SobolSequence(dim);
+  if (effSkip > 0) sobol.skip(effSkip);
+  for (let i = 0; i < nSamples; i++) {
+    const pt = sobol.next();
+    const rowOff = i * dim;
+    for (let d = 0; d < dim; d++) {
+      out[rowOff + d] = pt[d] ?? 0;
+    }
+  }
+  return out;
+}
+
+function qmcSample(kind: "sobol" | "halton", vars: RandomVariable[], N: number, skip: number): Map<string, number>[] {
   const nVars = vars.length;
-  const sobol = new SobolSequence(nVars);
-  const samples: Map<string, number>[] = [];
-  sobol.skip(1);
+  const pts = generateQmcSamples(kind, N, nVars, skip);
+  const samples: Map<string, number>[] = new Array(N);
   for (let i = 0; i < N; i++) {
-    const point = sobol.next();
     const sample = new Map<string, number>();
+    const rowOff = i * nVars;
     for (let j = 0; j < nVars; j++) {
       const v = vars[j]!;
-      const u = point[j] ?? 0.5;
+      const u = pts[rowOff + j] ?? 0.5;
       sample.set(v.name, inverseCDF(v.distribution, u));
     }
-    samples.push(sample);
+    samples[i] = sample;
   }
   return samples;
+}
+
+export function sobolSample(vars: RandomVariable[], N: number): Map<string, number>[] {
+  return qmcSample("sobol", vars, N, 1);
+}
+
+export function haltonSample(vars: RandomVariable[], N: number, skip = 0): Map<string, number>[] {
+  return qmcSample("halton", vars, N, skip);
 }
 
 export function inverseCDF(dist: Distribution, u: number): number {
@@ -547,6 +641,8 @@ export function runMonteCarloTape(
   let allSamples: Map<string, number>[];
   if (options?.sobol) {
     allSamples = sobolSample(randomVars, N);
+  } else if (options?.halton) {
+    allSamples = haltonSample(randomVars, N);
   } else if (options?.latinHypercube) {
     allSamples = latinHypercubeSample(randomVars, N, rng);
   } else {
@@ -728,6 +824,8 @@ export function runMonteCarloSimulation(
   let allSamples: Map<string, number>[];
   if (options?.sobol) {
     allSamples = sobolSample(randomVars, N);
+  } else if (options?.halton) {
+    allSamples = haltonSample(randomVars, N);
   } else if (options?.latinHypercube) {
     allSamples = latinHypercubeSample(randomVars, N, rng);
   } else {
@@ -918,6 +1016,8 @@ export async function runMonteCarloArenaAsync(
   let allSamples: Map<string, number>[];
   if (options?.sobol) {
     allSamples = sobolSample(randomVars, N);
+  } else if (options?.halton) {
+    allSamples = haltonSample(randomVars, N);
   } else if (options?.latinHypercube) {
     allSamples = latinHypercubeSample(randomVars, N, rng);
   } else {

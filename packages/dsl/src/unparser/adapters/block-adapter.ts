@@ -88,15 +88,77 @@ export class CstBlockAdapter {
     tx.insertAt(anchor, `${eol}${indentedStmt}`);
   }
 
-  /** Deletes a statement CST node along with its leading indent and trailing line break. */
-  static deleteStatement(tx: CstTransaction, stmtNode: SyntaxNode): void {
+  /**
+   * Deletes a statement CST node cleanly:
+   * - Consumes an immediately following `;` token when the grammar places `;` outside `stmtNode`.
+   * - Deletes the full line (including leading indent and trailing EOL) ONLY when the statement is
+   *   the sole content on its spanned line(s).
+   * - When sharing a line with sibling statements, block braces, or trailing comments, deletes only
+   *   the statement's intra-line span without swallowing line breaks or enclosing delimiters.
+   */
+  static deleteStatement(
+    tx: CstTransaction,
+    stmtNode: SyntaxNode,
+    options?: { consumeTrailingSemicolon?: boolean | undefined },
+  ): void {
     const source = tx.session.text;
-    let start = nodeStartOffset(stmtNode);
-    while (start > 0 && (source[start - 1] === " " || source[start - 1] === "\t")) start--;
-    let end = nodeEndOffset(stmtNode);
-    while (end < source.length && (source[end] === " " || source[end] === "\t")) end++;
-    if (source[end] === "\r") end++;
-    if (source[end] === "\n") end++;
-    tx.deleteRange(start, end);
+    const rawStart = nodeStartOffset(stmtNode);
+    let stmtEnd = nodeEndOffset(stmtNode);
+
+    if (options?.consumeTrailingSemicolon !== false) {
+      const ownText = source.slice(rawStart, stmtEnd).trimEnd();
+      if (!ownText.endsWith(";") && !ownText.endsWith("}")) {
+        let scan = stmtEnd;
+        while (scan < source.length) {
+          const ch = source[scan];
+          if (ch === " " || ch === "\t" || ch === "\r" || ch === "\n") {
+            scan++;
+            continue;
+          }
+          if (ch === "/" && source[scan + 1] === "*") {
+            const closeIdx = source.indexOf("*/", scan + 2);
+            if (closeIdx === -1) break;
+            scan = closeIdx + 2;
+            continue;
+          }
+          break;
+        }
+        if (scan < source.length && source[scan] === ";") {
+          stmtEnd = scan + 1;
+        }
+      }
+    }
+
+    let leadStart = rawStart;
+    while (leadStart > 0 && (source[leadStart - 1] === " " || source[leadStart - 1] === "\t")) {
+      leadStart--;
+    }
+    const atLineStart = leadStart === 0 || source[leadStart - 1] === "\n";
+
+    let trailEnd = stmtEnd;
+    while (trailEnd < source.length && (source[trailEnd] === " " || source[trailEnd] === "\t")) {
+      trailEnd++;
+    }
+    const atLineEnd = trailEnd === source.length || source[trailEnd] === "\r" || source[trailEnd] === "\n";
+
+    if (atLineStart && atLineEnd) {
+      let end = trailEnd;
+      if (source[end] === "\r") end++;
+      if (source[end] === "\r") end++;
+      if (source[end] === "\n") end++;
+      tx.deleteRange(leadStart, end);
+      return;
+    }
+
+    // Shared line: keep leading indent (if code/comment remains after) and keep EOL (if code precedes)
+    if (trailEnd > stmtEnd && !atLineEnd) {
+      tx.deleteRange(rawStart, trailEnd);
+      return;
+    }
+    if (!atLineStart && leadStart < rawStart) {
+      tx.deleteRange(leadStart, stmtEnd);
+      return;
+    }
+    tx.deleteRange(rawStart, stmtEnd);
   }
 }

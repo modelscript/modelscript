@@ -12,8 +12,8 @@
 import { BinOp, Causality, DAEBuilder, EqKind, Variability, VarType } from "@modelscript/runtime";
 import { getPsseModelPortSpecs, PSSE_MODEL_DEFAULTS } from "../builtins.js";
 import { extractPowerFlowNetlist } from "../netlist/powerflow-netlist.js";
-import { DYR_MODEL_SCHEMAS, resolveDyrModelSchema, type DaeArchetypeId } from "../schema/index.js";
-import type { PsseCase, PsseDyrRecord } from "../types.js";
+import { DYR_MODEL_SCHEMAS, resolveDyrModelSchema, type DaeArchetypeId, type DyrModelSchema } from "../schema/index.js";
+import type { PsseCase, PsseDiagnostic, PsseDyrRecord } from "../types.js";
 import {
   add,
   addReal,
@@ -51,6 +51,19 @@ export interface PsseDaeOptions {
    * limiters for continuous Jacobian / small-signal modal analysis.
    */
   smoothLimits?: boolean | undefined;
+  /**
+   * When true (default), throws when an unrecognized `.dyr` model or unlinked `USRMDL`
+   * is encountered instead of silently substituting `GENROU` defaults.
+   */
+  strict?: boolean | undefined;
+  /**
+   * Optional set of uppercase linked user-defined (`USRMDL`) model names allowed in strict mode.
+   */
+  linkedUserModels?: ReadonlySet<string> | undefined;
+  /**
+   * Optional diagnostic array populated with errors/warnings encountered during lowering.
+   */
+  diagnostics?: PsseDiagnostic[] | undefined;
 }
 
 function findUnitDyrRecord(
@@ -99,7 +112,28 @@ export function lowerPsseToDae(psseCase: PsseCase, options?: PsseDaeOptions): DA
     smoothLimits: Boolean(options?.smoothLimits),
   };
   const forcePowerFlowMode = options?.mode === "powerflow";
+  const strict = options?.strict ?? true;
   const dyrRecords = psseCase.dyr?.records ?? [];
+
+  for (const rec of dyrRecords) {
+    const schema = resolveDyrModelSchema(rec.model);
+    const upperModel = rec.model.toUpperCase();
+    const isLinkedUser = options?.linkedUserModels?.has(upperModel) ?? false;
+    if (!schema && !isLinkedUser) {
+      const msg = `Unsupported or unlinked PSS/E dynamic model '${rec.model}' at bus ${rec.ibus} id '${rec.id}'.`;
+      options?.diagnostics?.push({
+        severity: strict ? "error" : "warning",
+        code: "DYR_UNSUPPORTED_MODEL",
+        message: msg,
+        line: rec.span?.line ?? 0,
+        startOffset: rec.span?.startOffset ?? 0,
+        endOffset: rec.span?.endOffset ?? 0,
+      });
+      if (strict) {
+        throw new Error(msg);
+      }
+    }
+  }
 
   // 1. Declare bus voltage & nodal power injection variables (4 per bus)
   const busFreqExprByBus = new Map<number, number>();
@@ -149,6 +183,7 @@ export function lowerPsseToDae(psseCase: PsseCase, options?: PsseDaeOptions): DA
           omega0,
           rec.namedParams["Tf"] ?? 0.04,
           rec.namedParams["Tw"] ?? 0.02,
+          bInit.vm,
         ),
       );
     }
@@ -160,7 +195,7 @@ export function lowerPsseToDae(psseCase: PsseCase, options?: PsseDaeOptions): DA
     const bInit = getBusInit(steady, busNum, psseCase.buses.get(busNum));
     const vrExpr = dae.addNameExpr(`V_${busNum}_r`);
     const viExpr = dae.addNameExpr(`V_${busNum}_i`);
-    const est = lowerBusFreqEstimatorToDae(ctx, busNum, vrExpr, viExpr, bInit.vaRad, omega0);
+    const est = lowerBusFreqEstimatorToDae(ctx, busNum, vrExpr, viExpr, bInit.vaRad, omega0, 0.04, 0.02, bInit.vm);
     busFreqExprByBus.set(busNum, est);
     return est;
   };
@@ -305,22 +340,17 @@ export function lowerPsseToDae(psseCase: PsseCase, options?: PsseDaeOptions): DA
     const H = dyrGen?.namedParams["H"] !== undefined && dyrGen.namedParams["H"] > 0 ? dyrGen.namedParams["H"] : 3.5;
     const D = dyrGen?.namedParams["D"] !== undefined && dyrGen.namedParams["D"] >= 0 ? dyrGen.namedParams["D"] : 1.0;
     const xdp = genInit.xdp;
-    const deltaVar = dae.addVariable(
-      `delta_${genId}`,
-      VarType.Real,
-      Variability.Continuous,
-      Causality.Local,
-      genInit.delta0,
-    );
-    const omegaVar = dae.addVariable(`omega_${genId}`, VarType.Real, Variability.Continuous, Causality.Local, omega0);
+    dae.addVariable(`delta_${genId}`, VarType.Real, Variability.Continuous, Causality.Local, genInit.delta0);
+    dae.addVariable(`omega_${genId}`, VarType.Real, Variability.Continuous, Causality.Local, omega0);
     dae.addVariable(`Pe_${genId}`, VarType.Real, Variability.Continuous, Causality.Local, genInit.pgMw);
 
+    const deltaExpr = dae.addNameExpr(`delta_${genId}`);
     const omegaExpr = dae.addNameExpr(`omega_${genId}`);
     const omegaDiff = sub(dae, omegaExpr, addReal(dae, omega0));
-    dae.addEquation(EqKind.Simple, dae.addDerExpr(deltaVar), omegaDiff);
+    dae.addEquation(EqKind.Simple, dae.addDerExpr(deltaExpr), omegaDiff);
 
     const pmExpr = addReal(dae, genInit.pgMw);
-    const lhsSwing = mul(dae, addReal(dae, (2.0 * H) / omega0), dae.addDerExpr(omegaVar));
+    const lhsSwing = mul(dae, addReal(dae, (2.0 * H) / omega0), dae.addDerExpr(omegaExpr));
     const peExpr = dae.addNameExpr(`Pe_${genId}`);
     const dampTerm = mul(dae, addReal(dae, (D * sbase) / omega0), omegaDiff);
     dae.addEquation(EqKind.Simple, lhsSwing, sub(dae, sub(dae, pmExpr, peExpr), dampTerm));
@@ -329,18 +359,66 @@ export function lowerPsseToDae(psseCase: PsseCase, options?: PsseDaeOptions): DA
       ? dae.addCallExpr("sqrt", [add(dae, mul(dae, vrBusExpr, vrBusExpr), mul(dae, viBusExpr, viBusExpr))])
       : addReal(dae, 1.0);
     const thetaBusExpr = bus ? dae.addCallExpr("atan2", [viBusExpr, vrBusExpr]) : addReal(dae, 0.0);
-    const deltaExpr = dae.addNameExpr(`delta_${genId}`);
     const sinAngleDiff = dae.addCallExpr("sin", [sub(dae, deltaExpr, thetaBusExpr)]);
     const peCouple = mul(dae, mul(dae, addReal(dae, (1.05 * sbase) / xdp), vtBusExpr), sinAngleDiff);
     dae.addEquation(EqKind.Simple, peExpr, peCouple);
   }
 
-  // 3. Lower Dynamic Loads, FACTS, and HVDC records onto buses when in transient mode
+  // 3. Lower Dynamic Loads, Relays (LDSHBL/LVSHBL/DISTRL), FACTS, and HVDC (including device-named ibus=0 links)
   const dynamicLoadConsumedBus = new Set<number>();
+  const busLoadShedMult = new Map<number, number>();
   if (!forcePowerFlowMode && dyrRecords.length > 0) {
     let fIdx = 0;
+
+    // 3a. Pre-lower bus load-shedding relays so both dynamic and static loads honor trip multipliers
     for (const rec of dyrRecords) {
       const schema = resolveDyrModelSchema(rec.model);
+      if (!schema || schema.daeArchetype !== "relay_load_shed" || !psseCase.buses.has(rec.ibus)) continue;
+      dynamicBuses.add(rec.ibus);
+      const vrExpr = dae.addNameExpr(`V_${rec.ibus}_r`);
+      const viExpr = dae.addNameExpr(`V_${rec.ibus}_i`);
+      const vtExpr = dae.addCallExpr("sqrt", [add(dae, mul(dae, vrExpr, vrExpr), mul(dae, viExpr, viExpr))]);
+      const freqHzExpr = mul(dae, getBusFreqPuExpr(rec.ibus), addReal(dae, freq));
+      const mult = lowerRelayToDae(ctx, rec, schema.daeArchetype, vtExpr, freqHzExpr, fIdx++);
+      const prev = busLoadShedMult.get(rec.ibus);
+      busLoadShedMult.set(rec.ibus, prev !== undefined ? mul(dae, prev, mult) : mult);
+    }
+
+    const resolveVscMeta = (vsc: PsseCase["vscDc"][number]) => {
+      const parseLine = (line: string | undefined) => {
+        if (!line) return undefined;
+        const toks = line
+          .trim()
+          .replace(/^['"]|['"]$/g, "")
+          .split(/[\s,]+/)
+          .filter(Boolean);
+        return toks.length >= 4 ? toks : undefined;
+      };
+      const c1 = parseLine(vsc.conv1Line);
+      const c2 = parseLine(vsc.conv2Line);
+      const ext = vsc as unknown as Record<string, number | undefined>;
+      const ibus1 = vsc.ibus1 ?? (c1 ? Number(c1[0]) : undefined);
+      const ibus2 = vsc.ibus2 ?? (c2 ? Number(c2[0]) : undefined);
+      const type1 = ext["type1"] ?? (c1 ? Number(c1[1]) : undefined);
+      const type2 = ext["type2"] ?? (c2 ? Number(c2[1]) : undefined);
+      const dcset1 = ext["dcset1"] ?? (c1 ? Number(c1[3]) : undefined);
+      const dcset2 = ext["dcset2"] ?? (c2 ? Number(c2[3]) : undefined);
+      let p0Mw = 0.0;
+      if (type2 === 2 && type1 === 1 && dcset2 !== undefined && Number.isFinite(dcset2)) {
+        p0Mw = -dcset2;
+      } else if (dcset1 !== undefined && Number.isFinite(dcset1) && type1 === 2) {
+        p0Mw = dcset1;
+      } else if (dcset2 !== undefined && Number.isFinite(dcset2)) {
+        p0Mw = -dcset2;
+      }
+      return { ibus1, ibus2, p0Mw };
+    };
+
+    const matchedTwoTerm = new Set<number>();
+    const matchedVsc = new Set<number>();
+
+    for (const rec of dyrRecords) {
+      const schema: DyrModelSchema | undefined = resolveDyrModelSchema(rec.model);
       if (!schema) continue;
 
       if (rec.category === "load" && psseCase.buses.has(rec.ibus)) {
@@ -369,12 +447,161 @@ export function lowerPsseToDae(psseCase: PsseCase, options?: PsseDaeOptions): DA
             viExpr,
             freqPu,
           );
+          const shedScale = busLoadShedMult.get(rec.ibus) ?? addReal(dae, 1.0);
           // Load draws current from the bus -> negative nodal injection
           pushBusCurrent(
             rec.ibus,
-            mul(dae, addReal(dae, -1.0), ldPort.irSysExpr),
-            mul(dae, addReal(dae, -1.0), ldPort.iiSysExpr),
+            mul(dae, mul(dae, addReal(dae, -1.0), shedScale), ldPort.irSysExpr),
+            mul(dae, mul(dae, addReal(dae, -1.0), shedScale), ldPort.iiSysExpr),
           );
+        }
+      } else if (schema.daeArchetype === "relay_branch_dist" && rec.ibus > 0) {
+        const jbus = rec.jbus ?? 0;
+        const cleanCkt = rec.id.trim() || "1";
+        const br = psseCase.branches.find(
+          (b) =>
+            b.st !== 0 &&
+            ((b.i === rec.ibus && Math.abs(b.j) === jbus) || (b.i === jbus && Math.abs(b.j) === rec.ibus)) &&
+            (b.ckt.trim() || "1") === cleanCkt,
+        );
+        const monEnd2 = rec.icons?.[0] === 2 && jbus > 0 && psseCase.buses.has(jbus);
+        const monBus: number = monEnd2 ? jbus : rec.ibus;
+        if (psseCase.buses.has(monBus)) {
+          const otherBus: number = monBus === rec.ibus ? jbus : rec.ibus;
+          const vrMon = dae.addNameExpr(`V_${monBus}_r`);
+          const viMon = dae.addNameExpr(`V_${monBus}_i`);
+          const vtMon = dae.addCallExpr("sqrt", [
+            emitMax(ctx, addReal(dae, 1e-4), add(dae, mul(dae, vrMon, vrMon), mul(dae, viMon, viMon))),
+          ]);
+          const freqHzExpr = mul(dae, getBusFreqPuExpr(monBus), addReal(dae, freq));
+          let zAppExpr = vtMon;
+          let irBrExpr: number | undefined;
+          let iiBrExpr: number | undefined;
+          if (br && otherBus > 0 && psseCase.buses.has(otherBus)) {
+            const z2 = br.r * br.r + br.x * br.x;
+            const gBr = z2 > 1e-12 ? br.r / z2 : 0.0;
+            const bBr = z2 > 1e-12 ? -br.x / z2 : 0.0;
+            const vrOth = dae.addNameExpr(`V_${otherBus}_r`);
+            const viOth = dae.addNameExpr(`V_${otherBus}_i`);
+            const dVr = sub(dae, vrMon, vrOth);
+            const dVi = sub(dae, viMon, viOth);
+            irBrExpr = sub(dae, mul(dae, addReal(dae, gBr), dVr), mul(dae, addReal(dae, bBr), dVi));
+            iiBrExpr = add(dae, mul(dae, addReal(dae, bBr), dVr), mul(dae, addReal(dae, gBr), dVi));
+            const iMag = dae.addCallExpr("sqrt", [
+              emitMax(ctx, addReal(dae, 1e-8), add(dae, mul(dae, irBrExpr, irBrExpr), mul(dae, iiBrExpr, iiBrExpr))),
+            ]);
+            zAppExpr = div(dae, vtMon, emitMax(ctx, addReal(dae, 1e-4), iMag));
+          }
+          const tripMult = lowerRelayToDae(ctx, rec, schema.daeArchetype, vtMon, freqHzExpr, fIdx++, zAppExpr);
+          if (irBrExpr !== undefined && iiBrExpr !== undefined && otherBus > 0 && psseCase.buses.has(otherBus)) {
+            dynamicBuses.add(monBus);
+            dynamicBuses.add(otherBus);
+            const openFrac = sub(dae, addReal(dae, 1.0), tripMult);
+            pushBusCurrent(monBus, mul(dae, openFrac, irBrExpr), mul(dae, openFrac, iiBrExpr));
+            pushBusCurrent(
+              otherBus,
+              mul(dae, mul(dae, addReal(dae, -1.0), openFrac), irBrExpr),
+              mul(dae, mul(dae, addReal(dae, -1.0), openFrac), iiBrExpr),
+            );
+          }
+        }
+      } else if (
+        rec.category === "hvdc" &&
+        (schema.daeArchetype === "hvdc_lcc_2t" || schema.daeArchetype === "hvdc_vsc_2t")
+      ) {
+        const keyName = (rec.deviceName ?? rec.id ?? "").trim().toUpperCase();
+        if (schema.daeArchetype === "hvdc_lcc_2t") {
+          const dcIdx = psseCase.twoTerminalDc.findIndex((dc, idx) => {
+            if (matchedTwoTerm.has(idx) || dc.mdc === 0) return false;
+            const dcName = (dc.name ?? String(dc.i || idx + 1)).trim().toUpperCase();
+            if (keyName && dcName === keyName) return true;
+            if (rec.ibus > 0 && (dc.ipr === rec.ibus || dc.ipi === rec.ibus)) return true;
+            return rec.ibus === 0 && (keyName === "1" || keyName === "");
+          });
+          const dc = dcIdx >= 0 ? psseCase.twoTerminalDc[dcIdx] : undefined;
+          if (dc && dc.ipr && dc.ipi && psseCase.buses.has(dc.ipr) && psseCase.buses.has(dc.ipi)) {
+            matchedTwoTerm.add(dcIdx);
+            const vdc = Math.max(1.0, Math.abs(dc.vschd));
+            const p0Mw = dc.mdc === 1 ? dc.setvl : (dc.setvl * vdc) / 1000.0;
+            const qMag = Math.abs(p0Mw) * 0.4;
+            dynamicBuses.add(dc.ipr);
+            dynamicBuses.add(dc.ipi);
+            const rInit = getBusInit(steady, dc.ipr, psseCase.buses.get(dc.ipr));
+            const iInit = getBusInit(steady, dc.ipi, psseCase.buses.get(dc.ipi));
+            const fPort = lowerFactsOrHvdcToDae(
+              ctx,
+              rec,
+              schema.daeArchetype,
+              rInit.vm,
+              sbase,
+              dae.addNameExpr(`V_${dc.ipr}_r`),
+              dae.addNameExpr(`V_${dc.ipr}_i`),
+              fIdx++,
+              {
+                p0Mw,
+                q0Mvar: -qMag,
+                qInvMvar: -qMag,
+                vrInvExpr: dae.addNameExpr(`V_${dc.ipi}_r`),
+                viInvExpr: dae.addNameExpr(`V_${dc.ipi}_i`),
+                vInv0: iInit.vm,
+              },
+            );
+            pushBusCurrent(dc.ipr, fPort.irSysExpr, fPort.iiSysExpr);
+            if (fPort.irInvSysExpr !== undefined && fPort.iiInvSysExpr !== undefined) {
+              pushBusCurrent(dc.ipi, fPort.irInvSysExpr, fPort.iiInvSysExpr);
+            }
+            continue;
+          }
+        } else {
+          const vscIdx = psseCase.vscDc.findIndex((vsc, idx) => {
+            if (matchedVsc.has(idx) || vsc.mdc === 0) return false;
+            const vscName = vsc.name.trim().toUpperCase();
+            if (keyName && vscName === keyName) return true;
+            const meta = resolveVscMeta(vsc);
+            if (rec.ibus > 0 && (meta.ibus1 === rec.ibus || meta.ibus2 === rec.ibus)) return true;
+            return rec.ibus === 0 && (keyName === "1" || keyName === "");
+          });
+          const vsc = vscIdx >= 0 ? psseCase.vscDc[vscIdx] : undefined;
+          if (vsc) {
+            const meta = resolveVscMeta(vsc);
+            if (meta.ibus1 && meta.ibus2 && psseCase.buses.has(meta.ibus1) && psseCase.buses.has(meta.ibus2)) {
+              matchedVsc.add(vscIdx);
+              dynamicBuses.add(meta.ibus1);
+              dynamicBuses.add(meta.ibus2);
+              const rInit = getBusInit(steady, meta.ibus1, psseCase.buses.get(meta.ibus1));
+              const iInit = getBusInit(steady, meta.ibus2, psseCase.buses.get(meta.ibus2));
+              const fPort = lowerFactsOrHvdcToDae(
+                ctx,
+                rec,
+                schema.daeArchetype,
+                rInit.vm,
+                sbase,
+                dae.addNameExpr(`V_${meta.ibus1}_r`),
+                dae.addNameExpr(`V_${meta.ibus1}_i`),
+                fIdx++,
+                {
+                  p0Mw: meta.p0Mw,
+                  vrInvExpr: dae.addNameExpr(`V_${meta.ibus2}_r`),
+                  viInvExpr: dae.addNameExpr(`V_${meta.ibus2}_i`),
+                  vInv0: iInit.vm,
+                },
+              );
+              pushBusCurrent(meta.ibus1, fPort.irSysExpr, fPort.iiSysExpr);
+              if (fPort.irInvSysExpr !== undefined && fPort.iiInvSysExpr !== undefined) {
+                pushBusCurrent(meta.ibus2, fPort.irInvSysExpr, fPort.iiInvSysExpr);
+              }
+              continue;
+            }
+          }
+        }
+        // Fallback when DC link is attached by positive bus number without twoTerminalDc/vscDc record
+        if (rec.ibus > 0 && psseCase.buses.has(rec.ibus)) {
+          dynamicBuses.add(rec.ibus);
+          const bInit = getBusInit(steady, rec.ibus, psseCase.buses.get(rec.ibus));
+          const vrExpr = dae.addNameExpr(`V_${rec.ibus}_r`);
+          const viExpr = dae.addNameExpr(`V_${rec.ibus}_i`);
+          const fPort = lowerFactsOrHvdcToDae(ctx, rec, schema.daeArchetype, bInit.vm, sbase, vrExpr, viExpr, fIdx++);
+          pushBusCurrent(rec.ibus, fPort.irSysExpr, fPort.iiSysExpr);
         }
       } else if (
         (rec.category === "facts" || rec.category === "hvdc") &&
@@ -456,16 +683,17 @@ export function lowerPsseToDae(psseCase: PsseCase, options?: PsseDaeOptions): DA
           const v02 = Math.max(1e-4, bInit.vm * bInit.vm);
           const gLoad = totalPlPu / v02;
           const bLoad = totalQlPu / v02;
+          const shedScale = busLoadShedMult.get(busNum) ?? addReal(dae, 1.0);
           pushBusCurrent(
             busNum,
             mul(
               dae,
-              addReal(dae, -1.0),
+              mul(dae, addReal(dae, -1.0), shedScale),
               add(dae, mul(dae, addReal(dae, gLoad), vrExpr), mul(dae, addReal(dae, bLoad), viExpr)),
             ),
             mul(
               dae,
-              addReal(dae, -1.0),
+              mul(dae, addReal(dae, -1.0), shedScale),
               sub(dae, mul(dae, addReal(dae, gLoad), viExpr), mul(dae, addReal(dae, bLoad), vrExpr)),
             ),
           );
@@ -545,6 +773,8 @@ export interface PsseComponentLowerOptions {
   connectedInputPorts?: ReadonlySet<string> | undefined;
   deferInputDefaults?: boolean | undefined;
   smoothLimits?: boolean | undefined;
+  strict?: boolean | undefined;
+  diagnostics?: PsseDiagnostic[] | undefined;
 }
 
 /**
@@ -560,7 +790,23 @@ export function lowerPsseComponentToDae(
   options?: PsseComponentLowerOptions,
 ): PsseDeferredInputDefault[] {
   const upperModel = modelName.toUpperCase();
-  const schema = resolveDyrModelSchema(upperModel) ?? DYR_MODEL_SCHEMAS["GENROU"]!;
+  const resolvedSchema = resolveDyrModelSchema(upperModel);
+  if (!resolvedSchema) {
+    const strict = options?.strict ?? true;
+    const msg = `Unsupported or unlinked PSS/E dynamic model '${modelName}' in lowerPsseComponentToDae.`;
+    options?.diagnostics?.push({
+      severity: strict ? "error" : "warning",
+      code: "DYR_UNSUPPORTED_MODEL",
+      message: msg,
+      line: 0,
+      startOffset: 0,
+      endOffset: 0,
+    });
+    if (strict) {
+      throw new Error(msg);
+    }
+  }
+  const schema = resolvedSchema ?? DYR_MODEL_SCHEMAS["GENROU"]!;
   const defaults = {
     ...(PSSE_MODEL_DEFAULTS[upperModel] ?? PSSE_MODEL_DEFAULTS[schema.model] ?? PSSE_MODEL_DEFAULTS["GENROU"]!),
   };

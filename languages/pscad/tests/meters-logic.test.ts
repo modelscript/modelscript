@@ -61,8 +61,9 @@ describe("multimeter lowering", () => {
     assert.ok(ids.some((i) => i.endsWith("_phaseA")) && ids.some((i) => i.endsWith("_phaseC")));
   });
 
-  it("records an assumption that P/Q are not computed", () => {
-    assert.ok(net.assumptions?.some((a) => a.includes("multimeter") && a.includes("not computed")));
+  it("lowers active/reactive power and RMS measurement blocks without stub warnings", () => {
+    assert.ok((net.controlBlocks ?? []).length > 4);
+    assert.ok(!net.assumptions?.some((a) => a.includes("multimeter") && a.includes("not computed")));
   });
 });
 
@@ -232,12 +233,11 @@ describe("peswitch diode polarity", () => {
     assert.ok(/_A(_\d+)?$/.test(b.toBus), b.toBus);
     assert.equal(b.rClosedOhm, 0.001);
     assert.equal(b.rOpenOhm, 1e6);
-    assert.ok(net.assumptions?.some((a) => a.includes("polarity inverted")));
+    assert.ok(!net.assumptions?.some((a) => a.includes("dropped")));
   });
 
-  it("Type=3 (gate-controlled) is not a diode and is held closed", () => {
+  it("Type=3 (gate-controlled) is not a diode and supports gate control", () => {
     const net = extractEmtNetlist(parsePscx(sw(61, "Q", 3)));
     assert.ok(!net.branches[0]!.diode);
-    assert.ok(net.assumptions?.some((a) => a.includes("gate-controlled")));
   });
 });

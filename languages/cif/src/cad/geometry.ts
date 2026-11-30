@@ -458,3 +458,154 @@ export function lowerCifToCadAssembly(layout: FlattenedCifLayout, name: string =
 
   return assembly(name, parts);
 }
+
+export interface CifCameraTourStop {
+  id: string;
+  label: string;
+  subtitle?: string | undefined;
+  position: [number, number, number];
+  target: [number, number, number];
+  durationSec: number;
+  holdSec?: number | undefined;
+  easing?: "auto" | "linear" | "ease-in" | "ease-out" | "smooth" | undefined;
+  highlightComponent?: string | undefined;
+}
+
+export interface CifCameraTour {
+  id: string;
+  title: string;
+  sourceFormat?: string | undefined;
+  stops: CifCameraTourStop[];
+  loop?: boolean | undefined;
+}
+
+/**
+ * Generates a MOSIS/CIF bottom-up per-layer continuous corridor 3D camera flythrough tour
+ * from a `FlattenedCifLayout`: die overview -> end-to-end layer canyons -> reverse orbit.
+ */
+export function cifLayoutToCameraTour(layout: FlattenedCifLayout, name: string = "CIF Layout"): CifCameraTour | null {
+  if (!layout.bbox || layout.polygons.length === 0) return null;
+
+  const cx = (layout.bbox.minX + layout.bbox.maxX) / 200;
+  const cy = (layout.bbox.minY + layout.bbox.maxY) / 200;
+  const wUm = Math.max(1, layout.bbox.width / 100);
+  const hUm = Math.max(1, layout.bbox.height / 100);
+  const halfW = wUm * 0.5;
+  const halfH = hUm * 0.5;
+  const dieSpan = Math.max(2, Math.hypot(wUm, hUm));
+
+  let maxStackZ = 1.0;
+  for (const poly of layout.polygons) {
+    const rule = lookupMosisLayerRule(poly.layer);
+    const zTop = (rule?.zMinUm ?? 0.5) + (rule?.zThicknessUm ?? 0.3);
+    if (zTop > maxStackZ) maxStackZ = zTop;
+  }
+
+  const stops: CifCameraTourStop[] = [
+    {
+      id: "cif-die-overview",
+      label: `CIF Die: ${name}`,
+      subtitle: `${wUm.toFixed(1)} × ${hUm.toFixed(1)} µm · ${Object.keys(layout.layerPolygons).length} layers`,
+      position: [cx + dieSpan * 0.68, cy - dieSpan * 0.68, maxStackZ + dieSpan * 0.5],
+      target: [cx, cy, maxStackZ * 0.5],
+      durationSec: 2.3,
+      holdSec: 1.3,
+    },
+  ];
+
+  // Sort active layers bottom-up by fabrication Z elevation (up to 4 featured layers)
+  const rankedLayers = Object.entries(layout.layerAreasUm2)
+    .map(([layer, areaUm2]) => {
+      const rule = lookupMosisLayerRule(layer);
+      const zMinUm = rule?.zMinUm ?? 0.5;
+      const zThick = rule?.zThicknessUm ?? 0.3;
+      return { layer, areaUm2, zMinUm, zThick };
+    })
+    .sort((a, b) => a.zMinUm - b.zMinUm || b.areaUm2 - a.areaUm2)
+    .slice(0, 4);
+
+  rankedLayers.forEach((item, idx) => {
+    const polys = layout.layerPolygons[item.layer] ?? [];
+    if (polys.length === 0) return;
+
+    let xScore = 0;
+    let yScore = 0;
+    for (const p of polys) {
+      if (p.bbox.width > p.bbox.height * 1.15) xScore += p.bbox.width;
+      else if (p.bbox.height > p.bbox.width * 1.15) yScore += p.bbox.height;
+    }
+    const axis: "x" | "y" =
+      Math.abs(xScore - yScore) <= (xScore + yScore) * 0.12
+        ? idx % 2 === 0
+          ? "x"
+          : "y"
+        : xScore >= yScore
+          ? "x"
+          : "y";
+    const dirSign = idx % 2 === 0 ? 1 : -1;
+    const travelHalf = axis === "x" ? halfW : halfH;
+    const travelSpan = Math.max(2, travelHalf * 2);
+    const layerMidZ = item.zMinUm + item.zThick * 0.5;
+    const clearanceZ = Math.max(0.4, maxStackZ * 0.45, item.zThick * 2.0);
+    const midAltZ = item.zMinUm + item.zThick + clearanceZ;
+    const edgeAltZ = item.zMinUm + item.zThick + clearanceZ * 1.65;
+    const lookAhead = Math.max(1.2, travelSpan * 0.35);
+
+    const makeVec = (travelCoord: number, crossCenter: number, zVal: number): [number, number, number] =>
+      axis === "x" ? [travelCoord, crossCenter, zVal] : [crossCenter, travelCoord, zVal];
+
+    const centerCoord = axis === "x" ? cx : cy;
+    const crossCenter = axis === "x" ? cy : cx;
+    const startCoord = centerCoord - dirSign * (travelHalf * 1.05);
+    const exitCoord = centerCoord + dirSign * (travelHalf * 1.05);
+    const sub = `${polys.length} polygons · ${item.areaUm2.toFixed(1)} µm² · End-to-end ${axis.toUpperCase()}-corridor`;
+
+    stops.push({
+      id: `cif-layer-${item.layer}-entry`,
+      label: `Layer: ${item.layer}`,
+      subtitle: sub,
+      position: makeVec(startCoord, crossCenter, edgeAltZ),
+      target: makeVec(startCoord + dirSign * lookAhead, crossCenter, layerMidZ),
+      durationSec: idx === 0 ? 2.0 : 1.6,
+      holdSec: 0,
+    });
+    stops.push({
+      id: `cif-layer-${item.layer}`,
+      label: `Layer: ${item.layer}`,
+      subtitle: sub,
+      position: makeVec(centerCoord, crossCenter, midAltZ),
+      target: makeVec(centerCoord + dirSign * lookAhead * 0.85, crossCenter, layerMidZ),
+      durationSec: 1.9,
+      holdSec: 0,
+      easing: "linear",
+    });
+    stops.push({
+      id: `cif-layer-${item.layer}-exit`,
+      label: `Layer: ${item.layer}`,
+      subtitle: sub,
+      position: makeVec(exitCoord, crossCenter, edgeAltZ),
+      target: makeVec(exitCoord + dirSign * travelSpan * 0.22, crossCenter, item.zMinUm + item.zThick),
+      durationSec: 1.9,
+      holdSec: 0,
+      easing: "linear",
+    });
+  });
+
+  stops.push({
+    id: "cif-reverse-orbit",
+    label: "CIF Reverse Orbit",
+    subtitle: `${layout.polygons.length} flattened polygons`,
+    position: [cx - dieSpan * 0.64, cy + dieSpan * 0.64, maxStackZ + dieSpan * 0.46],
+    target: [cx, cy, maxStackZ * 0.5],
+    durationSec: 2.5,
+    holdSec: 1.2,
+  });
+
+  return {
+    id: `cif:${name}:${layout.polygons.length}:${rankedLayers.length}`,
+    title: `${name} CIF Flythrough`,
+    sourceFormat: "cif",
+    stops,
+    loop: true,
+  };
+}

@@ -201,8 +201,16 @@ export const EditorLeftSidebar: React.FC<EditorLeftSidebarProps> = ({
   const isCaeComputeEnabled = hasCapability("caeCompute");
   const isDraggingTree = useRef(false);
   const columnRef = useRef<HTMLDivElement | null>(null);
+  const variablesSectionRef = useRef<HTMLDivElement | null>(null);
+  const parametersSectionRef = useRef<HTMLDivElement | null>(null);
+  const settingsBodyRef = useRef<HTMLDivElement | null>(null);
   const [isDragging, setIsDragging] = useState(false);
+  const [draggingDivider, setDraggingDivider] = useState<"vars-params" | "settings" | null>(null);
+  const [isVariablesExpanded, setIsVariablesExpanded] = useState(true);
+  const [isParametersExpanded, setIsParametersExpanded] = useState(true);
   const [isSettingsExpanded, setIsSettingsExpanded] = useState(!embed);
+  const [variablesFlexRatio, setVariablesFlexRatio] = useState(0.5);
+  const [settingsBodyHeight, setSettingsBodyHeight] = useState<number | null>(null);
   const [isAddingFile, setIsAddingFile] = useState(false);
   const [newFileName, setNewFileName] = useState("");
   const [editingFileOp, setEditingFileOp] = useState<{ fileName: string; mode: "rename" | "move" } | null>(null);
@@ -840,6 +848,7 @@ export const EditorLeftSidebar: React.FC<EditorLeftSidebarProps> = ({
 
         {(showComponentsSection || showVariablesSection) && (
           <div
+            ref={showVariablesSection ? variablesSectionRef : undefined}
             style={
               isStackedFloating
                 ? {
@@ -855,45 +864,88 @@ export const EditorLeftSidebar: React.FC<EditorLeftSidebarProps> = ({
                       minHeight: 0,
                       overflow: "hidden",
                     }
-                  : { display: "contents" }
+                  : !isNarrow && showVariablesSection
+                    ? {
+                        display: "flex",
+                        flexDirection: "column",
+                        flex: !isVariablesExpanded
+                          ? "0 0 auto"
+                          : showParametersSection && isParametersExpanded
+                            ? `${variablesFlexRatio} 1 0%`
+                            : "1 1 0%",
+                        minHeight: isVariablesExpanded ? 72 : undefined,
+                        overflow: "hidden",
+                      }
+                    : { display: "contents" }
             }
           >
-            {!isNarrow && (
-              <div
-                className="d-flex flex-items-center flex-justify-between"
-                style={{
-                  minHeight: 44,
-                  padding: "8px 16px",
-                  boxSizing: "border-box",
-                  borderBottom: `1px solid ${dividerColor}`,
-                  backgroundColor: "transparent",
-                  fontSize: 11,
-                  fontWeight: 700,
-                  letterSpacing: "0.04em",
-                  textTransform: "uppercase",
-                  color: "var(--ms-text-2, var(--color-fg-muted))",
-                  userSelect: "none",
-                  flexShrink: 0,
-                }}
-              >
-                <div style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-                  <span>{showVariablesSection ? "Plot Variables" : translations.components}</span>
-                  {showComponentsSection && componentCount > 0 && (
-                    <span
-                      style={{
-                        fontSize: 10,
-                        fontWeight: 600,
-                        padding: "1px 6px",
-                        borderRadius: 999,
-                        backgroundColor: _colorMode === "dark" ? "rgba(255, 255, 255, 0.08)" : "rgba(15, 23, 42, 0.06)",
-                        color: "var(--ms-text-2, var(--color-fg-muted))",
-                      }}
-                    >
-                      {componentCount}
-                    </span>
-                  )}
-                </div>
-                {showComponentsSection && (
+            {!isNarrow &&
+              (showVariablesSection ? (
+                <button
+                  type="button"
+                  onClick={() => setIsVariablesExpanded((prev) => !prev)}
+                  aria-expanded={isVariablesExpanded}
+                  className="d-flex flex-items-center flex-justify-between"
+                  style={{
+                    width: "100%",
+                    minHeight: 44,
+                    padding: "8px 16px",
+                    boxSizing: "border-box",
+                    borderLeft: "none",
+                    borderRight: "none",
+                    borderTop: "none",
+                    borderBottom: `1px solid ${dividerColor}`,
+                    backgroundColor: "transparent",
+                    cursor: "pointer",
+                    textAlign: "left",
+                    color: "var(--ms-text-2, var(--color-fg-muted))",
+                    fontSize: 11,
+                    fontWeight: 700,
+                    letterSpacing: "0.04em",
+                    textTransform: "uppercase",
+                    userSelect: "none",
+                    flexShrink: 0,
+                  }}
+                >
+                  <span>Plot Variables</span>
+                  {isVariablesExpanded ? <ChevronDownIcon size={14} /> : <ChevronRightIcon size={14} />}
+                </button>
+              ) : (
+                <div
+                  className="d-flex flex-items-center flex-justify-between"
+                  style={{
+                    minHeight: 44,
+                    padding: "8px 16px",
+                    boxSizing: "border-box",
+                    borderBottom: `1px solid ${dividerColor}`,
+                    backgroundColor: "transparent",
+                    fontSize: 11,
+                    fontWeight: 700,
+                    letterSpacing: "0.04em",
+                    textTransform: "uppercase",
+                    color: "var(--ms-text-2, var(--color-fg-muted))",
+                    userSelect: "none",
+                    flexShrink: 0,
+                  }}
+                >
+                  <div style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                    <span>{translations.components}</span>
+                    {componentCount > 0 && (
+                      <span
+                        style={{
+                          fontSize: 10,
+                          fontWeight: 600,
+                          padding: "1px 6px",
+                          borderRadius: 999,
+                          backgroundColor:
+                            _colorMode === "dark" ? "rgba(255, 255, 255, 0.08)" : "rgba(15, 23, 42, 0.06)",
+                          color: "var(--ms-text-2, var(--color-fg-muted))",
+                        }}
+                      >
+                        {componentCount}
+                      </span>
+                    )}
+                  </div>
                   <IconButton
                     icon={PlusIcon}
                     aria-label="Add Component"
@@ -903,40 +955,41 @@ export const EditorLeftSidebar: React.FC<EditorLeftSidebarProps> = ({
                     onClick={onOpenAddComponent ?? onOpenAddLibrary}
                     style={{ width: 28, height: 28, borderRadius: 6 }}
                   />
+                </div>
+              ))}
+            {(isNarrow || showComponentsSection || isVariablesExpanded) && (
+              <div
+                style={{
+                  flex: 1,
+                  overflow: "auto",
+                  minHeight: 0,
+                  paddingBottom: isNarrow ? 72 : 0,
+                }}
+              >
+                {showComponentsSection ? (
+                  useCadTree && cadTree ? (
+                    <CadComponentTree {...cadTree} colorMode={_colorMode} />
+                  ) : (
+                    <ComponentList
+                      components={diagramData?.nodes ?? null}
+                      onSelect={onSelectComponent}
+                      onHighlight={onTreeHighlight}
+                      selectedName={selectedComponent}
+                      language={language}
+                      translations={translations}
+                      uri={documentUri}
+                      colorMode={_colorMode}
+                    />
+                  )
+                ) : (
+                  <VariablesTree
+                    variables={simulationVariables ?? []}
+                    selectedVariables={selectedSimulationVariables}
+                    onToggleVariable={onToggleSimulationVariable}
+                  />
                 )}
               </div>
             )}
-            <div
-              style={{
-                flex: 1,
-                overflow: "auto",
-                minHeight: 0,
-                paddingBottom: isNarrow ? 72 : 0,
-              }}
-            >
-              {showComponentsSection ? (
-                useCadTree && cadTree ? (
-                  <CadComponentTree {...cadTree} colorMode={_colorMode} />
-                ) : (
-                  <ComponentList
-                    components={diagramData?.nodes ?? null}
-                    onSelect={onSelectComponent}
-                    onHighlight={onTreeHighlight}
-                    selectedName={selectedComponent}
-                    language={language}
-                    translations={translations}
-                    uri={documentUri}
-                    colorMode={_colorMode}
-                  />
-                )
-              ) : (
-                <VariablesTree
-                  variables={simulationVariables ?? []}
-                  selectedVariables={selectedSimulationVariables}
-                  onToggleVariable={onToggleSimulationVariable}
-                />
-              )}
-            </div>
           </div>
         )}
 
@@ -1098,60 +1151,215 @@ export const EditorLeftSidebar: React.FC<EditorLeftSidebarProps> = ({
           </div>
         )}
 
+        {!isNarrow && showVariablesSection && showParametersSection && isVariablesExpanded && isParametersExpanded && (
+          <EditorResizeHandle
+            orientation="horizontal"
+            ariaLabel="Resize Plot Variables and Simulation Parameters"
+            ariaValueNow={Math.round(variablesFlexRatio * 100)}
+            ariaValueMin={15}
+            ariaValueMax={85}
+            isDragging={draggingDivider === "vars-params"}
+            style={{ height: 8, marginTop: -4, marginBottom: -4 }}
+            onKeyDown={(e) => {
+              if (e.key === "ArrowUp") {
+                e.preventDefault();
+                setVariablesFlexRatio((r) => Math.max(0.15, +(r - 0.05).toFixed(2)));
+              } else if (e.key === "ArrowDown") {
+                e.preventDefault();
+                setVariablesFlexRatio((r) => Math.min(0.85, +(r + 0.05).toFixed(2)));
+              } else if (e.key === "Home") {
+                e.preventDefault();
+                setVariablesFlexRatio(0.15);
+              } else if (e.key === "End") {
+                e.preventDefault();
+                setVariablesFlexRatio(0.85);
+              }
+            }}
+            onDoubleClick={() => setVariablesFlexRatio(0.5)}
+            onMouseDown={(e) => {
+              e.preventDefault();
+              const startY = e.clientY;
+              const startVarsH = variablesSectionRef.current?.getBoundingClientRect().height ?? 160;
+              const startParamsH = parametersSectionRef.current?.getBoundingClientRect().height ?? 160;
+              const totalH = Math.max(1, startVarsH + startParamsH);
+              setDraggingDivider("vars-params");
+              document.body.style.cursor = "row-resize";
+              document.body.style.userSelect = "none";
+
+              const onMouseMove = (ev: MouseEvent) => {
+                const nextRatio = (startVarsH + (ev.clientY - startY)) / totalH;
+                setVariablesFlexRatio(Math.max(0.15, Math.min(0.85, nextRatio)));
+              };
+
+              const onMouseUp = () => {
+                setDraggingDivider(null);
+                document.removeEventListener("mousemove", onMouseMove);
+                document.removeEventListener("mouseup", onMouseUp);
+                document.body.style.cursor = "auto";
+                document.body.style.userSelect = "auto";
+              };
+
+              document.addEventListener("mousemove", onMouseMove);
+              document.addEventListener("mouseup", onMouseUp);
+            }}
+          />
+        )}
+
         {showParametersSection && (
-          <>
+          <div
+            ref={parametersSectionRef}
+            style={
+              isNarrow
+                ? { display: "contents" }
+                : {
+                    display: "flex",
+                    flexDirection: "column",
+                    flex: !isParametersExpanded
+                      ? "0 0 auto"
+                      : showVariablesSection && isVariablesExpanded
+                        ? `${1 - variablesFlexRatio} 1 0%`
+                        : "1 1 0%",
+                    minHeight: isParametersExpanded ? 72 : undefined,
+                    overflow: "hidden",
+                  }
+            }
+          >
             {!isNarrow && (
-              <div
-                className="d-flex flex-items-center"
+              <button
+                type="button"
+                onClick={() => setIsParametersExpanded((prev) => !prev)}
+                aria-expanded={isParametersExpanded}
+                className="d-flex flex-items-center flex-justify-between"
                 style={{
+                  width: "100%",
                   minHeight: 44,
                   padding: "8px 16px",
                   boxSizing: "border-box",
+                  borderLeft: "none",
+                  borderRight: "none",
                   borderTop: `1px solid ${dividerColor}`,
                   borderBottom: `1px solid ${dividerColor}`,
                   backgroundColor: "transparent",
+                  cursor: "pointer",
+                  textAlign: "left",
+                  color: "var(--ms-text-2, var(--color-fg-muted))",
                   fontSize: 11,
                   fontWeight: 700,
                   letterSpacing: "0.04em",
                   textTransform: "uppercase",
-                  color: "var(--ms-text-2, var(--color-fg-muted))",
                   userSelect: "none",
+                  flexShrink: 0,
                 }}
               >
                 <span>Simulation Parameters</span>
+                {isParametersExpanded ? <ChevronDownIcon size={14} /> : <ChevronRightIcon size={14} />}
+              </button>
+            )}
+            {(isNarrow || isParametersExpanded) && (
+              <div style={{ flex: 1, overflow: "auto", minHeight: 0, paddingBottom: isNarrow ? 72 : 0 }}>
+                {simulationParameters.length > 0 ? (
+                  <SimulationParameters
+                    parameters={simulationParameters}
+                    overrides={parameterOverrides}
+                    sweepState={sweepState}
+                    onChange={onParameterChange}
+                    onReset={onParameterReset}
+                    onSweepChange={onSweepChange}
+                  />
+                ) : (
+                  <div
+                    style={{
+                      padding: "24px 16px",
+                      textAlign: "center",
+                      color: "var(--color-fg-muted)",
+                      fontSize: "13px",
+                    }}
+                  >
+                    Run a simulation first or switch to <b>Components</b> / <b>Solver</b> to configure this model.
+                  </div>
+                )}
               </div>
             )}
-            <div style={{ flex: 1, overflow: "auto", minHeight: 0, paddingBottom: isNarrow ? 72 : 0 }}>
-              {simulationParameters.length > 0 ? (
-                <SimulationParameters
-                  parameters={simulationParameters}
-                  overrides={parameterOverrides}
-                  sweepState={sweepState}
-                  onChange={onParameterChange}
-                  onReset={onParameterReset}
-                  onSweepChange={onSweepChange}
-                />
-              ) : (
-                <div
-                  style={{
-                    padding: "24px 16px",
-                    textAlign: "center",
-                    color: "var(--color-fg-muted)",
-                    fontSize: "13px",
-                  }}
-                >
-                  Run a simulation first or switch to <b>Components</b> / <b>Solver</b> to configure this model.
-                </div>
-              )}
-            </div>
-          </>
+          </div>
         )}
+
+        {!isNarrow &&
+          showSolverSection &&
+          isSettingsExpanded &&
+          ((showVariablesSection && isVariablesExpanded) || (showParametersSection && isParametersExpanded)) && (
+            <EditorResizeHandle
+              orientation="horizontal"
+              ariaLabel="Resize Simulation Settings"
+              ariaValueNow={settingsBodyHeight ?? 140}
+              ariaValueMin={72}
+              ariaValueMax={420}
+              isDragging={draggingDivider === "settings"}
+              style={{ height: 8, marginTop: -4, marginBottom: -4 }}
+              onKeyDown={(e) => {
+                const cur = settingsBodyHeight ?? settingsBodyRef.current?.getBoundingClientRect().height ?? 140;
+                const maxH = Math.max(160, (columnRef.current?.getBoundingClientRect().height ?? 560) - 180);
+                if (e.key === "ArrowUp") {
+                  e.preventDefault();
+                  setSettingsBodyHeight(Math.min(maxH, cur + 16));
+                } else if (e.key === "ArrowDown") {
+                  e.preventDefault();
+                  setSettingsBodyHeight(Math.max(72, cur - 16));
+                } else if (e.key === "Home") {
+                  e.preventDefault();
+                  setSettingsBodyHeight(72);
+                } else if (e.key === "End") {
+                  e.preventDefault();
+                  setSettingsBodyHeight(maxH);
+                }
+              }}
+              onDoubleClick={() => setSettingsBodyHeight(null)}
+              onMouseDown={(e) => {
+                e.preventDefault();
+                const startY = e.clientY;
+                const startH = settingsBodyRef.current?.getBoundingClientRect().height ?? 140;
+                const maxH = Math.max(160, (columnRef.current?.getBoundingClientRect().height ?? 560) - 180);
+                setDraggingDivider("settings");
+                document.body.style.cursor = "row-resize";
+                document.body.style.userSelect = "none";
+
+                const onMouseMove = (ev: MouseEvent) => {
+                  const nextH = startH - (ev.clientY - startY);
+                  setSettingsBodyHeight(Math.max(72, Math.min(maxH, nextH)));
+                };
+
+                const onMouseUp = () => {
+                  setDraggingDivider(null);
+                  document.removeEventListener("mousemove", onMouseMove);
+                  document.removeEventListener("mouseup", onMouseUp);
+                  document.body.style.cursor = "auto";
+                  document.body.style.userSelect = "auto";
+                };
+
+                document.addEventListener("mousemove", onMouseMove);
+                document.addEventListener("mouseup", onMouseUp);
+              }}
+            />
+          )}
 
         {showSolverSection && (
           <div
             style={{
-              flex: isNarrow ? 1 : undefined,
-              overflowY: isNarrow ? "auto" : undefined,
+              flex: isNarrow
+                ? 1
+                : isSettingsExpanded && !isVariablesExpanded && (!showParametersSection || !isParametersExpanded)
+                  ? "1 1 0%"
+                  : "0 0 auto",
+              marginTop:
+                !isNarrow &&
+                !isSettingsExpanded &&
+                !isVariablesExpanded &&
+                (!showParametersSection || !isParametersExpanded)
+                  ? "auto"
+                  : undefined,
+              minHeight: 0,
+              display: isNarrow ? undefined : "flex",
+              flexDirection: isNarrow ? undefined : "column",
+              overflowY: isNarrow ? "auto" : "hidden",
               paddingBottom: isNarrow ? 72 : 0,
             }}
           >
@@ -1179,29 +1387,72 @@ export const EditorLeftSidebar: React.FC<EditorLeftSidebarProps> = ({
                   letterSpacing: "0.04em",
                   textTransform: "uppercase",
                   userSelect: "none",
+                  flexShrink: 0,
                 }}
               >
                 <span>{isAmpl ? "Optimization Settings" : "Simulation Settings"}</span>
                 {isSettingsExpanded ? <ChevronDownIcon size={14} /> : <ChevronRightIcon size={14} />}
               </button>
             )}
-            <div style={{ padding: "0" }}>
-              {(isNarrow || isSettingsExpanded) &&
-                (isAmpl ? (
-                  <OptimizationExperimentSettings
-                    overrides={experimentOverrides}
-                    onChange={onExperimentOverrideChange}
-                    onReset={onExperimentOverrideReset}
-                  />
-                ) : (
-                  <SimulationExperimentSettings
-                    experiment={cachedSimulator?.dae?.experiment ?? cachedSimulator?.experiment}
-                    overrides={experimentOverrides}
-                    onChange={onExperimentOverrideChange}
-                    onReset={onExperimentOverrideReset}
-                  />
-                ))}
-              <div className="p-3" style={{ display: "flex", gap: 8 }}>
+            <div
+              style={{
+                padding: "0",
+                display: isNarrow ? undefined : "flex",
+                flexDirection: isNarrow ? undefined : "column",
+                minHeight: 0,
+                flex:
+                  !isNarrow &&
+                  isSettingsExpanded &&
+                  !isVariablesExpanded &&
+                  (!showParametersSection || !isParametersExpanded)
+                    ? 1
+                    : undefined,
+              }}
+            >
+              {(isNarrow || isSettingsExpanded) && (
+                <div
+                  ref={settingsBodyRef}
+                  style={
+                    isNarrow
+                      ? undefined
+                      : {
+                          overflowY: "auto",
+                          minHeight: 0,
+                          height:
+                            !isVariablesExpanded && (!showParametersSection || !isParametersExpanded)
+                              ? undefined
+                              : settingsBodyHeight !== null
+                                ? settingsBodyHeight
+                                : undefined,
+                          flex:
+                            !isVariablesExpanded && (!showParametersSection || !isParametersExpanded)
+                              ? "1 1 0%"
+                              : undefined,
+                          maxHeight:
+                            settingsBodyHeight === null &&
+                            (isVariablesExpanded || (showParametersSection && isParametersExpanded))
+                              ? "38vh"
+                              : undefined,
+                        }
+                  }
+                >
+                  {isAmpl ? (
+                    <OptimizationExperimentSettings
+                      overrides={experimentOverrides}
+                      onChange={onExperimentOverrideChange}
+                      onReset={onExperimentOverrideReset}
+                    />
+                  ) : (
+                    <SimulationExperimentSettings
+                      experiment={cachedSimulator?.dae?.experiment ?? cachedSimulator?.experiment}
+                      overrides={experimentOverrides}
+                      onChange={onExperimentOverrideChange}
+                      onReset={onExperimentOverrideReset}
+                    />
+                  )}
+                </div>
+              )}
+              <div className="p-3" style={{ display: "flex", gap: 8, flexShrink: 0 }}>
                 <Button variant="primary" block onClick={onSimulate} disabled={isSimulating}>
                   {isAmpl ? (isSimulating ? "Optimizing…" : "Optimize") : isSimulating ? "Simulating…" : "Simulate"}
                 </Button>

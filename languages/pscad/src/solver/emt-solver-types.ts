@@ -4,6 +4,7 @@ import type { FmiLsEmtCompanionInstance } from "@modelscript/exchange";
 import type { SparseCCSMatrix, SparseLUFactors, SparseTripletBuilder } from "@modelscript/runtime";
 import type { EmtdcRegisteredUdm, EmtdcWasmMachinaDllRunner } from "../script/emtdc-abi-bridge.js";
 import type { EmtCustomFortranBlock, EmtNetlist } from "../types.js";
+import type { CsmfEvaluatorSnapshot } from "./csmf-evaluator.js";
 import { type NConductorUlmData, type UniversalLineModelData } from "./universal-line-model.js";
 
 export interface PscadSnapshot {
@@ -11,7 +12,20 @@ export interface PscadSnapshot {
   timestampSec: number;
   nominalFrequencyHz: number;
   busVoltages: Record<string, { va: number; vb: number; vc: number }>;
-  branchHistories: Record<string, { iHistA: number; iHistB: number; iHistC: number }>;
+  branchHistories: Record<
+    string,
+    {
+      iHistA: number;
+      iHistB: number;
+      iHistC: number;
+      vCapA?: number | undefined;
+      vCapB?: number | undefined;
+      vCapC?: number | undefined;
+      iPrevA?: number | undefined;
+      iPrevB?: number | undefined;
+      iPrevC?: number | undefined;
+    }
+  >;
   bergeronBuffers?:
     | Record<
         string,
@@ -32,8 +46,147 @@ export interface PscadSnapshot {
         }
       >
     | undefined;
-  syncGenerators?: Record<string, { deltaRad: number; omegaRadSec: number }> | undefined;
+  ulmBuffers?:
+    | Record<
+        string,
+        {
+          ptr: number;
+          bKBuf: number[][];
+          bMBuf: number[][];
+          xYk: number[][];
+          xYm: number[][];
+          xHk: number[][][];
+          xHm: number[][][];
+          iHistK: number[];
+          iHistM: number[];
+        }
+      >
+    | undefined;
+  nUlmBuffers?:
+    | Record<
+        string,
+        {
+          ptr: number;
+          iHistK: number[];
+          iHistM: number[];
+          statesYk: number[][];
+          statesYm: number[][];
+          hGroups: Array<{
+            ringK: number[][];
+            ringM: number[][];
+            statesHk: number[][];
+            statesHm: number[][];
+          }>;
+        }
+      >
+    | undefined;
+  syncGenerators?:
+    | Record<
+        string,
+        {
+          deltaRad: number;
+          omegaRadSec: number;
+          eqPrimePu?: number | undefined;
+          edPrimePu?: number | undefined;
+          eqSubPu?: number | undefined;
+          edSubPu?: number | undefined;
+          efPu?: number | undefined;
+          pmPu?: number | undefined;
+          iHistA?: number | undefined;
+          iHistB?: number | undefined;
+          iHistC?: number | undefined;
+          torsionalMasses?: Array<{ deltaRad: number; omegaRadSec: number }> | undefined;
+        }
+      >
+    | undefined;
+  satXfmrs?:
+    | Record<
+        string,
+        {
+          fluxA: number;
+          fluxB: number;
+          fluxC: number;
+          vPrevA: number;
+          vPrevB: number;
+          vPrevC: number;
+          iMagA: number;
+          iMagB: number;
+          iMagC: number;
+          mA: number;
+          mB: number;
+          mC: number;
+          hPrevA: number;
+          hPrevB: number;
+          hPrevC: number;
+        }
+      >
+    | undefined;
+  converterBridges?:
+    | Record<
+        string,
+        {
+          iHistChokeA: number;
+          iHistChokeB: number;
+          iHistChokeC: number;
+          vDcVolts: number;
+          iDcAmp: number;
+          thetaPll: number;
+          intErrD: number;
+          intErrQ: number;
+          intErrVdc: number;
+          vPoleA: number;
+          vPoleB: number;
+          vPoleC: number;
+          muRad: number;
+          gammaRad: number;
+        }
+      >
+    | undefined;
+  fmuStates?: Record<string, { iqState: number }> | undefined;
+  indMachines?: Record<string, { eInternalPu: number; slip: number; thetaR: number }> | undefined;
+  csmfState?: CsmfEvaluatorSnapshot | undefined;
+  relayStates?:
+    | Record<
+        string,
+        {
+          timerSec: number;
+          tripped: boolean;
+          dftIdx: number;
+          sampleCount: number;
+          vaBuf: number[];
+          iaBuf: number[];
+          secIaBuf: number[];
+          prevVa: number;
+          prevIa: number;
+          prevSecIa: number;
+          vMemRe: number;
+          vMemIm: number;
+          ctFluxVs: number;
+          prevZAngleRad: number;
+          freqEstHz: number;
+          smoothRocofHzPerSec: number;
+        }
+      >
+    | undefined;
+  busSources?:
+    | Array<{
+        busIdx: number;
+        sources: Array<{
+          iHistA?: number | undefined;
+          iHistB?: number | undefined;
+          iHistC?: number | undefined;
+          prevEA?: number | undefined;
+          prevEB?: number | undefined;
+          prevEC?: number | undefined;
+          prevIA?: number | undefined;
+          prevIB?: number | undefined;
+          prevIC?: number | undefined;
+          lastStep?: number | undefined;
+        }>;
+      }>
+    | undefined;
   switchStates?: Record<string, boolean> | undefined;
+  switchPhaseClosed?: Record<string, [boolean, boolean, boolean]> | undefined;
 }
 
 export interface EmtBoundaryFeed {
@@ -149,6 +302,20 @@ export interface CompanionBranch {
   iHistA: number;
   iHistB: number;
   iHistC: number;
+  /** True when R, L, C are connected in series with tracked capacitor voltage vCap and current iPrev. */
+  isSeriesRlc?: boolean | undefined;
+  vCapA?: number | undefined;
+  vCapB?: number | undefined;
+  vCapC?: number | undefined;
+  iPrevA?: number | undefined;
+  iPrevB?: number | undefined;
+  iPrevC?: number | undefined;
+  hasZeroSeqSeries?: boolean | undefined;
+  gEq1?: number | undefined;
+  gEq0?: number | undefined;
+  r0Ohm?: number | undefined;
+  l0Henry?: number | undefined;
+  c0Farad?: number | undefined;
   ia: Float64Array;
   ib: Float64Array;
   ic: Float64Array;
@@ -228,6 +395,10 @@ export interface SyncGenState {
   xqPu: number;
   xdPrimePu: number;
   xqPrimePu: number;
+  td0pSec?: number | undefined;
+  td0ppSec?: number | undefined;
+  tq0pSec?: number | undefined;
+  tq0ppSec?: number | undefined;
   hSec: number;
   dampingPu: number;
   pmPu: number;
@@ -308,6 +479,7 @@ export interface ConverterBridgeRuntimeState {
   vPoleC: number;
   muRad: number;
   gammaRad: number;
+  vAcRmsFiltered?: number | undefined;
   ia: Float64Array;
   ib: Float64Array;
   ic: Float64Array;
@@ -614,6 +786,8 @@ export interface EmtWasmExports {
   emt_get_factorization_count?: (solverPtr: number) => number;
   emt_get_machine_speed_pu?: (solverPtr: number, macIdx: number) => number;
   emt_get_machine_angle_deg?: (solverPtr: number, macIdx: number) => number;
+  emt_reset?: (solverPtr: number) => void;
+  atomicChunkFree?: (ptr: number) => void;
 }
 
 export interface SwitchState {
@@ -697,6 +871,13 @@ export interface CachedTopologyLu {
         xThPhase: [Float64Array, Float64Array, Float64Array];
       }>
     | undefined;
+  zSatPorts?: Float64Array | undefined;
+  satThevenin?:
+    | Array<{
+        zThPhase: [number, number, number];
+        xThPhase: [Float64Array, Float64Array, Float64Array];
+      }>
+    | undefined;
 }
 
 export interface NUlmLineRuntimeState {
@@ -762,6 +943,11 @@ export interface SatXfmrRuntimeState {
   hPrevA: number;
   hPrevB: number;
   hPrevC: number;
+  windingConnection?: "Yg-Yg" | "Yg-D" | "D-Yg" | "D-D" | undefined;
+  isDeltaPrimary?: boolean | undefined;
+  lUnsatH?: number | undefined;
+  zThPhase?: [number, number, number] | undefined;
+  xThPhase?: [Float64Array, Float64Array, Float64Array] | undefined;
 }
 
 export interface RelayRuntimeState {
@@ -825,6 +1011,14 @@ export interface EmtSolveLoopState {
   arrRes: Float64Array | null;
   arrDelta: Float64Array | null;
   arrJac: Float64Array | null;
+  nSat: number;
+  satM: number;
+  satV0: Float64Array | null;
+  satCurr: Float64Array | null;
+  satRes: Float64Array | null;
+  satDelta: Float64Array | null;
+  satJac: Float64Array | null;
+  preStepBranchHist: Float64Array;
   switchedBusInterpolation: Map<number, number>;
   relayRuntimeStates: RelayRuntimeState[];
   mmcRuntimeStates: MmcRuntimeState[];
@@ -845,7 +1039,17 @@ export interface EmtStepSessionCheckpoint {
   vbPrevStep: Float64Array;
   vcPrevStep: Float64Array;
   vPreStep3: Float64Array;
-  branchHistories: Array<{ iHistA: number; iHistB: number; iHistC: number }>;
+  branchHistories: Array<{
+    iHistA: number;
+    iHistB: number;
+    iHistC: number;
+    vCapA?: number | undefined;
+    vCapB?: number | undefined;
+    vCapC?: number | undefined;
+    iPrevA?: number | undefined;
+    iPrevB?: number | undefined;
+    iPrevC?: number | undefined;
+  }>;
   bergeronStates: Array<{
     ptr: number;
     vkBufA: Float64Array;
@@ -882,6 +1086,7 @@ export interface EmtNetworkMatrixState {
   sparseFactors: SparseLUFactors | null;
   colPerm: Int32Array | undefined;
   zArresterPorts: Float64Array;
+  zSatPorts: Float64Array;
   luFactorizationCount: number;
   luCacheHitsCount: number;
 }

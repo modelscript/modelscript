@@ -170,3 +170,103 @@ export function toolpathToCad(summary: ToolpathSummary, options: SweptVolumeOpti
     estimatedSweptVolumeMm3,
   };
 }
+
+export interface GCodeCameraTourStop {
+  id: string;
+  label: string;
+  subtitle?: string | undefined;
+  position: [number, number, number];
+  target: [number, number, number];
+  durationSec: number;
+  holdSec?: number | undefined;
+  easing?: "auto" | "linear" | "ease-in" | "ease-out" | "smooth" | undefined;
+  highlightComponent?: string | undefined;
+}
+
+export interface GCodeCameraTour {
+  id: string;
+  title: string;
+  sourceFormat?: string | undefined;
+  stops: GCodeCameraTourStop[];
+  loop?: boolean | undefined;
+}
+
+/**
+ * Generates a CNC toolpath chase-cam flythrough tour from a `ToolpathSummary`,
+ * framing the workpiece overview followed by cutting passes along the path tangent.
+ */
+export function toolpathToCameraTour(summary: ToolpathSummary, programName?: string): GCodeCameraTour | null {
+  if (!summary.segments || summary.segments.length === 0) return null;
+
+  const bb = summary.boundingBox;
+  const cx = (bb.minX + bb.maxX) * 0.5;
+  const cy = (bb.minY + bb.maxY) * 0.5;
+  const cz = (bb.minZ + bb.maxZ) * 0.5;
+  const span = Math.max(10, Math.hypot(bb.maxX - bb.minX, bb.maxY - bb.minY, bb.maxZ - bb.minZ));
+  const titleName = programName ?? (summary.programName || "CNC Toolpath");
+
+  const stops: GCodeCameraTourStop[] = [
+    {
+      id: "gcode-overview",
+      label: `Program: ${titleName}`,
+      subtitle: `${summary.segments.length} segments · ${summary.cuttingLengthMm.toFixed(1)} mm cut`,
+      position: [cx + span * 0.85, cy - span * 0.85, cz + span * 0.72],
+      target: [cx, cy, cz],
+      durationSec: 2.3,
+      holdSec: 1.2,
+    },
+  ];
+
+  const cutting = summary.segments.filter((s) => s.kind !== "rapid" && s.kind !== "dwell" && s.lengthMm > 1e-4);
+  const pool = cutting.length > 0 ? cutting : summary.segments.filter((s) => s.lengthMm > 1e-4);
+  const sampleCount = Math.min(4, pool.length);
+  const chaseDist = Math.max(8, span * 0.28);
+
+  for (let i = 0; i < sampleCount; i++) {
+    const idx = sampleCount === 1 ? 0 : Math.floor((i * (pool.length - 1)) / (sampleCount - 1));
+    const seg = pool[idx]!;
+    const mx = (seg.start.x + seg.end.x) * 0.5;
+    const my = (seg.start.y + seg.end.y) * 0.5;
+    const mz = (seg.start.z + seg.end.z) * 0.5;
+    const dx = seg.end.x - seg.start.x;
+    const dy = seg.end.y - seg.start.y;
+    const xyLen = Math.hypot(dx, dy);
+    const tx = xyLen > 1e-5 ? dx / xyLen : 1;
+    const ty = xyLen > 1e-5 ? dy / xyLen : 0;
+
+    stops.push({
+      id: `gcode-pass-${i}-${seg.blockLine}`,
+      label: `Cut Pass ${i + 1}: ${seg.kind.toUpperCase()}`,
+      subtitle: `Z=${seg.end.z.toFixed(2)} mm · F${Math.round(seg.feedrateMmPerMin)}`,
+      position: [
+        mx - tx * chaseDist - ty * chaseDist * 0.45,
+        my - ty * chaseDist + tx * chaseDist * 0.45,
+        mz + chaseDist * 0.65,
+      ],
+      target: [mx + tx * chaseDist * 0.35, my + ty * chaseDist * 0.35, mz],
+      durationSec: 2.0,
+      holdSec: 0,
+      ...(i > 0 ? { easing: "linear" as const } : {}),
+    });
+  }
+
+  if (sampleCount > 0) {
+    stops.push({
+      id: "gcode-reverse-overview",
+      label: "Workpiece Reverse Orbit",
+      subtitle: `${summary.holeCount} holes · ${(summary.totalCycleTimeSec / 60).toFixed(1)} min`,
+      position: [cx - span * 0.82, cy + span * 0.82, cz + span * 0.68],
+      target: [cx, cy, cz],
+      durationSec: 2.4,
+      holdSec: 1.0,
+    });
+  }
+
+  return {
+    id: `gcode:${titleName}:${summary.segments.length}:${summary.cuttingLengthMm.toFixed(1)}`,
+    title: `${titleName} Toolpath Flythrough`,
+    sourceFormat: "gcode",
+    stops,
+    loop: true,
+  };
+}

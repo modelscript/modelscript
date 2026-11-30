@@ -11,6 +11,7 @@
  */
 
 import { luFactorFlat, luSolveFlat } from "@modelscript/runtime/wasm_gaussian.js";
+import { getSimulateWasmSync } from "../../wasm/simulate-wasm.js";
 
 export interface WaterNodeDef {
   id: string;
@@ -186,51 +187,115 @@ export function calculateWaterNetworkSensitivities(
     }
   }
 
-  // 3. Invert reduced admittance matrix to obtain head sensitivity
-  const S_free = Array.from({ length: nFree }, () => new Float64Array(nFree));
+  // 3. Invert reduced admittance matrix to obtain head & pipe-flow sensitivities
+  const S_H = new Float32Array(N * N);
+  let solvedViaWasm = false;
+
   if (nFree > 0) {
-    const fact = luFactorFlat(Yred, nFree);
-    const e = new Float64Array(nFree);
-    for (let col = 0; col < nFree; col++) {
-      e.fill(0);
-      e[col] = 1.0;
-      luSolveFlat(fact, e);
-      for (let row = 0; row < nFree; row++) {
-        S_free[row]![col] = e[row]!;
+    const w = getSimulateWasmSync();
+    if (w) {
+      const jacPtr = w.alloc(nFree * nFree * 8);
+      const pFromPtr = P > 0 ? w.alloc(P * 4) : 0;
+      const pToPtr = P > 0 ? w.alloc(P * 4) : 0;
+      const pCondPtr = P > 0 ? w.alloc(P * 8) : 0;
+      const outDhPtr = w.alloc(nFree * nFree * 8);
+      const outDqPipePtr = P > 0 ? w.alloc(P * nFree * 8) : 0;
+      try {
+        new Float64Array(w.memory.buffer, jacPtr, nFree * nFree).set(Yred);
+        if (P > 0) {
+          const pFrom = new Int32Array(w.memory.buffer, pFromPtr, P);
+          const pTo = new Int32Array(w.memory.buffer, pToPtr, P);
+          const pCond = new Float64Array(w.memory.buffer, pCondPtr, P);
+          for (let p = 0; p < P; p++) {
+            pFrom[p] = nodeToFreeMap[pipeFromNodes[p]!]!;
+            pTo[p] = nodeToFreeMap[pipeToNodes[p]!]!;
+            pCond[p] = pipeConductances[p]!;
+          }
+        }
+        const ok = w.water_gga_sensitivity_solve(nFree, P, jacPtr, pFromPtr, pToPtr, pCondPtr, outDhPtr, outDqPipePtr);
+        if (ok === 1) {
+          const dH = new Float64Array(w.memory.buffer, outDhPtr, nFree * nFree);
+          for (let i = 0; i < N; i++) {
+            const fi = nodeToFreeMap[i]!;
+            if (fi < 0) continue;
+            for (let j = 0; j < N; j++) {
+              const fj = nodeToFreeMap[j]!;
+              if (fj < 0) continue;
+              S_H[i * N + j] = dH[fi * nFree + fj]!;
+            }
+          }
+          if (P > 0 && outDqPipePtr !== 0) {
+            const dqPipe = new Float64Array(w.memory.buffer, outDqPipePtr, P * nFree);
+            for (let p = 0; p < P; p++) {
+              const fu = nodeToFreeMap[pipeFromNodes[p]!]!;
+              const fv = nodeToFreeMap[pipeToNodes[p]!]!;
+              const dqu = fu >= 0 ? dqPipe[p * nFree + fu]! : 0.0;
+              const dqv = fv >= 0 ? dqPipe[p * nFree + fv]! : 0.0;
+              let factor = 1.0 - (dqu - dqv);
+              if (Math.abs(factor) < 1e-4) {
+                factor = factor >= 0 ? 1e-4 : -1e-4;
+              }
+              pipeOutageFactors[p] = factor;
+            }
+          }
+          solvedViaWasm = true;
+        }
+      } finally {
+        w.free(jacPtr);
+        if (pFromPtr !== 0) w.free(pFromPtr);
+        if (pToPtr !== 0) w.free(pToPtr);
+        if (pCondPtr !== 0) w.free(pCondPtr);
+        w.free(outDhPtr);
+        if (outDqPipePtr !== 0) w.free(outDqPipePtr);
       }
     }
   }
 
-  // 4. Expand to full N x N S_H matrix
-  const S_H = new Float32Array(N * N);
-  for (let i = 0; i < N; i++) {
-    const fi = nodeToFreeMap[i]!;
-    if (fi < 0) continue; // Fixed head nodes have zero sensitivity
-    for (let j = 0; j < N; j++) {
-      const fj = nodeToFreeMap[j]!;
-      if (fj < 0) continue;
-      S_H[i * N + j] = S_free[fi]![fj]!;
+  if (!solvedViaWasm) {
+    const S_free = Array.from({ length: nFree }, () => new Float64Array(nFree));
+    if (nFree > 0) {
+      const fact = luFactorFlat(Yred, nFree);
+      const e = new Float64Array(nFree);
+      for (let col = 0; col < nFree; col++) {
+        e.fill(0);
+        e[col] = 1.0;
+        luSolveFlat(fact, e);
+        for (let row = 0; row < nFree; row++) {
+          S_free[row]![col] = e[row]!;
+        }
+      }
     }
-  }
 
-  // 5. Calculate dipole factors for each pipe
-  // factor_p = 1 - y_p * (S_uu + S_vv - 2 * S_uv)
-  for (let p = 0; p < P; p++) {
-    const u = pipeFromNodes[p]!;
-    const v = pipeToNodes[p]!;
-    const y = pipeConductances[p]!;
-
-    const s_uu = S_H[u * N + u]!;
-    const s_vv = S_H[v * N + v]!;
-    const s_uv = S_H[u * N + v]!;
-
-    const effImpedance = s_uu + s_vv - 2.0 * s_uv;
-    let factor = 1.0 - y * effImpedance;
-    if (Math.abs(factor) < 1e-4) {
-      // Bridge line / subnetwork isolation
-      factor = factor >= 0 ? 1e-4 : -1e-4;
+    // 4. Expand to full N x N S_H matrix
+    for (let i = 0; i < N; i++) {
+      const fi = nodeToFreeMap[i]!;
+      if (fi < 0) continue; // Fixed head nodes have zero sensitivity
+      for (let j = 0; j < N; j++) {
+        const fj = nodeToFreeMap[j]!;
+        if (fj < 0) continue;
+        S_H[i * N + j] = S_free[fi]![fj]!;
+      }
     }
-    pipeOutageFactors[p] = factor;
+
+    // 5. Calculate dipole factors for each pipe
+    // factor_p = 1 - y_p * (S_uu + S_vv - 2 * S_uv)
+    for (let p = 0; p < P; p++) {
+      const u = pipeFromNodes[p]!;
+      const v = pipeToNodes[p]!;
+      const y = pipeConductances[p]!;
+
+      const s_uu = S_H[u * N + u]!;
+      const s_vv = S_H[v * N + v]!;
+      const s_uv = S_H[u * N + v]!;
+
+      const effImpedance = s_uu + s_vv - 2.0 * s_uv;
+      let factor = 1.0 - y * effImpedance;
+      if (Math.abs(factor) < 1e-4) {
+        // Bridge line / subnetwork isolation
+        factor = factor >= 0 ? 1e-4 : -1e-4;
+      }
+      pipeOutageFactors[p] = factor;
+    }
   }
 
   return {

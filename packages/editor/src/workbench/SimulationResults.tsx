@@ -20,7 +20,18 @@ import { loadInitialSnapshotFromJson } from "./util/initial-snapshot-store";
 
 export type { SimulationResultsProps };
 
-const BASELINE_GLOBAL_KEY = "modelscript:simulation-baseline";
+const BASELINE_SCOPE_PREFIX = "modelscript:simulation-baseline";
+const POWER_DIALECTS = new Set([
+  "pscad",
+  "psse",
+  "opendss",
+  "powerfactory",
+  "atp",
+  "comtrade",
+  "cgmes",
+  "matpower",
+  "rtds",
+]);
 
 export function SimulationResults({
   jobId,
@@ -31,6 +42,9 @@ export function SimulationResults({
   selectedVariables: propSelectedVariables,
   onVariablesLoaded,
   colorMode: propColorMode,
+  compact = false,
+  dialect,
+  xAxisLabel,
   modelName,
   onRetry,
   complianceReport,
@@ -39,6 +53,7 @@ export function SimulationResults({
   const editorHost = useEditorHost();
   const { theme } = useTheme();
   const colorMode = propColorMode || (theme === "dark" ? "dark" : "light");
+  const isPowerDialect = Boolean(dialect && POWER_DIALECTS.has(dialect.toLowerCase()));
   const [data, setData] = useState<Record<string, number | string>[]>(localData || []);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(externalError || null);
@@ -48,6 +63,7 @@ export function SimulationResults({
   const [isDualY, setIsDualY] = useState(false);
   const [preferCanvas, setPreferCanvas] = useState(false);
   const [sharedViewport, setSharedViewport] = useState<ViewportRange>({});
+  const [showPlayback, setShowPlayback] = useState(false);
   const [rtpPlaying, setRtpPlaying] = useState(false);
   const [rtpIndex, setRtpIndex] = useState(0);
   const [xAxisVar, setXAxisVar] = useState<string>("time");
@@ -89,6 +105,7 @@ export function SimulationResults({
     const frames = pscadExports?.graphFrames;
     if (frames && frames.length > 0 && (frames.length > 1 || frames.some((f) => f.kind === "poly"))) {
       setIsMultiTrack(true);
+      setIsDualY(false);
     }
   }, [pscadExports?.graphFrames]);
 
@@ -99,27 +116,22 @@ export function SimulationResults({
     }
   }, [propSelectedVariables, allVars]);
 
-  const hasIeee2800Channels = Boolean(complianceReport);
+  const baselineScopeKey = modelName || jobId ? `${BASELINE_SCOPE_PREFIX}:${modelName || jobId}` : null;
 
-  const baselineScopeKey = modelName || jobId ? `${BASELINE_GLOBAL_KEY}:${modelName || jobId}` : null;
-
-  // Baseline comparison state (Run A vs Run B)
+  // Baseline comparison state (Run A vs Run B), strictly scoped per model/job
   const [baselineData, setBaselineData] = useState<Record<string, number | string>[] | null>(() => {
+    if (!baselineScopeKey) return null;
     try {
-      const stored =
-        (baselineScopeKey ? sessionStorage.getItem(baselineScopeKey) : null) ??
-        sessionStorage.getItem(BASELINE_GLOBAL_KEY);
+      const stored = sessionStorage.getItem(baselineScopeKey);
       return stored ? JSON.parse(stored) : null;
     } catch {
       return null;
     }
   });
   const [isComparingBaseline, setIsComparingBaseline] = useState<boolean>(() => {
+    if (!baselineScopeKey) return false;
     try {
-      return Boolean(
-        (baselineScopeKey ? sessionStorage.getItem(baselineScopeKey) : null) ??
-        sessionStorage.getItem(BASELINE_GLOBAL_KEY),
-      );
+      return Boolean(sessionStorage.getItem(baselineScopeKey));
     } catch {
       return false;
     }
@@ -441,11 +453,9 @@ export function SimulationResults({
     });
     if (!baselineData) {
       try {
-        const serialized = JSON.stringify(copy);
         if (baselineScopeKey) {
-          sessionStorage.setItem(baselineScopeKey, serialized);
+          sessionStorage.setItem(baselineScopeKey, JSON.stringify(copy));
         }
-        sessionStorage.setItem(BASELINE_GLOBAL_KEY, serialized);
       } catch {
         // Ignore sessionStorage quota/availability errors in restricted contexts
       }
@@ -460,7 +470,6 @@ export function SimulationResults({
       if (next.length === 0) {
         try {
           if (baselineScopeKey) sessionStorage.removeItem(baselineScopeKey);
-          sessionStorage.removeItem(BASELINE_GLOBAL_KEY);
         } catch {
           // Ignore sessionStorage removal errors in restricted contexts
         }
@@ -478,7 +487,6 @@ export function SimulationResults({
       if (baselineScopeKey) {
         sessionStorage.removeItem(baselineScopeKey);
       }
-      sessionStorage.removeItem(BASELINE_GLOBAL_KEY);
     } catch {
       // Ignore sessionStorage removal errors in restricted contexts
     }
@@ -664,11 +672,12 @@ export function SimulationResults({
     if (!rtpPlaying && rtpIndex === 0) return;
     const rowT = Number(data[rtpIndex]?.time);
     if (Number.isFinite(rowT)) {
-      setCursorMode(true);
-      setCursor1Time(rowT);
+      if (cursorMode) {
+        setCursor1Time(rowT);
+      }
       dispatchTimeScrub(rowT);
     }
-  }, [rtpIndex, rtpPlaying, data]);
+  }, [rtpIndex, rtpPlaying, data, cursorMode]);
 
   const handlePlotMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
     if (!data.length || rtpPlaying) return;
@@ -989,7 +998,20 @@ export function SimulationResults({
   }
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: "10px", minWidth: 0 }}>
+    <div
+      style={{
+        display: "flex",
+        flexDirection: "column",
+        flex: 1,
+        height: "100%",
+        minHeight: 0,
+        minWidth: 0,
+        overflow: "hidden",
+        padding: compact ? "8px 10px" : "10px 14px",
+        gap: compact ? "6px" : "8px",
+        boxSizing: "border-box",
+      }}
+    >
       {/* Top Header & Toolbar */}
       <SimulationToolbar
         xAxisVar={xAxisVar}
@@ -1000,9 +1022,15 @@ export function SimulationResults({
         isLogScale={isLogScale}
         onToggleLogScale={setIsLogScale}
         isMultiTrack={isMultiTrack}
-        onToggleMultiTrack={setIsMultiTrack}
+        onToggleMultiTrack={(next) => {
+          setIsMultiTrack(next);
+          if (next) setIsDualY(false);
+        }}
         isDualY={isDualY}
-        onToggleDualY={() => setIsDualY((prev) => !prev)}
+        onToggleDualY={(next) => {
+          setIsDualY(next);
+          if (next) setIsMultiTrack(false);
+        }}
         useCanvas={preferCanvas}
         onToggleCanvas={() => setPreferCanvas((prev) => !prev)}
         isComparingBaseline={isComparingBaseline}
@@ -1022,7 +1050,17 @@ export function SimulationResults({
           }
         }}
         showStats={showStats}
-        onToggleShowStats={() => setShowStats(!showStats)}
+        onToggleShowStats={() => setShowStats((prev) => !prev)}
+        showPlayback={showPlayback}
+        onToggleShowPlayback={data.length > 2 ? () => setShowPlayback((prev) => !prev) : undefined}
+        showInstruments={showInstruments}
+        onToggleInstruments={
+          allVars.length > 0 && data.length >= 4 ? () => setShowInstruments((prev) => !prev) : undefined
+        }
+        showIeee2800={showIeee2800}
+        onToggleIeee2800={complianceReport ? () => setShowIeee2800((prev) => !prev) : undefined}
+        isPowerDialect={isPowerDialect}
+        compact={compact}
         onExportCsv={handleExportCsv}
         onExportJson={handleExportJson}
         onExportParquet={handleExportParquet}
@@ -1034,353 +1072,327 @@ export function SimulationResults({
         copied={copied}
       />
 
-      {/* Real-Time Playback (RTP) Waveform Scrubber */}
-      {data.length > 2 && (
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            gap: "8px",
-            padding: "4px 10px",
-            borderRadius: "6px",
-            border: "1px solid var(--borderColor-muted, var(--ms-border))",
-            background: "var(--bgColor-muted, rgba(110,118,129,0.08))",
-            fontSize: "11px",
-          }}
-        >
-          <button
-            type="button"
-            onClick={() => setRtpPlaying((p) => !p)}
-            style={{
-              padding: "2px 8px",
-              borderRadius: "4px",
-              border: "1px solid var(--borderColor-default, var(--ms-border))",
-              background: rtpPlaying ? "var(--ms-brand-soft)" : "transparent",
-              color: rtpPlaying ? "var(--fgColor-accent, var(--ms-brand))" : "inherit",
-              fontWeight: 600,
-              cursor: "pointer",
-            }}
-            title="Play or Pause Real-Time Waveform Playback across plots and schematic meters"
-          >
-            {rtpPlaying ? "Pause" : "Play"}
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setRtpPlaying(false);
-              const step = Math.max(1, Math.floor(data.length / 60));
-              setRtpIndex((prev) => (prev + step >= data.length ? 0 : prev + step));
-            }}
-            style={{
-              padding: "2px 7px",
-              borderRadius: "4px",
-              border: "1px solid var(--borderColor-default, var(--ms-border))",
-              background: "transparent",
-              color: "inherit",
-              cursor: "pointer",
-            }}
-            title="Single-Step forward along trajectory"
-          >
-            Step
-          </button>
-          <input
-            type="range"
-            min={0}
-            max={data.length - 1}
-            value={Math.min(data.length - 1, rtpIndex)}
-            onChange={(e) => {
-              setRtpPlaying(false);
-              setRtpIndex(Number(e.target.value));
-            }}
-            aria-label="Real-time playback scrubber"
-            style={{ flex: 1, minWidth: "100px" }}
-          />
-          <span style={{ fontFamily: "monospace", opacity: 0.85, minWidth: "74px", textAlign: "right" }}>
-            t = {Number(data[Math.min(data.length - 1, rtpIndex)]?.time ?? 0).toFixed(4)}s
-          </span>
-        </div>
-      )}
-
-      {/* Floating Measurement HUD Banner */}
-      <MeasurementHud
-        cursorMode={cursorMode}
-        cursor1Time={cursor1Time}
-        cursor2Time={cursor2Time}
-        activeCursorPlacement={activeCursorPlacement}
-        cursorMetrics={cursorMetrics}
-        activeVariables={activeVariables}
-        onClearCursors={handleClearCursors}
-      />
-
-      {/* IEEE 2800 & PSCAD Instruments Toggles */}
-      {(Boolean(complianceReport) || hasIeee2800Channels || allVars.length > 0) && (
-        <div style={{ display: "flex", justifyContent: "flex-end", gap: "8px", flexWrap: "wrap" }}>
-          {allVars.length > 0 && data.length >= 4 && (
-            <button
-              type="button"
-              data-testid="toggle-pscad-instruments-btn"
-              onClick={() => setShowInstruments(!showInstruments)}
-              style={{
-                display: "inline-flex",
-                alignItems: "center",
-                gap: "6px",
-                padding: "4px 12px",
-                borderRadius: "6px",
-                fontSize: "12px",
-                fontWeight: 600,
-                background: showInstruments ? "var(--ms-brand)" : "var(--bgColor-muted, var(--ms-bg-elv))",
-                color: showInstruments ? "#ffffff" : "var(--fgColor-default, var(--ms-text))",
-                border: "1px solid var(--borderColor-default, var(--ms-border))",
-                cursor: "pointer",
-              }}
-            >
-              📊 Phasor & FFT {showInstruments ? "▲" : "▼"}
-            </button>
-          )}
-          {Boolean(complianceReport) && (
-            <button
-              type="button"
-              data-testid="toggle-ieee2800-btn"
-              onClick={() => setShowIeee2800(!showIeee2800)}
-              style={{
-                display: "inline-flex",
-                alignItems: "center",
-                gap: "6px",
-                padding: "4px 12px",
-                borderRadius: "6px",
-                fontSize: "12px",
-                fontWeight: 600,
-                background: showIeee2800 ? "var(--ms-brand)" : "var(--bgColor-muted, var(--ms-bg-elv))",
-                color: showIeee2800 ? "#ffffff" : "var(--fgColor-default, var(--ms-text))",
-                border: "1px solid var(--borderColor-default, var(--ms-border))",
-                cursor: "pointer",
-              }}
-            >
-              🛡️ IEEE 2800 Verification {showIeee2800 ? "▲" : "▼"}
-            </button>
-          )}
-        </div>
-      )}
-
-      {showInstruments && data.length >= 4 && (
-        <PscadInstrumentsPanel
-          data={data}
-          variables={allVars}
-          colorMode={colorMode}
-          nominalFreqHz={pscadExports?.nominalFreqHz}
-          onClose={() => setShowInstruments(false)}
-        />
-      )}
-
-      {Boolean(complianceReport) && showIeee2800 && (
-        <Ieee2800VerificationCard
-          report={complianceReport as Ieee2800ComplianceReport}
-          data={data}
-          colorMode={colorMode}
-          onClose={() => setShowIeee2800(false)}
-        />
-      )}
-
-      {/* Interactive Legend Bar */}
-      <InteractiveLegend
-        selectedVariables={selectedVariables || []}
-        hiddenVars={hiddenVars}
-        onToggleVariable={toggleVariable}
-        colors={SIMULATION_COLORS}
-        sweepResults={sweepResults}
-      />
-
-      {/* Main Plot Area */}
-      {(() => {
-        const handleCanvasCursorUpdate = (cursors: CursorState) => {
-          if (cursors.c1 !== undefined) setCursor1Time(cursors.c1);
-          if (cursors.c2 !== undefined) setCursor2Time(cursors.c2);
-          dispatchTimeScrub(cursors.c2 ?? cursors.c1 ?? null);
-        };
-        const renderEngineMode = preferCanvas ? "canvas" : "auto";
-        const frames = pscadExports?.graphFrames ?? [];
-        const matchedFrames = isMultiTrack
-          ? frames
-              .map((gf) => ({
-                gf,
-                curves: gf.curves.filter((c) => activeVariables.includes(c)),
-              }))
-              .filter((entry) => entry.curves.length > 0)
-          : [];
-
-        const rightAxisVars =
-          !isMultiTrack && isDualY && activeVariables.length > 1
-            ? (() => {
-                const secondary = activeVariables.filter((v) => /^I_|(_i|_pu|freq|deg|mw|mvar|tap|Pe)$/i.test(v));
-                if (secondary.length > 0 && secondary.length < activeVariables.length) return secondary;
-                return activeVariables.slice(Math.ceil(activeVariables.length / 2));
-              })()
-            : undefined;
-
-        const showStacked = isMultiTrack && (matchedFrames.length > 0 || activeVariables.length > 1);
-
-        return (
+      {/* Scrollable Results Content (scrubbers, instruments, single/multi-track plots, stats) */}
+      <div
+        style={{
+          flex: 1,
+          minHeight: 0,
+          minWidth: 0,
+          overflowY: "auto",
+          overflowX: "hidden",
+          display: "flex",
+          flexDirection: "column",
+          gap: compact ? "6px" : "10px",
+        }}
+      >
+        {/* Real-Time Playback (RTP) Waveform Scrubber (opt-in via Tools menu) */}
+        {showPlayback && data.length > 2 && (
           <div
             style={{
-              height: showStacked ? "auto" : "clamp(360px, 58vh, 680px)",
-              maxHeight: showStacked ? "68vh" : undefined,
-              overflowY: showStacked ? "auto" : undefined,
-              minWidth: 0,
               display: "flex",
-              flexDirection: "column",
-              gap: showStacked ? "8px" : undefined,
+              alignItems: "center",
+              gap: "8px",
+              padding: "4px 10px",
+              borderRadius: "6px",
+              border: "1px solid var(--borderColor-muted, var(--ms-border))",
+              background: "var(--bgColor-muted, rgba(110,118,129,0.08))",
+              fontSize: "11px",
+              flexShrink: 0,
             }}
-            onMouseMove={handlePlotMouseMove}
-            onMouseLeave={handlePlotMouseLeave}
           >
-            {showStacked ? (
-              matchedFrames.length > 0 ? (
-                matchedFrames.map(({ gf, curves }, fIdx) => {
-                  const frameDomain: [number | "auto", number | "auto"] | undefined =
-                    gf.min !== undefined || gf.max !== undefined ? [gf.min ?? "auto", gf.max ?? "auto"] : undefined;
-                  const accent = SIMULATION_COLORS[fIdx % SIMULATION_COLORS.length]!;
-                  return (
-                    <div
-                      key={gf.id}
-                      data-graphframe-id={gf.id}
-                      style={{
-                        height: "210px",
-                        minHeight: "180px",
-                        minWidth: 0,
-                        display: "flex",
-                        flexDirection: "column",
-                      }}
-                    >
-                      <div style={{ fontSize: 11, fontWeight: 600, paddingLeft: 8, color: accent }}>
-                        {gf.title || gf.id} ({curves.join(", ")})
-                      </div>
-                      <div style={{ flex: 1, minHeight: 0 }}>
-                        <TrajectoryChart
-                          mergedChartData={mergedChartData}
-                          rawData={data}
-                          xAxisVar={xAxisVar}
-                          isNormalized={isNormalized}
-                          isLogScale={isLogScale}
-                          colorMode={colorMode}
-                          minMaxMap={minMaxMap}
-                          isComparingBaseline={isComparingBaseline}
-                          cursorMode={cursorMode}
-                          cursor1Time={cursor1Time}
-                          cursor2Time={cursor2Time}
-                          activeVariables={curves}
-                          selectedVariables={selectedVariables || curves}
-                          sweepResults={sweepResults}
-                          baselineData={baselineData}
-                          pinnedRunLabels={pinnedRuns.map((r) => r.label)}
-                          colors={SIMULATION_COLORS}
-                          yDomainOverride={frameDomain}
-                          renderEngine={renderEngineMode}
-                          viewport={sharedViewport}
-                          onViewportChange={setSharedViewport}
-                          onCursorUpdate={handleCanvasCursorUpdate}
-                          onChartClick={handleChartClick}
-                        />
-                      </div>
-                    </div>
-                  );
-                })
-              ) : (
-                activeVariables.slice(0, 12).map((v) => {
-                  const colorIdx = (selectedVariables || []).indexOf(v);
-                  const trackColor = SIMULATION_COLORS[(colorIdx >= 0 ? colorIdx : 0) % SIMULATION_COLORS.length]!;
-                  const matchingFrame = pscadExports?.graphFrames?.find((gf) => gf.curves.includes(v));
-                  const trackDomain: [number | "auto", number | "auto"] | undefined =
-                    matchingFrame && (matchingFrame.min !== undefined || matchingFrame.max !== undefined)
-                      ? [matchingFrame.min ?? "auto", matchingFrame.max ?? "auto"]
-                      : undefined;
-                  return (
-                    <div
-                      key={v}
-                      style={{
-                        height: "200px",
-                        minHeight: "170px",
-                        minWidth: 0,
-                        display: "flex",
-                        flexDirection: "column",
-                      }}
-                    >
-                      <div style={{ fontSize: 11, fontWeight: 600, paddingLeft: 8, color: trackColor }}>{v}</div>
-                      <div style={{ flex: 1, minHeight: 0 }}>
-                        <TrajectoryChart
-                          mergedChartData={mergedChartData}
-                          rawData={data}
-                          xAxisVar={xAxisVar}
-                          isNormalized={isNormalized}
-                          isLogScale={isLogScale}
-                          colorMode={colorMode}
-                          minMaxMap={minMaxMap}
-                          isComparingBaseline={isComparingBaseline}
-                          cursorMode={cursorMode}
-                          cursor1Time={cursor1Time}
-                          cursor2Time={cursor2Time}
-                          activeVariables={[v]}
-                          selectedVariables={[v]}
-                          sweepResults={sweepResults}
-                          baselineData={baselineData}
-                          pinnedRunLabels={pinnedRuns.map((r) => r.label)}
-                          colors={[trackColor]}
-                          yDomainOverride={trackDomain}
-                          renderEngine={renderEngineMode}
-                          viewport={sharedViewport}
-                          onViewportChange={setSharedViewport}
-                          onCursorUpdate={handleCanvasCursorUpdate}
-                          onChartClick={handleChartClick}
-                        />
-                      </div>
-                    </div>
-                  );
-                })
-              )
-            ) : (
-              <TrajectoryChart
-                mergedChartData={mergedChartData}
-                rawData={data}
-                xAxisVar={xAxisVar}
-                isNormalized={isNormalized}
-                isLogScale={isLogScale}
-                colorMode={colorMode}
-                minMaxMap={minMaxMap}
-                isComparingBaseline={isComparingBaseline}
-                cursorMode={cursorMode}
-                cursor1Time={cursor1Time}
-                cursor2Time={cursor2Time}
-                activeVariables={activeVariables}
-                selectedVariables={selectedVariables || []}
-                sweepResults={sweepResults}
-                baselineData={baselineData}
-                pinnedRunLabels={pinnedRuns.map((r) => r.label)}
-                colors={SIMULATION_COLORS}
-                yDomainOverride={(() => {
-                  const firstFrame = pscadExports?.graphFrames?.[0];
-                  return firstFrame && (firstFrame.min !== undefined || firstFrame.max !== undefined)
-                    ? [firstFrame.min ?? "auto", firstFrame.max ?? "auto"]
-                    : undefined;
-                })()}
-                renderEngine={renderEngineMode}
-                rightAxisVariables={rightAxisVars}
-                viewport={sharedViewport}
-                onViewportChange={setSharedViewport}
-                onCursorUpdate={handleCanvasCursorUpdate}
-                onChartClick={handleChartClick}
-              />
-            )}
+            <button
+              type="button"
+              onClick={() => setRtpPlaying((p) => !p)}
+              style={{
+                padding: "2px 8px",
+                borderRadius: "4px",
+                border: "1px solid var(--borderColor-default, var(--ms-border))",
+                background: rtpPlaying ? "var(--ms-brand-soft)" : "transparent",
+                color: rtpPlaying ? "var(--fgColor-accent, var(--ms-brand))" : "inherit",
+                fontWeight: 600,
+                cursor: "pointer",
+              }}
+              title="Play or Pause Real-Time Waveform Playback across plots and schematic meters"
+            >
+              {rtpPlaying ? "Pause" : "Play"}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setRtpPlaying(false);
+                const step = Math.max(1, Math.floor(data.length / 60));
+                setRtpIndex((prev) => (prev + step >= data.length ? 0 : prev + step));
+              }}
+              style={{
+                padding: "2px 7px",
+                borderRadius: "4px",
+                border: "1px solid var(--borderColor-default, var(--ms-border))",
+                background: "transparent",
+                color: "inherit",
+                cursor: "pointer",
+              }}
+              title="Single-Step forward along trajectory"
+            >
+              Step
+            </button>
+            <input
+              type="range"
+              min={0}
+              max={data.length - 1}
+              value={Math.min(data.length - 1, rtpIndex)}
+              onChange={(e) => {
+                setRtpPlaying(false);
+                setRtpIndex(Number(e.target.value));
+              }}
+              aria-label="Real-time playback scrubber"
+              style={{ flex: 1, minWidth: "100px" }}
+            />
+            <span style={{ fontFamily: "monospace", opacity: 0.85, minWidth: "74px", textAlign: "right" }}>
+              t = {Number(data[Math.min(data.length - 1, rtpIndex)]?.time ?? 0).toFixed(4)}s
+            </span>
           </div>
-        );
-      })()}
+        )}
 
-      {/* Collapsible Statistical Summary Drawer */}
-      <StatisticsDrawer
-        showStats={showStats}
-        statsMap={statsMap}
-        activeVariables={activeVariables}
-        selectedVariables={selectedVariables || []}
-        colors={SIMULATION_COLORS}
-      />
+        {/* Floating Measurement HUD Banner */}
+        <MeasurementHud
+          cursorMode={cursorMode}
+          cursor1Time={cursor1Time}
+          cursor2Time={cursor2Time}
+          activeCursorPlacement={activeCursorPlacement}
+          cursorMetrics={cursorMetrics}
+          activeVariables={activeVariables}
+          onClearCursors={handleClearCursors}
+        />
+
+        {showInstruments && data.length >= 4 && (
+          <div style={{ flexShrink: 0 }}>
+            <PscadInstrumentsPanel
+              data={data}
+              variables={allVars}
+              colorMode={colorMode}
+              nominalFreqHz={pscadExports?.nominalFreqHz}
+              onClose={() => setShowInstruments(false)}
+            />
+          </div>
+        )}
+
+        {Boolean(complianceReport) && showIeee2800 && (
+          <div style={{ flexShrink: 0 }}>
+            <Ieee2800VerificationCard
+              report={complianceReport as Ieee2800ComplianceReport}
+              data={data}
+              colorMode={colorMode}
+              onClose={() => setShowIeee2800(false)}
+            />
+          </div>
+        )}
+
+        {/* Interactive Legend Bar */}
+        <InteractiveLegend
+          selectedVariables={selectedVariables || []}
+          hiddenVars={hiddenVars}
+          onToggleVariable={toggleVariable}
+          colors={SIMULATION_COLORS}
+          sweepResults={sweepResults}
+          compact={compact}
+        />
+
+        {/* Main Plot Area */}
+        {(() => {
+          const handleCanvasCursorUpdate = (cursors: CursorState) => {
+            if (cursors.c1 !== undefined) setCursor1Time(cursors.c1);
+            if (cursors.c2 !== undefined) setCursor2Time(cursors.c2);
+            dispatchTimeScrub(cursors.c2 ?? cursors.c1 ?? null);
+          };
+          const renderEngineMode = preferCanvas ? "canvas" : "auto";
+          const frames = pscadExports?.graphFrames ?? [];
+          const matchedFrames = isMultiTrack
+            ? frames
+                .map((gf) => ({
+                  gf,
+                  curves: gf.curves.filter((c) => activeVariables.includes(c)),
+                }))
+                .filter((entry) => entry.curves.length > 0)
+            : [];
+
+          const rightAxisVars =
+            !isMultiTrack && isDualY && activeVariables.length > 1
+              ? (() => {
+                  const secondary = activeVariables.filter((v) => /^I_|(_i|_pu|freq|deg|mw|mvar|tap|Pe)$/i.test(v));
+                  if (secondary.length > 0 && secondary.length < activeVariables.length) return secondary;
+                  return activeVariables.slice(Math.ceil(activeVariables.length / 2));
+                })()
+              : undefined;
+
+          const showStacked = isMultiTrack && (matchedFrames.length > 0 || activeVariables.length > 1);
+
+          return (
+            <div
+              style={{
+                flex: showStacked ? "0 0 auto" : "1 1 0%",
+                minHeight: showStacked ? undefined : compact ? "180px" : "220px",
+                minWidth: 0,
+                display: "flex",
+                flexDirection: "column",
+                gap: showStacked ? (compact ? "6px" : "8px") : undefined,
+              }}
+              onMouseMove={handlePlotMouseMove}
+              onMouseLeave={handlePlotMouseLeave}
+            >
+              {showStacked ? (
+                matchedFrames.length > 0 ? (
+                  matchedFrames.map(({ gf, curves }, fIdx) => {
+                    const frameDomain: [number | "auto", number | "auto"] | undefined =
+                      gf.min !== undefined || gf.max !== undefined ? [gf.min ?? "auto", gf.max ?? "auto"] : undefined;
+                    const accent = SIMULATION_COLORS[fIdx % SIMULATION_COLORS.length]!;
+                    return (
+                      <div
+                        key={gf.id}
+                        data-graphframe-id={gf.id}
+                        style={{
+                          height: compact ? "175px" : "205px",
+                          minHeight: "155px",
+                          flexShrink: 0,
+                          minWidth: 0,
+                          display: "flex",
+                          flexDirection: "column",
+                        }}
+                      >
+                        <div style={{ fontSize: 11, fontWeight: 600, paddingLeft: 8, color: accent }}>
+                          {gf.title || gf.id} ({curves.join(", ")})
+                        </div>
+                        <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column" }}>
+                          <TrajectoryChart
+                            mergedChartData={mergedChartData}
+                            rawData={data}
+                            xAxisVar={xAxisVar}
+                            xAxisLabel={xAxisLabel}
+                            isNormalized={isNormalized}
+                            isLogScale={isLogScale}
+                            colorMode={colorMode}
+                            minMaxMap={minMaxMap}
+                            isComparingBaseline={isComparingBaseline}
+                            cursorMode={cursorMode}
+                            cursor1Time={cursor1Time}
+                            cursor2Time={cursor2Time}
+                            activeVariables={curves}
+                            selectedVariables={selectedVariables || curves}
+                            sweepResults={sweepResults}
+                            baselineData={baselineData}
+                            pinnedRunLabels={pinnedRuns.map((r) => r.label)}
+                            colors={SIMULATION_COLORS}
+                            yDomainOverride={frameDomain}
+                            renderEngine={renderEngineMode}
+                            viewport={sharedViewport}
+                            onViewportChange={setSharedViewport}
+                            onCursorUpdate={handleCanvasCursorUpdate}
+                            onChartClick={handleChartClick}
+                          />
+                        </div>
+                      </div>
+                    );
+                  })
+                ) : (
+                  activeVariables.slice(0, 12).map((v) => {
+                    const colorIdx = (selectedVariables || []).indexOf(v);
+                    const trackColor = SIMULATION_COLORS[(colorIdx >= 0 ? colorIdx : 0) % SIMULATION_COLORS.length]!;
+                    const matchingFrame = pscadExports?.graphFrames?.find((gf) => gf.curves.includes(v));
+                    const trackDomain: [number | "auto", number | "auto"] | undefined =
+                      matchingFrame && (matchingFrame.min !== undefined || matchingFrame.max !== undefined)
+                        ? [matchingFrame.min ?? "auto", matchingFrame.max ?? "auto"]
+                        : undefined;
+                    return (
+                      <div
+                        key={v}
+                        style={{
+                          height: compact ? "175px" : "200px",
+                          minHeight: "155px",
+                          flexShrink: 0,
+                          minWidth: 0,
+                          display: "flex",
+                          flexDirection: "column",
+                        }}
+                      >
+                        <div style={{ fontSize: 11, fontWeight: 600, paddingLeft: 8, color: trackColor }}>{v}</div>
+                        <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column" }}>
+                          <TrajectoryChart
+                            mergedChartData={mergedChartData}
+                            rawData={data}
+                            xAxisVar={xAxisVar}
+                            xAxisLabel={xAxisLabel}
+                            isNormalized={isNormalized}
+                            isLogScale={isLogScale}
+                            colorMode={colorMode}
+                            minMaxMap={minMaxMap}
+                            isComparingBaseline={isComparingBaseline}
+                            cursorMode={cursorMode}
+                            cursor1Time={cursor1Time}
+                            cursor2Time={cursor2Time}
+                            activeVariables={[v]}
+                            selectedVariables={[v]}
+                            sweepResults={sweepResults}
+                            baselineData={baselineData}
+                            pinnedRunLabels={pinnedRuns.map((r) => r.label)}
+                            colors={[trackColor]}
+                            yDomainOverride={trackDomain}
+                            renderEngine={renderEngineMode}
+                            viewport={sharedViewport}
+                            onViewportChange={setSharedViewport}
+                            onCursorUpdate={handleCanvasCursorUpdate}
+                            onChartClick={handleChartClick}
+                          />
+                        </div>
+                      </div>
+                    );
+                  })
+                )
+              ) : (
+                <TrajectoryChart
+                  mergedChartData={mergedChartData}
+                  rawData={data}
+                  xAxisVar={xAxisVar}
+                  xAxisLabel={xAxisLabel}
+                  isNormalized={isNormalized}
+                  isLogScale={isLogScale}
+                  colorMode={colorMode}
+                  minMaxMap={minMaxMap}
+                  isComparingBaseline={isComparingBaseline}
+                  cursorMode={cursorMode}
+                  cursor1Time={cursor1Time}
+                  cursor2Time={cursor2Time}
+                  activeVariables={activeVariables}
+                  selectedVariables={selectedVariables || []}
+                  sweepResults={sweepResults}
+                  baselineData={baselineData}
+                  pinnedRunLabels={pinnedRuns.map((r) => r.label)}
+                  colors={SIMULATION_COLORS}
+                  yDomainOverride={(() => {
+                    const firstFrame = pscadExports?.graphFrames?.[0];
+                    return firstFrame && (firstFrame.min !== undefined || firstFrame.max !== undefined)
+                      ? [firstFrame.min ?? "auto", firstFrame.max ?? "auto"]
+                      : undefined;
+                  })()}
+                  renderEngine={renderEngineMode}
+                  rightAxisVariables={rightAxisVars}
+                  viewport={sharedViewport}
+                  onViewportChange={setSharedViewport}
+                  onCursorUpdate={handleCanvasCursorUpdate}
+                  onChartClick={handleChartClick}
+                />
+              )}
+            </div>
+          );
+        })()}
+
+        {/* Collapsible Statistical Summary Drawer */}
+        <StatisticsDrawer
+          showStats={showStats}
+          statsMap={statsMap}
+          activeVariables={activeVariables}
+          selectedVariables={selectedVariables || []}
+          colors={SIMULATION_COLORS}
+        />
+      </div>
     </div>
   );
 }

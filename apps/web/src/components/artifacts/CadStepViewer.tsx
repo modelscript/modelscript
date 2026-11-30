@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { extractStepGdtOverlay, type GdtOverlayPayload, type Verification3DOverlayPayload } from "@modelscript/cad";
+import { CadMeasureOverlay, type CadMeasurePoint } from "@modelscript/cad-viewer";
 import {
   createDefaultAssemblyVisibility,
   inferSubsystemsFromPartNames,
@@ -16,8 +17,10 @@ import {
   resolveHeroAlloyConfig,
   SplitSectionGeometryPasses,
   StencilSectionCapQuad,
-} from "@modelscript/cad-viewer/HeroCadMaterials";
+  StudioSsaoPass,
+} from "@modelscript/cad-viewer/HeroCadMaterials.js";
 import { getCadComponents } from "@modelscript/editor/workbench/util/lsp-bridge";
+import { tessellateStepSolid } from "@modelscript/step";
 import { CheckIcon, CopyIcon } from "@primer/octicons-react";
 import { Button, Text } from "@primer/react";
 import { ContactShadows, Html, useProgress } from "@react-three/drei";
@@ -454,607 +457,6 @@ interface RawStepMeshData {
   index?: { array: ArrayLike<number> } | undefined;
 }
 
-function tessellateStepBRepClient(srcText: string): RawStepMeshData[] {
-  const ptMap = new Map<string, [number, number, number]>();
-  const cpRegex =
-    /(#\d+)\s*=\s*CARTESIAN_POINT\s*\(\s*'[^']*'\s*,\s*\(\s*([-+\d.eE]+)\s*,\s*([-+\d.eE]+)\s*,\s*([-+\d.eE]+)\s*\)/gi;
-  let m: RegExpExecArray | null;
-  while ((m = cpRegex.exec(srcText)) !== null) {
-    const pt: [number, number, number] = [parseFloat(m[2]!), parseFloat(m[3]!), parseFloat(m[4]!)];
-    if (Number.isFinite(pt[0]) && Number.isFinite(pt[1]) && Number.isFinite(pt[2])) {
-      ptMap.set(m[1]!, pt);
-    }
-  }
-
-  const dirMap = new Map<string, [number, number, number]>();
-  const dirRegex =
-    /(#\d+)\s*=\s*DIRECTION\s*\(\s*'[^']*'\s*,\s*\(\s*([-+\d.eE]+)\s*,\s*([-+\d.eE]+)\s*,\s*([-+\d.eE]+)\s*\)/gi;
-  while ((m = dirRegex.exec(srcText)) !== null) {
-    dirMap.set(m[1]!, [parseFloat(m[2]!), parseFloat(m[3]!), parseFloat(m[4]!)]);
-  }
-
-  const axis2Map = new Map<
-    string,
-    { loc: [number, number, number]; axis: [number, number, number]; refDir: [number, number, number] }
-  >();
-  const axRegex =
-    /(#\d+)\s*=\s*AXIS2_PLACEMENT_3D\s*\(\s*'[^']*'\s*,\s*(#\d+)\s*(?:,\s*(#\d+|\$)\s*(?:,\s*(#\d+|\$))?)?\s*\)/gi;
-  while ((m = axRegex.exec(srcText)) !== null) {
-    const loc = ptMap.get(m[2]!) ?? [0, 0, 0];
-    const axis = (m[3] ? dirMap.get(m[3]) : undefined) ?? [0, 0, 1];
-    const refDir = (m[4] ? dirMap.get(m[4]) : undefined) ?? [1, 0, 0];
-    axis2Map.set(m[1]!, { loc, axis, refDir });
-  }
-
-  const circleMap = new Map<string, { axis2Ref: string; radius: number }>();
-  const circRegex = /(#\d+)\s*=\s*CIRCLE\s*\(\s*'[^']*'\s*,\s*(#\d+)\s*,\s*([-+\d.eE]+)\s*\)/gi;
-  while ((m = circRegex.exec(srcText)) !== null) {
-    circleMap.set(m[1]!, { axis2Ref: m[2]!, radius: Math.abs(parseFloat(m[3]!)) || 1.0 });
-  }
-
-  const bsplineMap = new Map<string, [number, number, number][]>();
-  const bsRegex = /(#\d+)\s*=\s*B_SPLINE_CURVE_WITH_KNOTS\s*\(\s*'[^']*'\s*,\s*\d+\s*,\s*\(([^)]+)\)/gi;
-  while ((m = bsRegex.exec(srcText)) !== null) {
-    const ctrlRefs = m[2]!.match(/#\d+/g) || [];
-    const ctrlPts: [number, number, number][] = [];
-    for (const r of ctrlRefs) {
-      const p = ptMap.get(r);
-      if (p) ctrlPts.push(p);
-    }
-    if (ctrlPts.length >= 2) bsplineMap.set(m[1]!, ctrlPts);
-  }
-
-  const vpMap = new Map<string, [number, number, number]>();
-  const vpRegex = /(#\d+)\s*=\s*VERTEX_POINT\s*\(\s*'[^']*'\s*,\s*(#\d+)\s*\)/gi;
-  while ((m = vpRegex.exec(srcText)) !== null) {
-    const cp = ptMap.get(m[2]!);
-    if (cp) vpMap.set(m[1]!, cp);
-  }
-
-  const edgeChainMap = new Map<string, [number, number, number][]>();
-  const ecRegex =
-    /(#\d+)\s*=\s*EDGE_CURVE\s*\(\s*'[^']*'\s*,\s*(#\d+)\s*,\s*(#\d+)\s*(?:,\s*(#\d+))?(?:\s*,\s*(\.[TF]\.))?\s*\)/gi;
-  while ((m = ecRegex.exec(srcText)) !== null) {
-    const pA = vpMap.get(m[2]!) ?? ptMap.get(m[2]!);
-    const pB = vpMap.get(m[3]!) ?? ptMap.get(m[3]!);
-    const curveRef = m[4];
-    const sameSense = (m[5] ? m[5].toUpperCase() : ".T.") !== ".F.";
-    if (pA && pB) {
-      const circ = curveRef ? circleMap.get(curveRef) : undefined;
-      const bspline = curveRef ? bsplineMap.get(curveRef) : undefined;
-      if (circ) {
-        const ax = axis2Map.get(circ.axis2Ref) ?? {
-          loc: [0, 0, 0] as [number, number, number],
-          axis: [0, 0, 1] as [number, number, number],
-          refDir: [1, 0, 0] as [number, number, number],
-        };
-        const r = circ.radius;
-        const c = ax.loc;
-        const zLen = Math.hypot(ax.axis[0], ax.axis[1], ax.axis[2]) || 1;
-        const z: [number, number, number] = [ax.axis[0] / zLen, ax.axis[1] / zLen, ax.axis[2] / zLen];
-        const uLen = Math.hypot(ax.refDir[0], ax.refDir[1], ax.refDir[2]) || 1;
-        const u: [number, number, number] = [ax.refDir[0] / uLen, ax.refDir[1] / uLen, ax.refDir[2] / uLen];
-        const vRaw: [number, number, number] = [
-          z[1] * u[2] - z[2] * u[1],
-          z[2] * u[0] - z[0] * u[2],
-          z[0] * u[1] - z[1] * u[0],
-        ];
-        const vLen = Math.hypot(vRaw[0], vRaw[1], vRaw[2]) || 1;
-        const v: [number, number, number] = [vRaw[0] / vLen, vRaw[1] / vLen, vRaw[2] / vLen];
-        const distAB = Math.hypot(pA[0] - pB[0], pA[1] - pB[1], pA[2] - pB[2]);
-        const segs = 16;
-        const chain: [number, number, number][] = [];
-        if (distAB < 1e-6) {
-          for (let s = 0; s < segs; s++) {
-            const th = (sameSense ? 1 : -1) * (s / segs) * 2 * Math.PI;
-            const cs = Math.cos(th);
-            const sn = Math.sin(th);
-            const pt: [number, number, number] = [
-              c[0] + r * (cs * u[0] + sn * v[0]),
-              c[1] + r * (cs * u[1] + sn * v[1]),
-              c[2] + r * (cs * u[2] + sn * v[2]),
-            ];
-            chain.push(pt);
-          }
-        } else {
-          const dA = [pA[0] - c[0], pA[1] - c[1], pA[2] - c[2]];
-          const dB = [pB[0] - c[0], pB[1] - c[1], pB[2] - c[2]];
-          const thA = Math.atan2(
-            dA[0]! * v[0] + dA[1]! * v[1] + dA[2]! * v[2],
-            dA[0]! * u[0] + dA[1]! * u[1] + dA[2]! * u[2],
-          );
-          let thB = Math.atan2(
-            dB[0]! * v[0] + dB[1]! * v[1] + dB[2]! * v[2],
-            dB[0]! * u[0] + dB[1]! * u[1] + dB[2]! * u[2],
-          );
-          if (sameSense) {
-            while (thB <= thA + 1e-6) thB += 2 * Math.PI;
-          } else {
-            while (thB >= thA - 1e-6) thB -= 2 * Math.PI;
-          }
-          const arcSegs = Math.max(4, Math.round((Math.abs(thB - thA) / (2 * Math.PI)) * segs));
-          for (let s = 0; s <= arcSegs; s++) {
-            const th = thA + (s / arcSegs) * (thB - thA);
-            const cs = Math.cos(th);
-            const sn = Math.sin(th);
-            const pt: [number, number, number] = [
-              c[0] + r * (cs * u[0] + sn * v[0]),
-              c[1] + r * (cs * u[1] + sn * v[1]),
-              c[2] + r * (cs * u[2] + sn * v[2]),
-            ];
-            chain.push(pt);
-          }
-        }
-        edgeChainMap.set(m[1]!, chain);
-      } else if (bspline) {
-        edgeChainMap.set(m[1]!, sameSense ? bspline : [...bspline].reverse());
-      } else {
-        edgeChainMap.set(m[1]!, sameSense ? [pA, pB] : [pB, pA]);
-      }
-    }
-  }
-
-  const oeChainMap = new Map<string, [number, number, number][]>();
-  const oeRegex = /(#\d+)\s*=\s*ORIENTED_EDGE\s*\([^,]*,[^,]*,[^,]*,\s*(#\d+)\s*,\s*(\.[TF]\.)\s*\)/gi;
-  while ((m = oeRegex.exec(srcText)) !== null) {
-    const chain = edgeChainMap.get(m[2]!);
-    if (chain && chain.length > 0) {
-      const forward = m[3]!.toUpperCase() === ".T.";
-      oeChainMap.set(m[1]!, forward ? chain : [...chain].reverse());
-    }
-  }
-
-  const dist3 = (a: [number, number, number], b: [number, number, number]): number =>
-    Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
-
-  const pushUniquePt = (arr: [number, number, number][], p: [number, number, number]) => {
-    if (arr.length > 0) {
-      const last = arr[arr.length - 1]!;
-      if (dist3(last, p) < 1e-6) return;
-    }
-    arr.push(p);
-  };
-
-  interface ParsedFaceLoop {
-    id: string;
-    name: string;
-    group: string;
-    points: [number, number, number][];
-    color?: [number, number, number, number] | undefined;
-  }
-
-  // Extract STEP STYLED_ITEM / COLOUR_RGB / SURFACE_STYLE_TRANSPARENT -> loopId colors
-  const stepEntityRefs = new Map<string, string[]>();
-  const stepRgbMap = new Map<string, [number, number, number]>();
-  const stepAlphaMap = new Map<string, number>();
-  const stepPredefinedColors: Record<string, [number, number, number]> = {
-    red: [0.85, 0.12, 0.12],
-    green: [0.15, 0.72, 0.25],
-    blue: [0.12, 0.38, 0.82],
-    yellow: [0.92, 0.76, 0.12],
-    magenta: [0.82, 0.18, 0.72],
-    cyan: [0.12, 0.75, 0.85],
-    white: [0.92, 0.93, 0.95],
-    black: [0.12, 0.13, 0.15],
-  };
-
-  const rgbRegex = /(#\d+)\s*=\s*COLOUR_RGB\s*\([^,]*,\s*([-+\d.eE]+)\s*,\s*([-+\d.eE]+)\s*,\s*([-+\d.eE]+)\s*\)/gi;
-  while ((m = rgbRegex.exec(srcText)) !== null) {
-    stepRgbMap.set(m[1]!, [Number(m[2]), Number(m[3]), Number(m[4])]);
-  }
-  const predefRgbRegex = /(#\d+)\s*=\s*DRAUGHTING_PRE_DEFINED_COLOUR\s*\(\s*'([^']+)'\s*\)/gi;
-  while ((m = predefRgbRegex.exec(srcText)) !== null) {
-    const c = stepPredefinedColors[m[2]!.toLowerCase().trim()];
-    if (c) stepRgbMap.set(m[1]!, c);
-  }
-  const transpRegex = /(#\d+)\s*=\s*SURFACE_STYLE_TRANSPARENT\s*\(\s*([-+\d.eE]+)\s*\)/gi;
-  while ((m = transpRegex.exec(srcText)) !== null) {
-    const t = Math.min(1, Math.max(0, Number(m[2])));
-    stepAlphaMap.set(m[1]!, 1 - t);
-  }
-
-  const genericRefRegex =
-    /(#\d+)\s*=\s*(?:PRESENTATION_STYLE_ASSIGNMENT|SURFACE_STYLE_USAGE|SURFACE_SIDE_STYLE|SURFACE_STYLE_FILL_AREA|FILL_AREA_STYLE|FILL_AREA_STYLE_COLOUR|SURFACE_STYLE_RENDERING(?:_WITH_PROPERTIES)?|MANIFOLD_SOLID_BREP|BREP_WITH_VOIDS|FACETED_BREP|CLOSED_SHELL|OPEN_SHELL|ADVANCED_FACE|FACE_SURFACE|FACE_OUTER_BOUND|FACE_BOUND)\s*\(([^;]+)\)\s*;/gi;
-  while ((m = genericRefRegex.exec(srcText)) !== null) {
-    const refs = m[2]!.match(/#\d+/g) || [];
-    stepEntityRefs.set(m[1]!, refs);
-  }
-
-  const solidNameMap = new Map<string, string>();
-  const solidNameRegex = /(#\d+)\s*=\s*(?:MANIFOLD_SOLID_BREP|FACETED_BREP)\s*\(\s*'([^']*)'/gi;
-  while ((m = solidNameRegex.exec(srcText)) !== null) {
-    if (m[2]!.trim()) solidNameMap.set(m[1]!, m[2]!.trim());
-  }
-
-  const resolveStyleColor = (rootId: string): [number, number, number, number] | undefined => {
-    const visited = new Set<string>();
-    const queue = [rootId];
-    let foundRgb: [number, number, number] | undefined;
-    let foundAlpha = 1.0;
-    let steps = 0;
-    while (queue.length > 0 && steps < 64) {
-      const curr = queue.shift()!;
-      if (visited.has(curr)) continue;
-      visited.add(curr);
-      steps++;
-      if (!foundRgb && stepRgbMap.has(curr)) foundRgb = stepRgbMap.get(curr);
-      if (stepAlphaMap.has(curr)) foundAlpha = stepAlphaMap.get(curr)!;
-      const children = stepEntityRefs.get(curr);
-      if (children) {
-        for (const ch of children) queue.push(ch);
-      }
-    }
-    return foundRgb ? [foundRgb[0], foundRgb[1], foundRgb[2], foundAlpha] : undefined;
-  };
-
-  const loopStyleColor = new Map<string, [number, number, number, number]>();
-  const loopSolidGroup = new Map<string, string>();
-
-  const propagateToLoops = (rootId: string, color?: [number, number, number, number], solidGroup?: string) => {
-    const visited = new Set<string>();
-    const queue = [rootId];
-    let steps = 0;
-    while (queue.length > 0 && steps < 4096) {
-      const curr = queue.shift()!;
-      if (visited.has(curr)) continue;
-      visited.add(curr);
-      steps++;
-      if (color && !loopStyleColor.has(curr)) loopStyleColor.set(curr, color);
-      if (solidGroup && !loopSolidGroup.has(curr)) loopSolidGroup.set(curr, solidGroup);
-      const children = stepEntityRefs.get(curr);
-      if (children) {
-        for (const ch of children) queue.push(ch);
-      }
-    }
-  };
-
-  for (const [solidId, sName] of solidNameMap.entries()) {
-    propagateToLoops(solidId, undefined, sName);
-  }
-
-  const styledItemRegex = /#\d+\s*=\s*STYLED_ITEM\s*\([^,]*,\s*\(([^)]+)\)\s*,\s*(#\d+)\s*\)/gi;
-  while ((m = styledItemRegex.exec(srcText)) !== null) {
-    const styleRefs = m[1]!.match(/#\d+/g) || [];
-    const targetId = m[2]!;
-    for (const sr of styleRefs) {
-      const col = resolveStyleColor(sr);
-      if (col) {
-        propagateToLoops(targetId, col);
-        break;
-      }
-    }
-  }
-
-  const faceLoops: ParsedFaceLoop[] = [];
-  const loopRegex = /(#\d+)\s*=\s*(POLY_LOOP|EDGE_LOOP)\s*\(\s*'([^']*)'\s*,\s*\(([^)]+)\)\s*\)/gi;
-  while ((m = loopRegex.exec(srcText)) !== null) {
-    const id = m[1]!;
-    const kind = m[2]!.toUpperCase();
-    const rawName = m[3]!.trim();
-    const refs = m[4]!.match(/#\d+/g) || [];
-    const loopPts: [number, number, number][] = [];
-
-    if (kind === "POLY_LOOP") {
-      for (const r of refs) {
-        const pt = ptMap.get(r) ?? vpMap.get(r);
-        if (pt) pushUniquePt(loopPts, pt);
-      }
-    } else {
-      const chains: [number, number, number][][] = [];
-      for (const r of refs) {
-        const ch = oeChainMap.get(r) ?? edgeChainMap.get(r);
-        if (ch && ch.length > 0) {
-          chains.push(ch);
-        } else {
-          const pt = ptMap.get(r) ?? vpMap.get(r);
-          if (pt) chains.push([pt]);
-        }
-      }
-
-      if (chains.length === 1) {
-        for (const p of chains[0]!) pushUniquePt(loopPts, p);
-      } else if (chains.length >= 2) {
-        let first = chains[0]!;
-        const second = chains[1]!;
-        if (first.length >= 2 && second.length >= 1) {
-          const fStart = first[0]!;
-          const fEnd = first[first.length - 1]!;
-          const sStart = second[0]!;
-          const sEnd = second[second.length - 1]!;
-          const dEnd = Math.min(dist3(fEnd, sStart), dist3(fEnd, sEnd));
-          const dStart = Math.min(dist3(fStart, sStart), dist3(fStart, sEnd));
-          if (dStart + 1e-6 < dEnd) {
-            first = [...first].reverse();
-          }
-        }
-        for (const p of first) pushUniquePt(loopPts, p);
-
-        for (let i = 1; i < chains.length; i++) {
-          let ch = chains[i]!;
-          if (ch.length >= 2 && loopPts.length > 0) {
-            const lastPt = loopPts[loopPts.length - 1]!;
-            const cStart = ch[0]!;
-            const cEnd = ch[ch.length - 1]!;
-            if (dist3(lastPt, cEnd) + 1e-6 < dist3(lastPt, cStart)) {
-              ch = [...ch].reverse();
-            }
-          }
-          for (const p of ch) pushUniquePt(loopPts, p);
-        }
-      }
-    }
-
-    if (loopPts.length >= 2 && dist3(loopPts[0]!, loopPts[loopPts.length - 1]!) < 1e-5) {
-      loopPts.pop();
-    }
-    if (loopPts.length >= 3) {
-      const groupPrefix = loopSolidGroup.get(id) ?? (rawName.includes("_") ? rawName.split("_")[0]! : "SolidBody");
-      faceLoops.push({
-        id,
-        name: rawName || id,
-        group: groupPrefix || "SolidBody",
-        points: loopPts,
-        color: loopStyleColor.get(id),
-      });
-    }
-  }
-
-  const palette: [number, number, number][] = [
-    [0.23, 0.32, 0.42],
-    [0.28, 0.42, 0.56],
-    [0.34, 0.48, 0.62],
-    [0.22, 0.38, 0.52],
-  ];
-
-  const triangulatePolygonEarClip = (
-    poly: [number, number, number][],
-    polyNormal: [number, number, number],
-  ): [number, number, number][] => {
-    const n = poly.length;
-    if (n < 3) return [];
-    if (n === 3) return [[0, 1, 2]];
-
-    const nx = Math.abs(polyNormal[0]);
-    const ny = Math.abs(polyNormal[1]);
-    const nz = Math.abs(polyNormal[2]);
-    let uAxis = 0;
-    let vAxis = 1;
-    let sign = polyNormal[2] >= 0 ? 1 : -1;
-    if (nx >= ny && nx >= nz) {
-      uAxis = 1;
-      vAxis = 2;
-      sign = polyNormal[0] >= 0 ? 1 : -1;
-    } else if (ny >= nx && ny >= nz) {
-      uAxis = 2;
-      vAxis = 0;
-      sign = polyNormal[1] >= 0 ? 1 : -1;
-    }
-
-    const pts2d: [number, number][] = poly.map((p) => [p[uAxis]!, sign * p[vAxis]!]);
-    let signedArea = 0;
-    for (let i = 0; i < n; i++) {
-      const p1 = pts2d[i]!;
-      const p2 = pts2d[(i + 1) % n]!;
-      signedArea += p1[0] * p2[1] - p2[0] * p1[1];
-    }
-    const ccw = signedArea >= 0 ? 1 : -1;
-
-    const cross2d = (a: [number, number], b: [number, number], c: [number, number]): number =>
-      (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
-
-    const pointInTri2d = (
-      p: [number, number],
-      a: [number, number],
-      b: [number, number],
-      c: [number, number],
-    ): boolean => {
-      const c1 = cross2d(a, b, p) * ccw;
-      const c2 = cross2d(b, c, p) * ccw;
-      const c3 = cross2d(c, a, p) * ccw;
-      return c1 >= -1e-9 && c2 >= -1e-9 && c3 >= -1e-9;
-    };
-
-    const avail = Array.from({ length: n }, (_, i) => i);
-    const tris: [number, number, number][] = [];
-    let guard = n * n * 2;
-
-    while (avail.length > 3 && guard-- > 0) {
-      let earFound = false;
-      const mLen = avail.length;
-      for (let i = 0; i < mLen; i++) {
-        const iPrev = avail[(i + mLen - 1) % mLen]!;
-        const iCurr = avail[i]!;
-        const iNext = avail[(i + 1) % mLen]!;
-        const a = pts2d[iPrev]!;
-        const b = pts2d[iCurr]!;
-        const c = pts2d[iNext]!;
-        if (cross2d(a, b, c) * ccw <= 1e-9) continue;
-
-        let hasInside = false;
-        for (let j = 0; j < mLen; j++) {
-          const idx = avail[j]!;
-          if (idx === iPrev || idx === iCurr || idx === iNext) continue;
-          const pt = pts2d[idx]!;
-          if (
-            Math.hypot(pt[0] - a[0], pt[1] - a[1]) < 1e-7 ||
-            Math.hypot(pt[0] - b[0], pt[1] - b[1]) < 1e-7 ||
-            Math.hypot(pt[0] - c[0], pt[1] - c[1]) < 1e-7
-          ) {
-            continue;
-          }
-          if (pointInTri2d(pt, a, b, c)) {
-            hasInside = true;
-            break;
-          }
-        }
-        if (!hasInside) {
-          tris.push([iPrev, iCurr, iNext]);
-          avail.splice(i, 1);
-          earFound = true;
-          break;
-        }
-      }
-      if (!earFound) {
-        const iPrev = avail[0]!;
-        const iCurr = avail[1]!;
-        const iNext = avail[2]!;
-        tris.push([iPrev, iCurr, iNext]);
-        avail.splice(1, 1);
-      }
-    }
-    if (avail.length === 3) {
-      tris.push([avail[0]!, avail[1]!, avail[2]!]);
-    }
-    return tris;
-  };
-
-  const buildMeshFromPolygonGroup = (
-    groupName: string,
-    polygons: [number, number, number][][],
-    colorIdx: number,
-    styledColor?: [number, number, number, number],
-  ): RawStepMeshData | null => {
-    let cx = 0;
-    let cy = 0;
-    let cz = 0;
-    let totalPts = 0;
-    for (const poly of polygons) {
-      for (const p of poly) {
-        cx += p[0];
-        cy += p[1];
-        cz += p[2];
-        totalPts++;
-      }
-    }
-    if (totalPts > 0) {
-      cx /= totalPts;
-      cy /= totalPts;
-      cz /= totalPts;
-    }
-
-    const vertices: number[] = [];
-    const normals: number[] = [];
-    const indices: number[] = [];
-    const faceIds: number[] = [];
-
-    for (let polyIdx = 0; polyIdx < polygons.length; polyIdx++) {
-      const poly = polygons[polyIdx]!;
-      if (poly.length < 3) continue;
-      let fcx = 0;
-      let fcy = 0;
-      let fcz = 0;
-      let pnx = 0;
-      let pny = 0;
-      let pnz = 0;
-      for (let i = 0; i < poly.length; i++) {
-        const p = poly[i]!;
-        const next = poly[(i + 1) % poly.length]!;
-        fcx += p[0];
-        fcy += p[1];
-        fcz += p[2];
-        pnx += (p[1] - next[1]) * (p[2] + next[2]);
-        pny += (p[2] - next[2]) * (p[0] + next[0]);
-        pnz += (p[0] - next[0]) * (p[1] + next[1]);
-      }
-      fcx /= poly.length;
-      fcy /= poly.length;
-      fcz /= poly.length;
-
-      const pnLen = Math.hypot(pnx, pny, pnz);
-      if (pnLen > 1e-12) {
-        pnx /= pnLen;
-        pny /= pnLen;
-        pnz /= pnLen;
-      } else {
-        pnx = 0;
-        pny = 0;
-        pnz = 1;
-      }
-
-      const polyOutDot = pnx * (fcx - cx) + pny * (fcy - cy) + pnz * (fcz - cz);
-      if (polyOutDot < 0) {
-        pnx = -pnx;
-        pny = -pny;
-        pnz = -pnz;
-      }
-
-      const triIndices = triangulatePolygonEarClip(poly, [pnx, pny, pnz]);
-      for (const [ia, ib, ic] of triIndices) {
-        const a = poly[ia]!;
-        let b = poly[ib]!;
-        let c = poly[ic]!;
-        const ux = b[0] - a[0];
-        const uy = b[1] - a[1];
-        const uz = b[2] - a[2];
-        const vx = c[0] - a[0];
-        const vy = c[1] - a[1];
-        const vz = c[2] - a[2];
-        let nx = uy * vz - uz * vy;
-        let ny = uz * vx - ux * vz;
-        let nz = ux * vy - uy * vx;
-        const len = Math.hypot(nx, ny, nz);
-        if (len <= 1e-12) continue;
-        nx /= len;
-        ny /= len;
-        nz /= len;
-
-        const alignDot = nx * pnx + ny * pny + nz * pnz;
-        if (alignDot < 0) {
-          const tmp = b;
-          b = c;
-          c = tmp;
-          nx = -nx;
-          ny = -ny;
-          nz = -nz;
-        }
-
-        const baseIdx = vertices.length / 3;
-        vertices.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]);
-        normals.push(nx, ny, nz, nx, ny, nz, nx, ny, nz);
-        indices.push(baseIdx, baseIdx + 1, baseIdx + 2);
-        faceIds.push(polyIdx);
-      }
-    }
-
-    if (indices.length === 0) return null;
-    return {
-      name: groupName,
-      color: styledColor ?? palette[colorIdx % palette.length],
-      faceIds,
-      attributes: {
-        position: { array: vertices },
-        normal: { array: normals },
-      },
-      index: { array: indices },
-    };
-  };
-
-  const meshes: RawStepMeshData[] = [];
-  if (faceLoops.length > 0) {
-    const grouped = new Map<
-      string,
-      { groupName: string; polys: [number, number, number][][]; color?: [number, number, number, number] }
-    >();
-    for (const fl of faceLoops) {
-      const colorKey = fl.color ? `:${fl.color.map((v) => v.toFixed(3)).join(",")}` : "";
-      const key = `${fl.group}${colorKey}`;
-      let entry = grouped.get(key);
-      if (!entry) {
-        entry = { groupName: fl.group, polys: [], color: fl.color };
-        grouped.set(key, entry);
-      }
-      entry.polys.push(fl.points);
-    }
-    let idx = 0;
-    for (const entry of grouped.values()) {
-      const mesh = buildMeshFromPolygonGroup(entry.groupName, entry.polys, idx++, entry.color);
-      if (mesh) meshes.push(mesh);
-    }
-  }
-
-  return meshes;
-}
-
 const gltfLoaderSingleton = new GLTFLoader();
 
 async function cadComponentsToRawMeshes(components: CadComponent[]): Promise<RawStepMeshData[]> {
@@ -1303,6 +705,9 @@ const CadStepViewer: React.FC<CadStepViewerProps> = ({
     partName: string;
   } | null>(null);
   const [isPinMode, setIsPinMode] = useState(false);
+  const [enableSsao, setEnableSsao] = useState<boolean>(false);
+  const [measureMode, setMeasureMode] = useState<boolean>(false);
+  const [measurePoints, setMeasurePoints] = useState<CadMeasurePoint[]>([]);
   const [presetTrigger, setPresetTrigger] = useState<{ preset: CameraPreset; timestamp: number } | null>(null);
   const controlsRef = useRef<OrbitControlsImpl | null>(null);
   const stepSourceRef = useRef(stepSource);
@@ -1599,9 +1004,17 @@ const CadStepViewer: React.FC<CadStepViewerProps> = ({
                 // Handled by empty-mesh error fallback below
               }
             } else {
-              const clientMeshes = tessellateStepBRepClient(resolvedSource);
-              if (clientMeshes.length > 0) {
-                rawMeshes = clientMeshes;
+              const stepMesh = tessellateStepSolid(resolvedSource, { segments: 24 });
+              if (stepMesh.triangleCount > 0) {
+                const targets = stepMesh.solids.length > 0 ? stepMesh.solids : [stepMesh];
+                rawMeshes = targets.map((s) => ({
+                  name: s.name,
+                  attributes: {
+                    position: { array: s.vertices },
+                    normal: { array: s.normals },
+                  },
+                  index: { array: s.indices },
+                }));
               }
             }
           }
@@ -2033,6 +1446,11 @@ const CadStepViewer: React.FC<CadStepViewerProps> = ({
                               isDefective={isDefective}
                               onMeshClick={(e) => {
                                 e.stopPropagation();
+                                if (measureMode) {
+                                  const pt: CadMeasurePoint = [e.point.x, e.point.y, e.point.z];
+                                  setMeasurePoints((prev) => (prev.length >= 3 ? [pt] : [...prev, pt]));
+                                  return;
+                                }
                                 const invScale = assemblyScale > 1e-9 ? 1 / assemblyScale : 1;
                                 const cadPos: [number, number, number] = [
                                   e.point.x * invScale - offset[0] + (assemblyCenter?.x ?? 0),
@@ -2113,6 +1531,15 @@ const CadStepViewer: React.FC<CadStepViewerProps> = ({
                       isFullScreen={isFullScreen}
                       autoRotate={autoTurntable || assemblyVisibility.autoTurntable}
                     />
+                    <StudioSsaoPass enabled={enableSsao} />
+                    <CadMeasureOverlay
+                      points={measurePoints}
+                      mode={measurePoints.length >= 3 ? "angle" : "distance"}
+                      unitScale={assemblyScale > 1e-9 ? 1 / assemblyScale : 1}
+                      unitLabel="mm"
+                      dark={isDark}
+                      onClear={() => setMeasurePoints([])}
+                    />
                   </XrSceneBridge>
                 </Canvas>
                 <XrViewportOverlay position="bottom-right" />
@@ -2168,6 +1595,20 @@ const CadStepViewer: React.FC<CadStepViewerProps> = ({
                     }}
                   >
                     Turntable
+                  </Button>
+                  <Button
+                    size="small"
+                    variant={enableSsao ? "primary" : "default"}
+                    onClick={() => setEnableSsao((s) => !s)}
+                  >
+                    SSAO
+                  </Button>
+                  <Button
+                    size="small"
+                    variant={measureMode ? "primary" : "default"}
+                    onClick={() => setMeasureMode((m) => !m)}
+                  >
+                    Measure
                   </Button>
                   {meshItems.length > 1 && (
                     <Button

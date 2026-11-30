@@ -138,21 +138,6 @@ jobs:
           NPM_CONFIG_PROVENANCE: true
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 
-      # --- Build Universal Pure-WASM Fallback VS Code Extension ---
-      # Published to VS Code Marketplace & Open VSX in publish-native-release AFTER
-      # platform-specific & web VSIXs to guarantee clean multi-target Marketplace ordering.
-      - name: Build Universal Pure-WASM VS Code Extension
-        run: npm run build:ide:extension
-      - name: Sync VS Code Extension Version
-        run: npm run sync:versions
-      - name: Package Universal Pure-WASM VS Code Extension
-        run: npx --yes @vscode/vsce@3.3.2 package --no-dependencies -o modelscript.vsix
-        working-directory: apps/ide/dist/extension
-      - name: Upload Universal VSIX Artifact
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: modelscript-vsix
-          path: apps/ide/dist/extension/modelscript.vsix
       - name: Create or Update GitHub Release
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
@@ -219,7 +204,7 @@ jobs:
 
   # --- Attach All VSIXs & HPC Tarballs to GitHub Release + Publish to Marketplaces & GHCR ---
   publish-native-release:
-    name: Publish Platform/Web/Universal VSIXs, HPC & CAE Images
+    name: Publish Platform & Web VSIXs, HPC & CAE Images
     environment: production
     needs: [release, build-native-artifacts]
     runs-on: ubuntu-latest
@@ -238,12 +223,6 @@ jobs:
           path: release-artifacts
           merge-multiple: true
 
-      - name: Download universal pure-WASM fallback VSIX
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: modelscript-vsix
-          path: release-artifacts
-
       - name: Generate SHA256SUMS.txt
         working-directory: release-artifacts
         run: |
@@ -251,45 +230,56 @@ jobs:
           sha256sum *.vsix *.tar.gz > SHA256SUMS.txt
           cat SHA256SUMS.txt
 
-      - name: Attach All VSIXs & HPC Binaries to GitHub Release
+      - name: Attach Full Offline VSIXs & HPC Binaries to GitHub Release
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
           tag_name: v${{ needs.release.outputs.version }}
           files: |
-            release-artifacts/*.vsix
+            release-artifacts/*-full.vsix
             release-artifacts/*.tar.gz
             release-artifacts/SHA256SUMS.txt
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Publish Platform-Native, Web & Universal VSIXs to VS Code Marketplace
+      - name: Publish Platform-Native & Web VSIXs to VS Code Marketplace
         working-directory: release-artifacts
         run: |
-          # Publish platform-specific + web targets first, then universal pure-WASM fallback last
-          for vsix in modelscript-*.vsix; do
-            echo "Publishing target VSIX ${vsix} to VS Code Marketplace..."
-            npx --yes @vscode/vsce@3.3.2 publish --skip-duplicate --no-dependencies --packagePath "${vsix}" -p "${VSCE_PAT}"
+          PRE_RELEASE_FLAG=""
+          case "${RELEASE_BUMP}" in
+            prepatch|preminor|premajor) PRE_RELEASE_FLAG="--pre-release" ;;
+          esac
+          for target in linux-x64 linux-arm64 darwin-arm64 darwin-x64 win32-x64 web; do
+            vsix="modelscript-${target}.vsix"
+            if [ ! -f "${vsix}" ]; then
+              echo "::error::Missing expected target VSIX: ${vsix}"
+              exit 1
+            fi
+            echo "Publishing target VSIX ${vsix} ${PRE_RELEASE_FLAG} to VS Code Marketplace..."
+            npx --yes @vscode/vsce@3.3.2 publish ${PRE_RELEASE_FLAG} --skip-duplicate --no-dependencies --packagePath "${vsix}" -p "${VSCE_PAT}"
           done
-          if [ -f "modelscript.vsix" ]; then
-            echo "Publishing universal pure-WASM fallback modelscript.vsix to VS Code Marketplace..."
-            npx --yes @vscode/vsce@3.3.2 publish --skip-duplicate --no-dependencies --packagePath modelscript.vsix -p "${VSCE_PAT}"
-          fi
         env:
           VSCE_PAT: ${{ secrets.VSCE_PAT }}
+          RELEASE_BUMP: ${{ github.event.inputs.version }}
 
-      - name: Publish Platform-Native, Web & Universal VSIXs to Open VSX
+      - name: Publish Platform-Native & Web VSIXs to Open VSX
         working-directory: release-artifacts
         run: |
-          for vsix in modelscript-*.vsix; do
-            echo "Publishing target VSIX ${vsix} to Open VSX..."
-            npx --yes ovsx@0.10.1 publish "${vsix}" --skip-duplicate -p "${OVSX_PAT}"
+          PRE_RELEASE_FLAG=""
+          case "${RELEASE_BUMP}" in
+            prepatch|preminor|premajor) PRE_RELEASE_FLAG="--pre-release" ;;
+          esac
+          for target in linux-x64 linux-arm64 darwin-arm64 darwin-x64 win32-x64 web; do
+            vsix="modelscript-${target}.vsix"
+            if [ ! -f "${vsix}" ]; then
+              echo "::error::Missing expected target VSIX: ${vsix}"
+              exit 1
+            fi
+            echo "Publishing target VSIX ${vsix} ${PRE_RELEASE_FLAG} to Open VSX..."
+            npx --yes ovsx@0.10.1 publish "${vsix}" ${PRE_RELEASE_FLAG} --skip-duplicate -p "${OVSX_PAT}"
           done
-          if [ -f "modelscript.vsix" ]; then
-            echo "Publishing universal pure-WASM fallback modelscript.vsix to Open VSX..."
-            npx --yes ovsx@0.10.1 publish modelscript.vsix --skip-duplicate -p "${OVSX_PAT}"
-          fi
         env:
           OVSX_PAT: ${{ secrets.OVSX_PAT }}
+          RELEASE_BUMP: ${{ github.event.inputs.version }}
 
       - name: Set up Docker Buildx for HPC & CAE images
         uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3

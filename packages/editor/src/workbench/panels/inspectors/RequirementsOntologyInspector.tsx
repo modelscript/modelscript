@@ -347,7 +347,7 @@ export const RequirementsOntologyInspector: React.FC<RequirementsOntologyInspect
   };
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+    <div style={{ display: "flex", flexDirection: "column", gap: 14, fontSize: 13 }}>
       <InspectorTabs
         ariaLabel="Requirements & ontology inspector views"
         value={subView}
@@ -371,7 +371,7 @@ export const RequirementsOntologyInspector: React.FC<RequirementsOntologyInspect
               this buffer.
             </div>
           ) : (
-            <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 11, fontFamily: "monospace" }}>
+            <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12, fontFamily: "monospace" }}>
               <thead>
                 <tr style={{ borderBottom: `1px solid ${borderCol}`, color: textMuted, textAlign: "left" }}>
                   <th style={{ padding: "6px 8px" }}>ID / Name</th>
@@ -450,7 +450,7 @@ export const RequirementsOntologyInspector: React.FC<RequirementsOntologyInspect
                     borderRadius: 6,
                     border: `1px solid ${borderCol}`,
                     cursor: "pointer",
-                    fontSize: 11,
+                    fontSize: 12,
                     fontFamily: "monospace",
                   }}
                 >
@@ -485,7 +485,7 @@ export const RequirementsOntologyInspector: React.FC<RequirementsOntologyInspect
                     cursor: "pointer",
                     display: "flex",
                     justifyContent: "space-between",
-                    fontSize: 11,
+                    fontSize: 12,
                     fontFamily: "monospace",
                   }}
                 >
@@ -509,7 +509,7 @@ export const RequirementsOntologyInspector: React.FC<RequirementsOntologyInspect
               <div style={{ fontWeight: 700, fontSize: 12 }}>
                 SysML v2 Seasonal Variants & Cross-Tool Powerflow Sweep
               </div>
-              <div style={{ fontSize: 11, color: textMuted }}>
+              <div style={{ fontSize: 12, color: textMuted }}>
                 {seasonalSpec.variants.length > 0
                   ? `Detected ${seasonalSpec.variants.length} variant(s): ${seasonalSpec.variants.map((v) => v.name).join(", ")}`
                   : "No `variation`/`variant` blocks detected; sweep will run against default scenario."}
@@ -521,7 +521,7 @@ export const RequirementsOntologyInspector: React.FC<RequirementsOntologyInspect
               onClick={runSeasonalSweep}
               style={{
                 padding: "5px 12px",
-                fontSize: 11,
+                fontSize: 12,
                 fontWeight: 600,
                 borderRadius: 5,
                 border: `1px solid ${borderCol}`,
@@ -534,15 +534,15 @@ export const RequirementsOntologyInspector: React.FC<RequirementsOntologyInspect
             </button>
           </div>
           {sweepError && (
-            <div style={{ fontSize: 11, color: "#f85149", marginBottom: 8 }}>Sweep error: {sweepError}</div>
+            <div style={{ fontSize: 12, color: "#f85149", marginBottom: 8 }}>Sweep error: {sweepError}</div>
           )}
           {sweepMatrix && (
             <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-              <div style={{ fontSize: 11, fontWeight: 600, color: sweepMatrix.overallPassed ? "#3fb950" : "#f85149" }}>
+              <div style={{ fontSize: 12, fontWeight: 600, color: sweepMatrix.overallPassed ? "#3fb950" : "#f85149" }}>
                 Overall: {sweepMatrix.overallPassed ? "PASS" : "FAIL"} ({sweepMatrix.passedVariants}/
                 {sweepMatrix.totalVariants} variants satisfied)
               </div>
-              <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 11, fontFamily: "monospace" }}>
+              <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12, fontFamily: "monospace" }}>
                 <thead>
                   <tr style={{ borderBottom: `1px solid ${borderCol}`, color: textMuted, textAlign: "left" }}>
                     <th style={{ padding: "5px 6px" }}>Variant / Season</th>

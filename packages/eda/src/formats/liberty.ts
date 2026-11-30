@@ -136,6 +136,15 @@ export const DEFAULT_CLEANROOM_LIBERTY: LibertyLibrary = {
         Y: { name: "Y", direction: "output", capacitanceFf: 0, timings: [makeTimingArc("A", 0.045)] },
       },
     },
+    INV_X2: {
+      name: "INV_X2",
+      areaUm2: 1.568,
+      leakagePowerNw: 1.1,
+      pins: {
+        A: { name: "A", direction: "input", capacitanceFf: 3.6, timings: [] },
+        Y: { name: "Y", direction: "output", capacitanceFf: 0, timings: [makeTimingArc("A", 0.034)] },
+      },
+    },
     BUF_X1: {
       name: "BUF_X1",
       areaUm2: 1.568,
@@ -143,6 +152,24 @@ export const DEFAULT_CLEANROOM_LIBERTY: LibertyLibrary = {
       pins: {
         A: { name: "A", direction: "input", capacitanceFf: 2.4, timings: [] },
         Y: { name: "Y", direction: "output", capacitanceFf: 0, timings: [makeTimingArc("A", 0.075)] },
+      },
+    },
+    BUF_X2: {
+      name: "BUF_X2",
+      areaUm2: 2.24,
+      leakagePowerNw: 1.8,
+      pins: {
+        A: { name: "A", direction: "input", capacitanceFf: 3.6, timings: [] },
+        Y: { name: "Y", direction: "output", capacitanceFf: 0, timings: [makeTimingArc("A", 0.052)] },
+      },
+    },
+    BUF_X4: {
+      name: "BUF_X4",
+      areaUm2: 3.584,
+      leakagePowerNw: 3.2,
+      pins: {
+        A: { name: "A", direction: "input", capacitanceFf: 5.8, timings: [] },
+        Y: { name: "Y", direction: "output", capacitanceFf: 0, timings: [makeTimingArc("A", 0.042)] },
       },
     },
     NAND2_X1: {
@@ -205,6 +232,70 @@ export const DEFAULT_CLEANROOM_LIBERTY: LibertyLibrary = {
         },
       },
     },
+    NAND3_X1: {
+      name: "NAND3_X1",
+      areaUm2: 2.016,
+      leakagePowerNw: 1.1,
+      pins: {
+        A: { name: "A", direction: "input", capacitanceFf: 2.5, timings: [] },
+        B: { name: "B", direction: "input", capacitanceFf: 2.5, timings: [] },
+        C: { name: "C", direction: "input", capacitanceFf: 2.5, timings: [] },
+        Y: {
+          name: "Y",
+          direction: "output",
+          capacitanceFf: 0,
+          timings: [makeTimingArc("A", 0.076), makeTimingArc("B", 0.08), makeTimingArc("C", 0.084)],
+        },
+      },
+    },
+    NOR3_X1: {
+      name: "NOR3_X1",
+      areaUm2: 2.016,
+      leakagePowerNw: 1.1,
+      pins: {
+        A: { name: "A", direction: "input", capacitanceFf: 2.6, timings: [] },
+        B: { name: "B", direction: "input", capacitanceFf: 2.6, timings: [] },
+        C: { name: "C", direction: "input", capacitanceFf: 2.6, timings: [] },
+        Y: {
+          name: "Y",
+          direction: "output",
+          capacitanceFf: 0,
+          timings: [makeTimingArc("A", 0.086), makeTimingArc("B", 0.091), makeTimingArc("C", 0.096)],
+        },
+      },
+    },
+    AND3_X1: {
+      name: "AND3_X1",
+      areaUm2: 2.464,
+      leakagePowerNw: 1.6,
+      pins: {
+        A: { name: "A", direction: "input", capacitanceFf: 2.5, timings: [] },
+        B: { name: "B", direction: "input", capacitanceFf: 2.5, timings: [] },
+        C: { name: "C", direction: "input", capacitanceFf: 2.5, timings: [] },
+        Y: {
+          name: "Y",
+          direction: "output",
+          capacitanceFf: 0,
+          timings: [makeTimingArc("A", 0.108), makeTimingArc("B", 0.113), makeTimingArc("C", 0.118)],
+        },
+      },
+    },
+    OR3_X1: {
+      name: "OR3_X1",
+      areaUm2: 2.464,
+      leakagePowerNw: 1.6,
+      pins: {
+        A: { name: "A", direction: "input", capacitanceFf: 2.6, timings: [] },
+        B: { name: "B", direction: "input", capacitanceFf: 2.6, timings: [] },
+        C: { name: "C", direction: "input", capacitanceFf: 2.6, timings: [] },
+        Y: {
+          name: "Y",
+          direction: "output",
+          capacitanceFf: 0,
+          timings: [makeTimingArc("A", 0.118), makeTimingArc("B", 0.123), makeTimingArc("C", 0.128)],
+        },
+      },
+    },
     XOR2_X1: {
       name: "XOR2_X1",
       areaUm2: 3.136,
@@ -217,6 +308,53 @@ export const DEFAULT_CLEANROOM_LIBERTY: LibertyLibrary = {
           direction: "output",
           capacitanceFf: 0,
           timings: [makeTimingArc("A", 0.145), makeTimingArc("B", 0.15)],
+        },
+      },
+    },
+    XNOR2_X1: {
+      name: "XNOR2_X1",
+      areaUm2: 3.136,
+      leakagePowerNw: 2.2,
+      pins: {
+        A: { name: "A", direction: "input", capacitanceFf: 3.1, timings: [] },
+        B: { name: "B", direction: "input", capacitanceFf: 3.1, timings: [] },
+        Y: {
+          name: "Y",
+          direction: "output",
+          capacitanceFf: 0,
+          timings: [makeTimingArc("A", 0.148), makeTimingArc("B", 0.152)],
+        },
+      },
+    },
+    AOI21_X1: {
+      name: "AOI21_X1",
+      areaUm2: 2.24,
+      leakagePowerNw: 1.3,
+      pins: {
+        A1: { name: "A1", direction: "input", capacitanceFf: 2.6, timings: [] },
+        A2: { name: "A2", direction: "input", capacitanceFf: 2.6, timings: [] },
+        B: { name: "B", direction: "input", capacitanceFf: 2.6, timings: [] },
+        Y: {
+          name: "Y",
+          direction: "output",
+          capacitanceFf: 0,
+          timings: [makeTimingArc("A1", 0.088), makeTimingArc("A2", 0.088), makeTimingArc("B", 0.082)],
+        },
+      },
+    },
+    OAI21_X1: {
+      name: "OAI21_X1",
+      areaUm2: 2.24,
+      leakagePowerNw: 1.3,
+      pins: {
+        A1: { name: "A1", direction: "input", capacitanceFf: 2.6, timings: [] },
+        A2: { name: "A2", direction: "input", capacitanceFf: 2.6, timings: [] },
+        B: { name: "B", direction: "input", capacitanceFf: 2.6, timings: [] },
+        Y: {
+          name: "Y",
+          direction: "output",
+          capacitanceFf: 0,
+          timings: [makeTimingArc("A1", 0.092), makeTimingArc("A2", 0.092), makeTimingArc("B", 0.085)],
         },
       },
     },
@@ -233,6 +371,33 @@ export const DEFAULT_CLEANROOM_LIBERTY: LibertyLibrary = {
           direction: "output",
           capacitanceFf: 0,
           timings: [makeTimingArc("S", 0.135), makeTimingArc("A", 0.12), makeTimingArc("B", 0.12)],
+        },
+      },
+    },
+    SRAM_1RW: {
+      name: "SRAM_1RW",
+      areaUm2: 64.0,
+      leakagePowerNw: 18.0,
+      pins: {
+        CLK: { name: "CLK", direction: "input", capacitanceFf: 6.0, isClock: true, timings: [] },
+        WE: {
+          name: "WE",
+          direction: "input",
+          capacitanceFf: 3.2,
+          timings: [
+            {
+              relatedPin: "CLK",
+              timingType: "setup_rising",
+              setupRising: makeSimpleNldm(0.18, 0.25, 0),
+              holdRising: makeSimpleNldm(0.06, 0.1, 0),
+            },
+          ],
+        },
+        RDATA: {
+          name: "RDATA",
+          direction: "output",
+          capacitanceFf: 0,
+          timings: [{ ...makeTimingArc("CLK", 0.32), timingType: "rising_edge" }],
         },
       },
     },

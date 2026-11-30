@@ -1,6 +1,20 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import fs from "node:fs";
+import path from "node:path";
 import { runLanguageParserBuild } from "../../scripts/build/build-language-parser.js";
+
+// Ensure formal STL runtime templates referenced by dae/eval.ts exist in as-gen/formal/.
+const formalDestDir = path.join(import.meta.dirname, "as-gen/formal");
+const formalSrcDir = path.resolve(import.meta.dirname, "../../packages/runtime/src/wasm/formal");
+for (const file of ["stl_monitor.ts", "stl_tree.ts"]) {
+  const srcPath = path.join(formalSrcDir, file);
+  const destPath = path.join(formalDestDir, file);
+  if (fs.existsSync(srcPath)) {
+    fs.mkdirSync(formalDestDir, { recursive: true });
+    fs.copyFileSync(srcPath, destPath);
+  }
+}
 
 runLanguageParserBuild({
   langName: "modelica",

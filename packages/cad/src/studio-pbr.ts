@@ -316,8 +316,14 @@ export const ALLOY_MATERIAL_PRESETS: Record<AlloyPresetKey, AlloyMaterialSpec> =
   },
 };
 
-function classifyExplicitMaterialHint(materialHint?: string | null): AlloyPresetKey | null {
-  const hint = (materialHint ?? "").toLowerCase().trim();
+function classifyExplicitMaterialHint(materialHint?: unknown): AlloyPresetKey | null {
+  const raw =
+    typeof materialHint === "string"
+      ? materialHint
+      : materialHint && typeof materialHint === "object" && "materialPath" in materialHint
+        ? String((materialHint as { materialPath?: unknown }).materialPath ?? "")
+        : "";
+  const hint = raw.toLowerCase().trim();
   if (!hint) return null;
   if (/(ceramic|white-shell|porcelain|composite-shell)/.test(hint)) return "ceramic-white-shell";
   if (/(dark-anodized|black-anodized|gunmetal|graphite-alloy)/.test(hint)) return "dark-anodized-joint";

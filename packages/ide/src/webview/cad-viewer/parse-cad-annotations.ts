@@ -44,9 +44,9 @@ export interface CadSourceMetadata {
 }
 
 export interface ProceduralMeshData {
-  vertices: number[];
-  indices: number[];
-  normals: number[];
+  vertices: Float32Array | number[];
+  indices: Uint32Array | Uint16Array | number[];
+  normals: Float32Array | number[];
   color?: [number, number, number, number] | undefined;
 }
 

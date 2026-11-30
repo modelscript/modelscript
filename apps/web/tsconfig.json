@@ -71,6 +71,9 @@
       "path": "../../packages/simulate"
     },
     {
+      "path": "../../languages/step"
+    },
+    {
       "path": "../../languages/swmm"
     },
     {

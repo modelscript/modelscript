@@ -2,7 +2,11 @@
 
 import { analyzeStructuralDaeIndex, sparseLuFactor, sparseLuSolve, SparseTripletBuilder } from "@modelscript/runtime";
 import { verifyDiscreteControlChattering } from "../analysis/advanced-formal-checks.js";
-import { runPsseFastStaticLints, runPsseFormalVerificationLints } from "../analysis/fast-static-checks.js";
+import {
+  analyzeTopologyBridges,
+  runPsseFastStaticLints,
+  runPsseFormalVerificationLints,
+} from "../analysis/fast-static-checks.js";
 import { verifyDyrProtectionCoordinationSmt } from "../analysis/formal-grid-checks.js";
 import { verifyGridOntologyCompliance } from "../analysis/grid-ontology-check.js";
 import { lowerPsseToDae } from "../dae/psse-to-dae.js";
@@ -673,16 +677,8 @@ export function lintPsse(c: PsseCase, options?: PsseLintOptions): PsseDiagnostic
     }
   }
 
-  // 9. Tier 2 Graph Analysis: Unanchored Energized Islands (P6001) & N-1 Cut Bridges (P6002)
+  // 9. Tier 2 Graph Analysis: Unanchored Energized Islands (P6001) & N-1 Cut Bridges (P6002 / P8011)
   const visitedIsland = new Set<number>();
-  const busPowerWeight = new Map<number, number>();
-  for (const b of c.buses.keys()) busPowerWeight.set(b, 0);
-  for (const g of c.generators) {
-    if (g.stat === 1) busPowerWeight.set(g.i, (busPowerWeight.get(g.i) ?? 0) + Math.abs(g.pg));
-  }
-  for (const l of c.loads) {
-    if (l.status === 1) busPowerWeight.set(l.i, (busPowerWeight.get(l.i) ?? 0) + Math.abs(l.pl));
-  }
 
   for (const [startBusId, startBus] of c.buses) {
     if (startBus.ide === 4 || visitedIsland.has(startBusId)) continue;
@@ -713,73 +709,9 @@ export function lintPsse(c: PsseCase, options?: PsseLintOptions): PsseDiagnostic
     }
   }
 
-  // Iterative Tarjan bridge detection for single-branch N-1 cut edges carrying >= 10 MW (stack-safe on 70k+ bus grids)
-  if (c.buses.size >= 3) {
-    let dfsTimer = 0;
-    const tin = new Map<number, number>();
-    const low = new Map<number, number>();
-    const subWeight = new Map<number, number>();
-    interface TarjanFrame {
-      u: number;
-      parentEdgeId: string | null;
-      edgeIdx: number;
-      edges: NonNullable<ReturnType<typeof adjacency.get>>;
-      wSum: number;
-      parentEdge?: NonNullable<ReturnType<typeof adjacency.get>>[number] | undefined;
-    }
-    const runIterativeBridgeDfs = (root: number) => {
-      const rootEdges = adjacency.get(root) ?? [];
-      tin.set(root, dfsTimer);
-      low.set(root, dfsTimer);
-      dfsTimer++;
-      const stack: TarjanFrame[] = [
-        { u: root, parentEdgeId: null, edgeIdx: 0, edges: rootEdges, wSum: busPowerWeight.get(root) ?? 0 },
-      ];
-      while (stack.length > 0) {
-        const frame = stack[stack.length - 1]!;
-        if (frame.edgeIdx < frame.edges.length) {
-          const e = frame.edges[frame.edgeIdx++]!;
-          if (e.edgeId === frame.parentEdgeId) continue;
-          if (tin.has(e.to)) {
-            low.set(frame.u, Math.min(low.get(frame.u)!, tin.get(e.to)!));
-          } else {
-            tin.set(e.to, dfsTimer);
-            low.set(e.to, dfsTimer);
-            dfsTimer++;
-            stack.push({
-              u: e.to,
-              parentEdgeId: e.edgeId,
-              edgeIdx: 0,
-              edges: adjacency.get(e.to) ?? [],
-              wSum: busPowerWeight.get(e.to) ?? 0,
-              parentEdge: e,
-            });
-          }
-        } else {
-          stack.pop();
-          subWeight.set(frame.u, frame.wSum);
-          if (stack.length > 0) {
-            const parent = stack[stack.length - 1]!;
-            const childWeight = frame.wSum;
-            parent.wSum += childWeight;
-            low.set(parent.u, Math.min(low.get(parent.u)!, low.get(frame.u)!));
-            if (low.get(frame.u)! > tin.get(parent.u)! && childWeight >= 10.0 && frame.parentEdge) {
-              const pe = frame.parentEdge;
-              addDiag(
-                PsseErrorCode.SINGLE_BRANCH_CUT_BRIDGE.severity,
-                PsseErrorCode.SINGLE_BRANCH_CUT_BRIDGE.code,
-                PsseErrorCode.SINGLE_BRANCH_CUT_BRIDGE.message(pe.kind, pe.ckt, pe.u, pe.v, childWeight),
-                pe.span,
-              );
-            }
-          }
-        }
-      }
-    };
-    for (const [bId, b] of c.buses) {
-      if (b.ide !== 4 && !tin.has(bId)) runIterativeBridgeDfs(bId);
-    }
-  }
+  // Single-pass iterative Tarjan bridge detection shared between P6002 and P8011 (stack-safe on 70k+ bus grids)
+  const topologyBridges = analyzeTopologyBridges(c);
+  diagnostics.push(...topologyBridges.cutBridges);
 
   // 10. Dynamic (.dyr) parameter hierarchy, ICONs, bounds, coupling & steady-state checks (P3004, P5001-P5020, P7001)
   if (c.dyr && c.dyr.records.length > 0) {
@@ -1693,20 +1625,36 @@ export function lintPsse(c: PsseCase, options?: PsseLintOptions): PsseDiagnostic
     }
   }
 
-  // 18b. Tier 1 Fast Static Lints (< 10 ms): Tarjan N-1 bridges (P8011), DYR/RAW consistency (P8012),
-  //      HC4 static transfer feasibility (P8014), and protection stage overlap (P8015)
-  diagnostics.push(...runPsseFastStaticLints(c));
+  // 18b. Tier 1 Fast Static Lints (< 10 ms): reuse single Tarjan DFS bridges (P8011), DYR/RAW binding (P8012,
+  //      deduplicated against P3004/P5005), HC4 static transfer (P8014), and protection overlap (P8015,
+  //      deduplicated against formal P8001 SMT on overlapping relay spans)
+  diagnostics.push(...topologyBridges.unslackedBridges);
+  const fastStaticDiags = runPsseFastStaticLints(c, {
+    skipP8011: true,
+    skipDyrMonotonicity: true,
+  });
 
   // 19. Formal tier: automatic DYR protection relay SMT (P8001), NERC/IEEE 2800 ontology compliance (P8005),
   //     hybrid discrete control chattering (P8006), PRC-024 selectivity SMT (P8016), NLSAT voltage collapse (P8017),
   //     SOS multi-machine CCT (P8018), and proof manifest summary (P8019)
   if (tier === "formal") {
     diagnostics.push(...verifyDiscreteControlChattering(c));
+    let p8001Diags: PsseDiagnostic[] = [];
     if (c.dyr && c.dyr.records.length > 0) {
-      diagnostics.push(...verifyDyrProtectionCoordinationSmt(c));
+      p8001Diags = verifyDyrProtectionCoordinationSmt(c);
+      diagnostics.push(...p8001Diags);
       diagnostics.push(...verifyGridOntologyCompliance(c));
     }
+    const coveredByP8001 = new Set<string>(p8001Diags.map((d) => `${d.startOffset}:${d.endOffset}:${d.line ?? 0}`));
+    for (const fd of fastStaticDiags) {
+      if (fd.code === "P8015" && coveredByP8001.has(`${fd.startOffset}:${fd.endOffset}:${fd.line ?? 0}`)) {
+        continue;
+      }
+      diagnostics.push(fd);
+    }
     diagnostics.push(...runPsseFormalVerificationLints(c));
+  } else {
+    diagnostics.push(...fastStaticDiags);
   }
 
   return diagnostics;

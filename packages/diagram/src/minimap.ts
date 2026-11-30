@@ -51,6 +51,165 @@ export interface MinimapGraph {
 const SVG_NS = "http://www.w3.org/2000/svg";
 const minimapCenterCallbacks = new WeakMap<HTMLElement, (worldX: number, worldY: number) => void>();
 
+interface MinimapSceneCache {
+  signature: string;
+  sceneGroup: SVGGElement;
+  viewfinderRect: SVGRectElement;
+  contentMinX: number;
+  contentMinY: number;
+  contentMaxX: number;
+  contentMaxY: number;
+}
+
+const minimapSceneCache = new WeakMap<SVGSVGElement, MinimapSceneCache>();
+
+function mixMinimapInt(h1: number, h2: number, v: number): [number, number] {
+  const i = v | 0;
+  return [Math.imul(h1 ^ i, 16777619) >>> 0, Math.imul(h2 ^ (i + 0x9e3779b9), 2246822519) >>> 0];
+}
+
+function mixMinimapNum(h1: number, h2: number, n: number): [number, number] {
+  if (!Number.isFinite(n)) {
+    return mixMinimapInt(h1, h2, 0x7fffffff);
+  }
+  const q = Math.round(n * 16);
+  [h1, h2] = mixMinimapInt(h1, h2, q | 0);
+  return mixMinimapInt(h1, h2, Math.floor(q / 4294967296) | 0);
+}
+
+function mixMinimapStr(h1: number, h2: number, s: string): [number, number] {
+  [h1, h2] = mixMinimapInt(h1, h2, s.length);
+  for (let i = 0; i < s.length; i++) {
+    [h1, h2] = mixMinimapInt(h1, h2, s.charCodeAt(i));
+  }
+  return [h1, h2];
+}
+
+function computeMinimapSceneSignature(nodes: MinimapGraphNode[], edges: MinimapGraphEdge[], g: MinimapGraph): string {
+  let h1 = 2166136261 >>> 0;
+  let h2 = 0x9e3779b9 >>> 0;
+
+  for (let i = 0; i < nodes.length; i++) {
+    const n = nodes[i]!;
+    [h1, h2] = mixMinimapStr(h1, h2, n.id);
+    const pos = n.getPosition?.();
+    const size = n.getSize?.();
+    if (pos && size) {
+      [h1, h2] = mixMinimapNum(h1, h2, pos.x);
+      [h1, h2] = mixMinimapNum(h1, h2, pos.y);
+      [h1, h2] = mixMinimapNum(h1, h2, size.width || 0);
+      [h1, h2] = mixMinimapNum(h1, h2, size.height || 0);
+    } else {
+      [h1, h2] = mixMinimapInt(h1, h2, -1);
+    }
+    const stroke = sanitizeSvgColor(n.attr?.("body/stroke"), "#38bdf8");
+    [h1, h2] = mixMinimapStr(h1, h2, stroke);
+  }
+
+  for (let i = 0; i < edges.length; i++) {
+    const edge = edges[i]!;
+    [h1, h2] = mixMinimapStr(h1, h2, edge.id);
+    const view =
+      typeof g.findViewByCell === "function"
+        ? (g.findViewByCell(edge as never) as {
+            sourcePoint?: { x: number; y: number } | undefined;
+            targetPoint?: { x: number; y: number } | undefined;
+            routePoints?: { x: number; y: number }[] | undefined;
+            getConnectionPathData?: (() => string) | undefined;
+          } | null)
+        : null;
+    const p1 = view?.sourcePoint ?? edge.getSourcePoint?.();
+    const p2 = view?.targetPoint ?? edge.getTargetPoint?.();
+    if (p1) {
+      [h1, h2] = mixMinimapNum(h1, h2, p1.x);
+      [h1, h2] = mixMinimapNum(h1, h2, p1.y);
+    } else {
+      [h1, h2] = mixMinimapInt(h1, h2, -2);
+    }
+    if (p2) {
+      [h1, h2] = mixMinimapNum(h1, h2, p2.x);
+      [h1, h2] = mixMinimapNum(h1, h2, p2.y);
+    } else {
+      [h1, h2] = mixMinimapInt(h1, h2, -3);
+    }
+    const sCell = typeof edge.getSourceCellId === "function" ? edge.getSourceCellId() : edge.source?.cell;
+    const tCell = typeof edge.getTargetCellId === "function" ? edge.getTargetCellId() : edge.target?.cell;
+    if (sCell) [h1, h2] = mixMinimapStr(h1, h2, sCell);
+    if (tCell) [h1, h2] = mixMinimapStr(h1, h2, tCell);
+    const midPts = view?.routePoints && view.routePoints.length > 0 ? view.routePoints : (edge.getVertices?.() ?? []);
+    [h1, h2] = mixMinimapInt(h1, h2, midPts.length);
+    for (let j = 0; j < midPts.length; j++) {
+      const pt = midPts[j]!;
+      [h1, h2] = mixMinimapNum(h1, h2, pt.x);
+      [h1, h2] = mixMinimapNum(h1, h2, pt.y);
+    }
+    if ((!p1 || !p2) && typeof view?.getConnectionPathData === "function") {
+      [h1, h2] = mixMinimapStr(h1, h2, view.getConnectionPathData());
+    }
+  }
+
+  return `${nodes.length}:${edges.length}:${h1}:${h2}`;
+}
+
+function computeMinimapViewportRect(g: MinimapGraph): {
+  viewX: number;
+  viewY: number;
+  viewW: number;
+  viewH: number;
+} {
+  const container = g.container as HTMLElement | undefined;
+  const cw = (typeof g.getWidth === "function" ? g.getWidth() : 0) || container?.clientWidth || 800;
+  const ch = (typeof g.getHeight === "function" ? g.getHeight() : 0) || container?.clientHeight || 600;
+  const { sx, sy } = typeof g.scale === "function" ? g.scale() : { sx: 1, sy: 1 };
+  const { tx, ty } = typeof g.translate === "function" ? g.translate() : { tx: 0, ty: 0 };
+
+  return {
+    viewX: -tx / (sx || 1),
+    viewY: -ty / (sy || 1),
+    viewW: cw / (sx || 1),
+    viewH: ch / (sy || 1),
+  };
+}
+
+function computeMinimapViewBox(
+  contentMinX: number,
+  contentMinY: number,
+  contentMaxX: number,
+  contentMaxY: number,
+  viewX: number,
+  viewY: number,
+  viewW: number,
+  viewH: number,
+): { minX: number; minY: number; totalW: number; totalH: number } {
+  let minX = contentMinX;
+  let minY = contentMinY;
+  let maxX = contentMaxX;
+  let maxY = contentMaxY;
+  if (Number.isFinite(viewX) && Number.isFinite(viewY)) {
+    minX = Math.min(minX, viewX);
+    minY = Math.min(minY, viewY);
+    maxX = Math.max(maxX, viewX);
+    maxY = Math.max(maxY, viewY);
+  }
+  if (Number.isFinite(viewX + viewW) && Number.isFinite(viewY + viewH)) {
+    minX = Math.min(minX, viewX + viewW);
+    minY = Math.min(minY, viewY + viewH);
+    maxX = Math.max(maxX, viewX + viewW);
+    maxY = Math.max(maxY, viewY + viewH);
+  }
+  const pad = 40;
+  minX -= pad;
+  minY -= pad;
+  maxX += pad;
+  maxY += pad;
+  return {
+    minX,
+    minY,
+    totalW: Math.max(100, maxX - minX),
+    totalH: Math.max(100, maxY - minY),
+  };
+}
+
 function sanitizeSvgColor(raw: unknown, fallback: string): string {
   if (typeof raw !== "string") return fallback;
   const trimmed = raw.trim();
@@ -66,7 +225,11 @@ export function destroyMinimapHud(container: HTMLElement | null | undefined): vo
   if (!container) return;
   minimapCenterCallbacks.delete(container);
   const hud = container.querySelector("#modelscript-minimap-hud");
-  if (hud) hud.remove();
+  if (hud) {
+    const svg = hud.querySelector("#minimap-svg") as SVGSVGElement | null;
+    if (svg) minimapSceneCache.delete(svg);
+    hud.remove();
+  }
 }
 
 /**
@@ -261,21 +424,47 @@ export function updateMinimapHud(hud: HTMLElement | null, g: MinimapGraph): void
 
   const nodes = g.getNodes().filter((n) => !isEphemeralDiagramNode(n.id));
   if (nodes.length === 0) {
+    minimapSceneCache.delete(svg);
     svg.textContent = "";
     return;
   }
 
-  let minX = Infinity;
-  let minY = Infinity;
-  let maxX = -Infinity;
-  let maxY = -Infinity;
+  const edges = g.getEdges?.() || [];
+  const canUseDom = typeof document.createDocumentFragment === "function";
+  const signature = canUseDom ? computeMinimapSceneSignature(nodes, edges, g) : "";
+  const cached = canUseDom ? minimapSceneCache.get(svg) : undefined;
+
+  if (canUseDom && cached && cached.signature === signature) {
+    const { viewX, viewY, viewW, viewH } = computeMinimapViewportRect(g);
+    const { minX, minY, totalW, totalH } = computeMinimapViewBox(
+      cached.contentMinX,
+      cached.contentMinY,
+      cached.contentMaxX,
+      cached.contentMaxY,
+      viewX,
+      viewY,
+      viewW,
+      viewH,
+    );
+    svg.setAttribute("viewBox", `${minX} ${minY} ${totalW} ${totalH}`);
+    cached.viewfinderRect.setAttribute("x", String(viewX));
+    cached.viewfinderRect.setAttribute("y", String(viewY));
+    cached.viewfinderRect.setAttribute("width", String(Math.max(1, viewW)));
+    cached.viewfinderRect.setAttribute("height", String(Math.max(1, viewH)));
+    return;
+  }
+
+  let contentMinX = Infinity;
+  let contentMinY = Infinity;
+  let contentMaxX = -Infinity;
+  let contentMaxY = -Infinity;
 
   const includePt = (x: number, y: number) => {
     if (!Number.isFinite(x) || !Number.isFinite(y)) return;
-    if (x < minX) minX = x;
-    if (y < minY) minY = y;
-    if (x > maxX) maxX = x;
-    if (y > maxY) maxY = y;
+    if (x < contentMinX) contentMinX = x;
+    if (y < contentMinY) contentMinY = y;
+    if (x > contentMaxX) contentMaxX = x;
+    if (y > contentMaxY) contentMaxY = y;
   };
 
   for (const n of nodes) {
@@ -286,7 +475,6 @@ export function updateMinimapHud(hud: HTMLElement | null, g: MinimapGraph): void
     includePt(pos.x + (size.width || 0), pos.y + (size.height || 0));
   }
 
-  const edges = g.getEdges?.() || [];
   const edgePolylines: { x: number; y: number }[][] = [];
 
   for (const edge of edges) {
@@ -357,38 +545,29 @@ export function updateMinimapHud(hud: HTMLElement | null, g: MinimapGraph): void
     }
   }
 
-  if (minX === Infinity || !Number.isFinite(minX)) return;
+  if (contentMinX === Infinity || !Number.isFinite(contentMinX)) return;
 
   // Calculate visible viewfinder rectangle and union it into bounds so panning off-content stays visible
-  const container = g.container as HTMLElement | undefined;
-  const cw = (typeof g.getWidth === "function" ? g.getWidth() : 0) || container?.clientWidth || 800;
-  const ch = (typeof g.getHeight === "function" ? g.getHeight() : 0) || container?.clientHeight || 600;
-  const { sx, sy } = typeof g.scale === "function" ? g.scale() : { sx: 1, sy: 1 };
-  const { tx, ty } = typeof g.translate === "function" ? g.translate() : { tx: 0, ty: 0 };
-
-  const viewX = -tx / (sx || 1);
-  const viewY = -ty / (sy || 1);
-  const viewW = cw / (sx || 1);
-  const viewH = ch / (sy || 1);
-
-  includePt(viewX, viewY);
-  includePt(viewX + viewW, viewY + viewH);
-
-  // Add 40px margin around union bounds
-  const pad = 40;
-  minX -= pad;
-  minY -= pad;
-  maxX += pad;
-  maxY += pad;
-  const totalW = Math.max(100, maxX - minX);
-  const totalH = Math.max(100, maxY - minY);
+  const { viewX, viewY, viewW, viewH } = computeMinimapViewportRect(g);
+  const { minX, minY, totalW, totalH } = computeMinimapViewBox(
+    contentMinX,
+    contentMinY,
+    contentMaxX,
+    contentMaxY,
+    viewX,
+    viewY,
+    viewW,
+    viewH,
+  );
 
   svg.setAttribute("viewBox", `${minX} ${minY} ${totalW} ${totalH}`);
 
   // Build SVG safely using DOM elements in browsers (no raw innerHTML interpolation of user strings).
   // Fall back to sanitized numeric/allow-listed SVG markup only in lightweight mock DOMs without createDocumentFragment.
-  if (typeof document.createDocumentFragment === "function") {
+  if (canUseDom) {
     const frag = document.createDocumentFragment();
+    const sceneGroup = document.createElementNS(SVG_NS, "g");
+    sceneGroup.setAttribute("class", "ms-minimap-scene");
 
     for (const poly of edgePolylines) {
       if (poly.length === 2) {
@@ -401,7 +580,7 @@ export function updateMinimapHud(hud: HTMLElement | null, g: MinimapGraph): void
         line.setAttribute("stroke-width", "1.5");
         line.setAttribute("vector-effect", "non-scaling-stroke");
         line.setAttribute("opacity", "0.6");
-        frag.appendChild(line);
+        sceneGroup.appendChild(line);
       } else {
         const path = document.createElementNS(SVG_NS, "path");
         path.setAttribute("d", `M ${poly.map((p) => `${p.x} ${p.y}`).join(" L ")}`);
@@ -412,7 +591,7 @@ export function updateMinimapHud(hud: HTMLElement | null, g: MinimapGraph): void
         path.setAttribute("opacity", "0.6");
         path.setAttribute("stroke-linejoin", "round");
         path.setAttribute("stroke-linecap", "round");
-        frag.appendChild(path);
+        sceneGroup.appendChild(path);
       }
     }
 
@@ -433,10 +612,11 @@ export function updateMinimapHud(hud: HTMLElement | null, g: MinimapGraph): void
       rect.setAttribute("stroke-width", "1.2");
       rect.setAttribute("vector-effect", "non-scaling-stroke");
       rect.setAttribute("opacity", "0.9");
-      frag.appendChild(rect);
+      sceneGroup.appendChild(rect);
     }
 
     const vf = document.createElementNS(SVG_NS, "rect");
+    vf.setAttribute("class", "ms-minimap-viewfinder");
     vf.setAttribute("x", String(viewX));
     vf.setAttribute("y", String(viewY));
     vf.setAttribute("width", String(Math.max(1, viewW)));
@@ -447,10 +627,21 @@ export function updateMinimapHud(hud: HTMLElement | null, g: MinimapGraph): void
     vf.setAttribute("stroke", "#06b6d4");
     vf.setAttribute("stroke-width", "1.5");
     vf.setAttribute("vector-effect", "non-scaling-stroke");
+
+    frag.appendChild(sceneGroup);
     frag.appendChild(vf);
 
     svg.textContent = "";
     svg.appendChild(frag);
+    minimapSceneCache.set(svg, {
+      signature,
+      sceneGroup,
+      viewfinderRect: vf,
+      contentMinX,
+      contentMinY,
+      contentMaxX,
+      contentMaxY,
+    });
   } else {
     const parts: string[] = [];
     for (const poly of edgePolylines) {

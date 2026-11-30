@@ -406,6 +406,7 @@ export function createNodeEditingController(params: {
         const data = node.getData?.() || {};
         const name = (data["name"] as string) || node.id;
         moveItems.push({
+          id: node.id,
           name,
           x: p.x,
           y: p.y,
@@ -464,6 +465,7 @@ export function createNodeEditingController(params: {
         const curData = node.getData?.() || {};
         const name = (curData["name"] as string) || node.id;
         moveItems.push({
+          id: node.id,
           name,
           x: p.x,
           y: p.y,
@@ -564,7 +566,9 @@ export function createNodeEditingController(params: {
       const newName = input.value.trim();
       if (newName && newName !== currentName) {
         node.setData({ ...node.getData(), name: newName });
-        enqueueDiagramAction({ type: "updateName", oldName: currentName, newName }, g);
+        const isPrefixedId = /^(bus_|gen_|load_|shunt_|swshunt_|xfmr_|hvdc_|vscdc_|cmp_|sticky_)/.test(node.id);
+        const oldName = isPrefixedId ? node.id : currentName;
+        enqueueDiagramAction({ type: "updateName", id: node.id, oldName, newName }, g);
         syncAlignmentToolbar();
       }
       input.remove();
@@ -625,6 +629,7 @@ export function createNodeEditingController(params: {
         enqueueDiagramAction(
           {
             type: "updateProperty",
+            id: node.id,
             name: nodeName,
             key: paramInfo.paramName,
             value: newVal,
@@ -660,6 +665,7 @@ export function createNodeEditingController(params: {
 
     const edgesToDelete: { id?: string | undefined; source: string; target: string }[] = [];
     const componentNames: string[] = [];
+    const componentIds: string[] = [];
 
     cells.forEach((cell: Cell) => {
       if (cell.isEdge()) {
@@ -673,6 +679,12 @@ export function createNodeEditingController(params: {
             source: `${source.cell}.${source.port}`,
             target: `${target.cell}.${target.port}`,
           });
+        } else if (source?.cell && target?.cell) {
+          edgesToDelete.push({
+            ...(idStr ? { id: idStr } : {}),
+            source: String(source.cell),
+            target: String(target.cell),
+          });
         } else if (idStr) {
           edgesToDelete.push({
             id: idStr,
@@ -681,8 +693,10 @@ export function createNodeEditingController(params: {
           });
         }
       } else if (cell.isNode() && !isEphemeralDiagramNode(cell.id)) {
-        const name = (cell.getData?.()?.["name"] as string) || cell.id;
+        const isPrefixedId = /^(bus_|gen_|load_|shunt_|swshunt_|xfmr_|hvdc_|vscdc_|cmp_|sticky_)/.test(cell.id);
+        const name = isPrefixedId ? cell.id : (cell.getData?.()?.["name"] as string) || cell.id;
         componentNames.push(name);
+        componentIds.push(cell.id);
       }
     });
 
@@ -692,7 +706,7 @@ export function createNodeEditingController(params: {
       }
     }
     if (componentNames.length > 0) {
-      enqueueDiagramAction({ type: "deleteComponents", names: componentNames }, targetGraph);
+      enqueueDiagramAction({ type: "deleteComponents", names: componentNames, ids: componentIds }, targetGraph);
     }
     targetGraph.removeCells(cells);
     showAlignmentToolbar(alignmentToolbar, container, [], { sx: 1, sy: 1 }, { tx: 0, ty: 0 });
@@ -793,7 +807,7 @@ export function createNodeEditingController(params: {
           const sz = node?.getSize?.() ?? { width: 20, height: 20 };
           const rotation = node?.getAngle?.() ?? 0;
           const edges = node ? getConnectedEdges(g, node) : undefined;
-          return { name, x: u.x, y: u.y, width: sz.width, height: sz.height, rotation, edges };
+          return { id: u.id, name, x: u.x, y: u.y, width: sz.width, height: sz.height, rotation, edges };
         }),
       },
       g,

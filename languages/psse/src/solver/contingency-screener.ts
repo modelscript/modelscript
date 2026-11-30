@@ -867,18 +867,19 @@ export function screenContingencies(
 
   const branchBaseMap = new Map<string, number>();
   for (const br of baseSol.branches) {
-    branchBaseMap.set(`${br.fromBus}_${br.toBus}_${br.ckt}`, br.mvaFlow);
+    branchBaseMap.set(`${br.fromBus}_${br.toBus}_${br.ckt.trim() || "1"}`, br.pFromMw);
   }
 
   const inServiceBranches = psCase.branches.filter((b) => b.st !== 0);
   const branchFastList = inServiceBranches.map((b) => {
     const toBus = Math.abs(b.j);
-    const key = `${b.i}_${toBus}_${b.ckt}`;
+    const cleanCkt = b.ckt.trim() || "1";
+    const key = `${b.i}_${toBus}_${cleanCkt}`;
     const pFlow = branchBaseMap.get(key) ?? 10.0;
     return {
       fromBus: b.i,
       toBus,
-      ckt: b.ckt,
+      ckt: cleanCkt,
       pFlow,
       x: b.x > 0 ? b.x : 0.05,
       rateA: b.rateA > 0 ? b.rateA : 100.0,
@@ -974,7 +975,7 @@ export function screenContingencies(
         const idxBl = branchToNrIdx[l]!;
         const dTh = (idxAl >= 0 ? solVec[idxAl]! : 0.0) - (idxBl >= 0 ? solVec[idxBl]! : 0.0);
         const lodf_lk = dTh * branchInvX[l]! * denom;
-        scratchPostFlows[l] = Math.abs(basePFlows[l]! + Math.abs(lodf_lk) * pk);
+        scratchPostFlows[l] = Math.abs(basePFlows[l]! + lodf_lk * pk);
       }
       return scratchPostFlows;
     }
@@ -1178,7 +1179,7 @@ export function screenContingencies(
         for (let l = 0; l < nFast; l++) {
           if (l === k) continue;
           const lodf_lk = flatLodf[l * nFast + k]!;
-          const postFlow = Math.abs(basePFlows[l]! + Math.abs(lodf_lk) * pk);
+          const postFlow = Math.abs(basePFlows[l]! + lodf_lk * pk);
           const rating = baseRatings[l]!;
           const ratio = postFlow / rating;
           const loadingPct = ratio * 100.0;
@@ -1205,12 +1206,12 @@ export function screenContingencies(
           const invDet = 1.0 / det;
           const pk1 = basePFlows[k1]!;
           const pk2 = basePFlows[k2]!;
-          const eff1 = (pk1 + Math.abs(lodf_12) * pk2) * invDet;
-          const eff2 = (Math.abs(lodf_21) * pk1 + pk2) * invDet;
+          const eff1 = (pk1 + lodf_12 * pk2) * invDet;
+          const eff2 = (lodf_21 * pk1 + pk2) * invDet;
           for (let l = 0; l < nFast; l++) {
             if (l === k1 || l === k2) continue;
-            const lodf_l1 = Math.abs(flatLodf[l * nFast + k1]!);
-            const lodf_l2 = Math.abs(flatLodf[l * nFast + k2]!);
+            const lodf_l1 = flatLodf[l * nFast + k1]!;
+            const lodf_l2 = flatLodf[l * nFast + k2]!;
             const postFlow = Math.abs(basePFlows[l]! + lodf_l1 * eff1 + lodf_l2 * eff2);
             const rating = baseRatings[l]!;
             const ratio = postFlow / rating;

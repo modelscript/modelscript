@@ -1,5 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import {
+  getCameraTourStopArrivalTime,
+  getCameraTourTotalDuration,
+  sampleCameraTour,
+  type CameraTour,
+} from "@modelscript/cad-viewer/camera-tour.js";
 import { OrbitControls } from "@react-three/drei";
 import { useFrame, useThree } from "@react-three/fiber";
 import React, { useEffect, useMemo, useRef } from "react";
@@ -63,18 +69,37 @@ export interface RotundaStageCameraRigProps {
   scaleMode: RotundaScaleMode;
   splitCodeOpen: boolean;
   enabled: boolean;
+  cameraTour?: CameraTour | null | undefined;
+  tourPlaying?: boolean | undefined;
+  tourSpeed?: number | undefined;
+  tourLoop?: boolean | undefined;
+  tourReducedMotion?: boolean | undefined;
+  tourSeekRequest?: { stopIndex: number; nonce: number } | null | undefined;
+  onTourStopChange?: ((stopIndex: number) => void) | undefined;
+  onTourFinish?: (() => void) | undefined;
+  onUserTourInterrupt?: (() => void) | undefined;
 }
 
 /**
  * Desktop 3D orbit rig that smoothly transitions camera & target whenever the
  * user switches VR stages (`diagram`, `3d`, `simulation`, `inspector`, `code`)
- * or toggles Split Code, while immediately yielding to manual mouse drags.
+ * or toggles Split Code, while supporting structure-driven camera flythroughs
+ * and immediately yielding to manual mouse drags.
  */
 export const RotundaStageCameraRig: React.FC<RotundaStageCameraRigProps> = ({
   activeView,
   scaleMode,
   splitCodeOpen,
   enabled,
+  cameraTour = null,
+  tourPlaying = false,
+  tourSpeed = 1,
+  tourLoop,
+  tourReducedMotion = false,
+  tourSeekRequest = null,
+  onTourStopChange,
+  onTourFinish,
+  onUserTourInterrupt,
 }) => {
   const controlsRef = useRef<OrbitControlsImpl | null>(null);
   const { camera } = useThree();
@@ -90,29 +115,109 @@ export const RotundaStageCameraRig: React.FC<RotundaStageCameraRigProps> = ({
   const isTransitioningRef = useRef(false);
   const isUserInteractingRef = useRef(false);
   const prevPoseKeyRef = useRef<string | null>(null);
+  const tourElapsedRef = useRef(0);
+  const lastReportedStopRef = useRef(-1);
+  const tourIsWritingRef = useRef(false);
+  const prevTourIdRef = useRef<string | null>(null);
+  const prevTourPlayingRef = useRef(false);
+
+  useEffect(() => {
+    const nextId = cameraTour?.id ?? null;
+    if (prevTourIdRef.current !== nextId) {
+      prevTourIdRef.current = nextId;
+      tourElapsedRef.current = 0;
+      lastReportedStopRef.current = -1;
+    }
+  }, [cameraTour?.id]);
+
+  useEffect(() => {
+    const wasPlaying = prevTourPlayingRef.current;
+    prevTourPlayingRef.current = Boolean(tourPlaying);
+    if (!wasPlaying && tourPlaying && cameraTour) {
+      const effectiveLoop = tourLoop ?? Boolean(cameraTour.loop);
+      const total = getCameraTourTotalDuration(cameraTour, effectiveLoop);
+      if (!effectiveLoop && total > 0 && tourElapsedRef.current >= total - 0.05) {
+        tourElapsedRef.current = 0;
+        lastReportedStopRef.current = -1;
+      }
+      isTransitioningRef.current = false;
+    }
+  }, [tourPlaying, cameraTour, tourLoop]);
+
+  useEffect(() => {
+    if (!tourSeekRequest || !cameraTour || cameraTour.stops.length === 0 || activeView !== "3d") return;
+    const idx = Math.max(0, Math.min(cameraTour.stops.length - 1, tourSeekRequest.stopIndex));
+    tourElapsedRef.current = getCameraTourStopArrivalTime(cameraTour, idx, tourLoop);
+    lastReportedStopRef.current = idx;
+    const stop = cameraTour.stops[idx];
+    const ctrl = controlsRef.current;
+    if (!stop) return;
+    tourIsWritingRef.current = true;
+    try {
+      camera.position.set(stop.position[0], stop.position[1], stop.position[2]);
+      if (ctrl?.target) {
+        ctrl.target.set(stop.target[0], stop.target[1], stop.target[2]);
+        ctrl.update();
+      } else {
+        camera.lookAt(stop.target[0], stop.target[1], stop.target[2]);
+      }
+      isTransitioningRef.current = false;
+    } finally {
+      tourIsWritingRef.current = false;
+    }
+  }, [tourSeekRequest, cameraTour, tourLoop, activeView, camera]);
 
   useEffect(() => {
     const key = `${activeView}|${scaleMode}|${splitCodeOpen ? 1 : 0}`;
     if (prevPoseKeyRef.current === null) {
-      // Snap cleanly on initial mount
-      camera.position.copy(desiredPosVec);
-      if (controlsRef.current) {
-        controlsRef.current.target.copy(desiredTargetVec);
-        controlsRef.current.update();
+      // Snap cleanly on initial mount (unless starting directly in an active 3D tour)
+      if (!tourPlaying || activeView !== "3d" || !cameraTour || cameraTour.stops.length === 0) {
+        camera.position.copy(desiredPosVec);
+        if (controlsRef.current) {
+          controlsRef.current.target.copy(desiredTargetVec);
+          controlsRef.current.update();
+        }
       }
       prevPoseKeyRef.current = key;
       return;
     }
     if (prevPoseKeyRef.current !== key) {
       prevPoseKeyRef.current = key;
-      isTransitioningRef.current = true;
+      if (!tourPlaying || activeView !== "3d") {
+        isTransitioningRef.current = true;
+      }
     }
-  }, [activeView, scaleMode, splitCodeOpen, camera, desiredPosVec, desiredTargetVec]);
+  }, [activeView, scaleMode, splitCodeOpen, camera, desiredPosVec, desiredTargetVec, tourPlaying, cameraTour]);
 
   useFrame((_state, rawDelta) => {
-    if (!isTransitioningRef.current || isUserInteractingRef.current) return;
     const ctrl = controlsRef.current;
-    if (!ctrl) return;
+    if (!ctrl?.target) return;
+
+    if (tourPlaying && activeView === "3d" && cameraTour && cameraTour.stops.length > 0) {
+      const speedMul = Number.isFinite(tourSpeed) && tourSpeed > 0 ? tourSpeed : 1;
+      tourElapsedRef.current += Math.min(rawDelta, 0.05) * speedMul;
+      const sample = sampleCameraTour(cameraTour, tourElapsedRef.current, tourLoop, tourReducedMotion);
+      if (sample) {
+        tourIsWritingRef.current = true;
+        try {
+          camera.position.set(sample.position[0], sample.position[1], sample.position[2]);
+          ctrl.target.set(sample.target[0], sample.target[1], sample.target[2]);
+          ctrl.update();
+        } finally {
+          tourIsWritingRef.current = false;
+        }
+        if (sample.activeStopIndex !== lastReportedStopRef.current) {
+          lastReportedStopRef.current = sample.activeStopIndex;
+          onTourStopChange?.(sample.activeStopIndex);
+        }
+        if (sample.finished) {
+          onTourFinish?.();
+        }
+      }
+      return;
+    }
+
+    if (!isTransitioningRef.current || isUserInteractingRef.current) return;
 
     const dt = Math.min(rawDelta, 0.05);
     const alpha = 1 - Math.exp(-dt * 8.5);
@@ -141,8 +246,11 @@ export const RotundaStageCameraRig: React.FC<RotundaStageCameraRigProps> = ({
       enableDamping
       dampingFactor={0.08}
       onStart={() => {
-        isUserInteractingRef.current = true;
-        isTransitioningRef.current = false;
+        if (!tourIsWritingRef.current) {
+          isUserInteractingRef.current = true;
+          isTransitioningRef.current = false;
+          onUserTourInterrupt?.();
+        }
       }}
       onEnd={() => {
         isUserInteractingRef.current = false;

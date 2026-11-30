@@ -10,6 +10,7 @@
  */
 
 import { solveDenseLinear } from "@modelscript/runtime";
+import { getSimulateWasmSync } from "../wasm/simulate-wasm.js";
 
 export interface BiquadSection {
   readonly b0: number;
@@ -71,11 +72,56 @@ export function designButterworth(
   return sections;
 }
 
+/** Runs cascaded DF-II transposed biquad SOS filter via WASM if available; returns null otherwise. */
+function runSosFilterWasm(
+  signal: Readonly<Float64Array | number[]>,
+  sections: readonly BiquadSection[],
+  zeroPhase: boolean,
+): Float64Array | null {
+  const n = signal.length;
+  const numSections = sections.length;
+  if (n <= 0) return null;
+  const w = getSimulateWasmSync();
+  if (!w) return null;
+
+  const sigPtr = w.alloc(n * 8);
+  const sosPtr = numSections > 0 ? w.alloc(numSections * 6 * 8) : 0;
+  const outPtr = w.alloc(n * 8);
+  try {
+    new Float64Array(w.memory.buffer, sigPtr, n).set(signal);
+    if (numSections > 0 && sosPtr !== 0) {
+      const sosBuf = new Float64Array(w.memory.buffer, sosPtr, numSections * 6);
+      for (let i = 0; i < numSections; i++) {
+        const s = sections[i]!;
+        const off = i * 6;
+        sosBuf[off] = s.b0;
+        sosBuf[off + 1] = s.b1;
+        sosBuf[off + 2] = s.b2;
+        sosBuf[off + 3] = 1.0;
+        sosBuf[off + 4] = s.a1;
+        sosBuf[off + 5] = s.a2;
+      }
+    }
+    const ok = w.dsp_biquad_sos_filter(sigPtr, n, sosPtr, numSections, zeroPhase ? 1 : 0, outPtr);
+    if (ok !== 1) return null;
+    const out = new Float64Array(n);
+    out.set(new Float64Array(w.memory.buffer, outPtr, n));
+    return out;
+  } finally {
+    w.free(sigPtr);
+    if (sosPtr !== 0) w.free(sosPtr);
+    w.free(outPtr);
+  }
+}
+
 /** Applies a cascade of biquad sections (Direct Form II Transposed). */
 export function applySosFilter(
   signal: Readonly<Float64Array | number[]>,
   sections: readonly BiquadSection[],
 ): Float64Array {
+  const wasmOut = runSosFilterWasm(signal, sections, false);
+  if (wasmOut) return wasmOut;
+
   let x = Float64Array.from(signal);
   const n = x.length;
   for (const s of sections) {
@@ -96,6 +142,9 @@ export function applySosFilter(
 
 /** Zero-phase forward-backward IIR filtering (`filtfilt`). */
 export function filtfilt(signal: Readonly<Float64Array | number[]>, sections: readonly BiquadSection[]): Float64Array {
+  const wasmOut = runSosFilterWasm(signal, sections, true);
+  if (wasmOut) return wasmOut;
+
   const fwd = applySosFilter(signal, sections);
   const revIn = new Float64Array(fwd.length);
   for (let i = 0; i < fwd.length; i++) revIn[i] = fwd[fwd.length - 1 - i]!;
@@ -148,6 +197,29 @@ export function savitzkyGolayFilter(
   }
 
   const n = signal.length;
+  if (n > 0) {
+    const w = getSimulateWasmSync();
+    if (w) {
+      const sigPtr = w.alloc(n * 8);
+      const cPtr = w.alloc(win * 8);
+      const outPtr = w.alloc(n * 8);
+      try {
+        new Float64Array(w.memory.buffer, sigPtr, n).set(signal);
+        new Float64Array(w.memory.buffer, cPtr, win).set(coeffs);
+        const ok = w.dsp_savgol_filter(sigPtr, n, cPtr, win, outPtr);
+        if (ok === 1) {
+          const out = new Float64Array(n);
+          out.set(new Float64Array(w.memory.buffer, outPtr, n));
+          return out;
+        }
+      } finally {
+        w.free(sigPtr);
+        w.free(cPtr);
+        w.free(outPtr);
+      }
+    }
+  }
+
   const out = new Float64Array(n);
   for (let i = 0; i < n; i++) {
     let acc = 0.0;

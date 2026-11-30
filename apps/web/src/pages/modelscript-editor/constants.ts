@@ -2422,5 +2422,181 @@ equation
   annotation(experiment(StartTime = 0, StopTime = 25, Interval = 0.1));
 end PelagosOC8SubseaOctopus;`,
   },
+  {
+    id: "kicad-rc-lowpass-schematic-pcb",
+    title: "KiCad RC Low-Pass Filter (Schematic + PCB)",
+    category: "KiCad Electronics",
+    domain: "Electrical & RF",
+    description:
+      "Paired KiCad 8 RC low-pass filter schematic (V1=5V, R1=1k, C1=10nF) and 2-layer PCB layout with routed VIN, VOUT, and GND copper traces for coupled post-layout parasitic simulation and 3D thermal/IR-drop inspection.",
+    tags: ["KiCad", "Schematic", "PCB", "RC Filter", "Post-Layout", "Thermal/IR"],
+    lang: "kicad",
+    activeFile: "rc_filter.kicad_sch",
+    fileNames: ["rc_filter.kicad_sch", "rc_filter.kicad_pcb"],
+    fileCount: 2,
+    subFormats: ["kicad_sch", "kicad_pcb"],
+    code: `(kicad_sch
+  (version 20231120)
+  (generator "eeschema")
+  (lib_symbols
+    (symbol "Simulation_SPICE:VDC"
+      (symbol "VDC_1_1"
+        (pin passive line (at 0 5 270) (length 1) (name "+") (number "1"))
+        (pin passive line (at 0 -5 90) (length 1) (name "-") (number "2"))
+      )
+    )
+    (symbol "Device:R"
+      (symbol "R_1_1"
+        (pin passive line (at 0 5 270) (length 1) (name "~") (number "1"))
+        (pin passive line (at 0 -5 90) (length 1) (name "~") (number "2"))
+      )
+    )
+    (symbol "Device:C"
+      (symbol "C_1_1"
+        (pin passive line (at 0 5 270) (length 1) (name "~") (number "1"))
+        (pin passive line (at 0 -5 90) (length 1) (name "~") (number "2"))
+      )
+    )
+    (symbol "power:GND" (power)
+      (symbol "GND_0_1"
+        (pin power_in line (at 0 0 90) (length 0) (name "GND") (number "1"))
+      )
+    )
+  )
+  (symbol (lib_id "Simulation_SPICE:VDC") (at 10 20 0)
+    (property "Reference" "V1")
+    (property "Value" "5V")
+  )
+  (symbol (lib_id "Device:R") (at 30 15 90)
+    (property "Reference" "R1")
+    (property "Value" "1k")
+    (property "Footprint" "Resistor_SMD:R_0805_2012Metric")
+  )
+  (symbol (lib_id "Device:C") (at 50 20 0)
+    (property "Reference" "C1")
+    (property "Value" "10nF")
+    (property "Footprint" "Capacitor_SMD:C_0805_2012Metric")
+  )
+  (symbol (lib_id "power:GND") (at 10 25 0)
+    (property "Reference" "#PWR1")
+    (property "Value" "GND")
+  )
+  (symbol (lib_id "power:GND") (at 50 25 0)
+    (property "Reference" "#PWR2")
+    (property "Value" "GND")
+  )
+  (wire (pts (xy 10 15) (xy 25 15)))
+  (wire (pts (xy 35 15) (xy 50 15)))
+  (label "VIN" (at 10 15 0))
+  (label "VOUT" (at 50 15 0))
+)`,
+    files: {
+      "rc_filter.kicad_sch": `(kicad_sch
+  (version 20231120)
+  (generator "eeschema")
+  (lib_symbols
+    (symbol "Simulation_SPICE:VDC"
+      (symbol "VDC_1_1"
+        (pin passive line (at 0 5 270) (length 1) (name "+") (number "1"))
+        (pin passive line (at 0 -5 90) (length 1) (name "-") (number "2"))
+      )
+    )
+    (symbol "Device:R"
+      (symbol "R_1_1"
+        (pin passive line (at 0 5 270) (length 1) (name "~") (number "1"))
+        (pin passive line (at 0 -5 90) (length 1) (name "~") (number "2"))
+      )
+    )
+    (symbol "Device:C"
+      (symbol "C_1_1"
+        (pin passive line (at 0 5 270) (length 1) (name "~") (number "1"))
+        (pin passive line (at 0 -5 90) (length 1) (name "~") (number "2"))
+      )
+    )
+    (symbol "power:GND" (power)
+      (symbol "GND_0_1"
+        (pin power_in line (at 0 0 90) (length 0) (name "GND") (number "1"))
+      )
+    )
+  )
+  (symbol (lib_id "Simulation_SPICE:VDC") (at 10 20 0)
+    (property "Reference" "V1")
+    (property "Value" "5V")
+  )
+  (symbol (lib_id "Device:R") (at 30 15 90)
+    (property "Reference" "R1")
+    (property "Value" "1k")
+    (property "Footprint" "Resistor_SMD:R_0805_2012Metric")
+  )
+  (symbol (lib_id "Device:C") (at 50 20 0)
+    (property "Reference" "C1")
+    (property "Value" "10nF")
+    (property "Footprint" "Capacitor_SMD:C_0805_2012Metric")
+  )
+  (symbol (lib_id "power:GND") (at 10 25 0)
+    (property "Reference" "#PWR1")
+    (property "Value" "GND")
+  )
+  (symbol (lib_id "power:GND") (at 50 25 0)
+    (property "Reference" "#PWR2")
+    (property "Value" "GND")
+  )
+  (wire (pts (xy 10 15) (xy 25 15)))
+  (wire (pts (xy 35 15) (xy 50 15)))
+  (label "VIN" (at 10 15 0))
+  (label "VOUT" (at 50 15 0))
+)`,
+      "rc_filter.kicad_pcb": `(kicad_pcb
+  (version 20240108)
+  (generator "pcbnew")
+  (setup
+    (stackup
+      (layer "F.Cu" (type "copper") (thickness 0.035))
+      (layer "dielectric 1" (type "core") (thickness 1.53) (material "FR4") (epsilon_r 4.3))
+      (layer "B.Cu" (type "copper") (thickness 0.035))
+    )
+  )
+  (net 0 "")
+  (net 1 "VIN")
+  (net 2 "VOUT")
+  (net 3 "GND")
+  (footprint "Connector_PinHeader_2.54mm:PinHeader_1x03_P2.54mm_Vertical"
+    (layer "F.Cu")
+    (at 8 14)
+    (property "Reference" "J1")
+    (property "Value" "VIN_VOUT_GND")
+    (pad "1" thru_hole rect (at 0 -2.54) (size 1.7 1.7) (drill 1.0) (layers "*.Cu" "*.Mask") (net 1 "VIN"))
+    (pad "2" thru_hole oval (at 0 0) (size 1.7 1.7) (drill 1.0) (layers "*.Cu" "*.Mask") (net 2 "VOUT"))
+    (pad "3" thru_hole oval (at 0 2.54) (size 1.7 1.7) (drill 1.0) (layers "*.Cu" "*.Mask") (net 3 "GND"))
+  )
+  (footprint "Resistor_SMD:R_0805_2012Metric"
+    (layer "F.Cu")
+    (at 20 11.46)
+    (property "Reference" "R1")
+    (property "Value" "1k")
+    (pad "1" smd roundrect (at -0.95 0) (size 1.0 1.3) (layers "F.Cu" "F.Mask") (net 1 "VIN"))
+    (pad "2" smd roundrect (at 0.95 0) (size 1.0 1.3) (layers "F.Cu" "F.Mask") (net 2 "VOUT"))
+  )
+  (footprint "Capacitor_SMD:C_0805_2012Metric"
+    (layer "F.Cu")
+    (at 32 14)
+    (property "Reference" "C1")
+    (property "Value" "10nF")
+    (pad "1" smd roundrect (at 0 -0.95) (size 1.3 1.0) (layers "F.Cu" "F.Mask") (net 2 "VOUT"))
+    (pad "2" smd roundrect (at 0 0.95) (size 1.3 1.0) (layers "F.Cu" "F.Mask") (net 3 "GND"))
+  )
+  (gr_rect (start 0 0) (end 42 28) (layer "Edge.Cuts") (width 0.15))
+  (segment (start 8 11.46) (end 19.05 11.46) (width 0.2) (layer "F.Cu") (net 1))
+  (segment (start 20.95 11.46) (end 32 11.46) (width 0.25) (layer "F.Cu") (net 2))
+  (segment (start 32 11.46) (end 32 13.05) (width 0.25) (layer "F.Cu") (net 2))
+  (segment (start 32 13.05) (end 24 14) (width 0.25) (layer "F.Cu") (net 2))
+  (segment (start 24 14) (end 8 14) (width 0.25) (layer "F.Cu") (net 2))
+  (segment (start 32 14.95) (end 32 16.54) (width 0.5) (layer "F.Cu") (net 3))
+  (segment (start 32 16.54) (end 20 16.54) (width 0.5) (layer "F.Cu") (net 3))
+  (via (at 20 16.54) (size 0.8) (drill 0.4) (layers "F.Cu" "B.Cu") (net 3))
+  (segment (start 20 16.54) (end 8 16.54) (width 0.5) (layer "B.Cu") (net 3))
+)`,
+    },
+  },
   ...EXTENDED_LANGUAGE_EXAMPLES,
 ];

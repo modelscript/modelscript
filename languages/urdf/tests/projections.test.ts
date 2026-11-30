@@ -8,6 +8,7 @@ import {
   simulationSeriesToUrdfTrajectory,
   urdfToAdams,
   urdfToCadShapes,
+  urdfToCameraTour,
   urdfToHybridWamModelica,
   urdfToModelica,
   urdfToSimpack,
@@ -203,5 +204,32 @@ describe("URDF Projections (@modelscript/urdf)", () => {
       syncRes.updatedText.includes('<limit lower="-3.14" upper="3.14" effort="150" velocity="3.15"/>'),
       "Shadow complement must preserve joint limits",
     );
+  });
+
+  it("should generate a kinematic-chain 3D camera tour from base link to end-effector", () => {
+    const armRobot = parseUrdf(`<?xml version="1.0"?>
+<robot name="arm3dof">
+  <link name="base_link"><visual><geometry><cylinder radius="0.1" length="0.2"/></geometry></visual></link>
+  <link name="upper_arm"><visual><geometry><box size="0.4 0.1 0.1"/></geometry></visual></link>
+  <link name="wrist"><visual><geometry><sphere radius="0.06"/></geometry></visual></link>
+  <joint name="shoulder" type="revolute">
+    <parent link="base_link"/><child link="upper_arm"/><origin xyz="0 0 0.25"/><axis xyz="0 0 1"/>
+  </joint>
+  <joint name="elbow" type="revolute">
+    <parent link="upper_arm"/><child link="wrist"/><origin xyz="0.4 0 0.1"/><axis xyz="0 1 0"/>
+  </joint>
+</robot>`);
+    const tour = urdfToCameraTour(armRobot);
+    assert.ok(tour);
+    assert.equal(tour.sourceFormat, "urdf");
+    assert.ok(tour.stops.length >= 4);
+    assert.ok(tour.stops.some((s) => s.label.startsWith("Base: base_link")));
+    assert.ok(tour.stops.some((s) => s.label.startsWith("Joint: shoulder")));
+    assert.ok(tour.stops.some((s) => s.label.startsWith("End-Effector: wrist")));
+    for (const s of tour.stops) {
+      for (const c of [...s.position, ...s.target]) {
+        assert.ok(Number.isFinite(c));
+      }
+    }
   });
 });

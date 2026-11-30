@@ -23,9 +23,42 @@ import { extractBoardParasitics } from "../parasitics.js";
 import { extractSchematicNetlist, type SchematicNetlistResult } from "../schematic-netlist.js";
 import type { KiCadBoard, KiCadDiagnostic, KiCadSchematic, KiCadSymbolInstance } from "../types.js";
 
+export {
+  buildKiCadBoardAcSweep,
+  buildKiCadBoardSiPiSpice,
+  computeKiCadThermalIrOverlay,
+  listKiCadSimulatableNets,
+  type KiCadBoardAcOptions,
+  type KiCadBoardAcResult,
+  type KiCadBoardSiPiOptions,
+  type KiCadBoardSiPiResult,
+  type KiCadNetThermalIrMetrics,
+  type KiCadSimNetSummary,
+  type KiCadThermalIrOptions,
+} from "./pcb-si-sim.js";
+
 export interface KiCadDaeOptions {
   /** Override ground net name (defaults to auto-detecting GND / 0 / VSS / AGND / DGND). */
   groundNet?: string;
+  /**
+   * When true in `lowerKiCadSchematicWithParasitics()`, emit coupled RLGC trace
+   * branch current (`i_trace_<id>`), intermediate voltage (`v_trace_<id>`), and
+   * differential MNA equations for every matching non-ground parasitic net.
+   */
+  injectTraceEquations?: boolean | undefined;
+}
+
+export interface KiCadSpiceExportOptions {
+  /** Optional paired `.kicad_pcb` board whose extracted trace RLGC parasitics will be spliced into matching nets. */
+  board?: KiCadBoard | undefined;
+  /** Emit a `.TRAN` analysis directive instead of `.OP` only. */
+  transient?: boolean | undefined;
+  /** Convert pure DC voltage sources to a fast turn-on step (`PULSE`) for transient settling/ringing visibility. */
+  stepSources?: boolean | undefined;
+  /** Transient stop time in seconds (default: `1e-3`). */
+  stopTime?: number | undefined;
+  /** Transient timestep in seconds (default: `stopTime / 200`). */
+  tstep?: number | undefined;
 }
 
 export interface KiCadDaeResult {
@@ -280,11 +313,29 @@ export function lowerKiCadSchematicWithParasitics(
   const parasitics = extractBoardParasitics(board);
   let parasiticNetCount = 0;
 
+  // Map schematic net names (exact and upper-cased) so we can locate existing
+  // non-ground node voltage variables when `injectTraceEquations` is enabled.
+  const schNetExact = new Set<string>();
+  const schNetByUpper = new Map<string, string>();
+  if (options?.injectTraceEquations) {
+    for (const net of base.netlistResult.netlist.nets) {
+      schNetExact.add(net.id);
+      const upper = net.id.toUpperCase();
+      if (!schNetByUpper.has(upper)) {
+        schNetByUpper.set(upper, net.id);
+      }
+    }
+  }
+
   for (const [netName, summary] of Object.entries(parasitics.nets)) {
     if (netName === "__UNASSIGNED__") continue;
     const id = sanitizeIdent(netName);
+    const rNameId = base.interner.intern(`R_trace_${id}`);
+    const lNameId = base.interner.intern(`L_trace_${id}`);
+    const cNameId = base.interner.intern(`C_trace_${id}`);
+
     base.arena.addVariable(
-      base.interner.intern(`R_trace_${id}`),
+      rNameId,
       VarType.Real,
       Variability.Parameter,
       Causality.Local,
@@ -292,7 +343,7 @@ export function lowerKiCadSchematicWithParasitics(
       0,
     );
     base.arena.addVariable(
-      base.interner.intern(`L_trace_${id}`),
+      lNameId,
       VarType.Real,
       Variability.Parameter,
       Causality.Local,
@@ -300,13 +351,47 @@ export function lowerKiCadSchematicWithParasitics(
       0,
     );
     base.arena.addVariable(
-      base.interner.intern(`C_trace_${id}`),
+      cNameId,
       VarType.Real,
       Variability.Parameter,
       Causality.Local,
       summary.totalCapacitancePF * 1e-12,
       0,
     );
+
+    if (options?.injectTraceEquations) {
+      const matchedNet = schNetExact.has(netName) ? netName : schNetByUpper.get(netName.toUpperCase());
+      if (matchedNet && matchedNet !== base.groundNet) {
+        const vNodeNameId = base.interner.intern(`v_${sanitizeIdent(matchedNet)}`);
+        const vNodeExpr = base.arena.addExpression(ExprKind.Name, vNodeNameId);
+
+        const iTraceNameId = base.interner.intern(`i_trace_${id}`);
+        base.arena.addVariable(iTraceNameId, VarType.Real, Variability.Continuous, Causality.Local, 0.0, 0);
+        const iTraceExpr = base.arena.addExpression(ExprKind.Name, iTraceNameId);
+
+        const vTraceNameId = base.interner.intern(`v_trace_${id}`);
+        base.arena.addVariable(vTraceNameId, VarType.Real, Variability.Continuous, Causality.Local, 0.0, 0);
+        const vTraceExpr = base.arena.addExpression(ExprKind.Name, vTraceNameId);
+
+        const rTraceExpr = base.arena.addExpression(ExprKind.Name, rNameId);
+        const lTraceExpr = base.arena.addExpression(ExprKind.Name, lNameId);
+        const cTraceExpr = base.arena.addExpression(ExprKind.Name, cNameId);
+
+        // v_<id> - v_trace_<id> = R_trace_<id> * i_trace_<id> + L_trace_<id> * der(i_trace_<id>)
+        const vDiff = base.arena.addBinaryExpr(BinOp.Sub, vNodeExpr, vTraceExpr);
+        const rTerm = base.arena.addBinaryExpr(BinOp.Mul, rTraceExpr, iTraceExpr);
+        const derITrace = base.arena.addCallExpr("der", [iTraceExpr]);
+        const lTerm = base.arena.addBinaryExpr(BinOp.Mul, lTraceExpr, derITrace);
+        const rlSum = base.arena.addBinaryExpr(BinOp.Add, rTerm, lTerm);
+        base.arena.addEquation(EqKind.Simple, vDiff, rlSum);
+
+        // i_trace_<id> = C_trace_<id> * der(v_trace_<id>)
+        const derVTrace = base.arena.addCallExpr("der", [vTraceExpr]);
+        const cTerm = base.arena.addBinaryExpr(BinOp.Mul, cTraceExpr, derVTrace);
+        base.arena.addEquation(EqKind.Simple, iTraceExpr, cTerm);
+      }
+    }
+
     parasiticNetCount++;
   }
 
@@ -316,12 +401,61 @@ export function lowerKiCadSchematicWithParasitics(
 /**
  * Projects a parsed KiCad schematic into a standard Berkeley SPICE `.cir`
  * netlist suitable for `@modelscript/spice` solvers (.OP, .TRAN, .AC).
+ *
+ * When `options.board` is provided, layout-extracted trace RLGC parasitics
+ * (`R_trace_*`, `L_trace_*`, `C_trace_*`) are spliced into matching non-ground
+ * nets so post-layout IR drop, RC delay, and LC ringing appear in waveforms.
  */
-export function exportKiCadSchematicToSpice(sch: KiCadSchematic, title = "KiCad Export"): string {
+export function exportKiCadSchematicToSpice(
+  sch: KiCadSchematic,
+  title = "KiCad Export",
+  options?: KiCadSpiceExportOptions,
+): string {
   const netRes = extractSchematicNetlist(sch);
   const netNames = netRes.netlist.nets.map((n) => n.id);
   const ground = detectGroundNet(netNames);
-  const mapNet = (n: string) => (n === ground ? "0" : sanitizeIdent(n));
+  const mapNetBase = (n: string) => (n === ground ? "0" : sanitizeIdent(n));
+
+  // Build map of parasitic nets from optional paired board (case-insensitive lookup)
+  const parasiticByUpper = new Map<
+    string,
+    { resistanceOhm: number; inductanceH: number; capacitanceF: number; lengthMm: number }
+  >();
+  if (options?.board) {
+    const report = extractBoardParasitics(options.board);
+    for (const [netName, summary] of Object.entries(report.nets)) {
+      if (netName === "__UNASSIGNED__" || summary.totalLengthMm <= 0) continue;
+      parasiticByUpper.set(netName.toUpperCase(), {
+        resistanceOhm: Math.max(summary.totalResistanceOhm, 1e-3),
+        inductanceH: Math.max(summary.totalInductanceNH * 1e-9, 1e-11),
+        capacitanceF: Math.max(summary.totalCapacitancePF * 1e-12, 1e-13),
+        lengthMm: summary.totalLengthMm,
+      });
+    }
+  }
+
+  // Track which parasitic nets have already assigned their "driver" (first) pin
+  const splicedDriverAssigned = new Set<string>();
+  const splicedNets = new Map<
+    string,
+    { id: string; resistanceOhm: number; inductanceH: number; capacitanceF: number; lengthMm: number }
+  >();
+
+  const mapPinNet = (rawNet: string): string => {
+    const base = mapNetBase(rawNet);
+    if (base === "0") return "0";
+    const para = parasiticByUpper.get(rawNet.toUpperCase());
+    if (!para) return base;
+    if (!splicedDriverAssigned.has(base)) {
+      splicedDriverAssigned.add(base);
+      splicedNets.set(base, { id: base, ...para });
+      return `${base}_drv`;
+    }
+    return base;
+  };
+
+  const stopTime = options?.stopTime ?? 1e-3;
+  const tstep = options?.tstep ?? Math.max(stopTime / 200, 1e-9);
 
   const lines: string[] = [`* ${title} (generated by @modelscript/kicad)`];
   let hasDiode = false;
@@ -334,20 +468,46 @@ export function exportKiCadSchematicToSpice(sch: KiCadSchematic, title = "KiCad 
     const n2 = netRes.pinNetMap.get(`${sym.refDes}.${sym.pins[1]!.number}`);
     if (!n1 || !n2) continue;
 
+    const p1 = mapPinNet(n1);
+    const p2 = mapPinNet(n2);
+
     if (kind === "D") {
       hasDiode = true;
-      lines.push(`${sym.refDes} ${mapNet(n1)} ${mapNet(n2)} DDEFAULT`);
+      lines.push(`${sym.refDes} ${p1} ${p2} DDEFAULT`);
     } else if (kind === "V") {
       const val = parseEngineeringValue(sym.value) ?? 5;
-      lines.push(`${sym.refDes} ${mapNet(n1)} ${mapNet(n2)} DC ${val}`);
+      if (options?.transient && options?.stepSources) {
+        const tr = Math.max(stopTime * 1e-3, 1e-9);
+        const td = tr * 2;
+        lines.push(
+          `${sym.refDes} ${p1} ${p2} PULSE(0 ${val} ${td.toExponential(3)} ${tr.toExponential(3)} ${tr.toExponential(3)} ${stopTime.toExponential(3)} ${(stopTime * 2).toExponential(3)})`,
+        );
+      } else {
+        lines.push(`${sym.refDes} ${p1} ${p2} DC ${val}`);
+      }
     } else {
-      lines.push(`${sym.refDes} ${mapNet(n1)} ${mapNet(n2)} ${sym.value || "1k"}`);
+      lines.push(`${sym.refDes} ${p1} ${p2} ${sym.value || "1k"}`);
     }
   }
+
+  // Emit spliced layout trace RLGC elements for coupled post-layout simulation
+  for (const { id, resistanceOhm, inductanceH, capacitanceF, lengthMm } of splicedNets.values()) {
+    const mid = `${id}_tr_mid`;
+    lines.push(`* Coupled PCB trace parasitics for net '${id}' (${lengthMm.toFixed(1)} mm)`);
+    lines.push(`R_trace_${id} ${id}_drv ${mid} ${resistanceOhm.toExponential(4)}`);
+    lines.push(`L_trace_${id} ${mid} ${id} ${inductanceH.toExponential(4)}`);
+    lines.push(`C_trace_${id}_a ${id}_drv 0 ${(capacitanceF * 0.5).toExponential(4)}`);
+    lines.push(`C_trace_${id}_b ${id} 0 ${(capacitanceF * 0.5).toExponential(4)}`);
+  }
+
   if (hasDiode) {
     lines.push(`.MODEL DDEFAULT D(IS=1e-14 N=1.0)`);
   }
-  lines.push(`.OP`);
+  if (options?.transient) {
+    lines.push(`.TRAN ${tstep.toExponential(4)} ${stopTime.toExponential(4)}`);
+  } else {
+    lines.push(`.OP`);
+  }
   lines.push(`.END`);
   return lines.join("\n");
 }

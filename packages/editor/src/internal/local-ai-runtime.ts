@@ -46,8 +46,27 @@ export interface BtxLocalModelHandle {
 
 export type BtxLocalModelEngine = { kind: "btx-bmma"; handle: BtxLocalModelHandle };
 
+export interface WllamaLocalModelRecord {
+  modelId: string;
+  modelName: string;
+  ggufBytes: Uint8Array;
+  quantFormat: "f16" | "q8_0" | "q4_0" | "lora";
+  ollamaModelfile?: string | undefined;
+  createdAtIso: string;
+  recipeId?: string | undefined;
+}
+
+export type WllamaLocalAiEngine = {
+  kind: "wllama-gguf";
+  engine: SharedWebLLMEngine;
+  modelId: string;
+  modelName: string;
+};
+
 export type SharedLocalAiEngine =
-  { kind: "webllm"; engine: SharedWebLLMEngine; model: string } | { kind: "prompt-api"; session: BrowserPromptSession };
+  | { kind: "webllm"; engine: SharedWebLLMEngine; model: string }
+  | { kind: "prompt-api"; session: BrowserPromptSession }
+  | WllamaLocalAiEngine;
 
 interface WebLLMModelCandidate {
   modelId: string;
@@ -84,6 +103,10 @@ let cachedWebLLMModel = WEBLLM_MODEL_CANDIDATES[0]!.modelId;
 let loadingPromise: Promise<SharedWebLLMEngine | null> | null = null;
 let lastLocalAiError: string | null = null;
 
+const localGgufModels = new Map<string, WllamaLocalModelRecord>();
+const cachedWllamaEngines = new Map<string, WllamaLocalAiEngine>();
+const wllamaLoadingPromises = new Map<string, Promise<WllamaLocalAiEngine | null>>();
+
 export function isWebGpuAvailable(): boolean {
   return typeof navigator !== "undefined" && "gpu" in navigator;
 }
@@ -93,7 +116,7 @@ export function isSharedLocalWebLLMLoaded(): boolean {
 }
 
 export function isSharedLocalAiLoaded(): boolean {
-  return cachedWebLLM !== null || cachedBrowserSession !== null;
+  return cachedWebLLM !== null || cachedBrowserSession !== null || cachedWllamaEngines.size > 0;
 }
 
 export function getActiveWebLLMModelId(): string {
@@ -293,4 +316,210 @@ export function ensureSharedBtxModelEngine(
       overlayUrl: `${origin}/api/v1/btx/status?packageName=${encodeURIComponent(packageName)}`,
     },
   };
+}
+
+const OPFS_GGUF_DIR_NAME = "modelscript-local-gguf";
+
+interface OpfsGgufMetadata {
+  modelId: string;
+  modelName: string;
+  quantFormat: WllamaLocalModelRecord["quantFormat"];
+  ollamaModelfile?: string | undefined;
+  createdAtIso: string;
+  recipeId?: string | undefined;
+}
+
+function encodeModelIdKey(modelId: string): string {
+  const bytes = new TextEncoder().encode(modelId);
+  let hex = "";
+  for (let i = 0; i < bytes.length; i++) {
+    hex += bytes[i]!.toString(16).padStart(2, "0");
+  }
+  return hex;
+}
+
+async function getOpfsGgufDir(): Promise<FileSystemDirectoryHandle | null> {
+  try {
+    if (typeof navigator === "undefined" || !navigator.storage?.getDirectory) return null;
+    const root = await navigator.storage.getDirectory();
+    return await root.getDirectoryHandle(OPFS_GGUF_DIR_NAME, { create: true });
+  } catch {
+    return null;
+  }
+}
+
+async function readOpfsGgufRecord(
+  opfsDir: FileSystemDirectoryHandle,
+  key: string,
+): Promise<WllamaLocalModelRecord | null> {
+  try {
+    const metaHandle = await opfsDir.getFileHandle(`${key}.meta.json`, { create: false });
+    const metaFile = await metaHandle.getFile();
+    const meta = JSON.parse(await metaFile.text()) as OpfsGgufMetadata;
+    const ggufHandle = await opfsDir.getFileHandle(`${key}.gguf`, { create: false });
+    const ggufFile = await ggufHandle.getFile();
+    const ggufBytes = new Uint8Array(await ggufFile.arrayBuffer());
+    return {
+      modelId: meta.modelId,
+      modelName: meta.modelName,
+      ggufBytes,
+      quantFormat: meta.quantFormat,
+      ollamaModelfile: meta.ollamaModelfile,
+      createdAtIso: meta.createdAtIso,
+      recipeId: meta.recipeId,
+    };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Registers a local GGUF model in the in-memory registry and persists it to OPFS when available.
+ */
+export async function registerLocalGgufModel(record: WllamaLocalModelRecord): Promise<WllamaLocalModelRecord> {
+  localGgufModels.set(record.modelId, record);
+  cachedWllamaEngines.delete(record.modelId);
+
+  const opfsDir = await getOpfsGgufDir();
+  if (opfsDir) {
+    try {
+      const key = encodeModelIdKey(record.modelId);
+      const ggufHandle = await opfsDir.getFileHandle(`${key}.gguf`, { create: true });
+      const ggufWritable = await ggufHandle.createWritable();
+      await ggufWritable.write(new Uint8Array(record.ggufBytes));
+      await ggufWritable.close();
+
+      const meta: OpfsGgufMetadata = {
+        modelId: record.modelId,
+        modelName: record.modelName,
+        quantFormat: record.quantFormat,
+        ollamaModelfile: record.ollamaModelfile,
+        createdAtIso: record.createdAtIso,
+        recipeId: record.recipeId,
+      };
+      const metaHandle = await opfsDir.getFileHandle(`${key}.meta.json`, { create: true });
+      const metaWritable = await metaHandle.createWritable();
+      await metaWritable.write(JSON.stringify(meta));
+      await metaWritable.close();
+    } catch {
+      // OPFS persistence is best-effort; in-memory registry remains authoritative.
+    }
+  }
+
+  return record;
+}
+
+/**
+ * Lists all registered local GGUF models (hydrating any persisted OPFS entries when available).
+ */
+export async function listLocalGgufModels(): Promise<WllamaLocalModelRecord[]> {
+  const opfsDir = await getOpfsGgufDir();
+  if (opfsDir) {
+    try {
+      const iterableDir = opfsDir as FileSystemDirectoryHandle & {
+        entries?: () => AsyncIterableIterator<[string, FileSystemHandle]>;
+      };
+      if (typeof iterableDir.entries === "function") {
+        for await (const [name, handle] of iterableDir.entries()) {
+          if (handle.kind !== "file" || !name.endsWith(".meta.json")) continue;
+          const key = name.slice(0, -".meta.json".length);
+          const record = await readOpfsGgufRecord(opfsDir, key);
+          if (record && !localGgufModels.has(record.modelId)) {
+            localGgufModels.set(record.modelId, record);
+          }
+        }
+      }
+    } catch {
+      // Ignore OPFS iteration errors and fall back to in-memory entries.
+    }
+  }
+  return Array.from(localGgufModels.values());
+}
+
+/**
+ * Retrieves a registered local GGUF model by `modelId` from memory or OPFS.
+ */
+export async function getLocalGgufModel(modelId: string): Promise<WllamaLocalModelRecord | null> {
+  const existing = localGgufModels.get(modelId);
+  if (existing) return existing;
+
+  const opfsDir = await getOpfsGgufDir();
+  if (!opfsDir) return null;
+
+  const record = await readOpfsGgufRecord(opfsDir, encodeModelIdKey(modelId));
+  if (record) {
+    localGgufModels.set(record.modelId, record);
+  }
+  return record;
+}
+
+/**
+ * Removes a local GGUF model from memory, engine cache, and OPFS (if present).
+ */
+export async function removeLocalGgufModel(modelId: string): Promise<boolean> {
+  const hadMemory = localGgufModels.delete(modelId);
+  cachedWllamaEngines.delete(modelId);
+  wllamaLoadingPromises.delete(modelId);
+
+  let hadOpfs = false;
+  const opfsDir = await getOpfsGgufDir();
+  if (opfsDir) {
+    const key = encodeModelIdKey(modelId);
+    for (const suffix of [".meta.json", ".gguf"]) {
+      try {
+        await opfsDir.removeEntry(`${key}${suffix}`);
+        hadOpfs = true;
+      } catch {
+        // Ignore missing entries.
+      }
+    }
+  }
+
+  return hadMemory || hadOpfs;
+}
+
+/**
+ * Lazily initializes and caches a `wllama-gguf` engine for a registered local GGUF model.
+ * Records errors into `lastLocalAiError` (accessible via `getLastLocalAiError()`).
+ */
+export async function ensureSharedWllamaEngine(
+  modelId: string,
+  createEngine: (record: WllamaLocalModelRecord) => Promise<SharedWebLLMEngine>,
+): Promise<WllamaLocalAiEngine | null> {
+  const cached = cachedWllamaEngines.get(modelId);
+  if (cached) {
+    lastLocalAiError = null;
+    return cached;
+  }
+
+  const inFlight = wllamaLoadingPromises.get(modelId);
+  if (inFlight) return inFlight;
+
+  const loadPromise = (async (): Promise<WllamaLocalAiEngine | null> => {
+    try {
+      const record = await getLocalGgufModel(modelId);
+      if (!record) {
+        lastLocalAiError = `Local GGUF model '${modelId}' is not registered.`;
+        return null;
+      }
+      const engine = await createEngine(record);
+      const wrapped: WllamaLocalAiEngine = {
+        kind: "wllama-gguf",
+        engine,
+        modelId: record.modelId,
+        modelName: record.modelName,
+      };
+      cachedWllamaEngines.set(modelId, wrapped);
+      lastLocalAiError = null;
+      return wrapped;
+    } catch (err) {
+      lastLocalAiError = err instanceof Error ? err.message : String(err);
+      return null;
+    } finally {
+      wllamaLoadingPromises.delete(modelId);
+    }
+  })();
+
+  wllamaLoadingPromises.set(modelId, loadPromise);
+  return loadPromise;
 }

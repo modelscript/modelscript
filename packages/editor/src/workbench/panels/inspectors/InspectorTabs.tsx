@@ -27,7 +27,7 @@ export function InspectorTabs<T extends string = string>({
     <div style={{ overflowX: "auto", maxWidth: "100%", scrollbarWidth: "none", display: "flex" }}>
       <SegmentedControl
         aria-label={ariaLabel}
-        size="small"
+        size="medium"
         onChange={(idx) => {
           const item = tabs[idx];
           if (item) onChange(item.id);

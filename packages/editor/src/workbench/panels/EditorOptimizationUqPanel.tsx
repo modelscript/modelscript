@@ -2,11 +2,9 @@
 
 import React, { useCallback, useMemo, useState } from "react";
 import {
-  analyzeBltInEditor,
   optimizeModelInEditor,
   runMonteCarloInEditor,
   trainSurrogateInEditor,
-  type EditorBltAnalysisResult,
   type EditorMonteCarloResult,
   type EditorOptimizeModelResult,
   type EditorTrainSurrogateResult,
@@ -19,7 +17,7 @@ export interface EditorOptimizationUqPanelProps {
   colorMode: "light" | "dark";
 }
 
-type PanelTab = "blt" | "optimization" | "montecarlo" | "surrogate";
+type PanelTab = "optimization" | "montecarlo" | "surrogate";
 
 interface ThemeTokens {
   bg: string;
@@ -136,7 +134,7 @@ const MetricTile: React.FC<{ label: string; value: string; tokens: ThemeTokens }
   >
     <span
       style={{
-        fontSize: 11,
+        fontSize: 12,
         color: tokens.fgMuted,
         whiteSpace: "nowrap",
         overflow: "hidden",
@@ -190,7 +188,7 @@ const JsonDisclosure: React.FC<{ data: unknown; tokens: ThemeTokens; defaultOpen
           display: "flex",
           justifyContent: "space-between",
           alignItems: "center",
-          fontSize: 11,
+          fontSize: 12,
           fontWeight: 600,
           cursor: "pointer",
           textAlign: "left",
@@ -206,7 +204,7 @@ const JsonDisclosure: React.FC<{ data: unknown; tokens: ThemeTokens; defaultOpen
             padding: 10,
             backgroundColor: tokens.codeBg,
             color: tokens.fg,
-            fontSize: 11,
+            fontSize: 12,
             lineHeight: 1.45,
             fontFamily: "var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace)",
             maxHeight: 240,
@@ -231,21 +229,16 @@ export const EditorOptimizationUqPanel: React.FC<EditorOptimizationUqPanelProps>
   const isDark = colorMode === "dark";
   const tokens = useMemo(() => getThemeTokens(isDark), [isDark]);
 
-  const [activeTab, setActiveTab] = useState<PanelTab>("blt");
+  const [activeTab, setActiveTab] = useState<PanelTab>("optimization");
 
-  // 1. BLT Analysis state
-  const [bltLoading, setBltLoading] = useState(false);
-  const [bltError, setBltError] = useState<string | null>(null);
-  const [bltResult, setBltResult] = useState<EditorBltAnalysisResult | null>(null);
-
-  // 2. Optimization state
+  // 1. Optimization state
   const [objective, setObjective] = useState("");
   const [maxIterations, setMaxIterations] = useState(100);
   const [optLoading, setOptLoading] = useState(false);
   const [optError, setOptError] = useState<string | null>(null);
   const [optResult, setOptResult] = useState<EditorOptimizeModelResult | null>(null);
 
-  // 3. Monte Carlo UQ state
+  // 2. Monte Carlo UQ state
   const [mcSamples, setMcSamples] = useState(50);
   const [mcDistribution, setMcDistribution] = useState<"normal" | "uniform">("normal");
   const [mcRelStdPct, setMcRelStdPct] = useState(10);
@@ -253,32 +246,11 @@ export const EditorOptimizationUqPanel: React.FC<EditorOptimizationUqPanelProps>
   const [mcError, setMcError] = useState<string | null>(null);
   const [mcResult, setMcResult] = useState<EditorMonteCarloResult | null>(null);
 
-  // 4. Surrogate Model state
+  // 3. Surrogate Model state
   const [surrogateSamples, setSurrogateSamples] = useState(40);
   const [surrogateLoading, setSurrogateLoading] = useState(false);
   const [surrogateError, setSurrogateError] = useState<string | null>(null);
   const [surrogateResult, setSurrogateResult] = useState<EditorTrainSurrogateResult | null>(null);
-
-  const handleRunBlt = useCallback(async () => {
-    setBltLoading(true);
-    setBltError(null);
-    try {
-      const res = await analyzeBltInEditor(documentUri, selectedClassName);
-      if (!res) {
-        setBltResult(null);
-        setBltError("No BLT analysis result returned for the active model.");
-      } else if (res.error) {
-        setBltResult(res);
-        setBltError(res.error);
-      } else {
-        setBltResult(res);
-      }
-    } catch (err) {
-      setBltError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setBltLoading(false);
-    }
-  }, [documentUri, selectedClassName]);
 
   const handleRunOptimization = useCallback(async () => {
     setOptLoading(true);
@@ -400,27 +372,6 @@ export const EditorOptimizationUqPanel: React.FC<EditorOptimizationUqPanelProps>
     }
   }, [documentUri, selectedClassName, surrogateSamples]);
 
-  // Derived BLT summary values (handles both direct payload and { supported, data } wrapper)
-  const bltSummary = useMemo(() => {
-    if (!bltResult) return null;
-    const rawRec = bltResult as Record<string, unknown>;
-    const payload =
-      rawRec.data && typeof rawRec.data === "object" && !Array.isArray(rawRec.data)
-        ? (rawRec.data as Record<string, unknown>)
-        : rawRec;
-    const eqCount =
-      asNumber(payload.equationCount) ?? (Array.isArray(payload.equations) ? payload.equations.length : 0);
-    const varCount =
-      asNumber(payload.unknownCount) ?? (Array.isArray(payload.variables) ? payload.variables.length : 0);
-    const algebraicLoops = Array.isArray(payload.algebraicLoops) ? payload.algebraicLoops : [];
-    const blocks = Array.isArray(payload.blocks) ? payload.blocks : [];
-    const blockCount = asNumber(payload.blockCount) ?? (blocks.length > 0 ? blocks.length : eqCount);
-    const rawIndex = asNumber(payload.index) ?? asNumber(payload.daeIndex) ?? asNumber(payload.structuralIndex);
-    const indexLabel = rawIndex !== undefined ? String(rawIndex) : algebraicLoops.length > 0 ? "≥1" : "0";
-    const classLabel = typeof payload.className === "string" ? payload.className : selectedClassName || "Model";
-    return { eqCount, varCount, blockCount, indexLabel, classLabel, algebraicLoops };
-  }, [bltResult, selectedClassName]);
-
   // Derived Monte Carlo summary rows
   const mcStatRows = useMemo(() => {
     if (!mcResult?.statistics || typeof mcResult.statistics !== "object") return [];
@@ -462,7 +413,7 @@ export const EditorOptimizationUqPanel: React.FC<EditorOptimizationUqPanelProps>
     width: "100%",
     boxSizing: "border-box",
     padding: "6px 8px",
-    fontSize: 12,
+    fontSize: 13,
     borderRadius: 6,
     border: `1px solid ${tokens.border}`,
     backgroundColor: tokens.inputBg,
@@ -476,7 +427,7 @@ export const EditorOptimizationUqPanel: React.FC<EditorOptimizationUqPanelProps>
     justifyContent: "center",
     gap: 6,
     padding: "6px 12px",
-    fontSize: 12,
+    fontSize: 13,
     fontWeight: 600,
     borderRadius: 6,
     border: "1px solid transparent",
@@ -488,7 +439,6 @@ export const EditorOptimizationUqPanel: React.FC<EditorOptimizationUqPanelProps>
   });
 
   const tabs: { id: PanelTab; label: string }[] = [
-    { id: "blt", label: "BLT Analysis" },
     { id: "optimization", label: "Optimization" },
     { id: "montecarlo", label: "Monte Carlo UQ" },
     { id: "surrogate", label: "Surrogate Model" },
@@ -506,7 +456,7 @@ export const EditorOptimizationUqPanel: React.FC<EditorOptimizationUqPanelProps>
         backgroundColor: tokens.bg,
         color: tokens.fg,
         fontFamily: "var(--font-sans, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif)",
-        fontSize: 12,
+        fontSize: 13,
         overflow: "hidden",
       }}
     >
@@ -526,11 +476,11 @@ export const EditorOptimizationUqPanel: React.FC<EditorOptimizationUqPanelProps>
         }}
       >
         <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}>
-          <span style={{ fontWeight: 600, fontSize: 13, whiteSpace: "nowrap" }}>Optimization &amp; UQ</span>
+          <span style={{ fontWeight: 600, fontSize: 14, whiteSpace: "nowrap" }}>Optimization &amp; UQ</span>
           <span
             title={targetLabel}
             style={{
-              fontSize: 11,
+              fontSize: 12,
               color: tokens.fgMuted,
               fontFamily: "var(--font-mono, monospace)",
               overflow: "hidden",
@@ -543,11 +493,11 @@ export const EditorOptimizationUqPanel: React.FC<EditorOptimizationUqPanelProps>
         </div>
         <span
           style={{
-            fontSize: 10,
+            fontSize: 12,
             fontWeight: 600,
             textTransform: "uppercase",
             letterSpacing: "0.04em",
-            padding: "2px 6px",
+            padding: "2px 8px",
             borderRadius: 10,
             backgroundColor: tokens.accentSubtle,
             color: tokens.fg,
@@ -602,92 +552,7 @@ export const EditorOptimizationUqPanel: React.FC<EditorOptimizationUqPanelProps>
 
       {/* Active Card Content */}
       <div style={{ flex: 1, overflow: "auto", padding: 12 }}>
-        {/* 1. BLT Analysis Card */}
-        {activeTab === "blt" && (
-          <section
-            style={{
-              display: "flex",
-              flexDirection: "column",
-              gap: 10,
-              padding: 12,
-              borderRadius: 8,
-              border: `1px solid ${tokens.border}`,
-              backgroundColor: tokens.bgCard,
-            }}
-          >
-            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-              <div>
-                <div style={{ fontWeight: 600, fontSize: 13 }}>Block Lower Triangular (BLT) Analysis</div>
-                <div style={{ fontSize: 11, color: tokens.fgMuted }}>
-                  Inspect structural equation/variable incidence, strongly connected blocks, and DAE index.
-                </div>
-              </div>
-              <button type="button" disabled={bltLoading} onClick={handleRunBlt} style={primaryButtonStyle(bltLoading)}>
-                {bltLoading && <Spinner color={tokens.accentFg} />}
-                {bltLoading ? "Analyzing..." : "Run BLT"}
-              </button>
-            </div>
-
-            {bltError && <ErrorBanner message={bltError} tokens={tokens} />}
-
-            {bltSummary && bltResult && (
-              <>
-                <div
-                  style={{
-                    display: "grid",
-                    gridTemplateColumns: "repeat(auto-fit, minmax(110px, 1fr))",
-                    gap: 8,
-                  }}
-                >
-                  <MetricTile label="Equations" value={String(bltSummary.eqCount)} tokens={tokens} />
-                  <MetricTile label="Variables" value={String(bltSummary.varCount)} tokens={tokens} />
-                  <MetricTile label="Blocks" value={String(bltSummary.blockCount)} tokens={tokens} />
-                  <MetricTile label="DAE Index" value={bltSummary.indexLabel} tokens={tokens} />
-                </div>
-
-                <div
-                  style={{
-                    padding: "8px 10px",
-                    borderRadius: 6,
-                    backgroundColor: tokens.bgSubtle,
-                    border: `1px solid ${tokens.border}`,
-                    fontSize: 11,
-                    display: "flex",
-                    flexDirection: "column",
-                    gap: 4,
-                  }}
-                >
-                  <div>
-                    <span style={{ color: tokens.fgMuted }}>Class: </span>
-                    <strong style={{ fontFamily: "var(--font-mono, monospace)" }}>{bltSummary.classLabel}</strong>
-                  </div>
-                  <div>
-                    <span style={{ color: tokens.fgMuted }}>Structural balance: </span>
-                    <strong
-                      style={{
-                        color: bltSummary.eqCount === bltSummary.varCount ? tokens.successFg : tokens.dangerFg,
-                      }}
-                    >
-                      {bltSummary.eqCount === bltSummary.varCount
-                        ? "Balanced"
-                        : `${bltSummary.eqCount} eqs vs ${bltSummary.varCount} vars`}
-                    </strong>
-                  </div>
-                  {bltSummary.algebraicLoops.length > 0 && (
-                    <div>
-                      <span style={{ color: tokens.fgMuted }}>Coupled algebraic loops: </span>
-                      <strong>{bltSummary.algebraicLoops.length}</strong>
-                    </div>
-                  )}
-                </div>
-
-                <JsonDisclosure data={bltResult} tokens={tokens} />
-              </>
-            )}
-          </section>
-        )}
-
-        {/* 2. Optimization Card */}
+        {/* 1. Optimization Card */}
         {activeTab === "optimization" && (
           <section
             style={{
@@ -701,14 +566,14 @@ export const EditorOptimizationUqPanel: React.FC<EditorOptimizationUqPanelProps>
             }}
           >
             <div>
-              <div style={{ fontWeight: 600, fontSize: 13 }}>Model Optimization</div>
-              <div style={{ fontSize: 11, color: tokens.fgMuted }}>
+              <div style={{ fontWeight: 600, fontSize: 14 }}>Model Optimization</div>
+              <div style={{ fontSize: 12, color: tokens.fgMuted }}>
                 Run numerical parameter optimization against an objective expression.
               </div>
             </div>
 
             <div style={{ display: "grid", gridTemplateColumns: "1fr 120px auto", gap: 8, alignItems: "end" }}>
-              <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 11, color: tokens.fgMuted }}>
+              <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 12, color: tokens.fgMuted }}>
                 Objective
                 <input
                   type="text"
@@ -719,7 +584,7 @@ export const EditorOptimizationUqPanel: React.FC<EditorOptimizationUqPanelProps>
                 />
               </label>
 
-              <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 11, color: tokens.fgMuted }}>
+              <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 12, color: tokens.fgMuted }}>
                 Max Iterations
                 <input
                   type="number"
@@ -791,7 +656,7 @@ export const EditorOptimizationUqPanel: React.FC<EditorOptimizationUqPanelProps>
                           borderRadius: 6,
                           backgroundColor: tokens.bgSubtle,
                           border: `1px solid ${tokens.border}`,
-                          fontSize: 11,
+                          fontSize: 12,
                           color: tokens.fgMuted,
                         }}
                       >
@@ -875,8 +740,8 @@ export const EditorOptimizationUqPanel: React.FC<EditorOptimizationUqPanelProps>
             }}
           >
             <div>
-              <div style={{ fontWeight: 600, fontSize: 13 }}>Monte Carlo Uncertainty Quantification</div>
-              <div style={{ fontSize: 11, color: tokens.fgMuted }}>
+              <div style={{ fontWeight: 600, fontSize: 14 }}>Monte Carlo Uncertainty Quantification</div>
+              <div style={{ fontSize: 12, color: tokens.fgMuted }}>
                 Propagate parameter uncertainty through ensemble simulations and inspect output statistics.
               </div>
             </div>
@@ -887,7 +752,7 @@ export const EditorOptimizationUqPanel: React.FC<EditorOptimizationUqPanelProps>
                   display: "flex",
                   flexDirection: "column",
                   gap: 4,
-                  fontSize: 11,
+                  fontSize: 12,
                   color: tokens.fgMuted,
                   width: 120,
                 }}
@@ -908,7 +773,7 @@ export const EditorOptimizationUqPanel: React.FC<EditorOptimizationUqPanelProps>
                   display: "flex",
                   flexDirection: "column",
                   gap: 4,
-                  fontSize: 11,
+                  fontSize: 12,
                   color: tokens.fgMuted,
                   width: 120,
                 }}
@@ -929,7 +794,7 @@ export const EditorOptimizationUqPanel: React.FC<EditorOptimizationUqPanelProps>
                   display: "flex",
                   flexDirection: "column",
                   gap: 4,
-                  fontSize: 11,
+                  fontSize: 12,
                   color: tokens.fgMuted,
                   width: 110,
                 }}
@@ -1116,8 +981,8 @@ export const EditorOptimizationUqPanel: React.FC<EditorOptimizationUqPanelProps>
             }}
           >
             <div>
-              <div style={{ fontWeight: 600, fontSize: 13 }}>Surrogate Model Training</div>
-              <div style={{ fontSize: 11, color: tokens.fgMuted }}>
+              <div style={{ fontWeight: 600, fontSize: 14 }}>Surrogate Model Training</div>
+              <div style={{ fontSize: 12, color: tokens.fgMuted }}>
                 Sample the DAE response surface and fit a fast surrogate model with R² and RMSE validation metrics.
               </div>
             </div>
@@ -1128,7 +993,7 @@ export const EditorOptimizationUqPanel: React.FC<EditorOptimizationUqPanelProps>
                   display: "flex",
                   flexDirection: "column",
                   gap: 4,
-                  fontSize: 11,
+                  fontSize: 12,
                   color: tokens.fgMuted,
                   width: 140,
                 }}
@@ -1181,7 +1046,7 @@ export const EditorOptimizationUqPanel: React.FC<EditorOptimizationUqPanelProps>
                       borderRadius: 6,
                       backgroundColor: tokens.bgSubtle,
                       border: `1px solid ${tokens.border}`,
-                      fontSize: 11,
+                      fontSize: 12,
                       display: "flex",
                       flexDirection: "column",
                       gap: 4,

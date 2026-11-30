@@ -1,0 +1,32 @@
+PROGRAM THERMAL_LUMP
+  !=====================================================================
+  ! LEGACY 1978 ACSL LUMPED-CAPACITANCE THERMAL NODE MODEL
+  ! ORIGIN: AEROSPACE AVIONICS BAY THERMAL CONTROL SUBSYSTEM
+  ! UNITS:  C_TH [J/K], G_TH [W/K], Q_IN [W], T / T_AMB [K], TIME [s]
+  !=====================================================================
+  INITIAL
+    CONSTANT C_TH   = ${thermal_cap}
+    CONSTANT G_TH   = ${conductance}
+    CONSTANT T_INIT = 300.0
+    CONSTANT T_AMB0 = 295.0
+    CONSTANT Q_BASE = 250.0
+    CONSTANT TSTOP  = 600.0
+    CINTERVAL CINT  = 1.0
+  END
+
+  DYNAMIC
+    DERIVATIVE
+      ! Ambient sink temperature (perturbed during hidden B2B verification)
+      T_AMB  = T_AMB0
+      ! Applied thermal power and conductive dissipation to ambient
+      Q_IN   = Q_BASE
+      Q_LOSS = G_TH * (T - T_AMB)
+      ! First-order energy balance: C_th * dT/dt = Q_in - G_th * (T - T_amb)
+      TDOT   = (Q_IN - Q_LOSS) / C_TH
+      T      = INTEG(TDOT, T_INIT)
+      ! Stored thermal energy relative to initial temperature [J]
+      E_STOR = C_TH * (T - T_INIT)
+    END
+    TERMT(T .GE. 1000.0 .OR. TIME .GE. TSTOP)
+  END
+END

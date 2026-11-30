@@ -170,6 +170,13 @@ export class ParserService {
     const resolvedFacade = facade ?? prev?.facade ?? null;
     this.parserEntries.set(norm, { parser: resolvedParser, facade: resolvedFacade, ready: !!resolvedParser });
     if (resolvedParser) {
+      const g = globalThis as Record<string, unknown>;
+      let map = g["__msWasmParsers"] as Map<string, unknown> | undefined;
+      if (!(map instanceof Map)) {
+        map = new Map<string, unknown>();
+        g["__msWasmParsers"] = map;
+      }
+      map.set(norm, resolvedParser);
       this.touchParserLru(norm);
       this.evictUnusedParsersIfNeeded();
     }

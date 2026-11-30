@@ -53,7 +53,9 @@ export function stepSynchronousGenerators(
     sg.ib[k] = ib;
     sg.ic[k] = ic;
 
-    // Park dq0 transform aligned with rotor angle thetaE
+    // Park dq0 transform aligned with e_a = V_peak * (E''_q * sin(thetaE) + E''_d * cos(thetaE)):
+    // q-axis aligns with sin(thetaE), d-axis aligns with cos(thetaE), and positive demagnetizing reactive
+    // fault current i_a = -I_d * cos(thetaE) yields positive i_d > 0.
     const sinA = Math.sin(thetaE);
     const sinB = Math.sin(thetaE - (2 * Math.PI) / 3);
     const sinC = Math.sin(thetaE + (2 * Math.PI) / 3);
@@ -61,10 +63,10 @@ export function stepSynchronousGenerators(
     const cosB = Math.cos(thetaE - (2 * Math.PI) / 3);
     const cosC = Math.cos(thetaE + (2 * Math.PI) / 3);
 
-    const vd = ((2.0 / 3.0) * (va * sinA + vb * sinB + vc * sinC)) / sg.vPeak;
-    const vq = ((2.0 / 3.0) * (va * cosA + vb * cosB + vc * cosC)) / sg.vPeak;
-    const id = ((2.0 / 3.0) * (ia * sinA + ib * sinB + ic * sinC)) / sg.iBasePeak;
-    const iq = ((2.0 / 3.0) * (ia * cosA + ib * cosB + ic * cosC)) / sg.iBasePeak;
+    const vq = ((2.0 / 3.0) * (va * sinA + vb * sinB + vc * sinC)) / sg.vPeak;
+    const vd = ((2.0 / 3.0) * (va * cosA + vb * cosB + vc * cosC)) / sg.vPeak;
+    const iq = ((2.0 / 3.0) * (ia * sinA + ib * sinB + ic * sinC)) / sg.iBasePeak;
+    const id = -((2.0 / 3.0) * (ia * cosA + ib * cosB + ic * cosC)) / sg.iBasePeak;
 
     const sBase3Ph = 1.5 * sg.vPeak * sg.iBasePeak;
     const pePu = sBase3Ph > 0 ? (va * ia + vb * ib + vc * ic) / sBase3Ph : 0.0;
@@ -78,11 +80,11 @@ export function stepSynchronousGenerators(
     sg.idTraj[k] = id;
     sg.iqTraj[k] = iq;
 
-    // 6th-order dq0 rotor flux ODEs (transient & subtransient time constants)
-    const td0p = 5.0;
-    const td0pp = 0.035;
-    const tq0p = 0.8;
-    const tq0pp = 0.045;
+    // 6th-order dq0 rotor flux ODEs (transient & subtransient time constants from machine parameters)
+    const td0p = sg.td0pSec ?? 5.0;
+    const td0pp = sg.td0ppSec ?? 0.035;
+    const tq0p = sg.tq0pSec ?? 0.8;
+    const tq0pp = sg.tq0ppSec ?? 0.045;
     const dEqPrime = (sg.efPu - sg.eqPrimePu - (sg.xdPu - sg.xdPrimePu) * id) / td0p;
     const dEdPrime = (-sg.edPrimePu + (sg.xqPu - sg.xqPrimePu) * iq) / tq0p;
     sg.eqPrimePu += timeStepSec * dEqPrime;
@@ -109,10 +111,13 @@ export function stepSynchronousGenerators(
     const tePu = pePu / Math.max(0.2, speedPu);
 
     if (sg.torsionalMasses && sg.torsionalMasses.length >= 2) {
-      // Coupled N-mass spring-mass torsional shaft (mass N-1 is generator rotor)
+      // Coupled N-mass spring-mass torsional shaft (mass N-1 is generator rotor).
+      // Pass 1: evaluate all spring/damping torques & accelerations from pre-step states.
       const masses = sg.torsionalMasses;
       const mCount = masses.length;
       const dt = timeStepSec;
+      const dOmegaArr = new Float64Array(mCount);
+      const torqueArr = new Float64Array(mCount);
       for (let j = 0; j < mCount; j++) {
         const m = masses[j]!;
         const prev = j > 0 ? masses[j - 1]! : undefined;
@@ -125,11 +130,16 @@ export function stepSynchronousGenerators(
         const dampRight = next ? m.dampingMutualPu * ((next.omegaRadSec - m.omegaRadSec) / sg.omega0) : 0.0;
         const selfDamp = m.dampingPu * ((m.omegaRadSec - sg.omega0) / sg.omega0);
         const netTorque = tmStage - teStage - selfDamp - springLeft + springRight - dampLeft + dampRight;
-        const dOmega = (sg.omega0 / (2.0 * m.hInertiaSec)) * netTorque;
-        const omegaNext = m.omegaRadSec + dt * dOmega;
+        dOmegaArr[j] = (sg.omega0 / (2.0 * m.hInertiaSec)) * netTorque;
+        torqueArr[j] = springRight + springLeft;
+      }
+      // Pass 2: integrate all masses simultaneously after torque evaluation.
+      for (let j = 0; j < mCount; j++) {
+        const m = masses[j]!;
+        const omegaNext = m.omegaRadSec + dt * dOmegaArr[j]!;
         m.deltaRad += dt * 0.5 * (m.omegaRadSec - sg.omega0 + (omegaNext - sg.omega0));
         m.omegaRadSec = omegaNext;
-        m.torqueTraj[k] = springRight + springLeft;
+        m.torqueTraj[k] = torqueArr[j]!;
         m.speedTraj[k] = m.omegaRadSec / sg.omega0;
       }
       const genMass = masses[mCount - 1]!;

@@ -196,13 +196,52 @@ export function runAffineSetBasedSta(netlist: MappedGateNetlist, options?: Affin
     netPredCell.set(qNet, { cellId: cell.id, inNet: qNet });
   }
 
-  // Forward topological relaxation over combinational cells
+  // Topological ordering over combinational cells for single-pass DAG relaxation
   const combCells = netlist.cells.filter((c) => c.cellType !== "DFF_X1" && c.cellType !== "DFFR_X1");
-  const maxPasses = combCells.length + 2;
+  const driverIdxByOutNet = new Map<string, number>();
+  for (let i = 0; i < combCells.length; i++) {
+    for (const outNet of Object.values(combCells[i]!.outputs)) {
+      driverIdxByOutNet.set(outNet, i);
+    }
+  }
+
+  const topoCells: typeof combCells = [];
+  const dfsState = new Uint8Array(combCells.length);
+  const dfsStack: Array<{ idx: number; stage: 0 | 1 }> = [];
+  let hasCycle = false;
+
+  for (let root = 0; root < combCells.length; root++) {
+    if (dfsState[root] !== 0) continue;
+    dfsStack.push({ idx: root, stage: 0 });
+    while (dfsStack.length > 0) {
+      const top = dfsStack.pop()!;
+      const idx = top.idx;
+      if (top.stage === 0) {
+        if (dfsState[idx] !== 0) continue;
+        dfsState[idx] = 1;
+        dfsStack.push({ idx, stage: 1 });
+        for (const inNet of Object.values(combCells[idx]!.inputs)) {
+          const pred = driverIdxByOutNet.get(inNet);
+          if (pred === undefined) continue;
+          const st = dfsState[pred]!;
+          if (st === 1) {
+            hasCycle = true;
+          } else if (st === 0) {
+            dfsStack.push({ idx: pred, stage: 0 });
+          }
+        }
+      } else if (dfsState[idx] !== 2) {
+        dfsState[idx] = 2;
+        topoCells.push(combCells[idx]!);
+      }
+    }
+  }
+
+  const maxPasses = hasCycle ? topoCells.length + 2 : 1;
 
   for (let pass = 0; pass < maxPasses; pass++) {
     let changed = false;
-    for (const cell of combCells) {
+    for (const cell of topoCells) {
       const outNet = cell.outputs["Y"];
       if (!outNet) continue;
       const libCell = liberty.cells[cell.cellType];
@@ -221,8 +260,12 @@ export function runAffineSetBasedSta(netlist: MappedGateNetlist, options?: Affin
 
       let bestMaxVal = -Infinity;
       let bestArr: TimingAffineForm | undefined;
+      let bestInArr: TimingAffineForm | undefined;
+      let bestNomDelay = 0;
+      let bestPinName = "";
       let bestInNet = "";
       let bestOutSlew = 0.06;
+      const ocvMaxScale = 1 + pPct + vPct + tPct + ocvPct;
 
       for (const [pinName, inNet] of Object.entries(cell.inputs)) {
         const inArr = netArrival.get(inNet);
@@ -231,19 +274,24 @@ export function runAffineSetBasedSta(netlist: MappedGateNetlist, options?: Affin
         const arc = outPin?.timings.find((t) => t.relatedPin === pinName) ?? outPin?.timings[0];
         const cellDelay = arc?.cellRise ? bilinearLookupNldm(arc.cellRise, inSlew, loadFf) : 0.09;
         const outSlew = arc?.riseTransition ? bilinearLookupNldm(arc.riseTransition, inSlew, loadFf) : 0.07;
-        const cand = inArr.add(makePvtDelay(cellDelay + wireRc, `${cell.id}_${pinName}`));
-        const candMax = cand.maxVal();
-        if (candMax > bestMaxVal) {
-          bestMaxVal = candMax;
-          bestArr = cand;
+        const nomDelay = cellDelay + wireRc;
+        const estMax = inArr.maxVal() + nomDelay * ocvMaxScale;
+        if (estMax > bestMaxVal) {
+          bestMaxVal = estMax;
+          bestInArr = inArr;
+          bestNomDelay = nomDelay;
+          bestPinName = pinName;
           bestInNet = inNet;
           bestOutSlew = outSlew;
+          bestArr = undefined;
         }
       }
 
-      if (bestArr) {
+      if (bestInArr) {
+        bestArr = bestInArr.add(makePvtDelay(bestNomDelay, `${cell.id}_${bestPinName}`));
+        const actualMax = bestArr.maxVal();
         const prev = netArrival.get(outNet);
-        if (!prev || bestArr.maxVal() > prev.maxVal() + 1e-9) {
+        if (!prev || actualMax > prev.maxVal() + 1e-9) {
           netArrival.set(outNet, bestArr);
           netSlew.set(outNet, bestOutSlew);
           netPredCell.set(outNet, { cellId: cell.id, inNet: bestInNet });

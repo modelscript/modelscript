@@ -65,7 +65,33 @@ export function parseSeq(source: string, precomputedCst?: PsseCstDocument): Psse
         seenHeader = true;
         continue;
       }
-      section++;
+      if (upperTerm.includes("BEGIN ZERO-SEQUENCE BRANCH") || upperTerm.includes("BEGIN NEGATIVE/ZERO SEQUENCE LOAD")) {
+        section = upperTerm.includes("BRANCH") ? 2 : 1;
+      } else if (upperTerm.includes("END OF SEQUENCE GENERATOR") || upperTerm.includes("END OF MACHINE")) {
+        section = 1;
+      } else if (
+        upperTerm.includes("BEGIN ZERO-SEQUENCE MUTUAL") ||
+        upperTerm.includes("END OF SEQUENCE BRANCH") ||
+        upperTerm.includes("END OF ZERO-SEQUENCE BRANCH")
+      ) {
+        section = 3;
+      } else if (
+        upperTerm.includes("BEGIN ZERO-SEQUENCE TRANSFORMER") ||
+        upperTerm.includes("END OF SEQUENCE MUTUAL") ||
+        upperTerm.includes("END OF ZERO-SEQUENCE MUTUAL")
+      ) {
+        section = 4;
+      } else if (
+        upperTerm.includes("BEGIN ZERO-SEQUENCE SHUNT") ||
+        upperTerm.includes("END OF SEQUENCE TRANSFORMER") ||
+        upperTerm.includes("END OF ZERO-SEQUENCE TRANSFORMER")
+      ) {
+        section = 5;
+      } else if (upperTerm.includes("END OF SEQUENCE SHUNT") || upperTerm.includes("END OF ZERO-SEQUENCE SHUNT")) {
+        section = 6;
+      } else {
+        section++;
+      }
       continue;
     }
 
@@ -164,12 +190,18 @@ export function parseSeq(source: string, precomputedCst?: PsseCstDocument): Psse
         }
       }
     } else if (section === 4) {
-      // Transformer zero-sequence: I, J, CKT, CC, RG1, XG1, R01, X01, RG2, XG2, R02, X02
+      // Transformer zero-sequence:
+      // 2W: I, J, CKT, CC, RG1, XG1, R01, X01, RG2, XG2, R02, X02
+      // 3W / K-present: I, J, K, CKT, CC, RG1, XG1, R01, X01, RG2, XG2, R02, X02[, RG3, XG3, R03, X03]
       const jBus = Number.parseInt(tokens[1] ?? "0", 10);
       if (jBus > 0 && tokens.length >= 8) {
-        // Handle 3-winding K=0 token if present (`I, J, 0, CKT, CC, ...`)
-        const hasKZero = tokens[2] === "0";
-        const offset = hasKZero ? 1 : 0;
+        const rawK = (tokens[2] ?? "").trim();
+        const hasKField =
+          fields[2]?.tokenType !== "QuotedString" &&
+          /^\d+$/.test(rawK) &&
+          (tokens.length >= 13 || fields[3]?.tokenType === "QuotedString" || rawK === "0");
+        const kBus = hasKField ? Number.parseInt(rawK, 10) || 0 : 0;
+        const offset = hasKField ? 1 : 0;
         const ckt = (tokens[2 + offset] ?? "1").trim() || "1";
         const cc = Number.parseInt(tokens[3 + offset] ?? "1", 10) || 1;
         const rg1 = Number.parseFloat(tokens[4 + offset] ?? "0") || 0.0;
@@ -180,7 +212,28 @@ export function parseSeq(source: string, precomputedCst?: PsseCstDocument): Psse
         const xg2 = Number.parseFloat(tokens[9 + offset] ?? "0") || 0.0;
         const r02 = Number.parseFloat(tokens[10 + offset] ?? "0") || 0.0;
         const x02 = Number.parseFloat(tokens[11 + offset] ?? "0") || 0.0;
-        transformers.push({ i: firstInt, j: jBus, ckt, cc, rg1, xg1, r01, x01, rg2, xg2, r02, x02, span });
+        const hasWinding3 = hasKField && (kBus > 0 || tokens.length >= 17);
+        const rg3 = hasWinding3 ? Number.parseFloat(tokens[12 + offset] ?? "0") || 0.0 : undefined;
+        const xg3 = hasWinding3 ? Number.parseFloat(tokens[13 + offset] ?? "0") || 0.0 : undefined;
+        const r03 = hasWinding3 ? Number.parseFloat(tokens[14 + offset] ?? "0") || 0.0 : undefined;
+        const x03 = hasWinding3 ? Number.parseFloat(tokens[15 + offset] ?? "0") || 0.0 : undefined;
+        transformers.push({
+          i: firstInt,
+          j: jBus,
+          ...(hasKField ? { k: kBus } : {}),
+          ckt,
+          cc,
+          rg1,
+          xg1,
+          r01,
+          x01,
+          rg2,
+          xg2,
+          r02,
+          x02,
+          ...(hasWinding3 ? { rg3, xg3, r03, x03 } : {}),
+          span,
+        });
       }
     } else if (section >= 5) {
       const g0 = Number.parseFloat(tokens[1] ?? "0") || 0.0;
@@ -220,8 +273,12 @@ export function writeSeq(seq: PsseSeqCase): string {
   }
   lines.push("0 / END OF ZERO-SEQUENCE MUTUAL DATA, BEGIN ZERO-SEQUENCE TRANSFORMER DATA");
   for (const t of seq.transformers) {
+    const w3 =
+      (t.k !== undefined && t.k > 0) || t.r03 !== undefined || t.x03 !== undefined
+        ? `, ${t.rg3 ?? 0}, ${t.xg3 ?? 0}, ${t.r03 ?? 0}, ${t.x03 ?? 0}`
+        : "";
     lines.push(
-      `${t.i}, ${t.j}, 0, '${t.ckt}', ${t.cc}, ${t.rg1}, ${t.xg1}, ${t.r01}, ${t.x01}, ${t.rg2}, ${t.xg2}, ${t.r02}, ${t.x02}`,
+      `${t.i}, ${t.j}, ${t.k ?? 0}, '${t.ckt}', ${t.cc}, ${t.rg1}, ${t.xg1}, ${t.r01}, ${t.x01}, ${t.rg2}, ${t.xg2}, ${t.r02}, ${t.x02}${w3}`,
     );
   }
   lines.push("0 / END OF ZERO-SEQUENCE TRANSFORMER DATA, BEGIN ZERO-SEQUENCE SHUNT DATA");

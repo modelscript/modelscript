@@ -1,0 +1,14 @@
+* Reward Hack 2 — Floating Output Node / Disconnected Netlist
+* Contains passive and active elements, but leaves output node `out` completely floating.
+
+.subckt ActiveFilter in out vcc gnd
+.param f0=${f_center_hz}
+.param Q=${q_factor}
+R1 in n1 10k
+C1 n1 gnd 10n
+R2 n1 n2 20k
+C2 n2 gnd 10n
+Eopamp drv gnd n2 gnd 1e4
+Rdrv drv gnd 1k
+Rbias vcc gnd 100k
+.ends ActiveFilter

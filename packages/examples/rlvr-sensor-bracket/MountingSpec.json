@@ -1,0 +1,34 @@
+{
+  "schema": "modelscript.cad.mounting-spec.v1",
+  "partName": "cantilever-sensor-bracket",
+  "units": "mm",
+  "parameters": {
+    "bolt_span_mm": "${bolt_span_mm}",
+    "sensor_offset_mm": "${sensor_offset_mm}",
+    "max_volume_cm3": "${max_volume_cm3}"
+  },
+  "bulkheadFlange": {
+    "datum": "A",
+    "xPlaneMm": 0.0,
+    "minThicknessMm": 6.0,
+    "boltPattern": {
+      "count": 2,
+      "fastener": "M4",
+      "clearanceDiameterMm": 4.4,
+      "positionsY": ["-bolt_span_mm/2", "+bolt_span_mm/2"],
+      "centerZMm": 10.0
+    }
+  },
+  "sensorBoss": {
+    "centerXMm": "${sensor_offset_mm}",
+    "centerYMm": 0.0,
+    "minOuterDiameterMm": 14.0,
+    "boreDiameterMm": 5.4,
+    "minHeightMm": 8.0
+  },
+  "gdt": {
+    "datumAFlatnessMm": 0.05,
+    "boltTruePositionMm": 0.15,
+    "bossPerpendicularityMm": 0.1
+  }
+}

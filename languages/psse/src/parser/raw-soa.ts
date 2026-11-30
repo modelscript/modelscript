@@ -9,7 +9,6 @@
 
 import { getDefaultWasmExports } from "@modelscript/runtime";
 import type { CaseIdentification, PsseCase } from "../types.js";
-import { extractFieldsFromCstTokens, isPsseSectionTerminator, parsePsseCstDocument } from "./cst-tokens.js";
 
 export interface PsseSoaTables {
   header: Pick<CaseIdentification, "ic" | "sbase" | "rev" | "basfrq">;
@@ -126,8 +125,246 @@ class GrowableFloat64 {
 
 function numField(s: string | undefined, def = 0): number {
   if (!s) return def;
-  const n = Number(s);
+  const normalized = s.includes("D") || s.includes("d") ? s.replace(/[dD]/g, "e") : s;
+  const n = Number(normalized);
   return Number.isFinite(n) ? n : def;
+}
+
+const INV_POW10 = [1, 1e-1, 1e-2, 1e-3, 1e-4, 1e-5, 1e-6, 1e-7, 1e-8, 1e-9, 1e-10, 1e-11, 1e-12, 1e-13, 1e-14, 1e-15];
+
+function numSpan(src: string, start: number, end: number, def = 0): number {
+  if (start >= end) return def;
+  let i = start;
+  let neg = false;
+  const first = src.charCodeAt(i);
+  if (first === 45) {
+    neg = true;
+    i++;
+  } else if (first === 43) {
+    i++;
+  }
+  if (i >= end) return def;
+
+  let intPart = 0;
+  let fracPart = 0;
+  let fracDigits = 0;
+  let seenDot = false;
+  let digits = 0;
+
+  while (i < end) {
+    const c = src.charCodeAt(i);
+    if (c >= 48 && c <= 57) {
+      digits++;
+      if (!seenDot) {
+        intPart = intPart * 10 + (c - 48);
+      } else {
+        fracPart = fracPart * 10 + (c - 48);
+        fracDigits++;
+      }
+      i++;
+    } else if (c === 46 && !seenDot) {
+      seenDot = true;
+      i++;
+    } else {
+      // Exponent (e/E/d/D) or non-standard token: fallback to full Number parser
+      return numField(src.slice(start, end), def);
+    }
+  }
+  if (digits === 0) return def;
+  let val = intPart;
+  if (fracDigits > 0) {
+    val += fracDigits < INV_POW10.length ? fracPart * INV_POW10[fracDigits]! : fracPart * Math.pow(10, -fracDigits);
+  }
+  return neg ? -val : val;
+}
+
+interface ScannedRawLineMeta {
+  row: number;
+  lineStart: number;
+  lineEnd: number;
+  dataEnd: number;
+  commentStart: number;
+  fieldCount: number;
+}
+
+function scanRawLineFields(
+  src: string,
+  lineStart: number,
+  lineEnd: number,
+  fStart: Int32Array,
+  fEnd: Int32Array,
+  fQuoted: Uint8Array,
+): { dataEnd: number; commentStart: number; fieldCount: number; hasNonWs: boolean } {
+  let pos = lineStart;
+  let hasComma = false;
+  let hasNonWs = false;
+  let dataEnd = lineEnd;
+  let commentStart = -1;
+
+  while (pos < lineEnd) {
+    const ch = src.charCodeAt(pos);
+    if (ch === 32 || ch === 9) {
+      pos++;
+      continue;
+    }
+    if (ch === 64 && pos + 1 < lineEnd && src.charCodeAt(pos + 1) === 33) {
+      dataEnd = pos;
+      commentStart = pos;
+      break;
+    }
+    if (ch === 47) {
+      dataEnd = pos;
+      commentStart = pos;
+      break;
+    }
+    hasNonWs = true;
+    if (ch === 44) {
+      hasComma = true;
+      pos++;
+      continue;
+    }
+    if (ch === 39 || ch === 34) {
+      const q = ch;
+      pos++;
+      while (pos < lineEnd) {
+        if (src.charCodeAt(pos) === q) {
+          if (q === 39 && pos + 1 < lineEnd && src.charCodeAt(pos + 1) === 39) {
+            pos += 2;
+            continue;
+          }
+          pos++;
+          break;
+        }
+        pos++;
+      }
+      continue;
+    }
+    pos++;
+  }
+
+  if (!hasNonWs) {
+    return { dataEnd, commentStart, fieldCount: 0, hasNonWs: false };
+  }
+
+  const maxFields = fStart.length;
+  let count = 0;
+
+  if (hasComma) {
+    let slotStart = lineStart;
+    pos = lineStart;
+    while (pos <= dataEnd) {
+      const atEnd = pos === dataEnd;
+      let isComma = false;
+      if (!atEnd) {
+        const ch = src.charCodeAt(pos);
+        if (ch === 39 || ch === 34) {
+          const q = ch;
+          pos++;
+          while (pos < dataEnd) {
+            if (src.charCodeAt(pos) === q) {
+              if (q === 39 && pos + 1 < dataEnd && src.charCodeAt(pos + 1) === 39) {
+                pos += 2;
+                continue;
+              }
+              pos++;
+              break;
+            }
+            pos++;
+          }
+          continue;
+        }
+        if (ch === 44) isComma = true;
+      }
+      if (atEnd || isComma) {
+        let s = slotStart;
+        let e = pos;
+        while (s < e && (src.charCodeAt(s) === 32 || src.charCodeAt(s) === 9)) s++;
+        while (e > s && (src.charCodeAt(e - 1) === 32 || src.charCodeAt(e - 1) === 9)) e--;
+        let quoted = 0;
+        if (e - s >= 2) {
+          const c0 = src.charCodeAt(s);
+          const c1 = src.charCodeAt(e - 1);
+          if ((c0 === 39 && c1 === 39) || (c0 === 34 && c1 === 34)) {
+            quoted = 1;
+            s++;
+            e--;
+            while (s < e && (src.charCodeAt(s) === 32 || src.charCodeAt(s) === 9)) s++;
+            while (e > s && (src.charCodeAt(e - 1) === 32 || src.charCodeAt(e - 1) === 9)) e--;
+          }
+        }
+        if (count < maxFields) {
+          fStart[count] = s;
+          fEnd[count] = e;
+          fQuoted[count] = quoted;
+          count++;
+        }
+        slotStart = pos + 1;
+      }
+      pos++;
+    }
+    return { dataEnd, commentStart, fieldCount: count, hasNonWs: true };
+  }
+
+  // Space-delimited or single-token record
+  pos = lineStart;
+  while (pos < dataEnd) {
+    while (pos < dataEnd && (src.charCodeAt(pos) === 32 || src.charCodeAt(pos) === 9)) pos++;
+    if (pos >= dataEnd) break;
+    const ch = src.charCodeAt(pos);
+    if (ch === 39 || ch === 34) {
+      const q = ch;
+      let s = pos + 1;
+      let p = s;
+      while (p < dataEnd) {
+        if (src.charCodeAt(p) === q) {
+          if (q === 39 && p + 1 < dataEnd && src.charCodeAt(p + 1) === 39) {
+            p += 2;
+            continue;
+          }
+          break;
+        }
+        p++;
+      }
+      let e = p < dataEnd ? p : dataEnd;
+      pos = p < dataEnd ? p + 1 : dataEnd;
+      while (s < e && (src.charCodeAt(s) === 32 || src.charCodeAt(s) === 9)) s++;
+      while (e > s && (src.charCodeAt(e - 1) === 32 || src.charCodeAt(e - 1) === 9)) e--;
+      if (count < maxFields) {
+        fStart[count] = s;
+        fEnd[count] = e;
+        fQuoted[count] = 1;
+        count++;
+      }
+      continue;
+    }
+    const s = pos;
+    while (pos < dataEnd && src.charCodeAt(pos) !== 32 && src.charCodeAt(pos) !== 9) pos++;
+    if (count < maxFields) {
+      fStart[count] = s;
+      fEnd[count] = pos;
+      fQuoted[count] = 0;
+      count++;
+    }
+  }
+
+  return { dataEnd, commentStart, fieldCount: count, hasNonWs: true };
+}
+
+function getRawTerminator(
+  src: string,
+  fStart: Int32Array,
+  fEnd: Int32Array,
+  fQuoted: Uint8Array,
+  fieldCount: number,
+): "end_section" | "end_file" | null {
+  if (fieldCount === 0 || fQuoted[0] !== 0) return null;
+  const s = fStart[0]!;
+  const e = fEnd[0]!;
+  if (e - s !== 1) return null;
+  const c = src.charCodeAt(s);
+  if (c === 48) return "end_section";
+  if (c === 81 || c === 113) return "end_file";
+  return null;
 }
 
 /**
@@ -135,53 +372,136 @@ function numField(s: string | undefined, def = 0): number {
  * instantiating intermediate `BusRecord`/`BranchRecord`/`GeneratorRecord`/`LoadRecord` objects.
  */
 export function parseRawToSoa(sourceText: string): PsseSoaTables {
-  const cstDoc = parsePsseCstDocument(sourceText);
-  const lines = cstDoc.lines;
-  let lineIdx = 0;
+  const len = sourceText.length;
+  const fStart = new Int32Array(64);
+  const fEnd = new Int32Array(64);
+  const fQuoted = new Uint8Array(64);
 
-  while (lineIdx < lines.length && lines[lineIdx]!.isCommentOrBlank) lineIdx++;
-  const isSectionBoundary = (info: (typeof lines)[number]): boolean => {
-    if (info.isCommentOrBlank) return false;
-    const f = extractFieldsFromCstTokens(info.tokens, sourceText, "delimited");
-    return f.length === 1 && isPsseSectionTerminator(f) !== null;
-  };
-  const isBusLine = (info: (typeof lines)[number]): boolean => {
-    if (info.isCommentOrBlank) return false;
-    const f = extractFieldsFromCstTokens(info.tokens, sourceText, "delimited");
-    const maybeBus = Number(f[0]?.value);
-    const maybeIde = Number(f[3]?.value);
-    return f.length >= 7 && Number.isInteger(maybeBus) && maybeBus > 0 && maybeIde >= 1 && maybeIde <= 4;
+  let row = 0;
+  let lineStart = 0;
+
+  const advanceNextNonComment = (): ScannedRawLineMeta | null => {
+    while (lineStart <= len) {
+      let nl = sourceText.indexOf("\n", lineStart);
+      if (nl === -1) nl = len;
+      let lineEnd = nl;
+      if (lineEnd > lineStart && sourceText.charCodeAt(lineEnd - 1) === 13) lineEnd--;
+      const scanned = scanRawLineFields(sourceText, lineStart, lineEnd, fStart, fEnd, fQuoted);
+      const curRow = row++;
+      const curStart = lineStart;
+      lineStart = nl < len ? nl + 1 : len + 1;
+      if (scanned.fieldCount > 0) {
+        return {
+          row: curRow,
+          lineStart: curStart,
+          lineEnd,
+          dataEnd: scanned.dataEnd,
+          commentStart: scanned.commentStart,
+          fieldCount: scanned.fieldCount,
+        };
+      }
+    }
+    return null;
   };
 
-  const firstCandidate = lineIdx < lines.length ? lines[lineIdx]! : undefined;
-  const hLine =
-    firstCandidate && !isSectionBoundary(firstCandidate) && !isBusLine(firstCandidate) ? lines[lineIdx++] : undefined;
-  const hToks = hLine ? extractFieldsFromCstTokens(hLine.tokens, sourceText, "delimited").map((f) => f.value) : [];
-  const hCommentUpper = (hLine?.commentText ?? "").toUpperCase();
-  const inferredRev = !hLine
-    ? 33
-    : hToks[2] !== undefined && hToks[2] !== ""
-      ? numField(hToks[2], 33)
-      : hToks.length <= 2
-        ? /PSS\/E[- ]*26|\bREV\s*26\b|\bV26\b/.test(hCommentUpper)
-          ? 26
-          : 29
-        : 33;
+  let pendingMeta: ScannedRawLineMeta | null = advanceNextNonComment();
+  const isSectionBoundaryMeta = (m: ScannedRawLineMeta): boolean =>
+    m.fieldCount === 1 && getRawTerminator(sourceText, fStart, fEnd, fQuoted, m.fieldCount) !== null;
+  const isBusLineMeta = (m: ScannedRawLineMeta): boolean => {
+    if (m.fieldCount < 7) return false;
+    const maybeBus = numSpan(sourceText, fStart[0]!, fEnd[0]!, 0);
+    const maybeIde = numSpan(sourceText, fStart[3]!, fEnd[3]!, 0);
+    return Number.isInteger(maybeBus) && maybeBus > 0 && maybeIde >= 1 && maybeIde <= 4;
+  };
+
+  let headerIc = 0;
+  let headerSbase = 100.0;
+  let headerRev = 33;
+  let headerBasfrq = 60.0;
+  let hasHeader = false;
+  let headerRow = -1;
+
+  if (pendingMeta && !isSectionBoundaryMeta(pendingMeta) && !isBusLineMeta(pendingMeta)) {
+    hasHeader = true;
+    headerRow = pendingMeta.row;
+    const fc = pendingMeta.fieldCount;
+    headerIc = fc > 0 ? numSpan(sourceText, fStart[0]!, fEnd[0]!, 0) : 0;
+    headerSbase = fc > 1 ? numSpan(sourceText, fStart[1]!, fEnd[1]!, 100.0) : 100.0;
+    const hasRevField = fc > 2 && fEnd[2]! > fStart[2]!;
+    if (hasRevField) {
+      headerRev = numSpan(sourceText, fStart[2]!, fEnd[2]!, 33);
+    } else if (fc <= 2) {
+      const hCommentUpper =
+        pendingMeta.commentStart >= 0
+          ? sourceText.slice(pendingMeta.commentStart, pendingMeta.lineEnd).toUpperCase()
+          : "";
+      headerRev = /PSS\/E[- ]*26|\bREV\s*26\b|\bV26\b/.test(hCommentUpper) ? 26 : 29;
+    } else {
+      headerRev = 33;
+    }
+    headerBasfrq = fc > 5 ? numSpan(sourceText, fStart[5]!, fEnd[5]!, 60.0) : 60.0;
+    pendingMeta = null;
+  }
+
   const header = {
-    ic: numField(hToks[0], 0),
-    sbase: numField(hToks[1], 100.0),
-    rev: inferredRev,
-    basfrq: numField(hToks[5], 60.0),
+    ic: headerIc,
+    sbase: headerSbase,
+    rev: headerRev,
+    basfrq: headerBasfrq,
   };
 
   // Skip up to 2 optional title lines within 2 rows of the header unless section/bus/metadata records start immediately
-  if (hLine) {
-    const headerRow = hLine.row;
-    for (let t = 0; t < 2 && lineIdx < lines.length; t++) {
-      const l = lines[lineIdx]!;
-      if (l.row > headerRow + 2) break;
-      if (l.line.trimStart().startsWith("@!") || isSectionBoundary(l) || isBusLine(l)) break;
-      lineIdx++;
+  if (hasHeader) {
+    for (let t = 0; t < 2; t++) {
+      let nl = sourceText.indexOf("\n", lineStart);
+      if (lineStart > len) break;
+      if (nl === -1) nl = len;
+      let lineEnd = nl;
+      if (lineEnd > lineStart && sourceText.charCodeAt(lineEnd - 1) === 13) lineEnd--;
+      const scanned = scanRawLineFields(sourceText, lineStart, lineEnd, fStart, fEnd, fQuoted);
+      const curRow = row;
+      if (scanned.fieldCount === 0) {
+        // Comment or blank line inside advance: check if '@!'
+        let ws = lineStart;
+        while (ws < lineEnd && (sourceText.charCodeAt(ws) === 32 || sourceText.charCodeAt(ws) === 9)) ws++;
+        if (sourceText.startsWith("@!", ws)) break;
+        row++;
+        lineStart = nl < len ? nl + 1 : len + 1;
+        t--; // advanceNextNonComment skips blank/comment lines relative to title search; keep exact alignment
+        if (curRow > headerRow + 2) break;
+        continue;
+      }
+      if (curRow > headerRow + 2) {
+        pendingMeta = {
+          row: curRow,
+          lineStart,
+          lineEnd,
+          dataEnd: scanned.dataEnd,
+          commentStart: scanned.commentStart,
+          fieldCount: scanned.fieldCount,
+        };
+        row++;
+        lineStart = nl < len ? nl + 1 : len + 1;
+        break;
+      }
+      let ws = lineStart;
+      while (ws < lineEnd && (sourceText.charCodeAt(ws) === 32 || sourceText.charCodeAt(ws) === 9)) ws++;
+      const tmpMeta: ScannedRawLineMeta = {
+        row: curRow,
+        lineStart,
+        lineEnd,
+        dataEnd: scanned.dataEnd,
+        commentStart: scanned.commentStart,
+        fieldCount: scanned.fieldCount,
+      };
+      if (sourceText.startsWith("@!", ws) || isSectionBoundaryMeta(tmpMeta) || isBusLineMeta(tmpMeta)) {
+        pendingMeta = tmpMeta;
+        row++;
+        lineStart = nl < len ? nl + 1 : len + 1;
+        break;
+      }
+      row++;
+      lineStart = nl < len ? nl + 1 : len + 1;
     }
   }
 
@@ -232,94 +552,161 @@ export function parseRawToSoa(sourceText: string): PsseSoaTables {
   let hasComplexRecords = header.rev <= 30;
 
   let section = 0;
-  while (lineIdx < lines.length) {
-    const info = lines[lineIdx++]!;
-    if (info.isCommentOrBlank) continue;
-    const fields = extractFieldsFromCstTokens(info.tokens, sourceText, "delimited");
-    const term = isPsseSectionTerminator(fields);
-    if (term === "end_file") break;
+  let currentSectionCols = new Map<string, number>();
+  let hasCustomCols = false;
+  const col = (name: string, fallback: number): number =>
+    hasCustomCols ? (currentSectionCols.get(name) ?? fallback) : fallback;
+  const numCol = (fc: number, idx: number, def = 0): number =>
+    idx >= 0 && idx < fc ? numSpan(sourceText, fStart[idx]!, fEnd[idx]!, def) : def;
+
+  const processDataLine = (fc: number, lStart: number, lEnd: number, cStart: number): boolean => {
+    const term = getRawTerminator(sourceText, fStart, fEnd, fQuoted, fc);
+    if (term === "end_file") return false;
     if (term === "end_section") {
-      const upper = (info.commentText || info.line).toUpperCase();
+      if (hasCustomCols) {
+        currentSectionCols.clear();
+        hasCustomCols = false;
+      }
+      const upper = (cStart >= 0 ? sourceText.slice(cStart, lEnd) : sourceText.slice(lStart, lEnd)).toUpperCase();
       if (upper.includes("BEGIN LOAD")) section = 1;
       else if (upper.includes("BEGIN FIXED SHUNT")) section = 2;
       else if (upper.includes("BEGIN GENERATOR")) section = 3;
-      else if (upper.includes("BEGIN BRANCH") || upper.includes("BEGIN NON-TRANSFORMER")) section = 4;
+      else if (upper.includes("BEGIN SYSTEM SWITCHING DEVICE")) {
+        section = 20;
+        hasComplexRecords = true;
+      } else if (upper.includes("BEGIN BRANCH") || upper.includes("BEGIN NON-TRANSFORMER")) section = 4;
       else if (upper.includes("BEGIN TRANSFORMER")) section = 5;
+      else if (section === 1 && header.rev <= 30) section = 3;
+      else if (section === 20) section = 5;
       else section++;
-      continue;
+      return true;
     }
 
     if (section >= 5) {
       hasComplexRecords = true;
-      continue;
+      return true;
     }
 
-    const toks = fields.map((f) => f.value);
     if (section === 0) {
-      const id = numField(toks[0], 0);
+      const id = numCol(fc, col("I", 0), 0);
       if (id > 0) {
+        const hasInlineGlBl =
+          header.rev <= 30 && fc >= 10 && fc <= 11 && (!hasCustomCols || !currentSectionCols.has("NVHI"));
         busIndexById.set(id, busId.len);
         busId.push(id);
-        busBaseKv.push(numField(toks[2], 0));
-        busIde.push(numField(toks[3], 1));
-        busArea.push(numField(toks[4], 1));
-        busZone.push(numField(toks[5], 1));
-        busVm.push(numField(toks[7], 1.0));
-        busVaDeg.push(numField(toks[8], 0.0));
+        busBaseKv.push(numCol(fc, col("BASKV", 2), 0));
+        busIde.push(numCol(fc, col("IDE", 3), 1));
+        busArea.push(numCol(fc, col("AREA", hasInlineGlBl ? 6 : 4), 1));
+        busZone.push(numCol(fc, col("ZONE", hasInlineGlBl ? 7 : 5), 1));
+        busVm.push(numCol(fc, col("VM", hasInlineGlBl ? 8 : 7), 1.0));
+        busVaDeg.push(numCol(fc, col("VA", hasInlineGlBl ? 9 : 8), 0.0));
       }
     } else if (section === 1) {
-      const id = numField(toks[0], 0);
+      const id = numCol(fc, col("I", 0), 0);
       if (id > 0) {
         loadBus.push(id);
-        loadStatus.push(numField(toks[2], 1));
-        loadPl.push(numField(toks[5], 0));
-        loadQl.push(numField(toks[6], 0));
-        loadIp.push(numField(toks[7], 0));
-        loadIq.push(numField(toks[8], 0));
-        loadYp.push(numField(toks[9], 0));
-        loadYq.push(numField(toks[10], 0));
+        loadStatus.push(numCol(fc, col("STATUS", 2), 1));
+        loadPl.push(numCol(fc, col("PL", 5), 0));
+        loadQl.push(numCol(fc, col("QL", 6), 0));
+        loadIp.push(numCol(fc, col("IP", 7), 0));
+        loadIq.push(numCol(fc, col("IQ", 8), 0));
+        loadYp.push(numCol(fc, col("YP", 9), 0));
+        loadYq.push(numCol(fc, col("YQ", 10), 0));
       }
     } else if (section === 2) {
-      const id = numField(toks[0], 0);
+      const id = numCol(fc, col("I", 0), 0);
       if (id > 0) {
         shuntBus.push(id);
-        shuntStatus.push(numField(toks[2], 1));
-        shuntGl.push(numField(toks[3], 0));
-        shuntBl.push(numField(toks[4], 0));
+        shuntStatus.push(numCol(fc, col("STATUS", 2), 1));
+        shuntGl.push(numCol(fc, col("GL", 3), 0));
+        shuntBl.push(numCol(fc, col("BL", 4), 0));
       }
     } else if (section === 3) {
-      const id = numField(toks[0], 0);
+      const id = numCol(fc, col("I", 0), 0);
       if (id > 0) {
+        const off = (hasCustomCols && currentSectionCols.has("NREG")) || (header.rev >= 35 && fc >= 20) ? 1 : 0;
         genBus.push(id);
-        genPg.push(numField(toks[2], 0));
-        genQg.push(numField(toks[3], 0));
-        genQt.push(numField(toks[4], 9999));
-        genQb.push(numField(toks[5], -9999));
-        genVs.push(numField(toks[6], 1.0));
-        genMbase.push(numField(toks[8], header.sbase));
-        genZx.push(numField(toks[10], 0.2));
-        genStat.push(numField(toks[14], 1));
+        genPg.push(numCol(fc, col("PG", 2), 0));
+        genQg.push(numCol(fc, col("QG", 3), 0));
+        genQt.push(numCol(fc, col("QT", 4), 9999));
+        genQb.push(numCol(fc, col("QB", 5), -9999));
+        genVs.push(numCol(fc, col("VS", 6), 1.0));
+        genMbase.push(numCol(fc, col("MBASE", 8 + off), header.sbase));
+        genZx.push(numCol(fc, col("ZX", 10 + off), 0.2));
+        genStat.push(numCol(fc, col("STAT", 14 + off), 1));
       }
     } else if (section === 4) {
-      if (header.rev >= 35 && toks.length > 18) {
+      if (header.rev >= 35 && fc > 18) {
         hasComplexRecords = true;
       }
-      const i = numField(toks[0], 0);
-      const j = numField(toks[1], 0);
+      const isFullV35 = header.rev >= 35 && fc >= 26;
+      const rateOff = isFullV35 ? 1 : 0;
+      const off = isFullV35 ? 10 : 0;
+      const i = numCol(fc, col("I", 0), 0);
+      const j = numCol(fc, col("J", 1), 0);
       if (i > 0 && j !== 0) {
         brFrom.push(i);
         brTo.push(Math.abs(j));
-        brR.push(numField(toks[3], 0));
-        brX.push(numField(toks[4], 0.0001));
-        brB.push(numField(toks[5], 0));
-        brRateA.push(numField(toks[6], 0));
-        brGi.push(numField(toks[9], 0));
-        brBi.push(numField(toks[10], 0));
-        brGj.push(numField(toks[11], 0));
-        brBj.push(numField(toks[12], 0));
-        brSt.push(numField(toks[13], 1));
+        brR.push(numCol(fc, col("R", 3), 0));
+        brX.push(numCol(fc, col("X", 4), 0.0001));
+        brB.push(numCol(fc, col("B", 5), 0));
+        brRateA.push(numCol(fc, col("RATE1", col("RATEA", 6 + rateOff)), 0));
+        brGi.push(numCol(fc, col("GI", 9 + off), 0));
+        brBi.push(numCol(fc, col("BI", 10 + off), 0));
+        brGj.push(numCol(fc, col("GJ", 11 + off), 0));
+        brBj.push(numCol(fc, col("BJ", 12 + off), 0));
+        brSt.push(numCol(fc, col("STAT", col("ST", 13 + off)), 1));
       }
     }
+    return true;
+  };
+
+  if (pendingMeta) {
+    const keepGoing = processDataLine(
+      pendingMeta.fieldCount,
+      pendingMeta.lineStart,
+      pendingMeta.lineEnd,
+      pendingMeta.commentStart,
+    );
+    pendingMeta = null;
+    if (!keepGoing) lineStart = len + 1;
+  }
+
+  while (lineStart <= len) {
+    let nl = sourceText.indexOf("\n", lineStart);
+    if (nl === -1) nl = len;
+    let lineEnd = nl;
+    if (lineEnd > lineStart && sourceText.charCodeAt(lineEnd - 1) === 13) lineEnd--;
+    const scanned = scanRawLineFields(sourceText, lineStart, lineEnd, fStart, fEnd, fQuoted);
+    const curStart = lineStart;
+    lineStart = nl < len ? nl + 1 : len + 1;
+
+    if (scanned.fieldCount === 0) {
+      // Check for @! column header metadata lines without allocating substrings on ordinary comments
+      if (scanned.commentStart >= 0 && sourceText.startsWith("@!", scanned.commentStart)) {
+        const body = sourceText.slice(scanned.commentStart + 2, lineEnd).trim();
+        if (body.includes(",")) {
+          const next = new Map<string, number>();
+          const parts = body.split(",").map((p) =>
+            p
+              .replace(/^['"]|['"]$/g, "")
+              .trim()
+              .toUpperCase(),
+          );
+          if (parts.length >= 3) {
+            for (let idx = 0; idx < parts.length; idx++) {
+              const key = parts[idx]!;
+              if (key.length > 0 && !next.has(key)) next.set(key, idx);
+            }
+            currentSectionCols = next;
+            hasCustomCols = true;
+          }
+        }
+      }
+      continue;
+    }
+
+    if (!processDataLine(scanned.fieldCount, curStart, lineEnd, scanned.commentStart)) break;
   }
 
   return {

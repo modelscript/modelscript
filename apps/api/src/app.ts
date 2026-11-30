@@ -23,7 +23,7 @@ import { JobQueue, reconcilePendingJobs } from "./jobs.js";
 import { optionalAuth, setAuthDatabase } from "./middleware/auth-middleware.js";
 import { responseCompressionMiddleware } from "./middleware/compression.js";
 import { requireFeatureFlag } from "./middleware/feature-flag-middleware.js";
-import { defaultApiLimiter } from "./middleware/rate-limiter.js";
+import { defaultApiLimiter, simulateRateLimiter } from "./middleware/rate-limiter.js";
 import { allMigrations } from "./migrations/index.js";
 import { createApiRequestPolyglotContext } from "./polyglot-engine.js";
 import { adminRouter } from "./routes/admin.js";
@@ -68,6 +68,7 @@ import { registryCatalogRouter } from "./routes/registry-catalog.js";
 import { reposRouter } from "./routes/repos.js";
 import { rfqRouter } from "./routes/rfq.js";
 import { rlhfArenaRouter } from "./routes/rlhf-arena.js";
+import { rlvrRouter } from "./routes/rlvr.js";
 import { scriptsRouter } from "./routes/scripts.js";
 import { searchRouter } from "./routes/search.js";
 import { createPostEvidenceRouter, createSigningKeysRouter } from "./routes/signing-keys.js";
@@ -947,7 +948,8 @@ export function createApp(options?: AppOptions | LibraryStorage): express.Expres
   });
 
   app.use("/api/v1/fmus", optionalAuth, fmuRouter(fmuStorage));
-  app.use("/api/v1/pscad", optionalAuth, pscadRouter());
+  app.use("/api/v1/pscad", optionalAuth, simulateRateLimiter, pscadRouter());
+  app.use("/api/v1/rlvr", optionalAuth, rlvrRouter({ storageDataDir: libraryStorage.dataDir, database: database.db }));
   app.use("/api/v1/alm", optionalAuth, almRouter());
   app.use("/git", gitServerRouter(database));
   const webPublicRoot = path.resolve(API_ROOT, "../web/public");
@@ -968,13 +970,13 @@ export function createApp(options?: AppOptions | LibraryStorage): express.Expres
       .type("text/plain")
       .send(
         [
+          "# ModelScript Security Disclosure",
+          "# https://modelscript.org/.well-known/security.txt",
           "Contact: mailto:security@modelscript.org",
           "Expires: 2027-12-31T23:59:59.000Z",
-          "Encryption: https://modelscript.org/pgp-key.asc",
-          "Acknowledgments: https://modelscript.org/security/hall-of-fame",
           "Preferred-Languages: en",
           "Canonical: https://modelscript.org/.well-known/security.txt",
-          "Policy: https://modelscript.org/security-policy",
+          "Policy: https://github.com/modelscript/modelscript/blob/main/SECURITY.md",
         ].join("\n") + "\n",
       );
   };

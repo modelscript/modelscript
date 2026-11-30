@@ -264,48 +264,21 @@ export function registerPowerElectronicsPlugins(workspaceManager: WorkspaceManag
     },
     actionHandlers: createPscadActionHandlers({
       buildDiagram: async (project, definitionName) => {
-        const { buildPscadDiagram } = await import("@modelscript/diagram");
-        return buildPscadDiagram(project, definitionName);
-      },
-      getEmtSolverRunner: async () => {
-        try {
-          type EmtRunner = NonNullable<
-            Awaited<
-              ReturnType<
-                NonNullable<NonNullable<Parameters<typeof createPscadActionHandlers>[0]>["getEmtSolverRunner"]>
-              >
-            >
-          >;
-          const simMod = (await import("@modelscript/simulate" as string)) as {
-            EmtSolver?: new (
-              circuit: Parameters<EmtRunner>[0],
-              opts: {
-                timeStepSec: number;
-                durationSec: number;
-                threePhase: boolean;
-                steadyStateInit: boolean;
-                maxNonlinearIterations: number;
-              },
-            ) => { solve(): ReturnType<EmtRunner> };
-          };
-          if (simMod?.EmtSolver) {
-            const EmtSolverCtor = simMod.EmtSolver;
-            return (circuit, emtOptions) => {
-              const solver = new EmtSolverCtor(circuit, {
-                timeStepSec: emtOptions.timeStepSec,
-                durationSec: emtOptions.durationSec,
-                threePhase: emtOptions.threePhase ?? true,
-                steadyStateInit: true,
-                maxNonlinearIterations: 6,
-              });
-              return solver.solve();
-            };
-          }
-        } catch {
-          // Optional @modelscript/simulate package not available in this environment.
+        const [{ PSCAD_MASTER_LIB_DIAGRAMS }, { buildPscadDiagram }] = await Promise.all([
+          import("@modelscript/pscad"),
+          import("@modelscript/diagram/pscad-diagram-builder"),
+        ]);
+        const cleanroomIcons = new Map<string, string>();
+        for (const d of PSCAD_MASTER_LIB_DIAGRAMS) {
+          if (!d.svg) continue;
+          cleanroomIcons.set(d.namePath, d.svg);
+          cleanroomIcons.set(d.namePath.toLowerCase(), d.svg);
         }
-        return undefined;
+        return buildPscadDiagram(project, definitionName, { cleanroomIcons });
       },
+      // Execute simulate_hybrid_emt directly on @modelscript/pscad's canonical EmtSolver
+      // with strictNetlist: true by default rather than injecting a lossy EmtCircuit bridge.
+      getEmtSolverRunner: async () => undefined,
     }),
     disposables: [],
   });

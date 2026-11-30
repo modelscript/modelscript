@@ -1437,36 +1437,37 @@ export declare const semanticLegend: { tokenTypes: string[]; tokenModifiers: str
 
 export declare enum SyntaxKind {
   ERROR = 0,
-  SourceFile = 15,
-  RawFile = 16,
-  RawMetadataLine = 17,
-  RawComment = 18,
-  RawFieldToken = 19,
-  DyrFile = 20,
-  DyrRecord = 21,
-  SeqFile = 22,
-  ConFile = 23,
-  ConComment = 24,
-  ConToken = 25,
-  IdvFile = 26,
-  IdvComment = 27,
-  IdvToken = 28,
-  DataRecord = 29,
-  START = 30,
-  _START = 30,
-  FormatRaw = 45,
-  FormatDyr = 46,
-  FormatSeq = 47,
-  FormatCon = 48,
-  FormatIdv = 49,
-  SlashTerminator = 51,
-  BangComment = 52,
-  DoubleSlashComment = 53,
-  NumberNode = 54,
-  Number = 54,
-  QuotedString = 55,
-  Identifier = 56,
-  SymbolPunct = 57,
+  SourceFile = 16,
+  RawFile = 17,
+  RawMetadataLine = 18,
+  RawComment = 19,
+  RawFieldToken = 20,
+  DyrFile = 21,
+  DyrRecord = 22,
+  SeqFile = 23,
+  ConFile = 24,
+  ConComment = 25,
+  ConToken = 26,
+  IdvFile = 27,
+  IdvComment = 28,
+  IdvToken = 29,
+  DataRecord = 30,
+  START = 31,
+  _START = 31,
+  FormatRaw = 46,
+  FormatDyr = 47,
+  FormatSeq = 48,
+  FormatCon = 49,
+  FormatIdv = 50,
+  BlockComment = 52,
+  SlashTerminator = 53,
+  BangComment = 54,
+  DoubleSlashComment = 55,
+  NumberNode = 56,
+  Number = 56,
+  QuotedString = 57,
+  Identifier = 58,
+  SymbolPunct = 59,
   EOF = 1023,
 }
 
@@ -1558,6 +1559,10 @@ export interface FormatIdvNode extends SyntaxNode {
   readonly typeId: SyntaxKind.FormatIdv;
 }
 export declare function isFormatIdv(node: SyntaxNode | null | undefined): node is FormatIdvNode;
+export interface BlockCommentNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.BlockComment;
+}
+export declare function isBlockComment(node: SyntaxNode | null | undefined): node is BlockCommentNode;
 export interface SlashTerminatorNode extends SyntaxNode {
   readonly typeId: SyntaxKind.SlashTerminator;
 }
@@ -1688,6 +1693,11 @@ export declare namespace Cst {
     readonly typeId: number;
     readonly type: string;
     is(node: SyntaxNode | null | undefined): node is FormatIdvNode;
+  };
+  export const BlockComment: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is BlockCommentNode;
   };
   export const SlashTerminator: {
     readonly typeId: number;

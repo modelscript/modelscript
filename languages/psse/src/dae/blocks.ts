@@ -375,6 +375,16 @@ export function evalQuadraticSat(e: number, coeffs: { a: number; b: number } | n
   return (coeffs.b * d * d) / e;
 }
 
+export function evalExponentialSat(e: number, e1: number, se1: number, e2: number, se2: number): number {
+  if (se1 <= 1e-9 || se2 <= 1e-9 || e2 <= e1 + 1e-6 || se2 <= se1) {
+    return evalQuadraticSat(e, computeQuadraticSatCoeffs(e1, se1, e2, se2));
+  }
+  const bExp = Math.log(se2 / se1) / (e2 - e1);
+  const aExp = se1 / Math.exp(bExp * e1);
+  const arg = Math.max(-20.0, Math.min(20.0, bExp * e));
+  return aExp * Math.exp(arg);
+}
+
 /**
  * Emits symbolic quadratic magnetic saturation `S_E(E) = B * max(0, E - A)^2 / max(0.1, E)`
  * into `DAEBuilder`.

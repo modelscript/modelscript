@@ -62,6 +62,14 @@
       "types": "./dist/simulation/wasm_verifier.d.ts",
       "default": "./dist/simulation/wasm_verifier.js"
     },
+    "./zonotope-reach": {
+      "types": "./dist/analysis/wasm_zonotope_reach.d.ts",
+      "default": "./dist/analysis/wasm_zonotope_reach.js"
+    },
+    "./polyglot-transformer": {
+      "types": "./dist/interop/polyglot-transformer.d.ts",
+      "default": "./dist/interop/polyglot-transformer.js"
+    },
     "./wasm_dae.js": {
       "types": "./dist/dae/wasm_dae.d.ts",
       "default": "./dist/dae/wasm_dae.js"

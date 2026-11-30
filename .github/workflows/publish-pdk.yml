@@ -1,0 +1,74 @@
+name: Publish Open PDK Blobs (S3 + GitHub Releases)
+
+on:
+  workflow_dispatch:
+    inputs:
+      pdk:
+        description: Open PDK target
+        required: true
+        type: choice
+        options:
+          - sky130A
+          - gf180mcuD
+          - ihp-sg13g2
+      upstream_tag:
+        description: Volare / upstream PDK release tag
+        required: true
+        type: string
+        default: "2025.01"
+      s3_bucket:
+        description: Destination S3 URI (e.g. s3://modelscript-pdk-cdn)
+        required: true
+        type: string
+      github_release_tag:
+        description: GitHub Releases tag for immutable fallback mirror
+        required: true
+        type: string
+        default: "pdk-v1"
+
+jobs:
+  compile-and-publish-pdk:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "pnpm"
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @modelscript/gdsii build && pnpm --filter @modelscript/eda build
+      - name: Compile PDK binary archive (.mslef / .mslib / .msgds)
+        env:
+          PDK_ID: ${{ github.event.inputs.pdk }}
+          UPSTREAM_TAG: ${{ github.event.inputs.upstream_tag }}
+          S3_BUCKET: ${{ github.event.inputs.s3_bucket }}
+          GH_TAG: ${{ github.event.inputs.github_release_tag }}
+        run: |
+          mkdir -p dist-pdk/"$PDK_ID"
+          npx tsx scripts/tools/pdk-compiler/compile-pdk.ts \
+            --input "${PDK_ROOT:-./pdk-source}/$PDK_ID" \
+            --output "dist-pdk/$PDK_ID" \
+            --pdk "$PDK_ID" \
+            --version "$UPSTREAM_TAG" \
+            --s3-url "${S3_CDN_URL:-https://pdk-cdn.modelscript.org}/$PDK_ID" \
+            --github-url "https://github.com/${{ github.repository }}/releases/download/$GH_TAG" \
+            --self-check
+      - name: Sync compiled PDK blobs to S3 CDN
+        if: ${{ github.event.inputs.s3_bucket != '' }}
+        env:
+          S3_BUCKET: ${{ github.event.inputs.s3_bucket }}
+          PDK_ID: ${{ github.event.inputs.pdk }}
+        run: |
+          aws s3 sync "dist-pdk/$PDK_ID" "$S3_BUCKET/$PDK_ID" \
+            --cache-control "public, max-age=31536000, immutable"
+      - name: Upload fallback blobs to GitHub Releases
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TAG: ${{ github.event.inputs.github_release_tag }}
+          PDK_ID: ${{ github.event.inputs.pdk }}
+        run: |
+          gh release view "$GH_TAG" || gh release create "$GH_TAG" --title "ModelScript Open PDK Blobs ($GH_TAG)"
+          gh release upload "$GH_TAG" dist-pdk/"$PDK_ID"/* --clobber

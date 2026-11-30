@@ -7,5 +7,6 @@ export * from "./language.js";
 export * from "./lints/index.js";
 export * from "./netlist.js";
 export * from "./parser/atopile-parser.js";
+export * from "./sim-spice.js";
 export * from "./types.js";
 export * from "./uq.js";

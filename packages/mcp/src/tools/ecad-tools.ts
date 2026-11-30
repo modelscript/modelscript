@@ -1,9 +1,20 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import type { EdaIncrementalWorkspaceManager } from "@modelscript/lsp";
 import { z } from "zod";
 import { withSandbox } from "../sandbox.js";
 import type { ServerContext } from "../types.js";
+
+let sharedEdaSessionManager: EdaIncrementalWorkspaceManager | null = null;
+
+async function getSharedEdaSessionManager(): Promise<EdaIncrementalWorkspaceManager> {
+  if (!sharedEdaSessionManager) {
+    const { EdaIncrementalWorkspaceManager: ManagerCtor } = await import("@modelscript/lsp");
+    sharedEdaSessionManager = new ManagerCtor();
+  }
+  return sharedEdaSessionManager;
+}
 export function registerEcadTools(server: McpServer, ctx: ServerContext): void {
   server.tool(
     "ecad_dfm_audit",
@@ -479,6 +490,79 @@ export function registerEcadTools(server: McpServer, ctx: ServerContext): void {
         if (target === "specctra_dsn") result["specctraDsn"] = exportToSpecctraDsn(parsed.layout);
 
         return { content: [{ type: "text" as const, text: JSON.stringify(result, null, 2) }] };
+      },
+      () => ctx.sandboxLimits,
+    ),
+  );
+
+  server.tool(
+    "eda_incremental_tapeout",
+    "Run stateful Salsa-incremental RTL-to-GDSII tapeout (Verilog/VHDL -> AIG synthesis -> COI SAT LEC -> ECO PnR -> GDSII/DRC -> Affine STA/Thermal) for a persistent sessionId.",
+    {
+      sessionId: z.string().describe("Persistent incremental tapeout session identifier"),
+      rtlSource: z.string().describe("Top RTL source code (Verilog/SystemVerilog or VHDL)"),
+      extraSources: z.array(z.string()).optional().describe("Optional extra Verilog/VHDL source strings"),
+      topModule: z.string().optional().describe("Optional explicit top module name"),
+      language: z.enum(["verilog", "vhdl"]).optional().describe("Optional RTL language override"),
+      clockPeriodNs: z.number().optional().describe("Target clock period in ns for incremental STA"),
+      utilization: z.number().optional().describe("Target standard-cell core utilization [0.2..0.9]"),
+      verifyLec: z.boolean().optional().describe("Run COI SAT Logic Equivalence Checking (default: true)"),
+      forceColdRebuild: z.boolean().optional().describe("Force full cold PnR rebuild (default: false)"),
+      includeGdsBase64: z.boolean().optional().describe("Include base64-encoded binary GDSII payload (default: false)"),
+    },
+    withSandbox(
+      "eda_incremental_tapeout",
+      async (args: {
+        sessionId: string;
+        rtlSource: string;
+        extraSources?: string[] | undefined;
+        topModule?: string | undefined;
+        language?: "verilog" | "vhdl" | undefined;
+        clockPeriodNs?: number | undefined;
+        utilization?: number | undefined;
+        verifyLec?: boolean | undefined;
+        forceColdRebuild?: boolean | undefined;
+        includeGdsBase64?: boolean | undefined;
+      }) => {
+        const { summarizeTapeoutSessionResult } = await import("@modelscript/lsp");
+        const manager = await getSharedEdaSessionManager();
+        const res = manager.run({
+          sessionId: args.sessionId,
+          rtlSource: args.rtlSource,
+          extraSources: args.extraSources,
+          topModule: args.topModule,
+          language: args.language,
+          clockPeriodNs: args.clockPeriodNs,
+          utilization: args.utilization,
+          verifyLec: args.verifyLec,
+          forceColdRebuild: args.forceColdRebuild,
+        });
+        const summary = summarizeTapeoutSessionResult(args.sessionId, res, args.includeGdsBase64 === true);
+        return { content: [{ type: "text" as const, text: JSON.stringify(summary, null, 2) }] };
+      },
+      () => ctx.sandboxLimits,
+    ),
+  );
+
+  server.tool(
+    "eda_tapeout_session_reset",
+    "Dispose and reset a stateful incremental EDA tapeout session (or all sessions if sessionId is omitted).",
+    {
+      sessionId: z.string().optional().describe("Optional sessionId to reset; omit to reset all sessions"),
+    },
+    withSandbox(
+      "eda_tapeout_session_reset",
+      async ({ sessionId }: { sessionId?: string | undefined }) => {
+        const manager = await getSharedEdaSessionManager();
+        const resetCount = manager.reset(sessionId);
+        return {
+          content: [
+            {
+              type: "text" as const,
+              text: JSON.stringify({ sessionId: sessionId ?? null, resetCount }, null, 2),
+            },
+          ],
+        };
       },
       () => ctx.sandboxLimits,
     ),

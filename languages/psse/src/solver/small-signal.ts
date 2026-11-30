@@ -21,7 +21,14 @@
  *   - Standards compliance check (damping ratio zeta >= 5% per NERC/WECC/IEEE guidelines).
  */
 
-import { type LinearOperator, sparseArnoldiEigensolver } from "@modelscript/runtime";
+import {
+  computeAmdOrdering,
+  type LinearOperator,
+  sparseArnoldiEigensolver,
+  sparseLuAnalyze,
+  sparseLuSolve,
+  SparseTripletBuilder,
+} from "@modelscript/runtime";
 import { extractPowerFlowNetlist } from "../netlist/powerflow-netlist.js";
 import type { PsseCase, PsseDyrCase } from "../types.js";
 import { solvePowerFlow } from "./ac-powerflow.js";
@@ -72,7 +79,7 @@ export interface ModalAnalysisResult {
  * Computes the eigenvalues of an n x n real matrix A via Upper Hessenberg reduction
  * followed by the Francis double-shift QR algorithm.
  */
-function computeEigenvalues(A: Float64Array, n: number): Array<{ re: number; im: number }> {
+export function computeEigenvalues(A: Float64Array, n: number): Array<{ re: number; im: number }> {
   if (n === 0) return [];
   if (n === 1) {
     return [{ re: A[0]!, im: 0 }];
@@ -112,11 +119,12 @@ function computeEigenvalues(A: Float64Array, n: number): Array<{ re: number; im:
     }
   }
 
-  // Francis double-shift QR iteration
+  // Francis double-shift QR iteration with 3x3 Householder bulge chasing
   const poles: Array<{ re: number; im: number }> = [];
   let m = n - 1;
   let iter = 0;
-  const maxIter = 100 * n;
+  let stallIter = 0;
+  const maxIter = 120 * n;
 
   while (m >= 0 && iter < maxIter) {
     if (m === 0) {
@@ -137,6 +145,7 @@ function computeEigenvalues(A: Float64Array, n: number): Array<{ re: number; im:
     if (l === m) {
       poles.push({ re: H[m * n + m]!, im: 0 });
       m--;
+      stallIter = 0;
       continue;
     }
 
@@ -157,102 +166,106 @@ function computeEigenvalues(A: Float64Array, n: number): Array<{ re: number; im:
         poles.push({ re: 0.5 * (tr - sqrtDisc), im: 0 });
       }
       m -= 2;
+      stallIter = 0;
       continue;
     }
 
     iter++;
+    stallIter++;
+
+    // Implicit double-shift trace (s) and determinant (t) from trailing 2x2 block
     const a = H[(m - 1) * n + (m - 1)]!;
     const b = H[(m - 1) * n + m]!;
     const c = H[m * n + (m - 1)]!;
     const d = H[m * n + m]!;
-    const tr = a + d;
-    const det = a * d - b * c;
-    const disc = tr * tr - 4 * det;
-    let shift = d;
-    if (disc >= 0) {
-      const r1 = 0.5 * (tr + Math.sqrt(disc));
-      const r2 = 0.5 * (tr - Math.sqrt(disc));
-      shift = Math.abs(r1 - d) < Math.abs(r2 - d) ? r1 : r2;
+    let s = a + d;
+    let t = a * d - b * c;
+
+    // Ad-hoc Wilkinson exceptional shift every 10 stalled steps to break symmetric cycles
+    if (stallIter % 10 === 0) {
+      const wScale = Math.abs(c) + (m >= 2 ? Math.abs(H[(m - 1) * n + (m - 2)]!) : 0.0);
+      const sd = d + 0.75 * wScale;
+      s = 2.0 * sd;
+      t = sd * sd + 0.4375 * wScale * wScale;
     }
 
-    for (let i = l; i <= m; i++) H[i * n + i] = H[i * n + i]! - shift;
+    let k0 = m - 2;
+    let x = 0;
+    let y = 0;
+    let z = 0;
+    while (k0 >= l) {
+      const hkk = H[k0 * n + k0]!;
+      const hk1k1 = H[(k0 + 1) * n + (k0 + 1)]!;
+      const hk1k = H[(k0 + 1) * n + k0]!;
+      const hkk1 = H[k0 * n + (k0 + 1)]!;
+      const hk2k1 = H[(k0 + 2) * n + (k0 + 1)]!;
+      x = hkk * (hkk - s) + t + hkk1 * hk1k;
+      y = hk1k * (hkk + hk1k1 - s);
+      z = hk1k * hk2k1;
+      if (k0 === l) break;
+      const hk_1 = H[k0 * n + (k0 - 1)]!;
+      const rhsSmall = Math.abs(x) * (Math.abs(H[(k0 - 1) * n + (k0 - 1)]!) + Math.abs(hkk) + Math.abs(hk1k1));
+      const lhsSmall = Math.abs(hk_1) * (Math.abs(y) + Math.abs(z));
+      if (lhsSmall <= 1e-12 * (rhsSmall > 0 ? rhsSmall : 1.0)) break;
+      k0--;
+    }
 
-    const cs = new Float64Array(m - l);
-    const sn = new Float64Array(m - l);
-    for (let i = l; i < m; i++) {
-      const x = H[i * n + i]!;
-      const y = H[(i + 1) * n + i]!;
-      const r = Math.hypot(x, y);
-      const cos = r > 0 ? x / r : 1.0;
-      const sin = r > 0 ? -y / r : 0.0;
-      cs[i - l] = cos;
-      sn[i - l] = sin;
-      for (let j = i; j < n; j++) {
-        const t1 = H[i * n + j]!;
-        const t2 = H[(i + 1) * n + j]!;
-        H[i * n + j] = cos * t1 - sin * t2;
-        H[(i + 1) * n + j] = sin * t1 + cos * t2;
+    for (let k = k0; k < m; k++) {
+      const len3 = k < m - 1;
+      const scale = Math.abs(x) + Math.abs(y) + (len3 ? Math.abs(z) : 0.0);
+      if (scale > 0.0) {
+        const xs = x / scale;
+        const ys = y / scale;
+        const zs = len3 ? z / scale : 0.0;
+        let norm = Math.sqrt(xs * xs + ys * ys + zs * zs);
+        if (xs < 0) norm = -norm;
+        const v0 = xs + norm;
+        const u1 = ys / v0;
+        const u2 = len3 ? zs / v0 : 0.0;
+        const tau = v0 / norm;
+
+        if (k > k0) {
+          H[k * n + (k - 1)] = -scale * norm;
+          H[(k + 1) * n + (k - 1)] = 0.0;
+          if (len3) H[(k + 2) * n + (k - 1)] = 0.0;
+        }
+
+        // Left reflection on columns k .. n - 1 (column k - 1 is already transformed above)
+        for (let j = k; j < n; j++) {
+          const r0 = H[k * n + j]!;
+          const r1 = H[(k + 1) * n + j]!;
+          const dot = len3 ? r0 + u1 * r1 + u2 * H[(k + 2) * n + j]! : r0 + u1 * r1;
+          const td = tau * dot;
+          H[k * n + j] = r0 - td;
+          H[(k + 1) * n + j] = r1 - td * u1;
+          if (len3) H[(k + 2) * n + j] = H[(k + 2) * n + j]! - td * u2;
+        }
+
+        const rowEnd = Math.min(m, k + 3);
+        for (let i = 0; i <= rowEnd; i++) {
+          const c0 = H[i * n + k]!;
+          const c1 = H[i * n + (k + 1)]!;
+          const dot = len3 ? c0 + u1 * c1 + u2 * H[i * n + (k + 2)]! : c0 + u1 * c1;
+          const td = tau * dot;
+          H[i * n + k] = c0 - td;
+          H[i * n + (k + 1)] = c1 - td * u1;
+          if (len3) H[i * n + (k + 2)] = H[i * n + (k + 2)]! - td * u2;
+        }
+      } else if (k > k0) {
+        H[k * n + (k - 1)] = 0.0;
+        H[(k + 1) * n + (k - 1)] = 0.0;
+        if (len3) H[(k + 2) * n + (k - 1)] = 0.0;
+      }
+
+      if (k + 1 < m) {
+        x = H[(k + 1) * n + k]!;
+        y = H[(k + 2) * n + k]!;
+        z = k + 3 <= m ? H[(k + 3) * n + k]! : 0.0;
       }
     }
-    for (let i = l; i < m; i++) {
-      const cos = cs[i - l]!;
-      const sin = sn[i - l]!;
-      for (let r = 0; r <= Math.min(m, i + 2); r++) {
-        const t1 = H[r * n + i]!;
-        const t2 = H[r * n + (i + 1)]!;
-        H[r * n + i] = cos * t1 - sin * t2;
-        H[r * n + (i + 1)] = sin * t1 + cos * t2;
-      }
-    }
-    for (let i = l; i <= m; i++) H[i * n + i] = H[i * n + i]! + shift;
   }
 
   return poles.sort((p1, p2) => p2.re - p1.re || Math.abs(p1.im) - Math.abs(p2.im));
-}
-
-/**
- * Solves a linear system A * x = b via Gaussian elimination with partial pivoting.
- */
-function solveLinearSystem(A: Float64Array, b: Float64Array, n: number): boolean {
-  for (let i = 0; i < n; i++) {
-    let maxRow = i;
-    let maxVal = Math.abs(A[i * n + i]!);
-    for (let k = i + 1; k < n; k++) {
-      const val = Math.abs(A[k * n + i]!);
-      if (val > maxVal) {
-        maxVal = val;
-        maxRow = k;
-      }
-    }
-    if (maxVal < 1e-12) return false;
-    if (maxRow !== i) {
-      for (let k = i; k < n; k++) {
-        const tmp = A[i * n + k]!;
-        A[i * n + k] = A[maxRow * n + k]!;
-        A[maxRow * n + k] = tmp;
-      }
-      const tb = b[i]!;
-      b[i] = b[maxRow]!;
-      b[maxRow] = tb;
-    }
-    const pivot = A[i * n + i]!;
-    for (let k = i + 1; k < n; k++) {
-      const factor = A[k * n + i]! / pivot;
-      for (let j = i; j < n; j++) {
-        A[k * n + j] = A[k * n + j]! - factor * A[i * n + j]!;
-      }
-      b[k] = b[k]! - factor * b[i]!;
-    }
-  }
-  for (let i = n - 1; i >= 0; i--) {
-    let sum = b[i]!;
-    for (let j = i + 1; j < n; j++) {
-      sum -= A[i * n + j]! * b[j]!;
-    }
-    const pivot = A[i * n + i]!;
-    b[i] = Math.abs(pivot) > 1e-12 ? sum / pivot : 0;
-  }
-  return true;
 }
 
 /**
@@ -353,12 +366,12 @@ export function analyzeSmallSignalStability(psseCase: PsseCase, options: SmallSi
     const D = (dyrD !== undefined && dyrD > 0 ? dyrD : 2.0) * ratingScale;
 
     const dyrR = dyrGov?.namedParams["R"];
-    const govDroopInv = dyrR !== undefined && dyrR > 0.005 ? (0.25 / dyrR) * ratingScale : 0.0;
+    const govDroopInv = dyrR !== undefined && dyrR > 0.005 ? (1.0 / dyrR) * ratingScale : 0.0;
     const tGov = Math.max(0.08, dyrGov?.namedParams["T1"] ?? dyrGov?.namedParams["Tg"] ?? 0.3);
 
     const hasExciter = Boolean(dyrExc || dyrGen);
     const rawKa = dyrExc?.namedParams["KA"] ?? dyrExc?.namedParams["K"] ?? 40.0;
-    const ka = Math.min(80.0, Math.max(5.0, rawKa * 0.25));
+    const ka = Math.min(500.0, Math.max(1.0, rawKa));
     const ta = Math.max(0.03, dyrExc?.namedParams["TA"] ?? dyrExc?.namedParams["TE"] ?? 0.06);
     const efdMax = Math.max(efd0 + 0.5, dyrExc?.namedParams["VRMAX"] ?? dyrExc?.namedParams["EMAX"] ?? 5.0);
     const efdMin = Math.min(0.0, dyrExc?.namedParams["VRMIN"] ?? dyrExc?.namedParams["EMIN"] ?? -2.0);
@@ -394,59 +407,80 @@ export function analyzeSmallSignalStability(psseCase: PsseCase, options: SmallSi
 
   const M = machines.length;
 
-  // Augmented admittance matrix
-  const baseG = new Float64Array(N * N);
-  const baseB = new Float64Array(N * N);
-  for (let i = 0; i < N; i++) {
-    for (let k = 0; k < N; k++) {
-      baseG[i * N + k] = netlist.ybus.g.get(i)?.get(k) ?? 0;
-      baseB[i * N + k] = netlist.ybus.b.get(i)?.get(k) ?? 0;
-    }
-    const bRes = pf.buses[i];
-    if (bRes) {
-      const vSq = Math.max(0.25, bRes.vm * bRes.vm);
-      baseG[i * N + i] = (baseG[i * N + i] ?? 0) + bRes.plMw / sbase / vSq;
-      baseB[i * N + i] = (baseB[i * N + i] ?? 0) - bRes.qlMvar / sbase / vSq;
-    }
-  }
+  // Assemble sparse augmented 2N x 2N nodal admittance matrix and factorize once via AMD + sparse LU
+  const dimNet = 2 * N;
+  const builderNet = new SparseTripletBuilder(dimNet, dimNet);
+  const machDiagG = new Float64Array(N);
+  const machDiagB = new Float64Array(N);
   for (const m of machines) {
-    baseG[m.busIdx * N + m.busIdx] = (baseG[m.busIdx * N + m.busIdx] ?? 0) + m.ygReal;
-    baseB[m.busIdx * N + m.busIdx] = (baseB[m.busIdx * N + m.busIdx] ?? 0) + m.ygImag;
+    machDiagG[m.busIdx] = machDiagG[m.busIdx]! + m.ygReal;
+    machDiagB[m.busIdx] = machDiagB[m.busIdx]! + m.ygImag;
   }
+  const diagVisited = new Uint8Array(N);
+  for (let i = 0; i < N; i++) {
+    const gRow = netlist.ybus.g.get(i);
+    const bRow = netlist.ybus.b.get(i);
+    const bRes = pf.buses[i];
+    const vSq = bRes ? Math.max(0.25, bRes.vm * bRes.vm) : 1.0;
+    const extraG = (bRes ? bRes.plMw / sbase / vSq : 0.0) + machDiagG[i]!;
+    const extraB = (bRes ? -(bRes.qlMvar / sbase) / vSq : 0.0) + machDiagB[i]!;
 
-  const solveNetwork = (deltas: Float64Array, eqPrimes: Float64Array) => {
-    const dim = 2 * N;
-    const A = new Float64Array(dim * dim);
-    const rhs = new Float64Array(dim);
-
-    for (let i = 0; i < N; i++) {
-      for (let k = 0; k < N; k++) {
-        const g = baseG[i * N + k]!;
-        const b = baseB[i * N + k]!;
-        A[2 * i * dim + 2 * k] = g;
-        A[2 * i * dim + 2 * k + 1] = -b;
-        A[(2 * i + 1) * dim + 2 * k] = b;
-        A[(2 * i + 1) * dim + 2 * k + 1] = g;
+    if (gRow) {
+      for (const [k, gVal] of gRow) {
+        const g = k === i ? gVal + extraG : gVal;
+        if (k === i) diagVisited[i] = 1;
+        if (g !== 0) {
+          builderNet.add(2 * i, 2 * k, g);
+          builderNet.add(2 * i + 1, 2 * k + 1, g);
+        }
       }
     }
+    if (bRow) {
+      for (const [k, bVal] of bRow) {
+        const b = k === i ? bVal + extraB : bVal;
+        if (k === i) diagVisited[i] = 1;
+        if (b !== 0) {
+          builderNet.add(2 * i, 2 * k + 1, -b);
+          builderNet.add(2 * i + 1, 2 * k, b);
+        }
+      }
+    }
+    if (!diagVisited[i] && (extraG !== 0 || extraB !== 0)) {
+      builderNet.add(2 * i, 2 * i, extraG);
+      builderNet.add(2 * i + 1, 2 * i + 1, extraG);
+      builderNet.add(2 * i, 2 * i + 1, -extraB);
+      builderNet.add(2 * i + 1, 2 * i, extraB);
+    }
+  }
+  const ccsNet = builderNet.toCCS();
+  const netLu = sparseLuAnalyze(ccsNet, {
+    colPerm: computeAmdOrdering(ccsNet),
+    allowPerturbation: true,
+  });
+  const netRhs = new Float64Array(dimNet);
+  const netSol = new Float64Array(dimNet);
 
+  const solveNetwork = (deltas: Float64Array, eqPrimes: Float64Array) => {
+    netRhs.fill(0);
     for (let m = 0; m < M; m++) {
       const mach = machines[m]!;
       const er = eqPrimes[m]! * Math.cos(deltas[m]!);
       const ei = eqPrimes[m]! * Math.sin(deltas[m]!);
       const ir = mach.ygReal * er - mach.ygImag * ei;
       const ii = mach.ygReal * ei + mach.ygImag * er;
-      rhs[2 * mach.busIdx] = (rhs[2 * mach.busIdx] ?? 0) + ir;
-      rhs[2 * mach.busIdx + 1] = (rhs[2 * mach.busIdx + 1] ?? 0) + ii;
+      netRhs[2 * mach.busIdx] = (netRhs[2 * mach.busIdx] ?? 0) + ir;
+      netRhs[2 * mach.busIdx + 1] = (netRhs[2 * mach.busIdx + 1] ?? 0) + ii;
     }
 
-    solveLinearSystem(A, rhs, dim);
+    if (netLu) {
+      sparseLuSolve(netLu, netRhs, netSol);
+    }
 
     const vr = new Float64Array(N);
     const vi = new Float64Array(N);
     for (let i = 0; i < N; i++) {
-      vr[i] = rhs[2 * i]!;
-      vi[i] = rhs[2 * i + 1]!;
+      vr[i] = netSol[2 * i]!;
+      vi[i] = netSol[2 * i + 1]!;
     }
 
     const pe = new Float64Array(M);
@@ -623,9 +657,13 @@ export function analyzeSmallSignalStability(psseCase: PsseCase, options: SmallSi
     const leftEig = computeModalEigenvector(A_red, numStates, p.re, p.im, true);
 
     for (let k = 0; k < numStates; k++) {
-      const vMag = Math.hypot(rightEig.re[k]!, rightEig.im[k]!);
-      const wMag = Math.hypot(leftEig.re[k]!, leftEig.im[k]!);
-      const rawFactor = Number.isFinite(vMag * wMag) ? vMag * wMag : 0;
+      // Conjugated inner product |w_k^* * v_k| where w solves A^T w = lambda^* w
+      const vRe = rightEig.re[k]!;
+      const vIm = rightEig.im[k]!;
+      const wRe = leftEig.re[k]!;
+      const wIm = leftEig.im[k]!;
+      const prodMag = Math.hypot(wRe * vRe + wIm * vIm, wRe * vIm - wIm * vRe);
+      const rawFactor = Number.isFinite(prodMag) ? prodMag : 0;
       participations.push({
         state: stateNames[k]!,
         machine: stateMachines[k]!,
@@ -701,7 +739,7 @@ function computeModalEigenvector(
   const luIm = new Float64Array(n * n);
   const magLambda = Math.hypot(lambdaRe, lambdaIm);
   const shiftRe = lambdaRe + 1e-6 * Math.max(1.0, magLambda);
-  const shiftIm = lambdaIm;
+  const shiftIm = transpose ? -lambdaIm : lambdaIm;
 
   for (let i = 0; i < n; i++) {
     for (let j = 0; j < n; j++) {

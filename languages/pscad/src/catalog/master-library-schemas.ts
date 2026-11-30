@@ -19,7 +19,75 @@ import type { ModelDefinition, ModelPort } from "../model/pscad-model.js";
 import { getRegisteredMasterProject } from "../model/workspace-registry.js";
 import { extractEmtNetlist } from "../netlist/emt-netlist.js";
 import { parsePscx } from "../parser/pscx-parser.js";
+import type { EmtNetlist, PscxProject } from "../types.js";
 import { getPscadSchemasFromLibraries } from "./library-package-adapter.js";
+
+type PscadEmtNetlist = EmtNetlist;
+
+interface PscadLspParseCacheEntry {
+  text: string;
+  xmlDoc?: ReturnType<typeof parseXml> | undefined;
+  project?: PscxProject | undefined;
+  netlist?: PscadEmtNetlist | undefined;
+}
+
+const PSCAD_LSP_CACHE_LIMIT = 32;
+const pscadLspUriCache = new Map<string, PscadLspParseCacheEntry>();
+
+function fastTextKey(text: string): string {
+  let h = 2166136261;
+  const step = text.length > 4096 ? Math.floor(text.length / 512) : 1;
+  for (let i = 0; i < text.length; i += step) {
+    h ^= text.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return `__anon__:${text.length}:${h >>> 0}`;
+}
+
+function getOrCreateLspCacheEntry(text: string, uri?: string): PscadLspParseCacheEntry {
+  const key = uri ?? fastTextKey(text);
+  const existing = pscadLspUriCache.get(key);
+  if (existing && existing.text === text) {
+    // Refresh LRU recency
+    pscadLspUriCache.delete(key);
+    pscadLspUriCache.set(key, existing);
+    return existing;
+  }
+  const fresh: PscadLspParseCacheEntry = { text };
+  if (pscadLspUriCache.size >= PSCAD_LSP_CACHE_LIMIT) {
+    const oldestKey = pscadLspUriCache.keys().next().value;
+    if (oldestKey !== undefined) pscadLspUriCache.delete(oldestKey);
+  }
+  pscadLspUriCache.set(key, fresh);
+  return fresh;
+}
+
+function getCachedXmlDoc(text: string, uri?: string): ReturnType<typeof parseXml> {
+  const entry = getOrCreateLspCacheEntry(text, uri);
+  if (!entry.xmlDoc) {
+    entry.xmlDoc = parseXml(text);
+  }
+  return entry.xmlDoc;
+}
+
+function getCachedPscxProject(text: string, uri?: string): PscxProject {
+  const entry = getOrCreateLspCacheEntry(text, uri);
+  if (!entry.project) {
+    entry.project = parsePscx(text);
+  }
+  return entry.project;
+}
+
+function getCachedEmtNetlist(text: string, uri?: string): PscadEmtNetlist {
+  const entry = getOrCreateLspCacheEntry(text, uri);
+  if (!entry.project) {
+    entry.project = parsePscx(text);
+  }
+  if (!entry.netlist) {
+    entry.netlist = extractEmtNetlist(entry.project);
+  }
+  return entry.netlist;
+}
 
 export interface PscadParameterOption {
   label: string;
@@ -356,8 +424,8 @@ export function buildComponentXmlSnippet(
 /**
  * Context-aware LSP Completion items for `.pscx` / `.pslx` XML editing.
  */
-export function getPscadCompletions(text: string, offset: number) {
-  const xmlDoc = parseXml(text);
+export function getPscadCompletions(text: string, offset: number, uri?: string) {
+  const xmlDoc = getCachedXmlDoc(text, uri);
   const embedded = resolveEmbeddedSegmentAtOffset(xmlDoc.root, text, offset);
   if (embedded) {
     if (embedded.language === "fortran") {
@@ -496,9 +564,13 @@ export function getPscadCompletions(text: string, offset: number) {
  * Generates a rich Markdown Hover card with computed electrical impedances & topology for `.pscx` elements
  * via the native WASM XML CST (`parseXml`).
  */
-export function getPscadHover(text: string, offset: number): { contents: string; line?: number | undefined } | null {
+export function getPscadHover(
+  text: string,
+  offset: number,
+  uri?: string,
+): { contents: string; line?: number | undefined } | null {
   try {
-    const xmlDoc = parseXml(text);
+    const xmlDoc = getCachedXmlDoc(text, uri);
     const embedded = resolveEmbeddedSegmentAtOffset(xmlDoc.root, text, offset);
     if (embedded) {
       const hoverWord = extractIdentifierAtPosition(embedded.bodyText, embedded.localPos);
@@ -523,8 +595,8 @@ export function getPscadHover(text: string, offset: number): { contents: string;
       return null;
     }
 
-    const project = parsePscx(text);
-    const netlist = extractEmtNetlist(project);
+    const project = getCachedPscxProject(text, uri);
+    const netlist = getCachedEmtNetlist(text, uri);
 
     const allComponents = [
       ...project.rootModule.components,
@@ -701,7 +773,6 @@ export function getPscadHover(text: string, offset: number): { contents: string;
 
     // Check if cursor is on or inside a <Definition> element (e.g. inside a library file like master.pslx)
     if (project.definitions) {
-      const xmlDoc = parseXml(text);
       const mapper = createXmlOffsetMapper(text);
       const targetDefEl = xmlDoc.root ? findAncestorAtOffset(xmlDoc.root, offset, "definition") : undefined;
       const targetDefName = findAttrCI(targetDefEl, "name")?.value;
@@ -1030,7 +1101,7 @@ export function getPscadDefinitionLocation(
   uri: string;
   range: { start: { line: number; character: number }; end: { line: number; character: number } };
 } | null {
-  const xmlDoc = parseXml(text);
+  const xmlDoc = getCachedXmlDoc(text, uri);
   if (!xmlDoc.root) return null;
   const elAtCursor = findElementAtOffset(xmlDoc.root, offset);
   if (!elAtCursor) return null;
@@ -1082,7 +1153,7 @@ export function getPscadDefinitionLocation(
   }
 
   const searchInDocument = (docText: string, docUri: string) => {
-    const doc = parseXml(docText);
+    const doc = getCachedXmlDoc(docText, docUri);
     if (!doc.root) return null;
     const mapper = createXmlOffsetMapper(docText);
     let found: {
@@ -1153,7 +1224,7 @@ export function getPscadReferences(
   uri: string;
   range: { start: { line: number; character: number }; end: { line: number; character: number } };
 }[] {
-  const curDoc = parseXml(text);
+  const curDoc = getCachedXmlDoc(text, uri);
   if (!curDoc.root) return [];
   const elAtCursor = findElementAtOffset(curDoc.root, offset);
   if (!elAtCursor) return [];
@@ -1211,7 +1282,7 @@ export function getPscadReferences(
   }
 
   for (const doc of allDocs) {
-    const parsed = doc.uri === uri ? curDoc : parseXml(doc.text);
+    const parsed = doc.uri === uri ? curDoc : getCachedXmlDoc(doc.text, doc.uri);
     if (!parsed.root) continue;
     const mapper = createXmlOffsetMapper(doc.text);
     walkXmlElements(parsed.root, (node) => {
@@ -1281,6 +1352,7 @@ export function getPscadRenameEdits(
 export function getPscadInlayHints(
   text: string,
   range?: { start: { line: number; character: number }; end: { line: number; character: number } },
+  uri?: string,
 ): {
   position: { line: number; character: number };
   label: string;
@@ -1295,7 +1367,7 @@ export function getPscadInlayHints(
   }[] = [];
 
   try {
-    const project = parsePscx(text);
+    const project = getCachedPscxProject(text, uri);
     const lines = text.split(/\r?\n/);
     const freq = project.settings.frequencyHz || 60;
     const dtUs = project.settings.timeStepUs || 50;
@@ -1392,8 +1464,8 @@ export interface PscadDocSymbol {
 /**
  * Builds hierarchical LSP `DocumentSymbol[]` for the VS Code Outline & Breadcrumbs bar.
  */
-export function getPscadDocumentSymbols(text: string): PscadDocSymbol[] {
-  const project = parsePscx(text);
+export function getPscadDocumentSymbols(text: string, uri?: string): PscadDocSymbol[] {
+  const project = getCachedPscxProject(text, uri);
   const lines = text.split(/\r?\n/);
   const totalLines = Math.max(0, lines.length - 1);
 
@@ -1472,8 +1544,8 @@ export function getPscadDocumentSymbols(text: string): PscadDocSymbol[] {
  * Generates 1-click Quick-Fix Code Actions for PSCAD pre-flight lints (`M6001`–`M6017`).
  */
 export function getPscadQuickFixes(text: string, uri: string) {
-  const project = parsePscx(text);
-  const lints = lintPscx(project);
+  const project = getCachedPscxProject(text, uri);
+  const lints = lintPscx(project, { tier: "fast" });
   const lines = text.split(/\r?\n/);
   const actions: {
     title: string;
@@ -1494,11 +1566,33 @@ export function getPscadQuickFixes(text: string, uri: string) {
     const lineText = lines[lineIdx] ?? "";
 
     if (d.code === "M6001") {
-      // Floating electrical node -> add a ground reference component or disable isolated probe
+      // Floating electrical node -> add a ground reference sibling after the closing tag
       const cmp = project.rootModule.components.find((c) => c.id === d.componentId);
       const gx = cmp ? cmp.position.x + 18 : 180;
       const gy = cmp ? cmp.position.y : 180;
-      const gndSnippet = `\n        <User id="gnd_${d.componentId || "ref"}" name="master:ground" x="${gx}" y="${gy}"/>`;
+      const indentMatch = /^(\s*)/.exec(lineText);
+      const indent = indentMatch ? indentMatch[1] : "        ";
+      let insertLineIdx = lineIdx;
+      const trimmedStart = lineText.trim();
+      if (!/\/>\s*$/.test(trimmedStart) && !/<\/(User|Component|Bus)>\s*$/i.test(trimmedStart)) {
+        let sawOpenEnd = trimmedStart.includes(">") && !trimmedStart.endsWith("/>");
+        for (let i = lineIdx + 1; i < Math.min(lines.length, lineIdx + 60); i++) {
+          const cur = lines[i] ?? "";
+          if (!sawOpenEnd && /\/>\s*$/.test(cur.trim())) {
+            insertLineIdx = i;
+            break;
+          }
+          if (!sawOpenEnd && cur.includes(">")) {
+            sawOpenEnd = true;
+          }
+          if (/<\/(User|Component|Bus)\s*>/i.test(cur)) {
+            insertLineIdx = i;
+            break;
+          }
+        }
+      }
+      const insertCol = (lines[insertLineIdx] ?? "").length;
+      const gndSnippet = `\n${indent}<User id="gnd_${d.componentId || "ref"}" name="master:ground" x="${gx}" y="${gy}"/>`;
       actions.push({
         title: `Fix M6001: Attach ground reference ('master:ground') at (${gx}, ${gy})`,
         code: d.code,
@@ -1507,8 +1601,8 @@ export function getPscadQuickFixes(text: string, uri: string) {
             [uri]: [
               {
                 range: {
-                  start: { line: lineIdx, character: lineText.length },
-                  end: { line: lineIdx, character: lineText.length },
+                  start: { line: insertLineIdx, character: insertCol },
+                  end: { line: insertLineIdx, character: insertCol },
                 },
                 newText: gndSnippet,
               },
@@ -1520,9 +1614,18 @@ export function getPscadQuickFixes(text: string, uri: string) {
       // Transformer winding voltage mismatch -> align V1/V2 with bus voltage
       const busKvMatch = /bus .*?\(([0-9.]+)\s*kV\)/i.exec(d.message);
       const targetKv = busKvMatch?.[1] ?? "230.0";
-      for (let i = lineIdx; i < Math.min(lines.length, lineIdx + 12); i++) {
-        if (/name\s*=\s*["'](?:V1|V2|Tmva)["']/i.test(lines[i]!) && /name\s*=\s*["'](?:V1|V2)["']/i.test(lines[i]!)) {
-          const oldL = lines[i]!;
+      const isSecondary = /\bsecondary\b/i.test(d.message);
+      const isPrimary = /\bprimary\b/i.test(d.message);
+      const targetParamPattern = isSecondary
+        ? /name\s*=\s*["']V2["']/i
+        : isPrimary
+          ? /name\s*=\s*["']V1["']/i
+          : /name\s*=\s*["'](?:V1|V2)["']/i;
+      for (let i = lineIdx; i < Math.min(lines.length, lineIdx + 40); i++) {
+        const curLine = lines[i]!;
+        if (i > lineIdx && /<\/(User|Component)\s*>/i.test(curLine)) break;
+        if (targetParamPattern.test(curLine)) {
+          const oldL = curLine;
           const newL = oldL.replace(/(value\s*=\s*["'])[^"']*(["'])/i, `$1${targetKv}$2`);
           actions.push({
             title: `Fix M6002: Align transformer winding nominal voltage to ${targetKv} kV`,
@@ -1829,7 +1932,7 @@ export function getPscadFoldingRanges(
     "definitions",
   ]);
 
-  const doc = parseXml(text);
+  const doc = getCachedXmlDoc(text);
   const walk = (el: XmlElement) => {
     if (foldableTags.has(el.name.toLowerCase())) {
       const startLine = offsetToLine(el.start);

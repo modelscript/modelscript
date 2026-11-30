@@ -45,6 +45,16 @@ ${Array.from(netlist.buses.values())
         </ssd:Connectors>
       </ssd:Component>`);
 
+  const busCurrentDrivers = new Map<string, Array<{ elementName: string; connectorName: string }>>();
+  const pushBusDriver = (busConn: string, elementName: string, connectorName: string) => {
+    let list = busCurrentDrivers.get(busConn);
+    if (!list) {
+      list = [];
+      busCurrentDrivers.set(busConn, list);
+    }
+    list.push({ elementName, connectorName });
+  };
+
   // 2. Declare Inverter FMU Instances
   for (const fmu of netlist.fmuInstances) {
     const fmuName = escapeXml(fmu.name);
@@ -62,9 +72,7 @@ ${Array.from(netlist.buses.values())
     connectionsXml.push(
       `      <ssd:Connection startElement="GridPassiveNetwork" startConnector="${busConn}_v" endElement="${fmuName}" endConnector="v_poi" />`,
     );
-    connectionsXml.push(
-      `      <ssd:Connection startElement="${fmuName}" startConnector="i_inj" endElement="GridPassiveNetwork" endConnector="${busConn}_i" />`,
-    );
+    pushBusDriver(busConn, fmuName, "i_inj");
   }
 
   // 3. Declare Synchronous & Induction Machines as Co-Simulation Participants
@@ -83,9 +91,7 @@ ${Array.from(netlist.buses.values())
     connectionsXml.push(
       `      <ssd:Connection startElement="GridPassiveNetwork" startConnector="${busConn}_v" endElement="${smName}" endConnector="v_term" />`,
     );
-    connectionsXml.push(
-      `      <ssd:Connection startElement="${smName}" startConnector="i_inj" endElement="GridPassiveNetwork" endConnector="${busConn}_i" />`,
-    );
+    pushBusDriver(busConn, smName, "i_inj");
   }
 
   for (const im of netlist.inductionMachines ?? []) {
@@ -104,9 +110,7 @@ ${Array.from(netlist.buses.values())
     connectionsXml.push(
       `      <ssd:Connection startElement="GridPassiveNetwork" startConnector="${busConn}_v" endElement="${imName}" endConnector="v_term" />`,
     );
-    connectionsXml.push(
-      `      <ssd:Connection startElement="${imName}" startConnector="i_inj" endElement="GridPassiveNetwork" endConnector="${busConn}_i" />`,
-    );
+    pushBusDriver(busConn, imName, "i_inj");
   }
 
   // 4. Declare HVDC / FACTS Converter Bridges (VSC PWM, LCC 6-Pulse, MMC Thévenin)
@@ -124,8 +128,35 @@ ${Array.from(netlist.buses.values())
     connectionsXml.push(
       `      <ssd:Connection startElement="GridPassiveNetwork" startConnector="${busConn}_v" endElement="${cbName}" endConnector="v_ac" />`,
     );
+    pushBusDriver(busConn, cbName, "i_ac");
+  }
+
+  // 5. Wire current injections to GridPassiveNetwork, summing multi-driver buses via an adder
+  for (const [busConn, drivers] of busCurrentDrivers) {
+    if (drivers.length === 1) {
+      const only = drivers[0]!;
+      connectionsXml.push(
+        `      <ssd:Connection startElement="${only.elementName}" startConnector="${only.connectorName}" endElement="GridPassiveNetwork" endConnector="${busConn}_i" />`,
+      );
+      continue;
+    }
+    const adderName = `BusCurrentSum_${busConn.replace(/[^a-zA-Z0-9_]/g, "_")}`;
+    const inputConnectorXml = drivers
+      .map((_, idx) => `          <ssd:Connector name="i_${idx}" kind="input"><ssc:Real unit="A" /></ssd:Connector>`)
+      .join("\n");
+    componentsXml.push(`      <ssd:Component name="${adderName}" source="resources/SignalAdder.fmu">
+        <ssd:Connectors>
+${inputConnectorXml}
+          <ssd:Connector name="i_sum" kind="output"><ssc:Real unit="A" /></ssd:Connector>
+        </ssd:Connectors>
+      </ssd:Component>`);
+    drivers.forEach((drv, idx) => {
+      connectionsXml.push(
+        `      <ssd:Connection startElement="${drv.elementName}" startConnector="${drv.connectorName}" endElement="${adderName}" endConnector="i_${idx}" />`,
+      );
+    });
     connectionsXml.push(
-      `      <ssd:Connection startElement="${cbName}" startConnector="i_ac" endElement="GridPassiveNetwork" endConnector="${busConn}_i" />`,
+      `      <ssd:Connection startElement="${adderName}" startConnector="i_sum" endElement="GridPassiveNetwork" endConnector="${busConn}_i" />`,
     );
   }
 

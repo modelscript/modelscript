@@ -62,6 +62,7 @@ function isCommentToken(tok: CstNodeLike): boolean {
     tok.type === "SlashTerminator" ||
     tok.type === "BangComment" ||
     tok.type === "DoubleSlashComment" ||
+    tok.type === "BlockComment" ||
     tok.type === "comment" ||
     tok.type === "line_comment" ||
     t.startsWith("/") ||
@@ -85,7 +86,7 @@ export function isNumericCstToken(tok: CstNodeLike): boolean {
   if (tok.type === "Number") return true;
   const raw = (tok.text ?? "").trim();
   if (raw.length === 0) return false;
-  const normalized = raw.includes("D") || raw.includes("d") ? raw.replace(/[dD]/, "e") : raw;
+  const normalized = raw.includes("D") || raw.includes("d") ? raw.replace(/[dD]/g, "e") : raw;
   return Number.isFinite(Number(normalized));
 }
 
@@ -101,11 +102,167 @@ export function unquoteCstValue(tok: CstNodeLike): string {
   return raw.trim();
 }
 
+const MAX_GLR_CST_BYTES = 96_000;
+
+function isScanDigitChar(code: number): boolean {
+  return (code >= 48 && code <= 57) || code === 45 || code === 43 || code === 46;
+}
+
+/**
+ * Character-level $O(N)$ PSS/E CST scanner used automatically for large decks (`> 96 KB`) or if the
+ * WASM GLR parser exhausts linear memory, keeping downstream CST consumers working without crashing.
+ */
+function scanLargePsseCstDocument(source: string): PsseCstDocument {
+  const lines: PsseCstLine[] = [];
+  const byRow = new Map<number, PsseCstLine>();
+  const len = source.length;
+  let row = 0;
+  let lineStart = 0;
+
+  while (lineStart <= len) {
+    let nl = source.indexOf("\n", lineStart);
+    if (nl === -1) nl = len;
+    let lineEnd = nl;
+    if (lineEnd > lineStart && source.charCodeAt(lineEnd - 1) === 13) lineEnd--;
+
+    const tokens: CstNodeLike[] = [];
+    let pos = lineStart;
+    let commentText = "";
+    let hasData = false;
+
+    while (pos < lineEnd) {
+      const ch = source.charCodeAt(pos);
+      if (ch === 32 || ch === 9) {
+        pos++;
+        continue;
+      }
+      // Inline/EOL comments: `@!`, `//`, `/`
+      if (ch === 64 && pos + 1 < lineEnd && source.charCodeAt(pos + 1) === 33) {
+        const text = source.slice(pos, lineEnd);
+        commentText = text.trim();
+        tokens.push({
+          type: "BangComment",
+          text,
+          startIndex: pos,
+          endIndex: lineEnd,
+          startPosition: { row, column: pos - lineStart },
+        });
+        break;
+      }
+      if (ch === 47) {
+        const type = pos + 1 < lineEnd && source.charCodeAt(pos + 1) === 47 ? "DoubleSlashComment" : "SlashTerminator";
+        const text = source.slice(pos, lineEnd);
+        commentText = text.trim();
+        tokens.push({
+          type,
+          text,
+          startIndex: pos,
+          endIndex: lineEnd,
+          startPosition: { row, column: pos - lineStart },
+        });
+        break;
+      }
+      if (ch === 44) {
+        tokens.push({
+          type: "Comma",
+          text: ",",
+          startIndex: pos,
+          endIndex: pos + 1,
+          startPosition: { row, column: pos - lineStart },
+        });
+        pos++;
+        continue;
+      }
+      if (ch === 39 || ch === 34) {
+        const quote = ch;
+        let q = pos + 1;
+        while (q < lineEnd) {
+          if (source.charCodeAt(q) === quote) {
+            if (quote === 39 && q + 1 < lineEnd && source.charCodeAt(q + 1) === 39) {
+              q += 2;
+              continue;
+            }
+            q++;
+            break;
+          }
+          q++;
+        }
+        hasData = true;
+        tokens.push({
+          type: "QuotedString",
+          text: source.slice(pos, q),
+          startIndex: pos,
+          endIndex: q,
+          startPosition: { row, column: pos - lineStart },
+        });
+        pos = q;
+        continue;
+      }
+
+      const start = pos;
+      while (pos < lineEnd) {
+        const c = source.charCodeAt(pos);
+        if (c === 32 || c === 9 || c === 44 || c === 47) break;
+        if (c === 64 && pos + 1 < lineEnd && source.charCodeAt(pos + 1) === 33) break;
+        pos++;
+      }
+      const raw = source.slice(start, pos);
+      hasData = true;
+      const numCheck = raw.includes("D") || raw.includes("d") ? raw.replace(/[dD]/g, "e") : raw;
+      const type = isScanDigitChar(raw.charCodeAt(0)) && Number.isFinite(Number(numCheck)) ? "Number" : "Identifier";
+      tokens.push({
+        type,
+        text: raw,
+        startIndex: start,
+        endIndex: pos,
+        startPosition: { row, column: start - lineStart },
+      });
+    }
+
+    if (tokens.length > 0) {
+      const entry: PsseCstLine = {
+        row,
+        lineNum: row + 1,
+        startOffset: lineStart,
+        endOffset: lineEnd,
+        line: source.slice(lineStart, lineEnd),
+        tokens,
+        commentText,
+        isCommentOrBlank: !hasData,
+      };
+      lines.push(entry);
+      byRow.set(row, entry);
+    }
+
+    if (nl >= len) break;
+    lineStart = nl + 1;
+    row++;
+  }
+
+  const rootNode = { type: "RawFile", startIndex: 0, endIndex: len, children: [] as CstNodeLike[] };
+  return {
+    source,
+    tree: { rootNode } as PsseCstDocument["tree"],
+    lines,
+    byRow,
+  };
+}
+
 /**
  * Parses PSS/E text using the native WASM GLR parser and groups CST leaf tokens by line.
  */
 export function parsePsseCstDocument(source: string, precomputedTree?: { rootNode?: unknown } | null): PsseCstDocument {
-  const tree = precomputedTree?.rootNode ? precomputedTree : getPsseWasmParser().parse(source);
+  let tree: { rootNode?: unknown } | undefined = precomputedTree?.rootNode ? precomputedTree : undefined;
+  if (!tree) {
+    if (source.length > MAX_GLR_CST_BYTES) {
+      return scanLargePsseCstDocument(source);
+    }
+    try {
+      tree = getPsseWasmParser().parse(source) ?? undefined;
+    } catch {
+      return scanLargePsseCstDocument(source);
+    }
+  }
   const grouped = groupAllCstTokensByLine(tree?.rootNode as CstNodeLike | undefined);
   const lines: PsseCstLine[] = [];
   const byRow = new Map<number, PsseCstLine>();

@@ -15,6 +15,27 @@ import { parseRaw } from "../parser/raw-parser.js";
 import { parseSeq } from "../parser/seq-parser.js";
 import { lintPsse } from "./index.js";
 
+const WORKSPACE_PARSE_CACHE_MAX = 64;
+const workspaceParseCache = new Map<string, { text: string; parsed: unknown }>();
+
+function getCachedParse<T>(uri: string, kind: string, text: string, parserFn: (s: string) => T): T {
+  const key = `${kind}\0${uri}`;
+  const hit = workspaceParseCache.get(key);
+  if (hit && hit.text === text) {
+    // Refresh LRU position
+    workspaceParseCache.delete(key);
+    workspaceParseCache.set(key, hit);
+    return hit.parsed as T;
+  }
+  const parsed = parserFn(text);
+  if (workspaceParseCache.size >= WORKSPACE_PARSE_CACHE_MAX) {
+    const oldestKey = workspaceParseCache.keys().next().value;
+    if (oldestKey !== undefined) workspaceParseCache.delete(oldestKey);
+  }
+  workspaceParseCache.set(key, { text, parsed });
+  return parsed;
+}
+
 /**
  * Performs multi-file PSS/E workspace linting across `.raw`, `.dyr`, `.seq`, `.con`, `.mon`, `.sub`, and `.idv`
  * files, checking `.dyr` dynamic machine `(bus, id)`, `.seq` bus references,
@@ -25,6 +46,7 @@ export function lintPsseWorkspace(
   rootUri?: string,
   options?: { tier?: "fast" | "deep" | "formal" },
 ): WorkspaceLintDiagnostic[] {
+  const effectiveTier = options?.tier ?? "fast";
   const docs = collectWorkspaceDocuments(workspace);
   const diagnostics: WorkspaceLintDiagnostic[] = [];
   const entries = Array.from(docs.entries());
@@ -71,7 +93,7 @@ export function lintPsseWorkspace(
       conEntries.push([uri, text]);
     } else if (!rawCase && (uri === rootUri || lower.endsWith(".raw") || entries.length === 1)) {
       try {
-        const parsed = parseRaw(text);
+        const parsed = getCachedParse(uri, "raw", text, parseRaw);
         if (parsed.buses.size > 0) {
           rawUri = uri;
           rawCase = parsed;
@@ -97,7 +119,7 @@ export function lintPsseWorkspace(
     );
     if (firstRaw) {
       try {
-        const parsed = parseRaw(firstRaw[1]);
+        const parsed = getCachedParse(firstRaw[0], "raw", firstRaw[1], parseRaw);
         if (parsed.buses.size > 0) {
           rawUri = firstRaw[0];
           rawCase = parsed;
@@ -119,11 +141,70 @@ export function lintPsseWorkspace(
   // (P5001–P5020, P7001, P7004, P6003/P6005/P6006, P8001) run across split .raw + .dyr workspaces.
   const parsedDyrs: Array<{ uri: string; dyr: ReturnType<typeof parseDyr> }> = [];
   for (const [uri, dyrText] of dyrEntries) {
-    parsedDyrs.push({ uri, dyr: parseDyr(dyrText) });
+    parsedDyrs.push({ uri, dyr: getCachedParse(uri, "dyr", dyrText, parseDyr) });
   }
 
-  if (rawCase && rawUri) {
+  const resolveDyrUriForDiagnostic = (d: {
+    startOffset: number;
+    endOffset: number;
+    line?: number | undefined;
+    message: string;
+  }): { uri: string | undefined; line: number | undefined } => {
     const primaryDyrUri = parsedDyrs[0]?.uri;
+    if (parsedDyrs.length <= 1) return { uri: primaryDyrUri, line: d.line };
+
+    const msgMentionsBus = (msg: string, busNum: number): boolean => {
+      const busRe = new RegExp(`(?:\\b[bB]us\\s+${busNum}\\b|\\(${busNum}\\s*,)`);
+      return busRe.test(msg);
+    };
+
+    // 1. Exact span + bus/model match (note line 1 starts at startOffset === 0!)
+    for (const p of parsedDyrs) {
+      for (const rec of p.dyr.records) {
+        if (
+          rec.span &&
+          rec.span.startOffset === d.startOffset &&
+          rec.span.endOffset === d.endOffset &&
+          d.message.includes(rec.model) &&
+          (msgMentionsBus(d.message, rec.ibus) || rec.deviceName !== undefined)
+        ) {
+          return { uri: p.uri, line: d.line ?? rec.span.line };
+        }
+      }
+    }
+    // 2. Line + model + bus match
+    for (const p of parsedDyrs) {
+      for (const rec of p.dyr.records) {
+        if (
+          d.line !== undefined &&
+          rec.span?.line === d.line &&
+          d.message.includes(rec.model) &&
+          msgMentionsBus(d.message, rec.ibus)
+        ) {
+          return { uri: p.uri, line: rec.span.line };
+        }
+      }
+    }
+    // 3. Model + explicit bus match
+    for (const p of parsedDyrs) {
+      for (const rec of p.dyr.records) {
+        if (d.message.includes(rec.model) && msgMentionsBus(d.message, rec.ibus)) {
+          return { uri: p.uri, line: rec.span?.line ?? d.line };
+        }
+      }
+    }
+    // 4. Bus-only fallback (before falling back to primaryDyrUri)
+    for (const p of parsedDyrs) {
+      for (const rec of p.dyr.records) {
+        if (msgMentionsBus(d.message, rec.ibus)) {
+          return { uri: p.uri, line: rec.span?.line ?? d.line };
+        }
+      }
+    }
+    return { uri: primaryDyrUri, line: d.line };
+  };
+
+  if (rawCase && rawUri) {
     let mergedDyr = rawCase.dyr;
     if (!mergedDyr && parsedDyrs.length === 1) {
       mergedDyr = parsedDyrs[0]!.dyr;
@@ -142,7 +223,7 @@ export function lintPsseWorkspace(
       mergedDyr = { records, generatorsByBusId, excitersByBusId, governorsByBusId, stabilizersByBusId };
     }
     const caseToLint = mergedDyr ? { ...rawCase, dyr: mergedDyr } : rawCase;
-    for (const d of lintPsse(caseToLint, options)) {
+    for (const d of lintPsse(caseToLint, { tier: effectiveTier })) {
       const isDyrCode =
         d.code.startsWith("P50") ||
         d.code === "P3004" ||
@@ -153,13 +234,14 @@ export function lintPsseWorkspace(
         d.code === "P8015" ||
         d.code === "P8016" ||
         d.code === "P8018";
+      const attributed = isDyrCode ? resolveDyrUriForDiagnostic(d) : { uri: rawUri, line: d.line };
       diagnostics.push({
-        uri: isDyrCode && primaryDyrUri ? primaryDyrUri : rawUri,
+        uri: attributed.uri ?? rawUri,
         code: d.code,
         rule: "psse-base",
         severity: d.severity,
         message: d.message,
-        line: d.line,
+        line: attributed.line,
         column: d.column,
       });
     }
@@ -222,7 +304,7 @@ export function lintPsseWorkspace(
   }
 
   for (const [uri, seqText] of seqEntries) {
-    const seq = parseSeq(seqText);
+    const seq = getCachedParse(uri, "seq", seqText, parseSeq);
     if (!rawCase) continue;
     const seqGenKeys = new Set<string>();
     for (const g of seq.generators) {
@@ -375,7 +457,7 @@ export function lintPsseWorkspace(
     }
   }
   for (const [uri, subText] of subEntries) {
-    const subCase = parseSub(subText);
+    const subCase = getCachedParse(uri, "sub", subText, parseSub);
     for (const [subName, subDef] of subCase.subsystems) {
       declaredSubsystems.add(subName.toUpperCase());
       if (!rawCase) continue;
@@ -404,7 +486,7 @@ export function lintPsseWorkspace(
     }
   }
   for (const [uri, monText] of monEntries) {
-    const monCase = parseMon(monText);
+    const monCase = getCachedParse(uri, "mon", monText, parseMon);
     for (const vr of monCase.voltageRanges) {
       if (vr.vMin >= vr.vMax) {
         diagnostics.push({
@@ -461,7 +543,7 @@ export function lintPsseWorkspace(
 
   for (const [uri, conText] of conEntries) {
     if (!rawCase) continue;
-    const con = parseCon(conText);
+    const con = getCachedParse(uri, "con", conText, parseCon);
     for (const cDef of con.contingencies) {
       for (const act of cDef.actions) {
         if (act.type === "open_branch" || act.type === "close_branch" || act.type === "change_rating") {
@@ -604,7 +686,7 @@ export function lintPsseWorkspace(
   }
 
   // Formal tier: Cross-file parameter drift check (P8010) when multiple .raw cases exist in the workspace
-  if (options?.tier === "formal" && rawCase && rawUri) {
+  if (effectiveTier === "formal" && rawCase && rawUri) {
     const extraRawSources: PolyglotModelSource[] = [];
     for (const [uri, text] of entries) {
       if (uri === rawUri || !uri.toLowerCase().endsWith(".raw")) continue;

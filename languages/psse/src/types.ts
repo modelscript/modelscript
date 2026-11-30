@@ -237,6 +237,12 @@ export interface TwoTerminalDcRecord {
   deltm: number;
   ipr?: number | undefined;
   ipi?: number | undefined;
+  /** Additional Line 1 trailing fields (dcvmin..cccacc) preserved for lossless round-trip. */
+  line1Rest?: string[] | undefined;
+  /** Line 2 (rectifier data) raw/comma-joined line preserved for lossless round-trip. */
+  rectifierLine?: string | undefined;
+  /** Line 3 (inverter data) raw/comma-joined line preserved for lossless round-trip. */
+  inverterLine?: string | undefined;
   span?: SourceSpan | undefined;
 }
 
@@ -251,6 +257,12 @@ export interface VscDcRecord {
   ibus2?: number | undefined;
   o1?: number | undefined;
   f1?: number | undefined;
+  /** Additional Line 1 trailing fields preserved for lossless round-trip. */
+  line1Rest?: string[] | undefined;
+  /** Line 2 (converter 1) raw line preserved for lossless round-trip. */
+  conv1Line?: string | undefined;
+  /** Line 3 (converter 2) raw line preserved for lossless round-trip. */
+  conv2Line?: string | undefined;
   span?: SourceSpan | undefined;
 }
 
@@ -259,6 +271,8 @@ export interface VscDcRecord {
  */
 export interface SwitchedShuntRecord {
   i: number;
+  /** PSS/E v35+ Switched Shunt identifier `'ID'`. */
+  id?: string | undefined;
   modsw: number;
   adjm: number;
   stat: number;
@@ -403,6 +417,8 @@ export interface SeqMutualRecord {
 export interface SeqTransformerRecord {
   i: number;
   j: number;
+  /** Optional third winding bus number for 3-winding transformers in `.seq` files. */
+  k?: number | undefined;
   ckt: string;
   /** Connection code (1 = Yg-Yg, 2 = Yg-D, 3 = D-Yg, 4 = D-D, 5 = Y-Y ungrounded). */
   cc: number;
@@ -414,6 +430,10 @@ export interface SeqTransformerRecord {
   xg2: number;
   r02: number;
   x02: number;
+  rg3?: number | undefined;
+  xg3?: number | undefined;
+  r03?: number | undefined;
+  x03?: number | undefined;
   span?: SourceSpan | undefined;
 }
 
@@ -532,6 +552,8 @@ export interface PsseCase {
   switchedShunts: SwitchedShuntRecord[];
   substations?: SubstationRecord[] | undefined;
   systemSwitchingDevices?: SystemSwitchingDeviceRecord[] | undefined;
+  /** Unmodeled PSS/E `.raw` sections preserved verbatim by canonical section key. */
+  rawSections?: Map<string, string[]> | undefined;
   dyr?: PsseDyrCase | undefined;
   con?: PsseConCase | undefined;
   seq?: PsseSeqCase | undefined;

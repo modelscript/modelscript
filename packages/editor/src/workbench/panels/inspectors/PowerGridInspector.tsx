@@ -1094,7 +1094,7 @@ export const PowerGridInspector: React.FC<PowerGridInspectorProps> = ({
 
   const btnStyle: React.CSSProperties = {
     padding: "4px 9px",
-    fontSize: 11,
+    fontSize: 12,
     fontWeight: 500,
     borderRadius: 5,
     border: `1px solid ${borderCol}`,
@@ -1106,7 +1106,7 @@ export const PowerGridInspector: React.FC<PowerGridInspectorProps> = ({
   const numInputStyle: React.CSSProperties = {
     width: 56,
     padding: "3px 5px",
-    fontSize: 11,
+    fontSize: 12,
     borderRadius: 4,
     border: `1px solid ${borderCol}`,
     backgroundColor: cardBg,
@@ -1114,7 +1114,7 @@ export const PowerGridInspector: React.FC<PowerGridInspectorProps> = ({
   };
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+    <div style={{ display: "flex", flexDirection: "column", gap: 14, fontSize: 13 }}>
       <div
         style={{
           display: "flex",
@@ -1125,7 +1125,7 @@ export const PowerGridInspector: React.FC<PowerGridInspectorProps> = ({
           borderRadius: 6,
           border: `1px solid ${borderCol}`,
           backgroundColor: cardBg,
-          fontSize: 11,
+          fontSize: 12,
         }}
       >
         <input
@@ -1279,7 +1279,7 @@ export const PowerGridInspector: React.FC<PowerGridInspectorProps> = ({
                   .map((t) => `${t.name}${t.terminalKind ? ` (${t.terminalKind})` : ""}`)
                   .join(", ")}
                 style={{
-                  fontSize: 10,
+                  fontSize: 12,
                   padding: "0 4px",
                   borderRadius: 3,
                   border: `1px solid ${borderCol}`,
@@ -1308,7 +1308,7 @@ export const PowerGridInspector: React.FC<PowerGridInspectorProps> = ({
                 color: textMuted,
                 cursor: "pointer",
                 padding: "0 2px",
-                fontSize: 11,
+                fontSize: 12,
               }}
               title="Detach model"
             >
@@ -1328,7 +1328,7 @@ export const PowerGridInspector: React.FC<PowerGridInspectorProps> = ({
             borderRadius: 6,
             border: `1px solid ${borderCol}`,
             backgroundColor: cardBg,
-            fontSize: 11,
+            fontSize: 12,
           }}
         >
           <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
@@ -1369,7 +1369,7 @@ export const PowerGridInspector: React.FC<PowerGridInspectorProps> = ({
             style={{
               width: "100%",
               fontFamily: "monospace",
-              fontSize: 11,
+              fontSize: 12,
               padding: 8,
               borderRadius: 4,
               border: `1px solid ${borderCol}`,
@@ -1390,7 +1390,7 @@ export const PowerGridInspector: React.FC<PowerGridInspectorProps> = ({
             borderRadius: 6,
             border: `1px solid ${borderCol}`,
             backgroundColor: cardBg,
-            fontSize: 11,
+            fontSize: 12,
           }}
         >
           <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
@@ -1578,7 +1578,7 @@ export const PowerGridInspector: React.FC<PowerGridInspectorProps> = ({
                   border: `1px solid ${activeReport === rt.id ? "var(--ms-brand, #0891b2)" : borderCol}`,
                   backgroundColor: activeReport === rt.id ? "rgba(8, 145, 178, 0.14)" : "transparent",
                   color: textPrimary,
-                  fontSize: 11,
+                  fontSize: 12,
                   fontWeight: 600,
                   cursor: "pointer",
                 }}
@@ -1592,7 +1592,7 @@ export const PowerGridInspector: React.FC<PowerGridInspectorProps> = ({
                   display: "inline-flex",
                   alignItems: "center",
                   gap: 4,
-                  fontSize: 11,
+                  fontSize: 12,
                   color: textMuted,
                   marginLeft: "auto",
                 }}
@@ -1615,7 +1615,7 @@ export const PowerGridInspector: React.FC<PowerGridInspectorProps> = ({
               borderRadius: 6,
               backgroundColor: isDark ? "#0d1117" : "#f6f8fa",
               border: `1px solid ${borderCol}`,
-              fontSize: 11,
+              fontSize: 12,
               fontFamily: "monospace",
               maxHeight: 360,
               overflow: "auto",
@@ -1629,7 +1629,7 @@ export const PowerGridInspector: React.FC<PowerGridInspectorProps> = ({
               try {
                 const c = parseRaw(effectiveCode);
                 if (effectiveDyrText) c.dyr = parseDyr(effectiveDyrText);
-                if (seqText) c.seq = parseSeq(seqText);
+                if (effectiveSeqText) c.seq = parseSeq(effectiveSeqText);
                 if (activeReport === "pout") {
                   const pf = solvePowerFlow(c, { enforceQLimits: true });
                   return formatPowerFlowReport(pf, c.title1 || "PSS/E BASE CASE", c);
@@ -1704,7 +1704,7 @@ export const PowerGridInspector: React.FC<PowerGridInspectorProps> = ({
             </div>
           ) : (
             <div style={{ overflowX: "auto" }}>
-              <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 11, fontFamily: "monospace" }}>
+              <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12, fontFamily: "monospace" }}>
                 <thead>
                   <tr style={{ borderBottom: `1px solid ${borderCol}`, color: textMuted, textAlign: "left" }}>
                     <th style={{ padding: "6px 8px" }}>Entry (i, j)</th>
@@ -1779,7 +1779,7 @@ export const PowerGridInspector: React.FC<PowerGridInspectorProps> = ({
                       style={{
                         display: "flex",
                         justifyContent: "space-between",
-                        fontSize: 11,
+                        fontSize: 12,
                         fontFamily: "monospace",
                         gap: 10,
                       }}
@@ -1840,7 +1840,7 @@ export const PowerGridInspector: React.FC<PowerGridInspectorProps> = ({
                     display: "flex",
                     justifyContent: "space-between",
                     alignItems: "center",
-                    fontSize: 11,
+                    fontSize: 12,
                     fontFamily: "monospace",
                     gap: 10,
                   }}

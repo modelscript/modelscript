@@ -7,6 +7,7 @@ import { evaluateCondition } from "./annotation-evaluator.js";
 import { evaluateMacroExpression, inferModelicaDomainColor, resolveModelicaBitmapUri } from "./data.js";
 import {
   Arrow,
+  BorderPattern,
   EllipseClosure,
   FillPattern,
   LinePattern,
@@ -566,6 +567,36 @@ export function computeUprightTextCounterRotation(totalSvgAngleDeg: number): num
   return norm >= 90 || norm < -90 ? 180 : 0;
 }
 
+export function detectBase64ImageMime(b64: string): string {
+  const trimmed = b64.trimStart();
+  if (trimmed.startsWith("iVBOR")) return "image/png";
+  if (trimmed.startsWith("/9j/")) return "image/jpeg";
+  if (trimmed.startsWith("R0lGOD")) return "image/gif";
+  if (trimmed.startsWith("Qk")) return "image/bmp";
+  if (trimmed.startsWith("PHN2Zy") || trimmed.startsWith("PD94bWw")) return "image/svg+xml";
+  if (trimmed.startsWith("UklGR")) return "image/webp";
+  return "image/png";
+}
+
+function buildBevelPolylinePair(
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+  inset: number,
+  topLeftColor: string,
+  bottomRightColor: string,
+): string {
+  const x1 = x + inset;
+  const y1 = y + inset;
+  const x2 = x + width - inset;
+  const y2 = y + height - inset;
+  return (
+    `<polyline points="${x1},${y2} ${x1},${y1} ${x2},${y1}" fill="none" stroke="${topLeftColor}" stroke-width="1" vector-effect="non-scaling-stroke"/>` +
+    `<polyline points="${x2},${y1} ${x2},${y2} ${x1},${y2}" fill="none" stroke="${bottomRightColor}" stroke-width="1" vector-effect="non-scaling-stroke"/>`
+  );
+}
+
 function renderGraphicItemString(
   ctx: SvgStringContext,
   graphicItem: IGraphicItem,
@@ -593,7 +624,30 @@ function renderGraphicItemString(
       const radiusAttr = rect.radius != null ? ` rx="${rect.radius}" ry="${rect.radius}"` : "";
       const fillAttr = computeFillAttrString(ctx, rect);
       const strokeAttr = computeStrokeAttrsString(rect);
-      return `<rect width="${width}" height="${height}" x="${x}" y="${y}"${radiusAttr}${fillAttr}${strokeAttr}${originRotAttr}${visAttr}/>`;
+      const bp = rect.borderPattern;
+      const hasBevel =
+        width > 0 &&
+        height > 0 &&
+        (bp === BorderPattern.RAISED || bp === BorderPattern.SUNKEN || bp === BorderPattern.ENGRAVED);
+      if (!hasBevel) {
+        return `<rect width="${width}" height="${height}" x="${x}" y="${y}"${radiusAttr}${fillAttr}${strokeAttr}${originRotAttr}${visAttr}/>`;
+      }
+      const rectEl = `<rect width="${width}" height="${height}" x="${x}" y="${y}"${radiusAttr}${fillAttr}${strokeAttr}/>`;
+      const inset = Math.round(Math.min(1.5, width / 6, height / 6) * 100) / 100;
+      const light = "rgb(255,255,255)";
+      const dark = "rgb(100,100,100)";
+      let bevelPolylines = "";
+      if (bp === BorderPattern.RAISED) {
+        bevelPolylines = buildBevelPolylinePair(x, y, width, height, inset, light, dark);
+      } else if (bp === BorderPattern.SUNKEN) {
+        bevelPolylines = buildBevelPolylinePair(x, y, width, height, inset, dark, light);
+      } else {
+        const inset2 = Math.round(inset * 2 * 100) / 100;
+        bevelPolylines =
+          buildBevelPolylinePair(x, y, width, height, inset, dark, light) +
+          buildBevelPolylinePair(x, y, width, height, inset2, light, dark);
+      }
+      return `<g${originRotAttr}${visAttr}>${rectEl}${bevelPolylines}</g>`;
     }
     case "Ellipse": {
       const ell = graphicItem as IEllipse;
@@ -689,11 +743,16 @@ function renderGraphicItemString(
       const textX = align === TextAlignment.LEFT ? minX : align === TextAlignment.RIGHT ? maxX : (minX + maxX) / 2;
       const textY = -(minY + maxY) / 2;
 
+      const normalizedStr = str.replaceAll("\r\n", "\n");
+      const isMultiLine = normalizedStr.includes("\n");
+      const lines = isMultiLine ? normalizedStr.split("\n") : null;
+
       let fontSize = txt.fontSize ?? 0;
       if (!fontSize || fontSize <= 0) {
-        const charCount = Math.max(str.length, 1);
+        const charCount = lines ? Math.max(...lines.map((line) => line.length), 1) : Math.max(str.length, 1);
+        const lineCount = lines ? lines.length : 1;
         const maxByWidth = width > 0 ? width / (charCount * 0.6) : 12;
-        const maxByHeight = height > 0 ? height : 12;
+        const maxByHeight = height > 0 ? height / lineCount : 12;
         fontSize = Math.round(Math.max(Math.min(maxByWidth, maxByHeight) * 0.9, 4) * 100) / 100;
       }
 
@@ -728,7 +787,17 @@ function renderGraphicItemString(
       const textTransformAttr = transformParts.length > 0 ? ` transform="${transformParts.join(" ")}"` : "";
       const compLabelAttr = isComponentLabel ? ' data-component-label="true"' : "";
 
-      const textEl = `<text x="${textX}" y="${textY}" dominant-baseline="central" text-anchor="${textAnchor}" text-rendering="geometricPrecision" font-size="${fontSize}" font-family="${escapeSvgXml(txt.fontName || "sans-serif")}"${compLabelAttr}${unflippedAttr} fill="${fill}" font-style="${fontStyle}" font-weight="${fontWeight}" text-decoration="${textDecoration}"${textTransformAttr}${originRotAttr ? "" : visAttr}>${escapeSvgXml(str)}</text>`;
+      const textContent = lines
+        ? (() => {
+            const startDyVal = Number((-((lines.length - 1) * 0.6)).toFixed(2));
+            const startDy = `${startDyVal}em`;
+            return lines
+              .map((line, i) => `<tspan x="${textX}" dy="${i === 0 ? startDy : "1.2em"}">${escapeSvgXml(line)}</tspan>`)
+              .join("");
+          })()
+        : escapeSvgXml(str);
+
+      const textEl = `<text x="${textX}" y="${textY}" dominant-baseline="central" text-anchor="${textAnchor}" text-rendering="geometricPrecision" font-size="${fontSize}" font-family="${escapeSvgXml(txt.fontName || "sans-serif")}"${compLabelAttr}${unflippedAttr} fill="${fill}" font-style="${fontStyle}" font-weight="${fontWeight}" text-decoration="${textDecoration}"${textTransformAttr}${originRotAttr ? "" : visAttr}>${textContent}</text>`;
       return originRotAttr ? `<g${originRotAttr}${visAttr}>${textEl}</g>` : textEl;
     }
     case "Bitmap": {
@@ -742,7 +811,16 @@ function renderGraphicItemString(
       const y = -maxY;
       const width = maxX - minX;
       const height = maxY - minY;
-      let href = bmp.imageSource ? `data:image/png;base64,${bmp.imageSource}` : "";
+      let href = "";
+      if (bmp.imageSource) {
+        const trimmedSource = bmp.imageSource.trim();
+        if (trimmedSource.startsWith("data:")) {
+          href = trimmedSource;
+        } else {
+          const mime = detectBase64ImageMime(trimmedSource);
+          href = `data:${mime};base64,${trimmedSource}`;
+        }
+      }
       if (!href && bmp.fileName) {
         const resolved = resolveModelicaBitmapUri(
           bmp.fileName,
@@ -901,7 +979,8 @@ export function renderIconSvgString(
   }
 
   const defsBlock = ctx.defs.length > 0 ? `<defs>${ctx.defs.join("")}</defs>` : "";
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${minX} ${-maxY} ${width} ${height}">${defsBlock}${body}</svg>`;
+  const parAttr = coordSys?.preserveAspectRatio === false ? ' preserveAspectRatio="none"' : "";
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${minX} ${-maxY} ${width} ${height}"${parAttr}>${defsBlock}${body}</svg>`;
 }
 
 function renderDiagramBackgroundGraphicsString(
@@ -1083,5 +1162,6 @@ export function renderDiagramSvgString(classInstance: ModelicaClassInstance): st
   }
 
   const defsBlock = ctx.defs.length > 0 ? `<defs>${ctx.defs.join("")}</defs>` : "";
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${vbX} ${vbY} ${vbW} ${vbH}">${defsBlock}${bgContent}<g>${mainGroupContent}</g></svg>`;
+  const parAttr = coordSys?.preserveAspectRatio === false ? ' preserveAspectRatio="none"' : "";
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${vbX} ${vbY} ${vbW} ${vbH}"${parAttr}>${defsBlock}${bgContent}<g>${mainGroupContent}</g></svg>`;
 }

@@ -197,7 +197,7 @@ export function runFrequencyScan(
       }
 
       const zMag2 = zRe * zRe + zIm * zIm;
-      if (zMag2 > 1e-12) {
+      if (zMag2 >= 1e-24) {
         stampBranch(i1, i2, zRe / zMag2, -zIm / zMag2);
       }
 
@@ -231,10 +231,10 @@ export function runFrequencyScan(
       const i1 = busIdxMap.get(trExt.fromBus ?? trExt.primaryBus ?? "") ?? -1;
       const i2 = busIdxMap.get(trExt.toBus ?? trExt.secondaryBus ?? "") ?? -1;
       const mvaRating = trExt.mvaRating ?? trExt.ratedMva ?? 100.0;
-      const zBase =
-        trExt.primaryKv && trExt.primaryKv > 0
-          ? (trExt.primaryKv * trExt.primaryKv) / Math.max(mvaRating, 1e-3)
-          : 100.0;
+      const primKv = trExt.primaryKv && trExt.primaryKv > 0 ? trExt.primaryKv : 230.0;
+      const secKv = trExt.secondaryKv && trExt.secondaryKv > 0 ? trExt.secondaryKv : primKv;
+      const aRatio = primKv / secKv;
+      const zBase = (primKv * primKv) / Math.max(mvaRating, 1e-3);
       const r = trExt.windingLossFraction ? trExt.windingLossFraction * zBase : 0.05;
       const l = trExt.leakageLHenry
         ? trExt.leakageLHenry
@@ -242,18 +242,35 @@ export function runFrequencyScan(
       const zRe = r;
       const zIm = omega * l;
       const zMag2 = zRe * zRe + zIm * zIm;
-      if (zMag2 > 1e-12) {
+      if (zMag2 >= 1e-24) {
         const gY = zRe / zMag2;
         const bY = -zIm / zMag2;
-        stampMatrix(G, B, i1, i2, gY, bY);
+        const stampXfmrMatrix = (MatG: Float64Array, MatB: Float64Array, u: number, v: number) => {
+          if (u >= 0) {
+            MatG[u * n + u] = MatG[u * n + u]! + gY;
+            MatB[u * n + u] = MatB[u * n + u]! + bY;
+          }
+          if (v >= 0) {
+            const a2 = aRatio * aRatio;
+            MatG[v * n + v] = MatG[v * n + v]! + a2 * gY;
+            MatB[v * n + v] = MatB[v * n + v]! + a2 * bY;
+          }
+          if (u >= 0 && v >= 0) {
+            MatG[u * n + v] = MatG[u * n + v]! - aRatio * gY;
+            MatB[u * n + v] = MatB[u * n + v]! - aRatio * bY;
+            MatG[v * n + u] = MatG[v * n + u]! - aRatio * gY;
+            MatB[v * n + u] = MatB[v * n + u]! - aRatio * bY;
+          }
+        };
+        stampXfmrMatrix(G, B, i1, i2);
         if (G0 && B0) {
           const conn = trExt.windingConnection ?? "Yg-Yg";
           if (conn === "Yg-Yg") {
-            stampMatrix(G0, B0, i1, i2, gY, bY);
+            stampXfmrMatrix(G0, B0, i1, i2);
           } else if (conn === "Yg-D" && i1 >= 0) {
-            stampMatrix(G0, B0, i1, -1, gY, bY);
+            stampXfmrMatrix(G0, B0, i1, -1);
           } else if (conn === "D-Yg" && i2 >= 0) {
-            stampMatrix(G0, B0, -1, i2, gY, bY);
+            stampXfmrMatrix(G0, B0, -1, i2);
           }
         }
       }

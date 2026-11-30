@@ -109,12 +109,14 @@ export interface CadPortAnnotation {
 }
 
 export interface ProceduralMeshData {
-  vertices: number[];
-  indices: number[];
-  normals: number[];
-  vertexColors?: number[] | undefined;
+  vertices: Float32Array | number[];
+  indices: Uint32Array | Uint16Array | number[];
+  normals: Float32Array | number[];
+  vertexColors?: Float32Array | number[] | undefined;
   color?: [number, number, number, number] | undefined;
   material?: string | undefined;
+  metallic?: number | undefined;
+  roughness?: number | undefined;
 }
 
 export interface CadComponent {
@@ -332,7 +334,7 @@ export function computeSceneBounds(components: CadComponent[]): CadSceneBounds {
   const cx = (minX + maxX) / 2;
   const cy = (minY + maxY) / 2;
   const cz = (minZ + maxZ) / 2;
-  const radius = Math.max(0.5, Math.hypot(maxX - minX, maxY - minY, maxZ - minZ) / 2);
+  const radius = Math.max(0.05, Math.hypot(maxX - minX, maxY - minY, maxZ - minZ) / 2);
   return { center: [cx, cy, cz], radius, minY, min: [minX, minY, minZ], max: [maxX, maxY, maxZ] };
 }
 

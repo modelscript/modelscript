@@ -706,7 +706,7 @@ class SurfaceMeshBuilder {
     const x1 = hw - c;
     const y1 = hh - c;
     const z1 = hd - c;
-    const arcSegs = 4;
+    const arcSegs = 8;
 
     const addQuad = (v0: Vec3, v1: Vec3, v2: Vec3, v3: Vec3, norm: Vec3) => {
       const tNorm = this.transformNormal(mat, norm[0], norm[1], norm[2]);
@@ -842,7 +842,7 @@ class SurfaceMeshBuilder {
       return;
     }
     const segs = Math.max(8, segments);
-    const rimSteps = isChamfer ? 1 : 4;
+    const rimSteps = isChamfer ? 1 : 8;
 
     // Build profile (r, z) along canonical +Z axis from bottom cap rim (-hh) to top cap rim (+hh)
     const profile: [number, number][] = [];
@@ -988,63 +988,145 @@ class SurfaceMeshBuilder {
   ): void {
     if (points.length < 3 || faces.length === 0) return;
 
-    // Compute centroid of points to orient face normals outward
-    let cx = 0,
-      cy = 0,
-      cz = 0;
-    for (const pt of points) {
-      cx += pt[0];
-      cy += pt[1];
-      cz += pt[2];
+    interface PolyTri {
+      p0: [number, number, number];
+      p1: [number, number, number];
+      p2: [number, number, number];
+      normal: [number, number, number];
     }
-    cx /= points.length;
-    cy /= points.length;
-    cz /= points.length;
-    const worldCenter = this.transformPoint(mat, cx, cy, cz);
+
+    const tris: PolyTri[] = [];
+    let signedVol6 = 0;
 
     for (const face of faces) {
       if (face.length < 3) continue;
-      const v0 = points[face[0]!];
-      const v1 = points[face[1]!];
-      const v2 = points[face[2]!];
-      if (!v0 || !v1 || !v2) continue;
+      const facePts: [number, number, number][] = [];
+      let valid = true;
+      for (const idx of face) {
+        const pt = points[idx];
+        if (!pt) {
+          valid = false;
+          break;
+        }
+        facePts.push(this.transformPoint(mat, pt[0], pt[1], pt[2]));
+      }
+      if (!valid || facePts.length < 3) continue;
 
-      const p0 = this.transformPoint(mat, v0[0], v0[1], v0[2]);
-      const p1 = this.transformPoint(mat, v1[0], v1[1], v1[2]);
-      const p2 = this.transformPoint(mat, v2[0], v2[1], v2[2]);
-
-      const ux = p1[0] - p0[0],
-        uy = p1[1] - p0[1],
-        uz = p1[2] - p0[2];
-      const vx = p2[0] - p0[0],
-        vy = p2[1] - p0[1],
-        vz = p2[2] - p0[2];
-      let nx = uy * vz - uz * vy;
-      let ny = uz * vx - ux * vz;
-      let nz = ux * vy - uy * vx;
-      const len = Math.hypot(nx, ny, nz) || 1.0;
+      // Newell's method computes exact oriented face normal even for concave polygonal faces
+      let nx = 0;
+      let ny = 0;
+      let nz = 0;
+      for (let i = 0; i < facePts.length; i++) {
+        const cur = facePts[i]!;
+        const nxt = facePts[(i + 1) % facePts.length]!;
+        nx += (cur[1] - nxt[1]) * (cur[2] + nxt[2]);
+        ny += (cur[2] - nxt[2]) * (cur[0] + nxt[0]);
+        nz += (cur[0] - nxt[0]) * (cur[1] + nxt[1]);
+      }
+      const len = Math.hypot(nx, ny, nz);
+      if (len < 1e-12) continue;
       nx /= len;
       ny /= len;
       nz /= len;
-
-      // Orient normal outward from centroid
-      const dx = p0[0] - worldCenter[0];
-      const dy = p0[1] - worldCenter[1];
-      const dz = p0[2] - worldCenter[2];
-      if (nx * dx + ny * dy + nz * dz < 0) {
-        nx = -nx;
-        ny = -ny;
-        nz = -nz;
-      }
       const norm: [number, number, number] = [nx, ny, nz];
 
-      for (let i = 1; i < face.length - 1; i++) {
-        const va = points[face[i]!];
-        const vb = points[face[i + 1]!];
-        if (!va || !vb) continue;
-        const pa = this.transformPoint(mat, va[0], va[1], va[2]);
-        const pb = this.transformPoint(mat, vb[0], vb[1], vb[2]);
-        this.addTriangle(p0, pa, pb, norm, tag);
+      if (facePts.length === 3) {
+        const p0 = facePts[0]!;
+        const p1 = facePts[1]!;
+        const p2 = facePts[2]!;
+        signedVol6 +=
+          p0[0] * (p1[1] * p2[2] - p1[2] * p2[1]) +
+          p0[1] * (p1[2] * p2[0] - p1[0] * p2[2]) +
+          p0[2] * (p1[0] * p2[1] - p1[1] * p2[0]);
+        tris.push({ p0, p1, p2, normal: norm });
+        continue;
+      }
+
+      // Project n-gon onto face plane (uAxis x vAxis = norm) and ear-clip so concave faces triangulate cleanly
+      const ref: [number, number, number] = Math.abs(nx) < 0.9 ? [1, 0, 0] : [0, 1, 0];
+      let ux = ref[1] * nz - ref[2] * ny;
+      let uy = ref[2] * nx - ref[0] * nz;
+      let uz = ref[0] * ny - ref[1] * nx;
+      const uLen = Math.hypot(ux, uy, uz) || 1.0;
+      ux /= uLen;
+      uy /= uLen;
+      uz /= uLen;
+      const vx = ny * uz - nz * uy;
+      const vy = nz * ux - nx * uz;
+      const vz = nx * uy - ny * ux;
+
+      const origin = facePts[0]!;
+      const pts2d: [number, number][] = facePts.map((p) => {
+        const dx = p[0] - origin[0];
+        const dy = p[1] - origin[1];
+        const dz = p[2] - origin[2];
+        return [dx * ux + dy * uy + dz * uz, dx * vx + dy * vy + dz * vz];
+      });
+
+      const remaining = Array.from({ length: facePts.length }, (_, i) => i);
+      const triIndices: [number, number, number][] = [];
+      let maxIters = remaining.length * remaining.length;
+
+      const isFaceEar = (prev: number, curr: number, next: number, idxs: number[]): boolean => {
+        const a = pts2d[prev]!;
+        const b = pts2d[curr]!;
+        const c = pts2d[next]!;
+        const cross = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+        if (cross <= 1e-9) return false;
+        for (const idx of idxs) {
+          if (idx === prev || idx === curr || idx === next) continue;
+          const p = pts2d[idx]!;
+          const c0 = (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]);
+          const c1 = (c[0] - b[0]) * (p[1] - b[1]) - (c[1] - b[1]) * (p[0] - b[0]);
+          const c2 = (a[0] - c[0]) * (p[1] - c[1]) - (a[1] - c[1]) * (p[0] - c[0]);
+          if (c0 >= -1e-9 && c1 >= -1e-9 && c2 >= -1e-9) {
+            return false;
+          }
+        }
+        return true;
+      };
+
+      while (remaining.length > 3 && maxIters-- > 0) {
+        let earFound = false;
+        const rLen = remaining.length;
+        for (let i = 0; i < rLen; i++) {
+          const prev = remaining[(i - 1 + rLen) % rLen]!;
+          const curr = remaining[i]!;
+          const next = remaining[(i + 1) % rLen]!;
+          if (isFaceEar(prev, curr, next, remaining)) {
+            triIndices.push([prev, curr, next]);
+            remaining.splice(i, 1);
+            earFound = true;
+            break;
+          }
+        }
+        if (!earFound) break;
+      }
+      if (remaining.length >= 3) {
+        for (let i = 1; i < remaining.length - 1; i++) {
+          triIndices.push([remaining[0]!, remaining[i]!, remaining[i + 1]!]);
+        }
+      }
+
+      for (const [i0, i1, i2] of triIndices) {
+        const p0 = facePts[i0]!;
+        const pa = facePts[i1]!;
+        const pb = facePts[i2]!;
+        signedVol6 +=
+          p0[0] * (pa[1] * pb[2] - pa[2] * pb[1]) +
+          p0[1] * (pa[2] * pb[0] - pa[0] * pb[2]) +
+          p0[2] * (pa[0] * pb[1] - pa[1] * pb[0]);
+        tris.push({ p0, p1: pa, p2: pb, normal: norm });
+      }
+    }
+
+    // Globally flip winding & normals only when total signed volume is negative (preserves concave notch walls)
+    const flip = signedVol6 < 0;
+    for (const tri of tris) {
+      if (flip) {
+        this.addTriangle(tri.p0, tri.p2, tri.p1, [-tri.normal[0], -tri.normal[1], -tri.normal[2]], tag);
+      } else {
+        this.addTriangle(tri.p0, tri.p1, tri.p2, tri.normal, tag);
       }
     }
   }

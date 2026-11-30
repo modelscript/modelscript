@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
 import { describe, it } from "node:test";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -19,6 +21,11 @@ import {
   InspectorErrorBoundary,
   InspectorLoadingSkeleton,
 } from "../../../packages/editor/src/workbench/panels/InspectorErrorBoundary.js";
+import { computeInspectorSubTabs } from "../../../packages/editor/src/workbench/panels/PolyglotDomainPanel.js";
+import {
+  analyzeModelBlt,
+  buildBltAnalysisFromLsp,
+} from "../../../packages/editor/src/workbench/panels/blt-analysis.js";
 
 describe("Inspector View Hardening & UI Primitives", () => {
   it("PanelSvgStage v2 renders Fit, Map, Zoom HUD, and optional theme toggle", () => {
@@ -187,5 +194,114 @@ describe("Inspector View Hardening & UI Primitives", () => {
     assert.match(inspectorHtml, /Properties/);
     assert.match(inspectorHtml, /Components/);
     assert.match(inspectorHtml, /BLT/);
+  });
+
+  it("vite plugins match decentralized 'editor' panel targets in addition to 'modelscript'", () => {
+    const repoRoot = path.resolve(import.meta.dirname, "../../..");
+    const webVite = fs.readFileSync(path.join(repoRoot, "apps/web/vite.config.ts"), "utf-8");
+    const docsVite = fs.readFileSync(path.join(repoRoot, "apps/docs/vite.editor.config.ts"), "utf-8");
+    assert.match(webVite, /panel\.targets\.includes\("editor"\)/);
+    assert.match(docsVite, /panel\.targets\.includes\("editor"\)/);
+  });
+
+  it("analyzeModelBlt marks connect-only or empty models as 'empty' rather than falsely 'balanced'", () => {
+    const connectOnly = [
+      "model ConnectOnly",
+      "  Resistor R1(R=10);",
+      "  Ground gnd;",
+      "equation",
+      "  connect(R1.n, gnd.p);",
+      "end ConnectOnly;",
+    ].join("\n");
+    const analysis = analyzeModelBlt(connectOnly, connectOnly.split("\n"), "ConnectOnly");
+    assert.equal(analysis.equations.length, 0);
+    assert.equal(analysis.variables.length, 0);
+    assert.equal(analysis.diagnostics.status, "empty");
+  });
+
+  it("buildBltAnalysisFromLsp transforms compiler modelscript/analyzeBlt payload into BltModelAnalysis", () => {
+    assert.equal(
+      buildBltAnalysisFromLsp({
+        className: "Empty",
+        variables: [],
+        equations: [],
+      }),
+      null,
+    );
+    assert.equal(
+      buildBltAnalysisFromLsp({
+        className: "Empty",
+        variables: ["x"],
+        equations: ["x = 1"],
+        blocks: [],
+      }),
+      null,
+    );
+
+    const localLineMap = new Map<string, number>([
+      ["x", 3],
+      ["y", 4],
+      ["z", 5],
+    ]);
+
+    const analysis = buildBltAnalysisFromLsp(
+      {
+        className: "CoupledSystem",
+        states: ["x"],
+        variables: ["der(x)", "y", "z"],
+        equations: ["y = 2 * z", "z = y - 3", "der(x) = -x + y"],
+        blocks: [
+          {
+            index: 0,
+            isLoop: true,
+            variables: ["y", "z"],
+            equations: ["y = 2 * z", "z = y - 3"],
+          },
+          {
+            index: 1,
+            isLoop: false,
+            variables: ["der(x)"],
+            equations: ["der(x) = -x + y"],
+          },
+        ],
+      },
+      { localLineMap },
+    );
+
+    assert.ok(analysis !== null);
+    assert.equal(analysis.className, "CoupledSystem");
+    assert.equal(analysis.diagnostics.status, "balanced");
+    assert.equal(analysis.diagnostics.loopCount, 1);
+    assert.equal(analysis.diagnostics.odeCount, 1);
+    assert.equal(analysis.blocks.length, 2);
+    assert.equal(analysis.blocks[0]?.isLoop, true);
+    assert.equal(analysis.blocks[1]?.blockType, "ode");
+    assert.ok(analysis.stateVariables.some((v) => v.name === "x"));
+    assert.equal(analysis.stateVariables.find((v) => v.name === "x")?.line, 3);
+    assert.equal(analysis.variables.find((v) => v.name === "y")?.line, 4);
+    assert.equal(analysis.variables.find((v) => v.name === "z")?.line, 5);
+    assert.equal(analysis.variables.find((v) => v.name === "der(x)")?.line, 3);
+    assert.ok(analysis.dagEdges.some((e) => e.fromBlock === 0 && e.toBlock === 1 && e.sharedVar === "y"));
+  });
+
+  it("routes spice, verilog-a, gtfs, and sbml cleanly without Modelica BLT or wrong-domain leakage", () => {
+    const spiceTabs = computeInspectorSubTabs("spice", "R1 1 2 100\nV1 1 0 DC 5\n.param R=10", true).map((t) => t.id);
+    assert.ok(spiceTabs.includes("power_grid"));
+    assert.ok(!spiceTabs.includes("blt"));
+    assert.ok(!spiceTabs.includes("dae_physics"));
+
+    const verilogATabs = computeInspectorSubTabs("verilog-a", "analog begin I(p,n) <+ V(p,n)/R; end", true).map(
+      (t) => t.id,
+    );
+    assert.ok(verilogATabs.includes("power_grid"));
+    assert.ok(!verilogATabs.includes("blt"));
+
+    const gtfsTabs = computeInspectorSubTabs("gtfs", "stop_id,stop_name\nS1,Central", false).map((t) => t.id);
+    assert.ok(gtfsTabs.includes("transit_cockpit"));
+    assert.ok(!gtfsTabs.includes("multibody"));
+
+    const sbmlTabs = computeInspectorSubTabs("sbml", "<sbml><model/></sbml>", false).map((t) => t.id);
+    assert.ok(sbmlTabs.includes("biochem"));
+    assert.ok(!sbmlTabs.includes("thermo_fluid"));
   });
 });

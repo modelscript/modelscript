@@ -13,8 +13,26 @@ import { cstLineText, groupAllCstTokensByLine, type CstNodeLike } from "@modelsc
 import { createWasmParserSync } from "../src-gen/bindings.js";
 import { DEFAULT_CMOS_LAYER_STACK, lowerGdsiiToGeometry } from "./cad/index.js";
 import { getGdsiiSchemasFromLibraries, lookupGdsiiSchema } from "./catalog/library-package-adapter.js";
+import {
+  extractGdsiiDistributedRC,
+  gdsiiToSpiceNetlist,
+  runGdsiiClosedLoopAnalysis,
+  simulateGdsiiInverterTransient,
+  type GdsiiNetActivity,
+} from "./dae/index.js";
 import { lintGdsii, type GdsiiLintOptions } from "./lints/index.js";
 import { parseGdsiiAscii } from "./parser/gdt-parser.js";
+import {
+  extractGdsiiRfSParameters,
+  renderIrDropHeatmapSvg,
+  renderLithographySvg,
+  renderThermalHeatmapSvg,
+  renderWaveguideFieldSvg,
+  simulateGdsiiLithography,
+  simulateGdsiiWaveguide2d,
+  solveGdsiiIrDrop,
+  solveGdsiiThermal,
+} from "./render/index.js";
 
 export interface LspPosition {
   line: number;
@@ -360,4 +378,109 @@ export function getGdsiiCompletions(): LspCompletionItem[] {
   }
 
   return items;
+}
+
+/**
+ * Executes domain analysis and physical simulation actions on a GDSII ASCII document.
+ */
+export async function executeGdsiiAction(action: string, args: Record<string, unknown>): Promise<unknown> {
+  const content = typeof args["content"] === "string" ? args["content"] : "";
+  const topStructure = typeof args["topStructure"] === "string" ? args["topStructure"] : undefined;
+  const lib = parseGdsiiAscii(content);
+
+  switch (action) {
+    case "extract_netlist": {
+      const rc = extractGdsiiDistributedRC(lib, { topStructure });
+      return {
+        topStructure: rc.topStructure,
+        netCount: rc.nets.length,
+        mosfetCount: rc.mosfets.length,
+        segmentCount: rc.segments.length,
+        couplingCapCount: rc.couplingCaps.length,
+        nets: rc.nets.map((n) => ({
+          name: n.name,
+          layers: n.layers,
+          elmoreDelaySec: n.elmoreDelaySec,
+        })),
+        mosfets: rc.mosfets,
+      };
+    }
+
+    case "to_spice":
+      return gdsiiToSpiceNetlist(lib, { topStructure });
+
+    case "ir_drop": {
+      const vddVolts = typeof args["vddVolts"] === "number" ? args["vddVolts"] : undefined;
+      const totalCurrentA = typeof args["totalCurrentA"] === "number" ? args["totalCurrentA"] : undefined;
+      const result = solveGdsiiIrDrop(lib, { topStructure, vddVolts, totalCurrentA });
+      return {
+        maxIrDropVolts: result.maxIrDropVolts,
+        maxIrDropPercent: result.maxIrDropPercent,
+        avgIrDropVolts: result.avgIrDropVolts,
+        maxCurrentDensityAPerUm2: result.maxCurrentDensityAPerUm2,
+        converged: result.converged,
+        svg: renderIrDropHeatmapSvg(result),
+      };
+    }
+
+    case "lithography": {
+      const wavelengthNm = typeof args["wavelengthNm"] === "number" ? args["wavelengthNm"] : undefined;
+      const na = typeof args["na"] === "number" ? args["na"] : undefined;
+      const defocusNm = typeof args["defocusNm"] === "number" ? args["defocusNm"] : undefined;
+      const result = simulateGdsiiLithography(lib, { topStructure, wavelengthNm, na, defocusNm });
+      return {
+        contrast: result.contrast,
+        nils: result.nils,
+        hotspotCount: result.hotspots.length,
+        hotspots: result.hotspots,
+        svg: renderLithographySvg(result),
+      };
+    }
+
+    case "thermal": {
+      const totalPowerW = typeof args["totalPowerW"] === "number" ? args["totalPowerW"] : undefined;
+      const ambientC = typeof args["ambientC"] === "number" ? args["ambientC"] : undefined;
+      const result = solveGdsiiThermal(lib, { topStructure, totalPowerW, ambientC });
+      return {
+        maxTempC: result.maxTempC,
+        avgTempC: result.avgTempC,
+        minTempC: result.minTempC,
+        converged: result.converged,
+        svg: renderThermalHeatmapSvg(result),
+      };
+    }
+
+    case "rf_sparam":
+      return extractGdsiiRfSParameters(lib, { topStructure });
+
+    case "waveguide": {
+      const result = simulateGdsiiWaveguide2d(lib, { topStructure });
+      return {
+        coreConfinementRatio: result.coreConfinementRatio,
+        transmissionRatio: result.transmissionRatio,
+        maxIntensity: result.maxIntensity,
+        svg: renderWaveguideFieldSvg(result),
+      };
+    }
+
+    case "closed_loop": {
+      const netActivity =
+        args["netActivity"] && typeof args["netActivity"] === "object"
+          ? (args["netActivity"] as Record<string, GdsiiNetActivity>)
+          : {};
+      const result = runGdsiiClosedLoopAnalysis(lib, netActivity, { topStructure });
+      return {
+        totalDynamicPowerW: result.totalDynamicPowerW,
+        totalCurrentA: result.totalCurrentA,
+        backAnnotatedDelaysPs: result.backAnnotatedDelaysPs,
+        maxIrDropVolts: result.irDrop.maxIrDropVolts,
+      };
+    }
+
+    case "transient":
+      return simulateGdsiiInverterTransient(lib, { topStructure });
+
+    default:
+      throw new Error(`Unknown GDSII action: ${action}`);
+  }
 }

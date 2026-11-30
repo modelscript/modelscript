@@ -71,6 +71,7 @@
     "@modelscript/psse": "workspace:*",
     "@modelscript/qif": "workspace:*",
     "@modelscript/relap5": "workspace:*",
+    "@modelscript/rlvr-core": "workspace:*",
     "@modelscript/rocets": "workspace:*",
     "@modelscript/runtime": "workspace:*",
     "@modelscript/sbml": "workspace:*",

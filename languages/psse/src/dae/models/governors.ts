@@ -11,6 +11,7 @@ import {
   emitDeadband,
   emitFirstOrderLag,
   emitLeadLag,
+  emitMax,
   emitMin,
   emitNonWindupIntegrator,
   emitNonWindupLag,
@@ -211,17 +212,14 @@ export function lowerGovernorUnitToDae(
     );
 
     // Nonlinear inelastic penstock water-column ODE: Tw * der(q) = 1 - (q / max(0.02, G))^2
-    const qVar = dae.addVariable(`qwater_gov_${gId}`, VarType.Real, Variability.Continuous, Causality.Local, q0);
+    dae.addVariable(`qwater_gov_${gId}`, VarType.Real, Variability.Continuous, Causality.Local, q0);
     const qExpr = dae.addNameExpr(`qwater_gov_${gId}`);
-    const gSafe = add(dae, gateExpr, addReal(dae, 0.02));
-    const qSafeRatio = div(dae, qExpr, sub(dae, gSafe, addReal(dae, 0.02 * (1.0 - 1.0) + 0.0)));
-    // Use exact ratio q / max(0.02, G) with g0/(g0) = 1 at steady state when G >= 0.02
-    const gDenom = ctx.smoothLimits ? add(dae, gateExpr, addReal(dae, 0.0)) : gateExpr;
-    const hExpr = mul(dae, div(dae, qExpr, gDenom), div(dae, qExpr, gDenom));
-    void qSafeRatio;
+    const gDenom = emitMax(ctx, addReal(dae, 0.02), gateExpr);
+    const qSafeRatio = div(dae, qExpr, gDenom);
+    const hExpr = mul(dae, qSafeRatio, qSafeRatio);
     dae.addEquation(
       EqKind.Simple,
-      mul(dae, addReal(dae, tw), dae.addDerExpr(qVar)),
+      mul(dae, addReal(dae, tw), dae.addDerExpr(qExpr)),
       sub(dae, addReal(dae, 1.0), hExpr),
     );
 

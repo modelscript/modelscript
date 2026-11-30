@@ -24,6 +24,7 @@ export { exportSdc, parseSdc, type SdcClockDef, type SdcConstraints } from "./sd
 export {
   computeSpefElmoreDelayNs,
   exportSpef,
+  extractRoutedSpefDesign,
   parseSpef,
   type SpefCapacitor,
   type SpefDesign,

@@ -1,0 +1,28 @@
+* Gold Reference — Parametric Active Bandpass Filter (MFB / Sallen-Key family)
+* Exact closed-form synthesis for arbitrary seeded (f_center_hz, q_factor, gain_db).
+* Low-impedance buffered op-amp output drives arbitrary hidden load_z_ohm (1k - 10k).
+
+.subckt ActiveFilter in out vcc gnd
+.param f0=${f_center_hz}
+.param Q=${q_factor}
+.param Gdb=${gain_db}
+.param H0={pow(10, Gdb/20)}
+.param w0={2*3.141592653589793*f0}
+.param Cval=10n
+.param R3_val={2*Q/(w0*Cval)}
+.param R1_val={R3_val/(2*H0)}
+.param R2_val={Q/(w0*Cval*(2*Q*Q - H0))}
+
+* Input divider and reactive bandpass feedback network
+R1 in n1 {R1_val}
+R2 n1 gnd {R2_val}
+C1 n1 vm {Cval}
+C2 n1 out {Cval}
+R3 vm out {R3_val}
+
+* High-gain op-amp stage with low output impedance buffer (10 Ohm)
+* Non-inverting input tied to AC ground; inverting input at vm
+Eopamp out_int gnd gnd vm 1e5
+Rout out_int out 10
+Rbias vcc gnd 100k
+.ends ActiveFilter

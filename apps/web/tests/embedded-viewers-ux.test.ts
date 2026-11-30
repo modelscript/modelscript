@@ -232,13 +232,17 @@ Model {
         path.resolve(import.meta.dirname, "../../../packages/editor/src/workbench/ModelScriptEditor.tsx"),
         "utf8",
       );
+      const diagramEditsHookSrc = fs.readFileSync(
+        path.resolve(import.meta.dirname, "../../../packages/editor/src/workbench/hooks/useEditorDiagramEdits.ts"),
+        "utf8",
+      );
       assert.ok(
-        modelscriptSrc.includes("file:///embed_${nextEmbedModelScriptId++}_document"),
+        modelscriptSrc.includes("file:///embed_${nextEmbedEditorId++}_document"),
         "ModelScript must assign a unique per-instance LSP URI to prevent cross-card AST collisions",
       );
       assert.ok(
-        modelscriptSrc.includes("applyLspTextEditsToString"),
-        "ModelScript must apply LSP text edits directly to source state when Monaco is unmounted",
+        modelscriptSrc.includes("useEditorDiagramEdits") && diagramEditsHookSrc.includes("applyLspTextEditsToString"),
+        "ModelScript/useEditorDiagramEdits must apply LSP text edits directly to source state when Monaco is unmounted",
       );
     });
 
@@ -247,10 +251,15 @@ Model {
         path.resolve(import.meta.dirname, "../src/components/artifacts/PolyglotArtifactViewer.tsx"),
         "utf8",
       );
+      const svgSanitizeSrc = fs.readFileSync(
+        path.resolve(import.meta.dirname, "../src/components/artifacts/svgSanitize.ts"),
+        "utf8",
+      );
       assert.ok(
-        polyglotSrc.includes('"data-fmu"') &&
-          polyglotSrc.includes('"data-line-index"') &&
-          polyglotSrc.includes('"data-reqif-id"'),
+        polyglotSrc.includes("sanitizeSvgMarkup") &&
+          svgSanitizeSrc.includes('"data-fmu"') &&
+          svgSanitizeSrc.includes('"data-line-index"') &&
+          svgSanitizeSrc.includes('"data-reqif-id"'),
         "sanitizeSvgMarkup must preserve data-* attributes for interactive SVG node selection",
       );
       assert.ok(
@@ -372,7 +381,7 @@ Model {
         "../src/components/artifacts/card/CardFooter.tsx",
         "../src/components/artifacts/card/StudioHeader.tsx",
         "../../../packages/editor/src/workbench/panels/EditorFloatingDock.tsx",
-        "../../../packages/editor/src/workbench/panels/EditorVisualizerPane.tsx",
+        "../../../packages/editor/src/workbench/panels/EditorMobileTabBar.tsx",
       ];
       for (const relPath of gatedFiles) {
         const src = fs.readFileSync(path.resolve(import.meta.dirname, relPath), "utf8");
@@ -542,7 +551,7 @@ Model {
       assert.ok(
         simPlotSrc.includes("cursorReadout") &&
           simPlotSrc.includes("ReferenceLine") &&
-          simPlotSrc.includes("Norm [0,1]") &&
+          simPlotSrc.includes("Normalize [0, 1]") &&
           simPlotSrc.includes("variableStats"),
         "SimulationPlotViewer must support dual measurement cursors (C1/C2), [0,1] normalization, and variable statistics drawer",
       );
@@ -840,11 +849,16 @@ end DoublePendulum3D;
         path.resolve(import.meta.dirname, "../../../packages/cad-viewer/src/CadViewer.tsx"),
         "utf8",
       );
+      const cadPrimitivesSrc = fs.readFileSync(
+        path.resolve(import.meta.dirname, "../../../packages/cad-viewer/src/CadPrimitiveRenderers.tsx"),
+        "utf8",
+      );
       assert.ok(
-        cadViewerSrc.includes("ProceduralMeshObject") &&
-          cadViewerSrc.includes("tf.quaternion") &&
-          cadViewerSrc.includes("tf.color"),
-        "CadViewer must render ProceduralMeshObject without calling useGLTF on procedural:// URIs and apply MSL quaternion and dynamic color transforms",
+        cadViewerSrc.includes("SceneContents") &&
+          cadPrimitivesSrc.includes("ProceduralMeshObject") &&
+          cadPrimitivesSrc.includes("tf.quaternion") &&
+          cadPrimitivesSrc.includes("tf.color"),
+        "CadViewer/CadPrimitiveRenderers must render ProceduralMeshObject without calling useGLTF on procedural:// URIs and apply MSL quaternion and dynamic color transforms",
       );
 
       const instancedSrc = fs.readFileSync(
@@ -1373,8 +1387,16 @@ end DoublePendulum3D;
     });
 
     it("verifies CsvViewer and ViewerDispatcher dual-mode chart/table integration", () => {
-      const csvViewerSrc = fs.readFileSync(
+      const csvWrapperSrc = fs.readFileSync(
         path.resolve(import.meta.dirname, "../src/components/artifacts/CsvViewer.tsx"),
+        "utf8",
+      );
+      assert.ok(
+        csvWrapperSrc.includes("@modelscript/editor/internal/CsvViewer"),
+        "apps/web CsvViewer.tsx must re-export @modelscript/editor/internal/CsvViewer",
+      );
+      const csvViewerSrc = fs.readFileSync(
+        path.resolve(import.meta.dirname, "../../../packages/editor/src/internal/CsvViewer.tsx"),
         "utf8",
       );
       assert.ok(
@@ -1555,7 +1577,16 @@ end DoublePendulum3D;
       for (const viewerFile of viewers) {
         const fullPath = path.join(viewersDir, viewerFile);
         assert.ok(fs.existsSync(fullPath), `Viewer file ${viewerFile} must exist`);
-        const src = fs.readFileSync(fullPath, "utf8");
+        let src = fs.readFileSync(fullPath, "utf8");
+        const reexportMatch = /from\s+["']@modelscript\/editor\/internal\/([^"']+)["']/.exec(src);
+        if (reexportMatch?.[1]) {
+          const internalPath = path.resolve(
+            import.meta.dirname,
+            `../../../packages/editor/src/internal/${reexportMatch[1]}.tsx`,
+          );
+          assert.ok(fs.existsSync(internalPath), `Re-exported internal viewer ${reexportMatch[1]}.tsx must exist`);
+          src = fs.readFileSync(internalPath, "utf8");
+        }
         assert.ok(
           src.includes("__ARTIFACT_READY"),
           `Viewer ${viewerFile} must signal __ARTIFACT_READY for headless thumbnail captures and test probes`,

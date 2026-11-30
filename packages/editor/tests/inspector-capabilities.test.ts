@@ -50,4 +50,48 @@ describe("Inspector Dialect Normalization & Capability Gating", () => {
       ["domain", "rtm"],
     );
   });
+
+  it("omits heavy workbench-only tabs (calibrate, uq, repl) in embedded mode", () => {
+    const tabs = getAvailableInspectorSubtabs(
+      "mo",
+      { "pendulum.mo": "model Pendulum end Pendulum;" },
+      { embed: true, code: "model Pendulum Real x; equation der(x) = -x; end Pendulum;" },
+    );
+    assert.deepEqual(
+      tabs.map((t) => t.id),
+      ["domain"],
+    );
+
+    const multiFileTabs = getAvailableInspectorSubtabs(
+      "mo",
+      { "pendulum.mo": "...", "reqs.sysml": "requirement R1;" },
+      { embed: true, code: "model Pendulum end Pendulum;" },
+    );
+    assert.deepEqual(
+      multiFileTabs.map((t) => t.id),
+      ["domain", "thread", "rtm"],
+    );
+  });
+
+  it("gates RTM & Contracts on Modelica models to code with requirement/contract keywords or companion requirement files", () => {
+    const plainModelica = getAvailableInspectorSubtabs(
+      "modelica",
+      { "rc.mo": "model RC Real v; equation der(v) = -v; end RC;" },
+      { code: "model RC Real v; equation der(v) = -v; end RC;" },
+    );
+    assert.deepEqual(
+      plainModelica.map((t) => t.id),
+      ["domain", "calibrate", "uq", "repl"],
+    );
+
+    const contractModelica = getAvailableInspectorSubtabs(
+      "modelica",
+      { "rc.mo": "..." },
+      { code: "model RC // contract guarantee: v >= 0\n Real v; end RC;" },
+    );
+    assert.deepEqual(
+      contractModelica.map((t) => t.id),
+      ["domain", "calibrate", "rtm", "uq", "repl"],
+    );
+  });
 });

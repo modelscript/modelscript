@@ -53,12 +53,18 @@ export abstract class BaseCustomEditorProvider implements vscode.CustomTextEdito
       : undefined;
 
     const nonce = getNonce();
+    const isEsmModule =
+      options.scriptName.startsWith("webviews/") || (options as { isModule?: boolean }).isModule === true;
+    const scriptSrc = isEsmModule ? `${webview.cspSource} 'nonce-${nonce}'` : `'nonce-${nonce}'`;
+    const scriptTag = isEsmModule
+      ? `<script type="module" nonce="${nonce}" src="${scriptUri}"></script>`
+      : `<script nonce="${nonce}" src="${scriptUri}"></script>`;
 
     return `<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src ${webview.cspSource} data: blob:; style-src ${webview.cspSource} 'unsafe-inline'; script-src 'nonce-${nonce}'; connect-src ${webview.cspSource} https: http: ws: wss: data: blob:; worker-src 'self' blob:;">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src ${webview.cspSource} data: blob:; style-src ${webview.cspSource} 'unsafe-inline'; script-src ${scriptSrc}; connect-src ${webview.cspSource} https: http: ws: wss: data: blob:; worker-src 'self' blob:;">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>${options.title}</title>
   ${styleUri ? `<link rel="stylesheet" href="${styleUri}">` : ""}
@@ -67,7 +73,7 @@ export abstract class BaseCustomEditorProvider implements vscode.CustomTextEdito
 <body class="${options.bodyClass ?? "vscode-dark"}">
   <div id="${options.rootId ?? "root"}"></div>
   ${options.injectedGlobalJs ? `<script nonce="${nonce}">${options.injectedGlobalJs}</script>` : ""}
-  <script nonce="${nonce}" src="${scriptUri}"></script>
+  ${scriptTag}
 </body>
 </html>`;
   }

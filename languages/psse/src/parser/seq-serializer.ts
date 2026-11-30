@@ -56,9 +56,15 @@ export function serializePsseSeq(seqCase: PsseSeqCase, opts?: WriteSeqOptions): 
     lines.push("@! I, J, 'CKT', CC, RG1, XG1, R01, X01, RG2, XG2, R02, X02");
   }
   for (const t of seqCase.transformers) {
-    lines.push(
-      `${t.i}, ${t.j}, ${q(t.ckt)}, ${t.cc}, ${t.rg1}, ${t.xg1}, ${t.r01}, ${t.x01}, ${t.rg2}, ${t.xg2}, ${t.r02}, ${t.x02}`,
-    );
+    if ((t.k !== undefined && t.k > 0) || t.r03 !== undefined || t.x03 !== undefined) {
+      lines.push(
+        `${t.i}, ${t.j}, ${t.k ?? 0}, ${q(t.ckt)}, ${t.cc}, ${t.rg1}, ${t.xg1}, ${t.r01}, ${t.x01}, ${t.rg2}, ${t.xg2}, ${t.r02}, ${t.x02}, ${t.rg3 ?? 0}, ${t.xg3 ?? 0}, ${t.r03 ?? 0}, ${t.x03 ?? 0}`,
+      );
+    } else {
+      lines.push(
+        `${t.i}, ${t.j}, ${q(t.ckt)}, ${t.cc}, ${t.rg1}, ${t.xg1}, ${t.r01}, ${t.x01}, ${t.rg2}, ${t.xg2}, ${t.r02}, ${t.x02}`,
+      );
+    }
   }
   lines.push("0 / END OF SEQUENCE TRANSFORMER DATA");
 

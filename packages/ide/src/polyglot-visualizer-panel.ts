@@ -162,7 +162,7 @@ export class PolyglotVisualizerPanel extends BaseWebviewPanel {
       }
 
       if (!targetSource) {
-        const { PolyglotTransformer } = await import("@modelscript/runtime");
+        const { PolyglotTransformer } = await import("@modelscript/runtime/polyglot-transformer");
         const transformer = new PolyglotTransformer();
         targetSource = transformer.transform({ name: baseName }, this.targetLang);
       }
@@ -227,7 +227,7 @@ export class PolyglotVisualizerPanel extends BaseWebviewPanel {
     let domainCount = 8;
     let collisions = 0;
     try {
-      const { PolyglotTransformer } = await import("@modelscript/runtime");
+      const { PolyglotTransformer } = await import("@modelscript/runtime/polyglot-transformer");
       const transformer = new PolyglotTransformer() as unknown as {
         rules?:
           | {

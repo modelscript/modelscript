@@ -14,7 +14,7 @@ interface StaticCopyTarget {
   rename?: string;
 }
 
-const LANGUAGE_EXTENSIONS_MAP: Record<string, string[]> = {
+const BASE_LANGUAGE_EXTENSIONS_MAP: Record<string, string[]> = {
   adams: [".adm", ".cmd", ".acf"],
   aspen: [".bkp", ".inp", ".apw"],
   autosar: [".arxml"],
@@ -60,6 +60,69 @@ const LANGUAGE_EXTENSIONS_MAP: Record<string, string[]> = {
   urdf: [".urdf", ".sdf", ".xacro"],
   "verilog-a": [".va", ".vams"],
 };
+
+function parseLanguageTsExtensions(langDir: string): string[] {
+  const langTsPath = path.join(langDir, "src", "language.ts");
+  if (!fs.existsSync(langTsPath)) return [];
+  try {
+    const src = fs.readFileSync(langTsPath, "utf-8");
+    const match = src.match(/fileExtensions\s*:\s*\[([^\]]*)\]/);
+    if (!match?.[1]) return [];
+    const exts: string[] = [];
+    for (const token of match[1].matchAll(/["']([^"']+)["']/g)) {
+      if (token[1]) exts.push(token[1]);
+    }
+    return exts;
+  } catch {
+    return [];
+  }
+}
+
+function buildLanguageExtensionsMap(): Record<string, string[]> {
+  const result: Record<string, string[]> = { ...BASE_LANGUAGE_EXTENSIONS_MAP };
+  const languagesRoot = path.resolve(import.meta.dirname, "../../languages");
+  if (!fs.existsSync(languagesRoot)) return result;
+
+  for (const entry of fs.readdirSync(languagesRoot, { withFileTypes: true })) {
+    if (!entry.isDirectory()) continue;
+    const lang = entry.name;
+    const langDir = path.join(languagesRoot, lang);
+    const merged = new Set<string>();
+
+    const pkgPath = path.join(langDir, "package.json");
+    if (fs.existsSync(pkgPath)) {
+      try {
+        const pkg = JSON.parse(fs.readFileSync(pkgPath, "utf-8")) as {
+          modelscript?: { extensions?: unknown };
+        };
+        if (Array.isArray(pkg.modelscript?.extensions)) {
+          for (const ext of pkg.modelscript.extensions) {
+            if (typeof ext === "string" && ext.trim()) {
+              merged.add(ext.trim());
+            }
+          }
+        }
+      } catch {
+        // Ignore malformed package.json
+      }
+    }
+
+    for (const ext of parseLanguageTsExtensions(langDir)) {
+      merged.add(ext);
+    }
+
+    for (const ext of BASE_LANGUAGE_EXTENSIONS_MAP[lang] ?? []) {
+      merged.add(ext);
+    }
+
+    if (merged.size > 0) {
+      result[lang] = Array.from(merged);
+    }
+  }
+  return result;
+}
+
+const LANGUAGE_EXTENSIONS_MAP: Record<string, string[]> = buildLanguageExtensionsMap();
 
 function discoverAvailableFileIcons(): Record<string, string> {
   const iconsDir = path.resolve(import.meta.dirname, "public/file-icons");
@@ -358,7 +421,9 @@ function unifiedDocsPlugin(): Plugin {
             !norm.includes("/.vitepress/dist/") &&
             !norm.includes("/.vitepress/cache/") &&
             !norm.includes("/.vitepress/.temp/") &&
-            !norm.includes("/.temp/")
+            !norm.includes("/.temp/") &&
+            !norm.includes("/public/lsp/") &&
+            !norm.includes("/public/assets/docs-editor/")
           ) {
             triggerDocsBuild(false);
           }
@@ -482,7 +547,7 @@ function computeLanguageUiFingerprint(languagesRoot: string): { fingerprint: str
 function modelscriptLanguageUiPlugin(): Plugin {
   const virtualId = "virtual:modelscript-language-ui";
   const resolvedVirtualId = `\0${virtualId}`;
-  const cacheFilePath = path.resolve(import.meta.dirname, "node_modules/.cache/modelscript-language-ui-v1.json");
+  const cacheFilePath = path.resolve(import.meta.dirname, "node_modules/.cache/modelscript-language-ui-v3.json");
   let memCache: { fingerprint: string; code: string } | null = null;
   let inFlightLoad: Promise<string> | null = null;
 
@@ -551,7 +616,11 @@ function modelscriptLanguageUiPlugin(): Plugin {
             }),
           );
 
-          if (panel.targets.includes("modelscript")) {
+          if (
+            panel.targets.includes("editor") ||
+            (panel.targets as readonly string[]).includes("modelscript") ||
+            (panel.targets as readonly string[]).includes("ansatz")
+          ) {
             for (const key of [panel.languageId, `${panel.languageId}:${panel.id}`]) {
               if (!seenModelScriptKeys.has(key)) {
                 seenModelScriptKeys.add(key);

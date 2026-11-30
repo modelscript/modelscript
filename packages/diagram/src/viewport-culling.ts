@@ -137,6 +137,181 @@ export class SpatialGridIndex<T> {
 const viewportCullRafs = new WeakMap<object, number>();
 const culledGraphs = new WeakSet<object>();
 
+export interface ViewportCullingOptions {
+  detachOffscreenDom?: boolean | undefined;
+}
+
+interface ViewportCullingCache<
+  TNode extends ViewportCullingGraphNode = ViewportCullingGraphNode,
+  TEdge extends ViewportCullingGraphEdge = ViewportCullingGraphEdge,
+> {
+  index: SpatialGridIndex<TNode | TEdge>;
+  signature: string;
+  prevVisible: Set<TNode | TEdge>;
+  allTracked: Set<TNode | TEdge>;
+  detachedParents: Map<HTMLElement, Node>;
+  detachedCells: Map<TNode | TEdge, HTMLElement>;
+  prevDetach: boolean;
+}
+
+const viewportCullingCache = new WeakMap<object, ViewportCullingCache>();
+
+function reattachDetachedElements(cache: ViewportCullingCache | undefined): void {
+  if (!cache || cache.detachedParents.size === 0) return;
+  for (const [el, parent] of cache.detachedParents) {
+    if (typeof (parent as { appendChild?: unknown }).appendChild === "function") {
+      parent.appendChild(el);
+    }
+    if (el.style) {
+      el.style.visibility = "";
+    }
+  }
+  cache.detachedParents.clear();
+  cache.detachedCells.clear();
+}
+
+/**
+ * Invalidates the cached spatial culling index for a graph instance so the next
+ * culling pass performs a full rebuild.
+ */
+export function invalidateViewportCullingIndex(g: object): void {
+  if (g) {
+    reattachDetachedElements(viewportCullingCache.get(g));
+    viewportCullingCache.delete(g);
+  }
+}
+
+function mixSignatureInt(h1: number, h2: number, v: number): [number, number] {
+  const i = v | 0;
+  return [Math.imul(h1 ^ i, 16777619) >>> 0, Math.imul(h2 ^ (i + 0x9e3779b9), 2246822519) >>> 0];
+}
+
+function mixSignatureNum(h1: number, h2: number, n: number): [number, number] {
+  if (!Number.isFinite(n)) {
+    return mixSignatureInt(h1, h2, 0x7fffffff);
+  }
+  const q = Math.round(n * 16);
+  [h1, h2] = mixSignatureInt(h1, h2, q | 0);
+  return mixSignatureInt(h1, h2, Math.floor(q / 4294967296) | 0);
+}
+
+function mixSignatureStr(h1: number, h2: number, s: string): [number, number] {
+  const len = s.length;
+  [h1, h2] = mixSignatureInt(h1, h2, len);
+  if (len > 0) {
+    [h1, h2] = mixSignatureInt(h1, h2, s.charCodeAt(0));
+    [h1, h2] = mixSignatureInt(h1, h2, s.charCodeAt(len - 1));
+  }
+  return [h1, h2];
+}
+
+function scanGeometry<TNode extends ViewportCullingGraphNode, TEdge extends ViewportCullingGraphEdge>(
+  g: ViewportCullingGraph<TNode, TEdge>,
+  nodes: TNode[],
+  edges: TEdge[],
+  cacheToPopulate?: ViewportCullingCache<TNode, TEdge>,
+): string {
+  if (cacheToPopulate) {
+    cacheToPopulate.index.clear();
+    cacheToPopulate.allTracked.clear();
+  }
+
+  let h1 = 2166136261 >>> 0;
+  let h2 = 0x9e3779b9 >>> 0;
+  let trackedNodeCount = 0;
+  let trackedEdgeCount = 0;
+
+  for (let i = 0; i < nodes.length; i++) {
+    const node = nodes[i]!;
+    if (isEphemeralDiagramNode(node.id)) continue;
+    const pos = node.getPosition?.();
+    const size = node.getSize?.();
+    if (!pos || !size) continue;
+    trackedNodeCount++;
+    const w = size.width || 0;
+    const h = size.height || 0;
+    [h1, h2] = mixSignatureStr(h1, h2, node.id);
+    [h1, h2] = mixSignatureNum(h1, h2, pos.x);
+    [h1, h2] = mixSignatureNum(h1, h2, pos.y);
+    [h1, h2] = mixSignatureNum(h1, h2, w);
+    [h1, h2] = mixSignatureNum(h1, h2, h);
+
+    if (cacheToPopulate) {
+      cacheToPopulate.allTracked.add(node);
+      cacheToPopulate.index.insert(node, {
+        minX: pos.x,
+        minY: pos.y,
+        maxX: pos.x + w,
+        maxY: pos.y + h,
+      });
+    }
+  }
+
+  for (let i = 0; i < edges.length; i++) {
+    const edge = edges[i]!;
+    const src = edge.getSourcePoint?.();
+    const tgt = edge.getTargetPoint?.();
+    const verts = edge.getVertices?.() ?? [];
+    const routePts = g.findViewByCell?.(edge)?.routePoints ?? [];
+    if (!src && !tgt && verts.length === 0 && routePts.length === 0) continue;
+
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    const includePoint = (pt: { x: number; y: number } | null | undefined) => {
+      if (!pt || !Number.isFinite(pt.x) || !Number.isFinite(pt.y)) return;
+      if (pt.x < minX) minX = pt.x;
+      if (pt.y < minY) minY = pt.y;
+      if (pt.x > maxX) maxX = pt.x;
+      if (pt.y > maxY) maxY = pt.y;
+    };
+    includePoint(src);
+    includePoint(tgt);
+    for (let j = 0; j < verts.length; j++) includePoint(verts[j]);
+    for (let j = 0; j < routePts.length; j++) includePoint(routePts[j]);
+    if (!Number.isFinite(minX)) continue;
+
+    trackedEdgeCount++;
+    [h1, h2] = mixSignatureStr(h1, h2, edge.id);
+    if (src) {
+      [h1, h2] = mixSignatureNum(h1, h2, src.x);
+      [h1, h2] = mixSignatureNum(h1, h2, src.y);
+    } else {
+      [h1, h2] = mixSignatureInt(h1, h2, -1);
+    }
+    if (tgt) {
+      [h1, h2] = mixSignatureNum(h1, h2, tgt.x);
+      [h1, h2] = mixSignatureNum(h1, h2, tgt.y);
+    } else {
+      [h1, h2] = mixSignatureInt(h1, h2, -2);
+    }
+    [h1, h2] = mixSignatureInt(h1, h2, verts.length);
+    for (let j = 0; j < verts.length; j++) {
+      const v = verts[j]!;
+      [h1, h2] = mixSignatureNum(h1, h2, v.x);
+      [h1, h2] = mixSignatureNum(h1, h2, v.y);
+    }
+    [h1, h2] = mixSignatureInt(h1, h2, routePts.length);
+    for (let j = 0; j < routePts.length; j++) {
+      const rp = routePts[j]!;
+      [h1, h2] = mixSignatureNum(h1, h2, rp.x);
+      [h1, h2] = mixSignatureNum(h1, h2, rp.y);
+    }
+
+    if (cacheToPopulate) {
+      cacheToPopulate.allTracked.add(edge);
+      cacheToPopulate.index.insert(edge, { minX, minY, maxX, maxY });
+    }
+  }
+
+  const signature = `${trackedNodeCount}:${trackedEdgeCount}:${h1}:${h2}`;
+  if (cacheToPopulate) {
+    cacheToPopulate.signature = signature;
+  }
+  return signature;
+}
+
 function escapeAttrValue(value: string): string {
   if (typeof CSS !== "undefined" && typeof CSS.escape === "function") {
     return CSS.escape(value);
@@ -187,12 +362,12 @@ export function scheduleViewportCulling<
 
 /**
  * Evaluates node and edge bounding boxes against the current visible viewport rectangle in graph coordinates
- * and sets visibility: hidden on elements outside the viewport buffer for large diagrams (>250 nodes).
+ * and hides or detaches elements outside the viewport buffer for large diagrams (>250 nodes).
  */
 export function performViewportCulling<
   TNode extends ViewportCullingGraphNode,
   TEdge extends ViewportCullingGraphEdge = ViewportCullingGraphEdge,
->(g: ViewportCullingGraph<TNode, TEdge>) {
+>(g: ViewportCullingGraph<TNode, TEdge>, options?: ViewportCullingOptions) {
   if (!g || g.disposed || typeof document === "undefined") return;
   const container = g.container;
   if (!container) return;
@@ -208,6 +383,8 @@ export function performViewportCulling<
   const nodes = g.getNodes();
   const edges = typeof g.getEdges === "function" ? g.getEdges() : [];
   if (nodes.length <= 250) {
+    reattachDetachedElements(viewportCullingCache.get(g));
+    viewportCullingCache.delete(g);
     if (culledGraphs.has(g)) {
       culledGraphs.delete(g);
       for (const node of nodes) {
@@ -228,6 +405,9 @@ export function performViewportCulling<
   }
   culledGraphs.add(g);
 
+  const shouldDetach =
+    options?.detachOffscreenDom === true || (options?.detachOffscreenDom !== false && nodes.length > 500);
+
   const width = (typeof g.getWidth === "function" ? g.getWidth() : 0) || (container as HTMLElement).clientWidth || 800;
   const height =
     (typeof g.getHeight === "function" ? g.getHeight() : 0) || (container as HTMLElement).clientHeight || 600;
@@ -241,64 +421,90 @@ export function performViewportCulling<
     maxY: (-ty + height) / sy + buffer,
   };
 
-  const spatialIndex = new SpatialGridIndex<TNode | TEdge>(256);
-  const trackedNodes: TNode[] = [];
-  for (const node of nodes) {
-    if (isEphemeralDiagramNode(node.id)) continue;
-    const pos = node.getPosition?.();
-    const size = node.getSize?.();
-    if (!pos || !size) continue;
-    trackedNodes.push(node);
-    spatialIndex.insert(node, {
-      minX: pos.x,
-      minY: pos.y,
-      maxX: pos.x + (size.width || 0),
-      maxY: pos.y + (size.height || 0),
-    });
-  }
-
-  const trackedEdges: TEdge[] = [];
-  for (const edge of edges) {
-    const src = edge.getSourcePoint?.();
-    const tgt = edge.getTargetPoint?.();
-    const verts = edge.getVertices?.() ?? [];
-    const routePts = g.findViewByCell?.(edge)?.routePoints ?? [];
-    if (!src && !tgt && verts.length === 0 && routePts.length === 0) continue;
-
-    let minX = Infinity;
-    let minY = Infinity;
-    let maxX = -Infinity;
-    let maxY = -Infinity;
-    const includePoint = (pt: { x: number; y: number } | null | undefined) => {
-      if (!pt || !Number.isFinite(pt.x) || !Number.isFinite(pt.y)) return;
-      if (pt.x < minX) minX = pt.x;
-      if (pt.y < minY) minY = pt.y;
-      if (pt.x > maxX) maxX = pt.x;
-      if (pt.y > maxY) maxY = pt.y;
+  let cache = viewportCullingCache.get(g) as ViewportCullingCache<TNode, TEdge> | undefined;
+  let isRebuild = false;
+  if (!cache) {
+    cache = {
+      index: new SpatialGridIndex<TNode | TEdge>(256),
+      signature: "",
+      prevVisible: new Set<TNode | TEdge>(),
+      allTracked: new Set<TNode | TEdge>(),
+      detachedParents: new Map<HTMLElement, Node>(),
+      detachedCells: new Map<TNode | TEdge, HTMLElement>(),
+      prevDetach: shouldDetach,
     };
-    includePoint(src);
-    includePoint(tgt);
-    for (const v of verts) includePoint(v);
-    for (const rp of routePts) includePoint(rp);
-    if (!Number.isFinite(minX)) continue;
-    trackedEdges.push(edge);
-    spatialIndex.insert(edge, { minX, minY, maxX, maxY });
+    scanGeometry(g, nodes, edges, cache);
+    viewportCullingCache.set(g, cache as ViewportCullingCache);
+    isRebuild = true;
+  } else {
+    const signature = scanGeometry(g, nodes, edges);
+    if (signature !== cache.signature) {
+      reattachDetachedElements(cache as ViewportCullingCache);
+      scanGeometry(g, nodes, edges, cache);
+      isRebuild = true;
+    } else if (cache.prevDetach !== shouldDetach) {
+      if (!shouldDetach) {
+        reattachDetachedElements(cache as ViewportCullingCache);
+      }
+      isRebuild = true;
+    }
+    cache.prevDetach = shouldDetach;
   }
 
-  const visibleCells = spatialIndex.query(visibleBounds);
+  const nextVisible = cache.index.query(visibleBounds);
 
-  const applyVisibility = (cell: TNode | TEdge) => {
-    const isVisible = visibleCells.has(cell);
-    const el = findCellElement(g, cell);
+  const setCellVisible = (cell: TNode | TEdge, visible: boolean) => {
+    const el = findCellElement(g, cell) ?? cache.detachedCells.get(cell) ?? null;
     if (!el) return;
-    const currentlyHidden = el.style.visibility === "hidden";
-    if (isVisible && currentlyHidden) {
-      el.style.visibility = "";
-    } else if (!isVisible && !currentlyHidden) {
+    if (visible) {
+      if (cache.detachedParents.has(el)) {
+        const parent = cache.detachedParents.get(el)!;
+        if (typeof (parent as { appendChild?: unknown }).appendChild === "function") {
+          parent.appendChild(el);
+        }
+        cache.detachedParents.delete(el);
+        cache.detachedCells.delete(cell);
+        if (el.style) {
+          el.style.visibility = "";
+        }
+      } else if (el.style.visibility === "hidden") {
+        el.style.visibility = "";
+      }
+      return;
+    }
+
+    if (shouldDetach) {
+      if (cache.detachedParents.has(el)) return;
+      const parent = el.parentNode;
+      if (parent && typeof (parent as { removeChild?: unknown }).removeChild === "function") {
+        cache.detachedParents.set(el, parent);
+        cache.detachedCells.set(cell, el);
+        parent.removeChild(el);
+        return;
+      }
+    }
+
+    if (el.style.visibility !== "hidden") {
       el.style.visibility = "hidden";
     }
   };
 
-  for (const node of trackedNodes) applyVisibility(node);
-  for (const edge of trackedEdges) applyVisibility(edge);
+  if (isRebuild) {
+    for (const cell of cache.allTracked) {
+      setCellVisible(cell, nextVisible.has(cell));
+    }
+  } else {
+    for (const cell of cache.prevVisible) {
+      if (!nextVisible.has(cell)) {
+        setCellVisible(cell, false);
+      }
+    }
+    for (const cell of nextVisible) {
+      if (!cache.prevVisible.has(cell)) {
+        setCellVisible(cell, true);
+      }
+    }
+  }
+
+  cache.prevVisible = nextVisible;
 }

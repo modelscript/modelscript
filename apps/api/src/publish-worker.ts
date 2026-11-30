@@ -29,6 +29,7 @@ import { LibraryDatabase } from "./database.js";
 import { enqueueBtxDerivation } from "./routes/btx.js";
 import { collectPackageSourceFiles, compileDatasetShards } from "./services/dataset-compiler.js";
 import { DiskAnnMemoryService } from "./services/diskann-memory.js";
+import { evaluatePublishedRlvrEnvironment, writeRlvrCardArtifact } from "./services/rlvr-publish-ci.js";
 import { LibraryStorage } from "./storage.js";
 import { convertStepBufferToJson } from "./util/cad-converter.js";
 import { extractModelicaComponentsFromSource } from "./util/class-source-inspector.js";
@@ -920,11 +921,36 @@ process.on(
       } catch (mlErr) {
         console.warn(`[publish] DiskANN / dataset shard indexing skipped for ${name}@${version}:`, mlErr);
       }
+
+      // Automated RLVR Anti-Hack Publish CI (zero-overhead no-op for non-RLVR packages)
+      let rlvrCiSummary: { badge: string; passed: boolean; cardPath: string } | undefined;
+      try {
+        const rlvrReport = await evaluatePublishedRlvrEnvironment(libraryPath);
+        if (rlvrReport) {
+          const cardPath = writeRlvrCardArtifact(libraryPath, rlvrReport);
+          rlvrCiSummary = {
+            badge: rlvrReport.ciBadge,
+            passed: rlvrReport.passed,
+            cardPath: path.relative(libraryPath, cardPath),
+          };
+          console.log(
+            `[publish] ${name}@${version}: RLVR Anti-Hack CI badge=${rlvrReport.ciBadge} ` +
+              `(passed=${rlvrReport.passed}, p50=${rlvrReport.p50Ms}ms, p95=${rlvrReport.p95Ms}ms, ` +
+              `sha256=${rlvrReport.manifestSha256.slice(0, 12)}, card=${rlvrCiSummary.cardPath}).`,
+          );
+        }
+      } catch (rlvrErr) {
+        console.warn(`[publish] RLVR Anti-Hack Publish CI skipped for ${name}@${version}:`, rlvrErr);
+      }
       // -----------------------------------
       // -----------------------------------
 
       console.log(`[publish] ${name}@${version}: completed — ${classCount} classes processed.`);
-      process.send?.({ type: "complete", classesProcessed: classCount });
+      process.send?.({
+        type: "complete",
+        classesProcessed: classCount,
+        ...(rlvrCiSummary ? { rlvrCi: rlvrCiSummary } : {}),
+      });
     } catch (err) {
       exitCode = 1;
       const msg = err instanceof Error ? err.stack || err.message : String(err);

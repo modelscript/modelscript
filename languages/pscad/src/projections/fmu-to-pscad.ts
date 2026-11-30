@@ -62,25 +62,42 @@ export function fmuToPscad(model: FmuModelStub): PscadProjectionResult {
     xmlLines.push(`    <param name="${pName}" value="${pVal}" />`);
   }
 
-  // Graphical Canvas Pins
+  // Component Ports aligned to PSCAD 18 px grid with explicit pos, kind, dim
+  const gridHalfHeight = Math.max(36, Math.ceil(Math.max(inputs.length, outputs.length, 1) / 2) * 18);
+  let pinY = -18;
+  for (const inp of inputs) {
+    const pinName = sanitizePscadIdent(inp.name);
+    xmlLines.push(`    <port name="${pinName}" pos="-36, ${pinY}" kind="signal" dim="1" />`);
+    pinY += 18;
+  }
+  pinY = -18;
+  for (const out of outputs) {
+    const pinName = sanitizePscadIdent(out.name);
+    xmlLines.push(`    <port name="${pinName}" pos="36, ${pinY}" kind="signal" dim="1" />`);
+    pinY += 18;
+  }
+
+  // Graphical Canvas Pins (aligned to 18 px grid)
   xmlLines.push(`    <graphics>`);
-  xmlLines.push(`      <rect left="-40" top="-40" right="40" bottom="40" color="Navy" fill="LightBlue" />`);
+  xmlLines.push(
+    `      <rect left="-36" top="-${gridHalfHeight}" right="36" bottom="${gridHalfHeight}" color="Navy" fill="LightBlue" />`,
+  );
   xmlLines.push(`      <text x="0" y="0" align="center" text="${compName}" />`);
 
   // Left side input pins
-  let pinY = -20;
+  pinY = -18;
   for (const inp of inputs) {
     const pinName = sanitizePscadIdent(inp.name);
-    xmlLines.push(`      <port name="${pinName}" type="in" x="-40" y="${pinY}" />`);
-    pinY += 20;
+    xmlLines.push(`      <port name="${pinName}" type="in" x="-36" y="${pinY}" />`);
+    pinY += 18;
   }
 
   // Right side output pins
-  pinY = -20;
+  pinY = -18;
   for (const out of outputs) {
     const pinName = sanitizePscadIdent(out.name);
-    xmlLines.push(`      <port name="${pinName}" type="out" x="40" y="${pinY}" />`);
-    pinY += 20;
+    xmlLines.push(`      <port name="${pinName}" type="out" x="36" y="${pinY}" />`);
+    pinY += 18;
   }
 
   xmlLines.push(`    </graphics>`);

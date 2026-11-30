@@ -37,6 +37,18 @@ export interface EmbedOptions {
   embedToken?: string;
   /** Wheel / scroll zoom interception policy */
   zoomMode?: ZoomInterceptionMode;
+  /** Accessible iframe title attribute */
+  title?: string;
+  /** Render the embedded editor in read-only mode */
+  readOnly?: boolean;
+  /** Toolbar/controls visibility mode (e.g. "none") */
+  controls?: string;
+  /** Optional explicit iframe src override (http/https or relative path) */
+  src?: string;
+  /** Explicit CSS height for the iframe (defaults to "100%") */
+  height?: string;
+  /** Optional iframe sandbox attribute value */
+  sandbox?: string;
 }
 
 export type EmbedEventHandler<T = unknown> = (data: T) => void;
@@ -97,23 +109,60 @@ export class ModelScriptEmbed {
       this.targetOrigin = parsed.origin;
     }
 
-    const queryParams = new URLSearchParams();
-    if (options.snippetId) queryParams.set("modelscript", options.snippetId);
-    if (options.artifactId) queryParams.set("fromArtifact", String(options.artifactId));
-    if (options.embedToken) queryParams.set("embed_token", options.embedToken);
-    if (options.theme) queryParams.set("theme", options.theme);
-    const qs = queryParams.toString();
+    let iframeSrc = "";
+    const trimmedSrc = options.src?.trim();
+    if (trimmedSrc) {
+      if (trimmedSrc.startsWith("//")) {
+        throw new Error(`Invalid embed src URL: ${trimmedSrc}`);
+      }
+      if (trimmedSrc.startsWith("/") && !fallbackOrigin) {
+        const [beforeHash, hashSuffix] = trimmedSrc.split("#");
+        const [pathOnly, rawQs] = (beforeHash ?? "").split("?");
+        const sp = new URLSearchParams(rawQs ?? "");
+        if (options.theme && !sp.has("theme")) sp.set("theme", options.theme);
+        if (options.controls && !sp.has("controls")) sp.set("controls", options.controls);
+        if (options.readOnly && !sp.has("readOnly")) sp.set("readOnly", "1");
+        const qsStr = sp.toString();
+        iframeSrc = `${pathOnly}${qsStr ? `?${qsStr}` : ""}${hashSuffix !== undefined ? `#${hashSuffix}` : ""}`;
+        this.targetOrigin = "";
+      } else {
+        const parsedSrc = fallbackOrigin ? new URL(trimmedSrc, fallbackOrigin) : new URL(trimmedSrc);
+        if (parsedSrc.protocol !== "http:" && parsedSrc.protocol !== "https:") {
+          throw new Error(`Invalid embed src protocol: ${parsedSrc.protocol}`);
+        }
+        if (options.theme && !parsedSrc.searchParams.has("theme")) parsedSrc.searchParams.set("theme", options.theme);
+        if (options.controls && !parsedSrc.searchParams.has("controls")) {
+          parsedSrc.searchParams.set("controls", options.controls);
+        }
+        if (options.readOnly && !parsedSrc.searchParams.has("readOnly")) parsedSrc.searchParams.set("readOnly", "1");
+        this.targetOrigin = parsedSrc.origin;
+        iframeSrc = parsedSrc.toString();
+      }
+    } else {
+      const queryParams = new URLSearchParams();
+      if (options.snippetId) queryParams.set("modelscript", options.snippetId);
+      if (options.artifactId) queryParams.set("fromArtifact", String(options.artifactId));
+      if (options.embedToken) queryParams.set("embed_token", options.embedToken);
+      if (options.theme) queryParams.set("theme", options.theme);
+      if (options.controls) queryParams.set("controls", options.controls);
+      if (options.readOnly) queryParams.set("readOnly", "1");
+      const qs = queryParams.toString();
 
-    const token = options.snippetId && !options.code ? "" : compressEmbedPayload(payload);
-    const hashPart = token ? `#m=${token}` : "";
-    const iframeSrc = `${origin}/embed/editor${qs ? `?${qs}` : ""}${hashPart}`;
+      const token = options.snippetId && !options.code ? "" : compressEmbedPayload(payload);
+      const hashPart = token ? `#m=${token}` : "";
+      iframeSrc = `${origin}/embed/editor${qs ? `?${qs}` : ""}${hashPart}`;
+    }
 
     this.iframe = document.createElement("iframe");
     this.iframe.src = iframeSrc;
+    this.iframe.title = options.title ?? "ModelScript Embedded Editor";
     this.iframe.style.width = "100%";
-    this.iframe.style.height = "100%";
+    this.iframe.style.height = options.height ?? "100%";
     this.iframe.style.border = "none";
     this.iframe.setAttribute("allow", "clipboard-read; clipboard-write; xr-spatial-tracking; fullscreen");
+    if (options.sandbox !== undefined) {
+      this.iframe.setAttribute("sandbox", options.sandbox);
+    }
 
     this.messageHandler = (ev: MessageEvent) => {
       if (!ev.data || typeof ev.data !== "object") return;
@@ -149,6 +198,7 @@ export class ModelScriptEmbed {
   public postMessage(msg: HostToEmbedMessage): void {
     if (!this.isReady) {
       this.pendingMessages.push(msg);
+      return;
     }
     if (this.iframe.contentWindow && this.targetOrigin) {
       this.iframe.contentWindow.postMessage(msg, this.targetOrigin);

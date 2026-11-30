@@ -20,6 +20,7 @@ import { StaticTapeBuilder, evaluateTapeForward, evaluateTapeReverse } from "@mo
 import { ArenaSimulator, simulateArena } from "../../core/simulate-arena.js";
 import type { SolverOptions } from "../../core/solver-options.js";
 import type { MonteCarloOptions, RandomVariable } from "../../uq/monte-carlo.js";
+import { wasmSqpBfgsUpdate, wasmSqpKktStep } from "../../wasm/simulate-wasm.js";
 import {
   ProgressiveHedging,
   SampleAverageApproximation,
@@ -267,11 +268,10 @@ function sqpSolve(
   const z = new Float64Array(z0);
   const costHistory: number[] = [];
 
-  // BFGS Hessian approximation — start with identity
-  const H = new Array<Float64Array>(n);
+  // BFGS Hessian approximation — start with identity (flat row-major n x n)
+  const H = new Float64Array(n * n);
   for (let i = 0; i < n; i++) {
-    H[i] = new Float64Array(n);
-    H[i]![i] = 1.0;
+    H[i * n + i] = 1.0;
   }
 
   const grad = new Float64Array(n);
@@ -371,12 +371,15 @@ function sqpSolve(
   let converged = false;
   let iter: number;
 
+  const JFlat = new Float64Array(nEq * n);
   const J = new Array<Float64Array>(nEq);
-  for (let i = 0; i < nEq; i++) J[i] = new Float64Array(n);
+  for (let i = 0; i < nEq; i++) J[i] = JFlat.subarray(i * n, (i + 1) * n);
+  const JNextFlat = new Float64Array(nEq * n);
   const JNext = new Array<Float64Array>(nEq);
-  for (let i = 0; i < nEq; i++) JNext[i] = new Float64Array(n);
+  for (let i = 0; i < nEq; i++) JNext[i] = JNextFlat.subarray(i * n, (i + 1) * n);
   const lagGradPrev = new Float64Array(n);
   const lagGradCurr = new Float64Array(n);
+  const d = new Float64Array(n);
 
   evalConstraints(z, c);
   computeGrad(z, grad);
@@ -407,41 +410,42 @@ function sqpSolve(
     //   [H   J'] [d     ]   [-grad]
     //   [J   0 ] [lambda] = [-c   ]
 
-    const kktSize = n + nEq;
-    const KKT = new Float64Array(kktSize * kktSize);
+    if (!wasmSqpKktStep(n, nEq, H, JFlat, grad, c, z, lb, ub, d, lambda)) {
+      const kktSize = n + nEq;
+      const KKT = new Float64Array(kktSize * kktSize);
 
-    // Fill H block
-    for (let i = 0; i < n; i++) {
-      for (let j = 0; j < n; j++) {
-        KKT[i * kktSize + j] = H[i]![j]!;
+      // Fill H block
+      for (let i = 0; i < n; i++) {
+        KKT.set(H.subarray(i * n, (i + 1) * n), i * kktSize);
       }
-    }
-    // Fill J and J' blocks
-    for (let i = 0; i < nEq; i++) {
-      for (let j = 0; j < n; j++) {
-        KKT[(n + i) * kktSize + j] = J[i]![j]!;
-        KKT[j * kktSize + (n + i)] = J[i]![j]!;
+      // Fill J and J' blocks
+      for (let i = 0; i < nEq; i++) {
+        for (let j = 0; j < n; j++) {
+          const val = J[i]![j]!;
+          KKT[(n + i) * kktSize + j] = val;
+          KKT[j * kktSize + (n + i)] = val;
+        }
       }
-    }
 
-    // RHS
-    const rhs = new Float64Array(kktSize);
-    for (let i = 0; i < n; i++) rhs[i] = -grad[i]!;
-    for (let i = 0; i < nEq; i++) rhs[n + i] = -c[i]!;
+      // RHS
+      const rhs = new Float64Array(kktSize);
+      for (let i = 0; i < n; i++) rhs[i] = -grad[i]!;
+      for (let i = 0; i < nEq; i++) rhs[n + i] = -c[i]!;
 
-    // Solve via LU
-    const lu = luFactorFlat(KKT, kktSize);
-    luSolveFlat(lu, rhs);
+      // Solve via LU
+      const lu = luFactorFlat(KKT, kktSize);
+      luSolveFlat(lu, rhs);
 
-    const d = rhs.subarray(0, n);
-    // Update multiplier estimates from QP KKT solution
-    for (let i = 0; i < nEq; i++) lambda[i] = rhs[n + i]!;
+      d.set(rhs.subarray(0, n));
+      // Update multiplier estimates from QP KKT solution
+      for (let i = 0; i < nEq; i++) lambda[i] = rhs[n + i]!;
 
-    // Project step onto box constraints
-    for (let i = 0; i < n; i++) {
-      const newZ = z[i]! + d[i]!;
-      if (newZ < lb[i]!) d[i] = lb[i]! - z[i]!;
-      if (newZ > ub[i]!) d[i] = ub[i]! - z[i]!;
+      // Project step onto box constraints
+      for (let i = 0; i < n; i++) {
+        const newZ = z[i]! + d[i]!;
+        if (newZ < lb[i]!) d[i] = lb[i]! - z[i]!;
+        if (newZ > ub[i]!) d[i] = ub[i]! - z[i]!;
+      }
     }
 
     // Re-check KKT stationarity with updated QP multipliers
@@ -491,9 +495,7 @@ function sqpSolve(
     computeJacobianAt(z, c, JNext);
     computeLagrangianGrad(grad, JNext, lambda, lagGradCurr);
 
-    for (let i = 0; i < nEq; i++) {
-      J[i]!.set(JNext[i]!);
-    }
+    JFlat.set(JNextFlat);
 
     // ── BFGS update using Lagrangian gradient difference ──
     const s = new Float64Array(n);
@@ -503,33 +505,37 @@ function sqpSolve(
       y[i] = lagGradCurr[i]! - lagGradPrev[i]!;
     }
 
-    const Hs = new Float64Array(n);
-    for (let i = 0; i < n; i++) {
-      let sum = 0;
-      for (let j = 0; j < n; j++) sum += H[i]![j]! * s[j]!;
-      Hs[i] = sum;
-    }
-    let sHs = 0;
-    let sy = 0;
-    for (let i = 0; i < n; i++) {
-      sHs += s[i]! * Hs[i]!;
-      sy += s[i]! * y[i]!;
-    }
-
-    // Powell's damped BFGS modification to maintain positive definiteness
-    if (sHs > 1e-12) {
-      if (sy < 0.2 * sHs) {
-        const theta = (0.8 * sHs) / (sHs - sy);
-        sy = 0;
-        for (let i = 0; i < n; i++) {
-          y[i] = theta * y[i]! + (1 - theta) * Hs[i]!;
-          sy += s[i]! * y[i]!;
-        }
+    if (!wasmSqpBfgsUpdate(n, H, s, y)) {
+      const Hs = new Float64Array(n);
+      for (let i = 0; i < n; i++) {
+        let sum = 0;
+        const rowOff = i * n;
+        for (let j = 0; j < n; j++) sum += H[rowOff + j]! * s[j]!;
+        Hs[i] = sum;
       }
-      if (sy > 1e-12) {
-        for (let i = 0; i < n; i++) {
-          for (let j = 0; j < n; j++) {
-            H[i]![j] = H[i]![j]! + (y[i]! * y[j]!) / sy - (Hs[i]! * Hs[j]!) / sHs;
+      let sHs = 0;
+      let sy = 0;
+      for (let i = 0; i < n; i++) {
+        sHs += s[i]! * Hs[i]!;
+        sy += s[i]! * y[i]!;
+      }
+
+      // Powell's damped BFGS modification to maintain positive definiteness
+      if (sHs > 1e-12) {
+        if (sy < 0.2 * sHs) {
+          const theta = (0.8 * sHs) / (sHs - sy);
+          sy = 0;
+          for (let i = 0; i < n; i++) {
+            y[i] = theta * y[i]! + (1 - theta) * Hs[i]!;
+            sy += s[i]! * y[i]!;
+          }
+        }
+        if (sy > 1e-12) {
+          for (let i = 0; i < n; i++) {
+            const rowOff = i * n;
+            for (let j = 0; j < n; j++) {
+              H[rowOff + j] = H[rowOff + j]! + (y[i]! * y[j]!) / sy - (Hs[i]! * Hs[j]!) / sHs;
+            }
           }
         }
       }

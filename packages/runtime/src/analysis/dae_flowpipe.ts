@@ -11,9 +11,11 @@
  *   - Guaranteed Taylor model reachability tubes for semi-explicit and implicit DAEs.
  */
 
+import { getDefaultWasmExports } from "../dae/wasm_loader.js";
 import type { VerificationVerdict } from "../formal/verdict.js";
 import { ivAdd, ivMul, ivSub } from "./outward_rounding.js";
 import { Interval, addMachineEps, subMachineEps } from "./wasm_interval.js";
+import { Zonotope } from "./wasm_zonotope.js";
 
 export interface DaeSystem {
   /** Dimension of differential state vector x */
@@ -316,6 +318,279 @@ export class RigorousKrawczyk {
   }
 }
 
+interface TaylorRemainderWasmExports {
+  memory: { buffer: ArrayBuffer };
+  alloc?: (size: number) => number;
+  free?: (ptr: number) => void;
+  atomicChunkAlloc?: (size: number) => number;
+  atomicChunkFree?: (ptr: number) => void;
+  flowpipe_taylor_remainder_step?: (
+    dim: number,
+    numGens: number,
+    centerPtr: number,
+    gensPtr: number,
+    phiMatPtr: number,
+    inNumGens: number,
+    inCenterPtr: number,
+    inGensPtr: number,
+    linPointPtr: number,
+    domLoPtr: number,
+    domHiPtr: number,
+    hessAbsMaxPtr: number,
+    jacDiffPtr: number,
+    remRadPtr: number,
+    dtScale: number,
+    maxGens: number,
+    outCenterPtr: number,
+    outGensPtr: number,
+    outLoPtr: number,
+    outHiPtr: number,
+    outRemRadPtr: number,
+  ) => number;
+}
+
+function getTaylorRemainderWasmExports(): TaylorRemainderWasmExports | null {
+  try {
+    return (getDefaultWasmExports() as TaylorRemainderWasmExports | null) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+function getTaylorRemainderAllocator(
+  wasm: TaylorRemainderWasmExports,
+): { alloc: (bytes: number) => number; free: (ptr: number) => void } | null {
+  if (typeof wasm.atomicChunkAlloc === "function" && typeof wasm.atomicChunkFree === "function") {
+    return { alloc: wasm.atomicChunkAlloc, free: wasm.atomicChunkFree };
+  }
+  if (typeof wasm.alloc === "function" && typeof wasm.free === "function") {
+    return { alloc: wasm.alloc, free: wasm.free };
+  }
+  return null;
+}
+
+interface TaylorRemainderStepInput {
+  zonotope: Zonotope;
+  phiMat: number[][];
+  inCenter?: number[] | undefined;
+  inGenerators?: number[][] | undefined;
+  linPoint?: number[] | undefined;
+  domBox?: Interval[] | undefined;
+  jacDiff?: number[] | undefined;
+  remRad?: number[] | undefined;
+  dtScale: number;
+  maxGens: number;
+}
+
+interface TaylorRemainderStepOutput {
+  zonotope: Zonotope;
+  lo: number[];
+  hi: number[];
+}
+
+function runTaylorRemainderStepWasm(input: TaylorRemainderStepInput): TaylorRemainderStepOutput | null {
+  const { zonotope, phiMat, inCenter, inGenerators, linPoint, domBox, jacDiff, remRad, dtScale, maxGens } = input;
+  const dim = zonotope.dim;
+  const numGens = zonotope.generatorCount;
+  if (dim <= 0 || phiMat.length !== dim) {
+    return null;
+  }
+
+  const wasm = getTaylorRemainderWasmExports();
+  const allocator =
+    wasm && typeof wasm.flowpipe_taylor_remainder_step === "function" ? getTaylorRemainderAllocator(wasm) : null;
+  if (!wasm || !allocator || typeof wasm.flowpipe_taylor_remainder_step !== "function") {
+    return null;
+  }
+
+  const inNumGens = inGenerators ? inGenerators.length : 0;
+  const hasInCenter = Boolean(inCenter && inCenter.length >= dim);
+  const hasLinPoint = Boolean(linPoint && linPoint.length >= dim);
+  const hasDom = Boolean(domBox && domBox.length >= dim);
+  const hasJacDiff = Boolean(jacDiff && jacDiff.length >= dim * dim);
+  const hasRemRad = Boolean(remRad && remRad.length >= dim);
+
+  const worstOutGens = Math.max(1, numGens + inNumGens + dim, maxGens > 0 ? Math.max(maxGens, dim) : 0);
+
+  let centerPtr = 0;
+  let gensPtr = 0;
+  let phiMatPtr = 0;
+  let inCenterPtr = 0;
+  let inGensPtr = 0;
+  let linPointPtr = 0;
+  let domLoPtr = 0;
+  let domHiPtr = 0;
+  let jacDiffPtr = 0;
+  let remRadPtr = 0;
+  let outCenterPtr = 0;
+  let outGensPtr = 0;
+  let outLoPtr = 0;
+  let outHiPtr = 0;
+
+  try {
+    centerPtr = allocator.alloc(dim * 8);
+    if (numGens > 0) gensPtr = allocator.alloc(dim * numGens * 8);
+    phiMatPtr = allocator.alloc(dim * dim * 8);
+    if (hasInCenter) inCenterPtr = allocator.alloc(dim * 8);
+    if (inNumGens > 0) inGensPtr = allocator.alloc(dim * inNumGens * 8);
+    if (hasLinPoint) linPointPtr = allocator.alloc(dim * 8);
+    if (hasDom) {
+      domLoPtr = allocator.alloc(dim * 8);
+      domHiPtr = allocator.alloc(dim * 8);
+    }
+    if (hasJacDiff) jacDiffPtr = allocator.alloc(dim * dim * 8);
+    if (hasRemRad) remRadPtr = allocator.alloc(dim * 8);
+
+    outCenterPtr = allocator.alloc(dim * 8);
+    outGensPtr = allocator.alloc(dim * worstOutGens * 8);
+    outLoPtr = allocator.alloc(dim * 8);
+    outHiPtr = allocator.alloc(dim * 8);
+
+    if (
+      !centerPtr ||
+      !phiMatPtr ||
+      !outCenterPtr ||
+      !outGensPtr ||
+      !outLoPtr ||
+      !outHiPtr ||
+      (numGens > 0 && !gensPtr) ||
+      (hasInCenter && !inCenterPtr) ||
+      (inNumGens > 0 && !inGensPtr) ||
+      (hasLinPoint && !linPointPtr) ||
+      (hasDom && (!domLoPtr || !domHiPtr)) ||
+      (hasJacDiff && !jacDiffPtr) ||
+      (hasRemRad && !remRadPtr)
+    ) {
+      return null;
+    }
+
+    const buf = wasm.memory.buffer;
+    const cView = new Float64Array(buf, centerPtr, dim);
+    for (let i = 0; i < dim; i++) cView[i] = zonotope.center[i] ?? 0;
+
+    if (numGens > 0 && gensPtr) {
+      const gView = new Float64Array(buf, gensPtr, dim * numGens);
+      for (let i = 0; i < dim; i++) {
+        for (let j = 0; j < numGens; j++) {
+          gView[i * numGens + j] = zonotope.generators[j]?.[i] ?? 0;
+        }
+      }
+    }
+
+    const phiView = new Float64Array(buf, phiMatPtr, dim * dim);
+    for (let i = 0; i < dim; i++) {
+      const row = phiMat[i]!;
+      const off = i * dim;
+      for (let j = 0; j < dim; j++) phiView[off + j] = row[j] ?? 0;
+    }
+
+    if (hasInCenter && inCenterPtr && inCenter) {
+      const icView = new Float64Array(buf, inCenterPtr, dim);
+      for (let i = 0; i < dim; i++) icView[i] = inCenter[i] ?? 0;
+    }
+
+    if (inNumGens > 0 && inGensPtr && inGenerators) {
+      const igView = new Float64Array(buf, inGensPtr, dim * inNumGens);
+      for (let i = 0; i < dim; i++) {
+        for (let j = 0; j < inNumGens; j++) {
+          igView[i * inNumGens + j] = inGenerators[j]?.[i] ?? 0;
+        }
+      }
+    }
+
+    if (hasLinPoint && linPointPtr && linPoint) {
+      const lpView = new Float64Array(buf, linPointPtr, dim);
+      for (let i = 0; i < dim; i++) lpView[i] = linPoint[i] ?? 0;
+    }
+
+    if (hasDom && domLoPtr && domHiPtr && domBox) {
+      const dlView = new Float64Array(buf, domLoPtr, dim);
+      const dhView = new Float64Array(buf, domHiPtr, dim);
+      for (let i = 0; i < dim; i++) {
+        dlView[i] = domBox[i]!.lo;
+        dhView[i] = domBox[i]!.hi;
+      }
+    }
+
+    if (hasJacDiff && jacDiffPtr && jacDiff) {
+      const jdView = new Float64Array(buf, jacDiffPtr, dim * dim);
+      for (let i = 0; i < dim * dim; i++) jdView[i] = jacDiff[i] ?? 0;
+    }
+
+    if (hasRemRad && remRadPtr && remRad) {
+      const rrView = new Float64Array(buf, remRadPtr, dim);
+      for (let i = 0; i < dim; i++) rrView[i] = remRad[i] ?? 0;
+    }
+
+    const finalGens = wasm.flowpipe_taylor_remainder_step(
+      dim,
+      numGens,
+      centerPtr,
+      gensPtr,
+      phiMatPtr,
+      inNumGens,
+      inCenterPtr,
+      inGensPtr,
+      linPointPtr,
+      domLoPtr,
+      domHiPtr,
+      0,
+      jacDiffPtr,
+      remRadPtr,
+      dtScale,
+      maxGens,
+      outCenterPtr,
+      outGensPtr,
+      outLoPtr,
+      outHiPtr,
+      0,
+    );
+    if (finalGens < 0 || finalGens > worstOutGens) {
+      return null;
+    }
+
+    // Re-read views after WASM call (internal ping-pong allocations may trigger memory.grow)
+    const outBuf = wasm.memory.buffer;
+    const outCenter = Array.from(new Float64Array(outBuf, outCenterPtr, dim));
+    const outGenerators: number[][] = Array.from({ length: finalGens }, () => new Array<number>(dim).fill(0));
+    if (finalGens > 0) {
+      const ogView = new Float64Array(outBuf, outGensPtr, dim * finalGens);
+      for (let j = 0; j < finalGens; j++) {
+        const col = outGenerators[j]!;
+        for (let i = 0; i < dim; i++) {
+          col[i] = ogView[i * finalGens + j]!;
+        }
+      }
+    }
+
+    const lo = Array.from(new Float64Array(outBuf, outLoPtr, dim));
+    const hi = Array.from(new Float64Array(outBuf, outHiPtr, dim));
+
+    return {
+      zonotope: new Zonotope(outCenter, outGenerators),
+      lo,
+      hi,
+    };
+  } catch {
+    return null;
+  } finally {
+    if (centerPtr) allocator.free(centerPtr);
+    if (gensPtr) allocator.free(gensPtr);
+    if (phiMatPtr) allocator.free(phiMatPtr);
+    if (inCenterPtr) allocator.free(inCenterPtr);
+    if (inGensPtr) allocator.free(inGensPtr);
+    if (linPointPtr) allocator.free(linPointPtr);
+    if (domLoPtr) allocator.free(domLoPtr);
+    if (domHiPtr) allocator.free(domHiPtr);
+    if (jacDiffPtr) allocator.free(jacDiffPtr);
+    if (remRadPtr) allocator.free(remRadPtr);
+    if (outCenterPtr) allocator.free(outCenterPtr);
+    if (outGensPtr) allocator.free(outGensPtr);
+    if (outLoPtr) allocator.free(outLoPtr);
+    if (outHiPtr) allocator.free(outHiPtr);
+  }
+}
+
 /**
  * Validated Reachability Integrator for Implicit & Semi-Explicit DAEs.
  */
@@ -383,6 +658,7 @@ export class DaeFlowpipeSolver {
     });
     checkReq(X, Z, t0);
 
+    let Zx = Zonotope.fromIntervals(X);
     let h = dt;
     let count = 0;
     while (currentTime < tEnd - 1e-12 && count < 100000) {
@@ -437,11 +713,98 @@ export class DaeFlowpipeSolver {
         F = f;
       }
 
-      // (2) end-of-step set: x(h) ∈ X + h·F, and x(h) ∈ B
+      // (2) end-of-step set: x(h) ∈ (Phi * Z_x + inCenter + [-L, L]) ∩ (X + h·F) ∩ B
+      const dim = dae.numDiffStates;
+      let nextZx: Zonotope | null = null;
+      let wasmXnext: Interval[] | null = null;
+      if (dim > 0) {
+        const identityPhi: number[][] = Array.from({ length: dim }, (_, i) =>
+          Array.from({ length: dim }, (__, j) => (i === j ? 1.0 : 0.0)),
+        );
+        let phiMat = identityPhi;
+        let inCenter = F.map((fv) => h * fv.mid);
+        let remRad = F.map(
+          (fv, i) =>
+            0.5 * h * fv.width +
+            1e-15 * (1 + Math.abs(X[i]!.lo) + Math.abs(X[i]!.hi) + Math.abs(h * fv.lo) + Math.abs(h * fv.hi)),
+        );
+        let linPoint: number[] | undefined = undefined;
+        let jacDiff: number[] | undefined = undefined;
+
+        if (dae.numAlgStates === 0 && dae.jacobianFxInterval) {
+          const jBox = dae.jacobianFxInterval(T, B, Zb);
+          const xStar = X.map((iv) => iv.mid);
+          const fStar = dae.fInterval(T, xStar.map(pt), Zb);
+          if (
+            jBox.length === dim &&
+            fStar.length === dim &&
+            fStar.every(isFiniteIv) &&
+            jBox.every((row) => row.length === dim && row.every(isFiniteIv))
+          ) {
+            const jMid: number[][] = Array.from({ length: dim }, () => new Array<number>(dim).fill(0));
+            const jdFlat = new Array<number>(dim * dim).fill(0);
+            phiMat = Array.from({ length: dim }, () => new Array<number>(dim).fill(0));
+            for (let i = 0; i < dim; i++) {
+              for (let j = 0; j < dim; j++) {
+                const jIv = jBox[i]![j]!;
+                const mid = 0.5 * (jIv.lo + jIv.hi);
+                jMid[i]![j] = mid;
+                phiMat[i]![j] = (i === j ? 1.0 : 0.0) + h * mid;
+                jdFlat[i * dim + j] = Math.max(Math.abs(jIv.lo - mid), Math.abs(jIv.hi - mid));
+              }
+            }
+            inCenter = new Array<number>(dim).fill(0);
+            remRad = new Array<number>(dim).fill(0);
+            for (let i = 0; i < dim; i++) {
+              let jxSum = 0;
+              let stepErr = 0;
+              for (let j = 0; j < dim; j++) {
+                jxSum += jMid[i]![j]! * xStar[j]!;
+                const jAbs = Math.max(Math.abs(jBox[i]![j]!.lo), Math.abs(jBox[i]![j]!.hi));
+                const fAbs = Math.max(Math.abs(F[j]!.lo), Math.abs(F[j]!.hi));
+                stepErr += jAbs * h * fAbs;
+              }
+              inCenter[i] = h * (fStar[i]!.mid - jxSum);
+              remRad[i] =
+                0.5 * h * fStar[i]!.width +
+                h * stepErr +
+                1e-15 * (1 + Math.abs(X[i]!.lo) + Math.abs(X[i]!.hi) + Math.abs(h * F[i]!.lo) + Math.abs(h * F[i]!.hi));
+            }
+            linPoint = xStar;
+            jacDiff = jdFlat;
+          }
+        }
+
+        const stepOut = runTaylorRemainderStepWasm({
+          zonotope: Zx,
+          phiMat,
+          inCenter,
+          linPoint,
+          domBox: B,
+          jacDiff,
+          remRad,
+          dtScale: h,
+          maxGens: Math.max(4 * dim, dim),
+        });
+        if (stepOut && stepOut.lo.every(Number.isFinite) && stepOut.hi.every(Number.isFinite)) {
+          nextZx = stepOut.zonotope;
+          wasmXnext = stepOut.lo.map((loRaw, i) => new Interval(subMachineEps(loRaw), addMachineEps(stepOut.hi[i]!)));
+        }
+      }
+
       const Xnext = X.map((x, i) => {
         const e = ivAdd(x, ivMul(pt(h), F[i]!));
-        const lo = Math.max(e.lo, B![i]!.lo);
-        const hi = Math.min(e.hi, B![i]!.hi);
+        let lo = Math.max(e.lo, B![i]!.lo);
+        let hi = Math.min(e.hi, B![i]!.hi);
+        if (wasmXnext) {
+          const w = wasmXnext[i]!;
+          const wLo = Math.max(lo, w.lo);
+          const wHi = Math.min(hi, w.hi);
+          if (wLo <= wHi) {
+            lo = wLo;
+            hi = wHi;
+          }
+        }
         return lo <= hi ? new Interval(lo, hi) : e;
       });
       const Znext = RigorousKrawczyk.enclose(dae, Xnext, Zb);
@@ -475,6 +838,7 @@ export class DaeFlowpipeSolver {
       });
       X = Xnext;
       Z = Znext;
+      Zx = nextZx ?? Zonotope.fromIntervals(Xnext);
       h = Math.min(dt, h * 2);
     }
 
@@ -563,26 +927,51 @@ export class DaeFlowpipeSolver {
       const fNom = dae.f(currentTime, currentNomX, currentNomZ);
       const nextNomX = currentNomX.map((x, i) => x + currentDt * (fNom[i] ?? 0));
 
-      // 3. Interval bounding: enclose differential tubes with Picard enclosure
-      const nextX: Interval[] = [];
-      for (let i = 0; i < dae.numDiffStates; i++) {
-        const xInv = currentX[i]!;
-        const fLo =
-          dae.f(
-            currentTime,
-            currentX.map((x) => x.lo),
-            currentZ.map((z) => z.lo),
-          )[i] ?? 0;
-        const fHi =
-          dae.f(
-            currentTime,
-            currentX.map((x) => x.hi),
-            currentZ.map((z) => z.hi),
-          )[i] ?? 0;
-        const deltaLo = Math.min(fLo, fHi) * currentDt;
-        const deltaHi = Math.max(fLo, fHi) * currentDt;
-
-        nextX.push(new Interval(xInv.lo + deltaLo, xInv.hi + deltaHi));
+      // 3. Interval bounding: enclose differential tubes via flowpipe_taylor_remainder_step (TS fallback)
+      const fLoVec = dae.f(
+        currentTime,
+        currentX.map((x) => x.lo),
+        currentZ.map((z) => z.lo),
+      );
+      const fHiVec = dae.f(
+        currentTime,
+        currentX.map((x) => x.hi),
+        currentZ.map((z) => z.hi),
+      );
+      let nextX: Interval[] = [];
+      if (dae.numDiffStates > 0) {
+        const dim = dae.numDiffStates;
+        const identityPhi: number[][] = Array.from({ length: dim }, (_, i) =>
+          Array.from({ length: dim }, (__, j) => (i === j ? 1.0 : 0.0)),
+        );
+        const inCenter = new Array<number>(dim);
+        const remRad = new Array<number>(dim);
+        for (let i = 0; i < dim; i++) {
+          const dLo = Math.min(fLoVec[i] ?? 0, fHiVec[i] ?? 0) * currentDt;
+          const dHi = Math.max(fLoVec[i] ?? 0, fHiVec[i] ?? 0) * currentDt;
+          inCenter[i] = 0.5 * (dLo + dHi);
+          remRad[i] = 0.5 * (dHi - dLo);
+        }
+        const wasmStep = runTaylorRemainderStepWasm({
+          zonotope: Zonotope.fromIntervals(currentX),
+          phiMat: identityPhi,
+          inCenter,
+          remRad,
+          dtScale: currentDt,
+          maxGens: Math.max(4 * dim, dim),
+        });
+        if (wasmStep && wasmStep.lo.every(Number.isFinite) && wasmStep.hi.every(Number.isFinite)) {
+          nextX = wasmStep.lo.map((lo, i) => new Interval(lo, wasmStep.hi[i]!));
+        }
+      }
+      if (nextX.length !== dae.numDiffStates) {
+        nextX = [];
+        for (let i = 0; i < dae.numDiffStates; i++) {
+          const xInv = currentX[i]!;
+          const deltaLo = Math.min(fLoVec[i] ?? 0, fHiVec[i] ?? 0) * currentDt;
+          const deltaHi = Math.max(fLoVec[i] ?? 0, fHiVec[i] ?? 0) * currentDt;
+          nextX.push(new Interval(xInv.lo + deltaLo, xInv.hi + deltaHi));
+        }
       }
 
       // 4. Contract algebraic variables on the new differential state box via Interval Krawczyk

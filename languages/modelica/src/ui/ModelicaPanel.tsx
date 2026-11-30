@@ -222,8 +222,8 @@ export const ModelicaPanel: React.FC<LanguagePanelProps> = ({ code, colorMode, m
       {statusMessage && (
         <div
           style={{
-            padding: "4px 10px",
-            fontSize: 11,
+            padding: "6px 12px",
+            fontSize: 12,
             color: "var(--ms-accent, #3b82f6)",
             borderBottom: "1px solid var(--ms-border, #2a2d3a)",
             display: "flex",
@@ -240,7 +240,7 @@ export const ModelicaPanel: React.FC<LanguagePanelProps> = ({ code, colorMode, m
               border: "none",
               color: "inherit",
               cursor: "pointer",
-              fontSize: 11,
+              fontSize: 12,
               opacity: 0.8,
             }}
           >
@@ -254,8 +254,8 @@ export const ModelicaPanel: React.FC<LanguagePanelProps> = ({ code, colorMode, m
         <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column" }} onClick={handleDiagramClick}>
           <div
             style={{
-              padding: "4px 10px",
-              fontSize: 11,
+              padding: "6px 12px",
+              fontSize: 12,
               color: "var(--ms-text-muted, #94a3b8)",
               borderBottom: "1px solid var(--ms-border, #2a2d3a)",
               display: "flex",
@@ -278,7 +278,7 @@ export const ModelicaPanel: React.FC<LanguagePanelProps> = ({ code, colorMode, m
                     e.stopPropagation();
                     setActiveTab("properties");
                   }}
-                  style={{ padding: "1px 6px", fontSize: 10.5 }}
+                  style={{ padding: "2px 8px", fontSize: 12 }}
                 >
                   Edit Properties
                 </PanelButton>
@@ -300,7 +300,7 @@ export const ModelicaPanel: React.FC<LanguagePanelProps> = ({ code, colorMode, m
       {effectiveTab === "properties" && (
         <div style={{ flex: 1, overflow: "auto", padding: 12, display: "flex", flexDirection: "column", gap: 12 }}>
           <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-            <label style={{ fontSize: 12, color: "var(--ms-text-muted, #94a3b8)" }}>Component:</label>
+            <label style={{ fontSize: 13, color: "var(--ms-text-muted, #94a3b8)" }}>Component:</label>
             <select
               value={effectiveSelected?.name ?? ""}
               onChange={(e) => setSelectedName(e.target.value || null)}
@@ -311,7 +311,7 @@ export const ModelicaPanel: React.FC<LanguagePanelProps> = ({ code, colorMode, m
                 border: "1px solid var(--ms-border, #2a2d3a)",
                 background: "var(--ms-surface-2, #161b22)",
                 color: "var(--ms-text, #e2e8f0)",
-                fontSize: 12,
+                fontSize: 13,
               }}
             >
               {model.components.length === 0 && <option value="">(No components declared)</option>}
@@ -330,7 +330,7 @@ export const ModelicaPanel: React.FC<LanguagePanelProps> = ({ code, colorMode, m
                   display: "grid",
                   gridTemplateColumns: "110px 1fr",
                   gap: "6px 10px",
-                  fontSize: 12,
+                  fontSize: 13,
                   padding: 10,
                   borderRadius: 6,
                   border: "1px solid var(--ms-border, #2a2d3a)",
@@ -376,7 +376,7 @@ export const ModelicaPanel: React.FC<LanguagePanelProps> = ({ code, colorMode, m
               <div>
                 <div
                   style={{
-                    fontSize: 11,
+                    fontSize: 12,
                     fontWeight: 600,
                     textTransform: "uppercase",
                     marginBottom: 6,
@@ -386,7 +386,7 @@ export const ModelicaPanel: React.FC<LanguagePanelProps> = ({ code, colorMode, m
                   Modifiers ({effectiveSelected.modifiers.length})
                 </div>
                 {effectiveSelected.modifiers.length === 0 ? (
-                  <div style={{ fontSize: 12, color: "var(--ms-text-muted, #94a3b8)" }}>
+                  <div style={{ fontSize: 13, color: "var(--ms-text-muted, #94a3b8)" }}>
                     No explicit modifiers. Add one below.
                   </div>
                 ) : (
@@ -396,7 +396,7 @@ export const ModelicaPanel: React.FC<LanguagePanelProps> = ({ code, colorMode, m
                       const draftVal = editingValues[key] ?? mod.value;
                       return (
                         <div key={key} style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                          <code style={{ minWidth: 90, fontSize: 12, fontFamily: "ui-monospace, monospace" }}>
+                          <code style={{ minWidth: 90, fontSize: 13, fontFamily: "ui-monospace, monospace" }}>
                             {mod.name}
                           </code>
                           <input
@@ -410,7 +410,7 @@ export const ModelicaPanel: React.FC<LanguagePanelProps> = ({ code, colorMode, m
                               border: "1px solid var(--ms-border, #2a2d3a)",
                               background: "var(--ms-surface-2, #161b22)",
                               color: "var(--ms-text, #e2e8f0)",
-                              fontSize: 12,
+                              fontSize: 13,
                               fontFamily: "ui-monospace, monospace",
                             }}
                           />
@@ -448,7 +448,7 @@ export const ModelicaPanel: React.FC<LanguagePanelProps> = ({ code, colorMode, m
                     border: "1px solid var(--ms-border, #2a2d3a)",
                     background: "var(--ms-surface-2, #161b22)",
                     color: "var(--ms-text, #e2e8f0)",
-                    fontSize: 12,
+                    fontSize: 13,
                   }}
                 />
                 <input
@@ -463,7 +463,7 @@ export const ModelicaPanel: React.FC<LanguagePanelProps> = ({ code, colorMode, m
                     border: "1px solid var(--ms-border, #2a2d3a)",
                     background: "var(--ms-surface-2, #161b22)",
                     color: "var(--ms-text, #e2e8f0)",
-                    fontSize: 12,
+                    fontSize: 13,
                   }}
                 />
                 <PanelButton
@@ -479,7 +479,7 @@ export const ModelicaPanel: React.FC<LanguagePanelProps> = ({ code, colorMode, m
               </div>
             </>
           ) : (
-            <div style={{ fontSize: 12, color: "var(--ms-text-muted, #94a3b8)" }}>
+            <div style={{ fontSize: 13, color: "var(--ms-text-muted, #94a3b8)" }}>
               Declare a component or insert one from the Library tab to edit its properties.
             </div>
           )}
@@ -492,7 +492,7 @@ export const ModelicaPanel: React.FC<LanguagePanelProps> = ({ code, colorMode, m
           <div>
             <div
               style={{
-                fontSize: 11,
+                fontSize: 12,
                 fontWeight: 600,
                 textTransform: "uppercase",
                 marginBottom: 6,
@@ -501,7 +501,7 @@ export const ModelicaPanel: React.FC<LanguagePanelProps> = ({ code, colorMode, m
             >
               Class Hierarchy
             </div>
-            <div style={{ fontSize: 12 }}>
+            <div style={{ fontSize: 13 }}>
               <strong>{model.classKind}</strong> {model.className}
               {model.description && (
                 <span style={{ color: "var(--ms-text-muted, #94a3b8)" }}> — &ldquo;{model.description}&rdquo;</span>
@@ -520,7 +520,7 @@ export const ModelicaPanel: React.FC<LanguagePanelProps> = ({ code, colorMode, m
                       border: "1px solid var(--ms-border, #2a2d3a)",
                       background: "var(--ms-surface-2, #161b22)",
                       color: "var(--ms-text, #e2e8f0)",
-                      fontSize: 11,
+                      fontSize: 12,
                       cursor: "pointer",
                     }}
                   >
@@ -587,7 +587,7 @@ export const ModelicaPanel: React.FC<LanguagePanelProps> = ({ code, colorMode, m
             <div>
               <div
                 style={{
-                  fontSize: 11,
+                  fontSize: 12,
                   fontWeight: 600,
                   textTransform: "uppercase",
                   marginBottom: 6,
@@ -610,7 +610,7 @@ export const ModelicaPanel: React.FC<LanguagePanelProps> = ({ code, colorMode, m
                       background: "var(--ms-surface-2, #161b22)",
                       color: "var(--ms-text, #e2e8f0)",
                       fontFamily: "ui-monospace, monospace",
-                      fontSize: 11,
+                      fontSize: 12,
                       cursor: "pointer",
                     }}
                   >
@@ -639,7 +639,7 @@ export const ModelicaPanel: React.FC<LanguagePanelProps> = ({ code, colorMode, m
                 border: "1px solid var(--ms-border, #2a2d3a)",
                 background: "var(--ms-surface-2, #161b22)",
                 color: "var(--ms-text, #e2e8f0)",
-                fontSize: 12,
+                fontSize: 13,
               }}
             />
             <select
@@ -651,7 +651,7 @@ export const ModelicaPanel: React.FC<LanguagePanelProps> = ({ code, colorMode, m
                 border: "1px solid var(--ms-border, #2a2d3a)",
                 background: "var(--ms-surface-2, #161b22)",
                 color: "var(--ms-text, #e2e8f0)",
-                fontSize: 12,
+                fontSize: 13,
               }}
             >
               {domains.map((d) => (
@@ -678,21 +678,21 @@ export const ModelicaPanel: React.FC<LanguagePanelProps> = ({ code, colorMode, m
                 }}
               >
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                  <strong style={{ fontSize: 12.5 }}>{item.label}</strong>
+                  <strong style={{ fontSize: 13.5 }}>{item.label}</strong>
                   <PanelButton variant="primary" onClick={() => handleInsertLibraryItem(item)}>
                     Insert
                   </PanelButton>
                 </div>
                 <div
                   style={{
-                    fontSize: 10.5,
+                    fontSize: 12,
                     fontFamily: "ui-monospace, monospace",
                     color: "var(--ms-text-muted, #94a3b8)",
                   }}
                 >
                   {item.domain}
                 </div>
-                <div style={{ fontSize: 11.5, color: "var(--ms-text-muted, #94a3b8)" }}>{item.description}</div>
+                <div style={{ fontSize: 12.5, color: "var(--ms-text-muted, #94a3b8)" }}>{item.description}</div>
               </div>
             ))}
           </div>

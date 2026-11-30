@@ -1,0 +1,53 @@
+{
+  "name": "@modelscript/webgpu-slm",
+  "version": "0.1.0",
+  "description": "AssemblyScript WASM and WebGPU Small Language Model trainer, GGUF/Ollama exporter, and wllama runner",
+  "license": "AGPL-3.0-or-later",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./wgsl": {
+      "types": "./dist/wgsl/kernels.d.ts",
+      "default": "./dist/wgsl/kernels.js"
+    },
+    "./trainer-worker": {
+      "types": "./dist/trainer-worker.d.ts",
+      "default": "./dist/trainer-worker.js"
+    },
+    "./wasm": {
+      "default": "./build/release.wasm"
+    }
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "files": [
+    "dist/**",
+    "!dist/**/*.tsbuildinfo",
+    "build/release.wasm"
+  ],
+  "scripts": {
+    "asbuild": "node scripts/build-as.js",
+    "asbuild:force": "node scripts/build-as.js --force",
+    "build": "npm run asbuild && tsc",
+    "clean": "rimraf dist build",
+    "lint": "eslint src tests --no-warn-ignored",
+    "test": "node ../../scripts/ci/test-runner.js",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@modelscript/runtime": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^25.3.2",
+    "assemblyscript": "^0.28.19",
+    "rimraf": "^6.1.0",
+    "typescript": "^5.9.3"
+  },
+  "modelscript": {
+    "tier": "beta",
+    "category": "core"
+  }
+}

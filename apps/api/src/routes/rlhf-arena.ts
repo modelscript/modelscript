@@ -2451,5 +2451,147 @@ export function rlhfArenaRouter(
     }
   });
 
+  /**
+   * GET /api/v1/rlhf/sft-pack
+   * Exports verified engineering Q&A pairs from RLHF arena & Fix-It bounty records
+   * in `modelscript.sft-qa-pack.v1` format for Browser WebGPU & Slurm SFT training.
+   */
+  router.get("/sft-pack", optionalAuth, (req: Request, res: Response) => {
+    try {
+      const verifiedOnlyRaw =
+        typeof req.query["verifiedOnly"] === "string" ? req.query["verifiedOnly"].trim().toLowerCase() : "true";
+      const verifiedOnly = verifiedOnlyRaw !== "false" && verifiedOnlyRaw !== "0";
+
+      const minUpvotesRaw = typeof req.query["minUpvotes"] === "string" ? Number(req.query["minUpvotes"]) : 0;
+      const minUpvotes = Number.isFinite(minUpvotesRaw) ? Math.max(0, Math.floor(minUpvotesRaw)) : 0;
+
+      const rawDialect = typeof req.query["dialect"] === "string" ? req.query["dialect"].trim().toLowerCase() : "";
+      const dialect = rawDialect && rawDialect !== "all" ? rawDialect : undefined;
+
+      const limitRaw = typeof req.query["limit"] === "string" ? Number(req.query["limit"]) : 100;
+      const limit = Number.isFinite(limitRaw) ? Math.max(1, Math.min(500, Math.floor(limitRaw))) : 100;
+
+      interface SftPackChallengeRow extends ChallengeDbRow {
+        post_like_count: number | null;
+      }
+
+      const challenges = database.db
+        .prepare(
+          `SELECT c.*, p.like_count AS post_like_count
+           FROM rlhf_challenges c
+           LEFT JOIN posts p ON p.id = c.post_id
+           ${dialect ? "WHERE LOWER(c.dialect) = ?" : ""}
+           ORDER BY c.id ASC`,
+        )
+        .all(...(dialect ? [dialect] : [])) as SftPackChallengeRow[];
+
+      const candStmt = database.db.prepare(`SELECT * FROM rlhf_candidates WHERE challenge_id = ? ORDER BY id ASC`);
+      const annStmt = database.db.prepare(`SELECT * FROM rlhf_annotations WHERE challenge_id = ? ORDER BY id ASC`);
+
+      const examples: {
+        id: string;
+        question: string;
+        answer: string;
+        dialect: string;
+        compilerVerified: boolean;
+        upvotes: number;
+      }[] = [];
+
+      for (const ch of challenges) {
+        if (ch.is_honeypot === 1) continue;
+        const gov = safeJsonParse<AiGovernancePolicy>(ch.ai_governance_json, {
+          allowRag: true,
+          allowPretrain: false,
+          allowPosttrain: true,
+          tenantScope: "public",
+        });
+        if (!gov.allowPosttrain || gov.tenantScope !== "public") continue;
+
+        const postLikes = Math.max(0, Number(ch.post_like_count ?? 0) || 0);
+        const question = ch.source_code && ch.source_code.trim() ? `${ch.prompt}\n\n${ch.source_code}` : ch.prompt;
+        const cands = candStmt.all(ch.id) as CandidateDbRow[];
+        const anns = annStmt.all(ch.id) as AnnotationDbRow[];
+
+        if (ch.challenge_type === "pairwise_arena" && cands.length > 0) {
+          const scores = new Map<number, number>();
+          const voteCounts = new Map<number, number>();
+          for (const a of anns) {
+            if (a.preference_outcome === "candidate" && a.preferred_candidate_id != null) {
+              const w = typeof a.weight === "number" && Number.isFinite(a.weight) && a.weight > 0 ? a.weight : 1.0;
+              scores.set(a.preferred_candidate_id, (scores.get(a.preferred_candidate_id) ?? 0) + w);
+              voteCounts.set(a.preferred_candidate_id, (voteCounts.get(a.preferred_candidate_id) ?? 0) + 1);
+            }
+          }
+
+          const ranked = [...cands].sort((a, b) => (scores.get(b.id) ?? 0) - (scores.get(a.id) ?? 0));
+          const explicitWinner =
+            ch.winning_candidate_id != null ? cands.find((c) => c.id === ch.winning_candidate_id) : undefined;
+          const top = ranked[0]!;
+          const runnerUp = ranked[1];
+          const hasWinningVotes =
+            (scores.get(top.id) ?? 0) > 0 && (!runnerUp || (scores.get(top.id) ?? 0) > (scores.get(runnerUp.id) ?? 0));
+          const chosen = explicitWinner ?? (hasWinningVotes ? top : undefined);
+
+          if (chosen && chosen.code.trim().length > 0) {
+            const cert = safeJsonParse<FormalCertificateSummary | null>(chosen.formal_cert_json, null);
+            const compilerVerified = passesAllFormalGates(cert);
+            const upvotes = postLikes + (voteCounts.get(chosen.id) ?? 0);
+            const exampleDialect = (chosen.dialect || ch.dialect || "modelica").trim().toLowerCase();
+            if (
+              (!verifiedOnly || compilerVerified) &&
+              upvotes >= minUpvotes &&
+              (!dialect || exampleDialect === dialect)
+            ) {
+              examples.push({
+                id: `rlhf:${ch.id}:cand:${chosen.id}`,
+                question,
+                answer: chosen.code,
+                dialect: exampleDialect,
+                compilerVerified,
+                upvotes,
+              });
+            }
+          }
+        } else if (ch.challenge_type === "fix_it_bounty") {
+          for (const a of anns) {
+            if (!a.fixed_code || !a.fixed_code.trim()) continue;
+            const cert = safeJsonParse<FormalCertificateSummary | null>(a.fixed_formal_cert_json, null);
+            const compilerVerified = passesAllFormalGates(cert);
+            const upvotes = postLikes;
+            const exampleDialect = (ch.dialect || "modelica").trim().toLowerCase();
+            if (
+              (!verifiedOnly || compilerVerified) &&
+              upvotes >= minUpvotes &&
+              (!dialect || exampleDialect === dialect)
+            ) {
+              examples.push({
+                id: `rlhf:${ch.id}:fix:${a.id}`,
+                question,
+                answer: a.fixed_code,
+                dialect: exampleDialect,
+                compilerVerified,
+                upvotes,
+              });
+            }
+          }
+        }
+      }
+
+      examples.sort((a, b) => {
+        if (b.upvotes !== a.upvotes) return b.upvotes - a.upvotes;
+        return a.id.localeCompare(b.id);
+      });
+      const sliced = examples.slice(0, limit);
+
+      return res.json({
+        schema: "modelscript.sft-qa-pack.v1",
+        count: sliced.length,
+        examples: sliced,
+      });
+    } catch (err) {
+      return res.status(500).json({ error: publicErrorMessage(err, "Failed to export SFT Q&A pack") });
+    }
+  });
+
   return router;
 }

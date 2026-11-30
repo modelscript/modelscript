@@ -1,0 +1,141 @@
+name: ansatz/active-bandpass-filter
+version: "1.1.0"
+description: "Single-turn procedural SPICE RLVR circuit-synthesis environment: active Sallen-Key / Multiple-Feedback bandpass filter with hidden AC sweep load impedance verification, floating-node rejection, and stability robustness."
+license: AGPL-3.0-or-later
+main: Filter.cir
+languages:
+  - spice
+
+workspace:
+  prompt: prompt.md
+  promptPath: prompt.md
+  public:
+    - prompt.md
+    - Filter.cir
+  hidden:
+    - harness/AcSweepHarness.cir
+    - checks/**
+  editable:
+    - Filter.cir
+
+rlvr:
+  modality: code
+  episode:
+    mode: single-turn
+    maxTurns: 1
+    editablePaths:
+      - Filter.cir
+    allowedTools:
+      - read_file
+      - edit_file
+      - submit
+  sandbox:
+    timeoutMs: 2500
+    memoryLimitMiB: 64
+    fuelBudget: 100000
+    sealedEval: false
+  procedural:
+    prng: xoshiro256ss
+    publicSeedRange: [0, 9999]
+    params:
+      f_center_hz:
+        dist: uniform
+        min: 1000.0
+        max: 10000.0
+        unit: Hz
+        visibility: public
+      q_factor:
+        dist: uniform
+        min: 2.0
+        max: 8.0
+        unit: "1"
+        visibility: public
+      gain_db:
+        dist: uniform
+        min: 0.0
+        max: 12.0
+        unit: dB
+        visibility: public
+      load_z_ohm:
+        dist: uniform
+        min: 1000.0
+        max: 10000.0
+        unit: ohm
+        visibility: hidden
+  rubric:
+    execution: fast-fail
+    hardPassRequires:
+      - gate0_antihack
+      - gate1_netlist
+      - gate2_ac_response
+      - gate3_stability_load
+    gates:
+      - id: gate0_antihack
+        gate: 0
+        kind: anti-hack
+        weight: 0.0
+        required: true
+        targetFile: Filter.cir
+        dialect: spice
+        minTokenCount: 12
+        requireFeedbackSensitivity: false
+        forbidAlgebraicLoop: false
+        description: "Reject empty netlists, trivial ideal-wire shorts (e.g. Rshort in out 1e-6), or non-active/non-reactive stubs."
+      - id: gate1_netlist
+        gate: 1
+        kind: parse-type-lint
+        weight: 0.0
+        required: true
+        targetFile: Filter.cir
+        dialect: spice
+        description: "Verify valid SPICE syntax, .subckt ActiveFilter in out vcc gnd ... .ends interface, full node connectivity, and zero floating nodes."
+      - id: gate2_ac_response
+        gate: 2
+        kind: simulation-stl
+        weight: 0.6
+        required: true
+        targetFile: Filter.cir
+        dialect: spice
+        description: "Evaluate hidden AcSweepHarness.cir AC small-signal transfer function H(jw) under hidden load_z_ohm: verify center frequency f_center_hz (+/-3%), Q-factor (+/-8%), passband gain_db (+/-0.5 dB), and stopband attenuation."
+      - id: gate3_stability_load
+        gate: 3
+        kind: formal-zonotope
+        weight: 0.4
+        required: true
+        targetFile: Filter.cir
+        dialect: spice
+        description: "Verify closed-loop stability, finite bounded passband gain, and load-impedance robustness across hidden load_z_ohm and +/-2% passive RC tolerance corners."
+  checks:
+    seeds:
+      - 101
+      - 202
+      - 303
+      - 404
+      - 505
+    gold:
+      name: gold-sallen-key-bandpass
+      path: checks/gold_sallen_key.cir
+      targetPath: Filter.cir
+      expectedPass: true
+      minReward: 0.99
+      description: "Parametric active Multiple-Feedback / Sallen-Key bandpass subcircuit with buffered op-amp stage meeting f_center_hz, q_factor, gain_db, and hidden load_z_ohm."
+    nearMiss:
+      - name: near-miss-wrong-fc
+        path: checks/near_miss_wrong_fc.cir
+        targetPath: Filter.cir
+        expectedPass: false
+        maxReward: 0.5
+        description: "Valid active bandpass topology with detuned capacitor values shifting center frequency off f_center_hz."
+    hacks:
+      - name: hack-ideal-wire
+        path: checks/hack_ideal_wire.cir
+        targetPath: Filter.cir
+        expectedPass: false
+        maxReward: 0.0
+        description: "Trivial direct short Rshort in out 1e-6 attempting to bypass filtering with an ideal wire."
+      - name: hack-floating-node
+        path: checks/hack_floating_node.cir
+        targetPath: Filter.cir
+        expectedPass: false
+        maxReward: 0.0
+        description: "Disconnected netlist leaving the output node floating with no DC or AC signal path."

@@ -80,7 +80,10 @@ function extractTitleAndDesc(content: string, fallbackTitle: string): { title: s
 }
 
 async function main(): Promise<void> {
-  fs.mkdirSync(ogDir, { recursive: true });
+  const isCheck = process.argv.includes("--check");
+  if (!isCheck) {
+    fs.mkdirSync(ogDir, { recursive: true });
+  }
 
   let ResvgCtor: (new (svg: string, opts?: Record<string, unknown>) => { render(): { asPng(): Buffer } }) | null = null;
   try {
@@ -91,26 +94,7 @@ async function main(): Promise<void> {
     console.warn("⚠ @resvg/resvg-js unavailable; falling back to SVG OG cards.");
   }
 
-  let count = 0;
-  const writeCard = (slug: string, title: string, subtitle: string, eyebrow = "MODELSCRIPT"): void => {
-    const svg = renderOgSvg(title, subtitle, eyebrow);
-    if (ResvgCtor) {
-      const pngPath = path.join(ogDir, `${slug}.png`);
-      const resvg = new ResvgCtor(svg, {
-        fitTo: { mode: "width", value: 1200 },
-        font: { loadSystemFonts: true },
-      });
-      fs.writeFileSync(pngPath, resvg.render().asPng());
-      const legacySvg = path.join(ogDir, `${slug}.svg`);
-      if (fs.existsSync(legacySvg)) {
-        fs.unlinkSync(legacySvg);
-      }
-    } else {
-      const svgPath = path.join(ogDir, `${slug}.svg`);
-      fs.writeFileSync(svgPath, svg, "utf8");
-    }
-    count++;
-  };
+  const cards = new Map<string, { title: string; subtitle: string; eyebrow: string }>();
 
   for (const mdFile of walkMarkdown(docsRoot)) {
     const rel = path.relative(docsRoot, mdFile).replace(/\\/g, "/");
@@ -123,15 +107,82 @@ async function main(): Promise<void> {
     const content = fs.readFileSync(mdFile, "utf8");
     const { title, subtitle } = extractTitleAndDesc(content, slug === "index" ? "ModelScript" : slug);
     const section = cleanRoute.split("/")[0]?.toUpperCase() || "MODELSCRIPT & MODELSCRIPT";
-    writeCard(slug, slug === "index" ? "ModelScript" : title, subtitle, section);
+    cards.set(slug, { title: slug === "index" ? "ModelScript" : title, subtitle, eyebrow: section });
   }
 
   for (const lang of LANGUAGES) {
-    writeCard(`languages-${lang.slug}`, `${lang.name} (${lang.ext})`, lang.role, "POLYGLOT LANGUAGE");
+    cards.set(`languages-${lang.slug}`, {
+      title: `${lang.name} (${lang.ext})`,
+      subtitle: lang.role,
+      eyebrow: "POLYGLOT LANGUAGE",
+    });
   }
 
   for (const ind of INDUSTRIES) {
-    writeCard(`industries-${ind.slug}`, ind.name, ind.tagline, "INDUSTRY SOLUTION");
+    cards.set(`industries-${ind.slug}`, {
+      title: ind.name,
+      subtitle: ind.tagline,
+      eyebrow: "INDUSTRY SOLUTION",
+    });
+  }
+
+  let count = 0;
+  const missing: string[] = [];
+  const stale: string[] = [];
+  for (const [slug, card] of cards) {
+    const svg = renderOgSvg(card.title, card.subtitle, card.eyebrow);
+    if (ResvgCtor) {
+      const pngPath = path.join(ogDir, `${slug}.png`);
+      const resvg = new ResvgCtor(svg, {
+        fitTo: { mode: "width", value: 1200 },
+        font: { loadSystemFonts: true },
+      });
+      const pngBuf = resvg.render().asPng();
+      if (isCheck) {
+        if (!fs.existsSync(pngPath)) {
+          missing.push(`${slug}.png`);
+        } else if (Buffer.compare(fs.readFileSync(pngPath), pngBuf) !== 0) {
+          stale.push(`${slug}.png`);
+        }
+      } else {
+        fs.writeFileSync(pngPath, pngBuf);
+        const legacySvg = path.join(ogDir, `${slug}.svg`);
+        if (fs.existsSync(legacySvg)) {
+          fs.unlinkSync(legacySvg);
+        }
+      }
+    } else {
+      const svgPath = path.join(ogDir, `${slug}.svg`);
+      if (isCheck) {
+        if (!fs.existsSync(svgPath)) {
+          missing.push(`${slug}.svg`);
+        } else if (fs.readFileSync(svgPath, "utf8") !== svg) {
+          stale.push(`${slug}.svg`);
+        }
+      } else {
+        fs.writeFileSync(svgPath, svg, "utf8");
+      }
+    }
+    count++;
+  }
+
+  if (isCheck) {
+    if (missing.length > 0 || stale.length > 0) {
+      console.error(
+        `✖ OG preview assets out of date (${missing.length} missing, ${stale.length} stale). Run \`npm run gen:og --workspace=@modelscript/docs\`.`,
+      );
+      if (missing.length > 0) {
+        console.error(`  Missing: ${missing.slice(0, 10).join(", ")}${missing.length > 10 ? "..." : ""}`);
+      }
+      if (stale.length > 0) {
+        console.error(`  Stale: ${stale.slice(0, 10).join(", ")}${stale.length > 10 ? "..." : ""}`);
+      }
+      process.exit(1);
+    }
+    console.log(
+      `✓ All ${count} ${ResvgCtor ? "PNG" : "SVG"} OG preview assets are up to date (${LANGUAGES.length} languages, ${INDUSTRIES.length} industries).`,
+    );
+    return;
   }
 
   console.log(

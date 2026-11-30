@@ -20,6 +20,19 @@ import type {
   TransformerWindingState,
 } from "./types.js";
 
+export interface SeriesRlcBranchState extends RlcBranchState {
+  isSeriesRlc: true;
+  vCap: number;
+  vCap0: number;
+  iPrev: number;
+  iPrev0: number;
+  gTotal0: number;
+}
+
+export function isSeriesRlcBranch(b: RlcBranchState): b is SeriesRlcBranchState {
+  return Boolean((b as SeriesRlcBranchState).isSeriesRlc);
+}
+
 export interface PhasorSourceInput {
   node: number;
   vPeakKv: number;
@@ -97,20 +110,28 @@ export function initializePhasorSteadyState(
     const br = rlcStates[idx]!;
     const r1 = br.r;
     const xL1 = omega0 * br.l;
-    const denom1 = r1 * r1 + xL1 * xL1;
+    const isSeries = isSeriesRlcBranch(br);
+    const xC1 = isSeries && br.c > 0 && omega0 > 0 ? 1.0 / (omega0 * br.c) : 0.0;
+    const x1 = xL1 - xC1;
+    const denom1 = r1 * r1 + x1 * x1;
     const gRL1 = denom1 > 1e-18 ? r1 / denom1 : 0;
-    const bRL1 = denom1 > 1e-18 ? -xL1 / denom1 : 0;
-    const bC1 = omega0 * br.c;
+    const bRL1 = denom1 > 1e-18 ? -x1 / denom1 : 0;
+    const bC1 = isSeries ? 0.0 : omega0 * br.c;
     const g1 = gRL1;
     const b1 = bRL1 + bC1;
 
     if (br.hasZeroSeq) {
       const r0 = br.r0 ?? r1;
-      const xL0 = omega0 * (br.l0 ?? br.l);
-      const denom0 = r0 * r0 + xL0 * xL0;
+      const l0 = br.l0 ?? br.l;
+      const c0 = br.c0 ?? br.c;
+      const xL0 = omega0 * l0;
+      const isSeries0 = isSeries && c0 > 0;
+      const xC0 = isSeries0 && omega0 > 0 ? 1.0 / (omega0 * c0) : 0.0;
+      const x0 = xL0 - xC0;
+      const denom0 = r0 * r0 + x0 * x0;
       const gRL0 = denom0 > 1e-18 ? r0 / denom0 : 0;
-      const bRL0 = denom0 > 1e-18 ? -xL0 / denom0 : 0;
-      const bC0 = omega0 * (br.c0 ?? br.c);
+      const bRL0 = denom0 > 1e-18 ? -x0 / denom0 : 0;
+      const bC0 = isSeries0 ? 0.0 : omega0 * c0;
       const g0 = gRL0;
       const b0 = bRL0 + bC0;
 
@@ -237,12 +258,77 @@ export function initializePhasorSteadyState(
   };
 
   // Pre-populate RLC branch companion history currents at t = -dt
-  for (const br of rlcStates) {
+  for (let idx = 0; idx < rlcStates.length; idx++) {
+    const br = rlcStates[idx]!;
     const vf = getPhasor(br.fromNode);
     const vt = getPhasor(br.toNode);
     const dvRe = vf.re - vt.re;
     const dvIm = vf.im - vt.im;
     const vBranchNeg = dvRe * sinNeg + dvIm * cosNeg;
+
+    if (isSeriesRlcBranch(br)) {
+      let dvZeroRe = 0;
+      let dvZeroIm = 0;
+      let vZeroNeg = 0;
+      let dvDiffRe = dvRe;
+      let dvDiffIm = dvIm;
+      let vDiffNeg = vBranchNeg;
+      const phaseIdx = idx % 3;
+      const baseIdx = idx - phaseIdx;
+      if (br.hasZeroSeq && baseIdx + 2 < rlcStates.length) {
+        for (let p = 0; p < 3; p++) {
+          const bp = rlcStates[baseIdx + p]!;
+          const pF = getPhasor(bp.fromNode);
+          const pT = getPhasor(bp.toNode);
+          dvZeroRe += (pF.re - pT.re) / 3.0;
+          dvZeroIm += (pF.im - pT.im) / 3.0;
+        }
+        vZeroNeg = dvZeroRe * sinNeg + dvZeroIm * cosNeg;
+        dvDiffRe = dvRe - dvZeroRe;
+        dvDiffIm = dvIm - dvZeroIm;
+        vDiffNeg = vBranchNeg - vZeroNeg;
+      }
+
+      const x1 = omega0 * br.l - (br.c > 0 && omega0 > 0 ? 1.0 / (omega0 * br.c) : 0.0);
+      const denom1 = br.r * br.r + x1 * x1;
+      const i1Re = denom1 > 1e-18 ? (dvDiffRe * br.r + dvDiffIm * x1) / denom1 : 0;
+      const i1Im = denom1 > 1e-18 ? (dvDiffIm * br.r - dvDiffRe * x1) / denom1 : 0;
+      const i1Neg = i1Re * sinNeg + i1Im * cosNeg;
+      const vc1Re = br.c > 0 && omega0 > 0 ? i1Im / (omega0 * br.c) : 0;
+      const vc1Im = br.c > 0 && omega0 > 0 ? -i1Re / (omega0 * br.c) : 0;
+      const vc1Neg = vc1Re * sinNeg + vc1Im * cosNeg;
+      const rL1 = (2.0 * br.l) / dt;
+      const rC1 = br.c > 0 ? dt / (2.0 * br.c) : 0.0;
+      const g1 = br.gL;
+      br.iHistL = br.l > 0 ? g1 * (vDiffNeg + (rL1 - br.r - rC1) * i1Neg - 2.0 * vc1Neg) : -g1 * (vc1Neg + rC1 * i1Neg);
+      br.vCap = vc1Neg;
+      br.iPrev = i1Neg;
+      br.iHistC = 0;
+
+      let i0Neg = 0;
+      if (br.hasZeroSeq) {
+        const r0 = br.r0 ?? br.r;
+        const l0 = br.l0 ?? br.l;
+        const c0 = br.c0 ?? br.c;
+        const x0 = omega0 * l0 - (c0 > 0 && omega0 > 0 ? 1.0 / (omega0 * c0) : 0.0);
+        const denom0 = r0 * r0 + x0 * x0;
+        const i0Re = denom0 > 1e-18 ? (dvZeroRe * r0 + dvZeroIm * x0) / denom0 : 0;
+        const i0Im = denom0 > 1e-18 ? (dvZeroIm * r0 - dvZeroRe * x0) / denom0 : 0;
+        i0Neg = i0Re * sinNeg + i0Im * cosNeg;
+        const vc0Re = c0 > 0 && omega0 > 0 ? i0Im / (omega0 * c0) : 0;
+        const vc0Im = c0 > 0 && omega0 > 0 ? -i0Re / (omega0 * c0) : 0;
+        const vc0Neg = vc0Re * sinNeg + vc0Im * cosNeg;
+        const rL0 = (2.0 * l0) / dt;
+        const rC0 = c0 > 0 ? dt / (2.0 * c0) : 0.0;
+        const g0 = br.gTotal0;
+        br.iHistL0 = l0 > 0 ? g0 * (vZeroNeg + (rL0 - r0 - rC0) * i0Neg - 2.0 * vc0Neg) : -g0 * (vc0Neg + rC0 * i0Neg);
+        br.vCap0 = vc0Neg;
+        br.iPrev0 = i0Neg;
+        br.iHistC0 = 0;
+      }
+      br.current = i1Neg + i0Neg;
+      continue;
+    }
 
     let iBranchNeg = 0;
     if (br.l > 0) {

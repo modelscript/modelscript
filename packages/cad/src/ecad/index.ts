@@ -36,5 +36,9 @@ export type { DRCInput, DRCResult, DRCSeverity, DRCViolation, DesignRules, DfaCo
 // 3D Populated PCBA Assembly & Enclosure Clearance
 export * from "./pcba-3d.js";
 
+// Procedural 3D PCBA Scene, CameraTour Flythrough & Auto-Layout Tapeout
+export * from "./pcb-3d-scene.js";
+export * from "./pcb-tapeout.js";
+
 // Regulatory & Materials Declarations (IPC-1752A, CMRT, RoHS/REACH)
 export * from "./regulatory.js";

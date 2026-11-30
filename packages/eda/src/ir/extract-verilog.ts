@@ -81,6 +81,10 @@ function formatVerilogExpr(expr: VerilogExpr): string {
       return `{${expr.elements.map(formatVerilogExpr).join(", ")}}`;
     case "replicate":
       return `{${formatVerilogExpr(expr.count)}{${expr.elements.map(formatVerilogExpr).join(", ")}}}`;
+    case "call":
+      return `${expr.name}(${expr.args.map(formatVerilogExpr).join(", ")})`;
+    case "member":
+      return `${formatVerilogExpr(expr.target)}.${expr.field}`;
   }
 }
 

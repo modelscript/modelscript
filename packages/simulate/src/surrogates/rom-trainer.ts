@@ -13,7 +13,7 @@
 
 import { getDefaultWasmExports } from "@modelscript/runtime";
 import type { ArenaDoEResult } from "../uq/doe.js";
-import { wasmCholeskySolve, wasmRbfGramMatrix } from "../wasm/simulate-wasm.js";
+import { getSimulateWasmSync, wasmCholeskySolve, wasmRbfGramMatrix } from "../wasm/simulate-wasm.js";
 import { computeMultivariateBounds, type MultivariateBounds } from "./multivariate-bounds.js";
 
 interface RomLuWasmExports {
@@ -501,114 +501,209 @@ function trainMLP(
     layers.push({ W, b: new Array(fanOut).fill(0) });
   }
 
-  // Adam state
-  const mW = layers.map((l) => l.W.map((r) => new Array(r.length).fill(0)));
-  const vW = layers.map((l) => l.W.map((r) => new Array(r.length).fill(0)));
-  const mb = layers.map((l) => new Array(l.b.length).fill(0));
-  const vb = layers.map((l) => new Array(l.b.length).fill(0));
   const beta1 = 0.9,
     beta2 = 0.999,
     eps = 1e-8;
   let t = 0;
 
+  let totalParams = 0;
+  const layerOffsets: number[] = [];
+  for (let l = 0; l < nLayers; l++) {
+    layerOffsets.push(totalParams);
+    const { W, b } = layers[l]!;
+    totalParams += W.length * (W[0]?.length ?? 0) + b.length;
+  }
+
+  const simWasm = totalParams > 0 && Number.isFinite(lr) && lr >= 0 ? getSimulateWasmSync() : null;
+  const paramsPtr = simWasm ? simWasm.alloc(totalParams * 8) : 0;
+  const gradsPtr = simWasm ? simWasm.alloc(totalParams * 8) : 0;
+  const mPtr = simWasm ? simWasm.alloc(totalParams * 8) : 0;
+  const vPtr = simWasm ? simWasm.alloc(totalParams * 8) : 0;
+
+  // TS fallback Adam state (only allocated when WASM kernel is unavailable)
+  const mW = simWasm ? [] : layers.map((l) => l.W.map((r) => new Array(r.length).fill(0)));
+  const vW = simWasm ? [] : layers.map((l) => l.W.map((r) => new Array(r.length).fill(0)));
+  const mb = simWasm ? [] : layers.map((l) => new Array(l.b.length).fill(0));
+  const vb = simWasm ? [] : layers.map((l) => new Array(l.b.length).fill(0));
+
   const lossCurve: { epoch: number; trainLoss: number; valLoss: number }[] = [];
 
-  for (let epoch = 0; epoch < epochs; epoch++) {
-    let trainLoss = 0;
-
-    for (let s = 0; s < trainIn.length; s++) {
-      t++;
-      // Forward pass
-      const activations: number[][] = [trainIn[s]!];
-      const preActivations: number[][] = [];
-
+  try {
+    if (simWasm) {
+      const pView = new Float64Array(simWasm.memory.buffer, paramsPtr, totalParams);
+      let off = 0;
       for (let l = 0; l < nLayers; l++) {
-        const input = activations[l]!;
         const { W, b } = layers[l]!;
-        const pre: number[] = [];
-        const post: number[] = [];
         for (let i = 0; i < W.length; i++) {
-          let z = b[i]!;
-          for (let j = 0; j < input.length; j++) z += W[i]![j]! * input[j]!;
-          pre.push(z);
-          post.push(l < nLayers - 1 ? act.fn(z) : z); // Linear output layer
+          const Wrow = W[i]!;
+          for (let j = 0; j < Wrow.length; j++) pView[off++] = Wrow[j]!;
         }
-        preActivations.push(pre);
-        activations.push(post);
+        for (let i = 0; i < b.length; i++) pView[off++] = b[i]!;
       }
+      new Float64Array(simWasm.memory.buffer, mPtr, totalParams).fill(0);
+      new Float64Array(simWasm.memory.buffer, vPtr, totalParams).fill(0);
+    }
 
-      // Loss
-      const output = activations[nLayers]!;
-      const target = trainOut[s]!;
-      const delta: number[] = [];
-      for (let i = 0; i < nOut; i++) {
-        const err = output[i]! - target[i]!;
-        trainLoss += err * err;
-        delta.push((2 * err) / nOut);
-      }
+    for (let epoch = 0; epoch < epochs; epoch++) {
+      let trainLoss = 0;
 
-      // Backward pass
-      let currentDelta = delta;
-      for (let l = nLayers - 1; l >= 0; l--) {
-        const input = activations[l]!;
-        const { W, b } = layers[l]!;
-        const pre = preActivations[l]!;
+      for (let s = 0; s < trainIn.length; s++) {
+        t++;
+        // Forward pass
+        const activations: number[][] = [trainIn[s]!];
+        const preActivations: number[][] = [];
 
-        // Apply activation derivative (skip for output layer)
-        const localDelta = l < nLayers - 1 ? currentDelta.map((d, i) => d * act.deriv(pre[i]!)) : currentDelta;
-
-        // Compute gradients and propagate
-        const nextDelta = new Array(input.length).fill(0);
-        for (let i = 0; i < W.length; i++) {
-          for (let j = 0; j < input.length; j++) {
-            const gW = localDelta[i]! * input[j]!;
-            // Adam update for W
-            const mWRow = mW[l]![i]!;
-            const vWRow = vW[l]![i]!;
-            mWRow[j] = beta1 * (mWRow[j] ?? 0) + (1 - beta1) * gW;
-            vWRow[j] = beta2 * (vWRow[j] ?? 0) + (1 - beta2) * gW * gW;
-            const mHat = (mWRow[j] ?? 0) / (1 - Math.pow(beta1, t));
-            const vHat = (vWRow[j] ?? 0) / (1 - Math.pow(beta2, t));
-            const Wrow = W[i]!;
-            nextDelta[j] += localDelta[i]! * Wrow[j]!;
-            Wrow[j] = (Wrow[j] ?? 0) - (lr * mHat) / (Math.sqrt(vHat) + eps);
+        for (let l = 0; l < nLayers; l++) {
+          const input = activations[l]!;
+          const { W, b } = layers[l]!;
+          const pre: number[] = [];
+          const post: number[] = [];
+          for (let i = 0; i < W.length; i++) {
+            let z = b[i]!;
+            for (let j = 0; j < input.length; j++) z += W[i]![j]! * input[j]!;
+            pre.push(z);
+            post.push(l < nLayers - 1 ? act.fn(z) : z); // Linear output layer
           }
-          // Adam update for b
-          const gB = localDelta[i]!;
-          const mbArr = mb[l]!;
-          const vbArr = vb[l]!;
-          mbArr[i] = beta1 * (mbArr[i] ?? 0) + (1 - beta1) * gB;
-          vbArr[i] = beta2 * (vbArr[i] ?? 0) + (1 - beta2) * gB * gB;
-          const mBHat = (mbArr[i] ?? 0) / (1 - Math.pow(beta1, t));
-          const vBHat = (vbArr[i] ?? 0) / (1 - Math.pow(beta2, t));
-          b[i] = (b[i] ?? 0) - (lr * mBHat) / (Math.sqrt(vBHat) + eps);
+          preActivations.push(pre);
+          activations.push(post);
         }
-        currentDelta = nextDelta;
-      }
-    }
 
-    trainLoss /= trainIn.length;
-
-    // Validation loss
-    let valLoss = 0;
-    for (let s = 0; s < valIn.length; s++) {
-      let a = valIn[s]!;
-      for (let l = 0; l < nLayers; l++) {
-        const { W, b } = layers[l]!;
-        const next: number[] = [];
-        for (let i = 0; i < W.length; i++) {
-          let z = b[i]!;
-          for (let j = 0; j < a.length; j++) z += W[i]![j]! * a[j]!;
-          next.push(l < nLayers - 1 ? act.fn(z) : z);
+        // Loss
+        const output = activations[nLayers]!;
+        const target = trainOut[s]!;
+        const delta: number[] = [];
+        for (let i = 0; i < nOut; i++) {
+          const err = output[i]! - target[i]!;
+          trainLoss += err * err;
+          delta.push((2 * err) / nOut);
         }
-        a = next;
-      }
-      for (let i = 0; i < nOut; i++) valLoss += (a[i]! - valOut[s]![i]!) ** 2;
-    }
-    valLoss /= Math.max(valIn.length, 1);
 
-    onProgress?.(epoch, trainLoss, valLoss);
-    lossCurve.push({ epoch, trainLoss, valLoss });
+        // Backward pass
+        let currentDelta = delta;
+        if (simWasm) {
+          const gView = new Float64Array(simWasm.memory.buffer, gradsPtr, totalParams);
+          for (let l = nLayers - 1; l >= 0; l--) {
+            const input = activations[l]!;
+            const { W } = layers[l]!;
+            const pre = preActivations[l]!;
+            const localDelta = l < nLayers - 1 ? currentDelta.map((d, i) => d * act.deriv(pre[i]!)) : currentDelta;
+            const nextDelta = new Array(input.length).fill(0);
+            let off = layerOffsets[l]!;
+            for (let i = 0; i < W.length; i++) {
+              const Wrow = W[i]!;
+              const ld = localDelta[i]!;
+              for (let j = 0; j < input.length; j++) {
+                nextDelta[j] += ld * Wrow[j]!;
+                gView[off++] = ld * input[j]!;
+              }
+            }
+            for (let i = 0; i < W.length; i++) {
+              gView[off++] = localDelta[i]!;
+            }
+            currentDelta = nextDelta;
+          }
+
+          const ok = simWasm.opt_adam_step(
+            totalParams,
+            t,
+            lr,
+            beta1,
+            beta2,
+            eps,
+            0.0,
+            0,
+            paramsPtr,
+            gradsPtr,
+            mPtr,
+            vPtr,
+            0,
+            0,
+            0,
+          );
+          if (ok !== 1) {
+            throw new Error("[rom-trainer] opt_adam_step returned failure");
+          }
+
+          const pView = new Float64Array(simWasm.memory.buffer, paramsPtr, totalParams);
+          let off = 0;
+          for (let l = 0; l < nLayers; l++) {
+            const { W, b } = layers[l]!;
+            for (let i = 0; i < W.length; i++) {
+              const Wrow = W[i]!;
+              for (let j = 0; j < Wrow.length; j++) Wrow[j] = pView[off++]!;
+            }
+            for (let i = 0; i < b.length; i++) b[i] = pView[off++]!;
+          }
+        } else {
+          for (let l = nLayers - 1; l >= 0; l--) {
+            const input = activations[l]!;
+            const { W, b } = layers[l]!;
+            const pre = preActivations[l]!;
+
+            // Apply activation derivative (skip for output layer)
+            const localDelta = l < nLayers - 1 ? currentDelta.map((d, i) => d * act.deriv(pre[i]!)) : currentDelta;
+
+            // Compute gradients and propagate
+            const nextDelta = new Array(input.length).fill(0);
+            for (let i = 0; i < W.length; i++) {
+              for (let j = 0; j < input.length; j++) {
+                const gW = localDelta[i]! * input[j]!;
+                // Adam update for W
+                const mWRow = mW[l]![i]!;
+                const vWRow = vW[l]![i]!;
+                mWRow[j] = beta1 * (mWRow[j] ?? 0) + (1 - beta1) * gW;
+                vWRow[j] = beta2 * (vWRow[j] ?? 0) + (1 - beta2) * gW * gW;
+                const mHat = (mWRow[j] ?? 0) / (1 - Math.pow(beta1, t));
+                const vHat = (vWRow[j] ?? 0) / (1 - Math.pow(beta2, t));
+                const Wrow = W[i]!;
+                nextDelta[j] += localDelta[i]! * Wrow[j]!;
+                Wrow[j] = (Wrow[j] ?? 0) - (lr * mHat) / (Math.sqrt(vHat) + eps);
+              }
+              // Adam update for b
+              const gB = localDelta[i]!;
+              const mbArr = mb[l]!;
+              const vbArr = vb[l]!;
+              mbArr[i] = beta1 * (mbArr[i] ?? 0) + (1 - beta1) * gB;
+              vbArr[i] = beta2 * (vbArr[i] ?? 0) + (1 - beta2) * gB * gB;
+              const mBHat = (mbArr[i] ?? 0) / (1 - Math.pow(beta1, t));
+              const vBHat = (vbArr[i] ?? 0) / (1 - Math.pow(beta2, t));
+              b[i] = (b[i] ?? 0) - (lr * mBHat) / (Math.sqrt(vBHat) + eps);
+            }
+            currentDelta = nextDelta;
+          }
+        }
+      }
+
+      trainLoss /= trainIn.length;
+
+      // Validation loss
+      let valLoss = 0;
+      for (let s = 0; s < valIn.length; s++) {
+        let a = valIn[s]!;
+        for (let l = 0; l < nLayers; l++) {
+          const { W, b } = layers[l]!;
+          const next: number[] = [];
+          for (let i = 0; i < W.length; i++) {
+            let z = b[i]!;
+            for (let j = 0; j < a.length; j++) z += W[i]![j]! * a[j]!;
+            next.push(l < nLayers - 1 ? act.fn(z) : z);
+          }
+          a = next;
+        }
+        for (let i = 0; i < nOut; i++) valLoss += (a[i]! - valOut[s]![i]!) ** 2;
+      }
+      valLoss /= Math.max(valIn.length, 1);
+
+      onProgress?.(epoch, trainLoss, valLoss);
+      lossCurve.push({ epoch, trainLoss, valLoss });
+    }
+  } finally {
+    if (simWasm) {
+      simWasm.free(paramsPtr);
+      simWasm.free(gradsPtr);
+      simWasm.free(mPtr);
+      simWasm.free(vPtr);
+    }
   }
 
   return { layers, lossCurve };

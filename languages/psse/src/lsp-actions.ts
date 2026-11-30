@@ -16,19 +16,23 @@ export const extractPsseTheoryConstraints = async (text: string) => {
   }> = [];
   const ports: Array<{ name: string; kind: string; line: number }> = [];
   if (Number.isFinite(c.header?.sbase)) {
+    const line = c.header?.span?.line ?? 1;
+    const startCol = c.header?.span?.column ?? 1;
     parameters.push({
       name: "SBASE",
       fqn: `${ns}::SBASE`,
       value: c.header.sbase,
       rawValueText: String(c.header.sbase),
       unit: "MVA",
-      line: 1,
-      startCol: 1,
-      endCol: 6,
+      line,
+      startCol,
+      endCol: startCol + 5,
     });
   }
   for (const bus of c.buses.values()) {
     const bName = `bus_${bus.i}`;
+    const line = bus.span?.line ?? 1;
+    const startCol = bus.span?.column ?? 1;
     if (Number.isFinite(bus.baseKv)) {
       parameters.push({
         name: `${bName}_baseKv`,
@@ -36,15 +40,17 @@ export const extractPsseTheoryConstraints = async (text: string) => {
         value: bus.baseKv,
         rawValueText: String(bus.baseKv),
         unit: "kV",
-        line: 1,
-        startCol: 1,
-        endCol: 1 + bName.length,
+        line,
+        startCol,
+        endCol: startCol + bName.length,
       });
     }
-    ports.push({ name: bName, kind: "PowerBus", line: 1 });
+    ports.push({ name: bName, kind: "PowerBus", line });
   }
   for (const gen of c.generators) {
     const gName = `gen_${gen.i}_${gen.id}`;
+    const line = gen.span?.line ?? 1;
+    const startCol = gen.span?.column ?? 1;
     if (Number.isFinite(gen.pg)) {
       parameters.push({
         name: `${gName}_pg`,
@@ -52,9 +58,9 @@ export const extractPsseTheoryConstraints = async (text: string) => {
         value: gen.pg,
         rawValueText: String(gen.pg),
         unit: "MW",
-        line: 1,
-        startCol: 1,
-        endCol: 1 + gName.length,
+        line,
+        startCol,
+        endCol: startCol + gName.length,
       });
     }
   }
@@ -208,6 +214,13 @@ export async function buildPsseDiagramInput(
     }
   }
   const parsed = parseRaw(text);
-  const pf = parsed.buses.size > 0 ? solvePowerFlow(parsed) : undefined;
+  let pf: ReturnType<typeof solvePowerFlow> | undefined;
+  if (parsed.buses.size > 0 && parsed.buses.size <= 500) {
+    try {
+      pf = solvePowerFlow(parsed);
+    } catch {
+      pf = undefined;
+    }
+  }
   return { model: parsed, powerFlow: pf };
 }

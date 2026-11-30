@@ -99,11 +99,13 @@ const num = (s: string | undefined, d = 0): number => {
 };
 
 export function attr(el: XmlElement, name: string): string | undefined {
-  return el.attributes.find((a) => a.name === name)?.value;
+  const lower = name.toLowerCase();
+  return el.attributes.find((a) => a.name.toLowerCase() === lower)?.value;
 }
 
 export function childrenNamed(el: XmlElement, name: string): XmlElement[] {
-  return el.children.filter((c) => c.name === name);
+  const lower = name.toLowerCase();
+  return el.children.filter((c) => c.name.toLowerCase() === lower);
 }
 
 export function readParamList(el: XmlElement): Map<string, string> {
@@ -145,8 +147,9 @@ function collectSchematic(
   wireCounter: { next: number } = { next: 1 },
 ): void {
   for (const c of el.children) {
-    const clsAttr = attr(c, "classid");
-    if (c.name === "User" && (!clsAttr || clsAttr === "UserCmp")) {
+    const tag = c.name.toLowerCase();
+    const clsAttr = (attr(c, "classid") ?? "").toLowerCase();
+    if ((tag === "user" || tag === "component") && (!clsAttr || clsAttr === "usercmp")) {
       const defn = attr(c, "defn") ?? attr(c, "name") ?? "";
       const colon = defn.indexOf(":");
       instances.push({
@@ -160,18 +163,17 @@ function collectSchematic(
         h: num(attr(c, "h")),
         z: num(attr(c, "z")),
         orient: num(attr(c, "orient")),
-        disabled: attr(c, "disable") === "true",
+        disabled: attr(c, "disable") === "true" || attr(c, "disabled") === "true",
         params: readParamList(c),
         element: c,
         ports: [],
       });
       void catalogPorts;
-    } else if (c.name === "Wire") {
-      const cls = attr(c, "classid");
-      if (cls === "Branch") {
+    } else if (tag === "wire") {
+      if (clsAttr === "branch") {
         // `Branch` wires wrap nested components; descend.
         collectSchematic(c, instances, wires, catalogPorts, wireCounter);
-      } else if (cls !== "Bus") {
+      } else if (clsAttr !== "bus") {
         const ox = num(attr(c, "x"));
         const oy = num(attr(c, "y"));
         const verts = c.children
@@ -224,13 +226,13 @@ export function buildProjectModel(
     root,
     errors: doc.errors,
   };
-  const defsEl = childrenNamed(root, "definitions")[0] ?? childrenNamed(root, "Definitions")[0];
-  const defElements = defsEl ? [...childrenNamed(defsEl, "Definition"), ...childrenNamed(defsEl, "definition")] : [];
+  const defsEl = childrenNamed(root, "definitions")[0];
+  const defElements = defsEl ? childrenNamed(defsEl, "Definition") : [];
   for (const d of defElements) {
     const name = attr(d, "name") ?? "";
     const ports: ModelPort[] = [];
-    const graphics = childrenNamed(d, "graphics")[0] ?? childrenNamed(d, "Graphics")[0];
-    const portEls = graphics ? [...childrenNamed(graphics, "Port"), ...childrenNamed(graphics, "port")] : [];
+    const graphics = childrenNamed(d, "graphics")[0];
+    const portEls = graphics ? childrenNamed(graphics, "Port") : [];
     for (const p of portEls) {
       const pr = readParamList(p);
       const pName = attr(p, "name") ?? pr.get("name") ?? "";
@@ -324,32 +326,160 @@ function distToBox(p: Pt, i: ModelInstance): number {
   return Math.hypot(dx, dy);
 }
 
+const SPATIAL_GRID_CELL = 36;
+
+function gridCellKey(cx: number, cy: number): string {
+  return `${cx},${cy}`;
+}
+
+function insertSegmentIntoGrid<T>(grid: Map<string, T[]>, a: Pt, b: Pt, item: T, cellSize = SPATIAL_GRID_CELL): void {
+  const minCx = Math.floor(Math.min(a.x, b.x) / cellSize);
+  const maxCx = Math.floor(Math.max(a.x, b.x) / cellSize);
+  const minCy = Math.floor(Math.min(a.y, b.y) / cellSize);
+  const maxCy = Math.floor(Math.max(a.y, b.y) / cellSize);
+  const spanX = maxCx - minCx;
+  const spanY = maxCy - minCy;
+  // Walk axis-aligned strips cleanly; for long diagonal segments use step sampling to stay O(L/cell)
+  if ((spanX + 1) * (spanY + 1) <= 64) {
+    for (let cx = minCx; cx <= maxCx; cx++) {
+      for (let cy = minCy; cy <= maxCy; cy++) {
+        const key = gridCellKey(cx, cy);
+        let bucket = grid.get(key);
+        if (!bucket) {
+          bucket = [];
+          grid.set(key, bucket);
+        }
+        bucket.push(item);
+      }
+    }
+    return;
+  }
+  const steps = Math.max(spanX, spanY, 1) * 2;
+  const visited = new Set<string>();
+  for (let s = 0; s <= steps; s++) {
+    const t = s / steps;
+    const cx = Math.floor((a.x + (b.x - a.x) * t) / cellSize);
+    const cy = Math.floor((a.y + (b.y - a.y) * t) / cellSize);
+    const key = gridCellKey(cx, cy);
+    if (visited.has(key)) continue;
+    visited.add(key);
+    let bucket = grid.get(key);
+    if (!bucket) {
+      bucket = [];
+      grid.set(key, bucket);
+    }
+    bucket.push(item);
+  }
+}
+
 /**
  * Master-library port layouts are not stored in project files, so for components without a known
  * layout we infer ports from wire ends that dangle next to the component body. Ends that land on
  * another wire are junctions, not ports.
  */
 export function inferPorts(def: ModelDefinition, tolerance = 4): void {
-  const segs = (except: ModelWire) =>
-    def.wires
-      .filter((w) => w !== except)
-      .flatMap((w) => w.vertices.slice(1).map((v, k) => [w.vertices[k]!, v] as const));
-  for (const w of def.wires) {
-    const others = segs(w);
+  const knownPortCoords = new Set<string>();
+  const instGrid = new Map<string, ModelInstance[]>();
+  const candInstances: ModelInstance[] = [];
+
+  for (const inst of def.instances) {
+    for (const p of inst.ports) {
+      knownPortCoords.add(`${p.x},${p.y}`);
+    }
+    if (!inst.ports.some((p) => p.source === "definition")) {
+      candInstances.push(inst);
+      const swap = inst.orient % 2 === 1;
+      const hw = (swap ? inst.h : inst.w) / 2 + tolerance;
+      const hh = (swap ? inst.w : inst.h) / 2 + tolerance;
+      const minCx = Math.floor((inst.x - hw) / SPATIAL_GRID_CELL);
+      const maxCx = Math.floor((inst.x + hw) / SPATIAL_GRID_CELL);
+      const minCy = Math.floor((inst.y - hh) / SPATIAL_GRID_CELL);
+      const maxCy = Math.floor((inst.y + hh) / SPATIAL_GRID_CELL);
+      // Bounded bbox: cap extreme malformed widths cleanly
+      if ((maxCx - minCx + 1) * (maxCy - minCy + 1) <= 256) {
+        for (let cx = minCx; cx <= maxCx; cx++) {
+          for (let cy = minCy; cy <= maxCy; cy++) {
+            const key = gridCellKey(cx, cy);
+            let bucket = instGrid.get(key);
+            if (!bucket) {
+              bucket = [];
+              instGrid.set(key, bucket);
+            }
+            bucket.push(inst);
+          }
+        }
+      } else {
+        const key = "__oversized__";
+        let bucket = instGrid.get(key);
+        if (!bucket) {
+          bucket = [];
+          instGrid.set(key, bucket);
+        }
+        bucket.push(inst);
+      }
+    }
+  }
+
+  interface SegEntry {
+    wireIdx: number;
+    a: Pt;
+    b: Pt;
+  }
+  const segGrid = new Map<string, SegEntry[]>();
+  for (let wi = 0; wi < def.wires.length; wi++) {
+    const w = def.wires[wi]!;
+    for (let k = 1; k < w.vertices.length; k++) {
+      const a = w.vertices[k - 1]!;
+      const b = w.vertices[k]!;
+      insertSegmentIntoGrid(segGrid, a, b, { wireIdx: wi, a, b });
+    }
+  }
+
+  const oversized = instGrid.get("__oversized__");
+  for (let wi = 0; wi < def.wires.length; wi++) {
+    const w = def.wires[wi]!;
     for (const e of wireEnds(w)) {
-      if (def.instances.some((i) => i.ports.some((p) => p.x === e.x && p.y === e.y))) continue;
-      if (others.some(([a, b]) => onSegment(e, a, b))) continue;
+      if (knownPortCoords.has(`${e.x},${e.y}`)) continue;
+      const cx = Math.floor(e.x / SPATIAL_GRID_CELL);
+      const cy = Math.floor(e.y / SPATIAL_GRID_CELL);
+      let hitsOtherWire = false;
+      for (let dx = -1; dx <= 1 && !hitsOtherWire; dx++) {
+        for (let dy = -1; dy <= 1 && !hitsOtherWire; dy++) {
+          const bucket = segGrid.get(gridCellKey(cx + dx, cy + dy));
+          if (!bucket) continue;
+          for (const seg of bucket) {
+            if (seg.wireIdx !== wi && onSegment(e, seg.a, seg.b)) {
+              hitsOtherWire = true;
+              break;
+            }
+          }
+        }
+      }
+      if (hitsOtherWire) continue;
+
       let best: ModelInstance | undefined;
       let bd = Infinity;
-      for (const i of def.instances) {
-        if (i.ports.some((p) => p.source === "definition")) continue;
+      const seenInst = new Set<ModelInstance>();
+      const checkInst = (i: ModelInstance) => {
+        if (seenInst.has(i)) return;
+        seenInst.add(i);
         const d = distToBox(e, i);
         if (d < bd) {
           bd = d;
           best = i;
         }
+      };
+      for (let dx = -1; dx <= 1; dx++) {
+        for (let dy = -1; dy <= 1; dy++) {
+          const bucket = instGrid.get(gridCellKey(cx + dx, cy + dy));
+          if (bucket) for (const inst of bucket) checkInst(inst);
+        }
       }
-      if (best && bd <= tolerance) best.ports.push({ name: "", x: e.x, y: e.y, source: "inferred" });
+      if (oversized) for (const inst of oversized) checkInst(inst);
+      if (best && bd <= tolerance) {
+        best.ports.push({ name: "", x: e.x, y: e.y, source: "inferred" });
+        knownPortCoords.add(`${e.x},${e.y}`);
+      }
     }
   }
 }

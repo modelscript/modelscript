@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { CheckIcon, CopyIcon, DownloadIcon, PinIcon, XIcon } from "@primer/octicons-react";
+import { CheckIcon, CopyIcon, DownloadIcon, PinIcon, SlidersIcon, ToolsIcon, XIcon } from "@primer/octicons-react";
 import { ActionList, ActionMenu, Button } from "@primer/react";
 import React from "react";
 import { loadInitialSnapshotFromJson } from "../../util/initial-snapshot-store";
@@ -28,6 +28,14 @@ export interface SimulationToolbarProps {
   onToggleCursorMode: () => void;
   showStats: boolean;
   onToggleShowStats: () => void;
+  showPlayback?: boolean | undefined;
+  onToggleShowPlayback?: (() => void) | undefined;
+  showInstruments?: boolean | undefined;
+  onToggleInstruments?: (() => void) | undefined;
+  showIeee2800?: boolean | undefined;
+  onToggleIeee2800?: (() => void) | undefined;
+  isPowerDialect?: boolean | undefined;
+  compact?: boolean | undefined;
   onExportCsv: () => void;
   onExportJson: () => void;
   onExportParquet: () => void;
@@ -71,6 +79,14 @@ export const SimulationToolbar: React.FC<SimulationToolbarProps> = ({
   onToggleCursorMode,
   showStats,
   onToggleShowStats,
+  showPlayback = false,
+  onToggleShowPlayback,
+  showInstruments = false,
+  onToggleInstruments,
+  showIeee2800 = false,
+  onToggleIeee2800,
+  isPowerDialect = false,
+  compact = false,
   onExportCsv,
   onExportJson,
   onExportParquet,
@@ -81,109 +97,198 @@ export const SimulationToolbar: React.FC<SimulationToolbarProps> = ({
   onCopyClipboard,
   copied,
 }) => {
-  return (
-    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
-      <div style={{ display: "flex", alignItems: "center", gap: 4, flexWrap: "wrap" }}>
-        <select
-          value={xAxisVar}
-          onChange={(e) => onXAxisVarChange(e.target.value)}
-          aria-label="X-axis variable"
-          title="X-axis variable (choose a state for a phase portrait)"
-          style={{
-            height: 28,
-            fontSize: 12,
-            padding: "0 6px",
-            marginRight: 4,
-            borderRadius: 6,
-            border: "1px solid var(--borderColor-muted, var(--ms-border))",
-            background: "transparent",
-            color: "inherit",
-            maxWidth: 180,
-          }}
-        >
-          <option value="time">x: time</option>
-          {allVars.map((v) => (
-            <option key={v} value={v}>
-              x: {v}
-            </option>
-          ))}
-        </select>
+  const viewBadges: string[] = [];
+  if (isMultiTrack) viewBadges.push("Multi-Track");
+  else if (isDualY) viewBadges.push("Dual-Y");
+  if (isNormalized) viewBadges.push("Norm");
+  if (isLogScale) viewBadges.push("Log");
+  if (useCanvas) viewBadges.push("Hi-Res");
 
-        <Button
-          size="small"
-          variant="invisible"
-          aria-pressed={isNormalized}
-          style={toggleBtnSx(isNormalized)}
-          onClick={() => onToggleNormalized(!isNormalized)}
-          title="Normalize curves to 0–100%"
-        >
-          Normalize
-        </Button>
-        <Button
-          size="small"
-          variant="invisible"
-          aria-pressed={isLogScale}
-          style={toggleBtnSx(isLogScale)}
-          onClick={() => onToggleLogScale(!isLogScale)}
-        >
-          Log
-        </Button>
-        {onToggleMultiTrack && (
+  const hasCustomView = viewBadges.length > 0 || xAxisVar !== "time";
+  const viewLabel = viewBadges.length > 0 ? `View · ${viewBadges.slice(0, 2).join(", ")}` : "View";
+
+  const activeToolCount =
+    (cursorMode ? 1 : 0) +
+    (showStats ? 1 : 0) +
+    (showPlayback ? 1 : 0) +
+    (showInstruments ? 1 : 0) +
+    (showIeee2800 ? 1 : 0);
+
+  const selectOverlayLayout = (mode: "overlay" | "dual-y" | "multi-track") => {
+    if (mode === "overlay") {
+      onToggleMultiTrack?.(false);
+      if (isDualY) onToggleDualY?.(false);
+    } else if (mode === "dual-y") {
+      onToggleMultiTrack?.(false);
+      if (!isDualY) onToggleDualY?.(true);
+    } else {
+      onToggleMultiTrack?.(true);
+      if (isDualY) onToggleDualY?.(false);
+    }
+  };
+
+  return (
+    <div
+      style={{
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "space-between",
+        flexWrap: "wrap",
+        gap: compact ? 6 : 8,
+        flexShrink: 0,
+      }}
+    >
+      <div style={{ display: "flex", alignItems: "center", gap: 4, flexWrap: "wrap", minWidth: 0 }}>
+        {/* Consolidated View Menu */}
+        <ActionMenu>
+          <ActionMenu.Button
+            size="small"
+            leadingVisual={() => <SlidersIcon size={12} />}
+            style={toggleBtnSx(hasCustomView)}
+          >
+            {viewLabel}
+          </ActionMenu.Button>
+          <ActionMenu.Overlay width="medium">
+            <ActionList>
+              <ActionList.Group selectionVariant="single">
+                <ActionList.GroupHeading>Plot Layout</ActionList.GroupHeading>
+                <ActionList.Item selected={!isMultiTrack && !isDualY} onSelect={() => selectOverlayLayout("overlay")}>
+                  Overlay (Single Y)
+                </ActionList.Item>
+                {onToggleDualY && (
+                  <ActionList.Item selected={!isMultiTrack && isDualY} onSelect={() => selectOverlayLayout("dual-y")}>
+                    Dual-Y Axis
+                  </ActionList.Item>
+                )}
+                {onToggleMultiTrack && (
+                  <ActionList.Item selected={isMultiTrack} onSelect={() => selectOverlayLayout("multi-track")}>
+                    Multi-Track (Stacked)
+                  </ActionList.Item>
+                )}
+              </ActionList.Group>
+
+              <ActionList.Divider />
+
+              <ActionList.Group selectionVariant="multiple">
+                <ActionList.GroupHeading>Scale &amp; Rendering</ActionList.GroupHeading>
+                <ActionList.Item selected={isNormalized} onSelect={() => onToggleNormalized(!isNormalized)}>
+                  Normalize (0–100%)
+                </ActionList.Item>
+                <ActionList.Item selected={isLogScale} onSelect={() => onToggleLogScale(!isLogScale)}>
+                  Logarithmic Y-Axis
+                </ActionList.Item>
+                {onToggleCanvas && (
+                  <ActionList.Item selected={useCanvas} onSelect={() => onToggleCanvas(!useCanvas)}>
+                    High-Res Canvas Engine
+                  </ActionList.Item>
+                )}
+              </ActionList.Group>
+
+              <ActionList.Divider />
+
+              <div
+                style={{
+                  padding: "6px 12px 8px",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: 8,
+                }}
+                onClick={(e) => e.stopPropagation()}
+                onKeyDown={(e) => e.stopPropagation()}
+              >
+                <label
+                  htmlFor="sim-xaxis-select"
+                  style={{ fontSize: 12, fontWeight: 600, color: "var(--fgColor-muted, var(--ms-text-2))" }}
+                >
+                  X-Axis
+                </label>
+                <select
+                  id="sim-xaxis-select"
+                  value={xAxisVar}
+                  onChange={(e) => onXAxisVarChange(e.target.value)}
+                  aria-label="X-axis variable"
+                  title="X-axis variable (choose a state for a phase portrait)"
+                  style={{
+                    height: 26,
+                    fontSize: 12,
+                    padding: "0 6px",
+                    borderRadius: 6,
+                    border: "1px solid var(--borderColor-muted, var(--ms-border))",
+                    background: "var(--bgColor-default, transparent)",
+                    color: "inherit",
+                    maxWidth: 168,
+                  }}
+                >
+                  <option value="time">time (s)</option>
+                  {allVars.map((v) => (
+                    <option key={v} value={v}>
+                      {v}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </ActionList>
+          </ActionMenu.Overlay>
+        </ActionMenu>
+
+        {xAxisVar !== "time" && (
           <Button
             size="small"
             variant="invisible"
-            aria-pressed={isMultiTrack}
-            style={toggleBtnSx(isMultiTrack)}
-            onClick={() => onToggleMultiTrack(!isMultiTrack)}
-            title="Stack schematic GraphFrames or individual Y-axis tracks"
+            trailingVisual={() => <XIcon size={12} />}
+            style={toggleBtnSx(true)}
+            onClick={() => onXAxisVarChange("time")}
+            title={`Phase portrait X-axis: ${xAxisVar} (click to reset to time)`}
           >
-            Multi-Track
+            x: {xAxisVar}
           </Button>
         )}
-        {onToggleDualY && (
-          <Button
+
+        {/* Consolidated Analysis & Inspection Tools Menu */}
+        <ActionMenu>
+          <ActionMenu.Button
             size="small"
-            variant="invisible"
-            aria-pressed={isDualY}
-            style={toggleBtnSx(isDualY)}
-            onClick={() => onToggleDualY(!isDualY)}
-            title="Plot second variable group on independent Right Y-Axis (Dual-Y)"
+            leadingVisual={() => <ToolsIcon size={12} />}
+            style={toggleBtnSx(activeToolCount > 0)}
           >
-            Dual-Y
-          </Button>
-        )}
-        {onToggleCanvas && (
-          <Button
-            size="small"
-            variant="invisible"
-            aria-pressed={useCanvas}
-            style={toggleBtnSx(useCanvas)}
-            onClick={() => onToggleCanvas(!useCanvas)}
-            title="Use GPU/Canvas2D waveform engine (box-zoom, scroll-zoom, Shift+drag pan, 1M pts)"
-          >
-            Canvas Hi-Res
-          </Button>
-        )}
-        <Button
-          size="small"
-          variant="invisible"
-          aria-pressed={cursorMode}
-          style={toggleBtnSx(cursorMode)}
-          onClick={onToggleCursorMode}
-          title="Dual-cursor measurement (click plot to place C1 / C2)"
-        >
-          Cursors
-        </Button>
-        <Button
-          size="small"
-          variant="invisible"
-          aria-pressed={showStats}
-          style={toggleBtnSx(showStats)}
-          onClick={onToggleShowStats}
-          title="Min / max / peak-to-peak / mean / final"
-        >
-          Stats
-        </Button>
+            {activeToolCount > 0 ? `Tools (${activeToolCount})` : "Tools"}
+          </ActionMenu.Button>
+          <ActionMenu.Overlay width="medium">
+            <ActionList selectionVariant="multiple">
+              <ActionList.Item selected={cursorMode} onSelect={onToggleCursorMode}>
+                Measurement Cursors
+              </ActionList.Item>
+              <ActionList.Item selected={showStats} onSelect={onToggleShowStats}>
+                Statistics Table
+              </ActionList.Item>
+              {onToggleShowPlayback && (
+                <ActionList.Item selected={showPlayback} onSelect={onToggleShowPlayback}>
+                  Playback Scrubber
+                </ActionList.Item>
+              )}
+              {onToggleInstruments && (
+                <>
+                  <ActionList.Divider />
+                  <ActionList.Item
+                    selected={showInstruments}
+                    onSelect={onToggleInstruments}
+                    data-testid="toggle-pscad-instruments-btn"
+                  >
+                    Phasor &amp; FFT{isPowerDialect ? "" : " (AC / Harmonic)"}
+                  </ActionList.Item>
+                </>
+              )}
+              {onToggleIeee2800 && (
+                <ActionList.Item selected={showIeee2800} onSelect={onToggleIeee2800} data-testid="toggle-ieee2800-btn">
+                  IEEE 2800 Verification
+                </ActionList.Item>
+              )}
+            </ActionList>
+          </ActionMenu.Overlay>
+        </ActionMenu>
+
+        {/* Pinned Run / Baseline Comparison */}
         {pinnedRunLabels && pinnedRunLabels.length > 0 ? (
           <>
             {pinnedRunLabels.map((lbl, idx) => (

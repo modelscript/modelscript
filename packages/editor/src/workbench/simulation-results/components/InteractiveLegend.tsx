@@ -8,6 +8,7 @@ export interface InteractiveLegendProps {
   onToggleVariable: (v: string) => void;
   colors: string[];
   sweepResults?: { value: number; y: number[][] }[] | null | undefined;
+  compact?: boolean | undefined;
 }
 
 export const InteractiveLegend: React.FC<InteractiveLegendProps> = ({
@@ -16,6 +17,7 @@ export const InteractiveLegend: React.FC<InteractiveLegendProps> = ({
   onToggleVariable,
   colors,
   sweepResults,
+  compact = false,
 }) => {
   if (selectedVariables.length === 0) return null;
 
@@ -26,9 +28,12 @@ export const InteractiveLegend: React.FC<InteractiveLegendProps> = ({
       style={{
         display: "flex",
         flexWrap: "wrap",
-        gap: "6px",
+        gap: compact ? "4px" : "6px",
         alignItems: "center",
-        padding: "4px 0",
+        padding: compact ? "2px 0" : "4px 0",
+        maxHeight: compact ? "48px" : undefined,
+        overflowY: compact ? "auto" : undefined,
+        flexShrink: 0,
       }}
     >
       {selectedVariables.map((v, i) => {
@@ -41,10 +46,10 @@ export const InteractiveLegend: React.FC<InteractiveLegendProps> = ({
             style={{
               display: "inline-flex",
               alignItems: "center",
-              gap: "6px",
-              padding: "2px 8px",
+              gap: compact ? "5px" : "6px",
+              padding: compact ? "1px 6px" : "2px 8px",
               borderRadius: "12px",
-              fontSize: "11px",
+              fontSize: compact ? "10.5px" : "11px",
               fontFamily: "monospace",
               cursor: "pointer",
               border: `1px solid ${isHidden ? "var(--color-border-muted)" : color}`,

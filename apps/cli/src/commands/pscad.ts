@@ -539,12 +539,18 @@ export const PscadCommand: CommandModule<Record<string, unknown>, Record<string,
           Array.from(result.branchCurrents.keys())[0];
         let iIbr = poiBranchId ? result.branchCurrents.get(poiBranchId) : undefined;
         if (!iIbr || iIbr.every((v) => v === 0)) {
-          const ratedCurrentA =
-            ((netlist.fmuInstances[0]?.ratedMva ?? 100) * 1e3) / (Math.sqrt(3) * Math.max(1, vNomKv));
-          iIbr = new Float64Array(result.time.length);
-          for (let i = 0; i < iIbr.length; i++) {
-            iIbr[i] = ratedCurrentA * Math.SQRT2 * Math.sin(2 * Math.PI * netlist.nominalFrequencyHz * result.time[i]!);
+          for (const brArr of result.branchCurrents.values()) {
+            if (brArr.length === result.time.length && !brArr.every((v) => v === 0)) {
+              iIbr = brArr;
+              break;
+            }
           }
+        }
+        if (!iIbr || iIbr.length === 0 || iIbr.every((v) => v === 0)) {
+          console.error(
+            `Error: IEEE 2800 verification failed — no non-zero measured IBR POI branch current waveform (iIbr) for bus '${targetPoiBus}'. Synthetic current fallbacks are disabled.`,
+          );
+          process.exit(1);
         }
 
         // Compute retained voltage during fault window [0.05s, 0.20s] from EMT simulation

@@ -35,6 +35,8 @@ export interface IdvExecutionResult {
   totalCommands: number;
   logs: string[];
   errors: string[];
+  warnings: string[];
+  unknownCommands: string[];
   session: PsspySession;
   activeCase: PsseCase | null;
   lastPowerFlow: PowerFlowSolution | null;
@@ -112,6 +114,8 @@ export function executeIdv(
   const commands = parseIdv(script);
   const logs: string[] = [];
   const errors: string[] = [];
+  const warnings: string[] = [];
+  const unknownCommands: string[] = [];
   let executedCount = 0;
 
   for (const item of commands) {
@@ -265,8 +269,12 @@ export function executeIdv(
               for (const load of sess.activeCase.loads) {
                 load.pl *= factor;
                 load.ql *= factor;
+                load.ip *= factor;
+                load.iq *= factor;
+                load.yp *= factor;
+                load.yq *= factor;
               }
-              logs.push(`[Line ${lineNo}] Scaled all system loads by factor ${factor}.`);
+              logs.push(`[Line ${lineNo}] Scaled all system loads (P/Q/I/Y) by factor ${factor}.`);
             } else if (target === "GEN") {
               for (const gen of sess.activeCase.generators) {
                 gen.pg *= factor;
@@ -332,8 +340,11 @@ export function executeIdv(
         }
 
         default: {
-          logs.push(`[Line ${lineNo}] Executed command '${command}'.`);
-          break;
+          const msg = `[Line ${lineNo}] Unrecognized IDV command '${command}'.`;
+          warnings.push(msg);
+          unknownCommands.push(command);
+          errors.push(msg);
+          continue;
         }
       }
       executedCount++;
@@ -343,11 +354,13 @@ export function executeIdv(
   }
 
   return {
-    success: errors.length === 0,
+    success: errors.length === 0 && unknownCommands.length === 0,
     commandsExecuted: executedCount,
     totalCommands: commands.length,
     logs,
     errors,
+    warnings,
+    unknownCommands,
     session: sess,
     activeCase: sess.activeCase,
     lastPowerFlow: sess.lastPowerFlow,
@@ -385,13 +398,26 @@ function parseBranchArgs(args: string[]): { fromBus: number; toBus: number; ckt:
  */
 function setBranchStatus(c: PsseCase, fromBus: number, toBus: number, ckt: string, st: number): boolean {
   let found = false;
+  const targetCkt = ckt.trim();
+  const cktMatch = (itemCkt: string): boolean => itemCkt.trim() === targetCkt || targetCkt === "*" || !targetCkt;
   for (const br of c.branches) {
-    if (
-      ((br.i === fromBus && br.j === toBus) || (br.i === toBus && br.j === fromBus)) &&
-      (br.ckt.trim() === ckt.trim() || ckt === "*" || !ckt)
-    ) {
+    if (((br.i === fromBus && br.j === toBus) || (br.i === toBus && br.j === fromBus)) && cktMatch(br.ckt)) {
       br.st = st;
       found = true;
+    }
+  }
+  for (const tf of c.transformers) {
+    if (((tf.i === fromBus && tf.j === toBus) || (tf.i === toBus && tf.j === fromBus)) && cktMatch(tf.ckt)) {
+      tf.stat = st;
+      found = true;
+    }
+  }
+  if (c.systemSwitchingDevices) {
+    for (const swd of c.systemSwitchingDevices) {
+      if (((swd.i === fromBus && swd.j === toBus) || (swd.i === toBus && swd.j === fromBus)) && cktMatch(swd.ckt)) {
+        swd.stat = st;
+        found = true;
+      }
     }
   }
   return found;

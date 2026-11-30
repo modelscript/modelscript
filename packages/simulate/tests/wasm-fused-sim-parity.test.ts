@@ -541,4 +541,232 @@ describe("Wave 3 WASM Fused Simulation, STL RPN, and B2B Metrics Parity", () => 
     );
     assert.strictEqual(fused.summary.passivitySatisfied, true);
   });
+
+  it("should serialize StringId ZCF indicators into eventDescPtr and match TS zero-crossing & trajectory parity", async () => {
+    await initBltWasm();
+
+    // 1. Saturated PI control plant with two IfElse relational ZCF indicators (u_raw > 2.0, u_raw < -2.0)
+    const buildSaturatedPiPlant = () => {
+      const interner = new StringInterner();
+      const dae = new DAEBuilder(interner, "SaturatedPiZcf");
+
+      dae.addVariable("x", VarType.Real, Variability.Continuous, Causality.Output, 0.0);
+      dae.addVariable("v", VarType.Real, Variability.Continuous, Causality.Local, 0.0);
+      dae.addVariable("ei", VarType.Real, Variability.Continuous, Causality.Local, 0.0);
+      dae.addVariable("der(x)", VarType.Real, Variability.Continuous, Causality.Local, 0.0);
+      dae.addVariable("der(v)", VarType.Real, Variability.Continuous, Causality.Local, 0.0);
+      dae.addVariable("der(ei)", VarType.Real, Variability.Continuous, Causality.Local, 0.0);
+      dae.addVariable("u_raw", VarType.Real, Variability.Continuous, Causality.Local, 0.0);
+      dae.addVariable("u", VarType.Real, Variability.Continuous, Causality.Local, 0.0);
+      dae.addVariable("kp", VarType.Real, Variability.Parameter, Causality.Local, 2.5);
+      dae.addVariable("ki", VarType.Real, Variability.Parameter, Causality.Local, 1.8);
+      dae.addVariable("ref", VarType.Real, Variability.Parameter, Causality.Local, 1.0);
+
+      const x = dae.addNameExpr("x");
+      const v = dae.addNameExpr("v");
+      const ei = dae.addNameExpr("ei");
+      const uRaw = dae.addNameExpr("u_raw");
+      const u = dae.addNameExpr("u");
+      const kp = dae.addNameExpr("kp");
+      const ki = dae.addNameExpr("ki");
+      const ref = dae.addNameExpr("ref");
+
+      const err = dae.addBinaryExpr(BinOp.Sub, ref, x);
+      dae.addEquation(
+        EqKind.Simple,
+        uRaw,
+        dae.addBinaryExpr(BinOp.Add, dae.addBinaryExpr(BinOp.Mul, kp, err), dae.addBinaryExpr(BinOp.Mul, ki, ei)),
+      );
+      const two = dae.addRealLiteral(2.0);
+      const negTwo = dae.addRealLiteral(-2.0);
+      const gtTwo = dae.addBinaryExpr(BinOp.Gt, uRaw, two);
+      const ltNegTwo = dae.addBinaryExpr(BinOp.Lt, uRaw, negTwo);
+      dae.addEquation(EqKind.Simple, u, dae.addIfElseExpr(gtTwo, two, dae.addIfElseExpr(ltNegTwo, negTwo, uRaw)));
+      dae.addEquation(EqKind.Simple, dae.addDerExpr(x), v);
+      dae.addEquation(
+        EqKind.Simple,
+        dae.addDerExpr(v),
+        dae.addBinaryExpr(
+          BinOp.Add,
+          dae.addBinaryExpr(
+            BinOp.Sub,
+            dae.addUnaryExpr(UnaryOp.Negate, dae.addBinaryExpr(BinOp.Mul, dae.addRealLiteral(250.0), v)),
+            dae.addBinaryExpr(BinOp.Mul, dae.addRealLiteral(400.0), x),
+          ),
+          dae.addBinaryExpr(BinOp.Mul, dae.addRealLiteral(400.0), u),
+        ),
+      );
+      dae.addEquation(EqKind.Simple, dae.addDerExpr(ei), err);
+      return { dae, interner };
+    };
+
+    const { dae: wasmDae, interner } = buildSaturatedPiPlant();
+    const sim = new ArenaSimulator(wasmDae);
+    sim.prepare();
+
+    assert.strictEqual(sim.eventIndicators.length, 2, "Expected 2 IfElse relational event indicators");
+    assert.strictEqual(sim.whenClauses.length, 0);
+    assert.strictEqual(sim.canRunWasmSimulationLoop(), true, "IfElse model without when-clauses must be WASM-eligible");
+
+    const flatBc = sim.prepareFlatBytecode();
+    assert.ok(flatBc !== null);
+    assert.strictEqual(flatBc.wasmEventEligible, true);
+    assert.strictEqual(flatBc.zcfDescriptors?.length, 2);
+    assert.strictEqual(flatBc.zcfDescriptors?.[0]?.kind, 1);
+    assert.strictEqual(flatBc.zcfDescriptors?.[0]?.direction, 1);
+    assert.strictEqual(flatBc.zcfDescriptors?.[1]?.kind, 1);
+    assert.strictEqual(flatBc.zcfDescriptors?.[1]?.direction, -1);
+
+    const xId = interner.intern("x");
+    const vId = interner.intern("v");
+    const eiId = interner.intern("ei");
+    const derXId = interner.intern("der(x)");
+    const derVId = interner.intern("der(v)");
+    const derEiId = interner.intern("der(ei)");
+    const timeId = interner.intern("time");
+    const stateIds = [xId, vId, eiId];
+    const derivIds = [derXId, derVId, derEiId];
+
+    const env = new Float64Array(interner.size + 128);
+    env[interner.intern("kp")] = 2.5;
+    env[interner.intern("ki")] = 1.8;
+    env[interner.intern("ref")] = 1.0;
+    env[timeId] = 0.0;
+
+    const wasmLoopRes = sim.runWasmSimulationLoop(400, 0.005, new Float64Array(env), stateIds, derivIds, timeId, {
+      solver: "tsit5",
+      atol: 1e-6,
+      rtol: 1e-5,
+    });
+    assert.strictEqual(wasmLoopRes.t.length, 401);
+
+    // Compare trajectory against pure-TS Rodas5P reference (always uses TS adaptive loop + event root-finder)
+    const { dae: refDae } = buildSaturatedPiPlant();
+    const tsRef = simulateArena(refDae, {
+      startTime: 0.0,
+      stopTime: 2.0,
+      step: 0.005,
+      solver: "rodas5p",
+      atol: 1e-8,
+      rtol: 1e-7,
+    });
+    let maxErr = 0;
+    for (let i = 0; i < tsRef.t.length; i++) {
+      maxErr = Math.max(maxErr, Math.abs((wasmLoopRes.y[i]?.[0] ?? 0) - (tsRef.y[i]?.[0] ?? 0)));
+    }
+    assert.ok(maxErr < 2e-4, `WASM IfElse eventDescPtr trajectory mismatch vs TS Rodas5P: ${maxErr}`);
+
+    // 2. Direction-aware zero-crossing timestamp verification (rising & falling threshold crossings)
+    //    der(y) = cos(2*t), y(0) = 0 => y(t) = 0.5 * sin(2*t).
+    //    Indicator: y > 0.25 => crossings at sin(2*t) = 0.5:
+    //      rising:  2*t = pi/6 => t = pi/12 ≈ 0.261799s
+    //      falling: 2*t = 5*pi/6 => t = 5*pi/12 ≈ 1.308997s
+    const oscInterner = new StringInterner();
+    const oscDae = new DAEBuilder(oscInterner, "OscillatorZcf");
+    oscDae.addVariable("y", VarType.Real, Variability.Continuous, Causality.Output, 0.0);
+    oscDae.addVariable("der(y)", VarType.Real, Variability.Continuous, Causality.Local, 0.0);
+    oscDae.addVariable("flag", VarType.Real, Variability.Continuous, Causality.Local, 0.0);
+    const yExpr = oscDae.addNameExpr("y");
+    const tExpr = oscDae.addNameExpr("time");
+    oscDae.addEquation(
+      EqKind.Simple,
+      oscDae.addDerExpr(yExpr),
+      oscDae.addCallExpr("cos", [oscDae.addBinaryExpr(BinOp.Mul, oscDae.addRealLiteral(2.0), tExpr)]),
+    );
+    oscDae.addEquation(
+      EqKind.Simple,
+      oscDae.addNameExpr("flag"),
+      oscDae.addIfElseExpr(
+        oscDae.addBinaryExpr(BinOp.Gt, yExpr, oscDae.addRealLiteral(0.25)),
+        oscDae.addRealLiteral(1.0),
+        oscDae.addRealLiteral(0.0),
+      ),
+    );
+
+    const oscSim = new ArenaSimulator(oscDae);
+    oscSim.prepare();
+    assert.strictEqual(oscSim.canRunWasmSimulationLoop(), true);
+    const oscTimeId = oscInterner.intern("time");
+    const oscEnv = new Float64Array(oscInterner.size + 128);
+    oscEnv[oscTimeId] = 0.0;
+    const oscWasm = oscSim.runWasmSimulationLoop(
+      150,
+      0.01,
+      oscEnv,
+      [oscInterner.intern("y")],
+      [oscInterner.intern("der(y)")],
+      oscTimeId,
+      { solver: "tsit5", atol: 1e-8, rtol: 1e-8 },
+    );
+
+    assert.ok(oscWasm.eventLog && oscWasm.eventLog.length >= 1, "Expected rising zero-crossing event logged");
+    const tRisingExpected = Math.PI / 12;
+    assert.ok(
+      Math.abs(oscWasm.eventLog[0]!.t - tRisingExpected) < 5e-3,
+      `Expected rising crossing near ${tRisingExpected.toFixed(5)}s, got ${oscWasm.eventLog[0]!.t}`,
+    );
+    assert.strictEqual(oscWasm.eventLog.length, 1, "Direction=1 ZCF must log only rising edge in [0, 1.5]s");
+
+    // Verify fused sim_runBytecodeAndScore with eventDescPtr matches TS STL + B2B
+    const stlFormula = StlMonitor.and(
+      StlMonitor.always([0.0, 2.0], StlMonitor.predicate("x", "<=", 1.25)),
+      StlMonitor.eventually([0.0, 1.5], StlMonitor.predicate("x", ">=", 0.95)),
+    );
+    const rpn = StlMonitor.serializeToRpn(stlFormula, ["x"], 2.0)!;
+    const fused = sim.runWasmSimulationAndScore(400, 0.005, new Float64Array(env), stateIds, derivIds, timeId, {
+      solver: "tsit5",
+      atol: 1e-6,
+      rtol: 1e-5,
+      returnTrajectory: true,
+      stlOps: rpn.ops,
+      stlConsts: rpn.consts,
+      refTime: tsRef.t,
+      refTrajRows: tsRef.y,
+      refOuts: 3,
+      b2bAbsTol: 1e-3,
+      b2bRelTol: 1e-3,
+    });
+    const tsStl = StlMonitor.evaluate(
+      stlFormula,
+      {
+        time: Float64Array.from(tsRef.t),
+        signals: { x: Float64Array.from(tsRef.y.map((r) => r[0]!)) },
+      },
+      { wasmExports: null },
+    );
+    assert.ok(
+      Math.abs(fused.summary.stlRho0 - tsStl.robustness) < 1e-3,
+      `Fused IfElse STL rho0 mismatch: ${fused.summary.stlRho0} vs ${tsStl.robustness}`,
+    );
+
+    // 3. Complex when-clause model must preserve automatic TS fallback
+    const whenInterner = new StringInterner();
+    const whenDae = new DAEBuilder(whenInterner, "WhenFallbackCheck");
+    whenDae.addVariable("h", VarType.Real, Variability.Continuous, Causality.Output, 1.0);
+    whenDae.addVariable("v", VarType.Real, Variability.Continuous, Causality.Local, 0.0);
+    whenDae.addVariable("der(h)", VarType.Real, Variability.Continuous, Causality.Local, 0.0);
+    whenDae.addVariable("der(v)", VarType.Real, Variability.Continuous, Causality.Local, 0.0);
+    const hExpr = whenDae.addNameExpr("h");
+    const vExpr = whenDae.addNameExpr("v");
+    whenDae.addEquation(EqKind.Simple, whenDae.addDerExpr(hExpr), vExpr);
+    whenDae.addEquation(EqKind.Simple, whenDae.addDerExpr(vExpr), whenDae.addRealLiteral(-9.81));
+    const whenIdx = whenDae.addWhenEquation(whenDae.addBinaryExpr(BinOp.Lt, hExpr, whenDae.addRealLiteral(0.0)));
+    whenDae.addWhenBodyEquation(
+      whenIdx,
+      EqKind.FunctionCall,
+      whenDae.addCallExpr("reinit", [vExpr, whenDae.addBinaryExpr(BinOp.Mul, whenDae.addRealLiteral(-0.8), vExpr)]),
+      -1,
+    );
+
+    const whenSim = new ArenaSimulator(whenDae);
+    whenSim.prepare();
+    assert.strictEqual(
+      whenSim.canRunWasmSimulationLoop(),
+      false,
+      "Model with when-clause reinit must fall back to TS hybrid event loop",
+    );
+    const whenRes = simulateArena(whenDae, { startTime: 0, stopTime: 1.0, step: 0.02, solver: "tsit5" });
+    const minH = Math.min(...whenRes.y.map((r) => r[0]!));
+    assert.ok(minH > -0.05, `TS when-clause reinit fallback failed; min(h)=${minH}`);
+  });
 });

@@ -92,6 +92,8 @@ export interface BltAnalysisResult {
   variables: string[];
   equations: string[];
   algebraicLoops: { variables: string[]; equations: string[] }[];
+  blocks?: { index: number; isLoop: boolean; variables: string[]; equations: string[] }[] | undefined;
+  states?: string[] | undefined;
   equationCount: number;
   unknownCount: number;
 }
@@ -1805,22 +1807,37 @@ export function registerAnalysisEndpoints(context: LspContext) {
           }
         }
 
-        const algebraicLoops = blocks
-          .filter((block) => block.eqIdxs.length > 1)
-          .map((block) => ({
-            variables: block.vars.map((vIdx) => arena.getVarName(vIdx)),
-            equations: block.eqIdxs.map((eqIdx) => {
-              const lhsStr = printArenaExpression(arena, arena.getEqLhs(eqIdx));
-              const rhsStr = printArenaExpression(arena, arena.getEqRhs(eqIdx));
-              return `${lhsStr} = ${rhsStr}`;
-            }),
-          }));
+        const bltBlocks = blocks.map((block, index) => ({
+          index,
+          isLoop: block.eqIdxs.length > 1,
+          variables: block.vars.map((vIdx) => arena.getVarName(vIdx)),
+          equations: block.eqIdxs.map((eqIdx) => {
+            const lhsStr = printArenaExpression(arena, arena.getEqLhs(eqIdx));
+            const rhsStr = printArenaExpression(arena, arena.getEqRhs(eqIdx));
+            return `${lhsStr} = ${rhsStr}`;
+          }),
+        }));
+
+        const algebraicLoops = bltBlocks
+          .filter((block) => block.isLoop)
+          .map(({ variables, equations }) => ({ variables, equations }));
+
+        const stateSet = new Set<string>();
+        for (const eqText of eqTexts) {
+          for (const match of eqText.matchAll(/\bder\s*\(\s*([^)]+?)\s*\)/g)) {
+            const stateName = match[1]?.trim();
+            if (stateName) stateSet.add(stateName);
+          }
+        }
+        const states = Array.from(stateSet);
 
         return {
           className: target?.name || "Model",
           variables: varNames,
           equations: eqTexts,
           algebraicLoops,
+          blocks: bltBlocks,
+          states,
           equationCount: eqTexts.length,
           unknownCount,
         };

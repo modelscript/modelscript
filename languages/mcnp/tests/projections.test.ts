@@ -2,6 +2,7 @@
 
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { mcnpDeckToCameraTour } from "../src/cad/index.js";
 import { parseMcnpDeck } from "../src/parser/index.js";
 import { mcnpToCadAssembly, mcnpToModelica, mcnpToOpenScad } from "../src/projections/index.js";
 
@@ -47,5 +48,20 @@ KSRC 0 0 0
     assert.strictEqual(asm.parts.length, 2);
     assert.strictEqual(asm.parts[0]!.material, "M1");
     assert.strictEqual(asm.parts[1]!.material, "M2");
+  });
+
+  it("generates a core-to-shielding CSG cutaway camera tour with sectionPlane choreography", () => {
+    const tour = mcnpDeckToCameraTour(sampleDeck);
+    assert.ok(tour);
+    assert.strictEqual(tour.sourceFormat, "mcnp");
+    assert.strictEqual(tour.stops.length, 3);
+    const cutaway = tour.stops.find((s) => s.id === "mcnp-core-cutaway");
+    assert.ok(cutaway);
+    assert.deepStrictEqual(cutaway.sectionPlane, { axis: "y", offset: 0, autoSweep: true });
+    for (const stop of tour.stops) {
+      for (const v of [...stop.position, ...stop.target]) {
+        assert.ok(Number.isFinite(v));
+      }
+    }
   });
 });

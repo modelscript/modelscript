@@ -199,7 +199,7 @@ function parsePsoutText(raw: string): { rows: Record<string, number>[]; channels
   const timeKey = headers[0] || "time";
   const channels = headers.slice(1);
   const rows: Record<string, number>[] = [];
-  for (let i = 1; i < Math.min(lines.length, 2000); i++) {
+  for (let i = 1; i < lines.length; i++) {
     const vals = lines[i]!.split(sep).map((v) => Number(v.trim()));
     if (vals.length >= 2 && vals.every((v) => Number.isFinite(v))) {
       const row: Record<string, number> = { [timeKey]: vals[0]! };
@@ -508,7 +508,7 @@ export const PsoutViewer: React.FC<PsoutViewerProps> = ({ viewConfig, isFullScre
               onClick={() => {
                 const hash = compressEditorPayload({
                   v: 1,
-                  lang: "pscad",
+                  lang: "csv",
                   code: rawText || `# ${title}\n`,
                   title,
                 });

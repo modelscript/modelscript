@@ -18,7 +18,7 @@ import type { CsmfControlEvaluator } from "./csmf-evaluator.js";
 import { stepEmtdcCustomBlocksDsdyn } from "./emt-control-blocks.js";
 import { computeLineHistoryCurrents } from "./emt-line-history.js";
 import { cloneSparseFactors, factorizeDenseLU, solveDenseLU } from "./emt-linear-algebra.js";
-import { updateSurgeArresterTheveninVectors } from "./emt-nonlinear-elements.js";
+import { updateSatXfmrTheveninVectors, updateSurgeArresterTheveninVectors } from "./emt-nonlinear-elements.js";
 import type {
   BergeronLineState,
   BusInfo,
@@ -26,6 +26,7 @@ import type {
   CompanionBranch,
   ConverterBridgeRuntimeState,
   CustomBlockRuntimeState,
+  EmtBoundaryFeed,
   EmtNetworkMatrixState,
   EmtSolverOptions,
   FmuState,
@@ -165,7 +166,21 @@ export function factorize3Phase(
     return mat.sparseFactors !== null;
   }
 
-  return factorizeDenseLU(A, LU, piv, mat.nPhaseNodes);
+  if (factorizeDenseLU(A, LU, piv, mat.nPhaseNodes)) {
+    return true;
+  }
+
+  // Singular cutset or floating node recovery: add tiny diagonal shunt regularization and retry LU
+  const n3 = mat.nPhaseNodes;
+  for (const eps of [1e-9, 1e-6, 1e-4]) {
+    for (let i = 0; i < n3; i++) {
+      A[i * n3 + i] = A[i * n3 + i]! + eps;
+    }
+    if (factorizeDenseLU(A, LU, piv, n3)) {
+      return true;
+    }
+  }
+  return false;
 }
 
 /**
@@ -242,6 +257,7 @@ export function saveTopologyToCache(
   mat: EmtNetworkMatrixState,
   surgeArresters: readonly SurgeArresterState[],
   key: string,
+  satXfmrStates: readonly SatXfmrRuntimeState[] = [],
 ): void {
   if (!key) return;
   const MAX_ENTRIES = 16;
@@ -264,11 +280,29 @@ export function saveTopologyToCache(
         }))
       : undefined;
 
+  const satThevenin =
+    satXfmrStates.length > 0
+      ? satXfmrStates.map((xf) => ({
+          zThPhase: [xf.zThPhase?.[0] ?? 50, xf.zThPhase?.[1] ?? 50, xf.zThPhase?.[2] ?? 50] as [
+            number,
+            number,
+            number,
+          ],
+          xThPhase: [
+            xf.xThPhase?.[0]?.slice() ?? new Float64Array(mat.nPhaseNodes),
+            xf.xThPhase?.[1]?.slice() ?? new Float64Array(mat.nPhaseNodes),
+            xf.xThPhase?.[2]?.slice() ?? new Float64Array(mat.nPhaseNodes),
+          ] as [Float64Array, Float64Array, Float64Array],
+        }))
+      : undefined;
+
   mat.luCache.set(key, {
     dense: !mat.useSparse ? { lu: mat.LU3.slice(), piv: mat.piv3.slice() } : undefined,
     sparse: mat.useSparse && mat.sparseFactors ? cloneSparseFactors(mat.sparseFactors) : undefined,
     zArresterPorts: mat.zArresterPorts.length > 0 ? mat.zArresterPorts.slice() : undefined,
     arresterThevenin,
+    zSatPorts: mat.zSatPorts.length > 0 ? mat.zSatPorts.slice() : undefined,
+    satThevenin,
   });
 }
 
@@ -276,6 +310,7 @@ export function restoreTopologyFromCache(
   mat: EmtNetworkMatrixState,
   surgeArresters: readonly SurgeArresterState[],
   entry: CachedTopologyLu,
+  satXfmrStates: readonly SatXfmrRuntimeState[] = [],
 ): void {
   if (entry.dense) {
     mat.LU3.set(entry.dense.lu);
@@ -291,6 +326,26 @@ export function restoreTopologyFromCache(
       const dst = surgeArresters[i]!;
       const src = entry.arresterThevenin[i]!;
       dst.zThPhase = [src.zThPhase[0], src.zThPhase[1], src.zThPhase[2]];
+      dst.xThPhase[0].set(src.xThPhase[0]);
+      dst.xThPhase[1].set(src.xThPhase[1]);
+      dst.xThPhase[2].set(src.xThPhase[2]);
+    }
+  }
+  if (entry.zSatPorts && mat.zSatPorts.length === entry.zSatPorts.length) {
+    mat.zSatPorts.set(entry.zSatPorts);
+  }
+  if (entry.satThevenin) {
+    for (let i = 0; i < satXfmrStates.length && i < entry.satThevenin.length; i++) {
+      const dst = satXfmrStates[i]!;
+      const src = entry.satThevenin[i]!;
+      dst.zThPhase = [src.zThPhase[0], src.zThPhase[1], src.zThPhase[2]];
+      if (!dst.xThPhase) {
+        dst.xThPhase = [
+          new Float64Array(mat.nPhaseNodes),
+          new Float64Array(mat.nPhaseNodes),
+          new Float64Array(mat.nPhaseNodes),
+        ];
+      }
       dst.xThPhase[0].set(src.xThPhase[0]);
       dst.xThPhase[1].set(src.xThPhase[1]);
       dst.xThPhase[2].set(src.xThPhase[2]);
@@ -550,7 +605,15 @@ export function ensureConductanceMatrixFactorized(ctx: EmtNetworkStampContext, t
   if (cachedLu) {
     mat.luCache.delete(topoKey);
     mat.luCache.set(topoKey, cachedLu);
-    restoreTopologyFromCache(mat, surgeArresters, cachedLu);
+    restoreTopologyFromCache(mat, surgeArresters, cachedLu, ctx.satXfmrStates);
+    if (ctx.satXfmrStates.length > 0 && mat.zSatPorts.length !== ctx.satXfmrStates.length * 9) {
+      mat.zSatPorts = updateSatXfmrTheveninVectors(
+        ctx.satXfmrStates,
+        mat.nPhaseNodes,
+        (rhs, out) => solveFromLU3Phase(mat, mat.LU3, mat.piv3, rhs, out),
+        mat.zSatPorts,
+      );
+    }
     mat.activeTopoKey = topoKey;
     mat.luValid = true;
     mat.luCacheHitsCount++;
@@ -717,18 +780,24 @@ export function ensureConductanceMatrixFactorized(ctx: EmtNetworkStampContext, t
   }
 
   // Compute coupled 3-phase LU factorization and store in topology bitmask LRU cache
-  factorize3Phase(mat, mat.G3, mat.LU3, mat.piv3);
+  const factorizedOk = factorize3Phase(mat, mat.G3, mat.LU3, mat.piv3);
   mat.luFactorizationCount++;
-  mat.luValid = true;
+  mat.luValid = factorizedOk;
   mat.zArresterPorts = updateSurgeArresterTheveninVectors(
     surgeArresters,
     mat.nPhaseNodes,
     (rhs, out) => solveFromLU3Phase(mat, mat.LU3, mat.piv3, rhs, out),
     mat.zArresterPorts,
   );
+  mat.zSatPorts = updateSatXfmrTheveninVectors(
+    ctx.satXfmrStates,
+    mat.nPhaseNodes,
+    (rhs, out) => solveFromLU3Phase(mat, mat.LU3, mat.piv3, rhs, out),
+    mat.zSatPorts,
+  );
   mat.activeTopoKey = topoKey;
   if (topoKey) {
-    saveTopologyToCache(mat, surgeArresters, topoKey);
+    saveTopologyToCache(mat, surgeArresters, topoKey, ctx.satXfmrStates);
   }
   return topoKey;
 }
@@ -869,13 +938,20 @@ export function assembleDynamicInjections(
     J3[3 * im.busIdx + 2] = J3[3 * im.busIdx + 2]! + im.gStator * ePeak * Math.sin(theta + (2 * Math.PI) / 3);
   }
 
-  for (const xf of satXfmrStates) {
-    J3[3 * xf.primIdx + 0] = J3[3 * xf.primIdx + 0]! - xf.iMagA;
-    J3[3 * xf.primIdx + 1] = J3[3 * xf.primIdx + 1]! - xf.iMagB;
-    J3[3 * xf.primIdx + 2] = J3[3 * xf.primIdx + 2]! - xf.iMagC;
-  }
+  // Saturable transformer magnetizing currents are solved implicitly inside the step via
+  // coupled multi-port Thévenin Newton-Raphson compensation (`applySaturableXfmrCompensation`).
+  void satXfmrStates;
 
   if (options?.boundaryFeeds) {
+    type ThreePhaseThResult = NonNullable<ReturnType<NonNullable<EmtBoundaryFeed["threePhaseThevenin"]>>>;
+    const th3ByBus = new Map<string, ThreePhaseThResult>();
+    for (const bf of options.boundaryFeeds) {
+      if (bf.threePhaseThevenin) {
+        const th3 = bf.threePhaseThevenin(t);
+        if (th3) th3ByBus.set(bf.busId, th3);
+      }
+    }
+
     for (const bf of options.boundaryFeeds) {
       const bIdx = busIdxMap.get(bf.busId);
       if (bIdx === undefined) continue;
@@ -889,21 +965,30 @@ export function assembleDynamicInjections(
             J3[3 * bIdx + 2]! + th.gSrc * th.vPeak * Math.sin(th.freqRad * t + th.phaseRad + (2 * Math.PI) / 3);
         }
       }
-      if (bf.threePhaseThevenin) {
-        const th3 = bf.threePhaseThevenin(t);
-        if (th3) {
-          const gm = th3.gMatrix3x3;
-          if (gm && gm.length >= 9) {
-            J3[3 * bIdx + 0] =
-              J3[3 * bIdx + 0]! + gm[0]! * th3.ea + gm[1]! * th3.eb + gm[2]! * th3.ec + (th3.iHistA ?? 0.0);
-            J3[3 * bIdx + 1] =
-              J3[3 * bIdx + 1]! + gm[3]! * th3.ea + gm[4]! * th3.eb + gm[5]! * th3.ec + (th3.iHistB ?? 0.0);
-            J3[3 * bIdx + 2] =
-              J3[3 * bIdx + 2]! + gm[6]! * th3.ea + gm[7]! * th3.eb + gm[8]! * th3.ec + (th3.iHistC ?? 0.0);
-          } else {
-            J3[3 * bIdx + 0] = J3[3 * bIdx + 0]! + th3.gSrc * th3.ea + (th3.iHistA ?? 0.0);
-            J3[3 * bIdx + 1] = J3[3 * bIdx + 1]! + th3.gSrc * th3.eb + (th3.iHistB ?? 0.0);
-            J3[3 * bIdx + 2] = J3[3 * bIdx + 2]! + th3.gSrc * th3.ec + (th3.iHistC ?? 0.0);
+      const th3 = th3ByBus.get(bf.busId);
+      if (th3) {
+        const gm = th3.gMatrix3x3;
+        if (gm && gm.length >= 9) {
+          J3[3 * bIdx + 0] =
+            J3[3 * bIdx + 0]! + gm[0]! * th3.ea + gm[1]! * th3.eb + gm[2]! * th3.ec + (th3.iHistA ?? 0.0);
+          J3[3 * bIdx + 1] =
+            J3[3 * bIdx + 1]! + gm[3]! * th3.ea + gm[4]! * th3.eb + gm[5]! * th3.ec + (th3.iHistB ?? 0.0);
+          J3[3 * bIdx + 2] =
+            J3[3 * bIdx + 2]! + gm[6]! * th3.ea + gm[7]! * th3.eb + gm[8]! * th3.ec + (th3.iHistC ?? 0.0);
+        } else {
+          J3[3 * bIdx + 0] = J3[3 * bIdx + 0]! + th3.gSrc * th3.ea + (th3.iHistA ?? 0.0);
+          J3[3 * bIdx + 1] = J3[3 * bIdx + 1]! + th3.gSrc * th3.eb + (th3.iHistB ?? 0.0);
+          J3[3 * bIdx + 2] = J3[3 * bIdx + 2]! + th3.gSrc * th3.ec + (th3.iHistC ?? 0.0);
+        }
+        if (th3.mutualCouplings) {
+          for (const mc of th3.mutualCouplings) {
+            if (mc.gMatrix3x3.length < 9) continue;
+            const peerTh3 = th3ByBus.get(mc.peerBusId);
+            if (!peerTh3) continue;
+            const m = mc.gMatrix3x3;
+            J3[3 * bIdx + 0] = J3[3 * bIdx + 0]! + m[0]! * peerTh3.ea + m[1]! * peerTh3.eb + m[2]! * peerTh3.ec;
+            J3[3 * bIdx + 1] = J3[3 * bIdx + 1]! + m[3]! * peerTh3.ea + m[4]! * peerTh3.eb + m[5]! * peerTh3.ec;
+            J3[3 * bIdx + 2] = J3[3 * bIdx + 2]! + m[6]! * peerTh3.ea + m[7]! * peerTh3.eb + m[8]! * peerTh3.ec;
           }
         }
       }
@@ -1006,10 +1091,10 @@ export function assembleDynamicInjections(
           }
         }
         if (gChanged) {
-          factorize3Phase(mat, mat.G3, mat.LU3, mat.piv3);
+          const ok = factorize3Phase(mat, mat.G3, mat.LU3, mat.piv3);
           mat.luFactorizationCount++;
           mat.activeTopoKey = "";
-          mat.luValid = false;
+          mat.luValid = ok;
         }
       } else if (fmuState.lastIHist) {
         for (let r = 0; r < 3; r++) {

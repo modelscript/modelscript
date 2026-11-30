@@ -25,11 +25,15 @@ import {
 } from "@modelscript/exchange";
 import type { PsseDynamicModelIO, PsseLinkedDynamicInstance } from "../catalog/wasm-dyr-loader.js";
 
+export type PsseUsrDllAbi = "c_shim" | "fortran";
+
 export interface PsseUsrDllStepContext {
   /** 1-based machine or device index (`MC`, default 1). */
   mc?: number | undefined;
   /** 1-based starting offset into `CON`/`STATE`/`DSTATE` (`ISLOT`, default 1). */
   islot?: number | undefined;
+  /** Calling ABI (`"c_shim"` pointer args or `"fortran"` `(MC, ISLOT, MODE)` by-reference + `COMON4`). */
+  abi?: PsseUsrDllAbi | undefined;
   /** Current simulation time in seconds (`TIME`). */
   time: number;
   /** Integration time step in seconds (`DELT`). */
@@ -65,19 +69,29 @@ export class PsseWasmMachinaDllRunner {
   public readonly cpu: X86Cpu | AArch64Cpu;
 
   private readonly exportAddresses = new Map<string, bigint>();
+  private readonly defaultAbi: PsseUsrDllAbi;
+  private slotCapacity = 1024;
+  private machCapacity = 256;
   public readonly mcPtr: bigint;
   public readonly islotPtr: bigint;
   public readonly modePtr: bigint;
-  public readonly conPtr: bigint;
-  public readonly statePtr: bigint;
-  public readonly dstatePtr: bigint;
-  public readonly varPtr: bigint;
-  public readonly etermPtr: bigint;
-  public readonly efdPtr: bigint;
-  public readonly pmechPtr: bigint;
-  public readonly speedPtr: bigint;
+  public readonly timePtr: bigint;
+  public readonly deltPtr: bigint;
+  public readonly comon4Ptr: bigint;
+  public conPtr: bigint;
+  public statePtr: bigint;
+  public dstatePtr: bigint;
+  public varPtr: bigint;
+  public etermPtr: bigint;
+  public efdPtr: bigint;
+  public pmechPtr: bigint;
+  public speedPtr: bigint;
 
-  constructor(binaryBuffer: Uint8Array, options?: { preferredBase?: bigint | undefined }) {
+  constructor(
+    binaryBuffer: Uint8Array,
+    options?: { preferredBase?: bigint | undefined; abi?: PsseUsrDllAbi | undefined },
+  ) {
+    this.defaultAbi = options?.abi ?? "c_shim";
     if (binaryBuffer.length >= 2 && binaryBuffer[0] === 0x4d && binaryBuffer[1] === 0x5a) {
       this.format = "pe";
       const peLoader = new PeLoader(binaryBuffer);
@@ -116,18 +130,21 @@ export class PsseWasmMachinaDllRunner {
       );
     }
 
-    // Allocate PSS/E global dynamics arrays in guest memory
+    // Allocate PSS/E global dynamics arrays in guest memory (with dynamic expansion in stepModel)
     this.mcPtr = this.cruntime.malloc(16);
     this.islotPtr = this.cruntime.malloc(16);
     this.modePtr = this.cruntime.malloc(16);
-    this.conPtr = this.cruntime.malloc(1024 * 8);
-    this.statePtr = this.cruntime.malloc(1024 * 8);
-    this.dstatePtr = this.cruntime.malloc(1024 * 8);
-    this.varPtr = this.cruntime.malloc(512 * 8);
-    this.etermPtr = this.cruntime.malloc(256 * 8);
-    this.efdPtr = this.cruntime.malloc(256 * 8);
-    this.pmechPtr = this.cruntime.malloc(256 * 8);
-    this.speedPtr = this.cruntime.malloc(256 * 8);
+    this.timePtr = this.cruntime.malloc(16);
+    this.deltPtr = this.cruntime.malloc(16);
+    this.comon4Ptr = this.cruntime.malloc(128);
+    this.conPtr = this.cruntime.malloc(this.slotCapacity * 8);
+    this.statePtr = this.cruntime.malloc(this.slotCapacity * 8);
+    this.dstatePtr = this.cruntime.malloc(this.slotCapacity * 8);
+    this.varPtr = this.cruntime.malloc(this.slotCapacity * 8);
+    this.etermPtr = this.cruntime.malloc(this.machCapacity * 8);
+    this.efdPtr = this.cruntime.malloc(this.machCapacity * 8);
+    this.pmechPtr = this.cruntime.malloc(this.machCapacity * 8);
+    this.speedPtr = this.cruntime.malloc(this.machCapacity * 8);
 
     this.registerPsseHostShims();
 
@@ -178,10 +195,46 @@ export class PsseWasmMachinaDllRunner {
     this.cruntime.handlers.set("psse_con_ptr", (ctx) => ctx.cpu.setReturnInt(this.conPtr));
     this.cruntime.handlers.set("psse_state_ptr", (ctx) => ctx.cpu.setReturnInt(this.statePtr));
     this.cruntime.handlers.set("psse_dstate_ptr", (ctx) => ctx.cpu.setReturnInt(this.dstatePtr));
+    this.cruntime.handlers.set("psse_var_ptr", (ctx) => ctx.cpu.setReturnInt(this.varPtr));
     this.cruntime.handlers.set("psse_eterm_ptr", (ctx) => ctx.cpu.setReturnInt(this.etermPtr));
     this.cruntime.handlers.set("psse_efd_ptr", (ctx) => ctx.cpu.setReturnInt(this.efdPtr));
     this.cruntime.handlers.set("psse_pmech_ptr", (ctx) => ctx.cpu.setReturnInt(this.pmechPtr));
     this.cruntime.handlers.set("psse_speed_ptr", (ctx) => ctx.cpu.setReturnInt(this.speedPtr));
+    this.cruntime.handlers.set("psse_time_ptr", (ctx) => ctx.cpu.setReturnInt(this.timePtr));
+    this.cruntime.handlers.set("psse_delt_ptr", (ctx) => ctx.cpu.setReturnInt(this.deltPtr));
+    this.cruntime.handlers.set("psse_comon4_ptr", (ctx) => ctx.cpu.setReturnInt(this.comon4Ptr));
+  }
+
+  private growFloat64Buffer(oldPtr: bigint, oldCount: number, newCount: number): bigint {
+    const nextPtr = this.cruntime.malloc(newCount * 8);
+    const oldOff = Number(oldPtr - this.memory.baseAddress);
+    const nextOff = Number(nextPtr - this.memory.baseAddress);
+    for (let i = 0; i < oldCount; i++) {
+      const val = this.memory.dataView.getFloat64(oldOff + i * 8, true);
+      this.memory.dataView.setFloat64(nextOff + i * 8, val, true);
+    }
+    return nextPtr;
+  }
+
+  private ensureCapacity(requiredMach: number, requiredSlots: number): void {
+    if (requiredMach > this.machCapacity) {
+      let nextMach = this.machCapacity;
+      while (nextMach < requiredMach) nextMach *= 2;
+      this.etermPtr = this.growFloat64Buffer(this.etermPtr, this.machCapacity, nextMach);
+      this.efdPtr = this.growFloat64Buffer(this.efdPtr, this.machCapacity, nextMach);
+      this.pmechPtr = this.growFloat64Buffer(this.pmechPtr, this.machCapacity, nextMach);
+      this.speedPtr = this.growFloat64Buffer(this.speedPtr, this.machCapacity, nextMach);
+      this.machCapacity = nextMach;
+    }
+    if (requiredSlots > this.slotCapacity) {
+      let nextSlots = this.slotCapacity;
+      while (nextSlots < requiredSlots) nextSlots *= 2;
+      this.conPtr = this.growFloat64Buffer(this.conPtr, this.slotCapacity, nextSlots);
+      this.statePtr = this.growFloat64Buffer(this.statePtr, this.slotCapacity, nextSlots);
+      this.dstatePtr = this.growFloat64Buffer(this.dstatePtr, this.slotCapacity, nextSlots);
+      this.varPtr = this.growFloat64Buffer(this.varPtr, this.slotCapacity, nextSlots);
+      this.slotCapacity = nextSlots;
+    }
   }
 
   private hookPeImports(peLoader: PeLoader): void {
@@ -254,14 +307,28 @@ export class PsseWasmMachinaDllRunner {
       );
     }
 
-    const mc = Math.max(1, ctx.mc ?? 1);
-    const islot = Math.max(1, ctx.islot ?? 1);
+    const mc = ctx.mc ?? 1;
+    const islot = ctx.islot ?? 1;
+    if (!Number.isInteger(mc) || mc < 1 || mc > 65536) {
+      throw new RangeError(`PSS/E USRMDL mc index out of bounds: ${mc} (expected integer in [1, 65536]).`);
+    }
+    if (!Number.isInteger(islot) || islot < 1 || islot > 1048576) {
+      throw new RangeError(`PSS/E USRMDL islot index out of bounds: ${islot} (expected integer in [1, 1048576]).`);
+    }
     const mcIdx = mc - 1;
     const slotIdx = islot - 1;
+    const reqSlots = slotIdx + Math.max(ctx.con.length, ctx.state.length, ctx.dstate.length);
+    if (reqSlots > 1048576) {
+      throw new RangeError(`PSS/E USRMDL slot range [${islot}, ${reqSlots}] exceeds maximum slot capacity (1048576).`);
+    }
+    this.ensureCapacity(mc, reqSlots);
 
     const mcOff = Number(this.mcPtr - this.memory.baseAddress);
     const islotOff = Number(this.islotPtr - this.memory.baseAddress);
     const modeOff = Number(this.modePtr - this.memory.baseAddress);
+    const timeOff = Number(this.timePtr - this.memory.baseAddress);
+    const deltOff = Number(this.deltPtr - this.memory.baseAddress);
+    const comon4Off = Number(this.comon4Ptr - this.memory.baseAddress);
     const conOff = Number(this.conPtr - this.memory.baseAddress);
     const stateOff = Number(this.statePtr - this.memory.baseAddress);
     const dstateOff = Number(this.dstatePtr - this.memory.baseAddress);
@@ -273,12 +340,28 @@ export class PsseWasmMachinaDllRunner {
     this.memory.dataView.setInt32(mcOff, mc, true);
     this.memory.dataView.setInt32(islotOff, islot, true);
     this.memory.dataView.setInt32(modeOff, mode, true);
+    this.memory.dataView.setFloat64(timeOff, ctx.time, true);
+    this.memory.dataView.setFloat64(deltOff, ctx.delt, true);
 
-    const nCon = Math.min(ctx.con.length, 1024 - slotIdx);
-    for (let i = 0; i < nCon; i++) {
+    // Populate PSS/E COMON4 descriptor block: [TIME, DELT, MC, ISLOT, MODE, pointers...]
+    this.memory.dataView.setFloat64(comon4Off + 0, ctx.time, true);
+    this.memory.dataView.setFloat64(comon4Off + 8, ctx.delt, true);
+    this.memory.dataView.setInt32(comon4Off + 16, mc, true);
+    this.memory.dataView.setInt32(comon4Off + 20, islot, true);
+    this.memory.dataView.setInt32(comon4Off + 24, mode, true);
+    this.memory.dataView.setBigUint64(comon4Off + 32, this.conPtr, true);
+    this.memory.dataView.setBigUint64(comon4Off + 40, this.statePtr, true);
+    this.memory.dataView.setBigUint64(comon4Off + 48, this.dstatePtr, true);
+    this.memory.dataView.setBigUint64(comon4Off + 56, this.varPtr, true);
+    this.memory.dataView.setBigUint64(comon4Off + 64, this.etermPtr, true);
+    this.memory.dataView.setBigUint64(comon4Off + 72, this.efdPtr, true);
+    this.memory.dataView.setBigUint64(comon4Off + 80, this.pmechPtr, true);
+    this.memory.dataView.setBigUint64(comon4Off + 88, this.speedPtr, true);
+
+    for (let i = 0; i < ctx.con.length; i++) {
       this.memory.dataView.setFloat64(conOff + (slotIdx + i) * 8, ctx.con[i]!, true);
     }
-    const nState = Math.min(ctx.state.length, 1024 - slotIdx);
+    const nState = ctx.state.length;
     for (let i = 0; i < nState; i++) {
       this.memory.dataView.setFloat64(stateOff + (slotIdx + i) * 8, ctx.state[i]!, true);
       this.memory.dataView.setFloat64(dstateOff + (slotIdx + i) * 8, ctx.dstate[i] ?? 0.0, true);
@@ -289,26 +372,26 @@ export class PsseWasmMachinaDllRunner {
     this.memory.dataView.setFloat64(pmechOff + mcIdx * 8, ctx.pmech, true);
     this.memory.dataView.setFloat64(speedOff + mcIdx * 8, ctx.speed, true);
 
-    // First 4 pointers fit directly in Win64 RCX, RDX, R8, R9 (and System V RDI, RSI, RDX, RCX):
-    // arg0 = conPtr + slotOffset, arg1 = statePtr + slotOffset, arg2 = dstatePtr + slotOffset, arg3 = efdPtr + mcOffset
+    const abi = ctx.abi ?? this.defaultAbi;
     const slotByteOff = BigInt(slotIdx * 8);
     const mcByteOff = BigInt(mcIdx * 8);
-    this.cpu.callFunction(
-      fnAddr,
-      [
-        this.conPtr + slotByteOff,
-        this.statePtr + slotByteOff,
-        this.dstatePtr + slotByteOff,
-        this.efdPtr + mcByteOff,
-        this.etermPtr + mcByteOff,
-        this.pmechPtr + mcByteOff,
-        this.speedPtr + mcByteOff,
-        this.mcPtr,
-        this.islotPtr,
-        this.modePtr,
-      ],
-      [ctx.eterm, ctx.delt],
-    );
+    const callArgs =
+      abi === "fortran"
+        ? [this.mcPtr, this.islotPtr, this.modePtr, this.comon4Ptr]
+        : [
+            this.conPtr + slotByteOff,
+            this.statePtr + slotByteOff,
+            this.dstatePtr + slotByteOff,
+            this.efdPtr + mcByteOff,
+            this.etermPtr + mcByteOff,
+            this.pmechPtr + mcByteOff,
+            this.speedPtr + mcByteOff,
+            this.mcPtr,
+            this.islotPtr,
+            this.modePtr,
+            this.comon4Ptr,
+          ];
+    this.cpu.callFunction(fnAddr, callArgs, [ctx.time, ctx.delt]);
 
     const updatedState = new Float64Array(ctx.state.length);
     const updatedDstate = new Float64Array(ctx.dstate.length);
@@ -340,6 +423,7 @@ export class PsseWasmMachinaDllRunner {
       nStates?: number | undefined;
       mc?: number | undefined;
       islot?: number | undefined;
+      abi?: PsseUsrDllAbi | undefined;
     } = {},
   ): PsseLinkedDynamicInstance {
     const exports = this.getExportedSymbols();
@@ -367,6 +451,7 @@ export class PsseWasmMachinaDllRunner {
         const res = this.stepModel(resolvedSymbol, 1, {
           mc: options.mc,
           islot: options.islot,
+          abi: options.abi,
           time: 0,
           delt: 0.01,
           con,
@@ -386,6 +471,7 @@ export class PsseWasmMachinaDllRunner {
         const derivRes = this.stepModel(resolvedSymbol, 2, {
           mc: options.mc,
           islot: options.islot,
+          abi: options.abi,
           time: tSec,
           delt: dt,
           con,
@@ -404,6 +490,7 @@ export class PsseWasmMachinaDllRunner {
         const outRes = this.stepModel(resolvedSymbol, 3, {
           mc: options.mc,
           islot: options.islot,
+          abi: options.abi,
           time: tSec,
           delt: dt,
           con,
@@ -433,11 +520,13 @@ export function linkUsrDllToDynamicInstance(
     nStates?: number | undefined;
     mc?: number | undefined;
     islot?: number | undefined;
+    abi?: PsseUsrDllAbi | undefined;
     preferredBase?: bigint | undefined;
   } = {},
 ): { runner: PsseWasmMachinaDllRunner; instance: PsseLinkedDynamicInstance; exports: string[] } {
   const runner = new PsseWasmMachinaDllRunner(binaryBuffer, {
     ...(options.preferredBase !== undefined ? { preferredBase: options.preferredBase } : {}),
+    ...(options.abi !== undefined ? { abi: options.abi } : {}),
   });
   const instance = runner.toDynamicInstance(options);
   return { runner, instance, exports: runner.getExportedSymbols() };

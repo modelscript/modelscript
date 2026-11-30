@@ -23,6 +23,8 @@ import {
   buildCleanCreaseEdgeGeometry,
   CadEdgeOverlay,
   ensureGeometryBrushedUvs,
+  isEcadComponent,
+  resolveEcadLayerMaterial,
   resolveHeroAlloyConfig,
   SplitSectionGeometryPasses,
 } from "./HeroCadMaterials";
@@ -66,6 +68,8 @@ const EMPTY_CLIP_PLANES: THREE.Plane[] = [];
 export function ProceduralMeshObject({
   mesh,
   name,
+  shapeType,
+  uri,
   dark = false,
   solidPlane = null,
   wirePlane = null,
@@ -74,6 +78,8 @@ export function ProceduralMeshObject({
 }: {
   mesh: ProceduralMeshData;
   name?: string | undefined;
+  shapeType?: string | undefined;
+  uri?: string | undefined;
   dark?: boolean | undefined;
   solidPlane?: THREE.Plane | null | undefined;
   wirePlane?: THREE.Plane | null | undefined;
@@ -82,24 +88,37 @@ export function ProceduralMeshObject({
 }) {
   const { gl } = useThree();
   const hasVertexColors = Boolean(mesh.vertexColors && mesh.vertexColors.length === mesh.vertices.length);
+  const triCount = mesh.indices ? Math.floor(mesh.indices.length / 3) : Math.floor(mesh.vertices.length / 9);
+  const isDenseMesh = triCount > 10000;
+  const ecadPart = isEcadComponent({ name, shapeType, cad: { uri } });
   const geometry = useMemo(() => {
     const geo = new THREE.BufferGeometry();
-    geo.setAttribute("position", new THREE.BufferAttribute(new Float32Array(mesh.vertices), 3));
+    const posArr = mesh.vertices instanceof Float32Array ? mesh.vertices : new Float32Array(mesh.vertices);
+    geo.setAttribute("position", new THREE.BufferAttribute(posArr, 3));
     if (mesh.normals && mesh.normals.length === mesh.vertices.length) {
-      geo.setAttribute("normal", new THREE.BufferAttribute(new Float32Array(mesh.normals), 3));
+      const normArr = mesh.normals instanceof Float32Array ? mesh.normals : new Float32Array(mesh.normals);
+      geo.setAttribute("normal", new THREE.BufferAttribute(normArr, 3));
     }
     if (mesh.vertexColors && mesh.vertexColors.length === mesh.vertices.length) {
-      geo.setAttribute("color", new THREE.BufferAttribute(new Float32Array(mesh.vertexColors), 3));
+      const colArr =
+        mesh.vertexColors instanceof Float32Array ? mesh.vertexColors : new Float32Array(mesh.vertexColors);
+      geo.setAttribute("color", new THREE.BufferAttribute(colArr, 3));
     }
     if (mesh.indices && mesh.indices.length > 0) {
-      geo.setIndex(mesh.indices);
+      if (mesh.indices instanceof Uint32Array || mesh.indices instanceof Uint16Array) {
+        geo.setIndex(new THREE.BufferAttribute(mesh.indices, 1));
+      } else {
+        geo.setIndex(mesh.indices);
+      }
     }
     if (!mesh.normals || mesh.normals.length !== mesh.vertices.length) {
       geo.computeVertexNormals();
     }
-    ensureGeometryBrushedUvs(geo);
+    if (!isDenseMesh && !ecadPart) {
+      ensureGeometryBrushedUvs(geo);
+    }
     return geo;
-  }, [mesh]);
+  }, [mesh, isDenseMesh, ecadPart]);
 
   useEffect(() => {
     return () => {
@@ -109,31 +128,95 @@ export function ProceduralMeshObject({
 
   const rgba = mesh.color ?? DEFAULT_MESH_COLOR;
   const alloyProps = useMemo(
-    () => resolveHeroAlloyConfig(gl, name, rgba, dark, mesh.material),
-    [gl, name, rgba, dark, mesh.material],
+    () =>
+      ecadPart
+        ? null
+        : resolveHeroAlloyConfig(gl, name, rgba, dark, mesh.material, {
+            metallic: mesh.metallic,
+            roughness: mesh.roughness,
+          }),
+    [ecadPart, gl, name, rgba, dark, mesh.material, mesh.metallic, mesh.roughness],
+  );
+  const ecadProps = useMemo(
+    () => (ecadPart ? resolveEcadLayerMaterial(name, shapeType, rgba) : null),
+    [ecadPart, name, shapeType, rgba],
   );
   const clipPlanes = useMemo(() => (solidPlane ? [solidPlane] : EMPTY_CLIP_PLANES), [solidPlane]);
-  const isTranslucent = rgba[3] < 1.0;
+  const effectiveOpacity = ecadProps ? ecadProps.opacity : rgba[3];
+  const isTranslucent = effectiveOpacity < 0.999;
+  const renderEdges = showEdges && !sectionSplit && !isDenseMesh && !ecadPart;
+  const castPartShadow = !isDenseMesh && !ecadProps?.isOverlay;
+  const receivePartShadow = !isDenseMesh && !ecadProps?.isOverlay;
 
   return (
     <group>
-      <mesh geometry={geometry} castShadow receiveShadow>
-        <meshPhysicalMaterial
-          {...alloyProps}
-          color={hasVertexColors ? "#ffffff" : alloyProps.color}
-          vertexColors={hasVertexColors}
-          transparent={isTranslucent}
-          opacity={rgba[3]}
-          depthWrite={!isTranslucent}
-          polygonOffset={showEdges}
-          polygonOffsetFactor={1}
-          polygonOffsetUnits={1}
-          side={THREE.DoubleSide}
-          clippingPlanes={clipPlanes}
-          clipShadows={true}
-        />
+      <mesh geometry={geometry} castShadow={castPartShadow} receiveShadow={receivePartShadow}>
+        {ecadProps ? (
+          isDenseMesh ? (
+            <meshStandardMaterial
+              color={hasVertexColors ? "#ffffff" : ecadProps.color}
+              metalness={ecadProps.metalness}
+              roughness={ecadProps.roughness}
+              envMapIntensity={ecadProps.envMapIntensity}
+              emissive={ecadProps.emissive}
+              emissiveIntensity={ecadProps.emissiveIntensity}
+              vertexColors={hasVertexColors}
+              transparent={isTranslucent}
+              opacity={effectiveOpacity}
+              depthWrite={!isTranslucent}
+              side={THREE.DoubleSide}
+              clippingPlanes={clipPlanes}
+            />
+          ) : (
+            <meshPhysicalMaterial
+              color={hasVertexColors ? "#ffffff" : ecadProps.color}
+              metalness={ecadProps.metalness}
+              roughness={ecadProps.roughness}
+              envMapIntensity={ecadProps.envMapIntensity}
+              emissive={ecadProps.emissive}
+              emissiveIntensity={ecadProps.emissiveIntensity}
+              clearcoat={ecadProps.clearcoat}
+              clearcoatRoughness={ecadProps.clearcoatRoughness}
+              iridescence={ecadProps.iridescence}
+              iridescenceIOR={1.38}
+              vertexColors={hasVertexColors}
+              transparent={isTranslucent}
+              opacity={effectiveOpacity}
+              depthWrite={!isTranslucent}
+              side={THREE.DoubleSide}
+              clippingPlanes={clipPlanes}
+            />
+          )
+        ) : isDenseMesh ? (
+          <meshStandardMaterial
+            color={hasVertexColors ? "#ffffff" : alloyProps!.color}
+            metalness={alloyProps!.metalness ?? 0.35}
+            roughness={alloyProps!.roughness ?? 0.45}
+            vertexColors={hasVertexColors}
+            transparent={isTranslucent}
+            opacity={effectiveOpacity}
+            depthWrite={!isTranslucent}
+            side={THREE.FrontSide}
+            clippingPlanes={clipPlanes}
+          />
+        ) : (
+          <meshPhysicalMaterial
+            {...alloyProps!}
+            color={hasVertexColors ? "#ffffff" : alloyProps!.color}
+            vertexColors={hasVertexColors}
+            transparent={isTranslucent}
+            opacity={effectiveOpacity}
+            depthWrite={!isTranslucent}
+            polygonOffset={renderEdges}
+            polygonOffsetFactor={1}
+            polygonOffsetUnits={1}
+            side={THREE.DoubleSide}
+            clippingPlanes={clipPlanes}
+            clipShadows={true}
+          />
+        )}
       </mesh>
-      {showEdges && !sectionSplit && (
+      {renderEdges && (
         <CadEdgeOverlay
           geometry={geometry}
           dark={dark}
@@ -323,7 +406,11 @@ export function CadModel({
   const lastInspectorUpdateRef = useRef<number>(0);
 
   const isBakedCsgMesh = Boolean(
-    component.proceduralMesh && !component.defaults && !component.cad.uri?.startsWith("procedural://msl"),
+    component.proceduralMesh &&
+    !component.defaults &&
+    !component.cad.uri?.startsWith("procedural://msl") &&
+    !component.cad.uri?.startsWith("urdf://") &&
+    !component.cad.rotation,
   );
   const pos: [number, number, number] = component.cad.position ?? [0, 0, 0];
   const rot: [number, number, number] = isBakedCsgMesh ? [0, 0, 0] : (component.cad.rotation ?? [0, 0, 0]);
@@ -478,6 +565,8 @@ export function CadModel({
   // Outline / halo effect on selection or anchor
   useEffect(() => {
     if (!groupRef.current) return;
+    const isEcad = isEcadComponent(component);
+    if (isEcad && !selected) return;
     groupRef.current.traverse((child) => {
       if (child instanceof THREE.Mesh && child.material && !child.name.startsWith("port:")) {
         const mats = Array.isArray(child.material) ? child.material : [child.material];
@@ -493,7 +582,7 @@ export function CadModel({
         }
       }
     });
-  }, [selected]);
+  }, [component, selected]);
 
   // Drive transforms from animation controller when animating or when local MSL frame defaults are present
   useFrame(() => {
@@ -631,6 +720,8 @@ export function CadModel({
           <ProceduralMeshObject
             mesh={component.proceduralMesh}
             name={component.name}
+            shapeType={component.shapeType}
+            uri={component.cad.uri}
             dark={dark}
             solidPlane={solidPlane}
             wirePlane={wirePlane}

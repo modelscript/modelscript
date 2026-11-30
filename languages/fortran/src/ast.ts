@@ -29,7 +29,7 @@ export type FortranStmt =
       target:
         | { type: "var"; name: string }
         | { type: "port"; portName: string }
-        | { type: "state"; array: "storf" | "stori"; indexExpr: FortranExpr }
+        | { type: "state"; array: "storf" | "stori" | "storl" | "stord" | "storc"; indexExpr: FortranExpr }
         | { type: "array"; name: string; subscripts: FortranSubscript[] };
       expr: FortranExpr;
       line?: number | undefined;
@@ -108,8 +108,9 @@ export type FortranStmt =
     }
   | {
       kind: "stateAdvance";
-      array: "storf" | "stori";
+      array: "storf" | "stori" | "storl" | "stord" | "storc";
       delta: number;
+      deltaExpr?: FortranExpr | undefined;
       line?: number | undefined;
     };
 
@@ -130,8 +131,8 @@ export type FortranExpr =
   | { kind: "boolean"; value: boolean }
   | { kind: "var"; name: string }
   | { kind: "port"; portName: string }
-  | { kind: "special"; name: "TIME" | "DELT" | "FIRSTSTEP" }
-  | { kind: "state"; array: "storf" | "stori"; indexExpr: FortranExpr }
+  | { kind: "special"; name: "TIME" | "DELT" | "FIRSTSTEP" | "TIMEZERO" | "LASTSTEP" }
+  | { kind: "state"; array: "storf" | "stori" | "storl" | "stord" | "storc"; indexExpr: FortranExpr }
   | { kind: "arrayAccess"; name: string; subscripts: FortranSubscript[] }
   | { kind: "arrayConstructor"; elements: FortranExpr[] }
   | {
@@ -1426,17 +1427,49 @@ export class FortranAstParser {
       const name = tok.value;
       const upper = name.toUpperCase();
 
-      // Check state pointer advance: NSTORF = NSTORF + 1 or NSTORI = NSTORI + 1
-      if ((upper === "NSTORF" || upper === "NSTORI") && this.tokens[this.pos + 1]?.type === "ASSIGN") {
+      // Check state pointer advance: NSTORF = NSTORF + <expr>, NSTORI = NSTORI + <expr>, etc.
+      if (
+        (upper === "NSTORF" || upper === "NSTORI" || upper === "NSTORL" || upper === "NSTORD" || upper === "NSTORC") &&
+        this.tokens[this.pos + 1]?.type === "ASSIGN"
+      ) {
         this.consume(); // eat name
         this.consume(); // eat '='
-        this.parseExpr();
-        const array = upper === "NSTORF" ? ("storf" as const) : ("stori" as const);
-        return { kind: "stateAdvance", array, delta: 1, line: stmtLine };
+        const rhsExpr = this.parseExpr();
+        const array =
+          upper === "NSTORI"
+            ? ("stori" as const)
+            : upper === "NSTORL"
+              ? ("storl" as const)
+              : upper === "NSTORD"
+                ? ("stord" as const)
+                : upper === "NSTORC"
+                  ? ("storc" as const)
+                  : ("storf" as const);
+        if (
+          rhsExpr.kind === "binary" &&
+          rhsExpr.op === "+" &&
+          rhsExpr.left.kind === "var" &&
+          rhsExpr.left.name.toUpperCase() === upper
+        ) {
+          const deltaExpr = rhsExpr.right;
+          const delta = deltaExpr.kind === "number" ? Math.trunc(deltaExpr.value) : 1;
+          return { kind: "stateAdvance", array, delta, deltaExpr, line: stmtLine };
+        }
+        if (
+          rhsExpr.kind === "binary" &&
+          rhsExpr.op === "-" &&
+          rhsExpr.left.kind === "var" &&
+          rhsExpr.left.name.toUpperCase() === upper
+        ) {
+          const deltaExpr: FortranExpr = { kind: "unary", op: "-", expr: rhsExpr.right };
+          const delta = rhsExpr.right.kind === "number" ? -Math.trunc(rhsExpr.right.value) : -1;
+          return { kind: "stateAdvance", array, delta, deltaExpr, line: stmtLine };
+        }
+        return { kind: "assign", target: { type: "var", name }, expr: rhsExpr, line: stmtLine };
       }
 
-      // Check state array assignment: STORF(idx) = ... or STORI(idx) = ... or SD(idx) = ...
-      if (upper === "STORF" || upper === "STORI" || upper === "SD" || upper === "S") {
+      // Check state array assignment: STORF(idx) = ... or STORI/STORL/STORD/STORC(idx) = ...
+      if (upper === "STORF" || upper === "STORI" || upper === "STORL" || upper === "STORD" || upper === "STORC") {
         if (this.tokens[this.pos + 1]?.type === "LPAREN") {
           this.consume();
           this.consume(); // eat '('
@@ -1445,7 +1478,16 @@ export class FortranAstParser {
           if (this.peek()?.type === "ASSIGN") {
             this.consume();
             const expr = this.parseExpr();
-            const array = upper === "STORI" ? ("stori" as const) : ("storf" as const);
+            const array =
+              upper === "STORI"
+                ? ("stori" as const)
+                : upper === "STORL"
+                  ? ("storl" as const)
+                  : upper === "STORD"
+                    ? ("stord" as const)
+                    : upper === "STORC"
+                      ? ("storc" as const)
+                      : ("storf" as const);
             return { kind: "assign", target: { type: "state", array, indexExpr }, expr, line: stmtLine };
           }
           return null;
@@ -1697,19 +1739,35 @@ export class FortranAstParser {
       const lower = tok.value.toLowerCase();
 
       // Special EMTDC runtime identifiers
-      if (upper === "TIME" || upper === "DELT" || upper === "FIRSTSTEP") {
+      if (
+        upper === "TIME" ||
+        upper === "DELT" ||
+        upper === "FIRSTSTEP" ||
+        upper === "TIMEZERO" ||
+        upper === "LASTSTEP"
+      ) {
         return { kind: "special", name: upper };
       }
 
-      // State register reads: STORF(idx), STORI(idx), S(idx), SD(idx)
-      if (upper === "STORF" || upper === "STORI" || upper === "S" || upper === "SD") {
+      // State register reads: STORF(idx), STORI(idx), STORL(idx), STORD(idx), STORC(idx)
+      if (upper === "STORF" || upper === "STORI" || upper === "STORL" || upper === "STORD" || upper === "STORC") {
         if (this.peek()?.type === "LPAREN") {
           this.consume();
           const indexExpr = this.parseExpr();
           if (this.peek()?.type === "RPAREN") this.consume();
+          const array =
+            upper === "STORI"
+              ? "stori"
+              : upper === "STORL"
+                ? "storl"
+                : upper === "STORD"
+                  ? "stord"
+                  : upper === "STORC"
+                    ? "storc"
+                    : "storf";
           return {
             kind: "state",
-            array: upper === "STORI" ? "stori" : "storf",
+            array,
             indexExpr,
           };
         }

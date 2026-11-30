@@ -1,249 +1,138 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script setup lang="ts">
-import { computed, ref } from "vue";
-
-type Interval = "monthly" | "annual";
+import { ref } from "vue";
+import WaitlistCapture from "./WaitlistCapture.vue";
 
 interface Plan {
   id: string;
   name: string;
   audience: string;
-  /** Monthly / annual-billed per-month price for self-serve plans. */
-  monthly?: number;
-  annual?: number;
-  /** Yearly price for contract plans. */
-  yearly?: number;
-  customLabel?: string;
-  priceNote?: string;
+  priceLabel: string;
+  priceNote: string;
   summary: string;
   features: string[];
-  cta: { label: string; href: string };
-  comingSoon?: boolean;
+  ctaLabel: string;
+  ctaHref?: string;
+  badge?: string;
 }
 
-const MAIL = "sales@modelscript.org";
-const mail = (subject: string) => `mailto:${MAIL}?subject=${encodeURIComponent(subject)}`;
-
-const interval = ref<Interval>("annual");
-
-/* Group 1: self-serve plans (match the in-app billing tiers). */
-const selfServe: Plan[] = [
+const plans: Plan[] = [
   {
-    id: "free",
+    id: "community",
     name: "Community",
-    audience: "Individuals, researchers, open source",
-    monthly: 0,
-    annual: 0,
-    priceNote: "free forever",
-    summary: "Everything you need to model and simulate in your browser or terminal.",
+    audience: "Individuals, researchers, open source, and internal evaluation",
+    priceLabel: "$0",
+    priceNote: "free forever · AGPL-3.0",
+    summary: "Everything you need to parse, lint, verify, and simulate engineering models in your browser or terminal.",
     features: [
-      "Unlimited in-browser simulation",
-      "Local CLI (msx) and local MCP server",
-      "Public repositories and package registry",
+      "Unlimited in-browser WebAssembly simulation",
+      "Local CLI (msx), VS Code extension, and MCP server",
+      "Public repositories and package registry on modelscript.net",
+      "Self-hostable Community Edition (Docker / Kubernetes)",
       "Community support on GitHub",
     ],
-    cta: { label: "Get started free", href: "/guide/getting-started" },
-  },
-  {
-    id: "pro",
-    name: "Pro",
-    audience: "Professional engineers",
-    monthly: 29,
-    annual: 24,
-    priceNote: "per month",
-    summary: "Cloud compute for models that outgrow your laptop.",
-    features: [
-      "Everything in Community",
-      "200 cloud HPC credits per month",
-      "Priority simulation queue",
-      "GPU surrogate-model training",
-    ],
-    cta: { label: "Request Early Access", href: mail("[Pro Early Access] ModelScript Cloud Compute") },
-    comingSoon: true,
-  },
-  {
-    id: "team",
-    name: "Team",
-    audience: "Engineering teams",
-    monthly: 99,
-    annual: 79,
-    priceNote: "per month, per organization",
-    summary: "Shared compute, private packages and access control for a team.",
-    features: [
-      "Everything in Pro",
-      "600 shared organization HPC credits",
-      "Private package registries",
-      "Role-based access control",
-      "MPI cluster access",
-    ],
-    cta: { label: "Request Early Access", href: mail("[Team Early Access] ModelScript Team Evaluation") },
-    comingSoon: true,
-  },
-];
-
-/* Group 2: contract plans (commercial licensing and on-premise). */
-const contract: Plan[] = [
-  {
-    id: "sdk",
-    name: "Commercial SDK",
-    audience: "Software vendors shipping ModelScript inside a closed-source product",
-    summary: "A license to redistribute ModelScript in your product without the AGPL source-sharing obligations. For vendors, not for internal use.",
-    features: [
-      "AGPL-3.0 copyleft exemption",
-      "Embed in proprietary SaaS and desktop apps",
-      "Royalty-free redistribution",
-      "Hosted MCP and SysML v2 REST APIs",
-      "Open-core features only (no Enterprise Edition code)",
-      "48-hour response on blocking issues",
-      "Private channel with the compiler team",
-    ],
-    cta: { label: "Contact Sales", href: mail("[Commercial SDK Inquiry] ModelScript Evaluation") },
-    comingSoon: true,
+    ctaLabel: "Get started free",
+    ctaHref: "/guide/getting-started",
   },
   {
     id: "enterprise",
     name: "Enterprise Appliance",
-    audience: "Organizations running ModelScript internally: utilities, aerospace, automotive, regulated industries",
-    summary: "A self-contained deployment of ModelScript with the Enterprise Edition features, for internal use on networks with no internet access.",
+    audience: "Utilities, aerospace, automotive, defense, and regulated engineering organizations",
+    priceLabel: "Custom",
+    priceNote: "annual license · contact us",
+    summary:
+      "A self-contained, offline-capable deployment of ModelScript with full Enterprise Edition (ee/) governance, security, and HPC integrations.",
     features: [
-      "Full Enterprise Edition feature set (ee/)",
-      "Air-gapped container image (Docker / Kubernetes)",
-      "SAML 2.0 / OIDC single sign-on and multi-org RBAC",
-      "Documentation to support NERC CIP, FERC CEII, ITAR/EAR and FDA 21 CFR Part 11 programs",
-      "On-premise HPC (Slurm) and digital twins",
-      "Hardware-in-the-loop, AUTOSAR and PLC code generation",
-      "PLM and legacy CAE bridges",
-      "24-hour mission-critical support",
-      "Internal use only. Redistribution in a product needs the Commercial SDK.",
+      "Everything in Community, plus full Enterprise Edition (ee/)",
+      "Air-gapped container appliance (Docker / Kubernetes) with offline Ed25519 licensing",
+      "SAML 2.0 / OIDC single sign-on and multi-organization RBAC",
+      "Technical controls & documentation for NERC CIP, FERC CEII, ITAR/EAR, and FDA 21 CFR Part 11",
+      "On-premise HPC (Slurm), digital twins, and TimescaleDB/MQTT historian",
+      "Hardware-in-the-loop, AUTOSAR, PLC code generation, and PLM/CAE bridges",
+      "24-hour mission-critical support and dedicated onboarding",
     ],
-    cta: { label: "Contact Sales", href: mail("[Enterprise Appliance Inquiry] Evaluation") },
-    comingSoon: true,
+    ctaLabel: "Request Enterprise Evaluation",
+    badge: "Pilot Available",
   },
 ];
-
-const fmt = (n: number) => `$${n.toLocaleString("en-US")}`;
-
-function price(p: Plan): string {
-  if (p.yearly !== undefined) return p.customLabel ?? fmt(p.yearly);
-  const v = interval.value === "annual" ? p.annual : p.monthly;
-  return fmt(v ?? 0);
-}
-
-const isExternal = (href: string) => /^https?:/.test(href);
 
 /* Comparison table */
 interface Row {
   feature: string;
-  values: [string, string, string, string, string];
+  values: [string, string];
 }
-const columns = ["Community", "Pro", "Team", "Commercial SDK", "Enterprise"];
+const columns = ["Community", "Enterprise Appliance"];
 
 const sections: { title: string; rows: Row[] }[] = [
   {
-    title: "Licensing",
+    title: "Licensing & Deployment",
     rows: [
-      { feature: "License", values: ["AGPL-3.0", "AGPL-3.0", "AGPL-3.0", "Commercial OEM", "Enterprise License"] },
-      { feature: "Embed in closed-source products", values: ["—", "—", "—", "Yes", "—"] },
-      { feature: "Enterprise Edition (ee/) features", values: ["—", "—", "—", "—", "Yes"] },
+      { feature: "License", values: ["AGPL-3.0-or-later", "Enterprise License"] },
+      { feature: "In-browser, CLI, VS Code & MCP server", values: ["Yes", "Yes"] },
+      { feature: "Air-gapped offline deployment", values: ["—", "Yes"] },
+      { feature: "Enterprise Edition (ee/) features", values: ["—", "Yes"] },
     ],
   },
   {
-    title: "Modeling and simulation",
+    title: "Modeling, Simulation & HPC",
     rows: [
-      { feature: "Compilers, solvers and verification", values: ["Yes", "Yes", "Yes", "Yes", "Yes"] },
-      { feature: "In-browser and CLI simulation", values: ["Yes", "Yes", "Yes", "Yes", "Yes"] },
-      { feature: "Cloud HPC credits", values: ["—", "200 / mo", "600 / mo (shared)", "—", "On-premise cluster"] },
-      { feature: "GPU surrogate training", values: ["—", "Yes", "Yes", "—", "Yes"] },
+      { feature: "Polyglot compilers, solvers & formal verification", values: ["Yes", "Yes"] },
+      { feature: "On-premise Slurm HPC & cluster orchestration", values: ["—", "Yes"] },
+      { feature: "Digital twins & TimescaleDB/MQTT historian", values: ["—", "Yes"] },
     ],
   },
   {
-    title: "Collaboration and security",
+    title: "Security, Compliance & Integrations",
     rows: [
-      { feature: "Private package registry", values: ["—", "—", "Yes", "—", "Yes"] },
-      { feature: "Access control", values: ["Basic", "Basic", "Roles (RBAC)", "Scoped API keys", "SAML / OIDC and multi-org RBAC"] },
-      { feature: "Air-gapped deployment", values: ["—", "—", "—", "—", "Yes"] },
-      { feature: "Audit log and approvals", values: ["—", "—", "—", "—", "Yes"] },
-    ],
-  },
-  {
-    title: "Integrations",
-    rows: [
-      { feature: "FMI export", values: ["Baseline", "Baseline", "Baseline", "Baseline", "Baseline"] },
-      { feature: "Real-time hardware-in-the-loop, AUTOSAR, PLC code generation", values: ["—", "—", "—", "—", "Yes"] },
-      { feature: "PLM and legacy CAE bridges", values: ["—", "—", "—", "—", "Yes"] },
-      { feature: "Digital twins and historian", values: ["—", "—", "—", "—", "Yes"] },
-    ],
-  },
-  {
-    title: "Support",
-    rows: [
-      { feature: "Support", values: ["Community", "Community", "Email", "48-hour business SLA", "24-hour mission-critical SLA"] },
+      { feature: "Private package registries & multi-org RBAC", values: ["—", "Yes"] },
+      { feature: "SAML 2.0 / OIDC single sign-on", values: ["—", "Yes"] },
+      { feature: "Audit logs, approvals & compliance documentation", values: ["—", "Yes"] },
+      { feature: "HIL, AUTOSAR, PLC codegen & PLM/CAE bridges", values: ["—", "Yes"] },
+      { feature: "Support", values: ["Community (GitHub)", "24-hour mission-critical SLA"] },
     ],
   },
 ];
 
-const annualSavings = computed(() => (interval.value === "annual" ? "Billed annually, save about 17%" : "Billed monthly"));
+const waitlistSectionRef = ref<HTMLElement | null>(null);
+
+function scrollToInquiry(): void {
+  waitlistSectionRef.value?.scrollIntoView({ behavior: "smooth", block: "start" });
+}
 </script>
 
 <template>
   <div class="pricing">
-    <div class="disclaimer" role="note">
-      <strong>Early Access &amp; Enterprise Pilots.</strong> Community is free and available today. Pro and Team cloud
-      compute tiers are in early access, and Commercial SDK / Enterprise Appliance evaluations are open for pilot
-      partnerships. Questions? Email
-      <a href="mailto:sales@modelscript.org?subject=%5BEarly%20Access%5D%20ModelScript%20paid%20plans">sales@modelscript.org</a>.
-    </div>
-
-    <div class="pricing-toggle" role="group" aria-label="Billing interval">
-      <button type="button" :aria-pressed="interval === 'monthly'" :class="{ active: interval === 'monthly' }" @click="interval = 'monthly'">
-        Monthly
-      </button>
-      <button type="button" :aria-pressed="interval === 'annual'" :class="{ active: interval === 'annual' }" @click="interval = 'annual'">
-        Annual <span class="save">save ~17%</span>
-      </button>
-    </div>
-    <p class="pricing-sub" aria-live="polite">{{ annualSavings }} (applies to Pro and Team).</p>
-
-    <h2 id="individuals-and-teams">Individuals and teams</h2>
-    <p class="group-lead">Self-serve plans. Start free and upgrade when you need more compute or collaboration.</p>
-    <div class="grid">
-      <section v-for="p in selfServe" :key="p.id" class="card" :class="{ soon: p.comingSoon }" :aria-labelledby="`plan-${p.id}`">
-        <span v-if="p.comingSoon" class="badge">Early Access</span>
-        <h3 :id="`plan-${p.id}`" class="name">{{ p.name }}</h3>
+    <div class="grid two">
+      <section v-for="p in plans" :key="p.id" class="card" :aria-labelledby="`plan-${p.id}`">
+        <span v-if="p.badge" class="badge badge-pilot">{{ p.badge }}</span>
+        <h2 :id="`plan-${p.id}`" class="name">{{ p.name }}</h2>
         <p class="audience">{{ p.audience }}</p>
         <p class="price">
-          <span class="amount">{{ price(p) }}</span>
+          <span class="amount" :class="{ 'contact-heading': !p.ctaHref }">{{ p.priceLabel }}</span>
           <span class="unit">{{ p.priceNote }}</span>
         </p>
         <p class="summary">{{ p.summary }}</p>
         <ul>
           <li v-for="f in p.features" :key="f">{{ f }}</li>
         </ul>
-        <a class="cta" :class="{ 'cta-primary': !p.comingSoon }" :href="p.cta.href" :target="isExternal(p.cta.href) ? '_blank' : undefined" :rel="isExternal(p.cta.href) ? 'noopener' : undefined">{{ p.cta.label }}</a>
+        <a v-if="p.ctaHref" class="cta cta-primary" :href="p.ctaHref">{{ p.ctaLabel }}</a>
+        <button v-else type="button" class="cta" @click="scrollToInquiry">{{ p.ctaLabel }}</button>
       </section>
     </div>
 
-    <h2 id="commercial-and-enterprise">Commercial and enterprise</h2>
-    <p class="group-lead">Annual contracts for two different needs. The Commercial SDK is for vendors who <strong>ship</strong> ModelScript inside a product. The Enterprise Appliance is for organizations that <strong>run</strong> it internally. They are separate licenses. If you need both, contact us about a combined agreement.</p>
-    <div class="grid two">
-      <section v-for="p in contract" :key="p.id" class="card" :class="{ soon: p.comingSoon }" :aria-labelledby="`plan-${p.id}`">
-        <span v-if="p.comingSoon" class="badge badge-pilot">Pilot Available</span>
-        <h3 :id="`plan-${p.id}`" class="name">{{ p.name }}</h3>
-        <p class="audience">{{ p.audience }}</p>
-        <p class="price contact-price">
-          <span class="amount contact-heading">Contact us</span>
-          <span class="unit">at <a :href="p.cta.href">{{ MAIL }}</a></span>
-        </p>
-        <p class="summary">{{ p.summary }}</p>
-        <ul>
-          <li v-for="f in p.features" :key="f">{{ f }}</li>
-        </ul>
-        <a class="cta" :href="p.cta.href">{{ p.cta.label }}</a>
-      </section>
+    <div id="enterprise-evaluation" ref="waitlistSectionRef" class="pricing-waitlist">
+      <WaitlistCapture
+        mode="card"
+        source="pricing"
+        default-plan="enterprise"
+        heading="Request an Enterprise Appliance evaluation or early access"
+        description="Tell us about your deployment environment, formats, or pilot goals. We respond directly by email — or reach us at sales@modelscript.org."
+        submit-label="Submit Request"
+      />
     </div>
 
-    <h2 id="compare-plans">Compare plans</h2>
-    <div class="table-wrap" tabindex="0" role="region" aria-label="Plan comparison table, scrollable">
+    <h2 id="compare-plans">Compare editions</h2>
+    <div class="table-wrap" tabindex="0" role="region" aria-label="Edition comparison table, scrollable">
       <table>
         <thead>
           <tr>
@@ -271,57 +160,25 @@ const annualSavings = computed(() => (interval.value === "annual" ? "Billed annu
 </template>
 
 <style scoped>
-.pricing-toggle {
-  display: inline-flex;
-  border: 1px solid var(--vp-c-divider);
-  border-radius: 999px;
-  padding: 3px;
-  margin: 8px 0 0;
-  background: var(--vp-c-bg-soft);
-}
-.pricing-toggle button {
-  border: 0;
-  background: transparent;
-  color: var(--vp-c-text-2);
+button.cta {
+  width: 100%;
   font: inherit;
-  font-size: 14px;
-  font-weight: 600;
-  padding: 6px 16px;
-  border-radius: 999px;
   cursor: pointer;
 }
-.pricing-toggle button.active {
-  background: var(--vp-c-brand-1);
-  color: var(--vp-c-white, #fff);
+.pricing-waitlist {
+  margin-top: 28px;
+  scroll-margin-top: 84px;
 }
-.pricing-toggle button:focus-visible,
 .cta:focus-visible,
 .table-wrap:focus-visible {
   outline: 2px solid var(--vp-c-brand-1);
   outline-offset: 2px;
 }
-.save {
-  font-size: 11px;
-  font-weight: 700;
-  opacity: 0.85;
-}
-.pricing-sub {
-  font-size: 13px;
-  color: var(--vp-c-text-2);
-  margin: 8px 0 0;
-}
-.group-lead {
-  color: var(--vp-c-text-2);
-  margin: 0 0 8px;
-}
 .grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
   gap: 20px;
   margin: 20px 0 8px;
-}
-.grid.two {
-  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
 }
 .card {
   position: relative;
@@ -335,18 +192,6 @@ const annualSavings = computed(() => (interval.value === "annual" ? "Billed annu
 }
 .card:hover {
   border-color: var(--ms-border-strong);
-}
-.card.soon {
-  background: var(--vp-c-bg-soft);
-}
-.disclaimer {
-  border: 1px solid color-mix(in srgb, var(--vp-c-brand-1) 40%, transparent);
-  background: var(--vp-c-brand-soft);
-  border-radius: 10px;
-  padding: 12px 16px;
-  font-size: 14px;
-  line-height: 1.5;
-  margin: 8px 0 16px;
 }
 .badge {
   position: absolute;
@@ -400,18 +245,9 @@ const annualSavings = computed(() => (interval.value === "annual" ? "Billed annu
   color: var(--vp-c-text-1);
 }
 .amount.contact-heading {
-  font-size: 26px;
+  font-size: 28px;
   line-height: 1.15;
 }
-.contact-price .unit a {
-  color: var(--vp-c-brand-1);
-  text-decoration: underline;
-  text-underline-offset: 3px;
-}
-.contact-price .unit a:hover {
-  color: var(--vp-c-brand-2);
-}
-.from,
 .unit {
   line-height: 1.4;
   font-size: 13px;
@@ -457,8 +293,16 @@ const annualSavings = computed(() => (interval.value === "annual" ? "Billed annu
   background: var(--vp-c-bg-elv);
   color: var(--vp-c-text-1);
 }
+.cta-primary {
+  background: var(--vp-c-brand-1);
+  border-color: var(--vp-c-brand-1);
+  color: var(--vp-c-white, #fff);
+}
 .cta:hover {
   border-color: var(--vp-c-brand-1);
+}
+.cta-primary:hover {
+  opacity: 0.92;
 }
 .table-wrap {
   overflow: auto;
@@ -471,7 +315,7 @@ table {
   border-collapse: separate;
   border-spacing: 0;
   width: 100%;
-  min-width: 760px;
+  min-width: 520px;
   margin: 0;
   display: table;
   font-size: 13px;
@@ -490,7 +334,7 @@ tbody th[scope="row"] {
   left: 0;
   text-align: left;
   background: var(--vp-c-bg);
-  min-width: 190px;
+  min-width: 220px;
 }
 thead th:first-child {
   z-index: 3;
@@ -498,23 +342,19 @@ thead th:first-child {
 }
 td,
 th {
-  padding: 8px 12px;
-  border: 0;
+  padding: 10px 14px;
   border-bottom: 1px solid var(--vp-c-divider);
-}
-td {
   text-align: center;
+}
+tr.section th {
+  text-align: left;
+  background: var(--vp-c-bg-soft);
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--vp-c-text-2);
 }
 td.none {
   color: var(--vp-c-text-3);
-}
-tr.section th {
-  position: static;
-  background: var(--vp-c-bg-alt);
-  text-transform: uppercase;
-  font-size: 11px;
-  letter-spacing: 0.05em;
-  color: var(--vp-c-text-2);
-  text-align: left;
 }
 </style>

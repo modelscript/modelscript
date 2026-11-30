@@ -279,7 +279,7 @@ export const EditorReplPanel: React.FC<EditorReplPanelProps> = ({ documentUri, d
         backgroundColor: surfaceBg,
         color: textPrimary,
         fontFamily: sansFont,
-        fontSize: 12,
+        fontSize: 13,
         overflow: "hidden",
       }}
     >
@@ -310,11 +310,11 @@ export const EditorReplPanel: React.FC<EditorReplPanelProps> = ({ documentUri, d
             <span style={{ color: accentFg, display: "inline-flex", flexShrink: 0 }}>
               <TerminalIcon size={14} />
             </span>
-            <span style={{ fontWeight: 600, fontSize: 12, whiteSpace: "nowrap" }}>REPL</span>
+            <span style={{ fontWeight: 600, fontSize: 14, whiteSpace: "nowrap" }}>REPL</span>
             {dialect && (
               <span
                 style={{
-                  fontSize: 10,
+                  fontSize: 12,
                   fontFamily: monoFont,
                   padding: "1px 6px",
                   borderRadius: 999,
@@ -339,7 +339,7 @@ export const EditorReplPanel: React.FC<EditorReplPanelProps> = ({ documentUri, d
               alignItems: "center",
               gap: 4,
               padding: "3px 8px",
-              fontSize: 11,
+              fontSize: 13,
               borderRadius: 5,
               border: `1px solid ${borderColor}`,
               backgroundColor: "transparent",
@@ -366,7 +366,7 @@ export const EditorReplPanel: React.FC<EditorReplPanelProps> = ({ documentUri, d
             padding: "8px 10px",
             backgroundColor: insetBg,
             fontFamily: monoFont,
-            fontSize: 12,
+            fontSize: 13,
             lineHeight: 1.5,
             display: "flex",
             flexDirection: "column",
@@ -392,7 +392,7 @@ export const EditorReplPanel: React.FC<EditorReplPanelProps> = ({ documentUri, d
                   >
                     <span style={{ color: accentFg, fontWeight: 700, flexShrink: 0, userSelect: "none" }}>ms&gt;</span>
                     <span style={{ color: textPrimary, whiteSpace: "pre-wrap", flex: 1 }}>{entry.text}</span>
-                    <span style={{ color: textMuted, fontSize: 10, flexShrink: 0 }}>{entry.timestamp}</span>
+                    <span style={{ color: textMuted, fontSize: 12, flexShrink: 0 }}>{entry.timestamp}</span>
                   </div>
                 );
               }
@@ -410,11 +410,11 @@ export const EditorReplPanel: React.FC<EditorReplPanelProps> = ({ documentUri, d
                       borderRadius: 4,
                       backgroundColor: actionBg,
                       color: accentFg,
-                      fontSize: 11,
+                      fontSize: 12,
                     }}
                   >
                     <span style={{ whiteSpace: "pre-wrap", wordBreak: "break-word" }}>{entry.text}</span>
-                    <span style={{ color: textMuted, fontSize: 10, flexShrink: 0 }}>{entry.timestamp}</span>
+                    <span style={{ color: textMuted, fontSize: 12, flexShrink: 0 }}>{entry.timestamp}</span>
                   </div>
                 );
               }
@@ -430,7 +430,7 @@ export const EditorReplPanel: React.FC<EditorReplPanelProps> = ({ documentUri, d
                       backgroundColor: dangerBg,
                       color: dangerFg,
                       fontFamily: monoFont,
-                      fontSize: 12,
+                      fontSize: 13,
                       whiteSpace: "pre-wrap",
                       wordBreak: "break-word",
                     }}
@@ -464,7 +464,7 @@ export const EditorReplPanel: React.FC<EditorReplPanelProps> = ({ documentUri, d
                     paddingLeft: 26,
                     color: textPrimary,
                     fontFamily: monoFont,
-                    fontSize: 12,
+                    fontSize: 13,
                     whiteSpace: "pre-wrap",
                     wordBreak: "break-word",
                   }}
@@ -491,7 +491,7 @@ export const EditorReplPanel: React.FC<EditorReplPanelProps> = ({ documentUri, d
           <span
             style={{
               fontFamily: monoFont,
-              fontSize: 12,
+              fontSize: 13,
               fontWeight: 700,
               color: accentFg,
               userSelect: "none",
@@ -524,7 +524,7 @@ export const EditorReplPanel: React.FC<EditorReplPanelProps> = ({ documentUri, d
               background: "transparent",
               color: textPrimary,
               fontFamily: monoFont,
-              fontSize: 12,
+              fontSize: 13,
               lineHeight: "20px",
             }}
           />
@@ -534,7 +534,7 @@ export const EditorReplPanel: React.FC<EditorReplPanelProps> = ({ documentUri, d
             disabled={isEvaluating || !input.trim()}
             style={{
               padding: "3px 9px",
-              fontSize: 11,
+              fontSize: 13,
               fontWeight: 600,
               borderRadius: 5,
               border: `1px solid ${borderColor}`,
@@ -584,7 +584,7 @@ export const EditorReplPanel: React.FC<EditorReplPanelProps> = ({ documentUri, d
               background: "transparent",
               color: textPrimary,
               fontWeight: 600,
-              fontSize: 12,
+              fontSize: 14,
               padding: 0,
               cursor: "pointer",
             }}
@@ -595,7 +595,7 @@ export const EditorReplPanel: React.FC<EditorReplPanelProps> = ({ documentUri, d
             <span>Document LSP Actions</span>
             <span
               style={{
-                fontSize: 10,
+                fontSize: 12,
                 fontFamily: monoFont,
                 padding: "1px 6px",
                 borderRadius: 999,
@@ -618,7 +618,7 @@ export const EditorReplPanel: React.FC<EditorReplPanelProps> = ({ documentUri, d
               alignItems: "center",
               gap: 4,
               padding: "2px 6px",
-              fontSize: 11,
+              fontSize: 13,
               borderRadius: 5,
               border: `1px solid ${borderColor}`,
               backgroundColor: "transparent",
@@ -643,7 +643,7 @@ export const EditorReplPanel: React.FC<EditorReplPanelProps> = ({ documentUri, d
             }}
           >
             {actionsLoading ? (
-              <div style={{ color: textMuted, fontSize: 11, padding: "4px 2px" }}>Loading LSP actions…</div>
+              <div style={{ color: textMuted, fontSize: 12, padding: "4px 2px" }}>Loading LSP actions…</div>
             ) : actionsError ? (
               <div
                 style={{
@@ -651,13 +651,13 @@ export const EditorReplPanel: React.FC<EditorReplPanelProps> = ({ documentUri, d
                   backgroundColor: dangerBg,
                   padding: "6px 8px",
                   borderRadius: 5,
-                  fontSize: 11,
+                  fontSize: 12,
                 }}
               >
                 Failed to load actions: {actionsError}
               </div>
             ) : actions.length === 0 ? (
-              <div style={{ color: textMuted, fontSize: 11, padding: "4px 2px" }}>
+              <div style={{ color: textMuted, fontSize: 12, padding: "4px 2px" }}>
                 No LSP actions available for this document.
               </div>
             ) : (
@@ -683,7 +683,7 @@ export const EditorReplPanel: React.FC<EditorReplPanelProps> = ({ documentUri, d
                         <span
                           style={{
                             fontWeight: 600,
-                            fontSize: 12,
+                            fontSize: 13,
                             color: textPrimary,
                             overflow: "hidden",
                             textOverflow: "ellipsis",
@@ -696,7 +696,7 @@ export const EditorReplPanel: React.FC<EditorReplPanelProps> = ({ documentUri, d
                         {action.category && (
                           <span
                             style={{
-                              fontSize: 10,
+                              fontSize: 12,
                               padding: "0px 5px",
                               borderRadius: 4,
                               backgroundColor: badgeBg,
@@ -710,7 +710,7 @@ export const EditorReplPanel: React.FC<EditorReplPanelProps> = ({ documentUri, d
                       {action.description && (
                         <div
                           style={{
-                            fontSize: 11,
+                            fontSize: 12,
                             color: textMuted,
                             marginTop: 2,
                             overflow: "hidden",
@@ -733,7 +733,7 @@ export const EditorReplPanel: React.FC<EditorReplPanelProps> = ({ documentUri, d
                         alignItems: "center",
                         gap: 4,
                         padding: "4px 9px",
-                        fontSize: 11,
+                        fontSize: 13,
                         fontWeight: 600,
                         borderRadius: 5,
                         border: `1px solid ${borderColor}`,

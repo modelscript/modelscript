@@ -99,6 +99,46 @@ export const promises = {
 // --- child_process ---
 export const execSync = (): string => "";
 export const execFileSync = (): string => "";
+export const exec = (
+  _cmd?: unknown,
+  _opts?: unknown,
+  cb?: ((err: Error | null, stdout: string, stderr: string) => void) | unknown,
+): { on: () => void; kill: () => void } => {
+  const fn = typeof _opts === "function" ? _opts : typeof cb === "function" ? cb : null;
+  if (fn) {
+    setTimeout(
+      () =>
+        (fn as (err: Error, stdout: string, stderr: string) => void)(
+          new Error("child_process is not supported in the browser"),
+          "",
+          "",
+        ),
+      0,
+    );
+  }
+  return { on: () => {}, kill: () => {} };
+};
+export const execFile = (
+  _file?: unknown,
+  _args?: unknown,
+  _opts?: unknown,
+  cb?: ((err: Error | null, stdout: string, stderr: string) => void) | unknown,
+): { on: () => void; kill: () => void } => {
+  const fn =
+    typeof _args === "function" ? _args : typeof _opts === "function" ? _opts : typeof cb === "function" ? cb : null;
+  if (fn) {
+    setTimeout(
+      () =>
+        (fn as (err: Error, stdout: string, stderr: string) => void)(
+          new Error("child_process is not supported in the browser"),
+          "",
+          "",
+        ),
+      0,
+    );
+  }
+  return { on: () => {}, kill: () => {} };
+};
 export const spawnSync = (): { status: number; stdout: string; stderr: string } => ({
   status: 1,
   stdout: "",
@@ -339,6 +379,8 @@ const defaultExport = {
   promises,
   execSync,
   execFileSync,
+  exec,
+  execFile,
   spawnSync,
   spawn,
   fork,

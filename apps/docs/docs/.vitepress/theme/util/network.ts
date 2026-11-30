@@ -25,8 +25,8 @@ export function useNetworkOrigin() {
 }
 
 /**
- * Returns the URLs for ModelScript Editor and ModelScript Studio hosted on the
- * stateless `editor.modelscript.org` and `studio.modelscript.org` subdomains.
+ * Returns the URLs for ModelScript Editor and ModelScript Studio hosted on
+ * `modelscript.net` (`/editor` and `/studio`).
  *
  * In local VitePress dev (`localhost:5173` / `4173`), Studio is served same-origin
  * via the VitePress proxy to `@modelscript/api` (`:3000`), while Editor opens on
@@ -34,8 +34,8 @@ export function useNetworkOrigin() {
  * does not collide with VitePress and auth/feed chrome stays hidden.
  */
 export function useWorkbenchUrls() {
-  const editorUrl = ref("https://editor.modelscript.org");
-  const studioUrl = ref("https://studio.modelscript.org");
+  const editorUrl = ref("https://modelscript.net/editor");
+  const studioUrl = ref("https://modelscript.net/studio");
 
   onMounted(() => {
     if (typeof window !== "undefined") {
@@ -47,10 +47,10 @@ export function useWorkbenchUrls() {
         studioUrl.value =
           port === "5173" || port === "4173"
             ? "/vscode/workbench#memfs:empty"
-            : `${protocol}//${hostname}:${targetPort}/vscode/workbench#memfs:empty`;
+            : `${protocol}//${hostname}:${targetPort}/studio`;
       } else if (hostname === "docs.localhost" && !port) {
-        editorUrl.value = `${protocol}//editor.localhost`;
-        studioUrl.value = `${protocol}//studio.localhost`;
+        editorUrl.value = `${protocol}//localhost/editor`;
+        studioUrl.value = `${protocol}//localhost/studio`;
       }
     }
   });
@@ -96,17 +96,17 @@ export function buildEditorHref(
 }
 
 /**
- * Returns the active origin for the read-only federated ModelScript Package Registry.
- * In production, resolves to `https://registry.modelscript.org`.
+ * Returns the active origin for the ModelScript Package Registry.
+ * In production, resolves to `https://modelscript.net`.
  */
 export function useRegistryOrigin() {
-  const registryOrigin = ref("https://registry.modelscript.org");
+  const registryOrigin = ref("https://modelscript.net");
 
   onMounted(() => {
     if (typeof window !== "undefined") {
       const { hostname, port, protocol } = window.location;
       if (hostname === "docs.localhost" && !port) {
-        registryOrigin.value = `${protocol}//registry.localhost`;
+        registryOrigin.value = `${protocol}//localhost`;
       } else if (hostname === "localhost" || hostname === "127.0.0.1" || hostname === "[::1]") {
         registryOrigin.value = `${protocol}//${hostname}:3001`;
       }

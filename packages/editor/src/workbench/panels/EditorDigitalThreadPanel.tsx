@@ -500,9 +500,9 @@ export const EditorDigitalThreadPanel: React.FC<EditorDigitalThreadPanelProps> =
             backgroundColor: cardBg,
           }}
         >
-          <div style={{ fontWeight: 600, fontSize: 12 }}>Compose Cross-Artifact Link</div>
+          <div style={{ fontWeight: 600, fontSize: 14 }}>Compose Cross-Artifact Link</div>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 8 }}>
-            <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 11, color: textMuted }}>
+            <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 12, color: textMuted }}>
               Source Artifact
               <select
                 value={srcFile}
@@ -513,6 +513,7 @@ export const EditorDigitalThreadPanel: React.FC<EditorDigitalThreadPanelProps> =
                   border: `1px solid ${border}`,
                   background: subtleBg,
                   color: textPrimary,
+                  fontSize: 13,
                 }}
               >
                 {fileNames.map((f) => (
@@ -522,7 +523,7 @@ export const EditorDigitalThreadPanel: React.FC<EditorDigitalThreadPanelProps> =
                 ))}
               </select>
             </label>
-            <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 11, color: textMuted }}>
+            <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 12, color: textMuted }}>
               Source Symbol / Port
               <input
                 value={srcSymbol}
@@ -534,6 +535,7 @@ export const EditorDigitalThreadPanel: React.FC<EditorDigitalThreadPanelProps> =
                   border: `1px solid ${border}`,
                   background: subtleBg,
                   color: textPrimary,
+                  fontSize: 13,
                 }}
               />
               <datalist id="editor-dt-src-symbols">
@@ -542,7 +544,7 @@ export const EditorDigitalThreadPanel: React.FC<EditorDigitalThreadPanelProps> =
                 ))}
               </datalist>
             </label>
-            <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 11, color: textMuted }}>
+            <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 12, color: textMuted }}>
               Target Artifact
               <select
                 value={dstFile}
@@ -553,6 +555,7 @@ export const EditorDigitalThreadPanel: React.FC<EditorDigitalThreadPanelProps> =
                   border: `1px solid ${border}`,
                   background: subtleBg,
                   color: textPrimary,
+                  fontSize: 13,
                 }}
               >
                 {fileNames.map((f) => (
@@ -562,7 +565,7 @@ export const EditorDigitalThreadPanel: React.FC<EditorDigitalThreadPanelProps> =
                 ))}
               </select>
             </label>
-            <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 11, color: textMuted }}>
+            <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 12, color: textMuted }}>
               Target Symbol / Port
               <input
                 value={dstSymbol}
@@ -574,6 +577,7 @@ export const EditorDigitalThreadPanel: React.FC<EditorDigitalThreadPanelProps> =
                   border: `1px solid ${border}`,
                   background: subtleBg,
                   color: textPrimary,
+                  fontSize: 13,
                 }}
               />
               <datalist id="editor-dt-dst-symbols">
@@ -595,7 +599,7 @@ export const EditorDigitalThreadPanel: React.FC<EditorDigitalThreadPanelProps> =
                 border: `1px solid ${border}`,
                 background: subtleBg,
                 color: textPrimary,
-                fontSize: 12,
+                fontSize: 13,
               }}
             >
               <option value="twin-directive">Explicit Metadata (@twin: / @port_map:)</option>
@@ -624,7 +628,7 @@ export const EditorDigitalThreadPanel: React.FC<EditorDigitalThreadPanelProps> =
             borderRadius: 8,
             border: `1px solid ${border}`,
             backgroundColor: subtleBg,
-            fontSize: 12,
+            fontSize: 13,
             display: "flex",
             alignItems: "center",
             gap: 8,
@@ -649,9 +653,9 @@ export const EditorDigitalThreadPanel: React.FC<EditorDigitalThreadPanelProps> =
             gap: 8,
           }}
         >
-          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", fontSize: 12 }}>
-            <span style={{ fontWeight: 600 }}>Artifact Dependency &amp; Verification Graph</span>
-            <span style={{ color: textMuted, fontSize: 11 }}>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", fontSize: 13 }}>
+            <span style={{ fontWeight: 600, fontSize: 14 }}>Artifact Dependency &amp; Verification Graph</span>
+            <span style={{ color: textMuted, fontSize: 12 }}>
               {variableLinks.length} active link{variableLinks.length === 1 ? "" : "s"}
             </span>
           </div>
@@ -817,7 +821,7 @@ export const EditorDigitalThreadPanel: React.FC<EditorDigitalThreadPanelProps> =
                     color: isActive ? (isDark ? "#38bdf8" : "#0891b2") : textPrimary,
                     fontWeight: 600,
                     fontFamily: "var(--font-mono, monospace)",
-                    fontSize: 12,
+                    fontSize: 13,
                     cursor: "pointer",
                     textAlign: "left",
                   }}
@@ -826,7 +830,7 @@ export const EditorDigitalThreadPanel: React.FC<EditorDigitalThreadPanelProps> =
                 </button>
                 <span
                   style={{
-                    fontSize: 10,
+                    fontSize: 12,
                     padding: "1px 6px",
                     borderRadius: 999,
                     backgroundColor: subtleBg,
@@ -847,7 +851,7 @@ export const EditorDigitalThreadPanel: React.FC<EditorDigitalThreadPanelProps> =
                       setTimeout(() => onRevealLine?.(s.line, s.name), 60);
                     }}
                     style={{
-                      fontSize: 11,
+                      fontSize: 12,
                       padding: "2px 6px",
                       borderRadius: 4,
                       border: `1px solid ${border}`,
@@ -861,7 +865,7 @@ export const EditorDigitalThreadPanel: React.FC<EditorDigitalThreadPanelProps> =
                     {s.value ? ` = ${s.value}` : ""}
                   </button>
                 ))}
-                {syms.length === 0 && <span style={{ fontSize: 11, color: textMuted }}>No scalar symbols indexed</span>}
+                {syms.length === 0 && <span style={{ fontSize: 12, color: textMuted }}>No scalar symbols indexed</span>}
               </div>
             </div>
           );
@@ -882,7 +886,7 @@ export const EditorDigitalThreadPanel: React.FC<EditorDigitalThreadPanelProps> =
           }}
         >
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-            <span style={{ fontWeight: 600 }}>Cross-Artifact Formal Verification</span>
+            <span style={{ fontWeight: 600, fontSize: 14 }}>Cross-Artifact Formal Verification</span>
             <span
               style={{
                 display: "inline-flex",
@@ -890,7 +894,7 @@ export const EditorDigitalThreadPanel: React.FC<EditorDigitalThreadPanelProps> =
                 gap: 5,
                 padding: "2px 8px",
                 borderRadius: 999,
-                fontSize: 11,
+                fontSize: 12,
                 fontWeight: 700,
                 backgroundColor: polyglotThread.isSat ? "rgba(52, 211, 153, 0.16)" : "rgba(251, 113, 133, 0.16)",
                 color: polyglotThread.isSat ? "#34d399" : "#fb7185",
@@ -917,7 +921,7 @@ export const EditorDigitalThreadPanel: React.FC<EditorDigitalThreadPanelProps> =
                     padding: "6px 10px",
                     borderRadius: 6,
                     backgroundColor: subtleBg,
-                    fontSize: 12,
+                    fontSize: 13,
                   }}
                 >
                   <div>
@@ -931,7 +935,7 @@ export const EditorDigitalThreadPanel: React.FC<EditorDigitalThreadPanelProps> =
                     <span
                       style={{
                         fontWeight: 700,
-                        fontSize: 11,
+                        fontSize: 12,
                         color: link.status === "SAT" ? "#34d399" : "#fb7185",
                       }}
                     >
@@ -945,7 +949,7 @@ export const EditorDigitalThreadPanel: React.FC<EditorDigitalThreadPanelProps> =
 
           {conflicts.length > 0 && (
             <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-              <div style={{ fontSize: 12, fontWeight: 600, color: "var(--ms-status-fail-fg, #fb7185)" }}>
+              <div style={{ fontSize: 13, fontWeight: 600, color: "var(--ms-status-fail-fg, #fb7185)" }}>
                 Detected Conflicts ({conflicts.length})
               </div>
               {conflicts.map((conflict, idx) => {
@@ -964,7 +968,7 @@ export const EditorDigitalThreadPanel: React.FC<EditorDigitalThreadPanelProps> =
                       backgroundColor: "var(--ms-status-fail-bg, rgba(251, 113, 133, 0.12))",
                       border: "1px solid var(--ms-status-fail-border, rgba(251, 113, 133, 0.32))",
                       color: "var(--ms-status-fail-fg, #fb7185)",
-                      fontSize: 11.5,
+                      fontSize: 12,
                     }}
                   >
                     {msg}
@@ -976,7 +980,7 @@ export const EditorDigitalThreadPanel: React.FC<EditorDigitalThreadPanelProps> =
 
           {suggestedEdits.length > 0 && (
             <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-              <div style={{ fontSize: 12, fontWeight: 600, color: textMuted }}>Suggested Reconciliations</div>
+              <div style={{ fontSize: 13, fontWeight: 600, color: textMuted }}>Suggested Reconciliations</div>
               {suggestedEdits.map((edit, idx) => (
                 <div
                   key={idx}
@@ -988,7 +992,7 @@ export const EditorDigitalThreadPanel: React.FC<EditorDigitalThreadPanelProps> =
                     padding: "6px 10px",
                     borderRadius: 6,
                     border: `1px solid ${border}`,
-                    fontSize: 12,
+                    fontSize: 13,
                   }}
                 >
                   <span>{edit.description || `Update ${edit.fileName ?? "file"} → ${edit.newText}`}</span>
@@ -1015,7 +1019,7 @@ export const EditorDigitalThreadPanel: React.FC<EditorDigitalThreadPanelProps> =
             gap: 8,
           }}
         >
-          <div style={{ fontWeight: 600 }}>Hypergraph Threads ({threadGraph.summary.totalThreads})</div>
+          <div style={{ fontWeight: 600, fontSize: 14 }}>Hypergraph Threads ({threadGraph.summary.totalThreads})</div>
           {threadGraph.threads.map((t) => (
             <div
               key={String(t.threadId)}
@@ -1028,7 +1032,7 @@ export const EditorDigitalThreadPanel: React.FC<EditorDigitalThreadPanelProps> =
                 gap: 6,
               }}
             >
-              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", fontSize: 12 }}>
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", fontSize: 13 }}>
                 <span style={{ fontWeight: 600 }}>
                   Thread #{String(t.threadId)} ({t.status})
                 </span>
@@ -1055,7 +1059,7 @@ export const EditorDigitalThreadPanel: React.FC<EditorDigitalThreadPanelProps> =
                       border: `1px solid ${border}`,
                       backgroundColor: cardBg,
                       color: textPrimary,
-                      fontSize: 11,
+                      fontSize: 12,
                       cursor: "pointer",
                     }}
                   >
@@ -1067,7 +1071,7 @@ export const EditorDigitalThreadPanel: React.FC<EditorDigitalThreadPanelProps> =
           ))}
           {blastRadius && (
             <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-              <div style={{ fontSize: 11, color: textMuted }}>
+              <div style={{ fontSize: 12, color: textMuted }}>
                 Blast Radius: {blastRadius.totalImpactedCount} impacted node(s) across{" "}
                 {blastRadius.impactedThreads.length} thread(s).
               </div>
@@ -1098,7 +1102,7 @@ export const EditorDigitalThreadPanel: React.FC<EditorDigitalThreadPanelProps> =
                         <span
                           key={`${node.domain ?? ""}:${node.nodeId ?? idx}`}
                           style={{
-                            fontSize: 10.5,
+                            fontSize: 12,
                             padding: "2px 6px",
                             borderRadius: 999,
                             backgroundColor: "var(--ms-status-warn-bg, rgba(245,158,11,0.12))",

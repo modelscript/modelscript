@@ -1,5 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import {
+  findBalancedClose,
+  findKeywordCallOpenParen,
+  hasClosingSingleQuoteOnLine,
+  isMatrixTransposeAt,
+  maskModelicaCommentsAndStrings,
+  scanModelicaClassLayout,
+} from "./scanner.js";
+
 export interface IconPrimitiveSpec {
   "@type": "Rectangle" | "Ellipse" | "Line" | "Polygon" | "Text" | string;
   extent?: [[number, number], [number, number]] | undefined;
@@ -32,6 +41,7 @@ export interface IconPrimitiveSpec {
 function findMatchingDelimiter(text: string, openIdx: number, openChar: string, closeChar: string): number {
   let depth = 0;
   let inString = false;
+  let inQIdent = false;
   let inLineComment = false;
   let inBlockComment = false;
 
@@ -58,6 +68,14 @@ function findMatchingDelimiter(text: string, openIdx: number, openChar: string, 
       }
       continue;
     }
+    if (inQIdent) {
+      if (ch === "\\") {
+        i++;
+      } else if (ch === "'" || ch === "\n") {
+        inQIdent = false;
+      }
+      continue;
+    }
 
     if (ch === "/" && next === "/") {
       inLineComment = true;
@@ -69,8 +87,12 @@ function findMatchingDelimiter(text: string, openIdx: number, openChar: string, 
       i++;
       continue;
     }
-    if (ch === '"') {
+    if (ch === '"' && openChar !== '"') {
       inString = true;
+      continue;
+    }
+    if (ch === "'" && openChar !== "'" && !isMatrixTransposeAt(text, i) && hasClosingSingleQuoteOnLine(text, i)) {
+      inQIdent = true;
       continue;
     }
     if (ch === openChar) {
@@ -84,7 +106,7 @@ function findMatchingDelimiter(text: string, openIdx: number, openChar: string, 
 }
 
 /**
- * Splits a comma-separated list at top-level (ignoring commas inside (), {}, [], "").
+ * Splits a comma-separated list at top-level (ignoring commas inside (), {}, [], "", '', //, /* * /).
  */
 export function splitTopLevelCommaList(inner: string): string[] {
   const items: string[] = [];
@@ -93,16 +115,51 @@ export function splitTopLevelCommaList(inner: string): string[] {
   let brace = 0;
   let bracket = 0;
   let inString = false;
+  let inQIdent = false;
+  let inLineComment = false;
+  let inBlockComment = false;
+
+  const pushIfMeaningful = (rawPart: string) => {
+    const trimmed = rawPart.trim();
+    if (trimmed && maskModelicaCommentsAndStrings(trimmed).trim().length > 0) {
+      items.push(trimmed);
+    }
+  };
 
   for (let i = 0; i < inner.length; i++) {
     const ch = inner[i]!;
+    const next = inner[i + 1] ?? "";
+    if (inLineComment) {
+      if (ch === "\n") inLineComment = false;
+      continue;
+    }
+    if (inBlockComment) {
+      if (ch === "*" && next === "/") {
+        inBlockComment = false;
+        i++;
+      }
+      continue;
+    }
     if (inString) {
       if (ch === "\\") i++;
       else if (ch === '"') inString = false;
       continue;
     }
-    if (ch === '"') {
+    if (inQIdent) {
+      if (ch === "\\") i++;
+      else if (ch === "'" || ch === "\n") inQIdent = false;
+      continue;
+    }
+    if (ch === "/" && next === "/") {
+      inLineComment = true;
+      i++;
+    } else if (ch === "/" && next === "*") {
+      inBlockComment = true;
+      i++;
+    } else if (ch === '"') {
       inString = true;
+    } else if (ch === "'" && !isMatrixTransposeAt(inner, i) && hasClosingSingleQuoteOnLine(inner, i)) {
+      inQIdent = true;
     } else if (ch === "(") {
       paren++;
     } else if (ch === ")") {
@@ -116,71 +173,16 @@ export function splitTopLevelCommaList(inner: string): string[] {
     } else if (ch === "]") {
       bracket = Math.max(0, bracket - 1);
     } else if (ch === "," && paren === 0 && brace === 0 && bracket === 0) {
-      const part = inner.slice(start, i).trim();
-      if (part) items.push(part);
+      pushIfMeaningful(inner.slice(start, i));
       start = i + 1;
     }
   }
-  const tail = inner.slice(start).trim();
-  if (tail) items.push(tail);
+  pushIfMeaningful(inner.slice(start));
   return items;
 }
 
 function maskModelicaCommentsAndStringsLocal(src: string): string {
-  const chars = src.split("");
-  let inString = false;
-  let inLineComment = false;
-  let inBlockComment = false;
-  for (let i = 0; i < chars.length; i++) {
-    const ch = chars[i]!;
-    const next = chars[i + 1] ?? "";
-    if (inLineComment) {
-      if (ch !== "\n" && ch !== "\r") chars[i] = " ";
-      if (ch === "\n") inLineComment = false;
-      continue;
-    }
-    if (inBlockComment) {
-      if (ch === "*" && next === "/") {
-        chars[i] = " ";
-        chars[i + 1] = " ";
-        inBlockComment = false;
-        i++;
-      } else if (ch !== "\n" && ch !== "\r") {
-        chars[i] = " ";
-      }
-      continue;
-    }
-    if (inString) {
-      if (ch === "\\") {
-        chars[i] = " ";
-        if (i + 1 < chars.length && chars[i + 1] !== "\n" && chars[i + 1] !== "\r") {
-          chars[i + 1] = " ";
-          i++;
-        }
-      } else if (ch === '"') {
-        chars[i] = " ";
-        inString = false;
-      } else if (ch !== "\n" && ch !== "\r") {
-        chars[i] = " ";
-      }
-      continue;
-    }
-    if (ch === "/" && next === "/") {
-      chars[i] = " ";
-      chars[i + 1] = " ";
-      inLineComment = true;
-      i++;
-    } else if (ch === "/" && next === "*") {
-      chars[i] = " ";
-      chars[i + 1] = " ";
-      inBlockComment = true;
-      i++;
-    } else if (ch === '"') {
-      chars[i] = " ";
-      inString = true;
-    }
-  }
-  return chars.join("");
+  return maskModelicaCommentsAndStrings(src);
 }
 
 const rawParametricArgsMap = new WeakMap<IconPrimitiveSpec, Record<string, string>>();
@@ -431,9 +433,10 @@ function findClassBoundsInMasked(
   masked: string,
   className: string,
 ): { start: number; end: number; endMatchIdx: number } | null {
-  const escaped = className.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const simpleName = (className.split(".").pop() ?? className).trim();
+  const escaped = simpleName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const startRe = new RegExp(
-    `\\b(?:model|block|connector|class|record|type|function|package|operator)\\s+${escaped}\\b`,
+    `\\b(?:model|block|connector|class|record|type|function|package|operator)\\s+${escaped}(?![A-Za-z0-9_])`,
     "g",
   );
   const endRe = new RegExp(`\\bend\\s+${escaped}\\s*;`, "g");
@@ -453,26 +456,52 @@ function findClassBoundsInMasked(
 }
 
 function findIconGraphicsSpan(text: string, className: string): IconGraphicsSpan | null {
-  const masked = maskModelicaCommentsAndStringsLocal(text);
-  const bounds = findClassBoundsInMasked(masked, className);
-  const classStartIdx = bounds ? bounds.start : 0;
-  const classEndIdx = bounds ? bounds.end : text.length;
-
-  // Search within masked target class bounds for `Icon(` (ignores strings/comments and other classes)
-  const head = masked.slice(classStartIdx, classEndIdx);
-  const iconRe = /\bIcon\s*\(/g;
   let lastIconOffset = -1;
   let lastIconOpenParen = -1;
-  let m: RegExpExecArray | null;
-  while ((m = iconRe.exec(head)) !== null) {
-    lastIconOffset = classStartIdx + m.index;
-    lastIconOpenParen = classStartIdx + m.index + m[0].length - 1;
+  let lastIconCloseParen = -1;
+  let masked: string;
+
+  // Prefer structured class layout so qualified names (`Pkg.MyBlock`), quoted identifiers,
+  // nested child classes, and component `Icon(...)` annotations never collide!
+  const layout = scanModelicaClassLayout(text, className || undefined);
+  if (layout) {
+    masked = layout.maskedText;
+    for (let i = layout.classAnnotations.length - 1; i >= 0; i--) {
+      const ca = layout.classAnnotations[i]!;
+      const annInnerStart = ca.openParenOffset + 1;
+      const annClose = ca.closeParenOffset;
+      const maskedAnnInner = masked.slice(annInnerStart, annClose);
+      const iconCall = findKeywordCallOpenParen(maskedAnnInner, "Icon");
+      if (!iconCall) continue;
+      const openOff = annInnerStart + iconCall.openParenIndex;
+      const closeOff = findBalancedClose(masked, openOff, annClose);
+      if (closeOff !== -1) {
+        lastIconOffset = annInnerStart + iconCall.startIndex;
+        lastIconOpenParen = openOff;
+        lastIconCloseParen = closeOff;
+        break;
+      }
+    }
+    if (lastIconOffset < 0) return null;
+  } else {
+    masked = maskModelicaCommentsAndStringsLocal(text);
+    const bounds = findClassBoundsInMasked(masked, className);
+    const classStartIdx = bounds ? bounds.start : 0;
+    const classEndIdx = bounds ? bounds.end : text.length;
+    const head = masked.slice(classStartIdx, classEndIdx);
+    const iconRe = /\bIcon\s*\(/g;
+    let m: RegExpExecArray | null;
+    while ((m = iconRe.exec(head)) !== null) {
+      lastIconOffset = classStartIdx + m.index;
+      lastIconOpenParen = classStartIdx + m.index + m[0].length - 1;
+    }
+    if (lastIconOffset < 0 || lastIconOpenParen < 0) return null;
+    lastIconCloseParen = findMatchingDelimiter(text, lastIconOpenParen, "(", ")");
+    if (lastIconCloseParen < 0) return null;
   }
-  if (lastIconOffset < 0 || lastIconOpenParen < 0) return null;
 
   const iconOpenParen = lastIconOpenParen;
-  const iconCloseParen = findMatchingDelimiter(text, iconOpenParen, "(", ")");
-  if (iconCloseParen < 0) return null;
+  const iconCloseParen = lastIconCloseParen;
 
   const maskedIconInner = masked.slice(iconOpenParen + 1, iconCloseParen);
   const gfxMatch = /\bgraphics\s*=\s*\{/.exec(maskedIconInner);
@@ -523,6 +552,21 @@ function removeGraphicsAssignmentInIcon(text: string, span: IconGraphicsSpan): s
   return text.slice(0, innerStart) + text.slice(innerEnd);
 }
 
+function endsWithLineCommentInSlice(rawSlice: string): boolean {
+  const trimmed = rawSlice.trimEnd();
+  if (!trimmed) return false;
+  const lastNl = trimmed.lastIndexOf("\n");
+  const lastLine = lastNl === -1 ? trimmed : trimmed.slice(lastNl + 1);
+  if (!lastLine.includes("//")) return false;
+  const maskedLast = maskModelicaCommentsAndStrings(lastLine);
+  for (let i = 0; i < lastLine.length - 1; i++) {
+    if (lastLine[i] === "/" && lastLine[i + 1] === "/" && maskedLast[i] === " " && maskedLast[i + 1] === " ") {
+      return true;
+    }
+  }
+  return false;
+}
+
 function replaceGraphicsItems(text: string, className: string, items: string[]): string {
   const span = findIconGraphicsSpan(text, className);
   const serializedList = items.join(",\n        ");
@@ -536,28 +580,60 @@ function replaceGraphicsItems(text: string, className: string, items: string[]):
   }
   if (span && span.iconOpenParen >= 0 && span.iconCloseParen >= 0) {
     if (items.length === 0) return text;
-    const existingInner = text.slice(span.iconOpenParen + 1, span.iconCloseParen).trim();
+    const rawInner = text.slice(span.iconOpenParen + 1, span.iconCloseParen);
+    const existingInner = rawInner.trim();
+    const hasMeaningfulInner = maskModelicaCommentsAndStrings(rawInner).trim().length > 0;
+    const lineBreak = endsWithLineCommentInSlice(existingInner) ? "\n      " : "";
     const gfxClause = `graphics={\n        ${serializedList}\n      }`;
-    const nextInner = existingInner ? `${existingInner}, ${gfxClause}` : gfxClause;
+    const nextInner = hasMeaningfulInner
+      ? `${existingInner}${lineBreak}, ${gfxClause}`
+      : existingInner
+        ? `${existingInner}${lineBreak || " "}${gfxClause}`
+        : gfxClause;
     return text.slice(0, span.iconOpenParen + 1) + nextInner + text.slice(span.iconCloseParen);
   }
 
   if (items.length === 0) return text;
 
-  // No Icon(...) annotation exists yet — insert before `end <className>;`
+  const iconCallText = `Icon(\n      coordinateSystem(extent={{-100,-100},{100,100}}),\n      graphics={\n        ${serializedList}\n      }\n    )`;
+  const gfxBlock = `  annotation(\n    ${iconCallText}\n  );\n`;
+
+  const layout = scanModelicaClassLayout(text, className || undefined);
+  if (layout) {
+    // If a non-stranded class annotation already exists (especially required when `external ...;` is present,
+    // since Modelica allows at most ONE `annotation_clause;` after `external`), merge `Icon(...)` into it!
+    const existingBottomAnn = [...layout.classAnnotations].reverse().find((ca) => !ca.isStrandedBeforeBodyElements);
+    if (existingBottomAnn) {
+      const annInnerStart = existingBottomAnn.openParenOffset + 1;
+      const hasExistingArgs =
+        layout.maskedText.slice(annInnerStart, existingBottomAnn.closeParenOffset).trim().length > 0;
+      const insertText = hasExistingArgs ? `${iconCallText}, ` : iconCallText;
+      return text.slice(0, annInnerStart) + insertText + text.slice(annInnerStart);
+    }
+
+    if (layout.endKeywordOffset < text.length) {
+      let lineStart = layout.endKeywordOffset;
+      while (lineStart > 0 && (text[lineStart - 1] === " " || text[lineStart - 1] === "\t")) {
+        lineStart--;
+      }
+      if (lineStart === 0 || text[lineStart - 1] === "\n") {
+        return text.slice(0, lineStart) + gfxBlock + text.slice(lineStart);
+      }
+      return text.slice(0, layout.endKeywordOffset) + "\n" + gfxBlock + text.slice(layout.endKeywordOffset);
+    }
+  }
+
+  // Fallback for synthetic snippet without `scanModelicaClassLayout`
   const masked = maskModelicaCommentsAndStringsLocal(text);
   const bounds = findClassBoundsInMasked(masked, className);
-  const gfxBlock = `  annotation(\n    Icon(\n      coordinateSystem(extent={{-100,-100},{100,100}}),\n      graphics={\n        ${serializedList}\n      }\n    )\n  );\n`;
-
   if (bounds && bounds.endMatchIdx >= 0) {
-    // Back up to start of line containing `end <className>;`
     let lineStart = bounds.endMatchIdx;
     while (lineStart > 0 && (text[lineStart - 1] === " " || text[lineStart - 1] === "\t")) {
       lineStart--;
     }
     return text.slice(0, lineStart) + gfxBlock + text.slice(lineStart);
   }
-  return text + "\n" + gfxBlock;
+  return text + (text.endsWith("\n") ? "" : "\n") + gfxBlock;
 }
 
 function transformPointsForNewExtent(

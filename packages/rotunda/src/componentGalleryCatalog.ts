@@ -824,7 +824,7 @@ export const CURATED_PACKAGES: RegistryPackage[] = [
   },
 ];
 
-export { CURATED_PACKAGES as CURATED_PACKAGES, CURATED_PACKAGES as CURATED_STDLIB_PACKAGES };
+export { CURATED_PACKAGES as CURATED_STDLIB_PACKAGES };
 
 /** Map an arbitrary FQN from live LSP `searchClasses` to a domain category & clean fallback schematic SVG. */
 export function inferDomainForFqn(fqn: string, language?: string): Exclude<EngineeringDomainId, "all"> {

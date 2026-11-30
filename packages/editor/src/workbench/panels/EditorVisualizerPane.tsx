@@ -4,6 +4,8 @@ import type { AmplOptimizationResults } from "@modelscript/ampl/ui/AmplOptimizat
 import type { DynamicBindingConfig, GdtOverlayPayload } from "@modelscript/cad";
 import type {
   CadComponent,
+  CalloutPin3D,
+  CameraTour,
   CommitAssemblyJointPayload,
   CommitDimensionPayload,
   CommitFaceTagPayload,
@@ -11,6 +13,7 @@ import type {
 } from "@modelscript/cad-viewer";
 import type { AnimationController } from "@modelscript/cad-viewer/animation-controller";
 import { computeCadSafeInsets } from "@modelscript/cad-viewer/viewport-safe-area";
+import type { PcbDetailLevel, PcbSolderMaskColor } from "@modelscript/cad/ecad";
 import type { ComponentPropertyData } from "@modelscript/diagram";
 import { diagramPaletteToGalleryCatalog } from "@modelscript/rotunda/spatial-diagram-state";
 import {
@@ -150,6 +153,20 @@ export interface EditorVisualizerPaneProps {
   showCadView: boolean;
   setShowCadView: (v: boolean) => void;
   cadComponents: CadComponent[];
+  cadCameraTour?: CameraTour | null | undefined;
+  cadCallouts?: CalloutPin3D[] | null | undefined;
+  pcbSolderMaskColor?: PcbSolderMaskColor | undefined;
+  onChangePcbSolderMaskColor?: ((color: PcbSolderMaskColor) => void) | undefined;
+  pcbDetailLevel?: PcbDetailLevel | undefined;
+  onChangePcbDetailLevel?: ((level: PcbDetailLevel) => void) | undefined;
+  pcbHeatmapEnabled?: boolean | undefined;
+  onTogglePcbHeatmap?: (() => void) | undefined;
+  pcbAnalysisMode?: "transient" | "ac" | undefined;
+  onChangePcbAnalysisMode?: ((mode: "transient" | "ac") => void) | undefined;
+  pcbTargetNets?: string[] | undefined;
+  onChangePcbTargetNets?: ((nets: string[]) => void) | undefined;
+  pcbAvailableNets?:
+    Array<{ net: string; role: "signal" | "power"; totalLengthMm: number; nominalZ0Ohm: number }> | undefined;
   animationMode: "stopped" | "playing" | "paused" | "live";
   animationControllerRef: React.RefObject<AnimationController | null>;
   diagramEditorRef?: React.RefObject<DiagramEditorHandle | null> | undefined;
@@ -313,6 +330,19 @@ export const EditorVisualizerPane: React.FC<EditorVisualizerPaneProps> = ({
   showCadView,
   setShowCadView,
   cadComponents,
+  cadCameraTour = null,
+  cadCallouts = null,
+  pcbSolderMaskColor = "green",
+  onChangePcbSolderMaskColor,
+  pcbDetailLevel = "high",
+  onChangePcbDetailLevel,
+  pcbHeatmapEnabled = false,
+  onTogglePcbHeatmap,
+  pcbAnalysisMode = "transient",
+  onChangePcbAnalysisMode,
+  pcbTargetNets = [],
+  onChangePcbTargetNets,
+  pcbAvailableNets = [],
   gdtOverlay = null,
   animationMode,
   animationControllerRef,
@@ -436,7 +466,7 @@ export const EditorVisualizerPane: React.FC<EditorVisualizerPaneProps> = ({
   const hasInspectorOptUq = useEditorFeatureFlag("inspector_opt_uq");
   const hasInspectorRepl = useEditorFeatureFlag("inspector_repl");
   const availableInspectorSubtabs = useMemo(() => {
-    const base = getAvailableInspectorSubtabs(dialect, projectFiles).filter((tab) => {
+    const base = getAvailableInspectorSubtabs(dialect, projectFiles, { embed, code: editorValue }).filter((tab) => {
       if (tab.id === "thread") return hasDigitalThread;
       if (tab.id === "calibrate") return hasInspectorCalibration;
       if (tab.id === "rtm") return hasInspectorRtm;
@@ -444,16 +474,23 @@ export const EditorVisualizerPane: React.FC<EditorVisualizerPaneProps> = ({
       if (tab.id === "repl") return hasInspectorRepl;
       return true;
     });
+    const extras: Array<{ id: InspectorSubtabId; label: string }> = [];
     if (
+      !embed &&
       hasMlArena &&
       (onToggleHypergraphOverlay || onChangeComputeDial || onXRayTokenHeatChange || onLoadExampleSource)
     ) {
-      return [...base, { id: "studio" as const, label: "RLVR Studio" }];
+      extras.push({ id: "studio", label: "RLVR Studio" });
     }
-    return base;
+    if (!embed && hasMlArena) {
+      extras.push({ id: "rlvr-sandbox", label: "RLVR Sandbox" });
+    }
+    return extras.length > 0 ? [...base, ...extras] : base;
   }, [
     dialect,
     projectFiles,
+    embed,
+    editorValue,
     hasMlArena,
     hasDigitalThread,
     hasInspectorCalibration,
@@ -489,7 +526,8 @@ export const EditorVisualizerPane: React.FC<EditorVisualizerPaneProps> = ({
         subtab === "rtm" ||
         subtab === "uq" ||
         subtab === "repl" ||
-        subtab === "studio"
+        subtab === "studio" ||
+        subtab === "rlvr-sandbox"
       ) {
         setInspectorSubtab(subtab);
       }
@@ -890,21 +928,18 @@ export const EditorVisualizerPane: React.FC<EditorVisualizerPaneProps> = ({
         icon: StackIcon,
       });
     }
-    if (!embed || tabs.length === 0 || activeLangInfo.id === "owl2" || activeLangInfo.id === "sysml2") {
-      tabs.push({
-        id: "inspector",
-        label:
-          activeLangInfo.id === "owl2"
-            ? "Reasoner & Axioms"
-            : activeLangInfo.id === "sysml2"
-              ? "Requirements"
-              : "Inspector",
-        icon: TableIcon,
-      });
-    }
+    tabs.push({
+      id: "inspector",
+      label:
+        activeLangInfo.id === "owl2"
+          ? "Reasoner & Axioms"
+          : activeLangInfo.id === "sysml2"
+            ? "Requirements"
+            : "Inspector",
+      icon: TableIcon,
+    });
     return tabs;
   }, [
-    embed,
     activeLangInfo.id,
     activeLangInfo.supportsDiagram,
     activeLangInfo.supportsSimulation,
@@ -2134,23 +2169,23 @@ export const EditorVisualizerPane: React.FC<EditorVisualizerPaneProps> = ({
                   onMove={async (items) => {
                     enqueueDiagramAction({ type: "move", items });
                   }}
-                  onResize={async (name, x, y, width, height, rotation, edges) => {
+                  onResize={async (name, x, y, width, height, rotation, edges, id) => {
                     enqueueDiagramAction({
                       type: "resize",
-                      item: { name, x, y, width, height, rotation, edges },
+                      item: { ...(id ? { id } : {}), name, x, y, width, height, rotation, edges },
                     });
                   }}
                   onEdgeMove={async (edges) => {
                     enqueueDiagramAction({ type: "moveEdge", edges });
                   }}
-                  onEdgeDelete={async (source, target) => {
-                    enqueueDiagramAction({ type: "disconnect", source, target });
+                  onEdgeDelete={async (source, target, id) => {
+                    enqueueDiagramAction({ type: "disconnect", ...(id ? { id } : {}), source, target });
                   }}
                   onComponentDelete={async (name) => {
                     enqueueDiagramAction({ type: "deleteComponents", names: [name] });
                   }}
-                  onComponentsDelete={async (names) => {
-                    enqueueDiagramAction({ type: "deleteComponents", names });
+                  onComponentsDelete={async (names, ids) => {
+                    enqueueDiagramAction({ type: "deleteComponents", names, ...(ids ? { ids } : {}) });
                   }}
                   onInteractiveWrite={async (variableName, value, nodeId) => {
                     enqueueDiagramAction({
@@ -2302,6 +2337,14 @@ export const EditorVisualizerPane: React.FC<EditorVisualizerPaneProps> = ({
             setShowVrRotunda={setShowVrRotunda}
             openVrRotunda={openVrRotunda}
             cadComponents={cadComponents}
+            cadCameraTour={cadCameraTour}
+            cadCallouts={cadCallouts}
+            pcbSolderMaskColor={pcbSolderMaskColor}
+            onChangePcbSolderMaskColor={onChangePcbSolderMaskColor}
+            pcbDetailLevel={pcbDetailLevel}
+            onChangePcbDetailLevel={onChangePcbDetailLevel}
+            pcbHeatmapEnabled={pcbHeatmapEnabled}
+            onTogglePcbHeatmap={onTogglePcbHeatmap}
             companionCadComponents={companionCadComponents}
             setCompanionCadComponents={setCompanionCadComponents}
             hasActiveCaeFile={hasActiveCaeFile}
@@ -2381,6 +2424,18 @@ export const EditorVisualizerPane: React.FC<EditorVisualizerPaneProps> = ({
           isFullScreenSplitCanvas={isFullScreenSplitCanvas}
           floatingLeftOffset={floatingLeftOffset}
           diagnosticsBottomOffset={diagnosticsBottomOffset}
+          embed={embed}
+          topInset={
+            isFloatingLayout
+              ? isFloatingEmbed
+                ? nestedModels.length > 1
+                  ? 96
+                  : 64
+                : nestedModels.length > 1
+                  ? 156
+                  : 120
+              : undefined
+          }
           hideCenterFloatingToolbar={hideCenterFloatingToolbar}
           showResultsView={showResultsView}
           setShowResultsView={setShowResultsView}
@@ -2438,6 +2493,13 @@ export const EditorVisualizerPane: React.FC<EditorVisualizerPaneProps> = ({
           onClearPendingOverrides={onClearPendingOverrides}
           onWorstCaseXiChange={onWorstCaseXiChange}
           trainingStudioContext={trainingStudioContext}
+          pcbSolderMaskColor={pcbSolderMaskColor}
+          onChangePcbSolderMaskColor={onChangePcbSolderMaskColor}
+          pcbAnalysisMode={pcbAnalysisMode}
+          onChangePcbAnalysisMode={onChangePcbAnalysisMode}
+          pcbTargetNets={pcbTargetNets}
+          onChangePcbTargetNets={onChangePcbTargetNets}
+          pcbAvailableNets={pcbAvailableNets}
         />
       </div>
       {showComponentWizard && dialect === "pscad" && (

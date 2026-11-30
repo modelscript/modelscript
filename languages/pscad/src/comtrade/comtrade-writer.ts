@@ -267,9 +267,22 @@ function computeChannelScale(arr: Float64Array): { multiplierA: number; min: num
     const a = Math.abs(arr[i]!);
     if (a > maxAbs) maxAbs = a;
   }
-  const multiplierA = maxAbs > 0 && maxAbs < 32767 ? maxAbs / 32767 : 1.0;
-  const bound = maxAbs > 0 ? Math.ceil(maxAbs / multiplierA) : 32767;
+  const multiplierA = maxAbs > 0 ? maxAbs / 32767 : 1.0;
+  const bound = maxAbs > 0 ? Math.min(32767, Math.ceil(maxAbs / multiplierA)) : 32767;
   return { multiplierA, min: -bound, max: bound };
+}
+
+function isBinaryDigitalSignal(name: string, arr: Float64Array): boolean {
+  const digitalName = /(?:trip|breaker|brkr|status|gate|alarm|dig|logic|fault|close|open|enable)/i.test(name);
+  let allBinary = true;
+  for (let i = 0; i < arr.length; i++) {
+    const v = arr[i]!;
+    if (Math.abs(v) > 1e-6 && Math.abs(v - 1) > 1e-6) {
+      allBinary = false;
+      break;
+    }
+  }
+  return allBinary && (digitalName || arr.length > 0);
 }
 
 /**
@@ -383,6 +396,47 @@ export function emtResultToComtrade(
     }
   }
 
+  const digitalChannels: ComtradeRecord["config"]["digitalChannels"] = [];
+  const digitalData = new Map<string, Uint8Array>();
+  let digIdx = 1;
+
+  if (result.controlSignals) {
+    for (const [sigName, sArray] of result.controlSignals) {
+      if (isBinaryDigitalSignal(sigName, sArray)) {
+        digitalChannels.push({
+          index: digIdx++,
+          name: sigName,
+          phase: "",
+          circuitComponent: sigName,
+          normalState: (sArray.length > 0 && sArray[0]! > 0.5 ? 1 : 0) as 0 | 1,
+        });
+        const dArr = new Uint8Array(sArray.length);
+        for (let i = 0; i < sArray.length; i++) {
+          dArr[i] = sArray[i]! > 0.5 ? 1 : 0;
+        }
+        digitalData.set(sigName, dArr);
+      } else {
+        const scale = computeChannelScale(sArray);
+        analogChannels.push({
+          index: chIdx++,
+          name: sigName,
+          phase: "",
+          circuitComponent: sigName,
+          unit: "",
+          multiplierA: scale.multiplierA,
+          offsetB: 0.0,
+          skew: 0.0,
+          min: scale.min,
+          max: scale.max,
+          primaryRatio: 1.0,
+          secondaryRatio: 1.0,
+          scalingIdentifier: "P",
+        });
+        analogData.set(sigName, sArray);
+      }
+    }
+  }
+
   const nSamples = result.time.length;
   const dt = nSamples > 1 ? result.time[1]! - result.time[0]! : 20e-6;
   const rateHz = dt > 0 ? 1 / dt : 50000;
@@ -393,7 +447,7 @@ export function emtResultToComtrade(
       recordingDeviceId: recordingDevId,
       standardVersionYear: 1999,
       analogChannels,
-      digitalChannels: [],
+      digitalChannels,
       lineFrequencyHz: Number.isFinite(lineFrequencyHz) && lineFrequencyHz > 0 ? lineFrequencyHz : 60.0,
       samplingRates: [{ rateHz, lastSampleNumber: nSamples }],
       startTime: new Date(),
@@ -403,6 +457,6 @@ export function emtResultToComtrade(
     },
     timeSec: result.time,
     analogData,
-    digitalData: new Map(),
+    digitalData,
   };
 }

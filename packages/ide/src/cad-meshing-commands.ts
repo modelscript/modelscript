@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { StepMesher } from "@modelscript/simulate";
+import { StepMesher } from "@modelscript/simulate/meshing";
 import * as vscode from "vscode";
 import type { LanguageClient } from "vscode-languageclient/browser";
+import { readExtensionWasmOrCdn } from "./utils/wasm-loader.js";
 
 /**
  * Registers automated CAD-to-Mesh command palette and context menu actions in VS Code.
@@ -21,13 +22,7 @@ async function resolveStepBytes(
       const { ScadEvaluator } = await import("@modelscript/scad/evaluator");
       const { ManifoldWorker } = await import("@modelscript/cad");
 
-      let wasmBytes: Uint8Array | undefined;
-      try {
-        const wasmUri = vscode.Uri.joinPath(context.extensionUri, "dist", "scad.wasm");
-        wasmBytes = await vscode.workspace.fs.readFile(wasmUri);
-      } catch {
-        // Fallback to default resolution in Node environments
-      }
+      const wasmBytes = await readExtensionWasmOrCdn(context.extensionUri, "scad.wasm");
 
       const parser = await getScadParser(wasmBytes);
       const tree = parser.parse(text);

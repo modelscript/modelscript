@@ -151,7 +151,35 @@ export const IndexedCanvasPlot: React.FC<IndexedCanvasPlotProps> = ({
     return () => ro.disconnect();
   }, [redraw]);
 
-  const getLocalCoords = (e: React.MouseEvent<HTMLCanvasElement> | React.WheelEvent<HTMLCanvasElement>) => {
+  const onViewportChangeRef = useRef(onViewportChange);
+  onViewportChangeRef.current = onViewportChange;
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const handleWheel = (e: WheelEvent) => {
+      // Allow normal vertical wheel scrolling to bubble to stacked-plot/page containers;
+      // only zoom on Ctrl/Cmd+Wheel (or pinch-to-zoom).
+      if (!e.ctrlKey && !e.metaKey) return;
+      const last = ctrlRef.current.getLastResult();
+      if (!last || (mode !== "overlay" && mode !== "multitrack")) return;
+      e.preventDefault();
+      const rect = canvas.getBoundingClientRect();
+      const localX = e.clientX - rect.left;
+      const frac = (localX - last.plotRect.x) / Math.max(1, last.plotRect.width);
+      const zoomFactor = e.deltaY < 0 ? 0.78 : 1.28;
+      if (ctrlRef.current.zoomAtFraction(zoomFactor, frac)) {
+        const vp = ctrlRef.current.getState().viewport;
+        setInternalZoomed(vp.minIndex !== undefined || vp.maxIndex !== undefined);
+        onViewportChangeRef.current?.(vp);
+        redraw();
+      }
+    };
+    canvas.addEventListener("wheel", handleWheel, { passive: false });
+    return () => canvas.removeEventListener("wheel", handleWheel);
+  }, [mode, redraw]);
+
+  const getLocalCoords = (e: React.MouseEvent<HTMLCanvasElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();
     return { x: e.clientX - rect.left, y: e.clientY - rect.top };
   };
@@ -171,20 +199,6 @@ export const IndexedCanvasPlot: React.FC<IndexedCanvasPlotProps> = ({
     >
       <canvas
         ref={canvasRef}
-        onWheel={(e) => {
-          const last = ctrlRef.current.getLastResult();
-          if (!last || (mode !== "overlay" && mode !== "multitrack")) return;
-          e.preventDefault();
-          const pt = getLocalCoords(e);
-          const frac = (pt.x - last.plotRect.x) / Math.max(1, last.plotRect.width);
-          const zoomFactor = e.deltaY < 0 ? 0.78 : 1.28;
-          if (ctrlRef.current.zoomAtFraction(zoomFactor, frac)) {
-            const vp = ctrlRef.current.getState().viewport;
-            setInternalZoomed(vp.minIndex !== undefined || vp.maxIndex !== undefined);
-            onViewportChange?.(vp);
-            redraw();
-          }
-        }}
         onMouseDown={(e) => {
           const pt = getLocalCoords(e);
           if (cursorMode && e.button === 0 && !e.shiftKey) {
@@ -248,7 +262,7 @@ export const IndexedCanvasPlot: React.FC<IndexedCanvasPlotProps> = ({
             onViewportChange?.({});
             redraw();
           }}
-          title="Reset Zoom (or double-click canvas · Scroll = Zoom · Shift+Drag = Pan)"
+          title="Reset Zoom (or double-click canvas · Ctrl+Scroll = Zoom · Shift+Drag = Pan)"
           style={{
             position: "absolute",
             top: 6,

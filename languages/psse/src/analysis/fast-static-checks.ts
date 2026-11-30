@@ -48,8 +48,19 @@ function diag(
  * P8011: Linear-time Tarjan bridge-finding DFS over the active `.raw` bus-branch-transformer
  * graph, flagging single branches whose N-1 outage isolates a pocket without any slack bus.
  */
-export function verifyN1UnslackedIslandBridges(c: PsseCase): PsseDiagnostic[] {
-  const out: PsseDiagnostic[] = [];
+export interface TopologyBridgeAnalysis {
+  unslackedBridges: PsseDiagnostic[];
+  cutBridges: PsseDiagnostic[];
+}
+
+/**
+ * Runs a single stack-safe iterative Tarjan bridge DFS over the active network topology
+ * (branches, 2W/3W transformers including `tf.k` star buses, switching devices, and HVDC links),
+ * producing both `P8011` unslacked-island bridges and `P6002` single-branch N-1 cut bridges (>= 10 MW).
+ */
+export function analyzeTopologyBridges(c: PsseCase): TopologyBridgeAnalysis {
+  const unslackedBridges: PsseDiagnostic[] = [];
+  const cutBridges: PsseDiagnostic[] = [];
   const activeBuses = new Set<number>();
   const slackBuses = new Set<number>();
   for (const b of c.buses.values()) {
@@ -57,12 +68,28 @@ export function verifyN1UnslackedIslandBridges(c: PsseCase): PsseDiagnostic[] {
     activeBuses.add(b.i);
     if (b.ide === 3) slackBuses.add(b.i);
   }
-  if (activeBuses.size < 2 || slackBuses.size === 0) return out;
+  if (activeBuses.size < 2) return { unslackedBridges, cutBridges };
+
+  const busPowerWeight = new Map<number, number>();
+  for (const b of activeBuses) busPowerWeight.set(b, 0);
+  for (const g of c.generators) {
+    if (g.stat !== 0 && activeBuses.has(g.i)) {
+      busPowerWeight.set(g.i, (busPowerWeight.get(g.i) ?? 0) + Math.abs(g.pg));
+    }
+  }
+  for (const l of c.loads) {
+    if (l.status !== 0 && activeBuses.has(l.i)) {
+      busPowerWeight.set(l.i, (busPowerWeight.get(l.i) ?? 0) + Math.abs(l.pl));
+    }
+  }
 
   interface Edge {
     id: number;
     u: number;
     v: number;
+    displayU: number;
+    displayV: number;
+    kind: string;
     ckt: string;
     span?: { startOffset: number; endOffset: number; line: number; column: number } | undefined;
   }
@@ -70,26 +97,57 @@ export function verifyN1UnslackedIslandBridges(c: PsseCase): PsseDiagnostic[] {
   for (const id of activeBuses) adj.set(id, []);
   let edgeSeq = 0;
 
+  const ensureNode = (id: number) => {
+    if (!adj.has(id)) adj.set(id, []);
+  };
   const pushEdge = (
     u: number,
     v: number,
+    kind: string,
     ckt: string,
     span?: { startOffset: number; endOffset: number; line: number; column: number },
+    displayU = u,
+    displayV = v,
   ) => {
-    if (!activeBuses.has(u) || !activeBuses.has(v) || u === v) return;
-    const e: Edge = { id: edgeSeq++, u, v, ckt, span };
+    if ((u > 0 && !activeBuses.has(u)) || (v > 0 && !activeBuses.has(v)) || u === v) return;
+    ensureNode(u);
+    ensureNode(v);
+    const e: Edge = { id: edgeSeq++, u, v, displayU, displayV, kind, ckt, span };
     adj.get(u)!.push(e);
     adj.get(v)!.push(e);
   };
 
   for (const br of c.branches) {
-    if (br.st !== 0) pushEdge(br.i, Math.abs(br.j), br.ckt.trim() || "1", br.span);
+    if (br.st !== 0) pushEdge(br.i, Math.abs(br.j), "Branch", br.ckt.trim() || "1", br.span);
   }
-  for (const tf of c.transformers) {
-    if (tf.stat !== 0) pushEdge(tf.i, tf.j, tf.ckt.trim() || "1", tf.span);
+  for (let tfIdx = 0; tfIdx < c.transformers.length; tfIdx++) {
+    const tf = c.transformers[tfIdx]!;
+    if (tf.stat === 0) continue;
+    const ckt = tf.ckt.trim() || "1";
+    if (tf.k !== 0 && activeBuses.has(tf.k)) {
+      const starId = -(tfIdx + 1);
+      pushEdge(tf.i, starId, "Transformer", ckt, tf.span, tf.i, tf.j);
+      pushEdge(tf.j, starId, "Transformer", ckt, tf.span, tf.j, tf.i);
+      pushEdge(tf.k, starId, "Transformer", ckt, tf.span, tf.k, tf.i);
+    } else {
+      pushEdge(tf.i, tf.j, "Transformer", ckt, tf.span);
+    }
+  }
+  for (const swd of c.systemSwitchingDevices ?? []) {
+    if (swd.stat !== 0) pushEdge(swd.i, swd.j, "Switching Device", swd.ckt.trim() || "1", swd.span);
+  }
+  for (const dc of c.twoTerminalDc) {
+    if (dc.mdc !== 0 && dc.ipr && dc.ipi) {
+      pushEdge(dc.ipr, dc.ipi, "2T DC", dc.name ?? String(dc.i), dc.span);
+    }
+  }
+  for (const vsc of c.vscDc) {
+    if (vsc.mdc !== 0 && vsc.ibus1 && vsc.ibus2) {
+      pushEdge(vsc.ibus1, vsc.ibus2, "VSC DC", vsc.name, vsc.span);
+    }
   }
 
-  // Iterative Tarjan bridge DFS + per-component subtree size & slack count
+  // Iterative Tarjan bridge DFS + per-component subtree size, slack count, and power weight
   const disc = new Map<number, number>();
   const low = new Map<number, number>();
   const subSize = new Map<number, number>();
@@ -103,11 +161,12 @@ export function verifyN1UnslackedIslandBridges(c: PsseCase): PsseDiagnostic[] {
     edgeIdx: number;
     size: number;
     slacks: number;
+    weight: number;
   }
 
   for (const root of activeBuses) {
     if (disc.has(root)) continue;
-    const compBridges: Array<{ edge: Edge; child: number }> = [];
+    const compBridges: Array<{ edge: Edge; child: number; childWeight: number }> = [];
     disc.set(root, timer);
     low.set(root, timer);
     timer++;
@@ -119,6 +178,7 @@ export function verifyN1UnslackedIslandBridges(c: PsseCase): PsseDiagnostic[] {
         edgeIdx: 0,
         size: 1,
         slacks: slackBuses.has(root) ? 1 : 0,
+        weight: busPowerWeight.get(root) ?? 0,
       },
     ];
 
@@ -138,8 +198,9 @@ export function verifyN1UnslackedIslandBridges(c: PsseCase): PsseDiagnostic[] {
             parentEdgeId: e.id,
             incomingEdge: e,
             edgeIdx: 0,
-            size: 1,
-            slacks: slackBuses.has(v) ? 1 : 0,
+            size: v > 0 ? 1 : 0,
+            slacks: v > 0 && slackBuses.has(v) ? 1 : 0,
+            weight: v > 0 ? (busPowerWeight.get(v) ?? 0) : 0,
           });
         } else {
           low.set(top.u, Math.min(low.get(top.u)!, disc.get(v)!));
@@ -153,8 +214,9 @@ export function verifyN1UnslackedIslandBridges(c: PsseCase): PsseDiagnostic[] {
           low.set(parent.u, Math.min(low.get(parent.u)!, low.get(top.u)!));
           parent.size += top.size;
           parent.slacks += top.slacks;
+          parent.weight += top.weight;
           if (low.get(top.u)! > disc.get(parent.u)! && top.incomingEdge) {
-            compBridges.push({ edge: top.incomingEdge, child: top.u });
+            compBridges.push({ edge: top.incomingEdge, child: top.u, childWeight: top.weight });
           }
         }
       }
@@ -162,48 +224,84 @@ export function verifyN1UnslackedIslandBridges(c: PsseCase): PsseDiagnostic[] {
 
     const compSize = subSize.get(root) ?? 1;
     const compSlacks = subSlacks.get(root) ?? 0;
-    for (const { edge, child } of compBridges) {
-      const childSize = subSize.get(child) ?? 0;
-      const childSlacks = subSlacks.get(child) ?? 0;
-      const otherSlacks = compSlacks - childSlacks;
-      if (childSlacks === 0) {
-        out.push(
+    for (const { edge, child, childWeight } of compBridges) {
+      if (c.buses.size >= 3 && childWeight >= 10.0) {
+        cutBridges.push(
           diag(
-            PsseErrorCode.N1_UNSLACKED_ISLAND_BRIDGE.severity,
-            PsseErrorCode.N1_UNSLACKED_ISLAND_BRIDGE.code,
-            PsseErrorCode.N1_UNSLACKED_ISLAND_BRIDGE.message(edge.u, edge.v, edge.ckt, childSize),
-            "rigorous",
-            edge.span,
-          ),
-        );
-      } else if (otherSlacks === 0) {
-        out.push(
-          diag(
-            PsseErrorCode.N1_UNSLACKED_ISLAND_BRIDGE.severity,
-            PsseErrorCode.N1_UNSLACKED_ISLAND_BRIDGE.code,
-            PsseErrorCode.N1_UNSLACKED_ISLAND_BRIDGE.message(edge.u, edge.v, edge.ckt, compSize - childSize),
+            PsseErrorCode.SINGLE_BRANCH_CUT_BRIDGE.severity,
+            PsseErrorCode.SINGLE_BRANCH_CUT_BRIDGE.code,
+            PsseErrorCode.SINGLE_BRANCH_CUT_BRIDGE.message(
+              edge.kind,
+              edge.ckt,
+              edge.displayU,
+              edge.displayV,
+              childWeight,
+            ),
             "rigorous",
             edge.span,
           ),
         );
       }
+      if (slackBuses.size > 0) {
+        const childSize = subSize.get(child) ?? 0;
+        const childSlacks = subSlacks.get(child) ?? 0;
+        const otherSlacks = compSlacks - childSlacks;
+        if (childSlacks === 0) {
+          unslackedBridges.push(
+            diag(
+              PsseErrorCode.N1_UNSLACKED_ISLAND_BRIDGE.severity,
+              PsseErrorCode.N1_UNSLACKED_ISLAND_BRIDGE.code,
+              PsseErrorCode.N1_UNSLACKED_ISLAND_BRIDGE.message(edge.displayU, edge.displayV, edge.ckt, childSize),
+              "rigorous",
+              edge.span,
+            ),
+          );
+        } else if (otherSlacks === 0) {
+          unslackedBridges.push(
+            diag(
+              PsseErrorCode.N1_UNSLACKED_ISLAND_BRIDGE.severity,
+              PsseErrorCode.N1_UNSLACKED_ISLAND_BRIDGE.code,
+              PsseErrorCode.N1_UNSLACKED_ISLAND_BRIDGE.message(
+                edge.displayU,
+                edge.displayV,
+                edge.ckt,
+                compSize - childSize,
+              ),
+              "rigorous",
+              edge.span,
+            ),
+          );
+        }
+      }
     }
   }
-  return out;
+  return { unslackedBridges, cutBridges };
+}
+
+export function verifyN1UnslackedIslandBridges(c: PsseCase): PsseDiagnostic[] {
+  return analyzeTopologyBridges(c).unslackedBridges;
 }
 
 /**
  * P8012: Cross-checks `.dyr` records against `.raw` generators and enforces physical
  * reactance/time-constant monotonicity (Xd >= Xd' >= Xd'' > 0, Td0' >= Td0'' > 0).
  */
-export function verifyDyrRawConsistencyAndMonotonicity(c: PsseCase, dyrCase?: PsseDyrCase): PsseDiagnostic[] {
+export function verifyDyrRawConsistencyAndMonotonicity(
+  c: PsseCase,
+  dyrCase?: PsseDyrCase,
+  options?: { skipMonotonicity?: boolean | undefined },
+): PsseDiagnostic[] {
   const out: PsseDiagnostic[] = [];
   const records = dyrCase?.records ?? c.dyr?.records;
   if (!records || records.length === 0) return out;
 
-  const activeGenKeys = new Set<string>();
+  const hasRawBuses = c.buses.size > 0;
+  const knownGenKeys = new Set<string>();
+  const knownBusIds = new Set<number>();
   for (const g of c.generators) {
-    if (g.stat !== 0) activeGenKeys.add(`${g.i}:${(g.id ?? "1").trim() || "1"}`);
+    // Include offline (stat === 0) generators: utilities keep .dyr records attached for offline units
+    knownGenKeys.add(`${g.i}:${(g.id ?? "1").trim() || "1"}`);
+    knownBusIds.add(g.i);
   }
 
   for (const rec of records) {
@@ -211,7 +309,7 @@ export function verifyDyrRawConsistencyAndMonotonicity(c: PsseCase, dyrCase?: Ps
     const id = (rec.id ?? "1").trim() || "1";
     const key = `${rec.ibus}:${id}`;
 
-    // Check generator binding for machine/exciter/governor/IBR models
+    // Check generator binding for machine/exciter/governor/IBR models when a .raw case is present
     const isGenAttached =
       model.startsWith("GEN") ||
       model === "SEXS" ||
@@ -226,7 +324,13 @@ export function verifyDyrRawConsistencyAndMonotonicity(c: PsseCase, dyrCase?: Ps
       model.startsWith("REEC") ||
       model.startsWith("REPC");
 
-    if (isGenAttached && !activeGenKeys.has(key)) {
+    if (
+      hasRawBuses &&
+      isGenAttached &&
+      !rec.deviceName &&
+      !knownGenKeys.has(key) &&
+      !(id === "*" && knownBusIds.has(rec.ibus))
+    ) {
       out.push(
         diag(
           PsseErrorCode.DYR_RAW_MISMATCH_OR_MONOTONICITY.severity,
@@ -235,13 +339,15 @@ export function verifyDyrRawConsistencyAndMonotonicity(c: PsseCase, dyrCase?: Ps
             model,
             rec.ibus,
             id,
-            "no active generator found in .raw case for this (bus, id)",
+            "no generator found in .raw case for this (bus, id)",
           ),
           "rigorous",
           rec.span,
         ),
       );
     }
+
+    if (options?.skipMonotonicity) continue;
 
     // Physical monotonicity for GENROU (CON: 0=Td0', 1=Td0'', 2=Tq0', 3=Tq0'', 4=H, 5=D, 6=Xd, 7=Xq, 8=Xd', 9=Xq', 10=Xd'', 11=Xl)
     if (model === "GENROU" && rec.con.length >= 11) {
@@ -610,14 +716,22 @@ export function verifyDyrProtectionDeadbandOverlap(c: PsseCase, dyrCase?: PsseDy
  */
 export function runPsseFastStaticLints(
   c: PsseCase,
-  options?: { dyrCase?: PsseDyrCase | undefined; seqCase?: PsseSeqCase | undefined },
+  options?: {
+    dyrCase?: PsseDyrCase | undefined;
+    seqCase?: PsseSeqCase | undefined;
+    skipP8011?: boolean | undefined;
+    skipDyrMonotonicity?: boolean | undefined;
+    skipP8015?: boolean | undefined;
+  },
 ): PsseDiagnostic[] {
   return [
-    ...verifyN1UnslackedIslandBridges(c),
-    ...verifyDyrRawConsistencyAndMonotonicity(c, options?.dyrCase),
+    ...(options?.skipP8011 ? [] : verifyN1UnslackedIslandBridges(c)),
+    ...verifyDyrRawConsistencyAndMonotonicity(c, options?.dyrCase, {
+      skipMonotonicity: options?.skipDyrMonotonicity,
+    }),
     ...verifySeqZeroSequenceGrounding(c, options?.seqCase),
     ...verifyHc4StaticTransferFeasibility(c),
-    ...verifyDyrProtectionDeadbandOverlap(c, options?.dyrCase),
+    ...(options?.skipP8015 ? [] : verifyDyrProtectionDeadbandOverlap(c, options?.dyrCase)),
   ];
 }
 

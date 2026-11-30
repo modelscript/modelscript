@@ -14,8 +14,25 @@ import {
 } from "@modelscript/design-tokens/panel";
 import { renderPscadSvg, type PscadProjectLike } from "@modelscript/diagram/pscad-diagram-builder";
 import React, { useCallback, useMemo, useState } from "react";
+import { PSCAD_MASTER_LIB_DIAGRAMS } from "../catalog/pscad-master-lib-data.js";
 import { extractEmtNetlist } from "../netlist/emt-netlist.js";
 import { parsePscx } from "../parser/pscx-parser.js";
+
+let panelCleanroomIcons: Map<string, string> | null = null;
+function getPanelCleanroomIcons(): Map<string, string> {
+  if (panelCleanroomIcons) return panelCleanroomIcons;
+  const icons = new Map<string, string>();
+  for (const d of PSCAD_MASTER_LIB_DIAGRAMS) {
+    if (!d.svg) continue;
+    icons.set(d.namePath, d.svg);
+    icons.set(d.namePath.toLowerCase(), d.svg);
+    const short = d.namePath.includes(":") ? d.namePath.split(":").pop()! : d.namePath;
+    icons.set(short, d.svg);
+    icons.set(short.toLowerCase(), d.svg);
+  }
+  panelCleanroomIcons = icons;
+  return icons;
+}
 
 type PscadTabId = "schematic" | "netlist" | "components" | "wires" | "definitions" | "simulate";
 
@@ -99,8 +116,12 @@ export const PscadPanel: React.FC<LanguagePanelProps> = ({
   }, [computed.project]);
 
   const mainMod = computed.project?.rootModule ?? null;
-  const components = mainMod?.components ?? [];
-  const wires = mainMod?.wires ?? [];
+  const activeMod =
+    selectedModule && selectedModule !== "Main"
+      ? (computed.project?.subModules?.get(selectedModule) ?? mainMod)
+      : mainMod;
+  const components = activeMod?.components ?? [];
+  const wires = activeMod?.wires ?? [];
 
   const netlistRows = useMemo<EmtNetlistRow[]>(() => {
     const net = computed.netlist;
@@ -255,6 +276,7 @@ export const PscadPanel: React.FC<LanguagePanelProps> = ({
     try {
       return renderPscadSvg(computed.project as unknown as PscadProjectLike, {
         theme: canvasTheme,
+        cleanroomIcons: getPanelCleanroomIcons(),
         ...(selectedModule ? { moduleName: selectedModule } : {}),
       });
     } catch {
@@ -420,9 +442,15 @@ export const PscadPanel: React.FC<LanguagePanelProps> = ({
               const d = def as unknown as {
                 name?: string;
                 classType?: string;
+                scriptSegments?: Map<string, { name?: string; content: string }>;
                 scripts?: Record<string, string>;
               };
-              const scriptEntries = Object.entries(d.scripts ?? {}).filter(([, body]) => body.trim().length > 0);
+              const scriptEntries: Array<[string, string]> =
+                d.scriptSegments instanceof Map
+                  ? Array.from(d.scriptSegments.entries())
+                      .map(([segKey, segVal]): [string, string] => [segVal?.name || segKey, segVal?.content ?? ""])
+                      .filter(([, body]) => body.trim().length > 0)
+                  : Object.entries(d.scripts ?? {}).filter(([, body]) => body.trim().length > 0);
               return (
                 <div
                   key={key}

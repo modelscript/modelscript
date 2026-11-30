@@ -171,10 +171,6 @@ export const PsseCommand: CommandModule<Record<string, unknown>, Record<string, 
         description: "Reference commercial PSS/E .out or CSV trajectory file for ground-truth verification",
         type: "string",
       })
-      .option("dyr", {
-        description: "Companion PSS/E .dyr dynamic data file",
-        type: "string",
-      })
       .option("formal", {
         description: "Enable deep formal verification lints (SMT PRC-024, NLSAT collapse, SOS CCT, proof manifest)",
         type: "boolean",
@@ -385,16 +381,54 @@ export const PsseCommand: CommandModule<Record<string, unknown>, Record<string, 
       return;
     }
 
-    if (action === "benchmark" || action === "benchmark-ibr") {
+    if (action === "benchmark-ibr") {
       console.log(`[psse] Running FERC 901 / IEEE 2800 RMS-to-EMT cross-benchmarking...`);
-      const { benchmarkIbrModels } = await import("@modelscript/psse");
-      const plantName = files[0] ? path.basename(files[0], path.extname(files[0])) : "IBR Solar PV Facility";
+      const { parseRaw, parseDyr, simulatePsseTransient, benchmarkIbrModels } = await import("@modelscript/psse");
+      const rawFile = files[0];
+      if (!rawFile) {
+        console.error("[psse] 'benchmark-ibr' requires an input PSS/E .raw base case file.");
+        process.exit(1);
+      }
+      const rawAbsPath = path.resolve(process.cwd(), rawFile);
+      if (!fs.existsSync(rawAbsPath)) {
+        console.error(`[psse] Base case file not found: ${rawAbsPath}`);
+        process.exit(1);
+      }
+      const parsed = parseRaw(fs.readFileSync(rawAbsPath, "utf-8"));
+      const dyrArg = (argv["dyr"] as string | undefined) ?? files.find((f) => f.toLowerCase().endsWith(".dyr"));
+      const siblingDyr = rawAbsPath.replace(/\.raw$/i, ".dyr");
+      const dyrPath = dyrArg ? path.resolve(process.cwd(), dyrArg) : fs.existsSync(siblingDyr) ? siblingDyr : undefined;
+      const dyr = dyrPath && fs.existsSync(dyrPath) ? parseDyr(fs.readFileSync(dyrPath, "utf-8")) : undefined;
 
-      const dt = 0.001;
-      const numSteps = 500;
+      const defaultFaultBus =
+        (argv["bus"] as number | undefined) ?? parsed.generators[0]?.i ?? parsed.buses.keys().next().value ?? 1;
+      const dt = 0.005;
+      const stopTime = 0.5;
+      const rmsRun = simulatePsseTransient(parsed, {
+        stopTime,
+        timeStep: dt,
+        faultBus: defaultFaultBus,
+        faultStartSec: 0.1,
+        faultClearSec: 0.25,
+        dyr,
+        solverMode: "fast_rk4",
+      });
+      const emtRefRun = simulatePsseTransient(parsed, {
+        stopTime,
+        timeStep: dt,
+        faultBus: defaultFaultBus,
+        faultStartSec: 0.1,
+        faultClearSec: 0.25,
+        dyr,
+        solverMode: "dae_ida",
+      });
+
+      const numSteps = Math.min(rmsRun.t.length, emtRefRun.t.length);
+      if (numSteps === 0) {
+        console.error("[psse] Transient simulation produced 0 trajectory steps.");
+        process.exit(1);
+      }
       const timeSec = new Float64Array(numSteps);
-      for (let i = 0; i < numSteps; i++) timeSec[i] = i * dt;
-
       const pRms = new Float64Array(numSteps);
       const pEmt = new Float64Array(numSteps);
       const qRms = new Float64Array(numSteps);
@@ -402,21 +436,31 @@ export const PsseCommand: CommandModule<Record<string, unknown>, Record<string, 
       const vRms = new Float64Array(numSteps);
       const vEmt = new Float64Array(numSteps);
 
+      const findCol = (states: string[], pattern: RegExp): number => states.findIndex((s) => pattern.test(s));
+      const vColRms = findCol(rmsRun.states, new RegExp(`BUS_${defaultFaultBus}_vm|vm_${defaultFaultBus}$|_vm$`));
+      const vColEmt = findCol(emtRefRun.states, new RegExp(`BUS_${defaultFaultBus}_vm|vm_${defaultFaultBus}$|_vm$`));
+      const pColRms = findCol(rmsRun.states, /_pe$|_pgen$|_p$/i);
+      const pColEmt = findCol(emtRefRun.states, /_pe$|_pgen$|_p$/i);
+      const qColRms = findCol(rmsRun.states, /_qe$|_qgen$|_q$/i);
+      const qColEmt = findCol(emtRefRun.states, /_qe$|_qgen$|_q$/i);
+
+      const baseP = parsed.generators[0]?.pg ?? 100.0;
+      const baseQ = parsed.generators[0]?.qg ?? 0.0;
       for (let i = 0; i < numSteps; i++) {
-        const t = timeSec[i]!;
-        const isFault = t >= 0.1 && t <= 0.25;
-        pRms[i] = isFault ? 10.0 : 100.0;
-        pEmt[i] = isFault ? 10.0 + 2.0 * Math.sin(2 * Math.PI * 60 * t) : 100.0;
-        qRms[i] = isFault ? 40.0 : 0.0;
-        qEmt[i] = isFault ? 40.0 + 1.5 * Math.sin(2 * Math.PI * 60 * t) : 0.0;
-        vRms[i] = isFault ? 0.3 : 1.0;
-        vEmt[i] = isFault ? 0.3 : 1.0;
+        timeSec[i] = rmsRun.t[i] ?? i * dt;
+        vRms[i] = vColRms >= 0 ? (rmsRun.y[i]?.[vColRms] ?? 1.0) : 1.0;
+        vEmt[i] = vColEmt >= 0 ? (emtRefRun.y[i]?.[vColEmt] ?? 1.0) : 1.0;
+        pRms[i] = pColRms >= 0 ? (rmsRun.y[i]?.[pColRms] ?? baseP) : baseP;
+        pEmt[i] = pColEmt >= 0 ? (emtRefRun.y[i]?.[pColEmt] ?? baseP) : baseP;
+        qRms[i] = qColRms >= 0 ? (rmsRun.y[i]?.[qColRms] ?? baseQ) : baseQ;
+        qEmt[i] = qColEmt >= 0 ? (emtRefRun.y[i]?.[qColEmt] ?? baseQ) : baseQ;
       }
 
+      const plantName = path.basename(rawFile, path.extname(rawFile));
       const report = benchmarkIbrModels(plantName, [
         {
           testKind: "lvrt-sag",
-          testTitle: "Clause 5.4.1: Low-Voltage Ride-Through (0.30 pu Dip for 150 ms)",
+          testTitle: `Transient Cross-Benchmark at Bus ${defaultFaultBus} (Fault 0.10-0.25 s)`,
           timeSec,
           pRmsMw: pRms,
           pEmtMw: pEmt,
@@ -453,53 +497,105 @@ export const PsseCommand: CommandModule<Record<string, unknown>, Record<string, 
 
     if (action === "audit-protection") {
       console.log(`[psse] Running NERC PRC-019-2 / PRC-024-3 / PRC-026-1 protection audit...`);
-      const { parseRaw, auditProtectionCoordination } = await import("@modelscript/psse");
+      const { parseRaw, parseDyr, auditProtectionCoordination } = await import("@modelscript/psse");
+      type RelaySettingArg = Parameters<typeof auditProtectionCoordination>[1][number];
       const rawFile = files[0];
       if (!rawFile) {
         console.error("[psse] 'audit-protection' requires a PSS/E RAW base case file.");
         process.exit(1);
       }
-      const rawText = fs.readFileSync(path.resolve(process.cwd(), rawFile), "utf-8");
+      const rawAbsPath = path.resolve(process.cwd(), rawFile);
+      const rawText = fs.readFileSync(rawAbsPath, "utf-8");
       const rawCase = parseRaw(rawText);
 
       const relaysOpt = argv["relays"] as string | undefined;
-      const relays = [];
-      if (relaysOpt && fs.existsSync(path.resolve(process.cwd(), relaysOpt))) {
-        const loadedRelays = JSON.parse(fs.readFileSync(path.resolve(process.cwd(), relaysOpt), "utf-8"));
-        relays.push(...loadedRelays);
-      } else {
-        for (const gen of rawCase.generators) {
-          relays.push(
-            {
-              deviceId: `40_GEN_${gen.i}`,
-              ansiCode: 24 as const,
-              elementName: `Gen ${gen.i} Volts/Hz`,
-              pickupValue: 1.1,
-              timeDelaySec: 45.0,
-            },
-            {
-              deviceId: `27_GEN_${gen.i}`,
-              ansiCode: 27 as const,
-              elementName: `Gen ${gen.i} UV Level 1`,
-              pickupValue: 0.88,
-              timeDelaySec: 5.0,
-            },
-            {
-              deviceId: `59_GEN_${gen.i}`,
-              ansiCode: 59 as const,
-              elementName: `Gen ${gen.i} OV Level 1`,
-              pickupValue: 1.12,
-              timeDelaySec: 2.0,
-            },
-            {
-              deviceId: `81_GEN_${gen.i}`,
-              ansiCode: 81 as const,
-              elementName: `Gen ${gen.i} Underfrequency Level 1`,
-              pickupValue: 57.5,
-              timeDelaySec: 0.2,
-            },
-          );
+      const relays: RelaySettingArg[] = [];
+      if (relaysOpt) {
+        const relaysAbsPath = path.resolve(process.cwd(), relaysOpt);
+        if (!fs.existsSync(relaysAbsPath)) {
+          console.error(`[psse] Relay settings JSON file not found: ${relaysAbsPath}`);
+          process.exit(1);
         }
+        const loadedRelays = JSON.parse(fs.readFileSync(relaysAbsPath, "utf-8")) as RelaySettingArg[];
+        if (Array.isArray(loadedRelays)) {
+          relays.push(...loadedRelays);
+        }
+      } else {
+        const dyrArg = (argv["dyr"] as string | undefined) ?? files.find((f) => f.toLowerCase().endsWith(".dyr"));
+        const siblingDyr = rawAbsPath.replace(/\.raw$/i, ".dyr");
+        const dyrPath = dyrArg
+          ? path.resolve(process.cwd(), dyrArg)
+          : fs.existsSync(siblingDyr)
+            ? siblingDyr
+            : undefined;
+        if (dyrPath && fs.existsSync(dyrPath)) {
+          const dyrCase = parseDyr(fs.readFileSync(dyrPath, "utf-8"));
+          for (const rec of dyrCase.records) {
+            const mdl = rec.model.toUpperCase();
+            if (mdl === "FRQTPAT" || mdl === "FRQTPAU" || mdl === "GP1") {
+              const fl = rec.con[0] ?? 57.5;
+              const tp = Math.max(0, (rec.con[2] ?? 0.1) + (rec.con[3] ?? 0.05));
+              relays.push({
+                deviceId: `${mdl}_${rec.ibus}_${rec.id}`,
+                ansiCode: 81,
+                elementName: `Bus ${rec.ibus} Gen '${rec.id}' Freq (${mdl})`,
+                pickupValue: fl,
+                timeDelaySec: tp,
+              });
+            } else if (mdl === "VTGTPAT" || mdl === "VTGTPAU" || mdl === "VTGDCAT" || mdl === "GP2") {
+              const vl = rec.con[0] ?? 0.7;
+              const vu = rec.con[1] ?? 1.2;
+              const tp = Math.max(0, (rec.con[2] ?? 0.2) + (rec.con[3] ?? 0.05));
+              relays.push(
+                {
+                  deviceId: `${mdl}_27_${rec.ibus}_${rec.id}`,
+                  ansiCode: 27,
+                  elementName: `Bus ${rec.ibus} Gen '${rec.id}' UV (${mdl})`,
+                  pickupValue: vl,
+                  timeDelaySec: tp,
+                },
+                {
+                  deviceId: `${mdl}_59_${rec.ibus}_${rec.id}`,
+                  ansiCode: 59,
+                  elementName: `Bus ${rec.ibus} Gen '${rec.id}' OV (${mdl})`,
+                  pickupValue: vu,
+                  timeDelaySec: tp,
+                },
+              );
+            } else if (mdl === "OOSR1" || mdl === "LOEXR1") {
+              relays.push({
+                deviceId: `${mdl}_${rec.ibus}_${rec.id}`,
+                ansiCode: 40,
+                elementName: `Bus ${rec.ibus} Gen '${rec.id}' Loss-of-Field (${mdl})`,
+                pickupValue: rec.con[0] ?? 1.0,
+                timeDelaySec: rec.con[1] ?? 0.5,
+              });
+            } else if (mdl.startsWith("LDSH") || mdl.startsWith("UFLS") || mdl.startsWith("DLSH")) {
+              relays.push({
+                deviceId: `${mdl}_${rec.ibus}_${rec.id}`,
+                ansiCode: 81,
+                elementName: `Bus ${rec.ibus} UFLS (${mdl})`,
+                pickupValue: rec.con[0] ?? 59.3,
+                timeDelaySec: (rec.con[1] ?? 0.15) + (rec.con[2] ?? 0.05),
+              });
+            } else if (mdl.startsWith("LVSH") || mdl.startsWith("UVLS")) {
+              relays.push({
+                deviceId: `${mdl}_${rec.ibus}_${rec.id}`,
+                ansiCode: 27,
+                elementName: `Bus ${rec.ibus} UVLS (${mdl})`,
+                pickupValue: rec.con[0] ?? 0.88,
+                timeDelaySec: (rec.con[1] ?? 1.5) + (rec.con[2] ?? 0.05),
+              });
+            }
+          }
+        }
+      }
+
+      if (relays.length === 0) {
+        console.error(
+          "[psse] 'audit-protection' failed: zero relay settings found. Supply --relays <settings.json> or a companion .dyr file containing protection relay records (FRQTPAT, VTGTPAT, OOSR1, LDSHBL, LVSHBL).",
+        );
+        process.exit(1);
       }
 
       const report = auditProtectionCoordination(rawCase, relays);
@@ -786,7 +882,7 @@ export const PsseCommand: CommandModule<Record<string, unknown>, Record<string, 
         case "solve": {
           console.log(`[psse] Solving AC Power Flow for ${path.basename(file)} (algorithm: ${algorithm})...`);
           const solution = solvePowerFlow(parsed, {
-            algorithm: algorithm as "newton_raphson" | "fast_decoupled",
+            algorithm: algorithm as "newton_raphson" | "fast_decoupled" | "helm",
             tolerance,
             maxIterations,
           });

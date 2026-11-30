@@ -347,6 +347,13 @@ function classifyPrefixCategory(ptr: usize, len: i32): u8 {
  * records, hashes model names against `SCHEMA_HASH_SLOTS`, parses Fortran/IEEE floats,
  * and populates contiguous SoA buffers in linear memory.
  */
+function isKnownDyrModelHeaderToken(ptr: usize, len: i32): bool {
+  if (lookupModelSchema(ptr, len) > 0) return true;
+  if (isUsrMdlToken(ptr, len)) return true;
+  if (len >= 3 && classifyPrefixCategory(ptr, len) < 8) return true;
+  return false;
+}
+
 export function dyr_parse(byteLen: i32): i32 {
   outRecCount = 0;
   outParamCount = 0;
@@ -487,13 +494,27 @@ export function dyr_parse(byteLen: i32): i32 {
         if (lineTokCount >= 2) {
           const l1Off = tokBuf + <usize>(lineTokStart + 1) * tokStride;
           const l1Kind = load<u8>(l1Off + 6);
+          const l1Ptr = src + <usize>load<u32>(l1Off + 0);
+          const l1Len = <i32>load<u16>(l1Off + 4);
           if (l0Kind == TOK_NUM && l0Int == 1 && l0Val > 0.0 && l1Kind == TOK_QUOTED) {
-            startsNew = true;
+            if (isKnownDyrModelHeaderToken(l1Ptr, l1Len)) {
+              startsNew = true;
+            }
           } else if (l0Kind == TOK_QUOTED && l1Kind == TOK_QUOTED) {
-            startsNew = true;
+            if (isKnownDyrModelHeaderToken(l1Ptr, l1Len)) {
+              startsNew = true;
+            }
           } else if (lineTokCount >= 4) {
             const l3Off = tokBuf + <usize>(lineTokStart + 3) * tokStride;
-            if (l0Kind == TOK_NUM && l0Int == 1 && load<u8>(l3Off + 6) == TOK_QUOTED) {
+            const l3Ptr = src + <usize>load<u32>(l3Off + 0);
+            const l3Len = <i32>load<u16>(l3Off + 4);
+            if (
+              l0Kind == TOK_NUM &&
+              l0Int == 1 &&
+              l0Val > 0.0 &&
+              load<u8>(l3Off + 6) == TOK_QUOTED &&
+              isKnownDyrModelHeaderToken(l3Ptr, l3Len)
+            ) {
               startsNew = true;
             }
           }

@@ -263,7 +263,12 @@ export function stepConverterBridges(
 
     if (br.conv.kind === "lcc_6pulse") {
       const alphaRad = ((br.conv.firingAngleDeg ?? 15.0) * Math.PI) / 180.0;
-      const vLlRms = vMag > 1e-3 ? (vMag * Math.SQRT2 > 0 ? (vMag * SQRT3) / Math.SQRT2 : 0) : br.conv.ratedKvLL * 1e3;
+      const vLlRmsInst =
+        vMag > 1e-3 ? Math.min(2.5 * br.conv.ratedKvLL * 1e3, (vMag * SQRT3) / Math.SQRT2) : br.conv.ratedKvLL * 1e3;
+      const prevRms = br.vAcRmsFiltered ?? br.conv.ratedKvLL * 1e3;
+      const alphaRms = dt / (0.004 + dt);
+      const vLlRms = prevRms + alphaRms * (vLlRmsInst - prevRms);
+      br.vAcRmsFiltered = vLlRms;
       const vAcBase = Math.max(10.0, vLlRms);
       const xCommOhm = 0.08 * ((br.conv.ratedKvLL * br.conv.ratedKvLL) / Math.max(1.0, br.conv.ratedMva));
       const vNoLoadDc = ((3.0 * Math.SQRT2) / Math.PI) * vAcBase * Math.cos(alphaRad);

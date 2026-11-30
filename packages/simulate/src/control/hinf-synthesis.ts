@@ -10,6 +10,7 @@
  */
 
 import { luFactorFlat, luSolveFlat } from "@modelscript/runtime/wasm_gaussian.js";
+import { getSimulateWasmSync } from "../wasm/simulate-wasm.js";
 
 export interface HinfPlantSpec {
   /** State matrix A (n×n). */
@@ -115,6 +116,51 @@ function isPsdSym(X: number[][]): boolean {
  */
 function solveHinfRiccatiSign(A: number[][], S: number[][], Q: number[][]): number[][] | null {
   const n = A.length;
+  if (n <= 0) return null;
+
+  const w = getSimulateWasmSync();
+  if (w) {
+    const nn = n * n;
+    const aPtr = w.alloc(nn * 8);
+    const sPtr = w.alloc(nn * 8);
+    const qPtr = w.alloc(nn * 8);
+    const outXPtr = w.alloc(nn * 8);
+    try {
+      const aView = new Float64Array(w.memory.buffer, aPtr, nn);
+      const sView = new Float64Array(w.memory.buffer, sPtr, nn);
+      const qView = new Float64Array(w.memory.buffer, qPtr, nn);
+      for (let i = 0; i < n; i++) {
+        const aRow = A[i]!;
+        const sRow = S[i]!;
+        const qRow = Q[i]!;
+        const off = i * n;
+        for (let j = 0; j < n; j++) {
+          aView[off + j] = aRow[j]!;
+          sView[off + j] = sRow[j]!;
+          qView[off + j] = qRow[j]!;
+        }
+      }
+      const ok = w.ctrl_solve_care(aPtr, sPtr, qPtr, n, 50, 1e-11, 1e-4, outXPtr);
+      if (ok !== 1) return null;
+      const xView = new Float64Array(w.memory.buffer, outXPtr, nn);
+      const X: number[][] = new Array(n);
+      for (let i = 0; i < n; i++) {
+        const row = new Array<number>(n);
+        const off = i * n;
+        for (let j = 0; j < n; j++) {
+          row[j] = xView[off + j]!;
+        }
+        X[i] = row;
+      }
+      return X;
+    } finally {
+      w.free(aPtr);
+      w.free(sPtr);
+      w.free(qPtr);
+      w.free(outXPtr);
+    }
+  }
+
   const m = 2 * n;
   let H: number[][] = Array.from({ length: m }, () => new Array<number>(m).fill(0));
 

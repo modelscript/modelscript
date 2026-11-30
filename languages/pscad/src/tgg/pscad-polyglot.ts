@@ -227,6 +227,73 @@ export const pscadPolyglotConfig: PolyglotConfig = {
       ],
     }),
 
+    // Map a PSCAD user component definition to a PSS/E dynamic generator/plant model
+    tggRule({
+      name: "PscadComponentToPsseGenerator",
+      sourceLang: "pscad",
+      targetLang: "psse",
+      priority: 10,
+      source: ($, v) =>
+        $["pscad_component"]?.({
+          name: v("compName"),
+        }),
+      target: ($, v) =>
+        $["psse_generator"]?.({
+          name: v("compName"),
+        }),
+      where: (v) => [tggEq(v("compName"), v("compName")), tggComplement(["classPrefixes", "flyBy", "iconSvg"])],
+    }),
+
+    // Map a PSCAD electrical port to a PSS/E bus connection reference
+    tggRule({
+      name: "PscadPortToPsseBus",
+      sourceLang: "pscad",
+      targetLang: "psse",
+      priority: 10,
+      context: ($, v) => ({
+        source: $["pscad_component"]?.({ name: v("parentName") }),
+        target: $["psse_generator"]?.({ name: v("parentName") }),
+      }),
+      source: ($, v) =>
+        $["pscad_port"]?.({
+          name: v("portName"),
+        }),
+      target: ($, v) =>
+        $["psse_bus"]?.({
+          name: v("portName"),
+        }),
+      where: (v) => [tggEq(v("portName"), v("portName")), tggComplement(["direction", "dimension", "typeSpecifier"])],
+    }),
+
+    // Map a PSCAD parameter to a PSS/E model parameter
+    tggRule({
+      name: "PscadParamToPsseParam",
+      sourceLang: "pscad",
+      targetLang: "psse",
+      priority: 10,
+      context: ($, v) => ({
+        source: $["pscad_component"]?.({ name: v("parentName") }),
+        target: $["psse_generator"]?.({ name: v("parentName") }),
+      }),
+      source: ($, v) =>
+        $["pscad_parameter"]?.({
+          name: v("paramName"),
+          typeSpecifier: v("typeName"),
+          defaultValue: v("val"),
+        }),
+      target: ($, v) =>
+        $["psse_parameter"]?.({
+          name: v("paramName"),
+          typeSpecifier: v("typeName"),
+          value: v("val"),
+        }),
+      where: (v) => [
+        tggEq(v("paramName"), v("paramName")),
+        tggTypeMap(v("typeName"), v("typeName"), "psse"),
+        tggEq(v("val"), v("val")),
+      ],
+    }),
+
     ...pscadIeeeTggRules,
   ],
 };

@@ -90,6 +90,6 @@ export type EmbedToHostMessage =
   | { type: "CODE_CHANGED"; code: string }
   | { type: "ANCHOR_CLICKED"; anchor: ModelElementAnchor }
   | { type: "SIMULATION_STATUS"; status: "running" | "completed" | "error"; error?: string }
-  | { type: "SIMULATION_RESULTS"; variables: string[]; data: Record<string, number | string>[] }
+  | { type: "SIMULATION_RESULTS"; variables?: string[]; data?: unknown; results?: unknown }
   | { type: "EXPORTED_SVG"; svg: string }
   | { type: "OPEN_TARGET_REQUESTED"; target: "modelscript" | "ide"; url: string };

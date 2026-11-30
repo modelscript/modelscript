@@ -2304,9 +2304,9 @@
     "workbenchViews": {
       "diagram": false,
       "simulation": false,
-      "threeD": false,
-      "inspector": false,
-      "defaultView": "code"
+      "threeD": true,
+      "inspector": true,
+      "defaultView": "3d"
     },
     "ruleCount": 0
   },
@@ -2344,9 +2344,9 @@
     "workbenchViews": {
       "diagram": false,
       "simulation": false,
-      "threeD": false,
-      "inspector": false,
-      "defaultView": "code"
+      "threeD": true,
+      "inspector": true,
+      "defaultView": "3d"
     },
     "ruleCount": 0
   },
@@ -4089,8 +4089,8 @@
       "diagram": true,
       "simulation": true,
       "threeD": true,
-      "inspector": false,
-      "defaultView": "diagram"
+      "inspector": true,
+      "defaultView": "3d"
     },
     "ruleCount": 16
   },
@@ -4117,8 +4117,8 @@
       "diagram": true,
       "simulation": true,
       "threeD": true,
-      "inspector": false,
-      "defaultView": "diagram"
+      "inspector": true,
+      "defaultView": "3d"
     },
     "ruleCount": 9
   },
@@ -4312,9 +4312,9 @@
     "workbenchViews": {
       "diagram": false,
       "simulation": false,
-      "threeD": false,
-      "inspector": false,
-      "defaultView": "code"
+      "threeD": true,
+      "inspector": true,
+      "defaultView": "3d"
     },
     "ruleCount": 14
   },

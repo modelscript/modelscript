@@ -99,11 +99,13 @@ export interface XrLocomotionRigProps {
   maxTeleportRadius?: number | undefined;
   /** When true, yields thumbsticks exclusively to Matrix Stockroom infinite shelf scrolling. */
   stockroomOpen?: boolean | undefined;
+  /** Optional comfort-teleport destination driven by a WebXR flythrough tour stop. */
+  xrTourTeleportPose?: { position: [number, number, number]; nonce: number } | null | undefined;
   children?: React.ReactNode | undefined;
 }
 
 /**
- * WebXR Standing Origin + Smooth Left-Thumbstick Locomotion + Right-Thumbstick Snap-Turn
+ * WebXR Standing Origin + Smooth Left-Stick Locomotion + Right-Thumbstick Snap-Turn
  * + 14m × 14m Floor `<TeleportTarget>` with a glowing cyan landing ring pulse.
  */
 export function XrLocomotionRig({
@@ -111,6 +113,7 @@ export function XrLocomotionRig({
   onCue,
   maxTeleportRadius = DEFAULT_MAX_TELEPORT_RADIUS,
   stockroomOpen = false,
+  xrTourTeleportPose = null,
   children,
 }: XrLocomotionRigProps): React.ReactElement {
   const originRef = useRef<THREE.Group | null>(null);
@@ -129,6 +132,20 @@ export function XrLocomotionRig({
   useEffect(() => {
     locomotionTargetRef.current = stockroomOpen ? null : originRef.current;
   }, [stockroomOpen]);
+
+  // Apply comfort-teleport jumps when a WebXR camera tour advances stops
+  useEffect(() => {
+    if (!xrTourTeleportPose || stockroomOpen) return;
+    const [cx, cy, cz] = clampTeleportDestination(
+      xrTourTeleportPose.position[0],
+      xrTourTeleportPose.position[2],
+      maxTeleportRadius,
+    );
+    setOriginPos([cx, cy, cz]);
+    if (originRef.current) {
+      originRef.current.position.set(cx, cy, cz);
+    }
+  }, [xrTourTeleportPose, stockroomOpen, maxTeleportRadius]);
 
   const translationOptions = useMemo(
     () => (stockroomOpen ? (false as const) : { speed: scaleMode === "real-scale" ? 2.4 : 1.4 }),

@@ -40,7 +40,7 @@ flowchart LR
     A["Architecture & Requirements<br/>(SysML v2 / ReqIF / OSCAL / OWL2)"] <-->|"Bidirectional TGG"| P["1D & Multibody Physics<br/>(Modelica / Simulink / PSCAD)"]
     P <-->|"Dynamic Kinematic & CSG Binding"| G["3D CAD, Metrology & Robotics<br/>(STEP / QIF / OpenSCAD / URDF)"]
     P <-->|"ROM Surrogates & Field Coupling"| C["Continuum CAE, Process & Bio/Med<br/>(FEA / CFD / OLGA / DICOM-RT)"]
-    A & P & G & C -->|"19 Nelson-Oppen Theory Oracles"| V["SARIF Proof Manifests<br/>& Regulatory DHF Dossiers"]
+    A & P & G & C -->|"13 Nelson-Oppen Theory Oracles"| V["SARIF Proof Manifests<br/>& Regulatory DHF Dossiers"]
     M["AI Agents (@modelscript/mcp)"] <-->|"Closed-Loop Synthesis"| P & V
 ```
 
@@ -95,7 +95,7 @@ A single background worker pool (`@modelscript/lsp`) indexes polyglot workspaces
 
 ### 6. AI-Native Closed-Loop Engineering (`@modelscript/mcp`)
 
-Large language models struggle with physical engineering when left to guess differential equations in free text. `@modelscript/mcp` exposes **124 static deterministic compiler, simulation, CAD, ECAD, TGG, ALM, MagicDraw, grid/water/telecom, UQ, and formal verification tools** over the Model Context Protocol (MCP). AI agents iteratively draft code, run `modelica_lint`, integrate stiff DAEs with `modelica_simulate`, falsify requirements, and calibrate parameters via `modelica_diff_calibrate` until every formal proof passes.
+Large language models struggle with physical engineering when left to guess differential equations in free text. `@modelscript/mcp` exposes **132 static deterministic compiler, simulation, CAD, ECAD, TGG, ALM, MagicDraw, grid/water/telecom, UQ, and formal verification tools** over the Model Context Protocol (MCP). AI agents iteratively draft code, run `modelica_lint`, integrate stiff DAEs with `modelica_simulate`, falsify requirements, and calibrate parameters via `modelica_diff_calibrate` until every formal proof passes.
 
 ---
 
@@ -163,7 +163,7 @@ The extension bundles the native WebAssembly Language Server (`@modelscript/lsp`
 
 ### 4. AI Coding Assistants & MCP Server (`@modelscript/mcp`)
 
-Connect AI agents (Claude Code, Claude Desktop, Cursor, Windsurf, or custom orchestrators) to ModelScript's **124 static deterministic engineering tools** over the Model Context Protocol:
+Connect AI agents (Claude Code, Claude Desktop, Cursor, Windsurf, or custom orchestrators) to ModelScript's **132 static deterministic engineering tools** over the Model Context Protocol:
 
 ```bash
 # Register @modelscript/mcp in Claude Code with a single command
@@ -242,7 +242,7 @@ pnpm run dev           # Start API backend, LSP workers, and Studio
 ## Next Steps
 
 - Follow the **[Getting Started Tutorial](./getting-started.md)** to build, verify, simulate, and export your first connected multi-domain model.
-- Explore **[CLI Overview](../cli/overview.md)** for global flags, environment variables, and all 156 registered `msx` commands.
+- Explore **[CLI Overview](../cli/overview.md)** for global flags, environment variables, and all 159 registered `msx` commands.
 
 ================================================================================
 DOCUMENT: Getting Started
@@ -481,7 +481,7 @@ CANONICAL URL: https://modelscript.org/guide/ai-agents
 
 Large language models excel at generating structure and exploring design spaces, but when asked to write differential equations, power-grid topologies, or safety-critical requirements in free text, they frequently hallucinate mismatched units, structurally singular DAEs, or violated physical conservation laws.
 
-ModelScript closes this loop through **`@modelscript/mcp`** — a deterministic **Model Context Protocol (MCP)** server exposing **124 static polyglot compilation, simulation, CAD, ECAD, TGG, ALM, MagicDraw, power grid, municipal water, telecom, UQ, and formal verification tools** (plus declarative language extensions via `PolyglotMcpHost`). Instead of guessing physics, an AI agent iteratively compiles, simulates, verifies, and calibrates models against mathematical solvers until every requirement proof passes.
+ModelScript closes this loop through **`@modelscript/mcp`** — a deterministic **Model Context Protocol (MCP)** server exposing **132 static polyglot compilation, simulation, CAD, ECAD, TGG, ALM, MagicDraw, power grid, municipal water, telecom, UQ, and formal verification tools** (plus declarative language extensions via `PolyglotMcpHost`). Instead of guessing physics, an AI agent iteratively compiles, simulates, verifies, and calibrates models against mathematical solvers until every requirement proof passes.
 
 ---
 
@@ -511,7 +511,7 @@ Or add it directly from your terminal via the VS Code CLI:
 code --add-mcp '{"name":"modelscript","command":"npx","args":["-y","@modelscript/mcp"]}'
 ```
 
-Installing the official **ModelScript VS Code Extension** (`ext install modelscript.modelscript`) also registers all 124 tools natively into `vscode.lm.registerTool`, unlocking the **`@modelscript`** GitHub Copilot Chat participant (`/explain`, `/fix`, `/simulate`, `/verify`, `/optimize`, `/diagram`) and the dedicated **ModelScript AI** sidebar panel.
+Installing the official **ModelScript VS Code Extension** (`ext install modelscript.modelscript`) also registers all 132 tools natively into `vscode.lm.registerTool`, unlocking the **`@modelscript`** GitHub Copilot Chat participant (`/explain`, `/fix`, `/simulate`, `/verify`, `/optimize`, `/diagram`) and the dedicated **ModelScript AI** sidebar panel.
 
 ### Claude Code (`stdio`)
 
@@ -567,7 +567,7 @@ When prompting an LLM outside of MCP (or seeding system prompts for custom agent
 ```mermaid
 sequenceDiagram
     participant Agent as AI Agent (Claude / Cursor)
-    participant MCP as @modelscript/mcp (124 Tools)
+    participant MCP as @modelscript/mcp (132 Tools)
     participant Core as WASM GLR + Salsa + DAE Arena
     participant Verify as 13 Theory Oracles & Solvers
 
@@ -698,7 +698,7 @@ Use these prompt templates with Claude Code or Cursor when working in a ModelScr
 
 ## Next Steps
 
-- **[MCP Server & IDE Workbench Reference](../reference/mcp-and-ide.md)** — Full schema reference for all 124 static MCP tools, IDE copilot tiers, and autonomous social bots.
+- **[MCP Server & IDE Workbench Reference](../reference/mcp-and-ide.md)** — Full schema reference for all 132 static MCP tools, IDE copilot tiers, and autonomous social bots.
 - **[CI/CD & GitHub Actions](./ci-cd.md)** — Automate headless linting, SARIF verification, visual PR diffs, and DHF compliance dossiers on every commit.
 
 ================================================================================
@@ -911,7 +911,7 @@ msx cloud download job_01j8x9k2m ./artifacts
 ## Next Steps
 
 - **[CLI Overview](../cli/overview.md)** — Global flags (`--daemon`), environment variables, and exit code conventions.
-- **[CLI Commands Reference](../cli/commands.md)** — Exhaustive flag tables for all 156 registered `msx` commands.
+- **[CLI Commands Reference](../cli/commands.md)** — Exhaustive flag tables for all 159 registered `msx` commands.
 - **[Standards & Export Formats](../reference/export-formats.md)** — Details on SARIF 2.1.0, FMI 2.0/3.0, SSP, ReqIF, OSLC 3.0, and FDA/ISO DHF bundles.
 
 ================================================================================
@@ -956,7 +956,7 @@ end RLC;"
 | `controls`    | `"none"`       | Set to `"parameters"` to display an interactive live parameter slider ribbon below the model.                                                  |
 | `zoom-mode`   | `"ctrl-wheel"` | Scroll protection mode: `"ctrl-wheel"` (requires Ctrl/⌘ to zoom, preventing iframe page wheel-trapping), `"always"`, or `"click-to-interact"`. |
 | `multi-file`  | `false`        | If set, the watermark pill routes the user to **ModelScript Studio** instead of **ModelScript Editor**.                                        |
-| `artifact-id` | `undefined`    | Numerical ID of a published artifact on ModelScript.                                                                                                |
+| `artifact-id` | `undefined`    | Numerical ID of a published artifact on ModelScript.                                                                                           |
 
 ---
 
@@ -1466,7 +1466,7 @@ msx dhf audit release_v1.dhf.md
 Enterprise teams can connect cloud AI agents and internal copilot orchestrators directly to the Hub's **Hosted Model Context Protocol (MCP) Gateway**:
 
 - **`GET /api/v1/mcp/sse`**: Authenticates via Bearer token (`JWT` or `ms_bot_*`) and opens a server-sent events transport session.
-- **`POST /api/v1/mcp/messages`**: Dispatches any of the [124 static MCP engineering tools](../reference/mcp-and-ide.md) inside sandboxed worker isolates with automatic compute credit metering and full audit-ledger logging of every AI tool invocation.
+- **`POST /api/v1/mcp/messages`**: Dispatches any of the [132 static MCP engineering tools](../reference/mcp-and-ide.md) inside sandboxed worker isolates with automatic compute credit metering and full audit-ledger logging of every AI tool invocation.
 
 ---
 
@@ -1630,7 +1630,7 @@ Every push to `main` and every tagged release in GitHub Actions builds and pushe
 
 | GitHub Secret                          | Description                                                                                  |
 | :------------------------------------- | :------------------------------------------------------------------------------------------- |
-| `PROD_SSH_HOST`                        | Hostname or IP of the shared `modelscript.org` / `modelscript.net` production server           |
+| `PROD_SSH_HOST`                        | Hostname or IP of the shared `modelscript.org` / `modelscript.net` production server         |
 | `PROD_SSH_USER`                        | Deployment SSH user (with `docker` group permissions)                                        |
 | `PROD_SSH_KEY`                         | Ed25519 private SSH key for `PROD_SSH_USER`                                                  |
 | `PROD_SSH_KNOWN_HOSTS` _(optional)_    | Pinned SSH host key entry for `PROD_SSH_HOST` (falls back to `ssh-keyscan` if omitted)       |
@@ -1809,17 +1809,17 @@ The ModelScript engine is designed to be completely headless and can run inside 
 
 ## Platform Surfaces
 
-| Surface                  | Route               | Description                                                                                       |
-| :----------------------- | :------------------ | :------------------------------------------------------------------------------------------------ |
+| Surface                  | Route               | Description                                                                                            |
+| :----------------------- | :------------------ | :----------------------------------------------------------------------------------------------------- |
 | **Home & Feeds**         | `/home`, `/explore` | ActivityPub engineering posts on ModelScript Network, reproducible simulation models, and discussions. |
-| **ModelScript Editor**   | `/editor`           | Dual-pane Monaco editor and live simulation canvas powered by client-side WebAssembly.            |
-| **ModelScript Studio**   | `/studio`           | VS Code Web & desktop extension workbench with LSP intelligence and DAP simulation debugger.      |
-| **Scholarly References** | `/references`       | OpenAlex / DOI / BibTeX citation manager and literature-to-model traceability graph.              |
-| **Package Registry**     | `/packages`         | Search, publish, and inspect versioned engineering libraries with dependency trees.               |
-| **Digital Thread**       | `/thread`           | Visual hypergraph explorer tracing requirements and Triple Graph Grammar correspondences.         |
-| **Personal Git Vault**   | `/settings`         | Cloneable, signed Git repository backing all personal models, simulations, and scholarly records. |
-| **Administration**       | `/admin`            | Instance governance, moderation queues, S2S federation policies, and database backups.            |
-| **Setup Wizard**         | `/setup`            | First-boot guided configuration for initializing standalone or enterprise nodes.                  |
+| **ModelScript Editor**   | `/editor`           | Dual-pane Monaco editor and live simulation canvas powered by client-side WebAssembly.                 |
+| **ModelScript Studio**   | `/studio`           | VS Code Web & desktop extension workbench with LSP intelligence and DAP simulation debugger.           |
+| **Scholarly References** | `/references`       | OpenAlex / DOI / BibTeX citation manager and literature-to-model traceability graph.                   |
+| **Package Registry**     | `/packages`         | Search, publish, and inspect versioned engineering libraries with dependency trees.                    |
+| **Digital Thread**       | `/thread`           | Visual hypergraph explorer tracing requirements and Triple Graph Grammar correspondences.              |
+| **Personal Git Vault**   | `/settings`         | Cloneable, signed Git repository backing all personal models, simulations, and scholarly records.      |
+| **Administration**       | `/admin`            | Instance governance, moderation queues, S2S federation policies, and database backups.                 |
+| **Setup Wizard**         | `/setup`            | First-boot guided configuration for initializing standalone or enterprise nodes.                       |
 
 ---
 
@@ -2359,13 +2359,13 @@ ModelScript Network can be deployed as an independent federated instance, a publ
 
 ModelScript Network offers targeted deployment profiles to match your infrastructure sizing and operational goals:
 
-| Deployment File / Profile                        | Active Containers                                      | Target Use Case                                                                | Database Engine                     | Min. RAM   |
-| :----------------------------------------------- | :----------------------------------------------------- | :----------------------------------------------------------------------------- | :---------------------------------- | :--------- |
-| **`docker-compose.federated.yml`** _(default)_   | `caddy`, `web`, `api` (`api-ce`)                       | **Recommended** self-hosted federated node (homelab, university, lab VPS)      | **SQLite WAL only**                 | **1–2 GB** |
-| **`docker-compose.federated.yml` + `historian`** | `caddy`, `web`, `api`, `timescaledb`, `mqtt`           | Federated research lab with live IoT simulation telemetry streaming            | SQLite WAL + TimescaleDB            | 4 GB       |
-| **`ee/deploy/docker-compose.yml`**               | `modelscript-appliance` (EE)                           | Hardened air-gapped Enterprise Intranet Appliance (NERC CIP / FERC CEII / SSO) | SQLite WAL (embedded)               | 2–4 GB     |
-| **`docker-compose.yml` + `flagship`**            | `caddy`, `web`, `api` (`api-ee`) (+ optional `tunnel`) | `modelscript.org` + `modelscript.net` flagship cluster with dual-domain routing  | SQLite WAL (+ optional TimescaleDB) | 4–8 GB     |
-| **`docker-compose.yml` + `quick-tunnel`**        | `caddy`, `web`, `api`, `quick-tunnel`                  | Zero-config demo with ephemeral `trycloudflare.com` URL                        | SQLite WAL only                     | 1.5 GB     |
+| Deployment File / Profile                        | Active Containers                                      | Target Use Case                                                                 | Database Engine                     | Min. RAM   |
+| :----------------------------------------------- | :----------------------------------------------------- | :------------------------------------------------------------------------------ | :---------------------------------- | :--------- |
+| **`docker-compose.federated.yml`** _(default)_   | `caddy`, `web`, `api` (`api-ce`)                       | **Recommended** self-hosted federated node (homelab, university, lab VPS)       | **SQLite WAL only**                 | **1–2 GB** |
+| **`docker-compose.federated.yml` + `historian`** | `caddy`, `web`, `api`, `timescaledb`, `mqtt`           | Federated research lab with live IoT simulation telemetry streaming             | SQLite WAL + TimescaleDB            | 4 GB       |
+| **`ee/deploy/docker-compose.yml`**               | `modelscript-appliance` (EE)                           | Hardened air-gapped Enterprise Intranet Appliance (NERC CIP / FERC CEII / SSO)  | SQLite WAL (embedded)               | 2–4 GB     |
+| **`docker-compose.yml` + `flagship`**            | `caddy`, `web`, `api` (`api-ee`) (+ optional `tunnel`) | `modelscript.org` + `modelscript.net` flagship cluster with dual-domain routing | SQLite WAL (+ optional TimescaleDB) | 4–8 GB     |
+| **`docker-compose.yml` + `quick-tunnel`**        | `caddy`, `web`, `api`, `quick-tunnel`                  | Zero-config demo with ephemeral `trycloudflare.com` URL                         | SQLite WAL only                     | 1.5 GB     |
 
 _(Add `--profile tunnel` to either `docker-compose.federated.yml` or `docker-compose.yml` to enable Cloudflare Zero Trust Tunnel ingress; add `--profile historian` and set `ENABLE_TIMESCALE=true ENABLE_MQTT=true` to enable TimescaleDB + Mosquitto.)_
 
@@ -2645,19 +2645,19 @@ Nineteen specialized **Domain Theory Oracles**—spanning OWL2 Description Logic
 | `@modelscript/diagram`       | `packages/diagram`       | Polyglot schematic layout engine, orthogonal Manhattan router, TCC / R-X / P-Q / Water Diff specialized builders, SVG/Canvas renderer                                                                   |
 | `@modelscript/exchange`      | `packages/exchange`      | FMI 2.0/3.0 FMU import/export, SSP 1.0/2.0 container toolkit, Co-Simulation Master Orchestrator, MISRA-C / Q8.24 fixed-point firmware synthesizer, WebSerial HIL                                        |
 | `@modelscript/lsp`           | `packages/lsp`           | Multi-language LSP server across all 169 documented languages, semantic tokens, hover, go-to-definition, code actions, background worker pool                                         |
-| `@modelscript/mcp`           | `packages/mcp`           | Unified Model Context Protocol server exposing 124 core and domain-specific ModelScript compilation, simulation, verification, grid/water/telecom, and KG tools                        |
+| `@modelscript/mcp`           | `packages/mcp`           | Unified Model Context Protocol server exposing 132 core and domain-specific ModelScript compilation, simulation, verification, grid/water/telecom, and KG tools                        |
 | `@modelscript/sdk`           | `packages/sdk`           | TypeScript and AssemblyScript SDK for authoring user-defined ModelScript capabilities, visual artifacts, and WASM kernels                                                                               |
 | `@modelscript/editor`        | `packages/editor`        | Host-agnostic visual modeling & code editor core, LSP transport abstraction, and host context adapter for web, embed, and single-language editor environments                                           |
 | `@modelscript/ide-client`    | `packages/ide`           | Reusable WebAssembly IDE client components, Monaco/CodeMirror language bindings, and dockable engineering viewports with 3D verification overlays                                                       |
-| `@modelscript/react`         | `packages/react`         | ModelScript & ModelScript Network React SDK and widgets — engineering UI primitives, WebAssembly solver hooks, and IDE bridges                                                                                       |
-| `@modelscript/embed`         | `packages/embed`         | ModelScript & ModelScript Network embed client SDK — iframe bridge, Web Component custom elements, and permalink codec                                                                                               |
+| `@modelscript/react`         | `packages/react`         | ModelScript & ModelScript Network React SDK and widgets — engineering UI primitives, WebAssembly solver hooks, and IDE bridges                                                                          |
+| `@modelscript/embed`         | `packages/embed`         | ModelScript & ModelScript Network embed client SDK — iframe bridge, Web Component custom elements, and permalink codec                                                                                  |
 | `@modelscript/design-tokens` | `packages/design-tokens` | Shared CSS design tokens and primitive component styles for the documentation site, web application, and IDE webviews                                                                                   |
 | `@modelscript/examples`      | `packages/examples`      | Curated multi-domain reference workspaces (`alm-gitops`, `asme-bpvc-viii-1`, `drone-chassis`, `drone-reachability`, `emt-screening-pack`, `pscad-microgrid`, `sysml-wasm-pack`, `telecom-co-microgrid`) |
-| `modelscript` (`msx`)        | `apps/cli`               | Unified command-line interface (156 commands across `flatten`, `simulate`, `verify`, `dossier`, `gatekeeper`, `ampl`, `powerfactory`, `pslf`, `fmu`, `csg`, `surrogate`, etc.)      |
+| `modelscript` (`msx`)        | `apps/cli`               | Unified command-line interface (159 commands across `flatten`, `simulate`, `verify`, `dossier`, `gatekeeper`, `ampl`, `powerfactory`, `pslf`, `fmu`, `csg`, `surrogate`, etc.)      |
 | `@modelscript/api`           | `apps/api`               | REST, GraphQL, SPARQL, Regulatory Dossier, Grid Gatekeeper, and WebSocket simulation backend server                                                                                                     |
 | `@modelscript/docs`          | `apps/docs`              | Unified `modelscript.org` website and VitePress documentation portal                                                                                                                                    |
 | `@modelscript/ide`           | `apps/ide`               | ModelScript Studio (VS Code Web) with GitHub/GitLab repository integration                                                                                                                              |
-| `@modelscript/web`           | `apps/web`               | ModelScript Web application (ModelScript Editor, ModelScript Studio, Package Registry, and social modeling platform)                                                                                         |
+| `@modelscript/web`           | `apps/web`               | ModelScript Web application (ModelScript Editor, ModelScript Studio, Package Registry, and social modeling platform)                                                                                    |
 | `@modelscript/ee`            | `ee`                     | Enterprise Edition (`LicenseRef-ModelScript-Enterprise`) — Ed25519 license verification, SSO/SAML, RBAC, Slurm HPC dispatcher, Digital Twin Historian, HIL                                              |
 
 ================================================================================
@@ -6052,14 +6052,14 @@ The CLI parser (`apps/cli/src/main.ts`) intercepts global execution flags prior 
 
 ### Environment Variables
 
-| Variable                                     | Default                  | Description                                                                                                                                                                                    |
-| :------------------------------------------- | :----------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `NO_COLOR`                                   | Unset                    | When set to any non-empty value, disables ANSI color sequences in terminal diagnostics, tables, and diff output.                                                                               |
-| `MODELSCRIPT_API_URL` / `MODELSCRIPT_API_URL`     | `http://localhost:3000`  | Base URL for the ModelScript Network, Package Registry, and Cloud HPC dispatch API (`~/.modelscriptrc` / `~/.modelscriptrc` fallback).                                                                   |
-| `MODELSCRIPT_API_TOKEN` / `MODELSCRIPT_API_TOKEN` | Unset                    | Bearer token (`JWT` or `ms_bot_*` service token) used for non-interactive authentication against the Registry, Cloud HPC, and Hub APIs (also accepts `MODELSCRIPT_TOKEN` or `MODELSCRIPT_TOKEN`).   |
-| `MSX_EDITION`                                | `ee`                     | Runtime edition selector (`ee` for Enterprise Edition, `ce` for pure `AGPL-3.0-or-later` Community Edition). Setting `MSX_EDITION=ce` disables all `@modelscript/ee` commands and subsystems.  |
-| `MSX_LICENSE_KEY`                            | Unset                    | Offline Ed25519-signed Enterprise license token (`msx_lic_<payload>.<sig>`) unlocking Enterprise CLI commands (`cloud`, `hil`, `attest`, `digital-twin`, `compliance`, `oslc`, `sysmlv2-api`). |
-| `MSX_LICENSE_ENFORCE`                        | `false` (`true` in prod) | When `true`, strictly requires a valid `MSX_LICENSE_KEY` before executing Enterprise CLI commands (otherwise runs in 30-day local evaluation mode).                                            |
+| Variable                                          | Default                  | Description                                                                                                                                                                                       |
+| :------------------------------------------------ | :----------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `NO_COLOR`                                        | Unset                    | When set to any non-empty value, disables ANSI color sequences in terminal diagnostics, tables, and diff output.                                                                                  |
+| `MODELSCRIPT_API_URL`     | `http://localhost:3000`  | Base URL for the ModelScript Network, Package Registry, and Cloud HPC dispatch API (`~/.modelscriptrc` fallback).                                                            |
+| `MODELSCRIPT_API_TOKEN` | Unset                    | Bearer token (`JWT` or `ms_bot_*` service token) used for non-interactive authentication against the Registry, Cloud HPC, and Hub APIs (also accepts `MODELSCRIPT_TOKEN`). |
+| `MSX_EDITION`                                     | `ee`                     | Runtime edition selector (`ee` for Enterprise Edition, `ce` for pure `AGPL-3.0-or-later` Community Edition). Setting `MSX_EDITION=ce` disables all `@modelscript/ee` commands and subsystems.     |
+| `MSX_LICENSE_KEY`                                 | Unset                    | Offline Ed25519-signed Enterprise license token (`msx_lic_<payload>.<sig>`) unlocking Enterprise CLI commands (`cloud`, `hil`, `attest`, `digital-twin`, `compliance`, `oslc`, `sysmlv2-api`).    |
+| `MSX_LICENSE_ENFORCE`                             | `false` (`true` in prod) | When `true`, strictly requires a valid `MSX_LICENSE_KEY` before executing Enterprise CLI commands (otherwise runs in 30-day local evaluation mode).                                               |
 
 ## Persistent Compiler Daemon (`--daemon`)
 
@@ -6079,7 +6079,7 @@ When `--daemon` is passed, `msx` connects to the local Unix domain socket (`~/.m
 
 ## Complete Command Reference by Category
 
-The `msx` CLI registers **156 commands** organized across **169 documented engineering formats** (119 Beta, 47 Alpha, 3 Pre-Alpha) and six functional domains. See [CLI Commands](./commands.md) for exhaustive flag tables and examples for every command.
+The `msx` CLI registers **159 commands** organized across **169 documented engineering formats** (119 Beta, 47 Alpha, 3 Pre-Alpha) and six functional domains. See [CLI Commands](./commands.md) for exhaustive flag tables and examples for every command.
 
 ### 1. Compilation, Simulation & Optimization
 
@@ -6226,35 +6226,35 @@ The `msx` CLI registers **156 commands** organized across **169 documented engin
 | [`init-kernel`](./commands.md#init-kernel) | —       | Scaffold a SysML v2 + AssemblyScript or TypeScript capability kernel package.                                |
 | [`language`](./commands.md#language)       | `lang`  | List, dynamically register, or unregister custom language plugins in the workspace registry.                 |
 | [`lsp`](./commands.md#lsp)                 | —       | Launch the multi-language ModelScript Language Server Protocol (LSP) server over `stdio` or TCP/IPC sockets. |
-| [`modelscript`](./commands.md#modelscript)           | —       | Start a local interactive web modelscript server for testing grammars, CSTs, and DAE compilation.                 |
+| [`modelscript`](./commands.md#modelscript) | —       | Start a local interactive web modelscript server for testing grammars, CSTs, and DAE compilation.            |
 | [`sandbox`](./commands.md#sandbox)         | —       | Execute untrusted scripts or models inside a resource-capped, capability-isolated WebAssembly sandbox.       |
 
 ### 6. Package Registry, ALM Sync, Cloud HPC & Hub Administration
 
-| Command                                                   | Aliases          | Summary                                                                                                                    |
-| :-------------------------------------------------------- | :--------------- | :------------------------------------------------------------------------------------------------------------------------- |
-| [`init`](./commands.md#init)                              | —                | Initialize a new `modelscript.yaml` package manifest in the current directory.                                             |
-| [`remote`](./commands.md#remote)                          | —                | Manage protocol/API ALM remotes (DOORS Next, Jama, Codebeamer, Polarion, Jira) in `modelscript.yaml`.                      |
-| [`sync`](./commands.md#sync)                              | —                | Synchronize protocol/API ALM dependencies (`pull`, `status`, `push`) and update `modelscript.lock`.                        |
-| [`login`](./commands.md#login-logout-whoami)              | —                | Authenticate with the ModelScript Package Registry / Platform and store credentials in `~/.modelscriptrc`.                           |
-| [`logout`](./commands.md#login-logout-whoami)             | —                | Remove stored authentication tokens from `~/.modelscriptrc` / `~/.modelscriptrc`.                                               |
-| [`whoami`](./commands.md#login-logout-whoami)             | —                | Display the currently authenticated user, organization roles, and active registry endpoint.                                |
-| [`token`](./commands.md#token)                            | —                | Manage granular personal access tokens (`create`, `list`, `revoke`).                                                       |
-| [`install`](./commands.md#install)                        | `i`, `add`       | Resolve, verify, and install versioned dependencies from the ModelScript Package Registry into `.modelscript/packages/`.        |
-| [`stdlib`](./commands.md#stdlib)                          | —                | Browse, search, and bootstrap official standard libraries across all 169 documented engineering formats. |
-| [`pack`](./commands.md#pack-publish-unpublish)            | —                | Create a deterministic, SHA-256 content-addressed `.zip` package archive from the workspace.                               |
-| [`publish`](./commands.md#pack-publish-unpublish)         | —                | Sign (Ed25519) and publish a package archive to the ModelScript Package Registry.                                               |
-| [`unpublish`](./commands.md#pack-publish-unpublish)       | —                | Retract or deprecate a published package version from the ModelScript Package Registry.                                         |
-| [`deprecate`](./commands.md#deprecate-yank-vendor-mirror) | `undeprecate`    | Mark or unmark a published package version or range as deprecated in the ModelScript Package Registry.                          |
-| [`yank`](./commands.md#deprecate-yank-vendor-mirror)      | `unyank`         | Yank or restore a package version in new dependency resolutions while preserving `modelscript.lock` builds.                |
-| [`vendor`](./commands.md#deprecate-yank-vendor-mirror)    | —                | Vendor all transitive dependencies into a self-contained offline directory with SHA-256 integrity manifests.               |
-| [`mirror`](./commands.md#deprecate-yank-vendor-mirror)    | —                | Synchronize registry packages into an air-gapped enterprise mirror bundle.                                                 |
-| [`cloud`](./commands.md#cloud)                            | —                | Dispatch containerized simulation and CAE jobs to remote Slurm HPC clusters and manage compute credits.                    |
-| [`hub`](./commands.md#hub-db-archive)                     | `modelscript`, `node` | Initialize or check the health status of a self-hosted ModelScript / ModelScript node.                                          |
-| [`db`](./commands.md#hub-db-archive)                      | —                | Inspect, migrate, and cryptographically verify the Hub SQLite/PostgreSQL database schema and audit chains.                 |
-| [`archive`](./commands.md#hub-db-archive)                 | —                | Request, monitor, and download cold-storage compliance archives from the Hub.                                              |
-| [`keys`](./commands.md#keys)                              | `key`            | Manage Ed25519 cryptographic signing keys (`list`, `generate`, `register`, `revoke`, `policy`).                            |
-| [`sign`](./commands.md#sign)                              | —                | Cryptographically sign Markdown posts and artifacts or verify W3C Data Integrity (`eddsa-jcs-2022`) proofs.                |
+| Command                                                   | Aliases               | Summary                                                                                                                    |
+| :-------------------------------------------------------- | :-------------------- | :------------------------------------------------------------------------------------------------------------------------- |
+| [`init`](./commands.md#init)                              | —                     | Initialize a new `modelscript.yaml` package manifest in the current directory.                                             |
+| [`remote`](./commands.md#remote)                          | —                     | Manage protocol/API ALM remotes (DOORS Next, Jama, Codebeamer, Polarion, Jira) in `modelscript.yaml`.                      |
+| [`sync`](./commands.md#sync)                              | —                     | Synchronize protocol/API ALM dependencies (`pull`, `status`, `push`) and update `modelscript.lock`.                        |
+| [`login`](./commands.md#login-logout-whoami)              | —                     | Authenticate with the ModelScript Package Registry / Platform and store credentials in `~/.modelscriptrc`.                 |
+| [`logout`](./commands.md#login-logout-whoami)             | —                     | Remove stored authentication tokens from `~/.modelscriptrc`.                                          |
+| [`whoami`](./commands.md#login-logout-whoami)             | —                     | Display the currently authenticated user, organization roles, and active registry endpoint.                                |
+| [`token`](./commands.md#token)                            | —                     | Manage granular personal access tokens (`create`, `list`, `revoke`).                                                       |
+| [`install`](./commands.md#install)                        | `i`, `add`            | Resolve, verify, and install versioned dependencies from the ModelScript Package Registry into `.modelscript/packages/`.   |
+| [`stdlib`](./commands.md#stdlib)                          | —                     | Browse, search, and bootstrap official standard libraries across all 169 documented engineering formats. |
+| [`pack`](./commands.md#pack-publish-unpublish)            | —                     | Create a deterministic, SHA-256 content-addressed `.zip` package archive from the workspace.                               |
+| [`publish`](./commands.md#pack-publish-unpublish)         | —                     | Sign (Ed25519) and publish a package archive to the ModelScript Package Registry.                                          |
+| [`unpublish`](./commands.md#pack-publish-unpublish)       | —                     | Retract or deprecate a published package version from the ModelScript Package Registry.                                    |
+| [`deprecate`](./commands.md#deprecate-yank-vendor-mirror) | `undeprecate`         | Mark or unmark a published package version or range as deprecated in the ModelScript Package Registry.                     |
+| [`yank`](./commands.md#deprecate-yank-vendor-mirror)      | `unyank`              | Yank or restore a package version in new dependency resolutions while preserving `modelscript.lock` builds.                |
+| [`vendor`](./commands.md#deprecate-yank-vendor-mirror)    | —                     | Vendor all transitive dependencies into a self-contained offline directory with SHA-256 integrity manifests.               |
+| [`mirror`](./commands.md#deprecate-yank-vendor-mirror)    | —                     | Synchronize registry packages into an air-gapped enterprise mirror bundle.                                                 |
+| [`cloud`](./commands.md#cloud)                            | —                     | Dispatch containerized simulation and CAE jobs to remote Slurm HPC clusters and manage compute credits.                    |
+| [`hub`](./commands.md#hub-db-archive)                     | `modelscript`, `node` | Initialize or check the health status of a self-hosted ModelScript node.                                     |
+| [`db`](./commands.md#hub-db-archive)                      | —                     | Inspect, migrate, and cryptographically verify the Hub SQLite/PostgreSQL database schema and audit chains.                 |
+| [`archive`](./commands.md#hub-db-archive)                 | —                     | Request, monitor, and download cold-storage compliance archives from the Hub.                                              |
+| [`keys`](./commands.md#keys)                              | `key`                 | Manage Ed25519 cryptographic signing keys (`list`, `generate`, `register`, `revoke`, `policy`).                            |
+| [`sign`](./commands.md#sign)                              | —                     | Cryptographically sign Markdown posts and artifacts or verify W3C Data Integrity (`eddsa-jcs-2022`) proofs.                |
 
 ## Workspace Manifests & Virtual Manifest Projection
 
@@ -6287,7 +6287,7 @@ CANONICAL URL: https://modelscript.org/cli/commands
 
 # CLI Commands Reference
 
-This reference documents the core and domain-specific commands, subcommands, and flags registered in `@modelscript/cli` (`apps/cli/src/main.ts` and `apps/cli/src/commands/`). All **156 registered commands** across **169 documented engineering formats** (106 total monorepo packages) can be invoked via `modelscript` or its shorthand alias `msx`, and any command can be accelerated with the global `--daemon` flag.
+This reference documents the core and domain-specific commands, subcommands, and flags registered in `@modelscript/cli` (`apps/cli/src/main.ts` and `apps/cli/src/commands/`). All **159 registered commands** across **169 documented engineering formats** (106 total monorepo packages) can be invoked via `modelscript` or its shorthand alias `msx`, and any command can be accelerated with the global `--daemon` flag.
 
 ---
 
@@ -7475,7 +7475,7 @@ Options:
   - `--out, -o, --output <string>`: Output file path (e.g. for SVG diagram or report)
   - `--format, -f <string>`: Report output format: 'text', 'json', 'csv', or 'html' (default: "text")
   - `--raw <string>`: Associated PSS/E RAW power flow base case file
-  - `--dyr <string>`: Companion PSS/E .dyr dynamic data file
+  - `--dyr <string>`: Associated PSS/E DYR dynamic models data file
   - `--algorithm, --alg <string>`: Power flow algorithm: 'nr' (Newton-Raphson), 'fdpf' (Fast Decoupled), or 'helm' (Holomorphic Embedding) (default: "nr")
   - `--formulation, --form <string>`: OPF formulation: 'dc' (linearized) or 'ac' (nonlinear) (default: "dc")
   - `--tol <number>`: Convergence tolerance in p.u. (default: 0.0001)
@@ -8245,7 +8245,7 @@ Options:
 
 ### `login`, `logout`, `whoami`
 
-Manages authentication sessions against the ModelScript Package Registry or self-hosted ModelScript / ModelScript hub node. Credentials and signing keys are stored in `~/.modelscriptrc` (or `~/.modelscriptrc`).
+Manages authentication sessions against the ModelScript Package Registry or self-hosted ModelScript hub node. Credentials and signing keys are stored in `~/.modelscriptrc`.
 
 ### CLI Command: `login`
 Log in to the ModelScript Package Registry & Platform
@@ -31182,9 +31182,9 @@ In browser workers and edge sandboxes (`packages/mcp/src/polyglot-server.ts`), `
 
 ---
 
-### 2. Complete Reference of All 124 Static MCP Tools
+### 2. Complete Reference of All 132 Static MCP Tools
 
-The canonical MCP server (`packages/mcp/src/tools.ts`, `alm-tools.ts`, `magicdraw-tools.ts`, and `uq-tools.ts`) registers **124 static engineering tools** grouped across sixteen functional domains:
+The canonical MCP server (`packages/mcp/src/tools.ts`, `alm-tools.ts`, `magicdraw-tools.ts`, and `uq-tools.ts`) registers **132 static engineering tools** grouped across sixteen functional domains:
 
 #### Domain 1: Modelica Compilation, Simulation, Linearization & Sensitivity (11 Tools)
 
@@ -32101,113 +32101,6 @@ npx msx igtl to-urdf LaparoscopicTracker.plus.xml > SurgicalTracker.urdf
 | `cellml_simulate`         | `{ cellmlContent, duration?, dt? }`  | Verifies 7-dimensional SI unit consistency (`M9301`–`M9310`), lowers to `DAEBuilder`, and integrates cellular electrophysiology ODEs.                     |
 | `igtl_verify_calibration` | `{ igtlContent }`                    | Audits $SE(3)$ transforms (`M9801`–`M9810`), solves shortest transform chains, stylus pivot calibration RMS error, and Fitzpatrick $\text{TRE}$.          |
 | `three_mf_verify_guide`   | `{ threeMfContent }`                 | Verifies 3MF surgical guides & implants (`M9701`–`M9710`) for 2-manifold watertightness, Euler characteristic $\chi$, wall thickness, and osteotomy axes. |
-
-================================================================================
-DOCUMENT: Pricing & Commercial Licensing
-CANONICAL URL: https://modelscript.org/pricing
-================================================================================
-
-# Pricing
-
-Start free, and move up when you need more compute, collaboration, or a commercial license. The core compilers, solvers, and IDE are open source under the **AGPL-3.0-or-later**. Cloud compute, team features, and enterprise deployments will be paid plans. They are still in development (see the notice below), so only Community is available today.
-
-<PricingPlans />
-
----
-
-## Which plan do I need?
-
-| If you are...                                                          | Choose                                     |
-| :--------------------------------------------------------------------- | :----------------------------------------- |
-| Learning, doing research, or building open-source models               | **Community**                              |
-| An engineer who needs cloud compute for large models                   | **Pro**                                    |
-| A team that shares compute, private packages, and access control       | **Team**                                   |
-| Shipping a closed-source product that includes ModelScript             | **Commercial SDK**                         |
-| Running ModelScript internally with SSO, air-gapped or regulated needs | **Enterprise Appliance**                   |
-| Not sure                                                               | [Contact us](mailto:sales@modelscript.org) |
-
----
-
-## Frequently Asked Questions
-
-### How is ModelScript licensed?
-
-ModelScript is **open core** with a dual license:
-
-- **Open core (`AGPL-3.0-or-later`).** The language parsers, runtime, solvers, language server, and IDE are open source.
-- **Enterprise Edition (`LicenseRef-ModelScript-Enterprise`).** Governance, air-gapped deployment, single sign-on, on-premise HPC, digital twins, hardware-in-the-loop code generation, and PLM connectors are in the `ee/` directory. They need a valid license key.
-
-### Can my team use the Community edition internally without paying?
-
-**Yes.** Internal use inside your company, academic research, and evaluation do not trigger the AGPL's source-sharing requirements, as long as you don't offer the software as a service to people outside your organization.
-
-### When do I need the Commercial SDK?
-
-You need it if any of these apply:
-
-1. You embed ModelScript libraries (for example `@modelscript/modelica`, `@modelscript/runtime`, `@modelscript/mcp`) in a closed-source SaaS or desktop product.
-2. You can't publish your application's source under the AGPL.
-3. Your company's legal policy prohibits AGPL dependencies.
-
-### What third-party dependencies are in the Commercial SDK, and are there copyleft terms?
-
-The core ModelScript compiler SDK (`@modelscript/dsl`, `@modelscript/runtime`, `@modelscript/simulate`, `@modelscript/diagram`, `@modelscript/react`, and polyglot languages) relies exclusively on permissive open-source dependencies (`MIT`, `Apache-2.0`, `BSD`, `ISC`, `zlib`) with zero copyleft obligations.
-
-If your product embeds the optional 3D CAD/STEP geometry engine (`@modelscript/cad`), it interfaces with Open CASCADE Technology WebAssembly binaries (`opencascade.js` and `occt-import-js`), which are licensed under the **GNU Lesser General Public License v2.1 (LGPL-2.1)**. Under LGPL-2.1 Section 6, commercial customers can embed `@modelscript/cad` within proprietary, closed-source applications provided that Open CASCADE is loaded as a dynamically linked WebAssembly module (as natively implemented via WebWorker isolation in `src/worker.ts`) and standard Open CASCADE attribution and LGPL-2.1 terms are passed through to end users.
-
-### How is the Commercial SDK priced?
-
-Commercial SDK pricing is customized based on your product architecture, distribution model, and support requirements. Please [contact us](mailto:sales@modelscript.org?subject=%5BCommercial%20SDK%20Inquiry%5D%20Pricing) at sales@modelscript.org for a quote.
-
-### How is the Enterprise Appliance priced?
-
-Enterprise Appliance pricing is customized based on the number of sites and seats, deployment environment (air-gapped, on-premise HPC clusters), and support level. Please [contact us](mailto:sales@modelscript.org?subject=%5BEnterprise%20Appliance%20Inquiry%5D%20Pricing) at sales@modelscript.org for a custom quote after a short scoping call.
-
-### I'm a large company using ModelScript internally. Do I need the Commercial SDK?
-
-**No.** The Commercial SDK is a redistribution license for vendors who ship ModelScript inside a product. Internal use is already covered by the AGPL. What a large organization usually needs are the Enterprise Edition features (single sign-on, air-gapped deployment, on-premise HPC, compliance documentation, hardware-in-the-loop and PLM integrations). Those come with the Enterprise Appliance, not the SDK. The SDK does not include any `ee/` code.
-
-### Can an enterprise just buy the Commercial SDK instead of the Enterprise Appliance?
-
-Not to get Enterprise Edition features. The `ee/` code is under a separate license and needs an Enterprise license key. The SDK only removes the AGPL obligations for the open-core code.
-
-### What if I'm a vendor and I also want Enterprise features?
-
-The Commercial SDK and the Enterprise Appliance are separate licenses. The Enterprise license is for internal use. If you want Enterprise features in a product you ship, [contact us](mailto:sales@modelscript.org?subject=%5BCombined%20License%5D%20ModelScript) about a combined agreement.
-
-### Can I use Pro or Team for commercial work?
-
-**Yes.** Pro and Team are service subscriptions. They cover cloud compute and collaboration features. They don't license you to embed ModelScript in a closed-source product. For that, you need the Commercial SDK.
-
-### How do the credits in Pro and Team work?
-
-Credits pay for cloud HPC and GPU jobs. Pro includes 200 credits per month and Team includes 600 shared across the organization. You can buy more from **Settings → Billing**.
-
-### What happens if I cancel or my license lapses?
-
-- **Pro and Team:** you drop back to Community at the end of the billing period. Your public work and local tools keep working.
-- **Commercial SDK:** the license is annual. Versions you received during the term remain covered for the term. After it ends you need to renew to ship new releases that include ModelScript.
-- **Enterprise Appliance:** an expired offline license key switches enterprise features off. Contact us before the renewal date to get a new key.
-
-### Do you offer academic, startup, or nonprofit discounts?
-
-Academic research can use Community at no cost. For startups and nonprofits who need paid features, [get in touch](mailto:sales@modelscript.org?subject=%5BDiscount%20Request%5D%20ModelScript) and we'll work something out.
-
-### How does the Enterprise Appliance work without internet access?
-
-It is a self-contained container bundle (`ghcr.io/modelscript/appliance`) with Docker Compose and Kubernetes manifests (`ee/deploy/`). It runs fully disconnected from the internet. User credentials, models, and simulation results are stored on an encrypted local volume.
-
-### Does the Enterprise Appliance make us compliant with NERC CIP, FERC CEII, ITAR, or FDA 21 CFR Part 11?
-
-No product can do that on its own. The appliance provides the technical controls (offline operation, audit logs, access control, approvals) and supporting documentation that help your compliance program. Compliance itself depends on how you deploy and operate it. Please have your compliance or legal team review the documentation.
-
-### Can we try the Commercial SDK or Enterprise Appliance first?
-
-**Yes.** We offer 30-day evaluation agreements with direct technical support. [Contact us](mailto:sales@modelscript.org?subject=%5BEvaluation%20Request%5D%20ModelScript%2030-Day%20Evaluation) to start.
-
-### What is the refund policy?
-
-Pro and Team can be cancelled at any time. Annual plans can be refunded within 14 days of purchase if you haven't used the included credits. Commercial SDK and Enterprise contracts are covered by the evaluation period instead.
 
 ================================================================================
 DOCUMENT: Trademark Policy

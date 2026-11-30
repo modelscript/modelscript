@@ -413,18 +413,33 @@ export function cstHasExternalBuiltinOrDerivative(cst: CstNodeLike | null | unde
   if (!cst) return false;
   if (cstHasExternalLanguage(cst, "builtin")) return true;
   let found = false;
-  const visit = (n: CstNodeLike): void => {
+  const classHasDirectExternal = (clsNode: CstNodeLike): boolean => {
+    let hasExt = false;
+    const scan = (n: CstNodeLike): void => {
+      if (hasExt) return;
+      if (n !== clsNode && n.type === "class_definition") return;
+      if (n.type === "external_clause") {
+        hasExt = true;
+        return;
+      }
+      for (const c of n.children ?? []) scan(c);
+    };
+    scan(clsNode);
+    return hasExt;
+  };
+  const visit = (n: CstNodeLike, enclosingClass: CstNodeLike): void => {
     if (found) return;
+    const curClass = n.type === "class_definition" ? n : enclosingClass;
     if (n.type === "element_modification") {
       const nameNode = n.children?.find((c) => c.type === "name" || c.type === "identifier");
-      if (nameNode?.text?.trim() === "derivative") {
+      if (nameNode?.text?.trim() === "derivative" && classHasDirectExternal(curClass)) {
         found = true;
         return;
       }
     }
-    for (const c of n.children ?? []) visit(c);
+    for (const c of n.children ?? []) visit(c, curClass);
   };
-  visit(cst);
+  visit(cst, cst);
   return found;
 }
 

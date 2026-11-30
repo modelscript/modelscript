@@ -11,6 +11,7 @@
 
 import { DAEBuilder } from "@modelscript/runtime";
 import { simulateArena, type ArenaSimulateOptions, type ArenaSimulationResult } from "../core/simulate-arena.js";
+import { getSimulateWasmSync } from "../wasm/simulate-wasm.js";
 import { distributionMean, distributionVariance, normalQuantile, type RandomVariable } from "./monte-carlo.js";
 
 // ─────────────────────────────────────────────────────────────────────
@@ -299,6 +300,77 @@ function computeFiniteDiffHessians(
   return { H, evals };
 }
 
+function computeFosmMoments(
+  J: number[][],
+  inputCov: number[][],
+  m: number,
+  n: number,
+): { covariance: number[][]; stddev: number[]; varianceContributions: number[][] } {
+  const w = m > 0 && n > 0 ? getSimulateWasmSync() : null;
+  if (w) {
+    const jacPtr = w.alloc(m * n * 8);
+    const covXPtr = w.alloc(n * n * 8);
+    const outCovYPtr = w.alloc(m * m * 8);
+    const outStdYPtr = w.alloc(m * 8);
+    const outVarContribPtr = w.alloc(m * n * 8);
+    try {
+      const jacView = new Float64Array(w.memory.buffer, jacPtr, m * n);
+      for (let i = 0; i < m; i++) {
+        const row = J[i]!;
+        const off = i * n;
+        for (let j = 0; j < n; j++) jacView[off + j] = row[j]!;
+      }
+      const covXView = new Float64Array(w.memory.buffer, covXPtr, n * n);
+      for (let i = 0; i < n; i++) {
+        const row = inputCov[i]!;
+        const off = i * n;
+        for (let j = 0; j < n; j++) covXView[off + j] = row[j] ?? 0;
+      }
+      const ok = w.uq_fosm_moments(0, jacPtr, covXPtr, m, n, 0, outCovYPtr, outStdYPtr, outVarContribPtr);
+      if (ok === 1) {
+        const covYView = new Float64Array(w.memory.buffer, outCovYPtr, m * m);
+        const stdYView = new Float64Array(w.memory.buffer, outStdYPtr, m);
+        const contribView = new Float64Array(w.memory.buffer, outVarContribPtr, m * n);
+        const covariance: number[][] = new Array(m);
+        const varianceContributions: number[][] = new Array(m);
+        for (let i = 0; i < m; i++) {
+          covariance[i] = Array.from(covYView.subarray(i * m, (i + 1) * m));
+          varianceContributions[i] = Array.from(contribView.subarray(i * n, (i + 1) * n));
+        }
+        return {
+          covariance,
+          stddev: Array.from(stdYView),
+          varianceContributions,
+        };
+      }
+    } finally {
+      w.free(jacPtr);
+      w.free(covXPtr);
+      w.free(outCovYPtr);
+      w.free(outStdYPtr);
+      w.free(outVarContribPtr);
+    }
+  }
+
+  const JSigma = matMul(J, inputCov);
+  const covariance = symmetrizeMatrix(matMulTransposeRight(JSigma, J));
+  const stddev = new Array<number>(m);
+  const varianceContributions: number[][] = Array.from({ length: m }, () => new Array<number>(n).fill(0));
+
+  for (let i = 0; i < m; i++) {
+    const varI = Math.max(0, covariance[i]![i]!);
+    stddev[i] = Math.sqrt(varI);
+    if (varI > 0) {
+      for (let j = 0; j < n; j++) {
+        const contrib = J[i]![j]! * J[i]![j]! * Math.max(0, inputCov[j]?.[j] ?? 0);
+        varianceContributions[i]![j] = contrib / varI;
+      }
+    }
+  }
+
+  return { covariance, stddev, varianceContributions };
+}
+
 /**
  * First-Order Second-Moment (FOSM) uncertainty propagation through y = fn(x).
  *
@@ -329,23 +401,9 @@ export function propagateFOSM(
     numEvaluations += fd.evals;
   }
 
-  const JSigma = matMul(J, inputCov);
-  const covariance = symmetrizeMatrix(matMulTransposeRight(JSigma, J));
   const m = y0.length;
   const n = inputMean.length;
-  const stddev = new Array<number>(m);
-  const varianceContributions: number[][] = Array.from({ length: m }, () => new Array<number>(n).fill(0));
-
-  for (let i = 0; i < m; i++) {
-    const varI = Math.max(0, covariance[i]![i]!);
-    stddev[i] = Math.sqrt(varI);
-    if (varI > 0) {
-      for (let j = 0; j < n; j++) {
-        const contrib = J[i]![j]! * J[i]![j]! * Math.max(0, inputCov[j]?.[j] ?? 0);
-        varianceContributions[i]![j] = contrib / varI;
-      }
-    }
-  }
+  const { covariance, stddev, varianceContributions } = computeFosmMoments(J, inputCov, m, n);
 
   return {
     mean: y0,
@@ -569,33 +627,85 @@ export function propagateFOSMArena(
     varianceContributions.set(stateName, pMap);
   }
 
-  for (let ti = 0; ti < nT; ti++) {
-    // Build J_t (nS x p)
-    const Jt: number[][] = Array.from({ length: nS }, (_, si) =>
-      Array.from({ length: p }, (__, j) => sens[j]![ti]![si]!),
-    );
-    const JtSigma = matMul(Jt, pCov);
-    const covT = symmetrizeMatrix(matMulTransposeRight(JtSigma, Jt));
-    if (fullCov) {
-      fullCov[ti] = covT;
+  const wFosm = nS > 0 && p > 0 ? getSimulateWasmSync() : null;
+  if (wFosm) {
+    const jacPtr = wFosm.alloc(nS * p * 8);
+    const covXPtr = wFosm.alloc(p * p * 8);
+    const outCovYPtr = wFosm.alloc(nS * nS * 8);
+    const outStdYPtr = wFosm.alloc(nS * 8);
+    const outContribPtr = wFosm.alloc(nS * p * 8);
+    try {
+      const covXView = new Float64Array(wFosm.memory.buffer, covXPtr, p * p);
+      for (let i = 0; i < p; i++) {
+        const off = i * p;
+        for (let j = 0; j < p; j++) covXView[off + j] = pCov[i]![j]!;
+      }
+      for (let ti = 0; ti < nT; ti++) {
+        const jacView = new Float64Array(wFosm.memory.buffer, jacPtr, nS * p);
+        for (let si = 0; si < nS; si++) {
+          const off = si * p;
+          for (let j = 0; j < p; j++) jacView[off + j] = sens[j]![ti]![si]!;
+        }
+        wFosm.uq_fosm_moments(0, jacPtr, covXPtr, nS, p, 0, outCovYPtr, outStdYPtr, outContribPtr);
+        const covYView = new Float64Array(wFosm.memory.buffer, outCovYPtr, nS * nS);
+        const stdYView = new Float64Array(wFosm.memory.buffer, outStdYPtr, nS);
+        const contribView = new Float64Array(wFosm.memory.buffer, outContribPtr, nS * p);
+
+        if (fullCov) {
+          fullCov[ti] = Array.from({ length: nS }, (_, si) => Array.from(covYView.subarray(si * nS, (si + 1) * nS)));
+        }
+        for (let si = 0; si < nS; si++) {
+          const v = Math.max(0, covYView[si * nS + si]!);
+          const sd = stdYView[si]!;
+          const mu = mean[ti]![si]!;
+          variance[ti]![si] = v;
+          stddev[ti]![si] = sd;
+          ciLo[ti]![si] = mu - z * sd;
+          ciHi[ti]![si] = mu + z * sd;
+
+          const stateName = baseRes.states[si] ?? `x${si}`;
+          const pMap = varianceContributions.get(stateName)!;
+          for (let j = 0; j < p; j++) {
+            pMap.get(randomVars[j]!.name)![ti] = contribView[si * p + j]!;
+          }
+        }
+      }
+    } finally {
+      wFosm.free(jacPtr);
+      wFosm.free(covXPtr);
+      wFosm.free(outCovYPtr);
+      wFosm.free(outStdYPtr);
+      wFosm.free(outContribPtr);
     }
+  } else {
+    for (let ti = 0; ti < nT; ti++) {
+      // Build J_t (nS x p)
+      const Jt: number[][] = Array.from({ length: nS }, (_, si) =>
+        Array.from({ length: p }, (__, j) => sens[j]![ti]![si]!),
+      );
+      const JtSigma = matMul(Jt, pCov);
+      const covT = symmetrizeMatrix(matMulTransposeRight(JtSigma, Jt));
+      if (fullCov) {
+        fullCov[ti] = covT;
+      }
 
-    for (let si = 0; si < nS; si++) {
-      const v = Math.max(0, covT[si]![si]!);
-      const sd = Math.sqrt(v);
-      const mu = mean[ti]![si]!;
-      variance[ti]![si] = v;
-      stddev[ti]![si] = sd;
-      ciLo[ti]![si] = mu - z * sd;
-      ciHi[ti]![si] = mu + z * sd;
+      for (let si = 0; si < nS; si++) {
+        const v = Math.max(0, covT[si]![si]!);
+        const sd = Math.sqrt(v);
+        const mu = mean[ti]![si]!;
+        variance[ti]![si] = v;
+        stddev[ti]![si] = sd;
+        ciLo[ti]![si] = mu - z * sd;
+        ciHi[ti]![si] = mu + z * sd;
 
-      const stateName = baseRes.states[si] ?? `x${si}`;
-      const pMap = varianceContributions.get(stateName)!;
-      if (v > 0) {
-        for (let j = 0; j < p; j++) {
-          const jVal = Jt[si]![j]!;
-          const frac = (jVal * jVal * Math.max(0, pCov[j]![j]!)) / v;
-          pMap.get(randomVars[j]!.name)![ti] = frac;
+        const stateName = baseRes.states[si] ?? `x${si}`;
+        const pMap = varianceContributions.get(stateName)!;
+        if (v > 0) {
+          for (let j = 0; j < p; j++) {
+            const jVal = Jt[si]![j]!;
+            const frac = (jVal * jVal * Math.max(0, pCov[j]![j]!)) / v;
+            pMap.get(randomVars[j]!.name)![ti] = frac;
+          }
         }
       }
     }

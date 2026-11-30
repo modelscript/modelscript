@@ -171,13 +171,13 @@ export const TransitCockpitInspector: React.FC<TransitCockpitInspectorProps> = (
         <div
           style={{ padding: "8px 12px", borderRadius: 6, backgroundColor: cardBg, border: `1px solid ${borderCol}` }}
         >
-          <div style={{ fontSize: 11, color: textMuted }}>Fleet Scheduled Trips</div>
+          <div style={{ fontSize: 12, color: textMuted }}>Fleet Scheduled Trips</div>
           <div style={{ fontSize: 16, fontWeight: 700, fontFamily: "monospace" }}>{trips.length} runs</div>
         </div>
         <div
           style={{ padding: "8px 12px", borderRadius: 6, backgroundColor: cardBg, border: `1px solid ${borderCol}` }}
         >
-          <div style={{ fontSize: 11, color: textMuted }}>Total Fleet Energy</div>
+          <div style={{ fontSize: 12, color: textMuted }}>Total Fleet Energy</div>
           <div
             style={{
               fontSize: 16,
@@ -192,7 +192,7 @@ export const TransitCockpitInspector: React.FC<TransitCockpitInspectorProps> = (
         <div
           style={{ padding: "8px 12px", borderRadius: 6, backgroundColor: cardBg, border: `1px solid ${borderCol}` }}
         >
-          <div style={{ fontSize: 11, color: textMuted }}>Peak Depot Demand</div>
+          <div style={{ fontSize: 12, color: textMuted }}>Peak Depot Demand</div>
           <div
             style={{
               fontSize: 16,
@@ -207,7 +207,7 @@ export const TransitCockpitInspector: React.FC<TransitCockpitInspectorProps> = (
         <div
           style={{ padding: "8px 12px", borderRadius: 6, backgroundColor: cardBg, border: `1px solid ${borderCol}` }}
         >
-          <div style={{ fontSize: 11, color: textMuted }}>Transformer Headroom</div>
+          <div style={{ fontSize: 12, color: textMuted }}>Transformer Headroom</div>
           <div style={{ fontSize: 16, fontWeight: 700, fontFamily: "monospace", color: "#3fb950" }}>
             {(1500 - peakDepotKw).toFixed(0)} kW
           </div>
@@ -221,7 +221,7 @@ export const TransitCockpitInspector: React.FC<TransitCockpitInspectorProps> = (
             <div style={{ fontWeight: 600, fontSize: 13 }}>
               Marey Time-Distance Trajectories (Departure Time → Arrival Distance)
             </div>
-            <div style={{ fontSize: 11, color: textMuted }}>
+            <div style={{ fontSize: 12, color: textMuted }}>
               Click any trajectory line to jump to GTFS stop_times definition
             </div>
           </div>
@@ -316,7 +316,7 @@ export const TransitCockpitInspector: React.FC<TransitCockpitInspectorProps> = (
             <div style={{ fontWeight: 600, fontSize: 13 }}>
               24-Hour Depot Fleet Charging Power Profile & Transformer Limit
             </div>
-            <div style={{ display: "flex", gap: 14, fontSize: 11 }}>
+            <div style={{ display: "flex", gap: 14, fontSize: 12 }}>
               <span style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
                 <span style={{ width: 12, height: 2, backgroundColor: "#f85149", borderTop: "2px dashed #f85149" }} />{" "}
                 1500 kW Capacity Limit

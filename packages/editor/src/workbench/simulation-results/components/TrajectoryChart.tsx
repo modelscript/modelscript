@@ -10,6 +10,7 @@ export interface TrajectoryChartProps {
   mergedChartData: Record<string, number | string>[];
   rawData?: Record<string, number | string>[] | undefined;
   xAxisVar: string;
+  xAxisLabel?: string | undefined;
   isNormalized: boolean;
   isLogScale: boolean;
   colorMode: "light" | "dark";
@@ -49,6 +50,7 @@ export const TrajectoryChart: React.FC<TrajectoryChartProps> = ({
   mergedChartData,
   rawData,
   xAxisVar,
+  xAxisLabel,
   isNormalized,
   isLogScale,
   yDomainOverride,
@@ -219,7 +221,10 @@ export const TrajectoryChart: React.FC<TrajectoryChartProps> = ({
   if (useCanvas && canvasDataset) {
     const isCrossplot = xAxisVar !== "time" && !sweepResults?.length && canvasDataKeys.keys.length > 0;
     return (
-      <div style={{ flex: 1, minHeight: 0, minWidth: 0, position: "relative" }} data-engine="canvas">
+      <div
+        style={{ flex: 1, width: "100%", height: "100%", minHeight: 0, minWidth: 0, position: "relative" }}
+        data-engine="canvas"
+      >
         <div style={{ position: "absolute", top: 0, bottom: 0, left: 0, right: 0 }}>
           <IndexedCanvasPlot
             dataset={canvasDataset}
@@ -252,7 +257,10 @@ export const TrajectoryChart: React.FC<TrajectoryChartProps> = ({
   }
 
   return (
-    <div style={{ flex: 1, minHeight: 0, minWidth: 0, position: "relative" }} data-engine="svg">
+    <div
+      style={{ flex: 1, width: "100%", height: "100%", minHeight: 0, minWidth: 0, position: "relative" }}
+      data-engine="svg"
+    >
       <div style={{ position: "absolute", top: 0, bottom: 0, left: 0, right: 0 }}>
         <ResponsiveContainer width="100%" height="100%" initialDimension={INITIAL_CHART_DIMENSION}>
           <LineChart data={displayData} onClick={onChartClick} margin={CHART_MARGIN}>
@@ -269,9 +277,19 @@ export const TrajectoryChart: React.FC<TrajectoryChartProps> = ({
               domain={X_DOMAIN}
               stroke="var(--color-fg-muted, #8b949e)"
               tick={{ fill: "var(--color-fg-muted, #8b949e)", fontSize: 11 }}
-              tickFormatter={(val) => (typeof val === "number" ? val.toFixed(2) : String(val))}
+              tickFormatter={(val) => {
+                if (typeof val !== "number") return String(val);
+                if (xAxisVar === "time" && xAxisLabel?.toLowerCase().includes("freq")) {
+                  if (val >= 1e9) return `${(val / 1e9).toFixed(1)}G`;
+                  if (val >= 1e6) return `${(val / 1e6).toFixed(0)}M`;
+                  if (val >= 1e3) return `${(val / 1e3).toFixed(0)}k`;
+                  return `${val.toFixed(0)}`;
+                }
+                if (Math.abs(val) > 0 && Math.abs(val) < 1e-3) return val.toExponential(1);
+                return val.toFixed(2);
+              }}
               label={{
-                value: xAxisVar === "time" ? "time (s)" : xAxisVar,
+                value: xAxisVar === "time" ? (xAxisLabel ?? "time (s)") : xAxisVar,
                 position: "insideBottom",
                 offset: -20,
                 fill: "var(--color-fg-muted, #8b949e)",
@@ -329,6 +347,7 @@ export const TrajectoryChart: React.FC<TrajectoryChartProps> = ({
               content={
                 <CustomInspectionTooltip
                   xAxisVar={xAxisVar}
+                  xAxisLabel={xAxisLabel}
                   minMaxMap={minMaxMap}
                   isNormalized={isNormalized}
                   isComparingBaseline={isComparingBaseline}

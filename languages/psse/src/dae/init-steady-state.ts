@@ -10,7 +10,7 @@
 
 import { solvePowerFlow } from "../solver/ac-powerflow.js";
 import type { BusRecord, GeneratorRecord, PsseCase, PsseDyrRecord } from "../types.js";
-import { computeQuadraticSatCoeffs, evalQuadraticSat } from "./blocks.js";
+import { computeQuadraticSatCoeffs, evalExponentialSat, evalQuadraticSat } from "./blocks.js";
 
 export interface SolvedBusPoint {
   busNumber: number;
@@ -205,10 +205,27 @@ export function computeSteadyStateInit(psseCase: PsseCase): PsseSteadyStateSolut
       const xl = Math.max(0.0, Math.min(xdpp * 0.9, np["Xl"] ?? Math.min(0.14, xdpp * 0.7)));
       const s10 = Math.max(0.0, np["S10"] ?? 0.0);
       const s12 = Math.max(0.0, np["S12"] ?? 0.0);
+      const isSalient = modelUpper === "GENSAL" || modelUpper === "GENSAE";
+      const isExpSat = modelUpper === "GENROE" || modelUpper === "GENSAE";
+      const isGentpj = modelUpper === "GENTPJ" || modelUpper === "GENTPJ1" || modelUpper === "GENTPJU1";
+      const kis = isGentpj ? Math.max(0.0, np["Kis"] ?? 0.05) : 0.0;
 
-      // Internal Eq phasor behind Ra + j*Xq gives exact rotor angle delta0
-      const eqr = busSol.vr + ra * irNet - xq * iiNet;
-      const eqi = busSol.vi + ra * iiNet + xq * irNet;
+      // Rotational-invariant air-gap flux |V + (Ra + j*Xl)*I| (+ Kis*|I| for GENTPJ)
+      const psiAgR = busSol.vr + ra * irNet - xl * iiNet;
+      const psiAgI = busSol.vi + ra * iiNet + xl * irNet;
+      const eAg = Math.hypot(psiAgR, psiAgI);
+      const iMag = Math.hypot(irNet, iiNet);
+      const eSatArg = eAg + kis * iMag;
+      const satCoeffs = computeQuadraticSatCoeffs(1.0, s10, 1.2, s12);
+      const satVal = isExpSat ? evalExponentialSat(eSatArg, 1.0, s10, 1.2, s12) : evalQuadraticSat(eSatArg, satCoeffs);
+
+      // Include q-axis saturation on Xq for round-rotor machines so Ed' and Efd equilibrate with <1e-12 residual
+      const qSatRatio = (xq - xl) / Math.max(0.1, xd - xl);
+      const xqSat = isSalient ? xq : xqp + (xq - xqp) / (1.0 + satVal * qSatRatio);
+
+      // Internal Eq phasor behind Ra + j*Xq_sat gives exact rotor angle delta0
+      const eqr = busSol.vr + ra * irNet - xqSat * iiNet;
+      const eqi = busSol.vi + ra * iiNet + xqSat * irNet;
       const delta0 = Math.atan2(eqi, eqr);
 
       const sinD = Math.sin(delta0);
@@ -219,16 +236,12 @@ export function computeSteadyStateInit(psseCase: PsseCase): PsseSteadyStateSolut
       const iq0 = irNet * cosD + iiNet * sinD;
 
       const eqp0 = vq0 + ra * iq0 + xdp * id0;
-      const edp0 = vd0 + ra * id0 - xqp * iq0;
+      const edp0 = isSalient ? 0.0 : vd0 + ra * id0 - xqp * iq0;
       const psikd0 = eqp0 - (xdp - xl) * id0;
-      const psikq0 = edp0 + (xqp - xl) * iq0;
+      const psikq0 = isSalient ? (xq - xqpp) * iq0 : edp0 + (xqp - xl) * iq0;
       const psippd0 = vq0 + ra * iq0 + xdpp * id0;
       const psippq0 = vd0 + ra * id0 - xqpp * iq0;
 
-      // Air-gap flux saturation evaluation at initial steady state
-      const satCoeffs = computeQuadraticSatCoeffs(1.0, s10, 1.2, s12);
-      const eAg = Math.hypot(vq0 + ra * iq0 + xl * id0, vd0 + ra * id0 - xl * iq0);
-      const satVal = evalQuadraticSat(eAg, satCoeffs);
       const efd0 = eqp0 + (xd - xdp) * id0 + satVal * eqp0;
       const tm0 = psippd0 * iq0 + psippq0 * id0 + (xqpp - xdpp) * id0 * iq0;
 

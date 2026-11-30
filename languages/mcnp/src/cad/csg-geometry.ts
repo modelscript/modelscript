@@ -718,3 +718,177 @@ export function mcnpToCadAssembly(deck: McnpDeck): Assembly {
 
   return assembly(deck.title || "MCNP_Geometry", parts);
 }
+
+export interface McnpCameraTourSectionPlane {
+  axis: "x" | "y" | "z";
+  offset?: number | undefined;
+  autoSweep?: boolean | undefined;
+}
+
+export interface McnpCameraTourStop {
+  id: string;
+  label: string;
+  subtitle?: string | undefined;
+  position: [number, number, number];
+  target: [number, number, number];
+  durationSec: number;
+  holdSec?: number | undefined;
+  highlightComponent?: string | undefined;
+  sectionPlane?: McnpCameraTourSectionPlane | undefined;
+}
+
+export interface McnpCameraTour {
+  id: string;
+  title: string;
+  sourceFormat?: string | undefined;
+  stops: McnpCameraTourStop[];
+  loop?: boolean | undefined;
+}
+
+function surfaceApproxBBox(surf: McnpSurfaceCard): BoundingBox3D | null {
+  const p = surf.params;
+  switch (surf.type) {
+    case "SO": {
+      const r = Math.abs(p[0] ?? 1);
+      return { xmin: -r, xmax: r, ymin: -r, ymax: r, zmin: -r, zmax: r };
+    }
+    case "S":
+    case "SPH": {
+      const [x = 0, y = 0, z = 0, rRaw = 1] = p;
+      const r = Math.abs(rRaw);
+      return { xmin: x - r, xmax: x + r, ymin: y - r, ymax: y + r, zmin: z - r, zmax: z + r };
+    }
+    case "RPP": {
+      const [xmin = 0, xmax = 0, ymin = 0, ymax = 0, zmin = 0, zmax = 0] = p;
+      return { xmin, xmax, ymin, ymax, zmin, zmax };
+    }
+    case "RCC": {
+      const [vx = 0, vy = 0, vz = 0, hx = 0, hy = 0, hz = 1, r = 1] = p;
+      return {
+        xmin: Math.min(vx, vx + hx) - r,
+        xmax: Math.max(vx, vx + hx) + r,
+        ymin: Math.min(vy, vy + hy) - r,
+        ymax: Math.max(vy, vy + hy) + r,
+        zmin: Math.min(vz, vz + hz) - r,
+        zmax: Math.max(vz, vz + hz) + r,
+      };
+    }
+    default:
+      return null;
+  }
+}
+
+/**
+ * Generates a core-to-shielding CSG cutaway camera flythrough tour from MCNP cell bounds.
+ */
+export function mcnpToCameraTour(
+  title: string,
+  cells: readonly { id: number; material: number; bbox?: BoundingBox3D }[],
+  overallBBox?: BoundingBox3D,
+): McnpCameraTour | null {
+  let xmin = overallBBox?.xmin ?? Infinity;
+  let xmax = overallBBox?.xmax ?? -Infinity;
+  let ymin = overallBBox?.ymin ?? Infinity;
+  let ymax = overallBBox?.ymax ?? -Infinity;
+  let zmin = overallBBox?.zmin ?? Infinity;
+  let zmax = overallBBox?.zmax ?? -Infinity;
+
+  for (const c of cells) {
+    if (!c.bbox) continue;
+    if (c.bbox.xmin < xmin) xmin = c.bbox.xmin;
+    if (c.bbox.xmax > xmax) xmax = c.bbox.xmax;
+    if (c.bbox.ymin < ymin) ymin = c.bbox.ymin;
+    if (c.bbox.ymax > ymax) ymax = c.bbox.ymax;
+    if (c.bbox.zmin < zmin) zmin = c.bbox.zmin;
+    if (c.bbox.zmax > zmax) zmax = c.bbox.zmax;
+  }
+
+  if (!Number.isFinite(xmin)) return null;
+
+  const cx = (xmin + xmax) * 0.5;
+  const cy = (ymin + ymax) * 0.5;
+  const cz = (zmin + zmax) * 0.5;
+  const radius = Math.max(1, Math.hypot(xmax - xmin, ymax - ymin, zmax - zmin) * 0.5);
+  const coreCell = cells[0];
+  const coreBBox = coreCell?.bbox;
+  const coreTarget: [number, number, number] = coreBBox
+    ? [
+        (coreBBox.xmin + coreBBox.xmax) * 0.5,
+        (coreBBox.ymin + coreBBox.ymax) * 0.5,
+        (coreBBox.zmin + coreBBox.zmax) * 0.5,
+      ]
+    : [cx, cy, cz];
+  const coreSpan = coreBBox
+    ? Math.max(
+        1,
+        Math.hypot(coreBBox.xmax - coreBBox.xmin, coreBBox.ymax - coreBBox.ymin, coreBBox.zmax - coreBBox.zmin) * 0.5,
+      )
+    : radius * 0.5;
+
+  const stops: McnpCameraTourStop[] = [
+    {
+      id: "mcnp-overview",
+      label: title || "MCNP CSG Geometry",
+      subtitle: `${cells.length} active cells`,
+      position: [cx + radius * 1.45, cy + radius * 0.92, cz + radius * 1.45],
+      target: [cx, cy, cz],
+      durationSec: 2.4,
+      holdSec: 1.2,
+    },
+    {
+      id: "mcnp-core-cutaway",
+      label: coreCell ? `Core Cell ${coreCell.id} (M${coreCell.material})` : "Core Cutaway",
+      subtitle: "Live Y-axis section sweep",
+      position: [coreTarget[0] + coreSpan * 1.65, coreTarget[1] + coreSpan * 0.95, coreTarget[2] + coreSpan * 1.65],
+      target: coreTarget,
+      durationSec: 2.5,
+      holdSec: 2.0,
+      sectionPlane: { axis: "y", offset: 0, autoSweep: true },
+    },
+    {
+      id: "mcnp-shielding-orbit",
+      label: "Shielding Reverse Orbit",
+      subtitle: `${cells.length} CSG zones`,
+      position: [cx - radius * 1.38, cy + radius * 0.85, cz - radius * 1.28],
+      target: [cx, cy, cz],
+      durationSec: 2.5,
+      holdSec: 1.1,
+    },
+  ];
+
+  return {
+    id: `mcnp:${title || "deck"}:${cells.length}:${radius.toFixed(1)}`,
+    title: `${title || "MCNP"} CSG Flythrough`,
+    sourceFormat: "mcnp",
+    stops,
+    loop: true,
+  };
+}
+
+/**
+ * Convenience wrapper building a `McnpCameraTour` directly from a parsed `McnpDeck`.
+ */
+export function mcnpDeckToCameraTour(deck: McnpDeck): McnpCameraTour | null {
+  const cells: Array<{ id: number; material: number; bbox?: BoundingBox3D }> = [];
+  for (const cell of deck.cells.values()) {
+    const isGraveyard = Object.values(cell.imp).some((v) => v === 0);
+    if (isGraveyard || !cell.csg) continue;
+    let bbox: BoundingBox3D | undefined;
+    if (cell.csg.kind === "surface") {
+      const surf = deck.surfaces.get(cell.csg.id);
+      if (surf) bbox = surfaceApproxBBox(surf) ?? undefined;
+    } else if (cell.csg.kind === "intersection" && cell.csg.operands.length > 0) {
+      for (const op of cell.csg.operands) {
+        if (op.kind === "surface" && op.sense === -1) {
+          const surf = deck.surfaces.get(op.id);
+          if (surf) {
+            bbox = surfaceApproxBBox(surf) ?? undefined;
+            if (bbox) break;
+          }
+        }
+      }
+    }
+    cells.push({ id: cell.id, material: cell.materialId, ...(bbox ? { bbox } : {}) });
+  }
+  return mcnpToCameraTour(deck.title || "MCNP Geometry", cells);
+}

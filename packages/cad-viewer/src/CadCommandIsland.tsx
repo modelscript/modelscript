@@ -3,7 +3,7 @@
 import { EyeIcon, ScreenFullIcon, SlidersIcon, StackIcon } from "@primer/octicons-react";
 import React, { useEffect, useRef, useState } from "react";
 
-export type CadGizmoMode = "select" | "translate" | "rotate" | "scale" | "tag_face" | "mate";
+export type CadGizmoMode = "select" | "translate" | "rotate" | "scale" | "tag_face" | "mate" | "measure";
 
 export interface CadCommandIslandProps {
   dark: boolean;
@@ -42,6 +42,10 @@ export interface CadCommandIslandProps {
   hasCaeContext: boolean;
   /** Reset / re-frame 3D camera to fit unobstructed viewport */
   onResetCamera?: (() => void) | undefined;
+  /** Structure-driven camera flythrough tour toggle */
+  hasTour?: boolean | undefined;
+  isTourPlaying?: boolean | undefined;
+  onToggleTour?: (() => void) | undefined;
   /** Optional standalone VR / WebXR trigger (only when NOT hosted under workbench topbar) */
   onOpenVrRotunda?: (() => void) | undefined;
   canEnterWebXr?: boolean | undefined;
@@ -144,6 +148,22 @@ const IconMate = () => (
   </svg>
 );
 
+const IconRuler = () => (
+  <svg
+    width="13"
+    height="13"
+    viewBox="0 0 16 16"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="1.6"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+  >
+    <path d="M2.5 11.5l9-9 2 2-9 9-2-2z" />
+    <path d="M6.5 7.5l1.2 1.2M8.5 5.5l1.2 1.2M4.5 9.5l1.2 1.2" />
+  </svg>
+);
+
 const IconSection = () => (
   <svg
     width="13"
@@ -158,6 +178,19 @@ const IconSection = () => (
     <path d="M2 13L13 2" />
     <path d="M5 13h8V5" strokeDasharray="2 2" />
     <rect x="2.5" y="2.5" width="5.5" height="5.5" rx="1" />
+  </svg>
+);
+
+const IconPlayTour = () => (
+  <svg width="13" height="13" viewBox="0 0 16 16" fill="currentColor">
+    <path d="M4.2 2.8a.6.6 0 0 1 .9-.5l8.2 5.2a.6.6 0 0 1 0 1l-8.2 5.2a.6.6 0 0 1-.9-.5V2.8z" />
+  </svg>
+);
+
+const IconPauseTour = () => (
+  <svg width="13" height="13" viewBox="0 0 16 16" fill="currentColor">
+    <rect x="3.5" y="2.8" width="3.2" height="10.4" rx="0.8" />
+    <rect x="9.3" y="2.8" width="3.2" height="10.4" rx="0.8" />
   </svg>
 );
 
@@ -198,6 +231,9 @@ export const CadCommandIsland: React.FC<CadCommandIslandProps> = ({
   onToggleDrawer,
   hasCaeContext,
   onResetCamera,
+  hasTour,
+  isTourPlaying,
+  onToggleTour,
   onOpenVrRotunda,
   canEnterWebXr,
   onEnterWebXr,
@@ -233,7 +269,6 @@ export const CadCommandIsland: React.FC<CadCommandIslandProps> = ({
   const activeBorder = "rgba(8, 145, 178, 0.45)";
   const activeFg = dark ? "#22d3ee" : "#0e7490";
 
-  const showTransformCluster = canTransform || canMate || canTagFace;
   const transformModes: Array<{ mode: CadGizmoMode; label: string; title: string; icon: React.ReactNode }> = [
     { mode: "select", label: "Select", title: "Select mode (Esc)", icon: <IconCursor /> },
     ...(canTransform
@@ -256,7 +291,9 @@ export const CadCommandIsland: React.FC<CadCommandIslandProps> = ({
           },
         ]
       : []),
+    { mode: "measure", label: "Measure", title: "Measure 3D distance & angle (D)", icon: <IconRuler /> },
   ];
+  const showTransformCluster = transformModes.length > 0;
 
   const isSectionActive = clipAxis !== "none";
   const activeDisplayCount =
@@ -527,10 +564,13 @@ export const CadCommandIsland: React.FC<CadCommandIslandProps> = ({
         style={{
           display: "inline-flex",
           alignItems: "center",
+          justifyContent: "center",
+          flexWrap: "wrap",
           gap: 2,
-          height: 38,
-          padding: "0 6px",
+          minHeight: 36,
+          padding: "3px 6px",
           maxWidth: "100%",
+          boxSizing: "border-box",
           borderRadius: "var(--ms-radius-lg, 12px)",
           background: surfaceBg,
           backdropFilter: "blur(16px)",
@@ -622,6 +662,24 @@ export const CadCommandIsland: React.FC<CadCommandIslandProps> = ({
             {hasCaeContext ? <SlidersIcon size={13} /> : <StackIcon size={13} />}
             <span>{compact ? `${partCount}` : hasCaeContext ? `Parts & CAE` : `Parts (${partCount})`}</span>
           </button>
+        )}
+
+        {/* Structure-driven Camera Flythrough Tour */}
+        {hasTour && onToggleTour && (
+          <>
+            <span style={{ width: 1, height: 16, background: dividerCol, margin: "0 3px", flexShrink: 0 }} />
+            <button
+              type="button"
+              data-testid="cad-toggle-tour"
+              aria-pressed={Boolean(isTourPlaying)}
+              title={isTourPlaying ? "Pause 3D camera flythrough" : "Play structure-driven 3D camera flythrough"}
+              onClick={onToggleTour}
+              style={btnBase(Boolean(isTourPlaying))}
+            >
+              {isTourPlaying ? <IconPauseTour /> : <IconPlayTour />}
+              {!compact && <span>{isTourPlaying ? "Pause" : "Flythrough"}</span>}
+            </button>
+          </>
         )}
 
         {/* Fit / Reset 3D Camera */}

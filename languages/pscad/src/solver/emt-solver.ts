@@ -47,9 +47,10 @@ import {
   type EmtNetworkStampContext,
 } from "./emt-network-stamp.js";
 import {
+  applySaturableXfmrCompensation,
   applySurgeArresterCompensation,
   stepOltcTapChangers,
-  stepSaturableTransformers,
+  updateSatXfmrTheveninVectors,
   updateSurgeArresterTheveninVectors,
 } from "./emt-nonlinear-elements.js";
 import {
@@ -170,6 +171,8 @@ export class EmtSolver {
   private readonly customBlockStates: CustomBlockRuntimeState[] = [];
   private readonly indMachineStates: IndMachineRuntimeState[] = [];
   private readonly satXfmrStates: SatXfmrRuntimeState[] = [];
+  private relayRuntimeStates: import("./emt-solver-types.js").RelayRuntimeState[] = [];
+  private pendingRelaySnapshot: PscadSnapshot["relayStates"] | undefined;
 
   // Coupled 3N x 3N phase-domain matrix, LU factors, sparse CCS & topology cache state
   private mat!: EmtNetworkMatrixState;
@@ -318,6 +321,7 @@ export class EmtSolver {
       sparseFactors: null,
       colPerm: undefined,
       zArresterPorts: new Float64Array(0),
+      zSatPorts: new Float64Array(0),
       luFactorizationCount: 0,
       luCacheHitsCount: 0,
     };
@@ -411,7 +415,16 @@ export class EmtSolver {
       vcStep: this.vcStep,
       companionBranches: this.companionBranches,
       bergeronLines: this.bergeronLines,
+      ulmLines: this.ulmLines,
+      nUlmLines: this.nUlmLines,
       syncGenerators: this.syncGenerators,
+      satXfmrStates: this.satXfmrStates,
+      bridgeRuntimeStates: this.bridgeRuntimeStates,
+      fmuStates: this.fmuStates,
+      indMachineStates: this.indMachineStates,
+      csmfEvaluator: this.csmfEvaluator,
+      relayRuntimeStates: this.relayRuntimeStates,
+      busSources: this.busSources,
       switchStates: this.switchStates,
     };
   }
@@ -490,6 +503,8 @@ export class EmtSolver {
       surgeArresters: this.surgeArresters,
       emtdcHostBridge: this.emtdcHostBridge,
       customBlockStates: this.customBlockStates,
+      busIdxMap: this.busIdxMap,
+      boundaryFeeds: this.options?.boundaryFeeds,
       resetConductanceMatrix: () => resetConductanceMatrix(mat),
       stampDiagonal: (pNode, g) => stampDiagonal(mat, pNode, g),
       stampEntry: (r, c, g) => stampEntry(mat, r, c, g),
@@ -506,15 +521,32 @@ export class EmtSolver {
           (rhs, out) => solveFromLU3Phase(mat, mat.LU3, mat.piv3, rhs, out),
           mat.zArresterPorts,
         );
+        mat.zSatPorts = updateSatXfmrTheveninVectors(
+          this.satXfmrStates,
+          mat.nPhaseNodes,
+          (rhs, out) => solveFromLU3Phase(mat, mat.LU3, mat.piv3, rhs, out),
+          mat.zSatPorts,
+        );
       },
       computeTopologyKey: (t) => computeTopologyKey(this.options, this.netlist, this.switchStates, this.oltcStates, t),
-      saveTopologyToCache: (key) => saveTopologyToCache(mat, this.surgeArresters, key),
+      saveTopologyToCache: (key) => saveTopologyToCache(mat, this.surgeArresters, key, this.satXfmrStates),
       injectCompanionHistory: (br) => injectCompanionHistory(mat.J3, br),
       computeCompanionDrop: (br, useV3Step) =>
         computeCompanionDrop(br, mat.v3Step, this.vaStep, this.vbStep, this.vcStep, useV3Step),
       onSteadyStateFactorized: (activeTopoKey) => {
-        mat.luValid = true;
-        mat.activeTopoKey = activeTopoKey;
+        if (
+          this.bridgeRuntimeStates.length > 0 ||
+          this.indMachineStates.length > 0 ||
+          this.fmuStates.length > 0 ||
+          this.customBlockStates.length > 0
+        ) {
+          mat.luCache.clear();
+          mat.luValid = false;
+          mat.activeTopoKey = "";
+        } else {
+          mat.luValid = true;
+          mat.activeTopoKey = activeTopoKey;
+        }
       },
     });
   }
@@ -525,6 +557,7 @@ export class EmtSolver {
    */
   public applySnapshot(snapshot: PscadSnapshot): void {
     this.snapshotApplied = true;
+    this.pendingRelaySnapshot = snapshot.relayStates;
     applyEmtSnapshot(this.createSnapshotContext(), snapshot);
     this.mat.luValid = false;
   }
@@ -721,6 +754,8 @@ export class EmtSolver {
     const nPhaseNodes = this.mat.nPhaseNodes;
     const nArr = this.surgeArresters.length;
     const arrM = nArr * 3;
+    const nSat = this.satXfmrStates.length;
+    const satM = nSat * 3;
 
     const relayRuntimeStates = initProtectionRelayStates(
       this.netlist,
@@ -731,6 +766,18 @@ export class EmtSolver {
       this.omega,
       this.timeStepSec,
     );
+    this.relayRuntimeStates = relayRuntimeStates;
+    if (this.pendingRelaySnapshot) {
+      applyEmtSnapshot(this.createSnapshotContext(), {
+        formatVersion: "1.0",
+        timestampSec: 0,
+        nominalFrequencyHz: this.omega / (2 * Math.PI),
+        busVoltages: {},
+        branchHistories: {},
+        relayStates: this.pendingRelaySnapshot,
+      });
+      this.pendingRelaySnapshot = undefined;
+    }
 
     const mmcInit = initMmcRuntimeStates(
       this.netlist,
@@ -757,6 +804,14 @@ export class EmtSolver {
       arrRes: arrM > 0 ? new Float64Array(arrM) : null,
       arrDelta: arrM > 0 ? new Float64Array(arrM) : null,
       arrJac: arrM > 0 ? new Float64Array(arrM * arrM) : null,
+      nSat,
+      satM,
+      satV0: satM > 0 ? new Float64Array(satM) : null,
+      satCurr: satM > 0 ? new Float64Array(satM) : null,
+      satRes: satM > 0 ? new Float64Array(satM) : null,
+      satDelta: satM > 0 ? new Float64Array(satM) : null,
+      satJac: satM > 0 ? new Float64Array(satM * satM) : null,
+      preStepBranchHist: new Float64Array(this.companionBranches.length * 9),
       switchedBusInterpolation: new Map<number, number>(),
       relayRuntimeStates,
       mmcRuntimeStates: mmcInit.mmcRuntimeStates,
@@ -803,25 +858,50 @@ export class EmtSolver {
       // 3. Assemble coupled 3N x 3N conductance matrix on topology key miss (cache hit swaps LU in O(1))
       const topoKey = ensureConductanceMatrixFactorized(this.stampCtx, t);
 
-      // 3b. True dt/2 CDA half-step (Backward Euler at t - 0.5*dt) to resynchronize onto the main grid
-      if (this.enableCda && cdaCounter === 2 && k > 0 && mat.luValid) {
-        executeCdaHalfStep(this.switchingCtx, t, k, anyFaultActive, mmcRuntimeStates);
-        this.chatterDampedCount++;
-        cdaCounter = 1;
+      // Snapshot pre-step companion branch histories prior to CDA or switching rollback so
+      // rollback interpolation operates strictly from pre-step state without double-advancing.
+      const needCda = this.enableCda && cdaCounter === 2 && k > 0 && mat.luValid;
+      const needRollback = !needCda && k > 0 && switchedBusInterpolation.size > 0 && this.enableSwitchingInterpolation;
+      if (needCda || needRollback) {
+        for (let bi = 0; bi < this.companionBranches.length; bi++) {
+          const br = this.companionBranches[bi]!;
+          const off = bi * 9;
+          state.preStepBranchHist[off + 0] = br.iHistA;
+          state.preStepBranchHist[off + 1] = br.iHistB;
+          state.preStepBranchHist[off + 2] = br.iHistC;
+          state.preStepBranchHist[off + 3] = br.vCapA ?? 0.0;
+          state.preStepBranchHist[off + 4] = br.vCapB ?? 0.0;
+          state.preStepBranchHist[off + 5] = br.vCapC ?? 0.0;
+          state.preStepBranchHist[off + 6] = br.iPrevA ?? 0.0;
+          state.preStepBranchHist[off + 7] = br.iPrevB ?? 0.0;
+          state.preStepBranchHist[off + 8] = br.iPrevC ?? 0.0;
+        }
       }
 
-      // 4. Switching rollback double-interpolation (if topology toggled sub-step at t_sw = tPrev + alpha*dt)
-      const hasPreSwitchSolution = executeSwitchingRollbackInterpolation(
-        this.switchingCtx,
-        t,
-        k,
-        prevTopoKey,
-        topoKey,
-        anyFaultActive,
-        mmcRuntimeStates,
-        switchedBusInterpolation,
-        state,
-      );
+      // 3b. Marti–Lin CDA: two consecutive dt/2 Backward-Euler sub-steps (tPrev -> tHalf -> t)
+      // Mutually exclusive with executeSwitchingRollbackInterpolation on the same switching event.
+      let executedCdaThisStep = false;
+      if (needCda) {
+        executeCdaHalfStep(this.switchingCtx, t, k, anyFaultActive, mmcRuntimeStates, state);
+        executedCdaThisStep = true;
+        this.chatterDampedCount++;
+        cdaCounter = 0;
+      }
+
+      // 4. Switching rollback double-interpolation (when CDA did not handle this switching event)
+      const hasPreSwitchSolution =
+        !executedCdaThisStep &&
+        executeSwitchingRollbackInterpolation(
+          this.switchingCtx,
+          t,
+          k,
+          prevTopoKey,
+          topoKey,
+          anyFaultActive,
+          mmcRuntimeStates,
+          switchedBusInterpolation,
+          state,
+        );
 
       // 4b. Assemble 3-phase injection currents J3 at t_k and advance main-step sources/lines
       assembleDynamicInjections(this.stampCtx, t, k, true, anyFaultActive, mmcRuntimeStates);
@@ -841,12 +921,24 @@ export class EmtSolver {
         );
       }
 
-      // Record per-phase bus voltages with optional sub-step switching interpolation
+      // 5c. Implicit Saturable Transformer Magnetizing Branch Newton-Raphson Compensation (unconditionally stable for L_th > L_sat)
+      if (state.satM > 0) {
+        this.coupledNonlinearIterationsCount += applySaturableXfmrCompensation(
+          this.satXfmrStates,
+          mat.zSatPorts,
+          mat.nPhaseNodes,
+          this.timeStepSec,
+          mat.v3Step,
+          state,
+        );
+      }
+
+      // Record per-phase bus voltages with optional sub-step switching interpolation (skipped when CDA ran 2x dt/2 BE)
       for (let i = 0; i < n; i++) {
         let va = mat.v3Step[3 * i + 0]!;
         let vb = mat.v3Step[3 * i + 1]!;
         let vc = mat.v3Step[3 * i + 2]!;
-        const swAlpha = k > 0 ? switchedBusInterpolation.get(i) : undefined;
+        const swAlpha = !executedCdaThisStep && k > 0 ? switchedBusInterpolation.get(i) : undefined;
         if (swAlpha !== undefined && this.enableSwitchingInterpolation) {
           if (hasPreSwitchSolution) {
             va = swAlpha * vPreStep3[3 * i + 0]! + (1.0 - swAlpha) * va;
@@ -879,12 +971,14 @@ export class EmtSolver {
       }
 
       // 6, 6b, 6b2. Update companion branches, Bergeron, ULM, and N-conductor ULM histories
-      const isCdaActive = cdaCounter > 0;
-      if (isCdaActive) {
+      const isCdaActive = !executedCdaThisStep && cdaCounter > 0;
+      if (executedCdaThisStep) {
+        this.chatterDampedCount++;
+      } else if (isCdaActive) {
         this.chatterDampedCount++;
         cdaCounter--;
       }
-      updateCompanionBranchesAndLines(this.switchingCtx, k, isCdaActive, switchedBusInterpolation);
+      updateCompanionBranchesAndLines(this.switchingCtx, k, isCdaActive, switchedBusInterpolation, executedCdaThisStep);
 
       // 6c. Update Park dq0 synchronous generator states & torsional shaft mechanics
       if (this.syncGenerators.length > 0) {
@@ -973,7 +1067,7 @@ export class EmtSolver {
         k,
       );
 
-      // Update induction machine slip & saturable transformer flux/magnetizing currents
+      // Update induction machine slip & rotor flux states (saturable xfmrs handled implicitly in Step 5c)
       if (this.indMachineStates.length > 0) {
         stepInductionMachines(
           this.indMachineStates,
@@ -985,9 +1079,6 @@ export class EmtSolver {
           t,
           k,
         );
-      }
-      if (this.satXfmrStates.length > 0) {
-        stepSaturableTransformers(this.satXfmrStates, this.vaStep, this.vbStep, this.vcStep, this.timeStepSec);
       }
 
       // Step CSMF control block network

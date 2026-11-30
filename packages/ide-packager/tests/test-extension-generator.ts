@@ -75,7 +75,7 @@ async function main() {
   assert.strictEqual(pkg.contributes.languages.length, 2);
   assert.strictEqual(pkg.contributes.languages[0].id, "calc");
   assert.strictEqual(pkg.contributes.languages[1].id, "minijson");
-  assert.strictEqual(pkg.contributes.customEditors.length, 8);
+  assert.strictEqual(pkg.contributes.customEditors.length, 20);
   assert.strictEqual(pkg.contributes.customEditors[0].viewType, "calc.diagramEditor");
   assert.strictEqual(pkg.contributes.customEditors[1].viewType, "minijson.diagramEditor");
   assert.strictEqual(pkg.contributes.customEditors[2].viewType, "modelscript.spatialCanvas");
@@ -84,7 +84,43 @@ async function main() {
   assert.strictEqual(pkg.contributes.customEditors[5].viewType, "modelscript.sspViewer");
   assert.strictEqual(pkg.contributes.customEditors[6].viewType, "modelscript.gcodeViewer");
   assert.strictEqual(pkg.contributes.customEditors[7].viewType, "modelscript.tabularPlotViewer");
+  const customEditorViewTypes = new Set(pkg.contributes.customEditors.map((ce: any) => ce.viewType));
+  for (const expectedVt of [
+    "modelscript.reactionCoordinateEditor",
+    "modelscript.climateRasterEditor",
+    "modelscript.seismicViewer",
+    "modelscript.waterDiffEditor",
+    "modelscript.crystallographyEditor",
+    "modelscript.tokamakEquilibriumEditor",
+    "modelscript.fitsImageEditor",
+    "modelscript.acceleratorLatticeEditor",
+    "modelscript.hepEventEditor",
+    "modelscript.quantumChemistryEditor",
+    "modelscript.neuralSpikeEditor",
+    "modelscript.opticalBenchEditor",
+  ]) {
+    assert.ok(customEditorViewTypes.has(expectedVt), `Expected customEditor ${expectedVt}`);
+  }
   assert.ok(pkg.contributes.notebooks);
+  assert.ok(Array.isArray(pkg.contributes.notebookRenderer) && pkg.contributes.notebookRenderer.length > 0);
+  assert.strictEqual(pkg.contributes.notebookRenderer[0].entrypoint, "./dist/notebook-renderer.js");
+  assert.deepStrictEqual(pkg.contributes.notebookRenderer[0].mimeTypes, ["application/x.modelscript-diagram"]);
+  assert.deepStrictEqual(pkg.contributes["markdown.previewScripts"], ["./dist/markdown-preview.js"]);
+  const sidebarViews = pkg.contributes.views?.["modelscript-sidebar"] ?? [];
+  assert.ok(
+    sidebarViews.some((v: any) => v.id === "modelscript.trainingStudio" && v.type === "webview"),
+    "Expected modelscript.trainingStudio sidebar webview",
+  );
+  const commandIds = new Set((pkg.contributes.commands ?? []).map((c: any) => c.command));
+  for (const expectedCmd of [
+    "modelscript.libraryView.importUrl",
+    "modelscript.trainingStudio.open",
+    "modelscript.trainingStudio.toggleGroupIdOverlay",
+    "modelscript.trainingStudio.setComputeDialM",
+    "modelscript.trainingStudio.queryDiskAnn",
+  ]) {
+    assert.ok(commandIds.has(expectedCmd), `Expected command ${expectedCmd}`);
+  }
   assert.ok(pkg.contributes.menus["editor/title"]);
   const openDiagMenu = pkg.contributes.menus["editor/title"].find((m: any) => m.command === "modelscript.openDiagram");
   assert.ok(openDiagMenu, "Expected modelscript.openDiagram in editor/title menus");
@@ -151,6 +187,15 @@ async function main() {
   const filePaths = files.map((f) => f.path);
   assert.ok(filePaths.includes("package.json"));
   assert.ok(filePaths.includes(".vscodeignore"), "Expected .vscodeignore to be generated");
+  const vscodeignoreFile = files.find((f) => f.path === ".vscodeignore");
+  assert.ok(vscodeignoreFile);
+  const vscodeignoreText =
+    typeof vscodeignoreFile.content === "string"
+      ? vscodeignoreFile.content
+      : new TextDecoder().decode(vscodeignoreFile.content);
+  for (const pat of ["coverage/**", "ctrf/**", "tests/**", "node_modules/**"]) {
+    assert.ok(vscodeignoreText.includes(pat), `Expected .vscodeignore to include ${pat}`);
+  }
   assert.ok(filePaths.includes("tsconfig.json"));
   assert.ok(filePaths.includes("src/extension.ts"));
   assert.ok(filePaths.includes("language-configuration-calc.json"));

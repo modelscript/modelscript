@@ -211,7 +211,20 @@ export function registerCustomEditors(
         ? langPrefix
         : langPrefix === "simpack" || langPrefix === "adams" || langPrefix === "gensys"
           ? "multibody"
-          : "cad";
+          : langPrefix === "pscad" ||
+              langPrefix === "psse" ||
+              langPrefix === "owl2" ||
+              langPrefix === "sysml2" ||
+              langPrefix === "sysml" ||
+              langPrefix === "modelica" ||
+              langPrefix === "ssp" ||
+              langPrefix === "csv" ||
+              langPrefix === "simulink" ||
+              langPrefix === "spice" ||
+              langPrefix === "atp" ||
+              langPrefix === "scl"
+            ? "diagram"
+            : "cad";
     context.subscriptions.push(
       vscode.window.registerCustomEditorProvider(vt, withVrHandoffProvider(diagramProvider, kind), {
         webviewOptions: { retainContextWhenHidden: true },
@@ -390,7 +403,7 @@ export function registerCustomEditors(
   );
 
   // 6. Declarative Language DSL UI Panels (`languages/<lang>/src/ui/*`)
-  void registerDslUiPanels(context, client).catch((err) => {
+  void registerDslUiPanels(context, client, new Set([NmodlEditorProvider.viewType])).catch((err) => {
     console.warn("[ide-client] Failed to register DSL UI panels:", err);
   });
 

@@ -19,69 +19,73 @@ export const ModelScriptEditorLoadingScreen: React.FC<ModelScriptEditorLoadingSc
   loadingProgress = 0,
   loadingMessage = "Loading…",
   contained = false,
-}) => (
-  <div
-    id={contained ? undefined : "editor-app-loader"}
-    data-testid={contained ? "editor-contained-loader" : undefined}
-    style={{
-      position: contained ? "absolute" : "fixed",
-      inset: 0,
-      display: "flex",
-      flexDirection: "column",
-      alignItems: "center",
-      justifyContent: "center",
-      backgroundColor: colorMode === "dark" ? "var(--color-bg-primary, #0b0f17)" : "var(--color-bg-primary, #ffffff)",
-      backgroundImage: [
-        "radial-gradient(ellipse 60% 40% at 50% 0%, var(--ms-glow-cyan, rgba(8, 145, 178, 0.14)) 0%, transparent 70%)",
-        "radial-gradient(ellipse 40% 30% at 100% 100%, var(--ms-glow-cyan, rgba(8, 145, 178, 0.14)) 0%, transparent 70%)",
-        "linear-gradient(to bottom, transparent 0%, color-mix(in srgb, var(--color-bg-primary, #ffffff) 55%, transparent) 260px, var(--color-bg-primary, #ffffff) 560px)",
-        `linear-gradient(var(--ms-grid-line, ${colorMode === "dark" ? "rgba(255, 255, 255, 0.06)" : "rgba(15, 23, 42, 0.06)"}) 1px, transparent 1px)`,
-        `linear-gradient(90deg, var(--ms-grid-line, ${colorMode === "dark" ? "rgba(255, 255, 255, 0.06)" : "rgba(15, 23, 42, 0.06)"}) 1px, transparent 1px)`,
-      ].join(", "),
-      backgroundSize: "100% 100%, 100% 100%, 100% 100%, 48px 48px, 48px 48px",
-      backgroundRepeat: "no-repeat, no-repeat, no-repeat, repeat, repeat",
-      zIndex: contained ? 40 : 9999,
-      gap: 16,
-    }}
-  >
-    <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 10, marginBottom: 4 }}>
-      <img
-        src={colorMode === "dark" ? "/ms-logo-light.png" : "/ms-logo.png"}
-        alt="ModelScript"
-        height={36}
-        style={{ height: "36px", width: "auto", display: "block", borderRadius: "6px" }}
-        data-testid="editor-brand-icon"
-      />
-      <span
-        style={{
-          fontSize: 20,
-          fontWeight: 700,
-          letterSpacing: "-0.02em",
-          color: colorMode === "dark" ? "var(--fgColor-default, #f8fafc)" : "var(--fgColor-default, #0f172a)",
-        }}
-      >
-        ModelScript
-      </span>
-    </div>
+}) => {
+  const rawBaseUrl = (import.meta as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? "/";
+  const baseUrl = rawBaseUrl.endsWith("/") ? rawBaseUrl : `${rawBaseUrl}/`;
+  return (
     <div
+      id={contained ? undefined : "editor-app-loader"}
+      data-testid={contained ? "editor-contained-loader" : undefined}
       style={{
-        width: contained ? "min(260px, 72%)" : 300,
-        height: 6,
-        borderRadius: 3,
-        backgroundColor: "var(--borderColor-muted, var(--ms-divider))",
-        overflow: "hidden",
+        position: contained ? "absolute" : "fixed",
+        inset: 0,
+        display: "flex",
+        flexDirection: "column",
+        alignItems: "center",
+        justifyContent: "center",
+        backgroundColor: colorMode === "dark" ? "var(--color-bg-primary, #0b0f17)" : "var(--color-bg-primary, #ffffff)",
+        backgroundImage: [
+          "radial-gradient(ellipse 60% 40% at 50% 0%, var(--ms-glow-cyan, rgba(8, 145, 178, 0.14)) 0%, transparent 70%)",
+          "radial-gradient(ellipse 40% 30% at 100% 100%, var(--ms-glow-cyan, rgba(8, 145, 178, 0.14)) 0%, transparent 70%)",
+          "linear-gradient(to bottom, transparent 0%, color-mix(in srgb, var(--color-bg-primary, #ffffff) 55%, transparent) 260px, var(--color-bg-primary, #ffffff) 560px)",
+          `linear-gradient(var(--ms-grid-line, ${colorMode === "dark" ? "rgba(255, 255, 255, 0.06)" : "rgba(15, 23, 42, 0.06)"}) 1px, transparent 1px)`,
+          `linear-gradient(90deg, var(--ms-grid-line, ${colorMode === "dark" ? "rgba(255, 255, 255, 0.06)" : "rgba(15, 23, 42, 0.06)"}) 1px, transparent 1px)`,
+        ].join(", "),
+        backgroundSize: "100% 100%, 100% 100%, 100% 100%, 48px 48px, 48px 48px",
+        backgroundRepeat: "no-repeat, no-repeat, no-repeat, repeat, repeat",
+        zIndex: contained ? 40 : 9999,
+        gap: 16,
       }}
     >
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 10, marginBottom: 4 }}>
+        <img
+          src={`${baseUrl}${colorMode === "dark" ? "ms-logo-light.png" : "ms-logo.png"}`}
+          alt="ModelScript"
+          height={36}
+          style={{ height: "36px", width: "auto", display: "block", borderRadius: "6px" }}
+          data-testid="editor-brand-icon"
+        />
+        <span
+          style={{
+            fontSize: 20,
+            fontWeight: 700,
+            letterSpacing: "-0.02em",
+            color: colorMode === "dark" ? "var(--fgColor-default, #f8fafc)" : "var(--fgColor-default, #0f172a)",
+          }}
+        >
+          ModelScript
+        </span>
+      </div>
       <div
         style={{
-          width: `${loadingProgress}%`,
-          height: "100%",
+          width: contained ? "min(260px, 72%)" : 300,
+          height: 6,
           borderRadius: 3,
-          backgroundColor: "var(--ms-brand)",
-          transition: "width 0.3s ease",
+          backgroundColor: "var(--borderColor-muted, var(--ms-divider))",
+          overflow: "hidden",
         }}
-      />
+      >
+        <div
+          style={{
+            width: `${loadingProgress}%`,
+            height: "100%",
+            borderRadius: 3,
+            backgroundColor: "var(--ms-brand)",
+            transition: "width 0.3s ease",
+          }}
+        />
+      </div>
+      <span style={{ fontSize: 13, color: "var(--fgColor-muted, var(--ms-text-2))" }}>{loadingMessage}</span>
     </div>
-    <span style={{ fontSize: 13, color: "var(--fgColor-muted, var(--ms-text-2))" }}>{loadingMessage}</span>
-  </div>
-);
+  );
+};

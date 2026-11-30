@@ -2,7 +2,7 @@
 
 import { syncMagnetHighlightsDom } from "@modelscript/canvas/engine";
 import { rerouteEdgeOrthogonal, resolveNearestNodePortId } from "./canvas-edge-routing.js";
-import { enqueueDiagramAction, getCurrentOptions, toSchemaY } from "./canvas-state.js";
+import { enqueueDiagramAction, getCurrentOptions, getOptionsForGraph, toSchemaY } from "./canvas-state.js";
 import type { Cell, DiagramWindow, Edge, Graph, Node, PlacementData } from "./canvas-types.js";
 import { adaptSvgColors } from "./color-inversion.js";
 import {
@@ -154,8 +154,9 @@ export function attachPlacementAndWireTools(params: {
       lastPlacementTimestamp = now;
       const dataToPlace = placementData;
       clearPlacement();
-      const snappedX = Math.round(x / 20) * 20;
-      const snappedY = Math.round(y / 20) * 20;
+      const raster = getOptionsForGraph(g)?.snapGrid ?? getCurrentOptions()?.snapGrid ?? 20;
+      const snappedX = Math.round(x / raster) * raster;
+      const snappedY = Math.round(y / raster) * raster;
       const { width, height } = getTypicalNodeSize(g);
       // Trigger the bounce animation placeholder while the action is processed
       dropComponentGhost(g, snappedX, snappedY, dataToPlace.className, dataToPlace.iconSvg, isDark, width, height);
@@ -298,7 +299,7 @@ export function attachPlacementAndWireTools(params: {
         activeWireState.previewEdge.setTarget({ cell: snappedTarget.nodeId, port: snappedTarget.portId });
         syncWireToolHighlights(snappedTarget, { x: snappedTarget.x, y: snappedTarget.y });
       } else {
-        const raster = getCurrentOptions()?.snapGrid ?? 20;
+        const raster = getOptionsForGraph(g)?.snapGrid ?? getCurrentOptions()?.snapGrid ?? 20;
         const snappedX = Math.round(x / raster) * raster;
         const snappedY = Math.round(y / raster) * raster;
         activeWireState.previewEdge.setTarget({ x: snappedX, y: snappedY });
@@ -341,7 +342,7 @@ export function attachPlacementAndWireTools(params: {
       return;
     }
     if (wireToolActive && activeWireState) {
-      const raster = getCurrentOptions()?.snapGrid ?? 20;
+      const raster = getOptionsForGraph(g)?.snapGrid ?? getCurrentOptions()?.snapGrid ?? 20;
       const snappedX = Math.round(x / raster) * raster;
       const snappedY = Math.round(y / raster) * raster;
       activeWireState.waypoints.push({ x: snappedX, y: snappedY });

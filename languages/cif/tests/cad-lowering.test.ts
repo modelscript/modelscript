@@ -2,7 +2,7 @@
 
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { flattenCifLayout, lowerCifToCadAssembly } from "../src/cad/index.js";
+import { cifLayoutToCameraTour, flattenCifLayout, lowerCifToCadAssembly } from "../src/cad/index.js";
 import { cifToDae } from "../src/dae/index.js";
 import { parseCif } from "../src/parser/index.js";
 
@@ -95,5 +95,30 @@ describe("CIF 2.0 CAD Geometry & DAE Parasitic Lowering", () => {
     assert.ok(daeRes.parasitics["CMF"]);
     assert.ok(daeRes.parasitics["CPG"].capacitanceFf > 0);
     assert.ok(daeRes.parasitics["CMF"].rcDelayPs > 0);
+  });
+
+  it("generates a CIF mask-layer 3D camera flythrough tour", () => {
+    const doc = parseCif(`
+      DS 1 100/1;
+        L CWN;
+        B 14 12 7 6;
+        L CMF;
+        B 10 3 7 6;
+      DF;
+      C 1;
+      E
+    `);
+    const layout = flattenCifLayout(doc);
+    const tour = cifLayoutToCameraTour(layout, "ScmosChip");
+    assert.ok(tour);
+    assert.strictEqual(tour.sourceFormat, "cif");
+    assert.ok(tour.stops.length >= 3);
+    assert.ok(tour.stops.some((s) => s.id === "cif-die-overview"));
+    assert.ok(tour.stops.some((s) => s.id.startsWith("cif-layer-")));
+    for (const stop of tour.stops) {
+      for (const v of [...stop.position, ...stop.target]) {
+        assert.ok(Number.isFinite(v));
+      }
+    }
   });
 });

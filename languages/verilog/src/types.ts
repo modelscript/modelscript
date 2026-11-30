@@ -19,7 +19,7 @@ export interface BitRange {
 }
 
 export type PortDirection = "input" | "output" | "inout";
-export type NetKind = "wire" | "reg" | "integer" | "tri" | "parameter" | "localparam";
+export type NetKind = "wire" | "reg" | "integer" | "tri" | "genvar" | "parameter" | "localparam";
 
 export interface VerilogPortDecl {
   name: string;
@@ -27,6 +27,7 @@ export interface VerilogPortDecl {
   netKind?: NetKind | undefined;
   signed?: boolean | undefined;
   range?: BitRange | undefined;
+  typedefName?: string | undefined;
   span: SourceSpan;
 }
 
@@ -37,6 +38,7 @@ export interface VerilogNetDecl {
   range?: BitRange | undefined;
   arraySize?: BitRange | undefined;
   initialValue?: VerilogExpr | undefined;
+  typedefName?: string | undefined;
   span: SourceSpan;
 }
 
@@ -131,6 +133,18 @@ export type VerilogExpr =
       count: VerilogExpr;
       elements: VerilogExpr[];
       span: SourceSpan;
+    }
+  | {
+      kind: "call";
+      name: string;
+      args: VerilogExpr[];
+      span: SourceSpan;
+    }
+  | {
+      kind: "member";
+      target: VerilogExpr;
+      field: string;
+      span: SourceSpan;
     };
 
 export type SensitivityItem =
@@ -175,6 +189,14 @@ export type VerilogStmt =
         statement: VerilogStmt;
         span: SourceSpan;
       }>;
+      span: SourceSpan;
+    }
+  | {
+      kind: "for";
+      init: VerilogStmt;
+      condition: VerilogExpr;
+      update: VerilogStmt;
+      body: VerilogStmt;
       span: SourceSpan;
     }
   | {
@@ -230,8 +252,83 @@ export interface VerilogModuleInstItem {
   span: SourceSpan;
 }
 
+export interface VerilogFunctionDeclItem {
+  kind: "function";
+  name: string;
+  returnRange?: BitRange | undefined;
+  signed?: boolean | undefined;
+  inputs: VerilogPortDecl[];
+  locals: VerilogNetDecl[];
+  body: VerilogStmt;
+  span: SourceSpan;
+}
+
+export type VerilogGenerateNode =
+  | {
+      kind: "for";
+      loopVar: string;
+      initExpr: VerilogExpr;
+      condExpr: VerilogExpr;
+      updateExpr: VerilogExpr;
+      label?: string | undefined;
+      items: VerilogGenerateNode[];
+      moduleItems: VerilogModuleItem[];
+      span: SourceSpan;
+    }
+  | {
+      kind: "if";
+      condition: VerilogExpr;
+      consequent: VerilogGenerateNode[];
+      alternate?: VerilogGenerateNode[] | undefined;
+      span: SourceSpan;
+    }
+  | {
+      kind: "case";
+      expression: VerilogExpr;
+      items: Array<{
+        patterns: VerilogExpr[];
+        isDefault: boolean;
+        nodes: VerilogGenerateNode[];
+        span: SourceSpan;
+      }>;
+      span: SourceSpan;
+    }
+  | {
+      kind: "items";
+      moduleItems: VerilogModuleItem[];
+      span: SourceSpan;
+    };
+
+export interface VerilogGenerateItem {
+  kind: "generate";
+  body: VerilogGenerateNode[];
+  span: SourceSpan;
+}
+
+export interface VerilogTypedefItem {
+  kind: "typedef";
+  typedefKind: "enum" | "struct";
+  name: string;
+  range?: BitRange | undefined;
+  enumMembers?: Array<{ name: string; value?: VerilogExpr | undefined }>;
+  structFields?: Array<{
+    name: string;
+    range?: BitRange | undefined;
+    typeName?: string | undefined;
+    signed?: boolean | undefined;
+  }>;
+  span: SourceSpan;
+}
+
 export type VerilogModuleItem =
-  VerilogAssignItem | VerilogAlwaysItem | VerilogInitialItem | VerilogGateItem | VerilogModuleInstItem;
+  | VerilogAssignItem
+  | VerilogAlwaysItem
+  | VerilogInitialItem
+  | VerilogGateItem
+  | VerilogModuleInstItem
+  | VerilogFunctionDeclItem
+  | VerilogGenerateItem
+  | VerilogTypedefItem;
 
 export interface VerilogModule {
   name: string;

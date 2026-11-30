@@ -406,13 +406,10 @@ export function gustavsenVectorFit(
   const resSol = solveScaledLeastSquares(Ares, b, nRows, nColsRes);
   const residues = new Float64Array(order);
   for (let m = 0; m < order; m++) {
-    let r = resSol[m]!;
-    if (enforcePassivity && r < 0.0) {
-      r = Math.max(0.0, r);
-    }
-    residues[m] = r;
+    residues[m] = resSol[m]!;
   }
-  const d0 = fitDirect ? Math.max(0.0, resSol[order]!) : fixedD0;
+  const rawD0 = fitDirect ? resSol[order]! : fixedD0;
+  const d0 = enforcePassivity ? enforceRationalPassivity(poles, residues, rawD0).d0 : rawD0;
 
   // Compute RMS approximation error across frequency grid
   let errSqSum = 0.0;
@@ -436,7 +433,7 @@ export function gustavsenVectorFit(
   return {
     poles,
     residues,
-    d0: enforcePassivity ? enforceRationalPassivity(poles, residues, d0).d0 : d0,
+    d0,
     rmsError,
   };
 }
@@ -736,6 +733,7 @@ export function gustavsenComplexVectorFit(
   const residuesRe = new Float64Array(n);
   const residuesIm = new Float64Array(n);
 
+  const isComplexPair: boolean[] = [];
   let idx = 0;
   while (idx < n) {
     if (idx + 1 < n) {
@@ -745,33 +743,120 @@ export function gustavsenComplexVectorFit(
       const r2 = realFit.residues[idx + 1]!;
       const ratio = Math.abs(p1 - p2) / Math.max(1e-6, Math.abs(p1) + Math.abs(p2));
       if (ratio < 0.25 && r1 * r2 < 0) {
-        const alpha = 0.5 * (p1 + p2);
+        const alpha = Math.min(-0.1, 0.5 * (p1 + p2));
         const beta = Math.max(1.0, 0.5 * Math.abs(p1 - p2));
         polesRe[idx] = alpha;
         polesIm[idx] = beta;
         polesRe[idx + 1] = alpha;
         polesIm[idx + 1] = -beta;
-        const cRe = 0.5 * (r1 + r2);
-        const cIm = 0.5 * (r1 - r2);
-        residuesRe[idx] = cRe;
-        residuesIm[idx] = cIm;
-        residuesRe[idx + 1] = cRe;
-        residuesIm[idx + 1] = -cIm;
+        isComplexPair[idx] = true;
+        isComplexPair[idx + 1] = false;
         idx += 2;
         continue;
       }
     }
     polesRe[idx] = realFit.poles[idx]!;
     polesIm[idx] = 0;
-    residuesRe[idx] = options.enforcePassivity !== false ? Math.max(0, realFit.residues[idx]!) : realFit.residues[idx]!;
-    residuesIm[idx] = 0;
+    isComplexPair[idx] = false;
     idx++;
   }
 
+  // Re-solve complex linear least squares for all residues (real + complex conjugate pairs)
+  const fitDirect = options.fitDirectTerm ?? true;
+  const fixedD0 = options.fixedD0 ?? 0.0;
+  const nCols = n + (fitDirect ? 1 : 0);
+  const nFreqs = omegas.length;
+  let d0 = fitDirect ? realFit.d0 : fixedD0;
+
+  if (nFreqs > 0 && nCols > 0) {
+    const nRows = 2 * nFreqs;
+    const A = new Float64Array(nRows * nCols);
+    const b = new Float64Array(nRows);
+    for (let k = 0; k < nFreqs; k++) {
+      const w = omegas[k]!;
+      const rowRe = 2 * k;
+      const rowIm = 2 * k + 1;
+      let col = 0;
+      while (col < n) {
+        if (isComplexPair[col]) {
+          const al = polesRe[col]!;
+          const be = polesIm[col]!;
+          // Pair contribution for (cRe + j cIm)/(s - (al + j be)) + (cRe - j cIm)/(s - (al - j be)), s = j w
+          const d1Re = -al;
+          const d1Im = w - be;
+          const den1 = Math.max(1e-18, d1Re * d1Re + d1Im * d1Im);
+          const d2Re = -al;
+          const d2Im = w + be;
+          const den2 = Math.max(1e-18, d2Re * d2Re + d2Im * d2Im);
+          // For cRe (basis: 1/d1 + 1/d2):
+          A[rowRe * nCols + col] = d1Re / den1 + d2Re / den2;
+          A[rowIm * nCols + col] = -d1Im / den1 - d2Im / den2;
+          // For cIm (basis: j/d1 - j/d2):
+          A[rowRe * nCols + col + 1] = d1Im / den1 - d2Im / den2;
+          A[rowIm * nCols + col + 1] = d1Re / den1 - d2Re / den2;
+          col += 2;
+        } else {
+          const pm = polesRe[col]!;
+          const den = Math.max(1e-18, pm * pm + w * w);
+          A[rowRe * nCols + col] = -pm / den;
+          A[rowIm * nCols + col] = -w / den;
+          col++;
+        }
+      }
+      if (fitDirect) {
+        A[rowRe * nCols + n] = 1.0;
+        b[rowRe] = fReal[k]!;
+        b[rowIm] = fImag[k]!;
+      } else {
+        b[rowRe] = fReal[k]! - fixedD0;
+        b[rowIm] = fImag[k]!;
+      }
+    }
+    const sol = solveScaledLeastSquares(A, b, nRows, nCols);
+    let col = 0;
+    while (col < n) {
+      if (isComplexPair[col]) {
+        const cRe = sol[col]!;
+        const cIm = sol[col + 1]!;
+        residuesRe[col] = cRe;
+        residuesIm[col] = cIm;
+        residuesRe[col + 1] = cRe;
+        residuesIm[col + 1] = -cIm;
+        col += 2;
+      } else {
+        residuesRe[col] = sol[col]!;
+        residuesIm[col] = 0;
+        col++;
+      }
+    }
+    if (fitDirect) {
+      d0 = sol[n]!;
+    }
+  }
+
+  // Enforce passivity via Re{Y_c(jw)} >= 0 across band (allowing negative residues r_m < 0)
+  if (options.enforcePassivity !== false) {
+    let minRe = d0;
+    for (let m = 0; m < nFreqs; m++) {
+      const w = omegas[m]!;
+      let re = d0;
+      for (let i = 0; i < n; i++) {
+        const dr = -polesRe[i]!;
+        const di = w - polesIm[i]!;
+        const den = Math.max(1e-18, dr * dr + di * di);
+        re += (residuesRe[i]! * dr + residuesIm[i]! * di) / den;
+      }
+      if (re < minRe) minRe = re;
+    }
+    if (minRe < 0) {
+      d0 += -minRe + 1e-11;
+    }
+  }
+
   let sqErr = 0;
-  for (let m = 0; m < omegas.length; m++) {
+  for (let m = 0; m < nFreqs; m++) {
     const w = omegas[m]!;
-    let fitRe = realFit.d0;
+    let fitRe = d0;
     let fitIm = 0;
     for (let i = 0; i < n; i++) {
       const dr = -polesRe[i]!;
@@ -792,7 +877,7 @@ export function gustavsenComplexVectorFit(
     polesIm,
     residuesRe,
     residuesIm,
-    d0: realFit.d0,
-    rmsError: omegas.length > 0 ? Math.sqrt(sqErr / omegas.length) : realFit.rmsError,
+    d0,
+    rmsError: nFreqs > 0 ? Math.sqrt(sqErr / nFreqs) : realFit.rmsError,
   };
 }

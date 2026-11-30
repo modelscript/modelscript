@@ -2,9 +2,10 @@
 
 import { type AmplSolveResultData } from "@modelscript/ampl/ui/AmplOptimizationResults";
 import { type CadDynamicProperty, type GdtOverlayPayload } from "@modelscript/cad";
-import { type CadComponent } from "@modelscript/cad-viewer";
+import { type CadComponent, type CalloutPin3D, type CameraTour } from "@modelscript/cad-viewer";
 import { AnimationController } from "@modelscript/cad-viewer/animation-controller";
 import { extractCadComponents, parseSourceCadVariables } from "@modelscript/cad-viewer/parse-cad-annotations";
+import type { PcbDetailLevel, PcbSolderMaskColor } from "@modelscript/cad/ecad";
 import type { editor } from "monaco-editor";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useEditorModelingPreferences as useModelingPreferences } from "../../host";
@@ -16,6 +17,7 @@ import { type ExperimentOverrides, type ParameterInfo, type SweepState } from ".
 import { getInitialSnapshot } from "../util/initial-snapshot-store";
 import {
   compileStepFromSourcesInEditor,
+  didOpen,
   executeLspAction,
   extractPrimaryModelicaClassName,
   getCadComponents,
@@ -320,6 +322,16 @@ export function useEditorEngine({
     if (!content || dialect === "usd" || dialect === "three-mf" || dialect === "gdsii") return [];
     return extractCadComponents(parseSourceCadVariables(content));
   });
+  const [cadCameraTour, setCadCameraTour] = useState<CameraTour | null>(null);
+  const [cadCallouts, setCadCallouts] = useState<CalloutPin3D[] | null>(null);
+  const [pcbSolderMaskColor, setPcbSolderMaskColor] = useState<PcbSolderMaskColor>("green");
+  const [pcbDetailLevel, setPcbDetailLevel] = useState<PcbDetailLevel>("high");
+  const [pcbHeatmapEnabled, setPcbHeatmapEnabled] = useState<boolean>(false);
+  const [pcbAnalysisMode, setPcbAnalysisMode] = useState<"transient" | "ac">("transient");
+  const [pcbTargetNets, setPcbTargetNets] = useState<string[]>([]);
+  const [pcbAvailableNets, setPcbAvailableNets] = useState<
+    Array<{ net: string; role: "signal" | "power"; totalLengthMm: number; nominalZ0Ohm: number }>
+  >([]);
   const [gdtOverlay, setGdtOverlay] = useState<GdtOverlayPayload | null>(null);
   const lastCompiledStepRef = useRef<CachedEditorStepCompilation | null>(null);
   const lastScadCadSigRef = useRef<string | null>(null);
@@ -388,7 +400,12 @@ export function useEditorEngine({
   };
 
   const setUserSelectedSimulationVariables = useCallback((action: React.SetStateAction<string[]>) => {
-    userSelectionMadeRef.current = true;
+    // Programmatic resets pass [] explicitly; only treat non-empty or functional updates as user selections
+    if (Array.isArray(action) && action.length === 0) {
+      userSelectionMadeRef.current = false;
+    } else {
+      userSelectionMadeRef.current = true;
+    }
     setSelectedSimulationVariables(action);
   }, []);
 
@@ -726,6 +743,7 @@ export function useEditorEngine({
 
       const timerId = setTimeout(() => {
         if (cancelled) return;
+        setCadCameraTour(null);
 
         if (!hasPairedNonScadArtifacts) {
           setGdtOverlay(null);
@@ -802,7 +820,7 @@ export function useEditorEngine({
         return `${p}:${val.length}:${val.slice(0, 64)}`;
       })
       .join("\0");
-    const nonScadSig = `${documentUri}\0${dialect}\0${selectedTreeClassName ?? ""}\0${activePath}\0${editorValue}\0${pairedNonScadSig}`;
+    const nonScadSig = `${documentUri}\0${dialect}\0${selectedTreeClassName ?? ""}\0${activePath}\0${pcbSolderMaskColor}\0${pcbDetailLevel}\0${pcbHeatmapEnabled ? "1" : "0"}\0${editorValue}\0${pairedNonScadSig}`;
     if (lastNonScadCadSigRef.current === nonScadSig) {
       return;
     }
@@ -812,6 +830,22 @@ export function useEditorEngine({
       }
     };
 
+    if (
+      dialect !== "gdsii" &&
+      dialect !== "verilog" &&
+      dialect !== "vhdl" &&
+      dialect !== "urdf" &&
+      dialect !== "usd" &&
+      dialect !== "kicad" &&
+      dialect !== "atopile" &&
+      dialect !== "gerber"
+    ) {
+      setCadCameraTour(null);
+    }
+    if (dialect !== "kicad" && dialect !== "atopile" && dialect !== "gerber") {
+      setCadCallouts(null);
+    }
+
     if (isStepText) {
       const { components: stepComps } = tessellateStepSource(editorValue);
       setVtkBuffer(null);
@@ -819,12 +853,14 @@ export function useEditorEngine({
       markNonScadSettled();
     } else if (dialect === "usd") {
       void import("@modelscript/usd/cad")
-        .then(({ extractUsdCadComponents }) => {
+        .then(({ extractUsdCadComponents, extractUsdCameraTour }) => {
           if (cancelled) return;
-          const usdComps = extractUsdCadComponents(editorValue) as CadComponent[];
+          const usdComps = extractUsdCadComponents(editorValue);
+          const usdTour = extractUsdCameraTour(usdComps, activeFileName || "USD Stage");
           setGdtOverlay(null);
           setVtkBuffer(null);
-          setCadComponents(usdComps);
+          setCadComponents(usdComps as CadComponent[]);
+          setCadCameraTour(usdTour);
           markNonScadSettled();
         })
         .catch(() => {
@@ -832,16 +868,22 @@ export function useEditorEngine({
           setGdtOverlay(null);
           setVtkBuffer(null);
           setCadComponents([]);
+          setCadCameraTour(null);
         });
       return () => {
         cancelled = true;
       };
     } else if (dialect === "urdf") {
       void Promise.all([import("@modelscript/urdf"), import("@modelscript/cad")])
-        .then(([{ parseUrdf, urdfToCadShapes }, cad]) => {
+        .then(([{ parseUrdf, urdfToCadShapes, urdfToCameraTour }, cad]) => {
           if (cancelled) return;
-          const shapes = urdfToCadShapes(parseUrdf(editorValue));
+          const robot = parseUrdf(editorValue);
+          const shapes = urdfToCadShapes(robot);
+          const urdfTour = urdfToCameraTour(robot);
+          const visIdxByLink = new Map<string, number>();
           const urdfComps: CadComponent[] = shapes.map((s) => {
+            const visIdx = visIdxByLink.get(s.linkName) ?? 0;
+            visIdxByLink.set(s.linkName, visIdx + 1);
             let vertices: number[] | null = null;
             let indices: number[] | null = null;
             let normals: number[] | null = null;
@@ -899,26 +941,68 @@ export function useEditorEngine({
               normals = Array.from(mesh.normals);
             }
 
+            // Convert URDF Z-up (x, y, z) -> Three.js Y-up (x, z, -y) via R_x(-pi/2)
+            const cx = Math.cos(s.rotation.x);
+            const sx = Math.sin(s.rotation.x);
+            const cy = Math.cos(s.rotation.y);
+            const sy = Math.sin(s.rotation.y);
+            const cz = Math.cos(s.rotation.z);
+            const sz = Math.sin(s.rotation.z);
+            // Intrinsic XYZ matrix R = R_x * R_y * R_z (only entries needed after R_x(-pi/2) * R)
+            const r00 = cy * cz;
+            const r01 = -cy * sz;
+            const r02 = sy;
+            const r11 = cx * cz - sx * sy * sz;
+            const r12 = -sx * cy;
+            const r21 = sx * cz + cx * sy * sz;
+            const r22 = cx * cy;
+            // Multiply by R_x(-pi/2) = [[1,0,0],[0,0,1],[0,-1,0]] -> rows: [r0, r2, -r1]
+            const y00 = r00;
+            const y01 = r01;
+            const y02 = r02;
+            const y11 = r21;
+            const y12 = r22;
+            const y21 = -r11;
+            const y22 = -r12;
+            const syY = Math.max(-1, Math.min(1, y02));
+            const ey = Math.asin(syY);
+            const ex = Math.abs(syY) < 0.999999 ? Math.atan2(-y12, y22) : Math.atan2(y21, y11);
+            const ez = Math.abs(syY) < 0.999999 ? Math.atan2(-y01, y00) : 0;
+
+            let urdfPbr: { metallic: number; roughness: number } | undefined;
+            if (s.color) {
+              const maxC = Math.max(s.color.r, s.color.g, s.color.b);
+              const minC = Math.min(s.color.r, s.color.g, s.color.b);
+              const isDarkLens = maxC < 0.34;
+              const isSatinServo = !isDarkLens && maxC - minC < 0.06 && maxC < 0.72;
+              urdfPbr = isDarkLens
+                ? { metallic: 0.15, roughness: 0.1 }
+                : isSatinServo
+                  ? { metallic: 0.28, roughness: 0.42 }
+                  : { metallic: 0.03, roughness: 0.5 };
+            }
+            const RAD2DEG = 180 / Math.PI;
             return {
-              name: s.linkName,
+              name: `${s.linkName}#${visIdx}`,
               shapeType: s.type,
               cad: {
                 uri: s.meshFilename ?? documentUri ?? "urdf://robot",
-                position: [s.origin.x, s.origin.y, s.origin.z],
-                rotation: [s.rotation.x, s.rotation.y, s.rotation.z],
+                position: [s.origin.x, s.origin.z, -s.origin.y],
+                rotation: [ex * RAD2DEG, ey * RAD2DEG, ez * RAD2DEG],
               },
               ports: [],
               proceduralMesh: {
                 vertices,
                 indices,
                 normals,
-                ...(s.color ? { color: [s.color.r, s.color.g, s.color.b, s.color.a] } : {}),
+                ...(s.color ? { color: [s.color.r, s.color.g, s.color.b, s.color.a], ...urdfPbr } : {}),
               },
             };
           });
           setGdtOverlay(null);
           setVtkBuffer(null);
           setCadComponents(urdfComps);
+          setCadCameraTour(urdfTour);
           markNonScadSettled();
         })
         .catch((err) => {
@@ -927,6 +1011,7 @@ export function useEditorEngine({
           setGdtOverlay(null);
           setVtkBuffer(null);
           setCadComponents([]);
+          setCadCameraTour(null);
         });
       return () => {
         cancelled = true;
@@ -952,12 +1037,13 @@ export function useEditorEngine({
       };
     } else if (dialect === "gdsii") {
       void import("@modelscript/gdsii/cad")
-        .then(({ extractGdsiiCadComponents }) => {
+        .then(({ extractGdsiiCadScene }) => {
           if (cancelled) return;
-          const gdsiiComps = extractGdsiiCadComponents(editorValue) as CadComponent[];
+          const scene = extractGdsiiCadScene(editorValue);
           setGdtOverlay(null);
           setVtkBuffer(null);
-          setCadComponents(gdsiiComps);
+          setCadComponents(scene.components as CadComponent[]);
+          setCadCameraTour(scene.tour);
           markNonScadSettled();
         })
         .catch(() => {
@@ -965,45 +1051,83 @@ export function useEditorEngine({
           setGdtOverlay(null);
           setVtkBuffer(null);
           setCadComponents([]);
+          setCadCameraTour(null);
         });
       return () => {
         cancelled = true;
       };
     } else if (dialect === "verilog" || dialect === "vhdl") {
-      void Promise.all([
-        import("@modelscript/eda/pnr"),
-        import("@modelscript/eda/signoff"),
-        import("@modelscript/eda/sta"),
-      ])
-        .then(([pnrMod, signoffMod, staMod]) => {
-          if (cancelled) return;
-          const extraSources = Object.entries(effectiveFiles)
-            .filter(([p, txt]) => p !== activePath && /\.(v|sv|vhd|vhdl)$/i.test(p) && txt.trim().length > 0)
-            .map(([, txt]) => txt);
-          const tapeout = pnrMod.runRtlToGdsiiTapeout(editorValue, {
-            language: dialect,
-            extraSources: extraSources.length > 0 ? extraSources : undefined,
-            verifyLec: false,
-            renderPng: false,
+      const extraSources = Object.entries(effectiveFiles)
+        .filter(([p, txt]) => p !== activePath && /\.(v|sv|vhd|vhdl)$/i.test(p) && txt.trim().length > 0)
+        .map(([, txt]) => txt);
+      const timer = setTimeout(() => {
+        if (cancelled) return;
+        void import("../util/eda-tapeout-client")
+          .then(({ runTapeout3dSceneInWorker }) =>
+            runTapeout3dSceneInWorker({
+              rtlSource: editorValue,
+              language: dialect,
+              extraSources: extraSources.length > 0 ? extraSources : undefined,
+              clockPeriodNs: 2.5,
+            }),
+          )
+          .then(({ components: comps, tour }) => {
+            if (cancelled) return;
+            setGdtOverlay(null);
+            setVtkBuffer(null);
+            setCadComponents(comps);
+            setCadCameraTour(tour);
+            markNonScadSettled();
+          })
+          .catch((err) => {
+            if (cancelled) return;
+            if (err instanceof Error && err.name === "QueryCancelledError") return;
+            setGdtOverlay(null);
+            setVtkBuffer(null);
+            setCadComponents([]);
+            setCadCameraTour(null);
           });
-          const sta = staMod.runAffineSetBasedSta(tapeout.netlist, { clockPeriodNs: 2.5 });
-          const thermal = signoffMod.runElectroThermalDieAnalysis(tapeout.placement, {
-            clockFreqMHz: Math.min(800, Math.max(50, sta.maxFreqMHz)),
-          });
-          const comps = pnrMod.extractTapeout3dCadWithOverlays(tapeout, sta, thermal) as CadComponent[];
-          setGdtOverlay(null);
-          setVtkBuffer(null);
-          setCadComponents(comps);
-          markNonScadSettled();
-        })
-        .catch(() => {
-          if (cancelled) return;
-          setGdtOverlay(null);
-          setVtkBuffer(null);
-          setCadComponents([]);
-        });
+      }, 150);
       return () => {
         cancelled = true;
+        clearTimeout(timer);
+      };
+    } else if (dialect === "kicad" || dialect === "atopile" || dialect === "gerber") {
+      const timer = setTimeout(() => {
+        if (cancelled) return;
+        void import("../util/pcb-tapeout-runner")
+          .then(({ runPcbDialectPipeline }) =>
+            runPcbDialectPipeline(dialect, editorValue, {
+              projectFiles: effectiveFiles,
+              activeFileName: activePath,
+              autoRoute: true,
+              solderMaskColor: pcbSolderMaskColor,
+              detailLevel: pcbDetailLevel,
+              heatmapEnabled: pcbHeatmapEnabled,
+            }),
+          )
+          .then(({ components: comps, tour, callouts }) => {
+            if (cancelled) return;
+            setGdtOverlay(null);
+            setVtkBuffer(null);
+            setCadComponents(comps);
+            setCadCameraTour(tour);
+            setCadCallouts(callouts);
+            markNonScadSettled();
+          })
+          .catch((err) => {
+            if (cancelled) return;
+            console.warn(`[useEditorEngine] ${dialect} 3D PCB extraction failed:`, err);
+            setGdtOverlay(null);
+            setVtkBuffer(null);
+            setCadComponents([]);
+            setCadCameraTour(null);
+            setCadCallouts(null);
+          });
+      }, 120);
+      return () => {
+        cancelled = true;
+        clearTimeout(timer);
       };
     }
 
@@ -1085,6 +1209,9 @@ export function useEditorEngine({
     onUpdateProjectFile,
     showCadView,
     scadOverrideCode,
+    pcbSolderMaskColor,
+    pcbDetailLevel,
+    pcbHeatmapEnabled,
   ]);
 
   // ── Live MQTT data bridge ──
@@ -1301,6 +1428,29 @@ export function useEditorEngine({
         });
       }
 
+      const isPcbSimDialect = dialect === "kicad" || dialect === "atopile";
+      if (isPcbSimDialect) {
+        const docSyncs: Promise<void>[] = [];
+        if (liveCode.trim().length > 0) {
+          docSyncs.push(didOpen(documentUri, liveCode, dialect));
+        }
+        if (projectFiles) {
+          const docSlash = documentUri.lastIndexOf("/");
+          const uriPrefix = docSlash >= 0 ? documentUri.slice(0, docSlash) : "inmemory://model";
+          for (const [fileName, text] of Object.entries(projectFiles)) {
+            if (fileName === activeFileName || !text.trim()) continue;
+            const lower = fileName.toLowerCase();
+            if (!lower.endsWith(".kicad_pcb") && !lower.endsWith(".kicad_sch") && !lower.endsWith(".ato")) continue;
+            const cleanName = fileName.replace(/^\/+/, "");
+            const companionUri = `${uriPrefix}/${cleanName}`;
+            const companionLang = lower.endsWith(".ato") ? "atopile" : "kicad";
+            docSyncs.push(didOpen(companionUri, text, companionLang));
+          }
+        }
+        if (docSyncs.length > 0) {
+          await Promise.all(docSyncs);
+        }
+      }
       const loadedSnap = getInitialSnapshot();
       let result: Awaited<ReturnType<typeof simulate>>;
       try {
@@ -1308,9 +1458,9 @@ export function useEditorEngine({
           className: targetClass,
           parameterOverrides: overrideObj,
           sweepConfig: sweepState ?? undefined,
-          startTime: experimentOverrides.startTime ?? simExperiment.startTime,
-          stopTime: experimentOverrides.stopTime ?? simExperiment.stopTime,
-          interval: experimentOverrides.interval ?? simExperiment.interval,
+          startTime: experimentOverrides.startTime ?? (isPcbSimDialect ? undefined : simExperiment.startTime),
+          stopTime: experimentOverrides.stopTime ?? (isPcbSimDialect ? undefined : simExperiment.stopTime),
+          interval: experimentOverrides.interval ?? (isPcbSimDialect ? undefined : simExperiment.interval),
           solver: experimentOverrides.solver ?? simExperiment.solver ?? prefSolver,
           numberOfIntervals: experimentOverrides.numberOfIntervals ?? simExperiment.numberOfIntervals ?? prefIntervals,
           rtol: experimentOverrides.tolerance ?? simExperiment.tolerance ?? prefTolerance,
@@ -1318,6 +1468,12 @@ export function useEditorEngine({
           equidistant: experimentOverrides.equidistant,
           steadyStateOnly: experimentOverrides.steadyStateOnly,
           flattenerBackend: prefFlattenerBackend,
+          ...(dialect === "kicad"
+            ? {
+                pcbAnalysisMode,
+                targetNets: pcbTargetNets.length > 0 ? pcbTargetNets : undefined,
+              }
+            : {}),
           ...(loadedSnap ? { initialSnapshot: loadedSnap } : {}),
         } as Parameters<typeof simulate>[1]);
       } finally {
@@ -1345,6 +1501,9 @@ export function useEditorEngine({
       }
 
       setSimulationParameters((result.parameters as ParameterInfo[] | undefined) ?? []);
+      if (Array.isArray(result.pcbAvailableNets)) {
+        setPcbAvailableNets(result.pcbAvailableNets);
+      }
 
       const states = result.states ?? [];
       setSimulationVariables(states);
@@ -1493,6 +1652,36 @@ export function useEditorEngine({
   handleSimulateImplRef.current = handleSimulateImpl;
   const handleSimulate = useCallback(() => handleSimulateImplRef.current(), []);
 
+  // Re-simulate KiCad PCB only on user-initiated analysis mode or probe net changes while viewing results
+  const pcbUserInteractionRef = useRef(false);
+  const setUserPcbAnalysisMode = useCallback((mode: "transient" | "ac") => {
+    pcbUserInteractionRef.current = true;
+    userSelectionMadeRef.current = false;
+    setPcbAnalysisMode(mode);
+  }, []);
+  const setUserPcbTargetNets = useCallback((nets: string[]) => {
+    pcbUserInteractionRef.current = true;
+    userSelectionMadeRef.current = false;
+    setPcbTargetNets(nets);
+  }, []);
+
+  useEffect(() => {
+    if (!pcbUserInteractionRef.current) return;
+    pcbUserInteractionRef.current = false;
+    if (dialect === "kicad" && showResultsView) {
+      void handleSimulateImplRef.current();
+    }
+  }, [dialect, pcbAnalysisMode, pcbTargetNets, showResultsView]);
+
+  // Reset PCB simulation selectors & variable selection lock when switching files or dialects
+  useEffect(() => {
+    pcbUserInteractionRef.current = false;
+    userSelectionMadeRef.current = false;
+    setPcbTargetNets([]);
+    setPcbAvailableNets([]);
+    setPcbAnalysisMode("transient");
+  }, [documentUri, dialect]);
+
   return {
     simulationVariables,
     setSimulationVariables,
@@ -1526,6 +1715,19 @@ export function useEditorEngine({
     pscadExports,
     cadComponents,
     setCadComponents,
+    cadCameraTour,
+    cadCallouts,
+    pcbSolderMaskColor,
+    setPcbSolderMaskColor,
+    pcbDetailLevel,
+    setPcbDetailLevel,
+    pcbHeatmapEnabled,
+    setPcbHeatmapEnabled,
+    pcbAnalysisMode,
+    setPcbAnalysisMode: setUserPcbAnalysisMode,
+    pcbTargetNets,
+    setPcbTargetNets: setUserPcbTargetNets,
+    pcbAvailableNets,
     gdtOverlay,
     setGdtOverlay,
     vtkBuffer,

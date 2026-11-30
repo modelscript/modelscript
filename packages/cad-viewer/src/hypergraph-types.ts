@@ -47,3 +47,4 @@ export interface EditorRelationalHypergraphRecord {
 }
 
 export type CadRelationalHypergraphRecord = EditorRelationalHypergraphRecord;
+export type ModelScriptRelationalHypergraphRecord = EditorRelationalHypergraphRecord;

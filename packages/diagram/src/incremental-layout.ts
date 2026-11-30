@@ -101,53 +101,116 @@ export function computeIncrementalStabilization(
     };
   });
 
-  // Relaxation loop: Spring forces with anchor stabilization
-  for (let it = 0; it < iterations; it++) {
-    // Check overlaps pairwise
-    for (let i = 0; i < nodes.length; i++) {
-      for (let j = i + 1; j < nodes.length; j++) {
-        const n1 = nodes[i]!;
-        const n2 = nodes[j]!;
+  // Relaxation loop: Spatial-hash accelerated overlap resolution with anchor stabilization
+  const nLen = nodes.length;
+  if (nLen > 1) {
+    let maxNodeDim = 0;
+    for (let i = 0; i < nLen; i++) {
+      const n = nodes[i]!;
+      if (n.width > maxNodeDim) maxNodeDim = n.width;
+      if (n.height > maxNodeDim) maxNodeDim = n.height;
+    }
+    const cellSize = Math.max(64, maxNodeDim + padding);
+    const invCell = 1 / cellSize;
+    const seenEpoch = new Int32Array(nLen);
+    let epoch = 0;
+    const CELL_BIAS = 16777216;
+    const CELL_STRIDE = 33554432;
+    const grid = new Map<number | string, number[]>();
+    const nodeBuckets: number[][][] = Array.from({ length: nLen }, () => []);
 
-        // Skip parent-child containment overlaps
-        if (n1.parent === n2.id || n2.parent === n1.id) continue;
-        if (n1.parent && n2.parent && n1.parent !== n2.parent) continue;
+    for (let it = 0; it < iterations; it++) {
+      grid.clear();
+      for (let i = 0; i < nLen; i++) {
+        nodeBuckets[i]!.length = 0;
+      }
 
-        const minDistanceX = (n1.width + n2.width) / 2 + padding;
-        const minDistanceY = (n1.height + n2.height) / 2 + padding;
-
-        const c1x = n1.x + n1.width / 2;
-        const c1y = n1.y + n1.height / 2;
-        const c2x = n2.x + n2.width / 2;
-        const c2y = n2.y + n2.height / 2;
-
-        const dx = c2x - c1x;
-        const dy = c2y - c1y;
-
-        const overlapX = minDistanceX - Math.abs(dx);
-        const overlapY = minDistanceY - Math.abs(dy);
-
-        if (overlapX > 0 && overlapY > 0) {
-          // Push apart along axis of least resistance
-          if (overlapX < overlapY) {
-            const push = (overlapX / 2) * (dx >= 0 ? 1 : -1);
-            if (n1.isNew && !n2.isNew) {
-              n1.x -= overlapX * (dx >= 0 ? 1 : -1);
-            } else if (!n1.isNew && n2.isNew) {
-              n2.x += overlapX * (dx >= 0 ? 1 : -1);
-            } else {
-              n1.x -= push;
-              n2.x += push;
+      // Insert each node into all grid cells overlapping [n.x - padding, n.x + n.width + padding] x [n.y - padding, n.y + n.height + padding]
+      for (let i = 0; i < nLen; i++) {
+        const n = nodes[i]!;
+        const minCx = Math.floor((n.x - padding) * invCell);
+        const maxCx = Math.floor((n.x + n.width + padding) * invCell);
+        const minCy = Math.floor((n.y - padding) * invCell);
+        const maxCy = Math.floor((n.y + n.height + padding) * invCell);
+        const buckets = nodeBuckets[i]!;
+        for (let cx = minCx; cx <= maxCx; cx++) {
+          const cxInRange = cx >= -CELL_BIAS && cx < CELL_BIAS;
+          for (let cy = minCy; cy <= maxCy; cy++) {
+            const key =
+              cxInRange && cy >= -CELL_BIAS && cy < CELL_BIAS
+                ? (cx + CELL_BIAS) * CELL_STRIDE + (cy + CELL_BIAS)
+                : `${cx},${cy}`;
+            let bucket = grid.get(key);
+            if (!bucket) {
+              bucket = [];
+              grid.set(key, bucket);
             }
-          } else {
-            const push = (overlapY / 2) * (dy >= 0 ? 1 : -1);
-            if (n1.isNew && !n2.isNew) {
-              n1.y -= overlapY * (dy >= 0 ? 1 : -1);
-            } else if (!n1.isNew && n2.isNew) {
-              n2.y += overlapY * (dy >= 0 ? 1 : -1);
-            } else {
-              n1.y -= push;
-              n2.y += push;
+            bucket.push(i);
+            buckets.push(bucket);
+          }
+        }
+      }
+
+      // Check candidate neighbor pairs (i, j) where j > i sharing a cell
+      for (let i = 0; i < nLen; i++) {
+        epoch++;
+        if (epoch >= 0x7fffffff) {
+          seenEpoch.fill(0);
+          epoch = 1;
+        }
+        const n1 = nodes[i]!;
+        const buckets = nodeBuckets[i]!;
+        for (let b = 0; b < buckets.length; b++) {
+          const bucket = buckets[b]!;
+          for (let k = 0; k < bucket.length; k++) {
+            const j = bucket[k]!;
+            if (j <= i) continue;
+            if (seenEpoch[j] === epoch) continue;
+            seenEpoch[j] = epoch;
+
+            const n2 = nodes[j]!;
+
+            // Skip parent-child containment overlaps
+            if (n1.parent === n2.id || n2.parent === n1.id) continue;
+            if (n1.parent && n2.parent && n1.parent !== n2.parent) continue;
+
+            const minDistanceX = (n1.width + n2.width) / 2 + padding;
+            const minDistanceY = (n1.height + n2.height) / 2 + padding;
+
+            const c1x = n1.x + n1.width / 2;
+            const c1y = n1.y + n1.height / 2;
+            const c2x = n2.x + n2.width / 2;
+            const c2y = n2.y + n2.height / 2;
+
+            const dx = c2x - c1x;
+            const dy = c2y - c1y;
+
+            const overlapX = minDistanceX - Math.abs(dx);
+            const overlapY = minDistanceY - Math.abs(dy);
+
+            if (overlapX > 0 && overlapY > 0) {
+              // Push apart along axis of least resistance
+              if (overlapX < overlapY) {
+                const push = (overlapX / 2) * (dx >= 0 ? 1 : -1);
+                if (n1.isNew && !n2.isNew) {
+                  n1.x -= overlapX * (dx >= 0 ? 1 : -1);
+                } else if (!n1.isNew && n2.isNew) {
+                  n2.x += overlapX * (dx >= 0 ? 1 : -1);
+                } else {
+                  n1.x -= push;
+                  n2.x += push;
+                }
+              } else {
+                const push = (overlapY / 2) * (dy >= 0 ? 1 : -1);
+                if (n1.isNew && !n2.isNew) {
+                  n1.y -= overlapY * (dy >= 0 ? 1 : -1);
+                } else if (!n1.isNew && n2.isNew) {
+                  n2.y += overlapY * (dy >= 0 ? 1 : -1);
+                } else {
+                  n1.y -= push;
+                  n2.y += push;
+                }
+              }
             }
           }
         }

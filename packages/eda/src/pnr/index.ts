@@ -1,7 +1,22 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-export { extractTapeout3dCadWithOverlays, type TapeoutCadOverlayOptions } from "./cad-overlays.js";
-export { routePlacedDesign, type RoutedVia, type RoutedWireSegment, type RoutingResult } from "./cts-route.js";
+export {
+  Incremental3dSceneCache,
+  extractFastTapeoutBaseScene,
+  extractIncrementalTapeoutBaseScene,
+  extractTapeout3dCadWithOverlays,
+  extractTapeout3dSceneWithOverlays,
+  extractTapeoutCameraTour,
+  thermalRampRgb,
+  type TapeoutCadOverlayOptions,
+} from "./cad-overlays.js";
+export {
+  routePlacedDesign,
+  type RouteDesignOptions,
+  type RoutedVia,
+  type RoutedWireSegment,
+  type RoutingResult,
+} from "./cts-route.js";
 export {
   runElectrostaticGlobalPlacement,
   type ElectrostaticPlacementContext,
@@ -10,6 +25,7 @@ export {
 export {
   getPlacedPinPosition,
   placeGateNetlist,
+  type PlaceGateNetlistOptions,
   type PlacedCellInstance,
   type PlacedIoPin,
   type PlacementResult,
@@ -19,7 +35,15 @@ export {
   DB_UNIT_TO_UM,
   ROW_HEIGHT_DB,
   SITE_WIDTH_DB,
+  buildSramHardMacro,
   type StdCellMacro,
   type StdCellPin,
 } from "./stdcells.js";
-export { runRtlToGdsiiTapeout, type TapeoutOptions, type TapeoutResult } from "./tapeout.js";
+export {
+  CLEANROOM_DRC_RULES,
+  assembleTapeoutFromPlacement,
+  runRtlToGdsiiTapeout,
+  type AssembleTapeoutOptions,
+  type TapeoutOptions,
+  type TapeoutResult,
+} from "./tapeout.js";

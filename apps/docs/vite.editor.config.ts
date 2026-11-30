@@ -45,12 +45,22 @@ const NODE_BUILTIN_SPECIFIERS = new Set([
 
 function createBrowserNodeBuiltinsShimPlugin() {
   const shimPath = path.resolve(import.meta.dirname, "docs/.vitepress/theme/util/node-shims.ts");
+  const occtWasmVirtualId = "\0opencascade-wasm-url-shim";
   return {
     name: "browser-node-builtins-shim",
     enforce: "pre" as const,
     resolveId(source: string) {
       if (NODE_BUILTIN_SPECIFIERS.has(source)) {
         return shimPath;
+      }
+      if (source.endsWith("opencascade.wasm.wasm")) {
+        return occtWasmVirtualId;
+      }
+      return null;
+    },
+    load(id: string) {
+      if (id === occtWasmVirtualId) {
+        return 'export default "/lsp/server/dist/opencascade.wasm.wasm";\n';
       }
       return null;
     },
@@ -59,6 +69,111 @@ function createBrowserNodeBuiltinsShimPlugin() {
         return shimPath;
       }
       return null;
+    },
+  };
+}
+
+const DISABLED_MODULE_STUBS = {
+  webLlm: "\0docs-stub:web-llm",
+  wllama: "\0docs-stub:wllama",
+  rotundaCatalog: "\0docs-stub:rotunda-catalog",
+  rotundaSpatial: "\0docs-stub:rotunda-spatial",
+  rotundaTypes: "\0docs-stub:rotunda-types",
+  rotundaComponent: "\0docs-stub:rotunda-component",
+} as const;
+
+function resolveDisabledStubId(source: string): string | null {
+  if (source === "@mlc-ai/web-llm" || source.startsWith("@mlc-ai/web-llm/")) {
+    return DISABLED_MODULE_STUBS.webLlm;
+  }
+  if (source === "@wllama/wllama" || source.startsWith("@wllama/wllama/")) {
+    return DISABLED_MODULE_STUBS.wllama;
+  }
+  if (source === "@modelscript/rotunda" || source.startsWith("@modelscript/rotunda/")) {
+    if (source.includes("componentGalleryCatalog")) {
+      return DISABLED_MODULE_STUBS.rotundaCatalog;
+    }
+    if (source.includes("spatial-diagram-state")) {
+      return DISABLED_MODULE_STUBS.rotundaSpatial;
+    }
+    if (source.includes("types")) {
+      return DISABLED_MODULE_STUBS.rotundaTypes;
+    }
+    return DISABLED_MODULE_STUBS.rotundaComponent;
+  }
+  return null;
+}
+
+/**
+ * Replaces modules disabled in the docs workbench (VR Rotunda, WebLLM, Wllama)
+ * with tiny virtual no-op stubs so Vite/Rollup does not emit multi-MB unused chunks.
+ */
+function createDisabledDocsModulesStubPlugin() {
+  return {
+    name: "disabled-docs-modules-stub",
+    enforce: "pre" as const,
+    resolveId(source: string) {
+      return resolveDisabledStubId(source);
+    },
+    resolveDynamicImport(specifier: string | unknown) {
+      return typeof specifier === "string" ? resolveDisabledStubId(specifier) : null;
+    },
+    load(id: string) {
+      switch (id) {
+        case DISABLED_MODULE_STUBS.webLlm:
+          return `
+export const prebuiltAppConfig = { model_list: [] };
+export async function CreateMLCEngine() {
+  throw new Error("@mlc-ai/web-llm is disabled in docs-editor");
+}
+export default { prebuiltAppConfig, CreateMLCEngine };
+`;
+        case DISABLED_MODULE_STUBS.wllama:
+          return `
+export class Wllama {
+  async loadModel() {
+    throw new Error("@wllama/wllama is disabled in docs-editor");
+  }
+}
+export default { Wllama };
+`;
+        case DISABLED_MODULE_STUBS.rotundaCatalog:
+          return `
+export const DOMAIN_FILTERS = [
+  { id: "all", label: "All", accent: "#3b82f6", svgInner: "" },
+];
+export const GALLERY_COMPONENTS = [];
+export const CURATED_PACKAGES = [];
+export const CURATED_STDLIB_PACKAGES = CURATED_PACKAGES;
+export function inferDomainForFqn() {
+  return "systems";
+}
+export function buildGenericSchematicSvg() {
+  return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 56"></svg>';
+}
+`;
+        case DISABLED_MODULE_STUBS.rotundaSpatial:
+          return `
+export function diagramPaletteToGalleryCatalog(_palette, _dialect, fallback = []) {
+  return fallback;
+}
+`;
+        case DISABLED_MODULE_STUBS.rotundaTypes:
+          return `
+export function buildRotundaCanvasDocument() {
+  return { tiles: {} };
+}
+`;
+        case DISABLED_MODULE_STUBS.rotundaComponent:
+          return `
+export function EngineeringRotunda() {
+  return null;
+}
+export default EngineeringRotunda;
+`;
+        default:
+          return null;
+      }
     },
   };
 }
@@ -92,7 +207,11 @@ function modelscriptLanguageUiPlugin() {
               ? `() => import(${importSpec})`
               : `() => import(${importSpec}).then((m) => ({ default: m[${JSON.stringify(panel.exportName)}] }))`;
 
-          if (panel.targets.includes("modelscript")) {
+          if (
+            panel.targets.includes("editor") ||
+            (panel.targets as readonly string[]).includes("modelscript") ||
+            (panel.targets as readonly string[]).includes("ansatz")
+          ) {
             for (const key of [panel.languageId, `${panel.languageId}:${panel.id}`]) {
               if (!seenModelScriptKeys.has(key)) {
                 seenModelScriptKeys.add(key);
@@ -151,10 +270,15 @@ export default defineConfig({
     "process.versions": {},
     "process.env.NODE_ENV": JSON.stringify("production"),
   },
-  plugins: [react(), createBrowserNodeBuiltinsShimPlugin(), modelscriptLanguageUiPlugin()],
+  plugins: [
+    react(),
+    createBrowserNodeBuiltinsShimPlugin(),
+    createDisabledDocsModulesStubPlugin(),
+    modelscriptLanguageUiPlugin(),
+  ],
   worker: {
     format: "es",
-    plugins: () => [createBrowserNodeBuiltinsShimPlugin()],
+    plugins: () => [createBrowserNodeBuiltinsShimPlugin(), createDisabledDocsModulesStubPlugin()],
   },
   resolve: {
     dedupe: ["react", "react-dom", "@primer/react", "three"],

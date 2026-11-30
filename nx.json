@@ -41,6 +41,7 @@
       "!{projectRoot}/src-gen/**",
       "!{projectRoot}/docs/.vitepress/dist/**",
       "!{projectRoot}/docs/.vitepress/cache/**",
+      "!{projectRoot}/docs/.vitepress/.temp/**",
       "!{projectRoot}/vscode-web/**",
       "!{projectRoot}/models/**"
     ],

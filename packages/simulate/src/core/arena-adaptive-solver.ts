@@ -471,8 +471,7 @@ export function runArenaAdaptiveSimulation(
       : undefined;
   const eventDirs = host.eventIndicators.map((ei) => ei.direction);
 
-  const canUseWasmBytecodeLoop = (eventCount: number): boolean =>
-    eventCount === 0 &&
+  const canUseWasmBytecodeLoop = (): boolean =>
     (!options?.stlMonitors || options.stlMonitors.length === 0) &&
     !options?.intervalBarrierCheck &&
     host.whenClauses.length === 0 &&
@@ -507,7 +506,7 @@ export function runArenaAdaptiveSimulation(
   let rawResult: { times: number[]; states: number[][]; converged?: boolean; rejectedSteps?: number };
 
   if (solver === "bdf") {
-    if (canUseWasmBytecodeLoop(eventFns.length)) {
+    if (canUseWasmBytecodeLoop()) {
       return runWasmBytecodeSolver("bdf", 3);
     }
     // Build analytical Jacobian via reverse-mode AD (if available).
@@ -531,8 +530,8 @@ export function runArenaAdaptiveSimulation(
       eventCb,
     );
   } else if (solver === "tsit5") {
-    // In-WASM fast path if no events or complex features
-    if (canUseWasmBytecodeLoop(eventFns.length)) {
+    // In-WASM fast path if no complex when/state-machine callbacks
+    if (canUseWasmBytecodeLoop()) {
       return runWasmBytecodeSolver("tsit5", 6);
     }
     rawResult = tsit5(rhsFn, startTime, y0, stopTime, outputTimes, {
@@ -585,7 +584,7 @@ export function runArenaAdaptiveSimulation(
       eventDirections: eventDirs,
     });
   } else if (solver === "radau5" || solver === "radau9") {
-    if (solver === "radau5" && canUseWasmBytecodeLoop(eventFns.length)) {
+    if (solver === "radau5" && canUseWasmBytecodeLoop()) {
       return runWasmBytecodeSolver("radau5", 9);
     }
     const order = solver === "radau9" ? 9 : 5;
@@ -689,8 +688,8 @@ export function runArenaAdaptiveSimulation(
       eventDirections: eventDirs,
     });
   } else if (solver === "auto") {
-    // In-WASM fast path if no events or complex features
-    if (canUseWasmBytecodeLoop(eventFns.length)) {
+    // In-WASM fast path if no complex when/state-machine callbacks
+    if (canUseWasmBytecodeLoop()) {
       return runWasmBytecodeSolver("tsit5", 6);
     }
     const adaptiveMaxStep = eventFns.length > 0 ? step : Math.abs(stopTime - startTime);

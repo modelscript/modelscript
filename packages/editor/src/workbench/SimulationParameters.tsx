@@ -86,81 +86,148 @@ function NumericParameterRow({
   }, [isSweeping, info.name, currentValue, onSweepChange]);
 
   return (
-    <div style={ROW_STYLE}>
-      <ResetButton visible={isOverridden && !isSweeping} name={info.name} onReset={onReset} />
-      <span style={labelStyle(isOverridden || isSweeping)} title={info.name}>
-        {info.name}
-      </span>
-      {onSweepChange && (
-        <IconButton
-          icon={VersionsIcon}
-          aria-label="Toggle Sweep"
-          size="small"
-          variant="invisible"
-          onClick={toggleSweep}
-          style={{
-            color: isSweeping ? "var(--fgColor-accent, var(--ms-brand))" : "var(--fgColor-muted, #656d76)",
-            marginRight: 4,
-            padding: "0 4px",
-          }}
-        />
-      )}
+    <div
+      style={{
+        ...ROW_STYLE,
+        flexDirection: isSweeping && sweepState ? "column" : "row",
+        alignItems: isSweeping && sweepState ? "stretch" : "center",
+      }}
+    >
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          gap: 4,
+          width: isSweeping && sweepState ? "100%" : undefined,
+          flex: isSweeping && sweepState ? undefined : 1,
+          minWidth: 0,
+        }}
+      >
+        <ResetButton visible={isOverridden && !isSweeping} name={info.name} onReset={onReset} />
+        <span style={labelStyle(isOverridden || isSweeping)} title={info.name}>
+          {info.name}
+        </span>
+        {onSweepChange && (
+          <IconButton
+            icon={VersionsIcon}
+            aria-label="Toggle Sweep"
+            title={isSweeping ? "Exit parameter sweep" : "Configure parameter sweep"}
+            size="small"
+            variant="invisible"
+            onClick={toggleSweep}
+            style={{
+              color: isSweeping ? "var(--fgColor-accent, var(--ms-brand))" : "var(--fgColor-muted, #656d76)",
+              width: 24,
+              height: 24,
+              padding: 0,
+              flexShrink: 0,
+            }}
+          />
+        )}
+      </div>
       {isSweeping && sweepState ? (
-        <div style={{ display: "flex", gap: 4, width: 168 }}>
-          <TextInput
-            size="small"
-            title="Sweep Start"
-            aria-label={`${info.name} Sweep Start`}
-            placeholder="Start"
-            value={String(sweepState.start)}
-            onChange={(e) => onSweepChange?.({ ...sweepState, start: parseFloat(e.target.value) || 0 })}
-            style={{ width: "33.3%", padding: "0 4px", fontSize: 11 }}
-          />
-          <TextInput
-            size="small"
-            title="Sweep End"
-            aria-label={`${info.name} Sweep End`}
-            placeholder="End"
-            value={String(sweepState.end)}
-            onChange={(e) => onSweepChange?.({ ...sweepState, end: parseFloat(e.target.value) || 0 })}
-            style={{ width: "33.3%", padding: "0 4px", fontSize: 11 }}
-          />
-          <TextInput
-            size="small"
-            title="Sweep Steps"
-            aria-label={`${info.name} Sweep Steps`}
-            placeholder="Steps"
-            value={String(sweepState.steps)}
-            onChange={(e) => onSweepChange?.({ ...sweepState, steps: parseInt(e.target.value) || 2 })}
-            style={{ width: "33.3%", padding: "0 4px", fontSize: 11 }}
-          />
+        <div
+          style={{
+            display: "grid",
+            gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
+            gap: 4,
+            width: "100%",
+            paddingTop: 2,
+          }}
+        >
+          <label
+            style={{
+              display: "flex",
+              flexDirection: "column",
+              gap: 1,
+              fontSize: 10,
+              color: "var(--fgColor-muted, #656d76)",
+            }}
+          >
+            <span>Start</span>
+            <TextInput
+              size="small"
+              block
+              title="Sweep Start"
+              aria-label={`${info.name} Sweep Start`}
+              placeholder="Start"
+              value={String(sweepState.start)}
+              onChange={(e) => onSweepChange?.({ ...sweepState, start: parseFloat(e.target.value) || 0 })}
+              style={{ width: "100%", padding: "0 4px", fontSize: 11, height: 22 }}
+            />
+          </label>
+          <label
+            style={{
+              display: "flex",
+              flexDirection: "column",
+              gap: 1,
+              fontSize: 10,
+              color: "var(--fgColor-muted, #656d76)",
+            }}
+          >
+            <span>End</span>
+            <TextInput
+              size="small"
+              block
+              title="Sweep End"
+              aria-label={`${info.name} Sweep End`}
+              placeholder="End"
+              value={String(sweepState.end)}
+              onChange={(e) => onSweepChange?.({ ...sweepState, end: parseFloat(e.target.value) || 0 })}
+              style={{ width: "100%", padding: "0 4px", fontSize: 11, height: 22 }}
+            />
+          </label>
+          <label
+            style={{
+              display: "flex",
+              flexDirection: "column",
+              gap: 1,
+              fontSize: 10,
+              color: "var(--fgColor-muted, #656d76)",
+            }}
+          >
+            <span>Steps</span>
+            <TextInput
+              size="small"
+              block
+              title="Sweep Steps"
+              aria-label={`${info.name} Sweep Steps`}
+              placeholder="Steps"
+              value={String(sweepState.steps)}
+              onChange={(e) => onSweepChange?.({ ...sweepState, steps: parseInt(e.target.value) || 2 })}
+              style={{ width: "100%", padding: "0 4px", fontSize: 11, height: 22 }}
+            />
+          </label>
         </div>
       ) : (
-        <TextInput
-          size="small"
-          value={editValue}
-          onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
-            e.stopPropagation();
-            setEditValue(e.target.value);
-          }}
-          onBlur={commit}
-          onKeyDown={(e: React.KeyboardEvent<HTMLInputElement>) => {
-            e.stopPropagation();
-            if (e.key === "Enter") {
-              (e.target as HTMLInputElement).blur();
+        <div style={{ width: 90, maxWidth: 90, flexShrink: 0, overflow: "hidden" }}>
+          <TextInput
+            size="small"
+            block
+            value={editValue}
+            onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
+              e.stopPropagation();
+              setEditValue(e.target.value);
+            }}
+            onBlur={commit}
+            onKeyDown={(e: React.KeyboardEvent<HTMLInputElement>) => {
+              e.stopPropagation();
+              if (e.key === "Enter") {
+                (e.target as HTMLInputElement).blur();
+              }
+            }}
+            trailingVisual={
+              unit
+                ? () => (
+                    <span style={{ fontSize: 10, color: "var(--fgColor-muted, #656d76)", whiteSpace: "nowrap" }}>
+                      {unit}
+                    </span>
+                  )
+                : undefined
             }
-          }}
-          trailingVisual={
-            unit
-              ? () => (
-                  <span style={{ fontSize: 11, color: "var(--fgColor-muted, #656d76)", whiteSpace: "nowrap" }}>
-                    {unit}
-                  </span>
-                )
-              : undefined
-          }
-          style={{ width: 92, flexShrink: 0, height: 24, fontSize: 12 }}
-        />
+            style={{ width: "100%", minWidth: 0, height: 24, fontSize: 12 }}
+          />
+        </div>
       )}
     </div>
   );
@@ -285,14 +352,14 @@ const ROW_STYLE: React.CSSProperties = {
   display: "flex",
   alignItems: "center",
   gap: 4,
-  padding: "4px 10px",
+  padding: "4px 8px",
   fontSize: 12,
 };
 
 function labelStyle(isOverridden: boolean): React.CSSProperties {
   return {
     flex: 1,
-    minWidth: 0,
+    minWidth: 48,
     overflow: "hidden",
     textOverflow: "ellipsis",
     whiteSpace: "nowrap",

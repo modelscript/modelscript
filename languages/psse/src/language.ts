@@ -12,12 +12,15 @@ import {
   type SymbolEntry,
   type SymbolId,
 } from "@modelscript/dsl";
+import { existsSync, readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { buildPsseBuiltinSymbols, indexPsseDocument } from "./builtins.js";
 import { registerBuiltInPsseLibrarySync } from "./catalog/wasm-dyr-loader.js";
 import { auditNercCompliance } from "./compliance/nerc-auditor.js";
 import { lintPsse } from "./lints/index.js";
 import { extractPowerFlowNetlist, serializePowerFlowNetlist } from "./netlist/powerflow-netlist.js";
 import { psseOutStreamCodecDef, psseSavSoaCodecDef, readPsseOutWindow } from "./parser/codecs.js";
+import { parseDyr } from "./parser/dyr-parser.js";
 import { executeIdv } from "./parser/idv-interpreter.js";
 import { parseRaw } from "./parser/raw-parser.js";
 import { parsePsseOut, serializePsseSav } from "./parser/sav-parser.js";
@@ -242,10 +245,35 @@ export const psseLanguage = language({
             "Simulates multi-machine electro-mechanical rotor angle, frequency, and bus voltage transient response.",
         },
       },
-      execute: async (ctx, params: { documentText?: string | undefined; stopTime?: number | undefined }) => {
+      execute: async (
+        ctx,
+        params: { documentText?: string | undefined; dyrText?: string | undefined; stopTime?: number | undefined },
+      ) => {
         const text = params?.documentText ?? ctx?.documentText;
         if (!text) return null;
         const parsed = parseRaw(text);
+        let dyrText = params?.dyrText;
+        if (!dyrText && ctx?.projectFiles) {
+          const targetStem = ctx.uri ? ctx.uri.replace(/\.raw$/i, ".dyr") : undefined;
+          const entries = Object.entries(ctx.projectFiles);
+          const matching =
+            (targetStem ? entries.find(([u]) => u.toLowerCase() === targetStem.toLowerCase()) : undefined) ??
+            entries.find(([u]) => u.toLowerCase().endsWith(".dyr"));
+          if (matching) {
+            dyrText = matching[1];
+          }
+        }
+        if (!dyrText && ctx?.uri && /\.raw$/i.test(ctx.uri)) {
+          try {
+            const p = (ctx.uri.startsWith("file://") ? fileURLToPath(ctx.uri) : ctx.uri).replace(/\.raw$/i, ".dyr");
+            if (existsSync(p)) dyrText = readFileSync(p, "utf8");
+          } catch {
+            // Ignore unreadable companion paths (e.g., virtual URIs)
+          }
+        }
+        if (dyrText) {
+          parsed.dyr = parseDyr(dyrText);
+        }
         return simulatePsseTransient(parsed, { stopTime: params?.stopTime });
       },
     },
@@ -588,19 +616,22 @@ export const psseLanguage = language({
     // Multi-format GLR entry points (dispatched via Parser.parseFormat(source, "raw" | "dyr" | "seq" | "con" | "idv"))
     RawFile: ($) => repeat(choice($["RawMetadataLine"]!, $["RawComment"]!, $["RawFieldToken"]!)),
     RawMetadataLine: ($) => semanticToken("macro", $["BangComment"]!),
-    RawComment: ($) => choice($["SlashTerminator"]!, $["DoubleSlashComment"]!),
+    RawComment: ($) => choice($["SlashTerminator"]!, $["DoubleSlashComment"]!, $["BlockComment"]!),
     RawFieldToken: ($) => choice($["Number"]!, $["QuotedString"]!, $["Identifier"]!, ",", $["SymbolPunct"]!),
 
-    DyrFile: ($) => repeat(choice($["DyrRecord"]!, $["BangComment"]!, $["DoubleSlashComment"]!)),
+    DyrFile: ($) =>
+      repeat(
+        choice($["DyrRecord"]!, $["SlashTerminator"]!, $["BangComment"]!, $["DoubleSlashComment"]!, $["BlockComment"]!),
+      ),
     DyrRecord: ($) => seq(repeat1($["RawFieldToken"]!), $["SlashTerminator"]!),
 
     SeqFile: ($) => repeat(choice($["RawMetadataLine"]!, $["RawComment"]!, $["RawFieldToken"]!)),
     ConFile: ($) => repeat(choice($["ConComment"]!, $["ConToken"]!)),
-    ConComment: ($) => choice($["SlashTerminator"]!, $["BangComment"]!, $["DoubleSlashComment"]!),
+    ConComment: ($) => choice($["SlashTerminator"]!, $["BangComment"]!, $["DoubleSlashComment"]!, $["BlockComment"]!),
     ConToken: ($) => choice($["Number"]!, $["QuotedString"]!, $["Identifier"]!, ",", $["SymbolPunct"]!),
 
     IdvFile: ($) => repeat(choice($["IdvComment"]!, $["IdvToken"]!)),
-    IdvComment: ($) => choice($["SlashTerminator"]!, $["BangComment"]!, $["DoubleSlashComment"]!),
+    IdvComment: ($) => choice($["SlashTerminator"]!, $["BangComment"]!, $["DoubleSlashComment"]!, $["BlockComment"]!),
     IdvToken: ($) => choice($["Number"]!, $["QuotedString"]!, $["Identifier"]!, ",", $["SymbolPunct"]!),
 
     FormatRaw: () => /\uE000raw\uE001/,
@@ -614,6 +645,7 @@ export const psseLanguage = language({
         $["SlashTerminator"]!,
         $["BangComment"]!,
         $["DoubleSlashComment"]!,
+        $["BlockComment"]!,
         $["Number"]!,
         $["QuotedString"]!,
         $["Identifier"]!,
@@ -621,7 +653,8 @@ export const psseLanguage = language({
         $["SymbolPunct"]!,
       ),
 
-    SlashTerminator: () => semanticToken("comment", /\/[^\r\n]*/),
+    BlockComment: () => semanticToken("comment", /\/\*[^*]*\*+([^/*][^*]*\*+)*\//),
+    SlashTerminator: () => semanticToken("comment", /\/([^/*\r\n][^\r\n]*)?/),
     BangComment: () => semanticToken("comment", /@![^\r\n]*/),
     DoubleSlashComment: () => semanticToken("comment", /\/\/[^\r\n]*/),
     Number: () => semanticToken("number", /[-+]?(?:[0-9]+\.?[0-9]*|\.[0-9]+)(?:[eEdD][-+]?[0-9]+)?/),

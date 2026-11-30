@@ -2,7 +2,15 @@
 
 import assert from "node:assert/strict";
 import test from "node:test";
-import { extractUsdCadComponents, lintUsdStage, parseUsd } from "../src/index.js";
+import {
+  extractUsdCadComponents,
+  extractUsdCadComponentsFromStage,
+  extractUsdCameraTour,
+  extractUsdTimelineInfo,
+  lintUsdStage,
+  parseUsd,
+  parseUsdComposedStage,
+} from "../src/index.js";
 
 test("extractUsdCadComponents tessellates Mesh, Cube, Sphere, Cylinder, Cone, Capsule with transforms", () => {
   const usda = `#usda 1.0
@@ -187,4 +195,58 @@ def Xform "DigitalTwinCell" (
     assert.ok(c.proceduralMesh.indices.length > 0);
     assert.equal(c.proceduralMesh.normals.length, c.proceduralMesh.vertices.length);
   }
+
+  const tour = extractUsdCameraTour(comps, "DigitalTwinCell.usda");
+  assert.ok(tour);
+  assert.equal(tour.sourceFormat, "usd");
+  assert.ok(tour.stops.length >= 3);
+  assert.ok(tour.stops.some((s) => s.label.startsWith("Prim: ")));
+  for (const s of tour.stops) {
+    for (const v of [...s.position, ...s.target]) {
+      assert.ok(Number.isFinite(v));
+    }
+  }
+});
+
+test("extractUsdTimelineInfo and extractUsdCadComponentsFromStage interpolate timeSamples", () => {
+  const usda = `#usda 1.0
+(
+    defaultPrim = "Rig"
+    metersPerUnit = 1.0
+    upAxis = "Y"
+    startTimeCode = 0.0
+    endTimeCode = 2.0
+)
+
+def Xform "Rig"
+{
+    double3 xformOp:translate.timeSamples = {
+        0.0: (0.0, 0.0, 0.0),
+        2.0: (2.0, 0.0, 0.0),
+    }
+    uniform token[] xformOpOrder = ["xformOp:translate"]
+
+    def Cube "Body"
+    {
+        double size = 0.2
+    }
+}
+`;
+
+  const stage = parseUsdComposedStage(usda);
+  assert.ok(stage);
+  const timeline = extractUsdTimelineInfo(stage);
+  assert.equal(timeline.hasTimeSamples, true);
+  assert.equal(timeline.startTimeCode, 0);
+  assert.equal(timeline.endTimeCode, 2);
+  assert.deepEqual(timeline.animatedPrimPaths, ["/Rig"]);
+
+  const at0 = extractUsdCadComponentsFromStage(stage, 0.0);
+  const at1 = extractUsdCadComponentsFromStage(stage, 1.0);
+  assert.equal(at0.length, 1);
+  assert.equal(at1.length, 1);
+
+  // At t=1.0, linear interpolation of (0,0,0) -> (2,0,0) shifts every vertex X by +1.0
+  const dx = at1[0]!.proceduralMesh.vertices[0]! - at0[0]!.proceduralMesh.vertices[0]!;
+  assert.ok(Math.abs(dx - 1.0) < 1e-6, `Expected X delta of 1.0, got ${dx}`);
 });

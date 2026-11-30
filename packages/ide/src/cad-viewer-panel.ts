@@ -2,6 +2,7 @@
 
 import * as vscode from "vscode";
 import { LanguageClient } from "vscode-languageclient/browser";
+import { readExtensionWasmOrCdn } from "./utils/wasm-loader.js";
 import { BaseWebviewPanel } from "./webview/base-panel.js";
 import { attachExtensionWebviewBridge } from "./webview/shared/extension-lsp-bridge.js";
 
@@ -444,13 +445,7 @@ export class CadViewerPanel extends BaseWebviewPanel {
       if (isScad && cadComponents.length === 0 && documentText.trim().length > 0) {
         try {
           const { getScadParser, extractScadCadComponents } = await import("@modelscript/scad");
-          let wasmBytes: Uint8Array | undefined;
-          try {
-            const wasmUri = vscode.Uri.joinPath(this._extensionUri, "dist", "scad.wasm");
-            wasmBytes = await vscode.workspace.fs.readFile(wasmUri);
-          } catch {
-            // Node fallback
-          }
+          const wasmBytes = await readExtensionWasmOrCdn(this._extensionUri, "scad.wasm");
           await getScadParser(wasmBytes);
           const localComps = await extractScadCadComponents(documentText, undefined, uri);
           if (Array.isArray(localComps) && localComps.length > 0) {
@@ -515,6 +510,15 @@ export class CadViewerPanel extends BaseWebviewPanel {
 
       if (this._client && typeof this._client.sendRequest === "function") {
         try {
+          const tour = await this._client.sendRequest<unknown>("modelscript/getCameraTour", {
+            uri,
+            documentText,
+          });
+          this.sendCameraTour(tour ?? null);
+        } catch {
+          this.sendCameraTour(null);
+        }
+        try {
           const overlay = await this._client.sendRequest<unknown>("modelscript/getVerification3DOverlay", {
             uri,
           });
@@ -524,10 +528,22 @@ export class CadViewerPanel extends BaseWebviewPanel {
         } catch {
           // Optional formal verification overlay
         }
+      } else {
+        this.sendCameraTour(null);
       }
     } catch (e) {
       console.warn("[CAD Viewer] Failed to get CAD components:", e);
     }
+  }
+
+  /**
+   * Forward a structure-driven 3D camera flythrough tour to the webview.
+   */
+  public sendCameraTour(tour: unknown): void {
+    this._panel.webview.postMessage({
+      type: "cameraTour",
+      data: tour ?? null,
+    });
   }
 
   /**
@@ -698,16 +714,7 @@ export class CadViewerPanel extends BaseWebviewPanel {
     if (doc.languageId === "scad" || doc.fileName.endsWith(".scad")) {
       try {
         const { getScadParser, ScadPatcher } = await import("@modelscript/scad");
-        let wasmBytes: Uint8Array | undefined;
-        try {
-          const wasmUri = vscode.Uri.joinPath(this._extensionUri, "dist", "scad.wasm");
-          const read = await vscode.workspace.fs.readFile(wasmUri);
-          if (read && read.byteLength > 0) {
-            wasmBytes = read;
-          }
-        } catch {
-          // Node fallback
-        }
+        const wasmBytes = await readExtensionWasmOrCdn(this._extensionUri, "scad.wasm");
         const parser = await getScadParser(wasmBytes);
         const tree = parser.parse(source);
         if (!tree) return;
@@ -847,14 +854,7 @@ export class CadViewerPanel extends BaseWebviewPanel {
     if (doc.languageId === "scad" || doc.fileName.endsWith(".scad")) {
       try {
         const { getScadParser, ScadPatcher } = await import("@modelscript/scad");
-        let wasmBytes: Uint8Array | undefined;
-        try {
-          const wasmUri = vscode.Uri.joinPath(this._extensionUri, "dist", "scad.wasm");
-          const read = await vscode.workspace.fs.readFile(wasmUri);
-          if (read && read.byteLength > 0) wasmBytes = read;
-        } catch {
-          // Node fallback
-        }
+        const wasmBytes = await readExtensionWasmOrCdn(this._extensionUri, "scad.wasm");
         const parser = await getScadParser(wasmBytes);
         const tree = parser.parse(source);
         if (!tree) return;

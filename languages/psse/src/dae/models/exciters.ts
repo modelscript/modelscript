@@ -129,7 +129,7 @@ export function lowerExciterUnitToDae(
   }
 
   // Output field voltage variable Efd_${gId}
-  const efdVar = dae.addVariable(`Efd_${gId}`, VarType.Real, Variability.Continuous, Causality.Local, efd0);
+  dae.addVariable(`Efd_${gId}`, VarType.Real, Variability.Continuous, Causality.Local, efd0);
   const efdOutExpr = dae.addNameExpr(`Efd_${gId}`);
 
   if (archetype === "exc_sexs" || archetype === "exc_scrx") {
@@ -208,7 +208,7 @@ export function lowerExciterUnitToDae(
     // TE * der(Efd) = Vr - (KE * Efd + SE(Efd) * Efd)
     dae.addEquation(
       EqKind.Simple,
-      mul(dae, addReal(dae, te), dae.addDerExpr(efdVar)),
+      mul(dae, addReal(dae, te), dae.addDerExpr(efdOutExpr)),
       sub(dae, vrExpr, add(dae, mul(dae, addReal(dae, ke), efdOutExpr), satEfd)),
     );
     return efdOutExpr;
@@ -247,7 +247,7 @@ export function lowerExciterUnitToDae(
     const vr0 = vfe0;
     const vref0 = excModel.includes("AC8B") ? genInit.vt : genInit.vt + vr0 / ka;
 
-    const veVar = dae.addVariable(`Ve_exc_${gId}`, VarType.Real, Variability.Continuous, Causality.Local, ve0);
+    dae.addVariable(`Ve_exc_${gId}`, VarType.Real, Variability.Continuous, Causality.Local, ve0);
     const veExpr = dae.addNameExpr(`Ve_exc_${gId}`);
 
     const uVf0 = ke * ve0 + kd * efd0;
@@ -277,9 +277,10 @@ export function lowerExciterUnitToDae(
     );
     let avrDrive = vTgr;
     if (excModel.includes("AC8B")) {
-      const xiVar = dae.addVariable(`xi_ac8b_${gId}`, VarType.Real, Variability.Continuous, Causality.Local, vr0 / ka);
-      dae.addEquation(EqKind.Simple, dae.addDerExpr(xiVar), mul(dae, addReal(dae, kiAc8), vTgr));
-      avrDrive = add(dae, mul(dae, addReal(dae, kpAc8), vTgr), dae.addNameExpr(`xi_ac8b_${gId}`));
+      dae.addVariable(`xi_ac8b_${gId}`, VarType.Real, Variability.Continuous, Causality.Local, vr0 / ka);
+      const xiExpr = dae.addNameExpr(`xi_ac8b_${gId}`);
+      dae.addEquation(EqKind.Simple, dae.addDerExpr(xiExpr), mul(dae, addReal(dae, kiAc8), vTgr));
+      avrDrive = add(dae, mul(dae, addReal(dae, kpAc8), vTgr), xiExpr);
     }
     const vrExprRaw = emitNonWindupLag(
       ctx,
@@ -307,7 +308,7 @@ export function lowerExciterUnitToDae(
         : addReal(dae, 0.0);
     const vrExpr = sub(dae, sub(dae, vrExprRaw, vfeLimFb), ac3aLimFb);
     // TE * der(Ve) = Vr - Vfe
-    dae.addEquation(EqKind.Simple, mul(dae, addReal(dae, te), dae.addDerExpr(veVar)), sub(dae, vrExpr, vfeExpr));
+    dae.addEquation(EqKind.Simple, mul(dae, addReal(dae, te), dae.addDerExpr(veExpr)), sub(dae, vrExpr, vfeExpr));
 
     // IEEE Std 421.5 3-segment rectifier regulation curve F_EX(I_N)
     const inExpr = div(dae, mul(dae, addReal(dae, kc), ifdExpr), emitMax(ctx, addReal(dae, 0.1), veExpr));

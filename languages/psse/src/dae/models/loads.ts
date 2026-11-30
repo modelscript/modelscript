@@ -81,7 +81,7 @@ export function lowerDynamicLoadToDae(
     const hMot = Math.max(0.05, np["H"] ?? 1.2);
     const dExp = Math.max(0.0, np["D"] ?? 2.0);
     const s0 = 0.02;
-    const slipVar = dae.addVariable(`s_motor_${tag}`, VarType.Real, Variability.Continuous, Causality.Local, s0);
+    dae.addVariable(`s_motor_${tag}`, VarType.Real, Variability.Continuous, Causality.Local, s0);
     const slipExpr = dae.addNameExpr(`s_motor_${tag}`);
 
     // Electromagnetic torque Te ~ (V / V0)^2 * (s / s0) / (1 + (s/s0)^2 * 0.1) ; Mechanical torque Tm = (1 - s)^D
@@ -93,7 +93,11 @@ export function lowerDynamicLoadToDae(
         ? addReal(dae, 1.0)
         : dae.addBinaryExpr(BinOp.Pow, emitMax(ctx, addReal(dae, 0.05), speedPu), addReal(dae, dExp));
     // 2*H * der(s) = Tm - Te
-    dae.addEquation(EqKind.Simple, mul(dae, addReal(dae, 2.0 * hMot), dae.addDerExpr(slipVar)), sub(dae, tmMot, teMot));
+    dae.addEquation(
+      EqKind.Simple,
+      mul(dae, addReal(dae, 2.0 * hMot), dae.addDerExpr(slipExpr)),
+      sub(dae, tmMot, teMot),
+    );
 
     pMwExpr = mul(dae, addReal(dae, pBaseMw), teMot);
     const qFactor = add(dae, addReal(dae, 1.0), mul(dae, addReal(dae, 2.5), sub(dae, slipExpr, addReal(dae, s0))));
@@ -102,12 +106,12 @@ export function lowerDynamicLoadToDae(
     const fMot = Math.min(1.0, Math.max(0.0, ((np["PctLargeMotor"] ?? 25.0) + (np["PctSmallMotor"] ?? 25.0)) / 100.0));
     const fStatic = 1.0 - fMot;
     const s0 = 0.02;
-    const slipVar = dae.addVariable(`s_motor_${tag}`, VarType.Real, Variability.Continuous, Causality.Local, s0);
+    dae.addVariable(`s_motor_${tag}`, VarType.Real, Variability.Continuous, Causality.Local, s0);
     const slipExpr = dae.addNameExpr(`s_motor_${tag}`);
     const teMot = mul(dae, mul(dae, vNorm, vNorm), div(dae, slipExpr, addReal(dae, s0)));
     dae.addEquation(
       EqKind.Simple,
-      mul(dae, addReal(dae, 2.0 * 0.8), dae.addDerExpr(slipVar)),
+      mul(dae, addReal(dae, 2.0 * 0.8), dae.addDerExpr(slipExpr)),
       sub(dae, addReal(dae, 1.0), teMot),
     );
 
@@ -135,12 +139,12 @@ export function lowerDynamicLoadToDae(
     const tStall = Math.max(0.005, np["Tstall"] ?? 0.033);
 
     const s0 = 0.025;
-    const slipVar = dae.addVariable(`s_motor_${busNum}`, VarType.Real, Variability.Continuous, Causality.Local, s0);
-    const slipExpr = dae.addNameExpr(`s_motor_${busNum}`);
+    dae.addVariable(`s_motor_${tag}`, VarType.Real, Variability.Continuous, Causality.Local, s0);
+    const slipExpr = dae.addNameExpr(`s_motor_${tag}`);
     const te3Ph = mul(dae, mul(dae, vNorm, vNorm), div(dae, slipExpr, addReal(dae, s0)));
     dae.addEquation(
       EqKind.Simple,
-      mul(dae, addReal(dae, 2.0 * 0.6), dae.addDerExpr(slipVar)),
+      mul(dae, addReal(dae, 2.0 * 0.6), dae.addDerExpr(slipExpr)),
       sub(dae, addReal(dae, 1.0), te3Ph),
     );
 

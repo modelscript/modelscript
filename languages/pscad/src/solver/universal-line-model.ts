@@ -179,7 +179,7 @@ export function invertMat3(M: Float64Array, out: Float64Array): boolean {
  */
 export function createUniversalLineModel(input: UlmSynthesisInput): UniversalLineModelData {
   const { id, fromBus, toBus, fromIdx, toIdx, lengthKm, dtSec } = input;
-  const asym = input.asymmetryFactor ?? 0.08; // 8% geometric asymmetry for horizontal tower
+  const asym = input.asymmetryFactor ?? 0.0; // Balanced 3-phase geometry unless caller specifies asymmetry
 
   // Positive-sequence and zero-sequence propagation parameters
   const l1 = Math.max(1e-4, input.lPerKm * lengthKm);
@@ -270,18 +270,22 @@ export function createUniversalLineModel(input: UlmSynthesisInput): UniversalLin
     const beta = (1.0 - expDecay) / Math.max(1e-9, -p);
     yConvGains[m] = beta;
 
-    // Fractional skin-effect residue matrix
-    const weight = Math.pow(0.5, m + 1) * 0.05 * yc1;
+    // Dynamic fitted residue from gustavsenComplexVectorFit for Y_c(s), mapped to 3x3 modal-phase matrix
+    const resFit = vfY.residuesRe[m];
+    const r1 = resFit !== undefined && Number.isFinite(resFit) ? resFit : -0.02 * Math.pow(0.5, m + 1) * -p * yc1;
+    const r0 = r1 * (yc0 / Math.max(1e-9, yc1));
+    const rSelf = (2.0 * r1 + r0) / 3.0;
+    const rMut = (r0 - r1) / 3.0;
     const resM = new Float64Array(9);
-    resM[0] = weight * (1.0 + asym);
-    resM[1] = weight * -0.25;
-    resM[2] = weight * -0.15;
-    resM[3] = weight * -0.25;
-    resM[4] = weight * (1.0 - asym * 0.5);
-    resM[5] = weight * -0.25;
-    resM[6] = weight * -0.15;
-    resM[7] = weight * -0.25;
-    resM[8] = weight * (1.0 + asym);
+    resM[0] = rSelf * (1.0 + asym * 0.5);
+    resM[1] = rMut * (1.0 - asym);
+    resM[2] = rMut * (1.0 - asym * 1.5);
+    resM[3] = rMut * (1.0 - asym);
+    resM[4] = rSelf * (1.0 - asym * 0.2);
+    resM[5] = rMut * (1.0 + asym * 0.5);
+    resM[6] = rMut * (1.0 - asym * 1.5);
+    resM[7] = rMut * (1.0 + asym * 0.5);
+    resM[8] = rSelf * (1.0 + asym * 0.5);
     yResidues.push(resM);
 
     // Accumulate into instantaneous companion matrix G_eq = G_inf + sum(0.5 * beta_m * R_m)
@@ -464,7 +468,7 @@ function readRingBufferDelayed(
   delaySteps: number,
   frac: number,
 ): number {
-  let idx0 = ptr - delaySteps;
+  let idx0 = ptr - Math.max(0, delaySteps - 1);
   while (idx0 < 0) idx0 += bufLen;
   let idx1 = idx0 - 1;
   while (idx1 < 0) idx1 += bufLen;
@@ -480,6 +484,10 @@ const scratchH_vec = new Float64Array(3);
 const scratchY_vec = new Float64Array(3);
 const scratchVk = new Float64Array(3);
 const scratchVm = new Float64Array(3);
+const scratchGEqVk = new Float64Array(3);
+const scratchGEqVm = new Float64Array(3);
+const scratchNextIHistK = new Float64Array(3);
+const scratchNextIHistM = new Float64Array(3);
 
 /**
  * Executes a time step of the Universal Line Model:
@@ -528,18 +536,16 @@ export function stepUlmLine(
   // 1. Calculate instantaneous forward waves:
   //    B_k(t) = 2 * G_eq * V_k(t) - I_hist_k(t)
   //    B_m(t) = 2 * G_eq * V_m(t) - I_hist_m(t)
-  const gEqVk = new Float64Array(3);
-  const gEqVm = new Float64Array(3);
-  mulMat3Vec3(gEq, scratchVk, gEqVk);
-  mulMat3Vec3(gEq, scratchVm, gEqVm);
+  mulMat3Vec3(gEq, scratchVk, scratchGEqVk);
+  mulMat3Vec3(gEq, scratchVm, scratchGEqVm);
 
-  const bkA = 2.0 * gEqVk[0]! + model.iHistK[0]!;
-  const bkB = 2.0 * gEqVk[1]! + model.iHistK[1]!;
-  const bkC = 2.0 * gEqVk[2]! + model.iHistK[2]!;
+  const bkA = 2.0 * scratchGEqVk[0]! + model.iHistK[0]!;
+  const bkB = 2.0 * scratchGEqVk[1]! + model.iHistK[1]!;
+  const bkC = 2.0 * scratchGEqVk[2]! + model.iHistK[2]!;
 
-  const bmA = 2.0 * gEqVm[0]! + model.iHistM[0]!;
-  const bmB = 2.0 * gEqVm[1]! + model.iHistM[1]!;
-  const bmC = 2.0 * gEqVm[2]! + model.iHistM[2]!;
+  const bmA = 2.0 * scratchGEqVm[0]! + model.iHistM[0]!;
+  const bmB = 2.0 * scratchGEqVm[1]! + model.iHistM[1]!;
+  const bmC = 2.0 * scratchGEqVm[2]! + model.iHistM[2]!;
 
   // Write forward waves to circular ring buffers
   model.bKBuf[0]![ptr] = bkA;
@@ -553,8 +559,10 @@ export function stepUlmLine(
   // 2. Advance local Y_c recursive convolution states:
   //    x_{y,k,m}(t) = alpha_{y,m} * x_{y,k,m}(t-dt) + beta_{y,m} * V_k(t)
   //    x_{y,m,m}(t) = alpha_{y,m} * x_{y,m,m}(t-dt) + beta_{y,m} * V_m(t)
-  const nextIHistK = new Float64Array(3);
-  const nextIHistM = new Float64Array(3);
+  scratchNextIHistK.fill(0);
+  scratchNextIHistM.fill(0);
+  const nextIHistK = scratchNextIHistK;
+  const nextIHistM = scratchNextIHistM;
 
   const nY = model.yPoles.length;
   for (let m = 0; m < nY; m++) {

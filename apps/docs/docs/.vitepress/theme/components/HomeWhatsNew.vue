@@ -1,10 +1,12 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script setup lang="ts">
+import rootPkg from "../../../../../../package.json";
 import benchmarksData from "../data/benchmarks.generated.json";
 import { isBenchmarksEnabled } from "../data/feature-flags";
 import { METRICS } from "../data/metrics";
 import MsIcon from "./MsIcon.vue";
 
+const appVersion = `v${rootPkg.version}`;
 const { passedCases, totalCases, overallPassRate } = benchmarksData.aggregate;
 </script>
 
@@ -19,7 +21,7 @@ const { passedCases, totalCases, overallPassRate } = benchmarksData.aggregate;
           rel="noopener noreferrer"
         >
           <span class="whats-new-dot" aria-hidden="true" />
-          <span class="whats-new-version">v0.1.0</span>
+          <span class="whats-new-version">{{ appVersion }}</span>
           <span class="whats-new-tag">What’s New</span>
         </a>
 

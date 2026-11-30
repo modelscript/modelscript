@@ -333,6 +333,28 @@ export async function readCachedStdlibZip(url: string, cacheKey: string): Promis
     }
   }
 
+  // 3. Try Node.js user disk cache (~/.cache/modelscript/lsp-assets) on desktop
+  if (typeof process !== "undefined" && Boolean(process.versions?.node)) {
+    try {
+      const fsMod = "node" + ":fs";
+      const pathMod = "node" + ":path";
+      const osMod = "node" + ":os";
+      const fs = (await import(/* @vite-ignore */ fsMod)) as typeof import("node:fs");
+      const path = (await import(/* @vite-ignore */ pathMod)) as typeof import("node:path");
+      const os = (await import(/* @vite-ignore */ osMod)) as typeof import("node:os");
+      const safeKey = cacheKey.replace(/[^a-zA-Z0-9._-]/g, "_");
+      const cacheFile = path.join(os.homedir(), ".cache", "modelscript", "lsp-assets", safeKey);
+      if (fs.existsSync(cacheFile)) {
+        const bytes = fs.readFileSync(cacheFile);
+        if (bytes.byteLength > 22) {
+          return new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+        }
+      }
+    } catch {
+      // Ignore desktop disk cache read failures
+    }
+  }
+
   return null;
 }
 
@@ -346,6 +368,24 @@ export function writeCachedStdlibZip(
   zipBytes: Uint8Array,
   responseClone?: Response | null,
 ): void {
+  if (typeof process !== "undefined" && Boolean(process.versions?.node)) {
+    const fsMod = "node" + ":fs";
+    const pathMod = "node" + ":path";
+    const osMod = "node" + ":os";
+    void Promise.all([
+      import(/* @vite-ignore */ fsMod) as Promise<typeof import("node:fs")>,
+      import(/* @vite-ignore */ pathMod) as Promise<typeof import("node:path")>,
+      import(/* @vite-ignore */ osMod) as Promise<typeof import("node:os")>,
+    ])
+      .then(([fs, path, os]) => {
+        const dir = path.join(os.homedir(), ".cache", "modelscript", "lsp-assets");
+        fs.mkdirSync(dir, { recursive: true });
+        const safeKey = cacheKey.replace(/[^a-zA-Z0-9._-]/g, "_");
+        fs.writeFileSync(path.join(dir, safeKey), zipBytes);
+      })
+      .catch(() => {});
+  }
+
   if (
     typeof caches !== "undefined" &&
     (url.startsWith("http://") || url.startsWith("https://") || url.startsWith("/"))
@@ -353,13 +393,14 @@ export function writeCachedStdlibZip(
     void caches
       .open(STDLIB_ZIP_CACHE_NAME)
       .then((cache) => {
+        const contentType = cacheKey.startsWith("wasm:") ? "application/wasm" : "application/zip";
         const resp =
           responseClone ??
           new Response(
             zipBytes.byteOffset === 0 && zipBytes.byteLength === zipBytes.buffer.byteLength
               ? (zipBytes.buffer as ArrayBuffer)
               : (zipBytes.buffer.slice(zipBytes.byteOffset, zipBytes.byteOffset + zipBytes.byteLength) as ArrayBuffer),
-            { headers: { "Content-Type": "application/zip" } },
+            { headers: { "Content-Type": contentType } },
           );
         return cache.put(url, resp);
       })
@@ -481,4 +522,132 @@ export function putSalsaIndexCache(key: string, buffer: ArrayBuffer): Promise<vo
       }
     });
   });
+}
+
+export interface LspAssetHashManifest {
+  version: string;
+  assets: Record<string, string>;
+}
+
+const EMPTY_ASSET_MANIFEST: LspAssetHashManifest = { version: "0.1.0", assets: {} };
+const assetManifestCache = new Map<string, Promise<LspAssetHashManifest>>();
+
+/**
+ * Performs `fetch(url)` with an explicit `AbortController` timeout (default 15s)
+ * so firewalled or blackholed networks fail fast instead of hanging.
+ */
+export async function fetchWithTimeout(url: string, timeoutMs = 15_000): Promise<Response> {
+  if (typeof AbortController === "undefined") {
+    return fetch(url);
+  }
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export const REMOTE_LSP_CDN_ORIGIN = "https://modelscript.org";
+
+/**
+ * Returns ordered Cloudflare-cached CDN URLs for an LSP asset:
+ * 1. Immutable versioned path (`https://modelscript.org/lsp/v<version>/server/dist/<filename>`)
+ * 2. Latest fallback path (`https://modelscript.org/lsp/server/dist/<filename>`)
+ */
+export function getRemoteLspCdnUrls(filename: string, version?: string): string[] {
+  const cleanFile = filename.replace(/^\/+/, "");
+  const urls: string[] = [];
+  if (version && /^\d+\.\d+\.\d+$/.test(version)) {
+    urls.push(`${REMOTE_LSP_CDN_ORIGIN}/lsp/v${version}/server/dist/${cleanFile}`);
+  }
+  urls.push(`${REMOTE_LSP_CDN_ORIGIN}/lsp/server/dist/${cleanFile}`);
+  return urls;
+}
+
+export function hasAssetHashManifest(manifest: LspAssetHashManifest): boolean {
+  return Object.keys(manifest.assets).length > 0;
+}
+
+/**
+ * Verifies `bytes` against an expected lowercase hex SHA-256 digest when provided.
+ * When `failClosed` is true and `expectedHex` is missing, returns `false`.
+ */
+export async function verifySha256(
+  bytes: Uint8Array,
+  expectedHex: string | undefined,
+  failClosed = false,
+): Promise<boolean> {
+  if (!expectedHex) return !failClosed;
+  const normalizedExpected = expectedHex.trim().toLowerCase();
+  try {
+    if (typeof globalThis.crypto?.subtle?.digest === "function") {
+      const buf =
+        bytes.byteOffset === 0 && bytes.byteLength === bytes.buffer.byteLength
+          ? (bytes.buffer as ArrayBuffer)
+          : (bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer);
+      const hashBuf = await globalThis.crypto.subtle.digest("SHA-256", buf);
+      const actual = Array.from(new Uint8Array(hashBuf))
+        .map((b) => b.toString(16).padStart(2, "0"))
+        .join("");
+      return actual === normalizedExpected;
+    }
+    if (typeof process !== "undefined" && Boolean(process.versions?.node)) {
+      const cryptoMod = "node" + ":crypto";
+      const crypto = (await import(/* @vite-ignore */ cryptoMod)) as typeof import("node:crypto");
+      const actual = crypto.createHash("sha256").update(bytes).digest("hex").toLowerCase();
+      return actual === normalizedExpected;
+    }
+  } catch {
+    return false;
+  }
+  return false;
+}
+
+/**
+ * Loads `server/dist/asset-hashes.json` (generated at VSIX build time) once per base URL
+ * for SHA-256 integrity checks and versioned cache keys.
+ */
+export function loadAssetHashes(serverDistBase: string): Promise<LspAssetHashManifest> {
+  const cleanBase = serverDistBase.replace(/\/+$/, "");
+  const existing = assetManifestCache.get(cleanBase);
+  if (existing) return existing;
+
+  const promise = (async (): Promise<LspAssetHashManifest> => {
+    if (!cleanBase) return EMPTY_ASSET_MANIFEST;
+    try {
+      let rawText: string | null = null;
+      if (
+        cleanBase.startsWith("file://") ||
+        (!cleanBase.startsWith("http://") &&
+          !cleanBase.startsWith("https://") &&
+          !cleanBase.startsWith("vscode-file://"))
+      ) {
+        const filePath = cleanBase.startsWith("file://") ? cleanBase.replace(/^file:\/\//, "") : cleanBase;
+        const fsMod = "node" + ":fs";
+        const nodeFs = (await import(/* @vite-ignore */ fsMod)) as typeof import("node:fs");
+        const target = `${filePath}/asset-hashes.json`;
+        if (nodeFs.existsSync(target)) {
+          rawText = nodeFs.readFileSync(target, "utf-8");
+        }
+      } else if (typeof fetch === "function") {
+        const resp = await fetchWithTimeout(`${cleanBase}/asset-hashes.json`, 5_000);
+        if (resp.ok) {
+          rawText = await resp.text();
+        }
+      }
+      if (!rawText) return EMPTY_ASSET_MANIFEST;
+      const parsed = JSON.parse(rawText) as Partial<LspAssetHashManifest>;
+      return {
+        version: typeof parsed.version === "string" && parsed.version ? parsed.version : "0.1.0",
+        assets: parsed.assets && typeof parsed.assets === "object" ? parsed.assets : {},
+      };
+    } catch {
+      return EMPTY_ASSET_MANIFEST;
+    }
+  })();
+
+  assetManifestCache.set(cleanBase, promise);
+  return promise;
 }

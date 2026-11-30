@@ -19,10 +19,13 @@ import {
 import { inferModelicaDomainColor } from "./data.js";
 import {
   buildFallbackClassInstance,
+  computeLineStarts,
   computeMinimalNonOverlappingEdits,
   findBalancedClose,
   findKeywordCallOpenParen,
+  hasClosingSingleQuoteOnLine,
   healStrandedClassAnnotationsInText,
+  isMatrixTransposeAt,
   maskModelicaCommentsAndStrings,
   offsetToPosition,
   scanModelicaClassLayout,
@@ -110,6 +113,327 @@ export {
   scanModelicaClassLayout,
 };
 
+const MODELICA_RESERVED_WORDS = new Set([
+  "algorithm",
+  "and",
+  "annotation",
+  "block",
+  "break",
+  "class",
+  "connect",
+  "connector",
+  "constant",
+  "constrainedby",
+  "der",
+  "discrete",
+  "each",
+  "else",
+  "elseif",
+  "elsewhen",
+  "encapsulated",
+  "end",
+  "enumeration",
+  "equation",
+  "expandable",
+  "extends",
+  "external",
+  "false",
+  "final",
+  "flow",
+  "for",
+  "function",
+  "if",
+  "import",
+  "impure",
+  "in",
+  "initial",
+  "inner",
+  "input",
+  "loop",
+  "model",
+  "not",
+  "operator",
+  "or",
+  "outer",
+  "output",
+  "package",
+  "parameter",
+  "partial",
+  "protected",
+  "public",
+  "pure",
+  "record",
+  "redeclare",
+  "replaceable",
+  "return",
+  "stream",
+  "then",
+  "true",
+  "type",
+  "when",
+  "while",
+  "within",
+]);
+
+export function stripModelicaIdentQuotes(name: string): string {
+  const trimmed = name.trim();
+  if (trimmed.length >= 2 && trimmed.startsWith("'") && trimmed.endsWith("'")) {
+    return trimmed.slice(1, -1).replace(/\\'/g, "'").replace(/\\\\/g, "\\");
+  }
+  return trimmed;
+}
+
+function modelicaIdentMatches(a: string | null | undefined, b: string | null | undefined): boolean {
+  if (!a || !b) return false;
+  if (a === b) return true;
+  return stripModelicaIdentQuotes(a) === stripModelicaIdentQuotes(b);
+}
+
+/**
+ * Formats an arbitrary user-supplied component name as a syntactically valid Modelica `IDENT`:
+ * returns plain `IDENT` when alphanumeric and non-reserved, or wraps as a quoted `'Q-IDENT'`
+ * when the name contains spaces, hyphens, leading digits, punctuation, or is a Modelica keyword.
+ */
+export function formatModelicaIdentifier(rawName: string): string {
+  const trimmed = rawName.trim();
+  if (!trimmed) return "";
+  if (trimmed.length >= 2 && trimmed.startsWith("'") && trimmed.endsWith("'")) {
+    const inner = stripModelicaIdentQuotes(trimmed);
+    if (!inner || inner.includes("\n") || inner.includes("\r")) return "";
+    if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(inner) && !MODELICA_RESERVED_WORDS.has(inner)) {
+      return inner;
+    }
+    return `'${inner.replace(/\\/g, "\\\\").replace(/'/g, "\\'")}'`;
+  }
+  if (trimmed.includes("\n") || trimmed.includes("\r")) return "";
+  if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(trimmed) && !MODELICA_RESERVED_WORDS.has(trimmed)) {
+    return trimmed;
+  }
+  return `'${trimmed.replace(/\\/g, "\\\\").replace(/'/g, "\\'")}'`;
+}
+
+/**
+ * Extracts the root local component identifier referenced by a `connect(...)` endpoint
+ * (supporting `R1`, `R1.p`, `R[1].p`, `R [ i, j ] . p`, `'R-1'.p`, `'R-1'[1].p`),
+ * returning `null` for global `.Pkg.x` lookups or unparseable expressions.
+ */
+function extractConnectEndpointRootComponent(endpoint: string): string | null {
+  const s = endpoint.trim();
+  if (!s || s.startsWith(".")) return null;
+  let endIdx = 0;
+  let rawIdent = "";
+  if (s.startsWith("'")) {
+    let i = 1;
+    while (i < s.length) {
+      if (s[i] === "\\") {
+        i += 2;
+        continue;
+      }
+      if (s[i] === "'") {
+        rawIdent = s.slice(0, i + 1);
+        endIdx = i + 1;
+        break;
+      }
+      i++;
+    }
+    if (!rawIdent) return null;
+  } else {
+    const first = s.charCodeAt(0);
+    const isStart = (first >= 65 && first <= 90) || (first >= 97 && first <= 122) || first === 95;
+    if (!isStart) return null;
+    let i = 1;
+    while (i < s.length && isAsciiIdentContinue(s.charCodeAt(i))) i++;
+    rawIdent = s.slice(0, i);
+    endIdx = i;
+  }
+  while (endIdx < s.length && isAsciiWhitespaceCode(s.charCodeAt(endIdx))) endIdx++;
+  if (endIdx < s.length && s[endIdx] !== "." && s[endIdx] !== "[") {
+    return null;
+  }
+  return stripModelicaIdentQuotes(rawIdent);
+}
+
+function connectEndpointReferencesComponent(endpoint: string, normalizedTargetNames: ReadonlySet<string>): boolean {
+  const root = extractConnectEndpointRootComponent(endpoint);
+  return root !== null && normalizedTargetNames.has(root);
+}
+
+interface ModelicaWasmParserLike {
+  parse(source: string): { rootNode?: SyntaxNode | null } | SyntaxNode | null;
+}
+
+function getRegisteredModelicaWasmParser(): ModelicaWasmParserLike | null {
+  const g = globalThis as Record<string, unknown>;
+  const map = g["__msWasmParsers"] as Map<string, unknown> | undefined;
+  const candidate = (map instanceof Map ? (map.get("modelica") ?? map.get(".mo")) : undefined) ?? g["modelicaParser"];
+  if (candidate && typeof (candidate as { parse?: unknown }).parse === "function") {
+    return candidate as ModelicaWasmParserLike;
+  }
+  return null;
+}
+
+function unwrapParsedRoot(res: { rootNode?: SyntaxNode | null } | SyntaxNode | null | undefined): SyntaxNode | null {
+  if (!res) return null;
+  if ("rootNode" in res && res.rootNode) return res.rootNode;
+  if ("type" in res && typeof res.startIndex === "number") return res;
+  return null;
+}
+
+function resolveModelicaCstRoot(
+  docText: string,
+  explicitRoot?: SyntaxNode | null,
+  classInstance?: ModelicaClassInstance | null,
+): SyntaxNode | null {
+  if (explicitRoot && typeof explicitRoot.endIndex === "number" && explicitRoot.endIndex === docText.length) {
+    return explicitRoot;
+  }
+  const instNode = getAstNodeFromInstance(classInstance);
+  const treeAny = instNode?.tree as { sourceCode?: string; rootNode?: SyntaxNode } | undefined;
+  if (treeAny?.sourceCode === docText && treeAny.rootNode) {
+    return treeAny.rootNode;
+  }
+  const parser = getRegisteredModelicaWasmParser();
+  if (parser) {
+    try {
+      return unwrapParsedRoot(parser.parse(docText));
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+function hasCstNodeSyntaxError(node: SyntaxNode | null | undefined): boolean {
+  if (!node) return false;
+  const anyNode = node as unknown as {
+    type?: string;
+    typeId?: number;
+    hasError?: boolean | (() => boolean);
+    isError?: boolean | (() => boolean);
+    isMissing?: boolean | (() => boolean);
+  };
+  if (anyNode.type === "ERROR" || anyNode.typeId === 65535) return true;
+  if (typeof anyNode.isError === "function" ? anyNode.isError() : Boolean(anyNode.isError)) return true;
+  if (typeof anyNode.isMissing === "function" ? anyNode.isMissing() : Boolean(anyNode.isMissing)) return true;
+  if (typeof anyNode.hasError === "function" ? anyNode.hasError() : Boolean(anyNode.hasError)) return true;
+  return false;
+}
+
+function countCstSyntaxErrorNodes(root: SyntaxNode | null | undefined, maxCap = 500): number {
+  if (!root || !hasCstNodeSyntaxError(root)) return 0;
+  let count = 0;
+  const stack: SyntaxNode[] = [root];
+  while (stack.length > 0 && count < maxCap) {
+    const cur = stack.pop()!;
+    const anyCur = cur as unknown as {
+      type?: string;
+      typeId?: number;
+      isError?: boolean | (() => boolean);
+      isMissing?: boolean | (() => boolean);
+      children?: SyntaxNode[];
+    };
+    const isLeafErr =
+      anyCur.type === "ERROR" ||
+      anyCur.typeId === 65535 ||
+      (typeof anyCur.isError === "function" ? anyCur.isError() : Boolean(anyCur.isError)) ||
+      (typeof anyCur.isMissing === "function" ? anyCur.isMissing() : Boolean(anyCur.isMissing));
+    if (isLeafErr) {
+      count++;
+      continue;
+    }
+    const children = anyCur.children;
+    if (Array.isArray(children)) {
+      for (let i = children.length - 1; i >= 0; i--) {
+        const ch = children[i]!;
+        if (hasCstNodeSyntaxError(ch)) stack.push(ch);
+      }
+    }
+  }
+  return count > 0 ? count : 1;
+}
+
+function computeDelimiterImbalance(masked: string): number {
+  const stack: string[] = [];
+  let unmatchedClosers = 0;
+  const matchOpen: Record<string, string> = { ")": "(", "}": "{", "]": "[" };
+  for (let i = 0; i < masked.length; i++) {
+    const c = masked[i]!;
+    if (c === "(" || c === "{" || c === "[") {
+      stack.push(c);
+    } else if (c === ")" || c === "}" || c === "]") {
+      if (stack.length > 0 && stack[stack.length - 1] === matchOpen[c]) {
+        stack.pop();
+      } else {
+        unmatchedClosers++;
+      }
+    }
+  }
+  return stack.length + unmatchedClosers;
+}
+
+/**
+ * Post-edit syntax non-regression guard for Modelica diagram operations:
+ * 1. Verifies comment/string/Q-IDENT-masked delimiter balance (`()`, `{}`, `[]`) never regresses.
+ * 2. When the native WASM GLR Modelica parser is registered, enforces that a clean model (`0` CST errors)
+ *    NEVER acquires any syntax error (`0` CST errors after edit), and a broken model never increases its CST error count.
+ */
+export function validatePostEditModelicaSyntax(
+  beforeText: string,
+  afterText: string,
+  explicitParser?: ModelicaWasmParserLike | null,
+): { ok: boolean; reason?: string } {
+  if (beforeText === afterText) return { ok: true };
+
+  const beforeImbalance = computeDelimiterImbalance(maskModelicaCommentsAndStrings(beforeText));
+  const afterImbalance = computeDelimiterImbalance(maskModelicaCommentsAndStrings(afterText));
+  if (beforeImbalance === 0 && afterImbalance > 0) {
+    return { ok: false, reason: "Edit introduced unbalanced delimiters into balanced Modelica source." };
+  }
+  if (beforeImbalance > 0 && afterImbalance > beforeImbalance) {
+    return { ok: false, reason: "Edit worsened delimiter imbalance in Modelica source." };
+  }
+
+  const parser = explicitParser ?? getRegisteredModelicaWasmParser();
+  if (parser) {
+    try {
+      const beforeRoot = unwrapParsedRoot(parser.parse(beforeText));
+      const afterRoot = unwrapParsedRoot(parser.parse(afterText));
+      if (beforeRoot && afterRoot) {
+        const beforeErrCount = countCstSyntaxErrorNodes(beforeRoot);
+        const afterErrCount = countCstSyntaxErrorNodes(afterRoot);
+        if (beforeErrCount === 0 && afterErrCount > 0) {
+          return { ok: false, reason: `Edit introduced ${afterErrCount} Modelica CST syntax error(s).` };
+        }
+        if (beforeErrCount > 0 && afterErrCount > beforeErrCount) {
+          return {
+            ok: false,
+            reason: `Edit increased Modelica CST syntax errors from ${beforeErrCount} to ${afterErrCount}.`,
+          };
+        }
+      }
+    } catch {
+      // Fall back to delimiter check if parser throws synchronously
+    }
+  }
+
+  return { ok: true };
+}
+
+function endsWithModelicaLineComment(rawSlice: string): boolean {
+  const trimmedEnd = rawSlice.trimEnd();
+  if (!trimmedEnd) return false;
+  const lastNl = trimmedEnd.lastIndexOf("\n");
+  const lastLine = lastNl === -1 ? trimmedEnd : trimmedEnd.slice(lastNl + 1);
+  const maskedLastLine = maskModelicaCommentsAndStrings(lastLine);
+  // Check if `//` started an unclosed line comment on `lastLine`
+  for (let i = 0; i < lastLine.length - 1; i++) {
+    if (lastLine[i] === "/" && lastLine[i + 1] === "/" && maskedLastLine[i] === " " && maskedLastLine[i + 1] === " ") {
+      return true;
+    }
+  }
+  return false;
+}
+
 function findKeywordBraceAssignmentStart(
   text: string,
   keyword: string,
@@ -176,9 +500,8 @@ function rewriteAnnotationLineInText(
   const annEndIndex = findMatchingParen(src, annContentStart);
   if (annEndIndex === -1) return null;
 
-  let annotationContent = src.substring(annContentStart, annEndIndex);
+  const annotationContent = src.substring(annContentStart, annEndIndex);
   const contentMasked = maskModelicaCommentsAndStrings(annotationContent);
-  let updatedLine = defaultLineAnnotation;
 
   const lineCall = findKeywordCallOpenParen(contentMasked, "Line");
   if (lineCall) {
@@ -187,22 +510,23 @@ function rewriteAnnotationLineInText(
     const lineEnd = findMatchingParen(annotationContent, lineInner);
     if (lineEnd !== -1) {
       const existingLine = annotationContent.substring(lineStart, lineEnd + 1);
-      updatedLine = updateLineAnnotationText(existingLine, newPointsCore, colorCore);
-      const before = annotationContent.substring(0, lineStart);
-      const after = annotationContent.substring(lineEnd + 1);
-      if (before.trimEnd().endsWith(",")) {
-        annotationContent = before.trimEnd().slice(0, -1).trimEnd() + after;
-      } else if (after.trimStart().startsWith(",")) {
-        annotationContent = before + after.trimStart().slice(1).trimStart();
-      } else {
-        annotationContent = before + after;
-      }
+      const updatedLine = updateLineAnnotationText(existingLine, newPointsCore, colorCore);
+      return src.substring(0, annContentStart + lineStart) + updatedLine + src.substring(annContentStart + lineEnd + 1);
     }
   }
 
   const trimmed = annotationContent.trim();
-  const separator = trimmed.length > 0 ? ", " : "";
-  return src.substring(0, annContentStart) + trimmed + separator + updatedLine + src.substring(annEndIndex);
+  const hasRealContent = contentMasked.trim().length > 0;
+  const lineBreakIfComment = endsWithModelicaLineComment(trimmed) ? "\n" : "";
+  const separator = hasRealContent ? ", " : trimmed.length > 0 && !lineBreakIfComment ? " " : "";
+  return (
+    src.substring(0, annContentStart) +
+    trimmed +
+    lineBreakIfComment +
+    separator +
+    defaultLineAnnotation +
+    src.substring(annEndIndex)
+  );
 }
 
 function matchesModificationArgHead(headSlice: string, paramName: string): boolean {
@@ -324,23 +648,26 @@ function expandConnectStatementRange(
   eqRange: { startLine: number; startCol: number; endLine: number; endCol: number },
 ): { startLine: number; startCol: number; endLine: number; endCol: number } {
   const rawText = getTextInRange(lines, eqRange.startLine, eqRange.startCol, eqRange.endLine, eqRange.endCol);
-  if (rawText.trimEnd().endsWith(";")) {
+  if (maskModelicaCommentsAndStrings(rawText).trimEnd().endsWith(";")) {
     return eqRange;
   }
 
   let parenDepth = 0;
   let inString = false;
+  let inQIdent = false;
+  let inBlockComment = false;
   let escaped = false;
   const maxLine = Math.min(lines.length - 1, eqRange.endLine + 30);
 
   for (let l = eqRange.endLine; l <= maxLine; l++) {
     const lineText = lines[l] ?? "";
-    if (l > eqRange.endLine && parenDepth === 0 && !inString) {
+    if (l > eqRange.endLine && parenDepth === 0 && !inString && !inBlockComment) {
       const trimmed = lineText.trim();
       if (
         trimmed.length > 0 &&
         !trimmed.startsWith("annotation") &&
         !trimmed.startsWith('"') &&
+        !trimmed.startsWith("+") &&
         !trimmed.startsWith(";") &&
         !trimmed.startsWith("//") &&
         !trimmed.startsWith("/*")
@@ -349,9 +676,18 @@ function expandConnectStatementRange(
       }
     }
 
+    inQIdent = false;
     const startC = l === eqRange.endLine ? eqRange.endCol : 0;
     for (let c = startC; c < lineText.length; c++) {
       const ch = lineText[c]!;
+      const next = lineText[c + 1];
+      if (inBlockComment) {
+        if (ch === "*" && next === "/") {
+          inBlockComment = false;
+          c++;
+        }
+        continue;
+      }
       if (escaped) {
         escaped = false;
         continue;
@@ -364,11 +700,28 @@ function expandConnectStatementRange(
         }
         continue;
       }
-      if (ch === "/" && lineText[c + 1] === "/") {
+      if (inQIdent) {
+        if (ch === "\\") {
+          escaped = true;
+        } else if (ch === "'") {
+          inQIdent = false;
+        }
+        continue;
+      }
+      if (ch === "/" && next === "/") {
         break;
+      }
+      if (ch === "/" && next === "*") {
+        inBlockComment = true;
+        c++;
+        continue;
       }
       if (ch === '"') {
         inString = true;
+        continue;
+      }
+      if (ch === "'" && !isMatrixTransposeAt(lineText, c) && hasClosingSingleQuoteOnLine(lineText, c)) {
+        inQIdent = true;
         continue;
       }
       if (ch === "(" || ch === "{" || ch === "[") {
@@ -617,8 +970,7 @@ function patchExistingPlacementCall(
     }
   }
 
-  const rawInner = existingPlacementText.slice(innerStart, plClose);
-  const sep = rawInner.trim().length > 0 ? ", " : "";
+  const sep = innerMasked.trim().length > 0 ? ", " : "";
   return (
     existingPlacementText.slice(0, innerStart) + `${newTransformCall}${sep}` + existingPlacementText.slice(innerStart)
   );
@@ -653,8 +1005,7 @@ function applyScannedPlacementEdit(
         );
       }
     }
-    const rawInner = docText.slice(annInnerStart, annClose);
-    const insertText = rawInner.trim().length > 0 ? `${newPlacement}, ` : newPlacement;
+    const insertText = maskedInner.trim().length > 0 ? `${newPlacement}, ` : newPlacement;
     return TextEdit.insert(offsetToPosition(lineStarts, annInnerStart), insertText);
   }
 
@@ -662,7 +1013,7 @@ function applyScannedPlacementEdit(
 }
 
 function getPlacementEdit(lines: string[], classInstance: ModelicaClassInstance, item: PlacementItem): TextEdit | null {
-  const component = Array.from(classInstance?.components ?? []).find((c) => c.name === item.name);
+  const component = Array.from(classInstance?.components ?? []).find((c) => modelicaIdentMatches(c.name, item.name));
   const isIconLayer = Boolean((item as PlacementItem & { isIconLayer?: boolean }).isIconLayer);
   const transformKey: "transformation" | "iconTransformation" = isIconLayer ? "iconTransformation" : "transformation";
 
@@ -815,7 +1166,7 @@ function getPlacementEdit(lines: string[], classInstance: ModelicaClassInstance,
   // Scanner-backed resolution: handles multi-line declarations, shifted lines, comments/strings, and syntax errors cleanly
   const docText = lines.join("\n");
   const layout = scanModelicaClassLayout(docText, classInstance?.name);
-  const scannedComp = layout?.components.find((c) => c.name === item.name);
+  const scannedComp = layout?.components.find((c) => modelicaIdentMatches(c.name, item.name));
   if (layout && scannedComp) {
     return applyScannedPlacementEdit(
       docText,
@@ -855,7 +1206,7 @@ function getPlacementEditIfMissing(
   classInstance: ModelicaClassInstance,
   item: PlacementItem,
 ): TextEdit | null {
-  const component = Array.from(classInstance?.components ?? []).find((c) => c.name === item.name);
+  const component = Array.from(classInstance?.components ?? []).find((c) => modelicaIdentMatches(c.name, item.name));
   if (component) {
     const abstractNode = getAstNodeFromInstance(component);
     const annotationClause = getAnnotationClauseNode(abstractNode);
@@ -872,7 +1223,7 @@ function getPlacementEditIfMissing(
 
   const docText = lines.join("\n");
   const layout = scanModelicaClassLayout(docText, classInstance?.name);
-  const scannedComp = layout?.components.find((c) => c.name === item.name);
+  const scannedComp = layout?.components.find((c) => modelicaIdentMatches(c.name, item.name));
   if (
     layout &&
     scannedComp &&
@@ -942,6 +1293,7 @@ export function computeConnectInsert(
     const targetEqSec = eqSections.length > 0 ? eqSections[eqSections.length - 1]! : null;
 
     if (targetEqSec) {
+      const endBoundPos = offsetToPosition(layout.lineStarts, targetEqSec.endOffset);
       const bodyMasked = layout.maskedText.slice(targetEqSec.headerEndOffset, targetEqSec.endOffset);
       let lastNonWsRel = bodyMasked.length - 1;
       while (lastNonWsRel >= 0 && bodyMasked[lastNonWsRel]! <= " ") {
@@ -950,7 +1302,6 @@ export function computeConnectInsert(
 
       if (lastNonWsRel < 0) {
         // Empty `equation` section
-        const endBoundPos = offsetToPosition(layout.lineStarts, targetEqSec.endOffset);
         if (targetEqSec.startLine < endBoundPos.line) {
           return [TextEdit.insert({ line: targetEqSec.startLine + 1, character: 0 }, connectEq)];
         }
@@ -963,9 +1314,28 @@ export function computeConnectInsert(
       let safeOffset = lastCodeEndOffset;
       while (safeOffset < targetEqSec.endOffset) {
         const ch = docText[safeOffset]!;
-        if (ch === " " || ch === "\t" || ch === "\r" || ch === "\n") {
+        if (ch === " " || ch === "\t" || ch === "\r") {
           safeOffset++;
           continue;
+        }
+        if (ch === "\n") {
+          // Stop at the first newline after code/comments unless a comment immediately follows on the next line
+          let peek = safeOffset + 1;
+          while (
+            peek < targetEqSec.endOffset &&
+            (docText[peek] === " " || docText[peek] === "\t" || docText[peek] === "\r")
+          ) {
+            peek++;
+          }
+          if (
+            peek < targetEqSec.endOffset &&
+            docText[peek] === "/" &&
+            (docText[peek + 1] === "/" || docText[peek + 1] === "*")
+          ) {
+            safeOffset = peek;
+            continue;
+          }
+          break;
         }
         if (ch === "/" && docText[safeOffset + 1] === "/") {
           const nl = docText.indexOf("\n", safeOffset + 2);
@@ -978,6 +1348,14 @@ export function computeConnectInsert(
           continue;
         }
         break;
+      }
+
+      if (safeOffset >= targetEqSec.endOffset) {
+        const beforeEndBound = (lines[endBoundPos.line] ?? "").slice(0, endBoundPos.character).trim();
+        if (beforeEndBound === "") {
+          return [TextEdit.insert({ line: endBoundPos.line, character: 0 }, connectEq)];
+        }
+        return [TextEdit.insert(endBoundPos, `\n${connectEq}`)];
       }
 
       const safePos = offsetToPosition(layout.lineStarts, safeOffset);
@@ -1104,89 +1482,423 @@ export function computeConnectRemove(
 
 // ── Remove component(s) and their connect equations ──
 
+function consumeTrailingSemicolonOffset(docText: string, afterNodeOffset: number): number {
+  let pos = afterNodeOffset;
+  const len = docText.length;
+  while (pos < len) {
+    const ch = docText[pos]!;
+    if (ch === " " || ch === "\t" || ch === "\r" || ch === "\n") {
+      pos++;
+      continue;
+    }
+    if (ch === "/" && docText[pos + 1] === "*") {
+      const closeIdx = docText.indexOf("*/", pos + 2);
+      if (closeIdx === -1) break;
+      pos = closeIdx + 2;
+      continue;
+    }
+    if (ch === "/" && docText[pos + 1] === "/") {
+      const nl = docText.indexOf("\n", pos + 2);
+      if (nl === -1) break;
+      pos = nl + 1;
+      continue;
+    }
+    break;
+  }
+  if (pos < len && docText[pos] === ";") {
+    return pos + 1;
+  }
+  return afterNodeOffset;
+}
+
+function makeOffsetStatementDeleteEdit(
+  docText: string,
+  maskedText: string,
+  lines: string[],
+  lineStarts: number[],
+  startOffset: number,
+  endOffsetWithOptionalSemi: number,
+): TextEdit {
+  const fullEnd =
+    endOffsetWithOptionalSemi > startOffset && docText[endOffsetWithOptionalSemi - 1] === ";"
+      ? endOffsetWithOptionalSemi
+      : consumeTrailingSemicolonOffset(docText, endOffsetWithOptionalSemi);
+  const sPos = offsetToPosition(lineStarts, startOffset);
+  const ePos = offsetToPosition(lineStarts, fullEnd);
+
+  const lineStartOff = lineStarts[sPos.line] ?? 0;
+  const beforeMasked = maskedText.slice(lineStartOff, startOffset).trim();
+
+  const endLineNextStart = ePos.line + 1 < lineStarts.length ? lineStarts[ePos.line + 1]! : docText.length;
+  const endLineEndNoEol =
+    endLineNextStart > 0 && docText[endLineNextStart - 1] === "\n"
+      ? docText[endLineNextStart - 2] === "\r"
+        ? endLineNextStart - 2
+        : endLineNextStart - 1
+      : endLineNextStart;
+  const afterMasked = maskedText.slice(fullEnd, endLineEndNoEol).trim();
+  const afterRaw = docText.slice(fullEnd, endLineEndNoEol);
+  // Guard against slicing a multi-line `/* ...` block comment that opens after `;` on `ePos.line` and closes on a later line
+  const opensUnclosedBlockCommentOnEndLine =
+    afterRaw.includes("/*") && afterRaw.lastIndexOf("/*") > afterRaw.lastIndexOf("*/");
+
+  if (beforeMasked === "" && afterMasked === "" && !opensUnclosedBlockCommentOnEndLine) {
+    if (ePos.line + 1 < lines.length) {
+      return TextEdit.del(Range.create(sPos.line, 0, ePos.line + 1, 0));
+    }
+    return TextEdit.del(Range.create(sPos.line, 0, ePos.line, lines[ePos.line]?.length ?? 0));
+  }
+
+  // Shared line (e.g. `model M Resistor R1; end M;` or `if useR then connect(R1.p, G.p); end if;`):
+  // also consume trailing horizontal spaces if followed by another token on the same line
+  let adjustedEnd = fullEnd;
+  if (afterMasked !== "") {
+    while (adjustedEnd < endLineEndNoEol && (docText[adjustedEnd] === " " || docText[adjustedEnd] === "\t")) {
+      adjustedEnd++;
+    }
+  }
+  return TextEdit.del(Range.create(sPos, offsetToPosition(lineStarts, adjustedEnd)));
+}
+
+function buildClauseDeclaratorDeleteEdits(
+  docText: string,
+  maskedText: string,
+  lines: string[],
+  lineStarts: number[],
+  clauseStartOffset: number,
+  clauseEndOffset: number,
+  declItems: ReadonlyArray<{ name: string; identStart: number; declEnd: number }>,
+  normalizedTargets: ReadonlySet<string>,
+): TextEdit[] {
+  if (declItems.length === 0) return [];
+  const matchedIndices: number[] = [];
+  for (let i = 0; i < declItems.length; i++) {
+    if (normalizedTargets.has(stripModelicaIdentQuotes(declItems[i]!.name))) {
+      matchedIndices.push(i);
+    }
+  }
+  if (matchedIndices.length === 0) return [];
+
+  // All declarators in this clause are being deleted -> delete the entire component clause + `;`!
+  if (matchedIndices.length === declItems.length) {
+    return [makeOffsetStatementDeleteEdit(docText, maskedText, lines, lineStarts, clauseStartOffset, clauseEndOffset)];
+  }
+
+  // Partial deletion in a multi-declarator clause (`Resistor R1, R2, R3;`):
+  // Coalesce contiguous runs of deleted declarators `[l, r]` so adjacent deletions never produce overlapping comma edits.
+  const out: TextEdit[] = [];
+  let mIdx = 0;
+  while (mIdx < matchedIndices.length) {
+    const l = matchedIndices[mIdx]!;
+    let r = l;
+    while (mIdx + 1 < matchedIndices.length && matchedIndices[mIdx + 1] === r + 1) {
+      mIdx++;
+      r = matchedIndices[mIdx]!;
+    }
+    mIdx++;
+
+    let delStart: number;
+    let delEnd: number;
+    if (r < declItems.length - 1) {
+      // Surviving declarator immediately follows at `r + 1`: delete `[start(d_l), start(d_{r+1}))` (includes trailing `, `)
+      delStart = declItems[l]!.identStart;
+      delEnd = declItems[r + 1]!.identStart;
+    } else {
+      // Run reaches the last declarator (`l > 0` guaranteed since not all declarators are deleted):
+      // delete `[end(d_{l-1}), end(d_r))` (includes leading `, `, preserves trailing `constrainedby ...` and `;`)
+      delStart = declItems[l - 1]!.declEnd;
+      delEnd = declItems[r]!.declEnd;
+    }
+    out.push(TextEdit.del(Range.create(offsetToPosition(lineStarts, delStart), offsetToPosition(lineStarts, delEnd))));
+  }
+  return out;
+}
+
+function findTargetCstComposition(root: SyntaxNode, targetClassName?: string): SyntaxNode | null {
+  interface ClassCand {
+    name: string;
+    compositeName: string;
+    composition: SyntaxNode;
+    startIndex: number;
+  }
+  const cands: ClassCand[] = [];
+
+  const visit = (node: SyntaxNode, parentComposite: string) => {
+    if (Cst.ClassDefinition.is(node) || Cst.LongClassSpecifier.is(node)) {
+      const spec = Cst.ClassDefinition.is(node) ? Cst.ClassDefinition.classSpecifier(node) : node;
+      const longSpec =
+        spec && Cst.LongClassSpecifier.is(spec)
+          ? spec
+          : (spec?.children?.find((c) => Cst.LongClassSpecifier.is(c)) ?? null);
+      if (longSpec) {
+        const rawName =
+          Cst.LongClassSpecifier.name(longSpec)?.text?.trim() ??
+          Cst.LongClassSpecifier.endName(longSpec)?.text?.trim() ??
+          "";
+        const comp =
+          Cst.LongClassSpecifier.composition(longSpec) ?? longSpec.children.find((c) => Cst.Composition.is(c)) ?? null;
+        const compositeName = parentComposite && rawName ? `${parentComposite}.${rawName}` : rawName;
+        if (comp) {
+          cands.push({ name: rawName, compositeName, composition: comp, startIndex: node.startIndex });
+          for (const ch of comp.children) {
+            visit(ch, compositeName);
+          }
+          return;
+        }
+      }
+    }
+    for (const ch of node.children) {
+      visit(ch, parentComposite);
+    }
+  };
+
+  visit(root, "");
+  if (cands.length === 0) return null;
+
+  if (targetClassName) {
+    const simpleTarget = targetClassName.split(".").pop()!;
+    const unquotedSimple = stripModelicaIdentQuotes(simpleTarget);
+    const matched =
+      cands.find((c) => c.compositeName === targetClassName) ??
+      cands.find((c) => c.compositeName.endsWith(`.${targetClassName}`)) ??
+      cands.find((c) => c.name === targetClassName) ??
+      cands.find((c) => c.name === simpleTarget) ??
+      cands.find((c) => stripModelicaIdentQuotes(c.name) === unquotedSimple);
+    if (matched) return matched.composition;
+  }
+
+  return cands.reduce((best, cur) => (cur.startIndex < best.startIndex ? cur : best)).composition;
+}
+
 export function computeComponentsDelete(
   docText: string,
   classInstance: ModelicaClassInstance,
   names: string[],
+  explicitCstRoot?: SyntaxNode | null,
 ): TextEdit[] {
+  const normalizedTargetNames = new Set(names.map(stripModelicaIdentQuotes).filter((n) => n.length > 0));
+  if (normalizedTargetNames.size === 0) return [];
+
   const lines = docText.split("\n");
+  const lineStarts = computeLineStarts(docText);
+  const maskedText = maskModelicaCommentsAndStrings(docText);
   const edits: TextEdit[] = [];
-  const nameSet = new Set(names);
 
-  const layout = scanModelicaClassLayout(docText, classInstance?.name);
-  if (layout) {
-    for (const conn of layout.connects) {
-      const involvesComponent = [...nameSet].some(
-        (name) =>
-          conn.source === name ||
-          conn.source.startsWith(`${name}.`) ||
-          conn.target === name ||
-          conn.target.startsWith(`${name}.`),
+  const handledComponentKeys = new Set<string>();
+  const handledClauseStarts = new Set<number>();
+  const deletedConnectStarts = new Set<number>();
+  let needsScannerElementFallback = false;
+  let needsScannerConnectFallback = false;
+
+  // 1. Primary CST-backed deletion on healthy subtrees of the target class `Composition`
+  const cstRoot = resolveModelicaCstRoot(docText, explicitCstRoot, classInstance);
+  const composition = cstRoot ? findTargetCstComposition(cstRoot, classInstance?.name) : null;
+
+  if (composition) {
+    if (hasCstNodeSyntaxError(composition)) {
+      needsScannerElementFallback = true;
+      needsScannerConnectFallback = true;
+    }
+
+    const inspectElementNode = (el: SyntaxNode) => {
+      if (hasCstNodeSyntaxError(el)) {
+        needsScannerElementFallback = true;
+        return;
+      }
+      // Skip nested class definitions cleanly
+      if (Cst.Element.classDefinition(el) || el.children.some((c) => Cst.ClassDefinition.is(c))) {
+        return;
+      }
+      const compClause = Cst.Element.componentClause(el) ?? el.children.find((c) => Cst.ComponentClause.is(c)) ?? null;
+      if (!compClause) return;
+      if (hasCstNodeSyntaxError(compClause)) {
+        needsScannerElementFallback = true;
+        return;
+      }
+
+      const compList = Cst.ComponentClause.componentList(compClause);
+      const rawCompDecls = compList
+        ? Cst.ComponentList.componentDeclarationList(compList)
+        : Cst.ComponentClause.componentDeclarationList(compClause);
+      const compDecls =
+        rawCompDecls.length > 0 ? rawCompDecls : compClause.children.filter((c) => Cst.ComponentDeclaration.is(c));
+      if (compDecls.length === 0) return;
+
+      const declItems: Array<{ name: string; identStart: number; declEnd: number }> = [];
+      for (const cd of compDecls) {
+        if (hasCstNodeSyntaxError(cd)) {
+          needsScannerElementFallback = true;
+          return;
+        }
+        const decl = Cst.ComponentDeclaration.declaration(cd) ?? cd.children.find((c) => Cst.Declaration.is(c)) ?? null;
+        const identNode = decl
+          ? (Cst.Declaration.name(decl) ?? decl.children.find((c) => Cst.Identifier.is(c)) ?? null)
+          : null;
+        const rawIdent = identNode?.text?.trim() ?? "";
+        if (!rawIdent) {
+          needsScannerElementFallback = true;
+          return;
+        }
+        declItems.push({
+          name: rawIdent,
+          identStart: cd.startIndex,
+          declEnd: cd.endIndex,
+        });
+      }
+
+      const clauseEdits = buildClauseDeclaratorDeleteEdits(
+        docText,
+        maskedText,
+        lines,
+        lineStarts,
+        el.startIndex,
+        el.endIndex,
+        declItems,
+        normalizedTargetNames,
       );
-      if (involvesComponent) {
-        const sPos = offsetToPosition(layout.lineStarts, conn.startOffset);
-        const ePos = offsetToPosition(layout.lineStarts, conn.statementEndOffset);
-        edits.push(makeDeleteRange(lines, sPos.line, sPos.character, ePos.line, ePos.character));
-      }
-    }
-
-    for (const name of names) {
-      const comp = layout.components.find((c) => c.name === name);
-      if (!comp) continue;
-      if (comp.isSoleDeclarator) {
-        const sPos = offsetToPosition(layout.lineStarts, comp.clauseStartOffset);
-        const ePos = offsetToPosition(layout.lineStarts, comp.clauseEndOffset);
-        edits.push(makeDeleteRange(lines, sPos.line, sPos.character, ePos.line, ePos.character));
-      } else {
-        // Multi-declarator clause (e.g. `Resistor R1, R2;`): remove only this declarator + adjacent comma!
-        let delStart = comp.identStartOffset;
-        let delEnd = comp.declEndOffset;
-        let scanEnd = delEnd;
-        while (scanEnd < comp.clauseEndOffset && isAsciiWhitespaceCode(layout.maskedText.charCodeAt(scanEnd))) {
-          scanEnd++;
-        }
-        if (scanEnd < comp.clauseEndOffset && layout.maskedText[scanEnd] === ",") {
-          scanEnd++;
-          while (scanEnd < comp.clauseEndOffset && isAsciiWhitespaceCode(layout.maskedText.charCodeAt(scanEnd))) {
-            scanEnd++;
+      if (clauseEdits.length > 0) {
+        edits.push(...clauseEdits);
+        handledClauseStarts.add(el.startIndex);
+        for (const d of declItems) {
+          const key = stripModelicaIdentQuotes(d.name);
+          if (normalizedTargetNames.has(key)) {
+            handledComponentKeys.add(key);
           }
-          delEnd = scanEnd;
-        } else {
-          let scanStart = delStart;
-          while (
-            scanStart > comp.clauseStartOffset &&
-            isAsciiWhitespaceCode(layout.maskedText.charCodeAt(scanStart - 1))
+        }
+      }
+    };
+
+    const walkEquationNode = (node: SyntaxNode) => {
+      if (Cst.ClassDefinition.is(node)) return;
+      if (hasCstNodeSyntaxError(node)) {
+        needsScannerConnectFallback = true;
+      }
+      if (Cst.SomeEquation.is(node) && !hasCstNodeSyntaxError(node)) {
+        const connNode = node.children.find((c) => Cst.ConnectEquation.is(c)) ?? null;
+        if (connNode) {
+          const lhsText = Cst.ConnectEquation.lhs(connNode)?.text ?? "";
+          const rhsText = Cst.ConnectEquation.rhs(connNode)?.text ?? "";
+          if (
+            connectEndpointReferencesComponent(lhsText, normalizedTargetNames) ||
+            connectEndpointReferencesComponent(rhsText, normalizedTargetNames)
           ) {
-            scanStart--;
+            deletedConnectStarts.add(node.startIndex);
+            edits.push(
+              makeOffsetStatementDeleteEdit(docText, maskedText, lines, lineStarts, node.startIndex, node.endIndex),
+            );
           }
-          if (scanStart > comp.clauseStartOffset && layout.maskedText[scanStart - 1] === ",") {
-            scanStart--;
-            while (
-              scanStart > comp.clauseStartOffset &&
-              isAsciiWhitespaceCode(layout.maskedText.charCodeAt(scanStart - 1))
-            ) {
-              scanStart--;
-            }
-            delStart = scanStart;
-          }
+          return;
         }
-        const sPos = offsetToPosition(layout.lineStarts, delStart);
-        const ePos = offsetToPosition(layout.lineStarts, delEnd);
-        edits.push(TextEdit.del(Range.create(sPos, ePos)));
+      }
+      for (const ch of node.children) {
+        walkEquationNode(ch);
+      }
+    };
+
+    for (const ch of composition.children) {
+      if (Cst.Element.is(ch)) {
+        inspectElementNode(ch);
+      } else if (Cst.ElementList.is(ch)) {
+        if (hasCstNodeSyntaxError(ch)) needsScannerElementFallback = true;
+        for (const grand of ch.children) {
+          if (Cst.Element.is(grand)) inspectElementNode(grand);
+        }
+      } else if (Cst.EquationSection.is(ch)) {
+        walkEquationNode(ch);
+      } else if (hasCstNodeSyntaxError(ch)) {
+        needsScannerElementFallback = true;
+        needsScannerConnectFallback = true;
       }
     }
+  } else {
+    needsScannerElementFallback = true;
+    needsScannerConnectFallback = true;
+  }
 
-    if (edits.length > 0) {
-      return deduplicateAndSort(edits);
+  const missingAnyTargetComp = [...normalizedTargetNames].some((k) => !handledComponentKeys.has(k));
+
+  // 2. Hardened scanner hybrid / fallback pass (covers active syntax errors or unparsed buffers)
+  let layout: ReturnType<typeof scanModelicaClassLayout> = null;
+  if (needsScannerElementFallback || needsScannerConnectFallback || missingAnyTargetComp) {
+    layout = scanModelicaClassLayout(docText, classInstance?.name);
+    if (layout) {
+      for (const conn of layout.connects) {
+        if (deletedConnectStarts.has(conn.startOffset)) continue;
+        if (
+          connectEndpointReferencesComponent(conn.source, normalizedTargetNames) ||
+          connectEndpointReferencesComponent(conn.target, normalizedTargetNames)
+        ) {
+          deletedConnectStarts.add(conn.startOffset);
+          edits.push(
+            makeOffsetStatementDeleteEdit(
+              docText,
+              maskedText,
+              lines,
+              lineStarts,
+              conn.startOffset,
+              conn.statementEndOffset,
+            ),
+          );
+        }
+      }
+
+      // Group scanned components by `clauseStartOffset` so multi-declarator clauses are always handled atomically
+      const clausesByStart = new Map<number, ScannedComponentDecl[]>();
+      for (const comp of layout.components) {
+        if (handledClauseStarts.has(comp.clauseStartOffset)) continue;
+        let bucket = clausesByStart.get(comp.clauseStartOffset);
+        if (!bucket) {
+          bucket = [];
+          clausesByStart.set(comp.clauseStartOffset, bucket);
+        }
+        bucket.push(comp);
+      }
+
+      for (const [clauseStart, group] of clausesByStart) {
+        const anyUnhandled = group.some((c) => {
+          const key = stripModelicaIdentQuotes(c.name);
+          return normalizedTargetNames.has(key) && !handledComponentKeys.has(key);
+        });
+        if (!anyUnhandled) continue;
+
+        const first = group[0]!;
+        const declItems = group.map((c) => ({
+          name: c.name,
+          identStart: c.identStartOffset,
+          declEnd: c.declEndOffset,
+        }));
+        const clauseEdits = buildClauseDeclaratorDeleteEdits(
+          docText,
+          maskedText,
+          lines,
+          lineStarts,
+          clauseStart,
+          first.clauseEndOffset,
+          declItems,
+          normalizedTargetNames,
+        );
+        if (clauseEdits.length > 0) {
+          edits.push(...clauseEdits);
+          handledClauseStarts.add(clauseStart);
+          for (const c of group) {
+            const key = stripModelicaIdentQuotes(c.name);
+            if (normalizedTargetNames.has(key)) handledComponentKeys.add(key);
+          }
+        }
+      }
     }
   }
 
-  // Fallback for synthetic mock ASTs without full Modelica class wrapper
+  if (edits.length > 0 || layout) {
+    return deduplicateAndSort(edits);
+  }
+
+  // 3. Last-resort fallback for synthetic unit-test mock ASTs without a full Modelica class wrapper
   getConnectEquationsList(classInstance).forEach((ce) => {
     const { source: c1, target: c2 } = getConnectEndpoints(ce);
-    const involvesComponent = [...nameSet].some(
-      (name) => c1 === name || c1.startsWith(`${name}.`) || c2 === name || c2.startsWith(`${name}.`),
-    );
+    const involvesComponent =
+      connectEndpointReferencesComponent(c1, normalizedTargetNames) ||
+      connectEndpointReferencesComponent(c2, normalizedTargetNames);
     const eqNode = getConnectEquationStatementNode(ce);
     const rawRange = getNodeRange(eqNode);
     if (involvesComponent && rawRange) {
@@ -1195,8 +1907,9 @@ export function computeComponentsDelete(
     }
   });
 
+  const handledMockParents = new Set<EditableSyntaxNode>();
   for (const name of names) {
-    const component = Array.from(classInstance?.components ?? []).find((c) => c.name === name);
+    const component = Array.from(classInstance?.components ?? []).find((c) => modelicaIdentMatches(c.name, name));
     if (!component) continue;
 
     const compNode = getAstNodeFromInstance(component);
@@ -1208,16 +1921,19 @@ export function computeComponentsDelete(
 
     let targetDeleteNode = compNode?.parent ?? compNode;
     if (isDeclLike(compNode) && compNode?.parent) {
+      if (handledMockParents.has(compNode.parent)) continue;
       const siblingDecls = (compNode.parent.children || []).filter(isDeclLike);
       if (siblingDecls.length > 1) {
-        const allDeleted = siblingDecls.every((s) => {
+        const toDeleteSiblings = siblingDecls.filter((s) => {
           const id = getDeclarationIdentNode(s)?.text?.trim();
-          return id ? nameSet.has(id) : false;
+          return id ? normalizedTargetNames.has(stripModelicaIdentQuotes(id)) : false;
         });
+        const allDeleted = toDeleteSiblings.length === siblingDecls.length;
+        handledMockParents.add(compNode.parent);
         if (!allDeleted) {
           const patchRes = CstUnparser.patchAndUnparse({
             target: asUnparserNode(compNode.parent),
-            deleteChildren: [asUnparserNode(compNode)],
+            deleteChildren: toDeleteSiblings.map((s) => asUnparserNode(s)),
           });
           edits.push(
             TextEdit.replace(
@@ -1241,6 +1957,7 @@ export function computeComponentsDelete(
         }
       }
     } else if (compNode) {
+      if (handledMockParents.has(compNode)) continue;
       const nestedDecls: EditableSyntaxNode[] = [];
       const collectDecls = (n: EditableSyntaxNode | null | undefined) => {
         if (!n) return;
@@ -1252,15 +1969,16 @@ export function computeComponentsDelete(
       };
       collectDecls(compNode);
       if (nestedDecls.length > 1) {
-        const matchedDecl = nestedDecls.find((d) => getDeclarationIdentNode(d, name)?.text?.trim() === name);
-        const allDeleted = nestedDecls.every((d) => {
+        const toDeleteDecls = nestedDecls.filter((d) => {
           const id = getDeclarationIdentNode(d)?.text?.trim();
-          return id ? nameSet.has(id) : false;
+          return id ? normalizedTargetNames.has(stripModelicaIdentQuotes(id)) : false;
         });
-        if (matchedDecl && matchedDecl.parent && !allDeleted) {
+        const allDeleted = toDeleteDecls.length === nestedDecls.length;
+        handledMockParents.add(compNode);
+        if (toDeleteDecls.length > 0 && toDeleteDecls[0]!.parent && !allDeleted) {
           const patchRes = CstUnparser.patchAndUnparse({
-            target: asUnparserNode(matchedDecl.parent),
-            deleteChildren: [asUnparserNode(matchedDecl)],
+            target: asUnparserNode(toDeleteDecls[0]!.parent),
+            deleteChildren: toDeleteDecls.map((d) => asUnparserNode(d)),
           });
           edits.push(
             TextEdit.replace(
@@ -1316,12 +2034,21 @@ function applyScannedConnectPointEdit(
         );
       }
     }
-    const rawInner = docText.slice(annInnerStart, annClose);
-    const insertText = rawInner.trim().length > 0 ? `, ${defaultLineAnnotation}` : defaultLineAnnotation;
+    const insertText = maskedInner.trim().length > 0 ? `, ${defaultLineAnnotation}` : defaultLineAnnotation;
     return TextEdit.insert(offsetToPosition(lineStarts, annClose), insertText);
   }
 
-  const insertOffset = scannedConn.closeConnectParenOffset + 1;
+  // Insert `annotation(Line(...))` AFTER any optional description string (`connect(a, b) "desc" annotation(...)`) and before `;`!
+  let insertOffset = scannedConn.closeConnectParenOffset + 1;
+  if (scannedConn.hasSemicolon && scannedConn.statementEndOffset > insertOffset) {
+    let beforeSemi = scannedConn.statementEndOffset - 1;
+    while (beforeSemi > insertOffset && isAsciiWhitespaceCode(maskedText.charCodeAt(beforeSemi - 1))) {
+      beforeSemi--;
+    }
+    insertOffset = beforeSemi;
+  } else if (!scannedConn.hasSemicolon && scannedConn.statementEndOffset > insertOffset) {
+    insertOffset = scannedConn.statementEndOffset;
+  }
   return TextEdit.insert(offsetToPosition(lineStarts, insertOffset), ` annotation(${defaultLineAnnotation})`);
 }
 
@@ -1554,6 +2281,7 @@ export function computeEdgePointEdits(
 export function findMatchingParen(text: string, openPos: number): number {
   let nesting = 0;
   let inString = false;
+  let inQIdent = false;
   let escaped = false;
   let inLineComment = false;
   let inBlockComment = false;
@@ -1573,6 +2301,17 @@ export function findMatchingParen(text: string, openPos: number): number {
       continue;
     }
 
+    if (inQIdent) {
+      if (escaped) {
+        escaped = false;
+      } else if (ch === "\\") {
+        escaped = true;
+      } else if (ch === "'" || ch === "\n") {
+        inQIdent = false;
+      }
+      continue;
+    }
+
     if (inLineComment) {
       if (ch === "\n") inLineComment = false;
       continue;
@@ -1588,6 +2327,11 @@ export function findMatchingParen(text: string, openPos: number): number {
 
     if (ch === '"') {
       inString = true;
+      escaped = false;
+      continue;
+    }
+    if (ch === "'" && !isMatrixTransposeAt(text, i) && hasClosingSingleQuoteOnLine(text, i)) {
+      inQIdent = true;
       escaped = false;
       continue;
     }
@@ -1612,7 +2356,9 @@ export function findMatchingParen(text: string, openPos: number): number {
 }
 
 export function findStatementSemicolon(text: string): number {
+  let nesting = 0;
   let inString = false;
+  let inQIdent = false;
   let escaped = false;
   let inLineComment = false;
   let inBlockComment = false;
@@ -1629,6 +2375,17 @@ export function findStatementSemicolon(text: string): number {
         escaped = true;
       } else if (ch === '"') {
         inString = false;
+      }
+      continue;
+    }
+
+    if (inQIdent) {
+      if (escaped) {
+        escaped = false;
+      } else if (ch === "\\") {
+        escaped = true;
+      } else if (ch === "'" || ch === "\n") {
+        inQIdent = false;
       }
       continue;
     }
@@ -1651,6 +2408,11 @@ export function findStatementSemicolon(text: string): number {
       escaped = false;
       continue;
     }
+    if (ch === "'" && !isMatrixTransposeAt(text, i) && hasClosingSingleQuoteOnLine(text, i)) {
+      inQIdent = true;
+      escaped = false;
+      continue;
+    }
     if (ch === "/" && next === "/") {
       inLineComment = true;
       i++;
@@ -1662,7 +2424,11 @@ export function findStatementSemicolon(text: string): number {
       continue;
     }
 
-    if (ch === ";") {
+    if (ch === "(" || ch === "{" || ch === "[") {
+      nesting++;
+    } else if (ch === ")" || ch === "}" || ch === "]") {
+      if (nesting > 0) nesting--;
+    } else if (ch === ";" && nesting === 0) {
       lastSemi = i;
     }
   }
@@ -1689,13 +2455,13 @@ function makeDeleteRange(
   endLine: number,
   endCol: number,
 ): TextEdit {
-  // If the node is the only content on its line(s) (optionally followed by a statement semicolon),
-  // delete the entire line(s)
-  const prefix = (lines[startLine]?.substring(0, startCol) ?? "").trim();
+  const prefix = maskModelicaCommentsAndStrings(lines[startLine]?.substring(0, startCol) ?? "").trim();
   const rawSuffix = lines[endLine]?.substring(endCol) ?? "";
-  const suffix = rawSuffix.trim();
+  const maskedSuffix = maskModelicaCommentsAndStrings(rawSuffix).trim();
+  const opensUnclosedBlockComment =
+    rawSuffix.includes("/*") && rawSuffix.lastIndexOf("/*") > rawSuffix.lastIndexOf("*/");
 
-  if (prefix === "" && (suffix === "" || suffix === ";")) {
+  if (prefix === "" && (maskedSuffix === "" || maskedSuffix === ";") && !opensUnclosedBlockComment) {
     if (endLine + 1 < lines.length) {
       return TextEdit.del(Range.create(startLine, 0, endLine + 1, 0));
     } else {
@@ -1703,11 +2469,30 @@ function makeDeleteRange(
     }
   }
 
-  // If followed immediately by a statement semicolon on the same line, include the semicolon in the deletion
+  // If followed by a statement semicolon on the same line (possibly across inline `/* ... */` comments), include it
   let semiOffset = 0;
-  while (semiOffset < rawSuffix.length && isAsciiWhitespaceCode(rawSuffix.charCodeAt(semiOffset))) semiOffset++;
-  const adjustedEndCol =
+  while (semiOffset < rawSuffix.length) {
+    if (isAsciiWhitespaceCode(rawSuffix.charCodeAt(semiOffset))) {
+      semiOffset++;
+      continue;
+    }
+    if (rawSuffix[semiOffset] === "/" && rawSuffix[semiOffset + 1] === "*") {
+      const closeIdx = rawSuffix.indexOf("*/", semiOffset + 2);
+      if (closeIdx === -1) break;
+      semiOffset = closeIdx + 2;
+      continue;
+    }
+    break;
+  }
+  let adjustedEndCol =
     semiOffset < rawSuffix.length && rawSuffix[semiOffset] === ";" ? endCol + semiOffset + 1 : endCol;
+  if (maskedSuffix !== "" && maskedSuffix !== ";") {
+    while (adjustedEndCol < (lines[endLine]?.length ?? 0)) {
+      const c = lines[endLine]![adjustedEndCol];
+      if (c === " " || c === "\t") adjustedEndCol++;
+      else break;
+    }
+  }
 
   return TextEdit.del(Range.create(startLine, startCol, endLine, adjustedEndCol));
 }
@@ -1846,12 +2631,13 @@ function collectClassBodyReferenceRenameEdits(
       continue;
     }
 
-    if (
-      maskedText.startsWith(oldName, i) &&
-      (i === 0 || !isAsciiIdentContinue(maskedText.charCodeAt(i - 1))) &&
-      (i + oldName.length >= maskedText.length || !isAsciiIdentContinue(maskedText.charCodeAt(i + oldName.length)))
-    ) {
-      const matchEnd = i + oldName.length;
+    const prevOk = i === 0 || (!isAsciiIdentContinue(maskedText.charCodeAt(i - 1)) && maskedText[i - 1] !== "'");
+    const nextIdx = i + oldName.length;
+    const nextOk =
+      nextIdx >= maskedText.length ||
+      (!isAsciiIdentContinue(maskedText.charCodeAt(nextIdx)) && maskedText[nextIdx] !== "'");
+    if (maskedText.startsWith(oldName, i) && prevOk && nextOk) {
+      const matchEnd = nextIdx;
       if (!isExcluded(i, matchEnd)) {
         // Check preceding non-whitespace character: never rename dotted member accesses (other.oldName)
         let prev = i - 1;
@@ -1892,21 +2678,27 @@ export function computeNameEdit(
   newName: string,
   docText?: string,
 ): TextEdit[] {
-  if (!oldName || !newName || oldName === newName) return [];
+  const trimmedOld = oldName.trim();
+  const formattedNew = formatModelicaIdentifier(newName);
+  if (!trimmedOld || !formattedNew) return [];
+  if (trimmedOld === formattedNew) return [];
 
   const effectiveDocText = docText ?? getAstNodeFromInstance(classInstance)?.tree?.sourceCode ?? undefined;
 
   if (effectiveDocText) {
     const layout = scanModelicaClassLayout(effectiveDocText, classInstance?.name);
-    const scannedComp = layout?.components.find((c) => c.name === oldName);
+    const scannedComp = layout?.components.find((c) => modelicaIdentMatches(c.name, trimmedOld));
     if (layout && scannedComp) {
+      const actualOldToken = effectiveDocText.slice(scannedComp.identStartOffset, scannedComp.identEndOffset);
+      if (actualOldToken === formattedNew) return [];
+
       const edits: TextEdit[] = [
         TextEdit.replace(
           Range.create(
             offsetToPosition(layout.lineStarts, scannedComp.identStartOffset),
             offsetToPosition(layout.lineStarts, scannedComp.identEndOffset),
           ),
-          newName,
+          formattedNew,
         ),
       ];
       const handledSpans: Array<{ start: number; end: number }> = [];
@@ -1918,23 +2710,28 @@ export function computeNameEdit(
         });
       }
 
-      // Also update all connect(oldName.port, ...) / connect(oldName, ...) references in the class!
+      const candidateOldTokens = actualOldToken !== trimmedOld ? [actualOldToken, trimmedOld] : [actualOldToken];
+
+      // Also update all connect(oldName.port, ...) / connect(oldName, ...) / connect('old'.p, ...) references in the class!
       const replaceEndpointPrefix = (refStart: number, refEnd: number) => {
         const rawRef = effectiveDocText.slice(refStart, refEnd);
-        if (rawRef.startsWith(oldName)) {
-          let after = oldName.length;
-          while (after < rawRef.length && isAsciiWhitespaceCode(rawRef.charCodeAt(after))) after++;
-          if (after === rawRef.length || rawRef[after] === "." || rawRef[after] === "[") {
-            edits.push(
-              TextEdit.replace(
-                Range.create(
-                  offsetToPosition(layout.lineStarts, refStart),
-                  offsetToPosition(layout.lineStarts, refStart + oldName.length),
+        for (const cand of candidateOldTokens) {
+          if (rawRef.startsWith(cand)) {
+            let after = cand.length;
+            while (after < rawRef.length && isAsciiWhitespaceCode(rawRef.charCodeAt(after))) after++;
+            if (after === rawRef.length || rawRef[after] === "." || rawRef[after] === "[") {
+              edits.push(
+                TextEdit.replace(
+                  Range.create(
+                    offsetToPosition(layout.lineStarts, refStart),
+                    offsetToPosition(layout.lineStarts, refStart + cand.length),
+                  ),
+                  formattedNew,
                 ),
-                newName,
-              ),
-            );
-            handledSpans.push({ start: refStart, end: refStart + oldName.length });
+              );
+              handledSpans.push({ start: refStart, end: refStart + cand.length });
+              return;
+            }
           }
         }
       };
@@ -1945,13 +2742,15 @@ export function computeNameEdit(
       }
 
       // Safely rename whole-word non-dotted references inside equation/algorithm/modifier RHS expressions
-      edits.push(...collectClassBodyReferenceRenameEdits(layout, oldName, newName, handledSpans));
+      for (const cand of candidateOldTokens) {
+        edits.push(...collectClassBodyReferenceRenameEdits(layout, cand, formattedNew, handledSpans));
+      }
 
       return deduplicateAndSort(edits);
     }
   }
 
-  const component = Array.from(classInstance?.components ?? []).find((c) => c.name === oldName);
+  const component = Array.from(classInstance?.components ?? []).find((c) => modelicaIdentMatches(c.name, trimmedOld));
   if (!component) return [];
 
   const abstractNode = getAstNodeFromInstance(component);
@@ -1961,7 +2760,7 @@ export function computeNameEdit(
     return [
       TextEdit.replace(
         Range.create(identRange.startLine, identRange.startCol, identRange.endLine, identRange.endCol),
-        newName,
+        formattedNew,
       ),
     ];
   }
@@ -2003,8 +2802,10 @@ export function computeDescriptionEdit(
   componentName: string,
   newDescription: string,
 ): TextEdit[] {
-  const escapedDescription = newDescription.replaceAll("\\", "\\\\").replaceAll('"', '\\"');
-  const component = Array.from(classInstance?.components ?? []).find((c) => c.name === componentName);
+  const escapedDescription = newDescription.replaceAll("\\", "\\\\").replaceAll('"', '\\"').replace(/\r?\n/g, "\\n");
+  const component = Array.from(classInstance?.components ?? []).find((c) =>
+    modelicaIdentMatches(c.name, componentName),
+  );
 
   if (component) {
     const abstractNode = getAstNodeFromInstance(component);
@@ -2045,9 +2846,9 @@ export function computeDescriptionEdit(
     }
   }
 
-  // Scanner-backed resolution (handles newly inserted description, multi-line modifiers, or syntax errors)
+  // Scanner-backed resolution (handles newly inserted description, `if <cond>`, multi-line modifiers, or syntax errors)
   const layout = scanModelicaClassLayout(docText, classInstance?.name);
-  const scannedComp = layout?.components.find((c) => c.name === componentName);
+  const scannedComp = layout?.components.find((c) => modelicaIdentMatches(c.name, componentName));
   if (layout && scannedComp) {
     if (scannedComp.descriptionStartOffset !== null && scannedComp.descriptionEndOffset !== null) {
       if (newDescription === "") {
@@ -2078,7 +2879,11 @@ export function computeDescriptionEdit(
       ];
     }
     if (newDescription === "") return [];
-    const insertOff = scannedComp.modEndOffset ?? scannedComp.subscriptsEndOffset ?? scannedComp.identEndOffset;
+    const insertOff =
+      scannedComp.conditionEndOffset ??
+      scannedComp.modEndOffset ??
+      scannedComp.subscriptsEndOffset ??
+      scannedComp.identEndOffset;
     return [TextEdit.insert(offsetToPosition(layout.lineStarts, insertOff), ` "${escapedDescription}"`)];
   }
 
@@ -2086,19 +2891,25 @@ export function computeDescriptionEdit(
   if (component && newDescription !== "") {
     const abstractNode = getAstNodeFromInstance(component);
     const declNode = getDeclarationNode(abstractNode);
+    const condNode = (abstractNode?.children ?? []).find(
+      (c) => Cst.ConditionAttribute.is(asSyntaxNode(c)) || c.type === "condition_attribute",
+    );
     const modificationNode = getModificationNode(declNode ?? abstractNode);
     const subscriptsNode = getSubscriptsNode(declNode ?? abstractNode);
     const identNode = getDeclarationIdentNode(declNode ?? abstractNode);
+    const condRange = getNodeRange(condNode);
     const modRange = getNodeRange(modificationNode);
     const subRange = getNodeRange(subscriptsNode);
     const idRange = getNodeRange(identNode);
-    const pos = modRange
-      ? { row: modRange.endLine, column: modRange.endCol }
-      : subRange
-        ? { row: subRange.endLine, column: subRange.endCol }
-        : idRange
-          ? { row: idRange.endLine, column: idRange.endCol }
-          : null;
+    const pos = condRange
+      ? { row: condRange.endLine, column: condRange.endCol }
+      : modRange
+        ? { row: modRange.endLine, column: modRange.endCol }
+        : subRange
+          ? { row: subRange.endLine, column: subRange.endCol }
+          : idRange
+            ? { row: idRange.endLine, column: idRange.endCol }
+            : null;
     if (pos) {
       return [TextEdit.insert({ line: pos.row, character: pos.column }, ` "${escapedDescription}"`)];
     }
@@ -2293,10 +3104,11 @@ function patchScannedModificationArgs(
   lineStarts: number[],
   openParenOffset: number,
   closeParenOffset: number,
-  modEndOffset: number | null,
+  _modEndOffset: number | null,
   parameterName: string,
-  newValue: string,
+  rawNewValue: string,
 ): TextEdit[] {
+  const newValue = rawNewValue.trim();
   const shouldRemove = newValue === "";
   const innerStart = openParenOffset + 1;
   const innerEnd = closeParenOffset;
@@ -2309,8 +3121,9 @@ function patchScannedModificationArgs(
     const seg = segments[argIndex]!;
     if (shouldRemove) {
       if (segments.length <= 1) {
+        // Remove ONLY `( ... )` (`[openParenOffset, closeParenOffset + 1)`), preserving any trailing `= expr` binding!
         const startPos = offsetToPosition(lineStarts, openParenOffset);
-        const endPos = offsetToPosition(lineStarts, modEndOffset ?? closeParenOffset + 1);
+        const endPos = offsetToPosition(lineStarts, closeParenOffset + 1);
         return [TextEdit.replace(Range.create(startPos, endPos), "")];
       }
       if (argIndex < segments.length - 1) {
@@ -2389,8 +3202,10 @@ function patchScannedModificationArgs(
 
   if (shouldRemove) return [];
   const closePos = offsetToPosition(lineStarts, innerEnd);
+  const rawInner = docText.slice(innerStart, innerEnd);
+  const lineBreakPrefix = endsWithModelicaLineComment(rawInner) ? "\n" : "";
   const hasArgs = segments.length > 0;
-  return [TextEdit.insert(closePos, `${hasArgs ? ", " : ""}${parameterName} = ${newValue}`)];
+  return [TextEdit.insert(closePos, `${lineBreakPrefix}${hasArgs ? ", " : ""}${parameterName} = ${newValue}`)];
 }
 
 function computeScannedParameterEdit(
@@ -2398,14 +3213,15 @@ function computeScannedParameterEdit(
   classInstance: ModelicaClassInstance,
   componentName: string,
   parameterName: string,
-  newValue: string,
+  rawNewValue: string,
 ): TextEdit[] {
+  const newValue = rawNewValue.trim();
   const astNode = getAstNodeFromInstance(classInstance);
   const classRange = getNodeRange(astNode);
   const layout = scanModelicaClassLayout(docText, classInstance?.name, classRange?.startLine);
   if (!layout) return [];
 
-  const scannedComp = layout.components.find((c) => c.name === componentName);
+  const scannedComp = layout.components.find((c) => modelicaIdentMatches(c.name, componentName));
   if (!scannedComp) return [];
 
   const shouldRemove = newValue === "";
@@ -2434,11 +3250,14 @@ export function computeParameterEdit(
   classInstance: ModelicaClassInstance,
   componentName: string,
   parameterName: string,
-  newValue: string,
+  rawNewValue: string,
   docText?: string,
 ): TextEdit[] {
+  const newValue = rawNewValue.trim();
   const docLines = docText !== undefined ? docText.split("\n") : null;
-  const component = Array.from(classInstance?.components ?? []).find((c) => c.name === componentName);
+  const component = Array.from(classInstance?.components ?? []).find((c) =>
+    modelicaIdentMatches(c.name, componentName),
+  );
   if (!component) {
     return docText !== undefined
       ? computeScannedParameterEdit(docText, classInstance, componentName, parameterName, newValue)
@@ -2465,7 +3284,10 @@ export function computeParameterEdit(
         declRange.endLine,
         declRange.endCol,
       );
-      if (!containsWholeWordOutsideStrings(actualSlice, componentName)) {
+      if (
+        !containsWholeWordOutsideStrings(actualSlice, stripModelicaIdentQuotes(componentName)) &&
+        !actualSlice.includes(componentName)
+      ) {
         return computeScannedParameterEdit(docText!, classInstance, componentName, parameterName, newValue);
       }
     }
@@ -2490,9 +3312,8 @@ export function computeParameterEdit(
       if (shouldRemove) {
         const allArgs = getAllArgumentNodes(targetContainer);
         if (allArgs.length <= 1) {
-          // Sole argument in its class modification: remove enclosing modification / parent arg
-          const target =
-            targetContainer === containerNode ? (modNode ?? classModNode) : (targetContainer.parent ?? targetContainer);
+          // Sole argument in its class modification: remove ONLY `classModNode` `( ... )` (preserving any `= expr` on `modNode`!)
+          const target = targetContainer === containerNode ? classModNode : (targetContainer.parent ?? targetContainer);
           const patchRes = CstUnparser.patchAndUnparse({
             target: asUnparserNode(target),
             replaceText: "",
@@ -2711,7 +3532,16 @@ export function computeParameterEdit(
     }
   }
 
-  // 3. No existing modification — insert after identifier / subscripts
+  // 3. No CST/legacy ClassModification was inspected (e.g. lightweight fallback node without CST children):
+  //    consult the balanced scanner before assuming there is no modification to update or remove!
+  if (docText !== undefined) {
+    const scannedEdits = computeScannedParameterEdit(docText, classInstance, componentName, parameterName, newValue);
+    if (scannedEdits.length > 0 || shouldRemove) {
+      return scannedEdits;
+    }
+  }
+
+  // 4. No existing modification — insert after identifier / subscripts
   if (shouldRemove) return [];
   const identNode = getDeclarationIdentNode(declNode);
   const subscriptsNode = getSubscriptsNode(declNode);
@@ -2726,10 +3556,6 @@ export function computeParameterEdit(
 
   if (pos) {
     return [TextEdit.insert({ line: pos.row, character: pos.column }, `(${parameterName}=${newValue})`)];
-  }
-
-  if (docText !== undefined) {
-    return computeScannedParameterEdit(docText, classInstance, componentName, parameterName, newValue);
   }
 
   return [];
@@ -2929,7 +3755,7 @@ export function computeCoordinateSystemEdits(
 
       // Diagram(...) exists without coordinateSystem(...) — insert as first argument
       const insertPos = offsetToPosition(lineStarts, diagInnerStart);
-      const hasDiagArgs = docText.slice(diagInnerStart, diagCloseOffset).trim().length > 0;
+      const hasDiagArgs = maskedDiagInner.trim().length > 0;
       const prefix = hasDiagArgs ? `${newCoordSysCall}, ` : newCoordSysCall;
       return [TextEdit.insert(insertPos, prefix)];
     }
@@ -2940,7 +3766,7 @@ export function computeCoordinateSystemEdits(
         [...classAnnotations].reverse().find((ca) => !ca.isStrandedBeforeBodyElements) ??
         classAnnotations[classAnnotations.length - 1]!;
       const annInnerStart = targetAnn.openParenOffset + 1;
-      const hasAnnArgs = docText.slice(annInnerStart, targetAnn.closeParenOffset).trim().length > 0;
+      const hasAnnArgs = maskedText.slice(annInnerStart, targetAnn.closeParenOffset).trim().length > 0;
       const insertPos = offsetToPosition(lineStarts, annInnerStart);
       const toInsert = hasAnnArgs ? `Diagram(${newCoordSysCall}), ` : `Diagram(${newCoordSysCall})`;
       return [TextEdit.insert(insertPos, toInsert)];
@@ -3002,21 +3828,40 @@ export function planModelicaEditsOnSession(
   const fallbackInstance = buildFallbackClassInstance(docText, className);
   if (!fallbackInstance) return null;
 
-  const tx = new CstTransaction(session);
+  const sessionCstRoot = session.isWasmBacked ? (session.rootNode as unknown as SyntaxNode) : null;
+  const sessionParserCandidate = (session as unknown as { _parser?: unknown })._parser;
+  const explicitParser =
+    sessionParserCandidate && typeof (sessionParserCandidate as { parse?: unknown }).parse === "function"
+      ? (sessionParserCandidate as ModelicaWasmParserLike)
+      : null;
+
   let hasStructural = false;
 
-  const pushEdits = (rawEdits: TextEdit[]) => {
+  const commitValidatedEdits = (
+    rawEdits: TextEdit[],
+    candidateText: string,
+  ): { edits: CstTextEdit[]; hasStructural: boolean } => {
+    if (rawEdits.length === 0 || candidateText === docText) {
+      return { edits: [], hasStructural: false };
+    }
+    const check = validatePostEditModelicaSyntax(docText, candidateText, explicitParser);
+    if (!check.ok) {
+      return { edits: [], hasStructural: false };
+    }
+    const tx = new CstTransaction(session);
     for (const e of rawEdits) {
       const startOff = session.positionToOffset(e.range.start);
       const endOff = session.positionToOffset(e.range.end);
       tx.replaceRange(startOff, endOff, e.newText);
     }
+    return { edits: tx.commit().edits, hasStructural };
   };
 
   const runActionOnState = (
     act: Record<string, unknown>,
     curText: string,
     curInstance: ModelicaClassInstance,
+    curRoot: SyntaxNode | null,
   ): TextEdit[] => {
     const t = String(act["type"] ?? "");
     if (t === "move" && Array.isArray(act["items"])) {
@@ -3045,7 +3890,7 @@ export function planModelicaEditsOnSession(
     }
     if (t === "deleteComponents" && Array.isArray(act["names"])) {
       hasStructural = true;
-      return computeComponentsDelete(curText, curInstance, act["names"] as string[]);
+      return computeComponentsDelete(curText, curInstance, act["names"] as string[], curRoot);
     }
     if (t === "updateName" && typeof act["oldName"] === "string" && typeof act["newName"] === "string") {
       hasStructural = true;
@@ -3063,17 +3908,26 @@ export function planModelicaEditsOnSession(
     return [];
   };
 
-  const needsSequentialDiff = actions.length > 1 || actions.some((a) => String(a["type"] ?? "") === "reconnect");
+  const isHealEligible = actions.some((a) => {
+    const t = String(a["type"] ?? "");
+    return t === "connect" || t === "reconnect" || t === "deleteComponents";
+  });
+  const needsSequentialDiff =
+    actions.length > 1 || isHealEligible || actions.some((a) => String(a["type"] ?? "") === "reconnect");
 
   if (!needsSequentialDiff) {
-    pushEdits(runActionOnState(actions[0]!, docText, fallbackInstance));
-    return { edits: tx.commit().edits, hasStructural };
+    const singleEdits = runActionOnState(actions[0]!, docText, fallbackInstance, sessionCstRoot);
+    const preview = applyEditsToText(docText, singleEdits);
+    return commitValidatedEdits(singleEdits, preview);
   }
 
-  // Apply multi-action / `reconnect` batches sequentially to a working copy so subsequent
+  // Apply multi-action / structural batches sequentially to a working copy so subsequent
   // actions see updated line offsets and sections, then emit minimal non-overlapping diff edits.
-  let workingText = docText;
-  let workingInstance: ModelicaClassInstance = fallbackInstance;
+  let workingText = isHealEligible ? healStrandedClassAnnotationsInText(docText, className) : docText;
+  let workingInstance: ModelicaClassInstance =
+    workingText !== docText
+      ? (buildFallbackClassInstance(workingText, className) ?? fallbackInstance)
+      : fallbackInstance;
 
   const applyStepEdits = (stepEdits: TextEdit[]) => {
     if (stepEdits.length === 0) return;
@@ -3106,13 +3960,11 @@ export function planModelicaEditsOnSession(
         ),
       );
     } else {
-      applyStepEdits(runActionOnState(act, workingText, workingInstance));
+      const stepRoot = workingText === docText ? sessionCstRoot : null;
+      applyStepEdits(runActionOnState(act, workingText, workingInstance, stepRoot));
     }
   }
 
-  if (workingText !== docText) {
-    pushEdits(computeMinimalNonOverlappingEdits(docText, workingText));
-  }
-
-  return { edits: tx.commit().edits, hasStructural };
+  const diffEdits = workingText !== docText ? computeMinimalNonOverlappingEdits(docText, workingText) : [];
+  return commitValidatedEdits(diffEdits, workingText);
 }

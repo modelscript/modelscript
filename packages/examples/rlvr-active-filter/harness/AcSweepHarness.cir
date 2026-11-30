@@ -1,0 +1,23 @@
+* Hidden AC Sweep & Load Impedance Evaluation Harness
+* NOT visible to the agent — used exclusively during sealed verification.
+
+.include Filter.cir
+
+.param f_target=${f_center_hz}
+.param load_z=${load_z_ohm}
+
+* Supply rail and AC small-signal excitation
+Vcc vcc 0 DC 12
+Vin in 0 AC 1 0
+
+* Device Under Test
+Xdut in out vcc 0 ActiveFilter
+
+* Hidden downstream load impedance (1 kOhm - 10 kOhm)
+Rload out 0 {load_z}
+
+* Decade AC sweep spanning two decades below and above f_target
+.ac dec 100 {f_target/10} {f_target*10}
+.measure ac peak_gain_db MAX vdb(out)
+.measure ac f_peak WHEN vdb(out)=peak_gain_db
+.end

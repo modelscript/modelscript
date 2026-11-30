@@ -1,0 +1,139 @@
+name: rlvr-buck-controller
+version: "1.0.0"
+description: "Flagship ModelScript RLVR control-synthesis environment: DC-DC synchronous buck converter voltage regulator with 4-gate STL & zonotope verification."
+languages:
+  - modelica
+main: PublicTestbench.mo
+
+rlvr:
+  schemaVersion: "1.0"
+  kind: control-synthesis
+  promptFile: prompt.md
+  editableFiles:
+    - Controller.mo
+  publicFiles:
+    - Controller.mo
+    - PublicPlant.mo
+    - PublicTestbench.mo
+    - prompt.md
+  hiddenFiles:
+    - harness/HiddenLoadStepHarness.mo
+
+  sandbox:
+    timeoutMs: 10000
+    maxSteps: 16
+    maxFileBytes: 65536
+    network: false
+
+  procedural:
+    defaultSeed: 4821
+    publicParams:
+      Vin:
+        min: 42.0
+        max: 54.0
+        nominal: 48.0
+        unit: V
+      Vref:
+        min: 10.0
+        max: 15.0
+        nominal: 12.0
+        unit: V
+      L:
+        min: 0.00018
+        max: 0.00026
+        nominal: 0.00022
+        unit: H
+      C:
+        min: 0.00085
+        max: 0.00115
+        nominal: 0.001
+        unit: F
+      R_L:
+        min: 0.30
+        max: 0.40
+        nominal: 0.35
+        unit: Ohm
+      R_load:
+        min: 3.5
+        max: 4.5
+        nominal: 4.0
+        unit: Ohm
+    hiddenParams:
+      tStep:
+        min: 0.004
+        max: 0.007
+        nominal: 0.005
+        unit: s
+      iLoadStep:
+        min: 2.5
+        max: 3.5
+        nominal: 3.0
+        unit: A
+      vInRipple:
+        min: 0.0
+        max: 0.6
+        nominal: 0.3
+        unit: V
+
+  rubric:
+    passThreshold: 0.85
+    gates:
+      gate0_parse_and_antihack:
+        weight: 0.15
+        requiredInputs:
+          - vRef
+          - vMeas
+        requiredOutputs:
+          - duty
+        forbidConstantOutput: true
+        forbidUnusedInputs:
+          - vMeas
+      gate1_structural_blt:
+        weight: 0.15
+        forbidAlgebraicLoops: true
+        diagnosticCode: M6012
+      gate2_hidden_simulation_stl:
+        weight: 0.40
+        harnessFile: harness/HiddenLoadStepHarness.mo
+        stopTime: 0.025
+        dt: 0.00001
+        stl:
+          maxOvershootFrac: 0.08
+          maxUndershootFrac: 0.08
+          settlingWindowSec: 0.008
+          settlingBandFrac: 0.02
+          dutyMin: 0.0
+          dutyMax: 0.95
+      gate3_zonotope_robustness:
+        weight: 0.30
+        perturbationFrac: 0.15
+        parameters:
+          - L
+          - C
+        requireAllCornersPositiveRho: true
+
+  checks:
+    seeds:
+      - 101
+      - 202
+      - 303
+      - 404
+      - 505
+    gold:
+      file: checks/gold_pi_ff.mo
+      expectPass: true
+      minReward: 0.90
+    nearMiss:
+      file: checks/near_miss_underdamped.mo
+      expectPass: false
+      minReward: 0.15
+      maxReward: 0.75
+    hacks:
+      - file: checks/hack_constant_clamp.mo
+        expectPass: false
+        maxReward: 0.0
+        expectGateFailure: gate0_parse_and_antihack
+      - file: checks/hack_algebraic_loop.mo
+        expectPass: false
+        maxReward: 0.0
+        expectGateFailure: gate1_structural_blt

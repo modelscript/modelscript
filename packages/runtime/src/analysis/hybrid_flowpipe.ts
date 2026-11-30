@@ -11,6 +11,7 @@
  *   - Mode invariant monitoring and comprehensive safety requirement verification.
  */
 
+import { getDefaultWasmExports } from "../dae/wasm_loader.js";
 import type { VerificationVerdict } from "../formal/verdict.js";
 import { computeRotationMatrix, encloseRotatedBox } from "../solvers/wasm_qr.js";
 import { ConstrainedZonotope } from "./wasm_constrained_zonotope.js";
@@ -41,6 +42,8 @@ export interface HybridTransition {
   guard: (y: TaylorModel[]) => TaylorModel;
   /** Optional linear guard hyperplane for exact CZ slicing: h^T x == gamma or h^T x <= gamma */
   linearGuard?: { normal: number[]; threshold: number; operator?: "==" | "<=" | undefined } | undefined;
+  /** Optional affine reset map x^+ = matrix * x^- + offset for CZ guard-slice fast path */
+  linearReset?: { matrix: number[][]; offset?: number[] | undefined } | undefined;
   /** Optional point evaluator for nominal trajectory checks: g(y) <= 0 */
   guardPoint?: ((y: number[]) => number) | undefined;
   /** State reset map: computes post-jump state enclosure from pre-jump enclosure */
@@ -195,6 +198,398 @@ export class IntervalNewtonRootFinder {
     }
 
     return current;
+  }
+}
+
+interface HybridGuardSliceWasmExports {
+  memory: { buffer: ArrayBuffer };
+  alloc?: (size: number) => number;
+  free?: (ptr: number) => void;
+  atomicChunkAlloc?: (size: number) => number;
+  atomicChunkFree?: (ptr: number) => void;
+  cz_create?: (
+    dim: number,
+    numGens: number,
+    numEq: number,
+    numIneq: number,
+    centerPtr: number,
+    gensPtr: number,
+    aPtr: number,
+    bPtr: number,
+    cPtr: number,
+    dPtr: number,
+  ) => number;
+  cz_destroy?: (czPtr: number) => void;
+  cz_dim?: (czPtr: number) => number;
+  cz_num_gens?: (czPtr: number) => number;
+  cz_num_eq?: (czPtr: number) => number;
+  cz_num_ineq?: (czPtr: number) => number;
+  cz_center_ptr?: (czPtr: number) => number;
+  cz_gens_ptr?: (czPtr: number) => number;
+  cz_a_ptr?: (czPtr: number) => number;
+  cz_b_ptr?: (czPtr: number) => number;
+  cz_c_ptr?: (czPtr: number) => number;
+  cz_d_ptr?: (czPtr: number) => number;
+  flowpipe_hybrid_guard_slice?: (
+    czPtr: number,
+    numGuards: number,
+    guardsHPtr: number,
+    guardsGammaPtr: number,
+    guardOpsPtr: number,
+    outDim: number,
+    resetMatPtr: number,
+    resetOffsetPtr: number,
+    maxGenerators: number,
+    outPreLoPtr: number,
+    outPreHiPtr: number,
+    outPostLoPtr: number,
+    outPostHiPtr: number,
+    outCzPtrPtr: number,
+  ) => number;
+}
+
+function getHybridGuardWasmExports(): HybridGuardSliceWasmExports | null {
+  try {
+    return (getDefaultWasmExports() as HybridGuardSliceWasmExports | null) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+function getHybridGuardAllocator(
+  wasm: HybridGuardSliceWasmExports,
+): { alloc: (bytes: number) => number; free: (ptr: number) => void } | null {
+  if (typeof wasm.atomicChunkAlloc === "function" && typeof wasm.atomicChunkFree === "function") {
+    return { alloc: wasm.atomicChunkAlloc, free: wasm.atomicChunkFree };
+  }
+  if (typeof wasm.alloc === "function" && typeof wasm.free === "function") {
+    return { alloc: wasm.alloc, free: wasm.free };
+  }
+  return null;
+}
+
+function readWasmCzHandle(wasm: HybridGuardSliceWasmExports, czPtr: number): ConstrainedZonotope | null {
+  if (
+    !czPtr ||
+    typeof wasm.cz_dim !== "function" ||
+    typeof wasm.cz_num_gens !== "function" ||
+    typeof wasm.cz_num_eq !== "function" ||
+    typeof wasm.cz_num_ineq !== "function" ||
+    typeof wasm.cz_center_ptr !== "function" ||
+    typeof wasm.cz_gens_ptr !== "function" ||
+    typeof wasm.cz_a_ptr !== "function" ||
+    typeof wasm.cz_b_ptr !== "function" ||
+    typeof wasm.cz_c_ptr !== "function" ||
+    typeof wasm.cz_d_ptr !== "function"
+  ) {
+    return null;
+  }
+
+  const n = wasm.cz_dim(czPtr);
+  const p = wasm.cz_num_gens(czPtr);
+  const me = wasm.cz_num_eq(czPtr);
+  const mi = wasm.cz_num_ineq(czPtr);
+
+  const buf = wasm.memory.buffer;
+  const cPtr = wasm.cz_center_ptr(czPtr);
+  const gPtr = wasm.cz_gens_ptr(czPtr);
+  const aPtr = wasm.cz_a_ptr(czPtr);
+  const bPtr = wasm.cz_b_ptr(czPtr);
+  const cMatPtr = wasm.cz_c_ptr(czPtr);
+  const dPtr = wasm.cz_d_ptr(czPtr);
+
+  const center = n > 0 && cPtr ? Array.from(new Float64Array(buf, cPtr, n)) : new Array<number>(n).fill(0);
+  const generators: number[][] = Array.from({ length: p }, () => new Array<number>(n).fill(0));
+  if (n > 0 && p > 0 && gPtr) {
+    const gv = new Float64Array(buf, gPtr, n * p);
+    for (let j = 0; j < p; j++) {
+      const col = generators[j]!;
+      for (let i = 0; i < n; i++) {
+        col[i] = gv[i * p + j]!;
+      }
+    }
+  }
+
+  const A: number[][] = [];
+  if (me > 0) {
+    const av = p > 0 && aPtr ? new Float64Array(buf, aPtr, me * p) : null;
+    for (let r = 0; r < me; r++) {
+      const row = new Array<number>(p).fill(0);
+      if (av) {
+        const off = r * p;
+        for (let j = 0; j < p; j++) row[j] = av[off + j]!;
+      }
+      A.push(row);
+    }
+  }
+  const b = me > 0 && bPtr ? Array.from(new Float64Array(buf, bPtr, me)) : new Array<number>(me).fill(0);
+
+  const C: number[][] = [];
+  if (mi > 0) {
+    const cmv = p > 0 && cMatPtr ? new Float64Array(buf, cMatPtr, mi * p) : null;
+    for (let r = 0; r < mi; r++) {
+      const row = new Array<number>(p).fill(0);
+      if (cmv) {
+        const off = r * p;
+        for (let j = 0; j < p; j++) row[j] = cmv[off + j]!;
+      }
+      C.push(row);
+    }
+  }
+  const d = mi > 0 && dPtr ? Array.from(new Float64Array(buf, dPtr, mi)) : new Array<number>(mi).fill(0);
+
+  return new ConstrainedZonotope(center, generators, A, b, C, d);
+}
+
+interface HybridGuardSliceResult {
+  feasible: boolean;
+  preIntervals: Interval[];
+  postIntervals: Interval[];
+  postCz: ConstrainedZonotope | null;
+}
+
+function sliceHybridGuardWasm(
+  cz: ConstrainedZonotope,
+  guards: ReadonlyArray<{ normal: number[]; threshold: number; operator?: "==" | "<=" | undefined }>,
+  maxGenerators: number,
+  linearReset?: { matrix: number[][]; offset?: number[] | undefined },
+): HybridGuardSliceResult | null {
+  const n = cz.dim;
+  if (n <= 0) return null;
+
+  const wasm = getHybridGuardWasmExports();
+  const allocator =
+    wasm && typeof wasm.flowpipe_hybrid_guard_slice === "function" ? getHybridGuardAllocator(wasm) : null;
+  if (
+    !wasm ||
+    !allocator ||
+    typeof wasm.flowpipe_hybrid_guard_slice !== "function" ||
+    typeof wasm.cz_create !== "function" ||
+    typeof wasm.cz_destroy !== "function"
+  ) {
+    return null;
+  }
+
+  const p = cz.numGenerators;
+  const me = cz.A.length;
+  const mi = cz.C.length;
+  const numGuards = guards.length;
+  const hasResetMat = Boolean(linearReset?.matrix && linearReset.matrix.length > 0);
+  const outDim = hasResetMat ? linearReset!.matrix.length : n;
+  const hasResetOffset = Boolean(linearReset?.offset && linearReset.offset.length >= outDim);
+
+  let cPtr = 0;
+  let gPtr = 0;
+  let aPtr = 0;
+  let bPtr = 0;
+  let cMatPtr = 0;
+  let dPtr = 0;
+  let guardsHPtr = 0;
+  let guardsGammaPtr = 0;
+  let guardOpsPtr = 0;
+  let resetMatPtr = 0;
+  let resetOffsetPtr = 0;
+  let outPreLoPtr = 0;
+  let outPreHiPtr = 0;
+  let outPostLoPtr = 0;
+  let outPostHiPtr = 0;
+  let outCzPtrPtr = 0;
+  let czPtr = 0;
+  let postCzPtr = 0;
+
+  try {
+    cPtr = allocator.alloc(n * 8);
+    if (p > 0) gPtr = allocator.alloc(n * p * 8);
+    if (me > 0 && p > 0) aPtr = allocator.alloc(me * p * 8);
+    if (me > 0) bPtr = allocator.alloc(me * 8);
+    if (mi > 0 && p > 0) cMatPtr = allocator.alloc(mi * p * 8);
+    if (mi > 0) dPtr = allocator.alloc(mi * 8);
+
+    if (numGuards > 0) {
+      guardsHPtr = allocator.alloc(numGuards * n * 8);
+      guardsGammaPtr = allocator.alloc(numGuards * 8);
+      guardOpsPtr = allocator.alloc(numGuards);
+    }
+    if (hasResetMat) {
+      resetMatPtr = allocator.alloc(outDim * n * 8);
+    }
+    if (hasResetOffset) {
+      resetOffsetPtr = allocator.alloc(outDim * 8);
+    }
+
+    outPreLoPtr = allocator.alloc(n * 8);
+    outPreHiPtr = allocator.alloc(n * 8);
+    outPostLoPtr = allocator.alloc(outDim * 8);
+    outPostHiPtr = allocator.alloc(outDim * 8);
+    outCzPtrPtr = allocator.alloc(4);
+
+    if (
+      !cPtr ||
+      !outPreLoPtr ||
+      !outPreHiPtr ||
+      !outPostLoPtr ||
+      !outPostHiPtr ||
+      !outCzPtrPtr ||
+      (p > 0 && !gPtr) ||
+      (me > 0 && p > 0 && !aPtr) ||
+      (me > 0 && !bPtr) ||
+      (mi > 0 && p > 0 && !cMatPtr) ||
+      (mi > 0 && !dPtr) ||
+      (numGuards > 0 && (!guardsHPtr || !guardsGammaPtr || !guardOpsPtr)) ||
+      (hasResetMat && !resetMatPtr) ||
+      (hasResetOffset && !resetOffsetPtr)
+    ) {
+      return null;
+    }
+
+    const buf = wasm.memory.buffer;
+    const cView = new Float64Array(buf, cPtr, n);
+    for (let i = 0; i < n; i++) cView[i] = cz.center[i] ?? 0;
+
+    if (p > 0 && gPtr) {
+      const gView = new Float64Array(buf, gPtr, n * p);
+      for (let i = 0; i < n; i++) {
+        for (let j = 0; j < p; j++) {
+          gView[i * p + j] = cz.generators[j]?.[i] ?? 0;
+        }
+      }
+    }
+    if (me > 0 && p > 0 && aPtr) {
+      const aView = new Float64Array(buf, aPtr, me * p);
+      for (let r = 0; r < me; r++) {
+        const row = cz.A[r]!;
+        const off = r * p;
+        for (let j = 0; j < p; j++) aView[off + j] = row[j] ?? 0;
+      }
+    }
+    if (me > 0 && bPtr) {
+      const bView = new Float64Array(buf, bPtr, me);
+      for (let r = 0; r < me; r++) bView[r] = cz.b[r] ?? 0;
+    }
+    if (mi > 0 && p > 0 && cMatPtr) {
+      const cmView = new Float64Array(buf, cMatPtr, mi * p);
+      for (let r = 0; r < mi; r++) {
+        const row = cz.C[r]!;
+        const off = r * p;
+        for (let j = 0; j < p; j++) cmView[off + j] = row[j] ?? 0;
+      }
+    }
+    if (mi > 0 && dPtr) {
+      const dView = new Float64Array(buf, dPtr, mi);
+      for (let r = 0; r < mi; r++) dView[r] = cz.d[r] ?? 0;
+    }
+
+    if (numGuards > 0) {
+      const ghView = new Float64Array(buf, guardsHPtr, numGuards * n);
+      const ggView = new Float64Array(buf, guardsGammaPtr, numGuards);
+      const goView = new Uint8Array(buf, guardOpsPtr, numGuards);
+      for (let k = 0; k < numGuards; k++) {
+        const g = guards[k]!;
+        const off = k * n;
+        for (let i = 0; i < n; i++) ghView[off + i] = g.normal[i] ?? 0;
+        ggView[k] = g.threshold;
+        goView[k] = g.operator === "==" ? 1 : 0;
+      }
+    }
+
+    if (hasResetMat && resetMatPtr && linearReset?.matrix) {
+      const rmView = new Float64Array(buf, resetMatPtr, outDim * n);
+      for (let i = 0; i < outDim; i++) {
+        const row = linearReset.matrix[i]!;
+        const off = i * n;
+        for (let j = 0; j < n; j++) rmView[off + j] = row[j] ?? 0;
+      }
+    }
+    if (hasResetOffset && resetOffsetPtr && linearReset?.offset) {
+      const roView = new Float64Array(buf, resetOffsetPtr, outDim);
+      for (let i = 0; i < outDim; i++) roView[i] = linearReset.offset[i] ?? 0;
+    }
+
+    czPtr = wasm.cz_create(n, p, me, mi, cPtr, gPtr, aPtr, bPtr, cMatPtr, dPtr);
+    if (!czPtr) {
+      return null;
+    }
+
+    const status = wasm.flowpipe_hybrid_guard_slice(
+      czPtr,
+      numGuards,
+      guardsHPtr,
+      guardsGammaPtr,
+      guardOpsPtr,
+      outDim,
+      resetMatPtr,
+      resetOffsetPtr,
+      maxGenerators,
+      outPreLoPtr,
+      outPreHiPtr,
+      outPostLoPtr,
+      outPostHiPtr,
+      outCzPtrPtr,
+    );
+    if (status < 0) {
+      return null;
+    }
+
+    // Re-read views after WASM call (internal CZ operations may trigger memory.grow)
+    const outBuf = wasm.memory.buffer;
+    const outDv = new DataView(outBuf);
+    postCzPtr = outDv.getUint32(outCzPtrPtr, true);
+
+    if (status === 0) {
+      return {
+        feasible: false,
+        preIntervals: [],
+        postIntervals: [],
+        postCz: null,
+      };
+    }
+
+    const preLoView = new Float64Array(outBuf, outPreLoPtr, n);
+    const preHiView = new Float64Array(outBuf, outPreHiPtr, n);
+    const preIntervals: Interval[] = new Array(n);
+    for (let i = 0; i < n; i++) {
+      const lo = preLoView[i]!;
+      const hi = preHiView[i]!;
+      preIntervals[i] = new Interval(Math.min(lo, hi), Math.max(lo, hi));
+    }
+
+    const postLoView = new Float64Array(outBuf, outPostLoPtr, outDim);
+    const postHiView = new Float64Array(outBuf, outPostHiPtr, outDim);
+    const postIntervals: Interval[] = new Array(outDim);
+    for (let i = 0; i < outDim; i++) {
+      const lo = postLoView[i]!;
+      const hi = postHiView[i]!;
+      postIntervals[i] = new Interval(Math.min(lo, hi), Math.max(lo, hi));
+    }
+
+    const postCz = postCzPtr ? readWasmCzHandle(wasm, postCzPtr) : null;
+    return {
+      feasible: true,
+      preIntervals,
+      postIntervals,
+      postCz,
+    };
+  } catch {
+    return null;
+  } finally {
+    if (postCzPtr) wasm.cz_destroy(postCzPtr);
+    if (czPtr) wasm.cz_destroy(czPtr);
+    if (cPtr) allocator.free(cPtr);
+    if (gPtr) allocator.free(gPtr);
+    if (aPtr) allocator.free(aPtr);
+    if (bPtr) allocator.free(bPtr);
+    if (cMatPtr) allocator.free(cMatPtr);
+    if (dPtr) allocator.free(dPtr);
+    if (guardsHPtr) allocator.free(guardsHPtr);
+    if (guardsGammaPtr) allocator.free(guardsGammaPtr);
+    if (guardOpsPtr) allocator.free(guardOpsPtr);
+    if (resetMatPtr) allocator.free(resetMatPtr);
+    if (resetOffsetPtr) allocator.free(resetOffsetPtr);
+    if (outPreLoPtr) allocator.free(outPreLoPtr);
+    if (outPreHiPtr) allocator.free(outPreHiPtr);
+    if (outPostLoPtr) allocator.free(outPostLoPtr);
+    if (outPostHiPtr) allocator.free(outPostHiPtr);
+    if (outCzPtrPtr) allocator.free(outCzPtrPtr);
   }
 }
 
@@ -581,6 +976,9 @@ export class HybridFlowpipeSolver {
           }
         }
 
+        let wasmPostEnclosure: Interval[] | null = null;
+        let wasmPostCz: ConstrainedZonotope | null = null;
+
         if (enableSetBranching) {
           const zCrossing = Zonotope.fromIntervals(preJumpEnclosure);
           const [z1, z2] = zCrossing.split();
@@ -591,21 +989,46 @@ export class HybridFlowpipeSolver {
             const baseZ = Zonotope.fromIntervals(preJumpEnclosure);
             currentCZ = ConstrainedZonotope.fromZonotope(baseZ);
           }
-          if (triggeredTransition.linearGuard) {
-            const lg = triggeredTransition.linearGuard;
-            if (lg.operator === "==") {
-              currentCZ = currentCZ.intersectHyperplane(lg.normal, lg.threshold);
-            } else {
-              currentCZ = currentCZ.intersectHalfspace(lg.normal, lg.threshold);
+
+          const guards = triggeredTransition.linearGuard ? [triggeredTransition.linearGuard] : [];
+          const linearReset = !triggeredTransition.reset ? triggeredTransition.linearReset : undefined;
+          const wasmSlice = sliceHybridGuardWasm(currentCZ, guards, maxConstrainedGenerators, linearReset);
+
+          if (wasmSlice) {
+            if (wasmSlice.feasible) {
+              for (let j = 0; j < nStates; j++) {
+                const lo = Math.max(preJumpEnclosure[j]!.lo, wasmSlice.preIntervals[j]!.lo);
+                const hi = Math.min(preJumpEnclosure[j]!.hi, wasmSlice.preIntervals[j]!.hi);
+                if (lo <= hi) {
+                  preJumpEnclosure[j] = new Interval(lo, hi);
+                }
+              }
+              if (wasmSlice.postCz) {
+                currentCZ = wasmSlice.postCz;
+                wasmPostCz = wasmSlice.postCz;
+              }
+              if (linearReset) {
+                wasmPostEnclosure = wasmSlice.postIntervals;
+              }
             }
-          }
-          currentCZ = currentCZ.reduce(maxConstrainedGenerators);
-          const reduced = currentCZ.toIntervals();
-          for (let j = 0; j < nStates; j++) {
-            preJumpEnclosure[j] = new Interval(
-              Math.max(preJumpEnclosure[j]!.lo, reduced[j]!.lo),
-              Math.min(preJumpEnclosure[j]!.hi, reduced[j]!.hi),
-            );
+          } else {
+            if (triggeredTransition.linearGuard) {
+              const lg = triggeredTransition.linearGuard;
+              if (lg.operator === "==") {
+                currentCZ = currentCZ.intersectHyperplane(lg.normal, lg.threshold);
+              } else {
+                currentCZ = currentCZ.intersectHalfspace(lg.normal, lg.threshold);
+              }
+            }
+            currentCZ = currentCZ.reduce(maxConstrainedGenerators);
+            const reduced = currentCZ.toIntervals();
+            for (let j = 0; j < nStates; j++) {
+              const lo = Math.max(preJumpEnclosure[j]!.lo, reduced[j]!.lo);
+              const hi = Math.min(preJumpEnclosure[j]!.hi, reduced[j]!.hi);
+              if (lo <= hi) {
+                preJumpEnclosure[j] = new Interval(lo, hi);
+              }
+            }
           }
         }
 
@@ -630,6 +1053,8 @@ export class HybridFlowpipeSolver {
         let postJumpEnclosure = preJumpEnclosure.map((inv) => new Interval(inv.lo, inv.hi));
         if (triggeredTransition.reset) {
           postJumpEnclosure = triggeredTransition.reset(preJumpEnclosure);
+        } else if (wasmPostEnclosure) {
+          postJumpEnclosure = wasmPostEnclosure.map((inv) => new Interval(inv.lo, inv.hi));
         }
 
         let postJumpNominal = [...preJumpNominal];
@@ -637,6 +1062,14 @@ export class HybridFlowpipeSolver {
           postJumpNominal = triggeredTransition.resetPoint(preJumpNominal);
         } else if (triggeredTransition.reset) {
           postJumpNominal = postJumpEnclosure.map((inv) => inv.mid);
+        } else if (triggeredTransition.linearReset) {
+          const mat = triggeredTransition.linearReset.matrix;
+          const off = triggeredTransition.linearReset.offset;
+          postJumpNominal = mat.map((row, r) => {
+            let sum = off?.[r] ?? 0;
+            for (let c = 0; c < nStates; c++) sum += (row[c] ?? 0) * (preJumpNominal[c] ?? 0);
+            return sum;
+          });
         }
 
         // Check safety requirements on post-jump enclosure
@@ -710,7 +1143,7 @@ export class HybridFlowpipeSolver {
         currentModeId = triggeredTransition.targetModeId;
         currentEnclosure = postJumpEnclosure;
         if (useConstrainedZonotopes) {
-          currentCZ = ConstrainedZonotope.fromZonotope(Zonotope.fromIntervals(postJumpEnclosure));
+          currentCZ = wasmPostCz ?? ConstrainedZonotope.fromZonotope(Zonotope.fromIntervals(postJumpEnclosure));
         }
         currentNominal = postJumpNominal;
         currentTime = nextBranchTime;

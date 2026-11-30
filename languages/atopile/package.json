@@ -25,6 +25,10 @@
       "types": "./dist/src/netlist.d.ts",
       "default": "./dist/src/netlist.js"
     },
+    "./sim-spice": {
+      "types": "./dist/src/sim-spice.d.ts",
+      "default": "./dist/src/sim-spice.js"
+    },
     "./dae": {
       "types": "./dist/src/dae/dae-lower.d.ts",
       "default": "./dist/src/dae/dae-lower.js"

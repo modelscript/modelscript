@@ -38,8 +38,73 @@ const waitlistApplySchema: ObjectSchema = {
       type: "string",
       description: "Brief statement describing intended modeling or simulation use cases.",
     },
+    plan: {
+      type: "string",
+      maxLength: 64,
+      description:
+        "Requested tier or inquiry type (e.g. early-access, pro, team, sdk, enterprise, design-partner, feedback).",
+    },
+    source: {
+      type: "string",
+      maxLength: 64,
+      description: "Landing page surface or form identifier (e.g. home-cta, pricing, contact).",
+    },
+    utmSource: {
+      type: "string",
+      maxLength: 120,
+      description: "Optional UTM acquisition source.",
+    },
+    utmMedium: {
+      type: "string",
+      maxLength: 120,
+      description: "Optional UTM acquisition medium.",
+    },
+    utmCampaign: {
+      type: "string",
+      maxLength: 120,
+      description: "Optional UTM acquisition campaign.",
+    },
+    website: {
+      type: "string",
+      maxLength: 254,
+      description: "Hidden anti-spam honeypot field; must remain empty for human submissions.",
+    },
   },
 };
+
+const RATE_LIMIT_WINDOW_MS = 15 * 60 * 1000;
+const RATE_LIMIT_MAX_REQUESTS = 10;
+const RATE_LIMIT_MAX_KEYS = 10_000;
+
+function formatLeadStatement(input: {
+  statement?: unknown;
+  plan?: unknown;
+  source?: unknown;
+  utmSource?: unknown;
+  utmMedium?: unknown;
+  utmCampaign?: unknown;
+}): string | null {
+  const tags: string[] = [];
+  const clean = (v: unknown, max = 120) =>
+    typeof v === "string"
+      ? v
+          .replace(/[\r\n[\]]+/g, " ")
+          .trim()
+          .slice(0, max)
+      : "";
+
+  const plan = clean(input.plan, 64);
+  const source = clean(input.source, 64);
+  const utmParts = [clean(input.utmSource), clean(input.utmMedium), clean(input.utmCampaign)].filter(Boolean);
+
+  if (plan) tags.push(`[plan: ${plan}]`);
+  if (source) tags.push(`[source: ${source}]`);
+  if (utmParts.length > 0) tags.push(`[utm: ${utmParts.join("/")}]`);
+
+  const body = typeof input.statement === "string" ? input.statement.trim() : "";
+  if (tags.length === 0) return body || null;
+  return body ? `${tags.join(" ")}\n${body}` : tags.join(" ");
+}
 
 registerOpenApiOperation("post", "/api/v1/waitlist/apply", {
   summary: "Submit a waitlist access application",
@@ -63,10 +128,12 @@ registerOpenApiOperation("post", "/api/v1/waitlist/apply", {
 
 export function waitlistRouter(database: LibraryDatabase): Router {
   const router = createRouter();
+  const rateLimitBuckets = new Map<string, { count: number; resetAt: number }>();
 
   /**
    * POST /api/v1/waitlist/apply
-   * Public endpoint allowing engineers, researchers, and students to request access keys.
+   * Public endpoint allowing engineers, researchers, and students to request access keys,
+   * early-access plans, commercial pilots, or submit product feedback.
    */
   router.post("/apply", validateBody(waitlistApplySchema), (req: Request, res: Response) => {
     try {
@@ -76,7 +143,47 @@ export function waitlistRouter(database: LibraryDatabase): Router {
         return;
       }
 
-      const { email, fullName, organization, discipline, portfolioUrl, statement } = req.body ?? {};
+      const clientIp = (req.headers["x-forwarded-for"] as string)?.split(",")[0]?.trim() || req.ip || "127.0.0.1";
+      const now = Date.now();
+      const bucket = rateLimitBuckets.get(clientIp);
+      if (bucket && bucket.resetAt > now) {
+        if (bucket.count >= RATE_LIMIT_MAX_REQUESTS) {
+          res.status(429).json({ error: "Too many requests. Please try again in a few minutes." });
+          return;
+        }
+        bucket.count += 1;
+      } else {
+        if (rateLimitBuckets.size >= RATE_LIMIT_MAX_KEYS) {
+          rateLimitBuckets.clear();
+        }
+        rateLimitBuckets.set(clientIp, { count: 1, resetAt: now + RATE_LIMIT_WINDOW_MS });
+      }
+
+      const {
+        email,
+        fullName,
+        organization,
+        discipline,
+        portfolioUrl,
+        statement,
+        plan,
+        source,
+        utmSource,
+        utmMedium,
+        utmCampaign,
+        website,
+      } = req.body ?? {};
+
+      // Silently accept honeypot-triggered bot submissions without persisting them
+      if (typeof website === "string" && website.trim().length > 0) {
+        res.status(201).json({
+          success: true,
+          message:
+            "Thank you for your interest in ModelScript. We review submissions continuously and will follow up by email.",
+        });
+        return;
+      }
+
       const rawEmail = typeof email === "string" ? email.trim() : "";
 
       if (!rawEmail || !rawEmail.includes("@") || rawEmail.length > 254) {
@@ -92,7 +199,14 @@ export function waitlistRouter(database: LibraryDatabase): Router {
         return;
       }
 
-      const clientIp = (req.headers["x-forwarded-for"] as string)?.split(",")[0]?.trim() || req.ip || "127.0.0.1";
+      const formattedStatement = formatLeadStatement({
+        statement,
+        plan,
+        source,
+        utmSource,
+        utmMedium,
+        utmCampaign,
+      });
 
       const submission = database.createWaitlistSubmission({
         email: rawEmail,
@@ -100,7 +214,7 @@ export function waitlistRouter(database: LibraryDatabase): Router {
         organization: typeof organization === "string" ? organization.trim() : null,
         discipline: typeof discipline === "string" ? discipline.trim() : null,
         portfolio_url: typeof portfolioUrl === "string" ? portfolioUrl.trim() : null,
-        statement: typeof statement === "string" ? statement.trim() : null,
+        statement: formattedStatement,
         ip_address: clientIp,
       });
 

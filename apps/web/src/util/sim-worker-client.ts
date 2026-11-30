@@ -17,6 +17,7 @@ export interface FastSimRequest {
   atol?: number | undefined;
   solver?: string | undefined;
   parameterOverrides?: Record<string, number> | undefined;
+  timeoutMs?: number | undefined;
 }
 
 export interface FastSimResponse {
@@ -40,9 +41,46 @@ export interface FastSimResponse {
   };
 }
 
+const DEFAULT_SIM_TIMEOUT_MS = 30_000;
+
+interface PendingSimRequest {
+  resolve: (res: FastSimResponse) => void;
+  reject: (err: Error) => void;
+  timer: ReturnType<typeof setTimeout> | null;
+}
+
 let worker: Worker | null = null;
 let nextId = 1;
-const pending = new Map<number, { resolve: (res: FastSimResponse) => void; reject: (err: Error) => void }>();
+const pending = new Map<number, PendingSimRequest>();
+
+function terminateAndRejectAll(error: Error): void {
+  const currentWorker = worker;
+  worker = null;
+  if (currentWorker) {
+    try {
+      currentWorker.terminate();
+    } catch {
+      // Ignore worker termination errors
+    }
+  }
+  const entries = Array.from(pending.values());
+  pending.clear();
+  for (const entry of entries) {
+    if (entry.timer !== null) {
+      clearTimeout(entry.timer);
+      entry.timer = null;
+    }
+    entry.reject(error);
+  }
+}
+
+/**
+ * Cancels any in-flight WASM worker simulations, terminates the worker, and
+ * rejects pending promises with an explicit `Error`.
+ */
+export function cancelWasmSimulation(reason = "WASM simulation cancelled"): void {
+  terminateAndRejectAll(new Error(reason));
+}
 
 function getOrCreateWorker(): Worker {
   if (worker) return worker;
@@ -55,16 +93,16 @@ function getOrCreateWorker(): Worker {
     const entry = pending.get(data.id);
     if (entry) {
       pending.delete(data.id);
+      if (entry.timer !== null) {
+        clearTimeout(entry.timer);
+        entry.timer = null;
+      }
       entry.resolve(data);
     }
   };
   w.onerror = (err) => {
     const error = new Error(err.message || "WASM simulation worker failed");
-    for (const entry of pending.values()) {
-      entry.reject(error);
-    }
-    pending.clear();
-    worker = null;
+    terminateAndRejectAll(error);
   };
   worker = w;
   return w;
@@ -77,13 +115,35 @@ export function simulateInWasmWorker(req: FastSimRequest): Promise<FastSimRespon
   const id = nextId++;
   const origin = window.location.origin;
   const w = getOrCreateWorker();
+  const { timeoutMs: requestedTimeoutMs, ...workerReq } = req;
+  const timeoutMs = requestedTimeoutMs ?? DEFAULT_SIM_TIMEOUT_MS;
+
   return new Promise<FastSimResponse>((resolve, reject) => {
-    pending.set(id, { resolve, reject });
-    w.postMessage({
-      id,
-      type: "simulate",
-      origin,
-      ...req,
-    });
+    const entry: PendingSimRequest = {
+      resolve,
+      reject,
+      timer: null,
+    };
+    if (Number.isFinite(timeoutMs) && timeoutMs > 0) {
+      entry.timer = setTimeout(() => {
+        terminateAndRejectAll(new Error(`WASM simulation timed out after ${timeoutMs}ms`));
+      }, timeoutMs);
+    }
+    pending.set(id, entry);
+    try {
+      w.postMessage({
+        id,
+        type: "simulate",
+        origin,
+        ...workerReq,
+      });
+    } catch (err) {
+      pending.delete(id);
+      if (entry.timer !== null) {
+        clearTimeout(entry.timer);
+        entry.timer = null;
+      }
+      reject(err instanceof Error ? err : new Error(String(err)));
+    }
   });
 }

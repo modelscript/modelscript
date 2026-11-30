@@ -2852,7 +2852,7 @@ export function renderLandingPageHtml(): string {
       function renderFilterPills() {
         var container = document.getElementById('domain-filter-pills');
         if (!container) return;
-        var html = '<button type="button" class="ms-filter-pill ' + (activeGroup === 'all' ? 'active' : '') + '" data-group="all">All 66 Languages</button>';
+        var html = '<button type="button" class="ms-filter-pill ' + (activeGroup === 'all' ? 'active' : '') + '" data-group="all">All ' + CATALOG.languages.length + ' Languages</button>';
         for (var i = 0; i < CATALOG.groups.length; i++) {
           var g = CATALOG.groups[i];
           var cls = activeGroup === g.id ? 'ms-filter-pill active' : 'ms-filter-pill';

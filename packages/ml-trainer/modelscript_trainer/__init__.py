@@ -48,6 +48,24 @@ from .train_dynamic_m import (
     run_training,
     save_safetensors,
 )
+from .slm_recipe_runner import (
+    generate_slurm_script,
+    run_slm_recipe,
+    validate_slm_recipe,
+)
+from .rlvr_grpo import (
+    SUPPORTED_RLVR_ALGORITHMS,
+    build_completion_loss_mask,
+    compute_advantages,
+    compute_policy_surrogate_loss,
+    filter_zero_variance_groups,
+    run_rlvr_grpo_stage,
+)
+from .export_recipes import (
+    generate_prime_rl_config,
+    generate_trl_grpo_script,
+    generate_verl_config,
+)
 from .btx_trainer import (
     BtxCompositeArtifact,
     BtxExpertArtifact,
@@ -76,6 +94,7 @@ __all__ = [
     "HFAdapterSummary",
     "HFDynamicMLoraLinear",
     "RECOMMENDED_HF_BACKBONES",
+    "SUPPORTED_RLVR_ALGORITHMS",
     "DiskAnnMemoryClient",
     "DynamicMBucketSampler",
     "DynamicMConfig",
@@ -92,6 +111,14 @@ __all__ = [
     "RelationalZonotopeEmbedder",
     "ZonotopeTensor",
     "build_arg_parser",
+    "build_completion_loss_mask",
+    "compute_advantages",
+    "compute_policy_surrogate_loss",
+    "filter_zero_variance_groups",
+    "generate_prime_rl_config",
+    "generate_slurm_script",
+    "generate_trl_grpo_script",
+    "generate_verl_config",
     "collate_hypergraph_batch",
     "contract_generators",
     "count_parameters",
@@ -100,10 +127,13 @@ __all__ = [
     "load_and_wrap_hf_model",
     "load_safetensors",
     "parse_hypergraph_row",
+    "run_rlvr_grpo_stage",
+    "run_slm_recipe",
     "run_training",
     "save_safetensors",
     "sound_zonotope_hadamard",
     "sound_zonotope_silu",
+    "validate_slm_recipe",
     "worst_case_logit_loss",
     "wrap_hf_causal_lm_with_dynamic_m_lora",
 ]

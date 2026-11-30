@@ -9,9 +9,15 @@
  * and positive-sequence Transient Stability (`HybridEmtTsCoordinator`).
  */
 
-import type { FmiLsEmtCompanionInstance } from "@modelscript/exchange";
+import {
+  runHybridPhasorEmtCoSimulation,
+  type EmtNetworkParticipant,
+  type EmtSubStepResult,
+  type EmtTrajectoryResult,
+  type FmiLsEmtCompanionInstance,
+} from "@modelscript/exchange";
 import { Context as ModelicaContext } from "@modelscript/modelica";
-import type { PsseCase } from "@modelscript/psse";
+import { PssePhasorParticipant, type PsseCase, type PsseDyrCase, type PsseSeqCase } from "@modelscript/psse";
 import {
   UnifiedWorkspace,
   initBltWasm,
@@ -20,15 +26,10 @@ import {
   type SymbolIndex,
 } from "@modelscript/runtime";
 import {
-  HybridEmtTsCoordinator,
+  ArenaSimulator,
   MultiRateCosimOrchestrator,
-  WasmEmtBridge,
-  simulateArena,
-  type HybridBoundaryPortConfig,
+  initializeArenaEnvironment,
   type SlowSystemStepFn,
-  type TsBranchSpec,
-  type TsBusSpec,
-  type TsGeneratorSpec,
 } from "@modelscript/simulate";
 import { BrowserFileSystem } from "../vfs/browser-file-system.js";
 
@@ -52,6 +53,19 @@ export interface ModelicaEmtCompanionOptions {
   currentOutputVars?: string[] | undefined;
 }
 
+function buildKnownVarIdMap(dae: DAEBuilder, maxLen: number): Map<string, number> {
+  const map = new Map<string, number>();
+  for (let i = 0; i < dae.varCount; i++) {
+    if (dae.isVarRemoved(i)) continue;
+    const name = dae.getVarName(i);
+    const id = dae.getVarNameId(i);
+    if (id >= 0 && id < maxLen) {
+      map.set(name, id);
+    }
+  }
+  return map;
+}
+
 /**
  * Wraps a compiled Modelica `DAEBuilder` as an `fmi-ls-emt` Norton-companion leaf
  * (`FmiLsEmtCompanionInstance`) so `EmtSolver` can stamp it directly into the Dommel
@@ -71,45 +85,56 @@ export function createModelicaEmtCompanion(
     gEq[p * phases + p] = gBase;
   }
   const iHist = new Float64Array(phases);
-  const stateOverrides = new Map<string, number>();
+
+  let simState: {
+    sim: ArenaSimulator;
+    valuesByStringId: Float64Array;
+    stateStringIds: number[];
+    derivStringIds: number[];
+    knownVarIds: Map<string, number>;
+    timeId: number;
+  } | null = null;
 
   return {
     stampCompanion(_tSec: number, _dtSec: number) {
       return { gEq, iHist };
     },
     doStep(tSec: number, dtSec: number, vNode: ArrayLike<number>) {
-      const overrides = new Map<string, number>(stateOverrides);
+      if (!simState) {
+        const sim = new ArenaSimulator(dae);
+        sim.prepare();
+        const init = initializeArenaEnvironment(dae, sim, { startTime: tSec });
+        simState = {
+          sim,
+          valuesByStringId: init.valuesByStringId,
+          stateStringIds: init.stateStringIds,
+          derivStringIds: init.derivStringIds,
+          knownVarIds: buildKnownVarIdMap(dae, init.valuesByStringId.length),
+          timeId: dae.interner.intern("time"),
+        };
+      }
+
+      simState.valuesByStringId[simState.timeId] = tSec;
       for (let p = 0; p < phases; p++) {
         const vName = vVars[p];
-        if (vName) overrides.set(vName, Number(vNode[p] ?? 0));
-      }
-      try {
-        const res = simulateArena(dae, {
-          startTime: tSec,
-          stopTime: tSec + dtSec,
-          step: dtSec,
-          solver: "rk4",
-          parameterOverrides: overrides,
-        });
-        const lastRow = res.y[res.y.length - 1];
-        if (lastRow) {
-          for (let si = 0; si < res.states.length; si++) {
-            const sName = res.states[si]!;
-            const val = lastRow[si];
-            if (typeof val === "number" && Number.isFinite(val)) {
-              stateOverrides.set(sName, val);
-            }
-          }
-          for (let p = 0; p < phases; p++) {
-            const iName = iVars[p];
-            const idx = iName ? res.states.indexOf(iName) : -1;
-            const iVal = idx >= 0 ? (lastRow[idx] ?? 0) : 0;
-            const vVal = Number(vNode[p] ?? 0);
-            iHist[p] = iVal - gBase * vVal;
+        if (vName) {
+          const vId = simState.knownVarIds.get(vName);
+          if (vId !== undefined) {
+            simState.valuesByStringId[vId] = Number(vNode[p] ?? 0);
           }
         }
-      } catch {
-        // Keep previous history current if DAE step encounters a transient discontinuity
+      }
+
+      simState.sim.step(dtSec, simState.valuesByStringId, simState.stateStringIds, simState.derivStringIds, {
+        solver: "rk4",
+      });
+
+      for (let p = 0; p < phases; p++) {
+        const iName = iVars[p];
+        const iId = iName ? simState.knownVarIds.get(iName) : undefined;
+        const iVal = iId !== undefined ? (simState.valuesByStringId[iId] ?? 0) : 0;
+        const vVal = Number(vNode[p] ?? 0);
+        iHist[p] = iVal - gBase * vVal;
       }
     },
   };
@@ -117,49 +142,69 @@ export function createModelicaEmtCompanion(
 
 /**
  * Wraps a compiled Modelica `DAEBuilder` as a `SlowSystemStepFn` for `MultiRateCosimOrchestrator`
- * (or macro-step supervisory control in `HybridEmtTsCoordinator`).
+ * (or macro-step supervisory control in `HybridPhasorEmt`).
  */
 export function createModelicaSlowStepFn(dae: DAEBuilder): SlowSystemStepFn {
-  const carryState = new Map<string, number>();
+  let simState: {
+    sim: ArenaSimulator;
+    valuesByStringId: Float64Array;
+    stateStringIds: number[];
+    derivStringIds: number[];
+    stateNames: string[];
+    knownVarIds: Map<string, number>;
+    timeId: number;
+  } | null = null;
   let prevTime = 0;
 
   return (timeSec, inputs) => {
     const dt = Math.max(1e-6, timeSec - prevTime);
     prevTime = timeSec;
-    const overrides = new Map<string, number>(carryState);
-    overrides.set("vRms", inputs.vRms);
-    overrides.set("V_rms", inputs.vRms);
-    overrides.set("Vt_in", inputs.vRms);
-    overrides.set("iRms", inputs.iRms);
-    overrides.set("I_rms", inputs.iRms);
-    overrides.set("pMw", inputs.pMw);
-    overrides.set("P_mw", inputs.pMw);
-    overrides.set("qMvar", inputs.qMvar);
-    overrides.set("Q_mvar", inputs.qMvar);
+
+    if (!simState) {
+      const sim = new ArenaSimulator(dae);
+      sim.prepare();
+      const init = initializeArenaEnvironment(dae, sim, { startTime: Math.max(0, timeSec - dt) });
+      simState = {
+        sim,
+        valuesByStringId: init.valuesByStringId,
+        stateStringIds: init.stateStringIds,
+        derivStringIds: init.derivStringIds,
+        stateNames: init.stateNames,
+        knownVarIds: buildKnownVarIdMap(dae, init.valuesByStringId.length),
+        timeId: dae.interner.intern("time"),
+      };
+    }
+
+    const inputMap: Record<string, number> = {
+      vRms: inputs.vRms,
+      V_rms: inputs.vRms,
+      Vt_in: inputs.vRms,
+      iRms: inputs.iRms,
+      I_rms: inputs.iRms,
+      pMw: inputs.pMw,
+      P_mw: inputs.pMw,
+      qMvar: inputs.qMvar,
+      Q_mvar: inputs.qMvar,
+    };
+    for (const [key, val] of Object.entries(inputMap)) {
+      const id = simState.knownVarIds.get(key);
+      if (id !== undefined && Number.isFinite(val)) {
+        simState.valuesByStringId[id] = val;
+      }
+    }
+
+    simState.sim.step(dt, simState.valuesByStringId, simState.stateStringIds, simState.derivStringIds, {
+      solver: "rk4",
+    });
 
     const outputs: Record<string, number> = {};
-    try {
-      const res = simulateArena(dae, {
-        startTime: timeSec,
-        stopTime: timeSec + dt,
-        step: dt,
-        solver: "rk4",
-        parameterOverrides: overrides,
-      });
-      const lastRow = res.y[res.y.length - 1];
-      if (lastRow) {
-        for (let si = 0; si < res.states.length; si++) {
-          const name = res.states[si]!;
-          const val = lastRow[si];
-          if (typeof val === "number" && Number.isFinite(val)) {
-            carryState.set(name, val);
-            outputs[name] = val;
-          }
-        }
+    for (let si = 0; si < simState.stateNames.length; si++) {
+      const name = simState.stateNames[si]!;
+      const strId = simState.stateStringIds[si]!;
+      const val = simState.valuesByStringId[strId];
+      if (typeof val === "number" && Number.isFinite(val)) {
+        outputs[name] = val;
       }
-    } catch (err) {
-      console.error("[polyglot-cosim] createModelicaSlowStepFn error:", err);
-      for (const [k, v] of carryState) outputs[k] = v;
     }
     return outputs;
   };
@@ -526,52 +571,61 @@ export async function runModelicaPscadCosim(options: {
   dtSlowSec?: number | undefined;
   dtFastSec?: number | undefined;
 }): Promise<PolyglotSimResponse> {
+  if (!options.pscadText || options.pscadText.trim().length === 0) {
+    throw new Error(
+      "runModelicaPscadCosim requires non-empty PSCAD (.pscx) source text; synthetic waveform fallbacks are disabled.",
+    );
+  }
   await initBltWasm();
   const t0 = Date.now();
   const stopTime = options.stopTime ?? 0.2;
   const dtSlow = options.dtSlowSec ?? 1e-3;
   const dtFast = options.dtFastSec ?? 50e-6;
 
+  const { parsePscx, extractEmtNetlist, EmtSolver } = await import("@modelscript/pscad");
+  const project = parsePscx(options.pscadText);
+  const netlist = extractEmtNetlist(project);
+  if (netlist.buses.size === 0) {
+    throw new Error("Extracted PSCAD EMT netlist has 0 buses; cannot execute coupled Modelica-PSCAD co-simulation.");
+  }
+
+  const freqHz = netlist.nominalFrequencyHz || 60;
   const orchestrator = new MultiRateCosimOrchestrator({
     dtFastSec: dtFast,
     dtSlowSec: dtSlow,
-    gridFrequencyHz: 60,
+    gridFrequencyHz: freqHz,
   });
 
   const slowStep = createModelicaSlowStepFn(options.modelicaDae);
+  const emtBusIds = Array.from(netlist.buses.keys());
+  const emtBusName = emtBusIds[0]!;
+  const primaryBranch = netlist.branches[0];
 
-  // If PSCAD source is provided, run EmtSolver; otherwise run a canonical 3-phase RL EMT leaf
-  let emtVoltageSeries: Float64Array | undefined;
-  let emtCurrentSeries: Float64Array | undefined;
-  let emtBusName = "PCC";
+  const batchVoltages: number[] = [];
+  const batchCurrents: number[] = [];
 
-  if (options.pscadText) {
-    const { runPscadSimulationPipeline } = await import("@modelscript/pscad");
-    const companion = createModelicaEmtCompanion(options.modelicaDae, { phases: 3 });
-    const pscadRes = runPscadSimulationPipeline({
-      documentText: options.pscadText,
-      runSimulation: true,
-      durationSec: stopTime,
-      timeStepSec: dtFast,
-      fmuCompanions: new Map([["modelica_leaf", companion]]),
-      exportComtrade: false,
-      exportOut: false,
-      exportPsout: false,
-    });
-    const sim = pscadRes.simulationResult;
-    if (sim) {
-      const firstBus = sim.busVoltages.entries().next();
-      if (!firstBus.done) {
-        emtBusName = firstBus.value[0];
-        emtVoltageSeries = firstBus.value[1];
+  const solver = new EmtSolver(netlist, {
+    durationSec: stopTime,
+    timeStepSec: dtFast,
+    nominalFrequencyHz: freqHz,
+    initializeFromLoadFlow: true,
+    onStep: (_t, _stepIdx, busVoltages) => {
+      const vBus = busVoltages.get(emtBusName);
+      const va = vBus?.a ?? 0;
+      batchVoltages.push(va);
+
+      let iSample = 0;
+      if (primaryBranch) {
+        const vFrom = busVoltages.get(primaryBranch.fromBus)?.a ?? 0;
+        const vTo = primaryBranch.toBus ? (busVoltages.get(primaryBranch.toBus)?.a ?? 0) : 0;
+        const r = Math.max(1e-4, primaryBranch.resistanceOhm || 0.1);
+        iSample = (vFrom - vTo) / r;
       }
-      const firstBr = sim.branchCurrents.entries().next();
-      if (!firstBr.done) {
-        emtCurrentSeries = firstBr.value[1];
-      }
-    }
-  }
+      batchCurrents.push(iSample);
+    },
+  });
 
+  const session = solver.beginStepSession();
   const macroSteps = Math.max(1, Math.round(stopTime / dtSlow));
   const subSteps = orchestrator.subStepsPerMacro;
 
@@ -581,25 +635,33 @@ export async function runModelicaPscadCosim(options: {
   const macroRecords: Array<{ time: number; vRms: number; iRms: number; pMw: number; slow: Record<string, number> }> =
     [];
 
-  let fastIdx = 0;
-  for (let m = 0; m < macroSteps; m++) {
-    const snap = orchestrator.stepMacro((_subTime, _interpolatedSlow) => {
-      const v = emtVoltageSeries?.[fastIdx] ?? 13800 * Math.SQRT2 * Math.sin(2 * Math.PI * 60 * fastIdx * dtFast);
-      const i = emtCurrentSeries?.[fastIdx] ?? 100 * Math.SQRT2 * Math.sin(2 * Math.PI * 60 * fastIdx * dtFast - 0.1);
-      fastIdx++;
-      return { v, i };
-    }, slowStep);
-    for (const k of Object.keys(snap.slowOutputs)) {
-      slowStateNames.add(k);
+  try {
+    for (let m = 0; m < macroSteps; m++) {
+      batchVoltages.length = 0;
+      batchCurrents.length = 0;
+      const executed = solver.stepSessionBatch(session, subSteps);
+      let cursor = 0;
+      const snap = orchestrator.stepMacro((_subTime, _interpolatedSlow) => {
+        const idx = Math.min(cursor, Math.max(0, batchVoltages.length - 1));
+        const v = batchVoltages.length > 0 ? (batchVoltages[idx] ?? 0) : 0;
+        const i = batchCurrents.length > 0 ? (batchCurrents[idx] ?? 0) : 0;
+        cursor++;
+        return { v, i };
+      }, slowStep);
+      void executed;
+      for (const k of Object.keys(snap.slowOutputs)) {
+        slowStateNames.add(k);
+      }
+      macroRecords.push({
+        time: snap.timeSec,
+        vRms: snap.vRms,
+        iRms: snap.iRms,
+        pMw: snap.activePowerMw,
+        slow: snap.slowOutputs,
+      });
     }
-    macroRecords.push({
-      time: snap.timeSec,
-      vRms: snap.vRms,
-      iRms: snap.iRms,
-      pMw: snap.activePowerMw,
-      slow: snap.slowOutputs,
-    });
-    void subSteps;
+  } finally {
+    solver.endStepSession(session);
   }
 
   const slowKeys = Array.from(slowStateNames);
@@ -628,17 +690,27 @@ export async function runModelicaPscadCosim(options: {
 
 /**
  * Executes a 3-way PSS/E (TS) + PSCAD (EMT) (+ optional Modelica control) hybrid
- * co-simulation via `HybridEmtTsCoordinator`.
+ * co-simulation via lock-stepped `runHybridPhasorEmtCoSimulation` over the real
+ * `PssePhasorParticipant` (retaining transformers, loads, shunts, and `.dyr`) and
+ * `PscadEmtParticipant` (`EmtSolver`).
  */
 export async function runHybridPssePscadModelicaCosim(options: {
   psseCase: PsseCase;
   pscadText?: string | undefined;
+  dyrCase?: PsseDyrCase | undefined;
+  seqCase?: PsseSeqCase | undefined;
   boundaryBusNumber?: number | undefined;
+  emtBusId?: string | undefined;
   modelicaDae?: DAEBuilder | undefined;
   stopTime?: number | undefined;
   dtTsSec?: number | undefined;
   dtEmtSec?: number | undefined;
 }): Promise<PolyglotSimResponse> {
+  if (!options.pscadText || options.pscadText.trim().length === 0) {
+    throw new Error(
+      "runHybridPssePscadModelicaCosim requires non-empty PSCAD (.pscx) source text; dummy branch fallbacks are disabled.",
+    );
+  }
   if (options.modelicaDae) {
     await initBltWasm();
   }
@@ -646,163 +718,134 @@ export async function runHybridPssePscadModelicaCosim(options: {
   const stopTime = options.stopTime ?? 0.2;
   const dtTsSec = options.dtTsSec ?? 1e-3;
   const dtEmtSec = options.dtEmtSec ?? 20e-6;
-
-  const buses: TsBusSpec[] = Array.from(options.psseCase.buses.values()).map((b) => ({
-    busNumber: b.i,
-    name: b.name,
-    baseKv: b.baseKv || 230,
-    vMagPu: b.vm || 1.0,
-    vAngleDeg: b.va || 0.0,
-  }));
-  if (buses.length === 0) {
-    buses.push({ busNumber: 1, name: "PCC", baseKv: 230, vMagPu: 1.0, vAngleDeg: 0.0 });
-  }
-
-  const branches: TsBranchSpec[] = options.psseCase.branches.map((br) => ({
-    fromBus: br.i,
-    toBus: br.j,
-    rPu: br.r || 0.001,
-    xPu: br.x || 0.05,
-    bTotalPu: br.b || 0,
-  }));
-
-  const generators: TsGeneratorSpec[] = options.psseCase.generators.map((g, idx) => ({
-    id: `Gen_${g.i}_${g.id || idx + 1}`,
-    busNumber: g.i,
-    pGenMw: g.pg || 100,
-    qGenMvar: g.qg || 0,
-    hInertiaSec: 4.5,
-    dampingPu: 2.0,
-    xdPrimePu: 0.25,
-  }));
-
-  const targetBus = options.boundaryBusNumber ?? buses[0]!.busNumber;
-  const targetBusSpec = buses.find((b) => b.busNumber === targetBus) ?? buses[0]!;
-  const boundary: HybridBoundaryPortConfig = {
-    id: `PCC_Bus_${targetBusSpec.busNumber}`,
-    tsBusNumber: targetBusSpec.busNumber,
-    emtNodeA: 1,
-    emtNodeB: 2,
-    emtNodeC: 3,
-    baseKvLL: targetBusSpec.baseKv || 230,
-  };
-
-  let emtBridge: WasmEmtBridge;
   const freq = options.psseCase.header.basfrq || 60;
-  let stampedFromPscad = false;
 
-  if (options.pscadText) {
-    const { extractEmtNetlist, parsePscx } = await import("@modelscript/pscad");
-    const project = parsePscx(options.pscadText);
-    const netlist = extractEmtNetlist(project);
-    const busCount = Math.max(3, netlist.buses.size);
-    emtBridge = new WasmEmtBridge(
-      busCount,
-      dtEmtSec,
-      Math.max(32, netlist.branches.length * 4),
-      Math.max(16, netlist.sources.length * 4),
-    );
-    const busIndexById = new Map<string, number>();
-    let busIdx = 0;
-    for (const busId of netlist.buses.keys()) {
-      busIndexById.set(busId, busIdx++);
-    }
-    for (const br of netlist.branches) {
-      const fromIdx = busIndexById.get(br.fromBus) ?? 0;
-      const toIdx = br.toBus ? (busIndexById.get(br.toBus) ?? -1) : -1;
-      emtBridge.addBranch(fromIdx, toIdx, br.resistanceOhm || 0.1, br.inductanceH || 0.01, br.capacitanceF || 0);
-      stampedFromPscad = true;
-    }
-    for (const src of netlist.sources) {
-      const nodeIdx = busIndexById.get(src.bus) ?? 0;
-      emtBridge.addSource({
-        node: nodeIdx,
-        vPeakKv: src.vPeakKv || ((targetBusSpec.baseKv || 230) * Math.SQRT2) / Math.sqrt(3),
-        freqHz: src.frequencyHz || freq,
-        phaseRad: src.phaseRad ?? 0,
-        gSource: 2.0,
-      });
-      stampedFromPscad = true;
-    }
-  } else {
-    emtBridge = new WasmEmtBridge(3, dtEmtSec, 16, 8);
+  const { extractEmtNetlist, parsePscx, PscadEmtParticipant } = await import("@modelscript/pscad");
+  const project = parsePscx(options.pscadText);
+  const netlist = extractEmtNetlist(project);
+  if (netlist.buses.size === 0) {
+    throw new Error("Extracted PSCAD EMT netlist has 0 buses; cannot run hybrid co-simulation.");
   }
 
-  if (!stampedFromPscad) {
-    const vPeakLnKv = ((targetBusSpec.baseKv || 230) * Math.SQRT2) / Math.sqrt(3);
-    for (let ph = 0; ph < 3; ph++) {
-      emtBridge.addBranch(ph, -1, 10.0, 0.05, 0);
-      emtBridge.addSource({
-        node: ph,
-        vPeakKv: vPeakLnKv,
-        freqHz: freq,
-        phaseRad: (-ph * 120 * Math.PI) / 180,
-        gSource: 2.0,
-      });
-    }
+  const busEntries = Array.from(options.psseCase.buses.values());
+  if (busEntries.length === 0) {
+    throw new Error("PSS/E case has 0 buses; cannot run hybrid co-simulation.");
   }
+  const targetBusNumber = options.boundaryBusNumber ?? busEntries[0]!.i;
+  const targetBus = options.psseCase.buses.get(targetBusNumber) ?? busEntries[0]!;
+  const emtBusId = options.emtBusId ?? Array.from(netlist.buses.keys())[0]!;
+  const baseKvLL = targetBus.baseKv || 230;
 
-  const coordinator = new HybridEmtTsCoordinator(
+  const phasorParticipant = new PssePhasorParticipant(options.psseCase, {
+    id: "PSSE_TS",
+    dyrCase: options.dyrCase,
+    seqCase: options.seqCase,
+  });
+
+  const baseEmtParticipant = new PscadEmtParticipant(netlist, { id: "PSCAD_EMT" });
+  const slowStep = options.modelicaDae ? createModelicaSlowStepFn(options.modelicaDae) : undefined;
+  const modelicaMacroRows: Array<Record<string, number>> = [];
+  const modelicaKeys = new Set<string>();
+
+  const coupledEmtParticipant: EmtNetworkParticipant = slowStep
+    ? {
+        id: baseEmtParticipant.id,
+        language: baseEmtParticipant.language,
+        initialize: (initOpts) => baseEmtParticipant.initialize(initOpts),
+        stepSubSteps: (tStartSec, stepDtEmt, nSubSteps, feeds, _topoChanged): EmtSubStepResult => {
+          const res = baseEmtParticipant.stepSubSteps(tStartSec, stepDtEmt, nSubSteps, feeds);
+          const vRec = res.boundaryVoltages.get(emtBusId);
+          const cRec = res.boundaryCurrents.get(emtBusId);
+          let vSumSq = 0;
+          let iSumSq = 0;
+          let pSum = 0;
+          const nSamp = vRec?.va.length ?? 0;
+          for (let s = 0; s < nSamp; s++) {
+            const va = vRec?.va[s] ?? 0;
+            const ia = cRec?.ia[s] ?? 0;
+            vSumSq += va * va;
+            iSumSq += ia * ia;
+            pSum += 3.0 * va * ia;
+          }
+          const vPhaseBase = (baseKvLL * 1e3) / Math.sqrt(3.0);
+          const vRmsPu = nSamp > 0 && vPhaseBase > 0 ? Math.sqrt(vSumSq / nSamp) / vPhaseBase : 1.0;
+          const iRms = nSamp > 0 ? Math.sqrt(iSumSq / nSamp) : 0.0;
+          const pMw = nSamp > 0 ? (pSum / nSamp) * 1e-6 : 0.0;
+          const out = slowStep(tStartSec + nSubSteps * stepDtEmt, {
+            vRms: vRmsPu,
+            iRms,
+            pMw,
+            qMvar: 0.0,
+          });
+          for (const k of Object.keys(out)) modelicaKeys.add(k);
+          modelicaMacroRows.push(out);
+          return res;
+        },
+        getState: () => baseEmtParticipant.getState(),
+        setState: (snap) => baseEmtParticipant.setState(snap),
+        finalize: (): EmtTrajectoryResult => baseEmtParticipant.finalize(),
+      }
+    : baseEmtParticipant;
+
+  const boundaryId = `PCC_Bus_${targetBus.i}`;
+  const hybridRes = await runHybridPhasorEmtCoSimulation(
+    phasorParticipant,
+    [
+      {
+        id: "PSCAD_EMT",
+        participant: coupledEmtParticipant,
+        boundaryPorts: [
+          {
+            phasorBusId: String(targetBus.i),
+            emtBusId,
+            baseKvLL,
+            baseMva: options.psseCase.header.sbase || 100,
+          },
+        ],
+      },
+    ],
     {
-      buses,
-      branches,
-      generators,
-      boundaries: [boundary],
-    },
-    emtBridge,
-    {
-      dtEmtSec,
-      dtTsSec,
       durationSec: stopTime,
-      nominalFrequencyHz: freq,
-      sBaseMva: options.psseCase.header.sbase || 100,
-      handshakingMode: "norton_current",
+      dtTsSec,
+      dtEmtSec,
+      frequencyHz: freq,
+      mode: "direct",
+      sequences: 1,
+      useDynamicEquivalent: true,
+      maxIterations: 1,
     },
   );
 
-  const slowStep = options.modelicaDae ? createModelicaSlowStepFn(options.modelicaDae) : undefined;
-  const hybridRes = coordinator.run();
-
+  const phasorStates = hybridRes.phasorTrajectory.states;
   const states = [
-    `TS.${boundary.id}.V1_pu`,
-    `TS.${boundary.id}.Angle_deg`,
-    `EMT.${boundary.id}.V1_pu`,
-    `EMT.${boundary.id}.V2_pu`,
-    `EMT.${boundary.id}.P1_MW`,
-    `EMT.${boundary.id}.Q1_Mvar`,
+    `TS.${boundaryId}.V1_pu`,
+    `TS.${boundaryId}.Angle_deg`,
+    `EMT.${boundaryId}.V1_pu`,
+    `EMT.${boundaryId}.V2_pu`,
+    `EMT.${boundaryId}.P1_MW`,
+    `EMT.${boundaryId}.Q1_Mvar`,
+    ...phasorStates.map((s) => `PSSE.${s}`),
   ];
-
-  const genIds = generators.map((g) => g.id);
-  for (const gid of genIds) {
-    states.push(`PSSE.${gid}.delta_deg`, `PSSE.${gid}.omega_pu`);
-  }
-
-  const modelicaRows: Array<Record<string, number>> = [];
-  const modelicaKeys = new Set<string>();
-  if (slowStep) {
-    for (const rec of hybridRes.macroHistory) {
-      const out = slowStep(rec.timeSec, {
-        vRms: rec.v1EmtPu,
-        iRms: 1.0,
-        pMw: rec.p1BoundaryMw,
-        qMvar: rec.q1BoundaryMvar,
-      });
-      for (const k of Object.keys(out)) modelicaKeys.add(k);
-      modelicaRows.push(out);
-    }
-  }
   const mKeys = Array.from(modelicaKeys);
   for (const k of mKeys) states.push(`Modelica.${k}`);
 
+  const sBaseMva = options.psseCase.header.sbase || 100;
   const t: number[] = [];
   const y: number[][] = [];
-  hybridRes.macroHistory.forEach((rec, idx) => {
+  hybridRes.macroRecords.forEach((rec, idx) => {
     t.push(rec.timeSec);
-    const row = [rec.v1TsPu, rec.v1AngleTsDeg, rec.v1EmtPu, rec.v2EmtPu, rec.p1BoundaryMw, rec.q1BoundaryMvar];
-    for (const gid of genIds) {
-      row.push(rec.rotorAnglesDeg[gid] ?? 0, rec.rotorSpeedsPu[gid] ?? 1);
+    const angleRad = (rec.vTsAngleDeg * Math.PI) / 180.0;
+    const vr = rec.vTsMagPu * Math.cos(angleRad);
+    const vi = rec.vTsMagPu * Math.sin(angleRad);
+    const pMw = (vr * rec.iTsInjPuRe + vi * rec.iTsInjPuIm) * sBaseMva;
+    const qMvar = (vi * rec.iTsInjPuRe - vr * rec.iTsInjPuIm) * sBaseMva;
+    const vEmtPu = rec.vEmtPeakKv > 0 ? rec.vEmtPeakKv / ((baseKvLL * Math.SQRT2) / Math.sqrt(3.0)) : rec.vTsMagPu;
+    const row = [rec.vTsMagPu, rec.vTsAngleDeg, vEmtPu, rec.vNegMagPu, pMw, qMvar];
+    const pRow = hybridRes.phasorTrajectory.y[idx];
+    for (let si = 0; si < phasorStates.length; si++) {
+      row.push(pRow?.[si] ?? 0);
     }
-    const mOut = modelicaRows[idx];
+    const mOut = modelicaMacroRows[idx];
     for (const k of mKeys) {
       row.push(mOut?.[k] ?? 0);
     }

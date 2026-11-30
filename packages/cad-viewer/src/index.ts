@@ -48,6 +48,16 @@ export {
   type CadInspectorDrawerProps,
   type CadPartOverride,
 } from "./CadInspectorDrawer";
+export {
+  CadMeasureOverlay,
+  computeAngleMeasurement,
+  computeDistanceMeasurement,
+  type AngleMeasurementResult,
+  type CadMeasureMode,
+  type CadMeasureOverlayProps,
+  type CadMeasurePoint,
+  type DistanceMeasurementResult,
+} from "./CadMeasureOverlay";
 export { CadSelectionRibbon, type CadSelectionRibbonProps } from "./CadSelectionRibbon";
 export {
   CadStudyWizardModal,
@@ -113,6 +123,21 @@ export {
   type TelemetryDataPoint,
 } from "./CaeTelemetryPanel";
 export { CalloutLabels3D, type CalloutLabels3DProps, type CalloutPin3D } from "./CalloutLabels3D";
+export {
+  buildGenericCameraTour,
+  getCameraTourStopArrivalTime,
+  getCameraTourTotalDuration,
+  remapCameraTourToPlinth,
+  sampleCameraTour,
+  type CameraTour,
+  type CameraTourEasing,
+  type CameraTourPartVisibility,
+  type CameraTourSample,
+  type CameraTourSectionPlane,
+  type CameraTourStop,
+  type GenericCameraTourOptions,
+  type RemapCameraTourOptions,
+} from "./camera-tour";
 export { CfdDomainGizmo, type CfdDomainGizmoProps, type CfdRefinementBox } from "./CfdDomainGizmo";
 export {
   DEFAULT_NASA_CFD_2030_VV_CASES,
@@ -127,6 +152,13 @@ export {
   type VvCaseStatus,
 } from "./DigitalThreadCaePanel";
 export { DynamicClearanceVector, type DynamicClearanceVectorProps } from "./DynamicClearanceVector";
+export {
+  disposeGeometryPrepWorker,
+  extractCreaseEdgesAsync,
+  hasActiveGeometryPrepWorker,
+  registerBrowserGeometryPrepWorkerUrl,
+  sliceSectionContoursAsync,
+} from "./geometry-prep-runner";
 export * from "./gltf-cache-guard";
 export { buildCleanCreaseEdgeGeometry } from "./HeroCadMaterials";
 export * from "./hypergraph-types";
@@ -194,6 +226,15 @@ export {
   type VtkRendererProps,
   type VtkSlicePlane,
 } from "./VtkRenderer";
+export {
+  createProgressiveCadRenderer,
+  createR3fProgressiveGlFactory,
+  is3dWebGpuSupported,
+  type ProgressiveCadRendererOptions,
+  type ProgressiveCadRendererResult,
+  type ProgressiveGlFactory,
+  type ProgressiveRendererLike,
+} from "./webgpu-3d-renderer";
 export * from "./xr-session";
 export * from "./zonotope-3d-geometry";
 export * from "./zonotope-workbench-state";

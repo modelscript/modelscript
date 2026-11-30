@@ -67,14 +67,8 @@ export function lowerGeneratorUnitToDae(
   const mbaseScale = genInit.mbase / sbase;
 
   // Declare common machine terminal/stator/swing variables
-  const deltaVar = dae.addVariable(
-    `delta_${gId}`,
-    VarType.Real,
-    Variability.Continuous,
-    Causality.Local,
-    genInit.delta0,
-  );
-  const omegaVar = dae.addVariable(`omega_${gId}`, VarType.Real, Variability.Continuous, Causality.Local, omega0);
+  dae.addVariable(`delta_${gId}`, VarType.Real, Variability.Continuous, Causality.Local, genInit.delta0);
+  dae.addVariable(`omega_${gId}`, VarType.Real, Variability.Continuous, Causality.Local, omega0);
   dae.addVariable(`Id_${gId}`, VarType.Real, Variability.Continuous, Causality.Local, genInit.id0);
   dae.addVariable(`Iq_${gId}`, VarType.Real, Variability.Continuous, Causality.Local, genInit.iq0);
   dae.addVariable(`Pe_${gId}`, VarType.Real, Variability.Continuous, Causality.Local, genInit.pgMw);
@@ -95,11 +89,11 @@ export function lowerGeneratorUnitToDae(
 
   // Eq 1: der(delta) = omega - omega0
   const omegaDiff = sub(dae, omegaExpr, addReal(dae, omega0));
-  dae.addEquation(EqKind.Simple, dae.addDerExpr(deltaVar), omegaDiff);
+  dae.addEquation(EqKind.Simple, dae.addDerExpr(deltaExpr), omegaDiff);
 
   // Eq 2: (2*H / omega0) * der(omega) = Tm_pu - Te_pu - D * (omega - omega0) / omega0
   const mInertia = addReal(dae, (2.0 * H) / omega0);
-  const lhsSwing = mul(dae, mInertia, dae.addDerExpr(omegaVar));
+  const lhsSwing = mul(dae, mInertia, dae.addDerExpr(omegaExpr));
   const tmPu = div(dae, pmExpr, addReal(dae, genInit.mbase));
   const dampTerm = mul(dae, addReal(dae, D / omega0), omegaDiff);
 
@@ -126,7 +120,7 @@ export function lowerGeneratorUnitToDae(
     ifdExpr = eqConst;
   } else if (archetype === "sync_transient_3o") {
     const td0p = Math.max(0.05, np["Td0p"] ?? 6.0);
-    const eqpVar = dae.addVariable(`Eqp_${gId}`, VarType.Real, Variability.Continuous, Causality.Local, genInit.eqp0);
+    dae.addVariable(`Eqp_${gId}`, VarType.Real, Variability.Continuous, Causality.Local, genInit.eqp0);
     const eqpExpr = dae.addNameExpr(`Eqp_${gId}`);
     const eAgExpr = dae.addCallExpr("sqrt", [
       add(
@@ -146,7 +140,7 @@ export function lowerGeneratorUnitToDae(
     const satExpr = emitSaturationCurve(ctx, eAgExpr, 1.0, genInit.s10, 1.2, genInit.s12);
     const satTerm = mul(dae, satExpr, eqpExpr);
     ifdExpr = add(dae, add(dae, eqpExpr, mul(dae, addReal(dae, xd - xdp), idExpr)), satTerm);
-    dae.addEquation(EqKind.Simple, mul(dae, addReal(dae, td0p), dae.addDerExpr(eqpVar)), sub(dae, efdExpr, ifdExpr));
+    dae.addEquation(EqKind.Simple, mul(dae, addReal(dae, td0p), dae.addDerExpr(eqpExpr)), sub(dae, efdExpr, ifdExpr));
 
     dae.addEquation(
       EqKind.Simple,
@@ -168,8 +162,8 @@ export function lowerGeneratorUnitToDae(
     const t0p = Math.max(0.05, np["T0p"] ?? 0.8);
     const xOpen = Math.max(0.5, np["X"] ?? 3.2);
     const xpBlk = Math.max(0.05, np["Xp"] ?? np["Xeq"] ?? 0.25);
-    const eqpVar = dae.addVariable(`Eqp_${gId}`, VarType.Real, Variability.Continuous, Causality.Local, genInit.eqp0);
-    const edpVar = dae.addVariable(`Edp_${gId}`, VarType.Real, Variability.Continuous, Causality.Local, genInit.edp0);
+    dae.addVariable(`Eqp_${gId}`, VarType.Real, Variability.Continuous, Causality.Local, genInit.eqp0);
+    dae.addVariable(`Edp_${gId}`, VarType.Real, Variability.Continuous, Causality.Local, genInit.edp0);
     const eqpExpr = dae.addNameExpr(`Eqp_${gId}`);
     const edpExpr = dae.addNameExpr(`Edp_${gId}`);
     const slipExpr = div(dae, sub(dae, addReal(dae, omega0), omegaExpr), addReal(dae, omega0));
@@ -177,7 +171,7 @@ export function lowerGeneratorUnitToDae(
     // Induction rotor voltage flux dynamics: T0'*der(Eq') = -Eq' - (X - X')*Id + T0'*omega0*s*Ed'
     dae.addEquation(
       EqKind.Simple,
-      mul(dae, addReal(dae, t0p), dae.addDerExpr(eqpVar)),
+      mul(dae, addReal(dae, t0p), dae.addDerExpr(eqpExpr)),
       add(
         dae,
         sub(dae, mul(dae, addReal(dae, -1.0), eqpExpr), mul(dae, addReal(dae, xOpen - xpBlk), idExpr)),
@@ -186,7 +180,7 @@ export function lowerGeneratorUnitToDae(
     );
     dae.addEquation(
       EqKind.Simple,
-      mul(dae, addReal(dae, t0p), dae.addDerExpr(edpVar)),
+      mul(dae, addReal(dae, t0p), dae.addDerExpr(edpExpr)),
       sub(
         dae,
         add(dae, mul(dae, addReal(dae, -1.0), edpExpr), mul(dae, addReal(dae, xOpen - xpBlk), iqExpr)),
@@ -216,32 +210,19 @@ export function lowerGeneratorUnitToDae(
     const tq0pp = Math.max(0.005, np["Tq0pp"] ?? 0.05);
     const kis = archetype === "sync_gentpj_6o" ? Math.max(0.0, np["Kis"] ?? 0.05) : 0.0;
 
-    const eqpVar = dae.addVariable(`Eqp_${gId}`, VarType.Real, Variability.Continuous, Causality.Local, genInit.eqp0);
-    const psikdVar = dae.addVariable(
-      `psikd_${gId}`,
-      VarType.Real,
-      Variability.Continuous,
-      Causality.Local,
-      genInit.psikd0,
-    );
-    const psikqVar = dae.addVariable(
-      `psikq_${gId}`,
-      VarType.Real,
-      Variability.Continuous,
-      Causality.Local,
-      genInit.psikq0,
-    );
+    dae.addVariable(`Eqp_${gId}`, VarType.Real, Variability.Continuous, Causality.Local, genInit.eqp0);
+    dae.addVariable(`psikd_${gId}`, VarType.Real, Variability.Continuous, Causality.Local, genInit.psikd0);
+    dae.addVariable(`psikq_${gId}`, VarType.Real, Variability.Continuous, Causality.Local, genInit.psikq0);
 
     const eqpExpr = dae.addNameExpr(`Eqp_${gId}`);
     const psikdExpr = dae.addNameExpr(`psikd_${gId}`);
     const psikqExpr = dae.addNameExpr(`psikq_${gId}`);
 
     let edpExpr: number;
-    let edpVar = -1;
     if (isSalient) {
       edpExpr = addReal(dae, 0.0);
     } else {
-      edpVar = dae.addVariable(`Edp_${gId}`, VarType.Real, Variability.Continuous, Causality.Local, genInit.edp0);
+      dae.addVariable(`Edp_${gId}`, VarType.Real, Variability.Continuous, Causality.Local, genInit.edp0);
       edpExpr = dae.addNameExpr(`Edp_${gId}`);
     }
 
@@ -275,12 +256,12 @@ export function lowerGeneratorUnitToDae(
     const kdCoeff = (xdp - xdpp) / (denomD * denomD);
     const idEff = sub(dae, idExpr, mul(dae, addReal(dae, kdCoeff), kdDamperDiff));
     ifdExpr = add(dae, add(dae, eqpExpr, mul(dae, addReal(dae, xd - xdp), idEff)), satD);
-    dae.addEquation(EqKind.Simple, mul(dae, addReal(dae, td0p), dae.addDerExpr(eqpVar)), sub(dae, efdExpr, ifdExpr));
+    dae.addEquation(EqKind.Simple, mul(dae, addReal(dae, td0p), dae.addDerExpr(eqpExpr)), sub(dae, efdExpr, ifdExpr));
 
     // d-axis subtransient damper ODE: Td0'' * der(psikd) = -psikd + Eq' - (X'd - Xl)*Id
     dae.addEquation(
       EqKind.Simple,
-      mul(dae, addReal(dae, td0pp), dae.addDerExpr(psikdVar)),
+      mul(dae, addReal(dae, td0pp), dae.addDerExpr(psikdExpr)),
       sub(dae, sub(dae, eqpExpr, psikdExpr), mul(dae, addReal(dae, denomD), idExpr)),
     );
 
@@ -288,7 +269,7 @@ export function lowerGeneratorUnitToDae(
       // 5th-order salient-pole q-axis damper: Tq0'' * der(psikq) = -psikq + (Xq - X''q)*Iq
       dae.addEquation(
         EqKind.Simple,
-        mul(dae, addReal(dae, tq0pp), dae.addDerExpr(psikqVar)),
+        mul(dae, addReal(dae, tq0pp), dae.addDerExpr(psikqExpr)),
         sub(dae, mul(dae, addReal(dae, xq - xqpp), iqExpr), psikqExpr),
       );
     } else {
@@ -299,13 +280,13 @@ export function lowerGeneratorUnitToDae(
       // Tq0' * der(Ed') = -Ed' + (Xq - X'q)*Iq_eff - S_q
       dae.addEquation(
         EqKind.Simple,
-        mul(dae, addReal(dae, tq0p), dae.addDerExpr(edpVar)),
+        mul(dae, addReal(dae, tq0p), dae.addDerExpr(edpExpr)),
         sub(dae, sub(dae, mul(dae, addReal(dae, xq - xqp), iqEff), edpExpr), satQ),
       );
       // Tq0'' * der(psikq) = -psikq + Ed' + (X'q - Xl)*Iq
       dae.addEquation(
         EqKind.Simple,
-        mul(dae, addReal(dae, tq0pp), dae.addDerExpr(psikqVar)),
+        mul(dae, addReal(dae, tq0pp), dae.addDerExpr(psikqExpr)),
         add(dae, sub(dae, edpExpr, psikqExpr), mul(dae, addReal(dae, denomQ), iqExpr)),
       );
     }

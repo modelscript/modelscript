@@ -44,7 +44,8 @@ export function tokenizeRawLine(line: string): string[] {
  */
 function parseNum(val: string | undefined, def = 0): number {
   if (val === undefined || val === "") return def;
-  const n = Number(val);
+  const normalized = val.includes("D") || val.includes("d") ? val.replace(/[dD]/g, "e") : val;
+  const n = Number(normalized);
   return Number.isFinite(n) ? n : def;
 }
 
@@ -203,6 +204,7 @@ export function parseRaw(text: string, precomputedCstDoc?: PsseCstDocument): Pss
   const switchedShunts: SwitchedShuntRecord[] = [];
   const substations: SubstationRecord[] = [];
   const systemSwitchingDevices: SystemSwitchingDeviceRecord[] = [];
+  const rawSections = new Map<string, string[]>();
   let currentSub: SubstationRecord | null = null;
   let subStage: "header" | "nodes" | "switches" | "terminals" = "header";
 
@@ -214,42 +216,73 @@ export function parseRaw(text: string, precomputedCstDoc?: PsseCstDocument): Pss
     subStage = "header";
   };
 
-  // Section codes:
+  // Canonical PSS/E v32–v35 section codes:
   // 0=Bus, 1=Load, 2=FixedShunt, 3=Gen, 4=Branch, 5=Xfmr, 6=Area, 7=2TermDC, 8=VscDC,
-  // 9=SwitchedShunt (or ImpedanceCorrection in full v33), 10..15=Intermediate v33 sections, 16=SwitchedShunt, 18=Substation (v34/v35 Node-Breaker)
+  // 9=ImpedanceCorrection, 10=MultiTermDC, 11=MultiSectionLine, 12=Zone, 13=InterAreaTransfer,
+  // 14=Owner, 15=FACTS, 16=SwitchedShunt, 17=GNE, 18=Substation (Node-Breaker),
+  // 19=InductionMachine, 20=SystemSwitchingDevice (v34/v35)
   let section = 0;
+  let explicitBeginSection = false;
 
-  function resolveSectionFromComment(commentLine: string, currentSec: number): number {
+  const UNMODELED_SECTION_KEYS: Record<number, string> = {
+    9: "impedanceCorrection",
+    10: "multiTerminalDc",
+    11: "multiSectionLine",
+    12: "zone",
+    13: "interAreaTransfer",
+    14: "owner",
+    15: "facts",
+    17: "gne",
+    19: "inductionMachine",
+  };
+
+  function resolveSectionFromComment(commentLine: string, currentSec: number): { section: number; explicit: boolean } {
     const upper = commentLine.toUpperCase();
-    if (upper.includes("BEGIN BUS")) return 0;
-    if (upper.includes("BEGIN LOAD")) return 1;
-    if (upper.includes("BEGIN FIXED SHUNT")) return 2;
-    if (upper.includes("BEGIN GENERATOR")) return 3;
-    if (upper.includes("BEGIN BRANCH") || upper.includes("BEGIN NON-TRANSFORMER")) return 4;
-    if (upper.includes("BEGIN TRANSFORMER")) return 5;
-    if (upper.includes("BEGIN AREA")) return 6;
-    if (upper.includes("BEGIN TWO-TERMINAL DC")) return 7;
-    if (upper.includes("BEGIN VSC DC")) return 8;
-    if (upper.includes("BEGIN IMPEDANCE CORRECTION")) return 10;
-    if (upper.includes("BEGIN MULTI-TERMINAL DC")) return 11;
-    if (upper.includes("BEGIN MULTI-SECTION LINE")) return 12;
-    if (upper.includes("BEGIN ZONE")) return 13;
-    if (upper.includes("BEGIN INTER-AREA TRANSFER")) return 14;
-    if (upper.includes("BEGIN OWNER")) return 15;
-    if (upper.includes("BEGIN FACTS")) return 15;
-    if (upper.includes("BEGIN SWITCHED SHUNT")) return 9;
-    if (upper.includes("END OF SWITCHED SHUNT")) return 17;
-    if (upper.includes("BEGIN SUBSTATION")) return 18;
-    if (upper.includes("END OF SUBSTATION DATA")) return 19;
-    if (upper.includes("BEGIN SYSTEM SWITCHING DEVICE")) return 20;
+    if (upper.includes("BEGIN BUS")) return { section: 0, explicit: true };
+    if (upper.includes("BEGIN LOAD")) return { section: 1, explicit: true };
+    if (upper.includes("BEGIN FIXED SHUNT")) return { section: 2, explicit: true };
+    if (upper.includes("BEGIN GENERATOR")) return { section: 3, explicit: true };
+    if (upper.includes("BEGIN SYSTEM SWITCHING DEVICE")) return { section: 20, explicit: true };
+    if (upper.includes("BEGIN BRANCH") || upper.includes("BEGIN NON-TRANSFORMER"))
+      return { section: 4, explicit: true };
+    if (upper.includes("BEGIN TRANSFORMER")) return { section: 5, explicit: true };
+    if (upper.includes("BEGIN AREA")) return { section: 6, explicit: true };
+    if (upper.includes("BEGIN TWO-TERMINAL DC")) return { section: 7, explicit: true };
+    if (upper.includes("BEGIN VSC DC")) return { section: 8, explicit: true };
+    if (upper.includes("BEGIN IMPEDANCE CORRECTION")) return { section: 9, explicit: true };
+    if (upper.includes("BEGIN MULTI-TERMINAL DC")) return { section: 10, explicit: true };
+    if (upper.includes("BEGIN MULTI-SECTION LINE")) return { section: 11, explicit: true };
+    if (upper.includes("BEGIN ZONE")) return { section: 12, explicit: true };
+    if (upper.includes("BEGIN INTER-AREA TRANSFER")) return { section: 13, explicit: true };
+    if (upper.includes("BEGIN OWNER")) return { section: 14, explicit: true };
+    if (upper.includes("BEGIN FACTS")) return { section: 15, explicit: true };
+    if (upper.includes("BEGIN SWITCHED SHUNT")) return { section: 16, explicit: true };
+    if (upper.includes("BEGIN GNE")) return { section: 17, explicit: true };
+    if (upper.includes("BEGIN SUBSTATION")) return { section: 18, explicit: true };
+    if (upper.includes("BEGIN INDUCTION MACHINE")) return { section: 19, explicit: true };
+
+    if (upper.includes("END OF SYSTEM SWITCHING DEVICE")) return { section: 5, explicit: false };
+    if (upper.includes("END OF VSC DC")) return { section: 9, explicit: false };
+    if (upper.includes("END OF OWNER")) return { section: 15, explicit: false };
+    if (upper.includes("END OF FACTS")) return { section: 16, explicit: false };
+    if (upper.includes("END OF SWITCHED SHUNT")) return { section: 17, explicit: false };
+    if (upper.includes("END OF GNE")) return { section: 19, explicit: false };
+    if (upper.includes("END OF SUBSTATION DATA")) return { section: 19, explicit: false };
+    if (upper.includes("END OF INDUCTION MACHINE")) return { section: 99, explicit: false };
+
     // Pre-v31 RAW files (v26, v29, v30) embed GL/BL in Bus Data and have no Fixed Shunt section
-    if (currentSec === 1 && header.rev <= 30) return 3;
-    return currentSec + 1;
+    if (currentSec === 1 && header.rev <= 30) return { section: 3, explicit: false };
+    if (currentSec === 20) return { section: 5, explicit: false };
+    if (currentSec === 17) return { section: 19, explicit: false };
+    if (currentSec === 18) return { section: 19, explicit: false };
+    if (currentSec >= 19) return { section: 99, explicit: false };
+    return { section: currentSec + 1, explicit: false };
   }
 
   let openSection: { section: number; span?: SourceSpan | undefined } | undefined;
   let prevLineEndOffset = 0;
   let currentSectionCols = new Map<string, number>();
+  let xfmrL3Cols = new Map<string, number>();
 
   function parseMetadataColumns(rawLine: string): void {
     const trimmed = rawLine.trimStart();
@@ -268,7 +301,11 @@ export function parseRaw(text: string, precomputedCstDoc?: PsseCstDocument): Pss
         const key = parts[idx]!;
         if (key.length > 0 && !next.has(key)) next.set(key, idx);
       }
-      currentSectionCols = next;
+      if (next.has("WINDV1")) {
+        xfmrL3Cols = next;
+      } else {
+        currentSectionCols = next;
+      }
     }
   }
 
@@ -308,6 +345,7 @@ export function parseRaw(text: string, precomputedCstDoc?: PsseCstDocument): Pss
     if (term === "end_section") {
       openSection = undefined;
       currentSectionCols.clear();
+      xfmrL3Cols.clear();
       const commentUpper = (info.commentText || info.line).toUpperCase().trim();
       const isEndOfSubstationSection =
         commentUpper.includes("END OF SUBSTATION DATA") || /END OF SUBSTATION\s*$/.test(commentUpper);
@@ -318,7 +356,9 @@ export function parseRaw(text: string, precomputedCstDoc?: PsseCstDocument): Pss
         continue;
       }
       if (section === 18) flushCurrentSub();
-      section = resolveSectionFromComment(info.commentText || info.line, section);
+      const nextSec = resolveSectionFromComment(info.commentText || info.line, section);
+      section = nextSec.section;
+      explicitBeginSection = nextSec.explicit;
       if (section >= 99) break;
       continue;
     }
@@ -536,13 +576,48 @@ export function parseRaw(text: string, precomputedCstDoc?: PsseCstDocument): Pss
       }
 
       case 5: {
+        // Detect bare-0 System Switching Device section (v34+) preceding Transformers when BEGIN comment is absent
+        if (
+          !explicitBeginSection &&
+          header.rev >= 34 &&
+          (cstFields[2]?.tokenType === "QuotedString" ||
+            (toks.length >= 11 &&
+              toks.length <= 13 &&
+              cstFields[11]?.tokenType === "QuotedString" &&
+              cstFields[3]?.tokenType !== "QuotedString"))
+        ) {
+          section = 20;
+          const iBus = parseNum(toks[col("I", 0)], 0);
+          const jBus = parseNum(toks[col("J", 1)], 0);
+          if (iBus > 0 && jBus > 0) {
+            systemSwitchingDevices.push({
+              i: iBus,
+              j: jBus,
+              ckt: parseStr(toks[col("CKT", 2)], "1"),
+              x: parseNum(toks[col("X", 3)], 0.0001),
+              rate1: parseNum(toks[col("RATE1", 4)], 0.0),
+              rate2: parseNum(toks[col("RATE2", 5)], 0.0),
+              rate3: parseNum(toks[col("RATE3", 6)], 0.0),
+              stat: parseNum(toks[col("STAT", 7)], 1),
+              nstat: parseNum(toks[col("NSTAT", 8)], 1),
+              met: parseNum(toks[col("MET", 9)], 1),
+              stype: parseNum(toks[col("STYPE", 10)], 1),
+              name: parseStr(toks[col("NAME", 11)], ""),
+              span,
+            });
+          }
+          break;
+        }
         // Transformer Data (line 1 of 4 for 2-winding, or line 1 of 5 for 3-winding)
         const iBus = parseNum(toks[0], 0);
         const jBus = parseNum(toks[1], 0);
         const kBus = parseNum(toks[2], 0);
         if (iBus > 0 && jBus > 0) {
           const nextDataLine = (): PsseCstLine | null => {
-            while (lineIdx < lines.length && lines[lineIdx]!.isCommentOrBlank) nextLine();
+            while (lineIdx < lines.length && lines[lineIdx]!.isCommentOrBlank) {
+              parseMetadataColumns(lines[lineIdx]!.line);
+              nextLine();
+            }
             return nextLine();
           };
           const l2 = nextDataLine();
@@ -570,6 +645,10 @@ export function parseRaw(text: string, precomputedCstDoc?: PsseCstDocument): Pss
             (cstFields[9]?.tokenType !== "QuotedString" && toks.length >= 12);
           const czOff = hasCzCol ? 1 : 0;
 
+          // PSS/E v35+ inserts RATE4..RATE12 (9 columns) between RATE3/RATC1 and COD1 on Line 3
+          const l3Off = xfmrL3Cols.has("RATE4") || (header.rev >= 35 && toks3.length >= 23) ? 9 : 0;
+          const l3Col = (name: string, fallback: number): number => xfmrL3Cols.get(name) ?? fallback;
+
           transformers.push({
             i: iBus,
             j: jBus,
@@ -596,23 +675,23 @@ export function parseRaw(text: string, precomputedCstDoc?: PsseCstDocument): Pss
             sbase31: kBus !== 0 ? parseNum(toks2[8], header.sbase) : undefined,
             vmstar: kBus !== 0 ? parseNum(toks2[9], 1.0) : undefined,
             anstar: kBus !== 0 ? parseNum(toks2[10], 0.0) : undefined,
-            windv1: parseNum(toks3[0], 1.0),
-            nomv1: parseNum(toks3[1], 0.0),
-            ang1: parseNum(toks3[2], 0.0),
-            rata1: parseNum(toks3[3], 0.0),
-            ratb1: parseNum(toks3[4], 0.0),
-            ratc1: parseNum(toks3[5], 0.0),
-            cod1: parseNum(toks3[6], 0),
-            cont1: parseNum(toks3[7], 0),
-            rma1: parseNum(toks3[8], 1.1),
-            rmi1: parseNum(toks3[9], 0.9),
-            vma1: parseNum(toks3[10], 1.1),
-            vmi1: parseNum(toks3[11], 0.9),
-            ntp1: parseNum(toks3[12], 33),
-            tab1: parseNum(toks3[13], 0),
-            cr1: parseNum(toks3[14], 0.0),
-            cx1: parseNum(toks3[15], 0.0),
-            cnxa1: parseNum(toks3[16], 0.0),
+            windv1: parseNum(toks3[l3Col("WINDV1", 0)], 1.0),
+            nomv1: parseNum(toks3[l3Col("NOMV1", 1)], 0.0),
+            ang1: parseNum(toks3[l3Col("ANG1", 2)], 0.0),
+            rata1: parseNum(toks3[l3Col("RATE1", l3Col("RATA1", 3))], 0.0),
+            ratb1: parseNum(toks3[l3Col("RATE2", l3Col("RATB1", 4))], 0.0),
+            ratc1: parseNum(toks3[l3Col("RATE3", l3Col("RATC1", 5))], 0.0),
+            cod1: parseNum(toks3[l3Col("COD1", 6 + l3Off)], 0),
+            cont1: parseNum(toks3[l3Col("CONT1", 7 + l3Off)], 0),
+            rma1: parseNum(toks3[l3Col("RMA1", 8 + l3Off)], 1.1),
+            rmi1: parseNum(toks3[l3Col("RMI1", 9 + l3Off)], 0.9),
+            vma1: parseNum(toks3[l3Col("VMA1", 10 + l3Off)], 1.1),
+            vmi1: parseNum(toks3[l3Col("VMI1", 11 + l3Off)], 0.9),
+            ntp1: parseNum(toks3[l3Col("NTP1", 12 + l3Off)], 33),
+            tab1: parseNum(toks3[l3Col("TAB1", 13 + l3Off)], 0),
+            cr1: parseNum(toks3[l3Col("CR1", 14 + l3Off)], 0.0),
+            cx1: parseNum(toks3[l3Col("CX1", 15 + l3Off)], 0.0),
+            cnxa1: parseNum(toks3[l3Col("CNXA1", 16 + l3Off)], 0.0),
             windv2: parseNum(toks4[0], 1.0),
             nomv2: parseNum(toks4[1], 0.0),
             ang2: toks4[2] !== undefined ? parseNum(toks4[2], 0.0) : undefined,
@@ -654,25 +733,43 @@ export function parseRaw(text: string, precomputedCstDoc?: PsseCstDocument): Pss
         if (dcNum > 0 || isQuotedName) {
           const idNum = dcNum > 0 ? dcNum : twoTerminalDc.length + 1;
           const dcName = isQuotedName ? parseStr(toks[0], "") : undefined;
+          const line1Rest = toks.length > 8 ? toks.slice(8) : undefined;
           let ipr: number | undefined;
           let ipi: number | undefined;
-          // Consume optional rectifier/inverter continuation lines if present in 3-line v33 format
-          const peek1 = lines[lineIdx];
-          const p1Fields =
-            peek1 && !peek1.isCommentOrBlank ? extractFieldsFromCstTokens(peek1.tokens, text, "delimited") : [];
+          let rectifierLine: string | undefined;
+          let inverterLine: string | undefined;
+          let dcEndOffset = span.endOffset;
+          const formatFields = (flds: ReturnType<typeof extractFieldsFromCstTokens>): string =>
+            flds
+              .map((f) => (f.tokenType === "QuotedString" ? `'${f.value.replaceAll("'", "''")}'` : f.value))
+              .join(", ");
+          const peekDataLine = (fromIdx: number) => {
+            let idx = fromIdx;
+            while (idx < lines.length && lines[idx]!.isCommentOrBlank) idx++;
+            const cand = lines[idx];
+            if (!cand) return null;
+            return { idx, cand, fields: extractFieldsFromCstTokens(cand.tokens, text, "delimited") };
+          };
+          // Consume optional rectifier/inverter continuation lines (skipping interleaved comments) in 3-line v33+ format
+          const p1 = peekDataLine(lineIdx);
           if (
-            p1Fields.length >= 10 &&
-            !isPsseSectionTerminator(p1Fields) &&
-            p1Fields[0]?.tokenType !== "QuotedString"
+            p1 &&
+            p1.fields.length >= 10 &&
+            !isPsseSectionTerminator(p1.fields) &&
+            p1.fields[0]?.tokenType !== "QuotedString"
           ) {
-            nextLine();
-            ipr = parseNum(p1Fields[0]?.value, 0);
-            const peek2 = lines[lineIdx];
-            const p2Fields =
-              peek2 && !peek2.isCommentOrBlank ? extractFieldsFromCstTokens(peek2.tokens, text, "delimited") : [];
-            if (p2Fields.length > 0 && !isPsseSectionTerminator(p2Fields)) {
-              nextLine();
-              ipi = parseNum(p2Fields[0]?.value, 0);
+            lineIdx = p1.idx + 1;
+            prevLineEndOffset = Math.max(prevLineEndOffset, p1.cand.endOffset);
+            dcEndOffset = p1.cand.endOffset;
+            ipr = parseNum(p1.fields[0]?.value, 0);
+            rectifierLine = formatFields(p1.fields);
+            const p2 = peekDataLine(lineIdx);
+            if (p2 && p2.fields.length > 0 && !isPsseSectionTerminator(p2.fields)) {
+              lineIdx = p2.idx + 1;
+              prevLineEndOffset = Math.max(prevLineEndOffset, p2.cand.endOffset);
+              dcEndOffset = p2.cand.endOffset;
+              ipi = parseNum(p2.fields[0]?.value, 0);
+              inverterLine = formatFields(p2.fields);
             }
           }
           twoTerminalDc.push({
@@ -687,7 +784,10 @@ export function parseRaw(text: string, precomputedCstDoc?: PsseCstDocument): Pss
             deltm: parseNum(toks[7], 0.0),
             ipr,
             ipi,
-            span,
+            ...(line1Rest ? { line1Rest } : {}),
+            ...(rectifierLine !== undefined ? { rectifierLine } : {}),
+            ...(inverterLine !== undefined ? { inverterLine } : {}),
+            span: { ...span, endOffset: dcEndOffset },
           });
         }
         break;
@@ -697,24 +797,47 @@ export function parseRaw(text: string, precomputedCstDoc?: PsseCstDocument): Pss
         // VSC DC
         const name = parseStr(toks[0], "");
         if (name) {
+          const line1Rest = toks.length > 5 ? toks.slice(5) : undefined;
           let ibus1: number | undefined;
           let ibus2: number | undefined;
-          const peek1 = lines[lineIdx];
-          const p1Fields =
-            peek1 && !peek1.isCommentOrBlank ? extractFieldsFromCstTokens(peek1.tokens, text, "delimited") : [];
-          if (p1Fields.length > 0 && !isPsseSectionTerminator(p1Fields) && p1Fields[0]?.tokenType !== "QuotedString") {
-            nextLine();
-            ibus1 = parseNum(p1Fields[0]?.value, 0);
-            const peek2 = lines[lineIdx];
-            const p2Fields =
-              peek2 && !peek2.isCommentOrBlank ? extractFieldsFromCstTokens(peek2.tokens, text, "delimited") : [];
+          let conv1Line: string | undefined;
+          let conv2Line: string | undefined;
+          let vscEndOffset = span.endOffset;
+          const formatFields = (flds: ReturnType<typeof extractFieldsFromCstTokens>): string =>
+            flds
+              .map((f) => (f.tokenType === "QuotedString" ? `'${f.value.replaceAll("'", "''")}'` : f.value))
+              .join(", ");
+          const peekDataLine = (fromIdx: number) => {
+            let idx = fromIdx;
+            while (idx < lines.length && lines[idx]!.isCommentOrBlank) idx++;
+            const cand = lines[idx];
+            if (!cand) return null;
+            return { idx, cand, fields: extractFieldsFromCstTokens(cand.tokens, text, "delimited") };
+          };
+          const p1 = peekDataLine(lineIdx);
+          if (
+            p1 &&
+            p1.fields.length > 0 &&
+            !isPsseSectionTerminator(p1.fields) &&
+            p1.fields[0]?.tokenType !== "QuotedString"
+          ) {
+            lineIdx = p1.idx + 1;
+            prevLineEndOffset = Math.max(prevLineEndOffset, p1.cand.endOffset);
+            vscEndOffset = p1.cand.endOffset;
+            ibus1 = parseNum(p1.fields[0]?.value, 0);
+            conv1Line = formatFields(p1.fields);
+            const p2 = peekDataLine(lineIdx);
             if (
-              p2Fields.length > 0 &&
-              !isPsseSectionTerminator(p2Fields) &&
-              p2Fields[0]?.tokenType !== "QuotedString"
+              p2 &&
+              p2.fields.length > 0 &&
+              !isPsseSectionTerminator(p2.fields) &&
+              p2.fields[0]?.tokenType !== "QuotedString"
             ) {
-              nextLine();
-              ibus2 = parseNum(p2Fields[0]?.value, 0);
+              lineIdx = p2.idx + 1;
+              prevLineEndOffset = Math.max(prevLineEndOffset, p2.cand.endOffset);
+              vscEndOffset = p2.cand.endOffset;
+              ibus2 = parseNum(p2.fields[0]?.value, 0);
+              conv2Line = formatFields(p2.fields);
             }
           }
           vscDc.push({
@@ -725,44 +848,121 @@ export function parseRaw(text: string, precomputedCstDoc?: PsseCstDocument): Pss
             ibus2,
             o1: parseNum(toks[3], 1),
             f1: parseNum(toks[4], 1.0),
-            span,
+            ...(line1Rest ? { line1Rest } : {}),
+            ...(conv1Line !== undefined ? { conv1Line } : {}),
+            ...(conv2Line !== undefined ? { conv2Line } : {}),
+            span: { ...span, endOffset: vscEndOffset },
           });
         }
         break;
       }
 
       case 9:
+      case 10:
+      case 11:
+      case 12:
+      case 13:
+      case 14:
+      case 15:
+      case 17:
+      case 19: {
+        // Legacy compact v32/v33 fixtures often jump from `0 / END OF VSC DC DATA` directly to Switched Shunt without `BEGIN SWITCHED SHUNT`.
+        if (
+          section === 9 &&
+          !explicitBeginSection &&
+          toks.length >= 10 &&
+          (cstFields[8]?.tokenType === "QuotedString" ||
+            (cstFields[1]?.tokenType === "QuotedString" && cstFields[9]?.tokenType === "QuotedString"))
+        ) {
+          section = 16;
+          const busNum = parseNum(toks[col("I", 0)], 0);
+          if (busNum > 0) {
+            const hasSwId = currentSectionCols.has("ID") || cstFields[1]?.tokenType === "QuotedString";
+            const swOff = hasSwId ? 1 : 0;
+            const stepStart = col("N1", 10 + swOff);
+            const optNum = (idx: number, def = 0): number | undefined =>
+              toks[idx] !== undefined && toks[idx] !== "" ? parseNum(toks[idx], def) : undefined;
+            switchedShunts.push({
+              i: busNum,
+              ...(hasSwId ? { id: parseStr(toks[col("ID", 1)], "1") } : {}),
+              modsw: parseNum(toks[col("MODSW", 1 + swOff)], 1),
+              adjm: parseNum(toks[col("ADJM", 2 + swOff)], 0),
+              stat: parseNum(toks[col("STAT", 3 + swOff)], 1),
+              vswhi: parseNum(toks[col("VSWHI", 4 + swOff)], 1.05),
+              vswlo: parseNum(toks[col("VSWLO", 5 + swOff)], 0.95),
+              swrem: parseNum(toks[col("SWREM", 6 + swOff)], 0),
+              rmpct: parseNum(toks[col("RMPCT", 7 + swOff)], 100.0),
+              rmidnt: parseStr(toks[col("RMIDNT", 8 + swOff)], ""),
+              binit: parseNum(toks[col("BINIT", 9 + swOff)], 0.0),
+              n1: parseNum(toks[stepStart], 0),
+              b1: parseNum(toks[stepStart + 1], 0.0),
+              n2: optNum(stepStart + 2, 0),
+              b2: optNum(stepStart + 3, 0.0),
+              n3: optNum(stepStart + 4, 0),
+              b3: optNum(stepStart + 5, 0.0),
+              n4: optNum(stepStart + 6, 0),
+              b4: optNum(stepStart + 7, 0.0),
+              n5: optNum(stepStart + 8, 0),
+              b5: optNum(stepStart + 9, 0.0),
+              n6: optNum(stepStart + 10, 0),
+              b6: optNum(stepStart + 11, 0.0),
+              n7: optNum(stepStart + 12, 0),
+              b7: optNum(stepStart + 13, 0.0),
+              n8: optNum(stepStart + 14, 0),
+              b8: optNum(stepStart + 15, 0.0),
+              position: parsePosComment(info.commentText),
+              span,
+            });
+          }
+          break;
+        }
+        // Preserved unmodeled PSS/E sections (Impedance Correction, Multi-Terminal DC, Multi-Section Line, Zone, Inter-Area Transfer, Owner, FACTS, GNE, Induction Machine)
+        const secKey = UNMODELED_SECTION_KEYS[section];
+        if (secKey) {
+          const bucket = rawSections.get(secKey) ?? [];
+          bucket.push(info.line);
+          rawSections.set(secKey, bucket);
+        }
+        break;
+      }
+
       case 16: {
-        // Switched Shunts
-        const busNum = parseNum(toks[0], 0);
+        // Switched Shunts (v32-v34 start with I, MODSW; v35+ inserts 'ID' at col 1)
+        const busNum = parseNum(toks[col("I", 0)], 0);
         if (busNum > 0 && toks.length >= 10) {
+          const hasSwId = currentSectionCols.has("ID") || cstFields[1]?.tokenType === "QuotedString";
+          const swOff = hasSwId ? 1 : 0;
+          const stepStart = col("N1", 10 + swOff);
+          const optNum = (idx: number, def = 0): number | undefined =>
+            toks[idx] !== undefined && toks[idx] !== "" ? parseNum(toks[idx], def) : undefined;
           switchedShunts.push({
             i: busNum,
-            modsw: parseNum(toks[1], 1),
-            adjm: parseNum(toks[2], 0),
-            stat: parseNum(toks[3], 1),
-            vswhi: parseNum(toks[4], 1.05),
-            vswlo: parseNum(toks[5], 0.95),
-            swrem: parseNum(toks[6], 0),
-            rmpct: parseNum(toks[7], 100.0),
-            rmidnt: parseStr(toks[8], ""),
-            binit: parseNum(toks[9], 0.0),
-            n1: parseNum(toks[10], 0),
-            b1: parseNum(toks[11], 0.0),
-            n2: toks[12] !== undefined && toks[12] !== "" ? parseNum(toks[12], 0) : undefined,
-            b2: toks[13] !== undefined && toks[13] !== "" ? parseNum(toks[13], 0.0) : undefined,
-            n3: toks[14] !== undefined && toks[14] !== "" ? parseNum(toks[14], 0) : undefined,
-            b3: toks[15] !== undefined && toks[15] !== "" ? parseNum(toks[15], 0.0) : undefined,
-            n4: toks[16] !== undefined && toks[16] !== "" ? parseNum(toks[16], 0) : undefined,
-            b4: toks[17] !== undefined && toks[17] !== "" ? parseNum(toks[17], 0.0) : undefined,
-            n5: toks[18] !== undefined && toks[18] !== "" ? parseNum(toks[18], 0) : undefined,
-            b5: toks[19] !== undefined && toks[19] !== "" ? parseNum(toks[19], 0.0) : undefined,
-            n6: toks[20] !== undefined && toks[20] !== "" ? parseNum(toks[20], 0) : undefined,
-            b6: toks[21] !== undefined && toks[21] !== "" ? parseNum(toks[21], 0.0) : undefined,
-            n7: toks[22] !== undefined && toks[22] !== "" ? parseNum(toks[22], 0) : undefined,
-            b7: toks[23] !== undefined && toks[23] !== "" ? parseNum(toks[23], 0.0) : undefined,
-            n8: toks[24] !== undefined && toks[24] !== "" ? parseNum(toks[24], 0) : undefined,
-            b8: toks[25] !== undefined && toks[25] !== "" ? parseNum(toks[25], 0.0) : undefined,
+            ...(hasSwId ? { id: parseStr(toks[col("ID", 1)], "1") } : {}),
+            modsw: parseNum(toks[col("MODSW", 1 + swOff)], 1),
+            adjm: parseNum(toks[col("ADJM", 2 + swOff)], 0),
+            stat: parseNum(toks[col("STAT", 3 + swOff)], 1),
+            vswhi: parseNum(toks[col("VSWHI", 4 + swOff)], 1.05),
+            vswlo: parseNum(toks[col("VSWLO", 5 + swOff)], 0.95),
+            swrem: parseNum(toks[col("SWREM", 6 + swOff)], 0),
+            rmpct: parseNum(toks[col("RMPCT", 7 + swOff)], 100.0),
+            rmidnt: parseStr(toks[col("RMIDNT", 8 + swOff)], ""),
+            binit: parseNum(toks[col("BINIT", 9 + swOff)], 0.0),
+            n1: parseNum(toks[stepStart], 0),
+            b1: parseNum(toks[stepStart + 1], 0.0),
+            n2: optNum(stepStart + 2, 0),
+            b2: optNum(stepStart + 3, 0.0),
+            n3: optNum(stepStart + 4, 0),
+            b3: optNum(stepStart + 5, 0.0),
+            n4: optNum(stepStart + 6, 0),
+            b4: optNum(stepStart + 7, 0.0),
+            n5: optNum(stepStart + 8, 0),
+            b5: optNum(stepStart + 9, 0.0),
+            n6: optNum(stepStart + 10, 0),
+            b6: optNum(stepStart + 11, 0.0),
+            n7: optNum(stepStart + 12, 0),
+            b7: optNum(stepStart + 13, 0.0),
+            n8: optNum(stepStart + 14, 0),
+            b8: optNum(stepStart + 15, 0.0),
             position: parsePosComment(info.commentText),
             span,
           });
@@ -813,12 +1013,15 @@ export function parseRaw(text: string, precomputedCstDoc?: PsseCstDocument): Pss
               rawEq === "DC"
                 ? rawEq
                 : "GEN";
+            const jRaw = toks.length >= 7 ? parseNum(toks[3], 0) : toks.length === 6 ? parseNum(toks[3], 0) : undefined;
+            const kRaw = toks.length >= 7 ? parseNum(toks[4], 0) : undefined;
             currentSub.terminals.push({
               eqType,
               i: parseNum(toks[2], 0),
-              j: toks[5] !== undefined ? parseNum(toks[3], 0) : undefined,
-              id: parseStr(toks[5] !== undefined ? toks[4] : toks[3], "1"),
-              ni: parseNum(toks[5] !== undefined ? toks[5] : toks[4], 0),
+              ...(jRaw !== undefined && jRaw !== 0 ? { j: jRaw } : {}),
+              ...(kRaw !== undefined && kRaw !== 0 ? { k: kRaw } : {}),
+              id: parseStr(toks.length >= 7 ? toks[5] : toks.length === 6 ? toks[4] : toks[3], "1"),
+              ni: parseNum(toks.length >= 7 ? toks[6] : toks.length === 6 ? toks[5] : toks[4], 0),
               span,
             });
           }
@@ -885,12 +1088,15 @@ export function parseRaw(text: string, precomputedCstDoc?: PsseCstDocument): Pss
             rawEq === "DC"
               ? rawEq
               : "GEN";
+          const jRaw = toks.length >= 5 ? parseNum(toks[2], 0) : undefined;
+          const kRaw = toks.length >= 6 ? parseNum(toks[3], 0) : undefined;
           currentSub.terminals.push({
             eqType,
             i: parseNum(toks[1], 0),
-            j: toks.length >= 5 ? parseNum(toks[2], 0) : undefined,
-            id: parseStr(toks.length >= 5 ? toks[3] : toks[2], "1"),
-            ni: parseNum(toks.length >= 5 ? toks[4] : toks[3], 0),
+            ...(jRaw !== undefined && jRaw !== 0 ? { j: jRaw } : {}),
+            ...(kRaw !== undefined && kRaw !== 0 ? { k: kRaw } : {}),
+            id: parseStr(toks.length >= 6 ? toks[4] : toks.length === 5 ? toks[3] : toks[2], "1"),
+            ni: parseNum(toks.length >= 6 ? toks[5] : toks.length === 5 ? toks[4] : toks[3], 0),
             span,
           });
         }
@@ -944,6 +1150,7 @@ export function parseRaw(text: string, precomputedCstDoc?: PsseCstDocument): Pss
     switchedShunts,
     ...(substations.length > 0 ? { substations } : {}),
     ...(systemSwitchingDevices.length > 0 ? { systemSwitchingDevices } : {}),
+    ...(rawSections.size > 0 ? { rawSections } : {}),
     ...(openSection ? { unterminatedSection: openSection } : {}),
   };
 }
@@ -1076,7 +1283,7 @@ export function writeRaw(c: PsseCase, opts?: WriteRawOptions): string {
       );
     }
   }
-  if (rev >= 34 && c.systemSwitchingDevices && c.systemSwitchingDevices.length > 0) {
+  if (c.systemSwitchingDevices && c.systemSwitchingDevices.length > 0) {
     lines.push("0 / END OF BRANCH DATA, BEGIN SYSTEM SWITCHING DEVICE DATA");
     if (emitMeta) {
       lines.push("@!   I, J, 'CKT', X, RATE1, RATE2, RATE3, STAT, NSTAT, MET, STYPE, 'NAME'");
@@ -1094,7 +1301,7 @@ export function writeRaw(c: PsseCase, opts?: WriteRawOptions): string {
   // Transformer Data
   for (const t of c.transformers) {
     lines.push(
-      `${t.i}, ${t.j}, ${t.k}, '${t.ckt}', ${t.cw}, ${t.cz ?? 1}, ${t.cm}, ${t.mag1.toFixed(5)}, ${t.mag2.toFixed(5)}, ${t.nmetr}, '${t.name}', ${t.stat}`,
+      `${t.i}, ${t.j}, ${t.k}, '${t.ckt}', ${t.cw}, ${t.cz ?? 1}, ${t.cm}, ${t.mag1.toFixed(5)}, ${t.mag2.toFixed(5)}, ${t.nmetr}, '${t.name}', ${t.stat}, ${t.o1 ?? 1}, ${(t.f1 ?? 1.0).toFixed(4)}`,
     );
     if (t.k !== 0) {
       lines.push(
@@ -1103,8 +1310,9 @@ export function writeRaw(c: PsseCase, opts?: WriteRawOptions): string {
     } else {
       lines.push(`${t.r12.toFixed(5)}, ${t.x12.toFixed(5)}, ${t.sbase12.toFixed(2)}`);
     }
+    const v35ExtraRates = rev >= 35 ? ", 0.00, 0.00, 0.00, 0.00, 0.00, 0.00, 0.00, 0.00, 0.00" : "";
     lines.push(
-      `${t.windv1.toFixed(4)}, ${t.nomv1.toFixed(2)}, ${t.ang1.toFixed(2)}, ${t.rata1.toFixed(2)}, ${t.ratb1.toFixed(2)}, ${t.ratc1.toFixed(2)}, ${t.cod1}, ${t.cont1}, ${t.rma1.toFixed(4)}, ${t.rmi1.toFixed(4)}, ${t.vma1.toFixed(4)}, ${t.vmi1.toFixed(4)}, ${t.ntp1}, ${t.tab1}, ${t.cr1.toFixed(5)}, ${t.cx1.toFixed(5)}, ${t.cnxa1.toFixed(2)}`,
+      `${t.windv1.toFixed(4)}, ${t.nomv1.toFixed(2)}, ${t.ang1.toFixed(2)}, ${t.rata1.toFixed(2)}, ${t.ratb1.toFixed(2)}, ${t.ratc1.toFixed(2)}${v35ExtraRates}, ${t.cod1}, ${t.cont1}, ${t.rma1.toFixed(4)}, ${t.rmi1.toFixed(4)}, ${t.vma1.toFixed(4)}, ${t.vmi1.toFixed(4)}, ${t.ntp1}, ${t.tab1}, ${t.cr1.toFixed(5)}, ${t.cx1.toFixed(5)}, ${t.cnxa1.toFixed(2)}`,
     );
     if (t.k !== 0) {
       lines.push(
@@ -1125,27 +1333,88 @@ export function writeRaw(c: PsseCase, opts?: WriteRawOptions): string {
   }
   lines.push("0 / END OF AREA DATA, BEGIN TWO-TERMINAL DC DATA");
 
-  // Two-Terminal DC Data
+  // Two-Terminal DC Data (full 3-line records)
   for (const dc of c.twoTerminalDc) {
+    const idField = dc.name !== undefined ? `'${dc.name}'` : `${dc.i}`;
+    const tail1 = dc.line1Rest && dc.line1Rest.length > 0 ? `, ${dc.line1Rest.join(", ")}` : "";
     lines.push(
-      `${dc.i}, ${dc.mdc}, ${dc.rdc.toFixed(4)}, ${dc.setvl.toFixed(2)}, ${dc.vschd.toFixed(2)}, ${dc.vcmod.toFixed(2)}, ${dc.rcomp.toFixed(4)}, ${dc.deltm.toFixed(2)}`,
+      `${idField}, ${dc.mdc}, ${dc.rdc.toFixed(4)}, ${dc.setvl.toFixed(2)}, ${dc.vschd.toFixed(2)}, ${dc.vcmod.toFixed(2)}, ${dc.rcomp.toFixed(4)}, ${dc.deltm.toFixed(2)}${tail1}`,
     );
+    lines.push(dc.rectifierLine ?? `${dc.ipr ?? 0}, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0`);
+    lines.push(dc.inverterLine ?? `${dc.ipi ?? 0}, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0`);
   }
   lines.push("0 / END OF TWO-TERMINAL DC DATA, BEGIN VSC DC DATA");
 
-  // VSC DC Data
+  // VSC DC Data (full 3-line records)
   for (const vsc of c.vscDc) {
-    lines.push(`'${vsc.name}', ${vsc.mdc}, ${vsc.rdc.toFixed(4)}`);
+    const tail1 = vsc.line1Rest && vsc.line1Rest.length > 0 ? `, ${vsc.line1Rest.join(", ")}` : "";
+    lines.push(
+      `'${vsc.name}', ${vsc.mdc}, ${vsc.rdc.toFixed(4)}, ${vsc.o1 ?? 1}, ${(vsc.f1 ?? 1.0).toFixed(4)}${tail1}`,
+    );
+    lines.push(vsc.conv1Line ?? `${vsc.ibus1 ?? 0}, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0`);
+    lines.push(vsc.conv2Line ?? `${vsc.ibus2 ?? 0}, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0`);
   }
-  lines.push("0 / END OF VSC DC DATA, BEGIN SWITCHED SHUNT DATA");
+
+  const midRawSections: Array<[string, string]> = [
+    ["impedanceCorrection", "IMPEDANCE CORRECTION"],
+    ["multiTerminalDc", "MULTI-TERMINAL DC"],
+    ["multiSectionLine", "MULTI-SECTION LINE"],
+    ["zone", "ZONE"],
+    ["interAreaTransfer", "INTER-AREA TRANSFER"],
+    ["owner", "OWNER"],
+    ["facts", "FACTS"],
+  ];
+  const hasMidRawSections = midRawSections.some(([k]) => (c.rawSections?.get(k)?.length ?? 0) > 0);
+  if (hasMidRawSections) {
+    lines.push("0 / END OF VSC DC DATA");
+    for (const [key, label] of midRawSections) {
+      const secLines = c.rawSections?.get(key);
+      if (secLines && secLines.length > 0) {
+        lines.push(`0 / BEGIN ${label} DATA`);
+        for (const sl of secLines) lines.push(sl);
+        lines.push(`0 / END OF ${label} DATA`);
+      }
+    }
+    lines.push("0 / BEGIN SWITCHED SHUNT DATA");
+  } else {
+    lines.push("0 / END OF VSC DC DATA, BEGIN SWITCHED SHUNT DATA");
+  }
 
   // Switched Shunt Data
   for (const sw of c.switchedShunts) {
+    const swIdPrefix = rev >= 35 || sw.id !== undefined ? `'${sw.id ?? "1"}', ` : "";
+    const steps: string[] = [`${sw.n1}`, sw.b1.toFixed(3)];
+    const optSteps: Array<[number | undefined, number | undefined]> = [
+      [sw.n2, sw.b2],
+      [sw.n3, sw.b3],
+      [sw.n4, sw.b4],
+      [sw.n5, sw.b5],
+      [sw.n6, sw.b6],
+      [sw.n7, sw.b7],
+      [sw.n8, sw.b8],
+    ];
+    let lastStepIdx = -1;
+    for (let si = optSteps.length - 1; si >= 0; si--) {
+      if (optSteps[si]![0] !== undefined || optSteps[si]![1] !== undefined) {
+        lastStepIdx = si;
+        break;
+      }
+    }
+    for (let si = 0; si <= lastStepIdx; si++) {
+      steps.push(`${optSteps[si]![0] ?? 0}`, `${(optSteps[si]![1] ?? 0).toFixed(3)}`);
+    }
     lines.push(
-      `${sw.i}, ${sw.modsw}, ${sw.adjm}, ${sw.stat}, ${sw.vswhi.toFixed(4)}, ${sw.vswlo.toFixed(4)}, ${sw.swrem}, ${sw.rmpct.toFixed(1)}, '${sw.rmidnt}', ${sw.binit.toFixed(3)}, ${sw.n1}, ${sw.b1.toFixed(3)}`,
+      `${sw.i}, ${swIdPrefix}${sw.modsw}, ${sw.adjm}, ${sw.stat}, ${sw.vswhi.toFixed(4)}, ${sw.vswlo.toFixed(4)}, ${sw.swrem}, ${sw.rmpct.toFixed(1)}, '${sw.rmidnt}', ${sw.binit.toFixed(3)}, ${steps.join(", ")}`,
     );
   }
   lines.push("0 / END OF SWITCHED SHUNT DATA");
+
+  const gneLines = c.rawSections?.get("gne");
+  if (gneLines && gneLines.length > 0) {
+    lines.push("0 / BEGIN GNE DATA");
+    for (const sl of gneLines) lines.push(sl);
+    lines.push("0 / END OF GNE DATA");
+  }
 
   if (rev >= 34 && c.substations && c.substations.length > 0) {
     lines.push("0 / BEGIN SUBSTATION DATA");
@@ -1162,15 +1431,18 @@ export function writeRaw(c: PsseCase, opts?: WriteRawOptions): string {
       }
       lines.push("0 / END OF SWITCHING DEVICE DATA");
       for (const t of sub.terminals) {
-        lines.push(
-          t.j !== undefined
-            ? `'${t.eqType}', ${t.i}, ${t.j}, '${t.id}', ${t.ni}`
-            : `'${t.eqType}', ${t.i}, '${t.id}', ${t.ni}`,
-        );
+        lines.push(`'${t.eqType}', ${t.i}, ${t.j ?? 0}, ${t.k ?? 0}, '${t.id}', ${t.ni}`);
       }
       lines.push("0 / END OF SUBSTATION TERMINALS");
     }
     lines.push("0 / END OF SUBSTATION DATA");
+  }
+
+  const indLines = c.rawSections?.get("inductionMachine");
+  if (indLines && indLines.length > 0) {
+    lines.push("0 / BEGIN INDUCTION MACHINE DATA");
+    for (const sl of indLines) lines.push(sl);
+    lines.push("0 / END OF INDUCTION MACHINE DATA");
   }
 
   lines.push("Q");

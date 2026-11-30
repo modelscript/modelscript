@@ -75,7 +75,7 @@ const sharedFs = new BrowserFileSystem();
 let sharedContext: SharedCompilerContextLike | null = null;
 
 /* Registry URL — read from client initializationOptions or default */
-let registryUrl = "https://registry.modelscript.org";
+let registryUrl = "https://modelscript.net";
 
 /**
  * Minimal external-package bridge on `globalThis` for packages outside `@modelscript/lsp`
@@ -564,6 +564,10 @@ export interface BltAnalysisResult {
   equations: string[];
   /** Coupled algebraic loop blocks (strongly connected components with size > 1). */
   algebraicLoops: { variables: string[]; equations: string[] }[];
+  /** Ordered BLT blocks with loop flag, solved variables, and equations. */
+  blocks?: { index: number; isLoop: boolean; variables: string[]; equations: string[] }[] | undefined;
+  /** State variable names referenced inside `der(...)`. */
+  states?: string[] | undefined;
   /** Total scalar equation count. */
   equationCount: number;
   /** Total scalar unknown variable count. */

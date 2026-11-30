@@ -344,5 +344,30 @@ Ontology(
     assert.deepStrictEqual(computeOWL2ConnectionInsert(rdfXmlDoc, "#Car", "#Vehicle", "subClassOf"), []);
     assert.deepStrictEqual(computeOWL2ElementDelete(rdfXmlDoc, ["#Vehicle"]), []);
     assert.deepStrictEqual(computeOWL2NameEdit(rdfXmlDoc, "#Vehicle", "#Transport"), []);
+
+    // Shared-line axioms and ERROR CST nodes must preserve line breaks and siblings
+    const sharedOwl = "Ontology(<http://example.org/ont>\n  Declaration(Class(:Keep)) Declaration(Class(:Drop))\n)\n";
+    const mockOwlRoot = {
+      type: "OntologyDocument",
+      children: [
+        { type: "ERROR", startIndex: 0, endIndex: sharedOwl.length, children: [] },
+        {
+          type: "Declaration",
+          startIndex: sharedOwl.indexOf("Declaration(Class(:Keep))"),
+          endIndex: sharedOwl.indexOf("Declaration(Class(:Keep))") + "Declaration(Class(:Keep))".length,
+          children: [],
+        },
+        {
+          type: "Declaration",
+          startIndex: sharedOwl.indexOf("Declaration(Class(:Drop))"),
+          endIndex: sharedOwl.indexOf("Declaration(Class(:Drop))") + "Declaration(Class(:Drop))".length,
+          children: [],
+        },
+      ],
+    };
+    const sharedDel = computeOWL2ElementDelete(sharedOwl, [":Drop"], mockOwlRoot as never);
+    assert.strictEqual(sharedDel.length, 1);
+    assert.strictEqual(sharedDel[0]!.range.start.line, 1);
+    assert.strictEqual(sharedDel[0]!.range.end.line, 1, "must not swallow trailing newline onto next line");
   });
 });

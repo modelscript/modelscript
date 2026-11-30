@@ -15,6 +15,7 @@ import { registerCosimCommands } from "./controllers/cosim-controller.js";
 import { registerCustomEditors } from "./controllers/custom-editors-controller.js";
 import { registerDiagramNavigationCommands } from "./controllers/diagram-navigation-controller.js";
 import { registerLspNotificationHandlers } from "./controllers/lsp-notifications-controller.js";
+import { registerParityPanels } from "./controllers/parity-panels-controller.js";
 import { registerSimulationCommands } from "./controllers/simulation-controller.js";
 import { registerSysmlRunnerCommands } from "./controllers/sysml-runner-controller.js";
 import { TreeViewController } from "./controllers/tree-view-controller.js";
@@ -216,6 +217,7 @@ export async function activate(context: vscode.ExtensionContext) {
     ...registerCadAndMeshingCommands(context, lspManager.client, stepCompilationService),
     ...registerSysmlRunnerCommands(context, lspManager.client),
     ...registerDiagramNavigationCommands(context, () => lspManager?.client, safeRegisterCommand),
+    ...registerParityPanels(context, lspManager.client),
     ...registerWorkspaceConfigController(context, () => lspManager, treeController, safeRegisterCommand),
     registerPolyglotActions(context, lspManager.client),
     registerMultiDomainScaffolding(context),

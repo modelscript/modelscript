@@ -89,12 +89,38 @@ const DYR_KNOWN_PREFIXES = [
 export function isLikelyDyrContent(source: string): boolean {
   let pos = 0;
   const len = source.length;
+  let inBlockComment = false;
   while (pos < len) {
     let nl = source.indexOf("\n", pos);
     if (nl === -1) nl = len;
-    const rawLine = source.slice(pos, nl).trim();
+    let rawLine = source.slice(pos, nl).trim();
     pos = nl + 1;
-    if (!rawLine || rawLine.startsWith("//") || rawLine.startsWith("!")) continue;
+
+    if (inBlockComment) {
+      const endBlk = rawLine.indexOf("*/");
+      if (endBlk === -1) continue;
+      inBlockComment = false;
+      rawLine = rawLine.slice(endBlk + 2).trim();
+    }
+    while (rawLine.startsWith("/*")) {
+      const endBlk = rawLine.indexOf("*/", 2);
+      if (endBlk === -1) {
+        inBlockComment = true;
+        rawLine = "";
+        break;
+      }
+      rawLine = rawLine.slice(endBlk + 2).trim();
+    }
+    if (!rawLine || rawLine.startsWith("//") || rawLine.startsWith("/")) continue;
+    if (rawLine.startsWith("@!")) {
+      const metaUpper = rawLine.slice(2).toUpperCase();
+      if (metaUpper.includes("IBUS") && (metaUpper.includes("'MODEL'") || metaUpper.includes("MODEL"))) {
+        return true;
+      }
+      continue;
+    }
+    if (rawLine.startsWith("!")) continue;
+
     // Extract first up to 4 whitespace/comma-separated tokens (respecting single quotes)
     const toks: Array<{ value: string; quoted: boolean }> = [];
     let i = 0;
@@ -129,13 +155,29 @@ export function isLikelyDyrContent(source: string): boolean {
       if (t0.quoted || (/^\d+$/.test(t0.value) && Number(t0.value) > 0)) {
         modelCand = t1.value;
       }
-    } else if (toks.length >= 4 && /^\d+$/.test(t0.value) && /^\d+$/.test(t1.value) && toks[3]!.quoted) {
+    } else if (
+      toks.length >= 4 &&
+      /^\d+$/.test(t0.value) &&
+      Number(t0.value) > 0 &&
+      /^\d+$/.test(t1.value) &&
+      toks[3]!.quoted
+    ) {
       // Branch/xfmr DYR header: `IBUS JBUS 'CKT' 'MODEL' ...`
       modelCand = toks[3]!.value;
     }
     if (!modelCand) return false;
     const modelUpper = modelCand.toUpperCase();
-    return Boolean(DYR_MODEL_SCHEMAS[modelUpper] || DYR_KNOWN_PREFIXES.some((p) => modelUpper.startsWith(p)));
+    if (DYR_MODEL_SCHEMAS[modelUpper] || resolveDyrModelSchema(modelUpper) || modelUpper === "USRMDL") {
+      return true;
+    }
+    // Avoid misclassifying .raw buses named 'GEN1', 'GEN_BUS', 'EX1', etc. as .dyr models:
+    // Require exact schema/USRMDL OR valid custom prefix + no spaces/digits-only suffix AND record slash terminator (or non-comma format).
+    if (!/^[A-Z][A-Z0-9_]{3,11}$/.test(modelUpper) || /^GEN\d+$/.test(modelUpper)) {
+      return false;
+    }
+    const hasSlash = rawLine.includes("/");
+    const hasComma = rawLine.includes(",");
+    return (hasSlash || !hasComma) && DYR_KNOWN_PREFIXES.some((p) => modelUpper.startsWith(p));
   }
   return false;
 }

@@ -296,7 +296,7 @@ export const MultibodyInspector: React.FC<MultibodyInspectorProps> = ({ code, li
   const { bodies, joints, bodyCountWithGround, jointDofSum, grublerMobility, hasClosedLoops, totalMassKg } = summary;
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+    <div style={{ display: "flex", flexDirection: "column", gap: 14, fontSize: 13 }}>
       <InspectorTabs
         ariaLabel="Multibody inspector views"
         value={subView}
@@ -320,17 +320,17 @@ export const MultibodyInspector: React.FC<MultibodyInspectorProps> = ({ code, li
           ) : (
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 10 }}>
               <div style={{ padding: 10, borderRadius: 6, border: `1px solid ${borderCol}` }}>
-                <div style={{ fontSize: 11, color: textMuted }}>Rigid Bodies (N)</div>
+                <div style={{ fontSize: 12, color: textMuted }}>Rigid Bodies (N)</div>
                 <div style={{ fontSize: 18, fontWeight: 800, fontFamily: "monospace" }}>{bodyCountWithGround}</div>
-                <div style={{ fontSize: 10, color: textMuted }}>Including base/ground frame</div>
+                <div style={{ fontSize: 12, color: textMuted }}>Including base/ground frame</div>
               </div>
               <div style={{ padding: 10, borderRadius: 6, border: `1px solid ${borderCol}` }}>
-                <div style={{ fontSize: 11, color: textMuted }}>Kinematic Joints (J)</div>
+                <div style={{ fontSize: 12, color: textMuted }}>Kinematic Joints (J)</div>
                 <div style={{ fontSize: 18, fontWeight: 800, fontFamily: "monospace" }}>{joints.length}</div>
-                <div style={{ fontSize: 10, color: textMuted }}>∑ fᵢ = {jointDofSum} joint DOF</div>
+                <div style={{ fontSize: 12, color: textMuted }}>∑ fᵢ = {jointDofSum} joint DOF</div>
               </div>
               <div style={{ padding: 10, borderRadius: 6, border: `1px solid ${borderCol}` }}>
-                <div style={{ fontSize: 11, color: textMuted }}>Spatial Mobility (M)</div>
+                <div style={{ fontSize: 12, color: textMuted }}>Spatial Mobility (M)</div>
                 <div
                   style={{
                     fontSize: 18,
@@ -341,12 +341,12 @@ export const MultibodyInspector: React.FC<MultibodyInspectorProps> = ({ code, li
                 >
                   {grublerMobility} DOF
                 </div>
-                <div style={{ fontSize: 10, color: textMuted }}>
+                <div style={{ fontSize: 12, color: textMuted }}>
                   6({bodyCountWithGround} − 1 − {joints.length}) + {jointDofSum}
                 </div>
               </div>
               <div style={{ padding: 10, borderRadius: 6, border: `1px solid ${borderCol}` }}>
-                <div style={{ fontSize: 11, color: textMuted }}>Graph Topology</div>
+                <div style={{ fontSize: 12, color: textMuted }}>Graph Topology</div>
                 <div
                   style={{
                     fontSize: 14,
@@ -357,7 +357,7 @@ export const MultibodyInspector: React.FC<MultibodyInspectorProps> = ({ code, li
                 >
                   {hasClosedLoops ? "Closed Kinematic Loop" : "Open-Chain Tree"}
                 </div>
-                <div style={{ fontSize: 10, color: textMuted }}>Total Mass: {totalMassKg.toFixed(2)} kg</div>
+                <div style={{ fontSize: 12, color: textMuted }}>Total Mass: {totalMassKg.toFixed(2)} kg</div>
               </div>
             </div>
           )}
@@ -372,7 +372,7 @@ export const MultibodyInspector: React.FC<MultibodyInspectorProps> = ({ code, li
           {bodies.length === 0 ? (
             <div style={{ fontSize: 12, color: textMuted }}>No rigid-body mass/inertia records declared.</div>
           ) : (
-            <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 11, fontFamily: "monospace" }}>
+            <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12, fontFamily: "monospace" }}>
               <thead>
                 <tr style={{ borderBottom: `1px solid ${borderCol}`, color: textMuted, textAlign: "left" }}>
                   <th style={{ padding: "6px 8px" }}>Body</th>
@@ -439,7 +439,7 @@ export const MultibodyInspector: React.FC<MultibodyInspectorProps> = ({ code, li
                     display: "flex",
                     justifyContent: "space-between",
                     alignItems: "center",
-                    fontSize: 11,
+                    fontSize: 12,
                     fontFamily: "monospace",
                     gap: 10,
                   }}

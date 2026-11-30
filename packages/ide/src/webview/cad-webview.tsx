@@ -6,6 +6,7 @@ import type {
   SampledTelemetryFrame,
   Verification3DOverlayPayload,
 } from "@modelscript/cad";
+import { AnimationController } from "@modelscript/cad-viewer/animation-controller.js";
 import CadViewer, {
   type CadComponent,
   type CommitAssemblyJointPayload,
@@ -13,10 +14,12 @@ import CadViewer, {
   type CommitFaceTagPayload,
   type GizmoCommitPayload,
 } from "@modelscript/cad-viewer/CadViewer.js";
-import type { PodSurrogateDataPayload } from "@modelscript/cad-viewer/SurrogateLiveExplorer.js";
-import { AnimationController } from "@modelscript/cad-viewer/animation-controller.js";
+import type { CameraTour } from "@modelscript/cad-viewer/camera-tour.js";
 import { extractCadComponents } from "@modelscript/cad-viewer/parse-cad-annotations.js";
-import { useEffect, useRef, useState } from "react";
+import type { PodSurrogateDataPayload } from "@modelscript/cad-viewer/SurrogateLiveExplorer.js";
+import { UrdfJointSlidersOverlay } from "@modelscript/editor/workbench/panels/visualizer/UrdfJointSlidersOverlay.js";
+import { UsdTimelineOverlay } from "@modelscript/editor/workbench/panels/visualizer/UsdTimelineOverlay.js";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { registerSharedVsCodeApi } from "./cad-viewer/vr-mode";
 import { getVsCodeWebviewApi, useVsCodeHostActions, VsCodeEditorHostProvider } from "./shared/vscode-editor-host.js";
@@ -27,6 +30,7 @@ registerSharedVsCodeApi(vscodeApi);
 function App() {
   const actions = useVsCodeHostActions();
   const [components, setComponents] = useState<CadComponent[]>([]);
+  const [cameraTour, setCameraTour] = useState<CameraTour | null>(null);
   const [selectedName, setSelectedName] = useState<string | undefined>(undefined);
   const [isDark, setIsDark] = useState<boolean>(true);
   const animationControllerRef = useRef<AnimationController | null>(null);
@@ -38,6 +42,11 @@ function App() {
   const [telemetryFrame, setTelemetryFrame] = useState<SampledTelemetryFrame | null>(null);
   const [sourceCode, setSourceCode] = useState<string | undefined>(undefined);
   const [caeSourceCode, setCaeSourceCode] = useState<string | undefined>(undefined);
+  const [languageId, setLanguageId] = useState<string>("");
+  const [documentUri, setDocumentUri] = useState<string>("");
+  const [localSimulationData, setLocalSimulationData] = useState<Record<string, number | string>[] | null>(null);
+  const [posedUrdfComponents, setPosedUrdfComponents] = useState<CadComponent[] | null>(null);
+  const [animatedUsdComponents, setAnimatedUsdComponents] = useState<CadComponent[] | null>(null);
   const [lockNotice, setLockNotice] = useState<string | null>(null);
   const [, forceUpdate] = useState(0);
 
@@ -100,6 +109,14 @@ function App() {
           setSourceCode(message.data.sourceCode);
         }
         setCaeSourceCode(typeof message.data.caeSourceCode === "string" ? message.data.caeSourceCode : undefined);
+        if (typeof message.data.languageId === "string") {
+          setLanguageId(message.data.languageId);
+        }
+        if (typeof message.data.documentUri === "string") {
+          setDocumentUri(message.data.documentUri);
+        }
+      } else if (message.type === "cameraTour") {
+        setCameraTour((message.data as CameraTour | null | undefined) ?? null);
       } else if (message.type === "writebackLocked") {
         setLockNotice(
           typeof message.reason === "string" && message.reason.length > 0
@@ -117,6 +134,20 @@ function App() {
         }
         ctrl.loadTimeseries(t, y, states);
         ctrl.play();
+        if (Array.isArray(t) && Array.isArray(y) && Array.isArray(states)) {
+          const rows: Record<string, number | string>[] = t.map((timeVal: number, ti: number) => {
+            const row: Record<string, number | string> = { time: timeVal };
+            for (let si = 0; si < states.length; si++) {
+              const name = states[si];
+              const val = y[si]?.[ti];
+              if (name && typeof val === "number") {
+                row[name] = val;
+              }
+            }
+            return row;
+          });
+          setLocalSimulationData(rows);
+        }
         forceUpdate((n) => n + 1);
       } else if (message.type === "liveValues") {
         const ctrl = animationControllerRef.current;
@@ -257,6 +288,20 @@ function App() {
   const assetBaseUrl =
     (window as unknown as { __CAD_ASSET_BASE_URL__?: string }).__CAD_ASSET_BASE_URL__ ?? "/api/v1/libraries";
 
+  const isUrdfModel = useMemo(
+    () => languageId.toLowerCase() === "urdf" || /\.urdf(?:[?#].*)?$/i.test(documentUri),
+    [languageId, documentUri],
+  );
+  const isUsdModel = useMemo(
+    () => languageId.toLowerCase() === "usd" || /\.(?:usd|usda|usdc|usdz)(?:[?#].*)?$/i.test(documentUri),
+    [languageId, documentUri],
+  );
+  const activeComponents = useMemo(() => {
+    if (isUrdfModel && posedUrdfComponents) return posedUrdfComponents;
+    if (isUsdModel && animatedUsdComponents) return animatedUsdComponents;
+    return components;
+  }, [isUrdfModel, isUsdModel, posedUrdfComponents, animatedUsdComponents, components]);
+
   return (
     <div
       className="cad-webview-container"
@@ -302,7 +347,8 @@ function App() {
         </div>
       )}
       <CadViewer
-        components={components}
+        components={activeComponents}
+        cameraTour={cameraTour}
         selectedName={selectedName}
         onSelect={handleSelect}
         onCommitGizmoDelta={handleCommitGizmoDelta}
@@ -332,6 +378,26 @@ function App() {
           });
         }}
       />
+      {isUrdfModel && sourceCode && (
+        <UrdfJointSlidersOverlay
+          editorValue={sourceCode}
+          baseComponents={components}
+          localSimulationData={localSimulationData}
+          colorMode={isDark ? "dark" : "light"}
+          leftOffset={12}
+          topOffset={12}
+          onPosedComponentsChange={setPosedUrdfComponents}
+        />
+      )}
+      {isUsdModel && sourceCode && (
+        <UsdTimelineOverlay
+          editorValue={sourceCode}
+          colorMode={isDark ? "dark" : "light"}
+          leftOffset={12}
+          topOffset={12}
+          onAnimatedComponentsChange={setAnimatedUsdComponents}
+        />
+      )}
     </div>
   );
 }

@@ -30,12 +30,26 @@ import {
   calculateShortCircuit,
   type N1ContingencyAnalysisResult,
   type PowerFlowSolution,
+  type PsseDynamicEvent,
   type PsseTransientResult,
   type ShortCircuitAnalysisResult,
   simulatePsseTransient,
   solvePowerFlow,
 } from "./solver/ac-powerflow.js";
 import type { PsseCase } from "./types.js";
+
+function cloneCaseSnapshot(c: PsseCase): PsseCase {
+  return {
+    ...c,
+    buses: new Map(Array.from(c.buses.entries()).map(([k, v]) => [k, { ...v }])),
+    loads: c.loads.map((l) => ({ ...l })),
+    fixedShunts: c.fixedShunts.map((s) => ({ ...s })),
+    generators: c.generators.map((g) => ({ ...g })),
+    branches: c.branches.map((b) => ({ ...b })),
+    transformers: c.transformers.map((t) => ({ ...t })),
+    switchedShunts: c.switchedShunts.map((s) => ({ ...s })),
+  };
+}
 
 /**
  * Stateful PSS/E `psspy` automation session.
@@ -49,6 +63,8 @@ export class PsspySession {
   public lastTransient: PsseTransientResult | null = null;
   public virtualFiles = new Map<string, string | Uint8Array>();
   public messages: string[] = [];
+  private simInitialCase: PsseCase | null = null;
+  private simEvents: PsseDynamicEvent[] = [];
 
   public getMessages(): string[] {
     return this.messages;
@@ -238,6 +254,9 @@ export class PsspySession {
     this.faultStartSec = undefined;
     this.faultClearSec = undefined;
     this.activeOutFile = outfile;
+    this.lastTransient = null;
+    this.simEvents = [];
+    this.simInitialCase = cloneCaseSnapshot(this.activeCase);
     return 0;
   }
 
@@ -249,6 +268,11 @@ export class PsspySession {
     this.faultStartSec = this.currentSimTime;
     const bMag = Math.abs(values[1]);
     this.faultReactancePu = bMag > 1.0 ? Math.max(0.005, 100.0 / bMag) : 0.02;
+    this.simEvents.push({
+      timeSec: this.currentSimTime,
+      type: "bus_fault",
+      busNumber: ibus,
+    });
     return 0;
   }
 
@@ -257,31 +281,64 @@ export class PsspySession {
    */
   public dist_clear_fault(_ifault = 1): number {
     this.faultClearSec = this.currentSimTime;
+    this.simEvents.push({
+      timeSec: this.currentSimTime,
+      type: "clear_fault",
+      busNumber: this.activeFaultBus,
+    });
     return 0;
   }
 
   /**
-   * Advances the dynamic simulation to `tpause` seconds (`psspy.run(option, tpause, nprt, nplt, crtplt)`).
+   * Advances the dynamic simulation from `currentSimTime` to `tpause` seconds
+   * (`psspy.run(option, tpause, nprt, nplt, crtplt)`), preserving prior trajectory steps.
    */
   public run(_option = 0, tpause = 5.0, _nprt = 1, _nplt = 1, _crtplt = 1): number {
     if (!this.activeCase) return 1;
+    if (tpause <= this.currentSimTime && this.lastTransient) {
+      return 0;
+    }
+    const prevTime = this.currentSimTime;
     this.currentSimTime = Math.max(this.currentSimTime, tpause);
     if (this.currentSimTime <= 0) return 0;
 
     const faultStart = this.faultStartSec ?? 0.5;
+    const hasClear = this.simEvents.some((ev) => ev.type === "clear_fault");
     const faultClear =
-      this.faultClearSec !== undefined && this.faultClearSec > faultStart ? this.faultClearSec : faultStart + 0.12;
+      this.faultClearSec !== undefined ? this.faultClearSec : hasClear ? faultStart + 0.12 : this.currentSimTime + 10.0;
 
-    this.lastTransient = simulatePsseTransient(this.activeCase, {
+    const full = simulatePsseTransient(this.simInitialCase ?? this.activeCase, {
       stopTime: this.currentSimTime,
       timeStep: 0.01,
+      events: [...this.simEvents],
       faultBus: this.activeFaultBus,
       faultStartSec: faultStart,
       faultClearSec: faultClear,
       faultSusceptancePu: 1.0 / Math.max(0.005, this.faultReactancePu),
     });
 
-    if (this.activeOutFile) {
+    if (prevTime > 0 && this.lastTransient && full.states.length === this.lastTransient.states.length) {
+      const startIdx = full.t.findIndex((tVal) => tVal > prevTime + 1e-9);
+      if (startIdx >= 0) {
+        const mergedT = [...this.lastTransient.t, ...full.t.slice(startIdx)];
+        const mergedY = this.lastTransient.y.map((row, sIdx) => [...row, ...(full.y[sIdx]?.slice(startIdx) ?? [])]);
+        const mergedVars: Record<string, number[]> = {};
+        for (const [key, series] of Object.entries(full.variables)) {
+          const prevSeries = this.lastTransient.variables[key];
+          mergedVars[key] = prevSeries ? [...prevSeries, ...series.slice(startIdx)] : series;
+        }
+        this.lastTransient = {
+          ...full,
+          t: mergedT,
+          y: mergedY,
+          variables: mergedVars,
+        };
+      }
+    } else {
+      this.lastTransient = full;
+    }
+
+    if (this.activeOutFile && this.lastTransient) {
       const outBytes = serializePsseOut(this.lastTransient, this.activeCase.title1 || "PSS/E Dynamic Run");
       this.virtualFiles.set(this.activeOutFile, outBytes);
     }
@@ -554,7 +611,18 @@ export class PsspySession {
       (b) => ((b.i === ibus && b.j === jbus) || (b.i === jbus && b.j === ibus)) && (b.ckt.trim() || "1") === cleanCkt,
     );
     if (!br) return 2;
-    if (intgar[0] !== undefined) br.st = intgar[0] === 0 ? 0 : 1;
+    if (intgar[0] !== undefined) {
+      br.st = intgar[0] === 0 ? 0 : 1;
+      if (this.simInitialCase && this.lastTransient && br.st === 0) {
+        this.simEvents.push({
+          timeSec: this.currentSimTime,
+          type: "trip_branch",
+          busNumber: ibus,
+          toBusNumber: jbus,
+          ckt: cleanCkt,
+        });
+      }
+    }
     if (realar[0] !== undefined) br.r = realar[0];
     if (realar[1] !== undefined) br.x = realar[1];
     if (realar[2] !== undefined) br.b = realar[2];
@@ -611,18 +679,58 @@ sys.modules["psspy"] = _psspy
 `.trim();
 }
 
+function substitutePythonIdentifiers(expr: string, replacements: ReadonlyMap<string, string>): string {
+  if (replacements.size === 0) return expr;
+  let out = "";
+  let i = 0;
+  while (i < expr.length) {
+    const ch = expr[i]!;
+    if (ch === "'" || ch === '"') {
+      const q = ch;
+      const start = i;
+      i++;
+      while (i < expr.length) {
+        if (expr[i] === "\\" && i + 1 < expr.length) {
+          i += 2;
+          continue;
+        }
+        if (expr[i] === q) {
+          i++;
+          break;
+        }
+        i++;
+      }
+      out += expr.slice(start, i);
+      continue;
+    }
+    if ((ch >= "a" && ch <= "z") || (ch >= "A" && ch <= "Z") || ch === "_") {
+      const start = i;
+      i++;
+      while (i < expr.length && /[a-zA-Z0-9_]/.test(expr[i]!)) i++;
+      const ident = expr.slice(start, i);
+      const prevCh = start > 0 ? expr[start - 1] : "";
+      let j = i;
+      while (j < expr.length && (expr[j] === " " || expr[j] === "\t")) j++;
+      const isKwArgName = expr[j] === "=" && expr[j + 1] !== "=";
+      if (prevCh !== "." && !isKwArgName && replacements.has(ident)) {
+        out += replacements.get(ident)!;
+      } else {
+        out += ident;
+      }
+      continue;
+    }
+    out += ch;
+    i++;
+  }
+  return out;
+}
+
 function expandPythonVariablesAndLoops(scriptText: string): string {
   const vars = new Map<string, string>();
   const outLines: string[] = [];
   const rawLines = scriptText.split(/\r?\n/);
 
-  const substVars = (expr: string): string => {
-    let result = expr;
-    for (const [k, v] of vars) {
-      result = result.replace(new RegExp(`\\b${k}\\b`, "g"), v);
-    }
-    return result;
-  };
+  const substVars = (expr: string): string => substitutePythonIdentifiers(expr, vars);
 
   let idx = 0;
   while (idx < rawLines.length) {
@@ -674,8 +782,10 @@ function expandPythonVariablesAndLoops(scriptText: string): string {
       }
 
       for (const item of items) {
+        const loopVars = new Map<string, string>(vars);
+        loopVars.set(loopVar, item);
         for (const bodyLine of bodyLines) {
-          outLines.push(bodyLine.replace(new RegExp(`\\b${loopVar}\\b`, "g"), item));
+          outLines.push(substitutePythonIdentifiers(bodyLine, loopVars));
         }
       }
       continue;
@@ -695,17 +805,78 @@ function expandPythonVariablesAndLoops(scriptText: string): string {
   return outLines.join("\n");
 }
 
+function extractBalancedPsspyCalls(scriptText: string): Array<{ fnName: string; rawArgs: string }> {
+  const calls: Array<{ fnName: string; rawArgs: string }> = [];
+  let i = 0;
+  while (i < scriptText.length) {
+    const ch = scriptText[i]!;
+    if (ch === "'" || ch === '"') {
+      const q = ch;
+      i++;
+      while (i < scriptText.length) {
+        if (scriptText[i] === "\\" && i + 1 < scriptText.length) {
+          i += 2;
+          continue;
+        }
+        if (scriptText[i] === q) {
+          i++;
+          break;
+        }
+        i++;
+      }
+      continue;
+    }
+    if (scriptText.startsWith("psspy.", i) && (i === 0 || !/[a-zA-Z0-9_]/.test(scriptText[i - 1]!))) {
+      let j = i + 6;
+      const fnStart = j;
+      while (j < scriptText.length && /[a-zA-Z0-9_]/.test(scriptText[j]!)) j++;
+      const fnName = scriptText.slice(fnStart, j);
+      while (j < scriptText.length && /\s/.test(scriptText[j]!)) j++;
+      if (fnName.length > 0 && scriptText[j] === "(") {
+        let depth = 1;
+        j++;
+        const argStart = j;
+        while (j < scriptText.length && depth > 0) {
+          const ac = scriptText[j]!;
+          if (ac === "'" || ac === '"') {
+            j++;
+            while (j < scriptText.length) {
+              if (scriptText[j] === "\\" && j + 1 < scriptText.length) {
+                j += 2;
+                continue;
+              }
+              if (scriptText[j] === ac) {
+                j++;
+                break;
+              }
+              j++;
+            }
+            continue;
+          }
+          if (ac === "(") depth++;
+          else if (ac === ")") depth--;
+          j++;
+        }
+        if (depth === 0) {
+          calls.push({ fnName, rawArgs: scriptText.slice(argStart, j - 1).trim() });
+          i = j;
+          continue;
+        }
+      }
+    }
+    i++;
+  }
+  return calls;
+}
+
 export function executePythonPsspyScript(
   scriptText: string,
   files?: Record<string, string | Uint8Array>,
 ): PsspySession {
   const session = new PsspySession(files);
   const expandedScript = expandPythonVariablesAndLoops(scriptText);
-  const callRegex = /psspy\.([a-zA-Z0-9_]+)\s*\(([^)]*)\)/g;
 
-  for (const match of expandedScript.matchAll(callRegex)) {
-    const fnName = match[1]!;
-    const rawArgs = match[2]!.trim();
+  for (const { fnName, rawArgs } of extractBalancedPsspyCalls(expandedScript)) {
     const args = parsePythonCallArgs(rawArgs);
 
     switch (fnName) {

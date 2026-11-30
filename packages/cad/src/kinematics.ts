@@ -8,6 +8,8 @@
  * for dynamic 3D CAD simulation animation.
  */
 
+import { getDefaultWasmExports } from "@modelscript/runtime";
+import type { ConstrainedIkOptions, FabrikResult, Point3D } from "./geometry-kernels.js";
 import type { AssemblyGraph, Mat4, Vec3 } from "./types.js";
 
 /** Quaternion represented as [x, y, z, w]. */
@@ -709,4 +711,206 @@ export function solveSliderCrankKinematics(
     connectingRodAngleRad,
     normalizedVelocity: dxdTheta / r,
   };
+}
+
+// ── WebAssembly Constrained FABRIK IK Bridge ───────────────────────────────
+
+interface FabrikIkWasmExports {
+  memory: { buffer: ArrayBuffer };
+  alloc?: (size: number) => number;
+  free?: (ptr: number) => void;
+  atomicChunkAlloc?: (size: number) => number;
+  atomicChunkFree?: (ptr: number) => void;
+  cad_free_buffer?: (ptr: number) => void;
+  cad_fabrik_ik_solve?: (
+    numJoints: number,
+    jointsPtr: number,
+    targetPtr: number,
+    coneLimitsPtr: number,
+    hingeAxesPtr: number,
+    rootDirPtr: number,
+    tolerance: number,
+    maxIterations: number,
+    outResultPtr: number,
+  ) => number;
+}
+
+function getFabrikWasmExports(): FabrikIkWasmExports | null {
+  try {
+    return (getDefaultWasmExports() as FabrikIkWasmExports | null) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+function getFabrikAllocator(
+  wasm: FabrikIkWasmExports,
+): { alloc: (bytes: number) => number; free: (ptr: number) => void } | null {
+  if (typeof wasm.atomicChunkAlloc === "function") {
+    const freeFn =
+      typeof wasm.atomicChunkFree === "function"
+        ? wasm.atomicChunkFree
+        : typeof wasm.cad_free_buffer === "function"
+          ? wasm.cad_free_buffer
+          : null;
+    if (freeFn) {
+      return { alloc: wasm.atomicChunkAlloc, free: freeFn };
+    }
+  }
+  if (typeof wasm.alloc === "function" && typeof wasm.free === "function") {
+    return { alloc: wasm.alloc, free: wasm.free };
+  }
+  return null;
+}
+
+/**
+ * WebAssembly fast path for constrained and unconstrained FABRIK serial chain IK
+ * (`cad_fabrik_ik_solve` in `release.wasm`). Returns `null` when WASM is unavailable
+ * or inputs require the pure-TS fallback.
+ */
+export function solveConstrainedFabrikIkWasm(
+  initialJoints: readonly Point3D[],
+  target: Point3D,
+  opts?: ConstrainedIkOptions & { constrained?: boolean },
+): FabrikResult | null {
+  const n = initialJoints.length;
+  const constrained = opts?.constrained ?? Boolean(opts?.jointLimits || opts?.rootDirection);
+  const tol = opts?.tolerance ?? 1e-4;
+  const maxIter = opts?.maxIterations ?? (constrained ? 40 : 50);
+
+  if (n <= 1 || tol <= 0 || maxIter < 0) {
+    return null;
+  }
+
+  // Unconstrained TS solveFabrikIk allows exact 0-length bones only without clamping; defer tiny bones to TS
+  if (!constrained) {
+    for (let i = 0; i < n - 1; i++) {
+      const a = initialJoints[i]!;
+      const b = initialJoints[i + 1]!;
+      if (Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z) < 1e-9) {
+        return null;
+      }
+    }
+  }
+
+  const wasm = getFabrikWasmExports();
+  const allocator = wasm && typeof wasm.cad_fabrik_ik_solve === "function" ? getFabrikAllocator(wasm) : null;
+  if (!wasm || typeof wasm.cad_fabrik_ik_solve !== "function" || !allocator) {
+    return null;
+  }
+
+  const numBones = n - 1;
+  const limits = opts?.jointLimits;
+  const hasLimits = Boolean(limits && limits.some((l) => l !== undefined));
+  const hasHinges = Boolean(limits && limits.some((l) => l?.hingeAxis !== undefined));
+  const hasRootDir = Boolean(opts?.rootDirection);
+
+  let jointsPtr = 0;
+  let targetPtr = 0;
+  let coneLimitsPtr = 0;
+  let hingeAxesPtr = 0;
+  let rootDirPtr = 0;
+  let outResultPtr = 0;
+
+  try {
+    jointsPtr = allocator.alloc(n * 3 * 8);
+    targetPtr = allocator.alloc(3 * 8);
+    outResultPtr = allocator.alloc(16);
+    if (hasLimits) coneLimitsPtr = allocator.alloc(numBones * 8);
+    if (hasHinges) hingeAxesPtr = allocator.alloc(numBones * 3 * 8);
+    if (hasRootDir) rootDirPtr = allocator.alloc(3 * 8);
+
+    if (
+      !jointsPtr ||
+      !targetPtr ||
+      !outResultPtr ||
+      (hasLimits && !coneLimitsPtr) ||
+      (hasHinges && !hingeAxesPtr) ||
+      (hasRootDir && !rootDirPtr)
+    ) {
+      return null;
+    }
+
+    const buf = wasm.memory.buffer;
+    const jView = new Float64Array(buf, jointsPtr, n * 3);
+    for (let i = 0; i < n; i++) {
+      const j = initialJoints[i]!;
+      jView[i * 3 + 0] = j.x;
+      jView[i * 3 + 1] = j.y;
+      jView[i * 3 + 2] = j.z;
+    }
+
+    const tView = new Float64Array(buf, targetPtr, 3);
+    tView[0] = target.x;
+    tView[1] = target.y;
+    tView[2] = target.z;
+
+    if (hasLimits && coneLimitsPtr && limits) {
+      const cView = new Float64Array(buf, coneLimitsPtr, numBones);
+      for (let i = 0; i < numBones; i++) {
+        const lim = limits[i];
+        cView[i] = lim ? Math.max(0.01, Math.min(Math.PI, lim.maxConeAngleRad)) : -1.0;
+      }
+    }
+
+    if (hasHinges && hingeAxesPtr && limits) {
+      const hView = new Float64Array(buf, hingeAxesPtr, numBones * 3);
+      for (let i = 0; i < numBones; i++) {
+        const h = limits[i]?.hingeAxis;
+        hView[i * 3 + 0] = h ? h.x : 0;
+        hView[i * 3 + 1] = h ? h.y : 0;
+        hView[i * 3 + 2] = h ? h.z : 0;
+      }
+    }
+
+    if (hasRootDir && rootDirPtr && opts?.rootDirection) {
+      const rView = new Float64Array(buf, rootDirPtr, 3);
+      rView[0] = opts.rootDirection.x;
+      rView[1] = opts.rootDirection.y;
+      rView[2] = opts.rootDirection.z;
+    }
+
+    const rc = wasm.cad_fabrik_ik_solve(
+      n,
+      jointsPtr,
+      targetPtr,
+      coneLimitsPtr,
+      hingeAxesPtr,
+      rootDirPtr,
+      tol,
+      maxIter,
+      outResultPtr,
+    );
+    if (rc < 0) {
+      return null;
+    }
+
+    // Re-read views after WASM call (memory.grow may have occurred)
+    const outBuf = wasm.memory.buffer;
+    const outDv = new DataView(outBuf);
+    const reached = outDv.getInt32(outResultPtr + 0, true) !== 0;
+    const iterations = outDv.getInt32(outResultPtr + 4, true);
+    const residualDistance = outDv.getFloat64(outResultPtr + 8, true);
+
+    const outJointsView = new Float64Array(outBuf, jointsPtr, n * 3);
+    const joints: Point3D[] = new Array(n);
+    for (let i = 0; i < n; i++) {
+      joints[i] = {
+        x: outJointsView[i * 3 + 0]!,
+        y: outJointsView[i * 3 + 1]!,
+        z: outJointsView[i * 3 + 2]!,
+      };
+    }
+
+    return { joints, reached, residualDistance, iterations };
+  } catch {
+    return null;
+  } finally {
+    if (jointsPtr) allocator.free(jointsPtr);
+    if (targetPtr) allocator.free(targetPtr);
+    if (coneLimitsPtr) allocator.free(coneLimitsPtr);
+    if (hingeAxesPtr) allocator.free(hingeAxesPtr);
+    if (rootDirPtr) allocator.free(rootDirPtr);
+    if (outResultPtr) allocator.free(outResultPtr);
+  }
 }

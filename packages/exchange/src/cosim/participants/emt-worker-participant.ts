@@ -50,6 +50,7 @@ const WORKER_SCRIPT = `
 import { parentPort, workerData } from "node:worker_threads";
 
 let participant = null;
+const MAX_SNAPSHOTS = 8;
 const snapshots = new Map();
 let nextSnapId = 1;
 
@@ -81,7 +82,7 @@ function buildFeedsFromBuffers(feedPayloads, tStartSec, dtEmtSec) {
       busId: fp.busId,
       fdneModel: fp.fdneModel,
       evaluateThevenin: (t) => {
-        const idx = Math.max(0, Math.min(n - 1, Math.round((t - tStartSec) / dtEmtSec) - 1));
+        const idx = Math.max(0, Math.min(n - 1, Math.round((t - tStartSec) / dtEmtSec)));
         return {
           ea: fp.ea[idx] ?? 0,
           eb: fp.eb[idx] ?? 0,
@@ -159,7 +160,13 @@ parentPort.on("message", async (msg) => {
     if (msg.type === "getState") {
       const snapId = nextSnapId++;
       if (typeof participant.getState === "function") {
+        if (snapshots.has(snapId)) snapshots.delete(snapId);
         snapshots.set(snapId, participant.getState());
+        while (snapshots.size > MAX_SNAPSHOTS) {
+          const oldestKey = snapshots.keys().next().value;
+          if (oldestKey === undefined) break;
+          snapshots.delete(oldestKey);
+        }
       }
       parentPort.postMessage({ reqId: msg.reqId, ok: true, snapId });
       return;
@@ -167,8 +174,12 @@ parentPort.on("message", async (msg) => {
 
     if (msg.type === "setState") {
       const snap = snapshots.get(msg.snapId);
-      if (snap !== undefined && typeof participant.setState === "function") {
-        participant.setState(snap);
+      if (snap !== undefined) {
+        snapshots.delete(msg.snapId);
+        snapshots.set(msg.snapId, snap);
+        if (typeof participant.setState === "function") {
+          participant.setState(snap);
+        }
       }
       parentPort.postMessage({ reqId: msg.reqId, ok: true });
       return;
@@ -222,19 +233,20 @@ function serializeFeedsForWorker(
   const payloads: SerializedFeedPayload[] = [];
   const transfer: ArrayBuffer[] = [];
 
+  const nSamples = nSubSteps + 1;
   for (const f of feeds) {
-    const ea = new Float64Array(nSubSteps);
-    const eb = new Float64Array(nSubSteps);
-    const ec = new Float64Array(nSubSteps);
-    const iHistA = new Float64Array(nSubSteps);
-    const iHistB = new Float64Array(nSubSteps);
-    const iHistC = new Float64Array(nSubSteps);
+    const ea = new Float64Array(nSamples);
+    const eb = new Float64Array(nSamples);
+    const ec = new Float64Array(nSamples);
+    const iHistA = new Float64Array(nSamples);
+    const iHistB = new Float64Array(nSamples);
+    const iHistC = new Float64Array(nSamples);
     let gSrc = 20.0;
     let gMatrix3x3: Float64Array | undefined;
     let mutualCouplings: Array<{ peerBusId: string; gMatrix3x3: Float64Array }> | undefined;
 
-    for (let s = 0; s < nSubSteps; s++) {
-      const t = tStartSec + (s + 1) * dtEmtSec;
+    for (let s = 0; s < nSamples; s++) {
+      const t = tStartSec + s * dtEmtSec;
       const th = f.evaluateThevenin(t);
       ea[s] = th.ea;
       eb[s] = th.eb;

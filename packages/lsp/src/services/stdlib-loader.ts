@@ -15,7 +15,16 @@ import type { TextDocument } from "vscode-languageserver-textdocument";
 import { ensureLazyLanguagePluginLoaded } from "../registry/core-plugins.js";
 import { globalLanguageRegistry, type WasmParserInstance } from "../registry/LanguageRegistry.js";
 import { mountedLibraryMetadata, normalizeLibraryName } from "../utils/hierarchy-utils.js";
-import { BrowserFileSystem } from "../vfs/browser-file-system.js";
+import {
+  BrowserFileSystem,
+  fetchWithTimeout,
+  getRemoteLspCdnUrls,
+  hasAssetHashManifest,
+  loadAssetHashes,
+  readCachedStdlibZip,
+  verifySha256,
+  writeCachedStdlibZip,
+} from "../vfs/browser-file-system.js";
 import { findCuratedPackageFallback } from "../vfs/curated-package-fallbacks.js";
 import {
   loadDependencyFromRegistry,
@@ -181,6 +190,7 @@ export function getOrCreateLoaderContextImpl(host: StdlibLoaderHost): LoaderCont
     sysml2Parser: host.getParser("sysml2"),
     cacheStore,
     registryUrl: host.getRegistryUrl(),
+    disableRemoteLookups: Boolean(host.isDisableRemoteLookups?.()),
     federatedEndpoints,
   };
   host.setLoaderCtx(createdLoaderCtx);
@@ -257,6 +267,57 @@ export async function loadSingleWasmEntryImpl(host: StdlibLoaderHost, entry: Was
           lastError = err;
         }
       }
+
+      // Lazy-download niche WASM parsers from Cloudflare-cached modelscript.org CDN when not bundled locally
+      if (!result && !host.isDisableRemoteLookups?.() && typeof fetch === "function") {
+        const assetManifest = await loadAssetHashes(serverDistBase || "");
+        const failClosed = hasAssetHashManifest(assetManifest);
+        const wasmRel = entry.wasm || `${entry.id}.wasm`;
+        const cdnFiles = Array.from(new Set([wasmRel, `${entry.id}.wasm`]));
+
+        for (const fileRel of cdnFiles) {
+          const expectedSha256 = assetManifest.assets[fileRel];
+          if (failClosed && !expectedSha256) continue;
+          const cacheKey = `v${assetManifest.version}:wasm:${fileRel}`;
+          const candidateCdnUrls = getRemoteLspCdnUrls(fileRel, assetManifest.version).filter(
+            (u) => !uniqueCandidates.includes(u),
+          );
+
+          for (const cdnUrl of candidateCdnUrls) {
+            try {
+              let wasmBytes = await readCachedStdlibZip(cdnUrl, cacheKey);
+              if (wasmBytes && !(await verifySha256(wasmBytes, expectedSha256, failClosed))) {
+                wasmBytes = null;
+              }
+              if (!wasmBytes) {
+                const resp = await fetchWithTimeout(cdnUrl, 15_000);
+                if (!resp.ok) continue;
+                const respClone = resp.clone();
+                const candidateBytes = new Uint8Array(await resp.arrayBuffer());
+                const hasWasmMagic =
+                  candidateBytes.length >= 4 &&
+                  candidateBytes[0] === 0x00 &&
+                  candidateBytes[1] === 0x61 &&
+                  candidateBytes[2] === 0x73 &&
+                  candidateBytes[3] === 0x6d;
+                if (!hasWasmMagic) continue;
+                if (!(await verifySha256(candidateBytes, expectedSha256, failClosed))) {
+                  host.connection.console.warn(`[wasm-parser] SHA-256 verification failed for ${cdnUrl}`);
+                  continue;
+                }
+                wasmBytes = candidateBytes;
+                writeCachedStdlibZip(cdnUrl, cacheKey, wasmBytes, respClone);
+              }
+              result = await createWasmParser(wasmBytes, { syntaxNames, fieldNames });
+              if (result) break;
+            } catch (err) {
+              lastError = err;
+            }
+          }
+          if (result) break;
+        }
+      }
+
       if (!result && lastError) {
         throw lastError instanceof Error ? lastError : new Error(String(lastError));
       }

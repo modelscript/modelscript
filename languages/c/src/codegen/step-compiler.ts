@@ -19,6 +19,7 @@ export interface CExecutionContext {
   setOutput: (portName: string, value: number) => void;
   statesReal: Float64Array;
   statesInt: Int32Array;
+  staticState?: Map<string, number | boolean | string | number[] | Float64Array> | undefined;
 }
 
 export type CStepFunction = (ctx: CExecutionContext) => void;
@@ -41,7 +42,7 @@ export function compileCStep(scriptText: string, params: Record<string, string |
   const ast = parseCScript(prep.lines.join("\n"));
 
   // Pass 3: Build optimized execution step closure
-  const step = buildCStepFunction(ast);
+  const step = buildCStepFunction(ast, prep.staticVars);
 
   return {
     numRealStates: Math.max(prep.numRealStates, 1),
@@ -54,18 +55,20 @@ export function compileCStep(scriptText: string, params: Record<string, string |
   };
 }
 
-export function buildCStepFunction(stmts: CStmt[]): CStepFunction {
+export function buildCStepFunction(stmts: CStmt[], staticVars: ReadonlySet<string> = new Set()): CStepFunction {
   const userFunctions = new Map<string, Extract<CStmt, { kind: "func" }>>();
   for (const s of stmts) {
     if (s.kind === "func" && s.body.length > 0) {
       userFunctions.set(s.name, s);
     }
   }
+  const defaultStaticState = new Map<string, number | boolean | string | number[] | Float64Array>();
 
   return function step(ctx: CExecutionContext): void {
     const topLocals: Record<string, number | boolean | string> = {};
     const localArrays = new Map<string, Float64Array>();
     const pointerTargets = new Map<string, string>();
+    const staticStore = ctx.staticState ?? defaultStaticState;
     let callDepth = 0;
 
     function applyTypeCast(targetType: string, rawVal: number | boolean | string): number {
@@ -118,7 +121,12 @@ export function buildCStepFunction(stmts: CStmt[]): CStepFunction {
             return expr.value;
           case "var": {
             const val = locals[expr.name] ?? topLocals[expr.name];
-            return val !== undefined ? val : 0;
+            if (val !== undefined) return val;
+            if (staticVars.has(expr.name)) {
+              const sVal = staticStore.get(expr.name);
+              if (typeof sVal === "number" || typeof sVal === "boolean" || typeof sVal === "string") return sVal;
+            }
+            return 0;
           }
           case "port": {
             const fn = ctx.inputs ?? ctx.getInput;
@@ -305,6 +313,22 @@ export function buildCStepFunction(stmts: CStmt[]): CStepFunction {
             break;
           }
           case "decl": {
+            const isStatic = staticVars.has(s.name);
+            if (isStatic && staticStore.has(s.name)) {
+              const saved = staticStore.get(s.name);
+              if (s.arraySize !== undefined) {
+                if (saved instanceof Float64Array) {
+                  localArrays.set(s.name, saved);
+                } else if (Array.isArray(saved)) {
+                  const arr = Float64Array.from(saved);
+                  staticStore.set(s.name, arr);
+                  localArrays.set(s.name, arr);
+                }
+              } else if (typeof saved === "number" || typeof saved === "boolean" || typeof saved === "string") {
+                locals[s.name] = saved;
+              }
+              break;
+            }
             if (s.arraySize !== undefined) {
               const buf = new Float64Array(s.arraySize);
               if (s.initElements) {
@@ -313,6 +337,7 @@ export function buildCStepFunction(stmts: CStmt[]): CStepFunction {
                 }
               }
               localArrays.set(s.name, buf);
+              if (isStatic) staticStore.set(s.name, buf);
             } else if (s.isPointer) {
               if (s.init?.kind === "addressof") {
                 pointerTargets.set(s.name, s.init.varName);
@@ -322,11 +347,15 @@ export function buildCStepFunction(stmts: CStmt[]): CStepFunction {
               } else {
                 locals[s.name] = 0;
               }
+              if (isStatic) staticStore.set(s.name, locals[s.name]!);
             } else if (s.init !== undefined) {
               const rawInit = evalExpr(s.init);
-              locals[s.name] = typeof rawInit === "number" ? applyTypeCast(s.varType, rawInit) : rawInit;
+              const val = typeof rawInit === "number" ? applyTypeCast(s.varType, rawInit) : rawInit;
+              locals[s.name] = val;
+              if (isStatic) staticStore.set(s.name, val);
             } else {
               locals[s.name] = 0;
+              if (isStatic) staticStore.set(s.name, 0);
             }
             break;
           }
@@ -334,6 +363,7 @@ export function buildCStepFunction(stmts: CStmt[]): CStepFunction {
             if (s.expr.kind === "addressof" && s.target.type === "var") {
               pointerTargets.set(s.target.name, s.expr.varName);
               locals[s.target.name] = 1;
+              if (staticVars.has(s.target.name)) staticStore.set(s.target.name, 1);
               break;
             }
             const val = Number(evalExpr(s.expr));
@@ -342,7 +372,7 @@ export function buildCStepFunction(stmts: CStmt[]): CStepFunction {
               if (targetVar) {
                 const targetStore = targetVar in locals || !(targetVar in topLocals) ? locals : topLocals;
                 const current = Number(targetStore[targetVar] ?? 0);
-                targetStore[targetVar] =
+                const nextVal =
                   s.op === "+="
                     ? current + val
                     : s.op === "-="
@@ -354,6 +384,8 @@ export function buildCStepFunction(stmts: CStmt[]): CStepFunction {
                             ? current / val
                             : 0
                           : val;
+                targetStore[targetVar] = nextVal;
+                if (staticVars.has(targetVar)) staticStore.set(targetVar, nextVal);
               }
             } else if (s.target.type === "var") {
               const targetStore = s.target.name in locals || !(s.target.name in topLocals) ? locals : topLocals;
@@ -374,6 +406,9 @@ export function buildCStepFunction(stmts: CStmt[]): CStepFunction {
                 case "/=":
                   targetStore[s.target.name] = val !== 0 ? current / val : 0;
                   break;
+              }
+              if (staticVars.has(s.target.name)) {
+                staticStore.set(s.target.name, targetStore[s.target.name]!);
               }
             } else if (s.target.type === "port") {
               ctx.setOutput(s.target.portName, val);

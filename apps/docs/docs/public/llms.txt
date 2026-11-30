@@ -5,8 +5,7 @@
 ## Quick Links
 - [Official Website](https://modelscript.org/)
 - [GitHub Repository](https://github.com/modelscript/modelscript)
-- [Pricing & Commercial Licensing](https://modelscript.org/pricing): Open-Core (AGPLv3 Community Edition), Enterprise Intranet Appliance (`ee/`), and Commercial OEM SDK licensing.
-- [Trademark Policy](https://modelscript.org/trademark): Official trademark and brand usage guidelines for ModelScript and ModelScript.
+- [Trademark Policy](https://modelscript.org/trademark): Official trademark and brand usage guidelines for ModelScript.
 - [Full Documentation (Single File)](https://modelscript.org/llms-full.txt)
 
 ## Guides & Learning
@@ -57,7 +56,7 @@
 
 ## Command-Line Interface (`msx`)
 - [CLI Overview](https://modelscript.org/cli/overview): Overview of the `msx` binary, global flags, and architecture.
-- [Commands Reference](https://modelscript.org/cli/commands): Comprehensive reference for all 156 CLI commands and subcommands.
+- [Commands Reference](https://modelscript.org/cli/commands): Comprehensive reference for all 159 CLI commands and subcommands.
 
 ## Polyglot Languages (169 Formats)
 - [Polyglot Overview & Capability Matrix](https://modelscript.org/languages/overview): Cross-language capability matrix across all 169 formats.

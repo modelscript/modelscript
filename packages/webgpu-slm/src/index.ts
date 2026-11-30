@@ -1,0 +1,18 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+/**
+ * @modelscript/webgpu-slm — Client-Side WebGPU + WASM-SIMD SLM Training & Serving SDK.
+ */
+
+export * from "./gguf-ollama.js";
+export * from "./gguf-reader.js";
+export * from "./gpu-qlora-engine.js";
+export * from "./opfs-checkpoint.js";
+export * from "./qlora.js";
+export * from "./rlvr-verifier-bridge.js";
+export * from "./trainer-worker.js";
+export * from "./wasm-bridge.js";
+export * from "./webgpu-executor.js";
+export * from "./webgpu-trainer.js";
+export * from "./wgsl/kernels.js";
+export * from "./wllama-adapter.js";

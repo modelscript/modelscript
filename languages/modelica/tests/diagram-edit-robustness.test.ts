@@ -552,4 +552,306 @@ end TwoHunks;`;
       assert.ok(next.includes("Modelica.Electrical.Analog.Basic.Resistor"), "should insert dropped component");
     }
   });
+
+  it("never introduces syntax errors when deleting replaceable/constrainedby, conditional, multi-declarator, quoted, or leading-dot components", async () => {
+    const { CstDocumentSession } = await import("@modelscript/dsl/unparser");
+    const { planModelicaEditsOnSession, validatePostEditModelicaSyntax } = await import("../src/diagram/edits.js");
+
+    const assertZeroSyntaxErrors = (code: string, label: string) => {
+      const parsed = parser.parse(code);
+      const hasErr =
+        typeof (parsed.rootNode as any).hasError === "function"
+          ? (parsed.rootNode as any).hasError()
+          : Boolean((parsed.rootNode as any).hasError);
+      assert.strictEqual(hasErr, false, `${label} produced Modelica syntax errors:\n${code}`);
+    };
+
+    // 1. replaceable ... constrainedby / extends with multi-line annotation & sibling deletion
+    const replaceableModel = `model ReplaceableCircuit
+  replaceable Resistor R1(R=100)
+    constrainedby TwoPin
+    annotation(Placement(transformation(origin={-20, 0}, extent={{-10,-10},{10,10}})));
+  replaceable Capacitor C1
+    extends TwoPin
+    "Replaceable cap"
+    annotation(Placement(transformation(origin={20, 0}, extent={{-10,-10},{10,10}})));
+  Ground G annotation(Placement(transformation(origin={0, -40}, extent={{-10,-10},{10,10}})));
+equation
+  connect(R1.p, C1.p);
+  connect(C1.n, G.p);
+end ReplaceableCircuit;
+`;
+    assertZeroSyntaxErrors(replaceableModel, "replaceableModel initial");
+    assert.strictEqual(
+      healStrandedClassAnnotationsInText(replaceableModel, "ReplaceableCircuit"),
+      replaceableModel,
+      "healStrandedClassAnnotationsInText must NOT hijack replaceable constrainedby/extends annotations",
+    );
+    {
+      const ci = buildFallbackClassInstance(replaceableModel, "ReplaceableCircuit")!;
+      const afterDelR1 = applyEditsToText(replaceableModel, computeComponentsDelete(replaceableModel, ci, ["R1"]));
+      assert.ok(!afterDelR1.includes("R1"), "R1 must be completely removed");
+      assert.ok(!afterDelR1.includes("constrainedby TwoPin"), "constrainedby clause of R1 must be removed");
+      assert.ok(afterDelR1.includes("C1"), "C1 must remain intact");
+      assertZeroSyntaxErrors(afterDelR1, "after deleting replaceable constrainedby R1");
+
+      const afterDelG = applyEditsToText(replaceableModel, computeComponentsDelete(replaceableModel, ci, ["G"]));
+      assert.ok(!afterDelG.includes("Ground G"), "G must be removed");
+      assert.ok(afterDelG.includes("constrainedby TwoPin"), "R1 constrainedby must remain untouched");
+      assertZeroSyntaxErrors(afterDelG, "after deleting sibling G");
+    }
+
+    // 2. Single-line & multi-line `if` condition_attribute (including string comparison `if mode == "ac"`)
+    const conditionalModel = `model ConditionalCircuit
+  parameter Boolean use_R1 = true;
+  parameter String mode = "ac";
+  Resistor R1(R=100)
+    if use_R1
+    annotation(Placement(transformation(origin={0, 0}, extent={{-10,-10},{10,10}})));
+  Resistor R2 if mode == "ac", R3;
+equation
+  if use_R1 then connect(R1.p, R2.p); end if;
+end ConditionalCircuit;
+`;
+    assertZeroSyntaxErrors(conditionalModel, "conditionalModel initial");
+    {
+      const ci = buildFallbackClassInstance(conditionalModel, "ConditionalCircuit")!;
+      const afterDelR1 = applyEditsToText(conditionalModel, computeComponentsDelete(conditionalModel, ci, ["R1"]));
+      assert.ok(!afterDelR1.includes("if use_R1\n"), "multi-line if condition_attribute of R1 must be removed");
+      assert.ok(!afterDelR1.includes("connect(R1.p"), "single-line nested connect(R1.p, ...) must be removed");
+      assertZeroSyntaxErrors(afterDelR1, "after deleting conditional R1");
+
+      const afterDelR2 = applyEditsToText(conditionalModel, computeComponentsDelete(conditionalModel, ci, ["R2"]));
+      assert.ok(!afterDelR2.includes("mode =="), "R2's condition_attribute must be removed with R2");
+      assert.ok(afterDelR2.includes("Resistor R3;"), `expected Resistor R3;, got:\n${afterDelR2}`);
+      assertZeroSyntaxErrors(afterDelR2, "after deleting conditional R2 in multi-declarator");
+
+      const afterDescR2 = applyEditsToText(
+        conditionalModel,
+        computeDescriptionEdit(conditionalModel, ci, "R2", "AC resistor"),
+      );
+      assert.ok(
+        afterDescR2.includes('if mode == "ac" "AC resistor"'),
+        `description must go after if cond:\n${afterDescR2}`,
+      );
+      assertZeroSyntaxErrors(afterDescR2, "after adding description to conditional R2");
+    }
+
+    // 3. Multi-declarator deletion: all, first+second, last two, and non-adjacent (first+last)
+    const multiDeclModel = `model MultiDecl
+  Resistor R1, R2, R3, R4;
+equation
+  connect(R1.p, R2.p);
+  connect(R3.p, R4.p);
+end MultiDecl;
+`;
+    assertZeroSyntaxErrors(multiDeclModel, "multiDeclModel initial");
+    for (const delSet of [
+      ["R1", "R2", "R3", "R4"],
+      ["R1", "R2"],
+      ["R3", "R4"],
+      ["R1", "R4"],
+      ["R2", "R3"],
+    ]) {
+      const ci = buildFallbackClassInstance(multiDeclModel, "MultiDecl")!;
+      const next = applyEditsToText(multiDeclModel, computeComponentsDelete(multiDeclModel, ci, delSet));
+      assertZeroSyntaxErrors(next, `multi-declarator delete [${delSet.join(", ")}]`);
+      for (const d of delSet) {
+        assert.ok(!next.includes(d), `deleted declarator ${d} remained in:\n${next}`);
+      }
+    }
+
+    // 4. String & if-expression bindings, multi-line extends/type/equation annotations must never be hijacked
+    const annotationsModel = `model AnnotationsIntact
+  extends BaseModel
+    annotation(IconMap(primitivesImported=false));
+  type Voltage = Real(unit="V")
+    annotation(Documentation(info="V"));
+  parameter String label = "hello" "Label text"
+    annotation(Dialog(tab="General"));
+  parameter Real gain = if true then 1 else 2 "Gain";
+  .Modelica.Electrical.Analog.Basic.Resistor R[2];
+  Resistor 'R-1' annotation(Placement(transformation(origin={0, 0}, extent={{-10,-10},{10,10}})));
+equation
+  connect(R[1].p, 'R-1'.p) /* a; b */;
+  gain = 1
+    annotation(Documentation(info="eq"));
+end AnnotationsIntact;
+`;
+    assertZeroSyntaxErrors(annotationsModel, "annotationsModel initial");
+    assert.strictEqual(
+      healStrandedClassAnnotationsInText(annotationsModel, "AnnotationsIntact"),
+      annotationsModel,
+      "must not hijack extends/type/string-binding/equation annotations",
+    );
+    {
+      const ci = buildFallbackClassInstance(annotationsModel, "AnnotationsIntact")!;
+      const afterDelArr = applyEditsToText(annotationsModel, computeComponentsDelete(annotationsModel, ci, ["R"]));
+      assert.ok(!afterDelArr.includes(".Modelica.Electrical"), "leading-dot component R must be deleted");
+      assert.ok(!afterDelArr.includes("connect(R[1].p"), "array-subscripted connect(R[1].p, ...) must be deleted");
+      assertZeroSyntaxErrors(afterDelArr, "after deleting leading-dot array component R");
+
+      const afterDelQ = applyEditsToText(annotationsModel, computeComponentsDelete(annotationsModel, ci, ["'R-1'"]));
+      assert.ok(!afterDelQ.includes("'R-1'"), "quoted component 'R-1' and its connect must be deleted");
+      assertZeroSyntaxErrors(afterDelQ, "after deleting quoted component 'R-1'");
+    }
+
+    // 5. Rename auto-quoting, whitespace parameter clearing preserving `= 5`, comment-only annotations, connect description
+    const propsModel = `model PropsEdgeCases
+  Real x(unit="m") = 5;
+  Resistor R1 annotation(/* existing note */);
+  Ground G;
+equation
+  connect(R1.p, G.p) "ground wire";
+end PropsEdgeCases;
+`;
+    assertZeroSyntaxErrors(propsModel, "propsModel initial");
+    {
+      const ci = buildFallbackClassInstance(propsModel, "PropsEdgeCases")!;
+      const afterClear = applyEditsToText(propsModel, computeParameterEdit(ci, "x", "unit", "   ", propsModel));
+      assert.ok(afterClear.includes("Real x = 5;"), `clearing sole arg must preserve '= 5', got:\n${afterClear}`);
+      assertZeroSyntaxErrors(afterClear, "after whitespace clearing parameter");
+
+      const afterRename = applyEditsToText(propsModel, computeNameEdit(ci, "R1", "Load 1", propsModel));
+      assert.ok(afterRename.includes("Resistor 'Load 1'"), `must auto-quote spaced rename:\n${afterRename}`);
+      assertZeroSyntaxErrors(afterRename, "after renaming to spaced name");
+
+      const afterRenameKw = applyEditsToText(propsModel, computeNameEdit(ci, "R1", "equation", propsModel));
+      assert.ok(afterRenameKw.includes("Resistor 'equation'"), `must auto-quote keyword rename:\n${afterRenameKw}`);
+      assertZeroSyntaxErrors(afterRenameKw, "after renaming to reserved keyword");
+
+      const afterMoveCommentOnly = applyEditsToText(
+        propsModel,
+        computePlacementEdits(propsModel, ci, [{ name: "R1", x: 10, y: 20, width: 20, height: 20 }]),
+      );
+      assertZeroSyntaxErrors(afterMoveCommentOnly, "after placement edit on comment-only annotation");
+
+      const afterEdgeOnDesc = applyEditsToText(
+        propsModel,
+        computeEdgePointEdits(propsModel.split("\n"), ci, [
+          {
+            source: "R1.p",
+            target: "G.p",
+            points: [
+              { x: 0, y: 0 },
+              { x: 10, y: 0 },
+            ],
+          },
+        ]),
+      );
+      assert.ok(
+        afterEdgeOnDesc.includes('"ground wire" annotation(Line('),
+        `annotation must go after desc:\n${afterEdgeOnDesc}`,
+      );
+      assertZeroSyntaxErrors(afterEdgeOnDesc, "after edge point edit on described connect");
+    }
+
+    // 6. Live WASM-backed CstDocumentSession + post-edit syntax guard (clean & active-syntax-error models)
+    {
+      const session = new CstDocumentSession({
+        uri: "file:///live.mo",
+        text: replaceableModel,
+        parser: parser as never,
+      });
+      const planned = planModelicaEditsOnSession(
+        session,
+        [{ type: "deleteComponents", names: ["R1"] }],
+        "ReplaceableCircuit",
+      );
+      assert.ok(planned && planned.edits.length > 0);
+      const afterSessionClean = applyEditsToText(replaceableModel, planned.edits);
+      assert.ok(!afterSessionClean.includes("R1"));
+      assertZeroSyntaxErrors(afterSessionClean, "after live CstDocumentSession deleteComponents");
+      session.dispose();
+
+      // Active syntax error in an unrelated equation: deleting R1 must succeed without increasing errors
+      const brokenModel = `model BrokenSibling
+  Resistor R1;
+  Resistor R2;
+equation
+  connect(R1.p, R2.p);
+  x = 1 + ;
+end BrokenSibling;
+`;
+      const brokenSession = new CstDocumentSession({
+        uri: "file:///broken.mo",
+        text: brokenModel,
+        parser: parser as never,
+      });
+      const plannedBroken = planModelicaEditsOnSession(
+        brokenSession,
+        [{ type: "deleteComponents", names: ["R1"] }],
+        "BrokenSibling",
+      );
+      assert.ok(plannedBroken && plannedBroken.edits.length > 0);
+      const afterSessionBroken = applyEditsToText(brokenModel, plannedBroken.edits);
+      assert.ok(!afterSessionBroken.includes("Resistor R1;"));
+      assert.ok(!afterSessionBroken.includes("connect(R1.p, R2.p);"));
+      assert.ok(afterSessionBroken.includes("Resistor R2;"));
+      assert.strictEqual(validatePostEditModelicaSyntax(brokenModel, afterSessionBroken, parser as never).ok, true);
+      brokenSession.dispose();
+
+      // Syntax guard must reject an edit that introduces a syntax error into a valid model
+      const brokenCandidate = replaceableModel.replace("Resistor R1(R=100)", "Resistor ;");
+      assert.strictEqual(validatePostEditModelicaSyntax(replaceableModel, brokenCandidate, parser as never).ok, false);
+    }
+
+    // 7. Icon annotation edits on qualified class & `external` class + cross-language drop with `within`
+    const { applyIconEditActions } = await import("../src/diagram/icon-annotation-edits.js");
+    const { buildModelicaComponentDropEdits } = await import("../src/diagram/drop-edits.js");
+
+    const externalPkg = `package Pkg
+  function ExtFn
+    input Real u;
+    output Real y;
+    external "C" y = ext_fn(u);
+    annotation(Documentation(info="ext"));
+  end ExtFn;
+end Pkg;
+`;
+    assertZeroSyntaxErrors(externalPkg, "externalPkg initial");
+    const withIcon = applyIconEditActions(externalPkg, "Pkg.ExtFn", [
+      {
+        type: "addIconPrimitive",
+        primitive: {
+          "@type": "Rectangle",
+          extent: [
+            [-50, -50],
+            [50, 50],
+          ],
+        },
+      },
+    ]);
+    assert.ok(withIcon.includes("Icon("), "Icon must be added inside existing post-external annotation");
+    assertZeroSyntaxErrors(withIcon, "after adding icon primitive to qualified external class");
+
+    const withinModel = `within MyPkg;
+model Sub
+  "Line 1"
+  + "Line 2"
+  Resistor R1;
+end Sub;
+`;
+    assertZeroSyntaxErrors(withinModel, "withinModel initial");
+    const dropCi = buildFallbackClassInstance(withinModel, "MyPkg.Sub")!;
+    const dropEdits = buildModelicaComponentDropEdits({
+      docText: withinModel,
+      uri: "file:///Sub.mo",
+      x: 20,
+      y: 10,
+      classInstance: dropCi,
+      resolved: { className: "Cap", baseName: "cap", importPath: "OtherPkg.Cap" },
+      compName: "cap1",
+      effectiveIconCoord: null,
+      hasImport: false,
+      computeComponentInsert,
+    });
+    const afterDrop = applyEditsToText(withinModel, dropEdits);
+    assert.ok(afterDrop.startsWith("within MyPkg;\n"), `within must stay first:\n${afterDrop}`);
+    assert.ok(
+      afterDrop.indexOf("import OtherPkg.Cap;") > afterDrop.indexOf('"Line 2"'),
+      "import must follow concatenated header description",
+    );
+    assertZeroSyntaxErrors(afterDrop, "after cross-language drop on within + multi-line header model");
+  });
 });

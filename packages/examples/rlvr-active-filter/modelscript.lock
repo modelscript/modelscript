@@ -1,0 +1,28 @@
+{
+  "lockfileVersion": 1,
+  "manifestSha256": "e2c92ef4927daab86d4ca4bd86c9bdca9be5fe19f46e04b2db6d04f1897c6971",
+  "name": "ansatz/active-bandpass-filter",
+  "rlvr": {
+    "checksSha256": {
+      "checks/gold_sallen_key.cir": "d530271ddabced656cdb880e5bf325293740db37939fdb6214c93f0013bc9ef9",
+      "checks/hack_floating_node.cir": "4afbed357aab81d34cce1f915fb23714b64ecfb7aee5e5fae6e42771a860d116",
+      "checks/hack_ideal_wire.cir": "ecd2ccf003dd328506a68f278557657e64f53b786aca853563d3277cab76d11a",
+      "checks/near_miss_wrong_fc.cir": "e69e0f58ad15c89ca0d215766f893a3d8888fc435d2e8b22a9cd1e3399f0e038"
+    },
+    "ciBadge": "gold-certified",
+    "episodeMode": "single-turn",
+    "harnessSha256": {
+      "harness/AcSweepHarness.cir": "6e96bedf6c37d851f2a5eb251d7ab62ce7a12bfcc4f610947d20653059bc27d8"
+    },
+    "modality": "code",
+    "modelscriptVersion": "1.1.0",
+    "seeds": [
+      101,
+      202,
+      303,
+      404,
+      505
+    ]
+  },
+  "version": "1.1.0"
+}

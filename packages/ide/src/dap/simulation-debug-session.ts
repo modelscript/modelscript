@@ -9,16 +9,8 @@
  * with a default `dx/dt = -k*x` fallback model when no `.mo` file is present on disk.
  */
 
-import {
-  BinOp,
-  Causality,
-  DAEBuilder,
-  EqKind,
-  evaluateArenaExpression,
-  ExprKind,
-  Variability,
-  VarType,
-} from "@modelscript/runtime";
+import { BinOp, Causality, DAEBuilder, EqKind, ExprKind, Variability, VarType } from "@modelscript/runtime/dae";
+import { evaluateArenaExpression } from "@modelscript/runtime/evaluator";
 
 /**
  * Pluggable filesystem abstraction for DAP simulation loading so
@@ -357,7 +349,7 @@ export class WasmSimulationStepper {
         }
       }
       if (parser) {
-        const { Context } = await import("@modelscript/modelica");
+        const { Context } = await import("@modelscript/modelica/context");
         Context.registerParser(".mo", parser as unknown as Parameters<(typeof Context)["registerParser"]>[1]);
         if (this.tryFlattenWithModelicaContextSync(this.sourceText, this.programPath, Context, lazyNodeFs)) {
           this.loadedFromSource = true;

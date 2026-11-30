@@ -142,22 +142,26 @@ export function analyzeN11Contingencies(psseCase: PsseCase, options: N11Options 
     let adjustedCase = cloneCaseWithOutages(psseCase, [first.idx]);
     let intermediateAdjusted = false;
     if (enableAdjustment) {
+      let postStage1Case = adjustedCase;
       const stage1Sol = solvePowerFlow(adjustedCase, {
         maxIterations: 20,
         adjustTaps: true,
         adjustSwitchedShunts: true,
         distributedSlack: true,
+        onAdjustedCase: (adj) => {
+          postStage1Case = adj;
+        },
       });
       if (stage1Sol.converged) {
         intermediateAdjusted = true;
-        const adjustedBuses = new Map(adjustedCase.buses);
+        const adjustedBuses = new Map(postStage1Case.buses);
         for (const sb of stage1Sol.buses) {
           const orig = adjustedBuses.get(sb.busNumber);
           if (orig) {
             adjustedBuses.set(sb.busNumber, { ...orig, vm: sb.vm, va: sb.va });
           }
         }
-        adjustedCase = { ...adjustedCase, buses: adjustedBuses };
+        adjustedCase = { ...postStage1Case, buses: adjustedBuses };
       }
     }
 
@@ -298,30 +302,32 @@ export function calculateFcitc(psseCase: PsseCase, options: FcitcOptions): Fcitc
       }
     }
     const netPtdf = (srcCount > 0 ? srcPtdf / srcCount : 0) - (snkCount > 0 ? snkPtdf / snkCount : 0);
+    const cleanCkt = brMeta.ckt.trim() || "1";
     const solvedBr = baseSol.branches.find(
-      (b) => b.fromBus === brMeta.fromBus && b.toBus === brMeta.toBus && b.ckt === brMeta.ckt,
+      (b) => b.fromBus === brMeta.fromBus && b.toBus === brMeta.toBus && (b.ckt.trim() || "1") === cleanCkt,
     );
 
     netPtdfByBranch.push(netPtdf);
-    baseFlowByBranch.push(solvedBr ? solvedBr.mvaFlow : 0);
+    baseFlowByBranch.push(solvedBr ? solvedBr.pFromMw : 0);
     rateByBranch.push(rateMva);
-    labelByBranch.push(`${brMeta.fromBus}-${brMeta.toBus}(${brMeta.ckt})`);
+    labelByBranch.push(`${brMeta.fromBus}-${brMeta.toBus}(${cleanCkt})`);
   }
 
   const allLimits: FcitcLimitingElement[] = [];
 
-  // 1. Base-case PTDF limits
+  // 1. Base-case PTDF limits (signed headroom accounts for counter-flow unloading)
   for (let l = 0; l < ptdfRes.branches.length; l++) {
     const rateMva = rateByBranch[l]!;
     const ptdfL = netPtdfByBranch[l]!;
     if (rateMva <= 0 || Math.abs(ptdfL) < 1e-4) continue;
-    const baseFlow = baseFlowByBranch[l]!;
-    const headroom = Math.max(0, rateMva * (thermalLimitPct / 100.0) - baseFlow);
+    const signedBaseFlow = baseFlowByBranch[l]!;
+    const limitMva = rateMva * (thermalLimitPct / 100.0);
+    const headroom = Math.max(0, ptdfL >= 0 ? limitMva - signedBaseFlow : limitMva + signedBaseFlow);
     allLimits.push({
       monitoredBranch: labelByBranch[l]!,
       contingency: "BASE_CASE",
       ptdfOrOtdf: Number(ptdfL.toFixed(5)),
-      baseFlowMva: Number(baseFlow.toFixed(2)),
+      baseFlowMva: Number(signedBaseFlow.toFixed(2)),
       ratingMva: Number(rateMva.toFixed(2)),
       fcitcMw: Number(Math.min(maxTransferMw, headroom / Math.abs(ptdfL)).toFixed(2)),
     });
@@ -343,8 +349,10 @@ export function calculateFcitc(psseCase: PsseCase, options: FcitcOptions): Fcitc
         if (!Number.isFinite(lodfLk) || Math.abs(lodfLk) < 1e-4) continue;
         const otdf = netPtdfByBranch[l]! + lodfLk * ptdfK;
         if (Math.abs(otdf) < 1e-4) continue;
-        const postOutageFlow = Math.abs(baseFlowByBranch[l]! + lodfLk * flowK);
-        const headroom = Math.max(0, rateMva * (thermalLimitPct / 100.0) - postOutageFlow);
+        const signedPostFlow = baseFlowByBranch[l]! + lodfLk * flowK;
+        const postOutageFlow = Math.abs(signedPostFlow);
+        const limitMva = rateMva * (thermalLimitPct / 100.0);
+        const headroom = Math.max(0, otdf >= 0 ? limitMva - signedPostFlow : limitMva + signedPostFlow);
         allLimits.push({
           monitoredBranch: labelByBranch[l]!,
           contingency: contLabel,

@@ -44,6 +44,8 @@ export interface HeroPbrTextures {
 
 const pbrTextureCache = new WeakMap<THREE.WebGLRenderer, HeroPbrTextures>();
 const studioEnvCache = new WeakMap<THREE.WebGLRenderer, THREE.Texture>();
+const siliconEnvCache = new WeakMap<THREE.WebGLRenderer, THREE.Texture>();
+const pcbStudioEnvCache = new WeakMap<THREE.WebGLRenderer, THREE.Texture>();
 
 function makeRepeatDataTexture(
   data: Uint8Array,
@@ -117,7 +119,7 @@ export function getCachedHeroStudioEnv(gl: THREE.WebGLRenderer): THREE.Texture {
   const studio = new THREE.Scene();
   studio.background = new THREE.Color(0x05070a);
 
-  const domeGeo = new THREE.SphereGeometry(16, 96, 48);
+  const domeGeo = new THREE.SphereGeometry(16, 48, 24);
   const domePos = domeGeo.getAttribute("position") as THREE.BufferAttribute;
   const domeColors = new Float32Array(domePos.count * 3);
 
@@ -143,7 +145,656 @@ export function getCachedHeroStudioEnv(gl: THREE.WebGLRenderer): THREE.Texture {
 }
 
 /**
- * Assigns cylindrical/planar UVs onto CAD geometries lacking `uv` attributes so
+ * Synthesizes and caches a neutral 5600K soft-grey photographic studio cyclorama PMREM environment
+ * for photorealistic PCB hardware macro rendering (zero warm/orange tint).
+ */
+export function getCachedPcbStudioEnv(gl: THREE.WebGLRenderer): THREE.Texture {
+  const cached = pcbStudioEnvCache.get(gl);
+  if (cached) return cached;
+
+  const pmrem = new THREE.PMREMGenerator(gl);
+  const studio = new THREE.Scene();
+  studio.background = new THREE.Color(0x282d35);
+
+  const domeGeo = new THREE.SphereGeometry(16, 48, 24);
+  const domePos = domeGeo.getAttribute("position") as THREE.BufferAttribute;
+  const domeColors = new Float32Array(domePos.count * 3);
+
+  for (let i = 0; i < domePos.count; i++) {
+    const x = domePos.getX(i);
+    const y = domePos.getY(i);
+    const z = domePos.getZ(i);
+    const len = Math.hypot(x, y, z) || 1;
+    const nx = x / len;
+    const ny = y / len;
+    const nz = z / len;
+
+    // Controlled dark-grey studio room base so clearcoat & dark plastics stay rich & deep
+    const upMix = Math.max(0, Math.min(1, ny * 0.5 + 0.5));
+    let r = 0.08 + 0.1 * upMix;
+    let g = 0.09 + 0.105 * upMix;
+    let b = 0.1 + 0.115 * upMix;
+
+    // Focused overhead 5600K studio softbox for crisp specular highlights on clearcoat & ENIG gold
+    const keyDot = Math.max(0, nx * -0.22 + ny * 0.86 + nz * 0.46);
+    const keySoftbox = Math.pow(keyDot, 9) * 2.5;
+
+    // Secondary front-right strip reflector
+    const fillDot = Math.max(0, nx * 0.58 + ny * 0.55 + nz * 0.6);
+    const fillSoftbox = Math.pow(fillDot, 11) * 1.35;
+
+    // Back-edge neutral rim strip (catches DIP bevels, IC pins & solder fillets)
+    const rimDot = Math.max(0, nx * 0.12 + ny * 0.62 - nz * 0.78);
+    const rimSoftbox = Math.pow(rimDot, 12) * 1.65;
+
+    const add = keySoftbox + fillSoftbox + rimSoftbox;
+    r += add * 0.99;
+    g += add * 1.0;
+    b += add * 1.02;
+
+    domeColors[i * 3] = r;
+    domeColors[i * 3 + 1] = g;
+    domeColors[i * 3 + 2] = b;
+  }
+
+  domeGeo.setAttribute("color", new THREE.BufferAttribute(domeColors, 3));
+  const domeMat = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide });
+  const domeMesh = new THREE.Mesh(domeGeo, domeMat);
+  studio.add(domeMesh);
+
+  const envTex = pmrem.fromScene(studio, 0.015).texture;
+  domeGeo.dispose();
+  domeMat.dispose();
+  pmrem.dispose();
+
+  pcbStudioEnvCache.set(gl, envTex);
+  return envTex;
+}
+
+const ECAD_NAME_PATTERN =
+  /^(Silicon_Substrate|L\d+_(NWELL|ACTIVE|POLY|CONTACT|METAL|VIA|PAD)|Overlay_(Thermal_Heatmap|Critical_Path)|PCB_|SolderMask|Copper_|Silkscreen)/i;
+
+const ECAD_URI_PREFIXES = ["gdsii://", "cif://", "kicad://", "gerber://", "pcb://", "ecad://", "atopile://"];
+
+/**
+ * Returns true when a CAD component represents an IC/GDSII/PCB/ECAD assembly layer or overlay.
+ */
+export function isEcadComponent(comp: {
+  name?: string | undefined;
+  shapeType?: string | undefined;
+  cad?: { uri?: string | undefined } | undefined;
+}): boolean {
+  if (comp.shapeType?.startsWith("gdsii")) return true;
+  const uri = comp.cad?.uri;
+  if (uri && ECAD_URI_PREFIXES.some((prefix) => uri.startsWith(prefix))) return true;
+  if (comp.name && ECAD_NAME_PATTERN.test(comp.name)) return true;
+  return false;
+}
+
+export interface EcadResolvedMaterial {
+  readonly color: string;
+  readonly metalness: number;
+  readonly roughness: number;
+  readonly envMapIntensity: number;
+  readonly opacity: number;
+  readonly emissive: string;
+  readonly emissiveIntensity: number;
+  readonly clearcoat: number;
+  readonly clearcoatRoughness: number;
+  readonly iridescence: number;
+  readonly isOverlay: boolean;
+}
+
+function rgbaToHex(rgba: readonly [number, number, number, number]): string {
+  const c = new THREE.Color().setRGB(rgba[0], rgba[1], rgba[2], THREE.SRGBColorSpace);
+  return `#${c.getHexString()}`;
+}
+
+/**
+ * Maps GDSII CMOS layers and PCB/ECAD parts to calibrated metallic, silicon, and emissive PBR presets.
+ */
+export function resolveEcadLayerMaterial(
+  name: string | undefined,
+  shapeType: string | undefined,
+  baseRgba: readonly [number, number, number, number],
+): EcadResolvedMaterial {
+  const n = (name ?? "").toUpperCase();
+  const s = (shapeType ?? "").toLowerCase();
+
+  if (n.includes("SILICON_SUBSTRATE") || s === "gdsii_substrate") {
+    return {
+      color: "#181c24",
+      metalness: 0.35,
+      roughness: 0.28,
+      envMapIntensity: 0.9,
+      opacity: 1.0,
+      emissive: "#000000",
+      emissiveIntensity: 0,
+      clearcoat: 0.45,
+      clearcoatRoughness: 0.22,
+      iridescence: 0,
+      isOverlay: false,
+    };
+  }
+  if (n.includes("THERMAL_HEATMAP") || s === "gdsii_thermal_overlay") {
+    return {
+      color: "#ffffff",
+      metalness: 0.12,
+      roughness: 0.48,
+      envMapIntensity: 0.35,
+      opacity: 0.14,
+      emissive: "#000000",
+      emissiveIntensity: 0,
+      clearcoat: 0.3,
+      clearcoatRoughness: 0.2,
+      iridescence: 0,
+      isOverlay: true,
+    };
+  }
+  if (n.includes("CRITICAL_PATH") || s === "gdsii_critical_path_overlay") {
+    return {
+      color: "#f5a623",
+      metalness: 0.86,
+      roughness: 0.22,
+      envMapIntensity: 1.3,
+      opacity: 1.0,
+      emissive: "#d96b00",
+      emissiveIntensity: 0.42,
+      clearcoat: 0.5,
+      clearcoatRoughness: 0.1,
+      iridescence: 0,
+      isOverlay: true,
+    };
+  }
+  if (n.includes("NWELL")) {
+    return {
+      color: "#1d3b32",
+      metalness: 0.25,
+      roughness: 0.38,
+      envMapIntensity: 0.8,
+      opacity: 1.0,
+      emissive: "#000000",
+      emissiveIntensity: 0,
+      clearcoat: 0,
+      clearcoatRoughness: 0,
+      iridescence: 0,
+      isOverlay: false,
+    };
+  }
+  if (n.includes("ACTIVE")) {
+    return {
+      color: "#1ea866",
+      metalness: 0.35,
+      roughness: 0.32,
+      envMapIntensity: 0.95,
+      opacity: 1.0,
+      emissive: "#000000",
+      emissiveIntensity: 0,
+      clearcoat: 0,
+      clearcoatRoughness: 0,
+      iridescence: 0,
+      isOverlay: false,
+    };
+  }
+  if (n.includes("POLY")) {
+    return {
+      color: "#dc3c4d",
+      metalness: 0.55,
+      roughness: 0.26,
+      envMapIntensity: 1.1,
+      opacity: 1.0,
+      emissive: "#000000",
+      emissiveIntensity: 0,
+      clearcoat: 0,
+      clearcoatRoughness: 0,
+      iridescence: 0,
+      isOverlay: false,
+    };
+  }
+  if (n.includes("TINNED_LEADS")) {
+    return {
+      color: "#e2e7ee",
+      metalness: 0.86,
+      roughness: 0.2,
+      envMapIntensity: 1.25,
+      opacity: 1.0,
+      emissive: "#000000",
+      emissiveIntensity: 0,
+      clearcoat: 0.2,
+      clearcoatRoughness: 0.14,
+      iridescence: 0,
+      isOverlay: false,
+    };
+  }
+  if (n.includes("ENIG_GOLD")) {
+    return {
+      color: rgbaToHex(baseRgba),
+      metalness: 0.82,
+      roughness: 0.24,
+      envMapIntensity: 1.25,
+      opacity: 1.0,
+      emissive: "#000000",
+      emissiveIntensity: 0,
+      clearcoat: 0.25,
+      clearcoatRoughness: 0.14,
+      iridescence: 0,
+      isOverlay: false,
+    };
+  }
+  if (n.includes("CONTACT") || n.includes("VIA")) {
+    return {
+      color: "#e2e8f0",
+      metalness: 0.94,
+      roughness: 0.16,
+      envMapIntensity: 1.4,
+      opacity: 1.0,
+      emissive: "#000000",
+      emissiveIntensity: 0,
+      clearcoat: 0,
+      clearcoatRoughness: 0,
+      iridescence: 0,
+      isOverlay: false,
+    };
+  }
+  if (n.includes("METAL1")) {
+    return {
+      color: "#3b82f6",
+      metalness: 0.88,
+      roughness: 0.22,
+      envMapIntensity: 1.35,
+      opacity: 1.0,
+      emissive: "#000000",
+      emissiveIntensity: 0,
+      clearcoat: 0,
+      clearcoatRoughness: 0,
+      iridescence: 0,
+      isOverlay: false,
+    };
+  }
+  if (n.includes("METAL2")) {
+    return {
+      color: "#a855f7",
+      metalness: 0.88,
+      roughness: 0.2,
+      envMapIntensity: 1.35,
+      opacity: 1.0,
+      emissive: "#000000",
+      emissiveIntensity: 0,
+      clearcoat: 0,
+      clearcoatRoughness: 0,
+      iridescence: 0,
+      isOverlay: false,
+    };
+  }
+  if (n.includes("METAL3")) {
+    return {
+      color: "#06b6d4",
+      metalness: 0.9,
+      roughness: 0.19,
+      envMapIntensity: 1.35,
+      opacity: 1.0,
+      emissive: "#000000",
+      emissiveIntensity: 0,
+      clearcoat: 0,
+      clearcoatRoughness: 0,
+      iridescence: 0,
+      isOverlay: false,
+    };
+  }
+  if (n.includes("METAL4") || n.includes("METAL")) {
+    return {
+      color: "#f59e0b",
+      metalness: 0.92,
+      roughness: 0.18,
+      envMapIntensity: 1.4,
+      opacity: 1.0,
+      emissive: "#000000",
+      emissiveIntensity: 0,
+      clearcoat: 0,
+      clearcoatRoughness: 0,
+      iridescence: 0,
+      isOverlay: false,
+    };
+  }
+  if (n.includes("PAD")) {
+    return {
+      color: "#fbbf24",
+      metalness: 0.95,
+      roughness: 0.14,
+      envMapIntensity: 1.45,
+      opacity: 1.0,
+      emissive: "#000000",
+      emissiveIntensity: 0,
+      clearcoat: 0.2,
+      clearcoatRoughness: 0.08,
+      iridescence: 0,
+      isOverlay: false,
+    };
+  }
+  if (n.includes("PCB_CORE") || n.includes("FIBERGLASS")) {
+    return {
+      color: rgbaToHex(baseRgba),
+      metalness: 0.05,
+      roughness: 0.68,
+      envMapIntensity: 0.75,
+      opacity: 1.0,
+      emissive: "#000000",
+      emissiveIntensity: 0,
+      clearcoat: 0.05,
+      clearcoatRoughness: 0.5,
+      iridescence: 0,
+      isOverlay: false,
+    };
+  }
+  if (n.includes("SOLDERMASK") || n.includes("SUBSTRATE") || n.includes("BOARD") || n.includes("PCB")) {
+    const hex = baseRgba[0] + baseRgba[1] + baseRgba[2] > 0.05 ? rgbaToHex(baseRgba) : "#16491d";
+    return {
+      color: hex,
+      metalness: 0.05,
+      roughness: 0.24,
+      envMapIntensity: 1.05,
+      opacity: 1.0,
+      emissive: "#000000",
+      emissiveIntensity: 0,
+      clearcoat: 0.72,
+      clearcoatRoughness: 0.14,
+      iridescence: 0,
+      isOverlay: false,
+    };
+  }
+  if (n.includes("COPPER_TRACES")) {
+    return {
+      color: rgbaToHex(baseRgba),
+      metalness: 0.06,
+      roughness: 0.28,
+      envMapIntensity: 0.85,
+      opacity: 1.0,
+      emissive: "#000000",
+      emissiveIntensity: 0,
+      clearcoat: 0.45,
+      clearcoatRoughness: 0.18,
+      iridescence: 0,
+      isOverlay: false,
+    };
+  }
+  if (n.includes("COPPER") || n.includes("TRACE") || n.includes("GOLD") || n.includes("ENIG")) {
+    return {
+      color: "#eab54d",
+      metalness: 0.85,
+      roughness: 0.22,
+      envMapIntensity: 1.35,
+      opacity: 1.0,
+      emissive: "#000000",
+      emissiveIntensity: 0,
+      clearcoat: 0.2,
+      clearcoatRoughness: 0.12,
+      iridescence: 0,
+      isOverlay: false,
+    };
+  }
+  if (n.includes("ELECTROLYTIC")) {
+    return {
+      color: rgbaToHex(baseRgba),
+      metalness: 0.06,
+      roughness: 0.22,
+      envMapIntensity: 1.05,
+      opacity: 1.0,
+      emissive: "#000000",
+      emissiveIntensity: 0,
+      clearcoat: 0.78,
+      clearcoatRoughness: 0.12,
+      iridescence: 0,
+      isOverlay: false,
+    };
+  }
+  if (n.includes("CERAMIC")) {
+    return {
+      color: rgbaToHex(baseRgba),
+      metalness: 0.04,
+      roughness: 0.26,
+      envMapIntensity: 1.0,
+      opacity: 1.0,
+      emissive: "#000000",
+      emissiveIntensity: 0,
+      clearcoat: 0.72,
+      clearcoatRoughness: 0.14,
+      iridescence: 0,
+      isOverlay: false,
+    };
+  }
+  if (n.includes("FILM_")) {
+    return {
+      color: rgbaToHex(baseRgba),
+      metalness: 0.04,
+      roughness: 0.28,
+      envMapIntensity: 0.98,
+      opacity: 1.0,
+      emissive: "#000000",
+      emissiveIntensity: 0,
+      clearcoat: 0.62,
+      clearcoatRoughness: 0.16,
+      iridescence: 0,
+      isOverlay: false,
+    };
+  }
+  if (n.includes("DIP_AND_IC") || n.includes("CONNECTORS_AND_SOCKETS")) {
+    return {
+      color: rgbaToHex(baseRgba),
+      metalness: 0.05,
+      roughness: 0.44,
+      envMapIntensity: 0.85,
+      opacity: 1.0,
+      emissive: "#000000",
+      emissiveIntensity: 0,
+      clearcoat: 0.14,
+      clearcoatRoughness: 0.36,
+      iridescence: 0,
+      isOverlay: false,
+    };
+  }
+  if (n.includes("HEATSINK")) {
+    return {
+      color: rgbaToHex(baseRgba),
+      metalness: 0.82,
+      roughness: 0.28,
+      envMapIntensity: 1.25,
+      opacity: 1.0,
+      emissive: "#000000",
+      emissiveIntensity: 0,
+      clearcoat: 0,
+      clearcoatRoughness: 0,
+      iridescence: 0,
+      isOverlay: false,
+    };
+  }
+  if (n.includes("SILKSCREEN")) {
+    return {
+      color: "#f4f6f9",
+      metalness: 0.02,
+      roughness: 0.68,
+      envMapIntensity: 0.65,
+      opacity: 1.0,
+      emissive: "#000000",
+      emissiveIntensity: 0,
+      clearcoat: 0,
+      clearcoatRoughness: 0,
+      iridescence: 0,
+      isOverlay: false,
+    };
+  }
+  if (n.includes("RESISTOR")) {
+    return {
+      color: rgbaToHex(baseRgba),
+      metalness: 0.04,
+      roughness: 0.34,
+      envMapIntensity: 0.92,
+      opacity: 1.0,
+      emissive: "#000000",
+      emissiveIntensity: 0,
+      clearcoat: 0.55,
+      clearcoatRoughness: 0.18,
+      iridescence: 0,
+      isOverlay: false,
+    };
+  }
+  if (n.includes("CAP") || n.includes("XTAL") || n.includes("LEAD") || n.includes("PIN") || n.includes("SHIELD")) {
+    return {
+      color: "#dfe5ee",
+      metalness: 0.97,
+      roughness: 0.13,
+      envMapIntensity: 1.95,
+      opacity: 1.0,
+      emissive: "#000000",
+      emissiveIntensity: 0,
+      clearcoat: 0,
+      clearcoatRoughness: 0,
+      iridescence: 0,
+      isOverlay: false,
+    };
+  }
+  if (n.includes("IC") || n.includes("QFP") || n.includes("BGA") || n.includes("PKG") || n.includes("EPOXY")) {
+    return {
+      color: "#14161b",
+      metalness: 0.08,
+      roughness: 0.48,
+      envMapIntensity: 1.0,
+      opacity: 1.0,
+      emissive: "#000000",
+      emissiveIntensity: 0,
+      clearcoat: 0.15,
+      clearcoatRoughness: 0.35,
+      iridescence: 0,
+      isOverlay: false,
+    };
+  }
+
+  return {
+    color: rgbaToHex(baseRgba),
+    metalness: 0.85,
+    roughness: 0.24,
+    envMapIntensity: 1.55,
+    opacity: Math.max(0.85, baseRgba[3]),
+    emissive: "#000000",
+    emissiveIntensity: 0,
+    clearcoat: 0.15,
+    clearcoatRoughness: 0.2,
+    iridescence: 0,
+    isOverlay: false,
+  };
+}
+
+/**
+ * Synthesizes and caches a high-contrast Silicon Studio PMREM environment map with
+ * warm amber horizon softbox lobes, overhead linear specular strip, and cool steel fill.
+ */
+export function getCachedSiliconStudioEnv(gl: THREE.WebGLRenderer): THREE.Texture {
+  const cached = siliconEnvCache.get(gl);
+  if (cached) return cached;
+
+  const pmrem = new THREE.PMREMGenerator(gl);
+  const studio = new THREE.Scene();
+  studio.background = new THREE.Color(0x16181c);
+
+  const domeGeo = new THREE.SphereGeometry(16, 48, 24);
+  const domePos = domeGeo.getAttribute("position") as THREE.BufferAttribute;
+  const domeColors = new Float32Array(domePos.count * 3);
+
+  const tmpDir = new THREE.Vector3();
+  const warmHorizonDir = new THREE.Vector3(0.0, 0.08, -1.0).normalize();
+  const coolFillDir = new THREE.Vector3(-0.75, 0.45, 0.55).normalize();
+  const keyLobeDir = new THREE.Vector3(0.55, 0.72, 0.42).normalize();
+
+  for (let i = 0; i < domePos.count; i++) {
+    tmpDir.set(domePos.getX(i), domePos.getY(i), domePos.getZ(i)).normalize();
+    const y = tmpDir.y;
+
+    // Neutral photographic studio base
+    let r = 0.04;
+    let g = 0.042;
+    let b = 0.046;
+
+    // Overhead linear softbox strip (creates sleek specular reflections on flat traces/pads)
+    const overheadStrip = Math.max(0, y) ** 3 * Math.exp(-tmpDir.x * tmpDir.x * 10.0) * 1.1;
+    r += overheadStrip * 1.0;
+    g += overheadStrip * 1.0;
+    b += overheadStrip * 1.0;
+
+    // Soft neutral horizon band + backlight lobe
+    const horizonBand = Math.exp(-Math.pow((y - 0.04) * 5.2, 2));
+    const backDot = Math.max(0, tmpDir.dot(warmHorizonDir));
+    const backBloom = Math.pow(backDot, 8) * 0.45 + Math.pow(backDot, 24) * 0.55;
+    r += horizonBand * 0.38 + backBloom * 0.96;
+    g += horizonBand * 0.4 + backBloom * 0.98;
+    b += horizonBand * 0.43 + backBloom * 1.0;
+
+    // Balanced neutral studio key softbox
+    const keyLobe = Math.pow(Math.max(0, tmpDir.dot(keyLobeDir)), 10) * 1.15;
+    r += keyLobe * 1.0;
+    g += keyLobe * 0.99;
+    b += keyLobe * 0.98;
+
+    // Cool-neutral fill from front-left for crisp bevel separation
+    const coolLobe = Math.pow(Math.max(0, tmpDir.dot(coolFillDir)), 6) * 0.7;
+    r += coolLobe * 0.82;
+    g += coolLobe * 0.88;
+    b += coolLobe * 0.96;
+
+    domeColors[i * 3] = r;
+    domeColors[i * 3 + 1] = g;
+    domeColors[i * 3 + 2] = b;
+  }
+
+  domeGeo.setAttribute("color", new THREE.BufferAttribute(domeColors, 3));
+  const domeMat = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide });
+  studio.add(new THREE.Mesh(domeGeo, domeMat));
+
+  const envTex = pmrem.fromScene(studio, 0.012).texture;
+  domeGeo.dispose();
+  domeMat.dispose();
+  pmrem.dispose();
+
+  siliconEnvCache.set(gl, envTex);
+  return envTex;
+}
+
+const SILICON_HORIZON_VERT = /* glsl */ `
+varying vec3 vLocalDir;
+void main() {
+  vLocalDir = normalize(position);
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+}
+`;
+
+const SILICON_HORIZON_FRAG = /* glsl */ `
+varying vec3 vLocalDir;
+void main() {
+  vec3 dir = normalize(vLocalDir);
+  float y = dir.y;
+
+  vec3 zenithCol = vec3(0.11, 0.12, 0.14);
+  vec3 horizonCol = vec3(0.22, 0.24, 0.27);
+  vec3 softGlowCol = vec3(0.28, 0.30, 0.34);
+  vec3 nadirCol = vec3(0.09, 0.10, 0.115);
+
+  vec3 col = mix(horizonCol, zenithCol, smoothstep(0.0, 0.68, max(y, 0.0)));
+  float band = exp(-pow((y - 0.02) * 6.5, 2.0));
+  col = mix(col, softGlowCol, band * 0.45);
+
+  vec3 sunDir = normalize(vec3(0.0, 0.04, -1.0));
+  float radial = max(0.0, dot(dir, sunDir));
+  float wideGlow = pow(radial, 3.0) * exp(-pow((y - 0.02) * 4.5, 2.0));
+  col += (softGlowCol - horizonCol) * wideGlow * 0.5;
+
+  if (y < -0.01) {
+    col = mix(col, nadirCol, smoothstep(-0.01, -0.35, y));
+  }
+
+  gl_FragColor = vec4(col, 1.0);
+}
+`;
+
+/**
+ * Assigns triplanar box-projected UVs onto CAD geometries lacking `uv` attributes so
  * procedural brushed-metal normal and roughness maps render cleanly on STEP & SCAD meshes.
  */
 export function ensureGeometryBrushedUvs(geo: THREE.BufferGeometry): void {
@@ -151,14 +802,41 @@ export function ensureGeometryBrushedUvs(geo: THREE.BufferGeometry): void {
   const pos = geo.getAttribute("position");
   if (!pos || pos.count === 0) return;
 
+  if (!geo.getAttribute("normal")) {
+    geo.computeVertexNormals();
+  }
+  const norm = geo.getAttribute("normal");
+  const scale = 0.65;
   const uv = new Float32Array(pos.count * 2);
+
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i);
     const y = pos.getY(i);
     const z = pos.getZ(i);
-    const theta = Math.atan2(z, y) / (Math.PI * 2) + 0.5;
-    uv[i * 2] = x * 0.65;
-    uv[i * 2 + 1] = theta * 3.0;
+
+    let u: number;
+    let v: number;
+    if (norm) {
+      const ax = Math.abs(norm.getX(i));
+      const ay = Math.abs(norm.getY(i));
+      const az = Math.abs(norm.getZ(i));
+      if (ax >= ay && ax >= az) {
+        u = z * scale;
+        v = y * scale;
+      } else if (ay >= ax && ay >= az) {
+        u = x * scale;
+        v = z * scale;
+      } else {
+        u = x * scale;
+        v = y * scale;
+      }
+    } else {
+      u = x * scale;
+      v = y * scale;
+    }
+
+    uv[i * 2] = u;
+    uv[i * 2 + 1] = v;
   }
   geo.setAttribute("uv", new THREE.BufferAttribute(uv, 2));
 }
@@ -607,8 +1285,40 @@ export function resolveHeroAlloyConfig(
   colorRgba?: readonly number[],
   dark = true,
   materialHint?: string | null,
+  explicitPbr?: { metallic?: number | undefined; roughness?: number | undefined },
 ): HeroPhysicalMaterialConfig {
   const maps = getCachedHeroPbrTextures(gl);
+  if (
+    explicitPbr &&
+    (typeof explicitPbr.metallic === "number" || typeof explicitPbr.roughness === "number") &&
+    colorRgba &&
+    colorRgba.length >= 3
+  ) {
+    const c = new THREE.Color().setRGB(colorRgba[0]!, colorRgba[1]!, colorRgba[2]!, THREE.SRGBColorSpace);
+    const metalness = Math.max(0, Math.min(1, explicitPbr.metallic ?? 0.04));
+    const roughness = Math.max(0.04, Math.min(1, explicitPbr.roughness ?? 0.48));
+    const isMetal = metalness >= 0.5;
+    const isGlossyOptic = !isMetal && roughness <= 0.2;
+    return {
+      color: c.getHex(),
+      metalness,
+      roughness,
+      anisotropy: 0,
+      anisotropyRotation: 0,
+      clearcoat: isGlossyOptic ? 0.85 : isMetal ? 0 : 0.04,
+      clearcoatRoughness: isGlossyOptic ? 0.06 : 0.42,
+      normalMap: isMetal ? maps.normal : null,
+      normalScale: new THREE.Vector2(0.06, 0.06),
+      roughnessMap: isMetal ? maps.roughness : null,
+      iridescence: 0,
+      iridescenceIOR: 1.3,
+      iridescenceThicknessRange: [100, 400],
+      iridescenceThicknessMap: null,
+      emissive: 0x000000,
+      emissiveIntensity: 0,
+      envMapIntensity: isMetal ? 1.12 : isGlossyOptic ? 0.95 : 0.68,
+    };
+  }
   const presetKey = classifyAlloyPreset(partName, colorRgba, materialHint);
   const spec: AlloyMaterialSpec = ALLOY_MATERIAL_PRESETS[presetKey];
   const lightOverride = !dark ? LIGHT_IBL_PRESET_OVERRIDES[presetKey] : undefined;
@@ -657,10 +1367,12 @@ export function resolveHeroAlloyConfig(
  * Set `includeLights={false}` inside environments (such as the VR Engineering Rotunda)
  * that already provide their own calibrated directional/hemisphere lighting rig.
  */
-export const HeroStudioEnvironment: React.FC<{ dark?: boolean; includeLights?: boolean }> = ({
-  dark = true,
-  includeLights = true,
-}) => {
+export const HeroStudioEnvironment: React.FC<{
+  dark?: boolean;
+  includeLights?: boolean;
+  castShadows?: boolean;
+  shadowExtent?: number;
+}> = ({ dark = true, includeLights = true, castShadows = true, shadowExtent = 12 }) => {
   const { gl, scene } = useThree();
 
   useEffect(() => {
@@ -683,9 +1395,154 @@ export const HeroStudioEnvironment: React.FC<{ dark?: boolean; includeLights?: b
 
   return (
     <>
-      <directionalLight color="#fffaf0" position={[-5.2, 6.2, 5.0]} intensity={0.75} />
+      <directionalLight
+        color="#fffaf0"
+        position={[-5.2, 6.2, 5.0]}
+        intensity={0.75}
+        castShadow={castShadows}
+        shadow-mapSize-width={2048}
+        shadow-mapSize-height={2048}
+        shadow-bias={-0.0004}
+        shadow-normalBias={0.02}
+        shadow-camera-near={0.5}
+        shadow-camera-far={40}
+        shadow-camera-left={-shadowExtent}
+        shadow-camera-right={shadowExtent}
+        shadow-camera-top={shadowExtent}
+        shadow-camera-bottom={-shadowExtent}
+      />
       <directionalLight color="#bae6fd" position={[4.2, 5.2, -5.5]} intensity={0.85} />
       <directionalLight color="#e0f2fe" position={[-6.5, -1.8, 3.8]} intensity={0.35} />
+    </>
+  );
+};
+
+/**
+ * Photorealistic Silicon Studio lighting, warm golden horizon glow dome, atmospheric depth fog,
+ * and dark obsidian wafer stage for GDSII IC layouts and ECAD/PCB assemblies.
+ */
+export const SiliconStudioEnvironment: React.FC<{
+  center: readonly [number, number, number];
+  radius: number;
+  minY: number;
+  pcbMode?: boolean | undefined;
+  dark?: boolean | undefined;
+  shadowDirtyKey?: string | undefined;
+}> = ({ center, radius, minY, pcbMode = false, dark = true, shadowDirtyKey }) => {
+  const { gl, scene, invalidate } = useThree();
+  const pcbBgHex = dark ? "#2e343e" : "#cfd5df";
+  const pcbStageHex = dark ? "#424956" : "#d8dde6";
+
+  useEffect(() => {
+    const prevEnv = scene.environment;
+    const prevBg = scene.background;
+    const prevFog = scene.fog;
+    const prevToneMapping = gl.toneMapping;
+    const prevExposure = gl.toneMappingExposure;
+
+    scene.environment = pcbMode ? getCachedPcbStudioEnv(gl) : getCachedSiliconStudioEnv(gl);
+    scene.background = new THREE.Color(pcbMode ? pcbBgHex : "#22252a");
+    scene.fog = pcbMode ? null : new THREE.FogExp2("#22252a", Math.min(0.014, 0.12 / Math.max(10, radius)));
+    gl.toneMapping = THREE.ACESFilmicToneMapping;
+    gl.toneMappingExposure = pcbMode ? 0.96 : 1.0;
+
+    return () => {
+      scene.environment = prevEnv;
+      scene.background = prevBg;
+      scene.fog = prevFog;
+      gl.toneMapping = prevToneMapping;
+      gl.toneMappingExposure = prevExposure;
+    };
+  }, [gl, scene, radius, pcbMode, pcbBgHex]);
+
+  // Bake static ECAD directional shadow map once per scene/visibility change rather than every frame
+  const [centerX, centerY, centerZ] = center;
+  useEffect(() => {
+    const prevAutoUpdate = gl.shadowMap.autoUpdate;
+    gl.shadowMap.autoUpdate = false;
+    gl.shadowMap.needsUpdate = true;
+    invalidate();
+    const timer = setTimeout(() => {
+      gl.shadowMap.needsUpdate = true;
+      invalidate();
+    }, 120);
+    return () => {
+      clearTimeout(timer);
+      gl.shadowMap.autoUpdate = prevAutoUpdate;
+    };
+  }, [gl, invalidate, centerX, centerY, centerZ, radius, minY, pcbMode, dark, shadowDirtyKey]);
+
+  const domeShaderMat = useMemo(
+    () =>
+      new THREE.ShaderMaterial({
+        vertexShader: SILICON_HORIZON_VERT,
+        fragmentShader: SILICON_HORIZON_FRAG,
+        side: THREE.BackSide,
+        depthWrite: false,
+        fog: false,
+      }),
+    [],
+  );
+
+  useEffect(() => {
+    return () => {
+      domeShaderMat.dispose();
+    };
+  }, [domeShaderMat]);
+
+  const domeRadius = Math.max(90, radius * 6);
+  const stageSpan = Math.max(120, radius * 10);
+  const stageY = minY - Math.max(0.03, radius * 0.002);
+  const shadowExtent = Math.max(14, radius * 1.4);
+
+  return (
+    <>
+      {!pcbMode && (
+        <mesh position={[center[0], center[1], center[2]]} material={domeShaderMat} renderOrder={-10}>
+          <sphereGeometry args={[domeRadius, 48, 32]} />
+        </mesh>
+      )}
+
+      {/* Soft-grey photographic studio tabletop sweep for PCB mode; dark wafer stage for GDSII */}
+      <mesh position={[center[0], stageY, center[2]]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
+        <planeGeometry args={[stageSpan, stageSpan]} />
+        <meshStandardMaterial
+          color={pcbMode ? pcbStageHex : "#1a1d22"}
+          metalness={pcbMode ? 0.02 : 0.12}
+          roughness={pcbMode ? 0.8 : 0.55}
+          envMapIntensity={pcbMode ? 0.35 : 0.4}
+        />
+      </mesh>
+
+      {/* Neutral back studio rim light */}
+      <directionalLight
+        color="#f1f5f9"
+        position={[center[0], center[1] + radius * 0.85, center[2] - radius * 2.0]}
+        intensity={pcbMode ? 0.85 : 0.95}
+      />
+      {/* Balanced 5600K neutral studio key light */}
+      <directionalLight
+        color="#ffffff"
+        position={[center[0] - radius * 0.75, center[1] + radius * 1.55, center[2] + radius * 1.15]}
+        intensity={pcbMode ? 1.25 : 1.35}
+        castShadow
+        shadow-mapSize-width={1024}
+        shadow-mapSize-height={1024}
+        shadow-bias={-0.0004}
+        shadow-normalBias={0.02}
+        shadow-camera-near={0.5}
+        shadow-camera-far={Math.max(60, radius * 6)}
+        shadow-camera-left={-shadowExtent}
+        shadow-camera-right={shadowExtent}
+        shadow-camera-top={shadowExtent}
+        shadow-camera-bottom={-shadowExtent}
+      />
+      {/* Neutral front-right reflector fill */}
+      <directionalLight
+        color="#e2e8f0"
+        position={[center[0] + radius * 1.3, center[1] + radius * 0.85, center[2] + radius * 1.0]}
+        intensity={pcbMode ? 0.65 : 0.55}
+      />
     </>
   );
 };
@@ -1369,7 +2226,15 @@ export const StudioSsaoPass: React.FC<{
       return;
     }
 
-    const composer = new EffectComposer(gl);
+    const renderTarget = gl.capabilities.isWebGL2
+      ? new THREE.WebGLRenderTarget(
+          Math.max(1, initialSizeRef.current.width),
+          Math.max(1, initialSizeRef.current.height),
+          { samples: 4, type: THREE.HalfFloatType },
+        )
+      : undefined;
+
+    const composer = new EffectComposer(gl, renderTarget);
     const renderPass = new RenderPass(scene, camera);
     const ssaoPass = new SSAOPass(
       scene,
@@ -1393,6 +2258,7 @@ export const StudioSsaoPass: React.FC<{
     return () => {
       ssaoPass.dispose();
       composer.dispose();
+      renderTarget?.dispose();
       composerRef.current = null;
       ssaoRef.current = null;
     };

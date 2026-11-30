@@ -268,6 +268,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
     )
     # Exact flags emitted by `generatePyTorchSlurmRecipeExport`
     parser.add_argument("--manifest", type=str, default=None, help="Path to training-recipe.manifest.json")
+    parser.add_argument("--slm-recipe", type=str, default=None, help="Path to SlmTrainingRecipeV1 JSON file")
     parser.add_argument("--base-model", type=str, default="Qwen/Qwen2.5-Coder-1.5B", help="Base model identifier")
     parser.add_argument(
         "--mode",
@@ -384,6 +385,14 @@ def _mine_diskann_infonce_targets(
 
 
 def run_training(args: argparse.Namespace) -> Dict[str, Any]:
+    slm_recipe_arg = getattr(args, "slm_recipe", None)
+    if slm_recipe_arg:
+        from .slm_recipe_runner import run_slm_recipe
+
+        recipe_path = Path(slm_recipe_arg)
+        recipe = json.loads(recipe_path.read_text(encoding="utf-8"))
+        return run_slm_recipe(recipe, Path(args.output_dir))
+
     from .export_adapters import export_all_targets
     from .hf_backbone import extract_lora_and_projection_state_dict, load_and_wrap_hf_model
 

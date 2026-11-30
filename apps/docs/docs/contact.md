@@ -9,6 +9,21 @@ Whether you are deploying ModelScript in an air-gapped engineering enclave, eval
 
 ---
 
+## Request Early Access, Pilot Evaluation, or Share Feedback
+
+Use the form below to request an invite to [modelscript.net](https://modelscript.net), start a Commercial SDK or Enterprise Appliance evaluation, or tell us which engineering formats and workflows you need next:
+
+<WaitlistCapture
+  mode="card"
+  source="contact"
+  default-plan="design-partner"
+  heading="Get in touch with the ModelScript team"
+  description="Whether you want early access, a free design-partner pilot for your models, or enterprise licensing details, leave your email and use case below."
+  submit-label="Send Request"
+/>
+
+---
+
 ## Enterprise, OEM & Air-Gapped Licensing
 
 For Enterprise Edition (`ee/`) evaluation keys, commercial OEM SDK terms, NERC CIP / FDA 21 CFR Part 11 / ITAR enclave deployments, or dedicated language integrations:

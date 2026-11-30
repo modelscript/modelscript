@@ -20,6 +20,11 @@ import type { DiagramData, DiagramEdge, DiagramNode, X6Markup } from "@modelscri
 import { renderPolyglotDiagramToSvg } from "@modelscript/diagram/svg";
 import { x6MarkupToSvg } from "@modelscript/modelica/diagram";
 import { createHighlighter, type Highlighter } from "shiki";
+import {
+  RETRO64_ATOPILE_CODE,
+  RETRO64_GERBER_CODE,
+  RETRO64_KICAD_PCB,
+} from "../../../packages/editor/src/workbench/pcb-retro64-examples.js";
 import { LANGUAGES } from "../docs/.vitepress/theme/data/languages.js";
 
 // Seed Math.random deterministically so layout engines (e.g. ELK tie-breaking) produce identical SVGs across --check runs.
@@ -32,6 +37,8 @@ Math.random = () => {
 const require = createRequire(import.meta.url);
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const outputPath = path.resolve(__dirname, "../docs/.vitepress/theme/data/language-examples.generated.json");
+
+import { buildXgoDuckUrdfExample, buildXgoDuckUsdExample } from "./xgoduck-meshes.js";
 
 export interface CompanionFileSpec {
   filename: string;
@@ -1174,223 +1181,7 @@ Ti-6Al-4V Aerospace Actuator Bracket Static Stress Study
 *END STEP`,
   },
 
-  usd: {
-    filename: "RoboticManipulator.usda",
-    title: "OpenUSD UsdPhysics & UsdShade 6-DOF Articulated Cobot Stage",
-    description:
-      "Full OpenUSD stage with PhysicsScene, metallic/carbon UsdPreviewSurface materials, multi-link UsdGeom solids, inertial tensors, revolute & prismatic gripper joints, and time-sampled trajectories.",
-    viewLabel: "3D PBR Digital Twin Stage & UsdPhysics DAG",
-    code: `#usda 1.0
-(
-    defaultPrim = "IndustrialArm"
-    metersPerUnit = 1.0
-    upAxis = "Z"
-    startTimeCode = 0.0
-    endTimeCode = 2.0
-)
-
-def PhysicsScene "PhysicsScene"
-{
-    vector3f physics:gravityDirection = (0.0, 0.0, -1.0)
-    float physics:gravityMagnitude = 9.81
-}
-
-def Scope "Materials"
-{
-    def Material "BrushedAluminum"
-    {
-        token outputs:surface.connect = </Materials/BrushedAluminum/Surface.outputs:surface>
-        def Shader "Surface"
-        {
-            uniform token info:id = "UsdPreviewSurface"
-            color3f inputs:diffuseColor = (0.76, 0.80, 0.85)
-            float inputs:metallic = 0.85
-            float inputs:roughness = 0.28
-            token outputs:surface
-        }
-    }
-
-    def Material "AnodizedCobalt"
-    {
-        token outputs:surface.connect = </Materials/AnodizedCobalt/Surface.outputs:surface>
-        def Shader "Surface"
-        {
-            uniform token info:id = "UsdPreviewSurface"
-            color3f inputs:diffuseColor = (0.14, 0.44, 0.82)
-            float inputs:metallic = 0.72
-            float inputs:roughness = 0.24
-            token outputs:surface
-        }
-    }
-
-    def Material "CarbonFiber"
-    {
-        token outputs:surface.connect = </Materials/CarbonFiber/Surface.outputs:surface>
-        def Shader "Surface"
-        {
-            uniform token info:id = "UsdPreviewSurface"
-            color3f inputs:diffuseColor = (0.14, 0.16, 0.20)
-            float inputs:metallic = 0.25
-            float inputs:roughness = 0.40
-            token outputs:surface
-        }
-    }
-
-    def Material "SafetyAmber"
-    {
-        token outputs:surface.connect = </Materials/SafetyAmber/Surface.outputs:surface>
-        def Shader "Surface"
-        {
-            uniform token info:id = "UsdPreviewSurface"
-            color3f inputs:diffuseColor = (0.92, 0.56, 0.12)
-            float inputs:metallic = 0.35
-            float inputs:roughness = 0.30
-            token outputs:surface
-        }
-    }
-}
-
-def Xform "IndustrialArm" (
-    kind = "assembly"
-)
-{
-    def Xform "base_link" (
-        prepend apiSchemas = ["PhysicsRigidBodyAPI", "PhysicsMassAPI"]
-    )
-    {
-        bool physics:rigidBodyEnabled = true
-        float physics:mass = 14.5
-        float3 physics:diagonalInertia = (0.85, 0.85, 0.62)
-
-        def Cylinder "pedestal_column"
-        {
-            double radius = 0.14
-            double height = 0.28
-            uniform token axis = "Z"
-            rel material:binding = </Materials/CarbonFiber>
-            double3 xformOp:translate = (0.0, 0.0, 0.14)
-            uniform token[] xformOpOrder = ["xformOp:translate"]
-        }
-    }
-
-    def Xform "shoulder_link" (
-        prepend apiSchemas = ["PhysicsRigidBodyAPI", "PhysicsMassAPI"]
-    )
-    {
-        bool physics:rigidBodyEnabled = true
-        float physics:mass = 6.2
-        float3 physics:diagonalInertia = (0.28, 0.28, 0.18)
-        double3 xformOp:translate = (0.0, 0.0, 0.32)
-        uniform token[] xformOpOrder = ["xformOp:translate"]
-
-        def Cylinder "turret_housing"
-        {
-            double radius = 0.10
-            double height = 0.16
-            uniform token axis = "Z"
-            rel material:binding = </Materials/AnodizedCobalt>
-        }
-    }
-
-    def Xform "upper_arm" (
-        prepend apiSchemas = ["PhysicsRigidBodyAPI", "PhysicsMassAPI"]
-    )
-    {
-        bool physics:rigidBodyEnabled = true
-        float physics:mass = 4.8
-        float3 physics:diagonalInertia = (0.42, 0.42, 0.08)
-        double3 xformOp:translate.timeSamples = {
-            0.0: (0.0, 0.0, 0.62),
-            1.0: (0.06, 0.0, 0.64),
-            2.0: (0.0, 0.0, 0.62),
-        }
-        uniform token[] xformOpOrder = ["xformOp:translate"]
-
-        def Capsule "upper_arm_tube"
-        {
-            double radius = 0.055
-            double height = 0.44
-            uniform token axis = "Z"
-            rel material:binding = </Materials/BrushedAluminum>
-        }
-    }
-
-    def Xform "forearm_link" (
-        prepend apiSchemas = ["PhysicsRigidBodyAPI", "PhysicsMassAPI"]
-    )
-    {
-        bool physics:rigidBodyEnabled = true
-        float physics:mass = 3.1
-        float3 physics:diagonalInertia = (0.22, 0.22, 0.05)
-        double3 xformOp:translate = (0.22, 0.0, 0.88)
-        float xformOp:rotateY = 65.0
-        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateY"]
-
-        def Capsule "forearm_tube"
-        {
-            double radius = 0.042
-            double height = 0.38
-            uniform token axis = "Z"
-            rel material:binding = </Materials/BrushedAluminum>
-        }
-    }
-
-    def Xform "wrist_gripper" (
-        prepend apiSchemas = ["PhysicsRigidBodyAPI", "PhysicsMassAPI"]
-    )
-    {
-        bool physics:rigidBodyEnabled = true
-        float physics:mass = 1.4
-        float3 physics:diagonalInertia = (0.04, 0.04, 0.03)
-        double3 xformOp:translate = (0.44, 0.0, 0.96)
-        uniform token[] xformOpOrder = ["xformOp:translate"]
-
-        def Cube "gripper_palm"
-        {
-            double size = 0.10
-            double3 xformOp:scale = (1.1, 1.4, 0.55)
-            uniform token[] xformOpOrder = ["xformOp:scale"]
-            rel material:binding = </Materials/SafetyAmber>
-        }
-    }
-
-    def PhysicsRevoluteJoint "waist_yaw_joint"
-    {
-        rel physics:body0 = </IndustrialArm/base_link>
-        rel physics:body1 = </IndustrialArm/shoulder_link>
-        uniform token physics:axis = "Z"
-        float physics:lowerLimit = -180.0
-        float physics:upperLimit = 180.0
-    }
-
-    def PhysicsRevoluteJoint "shoulder_pitch_joint"
-    {
-        rel physics:body0 = </IndustrialArm/shoulder_link>
-        rel physics:body1 = </IndustrialArm/upper_arm>
-        uniform token physics:axis = "Y"
-        float physics:lowerLimit = -95.0
-        float physics:upperLimit = 95.0
-    }
-
-    def PhysicsRevoluteJoint "elbow_pitch_joint"
-    {
-        rel physics:body0 = </IndustrialArm/upper_arm>
-        rel physics:body1 = </IndustrialArm/forearm_link>
-        uniform token physics:axis = "Y"
-        float physics:lowerLimit = -135.0
-        float physics:upperLimit = 135.0
-    }
-
-    def PhysicsRevoluteJoint "wrist_pitch_joint"
-    {
-        rel physics:body0 = </IndustrialArm/forearm_link>
-        rel physics:body1 = </IndustrialArm/wrist_gripper>
-        uniform token physics:axis = "Y"
-        float physics:lowerLimit = -120.0
-        float physics:upperLimit = 120.0
-    }
-}`,
-  },
+  usd: buildXgoDuckUsdExample(),
 
   csv: {
     filename: "BatteryPackDriveCycle.csv",
@@ -2863,213 +2654,7 @@ WASTE_ACCEPTANCE
   2014 190000`,
   },
 
-  urdf: {
-    filename: "ArticulatedArm3Dof.urdf",
-    title: "ROS URDF 6-DOF Collaborative Manipulator + Mimic Parallel Gripper",
-    description:
-      "Physically valid multi-material 6-DOF cobot kinematic chain with positive-definite inertia tensors, matching collision/visual geometries, revolute joint limits, and mimic parallel gripper jaws.",
-    viewLabel: "URDF 3D Kinematics, Inertia Tensor & Joint Tree",
-    code: `<?xml version="1.0"?>
-<robot name="articulated_arm_3dof">
-  <material name="carbon_dark"><color rgba="0.14 0.16 0.20 1.0" /></material>
-  <material name="cobalt_blue"><color rgba="0.14 0.44 0.82 1.0" /></material>
-  <material name="brushed_alu"><color rgba="0.76 0.80 0.86 1.0" /></material>
-  <material name="safety_amber"><color rgba="0.92 0.56 0.12 1.0" /></material>
-
-  <link name="base_pedestal">
-    <inertial>
-      <origin xyz="0 0 0.12" rpy="0 0 0" />
-      <mass value="12.0" />
-      <inertia ixx="0.14" ixy="0" ixz="0" iyy="0.14" iyz="0" izz="0.18" />
-    </inertial>
-    <visual>
-      <origin xyz="0 0 0.12" rpy="0 0 0" />
-      <geometry><cylinder radius="0.14" length="0.24" /></geometry>
-      <material name="carbon_dark" />
-    </visual>
-    <collision>
-      <origin xyz="0 0 0.12" rpy="0 0 0" />
-      <geometry><cylinder radius="0.14" length="0.24" /></geometry>
-    </collision>
-  </link>
-
-  <link name="waist_turret">
-    <inertial>
-      <origin xyz="0 0 0.08" rpy="0 0 0" />
-      <mass value="5.4" />
-      <inertia ixx="0.045" ixy="0" ixz="0" iyy="0.045" iyz="0" izz="0.052" />
-    </inertial>
-    <visual>
-      <origin xyz="0 0 0.08" rpy="0 0 0" />
-      <geometry><cylinder radius="0.095" length="0.16" /></geometry>
-      <material name="cobalt_blue" />
-    </visual>
-    <collision>
-      <origin xyz="0 0 0.08" rpy="0 0 0" />
-      <geometry><cylinder radius="0.095" length="0.16" /></geometry>
-    </collision>
-  </link>
-
-  <link name="upper_arm">
-    <inertial>
-      <origin xyz="0 0 0.24" rpy="0 0 0" />
-      <mass value="4.6" />
-      <inertia ixx="0.092" ixy="0" ixz="0" iyy="0.092" iyz="0" izz="0.014" />
-    </inertial>
-    <visual>
-      <origin xyz="0 0 0.24" rpy="0 0 0" />
-      <geometry><cylinder radius="0.052" length="0.48" /></geometry>
-      <material name="brushed_alu" />
-    </visual>
-    <collision>
-      <origin xyz="0 0 0.24" rpy="0 0 0" />
-      <geometry><cylinder radius="0.052" length="0.48" /></geometry>
-    </collision>
-  </link>
-
-  <link name="forearm_wrist">
-    <inertial>
-      <origin xyz="0 0 0.19" rpy="0 0 0" />
-      <mass value="2.8" />
-      <inertia ixx="0.036" ixy="0" ixz="0" iyy="0.036" iyz="0" izz="0.008" />
-    </inertial>
-    <visual>
-      <origin xyz="0 0 0.19" rpy="0 0 0" />
-      <geometry><cylinder radius="0.040" length="0.38" /></geometry>
-      <material name="brushed_alu" />
-    </visual>
-    <collision>
-      <origin xyz="0 0 0.19" rpy="0 0 0" />
-      <geometry><cylinder radius="0.040" length="0.38" /></geometry>
-    </collision>
-  </link>
-
-  <link name="wrist_roll_hub">
-    <inertial>
-      <origin xyz="0 0 0.05" rpy="0 0 0" />
-      <mass value="1.2" />
-      <inertia ixx="0.006" ixy="0" ixz="0" iyy="0.006" iyz="0" izz="0.005" />
-    </inertial>
-    <visual>
-      <origin xyz="0 0 0.05" rpy="0 0 0" />
-      <geometry><cylinder radius="0.038" length="0.10" /></geometry>
-      <material name="cobalt_blue" />
-    </visual>
-    <collision>
-      <origin xyz="0 0 0.05" rpy="0 0 0" />
-      <geometry><cylinder radius="0.038" length="0.10" /></geometry>
-    </collision>
-  </link>
-
-  <link name="gripper_palm">
-    <inertial>
-      <origin xyz="0 0 0.03" rpy="0 0 0" />
-      <mass value="0.85" />
-      <inertia ixx="0.003" ixy="0" ixz="0" iyy="0.004" iyz="0" izz="0.003" />
-    </inertial>
-    <visual>
-      <origin xyz="0 0 0.03" rpy="0 0 0" />
-      <geometry><box size="0.08 0.12 0.05" /></geometry>
-      <material name="safety_amber" />
-    </visual>
-    <collision>
-      <origin xyz="0 0 0.03" rpy="0 0 0" />
-      <geometry><box size="0.08 0.12 0.05" /></geometry>
-    </collision>
-  </link>
-
-  <link name="finger_left">
-    <inertial>
-      <origin xyz="0 0 0.04" rpy="0 0 0" />
-      <mass value="0.18" />
-      <inertia ixx="0.0004" ixy="0" ixz="0" iyy="0.0004" iyz="0" izz="0.0002" />
-    </inertial>
-    <visual>
-      <origin xyz="0 0 0.04" rpy="0 0 0" />
-      <geometry><box size="0.02 0.015 0.08" /></geometry>
-      <material name="carbon_dark" />
-    </visual>
-    <collision>
-      <origin xyz="0 0 0.04" rpy="0 0 0" />
-      <geometry><box size="0.02 0.015 0.08" /></geometry>
-    </collision>
-  </link>
-
-  <link name="finger_right">
-    <inertial>
-      <origin xyz="0 0 0.04" rpy="0 0 0" />
-      <mass value="0.18" />
-      <inertia ixx="0.0004" ixy="0" ixz="0" iyy="0.0004" iyz="0" izz="0.0002" />
-    </inertial>
-    <visual>
-      <origin xyz="0 0 0.04" rpy="0 0 0" />
-      <geometry><box size="0.02 0.015 0.08" /></geometry>
-      <material name="carbon_dark" />
-    </visual>
-    <collision>
-      <origin xyz="0 0 0.04" rpy="0 0 0" />
-      <geometry><box size="0.02 0.015 0.08" /></geometry>
-    </collision>
-  </link>
-
-  <joint name="j1_waist_yaw" type="revolute">
-    <parent link="base_pedestal" />
-    <child link="waist_turret" />
-    <origin xyz="0 0 0.24" rpy="0 0 0" />
-    <axis xyz="0 0 1" />
-    <limit lower="-3.14" upper="3.14" effort="180" velocity="2.5" />
-  </joint>
-
-  <joint name="j2_shoulder_pitch" type="revolute">
-    <parent link="waist_turret" />
-    <child link="upper_arm" />
-    <origin xyz="0 0 0.16" rpy="0 0 0" />
-    <axis xyz="0 1 0" />
-    <limit lower="-1.57" upper="1.57" effort="140" velocity="2.2" />
-  </joint>
-
-  <joint name="j3_elbow_pitch" type="revolute">
-    <parent link="upper_arm" />
-    <child link="forearm_wrist" />
-    <origin xyz="0 0 0.48" rpy="0 0 0" />
-    <axis xyz="0 1 0" />
-    <limit lower="-2.20" upper="2.20" effort="95" velocity="3.0" />
-  </joint>
-
-  <joint name="j4_wrist_roll" type="revolute">
-    <parent link="forearm_wrist" />
-    <child link="wrist_roll_hub" />
-    <origin xyz="0 0 0.38" rpy="0 0 0" />
-    <axis xyz="0 0 1" />
-    <limit lower="-3.14" upper="3.14" effort="45" velocity="4.0" />
-  </joint>
-
-  <joint name="j5_wrist_pitch" type="revolute">
-    <parent link="wrist_roll_hub" />
-    <child link="gripper_palm" />
-    <origin xyz="0 0 0.10" rpy="0 0 0" />
-    <axis xyz="0 1 0" />
-    <limit lower="-1.75" upper="1.75" effort="35" velocity="3.5" />
-  </joint>
-
-  <joint name="j_finger_left" type="prismatic">
-    <parent link="gripper_palm" />
-    <child link="finger_left" />
-    <origin xyz="0 0.035 0.055" rpy="0 0 0" />
-    <axis xyz="0 1 0" />
-    <limit lower="-0.02" upper="0.02" effort="40" velocity="0.2" />
-  </joint>
-
-  <joint name="j_finger_right" type="prismatic">
-    <parent link="gripper_palm" />
-    <child link="finger_right" />
-    <origin xyz="0 -0.035 0.055" rpy="0 0 0" />
-    <axis xyz="0 1 0" />
-    <limit lower="-0.02" upper="0.02" effort="40" velocity="0.2" />
-    <mimic joint="j_finger_left" multiplier="-1.0" offset="0.0" />
-  </joint>
-</robot>`,
-  },
+  urdf: buildXgoDuckUrdfExample(),
 
   plcopen: {
     filename: "DuplexPumpStation.st",
@@ -4548,58 +4133,21 @@ TR = "Z1P OR 51P1T"`,
   },
 
   atopile: {
-    filename: "RCLowPassFilter.ato",
-    title: "atopile Code-First Hardware Schematic & MNA Filter",
+    filename: "Retro64AudioPower.ato",
+    title: "Retro 8-Bit Audio & Power Rail Subsystem (Auto-Layout → PCB Tapeout)",
     description:
-      "Declarative electronics module connecting a 5V source, 1k resistor, and 100nF capacitor across signal nets.",
-    viewLabel: "atopile Circuit Netlist Schematic",
-    code: `module RCLowPass:
-    signal vin
-    signal vout
-    signal gnd
-
-    v1 = new VoltageSource
-    r1 = new Resistor
-    c1 = new Capacitor
-    v1.voltage = 5V
-    r1.resistance = 1kohm
-    c1.capacitance = 100nF
-
-    v1.p1 ~ vin
-    v1.p2 ~ gnd
-    vin ~> r1 ~> vout
-    vout ~> c1 ~> gnd`,
+      "Declarative atopile hardware module for a C64-inspired +5V/+12V power rail and SID-class analog filter, auto-placed, auto-routed, and taped out to Gerber/IPC-2581/ODB++ and 3D PCBA.",
+    viewLabel: "3D Auto-Laid-Out PCBA & Tapeout",
+    code: RETRO64_ATOPILE_CODE.trim(),
   },
 
   kicad: {
-    filename: "VoltageDivider.kicad_sch",
-    title: "KiCad 8 S-Expression Schematic Netlist",
+    filename: "Retro64_Mainboard.kicad_pcb",
+    title: "C64-Inspired 8-Bit Home Computer Mainboard (3D PCBA & Flythrough)",
     description:
-      "KiCad schematic sheet with embedded library symbol definitions, SMD footprints, and labeled net connections.",
-    viewLabel: "KiCad Schematic Symbols & Net Graph",
-    code: `(kicad_sch
-  (version 20231120)
-  (lib_symbols
-    (symbol "Device:R"
-      (symbol "R_1_1"
-        (pin passive line (at 0 3.81 270) (length 1.27) (name "~") (number "1"))
-        (pin passive line (at 0 -3.81 90) (length 1.27) (name "~") (number "2"))
-      )
-    )
-  )
-  (symbol (lib_id "Device:R") (at 50 50 0)
-    (property "Reference" "R1")
-    (property "Value" "10k")
-    (property "Footprint" "Resistor_SMD:R_0603")
-  )
-  (symbol (lib_id "Device:R") (at 70 50 0)
-    (property "Reference" "R2")
-    (property "Value" "4.7k")
-    (property "Footprint" "Resistor_SMD:R_0603")
-  )
-  (label "VCC" (at 50 46.19 0))
-  (label "GND" (at 50 53.81 0))
-)`,
+      "Cleanroom retro 8-bit motherboard with 6510-class DIP-40 MPU, shielded VIC-II video controller, SID 6581 audio, dual CIAs, 64KB DRAM bank, TO-220 heatsink, gold edge connectors, and live Gerber/IPC-2581/ODB++ tapeout.",
+    viewLabel: "3D Populated PCBA & Flythrough",
+    code: RETRO64_KICAD_PCB.trim(),
   },
 
   vhdl: {
@@ -4628,28 +4176,19 @@ end architecture rtl;`,
   },
 
   verilog: {
-    filename: "AluStage.v",
-    title: "IEEE 1364 Verilog Synchronous ALU Pipeline",
-    description: "Synthesizable Verilog module with clocked opcode execution and combinational zero-flag output.",
-    viewLabel: "Verilog Module & Port Datapath",
-    code: `module alu_stage (
-  input  wire       clk,
-  input  wire [3:0] a,
-  input  wire [3:0] b,
-  input  wire [1:0] op,
-  output reg  [3:0] y,
-  output wire       zero
-);
-  always @(posedge clk) begin
-    case (op)
-      2'b00: y <= a + b;
-      2'b01: y <= a - b;
-      2'b10: y <= a & b;
-      default: y <= a | b;
-    endcase
-  end
-  assign zero = (y == 4'b0000);
-endmodule`,
+    filename: "cpu.v",
+    title: "MOS 6502 Microprocessor RTL (Arlet Ottens)",
+    description:
+      "Full synthesizable 8-bit MOS 6502 CPU core with companion BCD ALU, compiled in-browser to cleanroom GDSII, STA, electro-thermal signoff & 3D silicon flythrough.",
+    viewLabel: "6502 RTL → Cleanroom GDSII & 3D Flythrough",
+    code: fs.readFileSync(path.resolve(__dirname, "fixtures/verilog-6502/cpu.v"), "utf8").trimEnd(),
+    companionFiles: [
+      {
+        filename: "ALU.v",
+        langSlug: "verilog",
+        code: fs.readFileSync(path.resolve(__dirname, "fixtures/verilog-6502/ALU.v"), "utf8").trimEnd(),
+      },
+    ],
   },
 
   stl: {
@@ -4714,24 +4253,12 @@ f 2 3 7 6`,
   },
 
   gerber: {
-    filename: "TopCopperTrace.gbr",
-    title: "RS-274X Gerber 2D PCB Copper Artwork",
-    description: "Extended Gerber aperture definitions, flashed SMD pads, and interpolated copper trace routing.",
-    viewLabel: "2D PCB Copper Artwork & Trace Preview",
-    code: `%FSLAX36Y36*%
-%MOMM*%
-%ADD10C,0.4000*%
-%ADD11R,1.2000X0.8000*%
-G04 Top Copper Signal Layer*
-D11*
-X10000000Y10000000D03*
-X30000000Y20000000D03*
-D10*
-X10000000Y10000000D02*
-X20000000Y10000000D01*
-X20000000Y20000000D01*
-X30000000Y20000000D01*
-M02*`,
+    filename: "Retro64_TopCopper.gbr",
+    title: "C64-Inspired Top Copper (F.Cu) Bus & DIP-40 Gerber Artwork",
+    description:
+      "RS-274X photoplotter copper artwork with DIP-40 through-hole pad rows, gold-finger user-port pads, 4-bit parallel data bus, and +5V power trunk with 3D copper stackup and IPC-2221 DFM.",
+    viewLabel: "3D Copper Stackup & Flythrough",
+    code: RETRO64_GERBER_CODE.trim(),
   },
 
   dxf: {
@@ -7270,11 +6797,19 @@ async function renderExampleSvgs(slug: string, code: string): Promise<{ svgDark:
       const axioms = tree
         ? lowerCstToAxioms(tree.rootNode as unknown as Parameters<typeof lowerCstToAxioms>[0], code)
         : [];
-      let inferredSubClassOf: Array<{ sub: string; sup: string }> | undefined;
+      let inferredSubClassOf: Array<{ subClassIri: string; superClassIri: string }> | undefined;
       try {
-        const reasoner = new Owl2TableauReasoner(axioms as Parameters<typeof Owl2TableauReasoner>[0]);
-        const cls = reasoner.classify();
-        inferredSubClassOf = cls?.inferredSubClassOf;
+        const reasoner = new Owl2TableauReasoner(axioms as ConstructorParameters<typeof Owl2TableauReasoner>[0]);
+        const pairs: Array<{ subClassIri: string; superClassIri: string }> = [];
+        for (const cls of reasoner.classes) {
+          if (cls === "owl:Thing" || cls === "owl:Nothing") continue;
+          for (const sup of reasoner.getSuperClasses(cls)) {
+            if (sup !== "owl:Thing" && sup !== cls) {
+              pairs.push({ subClassIri: cls, superClassIri: sup });
+            }
+          }
+        }
+        if (pairs.length > 0) inferredSubClassOf = pairs;
       } catch {
         // Fallback to asserted-only diagram if reasoner is unavailable
       }
@@ -7282,7 +6817,7 @@ async function renderExampleSvgs(slug: string, code: string): Promise<{ svgDark:
         ax: unknown,
         root: undefined,
         view: string,
-        opts?: { inferredSubClassOf?: Array<{ sub: string; sup: string }> },
+        opts?: { inferredSubClassOf?: Array<{ subClassIri: string; superClassIri: string }> },
       ) => DiagramData;
       const data = buildOwl(axioms, undefined, "All", inferredSubClassOf ? { inferredSubClassOf } : undefined);
       return renderBothThemesFromDiagramData(data);
@@ -9151,16 +8686,16 @@ async function renderExampleSvgs(slug: string, code: string): Promise<{ svgDark:
           e5: "export netlist",
         },
         verilog: {
-          n1: ["module alu_stage", "«IEEE 1364 Ports»", ["clk, a[3:0], b[3:0]", "op[1:0], y[3:0], zero"]],
-          n2: ["always @(posedge clk)", "«Sequential Block»", ["4-op ALU case mux", "Non-blocking <="]],
-          n3: ["assign zero", "«Combinational»", ["zero = (y == 4'b0000)", "4-state 0/1/X/Z"]],
-          n4: ["Event-Driven Sim", "«VCD Trajectory»", ["Clocked setup/hold", "Delta-cycle resolved"]],
-          n5: ["Hardware-in-Loop", "«SPICE / SysML2»", ["Digital control core", "Co-simulation ready"]],
-          e1: "posedge clk",
-          e2: "mux y",
-          e3: "zero detect",
-          e4: "VCD dump",
-          e5: "mixed-signal",
+          n1: ["module cpu (6502)", "«IEEE 1364 Top»", ["AB[15:0], DI/DO[7:0]", "PC, AXYS[3:0], IR, P"]],
+          n2: ["module ALU (BCD)", "«Companion RTL»", ["8-bit add/sub/logic", "Carry, Half-Carry, V/Z/N"]],
+          n3: ["WASM AIG Synth", "«3,142 Std Cells»", ["Electrostatic PnR", "4-Layer M1-M4 Router"]],
+          n4: ["Cleanroom GDSII", "«0 DRC · 964 KB»", ["Affine PVT STA", "2D Thermal & IR Drop"]],
+          n5: ["3D Silicon Tour", "«19 Camera Stops»", ["Metal Stack & Vias", "Critical Path Overlay"]],
+          e1: "ALU port map",
+          e2: "AIG + techmap",
+          e3: "place & route",
+          e4: "STA + thermal",
+          e5: "3D flythrough",
         },
         stl: {
           n1: ["calibration_tetra", "«ASCII STL Solid»", ["4 Triangular Facets", "Outward unit normals"]],

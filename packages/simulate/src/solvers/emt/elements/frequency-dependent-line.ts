@@ -232,7 +232,7 @@ export function createFdLineState(config: FrequencyDependentLineConfig, dt: numb
         // Integration of c / (s - a):
         const alpha = Math.exp(pr.pole * dt);
         const beta0 = (pr.residue / pr.pole) * (alpha - 1.0);
-        gc += Math.abs(beta0);
+        gc += beta0;
       } else {
         gc += pr.residue * dt * 0.5;
       }

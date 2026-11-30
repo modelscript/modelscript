@@ -65,6 +65,10 @@ function exprToModelica(expr: VerilogExpr): string {
       return `{${expr.elements.map(exprToModelica).join(", ")}}`;
     case "replicate":
       return `fill(${expr.elements.map(exprToModelica).join(", ")}, ${exprToModelica(expr.count)})`;
+    case "call":
+      return `${expr.name.replace(/^\$/, "")}(${expr.args.map(exprToModelica).join(", ")})`;
+    case "member":
+      return `${exprToModelica(expr.target)}.${expr.field}`;
   }
 }
 
@@ -111,6 +115,8 @@ function stmtToModelicaLines(stmt: VerilogStmt, indent: string, usePrevious: boo
       lines.push(`${indent}end if;`);
       return lines;
     }
+    case "for":
+      return stmtToModelicaLines(stmt.body, indent, usePrevious);
   }
 }
 

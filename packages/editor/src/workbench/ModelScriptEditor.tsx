@@ -81,6 +81,7 @@ export interface ModelScriptEditorProps {
   dataUrl?: DataUrl | null | undefined;
   initialCode?: string | undefined;
   embed?: boolean | undefined;
+  readOnly?: boolean | undefined;
   initialDialect?: string | undefined;
   initialLanguage?: string | undefined;
   initialView?: string | undefined;
@@ -506,9 +507,16 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
     }
     return undefined;
   }, [props.isVrMode, vrQuickEditOpen]);
-  const [mobileTab, setMobileTab] = useState<MobileTab>(
-    initialIsCad ? "cad" : initialIsPlot ? "results" : initialViewMode === View.CODE ? "code" : "diagram",
-  );
+  const initialMobileTab: MobileTab = initialIsCad
+    ? "cad"
+    : initialIsPlot
+      ? "results"
+      : initialIsInspector
+        ? "inspector"
+        : initialViewMode === View.CODE
+          ? "code"
+          : "diagram";
+  const [mobileTab, setMobileTab] = useState<MobileTab>(initialMobileTab);
   const [lastLoadedContent, setLastLoadedContent] = useState<string>(baseContent);
   const editorRef = useRef(editor);
   const lastLoadedContentRef = useRef(lastLoadedContent);
@@ -545,6 +553,12 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
   const diagramEditorRef = useRef<DiagramEditorHandle>(null);
   const [loadingProgress, setLoadingProgress] = useState(0);
   const [loadingMessage, setLoadingMessage] = useState("Loading…");
+  const [lspError, setLspError] = useState<string | null>(null);
+  const [lspRetryCount, setLspRetryCount] = useState(0);
+  const contentRef = useRef(content);
+  contentRef.current = content;
+  const dialectRef = useRef(dialect);
+  dialectRef.current = dialect;
   const [isDiagramLoading, setIsDiagramLoading] = useState(false);
   const [treeVisible, setTreeVisible] = useState(props.showLeftSidebar ?? !props.embed);
   useEffect(() => {
@@ -554,6 +568,10 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
   }, [props.showLeftSidebar]);
   const [windowWidth, setWindowWidth] = useState(typeof window !== "undefined" ? window.innerWidth : 1200);
   const [windowHeight, setWindowHeight] = useState(typeof window !== "undefined" ? window.innerHeight : 800);
+  const windowWidthRef = useRef(windowWidth);
+  const windowHeightRef = useRef(windowHeight);
+  windowWidthRef.current = windowWidth;
+  windowHeightRef.current = windowHeight;
   const DEFAULT_SPLIT_RATIO = 0.62;
   const [splitRatio, setSplitRatio] = useState(DEFAULT_SPLIT_RATIO);
   const [contextVersion, setContextVersion] = useState(0);
@@ -602,42 +620,56 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
       const activeSplit = splitOverride !== undefined ? splitOverride : Boolean(props.isSplit);
       const splitMode =
         props.splitOrientation === "rows" ||
-        (props.splitOrientation !== "columns" && windowWidth < 960 && windowHeight >= 560)
+        (props.splitOrientation !== "columns" && windowWidthRef.current < 960 && windowHeightRef.current >= 560)
           ? View.SPLIT_ROWS
           : View.SPLIT_COLUMNS;
+      const splitMobileTab: MobileTab =
+        props.initialVisualizerSubview === "3d"
+          ? "cad"
+          : props.initialVisualizerSubview === "simulation"
+            ? "results"
+            : props.initialVisualizerSubview === "inspector" || props.initialVisualizerSubview === "studio"
+              ? "inspector"
+              : "diagram";
 
       if (targetView === "code-only" || targetView === "code") {
         setView(View.CODE);
         setShowCadView(false);
         setShowResultsView(false);
         setShowAnalysisView(false);
+        setMobileTab("code");
       } else if (targetView === "diagram-only" || targetView === "diagram") {
         setView(activeSplit ? splitMode : View.DIAGRAM);
         setShowCadView(false);
         setShowResultsView(false);
         setShowAnalysisView(false);
+        setMobileTab("diagram");
       } else if (targetView === "cad-only" || targetView === "cad" || targetView === "3d") {
         setView(activeSplit ? splitMode : View.DIAGRAM);
         setShowCadView(true);
         setShowResultsView(false);
         setShowAnalysisView(false);
+        setMobileTab("cad");
       } else if (targetView === "plot-only" || targetView === "plot" || targetView === "simulation") {
         setView(activeSplit ? splitMode : View.DIAGRAM);
         setShowCadView(false);
         setShowResultsView(true);
         setShowAnalysisView(false);
+        setMobileTab("results");
       } else if (targetView === "studio") {
         setView(activeSplit ? splitMode : View.DIAGRAM);
         setShowCadView(false);
         setShowResultsView(false);
         setShowAnalysisView(true);
         setRequestedInspectorSubtab("studio");
+        setMobileTab("inspector");
       } else if (targetView === "inspector") {
         setView(activeSplit ? splitMode : View.DIAGRAM);
         setShowCadView(false);
         setShowResultsView(false);
         setShowAnalysisView(true);
         setRequestedInspectorSubtab("domain");
+        setMobileTab("inspector");
       } else if (targetView === "split" || targetView === "split-columns") {
         setView(targetView === "split" ? splitMode : View.SPLIT_COLUMNS);
         setShowCadView(props.initialVisualizerSubview === "3d");
@@ -648,6 +680,7 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
         if (props.initialVisualizerSubview === "studio") {
           setRequestedInspectorSubtab("studio");
         }
+        setMobileTab(splitMobileTab);
       } else if (targetView === "split-rows") {
         setView(View.SPLIT_ROWS);
         setShowCadView(props.initialVisualizerSubview === "3d");
@@ -658,9 +691,10 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
         if (props.initialVisualizerSubview === "studio") {
           setRequestedInspectorSubtab("studio");
         }
+        setMobileTab(splitMobileTab);
       }
     },
-    [props.isSplit, props.splitOrientation, props.initialVisualizerSubview, windowWidth, windowHeight],
+    [props.isSplit, props.splitOrientation, props.initialVisualizerSubview],
   );
 
   useEffect(() => {
@@ -885,6 +919,19 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
     pscadExports,
     setLocalSimulationData,
     cadComponents,
+    cadCameraTour,
+    cadCallouts,
+    pcbSolderMaskColor,
+    setPcbSolderMaskColor,
+    pcbDetailLevel,
+    setPcbDetailLevel,
+    pcbHeatmapEnabled,
+    setPcbHeatmapEnabled,
+    pcbAnalysisMode,
+    setPcbAnalysisMode,
+    pcbTargetNets,
+    setPcbTargetNets,
+    pcbAvailableNets,
     gdtOverlay,
     vtkBuffer,
     editorValue,
@@ -1344,11 +1391,23 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
   }, [treeVisible, props.embed]);
 
   useEffect(() => {
+    if (editor && props.readOnly !== undefined) {
+      editor.updateOptions({ readOnly: Boolean(props.readOnly) });
+    }
+  }, [editor, props.readOnly]);
+
+  useEffect(() => {
+    let cancelled = false;
+    const disposables: Array<{ dispose(): void }> = [];
     const init = async () => {
       if (isInitialized.current) return;
       isInitialized.current = true;
+      setLspError(null);
+      const activeContent = contentRef.current;
+      const activeDialect = dialectRef.current;
+      const activeDocumentUri = documentUriRef.current;
       const isEmptyWorkspace =
-        props.projectFiles !== undefined && Object.keys(props.projectFiles).length === 0 && !content.trim();
+        props.projectFiles !== undefined && Object.keys(props.projectFiles).length === 0 && !activeContent.trim();
       if (isEmptyWorkspace) {
         setLoadingProgress(100);
         setLoadingMessage("Ready");
@@ -1359,34 +1418,46 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
       }
 
       try {
-        const conn = await startLsp(dialect);
-        conn.onNotification("modelscript/projectTreeChanged", () => {
-          if (
-            isSpatialEditPending.current ||
-            (lastDiagramEditTimeRef.current > 0 && Date.now() - lastDiagramEditTimeRef.current < 1000)
-          ) {
-            isSpatialEditPending.current = false;
-            setIsDiagramLoading(false);
-          } else {
-            setContextVersion((v) => v + 1);
-          }
-        });
-        conn.onNotification("modelscript/status", (params: { state?: string }) => {
-          if (params?.state === "ready") {
-            setContextVersion((v) => v + 1);
-          }
-        });
+        const conn = await startLsp(activeDialect);
+        if (cancelled) return;
+        disposables.push(
+          conn.onNotification("modelscript/projectTreeChanged", () => {
+            if (
+              isSpatialEditPending.current ||
+              (lastDiagramEditTimeRef.current > 0 && Date.now() - lastDiagramEditTimeRef.current < 1000)
+            ) {
+              isSpatialEditPending.current = false;
+              setIsDiagramLoading(false);
+            } else {
+              setContextVersion((v) => v + 1);
+            }
+          }),
+          conn.onNotification("modelscript/status", (params: { state?: string }) => {
+            if (params?.state === "ready") {
+              setContextVersion((v) => v + 1);
+            }
+          }),
+        );
         setIsLspReady(true);
       } catch (e) {
         console.error("Failed to start LSP:", e);
+        if (!cancelled) {
+          setLspError(e instanceof Error ? e.message : "Failed to initialize modeling & simulation engine.");
+          setLoadingProgress(0);
+          setLoadingMessage("Modeling engine failed to start.");
+        }
+        return;
       }
+
+      if (cancelled) return;
 
       if (!isEmptyWorkspace) {
         setLoadingProgress(80);
         setLoadingMessage("Loading modeling workspace…");
 
         // Notify LSP of the initial file content and ensure notification is sent before triggering simulation/tree update
-        await didOpen(documentUri, content, dialect);
+        await didOpen(activeDocumentUri, activeContent, activeDialect);
+        if (cancelled) return;
 
         // Force tree update by bumping version now that LSP is ready
         setContextVersion((v) => v + 1);
@@ -1396,6 +1467,7 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
 
       if (!isEmptyWorkspace) {
         const hideLoading = () => {
+          if (cancelled) return;
           setLoadingProgress(100);
           setLoadingMessage("Ready");
           onReadyRef.current?.();
@@ -1413,7 +1485,18 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
       }
     };
     init();
-  }, [content, dialect, documentUri]);
+    return () => {
+      cancelled = true;
+      isInitialized.current = false;
+      for (const d of disposables) {
+        try {
+          d.dispose();
+        } catch {
+          // ignore
+        }
+      }
+    };
+  }, [lspRetryCount]);
 
   // Surface LSP window/showMessage errors & warnings via toast (deduplicated/throttled)
   const lspToastThrottleRef = useRef<Map<string, number>>(new Map());
@@ -1627,6 +1710,23 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
       } else {
         setTreeVisible(false);
         setView(View.DIAGRAM);
+        if (mobileTab === "results") {
+          setShowResultsView(true);
+          setShowCadView(false);
+          setShowAnalysisView(false);
+        } else if (mobileTab === "cad") {
+          setShowResultsView(false);
+          setShowCadView(true);
+          setShowAnalysisView(false);
+        } else if (mobileTab === "inspector") {
+          setShowResultsView(false);
+          setShowCadView(false);
+          setShowAnalysisView(true);
+        } else {
+          setShowResultsView(false);
+          setShowCadView(false);
+          setShowAnalysisView(false);
+        }
       }
     } else {
       if (props.showLeftSidebar !== undefined) {
@@ -2669,6 +2769,19 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
                 showCadView={showCadView}
                 setShowCadView={setShowCadView}
                 cadComponents={cadComponents}
+                cadCameraTour={cadCameraTour}
+                cadCallouts={cadCallouts}
+                pcbSolderMaskColor={pcbSolderMaskColor}
+                onChangePcbSolderMaskColor={setPcbSolderMaskColor}
+                pcbDetailLevel={pcbDetailLevel}
+                onChangePcbDetailLevel={setPcbDetailLevel}
+                pcbHeatmapEnabled={pcbHeatmapEnabled}
+                onTogglePcbHeatmap={() => setPcbHeatmapEnabled((prev) => !prev)}
+                pcbAnalysisMode={pcbAnalysisMode}
+                onChangePcbAnalysisMode={setPcbAnalysisMode}
+                pcbTargetNets={pcbTargetNets}
+                onChangePcbTargetNets={setPcbTargetNets}
+                pcbAvailableNets={pcbAvailableNets}
                 gdtOverlay={gdtOverlay}
                 animationMode={animationMode}
                 animationControllerRef={animationControllerRef}
@@ -3106,6 +3219,7 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
                     languageId={dialect}
                     ref={codeEditorRef}
                     embed={props.embed ?? false}
+                    readOnly={props.readOnly}
                     setEditor={setEditor}
                     content={content}
                     onChange={(nextText) => {
@@ -3408,6 +3522,55 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
               !(typeof window !== "undefined" && window.location.pathname.startsWith("/editor"))
             }
           />
+        )}
+
+        {lspError && (
+          <div
+            role="alert"
+            style={{
+              position: props.embed ? "absolute" : "fixed",
+              top: 16,
+              left: "50%",
+              transform: "translateX(-50%)",
+              zIndex: 10001,
+              display: "flex",
+              alignItems: "center",
+              gap: 12,
+              maxWidth: "min(540px, calc(100% - 32px))",
+              padding: "10px 14px",
+              borderRadius: 8,
+              border: "1px solid rgba(248, 81, 73, 0.55)",
+              backgroundColor: colorMode === "dark" ? "rgba(22, 27, 34, 0.96)" : "rgba(255, 245, 245, 0.98)",
+              color: colorMode === "dark" ? "#fca5a5" : "#991b1b",
+              boxShadow: "0 10px 30px rgba(0, 0, 0, 0.35)",
+              fontSize: 13,
+            }}
+          >
+            <span style={{ flex: 1 }}>
+              <strong>Engine error:</strong> {lspError}
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                setLspError(null);
+                isInitialized.current = false;
+                setLspRetryCount((c) => c + 1);
+              }}
+              style={{
+                padding: "5px 12px",
+                borderRadius: 6,
+                border: "1px solid rgba(248, 81, 73, 0.6)",
+                backgroundColor: "rgba(248, 81, 73, 0.16)",
+                color: "inherit",
+                fontSize: 12,
+                fontWeight: 600,
+                cursor: "pointer",
+                flexShrink: 0,
+              }}
+            >
+              Retry
+            </button>
+          </div>
         )}
       </div>
     </>

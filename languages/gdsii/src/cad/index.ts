@@ -611,6 +611,32 @@ export interface GdsiiCadExtractOptions extends GdsiiLowerOptions {
   maxPolygons?: number | undefined;
 }
 
+export interface GdsiiCameraTourStop {
+  id: string;
+  label: string;
+  subtitle?: string | undefined;
+  position: [number, number, number];
+  target: [number, number, number];
+  durationSec: number;
+  holdSec?: number | undefined;
+  easing?: "auto" | "linear" | "ease-in" | "ease-out" | "smooth" | undefined;
+  highlightComponent?: string | undefined;
+  partVisibility?: Record<string, "visible" | "ghost" | "hidden"> | undefined;
+}
+
+export interface GdsiiCameraTour {
+  id: string;
+  title: string;
+  sourceFormat?: string | undefined;
+  stops: GdsiiCameraTourStop[];
+  loop?: boolean | undefined;
+}
+
+export interface GdsiiCadScene {
+  components: GdsiiCadComponent[];
+  tour: GdsiiCameraTour | null;
+}
+
 function transformBBoxAffine(m: Affine2D, bb: GdsiiBBox): GdsiiBBox {
   const x0 = m.a * bb.minX + m.b * bb.minY + m.tx;
   const y0 = m.c * bb.minX + m.d * bb.minY + m.ty;
@@ -627,8 +653,11 @@ function transformBBoxAffine(m: Affine2D, bb: GdsiiBBox): GdsiiBBox {
   return { minX, minY, maxX, maxY, width: maxX - minX, height: maxY - minY };
 }
 
-function computeTopBBoxDb(structMap: ReadonlyMap<string, GdsiiStructure>, topName: string): GdsiiBBox | null {
-  const cache = new Map<string, GdsiiBBox | null>();
+function computeTopBBoxDb(
+  structMap: ReadonlyMap<string, GdsiiStructure>,
+  topName: string,
+  cache: Map<string, GdsiiBBox | null> = new Map(),
+): GdsiiBBox | null {
   const visiting = new Set<string>();
 
   function getBBox(name: string): GdsiiBBox | null {
@@ -856,16 +885,142 @@ function appendExtrudedPolygon(
   }
 }
 
+interface GdsiiTourLandmark {
+  sname: string;
+  kind: "sref" | "aref";
+  cols: number;
+  rows: number;
+  depth: number;
+  minX: number;
+  maxX: number;
+  minZ: number;
+  maxZ: number;
+  area: number;
+}
+
+interface BuiltGdsiiLayer {
+  componentName: string;
+  layer: number;
+  mat: ReturnType<typeof resolveOpticalLayerMaterial>;
+  rings: readonly (readonly GdsiiPoint[])[];
+  yBot: number;
+  yTop: number;
+}
+
 /**
- * Extracts merged per-layer 3D `CadComponent[]` meshes from a GDSII library
- * (text, binary, or parsed AST) for high-FPS WebGL rendering in `@modelscript/cad-viewer`.
+ * Infers whether polygons on a GDSII layer predominantly run horizontally ("x")
+ * or vertically ("z") in world XZ coordinates, falling back cleanly on isotropic layers.
  */
-export function extractGdsiiCadComponents(
+function inferLayerRoutingAxis(rings: readonly (readonly GdsiiPoint[])[], fallbackAxis: "x" | "z"): "x" | "z" {
+  let xScore = 0;
+  let zScore = 0;
+  for (const ring of rings) {
+    if (ring.length < 3) continue;
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minY = Infinity;
+    let maxY = -Infinity;
+    for (const p of ring) {
+      if (p.x < minX) minX = p.x;
+      if (p.x > maxX) maxX = p.x;
+      if (p.y < minY) minY = p.y;
+      if (p.y > maxY) maxY = p.y;
+    }
+    const spanX = Math.max(0, maxX - minX);
+    const spanZ = Math.max(0, maxY - minY);
+    if (spanX > spanZ * 1.15) {
+      xScore += spanX;
+    } else if (spanZ > spanX * 1.15) {
+      zScore += spanZ;
+    }
+  }
+  const total = xScore + zScore;
+  if (total <= 1e-6 || Math.abs(xScore - zScore) <= total * 0.12) {
+    return fallbackAxis;
+  }
+  return xScore >= zScore ? "x" : "z";
+}
+
+/**
+ * Finds the densest interior cross-axis offset (world Z for an X-pass, world X for a Z-pass)
+ * so the low-altitude camera flies along the richest silicon canyon instead of an empty margin.
+ */
+function findDensestCorridorOffset(
+  rings: readonly (readonly GdsiiPoint[])[],
+  axis: "x" | "z",
+  halfCrossSpan: number,
+): number {
+  const BINS = 32;
+  const counts = new Float64Array(BINS);
+  const crossMinBound = -halfCrossSpan;
+  const crossMaxBound = halfCrossSpan;
+  const span = Math.max(1e-6, crossMaxBound - crossMinBound);
+
+  for (const ring of rings) {
+    if (ring.length < 3) continue;
+    let cMin = Infinity;
+    let cMax = -Infinity;
+    for (const p of ring) {
+      const c = axis === "x" ? -p.y : p.x;
+      if (c < cMin) cMin = c;
+      if (c > cMax) cMax = c;
+    }
+    const b0 = Math.max(0, Math.min(BINS - 1, Math.floor(((cMin - crossMinBound) / span) * BINS)));
+    const b1 = Math.max(0, Math.min(BINS - 1, Math.floor(((cMax - crossMinBound) / span) * BINS)));
+    for (let b = b0; b <= b1; b++) {
+      counts[b] = (counts[b] ?? 0) + 1;
+    }
+  }
+
+  let bestBin = Math.floor(BINS / 2);
+  let bestScore = -1;
+  for (let b = 0; b < BINS; b++) {
+    const count = counts[b] ?? 0;
+    if (count <= 0) continue;
+    const normCenterDist = Math.abs((b + 0.5) / BINS - 0.5) * 2;
+    const interiorWeight = 1 - normCenterDist * 0.18;
+    const score = count * interiorWeight;
+    if (score > bestScore) {
+      bestScore = score;
+      bestBin = b;
+    }
+  }
+
+  const rawOffset = crossMinBound + ((bestBin + 0.5) / BINS) * span;
+  const safeLimit = halfCrossSpan * 0.72;
+  return Math.max(-safeLimit, Math.min(safeLimit, rawOffset));
+}
+
+function dbBBoxToWorldXZ(
+  bbDb: GdsiiBBox,
+  m: Affine2D,
+  centerXDb: number,
+  centerYDb: number,
+  coordScale: number,
+): { minX: number; maxX: number; minZ: number; maxZ: number } {
+  const transformed = transformBBoxAffine(m, bbDb);
+  const wx0 = (transformed.minX - centerXDb) * coordScale;
+  const wx1 = (transformed.maxX - centerXDb) * coordScale;
+  const wz0 = -(transformed.minY - centerYDb) * coordScale;
+  const wz1 = -(transformed.maxY - centerYDb) * coordScale;
+  return {
+    minX: Math.min(wx0, wx1),
+    maxX: Math.max(wx0, wx1),
+    minZ: Math.min(wz0, wz1),
+    maxZ: Math.max(wz0, wz1),
+  };
+}
+
+/**
+ * Extracts merged per-layer 3D `CadComponent[]` meshes and a structure-driven
+ * `GdsiiCameraTour` from a GDSII library (text, binary, or parsed AST).
+ */
+export function extractGdsiiCadScene(
   input: string | Uint8Array | GdsiiLibrary,
   options?: GdsiiCadExtractOptions,
-): GdsiiCadComponent[] {
+): GdsiiCadScene {
   const library = typeof input === "string" || input instanceof Uint8Array ? parseGdsii(input) : input;
-  if (library.structures.length === 0) return [];
+  if (library.structures.length === 0) return { components: [], tour: null };
 
   const structMap = new Map<string, GdsiiStructure>();
   for (const s of library.structures) {
@@ -873,10 +1028,11 @@ export function extractGdsiiCadComponents(
   }
 
   const topName = options?.topStructure ?? inferTopStructure(library) ?? "";
-  if (!topName) return [];
+  if (!topName) return { components: [], tour: null };
 
-  const bboxDb = computeTopBBoxDb(structMap, topName);
-  if (!bboxDb || bboxDb.width <= 0 || bboxDb.height <= 0) return [];
+  const structBBoxCache = new Map<string, GdsiiBBox | null>();
+  const bboxDb = computeTopBBoxDb(structMap, topName, structBBoxCache);
+  if (!bboxDb || bboxDb.width <= 0 || bboxDb.height <= 0) return { components: [], tour: null };
 
   const dbUnitToUm = library.units.dbUnitInMeters > 0 ? library.units.dbUnitInMeters * 1e6 : 1e-3;
   const maxSpanUm = Math.max(bboxDb.width * dbUnitToUm, bboxDb.height * dbUnitToUm, 1e-6);
@@ -889,6 +1045,13 @@ export function extractGdsiiCadComponents(
   const maxDepth = options?.maxDepth ?? 64;
   const maxPolygons = options?.maxPolygons ?? 150000;
 
+  // Spatial layer-density grid (16x16) in normalized world XZ for CMOS stack flyover stop
+  const GRID_N = 16;
+  const halfDieX = Math.max(1e-3, bboxDb.width * coordScale * 0.5);
+  const halfDieZ = Math.max(1e-3, bboxDb.height * coordScale * 0.5);
+  const gridLayers: Set<number>[] = Array.from({ length: GRID_N * GRID_N }, () => new Set<number>());
+  const landmarks: GdsiiTourLandmark[] = [];
+
   // Collect per-layer rings directly in normalized Three.js XZ-ground units (y=GDSII y, negated at vertex emit)
   const ringsByLayer = new Map<number, GdsiiPoint[][]>();
   let totalPolys = 0;
@@ -896,14 +1059,22 @@ export function extractGdsiiCadComponents(
   function pushRing(layer: number, pts: readonly GdsiiPoint[], m: Affine2D): void {
     if (totalPolys >= maxPolygons) return;
     const mapped: GdsiiPoint[] = new Array(pts.length);
+    let rMinX = Infinity;
+    let rMaxX = -Infinity;
+    let rMinZ = Infinity;
+    let rMaxZ = -Infinity;
     for (let i = 0; i < pts.length; i++) {
       const p = pts[i]!;
       const wx = m.a * p.x + m.b * p.y + m.tx;
       const wy = m.c * p.x + m.d * p.y + m.ty;
-      mapped[i] = {
-        x: (wx - centerXDb) * coordScale,
-        y: (wy - centerYDb) * coordScale,
-      };
+      const nx = (wx - centerXDb) * coordScale;
+      const ny = (wy - centerYDb) * coordScale;
+      const nz = -ny;
+      mapped[i] = { x: nx, y: ny };
+      if (nx < rMinX) rMinX = nx;
+      if (nx > rMaxX) rMaxX = nx;
+      if (nz < rMinZ) rMinZ = nz;
+      if (nz > rMaxZ) rMaxZ = nz;
     }
     const clean = cleanSimpleRing(mapped);
     if (clean.length < 3) return;
@@ -914,6 +1085,16 @@ export function extractGdsiiCadComponents(
       ringsByLayer.set(layer, arr);
     }
     arr.push(clean);
+
+    const gx0 = Math.max(0, Math.min(GRID_N - 1, Math.floor(((rMinX + halfDieX) / (2 * halfDieX)) * GRID_N)));
+    const gx1 = Math.max(0, Math.min(GRID_N - 1, Math.floor(((rMaxX + halfDieX) / (2 * halfDieX)) * GRID_N)));
+    const gz0 = Math.max(0, Math.min(GRID_N - 1, Math.floor(((rMinZ + halfDieZ) / (2 * halfDieZ)) * GRID_N)));
+    const gz1 = Math.max(0, Math.min(GRID_N - 1, Math.floor(((rMaxZ + halfDieZ) / (2 * halfDieZ)) * GRID_N)));
+    for (let gz = gz0; gz <= gz1; gz++) {
+      for (let gx = gx0; gx <= gx1; gx++) {
+        gridLayers[gz * GRID_N + gx]!.add(layer);
+      }
+    }
   }
 
   function visit(structName: string, m: Affine2D, depth: number, stack: Set<string>): void {
@@ -934,7 +1115,26 @@ export function extractGdsiiCadComponents(
         }
       } else if (el.kind === "sref") {
         const local = makeSrefAffine(el.xy, el.strans, el.mag ?? 1, el.angle ?? 0);
-        visit(el.sname, composeAffine(m, local), depth + 1, stack);
+        const childMatrix = composeAffine(m, local);
+        if (depth <= 1 && landmarks.length < 128) {
+          const childBB = structBBoxCache.get(el.sname);
+          if (childBB && childBB.width > 0 && childBB.height > 0) {
+            const box = dbBBoxToWorldXZ(childBB, childMatrix, centerXDb, centerYDb, coordScale);
+            const area = Math.max(0, (box.maxX - box.minX) * (box.maxZ - box.minZ));
+            if (area > 1e-6) {
+              landmarks.push({
+                sname: el.sname,
+                kind: "sref",
+                cols: 1,
+                rows: 1,
+                depth,
+                ...box,
+                area,
+              });
+            }
+          }
+        }
+        visit(el.sname, childMatrix, depth + 1, stack);
       } else if (el.kind === "aref") {
         const cols = Math.max(0, Math.floor(el.columns));
         const rows = Math.max(0, Math.floor(el.rows));
@@ -946,6 +1146,50 @@ export function extractGdsiiCadComponents(
         const colStepY = (pCol.y - p0.y) / cols;
         const rowStepX = (pRow.x - p0.x) / rows;
         const rowStepY = (pRow.y - p0.y) / rows;
+
+        if (depth <= 1 && landmarks.length < 128) {
+          const childBB = structBBoxCache.get(el.sname);
+          if (childBB && childBB.width > 0 && childBB.height > 0) {
+            let minX = Infinity;
+            let maxX = -Infinity;
+            let minZ = Infinity;
+            let maxZ = -Infinity;
+            const corners: [number, number][] = [
+              [0, 0],
+              [cols - 1, 0],
+              [0, rows - 1],
+              [cols - 1, rows - 1],
+            ];
+            for (const [c, r] of corners) {
+              const origin: GdsiiPoint = {
+                x: p0.x + c * colStepX + r * rowStepX,
+                y: p0.y + c * colStepY + r * rowStepY,
+              };
+              const local = makeSrefAffine(origin, el.strans, el.mag ?? 1, el.angle ?? 0);
+              const box = dbBBoxToWorldXZ(childBB, composeAffine(m, local), centerXDb, centerYDb, coordScale);
+              if (box.minX < minX) minX = box.minX;
+              if (box.maxX > maxX) maxX = box.maxX;
+              if (box.minZ < minZ) minZ = box.minZ;
+              if (box.maxZ > maxZ) maxZ = box.maxZ;
+            }
+            const area = Math.max(0, (maxX - minX) * (maxZ - minZ));
+            if (area > 1e-6) {
+              landmarks.push({
+                sname: el.sname,
+                kind: "aref",
+                cols,
+                rows,
+                depth,
+                minX,
+                maxX,
+                minZ,
+                maxZ,
+                area,
+              });
+            }
+          }
+        }
+
         for (let c = 0; c < cols; c++) {
           for (let r = 0; r < rows; r++) {
             if (totalPolys >= maxPolygons) break;
@@ -964,7 +1208,7 @@ export function extractGdsiiCadComponents(
   }
 
   visit(topName, IDENTITY_AFFINE, 0, new Set());
-  if (ringsByLayer.size === 0) return [];
+  if (ringsByLayer.size === 0) return { components: [], tour: null };
 
   const layerEntries = [...ringsByLayer.entries()]
     .map(([layer, rings]) => ({
@@ -981,11 +1225,7 @@ export function extractGdsiiCadComponents(
     const topZ = entry.mat.zMinUm + entry.mat.thicknessUm;
     if (topZ > maxZUm) maxZUm = topZ;
   }
-  const zSpanUm = Math.max(0.5, maxZUm - minZUm);
-  const zScale =
-    options?.zExaggeration !== undefined
-      ? xyScale * options.zExaggeration
-      : Math.max(xyScale * 0.4, Math.min(xyScale * 250, (targetSpan * 0.08) / zSpanUm));
+  const zScale = options?.zExaggeration !== undefined ? xyScale * options.zExaggeration : xyScale;
 
   const components: GdsiiCadComponent[] = [];
 
@@ -1020,18 +1260,34 @@ export function extractGdsiiCadComponents(
     });
   }
 
+  let stackMinY = Infinity;
+  let stackMaxY = -Infinity;
+  const builtLayers: BuiltGdsiiLayer[] = [];
   for (const entry of layerEntries) {
     const builder: LayerMeshBuilder = { layer: entry.layer, vertices: [], indices: [], normals: [] };
     const yBot = (entry.mat.zMinUm - minZUm) * zScale + minZUm * zScale;
-    const yTop = yBot + Math.max(0.02, entry.mat.thicknessUm * zScale);
+    const yTop = yBot + Math.max(0.008, entry.mat.thicknessUm * zScale);
 
     for (const ring of entry.rings) {
       appendExtrudedPolygon(builder, ring, yBot, yTop);
     }
     if (builder.indices.length === 0) continue;
 
+    if (yBot < stackMinY) stackMinY = yBot;
+    if (yTop > stackMaxY) stackMaxY = yTop;
+
+    const componentName = `L${entry.layer}_${entry.mat.name}`;
+    builtLayers.push({
+      componentName,
+      layer: entry.layer,
+      mat: entry.mat,
+      rings: entry.rings,
+      yBot,
+      yTop,
+    });
+
     components.push({
-      name: `L${entry.layer}_${entry.mat.name}`,
+      name: componentName,
       cad: {
         uri: `gdsii://${topName}/layer/${entry.layer}`,
         position: [0, 0, 0],
@@ -1049,5 +1305,163 @@ export function extractGdsiiCadComponents(
     });
   }
 
-  return components;
+  if (!Number.isFinite(stackMinY) || !Number.isFinite(stackMaxY) || builtLayers.length === 0) {
+    return { components, tour: null };
+  }
+
+  const stackMidY = (stackMinY + stackMaxY) * 0.5;
+  const stackHeight = Math.max(0.25, stackMaxY - stackMinY);
+  const dieWWorld = halfDieX * 2;
+  const dieHWorld = halfDieZ * 2;
+  const dieSpanWorld = Math.max(2, Math.hypot(dieWWorld, dieHWorld));
+  const widthUmStr = (bboxDb.width * dbUnitToUm).toFixed(1);
+  const heightUmStr = (bboxDb.height * dbUnitToUm).toFixed(1);
+
+  const tourStops: GdsiiCameraTourStop[] = [
+    {
+      id: "gdsii-die-overview",
+      label: `TOP: ${topName}`,
+      subtitle: `${widthUmStr} × ${heightUmStr} µm · ${builtLayers.length} layers`,
+      position: [dieSpanWorld * 0.66, dieSpanWorld * 0.48 + stackMaxY, dieSpanWorld * 0.72],
+      target: [0, stackMidY * 0.5, 0],
+      durationSec: 2.3,
+      holdSec: 1.4,
+    },
+  ];
+
+  // Prioritize up to 5 bottom-up process & conductor layers for Pentium-style end-to-end canyon sweeps
+  const MAX_CORRIDOR_LAYERS = 5;
+  let featuredLayers: BuiltGdsiiLayer[];
+  if (builtLayers.length <= MAX_CORRIDOR_LAYERS) {
+    featuredLayers = builtLayers;
+  } else {
+    const conductorLayers = builtLayers.filter((l) => !/^(VIA|CONT)/i.test(l.mat.name));
+    const pool = conductorLayers.length >= MAX_CORRIDOR_LAYERS ? conductorLayers : builtLayers;
+    featuredLayers = [];
+    for (let i = 0; i < MAX_CORRIDOR_LAYERS; i++) {
+      const idx = Math.round((i * (pool.length - 1)) / (MAX_CORRIDOR_LAYERS - 1));
+      const candidate = pool[idx]!;
+      if (!featuredLayers.includes(candidate)) {
+        featuredLayers.push(candidate);
+      }
+    }
+  }
+
+  let prevAxis: "x" | "z" = "z";
+  featuredLayers.forEach((layerItem, passIdx) => {
+    const layerIdxInStack = builtLayers.findIndex((b) => b.componentName === layerItem.componentName);
+    const partVisibility: Record<string, "visible" | "ghost" | "hidden"> = {};
+    for (let j = layerIdxInStack + 1; j < builtLayers.length; j++) {
+      partVisibility[builtLayers[j]!.componentName] = "hidden";
+    }
+    const hasVisibilityPeel = Object.keys(partVisibility).length > 0;
+
+    const fallbackAxis: "x" | "z" = prevAxis === "x" ? "z" : "x";
+    const axis = inferLayerRoutingAxis(layerItem.rings, fallbackAxis);
+    prevAxis = axis;
+
+    const dirSign = passIdx % 2 === 0 ? 1 : -1;
+    const travelHalf = axis === "x" ? halfDieX : halfDieZ;
+    const crossHalf = axis === "x" ? halfDieZ : halfDieX;
+    const travelSpan = Math.max(2, travelHalf * 2);
+    const corridorOffset = findDensestCorridorOffset(layerItem.rings, axis, crossHalf);
+
+    const layerH = Math.max(0.04, layerItem.yTop - layerItem.yBot);
+    const layerMidY = (layerItem.yBot + layerItem.yTop) * 0.5;
+    const clearanceY = Math.max(0.18, layerH * 1.45, stackHeight * 0.26);
+    const midAltY = layerItem.yTop + clearanceY;
+    const edgeAltY = layerItem.yTop + clearanceY * 1.75;
+    const lookAhead = Math.max(2.0, travelSpan * 0.36);
+    const crossSway = Math.min(crossHalf * 0.12, travelSpan * 0.05) * (passIdx % 2 === 0 ? 1 : -1);
+
+    const makePos = (travelCoord: number, altY: number, crossOffset: number): [number, number, number] =>
+      axis === "x" ? [travelCoord, altY, crossOffset] : [crossOffset, altY, travelCoord];
+    const makeTgt = (travelCoord: number, tgtY: number, crossOffset: number): [number, number, number] =>
+      axis === "x" ? [travelCoord, tgtY, crossOffset] : [crossOffset, tgtY, travelCoord];
+
+    const startCoord = -dirSign * (travelHalf * 1.06);
+    const exitCoord = dirSign * (travelHalf * 1.06);
+    const axisLabel = axis === "x" ? "X" : "Z";
+    const passLabel = `Layer L${layerItem.layer}: ${layerItem.mat.name}`;
+    const passSub = `${layerItem.mat.zMinUm.toFixed(2)} µm · End-to-end ${axisLabel}-corridor (${layerItem.rings.length} shapes)`;
+
+    tourStops.push({
+      id: `gdsii-layer-${layerItem.componentName}-entry`,
+      label: passLabel,
+      subtitle: passSub,
+      position: makePos(startCoord, edgeAltY, corridorOffset + crossSway * 0.45),
+      target: makeTgt(startCoord + dirSign * lookAhead, layerMidY, corridorOffset),
+      durationSec: passIdx === 0 ? 2.1 : 1.65,
+      holdSec: 0,
+      highlightComponent: layerItem.componentName,
+      ...(hasVisibilityPeel ? { partVisibility } : {}),
+    });
+
+    tourStops.push({
+      id: `gdsii-layer-${layerItem.componentName}-mid`,
+      label: passLabel,
+      subtitle: passSub,
+      position: makePos(0, midAltY, corridorOffset),
+      target: makeTgt(dirSign * lookAhead * 0.85, layerMidY, corridorOffset - crossSway * 0.25),
+      durationSec: 2.0,
+      holdSec: 0,
+      easing: "linear",
+      highlightComponent: layerItem.componentName,
+      ...(hasVisibilityPeel ? { partVisibility } : {}),
+    });
+
+    tourStops.push({
+      id: `gdsii-layer-${layerItem.componentName}-exit`,
+      label: passLabel,
+      subtitle: passSub,
+      position: makePos(exitCoord, edgeAltY, corridorOffset - crossSway * 0.45),
+      target: makeTgt(exitCoord + dirSign * travelSpan * 0.22, layerItem.yTop, corridorOffset),
+      durationSec: 2.0,
+      holdSec: 0,
+      easing: "linear",
+      highlightComponent: layerItem.componentName,
+      ...(hasVisibilityPeel ? { partVisibility } : {}),
+    });
+  });
+
+  tourStops.push({
+    id: "gdsii-reverse-orbit",
+    label: `Die Reverse Orbit: ${topName}`,
+    subtitle: `${totalPolys} polygons across ${builtLayers.length} layers`,
+    position: [-dieSpanWorld * 0.62, dieSpanWorld * 0.42 + stackMaxY, -dieSpanWorld * 0.66],
+    target: [0, stackMidY * 0.5, 0],
+    durationSec: 2.5,
+    holdSec: 1.4,
+  });
+
+  const tour: GdsiiCameraTour = {
+    id: `gdsii:${topName}:${builtLayers.length}:${totalPolys}:${featuredLayers.length}`,
+    title: `${topName} Layout Flythrough`,
+    sourceFormat: "gdsii",
+    stops: tourStops,
+    loop: true,
+  };
+
+  return { components, tour };
+}
+
+/**
+ * Extracts merged per-layer 3D `CadComponent[]` meshes from a GDSII library
+ * (text, binary, or parsed AST) for high-FPS WebGL rendering in `@modelscript/cad-viewer`.
+ */
+export function extractGdsiiCadComponents(
+  input: string | Uint8Array | GdsiiLibrary,
+  options?: GdsiiCadExtractOptions,
+): GdsiiCadComponent[] {
+  return extractGdsiiCadScene(input, options).components;
+}
+
+/**
+ * Extracts only the structure-driven 3D camera flythrough tour from a GDSII library.
+ */
+export function extractGdsiiCameraTour(
+  input: string | Uint8Array | GdsiiLibrary,
+  options?: GdsiiCadExtractOptions,
+): GdsiiCameraTour | null {
+  return extractGdsiiCadScene(input, options).tour;
 }

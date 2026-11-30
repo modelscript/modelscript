@@ -120,13 +120,19 @@ export interface PscadBranchDescriptor {
 }
 
 export interface PscxDefinitionGraphic {
+  id?: string | undefined;
   name: string;
+  classId?: string | undefined;
   description?: string | undefined;
   svgXml?: string | undefined;
   graphicsXml?: string | undefined;
+  formXml?: string | undefined;
+  ports?: PscxPort[] | undefined;
+  parameterConditions?: Record<string, string> | undefined;
   scriptSegments?: Map<string, PscadScriptSegment> | undefined;
   flyBy?: PscadFlyByDoc | undefined;
   checks?: PscadCheckRule[] | undefined;
+  rawExtraXml?: string[] | undefined;
 }
 
 export interface PscxModule {
@@ -144,6 +150,8 @@ export interface PscxModule {
   parameterDefaults?: Record<string, string> | undefined;
   /** Real PSCAD `<Frame classid="GraphFrame">` / `<Graph>` definitions inside this schematic. */
   graphFrames?: PscadGraphFrame[] | undefined;
+  /** Unmodeled raw XML child blocks inside this module definition/schematic for lossless round-tripping. */
+  rawExtraXml?: string[] | undefined;
 }
 
 export interface PscxProjectSettings {
@@ -165,8 +173,33 @@ export interface PscxProject {
   subModules: Map<string, PscxModule>;
   linkedLibraries: string[];
   definitions?: Map<string, PscxDefinitionGraphic> | undefined;
+  /** Unmodeled raw XML blocks directly under `<project>` (e.g. hierarchy, paramlist, layers). */
+  rawProjectXml?: string[] | undefined;
+  /** Unmodeled raw XML blocks under `<definitions>` (e.g. StationDefn, TLineDefn, CableDefn, DS). */
+  rawDefinitionsXml?: string[] | undefined;
   xmlErrors?:
     Array<{ start: number; end: number; message?: string | undefined; code?: string | undefined }> | undefined;
+}
+
+export interface PswxDependency {
+  name: string;
+  filepath: string;
+}
+
+export interface PswxProjectEntry {
+  name: string;
+  type: "case" | "library";
+  filepath: string;
+  active?: boolean | undefined;
+  dependencies?: PswxDependency[] | undefined;
+}
+
+export interface PswxWorkspace {
+  name?: string | undefined;
+  version?: string | undefined;
+  projects: PswxProjectEntry[];
+  activeProject?: string | undefined;
+  rawExtraXml?: string[] | undefined;
 }
 
 // ==========================================

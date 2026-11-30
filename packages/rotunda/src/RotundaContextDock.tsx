@@ -64,6 +64,10 @@ export interface RotundaContextDockProps {
   availableDiagramViews?: readonly { readonly id: string; readonly label: string }[] | undefined;
   onSelectDiagramType?: ((viewId: string) => void) | undefined;
   onAutoLayout?: (() => void) | undefined;
+  hasTour?: boolean | undefined;
+  isTourPlaying?: boolean | undefined;
+  onToggleTour?: (() => void) | undefined;
+  tourCaptionHud?: React.ReactNode | undefined;
   dispatch: React.Dispatch<RotundaAction>;
   onCue: (kind: RotundaCueKind) => void;
 }
@@ -104,6 +108,10 @@ export const RotundaContextDock: React.FC<RotundaContextDockProps> = ({
   availableDiagramViews,
   onSelectDiagramType,
   onAutoLayout,
+  hasTour = false,
+  isTourPlaying = false,
+  onToggleTour,
+  tourCaptionHud,
   dispatch,
   onCue,
 }) => {
@@ -661,6 +669,9 @@ export const RotundaContextDock: React.FC<RotundaContextDockProps> = ({
           </div>
         )}
 
+        {/* VR Flythrough Caption HUD stacked cleanly above the dock */}
+        {tourCaptionHud}
+
         {/* Single Sleek Contextual Dock Bar */}
         <div
           data-testid="rotunda-control-dock"
@@ -734,6 +745,21 @@ export const RotundaContextDock: React.FC<RotundaContextDockProps> = ({
               >
                 Scene
               </button>
+              {hasTour && onToggleTour && (
+                <button
+                  type="button"
+                  data-testid="rotunda-toggle-tour"
+                  aria-pressed={isTourPlaying}
+                  title={isTourPlaying ? "Pause VR camera flythrough" : "Play structure-driven VR camera flythrough"}
+                  onClick={() => {
+                    onToggleTour();
+                    onCue("click");
+                  }}
+                  style={pillBtn(isTourPlaying, "#06b6d4")}
+                >
+                  {isTourPlaying ? "⏸ Pause" : "▶ Flythrough"}
+                </button>
+              )}
             </>
           )}
 
@@ -903,7 +929,8 @@ export const RotundaContextDock: React.FC<RotundaContextDockProps> = ({
         maxWidth: "calc(100% - 24px)",
       }}
     >
-      {/* Diagram Studio Bar stacked cleanly above the main dock (zero hardcoded bottom: 112 overlap) */}
+      {/* Diagram Studio Bar & Flythrough Caption HUD stacked cleanly above the main dock */}
+      {tourCaptionHud}
       {activeView === "diagram" && renderDiagramControls(false)}
 
       <div
@@ -1120,6 +1147,20 @@ export const RotundaContextDock: React.FC<RotundaContextDockProps> = ({
         >
           Turntable
         </button>
+        {activeView === "3d" && hasTour && onToggleTour && (
+          <button
+            type="button"
+            data-testid="rotunda-toggle-tour"
+            aria-pressed={isTourPlaying}
+            onClick={() => {
+              onToggleTour();
+              onCue("click");
+            }}
+            style={pillBtn(isTourPlaying, "#06b6d4")}
+          >
+            {isTourPlaying ? "⏸ Pause" : "▶ Flythrough"}
+          </button>
+        )}
         <button
           type="button"
           data-testid="rotunda-toggle-telemetry"

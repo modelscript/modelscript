@@ -14,6 +14,12 @@ export * from "./integrators";
 export * from "./power_grid";
 export * from "./control_bifurcation";
 export * from "./harmonics_qss";
+export * from "./scopf_uc";
+export * from "./adjoint_kernels";
+export * from "./control_uq";
+export * from "./optimizer_kernels";
+export * from "./dsp_water";
+export * from "./wam_mlp";
 
 export function alloc(bytes: usize): usize {
   return heap.alloc(bytes);

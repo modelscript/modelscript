@@ -246,6 +246,7 @@ function cleanMarkdown(raw: string): string {
 }
 
 function buildLlmsTxt(): string {
+  const enablePricing = process.env.VITE_ENABLE_PRICING === "true";
   const lines: string[] = [
     "# ModelScript",
     "",
@@ -254,8 +255,12 @@ function buildLlmsTxt(): string {
     "## Quick Links",
     "- [Official Website](https://modelscript.org/)",
     "- [GitHub Repository](https://github.com/modelscript/modelscript)",
-    "- [Pricing & Commercial Licensing](https://modelscript.org/pricing): Open-Core (AGPLv3 Community Edition), Enterprise Intranet Appliance (`ee/`), and Commercial OEM SDK licensing.",
-    "- [Trademark Policy](https://modelscript.org/trademark): Official trademark and brand usage guidelines for ModelScript and ModelScript.",
+    ...(enablePricing
+      ? [
+          "- [Pricing & Commercial Licensing](https://modelscript.org/pricing): Open-Core (AGPLv3 Community Edition), Enterprise Intranet Appliance (`ee/`), and Commercial OEM SDK licensing.",
+        ]
+      : []),
+    "- [Trademark Policy](https://modelscript.org/trademark): Official trademark and brand usage guidelines for ModelScript.",
     "- [Full Documentation (Single File)](https://modelscript.org/llms-full.txt)",
     "",
     "## Guides & Learning",
@@ -491,7 +496,9 @@ function buildLlmsFullTxt(): string {
     route: "reference/radiology-and-surgery",
     file: "reference/radiology-and-surgery.md",
   });
-  sections.push({ title: "Pricing & Commercial Licensing", route: "pricing", file: "pricing.md" });
+  if (process.env.VITE_ENABLE_PRICING === "true") {
+    sections.push({ title: "Pricing & Commercial Licensing", route: "pricing", file: "pricing.md" });
+  }
   sections.push({ title: "Trademark Policy", route: "trademark", file: "trademark.md" });
 
   const out: string[] = [

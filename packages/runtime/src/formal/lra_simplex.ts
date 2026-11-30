@@ -11,8 +11,26 @@
  *   - Model-guided implied equality deduction (`x <= y && y <= x ==> x == y`) for Nelson-Oppen sharing.
  */
 
+import { getDefaultWasmExports } from "../dae/wasm_loader.js";
 import { UndoTrail } from "./oracles/undo_trail.js";
 import { Rational } from "./rational.js";
+
+interface SimplexWasmExports {
+  simplex_create?: (maxRows: number, maxCols: number) => number;
+  simplex_initDutertreDeMoura?: (sPtr: number, m: number, n: number) => void;
+  simplex_setEntry?: (sPtr: number, row: number, col: number, val: number) => void;
+  simplex_setBound?: (sPtr: number, k: number, isLower: boolean, r: number, kDelta: number) => void;
+  simplex_solveDutertreDeMoura?: (sPtr: number, maxIterations: number) => number;
+  simplex_getAssignment?: (sPtr: number, varIdx: number) => number;
+  simplex_getValue?: (sPtr: number, varIdx: number) => number;
+  simplex_destroy?: (sPtr: number) => void;
+}
+
+function isSafeFloatMag(v: number): boolean {
+  if (!Number.isFinite(v)) return false;
+  const a = Math.abs(v);
+  return a === 0 || (a >= 1e-9 && a <= 1e9);
+}
 
 export type LinearOp = "<=" | "<" | ">=" | ">" | "==";
 
@@ -342,9 +360,177 @@ export class LraSimplexSolver {
   }
 
   /**
-   * Runs the Dutertre–de Moura Simplex feasibility loop using Bland's rule.
+   * Runs the Dutertre–de Moura Simplex feasibility loop using Bland's rule,
+   * dispatching eligible non-strict float-safe LRA systems to the WASM kernel.
    */
   public checkSat(maxPivots = 500): LraCheckResult {
+    if (this.immediateConflictLits) {
+      return { isSat: false, conflictLitIds: [...this.immediateConflictLits] };
+    }
+
+    // Check immediate single-variable bound contradictions before dispatching to WASM
+    for (let i = 0; i < this.idxToVar.length; i++) {
+      if (deltaCmp(this.lower[i]!, this.upper[i]!) > 0) {
+        const lits: number[] = [];
+        if (this.lowerJust[i] !== undefined) lits.push(this.lowerJust[i]!);
+        if (this.upperJust[i] !== undefined) lits.push(this.upperJust[i]!);
+        return { isSat: false, conflictLitIds: lits };
+      }
+    }
+
+    const wasmRes = this.tryCheckSatWasm(maxPivots);
+    if (wasmRes !== null) {
+      return wasmRes;
+    }
+
+    return this.checkSatTs(maxPivots);
+  }
+
+  /**
+   * Non-strict, float-safe WASM Dutertre–de Moura feasibility fast path.
+   * Returns `null` to fall back cleanly to TypeScript when ineligible (strict bounds,
+   * active push/pop trail, LIA integer vars, unsafe float magnitudes, or conflict
+   * explanation extraction when unsatisfiable).
+   */
+  private tryCheckSatWasm(maxPivots: number): LraCheckResult | null {
+    if (this.trail.depth > 0 || this.integerVars.size > 0) return null;
+
+    let w: SimplexWasmExports | null = null;
+    try {
+      w = getDefaultWasmExports() as SimplexWasmExports | null;
+    } catch {
+      return null;
+    }
+    const getAssignment = w?.simplex_getAssignment ?? w?.simplex_getValue;
+    if (
+      !w ||
+      typeof w.simplex_create !== "function" ||
+      typeof w.simplex_initDutertreDeMoura !== "function" ||
+      typeof w.simplex_setBound !== "function" ||
+      typeof w.simplex_setEntry !== "function" ||
+      typeof w.simplex_solveDutertreDeMoura !== "function" ||
+      typeof getAssignment !== "function" ||
+      typeof w.simplex_destroy !== "function"
+    ) {
+      return null;
+    }
+
+    const totalVars = this.idxToVar.length;
+    const nbVars: number[] = [];
+    const bVars: number[] = [];
+    const nbColOf = new Int32Array(totalVars).fill(-1);
+    let hasJustifications = false;
+
+    for (let i = 0; i < totalVars; i++) {
+      if (this.lowerJust[i] !== undefined || this.upperJust[i] !== undefined) {
+        hasJustifications = true;
+      }
+      const lo = this.lower[i]!;
+      const hi = this.upper[i]!;
+      if (lo.d !== 0 || hi.d !== 0) return null;
+      if (Number.isFinite(lo.r) && !isSafeFloatMag(lo.r)) return null;
+      if (Number.isFinite(hi.r) && !isSafeFloatMag(hi.r)) return null;
+
+      if (this.isBasic[i]) {
+        bVars.push(i);
+      } else {
+        nbColOf[i] = nbVars.length;
+        nbVars.push(i);
+      }
+    }
+
+    const n = nbVars.length;
+    const m = bVars.length;
+    if (m <= 0 || n <= 0 || m > 512 || n > 512) return null;
+
+    for (let r = 0; r < m; r++) {
+      const row = this.rows.get(bVars[r]!);
+      if (!row) return null;
+      for (const [nbIdx, coeff] of row.entries()) {
+        if (nbColOf[nbIdx]! < 0 || !isSafeFloatMag(coeff)) return null;
+      }
+    }
+
+    const sPtr = w.simplex_create(m + 2, n + 2);
+    if (!sPtr) return null;
+    try {
+      w.simplex_initDutertreDeMoura(sPtr, m, n);
+
+      for (let j = 0; j < n; j++) {
+        const vIdx = nbVars[j]!;
+        const lo = this.lower[vIdx]!;
+        const hi = this.upper[vIdx]!;
+        if (Number.isFinite(lo.r)) w.simplex_setBound(sPtr, j, true, lo.r, 0);
+        if (Number.isFinite(hi.r)) w.simplex_setBound(sPtr, j, false, hi.r, 0);
+      }
+
+      for (let r = 0; r < m; r++) {
+        const bIdx = bVars[r]!;
+        const row = this.rows.get(bIdx)!;
+        for (const [nbIdx, coeff] of row.entries()) {
+          if (coeff !== 0) {
+            w.simplex_setEntry(sPtr, r, nbColOf[nbIdx]!, coeff);
+          }
+        }
+        const lo = this.lower[bIdx]!;
+        const hi = this.upper[bIdx]!;
+        const wasmVar = n + r;
+        if (Number.isFinite(lo.r)) w.simplex_setBound(sPtr, wasmVar, true, lo.r, 0);
+        if (Number.isFinite(hi.r)) w.simplex_setBound(sPtr, wasmVar, false, hi.r, 0);
+      }
+
+      const status = w.simplex_solveDutertreDeMoura(sPtr, maxPivots);
+      if (status === 1) {
+        const vals = new Float64Array(totalVars);
+        for (let j = 0; j < n; j++) {
+          const v = getAssignment(sPtr, j);
+          if (!Number.isFinite(v)) return null;
+          vals[nbVars[j]!] = v;
+        }
+        for (let r = 0; r < m; r++) {
+          const bIdx = bVars[r]!;
+          const row = this.rows.get(bIdx)!;
+          let sum = 0;
+          for (const [nbIdx, coeff] of row.entries()) {
+            sum += coeff * vals[nbIdx]!;
+          }
+          if (!Number.isFinite(sum)) return null;
+          vals[bIdx] = sum;
+        }
+        for (let i = 0; i < totalVars; i++) {
+          const v = vals[i]!;
+          const lo = this.lower[i]!;
+          const hi = this.upper[i]!;
+          if (Number.isFinite(lo.r) && v < lo.r - relTol(v, lo.r)) return null;
+          if (Number.isFinite(hi.r) && v > hi.r + relTol(v, hi.r)) return null;
+        }
+        const model = new Map<string, number>();
+        for (let i = 0; i < totalVars; i++) {
+          this.values[i] = { r: vals[i]!, d: 0 };
+          const name = this.idxToVar[i]!;
+          if (!name.startsWith("__slack_")) {
+            model.set(name, vals[i]!);
+          }
+        }
+        return { isSat: true, model };
+      }
+      if (status === 2) {
+        // When constraint justifications are present, fall back to TS to extract minimal conflictLitIds
+        if (hasJustifications) return null;
+        return { isSat: false, conflictLitIds: [] };
+      }
+      return null;
+    } catch {
+      return null;
+    } finally {
+      w.simplex_destroy(sPtr);
+    }
+  }
+
+  /**
+   * Pure TypeScript Dutertre–de Moura Simplex feasibility loop using Bland's rule.
+   */
+  public checkSatTs(maxPivots = 500): LraCheckResult {
     if (this.immediateConflictLits) {
       return { isSat: false, conflictLitIds: [...this.immediateConflictLits] };
     }

@@ -3,12 +3,15 @@
 import type { DynamicBindingConfig, GdtOverlayPayload } from "@modelscript/cad";
 import type {
   CadComponent,
+  CalloutPin3D,
+  CameraTour,
   CommitAssemblyJointPayload,
   CommitDimensionPayload,
   CommitFaceTagPayload,
   GizmoCommitPayload,
 } from "@modelscript/cad-viewer";
 import type { AnimationController } from "@modelscript/cad-viewer/animation-controller";
+import type { PcbDetailLevel, PcbSolderMaskColor } from "@modelscript/cad/ecad";
 import type { ComponentPropertyData } from "@modelscript/diagram";
 import type { RotundaActiveView, RotundaModelEntry } from "@modelscript/rotunda/types";
 import type { editor } from "monaco-editor";
@@ -23,9 +26,76 @@ import type {
 } from "../../util/zonotope-workbench-state";
 import { EditorView } from "../types";
 import { UrdfJointSlidersOverlay } from "./UrdfJointSlidersOverlay";
+import { UsdTimelineOverlay } from "./UsdTimelineOverlay";
 
 const CadViewerPanel = React.lazy(() => import("@modelscript/cad-viewer").then((m) => ({ default: m.CadViewer })));
 const EngineeringRotundaPanel = React.lazy(() => import("@modelscript/rotunda/EngineeringRotunda"));
+
+interface VrRotundaErrorBoundaryProps {
+  onExitVr: () => void;
+  children: React.ReactNode;
+}
+
+class VrRotundaErrorBoundary extends React.Component<
+  VrRotundaErrorBoundaryProps,
+  { hasError: boolean; message: string }
+> {
+  override state = { hasError: false, message: "" };
+
+  static getDerivedStateFromError(error: unknown) {
+    return {
+      hasError: true,
+      message: error instanceof Error ? error.message : String(error),
+    };
+  }
+
+  override render() {
+    if (this.state.hasError) {
+      return (
+        <div
+          data-testid="vr-rotunda-error-fallback"
+          style={{
+            flex: 1,
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            justifyContent: "center",
+            gap: 12,
+            padding: 24,
+            backgroundColor: "#050914",
+            color: "#e2e8f0",
+            textAlign: "center",
+          }}
+        >
+          <div style={{ fontSize: 15, fontWeight: 600 }}>VR Spatial Mode encountered a rendering issue</div>
+          {this.state.message && (
+            <div style={{ fontSize: 12, color: "#94a3b8", maxWidth: 420 }}>{this.state.message}</div>
+          )}
+          <button
+            type="button"
+            onClick={() => {
+              this.setState({ hasError: false, message: "" });
+              this.props.onExitVr();
+            }}
+            style={{
+              padding: "6px 14px",
+              borderRadius: 8,
+              border: "1px solid rgba(56, 189, 248, 0.45)",
+              background: "rgba(8, 145, 178, 0.25)",
+              color: "#e0f2fe",
+              fontSize: 12,
+              fontWeight: 600,
+              cursor: "pointer",
+            }}
+          >
+            Return to 3D View
+          </button>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
 
 const isSplitView = (v: EditorView) => v === EditorView.SPLIT_COLUMNS || v === EditorView.SPLIT_ROWS;
 
@@ -45,6 +115,14 @@ export interface Cad3DVisualizerSectionProps {
   setShowVrRotunda: (v: boolean) => void;
   openVrRotunda: () => void;
   cadComponents: CadComponent[];
+  cadCameraTour?: CameraTour | null | undefined;
+  cadCallouts?: CalloutPin3D[] | null | undefined;
+  pcbSolderMaskColor?: PcbSolderMaskColor | undefined;
+  onChangePcbSolderMaskColor?: ((color: PcbSolderMaskColor) => void) | undefined;
+  pcbDetailLevel?: PcbDetailLevel | undefined;
+  onChangePcbDetailLevel?: ((level: PcbDetailLevel) => void) | undefined;
+  pcbHeatmapEnabled?: boolean | undefined;
+  onTogglePcbHeatmap?: (() => void) | undefined;
   companionCadComponents: CadComponent[];
   setCompanionCadComponents: React.Dispatch<React.SetStateAction<CadComponent[]>>;
   hasActiveCaeFile: boolean;
@@ -152,6 +230,14 @@ export const Cad3DVisualizerSection: React.FC<Cad3DVisualizerSectionProps> = ({
   setShowVrRotunda,
   openVrRotunda,
   cadComponents,
+  cadCameraTour = null,
+  cadCallouts = null,
+  pcbSolderMaskColor = "green",
+  onChangePcbSolderMaskColor,
+  pcbDetailLevel = "high",
+  onChangePcbDetailLevel,
+  pcbHeatmapEnabled = false,
+  onTogglePcbHeatmap,
   companionCadComponents,
   setCompanionCadComponents,
   hasActiveCaeFile,
@@ -222,12 +308,16 @@ export const Cad3DVisualizerSection: React.FC<Cad3DVisualizerSectionProps> = ({
   onSimulate,
 }) => {
   const [posedUrdfComponents, setPosedUrdfComponents] = useState<CadComponent[] | null>(null);
+  const [animatedUsdComponents, setAnimatedUsdComponents] = useState<CadComponent[] | null>(null);
+  const [is3dTourPlaying, setIs3dTourPlaying] = useState(false);
   const base3dComponents =
     cadComponents.length > 0 ? cadComponents : hasActiveCaeFile ? companionCadComponents : cadComponents;
   const effective3dComponents =
     dialect === "urdf" && posedUrdfComponents && posedUrdfComponents.length > 0
       ? posedUrdfComponents
-      : base3dComponents;
+      : dialect === "usd" && animatedUsdComponents && animatedUsdComponents.length > 0
+        ? animatedUsdComponents
+        : base3dComponents;
 
   return (
     <>
@@ -308,8 +398,176 @@ export const Cad3DVisualizerSection: React.FC<Cad3DVisualizerSectionProps> = ({
               onAddZonotopeConstraint={onAddZonotopeConstraint}
               zonotopeViolatingComponents={zonotopeViolatingComponents}
               onChangeCadToleranceFraction={onChangeCadToleranceFraction}
+              cameraTour={cadCameraTour}
+              calloutPins={cadCallouts}
+              onTourPlayingChange={setIs3dTourPlaying}
             />
           </Suspense>
+          {(dialect === "kicad" || dialect === "atopile" || dialect === "gerber") && onChangePcbSolderMaskColor && (
+            <div
+              style={{
+                position: "absolute",
+                top: (cadFitInsets?.top ?? 12) + 4,
+                left: cadFitInsets?.left ?? 12,
+                zIndex: 14,
+                display: "flex",
+                alignItems: "center",
+                gap: 6,
+                padding: "4px 8px",
+                borderRadius: 999,
+                backgroundColor: colorMode === "dark" ? "rgba(13, 17, 23, 0.82)" : "rgba(255, 255, 255, 0.88)",
+                border: `1px solid ${colorMode === "dark" ? "rgba(255,255,255,0.14)" : "rgba(15,23,42,0.12)"}`,
+                backdropFilter: "blur(8px)",
+                fontSize: 11,
+                fontWeight: 600,
+                color: colorMode === "dark" ? "#e6edf3" : "#1f2328",
+              }}
+            >
+              <span style={{ opacity: 0.72 }}>Mask</span>
+              {(
+                [
+                  { id: "green", label: "Green", swatch: "#135d32" },
+                  { id: "purple", label: "OSHPark", swatch: "#4b1f6f" },
+                  { id: "blue", label: "Navy", swatch: "#103771" },
+                  { id: "black", label: "Matte", swatch: "#16181d" },
+                  { id: "red", label: "Crimson", swatch: "#851717" },
+                ] as const
+              ).map((opt) => {
+                const active = pcbSolderMaskColor === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    title={opt.label}
+                    onClick={() => onChangePcbSolderMaskColor(opt.id)}
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: 4,
+                      padding: "2px 6px",
+                      borderRadius: 999,
+                      border: active
+                        ? `1px solid ${colorMode === "dark" ? "#58a6ff" : "#0969da"}`
+                        : "1px solid transparent",
+                      background: active
+                        ? colorMode === "dark"
+                          ? "rgba(88, 166, 255, 0.16)"
+                          : "rgba(9, 105, 218, 0.10)"
+                        : "transparent",
+                      color: "inherit",
+                      fontSize: 10,
+                      fontWeight: active ? 700 : 500,
+                      cursor: "pointer",
+                    }}
+                  >
+                    <span
+                      style={{
+                        width: 9,
+                        height: 9,
+                        borderRadius: "50%",
+                        backgroundColor: opt.swatch,
+                        border: "1px solid rgba(255,255,255,0.45)",
+                      }}
+                    />
+                    {opt.label}
+                  </button>
+                );
+              })}
+              {onChangePcbDetailLevel && (
+                <>
+                  <span
+                    style={{
+                      width: 1,
+                      height: 14,
+                      backgroundColor: colorMode === "dark" ? "rgba(255,255,255,0.16)" : "rgba(15,23,42,0.14)",
+                      margin: "0 2px",
+                    }}
+                  />
+                  <span style={{ opacity: 0.72 }}>Mesh</span>
+                  {(
+                    [
+                      { id: "low", label: "Low" },
+                      { id: "medium", label: "Med" },
+                      { id: "high", label: "High" },
+                      { id: "ultra", label: "Ultra" },
+                    ] as const
+                  ).map((opt) => {
+                    const active = pcbDetailLevel === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        title={`3D mesh curve resolution: ${opt.label}`}
+                        onClick={() => onChangePcbDetailLevel(opt.id)}
+                        style={{
+                          padding: "2px 6px",
+                          borderRadius: 999,
+                          border: active
+                            ? `1px solid ${colorMode === "dark" ? "#58a6ff" : "#0969da"}`
+                            : "1px solid transparent",
+                          background: active
+                            ? colorMode === "dark"
+                              ? "rgba(88, 166, 255, 0.16)"
+                              : "rgba(9, 105, 218, 0.10)"
+                            : "transparent",
+                          color: "inherit",
+                          fontSize: 10,
+                          fontWeight: active ? 700 : 500,
+                          cursor: "pointer",
+                        }}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </>
+              )}
+              {onTogglePcbHeatmap && (
+                <>
+                  <span
+                    style={{
+                      width: 1,
+                      height: 14,
+                      backgroundColor: colorMode === "dark" ? "rgba(255,255,255,0.16)" : "rgba(15,23,42,0.14)",
+                      margin: "0 2px",
+                    }}
+                  />
+                  <button
+                    type="button"
+                    title="Toggle 3D PCB thermal / IR-drop copper trace heatmap"
+                    aria-pressed={pcbHeatmapEnabled}
+                    onClick={onTogglePcbHeatmap}
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: 5,
+                      padding: "2px 7px",
+                      borderRadius: 999,
+                      border: pcbHeatmapEnabled ? "1px solid #f97316" : "1px solid transparent",
+                      background: pcbHeatmapEnabled
+                        ? "linear-gradient(90deg, rgba(37,99,235,0.28), rgba(234,179,8,0.28), rgba(239,68,68,0.34))"
+                        : "transparent",
+                      color: "inherit",
+                      fontSize: 10,
+                      fontWeight: pcbHeatmapEnabled ? 700 : 500,
+                      cursor: "pointer",
+                    }}
+                  >
+                    <span
+                      style={{
+                        width: 14,
+                        height: 7,
+                        borderRadius: 999,
+                        background: "linear-gradient(90deg, #2563eb, #06b6d4, #eab308, #f97316, #ef4444)",
+                        border: "1px solid rgba(255,255,255,0.4)",
+                      }}
+                    />
+                    Thermal/IR
+                  </button>
+                </>
+              )}
+            </div>
+          )}
           {dialect === "urdf" && (
             <UrdfJointSlidersOverlay
               editorValue={editorValue}
@@ -319,6 +577,15 @@ export const Cad3DVisualizerSection: React.FC<Cad3DVisualizerSectionProps> = ({
               leftOffset={cadFitInsets ? cadFitInsets.left : 12}
               topOffset={cadFitInsets ? cadFitInsets.top : 12}
               onPosedComponentsChange={setPosedUrdfComponents}
+            />
+          )}
+          {dialect === "usd" && (
+            <UsdTimelineOverlay
+              editorValue={editorValue}
+              colorMode={colorMode}
+              leftOffset={cadFitInsets ? cadFitInsets.left : 12}
+              topOffset={cadFitInsets ? cadFitInsets.top : 12}
+              onAnimatedComponentsChange={setAnimatedUsdComponents}
             />
           )}
         </div>
@@ -375,150 +642,154 @@ export const Cad3DVisualizerSection: React.FC<Cad3DVisualizerSectionProps> = ({
                     }
               }
             >
-              <Suspense
-                fallback={
-                  <div
-                    style={{
-                      flex: 1,
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "center",
-                      backgroundColor: "#050914",
+              <VrRotundaErrorBoundary onExitVr={() => setShowVrRotunda(false)}>
+                <Suspense
+                  fallback={
+                    <div
+                      style={{
+                        flex: 1,
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        backgroundColor: "#050914",
+                      }}
+                    >
+                      <Spinner />
+                    </div>
+                  }
+                >
+                  <EngineeringRotundaPanel
+                    document={rotundaDocument}
+                    models={rotundaModels}
+                    mode="spatial-3d"
+                    title={rotundaTitle}
+                    languageId={dialect || "modelica"}
+                    diagramType={diagramType}
+                    sourceCode={editorValue}
+                    initialActiveView={activeVrView}
+                    activeView={activeVrView}
+                    onActiveViewChange={(nextView) => {
+                      if (onSelectView) {
+                        onSelectView(nextView);
+                      } else if (nextView === "diagram") {
+                        setShowResultsView(false);
+                        setShowCadView(false);
+                        setShowAnalysisView(false);
+                      } else if (nextView === "3d") {
+                        setShowResultsView(false);
+                        setShowCadView(true);
+                        setShowAnalysisView(false);
+                      } else if (nextView === "simulation") {
+                        setShowResultsView(true);
+                        setShowCadView(false);
+                        setShowAnalysisView(false);
+                      } else if (nextView === "inspector") {
+                        setShowResultsView(false);
+                        setShowCadView(false);
+                        setShowAnalysisView(true);
+                      }
                     }}
-                  >
-                    <Spinner />
-                  </div>
-                }
-              >
-                <EngineeringRotundaPanel
-                  document={rotundaDocument}
-                  models={rotundaModels}
-                  mode="spatial-3d"
-                  title={rotundaTitle}
-                  languageId={dialect || "modelica"}
-                  diagramType={diagramType}
-                  sourceCode={editorValue}
-                  initialActiveView={activeVrView}
-                  activeView={activeVrView}
-                  onActiveViewChange={(nextView) => {
-                    if (onSelectView) {
-                      onSelectView(nextView);
-                    } else if (nextView === "diagram") {
-                      setShowResultsView(false);
-                      setShowCadView(false);
-                      setShowAnalysisView(false);
-                    } else if (nextView === "3d") {
-                      setShowResultsView(false);
-                      setShowCadView(true);
-                      setShowAnalysisView(false);
-                    } else if (nextView === "simulation") {
-                      setShowResultsView(true);
-                      setShowCadView(false);
-                      setShowAnalysisView(false);
-                    } else if (nextView === "inspector") {
-                      setShowResultsView(false);
-                      setShowCadView(false);
-                      setShowAnalysisView(true);
-                    }
-                  }}
-                  initialCodeOverlayOpen={isVrSplitOpen || activeVrView === "code"}
-                  splitCodeOpen={isVrSplitOpen}
-                  onSplitCodeChange={(open) => {
-                    if (open !== isVrSplitOpen) {
-                      onToggleSplit?.();
-                    }
-                  }}
-                  hostedInWorkbench={isHostedWorkbench}
-                  vrQuickEditOpen={vrQuickEditOpen}
-                  onToggleVrQuickEdit={onToggleVrQuickEdit}
-                  availableViews={vrAvailableViews}
-                  initialPodiumVisible={!isHostedWorkbench}
-                  workspaceFiles={Object.keys(projectFiles ?? {})
-                    .filter((p) => !p.endsWith(".layout"))
-                    .map((p) => {
-                      const lower = p.toLowerCase();
-                      const lang = lower.endsWith(".sysml")
-                        ? "sysml2"
-                        : lower.endsWith(".cir") || lower.endsWith(".sp") || lower.endsWith(".spice")
-                          ? "spice"
-                          : lower.endsWith(".scad")
-                            ? "scad"
-                            : lower.endsWith(".urdf")
-                              ? "urdf"
-                              : lower.endsWith(".pscx")
-                                ? "pscad"
-                                : lower.endsWith(".raw")
-                                  ? "psse"
-                                  : lower.endsWith(".mod")
-                                    ? "ampl"
-                                    : lower.endsWith(".mo")
-                                      ? "modelica"
-                                      : dialect || "modelica";
-                      const name = p.split("/").pop() ?? p;
-                      return { path: p, name, languageId: lang };
-                    })}
-                  activeFilePath={activeFileName}
-                  onSelectWorkspaceFile={onSelectProjectFile}
-                  inspectorData={{
-                    selectedComponent,
-                    parameters: rotundaParameters?.map((p) => {
-                      const rawParam = selectedComponentProperties?.parameters?.find((sp) => sp?.name === p.name);
-                      return {
-                        name: p.name,
-                        value: String(p.value),
-                        unit: p.unit,
-                        isBoolean: rawParam?.isBoolean,
-                      };
-                    }),
-                    diagnostics,
-                    onModifyParameter: handleModifyRotundaParameter,
-                    onRenameComponent: (oldName, newName) => {
-                      enqueueDiagramAction({ type: "updateName", oldName, newName });
-                    },
-                    onUpdateProperty: (key, value) => {
-                      if (!selectedComponent) return;
-                      enqueueDiagramAction({ type: "updateProperty", name: selectedComponent, key, value });
-                    },
-                  }}
-                  libraryCatalog={rotundaLibraryCatalog}
-                  libraryProvider={rotundaLibraryProvider}
-                  selectedNodeId={selectedComponent}
-                  onSelectNode={(nodeId) => handleSelectComponent(nodeId)}
-                  onUndo={handleUndo}
-                  onRedo={handleRedo}
-                  onDrillDown={onNodeDoubleClick}
-                  onRevealSource={(nodeId) => {
-                    const ed = editorRef?.current ?? editor;
-                    const model = ed?.getModel?.();
-                    if (!ed || !model) return;
-                    const matches = model.findMatches?.(nodeId, false, false, true, null, false);
-                    const first = matches?.[0];
-                    if (first?.range) {
-                      ed.revealRangeInCenter(first.range);
-                      ed.setSelection(first.range);
-                    }
-                  }}
-                  availableDiagramViews={diagramData?.availableViews}
-                  onSelectDiagramType={setDiagramType}
-                  onAutoLayout={onAutoLayout}
-                  simulationData={{
-                    onRunSimulation: onSimulate,
-                    status: simulationStatus,
-                    variables: simulationVariables,
-                    selectedVariables: selectedSimulationVariables,
-                    onToggleVariable: onToggleSimulationVariable,
-                    rows: localSimulationData,
-                  }}
-                  onDiagramEdit={(actions) => {
-                    for (const action of actions) {
-                      enqueueDiagramAction(action as unknown as Record<string, unknown>);
-                    }
-                  }}
-                  animationController={animationControllerRef.current}
-                  topOverlayInset={isModelScriptEditorRoute || isFloatingLayout ? 72 : 12}
-                  onExitTo2D={() => setShowVrRotunda(false)}
-                />
-              </Suspense>
+                    initialCodeOverlayOpen={isVrSplitOpen || activeVrView === "code"}
+                    splitCodeOpen={isVrSplitOpen}
+                    onSplitCodeChange={(open) => {
+                      if (open !== isVrSplitOpen) {
+                        onToggleSplit?.();
+                      }
+                    }}
+                    hostedInWorkbench={isHostedWorkbench}
+                    vrQuickEditOpen={vrQuickEditOpen}
+                    onToggleVrQuickEdit={onToggleVrQuickEdit}
+                    availableViews={vrAvailableViews}
+                    initialPodiumVisible={!isHostedWorkbench}
+                    workspaceFiles={Object.keys(projectFiles ?? {})
+                      .filter((p) => !p.endsWith(".layout"))
+                      .map((p) => {
+                        const lower = p.toLowerCase();
+                        const lang = lower.endsWith(".sysml")
+                          ? "sysml2"
+                          : lower.endsWith(".cir") || lower.endsWith(".sp") || lower.endsWith(".spice")
+                            ? "spice"
+                            : lower.endsWith(".scad")
+                              ? "scad"
+                              : lower.endsWith(".urdf")
+                                ? "urdf"
+                                : lower.endsWith(".pscx")
+                                  ? "pscad"
+                                  : lower.endsWith(".raw")
+                                    ? "psse"
+                                    : lower.endsWith(".mod")
+                                      ? "ampl"
+                                      : lower.endsWith(".mo")
+                                        ? "modelica"
+                                        : dialect || "modelica";
+                        const name = p.split("/").pop() ?? p;
+                        return { path: p, name, languageId: lang };
+                      })}
+                    activeFilePath={activeFileName}
+                    onSelectWorkspaceFile={onSelectProjectFile}
+                    inspectorData={{
+                      selectedComponent,
+                      parameters: rotundaParameters?.map((p) => {
+                        const rawParam = selectedComponentProperties?.parameters?.find((sp) => sp?.name === p.name);
+                        return {
+                          name: p.name,
+                          value: String(p.value),
+                          unit: p.unit,
+                          isBoolean: rawParam?.isBoolean,
+                        };
+                      }),
+                      diagnostics,
+                      onModifyParameter: handleModifyRotundaParameter,
+                      onRenameComponent: (oldName, newName) => {
+                        enqueueDiagramAction({ type: "updateName", oldName, newName });
+                      },
+                      onUpdateProperty: (key, value) => {
+                        if (!selectedComponent) return;
+                        enqueueDiagramAction({ type: "updateProperty", name: selectedComponent, key, value });
+                      },
+                    }}
+                    libraryCatalog={rotundaLibraryCatalog}
+                    libraryProvider={rotundaLibraryProvider}
+                    selectedNodeId={selectedComponent}
+                    onSelectNode={(nodeId) => handleSelectComponent(nodeId)}
+                    onUndo={handleUndo}
+                    onRedo={handleRedo}
+                    onDrillDown={onNodeDoubleClick}
+                    onRevealSource={(nodeId) => {
+                      const ed = editorRef?.current ?? editor;
+                      const model = ed?.getModel?.();
+                      if (!ed || !model) return;
+                      const matches = model.findMatches?.(nodeId, false, false, true, null, false);
+                      const first = matches?.[0];
+                      if (first?.range) {
+                        ed.revealRangeInCenter(first.range);
+                        ed.setSelection(first.range);
+                      }
+                    }}
+                    availableDiagramViews={diagramData?.availableViews}
+                    onSelectDiagramType={setDiagramType}
+                    onAutoLayout={onAutoLayout}
+                    simulationData={{
+                      onRunSimulation: onSimulate,
+                      status: simulationStatus,
+                      variables: simulationVariables,
+                      selectedVariables: selectedSimulationVariables,
+                      onToggleVariable: onToggleSimulationVariable,
+                      rows: localSimulationData,
+                    }}
+                    onDiagramEdit={(actions) => {
+                      for (const action of actions) {
+                        enqueueDiagramAction(action as unknown as Record<string, unknown>);
+                      }
+                    }}
+                    animationController={animationControllerRef.current}
+                    cameraTour={cadCameraTour}
+                    initialTourPlaying={is3dTourPlaying}
+                    topOverlayInset={isModelScriptEditorRoute || isFloatingLayout ? 72 : 12}
+                    onExitTo2D={() => setShowVrRotunda(false)}
+                  />
+                </Suspense>
+              </VrRotundaErrorBoundary>
             </div>
           );
         })()}

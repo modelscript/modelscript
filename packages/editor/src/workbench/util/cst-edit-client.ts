@@ -28,18 +28,31 @@ export interface CstEditApplyResult {
 }
 
 let worker: Worker | null = null;
+let workerFailed = false;
 let fallbackCore: CstEditWorkerCore | null = null;
 let fallbackCorePromise: Promise<CstEditWorkerCore> | null = null;
 let nextRequestId = 1;
 const pending = new Map<number, { resolve: (res: CstEditApplyResult) => void; reject: (err: unknown) => void }>();
+const openDocSnapshots = new Map<string, { langId: string; text: string; version: number }>();
+let cachedForeignSymbols: Record<string, PscadForeignDropInfo> | null = null;
 
 function loadFallbackCore(): Promise<CstEditWorkerCore> {
   if (fallbackCore) return Promise.resolve(fallbackCore);
   if (!fallbackCorePromise) {
-    fallbackCorePromise = import("./cst-edit-worker-core").then((m) => {
-      fallbackCore = new m.CstEditWorkerCore();
-      return fallbackCore;
+    const promise = import("./cst-edit-worker-core").then((m) => {
+      const core = new m.CstEditWorkerCore();
+      for (const [uri, snap] of openDocSnapshots.entries()) {
+        core.handleMessage({ type: "open", uri, langId: snap.langId, text: snap.text, version: snap.version });
+      }
+      if (cachedForeignSymbols) {
+        core.handleMessage({ type: "setForeignSymbols", symbols: cachedForeignSymbols });
+      }
+      if (fallbackCorePromise === promise) {
+        fallbackCore = core;
+      }
+      return core;
     });
+    fallbackCorePromise = promise;
   }
   return fallbackCorePromise;
 }
@@ -48,10 +61,15 @@ function ensureTransport():
   { kind: "worker"; worker: Worker } | { kind: "corePromise"; corePromise: Promise<CstEditWorkerCore> } {
   if (worker) return { kind: "worker", worker };
   if (fallbackCore) return { kind: "corePromise", corePromise: Promise.resolve(fallbackCore) };
+  if (fallbackCorePromise || workerFailed) return { kind: "corePromise", corePromise: loadFallbackCore() };
 
   if (typeof Worker !== "undefined") {
     try {
       const w = new Worker(new URL("./cst-edit.worker.js", import.meta.url), { type: "module" });
+      if (typeof w.postMessage !== "function" || typeof w.terminate !== "function") {
+        workerFailed = true;
+        return { kind: "corePromise", corePromise: loadFallbackCore() };
+      }
       w.onmessage = (event: MessageEvent<CstEditWorkerResponse>) => {
         const res = event.data;
         if (!res || res.type !== "applyActionsResult") return;
@@ -68,6 +86,7 @@ function ensureTransport():
       };
       w.onerror = () => {
         // Degrade gracefully to lazy-loaded in-process CstEditWorkerCore if worker fails to boot
+        workerFailed = true;
         worker = null;
         void loadFallbackCore();
         for (const [id, entry] of pending.entries()) {
@@ -78,6 +97,7 @@ function ensureTransport():
       worker = w;
       return { kind: "worker", worker: w };
     } catch {
+      workerFailed = true;
       // Fall back to lazy-loaded in-process core in non-browser/test environments
     }
   }
@@ -99,29 +119,42 @@ function postOneWay(msg: CstEditWorkerRequest): void {
 /** Notifies the Dedicated CST Edit Worker that a document was opened or reset. */
 export function notifyCstWorkerOpen(uri: string, langId: string, text: string, version: number): void {
   if (!isCstEditWorkerSupported(langId)) return;
+  openDocSnapshots.set(uri, { langId, text, version });
   postOneWay({ type: "open", uri, langId, text, version });
 }
 
 /** Streams O(1) incremental Monaco content deltas directly into the Edit Worker's live CST session. */
 export function notifyCstWorkerDeltas(uri: string, langId: string, deltas: CstTextDelta[], version: number): void {
   if (!isCstEditWorkerSupported(langId) || deltas.length === 0) return;
+  const snap = openDocSnapshots.get(uri);
+  if (snap) {
+    let nextText = snap.text;
+    for (const d of deltas) {
+      nextText = nextText.slice(0, d.rangeOffset) + d.text + nextText.slice(d.rangeOffset + d.rangeLength);
+    }
+    snap.text = nextText;
+    snap.version = version;
+  }
   postOneWay({ type: "delta", uri, langId, deltas, version });
 }
 
 /** Syncs full text to the Edit Worker (computes minimal incremental diff inside the worker). */
 export function notifyCstWorkerSyncText(uri: string, langId: string, text: string, version: number): void {
   if (!isCstEditWorkerSupported(langId)) return;
+  openDocSnapshots.set(uri, { langId, text, version });
   postOneWay({ type: "syncText", uri, langId, text, version });
 }
 
 /** Disposes the document's CST session in the Edit Worker. */
 export function notifyCstWorkerClose(uri: string): void {
+  openDocSnapshots.delete(uri);
   if (!worker && !fallbackCore) return;
   postOneWay({ type: "close", uri });
 }
 
 /** Pushes lightweight foreign-symbol metadata to the Edit Worker so cross-language drops need zero LSP lookup. */
 export function publishCstWorkerForeignSymbols(symbols: Record<string, PscadForeignDropInfo>): void {
+  cachedForeignSymbols = { ...(cachedForeignSymbols ?? {}), ...symbols };
   if (!worker && !fallbackCore) return;
   postOneWay({ type: "setForeignSymbols", symbols });
 }
@@ -169,6 +202,7 @@ export function applyDiagramActionsViaCstWorker(params: {
 
 /** Terminates the Dedicated CST Edit Worker, rejects pending requests, and resets singleton state. */
 export function disposeCstEditWorker(): void {
+  workerFailed = false;
   if (worker) {
     worker.onmessage = null;
     worker.onerror = null;
@@ -180,6 +214,8 @@ export function disposeCstEditWorker(): void {
     fallbackCore = null;
   }
   fallbackCorePromise = null;
+  openDocSnapshots.clear();
+  cachedForeignSymbols = null;
   if (pending.size > 0) {
     const err = new Error("CST edit worker disposed");
     for (const [id, entry] of pending.entries()) {

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { tokenizeFortran } from "@modelscript/fortran";
-import { ArraySegmentState, NumericalInterval, ReducedProductState } from "@modelscript/runtime";
+import { ArraySegmentState, NumericalInterval } from "@modelscript/runtime";
 import type { PscadDiagnostic } from "../types.js";
 
 export interface UdmCfgAnalysisResult {
@@ -244,14 +244,23 @@ export interface UdmNumericalHazard {
   lineOffset: number;
 }
 
+const UDM_NUMERICAL_SAFETY_CACHE_LIMIT = 256;
+const udmNumericalSafetyCache = new Map<string, UdmNumericalHazard[]>();
+
 /**
  * Static numerical safety abstract interpreter for Fortran UDM segments powered by
  * `@modelscript/runtime`'s `ReducedProductState` (Intervals ⊗ Octagon DBM).
  * Detects provable division-by-zero (`X / Y` where `0 ∈ [Y]`) and negative `SQRT(X)` (`X.low < 0`).
  */
 export function analyzeUdmNumericalSafety(raw: string): UdmNumericalHazard[] {
+  const cached = udmNumericalSafetyCache.get(raw);
+  if (cached) {
+    udmNumericalSafetyCache.delete(raw);
+    udmNumericalSafetyCache.set(raw, cached);
+    return cached;
+  }
   const hazards: UdmNumericalHazard[] = [];
-  let state = ReducedProductState.topContinuous(32);
+  const intervals = new Map<string, NumericalInterval>();
   // Strip block comments while preserving newlines so lineOffset stays accurate
   const withoutBlockComments = raw.replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\r\n]/g, " "));
   const lines = withoutBlockComments.split(/\r?\n/);
@@ -265,7 +274,7 @@ export function analyzeUdmNumericalSafety(raw: string): UdmNumericalHazard[] {
       if (/^0(?:\.0+)?(?:[ED][+-]?0+)?$/.test(denom)) {
         hazards.push({ kind: "division_by_zero", variable: denom, interval: [0, 0], lineOffset: lineIdx });
       } else {
-        const iv = state.intervals.get(denom);
+        const iv = intervals.get(denom);
         if (iv && iv.low <= 0 && iv.high >= 0 && Number.isFinite(iv.low) && Number.isFinite(iv.high)) {
           hazards.push({ kind: "division_by_zero", variable: denom, interval: [iv.low, iv.high], lineOffset: lineIdx });
         }
@@ -281,25 +290,12 @@ export function analyzeUdmNumericalSafety(raw: string): UdmNumericalHazard[] {
         const val = Number.parseFloat(arg);
         hazards.push({ kind: "negative_sqrt", variable: arg, interval: [val, val], lineOffset: lineIdx });
       } else {
-        const iv = state.intervals.get(arg);
+        const iv = intervals.get(arg);
         if (iv && iv.high < 0) {
           hazards.push({ kind: "negative_sqrt", variable: arg, interval: [iv.low, iv.high], lineOffset: lineIdx });
         }
       }
     }
-  };
-
-  const rebuildStateWithInterval = (varName: string, ival: NumericalInterval): void => {
-    const nextIntervals = state.intervals.set(varName, ival);
-    const fresh = ReducedProductState.topContinuous(state.octagon.numVars);
-    state = new ReducedProductState(
-      nextIntervals,
-      fresh.octagon,
-      new Map(),
-      state.arraySegments,
-      false,
-      fresh.tvpi,
-    ).reduce();
   };
 
   for (let idx = 0; idx < lines.length; idx++) {
@@ -321,7 +317,7 @@ export function analyzeUdmNumericalSafety(raw: string): UdmNumericalHazard[] {
       const v = assignMatch[1]!;
       const num = Number.parseFloat(assignMatch[2]!.replace("D", "E"));
       if (Number.isFinite(num)) {
-        rebuildStateWithInterval(v, new NumericalInterval(num, num));
+        intervals.set(v, new NumericalInterval(num, num));
       }
       continue;
     }
@@ -331,8 +327,8 @@ export function analyzeUdmNumericalSafety(raw: string): UdmNumericalHazard[] {
     if (nonLitAssign) {
       checkLineHazards(nonLitAssign[2]!, idx);
       const targetVar = nonLitAssign[1]!;
-      if (state.intervals.get(targetVar)) {
-        rebuildStateWithInterval(targetVar, NumericalInterval.TOP);
+      if (intervals.has(targetVar)) {
+        intervals.set(targetVar, NumericalInterval.TOP);
       }
       continue;
     }
@@ -340,6 +336,11 @@ export function analyzeUdmNumericalSafety(raw: string): UdmNumericalHazard[] {
     checkLineHazards(upper, idx);
   }
 
+  if (udmNumericalSafetyCache.size >= UDM_NUMERICAL_SAFETY_CACHE_LIMIT) {
+    const oldest = udmNumericalSafetyCache.keys().next().value;
+    if (oldest !== undefined) udmNumericalSafetyCache.delete(oldest);
+  }
+  udmNumericalSafetyCache.set(raw, hazards);
   return hazards;
 }
 

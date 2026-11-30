@@ -33,8 +33,9 @@ export interface WorkerLayoutResult {
 
 const WORKER_SCRIPT_SOURCE = `
 self.onmessage = function(ev) {
+  var payload = (ev && ev.data) || {};
+  var reqId = payload.id;
   try {
-    var payload = ev.data || {};
     var model = payload.model || { nodes: [], edges: [] };
     var options = payload.options || {};
     var rankdir = options.rankdir || "LR";
@@ -186,15 +187,107 @@ self.onmessage = function(ev) {
       primaryCursor += maxPrimary + ranksep;
     }
 
-    self.postMessage({ ok: true, nodes: resultNodes });
+    self.postMessage({ id: reqId, ok: true, nodes: resultNodes });
   } catch (err) {
-    self.postMessage({ ok: false, error: String(err) });
+    self.postMessage({ id: reqId, ok: false, error: String(err) });
   }
 };
 `;
 
+interface PendingLayoutRequest {
+  resolve: (nodes: { id: string; x: number; y: number }[]) => void;
+  reject: (err: Error) => void;
+  timer: ReturnType<typeof setTimeout>;
+}
+
+let persistentWorker: Worker | null = null;
+let persistentBlobUrl: string | null = null;
+let nextRequestId = 1;
+const pendingRequests = new Map<number, PendingLayoutRequest>();
+
+function rejectAllPending(err: Error): void {
+  const entries = Array.from(pendingRequests.values());
+  pendingRequests.clear();
+  for (const req of entries) {
+    clearTimeout(req.timer);
+    req.reject(err);
+  }
+}
+
+function resetPersistentWorker(err?: Error): void {
+  if (err) {
+    rejectAllPending(err);
+  }
+  if (persistentWorker) {
+    try {
+      persistentWorker.onmessage = null;
+      persistentWorker.onerror = null;
+      persistentWorker.terminate();
+    } catch {
+      // ignore termination errors
+    }
+    persistentWorker = null;
+  }
+  if (persistentBlobUrl) {
+    try {
+      URL.revokeObjectURL(persistentBlobUrl);
+    } catch {
+      // ignore revoke errors
+    }
+    persistentBlobUrl = null;
+  }
+}
+
+function getOrCreateLayoutWorker(): Worker {
+  if (persistentWorker) return persistentWorker;
+  const blob = new Blob([WORKER_SCRIPT_SOURCE], { type: "application/javascript" });
+  const blobUrl = URL.createObjectURL(blob);
+  let worker: Worker;
+  try {
+    worker = new Worker(blobUrl);
+  } catch (err) {
+    try {
+      URL.revokeObjectURL(blobUrl);
+    } catch {
+      // ignore revoke errors
+    }
+    throw err;
+  }
+
+  persistentBlobUrl = blobUrl;
+  worker.onmessage = (ev: MessageEvent) => {
+    const data = ev.data as
+      { id?: number; ok?: boolean; nodes?: { id: string; x: number; y: number }[]; error?: unknown } | undefined;
+    const id = data?.id;
+    if (typeof id !== "number") return;
+    const pending = pendingRequests.get(id);
+    if (!pending) return;
+    pendingRequests.delete(id);
+    clearTimeout(pending.timer);
+    if (data?.ok && Array.isArray(data.nodes)) {
+      pending.resolve(data.nodes);
+    } else {
+      pending.reject(new Error(String(data?.error ?? "Unknown layout worker error")));
+    }
+  };
+  worker.onerror = (err) => {
+    const error =
+      err instanceof Error ? err : new Error(String((err as { message?: unknown })?.message ?? "Worker error"));
+    resetPersistentWorker(error);
+  };
+  persistentWorker = worker;
+  return worker;
+}
+
 /**
- * Executes layered Sugiyama layout inside a disposable Web Worker when available,
+ * Terminates the persistent layout worker and revokes its Blob URL.
+ */
+export function disposeLayoutWorker(): void {
+  resetPersistentWorker(new Error("Layout worker disposed"));
+}
+
+/**
+ * Executes layered Sugiyama layout inside a persistent Web Worker when available,
  * falling back to `fallbackFn` synchronously when Workers or Blob URLs are unavailable
  * or blocked by CSP.
  */
@@ -215,52 +308,33 @@ export async function runLayeredLayoutInWorker(
     return { ...fallbackFn(), usedWorker: false };
   }
 
-  let blobUrl: string | null = null;
-  let worker: Worker | null = null;
   const timeoutMs = options.timeoutMs ?? 4000;
 
   try {
-    const blob = new Blob([WORKER_SCRIPT_SOURCE], { type: "application/javascript" });
-    blobUrl = URL.createObjectURL(blob);
-    worker = new Worker(blobUrl);
+    const worker = getOrCreateLayoutWorker();
+    const requestId = nextRequestId++;
 
     const nodes = await new Promise<{ id: string; x: number; y: number }[]>((resolve, reject) => {
       const timer = setTimeout(() => {
-        reject(new Error("Layout worker timed out"));
+        if (pendingRequests.delete(requestId)) {
+          reject(new Error("Layout worker timed out"));
+        }
       }, timeoutMs);
 
-      worker!.onmessage = (ev: MessageEvent) => {
-        clearTimeout(timer);
-        if (ev.data?.ok && Array.isArray(ev.data.nodes)) {
-          resolve(ev.data.nodes);
-        } else {
-          reject(new Error(String(ev.data?.error ?? "Unknown layout worker error")));
+      pendingRequests.set(requestId, { resolve, reject, timer });
+
+      try {
+        worker.postMessage({ id: requestId, model, options });
+      } catch (postErr) {
+        if (pendingRequests.delete(requestId)) {
+          clearTimeout(timer);
+          reject(postErr instanceof Error ? postErr : new Error(String(postErr)));
         }
-      };
-
-      worker!.onerror = (err) => {
-        clearTimeout(timer);
-        reject(err instanceof Error ? err : new Error(String(err?.message ?? "Worker error")));
-      };
-
-      worker!.postMessage({ model, options });
+      }
     });
 
     return { nodes, usedWorker: true };
   } catch {
     return { ...fallbackFn(), usedWorker: false };
-  } finally {
-    try {
-      worker?.terminate();
-    } catch {
-      // ignore termination errors
-    }
-    if (blobUrl) {
-      try {
-        URL.revokeObjectURL(blobUrl);
-      } catch {
-        // ignore revoke errors
-      }
-    }
   }
 }

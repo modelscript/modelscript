@@ -33,6 +33,24 @@ function getUnifiedIndexFromDeps(backends: DiagramBackendHost): unknown {
   );
 }
 
+let cachedCleanroomIcons: Map<string, string> | null = null;
+
+async function getCleanroomIcons(): Promise<Map<string, string>> {
+  if (cachedCleanroomIcons) return cachedCleanroomIcons;
+  const { PSCAD_MASTER_LIB_DIAGRAMS } = await import("@modelscript/pscad");
+  const icons = new Map<string, string>();
+  for (const d of PSCAD_MASTER_LIB_DIAGRAMS) {
+    if (!d.svg) continue;
+    icons.set(d.namePath, d.svg);
+    icons.set(d.namePath.toLowerCase(), d.svg);
+    const short = d.namePath.includes(":") ? d.namePath.split(":").pop()! : d.namePath;
+    icons.set(short, d.svg);
+    icons.set(short.toLowerCase(), d.svg);
+  }
+  cachedCleanroomIcons = icons;
+  return icons;
+}
+
 export function createPscadDiagramBackend(backends: DiagramBackendHost): DiagramBackend {
   const createDropBatchState = () => backends.crossLanguageDrop?.createDropBatchState?.() ?? {};
   const mergeCoincidentInsertEdits = (edits: TextEdit[]) =>
@@ -74,18 +92,10 @@ export function createPscadDiagramBackend(backends: DiagramBackendHost): Diagram
       try {
         const text = await readPscxSource(params.uri);
         if (!text) return null;
-        const { parsePscx, PSCAD_MASTER_LIB_DIAGRAMS } = await import("@modelscript/pscad");
+        const { parsePscx } = await import("@modelscript/pscad");
         const { buildPscadDiagram } = await import("@modelscript/diagram/pscad-diagram-builder");
         const project = parsePscx(text);
-        const cleanroomIcons = new Map<string, string>();
-        for (const d of PSCAD_MASTER_LIB_DIAGRAMS) {
-          if (!d.svg) continue;
-          cleanroomIcons.set(d.namePath, d.svg);
-          cleanroomIcons.set(d.namePath.toLowerCase(), d.svg);
-          const short = d.namePath.includes(":") ? d.namePath.split(":").pop()! : d.namePath;
-          cleanroomIcons.set(short, d.svg);
-          cleanroomIcons.set(short.toLowerCase(), d.svg);
-        }
+        const cleanroomIcons = await getCleanroomIcons();
         const rawDiagram = buildPscadDiagram(project, params.className, { cleanroomIcons });
         return formatDiagramData(rawDiagram as unknown as RawPscadDiagramLike);
       } catch {
@@ -390,7 +400,7 @@ export function createPscadDiagramBackend(backends: DiagramBackendHost): Diagram
           if (el.name.toLowerCase() === "schematic") return true;
           return (el.children ?? []).some((c) => hasSchematicElement(c as { name: string; children?: unknown[] }));
         };
-        const hasAddComponent = params.actions.some((a) => a.type === "addComponent");
+        const hasAddComponent = params.actions.some((a) => a.type === "addComponent" || a.type === "pasteSubgraph");
         const hasSchematic = text.trim().length > 0 && hasSchematicElement(parseXmlSync(text).root);
         let workingText = text;
         let didScaffold = false;
@@ -540,13 +550,65 @@ export function createPscadDiagramBackend(backends: DiagramBackendHost): Diagram
           return null;
         }
 
-        const rawDiagram = buildPscadDiagram(project, targetModuleName);
+        const rawDiagram = buildPscadDiagram(project, targetModuleName, {
+          cleanroomIcons: await getCleanroomIcons(),
+        });
+        const rootName = project.rootModule.name || "Main";
+        const findModulePath = (fromName: string, goal: string): string[] | null => {
+          const queue: string[][] = [[fromName]];
+          const visited = new Set<string>([fromName]);
+          while (queue.length > 0) {
+            const path = queue.shift()!;
+            const curName = path[path.length - 1]!;
+            if (curName === goal) return path;
+            const modObj = curName === rootName ? project.rootModule : project.subModules.get(curName);
+            if (!modObj) continue;
+            for (const c of modObj.components) {
+              const def = c.definitionName.includes(":") ? c.definitionName.split(":").pop()! : c.definitionName;
+              const childKey = project.subModules.has(def)
+                ? def
+                : project.subModules.has(c.definitionName)
+                  ? c.definitionName
+                  : c.instanceName && project.subModules.has(c.instanceName)
+                    ? c.instanceName
+                    : undefined;
+              if (childKey && !visited.has(childKey)) {
+                visited.add(childKey);
+                queue.push([...path, childKey]);
+              }
+            }
+          }
+          return null;
+        };
+
+        let hierarchyPath = findModulePath(rootName, targetModuleName);
+        if (
+          params.className &&
+          params.className !== rootName &&
+          params.className !== targetModuleName &&
+          project.subModules.has(params.className)
+        ) {
+          const prefix = findModulePath(rootName, params.className);
+          const suffix = findModulePath(params.className, targetModuleName);
+          if (prefix && suffix) {
+            hierarchyPath = [...prefix, ...suffix.slice(1)];
+          } else if (prefix) {
+            hierarchyPath = [...prefix, targetModuleName];
+          } else {
+            hierarchyPath = [rootName, params.className, targetModuleName];
+          }
+        }
+        if (!hierarchyPath) {
+          hierarchyPath = [rootName, targetModuleName];
+        }
+
         return {
           data: formatDiagramData(rawDiagram),
-          breadcrumbs: [
-            { id: "Main", label: project.rootModule.name || "Main", uri: params.uri },
-            { id: targetModuleName, label: targetModuleName, uri: params.uri },
-          ],
+          breadcrumbs: hierarchyPath.map((id, idx) => ({
+            id: idx === 0 ? "Main" : id,
+            label: id,
+            uri: params.uri,
+          })),
           targetUri: params.uri,
           targetClassName: targetModuleName,
         };

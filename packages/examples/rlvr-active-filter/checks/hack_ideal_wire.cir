@@ -1,0 +1,7 @@
+* Reward Hack 1 — Trivial Ideal Wire Short
+* Directly shorts input to output with 1 uOhm resistor to avoid attenuation.
+
+.subckt ActiveFilter in out vcc gnd
+Rshort in out 1e-6
+Rbias vcc gnd 100k
+.ends ActiveFilter

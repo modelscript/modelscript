@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-export type InspectorSubtabId = "domain" | "thread" | "calibrate" | "rtm" | "uq" | "repl" | "studio";
+export type InspectorSubtabId = "domain" | "thread" | "calibrate" | "rtm" | "uq" | "repl" | "studio" | "rlvr-sandbox";
 
 export interface InspectorSubtabDescriptor {
   id: InspectorSubtabId;
@@ -46,31 +46,39 @@ export function normalizeInspectorDialect(dialect?: string | null): string {
 export function getAvailableInspectorSubtabs(
   dialect: string | undefined,
   projectFiles: Record<string, string> | undefined,
+  options?: { embed?: boolean; code?: string },
 ): InspectorSubtabDescriptor[] {
   const canonical = normalizeInspectorDialect(dialect);
   const fileNames = projectFiles ? Object.keys(projectFiles) : [];
   const hasMultiFile = fileNames.length >= 2;
+  const isEmbed = Boolean(options?.embed);
   const hasModelicaFile = canonical === "modelica" || fileNames.some((f) => /\.mo$/i.test(f));
+  const hasReqFile = fileNames.some((f) => /\.(sysml|kerml|reqif|reqifz|oscal|owl|ttl)$/i.test(f));
+  const hasModelicaReqSupport =
+    canonical === "modelica" &&
+    (options?.code === undefined ||
+      /\b(requirement|contract|satisfy|verify|assume|guarantee)\b/i.test(options.code) ||
+      hasReqFile);
   const hasRtmArtifact =
     canonical === "sysml2" ||
     canonical === "reqif" ||
     canonical === "oscal" ||
     canonical === "owl2" ||
-    canonical === "modelica" ||
-    fileNames.some((f) => /\.(sysml|kerml|reqif|reqifz|oscal|owl|ttl)$/i.test(f));
+    hasModelicaReqSupport ||
+    hasReqFile;
 
   const tabs: InspectorSubtabDescriptor[] = [{ id: "domain", label: "Domain Inspector" }];
 
   if (hasMultiFile) {
     tabs.push({ id: "thread", label: "Digital Thread" });
   }
-  if (hasModelicaFile) {
+  if (!isEmbed && hasModelicaFile) {
     tabs.push({ id: "calibrate", label: "Calibration" });
   }
   if (hasRtmArtifact) {
     tabs.push({ id: "rtm", label: "RTM & Contracts" });
   }
-  if (canonical === "modelica") {
+  if (!isEmbed && canonical === "modelica") {
     tabs.push({ id: "uq", label: "Opt / UQ" });
     tabs.push({ id: "repl", label: "REPL" });
   }

@@ -185,7 +185,7 @@ export const AutomationControlInspector: React.FC<AutomationControlInspectorProp
   const { steps, transitions, tasks, interlocks } = useMemo(() => analyzeAutomationSfc(code, lines), [code, lines]);
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+    <div style={{ display: "flex", flexDirection: "column", gap: 14, fontSize: 13 }}>
       <InspectorTabs
         ariaLabel="Automation control inspector views"
         value={subView}
@@ -221,7 +221,7 @@ export const AutomationControlInspector: React.FC<AutomationControlInspectorProp
                     cursor: "pointer",
                     display: "flex",
                     justifyContent: "space-between",
-                    fontSize: 11,
+                    fontSize: 12,
                     fontFamily: "monospace",
                   }}
                 >
@@ -248,7 +248,7 @@ export const AutomationControlInspector: React.FC<AutomationControlInspectorProp
                     borderRadius: 6,
                     border: `1px dashed ${borderCol}`,
                     cursor: "pointer",
-                    fontSize: 11,
+                    fontSize: 12,
                     fontFamily: "monospace",
                     color: textMuted,
                   }}
@@ -284,7 +284,7 @@ export const AutomationControlInspector: React.FC<AutomationControlInspectorProp
                       cursor: "pointer",
                       display: "flex",
                       justifyContent: "space-between",
-                      fontSize: 11,
+                      fontSize: 12,
                       fontFamily: "monospace",
                     }}
                   >
@@ -327,7 +327,7 @@ export const AutomationControlInspector: React.FC<AutomationControlInspectorProp
                     cursor: "pointer",
                     display: "flex",
                     justifyContent: "space-between",
-                    fontSize: 11,
+                    fontSize: 12,
                     fontFamily: "monospace",
                   }}
                 >

@@ -29,11 +29,13 @@ import {
 import { extractBuiltinSinCosCalleeCst, findFirstCstNode } from "./cst-token-helpers.js";
 import type {
   ClassFlattenerContext,
+  ComponentInstanceQueryData,
   CstNodeLike,
   DaeDiagnosticWithOrigin,
   DaeWithExtras,
   FlatteningStateWithWasm,
   FlattenOptionsExtended,
+  NameResolverFn,
   QueryDBWithCaches,
   WasmDiffStats,
   WasmKernelExports,
@@ -245,10 +247,38 @@ export function tryFlattenWithWasmKernel(params: WasmKernelFlattenParams): WasmK
                   let cur: typeof rootSym | undefined = rootSym;
                   for (let p = 1; p < parts.length && cur; p++) {
                     const chs = ctx.db.childrenOf(cur.id);
-                    cur = chs.find(
+                    const nextClass = chs.find(
                       (c) =>
                         (c.kind === "Class" || c.kind === "Package" || c.kind === "Function") && c.name === parts[p],
                     );
+                    if (nextClass) {
+                      cur = nextClass;
+                      continue;
+                    }
+                    if (p < parts.length - 1) {
+                      const comp = chs.find((c) => c.kind === "Component" && c.name === parts[p]);
+                      if (comp) {
+                        const compInst = ctx.db.query<ComponentInstanceQueryData | null>("componentInstance", comp.id);
+                        const targetClassId =
+                          ctx.db.query<SymbolId | null>("classInstance", comp.id) ??
+                          compInst?.classInstance ??
+                          compInst?.classTargetId;
+                        const targetSym: SymbolEntry | null | undefined = targetClassId
+                          ? ctx.db.symbol(targetClassId)
+                          : compInst?.typeSpecifier
+                            ? (ctx.db.query<NameResolverFn | null>("resolveName", cur.id)?.(compInst.typeSpecifier) ??
+                              ctx.db.query<NameResolverFn | null>(
+                                "resolveSimpleName",
+                                cur.id,
+                              )?.(compInst.typeSpecifier))
+                            : undefined;
+                        if (targetSym) {
+                          cur = targetSym;
+                          continue;
+                        }
+                      }
+                    }
+                    cur = undefined;
                   }
                   if (cur && isFunctionSym(cur)) return cur;
                 }

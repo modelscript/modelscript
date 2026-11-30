@@ -9,6 +9,9 @@ export interface SimulationResultsProps {
   selectedVariables?: string[] | undefined;
   onVariablesLoaded?: ((variables: string[]) => void) | undefined;
   colorMode?: "light" | "dark" | undefined;
+  compact?: boolean | undefined;
+  dialect?: string | undefined;
+  xAxisLabel?: string | undefined;
   complianceReport?: unknown | undefined;
   pscadExports?:
     | {
@@ -45,6 +48,7 @@ export interface CustomInspectionTooltipProps {
   payload?: TooltipPayloadItem[] | undefined;
   label?: string | number | undefined;
   xAxisVar: string;
+  xAxisLabel?: string | undefined;
   minMaxMap: Record<string, { min: number; max: number }>;
   isNormalized: boolean;
   isComparingBaseline: boolean;

@@ -803,8 +803,10 @@ export const PsseSldViewer: React.FC<PsseSldViewerProps> = ({ viewConfig, isFull
               if (!coord) return b;
               return {
                 ...b,
-                x: Math.round(120 + ((coord.long - minLon) / spanLon) * 1400),
-                y: Math.round(120 + (1 - (coord.lati - minLat) / spanLat) * 900),
+                position: {
+                  x: Math.round(120 + ((coord.long - minLon) / spanLon) * 1400),
+                  y: Math.round(120 + (1 - (coord.lati - minLat) / spanLat) * 900),
+                },
               };
             });
           }
@@ -822,6 +824,25 @@ export const PsseSldViewer: React.FC<PsseSldViewerProps> = ({ viewConfig, isFull
           ...(effectiveOverlay ? { powerflow: effectiveOverlay } : {}),
         };
 
+        let viewportOpt: { minX: number; minY: number; maxX: number; maxY: number } | undefined;
+        if (visibleBuses.length > 1500) {
+          let bMinX = Infinity;
+          let bMinY = Infinity;
+          let bMaxX = -Infinity;
+          let bMaxY = -Infinity;
+          for (const b of visibleBuses) {
+            if (b.position && Number.isFinite(b.position.x) && Number.isFinite(b.position.y)) {
+              if (b.position.x < bMinX) bMinX = b.position.x;
+              if (b.position.y < bMinY) bMinY = b.position.y;
+              if (b.position.x > bMaxX) bMaxX = b.position.x;
+              if (b.position.y > bMaxY) bMaxY = b.position.y;
+            }
+          }
+          if (Number.isFinite(bMinX) && Number.isFinite(bMaxX)) {
+            viewportOpt = { minX: bMinX - 240, minY: bMinY - 240, maxX: bMaxX + 240, maxY: bMaxY + 240 };
+          }
+        }
+
         const built = renderPsseSldSvg(
           model,
           {
@@ -831,12 +852,12 @@ export const PsseSldViewer: React.FC<PsseSldViewerProps> = ({ viewConfig, isFull
           } as unknown as PssePowerFlowOverlay,
           {
             lodBusThreshold: 500,
-            ...(visibleBuses.length > 1500 ? { viewport: { minX: 0, minY: 0, maxX: 4000, maxY: 3000 } } : {}),
+            ...(viewportOpt ? { viewport: viewportOpt } : {}),
           },
         );
         let svgOut = built;
         if (animateFlows && overlayMode === "powerflow") {
-          const animStyle = `<style>@keyframes psseFlowDash{to{stroke-dashoffset:-24;}} path[data-edge], line[data-edge]{stroke-dasharray:6 6;animation:psseFlowDash 1.2s linear infinite;}</style>`;
+          const animStyle = `<style>@keyframes psseFlowDash{to{stroke-dashoffset:-24;}} path[data-edge], line[data-edge], polyline.edge-main[data-edge]{stroke-dasharray:6 6;animation:psseFlowDash 1.2s linear infinite;}</style>`;
           svgOut = svgOut.replace("</svg>", `${animStyle}</svg>`);
         }
         if (showHeatmap && overlayMode === "voltage") {

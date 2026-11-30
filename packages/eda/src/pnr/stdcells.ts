@@ -1,7 +1,17 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import type { GdsiiElement, GdsiiPoint, GdsiiStructure } from "@modelscript/gdsii";
+import type { GdsiiElement, GdsiiLayerDrcRule, GdsiiPoint, GdsiiStructure } from "@modelscript/gdsii";
 import type { StdCellKind } from "../synth/synthesize.js";
+
+export const CLEANROOM_DRC_RULES: GdsiiLayerDrcRule[] = [
+  { layer: 5, minWidth: 160, minSpacing: 140 },
+  { layer: 6, minWidth: 160, minSpacing: 140 },
+  { layer: 7, minWidth: 160, minSpacing: 140 },
+  { layer: 8, minWidth: 160, minSpacing: 140 },
+  { layer: 9, minWidth: 160, minSpacing: 140 },
+  { layer: 10, minWidth: 160, minSpacing: 140 },
+  { layer: 11, minWidth: 160, minSpacing: 140 },
+];
 
 export const SITE_WIDTH_DB = 400; // 0.4 um
 export const ROW_HEIGHT_DB = 2800; // 2.8 um
@@ -52,38 +62,40 @@ function buildStdCellMacro(
     elements.push(rectBoundary(2, 160, 460, widthDb - 160, 1180)); // NMOS active
   }
 
-  // 3. VDD & GND Metal1 power rails (Layer 5)
-  elements.push(rectBoundary(5, 0, 2500, widthDb, heightDb));
-  elements.push(rectBoundary(5, 0, 0, widthDb, 300));
+  // 3. VDD & GND Metal1 power rails (Layer 5, 160nm per half -> passes per-cell minWidth 160nm & 140nm clear of y=400/2400)
+  elements.push(rectBoundary(5, 0, 2640, widthDb, heightDb));
+  elements.push(rectBoundary(5, 0, 0, widthDb, 160));
 
   const pins: Record<string, StdCellPin> = {};
   const totalSignalPins = inputNames.length + outputNames.length;
-  const xStep = Math.max(400, Math.floor((widthDb - 400) / Math.max(1, totalSignalPins)));
+  // Snap pin pitch strictly to 400nm routing tracks (`TRACK_PITCH_DB`) inside [400, widthDb - 400]
+  const xStep = Math.max(400, Math.floor((widthDb - 400) / Math.max(1, totalSignalPins) / 400) * 400);
+  const pinY = 1200; // Reflects across ROW_HEIGHT_DB=2800 to 1600 — both exact multiples of 400nm
 
   let pinCursor = 0;
   for (const inName of inputNames) {
-    const px = Math.min(widthDb - 200, 200 + pinCursor * xStep);
+    const px = Math.min(widthDb - 400, 400 + pinCursor * xStep);
     // Polysilicon gate stripe (Layer 3)
     elements.push(rectBoundary(3, px - 100, 380, px + 100, 2420));
     // Gate contact cut (Layer 4)
-    elements.push(rectBoundary(4, px - 90, 1310, px + 90, 1490));
+    elements.push(rectBoundary(4, px - 90, pinY - 90, px + 90, pinY + 90));
     // Metal1 pin landing pad (Layer 5)
-    elements.push(rectBoundary(5, px - 120, 1280, px + 120, 1520));
-    pins[inName] = { xDb: px, yDb: 1400, layer: 5 };
+    elements.push(rectBoundary(5, px - 120, pinY - 120, px + 120, pinY + 120));
+    pins[inName] = { xDb: px, yDb: pinY, layer: 5 };
     pinCursor += 1;
   }
 
   for (const outName of outputNames) {
-    const px = Math.min(widthDb - 200, 200 + pinCursor * xStep);
-    // Active contacts (Layer 4)
-    elements.push(rectBoundary(4, px - 90, 720, px + 90, 900));
-    elements.push(rectBoundary(4, px - 90, 1880, px + 90, 2060));
-    // Metal1 vertical output strap (Layer 5)
-    elements.push(rectBoundary(5, px - 120, 680, px + 120, 2100));
+    const px = Math.min(widthDb - 400, 400 + pinCursor * xStep);
+    // Active contact cuts (Layer 4)
+    elements.push(rectBoundary(4, px - 90, 900, px + 90, 1080));
+    elements.push(rectBoundary(4, px - 90, 1320, px + 90, 1500));
+    // Metal1 output landing pad (Layer 5, kept strictly clear of adjacent y=800 & y=1600 tracks)
+    elements.push(rectBoundary(5, px - 120, pinY - 120, px + 120, pinY + 120));
     // Via1 + Metal2 output pin tap (Layers 6, 7)
-    elements.push(rectBoundary(6, px - 100, 1300, px + 100, 1500));
-    elements.push(rectBoundary(7, px - 120, 1280, px + 120, 1520));
-    pins[outName] = { xDb: px, yDb: 1400, layer: 7 };
+    elements.push(rectBoundary(6, px - 100, pinY - 100, px + 100, pinY + 100));
+    elements.push(rectBoundary(7, px - 120, pinY - 120, px + 120, pinY + 120));
+    pins[outName] = { xDb: px, yDb: pinY, layer: 7 };
     pinCursor += 1;
   }
 
@@ -116,19 +128,81 @@ function buildIoPadMacro(): StdCellMacro {
   };
 }
 
+/**
+ * Builds a multi-row hard single-port/simple-dual-port SRAM macro (`SRAM_1RW`)
+ * with DRC-clean perimeter M2 signal pins (`CLK`, `WE`, `WADDR[*]`, `WDATA[*]`, `RADDR[*]`, `RDATA[*]`).
+ */
+export function buildSramHardMacro(name: string, addrBits: number, dataWidth: number): StdCellMacro {
+  const aBits = Math.max(2, addrBits);
+  const dWidth = Math.max(1, dataWidth);
+  const depth = 1 << Math.min(aBits, 10);
+  const siteCols = Math.max(16, aBits * 4 + dWidth * 2);
+  const rowSpan = Math.max(4, Math.min(16, Math.ceil(depth / 16) * 2));
+  const widthDb = siteCols * SITE_WIDTH_DB;
+  const heightDb = rowSpan * ROW_HEIGHT_DB;
+  const elements: GdsiiElement[] = [];
+
+  // N-Well & bitcell core region
+  elements.push(rectBoundary(1, 0, Math.round(heightDb * 0.5), widthDb, heightDb));
+  elements.push(rectBoundary(2, 400, 400, widthDb - 400, heightDb - 400));
+  elements.push(rectBoundary(3, 600, 600, widthDb - 600, heightDb - 600));
+  // Power & shield frame (VDD/GND rails on M1 bottom/top)
+  elements.push(rectBoundary(5, 0, heightDb - 300, widthDb, heightDb));
+  elements.push(rectBoundary(5, 0, 0, widthDb, 300));
+
+  const pins: Record<string, StdCellPin> = {};
+  const addPin = (pinName: string, px: number, py: number): void => {
+    const cx = Math.max(400, Math.min(widthDb - 400, Math.round(px / 400) * 400));
+    const cy = Math.max(400, Math.min(heightDb - 400, Math.round(py / 400) * 400));
+    elements.push(rectBoundary(7, cx - 120, cy - 120, cx + 120, cy + 120));
+    pins[pinName] = { xDb: cx, yDb: cy, layer: 7 };
+  };
+
+  addPin("CLK", 400, 400);
+  addPin("WE", 800, 400);
+  for (let i = 0; i < aBits; i++) {
+    addPin(aBits === 1 ? "WADDR" : `WADDR[${i}]`, 1600 + i * 400, 400);
+    addPin(aBits === 1 ? "RADDR" : `RADDR[${i}]`, 1600 + (aBits + i) * 400, 400);
+  }
+  for (let i = 0; i < dWidth; i++) {
+    addPin(dWidth === 1 ? "WDATA" : `WDATA[${i}]`, 400 + i * 400, heightDb - 800);
+    addPin(dWidth === 1 ? "RDATA" : `RDATA[${i}]`, 400 + i * 400, heightDb - 400);
+  }
+
+  return {
+    name,
+    widthDb,
+    heightDb,
+    areaUm2: Number((widthDb * DB_UNIT_TO_UM * (heightDb * DB_UNIT_TO_UM)).toFixed(4)),
+    pins,
+    structure: { name, elements },
+  };
+}
+
 export const CLEANROOM_STDCELLS: Record<StdCellKind | "FILL_X1" | "IO_PAD", StdCellMacro> = {
   TIELO: buildStdCellMacro("TIELO", 2, [], ["Y"]),
   TIEHI: buildStdCellMacro("TIEHI", 2, [], ["Y"]),
   INV_X1: buildStdCellMacro("INV_X1", 3, ["A"], ["Y"]),
+  INV_X2: buildStdCellMacro("INV_X2", 4, ["A"], ["Y"]),
   BUF_X1: buildStdCellMacro("BUF_X1", 4, ["A"], ["Y"]),
+  BUF_X2: buildStdCellMacro("BUF_X2", 6, ["A"], ["Y"]),
+  BUF_X4: buildStdCellMacro("BUF_X4", 8, ["A"], ["Y"]),
   NAND2_X1: buildStdCellMacro("NAND2_X1", 4, ["A", "B"], ["Y"]),
   NOR2_X1: buildStdCellMacro("NOR2_X1", 4, ["A", "B"], ["Y"]),
   AND2_X1: buildStdCellMacro("AND2_X1", 5, ["A", "B"], ["Y"]),
   OR2_X1: buildStdCellMacro("OR2_X1", 5, ["A", "B"], ["Y"]),
+  NAND3_X1: buildStdCellMacro("NAND3_X1", 5, ["A", "B", "C"], ["Y"]),
+  NOR3_X1: buildStdCellMacro("NOR3_X1", 5, ["A", "B", "C"], ["Y"]),
+  AND3_X1: buildStdCellMacro("AND3_X1", 6, ["A", "B", "C"], ["Y"]),
+  OR3_X1: buildStdCellMacro("OR3_X1", 6, ["A", "B", "C"], ["Y"]),
   XOR2_X1: buildStdCellMacro("XOR2_X1", 7, ["A", "B"], ["Y"]),
+  XNOR2_X1: buildStdCellMacro("XNOR2_X1", 7, ["A", "B"], ["Y"]),
   MUX2_X1: buildStdCellMacro("MUX2_X1", 7, ["S", "A", "B"], ["Y"]),
+  AOI21_X1: buildStdCellMacro("AOI21_X1", 5, ["A1", "A2", "B"], ["Y"]),
+  OAI21_X1: buildStdCellMacro("OAI21_X1", 5, ["A1", "A2", "B"], ["Y"]),
   DFF_X1: buildStdCellMacro("DFF_X1", 10, ["D", "CLK"], ["Q"]),
   DFFR_X1: buildStdCellMacro("DFFR_X1", 12, ["D", "CLK", "RST"], ["Q"]),
+  SRAM_1RW: buildSramHardMacro("SRAM_1RW", 4, 8),
   FILL_X1: buildStdCellMacro("FILL_X1", 1, [], []),
   IO_PAD: buildIoPadMacro(),
 };

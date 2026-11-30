@@ -114,14 +114,57 @@ export function runInsulationStudy(
   let maxRrrvKvPerUs = 0;
   const dtUs = Math.max(dt * 1e6, 1e-6);
 
-  for (const [, phaseTrace] of simResult.busVoltages) {
-    for (let k = 0; k < phaseTrace.length; k++) {
-      const vKv = Math.abs(phaseTrace[k]!) * 1e-3;
-      if (vKv > peakTrvKv) peakTrvKv = vKv;
-      if (k > 0) {
-        const dvKv = Math.abs(phaseTrace[k]! - phaseTrace[k - 1]!) * 1e-3;
-        const rrrv = dvKv / dtUs;
-        if (rrrv > maxRrrvKvPerUs) maxRrrvKvPerUs = rrrv;
+  // Measure 3-phase differential pole voltage v_from - v_to across target breaker after opening
+  type SwitchEntry = {
+    id: string;
+    fromBus: string;
+    toBus: string;
+    actionTimeSec?: number;
+    openTimeSec?: number;
+  };
+  const netExt = netlist as unknown as EmtNetlistInput;
+  const allSwitches: SwitchEntry[] = [
+    ...((netExt.switches ?? []) as unknown as SwitchEntry[]),
+    ...((netlist.branches ?? []) as unknown as Array<SwitchEntry & { kind?: string }>).filter(
+      (b) => b.kind === "switch",
+    ),
+  ];
+  const targetBrk = allSwitches.find((s) => s.id === ssov.breakerId) ?? allSwitches[0];
+
+  if (targetBrk) {
+    const tOpen = targetBrk.actionTimeSec ?? targetBrk.openTimeSec ?? 0.0;
+    const fromPv = simResult.busPhaseVoltages.get(targetBrk.fromBus);
+    const toPv = simResult.busPhaseVoltages.get(targetBrk.toBus);
+    const nLen = simResult.time.length;
+    const startIdx = Math.max(
+      0,
+      simResult.time.findIndex((tVal) => tVal >= tOpen),
+    );
+    const phaseDiff = (p: "a" | "b" | "c", k: number): number =>
+      ((fromPv ? fromPv[p][k]! : 0.0) - (toPv ? toPv[p][k]! : 0.0)) * 1e-3;
+
+    for (const p of ["a", "b", "c"] as const) {
+      for (let k = startIdx; k < nLen; k++) {
+        const vPoleKv = phaseDiff(p, k);
+        const vAbsKv = Math.abs(vPoleKv);
+        if (vAbsKv > peakTrvKv) peakTrvKv = vAbsKv;
+        if (k > startIdx) {
+          const dvKv = Math.abs(vPoleKv - phaseDiff(p, k - 1));
+          const rrrv = dvKv / dtUs;
+          if (rrrv > maxRrrvKvPerUs) maxRrrvKvPerUs = rrrv;
+        }
+      }
+    }
+  } else {
+    for (const [, phaseTrace] of simResult.busVoltages) {
+      for (let k = 0; k < phaseTrace.length; k++) {
+        const vKv = Math.abs(phaseTrace[k]!) * 1e-3;
+        if (vKv > peakTrvKv) peakTrvKv = vKv;
+        if (k > 0) {
+          const dvKv = Math.abs(phaseTrace[k]! - phaseTrace[k - 1]!) * 1e-3;
+          const rrrv = dvKv / dtUs;
+          if (rrrv > maxRrrvKvPerUs) maxRrrvKvPerUs = rrrv;
+        }
       }
     }
   }

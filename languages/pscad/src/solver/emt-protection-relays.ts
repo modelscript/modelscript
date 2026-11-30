@@ -84,18 +84,7 @@ export function stepProtectionRelays(
   t: number,
   k: number,
 ): void {
-  const {
-    omega,
-    timeStepSec,
-    busList,
-    busIdxMap,
-    branchPhaseCurrents,
-    vaStep,
-    vbStep,
-    vcStep,
-    syncGenerators,
-    switchStates,
-  } = ctx;
+  const { omega, timeStepSec, busList, busIdxMap, branchPhaseCurrents, vaStep, vbStep, vcStep, switchStates } = ctx;
   const relayFreqHz = omega / (2 * Math.PI);
 
   for (const rs of relayRuntimeStates) {
@@ -105,7 +94,7 @@ export function stepProtectionRelays(
     const vb = vbStep[bIdx] ?? 0.0;
     const vc = vcStep[bIdx] ?? 0.0;
     const vPeakInst = Math.sqrt((2.0 / 3.0) * (va * va + vb * vb + vc * vc));
-    const vNomPeak = busList[bIdx]?.vPeak || 230e3;
+    const vNomPeak = busList[bIdx]?.vPeak || (230e3 * Math.SQRT2) / Math.sqrt(3.0);
 
     const brCur =
       (relay.monitoredBranch ? branchPhaseCurrents.get(relay.monitoredBranch) : undefined) ??
@@ -367,15 +356,18 @@ export function stepProtectionRelays(
         pickup = effV > 1.2 * vNomPeak;
         tripDelaySec = 0.02;
       } else if (relay.ansiCode === "81U" || relay.ansiCode === "81O" || relay.ansiCode === "81R") {
-        const gen0 = syncGenerators[0];
-        const fHz = gen0 ? gen0.omegaRadSec / (2 * Math.PI) : rs.freqEstHz;
-        if (relay.ansiCode === "81R") {
-          pickup =
-            (rs.sampleCount >= rs.nCyc && Math.abs(rs.smoothRocofHzPerSec) > 1.5) || Math.abs(fHz - relayFreqHz) > 0.5;
-        } else if (relay.ansiCode === "81O") {
-          pickup = fHz > relayFreqHz + 0.5;
-        } else {
-          pickup = fHz < relayFreqHz - 0.5;
+        // Measure bus voltage frequency / ROCOF at relay.monitoredBus (not global syncGenerators[0])
+        if (rs.sampleCount > nHalf && v1Mag > 0.05 * vNomPeak) {
+          const fHz = rs.freqEstHz;
+          if (relay.ansiCode === "81R") {
+            pickup =
+              (rs.sampleCount >= rs.nCyc && Math.abs(rs.smoothRocofHzPerSec) > 1.5) ||
+              Math.abs(fHz - relayFreqHz) > 0.5;
+          } else if (relay.ansiCode === "81O") {
+            pickup = fHz > relayFreqHz + 0.5;
+          } else {
+            pickup = fHz < relayFreqHz - 0.5;
+          }
         }
         tripDelaySec = 0.02;
       }
@@ -384,10 +376,11 @@ export function stepProtectionRelays(
         rs.timerSec += timeStepSec;
         if (rs.timerSec >= tripDelaySec) {
           rs.tripped = true;
-          // Command target circuit breaker to open at next step
-          const targetId = relay.tripBreakerId || relay.monitoredBranch;
-          const targetSw =
-            switchStates.find((s) => s.sw.id === targetId) ?? (relay.tripBreakerId ? undefined : switchStates[0]);
+          // Command target circuit breaker to open at next step; no-op when tripBreakerId is unset (tripBreakerIdx = -1)
+          const tripBreakerIdx = relay.tripBreakerId
+            ? switchStates.findIndex((s) => s.sw.id === relay.tripBreakerId)
+            : -1;
+          const targetSw = tripBreakerIdx >= 0 ? switchStates[tripBreakerIdx] : undefined;
           if (targetSw && targetSw.currentClosed) {
             targetSw.sw.actionTimeSec = Math.min(targetSw.sw.actionTimeSec, t + timeStepSec);
           }

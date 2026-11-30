@@ -49,10 +49,16 @@ export function createPscadInteropLibrary(): SymbolInteropLibrary {
         if (!ch) continue;
         if (ch.ruleName !== "pscad_port" && !ch.kind.toLowerCase().includes("port")) continue;
         const meta = ch.metadata ?? {};
-        const portType = String(meta["type"] ?? "ElectricalNode");
-        const dirRaw = String(meta["direction"] ?? "inout").toLowerCase();
-        const dir: InteropPortDirection = dirRaw === "in" || dirRaw === "out" || dirRaw === "inout" ? dirRaw : "inout";
-        sink(ch.name, portType, dir, Boolean(meta["isElectrical"] ?? true), false);
+        const portType = String(meta["typeSpecifier"] ?? meta["type"] ?? "ElectricalNode");
+        const dirRaw = String(meta["direction"] ?? meta["causality"] ?? "inout").toLowerCase();
+        const dir: InteropPortDirection =
+          dirRaw === "in" || dirRaw === "input" ? "in" : dirRaw === "out" || dirRaw === "output" ? "out" : "inout";
+        const isElectrical =
+          typeof meta["isElectrical"] === "boolean"
+            ? meta["isElectrical"]
+            : /electrical|pin/i.test(portType) ||
+              (dir === "inout" && !/signal|realinput|realoutput|control/i.test(portType));
+        sink(ch.name, portType, dir, isElectrical, false);
       }
     },
 
@@ -64,9 +70,10 @@ export function createPscadInteropLibrary(): SymbolInteropLibrary {
         if (!ch) continue;
         if (ch.ruleName === "pscad_port" || ch.kind.toLowerCase().includes("port")) continue;
         const meta = ch.metadata ?? {};
-        const val = meta["value"] !== undefined ? String(meta["value"]) : undefined;
+        const rawVal = meta["value"] !== undefined ? meta["value"] : meta["defaultValue"];
+        const val = rawVal !== undefined ? String(rawVal) : undefined;
         const unit = typeof meta["unit"] === "string" ? meta["unit"] : undefined;
-        sink(ch.name, String(meta["type"] ?? "Real"), val, unit, false);
+        sink(ch.name, String(meta["typeSpecifier"] ?? meta["type"] ?? "Real"), val, unit, false);
       }
     },
   };

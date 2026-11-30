@@ -230,7 +230,7 @@ export const ThermoFluidInspector: React.FC<ThermoFluidInspectorProps> = ({ code
   );
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+    <div style={{ display: "flex", flexDirection: "column", gap: 14, fontSize: 13 }}>
       <InspectorTabs
         ariaLabel="Thermo-fluid inspector views"
         value={subView}
@@ -252,7 +252,7 @@ export const ThermoFluidInspector: React.FC<ThermoFluidInspectorProps> = ({ code
               No pipes, conduits, or wellbore flowpaths found in the active document.
             </div>
           ) : (
-            <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 11, fontFamily: "monospace" }}>
+            <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12, fontFamily: "monospace" }}>
               <thead>
                 <tr style={{ borderBottom: `1px solid ${borderCol}`, color: textMuted, textAlign: "left" }}>
                   <th style={{ padding: "6px 8px" }}>Conduit</th>
@@ -312,7 +312,7 @@ export const ThermoFluidInspector: React.FC<ThermoFluidInspectorProps> = ({ code
                     cursor: "pointer",
                     display: "flex",
                     justifyContent: "space-between",
-                    fontSize: 11,
+                    fontSize: 12,
                     fontFamily: "monospace",
                   }}
                 >
@@ -337,7 +337,7 @@ export const ThermoFluidInspector: React.FC<ThermoFluidInspectorProps> = ({ code
           {nodes.length === 0 ? (
             <div style={{ fontSize: 12, color: textMuted }}>No hydraulic junctions, tanks, or reservoirs parsed.</div>
           ) : (
-            <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 11, fontFamily: "monospace" }}>
+            <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12, fontFamily: "monospace" }}>
               <thead>
                 <tr style={{ borderBottom: `1px solid ${borderCol}`, color: textMuted, textAlign: "left" }}>
                   <th style={{ padding: "6px 8px" }}>Node</th>

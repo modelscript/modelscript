@@ -28,6 +28,11 @@ export class ModelScriptEditorElement extends BaseElement {
   }
 
   connectedCallback(): void {
+    if (this.embedClient) {
+      this.embedClient.destroy();
+      this.embedClient = null;
+    }
+
     const dialect = (this.getAttribute("dialect") as EmbedDialect) || "modelica";
     const view = (this.getAttribute("view") as EmbedViewMode) || "diagram";
     const code = this.getAttribute("code") || this.textContent?.trim() || "";
@@ -38,12 +43,25 @@ export class ModelScriptEditorElement extends BaseElement {
     const embedToken = this.getAttribute("embed-token") || undefined;
     const theme = (this.getAttribute("theme") as "dark" | "light") || undefined;
     const origin = this.getAttribute("origin") || undefined;
+    const src = this.getAttribute("src") || undefined;
+    const height = this.getAttribute("height") || undefined;
+    const controls = this.getAttribute("controls") || undefined;
+    const readOnlyAttr = this.getAttribute("read-only");
+    const readOnly = this.hasAttribute("read-only") && readOnlyAttr !== "false" && readOnlyAttr !== "0";
 
     const zoomMode = (this.getAttribute("zoom-mode") as ZoomInterceptionMode) || undefined;
 
     if (!this.shadow) return;
     const container = this.shadow.firstElementChild as HTMLElement;
     if (!container) return;
+
+    if (height) {
+      container.style.height = height;
+      container.style.minHeight = "0";
+    } else {
+      container.style.height = "100%";
+      container.style.minHeight = "400px";
+    }
 
     this.embedClient = new ModelScriptEmbed({
       container,
@@ -58,6 +76,10 @@ export class ModelScriptEditorElement extends BaseElement {
       ...(embedToken ? { embedToken } : {}),
       ...(theme ? { theme } : {}),
       ...(origin ? { embedOrigin: origin } : {}),
+      ...(src ? { src } : {}),
+      ...(height ? { height } : {}),
+      ...(controls ? { controls } : {}),
+      ...(readOnly ? { readOnly } : {}),
     });
   }
 
@@ -69,21 +91,36 @@ export class ModelScriptEditorElement extends BaseElement {
   }
 
   static get observedAttributes(): string[] {
-    return ["code", "view", "anchor", "zoom-mode", "theme"];
+    return ["code", "view", "anchor", "zoom-mode", "theme", "src", "height", "controls", "read-only"];
   }
 
-  attributeChangedCallback(name: string, _oldValue: string, newValue: string): void {
+  attributeChangedCallback(name: string, _oldValue: string | null, newValue: string | null): void {
     if (!this.embedClient) return;
     if (name === "code") {
-      this.embedClient.setCode(newValue);
+      if (newValue !== null) this.embedClient.setCode(newValue);
     } else if (name === "view") {
-      this.embedClient.setView(newValue as EmbedViewMode);
+      if (newValue !== null) this.embedClient.setView(newValue as EmbedViewMode);
     } else if (name === "anchor") {
-      this.embedClient.setAnchor({ elementId: newValue });
+      if (newValue !== null) this.embedClient.setAnchor({ elementId: newValue });
     } else if (name === "zoom-mode") {
-      this.embedClient.setZoomMode(newValue as ZoomInterceptionMode);
+      if (newValue !== null) this.embedClient.setZoomMode(newValue as ZoomInterceptionMode);
     } else if (name === "theme" && (newValue === "dark" || newValue === "light")) {
       this.embedClient.setTheme(newValue);
+    } else if (name === "height") {
+      const container = this.shadow?.firstElementChild as HTMLElement | undefined;
+      if (container) {
+        container.style.height = newValue || "100%";
+        container.style.minHeight = newValue ? "0" : "400px";
+        const iframe = container.querySelector?.("iframe") as HTMLIFrameElement | null | undefined;
+        if (iframe) {
+          iframe.style.height = newValue || "100%";
+        }
+      }
+    } else if (name === "src" || name === "controls" || name === "read-only") {
+      if (this.isConnected) {
+        this.disconnectedCallback();
+        this.connectedCallback();
+      }
     }
   }
 }

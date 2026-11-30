@@ -46,9 +46,18 @@ export class PscadEmtParticipant implements EmtNetworkParticipant {
 
   private isSameFdneModel(a: FdneRationalModel, b: FdneRationalModel): boolean {
     if (a === b) return true;
-    if (a.d !== b.d || a.e !== b.e || a.poles.length !== b.poles.length) return false;
+    const aCp = a.complexPoles ?? [];
+    const bCp = b.complexPoles ?? [];
+    if (a.d !== b.d || a.e !== b.e || a.poles.length !== b.poles.length || aCp.length !== bCp.length) return false;
     for (let i = 0; i < a.poles.length; i++) {
       if (a.poles[i]!.pole !== b.poles[i]!.pole || a.poles[i]!.residue !== b.poles[i]!.residue) return false;
+    }
+    for (let i = 0; i < aCp.length; i++) {
+      const ap = aCp[i]!;
+      const bp = bCp[i]!;
+      if (ap.poleRe !== bp.poleRe || ap.poleIm !== bp.poleIm || ap.resRe !== bp.resRe || ap.resIm !== bp.resIm) {
+        return false;
+      }
     }
     return true;
   }
@@ -111,10 +120,15 @@ export class PscadEmtParticipant implements EmtNetworkParticipant {
       initializeFromLoadFlow: this.extraOptions?.initializeFromLoadFlow ?? true,
       boundaryFeeds: this.toEmtBoundaryFeeds(this.activeFeeds),
       onStep: (t, _stepIdx, busVoltages) => {
+        const evalThByBus = new Map<string, ReturnType<EmtBoundaryFeedSpec["evaluateThevenin"]>>();
+        for (const feed of this.activeFeeds) {
+          evalThByBus.set(feed.busId, feed.evaluateThevenin(t));
+        }
+
         for (const feed of this.activeFeeds) {
           const vBus = busVoltages.get(feed.busId);
           if (!vBus) continue;
-          const th = feed.evaluateThevenin(t);
+          const th = evalThByBus.get(feed.busId)!;
           const fdneEntry = this.fdneCompanions.get(feed.busId);
           const dva = vBus.a - th.ea;
           const dvb = vBus.b - th.eb;
@@ -141,6 +155,21 @@ export class PscadEmtParticipant implements EmtNetworkParticipant {
               ia = th.gSrc * dva - (th.iHistA ?? 0.0);
               ib = th.gSrc * dvb - (th.iHistB ?? 0.0);
               ic = th.gSrc * dvc - (th.iHistC ?? 0.0);
+            }
+            if (th.mutualCouplings) {
+              for (const mc of th.mutualCouplings) {
+                if (mc.gMatrix3x3.length < 9) continue;
+                const peerV = busVoltages.get(mc.peerBusId);
+                const peerTh = evalThByBus.get(mc.peerBusId);
+                if (!peerV || !peerTh) continue;
+                const m = mc.gMatrix3x3;
+                const evA = peerTh.ea - peerV.a;
+                const evB = peerTh.eb - peerV.b;
+                const evC = peerTh.ec - peerV.c;
+                ia -= m[0]! * evA + m[1]! * evB + m[2]! * evC;
+                ib -= m[3]! * evA + m[4]! * evB + m[5]! * evC;
+                ic -= m[6]! * evA + m[7]! * evB + m[8]! * evC;
+              }
             }
           }
 

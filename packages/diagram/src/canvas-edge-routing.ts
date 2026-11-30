@@ -26,6 +26,7 @@ import {
 import {
   computeSolderDots,
   computeWireCrossings,
+  distToSegmentSquared,
   resolveWireCrossingStyle,
   solderDotToDiagramNode,
   wireCrossingToDiagramNode,
@@ -105,7 +106,7 @@ export function rerouteEdgeOrthogonal(
   edge: Edge | null | undefined,
   g: Graph,
   options?: { skipEnqueue?: boolean },
-): { source: string; target: string; points: { x: number; y: number }[] } | null {
+): { id?: string | undefined; source: string; target: string; points: { x: number; y: number }[] } | null {
   if (!edge || !edge.isEdge()) return null;
   const source = edge.getSource();
   const target = edge.getTarget();
@@ -160,6 +161,7 @@ export function rerouteEdgeOrthogonal(
   const tgtStr = target?.port ? `${target.cell}.${target.port}` : String(target?.cell ?? "");
 
   const result = {
+    id: edge.id,
     source: srcStr,
     target: tgtStr,
     points,
@@ -227,6 +229,7 @@ export function getConnectedEdges(
  */
 export function scheduleUpdateSolderDots(g: Graph): void {
   if (!g || g.disposed) return;
+  if (typeof requestAnimationFrame !== "function") return;
   if (solderDotsRafByGraph.has(g)) return;
   const rafId = requestAnimationFrame(() => {
     solderDotsRafByGraph.delete(g);
@@ -260,14 +263,23 @@ export function updateSolderDots(g: Graph): void {
 
   const allPaths: EdgePath[] = [];
   const portPoints: { x: number; y: number }[] = [];
+  const pointAnchoredEnds: Array<{ pathIdx: number; pt: { x: number; y: number } }> = [];
 
   for (const edge of edges) {
     const src = edge.getSource();
     const tgt = edge.getTarget();
     const sourceCell = edge.getSourceCell?.() ?? (src?.cell ? g.getCellById?.(src.cell) : null);
     const targetCell = edge.getTargetCell?.() ?? (tgt?.cell ? g.getCellById?.(tgt.cell) : null);
-    const source = resolveNodePortWorldPoint(sourceCell, src?.port, edge.getSourcePoint());
-    const target = resolveNodePortWorldPoint(targetCell, tgt?.port, edge.getTargetPoint());
+    const srcPointFallback =
+      src && typeof src.x === "number" && Number.isFinite(src.x) && typeof src.y === "number" && Number.isFinite(src.y)
+        ? { x: src.x, y: src.y }
+        : edge.getSourcePoint?.();
+    const tgtPointFallback =
+      tgt && typeof tgt.x === "number" && Number.isFinite(tgt.x) && typeof tgt.y === "number" && Number.isFinite(tgt.y)
+        ? { x: tgt.x, y: tgt.y }
+        : edge.getTargetPoint?.();
+    const source = resolveNodePortWorldPoint(sourceCell, src?.port, srcPointFallback);
+    const target = resolveNodePortWorldPoint(targetCell, tgt?.port, tgtPointFallback);
     if (!source || !target) continue;
 
     // Collect port positions so solder dots are never placed on component pins
@@ -288,9 +300,72 @@ export function updateSolderDots(g: Graph): void {
 
     const stroke = edge.attr("line/stroke") as string | undefined;
     const color = stroke && stroke !== "none" ? stroke : "#1890ff";
-    const sourceKey = src?.cell && src?.port ? `${src.cell}.${src.port}` : src?.cell ? String(src.cell) : undefined;
-    const targetKey = tgt?.cell && tgt?.port ? `${tgt.cell}.${tgt.port}` : tgt?.cell ? String(tgt.cell) : undefined;
+    const sourceKey =
+      src?.cell && src?.port
+        ? `${src.cell}.${src.port}`
+        : src?.cell
+          ? String(src.cell)
+          : `pt:${Math.round(source.x)}:${Math.round(source.y)}`;
+    const targetKey =
+      tgt?.cell && tgt?.port
+        ? `${tgt.cell}.${tgt.port}`
+        : tgt?.cell
+          ? String(tgt.cell)
+          : `pt:${Math.round(target.x)}:${Math.round(target.y)}`;
+    const pathIdx = allPaths.length;
     allPaths.push({ id: edge.id, points, color, sourceKey, targetKey });
+
+    if (!src?.cell) {
+      pointAnchoredEnds.push({ pathIdx, pt: source });
+    }
+    if (!tgt?.cell) {
+      pointAnchoredEnds.push({ pathIdx, pt: target });
+    }
+  }
+
+  // Unify net IDs when a point-anchored wire endpoint lands mid-segment on another wire (T-junction)
+  if (pointAnchoredEnds.length > 0 && allPaths.length > 1) {
+    const parent = allPaths.map((_, i) => i);
+    const find = (i: number): number => {
+      while (parent[i] !== i) {
+        parent[i] = parent[parent[i]!]!;
+        i = parent[i]!;
+      }
+      return i;
+    };
+    const union = (a: number, b: number) => {
+      const ra = find(a);
+      const rb = find(b);
+      if (ra !== rb) parent[Math.max(ra, rb)] = Math.min(ra, rb);
+    };
+    const keyToPathIdx = new Map<string, number>();
+    for (let i = 0; i < allPaths.length; i++) {
+      const p = allPaths[i]!;
+      for (const k of [p.sourceKey, p.targetKey]) {
+        if (!k) continue;
+        const prev = keyToPathIdx.get(k);
+        if (prev !== undefined) union(prev, i);
+        else keyToPathIdx.set(k, i);
+      }
+    }
+    const junctionTolSq = 9.0; // 3.0px tolerance matching computeSolderDots
+    for (const end of pointAnchoredEnds) {
+      for (let j = 0; j < allPaths.length; j++) {
+        if (j === end.pathIdx) continue;
+        const pts = allPaths[j]!.points;
+        for (let k = 0; k < pts.length - 1; k++) {
+          const p1 = pts[k]!;
+          const p2 = pts[k + 1]!;
+          if (distToSegmentSquared(end.pt.x, end.pt.y, p1.x, p1.y, p2.x, p2.y) <= junctionTolSq) {
+            union(end.pathIdx, j);
+            break;
+          }
+        }
+      }
+    }
+    for (let i = 0; i < allPaths.length; i++) {
+      allPaths[i]!.netId = `net_${find(i)}`;
+    }
   }
 
   // Also collect port coordinates and bounding boxes from all component nodes in graph

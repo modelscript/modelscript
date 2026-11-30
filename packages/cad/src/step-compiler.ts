@@ -21,6 +21,7 @@ import { serializeStepProvenanceMeta, type StepProvenanceMeta } from "./step-pro
 import { IDENTITY } from "./transforms.js";
 import type { Assembly, Mat4, Solid, Vec3 } from "./types.js";
 import { SolidKind } from "./types.js";
+import { CSGWorker, getBrowserOcctWasmUrl } from "./worker.js";
 
 // ── Public PMI & STEP Options ────────────────────────────────────────────
 
@@ -2766,6 +2767,41 @@ export function compileToStep(solid: Solid, productName?: string, options?: Step
     emitAp242Pmi(ctx, options.pmi, pmiMmUnitRef);
   }
   return wrapStep(ctx, productName ?? solid.name, options);
+}
+
+/**
+ * Compile a single {@link Solid} to an ISO-10303-21 STEP string asynchronously.
+ * When `options.preferOcct` is true and an `occtWorker` is provided, a browser OCCT WASM URL is
+ * configured via `registerBrowserOcctWasmUrl`, or running in Node without `window`,
+ * attempts exact OpenCascade B-Rep STEP export first and falls back seamlessly to {@link compileToStep}
+ * if OCCT is unavailable or fails.
+ */
+export async function compileToStepAsync(
+  solid: Solid,
+  options?: StepCompileOptions & {
+    preferOcct?: boolean | undefined;
+    occtWorker?: Pick<CSGWorker, "exportSolidToStep"> | undefined;
+  },
+): Promise<string> {
+  const isNode =
+    typeof process !== "undefined" &&
+    Boolean(process.versions?.node) &&
+    typeof (globalThis as { window?: unknown }).window === "undefined";
+  const hasBrowserOcct = Boolean(getBrowserOcctWasmUrl());
+
+  if (options?.preferOcct && (options.occtWorker || hasBrowserOcct || isNode)) {
+    const worker = options.occtWorker ?? new CSGWorker();
+    try {
+      const occtStep = await worker.exportSolidToStep(solid);
+      if (typeof occtStep === "string" && occtStep.trim().length > 0) {
+        return occtStep;
+      }
+    } catch {
+      // Fall back to pure-TS procedural STEP compilation when OCCT is unavailable or fails
+    }
+  }
+
+  return compileToStep(solid, undefined, options);
 }
 
 /**

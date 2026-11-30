@@ -378,9 +378,34 @@ describe("@modelscript/docs LiveExample component verification", () => {
         .locator("#polyglot-sandbox .sb-tab-name:has-text('ElectricPowertrain.sysml')")
         .waitFor({ state: "visible", timeout: 10000 });
 
-      // 3. Add a second tab, make a manual edit in Monaco -> dirty indicator appears
+      // 3. Add a second tab via the 169-format file picker modal, make a manual edit in Monaco -> dirty indicator appears
       await page.locator("#polyglot-sandbox .sb-tab-add").click();
-      assert.strictEqual(await page.locator("#polyglot-sandbox .sb-tab").count(), 3); // 2 files + "+ Add File" button
+      await page
+        .locator("#polyglot-sandbox [data-testid='add-file-modal']")
+        .waitFor({ state: "visible", timeout: 5000 });
+      const tileCount = await page.locator("#polyglot-sandbox .sb-file-tile").count();
+      assert.ok(tileCount >= 169, `Expected >= 169 file format tiles in modal, got ${tileCount}`);
+      await page.locator("#polyglot-sandbox .sb-file-tile[data-lang='spice']").click();
+      assert.strictEqual(await page.locator("#polyglot-sandbox [data-testid='add-file-modal']").count(), 0);
+      assert.strictEqual(await page.locator("#polyglot-sandbox .sb-tab").count(), 3); // 2 files + "+" button
+      const tabLayout = await page.evaluate(() => {
+        const tabsBar = document.querySelector("#polyglot-sandbox .sb-tabs");
+        const fileTabs = Array.from(document.querySelectorAll("#polyglot-sandbox .sb-tab:not(.sb-tab-add)"));
+        return {
+          barHeight: tabsBar?.getBoundingClientRect().height ?? 0,
+          widths: fileTabs.map((el) => el.getBoundingClientRect().width),
+        };
+      });
+      assert.strictEqual(
+        Math.round(tabLayout.barHeight),
+        32,
+        `Expected .sb-tabs height to remain 32px, got ${tabLayout.barHeight}`,
+      );
+      assert.strictEqual(tabLayout.widths.length, 2);
+      assert.ok(
+        Math.abs(tabLayout.widths[0]! - tabLayout.widths[1]!) <= 1,
+        `Expected equal file tab widths, got ${tabLayout.widths.join(", ")}`,
+      );
       await page.locator("#polyglot-sandbox button[role='tab']:has-text('Code')").first().click();
       await page
         .locator("#polyglot-sandbox .ms-unified-mount .monaco-editor")

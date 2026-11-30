@@ -37,10 +37,12 @@
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "files": [
-    "dist/**"
+    "dist/**",
+    "build/*.wasm"
   ],
   "scripts": {
-    "build": "tsc",
+    "asbuild": "node scripts/build-pcb-wasm.js",
+    "build": "npm run asbuild && tsc",
     "clean": "rimraf dist",
     "lint": "eslint src tests --no-warn-ignored",
     "test": "node ../../scripts/ci/test-runner.js",

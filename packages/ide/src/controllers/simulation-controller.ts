@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { simulateDroneReachability } from "@modelscript/runtime";
+import { simulateDroneReachability } from "@modelscript/runtime/zonotope-reach";
 import * as vscode from "vscode";
 import type { LanguageClient } from "vscode-languageclient/browser";
 import { CalibrationPanel } from "../calibration-panel.js";
@@ -602,26 +602,83 @@ export function registerSimulationCommands(
             vscode.window.showErrorMessage("FMU data not found in cache.");
             return;
           }
-          const jsBytes = extractFromZip(fmuBytes, "resources/model.js");
-          if (!jsBytes) {
-            vscode.window.showErrorMessage("No resources/model.js found in FMU. Please re-export the FMU.");
-            return;
-          }
-
-          const jsCode = new TextDecoder().decode(jsBytes);
-
-          // Evaluate the JS inside an encapsulated strict factory
-          interface FmuJsInstance {
-            vars: number[];
+          // Check for WASM FMI binary or execute resources/model.js inside an isolated node:vm context
+          // without Node globals (`process`, `require`, `fs`). Refuse raw Function execution in untrusted hosts.
+          interface FmuModelInstance {
+            vars: number[] | Float64Array;
             doStep(t: number, dt: number): void;
           }
-          const DynamicFunction = Object.getPrototypeOf(function () {}).constructor as (
-            ...args: string[]
-          ) => () => FmuJsInstance;
-          const createFmuInstance = DynamicFunction(
-            `"use strict";\n${jsCode}\nif (typeof FmuModel === "undefined") { throw new Error("FmuModel not defined in FMU JS"); }\nreturn new FmuModel();`,
-          );
-          const inst = createFmuInstance();
+          const wasmBytes =
+            extractFromZip(fmuBytes, "binaries/wasm32/model.wasm") ?? extractFromZip(fmuBytes, "resources/model.wasm");
+          let inst: FmuModelInstance;
+
+          if (wasmBytes) {
+            const mod = await WebAssembly.compile(new Uint8Array(wasmBytes));
+            const wasmInst = await WebAssembly.instantiate(mod, {});
+            const exp = wasmInst.exports as {
+              memory?: WebAssembly.Memory;
+              doStep?: (t: number, dt: number) => void;
+              fmiDoStep?: (c: number, t: number, dt: number) => number;
+              getVarsPtr?: () => number;
+              getVarCount?: () => number;
+            };
+            const varCount = typeof exp.getVarCount === "function" ? exp.getVarCount() : 0;
+            const varsPtr = typeof exp.getVarsPtr === "function" ? exp.getVarsPtr() : 0;
+            const mem = exp.memory;
+            if (!mem || typeof exp.doStep !== "function") {
+              throw new Error("FMU WASM binary does not export required memory and doStep(t, dt) symbols.");
+            }
+            const varsView = new Float64Array(mem.buffer, varsPtr, Math.max(0, varCount));
+            inst = {
+              vars: varsView,
+              doStep: (stepT: number, stepDt: number) => exp.doStep!(stepT, stepDt),
+            };
+          } else {
+            const jsBytes = extractFromZip(fmuBytes, "resources/model.js");
+            if (!jsBytes) {
+              vscode.window.showErrorMessage(
+                "No WASM binary or resources/model.js found in FMU. Please re-export the FMU.",
+              );
+              return;
+            }
+            if (typeof process === "undefined" || !process.versions?.node) {
+              vscode.window.showErrorMessage(
+                "Security restriction: executing untrusted FMU resources/model.js without WebAssembly FMI binary or Node vm isolation is disabled. Re-export the FMU as WASM FMI.",
+              );
+              return;
+            }
+            const vm = await import("node:vm");
+            const jsCode = new TextDecoder().decode(jsBytes);
+            const sandbox = Object.create(null) as Record<string, unknown>;
+            Object.assign(sandbox, {
+              Math,
+              Number,
+              Boolean,
+              String,
+              Array,
+              Object,
+              Float64Array,
+              Int32Array,
+              Uint8Array,
+              JSON,
+              NaN,
+              Infinity,
+              isFinite,
+              isNaN,
+            });
+            const vmContext = vm.createContext(sandbox, {
+              codeGeneration: { strings: false, wasm: false },
+            });
+            const created = vm.runInContext(
+              `"use strict";\n${jsCode}\nif (typeof FmuModel === "undefined") { throw new Error("FmuModel not defined in FMU JS"); }\nnew FmuModel();`,
+              vmContext,
+              { timeout: 1000 },
+            ) as Partial<FmuModelInstance> | null;
+            if (!created || typeof created.doStep !== "function" || !created.vars) {
+              throw new Error("Invalid FmuModel instance returned from FMU resources/model.js");
+            }
+            inst = created as FmuModelInstance;
+          }
 
           let t = 0.0;
           const dt = 0.01;

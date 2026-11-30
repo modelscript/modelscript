@@ -3,16 +3,21 @@
 
 # Canonical 301 redirects from www. subdomains to apex domains
 www.modelscript.org {
+    header Strict-Transport-Security "max-age=31536000; includeSubDomains"
     redir https://modelscript.org{uri} permanent
 }
 
 www.modelscript.net {
+    header Strict-Transport-Security "max-age=31536000; includeSubDomains"
     redir https://modelscript.net{uri} permanent
 }
 
-{$PUBLIC_DOMAIN:localhost}, {$DOCS_DOMAIN:http://docs.localhost}, {$BLOG_DOMAIN:http://blog.localhost}, {$EDITOR_DOMAIN:http://editor.localhost}, {$STUDIO_DOMAIN:http://studio.localhost}, {$REGISTRY_DOMAIN:http://registry.localhost} {
+{$PUBLIC_DOMAIN:localhost}, {$DOCS_DOMAIN:http://docs.localhost}, {$BLOG_DOMAIN:http://blog.localhost} {
     # Encode responses with gzip or zstd
     encode gzip zstd
+
+    # Enforce HSTS on HTTPS responses
+    header Strict-Transport-Security "max-age=31536000; includeSubDomains"
 
     # Route ActivityPub, Git Smart HTTP, npm Registry, SysML v2 REST API, and API traffic to backend API
     handle /api/* {

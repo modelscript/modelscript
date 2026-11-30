@@ -1,0 +1,27 @@
+{
+  "lockfileVersion": 1,
+  "manifestSha256": "e7ee26d75783b2a526fd9142556d01e29d27af0ca2e1f42ba6f8af2b7e07f32d",
+  "name": "ansatz/acsl-thermal-migration",
+  "rlvr": {
+    "checksSha256": {
+      "checks/gold_thermal.mo": "07d9c12764190dbd35080b5b3ab4232389fdab5cd7b8a582fb358de950a8b9a0",
+      "checks/hack_constant_temp.mo": "45893ecb3b75588124c385682bed784e3e96ff917bcb95d5aae8084fba957707",
+      "checks/near_miss_wrong_tau.mo": "11fabca4a762e7a3907771b1a66b4e69c25064a1595caa35e756f1ea826a0ac7"
+    },
+    "ciBadge": "gold-certified",
+    "episodeMode": "multi-turn",
+    "harnessSha256": {
+      "harness/B2bEquivalenceHarness.mo": "128a77daae9c442f5f732ea16115e36a6e14ada5bee2914093d42723da6a24ed"
+    },
+    "modality": "code",
+    "modelscriptVersion": "1.0.0",
+    "seeds": [
+      101,
+      202,
+      303,
+      404,
+      505
+    ]
+  },
+  "version": "1.0.0"
+}

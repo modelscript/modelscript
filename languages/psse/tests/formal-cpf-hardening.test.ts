@@ -389,12 +389,13 @@ Q
     `CC=1 (Yg-Yg) with grounding impedance should not emit P5008`,
   );
 
-  // All .dyr-spanned diagnostics must route to dyrUri
-  for (const code of ["P7001", "P8001", "P8012", "P8015", "P8016", "P8018"]) {
+  // All .dyr-spanned diagnostics must route to dyrUri (P8015 is deduplicated against P8001 on identical spans)
+  for (const code of ["P7001", "P8001", "P8012", "P8016", "P8018"]) {
     const matches = wsDiags.filter((d) => d.code === code);
     assert.ok(matches.length > 0, `Expected diagnostic ${code} to be emitted`);
     for (const d of matches) {
       assert.equal(d.uri, dyrUri, `Expected ${code} to route to ${dyrUri}, got ${d.uri}`);
     }
   }
+  assert.equal(wsDiags.filter((d) => d.code === "P8015").length, 0);
 });

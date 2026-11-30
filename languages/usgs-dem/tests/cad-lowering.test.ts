@@ -4,7 +4,7 @@ import { SolidKind } from "@modelscript/cad";
 import { DAEBuilder } from "@modelscript/runtime";
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { buildTerrainMesh, lowerUsgsDemToCadSolid } from "../src/cad/index.js";
+import { buildTerrainCameraTour, buildTerrainMesh, lowerUsgsDemToCadSolid } from "../src/cad/index.js";
 import { generateGaussianHillDem, generateInclinedPlaneDem } from "../src/catalog/index.js";
 import { lowerUsgsDemToDae, usgsDemToDae } from "../src/dae/index.js";
 
@@ -56,5 +56,21 @@ describe("@modelscript/usgs-dem CAD & DAE lowering", () => {
     const dae = usgsDemToDae(model);
     assert.ok(dae.varCount >= 12);
     assert.equal(dae.eqCount, 6);
+  });
+
+  it("builds a terrain ridge/summit flyover camera tour", () => {
+    const model = generateGaussianHillDem({ numCols: 11, numRows: 11, dx: 25, dy: 25 });
+    const tour = buildTerrainCameraTour(model, { verticalExaggeration: 2 });
+    assert.ok(tour);
+    assert.equal(tour.sourceFormat, "usgs-dem");
+    assert.equal(tour.stops.length, 5);
+    assert.ok(tour.stops.some((s) => s.id === "dem-valley"));
+    assert.ok(tour.stops.some((s) => s.id === "dem-ridge"));
+    assert.ok(tour.stops.some((s) => s.id === "dem-summit"));
+    for (const s of tour.stops) {
+      for (const v of [...s.position, ...s.target]) {
+        assert.ok(Number.isFinite(v));
+      }
+    }
   });
 });

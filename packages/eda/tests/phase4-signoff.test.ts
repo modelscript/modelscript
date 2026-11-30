@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { generateLibreLaneConfig } from "../src/backends/index.js";
 import { exportSpef, parseSpef } from "../src/formats/index.js";
-import { runRtlToGdsiiTapeout } from "../src/pnr/index.js";
+import { extractTapeoutCameraTour, runRtlToGdsiiTapeout } from "../src/pnr/index.js";
 import {
   certifyTapeoutManifest,
   runElectroThermalDieAnalysis,
@@ -122,5 +122,23 @@ describe("@modelscript/eda Phase 4: VF2 LVS, Signoff DRC, Yield UQ, Electro-Ther
     assert.ok(bundle.configJson.includes('"DESIGN_NAME": "alu4_reg"'));
     assert.ok(bundle.sdcText.includes("create_clock"));
     assert.equal(bundle.cliCommand, "librelane --pdk sky130A config.json");
+  });
+
+  it("extracts a structure-driven tapeout camera flythrough with STA critical path and thermal hotspot stops", () => {
+    const tapeout = runRtlToGdsiiTapeout(ALU4_VERILOG, { verifyLec: false });
+    const spef = parseSpef(exportSpef(tapeout.routing, tapeout.placement));
+    const sta = runAffineSetBasedSta(tapeout.netlist, { spef, clockPeriodNs: 5.0 });
+    const thermal = runElectroThermalDieAnalysis(tapeout.placement, { clockFreqMHz: 200 });
+
+    const tour = extractTapeoutCameraTour(tapeout, sta, thermal);
+    assert.ok(tour);
+    assert.equal(tour.sourceFormat, "eda-tapeout");
+    assert.ok(tour.stops.some((s) => s.id === "tapeout-critical-path"));
+    assert.ok(tour.stops.some((s) => s.id === "tapeout-thermal-hotspot"));
+    for (const stop of tour.stops) {
+      for (const coord of [...stop.position, ...stop.target]) {
+        assert.ok(Number.isFinite(coord), `Non-finite tapeout tour coord in ${stop.id}`);
+      }
+    }
   });
 });

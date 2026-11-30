@@ -20,9 +20,30 @@ export class PsoutCustomDocument implements vscode.CustomDocument {
     public readonly uri: vscode.Uri,
     public readonly bytes: Uint8Array,
     public readonly psoutDoc: PscadPsoutDocument,
+    public readonly parseError?: string | undefined,
   ) {}
 
   public dispose(): void {}
+}
+
+function createEmptyPsoutFallback(): PscadPsoutDocument {
+  return {
+    header: {
+      version: "Error",
+      pageCount: 0,
+      pageSize: 0,
+      createdOn: new Date(0),
+      guid: "",
+    },
+    run: () => ({ traces: new Map() }),
+    toSimulationResult: () => ({
+      time: new Float64Array(0),
+      busVoltages: new Map(),
+      branchCurrents: new Map(),
+      busPhaseVoltages: new Map(),
+      branchPhaseCurrents: new Map(),
+    }),
+  } as unknown as PscadPsoutDocument;
 }
 
 export class PsoutEditorProvider implements vscode.CustomReadonlyEditorProvider<PsoutCustomDocument> {
@@ -35,12 +56,19 @@ export class PsoutEditorProvider implements vscode.CustomReadonlyEditorProvider<
     try {
       bytes = await vscode.workspace.fs.readFile(uri);
     } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
       console.warn(`[psout-editor] Failed to read ${uri.toString()}:`, e);
-      bytes = new Uint8Array(0);
+      return new PsoutCustomDocument(uri, new Uint8Array(0), createEmptyPsoutFallback(), msg);
     }
 
-    const doc = readPscadPsout(bytes);
-    return new PsoutCustomDocument(uri, bytes, doc);
+    try {
+      const doc = readPscadPsout(bytes);
+      return new PsoutCustomDocument(uri, bytes, doc);
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      console.warn(`[psout-editor] Failed to parse .psout ${uri.toString()}:`, msg);
+      return new PsoutCustomDocument(uri, bytes, createEmptyPsoutFallback(), msg);
+    }
   }
 
   public async resolveCustomEditor(
@@ -59,6 +87,24 @@ export class PsoutEditorProvider implements vscode.CustomReadonlyEditorProvider<
 
     const postData = () => {
       if (disposed) return;
+      if (document.parseError) {
+        vscode.window.showErrorMessage(`Failed to decode .psout file: ${document.parseError}`);
+        webviewPanel.webview.postMessage({
+          type: "init",
+          header: {
+            version: "Error",
+            pageCount: 0,
+            pageSize: 0,
+            createdOn: new Date().toISOString(),
+            guid: "",
+            filename: document.uri.path.split("/").pop() ?? "waveform.psout",
+            error: document.parseError,
+          },
+          time: [],
+          channels: [],
+        });
+        return;
+      }
       const doc = document.psoutDoc;
       const run0 = doc.run(0);
       const traces = Array.from(run0.traces.values());
@@ -95,7 +141,13 @@ export class PsoutEditorProvider implements vscode.CustomReadonlyEditorProvider<
           break;
 
         case "exportCsv": {
-          const defaultUri = vscode.Uri.file(document.uri.fsPath.replace(/\.psout$/i, ".csv") || "export.csv");
+          const baseName =
+            document.uri.path
+              .split("/")
+              .pop()
+              ?.replace(/\.psout$/i, "") || "export";
+          const folderUri = vscode.Uri.joinPath(document.uri, "..");
+          const defaultUri = vscode.Uri.joinPath(folderUri, `${baseName}.csv`);
           const saveUri = await vscode.window.showSaveDialog({
             defaultUri,
             filters: { "CSV (Comma-Separated Values)": ["csv"] },
@@ -108,6 +160,10 @@ export class PsoutEditorProvider implements vscode.CustomReadonlyEditorProvider<
         }
 
         case "exportComtrade": {
+          if (document.parseError) {
+            vscode.window.showErrorMessage(`Cannot export COMTRADE: ${document.parseError}`);
+            break;
+          }
           try {
             const sim = document.psoutDoc.toSimulationResult(0);
             const baseName =
@@ -118,7 +174,7 @@ export class PsoutEditorProvider implements vscode.CustomReadonlyEditorProvider<
             const rec = emtResultToComtrade(sim, baseName, "MSX_PSOUT");
             const comtrade = writeComtrade(rec);
 
-            const folderUri = vscode.Uri.file(document.uri.fsPath.substring(0, document.uri.fsPath.lastIndexOf("/")));
+            const folderUri = vscode.Uri.joinPath(document.uri, "..");
             const cfgUri = vscode.Uri.joinPath(folderUri, `${baseName}.cfg`);
             const datUri = vscode.Uri.joinPath(folderUri, `${baseName}.dat`);
 
@@ -189,7 +245,7 @@ export class PsoutEditorProvider implements vscode.CustomReadonlyEditorProvider<
       gap: 12px;
     }
     .header-info { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-    .header-title { font-size: 14px; font-weight: 600; color: #fff; display: flex; align-items: center; gap: 6px; }
+    .header-title { font-size: 14px; font-weight: 600; color: var(--text-main); display: flex; align-items: center; gap: 6px; }
     .badge {
       background: var(--bg-tertiary);
       border: 1px solid var(--border);
@@ -213,8 +269,8 @@ export class PsoutEditorProvider implements vscode.CustomReadonlyEditorProvider<
       gap: 5px;
       transition: all 0.15s ease;
     }
-    button:hover { background: var(--accent); color: #fff; border-color: var(--accent); }
-    button.active { background: var(--accent); color: #fff; border-color: var(--accent); font-weight: 600; }
+    button:hover { background: var(--accent); color: var(--vscode-button-foreground, #fff); border-color: var(--accent); }
+    button.active { background: var(--accent); color: var(--vscode-button-foreground, #fff); border-color: var(--accent); font-weight: 600; }
     .main-layout {
       display: flex;
       flex: 1;
@@ -548,7 +604,7 @@ export class PsoutEditorProvider implements vscode.CustomReadonlyEditorProvider<
       }
 
       // Grid
-      ctx.strokeStyle = "#21262d";
+      ctx.strokeStyle = rootStyle.getPropertyValue("--border").trim() || "rgba(128,128,128,0.2)";
       ctx.lineWidth = 1;
       ctx.beginPath();
       for (let i = 0; i <= 5; i++) {
@@ -562,7 +618,7 @@ export class PsoutEditorProvider implements vscode.CustomReadonlyEditorProvider<
       ctx.stroke();
 
       // Axes Labels & Numbers
-      ctx.fillStyle = "#8b949e";
+      ctx.fillStyle = rootStyle.getPropertyValue("--text-dim").trim() || "#8b949e";
       ctx.font = "10px ui-monospace, monospace";
       for (let i = 0; i <= 5; i++) {
         const valX = zoomMinX + (i / 5) * (zoomMaxX - zoomMinX);
@@ -632,13 +688,19 @@ export class PsoutEditorProvider implements vscode.CustomReadonlyEditorProvider<
         if (activeChs.length > 0) {
           const primary = activeChs[0];
           const interpolate = (targetX) => {
-            for (let i = 0; i < timeVector.length - 1; i++) {
-              if (targetX >= timeVector[i] && targetX <= timeVector[i+1]) {
-                const t = (targetX - timeVector[i]) / (timeVector[i+1] - timeVector[i] || 1);
-                return primary.samples[i] + t * (primary.samples[i+1] - primary.samples[i]);
-              }
+            const n = timeVector.length;
+            if (n === 0) return 0;
+            if (targetX <= timeVector[0] || n === 1) return primary.samples[0] || 0;
+            if (targetX >= timeVector[n - 1]) return primary.samples[n - 1] || 0;
+            let lo = 0;
+            let hi = n - 1;
+            while (hi - lo > 1) {
+              const mid = (lo + hi) >> 1;
+              if (timeVector[mid] <= targetX) lo = mid;
+              else hi = mid;
             }
-            return primary.samples[0] || 0;
+            const t = (targetX - timeVector[lo]) / (timeVector[hi] - timeVector[lo] || 1);
+            return primary.samples[lo] + t * (primary.samples[hi] - primary.samples[lo]);
           };
           const y1 = interpolate(Math.min(cursor1X, cursor2X));
           const y2 = interpolate(Math.max(cursor1X, cursor2X));

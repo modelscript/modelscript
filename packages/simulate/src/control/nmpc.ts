@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { solveBoxQp } from "./box-qp.js";
+
 /**
  * @modelscript/simulate/control — Real-Time Iteration (RTI) Nonlinear Model Predictive Control (NMPC).
  *
@@ -179,11 +181,36 @@ export class RtiNonlinearMpcController {
         }
       }
 
-      // Projected backtracking line search using diagonal Gauss-Newton preconditioning
+      // Solve box-constrained QP subproblem over u_min - U <= deltaU <= u_max - U
+      const nTotal = N * nControls;
+      let deltaU: Float64Array | null = null;
+      if (nTotal > 0 && nTotal <= 256) {
+        const H = new Float64Array(nTotal * nTotal);
+        const g = new Float64Array(nTotal);
+        const lb = new Float64Array(nTotal);
+        const ub = new Float64Array(nTotal);
+        for (let k = 0; k < N; k++) {
+          const uk = U[k]!;
+          const gk = gradU[k]!;
+          const hk = diagHessU[k]!;
+          for (let j = 0; j < nControls; j++) {
+            const idx = k * nControls + j;
+            H[idx * nTotal + idx] = hk[j]!;
+            g[idx] = gk[j]!;
+            lb[idx] = this.opts.uMin[j]! - uk[j]!;
+            ub[idx] = this.opts.uMax[j]! - uk[j]!;
+          }
+        }
+        deltaU = solveBoxQp(H, g, lb, ub, null, nTotal, 50, 1e-8);
+      }
+
+      // Projected backtracking line search along QP step (or diagonal Gauss-Newton fallback)
       let alpha = 1.0;
       let accepted = false;
       for (let ls = 0; ls < 8; ls++) {
-        const Ucand = U.map((uk, k) => this.clampU(uk.map((v, j) => v - alpha * (gradU[k]![j]! / diagHessU[k]![j]!))));
+        const Ucand = deltaU
+          ? U.map((uk, k) => this.clampU(uk.map((v, j) => v + alpha * deltaU[k * nControls + j]!)))
+          : U.map((uk, k) => this.clampU(uk.map((v, j) => v - alpha * (gradU[k]![j]! / diagHessU[k]![j]!))));
         const Xcand = this.rollout(xCurrent, Ucand);
         const cCand = this.evalCost(Xcand, Ucand, xRef);
         if (cCand < bestCost) {

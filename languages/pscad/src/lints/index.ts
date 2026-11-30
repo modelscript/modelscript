@@ -599,6 +599,69 @@ function sanitizePscadCForLint(raw: string): string {
   return out;
 }
 
+interface CachedFortranFastSegmentAnalysis {
+  wrapped: string;
+  wrapperShift: number;
+  adv: { nstorf: number; nstori: number };
+  fDtLit: string | null;
+  storageSafety: ReturnType<typeof analyzeFortranStorageSafety>;
+}
+
+interface CachedCFastSegmentAnalysis {
+  sanitizedC: string;
+  nonReentrant: boolean;
+  cDtLit: string | null;
+}
+
+const UDM_LINT_SEGMENT_CACHE_LIMIT = 256;
+const fortranFastSegmentCache = new Map<string, CachedFortranFastSegmentAnalysis>();
+const cFastSegmentCache = new Map<string, CachedCFastSegmentAnalysis>();
+
+function getCachedFortranFastSegmentAnalysis(raw: string): CachedFortranFastSegmentAnalysis {
+  const cached = fortranFastSegmentCache.get(raw);
+  if (cached) {
+    fortranFastSegmentCache.delete(raw);
+    fortranFastSegmentCache.set(raw, cached);
+    return cached;
+  }
+  const wrapped = sanitizePscadFortranForLint(raw);
+  const wrapperShift = wrapped.startsWith("      SUBROUTINE PSCAD_UDM()\n") ? 1 : 0;
+  const result: CachedFortranFastSegmentAnalysis = {
+    wrapped,
+    wrapperShift,
+    adv: extractNstorAdvances(wrapped),
+    fDtLit: findHardcodedEmtTimestep(raw),
+    storageSafety: analyzeFortranStorageSafety(wrapped),
+  };
+  if (fortranFastSegmentCache.size >= UDM_LINT_SEGMENT_CACHE_LIMIT) {
+    const oldest = fortranFastSegmentCache.keys().next().value;
+    if (oldest !== undefined) fortranFastSegmentCache.delete(oldest);
+  }
+  fortranFastSegmentCache.set(raw, result);
+  return result;
+}
+
+function getCachedCFastSegmentAnalysis(raw: string): CachedCFastSegmentAnalysis {
+  const cached = cFastSegmentCache.get(raw);
+  if (cached) {
+    cFastSegmentCache.delete(raw);
+    cFastSegmentCache.set(raw, cached);
+    return cached;
+  }
+  const sanitizedC = sanitizePscadCForLint(raw);
+  const result: CachedCFastSegmentAnalysis = {
+    sanitizedC,
+    nonReentrant: analyzeCReentrancy(sanitizedC),
+    cDtLit: findHardcodedEmtTimestep(raw),
+  };
+  if (cFastSegmentCache.size >= UDM_LINT_SEGMENT_CACHE_LIMIT) {
+    const oldest = cFastSegmentCache.keys().next().value;
+    if (oldest !== undefined) cFastSegmentCache.delete(oldest);
+  }
+  cFastSegmentCache.set(raw, result);
+  return result;
+}
+
 function extractNstorAdvances(raw: string): { nstorf: number; nstori: number } {
   const toks = tokenizeFortran(raw);
   let nstorf = 0;
@@ -688,7 +751,7 @@ function findControlCycles(blocks: { id: string; kind: string; inputs: string[] 
 export function lintPscx(project: PscxProject, options?: PscadLintOptions): PscadDiagnostic[] {
   const tier = options?.tier ?? "deep";
   const diagnostics: PscadDiagnostic[] = [];
-  const netlist = options?.netlist ?? extractEmtNetlist(project);
+  const netlist = options?.netlist ?? extractEmtNetlist(project, tier === "fast" ? { fastLint: true } : undefined);
 
   // Compute zonotope/interval control bounds ONCE (instead of 3x) when running deep/formal tiers
   const controlZonotopes: Map<string, ControlZonotopeEntry> | null =
@@ -1009,18 +1072,33 @@ export function lintPscx(project: PscxProject, options?: PscadLintOptions): Psca
         }
       }
     }
+    const resolvedMemo = new Map<string, boolean>();
     const isResolvedInput = (inp: string): boolean => {
+      if (knownBlockIds.has(inp)) return true;
+      const prev = resolvedMemo.get(inp);
+      if (prev !== undefined) return prev;
+      let res = false;
       const noPhase = inp.replace(/(?:_phase[ABC])+$/i, "");
-      if (knownBlockIds.has(inp) || knownBlockIds.has(noPhase)) return true;
-      const colonIdx = noPhase.lastIndexOf(":");
-      const afterColon = colonIdx >= 0 ? noPhase.slice(colonIdx + 1) : noPhase;
-      if (knownBlockIds.has(afterColon)) return true;
-      let idx = afterColon.indexOf("_");
-      while (idx >= 0) {
-        if (knownBlockIds.has(afterColon.slice(idx + 1))) return true;
-        idx = afterColon.indexOf("_", idx + 1);
+      if (knownBlockIds.has(noPhase)) {
+        res = true;
+      } else {
+        const colonIdx = noPhase.lastIndexOf(":");
+        const afterColon = colonIdx >= 0 ? noPhase.slice(colonIdx + 1) : noPhase;
+        if (knownBlockIds.has(afterColon)) {
+          res = true;
+        } else {
+          let idx = afterColon.indexOf("_");
+          while (idx >= 0) {
+            if (knownBlockIds.has(afterColon.slice(idx + 1))) {
+              res = true;
+              break;
+            }
+            idx = afterColon.indexOf("_", idx + 1);
+          }
+        }
       }
-      return false;
+      resolvedMemo.set(inp, res);
+      return res;
     };
     for (const cb of netlist.controlBlocks) {
       for (const inp of cb.inputs) {
@@ -1779,7 +1857,7 @@ export function lintPscx(project: PscxProject, options?: PscadLintOptions): Psca
     }
   }
 
-  // 18. M6065, M6066, M6067, & M6069: Fortran/C UDM static safety, re-entrancy & STORF/NSTORF pointer integrity
+  // 18. M6065, M6066, M6067, & M6069: Fortran/C UDM static safety, re-entrancy & STORF/NSTORF pointer integrity (full lintFortranSource/lintCSource gated out of fast tier)
   if (project.definitions) {
     const countDefInstances = (defName: string): number =>
       allModules.reduce(
@@ -1800,21 +1878,23 @@ export function lintPscx(project: PscxProject, options?: PscadLintOptions): Psca
         const lowerKey = segKey.toLowerCase();
         if (lowerKey === "c") {
           if (!seg.content || !seg.content.trim()) continue;
-          const sanitizedC = sanitizePscadCForLint(seg.content);
-          const cDiags = lintCSource(sanitizedC);
+          const { sanitizedC, nonReentrant, cDtLit } = getCachedCFastSegmentAnalysis(seg.content);
           const baseLine = seg.startLine ?? 1;
-          for (const cd of cDiags) {
-            if (cd.severity !== "error" && cd.severity !== "warning") continue;
-            diagnostics.push({
-              code: PscadErrorCode.C_UDM_HAZARD.code,
-              rule: PscadErrorCode.C_UDM_HAZARD.rule,
-              severity: cd.severity,
-              message: PscadErrorCode.C_UDM_HAZARD.message(defName, seg.name, cd.message),
-              line: baseLine + Math.max(0, (cd.line ?? 1) - 1),
-              column: cd.col ?? 1,
-            });
+          if (tier !== "fast") {
+            const cDiags = lintCSource(sanitizedC);
+            for (const cd of cDiags) {
+              if (cd.severity !== "error" && cd.severity !== "warning") continue;
+              diagnostics.push({
+                code: PscadErrorCode.C_UDM_HAZARD.code,
+                rule: PscadErrorCode.C_UDM_HAZARD.rule,
+                severity: cd.severity,
+                message: PscadErrorCode.C_UDM_HAZARD.message(defName, seg.name, cd.message),
+                line: baseLine + Math.max(0, (cd.line ?? 1) - 1),
+                column: cd.col ?? 1,
+              });
+            }
           }
-          if (analyzeCReentrancy(sanitizedC)) {
+          if (nonReentrant) {
             const instCount = countDefInstances(defName);
             if (instCount >= 2) {
               diagnostics.push({
@@ -1826,7 +1906,6 @@ export function lintPscx(project: PscxProject, options?: PscadLintOptions): Psca
               });
             }
           }
-          const cDtLit = findHardcodedEmtTimestep(seg.content);
           if (cDtLit) {
             diagnostics.push({
               code: PscadErrorCode.UDM_HARDCODED_TIMESTEP.code,
@@ -1840,28 +1919,27 @@ export function lintPscx(project: PscxProject, options?: PscadLintOptions): Psca
         }
         if (lowerKey !== "fortran" && lowerKey !== "dsdyn" && lowerKey !== "dsout") continue;
         if (!seg.content || !seg.content.trim()) continue;
-        const wrapped = sanitizePscadFortranForLint(seg.content);
-        const wrapperShift = wrapped.startsWith("      SUBROUTINE PSCAD_UDM()\n") ? 1 : 0;
+        const { wrapped, wrapperShift, adv, fDtLit, storageSafety } = getCachedFortranFastSegmentAnalysis(seg.content);
         const baseLine = seg.startLine ?? 1;
-        const fDiags = lintFortranSource(wrapped);
-        for (const fd of fDiags) {
-          if (HIGH_SIGNAL_FORTRAN_CODES.has(fd.code)) {
-            const relLine = Math.max(0, (fd.line ?? 1) - 1 - wrapperShift);
-            diagnostics.push({
-              code: PscadErrorCode.FORTRAN_UDM_HAZARD.code,
-              rule: PscadErrorCode.FORTRAN_UDM_HAZARD.rule,
-              severity: PscadErrorCode.FORTRAN_UDM_HAZARD.severity,
-              message: PscadErrorCode.FORTRAN_UDM_HAZARD.message(defName, seg.name, fd.message),
-              line: baseLine + relLine,
-              column: fd.column,
-            });
+        if (tier !== "fast") {
+          const fDiags = lintFortranSource(wrapped);
+          for (const fd of fDiags) {
+            if (HIGH_SIGNAL_FORTRAN_CODES.has(fd.code)) {
+              const relLine = Math.max(0, (fd.line ?? 1) - 1 - wrapperShift);
+              diagnostics.push({
+                code: PscadErrorCode.FORTRAN_UDM_HAZARD.code,
+                rule: PscadErrorCode.FORTRAN_UDM_HAZARD.rule,
+                severity: PscadErrorCode.FORTRAN_UDM_HAZARD.severity,
+                message: PscadErrorCode.FORTRAN_UDM_HAZARD.message(defName, seg.name, fd.message),
+                line: baseLine + relLine,
+                column: fd.column,
+              });
+            }
           }
         }
-        const adv = extractNstorAdvances(wrapped);
         if (lowerKey === "dsdyn") dsdynAdv = adv;
         else if (lowerKey === "dsout") dsoutAdv = adv;
 
-        const fDtLit = findHardcodedEmtTimestep(seg.content);
         if (fDtLit) {
           diagnostics.push({
             code: PscadErrorCode.UDM_HARDCODED_TIMESTEP.code,
@@ -1871,8 +1949,6 @@ export function lintPscx(project: PscxProject, options?: PscadLintOptions): Psca
             line: baseLine,
           });
         }
-
-        const storageSafety = analyzeFortranStorageSafety(wrapped);
         if (storageSafety.hasNonReentrantState) {
           const instCount = countDefInstances(defName);
           if (instCount >= 2) {
@@ -2516,7 +2592,15 @@ export function lintPscx(project: PscxProject, options?: PscadLintOptions): Psca
         (cmp.parameters["V"] !== undefined || cmp.parameters["Vbase"] !== undefined) &&
         cmp.parameters["Vm"] === undefined;
       if (!isLlRmsParam) continue;
-      const ratio = src.vPeakKv / bus.baseKv;
+      const isSinglePhase =
+        cmp.definitionName.toLowerCase().endsWith(":source_1") || cmp.definitionName.toLowerCase().endsWith(":source1");
+      const isPeakParam = Number(cmp.parameters["Peak"] ?? cmp.parameters["peak"] ?? 0) === 1;
+      const enteredKv = isPeakParam
+        ? src.vPeakKv
+        : isSinglePhase
+          ? src.vPeakKv / Math.SQRT2
+          : (src.vPeakKv * Math.sqrt(3)) / Math.SQRT2;
+      const ratio = enteredKv / bus.baseKv;
       let hint: string | undefined;
       if (Math.abs(ratio - Math.SQRT2) < 0.03) {
         hint = "factor sqrt(2) ≈ 1.414 (looks like L-L peak entered as L-L RMS)";
@@ -2597,21 +2681,23 @@ export function lintPscx(project: PscxProject, options?: PscadLintOptions): Psca
     }
   }
 
-  // 32. M6047: ULM / FD-Line rational vector-fitting passivity violation
-  for (const line of netlist.transmissionLines) {
-    if (line.poles && line.residues && line.poles.length > 0 && line.residues.length === line.poles.length) {
-      const rep = checkRationalPassivity(line.poles, line.residues, line.d0 ?? 0);
-      if (!rep.passive) {
-        const detail = rep.hasUnstablePole
-          ? "contains unstable pole Re(p_m) >= 0"
-          : `Re{Y(jω)} = ${rep.minRealPart.toExponential(2)} < 0 near ${rep.worstFreqHz.toFixed(1)} Hz`;
-        diagnostics.push({
-          code: PscadErrorCode.ULM_PASSIVITY_VIOLATION.code,
-          rule: PscadErrorCode.ULM_PASSIVITY_VIOLATION.rule,
-          severity: PscadErrorCode.ULM_PASSIVITY_VIOLATION.severity,
-          message: PscadErrorCode.ULM_PASSIVITY_VIOLATION.message(line.id, detail),
-          componentId: line.id,
-        });
+  // 32. M6047: ULM / FD-Line rational vector-fitting passivity violation (deep/formal)
+  if (tier !== "fast") {
+    for (const line of netlist.transmissionLines) {
+      if (line.poles && line.residues && line.poles.length > 0 && line.residues.length === line.poles.length) {
+        const rep = checkRationalPassivity(line.poles, line.residues, line.d0 ?? 0);
+        if (!rep.passive) {
+          const detail = rep.hasUnstablePole
+            ? "contains unstable pole Re(p_m) >= 0"
+            : `Re{Y(jω)} = ${rep.minRealPart.toExponential(2)} < 0 near ${rep.worstFreqHz.toFixed(1)} Hz`;
+          diagnostics.push({
+            code: PscadErrorCode.ULM_PASSIVITY_VIOLATION.code,
+            rule: PscadErrorCode.ULM_PASSIVITY_VIOLATION.rule,
+            severity: PscadErrorCode.ULM_PASSIVITY_VIOLATION.severity,
+            message: PscadErrorCode.ULM_PASSIVITY_VIOLATION.message(line.id, detail),
+            componentId: line.id,
+          });
+        }
       }
     }
   }
@@ -2772,7 +2858,7 @@ export function lintPscx(project: PscxProject, options?: PscadLintOptions): Psca
     diagnostics.push(...reach.diagnostics);
   }
 
-  // 37b. Formal tier: M6084 hybrid switching Zeno check, M6085 IC3 lockout, M6086 HJI adversarial PLL BRT, M6087 relational 2-safety
+  // 37b. Formal tier: M6090 hybrid switching Zeno check, M6091 IC3 lockout, M6092 HJI adversarial PLL BRT, M6093 relational 2-safety
   if (tier === "formal" && !isLibraryProject) {
     const ctrlBlocks = netlist.controlBlocks ?? [];
     diagnostics.push(...verifySwitchingHybridConsistency(netlist, ctrlBlocks));
@@ -2780,8 +2866,30 @@ export function lintPscx(project: PscxProject, options?: PscadLintOptions): Psca
       diagnostics.push(...verifyControlBlocksLockoutIc3(ctrlBlocks));
       diagnostics.push(...verifyControlLoopRelationalRobustness(ctrlBlocks));
     }
-    if ((netlist.converterBridges?.length ?? 0) > 0 || netlist.fmuInstances.length > 0) {
-      const hji = verifyPllAdversarialReachabilityHji({ componentId: project.name });
+    const pllBlocks = ctrlBlocks.filter((b) => b.kind === "pll");
+    const weccBlocks = ctrlBlocks.filter((b) => b.kind === "wecc_ibr");
+    if (pllBlocks.length > 0) {
+      for (const pll of pllBlocks) {
+        const kpPll = pll.params["Kp"] ?? pll.params["KP"] ?? pll.params["kp"];
+        const kiPll = pll.params["Ki"] ?? pll.params["KI"] ?? pll.params["ki"];
+        const imax = weccBlocks[0]?.params["Imax"] ?? weccBlocks[0]?.params["iMaxPu"];
+        const hji = verifyPllAdversarialReachabilityHji({
+          componentId: pll.componentId ?? pll.id,
+          ...(kpPll !== undefined ? { kpPll } : {}),
+          ...(kiPll !== undefined ? { kiPll } : {}),
+          ...(imax !== undefined ? { currentLimitPu: imax } : {}),
+        });
+        diagnostics.push(...hji.diagnostics);
+      }
+    } else if ((netlist.converterBridges?.length ?? 0) > 0 || netlist.fmuInstances.length > 0) {
+      const cb = netlist.converterBridges?.[0];
+      const fmu = netlist.fmuInstances[0];
+      const targetId = cb?.id ?? fmu?.id ?? project.name;
+      const imax = weccBlocks[0]?.params["Imax"] ?? weccBlocks[0]?.params["iMaxPu"];
+      const hji = verifyPllAdversarialReachabilityHji({
+        componentId: targetId,
+        ...(imax !== undefined ? { currentLimitPu: imax } : {}),
+      });
       diagnostics.push(...hji.diagnostics);
     }
   }
@@ -2887,8 +2995,17 @@ export function lintPscx(project: PscxProject, options?: PscadLintOptions): Psca
 
   // 39b. Tier 1 Fast Static Lints (< 10 ms): Tarjan algebraic loops (M6084), high-index singularities (M6085),
   //      control positive feedback/dead branches (M6086), HC4 saturation (M6087), UDM numerical hazards (M6088)
+  //      Deduplicated against core M6012 (algebraic loop), M6013/M6014 (parallel sources), and M6062 (unbounded PI).
   if (!isLibraryProject) {
-    diagnostics.push(...runPscadFastStaticLints(project, netlist));
+    const hasM6012 = diagnostics.some((d) => d.code === "M6012");
+    const m6013Buses = new Set(diagnostics.filter((d) => d.code === "M6013" || d.code === "M6014").map((d) => d.busId));
+    const m6062Ids = new Set(diagnostics.filter((d) => d.code === "M6062").map((d) => d.componentId));
+    for (const fd of runPscadFastStaticLints(project, netlist)) {
+      if (fd.code === "M6084" && hasM6012) continue;
+      if (fd.code === "M6085" && fd.busId && m6013Buses.has(fd.busId)) continue;
+      if (fd.code === "M6087" && fd.componentId && m6062Ids.has(fd.componentId)) continue;
+      diagnostics.push(fd);
+    }
   }
 
   // 40. Formal tier: OctagonDBM relational control bounds, CFG UDM storage bounds,

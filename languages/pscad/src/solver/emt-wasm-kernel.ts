@@ -86,11 +86,16 @@ export function solveEmtWithWasm(ctx: EmtWasmKernelContext): EmtSolverResult | n
   if (
     ctx.companionBranches.some(
       (br) =>
+        br.isSeriesRlc ||
+        (br.cFarad > 0 && (br.lHenry > 0 || br.rOhm > 0)) ||
         Math.abs(br.gMut) > 1e-12 ||
         br.windingConnection !== undefined ||
         (br.tapRatio !== undefined && Math.abs(br.tapRatio - 1.0) > 1e-9) ||
         br.shuntG > 0,
     ) ||
+    ctx.switchStates.some((s) => Boolean(s.sw.diode) || Boolean(s.sw.waitForCurrentZero)) ||
+    (ctx.netlist.currentSources?.length ?? 0) > 0 ||
+    (ctx.netlist.voltageDependentLoads?.length ?? 0) > 0 ||
     (ctx.netlist.protectionRelays && ctx.netlist.protectionRelays.length > 0) ||
     (ctx.netlist.converterBridges && ctx.netlist.converterBridges.length > 0) ||
     ctx.surgeArresters.length > 0 ||
@@ -128,13 +133,14 @@ export function solveEmtWithWasm(ctx: EmtWasmKernelContext): EmtSolverResult | n
     return null;
   }
 
+  let solverPtr = 0;
   try {
     const nNodes = ctx.nBuses * 3;
     const maxBranches = Math.max(32, (ctx.companionBranches.length + ctx.switchStates.length + 5) * 3);
     const maxSources = Math.max(16, (ctx.busSources.size + 5) * 3);
     const dt = ctx.timeStepSec;
 
-    const solverPtr = wasm.emt_create(nNodes, maxBranches, maxSources, dt);
+    solverPtr = wasm.emt_create(nNodes, maxBranches, maxSources, dt);
     if (!solverPtr) return null;
 
     const branchIndices: { id: string; idxA: number; idxB: number; idxC: number }[] = [];
@@ -256,7 +262,7 @@ export function solveEmtWithWasm(ctx: EmtWasmKernelContext): EmtSolverResult | n
 
     const startTime = performance.now();
     const vVecPtr = wasm.emt_get_voltages_ptr(solverPtr);
-    const vView = new Float64Array(wasm.memory.buffer, vVecPtr, ctx.nBuses * 3);
+    let vView = new Float64Array(wasm.memory.buffer, vVecPtr, ctx.nBuses * 3);
 
     for (const b of ctx.busList) {
       ctx.busVoltages.set(b.id, ctx.busPhaseVoltages.get(b.id)!.a);
@@ -301,6 +307,9 @@ export function solveEmtWithWasm(ctx: EmtWasmKernelContext): EmtSolverResult | n
     } else {
       for (let k = 0; k < ctx.nSteps; k++) {
         wasm.emt_step(solverPtr);
+        if (vView.buffer !== wasm.memory.buffer) {
+          vView = new Float64Array(wasm.memory.buffer, vVecPtr, ctx.nBuses * 3);
+        }
 
         for (let b = 0; b < ctx.nBuses; b++) {
           const pv = busPvs[b]!;
@@ -369,5 +378,10 @@ export function solveEmtWithWasm(ctx: EmtWasmKernelContext): EmtSolverResult | n
       err instanceof Error ? err.message : String(err),
     );
     return null;
+  } finally {
+    if (solverPtr !== 0) {
+      wasm.emt_reset?.(solverPtr);
+      wasm.atomicChunkFree?.(solverPtr);
+    }
   }
 }

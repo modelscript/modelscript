@@ -5,6 +5,7 @@ import { registerAnalysisEndpoints } from "./handlers/analysisEndpoints.js";
 import { registerCanvasEndpoints } from "./handlers/canvasEndpoints.js";
 import { registerClassQueryEndpoints } from "./handlers/classqueryEndpoints.js";
 import { registerDiagramHandlers } from "./handlers/diagramHandler.js";
+import { registerEdaTapeoutEndpoints } from "./handlers/edaTapeoutEndpoints.js";
 import { registerInteropEndpoints } from "./handlers/interopEndpoints.js";
 import { registerMiscEndpoints } from "./handlers/miscEndpoints.js";
 import { registerOwl2Endpoints } from "./handlers/owl2Endpoints.js";
@@ -146,6 +147,7 @@ export function registerAllLspEndpoints(context: LspContext): void {
   registerOwl2Endpoints(context);
   registerMiscEndpoints(context);
   registerReplEndpoints(context);
+  registerEdaTapeoutEndpoints(context);
   registerPolyglotEndpoints(
     context.connection,
     context.documents,

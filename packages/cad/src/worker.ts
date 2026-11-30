@@ -1,10 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-interface TopoDS_Shape {
+import type { ManifoldSurfaceMesh } from "./manifold-worker.js";
+import { SolidKind, type Mat4, type Solid } from "./types.js";
+
+export interface TopoDS_Shape {
+  Orientation_1?(): unknown;
   delete?(): void;
 }
 
-interface OpenCascadePoint {
+export interface OpenCascadePoint {
   X(): number;
   Y(): number;
   Z(): number;
@@ -12,35 +16,74 @@ interface OpenCascadePoint {
   delete(): void;
 }
 
-interface OpenCascadeTriangle {
+export interface OpenCascadeTriangle {
   Value(index: number): number;
   delete(): void;
 }
 
-interface OpenCascadeTriangulation {
+export interface OpenCascadeTriangulation {
+  NbNodes?(): number;
   NbTriangles(): number;
   Triangle(index: number): OpenCascadeTriangle;
   Node(index: number): OpenCascadePoint;
+  HasNormals?(): boolean;
+  Normal?(index: number): { X(): number; Y(): number; Z(): number; delete?(): void };
 }
 
-interface OpenCascadeHandleTriangulation {
+export interface OpenCascadeHandleTriangulation {
   IsNull(): boolean;
   get(): OpenCascadeTriangulation;
+  delete?(): void;
 }
 
-interface OpenCascadeLocation {
+export interface OpenCascadeLocation {
+  IsIdentity?(): boolean;
   Transformation(): unknown;
   delete(): void;
 }
 
-interface OpenCascadeExplorer {
+export interface OpenCascadeExplorer {
   More(): boolean;
   Current(): TopoDS_Shape;
   Next(): void;
   delete(): void;
 }
 
-interface OpenCascadeInstance {
+export interface OpenCascadeBooleanAlgo {
+  Build(): void;
+  IsDone(): boolean;
+  Shape(): TopoDS_Shape;
+  delete(): void;
+}
+
+export interface OpenCascadeTransformInstance {
+  SetTranslation_1?(vec: unknown): void;
+  SetRotation_1?(ax1: unknown, angle: number): void;
+  SetScale?(pnt: unknown, scale: number): void;
+  SetScale_1?(pnt: unknown, scale: number): void;
+  SetValues?(
+    a11: number,
+    a12: number,
+    a13: number,
+    a14: number,
+    a21: number,
+    a22: number,
+    a23: number,
+    a24: number,
+    a31: number,
+    a32: number,
+    a33: number,
+    a34: number,
+  ): void;
+  delete?(): void;
+}
+
+export interface OpenCascadeGeneralTransformInstance {
+  SetValue(row: number, col: number, value: number): void;
+  delete?(): void;
+}
+
+export interface OpenCascadeInstance {
   BRepPrimAPI_MakeBox_1: new (
     width: number | undefined,
     length: number | undefined,
@@ -56,15 +99,60 @@ interface OpenCascadeInstance {
     Solid(): TopoDS_Shape;
     delete(): void;
   };
-  BRepAlgoAPI_Cut_3: new (
-    s1: TopoDS_Shape,
-    s2: TopoDS_Shape,
-  ) => {
-    Build(): void;
-    IsDone(): boolean;
-    Shape(): TopoDS_Shape;
-    delete(): void;
-  };
+  BRepPrimAPI_MakeSphere_1?:
+    | (new (radius: number) => {
+        Solid(): TopoDS_Shape;
+        delete(): void;
+      })
+    | undefined;
+  BRepPrimAPI_MakeCone_1?:
+    | (new (
+        r1: number,
+        r2: number,
+        height: number,
+      ) => {
+        Solid(): TopoDS_Shape;
+        delete(): void;
+      })
+    | undefined;
+  BRepPrimAPI_MakeTorus_1?:
+    | (new (
+        majorRadius: number,
+        minorRadius: number,
+      ) => {
+        Solid(): TopoDS_Shape;
+        delete(): void;
+      })
+    | undefined;
+  BRepAlgoAPI_Cut_3: new (s1: TopoDS_Shape, s2: TopoDS_Shape) => OpenCascadeBooleanAlgo;
+  BRepAlgoAPI_Fuse_3?: (new (s1: TopoDS_Shape, s2: TopoDS_Shape) => OpenCascadeBooleanAlgo) | undefined;
+  BRepAlgoAPI_Common_3?: (new (s1: TopoDS_Shape, s2: TopoDS_Shape) => OpenCascadeBooleanAlgo) | undefined;
+  ChFi3d_FilletShape?:
+    | {
+        ChFi3d_Rational: unknown;
+      }
+    | undefined;
+  BRepFilletAPI_MakeFillet?:
+    | (new (
+        shape: TopoDS_Shape,
+        filletShape?: unknown,
+      ) => {
+        Add_2(radius: number, edge: TopoDS_Shape): void;
+        Build(): void;
+        IsDone(): boolean;
+        Shape(): TopoDS_Shape;
+        delete(): void;
+      })
+    | undefined;
+  BRepFilletAPI_MakeChamfer?:
+    | (new (shape: TopoDS_Shape) => {
+        Add_2(distance: number, edge: TopoDS_Shape): void;
+        Build(): void;
+        IsDone(): boolean;
+        Shape(): TopoDS_Shape;
+        delete(): void;
+      })
+    | undefined;
   BRepMesh_IncrementalMesh_2: new (
     shape: TopoDS_Shape,
     linDeflection: number,
@@ -79,27 +167,104 @@ interface OpenCascadeInstance {
   TopAbs_ShapeEnum: {
     TopAbs_FACE: unknown;
     TopAbs_SHAPE: unknown;
+    TopAbs_EDGE?: unknown;
+    TopAbs_SOLID?: unknown;
   };
+  TopAbs_Orientation?:
+    | {
+        TopAbs_FORWARD: unknown;
+        TopAbs_REVERSED: unknown;
+        TopAbs_INTERNAL?: unknown;
+        TopAbs_EXTERNAL?: unknown;
+      }
+    | undefined;
   TopoDS: {
     Face_1(shape: TopoDS_Shape): TopoDS_Shape & { delete(): void };
+    Edge_1?(shape: TopoDS_Shape): TopoDS_Shape & { delete?(): void };
   };
   TopLoc_Location_1: new () => OpenCascadeLocation;
   BRep_Tool: {
     Triangulation(face: TopoDS_Shape, location: OpenCascadeLocation): OpenCascadeHandleTriangulation;
   };
-  gp_Vec_4?: new (x: number, y: number, z: number) => { delete?(): void };
-  gp_Trsf_1?: new () => {
-    SetTranslation_1?(vec: unknown): void;
-    delete?(): void;
-  };
-  BRepBuilderAPI_Transform_2?: new (
-    shape: TopoDS_Shape,
-    trsf: unknown,
-    copy: boolean,
-  ) => {
-    Shape(): TopoDS_Shape;
-    delete?(): void;
-  };
+  gp_Vec_4?: (new (x: number, y: number, z: number) => { delete?(): void }) | undefined;
+  gp_Pnt_3?: (new (x: number, y: number, z: number) => { delete?(): void }) | undefined;
+  gp_Dir_4?: (new (x: number, y: number, z: number) => { delete?(): void }) | undefined;
+  gp_Ax1_2?: (new (origin: unknown, dir: unknown) => { delete?(): void }) | undefined;
+  gp_Ax2_3?: (new (origin: unknown, normalDir: unknown) => { delete?(): void }) | undefined;
+  gp_Trsf_1?: (new () => OpenCascadeTransformInstance) | undefined;
+  gp_GTrsf_1?: (new () => OpenCascadeGeneralTransformInstance) | undefined;
+  BRepBuilderAPI_Transform_2?:
+    | (new (
+        shape: TopoDS_Shape,
+        trsf: unknown,
+        copy: boolean,
+      ) => {
+        IsDone?(): boolean;
+        Shape(): TopoDS_Shape;
+        delete?(): void;
+      })
+    | undefined;
+  BRepBuilderAPI_GTransform_2?:
+    | (new (
+        shape: TopoDS_Shape,
+        trsf: unknown,
+        copy: boolean,
+      ) => {
+        IsDone?(): boolean;
+        Shape(): TopoDS_Shape;
+        delete?(): void;
+      })
+    | undefined;
+  STEPControl_StepModelType?:
+    | {
+        STEPControl_AsIs: unknown;
+      }
+    | undefined;
+  STEPControl_Writer_1?:
+    | (new () => {
+        Transfer(shape: TopoDS_Shape, mode: unknown, compgraph?: boolean): unknown;
+        Write(filename: string): unknown;
+        delete?(): void;
+      })
+    | undefined;
+  FS?:
+    | {
+        readFile(path: string, opts?: { encoding?: string }): string | Uint8Array;
+        unlink?(path: string): void;
+      }
+    | undefined;
+}
+
+let browserOcctWasmUrl: string | null = null;
+
+/**
+ * Registers the browser URL for the OpenCascade WASM binary (`opencascade.wasm.wasm`),
+ * or `null` to clear any previously registered URL.
+ */
+export function registerBrowserOcctWasmUrl(url: string | null): void {
+  browserOcctWasmUrl = url;
+}
+
+/**
+ * Returns the currently registered browser OpenCascade WASM URL, or `null` if none is set.
+ */
+export function getBrowserOcctWasmUrl(): string | null {
+  return browserOcctWasmUrl;
+}
+
+/**
+ * Initialization options for {@link CSGWorker.init}, supporting browser/webview WASM loading
+ * via explicit binary buffer, fetch URL, or custom `opencascade.js` initializer.
+ */
+export interface OcctInitOptions {
+  wasmUrl?: string | undefined;
+  wasmBinary?: ArrayBuffer | Uint8Array | undefined;
+  initWasm?:
+    | ((opts: {
+        wasmBinary?: ArrayBuffer | Uint8Array;
+        locateFile?: (p: string) => string;
+      }) => Promise<OpenCascadeInstance>)
+    | undefined;
 }
 
 export interface CSGExecutionGraph {
@@ -116,9 +281,61 @@ export interface CSGNode {
 export class CSGWorker {
   private oc!: OpenCascadeInstance;
 
-  async init() {
+  constructor(oc?: OpenCascadeInstance) {
+    if (oc) {
+      this.oc = oc;
+    }
+  }
+
+  async init(options?: OcctInitOptions): Promise<void> {
     if (typeof window !== "undefined") {
-      throw new Error("CSGWorker is only supported in Node.js environments.");
+      try {
+        const wasmUrl = options?.wasmUrl ?? browserOcctWasmUrl;
+        let wasmBinary: ArrayBuffer | Uint8Array | undefined = options?.wasmBinary;
+
+        if (!wasmBinary) {
+          if (!wasmUrl) {
+            throw new Error(
+              "OpenCascade WASM binary or URL is required in browser environments. " +
+                "Pass options.wasmBinary or options.wasmUrl to init(), or call registerBrowserOcctWasmUrl(url).",
+            );
+          }
+          if (typeof fetch !== "function") {
+            throw new Error("Global fetch() is unavailable to load OpenCascade WASM in browser environments.");
+          }
+          const response = await fetch(wasmUrl);
+          if (response.ok === false) {
+            throw new Error(
+              `Failed to fetch OpenCascade WASM from '${wasmUrl}': ${response.status} ${response.statusText}`.trim(),
+            );
+          }
+          wasmBinary = await response.arrayBuffer();
+        }
+
+        let initWasm = options?.initWasm;
+        if (!initWasm) {
+          const ocModuleId = "opencascade.js";
+          const mod = (await import(ocModuleId)) as
+            | { default?: OcctInitOptions["initWasm"]; initOpenCascade?: OcctInitOptions["initWasm"] }
+            | OcctInitOptions["initWasm"];
+          initWasm = typeof mod === "function" ? mod : (mod?.default ?? mod?.initOpenCascade);
+        }
+        if (typeof initWasm !== "function") {
+          throw new Error("OpenCascade WASM initializer function could not be resolved from 'opencascade.js'.");
+        }
+
+        this.oc = await initWasm({
+          wasmBinary,
+          locateFile: (filePath: string) => {
+            if (filePath.endsWith(".wasm") && wasmUrl) return wasmUrl;
+            return filePath;
+          },
+        });
+        return;
+      } catch (_e) {
+        console.error(`[CSG] WASM failed to load: ${_e}`);
+        throw _e;
+      }
     }
     try {
       const nodeModuleId = "node:module";
@@ -316,4 +533,692 @@ export class CSGWorker {
     fs.writeFileSync(filePath, stl, "utf-8");
     incMesh.delete();
   }
+
+  /**
+   * Recursively evaluates a procedural ModelScript {@link Solid} AST node into an exact OpenCascade B-Rep {@link TopoDS_Shape}.
+   */
+  public evaluateSolidBRep(solid: Solid): TopoDS_Shape {
+    const oc = this.requireOc();
+
+    switch (solid.kind) {
+      case SolidKind.Box: {
+        const makeBox = new oc.BRepPrimAPI_MakeBox_1(solid.width, solid.height, solid.depth);
+        let boxShape: TopoDS_Shape;
+        try {
+          boxShape = makeBox.Solid();
+        } finally {
+          makeBox.delete();
+        }
+        return this.centerShape(boxShape, -solid.width / 2, -solid.height / 2, -solid.depth / 2);
+      }
+
+      case SolidKind.Cylinder: {
+        const rBot = solid.radiusBottom ?? solid.radius;
+        const rTop = solid.radiusTop ?? solid.radius;
+        let shape: TopoDS_Shape;
+        if (Math.abs(rBot - rTop) > 1e-9) {
+          if (!oc.BRepPrimAPI_MakeCone_1) {
+            throw new Error("OpenCascade instance does not provide BRepPrimAPI_MakeCone_1.");
+          }
+          const makeCone = new oc.BRepPrimAPI_MakeCone_1(rBot, rTop, solid.height);
+          try {
+            shape = makeCone.Solid();
+          } finally {
+            makeCone.delete();
+          }
+        } else {
+          const makeCyl = new oc.BRepPrimAPI_MakeCylinder_1(rBot, solid.height);
+          try {
+            shape = makeCyl.Solid();
+          } finally {
+            makeCyl.delete();
+          }
+        }
+        return this.centerShape(shape, 0, 0, -solid.height / 2);
+      }
+
+      case SolidKind.Sphere: {
+        if (!oc.BRepPrimAPI_MakeSphere_1) {
+          throw new Error("OpenCascade instance does not provide BRepPrimAPI_MakeSphere_1.");
+        }
+        const makeSphere = new oc.BRepPrimAPI_MakeSphere_1(solid.radius);
+        try {
+          return makeSphere.Solid();
+        } finally {
+          makeSphere.delete();
+        }
+      }
+
+      case SolidKind.Torus: {
+        if (!oc.BRepPrimAPI_MakeTorus_1) {
+          throw new Error("OpenCascade instance does not provide BRepPrimAPI_MakeTorus_1.");
+        }
+        const makeTorus = new oc.BRepPrimAPI_MakeTorus_1(solid.major, solid.minor);
+        try {
+          return makeTorus.Solid();
+        } finally {
+          makeTorus.delete();
+        }
+      }
+
+      case SolidKind.Union:
+        return this.evaluateBoolean(solid.left, solid.right, solid.name, "union");
+
+      case SolidKind.Subtract:
+        return this.evaluateBoolean(solid.left, solid.right, solid.name, "subtract");
+
+      case SolidKind.Intersect:
+        return this.evaluateBoolean(solid.left, solid.right, solid.name, "intersect");
+
+      case SolidKind.Transform: {
+        const childShape = this.evaluateSolidBRep(solid.child);
+        let reusedChild = false;
+        try {
+          const transformed = this.applyMatrixTransform(childShape, solid.matrix, solid.name);
+          reusedChild = transformed === childShape;
+          return transformed;
+        } finally {
+          if (!reusedChild) {
+            childShape.delete?.();
+          }
+        }
+      }
+
+      case SolidKind.Fillet:
+        return this.evaluateEdgeBlend(solid.child, solid.radius, false, solid.name);
+
+      case SolidKind.Chamfer:
+        return this.evaluateEdgeBlend(solid.child, solid.distance, true, solid.name);
+
+      case SolidKind.TaggedPatch:
+        return this.evaluateSolidBRep(solid.child);
+
+      default: {
+        const kindName = (solid as { kind?: string }).kind ?? "unknown";
+        throw new Error(`Unsupported solid variant '${kindName}' for OpenCascade B-Rep evaluation.`);
+      }
+    }
+  }
+
+  /**
+   * Tessellates an OpenCascade {@link TopoDS_Shape} directly into a {@link ManifoldSurfaceMesh}
+   * without an intermediate ASCII STL round-trip.
+   */
+  public tessellateShapeToMesh(
+    shape: TopoDS_Shape,
+    linearDeflection = 0.05,
+    angularDeflection = 0.35,
+  ): ManifoldSurfaceMesh {
+    const oc = this.requireOc();
+    const incMesh = new oc.BRepMesh_IncrementalMesh_2(shape, linearDeflection, false, angularDeflection, false);
+    const vertices: number[] = [];
+    const normals: number[] = [];
+    const indices: number[] = [];
+
+    try {
+      incMesh.Perform();
+
+      const explorer = new oc.TopExp_Explorer_2(
+        shape,
+        oc.TopAbs_ShapeEnum.TopAbs_FACE,
+        oc.TopAbs_ShapeEnum.TopAbs_SHAPE,
+      );
+      try {
+        while (explorer.More()) {
+          this.appendFaceTriangulation(oc, explorer.Current(), vertices, normals, indices);
+          explorer.Next();
+        }
+      } finally {
+        explorer.delete();
+      }
+    } finally {
+      incMesh.delete();
+    }
+
+    return {
+      vertices: new Float32Array(vertices),
+      indices: new Uint32Array(indices),
+      normals: new Float32Array(normals),
+      faceTagIndices: new Uint32Array(indices.length / 3),
+      tags: [],
+    };
+  }
+
+  /**
+   * Initializes OpenCascade WASM if needed, evaluates `solid` to an exact B-Rep shape,
+   * and tessellates it directly into a {@link ManifoldSurfaceMesh}.
+   */
+  public async evaluateSolidToMesh(
+    solid: Solid,
+    linearDeflection = 0.05,
+    angularDeflection = 0.35,
+    initOptions?: OcctInitOptions,
+  ): Promise<ManifoldSurfaceMesh> {
+    if (!this.oc) {
+      await this.init(initOptions);
+    }
+    const shape = this.evaluateSolidBRep(solid);
+    try {
+      const mesh = this.tessellateShapeToMesh(shape, linearDeflection, angularDeflection);
+      if (solid.sourceMetadata) {
+        mesh.sourceMetadata = solid.sourceMetadata;
+      }
+      return mesh;
+    } finally {
+      shape.delete?.();
+    }
+  }
+
+  /**
+   * Exports an exact OpenCascade {@link TopoDS_Shape} to an ISO-10303-21 STEP string
+   * using `STEPControl_Writer_1` and the Emscripten virtual filesystem (`FS`).
+   */
+  public exportShapeToStep(shape: TopoDS_Shape): string {
+    const oc = this.requireOc();
+    if (!oc.STEPControl_Writer_1) {
+      throw new Error("OpenCascade instance does not provide STEPControl_Writer_1 for STEP export.");
+    }
+    if (!oc.FS || typeof oc.FS.readFile !== "function") {
+      throw new Error("OpenCascade instance does not provide virtual FS.readFile for STEP export.");
+    }
+
+    const stepPath = "/tmp/modelscript_export.step";
+    const writer = new oc.STEPControl_Writer_1();
+    try {
+      const mode = oc.STEPControl_StepModelType?.STEPControl_AsIs ?? 0;
+      writer.Transfer(shape, mode, true);
+      writer.Write(stepPath);
+
+      const raw = oc.FS.readFile(stepPath, { encoding: "utf8" });
+      if (typeof raw === "string") {
+        return raw;
+      }
+      if (raw instanceof Uint8Array || ArrayBuffer.isView(raw)) {
+        return new TextDecoder("utf-8").decode(raw);
+      }
+      throw new Error("OpenCascade FS.readFile returned an unsupported STEP payload type.");
+    } finally {
+      try {
+        oc.FS.unlink?.(stepPath);
+      } catch {
+        // Ignore cleanup failures if Write failed before creating the virtual file
+      }
+      writer.delete?.();
+    }
+  }
+
+  /**
+   * Initializes OpenCascade WASM if needed, evaluates `solid` to an exact B-Rep shape,
+   * and exports it to an ISO-10303-21 STEP string.
+   */
+  public async exportSolidToStep(solid: Solid, initOptions?: OcctInitOptions): Promise<string> {
+    if (!this.oc) {
+      await this.init(initOptions);
+    }
+    const shape = this.evaluateSolidBRep(solid);
+    try {
+      return this.exportShapeToStep(shape);
+    } finally {
+      shape.delete?.();
+    }
+  }
+
+  private requireOc(): OpenCascadeInstance {
+    if (!this.oc) {
+      throw new Error("OpenCascade WASM instance is not initialized. Call init() before evaluating B-Rep geometry.");
+    }
+    return this.oc;
+  }
+
+  private centerShape(shape: TopoDS_Shape, dx: number, dy: number, dz: number): TopoDS_Shape {
+    const oc = this.oc;
+    if (!oc.gp_Vec_4 || !oc.gp_Trsf_1 || !oc.BRepBuilderAPI_Transform_2) {
+      return shape;
+    }
+    if (Math.abs(dx) < 1e-12 && Math.abs(dy) < 1e-12 && Math.abs(dz) < 1e-12) {
+      return shape;
+    }
+    const vec = new oc.gp_Vec_4(dx, dy, dz);
+    const trsf = new oc.gp_Trsf_1();
+    trsf.SetTranslation_1?.(vec);
+    const xform = new oc.BRepBuilderAPI_Transform_2(shape, trsf, true);
+    try {
+      return xform.Shape();
+    } finally {
+      xform.delete?.();
+      trsf.delete?.();
+      vec.delete?.();
+      shape.delete?.();
+    }
+  }
+
+  private evaluateBoolean(
+    left: Solid,
+    right: Solid,
+    name: string,
+    op: "union" | "subtract" | "intersect",
+  ): TopoDS_Shape {
+    const oc = this.oc;
+    const AlgoCtor =
+      op === "union" ? oc.BRepAlgoAPI_Fuse_3 : op === "subtract" ? oc.BRepAlgoAPI_Cut_3 : oc.BRepAlgoAPI_Common_3;
+    if (!AlgoCtor) {
+      const ctorName = op === "union" ? "BRepAlgoAPI_Fuse_3" : "BRepAlgoAPI_Common_3";
+      throw new Error(`OpenCascade instance does not provide ${ctorName}.`);
+    }
+
+    const leftShape = this.evaluateSolidBRep(left);
+    try {
+      const rightShape = this.evaluateSolidBRep(right);
+      try {
+        const algo = new AlgoCtor(leftShape, rightShape);
+        try {
+          algo.Build();
+          if (!algo.IsDone()) {
+            throw new Error(`OpenCascade boolean ${op} failed for solid '${name}'.`);
+          }
+          return algo.Shape();
+        } finally {
+          algo.delete();
+        }
+      } finally {
+        rightShape.delete?.();
+      }
+    } finally {
+      leftShape.delete?.();
+    }
+  }
+
+  private evaluateEdgeBlend(child: Solid, amount: number, isChamfer: boolean, name: string): TopoDS_Shape {
+    const oc = this.oc;
+    if (!oc.TopAbs_ShapeEnum.TopAbs_EDGE || !oc.TopoDS.Edge_1) {
+      throw new Error("OpenCascade instance does not provide TopAbs_EDGE or TopoDS.Edge_1.");
+    }
+    const Ctor = isChamfer ? oc.BRepFilletAPI_MakeChamfer : oc.BRepFilletAPI_MakeFillet;
+    if (!Ctor) {
+      const ctorName = isChamfer ? "BRepFilletAPI_MakeChamfer" : "BRepFilletAPI_MakeFillet";
+      throw new Error(`OpenCascade instance does not provide ${ctorName}.`);
+    }
+
+    const childShape = this.evaluateSolidBRep(child);
+    try {
+      const builder = isChamfer
+        ? new oc.BRepFilletAPI_MakeChamfer!(childShape)
+        : new oc.BRepFilletAPI_MakeFillet!(childShape, oc.ChFi3d_FilletShape?.ChFi3d_Rational);
+      try {
+        const explorer = new oc.TopExp_Explorer_2(
+          childShape,
+          oc.TopAbs_ShapeEnum.TopAbs_EDGE,
+          oc.TopAbs_ShapeEnum.TopAbs_SHAPE,
+        );
+        try {
+          while (explorer.More()) {
+            const edge = oc.TopoDS.Edge_1(explorer.Current());
+            try {
+              builder.Add_2(amount, edge);
+            } finally {
+              edge.delete?.();
+            }
+            explorer.Next();
+          }
+        } finally {
+          explorer.delete();
+        }
+
+        builder.Build();
+        if (!builder.IsDone()) {
+          throw new Error(`OpenCascade ${isChamfer ? "chamfer" : "fillet"} failed for solid '${name}'.`);
+        }
+        return builder.Shape();
+      } finally {
+        builder.delete();
+      }
+    } finally {
+      childShape.delete?.();
+    }
+  }
+
+  private applyMatrixTransform(shape: TopoDS_Shape, m: Mat4, name: string): TopoDS_Shape {
+    const oc = this.oc;
+    const eps = 1e-9;
+
+    const m0 = m[0],
+      m1 = m[1],
+      m2 = m[2],
+      m4 = m[4],
+      m5 = m[5],
+      m6 = m[6],
+      m8 = m[8],
+      m9 = m[9],
+      m10 = m[10],
+      tx = m[12],
+      ty = m[13],
+      tz = m[14];
+
+    const hasTranslation = Math.abs(tx) > eps || Math.abs(ty) > eps || Math.abs(tz) > eps;
+    const isLinearIdentity =
+      Math.abs(m0 - 1) <= eps &&
+      Math.abs(m5 - 1) <= eps &&
+      Math.abs(m10 - 1) <= eps &&
+      Math.abs(m1) <= eps &&
+      Math.abs(m2) <= eps &&
+      Math.abs(m4) <= eps &&
+      Math.abs(m6) <= eps &&
+      Math.abs(m8) <= eps &&
+      Math.abs(m9) <= eps;
+
+    if (isLinearIdentity && !hasTranslation) {
+      return shape;
+    }
+
+    // Check if the 3x3 linear block is a rigid rotation + positive uniform scale
+    const n0 = m0 * m0 + m1 * m1 + m2 * m2;
+    const n1 = m4 * m4 + m5 * m5 + m6 * m6;
+    const n2 = m8 * m8 + m9 * m9 + m10 * m10;
+    const d01 = m0 * m4 + m1 * m5 + m2 * m6;
+    const d02 = m0 * m8 + m1 * m9 + m2 * m10;
+    const d12 = m4 * m8 + m5 * m9 + m6 * m10;
+    const det = m0 * (m5 * m10 - m6 * m9) - m4 * (m1 * m10 - m2 * m9) + m8 * (m1 * m6 - m2 * m5);
+
+    const orthoTol = 1e-6;
+    const isSimilarity =
+      det > eps &&
+      Math.abs(n0 - n1) <= orthoTol * Math.max(1, n0) &&
+      Math.abs(n0 - n2) <= orthoTol * Math.max(1, n0) &&
+      Math.abs(d01) <= orthoTol * Math.max(1, n0) &&
+      Math.abs(d02) <= orthoTol * Math.max(1, n0) &&
+      Math.abs(d12) <= orthoTol * Math.max(1, n0);
+
+    if (isSimilarity && oc.gp_Trsf_1 && oc.BRepBuilderAPI_Transform_2) {
+      const trsf = new oc.gp_Trsf_1();
+      let vec: { delete?(): void } | undefined;
+      let pnt: { delete?(): void } | undefined;
+      let dir: { delete?(): void } | undefined;
+      let ax1: { delete?(): void } | undefined;
+      let xform: { IsDone?(): boolean; Shape(): TopoDS_Shape; delete?(): void } | undefined;
+      try {
+        const scale = Math.sqrt(n0);
+        const isPureDiagScale =
+          !hasTranslation &&
+          Math.abs(m1) <= eps &&
+          Math.abs(m2) <= eps &&
+          Math.abs(m4) <= eps &&
+          Math.abs(m6) <= eps &&
+          Math.abs(m8) <= eps &&
+          Math.abs(m9) <= eps &&
+          Math.abs(m0 - scale) <= orthoTol &&
+          Math.abs(m5 - scale) <= orthoTol &&
+          Math.abs(m10 - scale) <= orthoTol;
+
+        const isPureRotation = !hasTranslation && Math.abs(scale - 1) <= orthoTol && !isLinearIdentity;
+
+        if (isLinearIdentity && oc.gp_Vec_4 && trsf.SetTranslation_1) {
+          vec = new oc.gp_Vec_4(tx, ty, tz);
+          trsf.SetTranslation_1(vec);
+        } else if (isPureDiagScale && oc.gp_Pnt_3 && (trsf.SetScale || trsf.SetScale_1)) {
+          pnt = new oc.gp_Pnt_3(0, 0, 0);
+          if (trsf.SetScale) {
+            trsf.SetScale(pnt, scale);
+          } else {
+            trsf.SetScale_1?.(pnt, scale);
+          }
+        } else if (isPureRotation && oc.gp_Pnt_3 && oc.gp_Dir_4 && oc.gp_Ax1_2 && trsf.SetRotation_1) {
+          const { axis, angle } = extractAxisAngle(m0, m1, m2, m4, m5, m6, m8, m9, m10);
+          pnt = new oc.gp_Pnt_3(0, 0, 0);
+          dir = new oc.gp_Dir_4(axis[0], axis[1], axis[2]);
+          ax1 = new oc.gp_Ax1_2(pnt, dir);
+          trsf.SetRotation_1(ax1, angle);
+        } else if (trsf.SetValues) {
+          trsf.SetValues(m0, m4, m8, tx, m1, m5, m9, ty, m2, m6, m10, tz);
+        } else {
+          throw new Error(`OpenCascade gp_Trsf cannot represent composed transform for solid '${name}'.`);
+        }
+
+        xform = new oc.BRepBuilderAPI_Transform_2(shape, trsf, true);
+        if (xform.IsDone && !xform.IsDone()) {
+          throw new Error(`OpenCascade BRepBuilderAPI_Transform_2 failed for solid '${name}'.`);
+        }
+        return xform.Shape();
+      } finally {
+        xform?.delete?.();
+        ax1?.delete?.();
+        dir?.delete?.();
+        pnt?.delete?.();
+        vec?.delete?.();
+        trsf.delete?.();
+      }
+    }
+
+    if (!oc.gp_GTrsf_1 || !oc.BRepBuilderAPI_GTransform_2) {
+      throw new Error(
+        `OpenCascade instance does not provide gp_GTrsf_1 / BRepBuilderAPI_GTransform_2 for affine transform on '${name}'.`,
+      );
+    }
+
+    const gtrsf = new oc.gp_GTrsf_1();
+    let gxform: { IsDone?(): boolean; Shape(): TopoDS_Shape; delete?(): void } | undefined;
+    try {
+      gtrsf.SetValue(1, 1, m0);
+      gtrsf.SetValue(1, 2, m4);
+      gtrsf.SetValue(1, 3, m8);
+      gtrsf.SetValue(1, 4, tx);
+      gtrsf.SetValue(2, 1, m1);
+      gtrsf.SetValue(2, 2, m5);
+      gtrsf.SetValue(2, 3, m9);
+      gtrsf.SetValue(2, 4, ty);
+      gtrsf.SetValue(3, 1, m2);
+      gtrsf.SetValue(3, 2, m6);
+      gtrsf.SetValue(3, 3, m10);
+      gtrsf.SetValue(3, 4, tz);
+
+      gxform = new oc.BRepBuilderAPI_GTransform_2(shape, gtrsf, true);
+      if (gxform.IsDone && !gxform.IsDone()) {
+        throw new Error(`OpenCascade BRepBuilderAPI_GTransform_2 failed for solid '${name}'.`);
+      }
+      return gxform.Shape();
+    } finally {
+      gxform?.delete?.();
+      gtrsf.delete?.();
+    }
+  }
+
+  private appendFaceTriangulation(
+    oc: OpenCascadeInstance,
+    rawFace: TopoDS_Shape,
+    vertices: number[],
+    normals: number[],
+    indices: number[],
+  ): void {
+    const face = oc.TopoDS.Face_1(rawFace);
+    const location = new oc.TopLoc_Location_1();
+    try {
+      const hTriangulation = oc.BRep_Tool.Triangulation(face, location);
+      try {
+        if (hTriangulation.IsNull()) {
+          return;
+        }
+        const tri = hTriangulation.get();
+        const hasIdentityLoc = typeof location.IsIdentity === "function" && location.IsIdentity();
+        const trsf = hasIdentityLoc ? undefined : location.Transformation();
+        const isReversed =
+          oc.TopAbs_Orientation !== undefined &&
+          typeof face.Orientation_1 === "function" &&
+          face.Orientation_1() === oc.TopAbs_Orientation.TopAbs_REVERSED;
+
+        try {
+          const nbTriangles = tri.NbTriangles();
+          if (nbTriangles <= 0) return;
+
+          if (typeof tri.NbNodes === "function") {
+            const nbNodes = tri.NbNodes();
+            if (nbNodes <= 0) return;
+
+            const baseVertex = vertices.length / 3;
+            for (let n = 1; n <= nbNodes; n++) {
+              const rawNode = tri.Node(n);
+              const pt = trsf ? rawNode.Transformed(trsf) : rawNode;
+              vertices.push(pt.X(), pt.Y(), pt.Z());
+              normals.push(0, 0, 0);
+              if (pt !== rawNode) pt.delete();
+              rawNode.delete();
+            }
+
+            for (let t = 1; t <= nbTriangles; t++) {
+              const triangle = tri.Triangle(t);
+              const i1 = triangle.Value(1);
+              const rawI2 = triangle.Value(2);
+              const rawI3 = triangle.Value(3);
+              triangle.delete();
+
+              const i2 = isReversed ? rawI3 : rawI2;
+              const i3 = isReversed ? rawI2 : rawI3;
+              const a = baseVertex + i1 - 1;
+              const b = baseVertex + i2 - 1;
+              const c = baseVertex + i3 - 1;
+              indices.push(a, b, c);
+
+              const ia = a * 3;
+              const ib = b * 3;
+              const ic = c * 3;
+              const ux = (vertices[ib] ?? 0) - (vertices[ia] ?? 0);
+              const uy = (vertices[ib + 1] ?? 0) - (vertices[ia + 1] ?? 0);
+              const uz = (vertices[ib + 2] ?? 0) - (vertices[ia + 2] ?? 0);
+              const vx = (vertices[ic] ?? 0) - (vertices[ia] ?? 0);
+              const vy = (vertices[ic + 1] ?? 0) - (vertices[ia + 1] ?? 0);
+              const vz = (vertices[ic + 2] ?? 0) - (vertices[ia + 2] ?? 0);
+              const nx = uy * vz - uz * vy;
+              const ny = uz * vx - ux * vz;
+              const nz = ux * vy - uy * vx;
+
+              normals[ia] = (normals[ia] ?? 0) + nx;
+              normals[ia + 1] = (normals[ia + 1] ?? 0) + ny;
+              normals[ia + 2] = (normals[ia + 2] ?? 0) + nz;
+              normals[ib] = (normals[ib] ?? 0) + nx;
+              normals[ib + 1] = (normals[ib + 1] ?? 0) + ny;
+              normals[ib + 2] = (normals[ib + 2] ?? 0) + nz;
+              normals[ic] = (normals[ic] ?? 0) + nx;
+              normals[ic + 1] = (normals[ic + 1] ?? 0) + ny;
+              normals[ic + 2] = (normals[ic + 2] ?? 0) + nz;
+            }
+
+            for (let n = 0; n < nbNodes; n++) {
+              const idx = (baseVertex + n) * 3;
+              const nx = normals[idx] ?? 0;
+              const ny = normals[idx + 1] ?? 0;
+              const nz = normals[idx + 2] ?? 0;
+              const len = Math.hypot(nx, ny, nz);
+              if (len > 1e-12) {
+                normals[idx] = nx / len;
+                normals[idx + 1] = ny / len;
+                normals[idx + 2] = nz / len;
+              } else {
+                normals[idx] = 0;
+                normals[idx + 1] = 0;
+                normals[idx + 2] = 1;
+              }
+            }
+          } else {
+            for (let t = 1; t <= nbTriangles; t++) {
+              const triangle = tri.Triangle(t);
+              const i1 = triangle.Value(1);
+              const rawI2 = triangle.Value(2);
+              const rawI3 = triangle.Value(3);
+              triangle.delete();
+
+              const i2 = isReversed ? rawI3 : rawI2;
+              const i3 = isReversed ? rawI2 : rawI3;
+
+              const r1 = tri.Node(i1);
+              const r2 = tri.Node(i2);
+              const r3 = tri.Node(i3);
+              const p1 = trsf ? r1.Transformed(trsf) : r1;
+              const p2 = trsf ? r2.Transformed(trsf) : r2;
+              const p3 = trsf ? r3.Transformed(trsf) : r3;
+
+              const ux = p2.X() - p1.X();
+              const uy = p2.Y() - p1.Y();
+              const uz = p2.Z() - p1.Z();
+              const vx = p3.X() - p1.X();
+              const vy = p3.Y() - p1.Y();
+              const vz = p3.Z() - p1.Z();
+              const nxRaw = uy * vz - uz * vy;
+              const nyRaw = uz * vx - ux * vz;
+              const nzRaw = ux * vy - uy * vx;
+              const len = Math.hypot(nxRaw, nyRaw, nzRaw) || 1;
+              const nx = nxRaw / len;
+              const ny = nyRaw / len;
+              const nz = nzRaw / len;
+
+              const base = vertices.length / 3;
+              vertices.push(p1.X(), p1.Y(), p1.Z(), p2.X(), p2.Y(), p2.Z(), p3.X(), p3.Y(), p3.Z());
+              normals.push(nx, ny, nz, nx, ny, nz, nx, ny, nz);
+              indices.push(base, base + 1, base + 2);
+
+              if (p1 !== r1) p1.delete();
+              if (p2 !== r2) p2.delete();
+              if (p3 !== r3) p3.delete();
+              r1.delete();
+              r2.delete();
+              r3.delete();
+            }
+          }
+        } finally {
+          if (trsf && typeof (trsf as { delete?: () => void }).delete === "function") {
+            (trsf as { delete: () => void }).delete();
+          }
+        }
+      } finally {
+        hTriangulation.delete?.();
+      }
+    } finally {
+      location.delete();
+      face.delete();
+    }
+  }
+}
+
+function extractAxisAngle(
+  m0: number,
+  m1: number,
+  m2: number,
+  m4: number,
+  m5: number,
+  m6: number,
+  m8: number,
+  m9: number,
+  m10: number,
+): { axis: [number, number, number]; angle: number } {
+  const trace = m0 + m5 + m10;
+  const cosTheta = Math.max(-1, Math.min(1, (trace - 1) / 2));
+  const angle = Math.acos(cosTheta);
+
+  if (angle < 1e-9) {
+    return { axis: [0, 0, 1], angle: 0 };
+  }
+
+  if (Math.PI - angle < 1e-6) {
+    let x = 0;
+    let y = 0;
+    let z = 0;
+    if (m0 >= m5 && m0 >= m10) {
+      x = Math.sqrt(Math.max(0, (m0 + 1) / 2));
+      y = x > 1e-9 ? (m1 + m4) / (4 * x) : 0;
+      z = x > 1e-9 ? (m2 + m8) / (4 * x) : 0;
+    } else if (m5 >= m10) {
+      y = Math.sqrt(Math.max(0, (m5 + 1) / 2));
+      x = y > 1e-9 ? (m1 + m4) / (4 * y) : 0;
+      z = y > 1e-9 ? (m6 + m9) / (4 * y) : 0;
+    } else {
+      z = Math.sqrt(Math.max(0, (m10 + 1) / 2));
+      x = z > 1e-9 ? (m2 + m8) / (4 * z) : 0;
+      y = z > 1e-9 ? (m6 + m9) / (4 * z) : 0;
+    }
+    const len = Math.hypot(x, y, z) || 1;
+    return { axis: [x / len, y / len, z / len], angle };
+  }
+
+  const rx = m6 - m9;
+  const ry = m8 - m2;
+  const rz = m1 - m4;
+  const len = Math.hypot(rx, ry, rz) || 1;
+  return { axis: [rx / len, ry / len, rz / len], angle };
 }

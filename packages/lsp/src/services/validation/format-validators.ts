@@ -292,6 +292,11 @@ export async function validatePscadDocumentImpl(
   textDocument: TextDocument,
   plugin?: LanguagePlugin,
 ): Promise<void> {
+  if (/\.psout($|\?|#)/i.test(textDocument.uri)) {
+    ctx.connection.sendDiagnostics({ uri: textDocument.uri, diagnostics: [] });
+    return;
+  }
+
   const text = textDocument.getText();
   const pscadDiagnostics: Diagnostic[] = [];
 
@@ -301,7 +306,10 @@ export async function validatePscadDocumentImpl(
     const { pscadLanguage, validatePscadDocumentCore } = await import("@modelscript/pscad");
     const workspaceDocs =
       typeof ctx.documentManager?.documents?.all === "function"
-        ? ctx.documentManager.documents.all().map((doc) => ({ uri: doc.uri, text: doc.getText() }))
+        ? ctx.documentManager.documents
+            .all()
+            .filter((doc) => doc.uri !== textDocument.uri && /\.pslx($|\?|#)/i.test(doc.uri))
+            .map((doc) => ({ uri: doc.uri, text: doc.getText() }))
         : [];
     const wasmTree = parseIncrementalWasmTreeImpl(ctx, textDocument.uri, "pscad", text, plugin);
     const syntaxLines = new Set<number>();

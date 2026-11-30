@@ -1014,11 +1014,53 @@ export class GenericDSLDiagramBackend implements DiagramBackend {
                 }
               }
               for (let i = 0; i < lines.length; i++) {
-                if (hasWordMatch(maskedLines[i]!, name)) {
+                const maskedLine = maskedLines[i]!;
+                if (hasWordMatch(maskedLine, name)) {
+                  // Never wipe an entire line if it carries unbalanced `{` or `}` block delimiters (e.g. `block B { node a; }`)
+                  let braceNet = 0;
+                  let hasBrace = false;
+                  for (let k = 0; k < maskedLine.length; k++) {
+                    if (maskedLine[k] === "{") {
+                      braceNet++;
+                      hasBrace = true;
+                    } else if (maskedLine[k] === "}") {
+                      braceNet--;
+                      hasBrace = true;
+                    }
+                  }
+                  if (hasBrace && braceNet !== 0) {
+                    break;
+                  }
+                  if (hasBrace) {
+                    // Single-line container (`package P { part a; }`): only remove an inner `;`-terminated clause if unambiguous
+                    const openBraceIdx = maskedLine.indexOf("{");
+                    const closeBraceIdx = maskedLine.lastIndexOf("}");
+                    if (openBraceIdx !== -1 && closeBraceIdx > openBraceIdx) {
+                      const innerMasked = maskedLine.slice(openBraceIdx + 1, closeBraceIdx);
+                      const semiIdx = innerMasked.indexOf(";");
+                      if (semiIdx !== -1 && hasWordMatch(innerMasked.slice(0, semiIdx + 1), name)) {
+                        let startCol = openBraceIdx + 1;
+                        while (startCol < openBraceIdx + 1 + semiIdx && lines[i]![startCol] === " ") startCol++;
+                        let endCol = openBraceIdx + 1 + semiIdx + 1;
+                        while (endCol < closeBraceIdx && lines[i]![endCol] === " ") endCol++;
+                        allEdits.push({
+                          range: {
+                            start: { line: i, character: startCol },
+                            end: { line: i, character: endCol },
+                          },
+                          newText: "",
+                        });
+                      }
+                    }
+                    break;
+                  }
                   allEdits.push({
                     range: {
                       start: { line: i, character: 0 },
-                      end: { line: i + 1, character: 0 },
+                      end: {
+                        line: i + 1 < lines.length ? i + 1 : i,
+                        character: i + 1 < lines.length ? 0 : lines[i]!.length,
+                      },
                     },
                     newText: "",
                   });

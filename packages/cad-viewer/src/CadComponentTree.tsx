@@ -56,6 +56,15 @@ function featureKindGlyph(kind: CadFeatureKind, op: string): { symbol: string; c
   return { symbol: "◆", color: "#0284c7" };
 }
 
+function isDefaultHiddenOverlay(comp: CadComponent): boolean {
+  return (
+    comp.shapeType === "gdsii_thermal_overlay" ||
+    comp.shapeType === "gdsii_critical_path_overlay" ||
+    comp.name === "Overlay_Thermal_Heatmap" ||
+    comp.name === "Overlay_Critical_Path"
+  );
+}
+
 /**
  * Unified left-sidebar `COMPONENTS` tree for CAD models:
  * - Procedural CAD (OpenSCAD): interactive CSG operation tree with Hide/Suppress,
@@ -381,7 +390,7 @@ export const CadComponentTree: React.FC<CadComponentTreeProps> = ({
 
           {visibleAssemblyParts.map((comp, idx) => {
             const ov = partOverrides[comp.name] ?? {};
-            const isHidden = ov.visible === false;
+            const isHidden = ov.visible !== undefined ? ov.visible === false : isDefaultHiddenOverlay(comp);
             const isGhost = Boolean(ov.ghost);
             const isSel = selectedPartName === comp.name;
             const displayLabel = formatCadPartDisplayName(comp.name);

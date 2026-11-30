@@ -5,7 +5,7 @@ import {
   registerPreloadedWasmParser,
   resolveLanguageWasmPath,
 } from "@modelscript/dsl/bindings";
-import { parseXmlWithWasmParser, type XmlDocument } from "@modelscript/dsl/xml";
+import { parseXmlSync, parseXmlWithWasmParser, type XmlDocument } from "@modelscript/dsl/xml";
 import { createWasmParser, createWasmParserSync } from "../../src-gen/bindings.js";
 
 type PscadWasmParser = ReturnType<typeof createWasmParserSync>["parser"];
@@ -46,6 +46,9 @@ export function getPscadWasmParser(): PscadWasmParser {
  * falling back to `parseXmlSync` for > 2 MB libraries or detailed tag-mismatch diagnostics.
  */
 export function parsePscadXmlDocument(xmlContent: string, existingTree?: { rootNode?: unknown } | null): XmlDocument {
+  if (!existingTree?.rootNode) {
+    return parseXmlSync(xmlContent);
+  }
   let parser: PscadWasmParser | null = null;
   try {
     parser = getPscadWasmParser();

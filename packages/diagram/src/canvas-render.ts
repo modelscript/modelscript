@@ -130,6 +130,9 @@ function renderDiagramInternalBody(g: Graph, data: RenderDiagramInput, isDark: b
         }
       }
     }
+  } else if (typeof opts?.snapGrid === "number" && opts.snapGrid > 0) {
+    graphBaseGridSizes.set(g, opts.snapGrid);
+    g.setGridSize?.(opts.snapGrid);
   }
 
   // Clean up any remaining drop placeholder or placement ghost when real diagram data arrives.
@@ -362,13 +365,23 @@ function renderDiagramInternalBody(g: Graph, data: RenderDiagramInput, isDark: b
         }
         if (edgeData.source && typeof edgeData.source === "object") {
           const curSrc = cell.getSource();
-          if (curSrc?.cell !== edgeData.source.cell || curSrc?.port !== edgeData.source.port) {
+          if (
+            curSrc?.cell !== edgeData.source.cell ||
+            curSrc?.port !== edgeData.source.port ||
+            curSrc?.x !== edgeData.source.x ||
+            curSrc?.y !== edgeData.source.y
+          ) {
             cell.setSource(edgeData.source);
           }
         }
         if (edgeData.target && typeof edgeData.target === "object") {
           const curTgt = cell.getTarget();
-          if (curTgt?.cell !== edgeData.target.cell || curTgt?.port !== edgeData.target.port) {
+          if (
+            curTgt?.cell !== edgeData.target.cell ||
+            curTgt?.port !== edgeData.target.port ||
+            curTgt?.x !== edgeData.target.x ||
+            curTgt?.y !== edgeData.target.y
+          ) {
             cell.setTarget(edgeData.target);
           }
         }
@@ -430,13 +443,20 @@ function renderDiagramInternalBody(g: Graph, data: RenderDiagramInput, isDark: b
   const prevZoom = isFirstRender || typeof g.zoom !== "function" ? null : g.zoom();
   const prevTrans = isFirstRender || typeof g.translate !== "function" ? null : g.translate();
 
-  // 2. Load the flat graph with verified edge endpoints
+  // 2. Load the flat graph with verified edge endpoints (allowing both cell-anchored and point-anchored T-junction wires)
   const validNodeIds = new Set(nodes.map((n) => n.id));
-  const verifiedEdges = edges.filter((e) => {
-    const src = typeof e.source === "string" ? e.source : e.source?.cell;
-    const tgt = typeof e.target === "string" ? e.target : e.target?.cell;
-    return Boolean(src && tgt && validNodeIds.has(src) && validNodeIds.has(tgt));
-  });
+  const isValidEdgeTerminal = (term: unknown): boolean => {
+    if (typeof term === "string") return validNodeIds.has(term);
+    if (term && typeof term === "object") {
+      const t = term as { cell?: unknown; x?: unknown; y?: unknown };
+      if (typeof t.cell === "string" && validNodeIds.has(t.cell)) return true;
+      if (typeof t.x === "number" && Number.isFinite(t.x) && typeof t.y === "number" && Number.isFinite(t.y)) {
+        return true;
+      }
+    }
+    return false;
+  };
+  const verifiedEdges = edges.filter((e) => isValidEdgeTerminal(e.source) && isValidEdgeTerminal(e.target));
   g.fromJSON({ nodes, edges: verifiedEdges });
 
   for (const nodeData of nodes) {

@@ -147,6 +147,10 @@ export default {
       "ModelScriptViewer",
       defineAsyncComponent(() => import("./components/ModelScriptViewer.vue")),
     );
+    app.component(
+      "WaitlistCapture",
+      defineAsyncComponent(() => import("./components/WaitlistCapture.vue")),
+    );
 
     if (typeof window !== "undefined") {
       let lastReportedPath = "";

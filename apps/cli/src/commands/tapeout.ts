@@ -2,7 +2,17 @@
 
 import { runLibreLaneBackend, type OpenPdkTarget } from "@modelscript/eda/backends";
 import { exportSpef, parseSpef } from "@modelscript/eda/formats";
-import { runRtlToGdsiiTapeout } from "@modelscript/eda/pnr";
+import { TapeoutIncrementalSession, type TapeoutSessionResult } from "@modelscript/eda/incremental";
+import {
+  BUILTIN_PDK_MANIFESTS,
+  CleanroomPdkProvider,
+  FsPdkCache,
+  HttpRangePdkProvider,
+  decodeMspdkContainer,
+  runRtlToGdsiiTapeoutWithPdk,
+  type PdkManifest,
+} from "@modelscript/eda/pdk";
+import { runRtlToGdsiiTapeout, type TapeoutResult } from "@modelscript/eda/pnr";
 import {
   certifyTapeoutManifest,
   runElectroThermalDieAnalysis,
@@ -12,11 +22,64 @@ import {
 } from "@modelscript/eda/signoff";
 import { runAffineSetBasedSta } from "@modelscript/eda/sta";
 import { detectRtlLanguage } from "@modelscript/eda/synth";
-import type { GdsiiDieStyle } from "@modelscript/gdsii";
+import { gdsiiToDieShotPng, type GdsiiDieStyle } from "@modelscript/gdsii";
 import { vhdlToVerilog } from "@modelscript/vhdl";
 import fs from "node:fs";
 import path from "node:path";
 import type { CommandModule } from "yargs";
+
+export interface IncrementalTapeoutPassInput {
+  rtlSource: string;
+  language?: "verilog" | "vhdl" | undefined;
+  extraSources?: readonly string[] | undefined;
+  topModule?: string | undefined;
+  placerMode?: "auto" | "force" | "electrostatic" | undefined;
+  utilization?: number | undefined;
+  clockPeriodNs?: number | undefined;
+  verifyLec?: boolean | undefined;
+  dieStyle?: GdsiiDieStyle | undefined;
+  gdsOutPath?: string | undefined;
+  pngOutPath?: string | undefined;
+  forceColdRebuild?: boolean | undefined;
+}
+
+/**
+ * Executes a single incremental RTL-to-GDSII pass on a stateful `TapeoutIncrementalSession`
+ * and optionally persists `.gds` and `.png` outputs to disk.
+ */
+export function runIncrementalTapeoutPass(
+  session: TapeoutIncrementalSession,
+  input: IncrementalTapeoutPassInput,
+): TapeoutSessionResult {
+  const res = session.run({
+    rtlSource: input.rtlSource,
+    language: input.language,
+    extraSources: input.extraSources,
+    topModule: input.topModule,
+    placerMode: input.placerMode,
+    utilization: input.utilization,
+    clockPeriodNs: input.clockPeriodNs ?? 2.5,
+    verifyLec: input.verifyLec,
+    dieStyle: input.dieStyle,
+    forceColdRebuild: input.forceColdRebuild,
+  });
+
+  if (input.gdsOutPath) {
+    fs.writeFileSync(input.gdsOutPath, res.tapeout.gdsBytes);
+  }
+  if (input.pngOutPath) {
+    const pngBytes =
+      res.tapeout.diePng ??
+      gdsiiToDieShotPng(res.tapeout.library, {
+        width: 1024,
+        height: 1024,
+        style: input.dieStyle ?? "optical-microscope",
+      });
+    fs.writeFileSync(input.pngOutPath, pngBytes);
+  }
+
+  return res;
+}
 
 interface TapeoutArgs {
   file: string;
@@ -30,9 +93,15 @@ interface TapeoutArgs {
   signoff: boolean;
   manifest: string | undefined;
   backend: "native" | "librelane";
-  pdk: OpenPdkTarget;
+  pdk: "cleanroom-180" | OpenPdkTarget;
+  track: string | undefined;
+  corner: string | undefined;
+  mirror: string | undefined;
+  mspdk: string | undefined;
   docker: boolean;
   placer: "auto" | "force" | "electrostatic";
+  watch: boolean;
+  clockPeriod: number;
 }
 
 export const Tapeout: CommandModule<{}, TapeoutArgs> = {
@@ -95,9 +164,25 @@ export const Tapeout: CommandModule<{}, TapeoutArgs> = {
         type: "string",
       })
       .option("pdk", {
-        description: "target open PDK when using --backend librelane",
-        choices: ["sky130A", "gf180mcuD", "ihp-sg13g2"] as const,
-        default: "sky130A" as const,
+        description: "target PDK ('cleanroom-180', 'sky130A', 'gf180mcuD', or 'ihp-sg13g2')",
+        choices: ["cleanroom-180", "sky130A", "gf180mcuD", "ihp-sg13g2"] as const,
+        default: "cleanroom-180" as const,
+      })
+      .option("track", {
+        description: "standard-cell track id inside selected PDK",
+        type: "string",
+      })
+      .option("corner", {
+        description: "PVT corner id inside selected track",
+        type: "string",
+      })
+      .option("mirror", {
+        description: "optional S3 or GitHub Releases mirror base URL for PDK streaming",
+        type: "string",
+      })
+      .option("mspdk", {
+        description: "path to an offline single-file .mspdk container archive",
+        type: "string",
       })
       .option("docker", {
         description: "allow Docker fallback when native librelane executable is absent",
@@ -108,6 +193,18 @@ export const Tapeout: CommandModule<{}, TapeoutArgs> = {
         description: "global placement solver ('auto' uses electrostatic above 200 cells)",
         choices: ["auto", "force", "electrostatic"] as const,
         default: "auto" as const,
+      })
+      .option("watch", {
+        alias: "w",
+        description: "watch input RTL files and re-run incremental tapeout on changes",
+        type: "boolean",
+        default: false,
+      })
+      .option("clockPeriod", {
+        alias: "clock-period",
+        description: "target clock period in nanoseconds for incremental STA",
+        type: "number",
+        default: 2.5,
       }),
   handler: async (args) => {
     const inputPath = path.resolve(args.file);
@@ -117,15 +214,100 @@ export const Tapeout: CommandModule<{}, TapeoutArgs> = {
       return;
     }
 
-    const rtlSource = fs.readFileSync(inputPath, "utf-8");
-    const extraSources: string[] = [];
+    const extraPaths: string[] = [];
     for (const rel of args.extraFiles ?? []) {
       if (!rel) continue;
       const p = path.resolve(rel);
       if (fs.existsSync(p)) {
-        extraSources.push(fs.readFileSync(p, "utf-8"));
+        extraPaths.push(p);
       }
     }
+
+    if (args.watch && args.backend === "native") {
+      const gdsOut = args.output
+        ? path.resolve(args.output)
+        : path.resolve(path.dirname(inputPath), `${path.basename(inputPath, path.extname(inputPath))}.gds`);
+      const pngOut = args.png ? path.resolve(args.png) : undefined;
+
+      const session = new TapeoutIncrementalSession();
+      const executePass = (): void => {
+        try {
+          const rtlSource = fs.readFileSync(inputPath, "utf-8");
+          const extraSources = extraPaths.filter((p) => fs.existsSync(p)).map((p) => fs.readFileSync(p, "utf-8"));
+          const ext = path.extname(inputPath).toLowerCase();
+          const language: "verilog" | "vhdl" =
+            ext === ".vhd" || ext === ".vhdl"
+              ? "vhdl"
+              : ext === ".v" || ext === ".sv"
+                ? "verilog"
+                : detectRtlLanguage(rtlSource);
+
+          const res = runIncrementalTapeoutPass(session, {
+            rtlSource,
+            language,
+            extraSources: extraSources.length > 0 ? extraSources : undefined,
+            topModule: args.top,
+            placerMode: args.placer,
+            utilization: args.utilization,
+            clockPeriodNs: args.clockPeriod,
+            verifyLec: args.verify,
+            dieStyle: args.style,
+            gdsOutPath: gdsOut,
+            pngOutPath: pngOut,
+          });
+          const drcErrs = res.tapeout.drcDiagnostics.filter((d) => d.severity === "error").length;
+          console.log(
+            `[watch] mode=${res.stats.lastMode} elapsed=${res.stats.elapsedMs.toFixed(1)}ms drc=${drcErrs} wns=${res.sta.wnsNs}ns`,
+          );
+        } catch (err) {
+          console.error(`[watch] error: ${err instanceof Error ? err.message : String(err)}`);
+        }
+      };
+
+      executePass();
+
+      const watchFiles = Array.from(new Set([inputPath, ...extraPaths]));
+      const watchers: fs.FSWatcher[] = [];
+      let debounceTimer: ReturnType<typeof setTimeout> | null = null;
+
+      const triggerRebuild = (): void => {
+        if (debounceTimer) clearTimeout(debounceTimer);
+        debounceTimer = setTimeout(() => {
+          debounceTimer = null;
+          executePass();
+        }, 100);
+      };
+
+      for (const fPath of watchFiles) {
+        watchers.push(fs.watch(fPath, triggerRebuild));
+      }
+
+      await new Promise<void>((resolvePromise) => {
+        const cleanup = (): void => {
+          if (debounceTimer) {
+            clearTimeout(debounceTimer);
+            debounceTimer = null;
+          }
+          for (const w of watchers) {
+            try {
+              w.close();
+            } catch {
+              // Ignore watcher close errors
+            }
+          }
+          session.dispose();
+          process.off("SIGINT", cleanup);
+          process.off("SIGTERM", cleanup);
+          resolvePromise();
+        };
+        process.on("SIGINT", cleanup);
+        process.on("SIGTERM", cleanup);
+      });
+      return;
+    }
+
+    const rtlSource = fs.readFileSync(inputPath, "utf-8");
+    const extraSources: string[] = extraPaths.map((p) => fs.readFileSync(p, "utf-8"));
     const ext = path.extname(inputPath).toLowerCase();
     const detectedLanguage: "verilog" | "vhdl" =
       ext === ".vhd" || ext === ".vhdl"
@@ -134,16 +316,85 @@ export const Tapeout: CommandModule<{}, TapeoutArgs> = {
           ? "verilog"
           : detectRtlLanguage(rtlSource);
 
-    const result = runRtlToGdsiiTapeout(rtlSource, {
-      language: detectedLanguage,
-      topModule: args.top,
-      extraSources: extraSources.length > 0 ? extraSources : undefined,
-      placerMode: args.placer,
-      utilization: args.utilization,
-      verifyLec: args.verify,
-      renderPng: Boolean(args.png),
-      dieStyle: args.style,
-    });
+    let result: TapeoutResult;
+    if (args.mspdk) {
+      const mspdkPath = path.resolve(args.mspdk);
+      if (!fs.existsSync(mspdkPath)) {
+        console.error(`Offline .mspdk archive not found: '${mspdkPath}'`);
+        process.exitCode = 1;
+        return;
+      }
+      const decoded = decodeMspdkContainer(fs.readFileSync(mspdkPath));
+      const pdkRes = await runRtlToGdsiiTapeoutWithPdk(rtlSource, decoded.toMemoryProvider(), {
+        language: detectedLanguage,
+        topModule: args.top,
+        extraSources: extraSources.length > 0 ? extraSources : undefined,
+        placerMode: args.placer,
+        utilization: args.utilization,
+        verifyLec: args.verify,
+        renderPng: Boolean(args.png),
+        dieStyle: args.style,
+        trackId: args.track,
+        cornerId: args.corner,
+      });
+      result = pdkRes.tapeout;
+      console.log(
+        `Offline .mspdk Loaded: ${pdkRes.pdkId} (${pdkRes.trackId} @ ${pdkRes.cornerId}, ${pdkRes.streamedCellsCount} cell macros)`,
+      );
+    } else if (args.pdk === "cleanroom-180" && !args.track && !args.corner && !args.mirror) {
+      result = runRtlToGdsiiTapeout(rtlSource, {
+        language: detectedLanguage,
+        topModule: args.top,
+        extraSources: extraSources.length > 0 ? extraSources : undefined,
+        placerMode: args.placer,
+        utilization: args.utilization,
+        verifyLec: args.verify,
+        renderPng: Boolean(args.png),
+        dieStyle: args.style,
+      });
+    } else {
+      const manifest: PdkManifest = BUILTIN_PDK_MANIFESTS[args.pdk] ?? BUILTIN_PDK_MANIFESTS["cleanroom-180"]!;
+      const provider =
+        manifest.id === "cleanroom-180"
+          ? new CleanroomPdkProvider()
+          : new HttpRangePdkProvider({
+              manifest,
+              mirrors: args.mirror
+                ? [{ kind: "http", baseUrl: args.mirror, priority: 0 }, ...manifest.mirrors]
+                : manifest.mirrors,
+              cache: new FsPdkCache(),
+            });
+      try {
+        const pdkRes = await runRtlToGdsiiTapeoutWithPdk(rtlSource, provider, {
+          language: detectedLanguage,
+          topModule: args.top,
+          extraSources: extraSources.length > 0 ? extraSources : undefined,
+          placerMode: args.placer,
+          utilization: args.utilization,
+          verifyLec: args.verify,
+          renderPng: Boolean(args.png),
+          dieStyle: args.style,
+          trackId: args.track,
+          cornerId: args.corner,
+        });
+        result = pdkRes.tapeout;
+        console.log(
+          `PDK Streamed: ${pdkRes.pdkId} (${pdkRes.trackId} @ ${pdkRes.cornerId}, ${pdkRes.streamedCellsCount} cell macros)`,
+        );
+      } catch (err) {
+        console.warn(`[pdk] Falling back to cleanroom-180 (${err instanceof Error ? err.message : String(err)})`);
+        result = runRtlToGdsiiTapeout(rtlSource, {
+          language: detectedLanguage,
+          topModule: args.top,
+          extraSources: extraSources.length > 0 ? extraSources : undefined,
+          placerMode: args.placer,
+          utilization: args.utilization,
+          verifyLec: args.verify,
+          renderPng: Boolean(args.png),
+          dieStyle: args.style,
+        });
+      }
+    }
 
     if (args.backend === "librelane") {
       const verilogText = detectedLanguage === "vhdl" ? vhdlToVerilog(rtlSource, args.top) : rtlSource;
@@ -163,12 +414,13 @@ export const Tapeout: CommandModule<{}, TapeoutArgs> = {
       const workDir = args.output
         ? path.dirname(path.resolve(args.output))
         : path.resolve(path.dirname(inputPath), `${result.moduleName || path.basename(inputPath, ext)}_librelane`);
+      const targetOpenPdk: OpenPdkTarget = args.pdk === "cleanroom-180" ? "sky130A" : args.pdk;
       const ll = runLibreLaneBackend({
         designName: result.moduleName,
         verilogFiles,
         verilogSources,
         outputDir: workDir,
-        pdk: args.pdk,
+        pdk: targetOpenPdk,
         useDocker: args.docker,
         coreUtilizationPct: Math.round(args.utilization * 100),
         targetDensity: args.utilization,

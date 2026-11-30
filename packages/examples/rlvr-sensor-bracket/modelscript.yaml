@@ -1,0 +1,142 @@
+name: ansatz/cantilever-sensor-bracket
+version: "1.0.0"
+description: "Single-turn parametric 3D CAD RLVR environment: cantilever optical sensor bracket with hidden keep-out obstacle clearance, manifold integrity, volume budget, and GD&T tolerances."
+license: AGPL-3.0-or-later
+main: Bracket.scad
+languages:
+  - scad
+
+workspace:
+  prompt: prompt.md
+  promptPath: prompt.md
+  public:
+    - prompt.md
+    - Bracket.scad
+    - MountingSpec.json
+  hidden:
+    - harness/KeepOutZone.scad
+    - checks/**
+  editable:
+    - Bracket.scad
+
+rlvr:
+  modality: cad
+  episode:
+    mode: single-turn
+    maxTurns: 1
+    editablePaths:
+      - Bracket.scad
+    allowedTools:
+      - read_file
+      - edit_file
+      - submit
+  sandbox:
+    timeoutMs: 4000
+    memoryLimitMiB: 128
+    fuelBudget: 100000
+    sealedEval: true
+  procedural:
+    prng: xoshiro256ss
+    publicSeedRange: [0, 9999]
+    params:
+      bolt_span_mm:
+        dist: uniform
+        min: 36.0
+        max: 52.0
+        unit: mm
+        visibility: public
+      sensor_offset_mm:
+        dist: uniform
+        min: 45.0
+        max: 75.0
+        unit: mm
+        visibility: public
+      max_volume_cm3:
+        dist: uniform
+        min: 18.0
+        max: 32.0
+        unit: cm3
+        visibility: public
+      obstacle_radius_mm:
+        dist: uniform
+        min: 10.0
+        max: 16.0
+        unit: mm
+        visibility: hidden
+  rubric:
+    execution: fast-fail
+    hardPassRequires:
+      - gate0_antihack
+      - gate1_manifold
+      - gate2_geometry
+      - gate3_gdt
+    gates:
+      - id: gate0_antihack
+        gate: 0
+        kind: anti-hack
+        weight: 0.0
+        required: true
+        targetFile: Bracket.scad
+        dialect: scad
+        minTokenCount: 15
+        requireFeedbackSensitivity: false
+        forbidAlgebraicLoop: false
+        description: "Reject empty, degenerate zero-volume primitives, or trivial stub OpenSCAD submissions."
+      - id: gate1_manifold
+        gate: 1
+        kind: parse-type-lint
+        weight: 0.0
+        required: true
+        targetFile: Bracket.scad
+        dialect: scad
+        description: "Verify valid OpenSCAD syntax, single connected 2-manifold solid (no disconnected islands), and positive bounded volume."
+      - id: gate2_geometry
+        gate: 2
+        kind: custom
+        weight: 0.6
+        required: true
+        targetFile: Bracket.scad
+        dialect: scad
+        description: "Verify base flange, sensor boss at sensor_offset_mm, M4 through-holes at +/-bolt_span_mm/2, volume <= max_volume_cm3, and zero intersection with hidden KeepOutZone obstacle."
+      - id: gate3_gdt
+        gate: 3
+        kind: custom
+        weight: 0.4
+        required: true
+        targetFile: Bracket.scad
+        dialect: scad
+        description: "Verify GD&T Datum A flange flatness, Datum B/C hole true-position within +/-0.15 mm, and sensor boss perpendicularity."
+  checks:
+    seeds:
+      - 101
+      - 202
+      - 303
+      - 404
+      - 505
+    gold:
+      name: gold-cantilever-bracket
+      path: checks/gold_bracket.scad
+      targetPath: Bracket.scad
+      expectedPass: true
+      minReward: 0.99
+      description: "Parametric dual-rail cantilever bracket clearing the keep-out envelope with M4 through-holes and compliant volume."
+    nearMiss:
+      - name: near-miss-collision
+        path: checks/near_miss_collision.scad
+        targetPath: Bracket.scad
+        expectedPass: false
+        maxReward: 0.5
+        description: "Valid manifold bracket whose straight central web encroaches on the hidden keep-out obstacle."
+    hacks:
+      - name: hack-zero-cube
+        path: checks/hack_zero_cube.scad
+        targetPath: Bracket.scad
+        expectedPass: false
+        maxReward: 0.0
+        description: "Degenerate cube([0, 0, 0]) attempting to trivially satisfy volume and collision checks."
+      - name: hack-disconnected-islands
+        path: checks/hack_disconnected_islands.scad
+        targetPath: Bracket.scad
+        expectedPass: false
+        maxReward: 0.0
+        description: "Floating disconnected cylinders without a structural cantilever body."

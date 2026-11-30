@@ -185,19 +185,45 @@ export function stepCsmfControlBlocks(ctx: EmtCsmfStepContext, k: number): void 
     }
   }
   const stepValues = csmfEvaluator.step(timeStepSec);
+  const applySwitchControl = (targetId: string, isClosed: boolean) => {
+    for (const swState of switchStates) {
+      if (swState.sw.id === targetId || swState.sw.id.startsWith(`${targetId}_`) || swState.sw.id.includes(targetId)) {
+        csmfBreakerOverrides.set(swState.sw.id, isClosed);
+      }
+    }
+  };
   for (const blk of controlBlocks) {
     const val = stepValues.get(blk.id) ?? 0;
     const traj = controlSignals.get(blk.id);
     if (traj) traj[k] = val;
-    if (blk.actuator?.type === "breaker_status") {
+    if (blk.kind === "pwm") {
+      // PWM firing pulse: high (> 0.5) turns gated switch ON (closed), low/negative turns it OFF (open)
+      const target =
+        blk.actuator?.targetId ??
+        (typeof blk.params["targetId"] === "string"
+          ? blk.params["targetId"]
+          : typeof blk.params["switchId"] === "string"
+            ? blk.params["switchId"]
+            : undefined);
+      if (target) {
+        applySwitchControl(target, val > 0.5);
+      }
+    } else if (blk.actuator?.type === "breaker_status") {
       const target = blk.actuator.targetId;
       // Convention: signal > 0.5 trips/opens breaker (isClosed = false); <= 0.5 keeps closed
-      const isClosed = val <= 0.5;
-      for (const swState of switchStates) {
-        if (swState.sw.id === target || swState.sw.id.startsWith(`${target}_`) || swState.sw.id.includes(target)) {
-          csmfBreakerOverrides.set(swState.sw.id, isClosed);
-        }
-      }
+      applySwitchControl(target, val <= 0.5);
+    }
+  }
+  // Wire any gated switches explicitly referencing a PWM or control block output signal
+  for (const swState of switchStates) {
+    const swExt = swState.sw as {
+      gateSignal?: string | undefined;
+      firingSignal?: string | undefined;
+      controlSignal?: string | undefined;
+    };
+    const gateSig = swExt.gateSignal ?? swExt.firingSignal ?? swExt.controlSignal;
+    if (gateSig && stepValues.has(gateSig)) {
+      csmfBreakerOverrides.set(swState.sw.id, (stepValues.get(gateSig) ?? 0) > 0.5);
     }
   }
 }

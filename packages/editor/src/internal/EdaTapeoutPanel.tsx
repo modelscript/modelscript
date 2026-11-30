@@ -2,19 +2,26 @@
 
 import { verifyFsmSafetyIc3, type FsmIc3VerificationResult } from "@modelscript/eda/formal";
 import { exportDef, exportSpef } from "@modelscript/eda/formats";
+import type { TapeoutIncrementalStats } from "@modelscript/eda/incremental";
 import type { DigitalWaveform } from "@modelscript/eda/ir";
 import { verilogToDigitalIr, vhdlToDigitalIr, type DigitalFsm, type DigitalModule } from "@modelscript/eda/ir";
-import { runRtlToGdsiiTapeout, type TapeoutResult } from "@modelscript/eda/pnr";
-import { runElectroThermalDieAnalysis, type ElectroThermalResult } from "@modelscript/eda/signoff";
-import { runAffineSetBasedSta, type AffineStaResult } from "@modelscript/eda/sta";
+import {
+  BUILTIN_PDK_MANIFESTS,
+  decodeMspdkContainer,
+  type MemoryPdkProvider,
+  type PdkCacheStats,
+  type PdkManifest,
+} from "@modelscript/eda/pdk";
 import {
   evaluateWaveformStl,
   parseStlFormulaText,
   parseVcd,
   simulateGateNetlistWaveform,
 } from "@modelscript/eda/waveform";
-import { gdsiiToDieShotDataUrl, type GdsiiDieStyle } from "@modelscript/gdsii";
-import React, { useMemo, useState } from "react";
+import type { GdsiiDieStyle } from "@modelscript/gdsii";
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import { runStudioTapeoutInWorker, type StudioTapeoutSnapshot } from "../workbench/util/eda-tapeout-client";
+import { WorkerPdkClient } from "../workbench/util/pdk-client";
 import { DigitalWaveformViewer } from "./DigitalWaveformViewer";
 
 export interface EdaTapeoutPanelProps {
@@ -61,6 +68,23 @@ function parseStimulusMap(raw: string): Record<string, string> {
   return out;
 }
 
+function formatIncrementalBadge(stats: TapeoutIncrementalStats | undefined, isRunning: boolean): string | null {
+  if (isRunning && !stats) return "Building…";
+  if (!stats) return null;
+  const modeLabel =
+    stats.lastMode === "cache-hit"
+      ? "Cache"
+      : stats.lastMode === "backdated"
+        ? "Backdated"
+        : stats.lastMode === "sta-only"
+          ? "STA"
+          : stats.lastMode === "eco-pnr"
+            ? "ECO"
+            : "Cold";
+  const elapsed = `${Math.round(stats.elapsedMs)} ms`;
+  return isRunning ? `${modeLabel} · ${elapsed} (updating…)` : `${modeLabel} · ${elapsed}`;
+}
+
 export const EdaTapeoutPanel: React.FC<EdaTapeoutPanelProps> = ({
   verilogSource,
   dialect = "verilog",
@@ -79,6 +103,21 @@ export const EdaTapeoutPanel: React.FC<EdaTapeoutPanelProps> = ({
   const [stlFormulaInput, setStlFormulaInput] = useState<string>("");
   const [uploadedWaveform, setUploadedWaveform] = useState<DigitalWaveform | null>(null);
   const [uploadedFileName, setUploadedFileName] = useState<string | null>(null);
+  const [selectedPdkId, setSelectedPdkId] = useState<string>("cleanroom-180");
+  const [selectedTrackId, setSelectedTrackId] = useState<string>("cleanroom_sc_180");
+  const [selectedCornerId, setSelectedCornerId] = useState<string>("tt_1p80v_25c");
+  const [customMirrorUrl, setCustomMirrorUrl] = useState<string>("");
+  const [localMspdk, setLocalMspdk] = useState<{
+    fileName: string;
+    manifest: PdkManifest;
+    provider: MemoryPdkProvider;
+  } | null>(null);
+  const [studioState, setStudioState] = useState<StudioTapeoutSnapshot | null>(null);
+  const [error, setError] = useState<string | undefined>(undefined);
+  const [mspdkNotice, setMspdkNotice] = useState<string | undefined>(undefined);
+  const [isRunning, setIsRunning] = useState<boolean>(false);
+  const [rebuildNonce, setRebuildNonce] = useState<number>(0);
+  const pendingColdRebuildRef = useRef<boolean>(false);
 
   const emitDownload = onDownloadArtifact ?? triggerBrowserDownload;
 
@@ -94,47 +133,105 @@ export const EdaTapeoutPanel: React.FC<EdaTapeoutPanelProps> = ({
     return list.length > 0 ? list : undefined;
   }, [projectFiles, activeFileName]);
 
-  const { tapeout, sta, thermal, dieDataUrl, error } = useMemo<{
-    tapeout: TapeoutResult | null;
-    sta: AffineStaResult | null;
-    thermal: ElectroThermalResult | null;
-    dieDataUrl: string;
-    error?: string | undefined;
-  }>(() => {
+  const pdkClient = useMemo(() => new WorkerPdkClient("cleanroom-180"), []);
+  const activeManifest =
+    localMspdk?.manifest ?? BUILTIN_PDK_MANIFESTS[selectedPdkId] ?? BUILTIN_PDK_MANIFESTS["cleanroom-180"]!;
+  const activeTrack = activeManifest.tracks.find((t) => t.id === selectedTrackId) ?? activeManifest.tracks[0]!;
+  const activeCorner = activeTrack.corners.find((c) => c.id === selectedCornerId) ?? activeTrack.corners[0]!;
+
+  useEffect(() => {
     if (!verilogSource.trim()) {
-      return { tapeout: null, sta: null, thermal: null, dieDataUrl: "" };
+      setStudioState(null);
+      setError(undefined);
+      setIsRunning(false);
+      return;
     }
-    try {
-      const res = runRtlToGdsiiTapeout(verilogSource, {
-        language: dialect,
-        extraSources,
-        placerMode,
-        utilization,
-        verifyLec: true,
-        renderPng: false,
-      });
-      const spefText = exportSpef(res.routing, res.placement);
-      void spefText;
-      const staRes = runAffineSetBasedSta(res.netlist, { clockPeriodNs });
-      const thermalRes = runElectroThermalDieAnalysis(res.placement, {
-        clockFreqMHz: Math.min(800, Math.max(50, staRes.maxFreqMHz)),
-      });
-      const url = gdsiiToDieShotDataUrl(res.library, {
-        width: 640,
-        height: 640,
-        style: dieStyle,
-      });
-      return { tapeout: res, sta: staRes, thermal: thermalRes, dieDataUrl: url };
-    } catch (err) {
-      return {
-        tapeout: null,
-        sta: null,
-        thermal: null,
-        dieDataUrl: "",
-        error: err instanceof Error ? err.message : String(err),
-      };
-    }
-  }, [verilogSource, dialect, extraSources, placerMode, utilization, clockPeriodNs, dieStyle]);
+
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      if (cancelled) return;
+      const forceColdRebuild = pendingColdRebuildRef.current;
+      pendingColdRebuildRef.current = false;
+      setIsRunning(true);
+
+      const mirrorOverride = customMirrorUrl.trim();
+      const customManifest: PdkManifest | undefined =
+        !localMspdk && selectedPdkId !== "cleanroom-180" && mirrorOverride
+          ? {
+              ...activeManifest,
+              mirrors: [{ kind: "http", baseUrl: mirrorOverride, priority: 0 }, ...activeManifest.mirrors],
+            }
+          : undefined;
+
+      void runStudioTapeoutInWorker(
+        {
+          rtlSource: verilogSource,
+          language: dialect,
+          extraSources,
+          placerMode,
+          utilization,
+          clockPeriodNs,
+          verifyLec: true,
+          dieStyle,
+          forceColdRebuild,
+          pdkId: localMspdk ? localMspdk.manifest.id : selectedPdkId,
+          trackId: activeTrack.id,
+          cornerId: activeCorner.id,
+          customManifest,
+          localProvider: localMspdk?.provider,
+        },
+        (pass1) => {
+          if (cancelled) return;
+          setStudioState(pass1);
+          setError(undefined);
+        },
+      )
+        .then((finalSnap) => {
+          if (cancelled) return;
+          setStudioState(finalSnap);
+          setError(undefined);
+          setIsRunning(false);
+        })
+        .catch((err) => {
+          if (cancelled) return;
+          if (err instanceof Error && (err.name === "QueryCancelledError" || err.message === "Cancelled")) {
+            return;
+          }
+          setError(err instanceof Error ? err.message : String(err));
+          setIsRunning(false);
+        });
+    }, 120);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [
+    verilogSource,
+    dialect,
+    extraSources,
+    placerMode,
+    utilization,
+    clockPeriodNs,
+    dieStyle,
+    selectedPdkId,
+    customMirrorUrl,
+    localMspdk,
+    activeManifest,
+    activeTrack.id,
+    activeCorner.id,
+    rebuildNonce,
+  ]);
+
+  const tapeout = studioState?.tapeout ?? null;
+  const sta = studioState?.sta ?? null;
+  const thermal = studioState?.thermal ?? null;
+  const dieDataUrl = studioState?.dieDataUrl ?? "";
+  const pass = studioState?.pass ?? null;
+  const cacheStats: PdkCacheStats | undefined = studioState?.cacheStats;
+  const incrementalStats = studioState?.incrementalStats;
+  const activeNotice = mspdkNotice ?? studioState?.notice;
+  const incrementalBadge = formatIncrementalBadge(incrementalStats, isRunning);
 
   const { waveform, stlRobustness, stlError } = useMemo(() => {
     const stim = parseStimulusMap(stimulusInput);
@@ -240,6 +337,12 @@ export const EdaTapeoutPanel: React.FC<EdaTapeoutPanelProps> = ({
         </div>
       )}
 
+      {activeNotice && (
+        <div style={{ padding: 8, borderRadius: 6, background: "rgba(245,158,11,0.15)", color: "#fcd34d" }}>
+          {activeNotice}
+        </div>
+      )}
+
       {activeTab === "tapeout" && (
         <>
           <div
@@ -255,7 +358,166 @@ export const EdaTapeoutPanel: React.FC<EdaTapeoutPanelProps> = ({
               border: `1px solid ${borderCol}`,
             }}
           >
-            <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 12 }}>
+            <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 10 }}>
+              <select
+                aria-label="Target PDK"
+                value={selectedPdkId}
+                onChange={(e) => {
+                  const nextId = e.target.value;
+                  const nextMan = BUILTIN_PDK_MANIFESTS[nextId] ?? BUILTIN_PDK_MANIFESTS["cleanroom-180"]!;
+                  const nextTrk = nextMan.tracks[0];
+                  setSelectedPdkId(nextId);
+                  if (nextTrk) {
+                    setSelectedTrackId(nextTrk.id);
+                    if (nextTrk.corners[0]) setSelectedCornerId(nextTrk.corners[0].id);
+                  }
+                }}
+                style={{ padding: "3px 6px", borderRadius: 4 }}
+              >
+                {Object.values(BUILTIN_PDK_MANIFESTS).map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.name}
+                  </option>
+                ))}
+              </select>
+              <select
+                aria-label="Standard Cell Track"
+                value={activeTrack.id}
+                onChange={(e) => {
+                  const nextTrk = activeManifest.tracks.find((t) => t.id === e.target.value);
+                  setSelectedTrackId(e.target.value);
+                  if (nextTrk?.corners[0]) setSelectedCornerId(nextTrk.corners[0].id);
+                }}
+                style={{ padding: "3px 6px", borderRadius: 4 }}
+              >
+                {activeManifest.tracks.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.label}
+                  </option>
+                ))}
+              </select>
+              <select
+                aria-label="PVT Corner"
+                value={activeCorner.id}
+                onChange={(e) => setSelectedCornerId(e.target.value)}
+                style={{ padding: "3px 6px", borderRadius: 4 }}
+              >
+                {activeTrack.corners.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.process.toUpperCase()} ({c.voltageV}V, {c.tempC}°C)
+                  </option>
+                ))}
+              </select>
+              <span style={{ opacity: 0.75, fontFamily: "monospace", fontSize: 11 }}>
+                {localMspdk
+                  ? `Local .mspdk (${localMspdk.fileName})`
+                  : selectedPdkId === "cleanroom-180"
+                    ? "0 KB remote (built-in)"
+                    : `${((cacheStats?.cachedBytes ?? 0) / 1024).toFixed(0)} KB / ${(activeManifest.totalRemoteBytes / (1024 * 1024)).toFixed(1)} MB`}
+                {pass ? ` • Pass ${pass}` : ""}
+              </span>
+              <label
+                style={{
+                  padding: "3px 7px",
+                  borderRadius: 4,
+                  border: `1px solid ${borderCol}`,
+                  cursor: "pointer",
+                }}
+              >
+                Load .mspdk
+                <input
+                  type="file"
+                  accept=".mspdk"
+                  style={{ display: "none" }}
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    if (!file) return;
+                    void file.arrayBuffer().then((buf) => {
+                      try {
+                        const decoded = decodeMspdkContainer(new Uint8Array(buf));
+                        const provider = decoded.toMemoryProvider();
+                        setMspdkNotice(undefined);
+                        setLocalMspdk({ fileName: file.name, manifest: decoded.manifest, provider });
+                        const firstTrk = decoded.manifest.tracks[0];
+                        if (firstTrk) {
+                          setSelectedTrackId(firstTrk.id);
+                          if (firstTrk.corners[0]) setSelectedCornerId(firstTrk.corners[0].id);
+                        }
+                      } catch (err) {
+                        setMspdkNotice(`Invalid .mspdk archive: ${err instanceof Error ? err.message : String(err)}`);
+                      }
+                    });
+                  }}
+                />
+              </label>
+              {localMspdk && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMspdkNotice(undefined);
+                    setLocalMspdk(null);
+                  }}
+                  style={{ padding: "3px 7px", borderRadius: 4, cursor: "pointer" }}
+                >
+                  Clear Local PDK
+                </button>
+              )}
+              {!localMspdk && selectedPdkId !== "cleanroom-180" && (
+                <>
+                  <input
+                    aria-label="Custom PDK Mirror URL"
+                    type="text"
+                    value={customMirrorUrl}
+                    onChange={(e) => setCustomMirrorUrl(e.target.value)}
+                    placeholder="Optional mirror URL (S3 / GitHub)"
+                    style={{
+                      width: 190,
+                      padding: "3px 6px",
+                      borderRadius: 4,
+                      border: `1px solid ${borderCol}`,
+                      background: "transparent",
+                      color: "inherit",
+                      fontFamily: "monospace",
+                      fontSize: 11,
+                    }}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const mirrorOverride = customMirrorUrl.trim();
+                      const manifestWithOverride = mirrorOverride
+                        ? {
+                            ...activeManifest,
+                            mirrors: [
+                              { kind: "http" as const, baseUrl: mirrorOverride, priority: 0 },
+                              ...activeManifest.mirrors,
+                            ],
+                          }
+                        : undefined;
+                      void pdkClient
+                        .setActivePdk(selectedPdkId, manifestWithOverride)
+                        .then(() => pdkClient.pinTrackOffline(activeTrack.id, activeCorner.id))
+                        .catch(() => {});
+                    }}
+                    style={{ padding: "3px 7px", borderRadius: 4, cursor: "pointer" }}
+                  >
+                    Pin Offline
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void pdkClient.clearCache().then(() => {
+                        setStudioState(null);
+                        pendingColdRebuildRef.current = true;
+                        setRebuildNonce((n) => n + 1);
+                      });
+                    }}
+                    style={{ padding: "3px 7px", borderRadius: 4, cursor: "pointer" }}
+                  >
+                    Clear Cache
+                  </button>
+                </>
+              )}
               <label style={{ display: "flex", alignItems: "center", gap: 6 }}>
                 <span>Util {(utilization * 100).toFixed(0)}%</span>
                 <input
@@ -297,6 +559,49 @@ export const EdaTapeoutPanel: React.FC<EdaTapeoutPanelProps> = ({
                 <option value="force">Placer: Force-Directed</option>
                 <option value="electrostatic">Placer: Electrostatic Poisson</option>
               </select>
+              <button
+                type="button"
+                onClick={() => {
+                  pendingColdRebuildRef.current = true;
+                  setRebuildNonce((n) => n + 1);
+                }}
+                style={{
+                  padding: "3px 8px",
+                  borderRadius: 4,
+                  border: `1px solid ${borderCol}`,
+                  background: "transparent",
+                  color: "inherit",
+                  cursor: "pointer",
+                }}
+                title="Bypass incremental Salsa cache and run a full cold RTL-to-GDSII rebuild"
+              >
+                Clean Rebuild
+              </button>
+              {incrementalBadge && (
+                <span
+                  data-testid="eda-incremental-badge"
+                  title={
+                    incrementalStats
+                      ? `Salsa recomputes: ${incrementalStats.salsaRecomputes}, backdate hits: ${incrementalStats.salsaBackdateHits}${
+                          incrementalStats.changedCellRatio !== undefined
+                            ? `, changed cells: ${(incrementalStats.changedCellRatio * 100).toFixed(1)}%`
+                            : ""
+                        }`
+                      : undefined
+                  }
+                  style={{
+                    padding: "2px 8px",
+                    borderRadius: 999,
+                    border: `1px solid ${borderCol}`,
+                    background: isDark ? "rgba(56,189,248,0.12)" : "rgba(14,165,233,0.12)",
+                    fontFamily: "monospace",
+                    fontSize: 11,
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  {incrementalBadge}
+                </span>
+              )}
             </div>
 
             {tapeout && (
@@ -329,6 +634,38 @@ export const EdaTapeoutPanel: React.FC<EdaTapeoutPanelProps> = ({
               </div>
             )}
           </div>
+
+          {tapeout?.synthesisDiagnostics && tapeout.synthesisDiagnostics.length > 0 && (
+            <div
+              role="status"
+              style={{
+                display: "flex",
+                flexDirection: "column",
+                gap: 4,
+                padding: 10,
+                borderRadius: 8,
+                background: "rgba(245,158,11,0.14)",
+                border: "1px solid rgba(245,158,11,0.4)",
+                color: isDark ? "#fcd34d" : "#92400e",
+              }}
+            >
+              <strong>Synthesis Warnings ({tapeout.synthesisDiagnostics.length})</strong>
+              <ul style={{ margin: 0, paddingLeft: 18, display: "flex", flexDirection: "column", gap: 2 }}>
+                {tapeout.synthesisDiagnostics.map((diag, idx) => (
+                  <li
+                    key={`${diag.code}-${diag.moduleName}-${diag.line ?? idx}`}
+                    style={{ fontFamily: "monospace", fontSize: 11 }}
+                  >
+                    [{diag.code}] {diag.moduleName}
+                    {diag.line !== undefined
+                      ? ` (line ${diag.line}${diag.column !== undefined ? `:${diag.column}` : ""})`
+                      : ""}
+                    : {diag.message}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
 
           {tapeout && sta && (
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(140px, 1fr))", gap: 8 }}>

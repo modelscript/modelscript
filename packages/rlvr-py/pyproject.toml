@@ -1,0 +1,28 @@
+[build-system]
+requires = ["setuptools>=68.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "modelscript-rlvr"
+version = "0.1.0"
+description = "Python-first RLVR SDK for ModelScript engineering environments (HTTP/UDS client, auto-daemon, GRPO RolloutPool, Gymnasium/verifiers adapters, and optional Wasmtime fastpath)"
+readme = "README.md"
+license = { text = "AGPL-3.0-or-later" }
+requires-python = ">=3.10"
+dependencies = []
+
+[project.optional-dependencies]
+gym = [
+  "gymnasium>=0.29.0",
+  "numpy>=1.24.0",
+]
+wasm = [
+  "wasmtime>=18.0.0",
+]
+dev = [
+  "pytest>=8.0.0",
+]
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["modelscript_rlvr*"]

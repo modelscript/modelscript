@@ -46,7 +46,7 @@ export interface BltDiagnostics {
   parameterCount: number;
   degreesOfFreedom: number;
   isBalanced: boolean;
-  status: "balanced" | "under-determined" | "over-determined" | "singular";
+  status: "balanced" | "under-determined" | "over-determined" | "singular" | "empty";
   loopCount: number;
   maxLoopSize: number;
   odeCount: number;

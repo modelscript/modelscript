@@ -1693,11 +1693,20 @@ export class Context {
    * Registers a tree-sitter parser for a specific file extension globally.
    *
    * @param extname - The file extension (e.g., ".mo").
-   * @param parser - The tree-sitter Parser instance to register.
+   * @param parser - The WASM GLR Parser instance to register.
    */
   static registerParser(extname: string, parser: Parser) {
     UnifiedWorkspace.registerGlobalParser(extname, parser as unknown as WorkspaceParser);
     Context._parsers.set(extname, parser);
+    if (extname === ".mo" || extname === "modelica") {
+      const g = globalThis as Record<string, unknown>;
+      let map = g["__msWasmParsers"] as Map<string, unknown> | undefined;
+      if (!(map instanceof Map)) {
+        map = new Map<string, unknown>();
+        g["__msWasmParsers"] = map;
+      }
+      map.set("modelica", parser);
+    }
   }
 
   /**

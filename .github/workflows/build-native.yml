@@ -69,6 +69,33 @@ jobs:
       - name: Install workspace dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Cache WASM Parsers
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            .cache/asc-tests
+            languages/*/.cache
+            languages/*/dist/*.wasm
+            packages/runtime/build/*.wasm
+            packages/simulate/src/wasm/*.wasm
+            packages/simulate/.cache/**
+            packages/dsl/.cache/**
+          key: ${{ runner.os }}-wasm-${{ hashFiles('packages/dsl/src/**', 'packages/runtime/src/wasm/**', 'packages/runtime/assembly/**', 'languages/*/assembly/**') }}
+          restore-keys: |
+            ${{ runner.os }}-wasm-
+            Linux-wasm-
+
+      - name: Cache MSL & Standard Libraries
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            scripts/ModelicaStandardLibrary_v4.1.0.zip
+            scripts/OpenIPSL_v3.1.0.zip
+            scripts/SysML-v2-Release-2026-03.zip
+            scripts/SPICE-Standard-1.0.0.zip
+            data/libraries/Modelica/4.1.0/extracted
+          key: ${{ runner.os }}-msl-v4.1.0
+
       - name: Cache WABT, SIMDe & Dawn
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -139,34 +166,81 @@ jobs:
           tar -czf "dist/release-artifacts/msx-hpc-worker-${{ matrix.target }}.tar.gz" \
             -C "packages/native/prebuilds/${{ matrix.target }}" msx-hpc-worker
 
+      - name: Ensure Standard Library Assets Exist
+        shell: bash
+        run: |
+          npx tsx scripts/build/sync-stdlibs.ts --pack=core || true
+          npx tsx scripts/build/sync-stdlibs.ts --lang=spice || true
+          if [ ! -f "scripts/ModelicaStandardLibrary_v4.1.0.zip" ]; then
+            node scripts/build/download-msl.cjs --version=4.1.0
+          fi
+          if [ ! -f "scripts/SysML-v2-Release-2026-03.zip" ]; then
+            node scripts/build/download-sysml2.cjs || true
+          fi
+          if [ ! -f "scripts/OpenIPSL_v3.1.0.zip" ]; then
+            curl -f -L --retry 3 --retry-delay 2 -o "scripts/OpenIPSL_v3.1.0.zip" "https://modelscript.net/lsp/server/dist/OpenIPSL_v3.1.0.zip" || true
+          fi
+
       - name: Build platform-native VS Code extension (${{ matrix.target }})
         shell: bash
         run: |
+          pnpm --filter @modelscript/ide-packager... run build
           pnpm --filter @modelscript/ide-client^... run build
+          # 1. Slim Marketplace VSIX (lazy-downloads niche WASMs & stdlibs from modelscript.org)
           npx tsx apps/ide/scripts/build-extension.ts \
             --target="${{ matrix.target }}" \
             --outdir="apps/ide/dist/extension-${{ matrix.target }}" \
             --native-addon="packages/native/prebuilds/${{ matrix.target }}/modelscript_native.node"
+          # 2. Full offline GitHub Release VSIX (all 171 WASMs & stdlibs baked in)
+          npx tsx apps/ide/scripts/build-extension.ts \
+            --target="${{ matrix.target }}" \
+            --outdir="apps/ide/dist/extension-${{ matrix.target }}-full" \
+            --native-addon="packages/native/prebuilds/${{ matrix.target }}/modelscript_native.node" \
+            --bundle-all
           if [ -n "${{ inputs.version }}" ]; then
-            node -e "const fs=require('fs'),p='apps/ide/dist/extension-${{ matrix.target }}/package.json',j=JSON.parse(fs.readFileSync(p,'utf8'));j.version='${{ inputs.version }}';fs.writeFileSync(p,JSON.stringify(j,null,2));"
+            for dir in "apps/ide/dist/extension-${{ matrix.target }}" "apps/ide/dist/extension-${{ matrix.target }}-full"; do
+              node -e "const fs=require('fs'),p='${dir}/package.json',j=JSON.parse(fs.readFileSync(p,'utf8'));j.version='${{ inputs.version }}';fs.writeFileSync(p,JSON.stringify(j,null,2));"
+            done
           fi
 
       - name: Package platform-native VSIX (${{ matrix.target }})
         shell: bash
-        working-directory: apps/ide/dist/extension-${{ matrix.target }}
         run: |
-          mkdir -p ../../../../dist/release-artifacts
-          npx --yes @vscode/vsce@3.3.2 package \
-            --target "${{ matrix.target }}" \
-            --no-dependencies \
-            -o "../../../../dist/release-artifacts/modelscript-${{ matrix.target }}.vsix"
+          mkdir -p dist/release-artifacts
+          (
+            cd "apps/ide/dist/extension-${{ matrix.target }}"
+            npx --yes @vscode/vsce@3.3.2 package \
+              --target "${{ matrix.target }}" \
+              --no-dependencies \
+              -o "../../../../dist/release-artifacts/modelscript-${{ matrix.target }}.vsix"
+          )
+          (
+            cd "apps/ide/dist/extension-${{ matrix.target }}-full"
+            npx --yes @vscode/vsce@3.3.2 package \
+              --target "${{ matrix.target }}" \
+              --no-dependencies \
+              -o "../../../../dist/release-artifacts/modelscript-${{ matrix.target }}-full.vsix"
+          )
 
-      - name: Verify desktop VSIX bundles native addon
+      - name: Verify desktop VSIXs bundle native addon, languages & full stdlibs
         shell: bash
         run: |
           test -f "apps/ide/dist/extension-${{ matrix.target }}/native/modelscript_native.node"
           test -f "apps/ide/dist/extension-${{ matrix.target }}/dist/desktopClientMain.js"
+          test -f "apps/ide/dist/extension-${{ matrix.target }}/server/dist/languages-manifest.json"
+          test -f "apps/ide/dist/extension-${{ matrix.target }}/server/dist/asset-hashes.json"
+          test -f "apps/ide/dist/extension-${{ matrix.target }}/server/dist/release.wasm"
+          test -f "apps/ide/dist/extension-${{ matrix.target }}-full/server/dist/modelica.wasm"
+          test -f "apps/ide/dist/extension-${{ matrix.target }}-full/server/dist/ModelicaStandardLibrary_v4.1.0.zip"
           test -f "dist/release-artifacts/modelscript-${{ matrix.target }}.vsix"
+          test -f "dist/release-artifacts/modelscript-${{ matrix.target }}-full.vsix"
+          SLIM_BYTES=$(stat -c%s "dist/release-artifacts/modelscript-${{ matrix.target }}.vsix" 2>/dev/null || stat -f%z "dist/release-artifacts/modelscript-${{ matrix.target }}.vsix")
+          FULL_BYTES=$(stat -c%s "dist/release-artifacts/modelscript-${{ matrix.target }}-full.vsix" 2>/dev/null || stat -f%z "dist/release-artifacts/modelscript-${{ matrix.target }}-full.vsix")
+          echo "Slim VSIX (${{ matrix.target }}): ${SLIM_BYTES} bytes | Full VSIX: ${FULL_BYTES} bytes"
+          if [ "${SLIM_BYTES}" -gt 26214400 ]; then
+            echo "::error::Slim desktop VSIX (${{ matrix.target }}) exceeds 25 MB Marketplace cap (${SLIM_BYTES} bytes)"
+            exit 1
+          fi
 
       - name: Upload platform artifacts
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -192,6 +266,47 @@ jobs:
       - name: Install workspace dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Cache WASM Parsers
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            .cache/asc-tests
+            languages/*/.cache
+            languages/*/dist/*.wasm
+            packages/runtime/build/*.wasm
+            packages/simulate/src/wasm/*.wasm
+            packages/simulate/.cache/**
+            packages/dsl/.cache/**
+          key: ${{ runner.os }}-wasm-${{ hashFiles('packages/dsl/src/**', 'packages/runtime/src/wasm/**', 'packages/runtime/assembly/**', 'languages/*/assembly/**') }}
+          restore-keys: |
+            ${{ runner.os }}-wasm-
+            Linux-wasm-
+
+      - name: Cache MSL & Standard Libraries
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            scripts/ModelicaStandardLibrary_v4.1.0.zip
+            scripts/OpenIPSL_v3.1.0.zip
+            scripts/SysML-v2-Release-2026-03.zip
+            scripts/SPICE-Standard-1.0.0.zip
+            data/libraries/Modelica/4.1.0/extracted
+          key: ${{ runner.os }}-msl-v4.1.0
+
+      - name: Ensure Standard Library Assets Exist
+        run: |
+          npx tsx scripts/build/sync-stdlibs.ts --pack=core || true
+          npx tsx scripts/build/sync-stdlibs.ts --lang=spice || true
+          if [ ! -f "scripts/ModelicaStandardLibrary_v4.1.0.zip" ]; then
+            node scripts/build/download-msl.cjs --version=4.1.0
+          fi
+          if [ ! -f "scripts/SysML-v2-Release-2026-03.zip" ]; then
+            node scripts/build/download-sysml2.cjs || true
+          fi
+          if [ ! -f "scripts/OpenIPSL_v3.1.0.zip" ]; then
+            curl -f -L --retry 3 --retry-delay 2 -o "scripts/OpenIPSL_v3.1.0.zip" "https://modelscript.net/lsp/server/dist/OpenIPSL_v3.1.0.zip" || true
+          fi
+
       - name: Build core packages (WASM)
         run: |
           pnpm --filter @modelscript/dsl run build
@@ -201,34 +316,64 @@ jobs:
 
       - name: Build pure-WASM web extension
         run: |
+          pnpm --filter @modelscript/ide-packager... run build
           pnpm --filter @modelscript/ide-client^... run build
+          # 1. Slim Marketplace Web VSIX (lazy-downloads niche WASMs & stdlibs from modelscript.org)
           npx tsx apps/ide/scripts/build-extension.ts \
             --target=web \
             --outdir="apps/ide/dist/extension-web"
+          # 2. Full offline Web VSIX (all 171 WASMs & stdlibs baked in)
+          npx tsx apps/ide/scripts/build-extension.ts \
+            --target=web \
+            --outdir="apps/ide/dist/extension-web-full" \
+            --bundle-all
           if [ -n "${{ inputs.version }}" ]; then
-            node -e "const fs=require('fs'),p='apps/ide/dist/extension-web/package.json',j=JSON.parse(fs.readFileSync(p,'utf8'));j.version='${{ inputs.version }}';fs.writeFileSync(p,JSON.stringify(j,null,2));"
+            for dir in "apps/ide/dist/extension-web" "apps/ide/dist/extension-web-full"; do
+              node -e "const fs=require('fs'),p='${dir}/package.json',j=JSON.parse(fs.readFileSync(p,'utf8'));j.version='${{ inputs.version }}';fs.writeFileSync(p,JSON.stringify(j,null,2));"
+            done
           fi
 
-      - name: Verify web VSIX contains zero native binaries
+      - name: Verify web VSIXs contain zero native binaries and bundle languages & full stdlibs
         run: |
           test ! -d "apps/ide/dist/extension-web/native"
           test ! -f "apps/ide/dist/extension-web/dist/desktopClientMain.js"
           test -f "apps/ide/dist/extension-web/dist/browserClientMain.js"
+          test -f "apps/ide/dist/extension-web/server/dist/languages-manifest.json"
+          test -f "apps/ide/dist/extension-web/server/dist/release.wasm"
+          test -f "apps/ide/dist/extension-web-full/server/dist/modelica.wasm"
+          test -f "apps/ide/dist/extension-web-full/server/dist/ModelicaStandardLibrary_v4.1.0.zip"
+          test -f "apps/ide/dist/extension-web/server/dist/asset-hashes.json"
 
       - name: Package web VSIX
-        working-directory: apps/ide/dist/extension-web
         run: |
-          mkdir -p ../../../../dist/release-artifacts
-          npx --yes @vscode/vsce@3.3.2 package \
-            --target web \
-            --no-dependencies \
-            -o "../../../../dist/release-artifacts/modelscript-web.vsix"
+          mkdir -p dist/release-artifacts
+          (
+            cd apps/ide/dist/extension-web
+            npx --yes @vscode/vsce@3.3.2 package \
+              --target web \
+              --no-dependencies \
+              -o "../../../../dist/release-artifacts/modelscript-web.vsix"
+          )
+          (
+            cd apps/ide/dist/extension-web-full
+            npx --yes @vscode/vsce@3.3.2 package \
+              --target web \
+              --no-dependencies \
+              -o "../../../../dist/release-artifacts/modelscript-web-full.vsix"
+          )
+          SLIM_BYTES=$(stat -c%s "dist/release-artifacts/modelscript-web.vsix")
+          FULL_BYTES=$(stat -c%s "dist/release-artifacts/modelscript-web-full.vsix")
+          echo "Slim Web VSIX: ${SLIM_BYTES} bytes | Full Web VSIX: ${FULL_BYTES} bytes"
+          if [ "${SLIM_BYTES}" -gt 26214400 ]; then
+            echo "::error::Slim Web VSIX exceeds 25 MB Marketplace default cap (${SLIM_BYTES} bytes)"
+            exit 1
+          fi
 
       - name: Upload web VSIX artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-native-web
-          path: dist/release-artifacts/modelscript-web.vsix
+          path: dist/release-artifacts/*.vsix
           retention-days: 14
 
   build-hpc-cuda-fp64:

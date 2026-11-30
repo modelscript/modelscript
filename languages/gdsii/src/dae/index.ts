@@ -177,3 +177,6 @@ export function gdsiiToDae(library: GdsiiLibrary, options?: GdsiiDaeOptions): DA
   lowerGdsiiToDae(builder, library, { ...options, modelName });
   return builder;
 }
+
+export * from "./closed-loop.js";
+export * from "./extraction.js";

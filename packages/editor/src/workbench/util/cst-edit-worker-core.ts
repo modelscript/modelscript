@@ -576,17 +576,41 @@ export class CstEditWorkerCore {
         }
 
         if (lang === "psse") {
+          const hasSidecarSpatialAction = msg.actions.some((rawAct) => {
+            const act = rawAct as Record<string, unknown>;
+            const t = act["type"];
+            if (t === "move" || t === "resize" || t === "rotate" || t === "moveEdge" || t === "deleteComponents") {
+              return true;
+            }
+            if (t === "updateProperty" && (act["key"] === "vertices" || act["key"] === "orientation")) {
+              return true;
+            }
+            if (
+              t === "addComponent" &&
+              ((typeof act["x"] === "number" && Number.isFinite(act["x"])) ||
+                (typeof act["y"] === "number" && Number.isFinite(act["y"])))
+            ) {
+              return true;
+            }
+            return false;
+          });
+          if (hasSidecarSpatialAction) {
+            return {
+              type: "applyActionsResult",
+              id: msg.id,
+              uri: msg.uri,
+              version: msg.version,
+              handled: false,
+              edits: [],
+              renderHint: "none",
+            };
+          }
+
           const isStructuralPsse =
             msg.actions.length > 0 &&
             msg.actions.every((a) => {
               const t = a.type;
-              return (
-                t === "deleteComponents" ||
-                t === "connect" ||
-                t === "disconnect" ||
-                t === "reconnect" ||
-                t === "addComponent"
-              );
+              return t === "connect" || t === "disconnect" || t === "reconnect" || t === "addComponent";
             });
           if (isStructuralPsse) {
             try {

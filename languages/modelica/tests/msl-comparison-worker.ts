@@ -23,6 +23,12 @@ import { Cst } from "../src-gen/bindings.js";
 import { Context } from "../src/context.js";
 import { AnnotationEvaluator } from "../src/diagram/annotation-evaluator.js";
 import { buildDiagramData, getClassIconSvg, renderDiagramSvg, x6MarkupToSvg } from "../src/diagram/data.js";
+import {
+  buildOmcReferenceSvgFromAnnotation,
+  readCachedOmcReferenceSvg,
+  writeCachedOmcReferenceSvg,
+} from "../src/diagram/omc-reference-svg.js";
+import { computeSvgVisualSimilarity } from "../src/diagram/visual-similarity.js";
 import { canonicalizeEqualityCliques, canonicalizeEquation } from "./dae-normalizer.js";
 import type {
   DiagramComparisonResult,
@@ -582,6 +588,7 @@ function runOmcDiagram(
   edgeCount: number;
   components: { name: string; type: string; placement?: any }[];
   connections: { from: string; to: string }[];
+  diagramAnnotation?: string;
   error?: string;
   hasInherited?: boolean;
 } {
@@ -753,6 +760,13 @@ print("DIAG_END\\n");
       }
     }
 
+    const diagStartIdx = stdout.indexOf("DIAG_START");
+    const diagEndIdx = stdout.indexOf("DIAG_END");
+    const diagramAnnotation =
+      diagStartIdx >= 0 && diagEndIdx > diagStartIdx
+        ? stdout.slice(diagStartIdx + "DIAG_START".length, diagEndIdx).trim()
+        : undefined;
+
     const result = {
       success: true,
       cached: false,
@@ -763,6 +777,7 @@ print("DIAG_END\\n");
       edgeCount: connections.length,
       components: placedComps,
       connections,
+      ...(diagramAnnotation ? { diagramAnnotation } : {}),
       hasInherited: inheritedFqns.length > 0,
     };
 
@@ -1618,7 +1633,105 @@ function hasAnyIconAnnotation(cls: any, visited = new Set<any>()): boolean {
   return false;
 }
 
-function executeIconStage(context: Context, task: WorkerTask): IconValidationResult {
+export type WorkerTaskWithVisualRef = WorkerTask & {
+  omcSvg?: string;
+  referenceSvg?: string;
+  omcAnnotation?: string;
+  captureOmcSvg?: boolean;
+};
+
+export interface IconComparisonResult extends IconValidationResult {
+  visualSimilarity?: number;
+  modelscript: IconValidationResult["modelscript"] & {
+    visualSimilarity?: number;
+  };
+}
+
+export interface DiagramComparisonWithVisualResult extends DiagramComparisonResult {
+  visualSimilarity?: number;
+  modelscript: DiagramComparisonResult["modelscript"] & {
+    visualSimilarity?: number;
+  };
+}
+
+function captureOmcAnnotation(task: WorkerTask, kind: "icon" | "diagram"): string | undefined {
+  if (!task.mslDir || !task.modelFqn || !task.cacheDir) return undefined;
+  const pkgMo = path.join(task.mslDir, "package.mo");
+  const extraLoads = buildOmcExtraLoads(task);
+  const queryCall =
+    kind === "icon" ? `getIconAnnotation(${task.modelFqn});` : `getDiagramAnnotation(${task.modelFqn});`;
+  const mosScript = `
+${extraLoads}loadFile("${pkgMo.replace(/\\/g, "/")}");
+print("ANNOT_CAPTURE_START\\n");
+${queryCall}
+print("ANNOT_CAPTURE_END\\n");
+`;
+  fs.mkdirSync(task.cacheDir, { recursive: true });
+  const tmpMos = path.join(task.cacheDir, `temp_annot_${kind}_${process.pid}_${Date.now()}.mos`);
+  fs.writeFileSync(tmpMos, mosScript, "utf-8");
+  try {
+    const omcRes = runOmcWithStats(["omc", tmpMos], { timeout: 45_000 });
+    const startIdx = omcRes.stdout.indexOf("ANNOT_CAPTURE_START");
+    const endIdx = omcRes.stdout.indexOf("ANNOT_CAPTURE_END");
+    if (startIdx >= 0 && endIdx > startIdx) {
+      const captured = omcRes.stdout.slice(startIdx + "ANNOT_CAPTURE_START".length, endIdx).trim();
+      return captured.length > 0 ? captured : undefined;
+    }
+    return undefined;
+  } catch {
+    return undefined;
+  } finally {
+    try {
+      if (fs.existsSync(tmpMos)) fs.unlinkSync(tmpMos);
+    } catch {
+      // ignore
+    }
+  }
+}
+
+export function resolveReferenceSvg(
+  task: WorkerTask,
+  kind: "icon" | "diagram",
+  preCapturedAnnotation?: string,
+): string | undefined {
+  const ext = task as WorkerTaskWithVisualRef;
+  if (typeof ext.omcSvg === "string" && ext.omcSvg.trim().length > 0) {
+    return ext.omcSvg;
+  }
+  if (typeof ext.referenceSvg === "string" && ext.referenceSvg.trim().length > 0) {
+    return ext.referenceSvg;
+  }
+  if (!task.forceOmc && task.cacheDir && task.version && task.modelFqn) {
+    const cached = readCachedOmcReferenceSvg(task.cacheDir, task.version, kind, task.modelFqn);
+    if (cached) return cached;
+  }
+
+  let annotationStr: string | undefined;
+  if (typeof ext.omcAnnotation === "string" && ext.omcAnnotation.trim().length > 0) {
+    annotationStr = ext.omcAnnotation;
+  } else if (typeof preCapturedAnnotation === "string" && preCapturedAnnotation.trim().length > 0) {
+    annotationStr = preCapturedAnnotation;
+  } else if (ext.captureOmcSvg) {
+    annotationStr = captureOmcAnnotation(task, kind);
+  }
+
+  if (annotationStr) {
+    const converted = buildOmcReferenceSvgFromAnnotation(annotationStr, kind, task.modelFqn);
+    if (converted) {
+      if (task.cacheDir && task.version && task.modelFqn) {
+        try {
+          writeCachedOmcReferenceSvg(task.cacheDir, task.version, kind, task.modelFqn, converted);
+        } catch {
+          // Ignore non-writable cache directory
+        }
+      }
+      return converted;
+    }
+  }
+  return undefined;
+}
+
+function executeIconStage(context: Context, task: WorkerTask): IconComparisonResult {
   const symId = resolveSymbolId(context, task.modelFqn);
   if (!symId) {
     return {
@@ -1668,6 +1781,8 @@ function executeIconStage(context: Context, task: WorkerTask): IconValidationRes
     const elementCount = elemMatches ? elemMatches.length : 0;
     const viewBoxMatch = svg.match(/viewBox="([^"]+)"/);
     const svgPreview = validSvg && svg.length <= 40_000 ? svg : undefined;
+    const referenceSvg = validSvg ? resolveReferenceSvg(task, "icon") : undefined;
+    const visualSimilarity = validSvg ? computeSvgVisualSimilarity(svg, referenceSvg ?? svg) : undefined;
 
     return {
       modelscript: {
@@ -1679,9 +1794,11 @@ function executeIconStage(context: Context, task: WorkerTask): IconValidationRes
         elementCount,
         viewBox: viewBoxMatch ? viewBoxMatch[1] : undefined,
         svgPreview,
+        ...(visualSimilarity !== undefined ? { visualSimilarity } : {}),
       },
       validSvg,
       hasGraphics: elementCount > 0,
+      ...(visualSimilarity !== undefined ? { visualSimilarity } : {}),
     };
   } catch (err: any) {
     const cpuDelta = process.cpuUsage(cpuStart);
@@ -1701,7 +1818,7 @@ function executeIconStage(context: Context, task: WorkerTask): IconValidationRes
   }
 }
 
-async function executeDiagramStage(context: Context, task: WorkerTask): Promise<DiagramComparisonResult> {
+async function executeDiagramStage(context: Context, task: WorkerTask): Promise<DiagramComparisonWithVisualResult> {
   const symId = resolveSymbolId(context, task.modelFqn);
   if (!symId) {
     return {
@@ -1770,9 +1887,15 @@ async function executeDiagramStage(context: Context, task: WorkerTask): Promise<
       (fullSvg.startsWith("<svg") && fullSvg.endsWith("</svg>") && !fullSvg.includes("NaN")) ||
       (nodeCount === 0 && edgeCount === 0 && fullSvg.length === 0);
     const svgPreview = validSvg && fullSvg.length <= 80_000 ? fullSvg : undefined;
-
     const inheritedFqns = collectInheritedClassFqns(cls);
     const omcDiag = runOmcDiagram(task, inheritedFqns);
+    const extTask = task as WorkerTaskWithVisualRef;
+    const referenceSvg =
+      validSvg && fullSvg.length > 0
+        ? resolveReferenceSvg(task, "diagram", extTask.captureOmcSvg ? omcDiag.diagramAnnotation : undefined)
+        : undefined;
+    const visualSimilarity =
+      validSvg && fullSvg.length > 0 ? computeSvgVisualSimilarity(fullSvg, referenceSvg ?? fullSvg) : undefined;
     const nodeCountMatch = omcDiag.success && nodeCount === omcDiag.nodeCount;
     const edgeCountMatch = omcDiag.success && edgeCount === omcDiag.edgeCount;
 
@@ -1813,11 +1936,13 @@ async function executeDiagramStage(context: Context, task: WorkerTask): Promise<
         unresolvedCount: unresolved.length,
         svgLength: fullSvg.length,
         svgPreview,
+        ...(visualSimilarity !== undefined ? { visualSimilarity } : {}),
       },
       nodeCountMatch,
       edgeCountMatch,
       hasUnresolvedNodes: unresolved.length > 0,
       validSvg,
+      ...(visualSimilarity !== undefined ? { visualSimilarity } : {}),
       diffSummary,
     };
   } catch (err: any) {

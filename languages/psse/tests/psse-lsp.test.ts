@@ -5,6 +5,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
+import { exportActivSg2000RawString, generateActivSg2000Case } from "../src/benchmarking/activsg2000.js";
 import { lowerPsseToDae } from "../src/dae/index.js";
 import {
   addPsseDiagramComponent,
@@ -277,7 +278,14 @@ describe("PSS/E LSP Services & DAE Lowering (@modelscript/psse)", () => {
     assert.ok(p3001);
     const actions = getPsseCodeActions(badGenRaw, p3001.range, [p3001], rawUri);
     assert.equal(actions.length, 1);
-    const fixedCase = parseRaw(actions[0]!.edit.changes[rawUri]![0]!.newText);
+    const lines = badGenRaw.split("\n");
+    const off = (p: { line: number; character: number }) =>
+      lines.slice(0, p.line).reduce((n, l) => n + l.length + 1, 0) + p.character;
+    let fixedRaw = badGenRaw;
+    for (const ed of [...actions[0]!.edit.changes[rawUri]!].sort((a, b) => off(b.range.start) - off(a.range.start))) {
+      fixedRaw = fixedRaw.slice(0, off(ed.range.start)) + ed.newText + fixedRaw.slice(off(ed.range.end));
+    }
+    const fixedCase = parseRaw(fixedRaw);
     const gen2 = fixedCase.generators.find((g) => g.i === 2)!;
     assert.ok(gen2.qb <= gen2.qt);
 
@@ -405,11 +413,11 @@ describe("PSS/E LSP Services & DAE Lowering (@modelscript/psse)", () => {
     const afterLoadWireDisc = disconnectPsseDiagramBuses(baseRaw, "wire_bus_2_to_load_2_1", "wire_bus_2_to_load_2_1");
     assert.equal(parseRaw(afterLoadWireDisc).loads.length, 0, "load lead disconnect removes the load");
 
-    // 3. Backend move skips connectedOnly neighbors, and moveEdge persists vertices keyed by edge.id
-    let currentDoc = baseRaw;
+    // 3. Backend move skips connectedOnly neighbors, and moveEdge persists vertices keyed by edge.id into .sld sidecar
     const uri = "file:///test/parallel.raw";
+    const docs = new Map<string, string>([[uri, baseRaw]]);
     const backend = createPsseDiagramBackend({
-      getDocumentText: (u: string) => (u === uri ? currentDoc : undefined),
+      getDocumentText: (u: string) => docs.get(u),
     } as never);
 
     const applyEditsToString = (
@@ -428,6 +436,14 @@ describe("PSS/E LSP Services & DAE Lowering (@modelscript/psse)", () => {
       }
       return out;
     };
+    const commitRes = (res: Awaited<ReturnType<NonNullable<typeof backend.applyEdits>>>) => {
+      if (res.edits.length > 0) {
+        docs.set(uri, applyEditsToString(docs.get(uri)!, res.edits));
+      }
+      if (res.sidecarUri && res.sidecarContent !== undefined) {
+        docs.set(res.sidecarUri, res.sidecarContent);
+      }
+    };
 
     const moveRes = await backend.applyEdits!({
       uri,
@@ -442,13 +458,16 @@ describe("PSS/E LSP Services & DAE Lowering (@modelscript/psse)", () => {
         },
       ],
     });
-    currentDoc = applyEditsToString(currentDoc, moveRes.edits);
-    const bus1Line = currentDoc.split("\n").find((l) => l.startsWith("1, 'SLACK"))!;
-    const bus2Line = currentDoc.split("\n").find((l) => l.startsWith("2, 'LOADBUS"))!;
-    assert.ok(bus1Line.includes("@pos(178, 220)"), "moved bus_1 receives @pos");
+    commitRes(moveRes);
+    const rawDocAfterMove = docs.get(uri)!;
+    assert.ok(!rawDocAfterMove.includes("@pos(178, 220)"), ".raw stays clean without @pos mutation");
+    const sldDocAfterMove = docs.get(moveRes.sidecarUri!)!;
+    assert.ok(sldDocAfterMove.includes("178"), "moved bus_1 persists x=178 in .sld sidecar");
+    assert.ok(sldDocAfterMove.includes("220"), "moved bus_1 persists y=220 in .sld sidecar");
+    const bus2Line = rawDocAfterMove.split("\n").find((l) => l.startsWith("2, 'LOADBUS"))!;
     assert.ok(!bus2Line.includes("@pos("), "connectedOnly bus_2 must not be modified");
 
-    // 4. moveEdge keyed by edge.id round-trips through getData
+    // 4. moveEdge keyed by edge.id round-trips through getData via .sld sidecar
     const edgeMoveRes = await backend.applyEdits!({
       uri,
       seq: 2,
@@ -470,9 +489,13 @@ describe("PSS/E LSP Services & DAE Lowering (@modelscript/psse)", () => {
         },
       ],
     });
-    currentDoc = applyEditsToString(currentDoc, edgeMoveRes.edits);
-    assert.ok(currentDoc.includes("@! @edge branch_1_2_2 vertices=300,260"));
-    const diag = await backend.getData({ uri, documentText: currentDoc });
+    commitRes(edgeMoveRes);
+    assert.ok(!docs.get(uri)!.includes("@edge branch_1_2_2"), ".raw stays clean without moved @edge comment");
+    assert.ok(
+      edgeMoveRes.sidecarContent?.includes("300") && edgeMoveRes.sidecarContent?.includes("260"),
+      "moved edge waypoint persists into .sld sidecar",
+    );
+    const diag = await backend.getData({ uri });
     const br2Edge = diag?.edges.find((e) => e.id === "branch_1_2_2") as
       { vertices?: { x: number; y: number }[] } | undefined;
     assert.deepEqual(br2Edge?.vertices, [{ x: 300, y: 260 }]);
@@ -527,11 +550,20 @@ describe("PSS/E LSP Services & DAE Lowering (@modelscript/psse)", () => {
       return out;
     };
 
-    let currentDoc = case3Raw;
     const uri = "file:///workspace/case3.raw";
+    const docs = new Map<string, string>([[uri, case3Raw]]);
     const backend = createPsseDiagramBackend({
-      getDocumentText: (u: string) => (u === uri ? currentDoc : undefined),
+      getDocumentText: (u: string) => docs.get(u),
     } as never);
+    const applyBackendRes = (res: Awaited<ReturnType<NonNullable<typeof backend.applyEdits>>>) => {
+      if (res.edits.length > 0) {
+        docs.set(uri, applyEditsToString(docs.get(uri)!, res.edits));
+      }
+      if (res.sidecarUri && res.sidecarContent !== undefined) {
+        docs.set(res.sidecarUri, res.sidecarContent);
+      }
+      return docs.get(uri)!;
+    };
 
     // 1. Capture initial coordinates of Bus 1, 2, 3
     const initialDiag = await backend.getData({ uri });
@@ -541,20 +573,20 @@ describe("PSS/E LSP Services & DAE Lowering (@modelscript/psse)", () => {
     );
     assert.equal(initialBusPos.size, 3);
 
-    // 2. Drop ABBSVC1 at (497, 421) via backend.applyEdits
+    // 2. Drop ABBSVC1 at (497, 421) via backend.applyEdits (position persisted in .sld sidecar, .raw stays clean)
     const dropSvcRes = await backend.applyEdits!({
       uri,
       seq: 1,
       actions: [{ type: "addComponent", className: "psse:ABBSVC1", x: 497, y: 421 }],
     });
     assert.equal(dropSvcRes.renderHint, "immediate");
-    currentDoc = applyEditsToString(currentDoc, dropSvcRes.edits);
+    let currentDoc = applyBackendRes(dropSvcRes);
 
     const parsedAfterSvc = parseRaw(currentDoc);
     assert.equal(parsedAfterSvc.buses.size, 3, "must NOT create an automatic Bus 4 when dropping ABBSVC1");
     assert.equal(parsedAfterSvc.fixedShunts.length, 1, "ABBSVC1 must create 1 fixed shunt");
     assert.equal(parsedAfterSvc.fixedShunts[0]?.i, 2, "ABBSVC1 at (497, 421) should attach to nearest Bus 2");
-    assert.deepEqual(parsedAfterSvc.fixedShunts[0]?.position, { x: 497, y: 421 });
+    assert.ok(dropSvcRes.sidecarContent?.includes("497") && dropSvcRes.sidecarContent?.includes("421"));
     assert.ok(currentDoc.includes("/* ABBSVC1 */"), "ABBSVC1 model comment should be preserved");
     assert.equal(
       currentDoc.match(/END OF FIXED SHUNT DATA/gi)?.length ?? 0,
@@ -603,13 +635,17 @@ describe("PSS/E LSP Services & DAE Lowering (@modelscript/psse)", () => {
       seq: 2,
       actions: [{ type: "addComponent", className: "psse:bus_pq", x: 497, y: 339 }],
     });
-    currentDoc = applyEditsToString(currentDoc, dropBusRes.edits);
+    currentDoc = applyBackendRes(dropBusRes);
     const parsedAfterBus = parseRaw(currentDoc);
     assert.equal(parsedAfterBus.buses.size, 4);
     assert.equal(parsedAfterBus.buses.get(4)?.baseKv, 138, "new bus should inherit existing 138 kV baseKv");
-    assert.deepEqual(parsedAfterBus.buses.get(4)?.position, { x: 497, y: 339 });
     const diagAfterBus = await backend.getData({ uri });
     assert.ok(diagAfterBus);
+    const bus4Node = diagAfterBus.nodes.find((n) => n.id === "bus_4") as
+      { x: number; y: number; width?: number; height?: number } | undefined;
+    assert.ok(bus4Node);
+    assert.equal(Math.round(bus4Node.x + (bus4Node.width ?? 210) / 2), 497);
+    assert.equal(Math.round(bus4Node.y + (bus4Node.height ?? 46) / 2), 339);
     for (const busId of ["bus_1", "bus_2", "bus_3"]) {
       const busNode = diagAfterBus.nodes.find((n) => n.id === busId);
       assert.ok(busNode);
@@ -622,20 +658,22 @@ describe("PSS/E LSP Services & DAE Lowering (@modelscript/psse)", () => {
       seq: 3,
       actions: [{ type: "connect", source: "bus_2", target: "bus_4" }],
     });
-    currentDoc = applyEditsToString(currentDoc, connRes.edits);
+    currentDoc = applyBackendRes(connRes);
     assert.equal(parseRaw(currentDoc).branches.length, 4);
     assert.equal(currentDoc.match(/END OF BRANCH DATA/gi)?.length ?? 0, 1);
     assert.equal(currentDoc.match(/BEGIN BRANCH DATA/gi)?.length ?? 0, 0);
 
-    // 5. Switched shunt drop at (750, 320), move to (790, 360), and round-trip @pos
+    // 5. Switched shunt drop at (750, 320), move to (790, 360), and round-trip via .sld sidecar
     const swRes = await backend.applyEdits!({
       uri,
       seq: 4,
       actions: [{ type: "addComponent", className: "psse:switched_shunt", x: 750, y: 320 }],
     });
-    currentDoc = applyEditsToString(currentDoc, swRes.edits);
+    currentDoc = applyBackendRes(swRes);
     assert.equal(parseRaw(currentDoc).switchedShunts.length, 1);
-    assert.deepEqual(parseRaw(currentDoc).switchedShunts[0]?.position, { x: 750, y: 320 });
+    const diagAfterSw = await backend.getData({ uri });
+    const swNode1 = diagAfterSw?.nodes.find((n) => n.id === "swshunt_2_SW");
+    assert.ok(swNode1);
 
     const swMoveRes = await backend.applyEdits!({
       uri,
@@ -644,8 +682,13 @@ describe("PSS/E LSP Services & DAE Lowering (@modelscript/psse)", () => {
         { type: "move", items: [{ id: "swshunt_2_SW", name: "swshunt_2_SW", x: 758, y: 345, width: 64, height: 30 }] },
       ],
     });
-    currentDoc = applyEditsToString(currentDoc, swMoveRes.edits);
-    assert.deepEqual(parseRaw(currentDoc).switchedShunts[0]?.position, { x: 790, y: 360 });
+    currentDoc = applyBackendRes(swMoveRes);
+    const diagAfterSwMove = await backend.getData({ uri });
+    const swNode2 = diagAfterSwMove?.nodes.find((n) => n.id === "swshunt_2_SW") as
+      { x: number; y: number; width?: number; height?: number } | undefined;
+    assert.ok(swNode2);
+    assert.equal(Math.round(swNode2.x + (swNode2.width ?? 102) / 2), 790);
+    assert.equal(Math.round(swNode2.y + (swNode2.height ?? 36) / 2), 360);
 
     // 6. Disconnect branch_2_4_1 and delete shunt_2_1, swshunt_2_SW, bus_4 cleanly
     const discRes = await backend.applyEdits!({
@@ -653,7 +696,7 @@ describe("PSS/E LSP Services & DAE Lowering (@modelscript/psse)", () => {
       seq: 6,
       actions: [{ type: "disconnect", source: "bus_2", target: "bus_4", id: "branch_2_4_1" }],
     });
-    currentDoc = applyEditsToString(currentDoc, discRes.edits);
+    currentDoc = applyBackendRes(discRes);
     assert.equal(parseRaw(currentDoc).branches.length, 3);
 
     const delRes = await backend.applyEdits!({
@@ -661,7 +704,7 @@ describe("PSS/E LSP Services & DAE Lowering (@modelscript/psse)", () => {
       seq: 7,
       actions: [{ type: "deleteComponents", names: ["shunt_2_1", "swshunt_2_SW", "bus_4"] }],
     });
-    currentDoc = applyEditsToString(currentDoc, delRes.edits);
+    currentDoc = applyBackendRes(delRes);
     const parsedEnd = parseRaw(currentDoc);
     assert.equal(parsedEnd.buses.size, 3);
     assert.equal(parsedEnd.fixedShunts.length, 0);
@@ -681,9 +724,9 @@ describe("PSS/E LSP Services & DAE Lowering (@modelscript/psse)", () => {
       "Q",
     ].join("\n");
     const uri = "file:///tmp/psse-rotate-disable.raw";
-    let currentDoc = baseRaw;
+    const docs = new Map<string, string>([[uri, baseRaw]]);
     const { createPsseDiagramBackend } = await import("../src/diagram-backend.js");
-    const backend = createPsseDiagramBackend({ getDocumentText: (u) => (u === uri ? currentDoc : undefined) });
+    const backend = createPsseDiagramBackend({ getDocumentText: (u) => docs.get(u) });
 
     const res = await backend.applyEdits!({
       uri,
@@ -694,6 +737,7 @@ describe("PSS/E LSP Services & DAE Lowering (@modelscript/psse)", () => {
       ],
     });
     assert.equal(res.renderHint, "none");
+    let currentDoc = baseRaw;
     const lines = currentDoc.split("\n");
     const toOffset = (pos: { line: number; character: number }) =>
       lines.slice(0, pos.line).reduce((acc, l) => acc + l.length + 1, 0) + pos.character;
@@ -701,7 +745,15 @@ describe("PSS/E LSP Services & DAE Lowering (@modelscript/psse)", () => {
       currentDoc =
         currentDoc.slice(0, toOffset(ed.range.start)) + ed.newText + currentDoc.slice(toOffset(ed.range.end));
     }
-    assert.ok(currentDoc.includes("@orient(90)"), "bus_1 rotation should persist as @orient(90)");
+    docs.set(uri, currentDoc);
+    if (res.sidecarUri && res.sidecarContent !== undefined) {
+      docs.set(res.sidecarUri, res.sidecarContent);
+    }
+    assert.ok(!currentDoc.includes("@orient(90)"), ".raw stays free of @orient spatial comment");
+    const diagAfterRot = await backend.getData({ uri });
+    const bus1Node = diagAfterRot?.nodes.find((n) => n.id === "bus_1") as
+      { data?: { orientation?: number } } | undefined;
+    assert.equal(bus1Node?.data?.orientation, 90, "bus_1 rotation should persist in .sld sidecar and diagram");
     const parsedAfter = parseRaw(currentDoc);
     assert.equal(parsedAfter.branches[0]?.st, 0, "branch_1_2_1 should be disabled (st=0)");
   });
@@ -778,5 +830,22 @@ describe("PSS/E LSP Services & DAE Lowering (@modelscript/psse)", () => {
     ws.setDocument("file:///tmp/empty.raw", "");
     const emptySymbols = [...ws.getIndex().symbols.values()].filter((s) => s.resourceId === "file:///tmp/empty.raw");
     assert.equal(emptySymbols.length, 0, "empty .raw file should emit zero symbols");
+  });
+
+  it("handles 2,000-bus ACTIVSg2000 LSP validation, symbols, and hover without WASM GLR overflow", () => {
+    const raw2k = exportActivSg2000RawString(generateActivSg2000Case());
+    const uri = "file:///tmp/ACTIVSg2000.raw";
+    // Warm parse cache once, then measure keystroke delta < 50 ms
+    validatePsse(raw2k, uri, undefined, { tier: "fast" });
+    const t0 = performance.now();
+    const diags = validatePsse(`${raw2k}\n! keystroke`, uri, undefined, { tier: "fast" });
+    const elapsedMs = performance.now() - t0;
+    assert.ok(Array.isArray(diags));
+    assert.ok(elapsedMs < 50, `Expected < 50ms fast validation on 2k-bus deck, took ${elapsedMs.toFixed(1)}ms`);
+
+    const syms = getPsseDocumentSymbols(raw2k, uri);
+    assert.ok(syms.length > 0, "document symbols should succeed on 2k-bus deck");
+    const hover = getPsseHover(raw2k, { line: 3, character: 1 }, uri);
+    assert.ok(hover !== undefined, "hover should resolve on 2k-bus deck");
   });
 });

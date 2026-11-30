@@ -73,8 +73,8 @@ function resolveLspBasePath(explicit?: string): string {
 function buildDocsHost(isDark: boolean, lspBasePath: string): EditorHostAdapter {
   return {
     theme: isDark ? "dark" : "light",
-    isFeatureEnabled: (flag) => flag !== "vr_rotunda",
-    featureFlags: { vr_rotunda: false },
+    isFeatureEnabled: (flag) => flag !== "vr_rotunda" && flag !== "ml_arena",
+    featureFlags: { vr_rotunda: false, ml_arena: false },
     capabilities: {
       localSimulation: true,
       cloudSimulation: false,

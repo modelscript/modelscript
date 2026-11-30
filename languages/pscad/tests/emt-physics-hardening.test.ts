@@ -99,7 +99,7 @@ describe("Track 2: PSCAD parameter unit-scaling fixes", () => {
     `);
 
     const net = extractEmtNetlist(parsePscx(xml));
-    assert.equal(net.sources[0]!.vPeakKv, 230.0);
+    assert.ok(Math.abs(net.sources[0]!.vPeakKv - (230.0 * Math.SQRT2) / Math.sqrt(3.0)) < 1e-6);
     assert.equal(net.sources[0]!.mvaRating, 500.0);
     assert.equal(net.transformers[0]!.mvaRating, 280.0);
     assert.equal(net.transformers[0]!.primaryKv, 230.0);

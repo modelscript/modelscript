@@ -7,7 +7,7 @@
  * and allows one-click WebUSB/WebHID device pairing and workstation daemon scanning.
  */
 
-import { BrowserDongleManager, type DrmDongleInfo } from "@modelscript/exchange";
+import { BrowserDongleManager, type DrmDongleInfo } from "@modelscript/exchange/fmu";
 import * as vscode from "vscode";
 
 export class HardwareDongleStatusBar implements vscode.Disposable {

@@ -11,6 +11,7 @@
  */
 
 import { isMap, parseDocument, Scalar, stringify, type Document } from "yaml";
+import type { RlvrManifestSection, RlvrWorkspaceLayout } from "../ml/rlvr-env.js";
 import type { ModelscriptLibraryManifest } from "./library-manifest.js";
 
 export const MANIFEST_FILENAME = "modelscript.yaml";
@@ -101,6 +102,10 @@ export interface ModelScriptManifest {
   workspaces?: string[] | undefined;
   /** Optional pre-indexed library / standard-pack metadata (when this package is a library). */
   library?: ModelscriptLibraryManifest | undefined;
+  /** Optional RLVR environment specification (episode, sandbox, procedural params, rubric, checks). */
+  rlvr?: RlvrManifestSection | undefined;
+  /** Optional RLVR workspace visibility/layout rules (public, hidden, editable, promptPath). */
+  workspace?: RlvrWorkspaceLayout | undefined;
 }
 
 export interface ParsedProtocolUri {
@@ -258,11 +263,75 @@ export function parseModelScriptYaml(content: string, sourcePath?: string): Mode
     );
   }
 
+  let rlvr: RlvrManifestSection | undefined;
+  if (raw["rlvr"] !== undefined) {
+    if (typeof raw["rlvr"] !== "object" || raw["rlvr"] === null || Array.isArray(raw["rlvr"])) {
+      throw new Error(
+        `Invalid ${MANIFEST_FILENAME}${sourcePath ? ` at ${sourcePath}` : ""}: 'rlvr' must be a YAML mapping.`,
+      );
+    }
+    const rlvrObj = raw["rlvr"] as Record<string, unknown>;
+    if (
+      rlvrObj["modality"] !== undefined &&
+      rlvrObj["modality"] !== "code" &&
+      rlvrObj["modality"] !== "cad" &&
+      rlvrObj["modality"] !== "wam"
+    ) {
+      throw new Error(
+        `Invalid ${MANIFEST_FILENAME}${sourcePath ? ` at ${sourcePath}` : ""}: 'rlvr.modality' must be 'code', 'cad', or 'wam'.`,
+      );
+    }
+    rlvr = rlvrObj as unknown as RlvrManifestSection;
+  }
+
+  let workspace: RlvrWorkspaceLayout | undefined;
+  if (raw["workspace"] !== undefined) {
+    if (typeof raw["workspace"] !== "object" || raw["workspace"] === null || Array.isArray(raw["workspace"])) {
+      throw new Error(
+        `Invalid ${MANIFEST_FILENAME}${sourcePath ? ` at ${sourcePath}` : ""}: 'workspace' must be a YAML mapping.`,
+      );
+    }
+    workspace = raw["workspace"] as unknown as RlvrWorkspaceLayout;
+  }
+
   return {
     ...(raw as unknown as ModelScriptManifest),
     name,
     version,
+    ...(rlvr !== undefined ? { rlvr } : {}),
+    ...(workspace !== undefined ? { workspace } : {}),
   };
+}
+
+/**
+ * Returns a redacted deep copy of `manifest` safe to expose to an RLVR agent:
+ *   - Strips `rlvr.rubric` and `rlvr.checks`.
+ *   - Strips any parameter in `rlvr.procedural.params` with `visibility === "hidden"`.
+ *   - Strips `workspace.hidden` paths.
+ */
+export function redactManifestForAgent(manifest: ModelScriptManifest): ModelScriptManifest {
+  const cloned = structuredClone(manifest);
+
+  if (cloned.workspace) {
+    delete cloned.workspace.hidden;
+  }
+
+  if (cloned.rlvr) {
+    delete cloned.rlvr.rubric;
+    delete cloned.rlvr.checks;
+
+    if (cloned.rlvr.procedural?.params) {
+      const publicParams: typeof cloned.rlvr.procedural.params = {};
+      for (const [key, spec] of Object.entries(cloned.rlvr.procedural.params)) {
+        if (spec.visibility !== "hidden") {
+          publicParams[key] = spec;
+        }
+      }
+      cloned.rlvr.procedural.params = publicParams;
+    }
+  }
+
+  return cloned;
 }
 
 /**

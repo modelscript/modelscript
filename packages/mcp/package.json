@@ -91,6 +91,7 @@
     "@modelscript/pscad": "workspace:*",
     "@modelscript/qif": "workspace:*",
     "@modelscript/ran": "workspace:*",
+    "@modelscript/rlvr-core": "workspace:*",
     "@modelscript/runtime": "workspace:*",
     "@modelscript/scl": "workspace:*",
     "@modelscript/sel": "workspace:*",

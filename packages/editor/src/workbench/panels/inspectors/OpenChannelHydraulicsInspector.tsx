@@ -198,6 +198,7 @@ export const OpenChannelHydraulicsInspector: React.FC<OpenChannelHydraulicsInspe
           border: `1px solid ${borderCol}`,
           borderRadius: 8,
           backgroundColor: cardBg,
+          fontSize: 13,
         }}
       >
         <div style={{ fontWeight: 600, fontSize: 13, color: textPrimary }}>
@@ -249,7 +250,7 @@ export const OpenChannelHydraulicsInspector: React.FC<OpenChannelHydraulicsInspe
         <div
           style={{ padding: "8px 12px", borderRadius: 6, backgroundColor: cardBg, border: `1px solid ${borderCol}` }}
         >
-          <div style={{ fontSize: 11, color: textMuted }}>Reach Reach-Length</div>
+          <div style={{ fontSize: 12, color: textMuted }}>Reach Reach-Length</div>
           <div style={{ fontSize: 16, fontWeight: 700, fontFamily: "monospace" }}>
             {(bounds.maxX - bounds.minX).toFixed(0)} m
           </div>
@@ -257,7 +258,7 @@ export const OpenChannelHydraulicsInspector: React.FC<OpenChannelHydraulicsInspe
         <div
           style={{ padding: "8px 12px", borderRadius: 6, backgroundColor: cardBg, border: `1px solid ${borderCol}` }}
         >
-          <div style={{ fontSize: 11, color: textMuted }}>Design Discharge Q</div>
+          <div style={{ fontSize: 12, color: textMuted }}>Design Discharge Q</div>
           <div
             style={{
               fontSize: 16,
@@ -272,7 +273,7 @@ export const OpenChannelHydraulicsInspector: React.FC<OpenChannelHydraulicsInspe
         <div
           style={{ padding: "8px 12px", borderRadius: 6, backgroundColor: cardBg, border: `1px solid ${borderCol}` }}
         >
-          <div style={{ fontSize: 11, color: textMuted }}>Avg Velocity</div>
+          <div style={{ fontSize: 12, color: textMuted }}>Avg Velocity</div>
           <div style={{ fontSize: 16, fontWeight: 700, fontFamily: "monospace", color: "#3fb950" }}>
             {activeSection.velocityMs.toFixed(2)} m/s
           </div>
@@ -280,7 +281,7 @@ export const OpenChannelHydraulicsInspector: React.FC<OpenChannelHydraulicsInspe
         <div
           style={{ padding: "8px 12px", borderRadius: 6, backgroundColor: cardBg, border: `1px solid ${borderCol}` }}
         >
-          <div style={{ fontSize: 11, color: textMuted }}>Max Froude Number</div>
+          <div style={{ fontSize: 12, color: textMuted }}>Max Froude Number</div>
           <div
             style={{
               fontSize: 16,
@@ -301,7 +302,7 @@ export const OpenChannelHydraulicsInspector: React.FC<OpenChannelHydraulicsInspe
             <div style={{ fontWeight: 600, fontSize: 13 }}>
               Longitudinal Water Surface Elevation & Energy Grade Line Profile
             </div>
-            <div style={{ display: "flex", gap: 14, fontSize: 11 }}>
+            <div style={{ display: "flex", gap: 14, fontSize: 12 }}>
               <span style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
                 <span style={{ width: 10, height: 10, backgroundColor: "#8b949e", borderRadius: 2 }} /> Invert
               </span>
@@ -529,7 +530,7 @@ export const OpenChannelHydraulicsInspector: React.FC<OpenChannelHydraulicsInspe
                       style={{
                         padding: "2px 6px",
                         borderRadius: 4,
-                        fontSize: 11,
+                        fontSize: 12,
                         backgroundColor: s.froude < 1 ? "rgba(63, 185, 80, 0.2)" : "rgba(210, 153, 34, 0.2)",
                         color: s.froude < 1 ? "#3fb950" : "#d29922",
                       }}

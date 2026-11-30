@@ -3,17 +3,10 @@
 import { CstDocumentSession, CstXmlAdapter, type CstTextEdit } from "@modelscript/dsl/unparser";
 import { getMasterComponentSchema } from "../catalog/master-library-schemas.js";
 import { buildPscadComponentDropEdits, type PscadForeignDropInfo } from "../drop-edits.js";
-import { buildProjectModel, type Pt } from "../model/pscad-model.js";
-import { registeredExternalDefinitions } from "../model/workspace-registry.js";
+import type { Pt } from "../model/pscad-model.js";
 import { computePortWorldPosition, parsePscx } from "../parser/pscx-parser.js";
 import type { PscxModule } from "../types.js";
-import {
-  createPscadCstSession,
-  findElementById,
-  planPscadEditsOnSession,
-  splicesToTextEdits,
-  type PscadEditOp,
-} from "./edit-engine.js";
+import { createPscadCstSession, planPscadEditsOnSession, splicesToTextEdits, type PscadEditOp } from "./edit-engine.js";
 
 /**
  * Translates diagram-protocol actions (move, connect, updateParameter, ...) into structural
@@ -72,8 +65,27 @@ export type DiagramAction =
       name?: string;
       x: number;
       y: number;
+      rotation?: number;
+      parameters?: Record<string, unknown>;
       section?: string;
       foreignInfo?: PscadForeignDropInfo;
+    }
+  | {
+      type: "pasteSubgraph";
+      nodes: {
+        className: string;
+        x: number;
+        y: number;
+        rotation?: number;
+        parameters?: Record<string, unknown>;
+      }[];
+      edges: {
+        sourceIdx: number;
+        sourcePort?: string;
+        targetIdx: number;
+        targetPort?: string;
+      }[];
+      section?: string;
     }
   | { type: "deleteComponents"; names: string[] }
   | {
@@ -269,14 +281,6 @@ export function planDiagramActionsOnSession(
   actions: ReadonlyArray<DiagramAction>,
 ): PlannedDiagramEdits {
   const text = session.text;
-  const external = registeredExternalDefinitions();
-
-  let model: ReturnType<typeof buildProjectModel> | null = null;
-  try {
-    model = buildProjectModel(text, external);
-  } catch {
-    model = null;
-  }
 
   let project: ReturnType<typeof parsePscx> | null = null;
   try {
@@ -289,9 +293,10 @@ export function planDiagramActionsOnSession(
   const legacyCmps = modules.flatMap((m) => m.components);
   const legacyBuses = modules.flatMap((m) => m.buses);
   const legacyWires = modules.flatMap((m) => m.wires);
+  const legacyStickies = modules.flatMap((m) => m.stickies ?? []);
 
-  // Build healthy CST-backed component/wire index, merging model entries with direct CST walk
-  // so healthy elements remain editable even when syntax errors broke full-file model building.
+  // Build healthy CST-backed component/wire index directly from the parsed project and session CST
+  // with zero redundant XML re-parsing.
   interface LightInstance {
     id: string;
     defnName: string;
@@ -307,33 +312,30 @@ export function planDiagramActionsOnSession(
     vertices: Pt[];
   }
 
-  const instanceList: Array<{ i: LightInstance }> = model
-    ? [...model.definitions.values()].flatMap((d) =>
-        d.instances.map((i) => ({
-          i: {
-            id: i.id,
-            defnName: i.defnName,
-            x: i.x,
-            y: i.y,
-            w: i.w,
-            h: i.h,
-            params: i.params,
-          },
-        })),
-      )
-    : [];
+  const instanceList: Array<{ i: LightInstance }> = legacyCmps.map((c) => {
+    const params = new Map<string, string>();
+    for (const [k, v] of Object.entries(c.parameters)) {
+      params.set(k, String(v));
+    }
+    return {
+      i: {
+        id: c.id,
+        defnName: c.definitionName,
+        x: c.position.x,
+        y: c.position.y,
+        w: c.width ?? 54,
+        h: c.height ?? 36,
+        params,
+      },
+    };
+  });
   const knownInstIds = new Set(instanceList.map(({ i }) => i.id));
 
-  const wireList: Array<{ w: LightWire }> = model
-    ? [...model.definitions.values()].flatMap((d) =>
-        d.wires.map((w) => ({
-          w: { id: w.id, tagName: w.element.name, vertices: w.vertices },
-        })),
-      )
-    : [];
-  const knownWireIds = new Set(wireList.map(({ w }) => w.id));
+  const wireList: Array<{ w: LightWire }> = [];
+  const knownWireIds = new Set<string>();
 
-  // Direct healthy CST fallback harvest (catches any healthy nodes missed due to syntax errors elsewhere)
+  // Harvest wire/bus CST nodes first so tagName ("Wire" vs "Bus") is exact, and also recover any healthy nodes
+  // missed due to syntax errors elsewhere in the file.
   if (session.rootNode) {
     const cstUsers = CstXmlAdapter.findElements(session.rootNode, text, (_n, tag) => {
       const l = tag.toLowerCase();
@@ -396,6 +398,24 @@ export function planDiagramActionsOnSession(
       });
     }
   }
+  for (const lw of legacyWires) {
+    if (!knownWireIds.has(lw.id)) {
+      knownWireIds.add(lw.id);
+      wireList.push({ w: { id: lw.id, tagName: "Wire", vertices: lw.vertices } });
+    }
+  }
+  for (const lb of legacyBuses) {
+    if (!knownWireIds.has(lb.id)) {
+      knownWireIds.add(lb.id);
+      wireList.push({
+        w: {
+          id: lb.id,
+          tagName: "Bus",
+          vertices: lb.vertices ?? [{ x: lb.position.x, y: lb.position.y }],
+        },
+      });
+    }
+  }
 
   const instances = instanceList;
   const wires = wireList;
@@ -427,22 +447,77 @@ export function planDiagramActionsOnSession(
     const id = stripPrefix(name);
     return wires.find(({ w }) => w.id === id || w.id === name);
   };
+  interface VirtualNodeEntry {
+    name?: string | undefined;
+    className: string;
+    x: number;
+    y: number;
+    rotation: number;
+    mirror: boolean;
+    ports: { name: string; position: Pt }[];
+  }
+  const virtualNodes: VirtualNodeEntry[] = [];
+  const resolvePortsForClass = (className: string): { name: string; position: Pt }[] => {
+    const schema = getMasterComponentSchema(className);
+    if (schema?.ports?.length) {
+      return schema.ports.map((p) => ({ name: p.name, position: { x: p.offsetX, y: p.offsetY } }));
+    }
+    const cleanCls = className.includes(":") ? className.split(":").pop()! : className;
+    const matchCmp = legacyCmps.find(
+      (c) =>
+        c.definitionName === className ||
+        (c.definitionName.includes(":") ? c.definitionName.split(":").pop()! : c.definitionName) === cleanCls,
+    );
+    if (matchCmp?.ports?.length) {
+      return matchCmp.ports.map((p) => ({ name: p.name, position: p.position }));
+    }
+    if (className === "master:bus" || className === "Bus") {
+      return [
+        { name: "in", position: { x: 0, y: 0 } },
+        { name: "mid", position: { x: 0, y: 36 } },
+        { name: "out", position: { x: 0, y: 72 } },
+      ];
+    }
+    return [];
+  };
+  const resolveVirtualPortWorld = (entry: VirtualNodeEntry, portName?: string): Pt => {
+    const cleanPort = portName ? portName.replace(/^cmp_[^_]+_/, "").replace(/^bus_[^_]+_/, "") : undefined;
+    const p =
+      (cleanPort
+        ? entry.ports.find(
+            (q) =>
+              q.name === cleanPort ||
+              q.name === portName ||
+              cleanPort.endsWith(`_${q.name}`) ||
+              q.name.toLowerCase() === cleanPort.toLowerCase(),
+          )
+        : undefined) ?? entry.ports[0];
+    if (!p) return { x: Math.round(entry.x), y: Math.round(entry.y) };
+    const w = computePortWorldPosition({ x: entry.x, y: entry.y }, p.position, entry.rotation, entry.mirror);
+    return { x: Math.round(w.x), y: Math.round(w.y) };
+  };
   const portWorld = (endpoint: string, port?: string): Pt | undefined => {
     const [cell, dotted] = endpoint.includes(".") ? endpoint.split(".", 2) : [endpoint, undefined];
     const id = stripPrefix(cell ?? endpoint);
     const cmp = legacyCmps.find((c) => c.id === id || c.id === endpoint || c.instanceName === endpoint);
     if (!cmp) {
       const bus = findBus(cell ?? endpoint);
-      if (!bus) return undefined;
-      const want = (port ?? dotted ?? "").toLowerCase();
-      const len = bus.length ?? 80;
-      if (want === `${bus.id.toLowerCase()}_out` || want === "out") {
-        return { x: Math.round(bus.position.x + len), y: Math.round(bus.position.y) };
+      if (bus) {
+        const want = (port ?? dotted ?? "").toLowerCase();
+        const len = bus.length ?? 80;
+        if (want === `${bus.id.toLowerCase()}_out` || want === "out") {
+          return { x: Math.round(bus.position.x + len), y: Math.round(bus.position.y) };
+        }
+        if (want === `${bus.id.toLowerCase()}_mid` || want === "mid") {
+          return { x: Math.round(bus.position.x + len / 2), y: Math.round(bus.position.y) };
+        }
+        return { x: Math.round(bus.position.x), y: Math.round(bus.position.y) };
       }
-      if (want === `${bus.id.toLowerCase()}_mid` || want === "mid") {
-        return { x: Math.round(bus.position.x + len / 2), y: Math.round(bus.position.y) };
+      const vEntry = virtualNodes.find((v) => v.name && (v.name === cell || v.name === endpoint || v.name === id));
+      if (vEntry) {
+        return resolveVirtualPortWorld(vEntry, port ?? dotted);
       }
-      return { x: Math.round(bus.position.x), y: Math.round(bus.position.y) };
+      return undefined;
     }
     const want = port ?? dotted;
     const p =
@@ -510,11 +585,28 @@ export function planDiagramActionsOnSession(
     ops.push({ type: "setWirePoints", id: wid, points: orthogonalize(pts, customObstacles ?? obstacles) });
   };
   const orientCode = (rotation: number, flipX?: boolean, flipY?: boolean, currentMirror?: boolean): number => {
-    const mirror = Boolean(currentMirror) !== (Boolean(flipX) !== Boolean(flipY));
-    const effectiveRot = flipY ? rotation + 180 : rotation;
-    const deg = ((Math.round(effectiveRot) % 360) + 360) % 360;
-    const rotIdx = deg % 90 === 0 ? (deg / 90) % 4 : deg;
-    return mirror && rotIdx < 4 ? rotIdx + 4 : rotIdx;
+    const curMir = Boolean(currentMirror);
+    const deg0 = ((Math.round(rotation) % 360) + 360) % 360;
+    if (deg0 % 90 !== 0) {
+      return deg0;
+    }
+    let rotIdx = (deg0 / 90) % 4;
+    if (flipX === undefined && flipY === undefined) {
+      return curMir ? rotIdx + 4 : rotIdx;
+    }
+    const nextMir = Boolean(flipX) !== Boolean(flipY);
+    const didHorizFlip = !flipY && nextMir !== curMir;
+    const didVertFlip = Boolean(flipY);
+    if (didHorizFlip) {
+      // Screen-space horizontal flip: 0<->4, 2<->6, 1<->7, 3<->5
+      if (rotIdx === 1) rotIdx = 3;
+      else if (rotIdx === 3) rotIdx = 1;
+    } else if (didVertFlip) {
+      // Screen-space vertical flip: 0<->6, 2<->4, 1<->5, 3<->7
+      if (rotIdx === 0) rotIdx = 2;
+      else if (rotIdx === 2) rotIdx = 0;
+    }
+    return nextMir ? rotIdx + 4 : rotIdx;
   };
   const stretchAttachedWires = (
     dx: number,
@@ -666,10 +758,15 @@ export function planDiagramActionsOnSession(
           const nx = Math.round(item.width > 0 ? item.x + item.width / 2 : item.x);
           const ny = Math.round(item.height > 0 ? item.y + item.height / 2 : item.y);
           const move: PscadEditOp = { type: "moveComponent", id: hit.i.id, x: nx, y: ny };
-          if (item.rotation !== undefined || item.flipX || item.flipY) {
-            const lc = legacyCmps.find((c) => c.id === hit.i.id);
+          const lc = legacyCmps.find((c) => c.id === hit.i.id);
+          const oldOrient = lc?.mirror
+            ? (Math.round((lc.rotation ?? 0) / 90) % 4) + 4
+            : Math.round((lc?.rotation ?? 0) / 90) % 4;
+          let nextOrient = oldOrient;
+          if (item.rotation !== undefined || item.flipX !== undefined || item.flipY !== undefined) {
             const curRot = item.rotation ?? lc?.rotation ?? 0;
-            (move as { orient?: number }).orient = orientCode(curRot, item.flipX, item.flipY, lc?.mirror);
+            nextOrient = orientCode(curRot, item.flipX, item.flipY, lc?.mirror);
+            (move as { orient?: number }).orient = nextOrient;
           }
           ops.push(move);
           renderHint = "immediate";
@@ -681,15 +778,50 @@ export function planDiagramActionsOnSession(
           }
           const dx = nx - hit.i.x;
           const dy = ny - hit.i.y;
-          if (dx !== 0 || dy !== 0) {
+          const orientChanged = nextOrient !== oldOrient;
+          if (dx !== 0 || dy !== 0 || orientChanged) {
             const obs = obstacles.find((b) => b.id === hit.i.id);
             if (obs) {
               obs.x = nx;
               obs.y = ny;
             }
-            const lc = legacyCmps.find((c) => c.id === hit.i.id);
-            const ids = new Set(lc?.ports.map((p) => p.id) ?? []);
-            stretchAttachedWires(dx, dy, (pid) => Boolean(pid && ids.has(pid)), hit.i.id);
+            if (orientChanged && lc) {
+              const newDeg = nextOrient >= 0 && nextOrient <= 7 ? (nextOrient % 4) * 90 : nextOrient;
+              const newMirror = nextOrient >= 4 && nextOrient <= 7;
+              const oldPortPos = new Map<string, Pt>();
+              const newPortPos = new Map<string, Pt>();
+              for (const p of lc.ports) {
+                const opw = computePortWorldPosition(lc.position, p.position, lc.rotation ?? 0, Boolean(lc.mirror));
+                const npw = computePortWorldPosition({ x: nx, y: ny }, p.position, newDeg, newMirror);
+                oldPortPos.set(p.id, { x: Math.round(opw.x), y: Math.round(opw.y) });
+                newPortPos.set(p.id, { x: Math.round(npw.x), y: Math.round(npw.y) });
+              }
+              for (const lw of legacyWires) {
+                if (touchedWires.has(lw.id) || lw.vertices.length < 2) continue;
+                const startOld = lw.startPortId ? oldPortPos.get(lw.startPortId) : undefined;
+                const startNew = lw.startPortId ? newPortPos.get(lw.startPortId) : undefined;
+                const endOld = lw.endPortId ? oldPortPos.get(lw.endPortId) : undefined;
+                const endNew = lw.endPortId ? newPortPos.get(lw.endPortId) : undefined;
+                if (!startNew && !endNew) continue;
+                const pts = lw.vertices.map((v) => ({ x: v.x, y: v.y }));
+                if (startNew && startOld && (startNew.x !== startOld.x || startNew.y !== startOld.y)) {
+                  pts[0] = startNew;
+                }
+                if (endNew && endOld && (endNew.x !== endOld.x || endNew.y !== endOld.y)) {
+                  pts[pts.length - 1] = endNew;
+                }
+                if (wireIndex(lw.id)) {
+                  setPoints(
+                    lw.id,
+                    pts,
+                    obstacles.filter((b) => b.id !== hit.i.id),
+                  );
+                }
+              }
+            } else {
+              const ids = new Set(lc?.ports.map((p) => p.id) ?? []);
+              stretchAttachedWires(dx, dy, (pid) => Boolean(pid && ids.has(pid)), hit.i.id);
+            }
           }
         }
         break;
@@ -718,7 +850,7 @@ export function planDiagramActionsOnSession(
           }
           const isSticky =
             item.name.startsWith("sticky_") ||
-            (model ? findElementById(model.root, cleanId, new Set(["Sticky"])) !== undefined : false) ||
+            legacyStickies.some((s) => s.id === cleanId || s.id === item.name) ||
             CstXmlAdapter.findElementByAttr(session.rootNode, text, "id", cleanId, "Sticky") !== null;
           if (isSticky) {
             ops.push({
@@ -825,6 +957,37 @@ export function planDiagramActionsOnSession(
             break;
           }
         }
+        const stickyId = stripPrefix(a.name);
+        const stickyHit =
+          legacyStickies.find((s) => s.id === stickyId || s.id === a.name) ??
+          (a.name.startsWith("sticky_") ||
+          CstXmlAdapter.findElementByAttr(session.rootNode, text, "id", stickyId, "Sticky") !== null
+            ? { id: stickyId }
+            : undefined);
+        if (stickyHit && key) {
+          const lower = key.toLowerCase();
+          if (lower === "text" || lower === "rawtext" || lower === "label") {
+            ops.push({ type: "editSticky", id: stickyHit.id, text: String(a.value) });
+            renderHint = "immediate";
+            break;
+          }
+          const numVal = Number(a.value);
+          if (Number.isFinite(numVal)) {
+            if (
+              lower === "x" ||
+              lower === "y" ||
+              lower === "w" ||
+              lower === "width" ||
+              lower === "h" ||
+              lower === "height"
+            ) {
+              const field = lower === "width" ? "w" : lower === "height" ? "h" : lower;
+              ops.push({ type: "editSticky", id: stickyHit.id, [field]: numVal });
+              renderHint = "immediate";
+              break;
+            }
+          }
+        }
         unresolved.push(a.name);
         break;
       }
@@ -863,14 +1026,30 @@ export function planDiagramActionsOnSession(
       case "addComponent": {
         const a = action as Extract<DiagramAction, { type: "addComponent" }>;
         if (a.className === "master:bus" || a.className === "Bus") {
+          const busName =
+            a.name ?? (a.parameters && typeof a.parameters["Name"] === "string" ? a.parameters["Name"] : undefined);
+          const baseKV =
+            a.parameters && (a.parameters["BaseKV"] !== undefined || a.parameters["vbase"] !== undefined)
+              ? String(a.parameters["BaseKV"] ?? a.parameters["vbase"])
+              : undefined;
           ops.push({
             type: "addBus",
             ...(a.section ? { definition: a.section } : {}),
-            ...(a.name ? { name: a.name } : {}),
+            ...(busName ? { name: busName } : {}),
+            ...(baseKV !== undefined ? { baseKV } : {}),
             x: Math.round(a.x),
             y: Math.round(a.y),
             w: 0,
             h: 72,
+          });
+          virtualNodes.push({
+            name: busName,
+            className: "master:bus",
+            x: Math.round(a.x),
+            y: Math.round(a.y),
+            rotation: 0,
+            mirror: false,
+            ports: resolvePortsForClass("master:bus"),
           });
           renderHint = "immediate";
           break;
@@ -878,7 +1057,14 @@ export function planDiagramActionsOnSession(
         const schema = getMasterComponentSchema(a.className);
         const params: Record<string, string> = {};
         for (const p of schema?.parameters ?? []) params[p.key] = String(p.defaultValue);
+        if (a.parameters) {
+          for (const [k, v] of Object.entries(a.parameters)) {
+            if (v !== undefined && v !== null) params[k] = String(v);
+          }
+        }
         if (a.name) params["Name"] = a.name;
+        const rot = a.rotation;
+        const orient = rot !== undefined ? orientCode(rot) : undefined;
         ops.push({
           type: "addComponent",
           ...(a.section ? { definition: a.section } : {}),
@@ -886,8 +1072,104 @@ export function planDiagramActionsOnSession(
           x: a.x,
           y: a.y,
           ...(schema ? { w: schema.defaultWidth, h: schema.defaultHeight } : {}),
+          ...(orient !== undefined ? { orient } : {}),
           params,
         });
+        virtualNodes.push({
+          name: a.name ?? params["Name"],
+          className: a.className,
+          x: a.x,
+          y: a.y,
+          rotation: rot ?? 0,
+          mirror: Boolean(orient !== undefined && orient >= 4 && orient <= 7),
+          ports: resolvePortsForClass(a.className),
+        });
+        renderHint = "immediate";
+        break;
+      }
+      case "pasteSubgraph": {
+        const a = action as Extract<DiagramAction, { type: "pasteSubgraph" }>;
+        const pastedNodes: VirtualNodeEntry[] = [];
+        for (const node of a.nodes ?? []) {
+          const isBus = node.className === "master:bus" || node.className === "Bus";
+          if (isBus) {
+            const busName =
+              node.parameters && typeof node.parameters["Name"] === "string" ? node.parameters["Name"] : undefined;
+            const baseKV =
+              node.parameters && (node.parameters["BaseKV"] !== undefined || node.parameters["vbase"] !== undefined)
+                ? String(node.parameters["BaseKV"] ?? node.parameters["vbase"])
+                : undefined;
+            ops.push({
+              type: "addBus",
+              ...(a.section ? { definition: a.section } : {}),
+              ...(busName ? { name: busName } : {}),
+              ...(baseKV !== undefined ? { baseKV } : {}),
+              x: Math.round(node.x),
+              y: Math.round(node.y),
+              w: 0,
+              h: 72,
+            });
+            const vEntry: VirtualNodeEntry = {
+              name: busName,
+              className: "master:bus",
+              x: Math.round(node.x),
+              y: Math.round(node.y),
+              rotation: 0,
+              mirror: false,
+              ports: resolvePortsForClass("master:bus"),
+            };
+            pastedNodes.push(vEntry);
+            virtualNodes.push(vEntry);
+          } else {
+            const stripped = node.className.replace(/^__LIB__:/, "").replace(/^PSCAD\./i, "");
+            const schema = getMasterComponentSchema(stripped) ?? getMasterComponentSchema(node.className);
+            const resolvedClass = schema?.className ?? stripped;
+            const params: Record<string, string> = {};
+            for (const p of schema?.parameters ?? []) params[p.key] = String(p.defaultValue);
+            if (node.parameters) {
+              for (const [k, v] of Object.entries(node.parameters)) {
+                if (v !== undefined && v !== null) params[k] = String(v);
+              }
+            }
+            const orient = node.rotation !== undefined ? orientCode(node.rotation) : undefined;
+            ops.push({
+              type: "addComponent",
+              ...(a.section ? { definition: a.section } : {}),
+              defn: resolvedClass,
+              x: node.x,
+              y: node.y,
+              ...(schema ? { w: schema.defaultWidth, h: schema.defaultHeight } : {}),
+              ...(orient !== undefined ? { orient } : {}),
+              params,
+            });
+            const vEntry: VirtualNodeEntry = {
+              name: params["Name"],
+              className: resolvedClass,
+              x: node.x,
+              y: node.y,
+              rotation: node.rotation ?? 0,
+              mirror: Boolean(orient !== undefined && orient >= 4 && orient <= 7),
+              ports: resolvePortsForClass(resolvedClass),
+            };
+            pastedNodes.push(vEntry);
+            virtualNodes.push(vEntry);
+          }
+        }
+        for (const edge of a.edges ?? []) {
+          const srcNode = pastedNodes[edge.sourceIdx];
+          const tgtNode = pastedNodes[edge.targetIdx];
+          if (!srcNode || !tgtNode) {
+            unresolved.push(`pasteSubgraph:${edge.sourceIdx}->${edge.targetIdx}`);
+            continue;
+          }
+          const s = resolveVirtualPortWorld(srcNode, edge.sourcePort);
+          const d = resolveVirtualPortWorld(tgtNode, edge.targetPort);
+          ops.push({
+            type: "addWire",
+            ...(a.section ? { definition: a.section } : {}),
+            points: orthogonalize([s, d], obstacles),
+          });
+        }
         renderHint = "immediate";
         break;
       }
@@ -931,6 +1213,18 @@ export function planDiagramActionsOnSession(
               touchedWires.add(wire.w.id);
               ops.push({ type: "removeWire", id: wire.w.id });
             }
+            renderHint = "immediate";
+            continue;
+          }
+          const stickyId = stripPrefix(n);
+          const sticky =
+            legacyStickies.find((s) => s.id === stickyId || s.id === n) ??
+            (n.startsWith("sticky_") ||
+            CstXmlAdapter.findElementByAttr(session.rootNode, text, "id", stickyId, "Sticky") !== null
+              ? { id: stickyId }
+              : undefined);
+          if (sticky) {
+            ops.push({ type: "removeSticky", id: sticky.id });
             renderHint = "immediate";
             continue;
           }
@@ -1034,7 +1328,7 @@ export function planDiagramActionsOnSession(
     }
   }
 
-  const plan = planPscadEditsOnSession(session, ops, external);
+  const plan = planPscadEditsOnSession(session, ops);
   unresolved.push(...plan.errors);
   return {
     edits: plan.edits,
@@ -1081,7 +1375,6 @@ export function tryPlanPscadLocalEdits(
   options?: { uri?: string | undefined; className?: string | undefined },
 ): LocalPscadEditResult | null {
   if (!actions || actions.length === 0) return null;
-  if (actions.some((a) => a.type === "pasteSubgraph")) return null;
 
   const providedSession = typeof textOrSession === "string" ? null : textOrSession;
   const text = providedSession ? providedSession.text : (textOrSession as string);
@@ -1090,7 +1383,7 @@ export function tryPlanPscadLocalEdits(
   let scaffoldSession: CstDocumentSession | null = null;
 
   try {
-    const hasAddComponent = actions.some((a) => a.type === "addComponent");
+    const hasAddComponent = actions.some((a) => a.type === "addComponent" || a.type === "pasteSubgraph");
     const hasSchematic =
       session.rootNode !== null &&
       CstXmlAdapter.findElements(session.rootNode, session.text, (_n, tag) => tag.toLowerCase() === "schematic")
@@ -1143,6 +1436,22 @@ export function tryPlanPscadLocalEdits(
         activeSection && !(rawAction as { section?: string }).section
           ? ({ ...rawAction, section: activeSection } as DiagramAction)
           : rawAction;
+
+      if (action.type === "pasteSubgraph") {
+        const pasteAct = action as Extract<DiagramAction, { type: "pasteSubgraph" }>;
+        const hasForeignNode = (pasteAct.nodes ?? []).some((n) => {
+          const stripped = n.className.replace(/^__LIB__:/, "").replace(/^PSCAD\./i, "");
+          if (getMasterComponentSchema(stripped) || stripped === "master:bus" || stripped === "Bus") return false;
+          const shortName = stripped.includes(":") ? stripped.split(":").pop()! : stripped;
+          return !(
+            stripped.startsWith("master:") ||
+            localDefNames.has(stripped) ||
+            localDefNames.has(shortName) ||
+            !stripped.includes(".")
+          );
+        });
+        if (hasForeignNode) return null;
+      }
 
       if (action.type === "addComponent") {
         const addAct = action as Extract<DiagramAction, { type: "addComponent" }>;

@@ -1,0 +1,86 @@
+{
+  "name": "@modelscript/rlvr-core",
+  "version": "0.1.0",
+  "description": "Verifiable RLVR environment runtime, multi-gate engineering rubrics, and seeded procedural starter environments for ModelScript",
+  "keywords": [
+    "modelscript",
+    "rlvr",
+    "grpo",
+    "verification",
+    "simulation",
+    "cad",
+    "spice"
+  ],
+  "homepage": "https://modelscript.org",
+  "bugs": {
+    "url": "https://github.com/modelscript/modelscript/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/modelscript/modelscript.git",
+    "directory": "packages/rlvr-core"
+  },
+  "license": "AGPL-3.0-or-later",
+  "author": "ModelScript Contributors",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./schema": {
+      "types": "./dist/schema.d.ts",
+      "default": "./dist/schema.js"
+    },
+    "./catalog": {
+      "types": "./dist/catalog.d.ts",
+      "default": "./dist/catalog.js"
+    },
+    "./benchmark-suite": {
+      "types": "./dist/benchmark-suite.d.ts",
+      "default": "./dist/benchmark-suite.js"
+    },
+    "./rubric": {
+      "types": "./dist/rubric.d.ts",
+      "default": "./dist/rubric.js"
+    },
+    "./env": {
+      "types": "./dist/env.d.ts",
+      "default": "./dist/env.js"
+    },
+    "./bundle-loader": {
+      "types": "./dist/bundle-loader.d.ts",
+      "default": "./dist/bundle-loader.js"
+    }
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "files": [
+    "dist/**"
+  ],
+  "scripts": {
+    "build": "tsc",
+    "clean": "rimraf dist",
+    "lint": "eslint src tests --no-warn-ignored",
+    "test": "node ../../scripts/ci/test-runner.js",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@modelscript/cad": "workspace:*",
+    "@modelscript/dsl": "workspace:*",
+    "@modelscript/modelica": "workspace:*",
+    "@modelscript/runtime": "workspace:*",
+    "@modelscript/scad": "workspace:*",
+    "@modelscript/simulate": "workspace:*",
+    "@modelscript/spice": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^25.3.2",
+    "rimraf": "^6.1.0",
+    "typescript": "^5.9.3"
+  },
+  "modelscript": {
+    "tier": "beta",
+    "category": "core"
+  }
+}

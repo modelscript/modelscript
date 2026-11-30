@@ -211,6 +211,9 @@ export class EmtdcHostBridge {
           firstStep: state.FIRSTSTEP,
           storf: state.STORF.subarray(state.NSTORF),
           stori: state.STORI.subarray(state.NSTORI),
+          storl: state.STORL.subarray(state.NSTORL),
+          timezero: state.TIMEZERO,
+          lastStep: state.LASTSTEP,
         });
       };
 
@@ -226,9 +229,12 @@ export class EmtdcHostBridge {
               outputs: ports,
               storf: state.STORF.subarray(state.NSTORF),
               stori: state.STORI.subarray(state.NSTORI),
+              storl: state.STORL.subarray(state.NSTORL),
               time: state.TIME,
               dt: state.DELT,
               firstStep: state.FIRSTSTEP,
+              timezero: state.TIMEZERO,
+              lastStep: state.LASTSTEP,
               invokeExternalSubroutine: makeDispatcher(state),
             });
           }
@@ -240,9 +246,12 @@ export class EmtdcHostBridge {
               outputs: ports,
               storf: state.STORF.subarray(state.NSTORF),
               stori: state.STORI.subarray(state.NSTORI),
+              storl: state.STORL.subarray(state.NSTORL),
               time: state.TIME,
               dt: state.DELT,
               firstStep: state.FIRSTSTEP,
+              timezero: state.TIMEZERO,
+              lastStep: state.LASTSTEP,
               invokeExternalSubroutine: makeDispatcher(state),
             });
           }

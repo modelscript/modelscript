@@ -13,13 +13,17 @@ import {
   DEFAULT_DYNAMIC_M_CONFIG,
   diffEvalReports,
   generatePyTorchSlurmRecipeExport,
+  validateSlmTrainingRecipe,
   type EvalReportRegressionDiff,
   type FormalModelEvalReport,
+  type SlmTrainingRecipeV1,
 } from "@modelscript/runtime";
 import type { Request, Response, Router } from "express";
 import { Router as createRouter } from "express";
+import { spawnSync } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import type { LibraryDatabase } from "../database.js";
 import { optionalAuth, requireAuth } from "../middleware/auth-middleware.js";
@@ -753,6 +757,170 @@ export function runsRouter(database: LibraryDatabase): Router {
       return res.json({ evaluatedDialect: dialect, readyCount: ready.length, spawnedRuns });
     } catch (err) {
       return res.status(500).json({ error: publicErrorMessage(err, "Failed to evaluate living recipe triggers") });
+    }
+  });
+
+  /**
+   * POST /api/v1/runs/slm-recipe/dispatch
+   * Validates a `SlmTrainingRecipeV1` payload (raw or `{ recipe, submitSlurm? }` envelope),
+   * builds a portable `torchrun` / Slurm dispatch script, records a `training_runs` row,
+   * and optionally submits via `sbatch` when `submitSlurm === true` and
+   * `MODELSCRIPT_SLURM_SUBMIT_ENABLED === "1"`.
+   */
+  router.post("/slm-recipe/dispatch", optionalAuth, (req: Request, res: Response) => {
+    try {
+      const rawBody: unknown = req.body;
+      if (!rawBody || typeof rawBody !== "object" || Array.isArray(rawBody)) {
+        return res.status(400).json({
+          error: "Invalid SlmTrainingRecipeV1",
+          errors: ["Request body must be a JSON object matching SlmTrainingRecipeV1."],
+        });
+      }
+
+      const envelope = rawBody as Record<string, unknown>;
+      const isWrapped = Object.prototype.hasOwnProperty.call(envelope, "recipe");
+      const submitSlurm = isWrapped && envelope["submitSlurm"] === true;
+      const candidateRecipe: unknown = isWrapped ? envelope["recipe"] : rawBody;
+
+      if (!candidateRecipe || typeof candidateRecipe !== "object" || Array.isArray(candidateRecipe)) {
+        return res.status(400).json({
+          error: "Invalid SlmTrainingRecipeV1",
+          errors: ["Request body must be a JSON object matching SlmTrainingRecipeV1."],
+        });
+      }
+
+      const bodyObj = candidateRecipe as Record<string, unknown>;
+      const rawModel = bodyObj["model"];
+      if (!rawModel || typeof rawModel !== "object" || Array.isArray(rawModel)) {
+        const preErrors: string[] = [];
+        if (bodyObj["schema"] !== "modelscript.slm-recipe.v1") {
+          preErrors.push(
+            `Unsupported recipe schema '${String(bodyObj["schema"])}'; expected 'modelscript.slm-recipe.v1'.`,
+          );
+        }
+        if (typeof bodyObj["id"] !== "string" || bodyObj["id"].trim().length === 0) {
+          preErrors.push("Recipe 'id' must be a non-empty string.");
+        }
+        if (typeof bodyObj["name"] !== "string" || bodyObj["name"].trim().length === 0) {
+          preErrors.push("Recipe 'name' must be a non-empty string.");
+        }
+        preErrors.push("Recipe 'model' must be an object with mode 'nano-scratch' or 'qlora-base'.");
+        return res.status(400).json({
+          error: "Invalid SlmTrainingRecipeV1",
+          errors: preErrors,
+        });
+      }
+
+      const modelMode = (rawModel as Record<string, unknown>)["mode"];
+      if (modelMode !== "nano-scratch" && modelMode !== "qlora-base") {
+        return res.status(400).json({
+          error: "Invalid SlmTrainingRecipeV1",
+          errors: [`Unsupported model.mode '${String(modelMode)}'; expected 'nano-scratch' or 'qlora-base'.`],
+        });
+      }
+
+      const recipe = candidateRecipe as SlmTrainingRecipeV1;
+      const validation = validateSlmTrainingRecipe(recipe);
+      if (!validation.valid) {
+        return res.status(400).json({
+          error: "Invalid SlmTrainingRecipeV1",
+          errors: validation.errors,
+        });
+      }
+
+      const sanitizedId =
+        recipe.id
+          .trim()
+          .replace(/[^a-zA-Z0-9_-]/g, "_")
+          .replace(/^_+|_+$/g, "") || "slm-recipe";
+      const command = `torchrun --nproc_per_node=1 -m modelscript_trainer.train_dynamic_m --slm-recipe slm-recipe.json --output-dir checkpoints/${sanitizedId}`;
+      const slurmScript = [
+        "#!/usr/bin/env bash",
+        `#SBATCH --job-name=msx_${sanitizedId.slice(0, 48)}`,
+        "#SBATCH --partition=gpu",
+        "#SBATCH --gres=gpu:1",
+        "#SBATCH --cpus-per-task=4",
+        "#SBATCH --mem=32G",
+        "#SBATCH --time=12:00:00",
+        "#SBATCH --output=logs/%x-%j.out",
+        "",
+        "set -euo pipefail",
+        `mkdir -p logs "checkpoints/${sanitizedId}"`,
+        "",
+        "cat <<'EOF' > slm-recipe.json",
+        JSON.stringify(recipe, null, 2),
+        "EOF",
+        "",
+        command,
+        "",
+      ].join("\n");
+
+      let submissionMode: "script-only" | "sbatch-submitted" = "script-only";
+      let slurmJobId: string | undefined;
+
+      if (submitSlurm && process.env["MODELSCRIPT_SLURM_SUBMIT_ENABLED"] === "1") {
+        const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "msx-slm-sbatch-"));
+        try {
+          const sbatchPath = path.join(tmpDir, "run.sbatch");
+          fs.writeFileSync(sbatchPath, slurmScript, "utf8");
+          const sbatchRes = spawnSync("sbatch", [sbatchPath], {
+            cwd: tmpDir,
+            encoding: "utf8",
+            timeout: 15_000,
+          });
+          if (sbatchRes.error) {
+            throw sbatchRes.error;
+          }
+          if (sbatchRes.status !== 0) {
+            const detail = `${sbatchRes.stderr ?? ""}\n${sbatchRes.stdout ?? ""}`.trim();
+            throw new Error(`sbatch exited with status ${String(sbatchRes.status)}${detail ? `: ${detail}` : ""}`);
+          }
+          const fullOut = `${sbatchRes.stdout ?? ""}\n${sbatchRes.stderr ?? ""}`;
+          const jobMatch = fullOut.match(/Submitted batch job\s+(\d+)/i) ?? fullOut.match(/^\s*(\d+)(?:;[^\s]+)?\s*$/m);
+          if (jobMatch?.[1]) {
+            slurmJobId = jobMatch[1];
+          }
+          submissionMode = "sbatch-submitted";
+        } finally {
+          fs.rmSync(tmpDir, { recursive: true, force: true });
+        }
+      }
+
+      const runUid = `slm_${sanitizedId.slice(0, 32)}_${crypto.randomBytes(4).toString("hex")}`;
+      const modelName = recipe.model.mode === "qlora-base" ? recipe.model.baseModelUri : recipe.id;
+      database.db
+        .prepare(
+          `INSERT INTO training_runs (
+             run_uid, recipe_name, recipe_version, model_name, backend, status, slurm_job_id, hyperparams_json, created_by
+           ) VALUES (?, ?, '1.0.0', ?, 'slurm', 'queued', ?, ?, ?)`,
+        )
+        .run(
+          runUid,
+          recipe.name,
+          modelName,
+          slurmJobId ?? null,
+          JSON.stringify({
+            recipeId: recipe.id,
+            slmRecipe: recipe,
+            submissionMode,
+            ...(slurmJobId !== undefined ? { slurmJobId } : {}),
+          }),
+          req.user?.id ?? null,
+        );
+
+      return res.status(201).json({
+        runUid,
+        recipeId: recipe.id,
+        status: "queued",
+        backend: "slurm",
+        submissionMode,
+        ...(slurmJobId !== undefined ? { slurmJobId } : {}),
+        command,
+        slurmScript,
+        recipe,
+      });
+    } catch (err) {
+      return res.status(500).json({ error: publicErrorMessage(err, "Failed to dispatch SLM training recipe") });
     }
   });
 

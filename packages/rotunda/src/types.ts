@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import type { CameraTour } from "@modelscript/cad-viewer/camera-tour.js";
 import {
   createCanonicalPolyglotDemoBoard,
   nextCanvasBoardTheme,
@@ -1453,4 +1454,8 @@ export interface EngineeringRotundaProps {
         },
       ) => void)
     | undefined;
+  /** Optional structure-driven 3D camera flythrough tour remapped onto the VR plinth stage. */
+  cameraTour?: CameraTour | null | undefined;
+  /** Optional initial flythrough playback state (e.g. seamless handoff from 3D CAD viewer). */
+  initialTourPlaying?: boolean | undefined;
 }

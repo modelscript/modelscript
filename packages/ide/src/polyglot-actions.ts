@@ -189,7 +189,7 @@ export class PolyglotLiveSyncManager implements vscode.Disposable {
       }
 
       if (!targetSource) {
-        const { PolyglotTransformer } = await import("@modelscript/runtime");
+        const { PolyglotTransformer } = await import("@modelscript/runtime/polyglot-transformer");
         const transformer = new PolyglotTransformer();
         const baseName =
           sourceDoc.fileName
@@ -303,7 +303,7 @@ export function registerPolyglotActions(context: vscode.ExtensionContext, client
           targetSource = response.targetSource;
         } else {
           // Fallback: direct in-memory transformation if language client not connected
-          const { PolyglotTransformer } = await import("@modelscript/runtime");
+          const { PolyglotTransformer } = await import("@modelscript/runtime/polyglot-transformer");
           const transformer = new PolyglotTransformer();
           const baseName =
             document.fileName

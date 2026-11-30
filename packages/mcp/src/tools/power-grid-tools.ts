@@ -27,7 +27,7 @@ export function registerPowerGridTools(server: McpServer, ctx: ServerContext): v
         .describe("Verify all buses have ground reference or branch terminations"),
       checkWeakGridScr: z.boolean().optional().describe("Check Short-Circuit Ratio (SCR) against weak-grid thresholds"),
     },
-    async ({ path: filePath, fileName, xmlContent }) => {
+    withSandbox("pscad_lint", async ({ path: filePath, fileName, xmlContent }) => {
       try {
         const targetPath = filePath ?? fileName;
         const { parsePscx, lintPscx, extractEmtNetlist } = await import("@modelscript/pscad");
@@ -108,7 +108,7 @@ export function registerPowerGridTools(server: McpServer, ctx: ServerContext): v
           isError: true,
         };
       }
-    },
+    }),
   );
 
   // ── pscad_simulate ──────────────────────────────────────────────────────
@@ -299,7 +299,7 @@ export function registerPowerGridTools(server: McpServer, ctx: ServerContext): v
     },
     withSandbox(
       "pscad_verify_ieee2800",
-      async ({ path: filePath, fileName, xmlContent, poiBus, faultDurationMs, vSagPu, tStop, stepUs }) => {
+      async ({ path: filePath, fileName, xmlContent, poiBus, faultDurationMs, vSagPu, tStop, stepUs, faultType }) => {
         try {
           const targetPath = filePath ?? fileName;
           const { parsePscx, extractEmtNetlist, EmtSolver, verifyIeee2800Compliance } =
@@ -367,7 +367,13 @@ export function registerPowerGridTools(server: McpServer, ctx: ServerContext): v
                       startSec: 0.05,
                       endSec: 0.05 + fDurationSec,
                       rFaultOhm: 0.05,
-                      faultType: "SLG" as const,
+                      faultType: ((): "SLG" | "LL" | "DLG" | "3PH" => {
+                        const ft = (faultType ?? "SLG").toUpperCase();
+                        if (ft === "LL" || ft === "SLG" || ft === "DLG") return ft;
+                        if (ft === "LLG") return "DLG";
+                        if (ft === "3PH" || ft === "3LG" || ft === "3LG_BOLTED") return "3PH";
+                        return "SLG";
+                      })(),
                     },
                   ],
           };
@@ -387,22 +393,24 @@ export function registerPowerGridTools(server: McpServer, ctx: ServerContext): v
           const vPoi = result.busVoltages.get(targetBus) ?? new Float64Array(result.time.length);
           const fmuId = netlist.fmuInstances[0]?.id;
           let iIbr = fmuId ? result.branchCurrents.get(fmuId) : undefined;
-          if (!iIbr) {
+          if (!iIbr || iIbr.every((val) => val === 0)) {
             for (const branchArr of result.branchCurrents.values()) {
-              if (branchArr.length === result.time.length) {
+              if (branchArr.length === result.time.length && !branchArr.every((val) => val === 0)) {
                 iIbr = branchArr;
                 break;
               }
             }
           }
-          if (!iIbr) {
-            iIbr = new Float64Array(result.time.length);
-            const baseImpedance = Math.max(0.1, vNominalKv / 1.2);
-            for (let i = 0; i < iIbr.length; i++) {
-              const vInst =
-                vPoi[i] ?? vNominalKv * Math.sin(2 * Math.PI * netlist.nominalFrequencyHz * (result.time[i] ?? 0));
-              iIbr[i] = vInst / baseImpedance;
-            }
+          if (!iIbr || iIbr.length === 0 || iIbr.every((val) => val === 0)) {
+            return {
+              isError: true,
+              content: [
+                {
+                  type: "text" as const,
+                  text: `IEEE 2800-2022 verification failed: no non-zero measured IBR POI branch current waveform (iIbr) found for '${targetBus}'. Synthetic current fallbacks are disabled.`,
+                },
+              ],
+            };
           }
 
           const compliance = verifyIeee2800Compliance(
@@ -467,7 +475,7 @@ export function registerPowerGridTools(server: McpServer, ctx: ServerContext): v
         .describe("Target format: 'modelica' for OpenIPSL or 'ssp' for System Structure & Parameterization"),
       outputPath: z.string().optional().describe("Optional destination file path to write output"),
     },
-    async ({ path: filePath, target, outputPath }) => {
+    withSandbox("pscad_export", async ({ path: filePath, target, outputPath }) => {
       try {
         const resolved = resolveWorkspacePath(filePath);
         const { parsePscx, pscadToModelica, pscadToSsd } = await import("@modelscript/pscad");
@@ -509,7 +517,7 @@ export function registerPowerGridTools(server: McpServer, ctx: ServerContext): v
           isError: true,
         };
       }
-    },
+    }),
   );
 
   server.tool(
@@ -523,7 +531,7 @@ export function registerPowerGridTools(server: McpServer, ctx: ServerContext): v
         .describe("Maximum Newton-Raphson / iterative admittance iterations (default: 25)"),
       tolerance: z.number().optional().describe("Voltage convergence tolerance in p.u. (default: 1e-4)"),
     },
-    async ({ circuitContent, maxIterations, tolerance }) => {
+    withSandbox("opendss_solve_powerflow", async ({ circuitContent, maxIterations, tolerance }) => {
       const { parseOpenDss, solveAdmittancePowerFlow, lintOpenDss } = await import("@modelscript/opendss");
       const deck = parseOpenDss(circuitContent);
       const diagnostics = lintOpenDss(deck);
@@ -557,7 +565,7 @@ export function registerPowerGridTools(server: McpServer, ctx: ServerContext): v
           },
         ],
       };
-    },
+    }),
   );
 
   server.tool(
@@ -568,7 +576,7 @@ export function registerPowerGridTools(server: McpServer, ctx: ServerContext): v
       faultResistance: z.number().optional().describe("Fault resistance in Ohms (default: 0.0)"),
       faultReactance: z.number().optional().describe("Fault reactance in Ohms (default: 0.0)"),
     },
-    async ({ circuitContent, faultResistance, faultReactance }) => {
+    withSandbox("opendss_solve_faults", async ({ circuitContent, faultResistance, faultReactance }) => {
       const { parseOpenDss, solveFaultStudy } = await import("@modelscript/opendss");
       const deck = parseOpenDss(circuitContent);
       const opts: { faultImpedance?: { r: number; x: number } } = {};
@@ -596,7 +604,7 @@ export function registerPowerGridTools(server: McpServer, ctx: ServerContext): v
           },
         ],
       };
-    },
+    }),
   );
 
   server.tool(
@@ -609,7 +617,7 @@ export function registerPowerGridTools(server: McpServer, ctx: ServerContext): v
         .optional()
         .describe("Array of harmonic orders to evaluate (default: [1, 3, 5, 7, 9, 11, 13])"),
     },
-    async ({ circuitContent, harmonicOrders }) => {
+    withSandbox("opendss_evaluate_harmonics", async ({ circuitContent, harmonicOrders }) => {
       const { parseOpenDss, solveHarmonics } = await import("@modelscript/opendss");
       const deck = parseOpenDss(circuitContent);
       const opts: { harmonics?: number[] } = {};
@@ -636,7 +644,7 @@ export function registerPowerGridTools(server: McpServer, ctx: ServerContext): v
           },
         ],
       };
-    },
+    }),
   );
 
   server.tool(
@@ -655,37 +663,40 @@ export function registerPowerGridTools(server: McpServer, ctx: ServerContext): v
       meanTimeToRepairHours: z.number().optional().describe("Mean Time To Repair in hours (default: 2.5)"),
       kwPerCustomer: z.number().optional().describe("Average peak kW load per customer (default: 2.0)"),
     },
-    async ({ circuitContent, overheadFaultRatePerKm, cableFaultRatePerKm, meanTimeToRepairHours, kwPerCustomer }) => {
-      const { parseOpenDss, solveReliability } = await import("@modelscript/opendss");
-      const deck = parseOpenDss(circuitContent);
-      const opts: {
-        overheadFaultRatePerKm?: number;
-        cableFaultRatePerKm?: number;
-        meanTimeToRepairHours?: number;
-        kwPerCustomer?: number;
-      } = {};
-      if (overheadFaultRatePerKm !== undefined) opts.overheadFaultRatePerKm = overheadFaultRatePerKm;
-      if (cableFaultRatePerKm !== undefined) opts.cableFaultRatePerKm = cableFaultRatePerKm;
-      if (meanTimeToRepairHours !== undefined) opts.meanTimeToRepairHours = meanTimeToRepairHours;
-      if (kwPerCustomer !== undefined) opts.kwPerCustomer = kwPerCustomer;
-      const result = solveReliability(deck, opts);
-      return {
-        content: [
-          {
-            type: "text" as const,
-            text: JSON.stringify(
-              {
-                success: true,
-                system: result.system,
-                criticalBranches: result.criticalBranches,
-              },
-              null,
-              2,
-            ),
-          },
-        ],
-      };
-    },
+    withSandbox(
+      "opendss_analyze_reliability",
+      async ({ circuitContent, overheadFaultRatePerKm, cableFaultRatePerKm, meanTimeToRepairHours, kwPerCustomer }) => {
+        const { parseOpenDss, solveReliability } = await import("@modelscript/opendss");
+        const deck = parseOpenDss(circuitContent);
+        const opts: {
+          overheadFaultRatePerKm?: number;
+          cableFaultRatePerKm?: number;
+          meanTimeToRepairHours?: number;
+          kwPerCustomer?: number;
+        } = {};
+        if (overheadFaultRatePerKm !== undefined) opts.overheadFaultRatePerKm = overheadFaultRatePerKm;
+        if (cableFaultRatePerKm !== undefined) opts.cableFaultRatePerKm = cableFaultRatePerKm;
+        if (meanTimeToRepairHours !== undefined) opts.meanTimeToRepairHours = meanTimeToRepairHours;
+        if (kwPerCustomer !== undefined) opts.kwPerCustomer = kwPerCustomer;
+        const result = solveReliability(deck, opts);
+        return {
+          content: [
+            {
+              type: "text" as const,
+              text: JSON.stringify(
+                {
+                  success: true,
+                  system: result.system,
+                  criticalBranches: result.criticalBranches,
+                },
+                null,
+                2,
+              ),
+            },
+          ],
+        };
+      },
+    ),
   );
 
   server.tool(
@@ -700,37 +711,40 @@ export function registerPowerGridTools(server: McpServer, ctx: ServerContext): v
         .optional()
         .describe("Substation ground grid resistance in Ohms (default: 0.1)"),
     },
-    async ({ circuitContent, eEastVPerKm, eNorthVPerKm, substationGroundResistance }) => {
-      const { parseOpenDss, solveGic } = await import("@modelscript/opendss");
-      const deck = parseOpenDss(circuitContent);
-      const opts: { eEastVPerKm?: number; eNorthVPerKm?: number; substationGroundResistance?: number } = {};
-      if (eEastVPerKm !== undefined) opts.eEastVPerKm = eEastVPerKm;
-      if (eNorthVPerKm !== undefined) opts.eNorthVPerKm = eNorthVPerKm;
-      if (substationGroundResistance !== undefined) opts.substationGroundResistance = substationGroundResistance;
-      const result = solveGic(deck, opts);
-      const buses: Record<string, unknown> = {};
-      for (const [name, b] of result.buses) {
-        buses[name] = b;
-      }
-      return {
-        content: [
-          {
-            type: "text" as const,
-            text: JSON.stringify(
-              {
-                success: true,
-                maxNeutralCurrentAmps: result.maxNeutralCurrentAmps,
-                totalGicLossMvar: result.totalGicLossMvar,
-                atRiskTransformers: result.atRiskTransformers,
-                buses,
-              },
-              null,
-              2,
-            ),
-          },
-        ],
-      };
-    },
+    withSandbox(
+      "opendss_solve_gic",
+      async ({ circuitContent, eEastVPerKm, eNorthVPerKm, substationGroundResistance }) => {
+        const { parseOpenDss, solveGic } = await import("@modelscript/opendss");
+        const deck = parseOpenDss(circuitContent);
+        const opts: { eEastVPerKm?: number; eNorthVPerKm?: number; substationGroundResistance?: number } = {};
+        if (eEastVPerKm !== undefined) opts.eEastVPerKm = eEastVPerKm;
+        if (eNorthVPerKm !== undefined) opts.eNorthVPerKm = eNorthVPerKm;
+        if (substationGroundResistance !== undefined) opts.substationGroundResistance = substationGroundResistance;
+        const result = solveGic(deck, opts);
+        const buses: Record<string, unknown> = {};
+        for (const [name, b] of result.buses) {
+          buses[name] = b;
+        }
+        return {
+          content: [
+            {
+              type: "text" as const,
+              text: JSON.stringify(
+                {
+                  success: true,
+                  maxNeutralCurrentAmps: result.maxNeutralCurrentAmps,
+                  totalGicLossMvar: result.totalGicLossMvar,
+                  atRiskTransformers: result.atRiskTransformers,
+                  buses,
+                },
+                null,
+                2,
+              ),
+            },
+          ],
+        };
+      },
+    ),
   );
 
   server.tool(
@@ -751,47 +765,50 @@ export function registerPowerGridTools(server: McpServer, ctx: ServerContext): v
       stepKw: z.number().optional().describe("DER increment step size in kW (default: 50 kW)"),
       maxKw: z.number().optional().describe("Maximum search capacity limit in kW (default: 20000 kW)"),
     },
-    async ({ circuitContent, targetBus, enableSmartInverter, voltageMaxPu, voltageMinPu, stepKw, maxKw }) => {
-      const { parseOpenDss, solveHostingCapacity } = await import("@modelscript/opendss");
-      const deck = parseOpenDss(circuitContent);
-      const opts: {
-        targetBus?: string;
-        enableSmartInverter?: boolean;
-        voltageMaxPu?: number;
-        voltageMinPu?: number;
-        stepKw?: number;
-        maxKw?: number;
-      } = {};
-      if (targetBus !== undefined) opts.targetBus = targetBus;
-      if (enableSmartInverter !== undefined) opts.enableSmartInverter = enableSmartInverter;
-      if (voltageMaxPu !== undefined) opts.voltageMaxPu = voltageMaxPu;
-      if (voltageMinPu !== undefined) opts.voltageMinPu = voltageMinPu;
-      if (stepKw !== undefined) opts.stepKw = stepKw;
-      if (maxKw !== undefined) opts.maxKw = maxKw;
-      const result = solveHostingCapacity(deck, opts);
-      return {
-        content: [
-          {
-            type: "text" as const,
-            text: JSON.stringify(
-              {
-                success: true,
-                targetBus: result.targetBus,
-                hostingCapacityKw: result.hostingCapacityKw,
-                limitingCriterion: result.limitingCriterion,
-                limitingElement: result.limitingElement,
-                limitingValue: result.limitingValue,
-                iterations: result.iterations,
-                baselineMaxVoltagePu: result.baselineMaxVoltagePu,
-                baselineMinVoltagePu: result.baselineMinVoltagePu,
-              },
-              null,
-              2,
-            ),
-          },
-        ],
-      };
-    },
+    withSandbox(
+      "opendss_hosting_capacity",
+      async ({ circuitContent, targetBus, enableSmartInverter, voltageMaxPu, voltageMinPu, stepKw, maxKw }) => {
+        const { parseOpenDss, solveHostingCapacity } = await import("@modelscript/opendss");
+        const deck = parseOpenDss(circuitContent);
+        const opts: {
+          targetBus?: string;
+          enableSmartInverter?: boolean;
+          voltageMaxPu?: number;
+          voltageMinPu?: number;
+          stepKw?: number;
+          maxKw?: number;
+        } = {};
+        if (targetBus !== undefined) opts.targetBus = targetBus;
+        if (enableSmartInverter !== undefined) opts.enableSmartInverter = enableSmartInverter;
+        if (voltageMaxPu !== undefined) opts.voltageMaxPu = voltageMaxPu;
+        if (voltageMinPu !== undefined) opts.voltageMinPu = voltageMinPu;
+        if (stepKw !== undefined) opts.stepKw = stepKw;
+        if (maxKw !== undefined) opts.maxKw = maxKw;
+        const result = solveHostingCapacity(deck, opts);
+        return {
+          content: [
+            {
+              type: "text" as const,
+              text: JSON.stringify(
+                {
+                  success: true,
+                  targetBus: result.targetBus,
+                  hostingCapacityKw: result.hostingCapacityKw,
+                  limitingCriterion: result.limitingCriterion,
+                  limitingElement: result.limitingElement,
+                  limitingValue: result.limitingValue,
+                  iterations: result.iterations,
+                  baselineMaxVoltagePu: result.baselineMaxVoltagePu,
+                  baselineMinVoltagePu: result.baselineMinVoltagePu,
+                },
+                null,
+                2,
+              ),
+            },
+          ],
+        };
+      },
+    ),
   );
 
   server.tool(
@@ -807,43 +824,46 @@ export function registerPowerGridTools(server: McpServer, ctx: ServerContext): v
         .describe("Available spare capacity on adjacent feeder in kW (default: 4000.0)"),
       manualRepairHours: z.number().optional().describe("Manual utility repair crew MTTR in hours (default: 2.5)"),
     },
-    async ({ circuitContent, faultedLine, tieLineName, adjacentFeederCapacityKw, manualRepairHours }) => {
-      const { parseOpenDss, solveFlisr } = await import("@modelscript/opendss");
-      const deck = parseOpenDss(circuitContent);
-      const opts: {
-        tieLineName?: string;
-        adjacentFeederCapacityKw?: number;
-        manualRepairHours?: number;
-      } = {};
-      if (tieLineName !== undefined) opts.tieLineName = tieLineName;
-      if (adjacentFeederCapacityKw !== undefined) opts.adjacentFeederCapacityKw = adjacentFeederCapacityKw;
-      if (manualRepairHours !== undefined) opts.manualRepairHours = manualRepairHours;
-      const result = solveFlisr(deck, faultedLine, opts);
-      return {
-        content: [
-          {
-            type: "text" as const,
-            text: JSON.stringify(
-              {
-                success: true,
-                faultedLine: result.faultedLine,
-                restorationSuccess: result.restorationSuccess,
-                isolatedLineNames: result.isolatedLineNames,
-                upstreamRestoredBuses: result.upstreamRestoredBuses,
-                downstreamRestoredBuses: result.downstreamRestoredBuses,
-                tieSwitchOperated: result.tieSwitchOperated,
-                customersRestoredUpstream: result.customersRestoredUpstream,
-                customersRestoredDownstream: result.customersRestoredDownstream,
-                customersRemainingUnserved: result.customersRemainingUnserved,
-                customerInterruptionHoursSaved: result.customerInterruptionHoursSaved,
-              },
-              null,
-              2,
-            ),
-          },
-        ],
-      };
-    },
+    withSandbox(
+      "opendss_simulate_flisr",
+      async ({ circuitContent, faultedLine, tieLineName, adjacentFeederCapacityKw, manualRepairHours }) => {
+        const { parseOpenDss, solveFlisr } = await import("@modelscript/opendss");
+        const deck = parseOpenDss(circuitContent);
+        const opts: {
+          tieLineName?: string;
+          adjacentFeederCapacityKw?: number;
+          manualRepairHours?: number;
+        } = {};
+        if (tieLineName !== undefined) opts.tieLineName = tieLineName;
+        if (adjacentFeederCapacityKw !== undefined) opts.adjacentFeederCapacityKw = adjacentFeederCapacityKw;
+        if (manualRepairHours !== undefined) opts.manualRepairHours = manualRepairHours;
+        const result = solveFlisr(deck, faultedLine, opts);
+        return {
+          content: [
+            {
+              type: "text" as const,
+              text: JSON.stringify(
+                {
+                  success: true,
+                  faultedLine: result.faultedLine,
+                  restorationSuccess: result.restorationSuccess,
+                  isolatedLineNames: result.isolatedLineNames,
+                  upstreamRestoredBuses: result.upstreamRestoredBuses,
+                  downstreamRestoredBuses: result.downstreamRestoredBuses,
+                  tieSwitchOperated: result.tieSwitchOperated,
+                  customersRestoredUpstream: result.customersRestoredUpstream,
+                  customersRestoredDownstream: result.customersRestoredDownstream,
+                  customersRemainingUnserved: result.customersRemainingUnserved,
+                  customerInterruptionHoursSaved: result.customerInterruptionHoursSaved,
+                },
+                null,
+                2,
+              ),
+            },
+          ],
+        };
+      },
+    ),
   );
 
   server.tool(
@@ -941,7 +961,7 @@ export function registerPowerGridTools(server: McpServer, ctx: ServerContext): v
     {
       atpDeck: z.string().describe("ATP-EMTP card deck text (.atp, .dat)"),
     },
-    async ({ atpDeck }) => {
+    withSandbox("atp_simulate_transient", async ({ atpDeck }) => {
       try {
         const atpCase = parseAtp(atpDeck);
         const result = simulateAtpCase(atpCase);
@@ -975,7 +995,7 @@ export function registerPowerGridTools(server: McpServer, ctx: ServerContext): v
           content: [{ type: "text" as const, text: `ATP transient simulation error: ${getErrorMessage(err)}` }],
         };
       }
-    },
+    }),
   );
 
   // ── dnp3_process_telemetry ──────────────────────────────────────────────

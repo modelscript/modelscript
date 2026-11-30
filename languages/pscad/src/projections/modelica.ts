@@ -105,14 +105,56 @@ export function pscadToModelica(project: PscxProject): string {
     const nPin = busPin(b.toBus);
 
     if (b.kind === "switch" && (b.openTimeSec !== undefined || b.closeTimeSec !== undefined)) {
-      const tSwitch = b.openTimeSec ?? b.closeTimeSec ?? 0.1;
       const rOn = Math.max(1e-5, b.resistanceOhm < 1 ? b.resistanceOhm : 0.001);
-      declarations.push(`  // Timed Circuit Breaker ${b.id} (t_open=${b.openTimeSec ?? "inf"}s)`);
-      declarations.push(
-        `  Modelica.Blocks.Sources.BooleanStep ${id}_trip(startTime = ${tSwitch}, startValue = false);`,
-      );
-      declarations.push(`  Modelica.Electrical.Analog.Ideal.IdealOpeningSwitch ${id}(Ron = ${rOn}, Goff = 1e-9);`);
-      equations.push(`  connect(${id}_trip.y, ${id}.control);`);
+      if (b.closeTimeSec !== undefined && b.openTimeSec === undefined) {
+        declarations.push(`  // Timed Closing Switch ${b.id} (t_close=${b.closeTimeSec}s)`);
+        declarations.push(
+          `  Modelica.Blocks.Sources.BooleanStep ${id}_cmd(startTime = ${b.closeTimeSec}, startValue = false);`,
+        );
+        declarations.push(`  Modelica.Electrical.Analog.Ideal.IdealClosingSwitch ${id}(Ron = ${rOn}, Goff = 1e-9);`);
+        equations.push(`  connect(${id}_cmd.y, ${id}.control);`);
+      } else if (b.openTimeSec !== undefined && b.closeTimeSec === undefined) {
+        declarations.push(`  // Timed Circuit Breaker ${b.id} (t_open=${b.openTimeSec}s)`);
+        declarations.push(
+          `  Modelica.Blocks.Sources.BooleanStep ${id}_trip(startTime = ${b.openTimeSec}, startValue = false);`,
+        );
+        declarations.push(`  Modelica.Electrical.Analog.Ideal.IdealOpeningSwitch ${id}(Ron = ${rOn}, Goff = 1e-9);`);
+        equations.push(`  connect(${id}_trip.y, ${id}.control);`);
+      } else {
+        const tOpen = b.openTimeSec!;
+        const tClose = b.closeTimeSec!;
+        if (tOpen <= tClose) {
+          declarations.push(`  // Auto-Reclosing Breaker ${b.id} (open=${tOpen}s, close=${tClose}s)`);
+          declarations.push(
+            `  Modelica.Blocks.Sources.BooleanStep ${id}_trip(startTime = ${tOpen}, startValue = false);`,
+          );
+          declarations.push(
+            `  Modelica.Blocks.Sources.BooleanStep ${id}_closeStep(startTime = ${tClose}, startValue = false);`,
+          );
+          declarations.push(`  Modelica.Blocks.Logical.Not ${id}_notClose;`);
+          declarations.push(`  Modelica.Blocks.Logical.And ${id}_gate;`);
+          declarations.push(`  Modelica.Electrical.Analog.Ideal.IdealOpeningSwitch ${id}(Ron = ${rOn}, Goff = 1e-9);`);
+          equations.push(`  connect(${id}_closeStep.y, ${id}_notClose.u);`);
+          equations.push(`  connect(${id}_trip.y, ${id}_gate.u1);`);
+          equations.push(`  connect(${id}_notClose.y, ${id}_gate.u2);`);
+          equations.push(`  connect(${id}_gate.y, ${id}.control);`);
+        } else {
+          declarations.push(`  // Energize-and-Trip Breaker ${b.id} (close=${tClose}s, open=${tOpen}s)`);
+          declarations.push(
+            `  Modelica.Blocks.Sources.BooleanStep ${id}_closeStep(startTime = ${tClose}, startValue = false);`,
+          );
+          declarations.push(
+            `  Modelica.Blocks.Sources.BooleanStep ${id}_trip(startTime = ${tOpen}, startValue = false);`,
+          );
+          declarations.push(`  Modelica.Blocks.Logical.Not ${id}_notOpen;`);
+          declarations.push(`  Modelica.Blocks.Logical.And ${id}_gate;`);
+          declarations.push(`  Modelica.Electrical.Analog.Ideal.IdealClosingSwitch ${id}(Ron = ${rOn}, Goff = 1e-9);`);
+          equations.push(`  connect(${id}_trip.y, ${id}_notOpen.u);`);
+          equations.push(`  connect(${id}_closeStep.y, ${id}_gate.u1);`);
+          equations.push(`  connect(${id}_notOpen.y, ${id}_gate.u2);`);
+          equations.push(`  connect(${id}_gate.y, ${id}.control);`);
+        }
+      }
       equations.push(`  connect(${pPin}, ${id}.p);`);
       equations.push(`  connect(${id}.n, ${nPin});`);
     } else if (b.resistanceOhm > 0 && b.inductanceH > 0 && b.capacitanceF > 0) {
@@ -200,7 +242,7 @@ export function pscadToModelica(project: PscxProject): string {
     const zBase = Math.pow(sm.ratedKvLL * 1e3, 2) / (sm.ratedMva * 1e6);
     const xdSub = sm.xdSub ?? 0.2;
     const lSubH = (xdSub * zBase) / (2 * Math.PI * freq);
-    const vPeak = (sm.ratedKvLL * 1e3 * (sm.fieldVoltagePu ?? 1.05)).toFixed(1);
+    const vPeak = (((sm.ratedKvLL * 1e3 * Math.SQRT2) / Math.sqrt(3)) * (sm.fieldVoltagePu ?? 1.05)).toFixed(1);
 
     declarations.push(
       `  // Synchronous Machine ${sm.id}: ${sm.ratedMva} MVA, ${sm.ratedKvLL} kV, Xd''=${xdSub} pu, H=${sm.hInertiaSec ?? 3.5} s`,
@@ -237,7 +279,7 @@ export function pscadToModelica(project: PscxProject): string {
   // 3d. Declare Power-Electronic Converter Bridges (VSC PWM, 6-Pulse LCC, MMC Thévenin)
   for (const cb of netlist.converterBridges ?? []) {
     const id = cb.id.replace(/[^a-zA-Z0-9_]/g, "_");
-    const vAcPeak = (cb.ratedKvLL * 1e3 * 0.85).toFixed(1);
+    const vAcPeak = (((cb.ratedKvLL * 1e3 * Math.SQRT2) / Math.sqrt(3)) * 0.85).toFixed(1);
     const lArm = cb.armInductanceH ?? 0.015;
     declarations.push(
       `  // Power-Electronic Converter Bridge ${cb.id} (${cb.kind}): ${cb.ratedMva} MVA, Vdc=${cb.vDcNominalKv ?? 400} kV, N_sm=${cb.numSubmodulesPerArm ?? 0}`,
@@ -272,9 +314,21 @@ export function pscadToModelica(project: PscxProject): string {
     declarations.push(`  Modelica.Electrical.Analog.Basic.Resistor ${id}_Rflt(R = ${rFlt});`);
     declarations.push(`  Modelica.Electrical.Analog.Ideal.IdealClosingSwitch ${id}_sw(Ron = 1e-5, Goff = 1e-9);`);
     declarations.push(
-      `  Modelica.Blocks.Sources.BooleanStep ${id}_trig(startTime = ${flt.startSec}, startValue = false);`,
+      `  Modelica.Blocks.Sources.BooleanStep ${id}_trigOn(startTime = ${flt.startSec}, startValue = false);`,
     );
-    equations.push(`  connect(${id}_trig.y, ${id}_sw.control);`);
+    if (Number.isFinite(flt.endSec) && flt.endSec > flt.startSec) {
+      declarations.push(
+        `  Modelica.Blocks.Sources.BooleanStep ${id}_trigOff(startTime = ${flt.endSec}, startValue = false);`,
+      );
+      declarations.push(`  Modelica.Blocks.Logical.Not ${id}_notOff;`);
+      declarations.push(`  Modelica.Blocks.Logical.And ${id}_gate;`);
+      equations.push(`  connect(${id}_trigOff.y, ${id}_notOff.u);`);
+      equations.push(`  connect(${id}_trigOn.y, ${id}_gate.u1);`);
+      equations.push(`  connect(${id}_notOff.y, ${id}_gate.u2);`);
+      equations.push(`  connect(${id}_gate.y, ${id}_sw.control);`);
+    } else {
+      equations.push(`  connect(${id}_trigOn.y, ${id}_sw.control);`);
+    }
     equations.push(`  connect(${busPin(flt.bus)}, ${id}_sw.p);`);
     equations.push(`  connect(${id}_sw.n, ${id}_Rflt.p);`);
     equations.push(`  connect(${id}_Rflt.n, ground.p);`);
@@ -311,10 +365,20 @@ export function pscadToModelica(project: PscxProject): string {
         if (cb.inputs[0]) {
           equations.push(`  connect(${cb.inputs[0].replace(/[^a-zA-Z0-9_]/g, "_")}.y, ${id}.u);`);
         }
-      } else if (cb.kind === "lag" || cb.kind === "leadlag") {
+      } else if (cb.kind === "lag") {
         const k = cb.params["K"] ?? cb.params["G"] ?? 1.0;
         const t = cb.params["T"] ?? cb.params["T2"] ?? 0.05;
         declarations.push(`  Modelica.Blocks.Continuous.FirstOrder ${id}(k = ${k}, T = ${t});`);
+        if (cb.inputs[0]) {
+          equations.push(`  connect(${cb.inputs[0].replace(/[^a-zA-Z0-9_]/g, "_")}.y, ${id}.u);`);
+        }
+      } else if (cb.kind === "leadlag") {
+        const k = cb.params["K"] ?? cb.params["G"] ?? 1.0;
+        const t1 = cb.params["T1"] ?? cb.params["t1"] ?? 0.0;
+        const t2 = cb.params["T2"] ?? cb.params["t2"] ?? cb.params["T"] ?? 0.05;
+        declarations.push(
+          `  Modelica.Blocks.Continuous.TransferFunction ${id}(b = {${k * t1}, ${k}}, a = {${t2}, 1});`,
+        );
         if (cb.inputs[0]) {
           equations.push(`  connect(${cb.inputs[0].replace(/[^a-zA-Z0-9_]/g, "_")}.y, ${id}.u);`);
         }
@@ -327,9 +391,11 @@ export function pscadToModelica(project: PscxProject): string {
         }
       } else if (cb.kind === "compar") {
         const threshold = cb.params["threshold"] ?? cb.params["Threshold"] ?? cb.params["ref"] ?? 0.0;
-        declarations.push(`  Modelica.Blocks.Logical.GreaterThreshold ${id}(threshold = ${threshold});`);
+        declarations.push(`  Modelica.Blocks.Logical.GreaterThreshold ${id}_cmp(threshold = ${threshold});`);
+        declarations.push(`  Modelica.Blocks.Math.BooleanToReal ${id}(realTrue = 1.0, realFalse = 0.0);`);
+        equations.push(`  connect(${id}_cmp.y, ${id}.u);`);
         if (cb.inputs[0]) {
-          equations.push(`  connect(${cb.inputs[0].replace(/[^a-zA-Z0-9_]/g, "_")}.y, ${id}.u);`);
+          equations.push(`  connect(${cb.inputs[0].replace(/[^a-zA-Z0-9_]/g, "_")}.y, ${id}_cmp.u);`);
         }
       }
     }

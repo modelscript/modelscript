@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import assert from "node:assert";
+import fs from "node:fs";
+import path from "node:path";
 import {
   CanvasContextPool,
+  ModelScriptEditorElement,
   ModelScriptEmbed,
   compressEmbedPayload,
   decompressEmbedPayload,
@@ -243,6 +246,213 @@ async function runTests() {
     globalRecord.document = origDocument;
     globalRecord.window = origWindow;
   }
+
+  // 9. Test decompression bomb rejection (> 5 MB inflated payload from small compressed token)
+  const bombPayload: UniversalEmbedPayload = {
+    v: 1,
+    lang: "modelica",
+    code: "A".repeat(5 * 1024 * 1024 + 4096),
+  };
+  const bombToken = compressEmbedPayload(bombPayload);
+  assert.ok(bombToken.length < 100_000, "Compressed bomb token should be well below 2 MB input bound");
+  const bombResult = decompressEmbedPayload(`#m=${bombToken}`);
+  assert.strictEqual(bombResult, null, "Decompression bomb (> 5 MB inflated) must be rejected and return null");
+
+  // 10. Test pendingMessages single-send-on-ready (no duplicate postMessage before EMBED_READY)
+  try {
+    const postedMessages: Array<{ msg: unknown; origin: string }> = [];
+    const mockContentWindow = {
+      postMessage: (msg: unknown, origin: string) => {
+        postedMessages.push({ msg, origin });
+      },
+    };
+    const iframeAttrs = new Map<string, string>();
+    const mockIframe = {
+      src: "",
+      title: "",
+      style: {} as Record<string, string>,
+      contentWindow: mockContentWindow,
+      setAttribute: (name: string, value: string) => iframeAttrs.set(name, value),
+      getAttribute: (name: string) => iframeAttrs.get(name) ?? null,
+      remove: () => {},
+    };
+    const mockContainer = {
+      appendChild: (child: unknown) => child,
+    } as unknown as HTMLElement;
+    const messageListeners = new Set<(ev: MessageEvent) => void>();
+
+    globalRecord.document = {
+      createElement: () => mockIframe,
+    };
+    globalRecord.window = {
+      location: { origin: "https://docs.example.org" },
+      addEventListener: (_type: string, fn: (ev: MessageEvent) => void) => messageListeners.add(fn),
+      removeEventListener: (_type: string, fn: (ev: MessageEvent) => void) => messageListeners.delete(fn),
+    };
+
+    const embed = new ModelScriptEmbed({
+      container: mockContainer,
+      dialect: "modelica",
+      code: "model A end A;",
+      embedOrigin: "https://modelscript.net",
+      title: "Custom Title",
+      readOnly: true,
+      sandbox: "allow-scripts allow-same-origin",
+    });
+
+    assert.strictEqual(mockIframe.title, "Custom Title");
+    assert.strictEqual(mockIframe.getAttribute("sandbox"), "allow-scripts allow-same-origin");
+    assert.ok(mockIframe.src.includes("readOnly=1"), "readOnly option should add readOnly=1 query param");
+
+    // Send before EMBED_READY — should queue ONLY, not post immediately
+    embed.setCode("model B end B;");
+    embed.setTheme("light");
+    assert.strictEqual(postedMessages.length, 0, "Messages before EMBED_READY must be queued, not posted");
+
+    // Simulate EMBED_READY from iframe
+    for (const listener of messageListeners) {
+      listener({
+        origin: "https://modelscript.net",
+        source: mockContentWindow,
+        data: { type: "EMBED_READY", capabilities: [] },
+      } as unknown as MessageEvent);
+    }
+
+    assert.strictEqual(postedMessages.length, 2, "Queued messages should flush exactly once on EMBED_READY");
+    assert.deepStrictEqual(
+      postedMessages.map((p) => (p.msg as { type: string }).type),
+      ["SET_CODE", "SET_THEME"],
+    );
+
+    // Send after EMBED_READY — should post immediately once
+    embed.setView("code");
+    assert.strictEqual(postedMessages.length, 3);
+    assert.strictEqual((postedMessages[2]!.msg as { type: string }).type, "SET_VIEW");
+
+    embed.destroy();
+  } finally {
+    globalRecord.document = origDocument;
+    globalRecord.window = origWindow;
+  }
+
+  // 11. Test ModelScriptEditorElement observed attributes (src, height, controls, read-only)
+  try {
+    const observed = ModelScriptEditorElement.observedAttributes;
+    for (const attr of ["src", "height", "controls", "read-only"]) {
+      assert.ok(observed.includes(attr), `observedAttributes must include '${attr}'`);
+    }
+
+    const createdIframes: Array<{
+      src: string;
+      title: string;
+      style: Record<string, string>;
+      contentWindow: unknown;
+      setAttribute: (k: string, v: string) => void;
+      getAttribute: (k: string) => string | null;
+      remove: () => void;
+    }> = [];
+
+    globalRecord.document = {
+      createElement: (tag: string) => {
+        if (tag === "div") {
+          const children: unknown[] = [];
+          return {
+            style: {} as Record<string, string>,
+            appendChild: (c: unknown) => {
+              children.push(c);
+              return c;
+            },
+            querySelector: () => createdIframes[createdIframes.length - 1] ?? null,
+          };
+        }
+        const attrs = new Map<string, string>();
+        const iframe = {
+          src: "",
+          title: "",
+          style: {} as Record<string, string>,
+          contentWindow: null,
+          setAttribute: (k: string, v: string) => attrs.set(k, v),
+          getAttribute: (k: string) => attrs.get(k) ?? null,
+          remove: () => {},
+        };
+        createdIframes.push(iframe);
+        return iframe;
+      },
+    };
+    globalRecord.window = {
+      location: { origin: "https://wiki.example.org" },
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    };
+
+    const attrs = new Map<string, string>([
+      ["src", "https://modelscript.net/embed/editor#m=testtoken"],
+      ["height", "520px"],
+      ["controls", "none"],
+      ["read-only", ""],
+    ]);
+    let shadowContainer: { style: Record<string, string>; firstElementChild?: unknown } | null = null;
+    class TestElement extends ModelScriptEditorElement {
+      public isConnected = true;
+      public textContent = "";
+      public attachShadow() {
+        const div = globalThis.document.createElement("div") as unknown as {
+          style: Record<string, string>;
+          firstElementChild?: unknown;
+        };
+        shadowContainer = div;
+        return {
+          appendChild: () => div,
+          firstElementChild: div,
+        } as unknown as ShadowRoot;
+      }
+      public getAttribute(name: string) {
+        return attrs.get(name) ?? null;
+      }
+      public hasAttribute(name: string) {
+        return attrs.has(name);
+      }
+    }
+
+    const el = new TestElement();
+    el.connectedCallback();
+    assert.strictEqual(createdIframes.length, 1);
+    const iframe = createdIframes[0]!;
+    assert.strictEqual(iframe.title, "ModelScript Embedded Editor");
+    assert.strictEqual(iframe.style.height, "520px");
+    assert.strictEqual((shadowContainer as unknown as { style: Record<string, string> }).style.height, "520px");
+    assert.ok(iframe.src.startsWith("https://modelscript.net/embed/editor?"));
+    assert.ok(iframe.src.includes("controls=none"));
+    assert.ok(iframe.src.includes("readOnly=1"));
+    assert.ok(iframe.src.endsWith("#m=testtoken"));
+
+    el.attributeChangedCallback("height", "520px", "640px");
+    assert.strictEqual(iframe.style.height, "640px");
+    assert.strictEqual((shadowContainer as unknown as { style: Record<string, string> }).style.height, "640px");
+
+    attrs.set("controls", "all");
+    el.attributeChangedCallback("controls", "none", "all");
+    assert.strictEqual(createdIframes.length, 2);
+    assert.ok(createdIframes[1]!.src.includes("controls=all"));
+
+    el.disconnectedCallback();
+  } finally {
+    globalRecord.document = origDocument;
+    globalRecord.window = origWindow;
+  }
+
+  // 12. Verify standalone browser bundle exists and bundles pako inline
+  const browserBundlePath = path.resolve(import.meta.dirname, "../dist/modelscript-embed.browser.js");
+  assert.ok(
+    fs.existsSync(browserBundlePath),
+    `Expected standalone browser bundle at ${browserBundlePath} (run build first)`,
+  );
+  const browserBundleContent = fs.readFileSync(browserBundlePath, "utf8");
+  assert.ok(browserBundleContent.length > 1000, "Standalone browser bundle should be non-empty");
+  assert.ok(
+    !/from\s*["']pako["']/.test(browserBundleContent),
+    "Standalone browser bundle must inline pako rather than leaving a bare module import",
+  );
 
   console.log("✓ All @modelscript/embed unit tests passed successfully!");
 }

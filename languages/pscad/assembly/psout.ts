@@ -3,8 +3,12 @@
 /**
  * AssemblyScript WebAssembly Kernel for PSCAD *.psout binary files.
  *
- * Implements high-performance, zero-copy linear-memory serialization
- * and deserialization for PSCAD V5+ binary paged waveform containers.
+ * Implements multi-page MHI v5 `.psout` binary serialization & deserialization:
+ * - Chained multi-page CallTable, TraceMap, VarList, RootDir, StringTable, and DescPage pointer tables
+ * - Support for > 15,616 samples (40,000+ samples) and >= 40 traces (50+ traces)
+ * - VAR_TYPE_REAL64, VAR_TYPE_REAL32, and VAR_TYPE_INT32
+ * - Dynamic pageSize / bytesPerSample
+ * - Multi-run indexing
  */
 
 // =============================================================================
@@ -70,6 +74,11 @@ export function psout_get_buffer_len(): u32 {
   return g_output_buf_len;
 }
 
+function getBytesPerSample(varType: u32): u32 {
+  if (varType == VAR_TYPE_REAL32 || varType == VAR_TYPE_INT32) return 4;
+  return 8;
+}
+
 // =============================================================================
 // Deserialization (Reading .psout)
 // =============================================================================
@@ -82,7 +91,9 @@ class ParsedCall {
   descPage: u32 = 0;
   sampleCount: u32 = 0;
   domainCallId: u32 = 0;
+  varType: u32 = VAR_TYPE_REAL64;
   order: u32 = 0;
+  runIndex: u32 = 0;
 }
 
 let g_parsed_calls: Array<ParsedCall> | null = null;
@@ -104,7 +115,7 @@ export function psout_decode(ptr: usize, len: u32): i32 {
     return ERR_INVALID_MAGIC;
   }
 
-  // 2. Verify Floating Point Constants (byte order / endianness)
+  // 2. Verify Floating Point Constants
   const d1 = load<f64>(ptr + 16);
   const d2 = load<f64>(ptr + 24);
   const d3 = load<f64>(ptr + 32);
@@ -123,10 +134,14 @@ export function psout_decode(ptr: usize, len: u32): i32 {
   const pageSizeVal = <u32>load<u64>(ptr + 64);
   const pageCountVal = <u32>load<u64>(ptr + 88);
   g_parsed_page_size = pageSizeVal > 0 ? pageSizeVal : DEFAULT_PAGE_SIZE;
-  g_parsed_page_count = pageCountVal;
+  const ps = g_parsed_page_size;
+  const computedPages = <u32>(len / ps);
+  g_parsed_page_count = pageCountVal > 0 && pageCountVal <= computedPages ? pageCountVal : computedPages;
   g_parsed_created = load<i64>(ptr + 136);
   g_parsed_modified = load<i64>(ptr + 144);
-  g_parsed_num_runs = 1;
+
+  const rawRuns = len >= 164 ? load<u32>(ptr + 160) : 1;
+  g_parsed_num_runs = rawRuns > 0 && rawRuns < 1024 ? rawRuns : 1;
 
   if (g_parsed_calls == null) {
     g_parsed_calls = new Array<ParsedCall>();
@@ -134,15 +149,23 @@ export function psout_decode(ptr: usize, len: u32): i32 {
     g_parsed_calls!.length = 0;
   }
 
-  const ps = g_parsed_page_size;
+  // 4. Read multi-page Call Table starting at callTablePage (default 2)
+  let callTablePage: u32 = <u32>load<u64>(ptr + 104);
+  if (callTablePage == 0 || callTablePage >= g_parsed_page_count) {
+    callTablePage = 2;
+  }
+  const visitedCallPages = new Set<u32>();
+  let globalOrder: u32 = 0;
+  const maxEntriesPerCallPage = (ps - 16) / 24;
 
-  // 4. Read Call Table from Page 2 (offset = 2 * ps)
-  if (<usize>(3 * ps) <= <usize>len) {
-    const page2Offset: usize = ptr + <usize>(2 * ps);
-    const callCount = load<u32>(page2Offset);
-    let entryOffset = page2Offset + 16;
-    const maxEntries = (ps - 16) / 24;
-    const countToRead = callCount < maxEntries ? callCount : maxEntries;
+  while (callTablePage > 0 && callTablePage < g_parsed_page_count && !visitedCallPages.has(callTablePage)) {
+    visitedCallPages.add(callTablePage);
+    if (<usize>((callTablePage + 1) * ps) > <usize>len) break;
+    const pageOffset: usize = ptr + <usize>(callTablePage * ps);
+    const callCountOnPage = load<u32>(pageOffset + 0);
+    const nextCallPage = load<u32>(pageOffset + 4);
+    const countToRead = callCountOnPage < maxEntriesPerCallPage ? callCountOnPage : maxEntriesPerCallPage;
+    let entryOffset = pageOffset + 16;
 
     for (let i: u32 = 0; i < countToRead; i++) {
       const cId = load<u32>(entryOffset + 0);
@@ -156,63 +179,83 @@ export function psout_decode(ptr: usize, len: u32): i32 {
         call.parentId = pId;
         call.varListPage = varListPage;
         call.callType = cType > 0 ? cType : CALL_TYPE_TRACE;
-        call.order = i;
+        call.order = globalOrder++;
         g_parsed_calls!.push(call);
       }
       entryOffset += 24;
     }
+
+    callTablePage = nextCallPage;
   }
 
-  // 5. Read Trace Map from Run 0 Trace index or Page 9 fallback
-  let traceMapPage: u32 = 0;
-  if (len >= 176) {
-    traceMapPage = load<u32>(ptr + 172);
-  }
-  if (traceMapPage == 0 || traceMapPage >= g_parsed_page_count) {
-    traceMapPage = 9; // Cigre.psout fallback
-  }
-
-  if (<usize>((traceMapPage + 1) * ps) <= <usize>len) {
-    const pageOffset: usize = ptr + <usize>(traceMapPage * ps);
-    let traceMapOff: usize = pageOffset + 8;
-    const pageEnd: usize = pageOffset + <usize>ps;
-
-    while (traceMapOff + 12 <= pageEnd) {
-      const tCallId = load<u32>(traceMapOff + 0);
-      const tDescPage = load<u32>(traceMapOff + 4);
-      if (tCallId == 0 && tDescPage == 0) break;
-
-      if (tDescPage > 0 && tDescPage < g_parsed_page_count) {
-        const descOffset: usize = ptr + <usize>(tDescPage * ps);
-        if (<usize>((tDescPage + 1) * ps) <= <usize>len) {
-          const domainId = load<u32>(descOffset + 28);
-          const sampleCount = load<u32>(descOffset + 36);
-
-          // Find or create parsed call
-          let found: ParsedCall | null = null;
-          for (let i = 0; i < g_parsed_calls!.length; i++) {
-            if (g_parsed_calls![i].id == tCallId) {
-              found = g_parsed_calls![i];
-              break;
-            }
-          }
-
-          if (found == null) {
-            found = new ParsedCall();
-            found.id = tCallId;
-            found.parentId = 1;
-            found.callType = CALL_TYPE_TRACE;
-            found.order = <u32>g_parsed_calls!.length;
-            g_parsed_calls!.push(found);
-          }
-
-          found.callType = CALL_TYPE_TRACE;
-          found.descPage = tDescPage;
-          found.sampleCount = sampleCount;
-          found.domainCallId = domainId;
-        }
+  // 5. Read multi-run, multi-page Trace Maps
+  for (let r: u32 = 0; r < g_parsed_num_runs; r++) {
+    let traceMapPage: u32 = 0;
+    const runRecOff: usize = 164 + <usize>(r * 16);
+    if (<usize>len >= runRecOff + 12) {
+      traceMapPage = load<u32>(ptr + runRecOff + 8);
+    }
+    if ((traceMapPage == 0 || traceMapPage >= g_parsed_page_count) && r == 0) {
+      const hdrTracePage = <u32>load<u64>(ptr + 128);
+      if (hdrTracePage > 0 && hdrTracePage < g_parsed_page_count) {
+        traceMapPage = hdrTracePage;
+      } else {
+        traceMapPage = 9;
       }
-      traceMapOff += 12;
+    }
+
+    const visitedMapPages = new Set<u32>();
+    while (traceMapPage > 0 && traceMapPage < g_parsed_page_count && !visitedMapPages.has(traceMapPage)) {
+      visitedMapPages.add(traceMapPage);
+      if (<usize>((traceMapPage + 1) * ps) > <usize>len) break;
+      const pageOffset: usize = ptr + <usize>(traceMapPage * ps);
+      const nextTraceMapPage = load<u32>(pageOffset + 0);
+      let traceMapOff: usize = pageOffset + 8;
+      const pageEnd: usize = pageOffset + <usize>ps;
+
+      while (traceMapOff + 12 <= pageEnd) {
+        const tCallId = load<u32>(traceMapOff + 0);
+        const tDescPage = load<u32>(traceMapOff + 4);
+        if (tCallId == 0 && tDescPage == 0) break;
+
+        if (tDescPage > 0 && tDescPage < g_parsed_page_count) {
+          if (<usize>((tDescPage + 1) * ps) <= <usize>len) {
+            const descOffset: usize = ptr + <usize>(tDescPage * ps);
+            const varType = load<u32>(descOffset + 24);
+            const domainId = load<u32>(descOffset + 28);
+            const sampleCount = load<u32>(descOffset + 36);
+
+            let found: ParsedCall | null = null;
+            if (r == 0) {
+              for (let i = 0; i < g_parsed_calls!.length; i++) {
+                if (g_parsed_calls![i].id == tCallId) {
+                  found = g_parsed_calls![i];
+                  break;
+                }
+              }
+            }
+            if (found == null) {
+              found = new ParsedCall();
+              found.id = tCallId;
+              found.parentId = 1;
+              found.callType = CALL_TYPE_TRACE;
+              found.order = <u32>g_parsed_calls!.length;
+              found.runIndex = r;
+              g_parsed_calls!.push(found);
+            }
+
+            found.callType = CALL_TYPE_TRACE;
+            found.descPage = tDescPage;
+            found.sampleCount = sampleCount;
+            found.domainCallId = domainId;
+            found.varType = varType > 0 ? varType : VAR_TYPE_REAL64;
+            found.runIndex = r;
+          }
+        }
+        traceMapOff += 12;
+      }
+
+      traceMapPage = nextTraceMapPage;
     }
   }
 
@@ -270,40 +313,17 @@ export function psout_get_call_varlist_page(idx: u32): u32 {
   return g_parsed_calls![idx].varListPage;
 }
 
-// Copy raw trace f64 samples from consecutive pages into a host buffer
-export function psout_read_samples_from_page(
-  filePtr: usize,
-  fileLen: u32,
-  startPage: u32,
-  numPages: u32,
-  outSamplesPtr: usize,
-  maxSamples: u32
-): u32 {
-  if (filePtr == 0 || outSamplesPtr == 0 || startPage >= g_parsed_page_count) return 0;
-
-  const ps = g_parsed_page_size;
-  const doublesPerPage = ps / 8;
-  let copied: u32 = 0;
-
-  for (let p: u32 = 0; p < numPages; p++) {
-    const pageIndex = startPage + p;
-    if (pageIndex >= g_parsed_page_count) break;
-
-    const pageOffset: usize = <usize>(pageIndex * ps);
-    if (pageOffset + <usize>ps > <usize>fileLen) break;
-
-    const remaining = maxSamples - copied;
-    const toCopy = remaining < doublesPerPage ? remaining : doublesPerPage;
-    if (toCopy == 0) break;
-
-    memory.copy(outSamplesPtr + <usize>(copied * 8), filePtr + pageOffset, <usize>(toCopy * 8));
-    copied += toCopy;
-  }
-
-  return copied;
+export function psout_get_call_var_type(idx: u32): u32 {
+  if (g_parsed_calls == null || idx >= <u32>g_parsed_calls!.length) return VAR_TYPE_REAL64;
+  return g_parsed_calls![idx].varType;
 }
 
-// Read all samples for a specific trace Call ID using its descriptor data-page table
+export function psout_get_call_run_index(idx: u32): u32 {
+  if (g_parsed_calls == null || idx >= <u32>g_parsed_calls!.length) return 0;
+  return g_parsed_calls![idx].runIndex;
+}
+
+// Read all samples for a specific trace Call ID across chained descriptor pages and dynamic pageSize / varType
 export function psout_read_samples_for_call(
   filePtr: usize,
   fileLen: u32,
@@ -315,44 +335,73 @@ export function psout_read_samples_for_call(
 
   let descPage: u32 = 0;
   let totalSamples: u32 = 0;
+  let varType: u32 = VAR_TYPE_REAL64;
 
   for (let i = 0; i < g_parsed_calls!.length; i++) {
     if (g_parsed_calls![i].id == callId) {
       descPage = g_parsed_calls![i].descPage;
       totalSamples = g_parsed_calls![i].sampleCount;
+      varType = g_parsed_calls![i].varType;
       break;
     }
   }
 
   const ps = g_parsed_page_size;
-  if (<usize>((descPage + 1) * ps) > <usize>fileLen) return 0;
-  const descOffset: usize = filePtr + <usize>(descPage * ps);
-
+  const bps = getBytesPerSample(varType);
+  const samplesPerPage = ps / bps;
   const samplesToRead = totalSamples < maxSamples ? totalSamples : maxSamples;
   let readCount: u32 = 0;
 
-  for (let chunk: u32 = 0; readCount < samplesToRead; chunk++) {
-    const ptrOffset = descOffset + 44 + <usize>(chunk * 8);
-    if (ptrOffset + 4 > descOffset + <usize>ps) break;
+  let curDescPage = descPage;
+  const visitedDesc = new Set<u32>();
 
-    const dataPage = load<u32>(ptrOffset);
-    if (dataPage == 0 || dataPage >= g_parsed_page_count) break;
+  while (curDescPage > 0 && curDescPage < g_parsed_page_count && readCount < samplesToRead && !visitedDesc.has(curDescPage)) {
+    visitedDesc.add(curDescPage);
+    if (<usize>((curDescPage + 1) * ps) > <usize>fileLen) break;
+    const descOffset: usize = filePtr + <usize>(curDescPage * ps);
+    const nextDescPage = load<u32>(descOffset + 0);
 
-    if (<usize>((dataPage + 1) * ps) > <usize>fileLen) break;
-    const dataOffset: usize = filePtr + <usize>(dataPage * ps);
+    for (let chunk: u32 = 0; readCount < samplesToRead; chunk++) {
+      const ptrOffset = descOffset + 44 + <usize>(chunk * 8);
+      if (ptrOffset + 4 > descOffset + <usize>ps) break;
 
-    const remaining = samplesToRead - readCount;
-    const chunkCount = remaining < 128 ? remaining : 128;
+      const dataPage = load<u32>(ptrOffset);
+      if (dataPage == 0 || dataPage >= g_parsed_page_count) break;
+      if (<usize>((dataPage + 1) * ps) > <usize>lenOrFile(fileLen)) break;
 
-    memory.copy(outSamplesPtr + <usize>(readCount * 8), dataOffset, <usize>(chunkCount * 8));
-    readCount += chunkCount;
+      const dataOffset: usize = filePtr + <usize>(dataPage * ps);
+      const remaining = samplesToRead - readCount;
+      const chunkCount = remaining < samplesPerPage ? remaining : samplesPerPage;
+
+      if (varType == VAR_TYPE_REAL32) {
+        for (let s: u32 = 0; s < chunkCount; s++) {
+          const val = <f64>load<f32>(dataOffset + <usize>(s * 4));
+          store<f64>(outSamplesPtr + <usize>((readCount + s) * 8), val);
+        }
+      } else if (varType == VAR_TYPE_INT32) {
+        for (let s: u32 = 0; s < chunkCount; s++) {
+          const val = <f64>load<i32>(dataOffset + <usize>(s * 4));
+          store<f64>(outSamplesPtr + <usize>((readCount + s) * 8), val);
+        }
+      } else {
+        memory.copy(outSamplesPtr + <usize>(readCount * 8), dataOffset, <usize>(chunkCount * 8));
+      }
+      readCount += chunkCount;
+    }
+
+    curDescPage = nextDescPage;
   }
 
   return readCount;
 }
 
+@inline
+function lenOrFile(fileLen: u32): u32 {
+  return fileLen;
+}
+
 // =============================================================================
-// Serialization (Writing .psout)
+// Serialization (Writing multi-page .psout)
 // =============================================================================
 
 class OutputTrace {
@@ -362,7 +411,9 @@ class OutputTrace {
   group: string = "";
   dataPtr: usize = 0;
   sampleCount: u32 = 0;
-  descPage: u32 = 0;
+  varType: u32 = VAR_TYPE_REAL64;
+  firstDescPage: u32 = 0;
+  numDescPages: u32 = 1;
   startDataPage: u32 = 0;
   numDataPages: u32 = 0;
 }
@@ -371,9 +422,11 @@ let g_writer_traces: Array<OutputTrace> | null = null;
 let g_writer_time_ptr: usize = 0;
 let g_writer_time_count: u32 = 0;
 let g_writer_page_size: u32 = 1024;
+let g_writer_var_type: u32 = VAR_TYPE_REAL64;
 
 export function psout_writer_init(pageSize: u32): void {
   g_writer_page_size = pageSize > 0 ? pageSize : DEFAULT_PAGE_SIZE;
+  g_writer_var_type = VAR_TYPE_REAL64;
   if (g_writer_traces == null) {
     g_writer_traces = new Array<OutputTrace>();
   } else {
@@ -381,6 +434,11 @@ export function psout_writer_init(pageSize: u32): void {
   }
   g_writer_time_ptr = 0;
   g_writer_time_count = 0;
+}
+
+export function psout_writer_set_var_type(varType: u32): void {
+  g_writer_var_type =
+    varType == VAR_TYPE_REAL32 || varType == VAR_TYPE_INT32 ? varType : VAR_TYPE_REAL64;
 }
 
 export function psout_writer_set_time(dataPtr: usize, count: u32): void {
@@ -409,173 +467,229 @@ export function psout_writer_add_trace(
   t.group = readAsciiString(groupPtr, groupLen);
   t.dataPtr = dataPtr;
   t.sampleCount = count;
-  t.descPage = 0;
-  t.startDataPage = 0;
-  t.numDataPages = 0;
-
+  t.varType = g_writer_var_type;
   g_writer_traces!.push(t);
   return t.callId;
 }
 
 export function psout_writer_build(createdEpochSec: i64): u32 {
   const pageSize = g_writer_page_size;
-  const doublesPerPage = pageSize / 8; // 128 doubles per 1024-byte page
+  const doublesPerPage = pageSize / 8;
+  const ptrsPerDescPage = (pageSize - 44) / 8;
+  const callsPerCallPage = (pageSize - 16) / 24;
+  const mapEntriesPerPage = (pageSize - 8) / 12;
   const numTraces = g_writer_traces != null ? g_writer_traces!.length : 0;
+  const totalCalls: u32 = <u32>(3 + numTraces);
 
-  // Calculate string table byte length dynamically to prevent page overflow
-  let stringBytes: u32 = 256; // Root, Time, Voltages
+  // Page 0: Header, Page 1: Root Call (RootDir), Page 2+: multi-page CallTable
+  const callTableStartPage: u32 = 2;
+  const numCallPages: u32 = (totalCalls + callsPerCallPage - 1) / callsPerCallPage;
+
+  // String table pages
+  let stringBytes: u32 = 256;
   for (let i = 0; i < numTraces; i++) {
     const tr = g_writer_traces![i];
     stringBytes += 64 + <u32>(tr.name.length * 2 + tr.unit.length + tr.group.length + 32);
   }
   const stringPages: u32 = (stringBytes + pageSize - 1) / pageSize;
-  const stringStartPage: u32 = 3;
+  const stringStartPage: u32 = callTableStartPage + numCallPages;
+
+  // VarList page
   const varListPage: u32 = stringStartPage + stringPages;
-  const traceMapPage: u32 = varListPage + 1;
-  const timeDescPage: u32 = traceMapPage + 1;
-  const firstChannelDescPage: u32 = timeDescPage + 1;
-  let curPage: u32 = firstChannelDescPage + <u32>numTraces;
 
-  // Time data pages
-  const timePages = (g_writer_time_count + doublesPerPage - 1) / doublesPerPage;
-  const timeStartPage = curPage;
-  curPage += timePages;
+  // Multi-page TraceMap
+  const traceMapStartPage: u32 = varListPage + 1;
+  const totalMapEntries: u32 = <u32>(1 + numTraces);
+  const numTraceMapPages: u32 = (totalMapEntries + mapEntriesPerPage - 1) / mapEntriesPerPage;
 
-  // Channel trace data pages
+  let curPage: u32 = traceMapStartPage + numTraceMapPages;
+
+  // Time descriptor pages (always REAL64)
+  const timeDataPages = (g_writer_time_count + doublesPerPage - 1) / doublesPerPage;
+  const timeDescPages = timeDataPages > 0 ? (timeDataPages + ptrsPerDescPage - 1) / ptrsPerDescPage : 1;
+  const timeDescStartPage = curPage;
+  curPage += timeDescPages;
+
+  // Channel descriptor pages (chained when samples > ptrsPerDescPage * samplesPerPage)
   for (let i = 0; i < numTraces; i++) {
     const tr = g_writer_traces![i];
-    tr.descPage = <u32>(firstChannelDescPage + i);
-    const trPages = (tr.sampleCount + doublesPerPage - 1) / doublesPerPage;
+    const bps = getBytesPerSample(tr.varType);
+    const samplesPerPage = pageSize / bps;
+    const trDataPages = (tr.sampleCount + samplesPerPage - 1) / samplesPerPage;
+    const trDescPages = trDataPages > 0 ? (trDataPages + ptrsPerDescPage - 1) / ptrsPerDescPage : 1;
+    tr.numDataPages = trDataPages;
+    tr.numDescPages = trDescPages;
+    tr.firstDescPage = curPage;
+    curPage += trDescPages;
+  }
+
+  // Time data pages
+  const timeStartPage = curPage;
+  curPage += timeDataPages;
+
+  // Channel data pages
+  for (let i = 0; i < numTraces; i++) {
+    const tr = g_writer_traces![i];
     tr.startDataPage = curPage;
-    tr.numDataPages = trPages;
-    curPage += trPages;
+    curPage += tr.numDataPages;
   }
 
   const totalPages = curPage;
   const totalFileSize = totalPages * pageSize;
 
-  // Allocate destination buffer
   const buf = heap.alloc(<usize>totalFileSize);
   memory.fill(buf, 0, <usize>totalFileSize);
   g_output_buf_ptr = buf;
   g_output_buf_len = totalFileSize;
 
-  // 1. Write Header to Page 0
+  // 1. Page 0 Header
   store<u64>(buf + 0, GUID_PART_0);
   store<u64>(buf + 8, GUID_PART_1);
   store<f64>(buf + 16, VERIFY_FLOAT_1);
   store<f64>(buf + 24, VERIFY_FLOAT_2);
   store<f64>(buf + 32, VERIFY_FLOAT_3);
   store<f64>(buf + 40, VERIFY_FLOAT_4);
-  store<u32>(buf + 48, 1); // version
-  store<u32>(buf + 52, 1); // page size code (1 = 1024)
+  store<u32>(buf + 48, 1);
+  store<u32>(buf + 52, pageSize >= 4096 ? 3 : pageSize >= 2048 ? 2 : 1);
   store<u64>(buf + 56, <u64>HEADER_SIZE);
   store<u64>(buf + 64, <u64>pageSize);
-  store<u64>(buf + 72, <u64>1048576); // reserve size
-  store<u64>(buf + 80, <u64>44);      // growth rate
+  store<u64>(buf + 72, <u64>1048576);
+  store<u64>(buf + 80, <u64>44);
   store<u64>(buf + 88, <u64>totalPages);
-  store<u64>(buf + 96, <u64>1);               // Root Call page = 1
-  store<u64>(buf + 104, <u64>2);              // Run Index page = 2
-  store<u64>(buf + 112, <u64>stringStartPage); // String Table page
-  store<u64>(buf + 120, <u64>varListPage);     // Var List page
-  store<u64>(buf + 128, <u64>traceMapPage);    // Run metadata / Trace Map page
+  store<u64>(buf + 96, <u64>1);
+  store<u64>(buf + 104, <u64>callTableStartPage);
+  store<u64>(buf + 112, <u64>stringStartPage);
+  store<u64>(buf + 120, <u64>varListPage);
+  store<u64>(buf + 128, <u64>traceMapStartPage);
   store<i64>(buf + 136, createdEpochSec);
   store<i64>(buf + 144, createdEpochSec);
   store<u64>(buf + 152, 0);
 
-  // Run 0 metadata at offset 160 of Page 0
-  store<u32>(buf + 160, 1);            // 1 run
-  store<u32>(buf + 164, varListPage);  // varlist page
+  // Run 0 index entry at offset 160
+  store<u32>(buf + 160, 1);
+  store<u32>(buf + 164, varListPage);
   store<u32>(buf + 168, 0);
-  store<u32>(buf + 172, traceMapPage); // trace map page
+  store<u32>(buf + 172, traceMapStartPage);
 
-  // 2. Write Page 1 (Root Call: "Root")
+  // 2. Page 1 Root Call
   const p1 = buf + <usize>(1 * pageSize);
   store<u32>(p1 + 0, CALL_TYPE_ROOT);
-  store<u32>(p1 + 4, 1); // ID = 1
+  store<u32>(p1 + 4, 1);
   store<u32>(p1 + 8, stringStartPage);
+  store<u32>(p1 + 12, totalCalls);
 
-  // 3. Write Page 2 (Call Table entries: 24 bytes each)
-  const p2 = buf + <usize>(2 * pageSize);
-  store<u32>(p2 + 0, <u32>(3 + numTraces)); // Call Count
-  let entryOff = p2 + 16;
+  // 3. Multi-page CallTable
+  for (let cp: u32 = 0; cp < numCallPages; cp++) {
+    const pOff = buf + <usize>((callTableStartPage + cp) * pageSize);
+    const startIdx = cp * callsPerCallPage;
+    const rem = totalCalls - startIdx;
+    const cnt = rem < callsPerCallPage ? rem : callsPerCallPage;
+    const nextCp = cp + 1 < numCallPages ? callTableStartPage + cp + 1 : 0;
+    store<u32>(pOff + 0, cnt);
+    store<u32>(pOff + 4, nextCp);
+    let eOff = pOff + 16;
 
-  // Root Call entry (ID 1)
-  store<u32>(entryOff + 0, 1);
-  store<u32>(entryOff + 4, 0);
-  store<u32>(entryOff + 8, varListPage);
-  store<u32>(entryOff + 16, CALL_TYPE_ROOT);
-  entryOff += 24;
-
-  // Time Call entry (ID 3)
-  store<u32>(entryOff + 0, 3);
-  store<u32>(entryOff + 4, 1);
-  store<u32>(entryOff + 8, varListPage);
-  store<u32>(entryOff + 16, CALL_TYPE_TRACE);
-  entryOff += 24;
-
-  // Module entry: Voltages (ID 2)
-  store<u32>(entryOff + 0, 2);
-  store<u32>(entryOff + 4, 1);
-  store<u32>(entryOff + 8, varListPage);
-  store<u32>(entryOff + 16, CALL_TYPE_MODULE);
-  entryOff += 24;
-
-  // Write Trace Call entries
-  for (let i = 0; i < numTraces; i++) {
-    const tr = g_writer_traces![i];
-    store<u32>(entryOff + 0, tr.callId);
-    store<u32>(entryOff + 4, 2); // Parent: Voltages
-    store<u32>(entryOff + 8, varListPage);
-    store<u32>(entryOff + 16, CALL_TYPE_TRACE);
-    entryOff += 24;
-  }
-
-  // 4. Write Trace Map Table ([callId, descPage, 0])
-  const pTraceMap = buf + <usize>(traceMapPage * pageSize);
-  store<u32>(pTraceMap + 0, 0);
-  store<u32>(pTraceMap + 4, 0);
-  let mapOff = pTraceMap + 8;
-
-  // Time trace entry in map
-  store<u32>(mapOff + 0, 3);
-  store<u32>(mapOff + 4, timeDescPage);
-  store<u32>(mapOff + 8, 0);
-  mapOff += 12;
-
-  // Channel traces in map
-  for (let i = 0; i < numTraces; i++) {
-    const tr = g_writer_traces![i];
-    store<u32>(mapOff + 0, tr.callId);
-    store<u32>(mapOff + 4, tr.descPage);
-    store<u32>(mapOff + 8, 0);
-    mapOff += 12;
-  }
-
-  // 5. Write Time Descriptor Page
-  const pTimeDesc = buf + <usize>(timeDescPage * pageSize);
-  store<u32>(pTimeDesc + 8, varListPage);
-  store<u32>(pTimeDesc + 24, VAR_TYPE_REAL64);
-  store<u32>(pTimeDesc + 28, 0);  // domainId = 0 (is domain)
-  store<u32>(pTimeDesc + 36, g_writer_time_count);
-  for (let p: u32 = 0; p < timePages; p++) {
-    store<u32>(pTimeDesc + 44 + <usize>(p * 8), timeStartPage + p);
-  }
-
-  // 6. Write Channel Descriptor Pages
-  for (let i = 0; i < numTraces; i++) {
-    const tr = g_writer_traces![i];
-    const pDesc = buf + <usize>(tr.descPage * pageSize);
-    store<u32>(pDesc + 8, varListPage);
-    store<u32>(pDesc + 24, VAR_TYPE_REAL64);
-    store<u32>(pDesc + 28, 3); // domainId = 3 (time)
-    store<u32>(pDesc + 36, tr.sampleCount);
-    for (let p: u32 = 0; p < tr.numDataPages; p++) {
-      store<u32>(pDesc + 44 + <usize>(p * 8), tr.startDataPage + p);
+    for (let k: u32 = 0; k < cnt; k++) {
+      const idx = startIdx + k;
+      if (idx == 0) {
+        store<u32>(eOff + 0, 1);
+        store<u32>(eOff + 4, 0);
+        store<u32>(eOff + 8, varListPage);
+        store<u32>(eOff + 16, CALL_TYPE_ROOT);
+      } else if (idx == 1) {
+        store<u32>(eOff + 0, 3);
+        store<u32>(eOff + 4, 1);
+        store<u32>(eOff + 8, varListPage);
+        store<u32>(eOff + 16, CALL_TYPE_TRACE);
+      } else if (idx == 2) {
+        store<u32>(eOff + 0, 2);
+        store<u32>(eOff + 4, 1);
+        store<u32>(eOff + 8, varListPage);
+        store<u32>(eOff + 16, CALL_TYPE_MODULE);
+      } else {
+        const tr = g_writer_traces![<i32>(idx - 3)];
+        store<u32>(eOff + 0, tr.callId);
+        store<u32>(eOff + 4, 2);
+        store<u32>(eOff + 8, varListPage);
+        store<u32>(eOff + 16, CALL_TYPE_TRACE);
+      }
+      eOff += 24;
     }
   }
 
-  // 7. Write String Table (Page stringStartPage)
+  // 4. Populate VarList page
+  const pVar = buf + <usize>(varListPage * pageSize);
+  store<u32>(pVar + 0, 0);
+  store<u32>(pVar + 4, 2);
+  let vPos = pVar + 8;
+  vPos = writeVariable(vPos, "Format", "MHI_V5");
+  vPos = writeVariable(vPos, "Description", "Main Simulation Run");
+
+  // 5. Multi-page TraceMap
+  for (let mp: u32 = 0; mp < numTraceMapPages; mp++) {
+    const pOff = buf + <usize>((traceMapStartPage + mp) * pageSize);
+    const nextMp = mp + 1 < numTraceMapPages ? traceMapStartPage + mp + 1 : 0;
+    store<u32>(pOff + 0, nextMp);
+    store<u32>(pOff + 4, 0);
+    let mOff = pOff + 8;
+    const startIdx = mp * mapEntriesPerPage;
+    const rem = totalMapEntries - startIdx;
+    const cnt = rem < mapEntriesPerPage ? rem : mapEntriesPerPage;
+
+    for (let k: u32 = 0; k < cnt; k++) {
+      const idx = startIdx + k;
+      if (idx == 0) {
+        store<u32>(mOff + 0, 3);
+        store<u32>(mOff + 4, timeDescStartPage);
+        store<u32>(mOff + 8, 0);
+      } else {
+        const tr = g_writer_traces![<i32>(idx - 1)];
+        store<u32>(mOff + 0, tr.callId);
+        store<u32>(mOff + 4, tr.firstDescPage);
+        store<u32>(mOff + 8, 0);
+      }
+      mOff += 12;
+    }
+  }
+
+  // 6. Chained Time Descriptor Pages
+  for (let dp: u32 = 0; dp < timeDescPages; dp++) {
+    const pDesc = buf + <usize>((timeDescStartPage + dp) * pageSize);
+    const nextDp = dp + 1 < timeDescPages ? timeDescStartPage + dp + 1 : 0;
+    store<u32>(pDesc + 0, nextDp);
+    store<u32>(pDesc + 8, varListPage);
+    store<u32>(pDesc + 24, VAR_TYPE_REAL64);
+    store<u32>(pDesc + 28, 0);
+    store<u32>(pDesc + 36, dp == 0 ? g_writer_time_count : 0);
+    const pStart = dp * ptrsPerDescPage;
+    const pRem = timeDataPages - pStart;
+    const pCnt = pRem < ptrsPerDescPage ? pRem : ptrsPerDescPage;
+    for (let k: u32 = 0; k < pCnt; k++) {
+      store<u32>(pDesc + 44 + <usize>(k * 8), timeStartPage + pStart + k);
+    }
+  }
+
+  // 7. Chained Channel Descriptor Pages
+  for (let i = 0; i < numTraces; i++) {
+    const tr = g_writer_traces![i];
+    for (let dp: u32 = 0; dp < tr.numDescPages; dp++) {
+      const pDesc = buf + <usize>((tr.firstDescPage + dp) * pageSize);
+      const nextDp = dp + 1 < tr.numDescPages ? tr.firstDescPage + dp + 1 : 0;
+      store<u32>(pDesc + 0, nextDp);
+      store<u32>(pDesc + 8, varListPage);
+      store<u32>(pDesc + 24, tr.varType);
+      store<u32>(pDesc + 28, 3);
+      store<u32>(pDesc + 36, dp == 0 ? tr.sampleCount : 0);
+      const pStart = dp * ptrsPerDescPage;
+      const pRem = tr.numDataPages - pStart;
+      const pCnt = pRem < ptrsPerDescPage ? pRem : ptrsPerDescPage;
+      for (let k: u32 = 0; k < pCnt; k++) {
+        store<u32>(pDesc + 44 + <usize>(k * 8), tr.startDataPage + pStart + k);
+      }
+    }
+  }
+
+  // 8. String Table (across stringPages)
   const pString = buf + <usize>(stringStartPage * pageSize);
   let strPos: usize = pString + 4;
   strPos = writeTaggedString(strPos, "1:Name");
@@ -604,11 +718,11 @@ export function psout_writer_build(createdEpochSec: i64): u32 {
     }
   }
 
-  // 8. Write Time Vector Data Pages
+  // 9. Time Vector Data Pages
   if (g_writer_time_ptr != 0 && g_writer_time_count > 0) {
     let srcOffset = g_writer_time_ptr;
     let remaining = g_writer_time_count;
-    for (let p: u32 = 0; p < timePages; p++) {
+    for (let p: u32 = 0; p < timeDataPages; p++) {
       const dest = buf + <usize>((timeStartPage + p) * pageSize);
       const count = remaining < doublesPerPage ? remaining : doublesPerPage;
       memory.copy(dest, srcOffset, <usize>(count * 8));
@@ -617,17 +731,31 @@ export function psout_writer_build(createdEpochSec: i64): u32 {
     }
   }
 
-  // 9. Write Channel Trace Data Pages
+  // 10. Channel Trace Data Pages (REAL64 / REAL32 / INT32)
   for (let i = 0; i < numTraces; i++) {
     const tr = g_writer_traces![i];
     if (tr.dataPtr != 0 && tr.sampleCount > 0) {
-      let srcOffset = tr.dataPtr;
+      const bps = getBytesPerSample(tr.varType);
+      const samplesPerPage = pageSize / bps;
       let remaining = tr.sampleCount;
+      let sampleIdx: u32 = 0;
       for (let p: u32 = 0; p < tr.numDataPages; p++) {
         const dest = buf + <usize>((tr.startDataPage + p) * pageSize);
-        const count = remaining < doublesPerPage ? remaining : doublesPerPage;
-        memory.copy(dest, srcOffset, <usize>(count * 8));
-        srcOffset += <usize>(count * 8);
+        const count = remaining < samplesPerPage ? remaining : samplesPerPage;
+        if (tr.varType == VAR_TYPE_REAL32) {
+          for (let s: u32 = 0; s < count; s++) {
+            const v = load<f64>(tr.dataPtr + <usize>((sampleIdx + s) * 8));
+            store<f32>(dest + <usize>(s * 4), <f32>v);
+          }
+        } else if (tr.varType == VAR_TYPE_INT32) {
+          for (let s: u32 = 0; s < count; s++) {
+            const v = load<f64>(tr.dataPtr + <usize>((sampleIdx + s) * 8));
+            store<i32>(dest + <usize>(s * 4), <i32>v);
+          }
+        } else {
+          memory.copy(dest, tr.dataPtr + <usize>(sampleIdx * 8), <usize>(count * 8));
+        }
+        sampleIdx += count;
         remaining -= count;
       }
     }
@@ -655,7 +783,6 @@ function writeTaggedString(dest: usize, text: string): usize {
   for (let i: u16 = 0; i < len; i++) {
     store<u8>(dest + 4 + <usize>i, <u8>text.charCodeAt(i));
   }
-  // Align to 4 bytes
   const total: usize = 4 + <usize>len;
   return dest + ((total + 3) & ~3);
 }

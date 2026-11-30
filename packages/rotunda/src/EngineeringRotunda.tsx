@@ -3,6 +3,7 @@
 import { sampleTelemetryFrame } from "@modelscript/cad";
 import { createDefaultAssemblyVisibility } from "@modelscript/cad-viewer/assembly-visibility.js";
 import { AssemblyInspectorPanel } from "@modelscript/cad-viewer/AssemblyInspectorPanel.js";
+import { remapCameraTourToPlinth, type CameraTour } from "@modelscript/cad-viewer/camera-tour.js";
 import { StudioSsaoPass } from "@modelscript/cad-viewer/HeroCadMaterials.js";
 import { SimulatorTelemetryHud } from "@modelscript/cad-viewer/SimulatorTelemetryHud.js";
 import {
@@ -271,6 +272,16 @@ interface RotundaSceneContentsProps {
   onToggleSplitCode: () => void;
   onRequestInspectorTextEdit?: ((req: VrInspectorTextEditRequest) => void) | undefined;
   codeScrollCommand?: { readonly action: "top" | "bottom"; readonly seq: number } | null | undefined;
+  cameraTour?: CameraTour | null | undefined;
+  tourPlaying?: boolean | undefined;
+  tourSpeed?: number | undefined;
+  tourLoop?: boolean | undefined;
+  tourReducedMotion?: boolean | undefined;
+  tourSeekRequest?: { stopIndex: number; nonce: number } | null | undefined;
+  onTourStopChange?: ((stopIndex: number) => void) | undefined;
+  onTourFinish?: (() => void) | undefined;
+  onUserTourInterrupt?: (() => void) | undefined;
+  xrTourTeleportPose?: { position: [number, number, number]; nonce: number } | null | undefined;
 }
 
 function RotundaSceneContents({
@@ -318,6 +329,16 @@ function RotundaSceneContents({
   onToggleSplitCode,
   onRequestInspectorTextEdit,
   codeScrollCommand,
+  cameraTour = null,
+  tourPlaying = false,
+  tourSpeed = 1,
+  tourLoop,
+  tourReducedMotion = false,
+  tourSeekRequest = null,
+  onTourStopChange,
+  onTourFinish,
+  onUserTourInterrupt,
+  xrTourTeleportPose = null,
 }: RotundaSceneContentsProps): React.ReactElement {
   const isInXr = useXR((s) => Boolean(s.session));
   const isArSession = useXR((s) => s.mode === "immersive-ar");
@@ -543,7 +564,12 @@ function RotundaSceneContents({
       <XrDeskHeightAutoCalibrator onCalibrate={handleRecalibrateDeskHeight} />
 
       {/* WebXR Standing Origin, Left-Stick Smooth Locomotion, Snap-Turn & 14m Floor Teleportation */}
-      <XrLocomotionRig scaleMode={state.scaleMode} stockroomOpen={isStockroomOpen} onCue={onCue} />
+      <XrLocomotionRig
+        scaleMode={state.scaleMode}
+        stockroomOpen={isStockroomOpen}
+        xrTourTeleportPose={xrTourTeleportPose}
+        onCue={onCue}
+      />
 
       {/* Native WebXR Controller Gestures (Orbital Flick, Plinth Zoom, Two-Hand Squeeze Explode, A/B/X/Y) */}
       <XrControllerBindings
@@ -851,6 +877,15 @@ function RotundaSceneContents({
           scaleMode={state.scaleMode}
           splitCodeOpen={state.splitCodeOpen}
           enabled={!podiumLocked && !plinthDragging && !diagramLocked}
+          cameraTour={cameraTour}
+          tourPlaying={tourPlaying}
+          tourSpeed={tourSpeed}
+          tourLoop={tourLoop}
+          tourReducedMotion={tourReducedMotion}
+          tourSeekRequest={tourSeekRequest}
+          onTourStopChange={onTourStopChange}
+          onTourFinish={onTourFinish}
+          onUserTourInterrupt={onUserTourInterrupt}
         />
       )}
     </>
@@ -960,6 +995,8 @@ export function EngineeringRotunda({
   onSelectDiagramType,
   onAutoLayout,
   onDiagramEdit,
+  cameraTour = null,
+  initialTourPlaying = false,
 }: EngineeringRotundaProps): React.ReactElement {
   const [codeScrollCommand, setCodeScrollCommand] = useState<{
     readonly action: "top" | "bottom";
@@ -1213,6 +1250,134 @@ export function EngineeringRotunda({
   }, [mode]);
 
   const xrStore = useMemo(() => getSharedXrStore(), []);
+  const [isInXrSession, setIsInXrSession] = useState<boolean>(() => Boolean(xrStore.getState().session));
+  const [prefersReducedMotion, setPrefersReducedMotion] = useState<boolean>(() =>
+    typeof window !== "undefined" && typeof window.matchMedia === "function"
+      ? window.matchMedia("(prefers-reduced-motion: reduce)").matches
+      : false,
+  );
+
+  useEffect(() => {
+    if (typeof window === "undefined" || typeof window.matchMedia !== "function") return;
+    const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
+    setPrefersReducedMotion(mq.matches);
+    const onChange = (ev: MediaQueryListEvent) => setPrefersReducedMotion(ev.matches);
+    mq.addEventListener?.("change", onChange);
+    return () => mq.removeEventListener?.("change", onChange);
+  }, []);
+
+  const plinthPresentation = useMemo(() => getRotundaPlinthPresentation(state.scaleMode), [state.scaleMode]);
+  const remappedTour = useMemo<CameraTour | null>(() => {
+    if (cameraTour && cameraTour.stops.length > 0) {
+      return remapCameraTourToPlinth(cameraTour, plinthPresentation.center, plinthPresentation.scale);
+    }
+    if (!activeModel) return null;
+    const [pcx, pcy, pcz] = plinthPresentation.center;
+    const s = Math.max(0.8, plinthPresentation.scale);
+    const targetY = pcy + Math.max(0.24, s * 0.3);
+    const modelLabel = activeModel.title || "3D Model";
+    return {
+      id: `rotunda-fallback:${activeModel.id}:${state.scaleMode}`,
+      title: `${modelLabel} VR Flythrough`,
+      stops: [
+        {
+          id: "vr-overview",
+          label: `${modelLabel} Overview`,
+          subtitle: activeModel.subtitle,
+          position: [pcx + s * 1.1, targetY + s * 0.55, pcz + s * 1.35],
+          target: [pcx, targetY, pcz],
+          durationSec: 2.3,
+          holdSec: 1.2,
+        },
+        {
+          id: "vr-detail-front",
+          label: "Close Inspection",
+          subtitle: "Plinth foreground angle",
+          position: [pcx - s * 0.85, targetY + s * 0.36, pcz + s * 1.15],
+          target: [pcx, targetY, pcz],
+          durationSec: 2.4,
+          holdSec: 1.2,
+        },
+        {
+          id: "vr-reverse-orbit",
+          label: "Reverse Orbit",
+          subtitle: "360° plinth sweep",
+          position: [pcx - s * 1.05, targetY + s * 0.52, pcz - s * 1.25],
+          target: [pcx, targetY, pcz],
+          durationSec: 2.6,
+          holdSec: 1.0,
+        },
+      ],
+      loop: true,
+    };
+  }, [cameraTour, plinthPresentation.center, plinthPresentation.scale, activeModel, state.scaleMode]);
+
+  const [isTourPlaying, setIsTourPlaying] = useState<boolean>(() =>
+    Boolean(initialTourPlaying && resolvedInitialView === "3d"),
+  );
+  const [activeTourStopIndex, setActiveTourStopIndex] = useState<number>(0);
+  const [tourSpeed, setTourSpeed] = useState<0.5 | 1 | 2>(1);
+  const [tourLoop, setTourLoop] = useState<boolean>(() => remappedTour?.loop ?? true);
+  const [tourSeekRequest, setTourSeekRequest] = useState<{ stopIndex: number; nonce: number } | null>(null);
+  const [xrTourTeleportPose, setXrTourTeleportPose] = useState<{
+    position: [number, number, number];
+    nonce: number;
+  } | null>(null);
+
+  useEffect(() => {
+    setActiveTourStopIndex(0);
+    setTourSeekRequest(null);
+    setTourLoop(remappedTour?.loop ?? true);
+  }, [remappedTour?.id, remappedTour?.loop]);
+
+  // WebXR headset comfort-teleportation loop when flying through stops inside an immersive XR session
+  useEffect(() => {
+    if (
+      !isInXrSession ||
+      !isTourPlaying ||
+      !remappedTour ||
+      remappedTour.stops.length === 0 ||
+      state.activeView !== "3d"
+    ) {
+      return;
+    }
+    const stop = remappedTour.stops[Math.max(0, Math.min(remappedTour.stops.length - 1, activeTourStopIndex))];
+    if (!stop) return;
+    setXrTourTeleportPose((prev) => ({ position: stop.position, nonce: (prev?.nonce ?? 0) + 1 }));
+    const dwellMs = Math.max(900, ((stop.durationSec + (stop.holdSec ?? 1.1)) / tourSpeed) * 1000);
+    const timer = window.setTimeout(() => {
+      const next = activeTourStopIndex + 1;
+      if (next >= remappedTour.stops.length) {
+        if (tourLoop) {
+          setActiveTourStopIndex(0);
+        } else {
+          setIsTourPlaying(false);
+        }
+      } else {
+        setActiveTourStopIndex(next);
+      }
+    }, dwellMs);
+    return () => window.clearTimeout(timer);
+  }, [isInXrSession, isTourPlaying, remappedTour, state.activeView, activeTourStopIndex, tourSpeed, tourLoop]);
+
+  const handleStepTourStop = useCallback(
+    (delta: number) => {
+      if (!remappedTour || remappedTour.stops.length === 0) return;
+      const n = remappedTour.stops.length;
+      const next = (((activeTourStopIndex + delta) % n) + n) % n;
+      setActiveTourStopIndex(next);
+      setTourSeekRequest((prev) => ({ stopIndex: next, nonce: (prev?.nonce ?? 0) + 1 }));
+    },
+    [remappedTour, activeTourStopIndex],
+  );
+
+  const handleStopTour = useCallback(() => {
+    setIsTourPlaying(false);
+  }, []);
+
+  const handleCycleTourSpeed = useCallback(() => {
+    setTourSpeed((prev) => (prev === 1 ? 2 : prev === 2 ? 0.5 : 1));
+  }, []);
   const xrCaps = useXrCapabilities();
   const [webglSupported] = useState<boolean>(detectWebGlSupport);
   const [hudStatus, setHudStatus] = useState<string | null>(null);
@@ -1315,6 +1480,7 @@ export function EngineeringRotunda({
     let prevSession = xrStore.getState().session;
     const unsubscribe = xrStore.subscribe((xrState) => {
       const nextSession = xrState.session;
+      setIsInXrSession(Boolean(nextSession));
       if (prevSession && !nextSession && currentEnvRef.current === "passthrough") {
         dispatch({ type: "setEnvironment", environment: preArEnvironmentRef.current });
       }
@@ -1358,6 +1524,12 @@ export function EngineeringRotunda({
       if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || target?.isContentEditable) return;
 
       if (e.key === "Escape") {
+        if (isTourPlaying) {
+          e.preventDefault();
+          setIsTourPlaying(false);
+          triggerCue("click");
+          return;
+        }
         if (focusedTileIdRef.current) {
           e.preventDefault();
           dispatch({ type: "setFocusedTile", tileId: null });
@@ -1396,6 +1568,12 @@ export function EngineeringRotunda({
       } else if (!e.ctrlKey && !e.metaKey && !e.altKey && (e.key === "b" || e.key === "B")) {
         dispatch({ type: "cycleDeskTheme" });
         triggerCue("click");
+      } else if (e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey && (e.key === "f" || e.key === "F")) {
+        if (state.activeView === "3d" && remappedTour && remappedTour.stops.length > 0) {
+          e.preventDefault();
+          setIsTourPlaying((prev) => !prev);
+          triggerCue("click");
+        }
       } else if (e.key >= "1" && e.key <= "6") {
         const idx = Number(e.key) - 1;
         const env = ROTUNDA_ENVIRONMENTS[idx];
@@ -1406,7 +1584,18 @@ export function EngineeringRotunda({
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [models.length, triggerCue, handleSelectEnvironment, onExitTo2D, xrStore, vrQuickEditOpen, onToggleVrQuickEdit]);
+  }, [
+    models.length,
+    triggerCue,
+    handleSelectEnvironment,
+    onExitTo2D,
+    xrStore,
+    vrQuickEditOpen,
+    onToggleVrQuickEdit,
+    isTourPlaying,
+    state.activeView,
+    remappedTour,
+  ]);
 
   const handleEnterVr = useCallback(() => {
     triggerCue("env");
@@ -1615,6 +1804,16 @@ export function EngineeringRotunda({
                         setInspectorTextDraft(req.currentValue);
                       }}
                       codeScrollCommand={codeScrollCommand}
+                      cameraTour={remappedTour}
+                      tourPlaying={isTourPlaying}
+                      tourSpeed={tourSpeed}
+                      tourLoop={tourLoop}
+                      tourReducedMotion={prefersReducedMotion}
+                      tourSeekRequest={tourSeekRequest}
+                      onTourStopChange={setActiveTourStopIndex}
+                      onTourFinish={handleStopTour}
+                      onUserTourInterrupt={handleStopTour}
+                      xrTourTeleportPose={xrTourTeleportPose}
                     />
                   </Suspense>
                 </XR>
@@ -2058,7 +2257,7 @@ export function EngineeringRotunda({
         </div>
       )}
 
-      {/* Context-Aware Bottom Spatial Control Dock */}
+      {/* Context-Aware Bottom Spatial Control Dock (with stacked VR Flythrough Caption HUD) */}
       {!hideDesktopHud && (
         <RotundaContextDock
           hostedInWorkbench={hostedInWorkbench}
@@ -2089,6 +2288,148 @@ export function EngineeringRotunda({
           availableDiagramViews={availableDiagramViews}
           onSelectDiagramType={onSelectDiagramType}
           onAutoLayout={onAutoLayout}
+          hasTour={Boolean(remappedTour && remappedTour.stops.length > 0)}
+          isTourPlaying={isTourPlaying}
+          onToggleTour={() => {
+            if (!remappedTour || remappedTour.stops.length === 0) return;
+            setIsTourPlaying((prev) => !prev);
+          }}
+          tourCaptionHud={
+            isTourPlaying && remappedTour && remappedTour.stops.length > 0 && state.activeView === "3d"
+              ? (() => {
+                  const safeIdx = Math.max(0, Math.min(remappedTour.stops.length - 1, activeTourStopIndex));
+                  const stop = remappedTour.stops[safeIdx];
+                  if (!stop) return null;
+                  const hudBtnStyle: React.CSSProperties = {
+                    border: "1px solid rgba(148, 163, 184, 0.28)",
+                    background: "rgba(30, 41, 59, 0.78)",
+                    color: "#e2e8f0",
+                    borderRadius: 6,
+                    height: 20,
+                    minWidth: 20,
+                    padding: "0 5px",
+                    fontSize: 11,
+                    fontWeight: 600,
+                    cursor: "pointer",
+                    display: "inline-flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                  };
+                  return (
+                    <div
+                      data-testid="rotunda-tour-caption-hud"
+                      style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: 8,
+                        padding: "4px 8px 4px 10px",
+                        borderRadius: 999,
+                        background: "rgba(9, 15, 29, 0.9)",
+                        border: "1px solid rgba(34, 211, 238, 0.42)",
+                        color: "#e2e8f0",
+                        fontSize: 11.5,
+                        boxShadow: "0 6px 20px rgba(0, 0, 0, 0.42)",
+                        backdropFilter: "blur(10px)",
+                        maxWidth: "min(92vw, 560px)",
+                      }}
+                    >
+                      <span
+                        style={{
+                          fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace",
+                          fontSize: 10.5,
+                          fontWeight: 700,
+                          padding: "1px 6px",
+                          borderRadius: 999,
+                          background: "rgba(8, 145, 178, 0.24)",
+                          color: "#22d3ee",
+                          flexShrink: 0,
+                        }}
+                      >
+                        {safeIdx + 1}/{remappedTour.stops.length}
+                      </span>
+                      <span
+                        style={{ fontWeight: 600, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}
+                      >
+                        {stop.label}
+                      </span>
+                      {stop.subtitle && (
+                        <span
+                          style={{
+                            color: "#94a3b8",
+                            fontSize: 11,
+                            whiteSpace: "nowrap",
+                            overflow: "hidden",
+                            textOverflow: "ellipsis",
+                          }}
+                        >
+                          · {stop.subtitle}
+                        </span>
+                      )}
+                      <div style={{ display: "inline-flex", alignItems: "center", gap: 4, flexShrink: 0 }}>
+                        <button
+                          type="button"
+                          data-testid="rotunda-tour-speed"
+                          aria-label="Cycle VR flythrough speed"
+                          onClick={handleCycleTourSpeed}
+                          style={{
+                            ...hudBtnStyle,
+                            fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace",
+                            fontSize: 10,
+                          }}
+                        >
+                          {tourSpeed}×
+                        </button>
+                        <button
+                          type="button"
+                          data-testid="rotunda-tour-loop"
+                          aria-pressed={tourLoop}
+                          aria-label="Toggle VR flythrough loop"
+                          onClick={() => setTourLoop((v) => !v)}
+                          style={{
+                            ...hudBtnStyle,
+                            background: tourLoop ? "rgba(8, 145, 178, 0.28)" : hudBtnStyle.background,
+                            color: tourLoop ? "#22d3ee" : hudBtnStyle.color,
+                          }}
+                        >
+                          ↻
+                        </button>
+                        {remappedTour.stops.length > 1 && (
+                          <>
+                            <button
+                              type="button"
+                              data-testid="rotunda-tour-prev"
+                              aria-label="Previous VR flythrough stop"
+                              onClick={() => handleStepTourStop(-1)}
+                              style={hudBtnStyle}
+                            >
+                              ‹
+                            </button>
+                            <button
+                              type="button"
+                              data-testid="rotunda-tour-next"
+                              aria-label="Next VR flythrough stop"
+                              onClick={() => handleStepTourStop(1)}
+                              style={hudBtnStyle}
+                            >
+                              ›
+                            </button>
+                          </>
+                        )}
+                        <button
+                          type="button"
+                          data-testid="rotunda-tour-stop"
+                          aria-label="Stop VR flythrough"
+                          onClick={handleStopTour}
+                          style={hudBtnStyle}
+                        >
+                          ×
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })()
+              : undefined
+          }
           dispatch={dispatch}
           onCue={triggerCue}
         />

@@ -11,7 +11,8 @@ import React, { useEffect, useMemo, useState } from "react";
 import { useEditorHost } from "../../host";
 import { DslLanguagePanelMount, hasEditorLanguagePanel, triggerBrowserFileDownload } from "../util/LanguagePanelHost";
 import { BltVisualizer } from "./BltVisualizer.js";
-import { analyzeModelBlt } from "./blt-analysis.js";
+import { analyzeModelBlt, buildBltAnalysisFromLsp } from "./blt-analysis.js";
+import type { BltModelAnalysis } from "./blt-types.js";
 import { InspectorTabs } from "./inspectors/InspectorTabs.js";
 import {
   AutomationControlInspector,
@@ -2124,7 +2125,7 @@ function analyzeGeneralModel(
   const componentRows: Record<string, unknown>[] = [];
   const equationRows: Record<string, unknown>[] = [];
   const isModelicaFamily = ["modelica", "modelscript", "mo", "msx", ""].includes(dialect);
-  const scan = scanModelicaStructure(code, activeClassName);
+  const scan = isModelicaFamily ? scanModelicaStructure(code, activeClassName) : null;
 
   if (documentSymbols && documentSymbols.length > 0) {
     const flattenSymbols = (syms: PolyglotDocumentSymbol[]): PolyglotDocumentSymbol[] => {
@@ -2177,7 +2178,7 @@ function analyzeGeneralModel(
   }
 
   if (componentRows.length === 0) {
-    if (scan.declarations.length > 0 || isModelicaFamily) {
+    if (isModelicaFamily && scan) {
       for (const decl of scan.declarations) {
         const qualifier =
           decl.variability !== "continuous"
@@ -2198,18 +2199,54 @@ function analyzeGeneralModel(
         });
       }
     } else {
+      let currentSection = "";
       for (let i = 0; i < lines.length; i++) {
         const trimmed = lines[i]!.trim();
-        if (!trimmed || trimmed.startsWith("//") || trimmed.startsWith("#")) continue;
-        const kv = /^(?:let|const|var|param|set)\s+([A-Za-z_]\w*)(?:\s*:\s*([A-Za-z_]\w*))?(?:\s*:?=\s*([^;]+))?/.exec(
-          trimmed,
-        );
-        if (kv) {
+        if (!trimmed || trimmed.startsWith("//") || trimmed.startsWith("#") || trimmed.startsWith("<")) continue;
+        const sectionMatch = /^\[([^\]]+)\]\s*(?:[;#].*)?$/.exec(trimmed);
+        if (sectionMatch) {
+          currentSection = sectionMatch[1]!.trim();
           componentRows.push({
-            name: kv[1]!,
-            variability: "parameter",
-            typeName: kv[2] || "Scalar",
-            valueOrMod: kv[3]?.trim() || "—",
+            name: currentSection,
+            variability: "section",
+            typeName: "Section",
+            valueOrMod: "—",
+            line: i + 1,
+          });
+          continue;
+        }
+        const declMatch =
+          /^(let|const|var|param|set)\s+([A-Za-z_][\w.]*)(?:\s*:\s*([A-Za-z_][\w.<>[\]]*))?(?:\s*:?=\s*([^;]+))?/.exec(
+            trimmed,
+          );
+        if (declMatch) {
+          componentRows.push({
+            name: declMatch[2]!,
+            variability: declMatch[1]!,
+            typeName: declMatch[3] || currentSection || "Scalar",
+            valueOrMod: declMatch[4]?.trim() || "—",
+            line: i + 1,
+          });
+          continue;
+        }
+        const eqKv = /^([A-Za-z_][\w.-]*)\s*=\s*(.+?);?\s*$/.exec(trimmed);
+        if (eqKv && !eqKv[2]!.startsWith("=")) {
+          componentRows.push({
+            name: eqKv[1]!,
+            variability: "key",
+            typeName: currentSection || "Entry",
+            valueOrMod: eqKv[2]!.trim(),
+            line: i + 1,
+          });
+          continue;
+        }
+        const colonKv = /^"?([A-Za-z_][\w.-]*)"?\s*:\s+(.+?)\s*,?\s*$/.exec(trimmed);
+        if (colonKv) {
+          componentRows.push({
+            name: colonKv[1]!,
+            variability: "key",
+            typeName: currentSection || "Entry",
+            valueOrMod: colonKv[2]!.trim(),
             line: i + 1,
           });
         }
@@ -2217,7 +2254,7 @@ function analyzeGeneralModel(
     }
   }
 
-  if (scan.equations.length > 0 || scan.initialEquations.length > 0 || isModelicaFamily) {
+  if (isModelicaFamily && scan) {
     for (const eq of scan.equations) {
       const kind = eq.isAlgorithm ? "Algorithm" : eq.kind;
       equationRows.push({
@@ -2233,60 +2270,60 @@ function analyzeGeneralModel(
         line: eq.line,
       });
     }
-  } else {
-    for (let i = 0; i < lines.length; i++) {
-      const trimmed = lines[i]!.trim();
-      if (!trimmed || trimmed.startsWith("//") || trimmed.startsWith("#")) continue;
-      if (trimmed.includes("=") && !componentRows.some((r) => r["line"] === i + 1)) {
-        equationRows.push({
-          kind: "Relation",
-          expression: trimmed.replace(/;\s*$/, "").slice(0, 96),
-          line: i + 1,
-        });
-      }
-    }
+  }
+
+  const kpis: KpiCard[] = [
+    {
+      label: isModelicaFamily ? "Components / Vars" : "Declared Entities",
+      value: componentRows.length,
+      sublabel: isModelicaFamily ? "Parameters, states & blocks" : "Symbols, sections & entries",
+      accent: "var(--fgColor-accent, var(--ms-brand))",
+    },
+  ];
+  if (isModelicaFamily) {
+    kpis.push({
+      label: "Equations / Links",
+      value: equationRows.length,
+      sublabel: "DAE relations & connections",
+      accent: "#3fb950",
+    });
+  }
+  kpis.push({ label: "Source Lines", value: lines.length, sublabel: "Active document", accent: "#a371f7" });
+
+  const sections: TableSection[] = [
+    {
+      title: isModelicaFamily
+        ? "Declared Parameters, Variables & Sub-Components"
+        : "Declared Entities, Sections & Key-Value Pairs",
+      columns: [
+        { key: "name", header: "Identifier", mono: true },
+        { key: "variability", header: "Qualifier", badge: true },
+        { key: "typeName", header: "Type / Class", mono: true },
+        { key: "valueOrMod", header: "Binding / Modification", mono: true },
+        { key: "line", header: "Line", mono: true },
+      ],
+      rows: componentRows,
+    },
+  ];
+  if (isModelicaFamily) {
+    sections.push({
+      title: "Equations, Connections & Directives",
+      columns: [
+        { key: "kind", header: "Kind", badge: true },
+        { key: "expression", header: "Statement / Equation", mono: true },
+        { key: "line", header: "Line", mono: true },
+      ],
+      rows: equationRows,
+    });
   }
 
   return {
     domainGroup: "general",
-    domainLabel: `${dialect.toUpperCase()} Model Structure & Equation Inspector`,
-    kpis: [
-      {
-        label: "Components / Vars",
-        value: componentRows.length,
-        sublabel: "Parameters, states & blocks",
-        accent: "var(--fgColor-accent, var(--ms-brand))",
-      },
-      {
-        label: "Equations / Links",
-        value: equationRows.length,
-        sublabel: "DAE relations & connections",
-        accent: "#3fb950",
-      },
-      { label: "Source Lines", value: lines.length, sublabel: "Active document", accent: "#a371f7" },
-    ],
-    sections: [
-      {
-        title: "Declared Parameters, Variables & Sub-Components",
-        columns: [
-          { key: "name", header: "Identifier", mono: true },
-          { key: "variability", header: "Qualifier", badge: true },
-          { key: "typeName", header: "Type / Class", mono: true },
-          { key: "valueOrMod", header: "Binding / Modification", mono: true },
-          { key: "line", header: "Line", mono: true },
-        ],
-        rows: componentRows,
-      },
-      {
-        title: "Equations, Connections & Directives",
-        columns: [
-          { key: "kind", header: "Kind", badge: true },
-          { key: "expression", header: "Statement / Equation", mono: true },
-          { key: "line", header: "Line", mono: true },
-        ],
-        rows: equationRows,
-      },
-    ],
+    domainLabel: isModelicaFamily
+      ? `${dialect.toUpperCase()} Model Structure & Equation Inspector`
+      : `${dialect ? dialect.toUpperCase() : "DOCUMENT"} Structure Inspector`,
+    kpis,
+    sections,
   };
 }
 
@@ -2558,9 +2595,7 @@ export function computeInspectorSubTabs(
 ): Array<{ id: string; label: string }> {
   const d = dialect.trim().toLowerCase();
   const allowContentSniff = !KNOWN_INSPECTOR_DIALECTS.has(d);
-  const isAcausalDae =
-    ["modelica", "modelscript", "mo", "msx"].includes(d) ||
-    ((d === "spice" || d === "verilog-a") && code.includes("="));
+  const isAcausalDae = ["modelica", "modelscript", "mo", "msx"].includes(d);
 
   const tabs: Array<{ id: string; label: string }> = [];
 
@@ -2716,7 +2751,9 @@ export const PolyglotDomainPanel: React.FC<PolyglotDomainPanelProps> = (props) =
     return null;
   }
 
-  if (hasEditorLanguagePanel(normalizedDialect)) {
+  const isModelicaFamilyDialect = ["modelica", "modelscript", "mo", "msx"].includes(normalizedDialect);
+
+  if (!isModelicaFamilyDialect && hasEditorLanguagePanel(normalizedDialect)) {
     return (
       <DslLanguagePanelMount
         registry="editor"
@@ -2752,6 +2789,7 @@ const LegacyPolyglotDomainPanel: React.FC<PolyglotDomainPanelProps> = ({
   const [filterText, setFilterText] = useState("");
   const [bltSourceMode, setBltSourceMode] = useState<"flattened" | "source">("flattened");
   const [flattenedCode, setFlattenedCode] = useState<string | null>(null);
+  const [lspBltAnalysis, setLspBltAnalysis] = useState<BltModelAnalysis | null>(null);
   const [isFlattening, setIsFlattening] = useState(false);
   const [asyncSymbols, setAsyncSymbols] = useState<PolyglotDocumentSymbol[] | null>(null);
   const [verifyBusy, setVerifyBusy] = useState(false);
@@ -2795,7 +2833,7 @@ const LegacyPolyglotDomainPanel: React.FC<PolyglotDomainPanelProps> = ({
   const isReqIf = d === "reqif" || d === "reqifz" || (isVisible && code.includes("<REQ-IF"));
 
   const isModelicaFamily = ["modelica", "modelscript", "mo", "msx"].includes(d);
-  const isAcausalDae = isModelicaFamily || ((d === "spice" || d === "verilog-a") && code.includes("="));
+  const isAcausalDae = isModelicaFamily;
 
   useEffect(() => {
     if (!isVisible || !documentUri || typeof window === "undefined") {
@@ -2824,21 +2862,68 @@ const LegacyPolyglotDomainPanel: React.FC<PolyglotDomainPanelProps> = ({
         if (isModelicaFamily) {
           const targetClass = activeClassName || bridge.extractPrimaryModelicaClassName(code);
           if (!targetClass) {
-            if (!cancelled) setFlattenedCode(null);
+            if (!cancelled) {
+              setFlattenedCode(null);
+              setLspBltAnalysis(null);
+            }
             return;
           }
           setIsFlattening(true);
           const res = await bridge.flatten(targetClass, documentUri);
+          let flatText = res?.text && res.text.trim().length > 0 ? res.text : null;
+          let nextLspBlt: BltModelAnalysis | null = null;
+          if (!flatText) {
+            try {
+              const bltRes = await bridge.analyzeBltInEditor(documentUri, targetClass);
+              if (bltRes) {
+                nextLspBlt = buildBltAnalysisFromLsp(
+                  {
+                    className:
+                      typeof bltRes.className === "string" && bltRes.className.trim()
+                        ? bltRes.className.trim()
+                        : targetClass,
+                    variables: bltRes.variables,
+                    equations: bltRes.equations,
+                    blocks: bltRes.blocks,
+                    states: bltRes.states,
+                  },
+                  indexLocalSymbolLines(code),
+                );
+              }
+              const eqs = Array.isArray(bltRes?.equations)
+                ? bltRes.equations.map((e) => (typeof e === "string" ? e.trim() : "")).filter(Boolean)
+                : [];
+              const vars = Array.isArray(bltRes?.variables)
+                ? bltRes.variables.map((v) => (typeof v === "string" ? v.trim() : "")).filter(Boolean)
+                : [];
+              if (eqs.length > 0) {
+                const classLabel =
+                  typeof bltRes?.className === "string" && bltRes.className.trim()
+                    ? bltRes.className.trim()
+                    : targetClass;
+                const varDecls = vars.map((v) => `  Real ${v.replace(/;\s*$/, "")};`).join("\n");
+                const eqDecls = eqs.map((eq) => `  ${eq.replace(/;\s*$/, "")};`).join("\n");
+                flatText = varDecls
+                  ? `model ${classLabel}\n${varDecls}\nequation\n${eqDecls}\nend ${classLabel};`
+                  : `model ${classLabel}\nequation\n${eqDecls}\nend ${classLabel};`;
+              }
+            } catch {
+              // Ignore BLT fallback error
+            }
+          }
           if (!cancelled) {
-            setFlattenedCode(res?.text && res.text.trim().length > 0 ? res.text : null);
+            setFlattenedCode(flatText);
+            setLspBltAnalysis(nextLspBlt);
             setIsFlattening(false);
           }
         } else {
           setFlattenedCode(null);
+          setLspBltAnalysis(null);
         }
       } catch {
         if (!cancelled) {
           setFlattenedCode(null);
+          setLspBltAnalysis(null);
           setIsFlattening(false);
         }
       }
@@ -2876,12 +2961,14 @@ const LegacyPolyglotDomainPanel: React.FC<PolyglotDomainPanelProps> = ({
     });
   }, [flattenedCode, localLineMap, isVisible, isAcausalDae, activeClassName]);
 
+  const effectiveFlattenedBlt = lspBltAnalysis ?? flattenedBltAnalysis;
+
   const hasFlattenedDae = Boolean(
-    flattenedBltAnalysis && (flattenedBltAnalysis.equations.length > 0 || flattenedBltAnalysis.variables.length > 0),
+    effectiveFlattenedBlt && (effectiveFlattenedBlt.equations.length > 0 || effectiveFlattenedBlt.variables.length > 0),
   );
   const effectiveSourceMode: "flattened" | "source" =
     bltSourceMode === "flattened" && hasFlattenedDae ? "flattened" : "source";
-  const bltAnalysis = effectiveSourceMode === "flattened" ? flattenedBltAnalysis : sourceBltAnalysis;
+  const bltAnalysis = effectiveSourceMode === "flattened" ? effectiveFlattenedBlt : sourceBltAnalysis;
 
   const hasBltData = Boolean(
     (bltAnalysis && (bltAnalysis.equations.length > 0 || bltAnalysis.variables.length > 0)) ||
@@ -2920,7 +3007,7 @@ const LegacyPolyglotDomainPanel: React.FC<PolyglotDomainPanelProps> = ({
     if (d === "sysml2" || d === "reqif" || code.includes("<REQ-IF")) {
       return analyzeRequirementsAndSysml(d, code, lines);
     }
-    if (["gensys", "simpack", "adams", "urdf", "sima", "jsbsim", "opendrive", "openscenario", "gtfs"].includes(d)) {
+    if (["gensys", "simpack", "adams", "urdf", "sima"].includes(d)) {
       return analyzeMultibody(d, code, lines);
     }
     if (
@@ -2962,7 +3049,6 @@ const LegacyPolyglotDomainPanel: React.FC<PolyglotDomainPanelProps> = ({
         "lfg",
         "eclipse",
         "energyplus",
-        "sbml",
       ].includes(d)
     ) {
       return analyzeThermoFluid(d, code, lines);
@@ -3034,7 +3120,7 @@ const LegacyPolyglotDomainPanel: React.FC<PolyglotDomainPanelProps> = ({
         gap: 18,
         backgroundColor: "var(--color-bg-primary)",
         color: textPrimary,
-        fontSize: 13,
+        fontSize: 14,
       }}
     >
       {/* Header & Search */}
@@ -3050,14 +3136,11 @@ const LegacyPolyglotDomainPanel: React.FC<PolyglotDomainPanelProps> = ({
         }}
       >
         <div>
-          <div style={{ fontSize: 15, fontWeight: 700 }}>{analysis.domainLabel}</div>
-          <div style={{ fontSize: 12, color: textMuted }}>
-            Live structural inspection synchronized with editor buffer — click any row to jump to source line
-          </div>
+          <div style={{ fontSize: 16, fontWeight: 700 }}>{analysis.domainLabel}</div>
         </div>
 
         <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-          {d !== "ampl" && (
+          {d !== "ampl" && Boolean(projectFiles && Object.keys(projectFiles).length >= 2) && (
             <button
               type="button"
               onClick={() => void runPolyglotVerify()}
@@ -3068,7 +3151,7 @@ const LegacyPolyglotDomainPanel: React.FC<PolyglotDomainPanelProps> = ({
                 border: `1px solid ${borderCol}`,
                 backgroundColor: cardBg,
                 color: textPrimary,
-                fontSize: 12,
+                fontSize: 13,
                 fontWeight: 600,
                 cursor: verifyBusy ? "wait" : "pointer",
               }}
@@ -3098,7 +3181,7 @@ const LegacyPolyglotDomainPanel: React.FC<PolyglotDomainPanelProps> = ({
                 border: `1px solid ${borderCol}`,
                 backgroundColor: cardBg,
                 color: textPrimary,
-                fontSize: 12,
+                fontSize: 13,
                 minWidth: 210,
               }}
             />
@@ -3259,11 +3342,11 @@ const LegacyPolyglotDomainPanel: React.FC<PolyglotDomainPanelProps> = ({
                   borderLeft: `3px solid ${kpi.accent || "var(--fgColor-accent, var(--ms-brand))"}`,
                 }}
               >
-                <div style={{ fontSize: 11, color: textMuted, textTransform: "uppercase", fontWeight: 600 }}>
+                <div style={{ fontSize: 12, color: textMuted, textTransform: "uppercase", fontWeight: 600 }}>
                   {kpi.label}
                 </div>
-                <div style={{ fontSize: 20, fontWeight: 700, marginTop: 4, fontFamily: "monospace" }}>{kpi.value}</div>
-                {kpi.sublabel && <div style={{ fontSize: 11, color: textMuted, marginTop: 2 }}>{kpi.sublabel}</div>}
+                <div style={{ fontSize: 22, fontWeight: 700, marginTop: 4, fontFamily: "monospace" }}>{kpi.value}</div>
+                {kpi.sublabel && <div style={{ fontSize: 12, color: textMuted, marginTop: 2 }}>{kpi.sublabel}</div>}
               </div>
             ))}
           </div>
@@ -3278,7 +3361,7 @@ const LegacyPolyglotDomainPanel: React.FC<PolyglotDomainPanelProps> = ({
                 backgroundColor: cardBg,
               }}
             >
-              <div style={{ fontWeight: 600, fontSize: 12, marginBottom: 8 }}>
+              <div style={{ fontWeight: 600, fontSize: 13, marginBottom: 8 }}>
                 Kinematic Chain Topology Preview (Parent → Joint [DOF] → Child)
               </div>
               <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}>
@@ -3297,7 +3380,7 @@ const LegacyPolyglotDomainPanel: React.FC<PolyglotDomainPanelProps> = ({
                       backgroundColor: "var(--color-bg-primary)",
                       color: textPrimary,
                       cursor: "pointer",
-                      fontSize: 12,
+                      fontSize: 13,
                       fontFamily: "monospace",
                     }}
                   >
@@ -3344,12 +3427,12 @@ const LegacyPolyglotDomainPanel: React.FC<PolyglotDomainPanelProps> = ({
                   }}
                 >
                   <div>
-                    <div style={{ fontWeight: 600, fontSize: 13 }}>{section.title}</div>
-                    {section.subtitle && <div style={{ fontSize: 11, color: textMuted }}>{section.subtitle}</div>}
+                    <div style={{ fontWeight: 600, fontSize: 14 }}>{section.title}</div>
+                    {section.subtitle && <div style={{ fontSize: 12, color: textMuted }}>{section.subtitle}</div>}
                   </div>
                   <span
                     style={{
-                      fontSize: 11,
+                      fontSize: 12,
                       padding: "2px 8px",
                       borderRadius: 10,
                       backgroundColor: "var(--ms-brand-soft, rgba(8, 145, 178, 0.12))",
@@ -3362,12 +3445,14 @@ const LegacyPolyglotDomainPanel: React.FC<PolyglotDomainPanelProps> = ({
                 </div>
 
                 {filteredRows.length === 0 ? (
-                  <div style={{ padding: 16, fontSize: 12, color: textMuted, textAlign: "center" }}>
-                    No matching entries in this section.
+                  <div style={{ padding: 16, fontSize: 13, color: textMuted, textAlign: "center" }}>
+                    {normalizedFilter && section.rows.length > 0
+                      ? "No matching entries in this section."
+                      : "No structural entities detected in this document. Switch to Code view or open a workspace with LSP symbol indexing."}
                   </div>
                 ) : (
                   <div style={{ overflowX: "auto" }}>
-                    <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12 }}>
+                    <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
                       <thead>
                         <tr
                           style={{
@@ -3425,7 +3510,7 @@ const LegacyPolyglotDomainPanel: React.FC<PolyglotDomainPanelProps> = ({
                                       style={{
                                         padding: "2px 6px",
                                         borderRadius: 4,
-                                        fontSize: 11,
+                                        fontSize: 12,
                                         fontWeight: 600,
                                         backgroundColor: isDark ? "rgba(255,255,255,0.08)" : "rgba(0,0,0,0.06)",
                                       }}

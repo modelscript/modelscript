@@ -8363,6 +8363,74 @@
     "subcommands": []
   },
   {
+    "name": "pdk",
+    "specs": [
+      "pdk <action> [pdk]"
+    ],
+    "aliases": [],
+    "describe": "List, pull, or inspect cached open-source PDK packs",
+    "positionals": [
+      {
+        "name": "action",
+        "aliases": [],
+        "description": "PDK management action",
+        "choices": [
+          "list",
+          "pull",
+          "cache-status",
+          "cache-clear"
+        ]
+      },
+      {
+        "name": "pdk",
+        "aliases": [],
+        "type": "string",
+        "description": "PDK id (e.g. cleanroom-180, sky130A, gf180mcuD, ihp-sg13g2)"
+      }
+    ],
+    "options": [
+      {
+        "name": "track",
+        "aliases": [
+          "t"
+        ],
+        "type": "string",
+        "description": "standard-cell track id (e.g. sky130_fd_sc_hd)"
+      },
+      {
+        "name": "corner",
+        "aliases": [
+          "c"
+        ],
+        "type": "string",
+        "description": "PVT corner id (e.g. tt_025C_1v80)"
+      },
+      {
+        "name": "mirror",
+        "aliases": [
+          "m"
+        ],
+        "type": "string",
+        "description": "override primary S3 or GitHub Releases mirror base URL"
+      },
+      {
+        "name": "manifest",
+        "aliases": [],
+        "type": "string",
+        "description": "path to custom pdk-manifest.json"
+      },
+      {
+        "name": "cacheDir",
+        "aliases": [
+          "cache-dir"
+        ],
+        "type": "string",
+        "description": "override local PDK cache directory (defaults to ~/.cache/modelscript/pdk)"
+      }
+    ],
+    "subcommands": []
+  },
+  {
     "name": "pf",
     "specs": [
       "pf <action> [files..]"
@@ -9243,7 +9311,7 @@
         "name": "dyr",
         "aliases": [],
         "type": "string",
-        "description": "Companion PSS/E .dyr dynamic data file"
+        "description": "Associated PSS/E DYR dynamic models data file"
       },
       {
         "name": "algorithm",
@@ -10157,6 +10225,295 @@
     ]
   },
   {
+    "name": "rlvr",
+    "specs": [
+      "rlvr <action> [envDir]"
+    ],
+    "aliases": [],
+    "describe": "Headless RLVR verification daemon, 4-gate Modelica controller verifier, and anti-hack CI gate",
+    "positionals": [
+      {
+        "name": "action",
+        "aliases": [],
+        "type": "string",
+        "description": "Action to perform (serve | verify | ci | calibrate | export-recipe | isolation-check | bench)",
+        "choices": [
+          "serve",
+          "verify",
+          "ci",
+          "calibrate",
+          "export-recipe",
+          "isolation-check",
+          "bench"
+        ]
+      },
+      {
+        "name": "envDir",
+        "aliases": [],
+        "type": "string",
+        "description": "Path to RLVR environment directory containing modelscript.yaml"
+      }
+    ],
+    "options": [
+      {
+        "name": "port",
+        "aliases": [],
+        "type": "number",
+        "description": "TCP port for 'msx rlvr serve' (ignored if --socket is specified)",
+        "default": 7890
+      },
+      {
+        "name": "socket",
+        "aliases": [],
+        "type": "string",
+        "description": "Unix Domain Socket path for 'msx rlvr serve'"
+      },
+      {
+        "name": "workers",
+        "aliases": [],
+        "type": "number",
+        "description": "Parallel verification worker concurrency for 'msx rlvr serve'",
+        "default": 4
+      },
+      {
+        "name": "isolate",
+        "aliases": [],
+        "type": "boolean",
+        "description": "Run untrusted rollout guards inside RlvrWorkerPool threads with hard preemption",
+        "default": false
+      },
+      {
+        "name": "seed",
+        "aliases": [],
+        "type": "number",
+        "description": "Procedural seed for 'msx rlvr verify'"
+      },
+      {
+        "name": "submission",
+        "aliases": [],
+        "type": "string",
+        "description": "Path to candidate submission file (.mo, .scad, .sp, etc.) for 'msx rlvr verify'"
+      },
+      {
+        "name": "write-lock",
+        "aliases": [],
+        "type": "boolean",
+        "description": "Write deterministic sorted JSON modelscript.lock when 'msx rlvr ci' passes",
+        "default": false
+      },
+      {
+        "name": "format",
+        "aliases": [],
+        "type": "string",
+        "description": "Training recipe export format (verl | prime-rl | trl) for 'msx rlvr export-recipe'",
+        "choices": [
+          "verl",
+          "prime-rl",
+          "trl"
+        ],
+        "default": "verl"
+      },
+      {
+        "name": "out",
+        "aliases": [],
+        "type": "string",
+        "description": "Output file path for 'msx rlvr export-recipe'"
+      },
+      {
+        "name": "family",
+        "aliases": [],
+        "type": "string",
+        "description": "Filter benchmark family for 'msx rlvr calibrate'"
+      },
+      {
+        "name": "split",
+        "aliases": [],
+        "type": "string",
+        "description": "Filter benchmark split for 'msx rlvr calibrate'",
+        "choices": [
+          "train",
+          "val",
+          "sealed_test"
+        ]
+      },
+      {
+        "name": "dialect",
+        "aliases": [],
+        "type": "string",
+        "description": "Filter benchmark dialect for 'msx rlvr calibrate'"
+      },
+      {
+        "name": "limit",
+        "aliases": [],
+        "type": "number",
+        "description": "Maximum benchmark tasks to evaluate for 'msx rlvr calibrate' (default: 10, 0 for all)"
+      },
+      {
+        "name": "env-id",
+        "aliases": [],
+        "type": "string",
+        "description": "Target RLVR environment ID for 'msx rlvr export-recipe'",
+        "default": "ansatz/modelica-pid-control@1.0.0"
+      },
+      {
+        "name": "model",
+        "aliases": [],
+        "type": "string",
+        "description": "Base model name or path for 'msx rlvr export-recipe'",
+        "default": "Qwen/Qwen2.5-Coder-7B-Instruct"
+      },
+      {
+        "name": "serve-url",
+        "aliases": [],
+        "type": "string",
+        "description": "msx rlvr-serve daemon URL for 'msx rlvr export-recipe'",
+        "default": "http://127.0.0.1:8765"
+      },
+      {
+        "name": "group-size",
+        "aliases": [],
+        "type": "number",
+        "description": "GRPO/DAPO rollout group size for 'msx rlvr export-recipe'",
+        "default": 4
+      },
+      {
+        "name": "max-turns",
+        "aliases": [],
+        "type": "number",
+        "description": "Maximum multi-turn rollout steps for 'msx rlvr export-recipe'",
+        "default": 8
+      },
+      {
+        "name": "unified",
+        "aliases": [],
+        "type": "boolean",
+        "description": "Delegate 'msx rlvr serve' to unified rlvr-serve HTTP daemon",
+        "default": false
+      },
+      {
+        "name": "isolation-trust",
+        "aliases": [],
+        "type": "string",
+        "description": "Workload trust tier validated on startup for 'msx rlvr serve --unified'",
+        "choices": [
+          "trusted_local",
+          "untrusted_wasm",
+          "untrusted_native"
+        ],
+        "default": "trusted_local"
+      },
+      {
+        "name": "fail-closed",
+        "aliases": [],
+        "type": "boolean",
+        "description": "Fail closed when the required isolation tier is unavailable for 'msx rlvr serve --unified'",
+        "default": true
+      },
+      {
+        "name": "rollouts",
+        "aliases": [],
+        "type": "number",
+        "description": "Total rollouts to execute for 'msx rlvr bench'",
+        "default": 40
+      },
+      {
+        "name": "concurrency",
+        "aliases": [],
+        "type": "number",
+        "description": "Maximum concurrent batch requests for 'msx rlvr bench'",
+        "default": 8
+      },
+      {
+        "name": "batch-size",
+        "aliases": [],
+        "type": "number",
+        "description": "Rollouts per batch verify request for 'msx rlvr bench'",
+        "default": 4
+      },
+      {
+        "name": "json",
+        "aliases": [],
+        "type": "boolean",
+        "description": "Emit machine-readable JSON output",
+        "default": false
+      }
+    ],
+    "subcommands": []
+  },
+  {
+    "name": "rlvr-serve",
+    "specs": [
+      "rlvr-serve"
+    ],
+    "aliases": [],
+    "describe": "Start headless HTTP RLVR evaluation daemon for Python Gymnasium/GRPO/veRL/TRL SDKs",
+    "positionals": [],
+    "options": [
+      {
+        "name": "host",
+        "aliases": [],
+        "type": "string",
+        "description": "Bind address for HTTP RLVR daemon",
+        "default": "127.0.0.1"
+      },
+      {
+        "name": "port",
+        "aliases": [],
+        "type": "number",
+        "description": "Port to listen on (0 for ephemeral port)",
+        "default": 8765
+      },
+      {
+        "name": "env-dir",
+        "aliases": [],
+        "type": "string",
+        "description": "Directory containing custom RLVR env.json/rubric.json or bundle.json packages",
+        "array": true
+      },
+      {
+        "name": "workers",
+        "aliases": [],
+        "type": "number",
+        "description": "Number of isolated worker threads in the batch verification pool",
+        "default": 4
+      },
+      {
+        "name": "max-jobs-per-worker",
+        "aliases": [],
+        "type": "number",
+        "description": "Recycle each worker thread after this many completed verification jobs",
+        "default": 500
+      },
+      {
+        "name": "job-timeout-ms",
+        "aliases": [],
+        "type": "number",
+        "description": "Hard wall-clock timeout in ms before terminating a worker job",
+        "default": 15000
+      },
+      {
+        "name": "isolation-trust",
+        "aliases": [],
+        "type": "string",
+        "description": "Workload trust tier validated against host isolation capabilities on startup",
+        "choices": [
+          "trusted_local",
+          "untrusted_wasm",
+          "untrusted_native"
+        ],
+        "default": "trusted_local"
+      },
+      {
+        "name": "fail-closed",
+        "aliases": [],
+        "type": "boolean",
+        "description": "Fail closed when the required isolation tier for --isolation-trust is unavailable",
+        "default": true
+      }
+    ],
+    "subcommands": []
+  },
+  {
     "name": "rocets",
     "specs": [
       "rocets <action> [files..]"
@@ -10451,7 +10808,7 @@
       "search <query>"
     ],
     "aliases": [],
-    "describe": "Search packages in the ModelScript / ModelScript Package Registry",
+    "describe": "Search packages in the ModelScript Package Registry",
     "positionals": [
       {
         "name": "query",
@@ -12398,13 +12755,38 @@
       {
         "name": "pdk",
         "aliases": [],
-        "description": "target open PDK when using --backend librelane",
+        "description": "target PDK ('cleanroom-180', 'sky130A', 'gf180mcuD', or 'ihp-sg13g2')",
         "choices": [
+          "cleanroom-180",
           "sky130A",
           "gf180mcuD",
           "ihp-sg13g2"
         ],
-        "default": "sky130A"
+        "default": "cleanroom-180"
+      },
+      {
+        "name": "track",
+        "aliases": [],
+        "type": "string",
+        "description": "standard-cell track id inside selected PDK"
+      },
+      {
+        "name": "corner",
+        "aliases": [],
+        "type": "string",
+        "description": "PVT corner id inside selected track"
+      },
+      {
+        "name": "mirror",
+        "aliases": [],
+        "type": "string",
+        "description": "optional S3 or GitHub Releases mirror base URL for PDK streaming"
+      },
+      {
+        "name": "mspdk",
+        "aliases": [],
+        "type": "string",
+        "description": "path to an offline single-file .mspdk container archive"
       },
       {
         "name": "docker",
@@ -12423,6 +12805,24 @@
           "electrostatic"
         ],
         "default": "auto"
+      },
+      {
+        "name": "watch",
+        "aliases": [
+          "w"
+        ],
+        "type": "boolean",
+        "description": "watch input RTL files and re-run incremental tapeout on changes",
+        "default": false
+      },
+      {
+        "name": "clockPeriod",
+        "aliases": [
+          "clock-period"
+        ],
+        "type": "number",
+        "description": "target clock period in nanoseconds for incremental STA",
+        "default": 2.5
       }
     ],
     "subcommands": []

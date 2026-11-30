@@ -21,32 +21,172 @@ const CYCLE_BREAKER_KINDS = new Set<EmtControlBlock["kind"]>([
   "ieee_governor",
   "ieee_pss",
   "wecc_ibr",
+  "pi",
+  "lag",
+  "integral",
+  "fp_int",
+  "leadlag",
+  "trans_filt",
+  "ratelimit",
+  "rms3ph",
+  "fft",
+  "pwm",
 ]);
 
-function topoSortControlBlocks(blocks: EmtControlBlock[]): EmtControlBlock[] {
+function topoSortControlBlocks(blocks: EmtControlBlock[]): {
+  ordered: EmtControlBlock[];
+  orderIndex: Map<string, number>;
+  delayEdges: Set<string>;
+} {
+  // Sort canonically by block id so topological ordering and cycle breaking are 100% invariant to input array order.
+  const canonical = [...blocks].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   const byId = new Map<string, EmtControlBlock>();
-  for (const b of blocks) byId.set(b.id, b);
+  for (const b of canonical) byId.set(b.id, b);
 
-  const visited = new Set<string>();
-  const visiting = new Set<string>();
-  const ordered: EmtControlBlock[] = [];
+  // Tarjan's SCC decomposition to detect feedback cycles
+  let index = 0;
+  const indices = new Map<string, number>();
+  const lowlink = new Map<string, number>();
+  const onStack = new Set<string>();
+  const stack: string[] = [];
+  const sccOf = new Map<string, number>();
+  const sccs: string[][] = [];
 
-  const visit = (b: EmtControlBlock) => {
-    if (visited.has(b.id) || visiting.has(b.id)) return;
-    visiting.add(b.id);
-    if (!CYCLE_BREAKER_KINDS.has(b.kind)) {
-      for (const inp of b.inputs) {
-        const dep = byId.get(inp);
-        if (dep) visit(dep);
+  const strongConnect = (id: string) => {
+    indices.set(id, index);
+    lowlink.set(id, index);
+    index++;
+    stack.push(id);
+    onStack.add(id);
+
+    const b = byId.get(id)!;
+    const deps = [...b.inputs].sort();
+    for (const inp of deps) {
+      if (!byId.has(inp)) continue;
+      if (!indices.has(inp)) {
+        strongConnect(inp);
+        lowlink.set(id, Math.min(lowlink.get(id)!, lowlink.get(inp)!));
+      } else if (onStack.has(inp)) {
+        lowlink.set(id, Math.min(lowlink.get(id)!, indices.get(inp)!));
       }
     }
-    visiting.delete(b.id);
-    visited.add(b.id);
-    ordered.push(b);
+
+    if (lowlink.get(id) === indices.get(id)) {
+      const comp: string[] = [];
+      const sccIdx = sccs.length;
+      while (true) {
+        const w = stack.pop()!;
+        onStack.delete(w);
+        sccOf.set(w, sccIdx);
+        comp.push(w);
+        if (w === id) break;
+      }
+      sccs.push(comp);
+    }
   };
 
-  for (const b of blocks) visit(b);
-  return ordered;
+  for (const b of canonical) {
+    if (!indices.has(b.id)) strongConnect(b.id);
+  }
+
+  // Mark back-edges leaving CYCLE_BREAKER_KINDS inside multi-node SCCs (or self-loops) as state-delay edges.
+  const delayEdges = new Set<string>();
+  for (const comp of sccs) {
+    if (comp.length === 1) {
+      const only = byId.get(comp[0]!)!;
+      if (only.inputs.includes(only.id)) delayEdges.add(`${only.id}->${only.id}`);
+      continue;
+    }
+    const compSet = new Set(comp);
+    let anyBroken = false;
+    for (const id of comp) {
+      const b = byId.get(id)!;
+      for (const inp of b.inputs) {
+        if (!compSet.has(inp)) continue;
+        const src = byId.get(inp)!;
+        if (CYCLE_BREAKER_KINDS.has(src.kind)) {
+          delayEdges.add(`${inp}->${id}`);
+          anyBroken = true;
+        }
+      }
+    }
+    if (!anyBroken) {
+      // Pure algebraic cycle fallback: break incoming edge into canonically earliest id
+      const sortedComp = [...comp].sort();
+      const firstId = sortedComp[0]!;
+      const b = byId.get(firstId)!;
+      for (const inp of b.inputs) {
+        if (compSet.has(inp)) delayEdges.add(`${inp}->${firstId}`);
+      }
+    }
+  }
+
+  // Deterministic Kahn's topological sort breaking any residual cycle deterministically by id
+  const adj = new Map<string, string[]>();
+  const inDeg = new Map<string, number>();
+  for (const b of canonical) {
+    adj.set(b.id, []);
+    inDeg.set(b.id, 0);
+  }
+  for (const b of canonical) {
+    const seen = new Set<string>();
+    for (const inp of b.inputs) {
+      if (!byId.has(inp) || seen.has(inp)) continue;
+      seen.add(inp);
+      if (delayEdges.has(`${inp}->${b.id}`)) continue;
+      adj.get(inp)!.push(b.id);
+      inDeg.set(b.id, (inDeg.get(b.id) ?? 0) + 1);
+    }
+  }
+
+  const ordered: EmtControlBlock[] = [];
+  const emitted = new Set<string>();
+  const ready: string[] = [];
+  for (const b of canonical) {
+    if ((inDeg.get(b.id) ?? 0) === 0) ready.push(b.id);
+  }
+  ready.sort();
+
+  while (ordered.length < canonical.length) {
+    if (ready.length === 0) {
+      // Break residual algebraic sub-cycle at canonically smallest remaining block
+      for (const b of canonical) {
+        if (!emitted.has(b.id)) {
+          for (const inp of b.inputs) {
+            if (byId.has(inp) && !emitted.has(inp)) delayEdges.add(`${inp}->${b.id}`);
+          }
+          ready.push(b.id);
+          break;
+        }
+      }
+    }
+    const nextId = ready.shift()!;
+    if (emitted.has(nextId)) continue;
+    emitted.add(nextId);
+    ordered.push(byId.get(nextId)!);
+    for (const dst of adj.get(nextId) ?? []) {
+      const nd = (inDeg.get(dst) ?? 1) - 1;
+      inDeg.set(dst, nd);
+      if (nd === 0 && !emitted.has(dst)) {
+        ready.push(dst);
+        ready.sort();
+      }
+    }
+  }
+
+  const orderIndex = new Map<string, number>();
+  for (let i = 0; i < ordered.length; i++) orderIndex.set(ordered[i]!.id, i);
+  return { ordered, orderIndex, delayEdges };
+}
+
+export interface CsmfEvaluatorSnapshot {
+  elapsedSec: number;
+  values: Array<[string, number]>;
+  prevValues: Array<[string, number]>;
+  integrators: Array<[string, number]>;
+  filterStates: Array<[string, { x1: number; y1: number; x2: number; y2: number }]>;
+  delayBuffers: Array<[string, { buf: number[]; idx: number }]>;
+  customStates: Array<[string, number[]]>;
 }
 
 /**
@@ -56,6 +196,8 @@ function topoSortControlBlocks(blocks: EmtControlBlock[]): EmtControlBlock[] {
  */
 export class CsmfControlEvaluator {
   private readonly blocks: EmtControlBlock[];
+  private readonly orderIndex: Map<string, number>;
+  private readonly delayEdges: Set<string>;
   private readonly values = new Map<string, number>();
   private readonly prevValues = new Map<string, number>();
   private readonly integrators = new Map<string, number>();
@@ -65,12 +207,46 @@ export class CsmfControlEvaluator {
   private elapsedSec = 0;
 
   constructor(blocks: EmtControlBlock[]) {
-    this.blocks = topoSortControlBlocks(blocks);
+    const topo = topoSortControlBlocks(blocks);
+    this.blocks = topo.ordered;
+    this.orderIndex = topo.orderIndex;
+    this.delayEdges = topo.delayEdges;
     for (const b of this.blocks) {
       const init = b.params["Y0"] ?? b.params["y0"] ?? b.params["Init"] ?? 0;
       this.values.set(b.id, init);
       this.prevValues.set(b.id, init);
     }
+  }
+
+  captureState(): CsmfEvaluatorSnapshot {
+    return {
+      elapsedSec: this.elapsedSec,
+      values: Array.from(this.values.entries()),
+      prevValues: Array.from(this.prevValues.entries()),
+      integrators: Array.from(this.integrators.entries()),
+      filterStates: Array.from(this.filterStates.entries()).map(([k, v]) => [k, { ...v }]),
+      delayBuffers: Array.from(this.delayBuffers.entries()).map(([k, v]) => [
+        k,
+        { buf: Array.from(v.buf), idx: v.idx },
+      ]),
+      customStates: Array.from(this.customStates.entries()).map(([k, v]) => [k, Array.from(v)]),
+    };
+  }
+
+  restoreState(snap: CsmfEvaluatorSnapshot): void {
+    this.elapsedSec = snap.elapsedSec;
+    this.values.clear();
+    for (const [k, v] of snap.values) this.values.set(k, v);
+    this.prevValues.clear();
+    for (const [k, v] of snap.prevValues) this.prevValues.set(k, v);
+    this.integrators.clear();
+    for (const [k, v] of snap.integrators) this.integrators.set(k, v);
+    this.filterStates.clear();
+    for (const [k, v] of snap.filterStates) this.filterStates.set(k, { ...v });
+    this.delayBuffers.clear();
+    for (const [k, v] of snap.delayBuffers) this.delayBuffers.set(k, { buf: Float64Array.from(v.buf), idx: v.idx });
+    this.customStates.clear();
+    for (const [k, v] of snap.customStates) this.customStates.set(k, Float64Array.from(v));
   }
 
   setSignal(id: string, value: number): void {
@@ -101,9 +277,16 @@ export class CsmfControlEvaluator {
       this.prevValues.set(b.id, this.values.get(b.id) ?? 0);
     }
 
-    for (const b of this.blocks) {
+    for (let bi = 0; bi < this.blocks.length; bi++) {
+      const b = this.blocks[bi]!;
       const p = b.params;
-      const inVal = (idx: number): number => (b.inputs[idx] ? (this.values.get(b.inputs[idx]!) ?? 0) : 0);
+      const inVal = (idx: number): number => {
+        const inp = b.inputs[idx];
+        if (!inp) return 0;
+        const srcIdx = this.orderIndex.get(inp);
+        const usePrev = this.delayEdges.has(`${inp}->${b.id}`) || (srcIdx !== undefined && srcIdx >= bi);
+        return usePrev ? (this.prevValues.get(inp) ?? 0) : (this.values.get(inp) ?? 0);
+      };
       const u0 = inVal(0);
       const u1 = inVal(1);
       const u2 = inVal(2);
@@ -154,9 +337,9 @@ export class CsmfControlEvaluator {
           out = (p["K"] ?? p["k"] ?? p["G"] ?? p["Gain"] ?? 1) * u0;
           break;
         case "sum":
-          out = b.inputs.reduce((acc, inp, k) => {
+          out = b.inputs.reduce((acc, _inp, k) => {
             const sign = k < 3 ? (p[`s${k + 1}`] ?? 1) : 1;
-            return acc + sign * (this.values.get(inp) ?? 0);
+            return acc + sign * inVal(k);
           }, 0);
           break;
         case "mult":

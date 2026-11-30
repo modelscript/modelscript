@@ -49,7 +49,7 @@ const props = withDefaults(
   }>(),
   {
     badge: "Live Example",
-    height: "560px",
+    height: "clamp(560px, 70vh, 720px)",
     initialView: "split",
     enableFaultInjection: true,
   },

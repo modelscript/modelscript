@@ -113,6 +113,18 @@ export type SystemExecutionBlock = Extract<ArenaExecutionBlock, { type: "system"
   _linearSccPlan?: LinearSccPlan | null | undefined;
 };
 
+export interface WasmZcfDescriptor {
+  kind: 1;
+  stringId: number;
+  direction: -1 | 0 | 1;
+  exprId: number;
+}
+
+export interface WasmEventLogEntry {
+  t: number;
+  index: number;
+}
+
 export interface FlatBytecodeCache {
   bcPtr: number;
   bytecodeLen: number;
@@ -122,6 +134,9 @@ export interface FlatBytecodeCache {
   hasSystemBlocks: boolean;
   wasmSystemEligible: boolean;
   wasmExprEligible: boolean;
+  wasmEventEligible?: boolean | undefined;
+  zcfCheckedCount?: number | undefined;
+  zcfDescriptors?: WasmZcfDescriptor[] | undefined;
   systemBlocks: unknown[];
 }
 

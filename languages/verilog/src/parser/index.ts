@@ -21,12 +21,19 @@ import type {
   VerilogDesign,
   VerilogDiagnostic,
   VerilogExpr,
+  VerilogFunctionDeclItem,
   VerilogGateItem,
   VerilogGateType,
+  VerilogGenerateItem,
+  VerilogGenerateNode,
   VerilogModule,
   VerilogModuleInstItem,
+  VerilogModuleItem,
+  VerilogNetDecl,
   VerilogPortConnection,
+  VerilogPortDecl,
   VerilogStmt,
+  VerilogTypedefItem,
 } from "../types.js";
 
 type TokenKind = "ident" | "number" | "string" | "op" | "punct" | "eof";
@@ -72,6 +79,10 @@ const MULTI_CHAR_OPS = [
   "~|",
   "~^",
   "^~",
+  "++",
+  "--",
+  "+=",
+  "-=",
 ];
 
 function tokenize(source: string, diagnostics: VerilogDiagnostic[]): Token[] {
@@ -325,6 +336,9 @@ class VerilogParser {
   private readonly tokens: Token[];
   private pos = 0;
   private readonly diagnostics: VerilogDiagnostic[];
+  private readonly fileTypedefs = new Map<string, VerilogTypedefItem>();
+  private readonly moduleTypedefs = new Map<VerilogModule, Map<string, VerilogTypedefItem>>();
+  private currentFunctionName: string | undefined;
 
   constructor(tokens: Token[], diagnostics: VerilogDiagnostic[]) {
     this.tokens = tokens;
@@ -373,11 +387,76 @@ class VerilogParser {
     });
   }
 
+  private getTypedef(mod: VerilogModule | undefined, name: string): VerilogTypedefItem | undefined {
+    if (mod) {
+      const mMap = this.moduleTypedefs.get(mod);
+      const found = mMap?.get(name);
+      if (found) return found;
+    }
+    return this.fileTypedefs.get(name);
+  }
+
+  private registerTypedef(mod: VerilogModule | undefined, td: VerilogTypedefItem): void {
+    if (mod) {
+      let mMap = this.moduleTypedefs.get(mod);
+      if (!mMap) {
+        mMap = new Map(this.fileTypedefs);
+        this.moduleTypedefs.set(mod, mMap);
+      }
+      mMap.set(td.name, td);
+    } else {
+      this.fileTypedefs.set(td.name, td);
+    }
+  }
+
+  private isNetKeyword(word: string): boolean {
+    return (
+      word === "wire" ||
+      word === "reg" ||
+      word === "logic" ||
+      word === "tri" ||
+      word === "integer" ||
+      word === "int" ||
+      word === "bit" ||
+      word === "genvar"
+    );
+  }
+
+  private isPortNetKeyword(word: string): boolean {
+    return (
+      word === "wire" ||
+      word === "reg" ||
+      word === "logic" ||
+      word === "tri" ||
+      word === "integer" ||
+      word === "int" ||
+      word === "bit"
+    );
+  }
+
+  private mapNetKeyword(word: string, defaultForLogic: NetKind = "reg"): NetKind {
+    if (word === "wire" || word === "reg" || word === "tri" || word === "genvar") return word;
+    if (word === "integer" || word === "int") return "integer";
+    return defaultForLogic;
+  }
+
+  private isTypedefNetStart(mod: VerilogModule): boolean {
+    const tok = this.peek();
+    if (tok.kind !== "ident") return false;
+    if (!this.getTypedef(mod, tok.value)) return false;
+    // Distinguish `pkt_t pkt_var;` / `pkt_t [1:0] a;` from `mod_type u0 (...);` or `mod_type #(...) u0 (...);`
+    if (this.is("#", 1)) return false;
+    if (this.peek(1).kind === "ident" && this.is("(", 2)) return false;
+    return true;
+  }
+
   parseDesign(): VerilogModule[] {
     const modules: VerilogModule[] = [];
     while (this.peek().kind !== "eof") {
       if (this.is("module") || this.is("macromodule")) {
         modules.push(this.parseModule());
+      } else if (this.is("typedef")) {
+        this.parseTypedefDecl(undefined);
       } else {
         this.error(this.peek(), `unexpected token '${this.peek().value}' at top level`);
         this.advance();
@@ -404,6 +483,7 @@ class VerilogParser {
       duplicateDecls: [],
       span: tokenSpan(startTok),
     };
+    this.moduleTypedefs.set(mod, new Map(this.fileTypedefs));
 
     // Optional ANSI parameter port list: #(parameter WIDTH = 8, ...)
     if (this.is("#") && this.is("(", 1)) {
@@ -412,7 +492,9 @@ class VerilogParser {
       while (!this.is(")") && this.peek().kind !== "eof") {
         this.match("parameter");
         this.match("localparam");
-        this.match("integer");
+        if (this.is("integer") || this.is("int") || this.is("logic") || this.is("reg") || this.is("bit")) {
+          this.advance();
+        }
         this.match("signed");
         const range = this.is("[") ? this.parseBitRange(mod) : undefined;
         const pNameTok = this.advance();
@@ -440,25 +522,59 @@ class VerilogParser {
       let lastNetKind: NetKind | undefined;
       let lastSigned = false;
       let lastRange: BitRange | undefined;
+      let lastTypedefName: string | undefined;
 
       while (!this.is(")") && this.peek().kind !== "eof") {
         if (this.is("input") || this.is("output") || this.is("inout")) {
           const dir = this.advance().value as PortDirection;
           let netKind: NetKind | undefined;
-          if (this.is("wire") || this.is("reg") || this.is("tri") || this.is("integer")) {
-            netKind = this.advance().value as NetKind;
+          let signed = this.match("signed");
+          let rawTypeWord: string | undefined;
+          if (this.isPortNetKeyword(this.peek().value)) {
+            rawTypeWord = this.advance().value;
+            netKind = this.mapNetKeyword(rawTypeWord, dir === "input" ? "wire" : "reg");
           }
-          const signed = this.match("signed");
-          const range = this.is("[") ? this.parseBitRange(mod) : undefined;
+          if (this.match("signed")) signed = true;
+          if (rawTypeWord === "int") signed = true;
+
+          let typedefName: string | undefined;
+          let typedefRange: BitRange | undefined;
+          if (
+            !rawTypeWord &&
+            this.peek().kind === "ident" &&
+            this.peek(1).kind === "ident" &&
+            this.getTypedef(mod, this.peek().value)
+          ) {
+            const td = this.getTypedef(mod, this.advance().value)!;
+            typedefName = td.name;
+            typedefRange = td.range;
+            netKind = netKind ?? (dir === "input" ? "wire" : "reg");
+          }
+
+          const explicitRange = this.is("[") ? this.parseBitRange(mod) : undefined;
+          const range =
+            explicitRange ??
+            typedefRange ??
+            (rawTypeWord === "integer" || rawTypeWord === "int" ? { msb: 31, lsb: 0 } : undefined);
           const pTok = this.advance();
           lastDir = dir;
           lastNetKind = netKind;
           lastSigned = signed;
           lastRange = range;
-          this.registerPort(mod, pTok.value, dir, netKind, signed, range, tokenSpan(pTok));
+          lastTypedefName = typedefName;
+          this.registerPort(mod, pTok.value, dir, netKind, signed, range, tokenSpan(pTok), typedefName);
         } else if (lastDir !== undefined && this.peek().kind === "ident") {
           const pTok = this.advance();
-          this.registerPort(mod, pTok.value, lastDir, lastNetKind, lastSigned, lastRange, tokenSpan(pTok));
+          this.registerPort(
+            mod,
+            pTok.value,
+            lastDir,
+            lastNetKind,
+            lastSigned,
+            lastRange,
+            tokenSpan(pTok),
+            lastTypedefName,
+          );
         } else if (this.peek().kind === "ident") {
           const pTok = this.advance();
           if (mod.portOrder.includes(pTok.value)) {
@@ -479,33 +595,66 @@ class VerilogParser {
 
     // Module body
     while (!this.is("endmodule") && this.peek().kind !== "eof") {
-      if (this.is("input") || this.is("output") || this.is("inout")) {
-        this.parsePortDeclStmt(mod);
-      } else if (this.is("wire") || this.is("reg") || this.is("tri") || this.is("integer")) {
-        this.parseNetDeclStmt(mod);
-      } else if (this.is("parameter") || this.is("localparam")) {
-        this.parseParamDeclStmt(mod);
-      } else if (this.is("assign")) {
-        mod.items.push(this.parseAssignStmt());
-      } else if (this.is("always")) {
-        mod.items.push(this.parseAlwaysBlock());
-      } else if (this.is("initial")) {
-        mod.items.push(this.parseInitialBlock());
-      } else if (GATE_TYPES.has(this.peek().value)) {
-        mod.items.push(this.parseGateInst());
-      } else if (this.peek().kind === "ident") {
-        mod.items.push(this.parseModuleInst());
-      } else if (this.match(";")) {
-        // empty item
-      } else {
-        this.error(this.peek(), `unexpected token '${this.peek().value}' in module '${mod.name}'`);
-        this.advance();
-      }
+      const item = this.parseModuleBodyElement(mod, false);
+      if (item) mod.items.push(item);
     }
 
     const endTok = this.expect("endmodule", `closing module '${mod.name}'`);
     mod.span.endOffset = endTok.endOffset;
     return mod;
+  }
+
+  private parseModuleBodyElement(mod: VerilogModule, insideGenerate: boolean): VerilogModuleItem | null {
+    if (this.is("input") || this.is("output") || this.is("inout")) {
+      this.parsePortDeclStmt(mod);
+      return null;
+    }
+    if (this.isNetKeyword(this.peek().value)) {
+      this.parseNetDeclStmt(mod, insideGenerate);
+      return null;
+    }
+    if (this.is("parameter") || this.is("localparam")) {
+      this.parseParamDeclStmt(mod, insideGenerate);
+      return null;
+    }
+    if (this.is("typedef")) {
+      return this.parseTypedefDecl(mod);
+    }
+    if (this.is("function")) {
+      return this.parseFunctionDecl(mod);
+    }
+    if (this.is("generate")) {
+      return this.parseGenerateBlock(mod);
+    }
+    if (this.is("for") || this.is("if") || this.is("case") || this.is("casex") || this.is("casez")) {
+      const node = this.parseGenerateNode(mod);
+      return { kind: "generate", body: [node], span: node.span };
+    }
+    if (this.is("assign")) {
+      return this.parseAssignStmt();
+    }
+    if (this.is("always") || this.is("always_comb") || this.is("always_ff") || this.is("always_latch")) {
+      return this.parseAlwaysBlock();
+    }
+    if (this.is("initial")) {
+      return this.parseInitialBlock();
+    }
+    if (GATE_TYPES.has(this.peek().value)) {
+      return this.parseGateInst();
+    }
+    if (this.peek().kind === "ident") {
+      if (this.isTypedefNetStart(mod)) {
+        this.parseTypedefNetDeclStmt(mod, insideGenerate);
+        return null;
+      }
+      return this.parseModuleInst();
+    }
+    if (this.match(";")) {
+      return null;
+    }
+    this.error(this.peek(), `unexpected token '${this.peek().value}' in module '${mod.name}'`);
+    this.advance();
+    return null;
   }
 
   private registerPort(
@@ -516,6 +665,7 @@ class VerilogParser {
     signed: boolean,
     range: BitRange | undefined,
     span: SourceSpan,
+    typedefName?: string | undefined,
   ): void {
     if (mod.ports.has(name)) {
       mod.duplicateDecls.push({ name, kind: "port", span });
@@ -524,31 +674,56 @@ class VerilogParser {
     if (!mod.portOrder.includes(name)) {
       mod.portOrder.push(name);
     }
-    mod.ports.set(name, { name, direction, netKind, signed, range, span });
+    mod.ports.set(name, { name, direction, netKind, signed, range, typedefName, span });
     if (netKind && !mod.nets.has(name)) {
-      mod.nets.set(name, { name, kind: netKind, signed, range, span });
+      mod.nets.set(name, { name, kind: netKind, signed, range, typedefName, span });
     }
   }
 
   private parsePortDeclStmt(mod: VerilogModule): void {
     const dir = this.advance().value as PortDirection;
     let netKind: NetKind | undefined;
-    if (this.is("wire") || this.is("reg") || this.is("tri") || this.is("integer")) {
-      netKind = this.advance().value as NetKind;
+    let signed = this.match("signed");
+    let rawTypeWord: string | undefined;
+    if (this.isPortNetKeyword(this.peek().value)) {
+      rawTypeWord = this.advance().value;
+      netKind = this.mapNetKeyword(rawTypeWord, dir === "input" ? "wire" : "reg");
     }
-    const signed = this.match("signed");
-    const range = this.is("[") ? this.parseBitRange(mod) : undefined;
+    if (this.match("signed")) signed = true;
+    if (rawTypeWord === "int") signed = true;
+
+    let typedefName: string | undefined;
+    let typedefRange: BitRange | undefined;
+    if (
+      !rawTypeWord &&
+      this.peek().kind === "ident" &&
+      this.peek(1).kind === "ident" &&
+      this.getTypedef(mod, this.peek().value)
+    ) {
+      const td = this.getTypedef(mod, this.advance().value)!;
+      typedefName = td.name;
+      typedefRange = td.range;
+      netKind = netKind ?? (dir === "input" ? "wire" : "reg");
+    }
+
+    const explicitRange = this.is("[") ? this.parseBitRange(mod) : undefined;
+    const range =
+      explicitRange ??
+      typedefRange ??
+      (rawTypeWord === "integer" || rawTypeWord === "int" ? { msb: 31, lsb: 0 } : undefined);
     while (this.peek().kind === "ident") {
       const pTok = this.advance();
-      this.registerPort(mod, pTok.value, dir, netKind, signed, range, tokenSpan(pTok));
+      this.registerPort(mod, pTok.value, dir, netKind, signed, range, tokenSpan(pTok), typedefName);
       if (!this.match(",")) break;
     }
     this.expect(";", "after port declaration");
   }
 
-  private parseNetDeclStmt(mod: VerilogModule): void {
-    const kind = this.advance().value as NetKind;
-    const signed = this.match("signed");
+  private parseNetDeclStmt(mod: VerilogModule, ignoreDuplicate: boolean = false): void {
+    const rawKind = this.advance().value;
+    const kind = this.mapNetKeyword(rawKind, "reg");
+    let signed = this.match("signed");
+    if (rawKind === "int" || rawKind === "integer") signed = true;
     const range = this.is("[") ? this.parseBitRange(mod) : kind === "integer" ? { msb: 31, lsb: 0 } : undefined;
     while (this.peek().kind === "ident") {
       const nTok = this.advance();
@@ -558,7 +733,9 @@ class VerilogParser {
         initialValue = this.parseExpr();
       }
       if (mod.nets.has(nTok.value)) {
-        mod.duplicateDecls.push({ name: nTok.value, kind: "net", span: tokenSpan(nTok) });
+        if (!ignoreDuplicate) {
+          mod.duplicateDecls.push({ name: nTok.value, kind: "net", span: tokenSpan(nTok) });
+        }
       } else {
         mod.nets.set(nTok.value, {
           name: nTok.value,
@@ -574,6 +751,7 @@ class VerilogParser {
         if (existingPort) {
           existingPort.netKind = kind;
           if (!existingPort.range && range) existingPort.range = range;
+          if (signed) existingPort.signed = true;
         }
       }
       if (!this.match(",")) break;
@@ -581,9 +759,50 @@ class VerilogParser {
     this.expect(";", "after net/variable declaration");
   }
 
-  private parseParamDeclStmt(mod: VerilogModule): void {
+  private parseTypedefNetDeclStmt(mod: VerilogModule, ignoreDuplicate: boolean = false): void {
+    const tdTok = this.advance();
+    const td = this.getTypedef(mod, tdTok.value)!;
+    const packedOverride = this.is("[") ? this.parseBitRange(mod) : undefined;
+    const range = packedOverride ?? td.range;
+    while (this.peek().kind === "ident") {
+      const nTok = this.advance();
+      const arraySize = this.is("[") ? this.parseBitRange(mod) : undefined;
+      let initialValue: VerilogExpr | undefined;
+      if (this.match("=")) {
+        initialValue = this.parseExpr();
+      }
+      if (mod.nets.has(nTok.value)) {
+        if (!ignoreDuplicate) {
+          mod.duplicateDecls.push({ name: nTok.value, kind: "net", span: tokenSpan(nTok) });
+        }
+      } else {
+        mod.nets.set(nTok.value, {
+          name: nTok.value,
+          kind: "reg",
+          signed: false,
+          range,
+          arraySize,
+          initialValue,
+          typedefName: td.name,
+          span: tokenSpan(nTok),
+        });
+        const existingPort = mod.ports.get(nTok.value);
+        if (existingPort) {
+          existingPort.netKind = existingPort.netKind ?? "reg";
+          existingPort.typedefName = td.name;
+          if (!existingPort.range && range) existingPort.range = range;
+        }
+      }
+      if (!this.match(",")) break;
+    }
+    this.expect(";", "after typedef variable declaration");
+  }
+
+  private parseParamDeclStmt(mod: VerilogModule, ignoreDuplicate: boolean = false): void {
     const isLocal = this.advance().value === "localparam";
-    this.match("integer");
+    if (this.is("integer") || this.is("int") || this.is("logic") || this.is("reg") || this.is("bit")) {
+      this.advance();
+    }
     this.match("signed");
     const range = this.is("[") ? this.parseBitRange(mod) : undefined;
     while (this.peek().kind === "ident") {
@@ -591,7 +810,9 @@ class VerilogParser {
       this.expect("=", "in parameter declaration");
       const value = this.parseExpr();
       if (mod.parameters.has(pTok.value)) {
-        mod.duplicateDecls.push({ name: pTok.value, kind: "parameter", span: tokenSpan(pTok) });
+        if (!ignoreDuplicate) {
+          mod.duplicateDecls.push({ name: pTok.value, kind: "parameter", span: tokenSpan(pTok) });
+        }
       } else {
         mod.parameters.set(pTok.value, {
           name: pTok.value,
@@ -606,16 +827,601 @@ class VerilogParser {
     this.expect(";", "after parameter declaration");
   }
 
-  private evalConstExpr(expr: VerilogExpr, mod: VerilogModule): number {
+  private parseTypedefDecl(mod: VerilogModule | undefined): VerilogTypedefItem | null {
+    const startTok = this.advance(); // typedef
+    if (this.match("enum")) {
+      let baseWord: string | undefined;
+      if (this.isPortNetKeyword(this.peek().value)) {
+        baseWord = this.advance().value;
+      }
+      this.match("signed");
+      if (baseWord && this.isPortNetKeyword(this.peek().value)) {
+        this.advance();
+      }
+      const explicitRange = this.is("[") ? this.parseBitRange(mod) : undefined;
+      this.expect("{", "opening typedef enum members");
+      const enumMembers: Array<{ name: string; value?: VerilogExpr | undefined }> = [];
+      let nextAutoVal = 0;
+      let maxVal = 0;
+      const enumResolved = new Map<string, { val: number; expr: VerilogExpr; span: SourceSpan }>();
+      while (!this.is("}") && this.peek().kind !== "eof") {
+        const mTok = this.advance();
+        let valExpr: VerilogExpr | undefined;
+        let resolvedVal = nextAutoVal;
+        if (this.match("=")) {
+          valExpr = this.parseExpr();
+          if (mod) {
+            resolvedVal = this.evalConstExpr(valExpr, mod);
+          } else if (valExpr.kind === "number" && valExpr.numericValue !== undefined) {
+            resolvedVal = valExpr.numericValue;
+          }
+        }
+        nextAutoVal = resolvedVal + 1;
+        if (resolvedVal > maxVal) maxVal = resolvedVal;
+        enumMembers.push({ name: mTok.value, value: valExpr });
+        const constExpr: VerilogExpr = valExpr ?? {
+          kind: "number",
+          raw: String(resolvedVal),
+          base: "d",
+          digits: String(resolvedVal),
+          numericValue: resolvedVal,
+          span: tokenSpan(mTok),
+        };
+        enumResolved.set(mTok.value, { val: resolvedVal, expr: constExpr, span: tokenSpan(mTok) });
+        if (!this.match(",")) break;
+      }
+      this.expect("}", "closing typedef enum members");
+      const nameTok = this.advance();
+      const endTok = this.expect(";", "after typedef enum");
+
+      let range = explicitRange;
+      if (!range) {
+        if (baseWord === "int" || baseWord === "integer") {
+          range = { msb: 31, lsb: 0 };
+        } else {
+          const minStates = Math.max(2, enumMembers.length, maxVal + 1);
+          const width = Math.max(1, Math.ceil(Math.log2(minStates)));
+          range = { msb: width - 1, lsb: 0 };
+        }
+      }
+
+      if (mod) {
+        for (const [mName, info] of enumResolved) {
+          if (!mod.parameters.has(mName)) {
+            mod.parameters.set(mName, {
+              name: mName,
+              isLocal: true,
+              range,
+              value: info.expr,
+              span: info.span,
+            });
+          }
+        }
+      }
+
+      const item: VerilogTypedefItem = {
+        kind: "typedef",
+        typedefKind: "enum",
+        name: nameTok.value,
+        range,
+        enumMembers,
+        span: { ...tokenSpan(startTok), endOffset: endTok.endOffset },
+      };
+      this.registerTypedef(mod, item);
+      return item;
+    }
+
+    if (this.match("struct")) {
+      this.match("packed");
+      this.match("signed");
+      this.expect("{", "opening typedef struct fields");
+      const structFields: Array<{
+        name: string;
+        range?: BitRange | undefined;
+        typeName?: string | undefined;
+        signed?: boolean | undefined;
+      }> = [];
+      let totalWidth = 0;
+
+      while (!this.is("}") && this.peek().kind !== "eof") {
+        let typeName: string | undefined;
+        let fieldSigned = this.match("signed");
+        let fieldRange: BitRange | undefined;
+
+        if (this.isPortNetKeyword(this.peek().value)) {
+          typeName = this.advance().value;
+          if (this.match("signed")) fieldSigned = true;
+          if (typeName === "int" || typeName === "integer") {
+            fieldSigned = true;
+            fieldRange = { msb: 31, lsb: 0 };
+          }
+        } else if (this.peek().kind === "ident" && this.peek(1).kind === "ident") {
+          const nestedTd = this.getTypedef(mod, this.peek().value);
+          if (nestedTd) {
+            this.advance();
+            typeName = nestedTd.name;
+            fieldRange = nestedTd.range;
+          }
+        }
+        if (this.match("signed")) fieldSigned = true;
+        if (this.is("[")) {
+          fieldRange = this.parseBitRange(mod);
+        }
+
+        while (this.peek().kind === "ident") {
+          const fTok = this.advance();
+          const fWidth = fieldRange ? Math.max(1, Math.abs(fieldRange.msb - fieldRange.lsb) + 1) : 1;
+          totalWidth += fWidth;
+          structFields.push({
+            name: fTok.value,
+            range: fieldRange,
+            typeName,
+            signed: fieldSigned || undefined,
+          });
+          if (!this.match(",")) break;
+        }
+        this.expect(";", "after struct field");
+      }
+
+      this.expect("}", "closing typedef struct fields");
+      const nameTok = this.advance();
+      const endTok = this.expect(";", "after typedef struct");
+      const range: BitRange | undefined = totalWidth > 0 ? { msb: totalWidth - 1, lsb: 0 } : undefined;
+      const item: VerilogTypedefItem = {
+        kind: "typedef",
+        typedefKind: "struct",
+        name: nameTok.value,
+        range,
+        structFields,
+        span: { ...tokenSpan(startTok), endOffset: endTok.endOffset },
+      };
+      this.registerTypedef(mod, item);
+      return item;
+    }
+
+    // Fallback: skip unrecognized typedef form up to ';'
+    while (!this.is(";") && this.peek().kind !== "eof") this.advance();
+    this.match(";");
+    return null;
+  }
+
+  private parseFunctionDecl(mod: VerilogModule): VerilogFunctionDeclItem {
+    const startTok = this.advance(); // function
+    this.match("automatic");
+    let signed = this.match("signed");
+
+    let returnTypeWord: string | undefined;
+    let returnTypedefRange: BitRange | undefined;
+    if (this.isPortNetKeyword(this.peek().value)) {
+      returnTypeWord = this.advance().value;
+      if (returnTypeWord === "int" || returnTypeWord === "integer") signed = true;
+    } else if (
+      this.peek().kind === "ident" &&
+      this.getTypedef(mod, this.peek().value) &&
+      (this.is("[", 1) || this.peek(1).kind === "ident")
+    ) {
+      const td = this.getTypedef(mod, this.advance().value)!;
+      returnTypedefRange = td.range;
+    }
+    if (this.match("signed")) signed = true;
+
+    const explicitRange = this.is("[") ? this.parseBitRange(mod) : undefined;
+    const returnRange =
+      explicitRange ??
+      returnTypedefRange ??
+      (returnTypeWord === "integer" || returnTypeWord === "int" ? { msb: 31, lsb: 0 } : undefined);
+
+    const nameTok = this.advance();
+    const inputs: VerilogPortDecl[] = [];
+    const locals: VerilogNetDecl[] = [];
+
+    if (this.match("(")) {
+      let lastDir: PortDirection = "input";
+      let lastNetKind: NetKind | undefined;
+      let lastSigned = false;
+      let lastRange: BitRange | undefined;
+      let lastTypedefName: string | undefined;
+
+      while (!this.is(")") && this.peek().kind !== "eof") {
+        let sawHeader = false;
+        if (this.is("input") || this.is("output") || this.is("inout")) {
+          lastDir = this.advance().value as PortDirection;
+          lastNetKind = undefined;
+          lastSigned = false;
+          lastRange = undefined;
+          lastTypedefName = undefined;
+          sawHeader = true;
+        }
+        if (this.match("signed")) {
+          lastSigned = true;
+          sawHeader = true;
+        }
+        let typeWord: string | undefined;
+        if (this.isPortNetKeyword(this.peek().value)) {
+          typeWord = this.advance().value;
+          lastNetKind = this.mapNetKeyword(typeWord, "reg");
+          if (typeWord === "int" || typeWord === "integer") lastSigned = true;
+          sawHeader = true;
+        } else if (
+          this.peek().kind === "ident" &&
+          this.peek(1).kind === "ident" &&
+          this.getTypedef(mod, this.peek().value)
+        ) {
+          const td = this.getTypedef(mod, this.advance().value)!;
+          lastTypedefName = td.name;
+          lastRange = td.range;
+          lastNetKind = "reg";
+          sawHeader = true;
+        }
+        if (this.match("signed")) {
+          lastSigned = true;
+          sawHeader = true;
+        }
+        if (this.is("[")) {
+          lastRange = this.parseBitRange(mod);
+          sawHeader = true;
+        } else if (sawHeader && (typeWord === "int" || typeWord === "integer") && !lastRange) {
+          lastRange = { msb: 31, lsb: 0 };
+        }
+
+        if (this.peek().kind === "ident") {
+          const pTok = this.advance();
+          inputs.push({
+            name: pTok.value,
+            direction: lastDir,
+            netKind: lastNetKind,
+            signed: lastSigned || undefined,
+            range: lastRange,
+            typedefName: lastTypedefName,
+            span: tokenSpan(pTok),
+          });
+        } else {
+          this.error(this.peek(), `expected function parameter name, found '${this.peek().value}'`);
+          this.advance();
+        }
+        if (!this.match(",")) break;
+      }
+      this.expect(")", `closing parameter list of function '${nameTok.value}'`);
+    }
+    this.expect(";", `after header of function '${nameTok.value}'`);
+
+    // Parse Verilog-1995 input declarations & local variable declarations before statements
+    while (!this.is("endfunction") && this.peek().kind !== "eof") {
+      if (this.is("input") || this.is("output") || this.is("inout")) {
+        const dir = this.advance().value as PortDirection;
+        let lSigned = this.match("signed");
+        let lTypeWord: string | undefined;
+        let netKind: NetKind | undefined;
+        if (this.isPortNetKeyword(this.peek().value)) {
+          lTypeWord = this.advance().value;
+          netKind = this.mapNetKeyword(lTypeWord, "reg");
+          if (lTypeWord === "int" || lTypeWord === "integer") lSigned = true;
+        }
+        if (this.match("signed")) lSigned = true;
+        const range = this.is("[")
+          ? this.parseBitRange(mod)
+          : lTypeWord === "int" || lTypeWord === "integer"
+            ? { msb: 31, lsb: 0 }
+            : undefined;
+        while (this.peek().kind === "ident") {
+          const pTok = this.advance();
+          inputs.push({
+            name: pTok.value,
+            direction: dir,
+            netKind,
+            signed: lSigned || undefined,
+            range,
+            span: tokenSpan(pTok),
+          });
+          if (!this.match(",")) break;
+        }
+        this.expect(";", "after function input declaration");
+        continue;
+      }
+      if (this.isNetKeyword(this.peek().value)) {
+        const rawKind = this.advance().value;
+        const kind = this.mapNetKeyword(rawKind, "reg");
+        let lSigned = this.match("signed");
+        if (rawKind === "int" || rawKind === "integer") lSigned = true;
+        const range = this.is("[") ? this.parseBitRange(mod) : kind === "integer" ? { msb: 31, lsb: 0 } : undefined;
+        while (this.peek().kind === "ident") {
+          const lTok = this.advance();
+          const arraySize = this.is("[") ? this.parseBitRange(mod) : undefined;
+          const initialValue = this.match("=") ? this.parseExpr() : undefined;
+          locals.push({
+            name: lTok.value,
+            kind,
+            signed: lSigned || undefined,
+            range,
+            arraySize,
+            initialValue,
+            span: tokenSpan(lTok),
+          });
+          if (!this.match(",")) break;
+        }
+        this.expect(";", "after function local declaration");
+        continue;
+      }
+      if (this.is("parameter") || this.is("localparam")) {
+        this.parseParamDeclStmt(mod, true);
+        continue;
+      }
+      if (this.peek().kind === "ident" && this.isTypedefNetStart(mod)) {
+        const td = this.getTypedef(mod, this.advance().value)!;
+        const range = this.is("[") ? this.parseBitRange(mod) : td.range;
+        while (this.peek().kind === "ident") {
+          const lTok = this.advance();
+          const arraySize = this.is("[") ? this.parseBitRange(mod) : undefined;
+          const initialValue = this.match("=") ? this.parseExpr() : undefined;
+          locals.push({
+            name: lTok.value,
+            kind: "reg",
+            range,
+            arraySize,
+            initialValue,
+            typedefName: td.name,
+            span: tokenSpan(lTok),
+          });
+          if (!this.match(",")) break;
+        }
+        this.expect(";", "after function typedef local declaration");
+        continue;
+      }
+      break;
+    }
+
+    const prevFnName = this.currentFunctionName;
+    this.currentFunctionName = nameTok.value;
+    const bodyStmts: VerilogStmt[] = [];
+    while (!this.is("endfunction") && this.peek().kind !== "eof") {
+      bodyStmts.push(this.parseStmt());
+    }
+    this.currentFunctionName = prevFnName;
+
+    const endTok = this.expect("endfunction", `closing function '${nameTok.value}'`);
+    if (this.match(":") && this.peek().kind === "ident") {
+      this.advance();
+    }
+
+    const body: VerilogStmt =
+      bodyStmts.length === 1
+        ? bodyStmts[0]!
+        : bodyStmts.length === 0
+          ? { kind: "empty", span: tokenSpan(nameTok) }
+          : {
+              kind: "block",
+              statements: bodyStmts,
+              span: { ...bodyStmts[0]!.span, endOffset: bodyStmts[bodyStmts.length - 1]!.span.endOffset },
+            };
+
+    return {
+      kind: "function",
+      name: nameTok.value,
+      returnRange,
+      signed: signed || undefined,
+      inputs,
+      locals,
+      body,
+      span: { ...tokenSpan(startTok), endOffset: endTok.endOffset },
+    };
+  }
+
+  private parseGenerateBlock(mod: VerilogModule): VerilogGenerateItem {
+    const startTok = this.advance(); // generate
+    const body: VerilogGenerateNode[] = [];
+    let pendingItems: VerilogModuleItem[] = [];
+    const flushPending = (): void => {
+      if (pendingItems.length > 0) {
+        body.push({
+          kind: "items",
+          moduleItems: pendingItems,
+          span: { ...pendingItems[0]!.span, endOffset: pendingItems[pendingItems.length - 1]!.span.endOffset },
+        });
+        pendingItems = [];
+      }
+    };
+
+    while (!this.is("endgenerate") && this.peek().kind !== "eof") {
+      if (this.is("for") || this.is("if") || this.is("case") || this.is("casex") || this.is("casez")) {
+        flushPending();
+        body.push(this.parseGenerateNode(mod));
+      } else {
+        const item = this.parseModuleBodyElement(mod, true);
+        if (item) pendingItems.push(item);
+      }
+    }
+    flushPending();
+    const endTok = this.expect("endgenerate", "closing generate block");
+    return {
+      kind: "generate",
+      body,
+      span: { ...tokenSpan(startTok), endOffset: endTok.endOffset },
+    };
+  }
+
+  private parseGenerateBranchNodes(mod: VerilogModule): {
+    nodes: VerilogGenerateNode[];
+    moduleItems: VerilogModuleItem[];
+    label?: string | undefined;
+    endOffset: number;
+  } {
+    const nodes: VerilogGenerateNode[] = [];
+    const moduleItems: VerilogModuleItem[] = [];
+    let label: string | undefined;
+
+    if (this.match("begin")) {
+      if (this.match(":")) {
+        label = this.advance().value;
+      }
+      let pending: VerilogModuleItem[] = [];
+      const flushPending = (): void => {
+        if (pending.length > 0) {
+          moduleItems.push(...pending);
+          nodes.push({
+            kind: "items",
+            moduleItems: pending,
+            span: { ...pending[0]!.span, endOffset: pending[pending.length - 1]!.span.endOffset },
+          });
+          pending = [];
+        }
+      };
+      while (!this.is("end") && this.peek().kind !== "eof") {
+        if (this.is("for") || this.is("if") || this.is("case") || this.is("casex") || this.is("casez")) {
+          flushPending();
+          nodes.push(this.parseGenerateNode(mod));
+        } else {
+          const item = this.parseModuleBodyElement(mod, true);
+          if (item) pending.push(item);
+        }
+      }
+      flushPending();
+      const endTok = this.expect("end", "closing generate begin block");
+      return { nodes, moduleItems, label, endOffset: endTok.endOffset };
+    }
+
+    if (this.is("for") || this.is("if") || this.is("case") || this.is("casex") || this.is("casez")) {
+      const n = this.parseGenerateNode(mod);
+      nodes.push(n);
+      return { nodes, moduleItems, label, endOffset: n.span.endOffset };
+    }
+
+    const item = this.parseModuleBodyElement(mod, true);
+    if (item) {
+      moduleItems.push(item);
+      nodes.push({ kind: "items", moduleItems: [item], span: item.span });
+      return { nodes, moduleItems, label, endOffset: item.span.endOffset };
+    }
+
+    return { nodes, moduleItems, label, endOffset: this.peek().endOffset };
+  }
+
+  private parseGenerateNode(mod: VerilogModule): VerilogGenerateNode {
+    const tok = this.peek();
+
+    if (this.match("for")) {
+      this.expect("(", "after generate for");
+      const initStmt = this.parseForStep();
+      this.expect(";", "after generate for init");
+      const condExpr = this.parseExpr();
+      this.expect(";", "after generate for condition");
+      const updateStmt = this.parseForStep();
+      this.expect(")", "closing generate for header");
+
+      let loopVar = "i";
+      let initExpr: VerilogExpr = {
+        kind: "number",
+        raw: "0",
+        base: "d",
+        digits: "0",
+        numericValue: 0,
+        span: tokenSpan(tok),
+      };
+      if (initStmt.kind === "blocking_assign" || initStmt.kind === "nonblocking_assign") {
+        if (initStmt.lhs.kind === "identifier") loopVar = initStmt.lhs.name;
+        initExpr = initStmt.rhs;
+      }
+      let updateExpr: VerilogExpr = {
+        kind: "binary",
+        op: "+",
+        left: { kind: "identifier", name: loopVar, span: tokenSpan(tok) },
+        right: { kind: "number", raw: "1", base: "d", digits: "1", numericValue: 1, span: tokenSpan(tok) },
+        span: tokenSpan(tok),
+      };
+      if (updateStmt.kind === "blocking_assign" || updateStmt.kind === "nonblocking_assign") {
+        updateExpr = updateStmt.rhs;
+      }
+
+      const branch = this.parseGenerateBranchNodes(mod);
+      // Nested control-flow nodes go in `items`; direct module items go in `moduleItems`
+      const nestedControlNodes = branch.nodes.filter((n) => n.kind !== "items");
+      return {
+        kind: "for",
+        loopVar,
+        initExpr,
+        condExpr,
+        updateExpr,
+        label: branch.label,
+        items: nestedControlNodes,
+        moduleItems: branch.moduleItems,
+        span: { ...tokenSpan(tok), endOffset: branch.endOffset },
+      };
+    }
+
+    if (this.match("if")) {
+      this.expect("(", "after generate if");
+      const condition = this.parseExpr();
+      this.expect(")", "closing generate if condition");
+      const thenBranch = this.parseGenerateBranchNodes(mod);
+      let alternate: VerilogGenerateNode[] | undefined;
+      let endOffset = thenBranch.endOffset;
+      if (this.match("else")) {
+        const elseBranch = this.parseGenerateBranchNodes(mod);
+        alternate = elseBranch.nodes;
+        endOffset = elseBranch.endOffset;
+      }
+      return {
+        kind: "if",
+        condition,
+        consequent: thenBranch.nodes,
+        alternate,
+        span: { ...tokenSpan(tok), endOffset },
+      };
+    }
+
+    // generate case / casex / casez
+    const variant = this.advance().value;
+    this.expect("(", `after generate ${variant}`);
+    const expression = this.parseExpr();
+    this.expect(")", `closing generate ${variant} expression`);
+    const items: Array<{
+      patterns: VerilogExpr[];
+      isDefault: boolean;
+      nodes: VerilogGenerateNode[];
+      span: SourceSpan;
+    }> = [];
+    while (!this.is("endcase") && this.peek().kind !== "eof") {
+      const armTok = this.peek();
+      if (this.match("default")) {
+        this.match(":");
+        const branch = this.parseGenerateBranchNodes(mod);
+        items.push({ patterns: [], isDefault: true, nodes: branch.nodes, span: tokenSpan(armTok) });
+      } else {
+        const patterns: VerilogExpr[] = [this.parseExpr()];
+        while (this.match(",")) {
+          patterns.push(this.parseExpr());
+        }
+        this.expect(":", "after generate case pattern");
+        const branch = this.parseGenerateBranchNodes(mod);
+        items.push({ patterns, isDefault: false, nodes: branch.nodes, span: tokenSpan(armTok) });
+      }
+    }
+    const endTok = this.expect("endcase", `closing generate ${variant}`);
+    return {
+      kind: "case",
+      expression,
+      items,
+      span: { ...tokenSpan(tok), endOffset: endTok.endOffset },
+    };
+  }
+
+  private evalConstExpr(expr: VerilogExpr, mod: VerilogModule | undefined): number {
     if (expr.kind === "number" && expr.numericValue !== undefined) return expr.numericValue;
     if (expr.kind === "identifier") {
-      const p = mod.parameters.get(expr.name);
+      const p = mod?.parameters.get(expr.name);
       if (p) return this.evalConstExpr(p.value, mod);
       return 0;
     }
+    if (expr.kind === "call" && expr.name === "$clog2" && expr.args.length > 0) {
+      const arg = this.evalConstExpr(expr.args[0]!, mod);
+      if (arg <= 1) return arg === 1 ? 0 : 0;
+      return Math.ceil(Math.log2(arg));
+    }
     if (expr.kind === "unary") {
       const v = this.evalConstExpr(expr.operand, mod);
-      return expr.op === "-" ? -v : v;
+      if (expr.op === "-") return -v;
+      if (expr.op === "~") return ~v;
+      if (expr.op === "!") return v === 0 ? 1 : 0;
+      return v;
     }
     if (expr.kind === "binary") {
       const l = this.evalConstExpr(expr.left, mod);
@@ -624,11 +1430,31 @@ class VerilogParser {
       if (expr.op === "-") return l - r;
       if (expr.op === "*") return l * r;
       if (expr.op === "/" && r !== 0) return Math.trunc(l / r);
+      if (expr.op === "%" && r !== 0) return l % r;
+      if (expr.op === "<<" || expr.op === "<<<") return l << r;
+      if (expr.op === ">>") return l >>> r;
+      if (expr.op === ">>>") return l >> r;
+      if (expr.op === "&") return l & r;
+      if (expr.op === "|") return l | r;
+      if (expr.op === "^") return l ^ r;
+      if (expr.op === "==") return l === r ? 1 : 0;
+      if (expr.op === "!=") return l !== r ? 1 : 0;
+      if (expr.op === "<") return l < r ? 1 : 0;
+      if (expr.op === "<=") return l <= r ? 1 : 0;
+      if (expr.op === ">") return l > r ? 1 : 0;
+      if (expr.op === ">=") return l >= r ? 1 : 0;
+      if (expr.op === "&&") return l !== 0 && r !== 0 ? 1 : 0;
+      if (expr.op === "||") return l !== 0 || r !== 0 ? 1 : 0;
+    }
+    if (expr.kind === "ternary") {
+      return this.evalConstExpr(expr.condition, mod) !== 0
+        ? this.evalConstExpr(expr.consequent, mod)
+        : this.evalConstExpr(expr.alternate, mod);
     }
     return 0;
   }
 
-  private parseBitRange(mod: VerilogModule): BitRange {
+  private parseBitRange(mod: VerilogModule | undefined): BitRange {
     this.expect("[", "starting bit range");
     const msbExpr = this.parseExpr();
     this.expect(":", "in bit range");
@@ -661,9 +1487,11 @@ class VerilogParser {
   }
 
   private parseAlwaysBlock(): { kind: "always"; sensitivity: SensitivityItem[]; body: VerilogStmt; span: SourceSpan } {
-    const startTok = this.advance(); // always
+    const startTok = this.advance(); // always | always_comb | always_ff | always_latch
     const sensitivity: SensitivityItem[] = [];
-    if (this.match("@")) {
+    if (startTok.value === "always_comb" || startTok.value === "always_latch") {
+      sensitivity.push({ kind: "wildcard" });
+    } else if (this.match("@")) {
       if (this.match("*")) {
         sensitivity.push({ kind: "wildcard" });
       } else if (this.match("(")) {
@@ -788,6 +1616,46 @@ class VerilogParser {
       };
     }
 
+    if (this.match("for")) {
+      this.expect("(", "after for");
+      const init: VerilogStmt = this.is(";") ? { kind: "empty", span: tokenSpan(this.peek()) } : this.parseForStep();
+      this.expect(";", "after for initializer");
+      const condition: VerilogExpr = this.is(";")
+        ? {
+            kind: "number",
+            raw: "1'b1",
+            width: 1,
+            base: "b",
+            digits: "1",
+            numericValue: 1,
+            span: tokenSpan(this.peek()),
+          }
+        : this.parseExpr();
+      this.expect(";", "after for condition");
+      const update: VerilogStmt = this.is(")") ? { kind: "empty", span: tokenSpan(this.peek()) } : this.parseForStep();
+      this.expect(")", "closing for header");
+      const body = this.parseStmt();
+      return {
+        kind: "for",
+        init,
+        condition,
+        update,
+        body,
+        span: { ...tokenSpan(tok), endOffset: body.span.endOffset },
+      };
+    }
+
+    if (this.match("return")) {
+      const rhs = this.parseExpr();
+      const endTok = this.expect(";", "after return statement");
+      return {
+        kind: "blocking_assign",
+        lhs: { kind: "identifier", name: this.currentFunctionName ?? "__return", span: tokenSpan(tok) },
+        rhs,
+        span: { ...tokenSpan(tok), endOffset: endTok.endOffset },
+      };
+    }
+
     // System task call (e.g. $display(...); $finish;) — parse and ignore as empty stmt
     if (tok.kind === "ident" && tok.value.startsWith("$")) {
       this.advance();
@@ -803,7 +1671,15 @@ class VerilogParser {
       return { kind: "empty", span: { ...tokenSpan(tok), endOffset: endTok.endOffset } };
     }
 
-    // Procedural assignment: lhs = rhs; or lhs <= rhs;
+    // Prefix ++i / --i statement
+    if (this.is("++") || this.is("--")) {
+      const step = this.parseForStep();
+      const endTok = this.expect(";", "after increment/decrement statement");
+      step.span.endOffset = endTok.endOffset;
+      return step;
+    }
+
+    // Procedural assignment: lhs = rhs; lhs <= rhs; lhs++; lhs += rhs;
     const lhs = this.parseLValue();
     if (this.match("<=")) {
       const rhs = this.parseExpr();
@@ -825,11 +1701,128 @@ class VerilogParser {
         span: { ...tokenSpan(tok), endOffset: endTok.endOffset },
       };
     }
+    if (this.is("++") || this.is("--") || this.is("+=") || this.is("-=")) {
+      const opTok = this.advance();
+      const binOp: "+" | "-" = opTok.value === "++" || opTok.value === "+=" ? "+" : "-";
+      const deltaExpr: VerilogExpr =
+        opTok.value === "++" || opTok.value === "--"
+          ? { kind: "number", raw: "1", base: "d", digits: "1", numericValue: 1, span: tokenSpan(opTok) }
+          : this.parseExpr();
+      const endTok = this.expect(";", "after compound assignment");
+      return {
+        kind: "blocking_assign",
+        lhs,
+        rhs: {
+          kind: "binary",
+          op: binOp,
+          left: lhs,
+          right: deltaExpr,
+          span: { ...lhs.span, endOffset: deltaExpr.span.endOffset },
+        },
+        span: { ...tokenSpan(tok), endOffset: endTok.endOffset },
+      };
+    }
 
     this.error(this.peek(), `expected '=' or '<=' in procedural statement, found '${this.peek().value}'`);
     while (!this.is(";") && !this.is("end") && this.peek().kind !== "eof") this.advance();
     this.match(";");
     return { kind: "empty", span: tokenSpan(tok) };
+  }
+
+  private parseForStep(): VerilogStmt {
+    const startTok = this.peek();
+    if (this.is("int") || this.is("integer") || this.is("genvar")) {
+      this.advance();
+    }
+    if (this.is("++") || this.is("--")) {
+      const opTok = this.advance();
+      const target = this.parseLValue();
+      const binOp: "+" | "-" = opTok.value === "++" ? "+" : "-";
+      const one: VerilogExpr = {
+        kind: "number",
+        raw: "1",
+        base: "d",
+        digits: "1",
+        numericValue: 1,
+        span: tokenSpan(opTok),
+      };
+      return {
+        kind: "blocking_assign",
+        lhs: target,
+        rhs: {
+          kind: "binary",
+          op: binOp,
+          left: target,
+          right: one,
+          span: { ...tokenSpan(startTok), endOffset: target.span.endOffset },
+        },
+        span: { ...tokenSpan(startTok), endOffset: target.span.endOffset },
+      };
+    }
+
+    const lhs = this.parseLValue();
+    if (this.match("<=")) {
+      const rhs = this.parseExpr();
+      return {
+        kind: "nonblocking_assign",
+        lhs,
+        rhs,
+        span: { ...tokenSpan(startTok), endOffset: rhs.span.endOffset },
+      };
+    }
+    if (this.match("=")) {
+      const rhs = this.parseExpr();
+      return {
+        kind: "blocking_assign",
+        lhs,
+        rhs,
+        span: { ...tokenSpan(startTok), endOffset: rhs.span.endOffset },
+      };
+    }
+    if (this.is("++") || this.is("--")) {
+      const opTok = this.advance();
+      const binOp: "+" | "-" = opTok.value === "++" ? "+" : "-";
+      const one: VerilogExpr = {
+        kind: "number",
+        raw: "1",
+        base: "d",
+        digits: "1",
+        numericValue: 1,
+        span: tokenSpan(opTok),
+      };
+      return {
+        kind: "blocking_assign",
+        lhs,
+        rhs: {
+          kind: "binary",
+          op: binOp,
+          left: lhs,
+          right: one,
+          span: { ...lhs.span, endOffset: opTok.endOffset },
+        },
+        span: { ...tokenSpan(startTok), endOffset: opTok.endOffset },
+      };
+    }
+    if (this.is("+=") || this.is("-=")) {
+      const opTok = this.advance();
+      const binOp: "+" | "-" = opTok.value === "+=" ? "+" : "-";
+      const rhs = this.parseExpr();
+      return {
+        kind: "blocking_assign",
+        lhs,
+        rhs: {
+          kind: "binary",
+          op: binOp,
+          left: lhs,
+          right: rhs,
+          span: { ...lhs.span, endOffset: rhs.span.endOffset },
+        },
+        span: { ...tokenSpan(startTok), endOffset: rhs.span.endOffset },
+      };
+    }
+
+    this.error(this.peek(), `expected assignment or step in for header, found '${this.peek().value}'`);
+    return { kind: "empty", span: tokenSpan(startTok) };
   }
 
   private parseGateInst(): VerilogGateItem {
@@ -1065,26 +2058,42 @@ class VerilogParser {
 
   private parsePostfix(): VerilogExpr {
     let expr = this.parsePrimary();
-    while (this.match("[")) {
-      const first = this.parseExpr();
-      if (this.match(":")) {
-        const second = this.parseExpr();
-        const endTok = this.expect("]", "closing bit slice");
-        expr = {
-          kind: "slice",
-          target: expr,
-          msb: first,
-          lsb: second,
-          span: { ...expr.span, endOffset: endTok.endOffset },
-        };
-      } else {
-        const endTok = this.expect("]", "closing bit index");
-        expr = {
-          kind: "index",
-          target: expr,
-          index: first,
-          span: { ...expr.span, endOffset: endTok.endOffset },
-        };
+    while (this.is("[") || this.is(".")) {
+      if (this.match("[")) {
+        const first = this.parseExpr();
+        if (this.match(":")) {
+          const second = this.parseExpr();
+          const endTok = this.expect("]", "closing bit slice");
+          expr = {
+            kind: "slice",
+            target: expr,
+            msb: first,
+            lsb: second,
+            span: { ...expr.span, endOffset: endTok.endOffset },
+          };
+        } else {
+          const endTok = this.expect("]", "closing bit index");
+          expr = {
+            kind: "index",
+            target: expr,
+            index: first,
+            span: { ...expr.span, endOffset: endTok.endOffset },
+          };
+        }
+      } else if (this.match(".")) {
+        const fieldTok = this.peek();
+        if (fieldTok.kind === "ident") {
+          this.advance();
+          expr = {
+            kind: "member",
+            target: expr,
+            field: fieldTok.value,
+            span: { ...expr.span, endOffset: fieldTok.endOffset },
+          };
+        } else {
+          this.error(fieldTok, `expected member field identifier after '.', found '${fieldTok.value || "EOF"}'`);
+          break;
+        }
       }
     }
     return expr;
@@ -1130,6 +2139,22 @@ class VerilogParser {
 
     if (tok.kind === "ident") {
       this.advance();
+      if (this.match("(")) {
+        const args: VerilogExpr[] = [];
+        if (!this.is(")")) {
+          args.push(this.parseExpr());
+          while (this.match(",")) {
+            args.push(this.parseExpr());
+          }
+        }
+        const endTok = this.expect(")", `closing call to '${tok.value}'`);
+        return {
+          kind: "call",
+          name: tok.value,
+          args,
+          span: { ...tokenSpan(tok), endOffset: endTok.endOffset },
+        };
+      }
       return { kind: "identifier", name: tok.value, span: tokenSpan(tok) };
     }
 

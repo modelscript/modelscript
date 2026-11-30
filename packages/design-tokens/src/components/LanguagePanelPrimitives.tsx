@@ -31,7 +31,7 @@ export const PanelShell: React.FC<PanelShellProps> = ({ mode, colorMode, isFullS
         background: `var(--ms-bg, ${fallbackBg})`,
         color: `var(--ms-text-1, ${fallbackFg})`,
         fontFamily: "var(--ms-font-sans, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif)",
-        fontSize: "12px",
+        fontSize: "13px",
         border: isArtifactCard ? "1px solid var(--ms-border, rgba(148,163,184,0.2))" : "none",
         borderRadius: isArtifactCard ? "8px" : "0",
         overflow: "hidden",
@@ -98,7 +98,7 @@ export const PanelToolbar: React.FC<PanelToolbarProps> = ({ title, subtitle, bad
         <span
           style={{
             fontWeight: 600,
-            fontSize: "13px",
+            fontSize: "14px",
             letterSpacing: "-0.01em",
             color: "var(--ms-text-heading, var(--ms-text-1))",
             whiteSpace: "nowrap",
@@ -111,7 +111,7 @@ export const PanelToolbar: React.FC<PanelToolbarProps> = ({ title, subtitle, bad
         {subtitle && (
           <span
             style={{
-              fontSize: "11px",
+              fontSize: "12px",
               color: "var(--ms-text-2, #64748b)",
               whiteSpace: "nowrap",
               fontVariantNumeric: "tabular-nums",
@@ -202,8 +202,8 @@ export function PanelTabBar<T extends string = string>({
                 borderBottom: active ? "2px solid var(--ms-brand, #0891b2)" : "2px solid transparent",
                 color: active ? "var(--ms-text-heading, var(--ms-text-1))" : "var(--ms-text-2, #64748b)",
                 fontWeight: active ? 600 : 500,
-                fontSize: "12px",
-                padding: "7px 10px",
+                fontSize: "13px",
+                padding: "8px 12px",
                 cursor: "pointer",
                 whiteSpace: "nowrap",
                 display: "inline-flex",
@@ -290,7 +290,7 @@ export const PanelKpiStrip: React.FC<{ items: PanelKpiItem[] }> = ({ items }) =>
           >
             <span
               style={{
-                fontSize: "10px",
+                fontSize: "11px",
                 fontWeight: 600,
                 letterSpacing: "0.04em",
                 color: "var(--ms-text-3, var(--ms-text-2, #64748b))",
@@ -301,7 +301,7 @@ export const PanelKpiStrip: React.FC<{ items: PanelKpiItem[] }> = ({ items }) =>
             </span>
             <span
               style={{
-                fontSize: "13px",
+                fontSize: "14px",
                 fontWeight: 700,
                 color: toneColor,
                 fontVariantNumeric: "tabular-nums",
@@ -338,9 +338,9 @@ export const PanelButton: React.FC<PanelButtonProps> = ({ variant = "default", s
     {...props}
     style={{
       appearance: "none",
-      fontSize: "11px",
+      fontSize: "12px",
       fontWeight: 500,
-      padding: "4px 9px",
+      padding: "5px 10px",
       borderRadius: "6px",
       cursor: props.disabled ? "not-allowed" : "pointer",
       opacity: props.disabled ? 0.45 : 1,
@@ -641,7 +641,7 @@ export const PanelSvgStage: React.FC<PanelSvgStageProps> = ({
           title="Click minimap to fit view"
           style={{
             position: "absolute",
-            bottom: "52px",
+            bottom: "calc(var(--ms-embed-hud-bottom, 10px) + 42px)",
             right: "10px",
             width: "168px",
             height: "110px",
@@ -685,7 +685,7 @@ export const PanelSvgStage: React.FC<PanelSvgStageProps> = ({
         onClick={(e) => e.stopPropagation()}
         style={{
           position: "absolute",
-          bottom: "10px",
+          bottom: "var(--ms-embed-hud-bottom, 10px)",
           right: "10px",
           zIndex: 3,
           display: "flex",

@@ -5,6 +5,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { readPscadPsout, runPscadSimulationPipeline, writePscadPsout } from "../src/index.js";
+import { writePscadPsoutMultiRun } from "../src/psout/psout-writer.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -189,5 +190,93 @@ const pipeDoc = readPscadPsout(pipelineResult.pscadPsout);
 assert.strictEqual(pipeDoc.header.version, 1);
 assert.strictEqual(pipeDoc.header.guid, "a24e10833dca85f307c9090ea1d6f6aa");
 console.log(`   Pipeline generated valid .psout (${pipelineResult.pscadPsout.length} bytes)`);
+
+// =============================================================================
+// 6. Test Multi-Page MHI v5 Capacity (>16k Samples, 50+ Traces, REAL32, Multi-Run)
+// =============================================================================
+console.log("\nTest 6: Multi-page MHI v5 .psout (>40k samples, 90 traces, REAL32, dynamic pageSize, multi-run)");
+
+// 6a. 40,000 samples (exceeds single DescPage 15,616-sample limit at pageSize=1024) + long names (>1 page StringTable)
+{
+  const nLarge = 40_000;
+  const largeTime = new Float64Array(nLarge);
+  const largeVoltage = new Float64Array(nLarge);
+  for (let i = 0; i < nLarge; i++) {
+    largeTime[i] = i * 25e-6;
+    largeVoltage[i] = Math.sin(2 * Math.PI * 60 * largeTime[i]!) * 230.0 + i * 1e-4;
+  }
+  const busMap = new Map<string, Float64Array>();
+  for (let t = 0; t < 90; t++) {
+    const traceId = `LongSubstation_${t}_ThreePhase_Bus_Terminal_Voltage_LineToGround_Measurement_${t}`;
+    if (t === 0) {
+      busMap.set(traceId, largeVoltage);
+    } else {
+      // Other 89 traces have fewer samples or distinct patterns to stress CallTable (90+3 > 42) + TraceMap (>84)
+      const arr = new Float64Array(nLarge);
+      arr[0] = t + 0.25;
+      arr[nLarge - 1] = -(t + 0.75);
+      busMap.set(traceId, arr);
+    }
+  }
+  const bigBin = writePscadPsout(
+    { time: largeTime, busVoltages: busMap },
+    { projectName: "MultiPageLargeGrid", pageSize: 1024 },
+  );
+  const bigDoc = readPscadPsout(bigBin);
+  assert.strictEqual(bigDoc.numRuns, 1);
+  const run0 = bigDoc.run(0);
+  const allTraces = Array.from(run0.traces.values());
+  const dataTraces = allTraces.filter((t) => t.name !== "Time" && !t.call.name.toLowerCase().includes("time"));
+  assert.strictEqual(dataTraces.length, 90, "Must decode all 90 data traces across multi-page CallTable & TraceMap");
+  const tr0 = dataTraces[0]!;
+  assert.strictEqual(tr0.values.length, nLarge, "Must preserve all 40,000 samples across chained DescPages");
+  assert.ok(Math.abs(tr0.values[15_615]! - largeVoltage[15_615]!) < 1e-12);
+  assert.ok(Math.abs(tr0.values[15_616]! - largeVoltage[15_616]!) < 1e-12);
+  assert.ok(Math.abs(tr0.values[31_232]! - largeVoltage[31_232]!) < 1e-12);
+  assert.ok(Math.abs(tr0.values[39_999]! - largeVoltage[39_999]!) < 1e-12);
+  const tr89 = dataTraces[89]!;
+  assert.ok(tr89.name.includes("LongSubstation_89_ThreePhase"), "Cross-page StringTable must decode long trace names");
+  assert.strictEqual(tr89.values[0], 89.25);
+  assert.strictEqual(tr89.values[nLarge - 1], -89.75);
+  assert.ok((bigDoc.rootCall?.properties.size ?? 0) > 0, "VarList must be populated on RootCall");
+}
+
+// 6b. VAR_TYPE_REAL32 + dynamic pageSize=2048 + multi-run indexing
+{
+  const timeR1 = new Float64Array([0, 0.001, 0.002, 0.003]);
+  const timeR2 = new Float64Array([0, 0.002, 0.004]);
+  const multiBin = writePscadPsoutMultiRun(
+    [
+      {
+        description: "Base Case Run",
+        result: {
+          time: timeR1,
+          busVoltages: new Map([["B1", new Float64Array([10.5, 20.25, -30.75, 40.125])]]),
+        },
+      },
+      {
+        description: "Contingency Fault Run",
+        result: {
+          time: timeR2,
+          busVoltages: new Map([["B1", new Float64Array([1.5, -2.5, 3.5])]]),
+        },
+      },
+    ],
+    { projectName: "MultiRun32", pageSize: 2048, valueType: "real32" },
+  );
+  const multiDoc = readPscadPsout(multiBin);
+  assert.strictEqual(multiDoc.header.pageSize, 2048);
+  assert.strictEqual(multiDoc.numRuns, 2, "Must read both simulation runs");
+  const mRun0 = multiDoc.run(0);
+  const mRun1 = multiDoc.run(1);
+  assert.strictEqual(mRun0.description, "Base Case Run");
+  assert.strictEqual(mRun1.description, "Contingency Fault Run");
+  const r0Trace = Array.from(mRun0.traces.values()).find((t) => t.name.includes("B1"))!;
+  const r1Trace = Array.from(mRun1.traces.values()).find((t) => t.name.includes("B1"))!;
+  assert.strictEqual(r0Trace.values.length, 4);
+  assert.strictEqual(r1Trace.values.length, 3);
+  assert.ok(Math.abs(r0Trace.values[2]! - -30.75) < 1e-5);
+  assert.ok(Math.abs(r1Trace.values[1]! - -2.5) < 1e-5);
+}
 
 console.log("\nAll PSCAD .psout tests passed successfully!");

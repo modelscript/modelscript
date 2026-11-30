@@ -31,6 +31,10 @@ export interface CalloutLabels3DProps {
   readonly dark?: boolean | undefined;
   readonly activeSubsystemId?: string | null | undefined;
   readonly onSelectSubsystem?: ((subsystemId: string) => void) | undefined;
+  /** HTML distanceFactor (`null` renders crisp screen-space pills without 3D scaling). */
+  readonly distanceFactor?: number | null | undefined;
+  /** When false in `mode="sprite"`, sprites stay constant screen size across zoom levels. */
+  readonly sizeAttenuation?: boolean | undefined;
 }
 
 function createPinCanvasTexture(
@@ -102,8 +106,9 @@ const SpriteCalloutPin: React.FC<{
   pin: CalloutPin3D;
   dark: boolean;
   highlighted: boolean;
+  sizeAttenuation?: boolean | undefined;
   onSelectSubsystem?: ((subsystemId: string) => void) | undefined;
-}> = ({ pin, dark, highlighted, onSelectSubsystem }) => {
+}> = ({ pin, dark, highlighted, sizeAttenuation = true, onSelectSubsystem }) => {
   const accent = pin.accentColor ?? "#f97316";
   const texture = useMemo(
     () => createPinCanvasTexture(pin.code, pin.label, pin.detail, accent, dark, highlighted),
@@ -122,24 +127,25 @@ const SpriteCalloutPin: React.FC<{
     pin.anchor[2] + pin.labelOffset[2],
   ];
   const aspect = pin.detail ? 4.0 : 5.33;
-  const spriteHeight = pin.detail ? 0.082 : 0.062;
+  const spriteHeight = sizeAttenuation ? (pin.detail ? 0.082 : 0.062) : pin.detail ? 0.038 : 0.028;
+  const anchorRadius = sizeAttenuation ? 0.009 : 0.07;
 
   return (
     <group>
       <mesh position={[pin.anchor[0], pin.anchor[1], pin.anchor[2]]}>
-        <sphereGeometry args={[0.009, 10, 10]} />
+        <sphereGeometry args={[anchorRadius, 10, 10]} />
         <meshBasicMaterial color={accent} />
       </mesh>
       <Line
         points={[[pin.anchor[0], pin.anchor[1], pin.anchor[2]], tip]}
         color={accent}
-        lineWidth={highlighted ? 1.8 : 1.1}
+        lineWidth={highlighted ? 1.8 : 1.2}
         transparent
-        opacity={highlighted ? 0.95 : 0.72}
+        opacity={highlighted ? 0.95 : 0.78}
       />
       {texture && (
         <sprite
-          position={[tip[0], tip[1] + spriteHeight * 0.55, tip[2]]}
+          position={[tip[0], tip[1] + (sizeAttenuation ? spriteHeight * 0.55 : 0.06), tip[2]]}
           scale={[spriteHeight * aspect, spriteHeight, 1]}
           onClick={(e) => {
             if (pin.subsystemId && onSelectSubsystem) {
@@ -148,7 +154,13 @@ const SpriteCalloutPin: React.FC<{
             }
           }}
         >
-          <spriteMaterial map={texture} transparent depthTest={false} depthWrite={false} />
+          <spriteMaterial
+            map={texture}
+            transparent
+            depthTest={false}
+            depthWrite={false}
+            sizeAttenuation={sizeAttenuation}
+          />
         </sprite>
       )}
     </group>
@@ -162,6 +174,8 @@ export const CalloutLabels3D: React.FC<CalloutLabels3DProps> = ({
   dark = true,
   activeSubsystemId = null,
   onSelectSubsystem,
+  distanceFactor = 2.6,
+  sizeAttenuation = true,
 }) => {
   if (!visible || pins.length === 0) return null;
 
@@ -183,6 +197,7 @@ export const CalloutLabels3D: React.FC<CalloutLabels3DProps> = ({
               pin={pin}
               dark={dark}
               highlighted={highlighted}
+              sizeAttenuation={sizeAttenuation}
               onSelectSubsystem={onSelectSubsystem}
             />
           );
@@ -201,7 +216,12 @@ export const CalloutLabels3D: React.FC<CalloutLabels3DProps> = ({
               transparent
               opacity={highlighted ? 0.95 : 0.65}
             />
-            <Html position={tip} center distanceFactor={2.6} style={{ pointerEvents: "auto" }}>
+            <Html
+              position={tip}
+              center
+              {...(distanceFactor !== null ? { distanceFactor } : {})}
+              style={{ pointerEvents: "auto" }}
+            >
               <button
                 type="button"
                 onClick={(e) => {

@@ -824,6 +824,11 @@ export class ValidationService {
       return;
     }
 
+    if (/\.psout($|\?|#)/i.test(uri)) {
+      this.connection.sendDiagnostics({ uri: textDocument.uri, diagnostics: [] });
+      return;
+    }
+
     const isPscad = textDocument.languageId === "pscad" || /\.(pscx|pslx|pswx|psmx)$/i.test(uri);
     if (isPscad) {
       await this.validatePscadDocument(textDocument, plugin);

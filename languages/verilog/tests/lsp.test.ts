@@ -66,5 +66,47 @@ describe("Verilog Indexing & LSP Services", () => {
       steps: [{ inputs: { a: 5, b: 6 } }],
     })) as Array<{ values: Record<string, number | undefined> }>;
     assert.strictEqual(simTrace[0]?.values["sum"], 11);
+
+    const compiledTrace = (await executeVerilogAction("simulate_compiled", {
+      content: SAMPLE_SRC,
+      steps: [{ inputs: { a: 7, b: 8 } }],
+    })) as Array<{ values: Record<string, number | undefined> }>;
+    assert.strictEqual(compiledTrace[0]?.values["sum"], 15);
+
+    const batchRes = (await executeVerilogAction("simulate_batch32", {
+      content: SAMPLE_SRC,
+      laneStimuli: [[{ inputs: { a: 1, b: 2 } }], [{ inputs: { a: 9, b: 3 } }]],
+    })) as { laneCount: number };
+    assert.strictEqual(batchRes.laneCount, 2);
+
+    const amsRes = (await executeVerilogAction("simulate_ams", {
+      content: SAMPLE_SRC,
+      digitalOutput: "sum",
+      tStart: 0,
+      tEnd: 1e-7,
+      dt: 5e-8,
+      steps: [{ inputs: { a: 1, b: 0 } }, { inputs: { a: 1, b: 0 } }, { inputs: { a: 1, b: 0 } }],
+    })) as { times: number[]; analog: Record<string, number[]> };
+    assert.ok(amsRes.times.length >= 2);
+    assert.ok((amsRes.analog["vout"]?.length ?? 0) >= 2);
+
+    const actRes = (await executeVerilogAction("toggle_activity", {
+      content: SAMPLE_SRC,
+      steps: [{ inputs: { a: 0, b: 0 } }, { inputs: { a: 1, b: 0 } }],
+    })) as { totalTransitions: number };
+    assert.ok(actRes.totalTransitions >= 2);
+
+    const staRes = (await executeVerilogAction("sta", {
+      content: SAMPLE_SRC,
+      clockPeriodPs: 1000,
+    })) as { timingMet: boolean; maxArrivalPs: number };
+    assert.strictEqual(staRes.timingMet, true);
+    assert.ok(staRes.maxArrivalPs > 0);
+
+    const codegenRes = (await executeVerilogAction("wasm_codegen", {
+      content: SAMPLE_SRC,
+    })) as { wasmByteLength: number; wgsl: string };
+    assert.ok(codegenRes.wasmByteLength > 8);
+    assert.ok(codegenRes.wgsl.includes("@compute"));
   });
 });

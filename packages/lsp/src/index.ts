@@ -11,6 +11,7 @@ export * from "./diagramApi.js";
 export * from "./diagramData.js";
 export * from "./diagramEdits.js";
 export * from "./diagramProtocol.js";
+export * from "./handlers/edaTapeoutEndpoints.js";
 export * from "./handlers/index.js";
 export * from "./lsp-bridge.js";
 export * from "./lsp-context.js";

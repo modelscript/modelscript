@@ -308,7 +308,7 @@ export function normalizeConForArchetype(
     set(5, pickParam(namedParams, "KE"));
     set(6, pickParam(namedParams, "TE"));
     set(9, pickParam(namedParams, "KF"));
-    set(10, pickParam(namedParams, "TF", "E1"));
+    set(10, pickParam(namedParams, "TF", "TF1"));
     set(11, pickParam(namedParams, "SE1", "S(E1)"));
     set(12, pickParam(namedParams, "E2"));
     set(13, pickParam(namedParams, "SE2", "S(E2)"));
@@ -426,11 +426,9 @@ export function createWasmDyrBatchSession(psseCase: PsseCase): WasmDyrBatchSessi
 
   const batchInit = exports["psseBatchInit"] as ((count: number, tablePtr: number) => void) | undefined;
   const batchStep = exports["psseBatchStep"] as
-    | ((count: number, t: number, dt: number, tablePtr: number) => void)
-    | undefined;
+    ((count: number, t: number, dt: number, tablePtr: number) => void) | undefined;
   const checkFlatFn = exports["psseModelCheckFlatStart"] as
-    | ((archetypeId: number, slotPtr: number, conCount: number) => number)
-    | undefined;
+    ((archetypeId: number, slotPtr: number, conCount: number) => number) | undefined;
   if (typeof batchInit !== "function" || typeof batchStep !== "function") return undefined;
 
   // Filter records that map to a known ABI v2 archetype
@@ -587,18 +585,14 @@ export function instantiateWasmDyrModelsForCase(psseCase: PsseCase): PsseLinkedD
       const { exports, views } = session;
 
       const initFnV1 = exports[`${safe}_init`] as
-        | ((conPtr: number, count: number, statePtr: number, ioPtr: number) => void)
-        | undefined;
+        ((conPtr: number, count: number, statePtr: number, ioPtr: number) => void) | undefined;
       const stepFnV1 = exports[`${safe}_step`] as
-        | ((t: number, dt: number, conPtr: number, statePtr: number, ioPtr: number) => void)
-        | undefined;
+        ((t: number, dt: number, conPtr: number, statePtr: number, ioPtr: number) => void) | undefined;
 
       const initFnV2 = exports["psseModelInit"] as
-        | ((archetypeId: number, slotPtr: number, iconCount: number, conCount: number) => number)
-        | undefined;
+        ((archetypeId: number, slotPtr: number, iconCount: number, conCount: number) => number) | undefined;
       const stepFnV2 = exports["psseModelStep"] as
-        | ((archetypeId: number, t: number, dt: number, slotPtr: number, conCount: number) => void)
-        | undefined;
+        ((archetypeId: number, t: number, dt: number, slotPtr: number, conCount: number) => void) | undefined;
 
       const useV1 = typeof initFnV1 === "function" && typeof stepFnV1 === "function";
       const useV2 =

@@ -11,6 +11,7 @@
 
 import { DAEBuilder } from "@modelscript/runtime";
 import { simulateArena, type ArenaSimulateOptions, type ArenaSimulationResult } from "../core/simulate-arena.js";
+import { getSimulateWasmSync } from "../wasm/simulate-wasm.js";
 import { choleskyDecompose, type AnalyticalUqRigor } from "./fosm.js";
 import { Xoshiro256pp, inverseCDF, normalQuantile, type RandomVariable } from "./monte-carlo.js";
 import { jacobiEigenSymmetric } from "./pce.js";
@@ -161,54 +162,91 @@ export function runFORM(
   let converged = false;
   let iter = 0;
 
-  for (iter = 1; iter <= maxIter; iter++) {
-    const gradNorm = vecNorm(grad);
-    if (gradNorm < 1e-14) break;
+  const w = n > 0 ? getSimulateWasmSync() : null;
+  const uPtr = w ? w.alloc(n * 8) : 0;
+  const gradPtr = w ? w.alloc(n * 8) : 0;
+  const outUNextPtr = w ? w.alloc(n * 8) : 0;
+  const outDirPtr = w ? w.alloc(n * 8) : 0;
+  const outAlphaPtr = w ? w.alloc(n * 8) : 0;
+  const outStatsPtr = w ? w.alloc(4 * 8) : 0;
 
-    // Direction cosine pointing toward failure: alpha = -grad / ||grad||
-    const alpha = grad.map((gi) => -gi / gradNorm);
-    const uDotGrad = vecDot(u, grad);
+  try {
+    for (iter = 1; iter <= maxIter; iter++) {
+      let alpha: number[];
+      let d: number[];
+      let merit0: number;
+      let cMerit: number;
+      let uCand1: number[] | null = null;
 
-    // Classic HLRF target point: u_hlrf = ((u . grad - g) / ||grad||^2) * grad
-    const coeff = (uDotGrad - gVal) / (gradNorm * gradNorm);
-    const d = new Array<number>(n);
-    for (let i = 0; i < n; i++) {
-      d[i] = coeff * grad[i]! - u[i]!;
+      if (w) {
+        new Float64Array(w.memory.buffer, uPtr, n).set(u);
+        new Float64Array(w.memory.buffer, gradPtr, n).set(grad);
+        const ok = w.uq_form_hlrf_step(uPtr, gradPtr, gVal, n, 1.0, outUNextPtr, outDirPtr, outAlphaPtr, outStatsPtr);
+        if (ok !== 1) break;
+        const stats = new Float64Array(w.memory.buffer, outStatsPtr, 4);
+        merit0 = stats[1]!;
+        cMerit = stats[3]!;
+        d = Array.from(new Float64Array(w.memory.buffer, outDirPtr, n));
+        alpha = Array.from(new Float64Array(w.memory.buffer, outAlphaPtr, n));
+        uCand1 = Array.from(new Float64Array(w.memory.buffer, outUNextPtr, n));
+      } else {
+        const gradNorm = vecNorm(grad);
+        if (gradNorm < 1e-14) break;
+        alpha = grad.map((gi) => -gi / gradNorm);
+        const uDotGrad = vecDot(u, grad);
+        const coeff = (uDotGrad - gVal) / (gradNorm * gradNorm);
+        d = new Array<number>(n);
+        for (let i = 0; i < n; i++) {
+          d[i] = coeff * grad[i]! - u[i]!;
+        }
+        const uNorm = vecNorm(u);
+        cMerit = Math.max(uNorm / gradNorm, 1.0) * 2.0 + 10.0;
+        merit0 = 0.5 * uNorm * uNorm + cMerit * Math.abs(gVal);
+      }
+
+      // Armijo line search on iHLRF merit function m(u) = 0.5 * ||u||^2 + c * |G(u)|
+      let step = 1.0;
+      let uNext = u.slice();
+      let gNext = gVal;
+      for (let ls = 0; ls < 12; ls++) {
+        if (ls === 0 && uCand1) {
+          uNext = uCand1;
+        } else {
+          for (let i = 0; i < n; i++) uNext[i] = u[i]! + step * d[i]!;
+        }
+        gNext = evalG(uNext);
+        const uNextNorm = vecNorm(uNext);
+        const meritNext = 0.5 * uNextNorm * uNextNorm + cMerit * Math.abs(gNext);
+        if (meritNext < merit0 || step < 1e-3) break;
+        step *= 0.5;
+      }
+
+      const stepDiff = vecNorm(uNext.map((v, i) => v - u[i]!));
+      u = uNext;
+      gVal = gNext;
+      grad = evalGradG(u);
+
+      // Check convergence: on surface |G(u)| ~ 0 and u parallel to alpha
+      const nextGradNorm = vecNorm(grad);
+      const uNextNorm = vecNorm(u);
+      const aligned =
+        uNextNorm < 1e-12 ||
+        nextGradNorm < 1e-14 ||
+        Math.abs(Math.abs(vecDot(u, alpha)) - uNextNorm) < tol * Math.max(1, uNextNorm);
+
+      if (Math.abs(gVal) <= tol * g0Scale && (stepDiff <= tol * Math.max(1, uNextNorm) || aligned)) {
+        converged = true;
+        break;
+      }
     }
-
-    // Armijo line search on iHLRF merit function m(u) = 0.5 * ||u||^2 + c * |G(u)|
-    const uNorm = vecNorm(u);
-    const cMerit = Math.max(uNorm / gradNorm, 1.0) * 2.0 + 10.0;
-    const merit0 = 0.5 * uNorm * uNorm + cMerit * Math.abs(gVal);
-
-    let step = 1.0;
-    let uNext = u.slice();
-    let gNext = gVal;
-    for (let ls = 0; ls < 12; ls++) {
-      for (let i = 0; i < n; i++) uNext[i] = u[i]! + step * d[i]!;
-      gNext = evalG(uNext);
-      const uNextNorm = vecNorm(uNext);
-      const meritNext = 0.5 * uNextNorm * uNextNorm + cMerit * Math.abs(gNext);
-      if (meritNext < merit0 || step < 1e-3) break;
-      step *= 0.5;
-    }
-
-    const stepDiff = vecNorm(uNext.map((v, i) => v - u[i]!));
-    u = uNext;
-    gVal = gNext;
-    grad = evalGradG(u);
-
-    // Check convergence: on surface |G(u)| ~ 0 and u parallel to alpha
-    const nextGradNorm = vecNorm(grad);
-    const uNextNorm = vecNorm(u);
-    const aligned =
-      uNextNorm < 1e-12 ||
-      nextGradNorm < 1e-14 ||
-      Math.abs(Math.abs(vecDot(u, alpha)) - uNextNorm) < tol * Math.max(1, uNextNorm);
-
-    if (Math.abs(gVal) <= tol * g0Scale && (stepDiff <= tol * Math.max(1, uNextNorm) || aligned)) {
-      converged = true;
-      break;
+  } finally {
+    if (w) {
+      w.free(uPtr);
+      w.free(gradPtr);
+      w.free(outUNextPtr);
+      w.free(outDirPtr);
+      w.free(outAlphaPtr);
+      w.free(outStatsPtr);
     }
   }
 

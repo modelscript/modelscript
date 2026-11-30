@@ -44,12 +44,79 @@ const LAYER_CAP_FF_PER_UM: Record<number, number> = {
 };
 
 /**
+ * Extracts lumped RC parasitics from routed wires and vias in a single linear pass
+ * into a structured `SpefDesign` without allocating intermediate wire lists or text lines.
+ */
+export function extractRoutedSpefDesign(routing: RoutingResult, placement: PlacementResult): SpefDesign {
+  const rcByNet = new Map<string, { totalR: number; totalC: number }>();
+
+  for (let wi = 0; wi < routing.wires.length; wi++) {
+    const seg = routing.wires[wi]!;
+    let lenDb = 0;
+    const pts = seg.points;
+    for (let i = 1; i < pts.length; i++) {
+      const a = pts[i - 1]!;
+      const b = pts[i]!;
+      lenDb += a.x === b.x ? Math.abs(b.y - a.y) : a.y === b.y ? Math.abs(b.x - a.x) : Math.hypot(b.x - a.x, b.y - a.y);
+    }
+    const lenUm = lenDb * 1e-3;
+    const wUm = Math.max(0.18, seg.widthDb * 1e-3);
+    const rSq = LAYER_SHEET_R_OHM_SQ[seg.layer] ?? 0.06;
+    const cPerUm = LAYER_CAP_FF_PER_UM[seg.layer] ?? 0.11;
+    const segR = rSq * (lenUm / wUm);
+    const segC = cPerUm * lenUm;
+
+    let acc = rcByNet.get(seg.net);
+    if (!acc) {
+      acc = { totalR: segR, totalC: segC };
+      rcByNet.set(seg.net, acc);
+    } else {
+      acc.totalR += segR;
+      acc.totalC += segC;
+    }
+  }
+
+  for (let vi = 0; vi < routing.vias.length; vi++) {
+    const v = routing.vias[vi]!;
+    const acc = rcByNet.get(v.net);
+    if (acc) {
+      acc.totalR += 3.5; // 3.5 Ohm per via cut
+    }
+  }
+
+  const nets: Record<string, SpefNet> = {};
+  for (const [net, acc] of rcByNet) {
+    const totalCapFf = Math.max(0.5, acc.totalC);
+    const halfCapFf = totalCapFf * 0.5;
+    const resOhm = Math.max(0.1, acc.totalR);
+    nets[net] = {
+      name: net,
+      totalCapFf,
+      capacitors: [
+        { node: `${net}:1`, capFf: halfCapFf },
+        { node: `${net}:2`, capFf: halfCapFf },
+      ],
+      resistors: [{ nodeA: `${net}:1`, nodeB: `${net}:2`, resOhm }],
+    };
+  }
+
+  return {
+    designName: placement.netlist.moduleName || "TOP",
+    timeUnitNs: 1,
+    capUnitFf: 1,
+    resUnitOhm: 1,
+    nets,
+  };
+}
+
+/**
  * Exports extracted lumped/distributed RC parasitics from a routed design into IEEE 1481 SPEF.
  */
 export function exportSpef(routing: RoutingResult, placement: PlacementResult): string {
+  const design = extractRoutedSpefDesign(routing, placement);
   const lines: string[] = [];
   lines.push('*SPEF "IEEE 1481-1998"');
-  lines.push(`*DESIGN "${placement.netlist.moduleName || "TOP"}"`);
+  lines.push(`*DESIGN "${design.designName}"`);
   lines.push('*DATE "2026-11-28"');
   lines.push('*VENDOR "ModelScript EDA"');
   lines.push('*PROGRAM "msx-eda"');
@@ -59,44 +126,19 @@ export function exportSpef(routing: RoutingResult, placement: PlacementResult): 
   lines.push("*L_UNIT 1.0 HENRY");
   lines.push("");
 
-  const wiresByNet = new Map<string, typeof routing.wires>();
-  for (const w of routing.wires) {
-    const arr = wiresByNet.get(w.net) ?? [];
-    arr.push(w);
-    wiresByNet.set(w.net, arr);
-  }
-  const viasByNet = new Map<string, number>();
-  for (const v of routing.vias) {
-    viasByNet.set(v.net, (viasByNet.get(v.net) ?? 0) + 1);
-  }
-
-  for (const [net, segs] of wiresByNet) {
-    let totalR = 0;
-    let totalC = 0;
-    for (const seg of segs) {
-      let lenDb = 0;
-      for (let i = 1; i < seg.points.length; i++) {
-        const a = seg.points[i - 1]!;
-        const b = seg.points[i]!;
-        lenDb += Math.hypot(b.x - a.x, b.y - a.y);
-      }
-      const lenUm = lenDb * 1e-3;
-      const wUm = Math.max(0.18, seg.widthDb * 1e-3);
-      const rSq = LAYER_SHEET_R_OHM_SQ[seg.layer] ?? 0.06;
-      const cPerUm = LAYER_CAP_FF_PER_UM[seg.layer] ?? 0.11;
-      totalR += rSq * (lenUm / wUm);
-      totalC += cPerUm * lenUm;
-    }
-    const viaCnt = viasByNet.get(net) ?? 0;
-    totalR += viaCnt * 3.5; // 3.5 Ohm per via cut
-    totalC = Math.max(0.5, totalC);
-
-    lines.push(`*D_NET ${net} ${totalC.toFixed(4)}`);
+  for (const netSpec of Object.values(design.nets)) {
+    const net = netSpec.name;
+    lines.push(`*D_NET ${net} ${netSpec.totalCapFf.toFixed(4)}`);
     lines.push("*CAP");
-    lines.push(`1 ${net}:1 ${(totalC * 0.5).toFixed(4)}`);
-    lines.push(`2 ${net}:2 ${(totalC * 0.5).toFixed(4)}`);
+    for (let i = 0; i < netSpec.capacitors.length; i++) {
+      const cap = netSpec.capacitors[i]!;
+      lines.push(`${i + 1} ${cap.node} ${cap.capFf.toFixed(4)}`);
+    }
     lines.push("*RES");
-    lines.push(`1 ${net}:1 ${net}:2 ${Math.max(0.1, totalR).toFixed(4)}`);
+    for (let i = 0; i < netSpec.resistors.length; i++) {
+      const res = netSpec.resistors[i]!;
+      lines.push(`${i + 1} ${res.nodeA} ${res.nodeB} ${res.resOhm.toFixed(4)}`);
+    }
     lines.push("*END");
     lines.push("");
   }

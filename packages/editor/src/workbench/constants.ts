@@ -3,6 +3,7 @@
 import { useMemo } from "react";
 import { getLanguageFlagKey, isLanguageEnabledInFlags, useEditorFeatureFlags as useFeatureFlags } from "../host";
 import { GENERATED_LANGUAGE_DEFAULTS } from "./generated/language-defaults.generated";
+import { RETRO64_ATOPILE_CODE, RETRO64_GERBER_CODE, RETRO64_KICAD_PCB } from "./pcb-retro64-examples";
 
 export const defaultCode = `model Untitled
   Modelica.Blocks.Sources.Sine sine(f = 1)
@@ -2726,12 +2727,11 @@ BREAKPOINT {
     ext: "ato",
     extensions: [".ato"],
     family: "plaintext",
-    defaultCode:
-      'from "generics/resistors.ato" import Resistor\n\nmodule VoltageDivider:\n    signal v_in\n    signal v_out\n    signal gnd\n\n    r_top = new Resistor\n    r_bot = new Resistor\n    r_top.resistance = 10kohm +/- 1%\n    r_bot.resistance = 10kohm +/- 1%\n\n    v_in ~> r_top ~> v_out\n    v_out ~> r_bot ~> gnd\n\n    assert r_top.resistance within 9.5kohm to 10.5kohm',
+    defaultCode: RETRO64_ATOPILE_CODE,
     supportsDiagram: false,
-    supportsSimulation: false,
-    supports3d: false,
-    defaultView: "inspector",
+    supportsSimulation: true,
+    supports3d: true,
+    defaultView: "3d",
   },
   {
     id: "bufr",
@@ -3034,12 +3034,11 @@ BREAKPOINT {
     ext: "gbr",
     extensions: [".gbr"],
     family: "plaintext",
-    defaultCode:
-      "@modelscript/gerber`:\n * 1. 2-Layer PCB (Top Copper + Bottom Ground Plane) trace, pad, arc, and region copper area\n *    and trace-length analytical parity.\n * 2. Inch (",
+    defaultCode: RETRO64_GERBER_CODE,
     supportsDiagram: false,
     supportsSimulation: false,
-    supports3d: false,
-    defaultView: "inspector",
+    supports3d: true,
+    defaultView: "3d",
   },
   {
     id: "gpss",
@@ -3240,14 +3239,13 @@ BREAKPOINT {
     name: "KICAD",
     tier: "beta",
     ext: "kicad_pcb",
-    extensions: [".kicad_pcb"],
+    extensions: [".kicad_pcb", ".kicad_sch"],
     family: "plaintext",
-    defaultCode:
-      '(kicad_sch\n  (version 20231120)\n  (lib_symbols\n    (symbol "Device:R"\n      (symbol "R_1_1"\n        (pin passive line (at 0 3.81 270) (length 1.27) (name "~") (number "1"))\n        (pin passive line (at 0 -3.81 90) (length 1.27) (name "~") (number "2"))\n      )\n    )\n  )\n  (symbol (lib_id "Device:R") (at 50 50 0)\n    (property "Reference" "R1")\n    (property "Value" "10k")\n    (property "Footprint" "Resistor_SMD:R_0603")\n  )\n  (symbol (lib_id "Device:R") (at 70 50 0)\n    (property "Reference" "R2")\n    (property "Value" "4.7k")\n    (property "Footprint" "Resistor_SMD:R_0603")\n  )\n  (label "VCC" (at 50 46.19 0))\n  (label "GND" (at 50 53.81 0))\n)',
+    defaultCode: RETRO64_KICAD_PCB,
     supportsDiagram: false,
-    supportsSimulation: false,
-    supports3d: false,
-    defaultView: "inspector",
+    supportsSimulation: true,
+    supports3d: true,
+    defaultView: "3d",
   },
   {
     id: "las",
@@ -3693,7 +3691,7 @@ BREAKPOINT {
     supportsDiagram: true,
     supportsSimulation: true,
     supports3d: true,
-    defaultView: "diagram",
+    defaultView: "3d",
   },
   {
     id: "vhdl",
@@ -3707,7 +3705,7 @@ BREAKPOINT {
     supportsDiagram: true,
     supportsSimulation: true,
     supports3d: true,
-    defaultView: "diagram",
+    defaultView: "3d",
   },
 ];
 
@@ -3782,8 +3780,10 @@ const CAD_3D_CAPABLE_SLUGS = new Set([
   "usgs-dem",
 ]);
 
+const PREFER_CURATED_DEFAULTS = new Set<string>(["kicad", "atopile", "gerber"]);
+
 export const ALL_EDITOR_LANGUAGES: readonly EditorLanguageInfo[] = BASE_EDITOR_LANGUAGES.map((lang) => {
-  const gen = GENERATED_LANGUAGE_DEFAULTS[lang.id];
+  const gen = PREFER_CURATED_DEFAULTS.has(lang.id) ? undefined : GENERATED_LANGUAGE_DEFAULTS[lang.id];
   const supportsSimulation = lang.supportsSimulation || SIMULATION_CAPABLE_SLUGS.has(lang.id);
   const supports3d = lang.supports3d || CAD_3D_CAPABLE_SLUGS.has(lang.id);
   if (!gen && supportsSimulation === lang.supportsSimulation && supports3d === lang.supports3d) {

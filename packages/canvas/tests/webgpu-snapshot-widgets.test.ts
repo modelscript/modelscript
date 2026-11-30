@@ -365,8 +365,7 @@ describe("WebGPU Pipeline Execution, 3D LOD Snapshot Baker & Widget Tethers / Sc
     assert.equal(harness.getConfigureCalls(), 1);
     assert.equal(harness.shaderModules.length, 2);
     assert.equal(harness.pipelines.length, 2);
-    assert.ok(harness.pipelines.some((p) => p.topology === "triangle-list"));
-    assert.ok(harness.pipelines.some((p) => p.topology === "line-list"));
+    assert.ok(harness.pipelines.every((p) => p.topology === "triangle-list"));
 
     // First WebGPU renderFrame pass
     const res1 = renderer.renderFrame(scene, camera, viewport);
@@ -389,7 +388,7 @@ describe("WebGPU Pipeline Execution, 3D LOD Snapshot Baker & Widget Tethers / Sc
     assert.ok(harness.writeBuffers.some((w) => w.bufferLabel === "schematic-node-instances"));
     assert.ok(harness.writeBuffers.some((w) => w.bufferLabel === "schematic-wire-segments"));
 
-    // Verify draw(6, 10) for nodes and draw(2, 3) for wires + submit
+    // Verify draw(6, 10) for nodes and draw(6, 3) for quad-expanded wires + submit
     assert.equal(harness.drawCalls.length, 2);
     assert.ok(
       harness.drawCalls.some(
@@ -398,7 +397,7 @@ describe("WebGPU Pipeline Execution, 3D LOD Snapshot Baker & Widget Tethers / Sc
     );
     assert.ok(
       harness.drawCalls.some(
-        (d) => d.pipelineLabel === "schematic-wire-pipeline" && d.vertexCount === 2 && d.instanceCount === 3,
+        (d) => d.pipelineLabel === "schematic-wire-pipeline" && d.vertexCount === 6 && d.instanceCount === 3,
       ),
     );
     assert.equal(harness.getRenderPassEnds(), 1);

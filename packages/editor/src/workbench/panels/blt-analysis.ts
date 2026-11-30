@@ -101,6 +101,169 @@ export interface AnalyzeBltOptions {
   localLineMap?: Map<string, number> | undefined;
 }
 
+function resolveEditorLineFromMap(
+  lineLookup: Map<string, number> | undefined,
+  symbolName: string,
+  fallbackLine: number,
+): number {
+  if (!lineLookup || lineLookup.size === 0) return fallbackLine;
+  const exact = lineLookup.get(symbolName);
+  if (exact !== undefined) return exact;
+  const root = symbolName.split(/[.[]/)[0]!;
+  return lineLookup.get(root) ?? fallbackLine;
+}
+
+function collectEquationDependencies(
+  tokEq: TokenizedEquation,
+  varNameToIndex: Map<string, number>,
+  variables: BltVariable[],
+): Map<number, DependencyKind> {
+  // Count unknown variables per multiplicative term group to detect `u * v` bilinear nonlinearity
+  const unknownsByTermGroup = new Map<number, Set<number>>();
+  for (const occ of tokEq.occurrences) {
+    const vId = varNameToIndex.get(occ.name);
+    if (vId !== undefined) {
+      let gSet = unknownsByTermGroup.get(occ.termGroupId);
+      if (!gSet) {
+        gSet = new Set<number>();
+        unknownsByTermGroup.set(occ.termGroupId, gSet);
+      }
+      gSet.add(vId);
+    }
+  }
+
+  const depMap = new Map<number, DependencyKind>();
+  for (const occ of tokEq.occurrences) {
+    const vId = varNameToIndex.get(occ.name);
+    if (vId === undefined) continue;
+
+    const multipliedWithOtherUnknown = (unknownsByTermGroup.get(occ.termGroupId)?.size ?? 0) > 1;
+    let kind: DependencyKind = "linear";
+    if (occ.isDerivative || variables[vId]!.isDerivative) {
+      kind = "derivative";
+    } else if (occ.inNonlinearContext || multipliedWithOtherUnknown) {
+      kind = "nonlinear";
+    }
+
+    const prev = depMap.get(vId);
+    if (!prev || (prev === "linear" && kind !== "linear")) {
+      depMap.set(vId, kind);
+    }
+  }
+  return depMap;
+}
+
+function computeBlockDag(
+  blocks: BltBlock[],
+  eqDeps: number[][],
+  varToBlock: number[],
+  variables: BltVariable[],
+): { dagEdges: BltModelAnalysis["dagEdges"]; dagLevels: number[][] } {
+  const dagEdges: BltModelAnalysis["dagEdges"] = [];
+  const edgeSet = new Set<string>();
+  const blockPreds: number[][] = Array.from({ length: blocks.length }, () => []);
+
+  for (let b = 0; b < blocks.length; b++) {
+    const targetBlock = blocks[b]!;
+    for (const eq of targetBlock.equations) {
+      for (const vId of eqDeps[eq.id]!) {
+        const srcBlock = varToBlock[vId]!;
+        if (srcBlock !== -1 && srcBlock !== b) {
+          const vName = variables[vId]!.name;
+          const edgeKey = `${srcBlock}->${b}:${vName}`;
+          if (!edgeSet.has(edgeKey)) {
+            edgeSet.add(edgeKey);
+            dagEdges.push({
+              fromBlock: srcBlock,
+              toBlock: b,
+              sharedVar: vName,
+            });
+            blockPreds[b]!.push(srcBlock);
+          }
+        }
+      }
+    }
+  }
+
+  // Since `blocks` is already in topological order (`srcBlock < b` for all DAG edges),
+  // compute parallel depth wave-fronts in a single linear pass!
+  const blockDepth = new Int32Array(blocks.length);
+  let maxDepth = -1;
+  for (let b = 0; b < blocks.length; b++) {
+    let d = 0;
+    for (const pred of blockPreds[b]!) {
+      if (pred < b && blockDepth[pred]! + 1 > d) {
+        d = blockDepth[pred]! + 1;
+      }
+    }
+    blockDepth[b] = d;
+    if (d > maxDepth) maxDepth = d;
+  }
+
+  const dagLevels: number[][] = Array.from({ length: maxDepth + 1 }, () => []);
+  for (let b = 0; b < blocks.length; b++) {
+    dagLevels[blockDepth[b]!]!.push(b);
+  }
+
+  return { dagEdges, dagLevels };
+}
+
+function computeBltDiagnostics(params: {
+  equationCount: number;
+  unknownCount: number;
+  stateCount: number;
+  parameterCount: number;
+  loopCount: number;
+  maxLoopSize: number;
+  odeCount: number;
+  analyticCount: number;
+  unmatchedEqs: number[];
+  unmatchedVars: number[];
+}): BltDiagnostics {
+  const {
+    equationCount,
+    unknownCount,
+    stateCount,
+    parameterCount,
+    loopCount,
+    maxLoopSize,
+    odeCount,
+    analyticCount,
+    unmatchedEqs,
+    unmatchedVars,
+  } = params;
+  const dof = unknownCount - equationCount;
+  const isBalanced =
+    equationCount > 0 && equationCount === unknownCount && unmatchedEqs.length === 0 && unmatchedVars.length === 0;
+
+  let status: BltDiagnostics["status"] = "balanced";
+  if (equationCount === 0 && unknownCount === 0) {
+    status = "empty";
+  } else if (dof > 0) {
+    status = "under-determined";
+  } else if (dof < 0) {
+    status = "over-determined";
+  } else if (unmatchedEqs.length > 0 || unmatchedVars.length > 0) {
+    status = "singular";
+  }
+
+  return {
+    equationCount,
+    unknownCount,
+    stateCount,
+    parameterCount,
+    degreesOfFreedom: dof,
+    isBalanced,
+    status,
+    loopCount,
+    maxLoopSize,
+    odeCount,
+    analyticCount,
+    unmatchedEqs,
+    unmatchedVars,
+  };
+}
+
 /**
  * Parses Modelica / acausal DAE source code (or compiler-flattened DAE) into a clean
  * equation-variable incidence graph in O(N) token time, then executes Hopcroft-Karp
@@ -117,13 +280,8 @@ export function analyzeModelBlt(
   const modelName = className || structure.className || "Model";
   const lineLookup = options?.localLineMap;
 
-  const resolveEditorLine = (symbolName: string, fallbackLine: number): number => {
-    if (!lineLookup || lineLookup.size === 0) return fallbackLine;
-    const exact = lineLookup.get(symbolName);
-    if (exact !== undefined) return exact;
-    const root = symbolName.split(/[.[]/)[0]!;
-    return lineLookup.get(root) ?? fallbackLine;
-  };
+  const resolveEditorLine = (symbolName: string, fallbackLine: number): number =>
+    resolveEditorLineFromMap(lineLookup, symbolName, fallbackLine);
 
   // 1. Pre-scan scalar/differential equations (excluding unexpanded `connect(...)` macros)
   const rawScannedEqs = structure.equations.filter((eq) => eq.kind !== "connect");
@@ -269,39 +427,7 @@ export function analyzeModelBlt(
   for (let eIdx = 0; eIdx < rawScannedEqs.length; eIdx++) {
     const rawEq = rawScannedEqs[eIdx]!;
     const tokEq = tokenizedEqs[eIdx]!;
-
-    // Count unknown variables per multiplicative term group to detect `u * v` bilinear nonlinearity
-    const unknownsByTermGroup = new Map<number, Set<number>>();
-    for (const occ of tokEq.occurrences) {
-      const vId = varNameToIndex.get(occ.name);
-      if (vId !== undefined) {
-        let gSet = unknownsByTermGroup.get(occ.termGroupId);
-        if (!gSet) {
-          gSet = new Set<number>();
-          unknownsByTermGroup.set(occ.termGroupId, gSet);
-        }
-        gSet.add(vId);
-      }
-    }
-
-    const depMap = new Map<number, DependencyKind>();
-    for (const occ of tokEq.occurrences) {
-      const vId = varNameToIndex.get(occ.name);
-      if (vId === undefined) continue;
-
-      const multipliedWithOtherUnknown = (unknownsByTermGroup.get(occ.termGroupId)?.size ?? 0) > 1;
-      let kind: DependencyKind = "linear";
-      if (occ.isDerivative || variables[vId]!.isDerivative) {
-        kind = "derivative";
-      } else if (occ.inNonlinearContext || multipliedWithOtherUnknown) {
-        kind = "nonlinear";
-      }
-
-      const prev = depMap.get(vId);
-      if (!prev || (prev === "linear" && kind !== "linear")) {
-        depMap.set(vId, kind);
-      }
-    }
+    const depMap = collectEquationDependencies(tokEq, varNameToIndex, variables);
 
     const deps = Array.from(depMap.keys());
     const referencedVars = deps.map((vId) => variables[vId]!.name);
@@ -525,82 +651,21 @@ export function analyzeModelBlt(
   }
 
   // 7. Compute Block Dependency DAG Edges & Topological Parallel Execution Wave-Fronts
-  const dagEdges: BltModelAnalysis["dagEdges"] = [];
-  const edgeSet = new Set<string>();
-  const blockPreds: number[][] = Array.from({ length: blocks.length }, () => []);
-
-  for (let b = 0; b < blocks.length; b++) {
-    const targetBlock = blocks[b]!;
-    for (const eq of targetBlock.equations) {
-      for (const vId of eqDeps[eq.id]!) {
-        const srcBlock = varToBlock[vId]!;
-        if (srcBlock !== -1 && srcBlock !== b) {
-          const vName = variables[vId]!.name;
-          const edgeKey = `${srcBlock}->${b}:${vName}`;
-          if (!edgeSet.has(edgeKey)) {
-            edgeSet.add(edgeKey);
-            dagEdges.push({
-              fromBlock: srcBlock,
-              toBlock: b,
-              sharedVar: vName,
-            });
-            blockPreds[b]!.push(srcBlock);
-          }
-        }
-      }
-    }
-  }
-
-  // Since `blocks` is already in topological order (`srcBlock < b` for all DAG edges),
-  // compute parallel depth wave-fronts in a single linear pass!
-  const blockDepth = new Int32Array(blocks.length);
-  let maxDepth = -1;
-  for (let b = 0; b < blocks.length; b++) {
-    let d = 0;
-    for (const pred of blockPreds[b]!) {
-      if (pred < b && blockDepth[pred]! + 1 > d) {
-        d = blockDepth[pred]! + 1;
-      }
-    }
-    blockDepth[b] = d;
-    if (d > maxDepth) maxDepth = d;
-  }
-
-  const dagLevels: number[][] = Array.from({ length: maxDepth + 1 }, () => []);
-  for (let b = 0; b < blocks.length; b++) {
-    dagLevels[blockDepth[b]!]!.push(b);
-  }
+  const { dagEdges, dagLevels } = computeBlockDag(blocks, eqDeps, varToBlock, variables);
 
   // 8. Compute Diagnostics & Solvability Balance
-  const dof = numVars - numEqs;
-  const isBalanced = numEqs > 0 && numEqs === numVars && unmatchedEqs.length === 0 && unmatchedVars.length === 0;
-
-  let status: BltDiagnostics["status"] = "balanced";
-  if (numEqs === 0 && numVars === 0) {
-    status = "balanced";
-  } else if (dof > 0) {
-    status = "under-determined";
-  } else if (dof < 0) {
-    status = "over-determined";
-  } else if (unmatchedEqs.length > 0 || unmatchedVars.length > 0) {
-    status = "singular";
-  }
-
-  const diagnostics: BltDiagnostics = {
+  const diagnostics = computeBltDiagnostics({
     equationCount: numEqs,
     unknownCount: numVars,
     stateCount: stateVariables.length,
     parameterCount,
-    degreesOfFreedom: dof,
-    isBalanced,
-    status,
     loopCount,
     maxLoopSize,
     odeCount,
     analyticCount,
     unmatchedEqs,
     unmatchedVars,
-  };
+  });
 
   return {
     className: modelName,
@@ -612,6 +677,438 @@ export function analyzeModelBlt(
     incidence,
     matchedEqToVar: matchEqToVar,
     matchedVarToEq: matchVarToEq,
+    eqToBlock,
+    varToBlock,
+    permutedEqOrder,
+    permutedVarOrder,
+    diagnostics,
+    dagEdges,
+    dagLevels,
+  };
+}
+
+/**
+ * Constructs a complete `BltModelAnalysis` directly from compiler-provided LSP BLT blocks,
+ * equations, variables, and states without re-parsing synthesized Modelica source text.
+ */
+export function buildBltAnalysisFromLsp(
+  lspResult:
+    | {
+        className?: string | undefined;
+        variables?: unknown[] | undefined;
+        equations?: unknown[] | undefined;
+        blocks?: Array<{ index: number; isLoop: boolean; variables: string[]; equations: string[] }> | undefined;
+        states?: string[] | undefined;
+      }
+    | null
+    | undefined,
+  localLineMapOrOptions?: Map<string, number> | AnalyzeBltOptions,
+): BltModelAnalysis | null {
+  if (!lspResult || !Array.isArray(lspResult.blocks) || lspResult.blocks.length === 0) {
+    return null;
+  }
+
+  const localLineMap =
+    localLineMapOrOptions instanceof Map ? localLineMapOrOptions : localLineMapOrOptions?.localLineMap;
+  const modelName =
+    typeof lspResult.className === "string" && lspResult.className.trim() ? lspResult.className.trim() : "Model";
+  const resolveEditorLine = (symbolName: string, fallbackLine: number): number =>
+    resolveEditorLineFromMap(localLineMap, symbolName, fallbackLine);
+
+  const rawBlocks = lspResult.blocks;
+  const emptyIterSet = new Set<string>();
+
+  // 1. Collect integrated state variables from `lspResult.states` (or infer from `der(x)`)
+  const stateNameSet = new Set<string>();
+  if (Array.isArray(lspResult.states)) {
+    for (const s of lspResult.states) {
+      if (typeof s === "string" && s.trim()) {
+        stateNameSet.add(s.trim());
+      }
+    }
+  }
+  if (stateNameSet.size === 0) {
+    for (const blk of rawBlocks) {
+      for (const rawVar of blk.variables ?? []) {
+        const trimmed = typeof rawVar === "string" ? rawVar.trim() : "";
+        const m = /^der\s*\(\s*([^)]+?)\s*\)$/.exec(trimmed);
+        if (m) {
+          const base = m[1]!.replace(/\s+/g, "");
+          if (base) stateNameSet.add(base);
+        }
+      }
+      for (const rawEq of blk.equations ?? []) {
+        if (typeof rawEq !== "string") continue;
+        const eqText = rawEq.trim();
+        const eqIdx = eqText.indexOf("=");
+        const lhs = eqIdx !== -1 ? eqText.slice(0, eqIdx) : eqText;
+        const tok = tokenizeEquationExpression(eqText, lhs, emptyIterSet);
+        for (const occ of tok.occurrences) {
+          if (occ.isDerivative && occ.baseStateName) {
+            stateNameSet.add(occ.baseStateName);
+          }
+        }
+      }
+    }
+  }
+
+  const stateVariables: BltVariable[] = [];
+  let stateId = 0;
+  for (const stateName of stateNameSet) {
+    stateVariables.push({
+      id: stateId++,
+      name: stateName,
+      variability: "continuous",
+      typeName: "Real",
+      line: resolveEditorLine(stateName, 1),
+      isDerivative: false,
+    });
+  }
+
+  // 2. Register unknown variables from `lspResult.variables` plus any `block.variables` not yet registered
+  const blockVarNames = new Set<string>();
+  for (const blk of rawBlocks) {
+    for (const rawVar of blk.variables ?? []) {
+      if (typeof rawVar === "string" && rawVar.trim()) {
+        blockVarNames.add(rawVar.trim());
+      }
+    }
+  }
+
+  const variables: BltVariable[] = [];
+  const varNameToIndex = new Map<string, number>();
+
+  const registerVariable = (
+    rawName: string,
+    variability: BltVariable["variability"] = "continuous",
+    typeName = "Real",
+    fallbackLine = 1,
+  ): number => {
+    const name = rawName.trim();
+    const existing = varNameToIndex.get(name);
+    if (existing !== undefined) return existing;
+
+    const isDerivative = name.startsWith("der(") && name.endsWith(")");
+    const baseStateName = isDerivative ? name.slice(4, -1).replace(/\s+/g, "") : undefined;
+    const id = variables.length;
+    varNameToIndex.set(name, id);
+    variables.push({
+      id,
+      name,
+      variability,
+      typeName,
+      line: resolveEditorLine(baseStateName ?? name, fallbackLine),
+      isDerivative,
+      ...(baseStateName !== undefined ? { baseStateName } : {}),
+    });
+    return id;
+  };
+
+  if (Array.isArray(lspResult.variables)) {
+    for (const v of lspResult.variables) {
+      let name = "";
+      let variability: BltVariable["variability"] = "continuous";
+      let typeName = "Real";
+      let line = 1;
+      if (typeof v === "string") {
+        name = v.trim();
+      } else if (v && typeof v === "object") {
+        const rec = v as Record<string, unknown>;
+        if (typeof rec.name === "string") name = rec.name.trim();
+        if (
+          rec.variability === "parameter" ||
+          rec.variability === "constant" ||
+          rec.variability === "discrete" ||
+          rec.variability === "continuous" ||
+          rec.variability === "component" ||
+          rec.variability === "input" ||
+          rec.variability === "output"
+        ) {
+          variability = rec.variability;
+        }
+        if (typeof rec.typeName === "string" && rec.typeName.trim()) {
+          typeName = rec.typeName.trim();
+        }
+        if (typeof rec.line === "number" && Number.isFinite(rec.line)) {
+          line = rec.line;
+        }
+      }
+      if (!name) continue;
+      // Integrated states live in `stateVariables`; their `der(x)` counterparts are the BLT unknowns.
+      if (stateNameSet.has(name) && !blockVarNames.has(name)) continue;
+      registerVariable(name, variability, typeName, line);
+    }
+  }
+
+  for (const blk of rawBlocks) {
+    for (const rawVar of blk.variables ?? []) {
+      if (typeof rawVar === "string" && rawVar.trim()) {
+        registerVariable(rawVar, "continuous", "Real", 1);
+      }
+    }
+  }
+
+  // 3. Build equations & incidence across compiler-ordered blocks
+  const equations: BltEquation[] = [];
+  const incidence: Record<string, DependencyKind> = {};
+  const rawIncidence: Record<string, DependencyKind> = {};
+  const eqDeps: number[][] = [];
+  const eqLhsPreferredVar: number[] = [];
+  const blockSpecs: Array<{
+    rawBlock: { index: number; isLoop: boolean; variables: string[]; equations: string[] };
+    eqIds: number[];
+    varIds: number[];
+  }> = [];
+
+  for (const rawBlock of rawBlocks) {
+    const bEqIds: number[] = [];
+    for (const rawEq of rawBlock.equations ?? []) {
+      const eqText = typeof rawEq === "string" ? rawEq.trim().replace(/;\s*$/, "") : "";
+      if (!eqText) continue;
+
+      const eqSign = eqText.indexOf("=");
+      const lhs = eqSign !== -1 ? eqText.slice(0, eqSign).trim() : eqText;
+      const rhs = eqSign !== -1 ? eqText.slice(eqSign + 1).trim() : "0";
+
+      const tokEq = tokenizeEquationExpression(eqText, lhs, emptyIterSet);
+      const depMap = collectEquationDependencies(tokEq, varNameToIndex, variables);
+      const deps = Array.from(depMap.keys());
+      const referencedVars = deps.map((vId) => variables[vId]!.name);
+
+      let resolvedEqLine = 1;
+      if (localLineMap && localLineMap.size > 0) {
+        const probe = tokEq.lhsPrimaryTarget ?? referencedVars[0];
+        if (probe) {
+          resolvedEqLine = resolveEditorLine(probe.replace(/^der\((.*)\)$/, "$1"), 1);
+        }
+      }
+
+      const eqId = equations.length;
+      for (const [vId, depKind] of depMap.entries()) {
+        incidence[`${eqId}:${vId}`] = depKind;
+        rawIncidence[`${eqId}:${vId}`] = depKind;
+      }
+
+      equations.push({
+        id: eqId,
+        text: eqText,
+        lhs,
+        rhs,
+        line: resolvedEqLine,
+        kind: /\bder\s*\(/.test(eqText) ? "ODE" : "Simple",
+        referencedVars,
+      });
+      eqDeps.push(deps);
+      eqLhsPreferredVar.push(tokEq.lhsPrimaryTarget ? (varNameToIndex.get(tokEq.lhsPrimaryTarget) ?? -1) : -1);
+      bEqIds.push(eqId);
+    }
+
+    const seenBlockVars = new Set<number>();
+    const bVarIds: number[] = [];
+    for (const rawVar of rawBlock.variables ?? []) {
+      if (typeof rawVar !== "string" || !rawVar.trim()) continue;
+      const vId = varNameToIndex.get(rawVar.trim());
+      if (vId !== undefined && !seenBlockVars.has(vId)) {
+        seenBlockVars.add(vId);
+        bVarIds.push(vId);
+      }
+    }
+
+    blockSpecs.push({ rawBlock, eqIds: bEqIds, varIds: bVarIds });
+  }
+
+  // 4. Populate matching, block assignments, and canonical BLT ordering
+  const numEqs = equations.length;
+  const numVars = variables.length;
+  const matchedEqToVar = new Array<number>(numEqs).fill(-1);
+  const matchedVarToEq = new Array<number>(numVars).fill(-1);
+  const eqToBlock = new Array<number>(numEqs).fill(-1);
+  const varToBlock = new Array<number>(numVars).fill(-1);
+  const permutedEqOrder: number[] = [];
+  const permutedVarOrder: number[] = [];
+  const blocks: BltBlock[] = [];
+
+  let loopCount = 0;
+  let maxLoopSize = 0;
+  let odeCount = 0;
+  let analyticCount = 0;
+
+  for (let b = 0; b < blockSpecs.length; b++) {
+    const { rawBlock, eqIds: bEqIds, varIds: bVarIds } = blockSpecs[b]!;
+    const isLoop = Boolean(rawBlock.isLoop) || bEqIds.length > 1;
+    const size = rawBlock.variables?.length ?? bVarIds.length;
+
+    let orderedEqIds = bEqIds;
+    let orderedVarIds = bVarIds;
+    let tearing: BltBlockTearing | undefined;
+
+    if (bEqIds.length === 1 && bVarIds.length === 1) {
+      const eId = bEqIds[0]!;
+      const vId = bVarIds[0]!;
+      matchedEqToVar[eId] = vId;
+      matchedVarToEq[vId] = eId;
+      incidence[`${eId}:${vId}`] = "matched";
+      if (!eqDeps[eId]!.includes(vId)) {
+        eqDeps[eId]!.push(vId);
+        equations[eId]!.referencedVars.push(variables[vId]!.name);
+      }
+    } else if (bEqIds.length > 0 && bVarIds.length > 0) {
+      const m = bEqIds.length;
+      const k = bVarIds.length;
+      const localVarIdx = new Map<number, number>();
+      for (let vi = 0; vi < k; vi++) {
+        localVarIdx.set(bVarIds[vi]!, vi);
+      }
+      const subEqDeps: number[][] = bEqIds.map((eId) => {
+        const localDeps: number[] = [];
+        for (const vId of eqDeps[eId]!) {
+          const lv = localVarIdx.get(vId);
+          if (lv !== undefined) localDeps.push(lv);
+        }
+        return localDeps;
+      });
+      const subEqPref: number[] = bEqIds.map((eId) => {
+        const globalPref = eqLhsPreferredVar[eId]!;
+        return globalPref === -1 ? -1 : (localVarIdx.get(globalPref) ?? -1);
+      });
+
+      const { matchEqToVar: subMatchE2V, matchVarToEq: subMatchV2E } = hopcroftKarpMatching(m, k, subEqDeps, subEqPref);
+
+      // Pair any remaining unmatched sub-block entries in block order
+      const unmatchedLocalEqs: number[] = [];
+      const unmatchedLocalVars: number[] = [];
+      for (let ei = 0; ei < m; ei++) {
+        if (subMatchE2V[ei] === -1) unmatchedLocalEqs.push(ei);
+      }
+      for (let vi = 0; vi < k; vi++) {
+        if (subMatchV2E[vi] === -1) unmatchedLocalVars.push(vi);
+      }
+      const pairFallbackCount = Math.min(unmatchedLocalEqs.length, unmatchedLocalVars.length);
+      for (let p = 0; p < pairFallbackCount; p++) {
+        const ei = unmatchedLocalEqs[p]!;
+        const vi = unmatchedLocalVars[p]!;
+        subMatchE2V[ei] = vi;
+        subMatchV2E[vi] = ei;
+      }
+
+      const pairedEqs: number[] = [];
+      const pairedVars: number[] = [];
+      for (let ei = 0; ei < m; ei++) {
+        const vi = subMatchE2V[ei]!;
+        if (vi !== -1) {
+          const eId = bEqIds[ei]!;
+          const vId = bVarIds[vi]!;
+          matchedEqToVar[eId] = vId;
+          matchedVarToEq[vId] = eId;
+          incidence[`${eId}:${vId}`] = "matched";
+          if (!eqDeps[eId]!.includes(vId)) {
+            eqDeps[eId]!.push(vId);
+            equations[eId]!.referencedVars.push(variables[vId]!.name);
+          }
+          pairedEqs.push(eId);
+          pairedVars.push(vId);
+        }
+      }
+
+      if (isLoop && m > 1 && m === k && pairedEqs.length === m) {
+        const tornResult = computeLoopTearing(pairedVars, pairedEqs, equations, variables, eqDeps, rawIncidence);
+        tearing = tornResult.tearing;
+        orderedVarIds = tornResult.orderedVars;
+        orderedEqIds = tornResult.orderedEqs;
+      }
+    }
+
+    if (isLoop) {
+      loopCount++;
+      if (size > maxLoopSize) maxLoopSize = size;
+    }
+
+    let blockType: BltBlock["blockType"];
+    if (isLoop) {
+      const hasNonlinear = orderedEqIds.some((eIdx) =>
+        orderedVarIds.some((vIdx) => rawIncidence[`${eIdx}:${vIdx}`] === "nonlinear"),
+      );
+      blockType = hasNonlinear ? "nonlinear" : "linear";
+    } else {
+      const firstEq = orderedEqIds.length > 0 ? equations[orderedEqIds[0]!] : undefined;
+      const firstVar = orderedVarIds.length > 0 ? variables[orderedVarIds[0]!] : undefined;
+      if (firstVar?.isDerivative || firstEq?.kind === "ODE" || (firstEq && /\bder\s*\(/.test(firstEq.text))) {
+        blockType = "ode";
+        odeCount++;
+      } else {
+        blockType = "analytic";
+        analyticCount++;
+      }
+    }
+
+    blocks.push({
+      index: typeof rawBlock.index === "number" ? rawBlock.index : b,
+      size,
+      isLoop,
+      blockType,
+      equations: orderedEqIds.map((eIdx) => equations[eIdx]!),
+      variables: orderedVarIds.map((vIdx) => variables[vIdx]!),
+      ...(tearing ? { tearing } : {}),
+    });
+
+    for (const e of orderedEqIds) {
+      if (eqToBlock[e] === -1) {
+        eqToBlock[e] = b;
+        permutedEqOrder.push(e);
+      }
+    }
+    for (const v of orderedVarIds) {
+      if (varToBlock[v] === -1) {
+        varToBlock[v] = b;
+        permutedVarOrder.push(v);
+      }
+    }
+  }
+
+  // 5. Append any unmatched equations/variables at the end of permuted order
+  const unmatchedEqs: number[] = [];
+  for (let e = 0; e < numEqs; e++) {
+    if (matchedEqToVar[e] === -1) {
+      unmatchedEqs.push(e);
+      if (eqToBlock[e] === -1) permutedEqOrder.push(e);
+    }
+  }
+
+  const unmatchedVars: number[] = [];
+  for (let v = 0; v < numVars; v++) {
+    if (matchedVarToEq[v] === -1) {
+      unmatchedVars.push(v);
+      if (varToBlock[v] === -1) permutedVarOrder.push(v);
+    }
+  }
+
+  // 6. Compute Block Dependency DAG Edges & Topological Parallel Execution Wave-Fronts
+  const { dagEdges, dagLevels } = computeBlockDag(blocks, eqDeps, varToBlock, variables);
+
+  // 7. Compute Diagnostics & Solvability Balance
+  const diagnostics = computeBltDiagnostics({
+    equationCount: numEqs,
+    unknownCount: numVars,
+    stateCount: stateVariables.length,
+    parameterCount: 0,
+    loopCount,
+    maxLoopSize,
+    odeCount,
+    analyticCount,
+    unmatchedEqs,
+    unmatchedVars,
+  });
+
+  return {
+    className: modelName,
+    sourceKind: "flattened",
+    equations,
+    variables,
+    stateVariables,
+    blocks,
+    incidence,
+    matchedEqToVar,
+    matchedVarToEq,
     eqToBlock,
     varToBlock,
     permutedEqOrder,

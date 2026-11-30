@@ -168,6 +168,55 @@ function escapeJSON(value: unknown): string {
   return JSON.stringify(value).replace(/"/g, "&quot;");
 }
 
+const DEFAULT_FILES_ASSOCIATIONS: Record<string, string> = {
+  "*.cfg": "cfd",
+  "*.cfgt": "cfd",
+  "*.su2": "cfd",
+  "*.inp": "fea",
+  "*.inpt": "fea",
+  "*.bdf": "fea",
+  "*.swmm": "swmm",
+  "*.epanet": "epanet",
+  "*.jsbsim": "jsbsim",
+  "*.sima": "sima",
+  "*.plcopen": "plcopen",
+  "*.st": "plcopen",
+  "*.sbml": "sbml",
+  "*.r5": "relap5",
+  "*.oscal": "oscal",
+  "*.oscal.json": "oscal",
+  "*.oscal.xml": "oscal",
+  "*.oscal.yaml": "oscal",
+  "*.oscal.yml": "oscal",
+  "*.dcm.json": "dicom-rt",
+  "*.rtplan.json": "dicom-rt",
+  "*.rtdose.json": "dicom-rt",
+  "*.rtstruct.json": "dicom-rt",
+  "*.igtl": "igtl",
+  "*.igtl.json": "igtl",
+  "*.igtl.xml": "igtl",
+  "*.nii.json": "nifti",
+  "*.nrrd": "nifti",
+  "*.qif": "qif",
+  "*.qif.xml": "qif",
+  "*.qif.json": "qif",
+  "*.ocpp": "ocpp",
+  "*.ocpp.json": "ocpp",
+  "*.oadr": "openadr",
+  "*.oadr.xml": "openadr",
+  "*.oadr.json": "openadr",
+  "*.oadr.yaml": "openadr",
+  "*.aml": "automationml",
+  "*.amlx": "automationml",
+  "*.osim": "opensim",
+  "*.feb": "febio",
+  "*.cellml": "cellml",
+  "*.sedml": "sedml",
+  "*.sbol": "sbol",
+  "*.3mf": "three-mf",
+  "*.amf": "three-mf",
+};
+
 function renderStaticWorkbench(): string {
   const galleryConfig = {
     serviceUrl: "https://open-vsx.org/vscode/gallery",
@@ -208,54 +257,7 @@ function renderStaticWorkbench(): string {
       "security.workspace.trust.enabled": false,
       "security.workspace.trust.startupPrompt": "never",
       "security.workspace.trust.banner": "never",
-      "files.associations": {
-        "*.cfg": "cfd",
-        "*.cfgt": "cfd",
-        "*.su2": "cfd",
-        "*.inp": "fea",
-        "*.inpt": "fea",
-        "*.bdf": "fea",
-        "*.swmm": "swmm",
-        "*.epanet": "epanet",
-        "*.jsbsim": "jsbsim",
-        "*.sima": "sima",
-        "*.plcopen": "plcopen",
-        "*.st": "plcopen",
-        "*.sbml": "sbml",
-        "*.r5": "relap5",
-        "*.oscal": "oscal",
-        "*.oscal.json": "oscal",
-        "*.oscal.xml": "oscal",
-        "*.oscal.yaml": "oscal",
-        "*.oscal.yml": "oscal",
-        "*.dcm.json": "dicom-rt",
-        "*.rtplan.json": "dicom-rt",
-        "*.rtdose.json": "dicom-rt",
-        "*.rtstruct.json": "dicom-rt",
-        "*.igtl": "igtl",
-        "*.igtl.json": "igtl",
-        "*.igtl.xml": "igtl",
-        "*.nii.json": "nifti",
-        "*.nrrd": "nifti",
-        "*.qif": "qif",
-        "*.qif.xml": "qif",
-        "*.qif.json": "qif",
-        "*.ocpp": "ocpp",
-        "*.ocpp.json": "ocpp",
-        "*.oadr": "openadr",
-        "*.oadr.xml": "openadr",
-        "*.oadr.json": "openadr",
-        "*.oadr.yaml": "openadr",
-        "*.aml": "automationml",
-        "*.amlx": "automationml",
-        "*.osim": "opensim",
-        "*.feb": "febio",
-        "*.cellml": "cellml",
-        "*.sedml": "sedml",
-        "*.sbol": "sbol",
-        "*.3mf": "three-mf",
-        "*.amf": "three-mf",
-      },
+      "files.associations": DEFAULT_FILES_ASSOCIATIONS,
     },
   };
 
@@ -319,54 +321,7 @@ function renderStaticWorkbench(): string {
   ];
   config.configurationDefaults = config.configurationDefaults || {};
   config.configurationDefaults["editor.codeLens"] = true;
-  config.configurationDefaults["files.associations"] = {
-    "*.cfg": "cfd",
-    "*.cfgt": "cfd",
-    "*.su2": "cfd",
-    "*.inp": "fea",
-    "*.inpt": "fea",
-    "*.bdf": "fea",
-    "*.swmm": "swmm",
-    "*.epanet": "epanet",
-    "*.jsbsim": "jsbsim",
-    "*.sima": "sima",
-    "*.plcopen": "plcopen",
-    "*.st": "plcopen",
-    "*.sbml": "sbml",
-    "*.r5": "relap5",
-    "*.oscal": "oscal",
-    "*.oscal.json": "oscal",
-    "*.oscal.xml": "oscal",
-    "*.oscal.yaml": "oscal",
-    "*.oscal.yml": "oscal",
-    "*.dcm.json": "dicom-rt",
-    "*.rtplan.json": "dicom-rt",
-    "*.rtdose.json": "dicom-rt",
-    "*.rtstruct.json": "dicom-rt",
-    "*.igtl": "igtl",
-    "*.igtl.json": "igtl",
-    "*.igtl.xml": "igtl",
-    "*.nii.json": "nifti",
-    "*.nrrd": "nifti",
-    "*.qif": "qif",
-    "*.qif.xml": "qif",
-    "*.qif.json": "qif",
-    "*.ocpp": "ocpp",
-    "*.ocpp.json": "ocpp",
-    "*.oadr": "openadr",
-    "*.oadr.xml": "openadr",
-    "*.oadr.json": "openadr",
-    "*.oadr.yaml": "openadr",
-    "*.aml": "automationml",
-    "*.amlx": "automationml",
-    "*.osim": "opensim",
-    "*.feb": "febio",
-    "*.cellml": "cellml",
-    "*.sedml": "sedml",
-    "*.sbol": "sbol",
-    "*.3mf": "three-mf",
-    "*.amf": "three-mf"
-  };
+  config.configurationDefaults["files.associations"] = ${JSON.stringify(DEFAULT_FILES_ASSOCIATIONS)};
   if (hash.startsWith('memfs')) {
     var rawSpec = hash.split(':')[1] || 'empty';
     var qIdx = rawSpec.indexOf('?');
@@ -452,7 +407,15 @@ function renderStaticWorkbench(): string {
     try {
       var u = new URL(origin);
       if (u.origin === window.location.origin) return true;
-      if (u.hostname === 'localhost' || u.hostname === '127.0.0.1' || u.hostname === '[::1]') return true;
+      var currentHost = window.location.hostname;
+      var isLocalHostPage =
+        currentHost === 'localhost' || currentHost === '127.0.0.1' || currentHost === '[::1]' || currentHost === '::1';
+      if (
+        isLocalHostPage &&
+        (u.hostname === 'localhost' || u.hostname === '127.0.0.1' || u.hostname === '[::1]' || u.hostname === '::1')
+      ) {
+        return true;
+      }
       var defaults = (config && config.configurationDefaults) || {};
       var airgapped = Boolean(defaults['modelscript.network.airgapped']);
       var trustedList = Array.isArray(defaults['modelscript.security.trustedOrigins'])

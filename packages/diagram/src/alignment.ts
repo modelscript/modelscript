@@ -717,10 +717,6 @@ export function applyNodeFlipVisuals(
   const s = typeof node.getSize === "function" ? node.getSize() : { width: 40, height: 40 };
   const width = s?.width || 40;
   const height = s?.height || 40;
-  const sx = flipX ? -1 : 1;
-  const sy = flipY ? -1 : 1;
-  const tx = flipX ? width : 0;
-  const ty = flipY ? height : 0;
 
   const view =
     targetGraph && typeof targetGraph.findViewByCell === "function" ? targetGraph.findViewByCell(node) : null;
@@ -741,9 +737,17 @@ export function applyNodeFlipVisuals(
       children.find((c) => !c.classList?.contains("ms-port") && !c.classList?.contains("ms-widget-selection")) || null;
   }
 
+  const curData = (typeof node.getData === "function" ? node.getData() : {}) || {};
+  const bakedMirror = Boolean(curData["bakedMirror"]);
+  const visualFlipX = flipX !== bakedMirror;
+  const vsx = visualFlipX ? -1 : 1;
+  const vsy = flipY ? -1 : 1;
+  const vtx = visualFlipX ? width : 0;
+  const vty = flipY ? height : 0;
+
   if (bodyEl && bodyEl !== container) {
-    if (flipX || flipY) {
-      bodyEl.setAttribute("transform", `translate(${tx}, ${ty}) scale(${sx}, ${sy})`);
+    if (visualFlipX || flipY) {
+      bodyEl.setAttribute("transform", `translate(${vtx}, ${vty}) scale(${vsx}, ${vsy})`);
     } else {
       bodyEl.removeAttribute("transform");
     }
@@ -751,7 +755,7 @@ export function applyNodeFlipVisuals(
     // Unflip text elements so labels (component name, parameter values) remain readable forward
     const textElements = Array.from(bodyEl.querySelectorAll("text"));
     for (const textEl of textElements) {
-      if (flipX || flipY) {
+      if (visualFlipX || flipY) {
         if (textEl.getAttribute?.("data-orig-transform") == null) {
           textEl.setAttribute?.("data-orig-transform", textEl.getAttribute?.("transform") ?? "");
         }
@@ -760,7 +764,7 @@ export function applyNodeFlipVisuals(
         const parsedY = parseFloat(textEl.getAttribute?.("y") ?? "0");
         const textX = Number.isFinite(parsedX) ? parsedX : 0;
         const textY = Number.isFinite(parsedY) ? parsedY : 0;
-        const unflipTf = `translate(${textX} ${textY}) scale(${sx} ${sy}) translate(${-textX} ${-textY})`;
+        const unflipTf = `translate(${textX} ${textY}) scale(${vsx} ${vsy}) translate(${-textX} ${-textY})`;
         textEl.setAttribute?.("transform", origTf ? `${unflipTf} ${origTf}` : unflipTf);
       } else {
         const origTf = textEl.getAttribute?.("data-orig-transform");
@@ -775,18 +779,18 @@ export function applyNodeFlipVisuals(
   }
 
   // 2. Flip the ports in DOM
-  const curData = (typeof node.getData === "function" ? node.getData() : {}) || {};
   let basePorts = curData["basePorts"] as
     { id: string; group?: string | undefined; args?: { x?: number; y?: number; angle?: number } }[] | undefined;
 
   if (!basePorts) {
     const rawPorts = typeof node.getPorts === "function" ? node.getPorts() : [];
+    const initiallyMirrored = bakedMirror || Boolean(curData["flipX"]);
     basePorts = rawPorts.map((p) => {
       let bx = p.args?.x ?? 0;
       let by = p.args?.y ?? 0;
       let ba = p.args?.angle ?? 0;
       // If the node was already flipped when basePorts is first captured, un-mirror it to find base
-      if (curData["flipX"]) {
+      if (initiallyMirrored) {
         bx = width - bx;
         ba = (180 - ba + 360) % 360;
       }

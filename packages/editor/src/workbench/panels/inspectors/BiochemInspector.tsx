@@ -324,7 +324,7 @@ export const BiochemInspector: React.FC<BiochemInspectorProps> = ({
   );
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+    <div style={{ display: "flex", flexDirection: "column", gap: 14, fontSize: 13 }}>
       <InspectorTabs
         ariaLabel="Biochemistry inspector views"
         value={subView}
@@ -372,7 +372,7 @@ export const BiochemInspector: React.FC<BiochemInspectorProps> = ({
             </div>
           ) : (
             <div style={{ overflowX: "auto" }}>
-              <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 11, fontFamily: "monospace" }}>
+              <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12, fontFamily: "monospace" }}>
                 <thead>
                   <tr style={{ borderBottom: `1px solid ${borderCol}`, color: textMuted, textAlign: "left" }}>
                     <th style={{ padding: "6px 8px" }}>Species \ Reaction</th>
@@ -440,7 +440,7 @@ export const BiochemInspector: React.FC<BiochemInspectorProps> = ({
                     display: "flex",
                     justifyContent: "space-between",
                     alignItems: "center",
-                    fontSize: 11,
+                    fontSize: 12,
                     fontFamily: "monospace",
                     gap: 10,
                   }}

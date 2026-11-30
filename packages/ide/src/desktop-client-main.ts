@@ -197,7 +197,8 @@ function resolveWorkerScriptPath(scriptUrl: string): string {
   }
   if (scriptUrl.startsWith("vscode-file://")) {
     const parsed = new URL(scriptUrl);
-    return decodeURIComponent(parsed.pathname);
+    const decoded = decodeURIComponent(parsed.pathname);
+    return decoded.replace(/^\/([a-zA-Z]:\/)/, "$1");
   }
   return scriptUrl;
 }

@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import type { GdsiiElement } from "@modelscript/gdsii";
 import type { MappedGateCell, MappedGateNetlist } from "../synth/synthesize.js";
 import { runElectrostaticGlobalPlacement } from "./electrostatic-place.js";
-import { CLEANROOM_STDCELLS, ROW_HEIGHT_DB, SITE_WIDTH_DB, type StdCellMacro } from "./stdcells.js";
+import { buildSramHardMacro, CLEANROOM_STDCELLS, ROW_HEIGHT_DB, SITE_WIDTH_DB, type StdCellMacro } from "./stdcells.js";
 
 export interface PlacedCellInstance {
   id: string;
@@ -41,6 +42,450 @@ export interface PlacementResult {
   hpwlUm: number;
 }
 
+export interface PlaceGateNetlistOptions {
+  utilization?: number | undefined;
+  aspectRatio?: number | undefined;
+  placerMode?: "force" | "electrostatic" | "auto" | undefined;
+  cellMacros?: Partial<Record<string, StdCellMacro>> | undefined;
+  siteWidthDb?: number | undefined;
+  rowHeightDb?: number | undefined;
+  warmStartCoords?: ReadonlyMap<string, { xDb: number; yDb: number; rowIndex?: number | undefined }> | undefined;
+  fixedCoreBounds?: { coreWidthDb: number; coreHeightDb: number; numRows: number } | undefined;
+  checkCancelled?: (() => void) | undefined;
+}
+
+function buildPlacementResult(
+  netlist: MappedGateNetlist,
+  placedCells: PlacedCellInstance[],
+  fillers: Array<{ xDb: number; yDb: number; reflectX: boolean }>,
+  ioPins: PlacedIoPin[],
+  coreX0Db: number,
+  coreY0Db: number,
+  coreWidthDb: number,
+  coreHeightDb: number,
+  dieWidthDb: number,
+  dieHeightDb: number,
+  numRows: number,
+  totalOccupiedRowWidthDb: number,
+): PlacementResult {
+  const netBounds = new Map<string, { minX: number; maxX: number; minY: number; maxY: number }>();
+  const addNetPt = (net: string, x: number, y: number) => {
+    const b = netBounds.get(net);
+    if (!b) netBounds.set(net, { minX: x, maxX: x, minY: y, maxY: y });
+    else {
+      if (x < b.minX) b.minX = x;
+      if (x > b.maxX) b.maxX = x;
+      if (y < b.minY) b.minY = y;
+      if (y > b.maxY) b.maxY = y;
+    }
+  };
+  for (const io of ioPins) addNetPt(io.name, io.xDb, io.yDb);
+  for (const pc of placedCells) {
+    for (const [pin, net] of Object.entries(pc.inputs)) {
+      const pos = getPlacedPinPosition(pc, pin);
+      addNetPt(net, pos.xDb, pos.yDb);
+    }
+    for (const [pin, net] of Object.entries(pc.outputs)) {
+      const pos = getPlacedPinPosition(pc, pin);
+      addNetPt(net, pos.xDb, pos.yDb);
+    }
+  }
+  let hpwlDb = 0;
+  for (const b of netBounds.values()) {
+    hpwlDb += b.maxX - b.minX + (b.maxY - b.minY);
+  }
+
+  const actualUtil = totalOccupiedRowWidthDb / Math.max(1, coreWidthDb * numRows);
+  return {
+    netlist,
+    coreX0Db,
+    coreY0Db,
+    coreWidthDb,
+    coreHeightDb,
+    dieWidthDb,
+    dieHeightDb,
+    numRows,
+    utilization: Number(actualUtil.toFixed(3)),
+    cells: placedCells,
+    fillers,
+    ioPins,
+    hpwlUm: Number((hpwlDb * 1e-3).toFixed(2)),
+  };
+}
+
+function finalizePlacementResult(
+  netlist: MappedGateNetlist,
+  rowBuckets: ReadonlyArray<ReadonlyArray<{ idx: number; cellX: number }>>,
+  macros: readonly StdCellMacro[],
+  ioPins: PlacedIoPin[],
+  fillerW: number,
+  coreX0Db: number,
+  coreY0Db: number,
+  coreWidthDb: number,
+  coreHeightDb: number,
+  dieWidthDb: number,
+  dieHeightDb: number,
+  rowHeightDb: number,
+  numRows: number,
+  totalCellWidthDb: number,
+): PlacementResult {
+  const placedCells: PlacedCellInstance[] = [];
+  const fillers: Array<{ xDb: number; yDb: number; reflectX: boolean }> = [];
+
+  for (let r = 0; r < numRows; r++) {
+    const bucket = rowBuckets[r]!;
+    const reflectX = r % 2 === 1;
+    const rowYDb = reflectX ? coreY0Db + (r + 1) * rowHeightDb : coreY0Db + r * rowHeightDb;
+    let xCursor = coreX0Db;
+
+    for (const item of bucket) {
+      while (xCursor + fillerW <= item.cellX) {
+        fillers.push({ xDb: xCursor, yDb: rowYDb, reflectX });
+        xCursor += fillerW;
+      }
+      const rawCell = netlist.cells[item.idx]!;
+      const macro = macros[item.idx]!;
+      placedCells.push({
+        id: rawCell.id,
+        cellType: rawCell.cellType,
+        macro,
+        xDb: item.cellX,
+        yDb: rowYDb,
+        rowIndex: r,
+        reflectX,
+        inputs: rawCell.inputs,
+        outputs: rawCell.outputs,
+      });
+      xCursor = item.cellX + macro.widthDb;
+    }
+
+    while (xCursor + fillerW <= coreX0Db + coreWidthDb) {
+      fillers.push({ xDb: xCursor, yDb: rowYDb, reflectX });
+      xCursor += fillerW;
+    }
+  }
+
+  return buildPlacementResult(
+    netlist,
+    placedCells,
+    fillers,
+    ioPins,
+    coreX0Db,
+    coreY0Db,
+    coreWidthDb,
+    coreHeightDb,
+    dieWidthDb,
+    dieHeightDb,
+    numRows,
+    totalCellWidthDb,
+  );
+}
+
+/**
+ * Legalizes designs containing multi-row hard macros (e.g. `SRAM_1RW`) using a 2D site-occupancy
+ * grid so macro footprints (plus optional 1-site lateral halo) are never overlapped by standard cells
+ * or `FILL_X1` fillers.
+ */
+function legalizeWithMultiRowMacros(
+  netlist: MappedGateNetlist,
+  macros: readonly StdCellMacro[],
+  cx: Float64Array,
+  cy: Float64Array,
+  ioPins: PlacedIoPin[],
+  fillerW: number,
+  siteWidthDb: number,
+  rowHeightDb: number,
+  coreX0Db: number,
+  coreY0Db: number,
+  coreWidthDb: number,
+  coreHeightDb: number,
+  dieWidthDb: number,
+  dieHeightDb: number,
+  numRows: number,
+  totalOccupiedRowWidthDb: number,
+  checkCancelled?: () => void,
+): PlacementResult {
+  const sitesPerRow = Math.max(1, Math.floor(coreWidthDb / siteWidthDb));
+  // 0 = free, 1 = cell/macro body, 2 = 1-site lateral halo around multi-row macro
+  const rowSiteOcc = new Uint8Array(numRows * sitesPerRow);
+  const rowFreeSites = new Int32Array(numRows);
+  rowFreeSites.fill(sitesPerRow);
+
+  const multiRowIndices: number[] = [];
+  const stdCellIndices: number[] = [];
+  for (let i = 0; i < netlist.cells.length; i++) {
+    if (macros[i]!.heightDb > rowHeightDb) {
+      multiRowIndices.push(i);
+    } else {
+      stdCellIndices.push(i);
+    }
+  }
+
+  multiRowIndices.sort((a, b) => {
+    const ma = macros[a]!;
+    const mb = macros[b]!;
+    const areaA = Math.ceil(ma.heightDb / rowHeightDb) * Math.ceil(ma.widthDb / siteWidthDb);
+    const areaB = Math.ceil(mb.heightDb / rowHeightDb) * Math.ceil(mb.widthDb / siteWidthDb);
+    return areaB - areaA || cy[a]! - cy[b]! || cx[a]! - cx[b]!;
+  });
+
+  const placedCells: PlacedCellInstance[] = [];
+
+  const findMacroSlot = (
+    macroRows: number,
+    macroSites: number,
+    tRow: number,
+    tSite: number,
+    requireHalo: boolean,
+  ): { bestR: number; bestS: number } => {
+    const maxStartRow = numRows - macroRows;
+    const maxStartSite = sitesPerRow - macroSites;
+    if (maxStartRow < 0 || maxStartSite < 0) return { bestR: -1, bestS: -1 };
+
+    let bestR = -1;
+    let bestS = -1;
+    let bestCostDb = Infinity;
+    const maxRowRadius = Math.max(tRow, maxStartRow - tRow);
+
+    for (let dr = 0; dr <= maxRowRadius; dr++) {
+      if (dr * rowHeightDb >= bestCostDb) break;
+      const rowCands = dr === 0 ? [tRow] : [tRow - dr, tRow + dr];
+      for (const r of rowCands) {
+        if (r < 0 || r > maxStartRow) continue;
+        const rowCost = dr * rowHeightDb;
+        const maxSiteDist = Math.max(tSite, maxStartSite - tSite);
+        for (let ds = 0; ds <= maxSiteDist; ds++) {
+          const candCost = rowCost + ds * siteWidthDb;
+          if (candCost >= bestCostDb) break;
+          const siteCands = ds === 0 ? [tSite] : [tSite - ds, tSite + ds];
+          let foundInRow = false;
+          for (const s of siteCands) {
+            if (s < 0 || s > maxStartSite) continue;
+            const sLo = requireHalo && s > 0 ? s - 1 : s;
+            const sHi = requireHalo && s + macroSites < sitesPerRow ? s + macroSites + 1 : s + macroSites;
+            let free = true;
+            for (let mr = r; mr < r + macroRows && free; mr++) {
+              const rowBase = mr * sitesPerRow;
+              for (let ms = sLo; ms < sHi; ms++) {
+                if (rowSiteOcc[rowBase + ms] !== 0) {
+                  free = false;
+                  break;
+                }
+              }
+            }
+            if (free) {
+              bestR = r;
+              bestS = s;
+              bestCostDb = candCost;
+              foundInRow = true;
+              break;
+            }
+          }
+          if (foundInRow) break;
+        }
+      }
+    }
+    return { bestR, bestS };
+  };
+
+  for (let mi = 0; mi < multiRowIndices.length; mi++) {
+    if ((mi & 15) === 0) checkCancelled?.();
+    const idx = multiRowIndices[mi]!;
+    const rawCell = netlist.cells[idx]!;
+    const macro = macros[idx]!;
+    const macroRows = Math.max(1, Math.ceil(macro.heightDb / rowHeightDb));
+    const macroSites = Math.max(1, Math.ceil(macro.widthDb / siteWidthDb));
+    const maxStartRow = Math.max(0, numRows - macroRows);
+    const maxStartSite = Math.max(0, sitesPerRow - macroSites);
+
+    const tRow = Math.max(0, Math.min(maxStartRow, Math.round((cy[idx]! - coreY0Db) / rowHeightDb)));
+    const tSite = Math.max(
+      0,
+      Math.min(maxStartSite, Math.round((cx[idx]! - macro.widthDb * 0.5 - coreX0Db) / siteWidthDb)),
+    );
+
+    let slot = findMacroSlot(macroRows, macroSites, tRow, tSite, true);
+    if (slot.bestR < 0) {
+      slot = findMacroSlot(macroRows, macroSites, tRow, tSite, false);
+    }
+    if (slot.bestR < 0) {
+      // Last-resort clamp if fixedCoreBounds was undersized
+      slot = { bestR: Math.min(tRow, maxStartRow), bestS: Math.min(tSite, maxStartSite) };
+    }
+
+    const { bestR, bestS } = slot;
+    for (let mr = bestR; mr < Math.min(numRows, bestR + macroRows); mr++) {
+      const rowBase = mr * sitesPerRow;
+      for (let ms = bestS; ms < Math.min(sitesPerRow, bestS + macroSites); ms++) {
+        if (rowSiteOcc[rowBase + ms] === 0) rowFreeSites[mr] = rowFreeSites[mr]! - 1;
+        rowSiteOcc[rowBase + ms] = 1;
+      }
+      if (bestS - 1 >= 0 && rowSiteOcc[rowBase + bestS - 1] === 0) {
+        rowSiteOcc[rowBase + bestS - 1] = 2;
+        rowFreeSites[mr] = rowFreeSites[mr]! - 1;
+      }
+      if (bestS + macroSites < sitesPerRow && rowSiteOcc[rowBase + bestS + macroSites] === 0) {
+        rowSiteOcc[rowBase + bestS + macroSites] = 2;
+        rowFreeSites[mr] = rowFreeSites[mr]! - 1;
+      }
+    }
+
+    placedCells.push({
+      id: rawCell.id,
+      cellType: rawCell.cellType,
+      macro,
+      xDb: coreX0Db + bestS * siteWidthDb,
+      yDb: coreY0Db + bestR * rowHeightDb,
+      rowIndex: bestR,
+      reflectX: false,
+      inputs: rawCell.inputs,
+      outputs: rawCell.outputs,
+    });
+  }
+
+  stdCellIndices.sort((a, b) => cy[a]! - cy[b]! || cx[a]! - cx[b]!);
+
+  const findStdCellSlot = (
+    wSites: number,
+    tRow: number,
+    tSite: number,
+    allowHalo: boolean,
+  ): { bestR: number; bestS: number } => {
+    const maxStartSite = sitesPerRow - wSites;
+    if (maxStartSite < 0) return { bestR: -1, bestS: -1 };
+    let bestR = -1;
+    let bestS = -1;
+    let bestCostDb = Infinity;
+    const maxRowRadius = Math.max(tRow, numRows - 1 - tRow);
+
+    for (let dr = 0; dr <= maxRowRadius; dr++) {
+      if (dr * rowHeightDb >= bestCostDb) break;
+      const rowCands = dr === 0 ? [tRow] : [tRow - dr, tRow + dr];
+      for (const r of rowCands) {
+        if (r < 0 || r >= numRows) continue;
+        if (!allowHalo && rowFreeSites[r]! < wSites) continue;
+        const rowCost = dr * rowHeightDb;
+        const rowBase = r * sitesPerRow;
+        const maxSiteDist = Math.max(tSite, maxStartSite - tSite);
+        for (let ds = 0; ds <= maxSiteDist; ds++) {
+          const candCost = rowCost + ds * siteWidthDb;
+          if (candCost >= bestCostDb) break;
+          const siteCands = ds === 0 ? [tSite] : [tSite - ds, tSite + ds];
+          let foundInRow = false;
+          for (const s of siteCands) {
+            if (s < 0 || s > maxStartSite) continue;
+            let free = true;
+            for (let k = 0; k < wSites; k++) {
+              const occ = rowSiteOcc[rowBase + s + k]!;
+              if (allowHalo ? occ === 1 : occ !== 0) {
+                free = false;
+                break;
+              }
+            }
+            if (free) {
+              bestR = r;
+              bestS = s;
+              bestCostDb = candCost;
+              foundInRow = true;
+              break;
+            }
+          }
+          if (foundInRow) break;
+        }
+      }
+    }
+    return { bestR, bestS };
+  };
+
+  for (let si = 0; si < stdCellIndices.length; si++) {
+    if ((si & 255) === 0) checkCancelled?.();
+    const idx = stdCellIndices[si]!;
+    const rawCell = netlist.cells[idx]!;
+    const macro = macros[idx]!;
+    const wSites = Math.max(1, Math.ceil(macro.widthDb / siteWidthDb));
+    const maxStartSite = Math.max(0, sitesPerRow - wSites);
+    const tRow = Math.max(0, Math.min(numRows - 1, Math.round((cy[idx]! - coreY0Db) / rowHeightDb)));
+    const tSite = Math.max(
+      0,
+      Math.min(maxStartSite, Math.round((cx[idx]! - macro.widthDb * 0.5 - coreX0Db) / siteWidthDb)),
+    );
+
+    let slot = findStdCellSlot(wSites, tRow, tSite, false);
+    if (slot.bestR < 0) {
+      slot = findStdCellSlot(wSites, tRow, tSite, true);
+    }
+    if (slot.bestR < 0) {
+      slot = { bestR: tRow, bestS: tSite };
+    }
+
+    const { bestR, bestS } = slot;
+    const bestBase = bestR * sitesPerRow;
+    for (let k = 0; k < wSites && bestS + k < sitesPerRow; k++) {
+      if (rowSiteOcc[bestBase + bestS + k] === 0) {
+        rowFreeSites[bestR] = rowFreeSites[bestR]! - 1;
+      }
+      rowSiteOcc[bestBase + bestS + k] = 1;
+    }
+
+    const reflectX = bestR % 2 === 1;
+    const rowYDb = reflectX ? coreY0Db + (bestR + 1) * rowHeightDb : coreY0Db + bestR * rowHeightDb;
+    placedCells.push({
+      id: rawCell.id,
+      cellType: rawCell.cellType,
+      macro,
+      xDb: coreX0Db + bestS * siteWidthDb,
+      yDb: rowYDb,
+      rowIndex: bestR,
+      reflectX,
+      inputs: rawCell.inputs,
+      outputs: rawCell.outputs,
+    });
+  }
+
+  // Emit FILL_X1 fillers strictly across maximal free contiguous gaps in each row
+  const fillers: Array<{ xDb: number; yDb: number; reflectX: boolean }> = [];
+  const fillerSites = Math.max(1, Math.round(fillerW / siteWidthDb));
+  for (let r = 0; r < numRows; r++) {
+    const reflectX = r % 2 === 1;
+    const rowYDb = reflectX ? coreY0Db + (r + 1) * rowHeightDb : coreY0Db + r * rowHeightDb;
+    const rowBase = r * sitesPerRow;
+    let s = 0;
+    while (s < sitesPerRow) {
+      if (rowSiteOcc[rowBase + s] !== 0) {
+        s += 1;
+        continue;
+      }
+      let gapEnd = s + 1;
+      while (gapEnd < sitesPerRow && rowSiteOcc[rowBase + gapEnd] === 0) {
+        gapEnd += 1;
+      }
+      for (let fs = s; fs + fillerSites <= gapEnd; fs += fillerSites) {
+        fillers.push({
+          xDb: coreX0Db + fs * siteWidthDb,
+          yDb: rowYDb,
+          reflectX,
+        });
+      }
+      s = gapEnd;
+    }
+  }
+
+  return buildPlacementResult(
+    netlist,
+    placedCells,
+    fillers,
+    ioPins,
+    coreX0Db,
+    coreY0Db,
+    coreWidthDb,
+    coreHeightDb,
+    dieWidthDb,
+    dieHeightDb,
+    numRows,
+    totalOccupiedRowWidthDb,
+  );
+}
+
 export function getPlacedPinPosition(
   cell: PlacedCellInstance,
   pinName: string,
@@ -58,28 +503,132 @@ export function getPlacedPinPosition(
  * using either quadratic force-directed relaxation or Neumann Poisson electrostatic global placement
  * followed by zero-overlap legalization.
  */
-export function placeGateNetlist(
-  netlist: MappedGateNetlist,
-  options?: {
-    utilization?: number | undefined;
-    aspectRatio?: number | undefined;
-    placerMode?: "force" | "electrostatic" | "auto" | undefined;
-  },
-): PlacementResult {
+export function placeGateNetlist(netlist: MappedGateNetlist, options?: PlaceGateNetlistOptions): PlacementResult {
   const utilization = Math.min(0.9, Math.max(0.2, options?.utilization ?? 0.65));
   const aspectRatio = Math.max(0.4, Math.min(2.5, options?.aspectRatio ?? 1.0));
+  const siteWidthDb = Math.max(10, Math.round(options?.siteWidthDb ?? SITE_WIDTH_DB));
+  const rowHeightDb = Math.max(100, Math.round(options?.rowHeightDb ?? ROW_HEIGHT_DB));
+  const customMacroCache = new Map<string, StdCellMacro>();
+  const resolveMacro = (cell: MappedGateCell): StdCellMacro => {
+    const key = cell.macroName ?? cell.cellType;
+    const fromOptExact = options?.cellMacros?.[key];
+    if (fromOptExact) return fromOptExact;
 
-  const macros = netlist.cells.map((c: MappedGateCell) => CLEANROOM_STDCELLS[c.cellType]);
-  const totalCellWidthDb = macros.reduce((acc, m) => acc + m.widthDb, 0);
-  const maxCellWidthDb = macros.reduce((acc, m) => Math.max(acc, m.widthDb), SITE_WIDTH_DB * 4);
+    const cached = customMacroCache.get(key);
+    if (cached) return cached;
 
-  const targetCoreAreaDb2 =
-    Math.max(totalCellWidthDb * ROW_HEIGHT_DB, 16 * SITE_WIDTH_DB * ROW_HEIGHT_DB) / utilization;
+    const custom = netlist.customMacros?.[key];
+    if (custom) {
+      const maybeStruct = (custom as Partial<StdCellMacro>).structure;
+      let resolved: StdCellMacro;
+      if (maybeStruct) {
+        resolved = { name: key, ...custom, structure: maybeStruct };
+      } else if (custom.addrBits !== undefined || custom.dataWidth !== undefined || cell.cellType === "SRAM_1RW") {
+        const built = buildSramHardMacro(key, custom.addrBits ?? 4, custom.dataWidth ?? 8);
+        resolved =
+          custom.widthDb > 0 && custom.heightDb > 0 && Object.keys(custom.pins).length > 0
+            ? {
+                name: key,
+                widthDb: custom.widthDb,
+                heightDb: custom.heightDb,
+                areaUm2: custom.areaUm2,
+                pins: custom.pins,
+                structure: built.structure,
+              }
+            : built;
+      } else {
+        const elements: GdsiiElement[] = [
+          {
+            kind: "boundary",
+            layer: 5,
+            datatype: 0,
+            xy: [
+              { x: 0, y: 0 },
+              { x: custom.widthDb, y: 0 },
+              { x: custom.widthDb, y: 300 },
+              { x: 0, y: 300 },
+              { x: 0, y: 0 },
+            ],
+          },
+        ];
+        for (const pin of Object.values(custom.pins)) {
+          elements.push({
+            kind: "boundary",
+            layer: pin.layer,
+            datatype: 0,
+            xy: [
+              { x: pin.xDb - 120, y: pin.yDb - 120 },
+              { x: pin.xDb + 120, y: pin.yDb - 120 },
+              { x: pin.xDb + 120, y: pin.yDb + 120 },
+              { x: pin.xDb - 120, y: pin.yDb + 120 },
+              { x: pin.xDb - 120, y: pin.yDb - 120 },
+            ],
+          });
+        }
+        resolved = {
+          name: key,
+          widthDb: custom.widthDb,
+          heightDb: custom.heightDb,
+          areaUm2: custom.areaUm2,
+          pins: custom.pins,
+          structure: { name: key, elements },
+        };
+      }
+      customMacroCache.set(key, resolved);
+      return resolved;
+    }
+
+    const fromOptFallback = cell.macroName ? options?.cellMacros?.[cell.cellType] : undefined;
+    if (fromOptFallback) return fromOptFallback;
+
+    return CLEANROOM_STDCELLS[cell.cellType as keyof typeof CLEANROOM_STDCELLS] ?? CLEANROOM_STDCELLS.BUF_X1;
+  };
+
+  const macros: StdCellMacro[] = new Array(netlist.cells.length);
+  let totalCellWidthDb = 0;
+  let totalOccupiedRowWidthDb = 0;
+  let maxCellWidthDb = siteWidthDb * 4;
+  let maxMacroRows = 1;
+  let hasMultiRowMacros = false;
+  let multiRowHaloAreaWidthDb = 0;
+
+  for (let i = 0; i < netlist.cells.length; i++) {
+    const m = resolveMacro(netlist.cells[i]!);
+    macros[i] = m;
+    const macroRows = Math.max(1, Math.ceil(m.heightDb / rowHeightDb));
+    if (macroRows > 1) {
+      hasMultiRowMacros = true;
+      if (macroRows > maxMacroRows) maxMacroRows = macroRows;
+      multiRowHaloAreaWidthDb += 2 * siteWidthDb * macroRows;
+    }
+    totalCellWidthDb += m.widthDb;
+    totalOccupiedRowWidthDb += m.widthDb * macroRows;
+    if (m.widthDb > maxCellWidthDb) maxCellWidthDb = m.widthDb;
+  }
+
+  const demandWidthDb = hasMultiRowMacros ? totalOccupiedRowWidthDb + multiRowHaloAreaWidthDb : totalCellWidthDb;
+  const targetCoreAreaDb2 = Math.max(demandWidthDb * rowHeightDb, 16 * siteWidthDb * rowHeightDb) / utilization;
   const idealHeightDb = Math.sqrt(targetCoreAreaDb2 / aspectRatio);
-  const numRows = Math.max(2, Math.round(idealHeightDb / ROW_HEIGHT_DB));
-  const rawRowWidth = Math.max(maxCellWidthDb * 2, Math.ceil(totalCellWidthDb / (numRows * utilization)));
-  const coreWidthDb = Math.ceil(rawRowWidth / SITE_WIDTH_DB) * SITE_WIDTH_DB;
-  const coreHeightDb = numRows * ROW_HEIGHT_DB;
+  const minIoRows = Math.ceil((Math.max(netlist.inputs.length, netlist.outputs.length) * 400) / rowHeightDb);
+  const computedNumRows = Math.max(2, minIoRows, maxMacroRows, Math.round(idealHeightDb / rowHeightDb));
+  const rawRowWidth = Math.max(
+    maxCellWidthDb * 2 + (hasMultiRowMacros ? 4 * siteWidthDb : 0),
+    Math.ceil(demandWidthDb / (computedNumRows * utilization)),
+  );
+  const computedCoreWidthDb = Math.ceil(rawRowWidth / siteWidthDb) * siteWidthDb;
+  const computedCoreHeightDb = computedNumRows * rowHeightDb;
+
+  const fixed = options?.fixedCoreBounds;
+  const fixedFits =
+    fixed !== undefined &&
+    fixed.numRows >= maxMacroRows &&
+    fixed.coreWidthDb >= maxCellWidthDb &&
+    fixed.coreHeightDb >= fixed.numRows * rowHeightDb &&
+    totalOccupiedRowWidthDb <= fixed.coreWidthDb * fixed.numRows;
+
+  const numRows = fixedFits ? fixed.numRows : computedNumRows;
+  const coreWidthDb = fixedFits ? fixed.coreWidthDb : computedCoreWidthDb;
+  const coreHeightDb = fixedFits ? fixed.coreHeightDb : computedCoreHeightDb;
 
   const padMarginDb = 10000; // 10 um ring for IO pads + seal ring
   const coreX0Db = padMarginDb;
@@ -87,47 +636,301 @@ export function placeGateNetlist(
   const dieWidthDb = coreWidthDb + 2 * padMarginDb;
   const dieHeightDb = coreHeightDb + 2 * padMarginDb;
 
-  // Place perimeter IO pins (inputs along left/top, outputs along right/bottom)
+  // Place perimeter IO pins snapped to 400nm routing tracks:
+  // Use a 4-sided SOTA ASIC pad ring (West/South inputs, East/North outputs) when >=8 IOs fit cleanly;
+  // keep West/East for tiny <8-pin blocks.
+  const ioTrackPitch = 400;
   const ioPins: PlacedIoPin[] = [];
-  const inCount = Math.max(1, netlist.inputs.length);
-  netlist.inputs.forEach((name, idx) => {
-    const frac = (idx + 0.5) / inCount;
-    const py = Math.round(coreY0Db + frac * coreHeightDb);
-    ioPins.push({
-      name,
-      direction: "input",
-      xDb: coreX0Db - 800,
-      yDb: py,
-      padXDb: 2000,
-      padYDb: Math.max(8000, Math.min(dieHeightDb - 14000, py - 3000)),
-    });
-  });
+  const totalIoCount = netlist.inputs.length + netlist.outputs.length;
+  const useFourSidedRing = totalIoCount >= 8 && coreWidthDb >= 12000 && coreHeightDb >= 12000;
+  const edgeClearDb = 2000;
+  const spanXDb = Math.max(ioTrackPitch, coreWidthDb - 2 * edgeClearDb);
+  const spanYDb = Math.max(ioTrackPitch, coreHeightDb - 2 * edgeClearDb);
 
-  const outCount = Math.max(1, netlist.outputs.length);
-  netlist.outputs.forEach((name, idx) => {
-    const frac = (idx + 0.5) / outCount;
-    const py = Math.round(coreY0Db + frac * coreHeightDb);
-    ioPins.push({
-      name,
-      direction: "output",
-      xDb: coreX0Db + coreWidthDb + 800,
-      yDb: py,
-      padXDb: dieWidthDb - 8000,
-      padYDb: Math.max(8000, Math.min(dieHeightDb - 14000, py - 3000)),
+  const placeWest = (names: readonly string[], dir: "input" | "output") => {
+    const n = Math.max(1, names.length);
+    names.forEach((name, idx) => {
+      const frac = (idx + 0.5) / n;
+      const py = Math.round((coreY0Db + edgeClearDb + frac * spanYDb) / ioTrackPitch) * ioTrackPitch;
+      ioPins.push({
+        name,
+        direction: dir,
+        xDb: coreX0Db - 800,
+        yDb: py,
+        padXDb: 2000,
+        padYDb: Math.max(2000, Math.min(dieHeightDb - 8000, py - 3000)),
+      });
     });
-  });
+  };
+  const placeEast = (names: readonly string[], dir: "input" | "output") => {
+    const n = Math.max(1, names.length);
+    names.forEach((name, idx) => {
+      const frac = (idx + 0.5) / n;
+      const py = Math.round((coreY0Db + edgeClearDb + frac * spanYDb) / ioTrackPitch) * ioTrackPitch;
+      ioPins.push({
+        name,
+        direction: dir,
+        xDb: coreX0Db + coreWidthDb + 800,
+        yDb: py,
+        padXDb: dieWidthDb - 8000,
+        padYDb: Math.max(2000, Math.min(dieHeightDb - 8000, py - 3000)),
+      });
+    });
+  };
+  const placeSouth = (names: readonly string[], dir: "input" | "output") => {
+    const n = Math.max(1, names.length);
+    names.forEach((name, idx) => {
+      const frac = (idx + 0.5) / n;
+      const px = Math.round((coreX0Db + edgeClearDb + frac * spanXDb) / ioTrackPitch) * ioTrackPitch;
+      ioPins.push({
+        name,
+        direction: dir,
+        xDb: px,
+        yDb: coreY0Db - 800,
+        padXDb: Math.max(2000, Math.min(dieWidthDb - 8000, px - 3000)),
+        padYDb: 2000,
+      });
+    });
+  };
+  const placeNorth = (names: readonly string[], dir: "input" | "output") => {
+    const n = Math.max(1, names.length);
+    names.forEach((name, idx) => {
+      const frac = (idx + 0.5) / n;
+      const px = Math.round((coreX0Db + edgeClearDb + frac * spanXDb) / ioTrackPitch) * ioTrackPitch;
+      ioPins.push({
+        name,
+        direction: dir,
+        xDb: px,
+        yDb: coreY0Db + coreHeightDb + 800,
+        padXDb: Math.max(2000, Math.min(dieWidthDb - 8000, px - 3000)),
+        padYDb: dieHeightDb - 8000,
+      });
+    });
+  };
+
+  if (useFourSidedRing) {
+    const inSplit = Math.ceil(netlist.inputs.length / 2);
+    const outSplit = Math.ceil(netlist.outputs.length / 2);
+    placeWest(netlist.inputs.slice(0, inSplit), "input");
+    placeSouth(netlist.inputs.slice(inSplit), "input");
+    placeEast(netlist.outputs.slice(0, outSplit), "output");
+    placeNorth(netlist.outputs.slice(outSplit), "output");
+  } else {
+    placeWest(netlist.inputs, "input");
+    placeEast(netlist.outputs, "output");
+  }
 
   const ioPinPos = new Map(ioPins.map((p) => [p.name, { x: p.xDb, y: p.yDb }]));
+  const fillerW = (options?.cellMacros?.["FILL_X1"] ?? CLEANROOM_STDCELLS.FILL_X1).widthDb;
 
-  // Build net -> connected cell indices for force-directed global placement
-  const netToCells = new Map<string, number[]>();
-  netlist.cells.forEach((c, idx) => {
-    for (const net of [...Object.values(c.inputs), ...Object.values(c.outputs)]) {
-      const arr = netToCells.get(net) ?? [];
-      arr.push(idx);
-      netToCells.set(net, arr);
+  // Incremental ECO Whitespace Legalizer fast-path: preserve matched cell coordinates & place only new ECO cells in gaps
+  if (
+    !hasMultiRowMacros &&
+    fixedFits &&
+    options?.warmStartCoords &&
+    options.warmStartCoords.size > 0 &&
+    netlist.cells.length > 0
+  ) {
+    const warmCoords = options.warmStartCoords;
+    let ecoMatchedCount = 0;
+    for (let i = 0; i < netlist.cells.length; i++) {
+      if (warmCoords.has(netlist.cells[i]!.id)) ecoMatchedCount += 1;
     }
-  });
+
+    if (ecoMatchedCount / netlist.cells.length >= 0.75) {
+      const sitesPerRow = Math.max(1, Math.floor(coreWidthDb / siteWidthDb));
+      const rowSiteOcc = new Uint8Array(numRows * sitesPerRow);
+      const cellRow = new Int32Array(netlist.cells.length);
+      const cellSite = new Int32Array(netlist.cells.length);
+      const isPinned = new Uint8Array(netlist.cells.length);
+      const unplaced: number[] = [];
+
+      // Pass 1: Pin matched cells at their exact prior coordinates
+      for (let i = 0; i < netlist.cells.length; i++) {
+        if ((i & 511) === 0) options?.checkCancelled?.();
+        const prior = warmCoords.get(netlist.cells[i]!.id);
+        if (!prior) {
+          unplaced.push(i);
+          continue;
+        }
+        const r =
+          prior.rowIndex !== undefined
+            ? prior.rowIndex
+            : Math.max(0, Math.min(numRows - 1, Math.floor((prior.yDb - coreY0Db) / rowHeightDb)));
+        const wSites = Math.max(1, Math.ceil(macros[i]!.widthDb / siteWidthDb));
+        const s0 = Math.round((prior.xDb - coreX0Db) / siteWidthDb);
+
+        let fits = r >= 0 && r < numRows && s0 >= 0 && s0 + wSites <= sitesPerRow;
+        const rowBase = r * sitesPerRow;
+        if (fits) {
+          for (let k = 0; k < wSites; k++) {
+            if (rowSiteOcc[rowBase + s0 + k] !== 0) {
+              fits = false;
+              break;
+            }
+          }
+        }
+        if (fits) {
+          for (let k = 0; k < wSites; k++) rowSiteOcc[rowBase + s0 + k] = 1;
+          cellRow[i] = r;
+          cellSite[i] = s0;
+          isPinned[i] = 1;
+        } else {
+          unplaced.push(i);
+        }
+      }
+
+      // Pass 2: Place new/unplaced ECO cells into nearest whitespace gap toward connected net centroid
+      let allEcoPlaced = true;
+      if (unplaced.length > 0) {
+        const netSumX = new Map<string, number>();
+        const netSumY = new Map<string, number>();
+        const netWeight = new Map<string, number>();
+        for (const [netName, pos] of ioPinPos) {
+          netSumX.set(netName, pos.x * 2);
+          netSumY.set(netName, pos.y * 2);
+          netWeight.set(netName, 2);
+        }
+        for (let i = 0; i < netlist.cells.length; i++) {
+          if (!isPinned[i]) continue;
+          const c = netlist.cells[i]!;
+          const px = coreX0Db + cellSite[i]! * siteWidthDb + macros[i]!.widthDb * 0.5;
+          const py = coreY0Db + (cellRow[i]! + 0.5) * rowHeightDb;
+          for (const net of Object.values(c.inputs)) {
+            netSumX.set(net, (netSumX.get(net) ?? 0) + px);
+            netSumY.set(net, (netSumY.get(net) ?? 0) + py);
+            netWeight.set(net, (netWeight.get(net) ?? 0) + 1);
+          }
+          for (const net of Object.values(c.outputs)) {
+            netSumX.set(net, (netSumX.get(net) ?? 0) + px);
+            netSumY.set(net, (netSumY.get(net) ?? 0) + py);
+            netWeight.set(net, (netWeight.get(net) ?? 0) + 1);
+          }
+        }
+
+        const cxMid = coreX0Db + coreWidthDb * 0.5;
+        const cyMid = coreY0Db + coreHeightDb * 0.5;
+
+        for (let u = 0; u < unplaced.length; u++) {
+          if ((u & 63) === 0) options?.checkCancelled?.();
+          const idx = unplaced[u]!;
+          const c = netlist.cells[idx]!;
+          const wCell = macros[idx]!.widthDb;
+          const wSites = Math.max(1, Math.ceil(wCell / siteWidthDb));
+          if (wSites > sitesPerRow) {
+            allEcoPlaced = false;
+            break;
+          }
+
+          let sx = 0;
+          let sy = 0;
+          let wt = 0;
+          for (const net of Object.values(c.inputs)) {
+            const nw = netWeight.get(net);
+            if (nw) {
+              sx += netSumX.get(net)! / nw;
+              sy += netSumY.get(net)! / nw;
+              wt += 1;
+            }
+          }
+          for (const net of Object.values(c.outputs)) {
+            const nw = netWeight.get(net);
+            if (nw) {
+              sx += netSumX.get(net)! / nw;
+              sy += netSumY.get(net)! / nw;
+              wt += 1;
+            }
+          }
+          const targetX = wt > 0 ? sx / wt : cxMid;
+          const targetY = wt > 0 ? sy / wt : cyMid;
+          const tRow = Math.max(0, Math.min(numRows - 1, Math.round((targetY - coreY0Db) / rowHeightDb)));
+          const maxStartSite = sitesPerRow - wSites;
+          const tSite = Math.max(
+            0,
+            Math.min(maxStartSite, Math.round((targetX - wCell * 0.5 - coreX0Db) / siteWidthDb)),
+          );
+
+          let bestR = -1;
+          let bestS = -1;
+          let bestCostDb = Infinity;
+          const maxRowRadius = Math.max(tRow, numRows - 1 - tRow);
+
+          for (let dr = 0; dr <= maxRowRadius; dr++) {
+            if (dr * rowHeightDb >= bestCostDb) break;
+            const rowCands = dr === 0 ? [tRow] : [tRow - dr, tRow + dr];
+            for (const r of rowCands) {
+              if (r < 0 || r >= numRows) continue;
+              const rowCost = dr * rowHeightDb;
+              const rowBase = r * sitesPerRow;
+              const maxSiteDist = Math.max(tSite, maxStartSite - tSite);
+              for (let ds = 0; ds <= maxSiteDist; ds++) {
+                const candCost = rowCost + ds * siteWidthDb;
+                if (candCost >= bestCostDb) break;
+                const siteCands = ds === 0 ? [tSite] : [tSite - ds, tSite + ds];
+                let foundInRow = false;
+                for (const s of siteCands) {
+                  if (s < 0 || s > maxStartSite) continue;
+                  let free = true;
+                  for (let k = 0; k < wSites; k++) {
+                    if (rowSiteOcc[rowBase + s + k] !== 0) {
+                      free = false;
+                      break;
+                    }
+                  }
+                  if (free) {
+                    bestR = r;
+                    bestS = s;
+                    bestCostDb = candCost;
+                    foundInRow = true;
+                    break;
+                  }
+                }
+                if (foundInRow) break;
+              }
+            }
+          }
+
+          if (bestR < 0) {
+            allEcoPlaced = false;
+            break;
+          }
+          const bestBase = bestR * sitesPerRow;
+          for (let k = 0; k < wSites; k++) rowSiteOcc[bestBase + bestS + k] = 1;
+          cellRow[idx] = bestR;
+          cellSite[idx] = bestS;
+        }
+      }
+
+      if (allEcoPlaced) {
+        const ecoRowBuckets: Array<Array<{ idx: number; cellX: number }>> = Array.from({ length: numRows }, () => []);
+        for (let i = 0; i < netlist.cells.length; i++) {
+          ecoRowBuckets[cellRow[i]!]!.push({
+            idx: i,
+            cellX: coreX0Db + cellSite[i]! * siteWidthDb,
+          });
+        }
+        for (let r = 0; r < numRows; r++) {
+          ecoRowBuckets[r]!.sort((a, b) => a.cellX - b.cellX);
+        }
+        return finalizePlacementResult(
+          netlist,
+          ecoRowBuckets,
+          macros,
+          ioPins,
+          fillerW,
+          coreX0Db,
+          coreY0Db,
+          coreWidthDb,
+          coreHeightDb,
+          dieWidthDb,
+          dieHeightDb,
+          rowHeightDb,
+          numRows,
+          totalCellWidthDb,
+        );
+      }
+    }
+  }
 
   const mode = options?.placerMode ?? "auto";
   const useElectrostatic = mode === "electrostatic" || (mode === "auto" && netlist.cells.length > 200);
@@ -143,49 +946,204 @@ export function placeGateNetlist(
       coreY0Db,
       coreWidthDb,
       coreHeightDb,
+      warmStartCoords: options?.warmStartCoords,
+      checkCancelled: options?.checkCancelled,
     });
     cx = elec.cx;
     cy = elec.cy;
   } else {
-    cx = new Float64Array(netlist.cells.length);
-    cy = new Float64Array(netlist.cells.length);
-    for (let i = 0; i < netlist.cells.length; i++) {
-      const frac = (i + 0.5) / Math.max(1, netlist.cells.length);
-      cx[i] = coreX0Db + (((i * 7) % 11) / 11) * (coreWidthDb * 0.6) + coreWidthDb * 0.2;
-      cy[i] = coreY0Db + frac * coreHeightDb;
-    }
+    const numCells = netlist.cells.length;
+    cx = new Float64Array(numCells);
+    cy = new Float64Array(numCells);
 
-    // 25 quadratic barycenter relaxation iterations
-    for (let iter = 0; iter < 25; iter++) {
-      for (let i = 0; i < netlist.cells.length; i++) {
+    if (numCells > 0) {
+      // Build O(pins) CSR cell-to-net adjacency with deduplicated nets per cell
+      const netNameToId = new Map<string, number>();
+      const cellNetStart = new Int32Array(numCells + 1);
+      const flatCellNets: number[] = [];
+      const cellSeen = new Set<number>();
+
+      for (let i = 0; i < numCells; i++) {
+        cellNetStart[i] = flatCellNets.length;
+        cellSeen.clear();
         const c = netlist.cells[i]!;
-        let sumX = 0;
-        let sumY = 0;
-        let weight = 0;
-        for (const net of [...Object.values(c.inputs), ...Object.values(c.outputs)]) {
-          const anchor = ioPinPos.get(net);
-          if (anchor) {
-            sumX += anchor.x * 2;
-            sumY += anchor.y * 2;
-            weight += 2;
+        for (const net of Object.values(c.inputs)) {
+          let nid = netNameToId.get(net);
+          if (nid === undefined) {
+            nid = netNameToId.size;
+            netNameToId.set(net, nid);
           }
-          const peers = netToCells.get(net);
-          if (peers) {
-            for (const pIdx of peers) {
-              if (pIdx === i) continue;
-              sumX += cx[pIdx]!;
-              sumY += cy[pIdx]!;
-              weight += 1;
+          if (!cellSeen.has(nid)) {
+            cellSeen.add(nid);
+            flatCellNets.push(nid);
+          }
+        }
+        for (const net of Object.values(c.outputs)) {
+          let nid = netNameToId.get(net);
+          if (nid === undefined) {
+            nid = netNameToId.size;
+            netNameToId.set(net, nid);
+          }
+          if (!cellSeen.has(nid)) {
+            cellSeen.add(nid);
+            flatCellNets.push(nid);
+          }
+        }
+      }
+      cellNetStart[numCells] = flatCellNets.length;
+
+      const numNets = netNameToId.size;
+      const cellNetIds = Int32Array.from(flatCellNets);
+      const netIoSumX = new Float64Array(numNets);
+      const netIoSumY = new Float64Array(numNets);
+      const netIoWeight = new Float64Array(numNets);
+      for (const [netName, nid] of netNameToId) {
+        const anchor = ioPinPos.get(netName);
+        if (anchor) {
+          netIoSumX[nid] = anchor.x * 2;
+          netIoSumY[nid] = anchor.y * 2;
+          netIoWeight[nid] = 2;
+        }
+      }
+      const netSumX = new Float64Array(numNets);
+      const netSumY = new Float64Array(numNets);
+      const netWeight = new Float64Array(numNets);
+
+      const warmMap = options?.warmStartCoords;
+      let matchedCount = 0;
+      if (warmMap && warmMap.size > 0) {
+        for (let i = 0; i < numCells; i++) {
+          if (warmMap.has(netlist.cells[i]!.id)) {
+            matchedCount += 1;
+          }
+        }
+      }
+      const hasWarmStart = warmMap !== undefined && matchedCount / numCells >= 0.75;
+
+      if (hasWarmStart && warmMap) {
+        const isMatched = new Uint8Array(numCells);
+        netSumX.set(netIoSumX);
+        netSumY.set(netIoSumY);
+        netWeight.set(netIoWeight);
+        for (let i = 0; i < numCells; i++) {
+          const prior = warmMap.get(netlist.cells[i]!.id);
+          if (prior) {
+            isMatched[i] = 1;
+            const wCell = macros[i]!.widthDb;
+            cx[i] = Math.max(coreX0Db + wCell * 0.5, Math.min(coreX0Db + coreWidthDb - wCell * 0.5, prior.xDb));
+            cy[i] = Math.max(coreY0Db, Math.min(coreY0Db + coreHeightDb - rowHeightDb, prior.yDb));
+            const pStart = cellNetStart[i]!;
+            const pEnd = cellNetStart[i + 1]!;
+            for (let p = pStart; p < pEnd; p++) {
+              const nid = cellNetIds[p]!;
+              netSumX[nid] = netSumX[nid]! + cx[i]!;
+              netSumY[nid] = netSumY[nid]! + cy[i]!;
+              netWeight[nid] = netWeight[nid]! + 1;
             }
           }
         }
-        if (weight > 0) {
+        const cxMid = coreX0Db + coreWidthDb * 0.5;
+        const cyMid = coreY0Db + coreHeightDb * 0.5;
+        for (let i = 0; i < numCells; i++) {
+          if (isMatched[i]) continue;
+          const pStart = cellNetStart[i]!;
+          const pEnd = cellNetStart[i + 1]!;
+          let sumX = 0;
+          let sumY = 0;
+          let count = 0;
+          for (let p = pStart; p < pEnd; p++) {
+            const nid = cellNetIds[p]!;
+            const w = netWeight[nid]!;
+            if (w > 0) {
+              sumX += netSumX[nid]! / w;
+              sumY += netSumY[nid]! / w;
+              count += 1;
+            }
+          }
+          const angle = i * 2.399963229728653;
+          const jitterX = Math.cos(angle) * siteWidthDb * 0.5;
+          const jitterY = Math.sin(angle) * siteWidthDb * 0.5;
           const wCell = macros[i]!.widthDb;
-          cx[i] = Math.max(coreX0Db + wCell * 0.5, Math.min(coreX0Db + coreWidthDb - wCell * 0.5, sumX / weight));
-          cy[i] = Math.max(coreY0Db, Math.min(coreY0Db + coreHeightDb - ROW_HEIGHT_DB, sumY / weight));
+          const baseX = count > 0 ? sumX / count : cxMid;
+          const baseY = count > 0 ? sumY / count : cyMid;
+          cx[i] = Math.max(coreX0Db + wCell * 0.5, Math.min(coreX0Db + coreWidthDb - wCell * 0.5, baseX + jitterX));
+          cy[i] = Math.max(coreY0Db, Math.min(coreY0Db + coreHeightDb - rowHeightDb, baseY + jitterY));
+        }
+      } else {
+        for (let i = 0; i < numCells; i++) {
+          const frac = (i + 0.5) / Math.max(1, numCells);
+          cx[i] = coreX0Db + (((i * 7) % 11) / 11) * (coreWidthDb * 0.6) + coreWidthDb * 0.2;
+          cy[i] = coreY0Db + frac * coreHeightDb;
+        }
+      }
+
+      // Quadratic barycenter relaxation iterations (6 polish passes when warm-started, 25 cold)
+      const forceIters = hasWarmStart ? 6 : 25;
+      for (let iter = 0; iter < forceIters; iter++) {
+        options?.checkCancelled?.();
+        netSumX.set(netIoSumX);
+        netSumY.set(netIoSumY);
+        netWeight.set(netIoWeight);
+        for (let i = 0; i < numCells; i++) {
+          const pStart = cellNetStart[i]!;
+          const pEnd = cellNetStart[i + 1]!;
+          const x = cx[i]!;
+          const y = cy[i]!;
+          for (let p = pStart; p < pEnd; p++) {
+            const nid = cellNetIds[p]!;
+            netSumX[nid] = netSumX[nid]! + x;
+            netSumY[nid] = netSumY[nid]! + y;
+            netWeight[nid] = netWeight[nid]! + 1;
+          }
+        }
+
+        for (let i = 0; i < numCells; i++) {
+          const pStart = cellNetStart[i]!;
+          const pEnd = cellNetStart[i + 1]!;
+          const curX = cx[i]!;
+          const curY = cy[i]!;
+          let sumX = 0;
+          let sumY = 0;
+          let netCount = 0;
+          for (let p = pStart; p < pEnd; p++) {
+            const nid = cellNetIds[p]!;
+            const pw = netWeight[nid]! - 1;
+            if (pw > 0) {
+              sumX += (netSumX[nid]! - curX) / pw;
+              sumY += (netSumY[nid]! - curY) / pw;
+              netCount += 1;
+            }
+          }
+          if (netCount > 0) {
+            const wCell = macros[i]!.widthDb;
+            cx[i] = Math.max(coreX0Db + wCell * 0.5, Math.min(coreX0Db + coreWidthDb - wCell * 0.5, sumX / netCount));
+            cy[i] = Math.max(coreY0Db, Math.min(coreY0Db + coreHeightDb - rowHeightDb, sumY / netCount));
+          }
         }
       }
     }
+  }
+
+  if (hasMultiRowMacros) {
+    return legalizeWithMultiRowMacros(
+      netlist,
+      macros,
+      cx,
+      cy,
+      ioPins,
+      fillerW,
+      siteWidthDb,
+      rowHeightDb,
+      coreX0Db,
+      coreY0Db,
+      coreWidthDb,
+      coreHeightDb,
+      dieWidthDb,
+      dieHeightDb,
+      numRows,
+      totalOccupiedRowWidthDb,
+      options?.checkCancelled,
+    );
   }
 
   // Abacus-style row legalization with capacity spillover
@@ -198,7 +1156,7 @@ export function placeGateNetlist(
   const cellOrder = netlist.cells.map((_, i) => i).sort((a, b) => cy[a]! - cy[b]! || cx[a]! - cx[b]!);
   for (const idx of cellOrder) {
     const macro = macros[idx]!;
-    let bestRow = Math.max(0, Math.min(numRows - 1, Math.round((cy[idx]! - coreY0Db) / ROW_HEIGHT_DB)));
+    let bestRow = Math.max(0, Math.min(numRows - 1, Math.round((cy[idx]! - coreY0Db) / rowHeightDb)));
     if (rowUsedW[bestRow]! + macro.widthDb > coreWidthDb) {
       let minUsed = Infinity;
       for (let r = 0; r < numRows; r++) {
@@ -212,90 +1170,36 @@ export function placeGateNetlist(
     rowUsedW[bestRow] = rowUsedW[bestRow]! + macro.widthDb;
   }
 
-  const placedCells: PlacedCellInstance[] = [];
-  const fillers: Array<{ xDb: number; yDb: number; reflectX: boolean }> = [];
-  const fillerW = CLEANROOM_STDCELLS.FILL_X1.widthDb;
-
+  const finalRowBuckets: Array<Array<{ idx: number; cellX: number }>> = Array.from({ length: numRows }, () => []);
   for (let r = 0; r < numRows; r++) {
     const bucket = rowBuckets[r]!.sort((a, b) => a.targetX - b.targetX);
-    const reflectX = r % 2 === 1;
-    const rowYDb = reflectX ? coreY0Db + (r + 1) * ROW_HEIGHT_DB : coreY0Db + r * ROW_HEIGHT_DB;
     let xCursor = coreX0Db;
     let remainingRowW = bucket.reduce((acc, it) => acc + it.widthDb, 0);
 
     for (const item of bucket) {
       remainingRowW -= item.widthDb;
-      const snappedTarget =
-        coreX0Db + Math.max(0, Math.round((item.targetX - coreX0Db) / SITE_WIDTH_DB)) * SITE_WIDTH_DB;
+      const snappedTarget = coreX0Db + Math.max(0, Math.round((item.targetX - coreX0Db) / siteWidthDb)) * siteWidthDb;
       const maxAllowX = Math.max(xCursor, coreX0Db + coreWidthDb - item.widthDb - remainingRowW);
       const cellX = Math.max(xCursor, Math.min(maxAllowX, snappedTarget));
-
-      // Fill gap before cell
-      while (xCursor + fillerW <= cellX) {
-        fillers.push({ xDb: xCursor, yDb: rowYDb, reflectX });
-        xCursor += fillerW;
-      }
-
-      const rawCell = netlist.cells[item.idx]!;
-      const macro = macros[item.idx]!;
-      placedCells.push({
-        id: rawCell.id,
-        cellType: rawCell.cellType,
-        macro,
-        xDb: cellX,
-        yDb: rowYDb,
-        rowIndex: r,
-        reflectX,
-        inputs: rawCell.inputs,
-        outputs: rawCell.outputs,
-      });
+      finalRowBuckets[r]!.push({ idx: item.idx, cellX });
       xCursor = cellX + item.widthDb;
     }
-
-    while (xCursor + fillerW <= coreX0Db + coreWidthDb) {
-      fillers.push({ xDb: xCursor, yDb: rowYDb, reflectX });
-      xCursor += fillerW;
-    }
   }
 
-  // Compute post-legalization HPWL
-  const netBounds = new Map<string, { minX: number; maxX: number; minY: number; maxY: number }>();
-  const addNetPt = (net: string, x: number, y: number) => {
-    const b = netBounds.get(net);
-    if (!b) netBounds.set(net, { minX: x, maxX: x, minY: y, maxY: y });
-    else {
-      if (x < b.minX) b.minX = x;
-      if (x > b.maxX) b.maxX = x;
-      if (y < b.minY) b.minY = y;
-      if (y > b.maxY) b.maxY = y;
-    }
-  };
-  for (const io of ioPins) addNetPt(io.name, io.xDb, io.yDb);
-  for (const pc of placedCells) {
-    for (const [pin, net] of [...Object.entries(pc.inputs), ...Object.entries(pc.outputs)]) {
-      const pos = getPlacedPinPosition(pc, pin);
-      addNetPt(net, pos.xDb, pos.yDb);
-    }
-  }
-  let hpwlDb = 0;
-  for (const b of netBounds.values()) {
-    hpwlDb += b.maxX - b.minX + (b.maxY - b.minY);
-  }
-
-  const actualUtil = totalCellWidthDb / Math.max(1, coreWidthDb * numRows);
-  return {
+  return finalizePlacementResult(
     netlist,
+    finalRowBuckets,
+    macros,
+    ioPins,
+    fillerW,
     coreX0Db,
     coreY0Db,
     coreWidthDb,
     coreHeightDb,
     dieWidthDb,
     dieHeightDb,
+    rowHeightDb,
     numRows,
-    utilization: Number(actualUtil.toFixed(3)),
-    cells: placedCells,
-    fillers,
-    ioPins,
-    hpwlUm: Number((hpwlDb * 1e-3).toFixed(2)),
-  };
+    totalCellWidthDb,
+  );
 }

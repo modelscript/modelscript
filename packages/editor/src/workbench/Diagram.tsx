@@ -176,12 +176,13 @@ interface DiagramEditorProps {
         height: number,
         rotation: number,
         edges?: { source: string; target: string; points: { x: number; y: number }[] }[],
+        id?: string,
       ) => void)
     | undefined;
   onEdgeMove?: ((edges: { source: string; target: string; points: { x: number; y: number }[] }[]) => void) | undefined;
-  onEdgeDelete?: ((source: string, target: string) => void) | undefined;
+  onEdgeDelete?: ((source: string, target: string, id?: string) => void) | undefined;
   onComponentDelete?: ((name: string) => void) | undefined;
-  onComponentsDelete?: ((names: string[]) => void) | undefined;
+  onComponentsDelete?: ((names: string[], ids?: string[]) => void) | undefined;
   onUndo?: (() => void) | undefined;
   onRedo?: (() => void) | undefined;
   onAutoLayout?: (() => void) | undefined;
@@ -574,10 +575,12 @@ const DiagramEditor = forwardRef<DiagramEditorHandle, DiagramEditorProps>((props
   const syncDiagramOptions = () => {
     if (!containerRef.current) return;
 
+    const isPscadLang = Boolean(props.language && /^(pscad|pscx|pslx|pswx|psmx)$/i.test(props.language));
     setDiagramOptions({
       container: containerRef.current,
       isDark: props.theme === "vs-dark",
       ...(props.language ? { language: props.language } : {}),
+      ...(isPscadLang ? { snapGrid: 18 } : {}),
       onAction: (action) => {
         const p = propsRef.current;
         const actionRec: Record<string, unknown> = { ...action };
@@ -590,6 +593,7 @@ const DiagramEditor = forwardRef<DiagramEditorHandle, DiagramEditorProps>((props
           }
           case "resize": {
             const item = actionRec.item as {
+              id?: string;
               name: string;
               x: number;
               y: number;
@@ -598,7 +602,8 @@ const DiagramEditor = forwardRef<DiagramEditorHandle, DiagramEditorProps>((props
               rotation: number;
               edges?: { source: string; target: string; points: { x: number; y: number }[] }[];
             };
-            if (p.onResize) p.onResize(item.name, item.x, item.y, item.width, item.height, item.rotation, item.edges);
+            if (p.onResize)
+              p.onResize(item.name, item.x, item.y, item.width, item.height, item.rotation, item.edges, item.id);
             else p.onAction?.(actionRec);
             break;
           }
@@ -613,7 +618,8 @@ const DiagramEditor = forwardRef<DiagramEditorHandle, DiagramEditorProps>((props
           case "disconnect": {
             const source = actionRec.source as string;
             const target = actionRec.target as string;
-            if (p.onEdgeDelete) p.onEdgeDelete(source, target);
+            const id = typeof actionRec.id === "string" ? actionRec.id : undefined;
+            if (p.onEdgeDelete) p.onEdgeDelete(source, target, id);
             else p.onAction?.(actionRec);
             break;
           }
@@ -625,7 +631,8 @@ const DiagramEditor = forwardRef<DiagramEditorHandle, DiagramEditorProps>((props
           }
           case "deleteComponents": {
             const names = actionRec.names as string[];
-            if (p.onComponentsDelete) p.onComponentsDelete(names);
+            const ids = Array.isArray(actionRec.ids) ? (actionRec.ids as string[]) : undefined;
+            if (p.onComponentsDelete) p.onComponentsDelete(names, ids);
             else if (p.onComponentDelete && names.length > 0) p.onComponentDelete(names[0]!);
             else p.onAction?.(actionRec);
             break;

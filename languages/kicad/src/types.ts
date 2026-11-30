@@ -65,6 +65,13 @@ export interface KiCadPad {
   netName: string;
 }
 
+export interface KiCadModel3d {
+  path: string;
+  offsetMm: [number, number, number];
+  scale: [number, number, number];
+  rotateDeg: [number, number, number];
+}
+
 export interface KiCadFootprint {
   libId: string;
   refDes: string;
@@ -75,6 +82,9 @@ export interface KiCadFootprint {
   at: [number, number];
   rotation: number;
   pads: KiCadPad[];
+  bodySizeMm?: [number, number];
+  fabPolygon?: [number, number][];
+  models3d?: KiCadModel3d[];
   span?: SourceSpan;
 }
 
@@ -115,7 +125,32 @@ export interface KiCadZone {
   layer: string;
   clearance?: number;
   vertices: [number, number][];
+  filledPolygons?: { layer: string; vertices: [number, number][] }[];
   span?: SourceSpan;
+}
+
+export interface KiCadGraphicLine {
+  start: [number, number];
+  end: [number, number];
+  width: number;
+  layer: string;
+}
+
+export interface KiCadGraphicPoly {
+  vertices: [number, number][];
+  layer: string;
+  filled: boolean;
+}
+
+export interface KiCadGraphicText {
+  text: string;
+  at: [number, number];
+  rotation?: number;
+  charHeightMm: number;
+  strokeWidthMm: number;
+  layer: string;
+  mirrored?: boolean;
+  justify?: "left" | "center" | "right";
 }
 
 export interface KiCadBoard {
@@ -131,6 +166,10 @@ export interface KiCadBoard {
   vias: KiCadVia[];
   zones: KiCadZone[];
   outline: [number, number][];
+  outlineHoles?: [number, number][][];
+  graphicLines?: KiCadGraphicLine[];
+  graphicPolys?: KiCadGraphicPoly[];
+  graphicTexts?: KiCadGraphicText[];
   diagnostics: KiCadDiagnostic[];
 }
 

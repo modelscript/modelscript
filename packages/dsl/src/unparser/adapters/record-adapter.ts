@@ -99,13 +99,20 @@ export class CstRecordAdapter {
     tx.insertAt(start, `${indent}${recordLine}${eol}`);
   }
 
-  /** Deletes a record CST node together with its full line and trailing EOL. */
+  /** Deletes a record CST node together with its full line and trailing EOL when line-leading. */
   static deleteRecord(tx: CstTransaction, recordNode: SyntaxNode): void {
     const source = tx.session.text;
-    let start = nodeStartOffset(recordNode);
+    const rawStart = nodeStartOffset(recordNode);
+    let start = rawStart;
     while (start > 0 && (source[start - 1] === " " || source[start - 1] === "\t")) start--;
+    const atLineStart = start === 0 || source[start - 1] === "\n";
+    if (!atLineStart) {
+      tx.deleteRange(start, nodeEndOffset(recordNode));
+      return;
+    }
     let end = nodeEndOffset(recordNode);
     while (end < source.length && source[end] !== "\n" && source[end] !== "\r") end++;
+    if (source[end] === "\r") end++;
     if (source[end] === "\r") end++;
     if (source[end] === "\n") end++;
     tx.deleteRange(start, end);

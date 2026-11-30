@@ -31,6 +31,7 @@ export interface ScannedClassAnnotation {
   startLine: number;
   endLine: number;
   isStrandedBeforeBodyElements: boolean;
+  isStandaloneStatement: boolean;
 }
 
 export interface ScannedComponentDecl {
@@ -46,6 +47,8 @@ export interface ScannedComponentDecl {
   modOpenParenOffset: number | null;
   modCloseParenOffset: number | null;
   modEndOffset: number | null;
+  conditionStartOffset: number | null;
+  conditionEndOffset: number | null;
   descriptionStartOffset: number | null;
   descriptionEndOffset: number | null;
   annotationKeywordOffset: number | null;
@@ -91,23 +94,104 @@ export interface ScannedClassLayout {
   connects: ScannedConnectStmt[];
 }
 
+const NON_TRANSPOSE_PRECEDING_KEYWORDS = new Set([
+  "model",
+  "class",
+  "block",
+  "connector",
+  "record",
+  "package",
+  "type",
+  "function",
+  "operator",
+  "end",
+  "import",
+  "extends",
+  "within",
+  "constrainedby",
+  "public",
+  "protected",
+  "initial",
+  "equation",
+  "algorithm",
+  "external",
+  "flow",
+  "stream",
+  "discrete",
+  "parameter",
+  "constant",
+  "input",
+  "output",
+  "inner",
+  "outer",
+  "replaceable",
+  "redeclare",
+  "final",
+  "each",
+  "if",
+  "then",
+  "elseif",
+  "else",
+  "for",
+  "in",
+  "loop",
+  "while",
+  "when",
+  "elsewhen",
+  "and",
+  "or",
+  "not",
+  "return",
+  "break",
+]);
+
+export function hasClosingSingleQuoteOnLine(text: string, openIdx: number): boolean {
+  for (let j = openIdx + 1; j < text.length; j++) {
+    const c = text[j]!;
+    if (c === "\n" || c === "\r") return false;
+    if (c === "\\") {
+      j++;
+      continue;
+    }
+    if (c === "'") return j > openIdx + 1;
+  }
+  return false;
+}
+
 /**
  * Returns true if `'` at `idx` in `text` is a postfix matrix transpose operator rather than
  * the opening quote of a Modelica quoted identifier (`'...'`).
  */
-function isMatrixTransposeAt(text: string, idx: number): boolean {
-  let k = idx - 1;
-  while (k >= 0 && (text[k] === " " || text[k] === "\t")) k--;
-  if (k < 0) return false;
-  const code = text.charCodeAt(k);
-  return (
-    (code >= 65 && code <= 90) || // A-Z
-    (code >= 97 && code <= 122) || // a-z
-    (code >= 48 && code <= 57) || // 0-9
-    code === 95 || // _
-    code === 41 || // )
-    code === 93 // ]
-  );
+export function isMatrixTransposeAt(text: string, idx: number): boolean {
+  if (idx <= 0) return false;
+  // Postfix transpose attaches directly to a primary (`A'`, `(A+B)'`, `M[1]'`, `'q''`);
+  // whitespace before `'` (e.g. `Resistor 'R-1'`, `model 'M'`, `end 'M'`) indicates a Q-IDENT if closed on the line.
+  const prevCode = text.charCodeAt(idx - 1);
+  if (prevCode === 32 || prevCode === 9 || prevCode === 10 || prevCode === 13) {
+    return false;
+  }
+  const isWordOrClose =
+    (prevCode >= 65 && prevCode <= 90) || // A-Z
+    (prevCode >= 97 && prevCode <= 122) || // a-z
+    (prevCode >= 48 && prevCode <= 57) || // 0-9
+    prevCode === 95 || // _
+    prevCode === 41 || // )
+    prevCode === 93 || // ]
+    prevCode === 39; // '
+  if (!isWordOrClose) return false;
+
+  // Guard against `keyword'ident'` without space by checking the immediately preceding word
+  if ((prevCode >= 65 && prevCode <= 90) || (prevCode >= 97 && prevCode <= 122) || prevCode === 95) {
+    let wStart = idx - 1;
+    while (wStart > 0 && isAsciiIdentContinue(text.charCodeAt(wStart - 1))) {
+      wStart--;
+    }
+    const word = text.slice(wStart, idx);
+    if (NON_TRANSPOSE_PRECEDING_KEYWORDS.has(word)) {
+      return false;
+    }
+  }
+  return true;
 }
 
 /**
@@ -154,8 +238,8 @@ export function maskModelicaCommentsAndStrings(text: string): string {
       continue;
     }
 
-    // Postfix matrix transpose operator `'` (e.g. `A'`, `(A+B)'`, `M[1]'`)
-    if (ch === "'" && isMatrixTransposeAt(text, i)) {
+    // Postfix matrix transpose operator `'` (e.g. `A'`, `(A+B)'`, `M[1]'`) or unclosed stray apostrophe
+    if (ch === "'" && (isMatrixTransposeAt(text, i) || !hasClosingSingleQuoteOnLine(text, i))) {
       out[i] = "'";
       i++;
       continue;
@@ -290,7 +374,7 @@ function tokenizeMasked(rawText: string, maskedText: string, startOffset = 0, en
       tokens.push({ kind: "word", text: rawText.slice(s, i), start: s, end: i });
       continue;
     }
-    if (ch === "'" && isMatrixTransposeAt(rawText, i)) {
+    if (ch === "'" && (isMatrixTransposeAt(rawText, i) || !hasClosingSingleQuoteOnLine(rawText, i))) {
       tokens.push({ kind: "punct", text: "'", start: i, end: i + 1 });
       i++;
       continue;
@@ -584,14 +668,18 @@ export function scanModelicaClassLayout(
   if (candidates.length === 0) return null;
 
   // Pick target class candidate
+  const stripIdentQuotes = (s: string): string =>
+    s.length >= 2 && s.startsWith("'") && s.endsWith("'") ? s.slice(1, -1) : s;
   let chosen: ClassSpanCandidate | undefined;
   if (targetClassName) {
     const simpleTarget = targetClassName.split(".").pop()!;
+    const unquotedSimple = stripIdentQuotes(simpleTarget);
     chosen =
       candidates.find((c) => c.compositeName === targetClassName) ??
       candidates.find((c) => c.compositeName.endsWith(`.${targetClassName}`)) ??
       candidates.find((c) => c.name === targetClassName) ??
-      candidates.find((c) => c.name === simpleTarget);
+      candidates.find((c) => c.name === simpleTarget) ??
+      candidates.find((c) => stripIdentQuotes(c.name) === unquotedSimple);
   }
   if (!chosen && hintStartLine !== undefined) {
     chosen = candidates.find((c) => offsetToPosition(lineStarts, c.headerStartOffset).line === hintStartLine);
@@ -618,6 +706,7 @@ export function scanModelicaClassLayout(
 
   let currentSection: CompositionSectionKind | "initial_public" = "initial_public";
   let bodyElementSeenAfterAnnotationIndex = -1;
+  let lastEndedCleanly = true;
 
   const advancePastCloseOffset = (fromIdx: number, closeOffset: number): number => {
     let k = fromIdx;
@@ -625,6 +714,107 @@ export function scanModelicaClassLayout(
       k++;
     }
     return k;
+  };
+
+  const tryConsumeConnectAt = (connectTokIdx: number): { nextIdx: number; hasSemi: boolean } | null => {
+    const cTok = tokens[connectTokIdx];
+    if (!cTok || cTok.kind !== "word" || cTok.text !== "connect" || tokens[connectTokIdx + 1]?.text !== "(") {
+      return null;
+    }
+    const openParenOff = tokens[connectTokIdx + 1]!.start;
+    const closeParenOff = findBalancedClose(maskedText, openParenOff, chosen!.endKeywordOffset);
+    if (closeParenOff === -1) return null;
+
+    // Find top-level comma inside connect(lhs, rhs)
+    let commaOff = -1;
+    let d = 0;
+    for (let p = openParenOff + 1; p < closeParenOff; p++) {
+      const ch = maskedText[p];
+      if (ch === "'" && !isMatrixTransposeAt(docText, p) && hasClosingSingleQuoteOnLine(docText, p)) {
+        p++;
+        while (p < closeParenOff && docText[p] !== "'") {
+          if (docText[p] === "\\") p++;
+          p++;
+        }
+        continue;
+      }
+      if (ch === "(" || ch === "{" || ch === "[") d++;
+      else if (ch === ")" || ch === "}" || ch === "]") {
+        if (d > 0) d--;
+      } else if (ch === "," && d === 0) {
+        commaOff = p;
+        break;
+      }
+    }
+    let nextIdx = advancePastCloseOffset(connectTokIdx + 1, closeParenOff);
+    // Optional description string `"..."` (possibly concatenated `"..." + "..."`)
+    if (tokens[nextIdx]?.kind === "string") {
+      nextIdx++;
+      while (tokens[nextIdx]?.text === "+" && tokens[nextIdx + 1]?.kind === "string") {
+        nextIdx += 2;
+      }
+    }
+    // Optional trailing `annotation(...)`
+    let annKwOff: number | null = null;
+    let annOpenOff: number | null = null;
+    let annCloseOff: number | null = null;
+    if (
+      tokens[nextIdx]?.kind === "word" &&
+      tokens[nextIdx]!.text === "annotation" &&
+      tokens[nextIdx + 1]?.text === "("
+    ) {
+      const aOpen = tokens[nextIdx + 1]!.start;
+      const aClose = findBalancedClose(maskedText, aOpen, chosen!.endKeywordOffset);
+      if (aClose !== -1) {
+        annKwOff = tokens[nextIdx]!.start;
+        annOpenOff = aOpen;
+        annCloseOff = aClose;
+        nextIdx = advancePastCloseOffset(nextIdx + 1, aClose);
+      }
+    }
+    let stmtEndOff = annCloseOff !== null ? annCloseOff + 1 : closeParenOff + 1;
+    let hasSemi = false;
+    if (tokens[nextIdx]?.text === ";") {
+      stmtEndOff = tokens[nextIdx]!.end;
+      hasSemi = true;
+      nextIdx++;
+    }
+
+    if (commaOff !== -1) {
+      let lhsStart = openParenOff + 1;
+      while (lhsStart < commaOff && maskedText[lhsStart]! <= " ") lhsStart++;
+      let lhsEnd = commaOff;
+      while (lhsEnd > lhsStart && maskedText[lhsEnd - 1]! <= " ") lhsEnd--;
+
+      let rhsStart = commaOff + 1;
+      while (rhsStart < closeParenOff && maskedText[rhsStart]! <= " ") rhsStart++;
+      let rhsEnd = closeParenOff;
+      while (rhsEnd > rhsStart && maskedText[rhsEnd - 1]! <= " ") rhsEnd--;
+
+      const normRef = (s: string) =>
+        s
+          .split(".")
+          .map((p) => p.trim())
+          .join(".");
+      connects.push({
+        source: normRef(docText.slice(lhsStart, lhsEnd)),
+        target: normRef(docText.slice(rhsStart, rhsEnd)),
+        lhsStartOffset: lhsStart,
+        lhsEndOffset: lhsEnd,
+        rhsStartOffset: rhsStart,
+        rhsEndOffset: rhsEnd,
+        startOffset: cTok.start,
+        closeConnectParenOffset: closeParenOff,
+        annotationKeywordOffset: annKwOff,
+        annotationOpenParenOffset: annOpenOff,
+        annotationCloseParenOffset: annCloseOff,
+        statementEndOffset: stmtEndOff,
+        hasSemicolon: hasSemi,
+        startLine: offsetToPosition(lineStarts, cTok.start).line,
+        endLine: offsetToPosition(lineStarts, stmtEndOff).line,
+      });
+    }
+    return { nextIdx, hasSemi };
   };
 
   let tIdx = chosen.bodyStartTokIdx;
@@ -635,14 +825,19 @@ export function scanModelicaClassLayout(
       if (classAnnotations.length > 0) {
         bodyElementSeenAfterAnnotationIndex = classAnnotations.length - 1;
       }
+      lastEndedCleanly = tokens[nested.endStmtLastTokIdx]?.text === ";";
       tIdx = nested.endStmtLastTokIdx + 1;
       continue;
     }
 
     const tok = tokens[tIdx]!;
 
-    // Stray punctuation (e.g. extra `;`)
-    if (tok.kind === "punct") {
+    // Stray punctuation (e.g. extra `;` or unmatched closing delimiters)
+    if (
+      tok.kind === "punct" &&
+      (tok.text === ";" || tok.text === "," || tok.text === ")" || tok.text === "}" || tok.text === "]")
+    ) {
+      if (tok.text === ";") lastEndedCleanly = true;
       tIdx++;
       continue;
     }
@@ -693,8 +888,9 @@ export function scanModelicaClassLayout(
         sections.push(secEntry);
 
         if (matchedSection === "external") {
-          // Consume external clause up to `;`
+          // Consume external clause up to `;` (note: external_clause does NOT include composition's final annotation_clause)
           let k = headerLastTokIdx + 1;
+          let extHasSemi = false;
           while (k < chosen.endKeywordTokIdx) {
             const kt = tokens[k]!;
             if (kt.text === "(") {
@@ -707,15 +903,26 @@ export function scanModelicaClassLayout(
             if (kt.text === ";") {
               secEntry.endOffset = kt.end;
               secEntry.endLine = offsetToPosition(lineStarts, kt.end).line;
+              extHasSemi = true;
               k++;
+              break;
+            }
+            if (
+              isAtLineStart(maskedText, kt.start) &&
+              kt.kind === "word" &&
+              kt.text === "annotation" &&
+              tokens[k + 1]?.text === "("
+            ) {
               break;
             }
             k++;
           }
+          lastEndedCleanly = extHasSemi;
           tIdx = k;
           continue;
         }
 
+        lastEndedCleanly = true;
         tIdx = headerLastTokIdx + 1;
         continue;
       }
@@ -728,8 +935,10 @@ export function scanModelicaClassLayout(
       if (closeParenOff !== -1) {
         let nextIdx = advancePastCloseOffset(tIdx + 1, closeParenOff);
         let stmtEndOff = closeParenOff + 1;
+        let hasSemi = false;
         if (tokens[nextIdx]?.text === ";") {
           stmtEndOff = tokens[nextIdx]!.end;
+          hasSemi = true;
           nextIdx++;
         }
         if (sections.length > 0) {
@@ -747,7 +956,9 @@ export function scanModelicaClassLayout(
           startLine: offsetToPosition(lineStarts, tok.start).line,
           endLine: offsetToPosition(lineStarts, stmtEndOff).line,
           isStrandedBeforeBodyElements: false,
+          isStandaloneStatement: lastEndedCleanly,
         });
+        lastEndedCleanly = hasSemi;
         tIdx = nextIdx;
         continue;
       }
@@ -755,91 +966,13 @@ export function scanModelicaClassLayout(
 
     // 3. `connect(lhs, rhs) ... ;` statement!
     if (tok.kind === "word" && tok.text === "connect" && tokens[tIdx + 1]?.text === "(") {
-      if (classAnnotations.length > 0) {
-        bodyElementSeenAfterAnnotationIndex = classAnnotations.length - 1;
-      }
-      const openParenOff = tokens[tIdx + 1]!.start;
-      const closeParenOff = findBalancedClose(maskedText, openParenOff, chosen.endKeywordOffset);
-      if (closeParenOff !== -1) {
-        // Find top-level comma inside connect(lhs, rhs)
-        let commaOff = -1;
-        let d = 0;
-        for (let p = openParenOff + 1; p < closeParenOff; p++) {
-          const ch = maskedText[p];
-          if (ch === "(" || ch === "{" || ch === "[") d++;
-          else if (ch === ")" || ch === "}" || ch === "]") {
-            if (d > 0) d--;
-          } else if (ch === "," && d === 0) {
-            commaOff = p;
-            break;
-          }
+      const consumed = tryConsumeConnectAt(tIdx);
+      if (consumed) {
+        if (classAnnotations.length > 0) {
+          bodyElementSeenAfterAnnotationIndex = classAnnotations.length - 1;
         }
-        let nextIdx = advancePastCloseOffset(tIdx + 1, closeParenOff);
-        // Optional description string `"..."`
-        if (tokens[nextIdx]?.kind === "string") {
-          nextIdx++;
-        }
-        // Optional trailing `annotation(...)`
-        let annKwOff: number | null = null;
-        let annOpenOff: number | null = null;
-        let annCloseOff: number | null = null;
-        if (
-          tokens[nextIdx]?.kind === "word" &&
-          tokens[nextIdx]!.text === "annotation" &&
-          tokens[nextIdx + 1]?.text === "("
-        ) {
-          const aOpen = tokens[nextIdx + 1]!.start;
-          const aClose = findBalancedClose(maskedText, aOpen, chosen.endKeywordOffset);
-          if (aClose !== -1) {
-            annKwOff = tokens[nextIdx]!.start;
-            annOpenOff = aOpen;
-            annCloseOff = aClose;
-            nextIdx = advancePastCloseOffset(nextIdx + 1, aClose);
-          }
-        }
-        let stmtEndOff = annCloseOff !== null ? annCloseOff + 1 : closeParenOff + 1;
-        let hasSemi = false;
-        if (tokens[nextIdx]?.text === ";") {
-          stmtEndOff = tokens[nextIdx]!.end;
-          hasSemi = true;
-          nextIdx++;
-        }
-
-        if (commaOff !== -1) {
-          let lhsStart = openParenOff + 1;
-          while (lhsStart < commaOff && maskedText[lhsStart]! <= " ") lhsStart++;
-          let lhsEnd = commaOff;
-          while (lhsEnd > lhsStart && maskedText[lhsEnd - 1]! <= " ") lhsEnd--;
-
-          let rhsStart = commaOff + 1;
-          while (rhsStart < closeParenOff && maskedText[rhsStart]! <= " ") rhsStart++;
-          let rhsEnd = closeParenOff;
-          while (rhsEnd > rhsStart && maskedText[rhsEnd - 1]! <= " ") rhsEnd--;
-
-          const normRef = (s: string) =>
-            s
-              .split(".")
-              .map((p) => p.trim())
-              .join(".");
-          connects.push({
-            source: normRef(docText.slice(lhsStart, lhsEnd)),
-            target: normRef(docText.slice(rhsStart, rhsEnd)),
-            lhsStartOffset: lhsStart,
-            lhsEndOffset: lhsEnd,
-            rhsStartOffset: rhsStart,
-            rhsEndOffset: rhsEnd,
-            startOffset: tok.start,
-            closeConnectParenOffset: closeParenOff,
-            annotationKeywordOffset: annKwOff,
-            annotationOpenParenOffset: annOpenOff,
-            annotationCloseParenOffset: annCloseOff,
-            statementEndOffset: stmtEndOff,
-            hasSemicolon: hasSemi,
-            startLine: offsetToPosition(lineStarts, tok.start).line,
-            endLine: offsetToPosition(lineStarts, stmtEndOff).line,
-          });
-        }
-        tIdx = nextIdx;
+        lastEndedCleanly = consumed.hasSemi;
+        tIdx = consumed.nextIdx;
         continue;
       }
     }
@@ -847,8 +980,12 @@ export function scanModelicaClassLayout(
     // 4. Component declarations in declaration sections (`initial_public`, `public`, `protected`)
     const inDeclarationSection =
       currentSection === "initial_public" || currentSection === "public" || currentSection === "protected";
+    const canStartComponentClause =
+      (tok.kind === "word" && !NON_COMPONENT_STARTERS.has(tok.text)) ||
+      tok.kind === "qident" ||
+      (tok.kind === "punct" && tok.text === "." && isIdentToken(tokens[tIdx + 1]));
 
-    if (inDeclarationSection && tok.kind === "word" && !NON_COMPONENT_STARTERS.has(tok.text)) {
+    if (inDeclarationSection && canStartComponentClause) {
       const parsedClause = tryParseComponentClause(
         tokens,
         tIdx,
@@ -862,18 +999,39 @@ export function scanModelicaClassLayout(
           bodyElementSeenAfterAnnotationIndex = classAnnotations.length - 1;
         }
         components.push(...parsedClause.decls);
+        lastEndedCleanly = parsedClause.decls[0]?.hasSemicolon ?? false;
         tIdx = parsedClause.nextTokIdx;
         continue;
       }
     }
 
-    // 5. Generic statement skip (equations, algorithms, imports, extends, or broken syntax lines)
-    if (classAnnotations.length > 0 && tok.kind === "word" && tok.text !== "within" && tok.text !== "import") {
+    // 5. Generic statement skip (equations, algorithms, imports, extends, short classes, or broken syntax lines)
+    if (classAnnotations.length > 0 && !(tok.kind === "word" && (tok.text === "within" || tok.text === "import"))) {
       bodyElementSeenAfterAnnotationIndex = classAnnotations.length - 1;
     }
+    const isDeclarationHeaderStmt =
+      tok.kind === "word" &&
+      (tok.text === "extends" ||
+        tok.text === "import" ||
+        CLASS_KEYWORDS.has(tok.text) ||
+        CLASS_PREFIX_WORDS.has(tok.text) ||
+        COMPONENT_PREFIXES.has(tok.text));
+    const inEquationSection = currentSection === "equation" || currentSection === "initial_equation";
+    let stmtHasSemi = false;
     let k = tIdx + 1;
     while (k < chosen.endKeywordTokIdx) {
       const kt = tokens[k]!;
+      // Capture inline nested `connect(...)` inside single-line `if ... then connect(...); end if;` or `for ... loop connect(...); end for;`
+      if (inEquationSection && kt.kind === "word" && kt.text === "connect" && tokens[k + 1]?.text === "(") {
+        if (isAtLineStart(maskedText, kt.start)) {
+          break;
+        }
+        const nestedConn = tryConsumeConnectAt(k);
+        if (nestedConn) {
+          k = nestedConn.nextIdx;
+          continue;
+        }
+      }
       if (kt.text === "(" || kt.text === "{" || kt.text === "[") {
         const closeOff = findBalancedClose(maskedText, kt.start, chosen.endKeywordOffset);
         if (closeOff !== -1) {
@@ -882,26 +1040,56 @@ export function scanModelicaClassLayout(
         }
       }
       if (kt.text === ";") {
+        stmtHasSemi = true;
         k++;
         break;
       }
-      // Syntax-error recovery: stop before a line-leading section keyword or `connect(` or `annotation(`
-      if (
-        isAtLineStart(maskedText, kt.start) &&
-        kt.kind === "word" &&
-        (kt.text === "public" ||
+      // Syntax-error recovery: stop before a line-leading section keyword or `connect(`;
+      // only break on line-leading `annotation(` when the preceding token cannot end a valid statement
+      // OR when we are outside declaration statements and the annotation carries class-only `Icon(`/`Diagram(`/`experiment(`.
+      if (isAtLineStart(maskedText, kt.start) && kt.kind === "word") {
+        if (
+          kt.text === "public" ||
           kt.text === "protected" ||
           kt.text === "initial" ||
           kt.text === "equation" ||
           kt.text === "algorithm" ||
           kt.text === "external" ||
-          (kt.text === "annotation" && tokens[k + 1]?.text === "(") ||
-          (kt.text === "connect" && tokens[k + 1]?.text === "("))
-      ) {
-        break;
+          (kt.text === "connect" && tokens[k + 1]?.text === "(")
+        ) {
+          break;
+        }
+        if (kt.text === "annotation" && tokens[k + 1]?.text === "(") {
+          const prevTok = tokens[k - 1];
+          const prevCanEndClause =
+            !!prevTok &&
+            (prevTok.kind === "string" ||
+              prevTok.kind === "qident" ||
+              (prevTok.kind === "punct" &&
+                (prevTok.text === ")" || prevTok.text === "}" || prevTok.text === "]" || prevTok.text === "'")) ||
+              (prevTok.kind === "word" && !NON_TRANSPOSE_PRECEDING_KEYWORDS.has(prevTok.text)));
+          let looksLikeClassOnlyAnnotation = false;
+          if (!isDeclarationHeaderStmt) {
+            const aOpen = tokens[k + 1]!.start;
+            const aClose = findBalancedClose(maskedText, aOpen, chosen.endKeywordOffset);
+            if (aClose !== -1) {
+              const innerMasked = maskedText.slice(aOpen + 1, aClose);
+              looksLikeClassOnlyAnnotation =
+                (findKeywordCallOpenParen(innerMasked, "Diagram") !== null ||
+                  findKeywordCallOpenParen(innerMasked, "Icon") !== null ||
+                  findKeywordCallOpenParen(innerMasked, "experiment") !== null) &&
+                findKeywordCallOpenParen(innerMasked, "Placement") === null &&
+                findKeywordCallOpenParen(innerMasked, "Line") === null;
+            }
+          }
+          if (!prevCanEndClause || looksLikeClassOnlyAnnotation) {
+            break;
+          }
+        }
       }
       k++;
     }
+    lastEndedCleanly = stmtHasSemi;
     tIdx = k;
   }
 
@@ -946,13 +1134,19 @@ function tryParseComponentClause(
   };
 
   let idx = startIdx;
+  let hasReplaceable = false;
   // Optional prefixes
   while (idx < endBoundIdx && tokens[idx]!.kind === "word" && COMPONENT_PREFIXES.has(tokens[idx]!.text)) {
+    if (tokens[idx]!.text === "replaceable") hasReplaceable = true;
     idx++;
   }
 
-  // Handle `redeclare model ...` or short class `type Foo = ...`
-  if (idx < endBoundIdx && tokens[idx]!.kind === "word" && CLASS_KEYWORDS.has(tokens[idx]!.text)) {
+  // Handle `redeclare model ...`, `replaceable operator record ...`, or short class `type Foo = ...`
+  if (
+    idx < endBoundIdx &&
+    tokens[idx]!.kind === "word" &&
+    (CLASS_KEYWORDS.has(tokens[idx]!.text) || tokens[idx]!.text === "operator")
+  ) {
     return null;
   }
 
@@ -975,9 +1169,39 @@ function tryParseComponentClause(
   }
 
   // Must be followed by component identifier!
-  if (!isIdentToken(tokens[idx]) || NON_COMPONENT_STARTERS.has(tokens[idx]!.text)) {
+  if (!isIdentToken(tokens[idx]) || (tokens[idx]!.kind === "word" && NON_COMPONENT_STARTERS.has(tokens[idx]!.text))) {
     return null;
   }
+
+  const isBinaryOrUnaryOpPunct = (p: string): boolean =>
+    p === "+" ||
+    p === "-" ||
+    p === "*" ||
+    p === "/" ||
+    p === "^" ||
+    p === ":" ||
+    p === "<" ||
+    p === ">" ||
+    p === "=" ||
+    p === "!";
+
+  const isClauseRecoveryKeyword = (w: string): boolean =>
+    w === "public" ||
+    w === "protected" ||
+    w === "initial" ||
+    w === "equation" ||
+    w === "algorithm" ||
+    w === "external" ||
+    w === "within" ||
+    w === "import" ||
+    w === "end" ||
+    w === "connect" ||
+    w === "annotation" ||
+    w === "return" ||
+    w === "break" ||
+    w === "for" ||
+    w === "when" ||
+    w === "while";
 
   const rawDecls: Omit<ScannedComponentDecl, "clauseEndOffset" | "hasSemicolon" | "isSoleDeclarator" | "endLine">[] =
     [];
@@ -1015,58 +1239,224 @@ function tryParseComponentClause(
     if (tokens[idx]?.text === "=" || (tokens[idx]?.text === ":" && tokens[idx + 1]?.text === "=")) {
       if (tokens[idx]!.text === ":") idx += 2;
       else idx += 1;
+      let expectOperand = true;
+      let ifExprDepth = 0;
       while (idx < endBoundIdx) {
         const bt = tokens[idx]!;
         if (bt.text === "(" || bt.text === "{" || bt.text === "[") {
           const closeOff = findBalancedClose(maskedText, bt.start, endBoundOffset);
           if (closeOff !== -1) {
             modEndOffset = closeOff + 1;
+            expectOperand = false;
             idx = advancePast(idx, closeOff);
             continue;
           }
         }
-        if (
-          bt.text === ";" ||
-          bt.text === "," ||
-          bt.kind === "string" ||
-          (bt.kind === "word" && (bt.text === "if" || bt.text === "annotation")) ||
-          (isAtLineStart(maskedText, bt.start) && bt.kind === "word" && NON_COMPONENT_STARTERS.has(bt.text))
-        ) {
+        if (bt.text === ";" || bt.text === ",") {
           break;
         }
+        if (bt.kind === "string") {
+          if (!expectOperand) {
+            // Trailing component description string `"..."` after completed binding expression
+            break;
+          }
+          modEndOffset = bt.end;
+          expectOperand = false;
+          idx++;
+          continue;
+        }
+        if (bt.kind === "word") {
+          if (
+            bt.text === "annotation" ||
+            bt.text === "constrainedby" ||
+            (hasReplaceable && bt.text === "extends") ||
+            (!hasReplaceable && bt.text === "extends" && isAtLineStart(maskedText, bt.start))
+          ) {
+            break;
+          }
+          if (bt.text === "if") {
+            if (expectOperand) {
+              ifExprDepth++;
+              expectOperand = true;
+              modEndOffset = bt.end;
+              idx++;
+              continue;
+            }
+            if (ifExprDepth === 0) {
+              // Trailing `condition_attribute` (`if <expr>`) after binding expression
+              break;
+            }
+          }
+          if (bt.text === "then" || bt.text === "elseif") {
+            if (ifExprDepth > 0) {
+              expectOperand = true;
+              modEndOffset = bt.end;
+              idx++;
+              continue;
+            }
+            break;
+          }
+          if (bt.text === "else") {
+            if (ifExprDepth > 0) {
+              ifExprDepth--;
+              expectOperand = true;
+              modEndOffset = bt.end;
+              idx++;
+              continue;
+            }
+            break;
+          }
+          if (isAtLineStart(maskedText, bt.start) && isClauseRecoveryKeyword(bt.text)) {
+            break;
+          }
+          if (bt.text === "and" || bt.text === "or" || bt.text === "not") {
+            expectOperand = true;
+          } else {
+            expectOperand = false;
+          }
+          modEndOffset = bt.end;
+          idx++;
+          continue;
+        }
+        if (bt.kind === "punct") {
+          expectOperand = isBinaryOrUnaryOpPunct(bt.text);
+          modEndOffset = bt.end;
+          idx++;
+          continue;
+        }
+        // `qident`
+        expectOperand = false;
         modEndOffset = bt.end;
         idx++;
       }
     }
 
-    // Optional conditional attribute `if expr` (Modelica grammar allows `if` before description/annotation)
+    let conditionStartOffset: number | null = null;
+    let conditionEndOffset: number | null = null;
+
+    // Optional conditional attribute `if expr` (single-line or multi-line; distinguished from `if ... then` equations)
     const consumeIfCondition = () => {
-      if (
-        tokens[idx]?.kind === "word" &&
-        tokens[idx]!.text === "if" &&
-        !isAtLineStart(maskedText, tokens[idx]!.start)
-      ) {
-        idx++;
-        while (idx < endBoundIdx) {
-          const ct = tokens[idx]!;
-          if (ct.text === "(" || ct.text === "{" || ct.text === "[") {
-            const closeOff = findBalancedClose(maskedText, ct.start, endBoundOffset);
-            if (closeOff !== -1) {
-              idx = advancePast(idx, closeOff);
+      if (conditionStartOffset !== null) return;
+      if (tokens[idx]?.kind !== "word" || tokens[idx]!.text !== "if") return;
+
+      if (isAtLineStart(maskedText, tokens[idx]!.start)) {
+        // Distinguish multi-line `if use_R1` condition_attribute from a stray `if x > 0 then ...` statement/equation
+        let nestedIf = 0;
+        let hasUnmatchedThen = false;
+        let la = idx + 1;
+        while (la < endBoundIdx) {
+          const lt = tokens[la]!;
+          if (lt.text === "(" || lt.text === "{" || lt.text === "[") {
+            const cOff = findBalancedClose(maskedText, lt.start, endBoundOffset);
+            if (cOff !== -1) {
+              la = advancePast(la, cOff);
               continue;
             }
           }
+          if (lt.text === ";" || lt.text === ",") break;
+          if (lt.kind === "word") {
+            if (lt.text === "annotation" || lt.text === "constrainedby") break;
+            if (lt.text === "if") nestedIf++;
+            else if (lt.text === "then") {
+              if (nestedIf > 0) nestedIf--;
+              else {
+                hasUnmatchedThen = true;
+                break;
+              }
+            }
+          }
+          la++;
+        }
+        if (hasUnmatchedThen) return;
+      }
+
+      conditionStartOffset = tokens[idx]!.start;
+      conditionEndOffset = tokens[idx]!.end;
+      idx++;
+      let expectOperand = true;
+      let ifExprDepth = 0;
+      while (idx < endBoundIdx) {
+        const ct = tokens[idx]!;
+        if (ct.text === "(" || ct.text === "{" || ct.text === "[") {
+          const closeOff = findBalancedClose(maskedText, ct.start, endBoundOffset);
+          if (closeOff !== -1) {
+            conditionEndOffset = closeOff + 1;
+            expectOperand = false;
+            idx = advancePast(idx, closeOff);
+            continue;
+          }
+        }
+        if (ct.text === ";" || ct.text === ",") {
+          break;
+        }
+        if (ct.kind === "string") {
+          if (!expectOperand) {
+            break;
+          }
+          conditionEndOffset = ct.end;
+          expectOperand = false;
+          idx++;
+          continue;
+        }
+        if (ct.kind === "word") {
           if (
-            ct.text === ";" ||
-            ct.text === "," ||
-            ct.kind === "string" ||
-            (ct.kind === "word" && ct.text === "annotation") ||
-            (isAtLineStart(maskedText, ct.start) && ct.kind === "word" && NON_COMPONENT_STARTERS.has(ct.text))
+            ct.text === "annotation" ||
+            ct.text === "constrainedby" ||
+            (hasReplaceable && ct.text === "extends") ||
+            (!hasReplaceable && ct.text === "extends" && isAtLineStart(maskedText, ct.start))
           ) {
             break;
           }
+          if (ct.text === "if") {
+            if (expectOperand) {
+              ifExprDepth++;
+              expectOperand = true;
+              conditionEndOffset = ct.end;
+              idx++;
+              continue;
+            }
+            break;
+          }
+          if (ct.text === "then" || ct.text === "elseif") {
+            if (ifExprDepth > 0) {
+              expectOperand = true;
+              conditionEndOffset = ct.end;
+              idx++;
+              continue;
+            }
+            break;
+          }
+          if (ct.text === "else") {
+            if (ifExprDepth > 0) {
+              ifExprDepth--;
+              expectOperand = true;
+              conditionEndOffset = ct.end;
+              idx++;
+              continue;
+            }
+            break;
+          }
+          if (isAtLineStart(maskedText, ct.start) && isClauseRecoveryKeyword(ct.text)) {
+            break;
+          }
+          if (ct.text === "and" || ct.text === "or" || ct.text === "not") {
+            expectOperand = true;
+          } else {
+            expectOperand = false;
+          }
+          conditionEndOffset = ct.end;
           idx++;
+          continue;
         }
+        if (ct.kind === "punct") {
+          expectOperand = isBinaryOrUnaryOpPunct(ct.text);
+          conditionEndOffset = ct.end;
+          idx++;
+          continue;
+        }
+        expectOperand = false;
+        conditionEndOffset = ct.end;
+        idx++;
       }
     };
 
@@ -1105,7 +1495,7 @@ function tryParseComponentClause(
     const lastDeclElemEnd =
       annotationCloseParenOffset !== null
         ? annotationCloseParenOffset + 1
-        : (descriptionEndOffset ?? modEndOffset ?? subscriptsEndOffset ?? identTok.end);
+        : (descriptionEndOffset ?? conditionEndOffset ?? modEndOffset ?? subscriptsEndOffset ?? identTok.end);
 
     rawDecls.push({
       name: identTok.text,
@@ -1119,6 +1509,8 @@ function tryParseComponentClause(
       modOpenParenOffset,
       modCloseParenOffset,
       modEndOffset,
+      conditionStartOffset,
+      conditionEndOffset,
       descriptionStartOffset,
       descriptionEndOffset,
       annotationKeywordOffset,
@@ -1136,26 +1528,83 @@ function tryParseComponentClause(
 
   if (rawDecls.length === 0) return null;
 
-  // Optional clause-level `constrainedby ...` before `;`
-  if (tokens[idx]?.kind === "word" && tokens[idx]!.text === "constrainedby") {
+  let clauseTailEndOffset = rawDecls[rawDecls.length - 1]!.declEndOffset;
+
+  // Optional clause-level `constraining_clause` (`constrainedby ...` or `replaceable ... extends ...`)
+  // followed by optional clause-level `description_string` and `annotation(...)` before `;`
+  if (
+    tokens[idx]?.kind === "word" &&
+    (tokens[idx]!.text === "constrainedby" || (hasReplaceable && tokens[idx]!.text === "extends"))
+  ) {
+    clauseTailEndOffset = tokens[idx]!.end;
     idx++;
-    while (idx < endBoundIdx) {
-      const ct = tokens[idx]!;
-      if (ct.text === "(" || ct.text === "{" || ct.text === "[") {
-        const closeOff = findBalancedClose(maskedText, ct.start, endBoundOffset);
-        if (closeOff !== -1) {
-          idx = advancePast(idx, closeOff);
-          continue;
-        }
-      }
-      if (ct.text === ";") break;
-      if (isAtLineStart(maskedText, ct.start) && ct.kind === "word" && NON_COMPONENT_STARTERS.has(ct.text)) break;
+    // TypeSpecifier: optional `.` + Ident (`.` Ident)*
+    if (tokens[idx]?.text === ".") {
+      clauseTailEndOffset = tokens[idx]!.end;
       idx++;
+    }
+    if (isIdentToken(tokens[idx])) {
+      clauseTailEndOffset = tokens[idx]!.end;
+      idx++;
+      while (tokens[idx]?.text === "." && isIdentToken(tokens[idx + 1])) {
+        clauseTailEndOffset = tokens[idx + 1]!.end;
+        idx += 2;
+      }
+    }
+    // Optional `class_modification` `(...)`
+    if (tokens[idx]?.text === "(") {
+      const closeOff = findBalancedClose(maskedText, tokens[idx]!.start, endBoundOffset);
+      if (closeOff !== -1) {
+        clauseTailEndOffset = closeOff + 1;
+        idx = advancePast(idx, closeOff);
+      }
+    }
+    // Optional clause-level description string `"..."` (`+ "..."`)*
+    let constrainingDescStart: number | null = null;
+    let constrainingDescEnd: number | null = null;
+    if (tokens[idx]?.kind === "string") {
+      constrainingDescStart = tokens[idx]!.start;
+      constrainingDescEnd = tokens[idx]!.end;
+      clauseTailEndOffset = constrainingDescEnd;
+      idx++;
+      while (tokens[idx]?.text === "+" && tokens[idx + 1]?.kind === "string") {
+        constrainingDescEnd = tokens[idx + 1]!.end;
+        clauseTailEndOffset = constrainingDescEnd;
+        idx += 2;
+      }
+    }
+    // Optional clause-level `annotation(...)`
+    let constrainingAnnKw: number | null = null;
+    let constrainingAnnOpen: number | null = null;
+    let constrainingAnnClose: number | null = null;
+    if (tokens[idx]?.kind === "word" && tokens[idx]!.text === "annotation" && tokens[idx + 1]?.text === "(") {
+      const aOpen = tokens[idx + 1]!.start;
+      const aClose = findBalancedClose(maskedText, aOpen, endBoundOffset);
+      if (aClose !== -1) {
+        constrainingAnnKw = tokens[idx]!.start;
+        constrainingAnnOpen = aOpen;
+        constrainingAnnClose = aClose;
+        clauseTailEndOffset = aClose + 1;
+        idx = advancePast(idx + 1, aClose);
+      }
+    }
+    // Surface clause-level description/annotation onto sole declarator when declarator-level ones were absent
+    if (rawDecls.length === 1) {
+      const sole = rawDecls[0]!;
+      if (sole.descriptionStartOffset === null && constrainingDescStart !== null) {
+        sole.descriptionStartOffset = constrainingDescStart;
+        sole.descriptionEndOffset = constrainingDescEnd;
+      }
+      if (sole.annotationOpenParenOffset === null && constrainingAnnOpen !== null) {
+        sole.annotationKeywordOffset = constrainingAnnKw;
+        sole.annotationOpenParenOffset = constrainingAnnOpen;
+        sole.annotationCloseParenOffset = constrainingAnnClose;
+      }
     }
   }
 
   let hasSemicolon = false;
-  let clauseEndOffset = rawDecls[rawDecls.length - 1]!.declEndOffset;
+  let clauseEndOffset = clauseTailEndOffset;
   if (tokens[idx]?.text === ";") {
     hasSemicolon = true;
     clauseEndOffset = tokens[idx]!.end;
@@ -1526,7 +1975,18 @@ export function healStrandedClassAnnotationsInText(docText: string, targetClassN
   const layout = scanModelicaClassLayout(docText, targetClassName);
   if (!layout) return docText;
 
-  const stranded = layout.classAnnotations.filter((ca) => ca.isStrandedBeforeBodyElements);
+  const stranded = layout.classAnnotations.filter((ca) => {
+    if (!ca.isStrandedBeforeBodyElements || !ca.isStandaloneStatement) return false;
+    const innerMasked = layout.maskedText.slice(ca.openParenOffset + 1, ca.closeParenOffset);
+    // Never relocate component `Placement(...)` or connection `Line(...)` annotations
+    if (
+      findKeywordCallOpenParen(innerMasked, "Placement") !== null ||
+      findKeywordCallOpenParen(innerMasked, "Line") !== null
+    ) {
+      return false;
+    }
+    return true;
+  });
   if (stranded.length === 0) return docText;
   // Only relocate if `end <ClassName>` actually exists in text
   if (layout.endKeywordOffset >= docText.length) return docText;
@@ -1535,6 +1995,7 @@ export function healStrandedClassAnnotationsInText(docText: string, targetClassN
   const endPos = offsetToPosition(layout.lineStarts, layout.endKeywordOffset);
 
   const extractedBlocks: string[] = [];
+  const extractedInners: string[] = [];
   // Process from bottom to top when removing
   const toRemoveRanges: { startLine: number; endLineExclusive: number }[] = [];
 
@@ -1549,9 +2010,19 @@ export function healStrandedClassAnnotationsInText(docText: string, targetClassN
       continue;
     }
     const rawBlockLines = lines.slice(sPos.line, ePos.line + 1);
-    let blockText = rawBlockLines.join("\n");
-    if (!blockText.trimEnd().endsWith(";")) {
-      blockText = blockText.trimEnd() + ";";
+    const hasTrailingSemi = docText.slice(ca.closeParenOffset + 1, ca.statementEndOffset).includes(";");
+    if (!hasTrailingSemi && rawBlockLines.length > 0) {
+      const lastIdx = rawBlockLines.length - 1;
+      const lastLine = rawBlockLines[lastIdx]!;
+      const colInLast =
+        sPos.line === ePos.line ? ca.closeParenOffset - ca.keywordOffset + sPos.character + 1 : ePos.character;
+      rawBlockLines[lastIdx] = lastLine.slice(0, colInLast) + ";" + lastLine.slice(colInLast);
+    }
+    const blockText = rawBlockLines.join("\n");
+    const innerRaw = docText.slice(ca.openParenOffset + 1, ca.closeParenOffset).trim();
+    const innerMasked = layout.maskedText.slice(ca.openParenOffset + 1, ca.closeParenOffset).trim();
+    if (innerMasked.length > 0) {
+      extractedInners.push(innerRaw);
     }
     extractedBlocks.push(blockText);
     toRemoveRanges.push({ startLine: sPos.line, endLineExclusive: ePos.line + 1 });
@@ -1559,7 +2030,33 @@ export function healStrandedClassAnnotationsInText(docText: string, targetClassN
 
   if (extractedBlocks.length === 0) return docText;
 
-  // Insert right before `end <ClassName>;` line (or before any existing valid bottom class annotation? Put before `end` line!)
+  // Modelica allows at most ONE `annotation_clause;` after `external ...;`.
+  // If `external` is present and already has a post-external annotation, merge into that annotation!
+  const externalSec = layout.sections.find((s) => s.kind === "external");
+  const postExternalAnn = externalSec
+    ? layout.classAnnotations.find(
+        (ca) => !ca.isStrandedBeforeBodyElements && ca.keywordOffset >= externalSec.endOffset,
+      )
+    : undefined;
+
+  if (postExternalAnn && extractedInners.length > 0) {
+    const existingInnerMasked = layout.maskedText
+      .slice(postExternalAnn.openParenOffset + 1, postExternalAnn.closeParenOffset)
+      .trim();
+    const prefixSep = existingInnerMasked.length > 0 ? ", " : "";
+    const insertionOffset = postExternalAnn.closeParenOffset;
+    // Splice insertion into `docText` first (since `postExternalAnn` is below all `stranded` blocks), then remove `toRemoveRanges`!
+    const withMergedBottom =
+      docText.slice(0, insertionOffset) + prefixSep + extractedInners.join(", ") + docText.slice(insertionOffset);
+    const mergedLines = withMergedBottom.split("\n");
+    for (let i = toRemoveRanges.length - 1; i >= 0; i--) {
+      const r = toRemoveRanges[i]!;
+      mergedLines.splice(r.startLine, r.endLineExclusive - r.startLine);
+    }
+    return mergedLines.join("\n");
+  }
+
+  // Insert right before `end <ClassName>;` line
   let insertLine = endPos.line;
   const beforeEndOnLine = (lines[endPos.line] ?? "").slice(0, endPos.character).trim();
   if (beforeEndOnLine !== "") {

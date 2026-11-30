@@ -12,6 +12,7 @@
  */
 
 import { fft, solveDenseLinear, svdJacobi } from "@modelscript/runtime";
+import { getSimulateWasmSync } from "../wasm/simulate-wasm.js";
 
 export type WindowKind = "hann" | "hamming" | "blackman" | "rect";
 
@@ -52,7 +53,43 @@ export function welchPsd(
   const segLen = Math.min(n, opts?.segmentLength ?? Math.min(256, n));
   const overlap = Math.min(segLen - 1, opts?.overlap ?? Math.floor(segLen / 2));
   const hop = Math.max(1, segLen - overlap);
-  const win = makeWindow(segLen, opts?.window ?? "hann");
+  const winKind = opts?.window ?? "hann";
+
+  const w = getSimulateWasmSync();
+  if (
+    w &&
+    n > 0 &&
+    segLen > 0 &&
+    (segLen & (segLen - 1)) === 0 &&
+    overlap >= 0 &&
+    sampleRateHz > 0 &&
+    Number.isFinite(sampleRateHz) &&
+    winKind !== "blackman"
+  ) {
+    const windowCode = winKind === "rect" ? 0 : winKind === "hann" ? 1 : 2;
+    const half = (segLen >> 1) + 1;
+    const sigPtr = w.alloc(n * 8);
+    const freqPtr = w.alloc(half * 8);
+    const psdPtr = w.alloc(half * 8);
+    try {
+      new Float64Array(w.memory.buffer, sigPtr, n).set(signal);
+      const bins = w.dsp_welch_psd(sigPtr, n, sampleRateHz, segLen, overlap, windowCode, 0, freqPtr, psdPtr);
+      if (bins === half) {
+        const frequenciesHz = new Float64Array(half);
+        const psd = new Float64Array(half);
+        frequenciesHz.set(new Float64Array(w.memory.buffer, freqPtr, half));
+        psd.set(new Float64Array(w.memory.buffer, psdPtr, half));
+        const numSegments = Math.floor((n - segLen) / hop) + 1;
+        return { frequenciesHz, psd, numSegments };
+      }
+    } finally {
+      w.free(sigPtr);
+      w.free(freqPtr);
+      w.free(psdPtr);
+    }
+  }
+
+  const win = makeWindow(segLen, winKind);
 
   let winPower = 0.0;
   for (let i = 0; i < segLen; i++) winPower += win[i]! * win[i]!;
@@ -138,6 +175,32 @@ export function dwtSingleLevel(
 ): { approx: Float64Array; detail: Float64Array } {
   const n = signal.length;
   const half = Math.floor(n / 2);
+
+  if (wavelet === "db4" && n >= 2 && (n & 1) === 0) {
+    const w = getSimulateWasmSync();
+    if (w) {
+      const sigPtr = w.alloc(n * 8);
+      const coeffsPtr = w.alloc(n * 8);
+      const lengthsPtr = w.alloc(2 * 4);
+      try {
+        new Float64Array(w.memory.buffer, sigPtr, n).set(signal);
+        const actualLevels = w.dsp_dwt_db4_forward(sigPtr, n, 1, coeffsPtr, lengthsPtr);
+        if (actualLevels === 1) {
+          const coeffsView = new Float64Array(w.memory.buffer, coeffsPtr, n);
+          const approx = new Float64Array(half);
+          const detail = new Float64Array(half);
+          approx.set(coeffsView.subarray(0, half));
+          detail.set(coeffsView.subarray(half, n));
+          return { approx, detail };
+        }
+      } finally {
+        w.free(sigPtr);
+        w.free(coeffsPtr);
+        w.free(lengthsPtr);
+      }
+    }
+  }
+
   const approx = new Float64Array(half);
   const detail = new Float64Array(half);
 
@@ -188,6 +251,34 @@ export function idwtSingleLevel(
 ): Float64Array {
   const half = approx.length;
   const n = half * 2;
+
+  if (wavelet === "db4" && half > 0 && detail.length === half) {
+    const w = getSimulateWasmSync();
+    if (w) {
+      const coeffsPtr = w.alloc(n * 8);
+      const lengthsPtr = w.alloc(2 * 4);
+      const outPtr = w.alloc(n * 8);
+      try {
+        const coeffsIn = new Float64Array(w.memory.buffer, coeffsPtr, n);
+        coeffsIn.set(approx, 0);
+        coeffsIn.set(detail, half);
+        const lengthsIn = new Int32Array(w.memory.buffer, lengthsPtr, 2);
+        lengthsIn[0] = half;
+        lengthsIn[1] = half;
+        const outLen = w.dsp_dwt_db4_inverse(coeffsPtr, lengthsPtr, 1, outPtr);
+        if (outLen === n) {
+          const out = new Float64Array(n);
+          out.set(new Float64Array(w.memory.buffer, outPtr, n));
+          return out;
+        }
+      } finally {
+        w.free(coeffsPtr);
+        w.free(lengthsPtr);
+        w.free(outPtr);
+      }
+    }
+  }
+
   const out = new Float64Array(n);
 
   if (wavelet === "haar") {

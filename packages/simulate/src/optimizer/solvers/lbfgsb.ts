@@ -32,6 +32,7 @@
  */
 
 import { getDefaultWasmExports } from "@modelscript/runtime";
+import { getSimulateWasmSync } from "../../wasm/simulate-wasm.js";
 
 export interface LbfgsbOptions {
   /** Maximum number of stored displacement/gradient pairs (default: 8). */
@@ -126,7 +127,53 @@ export function lbfgsbSolve(
     const k = sHistory.length;
 
     let usedWasmTwoLoop = false;
-    if (n >= 16 || (k >= 2 && n >= 8)) {
+    const simWasm = n > 0 ? getSimulateWasmSync() : null;
+    if (simWasm) {
+      const kn = k * n;
+      const hasBounds = lowerBounds !== undefined || upperBounds !== undefined ? 1 : 0;
+      const sPtr = k > 0 ? simWasm.alloc(kn * 8) : 0;
+      const yPtr = k > 0 ? simWasm.alloc(kn * 8) : 0;
+      const rhoPtr = k > 0 ? simWasm.alloc(k * 8) : 0;
+      const gPtr = simWasm.alloc(n * 8);
+      const lbPtr = hasBounds ? simWasm.alloc(n * 8) : 0;
+      const ubPtr = hasBounds ? simWasm.alloc(n * 8) : 0;
+      const xPtr = hasBounds ? simWasm.alloc(n * 8) : 0;
+      const outDirPtr = simWasm.alloc(n * 8);
+      try {
+        if (k > 0) {
+          const sView = new Float64Array(simWasm.memory.buffer, sPtr, kn);
+          const yView = new Float64Array(simWasm.memory.buffer, yPtr, kn);
+          const rhoView = new Float64Array(simWasm.memory.buffer, rhoPtr, k);
+          for (let i = 0; i < k; i++) {
+            sView.set(sHistory[i]!, i * n);
+            yView.set(yHistory[i]!, i * n);
+            rhoView[i] = rhoHistory[i]!;
+          }
+        }
+        new Float64Array(simWasm.memory.buffer, gPtr, n).set(grad);
+        if (hasBounds) {
+          new Float64Array(simWasm.memory.buffer, lbPtr, n).set(lb);
+          new Float64Array(simWasm.memory.buffer, ubPtr, n).set(ub);
+          new Float64Array(simWasm.memory.buffer, xPtr, n).set(x);
+        }
+        const ok = simWasm.opt_lbfgs_two_loop(n, k, sPtr, yPtr, rhoPtr, gPtr, hasBounds, lbPtr, ubPtr, xPtr, outDirPtr);
+        if (ok === 1) {
+          d.set(new Float64Array(simWasm.memory.buffer, outDirPtr, n));
+          usedWasmTwoLoop = true;
+        }
+      } finally {
+        if (sPtr) simWasm.free(sPtr);
+        if (yPtr) simWasm.free(yPtr);
+        if (rhoPtr) simWasm.free(rhoPtr);
+        simWasm.free(gPtr);
+        if (lbPtr) simWasm.free(lbPtr);
+        if (ubPtr) simWasm.free(ubPtr);
+        if (xPtr) simWasm.free(xPtr);
+        simWasm.free(outDirPtr);
+      }
+    }
+
+    if (!usedWasmTwoLoop && (n >= 16 || (k >= 2 && n >= 8))) {
       const wasm = getDefaultWasmExports() as {
         memory?: WebAssembly.Memory;
         __new?: (size: number, id: number) => number;

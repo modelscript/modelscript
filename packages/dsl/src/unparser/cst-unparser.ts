@@ -113,7 +113,9 @@ export class CstUnparser {
     }
 
     const sourceCode =
-      (target.tree as unknown as { sourceCode?: string })?.sourceCode ?? target.tree?.rootNode?.text ?? "";
+      (target.tree as unknown as { sourceCode?: string })?.sourceCode ??
+      target.tree?.rootNode?.text ??
+      (typeof target.text === "string" && target.startIndex === 0 ? target.text : "");
 
     // 1. Direct Node Replacement
     if (patch.replaceText !== undefined) {
@@ -428,9 +430,30 @@ export class CstUnparser {
       }
     }
 
+    const peerTypes = new Set<string>();
+    for (const n of delSet) {
+      if (n.type) peerTypes.add(n.type);
+    }
+    const isListPeer = (ch: SyntaxNode): boolean =>
+      delSet.has(ch) || Boolean(ch.type && ch.type !== "," && peerTypes.size > 0 && peerTypes.has(ch.type));
+
+    const hasSurvivingPeerAfterIdx = (fromIdx: number): boolean => {
+      for (let j = fromIdx + 1; j < target.children.length; j++) {
+        const next = target.children[j]!;
+        if (isListPeer(next) && !delSet.has(next)) return true;
+      }
+      return false;
+    };
+
+    let seenAnyListPeer = false;
+    let emittedSurvivingPeer = false;
+    let commaEmittedSincePeer = false;
+
     // Walk all immediate children in order
     for (let cIdx = 0; cIdx < target.children.length; cIdx++) {
       const child = target.children[cIdx]!;
+      const childIsComma = child.type === "," || child.text === ",";
+      const childIsPeer = isListPeer(child);
 
       // Start insertions before first child
       if (cIdx === 0 && startIns.length > 0) {
@@ -457,9 +480,53 @@ export class CstUnparser {
         endIns.length = 0; // consumed
       }
 
+      // Handle explicit ',' token children inside comma-separated peer lists
+      if (delSet.size > 0 && childIsComma && (seenAnyListPeer || hasSurvivingPeerAfterIdx(cIdx))) {
+        const keepComma = emittedSurvivingPeer && hasSurvivingPeerAfterIdx(cIdx) && !commaEmittedSincePeer;
+        if (keepComma) {
+          if (child.startIndex > cursor) {
+            result += sourceCode.substring(cursor, child.startIndex);
+          }
+          result += ",";
+          cursor = child.endIndex;
+          // Preserve spacing right after kept comma if the next child was deleted
+          const nextChild = target.children[cIdx + 1];
+          if (nextChild && delSet.has(nextChild) && nextChild.startIndex > cursor) {
+            result += sourceCode.substring(cursor, nextChild.startIndex);
+            cursor = nextChild.startIndex;
+          }
+          commaEmittedSincePeer = true;
+        } else {
+          // Drop redundant comma and adjacent horizontal spacing around it
+          cursor = child.endIndex;
+          while (cursor < target.endIndex && (sourceCode[cursor] === " " || sourceCode[cursor] === "\t")) {
+            cursor++;
+          }
+        }
+        continue;
+      }
+
       if (child.startIndex > cursor) {
-        // Append verbatim trivia between previous child and this child
-        result += sourceCode.substring(cursor, child.startIndex);
+        const gap = sourceCode.substring(cursor, child.startIndex);
+        if (delSet.size > 0 && seenAnyListPeer && gap.includes(",")) {
+          const keepGapComma =
+            emittedSurvivingPeer &&
+            ((childIsPeer && !delSet.has(child)) || hasSurvivingPeerAfterIdx(cIdx)) &&
+            !commaEmittedSincePeer;
+          if (keepGapComma) {
+            result += gap;
+            commaEmittedSincePeer = true;
+          } else {
+            // Strip comma and surrounding horizontal space when adjacent list peer was deleted
+            const stripped = gap.replace(/^[ \t]*,[ \t]*/, "");
+            if (!(childIsPeer && delSet.has(child))) {
+              result += stripped;
+            }
+          }
+        } else if (!(childIsPeer && delSet.has(child))) {
+          // Append verbatim trivia between previous child and this child
+          result += gap;
+        }
       }
 
       // 'before' insertions
@@ -470,12 +537,23 @@ export class CstUnparser {
       }
 
       if (delSet.has(child)) {
+        seenAnyListPeer = true;
         // Skip deleted child
         cursor = child.endIndex;
       } else if (replacements.has(child)) {
+        if (childIsPeer) {
+          seenAnyListPeer = true;
+          emittedSurvivingPeer = true;
+          commaEmittedSincePeer = false;
+        }
         result += replacements.get(child)!;
         cursor = child.endIndex;
       } else {
+        if (childIsPeer) {
+          seenAnyListPeer = true;
+          emittedSurvivingPeer = true;
+          commaEmittedSincePeer = false;
+        }
         // Untouched child: emit verbatim from source
         result += sourceCode.substring(child.startIndex, child.endIndex);
         cursor = child.endIndex;
@@ -974,8 +1052,14 @@ export class CstUnparser {
   }
 
   /**
-   * Deletes a declaration using CST node boundaries (plus surrounding single-line indentation/newline
-   * cleanup when the declaration is the sole content on its line).
+   * Deletes a declaration using CST node boundaries:
+   * - If the target is one declarator inside a multi-declarator clause (e.g. `Resistor R1, R2;`),
+   *   deletes only that declarator and its adjacent `,` delimiter.
+   * - If the target is the sole declarator inside an enclosing wrapper clause/statement
+   *   (e.g. `component_clause` / `element` / `some_equation`), promotes up to the enclosing clause
+   *   and consumes any trailing `;`.
+   * - Expands to full-line deletion ONLY when the statement is the sole content on its line(s);
+   *   preserves sibling statements, comments, and enclosing `{ ... }` braces on shared lines.
    */
   static deleteDeclaration(
     source: string,
@@ -989,34 +1073,103 @@ export class CstUnparser {
       return null;
     }
 
-    const declNode = rootNode ? this.findBestNodeForSpan(rootNode, entry.startOffset, entry.endOffset) : null;
+    const chain = rootNode ? this.findNodeChainForSpan(rootNode, entry.startOffset, entry.endOffset) : [];
+    let declNode = chain.length > 0 ? chain[chain.length - 1]! : null;
+
+    const PROMOTABLE_WRAPPER_TYPES = new Set([
+      "declaration",
+      "component_declaration",
+      "component_declaration1",
+      "component_list",
+      "component_clause",
+      "component_clause1",
+      "element",
+      "some_equation",
+      "equation",
+      "equation_statement",
+      "statement",
+      "connection_statement",
+      "variable_declaration",
+    ]);
+
+    if (declNode && chain.length >= 2) {
+      for (let i = chain.length - 2; i >= 0; i--) {
+        const anc = chain[i]!;
+        const ancType = (anc.type || "").toLowerCase();
+        if (ancType === "error") break;
+
+        // Check if `anc` is a multi-declarator container holding multiple siblings of `declNode.type`
+        const kids = Array.isArray(anc.children) ? anc.children : [];
+        if (declNode.type) {
+          const sameTypeSiblings = kids.filter((k) => k && k.type === declNode!.type);
+          if (sameTypeSiblings.length > 1) {
+            return this.handleChildDeletions(anc, [declNode], source);
+          }
+        }
+
+        if (!PROMOTABLE_WRAPPER_TYPES.has(ancType)) {
+          break;
+        }
+        declNode = anc;
+      }
+    }
+
     let delStart = declNode && declNode.endIndex > declNode.startIndex ? declNode.startIndex : entry.startOffset;
     let delEnd = declNode && declNode.endIndex > declNode.startIndex ? declNode.endIndex : entry.endOffset;
 
-    // Expand across whole-line declaration whitespace/newline when sole statement on those lines
+    // Consume trailing `;` if the grammar placed `;` outside the promoted declaration/statement CST node
+    const ownSlice = source.slice(delStart, delEnd).trimEnd();
+    if (!ownSlice.endsWith(";") && !ownSlice.endsWith("}")) {
+      let semiScan = delEnd;
+      while (semiScan < source.length) {
+        const ch = source[semiScan];
+        if (ch === " " || ch === "\t" || ch === "\r" || ch === "\n") {
+          semiScan++;
+          continue;
+        }
+        if (ch === "/" && source[semiScan + 1] === "*") {
+          const closeIdx = source.indexOf("*/", semiScan + 2);
+          if (closeIdx === -1) break;
+          semiScan = closeIdx + 2;
+          continue;
+        }
+        break;
+      }
+      if (semiScan < source.length && source[semiScan] === ";") {
+        delEnd = semiScan + 1;
+      }
+    }
+
+    // Expand across whole-line declaration whitespace/newline ONLY when sole statement on those lines
     const lineStart = source.lastIndexOf("\n", Math.max(0, delStart - 1)) + 1;
     const leadingText = source.slice(lineStart, delStart);
-    if (/^[ \t]*$/.test(leadingText)) {
-      let afterEnd = delEnd;
-      while (afterEnd < source.length && (source[afterEnd] === " " || source[afterEnd] === "\t")) {
-        afterEnd++;
+    const atLineStart = /^[ \t]*$/.test(leadingText);
+
+    let afterEnd = delEnd;
+    while (afterEnd < source.length && (source[afterEnd] === " " || source[afterEnd] === "\t")) {
+      afterEnd++;
+    }
+    const atLineEnd = afterEnd === source.length || source[afterEnd] === "\r" || source[afterEnd] === "\n";
+
+    if (atLineStart && atLineEnd) {
+      delStart = lineStart;
+      if (source[afterEnd] === "\r" && source[afterEnd + 1] === "\r" && source[afterEnd + 2] === "\n") {
+        delEnd = afterEnd + 3;
+      } else if (source[afterEnd] === "\r" && source[afterEnd + 1] === "\n") {
+        delEnd = afterEnd + 2;
+      } else if (source[afterEnd] === "\n" || source[afterEnd] === "\r") {
+        delEnd = afterEnd + 1;
+      } else {
+        delEnd = afterEnd;
       }
-      if (source[afterEnd] === ";") {
-        afterEnd++;
-        while (afterEnd < source.length && (source[afterEnd] === " " || source[afterEnd] === "\t")) {
-          afterEnd++;
-        }
+    } else if (!atLineEnd && afterEnd > delEnd) {
+      delEnd = afterEnd;
+    } else if (!atLineStart) {
+      let trimPrev = delStart;
+      while (trimPrev > lineStart && (source[trimPrev - 1] === " " || source[trimPrev - 1] === "\t")) {
+        trimPrev--;
       }
-      if (afterEnd === source.length || source[afterEnd] === "\r" || source[afterEnd] === "\n") {
-        delStart = lineStart;
-        if (source[afterEnd] === "\r" && source[afterEnd + 1] === "\n") {
-          delEnd = afterEnd + 2;
-        } else if (source[afterEnd] === "\n" || source[afterEnd] === "\r") {
-          delEnd = afterEnd + 1;
-        } else {
-          delEnd = afterEnd;
-        }
-      }
+      delStart = trimPrev;
     }
 
     if (declNode && declNode.startIndex === delStart && declNode.endIndex === delEnd && declNode.startPosition) {
@@ -1038,6 +1191,28 @@ export class CstUnparser {
       startIndex: delStart,
       endIndex: delEnd,
     };
+  }
+
+  private static findNodeChainForSpan(root: SyntaxNode, startOffset: number, endOffset: number): SyntaxNode[] {
+    if (root.startIndex > startOffset || root.endIndex < endOffset) return [];
+    const chain: SyntaxNode[] = [root];
+    let curr: SyntaxNode = root;
+    for (;;) {
+      const kids = Array.isArray(curr.children) ? curr.children : [];
+      let nextMatch: SyntaxNode | null = null;
+      for (const ch of kids) {
+        if (!ch || ch.type === "ERROR") continue;
+        if (ch.startIndex <= startOffset && ch.endIndex >= endOffset && ch.endIndex > ch.startIndex) {
+          if (!nextMatch || ch.endIndex - ch.startIndex <= nextMatch.endIndex - nextMatch.startIndex) {
+            nextMatch = ch;
+          }
+        }
+      }
+      if (!nextMatch || nextMatch === curr) break;
+      chain.push(nextMatch);
+      curr = nextMatch;
+    }
+    return chain;
   }
 
   private static findBestNodeForSpan(root: SyntaxNode, startOffset: number, endOffset: number): SyntaxNode | null {

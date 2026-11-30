@@ -136,8 +136,8 @@ const OverlaySvgChart: React.FC<{
       }}
     >
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 4 }}>
-        <span style={{ fontSize: 12, fontWeight: 600 }}>{title}</span>
-        <div style={{ display: "flex", gap: 10, fontSize: 11, color: textFill }}>
+        <span style={{ fontSize: 13, fontWeight: 600 }}>{title}</span>
+        <div style={{ display: "flex", gap: 10, fontSize: 12, color: textFill }}>
           <span style={{ color: "#f59e0b" }}>● Measured (COMTRADE/CSV)</span>
           <span style={{ color: "#0ea5e9" }}>━ Calibrated Model</span>
         </div>
@@ -445,7 +445,7 @@ export const EditorCalibrationPanel: React.FC<EditorCalibrationPanelProps> = ({
     border: `1px solid ${borderCol}`,
     borderRadius: 5,
     padding: "4px 8px",
-    fontSize: 12,
+    fontSize: 13,
   };
 
   return (
@@ -458,13 +458,13 @@ export const EditorCalibrationPanel: React.FC<EditorCalibrationPanelProps> = ({
         display: "flex",
         flexDirection: "column",
         gap: 14,
-        fontSize: 12,
+        fontSize: 13,
       }}
     >
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
         <div>
           <div style={{ fontSize: 14, fontWeight: 600 }}>In-Browser Parameter Calibration</div>
-          <div style={{ fontSize: 11, color: mutedText }}>
+          <div style={{ fontSize: 12, color: mutedText }}>
             Fit Modelica parameters to IEEE COMTRADE (.cff) disturbance records or CSV measurements using WASM DAE
             simulation.
           </div>
@@ -492,7 +492,7 @@ export const EditorCalibrationPanel: React.FC<EditorCalibrationPanelProps> = ({
         }}
       >
         <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-          <span style={{ fontWeight: 600, fontSize: 11, color: mutedText }}>Target Modelica Model</span>
+          <span style={{ fontWeight: 600, fontSize: 12, color: mutedText }}>Target Modelica Model</span>
           <select value={selectedModelFile} onChange={(e) => setSelectedModelFile(e.target.value)} style={inputStyle}>
             {modelicaFiles.map((f) => (
               <option key={f} value={f}>
@@ -503,7 +503,7 @@ export const EditorCalibrationPanel: React.FC<EditorCalibrationPanelProps> = ({
         </label>
 
         <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-          <span style={{ fontWeight: 600, fontSize: 11, color: mutedText }}>Measurement Data (.cff / .csv)</span>
+          <span style={{ fontWeight: 600, fontSize: 12, color: mutedText }}>Measurement Data (.cff / .csv)</span>
           <div style={{ display: "flex", gap: 6 }}>
             <select
               value={uploadedDataset ? "__uploaded__" : selectedDatasetFile}
@@ -538,7 +538,7 @@ export const EditorCalibrationPanel: React.FC<EditorCalibrationPanelProps> = ({
 
         {isComtrade && (
           <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-            <span style={{ fontWeight: 600, fontSize: 11, color: mutedText }}>COMTRADE Signal Extraction</span>
+            <span style={{ fontWeight: 600, fontSize: 12, color: mutedText }}>COMTRADE Signal Extraction</span>
             <select
               value={comtradeMode}
               onChange={(e) => setComtradeMode(e.target.value as "raw" | "phasor")}
@@ -552,14 +552,14 @@ export const EditorCalibrationPanel: React.FC<EditorCalibrationPanelProps> = ({
 
         <div style={{ display: "flex", gap: 8 }}>
           <label style={{ display: "flex", flexDirection: "column", gap: 4, flex: 1 }}>
-            <span style={{ fontWeight: 600, fontSize: 11, color: mutedText }}>Optimizer</span>
+            <span style={{ fontWeight: 600, fontSize: 12, color: mutedText }}>Optimizer</span>
             <select value={method} onChange={(e) => setMethod(e.target.value as "lm" | "sqp")} style={inputStyle}>
               <option value="lm">Levenberg-Marquardt (LM)</option>
               <option value="sqp">SQP (Bounded)</option>
             </select>
           </label>
           <label style={{ display: "flex", flexDirection: "column", gap: 4, width: 84 }}>
-            <span style={{ fontWeight: 600, fontSize: 11, color: mutedText }}>Max Iter</span>
+            <span style={{ fontWeight: 600, fontSize: 12, color: mutedText }}>Max Iter</span>
             <input
               type="number"
               min={5}
@@ -576,7 +576,7 @@ export const EditorCalibrationPanel: React.FC<EditorCalibrationPanelProps> = ({
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: 12 }}>
         {/* Parameters to Optimize */}
         <div style={{ border: `1px solid ${borderCol}`, borderRadius: 6, padding: 10 }}>
-          <div style={{ fontWeight: 600, marginBottom: 8 }}>Parameters to Calibrate</div>
+          <div style={{ fontWeight: 600, fontSize: 14, marginBottom: 8 }}>Parameters to Calibrate</div>
           {parsedParams.length === 0 ? (
             <div style={{ color: mutedText }}>No `parameter Real` declarations found in {selectedModelFile}.</div>
           ) : (
@@ -589,7 +589,7 @@ export const EditorCalibrationPanel: React.FC<EditorCalibrationPanelProps> = ({
                     onChange={(e) => setSelectedParams((prev) => ({ ...prev, [p.name]: e.target.checked }))}
                   />
                   <span style={{ fontFamily: "monospace", minWidth: 80, fontWeight: 600 }}>{p.name}</span>
-                  <span style={{ color: mutedText, fontSize: 11, minWidth: 44 }}>= {p.value}</span>
+                  <span style={{ color: mutedText, fontSize: 12, minWidth: 44 }}>= {p.value}</span>
                   <input
                     type="text"
                     aria-label={`${p.name} min`}
@@ -625,7 +625,7 @@ export const EditorCalibrationPanel: React.FC<EditorCalibrationPanelProps> = ({
 
         {/* Channel Mapping */}
         <div style={{ border: `1px solid ${borderCol}`, borderRadius: 6, padding: 10 }}>
-          <div style={{ fontWeight: 600, marginBottom: 8 }}>Channel → Model Variable Mapping</div>
+          <div style={{ fontWeight: 600, fontSize: 14, marginBottom: 8 }}>Channel → Model Variable Mapping</div>
           {channels.length === 0 ? (
             <div style={{ color: mutedText }}>Select a COMTRADE (.cff) or CSV file to inspect channels.</div>
           ) : (
@@ -730,7 +730,7 @@ export const EditorCalibrationPanel: React.FC<EditorCalibrationPanelProps> = ({
                     style={{
                       display: "flex",
                       justifyContent: "space-between",
-                      fontSize: 11,
+                      fontSize: 12,
                       color: mutedText,
                       marginBottom: 4,
                     }}
@@ -750,7 +750,7 @@ export const EditorCalibrationPanel: React.FC<EditorCalibrationPanelProps> = ({
             })()}
 
           {/* Parameter Comparison Table */}
-          <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12 }}>
+          <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
             <thead>
               <tr style={{ borderBottom: `1px solid ${borderCol}`, textAlign: "left", color: mutedText }}>
                 <th style={{ padding: "4px 8px" }}>Parameter</th>

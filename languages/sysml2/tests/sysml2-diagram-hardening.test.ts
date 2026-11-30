@@ -218,4 +218,61 @@ describe("SysML v2 Diagram Views, Edits & Sidecar Hardening", () => {
     const parsed = JSON.parse(res.sidecarContent!);
     assert.ok(parsed.connections["a.out→b.in"], "Saved layout key should resolve n_s1.out->n_s2.in to a.out→b.in");
   });
+
+  it("deletes SysML2 elements and connections without substring collisions (p1 vs p10) or wiping shared-line braces", async () => {
+    const { computeSysML2ElementDelete, computeSysML2ConnectionDelete } = await import("../src/diagram/edits.js");
+
+    const applyEdits = (
+      text: string,
+      edits: Array<{
+        range: { start: { line: number; character: number }; end: { line: number; character: number } };
+        newText: string;
+      }>,
+    ) => {
+      const lines = text.split("\n");
+      const sorted = [...edits].sort((a, b) =>
+        b.range.start.line !== a.range.start.line
+          ? b.range.start.line - a.range.start.line
+          : b.range.start.character - a.range.start.character,
+      );
+      for (const e of sorted) {
+        const before = (lines[e.range.start.line] ?? "").slice(0, e.range.start.character);
+        const after = (lines[e.range.end.line] ?? "").slice(e.range.end.character);
+        const rep = e.newText.split("\n");
+        rep[0] = before + rep[0];
+        rep[rep.length - 1] += after;
+        lines.splice(e.range.start.line, Math.max(0, e.range.end.line - e.range.start.line + 1), ...rep);
+      }
+      return lines.join("\n");
+    };
+
+    // 1. Substring safety: deleting `p1` must NOT delete connection referencing `p10`
+    const subDoc = `package SubTest {
+  part p1 : A;
+  part p10 : A;
+  part b : B;
+  connection c1 connect p1.out to b.in;
+  connection c10 connect p10.out to b.in;
+}`;
+    const afterDelP1 = applyEdits(subDoc, computeSysML2ElementDelete(subDoc, ["p1"], null));
+    assert.ok(!afterDelP1.includes("part p1 : A;"), "p1 must be removed");
+    assert.ok(!afterDelP1.includes("connection c1 "), "connection c1 referencing p1 must be removed");
+    assert.ok(afterDelP1.includes("part p10 : A;"), "p10 must remain");
+    assert.ok(
+      afterDelP1.includes("connection c10 connect p10.out to b.in;"),
+      "connection c10 referencing p10 must NOT be deleted",
+    );
+
+    const afterDelConn = applyEdits(subDoc, computeSysML2ConnectionDelete(subDoc, "p1", "b", null));
+    assert.ok(!afterDelConn.includes("connection c1 "), "c1 must be removed");
+    assert.ok(afterDelConn.includes("connection c10 connect p10.out to b.in;"), "c10 must remain untouched");
+
+    // 2. Shared-line block safety: deleting `a` in `package P { part a : A; part b : B; }` preserves `{`, `}`, and `b`
+    const oneLineDoc = `package P { part a : A; part b : B; }`;
+    const afterInlineDel = applyEdits(oneLineDoc, computeSysML2ElementDelete(oneLineDoc, ["a"], null));
+    assert.ok(afterInlineDel.includes("package P {"), `opening brace must be preserved: ${afterInlineDel}`);
+    assert.ok(afterInlineDel.includes("part b : B;"), `sibling part b must be preserved: ${afterInlineDel}`);
+    assert.ok(afterInlineDel.includes("}"), `closing brace must be preserved: ${afterInlineDel}`);
+    assert.ok(!afterInlineDel.includes("part a : A;"), `part a must be deleted: ${afterInlineDel}`);
+  });
 });

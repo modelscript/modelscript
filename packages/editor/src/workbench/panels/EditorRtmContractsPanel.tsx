@@ -483,7 +483,7 @@ export const EditorRtmContractsPanel: React.FC<EditorRtmContractsPanelProps> = (
             <span
               style={{
                 fontWeight: 600,
-                fontSize: 12,
+                fontSize: 13,
                 color: colors.fg,
                 overflow: "hidden",
                 textOverflow: "ellipsis",
@@ -495,7 +495,7 @@ export const EditorRtmContractsPanel: React.FC<EditorRtmContractsPanelProps> = (
             {node.role && (
               <span
                 style={{
-                  fontSize: 10,
+                  fontSize: 12,
                   fontWeight: 600,
                   textTransform: "uppercase",
                   padding: "1px 5px",
@@ -510,7 +510,7 @@ export const EditorRtmContractsPanel: React.FC<EditorRtmContractsPanelProps> = (
             )}
           </div>
           {node.line !== undefined && (
-            <span style={{ fontSize: 10, color: colors.fgMuted, fontFamily: "monospace", flexShrink: 0 }}>
+            <span style={{ fontSize: 12, color: colors.fgMuted, fontFamily: "monospace", flexShrink: 0 }}>
               L{node.line}
             </span>
           )}
@@ -522,7 +522,7 @@ export const EditorRtmContractsPanel: React.FC<EditorRtmContractsPanelProps> = (
               <div>
                 <div
                   style={{
-                    fontSize: 10,
+                    fontSize: 12,
                     fontWeight: 600,
                     textTransform: "uppercase",
                     letterSpacing: "0.04em",
@@ -532,7 +532,7 @@ export const EditorRtmContractsPanel: React.FC<EditorRtmContractsPanelProps> = (
                 >
                   Assumptions ({node.assumptions.length})
                 </div>
-                <ul style={{ margin: 0, paddingLeft: 16, fontSize: 11, fontFamily: "monospace" }}>
+                <ul style={{ margin: 0, paddingLeft: 16, fontSize: 12, fontFamily: "monospace" }}>
                   {node.assumptions.map((expr, idx) => (
                     <li key={idx} style={{ color: colors.fg, marginBottom: 2 }}>
                       {expr}
@@ -545,7 +545,7 @@ export const EditorRtmContractsPanel: React.FC<EditorRtmContractsPanelProps> = (
               <div>
                 <div
                   style={{
-                    fontSize: 10,
+                    fontSize: 12,
                     fontWeight: 600,
                     textTransform: "uppercase",
                     letterSpacing: "0.04em",
@@ -555,7 +555,7 @@ export const EditorRtmContractsPanel: React.FC<EditorRtmContractsPanelProps> = (
                 >
                   Guarantees ({node.guarantees.length})
                 </div>
-                <ul style={{ margin: 0, paddingLeft: 16, fontSize: 11, fontFamily: "monospace" }}>
+                <ul style={{ margin: 0, paddingLeft: 16, fontSize: 12, fontFamily: "monospace" }}>
                   {node.guarantees.map((expr, idx) => (
                     <li key={idx} style={{ color: colors.fg, marginBottom: 2 }}>
                       {expr}
@@ -586,7 +586,7 @@ export const EditorRtmContractsPanel: React.FC<EditorRtmContractsPanelProps> = (
             border: `1px solid ${getStatusColors("failed", isDark).border}`,
             backgroundColor: getStatusColors("failed", isDark).bg,
             color: getStatusColors("failed", isDark).fg,
-            fontSize: 12,
+            fontSize: 13,
           }}
         >
           Failed to load requirements: {errors.requirements}
@@ -596,7 +596,7 @@ export const EditorRtmContractsPanel: React.FC<EditorRtmContractsPanelProps> = (
 
     if (!loading && requirements.length === 0) {
       return (
-        <div style={{ padding: "24px 12px", textAlign: "center", color: colors.fgMuted, fontSize: 12 }}>
+        <div style={{ padding: "24px 12px", textAlign: "center", color: colors.fgMuted, fontSize: 13 }}>
           No requirements found for this document.
         </div>
       );
@@ -612,12 +612,12 @@ export const EditorRtmContractsPanel: React.FC<EditorRtmContractsPanelProps> = (
           style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}
         >
           <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-            <span style={{ fontSize: 11, color: colors.fgMuted }}>
+            <span style={{ fontSize: 12, color: colors.fgMuted }}>
               Total: <strong style={{ color: colors.fg }}>{requirements.length}</strong>
             </span>
             <span
               style={{
-                fontSize: 10,
+                fontSize: 12,
                 fontWeight: 600,
                 padding: "1px 6px",
                 borderRadius: 999,
@@ -631,7 +631,7 @@ export const EditorRtmContractsPanel: React.FC<EditorRtmContractsPanelProps> = (
             </span>
             <span
               style={{
-                fontSize: 10,
+                fontSize: 12,
                 fontWeight: 600,
                 padding: "1px 6px",
                 borderRadius: 999,
@@ -645,7 +645,7 @@ export const EditorRtmContractsPanel: React.FC<EditorRtmContractsPanelProps> = (
             </span>
             <span
               style={{
-                fontSize: 10,
+                fontSize: 12,
                 fontWeight: 600,
                 padding: "1px 6px",
                 borderRadius: 999,
@@ -666,7 +666,7 @@ export const EditorRtmContractsPanel: React.FC<EditorRtmContractsPanelProps> = (
             placeholder="Filter requirements..."
             aria-label="Filter requirements"
             style={{
-              fontSize: 11,
+              fontSize: 13,
               padding: "3px 8px",
               borderRadius: 5,
               border: `1px solid ${colors.border}`,
@@ -679,7 +679,7 @@ export const EditorRtmContractsPanel: React.FC<EditorRtmContractsPanelProps> = (
         </div>
 
         {filteredRequirements.length === 0 ? (
-          <div style={{ padding: "16px 8px", textAlign: "center", color: colors.fgMuted, fontSize: 12 }}>
+          <div style={{ padding: "16px 8px", textAlign: "center", color: colors.fgMuted, fontSize: 13 }}>
             No requirements match "{filterText}".
           </div>
         ) : (
@@ -728,7 +728,7 @@ export const EditorRtmContractsPanel: React.FC<EditorRtmContractsPanelProps> = (
                     <div style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0 }}>
                       <span
                         style={{
-                          fontSize: 10,
+                          fontSize: 12,
                           fontFamily: "monospace",
                           fontWeight: 600,
                           color: colors.accent,
@@ -742,7 +742,7 @@ export const EditorRtmContractsPanel: React.FC<EditorRtmContractsPanelProps> = (
                       </span>
                       <span
                         style={{
-                          fontSize: 12,
+                          fontSize: 13,
                           fontWeight: 600,
                           color: colors.fg,
                           overflow: "hidden",
@@ -756,11 +756,11 @@ export const EditorRtmContractsPanel: React.FC<EditorRtmContractsPanelProps> = (
 
                     <div style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0 }}>
                       {line !== undefined && (
-                        <span style={{ fontSize: 10, color: colors.fgMuted, fontFamily: "monospace" }}>L{line}</span>
+                        <span style={{ fontSize: 12, color: colors.fgMuted, fontFamily: "monospace" }}>L{line}</span>
                       )}
                       <span
                         style={{
-                          fontSize: 10,
+                          fontSize: 12,
                           fontWeight: 600,
                           padding: "1px 6px",
                           borderRadius: 999,
@@ -774,7 +774,7 @@ export const EditorRtmContractsPanel: React.FC<EditorRtmContractsPanelProps> = (
                     </div>
                   </div>
 
-                  {text && <div style={{ fontSize: 11, color: colors.fgMuted, lineHeight: 1.4 }}>{text}</div>}
+                  {text && <div style={{ fontSize: 12, color: colors.fgMuted, lineHeight: 1.4 }}>{text}</div>}
 
                   {(tier || margin !== undefined || peakValue !== undefined || limitValue !== undefined) && (
                     <div
@@ -783,7 +783,7 @@ export const EditorRtmContractsPanel: React.FC<EditorRtmContractsPanelProps> = (
                         alignItems: "center",
                         gap: 10,
                         flexWrap: "wrap",
-                        fontSize: 10,
+                        fontSize: 12,
                         color: colors.fgMuted,
                         fontFamily: "monospace",
                       }}
@@ -813,7 +813,7 @@ export const EditorRtmContractsPanel: React.FC<EditorRtmContractsPanelProps> = (
             border: `1px solid ${getStatusColors("failed", isDark).border}`,
             backgroundColor: getStatusColors("failed", isDark).bg,
             color: getStatusColors("failed", isDark).fg,
-            fontSize: 12,
+            fontSize: 13,
           }}
         >
           Failed to load traceability matrix: {errors.rtm}
@@ -830,7 +830,7 @@ export const EditorRtmContractsPanel: React.FC<EditorRtmContractsPanelProps> = (
 
     if (!loading && rtmRows.length === 0 && rtmCols.length === 0) {
       return (
-        <div style={{ padding: "24px 12px", textAlign: "center", color: colors.fgMuted, fontSize: 12 }}>
+        <div style={{ padding: "24px 12px", textAlign: "center", color: colors.fgMuted, fontSize: 13 }}>
           No traceability matrix elements found for this document.
         </div>
       );
@@ -858,7 +858,7 @@ export const EditorRtmContractsPanel: React.FC<EditorRtmContractsPanelProps> = (
             borderRadius: 6,
             border: `1px solid ${colors.border}`,
             backgroundColor: colors.bgMuted,
-            fontSize: 11,
+            fontSize: 12,
           }}
         >
           <span style={{ color: colors.fgMuted }}>
@@ -907,7 +907,7 @@ export const EditorRtmContractsPanel: React.FC<EditorRtmContractsPanelProps> = (
               width: "100%",
               borderCollapse: "separate",
               borderSpacing: 0,
-              fontSize: 11,
+              fontSize: 12,
               color: colors.fg,
             }}
           >
@@ -987,7 +987,7 @@ export const EditorRtmContractsPanel: React.FC<EditorRtmContractsPanelProps> = (
                         <span
                           style={{
                             marginLeft: 6,
-                            fontSize: 10,
+                            fontSize: 12,
                             color: colors.fgMuted,
                             fontFamily: "monospace",
                           }}
@@ -1024,7 +1024,7 @@ export const EditorRtmContractsPanel: React.FC<EditorRtmContractsPanelProps> = (
                                 minWidth: 20,
                                 padding: "1px 5px",
                                 borderRadius: 4,
-                                fontSize: 10,
+                                fontSize: 12,
                                 fontWeight: 700,
                                 backgroundColor: statusStyle.bg,
                                 color: statusStyle.fg,
@@ -1060,7 +1060,7 @@ export const EditorRtmContractsPanel: React.FC<EditorRtmContractsPanelProps> = (
             border: `1px solid ${getStatusColors("failed", isDark).border}`,
             backgroundColor: getStatusColors("failed", isDark).bg,
             color: getStatusColors("failed", isDark).fg,
-            fontSize: 12,
+            fontSize: 13,
           }}
         >
           Failed to load contract hierarchy: {errMsg}
@@ -1070,7 +1070,7 @@ export const EditorRtmContractsPanel: React.FC<EditorRtmContractsPanelProps> = (
 
     if (!loading && normalizedContracts.nodes.length === 0) {
       return (
-        <div style={{ padding: "24px 12px", textAlign: "center", color: colors.fgMuted, fontSize: 12 }}>
+        <div style={{ padding: "24px 12px", textAlign: "center", color: colors.fgMuted, fontSize: 13 }}>
           {normalizedContracts.summary ?? "No assume-guarantee contracts found for this document."}
         </div>
       );
@@ -1083,7 +1083,7 @@ export const EditorRtmContractsPanel: React.FC<EditorRtmContractsPanelProps> = (
             {normalizedContracts.isCompatible !== undefined && (
               <span
                 style={{
-                  fontSize: 10,
+                  fontSize: 12,
                   fontWeight: 600,
                   padding: "2px 7px",
                   borderRadius: 999,
@@ -1099,7 +1099,7 @@ export const EditorRtmContractsPanel: React.FC<EditorRtmContractsPanelProps> = (
             {normalizedContracts.isRefined !== undefined && (
               <span
                 style={{
-                  fontSize: 10,
+                  fontSize: 12,
                   fontWeight: 600,
                   padding: "2px 7px",
                   borderRadius: 999,
@@ -1124,7 +1124,7 @@ export const EditorRtmContractsPanel: React.FC<EditorRtmContractsPanelProps> = (
               border: `1px solid ${getStatusColors("failed", isDark).border}`,
               backgroundColor: getStatusColors("failed", isDark).bg,
               color: getStatusColors("failed", isDark).fg,
-              fontSize: 11,
+              fontSize: 12,
             }}
           >
             {normalizedContracts.compatibilityViolations.map((v, idx) => (
@@ -1157,6 +1157,7 @@ export const EditorRtmContractsPanel: React.FC<EditorRtmContractsPanelProps> = (
         backgroundColor: colors.bg,
         color: colors.fg,
         fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif',
+        fontSize: 13,
       }}
     >
       <div
@@ -1184,7 +1185,7 @@ export const EditorRtmContractsPanel: React.FC<EditorRtmContractsPanelProps> = (
                   alignItems: "center",
                   gap: 5,
                   padding: "4px 9px",
-                  fontSize: 11,
+                  fontSize: 13,
                   fontWeight: active ? 600 : 500,
                   borderRadius: 6,
                   border: `1px solid ${active ? colors.accent : colors.border}`,
@@ -1196,7 +1197,7 @@ export const EditorRtmContractsPanel: React.FC<EditorRtmContractsPanelProps> = (
                 <span>{tab.label}</span>
                 <span
                   style={{
-                    fontSize: 10,
+                    fontSize: 12,
                     padding: "0 5px",
                     borderRadius: 999,
                     backgroundColor: active ? colors.accent : colors.bgMuted,
@@ -1216,7 +1217,7 @@ export const EditorRtmContractsPanel: React.FC<EditorRtmContractsPanelProps> = (
           disabled={loading}
           style={{
             padding: "4px 10px",
-            fontSize: 11,
+            fontSize: 13,
             fontWeight: 500,
             borderRadius: 6,
             border: `1px solid ${colors.border}`,
@@ -1232,7 +1233,7 @@ export const EditorRtmContractsPanel: React.FC<EditorRtmContractsPanelProps> = (
 
       <div style={{ flex: 1, minHeight: 0, overflowY: "auto", padding: 10 }}>
         {loading && requirements.length === 0 && !rtmMatrix && !contractHierarchy ? (
-          <div style={{ padding: "24px 12px", textAlign: "center", color: colors.fgMuted, fontSize: 12 }}>
+          <div style={{ padding: "24px 12px", textAlign: "center", color: colors.fgMuted, fontSize: 13 }}>
             Loading requirements, traceability matrix, and contracts...
           </div>
         ) : activeTab === "requirements" ? (

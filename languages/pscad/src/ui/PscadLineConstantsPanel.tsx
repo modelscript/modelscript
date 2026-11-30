@@ -123,8 +123,8 @@ export const PscadLineConstantsPanel: React.FC<PscadLineConstantsPanelProps> = (
         {
           type: "addComponent",
           defn: mode === "cable" ? "master:cable" : "master:tline",
-          x: 240,
-          y: 160,
+          x: 234,
+          y: 162,
           params: {
             Name: mode === "cable" ? "Cable1" : "TLine1",
             length: String(lengthKm),

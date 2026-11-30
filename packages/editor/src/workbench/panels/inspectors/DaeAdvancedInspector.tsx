@@ -822,7 +822,7 @@ export const DaeAdvancedInspector: React.FC<DaeAdvancedInspectorProps> = ({
   const unitMismatchCount = unitChecks.filter((u) => !u.isHomogeneous).length;
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+    <div style={{ display: "flex", flexDirection: "column", gap: 16, fontSize: 13 }}>
       {/* Sub-navigation */}
       <InspectorTabs
         ariaLabel="DAE advanced inspector views"
@@ -843,10 +843,10 @@ export const DaeAdvancedInspector: React.FC<DaeAdvancedInspectorProps> = ({
       />
 
       {subView === "pantelides" && (
-        <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))", gap: 10 }}>
-            <div style={{ padding: 12, borderRadius: 8, border: `1px solid ${borderCol}`, backgroundColor: cardBg }}>
-              <div style={{ fontSize: 11, color: textMuted, fontWeight: 600 }}>DIFFERENTIAL INDEX</div>
+        <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))", gap: 12 }}>
+            <div style={{ padding: 14, borderRadius: 8, border: `1px solid ${borderCol}`, backgroundColor: cardBg }}>
+              <div style={{ fontSize: 12, color: textMuted, fontWeight: 600 }}>DIFFERENTIAL INDEX</div>
               <div
                 style={{
                   fontSize: 20,
@@ -857,7 +857,7 @@ export const DaeAdvancedInspector: React.FC<DaeAdvancedInspectorProps> = ({
               >
                 Index-{pantelides.estimatedIndex} DAE
               </div>
-              <div style={{ fontSize: 11, color: textMuted }}>
+              <div style={{ fontSize: 12, color: textMuted, marginTop: 2 }}>
                 {pantelides.estimatedIndex > 1
                   ? "Holonomic state constraint requires Pantelides differentiation"
                   : pantelides.estimatedIndex === 1
@@ -865,8 +865,8 @@ export const DaeAdvancedInspector: React.FC<DaeAdvancedInspectorProps> = ({
                     : "Pure explicit ODE / algebraic system"}
               </div>
             </div>
-            <div style={{ padding: 12, borderRadius: 8, border: `1px solid ${borderCol}`, backgroundColor: cardBg }}>
-              <div style={{ fontSize: 11, color: textMuted, fontWeight: 600 }}>DIFFERENTIATED STATES (ẋ)</div>
+            <div style={{ padding: 14, borderRadius: 8, border: `1px solid ${borderCol}`, backgroundColor: cardBg }}>
+              <div style={{ fontSize: 12, color: textMuted, fontWeight: 600 }}>DIFFERENTIATED STATES (ẋ)</div>
               <div
                 style={{
                   fontSize: 20,
@@ -879,51 +879,52 @@ export const DaeAdvancedInspector: React.FC<DaeAdvancedInspectorProps> = ({
               </div>
               <div
                 style={{
-                  fontSize: 11,
+                  fontSize: 12,
                   color: textMuted,
                   fontFamily: "monospace",
                   overflow: "hidden",
                   textOverflow: "ellipsis",
                   whiteSpace: "nowrap",
+                  marginTop: 2,
                 }}
               >
                 {pantelides.states.join(", ") || "None"}
               </div>
             </div>
-            <div style={{ padding: 12, borderRadius: 8, border: `1px solid ${borderCol}`, backgroundColor: cardBg }}>
-              <div style={{ fontSize: 11, color: textMuted, fontWeight: 600 }}>ALGEBRAIC UNKNOWNS</div>
+            <div style={{ padding: 14, borderRadius: 8, border: `1px solid ${borderCol}`, backgroundColor: cardBg }}>
+              <div style={{ fontSize: 12, color: textMuted, fontWeight: 600 }}>ALGEBRAIC UNKNOWNS</div>
               <div style={{ fontSize: 20, fontWeight: 800, color: "#a371f7", fontFamily: "monospace" }}>
                 {pantelides.algebraicVars.length}
               </div>
-              <div style={{ fontSize: 11, color: textMuted }}>Zero-derivative continuous variables</div>
+              <div style={{ fontSize: 12, color: textMuted, marginTop: 2 }}>Zero-derivative continuous variables</div>
             </div>
           </div>
 
-          <div style={{ padding: 14, borderRadius: 8, border: `1px solid ${borderCol}`, backgroundColor: cardBg }}>
-            <div style={{ fontWeight: 700, fontSize: 12, marginBottom: 8 }}>
+          <div style={{ padding: 16, borderRadius: 8, border: `1px solid ${borderCol}`, backgroundColor: cardBg }}>
+            <div style={{ fontWeight: 700, fontSize: 13, marginBottom: 10 }}>
               Algebraic Equations & Pantelides Constraint Graph ({pantelides.constraintEqs.length})
             </div>
             {pantelides.constraintEqs.length === 0 ? (
-              <div style={{ fontSize: 12, color: textMuted }}>
+              <div style={{ fontSize: 13, color: textMuted }}>
                 All active continuous equations contain explicit state derivatives — Index-0 ODE structure.
               </div>
             ) : (
-              <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+              <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
                 {pantelides.constraintEqs.map((c, idx) => (
                   <div
                     key={idx}
                     onClick={() => onRevealLine?.(c.line)}
                     style={{
-                      padding: "7px 10px",
+                      padding: "8px 12px",
                       borderRadius: 6,
                       border: `1px solid ${borderCol}`,
                       display: "flex",
                       justifyContent: "space-between",
                       alignItems: "center",
-                      gap: 10,
+                      gap: 12,
                       cursor: "pointer",
                       fontFamily: "monospace",
-                      fontSize: 11,
+                      fontSize: 12,
                     }}
                   >
                     <span style={{ color: textPrimary, overflow: "hidden", textOverflow: "ellipsis" }}>{c.expr}</span>
@@ -939,46 +940,47 @@ export const DaeAdvancedInspector: React.FC<DaeAdvancedInspectorProps> = ({
       )}
 
       {subView === "kirchhoff" && (
-        <div style={{ padding: 14, borderRadius: 8, border: `1px solid ${borderCol}`, backgroundColor: cardBg }}>
-          <div style={{ fontWeight: 700, fontSize: 12, marginBottom: 10 }}>
+        <div style={{ padding: 16, borderRadius: 8, border: `1px solid ${borderCol}`, backgroundColor: cardBg }}>
+          <div style={{ fontWeight: 700, fontSize: 13, marginBottom: 12 }}>
             Physical Connector Equipotential & Zero-Sum Flow Sets (∑ iₖ = 0, v₁ = v₂ = …)
           </div>
           {kirchhoffNodes.length === 0 ? (
-            <div style={{ fontSize: 12, color: textMuted }}>
+            <div style={{ fontSize: 13, color: textMuted }}>
               No acausal <code>connect(a, b)</code> clauses detected in the model source.
             </div>
           ) : (
-            <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+            <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
               {kirchhoffNodes.map((n, idx) => (
                 <div
                   key={idx}
                   onClick={() => onRevealLine?.(n.line)}
                   style={{
-                    padding: "9px 12px",
+                    padding: "10px 14px",
                     borderRadius: 6,
                     border: `1px solid ${borderCol}`,
                     cursor: "pointer",
                     display: "flex",
                     flexDirection: "column",
-                    gap: 4,
+                    gap: 6,
                   }}
                 >
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10 }}>
                     <span
                       style={{
                         fontWeight: 700,
+                        fontSize: 13,
                         fontFamily: "monospace",
                         color: "var(--fgColor-accent, var(--ms-brand))",
                       }}
                     >
                       {n.nodeId} ({n.ports.length} connected ports)
                     </span>
-                    <div style={{ display: "flex", gap: 6 }}>
+                    <div style={{ display: "flex", gap: 8 }}>
                       {n.hasGround && (
                         <span
                           style={{
-                            fontSize: 10,
-                            padding: "2px 6px",
+                            fontSize: 12,
+                            padding: "2px 8px",
                             borderRadius: 99,
                             backgroundColor: "rgba(63,185,80,0.16)",
                             color: "#3fb950",
@@ -990,8 +992,8 @@ export const DaeAdvancedInspector: React.FC<DaeAdvancedInspectorProps> = ({
                       )}
                       <span
                         style={{
-                          fontSize: 10,
-                          padding: "2px 6px",
+                          fontSize: 12,
+                          padding: "2px 8px",
                           borderRadius: 99,
                           backgroundColor: n.isStream ? "rgba(163,113,247,0.18)" : "rgba(88,166,255,0.15)",
                           color: n.isStream ? "#a371f7" : "var(--fgColor-accent, var(--ms-brand))",
@@ -1002,7 +1004,7 @@ export const DaeAdvancedInspector: React.FC<DaeAdvancedInspectorProps> = ({
                       </span>
                     </div>
                   </div>
-                  <div style={{ fontSize: 11, fontFamily: "monospace", color: textMuted }}>
+                  <div style={{ fontSize: 12, fontFamily: "monospace", color: textMuted }}>
                     Ports: {n.ports.join(" ⟷ ")}
                   </div>
                 </div>
@@ -1013,33 +1015,33 @@ export const DaeAdvancedInspector: React.FC<DaeAdvancedInspectorProps> = ({
       )}
 
       {subView === "units" && (
-        <div style={{ padding: 14, borderRadius: 8, border: `1px solid ${borderCol}`, backgroundColor: cardBg }}>
-          <div style={{ fontWeight: 700, fontSize: 12, marginBottom: 8 }}>
+        <div style={{ padding: 16, borderRadius: 8, border: `1px solid ${borderCol}`, backgroundColor: cardBg }}>
+          <div style={{ fontWeight: 700, fontSize: 13, marginBottom: 10 }}>
             SI Dimensional Homogeneity Audit ([M, L, T, I, Θ, N, J])
           </div>
           {unitChecks.length === 0 ? (
-            <div style={{ fontSize: 12, color: textMuted }}>
+            <div style={{ fontSize: 13, color: textMuted }}>
               No explicit SI <code>unit=&quot;...&quot;</code> attributes or standard physical quantity types found on
               active equations. Declare <code>Real v(unit=&quot;V&quot;)</code> or MSL physical types to audit
               dimensional balance.
             </div>
           ) : (
-            <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+            <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
               {unitChecks.map((u, idx) => (
                 <div
                   key={idx}
                   onClick={() => onRevealLine?.(u.line)}
                   style={{
-                    padding: "7px 10px",
+                    padding: "8px 12px",
                     borderRadius: 6,
                     border: `1px solid ${u.isHomogeneous ? borderCol : "rgba(248,81,73,0.45)"}`,
                     backgroundColor: u.isHomogeneous ? "transparent" : "rgba(248,81,73,0.06)",
                     display: "flex",
                     justifyContent: "space-between",
                     alignItems: "center",
-                    gap: 10,
+                    gap: 12,
                     cursor: "pointer",
-                    fontSize: 11,
+                    fontSize: 12,
                     fontFamily: "monospace",
                   }}
                 >
@@ -1055,18 +1057,18 @@ export const DaeAdvancedInspector: React.FC<DaeAdvancedInspectorProps> = ({
       )}
 
       {subView === "initial" && (
-        <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-          <div style={{ padding: 14, borderRadius: 8, border: `1px solid ${borderCol}`, backgroundColor: cardBg }}>
-            <div style={{ fontWeight: 700, fontSize: 12, marginBottom: 8 }}>
+        <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+          <div style={{ padding: 16, borderRadius: 8, border: `1px solid ${borderCol}`, backgroundColor: cardBg }}>
+            <div style={{ fontWeight: 700, fontSize: 13, marginBottom: 10 }}>
               Consistent Initialization System Balance (t = t₀)
             </div>
-            <div style={{ display: "flex", gap: 18, alignItems: "center", flexWrap: "wrap" }}>
+            <div style={{ display: "flex", gap: 20, alignItems: "center", flexWrap: "wrap" }}>
               <div>
-                <div style={{ fontSize: 11, color: textMuted }}>State DOF Required</div>
+                <div style={{ fontSize: 12, color: textMuted }}>State DOF Required</div>
                 <div style={{ fontSize: 18, fontWeight: 800, fontFamily: "monospace" }}>{initialBalance.diffOrder}</div>
               </div>
               <div>
-                <div style={{ fontSize: 11, color: textMuted }}>Initial Equations</div>
+                <div style={{ fontSize: 12, color: textMuted }}>Initial Equations</div>
                 <div
                   style={{
                     fontSize: 18,
@@ -1079,7 +1081,7 @@ export const DaeAdvancedInspector: React.FC<DaeAdvancedInspectorProps> = ({
                 </div>
               </div>
               <div>
-                <div style={{ fontSize: 11, color: textMuted }}>Fixed Start Attributes</div>
+                <div style={{ fontSize: 12, color: textMuted }}>Fixed Start Attributes</div>
                 <div style={{ fontSize: 18, fontWeight: 800, fontFamily: "monospace", color: "#a371f7" }}>
                   {initialBalance.fixedStartCount}
                 </div>
@@ -1113,31 +1115,31 @@ export const DaeAdvancedInspector: React.FC<DaeAdvancedInspectorProps> = ({
             </div>
           </div>
 
-          <div style={{ padding: 14, borderRadius: 8, border: `1px solid ${borderCol}`, backgroundColor: cardBg }}>
-            <div style={{ fontWeight: 700, fontSize: 12, marginBottom: 8 }}>
+          <div style={{ padding: 16, borderRadius: 8, border: `1px solid ${borderCol}`, backgroundColor: cardBg }}>
+            <div style={{ fontWeight: 700, fontSize: 13, marginBottom: 10 }}>
               Declared Initial Equations & State Start Attributes ({initialBalance.initialItems.length})
             </div>
             {initialBalance.initialItems.length === 0 ? (
-              <div style={{ fontSize: 12, color: textMuted }}>
+              <div style={{ fontSize: 13, color: textMuted }}>
                 No explicit <code>initial equation</code> clauses or <code>start=...</code> modifiers declared; states
                 default to <code>x(t₀) = 0.0</code>.
               </div>
             ) : (
-              <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+              <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
                 {initialBalance.initialItems.map((item, idx) => (
                   <div
                     key={idx}
                     onClick={() => onRevealLine?.(item.line)}
                     style={{
-                      padding: "6px 10px",
+                      padding: "8px 12px",
                       borderRadius: 6,
                       border: `1px solid ${borderCol}`,
                       display: "flex",
                       justifyContent: "space-between",
                       alignItems: "center",
-                      gap: 10,
+                      gap: 12,
                       cursor: "pointer",
-                      fontSize: 11,
+                      fontSize: 12,
                       fontFamily: "monospace",
                     }}
                   >

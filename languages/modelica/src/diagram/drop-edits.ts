@@ -1,5 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import {
+  hasClosingSingleQuoteOnLine,
+  isMatrixTransposeAt,
+  offsetToPosition,
+  scanModelicaClassLayout,
+} from "./scanner.js";
+
 export interface ModelicaDropTextEdit {
   range: { start: { line: number; character: number }; end: { line: number; character: number } };
   newText: string;
@@ -116,21 +123,6 @@ function indentMultiline(block: string, indent: string): string {
     .join("\n");
 }
 
-function isMatrixTransposeAt(text: string, idx: number): boolean {
-  let k = idx - 1;
-  while (k >= 0 && (text[k] === " " || text[k] === "\t")) k--;
-  if (k < 0) return false;
-  const code = text.charCodeAt(k);
-  return (
-    (code >= 65 && code <= 90) || // A-Z
-    (code >= 97 && code <= 122) || // a-z
-    (code >= 48 && code <= 57) || // 0-9
-    code === 95 || // _
-    code === 41 || // )
-    code === 93 // ]
-  );
-}
-
 function findMatchingCloseParen(text: string, openIdx: number): number {
   let depth = 0;
   let inString: string | null = null;
@@ -153,7 +145,7 @@ function findMatchingCloseParen(text: string, openIdx: number): number {
     if (ch === '"') {
       inString = ch;
     } else if (ch === "'") {
-      if (!isMatrixTransposeAt(text, i)) {
+      if (!isMatrixTransposeAt(text, i) && hasClosingSingleQuoteOnLine(text, i)) {
         inString = "'";
       }
     } else if (ch === "/" && text[i + 1] === "/") {
@@ -332,11 +324,76 @@ export function buildModelicaComponentDropEdits<
   }
 
   const lines = docText.split("\n");
+  const layout = scanModelicaClassLayout(docText, classInstance?.name);
+  if (layout) {
+    const headerStartPos = offsetToPosition(layout.lineStarts, layout.headerStartOffset);
+    const rawHeaderStartLine = lines[headerStartPos.line] ?? "";
+    let wsLen = 0;
+    while (
+      wsLen < rawHeaderStartLine.length &&
+      (rawHeaderStartLine[wsLen] === " " || rawHeaderStartLine[wsLen] === "\t")
+    ) {
+      wsLen++;
+    }
+    const bodyIndent = `${rawHeaderStartLine.slice(0, wsLen)}  `;
+    const preambleText = preambleChunks.map((c) => indentMultiline(c, bodyIndent)).join("\n");
+
+    const headerEndPos = offsetToPosition(layout.lineStarts, layout.headerEndOffset);
+    const headerEndLineText = lines[headerEndPos.line] ?? "";
+    const afterHeaderRaw = headerEndLineText.slice(headerEndPos.character);
+    const endOfHeaderLineOff =
+      headerEndPos.line + 1 < layout.lineStarts.length ? layout.lineStarts[headerEndPos.line + 1]! - 1 : docText.length;
+    const maskedAfterHeader = layout.maskedText.slice(
+      layout.headerEndOffset,
+      Math.max(layout.headerEndOffset, endOfHeaderLineOff),
+    );
+    const lastBlockOpen = afterHeaderRaw.lastIndexOf("/*");
+    const hasUnclosedBlockComment = lastBlockOpen !== -1 && afterHeaderRaw.indexOf("*/", lastBlockOpen + 2) === -1;
+    const sharesHeaderEndLine = maskedAfterHeader.trim().length > 0 || hasUnclosedBlockComment;
+
+    if (sharesHeaderEndLine) {
+      // Single-line class (`model M end M;`) or trailing unclosed block comment: insert right at `headerEndPos`
+      const conflictsAtHeaderEnd = compEdits.some(
+        (e) =>
+          e.range.start.line === headerEndPos.line &&
+          e.range.start.character === headerEndPos.character &&
+          e.range.end.line === headerEndPos.line &&
+          e.range.end.character === headerEndPos.character,
+      );
+      if (conflictsAtHeaderEnd && compEdits.length > 0) {
+        const first = compEdits[0]!;
+        const trimmedFirst = first.newText.startsWith("\n") ? first.newText.slice(1) : first.newText;
+        return [{ range: first.range, newText: `\n${preambleText}\n${trimmedFirst}` }, ...compEdits.slice(1)];
+      }
+      return [{ range: { start: headerEndPos, end: headerEndPos }, newText: `\n${preambleText}` }, ...compEdits];
+    }
+
+    const headerLine = headerEndPos.line;
+    const conflictsWithCompEdit = compEdits.some(
+      (e) => e.range.start.line <= headerLine && e.range.end.line >= headerLine,
+    );
+    if (!conflictsWithCompEdit) {
+      const endCol = headerEndLineText.length;
+      const pos = { line: headerLine, character: endCol };
+      return [{ range: { start: pos, end: pos }, newText: `\n${preambleText}` }, ...compEdits];
+    }
+    if (compEdits.length > 0) {
+      const first = compEdits[0]!;
+      return [{ range: first.range, newText: `${preambleText}\n${first.newText}` }, ...compEdits.slice(1)];
+    }
+    const endCol = headerEndLineText.length;
+    const pos = { line: headerLine, character: endCol };
+    return [{ range: { start: pos, end: pos }, newText: `\n${preambleText}` }];
+  }
+
   const headerPos = findModelicaClassHeaderEndLine(lines, classInstance?.name);
   if (!headerPos) {
-    const topPreamble = preambleChunks.join("\n") + "\n";
-    const pos = { line: 0, character: 0 };
-    return [{ range: { start: pos, end: pos }, newText: topPreamble }, ...compEdits];
+    if (compEdits.length > 0) {
+      const first = compEdits[0]!;
+      const topPreamble = preambleChunks.map((c) => indentMultiline(c, "  ")).join("\n");
+      return [{ range: first.range, newText: `${topPreamble}\n${first.newText}` }, ...compEdits.slice(1)];
+    }
+    return compEdits;
   }
 
   const preambleText = preambleChunks.map((c) => indentMultiline(c, headerPos.indent)).join("\n");

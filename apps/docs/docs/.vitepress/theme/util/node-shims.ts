@@ -98,6 +98,16 @@ export const promises = {
 };
 
 // --- child_process ---
+export const exec = (_cmd?: any, _opts?: any, cb?: any): any => {
+  const fn = typeof _opts === "function" ? _opts : cb;
+  if (typeof fn === "function") fn(null, "", "");
+  return { on: () => {}, stdout: { on: () => {} }, stderr: { on: () => {} }, kill: () => {} };
+};
+export const execFile = (_file?: any, _args?: any, _opts?: any, cb?: any): any => {
+  const fn = typeof _args === "function" ? _args : typeof _opts === "function" ? _opts : cb;
+  if (typeof fn === "function") fn(null, "", "");
+  return { on: () => {}, stdout: { on: () => {} }, stderr: { on: () => {} }, kill: () => {} };
+};
 export const execSync = (): string => "";
 export const execFileSync = (): string => "";
 export const spawnSync = (): { status: number; stdout: string; stderr: string } => ({
@@ -310,6 +320,8 @@ const defaultExport = {
   constants,
   promises,
   // child_process
+  exec,
+  execFile,
   execSync,
   execFileSync,
   spawnSync,

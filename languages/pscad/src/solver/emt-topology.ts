@@ -108,7 +108,7 @@ export function initializeEmtTopology(ctx: EmtTopologyContext): void {
       const rawKv = busLike?.baseKv ?? busLike?.nominalKv ?? 0;
       const baseKv = rawKv > 0 ? rawKv : 230.0;
       ctx.busIdxMap.set(busId, ctx.busList.length);
-      ctx.busList.push({ id: busId, baseKv, vPeak: baseKv * 1e3 });
+      ctx.busList.push({ id: busId, baseKv, vPeak: (baseKv * 1e3 * Math.SQRT2) / Math.sqrt(3.0) });
       const a = new Float64Array(ctx.nSteps);
       const b = new Float64Array(ctx.nSteps);
       const c = new Float64Array(ctx.nSteps);
@@ -124,7 +124,7 @@ export function initializeEmtTopology(ctx: EmtTopologyContext): void {
       const rawKv = typeof item === "object" && item !== null ? (item.baseKv ?? item.nominalKv) || 0 : 0;
       const baseKv = rawKv > 0 ? rawKv : 230.0;
       ctx.busIdxMap.set(busId, ctx.busList.length);
-      ctx.busList.push({ id: busId, baseKv, vPeak: baseKv * 1e3 });
+      ctx.busList.push({ id: busId, baseKv, vPeak: (baseKv * 1e3 * Math.SQRT2) / Math.sqrt(3.0) });
       const a = new Float64Array(ctx.nSteps);
       const b = new Float64Array(ctx.nSteps);
       const c = new Float64Array(ctx.nSteps);
@@ -139,7 +139,7 @@ export function initializeEmtTopology(ctx: EmtTopologyContext): void {
     if (!busId || busId === "0" || busId === "GND" || ctx.busIdxMap.has(busId)) return;
     const safeKv = baseKv > 0 ? baseKv : 230.0;
     ctx.busIdxMap.set(busId, ctx.busList.length);
-    ctx.busList.push({ id: busId, baseKv: safeKv, vPeak: safeKv * 1e3 });
+    ctx.busList.push({ id: busId, baseKv: safeKv, vPeak: (safeKv * 1e3 * Math.SQRT2) / Math.sqrt(3.0) });
     const a = new Float64Array(ctx.nSteps);
     const b = new Float64Array(ctx.nSteps);
     const c = new Float64Array(ctx.nSteps);
@@ -204,27 +204,50 @@ export function initializeEmtTopology(ctx: EmtTopologyContext): void {
     l0Henry?: number,
     windingConnection?: "Yg-Yg" | "Yg-D" | "D-Yg" | "D-D",
     tapRatio?: number,
+    splitShuntPiC: boolean = false,
   ) => {
     const fromIdx = fromBus === "0" || fromBus === "GND" ? -1 : (ctx.busIdxMap.get(fromBus) ?? -1);
     const toIdx = toBus === "0" || toBus === "GND" ? -1 : (ctx.busIdxMap.get(toBus) ?? -1);
     if (fromIdx === -1 && toIdx === -1) return;
 
     const L1 = Math.max(lHenry, 0.0);
-    const isCapacitiveBranch = L1 === 0.0 && cFarad > 0.0;
-    const R1 = isCapacitiveBranch ? Math.max(rOhm, 0.0) : Math.max(rOhm, 1e-4);
+    const C1 = Math.max(cFarad, 0.0);
+    const isCapacitiveBranch = !splitShuntPiC && L1 === 0.0 && C1 > 0.0 && rOhm <= 0.0;
+    const isSeriesRlc = !splitShuntPiC && C1 > 0.0 && (L1 > 0.0 || rOhm > 0.0);
+    const R1 = isCapacitiveBranch || isSeriesRlc ? Math.max(rOhm, 0.0) : Math.max(rOhm, 1e-4);
 
     let gEq: number;
     let gMut = 0.0;
-    let alphaHist: number;
+    let alphaHist = 0.0;
     let alphaMutHist = 0.0;
     let vCoeffHist = 1.0;
+    let hasZeroSeqSeries = false;
+    let hasZeroSeqRl = false;
+    let gEq1 = 0.0;
+    let gEq0 = 0.0;
+    let R0Val = R1;
+    let L0Val = L1;
     const shuntG = 0.0;
 
     if (isCapacitiveBranch) {
-      const denomC = ctx.timeStepSec + 2.0 * R1 * cFarad;
-      gEq = denomC > 1e-18 ? (2.0 * cFarad) / denomC : 1e4;
-      alphaHist = denomC > 1e-18 ? (2.0 * R1 * cFarad - ctx.timeStepSec) / denomC : -1.0;
+      const denomC = ctx.timeStepSec + 2.0 * R1 * C1;
+      gEq = denomC > 1e-18 ? (2.0 * C1) / denomC : 1e4;
+      alphaHist = denomC > 1e-18 ? (2.0 * R1 * C1 - ctx.timeStepSec) / denomC : -1.0;
       vCoeffHist = -1.0;
+    } else if (isSeriesRlc) {
+      const zEq1 = R1 + (2.0 * L1) / ctx.timeStepSec + ctx.timeStepSec / (2.0 * C1);
+      gEq1 = zEq1 > 1e-18 ? 1.0 / zEq1 : 1e6;
+      gEq = gEq1;
+      gEq0 = gEq1;
+      if ((r0Ohm !== undefined && r0Ohm > R1) || (l0Henry !== undefined && l0Henry > L1)) {
+        R0Val = Math.max(r0Ohm ?? R1, R1);
+        L0Val = Math.max(l0Henry ?? L1, L1);
+        const zEq0 = R0Val + (2.0 * L0Val) / ctx.timeStepSec + ctx.timeStepSec / (2.0 * C1);
+        gEq0 = zEq0 > 1e-18 ? 1.0 / zEq0 : 1e6;
+        gEq = (2.0 * gEq1 + gEq0) / 3.0;
+        gMut = (gEq0 - gEq1) / 3.0;
+        hasZeroSeqSeries = true;
+      }
     } else {
       const denom1 = 2.0 * L1 + R1 * ctx.timeStepSec;
       const g1 = denom1 > 1e-12 ? ctx.timeStepSec / denom1 : 1.0 / R1;
@@ -233,25 +256,26 @@ export function initializeEmtTopology(ctx: EmtTopologyContext): void {
       alphaHist = alpha1;
 
       if ((r0Ohm !== undefined && r0Ohm > R1) || (l0Henry !== undefined && l0Henry > L1)) {
-        const R0 = Math.max(r0Ohm ?? R1, R1);
-        const L0 = Math.max(l0Henry ?? L1, L1);
-        const denom0 = 2.0 * L0 + R0 * ctx.timeStepSec;
-        const g0 = denom0 > 1e-12 ? ctx.timeStepSec / denom0 : 1.0 / R0;
-        const alpha0 = denom0 > 1e-12 ? (2.0 * L0 - R0 * ctx.timeStepSec) / denom0 : 0.0;
+        R0Val = Math.max(r0Ohm ?? R1, R1);
+        L0Val = Math.max(l0Henry ?? L1, L1);
+        const denom0 = 2.0 * L0Val + R0Val * ctx.timeStepSec;
+        const g0 = denom0 > 1e-12 ? ctx.timeStepSec / denom0 : 1.0 / R0Val;
+        const alpha0 = denom0 > 1e-12 ? (2.0 * L0Val - R0Val * ctx.timeStepSec) / denom0 : 0.0;
         gEq = (2.0 * g1 + g0) / 3.0;
         gMut = (g0 - g1) / 3.0;
         alphaHist = (2.0 * alpha1 + alpha0) / 3.0;
         alphaMutHist = (alpha0 - alpha1) / 3.0;
+        hasZeroSeqRl = true;
       }
-      // Split Pi-section capacitance to ground at each terminal bus so capacitor history updates cleanly
-      if (cFarad > 0.0) {
-        const cHalf = fromIdx >= 0 && toIdx >= 0 ? 0.5 * cFarad : cFarad;
+      // Split Pi-section transmission line capacitance to ground at each terminal bus
+      if (splitShuntPiC && C1 > 0.0) {
+        const cHalf = fromIdx >= 0 && toIdx >= 0 ? 0.5 * C1 : C1;
         if (fromIdx >= 0) addCompanion(`${id}__cFrom`, fromBus, "0", 0.0, 0.0, cHalf);
         if (toIdx >= 0) addCompanion(`${id}__cTo`, toBus, "0", 0.0, 0.0, cHalf);
       }
     }
 
-    const alphaBe = L1 > 0.0 ? L1 / Math.max(1e-12, L1 + R1 * 0.5 * ctx.timeStepSec) : 0.0;
+    const alphaBe = L1 > 0.0 && !isSeriesRlc ? L1 / Math.max(1e-12, L1 + R1 * 0.5 * ctx.timeStepSec) : 0.0;
     const { ia, ib, ic } = ctx.registerBranchBuffers(id);
 
     ctx.companionBranches.push({
@@ -260,7 +284,7 @@ export function initializeEmtTopology(ctx: EmtTopologyContext): void {
       toIdx,
       rOhm: R1,
       lHenry: L1,
-      cFarad: isCapacitiveBranch ? cFarad : 0,
+      cFarad: isCapacitiveBranch || isSeriesRlc ? C1 : 0,
       gEq,
       gMut,
       alphaHist,
@@ -273,6 +297,19 @@ export function initializeEmtTopology(ctx: EmtTopologyContext): void {
       iHistA: 0,
       iHistB: 0,
       iHistC: 0,
+      isSeriesRlc: isSeriesRlc || undefined,
+      vCapA: isSeriesRlc ? 0 : undefined,
+      vCapB: isSeriesRlc ? 0 : undefined,
+      vCapC: isSeriesRlc ? 0 : undefined,
+      iPrevA: isSeriesRlc ? 0 : undefined,
+      iPrevB: isSeriesRlc ? 0 : undefined,
+      iPrevC: isSeriesRlc ? 0 : undefined,
+      hasZeroSeqSeries: hasZeroSeqSeries || undefined,
+      gEq1: isSeriesRlc ? gEq1 : undefined,
+      gEq0: isSeriesRlc ? gEq0 : undefined,
+      r0Ohm: hasZeroSeqSeries || hasZeroSeqRl ? R0Val : undefined,
+      l0Henry: hasZeroSeqSeries || hasZeroSeqRl ? L0Val : undefined,
+      c0Farad: hasZeroSeqSeries ? C1 : undefined,
       ia,
       ib,
       ic,
@@ -512,7 +549,19 @@ export function initializeEmtTopology(ctx: EmtTopologyContext): void {
         ic,
       });
     } else {
-      addCompanion(ln.id, fromBus, toBus, rTotal || 1.0, lTotal || 0.01, cTotal || 0);
+      addCompanion(
+        ln.id,
+        fromBus,
+        toBus,
+        rTotal || 1.0,
+        lTotal || 0.01,
+        cTotal || 0,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        true,
+      );
     }
   };
 
@@ -882,6 +931,32 @@ export function initializeEmtTopology(ctx: EmtTopologyContext): void {
       xqPu: sm.xq ?? Math.max(xqSubPu, 1.7),
       xdPrimePu: sm.xdPrime ?? Math.max(xdSubPu, 0.3),
       xqPrimePu: sm.xqPrime ?? Math.max(xqSubPu, 0.55),
+      td0pSec: Math.max(
+        0.05,
+        (sm as unknown as Record<string, number | undefined>)["td0PrimeSec"] ??
+          (sm as unknown as Record<string, number | undefined>)["td0p"] ??
+          5.0,
+      ),
+      td0ppSec: Math.max(
+        0.005,
+        (sm as unknown as Record<string, number | undefined>)["td0DoublePrimeSec"] ??
+          (sm as unknown as Record<string, number | undefined>)["td0SubSec"] ??
+          (sm as unknown as Record<string, number | undefined>)["td0pp"] ??
+          0.035,
+      ),
+      tq0pSec: Math.max(
+        0.05,
+        (sm as unknown as Record<string, number | undefined>)["tq0PrimeSec"] ??
+          (sm as unknown as Record<string, number | undefined>)["tq0p"] ??
+          0.8,
+      ),
+      tq0ppSec: Math.max(
+        0.005,
+        (sm as unknown as Record<string, number | undefined>)["tq0DoublePrimeSec"] ??
+          (sm as unknown as Record<string, number | undefined>)["tq0SubSec"] ??
+          (sm as unknown as Record<string, number | undefined>)["tq0pp"] ??
+          0.045,
+      ),
       hSec,
       dampingPu,
       pmPu,
@@ -916,7 +991,7 @@ export function initializeEmtTopology(ctx: EmtTopologyContext): void {
     const busKv =
       (ctx.netlist.buses instanceof Map ? ctx.netlist.buses.get(busId)?.baseKv : undefined) ??
       (fmu.ratedKv > 0 ? fmu.ratedKv : 230.0);
-    const iRatedPeak = ((fmu.ratedMva || 100.0) * 1e6) / (Math.max(0.1, busKv) * 1e3);
+    const iRatedPeak = ((fmu.ratedMva || 100.0) * 1e6 * Math.SQRT2) / (Math.sqrt(3.0) * Math.max(0.1, busKv) * 1e3);
     const { ia, ib, ic } = ctx.registerBranchBuffers(fmu.id);
     const companion = ctx.options.fmuCompanions?.get(fmu.id);
     ctx.fmuStates.push({
@@ -938,10 +1013,16 @@ export function initializeEmtTopology(ctx: EmtTopologyContext): void {
     const bIdx = ctx.busIdxMap.get(src.bus) ?? 0;
     const isDc = Boolean(src.dc) || src.frequencyHz === 0 || src.freqHz === 0;
     const rSrcRaw = src.rSourceOhm ?? src.rSource;
+    const rSrcSpecified = Boolean((src as { rSourceSpecified?: boolean | undefined }).rSourceSpecified);
     const rawLSrc = src.lSourceHenry ?? src.lSourceH ?? 0;
     const lSrc = rawLSrc > 0 ? rawLSrc : 0.0;
-    const rSrc = rSrcRaw !== undefined && (rSrcRaw > 0 || lSrc > 0) ? Math.max(rSrcRaw, 0) : ctx.defaultSrcR;
-    const gSrc = lSrc > 0 ? 1.0 / Math.max(rSrc + (2.0 * lSrc) / ctx.timeStepSec, 1e-4) : 1.0 / Math.max(rSrc, 1e-4);
+    const rSrc =
+      rSrcSpecified && (rSrcRaw === undefined || rSrcRaw <= 0)
+        ? 1e-6
+        : rSrcRaw !== undefined && (rSrcRaw > 0 || lSrc > 0)
+          ? Math.max(rSrcRaw, 1e-6)
+          : ctx.defaultSrcR;
+    const gSrc = lSrc > 0 ? 1.0 / Math.max(rSrc + (2.0 * lSrc) / ctx.timeStepSec, 1e-6) : 1.0 / Math.max(rSrc, 1e-6);
     const llKv = src.voltageKv ?? src.kv;
     const vPeak =
       src.vPeakKv !== undefined && src.vPeakKv > 0
@@ -1016,15 +1097,22 @@ export function initializeEmtTopology(ctx: EmtTopologyContext): void {
     const primIdx = ctx.busIdxMap.get(xf.fromBus);
     const secIdx = ctx.busIdxMap.get(xf.toBus);
     if (primIdx === undefined) continue;
+    const isDeltaPrimary = xf.windingConnection === "D-Yg" || xf.windingConnection === "D-D";
     const vBaseKv = xf.primaryKv > 0 ? xf.primaryKv : ctx.busList[primIdx]?.baseKv || 230.0;
-    const vPeak = (vBaseKv * 1e3 * Math.SQRT2) / Math.sqrt(3);
+    const vPeak = isDeltaPrimary ? vBaseKv * 1e3 * Math.SQRT2 : (vBaseKv * 1e3 * Math.SQRT2) / Math.sqrt(3);
     const lambdaKnee =
       xf.kneeFluxWb !== undefined && xf.kneeFluxWb > 0 ? xf.kneeFluxWb : 1.15 * (vPeak / Math.max(1e-3, ctx.omega));
     const mvaBase = xf.mvaRating > 0 ? xf.mvaRating : 100.0;
     const zBase = (vBaseKv * 1e3) ** 2 / (mvaBase * 1e6);
     const lSatH =
       xf.lSatH !== undefined && xf.lSatH > 0 ? xf.lSatH : Math.max(1e-5, (0.2 * zBase) / Math.max(1e-3, ctx.omega));
+    const lUnsatRaw = (xf as { lUnsatH?: number | undefined }).lUnsatH;
+    const lUnsatH =
+      lUnsatRaw !== undefined && lUnsatRaw > lSatH
+        ? lUnsatRaw
+        : Math.max(lSatH * 100.0, (20.0 * zBase) / Math.max(1e-3, ctx.omega));
     const fluxRem = xf.remanentFluxWb ?? 0;
+    const n3 = ctx.nPhaseNodes;
     ctx.satXfmrStates.push({
       id: xf.id,
       primIdx,
@@ -1052,6 +1140,11 @@ export function initializeEmtTopology(ctx: EmtTopologyContext): void {
       hPrevA: 0,
       hPrevB: 0,
       hPrevC: 0,
+      windingConnection: xf.windingConnection,
+      isDeltaPrimary,
+      lUnsatH,
+      zThPhase: [50.0, 50.0, 50.0],
+      xThPhase: [new Float64Array(n3), new Float64Array(n3), new Float64Array(n3)],
     });
   }
 
@@ -1080,6 +1173,12 @@ export function initializeEmtTopology(ctx: EmtTopologyContext): void {
     if (conv.kind === "vsc_pwm") {
       const list = ctx.busSources.get(acBusIdx) ?? [];
       list.push({ vPeak: 0.0, freqRad: 0, phaseRad: 0.0, gSrc: gChoke });
+      ctx.busSources.set(acBusIdx, list);
+    } else if (conv.kind === "lcc_6pulse") {
+      // AC harmonic filter & valve RC snubber surge conductance on the converter bus
+      const zLccFilterOhm = Math.max(0.5, 0.25 * zBase);
+      const list = ctx.busSources.get(acBusIdx) ?? [];
+      list.push({ vPeak: 0.0, freqRad: 0, phaseRad: 0.0, gSrc: 1.0 / zLccFilterOhm });
       ctx.busSources.set(acBusIdx, list);
     }
     if (dcBusIdx >= 0) {
@@ -1118,6 +1217,7 @@ export function initializeEmtTopology(ctx: EmtTopologyContext): void {
       vPoleC: 0.0,
       muRad: 0.08,
       gammaRad: Math.PI - ((conv.firingAngleDeg ?? 15) * Math.PI) / 180 - 0.08,
+      vAcRmsFiltered: ratedKv * 1e3,
       ia,
       ib,
       ic,
@@ -1143,16 +1243,85 @@ export function initializeEmtTopology(ctx: EmtTopologyContext): void {
     ctx.bridgeRuntimeStates.push(state);
   }
 
-  // Islanded bus stabilization
+  // Islanded bus stabilization: only add high-ohm (1e-11 S = 100 GOhm) ground tie on truly ungrounded/floating islands
+  // so trapped DC charge on open cables/capacitors does not bleed away through an artificial 1e-5 S leak.
+  const gndNode = ctx.nBuses;
+  const parent = new Int32Array(ctx.nBuses + 1);
+  for (let i = 0; i <= ctx.nBuses; i++) parent[i] = i;
+  const findRoot = (x: number): number => {
+    let r = x;
+    while (parent[r]! !== r) r = parent[r]!;
+    let cur = x;
+    while (cur !== r) {
+      const nxt = parent[cur]!;
+      parent[cur] = r;
+      cur = nxt;
+    }
+    return r;
+  };
+  const unionNodes = (a: number, b: number) => {
+    const na = a >= 0 && a < ctx.nBuses ? a : gndNode;
+    const nb = b >= 0 && b < ctx.nBuses ? b : gndNode;
+    const ra = findRoot(na);
+    const rb = findRoot(nb);
+    if (ra !== rb) parent[rb] = ra;
+  };
+
+  for (const [bIdx] of ctx.busSources.entries()) unionNodes(bIdx, gndNode);
+  for (const bf of ctx.options.boundaryFeeds ?? []) {
+    const bIdx = ctx.busIdxMap.get(bf.busId);
+    if (bIdx !== undefined) unionNodes(bIdx, gndNode);
+  }
+  for (const sg of ctx.syncGenerators) unionNodes(sg.busIdx, gndNode);
+  for (const im of ctx.indMachineStates) unionNodes(im.busIdx, gndNode);
+  for (const fmu of ctx.fmuStates) unionNodes(fmu.busIdx, gndNode);
+  for (const br of ctx.bridgeRuntimeStates) {
+    if (br.acBusIdx >= 0) unionNodes(br.acBusIdx, gndNode);
+    if (br.dcBusIdx >= 0) unionNodes(br.dcBusIdx, gndNode);
+  }
+  for (const sa of ctx.surgeArresters) unionNodes(sa.fromIdx, sa.toIdx);
+  for (const sf of ctx.satXfmrStates) {
+    unionNodes(sf.primIdx, gndNode);
+    if (sf.secIdx >= 0) unionNodes(sf.secIdx, gndNode);
+  }
+  for (const br of ctx.companionBranches) {
+    // Grounded Yg windings tie terminals to ground; Delta windings isolate zero-sequence path unless phase-coupled
+    unionNodes(br.fromIdx, br.toIdx);
+    if (br.windingConnection === "Yg-Yg") {
+      if (br.fromIdx >= 0) unionNodes(br.fromIdx, gndNode);
+      if (br.toIdx >= 0) unionNodes(br.toIdx, gndNode);
+    } else if (br.windingConnection === "Yg-D") {
+      if (br.fromIdx >= 0) unionNodes(br.fromIdx, gndNode);
+    } else if (br.windingConnection === "D-Yg") {
+      if (br.toIdx >= 0) unionNodes(br.toIdx, gndNode);
+    }
+  }
+  for (const sw of ctx.switchStates) {
+    if (sw.currentClosed) unionNodes(sw.fromIdx, sw.toIdx);
+  }
+  for (const bl of ctx.bergeronLines) {
+    if (bl.fromIdx >= 0) unionNodes(bl.fromIdx, gndNode);
+    if (bl.toIdx >= 0) unionNodes(bl.toIdx, gndNode);
+  }
+  for (const ulm of ctx.ulmLines) {
+    if (ulm.fromIdx >= 0) unionNodes(ulm.fromIdx, gndNode);
+    if (ulm.toIdx >= 0) unionNodes(ulm.toIdx, gndNode);
+  }
+  for (const nu of ctx.nUlmLines) {
+    if (nu.fromIdx >= 0) unionNodes(nu.fromIdx, gndNode);
+    if (nu.toIdx >= 0) unionNodes(nu.toIdx, gndNode);
+  }
+
+  const gndRoot = findRoot(gndNode);
   for (let i = 0; i < ctx.nBuses; i++) {
-    const hasSyncGen = ctx.syncGenerators.some((g) => g.busIdx === i);
-    if (!ctx.busSources.has(i) && !hasSyncGen) {
+    if (findRoot(i) !== gndRoot) {
       const hasBranch =
         ctx.companionBranches.some((b) => b.fromIdx === i || b.toIdx === i) ||
+        ctx.switchStates.some((s) => s.fromIdx === i || s.toIdx === i) ||
         ctx.bergeronLines.some((l) => l.fromIdx === i || l.toIdx === i) ||
         ctx.ulmLines.some((l) => l.fromIdx === i || l.toIdx === i) ||
         ctx.nUlmLines.some((l) => l.fromIdx === i || l.toIdx === i);
-      const gStab = hasBranch ? 1e-5 : 1e-4;
+      const gStab = hasBranch ? 1e-11 : 1e-4;
       ctx.busSources.set(i, [{ vPeak: 0.0, freqRad: 0, phaseRad: 0.0, gSrc: gStab }]);
     }
   }

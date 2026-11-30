@@ -86,6 +86,7 @@ const DatasetBrowserPage = lazyWithRetry(() => import("./pages/DatasetBrowserPag
 const ModelsHubPage = lazyWithRetry(() => import("./pages/ModelsHubPage"));
 const TrainingRunsPage = lazyWithRetry(() => import("./pages/TrainingRunsPage"));
 const LeaderboardsPage = lazyWithRetry(() => import("./pages/LeaderboardsPage"));
+const RlvrEnvsHubPage = lazyWithRetry(() => import("./pages/RlvrEnvsHubPage"));
 const VectorMemoryPage = lazyWithRetry(() => import("./pages/VectorMemoryPage"));
 const ExplorePage = lazyWithRetry(() => import("./pages/ExplorePage"));
 const FeedsPage = lazyWithRetry(() => import("./pages/FeedsPage"));
@@ -696,6 +697,14 @@ function App() {
                       <Route
                         path="/leaderboards"
                         element={hasMlArena ? <LeaderboardsPage /> : <Navigate to="/explore" replace />}
+                      />
+                      <Route
+                        path="/envs"
+                        element={hasMlArena ? <RlvrEnvsHubPage /> : <Navigate to="/explore" replace />}
+                      />
+                      <Route
+                        path="/envs/:org/:name"
+                        element={hasMlArena ? <RlvrEnvsHubPage /> : <Navigate to="/explore" replace />}
                       />
                       <Route
                         path="/memory"

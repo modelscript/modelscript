@@ -5,7 +5,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
-import { extractGdsiiCadComponents } from "../src/cad/index.js";
+import { extractGdsiiCadComponents, extractGdsiiCadScene, extractGdsiiCameraTour } from "../src/cad/index.js";
 import { buildGdsiiDiagramData } from "../src/diagram/index.js";
 import { encodeGdsiiBinary } from "../src/parser/binary-stream.js";
 import { encodeGdsiiBinaryEnvelope, parseGdsii, parseGdsiiAscii } from "../src/parser/index.js";
@@ -105,5 +105,58 @@ describe("GDSII Editor 3D CAD Extraction, 2D Diagram & Binary Envelope", () => {
     const structNodes = diagram.nodes.filter((n) => n.id.startsWith("gdsii_struct_"));
     assert.equal(structNodes.length, 3);
     assert.ok(diagram.edges.length >= 2);
+  });
+
+  it("generates a Pentium-style bottom-up per-layer continuous corridor flythrough tour", () => {
+    const text = fs.readFileSync(SRAM_4X4_PATH, "utf-8");
+    const scene = extractGdsiiCadScene(text);
+    const tour = extractGdsiiCameraTour(text);
+
+    assert.ok(scene.tour);
+    assert.ok(tour);
+    assert.equal(tour.id, scene.tour.id);
+    assert.equal(tour.sourceFormat, "gdsii");
+    assert.equal(tour.loop, true);
+    assert.ok(tour.stops.length >= 10, `Expected >= 10 corridor tour stops, got ${tour.stops.length}`);
+
+    assert.equal(tour.stops[0]!.id, "gdsii-die-overview");
+    assert.equal(tour.stops[tour.stops.length - 1]!.id, "gdsii-reverse-orbit");
+
+    const entryStops = tour.stops.filter((s) => s.id.startsWith("gdsii-layer-") && s.id.endsWith("-entry"));
+    const midStops = tour.stops.filter((s) => s.id.startsWith("gdsii-layer-") && s.id.endsWith("-mid"));
+    const exitStops = tour.stops.filter((s) => s.id.startsWith("gdsii-layer-") && s.id.endsWith("-exit"));
+    assert.equal(entryStops.length, 5);
+    assert.equal(midStops.length, 5);
+    assert.equal(exitStops.length, 5);
+
+    // First featured layer peels back upper metal layers while top metal shows full stack
+    const firstEntry = entryStops[0]!;
+    assert.ok(firstEntry.partVisibility, "First layer pass should peel back upper layers");
+    assert.equal(firstEntry.partVisibility["L7_METAL2"], "hidden");
+    assert.equal(firstEntry.partVisibility["Silicon_Substrate"], undefined);
+    const lastEntry = entryStops[entryStops.length - 1]!;
+    assert.equal(lastEntry.highlightComponent, "L7_METAL2");
+    assert.equal(lastEntry.partVisibility, undefined);
+
+    // All corridor waypoints run continuously (holdSec === 0) from end to end
+    for (let i = 0; i < entryStops.length; i++) {
+      const en = entryStops[i]!;
+      const md = midStops[i]!;
+      const ex = exitStops[i]!;
+      assert.equal(en.holdSec, 0);
+      assert.equal(md.holdSec, 0);
+      assert.equal(ex.holdSec, 0);
+      assert.equal(md.easing, "linear");
+      const travelSpan = Math.hypot(ex.position[0] - en.position[0], ex.position[2] - en.position[2]);
+      assert.ok(travelSpan > 15, `Expected end-to-end die traversal > 15 units, got ${travelSpan}`);
+    }
+
+    for (const stop of tour.stops) {
+      assert.ok(stop.label.length > 0);
+      assert.ok(stop.durationSec > 0);
+      for (const coord of [...stop.position, ...stop.target]) {
+        assert.ok(Number.isFinite(coord), `Non-finite tour coordinate in stop ${stop.id}`);
+      }
+    }
   });
 });

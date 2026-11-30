@@ -5,7 +5,21 @@ import { verilogToDae } from "./dae/verilog-to-dae.js";
 import { lintVerilog } from "./lints/index.js";
 import { parseVerilog } from "./parser/index.js";
 import { verilogToModelica, verilogToVhdl } from "./projections/index.js";
-import { simulateVerilog, type SimulationStepStimulus } from "./solver/index.js";
+import {
+  CompiledVerilogSimulator,
+  MixedSignalCoSimulator,
+  createRcFilterAnalogBlock,
+  emitVerilogWasmBytes,
+  emitVerilogWgslShader,
+  measureVerilogToggleActivity,
+  runVerilogSta,
+  simulateVerilog,
+  simulateVerilogBatch32,
+  type A2DConnectionSpec,
+  type D2AConnectionSpec,
+  type SimulationStepStimulus,
+  type StimulusValue,
+} from "./solver/index.js";
 import type { BitRange, VerilogDesign } from "./types.js";
 
 export interface LspPosition {
@@ -325,6 +339,83 @@ export async function executeVerilogAction(action: string, args: Record<string, 
       const steps = Array.isArray(args["steps"]) ? (args["steps"] as SimulationStepStimulus[]) : [];
       const topModule = typeof args["topModule"] === "string" ? args["topModule"] : undefined;
       return simulateVerilog(design, steps, { topModule });
+    }
+
+    case "simulate_compiled": {
+      const steps = Array.isArray(args["steps"]) ? (args["steps"] as SimulationStepStimulus[]) : [];
+      const topModule = typeof args["topModule"] === "string" ? args["topModule"] : undefined;
+      const sim = new CompiledVerilogSimulator(design, { topModule });
+      return sim.run(steps);
+    }
+
+    case "simulate_batch32": {
+      const laneStimuli = Array.isArray(args["laneStimuli"]) ? (args["laneStimuli"] as SimulationStepStimulus[][]) : [];
+      const topModule = typeof args["topModule"] === "string" ? args["topModule"] : undefined;
+      const res = simulateVerilogBatch32(design, laneStimuli, { topModule });
+      return {
+        laneCount: res.laneCount,
+        stepCount: res.stepCount,
+        signalNames: res.signalNames,
+        lanes: res.lanes,
+      };
+    }
+
+    case "simulate_ams": {
+      const topModule = typeof args["topModule"] === "string" ? args["topModule"] : undefined;
+      const rOhm = typeof args["rOhm"] === "number" ? args["rOhm"] : 1000;
+      const cFarad = typeof args["cFarad"] === "number" ? args["cFarad"] : 1e-9;
+      const tStart = typeof args["tStart"] === "number" ? args["tStart"] : 0;
+      const tEnd = typeof args["tEnd"] === "number" ? args["tEnd"] : 1e-6;
+      const dt = typeof args["dt"] === "number" ? args["dt"] : 5e-8;
+      const digitalOutput = typeof args["digitalOutput"] === "string" ? args["digitalOutput"] : "out";
+      const d2aConnections = Array.isArray(args["d2aConnections"])
+        ? (args["d2aConnections"] as D2AConnectionSpec[])
+        : [{ digitalSignal: digitalOutput, analogInput: "vin" }];
+      const a2dConnections = Array.isArray(args["a2dConnections"])
+        ? (args["a2dConnections"] as A2DConnectionSpec[])
+        : [];
+      const steps = Array.isArray(args["steps"]) ? (args["steps"] as SimulationStepStimulus[]) : undefined;
+      const sim = new CompiledVerilogSimulator(design, { topModule });
+      const coSim = new MixedSignalCoSimulator({
+        digitalSimulator: sim,
+        analogBlock: createRcFilterAnalogBlock(rOhm, cFarad),
+        d2aConnections,
+        a2dConnections,
+        digitalStimulus: steps
+          ? (_t: number, idx: number): Record<string, StimulusValue> | undefined => steps[idx]?.inputs
+          : undefined,
+      });
+      return coSim.run(tStart, tEnd, dt);
+    }
+
+    case "toggle_activity": {
+      const steps = Array.isArray(args["steps"]) ? (args["steps"] as SimulationStepStimulus[]) : [];
+      const topModule = typeof args["topModule"] === "string" ? args["topModule"] : undefined;
+      const clockFreqHz = typeof args["clockFreqHz"] === "number" ? args["clockFreqHz"] : undefined;
+      return measureVerilogToggleActivity(design, steps, { topModule, clockFreqHz });
+    }
+
+    case "sta": {
+      const topModule = typeof args["topModule"] === "string" ? args["topModule"] : undefined;
+      const clockPeriodPs = typeof args["clockPeriodPs"] === "number" ? args["clockPeriodPs"] : undefined;
+      const netDelaysPs =
+        args["netDelaysPs"] && typeof args["netDelaysPs"] === "object"
+          ? (args["netDelaysPs"] as Record<string, number>)
+          : undefined;
+      return runVerilogSta(design, { topModule, clockPeriodPs, netDelaysPs });
+    }
+
+    case "wasm_codegen": {
+      const topModule = typeof args["topModule"] === "string" ? args["topModule"] : undefined;
+      const workgroupSize = typeof args["workgroupSize"] === "number" ? args["workgroupSize"] : undefined;
+      const wasm = emitVerilogWasmBytes(design, { topModule });
+      const wgsl = emitVerilogWgslShader(design, { topModule, workgroupSize });
+      return {
+        wasmByteLength: wasm.wasmBytes.byteLength,
+        signalCount: wasm.signalMap.size,
+        signals: Array.from(wasm.signalMap.keys()),
+        wgsl,
+      };
     }
 
     default:

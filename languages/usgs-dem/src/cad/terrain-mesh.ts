@@ -215,3 +215,133 @@ export function lowerUsgsDemToCadSolid(model: UsgsDemModel, options: TerrainMesh
     faces: mesh.faces,
   });
 }
+
+export interface UsgsDemCameraTourStop {
+  id: string;
+  label: string;
+  subtitle?: string | undefined;
+  position: [number, number, number];
+  target: [number, number, number];
+  durationSec: number;
+  holdSec?: number | undefined;
+  highlightComponent?: string | undefined;
+}
+
+export interface UsgsDemCameraTour {
+  id: string;
+  title: string;
+  sourceFormat?: string | undefined;
+  stops: UsgsDemCameraTourStop[];
+  loop?: boolean | undefined;
+}
+
+/**
+ * Generates a terrain flyover camera tour following valley basin, mid-ridge traverse,
+ * and summit peak of a `UsgsDemModel`.
+ */
+export function buildTerrainCameraTour(
+  model: UsgsDemModel,
+  options: TerrainMeshOptions = {},
+): UsgsDemCameraTour | null {
+  const mesh = buildTerrainMesh(model, options);
+  if (mesh.vertices.length === 0) return null;
+
+  const { min, max } = mesh.boundingBox;
+  const cx = (min[0] + max[0]) * 0.5;
+  const cy = (min[1] + max[1]) * 0.5;
+  const cz = (min[2] + max[2]) * 0.5;
+  const spanXY = Math.max(10, Math.hypot(max[0] - min[0], max[1] - min[1]));
+  const zSpan = Math.max(1, max[2] - min[2]);
+
+  let minPt: Vec3 = mesh.vertices[0]!;
+  let maxPt: Vec3 = mesh.vertices[0]!;
+  for (const v of mesh.vertices) {
+    if (v[2] < minPt[2]) minPt = v;
+    if (v[2] > maxPt[2]) maxPt = v;
+  }
+
+  const midZ = (minPt[2] + maxPt[2]) * 0.5;
+  let ridgePt: Vec3 = mesh.vertices[Math.floor(mesh.vertices.length / 2)]!;
+  let bestRidgeDiff = Infinity;
+  for (const v of mesh.vertices) {
+    const diff = Math.abs(v[2] - midZ);
+    if (diff < bestRidgeDiff) {
+      bestRidgeDiff = diff;
+      ridgePt = v;
+    }
+  }
+
+  const quadName = model.header.quadrangleName || mesh.name;
+  const zScale = options.verticalExaggeration ?? 1.0;
+  const summitUnits = maxPt[2] / Math.max(1e-6, zScale);
+  const valleyUnits = minPt[2] / Math.max(1e-6, zScale);
+  const localDist = Math.max(12, spanXY * 0.28);
+
+  const stops: UsgsDemCameraTourStop[] = [
+    {
+      id: "dem-overview",
+      label: `Quadrangle: ${quadName}`,
+      subtitle: `${model.grid.numCols}×${model.grid.numRows} DEM · Relief ${zSpan.toFixed(0)}`,
+      position: [cx + spanXY * 0.72, cy - spanXY * 0.72, max[2] + spanXY * 0.35],
+      target: [cx, cy, cz],
+      durationSec: 2.4,
+      holdSec: 1.2,
+    },
+    {
+      id: "dem-valley",
+      label: "Valley Basin",
+      subtitle: `Elev ${valleyUnits.toFixed(1)}`,
+      position: [
+        minPt[0] - localDist * 0.6,
+        minPt[1] - localDist * 0.6,
+        minPt[2] + Math.max(zSpan * 0.45, localDist * 0.35),
+      ],
+      target: [minPt[0], minPt[1], minPt[2]],
+      durationSec: 2.4,
+      holdSec: 1.0,
+    },
+    {
+      id: "dem-ridge",
+      label: "Ridge Traverse",
+      subtitle: `Mid-slope · ${(ridgePt[2] / Math.max(1e-6, zScale)).toFixed(1)}`,
+      position: [
+        ridgePt[0] + localDist * 0.75,
+        ridgePt[1] - localDist * 0.55,
+        ridgePt[2] + Math.max(zSpan * 0.35, localDist * 0.3),
+      ],
+      target: [ridgePt[0], ridgePt[1], ridgePt[2]],
+      durationSec: 2.4,
+      holdSec: 1.0,
+    },
+    {
+      id: "dem-summit",
+      label: "Summit Peak",
+      subtitle: `Peak Elev ${summitUnits.toFixed(1)}`,
+      position: [
+        maxPt[0] + localDist * 0.65,
+        maxPt[1] + localDist * 0.65,
+        maxPt[2] + Math.max(zSpan * 0.45, localDist * 0.32),
+      ],
+      target: [maxPt[0], maxPt[1], maxPt[2]],
+      durationSec: 2.5,
+      holdSec: 1.4,
+    },
+    {
+      id: "dem-reverse-horizon",
+      label: "Reverse Horizon",
+      subtitle: quadName,
+      position: [cx - spanXY * 0.7, cy + spanXY * 0.7, max[2] + spanXY * 0.32],
+      target: [cx, cy, cz],
+      durationSec: 2.5,
+      holdSec: 1.0,
+    },
+  ];
+
+  return {
+    id: `usgs-dem:${quadName}:${model.grid.numCols}x${model.grid.numRows}`,
+    title: `${quadName} Terrain Flyover`,
+    sourceFormat: "usgs-dem",
+    stops,
+    loop: true,
+  };
+}

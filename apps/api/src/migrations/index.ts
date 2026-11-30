@@ -17,6 +17,7 @@ import { aiInteractionTracesAndFeedbackMigration } from "./0014_ai_interaction_t
 import { provenanceDagAndRoyaltyLedgerMigration } from "./0015_provenance_dag_and_royalty_ledger.js";
 import { livingRecipesAndRbacRolesMigration } from "./0016_living_recipes_and_rbac_roles.js";
 import { btxDerivationsAndQuotasMigration } from "./0017_btx_derivations_and_quotas.js";
+import { rlvrHubTablesMigration } from "./0018_rlvr_hub_tables.js";
 import type { Migration } from "./types.js";
 
 export * from "./runner.js";
@@ -40,4 +41,5 @@ export const allMigrations: Migration[] = [
   provenanceDagAndRoyaltyLedgerMigration,
   livingRecipesAndRbacRolesMigration,
   btxDerivationsAndQuotasMigration,
+  rlvrHubTablesMigration,
 ];

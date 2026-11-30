@@ -995,4 +995,9 @@ export * from "../src/wasm/formal/stl_tree";
 export * from "../src/wasm/simulation/metrics";
 export * from "../src/wasm/formal/constrained_zonotope";
 export * from "../src/wasm/rlvr/batch_eval";
+export * from "../src/wasm/formal/flowpipe_kernels";
+export * from "../src/wasm/cad/wasm_cad_kinematics_sdf";
+export * from "../src/wasm/diagram/sugiyama_layout";
+export * from "../src/wasm/formal/eda_aig";
+export * from "../src/wasm/formal/eda_router";
 
