@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import react from "@vitejs/plugin-react";
+import fs from "node:fs";
 import path from "node:path";
 import { defineConfig } from "vite";
 
@@ -178,9 +179,37 @@ export default EngineeringRotunda;
   };
 }
 
+function computeLanguageUiFingerprint(languagesRoot: string): { fingerprint: string; uiDirs: string[] } {
+  if (!fs.existsSync(languagesRoot)) return { fingerprint: "empty", uiDirs: [] };
+  const parts: string[] = [];
+  const uiDirs: string[] = [];
+  const entries = fs.readdirSync(languagesRoot, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name));
+  for (const entry of entries) {
+    if (!entry.isDirectory()) continue;
+    const langDir = path.join(languagesRoot, entry.name);
+    const srcLang = path.join(langDir, "src", "language.ts");
+    const rootLang = path.join(langDir, "language.ts");
+    const target = fs.existsSync(srcLang) ? srcLang : fs.existsSync(rootLang) ? rootLang : null;
+    if (!target) continue;
+    try {
+      const st = fs.statSync(target);
+      const raw = fs.readFileSync(target, "utf-8");
+      if (/\bui\s*:/.test(raw)) {
+        uiDirs.push(langDir);
+        parts.push(`${entry.name}:${Math.trunc(st.mtimeMs)}:${st.size}`);
+      }
+    } catch {
+      // ignore unreadable candidate
+    }
+  }
+  return { fingerprint: parts.join("|"), uiDirs };
+}
+
 function modelscriptLanguageUiPlugin() {
   const virtualId = "virtual:modelscript-language-ui";
   const resolvedVirtualId = `\0${virtualId}`;
+  const cacheFilePath = path.resolve(import.meta.dirname, "node_modules/.cache/docs-editor-language-ui-v1.json");
+  let memCache: { fingerprint: string; code: string } | null = null;
 
   return {
     name: "modelscript-language-ui",
@@ -191,62 +220,110 @@ function modelscriptLanguageUiPlugin() {
     async load(id: string) {
       if (id !== resolvedVirtualId) return null;
       const languagesRoot = path.resolve(import.meta.dirname, "../../languages");
+      const { fingerprint, uiDirs } = computeLanguageUiFingerprint(languagesRoot);
+      if (memCache && memCache.fingerprint === fingerprint) {
+        return memCache.code;
+      }
       try {
-        const { discoverWorkspaceLanguages } = await import("@modelscript/ide-packager");
-        const discovered = await discoverWorkspaceLanguages(languagesRoot);
-
-        const modelscriptLoaderEntries: string[] = [];
-        const artifactLoaderEntries: string[] = [];
-        const seenModelScriptKeys = new Set<string>();
-        const seenArtifactKeys = new Set<string>();
-
-        for (const panel of discovered.ui.panels) {
-          const importSpec = JSON.stringify(panel.resolvedEntryPath);
-          const loaderExpr =
-            panel.exportName === "default"
-              ? `() => import(${importSpec})`
-              : `() => import(${importSpec}).then((m) => ({ default: m[${JSON.stringify(panel.exportName)}] }))`;
-
-          if (
-            panel.targets.includes("editor") ||
-            (panel.targets as readonly string[]).includes("modelscript") ||
-            (panel.targets as readonly string[]).includes("ansatz")
-          ) {
-            for (const key of [panel.languageId, `${panel.languageId}:${panel.id}`]) {
-              if (!seenModelScriptKeys.has(key)) {
-                seenModelScriptKeys.add(key);
-                modelscriptLoaderEntries.push(`${JSON.stringify(key)}: ${loaderExpr}`);
-              }
-            }
+        if (fs.existsSync(cacheFilePath)) {
+          const parsed = JSON.parse(fs.readFileSync(cacheFilePath, "utf-8")) as {
+            fingerprint?: string;
+            code?: string;
+          };
+          if (parsed.fingerprint === fingerprint && typeof parsed.code === "string" && parsed.code.length > 0) {
+            memCache = { fingerprint, code: parsed.code };
+            return parsed.code;
           }
+        }
+      } catch {
+        // ignore cache read error
+      }
 
-          if (panel.targets.includes("artifact")) {
-            const artifactKeys = [panel.languageId, panel.viewType, ...panel.artifactViewTypes];
-            for (const key of artifactKeys) {
-              if (key && !seenArtifactKeys.has(key)) {
-                seenArtifactKeys.add(key);
-                artifactLoaderEntries.push(`${JSON.stringify(key)}: ${loaderExpr}`);
-              }
-            }
+      try {
+        const { discoverSingleLanguage } = await import("@modelscript/ide-packager");
+        const batchSize = 16;
+        const singles: NonNullable<Awaited<ReturnType<typeof discoverSingleLanguage>>>[] = [];
+        for (let i = 0; i < uiDirs.length; i += batchSize) {
+          const slice = uiDirs.slice(i, i + batchSize);
+          const batchResults = await Promise.all(slice.map((d) => discoverSingleLanguage(d)));
+          for (const r of batchResults) {
+            if (r) singles.push(r);
           }
         }
 
-        const simCardEntries = discovered.ui.simulationCards.map((card) => {
-          const importSpec = JSON.stringify(card.resolvedEntryPath);
-          const loaderExpr =
-            card.exportName === "default"
-              ? `() => import(${importSpec})`
-              : `() => import(${importSpec}).then((m) => ({ default: m[${JSON.stringify(card.exportName)}] }))`;
-          return `{ languageId: ${JSON.stringify(card.languageId)}, id: ${JSON.stringify(card.id)}, title: ${JSON.stringify(card.title)}, load: ${loaderExpr} }`;
-        });
+        const modelscriptLoaderEntries: string[] = [];
+        const artifactLoaderEntries: string[] = [];
+        const stencilsByLanguage: Record<string, unknown> = {};
+        const toolbarButtonsByLanguage: Record<string, unknown> = {};
+        const simCardEntries: string[] = [];
+        const seenModelScriptKeys = new Set<string>();
+        const seenArtifactKeys = new Set<string>();
 
-        return `
+        for (const single of singles) {
+          if (single.ui.stencils.length > 0) {
+            stencilsByLanguage[single.language.id] = single.ui.stencils;
+          }
+          if (single.ui.toolbarButtons.length > 0) {
+            toolbarButtonsByLanguage[single.language.id] = single.ui.toolbarButtons;
+          }
+          for (const panel of single.ui.panels) {
+            const importSpec = JSON.stringify(panel.resolvedEntryPath);
+            const loaderExpr =
+              panel.exportName === "default"
+                ? `() => import(${importSpec})`
+                : `() => import(${importSpec}).then((m) => ({ default: m[${JSON.stringify(panel.exportName)}] }))`;
+
+            if (
+              panel.targets.includes("editor") ||
+              (panel.targets as readonly string[]).includes("modelscript") ||
+              (panel.targets as readonly string[]).includes("ansatz")
+            ) {
+              for (const key of [panel.languageId, `${panel.languageId}:${panel.id}`]) {
+                if (!seenModelScriptKeys.has(key)) {
+                  seenModelScriptKeys.add(key);
+                  modelscriptLoaderEntries.push(`${JSON.stringify(key)}: ${loaderExpr}`);
+                }
+              }
+            }
+
+            if (panel.targets.includes("artifact")) {
+              const artifactKeys = [panel.languageId, panel.viewType, ...panel.artifactViewTypes];
+              for (const key of artifactKeys) {
+                if (key && !seenArtifactKeys.has(key)) {
+                  seenArtifactKeys.add(key);
+                  artifactLoaderEntries.push(`${JSON.stringify(key)}: ${loaderExpr}`);
+                }
+              }
+            }
+          }
+
+          for (const card of single.ui.simulationCards) {
+            const importSpec = JSON.stringify(card.resolvedEntryPath);
+            const loaderExpr =
+              card.exportName === "default"
+                ? `() => import(${importSpec})`
+                : `() => import(${importSpec}).then((m) => ({ default: m[${JSON.stringify(card.exportName)}] }))`;
+            simCardEntries.push(
+              `{ languageId: ${JSON.stringify(card.languageId)}, id: ${JSON.stringify(card.id)}, title: ${JSON.stringify(card.title)}, load: ${loaderExpr} }`,
+            );
+          }
+        }
+
+        const code = `
 export const EDITOR_PANEL_LOADERS = {\n  ${modelscriptLoaderEntries.join(",\n  ")}\n};
 export const ARTIFACT_PANEL_LOADERS = {\n  ${artifactLoaderEntries.join(",\n  ")}\n};
-export const LANGUAGE_STENCILS = ${JSON.stringify(discovered.ui.stencilsByLanguage, null, 2)};
+export const LANGUAGE_STENCILS = ${JSON.stringify(stencilsByLanguage, null, 2)};
 export const LANGUAGE_SIMULATION_CARDS = [${simCardEntries.join(",\n")}];
-export const LANGUAGE_TOOLBAR_BUTTONS = ${JSON.stringify(discovered.ui.toolbarButtonsByLanguage ?? {}, null, 2)};
+export const LANGUAGE_TOOLBAR_BUTTONS = ${JSON.stringify(toolbarButtonsByLanguage, null, 2)};
 `;
+        memCache = { fingerprint, code };
+        try {
+          fs.mkdirSync(path.dirname(cacheFilePath), { recursive: true });
+          fs.writeFileSync(cacheFilePath, JSON.stringify({ fingerprint, code }), "utf-8");
+        } catch {
+          // ignore cache write error
+        }
+        return code;
       } catch (err) {
         console.warn("[modelscript-language-ui] Discovery fallback (empty registry):", err);
         return `

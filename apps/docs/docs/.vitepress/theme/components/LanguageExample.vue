@@ -1,30 +1,15 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script setup lang="ts">
 import { useData } from "vitepress";
-import { computed } from "vue";
+import { computed, ref, watch } from "vue";
+import { loadLanguageExample, type LanguageExampleItem } from "../util/example-loader";
 import DocsWorkbenchBlock from "./DocsWorkbenchBlock.vue";
 
 const props = defineProps<{
   slug?: string;
 }>();
 
-const { page, frontmatter } = useData();
-
-interface LanguageExampleItem {
-  slug: string;
-  name: string;
-  ext: string;
-  filename: string;
-  title: string;
-  description: string;
-  viewLabel: string;
-  code: string;
-  lineCount: number;
-  highlightedLines?: string[];
-  permalinkToken: string;
-  svgDark: string;
-  svgLight: string;
-}
+const { page } = useData();
 
 const currentSlug = computed<string>(() => {
   if (props.slug) return props.slug;
@@ -34,12 +19,26 @@ const currentSlug = computed<string>(() => {
   return base === "overview" ? "" : base;
 });
 
-const example = computed<LanguageExampleItem | undefined>(() => {
-  if (!currentSlug.value) return undefined;
-  const injected = (frontmatter.value as { _example?: LanguageExampleItem })?._example;
-  if (injected && injected.slug === currentSlug.value) return injected;
-  return undefined;
-});
+const example = ref<LanguageExampleItem | undefined>(undefined);
+
+watch(
+  currentSlug,
+  async (slug, _prev, onCleanup) => {
+    let cancelled = false;
+    onCleanup(() => {
+      cancelled = true;
+    });
+    if (!slug) {
+      example.value = undefined;
+      return;
+    }
+    const loaded = await loadLanguageExample(slug);
+    if (!cancelled) {
+      example.value = loaded;
+    }
+  },
+  { immediate: true },
+);
 </script>
 
 <template>

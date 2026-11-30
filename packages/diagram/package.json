@@ -201,5 +201,15 @@
   "modelscript": {
     "tier": "beta",
     "category": "core"
+  },
+  "nx": {
+    "targets": {
+      "build": {
+        "inputs": [
+          "production",
+          "^production"
+        ]
+      }
+    }
   }
 }

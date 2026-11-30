@@ -5,7 +5,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineConfig, type DefaultTheme } from "vitepress";
-import { INDUSTRIES, INDUSTRY_BY_SLUG } from "./theme/data/industries";
+import { katexMarkdownPlugin } from "./katex-plugin";
+import { INDUSTRIES } from "./theme/data/industries";
 import { LANGUAGES, PLATFORM_GROUPS, type LanguageGroupId } from "./theme/data/languages";
 import { METRICS, expandMetricTokens } from "./theme/data/metrics";
 
@@ -148,13 +149,6 @@ function loadAllLanguageGrammars(): Record<string, unknown>[] {
 
 const customGrammars = loadAllLanguageGrammars();
 
-const examplesJsonPath = path.resolve(__dirname, "./theme/data/language-examples.generated.json");
-const examplesBySlug: Record<string, unknown> = fs.existsSync(examplesJsonPath)
-  ? Object.fromEntries(
-      (JSON.parse(fs.readFileSync(examplesJsonPath, "utf-8")) as { slug: string }[]).map((e) => [e.slug, e]),
-    )
-  : {};
-
 function resolveEnvFlagWithDefault(defaultValue: boolean, ...keys: string[]): boolean {
   for (const key of keys) {
     const val = process.env[key];
@@ -229,13 +223,12 @@ function createBrowserNodeBuiltinsShimPlugin() {
 
 export default defineConfig({
   markdown: {
-    math: true,
-
     languages: customGrammars as any[],
     languageAlias: {
       ...(customGrammars.some((g) => g["name"] === "sysml") ? {} : { sysml: "rust" }),
     },
     config(md) {
+      md.use(katexMarkdownPlugin);
       md.core.ruler.before("block", "expand_metrics", (state) => {
         state.src = expandMetricTokens(state.src);
         if (!isBenchmarksEnabled) {
@@ -371,7 +364,7 @@ export default defineConfig({
   title: "ModelScript",
   description: SITE_DESCRIPTION,
   srcExclude: isPricingEnabled ? [] : ["pricing.md"],
-  lastUpdated: true,
+  lastUpdated: Boolean(process.env["CI"] || process.env["DOCS_LAST_UPDATED"] === "1"),
   appearance: true,
   cleanUrls: true,
   sitemap: { hostname: "https://modelscript.org" },
@@ -396,17 +389,6 @@ export default defineConfig({
     }
     if (typeof pageData.frontmatter["description"] === "string") {
       pageData.frontmatter["description"] = expandMetricTokens(pageData.frontmatter["description"]);
-    }
-    const langMatch = /^languages\/([a-z0-9-]+)\.md$/.exec(pageData.relativePath);
-    if (langMatch?.[1] && langMatch[1] !== "overview" && examplesBySlug[langMatch[1]]) {
-      pageData.frontmatter["_example"] = examplesBySlug[langMatch[1]];
-    }
-    const indMatch = /^industries\/([a-z0-9-]+)\.md$/.exec(pageData.relativePath);
-    const ind = indMatch?.[1] ? INDUSTRY_BY_SLUG[indMatch[1]] : undefined;
-    if (ind) {
-      pageData.frontmatter["_industryExamples"] = ind.featuredExamples
-        .map((slug) => examplesBySlug[slug])
-        .filter((e): e is NonNullable<typeof e> => Boolean(e));
     }
   },
   transformHead({ pageData, title, description }) {

@@ -9,29 +9,16 @@ import { LANGUAGE_BY_SLUG, TIER_LABELS, type LanguageSpec } from "../data/langua
 import languagesGenerated from "../data/languages.generated.json";
 import mcpToolsData from "../data/mcp-tools.generated.json";
 import { buildEditorHref, useWorkbenchUrls } from "../util/network";
+import { loadLanguageExample, type LanguageExampleItem } from "../util/example-loader";
 import MsIcon from "./MsIcon.vue";
 import DocsWorkbenchBlock from "./DocsWorkbenchBlock.vue";
 
 const props = defineProps<{ slug: string }>();
 
 const { editorUrl } = useWorkbenchUrls();
-const { frontmatter, isDark } = useData();
+const { isDark } = useData();
 
-interface IndustryExampleItem {
-  slug: string;
-  name: string;
-  ext: string;
-  filename: string;
-  title: string;
-  description: string;
-  viewLabel: string;
-  code: string;
-  lineCount: number;
-  highlightedLines?: string[];
-  permalinkToken: string;
-  svgDark: string;
-  svgLight: string;
-}
+type IndustryExampleItem = LanguageExampleItem;
 
 interface GeneratedLangEntry {
   slug: string;
@@ -133,10 +120,26 @@ const visibleLanguages = computed(() => {
     }));
 });
 
-const industryExamples = computed<IndustryExampleItem[]>(() => {
-  const raw = (frontmatter.value as { _industryExamples?: IndustryExampleItem[] })?._industryExamples;
-  return Array.isArray(raw) ? raw : [];
-});
+const industryExamples = ref<IndustryExampleItem[]>([]);
+
+watch(
+  () => industry.value?.featuredExamples ?? [],
+  async (slugs, _prev, onCleanup) => {
+    let cancelled = false;
+    onCleanup(() => {
+      cancelled = true;
+    });
+    if (!slugs.length) {
+      industryExamples.value = [];
+      return;
+    }
+    const loaded = await Promise.all(slugs.map((slug) => loadLanguageExample(slug)));
+    if (!cancelled) {
+      industryExamples.value = loaded.filter((e): e is IndustryExampleItem => Boolean(e));
+    }
+  },
+  { immediate: true },
+);
 
 const activeExample = computed<IndustryExampleItem | undefined>(() => {
   return industryExamples.value[activeExampleIdx.value] ?? industryExamples.value[0];

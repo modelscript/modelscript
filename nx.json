@@ -47,6 +47,7 @@
     ],
     "production": [
       "default",
+      "!{projectRoot}/README.md",
       "!{projectRoot}/tests/**",
       "!{projectRoot}/testsuite/**",
       "!{projectRoot}/validation/**",
@@ -55,19 +56,26 @@
       "!{projectRoot}/jest.config.[jt]s",
       "!{projectRoot}/src/test-setup.[jt]s"
     ],
-    "sharedGlobals": [
-      "{workspaceRoot}/nx.json",
-      "{workspaceRoot}/tsconfig.base.json",
-      "{workspaceRoot}/eslint.config.ts",
-      "{workspaceRoot}/scripts/build/build-language-parser.js",
-      "{workspaceRoot}/scripts/build/build-language-wasm.js"
-    ]
+    "sharedGlobals": ["{workspaceRoot}/tsconfig.base.json"]
   },
   "targetDefaults": {
     "build": {
       "cache": true,
       "dependsOn": ["^build"],
-      "inputs": ["production", "^production"],
+      "inputs": [
+        "production",
+        {
+          "dependentTasksOutputFiles": "**/*.d.ts",
+          "transitive": true
+        },
+        "{workspaceRoot}/scripts/build/build-language-parser.js",
+        "{workspaceRoot}/scripts/build/build-language-wasm.js",
+        "{workspaceRoot}/scripts/build/build-cleanroom-stdlib.js",
+        "{workspaceRoot}/packages/dsl/src/dsl/**/*",
+        "{workspaceRoot}/packages/dsl/src/codegen/**/*",
+        "{workspaceRoot}/packages/dsl/src/bindings/**/*",
+        "{workspaceRoot}/packages/runtime/src/workspace/wasm-kernel-host.ts"
+      ],
       "outputs": [
         "{projectRoot}/dist",
         "{projectRoot}/build",
@@ -94,12 +102,25 @@
     "lint": {
       "cache": true,
       "dependsOn": ["^build"],
-      "inputs": ["default", "^production"]
+      "inputs": [
+        "default",
+        "{workspaceRoot}/eslint.config.ts",
+        {
+          "dependentTasksOutputFiles": "**/*.d.ts",
+          "transitive": true
+        }
+      ]
     },
     "typecheck": {
       "cache": true,
       "dependsOn": ["^build"],
-      "inputs": ["default", "^production"]
+      "inputs": [
+        "default",
+        {
+          "dependentTasksOutputFiles": "**/*.d.ts",
+          "transitive": true
+        }
+      ]
     }
   },
   "release": {

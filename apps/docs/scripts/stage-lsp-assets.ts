@@ -78,9 +78,11 @@ const args = new Set(process.argv.slice(2));
 const stageToDist = args.has("--dist");
 const cleanPublic = args.has("--clean-public");
 const publicLspDir = path.join(docsRoot, "docs", "public", "lsp");
+const publicExamplesDir = path.join(docsRoot, "docs", "public", "data", "examples");
 
 if (cleanPublic) {
   fs.rmSync(publicLspDir, { recursive: true, force: true });
+  fs.rmSync(publicExamplesDir, { recursive: true, force: true });
   console.log(`[stage-lsp-assets] Cleaned ${path.relative(repoRoot, publicLspDir)} before build`);
   process.exit(0);
 }
@@ -211,3 +213,28 @@ if (!fs.existsSync(manifestPath) || fs.readFileSync(manifestPath, "utf-8") !== m
 console.log(
   `[stage-lsp-assets] Staged ${manifest.length} language WASM parsers (${copiedCount} updated, ${skippedCount} cached) in ${path.relative(repoRoot, outDir)}`,
 );
+
+// Split language-examples.generated.json into per-slug static JSON files so VitePress
+// does not inline 31 MB of example payloads into page frontmatter JS chunks.
+const examplesJsonPath = path.join(docsRoot, "docs", ".vitepress", "theme", "data", "language-examples.generated.json");
+const examplesOutDir = stageToDist
+  ? path.join(docsRoot, "docs", ".vitepress", "dist", "data", "examples")
+  : publicExamplesDir;
+if (fs.existsSync(examplesJsonPath)) {
+  const srcStat = fs.statSync(examplesJsonPath);
+  const stampPath = path.join(examplesOutDir, ".stamp");
+  const expectedStamp = `${Math.trunc(srcStat.mtimeMs)}:${srcStat.size}`;
+  const currentStamp = fs.existsSync(stampPath) ? fs.readFileSync(stampPath, "utf-8").trim() : "";
+  if (currentStamp !== expectedStamp) {
+    fs.mkdirSync(examplesOutDir, { recursive: true });
+    const examples = JSON.parse(fs.readFileSync(examplesJsonPath, "utf-8")) as { slug: string }[];
+    for (const ex of examples) {
+      if (!ex?.slug) continue;
+      fs.writeFileSync(path.join(examplesOutDir, `${ex.slug}.json`), JSON.stringify(ex), "utf-8");
+    }
+    fs.writeFileSync(stampPath, expectedStamp, "utf-8");
+    console.log(
+      `[stage-lsp-assets] Staged ${examples.length} per-slug language examples in ${path.relative(repoRoot, examplesOutDir)}`,
+    );
+  }
+}

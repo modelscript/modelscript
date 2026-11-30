@@ -2,6 +2,7 @@
 
 import "@modelscript/design-tokens/components.css";
 import "@modelscript/design-tokens/tokens.css";
+import "katex/dist/katex.min.css";
 import type { Theme } from "vitepress";
 import DefaultTheme from "vitepress/theme";
 import { defineAsyncComponent } from "vue";

@@ -314,8 +314,8 @@ export class CSGWorker {
 
         let initWasm = options?.initWasm;
         if (!initWasm) {
-          const ocModuleId = "opencascade.js";
-          const mod = (await import(ocModuleId)) as
+          const ocModuleId = "opencascade.js/dist/opencascade.wasm.js";
+          const mod = (await import(/* @vite-ignore */ ocModuleId)) as
             | { default?: OcctInitOptions["initWasm"]; initOpenCascade?: OcctInitOptions["initWasm"] }
             | OcctInitOptions["initWasm"];
           initWasm = typeof mod === "function" ? mod : (mod?.default ?? mod?.initOpenCascade);
