@@ -45,7 +45,7 @@
     "typecheck": "tsc --noEmit"
   },
   "devDependencies": {
-    "@types/react": "^19.2.7",
+    "@types/react": "^19.3.3",
     "react": "^19.2.7",
     "typescript": "^5.9.3"
   },

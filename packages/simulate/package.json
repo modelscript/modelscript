@@ -124,7 +124,7 @@
     "@modelscript/solve": "workspace:*"
   },
   "devDependencies": {
-    "@types/node": "^25.3.2",
+    "@types/node": "^26.6.11",
     "@webgpu/types": "^0.1.74",
     "assemblyscript": "^0.28.19",
     "rimraf": "^6.1.0",

@@ -57,7 +57,7 @@
     "pako": "^2.1.0"
   },
   "devDependencies": {
-    "@types/node": "^25.3.2",
+    "@types/node": "^26.6.11",
     "@types/pako": "^2.0.4",
     "typescript": "^5.9.3"
   },

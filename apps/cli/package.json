@@ -219,9 +219,9 @@
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
-    "@types/adm-zip": "^0.5.7",
+    "@types/adm-zip": "^0.6.0",
     "@types/jsonwebtoken": "^9.0.10",
-    "@types/node": "^25.3.2",
+    "@types/node": "^26.6.11",
     "@types/npmcli__package-json": "^4.0.4",
     "@types/semver": "^7.7.0",
     "@types/svgdom": "^0.1.2",
@@ -233,7 +233,7 @@
     "prettier-plugin-packagejson": "^3.0.0",
     "rimraf": "^6.1.0",
     "typescript": "^5.9.3",
-    "typescript-eslint": "^8.46.3"
+    "typescript-eslint": "^8.74.0"
   },
   "optionalDependencies": {
     "better-sqlite3": "^12.8.0"

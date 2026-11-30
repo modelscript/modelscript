@@ -307,8 +307,8 @@
     "vscode-languageserver-textdocument": "^1.0.12"
   },
   "devDependencies": {
-    "@types/node": "^25.3.2",
-    "@types/sql.js": "^1.4.11",
+    "@types/node": "^26.6.11",
+    "@types/sql.js": "^1.16.1",
     "adm-zip": "^0.6.1",
     "esbuild": "^0.28.1",
     "eslint": "^10.12.0",
