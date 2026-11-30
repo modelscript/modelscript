@@ -281,4 +281,22 @@ console.log("Testing Pantelides Index Reduction & WASM Runtime...");
   console.log("  ✔ Coupled multi-equation MSS bipartite augmenting-path reduction passed");
 }
 
+// Test 8: Large Index-1 fast-path (M > 200 || N > 200) sets matchingSkipped = true
+{
+  const arena = new DAEBuilder();
+  const stateVars = new Set<number>();
+  const derivativeVars = new Set<number>();
+  const parameters = new Set<number>();
+
+  for (let i = 0; i < 210; i++) {
+    arena.addVariable(`x_${i}`, VarType.Real, Variability.Continuous);
+    arena.addEquation(EqKind.Simple, arena.addNameExpr(`x_${i}`), arena.addRealLiteral(i));
+  }
+
+  const sig = computePryceSignatureMatrix(arena, stateVars, derivativeVars, parameters);
+  assert.strictEqual(sig.matchingSkipped, true, "Large Index-1 fast-path must flag matchingSkipped = true");
+  assert.strictEqual(sig.structuralIndex, 1, "Large Index-1 fast-path must report structuralIndex = 1");
+  console.log("  ✔ Large Index-1 fast-path sets matchingSkipped = true passed");
+}
+
 console.log("=== All Pantelides Index Reduction Tests Passed Cleanly ===");

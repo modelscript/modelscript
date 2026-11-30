@@ -20,7 +20,7 @@ export const epanetLanguage = language({
   polyglot: epanetPolyglotConfig,
   name: "epanet",
   fileExtensions: [".epanet", ".epanet.inp", ".inp", ".net"],
-  maturity: "experimental",
+  maturity: "beta",
   extras: ($) => [/[ \t\r\n]+/, $["IniComment"]!],
   indexing: {
     indexFile: indexEpanetDocument,

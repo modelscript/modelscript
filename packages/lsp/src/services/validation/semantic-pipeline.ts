@@ -121,6 +121,7 @@ export interface SemanticPipelineContext {
     plugin?: LanguagePlugin,
   ): Diagnostic[];
   applyDiagnosticFilters(diagnostics: Diagnostic[]): Diagnostic[];
+  filterPendingStdlibDiagnostics?(diagnostics: Diagnostic[], langId: string, text: string): Diagnostic[];
   sendProjectTreeChanged(uri?: string): void;
   postValidateOwl2(
     effectiveUri: string,
@@ -645,8 +646,11 @@ export async function runUnifiedSemanticPipelineImpl(
 
     // Stream core compiler lints immediately before running heavier post-validation hooks
     if (isStale()) return;
+    const dedupedEarly = deduplicateAllDiagnostics([...baseDiagnostics, ...newSemanticDiagnostics]);
     const earlyDiags = ctx.applyDiagnosticFilters(
-      deduplicateAllDiagnostics([...baseDiagnostics, ...newSemanticDiagnostics]),
+      ctx.filterPendingStdlibDiagnostics
+        ? ctx.filterPendingStdlibDiagnostics(dedupedEarly, langId, currentText)
+        : dedupedEarly,
     );
     ctx.connection.sendDiagnostics({ uri, diagnostics: earlyDiags });
     ctx.sendProjectTreeChanged(uri);
@@ -733,7 +737,12 @@ export async function runUnifiedSemanticPipelineImpl(
     if (isStale()) return;
     ctx.lastSemanticDiagnostics.set(uri, finalSemanticDiags);
     const rawDiagnostics = [...baseDiagnostics, ...finalSemanticDiags];
-    const diagnostics = ctx.applyDiagnosticFilters(deduplicateAllDiagnostics(rawDiagnostics));
+    const dedupedFinal = deduplicateAllDiagnostics(rawDiagnostics);
+    const diagnostics = ctx.applyDiagnosticFilters(
+      ctx.filterPendingStdlibDiagnostics
+        ? ctx.filterPendingStdlibDiagnostics(dedupedFinal, langId, currentText)
+        : dedupedFinal,
+    );
     const unchangedFromEarly =
       diagnostics.length === earlyDiags.length &&
       diagnostics.every((d, i) => {

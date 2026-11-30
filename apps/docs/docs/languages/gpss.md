@@ -5,9 +5,9 @@ description: "IBM General Purpose Simulation System transaction-flow DES"
 
 # GPSS (`.gps`)
 
-**Package:** `@modelscript/gpss` · **Maturity:** `Beta` · **Extensions:** `.gps`
+**Package:** `@modelscript/gpss` · **Maturity:** `Alpha` · **Extensions:** `.gps`
 
-ModelScript Beta-tier language package for **GPSS** (General Purpose Simulation System, 1961).
+ModelScript Alpha-tier language package for **GPSS** (General Purpose Simulation System, 1961).
 
 ## Features
 
@@ -25,7 +25,7 @@ ModelScript Beta-tier language package for **GPSS** (General Purpose Simulation 
 # Validate and lint GPSS models
 msx lint model.gps
 
-# Run package test suite (8 suites, Beta maturity)
+# Run package test suite (8 suites, Alpha maturity)
 pnpm --filter @modelscript/gpss test
 ```
 

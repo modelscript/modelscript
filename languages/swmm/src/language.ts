@@ -16,7 +16,7 @@ export const swmmLanguage = language({
   polyglot: swmmPolyglotConfig,
   name: "swmm",
   fileExtensions: [".swmm", ".inp", ".swmm.inp"],
-  maturity: "experimental",
+  maturity: "beta",
   extras: ($) => [/[ \t\r\n]+/, $["IniComment"]!],
   rules: iniSectionRules,
   indexing: {

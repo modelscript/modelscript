@@ -414,15 +414,38 @@ export function registerDiagramHandlers(context: LspContext) {
               () => context.parserService.getParser("modelica")?.parse(sourceText),
             );
             if (rootNode) {
-              const cstEntries = extractModelicaCadAnnotationsFromCst(rootNode, sourceText);
+              const cstEntries = extractModelicaCadAnnotationsFromCst(rootNode, sourceText).filter(
+                (entry) => entry.kind === "multibody",
+              );
               if (cstEntries.length > 0) {
-                data = cstEntries.map((entry) => ({
-                  name: entry.name,
-                  cad: entry.cad ?? "",
-                  shapeType: entry.shapeType,
-                  defaults: entry.modifiers,
-                  dynamicBindings: [],
-                }));
+                const { createMslShapeMesh } = await import("@modelscript/modelica/extensions");
+                data = cstEntries.map((entry) => {
+                  const shape = (entry.shapeType || "box").toLowerCase();
+                  const rawColor = Array.isArray(entry.modifiers?.["color"])
+                    ? (entry.modifiers["color"] as number[])
+                    : undefined;
+                  const extra =
+                    typeof entry.modifiers?.["extra"] === "number" ? (entry.modifiers["extra"] as number) : 0;
+                  const pos = Array.isArray(entry.modifiers?.["r"]) ? (entry.modifiers["r"] as number[]) : [0, 0, 0];
+                  const length =
+                    typeof entry.modifiers?.["length"] === "number" ? (entry.modifiers["length"] as number) : 0.5;
+                  const width =
+                    typeof entry.modifiers?.["width"] === "number" ? (entry.modifiers["width"] as number) : 0.1;
+                  const height =
+                    typeof entry.modifiers?.["height"] === "number" ? (entry.modifiers["height"] as number) : width;
+                  return {
+                    name: entry.name,
+                    cad: `CAD(uri="procedural://msl/${shape}", position={${pos.slice(0, 3).join(", ")}}, scale={${length}, ${width}, ${height}})`,
+                    shapeType: shape,
+                    proceduralMesh: createMslShapeMesh(shape, extra, rawColor),
+                    defaults: {
+                      ...entry.modifiers,
+                      position: [pos[0] ?? 0, pos[1] ?? 0, pos[2] ?? 0],
+                      scale: [length, width, height],
+                    },
+                    dynamicBindings: [],
+                  };
+                });
               }
             }
           } catch {

@@ -4,7 +4,7 @@ import { type AmplSolveResultData } from "@modelscript/ampl/ui/AmplOptimizationR
 import { type CadDynamicProperty, type GdtOverlayPayload } from "@modelscript/cad";
 import { type CadComponent, type CalloutPin3D, type CameraTour } from "@modelscript/cad-viewer";
 import { AnimationController } from "@modelscript/cad-viewer/animation-controller";
-import { extractCadComponents, parseSourceCadVariables } from "@modelscript/cad-viewer/parse-cad-annotations";
+import { extractCadComponents } from "@modelscript/cad-viewer/parse-cad-annotations";
 import type { PcbDetailLevel, PcbSolderMaskColor } from "@modelscript/cad/ecad";
 import type { editor } from "monaco-editor";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -19,8 +19,8 @@ import {
   compileStepFromSourcesInEditor,
   didOpen,
   executeLspAction,
-  extractPrimaryModelicaClassName,
   getCadComponents,
+  getPrimaryClassName,
   getStepMeshesInEditor,
   onSimulationProgress,
   simulate,
@@ -29,6 +29,7 @@ import { getEditorMqttClient } from "../util/mqtt-client";
 import {
   buildEditorEffectiveFileMap,
   compileEditorOptionAAssembly,
+  stepMeshesToCadComponents,
   type CachedEditorStepCompilation,
 } from "../util/step-pairing";
 import { useMqttSimulation } from "../util/use-mqtt-simulation";
@@ -318,10 +319,7 @@ export function useEditorEngine({
   }, [buildExperimentMeta]);
 
   // ── CAD & 3D Animation State ──
-  const [cadComponents, setCadComponents] = useState<CadComponent[]>(() => {
-    if (!content || dialect === "usd" || dialect === "three-mf" || dialect === "gdsii") return [];
-    return extractCadComponents(parseSourceCadVariables(content));
-  });
+  const [cadComponents, setCadComponents] = useState<CadComponent[]>([]);
   const [cadCameraTour, setCadCameraTour] = useState<CameraTour | null>(null);
   const [cadCallouts, setCadCallouts] = useState<CalloutPin3D[] | null>(null);
   const [pcbSolderMaskColor, setPcbSolderMaskColor] = useState<PcbSolderMaskColor>("green");
@@ -526,6 +524,21 @@ export function useEditorEngine({
     setCadComponents,
   });
 
+  const prevCadTargetRef = useRef<string>(`${dialect}\0${documentUri}`);
+  useEffect(() => {
+    const target = `${dialect}\0${documentUri}`;
+    if (prevCadTargetRef.current !== target) {
+      prevCadTargetRef.current = target;
+      lastNonScadCadSigRef.current = null;
+      lastScadCadSigRef.current = null;
+      setCadComponents([]);
+      setCadCameraTour(null);
+      setCadCallouts(null);
+      setGdtOverlay(null);
+      setVtkBuffer(null);
+    }
+  }, [dialect, documentUri]);
+
   // ── Fetch CAD annotations or tessellate direct STEP / OpenSCAD 3D geometry ──
   useEffect(() => {
     if (
@@ -546,27 +559,30 @@ export function useEditorEngine({
     const runClassicCad = (onSettled?: () => void) => {
       const stepFileDirective = extractStepFilename(editorValue);
       if (stepFileDirective && !selectedTreeClassName) {
-        const { components: stepComps } = tessellateStepSource(editorValue);
         setVtkBuffer(null);
-        setCadComponents(stepComps);
-        onSettled?.();
+        getStepMeshesInEditor(documentUri, editorValue)
+          .then((meshes) => {
+            if (cancelled) return;
+            const occtComps =
+              Array.isArray(meshes) && meshes.length > 0 ? stepMeshesToCadComponents(meshes, "step://occt") : [];
+            if (occtComps.length > 0) {
+              setCadComponents(occtComps);
+            } else {
+              const { components: stepComps } = tessellateStepSource(editorValue);
+              setCadComponents(stepComps);
+            }
+            onSettled?.();
+          })
+          .catch(() => {
+            if (cancelled) return;
+            const { components: stepComps } = tessellateStepSource(editorValue);
+            setCadComponents(stepComps);
+            onSettled?.();
+          });
         return;
       }
 
       setVtkBuffer(null);
-
-      if (
-        !selectedTreeClassName &&
-        dialect !== "urdf" &&
-        dialect !== "qif" &&
-        dialect !== "sysml2" &&
-        dialect !== "sysml"
-      ) {
-        const fallback = extractCadComponents(parseSourceCadVariables(editorValue));
-        setCadComponents(fallback);
-        onSettled?.();
-        return;
-      }
 
       getCadComponents(documentUri, selectedTreeClassName || "", editorValue)
         .then((components) => {
@@ -575,10 +591,6 @@ export function useEditorEngine({
             Array.isArray(components) && components.length > 0
               ? extractCadComponents(components as unknown as Parameters<typeof extractCadComponents>[0])
               : [];
-          if (!parsed || parsed.length === 0) {
-            const sourceVars = parseSourceCadVariables(editorValue);
-            parsed = extractCadComponents(sourceVars);
-          }
           if ((!parsed || parsed.length === 0) && stepFileDirective) {
             const { components: stepComps } = tessellateStepSource(editorValue);
             setVtkBuffer(null);
@@ -847,10 +859,29 @@ export function useEditorEngine({
     }
 
     if (isStepText) {
-      const { components: stepComps } = tessellateStepSource(editorValue);
       setVtkBuffer(null);
-      setCadComponents(stepComps);
-      markNonScadSettled();
+      void getStepMeshesInEditor(documentUri, editorValue)
+        .then((meshes) => {
+          if (cancelled) return;
+          const occtComps =
+            Array.isArray(meshes) && meshes.length > 0 ? stepMeshesToCadComponents(meshes, "step://occt") : [];
+          if (occtComps.length > 0) {
+            setCadComponents(occtComps);
+          } else {
+            const { components: stepComps } = tessellateStepSource(editorValue);
+            setCadComponents(stepComps);
+          }
+          markNonScadSettled();
+        })
+        .catch(() => {
+          if (cancelled) return;
+          const { components: stepComps } = tessellateStepSource(editorValue);
+          setCadComponents(stepComps);
+          markNonScadSettled();
+        });
+      return () => {
+        cancelled = true;
+      };
     } else if (dialect === "usd") {
       void import("@modelscript/usd/cad")
         .then(({ extractUsdCadComponents, extractUsdCameraTour }) => {
@@ -1056,6 +1087,28 @@ export function useEditorEngine({
       return () => {
         cancelled = true;
       };
+    } else if (dialect === "psse") {
+      void Promise.all([import("@modelscript/psse"), import("@modelscript/psse/cad")])
+        .then(async ([{ ensurePsseWasmParser }, { extractPsse3dScene }]) => {
+          await ensurePsseWasmParser();
+          if (cancelled) return;
+          const scene = extractPsse3dScene(editorValue);
+          setGdtOverlay(null);
+          setVtkBuffer(null);
+          setCadComponents(scene.components as CadComponent[]);
+          setCadCameraTour(scene.tour);
+          markNonScadSettled();
+        })
+        .catch(() => {
+          if (cancelled) return;
+          setGdtOverlay(null);
+          setVtkBuffer(null);
+          setCadComponents([]);
+          setCadCameraTour(null);
+        });
+      return () => {
+        cancelled = true;
+      };
     } else if (dialect === "verilog" || dialect === "vhdl") {
       const extraSources = Object.entries(effectiveFiles)
         .filter(([p, txt]) => p !== activePath && /\.(v|sv|vhd|vhdl)$/i.test(p) && txt.trim().length > 0)
@@ -1235,11 +1288,18 @@ export function useEditorEngine({
 
   // ── Lightweight re-simulate when parameter overrides change ──
   useEffect(() => {
-    const targetClass = selectedTreeClassName || extractPrimaryModelicaClassName(editorValue || content) || undefined;
-    if ((!showResultsView && !showCadView) || parameterOverrides.size === 0 || !targetClass) return;
+    if ((!showResultsView && !showCadView) || parameterOverrides.size === 0) return;
 
     const timer = setTimeout(async () => {
       try {
+        const isModelicaFamily = !dialect || dialect === "modelica" || dialect === "modelscript";
+        const targetClass =
+          selectedTreeClassName ||
+          (isModelicaFamily
+            ? await getPrimaryClassName(documentUri, editorValue || content).catch(() => null)
+            : null) ||
+          undefined;
+        if (!targetClass) return;
         const overrideObj = Object.fromEntries(parameterOverrides);
         const loadedSnap = getInitialSnapshot();
         const result = await simulate(documentUri, {
@@ -1409,7 +1469,10 @@ export function useEditorEngine({
 
       const overrideObj = Object.fromEntries(parameterOverrides);
       const liveCode = editor?.getValue() ?? editorValue ?? content;
-      const extractedPrimary = extractPrimaryModelicaClassName(liveCode);
+      const isModelicaFamily = !dialect || dialect === "modelica" || dialect === "modelscript";
+      const extractedPrimary = isModelicaFamily
+        ? await getPrimaryClassName(documentUri, liveCode).catch(() => null)
+        : null;
       const hasSelectedInCode =
         selectedTreeClassName &&
         (selectedTreeClassName.includes(".") || hasModelicaClassDeclaration(liveCode, selectedTreeClassName));

@@ -5,9 +5,9 @@ description: "ITU-T Z.100 communicating Extended Finite State Machines"
 
 # SDL-88 (`.sdl`)
 
-**Package:** `@modelscript/sdl` · **Maturity:** `Beta` · **Extensions:** `.sdl`
+**Package:** `@modelscript/sdl` · **Maturity:** `Alpha` · **Extensions:** `.sdl`
 
-**Maturity:** Beta · **Extensions:** `.sdl`, `.pr`, `.sdl88` · **Standard:** ITU-T Z.100 (SDL-88, 1976–1988)
+**Maturity:** Alpha · **Extensions:** `.sdl`, `.pr`, `.sdl88` · **Standard:** ITU-T Z.100 (SDL-88, 1976–1988)
 
 Native **SDL-88 (Specification and Description Language — ITU-T Recommendation Z.100)** compiler, Extended Finite State Machine (EFSM) communicating discrete-event simulator, static reachability/deadlock verifier, direct `DAEBuilder` lowering, and Modelica state-machine projection package for ModelScript.
 
@@ -29,7 +29,7 @@ Native **SDL-88 (Specification and Description Language — ITU-T Recommendation
 # Validate and lint SDL-88 models
 msx lint model.sdl
 
-# Run package test suite (8 suites, Beta maturity)
+# Run package test suite (8 suites, Alpha maturity)
 pnpm --filter @modelscript/sdl test
 ```
 

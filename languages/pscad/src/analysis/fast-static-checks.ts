@@ -241,8 +241,16 @@ export function verifyControlHc4SaturationReachable(blocks: readonly EmtControlB
   for (const b of blocks) {
     const k = b.kind.toLowerCase();
     if (k === "pi" || k === "integrator" || k === "integral" || k === "fp_int") {
-      const hi = readFiniteLimitParam(b.params, ["hi", "UL", "max", "Max", "ULim", "upperLimit"], Infinity);
-      const lo = readFiniteLimitParam(b.params, ["lo", "LL", "min", "Min", "LLim", "lowerLimit"], -Infinity);
+      const hi = readFiniteLimitParam(
+        b.params,
+        ["hi", "UL", "max", "Max", "ULim", "upperLimit", "YHI", "Ymax", "ymax"],
+        Infinity,
+      );
+      const lo = readFiniteLimitParam(
+        b.params,
+        ["lo", "LL", "min", "Min", "LLim", "lowerLimit", "YLO", "Ymin", "ymin"],
+        -Infinity,
+      );
       if (!Number.isFinite(hi) || !Number.isFinite(lo)) {
         out.push({
           code: "M6087",

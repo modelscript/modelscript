@@ -21,7 +21,11 @@ export const ModelScriptEditorLoadingScreen: React.FC<ModelScriptEditorLoadingSc
   contained = false,
 }) => {
   const rawBaseUrl = (import.meta as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? "/";
-  const baseUrl = rawBaseUrl.endsWith("/") ? rawBaseUrl : `${rawBaseUrl}/`;
+  const basePrefix = rawBaseUrl === "./" || rawBaseUrl === "." ? "" : rawBaseUrl.replace(/\/+$/, "");
+  const bgPrimary =
+    colorMode === "dark"
+      ? "var(--color-bg-primary, var(--ms-bg, #0b0f17))"
+      : "var(--color-bg-primary, var(--ms-bg, #ffffff))";
   return (
     <div
       id={contained ? undefined : "editor-app-loader"}
@@ -33,11 +37,11 @@ export const ModelScriptEditorLoadingScreen: React.FC<ModelScriptEditorLoadingSc
         flexDirection: "column",
         alignItems: "center",
         justifyContent: "center",
-        backgroundColor: colorMode === "dark" ? "var(--color-bg-primary, #0b0f17)" : "var(--color-bg-primary, #ffffff)",
+        backgroundColor: bgPrimary,
         backgroundImage: [
           "radial-gradient(ellipse 60% 40% at 50% 0%, var(--ms-glow-cyan, rgba(8, 145, 178, 0.14)) 0%, transparent 70%)",
           "radial-gradient(ellipse 40% 30% at 100% 100%, var(--ms-glow-cyan, rgba(8, 145, 178, 0.14)) 0%, transparent 70%)",
-          "linear-gradient(to bottom, transparent 0%, color-mix(in srgb, var(--color-bg-primary, #ffffff) 55%, transparent) 260px, var(--color-bg-primary, #ffffff) 560px)",
+          `linear-gradient(to bottom, transparent 0%, color-mix(in srgb, ${bgPrimary} 55%, transparent) 260px, ${bgPrimary} 560px)`,
           `linear-gradient(var(--ms-grid-line, ${colorMode === "dark" ? "rgba(255, 255, 255, 0.06)" : "rgba(15, 23, 42, 0.06)"}) 1px, transparent 1px)`,
           `linear-gradient(90deg, var(--ms-grid-line, ${colorMode === "dark" ? "rgba(255, 255, 255, 0.06)" : "rgba(15, 23, 42, 0.06)"}) 1px, transparent 1px)`,
         ].join(", "),
@@ -49,7 +53,7 @@ export const ModelScriptEditorLoadingScreen: React.FC<ModelScriptEditorLoadingSc
     >
       <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 10, marginBottom: 4 }}>
         <img
-          src={`${baseUrl}${colorMode === "dark" ? "ms-logo-light.png" : "ms-logo.png"}`}
+          src={`${basePrefix}${colorMode === "dark" ? "/ms-logo-light.png" : "/ms-logo.png"}`}
           alt="ModelScript"
           height={36}
           style={{ height: "36px", width: "auto", display: "block", borderRadius: "6px" }}

@@ -15,7 +15,7 @@ export const opticalLanguage = language({
   polyglot: opticalPolyglotConfig,
   name: "optical",
   fileExtensions: [".sor", ".openroadm.json", ".json"],
-  maturity: "stable",
+  maturity: "experimental",
   indexing: {
     indexFile: indexOpticalFile,
     canIndex: (uri, text) => {

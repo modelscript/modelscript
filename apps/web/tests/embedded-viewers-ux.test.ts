@@ -875,10 +875,10 @@ end DoublePendulum3D;
         "utf8",
       );
       assert.ok(
-        engineSrc.includes("parseSourceCadVariables") &&
+        engineSrc.includes("getCadComponents") &&
           engineSrc.includes("...(comp.defaults ?? {})") &&
           engineSrc.includes("lastSimTrajectoryRef"),
-        "useEditorEngine must synchronously extract source 3D visualizers, pass MSL defaults to AnimationController, and retain simulation trajectory across async CAD resolution",
+        "useEditorEngine must resolve 3D visualizers via async WASM LSP getCadComponents, pass MSL defaults to AnimationController, and retain simulation trajectory across async CAD resolution",
       );
 
       const diagramViewerSrc = fs.readFileSync(

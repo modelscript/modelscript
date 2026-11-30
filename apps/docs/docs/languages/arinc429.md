@@ -5,9 +5,9 @@ description: "Commercial avionics 32-bit BNR/BCD bus codec & PFD instrument view
 
 # ARINC 429 (`.a429`)
 
-**Package:** `@modelscript/arinc429` · **Maturity:** `Beta` · **Extensions:** `.a429`
+**Package:** `@modelscript/arinc429` · **Maturity:** `Alpha` · **Extensions:** `.a429`
 
-**Maturity:** Beta · **Extensions:** `.a429`, `.arinc429`, `.429` · **Docs:** [modelscript.org/languages/arinc429](https://modelscript.org/languages/arinc429)
+**Maturity:** Alpha · **Extensions:** `.a429`, `.arinc429`, `.429` · **Docs:** [modelscript.org/languages/arinc429](https://modelscript.org/languages/arinc429)
 
 Native **ARINC 429 (Mark 33 Digital Information Transfer System, 1977)** commercial avionics data bus schema, 32-bit binary word codec, flight-state kinematic DAE lowering, and Primary Flight Display (PFD) visualization package for ModelScript.
 
@@ -98,7 +98,7 @@ const svg = renderArinc429Svg(doc);
 # Validate and lint ARINC 429 files
 msx lint sample.a429
 
-# Run package test suite (8 suites, Beta maturity)
+# Run package test suite (8 suites, Alpha maturity)
 pnpm --filter @modelscript/arinc429 test
 ```
 

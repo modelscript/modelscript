@@ -37,6 +37,7 @@ import {
 } from "./lsp.js";
 import { isLikelyDyrContent, parseDyr } from "./parser/dyr-parser.js";
 import { parseRaw } from "./parser/raw-parser.js";
+import { ensurePsseWasmParser } from "./parser/wasm-loader.js";
 import { resolveDyrModelSchema } from "./schema/index.js";
 import { solvePowerFlow } from "./solver/ac-powerflow.js";
 
@@ -301,6 +302,7 @@ export function createPsseDiagramBackend(backends: DiagramBackendHost): DiagramB
   return {
     async getData(params: DiagramGetDataParams): Promise<DiagramData | null> {
       try {
+        await ensurePsseWasmParser();
         const lowerUri = params.uri.toLowerCase();
         const isSldUri = lowerUri.endsWith(".sld") || lowerUri.endsWith(".drw");
         const text = await readPsseSource(params.uri, params.documentText);
@@ -322,10 +324,14 @@ export function createPsseDiagramBackend(backends: DiagramBackendHost): DiagramB
                 pf = undefined;
               }
             }
+            const hasGeo = Boolean(parsed.substations?.some((s) => Boolean(s.lati || s.long)));
             const graph = buildPsseDiagram(
               parsed as Parameters<typeof buildPsseDiagram>[0],
               pf as Parameters<typeof buildPsseDiagram>[1],
-              params.psseOptions,
+              {
+                ...params.psseOptions,
+                layoutMode: params.psseOptions?.layoutMode ?? (hasGeo ? "geographic" : "auto"),
+              },
             );
             return {
               nodes: graph.cells.filter((c) => c.shape !== "edge") as unknown as DiagramData["nodes"],
@@ -453,10 +459,14 @@ export function createPsseDiagramBackend(backends: DiagramBackendHost): DiagramB
             pf = undefined;
           }
         }
+        const hasGeo = Boolean(parsed.substations?.some((s) => Boolean(s.lati || s.long)));
         const graph = buildPsseDiagram(
           parsed as Parameters<typeof buildPsseDiagram>[0],
           pf as Parameters<typeof buildPsseDiagram>[1],
-          params.psseOptions,
+          {
+            ...params.psseOptions,
+            layoutMode: params.psseOptions?.layoutMode ?? (hasGeo ? "geographic" : "auto"),
+          },
         );
 
         // Legacy fallback for historical `.raw` files with inline `@! @edge` comments when absent from `.sld`

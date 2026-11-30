@@ -1264,7 +1264,9 @@ export function lintPsse(c: PsseCase, options?: PsseLintOptions): PsseDiagnostic
         );
       } else if (tier === "formal" && dae.eqCount > 0) {
         const idxAnalysis = analyzeStructuralDaeIndex(dae);
-        const unmatchedEqs = idxAnalysis.signatureMatrix.rowMatch.filter((m) => m < 0).length;
+        const unmatchedEqs = idxAnalysis.signatureMatrix.matchingSkipped
+          ? 0
+          : idxAnalysis.signatureMatrix.rowMatch.filter((m) => m < 0).length;
         if (unmatchedEqs > 0) {
           addDiag(
             PsseErrorCode.DAE_STRUCTURAL_IMBALANCE.severity,

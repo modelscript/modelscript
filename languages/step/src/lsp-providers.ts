@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { splitStepArgs } from "./occ.js";
 import { parseStepReferences, scanStepEntities, STEP_SCHEMA } from "./schema.js";
+import { splitStepArgs } from "./step-utils.js";
 
 function isWsCode(code: number): boolean {
   return code === 32 || code === 9 || code === 10 || code === 13;

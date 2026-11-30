@@ -83,7 +83,7 @@ const PRECEDENCE = {
  */
 export const modelicaLanguage = language({
   name: "Modelica",
-  maturity: "stable",
+  maturity: "beta",
 
   // ── AST-to-Source Writeback Rules ───────────────────────────────────────
   writeback: modelicaWriteback,

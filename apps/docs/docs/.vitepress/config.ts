@@ -164,7 +164,7 @@ function resolveEnvFlag(...keys: string[]): boolean {
   return resolveEnvFlagWithDefault(false, ...keys);
 }
 
-const isPricingEnabled = resolveEnvFlag("FEATURE_FLAG_PRICING", "VITE_FEATURE_FLAG_PRICING");
+const isPricingEnabled = resolveEnvFlagWithDefault(true, "FEATURE_FLAG_PRICING", "VITE_FEATURE_FLAG_PRICING");
 const isBenchmarksEnabled = resolveEnvFlag("FEATURE_FLAG_BENCHMARKS", "VITE_FEATURE_FLAG_BENCHMARKS");
 
 const NODE_BUILTIN_SPECIFIERS = new Set([
@@ -320,9 +320,16 @@ export default defineConfig({
     },
     resolve: {
       dedupe: ["three"],
-      alias: {
-        "@modelscript/dsl/xml": path.resolve(__dirname, "./theme/util/xml-browser.ts"),
-      },
+      alias: [
+        {
+          find: "@modelscript/dsl/xml",
+          replacement: path.resolve(__dirname, "./theme/util/xml-browser.ts"),
+        },
+        {
+          find: /^.*\/VPSocialLink\.vue$/,
+          replacement: path.resolve(__dirname, "./theme/components/MsSocialLink.vue"),
+        },
+      ],
     },
     optimizeDeps: {
       include: [

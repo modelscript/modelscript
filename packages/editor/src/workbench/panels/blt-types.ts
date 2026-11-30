@@ -53,6 +53,13 @@ export interface BltDiagnostics {
   analyticCount: number;
   unmatchedEqs: number[];
   unmatchedVars: number[];
+  indexReduction?:
+    | {
+        iterations: number;
+        differentiatedEquations: number;
+        demotedStates: string[];
+      }
+    | undefined;
 }
 
 export interface BltDagEdge {

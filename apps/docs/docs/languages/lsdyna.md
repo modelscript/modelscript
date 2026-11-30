@@ -5,7 +5,7 @@ description: "Explicit dynamics finite-element keyword deck & CFL solver"
 
 # LS-DYNA / DYNA3D (`.k`)
 
-**Package:** `@modelscript/lsdyna` · **Maturity:** `Beta` · **Extensions:** `.k`
+**Package:** `@modelscript/lsdyna` · **Maturity:** `Alpha` · **Extensions:** `.k`
 
 LS-DYNA / DYNA3D (`.k`, `.key`, `.dyn`) Explicit Dynamics Keyword Deck language package for ModelScript (**Beta** tier).
 
@@ -37,7 +37,7 @@ npm test
 # Validate and lint LS-DYNA / DYNA3D models
 msx lint model.k
 
-# Run package test suite (8 suites, Beta maturity)
+# Run package test suite (8 suites, Alpha maturity)
 pnpm --filter @modelscript/lsdyna test
 ```
 

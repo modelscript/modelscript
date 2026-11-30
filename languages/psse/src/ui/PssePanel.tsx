@@ -16,6 +16,7 @@ import {
 import { renderPsseSvg, type PsseCaseLike, type PssePowerFlowOverlay } from "@modelscript/diagram/psse-diagram-builder";
 import React, { useEffect, useMemo, useState } from "react";
 import { lintPsse } from "../lints/index.js";
+import { parseDyr } from "../parser/dyr-parser.js";
 import { parseRaw } from "../parser/raw-parser.js";
 import { ensurePsseWasmParser, isPsseWasmParserReady } from "../parser/wasm-loader.js";
 import { psseToModelica } from "../projections/psse-to-modelica.js";
@@ -23,7 +24,12 @@ import {
   analyzeN1Contingencies,
   calculateShortCircuit,
   formatPowerFlowReport,
+  simulatePsseTransient,
   solvePowerFlow,
+  type N1ContingencyAnalysisResult,
+  type N1ContingencyCaseResult,
+  type PowerFlowSolution,
+  type PsseTransientResult,
 } from "../solver/ac-powerflow.js";
 import { evaluateBreakerDuty } from "../solver/breaker-duty.js";
 import { solveContinuationPowerFlow } from "../solver/continuation-powerflow.js";
@@ -36,8 +42,240 @@ import type { PsseCase } from "../types.js";
 type PsseBus = PsseCase["buses"] extends Map<number, infer V> ? V : never;
 type PsseGenerator = PsseCase["generators"][number];
 
-type PsseTabId = "sld" | "buses" | "branches" | "generators" | "studies" | "report";
+type PsseTabId = "sld" | "buses" | "branches" | "generators" | "studies" | "dynamics" | "report";
 type PsseStudyKind = "accc" | "ascc" | "cpf" | "small_signal" | "gic" | "breaker_duty" | "n11" | "helm";
+
+const PLOT_PALETTE = ["#38bdf8", "#4ade80", "#fbbf24", "#f87171", "#c084fc", "#fb923c", "#2dd4bf", "#f472b6"];
+
+function applyContingencyOutage(baseCase: PsseCase, c: N1ContingencyCaseResult): PsseCase {
+  const cloned: PsseCase = {
+    ...baseCase,
+    branches: baseCase.branches.map((br) => ({ ...br })),
+    transformers: baseCase.transformers.map((xf) => ({ ...xf })),
+    generators: baseCase.generators.map((g) => ({ ...g })),
+  };
+  const id = c.contingencyId;
+  if (id.startsWith("BR_")) {
+    const parts = id.slice(3).split("_");
+    const fromBus = Number(parts[0]);
+    const toBus = Number(parts[1]);
+    const ckt = parts.slice(2).join("_").trim() || "1";
+    for (const br of cloned.branches) {
+      if (
+        ((br.i === fromBus && Math.abs(br.j) === toBus) || (br.i === toBus && Math.abs(br.j) === fromBus)) &&
+        (br.ckt.trim() || "1") === ckt
+      ) {
+        br.st = 0;
+      }
+    }
+  } else if (id.startsWith("XF_")) {
+    const parts = id.slice(3).split("_");
+    const fromBus = Number(parts[0]);
+    const toBus = Number(parts[1]);
+    const ckt = parts.slice(2).join("_").trim() || "1";
+    for (const xf of cloned.transformers) {
+      if (
+        ((xf.i === fromBus && xf.j === toBus) || (xf.i === toBus && xf.j === fromBus)) &&
+        (xf.ckt.trim() || "1") === ckt
+      ) {
+        xf.stat = 0;
+      }
+    }
+  } else if (id.startsWith("GEN_") || id.startsWith("G_")) {
+    const parts = id.replace(/^GEN_|^G_/, "").split("_");
+    const busNum = Number(parts[0]);
+    const genId = parts.slice(1).join("_").trim() || "1";
+    for (const g of cloned.generators) {
+      if (g.i === busNum && (g.id.trim() || "1") === genId) {
+        g.stat = 0;
+      }
+    }
+  }
+  return cloned;
+}
+
+interface TransientChartProps {
+  title: string;
+  unit: string;
+  times: number[];
+  series: Array<{ label: string; values: number[] }>;
+  thresholds?: Array<{ value: number; label: string; color: string; dashed?: boolean }>;
+  faultWindow?: { start: number; clear: number };
+}
+
+const TransientChartSvg: React.FC<TransientChartProps> = ({
+  title,
+  unit,
+  times,
+  series,
+  thresholds = [],
+  faultWindow,
+}) => {
+  if (times.length < 2 || series.length === 0) return null;
+  const W = 540;
+  const H = 200;
+  const padL = 52;
+  const padR = 14;
+  const padT = 16;
+  const padB = 26;
+  const plotW = W - padL - padR;
+  const plotH = H - padT - padB;
+
+  const tMin = times[0]!;
+  const tMax = Math.max(tMin + 1e-6, times[times.length - 1]!);
+  let yMin = Infinity;
+  let yMax = -Infinity;
+  for (const s of series) {
+    for (const v of s.values) {
+      if (!Number.isFinite(v)) continue;
+      if (v < yMin) yMin = v;
+      if (v > yMax) yMax = v;
+    }
+  }
+  for (const th of thresholds) {
+    if (th.value < yMin) yMin = th.value;
+    if (th.value > yMax) yMax = th.value;
+  }
+  if (!Number.isFinite(yMin) || !Number.isFinite(yMax)) return null;
+  const rawSpan = yMax - yMin;
+  const padY = rawSpan < 1e-4 ? 0.5 : rawSpan * 0.12;
+  yMin -= padY;
+  yMax += padY;
+  const ySpan = Math.max(1e-6, yMax - yMin);
+
+  const toX = (t: number) => padL + ((t - tMin) / (tMax - tMin)) * plotW;
+  const toY = (v: number) => padT + ((yMax - v) / ySpan) * plotH;
+  const stride = Math.max(1, Math.floor(times.length / 240));
+
+  return (
+    <div
+      style={{
+        padding: "10px 12px",
+        borderRadius: "8px",
+        border: "1px solid var(--ms-border)",
+        background: "var(--ms-bg-alt)",
+        display: "flex",
+        flexDirection: "column",
+        gap: "8px",
+      }}
+    >
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: "12px" }}>
+        <span style={{ fontWeight: 600, color: "var(--ms-text-heading)" }}>{title}</span>
+        <span style={{ fontSize: "11px", color: "var(--ms-text-2)", fontFamily: "var(--ms-font-mono)" }}>{unit}</span>
+      </div>
+      <svg viewBox={`0 0 ${W} ${H}`} width="100%" style={{ display: "block", maxHeight: "220px" }}>
+        {faultWindow && (
+          <rect
+            x={toX(faultWindow.start).toFixed(1)}
+            y={padT}
+            width={Math.max(2, toX(faultWindow.clear) - toX(faultWindow.start)).toFixed(1)}
+            height={plotH}
+            fill="rgba(239, 68, 68, 0.16)"
+          />
+        )}
+        {[0, 0.25, 0.5, 0.75, 1].map((frac) => {
+          const val = yMax - frac * ySpan;
+          const y = padT + frac * plotH;
+          return (
+            <g key={frac}>
+              <line x1={padL} y1={y} x2={W - padR} y2={y} stroke="var(--ms-border)" strokeWidth="0.7" opacity="0.6" />
+              <text
+                x={padL - 6}
+                y={y + 3}
+                textAnchor="end"
+                fill="var(--ms-text-2)"
+                fontSize="9.5"
+                fontFamily="var(--ms-font-mono)"
+              >
+                {Math.abs(val) >= 100 ? val.toFixed(1) : val.toFixed(2)}
+              </text>
+            </g>
+          );
+        })}
+        {thresholds.map((th) => {
+          const y = toY(th.value);
+          return (
+            <g key={th.label}>
+              <line
+                x1={padL}
+                y1={y}
+                x2={W - padR}
+                y2={y}
+                stroke={th.color}
+                strokeWidth="1.1"
+                strokeDasharray={th.dashed ? "4 3" : undefined}
+                opacity="0.85"
+              />
+              <text x={W - padR - 4} y={y - 3} textAnchor="end" fill={th.color} fontSize="9" fontWeight="600">
+                {th.label}
+              </text>
+            </g>
+          );
+        })}
+        {series.map((s, sIdx) => {
+          const pts: string[] = [];
+          for (let i = 0; i < times.length; i += stride) {
+            const v = s.values[i];
+            if (v !== undefined && Number.isFinite(v)) {
+              pts.push(`${toX(times[i]!).toFixed(1)},${toY(v).toFixed(1)}`);
+            }
+          }
+          if ((times.length - 1) % stride !== 0) {
+            const last = times.length - 1;
+            const v = s.values[last];
+            if (v !== undefined && Number.isFinite(v)) {
+              pts.push(`${toX(times[last]!).toFixed(1)},${toY(v).toFixed(1)}`);
+            }
+          }
+          return (
+            <polyline
+              key={s.label}
+              fill="none"
+              stroke={PLOT_PALETTE[sIdx % PLOT_PALETTE.length]}
+              strokeWidth="1.7"
+              points={pts.join(" ")}
+            />
+          );
+        })}
+        {[0, 0.25, 0.5, 0.75, 1].map((frac) => {
+          const t = tMin + frac * (tMax - tMin);
+          const x = toX(t);
+          return (
+            <text
+              key={frac}
+              x={x}
+              y={H - 6}
+              textAnchor="middle"
+              fill="var(--ms-text-2)"
+              fontSize="9.5"
+              fontFamily="var(--ms-font-mono)"
+            >
+              {t.toFixed(1)}s
+            </text>
+          );
+        })}
+      </svg>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: "8px 12px", fontSize: "10.5px" }}>
+        {series.map((s, idx) => (
+          <span
+            key={s.label}
+            style={{ display: "inline-flex", alignItems: "center", gap: "4px", color: "var(--ms-text-1)" }}
+          >
+            <span
+              style={{
+                width: "9px",
+                height: "3px",
+                borderRadius: "2px",
+                background: PLOT_PALETTE[idx % PLOT_PALETTE.length],
+              }}
+            />
+            {s.label}
+          </span>
+        ))}
+      </div>
+    </div>
+  );
+};
 
 interface BranchOrXfmrRow {
   key: string;
@@ -67,13 +305,16 @@ export const PssePanel: React.FC<LanguagePanelProps> = ({
   dialect,
   colorMode,
   mode,
+  projectFiles,
   viewConfig,
   isFullScreen = false,
   host,
 }) => {
   const [activeTab, setActiveTab] = useState<PsseTabId>("sld");
   const [canvasThemeOverride, setCanvasThemeOverride] = useState<"light" | "dark" | null>(null);
-  const [layoutMode, setLayoutMode] = useState<"auto" | "geographic">("auto");
+  const [layoutModeOverride, setLayoutModeOverride] = useState<"auto" | "geographic" | null>(null);
+  const [showVoltageHeatmap, setShowVoltageHeatmap] = useState<boolean>(true);
+  const [animateFlows, setAnimateFlows] = useState<boolean>(true);
   const [algorithm, setAlgorithm] = useState<"newton_raphson" | "fast_decoupled">("newton_raphson");
   const [selectedEntity, setSelectedEntity] = useState<PanelSvgEntitySelection | null>(null);
   const [parserReady, setParserReady] = useState<boolean>(() => isPsseWasmParserReady());
@@ -82,8 +323,21 @@ export const PssePanel: React.FC<LanguagePanelProps> = ({
   const [studyOutput, setStudyOutput] = useState<{ kind: PsseStudyKind; summary: string; details: string } | null>(
     null,
   );
+  const [acccResult, setAcccResult] = useState<N1ContingencyAnalysisResult | null>(null);
+  const [contingencyPreview, setContingencyPreview] = useState<{
+    id: string;
+    description: string;
+    severity: string;
+    parsedCase: PsseCase;
+    pf: PowerFlowSolution | null;
+  } | null>(null);
   const [studyError, setStudyError] = useState<string | null>(null);
   const [manualPfCode, setManualPfCode] = useState<string | null>(null);
+  const [faultBusOverride, setFaultBusOverride] = useState<number | null>(null);
+  const [faultDurationMs, setFaultDurationMs] = useState<number>(120);
+  const [stopTimeSec, setStopTimeSec] = useState<number>(10);
+  const [transientResult, setTransientResult] = useState<PsseTransientResult | null>(null);
+  const [transientError, setTransientError] = useState<string | null>(null);
 
   const canvasTheme = canvasThemeOverride ?? colorMode;
 
@@ -106,6 +360,23 @@ export const PssePanel: React.FC<LanguagePanelProps> = ({
       cancelled = true;
     };
   }, [parserReady]);
+
+  const companionDyr = useMemo(() => {
+    if (!projectFiles) return null;
+    for (const [fname, content] of Object.entries(projectFiles)) {
+      if (fname.toLowerCase().endsWith(".dyr") && typeof content === "string" && content.trim().length > 0) {
+        return { filename: fname, content };
+      }
+    }
+    return null;
+  }, [projectFiles]);
+
+  useEffect(() => {
+    setContingencyPreview(null);
+    setAcccResult(null);
+    setTransientResult(null);
+    setTransientError(null);
+  }, [code, companionDyr?.content]);
 
   const computed = useMemo(() => {
     if (!code.trim()) {
@@ -130,6 +401,13 @@ export const PssePanel: React.FC<LanguagePanelProps> = ({
     }
     try {
       const parsed = parseRaw(code);
+      if (companionDyr) {
+        try {
+          parsed.dyr = parseDyr(companionDyr.content);
+        } catch {
+          // Ignore malformed companion .dyr so steady-state .raw views keep working
+        }
+      }
       let pf: ReturnType<typeof solvePowerFlow> | null = null;
       let pfError: string | undefined;
       const shouldSolvePf = parsed.buses.size <= 500 || manualPfCode === code;
@@ -154,22 +432,32 @@ export const PssePanel: React.FC<LanguagePanelProps> = ({
         pfDeferred: false,
       };
     }
-  }, [code, parserReady, parserLoadError, algorithm, manualPfCode]);
+  }, [code, companionDyr, parserReady, parserLoadError, algorithm, manualPfCode]);
 
   const title = (typeof viewConfig?.["title"] === "string" && viewConfig["title"]) || "PSS/E Power Flow Grid";
 
+  const hasGeographicCoords = useMemo(
+    () => Boolean(computed.parsed?.substations?.some((s) => Boolean(s.lati || s.long))),
+    [computed.parsed],
+  );
+  const layoutMode: "auto" | "geographic" = layoutModeOverride ?? (hasGeographicCoords ? "geographic" : "auto");
+
   const sldSvg = useMemo(() => {
-    if (!computed.parsed) return "";
+    const activeCase = contingencyPreview?.parsedCase ?? computed.parsed;
+    const activePf = contingencyPreview ? contingencyPreview.pf : computed.pf;
+    if (!activeCase) return "";
     try {
-      const overlay = computed.pf as unknown as PssePowerFlowOverlay | undefined;
-      return renderPsseSvg(computed.parsed as unknown as PsseCaseLike, overlay, {
+      const overlay = activePf as unknown as PssePowerFlowOverlay | undefined;
+      return renderPsseSvg(activeCase as unknown as PsseCaseLike, overlay, {
         theme: canvasTheme,
         layoutMode,
+        showVoltageHeatmap,
+        animateFlows,
       });
     } catch {
       return "";
     }
-  }, [computed.parsed, computed.pf, canvasTheme, layoutMode]);
+  }, [computed.parsed, computed.pf, contingencyPreview, canvasTheme, layoutMode, showVoltageHeatmap, animateFlows]);
 
   const kpis = useMemo<PanelKpiItem[]>(() => {
     const buses = computed.parsed?.buses?.size ?? 0;
@@ -490,6 +778,7 @@ export const PssePanel: React.FC<LanguagePanelProps> = ({
     try {
       if (kind === "accc") {
         const res = analyzeN1Contingencies(computed.parsed);
+        setAcccResult(res);
         setStudyOutput({
           kind,
           summary: `ACCC N-1 Contingency Analysis: ${res.totalContingencies} screened · ${res.violationCount} violations · ${res.collapseCount} collapses`,
@@ -550,6 +839,86 @@ export const PssePanel: React.FC<LanguagePanelProps> = ({
       setStudyError(err instanceof Error ? err.message : String(err));
     }
   };
+
+  const handlePreviewContingency = (c: N1ContingencyCaseResult) => {
+    if (!computed.parsed) return;
+    const outageCase = applyContingencyOutage(computed.parsed, c);
+    let outagePf: PowerFlowSolution | null = null;
+    try {
+      outagePf = solvePowerFlow(outageCase, { algorithm, maxIterations: 40 });
+    } catch {
+      outagePf = null;
+    }
+    setContingencyPreview({
+      id: c.contingencyId,
+      description: c.description,
+      severity: c.severity,
+      parsedCase: outageCase,
+      pf: outagePf,
+    });
+    setActiveTab("sld");
+  };
+
+  const defaultFaultBus = useMemo(() => {
+    if (!computed.parsed) return null;
+    let bestBus: number | null = null;
+    let bestLoad = -1;
+    for (const b of computed.parsed.buses.values()) {
+      if (b.ide === 1) {
+        const ld = computed.parsed.loads.filter((l) => l.i === b.i && l.status === 1).reduce((acc, l) => acc + l.pl, 0);
+        if (ld > bestLoad) {
+          bestLoad = ld;
+          bestBus = b.i;
+        }
+      }
+    }
+    return bestBus ?? computed.parsed.buses.values().next().value?.i ?? null;
+  }, [computed.parsed]);
+
+  const activeFaultBus =
+    faultBusOverride !== null && computed.parsed?.buses.has(faultBusOverride) ? faultBusOverride : defaultFaultBus;
+
+  const handleRunDynamics = () => {
+    setTransientError(null);
+    if (!computed.parsed) {
+      setTransientError("No parsed PSS/E case available.");
+      return;
+    }
+    try {
+      const faultStartSec = 1.0;
+      const faultClearSec = Number((faultStartSec + Math.max(20, faultDurationMs) / 1000).toFixed(3));
+      const res = simulatePsseTransient(computed.parsed, {
+        stopTime: stopTimeSec,
+        timeStep: 0.01,
+        faultBus: activeFaultBus ?? undefined,
+        faultStartSec,
+        faultClearSec,
+      });
+      setTransientResult(res);
+    } catch (err) {
+      setTransientResult(null);
+      setTransientError(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const nominalFreqHz =
+    computed.parsed?.header?.basfrq && computed.parsed.header.basfrq > 0 ? computed.parsed.header.basfrq : 60.0;
+
+  const transientPlots = useMemo(() => {
+    if (!transientResult) return { freqSeries: [], angleSeries: [] };
+    const freqKeys = transientResult.states.filter((k) => k.startsWith("freq_") && k.endsWith("_Hz")).slice(0, 8);
+    const angleKeys = transientResult.states.filter((k) => k.startsWith("delta_") && k.endsWith("_deg")).slice(0, 8);
+    return {
+      freqSeries: freqKeys.map((k) => ({
+        label: k.replace(/^freq_/, "").replace(/_Hz$/, ""),
+        values: transientResult.variables[k] ?? [],
+      })),
+      angleSeries: angleKeys.map((k) => ({
+        label: k.replace(/^delta_/, "").replace(/_deg$/, ""),
+        values: transientResult.variables[k] ?? [],
+      })),
+    };
+  }, [transientResult]);
 
   return (
     <PanelShell mode={mode} colorMode={colorMode} isFullScreen={isFullScreen}>
@@ -621,12 +990,45 @@ export const PssePanel: React.FC<LanguagePanelProps> = ({
           { id: "branches", label: "Branches & Xfmrs", count: branchAndXfmrRows.length },
           { id: "generators", label: "Generators", count: generatorRows.length },
           { id: "studies", label: "Studies" },
+          { id: "dynamics", label: "Dynamics" },
           { id: "report", label: "Report & Lints", count: computed.lints.length },
         ]}
       />
 
       {activeTab === "sld" && (
         <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column", position: "relative" }}>
+          {contingencyPreview && (
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: "10px",
+                padding: "6px 12px",
+                borderBottom: "1px solid var(--ms-border)",
+                background:
+                  contingencyPreview.severity === "collapse" || contingencyPreview.severity === "violation"
+                    ? "var(--ms-status-fail-bg)"
+                    : "var(--ms-status-warn-bg)",
+                color:
+                  contingencyPreview.severity === "collapse" || contingencyPreview.severity === "violation"
+                    ? "var(--ms-status-fail-fg)"
+                    : "var(--ms-status-warn-fg)",
+                fontSize: "11.5px",
+                fontWeight: 600,
+                flexShrink: 0,
+              }}
+            >
+              <span>
+                Previewing N-1 Contingency: {contingencyPreview.description} ·{" "}
+                {contingencyPreview.severity.toUpperCase()}
+                {contingencyPreview.pf === null ? " (Power Flow Diverged / Islanded)" : ""}
+              </span>
+              <PanelButton variant="ghost" onClick={() => setContingencyPreview(null)} style={{ padding: "2px 8px" }}>
+                Reset to Base Case
+              </PanelButton>
+            </div>
+          )}
           <PanelSvgStage
             svg={sldSvg}
             canvasTheme={canvasTheme}
@@ -639,17 +1041,31 @@ export const PssePanel: React.FC<LanguagePanelProps> = ({
               <>
                 <PanelButton
                   variant={layoutMode === "auto" ? "primary" : "ghost"}
-                  onClick={() => setLayoutMode("auto")}
+                  onClick={() => setLayoutModeOverride("auto")}
                   style={{ padding: "2px 7px" }}
                 >
                   Auto Layout
                 </PanelButton>
                 <PanelButton
                   variant={layoutMode === "geographic" ? "primary" : "ghost"}
-                  onClick={() => setLayoutMode("geographic")}
+                  onClick={() => setLayoutModeOverride("geographic")}
                   style={{ padding: "2px 7px" }}
                 >
                   Geographic
+                </PanelButton>
+                <PanelButton
+                  variant={showVoltageHeatmap ? "primary" : "ghost"}
+                  onClick={() => setShowVoltageHeatmap((prev) => !prev)}
+                  style={{ padding: "2px 7px" }}
+                >
+                  Heatmap
+                </PanelButton>
+                <PanelButton
+                  variant={animateFlows ? "primary" : "ghost"}
+                  onClick={() => setAnimateFlows((prev) => !prev)}
+                  style={{ padding: "2px 7px" }}
+                >
+                  Flow Arrows
                 </PanelButton>
               </>
             }
@@ -839,6 +1255,72 @@ export const PssePanel: React.FC<LanguagePanelProps> = ({
               >
                 {studyOutput.summary}
               </div>
+              {studyKind === "accc" && acccResult && acccResult.contingencies.length > 0 && (
+                <div
+                  style={{
+                    border: "1px solid var(--ms-border)",
+                    borderRadius: "6px",
+                    overflow: "auto",
+                    maxHeight: "220px",
+                  }}
+                >
+                  <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "11px" }}>
+                    <thead>
+                      <tr style={{ background: "var(--ms-bg-alt)", textAlign: "left" }}>
+                        <th style={{ padding: "6px 8px", borderBottom: "1px solid var(--ms-border)" }}>Contingency</th>
+                        <th style={{ padding: "6px 8px", borderBottom: "1px solid var(--ms-border)" }}>Severity</th>
+                        <th
+                          style={{ padding: "6px 8px", borderBottom: "1px solid var(--ms-border)", textAlign: "right" }}
+                        >
+                          Min V (pu)
+                        </th>
+                        <th
+                          style={{ padding: "6px 8px", borderBottom: "1px solid var(--ms-border)", textAlign: "right" }}
+                        >
+                          Max Load
+                        </th>
+                        <th
+                          style={{ padding: "6px 8px", borderBottom: "1px solid var(--ms-border)", textAlign: "right" }}
+                        >
+                          SLD
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {acccResult.contingencies.slice(0, 40).map((c) => {
+                        const isCrit = c.severity === "collapse" || c.severity === "violation";
+                        const isWarn = c.severity === "warning";
+                        const sevColor = isCrit
+                          ? "var(--ms-status-fail-fg)"
+                          : isWarn
+                            ? "var(--ms-status-warn-fg)"
+                            : "var(--ms-status-pass-fg)";
+                        return (
+                          <tr
+                            key={c.contingencyId}
+                            onClick={() => handlePreviewContingency(c)}
+                            style={{ cursor: "pointer", borderBottom: "1px solid var(--ms-border)" }}
+                          >
+                            <td style={{ padding: "5px 8px", fontFamily: "var(--ms-font-mono)" }}>{c.description}</td>
+                            <td style={{ padding: "5px 8px", fontWeight: 700, color: sevColor }}>
+                              {c.severity.toUpperCase()}
+                            </td>
+                            <td style={{ padding: "5px 8px", textAlign: "right", fontFamily: "var(--ms-font-mono)" }}>
+                              {c.converged ? c.minVoltagePu.toFixed(3) : "—"}
+                            </td>
+                            <td style={{ padding: "5px 8px", textAlign: "right", fontFamily: "var(--ms-font-mono)" }}>
+                              {c.converged ? `${c.maxBranchLoadingPct.toFixed(1)}%` : "—"}
+                            </td>
+                            <td style={{ padding: "5px 8px", textAlign: "right", color: "var(--ms-brand, #38bdf8)" }}>
+                              Preview →
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
               <pre
                 style={{
                   margin: 0,
@@ -858,6 +1340,177 @@ export const PssePanel: React.FC<LanguagePanelProps> = ({
           ) : (
             <div style={{ color: "var(--ms-text-2)", fontSize: "12px" }}>
               Select a power-system study above to run on-demand analysis against the active PSS/E case.
+            </div>
+          )}
+        </div>
+      )}
+
+      {activeTab === "dynamics" && (
+        <div
+          style={{
+            flex: 1,
+            minHeight: 0,
+            overflow: "auto",
+            padding: "12px",
+            display: "flex",
+            flexDirection: "column",
+            gap: "10px",
+          }}
+        >
+          <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "8px" }}>
+            <label style={{ display: "inline-flex", alignItems: "center", gap: "4px", fontSize: "11px" }}>
+              <span>Fault Bus:</span>
+              <select
+                value={activeFaultBus ?? ""}
+                onChange={(e) => setFaultBusOverride(Number(e.target.value))}
+                style={{
+                  fontSize: "11px",
+                  padding: "3px 6px",
+                  borderRadius: "6px",
+                  border: "1px solid var(--ms-border)",
+                  background: "var(--ms-bg-soft)",
+                  color: "var(--ms-text-1)",
+                }}
+              >
+                {busRows.map((b) => (
+                  <option key={b.i} value={b.i}>
+                    {b.i}: {b.name || `Bus ${b.i}`} ({b.baseKv} kV)
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label style={{ display: "inline-flex", alignItems: "center", gap: "4px", fontSize: "11px" }}>
+              <span>Clearing:</span>
+              <select
+                value={faultDurationMs}
+                onChange={(e) => setFaultDurationMs(Number(e.target.value))}
+                style={{
+                  fontSize: "11px",
+                  padding: "3px 6px",
+                  borderRadius: "6px",
+                  border: "1px solid var(--ms-border)",
+                  background: "var(--ms-bg-soft)",
+                  color: "var(--ms-text-1)",
+                }}
+              >
+                <option value={80}>80 ms (4 cyc)</option>
+                <option value={120}>120 ms (6 cyc)</option>
+                <option value={150}>150 ms</option>
+                <option value={200}>200 ms</option>
+              </select>
+            </label>
+            <label style={{ display: "inline-flex", alignItems: "center", gap: "4px", fontSize: "11px" }}>
+              <span>Window:</span>
+              <select
+                value={stopTimeSec}
+                onChange={(e) => setStopTimeSec(Number(e.target.value))}
+                style={{
+                  fontSize: "11px",
+                  padding: "3px 6px",
+                  borderRadius: "6px",
+                  border: "1px solid var(--ms-border)",
+                  background: "var(--ms-bg-soft)",
+                  color: "var(--ms-text-1)",
+                }}
+              >
+                <option value={5}>5 s</option>
+                <option value={10}>10 s</option>
+                <option value={20}>20 s</option>
+              </select>
+            </label>
+            <PanelButton variant="primary" disabled={!computed.parsed} onClick={handleRunDynamics}>
+              Run Transient Simulation
+            </PanelButton>
+            <span style={{ fontSize: "11px", color: "var(--ms-text-2)" }}>
+              {companionDyr
+                ? `Using ${companionDyr.filename} (${computed.parsed?.dyr?.records.length ?? 0} models)`
+                : "Classical machine defaults (add .dyr for governor/exciter)"}
+            </span>
+          </div>
+
+          {transientError && (
+            <div
+              style={{
+                padding: "8px 10px",
+                borderRadius: "6px",
+                background: "var(--ms-status-fail-bg)",
+                border: "1px solid var(--ms-status-fail-border)",
+                color: "var(--ms-status-fail-fg)",
+                fontSize: "12px",
+              }}
+            >
+              {transientError}
+            </div>
+          )}
+
+          {transientResult ? (
+            <>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: "8px", fontSize: "11.5px" }}>
+                <span
+                  style={{
+                    padding: "4px 8px",
+                    borderRadius: "6px",
+                    fontWeight: 700,
+                    background: transientResult.summary.stable
+                      ? "var(--ms-status-pass-bg)"
+                      : "var(--ms-status-fail-bg)",
+                    color: transientResult.summary.stable ? "var(--ms-status-pass-fg)" : "var(--ms-status-fail-fg)",
+                  }}
+                >
+                  {transientResult.summary.stable ? "TRANSIENTLY STABLE" : "OUT OF STEP"}
+                </span>
+                <span style={{ padding: "4px 8px", borderRadius: "6px", background: "var(--ms-bg-alt)" }}>
+                  f₀ = {nominalFreqHz.toFixed(1)} Hz
+                </span>
+                <span style={{ padding: "4px 8px", borderRadius: "6px", background: "var(--ms-bg-alt)" }}>
+                  Max Δf = {transientResult.summary.maxFreqDeviationHz.toFixed(3)} Hz
+                </span>
+                <span style={{ padding: "4px 8px", borderRadius: "6px", background: "var(--ms-bg-alt)" }}>
+                  Max Rotor Spread = {transientResult.summary.maxRotorAngleSpreadDeg.toFixed(1)}°
+                </span>
+                <span style={{ padding: "4px 8px", borderRadius: "6px", background: "var(--ms-bg-alt)" }}>
+                  Min |V| = {transientResult.summary.minBusVoltagePu.toFixed(3)} pu
+                </span>
+              </div>
+              <TransientChartSvg
+                title="Generator Frequency Response"
+                unit="Hz"
+                times={transientResult.t}
+                series={transientPlots.freqSeries}
+                faultWindow={{
+                  start: transientResult.summary.faultStartSec,
+                  clear: transientResult.summary.faultClearSec,
+                }}
+                thresholds={[
+                  {
+                    value: nominalFreqHz,
+                    label: `${nominalFreqHz.toFixed(1)} Hz Nominal`,
+                    color: "#94a3b8",
+                    dashed: true,
+                  },
+                  {
+                    value: nominalFreqHz - 0.8,
+                    label: `UFLS (${(nominalFreqHz - 0.8).toFixed(1)} Hz)`,
+                    color: "#ef4444",
+                    dashed: true,
+                  },
+                ]}
+              />
+              <TransientChartSvg
+                title="Generator Rotor Angles"
+                unit="deg"
+                times={transientResult.t}
+                series={transientPlots.angleSeries}
+                faultWindow={{
+                  start: transientResult.summary.faultStartSec,
+                  clear: transientResult.summary.faultClearSec,
+                }}
+              />
+            </>
+          ) : (
+            <div style={{ color: "var(--ms-text-2)", fontSize: "12px" }}>
+              Select a faulted bus and click <strong>Run Transient Simulation</strong> to plot{" "}
+              {nominalFreqHz.toFixed(0)} Hz frequency response and synchronous rotor angle stability.
             </div>
           )}
         </div>

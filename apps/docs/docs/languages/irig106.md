@@ -5,9 +5,9 @@ description: "Flight-test PCM telemetry commutator & major/minor frame grid view
 
 # IRIG 106 / TMATS (`.tmats`)
 
-**Package:** `@modelscript/irig106` · **Maturity:** `Beta` · **Extensions:** `.tmats`
+**Package:** `@modelscript/irig106` · **Maturity:** `Alpha` · **Extensions:** `.tmats`
 
-**Maturity:** Beta · **Extensions:** `.tmats`, `.tmt`, `.tma` · **Docs:** [modelscript.org/languages/irig106](https://modelscript.org/languages/irig106)
+**Maturity:** Alpha · **Extensions:** `.tmats`, `.tmt`, `.tma` · **Docs:** [modelscript.org/languages/irig106](https://modelscript.org/languages/irig106)
 
 Native **IRIG 106 Chapter 9 TMATS (Telemetry Attributes Transfer Standard)** compiler, PCM major/minor frame commutator solver, polynomial engineering-unit calibration engine, DAE lowering pipeline, CCSDS XTCE / CSV projections, and interactive React + SVG commutator viewer/editor for ModelScript.
 
@@ -118,7 +118,7 @@ const svg = renderIrig106CommutatorSvg(model);
 # Validate and lint IRIG 106 / TMATS files
 msx lint sample.tmats
 
-# Run package test suite (8 suites, Beta maturity)
+# Run package test suite (8 suites, Alpha maturity)
 pnpm --filter @modelscript/irig106 test
 ```
 

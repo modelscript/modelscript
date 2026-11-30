@@ -71,6 +71,10 @@ export function stepMeshesToCadComponents(
     const indices = Array.isArray(m.indices) ? m.indices : Array.from(m.indices);
     if (vertices.length < 9 || indices.length < 3) continue;
     const partName = m.name || `step_solid_${m.id ?? idx + 1}`;
+    const color =
+      Array.isArray(m.color) && m.color.length >= 3
+        ? ([m.color[0]!, m.color[1]!, m.color[2]!, m.color[3] ?? 1] as [number, number, number, number])
+        : undefined;
     out.push({
       name: partName,
       cad: {
@@ -83,6 +87,7 @@ export function stepMeshesToCadComponents(
         vertices,
         normals,
         indices,
+        ...(color ? { color } : {}),
       },
     });
   }

@@ -1172,6 +1172,7 @@ export function extractEdgePruneOptions(
       if (!node.id || node.id === sourceCell?.id || node.id === targetCell?.id) continue;
       if (
         node.id.startsWith("solder_dot_") ||
+        node.id.startsWith("wire_crossing_") ||
         node.id.startsWith("__seq_stem_") ||
         node.id.startsWith("__alignment_guide_") ||
         node.id === "__diagram_background__" ||
@@ -1428,6 +1429,7 @@ export function translateConnectedEdgeStubs(
           if (
             typeof n.id === "string" &&
             (n.id.startsWith("solder_dot_") ||
+              n.id.startsWith("wire_crossing_") ||
               n.id.startsWith("__seq_stem_") ||
               n.id.startsWith("__alignment_guide_") ||
               n.id === "__diagram_background__" ||
@@ -2872,6 +2874,7 @@ export function collectCommittedExistingWires(
       if (
         !node?.id ||
         node.id.startsWith("solder_dot_") ||
+        node.id.startsWith("wire_crossing_") ||
         node.id.startsWith("__seq_stem_") ||
         node.id.startsWith("__alignment_guide_") ||
         node.id === "__diagram_background__" ||
@@ -3035,6 +3038,7 @@ export function portOrthogonalRouter(
       if (
         !node.id ||
         node.id.startsWith("solder_dot_") ||
+        node.id.startsWith("wire_crossing_") ||
         node.id.startsWith("__seq_stem_") ||
         node.id.startsWith("__alignment_guide_") ||
         node.id === "__diagram_background__" ||

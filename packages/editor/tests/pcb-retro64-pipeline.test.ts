@@ -15,6 +15,13 @@ describe("Retro64 C64-Inspired PCB Pipeline (KiCad, atopile, Gerber)", () => {
     assert.ok(res.components.some((c) => c.name === "Electrolytic_Axial_Blue"));
     assert.ok(res.components.some((c) => c.name === "Ceramic_Radial_Capacitors"));
     assert.ok(res.components.some((c) => c.name === "Silkscreen_And_IC_Markings"));
+    // Verify no oriented-box bottom-corner spike protrudes below the PCB underside
+    for (const comp of res.components) {
+      const verts = comp.proceduralMesh.vertices;
+      for (let i = 1; i < verts.length; i += 3) {
+        assert.ok(verts[i]! >= -0.2, `Unexpected vertex below PCB underside in ${comp.name}: y=${verts[i]}`);
+      }
+    }
     assert.ok(
       res.tour !== null && res.tour.stops.length >= 6,
       `Expected >=6 CameraTour stops, got ${res.tour?.stops.length}`,

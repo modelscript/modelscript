@@ -5,9 +5,9 @@ description: "Combined discrete-event network & continuous ODE simulation"
 
 # SLAM II (`.slam`)
 
-**Package:** `@modelscript/slam` · **Maturity:** `Beta` · **Extensions:** `.slam`
+**Package:** `@modelscript/slam` · **Maturity:** `Alpha` · **Extensions:** `.slam`
 
-ModelScript Beta-tier language package for **SLAM II** (Simulation Language for Alternative Modeling, 1979).
+ModelScript Alpha-tier language package for **SLAM II** (Simulation Language for Alternative Modeling, 1979).
 
 ## Features
 
@@ -25,7 +25,7 @@ ModelScript Beta-tier language package for **SLAM II** (Simulation Language for 
 # Validate and lint SLAM II models
 msx lint model.slam
 
-# Run package test suite (8 suites, Beta maturity)
+# Run package test suite (8 suites, Alpha maturity)
 pnpm --filter @modelscript/slam test
 ```
 

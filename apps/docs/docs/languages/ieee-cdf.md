@@ -5,9 +5,9 @@ description: "IEEE Common Data Format AC Newton-Raphson power flow"
 
 # IEEE CDF & BPA IPF (`.cdf`)
 
-**Package:** `@modelscript/ieee-cdf` · **Maturity:** `Beta` · **Extensions:** `.cdf`
+**Package:** `@modelscript/ieee-cdf` · **Maturity:** `Alpha` · **Extensions:** `.cdf`
 
-Native ModelScript **Beta** language package for **IEEE Common Data Format (1973)** and **BPA IPF (Interactive Power Flow, 1970s)** power-flow network decks.
+Native ModelScript **Alpha** language package for **IEEE Common Data Format (1973)** and **BPA IPF (Interactive Power Flow, 1970s)** power-flow network decks.
 
 ## Capabilities
 
@@ -36,7 +36,7 @@ npm test
 # Validate and lint IEEE CDF & BPA IPF models
 msx lint model.cdf
 
-# Run package test suite (8 suites, Beta maturity)
+# Run package test suite (8 suites, Alpha maturity)
 pnpm --filter @modelscript/ieee-cdf test
 ```
 

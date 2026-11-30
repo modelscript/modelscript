@@ -1253,7 +1253,6 @@ export async function loadMSL(
       const moFiles: { fullPath: string; uri: string; parentFQN: string }[] = [];
       let modelicaPkgUri: string | null = null;
       let complexUri: string | null = null;
-      let iconsUri: string | null = null;
 
       for (const name of entryNames) {
         if (name.endsWith(".mo")) {
@@ -1282,12 +1281,6 @@ export async function loadMSL(
             modelicaPkgUri = uri;
           } else if (name === "Complex.mo") {
             complexUri = uri;
-          } else if (
-            name === `Modelica ${version}/Icons.mo` ||
-            name === "Modelica 4.1.0/Icons.mo" ||
-            name === "Modelica/Icons.mo"
-          ) {
-            iconsUri = uri;
           }
         }
       }
@@ -1330,7 +1323,9 @@ export async function loadMSL(
         );
       }
 
-      // Eagerly index root packages so "Modelica", "Complex", and "Icons" exist in byName immediately
+      // Eagerly index root packages so "Modelica" and "Complex" exist in byName immediately.
+      // Icons.mo is intentionally left lazy (already registered above + handled by workspace-hooks
+      // and prebaked msl-icons.json.gz) because synchronously parsing it blocks startup by ~1.3s.
       if (modelicaPkgUri) {
         try {
           ctx.logger.log(`[loadMSL] Ensuring indexed: ${modelicaPkgUri}`);
@@ -1351,13 +1346,6 @@ export async function loadMSL(
           );
         } catch (err: unknown) {
           ctx.logger.error(`[loadMSL] Failed to ensureIndexed ${complexUri}:`, err);
-        }
-      }
-      if (iconsUri) {
-        try {
-          ctx.globalWorkspaceIndex?.ensureIndexed?.(iconsUri);
-        } catch {
-          /* ignore */
         }
       }
 

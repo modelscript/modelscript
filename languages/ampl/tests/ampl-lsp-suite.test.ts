@@ -429,3 +429,106 @@ test("AMPL LSP Inlay Hints — emits param numeric values, var [lb, ub] bounds, 
   // Empty input returns empty array cleanly
   assert.deepStrictEqual(getAmplInlayHints(""), []);
 });
+
+test("AMPL LSP Diagnostics — validates .dat multi-param tables without M9501 errors and reports malformed .dat", () => {
+  const validDat = `# Generator & Load Profile Data for SecurityConstrainedOPF.mod
+param:   p_min  p_max  ramp_lim  fuel_cost  co2_rate :=
+  G_NUC    40     95      15        14.0      0.01
+  G_CCGT   20    110      55        38.5      0.38
+  G_PEAK    0     70      70        74.0      0.62 ;
+
+param:  demand  wind_avail :=
+  1      125       32
+  2      148       28 ;`;
+
+  // Both with explicit .dat URI and via content sniffing
+  assert.deepStrictEqual(getAmplDiagnostics(validDat, "file:///SecurityConstrainedOPF.dat"), []);
+  assert.deepStrictEqual(getAmplDiagnostics(validDat), []);
+
+  const malformedDat = `param: p_min p_max
+  G_NUC 40 95 ;`;
+  const errs = getAmplDiagnostics(malformedDat, "file:///broken.dat");
+  assert.strictEqual(errs.length, 1);
+  assert.strictEqual(errs[0]?.code, "M9501");
+  assert.ok(errs[0]!.range.start.line >= 1, "Expected error line >= 1");
+});
+
+test("AMPL Showcase OPF — solves SecurityConstrainedOPF with accurate Power_Balance bounds", async () => {
+  const modSrc = `
+set GEN := {"G_NUC", "G_CCGT", "G_PEAK"};
+set PERIODS := 1..6;
+
+param p_min {GEN} >= 0 default 10;
+param p_max {GEN} >= 0 default 120;
+param ramp_lim {GEN} >= 0 default 45;
+param fuel_cost {GEN} >= 0 default 35;
+param co2_rate {GEN} >= 0 default 0.35;
+param demand {PERIODS} >= 0 default 140;
+param wind_avail {PERIODS} >= 0 default 25;
+
+param bess_pmax := 40.0;
+param bess_emax := 120.0;
+param bess_eta := 0.92;
+param bess_e0 := 60.0;
+param carbon_price := 45.0;
+param line_limit := 185.0;
+
+var p_gen {g in GEN, t in PERIODS} >= p_min[g], <= p_max[g];
+var p_chg {t in PERIODS} >= 0, <= bess_pmax;
+var p_dis {t in PERIODS} >= 0, <= bess_pmax;
+var soc {t in PERIODS} >= 12.0, <= bess_emax;
+var p_curt {t in PERIODS} >= 0, <= wind_avail[t];
+
+minimize Total_Operating_Cost:
+  sum {g in GEN, t in PERIODS} (fuel_cost[g] + carbon_price * co2_rate[g]) * p_gen[g, t]
+  + sum {t in PERIODS} (4.5 * p_dis[t] + 18.0 * p_curt[t]);
+
+subject to Power_Balance {t in PERIODS}:
+  sum {g in GEN} p_gen[g, t] + (wind_avail[t] - p_curt[t]) + p_dis[t] - p_chg[t] = demand[t];
+
+subject to Ramp_Up {g in GEN, t in PERIODS: t > 1}:
+  p_gen[g, t] - p_gen[g, t - 1] <= ramp_lim[g];
+
+subject to Ramp_Down {g in GEN, t in PERIODS: t > 1}:
+  p_gen[g, t - 1] - p_gen[g, t] <= ramp_lim[g];
+
+subject to Battery_SOC_Init:
+  soc[1] = bess_e0 + bess_eta * p_chg[1] - p_dis[1] / bess_eta;
+
+subject to Battery_SOC_Dyn {t in PERIODS: t > 1}:
+  soc[t] = soc[t - 1] + bess_eta * p_chg[t] - p_dis[t] / bess_eta;
+
+subject to Corridor_Thermal_Limit {t in PERIODS}:
+  sum {g in GEN} p_gen[g, t] <= line_limit;
+
+subject to Reserve_Margin {t in PERIODS}:
+  sum {g in GEN} (p_max[g] - p_gen[g, t]) + (bess_pmax - p_dis[t]) >= 0.12 * demand[t];
+`;
+
+  const datSrc = `
+param:   p_min  p_max  ramp_lim  fuel_cost  co2_rate :=
+  G_NUC    40     95      15        14.0      0.01
+  G_CCGT   20    110      55        38.5      0.38
+  G_PEAK    0     70      70        74.0      0.62 ;
+
+param:  demand  wind_avail :=
+  1      125       32
+  2      148       28
+  3      176       18
+  4      192       14
+  5      184       22
+  6      152       30 ;
+`;
+
+  const model = parseAmplModel(modSrc);
+  const data = parseAmplData(datSrc);
+  const problem = instantiateAmpl(model, data);
+  const result = await solveAmpl(problem);
+
+  assert.strictEqual(result.status, "OPTIMAL");
+  const pb1 = result.constraintSuffixes?.["Power_Balance[1]"];
+  assert.ok(pb1, "Expected Power_Balance[1] constraint suffixes");
+  assert.ok(Math.abs(Number(pb1.lb) - 93) < 1e-6, `Expected Power_Balance[1] lb = 93, got ${pb1.lb}`);
+  assert.ok(Math.abs(Number(pb1.ub) - 93) < 1e-6, `Expected Power_Balance[1] ub = 93, got ${pb1.ub}`);
+  assert.ok(Math.abs(Number(pb1.body) - 93) < 1e-6, `Expected Power_Balance[1] body = 93, got ${pb1.body}`);
+});

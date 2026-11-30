@@ -20,7 +20,7 @@ export const sparqlLanguage = language({
   name: "sparql",
   displayName: "SPARQL 1.1",
   fileExtensions: [".rq", ".sparql"],
-  maturity: "stable",
+  maturity: "experimental",
   lsp: {
     fileExtensions: [".rq", ".sparql"],
   },

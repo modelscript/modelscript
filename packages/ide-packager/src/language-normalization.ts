@@ -17,10 +17,10 @@ const LANGUAGE_MATURITY_ALIASES: Record<string, string> = {
 
 /** Minimal fallback for non-package domain variants that do not have a standalone `languages/<id>/` directory. */
 const DOMAIN_VARIANT_FALLBACK_MATURITY: Record<string, LanguageMaturity> = {
-  vhdlams: "beta",
-  verilogams: "beta",
-  bondgraph: "beta",
-  smv: "beta",
+  vhdlams: "experimental",
+  verilogams: "experimental",
+  bondgraph: "experimental",
+  smv: "experimental",
 };
 
 function getNodeBuiltin<T>(id: string): T | undefined {

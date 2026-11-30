@@ -745,9 +745,19 @@ export function registerMiscEndpoints(context: LspContext) {
   context.connection.onRequest(
     "modelscript/getSemanticDiff",
     async (params: { uri: string; oldText: string; newText: string }): Promise<{ diffs: FlatSemanticEdit[] }> => {
-      const plugin =
+      let plugin =
         globalLanguageRegistry.getPluginForLanguageIdOrUri(undefined, params.uri) ||
         globalLanguageRegistry.getPluginForUri(params.uri);
+      if (!plugin && params.uri && typeof context.parserService?.ensureLanguageParserLoaded === "function") {
+        try {
+          await context.parserService.ensureLanguageParserLoaded(params.uri);
+          plugin =
+            globalLanguageRegistry.getPluginForLanguageIdOrUri(undefined, params.uri) ||
+            globalLanguageRegistry.getPluginForUri(params.uri);
+        } catch {
+          // Non-fatal fallback
+        }
+      }
       const isSysml =
         params.uri.endsWith(".sysml") ||
         params.uri.endsWith(".sysml2") ||

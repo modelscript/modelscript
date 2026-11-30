@@ -3,92 +3,13 @@
 import type { DslIndexFileContext, SyntaxNode } from "@modelscript/dsl";
 import type { SymbolEntry, SymbolIndex, UnifiedWorkspace } from "@modelscript/runtime";
 import { extractStepAssembly } from "./assembly-extractor.js";
+import { assignOcctNodeNames, getOcct, occtMeshesToStepSolidMesh, type OcctMesh } from "./occt-tessellator.js";
 import type { StepAssemblyModel } from "./physical-data.js";
 import { scanStepEntities } from "./schema.js";
 
-export interface OcctMesh {
-  name?: string | undefined;
-  color?: [number, number, number] | number[] | undefined;
-  fromOcct?: boolean | undefined;
-  attributes?:
-    | {
-        position?: { array?: Float32Array | number[] | undefined } | undefined;
-        normal?: { array?: Float32Array | number[] | undefined } | undefined;
-      }
-    | undefined;
-  index?: { array?: Uint32Array | Uint16Array | number[] | undefined } | undefined;
-}
+export type { OcctMesh };
 
-interface OcctTreeNode {
-  name?: string | undefined;
-  meshes?: number[] | undefined;
-  children?: OcctTreeNode[] | undefined;
-}
-
-interface OcctInstance {
-  ReadStepFile(
-    content: Uint8Array,
-    params: Record<string, unknown> | null,
-  ): { meshes?: OcctMesh[] | undefined; root?: OcctTreeNode | undefined };
-}
-
-type OcctInitializer = (options?: { locateFile?: (path: string) => string }) => Promise<OcctInstance>;
-
-let occtPromise: Promise<OcctInstance | null> | null = null;
-let nodeRequire: NodeJS.Require | null = null;
 const pendingMeshesByUri = new Map<string, OcctMesh[]>();
-
-async function getNodeRequire(): Promise<NodeJS.Require | null> {
-  if (!nodeRequire) {
-    try {
-      const nm = await import("node:module");
-      if (nm?.createRequire) {
-        nodeRequire = nm.createRequire(import.meta.url);
-      }
-    } catch {}
-  }
-  return nodeRequire;
-}
-
-function getOcct(serverDistBase: string | null = null): Promise<OcctInstance | null> {
-  if (!occtPromise) {
-    occtPromise = (async () => {
-      try {
-        const mod = (await import("occt-import-js")) as { default?: OcctInitializer } & OcctInitializer;
-        const init: OcctInitializer = mod.default || mod;
-        const req = await getNodeRequire();
-        return await init({
-          locateFile: (path: string) => {
-            if (path.endsWith(".wasm")) {
-              if (serverDistBase) {
-                return `${serverDistBase}/${path}`;
-              }
-              if (
-                typeof self !== "undefined" &&
-                self.location &&
-                self.location.href &&
-                !self.location.href.startsWith("blob:")
-              ) {
-                return new URL(path, self.location.href).href;
-              }
-              if (req?.resolve) {
-                try {
-                  return req.resolve("occt-import-js/dist/" + path);
-                } catch {}
-              }
-            }
-            return path;
-          },
-        });
-      } catch (e) {
-        console.error("[step] Failed to load occt-import-js:", e);
-        occtPromise = null;
-        return null;
-      }
-    })();
-  }
-  return occtPromise;
-}
 
 function extractFirstString(entityArgs: string): string | null {
   const match = entityArgs.match(/'([^']*)'/);
@@ -357,10 +278,10 @@ export function indexStepFileSync(ctx: DslIndexFileContext): void {
   const { uri, text } = ctx;
   const cstRoot = extractValidCstRoot(ctx.tree);
   const { products, shapes } = cstRoot ? extractStepNamesFromCst(cstRoot, text) : extractStepNames(text);
-  const assemblyModel = extractStepAssembly(text);
-  ctx.setParsedModel(assemblyModel, "assembly");
-
   const meshes = pendingMeshesByUri.get(uri) ?? ctx.getParsedModel<OcctMesh[]>(uri, "meshes") ?? [];
+  const solidMesh = meshes.length > 0 ? occtMeshesToStepSolidMesh(meshes, text) : undefined;
+  const assemblyModel = extractStepAssembly(text, solidMesh && solidMesh.triangleCount > 0 ? solidMesh : undefined);
+  ctx.setParsedModel(assemblyModel, "assembly");
   if (meshes.length > 0) {
     ctx.setParsedModel(meshes, "meshes");
   }
@@ -586,53 +507,12 @@ export async function indexStepDocument(
           };
           const result = occt.ReadStepFile(buffer, occtParams);
           meshes = result?.meshes || [];
-          if (result?.root && meshes.length > 0) {
-            const assignNodeNames = (node: unknown, inheritedName: string): void => {
-              if (!node || typeof node !== "object") return;
-              const rec = node as { name?: unknown; meshes?: unknown; children?: unknown };
-              const ownName =
-                typeof rec.name === "string" && rec.name.trim().length > 0 ? rec.name.trim() : inheritedName;
-              if (Array.isArray(rec.meshes)) {
-                for (const meshIdx of rec.meshes) {
-                  if (typeof meshIdx !== "number") continue;
-                  const mesh = meshes[meshIdx];
-                  if (mesh && (!mesh.name || !mesh.name.trim()) && ownName) {
-                    mesh.name = ownName;
-                  }
-                }
-              }
-              if (Array.isArray(rec.children)) {
-                for (const child of rec.children) {
-                  assignNodeNames(child, ownName);
-                }
-              }
-            };
-            assignNodeNames(result.root, "");
-          }
+          assignOcctNodeNames(result?.root, meshes);
           for (const mesh of meshes as Array<OcctMesh & { fromOcct?: boolean }>) {
             if (mesh) mesh.fromOcct = true;
           }
         } catch (e) {
           console.error(`[step] OCCT parse failed for ${uri}:`, e);
-        }
-      }
-      if (meshes.length === 0) {
-        try {
-          const { tessellateStepSolid } = await import("./occ.js");
-          const stepMesh = tessellateStepSolid(text);
-          if (stepMesh.triangleCount > 0) {
-            const targets = stepMesh.solids.length > 0 ? stepMesh.solids : [stepMesh];
-            meshes = targets.map((s) => ({
-              name: s.name,
-              attributes: {
-                position: { array: s.vertices },
-                normal: { array: s.normals },
-              },
-              index: { array: s.indices },
-            }));
-          }
-        } catch {
-          // ignore fallback tessellation errors
         }
       }
     }

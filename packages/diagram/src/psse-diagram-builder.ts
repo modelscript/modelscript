@@ -230,8 +230,8 @@ export type PsseGenKind = "sync" | "wind" | "solar" | "condenser";
  * Maps a nominal voltage to a standard transmission color.
  */
 export function getVoltageColor(baseKv: number): string {
-  if (baseKv >= 500) return "#E53935"; // 500 kV Red
-  if (baseKv >= 230) return "#FB8C00"; // 230 kV Orange
+  if (baseKv >= 345) return "#E53935"; // 345/400/500 kV EHV Red
+  if (baseKv >= 230) return "#FB8C00"; // 225/230 kV HV Orange
   if (baseKv >= 115) return "#1E88E5"; // 138/115 kV Blue
   if (baseKv >= 60) return "#43A047"; // 69 kV Green
   return "#38BDF8"; // Distribution / Sub-transmission Cyan
@@ -449,6 +449,77 @@ export interface PsseViewportOptions {
   layoutMode?: "auto" | "geographic" | undefined;
   /** Visual color theme for standalone SVG rendering (defaults to `"dark"`). */
   theme?: "light" | "dark" | undefined;
+  /** Render a radial voltage contour heatmap behind buses when solved voltages exist. */
+  showVoltageHeatmap?: boolean | undefined;
+  /** Render animated directional power-flow pulses along solved transmission lines. */
+  animateFlows?: boolean | undefined;
+  /** Optional geographic polyline outlines (`[lon, lat]` pairs) rendered behind the heatmap in geographic mode. */
+  geoBackdropPaths?: Array<Array<[number, number]>> | undefined;
+}
+
+interface PsseGeoProjection {
+  minLat: number;
+  maxLat: number;
+  minLon: number;
+  maxLon: number;
+  spanLat: number;
+  spanLon: number;
+  scaleW: number;
+  scaleH: number;
+  offsetX: number;
+  offsetY: number;
+  busGeo: Map<number, { lat: number; lon: number; subKey: string }>;
+  project: (lon: number, lat: number) => { x: number; y: number };
+}
+
+function computePsseGeoProjection(c: PsseCaseLike, activeBusCount: number): PsseGeoProjection | null {
+  if (!c.substations || c.substations.length === 0) return null;
+  const busGeo = new Map<number, { lat: number; lon: number; subKey: string }>();
+  let minLat = Infinity;
+  let maxLat = -Infinity;
+  let minLon = Infinity;
+  let maxLon = -Infinity;
+  for (let sIdx = 0; sIdx < c.substations.length; sIdx++) {
+    const sub = c.substations[sIdx]!;
+    if (typeof sub.lati !== "number" || typeof sub.long !== "number" || (!sub.lati && !sub.long)) continue;
+    const subKey = `${sub.lati.toFixed(5)}:${sub.long.toFixed(5)}`;
+    for (const nd of sub.nodes ?? []) {
+      if (nd.ibus > 0) {
+        busGeo.set(nd.ibus, { lat: sub.lati, lon: sub.long, subKey });
+        if (sub.lati < minLat) minLat = sub.lati;
+        if (sub.lati > maxLat) maxLat = sub.lati;
+        if (sub.long < minLon) minLon = sub.long;
+        if (sub.long > maxLon) maxLon = sub.long;
+      }
+    }
+  }
+  if (busGeo.size === 0 || !Number.isFinite(minLat) || !Number.isFinite(minLon)) return null;
+  const avgLatRad = (((minLat + maxLat) / 2) * Math.PI) / 180;
+  const cosLat = Math.max(0.25, Math.cos(avgLatRad));
+  const spanLat = Math.max(0.01, maxLat - minLat);
+  const spanLon = Math.max(0.01, maxLon - minLon);
+  const scaleW = Math.min(2200, Math.max(1000, activeBusCount * 65));
+  const rawScaleH = scaleW * (spanLat / (spanLon * cosLat));
+  const scaleH = Math.min(1800, Math.max(600, Math.round(rawScaleH)));
+  const offsetX = 160;
+  const offsetY = 140;
+  return {
+    minLat,
+    maxLat,
+    minLon,
+    maxLon,
+    spanLat,
+    spanLon,
+    scaleW,
+    scaleH,
+    offsetX,
+    offsetY,
+    busGeo,
+    project: (lon: number, lat: number) => ({
+      x: Math.round(offsetX + ((lon - minLon) / spanLon) * scaleW),
+      y: Math.round(offsetY + ((maxLat - lat) / spanLat) * scaleH),
+    }),
+  };
 }
 
 export interface PsseCanvasBusNode {
@@ -675,35 +746,59 @@ export function buildPsseDiagram(
     }
   }
 
-  if (options?.layoutMode === "geographic" && c.substations && c.substations.length > 0) {
-    const busGeo = new Map<number, { lat: number; lon: number }>();
-    let minLat = Infinity;
-    let maxLat = -Infinity;
-    let minLon = Infinity;
-    let maxLon = -Infinity;
-    for (const sub of c.substations) {
-      if (typeof sub.lati !== "number" || typeof sub.long !== "number" || (!sub.lati && !sub.long)) continue;
-      for (const nd of sub.nodes ?? []) {
-        if (nd.ibus > 0) {
-          busGeo.set(nd.ibus, { lat: sub.lati, lon: sub.long });
-          if (sub.lati < minLat) minLat = sub.lati;
-          if (sub.lati > maxLat) maxLat = sub.lati;
-          if (sub.long < minLon) minLon = sub.long;
-          if (sub.long > maxLon) maxLon = sub.long;
-        }
-      }
-    }
-    if (busGeo.size > 0 && Number.isFinite(minLat) && Number.isFinite(minLon)) {
-      const spanLat = Math.max(0.01, maxLat - minLat);
-      const spanLon = Math.max(0.01, maxLon - minLon);
-      const scaleW = Math.max(800, activeBusList.length * 140);
-      const scaleH = Math.max(500, activeBusList.length * 100);
-      for (const [busNum, geo] of busGeo) {
+  if (options?.layoutMode === "geographic") {
+    const geoProj = computePsseGeoProjection(c, activeBusList.length);
+    if (geoProj) {
+      // Group co-located buses (e.g., 400 kV + 230 kV yards at the same substation) so they don't overlap
+      const groupedByGeo = new Map<string, number[]>();
+      const subCenter = new Map<string, { x: number; y: number }>();
+      for (const [busNum, geo] of geoProj.busGeo) {
         const bRec = busMap.get(busNum);
         if (bRec?.position) continue;
-        const x = Math.round(160 + ((geo.lon - minLon) / spanLon) * scaleW);
-        const y = Math.round(140 + ((maxLat - geo.lat) / spanLat) * scaleH);
-        busCoords.set(busNum, { x, y });
+        const arr = groupedByGeo.get(geo.subKey) ?? [];
+        arr.push(busNum);
+        groupedByGeo.set(geo.subKey, arr);
+        if (!subCenter.has(geo.subKey)) {
+          subCenter.set(geo.subKey, geoProj.project(geo.lon, geo.lat));
+        }
+      }
+
+      // Deterministic gentle repulsion between distinct substations closer than minDist px
+      const subKeys = Array.from(subCenter.keys()).sort();
+      const minDist = 115;
+      for (let iter = 0; iter < 12; iter++) {
+        let moved = false;
+        for (let a = 0; a < subKeys.length; a++) {
+          for (let b = a + 1; b < subKeys.length; b++) {
+            const pA = subCenter.get(subKeys[a]!)!;
+            const pB = subCenter.get(subKeys[b]!)!;
+            const dx = pB.x - pA.x;
+            const dy = pB.y - pA.y;
+            const dist = Math.hypot(dx, dy);
+            if (dist < minDist) {
+              const nx = dist > 0.5 ? dx / dist : 0.7;
+              const ny = dist > 0.5 ? dy / dist : 0.7;
+              const push = (minDist - dist) * 0.35;
+              pA.x = Math.round(pA.x - nx * push);
+              pA.y = Math.round(pA.y - ny * push);
+              pB.x = Math.round(pB.x + nx * push);
+              pB.y = Math.round(pB.y + ny * push);
+              moved = true;
+            }
+          }
+        }
+        if (!moved) break;
+      }
+
+      for (const [subKey, group] of groupedByGeo.entries()) {
+        // Sort higher kV buses above lower kV buses
+        group.sort((a, b) => (busMap.get(b)?.baseKv ?? 0) - (busMap.get(a)?.baseKv ?? 0) || a - b);
+        const center = subCenter.get(subKey)!;
+        for (let idx = 0; idx < group.length; idx++) {
+          const busNum = group[idx]!;
+          const dy = group.length > 1 ? Math.round((idx - (group.length - 1) / 2) * 85) : 0;
+          busCoords.set(busNum, { x: center.x, y: center.y + dy });
+        }
       }
     }
   }
@@ -2145,6 +2240,35 @@ export function renderPsseSvg(
   const vbW = Math.round(maxX - minX + 2 * pad);
   const vbH = Math.round(maxY - minY + 2 * pad);
 
+  const showHeatmap = Boolean(options?.showVoltageHeatmap);
+  const animateFlows = Boolean(options?.animateFlows);
+
+  // Collect solved bus voltage zones for heatmap contour gradients
+  const heatmapZones: Array<{ id: string; cx: number; cy: number; r: number; color: string }> = [];
+  if (showHeatmap) {
+    for (const cell of diag.cells) {
+      if (cell.x === undefined || cell.y === undefined) continue;
+      if (cell.data?.["busNumber"] === undefined) continue;
+      const vm = cell.data?.["vm"] as number | undefined;
+      if (vm === undefined || !Number.isFinite(vm) || vm <= 0) continue;
+      let zoneColor = "#10b981"; // healthy green
+      if (vm < 0.95 || vm > 1.05) {
+        zoneColor = vm < 0.92 || vm > 1.08 ? "#ef4444" : "#f97316"; // weak/overvoltage red-orange
+      } else if (vm < 0.97 || vm > 1.03) {
+        zoneColor = "#f59e0b"; // marginal amber
+      }
+      const w = cell.width ?? 80;
+      const h = cell.height ?? 30;
+      heatmapZones.push({
+        id: `hm_${cell.id}`,
+        cx: cell.x + w / 2,
+        cy: cell.y + h / 2,
+        r: Math.max(150, Math.round(Math.min(vbW, vbH) * 0.16)),
+        color: zoneColor,
+      });
+    }
+  }
+
   let svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${vbX} ${vbY} ${vbW} ${vbH}" width="100%" height="100%" style="background:${pal.bg};">\n`;
   svg += `  <defs>\n`;
   svg += `    <filter id="glow" x="-20%" y="-20%" width="140%" height="140%">\n`;
@@ -2154,6 +2278,13 @@ export function renderPsseSvg(
   svg += `    <pattern id="sld-grid" width="40" height="40" patternUnits="userSpaceOnUse">\n`;
   svg += `      <path d="M 40 0 L 0 0 0 40" fill="none" stroke="${pal.grid}" stroke-width="0.6" opacity="${pal.gridOpacity}" />\n`;
   svg += `    </pattern>\n`;
+  for (const hz of heatmapZones) {
+    svg += `    <radialGradient id="${hz.id}" cx="50%" cy="50%" r="50%">\n`;
+    svg += `      <stop offset="0%" stop-color="${hz.color}" stop-opacity="0.22" />\n`;
+    svg += `      <stop offset="55%" stop-color="${hz.color}" stop-opacity="0.09" />\n`;
+    svg += `      <stop offset="100%" stop-color="${hz.color}" stop-opacity="0" />\n`;
+    svg += `    </radialGradient>\n`;
+  }
   svg += `  </defs>\n`;
   svg += `  <style>\n`;
   svg += `    .bus-text { font-family: Inter, system-ui, sans-serif; fill: ${pal.busText}; font-size: 10px; font-weight: 600; pointer-events: none; }\n`;
@@ -2165,6 +2296,11 @@ export function renderPsseSvg(
   svg += `    .xfmr-text { font-family: Inter, system-ui, sans-serif; fill: ${pal.xfmrText}; font-size: 8.8px; font-weight: 600; pointer-events: none; }\n`;
   svg += `    .hvdc-text { font-family: Inter, system-ui, sans-serif; fill: ${pal.hvdcText}; font-size: 9px; font-weight: 700; pointer-events: none; }\n`;
   svg += `    .hvdc-subtext { font-family: Inter, system-ui, sans-serif; fill: ${pal.hvdcSubtext}; font-size: 8px; font-weight: 500; pointer-events: none; }\n`;
+  if (animateFlows) {
+    svg += `    @keyframes sld-flow-forward { from { stroke-dashoffset: 28; } to { stroke-dashoffset: 0; } }\n`;
+    svg += `    @keyframes sld-flow-reverse { from { stroke-dashoffset: 0; } to { stroke-dashoffset: 28; } }\n`;
+    svg += `    .flow-anim { pointer-events: none; stroke-linecap: round; }\n`;
+  }
   svg += `    .sld-edge { transition: opacity 0.15s ease; cursor: pointer; }\n`;
   svg += `    .sld-edge:hover line, .sld-edge:hover polyline.edge-main, .sld-edge:hover path.edge-main { stroke-width: 4px !important; filter: drop-shadow(0 0 5px ${pal.hoverGlow}); }\n`;
   svg += `    .sld-edge.selected line, .sld-edge.selected polyline.edge-main, .sld-edge.selected path.edge-main { stroke: #eab308 !important; stroke-width: 4px !important; }\n`;
@@ -2175,6 +2311,60 @@ export function renderPsseSvg(
   svg += `    .sld-node.selected circle.gen-ring { stroke: #eab308 !important; stroke-width: 3.5px !important; }\n`;
   svg += `  </style>\n`;
   svg += `  <rect x="${vbX}" y="${vbY}" width="${vbW}" height="${vbH}" fill="url(#sld-grid)" pointer-events="none" />\n`;
+
+  if (options?.layoutMode === "geographic") {
+    const geoProj = computePsseGeoProjection(c, rawBuses.length);
+    if (geoProj) {
+      const maxSpan = Math.max(geoProj.spanLat, geoProj.spanLon);
+      const degStep = maxSpan <= 2 ? 0.5 : maxSpan <= 6 ? 1 : maxSpan <= 15 ? 2 : maxSpan <= 35 ? 5 : 10;
+      const gratColor = isLight ? "#94a3b8" : "#334155";
+      const gratLabelColor = isLight ? "#64748b" : "#64748b";
+      const startLon = Math.floor(geoProj.minLon / degStep) * degStep;
+      const endLon = Math.ceil(geoProj.maxLon / degStep) * degStep;
+      const startLat = Math.floor(geoProj.minLat / degStep) * degStep;
+      const endLat = Math.ceil(geoProj.maxLat / degStep) * degStep;
+
+      svg += `  <g id="sld-geo-graticule-layer" pointer-events="none">\n`;
+      for (let lon = startLon; lon <= endLon + 1e-6; lon += degStep) {
+        const pt = geoProj.project(lon, geoProj.minLat);
+        if (pt.x < vbX + 10 || pt.x > vbX + vbW - 10) continue;
+        const hemi = lon >= 0 ? "E" : "W";
+        const lbl = `${Number(Math.abs(lon).toFixed(1))}°${hemi}`;
+        svg += `    <line x1="${pt.x}" y1="${vbY}" x2="${pt.x}" y2="${vbY + vbH}" stroke="${gratColor}" stroke-width="0.7" stroke-dasharray="4 6" opacity="0.5" />\n`;
+        svg += `    <text x="${pt.x + 4}" y="${vbY + 18}" fill="${gratLabelColor}" font-family="Inter, system-ui, sans-serif" font-size="9.5" font-weight="500" opacity="0.75">${lbl}</text>\n`;
+      }
+      for (let lat = startLat; lat <= endLat + 1e-6; lat += degStep) {
+        const pt = geoProj.project(geoProj.minLon, lat);
+        if (pt.y < vbY + 10 || pt.y > vbY + vbH - 10) continue;
+        const hemi = lat >= 0 ? "N" : "S";
+        const lbl = `${Number(Math.abs(lat).toFixed(1))}°${hemi}`;
+        svg += `    <line x1="${vbX}" y1="${pt.y}" x2="${vbX + vbW}" y2="${pt.y}" stroke="${gratColor}" stroke-width="0.7" stroke-dasharray="4 6" opacity="0.5" />\n`;
+        svg += `    <text x="${vbX + 10}" y="${pt.y - 4}" fill="${gratLabelColor}" font-family="Inter, system-ui, sans-serif" font-size="9.5" font-weight="500" opacity="0.75">${lbl}</text>\n`;
+      }
+      if (options.geoBackdropPaths && options.geoBackdropPaths.length > 0) {
+        const outlineStroke = isLight ? "#64748b" : "#475569";
+        for (const ring of options.geoBackdropPaths) {
+          if (ring.length < 2) continue;
+          const ptsStr = ring
+            .map(([lon, lat]) => {
+              const p = geoProj.project(lon, lat);
+              return `${p.x},${p.y}`;
+            })
+            .join(" ");
+          svg += `    <polyline points="${ptsStr}" fill="none" stroke="${outlineStroke}" stroke-width="1.4" opacity="0.45" />\n`;
+        }
+      }
+      svg += `  </g>\n`;
+    }
+  }
+
+  if (heatmapZones.length > 0) {
+    svg += `  <g id="sld-voltage-heatmap-layer" pointer-events="none">\n`;
+    for (const hz of heatmapZones) {
+      svg += `    <circle cx="${hz.cx.toFixed(1)}" cy="${hz.cy.toFixed(1)}" r="${hz.r}" fill="url(#${hz.id})" />\n`;
+    }
+    svg += `  </g>\n`;
+  }
 
   // Helper to get center of a cell
   function getCellCenter(id: string): { x: number; y: number } | null {
@@ -2300,16 +2490,31 @@ export function renderPsseSvg(
             : undefined;
         const lineAttr = lineNum ? ` data-line="${lineNum}"` : "";
 
+        const loadingPct = (cell.data?.["loadingPct"] as number | undefined) ?? 0;
+        const flowColor = loadingPct >= 100 ? "#ef4444" : loadingPct >= 80 ? "#fbbf24" : "#4ade80";
+        const hasFlow = pFrom !== undefined && Math.abs(pFrom) > 0.5;
+
         svg += `    <g id="${cell.id}" class="sld-edge branch-line" data-entity-id="${cell.id}" data-entity-kind="branch" data-edge="${cell.id}"${lineAttr}>\n`;
         if (hasVertices) {
           const ptsStr = polyPts.map((pt) => `${pt.x.toFixed(1)},${pt.y.toFixed(1)}`).join(" ");
           svg += `      <polyline class="edge-main" data-edge="${cell.id}" points="${ptsStr}" fill="none" stroke="${stroke}" stroke-width="${strokeWidth}" stroke-linejoin="round" ${strokeDash} />\n`;
+          if (animateFlows && hasFlow) {
+            const animName = dirSign >= 0 ? "sld-flow-forward" : "sld-flow-reverse";
+            const durSec = Math.max(0.6, Math.min(3.0, 220 / Math.max(25, Math.abs(pFrom!)))).toFixed(2);
+            svg += `      <polyline class="flow-anim" points="${ptsStr}" fill="none" stroke="${flowColor}" stroke-width="${Math.max(2, strokeWidth - 0.3).toFixed(1)}" stroke-dasharray="6 22" opacity="0.88" style="animation:${animName} ${durSec}s linear infinite;" />\n`;
+          }
         } else {
           svg += `      <line class="edge-main" data-edge="${cell.id}" x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" stroke="${stroke}" stroke-width="${strokeWidth}" ${strokeDash} />\n`;
+          if (animateFlows && hasFlow) {
+            const animName = dirSign >= 0 ? "sld-flow-forward" : "sld-flow-reverse";
+            const durSec = Math.max(0.6, Math.min(3.0, 220 / Math.max(25, Math.abs(pFrom!)))).toFixed(2);
+            svg += `      <line class="flow-anim" x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" stroke="${flowColor}" stroke-width="${Math.max(2, strokeWidth - 0.3).toFixed(1)}" stroke-dasharray="6 22" opacity="0.88" style="animation:${animName} ${durSec}s linear infinite;" />\n`;
+          }
         }
         // Directional flow chevron
         if (slen > 90) {
-          svg += `      <polygon points="-5,-3.5 5,0 -5,3.5" fill="${stroke}" transform="translate(${arrowX.toFixed(1)},${arrowY.toFixed(1)}) rotate(${angleDeg.toFixed(1)})" opacity="0.92" />\n`;
+          const chevronFill = hasFlow ? flowColor : stroke;
+          svg += `      <polygon points="-5,-3.5 5,0 -5,3.5" fill="${chevronFill}" transform="translate(${arrowX.toFixed(1)},${arrowY.toFixed(1)}) rotate(${angleDeg.toFixed(1)})" opacity="0.95" />\n`;
         }
         if (cell.label) {
           const safeLabel = escapeXml(cell.label);

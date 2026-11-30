@@ -113,7 +113,7 @@ export const csvVirtualComponentQueries = {
 export const csvLanguage = language({
   name: "csv",
   fileExtensions: [".csv"],
-  maturity: "stable",
+  maturity: "beta",
   lsp: {
     fileExtensions: [".csv"],
     icons: {

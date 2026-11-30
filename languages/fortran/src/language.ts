@@ -90,7 +90,7 @@ const FORTRAN_TYPE_TOKENS = [
 export const fortranLanguage = language({
   name: "fortran",
   fileExtensions: [".f", ".for", ".f77", ".f90", ".f95", ".f03", ".f08"],
-  maturity: "beta",
+  maturity: "experimental",
   lsp: {
     fileExtensions: [".f", ".for", ".f77", ".f90", ".f95", ".f03", ".f08"],
     icons: {

@@ -38,7 +38,12 @@ const require = createRequire(import.meta.url);
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const outputPath = path.resolve(__dirname, "../docs/.vitepress/theme/data/language-examples.generated.json");
 
-import { buildXgoDuckUrdfExample, buildXgoDuckUsdExample } from "./xgoduck-meshes.js";
+import {
+  buildXgoDuckScadExample,
+  buildXgoDuckStepExample,
+  buildXgoDuckUrdfExample,
+  buildXgoDuckUsdExample,
+} from "./xgoduck-meshes.js";
 
 export interface CompanionFileSpec {
   filename: string;
@@ -347,132 +352,192 @@ end ServoDriveThread;`,
   },
 
   modelica: {
-    filename: "ElectroThermalServoDrive.mo",
-    title: "Closed-Loop Electro-Thermal-Mechanical Servo Drive (MSL 4.1)",
+    filename: "RoboticArmMultiBody.mo",
+    title: "2-DOF MultiBody Robotic Arm with Animated 3D Visualizers (MSL 4.1)",
     description:
-      "Multi-domain Modelica Standard Library (MSL) servo drive coupling a PID position loop, DC armature circuit with thermal heat port, compliant rotational gearbox, and animated 3D CAD geometry.",
-    viewLabel: "MSL Multi-Domain Acausal Schematic & 3D Drive",
-    code: `model ElectroThermalServoDrive "Closed-loop electro-thermal-mechanical servo actuator using Modelica Standard Library"
+      "Closed-loop 2-DOF articulated robotic arm combining Modelica Standard Library PID servo drives, rotational mechanics, and live-animated Modelica.Mechanics.MultiBody 3D visualizers.",
+    viewLabel: "MSL MultiBody Robotic Arm & Live 3D Animation",
+    code: `model RoboticArmMultiBody "2-DOF articulated robotic arm with MSL servo drives and live 3D MultiBody visualizers"
   import SI = Modelica.Units.SI;
 
-  parameter SI.Resistance R_arm = 1.25 "Armature winding resistance [Ohm]";
-  parameter SI.Inductance L_arm = 0.012 "Armature winding inductance [H]";
-  parameter Real k_emf = 0.82 "Motor torque/EMF constant [N.m/A]";
-  parameter SI.Inertia J_rotor = 0.004 "Motor rotor inertia [kg.m2]";
-  parameter SI.Inertia J_load = 0.045 "Driven payload inertia [kg.m2]";
-  parameter SI.RotationalSpringConstant c_shaft = 180.0 "Compliant coupling stiffness [N.m/rad]";
-  parameter SI.RotationalDampingConstant d_shaft = 0.35 "Coupling viscous damping [N.m.s/rad]";
-  parameter SI.Temperature T_amb = 298.15 "Ambient temperature [K]";
+  parameter SI.Length H_base = 0.35 "Pedestal height above floor [m]";
+  parameter SI.Length L1 = 0.55 "Upper arm link length [m]";
+  parameter SI.Length L2 = 0.45 "Forearm link length [m]";
+  parameter SI.Inertia J1 = 0.15 "Shoulder joint inertia [kg.m2]";
+  parameter SI.Inertia J2 = 0.06 "Elbow joint inertia [kg.m2]";
 
-  Modelica.Blocks.Sources.Trapezoid refAngle(
-    amplitude = 1.5708,
-    rising = 0.15,
-    width = 0.8,
-    falling = 0.15,
-    period = 2.0,
-    startTime = 0.1) "Target shaft angle profile [rad]"
-    annotation(Placement(transformation(extent={{-155,-10},{-135,10}})));
+  Modelica.Blocks.Sources.Sine shoulderCmd(
+    amplitude = 0.48,
+    f = 0.25,
+    offset = 1.30) "Shoulder pick-and-place sweep [rad]"
+    annotation(Placement(transformation(extent={{-145,30},{-125,50}})));
 
-  Modelica.Blocks.Continuous.LimPID pid(
+  Modelica.Blocks.Sources.Sine elbowCmd(
+    amplitude = 0.55,
+    f = 0.25,
+    offset = -1.05,
+    phase = -1.2) "Elbow reach-and-fold profile [rad]"
+    annotation(Placement(transformation(extent={{-145,-50},{-125,-30}})));
+
+  Modelica.Blocks.Continuous.LimPID shoulderPid(
     controllerType = Modelica.Blocks.Types.SimpleController.PID,
-    k = 32.0,
-    Ti = 0.25,
-    Td = 0.04,
-    yMax = 48.0,
-    yMin = -48.0) "Bounded PID position controller"
-    annotation(Placement(transformation(extent={{-110,-10},{-90,10}})));
+    k = 12.0,
+    Ti = 0.6,
+    Td = 0.08,
+    yMax = 20.0,
+    yMin = -20.0) "Shoulder servo controller"
+    annotation(Placement(transformation(extent={{-100,30},{-80,50}})));
 
-  Modelica.Electrical.Analog.Sources.SignalVoltage vDrive "Controlled DC bus drive"
-    annotation(Placement(transformation(origin={-50,0}, extent={{-10,10},{10,-10}}, rotation=270)));
+  Modelica.Blocks.Continuous.LimPID elbowPid(
+    controllerType = Modelica.Blocks.Types.SimpleController.PID,
+    k = 8.0,
+    Ti = 0.5,
+    Td = 0.05,
+    yMax = 12.0,
+    yMin = -12.0) "Elbow servo controller"
+    annotation(Placement(transformation(extent={{-100,-50},{-80,-30}})));
 
-  Modelica.Electrical.Analog.Basic.Inductor lArm(L = L_arm) "Armature inductance"
-    annotation(Placement(transformation(extent={{-30,35},{-10,55}})));
+  Modelica.Mechanics.Rotational.Sources.Torque shoulderDrive "Shoulder actuator torque"
+    annotation(Placement(transformation(extent={{-50,30},{-30,50}})));
 
-  Modelica.Electrical.Analog.Basic.Resistor rArm(
-    R = R_arm,
-    useHeatPort = true,
-    T_ref = 293.15,
-    alpha = 0.00393) "Copper armature winding resistance"
-    annotation(Placement(transformation(extent={{20,35},{40,55}})));
+  Modelica.Mechanics.Rotational.Sources.Torque elbowDrive "Elbow actuator torque"
+    annotation(Placement(transformation(extent={{-50,-50},{-30,-30}})));
 
-  Modelica.Electrical.Analog.Basic.RotationalEMF motorEmf(k = k_emf) "Electromechanical air-gap coupling"
-    annotation(Placement(transformation(extent={{80,-10},{100,10}})),
-               CAD(shape="cylinder", dimensions={0.14,0.14,0.22}, position={-0.16,0.0,0.0}, color={0.18,0.45,0.78}));
+  Modelica.Mechanics.Rotational.Components.Inertia shoulderJoint(
+    J = J1,
+    phi(start = 1.30, fixed = true),
+    w(start = 0.0, fixed = true)) "Shoulder joint inertia"
+    annotation(Placement(transformation(extent={{0,30},{20,50}})));
 
-  Modelica.Electrical.Analog.Basic.Ground gnd "Electrical ground reference"
-    annotation(Placement(transformation(extent={{-60,-85},{-40,-65}})));
+  Modelica.Mechanics.Rotational.Components.Damper shoulderDamper(d = 0.85) "Shoulder viscous damping"
+    annotation(Placement(transformation(extent={{0,70},{20,90}})));
 
-  Modelica.Mechanics.Rotational.Components.Inertia rotorInertia(
-    J = J_rotor,
-    phi(start = 0.0),
-    w(start = 0.0)) "Motor rotor inertia"
-    annotation(Placement(transformation(extent={{115,-10},{135,10}})),
-               CAD(shape="cylinder", dimensions={0.05,0.05,0.14}, position={0.0,0.0,0.0}, color={0.78,0.82,0.88}));
+  Modelica.Mechanics.Rotational.Components.Fixed shoulderMount "Shoulder stator housing"
+    annotation(Placement(transformation(extent={{45,70},{65,90}})));
 
-  Modelica.Mechanics.Rotational.Components.SpringDamper shaftCoupling(
-    c = c_shaft,
-    d = d_shaft) "Compliant torque shaft coupling"
-    annotation(Placement(transformation(extent={{150,-10},{170,10}})),
-               CAD(shape="cylinder", dimensions={0.03,0.03,0.12}, position={0.13,0.0,0.0}, color={0.85,0.52,0.16}));
+  Modelica.Mechanics.Rotational.Components.Inertia elbowJoint(
+    J = J2,
+    phi(start = -1.05, fixed = true),
+    w(start = 0.0, fixed = true)) "Elbow joint inertia"
+    annotation(Placement(transformation(extent={{0,-50},{20,-30}})));
 
-  Modelica.Mechanics.Rotational.Components.Inertia loadInertia(
-    J = J_load,
-    phi(start = 0.0),
-    w(start = 0.0)) "Driven flywheel payload"
-    annotation(Placement(transformation(extent={{185,-10},{205,10}})),
-               CAD(shape="cylinder", dimensions={0.16,0.16,0.08}, position={0.24,0.0,0.0}, color={0.22,0.68,0.52}));
+  Modelica.Mechanics.Rotational.Components.Damper elbowDamper(d = 0.35) "Elbow viscous damping"
+    annotation(Placement(transformation(extent={{0,-90},{20,-70}})));
 
-  Modelica.Mechanics.Rotational.Sensors.AngleSensor angleSensor "Output shaft encoder"
-    annotation(Placement(transformation(extent={{220,-10},{240,10}})));
+  Modelica.Mechanics.Rotational.Components.Fixed elbowMount "Elbow housing reference"
+    annotation(Placement(transformation(extent={{45,-90},{65,-70}})));
 
-  Modelica.Thermal.HeatTransfer.Components.HeatCapacitor statorThermal(
-    C = 45.0,
-    T(start = T_amb)) "Stator copper thermal mass"
-    annotation(Placement(transformation(extent={{44,-5},{64,15}})));
+  Modelica.Mechanics.Rotational.Sensors.AngleSensor shoulderEnc "Shoulder encoder"
+    annotation(Placement(transformation(extent={{50,30},{70,50}})));
 
-  Modelica.Thermal.HeatTransfer.Components.ThermalConductor housingConv(G = 1.8) "Housing convective cooling"
-    annotation(Placement(transformation(extent={{5,-30},{25,-10}})));
+  Modelica.Mechanics.Rotational.Sensors.AngleSensor elbowEnc "Elbow encoder"
+    annotation(Placement(transformation(extent={{50,-50},{70,-30}})));
 
-  Modelica.Thermal.HeatTransfer.Sources.FixedTemperature ambient(T = T_amb) "Ambient air sink"
-    annotation(Placement(transformation(extent={{-30,-30},{-10,-10}})));
+  Modelica.Mechanics.MultiBody.Visualizers.Advanced.Shape basePedestal(
+    shapeType = "cylinder",
+    r = {0.0, 0.0, 0.0},
+    lengthDirection = {0, 1, 0},
+    widthDirection = {1, 0, 0},
+    length = H_base,
+    width = 0.22,
+    height = 0.22,
+    color = {72, 85, 105}) "Robot base pedestal"
+    annotation(Placement(transformation(extent={{110,70},{130,90}})));
+
+  Modelica.Mechanics.MultiBody.Visualizers.Advanced.Shape shoulderHub(
+    shapeType = "cylinder",
+    r = {0.0, H_base, -0.055},
+    lengthDirection = {0, 0, 1},
+    widthDirection = {1, 0, 0},
+    length = 0.11,
+    width = 0.12,
+    height = 0.12,
+    color = {215, 222, 232}) "Shoulder revolute hub"
+    annotation(Placement(transformation(extent={{110,35},{130,55}})));
+
+  Modelica.Mechanics.MultiBody.Visualizers.Advanced.Shape upperArm(
+    shapeType = "box",
+    r = {0.0, H_base, 0.0},
+    lengthDirection = {cos(shoulderJoint.phi), sin(shoulderJoint.phi), 0.0},
+    widthDirection = {-sin(shoulderJoint.phi), cos(shoulderJoint.phi), 0.0},
+    length = L1,
+    width = 0.075,
+    height = 0.065,
+    color = {38, 128, 235}) "Upper arm link"
+    annotation(Placement(transformation(extent={{110,0},{130,20}})));
+
+  Modelica.Mechanics.MultiBody.Visualizers.Advanced.Shape elbowHub(
+    shapeType = "cylinder",
+    r = {L1 * cos(shoulderJoint.phi), H_base + L1 * sin(shoulderJoint.phi), -0.045},
+    lengthDirection = {0, 0, 1},
+    widthDirection = {1, 0, 0},
+    length = 0.09,
+    width = 0.10,
+    height = 0.10,
+    color = {215, 222, 232}) "Elbow revolute hub"
+    annotation(Placement(transformation(extent={{110,-35},{130,-15}})));
+
+  Modelica.Mechanics.MultiBody.Visualizers.Advanced.Shape forearm(
+    shapeType = "box",
+    r = {L1 * cos(shoulderJoint.phi), H_base + L1 * sin(shoulderJoint.phi), 0.0},
+    lengthDirection = {cos(shoulderJoint.phi + elbowJoint.phi), sin(shoulderJoint.phi + elbowJoint.phi), 0.0},
+    widthDirection = {-sin(shoulderJoint.phi + elbowJoint.phi), cos(shoulderJoint.phi + elbowJoint.phi), 0.0},
+    length = L2,
+    width = 0.06,
+    height = 0.055,
+    color = {240, 118, 42}) "Forearm link"
+    annotation(Placement(transformation(extent={{110,-70},{130,-50}})));
+
+  Modelica.Mechanics.MultiBody.Visualizers.Advanced.Shape endEffector(
+    shapeType = "sphere",
+    r = {L1 * cos(shoulderJoint.phi) + L2 * cos(shoulderJoint.phi + elbowJoint.phi),
+         H_base + L1 * sin(shoulderJoint.phi) + L2 * sin(shoulderJoint.phi + elbowJoint.phi),
+         0.0},
+    r_shape = {-0.05, 0.0, 0.0},
+    lengthDirection = {1, 0, 0},
+    widthDirection = {0, 1, 0},
+    length = 0.10,
+    width = 0.10,
+    height = 0.10,
+    color = {34, 197, 94}) "End-effector payload"
+    annotation(Placement(transformation(extent={{110,-105},{130,-85}})));
 
 equation
-  connect(refAngle.y, pid.u_s)
-    annotation(Line(points={{-134,0},{-112,0}}, color={0,0,127}));
-  connect(angleSensor.phi, pid.u_m)
-    annotation(Line(points={{241,0},{255,0},{255,-98},{-100,-98},{-100,-12}}, color={0,0,127}));
-  connect(pid.y, vDrive.v)
-    annotation(Line(points={{-89,0},{-62,0}}, color={0,0,127}));
-  connect(vDrive.p, lArm.p)
-    annotation(Line(points={{-50,10},{-50,45},{-30,45}}, color={0,0,255}));
-  connect(lArm.n, rArm.p)
-    annotation(Line(points={{-10,45},{20,45}}, color={0,0,255}));
-  connect(rArm.n, motorEmf.p)
-    annotation(Line(points={{40,45},{90,45},{90,10}}, color={0,0,255}));
-  connect(motorEmf.n, vDrive.n)
-    annotation(Line(points={{90,-10},{90,-50},{-50,-50},{-50,-10}}, color={0,0,255}));
-  connect(vDrive.n, gnd.p)
-    annotation(Line(points={{-50,-10},{-50,-65}}, color={0,0,255}));
-  connect(rArm.heatPort, statorThermal.port)
-    annotation(Line(points={{30,35},{30,-20},{54,-20},{54,-5}}, color={191,0,0}));
-  connect(statorThermal.port, housingConv.port_b)
-    annotation(Line(points={{54,-5},{54,-20},{25,-20}}, color={191,0,0}));
-  connect(housingConv.port_a, ambient.port)
-    annotation(Line(points={{5,-20},{-10,-20}}, color={191,0,0}));
-  connect(motorEmf.flange, rotorInertia.flange_a)
-    annotation(Line(points={{100,0},{115,0}}, color={0,0,0}));
-  connect(rotorInertia.flange_b, shaftCoupling.flange_a)
-    annotation(Line(points={{135,0},{150,0}}, color={0,0,0}));
-  connect(shaftCoupling.flange_b, loadInertia.flange_a)
-    annotation(Line(points={{170,0},{185,0}}, color={0,0,0}));
-  connect(loadInertia.flange_b, angleSensor.flange)
-    annotation(Line(points={{205,0},{220,0}}, color={0,0,0}));
+  connect(shoulderCmd.y, shoulderPid.u_s)
+    annotation(Line(points={{-124,40},{-102,40}}, color={0,0,127}));
+  connect(shoulderEnc.phi, shoulderPid.u_m)
+    annotation(Line(points={{71,40},{85,40},{85,12},{-90,12},{-90,28}}, color={0,0,127}));
+  connect(shoulderPid.y, shoulderDrive.tau)
+    annotation(Line(points={{-79,40},{-52,40}}, color={0,0,127}));
+  connect(shoulderDrive.flange, shoulderJoint.flange_a)
+    annotation(Line(points={{-30,40},{0,40}}, color={0,0,0}));
+  connect(shoulderJoint.flange_b, shoulderEnc.flange)
+    annotation(Line(points={{20,40},{50,40}}, color={0,0,0}));
+  connect(shoulderJoint.flange_a, shoulderDamper.flange_a)
+    annotation(Line(points={{0,40},{-10,40},{-10,80},{0,80}}, color={0,0,0}));
+  connect(shoulderDamper.flange_b, shoulderMount.flange)
+    annotation(Line(points={{20,80},{45,80}}, color={0,0,0}));
+
+  connect(elbowCmd.y, elbowPid.u_s)
+    annotation(Line(points={{-124,-40},{-102,-40}}, color={0,0,127}));
+  connect(elbowEnc.phi, elbowPid.u_m)
+    annotation(Line(points={{71,-40},{85,-40},{85,-108},{-90,-108},{-90,-52}}, color={0,0,127}));
+  connect(elbowPid.y, elbowDrive.tau)
+    annotation(Line(points={{-79,-40},{-52,-40}}, color={0,0,127}));
+  connect(elbowDrive.flange, elbowJoint.flange_a)
+    annotation(Line(points={{-30,-40},{0,-40}}, color={0,0,0}));
+  connect(elbowJoint.flange_b, elbowEnc.flange)
+    annotation(Line(points={{20,-40},{50,-40}}, color={0,0,0}));
+  connect(elbowJoint.flange_a, elbowDamper.flange_a)
+    annotation(Line(points={{0,-40},{-10,-40},{-10,-80},{0,-80}}, color={0,0,0}));
+  connect(elbowDamper.flange_b, elbowMount.flange)
+    annotation(Line(points={{20,-80},{45,-80}}, color={0,0,0}));
 
   annotation(
-    Diagram(coordinateSystem(preserveAspectRatio=false, extent={{-170,-110},{270,80}})),
-    experiment(StartTime = 0.0, StopTime = 2.0, Interval = 0.005),
+    Diagram(coordinateSystem(preserveAspectRatio=false, extent={{-160,-118},{148,105}})),
+    experiment(StartTime = 0.0, StopTime = 4.0, Interval = 0.02),
     uses(Modelica(version = "4.1.0")));
-end ElectroThermalServoDrive;`,
+end RoboticArmMultiBody;`,
   },
 
   ampl: {
@@ -915,212 +980,9 @@ Ontology(<http://modelscript.org/ontologies/avionics>
 )`,
   },
 
-  step: {
-    filename: "RoboticWristAssembly.step",
-    title: "ISO 10303-21 AP242 Watertight B-Rep Robotic Wrist Assembly & PMI",
-    description:
-      "Multi-body STEP AP242 assembly with watertight MANIFOLD_SOLID_BREP shells, cylindrical through-bores, metallic COLOUR_RGB styling, 3D rigid placement transforms, and GD&T tolerances.",
-    viewLabel: "3D Watertight B-Rep Solid & AP242 Assembly Tree",
-    code: `ISO-10303-21;
-HEADER;
-FILE_DESCRIPTION(('ModelScript AP242 Watertight Robotic Wrist Assembly'),'2;1');
-FILE_NAME('RoboticWristAssembly.step','2026-04-01T12:00:00',('ModelScript'),(''),'','','');
-FILE_SCHEMA(('AP242_MANAGED_MODEL_BASED_3D_ENGINEERING_MIM_LF'));
-ENDSEC;
-DATA;
-#1 = APPLICATION_CONTEXT('managed model based 3d engineering');
-#2 = PRODUCT_CONTEXT('',#1,'mechanical');
-#3 = PRODUCT_DEFINITION_CONTEXT('part definition',#1,'design');
-#10 = PRODUCT('BASE_FLANGE','ISO 9409-1 Base Mounting Flange','',(#2));
-#11 = PRODUCT_DEFINITION_FORMATION('1','Rev B',#10);
-#12 = PRODUCT_DEFINITION('design','',#11,#3);
-#13 = PRODUCT_DEFINITION_SHAPE('BaseShape','',#12);
-#20 = PRODUCT('WRIST_HUB','Articulated Wrist Actuator Hub','',(#2));
-#21 = PRODUCT_DEFINITION_FORMATION('1','Rev B',#20);
-#22 = PRODUCT_DEFINITION('design','',#21,#3);
-#23 = PRODUCT_DEFINITION_SHAPE('HubShape','',#22);
-#30 = PRODUCT('TOOL_ADAPTER','ISO 9409-1 Tool Adapter','',(#2));
-#31 = PRODUCT_DEFINITION_FORMATION('1','Rev B',#30);
-#32 = PRODUCT_DEFINITION('design','',#31,#3);
-#40 = CARTESIAN_POINT('Origin',(0.0,0.0,0.0));
-#41 = DIRECTION('Z_Axis',(0.0,0.0,1.0));
-#42 = DIRECTION('X_Axis',(1.0,0.0,0.0));
-#43 = AXIS2_PLACEMENT_3D('BaseFrame',#40,#41,#42);
-#44 = CARTESIAN_POINT('FlangeTopOrigin',(0.0,0.0,18.0));
-#45 = AXIS2_PLACEMENT_3D('FlangeTopFrame',#44,#41,#42);
-#46 = CARTESIAN_POINT('HubTopOrigin',(0.0,0.0,62.0));
-#47 = AXIS2_PLACEMENT_3D('HubTopFrame',#46,#41,#42);
-#50 = NEXT_ASSEMBLY_USAGE_OCCURRENCE('NAUO_1','Base to Wrist Hub','Pitch Interface',#12,#22,$);
-#51 = NEXT_ASSEMBLY_USAGE_OCCURRENCE('NAUO_2','Wrist Hub to Tool','Roll Interface',#22,#32,$);
-#61 = LENGTH_MEASURE_WITH_UNIT(LENGTH_MEASURE(0.015),#62);
-#62 = (LENGTH_UNIT() NAMED_UNIT(*) SI_UNIT(.MILLI.,.METRE.));
-#60 = FLATNESS_TOLERANCE('FT_01','Datum A Mounting Face Flatness',#61,#12);
-#63 = CYLINDRICITY_TOLERANCE('CT_01','Pilot Bore Cylindricity',#61,#12);
-#64 = GEOMETRIC_REPRESENTATION_CONTEXT(3);
-#65 = UNCERTAINTY_MEASURE_WITH_UNIT(LENGTH_MEASURE(1.0E-5),#62,'distance_accuracy_value','');
-#66 = ( GEOMETRIC_REPRESENTATION_CONTEXT(3) GLOBAL_UNCERTAINTY_ASSIGNED_CONTEXT((#65)) GLOBAL_UNIT_ASSIGNED_CONTEXT((#62)) REPRESENTATION_CONTEXT('Context3D','3D') );
-#100 = CYLINDRICAL_SURFACE('FlangeOuterCyl',#43,45.0);
-#101 = CYLINDRICAL_SURFACE('FlangeBoreCyl',#43,16.0);
-#102 = PLANE('FlangeBotPlane',#43);
-#103 = PLANE('FlangeTopPlane',#45);
-#104 = CIRCLE('OuterBotCirc',#43,45.0);
-#105 = CIRCLE('OuterTopCirc',#45,45.0);
-#106 = CIRCLE('BoreBotCirc',#43,16.0);
-#107 = CIRCLE('BoreTopCirc',#45,16.0);
-#108 = CARTESIAN_POINT('P_OB',(45.0,0.0,0.0));
-#109 = CARTESIAN_POINT('P_OT',(45.0,0.0,18.0));
-#110 = CARTESIAN_POINT('P_IB',(16.0,0.0,0.0));
-#111 = CARTESIAN_POINT('P_IT',(16.0,0.0,18.0));
-#112 = VERTEX_POINT('V_OB',#108);
-#113 = VERTEX_POINT('V_OT',#109);
-#114 = VERTEX_POINT('V_IB',#110);
-#115 = VERTEX_POINT('V_IT',#111);
-#116 = EDGE_CURVE('E_OB',#112,#112,#104,.T.);
-#117 = EDGE_CURVE('E_OT',#113,#113,#105,.T.);
-#118 = EDGE_CURVE('E_IB',#114,#114,#106,.T.);
-#119 = EDGE_CURVE('E_IT',#115,#115,#107,.T.);
-#120 = ORIENTED_EDGE('',*,*,#116,.T.);
-#121 = ORIENTED_EDGE('',*,*,#116,.F.);
-#122 = ORIENTED_EDGE('',*,*,#117,.T.);
-#123 = ORIENTED_EDGE('',*,*,#117,.F.);
-#124 = ORIENTED_EDGE('',*,*,#118,.T.);
-#125 = ORIENTED_EDGE('',*,*,#118,.F.);
-#126 = ORIENTED_EDGE('',*,*,#119,.T.);
-#127 = ORIENTED_EDGE('',*,*,#119,.F.);
-#128 = EDGE_LOOP('L_OB',(#121));
-#129 = EDGE_LOOP('L_OT',(#122));
-#130 = EDGE_LOOP('L_IB',(#124));
-#131 = EDGE_LOOP('L_IT',(#127));
-#132 = EDGE_LOOP('L_CYL_OB',(#120));
-#133 = EDGE_LOOP('L_CYL_OT',(#123));
-#134 = EDGE_LOOP('L_BORE_B',(#125));
-#135 = EDGE_LOOP('L_BORE_T',(#126));
-#136 = FACE_OUTER_BOUND('FB_BOT_O',#128,.T.);
-#137 = FACE_BOUND('FB_BOT_I',#130,.T.);
-#138 = FACE_OUTER_BOUND('FB_TOP_O',#129,.T.);
-#139 = FACE_BOUND('FB_TOP_I',#131,.T.);
-#140 = FACE_OUTER_BOUND('FB_CYL_1',#132,.T.);
-#141 = FACE_BOUND('FB_CYL_2',#133,.T.);
-#142 = FACE_OUTER_BOUND('FB_BORE_1',#134,.T.);
-#143 = FACE_BOUND('FB_BORE_2',#135,.T.);
-#144 = ADVANCED_FACE('F_FlangeBot',(#136,#137),#102,.F.);
-#145 = ADVANCED_FACE('F_FlangeTop',(#138,#139),#103,.T.);
-#146 = ADVANCED_FACE('F_FlangeOuter',(#140,#141),#100,.T.);
-#147 = ADVANCED_FACE('F_FlangeBore',(#142,#143),#101,.F.);
-#148 = CLOSED_SHELL('BaseFlangeShell',(#144,#145,#146,#147));
-#149 = MANIFOLD_SOLID_BREP('BaseMountingFlange',#148);
-#200 = CYLINDRICAL_SURFACE('HubOuterCyl',#45,28.0);
-#201 = PLANE('HubBotPlane',#45);
-#202 = PLANE('HubTopPlane',#47);
-#203 = CIRCLE('HubBotCirc',#45,28.0);
-#204 = CIRCLE('HubTopCirc',#47,28.0);
-#205 = CARTESIAN_POINT('P_HB',(28.0,0.0,18.0));
-#206 = CARTESIAN_POINT('P_HT',(28.0,0.0,62.0));
-#207 = VERTEX_POINT('V_HB',#205);
-#208 = VERTEX_POINT('V_HT',#206);
-#209 = EDGE_CURVE('E_HB',#207,#207,#203,.T.);
-#210 = EDGE_CURVE('E_HT',#208,#208,#204,.T.);
-#211 = ORIENTED_EDGE('',*,*,#209,.T.);
-#212 = ORIENTED_EDGE('',*,*,#209,.F.);
-#213 = ORIENTED_EDGE('',*,*,#210,.T.);
-#214 = ORIENTED_EDGE('',*,*,#210,.F.);
-#215 = EDGE_LOOP('L_HB',(#212));
-#216 = EDGE_LOOP('L_HT',(#213));
-#217 = EDGE_LOOP('L_HC1',(#211));
-#218 = EDGE_LOOP('L_HC2',(#214));
-#219 = FACE_OUTER_BOUND('FB_HB',#215,.T.);
-#220 = FACE_OUTER_BOUND('FB_HT',#216,.T.);
-#221 = FACE_OUTER_BOUND('FB_HC1',#217,.T.);
-#222 = FACE_BOUND('FB_HC2',#218,.T.);
-#223 = ADVANCED_FACE('F_HubBot',(#219),#201,.F.);
-#224 = ADVANCED_FACE('F_HubTop',(#220),#202,.T.);
-#225 = ADVANCED_FACE('F_HubOuter',(#221,#222),#200,.T.);
-#226 = CLOSED_SHELL('WristHubShell',(#223,#224,#225));
-#227 = MANIFOLD_SOLID_BREP('WristActuatorHub',#226);
-#250 = ADVANCED_BREP_SHAPE_REPRESENTATION('RoboticWristAssembly',(#149,#227,#43),#66);
-#251 = SHAPE_DEFINITION_REPRESENTATION(#13,#250);
-#260 = COLOUR_RGB('AnodizedTitanium',0.68,0.74,0.82);
-#261 = FILL_AREA_STYLE_COLOUR('FlangeColor',#260);
-#262 = FILL_AREA_STYLE('FlangeFill',(#261));
-#263 = SURFACE_STYLE_FILL_AREA(#262);
-#264 = SURFACE_SIDE_STYLE('FlangeSide',(#263));
-#265 = SURFACE_STYLE_USAGE(.BOTH.,#264);
-#266 = PRESENTATION_STYLE_ASSIGNMENT((#265));
-#267 = STYLED_ITEM('StyledFlange',(#266),#149);
-#270 = COLOUR_RGB('CobaltActuator',0.16,0.44,0.78);
-#271 = FILL_AREA_STYLE_COLOUR('HubColor',#270);
-#272 = FILL_AREA_STYLE('HubFill',(#271));
-#273 = SURFACE_STYLE_FILL_AREA(#272);
-#274 = SURFACE_SIDE_STYLE('HubSide',(#273));
-#275 = SURFACE_STYLE_USAGE(.BOTH.,#274);
-#276 = PRESENTATION_STYLE_ASSIGNMENT((#275));
-#277 = STYLED_ITEM('StyledHub',(#276),#227);
-ENDSEC;
-END-ISO-10303-21;`,
-  },
+  step: buildXgoDuckStepExample(),
 
-  scad: {
-    filename: "PlanetaryGearbox.scad",
-    title: "Parametric Epicyclic Planetary Gearbox (OpenSCAD-MCAD Stdlib)",
-    description:
-      "Multi-part color-coded planetary gear stage importing OpenSCAD-MCAD gears and fastener modules with selectable 3D sub-assemblies, @spool kinematics, and MBD tag_port anchors.",
-    viewLabel: "3D Parametric CSG Assembly & Boolean Tree",
-    code: `// Parametric Epicyclic Planetary Gearbox Stage using OpenSCAD-MCAD VFS Stdlib
-use <MCAD/gears.scad>;
-use <MCAD/fasteners.scad>;
-
-$fn = 48;
-gear_mod = 2.0;
-sun_teeth = 14;
-planet_teeth = 10;
-ring_teeth = sun_teeth + 2 * planet_teeth;
-gear_h = 12.0;
-housing_h = 18.0;
-bolt_count = 6;
-
-orbit_r = gear_pitch_radius(sun_teeth, gear_mod) + gear_pitch_radius(planet_teeth, gear_mod);
-ring_inner_r = gear_outer_radius(ring_teeth, gear_mod) + 0.8;
-ring_outer_r = ring_inner_r + 12.0;
-
-module carrier_plate(r_orbit, thickness) {
-  difference() {
-    cylinder(h = thickness, r = r_orbit + 9.0, center = false);
-    translate([0, 0, -1])
-      cylinder(h = thickness + 2, r = 7.5, center = false);
-    for (p = [0 : 2]) {
-      rotate([0, 0, p * 120])
-        translate([r_orbit, 0, -1])
-          cylinder(h = thickness + 2, r = 3.2, center = false);
-    }
-  }
-}
-
-// 1. Anodized cobalt input sun gear (@spool driven shaft)
-// @spool(rpm = 180, axis = [0, 0, 1])
-color([0.15, 0.45, 0.82, 1.0])
-  translate([0, 0, 3.0])
-    spur_gear(teeth = sun_teeth, mod = gear_mod, thickness = gear_h, bore_r = 5.0);
-
-// 2. Three hardened bronze planet gears on 120-degree orbit
-for (i = [0 : 2]) {
-  color([0.88, 0.56, 0.16, 1.0])
-    rotate([0, 0, i * 120])
-      translate([orbit_r, 0, 3.0])
-        spur_gear(teeth = planet_teeth, mod = gear_mod, thickness = gear_h, bore_r = 3.2);
-}
-
-// 3. Machined aluminum ring housing with 6x M5 mounting bolt pattern
-color([0.74, 0.78, 0.84, 1.0])
-  difference() {
-    flanged_ring(outer_r = ring_outer_r, inner_r = ring_inner_r, height = housing_h);
-    bolt_hole_circle(count = bolt_count, pcd_r = ring_outer_r - 5.5, hole_r = 2.6, depth = housing_h);
-  }
-
-// 4. Lower planetary carrier flange
-color([0.18, 0.64, 0.54, 1.0])
-  translate([0, 0, -3.5])
-    carrier_plate(r_orbit = orbit_r, thickness = 4.0);`,
-  },
+  scad: buildXgoDuckScadExample(),
 
   cfd: {
     filename: "TransonicNACA0012.su2",
@@ -1897,83 +1759,314 @@ FORCE coilover m_chassis m_upright 0 0 k_coil 0 0 c_coil`,
   },
 
   psse: {
-    filename: "RegionalGrid9Bus.raw",
-    title: "PSS/E v33 Meshed 9-Bus Multi-Voltage Grid + IEEE/WECC Dynamics",
+    filename: "SyriaGrid400kV.raw",
+    title: "PSS/E v35 Syrian 400/230 kV National Grid + Cross-Border Interconnections (Synthetic)",
     description:
-      "NERC-compliant 230/18/16.5/13.8 kV meshed 9-bus transmission network with explicit 2-winding step-up transformers, switched shunt support, and companion @modelscript/psse-std-lib dynamic deck (GENROU, ESST4B, TGOV1, REGCA1).",
-    viewLabel: "PSS/E Single-Line Power Flow Diagram & Transient Stability",
-    code: `0, 100.0, 33, 0, 1, 60.0 / PSS/E v33 Meshed 9-Bus Multi-Voltage Regional Grid
-1, 'GEN1_16P5   ',  16.500, 3, 1, 1, 1, 1.04000,   0.0000, 1.10, 0.90, 1.10, 0.90
-2, 'GEN2_18P0   ',  18.000, 2, 1, 1, 1, 1.02500,   9.2800, 1.10, 0.90, 1.10, 0.90
-3, 'IBR3_13P8   ',  13.800, 2, 1, 1, 1, 1.02500,   4.6648, 1.10, 0.90, 1.10, 0.90
-4, 'SUB4_230    ', 230.000, 1, 1, 1, 1, 1.02580,  -2.2168, 1.10, 0.90, 1.10, 0.90
-5, 'LOAD5_230   ', 230.000, 1, 1, 1, 1, 0.99560,  -3.9888, 1.10, 0.90, 1.10, 0.90
-6, 'LOAD6_230   ', 230.000, 1, 1, 1, 1, 1.01270,  -3.6874, 1.10, 0.90, 1.10, 0.90
-7, 'SUB7_230    ', 230.000, 1, 1, 1, 1, 1.02580,   3.7197, 1.10, 0.90, 1.10, 0.90
-8, 'LOAD8_230   ', 230.000, 1, 1, 1, 1, 1.01590,   0.7275, 1.10, 0.90, 1.10, 0.90
-9, 'SUB9_230    ', 230.000, 1, 1, 1, 1, 1.03240,   1.9667, 1.10, 0.90, 1.10, 0.90
+      "Approximate synthetic 50 Hz 400/230 kV national transmission backbone derived from GeoJSON substation coordinates, featuring Jordan/Turkey/Lebanon cross-border tie-lines, 400/230 kV autotransformers, N-1 contingency bottlenecks (Homs–Palmyra–Deir Ez-Zor), and companion @modelscript/psse-std-lib 50 Hz dynamic models.",
+    viewLabel: "PSS/E Geographic Single-Line Power Flow Diagram, Heatmap & Transient Stability",
+    code: `0, 100.0, 35, 0, 1, 50.0 / Syrian 400/230 kV National Grid (Synthetic GeoJSON Topology)
+SYRIAN ARAB REPUBLIC 400/230 KV BACKBONE & CROSS-BORDER INTERCONNECTIONS
+APPROXIMATE SYNTHETIC MODEL FROM GEOJSON COORDINATES - NOT OPERATIONAL DATA
+101, 'DEIR_ALI_400', 400.000, 3, 1, 1, 1, 1.02500, 0.0000, 1.05, 0.95, 1.10, 0.90
+102, 'DAMASCUS_400', 400.000, 1, 1, 1, 1, 1.01500, 0.0000, 1.05, 0.95, 1.10, 0.90
+103, 'ADRAA_400   ', 400.000, 2, 1, 1, 1, 1.02500, 0.0000, 1.05, 0.95, 1.10, 0.90
+104, 'NASRIEH_400 ', 400.000, 2, 1, 1, 1, 1.02500, 0.0000, 1.05, 0.95, 1.10, 0.90
+105, 'HOMS_400    ', 400.000, 1, 1, 1, 1, 1.01000, 0.0000, 1.05, 0.95, 1.10, 0.90
+106, 'HAMA_400    ', 400.000, 1, 1, 1, 1, 1.01000, 0.0000, 1.05, 0.95, 1.10, 0.90
+107, 'ZAYZOUN_400 ', 400.000, 2, 1, 1, 1, 1.02000, 0.0000, 1.05, 0.95, 1.10, 0.90
+108, 'ALEPPO_400  ', 400.000, 1, 1, 1, 1, 1.00500, 0.0000, 1.05, 0.95, 1.10, 0.90
+109, 'PALMYRA_400 ', 400.000, 1, 1, 1, 1, 1.00000, 0.0000, 1.05, 0.95, 1.10, 0.90
+110, 'DEIRZOR_400 ', 400.000, 1, 1, 1, 1, 0.99000, 0.0000, 1.05, 0.95, 1.10, 0.90
+201, 'DARAA_230   ', 230.000, 1, 1, 1, 1, 0.99500, 0.0000, 1.05, 0.95, 1.10, 0.90
+202, 'DAMASCUS_230', 230.000, 1, 1, 1, 1, 1.01000, 0.0000, 1.05, 0.95, 1.10, 0.90
+206, 'HAMA_230    ', 230.000, 1, 1, 1, 1, 1.00500, 0.0000, 1.05, 0.95, 1.10, 0.90
+208, 'ALEPPO_230  ', 230.000, 1, 1, 1, 1, 1.00000, 0.0000, 1.05, 0.95, 1.10, 0.90
+210, 'DEIRZOR_230 ', 230.000, 1, 1, 1, 1, 0.98500, 0.0000, 1.05, 0.95, 1.10, 0.90
+211, 'BANIYAS_230 ', 230.000, 2, 1, 1, 1, 1.02000, 0.0000, 1.05, 0.95, 1.10, 0.90
+212, 'TARTUS_230  ', 230.000, 1, 1, 1, 1, 1.00500, 0.0000, 1.05, 0.95, 1.10, 0.90
+213, 'LATAKIA_230 ', 230.000, 1, 1, 1, 1, 1.00500, 0.0000, 1.05, 0.95, 1.10, 0.90
+214, 'THAWRA_230  ', 230.000, 2, 1, 1, 1, 1.02000, 0.0000, 1.05, 0.95, 1.10, 0.90
+215, 'RAQQA_230   ', 230.000, 1, 1, 1, 1, 0.99000, 0.0000, 1.05, 0.95, 1.10, 0.90
+216, 'HASAKAH_230 ', 230.000, 1, 1, 1, 1, 0.96000, 0.0000, 1.05, 0.95, 1.10, 0.90
+217, 'QAMISHLI_230', 230.000, 1, 1, 1, 1, 0.94500, 0.0000, 1.05, 0.95, 1.10, 0.90
+218, 'SWEDIEH_230 ', 230.000, 2, 1, 1, 1, 0.98500, 0.0000, 1.05, 0.95, 1.10, 0.90
+301, 'AMMAN_N_400 ', 400.000, 2, 2, 1, 1, 1.02000, 0.0000, 1.05, 0.95, 1.10, 0.90
+302, 'IRBID_230   ', 230.000, 1, 2, 1, 1, 0.99500, 0.0000, 1.05, 0.95, 1.10, 0.90
+401, 'BIRECIK_400 ', 400.000, 2, 3, 1, 1, 1.02000, 0.0000, 1.05, 0.95, 1.10, 0.90
+501, 'ZAHLE_400   ', 400.000, 1, 4, 1, 1, 1.00000, 0.0000, 1.05, 0.95, 1.10, 0.90
+502, 'TRIPOLI_230 ', 230.000, 1, 4, 1, 1, 0.99500, 0.0000, 1.05, 0.95, 1.10, 0.90
 0 / END OF BUS DATA, BEGIN LOAD DATA
-5, '1 ', 1, 1, 1, 125.000,  50.000, 0.0, 0.0, 0.0, 0.0, 1, 1, 0
-6, '1 ', 1, 1, 1,  90.000,  30.000, 0.0, 0.0, 0.0, 0.0, 1, 1, 0
-8, '1 ', 1, 1, 1, 100.000,  35.000, 0.0, 0.0, 0.0, 0.0, 1, 1, 0
+101, '1 ', 1, 1, 1, 40.000, 12.000, 0.0, 0.0, 0.0, 0.0, 1, 1, 0
+102, '1 ', 1, 1, 1, 240.000, 75.000, 0.0, 0.0, 0.0, 0.0, 1, 1, 0
+103, '1 ', 1, 1, 1, 55.000, 18.000, 0.0, 0.0, 0.0, 0.0, 1, 1, 0
+104, '1 ', 1, 1, 1, 30.000, 10.000, 0.0, 0.0, 0.0, 0.0, 1, 1, 0
+105, '1 ', 1, 1, 1, 250.000, 80.000, 0.0, 0.0, 0.0, 0.0, 1, 1, 0
+106, '1 ', 1, 1, 1, 110.000, 35.000, 0.0, 0.0, 0.0, 0.0, 1, 1, 0
+107, '1 ', 1, 1, 1, 35.000, 12.000, 0.0, 0.0, 0.0, 0.0, 1, 1, 0
+108, '1 ', 1, 1, 1, 310.000, 95.000, 0.0, 0.0, 0.0, 0.0, 1, 1, 0
+109, '1 ', 1, 1, 1, 65.000, 22.000, 0.0, 0.0, 0.0, 0.0, 1, 1, 0
+110, '1 ', 1, 1, 1, 90.000, 30.000, 0.0, 0.0, 0.0, 0.0, 1, 1, 0
+201, '1 ', 1, 1, 1, 95.000, 30.000, 0.0, 0.0, 0.0, 0.0, 1, 1, 0
+202, '1 ', 1, 1, 1, 210.000, 65.000, 0.0, 0.0, 0.0, 0.0, 1, 1, 0
+206, '1 ', 1, 1, 1, 130.000, 40.000, 0.0, 0.0, 0.0, 0.0, 1, 1, 0
+208, '1 ', 1, 1, 1, 210.000, 65.000, 0.0, 0.0, 0.0, 0.0, 1, 1, 0
+210, '1 ', 1, 1, 1, 110.000, 35.000, 0.0, 0.0, 0.0, 0.0, 1, 1, 0
+211, '1 ', 1, 1, 1, 45.000, 15.000, 0.0, 0.0, 0.0, 0.0, 1, 1, 0
+212, '1 ', 1, 1, 1, 115.000, 35.000, 0.0, 0.0, 0.0, 0.0, 1, 1, 0
+213, '1 ', 1, 1, 1, 155.000, 48.000, 0.0, 0.0, 0.0, 0.0, 1, 1, 0
+214, '1 ', 1, 1, 1, 30.000, 10.000, 0.0, 0.0, 0.0, 0.0, 1, 1, 0
+215, '1 ', 1, 1, 1, 135.000, 45.000, 0.0, 0.0, 0.0, 0.0, 1, 1, 0
+216, '1 ', 1, 1, 1, 145.000, 50.000, 0.0, 0.0, 0.0, 0.0, 1, 1, 0
+217, '1 ', 1, 1, 1, 155.000, 55.000, 0.0, 0.0, 0.0, 0.0, 1, 1, 0
+218, '1 ', 1, 1, 1, 40.000, 15.000, 0.0, 0.0, 0.0, 0.0, 1, 1, 0
+301, '1 ', 1, 2, 1, 180.000, 50.000, 0.0, 0.0, 0.0, 0.0, 1, 1, 0
+302, '1 ', 1, 2, 1, 45.000, 14.000, 0.0, 0.0, 0.0, 0.0, 1, 1, 0
+401, '1 ', 1, 3, 1, 160.000, 45.000, 0.0, 0.0, 0.0, 0.0, 1, 1, 0
+501, '1 ', 1, 4, 1, 90.000, 28.000, 0.0, 0.0, 0.0, 0.0, 1, 1, 0
+502, '1 ', 1, 4, 1, 65.000, 20.000, 0.0, 0.0, 0.0, 0.0, 1, 1, 0
 0 / END OF LOAD DATA, BEGIN FIXED SHUNT DATA
-5, '1 ', 1, 0.0, 15.0
 0 / END OF FIXED SHUNT DATA, BEGIN GENERATOR DATA
-1, '1 ',  71.641,  27.046, 150.0, -100.0, 1.0400, 0, 247.5, 0.0, 0.0608, 0.0, 0.0, 1.0, 1, 100.0, 250.0, 10.0, 1, 1.0
-2, '1 ', 163.000,   6.654, 150.0, -100.0, 1.0250, 0, 192.0, 0.0, 0.1198, 0.0, 0.0, 1.0, 1, 100.0, 300.0, 10.0, 1, 1.0
-3, '1 ',  85.000, -10.860, 100.0,  -80.0, 1.0250, 0, 128.0, 0.0, 0.1813, 0.0, 0.0, 1.0, 1, 100.0, 270.0, 10.0, 1, 1.0
+101, '1 ', 520.000, 0.000, 400.0, -250.0, 1.0250, 0, 0, 800.0, 0.0, 0.2000, 0.0, 0.0, 1.0, 1, 100.0, 750.0, 100.0, 1, 1.0
+103, '1 ', 480.000, 0.000, 280.0, -180.0, 1.0250, 0, 0, 600.0, 0.0, 0.2000, 0.0, 0.0, 1.0, 1, 100.0, 550.0, 80.0, 1, 1.0
+104, '1 ', 350.000, 0.000, 220.0, -140.0, 1.0250, 0, 0, 450.0, 0.0, 0.2000, 0.0, 0.0, 1.0, 1, 100.0, 420.0, 60.0, 1, 1.0
+107, '1 ', 420.000, 0.000, 240.0, -150.0, 1.0200, 0, 0, 500.0, 0.0, 0.2000, 0.0, 0.0, 1.0, 1, 100.0, 480.0, 60.0, 1, 1.0
+211, '1 ', 560.000, 0.000, 300.0, -180.0, 1.0200, 0, 0, 650.0, 0.0, 0.2000, 0.0, 0.0, 1.0, 1, 100.0, 620.0, 80.0, 1, 1.0
+214, '1 ', 480.000, 0.000, 260.0, -150.0, 1.0200, 0, 0, 650.0, 0.0, 0.2000, 0.0, 0.0, 1.0, 1, 100.0, 600.0, 50.0, 1, 1.0
+218, '1 ', 110.000, 0.000, 120.0, -40.0, 0.9950, 0, 0, 180.0, 0.0, 0.2000, 0.0, 0.0, 1.0, 1, 100.0, 150.0, 20.0, 1, 1.0
+301, '1 ', 260.000, 0.000, 200.0, -120.0, 1.0200, 0, 0, 500.0, 0.0, 0.2000, 0.0, 0.0, 1.0, 1, 100.0, 450.0, 50.0, 1, 1.0
+401, '1 ', 290.000, 0.000, 180.0, -100.0, 1.0200, 0, 0, 450.0, 0.0, 0.2000, 0.0, 0.0, 1.0, 1, 100.0, 400.0, 40.0, 1, 1.0
 0 / END OF GENERATOR DATA, BEGIN BRANCH DATA
-4, 5, '1 ', 0.01000, 0.08500, 0.17600, 250.0, 250.0, 300.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 0.0, 1, 1.0
-4, 6, '1 ', 0.01700, 0.09200, 0.15800, 250.0, 250.0, 300.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 0.0, 1, 1.0
-5, 7, '1 ', 0.03200, 0.16100, 0.30600, 250.0, 250.0, 300.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 0.0, 1, 1.0
-6, 9, '1 ', 0.03900, 0.17000, 0.35800, 250.0, 250.0, 300.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 0.0, 1, 1.0
-7, 8, '1 ', 0.00850, 0.07200, 0.14900, 250.0, 250.0, 300.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 0.0, 1, 1.0
-8, 9, '1 ', 0.01190, 0.10080, 0.20900, 250.0, 250.0, 300.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 0.0, 1, 1.0
+302, 201, '1 ', 0.00372, 0.01846, 0.04076, 320.0, 350.0, 385.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 25.6, 1, 1.0
+301, 101, '1 ', 0.00608, 0.03117, 0.92458, 900.0, 990.0, 1080.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 152.1, 1, 1.0
+102, 101, '1 ', 0.00103, 0.00530, 0.15716, 900.0, 990.0, 1080.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 25.8, 1, 1.0
+202, 201, '1 ', 0.01459, 0.07244, 0.15997, 320.0, 350.0, 385.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 100.6, 1, 1.0
+202, 201, '2 ', 0.01459, 0.07244, 0.15997, 320.0, 350.0, 385.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 100.6, 1, 1.0
+101, 103, '1 ', 0.00165, 0.00847, 0.25117, 900.0, 990.0, 1080.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 41.3, 1, 1.0
+104, 103, '1 ', 0.00067, 0.00341, 0.10110, 900.0, 990.0, 1080.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 16.6, 1, 1.0
+105, 103, '1 ', 0.00514, 0.02637, 0.78197, 900.0, 990.0, 1080.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 128.6, 1, 1.0
+105, 102, '1 ', 0.00573, 0.02937, 0.87116, 900.0, 990.0, 1080.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 143.3, 1, 1.0
+105, 109, '1 ', 0.00578, 0.02962, 0.87835, 900.0, 990.0, 1080.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 144.5, 1, 1.0
+110, 109, '1 ', 0.00765, 0.03919, 1.16221, 900.0, 990.0, 1080.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 191.2, 1, 1.0
+210, 215, '1 ', 0.01804, 0.08958, 0.19783, 320.0, 350.0, 385.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 124.4, 1, 1.0
+214, 215, '1 ', 0.00630, 0.03130, 0.06913, 320.0, 350.0, 385.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 43.5, 1, 1.0
+214, 215, '2 ', 0.00630, 0.03130, 0.06913, 320.0, 350.0, 385.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 43.5, 1, 1.0
+210, 216, '1 ', 0.02039, 0.10124, 0.22357, 320.0, 350.0, 385.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 140.6, 1, 1.0
+215, 216, '1 ', 0.02425, 0.12040, 0.26589, 320.0, 350.0, 385.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 167.2, 1, 1.0
+218, 216, '1 ', 0.01968, 0.09770, 0.21576, 320.0, 350.0, 385.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 135.7, 1, 1.0
+218, 217, '1 ', 0.01216, 0.06037, 0.13333, 320.0, 350.0, 385.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 83.9, 1, 1.0
+216, 217, '1 ', 0.01080, 0.05364, 0.11846, 320.0, 350.0, 385.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 74.5, 1, 1.0
+105, 106, '1 ', 0.00182, 0.00932, 0.27628, 900.0, 990.0, 1080.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 45.4, 1, 1.0
+105, 106, '2 ', 0.00182, 0.00932, 0.27628, 900.0, 990.0, 1080.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 45.4, 1, 1.0
+211, 206, '1 ', 0.01044, 0.05182, 0.11443, 320.0, 350.0, 385.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 72.0, 1, 1.0
+211, 206, '2 ', 0.01044, 0.05182, 0.11443, 320.0, 350.0, 385.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 72.0, 1, 1.0
+211, 212, '1 ', 0.00535, 0.02657, 0.05868, 320.0, 350.0, 385.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 36.9, 1, 1.0
+211, 212, '2 ', 0.00535, 0.02657, 0.05868, 320.0, 350.0, 385.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 36.9, 1, 1.0
+211, 213, '1 ', 0.00578, 0.02868, 0.06335, 320.0, 350.0, 385.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 39.8, 1, 1.0
+211, 213, '2 ', 0.00578, 0.02868, 0.06335, 320.0, 350.0, 385.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 39.8, 1, 1.0
+106, 107, '1 ', 0.00307, 0.01571, 0.46592, 900.0, 990.0, 1080.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 76.6, 1, 1.0
+106, 108, '1 ', 0.00496, 0.02543, 0.75432, 900.0, 990.0, 1080.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 124.1, 1, 1.0
+107, 108, '1 ', 0.00354, 0.01815, 0.53843, 900.0, 990.0, 1080.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 88.6, 1, 1.0
+214, 208, '1 ', 0.02101, 0.10431, 0.23034, 320.0, 350.0, 385.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 144.9, 1, 1.0
+214, 208, '2 ', 0.02101, 0.10431, 0.23034, 320.0, 350.0, 385.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 144.9, 1, 1.0
+401, 108, '1 ', 0.00476, 0.02438, 0.72301, 900.0, 990.0, 1080.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 118.9, 1, 1.0
+212, 502, '1 ', 0.00892, 0.04429, 0.09781, 320.0, 350.0, 385.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 61.5, 1, 1.0
+102, 501, '1 ', 0.00212, 0.01089, 0.32289, 900.0, 990.0, 1080.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 53.1, 1, 1.0
 0 / END OF BRANCH DATA, BEGIN TRANSFORMER DATA
-1, 4, 0, '1 ', 1, 1, 1, 0.0, 0.0, 2, 'T1_GSU_16_230', 1, 1, 1.0
-0.00000, 0.05760, 100.0
-1.00000, 16.500, 0.0, 250.0, 250.0, 300.0, 0, 0, 1.1, 0.9, 1.1, 0.9, 33, 0, 0.0, 0.0
-1.00000, 230.000
-2, 7, 0, '1 ', 1, 1, 1, 0.0, 0.0, 2, 'T2_GSU_18_230', 1, 1, 1.0
-0.00000, 0.06250, 100.0
-1.00000, 18.000, 0.0, 250.0, 250.0, 300.0, 0, 0, 1.1, 0.9, 1.1, 0.9, 33, 0, 0.0, 0.0
-1.00000, 230.000
-3, 9, 0, '1 ', 1, 1, 1, 0.0, 0.0, 2, 'T3_IBR_14_230', 1, 1, 1.0
-0.00000, 0.05860, 100.0
-1.00000, 13.800, 0.0, 250.0, 250.0, 300.0, 0, 0, 1.1, 0.9, 1.1, 0.9, 33, 0, 0.0, 0.0
-1.00000, 230.000
+102, 202, 0, '1 ', 1, 1, 1, 0.0, 0.0, 2, 'TX_DAMASCUS_400_230', 1, 1, 1.0
+0.00080, 0.01500, 100.0
+1.0000, 400.000, 0.0, 750.0, 825.0, 900.0, 0, 0, 1.1, 0.9, 1.1, 0.9, 33, 0, 0.0, 0.0
+1.0000, 230.000
+106, 206, 0, '1 ', 1, 1, 1, 0.0, 0.0, 2, 'TX_HAMA_400_230', 1, 1, 1.0
+0.00080, 0.01800, 100.0
+1.0000, 400.000, 0.0, 600.0, 660.0, 720.0, 0, 0, 1.1, 0.9, 1.1, 0.9, 33, 0, 0.0, 0.0
+1.0000, 230.000
+108, 208, 0, '1 ', 1, 1, 1, 0.0, 0.0, 2, 'TX_ALEPPO_400_230', 1, 1, 1.0
+0.00080, 0.01500, 100.0
+1.0000, 400.000, 0.0, 750.0, 825.0, 900.0, 0, 0, 1.1, 0.9, 1.1, 0.9, 33, 0, 0.0, 0.0
+1.0000, 230.000
+110, 210, 0, '1 ', 1, 1, 1, 0.0, 0.0, 2, 'TX_DEIRZOR_400_230', 1, 1, 1.0
+0.00080, 0.02500, 100.0
+1.0000, 400.000, 0.0, 450.0, 495.0, 540.0, 0, 0, 1.1, 0.9, 1.1, 0.9, 33, 0, 0.0, 0.0
+1.0000, 230.000
 0 / END OF TRANSFORMER DATA, BEGIN AREA DATA
-1, 1, 0.0, 10.0, 'REGION_WEST'
+1, 101, 0.0, 10.0, 'SYRIA_GRID'
+2, 301, 0.0, 10.0, 'JORDAN_NEPCO'
+3, 401, 0.0, 10.0, 'TURKEY_TEIAS'
+4, 501, 0.0, 10.0, 'LEBANON_EDL'
 0 / END OF AREA DATA, BEGIN TWO-TERMINAL DC DATA
 0 / END OF TWO-TERMINAL DC DATA, BEGIN VSC DC LINE DATA
 0 / END OF VSC DC LINE DATA, BEGIN IMPEDANCE CORRECTION DATA
 0 / END OF IMPEDANCE CORRECTION DATA, BEGIN MULTI-TERMINAL DC DATA
 0 / END OF MULTI-TERMINAL DC DATA, BEGIN MULTI-SECTION LINE DATA
 0 / END OF MULTI-SECTION LINE DATA, BEGIN ZONE DATA
-1, 'ZONE_1'
+1, 'SYRIA_BACKBONE'
 0 / END OF ZONE DATA, BEGIN INTER-AREA TRANSFER DATA
 0 / END OF INTER-AREA TRANSFER DATA, BEGIN OWNER DATA
-1, 'ISO_OPS'
+1, 'PEET_SYRIA'
 0 / END OF OWNER DATA, BEGIN FACTS DEVICE DATA
 0 / END OF FACTS DEVICE DATA, BEGIN SWITCHED SHUNT DATA
-8, 1, 2, 1, 1.050, 0.970, 0, 100.0, '', 10.0, 2, 10.0
+109, 1, 2, 1, 1.030, 0.980, 0, 100.0, '', -60.0, 1, -30.0
 0 / END OF SWITCHED SHUNT DATA, BEGIN GNE DATA
-0 / END OF GNE DATA, BEGIN INDUCTION MACHINE DATA
+0 / END OF GNE DATA, BEGIN SUBSTATION DATA
+1, 'Daraa', 32.6237, 36.1096, 100.0000
+1, 'N_201', 201, 1
+0 / END OF SUBSTATION NODE DATA
+0 / END OF SWITCHING DEVICE DATA
+0 / END OF SUBSTATION TERMINALS
+2, 'Deir Ali', 33.2803, 36.3031, 100.0000
+1, 'N_101', 101, 1
+0 / END OF SUBSTATION NODE DATA
+0 / END OF SWITCHING DEVICE DATA
+0 / END OF SUBSTATION TERMINALS
+3, 'Damascus', 33.5127, 36.3104, 100.0000
+1, 'N_102', 102, 1
+2, 'N_202', 202, 1
+0 / END OF SUBSTATION NODE DATA
+0 / END OF SWITCHING DEVICE DATA
+0 / END OF SUBSTATION TERMINALS
+4, 'Adraa', 33.6072, 36.5148, 100.0000
+1, 'N_103', 103, 1
+0 / END OF SUBSTATION NODE DATA
+0 / END OF SWITCHING DEVICE DATA
+0 / END OF SUBSTATION TERMINALS
+5, 'Nasrieh', 33.7380, 36.6018, 100.0000
+1, 'N_104', 104, 1
+0 / END OF SUBSTATION NODE DATA
+0 / END OF SWITCHING DEVICE DATA
+0 / END OF SUBSTATION TERMINALS
+6, 'Homs', 34.7273, 36.7156, 100.0000
+1, 'N_105', 105, 1
+0 / END OF SUBSTATION NODE DATA
+0 / END OF SWITCHING DEVICE DATA
+0 / END OF SUBSTATION TERMINALS
+7, 'Palmyra', 34.5559, 38.2810, 100.0000
+1, 'N_109', 109, 1
+0 / END OF SUBSTATION NODE DATA
+0 / END OF SWITCHING DEVICE DATA
+0 / END OF SUBSTATION TERMINALS
+8, 'Deir Ez-Zor', 35.3302, 40.1534, 100.0000
+1, 'N_110', 110, 1
+2, 'N_210', 210, 1
+0 / END OF SUBSTATION NODE DATA
+0 / END OF SWITCHING DEVICE DATA
+0 / END OF SUBSTATION TERMINALS
+9, 'Raqqa', 35.9516, 39.0084, 100.0000
+1, 'N_215', 215, 1
+0 / END OF SUBSTATION NODE DATA
+0 / END OF SWITCHING DEVICE DATA
+0 / END OF SUBSTATION TERMINALS
+10, 'Thawra', 35.8573, 38.5594, 100.0000
+1, 'N_214', 214, 1
+0 / END OF SUBSTATION NODE DATA
+0 / END OF SWITCHING DEVICE DATA
+0 / END OF SUBSTATION TERMINALS
+11, 'Al-Hasakah', 36.5009, 40.7440, 100.0000
+1, 'N_216', 216, 1
+0 / END OF SUBSTATION NODE DATA
+0 / END OF SWITCHING DEVICE DATA
+0 / END OF SUBSTATION TERMINALS
+12, 'Swedieh', 36.9548, 42.1574, 100.0000
+1, 'N_218', 218, 1
+0 / END OF SUBSTATION NODE DATA
+0 / END OF SWITCHING DEVICE DATA
+0 / END OF SUBSTATION TERMINALS
+13, 'Qamishli', 37.0514, 41.2208, 100.0000
+1, 'N_217', 217, 1
+0 / END OF SUBSTATION NODE DATA
+0 / END OF SWITCHING DEVICE DATA
+0 / END OF SUBSTATION TERMINALS
+14, 'Hama', 35.1349, 36.7515, 100.0000
+1, 'N_106', 106, 1
+2, 'N_206', 206, 1
+0 / END OF SUBSTATION NODE DATA
+0 / END OF SWITCHING DEVICE DATA
+0 / END OF SUBSTATION TERMINALS
+15, 'Baniyas', 35.2213, 35.9667, 100.0000
+1, 'N_211', 211, 1
+0 / END OF SUBSTATION NODE DATA
+0 / END OF SWITCHING DEVICE DATA
+0 / END OF SUBSTATION TERMINALS
+16, 'Tartus', 34.8959, 35.8865, 100.0000
+1, 'N_212', 212, 1
+0 / END OF SUBSTATION NODE DATA
+0 / END OF SWITCHING DEVICE DATA
+0 / END OF SUBSTATION TERMINALS
+17, 'Latakia', 35.5169, 35.7867, 100.0000
+1, 'N_213', 213, 1
+0 / END OF SUBSTATION NODE DATA
+0 / END OF SWITCHING DEVICE DATA
+0 / END OF SUBSTATION TERMINALS
+18, 'Zayzoun', 35.7382, 36.3607, 100.0000
+1, 'N_107', 107, 1
+0 / END OF SUBSTATION NODE DATA
+0 / END OF SWITCHING DEVICE DATA
+0 / END OF SUBSTATION TERMINALS
+19, 'Aleppo', 36.1994, 37.1630, 100.0000
+1, 'N_108', 108, 1
+2, 'N_208', 208, 1
+0 / END OF SUBSTATION NODE DATA
+0 / END OF SWITCHING DEVICE DATA
+0 / END OF SUBSTATION TERMINALS
+20, 'Irbid', 32.5546, 35.8485, 100.0000
+1, 'N_302', 302, 1
+0 / END OF SUBSTATION NODE DATA
+0 / END OF SWITCHING DEVICE DATA
+0 / END OF SUBSTATION TERMINALS
+21, 'Amman', 31.9507, 35.9231, 100.0000
+1, 'N_301', 301, 1
+0 / END OF SUBSTATION NODE DATA
+0 / END OF SWITCHING DEVICE DATA
+0 / END OF SUBSTATION TERMINALS
+22, 'Birecik', 37.0282, 37.9791, 100.0000
+1, 'N_401', 401, 1
+0 / END OF SUBSTATION NODE DATA
+0 / END OF SWITCHING DEVICE DATA
+0 / END OF SUBSTATION TERMINALS
+23, 'Tripoli', 34.4454, 35.8227, 100.0000
+1, 'N_502', 502, 1
+0 / END OF SUBSTATION NODE DATA
+0 / END OF SWITCHING DEVICE DATA
+0 / END OF SUBSTATION TERMINALS
+24, 'Zahle', 33.8472, 35.9007, 100.0000
+1, 'N_501', 501, 1
+0 / END OF SUBSTATION NODE DATA
+0 / END OF SWITCHING DEVICE DATA
+0 / END OF SUBSTATION TERMINALS
+0 / END OF SUBSTATION DATA, BEGIN INDUCTION MACHINE DATA
 0 / END OF INDUCTION MACHINE DATA
 Q`,
     companionFiles: [
       {
-        filename: "RegionalGrid9Bus.dyr",
+        filename: "SyriaGrid400kV.dyr",
         langSlug: "psse",
-        code: `// @modelscript/psse-std-lib IEEE/WECC Dynamic Models for RegionalGrid9Bus.raw
-1 'GENROU' 1  6.50 0.035 0.60 0.055 9.55 0.0 1.80 1.70 0.25 0.45 0.18 0.12 0.10 0.35 /
-1 'ESST4B' 1  0.02 7.5 1.0 1.0 0.0 1.0 -0.87 0.0 1.0 0.0 1.0 4.5 -3.5 1.0 0.0 0.0 /
-1 'TGOV1'  1  0.05 0.50 1.05 0.10 1.0 3.0 0.0 /
-2 'GENROU' 1  5.80 0.035 0.55 0.050 6.40 0.0 1.75 1.65 0.28 0.48 0.19 0.13 0.09 0.32 /
-2 'ESST4B' 1  0.02 8.0 1.0 1.0 0.0 1.0 -0.87 0.0 1.0 0.0 1.0 4.5 -3.5 1.0 0.0 0.0 /
-2 'TGOV1'  1  0.05 0.45 1.05 0.10 1.0 2.8 0.0 /
-3 'REGCA1' 1  0 0.02 10.0 0.90 0.50 1.22 1.20 0.80 0.40 -1.30 0.02 0.70 99.0 -99.0 1.0 /
-3 'REECA1' 1  0 0 0 0 0 0 -0.05 0.05 0.02 2.0 0.0 0.436 -0.436 1.10 0.90 0.02 0.0 0.0 0.0 0.0 1.0 0.0 1.0 0.0 0.0 0.0 1.1 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 /`,
+        code: `// @modelscript/psse-std-lib IEEE 50 Hz Dynamic Models for SyriaGrid400kV.raw
+101 'GENROU' 1  6.80 0.035 0.60 0.055 5.20 2.0 1.85 1.75 0.25 0.45 0.18 0.12 0.10 0.35 /
+101 'ESST4B' 1  0.02 10.0 10.0 4.5 -3.5 0.02 1.0 0.0 4.5 -3.5 0.0 5.0 0.0 8.0 0.10 0.0 0.0 /
+101 'TGOV1'  1  0.05 0.50 1.05 0.10 1.0 3.0 0.0 /
+103 'GENROU' 1  6.20 0.035 0.55 0.050 4.80 2.0 1.80 1.70 0.26 0.46 0.19 0.13 0.10 0.32 /
+103 'ESST4B' 1  0.02 10.0 10.0 4.5 -3.5 0.02 1.0 0.0 4.5 -3.5 0.0 5.0 0.0 8.0 0.10 0.0 0.0 /
+103 'TGOV1'  1  0.05 0.48 1.05 0.10 1.0 2.8 0.0 /
+104 'GENROU' 1  6.00 0.035 0.55 0.050 4.50 2.0 1.80 1.70 0.26 0.46 0.19 0.13 0.10 0.32 /
+104 'ESST4B' 1  0.02 10.0 10.0 4.5 -3.5 0.02 1.0 0.0 4.5 -3.5 0.0 5.0 0.0 8.0 0.10 0.0 0.0 /
+104 'TGOV1'  1  0.05 0.48 1.05 0.10 1.0 2.8 0.0 /
+107 'GENROU' 1  6.10 0.035 0.55 0.050 4.60 2.0 1.80 1.70 0.26 0.46 0.19 0.13 0.10 0.32 /
+107 'ESST4B' 1  0.02 10.0 10.0 4.5 -3.5 0.02 1.0 0.0 4.5 -3.5 0.0 5.0 0.0 8.0 0.10 0.0 0.0 /
+107 'TGOV1'  1  0.05 0.48 1.05 0.10 1.0 2.8 0.0 /
+211 'GENROU' 1  6.40 0.035 0.58 0.052 5.00 2.0 1.82 1.72 0.25 0.45 0.18 0.12 0.10 0.34 /
+211 'ESST4B' 1  0.02 10.0 10.0 4.5 -3.5 0.02 1.0 0.0 4.5 -3.5 0.0 5.0 0.0 8.0 0.10 0.0 0.0 /
+211 'TGOV1'  1  0.05 0.50 1.05 0.10 1.0 3.0 0.0 /
+214 'GENROU' 1  5.50 0.040 0.50 0.050 3.80 2.0 1.40 1.20 0.30 0.55 0.22 0.15 0.12 0.30 /
+214 'ESST4B' 1  0.02 10.0 10.0 4.5 -3.5 0.02 1.0 0.0 4.5 -3.5 0.0 5.0 0.0 8.0 0.10 0.0 0.0 /
+214 'TGOV1'  1  0.06 0.55 1.05 0.12 1.0 3.2 0.0 /
+218 'GENROU' 1  5.20 0.040 0.50 0.050 3.20 2.0 1.75 1.65 0.28 0.48 0.19 0.13 0.10 0.30 /
+218 'ESST4B' 1  0.02 10.0 10.0 4.5 -3.5 0.02 1.0 0.0 4.5 -3.5 0.0 5.0 0.0 8.0 0.10 0.0 0.0 /
+218 'TGOV1'  1  0.05 0.45 1.05 0.10 1.0 2.6 0.0 /
+301 'GENROU' 1  6.50 0.035 0.60 0.055 6.00 2.0 1.80 1.70 0.25 0.45 0.18 0.12 0.10 0.35 /
+301 'ESST4B' 1  0.02 10.0 10.0 4.5 -3.5 0.02 1.0 0.0 4.5 -3.5 0.0 5.0 0.0 8.0 0.10 0.0 0.0 /
+301 'TGOV1'  1  0.05 0.50 1.05 0.10 1.0 3.0 0.0 /
+401 'GENROU' 1  7.00 0.035 0.60 0.055 8.00 2.0 1.80 1.70 0.25 0.45 0.18 0.12 0.10 0.35 /
+401 'ESST4B' 1  0.02 10.0 10.0 4.5 -3.5 0.02 1.0 0.0 4.5 -3.5 0.0 5.0 0.0 8.0 0.10 0.0 0.0 /
+401 'TGOV1'  1  0.05 0.50 1.05 0.10 1.0 3.0 0.0 /`,
       },
     ],
   },
@@ -6703,7 +6796,7 @@ async function renderExampleSvgs(slug: string, code: string): Promise<{ svgDark:
         getModelicaDiagramData: (code: string, params?: { className?: string }) => Promise<DiagramData | null>;
       };
       const modelNameMatch = /^\s*model\s+([A-Za-z_]\w*)/m.exec(code);
-      const className = modelNameMatch?.[1] ?? "ElectroThermalServoDrive";
+      const className = modelNameMatch?.[1] ?? "RoboticArmMultiBody";
       const diagData = await getModelicaDiagramData(code, { className });
       if (!diagData || diagData.nodes.length === 0) {
         throw new Error(`Modelica diagram generator returned 0 nodes for ${className}`);
@@ -7163,11 +7256,37 @@ async function renderExampleSvgs(slug: string, code: string): Promise<{ svgDark:
     }
 
     case "psse": {
-      const { parseRaw } = await import("@modelscript/psse");
+      const { parseRaw, solvePowerFlow } = await import("@modelscript/psse");
       const { renderPsseSvg } = await import("@modelscript/diagram/psse-diagram-builder");
       const rawCase = parseRaw(code);
-      const svgDark = renderPsseSvg(rawCase as unknown as Parameters<typeof renderPsseSvg>[0]);
-      return { svgDark, svgLight: adaptSvgToLightTheme(svgDark) };
+      let pf: ReturnType<typeof solvePowerFlow> | undefined;
+      try {
+        pf = solvePowerFlow(rawCase, { algorithm: "newton_raphson", adjustTaps: true, adjustSwitchedShunts: true });
+      } catch {
+        // Fallback to schematic without solved power-flow overlay
+      }
+      const hasGeo = Boolean(rawCase.substations?.some((s) => Boolean(s.lati || s.long)));
+      const svgDark = renderPsseSvg(
+        rawCase as unknown as Parameters<typeof renderPsseSvg>[0],
+        pf as unknown as Parameters<typeof renderPsseSvg>[1],
+        {
+          theme: "dark",
+          layoutMode: hasGeo ? "geographic" : "auto",
+          showVoltageHeatmap: true,
+          animateFlows: true,
+        },
+      );
+      const svgLight = renderPsseSvg(
+        rawCase as unknown as Parameters<typeof renderPsseSvg>[0],
+        pf as unknown as Parameters<typeof renderPsseSvg>[1],
+        {
+          theme: "light",
+          layoutMode: hasGeo ? "geographic" : "auto",
+          showVoltageHeatmap: true,
+          animateFlows: true,
+        },
+      );
+      return { svgDark, svgLight };
     }
 
     case "opendss": {

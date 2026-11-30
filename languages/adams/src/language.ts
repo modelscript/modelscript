@@ -13,7 +13,7 @@ export const adamsLanguage = language({
   polyglot: adamsPolyglotConfig,
   name: "adams",
   fileExtensions: [".adm", ".cmd", ".acf"],
-  maturity: "experimental",
+  maturity: "beta",
   word: ($) => $["Identifier"]!,
   extras: ($) => [/[ \t\r\n]+/, "&", $["Comment"]!],
   indexing: {

@@ -219,6 +219,7 @@ function computeBltDiagnostics(params: {
   analyticCount: number;
   unmatchedEqs: number[];
   unmatchedVars: number[];
+  indexReduction?: BltDiagnostics["indexReduction"];
 }): BltDiagnostics {
   const {
     equationCount,
@@ -231,6 +232,7 @@ function computeBltDiagnostics(params: {
     analyticCount,
     unmatchedEqs,
     unmatchedVars,
+    indexReduction,
   } = params;
   const dof = unknownCount - equationCount;
   const isBalanced =
@@ -261,6 +263,7 @@ function computeBltDiagnostics(params: {
     analyticCount,
     unmatchedEqs,
     unmatchedVars,
+    ...(indexReduction ? { indexReduction } : {}),
   };
 }
 
@@ -423,6 +426,11 @@ export function analyzeModelBlt(
   const incidence: Record<string, DependencyKind> = {};
   const eqDeps: number[][] = [];
   const eqLhsPreferredVar: number[] = [];
+  const activeStateMap = new Map<string, BltVariable>();
+  for (const sv of stateVariables) {
+    activeStateMap.set(sv.name, sv);
+  }
+  const eqStateRefs: Map<string, DependencyKind>[] = [];
 
   for (let eIdx = 0; eIdx < rawScannedEqs.length; eIdx++) {
     const rawEq = rawScannedEqs[eIdx]!;
@@ -431,6 +439,19 @@ export function analyzeModelBlt(
 
     const deps = Array.from(depMap.keys());
     const referencedVars = deps.map((vId) => variables[vId]!.name);
+
+    // Track undifferentiated references to currently integrated ODE states (needed for Pantelides index reduction)
+    const stateRefMap = new Map<string, DependencyKind>();
+    for (const occ of tokEq.occurrences) {
+      if (!occ.isDerivative && activeStateMap.has(occ.name)) {
+        const kind: DependencyKind = occ.inNonlinearContext ? "nonlinear" : "linear";
+        const prev = stateRefMap.get(occ.name);
+        if (!prev || (prev === "linear" && kind !== "linear")) {
+          stateRefMap.set(occ.name, kind);
+        }
+      }
+    }
+    eqStateRefs.push(stateRefMap);
 
     // Resolve editor line: if flattened equation has no local line match, map via LHS/first referenced var
     let resolvedEqLine = rawEq.line;
@@ -462,10 +483,197 @@ export function analyzeModelBlt(
   }
 
   // 4. Hopcroft-Karp O(E * sqrt(V)) Maximum Bipartite Matching
+  let matching = hopcroftKarpMatching(equations.length, variables.length, eqDeps, eqLhsPreferredVar);
+
+  // 4b. Pantelides Structural Index Reduction + Dummy Derivative State Selection (Mattsson & Söderlind)
+  // High-index Modelica DAEs (e.g., RotationalEMF + Inertia, SpringDamper + two Inertias, Cartesian pendulum)
+  // have algebraic constraints coupling differentiated state variables. When the square system has unmatched
+  // equations whose Minimal Structurally Singular (MSS) subset constrains active ODE states, demote one
+  // constrained state to an algebraic variable (keeping its derivative as a dummy derivative) and differentiate
+  // the MSS equations until Index 1 is reached or no reducible state constraints remain.
+  const demotedStates: string[] = [];
+  const differentiatedEqs = new Set<number>();
+  let differentiatedEqCount = 0;
+  let pantelidesIterations = 0;
+  const MAX_PANTELIDES_ITERATIONS = 32;
+
+  if (equations.length > 0 && equations.length === variables.length && activeStateMap.size > 0) {
+    while (pantelidesIterations < MAX_PANTELIDES_ITERATIONS) {
+      const currentUnmatchedEqs: number[] = [];
+      for (let e = 0; e < equations.length; e++) {
+        if (matching.matchEqToVar[e] === -1) currentUnmatchedEqs.push(e);
+      }
+      if (currentUnmatchedEqs.length === 0) break;
+
+      let reducedThisRound = false;
+      for (const eStart of currentUnmatchedEqs) {
+        if (differentiatedEqs.has(eStart)) continue;
+
+        // Compute Minimal Structurally Singular (MSS) subset via alternating paths over highest-order unknowns
+        // (Pantelides 1988: skip already-differentiated equations and variables that already have a derivative)
+        const mssEqs = new Set<number>([eStart]);
+        const mssVars = new Set<number>();
+        const queue: number[] = [eStart];
+        while (queue.length > 0) {
+          const e = queue.shift()!;
+          for (const v of eqDeps[e]!) {
+            if (varNameToIndex.has(`der(${variables[v]!.name})`)) continue;
+            if (!mssVars.has(v)) {
+              mssVars.add(v);
+              const pairedE = matching.matchVarToEq[v]!;
+              if (pairedE !== -1 && !differentiatedEqs.has(pairedE) && !mssEqs.has(pairedE)) {
+                mssEqs.add(pairedE);
+                queue.push(pairedE);
+              }
+            }
+          }
+        }
+
+        if (mssEqs.size !== mssVars.size + 1) continue;
+
+        // Collect all currently active ODE states appearing undifferentiated in the MSS
+        const constrainedStates = new Set<string>();
+        for (const e of mssEqs) {
+          for (const sName of eqStateRefs[e]!.keys()) {
+            if (activeStateMap.has(sName)) {
+              constrainedStates.add(sName);
+            }
+          }
+        }
+        if (constrainedStates.size === 0) {
+          // Genuine algebraic structural singularity (no constrained ODE states)
+          continue;
+        }
+
+        // Select the lowest-priority state to demote to an algebraic variable:
+        // 1. Prefer states without a higher-order state (e.g., motorEmf.phi over rotorInertia.phi, vy over x)
+        // 2. Prefer relative/derived kinematic states (*_rel) over absolute inertia states
+        // 3. Deterministic alphabetical tie-breaker
+        const hasHigherOrderState = (stateName: string): boolean => {
+          const derId = varNameToIndex.get(`der(${stateName})`);
+          if (derId === undefined) return false;
+          for (let eqIdx = 0; eqIdx < eqDeps.length; eqIdx++) {
+            if (!eqDeps[eqIdx]!.includes(derId)) continue;
+            for (const otherState of eqStateRefs[eqIdx]!.keys()) {
+              if (otherState !== stateName && activeStateMap.has(otherState)) {
+                return true;
+              }
+            }
+          }
+          return false;
+        };
+
+        const rankedCandidates = Array.from(constrainedStates).sort((a, b) => {
+          const aHigher = hasHigherOrderState(a) ? 1 : 0;
+          const bHigher = hasHigherOrderState(b) ? 1 : 0;
+          if (aHigher !== bHigher) return aHigher - bHigher;
+          const aRel = /(?:^|[._])(?:phi_rel|w_rel|s_rel|v_rel)$/.test(a) ? 0 : 1;
+          const bRel = /(?:^|[._])(?:phi_rel|w_rel|s_rel|v_rel)$/.test(b) ? 0 : 1;
+          if (aRel !== bRel) return aRel - bRel;
+          return a.localeCompare(b);
+        });
+
+        const demotedName = rankedCandidates[0]!;
+        const demotedObj = activeStateMap.get(demotedName)!;
+        activeStateMap.delete(demotedName);
+        demotedStates.push(demotedName);
+
+        // Step A: Register demoted state as an algebraic unknown and update existing equations that reference it
+        registerUnknownVariable(demotedObj.name, demotedObj.variability, demotedObj.typeName, demotedObj.line, false);
+        const demotedVarId = varNameToIndex.get(demotedObj.name)!;
+        for (let eqIdx = 0; eqIdx < equations.length; eqIdx++) {
+          const sKind = eqStateRefs[eqIdx]!.get(demotedName);
+          if (sKind !== undefined) {
+            eqStateRefs[eqIdx]!.delete(demotedName);
+            if (!eqDeps[eqIdx]!.includes(demotedVarId)) {
+              eqDeps[eqIdx]!.push(demotedVarId);
+              equations[eqIdx]!.referencedVars.push(demotedName);
+              incidence[`${eqIdx}:${demotedVarId}`] = sKind;
+            }
+          }
+        }
+
+        // Step B: Create dummy derivative unknowns for all algebraic unknowns in the MSS
+        for (const uId of mssVars) {
+          const uVar = variables[uId]!;
+          const derName = `der(${uVar.name})`;
+          registerUnknownVariable(derName, "continuous", "Real", uVar.line, true, uVar.baseStateName ?? uVar.name);
+        }
+
+        // Step C: Differentiate every equation in the MSS
+        const sortedMssEqs = Array.from(mssEqs).sort((a, b) => a - b);
+        for (const srcEqId of sortedMssEqs) {
+          differentiatedEqs.add(srcEqId);
+          const srcEq = equations[srcEqId]!;
+          const newEqId = equations.length;
+          const newDepMap = new Map<number, DependencyKind>();
+          const newStateRefMap = new Map<string, DependencyKind>();
+
+          // Each unknown u in srcEq contributes der(u); if nonlinear in u, u also remains via chain rule
+          for (const uId of eqDeps[srcEqId]!) {
+            const uVar = variables[uId]!;
+            const derVarId = varNameToIndex.get(`der(${uVar.name})`);
+            if (derVarId !== undefined) {
+              newDepMap.set(derVarId, "derivative");
+            }
+            if (incidence[`${srcEqId}:${uId}`] === "nonlinear") {
+              newDepMap.set(uId, "nonlinear");
+            }
+          }
+
+          // Each remaining active state s in srcEq contributes der(s); if nonlinear in s, s remains in stateRefs
+          for (const [sName, sKind] of eqStateRefs[srcEqId]!.entries()) {
+            const derVarId = varNameToIndex.get(`der(${sName})`);
+            if (derVarId !== undefined) {
+              newDepMap.set(derVarId, "derivative");
+            }
+            if (sKind === "nonlinear") {
+              newStateRefMap.set(sName, "nonlinear");
+            }
+          }
+
+          const newDeps = Array.from(newDepMap.keys());
+          for (const [vId, kind] of newDepMap.entries()) {
+            incidence[`${newEqId}:${vId}`] = kind;
+          }
+
+          equations.push({
+            id: newEqId,
+            text: `d/dt(${srcEq.text})`,
+            lhs: `der(${srcEq.lhs})`,
+            rhs: `der(${srcEq.rhs})`,
+            line: srcEq.line,
+            kind: "ODE",
+            referencedVars: newDeps.map((vId) => variables[vId]!.name),
+          });
+          eqDeps.push(newDeps);
+          eqStateRefs.push(newStateRefMap);
+          eqLhsPreferredVar.push(-1);
+          differentiatedEqCount++;
+        }
+
+        pantelidesIterations++;
+        matching = hopcroftKarpMatching(equations.length, variables.length, eqDeps, eqLhsPreferredVar);
+        reducedThisRound = true;
+        break;
+      }
+
+      if (!reducedThisRound) break;
+    }
+
+    // Update stateVariables to reflect only the remaining true ODE states after dummy-derivative demotion
+    if (demotedStates.length > 0) {
+      const remainingStates = stateVariables.filter((sv) => activeStateMap.has(sv.name));
+      stateVariables.length = 0;
+      for (let i = 0; i < remainingStates.length; i++) {
+        stateVariables.push({ ...remainingStates[i]!, id: i });
+      }
+    }
+  }
+
   const numEqs = equations.length;
   const numVars = variables.length;
-
-  const { matchEqToVar, matchVarToEq } = hopcroftKarpMatching(numEqs, numVars, eqDeps, eqLhsPreferredVar);
+  const { matchEqToVar, matchVarToEq } = matching;
 
   // Preserve base dependency kinds before marking matched pivots (for accurate nonlinear loop classification)
   const rawIncidence: Record<string, DependencyKind> = { ...incidence };
@@ -665,6 +873,15 @@ export function analyzeModelBlt(
     analyticCount,
     unmatchedEqs,
     unmatchedVars,
+    ...(demotedStates.length > 0
+      ? {
+          indexReduction: {
+            iterations: pantelidesIterations,
+            differentiatedEquations: differentiatedEqCount,
+            demotedStates,
+          },
+        }
+      : {}),
   });
 
   return {

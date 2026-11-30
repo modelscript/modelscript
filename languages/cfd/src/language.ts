@@ -46,7 +46,7 @@ const PREC = {
 export const cfdLanguage = language({
   name: "cfd",
   fileExtensions: [".cfd", ".cfg", ".cfgt", ".su2", ".foam"],
-  maturity: "beta",
+  maturity: "experimental",
   indexing: {
     indexFile: indexCfdDocument,
     canIndex: canIndexCfd,

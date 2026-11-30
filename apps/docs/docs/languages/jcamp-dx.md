@@ -5,9 +5,9 @@ description: "IUPAC IR/NMR/MS ASDF/DIFDUP spectroscopy & interactive spectrum vi
 
 # JCAMP-DX (`.jdx`)
 
-**Package:** `@modelscript/jcamp-dx` · **Maturity:** `Beta` · **Extensions:** `.jdx`
+**Package:** `@modelscript/jcamp-dx` · **Maturity:** `Alpha` · **Extensions:** `.jdx`
 
-**Maturity:** Beta · **Extensions:** `.jdx`, `.dx`, `.jcamp` · **Docs:** [modelscript.org/languages/jcamp-dx](https://modelscript.org/languages/jcamp-dx)
+**Maturity:** Alpha · **Extensions:** `.jdx`, `.dx`, `.jcamp` · **Docs:** [modelscript.org/languages/jcamp-dx](https://modelscript.org/languages/jcamp-dx)
 
 Native **JCAMP-DX (Joint Committee on Atomic and Molecular Physical Data — Data Exchange, IUPAC 1988)** analytical spectroscopy language package (`.jdx`, `.dx`, `.jcamp`) for ModelScript. Features a WebAssembly GLR parser, full ASDF/DIFDUP compression codec (AFFN, PAC, SQZ, DIF, DUP, and DIFDUP checkpoint verification), Beer-Lambert & Savitzky-Golay spectroscopy solver, direct linear-memory `DAEBuilder` lowering of Lorentzian/Gaussian absorption line shapes, domain diagnostics (`JDX1001`–`JDX5006`), cleanroom IUPAC spectroscopy standard library, pure SVG spectrum renderer, and an interactive React viewer/editor panel.
 
@@ -51,7 +51,7 @@ Native **JCAMP-DX (Joint Committee on Atomic and Molecular Physical Data — Dat
 # Validate and lint JCAMP-DX files
 msx lint sample.jdx
 
-# Run package test suite (8 suites, Beta maturity)
+# Run package test suite (8 suites, Alpha maturity)
 pnpm --filter @modelscript/jcamp-dx test
 ```
 

@@ -5,9 +5,9 @@ description: "ORNL Bateman isotope depletion & KENO criticality geometry"
 
 # SCALE / KENO / ORIGEN (`.scale`)
 
-**Package:** `@modelscript/scale` · **Maturity:** `Beta` · **Extensions:** `.scale`
+**Package:** `@modelscript/scale` · **Maturity:** `Alpha` · **Extensions:** `.scale`
 
-ModelScript **Beta**-tier language implementation for **ORNL SCALE / KENO V.a–VI / ORIGEN** nuclear criticality safety and isotope depletion decks (1960s–1980s heritage).
+ModelScript **Alpha**-tier language implementation for **ORNL SCALE / KENO V.a–VI / ORIGEN** nuclear criticality safety and isotope depletion decks (1960s–1980s heritage).
 
 ## Capabilities
 
@@ -34,7 +34,7 @@ npm run test --workspace=@modelscript/scale
 # Validate and lint SCALE / KENO / ORIGEN models
 msx lint model.scale
 
-# Run package test suite (8 suites, Beta maturity)
+# Run package test suite (8 suites, Alpha maturity)
 pnpm --filter @modelscript/scale test
 ```
 

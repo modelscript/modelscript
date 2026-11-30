@@ -24,6 +24,20 @@ const antvLayoutModule = antvLayout as unknown as {
 const DagreLayout: DagreLayoutConstructor =
   antvLayoutModule.DagreLayout || (class {} as unknown as DagreLayoutConstructor);
 
+function isDarkSurfaceColor(color: unknown): boolean {
+  if (typeof color !== "string") return false;
+  const c = color.trim().toLowerCase();
+  const hexMatch = /^#([0-9a-f]{3}|[0-9a-f]{6})$/.exec(c);
+  if (!hexMatch) return false;
+  let hex = hexMatch[1]!;
+  if (hex.length === 3) hex = hex[0]! + hex[0]! + hex[1]! + hex[1]! + hex[2]! + hex[2]!;
+  const r = parseInt(hex.slice(0, 2), 16) / 255;
+  const g = parseInt(hex.slice(2, 4), 16) / 255;
+  const b = parseInt(hex.slice(4, 6), 16) / 255;
+  const lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  return lum < 0.16;
+}
+
 /**
  * Normalizes incoming `RenderDiagramInput` nodes and edges for theme adaptation,
  * synthesizes coordinate-system background/axes nodes, executes layout phases
@@ -188,7 +202,7 @@ export function prepareDiagramRenderModel(
             }
           }
         }
-      } else {
+      } else if (!isDarkSurfaceColor(attrsCopy["body"]?.["fill"])) {
         for (const [selKey, selVal] of Object.entries(attrsCopy)) {
           if (selVal && typeof selVal === "object") {
             const valObj = { ...(selVal as Record<string, unknown>) };
@@ -833,8 +847,8 @@ export function prepareDiagramRenderModel(
         type: "dagre",
         rankdir: "TB",
         ...(hasHierarchyEdges ? {} : { align: "UL" }),
-        ranksep: hasHierarchyEdges ? 110 : 60,
-        nodesep: hasHierarchyEdges ? 72 : 60,
+        ranksep: hasHierarchyEdges ? 88 : 60,
+        nodesep: hasHierarchyEdges ? 48 : 60,
         begin: [20, 20],
         controlPoints: true,
       });

@@ -1616,7 +1616,11 @@ export class AmplModParser {
       if (this.matchPunctuation(":")) {
         expr = this.parseExpression();
       } else {
-        expr = this.parseExpression(this.getPrecedence({ type: "OPERATOR", value: "+", range: token.range }));
+        const bodyMinPrec =
+          kind === "forall" || kind === "exists" || kind === "count"
+            ? this.getPrecedence({ type: "KEYWORD", value: "or", range: token.range })
+            : this.getPrecedence({ type: "OPERATOR", value: "+", range: token.range }) + 1;
+        expr = this.parseExpression(bodyMinPrec);
       }
       return {
         kind: "reduction",

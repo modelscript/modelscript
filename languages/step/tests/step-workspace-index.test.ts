@@ -43,14 +43,97 @@ END-ISO-10303-21;`;
   });
 
   it("returns meshes from modelscript/getStepMeshes handler for STEP files", async () => {
+    const validStep = `ISO-10303-21;
+HEADER;
+FILE_DESCRIPTION(('ModelScript AP242'), '2;1');
+FILE_NAME('drone.step', '2026-11-15T12:00:00Z', ('ModelScript'), ('ModelScript'), '', '', '');
+FILE_SCHEMA(('AP242_MANAGED_MODEL_BASED_3D_ENGINEERING_MIM_LF'));
+ENDSEC;
+DATA;
+#10 = ( LENGTH_UNIT() NAMED_UNIT(*) SI_UNIT($,.METRE.) );
+#11 = ( NAMED_UNIT(*) PLANE_ANGLE_UNIT() SI_UNIT($,.RADIAN.) );
+#12 = ( NAMED_UNIT(*) SI_UNIT($,.STERADIAN.) SOLID_ANGLE_UNIT() );
+#13 = UNCERTAINTY_MEASURE_WITH_UNIT(LENGTH_MEASURE(1.0E-6), #10, 'DISTANCE_ACCURACY_VALUE', '');
+#14 = ( GEOMETRIC_REPRESENTATION_CONTEXT(3) GLOBAL_UNCERTAINTY_ASSIGNED_CONTEXT((#13)) GLOBAL_UNIT_ASSIGNED_CONTEXT((#10,#11,#12)) REPRESENTATION_CONTEXT('','3D') );
+#15 = APPLICATION_CONTEXT('managed model based 3d engineering');
+#16 = PRODUCT_CONTEXT('part definition', #15, 'mechanical');
+#17 = PRODUCT('DroneChassis', 'DroneChassis', $, (#16));
+#18 = PRODUCT_DEFINITION_FORMATION('', $, #17);
+#19 = PRODUCT_DEFINITION_CONTEXT('part definition', #15, 'design');
+#20 = PRODUCT_DEFINITION('DroneChassis', 'DroneChassis', #18, #19);
+#21 = PRODUCT_DEFINITION_SHAPE('', $, #20);
+#22 = CARTESIAN_POINT('', (0.0, 0.0, 0.0));
+#23 = DIRECTION('', (0.0, 0.0, 1.0));
+#24 = DIRECTION('', (1.0, 0.0, 0.0));
+#25 = AXIS2_PLACEMENT_3D('placement', #22, #23, #24);
+#26 = VERTEX_POINT('v0', #27);
+#27 = CARTESIAN_POINT('', (-1.0, 0.0, -0.5));
+#28 = VERTEX_POINT('v1', #29);
+#29 = CARTESIAN_POINT('', (1.0, 0.0, -0.5));
+#30 = VERTEX_POINT('v2', #31);
+#31 = CARTESIAN_POINT('', (-1.0, 0.0, 0.5));
+#32 = VERTEX_POINT('v3', #33);
+#33 = CARTESIAN_POINT('', (1.0, 0.0, 0.5));
+#34 = CARTESIAN_POINT('', (0.0, 0.0, -0.5));
+#35 = AXIS2_PLACEMENT_3D('', #34, #23, #24);
+#36 = CIRCLE('', #35, 1.0);
+#37 = CARTESIAN_POINT('', (0.0, 0.0, 0.5));
+#38 = AXIS2_PLACEMENT_3D('', #37, #23, #24);
+#39 = CIRCLE('', #38, 1.0);
+#40 = EDGE_CURVE('', #26, #28, #36, .T.);
+#41 = EDGE_CURVE('', #28, #26, #36, .T.);
+#42 = EDGE_CURVE('', #30, #32, #39, .T.);
+#43 = EDGE_CURVE('', #32, #30, #39, .T.);
+#44 = VECTOR('', #23, 1.0);
+#45 = LINE('', #27, #44);
+#46 = EDGE_CURVE('', #26, #30, #45, .T.);
+#47 = LINE('', #29, #44);
+#48 = EDGE_CURVE('', #28, #32, #47, .T.);
+#49 = DIRECTION('', (0.0, 0.0, -1.0));
+#50 = AXIS2_PLACEMENT_3D('', #34, #49, #24);
+#51 = PLANE('', #50);
+#52 = ORIENTED_EDGE('', *, *, #41, .F.);
+#53 = ORIENTED_EDGE('', *, *, #40, .F.);
+#54 = EDGE_LOOP('', (#52, #53));
+#55 = FACE_OUTER_BOUND('', #54, .T.);
+#56 = ADVANCED_FACE('', (#55), #51, .T.);
+#57 = PLANE('', #38);
+#58 = ORIENTED_EDGE('', *, *, #42, .T.);
+#59 = ORIENTED_EDGE('', *, *, #43, .T.);
+#60 = EDGE_LOOP('', (#58, #59));
+#61 = FACE_OUTER_BOUND('', #60, .T.);
+#62 = ADVANCED_FACE('', (#61), #57, .T.);
+#63 = CYLINDRICAL_SURFACE('', #35, 1.0);
+#64 = ORIENTED_EDGE('', *, *, #40, .T.);
+#65 = ORIENTED_EDGE('', *, *, #48, .T.);
+#66 = ORIENTED_EDGE('', *, *, #42, .F.);
+#67 = ORIENTED_EDGE('', *, *, #46, .F.);
+#68 = EDGE_LOOP('', (#64, #65, #66, #67));
+#69 = FACE_OUTER_BOUND('', #68, .T.);
+#70 = ADVANCED_FACE('', (#69), #63, .T.);
+#71 = ORIENTED_EDGE('', *, *, #41, .T.);
+#72 = ORIENTED_EDGE('', *, *, #46, .T.);
+#73 = ORIENTED_EDGE('', *, *, #43, .F.);
+#74 = ORIENTED_EDGE('', *, *, #48, .F.);
+#75 = EDGE_LOOP('', (#71, #72, #73, #74));
+#76 = FACE_OUTER_BOUND('', #75, .T.);
+#77 = ADVANCED_FACE('', (#76), #63, .T.);
+#78 = CLOSED_SHELL('', (#56, #62, #70, #77));
+#79 = MANIFOLD_SOLID_BREP('CentralBody', #78);
+#80 = ADVANCED_BREP_SHAPE_REPRESENTATION('', (#79), #14);
+#81 = SHAPE_REPRESENTATION('', (#25), #14);
+#82 = SHAPE_REPRESENTATION_RELATIONSHIP('SRR', 'None', #81, #80);
+#83 = SHAPE_DEFINITION_REPRESENTATION(#21, #81);
+ENDSEC;
+END-ISO-10303-21;`;
     const ws = new UnifiedWorkspace(stepLanguage);
-    ws.setDocument(sampleUri, sampleText);
+    ws.setDocument(sampleUri, validStep);
     const mockContext = {
       workspaceManager: {
         unifiedWorkspace: ws,
       },
       documentManager: {
-        documentTrees: new Map([[sampleUri, { text: sampleText }]]),
+        documentTrees: new Map([[sampleUri, { text: validStep }]]),
       },
     };
 
@@ -60,7 +143,7 @@ END-ISO-10303-21;`;
     const meshes = await handler(mockContext, { uri: sampleUri });
     assert.ok(Array.isArray(meshes));
     assert.ok(meshes.length > 0, "Expected at least one mesh to be returned");
-    assert.strictEqual(meshes[0].name, "CentralBody");
+    assert.strictEqual(meshes[0].name, "DroneChassis");
     assert.ok(meshes[0].vertices.length > 0);
     assert.ok(meshes[0].indices.length > 0);
   });

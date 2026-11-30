@@ -1,10 +1,77 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script setup lang="ts">
+import { onBeforeUnmount, onMounted, ref } from "vue";
 import { METRICS } from "../data/metrics";
 import { useWorkbenchUrls } from "../util/network";
 import MsIcon from "./MsIcon.vue";
 
 const { editorUrl, studioUrl } = useWorkbenchUrls();
+
+const ROTATING_PHRASES = [
+  "engineering model",
+  "AI agent workflow",
+  "RLVR rollout",
+  "CAD & circuit model",
+  "verified digital twin",
+] as const;
+
+const TYPE_MS = 55;
+const DELETE_MS = 30;
+const HOLD_MS = 2400;
+const GAP_MS = 220;
+
+const displayedPhrase = ref<string>(ROTATING_PHRASES[0]);
+const isPaused = ref(true);
+
+let timer: ReturnType<typeof setTimeout> | undefined;
+
+onMounted(() => {
+  if (typeof window === "undefined") return;
+  if (window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches) return;
+
+  let phraseIdx = 0;
+  let charIdx = ROTATING_PHRASES[0].length;
+  let deleting = true;
+
+  const tick = () => {
+    const target = ROTATING_PHRASES[phraseIdx];
+
+    if (deleting) {
+      isPaused.value = false;
+      charIdx = Math.max(0, charIdx - 1);
+      displayedPhrase.value = target.slice(0, charIdx);
+
+      if (charIdx === 0) {
+        deleting = false;
+        phraseIdx = (phraseIdx + 1) % ROTATING_PHRASES.length;
+        timer = setTimeout(tick, GAP_MS);
+      } else {
+        timer = setTimeout(tick, DELETE_MS);
+      }
+    } else {
+      isPaused.value = false;
+      charIdx = Math.min(target.length, charIdx + 1);
+      displayedPhrase.value = target.slice(0, charIdx);
+
+      if (charIdx === target.length) {
+        deleting = true;
+        isPaused.value = true;
+        timer = setTimeout(tick, HOLD_MS);
+      } else {
+        timer = setTimeout(tick, TYPE_MS);
+      }
+    }
+  };
+
+  timer = setTimeout(tick, HOLD_MS);
+});
+
+onBeforeUnmount(() => {
+  if (timer !== undefined) {
+    clearTimeout(timer);
+    timer = undefined;
+  }
+});
 </script>
 
 <template>
@@ -12,14 +79,26 @@ const { editorUrl, studioUrl } = useWorkbenchUrls();
     <div class="hero-backdrop" aria-hidden="true" />
 
     <div class="ms-container hero-inner">
-      <h1 id="home-hero-title" class="hero-title">
-        One web-native compiler for
-        <span class="hero-title-accent">every engineering model</span>
+      <h1
+        id="home-hero-title"
+        class="hero-title"
+        aria-label="One web-native compiler for every engineering model"
+      >
+        <span aria-hidden="true">
+          One web-native compiler for
+          <br />
+          <span class="hero-title-line">
+            <span class="hero-title-accent">every {{ displayedPhrase }}</span><span
+              class="hero-cursor"
+              :class="{ 'is-blinking': isPaused }"
+            />
+          </span>
+        </span>
       </h1>
 
       <p class="hero-subtitle">
-        Compile, simulate, and formally verify {{ METRICS.languages }} engineering formats in one computable digital
-        thread — in your browser, CLI, or AI-agent workflow.
+        Compile, simulate, and formally verify {{ METRICS.languages }} engineering formats in a container-free WASM
+        physics sandbox — from interactive browser design to AI agents and millisecond RLVR rollouts.
       </p>
 
       <div class="hero-actions">
@@ -41,30 +120,6 @@ const { editorUrl, studioUrl } = useWorkbenchUrls();
           rel="noopener noreferrer"
         >
           <span>ModelScript Studio</span>
-          <MsIcon name="arrow-up-right" :size="15" :stroke="2.1" class="hero-btn-icon" />
-        </a>
-
-        <a
-          class="hero-btn hero-btn--secondary hero-btn--github"
-          href="https://github.com/modelscript/modelscript"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <svg
-            class="hero-star-icon"
-            width="15"
-            height="15"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="2"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-            aria-hidden="true"
-          >
-            <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" />
-          </svg>
-          <span>Star on GitHub</span>
           <MsIcon name="arrow-up-right" :size="15" :stroke="2.1" class="hero-btn-icon" />
         </a>
       </div>
@@ -153,6 +208,11 @@ const { editorUrl, studioUrl } = useWorkbenchUrls();
   color: var(--vp-c-text-1);
 }
 
+.hero-title-line {
+  display: inline-block;
+  min-height: 1.14em;
+}
+
 .hero-title-accent {
   display: inline-block;
   padding-bottom: 0.14em;
@@ -163,10 +223,42 @@ const { editorUrl, studioUrl } = useWorkbenchUrls();
   -webkit-text-fill-color: transparent;
 }
 
+.hero-cursor {
+  display: inline-block;
+  width: 0.065em;
+  height: 0.82em;
+  margin-left: 0.07em;
+  vertical-align: -0.06em;
+  border-radius: 2px;
+  background: var(--ms-brand, #0284c7);
+  box-shadow: 0 0 8px rgba(2, 132, 199, 0.35);
+}
+
+.hero-cursor.is-blinking {
+  animation: hero-cursor-blink 1.05s steps(2, start) infinite;
+}
+
+@keyframes hero-cursor-blink {
+  0%,
+  50% {
+    opacity: 1;
+  }
+  50.01%,
+  100% {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hero-cursor {
+    display: none;
+  }
+}
+
 /* Subheadline */
 .hero-subtitle {
   margin: 12px auto 0;
-  max-width: 620px;
+  max-width: 680px;
   font-size: clamp(1rem, 1.3vw, 1.12rem);
   line-height: 1.5;
   text-wrap: balance;
@@ -250,19 +342,6 @@ const { editorUrl, studioUrl } = useWorkbenchUrls();
 
 .hero-btn--secondary:hover .hero-btn-icon {
   transform: translate(1px, -1px);
-}
-
-.hero-star-icon {
-  color: #f59e0b;
-  fill: rgba(245, 158, 11, 0.18);
-  transition:
-    fill 0.18s ease,
-    transform 0.18s ease;
-}
-
-.hero-btn--github:hover .hero-star-icon {
-  fill: #f59e0b;
-  transform: scale(1.1);
 }
 
 .hero-btn--editor {
@@ -367,9 +446,15 @@ const { editorUrl, studioUrl } = useWorkbenchUrls();
 @media (min-width: 1120px) {
   .hero-try-cta {
     position: absolute;
-    left: clamp(16px, 2.5vw, 48px);
+    left: 8px;
     bottom: -16px;
     margin: 0;
+  }
+}
+
+@media (min-width: 1320px) {
+  .hero-try-cta {
+    left: clamp(-72px, -4.5vw, -44px);
   }
 }
 
@@ -472,6 +557,11 @@ const { editorUrl, studioUrl } = useWorkbenchUrls();
   -webkit-background-clip: text;
   background-clip: text;
   -webkit-text-fill-color: transparent;
+}
+
+.dark .home-hero .hero-cursor {
+  background: #38bdf8;
+  box-shadow: 0 0 10px rgba(56, 189, 248, 0.65);
 }
 
 .dark .home-hero .hero-btn--primary {

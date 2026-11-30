@@ -25,10 +25,10 @@ import {
   didClose,
   didOpen,
   drillDownDiagram,
-  extractPrimaryModelicaClassName,
   getCadFeatureTree,
   getComponentProperties,
   getDiagramData,
+  getPrimaryClassName,
   parseCode,
   setPreferredLspLanguageId,
   updateLspSettings,
@@ -234,6 +234,19 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
   }, [embedRootPrefix, instanceDocPrefix, dialect, props.activeFileName]);
   const documentUriRef = useRef(documentUri);
   documentUriRef.current = documentUri;
+  const prevDocumentUriRef = useRef(documentUri);
+  useEffect(() => {
+    const prevUri = prevDocumentUriRef.current;
+    if (prevUri !== documentUri) {
+      prevDocumentUriRef.current = documentUri;
+      const files = projectFilesRef.current;
+      const prevRelName = prevUri.startsWith(`${embedRootPrefix}/`) ? prevUri.slice(embedRootPrefix.length + 1) : null;
+      if (!prevRelName || !files || !(prevRelName in files)) {
+        didClose(prevUri);
+      }
+      lastSyncedCodeRef.current = null;
+    }
+  }, [documentUri, embedRootPrefix]);
   const activeFileNameRef = useRef(props.activeFileName);
   activeFileNameRef.current = props.activeFileName;
   const projectFilesRef = useRef(props.projectFiles);
@@ -535,7 +548,7 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
   const [isPropertiesLoading, setIsPropertiesLoading] = useState(false);
   const [diagramData, setDiagramData] = useState<(DiagramData & { isLoading?: boolean }) | null>(null);
   const [selectedTreeClassName, setSelectedTreeClassName] = useState<string | null>(() =>
-    dialect === "modelica" || !dialect ? (props.initialClassName ?? extractPrimaryModelicaClassName(content)) : null,
+    dialect === "modelica" || !dialect ? (props.initialClassName ?? null) : null,
   );
   const [selectedModelIndex, setSelectedModelIndex] = useState(0);
   const [documentModels, setDocumentModels] = useState<{ name: string; kind: string }[]>([]);
@@ -551,8 +564,31 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
   diagramDataRef.current = diagramData;
   const lastDiagramTargetKeyRef = useRef<string>("");
   const diagramEditorRef = useRef<DiagramEditorHandle>(null);
-  const [loadingProgress, setLoadingProgress] = useState(0);
-  const [loadingMessage, setLoadingMessage] = useState("Loading…");
+  const [loadingProgress, setLoadingProgress] = useState(15);
+  const [loadingMessage, setLoadingMessage] = useState("Initializing modeling & simulation engine…");
+  const waitingForInitialDiagramRef = useRef(false);
+  const initialReadyFallbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const viewRef = useRef(view);
+  viewRef.current = view;
+  const showCadViewRef = useRef(showCadView);
+  showCadViewRef.current = showCadView;
+  const showResultsViewRef = useRef(showResultsView);
+  showResultsViewRef.current = showResultsView;
+  const showAnalysisViewRef = useRef(showAnalysisView);
+  showAnalysisViewRef.current = showAnalysisView;
+  const finishInitialLoading = useCallback(() => {
+    waitingForInitialDiagramRef.current = false;
+    if (initialReadyFallbackTimerRef.current) {
+      clearTimeout(initialReadyFallbackTimerRef.current);
+      initialReadyFallbackTimerRef.current = null;
+    }
+    setLoadingProgress(100);
+    setLoadingMessage("Ready");
+    onReadyRef.current?.();
+    setTimeout(() => {
+      diagramEditorRef.current?.zoomToFit();
+    }, 80);
+  }, []);
   const [lspError, setLspError] = useState<string | null>(null);
   const [lspRetryCount, setLspRetryCount] = useState(0);
   const contentRef = useRef(content);
@@ -755,20 +791,17 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
       if (editor && !alreadyInEditor) {
         editor.setValue(targetCode);
       }
-      if (alreadyInEditor) {
+      if (alreadyInEditor && lastSyncedCodeRef.current === targetCode) {
         lastSyncedCodeRef.current = targetCode;
       } else if (lastSyncedCodeRef.current !== targetCode) {
         lastSyncedCodeRef.current = targetCode;
         didOpen(documentUriRef.current, targetCode, dialect);
         codeEditorRef.current?.sync();
-        const primary = dialect === "modelica" || !dialect ? extractPrimaryModelicaClassName(props.initialCode) : null;
-        if (primary) {
-          setSelectedTreeClassName(primary);
-        }
+        setSelectedTreeClassName(null);
         setContextVersion((v) => v + 1);
       }
     }
-  }, [props.initialCode, editor, dialect, loadedCodeOverride]);
+  }, [props.initialCode, editor, dialect, documentUri, loadedCodeOverride]);
 
   const NARROW_BREAKPOINT = 768;
   const isNarrow = windowWidth < NARROW_BREAKPOINT;
@@ -1340,12 +1373,14 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
       try {
         const text = editorRef.current?.getValue() || content;
         if (!text) return;
-        const res = await parseCode(text);
+        const [res, preferredName] = await Promise.all([
+          parseCode(text),
+          getPrimaryClassName(documentUriRef.current, text).catch(() => null),
+        ]);
         if (cancelled) return;
         if (res && res.classes) {
           setDocumentModels(res.classes);
           if (res.classes.length > 0) {
-            const preferredName = extractPrimaryModelicaClassName(text);
             setSelectedTreeClassName((prev) => {
               if (prev && res.classes.some((c) => c.name === prev)) return prev;
               if (preferredName && res.classes.some((c) => c.name === preferredName)) return preferredName;
@@ -1409,11 +1444,9 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
       const isEmptyWorkspace =
         props.projectFiles !== undefined && Object.keys(props.projectFiles).length === 0 && !activeContent.trim();
       if (isEmptyWorkspace) {
-        setLoadingProgress(100);
-        setLoadingMessage("Ready");
-        onReadyRef.current?.();
+        finishInitialLoading();
       } else {
-        setLoadingProgress(10);
+        setLoadingProgress(25);
         setLoadingMessage("Initializing modeling & simulation engine…");
       }
 
@@ -1432,9 +1465,18 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
               setContextVersion((v) => v + 1);
             }
           }),
-          conn.onNotification("modelscript/status", (params: { state?: string }) => {
-            if (params?.state === "ready") {
+          conn.onNotification("modelscript/status", (params: { state?: string; message?: string }) => {
+            if (params?.state === "loading" && params?.message) {
+              setLoadingProgress((p) => (p < 100 ? Math.max(p, 75) : p));
+              setLoadingMessage((prev) =>
+                waitingForInitialDiagramRef.current || prev !== "Ready" ? params.message! : prev,
+              );
+            } else if (params?.state === "ready") {
               setContextVersion((v) => v + 1);
+              if (waitingForInitialDiagramRef.current) {
+                setLoadingProgress((p) => (p < 100 ? Math.max(p, 90) : p));
+                setLoadingMessage("Rendering diagram…");
+              }
             }
           }),
         );
@@ -1452,7 +1494,7 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
       if (cancelled) return;
 
       if (!isEmptyWorkspace) {
-        setLoadingProgress(80);
+        setLoadingProgress(55);
         setLoadingMessage("Loading modeling workspace…");
 
         // Notify LSP of the initial file content and ensure notification is sent before triggering simulation/tree update
@@ -1466,21 +1508,44 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
       setAvailableLanguages(uiLanguages);
 
       if (!isEmptyWorkspace) {
-        const hideLoading = () => {
-          if (cancelled) return;
-          setLoadingProgress(100);
-          setLoadingMessage("Ready");
-          onReadyRef.current?.();
-          setTimeout(() => {
-            diagramEditorRef.current?.zoomToFit();
-          }, 80);
-        };
-        if (props.embed) {
-          hideLoading();
-        } else if ("requestIdleCallback" in window) {
-          requestIdleCallback(hideLoading, { timeout: 500 });
+        const activeLangInfo = getLanguageInfo(activeDialect);
+        const currentView = viewRef.current;
+        const isDiagramPaneVisible =
+          (currentView === View.DIAGRAM || isSplit(currentView)) &&
+          !showCadViewRef.current &&
+          !showResultsViewRef.current &&
+          !showAnalysisViewRef.current;
+        const expectsInitialDiagram = activeLangInfo.supportsDiagram && isDiagramPaneVisible;
+        const alreadyHasDiagram = Boolean(diagramDataRef.current && !diagramDataRef.current.isLoading);
+
+        if (expectsInitialDiagram && !alreadyHasDiagram) {
+          waitingForInitialDiagramRef.current = true;
+          setLoadingProgress((p) => (p < 100 ? Math.max(p, 70) : p));
+          setLoadingMessage(
+            activeDialect === "modelica" || activeDialect === "modelscript"
+              ? "Loading Modelica Standard Library…"
+              : "Building diagram…",
+          );
+          if (initialReadyFallbackTimerRef.current) {
+            clearTimeout(initialReadyFallbackTimerRef.current);
+          }
+          initialReadyFallbackTimerRef.current = setTimeout(() => {
+            if (!cancelled && waitingForInitialDiagramRef.current) {
+              finishInitialLoading();
+            }
+          }, 15_000);
         } else {
-          setTimeout(hideLoading, 300);
+          const hideLoading = () => {
+            if (cancelled) return;
+            finishInitialLoading();
+          };
+          if (props.embed) {
+            hideLoading();
+          } else if ("requestIdleCallback" in window) {
+            requestIdleCallback(hideLoading, { timeout: 500 });
+          } else {
+            setTimeout(hideLoading, 300);
+          }
         }
       }
     };
@@ -1488,6 +1553,11 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
     return () => {
       cancelled = true;
       isInitialized.current = false;
+      waitingForInitialDiagramRef.current = false;
+      if (initialReadyFallbackTimerRef.current) {
+        clearTimeout(initialReadyFallbackTimerRef.current);
+        initialReadyFallbackTimerRef.current = null;
+      }
       for (const d of disposables) {
         try {
           d.dispose();
@@ -1850,10 +1920,7 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
       setLastLoadedContent(nextCode);
       lastSyncedCodeRef.current = nextCode;
       didOpen(nextUri, nextCode, nextInfo.id);
-      const primary = nextInfo.id === "modelica" || !nextInfo.id ? extractPrimaryModelicaClassName(nextCode) : null;
-      if (primary) {
-        setSelectedTreeClassName(primary);
-      }
+      setSelectedTreeClassName(null);
       setContextVersion((v) => v + 1);
       props.onDialectChange?.(nextInfo.id);
     },
@@ -2034,10 +2101,7 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
 
         didOpen(targetUri, fetchedContent, targetDialect);
         codeEditorRef.current?.sync();
-        const primaryClassName =
-          targetDialect === "modelica"
-            ? extractPrimaryModelicaClassName(fetchedContent) || className.split(".").pop() || className
-            : className.split(".").pop() || className;
+        const primaryClassName = className.split(".").pop() || className;
         setSelectedTreeClassName(primaryClassName);
         setContextVersion((v) => v + 1);
         props.onClassLoaded?.(fetchedContent, className, targetDialect);
@@ -2087,11 +2151,8 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
       const targetUri = documentUriRef.current;
       didOpen(targetUri, resolvedCode, dialect);
       codeEditorRef.current?.sync();
-      const primary =
-        dialect === "modelica" || !dialect ? extractPrimaryModelicaClassName(resolvedCode) : (exampleTitle ?? null);
-      if (primary) {
-        setSelectedTreeClassName(primary);
-      }
+      const primary = dialect === "modelica" || !dialect ? null : (exampleTitle ?? null);
+      setSelectedTreeClassName(primary);
       setContextVersion((v) => v + 1);
       props.onClassLoaded?.(
         resolvedCode,
@@ -2142,13 +2203,8 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
         ?.split("/")
         .pop()
         ?.replace(/\.[^.]+$/, "");
-      const primary =
-        nextInfo.id === "modelica" || !nextInfo.id
-          ? extractPrimaryModelicaClassName(exampleSource)
-          : (fileLabel ?? null);
-      if (primary) {
-        setSelectedTreeClassName(primary);
-      }
+      const primary = nextInfo.id === "modelica" || !nextInfo.id ? null : (fileLabel ?? null);
+      setSelectedTreeClassName(primary);
       setContextVersion((v) => v + 1);
       props.onClassLoaded?.(exampleSource, fileLabel || primary || "ScrubberExample", nextInfo.id);
       props.onCodeChange?.(exampleSource);
@@ -2200,13 +2256,25 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
   }, [props.embed, props.initialCode]);
 
   // Fetch diagram data via LSP when selected component, diagram type, or file changes
+  const isDiagramPaneVisible =
+    (view === View.DIAGRAM || isSplit(view)) && !showCadView && !showResultsView && !showAnalysisView;
   useEffect(() => {
     const langInfo = getLanguageInfo(dialect);
     const requiresClassName = dialect === "modelica" || dialect === "modelscript";
     const effectiveClassName = requiresClassName ? selectedTreeClassName : null;
+    if (!isDiagramPaneVisible) {
+      setIsDiagramLoading(false);
+      if (waitingForInitialDiagramRef.current) {
+        finishInitialLoading();
+      }
+      return;
+    }
     if (!langInfo.supportsDiagram || (requiresClassName && !effectiveClassName)) {
       setDiagramData(null);
       setIsDiagramLoading(false);
+      if (!langInfo.supportsDiagram && waitingForInitialDiagramRef.current) {
+        finishInitialLoading();
+      }
       return;
     }
 
@@ -2246,6 +2314,9 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
           }, 150);
         } else {
           setIsDiagramLoading(false);
+          if (waitingForInitialDiagramRef.current) {
+            finishInitialLoading();
+          }
         }
       })
       .catch((e) => {
@@ -2253,12 +2324,25 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
         if (cancelled) return;
         setDiagramData(null);
         setIsDiagramLoading(false);
+        if (waitingForInitialDiagramRef.current) {
+          finishInitialLoading();
+        }
       });
 
     return () => {
       cancelled = true;
     };
-  }, [documentUri, dialect, selectedTreeClassName, diagramType, sidecarContent, contextVersion, psseDiagramOptions]);
+  }, [
+    documentUri,
+    dialect,
+    selectedTreeClassName,
+    diagramType,
+    sidecarContent,
+    contextVersion,
+    psseDiagramOptions,
+    isDiagramPaneVisible,
+    finishInitialLoading,
+  ]);
 
   const handleFlatten = async () => {
     try {
@@ -2317,8 +2401,7 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
       setLastLoadedContent(defaultCode);
       setSidecarContent(undefined);
       didOpen(documentUri, defaultCode, dialect);
-      const primary = dialect === "modelica" || !dialect ? extractPrimaryModelicaClassName(defaultCode) : null;
-      setSelectedTreeClassName(primary);
+      setSelectedTreeClassName(null);
       setContextVersion((v) => v + 1);
     },
     [dialect, documentUri],

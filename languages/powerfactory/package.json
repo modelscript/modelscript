@@ -97,7 +97,7 @@
     }
   },
   "modelscript": {
-    "tier": "beta",
+    "tier": "alpha",
     "category": "language"
   }
 }

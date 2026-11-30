@@ -271,19 +271,28 @@ export function sanitizeModelicaSource(code: string): {
   const unitsByLine = new Map<number, Map<string, string>>();
   const experimentLines = new Set<number>();
 
-  // Pre-extract `unit = "..."` and `experiment(...)` before stripping strings/annotations
-  const unitRegex = /\b([A-Za-z_'][A-Za-z0-9_.']*)\s*(?:\[[^\]]*\])?\s*\([^;]*?\bunit\s*=\s*"([^"]+)"/g;
-  let um: RegExpExecArray | null;
-  while ((um = unitRegex.exec(code)) !== null) {
-    const line = countLinesUpTo(code, um.index);
-    let lineMap = unitsByLine.get(line);
-    if (!lineMap) {
-      lineMap = new Map();
-      unitsByLine.set(line, lineMap);
+  // Pre-extract `unit = "..."` and `experiment(...)` before stripping strings/annotations.
+  // Anchor on `unit = "..."` first so files without semicolons never trigger quadratic [^;]*? backtracking.
+  if (code.includes("unit")) {
+    const unitValRegex = /\bunit\s*=\s*"([^"]+)"/g;
+    let um: RegExpExecArray | null;
+    while ((um = unitValRegex.exec(code)) !== null) {
+      const prevSemi = code.lastIndexOf(";", um.index - 1);
+      const stmtStart = Math.max(prevSemi + 1, um.index - 2048);
+      const stmtHead = code.slice(stmtStart, um.index);
+      const ownerMatch = /\b([A-Za-z_'][A-Za-z0-9_.']*)\s*(?:\[[^\]]*\])?\s*\(/.exec(stmtHead);
+      if (!ownerMatch) continue;
+      const line = countLinesUpTo(code, stmtStart + ownerMatch.index);
+      let lineMap = unitsByLine.get(line);
+      if (!lineMap) {
+        lineMap = new Map();
+        unitsByLine.set(line, lineMap);
+      }
+      lineMap.set(ownerMatch[1]!, um[1]!);
     }
-    lineMap.set(um[1]!, um[2]!);
   }
 
+  let um: RegExpExecArray | null;
   const expRegex = /\bexperiment\s*\(/gi;
   while ((um = expRegex.exec(code)) !== null) {
     experimentLines.add(countLinesUpTo(code, um.index));

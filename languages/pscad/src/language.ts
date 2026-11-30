@@ -450,7 +450,7 @@ export interface PscadSimulationReport {
 export const pscadLanguage = language({
   name: "pscad",
   fileExtensions: [".pscx", ".pslx", ".pswx", ".psmx", ".psout"],
-  maturity: "stable",
+  maturity: "beta",
   lsp: {
     fileExtensions: [".pscx", ".pslx", ".pswx", ".psmx", ".psout"],
     folding: ["Element", { rule: "COMMENT", kind: "comment", defaultCollapsed: true }],

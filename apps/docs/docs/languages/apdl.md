@@ -5,7 +5,7 @@ description: "Parametric Design Language macro expander & static/modal FEA"
 
 # ANSYS APDL (`.apdl`)
 
-**Package:** `@modelscript/apdl` · **Maturity:** `Beta` · **Extensions:** `.apdl`
+**Package:** `@modelscript/apdl` · **Maturity:** `Alpha` · **Extensions:** `.apdl`
 
 ANSYS APDL (ANSYS Parametric Design Language, 1970) frontend, parametric macro expander, direct-stiffness finite element solver, DAE lowering, cleanroom standard library, and LSP services for ModelScript.
 
@@ -35,7 +35,7 @@ npm test
 # Validate and lint ANSYS APDL models
 msx lint model.apdl
 
-# Run package test suite (8 suites, Beta maturity)
+# Run package test suite (8 suites, Alpha maturity)
 pnpm --filter @modelscript/apdl test
 ```
 

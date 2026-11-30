@@ -5,9 +5,9 @@ description: "RAND process/entity/resource discrete-event simulation"
 
 # SIMSCRIPT II.5 (`.sim`)
 
-**Package:** `@modelscript/simscript` · **Maturity:** `Beta` · **Extensions:** `.sim`
+**Package:** `@modelscript/simscript` · **Maturity:** `Alpha` · **Extensions:** `.sim`
 
-ModelScript Beta-tier language package for **SIMSCRIPT II.5** (RAND Discrete-Event Simulation Language, 1962–1968).
+ModelScript Alpha-tier language package for **SIMSCRIPT II.5** (RAND Discrete-Event Simulation Language, 1962–1968).
 
 ## Features
 
@@ -25,7 +25,7 @@ ModelScript Beta-tier language package for **SIMSCRIPT II.5** (RAND Discrete-Eve
 # Validate and lint SIMSCRIPT II.5 models
 msx lint model.sim
 
-# Run package test suite (8 suites, Beta maturity)
+# Run package test suite (8 suites, Alpha maturity)
 pnpm --filter @modelscript/simscript test
 ```
 

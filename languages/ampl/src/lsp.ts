@@ -18,6 +18,7 @@ import {
 } from "@modelscript/runtime";
 import { lookupAmplModelSchema } from "./catalog/library-package-adapter.js";
 import { lintAmpl } from "./lints/index.js";
+import { parseAmplData } from "./parser/ampl-dat-parser.js";
 import { AMPL_KEYWORDS, AmplLexer } from "./parser/ampl-lexer.js";
 import { parseAmplModelWithDiagnostics } from "./parser/ampl-mod-parser.js";
 import type {
@@ -788,7 +789,53 @@ const AMPL_COMPLETION_KEYWORDS: Array<{ label: string; detail: string; insertTex
 
 // ── Diagnostics & Symbols ──
 
-export function getAmplDiagnostics(documentText: string): LspDiagnostic[] {
+function isDatDocument(documentText: string, documentUri?: string): boolean {
+  if (documentUri?.toLowerCase().endsWith(".dat")) return true;
+  return isLikelyDatFile(documentText);
+}
+
+export function getAmplDiagnostics(documentText: string, documentUri?: string): LspDiagnostic[] {
+  if (isDatDocument(documentText, documentUri)) {
+    try {
+      parseAmplData(documentText);
+      return [];
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      const locMatch = /at line (\d+), column (\d+)/i.exec(msg);
+      let range: LspRange;
+      if (locMatch) {
+        const line = Math.max(0, Number(locMatch[1]) - 1);
+        const char = Math.max(0, Number(locMatch[2]) - 1);
+        range = {
+          start: { line, character: char },
+          end: { line, character: char + 1 },
+        };
+      } else {
+        const lines = documentText.split(/\r?\n/);
+        range = { start: { line: 0, character: 0 }, end: { line: 0, character: 1 } };
+        for (let i = 0; i < lines.length; i++) {
+          const match = /\S+/.exec(lines[i] ?? "");
+          if (match) {
+            range = {
+              start: { line: i, character: match.index },
+              end: { line: i, character: match.index + match[0].length },
+            };
+            break;
+          }
+        }
+      }
+      return [
+        {
+          range,
+          severity: 1,
+          code: "M9501",
+          source: "ampl",
+          message: msg,
+        },
+      ];
+    }
+  }
+
   try {
     const { model, errors } = parseAmplModelWithDiagnostics(documentText);
     const out: LspDiagnostic[] = errors.map((err) => ({
@@ -835,11 +882,40 @@ export function getAmplDiagnostics(documentText: string): LspDiagnostic[] {
   }
 }
 
-export function validateAmpl(documentText: string): LspDiagnostic[] {
-  return getAmplDiagnostics(documentText);
+export function validateAmpl(documentText: string, documentUri?: string): LspDiagnostic[] {
+  return getAmplDiagnostics(documentText, documentUri);
 }
 
-export function getAmplDocumentSymbols(input: string | AmplModel): LspDocumentSymbol[] {
+export function getAmplDocumentSymbols(input: string | AmplModel, documentUri?: string): LspDocumentSymbol[] {
+  if (typeof input === "string" && isDatDocument(input, documentUri)) {
+    try {
+      const data = parseAmplData(input);
+      const symbols: LspDocumentSymbol[] = [];
+      const zeroRange: LspRange = { start: { line: 0, character: 0 }, end: { line: 0, character: 0 } };
+      for (const [name, elems] of data.sets.entries()) {
+        symbols.push({
+          name,
+          detail: `set data (${elems.length} items)`,
+          kind: LspSymbolKind.Array,
+          range: zeroRange,
+          selectionRange: zeroRange,
+        });
+      }
+      for (const [name, entries] of data.params.entries()) {
+        symbols.push({
+          name,
+          detail: `param data (${entries.size} entries)`,
+          kind: LspSymbolKind.Constant,
+          range: zeroRange,
+          selectionRange: zeroRange,
+        });
+      }
+      return symbols;
+    } catch {
+      return [];
+    }
+  }
+
   let model: AmplModel;
   try {
     model = typeof input === "string" ? parseAmplModelWithDiagnostics(input).model : input;
@@ -1760,7 +1836,7 @@ function isLikelyDatHeader(trimmedCode: string): boolean {
 }
 
 function isLikelyDatFile(content: string): boolean {
-  const hasDatAssign = /^\s*(?:set|param)\s+[A-Za-z_]\w*[^;]*:=/m.test(content);
+  const hasDatAssign = /^\s*(?:set\s+[A-Za-z_]\w*|param\s*(?::|\(\s*tr\s*\)|[A-Za-z_]\w*))[^;]*:=/m.test(content);
   const hasModelDecls = /\b(?:var|minimize|maximize|subject\s+to|s\.t\.)\b/i.test(content);
   return hasDatAssign && !hasModelDecls;
 }

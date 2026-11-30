@@ -3,7 +3,9 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { buildPsseDiagram, renderPsseSvg } from "../../../packages/diagram/src/psse-diagram-builder.js";
+import { extractPsse3dScene } from "../src/cad.js";
 import { createPsseDiagramBackend } from "../src/diagram-backend.js";
+import { lintPsseWorkspace } from "../src/lints/workspace.js";
 import { applyPsseDiagramWriteback, deletePsseDiagramComponents, getPsseDefinition, getPsseHover } from "../src/lsp.js";
 import { extractDyrCstRecords, parsePsseCstDocument, unquoteCstValue } from "../src/parser/cst-tokens.js";
 import { parseRaw } from "../src/parser/raw-parser.js";
@@ -312,5 +314,126 @@ describe("PSS/E Diagram & Parser Hardening", () => {
     assert.ok(hover?.contents.value.includes("7.77"), "hover should resolve companion .dyr via 1:2 colon key");
     const def = getPsseDefinition(raw, { line: 7, character: 4 }, "file:///workspace/comp.raw", mockWorkspace as never);
     assert.equal(def?.uri, "file:///workspace/comp.dyr");
+  });
+
+  it("matches companion .dyr against matching user .raw even when stdlib .raw precedes it", () => {
+    const stdlibRaw = [
+      "0, 100.00, 33, 0, 1, 60.00",
+      "STDLIB",
+      "CASE",
+      "1, 'STD1', 230.0, 3, 1, 1, 1, 1.0, 0.0",
+      "0 / END OF BUS DATA",
+      "Q",
+    ].join("\n");
+    const userRaw = [
+      "0, 100.00, 35, 0, 1, 50.00",
+      "SYRIA",
+      "CASE",
+      "101, 'DEIR_ALI', 400.0, 3, 1, 1, 1, 1.02, 0.0",
+      "0 / END OF BUS DATA",
+      "0 / END OF LOAD DATA",
+      "0 / END OF FIXED SHUNT DATA",
+      "101, '1 ', 400.0, 0.0, 200.0, -100.0, 1.02, 0, 0, 500.0, 0.0, 0.2, 0.0, 0.0, 1.0, 1, 100.0, 500.0, 50.0, 1, 1.0",
+      "0 / END OF GENERATOR DATA",
+      "Q",
+    ].join("\n");
+    const userDyr = "101 'GENROU' 1  6.80 0.035 0.60 0.055 5.20 2.0 1.85 1.75 0.25 0.45 0.18 0.12 0.10 0.35 /";
+
+    const docs = new Map<string, string>([
+      ["psse://stdlib/IEEE9.raw", stdlibRaw],
+      ["file:///SyriaGrid400kV.raw", userRaw],
+      ["file:///SyriaGrid400kV.dyr", userDyr],
+    ]);
+    const diags = lintPsseWorkspace(docs, "file:///SyriaGrid400kV.dyr");
+    const errs = diags.filter((d) => d.severity === "error");
+    assert.equal(
+      errs.length,
+      0,
+      `Expected 0 errors when stdlib precedes user .raw, got: ${errs.map((e) => e.message).join("; ")}`,
+    );
+  });
+
+  it("extracts a procedural 3D power grid scene with substations, voltage pillars, and elevated lines", () => {
+    const raw = [
+      "0, 100.00, 35, 0, 1, 50.00",
+      "GEO3D",
+      "TEST",
+      "101, 'HUB_400     ', 400.0, 3, 1, 1, 1, 1.02, 0.0",
+      "201, 'HUB_230     ', 230.0, 1, 1, 1, 1, 0.99, -2.0",
+      "202, 'SPUR_230    ', 230.0, 1, 1, 1, 1, 0.94, -6.0",
+      "0 / END OF BUS DATA, BEGIN LOAD DATA",
+      "202, '1 ', 1, 1, 1, 80.0, 20.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 0",
+      "0 / END OF LOAD DATA, BEGIN FIXED SHUNT DATA",
+      "0 / END OF FIXED SHUNT DATA, BEGIN GENERATOR DATA",
+      "101, '1 ', 82.0, 20.0, 200.0, -100.0, 1.02, 0, 0, 250.0, 0.0, 0.2, 0.0, 0.0, 1.0, 1, 100.0, 200.0, 10.0, 1, 1.0",
+      "0 / END OF GENERATOR DATA, BEGIN BRANCH DATA",
+      "201, 202, '1 ', 0.01, 0.06, 0.03, 250.0, 250.0, 250.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 50.0, 1, 1.0",
+      "0 / END OF BRANCH DATA, BEGIN TRANSFORMER DATA",
+      "101, 201, 0, '1 ', 1, 1, 1, 0.0, 0.0, 2, 'TX_400_230', 1, 1, 1.0",
+      "0.001, 0.02, 100.0",
+      "1.0, 400.0, 0.0, 400.0, 400.0, 400.0, 0, 0, 1.1, 0.9, 1.1, 0.9, 33, 0, 0.0, 0.0",
+      "1.0, 230.0",
+      "0 / END OF TRANSFORMER DATA, BEGIN SUBSTATION DATA",
+      "1, 'HUB', 33.5127, 36.3104, 100.0",
+      "1, 'N101', 101, 1",
+      "2, 'N201', 201, 1",
+      "0 / END OF SUBSTATION NODE DATA",
+      "0 / END OF SWITCHING DEVICE DATA",
+      "0 / END OF SUBSTATION TERMINALS",
+      "2, 'SPUR', 37.0514, 41.2208, 100.0",
+      "1, 'N202', 202, 1",
+      "0 / END OF SUBSTATION NODE DATA",
+      "0 / END OF SWITCHING DEVICE DATA",
+      "0 / END OF SUBSTATION TERMINALS",
+      "0 / END OF SUBSTATION DATA",
+      "Q",
+    ].join("\n");
+    const scene = extractPsse3dScene(raw);
+    assert.ok(scene.components.some((c) => c.name === "GridBasePlate"));
+    assert.ok(scene.components.some((c) => c.name.startsWith("Bus_101_")));
+    assert.ok(scene.components.some((c) => c.name.startsWith("Voltage_202_")));
+    assert.ok(scene.components.some((c) => c.name.startsWith("Gen_101_")));
+    assert.ok(scene.components.some((c) => c.name.startsWith("Line_201_202_")));
+    assert.ok(scene.components.some((c) => c.name.startsWith("Xfmr_101_201_")));
+    assert.equal(scene.tour?.sourceFormat, "psse");
+    assert.equal(scene.tour?.stops.length, 3);
+  });
+
+  it("deduplicates mirrored/alias .dyr URIs in lintPsseWorkspace to prevent false P5002 duplicates", () => {
+    const raw = [
+      "0, 100.00, 35, 0, 1, 50.00",
+      "SYRIA TEST",
+      "50 HZ",
+      "101, 'DAMASCUS    ', 400.0, 3, 1, 1, 1, 1.02, 0.0",
+      "0 / END OF BUS DATA, BEGIN LOAD DATA",
+      "0 / END OF LOAD DATA, BEGIN FIXED SHUNT DATA",
+      "0 / END OF FIXED SHUNT DATA, BEGIN GENERATOR DATA",
+      "101, '1 ', 200.0, 40.0, 300.0, -150.0, 1.02, 0, 0, 400.0, 0.0, 0.2, 0.0, 0.0, 1.0, 1, 100.0, 400.0, 20.0, 1, 1.0",
+      "0 / END OF GENERATOR DATA",
+      "Q",
+    ].join("\n");
+    const dyr = [
+      "// Dynamic data",
+      "101 'GENROU' 1  6.80 0.035 0.60 0.055 5.20 2.0 1.85 1.75 0.25 0.45 0.18 0.12 0.10 0.35 /",
+      "101 'ESST4B' 1  0.02 10.0 10.0 4.5 -3.5 0.02 1.0 0.0 4.5 -3.5 0.0 5.0 0.0 8.0 0.10 0.0 0.0 /",
+      "101 'TGOV1'  1  0.05 0.50 1.05 0.10 1.0 3.0 0.0 /",
+    ].join("\n");
+    const docs = new Map<string, string>([
+      ["file:///embed_2/SyriaGrid400kV.raw", raw],
+      ["file:///sandbox/SyriaGrid400kV.dyr", dyr],
+      ["file:///embed_2/SyriaGrid400kV.dyr", dyr],
+      ["file:/sandbox/SyriaGrid400kV.dyr", dyr],
+    ]);
+    for (const root of ["file:///sandbox/SyriaGrid400kV.dyr", "file:///embed_2/SyriaGrid400kV.raw"]) {
+      const diags = lintPsseWorkspace(docs, root);
+      const p5002 = diags.filter((d) => d.code === "P5002");
+      assert.equal(
+        p5002.length,
+        0,
+        `Unexpected P5002 duplicate errors for root=${root}: ${p5002.map((d) => d.message).join("; ")}`,
+      );
+      const errs = diags.filter((d) => d.severity === "error");
+      assert.equal(errs.length, 0, `Unexpected errors for root=${root}: ${errs.map((d) => d.message).join("; ")}`);
+    }
   });
 });

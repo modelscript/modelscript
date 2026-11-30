@@ -580,15 +580,23 @@ export async function syncDocumentForDiagramImpl(
   const doc = ctx.documentManager.documents.get(uri) ?? ctx.documentManager.documents.get(effectiveUri);
   const text = explicitText ?? doc?.getText();
   if (!text) return false;
-  const plugin = globalLanguageRegistry.getPluginForUri(uri);
-  const langId =
+  let plugin = globalLanguageRegistry.getPluginForUri(uri);
+  let langId =
     plugin?.id ??
     (doc?.languageId || (uri.endsWith(".mo") || uri.endsWith(".mos") || uri.endsWith(".msim") ? "modelica" : "sysml2"));
-  const isModelica = langId === "modelica";
+  let isModelica = langId === "modelica";
 
   let cached = ctx.documentManager.documentTrees.get(uri) ?? ctx.documentManager.documentTrees.get(effectiveUri);
   if (!cached?.tree || cached.text !== text) {
     await ctx.parserService.ensureLanguageParserLoaded(doc?.languageId || uri);
+    if (!plugin) {
+      plugin = globalLanguageRegistry.getPluginForUri(uri);
+      langId =
+        plugin?.id ??
+        (doc?.languageId ||
+          (uri.endsWith(".mo") || uri.endsWith(".mos") || uri.endsWith(".msim") ? "modelica" : "sysml2"));
+      isModelica = langId === "modelica";
+    }
     const parser =
       plugin?.parser ??
       ctx.parserService.getParserForUri(uri) ??
@@ -732,6 +740,9 @@ export async function syncDocumentForDiagramImpl(
         if (normUri !== effectiveUri && normUri !== uri) activeEngine.disposeDocument(normUri);
       }
     }
+  } else if (prevIndexedText !== text) {
+    ctx.lastIndexedText.set(effectiveUri, text);
+    ctx.lastIndexedText.set(uri, text);
   }
 
   ctx.clearRevalidationTimer();

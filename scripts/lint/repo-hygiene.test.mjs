@@ -42,15 +42,15 @@ import { CORE_PACK_TARGETS, ESM_IMPORT_TARGETS, isIncludedByFilesWhitelist } fro
     category: "example",
   });
   assert.deepStrictEqual(getExpectedMetadata("languages/modelica"), {
-    tier: "beta",
+    tier: "alpha",
     category: "language",
   });
   assert.deepStrictEqual(getExpectedMetadata("languages/simulink"), {
     tier: "alpha",
     category: "language",
   });
-  assert.deepStrictEqual(getExpectedMetadata("languages/touchstone"), {
-    tier: "alpha",
+  assert.deepStrictEqual(getExpectedMetadata("languages/aspen"), {
+    tier: "pre-alpha",
     category: "language",
   });
   assert.deepStrictEqual(getExpectedMetadata("languages/las"), {
@@ -59,7 +59,7 @@ import { CORE_PACK_TARGETS, ESM_IMPORT_TARGETS, isIncludedByFilesWhitelist } fro
   });
   // Windows path separator normalization
   assert.deepStrictEqual(getExpectedMetadata("languages\\modelica"), {
-    tier: "beta",
+    tier: "alpha",
     category: "language",
   });
 }

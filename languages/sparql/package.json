@@ -52,7 +52,7 @@
     "@modelscript/runtime": "workspace:*"
   },
   "modelscript": {
-    "tier": "alpha",
+    "tier": "pre-alpha",
     "category": "language"
   }
 }

@@ -5,9 +5,9 @@ description: "Space-physics binary/skeleton telemetry, ISTP EPOCH & strip-chart 
 
 # NASA CDF (`.skt`)
 
-**Package:** `@modelscript/nasa-cdf` · **Maturity:** `Beta` · **Extensions:** `.skt`
+**Package:** `@modelscript/nasa-cdf` · **Maturity:** `Alpha` · **Extensions:** `.skt`
 
-**Maturity:** Beta · **Extensions:** `.skt`, `.cdf` · **Docs:** [modelscript.org/languages/nasa-cdf](https://modelscript.org/languages/nasa-cdf)
+**Maturity:** Alpha · **Extensions:** `.skt`, `.cdf` · **Docs:** [modelscript.org/languages/nasa-cdf](https://modelscript.org/languages/nasa-cdf)
 
 Native **NASA Common Data Format (CDF v2/v3 & Skeleton Table `.skt`, 1985)** space-physics telemetry parser, binary record codec, ISTP/SPDF metadata linter, `CDF_EPOCH`/`CDF_TIME_TT2000` time-conversion & vector-field solver, linear-memory `DAEBuilder` lowering, polyglot CSV/FITS/CCSDS projections, and interactive multi-channel SVG strip-chart React panel for ModelScript.
 
@@ -119,7 +119,7 @@ const svg = renderNasaCdfStripChartSvg(doc);
 # Validate and lint NASA CDF files
 msx lint sample.skt
 
-# Run package test suite (8 suites, Beta maturity)
+# Run package test suite (8 suites, Alpha maturity)
 pnpm --filter @modelscript/nasa-cdf test
 ```
 

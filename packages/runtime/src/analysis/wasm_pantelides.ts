@@ -35,6 +35,12 @@ export interface PryceSignatureMatrix {
   colMatch: number[];
   /** Structural index computed from Pryce's dual offsets (1 for index-1 ODE/DAE, >= 2 for higher-index) */
   structuralIndex: number;
+  /**
+   * True when bipartite matching was intentionally skipped (e.g., large Index-1 fast-path where
+   * `M > 200 || N > 200`). Callers must NOT interpret `-1` entries in `rowMatch`/`colMatch` as
+   * structurally unmatched equations/variables when this flag is set.
+   */
+  matchingSkipped?: boolean | undefined;
 }
 
 /**
@@ -828,6 +834,7 @@ export function computePryceSignatureMatrix(
       rowMatch: new Array<number>(M).fill(-1),
       colMatch: new Array<number>(N).fill(-1),
       structuralIndex: 1,
+      matchingSkipped: true,
     };
   }
 

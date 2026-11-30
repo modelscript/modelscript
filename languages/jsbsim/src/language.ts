@@ -19,7 +19,7 @@ export const jsbsimLanguage = language({
   polyglot: jsbsimPolyglotConfig,
   name: "jsbsim",
   fileExtensions: [".jsbsim", ".jsbsim.xml", ".xml"],
-  maturity: "experimental",
+  maturity: "beta",
   lsp: {
     fileExtensions: [".jsbsim", ".jsbsim.xml", ".xml"],
     icons: {

@@ -5,9 +5,9 @@ description: "European Space Agency hybrid continuous/discrete simulation"
 
 # ESL (`.esl`)
 
-**Package:** `@modelscript/esl` · **Maturity:** `Beta` · **Extensions:** `.esl`
+**Package:** `@modelscript/esl` · **Maturity:** `Alpha` · **Extensions:** `.esl`
 
-ModelScript Beta-tier language package for **ESL** (European Space Agency Simulation Language, 1980s).
+ModelScript Alpha-tier language package for **ESL** (European Space Agency Simulation Language, 1980s).
 
 ## Features
 
@@ -25,7 +25,7 @@ ModelScript Beta-tier language package for **ESL** (European Space Agency Simula
 # Validate and lint ESL models
 msx lint model.esl
 
-# Run package test suite (8 suites, Beta maturity)
+# Run package test suite (8 suites, Alpha maturity)
 pnpm --filter @modelscript/esl test
 ```
 

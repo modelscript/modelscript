@@ -20,7 +20,7 @@ export const igtlLanguage = language({
   polyglot: igtlPolyglotConfig,
   name: "igtl",
   fileExtensions: [".igtl.json", ".igtl", ".plus.xml"],
-  maturity: "beta",
+  maturity: "experimental",
   lsp: {
     fileExtensions: [".igtl.json", ".igtl", ".plus.xml"],
   },

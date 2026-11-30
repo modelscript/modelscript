@@ -23,7 +23,7 @@ export const powerFactoryLanguage = language({
   polyglot: powerfactoryPolyglotConfig,
   name: "powerfactory",
   fileExtensions: [".dz", ".pfd", ".dsl"],
-  maturity: "stable",
+  maturity: "beta",
   lsp: {
     fileExtensions: [".dz", ".pfd", ".dsl"],
   },

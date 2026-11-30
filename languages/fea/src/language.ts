@@ -47,7 +47,7 @@ const PREC = {
 export const feaLanguage = language({
   name: "fea",
   fileExtensions: [".fea", ".inp", ".inpt", ".bdf", ".dat"],
-  maturity: "beta",
+  maturity: "experimental",
   indexing: {
     indexFile: indexFeaDocument,
     canIndex: canIndexFea,

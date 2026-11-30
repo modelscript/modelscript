@@ -241,6 +241,7 @@ export interface X6CellData {
   source?: { cell?: string; port?: string; x?: number; y?: number } | undefined;
   target?: { cell?: string; port?: string; x?: number; y?: number } | undefined;
   vertices?: { x: number; y: number }[] | undefined;
+  router?: string | { name: string; args?: Record<string, unknown> | undefined } | undefined;
   data?: Record<string, unknown> | undefined;
   interactive?: InteractiveBinding[] | undefined;
   zIndex?: number | undefined;
@@ -1044,13 +1045,13 @@ export function buildPscadDiagram(
         busLabel: {
           text: `${bus.name} (${vbase} kV)`,
           fill: color,
-          fontSize: 10,
+          fontSize: 9.5,
           fontWeight: "bold",
           fontFamily: "monospace",
           textAnchor: "middle",
           textVerticalAnchor: "bottom",
           refX: width / 2,
-          refY: -6,
+          refY: -10,
         },
         label: { text: "", fill: "none", fontSize: 0 },
       },
@@ -1778,6 +1779,10 @@ export function buildPscadDiagram(
         markup = csmfBlockGlyph({ kind: "const", label: cleanName });
         width = 64;
         height = 42;
+      } else if (defn.includes("pll")) {
+        markup = csmfBlockGlyph({ kind: "pll", label: displayLabel });
+        width = 64;
+        height = 42;
       } else if (defn.includes("pgb") || defn.includes("probe") || defn.includes("oscilloscope")) {
         markup = meterProbeGlyph({ kind: "pgb", label: String(cmp.parameters["Name"] ?? cmp.instanceName ?? "PGB") });
         width = 54;
@@ -2364,6 +2369,7 @@ export function buildPscadDiagram(
         source: srcAnchor ? { cell: srcAnchor.cell, port: srcAnchor.port } : { x: firstPt.x, y: firstPt.y },
         target: tgtAnchor ? { cell: tgtAnchor.cell, port: tgtAnchor.port } : { x: lastPt.x, y: lastPt.y },
         vertices: wire.vertices.slice(1, -1),
+        router: { name: "normal" },
         attrs: {
           line: {
             stroke: wireStroke,

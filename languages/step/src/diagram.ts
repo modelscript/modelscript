@@ -5,8 +5,8 @@
  */
 
 import { extractStepAssembly } from "./assembly-extractor.js";
-import { splitStepArgs } from "./occ.js";
 import { scanStepEntities, type StepEntity } from "./schema.js";
+import { splitStepArgs } from "./step-utils.js";
 
 export interface StepPmiEntry {
   id: string;

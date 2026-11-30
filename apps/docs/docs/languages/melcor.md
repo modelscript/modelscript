@@ -5,7 +5,7 @@ description: "Sandia severe accident thermal-hydraulics & core degradation"
 
 # MELCOR (`.mel`)
 
-**Package:** `@modelscript/melcor` · **Maturity:** `Beta` · **Extensions:** `.mel`
+**Package:** `@modelscript/melcor` · **Maturity:** `Alpha` · **Extensions:** `.mel`
 
 **MELCOR** (Sandia National Laboratories Nuclear Severe Accident Analysis Deck, 1982) language frontend, WebAssembly GLR parser, static linter, linear-memory DAE lowering, severe-accident thermal-hydraulic/core-heatup/oxidation solver, cleanroom standard library, and Modelica/RELAP5 projections for ModelScript.
 
@@ -55,7 +55,7 @@ npm test --workspace=@modelscript/melcor
 # Validate and lint MELCOR models
 msx lint model.mel
 
-# Run package test suite (8 suites, Beta maturity)
+# Run package test suite (8 suites, Alpha maturity)
 pnpm --filter @modelscript/melcor test
 ```
 

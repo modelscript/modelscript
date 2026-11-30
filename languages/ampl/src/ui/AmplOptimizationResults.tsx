@@ -104,6 +104,8 @@ export interface AmplOptimizationResultsProps {
 function formatNum(val: unknown): string {
   if (val === null || val === undefined) return "—";
   const n = Number(val);
+  if (n === Infinity) return "+∞";
+  if (n === -Infinity) return "-∞";
   if (!Number.isFinite(n)) return String(val);
   if (Math.abs(n) < 1e-12) return "0";
   if (Number.isInteger(n)) return String(n);
@@ -691,7 +693,18 @@ export const AmplOptimizationResults: React.FC<AmplOptimizationResultsProps> = (
                       const cStatus = c["status"];
                       const lb = cLb !== null && cLb !== undefined ? formatNum(cLb) : "-∞";
                       const ub = cUb !== null && cUb !== undefined ? formatNum(cUb) : "+∞";
-                      const isBinding = Math.abs(Number(cSlack ?? 0)) < 1e-9;
+                      const hasSlack = cSlack !== null && cSlack !== undefined && Number.isFinite(Number(cSlack));
+                      const slackNum = hasSlack ? Number(cSlack) : NaN;
+                      const isBinding = hasSlack && Math.abs(slackNum) < 1e-6;
+                      const displaySlack = hasSlack && Math.abs(slackNum) < 1e-7 ? 0 : cSlack;
+                      const statusLabel =
+                        cStatus === "fixed"
+                          ? "fixed"
+                          : isBinding
+                            ? "binding"
+                            : cStatus !== undefined && cStatus !== null
+                              ? String(cStatus)
+                              : "slack";
                       return (
                         <tr key={name} style={{ borderBottom: `1px solid ${borderCol}` }}>
                           <td style={{ padding: "8px 14px", fontFamily: "monospace", fontWeight: 600 }}>{name}</td>
@@ -704,7 +717,7 @@ export const AmplOptimizationResults: React.FC<AmplOptimizationResultsProps> = (
                               fontWeight: isBinding ? 600 : 400,
                             }}
                           >
-                            {formatNum(cSlack)}
+                            {formatNum(displaySlack)}
                           </td>
                           <td style={{ padding: "8px 14px", fontFamily: "monospace", fontWeight: 600 }}>
                             {formatNum(c["dual"])}
@@ -723,11 +736,7 @@ export const AmplOptimizationResults: React.FC<AmplOptimizationResultsProps> = (
                                 color: isBinding ? "#d29922" : textPrimary,
                               }}
                             >
-                              {isBinding
-                                ? "binding"
-                                : cStatus !== undefined && cStatus !== null
-                                  ? String(cStatus)
-                                  : "slack"}
+                              {statusLabel}
                             </span>
                           </td>
                         </tr>

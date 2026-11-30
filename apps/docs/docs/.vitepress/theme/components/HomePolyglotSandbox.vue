@@ -4,6 +4,8 @@ import { inBrowser, withBase } from "vitepress";
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from "vue";
 import languageExamplesUrl from "../data/language-examples.generated.json?url";
 import languagesData from "../data/languages.generated.json";
+import { TIER_LABELS, type LanguageMaturityTier } from "../data/languages";
+import { loadLanguageExample } from "../util/example-loader.js";
 import { useWorkbenchUrls } from "../util/network.js";
 import type { SharedLspDiagnostic } from "../util/docs-editor-mount.js";
 import { loadDocsEditorModule } from "../util/load-docs-editor.js";
@@ -61,6 +63,10 @@ interface ConfirmModalState {
   confirmLabel: string;
   danger?: boolean;
   onConfirm: () => Promise<void> | void;
+}
+
+function formatTierLabel(tier: string): string {
+  return TIER_LABELS[tier as LanguageMaturityTier] ?? tier;
 }
 
 interface ScopedDiagnosticEntry {
@@ -224,134 +230,206 @@ const groupedAddFileLanguages = computed(() =>
 const DEFAULT_MODELICA_EXAMPLE: LanguageExampleEntry = {
   slug: "modelica",
   ext: ".mo",
-  filename: "ElectroThermalServoDrive.mo",
-  viewLabel: "MSL Multi-Domain Acausal Schematic & 3D Drive",
-  code: `model ElectroThermalServoDrive "Closed-loop electro-thermal-mechanical servo actuator using Modelica Standard Library"
+  filename: "RoboticArmMultiBody.mo",
+  viewLabel: "MSL MultiBody Robotic Arm & Live 3D Animation",
+  code: `model RoboticArmMultiBody "2-DOF articulated robotic arm with MSL servo drives and live 3D MultiBody visualizers"
   import SI = Modelica.Units.SI;
 
-  parameter SI.Resistance R_arm = 1.25 "Armature winding resistance [Ohm]";
-  parameter SI.Inductance L_arm = 0.012 "Armature winding inductance [H]";
-  parameter Real k_emf = 0.82 "Motor torque/EMF constant [N.m/A]";
-  parameter SI.Inertia J_rotor = 0.004 "Motor rotor inertia [kg.m2]";
-  parameter SI.Inertia J_load = 0.045 "Driven payload inertia [kg.m2]";
-  parameter SI.RotationalSpringConstant c_shaft = 180.0 "Compliant coupling stiffness [N.m/rad]";
-  parameter SI.RotationalDampingConstant d_shaft = 0.35 "Coupling viscous damping [N.m.s/rad]";
-  parameter SI.Temperature T_amb = 298.15 "Ambient temperature [K]";
+  parameter SI.Length H_base = 0.35 "Pedestal height above floor [m]";
+  parameter SI.Length L1 = 0.55 "Upper arm link length [m]";
+  parameter SI.Length L2 = 0.45 "Forearm link length [m]";
+  parameter SI.Inertia J1 = 0.15 "Shoulder joint inertia [kg.m2]";
+  parameter SI.Inertia J2 = 0.06 "Elbow joint inertia [kg.m2]";
 
-  Modelica.Blocks.Sources.Trapezoid refAngle(
-    amplitude = 1.5708,
-    rising = 0.15,
-    width = 0.8,
-    falling = 0.15,
-    period = 2.0,
-    startTime = 0.1) "Target shaft angle profile [rad]"
-    annotation(Placement(transformation(extent={{-155,-10},{-135,10}})));
+  Modelica.Blocks.Sources.Sine shoulderCmd(
+    amplitude = 0.48,
+    f = 0.25,
+    offset = 1.30) "Shoulder pick-and-place sweep [rad]"
+    annotation(Placement(transformation(extent={{-145,30},{-125,50}})));
 
-  Modelica.Blocks.Continuous.LimPID pid(
+  Modelica.Blocks.Sources.Sine elbowCmd(
+    amplitude = 0.55,
+    f = 0.25,
+    offset = -1.05,
+    phase = -1.2) "Elbow reach-and-fold profile [rad]"
+    annotation(Placement(transformation(extent={{-145,-50},{-125,-30}})));
+
+  Modelica.Blocks.Continuous.LimPID shoulderPid(
     controllerType = Modelica.Blocks.Types.SimpleController.PID,
-    k = 32.0,
-    Ti = 0.25,
-    Td = 0.04,
-    yMax = 48.0,
-    yMin = -48.0) "Bounded PID position controller"
-    annotation(Placement(transformation(extent={{-110,-10},{-90,10}})));
+    k = 12.0,
+    Ti = 0.6,
+    Td = 0.08,
+    yMax = 20.0,
+    yMin = -20.0) "Shoulder servo controller"
+    annotation(Placement(transformation(extent={{-100,30},{-80,50}})));
 
-  Modelica.Electrical.Analog.Sources.SignalVoltage vDrive "Controlled DC bus drive"
-    annotation(Placement(transformation(origin={-50,0}, extent={{-10,10},{10,-10}}, rotation=270)));
+  Modelica.Blocks.Continuous.LimPID elbowPid(
+    controllerType = Modelica.Blocks.Types.SimpleController.PID,
+    k = 8.0,
+    Ti = 0.5,
+    Td = 0.05,
+    yMax = 12.0,
+    yMin = -12.0) "Elbow servo controller"
+    annotation(Placement(transformation(extent={{-100,-50},{-80,-30}})));
 
-  Modelica.Electrical.Analog.Basic.Inductor lArm(L = L_arm) "Armature inductance"
-    annotation(Placement(transformation(extent={{-30,35},{-10,55}})));
+  Modelica.Mechanics.Rotational.Sources.Torque shoulderDrive "Shoulder actuator torque"
+    annotation(Placement(transformation(extent={{-50,30},{-30,50}})));
 
-  Modelica.Electrical.Analog.Basic.Resistor rArm(
-    R = R_arm,
-    useHeatPort = true,
-    T_ref = 293.15,
-    alpha = 0.00393) "Copper armature winding resistance"
-    annotation(Placement(transformation(extent={{20,35},{40,55}})));
+  Modelica.Mechanics.Rotational.Sources.Torque elbowDrive "Elbow actuator torque"
+    annotation(Placement(transformation(extent={{-50,-50},{-30,-30}})));
 
-  Modelica.Electrical.Analog.Basic.RotationalEMF motorEmf(k = k_emf) "Electromechanical air-gap coupling"
-    annotation(Placement(transformation(extent={{80,-10},{100,10}})),
-               CAD(shape="cylinder", dimensions={0.14,0.14,0.22}, position={-0.16,0.0,0.0}, color={0.18,0.45,0.78}));
+  Modelica.Mechanics.Rotational.Components.Inertia shoulderJoint(
+    J = J1,
+    phi(start = 1.30, fixed = true),
+    w(start = 0.0, fixed = true)) "Shoulder joint inertia"
+    annotation(Placement(transformation(extent={{0,30},{20,50}})));
 
-  Modelica.Electrical.Analog.Basic.Ground gnd "Electrical ground reference"
-    annotation(Placement(transformation(extent={{-60,-85},{-40,-65}})));
+  Modelica.Mechanics.Rotational.Components.Damper shoulderDamper(d = 0.85) "Shoulder viscous damping"
+    annotation(Placement(transformation(extent={{0,70},{20,90}})));
 
-  Modelica.Mechanics.Rotational.Components.Inertia rotorInertia(
-    J = J_rotor,
-    phi(start = 0.0),
-    w(start = 0.0)) "Motor rotor inertia"
-    annotation(Placement(transformation(extent={{115,-10},{135,10}})),
-               CAD(shape="cylinder", dimensions={0.05,0.05,0.14}, position={0.0,0.0,0.0}, color={0.78,0.82,0.88}));
+  Modelica.Mechanics.Rotational.Components.Fixed shoulderMount "Shoulder stator housing"
+    annotation(Placement(transformation(extent={{45,70},{65,90}})));
 
-  Modelica.Mechanics.Rotational.Components.SpringDamper shaftCoupling(
-    c = c_shaft,
-    d = d_shaft) "Compliant torque shaft coupling"
-    annotation(Placement(transformation(extent={{150,-10},{170,10}})),
-               CAD(shape="cylinder", dimensions={0.03,0.03,0.12}, position={0.13,0.0,0.0}, color={0.85,0.52,0.16}));
+  Modelica.Mechanics.Rotational.Components.Inertia elbowJoint(
+    J = J2,
+    phi(start = -1.05, fixed = true),
+    w(start = 0.0, fixed = true)) "Elbow joint inertia"
+    annotation(Placement(transformation(extent={{0,-50},{20,-30}})));
 
-  Modelica.Mechanics.Rotational.Components.Inertia loadInertia(
-    J = J_load,
-    phi(start = 0.0),
-    w(start = 0.0)) "Driven flywheel payload"
-    annotation(Placement(transformation(extent={{185,-10},{205,10}})),
-               CAD(shape="cylinder", dimensions={0.16,0.16,0.08}, position={0.24,0.0,0.0}, color={0.22,0.68,0.52}));
+  Modelica.Mechanics.Rotational.Components.Damper elbowDamper(d = 0.35) "Elbow viscous damping"
+    annotation(Placement(transformation(extent={{0,-90},{20,-70}})));
 
-  Modelica.Mechanics.Rotational.Sensors.AngleSensor angleSensor "Output shaft encoder"
-    annotation(Placement(transformation(extent={{220,-10},{240,10}})));
+  Modelica.Mechanics.Rotational.Components.Fixed elbowMount "Elbow housing reference"
+    annotation(Placement(transformation(extent={{45,-90},{65,-70}})));
 
-  Modelica.Thermal.HeatTransfer.Components.HeatCapacitor statorThermal(
-    C = 45.0,
-    T(start = T_amb)) "Stator copper thermal mass"
-    annotation(Placement(transformation(extent={{44,-5},{64,15}})));
+  Modelica.Mechanics.Rotational.Sensors.AngleSensor shoulderEnc "Shoulder encoder"
+    annotation(Placement(transformation(extent={{50,30},{70,50}})));
 
-  Modelica.Thermal.HeatTransfer.Components.ThermalConductor housingConv(G = 1.8) "Housing convective cooling"
-    annotation(Placement(transformation(extent={{5,-30},{25,-10}})));
+  Modelica.Mechanics.Rotational.Sensors.AngleSensor elbowEnc "Elbow encoder"
+    annotation(Placement(transformation(extent={{50,-50},{70,-30}})));
 
-  Modelica.Thermal.HeatTransfer.Sources.FixedTemperature ambient(T = T_amb) "Ambient air sink"
-    annotation(Placement(transformation(extent={{-30,-30},{-10,-10}})));
+  Modelica.Mechanics.MultiBody.Visualizers.Advanced.Shape basePedestal(
+    shapeType = "cylinder",
+    r = {0.0, 0.0, 0.0},
+    lengthDirection = {0, 1, 0},
+    widthDirection = {1, 0, 0},
+    length = H_base,
+    width = 0.22,
+    height = 0.22,
+    color = {72, 85, 105}) "Robot base pedestal"
+    annotation(Placement(transformation(extent={{110,70},{130,90}})));
+
+  Modelica.Mechanics.MultiBody.Visualizers.Advanced.Shape shoulderHub(
+    shapeType = "cylinder",
+    r = {0.0, H_base, -0.055},
+    lengthDirection = {0, 0, 1},
+    widthDirection = {1, 0, 0},
+    length = 0.11,
+    width = 0.12,
+    height = 0.12,
+    color = {215, 222, 232}) "Shoulder revolute hub"
+    annotation(Placement(transformation(extent={{110,35},{130,55}})));
+
+  Modelica.Mechanics.MultiBody.Visualizers.Advanced.Shape upperArm(
+    shapeType = "box",
+    r = {0.0, H_base, 0.0},
+    lengthDirection = {cos(shoulderJoint.phi), sin(shoulderJoint.phi), 0.0},
+    widthDirection = {-sin(shoulderJoint.phi), cos(shoulderJoint.phi), 0.0},
+    length = L1,
+    width = 0.075,
+    height = 0.065,
+    color = {38, 128, 235}) "Upper arm link"
+    annotation(Placement(transformation(extent={{110,0},{130,20}})));
+
+  Modelica.Mechanics.MultiBody.Visualizers.Advanced.Shape elbowHub(
+    shapeType = "cylinder",
+    r = {L1 * cos(shoulderJoint.phi), H_base + L1 * sin(shoulderJoint.phi), -0.045},
+    lengthDirection = {0, 0, 1},
+    widthDirection = {1, 0, 0},
+    length = 0.09,
+    width = 0.10,
+    height = 0.10,
+    color = {215, 222, 232}) "Elbow revolute hub"
+    annotation(Placement(transformation(extent={{110,-35},{130,-15}})));
+
+  Modelica.Mechanics.MultiBody.Visualizers.Advanced.Shape forearm(
+    shapeType = "box",
+    r = {L1 * cos(shoulderJoint.phi), H_base + L1 * sin(shoulderJoint.phi), 0.0},
+    lengthDirection = {cos(shoulderJoint.phi + elbowJoint.phi), sin(shoulderJoint.phi + elbowJoint.phi), 0.0},
+    widthDirection = {-sin(shoulderJoint.phi + elbowJoint.phi), cos(shoulderJoint.phi + elbowJoint.phi), 0.0},
+    length = L2,
+    width = 0.06,
+    height = 0.055,
+    color = {240, 118, 42}) "Forearm link"
+    annotation(Placement(transformation(extent={{110,-70},{130,-50}})));
+
+  Modelica.Mechanics.MultiBody.Visualizers.Advanced.Shape endEffector(
+    shapeType = "sphere",
+    r = {L1 * cos(shoulderJoint.phi) + L2 * cos(shoulderJoint.phi + elbowJoint.phi),
+         H_base + L1 * sin(shoulderJoint.phi) + L2 * sin(shoulderJoint.phi + elbowJoint.phi),
+         0.0},
+    r_shape = {-0.05, 0.0, 0.0},
+    lengthDirection = {1, 0, 0},
+    widthDirection = {0, 1, 0},
+    length = 0.10,
+    width = 0.10,
+    height = 0.10,
+    color = {34, 197, 94}) "End-effector payload"
+    annotation(Placement(transformation(extent={{110,-105},{130,-85}})));
 
 equation
-  connect(refAngle.y, pid.u_s)
-    annotation(Line(points={{-134,0},{-112,0}}, color={0,0,127}));
-  connect(angleSensor.phi, pid.u_m)
-    annotation(Line(points={{241,0},{255,0},{255,-98},{-100,-98},{-100,-12}}, color={0,0,127}));
-  connect(pid.y, vDrive.v)
-    annotation(Line(points={{-89,0},{-62,0}}, color={0,0,127}));
-  connect(vDrive.p, lArm.p)
-    annotation(Line(points={{-50,10},{-50,45},{-30,45}}, color={0,0,255}));
-  connect(lArm.n, rArm.p)
-    annotation(Line(points={{-10,45},{20,45}}, color={0,0,255}));
-  connect(rArm.n, motorEmf.p)
-    annotation(Line(points={{40,45},{90,45},{90,10}}, color={0,0,255}));
-  connect(motorEmf.n, vDrive.n)
-    annotation(Line(points={{90,-10},{90,-50},{-50,-50},{-50,-10}}, color={0,0,255}));
-  connect(vDrive.n, gnd.p)
-    annotation(Line(points={{-50,-10},{-50,-65}}, color={0,0,255}));
-  connect(rArm.heatPort, statorThermal.port)
-    annotation(Line(points={{30,35},{30,-20},{54,-20},{54,-5}}, color={191,0,0}));
-  connect(statorThermal.port, housingConv.port_b)
-    annotation(Line(points={{54,-5},{54,-20},{25,-20}}, color={191,0,0}));
-  connect(housingConv.port_a, ambient.port)
-    annotation(Line(points={{5,-20},{-10,-20}}, color={191,0,0}));
-  connect(motorEmf.flange, rotorInertia.flange_a)
-    annotation(Line(points={{100,0},{115,0}}, color={0,0,0}));
-  connect(rotorInertia.flange_b, shaftCoupling.flange_a)
-    annotation(Line(points={{135,0},{150,0}}, color={0,0,0}));
-  connect(shaftCoupling.flange_b, loadInertia.flange_a)
-    annotation(Line(points={{170,0},{185,0}}, color={0,0,0}));
-  connect(loadInertia.flange_b, angleSensor.flange)
-    annotation(Line(points={{205,0},{220,0}}, color={0,0,0}));
+  connect(shoulderCmd.y, shoulderPid.u_s)
+    annotation(Line(points={{-124,40},{-102,40}}, color={0,0,127}));
+  connect(shoulderEnc.phi, shoulderPid.u_m)
+    annotation(Line(points={{71,40},{85,40},{85,12},{-90,12},{-90,28}}, color={0,0,127}));
+  connect(shoulderPid.y, shoulderDrive.tau)
+    annotation(Line(points={{-79,40},{-52,40}}, color={0,0,127}));
+  connect(shoulderDrive.flange, shoulderJoint.flange_a)
+    annotation(Line(points={{-30,40},{0,40}}, color={0,0,0}));
+  connect(shoulderJoint.flange_b, shoulderEnc.flange)
+    annotation(Line(points={{20,40},{50,40}}, color={0,0,0}));
+  connect(shoulderJoint.flange_a, shoulderDamper.flange_a)
+    annotation(Line(points={{0,40},{-10,40},{-10,80},{0,80}}, color={0,0,0}));
+  connect(shoulderDamper.flange_b, shoulderMount.flange)
+    annotation(Line(points={{20,80},{45,80}}, color={0,0,0}));
+
+  connect(elbowCmd.y, elbowPid.u_s)
+    annotation(Line(points={{-124,-40},{-102,-40}}, color={0,0,127}));
+  connect(elbowEnc.phi, elbowPid.u_m)
+    annotation(Line(points={{71,-40},{85,-40},{85,-108},{-90,-108},{-90,-52}}, color={0,0,127}));
+  connect(elbowPid.y, elbowDrive.tau)
+    annotation(Line(points={{-79,-40},{-52,-40}}, color={0,0,127}));
+  connect(elbowDrive.flange, elbowJoint.flange_a)
+    annotation(Line(points={{-30,-40},{0,-40}}, color={0,0,0}));
+  connect(elbowJoint.flange_b, elbowEnc.flange)
+    annotation(Line(points={{20,-40},{50,-40}}, color={0,0,0}));
+  connect(elbowJoint.flange_a, elbowDamper.flange_a)
+    annotation(Line(points={{0,-40},{-10,-40},{-10,-80},{0,-80}}, color={0,0,0}));
+  connect(elbowDamper.flange_b, elbowMount.flange)
+    annotation(Line(points={{20,-80},{45,-80}}, color={0,0,0}));
 
   annotation(
-    Diagram(coordinateSystem(preserveAspectRatio=false, extent={{-170,-110},{270,80}})),
-    experiment(StartTime = 0.0, StopTime = 2.0, Interval = 0.005),
+    Diagram(coordinateSystem(preserveAspectRatio=false, extent={{-160,-118},{148,105}})),
+    experiment(StartTime = 0.0, StopTime = 4.0, Interval = 0.02),
     uses(Modelica(version = "4.1.0")));
-end ElectroThermalServoDrive;`,
+end RoboticArmMultiBody;`,
 };
 
 const examplesBySlug = shallowRef(new Map<string, LanguageExampleEntry>([["modelica", DEFAULT_MODELICA_EXAMPLE]]));
 let examplesLoadPromise: Promise<void> | null = null;
 let allExamplesLoaded = false;
+
+async function ensureLanguageExampleLoaded(slug: string): Promise<void> {
+  if (examplesBySlug.value.has(slug) || allExamplesLoaded) return;
+  const item = await loadLanguageExample(slug);
+  if (item) {
+    const nextMap = new Map(examplesBySlug.value);
+    nextMap.set(item.slug, item as unknown as LanguageExampleEntry);
+    examplesBySlug.value = nextMap;
+    return;
+  }
+  await ensureLanguageExamplesLoaded();
+}
 
 function ensureLanguageExamplesLoaded(): Promise<void> {
   if (allExamplesLoaded) return Promise.resolve();
@@ -444,6 +522,8 @@ const selectedLangSlug = ref<string>("modelica");
 const editorKey = ref(1);
 const eagerEditor = ref(false);
 const editorMounted = ref(false);
+const switchingLanguage = ref<{ name: string; slug: string; ext: string } | null>(null);
+let languageSwitchSeq = 0;
 const emptyPlaceholderUrl = withBase("/sandbox-empty-placeholder.svg");
 
 const diagnosticsByFile = ref<Record<string, SharedLspDiagnostic[]>>({});
@@ -653,6 +733,10 @@ const visibleIssueCount = computed(
   () => visibleDiagnostics.value.length + formalViolations.value.length + threadConflictCount.value,
 );
 
+const showDiagnosticsPanel = computed(
+  () => Boolean(workerError.value) || totalIssueCount.value > 0,
+);
+
 const issueSummaryLabel = computed(() => {
   let errors = formalViolations.value.length + threadConflictCount.value;
   let warnings = 0;
@@ -668,44 +752,6 @@ const issueSummaryLabel = computed(() => {
   if (warnings > 0) parts.push(`${warnings} warning${warnings === 1 ? "" : "s"}`);
   if (infos > 0) parts.push(`${infos} info`);
   return parts.join(" · ") || "Issues detected";
-});
-
-const verifyDurationMs = computed<number | null>(() => {
-  const dur = verifyResult.value?.summary?.durationMs;
-  return typeof dur === "number" ? Math.max(1, Math.round(dur)) : null;
-});
-
-const verifiedFacts = computed<string[]>(() => {
-  const tab = activeTab.value;
-  if (!tab) return [];
-  const meta = activeLangMeta.value;
-  const facts: string[] = [];
-
-  const lineCount = tab.code.length === 0 ? 0 : tab.code.split("\n").length;
-  facts.push(`WASM GLR syntax valid (${lineCount} line${lineCount === 1 ? "" : "s"})`);
-
-  const ruleCount = meta.ruleCount ?? 0;
-  if (ruleCount > 0) {
-    facts.push(`0 issues across ${ruleCount} ${meta.name} lint rule${ruleCount === 1 ? "" : "s"}`);
-  } else if (meta.capabilities?.lint) {
-    facts.push(`0 ${meta.name} semantic lint issues`);
-  }
-
-  if (meta.capabilities?.dae && meta.capabilities?.simulate) {
-    facts.push("DAE lowering & numerical simulation ready");
-  } else if (meta.capabilities?.dae) {
-    facts.push("Symbolic DAE lowering ready");
-  } else if (activeWorkbenchViews.value.threeD) {
-    facts.push("3D geometry & topology valid");
-  } else if (activeWorkbenchViews.value.diagram) {
-    facts.push("Schematic & structural graph valid");
-  }
-
-  if (tabs.value.length > 1 && verifyResult.value?.polyglotDigitalThread?.isSat) {
-    facts.push(`Cross-file digital thread consistent (${tabs.value.length} files)`);
-  }
-
-  return facts;
 });
 
 let stopDiagSub: (() => void) | null = null;
@@ -783,8 +829,11 @@ async function attachSharedDiagnostics(): Promise<void> {
 function onWorkbenchMounted(): void {
   editorMounted.value = true;
   void attachSharedDiagnostics();
+}
+
+function onWorkbenchReady(): void {
   if (!verifying.value && !verifyResult.value) {
-    scheduleAutoVerify(300);
+    scheduleAutoVerify(150);
   }
 }
 
@@ -876,7 +925,6 @@ function toggleLangMenu(): void {
 
 async function openLangMenu(): Promise<void> {
   langMenuOpen.value = true;
-  void ensureLanguageExamplesLoaded();
   const currentSlug = activeTab.value?.langSlug ?? selectedLangSlug.value;
   const idx = flatFilteredLanguages.value.findIndex((l) => l.slug === currentSlug);
   highlightedLangIndex.value = idx >= 0 ? idx : 0;
@@ -1072,64 +1120,85 @@ onBeforeUnmount(() => {
 async function switchTabLanguage(tab: SandboxTab, newSlug: string, keepExistingCode: boolean): Promise<void> {
   const meta = allLanguages.value.find((l) => l.slug === newSlug);
   if (!meta) return;
-  if (!keepExistingCode) {
-    await ensureLanguageExamplesLoaded();
+  const seq = ++languageSwitchSeq;
+  switchingLanguage.value = { name: meta.name, slug: meta.slug, ext: meta.ext };
+  await nextTick();
+  try {
+    if (!keepExistingCode) {
+      await ensureLanguageExampleLoaded(meta.slug);
+    }
+    if (seq !== languageSwitchSeq) return;
+    const ex = examplesBySlug.value.get(meta.slug);
+    const ext = makePrimaryExt(meta.ext);
+    const tabIdx = Math.max(0, tabs.value.indexOf(tab)) + 1;
+    tab.langSlug = meta.slug;
+    selectedLangSlug.value = meta.slug;
+    if (!keepExistingCode) {
+      tab.fileName = ex?.filename || `model_${tabIdx}${ext}`;
+      tab.code = ex?.code || "";
+      tab.originalCode = tab.code;
+      tab.expectedFaultedCode = tab.code;
+      tab.activeFaultIds = [];
+    } else {
+      const stem = tab.fileName.includes(".") ? tab.fileName.slice(0, tab.fileName.lastIndexOf(".")) : tab.fileName;
+      tab.fileName = `${stem}${ext}`;
+    }
+    tab.uri = `file:///sandbox/${tab.fileName}`;
+    diagnosticsByFile.value = {};
+    verifyResult.value = null;
+    detectedHint.value = null;
+    faultBanner.value = null;
+    hasSimulatedCurrentModel.value = false;
+    activeView.value = fallbackViewForActiveLang();
+  } finally {
+    if (seq === languageSwitchSeq) {
+      switchingLanguage.value = null;
+    }
   }
-  const ex = examplesBySlug.value.get(meta.slug);
-  const ext = makePrimaryExt(meta.ext);
-  const tabIdx = Math.max(0, tabs.value.indexOf(tab)) + 1;
-  tab.langSlug = meta.slug;
-  selectedLangSlug.value = meta.slug;
-  if (!keepExistingCode) {
-    tab.fileName = ex?.filename || `model_${tabIdx}${ext}`;
-    tab.code = ex?.code || "";
-    tab.originalCode = tab.code;
-    tab.expectedFaultedCode = tab.code;
-    tab.activeFaultIds = [];
-  } else {
-    const stem = tab.fileName.includes(".") ? tab.fileName.slice(0, tab.fileName.lastIndexOf(".")) : tab.fileName;
-    tab.fileName = `${stem}${ext}`;
-  }
-  tab.uri = `file:///sandbox/${tab.fileName}`;
-  diagnosticsByFile.value = {};
-  verifyResult.value = null;
-  detectedHint.value = null;
-  faultBanner.value = null;
-  hasSimulatedCurrentModel.value = false;
-  activeView.value = fallbackViewForActiveLang();
-  editorKey.value++;
 }
 
 async function performLanguageSwitch(newSlug: string): Promise<void> {
   const meta = allLanguages.value.find((l) => l.slug === newSlug);
   if (!meta) return;
+  const seq = ++languageSwitchSeq;
+  switchingLanguage.value = { name: meta.name, slug: meta.slug, ext: meta.ext };
   eagerEditor.value = true;
-  await ensureLanguageExamplesLoaded();
-  const freshTab = createTabForLang(meta.slug, 1);
-  const ex = examplesBySlug.value.get(meta.slug);
-  const companionTabs: SandboxTab[] = [];
-  if (Array.isArray(ex?.companionFiles)) {
-    for (let i = 0; i < ex.companionFiles.length; i++) {
-      const cf = ex.companionFiles[i]!;
-      companionTabs.push(createTabForLang(cf.langSlug || meta.slug, i + 2, cf.code, cf.filename, false));
+  await nextTick();
+  if (inBrowser && typeof requestAnimationFrame === "function") {
+    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+  }
+  try {
+    await ensureLanguageExampleLoaded(meta.slug);
+    if (seq !== languageSwitchSeq) return;
+    const freshTab = createTabForLang(meta.slug, 1);
+    const ex = examplesBySlug.value.get(meta.slug);
+    const companionTabs: SandboxTab[] = [];
+    if (Array.isArray(ex?.companionFiles)) {
+      for (let i = 0; i < ex.companionFiles.length; i++) {
+        const cf = ex.companionFiles[i]!;
+        companionTabs.push(createTabForLang(cf.langSlug || meta.slug, i + 2, cf.code, cf.filename, false));
+      }
+    }
+    // Replace existing file tabs before switching to the new language example (+ companion stdlib/digital-thread tabs)
+    tabs.value = [freshTab, ...companionTabs];
+    activeTabId.value = freshTab.id;
+    selectedLangSlug.value = meta.slug;
+    diagnosticsByFile.value = {};
+    latestUriByFile.value = {};
+    quickFixByDiagKey.value = {};
+    verifyResult.value = null;
+    detectedHint.value = null;
+    faultBanner.value = null;
+    faultMenuOpen.value = false;
+    hasSimulatedCurrentModel.value = false;
+    activeView.value = fallbackViewForActiveLang();
+    await nextTick();
+    await runVerifyAll();
+  } finally {
+    if (seq === languageSwitchSeq) {
+      switchingLanguage.value = null;
     }
   }
-  // Erase all existing file tabs before switching to the new language example (+ companion stdlib/digital-thread tabs)
-  tabs.value = [freshTab, ...companionTabs];
-  activeTabId.value = freshTab.id;
-  selectedLangSlug.value = meta.slug;
-  diagnosticsByFile.value = {};
-  latestUriByFile.value = {};
-  quickFixByDiagKey.value = {};
-  verifyResult.value = null;
-  detectedHint.value = null;
-  faultBanner.value = null;
-  faultMenuOpen.value = false;
-  hasSimulatedCurrentModel.value = false;
-  activeView.value = fallbackViewForActiveLang();
-  editorKey.value++;
-  await nextTick();
-  await runVerifyAll();
 }
 
 async function onLanguageChange(newSlug: string): Promise<void> {
@@ -1138,8 +1207,8 @@ async function onLanguageChange(newSlug: string): Promise<void> {
   if (tabs.value.length > 0 && isWorkspaceUserModified.value) {
     confirmModal.value = {
       title: `Switch to ${meta.name}?`,
-      message: `Your edits across open files will be erased and all file tabs will be closed before loading the ${meta.name} example.`,
-      confirmLabel: "Erase & Switch",
+      message: `Unsaved changes in open files will be discarded and current tabs will be replaced with the ${meta.name} example.`,
+      confirmLabel: "Discard & Switch",
       danger: true,
       onConfirm: () => performLanguageSwitch(newSlug),
     };
@@ -1174,7 +1243,6 @@ async function onDropFiles(ev: DragEvent): Promise<void> {
     tabs.value.push(...newTabs);
     activeTabId.value = newTabs[0]!.id;
     selectedLangSlug.value = newTabs[0]!.langSlug;
-    editorKey.value++;
     await runVerifyAll();
   }
 }
@@ -1182,7 +1250,7 @@ async function onDropFiles(ev: DragEvent): Promise<void> {
 async function addFileForLanguage(slug: string): Promise<void> {
   closeAddFileModal();
   eagerEditor.value = true;
-  await ensureLanguageExamplesLoaded();
+  await ensureLanguageExampleLoaded(slug);
   const meta = allLanguages.value.find((l) => l.slug === slug) ?? allLanguages.value[0]!;
   const ex = examplesBySlug.value.get(meta.slug);
   const idx = tabs.value.length + 1;
@@ -1193,7 +1261,6 @@ async function addFileForLanguage(slug: string): Promise<void> {
   tabs.value.push(tab);
   activeTabId.value = tab.id;
   selectedLangSlug.value = tab.langSlug;
-  editorKey.value++;
   if (!isViewSupportedForActiveLang(activeView.value)) {
     activeView.value = fallbackViewForActiveLang();
   }
@@ -1688,13 +1755,13 @@ function faultCategoryLabel(category: FaultDefinition["category"]): string {
                 aria-label="Select engineering language"
                 @click="toggleLangMenu"
               >
-                <span class="sb-primer-trigger-label">{{ activeLangMeta.name }}</span>
                 <LanguageFileIcon
                   :lang="activeLangMeta.slug"
                   :ext="activeLangMeta.ext"
                   :size="20"
                   class="sb-primer-trigger-ext-icon"
                 />
+                <span class="sb-primer-trigger-label">{{ activeLangMeta.name }}</span>
                 <MsIcon name="chevronDown" :size="14" class="sb-primer-caret" />
               </button>
 
@@ -1733,13 +1800,20 @@ function faultCategoryLabel(category: FaultDefinition["category"]): string {
                       <span class="sb-primer-check">
                         <MsIcon v-if="lang.slug === activeLangMeta.slug" name="check" :size="13" />
                       </span>
-                      <span class="sb-primer-opt-name">{{ lang.name }}</span>
                       <LanguageFileIcon
                         :lang="lang.slug"
                         :ext="lang.ext"
                         :size="20"
                         class="sb-primer-opt-ext-icon"
                       />
+                      <span class="sb-primer-opt-name">{{ lang.name }}</span>
+                      <span
+                        v-if="lang.tier"
+                        class="sb-primer-opt-tier"
+                        :class="`sb-primer-opt-tier--${lang.tier}`"
+                      >
+                        {{ formatTierLabel(lang.tier) }}
+                      </span>
                     </button>
                   </div>
                 </div>
@@ -1835,7 +1909,13 @@ function faultCategoryLabel(category: FaultDefinition["category"]): string {
           <span>{{ faultBanner }}</span>
         </div>
 
-        <div class="sb-body" :class="{ 'is-floating-canvas': isFloatingCanvasMode }">
+        <div
+          class="sb-body"
+          :class="{
+            'is-floating-canvas': isFloatingCanvasMode,
+            'has-diagnostics': showDiagnosticsPanel,
+          }"
+        >
           <div class="sb-editor-pane">
             <UnifiedModelScriptBlock
               v-if="activeTab"
@@ -1853,7 +1933,7 @@ function faultCategoryLabel(category: FaultDefinition["category"]): string {
               :hide-project-files-in-sidebar="true"
               :default-tree-width="220"
               :floating-embed-panels="isFloatingCanvasMode"
-              :floating-right-inset="isFloatingCanvasMode ? 308 : 0"
+              :floating-right-inset="isFloatingCanvasMode && showDiagnosticsPanel ? 308 : 0"
               :simulate-trigger-count="simulateTriggerCount"
               height="var(--sb-stage-height, clamp(560px, 70vh, 720px))"
               :initial-view="activeView"
@@ -1864,6 +1944,7 @@ function faultCategoryLabel(category: FaultDefinition["category"]): string {
               @update:dialect="handleDialectChange"
               @active-view-change="handleActiveViewChange"
               @editor-mounted="onWorkbenchMounted"
+              @editor-ready="onWorkbenchReady"
             />
             <div v-else class="sb-empty-state" data-testid="sandbox-empty-state">
               <img
@@ -1891,9 +1972,31 @@ function faultCategoryLabel(category: FaultDefinition["category"]): string {
                 </button>
               </div>
             </div>
+
+            <div
+              v-if="switchingLanguage"
+              class="sb-lang-switch-backdrop"
+              data-testid="sandbox-language-switch-modal"
+              role="status"
+              aria-live="polite"
+            >
+              <div class="sb-lang-switch-modal">
+                <span class="sb-lang-switch-spinner" aria-hidden="true" />
+                <LanguageFileIcon
+                  :lang="switchingLanguage.slug"
+                  :ext="switchingLanguage.ext"
+                  :size="22"
+                  class="sb-lang-switch-icon"
+                />
+                <div class="sb-lang-switch-copy">
+                  <div class="sb-lang-switch-title">Switching to {{ switchingLanguage.name }}…</div>
+                  <div class="sb-lang-switch-sub">Loading example &amp; verifying in WebAssembly</div>
+                </div>
+              </div>
+            </div>
           </div>
 
-          <div class="sb-results-pane">
+          <div v-if="showDiagnosticsPanel" class="sb-results-pane">
             <div class="sb-pane-meta">
               <div class="sb-results-heading">
                 <span class="sb-results-title">Diagnostics</span>
@@ -1938,18 +2041,7 @@ function faultCategoryLabel(category: FaultDefinition["category"]): string {
                 Worker error: {{ workerError }}
               </div>
 
-              <div v-if="!activeTab" class="sb-ready-card">
-                <div class="sb-ready-head">
-                  <span class="sb-ready-pill">No Files Open</span>
-                  <span class="sb-ready-meta">0 active files</span>
-                </div>
-                <p class="sb-ready-copy">
-                  Open an example from the language selector or drop any of
-                  <strong>{{ allLanguages.length }} engineering formats</strong> to start live WASM verification.
-                </p>
-              </div>
-
-              <template v-else-if="visibleIssueCount > 0">
+              <template v-if="visibleIssueCount > 0">
                 <div class="sb-verify-banner is-fail" role="status">
                   <div class="sb-verify-banner-main">
                     <MsIcon name="alert" :size="15" />
@@ -2026,45 +2118,9 @@ function faultCategoryLabel(category: FaultDefinition["category"]): string {
                 </ul>
               </template>
 
-              <div v-else-if="!verifyResult" class="sb-ready-card">
-                <div class="sb-ready-head">
-                  <span class="sb-ready-pill">Zero-Install Browser Compiler</span>
-                  <span class="sb-ready-meta">{{ verifying ? "Checking…" : `${activeLangMeta.ruleCount ?? 0} rules` }}</span>
-                </div>
-                <p class="sb-ready-copy">
-                  Edit, paste, or drop any of <strong>{{ allLanguages.length }} engineering formats</strong> to run
-                  WASM GLR parsing, lint diagnostics, and domain verification locally.
-                </p>
-                <div class="sb-ready-checks">
-                  <span><MsIcon name="check" :size="12" /> Native WASM GLR parser</span>
-                  <span><MsIcon name="check" :size="12" /> LSP QuickFixes</span>
-                  <span><MsIcon name="check" :size="12" /> Live Verification</span>
-                </div>
-              </div>
-
-              <div v-else class="sb-verified-card" role="status">
-                <div class="sb-verified-top">
-                  <div class="sb-verified-title-row">
-                    <span class="sb-verified-icon" aria-hidden="true">
-                      <MsIcon name="check" :size="14" />
-                    </span>
-                    <strong class="sb-verified-heading">Verified</strong>
-                    <span class="sb-verified-sub">· No issues found</span>
-                  </div>
-                  <span class="sb-verify-dur">
-                    {{ verifying ? "Checking…" : verifyDurationMs !== null ? `${verifyDurationMs} ms` : "" }}
-                  </span>
-                </div>
-                <p v-if="activeLangMeta.role" class="sb-verified-role">
-                  <strong>{{ activeLangMeta.name }}</strong> — {{ activeLangMeta.role }}
-                </p>
-                <ul class="sb-verified-facts">
-                  <li v-for="fact in verifiedFacts" :key="fact">
-                    <MsIcon name="check" :size="12" class="sb-verified-fact-icon" />
-                    <span>{{ fact }}</span>
-                  </li>
-                </ul>
-              </div>
+              <p v-else-if="totalIssueCount > 0 && !workerError" class="sb-scope-empty">
+                No issues in this tab. Switch to <strong>All Tabs</strong> to view {{ totalIssueCount }} issue{{ totalIssueCount === 1 ? "" : "s" }}.
+              </p>
             </div>
           </div>
         </div>
@@ -2145,12 +2201,25 @@ function faultCategoryLabel(category: FaultDefinition["category"]): string {
       role="dialog"
       aria-modal="true"
       aria-labelledby="sb-confirm-modal-title"
+      data-testid="confirm-modal"
       @mousedown.self="dismissConfirmModal"
     >
       <div class="sb-modal">
         <div class="sb-modal-head">
-          <MsIcon name="alert" :size="18" class="sb-modal-icon" />
-          <h3 id="sb-confirm-modal-title" class="sb-modal-title">{{ confirmModal.title }}</h3>
+          <div class="sb-modal-title-wrap">
+            <span class="sb-modal-icon-badge" :class="{ 'is-danger': confirmModal.danger }">
+              <MsIcon name="alert" :size="16" class="sb-modal-icon" />
+            </span>
+            <h3 id="sb-confirm-modal-title" class="sb-modal-title">{{ confirmModal.title }}</h3>
+          </div>
+          <button
+            type="button"
+            class="sb-file-modal-close"
+            aria-label="Close confirmation dialog"
+            @click="dismissConfirmModal"
+          >
+            ×
+          </button>
         </div>
         <p class="sb-modal-msg">{{ confirmModal.message }}</p>
         <div class="sb-modal-actions">
@@ -2593,7 +2662,6 @@ function faultCategoryLabel(category: FaultDefinition["category"]): string {
   white-space: nowrap;
 }
 .sb-primer-trigger-ext-icon {
-  margin-left: auto;
   flex-shrink: 0;
 }
 .sb-primer-caret {
@@ -2699,8 +2767,36 @@ function faultCategoryLabel(category: FaultDefinition["category"]): string {
   white-space: nowrap;
 }
 .sb-primer-opt-ext-icon {
+  flex-shrink: 0;
+}
+.sb-primer-opt-tier {
   margin-left: auto;
   flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1.4;
+  letter-spacing: 0.02em;
+  border: 1px solid transparent;
+  white-space: nowrap;
+}
+.sb-primer-opt-tier--beta {
+  color: var(--ms-tier-beta);
+  background: var(--ms-tier-beta-bg);
+  border-color: var(--ms-tier-beta-border);
+}
+.sb-primer-opt-tier--alpha {
+  color: var(--ms-tier-alpha);
+  background: var(--ms-tier-alpha-bg);
+  border-color: var(--ms-tier-alpha-border);
+}
+.sb-primer-opt-tier--pre-alpha {
+  color: var(--ms-tier-pre-alpha);
+  background: var(--ms-tier-pre-alpha-bg);
+  border-color: var(--ms-tier-pre-alpha-border);
 }
 .sb-hint-bar {
   display: flex;
@@ -2810,7 +2906,11 @@ function faultCategoryLabel(category: FaultDefinition["category"]): string {
   border-bottom-left-radius: inherit;
   border-bottom-right-radius: inherit;
 }
+.sb-body:not(.has-diagnostics) {
+  grid-template-columns: minmax(0, 1fr);
+}
 .sb-editor-pane {
+  position: relative;
   display: flex;
   flex-direction: column;
   min-width: 0;
@@ -2818,6 +2918,67 @@ function faultCategoryLabel(category: FaultDefinition["category"]): string {
   border-right: 1px solid var(--vp-c-divider);
   border-bottom-left-radius: inherit;
   overflow: hidden;
+}
+.sb-body:not(.has-diagnostics) .sb-editor-pane {
+  border-right: none;
+  border-bottom: none;
+  border-bottom-right-radius: inherit;
+}
+.sb-lang-switch-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 45;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: color-mix(in srgb, var(--vp-c-bg) 42%, transparent);
+  backdrop-filter: blur(2px);
+}
+.sb-lang-switch-modal {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  max-width: min(360px, 90%);
+  padding: 14px 18px;
+  border-radius: 12px;
+  border: 1px solid var(--vp-c-divider);
+  background: var(--vp-c-bg-elv, var(--vp-c-bg));
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.18);
+}
+.sb-lang-switch-spinner {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+  border-radius: 999px;
+  border: 2px solid var(--vp-c-divider);
+  border-top-color: var(--ms-brand, var(--vp-c-brand-1));
+  animation: sb-lang-spin 0.75s linear infinite;
+}
+.sb-lang-switch-icon {
+  flex-shrink: 0;
+}
+.sb-lang-switch-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.sb-lang-switch-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--vp-c-text-1);
+  line-height: 1.3;
+}
+.sb-lang-switch-sub {
+  font-size: 11.5px;
+  color: var(--vp-c-text-2);
+  line-height: 1.3;
+}
+@keyframes sb-lang-spin {
+  to {
+    transform: rotate(360deg);
+  }
 }
 .sb-editor-pane :deep(.sb-embedded-workbench) {
   margin: 0 !important;
@@ -2990,47 +3151,15 @@ function faultCategoryLabel(category: FaultDefinition["category"]): string {
   background: color-mix(in srgb, var(--vp-c-brand-1) 20%, transparent);
   border-color: color-mix(in srgb, var(--vp-c-brand-1) 30%, var(--vp-c-divider));
 }
-.sb-ready-card {
-  padding: 12px;
+.sb-scope-empty {
+  margin: 4px 0 0;
+  padding: 10px 12px;
   border-radius: 8px;
   border: 1px solid var(--vp-c-divider);
   background: var(--vp-c-bg-soft);
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.sb-ready-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-.sb-ready-pill {
-  font-size: 11px;
-  font-weight: 700;
-  color: var(--vp-c-brand-1);
-}
-.sb-ready-meta {
-  font-size: 11px;
-  color: var(--vp-c-text-3);
-}
-.sb-ready-copy {
-  margin: 0;
-  font-size: 12.5px;
+  font-size: 12px;
   line-height: 1.45;
   color: var(--vp-c-text-2);
-}
-.sb-ready-checks {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px 12px;
-  font-size: 11.5px;
-  color: var(--vp-c-text-2);
-}
-.sb-ready-checks span {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
 }
 .sb-thread-box {
   padding: 6px 9px;
@@ -3210,79 +3339,6 @@ function faultCategoryLabel(category: FaultDefinition["category"]): string {
   font-family: var(--vp-font-family-mono);
   font-size: 11px;
   color: var(--vp-c-text-3);
-  flex-shrink: 0;
-}
-.sb-verified-card {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 12px 13px;
-  border-radius: 9px;
-  border: 1px solid rgba(16, 185, 129, 0.34);
-  background: rgba(16, 185, 129, 0.08);
-  color: var(--vp-c-text-1);
-}
-.sb-verified-top {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-.sb-verified-title-row {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  min-width: 0;
-  font-size: 13px;
-}
-.sb-verified-icon {
-  width: 20px;
-  height: 20px;
-  border-radius: 999px;
-  background: rgba(16, 185, 129, 0.18);
-  color: #10b981;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-}
-.sb-verified-heading {
-  font-weight: 700;
-  color: var(--vp-c-text-1);
-}
-.sb-verified-sub {
-  font-size: 12px;
-  color: var(--vp-c-text-2);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.sb-verified-role {
-  margin: 0;
-  font-size: 12px;
-  line-height: 1.4;
-  color: var(--vp-c-text-2);
-}
-.sb-verified-facts {
-  list-style: none;
-  margin: 2px 0 0;
-  padding: 8px 0 0;
-  border-top: 1px solid rgba(16, 185, 129, 0.2);
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-  font-size: 12px;
-  line-height: 1.4;
-  color: var(--vp-c-text-2);
-}
-.sb-verified-facts li {
-  display: flex;
-  align-items: flex-start;
-  gap: 6px;
-}
-.sb-verified-fact-icon {
-  color: #10b981;
-  margin-top: 2px;
   flex-shrink: 0;
 }
 .sb-tab-dirty {
@@ -3512,42 +3568,71 @@ function faultCategoryLabel(category: FaultDefinition["category"]): string {
 .sb-modal {
   width: 100%;
   max-width: 440px;
-  border-radius: 12px;
+  border-radius: 14px;
   border: 1px solid var(--vp-c-divider);
   background: var(--vp-c-bg);
   color: var(--vp-c-text-1);
-  padding: 20px 22px;
-  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.38);
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.38);
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  overflow: hidden;
 }
 .sb-modal-head {
   display: flex;
   align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 20px 12px;
+}
+.sb-modal-title-wrap {
+  display: flex;
+  align-items: center;
   gap: 10px;
+  min-width: 0;
+}
+.sb-modal-icon-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  background: rgba(245, 158, 11, 0.14);
+  color: #d97706;
+  flex-shrink: 0;
+}
+.sb-modal-icon-badge.is-danger {
+  background: rgba(239, 68, 68, 0.12);
+  color: #dc2626;
 }
 .sb-modal-icon {
-  color: #f59e0b;
   flex-shrink: 0;
 }
 .sb-modal-title {
   margin: 0;
+  padding: 0;
+  text-indent: 0;
   font-size: 15px;
-  font-weight: 700;
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: -0.01em;
   color: var(--vp-c-text-1);
 }
 .sb-modal-msg {
   margin: 0;
-  font-size: 13px;
+  padding: 0 20px 18px;
+  font-size: 13.5px;
   line-height: 1.55;
   color: var(--vp-c-text-2);
 }
 .sb-modal-actions {
   display: flex;
   justify-content: flex-end;
+  align-items: center;
   gap: 8px;
-  margin-top: 6px;
+  padding: 12px 20px;
+  border-top: 1px solid var(--vp-c-divider);
+  background: var(--vp-c-bg-alt);
 }
 .sb-btn-danger {
   background: #dc2626;
@@ -3745,6 +3830,19 @@ html.dark #polyglot-sandbox .sb-fault-option:hover {
 html.dark #polyglot-sandbox .sb-modal {
   background: #161b22;
   border-color: #30363d;
+  color: #f0f6fc;
+}
+html.dark #polyglot-sandbox .sb-modal-icon-badge {
+  background: rgba(245, 158, 11, 0.16);
+  color: #fbbf24;
+}
+html.dark #polyglot-sandbox .sb-modal-icon-badge.is-danger {
+  background: rgba(248, 81, 73, 0.16);
+  color: #f85149;
+}
+html.dark #polyglot-sandbox .sb-modal-actions {
+  background: #0d1117;
+  border-top-color: #30363d;
 }
 html.dark #polyglot-sandbox .sb-file-modal {
   background: #161b22;

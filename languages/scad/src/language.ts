@@ -146,7 +146,7 @@ const PREC = {
 export const scadLanguage = language({
   name: "scad",
   fileExtensions: [".scad"],
-  maturity: "stable",
+  maturity: "beta",
   lsp: {
     fileExtensions: [".scad"],
     icons: {

@@ -254,8 +254,8 @@ async function checkStructuralFormal(
     const stateVars = collectStateVarIndices(arena);
     const indexAnalysis = analyzeStructuralDaeIndex(arena, stateVars);
     const sig = indexAnalysis.signatureMatrix;
-    const unmatchedEqs = sig.eqIdxs.filter((_, row) => sig.rowMatch[row] === -1);
-    const unmatchedVars = sig.varIdxs.filter((_, col) => sig.colMatch[col] === -1);
+    const unmatchedEqs = sig.matchingSkipped ? [] : sig.eqIdxs.filter((_, row) => sig.rowMatch[row] === -1);
+    const unmatchedVars = sig.matchingSkipped ? [] : sig.varIdxs.filter((_, col) => sig.colMatch[col] === -1);
 
     if (unmatchedEqs.length > 0 && unmatchedVars.length > 0) {
       const eqPreview = unmatchedEqs

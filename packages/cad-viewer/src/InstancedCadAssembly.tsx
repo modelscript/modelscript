@@ -1796,7 +1796,9 @@ export function InstancedCadAssembly({
     proceduralMetaByClusterKey,
     singletonComponents,
   } = useMemo(() => {
-    const gltfComponents = components.filter((c) => !c.proceduralMesh && !c.cad.uri?.startsWith("procedural://"));
+    const gltfComponents = components.filter(
+      (c) => !c.proceduralMesh && Boolean(c.cad.uri?.trim()) && !c.cad.uri?.startsWith("procedural://"),
+    );
     const proceduralWithMesh: CadComponent[] = [];
     const proceduralWithoutMesh: CadComponent[] = [];
 

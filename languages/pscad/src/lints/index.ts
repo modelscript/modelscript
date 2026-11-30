@@ -1258,6 +1258,8 @@ export function lintPscx(project: PscxProject, options?: PscadLintOptions): Psca
         cleanDef === "nodeloop";
       const isKnownCsmf =
         cleanDef === "pi_ctlr" ||
+        cleanDef === "zpi_ctlr" ||
+        cleanDef === "zpi_ctlr" ||
         cleanDef === "realpole" ||
         cleanDef === "gain" ||
         cleanDef === "sum" ||

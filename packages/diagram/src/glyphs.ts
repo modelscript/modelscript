@@ -1630,7 +1630,7 @@ export function loadGlyph(options?: GlyphOptions): X6Markup[] {
  */
 export function csmfBlockGlyph(
   options?: GlyphOptions & {
-    kind?: "pi" | "lag" | "sum" | "gain" | "limit" | "compar" | "const" | undefined;
+    kind?: "pi" | "lag" | "sum" | "gain" | "limit" | "compar" | "const" | "pll" | undefined;
     label?: string | undefined;
   },
 ): X6Markup[] {
@@ -1716,7 +1716,9 @@ export function csmfBlockGlyph(
       ? "M 12,30 L 22,30 L 40,12 L 50,12"
       : kind === "compar"
         ? "M 12,30 L 30,30 L 30,12 L 50,12"
-        : "M 12,30 Q 24,14 50,12";
+        : kind === "pll"
+          ? "M 10,25 Q 16,13 22,25 T 34,25 T 46,25 T 54,25"
+          : "M 12,30 Q 24,14 50,12";
 
   return [
     {

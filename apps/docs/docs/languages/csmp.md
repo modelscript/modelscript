@@ -5,9 +5,9 @@ description: "IBM System/360 continuous ODE modeling & topological sorting"
 
 # CSMP / CSSL-67 (`.csmp`)
 
-**Package:** `@modelscript/csmp` · **Maturity:** `Beta` · **Extensions:** `.csmp`
+**Package:** `@modelscript/csmp` · **Maturity:** `Alpha` · **Extensions:** `.csmp`
 
-ModelScript Beta-tier language package for **CSMP/360 & CSSL-67** (IBM Continuous System Modeling Program, 1967).
+ModelScript Alpha-tier language package for **CSMP/360 & CSSL-67** (IBM Continuous System Modeling Program, 1967).
 
 ## Features
 
@@ -25,7 +25,7 @@ ModelScript Beta-tier language package for **CSMP/360 & CSSL-67** (IBM Continuou
 # Validate and lint CSMP / CSSL-67 models
 msx lint model.csmp
 
-# Run package test suite (8 suites, Beta maturity)
+# Run package test suite (8 suites, Alpha maturity)
 pnpm --filter @modelscript/csmp test
 ```
 

@@ -5,9 +5,10 @@ import { describe, it } from "node:test";
 import {
   computeMeshMassProperties,
   extractStepAssembly,
+  extractStepAssemblyWithMass,
   generateConformingStepMesh,
   stepLanguage,
-  tessellateStepSolid,
+  tessellateStepWithOcct,
 } from "../src/index.js";
 
 /**
@@ -34,6 +35,7 @@ DATA;
 #4 = PRODUCT_DEFINITION_FORMATION_WITH_SPECIFIED_SOURCE('1','',#3,.NOT_KNOWN.);
 #5 = PRODUCT_DEFINITION_CONTEXT('part definition',#1,'design');
 #6 = PRODUCT_DEFINITION('design','',#4,#5);
+#7 = PRODUCT_DEFINITION_SHAPE('','',#6);
 
 /* 8 Corner Vertices: [1..3] x [-2..2] x [0..6] */
 #10 = CARTESIAN_POINT('v000',(1.0,-2.0,0.0));
@@ -55,18 +57,24 @@ DATA;
 #27 = VERTEX_POINT('',#17);
 
 /* 12 Straight Edges */
-#30 = LINE('',#10,#11);
-#31 = LINE('',#11,#12);
-#32 = LINE('',#12,#13);
-#33 = LINE('',#13,#10);
-#34 = LINE('',#14,#15);
-#35 = LINE('',#15,#16);
-#36 = LINE('',#16,#17);
-#37 = LINE('',#17,#14);
-#38 = LINE('',#10,#14);
-#39 = LINE('',#11,#15);
-#40 = LINE('',#12,#16);
-#41 = LINE('',#13,#17);
+#200 = DIRECTION('dx',(1.0,0.0,0.0));
+#201 = DIRECTION('dy',(0.0,1.0,0.0));
+#202 = DIRECTION('dz',(0.0,0.0,1.0));
+#203 = VECTOR('',#200,1.0);
+#204 = VECTOR('',#201,1.0);
+#205 = VECTOR('',#202,1.0);
+#30 = LINE('',#10,#203);
+#31 = LINE('',#11,#204);
+#32 = LINE('',#12,#203);
+#33 = LINE('',#13,#204);
+#34 = LINE('',#14,#203);
+#35 = LINE('',#15,#204);
+#36 = LINE('',#16,#203);
+#37 = LINE('',#17,#204);
+#38 = LINE('',#10,#205);
+#39 = LINE('',#11,#205);
+#40 = LINE('',#12,#205);
+#41 = LINE('',#13,#205);
 
 #50 = EDGE_CURVE('',#20,#21,#30,.T.);
 #51 = EDGE_CURVE('',#21,#22,#31,.T.);
@@ -155,12 +163,16 @@ DATA;
 
 #130 = CLOSED_SHELL('',(#80,#90,#101,#110,#120,#129));
 #131 = MANIFOLD_SOLID_BREP('DuctSolid',#130);
+#140 = (LENGTH_UNIT() NAMED_UNIT(*) SI_UNIT($,.METRE.));
+#141 = ( GEOMETRIC_REPRESENTATION_CONTEXT(3) GLOBAL_UNIT_ASSIGNED_CONTEXT((#140)) REPRESENTATION_CONTEXT('3D','3D') );
+#142 = ADVANCED_BREP_SHAPE_REPRESENTATION('DuctRep',(#131),#141);
+#143 = SHAPE_DEFINITION_REPRESENTATION(#7,#142);
 ENDSEC;
 END-ISO-10303-21;`;
 
 describe("STEP Conforming B-Rep Surface-to-Volume CAE Mesher & Polyhedral Mass Properties", () => {
-  it("computes exact divergence-theorem volume, center of mass, and 3x3 inertia tensor on a closed B-Rep solid", () => {
-    const solidMesh = tessellateStepSolid(CLOSED_BOX_BREP_STEP);
+  it("computes exact divergence-theorem volume, center of mass, and 3x3 inertia tensor on a closed B-Rep solid", async () => {
+    const solidMesh = await tessellateStepWithOcct(CLOSED_BOX_BREP_STEP);
     assert.equal(solidMesh.faceCount, 6);
     assert.equal(solidMesh.triangleCount, 12);
 
@@ -204,15 +216,15 @@ describe("STEP Conforming B-Rep Surface-to-Volume CAE Mesher & Polyhedral Mass P
     assert.ok(Math.abs(props.crossSectionArea.xy - 8.0) < 1e-6);
   });
 
-  it("prevents false-positive centerOfMass matching on CARTESIAN_POINT names like 'combustor_inlet' or 'component_origin'", () => {
+  it("prevents false-positive centerOfMass matching on CARTESIAN_POINT names like 'combustor_inlet' or 'component_origin'", async () => {
     const stepWithCombustor = `${CLOSED_BOX_BREP_STEP.replace("ENDSEC;\nEND-ISO-10303-21;", "")}
-#200 = CARTESIAN_POINT('combustor_inlet',(999.0,-888.0,777.0));
-#201 = CARTESIAN_POINT('component_origin',(-555.0,444.0,-333.0));
-#202 = CARTESIAN_POINT('telecommunications_port',(123.0,456.0,789.0));
+#206 = CARTESIAN_POINT('combustor_inlet',(999.0,-888.0,777.0));
+#207 = CARTESIAN_POINT('component_origin',(-555.0,444.0,-333.0));
+#208 = CARTESIAN_POINT('telecommunications_port',(123.0,456.0,789.0));
 ENDSEC;
 END-ISO-10303-21;`;
 
-    const assembly = extractStepAssembly(stepWithCombustor);
+    const assembly = await extractStepAssemblyWithMass(stepWithCombustor);
     const massProp = assembly.massProperties.get("#3");
     assert.ok(massProp, "Expected mass properties for #3 (DUCT_BODY)");
     // Must equal the B-Rep polyhedral center of mass (2, 0, 3), NOT (999, -888, 777) or (-555, 444, -333)
@@ -226,7 +238,7 @@ END-ISO-10303-21;`;
 
     // Verify explicit 'centre of mass' point still overrides when intentionally specified
     const stepWithExplicitCom = `${stepWithCombustor.replace("ENDSEC;\nEND-ISO-10303-21;", "")}
-#203 = CARTESIAN_POINT('centre of mass',(2.25,0.15,3.05));
+#209 = CARTESIAN_POINT('centre of mass',(2.25,0.15,3.05));
 ENDSEC;
 END-ISO-10303-21;`;
     const assemblyExplicit = extractStepAssembly(stepWithExplicitCom);
@@ -235,8 +247,8 @@ END-ISO-10303-21;`;
     assert.deepEqual(explicitProp.centerOfMass, [2.25, 0.15, 3.05]);
   });
 
-  it("subdivides tessellated B-Rep solid into positive-Jacobian C3D4 tetrahedra and preserves ADVANCED_FACE boundary patches", () => {
-    const mesh = generateConformingStepMesh(CLOSED_BOX_BREP_STEP, {
+  it("subdivides tessellated B-Rep solid into positive-Jacobian C3D4 tetrahedra and preserves ADVANCED_FACE boundary patches", async () => {
+    const mesh = await generateConformingStepMesh(CLOSED_BOX_BREP_STEP, {
       layers: 2,
       filename: "closed_box.step",
       baseName: "closed_box",

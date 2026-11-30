@@ -472,66 +472,16 @@ export function lintOwl2Document(
     return out;
   };
 
+  const LEAF_EXPRESSION_TYPES = new Set(["IRI", "FullIRI", "AbbreviatedIRI", "DataRange", "StringLiteral"]);
+  const NON_EXPRESSION_CHILD_TYPES = new Set(["(", ")", "=", ":", "INTEGER", "Annotation"]);
   const getExpressionChildNodes = (node: GenericSyntaxNode): GenericSyntaxNode[] => {
     return getNodeChildren(node).filter((c) => {
       const raw = c.type;
-      const t = raw.startsWith('"') && raw.endsWith('"') ? raw.slice(1, -1) : raw;
-      return (
-        t !== "(" &&
-        t !== ")" &&
-        t !== "=" &&
-        t !== ":" &&
-        t !== "INTEGER" &&
-        !t.startsWith("ObjectMinCardinality") &&
-        !t.startsWith("ObjectMaxCardinality") &&
-        !t.startsWith("ObjectExactCardinality") &&
-        !t.startsWith("DataMinCardinality") &&
-        !t.startsWith("DataMaxCardinality") &&
-        !t.startsWith("DataExactCardinality") &&
-        ![
-          "Annotation",
-          "Prefix",
-          "Ontology",
-          "Import",
-          "Declaration",
-          "SubClassOf",
-          "EquivalentClasses",
-          "DisjointClasses",
-          "SubObjectPropertyOf",
-          "SubDataPropertyOf",
-          "InverseObjectProperties",
-          "DisjointObjectProperties",
-          "ObjectPropertyDomain",
-          "ObjectPropertyRange",
-          "DataPropertyDomain",
-          "DataPropertyRange",
-          "FunctionalObjectProperty",
-          "InverseFunctionalObjectProperty",
-          "ReflexiveObjectProperty",
-          "IrreflexiveObjectProperty",
-          "SymmetricObjectProperty",
-          "AsymmetricObjectProperty",
-          "TransitiveObjectProperty",
-          "FunctionalDataProperty",
-          "ObjectPropertyAssertion",
-          "DataPropertyAssertion",
-          "NegativeObjectPropertyAssertion",
-          "NegativeDataPropertyAssertion",
-          "ClassAssertion",
-          "SameIndividual",
-          "DifferentIndividuals",
-          "ObjectIntersectionOf",
-          "ObjectUnionOf",
-          "ObjectComplementOf",
-          "ObjectSomeValuesFrom",
-          "ObjectAllValuesFrom",
-          "ObjectHasSelf",
-          "ObjectHasValue",
-          "ObjectOneOf",
-          "DataSomeValuesFrom",
-          "DataAllValuesFrom",
-        ].includes(t)
-      );
+      if (raw.startsWith('"') && raw.endsWith('"')) return false;
+      if (NON_EXPRESSION_CHILD_TYPES.has(raw)) return false;
+      // Keyword tokens in the CST have no child nodes, whereas expression non-terminals have children.
+      if (!LEAF_EXPRESSION_TYPES.has(raw) && getNodeChildren(c).length === 0) return false;
+      return true;
     });
   };
 
@@ -866,7 +816,41 @@ export function lintOwl2Document(
     return "";
   };
 
+  const DATA_RANGE_NODE_TYPES = new Set([
+    "DataRange",
+    "IRI",
+    "FullIRI",
+    "AbbreviatedIRI",
+    "DatatypeRestriction",
+    "DataIntersectionOf",
+    "DataUnionOf",
+    "DataComplementOf",
+    "DataOneOf",
+  ]);
   const checkDataRangeNode = (rangeNode: GenericSyntaxNode): string => {
+    const t = rangeNode.type;
+    if (t === "DataRange") {
+      const inner = getNodeChildren(rangeNode).find((c) => DATA_RANGE_NODE_TYPES.has(c.type));
+      return inner ? checkDataRangeNode(inner) : "";
+    }
+    if (t === "DatatypeRestriction") {
+      const dtNode = getNodeChildren(rangeNode).find(
+        (c) => c.type === "IRI" || c.type === "FullIRI" || c.type === "AbbreviatedIRI",
+      );
+      return dtNode ? checkDataRangeNode(dtNode) : "";
+    }
+    if (t === "DataIntersectionOf" || t === "DataUnionOf" || t === "DataComplementOf") {
+      for (const child of getNodeChildren(rangeNode)) {
+        if (DATA_RANGE_NODE_TYPES.has(child.type)) {
+          checkDataRangeNode(child);
+        }
+      }
+      return "";
+    }
+    if (t === "DataOneOf") {
+      return "";
+    }
+
     const iri = normalizeIri(getNodeText(rangeNode, ctx), ctx);
     if (!iri) return "";
     if (!STANDARD_OWL2_DATATYPES.has(iri)) {
@@ -1118,8 +1102,13 @@ export function lintOwl2Document(
         }
         const strNode = getNodeChildren(node).find((c) => c.type === "StringLiteral");
         if (strNode && propIri) {
-          const rawVal = getNodeText(strNode, ctx);
-          const cleanVal = rawVal.startsWith('"') && rawVal.endsWith('"') ? rawVal.slice(1, -1) : rawVal;
+          const rawVal = getNodeText(strNode, ctx).trim();
+          const typedMatch = rawVal.match(/^"((?:[^"\\]|\\.)*)"(?:\^\^(?:<[^>]*>|[^\s@]+))?(?:@[a-zA-Z-]+)?$/);
+          const cleanVal = typedMatch
+            ? typedMatch[1]!
+            : rawVal.startsWith('"') && rawVal.endsWith('"')
+              ? rawVal.slice(1, -1)
+              : rawVal;
           const ranges = dataPropRanges.get(propIri) ?? [];
           for (const dt of ranges) {
             if (!isValidLexicalValueForDatatype(cleanVal, dt)) {

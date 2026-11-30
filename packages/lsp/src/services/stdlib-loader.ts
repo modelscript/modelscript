@@ -386,7 +386,6 @@ export async function loadSingleWasmEntryImpl(host: StdlibLoaderHost, entry: Was
 }
 
 export async function ensureStdlibForLanguageImpl(host: StdlibLoaderHost, langId: string): Promise<void> {
-  if (host.isDisableRemoteLookups?.() && !host.isUseLocalMsl()) return;
   const norm = langId.toLowerCase();
   if (norm === "pscad" || norm === "pscx" || norm === "pslx") {
     if (mountedLibraryMetadata.has("MASTER")) return;
@@ -404,6 +403,7 @@ export async function ensureStdlibForLanguageImpl(host: StdlibLoaderHost, langId
     }
     return;
   }
+  if (host.isDisableRemoteLookups?.() && !host.isUseLocalMsl()) return;
 
   const depName =
     norm === "modelica" || norm === "modelscript" ? "Modelica" : norm === "sysml2" || norm === "sysml" ? "SysML" : null;
@@ -439,6 +439,7 @@ export async function ensureStdlibForLanguageImpl(host: StdlibLoaderHost, langId
     host.setServerDistBase(serverDistBase);
 
     let anyMounted = false;
+    let anyLoadingNotified = false;
     await Promise.all(
       polyglotLibs.map(async (lib) => {
         const libKey = `${lib.packageName}@${lib.version}`;
@@ -484,6 +485,7 @@ export async function ensureStdlibForLanguageImpl(host: StdlibLoaderHost, langId
             }
           }
 
+          anyLoadingNotified = true;
           host.connection.sendNotification("modelscript/status", {
             state: "loading",
             message: `ModelScript (activating ${lib.packageName} standard library...)`,
@@ -550,10 +552,12 @@ export async function ensureStdlibForLanguageImpl(host: StdlibLoaderHost, langId
       host.sendProjectTreeChanged();
     }
 
-    host.connection.sendNotification("modelscript/status", {
-      state: "ready",
-      message: host.getReadyMessage(),
-    });
+    if (anyMounted || anyLoadingNotified) {
+      host.connection.sendNotification("modelscript/status", {
+        state: "ready",
+        message: host.getReadyMessage(),
+      });
+    }
     return;
   }
 
@@ -740,15 +744,18 @@ export async function ensureLanguageParserLoadedImpl(host: StdlibLoaderHost, lan
   if (serverDistBase) {
     host.setServerDistBase(serverDistBase);
   }
-  const isNode = typeof process !== "undefined" && Boolean(process.versions?.node);
-  if (!serverDistBase && !isNode) return;
-  host.ensureSharedContext();
   const langId = host.resolveNormalizedLanguageId(languageIdOrUri);
   await ensureLazyLanguagePluginLoaded(langId, {
     workspaceManager: host.workspaceManager,
     parserService: host.parserService,
     connection: host.connection,
   });
+  if (langId === "pscad" || langId === "pscx" || langId === "pslx") {
+    await ensureStdlibForLanguageImpl(host, langId);
+  }
+  const isNode = typeof process !== "undefined" && Boolean(process.versions?.node);
+  if (!serverDistBase && !isNode) return;
+  host.ensureSharedContext();
   if (!host.isParserReady(langId)) {
     const manifest = host.getManifest();
     let entry = manifest.find((m) => m.id.toLowerCase() === langId.toLowerCase());
@@ -868,6 +875,34 @@ export async function initWasmParsersImpl(
     }
 
     host.ensureSharedContext();
+
+    // Register expected stdlib dependencies before early syntax validation so
+    // unresolved-library diagnostics (e.g. Modelica.Units.SI / Modelica.*) are
+    // suppressed until the stdlib finishes loading instead of flashing false errors.
+    if (validationService && (!host.isDisableRemoteLookups?.() || host.isUseLocalMsl())) {
+      const earlyTargets = new Set<string>();
+      if (options?.initialLanguageId) {
+        earlyTargets.add(host.resolveNormalizedLanguageId(options.initialLanguageId));
+      }
+      for (const doc of host.documents.all()) {
+        earlyTargets.add(host.resolveNormalizedLanguageId(doc.languageId || doc.uri));
+      }
+      for (const dep of projectDependencies) {
+        const shouldPredeclare =
+          !host.isLazyLoadParsers() ||
+          (dep.name === "Modelica" &&
+            (earlyTargets.size === 0 || earlyTargets.has("modelica") || earlyTargets.has("modelscript"))) ||
+          (dep.name === "SysML" &&
+            (earlyTargets.size === 0 || earlyTargets.has("sysml2") || earlyTargets.has("sysml"))) ||
+          (dep.name !== "Modelica" && dep.name !== "SysML");
+        if (
+          shouldPredeclare &&
+          !validationService.declaredDependencies.some((d) => d.name === dep.name && d.version === dep.version)
+        ) {
+          validationService.declaredDependencies.push(dep);
+        }
+      }
+    }
 
     host.connection.console.info(
       `[lsp] Parser ready. Early-validating ${host.documents.all().length} open documents for syntax errors.`,

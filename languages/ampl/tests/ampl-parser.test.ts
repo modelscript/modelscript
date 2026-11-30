@@ -143,3 +143,21 @@ test("AMPL UnifiedWorkspace — indexes .mod and .dat documents", () => {
   assert.ok(getAmplModel(ws, "file:///project/transp.mod")?.vars.has("Trans"));
   assert.deepStrictEqual(getAmplData(ws, "file:///project/transp.dat")?.sets.get("ORIG"), ["GARY", "CLEV"]);
 });
+
+test("AMPL Parser — sum reduction stops before additive operators (+ / -)", () => {
+  const src = `
+    set GEN;
+    param wind_avail {1..1};
+    var p_gen {GEN, 1..1};
+    subject to Power_Balance {t in 1..1}:
+      sum {g in GEN} p_gen[g, t] + wind_avail[t] = 100;
+  `;
+  const model = parseAmplModel(src);
+  const lhs = model.constraints.get("Power_Balance")!.lhs;
+  assert.strictEqual(lhs.kind, "binary");
+  assert.strictEqual(lhs.op, "+");
+  assert.strictEqual(lhs.left.kind, "reduction");
+  assert.strictEqual(lhs.left.reduction, "sum");
+  assert.strictEqual(lhs.right.kind, "subscript");
+  assert.strictEqual(lhs.right.name, "wind_avail");
+});

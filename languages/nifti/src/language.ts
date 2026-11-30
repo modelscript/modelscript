@@ -20,7 +20,7 @@ export const niftiLanguage = language({
   polyglot: niftiPolyglotConfig,
   name: "nifti",
   fileExtensions: [".nii.json", ".nii.gz", ".nii", ".nrrd", ".nhdr"],
-  maturity: "beta",
+  maturity: "experimental",
   word: ($) => $["Identifier"]!,
   extras: () => [/[ \t\r\n]+/, /(?:#|\/\/)[^\r\n]*/, /<!--([^-]|-[^-]|--[^>])*-->/, /<\?([^?]|\?+[^?>])*\?+>/],
   lsp: {

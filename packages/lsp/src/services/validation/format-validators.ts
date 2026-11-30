@@ -5,7 +5,7 @@ import { QueryEngine, type SyntaxNode } from "@modelscript/runtime";
 import { type Connection, type Diagnostic, DiagnosticSeverity } from "vscode-languageserver";
 import type { TextDocument } from "vscode-languageserver-textdocument";
 import { LSPBridge, PositionIndex } from "../../lsp-bridge.js";
-import type { LanguagePlugin } from "../../registry/LanguageRegistry.js";
+import { globalLanguageRegistry, type LanguagePlugin } from "../../registry/LanguageRegistry.js";
 import { computeTreeEdit, isLargeXmlForWasm, isWasmTreeActiveInFacade } from "../../utils/ast-utils.js";
 import type { DocumentManager } from "../document-manager.js";
 import type { ParserService } from "../parser-service.js";
@@ -113,21 +113,24 @@ export function parseIncrementalWasmTreeImpl(
   plugin?: LanguagePlugin,
 ): IncrementalTreeLike | null {
   if (isLargeXmlForWasm(uri, text, plugin)) return null;
-  const wasmParser = plugin?.parser ?? ctx.parserService?.getParser?.(langId);
+  const matchingPlugin = plugin && plugin.id.toLowerCase() === langId.toLowerCase() ? plugin : undefined;
+  const wasmParser = matchingPlugin?.parser ?? ctx.parserService?.getParser?.(langId);
   if (!wasmParser || typeof wasmParser.parse !== "function") return null;
 
   const cached = ctx.documentManager.documentTrees.get(uri);
   const cachedTree = cached?.tree as IncrementalTreeLike | undefined;
+  const activeFacade = (matchingPlugin?.facade ?? ctx.parserService.getFacade(langId)) as
+    { lastAstRoot?: number } | undefined;
+  const cachedMatchesFacade =
+    !activeFacade || (cachedTree ? isWasmTreeActiveInFacade(cachedTree, activeFacade, uri) : false);
 
-  if (cached?.text === text && cachedTree?.rootNode && typeof cachedTree.edit === "function") {
+  if (cached?.text === text && cachedTree?.rootNode && typeof cachedTree.edit === "function" && cachedMatchesFacade) {
     return cachedTree;
   }
 
   try {
     if (cachedTree && cached?.text && cached.text !== text && typeof cachedTree.edit === "function") {
-      const activeFacade = (plugin?.facade ?? ctx.parserService.getFacade(langId)) as
-        { lastAstRoot?: number } | undefined;
-      if (!activeFacade || isWasmTreeActiveInFacade(cachedTree, activeFacade, uri)) {
+      if (cachedMatchesFacade) {
         const edit = computeTreeEdit(cached.text, text);
         cachedTree.edit(edit as never);
         const nextTree = wasmParser.parse(text, cachedTree, edit.startIndex, edit.oldEndIndex, edit.newEndIndex, uri);
@@ -303,6 +306,7 @@ export async function validatePscadDocumentImpl(
   try {
     ctx.connection.console.info(`[pscad] Validating ${textDocument.uri} (${text.length} chars)`);
     await ctx.parserService?.ensureLanguageParserLoaded?.("pscad");
+    const pscadPlugin = plugin?.id?.toLowerCase() === "pscad" ? plugin : globalLanguageRegistry.getPluginById("pscad");
     const { pscadLanguage, validatePscadDocumentCore } = await import("@modelscript/pscad");
     const workspaceDocs =
       typeof ctx.documentManager?.documents?.all === "function"
@@ -311,10 +315,10 @@ export async function validatePscadDocumentImpl(
             .filter((doc) => doc.uri !== textDocument.uri && /\.pslx($|\?|#)/i.test(doc.uri))
             .map((doc) => ({ uri: doc.uri, text: doc.getText() }))
         : [];
-    const wasmTree = parseIncrementalWasmTreeImpl(ctx, textDocument.uri, "pscad", text, plugin);
+    const wasmTree = parseIncrementalWasmTreeImpl(ctx, textDocument.uri, "pscad", text, pscadPlugin);
     const syntaxLines = new Set<number>();
     if (wasmTree?.rootNode) {
-      const { syntaxDiags } = ctx.collectSyntaxErrors(wasmTree.rootNode, textDocument, plugin);
+      const { syntaxDiags } = ctx.collectSyntaxErrors(wasmTree.rootNode, textDocument, pscadPlugin);
       for (const d of syntaxDiags) {
         syntaxLines.add(d.range.start.line);
         pscadDiagnostics.push({ ...d, source: "pscad" });

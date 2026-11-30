@@ -13,7 +13,7 @@ export const gensysLanguage = language({
   polyglot: gensysPolyglotConfig,
   name: "gensys",
   fileExtensions: [".calc", ".run", ".sub", ".geom", ".trax", ".wheel"],
-  maturity: "stable",
+  maturity: "beta",
   indexing: {
     indexFile: indexGensysDocument,
   },

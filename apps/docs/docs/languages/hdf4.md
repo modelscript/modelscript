@@ -5,9 +5,9 @@ description: "Hierarchical Data Format v4 Vgroup/SDS binary codec & heatmap view
 
 # NCSA HDF4 (`.hdf`)
 
-**Package:** `@modelscript/hdf4` · **Maturity:** `Beta` · **Extensions:** `.hdf`
+**Package:** `@modelscript/hdf4` · **Maturity:** `Alpha` · **Extensions:** `.hdf`
 
-**Maturity:** Beta · **Extensions:** `.hdf`, `.h4`, `.hdf4`, `.eos` · **Docs:** [modelscript.org/languages/hdf4](https://modelscript.org/languages/hdf4)
+**Maturity:** Alpha · **Extensions:** `.hdf`, `.h4`, `.hdf4`, `.eos` · **Docs:** [modelscript.org/languages/hdf4](https://modelscript.org/languages/hdf4)
 
 Native **NCSA HDF4 (Hierarchical Data Format v4, 1987)** scientific data container, DDL schema language, binary DDH/DD codec, NASA EOS-HDF swath/grid standard library, and interactive SVG/React visualization package for ModelScript. Features full big-endian HDF4 binary encoding/decoding (4-byte magic `0x0e031301`, DDH/DD tag-ref-offset-length descriptor blocks, `DFTAG_NDG`/`DFTAG_SD`/`DFTAG_VG`/`DFTAG_VH`/`DFTAG_VS`), WASM GLR parser for HDF4 DDL/SDS textual schemas, Vgroup hierarchy traversal, N-D SDS slicing & statistics, direct linear-memory `DAEBuilder` lowering, 17 domain lint rules (`HDF1001`–`HDF5006`), NetCDF CDL & CSV projections, and an interactive React + SVG viewer/editor panel (`Hdf4Panel`).
 
@@ -61,7 +61,7 @@ Native **NCSA HDF4 (Hierarchical Data Format v4, 1987)** scientific data contain
 # Validate and lint NCSA HDF4 files
 msx lint sample.hdf
 
-# Run package test suite (8 suites, Beta maturity)
+# Run package test suite (8 suites, Alpha maturity)
 pnpm --filter @modelscript/hdf4 test
 ```
 

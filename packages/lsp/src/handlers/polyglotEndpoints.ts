@@ -23,7 +23,9 @@ import {
   type TextDocuments,
 } from "vscode-languageserver";
 import type { TextDocument } from "vscode-languageserver-textdocument";
+import { ensureLazyLanguagePluginLoaded } from "../registry/core-plugins.js";
 import { globalLanguageRegistry, type LanguagePlugin } from "../registry/LanguageRegistry.js";
+import type { WorkspaceManager } from "../services/workspace-manager.js";
 import { applyStackedFaults } from "../utils/fault-catalog.js";
 import {
   isIdentContCode,
@@ -1133,6 +1135,12 @@ export function registerPolyglotEndpoints(
         let rootNode: SyntaxNode | null = null;
         let parsedTree: { rootNode?: unknown; delete?: () => void } | null = null;
         try {
+          if (!globalLanguageRegistry.getPluginById(langSlug)) {
+            await ensureLazyLanguagePluginLoaded(langSlug, {
+              workspaceManager: workspaceManager as unknown as WorkspaceManager,
+              connection,
+            });
+          }
           const plugin = globalLanguageRegistry.getPluginById(langSlug);
           const parser = plugin?.parser;
           if (parser && typeof parser.parse === "function") {

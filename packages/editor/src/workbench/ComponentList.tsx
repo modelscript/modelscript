@@ -337,7 +337,8 @@ const ComponentList = React.memo(function ComponentList(props: ComponentListProp
   }
 
   const validComponents = components.filter((c) => {
-    if (!c.id || c.id.startsWith("__diagram_") || c.id.startsWith("solder_dot_")) return false;
+    if (!c.id || c.id.startsWith("__diagram_") || c.id.startsWith("solder_dot_") || c.id.startsWith("wire_crossing_"))
+      return false;
     // Exclude synthetic junction dots or nodes without properties
     const shape = "shape" in c && typeof c.shape === "string" ? c.shape : undefined;
     if (!c.properties || shape === "circle") return false;

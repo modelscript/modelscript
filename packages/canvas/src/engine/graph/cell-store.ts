@@ -69,7 +69,12 @@ export function addNodeToGraph<TGraph extends UnifiedCellHost<UnifiedCell>>(
   if (data["locked"]) flags |= SceneNodeFlags.LOCKED;
   if (data["portal"]) flags |= SceneNodeFlags.PORTAL;
   if (data["widget"]) flags |= SceneNodeFlags.WIDGET;
-  if (node.id.startsWith("solder_dot_") || node.id.startsWith("__") || node.id === "diagram_background") {
+  if (
+    node.id.startsWith("solder_dot_") ||
+    node.id.startsWith("wire_crossing_") ||
+    node.id.startsWith("__") ||
+    node.id === "diagram_background"
+  ) {
     flags |= SceneNodeFlags.EPHEMERAL;
   }
 

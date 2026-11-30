@@ -728,7 +728,7 @@ export function CadModel({
             sectionSplit={sectionSplit}
             showEdges={showEdges}
           />
-        ) : !component.cad.uri.startsWith("procedural://") ? (
+        ) : Boolean(component.cad.uri?.trim()) && !component.cad.uri.startsWith("procedural://") ? (
           <Suspense fallback={null}>
             <GltfMeshObject url={url} solidPlane={solidPlane} showEdges={showEdges} dark={dark} ghost={ghost} />
           </Suspense>

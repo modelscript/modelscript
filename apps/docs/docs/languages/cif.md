@@ -5,7 +5,7 @@ description: "Caltech Intermediate Form IC mask layout & MOSIS SCMOS DRC"
 
 # CIF 2.0 (`.cif`)
 
-**Package:** `@modelscript/cif` · **Maturity:** `Beta` · **Extensions:** `.cif`
+**Package:** `@modelscript/cif` · **Maturity:** `Alpha` · **Extensions:** `.cif`
 
 Caltech Intermediate Form 2.0 (CIF, 1979) IC Mask Layout language package for ModelScript (**Beta** tier).
 
@@ -36,7 +36,7 @@ npm test
 # Validate and lint CIF 2.0 models
 msx lint model.cif
 
-# Run package test suite (8 suites, Beta maturity)
+# Run package test suite (8 suites, Alpha maturity)
 pnpm --filter @modelscript/cif test
 ```
 

@@ -92,18 +92,19 @@ describe("Workspace Language Discovery & Extension Generator", () => {
     const langSection = configSections.find((s: any) => s.title?.includes("Languages")) ?? configSections[0];
     const langProps = langSection.properties;
     assert.ok(langProps["modelscript.languages.maturityTier"]);
+    assert.strictEqual(langProps["modelscript.languages.maturityTier"].default, "experimental");
     assert.ok(langProps["modelscript.languages.modelica.enabled"]);
     assert.ok(
-      langProps["modelscript.languages.modelica.enabled"].markdownDescription.includes("🟢 Stable"),
-      "Modelica should be labeled 🟢 Stable",
+      langProps["modelscript.languages.modelica.enabled"].markdownDescription.includes("🟡 Beta"),
+      "Modelica (alpha package tier) should be labeled 🟡 Beta",
     );
     assert.ok(
-      langProps["modelscript.languages.fea.enabled"].markdownDescription.includes("🟡 Beta"),
-      "FEA should be labeled 🟡 Beta",
+      langProps["modelscript.languages.fea.enabled"].markdownDescription.includes("🧪 Experimental"),
+      "FEA (pre-alpha package tier) should be labeled 🧪 Experimental",
     );
     assert.ok(
       langProps["modelscript.languages.touchstone.enabled"].markdownDescription.includes("🟡 Beta"),
-      "Touchstone should be labeled 🟡 Beta",
+      "Touchstone (alpha package tier) should be labeled 🟡 Beta",
     );
   });
 
@@ -118,8 +119,8 @@ describe("Workspace Language Discovery & Extension Generator", () => {
       Object.keys(loaded).length >= 160,
       `Expected >=160 workspace languages, got ${Object.keys(loaded).length}`,
     );
-    assert.strictEqual(DEFAULT_LANGUAGE_MATURITY["modelica"], "stable");
-    assert.strictEqual(DEFAULT_LANGUAGE_MATURITY["fea"], "beta");
+    assert.strictEqual(DEFAULT_LANGUAGE_MATURITY["modelica"], "beta");
+    assert.strictEqual(DEFAULT_LANGUAGE_MATURITY["fea"], "experimental");
     assert.strictEqual(DEFAULT_LANGUAGE_MATURITY["las"], "experimental");
     assert.strictEqual(DEFAULT_LANGUAGE_MATURITY["sysml"], DEFAULT_LANGUAGE_MATURITY["sysml2"]);
   });

@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { tessellateStepWithOcct } from "./occt-tessellator.js";
 import {
   computeMeshMassProperties,
-  tessellateStepSolid,
   type StepFacePatch,
   type StepMeshMassProperties,
   type StepSolidMesh,
   type Vec3,
-} from "./occ.js";
+} from "./step-utils.js";
 
 export interface StepCaeMesherOptions {
   /** Circumferential/parametric subdivision count for curved B-Rep edges and surfaces (default: 12). */
@@ -126,10 +126,10 @@ function formatIdRows(ids: number[], perLine = 16): string {
  * from an ISO 10303-21 STEP B-Rep model, preserving named `ADVANCED_FACE` topological patches as
  * `.inp` `*NSET`/`*ELSET` sets and `.su2` `MARKER_TAG=` boundary markers.
  */
-export function generateConformingStepMesh(
+export async function generateConformingStepMesh(
   stepTextOrMesh: string | StepSolidMesh,
   options?: StepCaeMesherOptions,
-): ConformingStepMeshResult {
+): Promise<ConformingStepMeshResult> {
   const stepText = typeof stepTextOrMesh === "string" ? stepTextOrMesh : "";
   const lengthScale = stepText && /SI_UNIT\s*\(\s*\.MILLI\.\s*,\s*\.METRE\.\s*\)/i.test(stepText) ? 1e-3 : 1.0;
   const segments = Math.max(8, options?.segments ?? 12);
@@ -142,7 +142,7 @@ export function generateConformingStepMesh(
   const baseName = options?.baseName ?? (filename.replace(/\.[^/.]+$/, "").replace(/[^a-zA-Z0-9_]/g, "_") || "part");
 
   const solidMesh =
-    typeof stepTextOrMesh === "string" ? tessellateStepSolid(stepTextOrMesh, { segments }) : stepTextOrMesh;
+    typeof stepTextOrMesh === "string" ? await tessellateStepWithOcct(stepTextOrMesh, { segments }) : stepTextOrMesh;
 
   const hasBrepFaces = solidMesh.triangleCount > 0 && solidMesh.faces.length > 0;
 

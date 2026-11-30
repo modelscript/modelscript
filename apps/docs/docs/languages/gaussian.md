@@ -5,9 +5,9 @@ description: "Quantum chemistry input, NeRF Z-matrix & vibrational modes"
 
 # Gaussian Input (`.gjf`)
 
-**Package:** `@modelscript/gaussian` · **Maturity:** `Beta` · **Extensions:** `.gjf`
+**Package:** `@modelscript/gaussian` · **Maturity:** `Alpha` · **Extensions:** `.gjf`
 
-ModelScript **Beta**-tier language package for **Gaussian Input** (`.gjf` / `.com`) and **Internal Z-Matrix** quantum chemistry specifications (1970–present).
+ModelScript **Alpha**-tier language package for **Gaussian Input** (`.gjf` / `.com`) and **Internal Z-Matrix** quantum chemistry specifications (1970–present).
 
 ## Capabilities
 
@@ -27,7 +27,7 @@ ModelScript **Beta**-tier language package for **Gaussian Input** (`.gjf` / `.co
 # Validate and lint Gaussian Input models
 msx lint model.gjf
 
-# Run package test suite (8 suites, Beta maturity)
+# Run package test suite (8 suites, Alpha maturity)
 pnpm --filter @modelscript/gaussian test
 ```
 

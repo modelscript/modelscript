@@ -119,21 +119,26 @@ export function extractPrimaryModelicaClassName(code: string): string | null {
 // ────────────────────────────────────────────────────────────────────
 
 /** Notify the LSP that a document was opened. */
-export async function didOpen(uri: string, text: string, languageId = "modelica"): Promise<void> {
+export async function didOpen(uri: string, text: string, languageId?: string): Promise<void> {
+  const inferred = inferLanguageIdFromUri(uri);
+  const effectiveLangId =
+    !languageId || (languageId === "modelica" && inferred && inferred !== "modelica" && inferred !== "modelscript")
+      ? (inferred ?? "modelica")
+      : languageId;
   const existing = openedDocuments.get(uri);
-  if (existing && existing.text === text && existing.languageId === languageId) {
+  if (existing && existing.text === text && existing.languageId === effectiveLangId) {
     return;
   }
-  const languageChanged = Boolean(existing && existing.languageId !== languageId);
-  openedDocuments.set(uri, { text, languageId });
-  const c = await lsp(languageId);
+  const languageChanged = Boolean(existing && existing.languageId !== effectiveLangId);
+  openedDocuments.set(uri, { text, languageId: effectiveLangId });
+  const c = await lsp(effectiveLangId);
   if (languageChanged) {
     c.sendNotification("textDocument/didClose", {
       textDocument: { uri },
     });
   }
   c.sendNotification("textDocument/didOpen", {
-    textDocument: { uri, languageId, version: nextVersion(uri), text },
+    textDocument: { uri, languageId: effectiveLangId, version: nextVersion(uri), text },
   });
 }
 
@@ -1259,6 +1264,7 @@ export interface StepMeshEditorResult {
   id: number;
   name: string;
   type?: string | undefined;
+  color?: readonly number[] | undefined;
   vertices: number[] | Float32Array;
   normals: number[] | Float32Array;
   indices: number[] | Uint32Array;

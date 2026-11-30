@@ -5,7 +5,7 @@ description: "Geophysical seismic EBCDIC/IBM-float codec, NMO & FFT solver"
 
 # SEG-Y (`.sgy`)
 
-**Package:** `@modelscript/segy` · **Maturity:** `Beta` · **Extensions:** `.sgy`
+**Package:** `@modelscript/segy` · **Maturity:** `Alpha` · **Extensions:** `.sgy`
 
 SEG-Y Rev 0 / Rev 1 (Society of Exploration Geophysicists Seismic Data Format, 1975 / 2002) compiler, binary/textual codec, seismic signal processing solver, DAE lowering engine, cleanroom standard library, and LSP services for ModelScript.
 
@@ -31,7 +31,7 @@ SEG-Y Rev 0 / Rev 1 (Society of Exploration Geophysicists Seismic Data Format, 1
 # Validate and lint SEG-Y models
 msx lint model.sgy
 
-# Run package test suite (8 suites, Beta maturity)
+# Run package test suite (8 suites, Alpha maturity)
 pnpm --filter @modelscript/segy test
 ```
 

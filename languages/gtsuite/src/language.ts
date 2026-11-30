@@ -13,7 +13,7 @@ export const gtsuiteLanguage = language({
   polyglot: gtsuitePolyglotConfig,
   name: "gtsuite",
   fileExtensions: [".gtm", ".gtd", ".gtx", ".gt"],
-  maturity: "experimental",
+  maturity: "beta",
   lsp: {
     fileExtensions: [".gtm", ".gtd", ".gtx", ".gt"],
   },

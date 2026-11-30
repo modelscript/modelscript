@@ -444,4 +444,126 @@ Ontology(
       "Expected Salsa QueryEngine runAllLintsAsync to surface O5003 unsatisfiable-class",
     );
   });
+
+  it("produces zero diagnostics on AvionicsSafetyOntology.owl (EquivalentClasses + ObjectIntersectionOf + DatatypeRestriction + typed DataPropertyAssertion)", () => {
+    const src = `Prefix(:=<http://modelscript.org/ontologies/avionics#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+
+Ontology(<http://modelscript.org/ontologies/avionics>
+  Declaration(Class(:AvionicsLRU))
+  Declaration(Class(:FlightControlComputer))
+  Declaration(Class(:InertialSensor))
+  Declaration(Class(:Actuator))
+  Declaration(Class(:ElectroHydrostaticActuator))
+  Declaration(Class(:ControlSurface))
+  Declaration(Class(:DataBus))
+  Declaration(Class(:ARINC429Bus))
+  Declaration(Class(:SafetyCriticalChannel))
+  Declaration(Class(:RedundantFlightChannel))
+  Declaration(Class(:FastLoopChannel))
+
+  Declaration(ObjectProperty(:commandsActuator))
+  Declaration(ObjectProperty(:commandedBy))
+  Declaration(ObjectProperty(:readsSensor))
+  Declaration(ObjectProperty(:mechanicallyDrives))
+  Declaration(ObjectProperty(:controlsSurface))
+  Declaration(ObjectProperty(:poweredByBus))
+  Declaration(ObjectProperty(:propagatesFaultTo))
+  Declaration(DataProperty(:loopLatencyMs))
+  Declaration(DataProperty(:mtbfHours))
+  Declaration(DataProperty(:busRateKbps))
+
+  SubClassOf(:FlightControlComputer :AvionicsLRU)
+  SubClassOf(:InertialSensor :AvionicsLRU)
+  SubClassOf(:Actuator :AvionicsLRU)
+  SubClassOf(:ElectroHydrostaticActuator :Actuator)
+  SubClassOf(:ARINC429Bus :DataBus)
+
+  DisjointClasses(:FlightControlComputer :InertialSensor :Actuator :DataBus :ControlSurface)
+
+  InverseObjectProperties(:commandsActuator :commandedBy)
+  FunctionalObjectProperty(:poweredByBus)
+  TransitiveObjectProperty(:propagatesFaultTo)
+  AsymmetricObjectProperty(:mechanicallyDrives)
+  SubObjectPropertyOf(ObjectPropertyChain(:commandsActuator :mechanicallyDrives) :controlsSurface)
+
+  ObjectPropertyDomain(:commandsActuator :FlightControlComputer)
+  ObjectPropertyRange(:commandsActuator :Actuator)
+  ObjectPropertyDomain(:readsSensor :FlightControlComputer)
+  ObjectPropertyRange(:readsSensor :InertialSensor)
+  ObjectPropertyDomain(:mechanicallyDrives :Actuator)
+  ObjectPropertyRange(:mechanicallyDrives :ControlSurface)
+  DataPropertyDomain(:loopLatencyMs :FlightControlComputer)
+  DataPropertyRange(:loopLatencyMs xsd:double)
+  DataPropertyDomain(:mtbfHours :AvionicsLRU)
+  DataPropertyRange(:mtbfHours xsd:double)
+
+  EquivalentClasses(
+    :SafetyCriticalChannel
+    ObjectIntersectionOf(
+      :FlightControlComputer
+      ObjectSomeValuesFrom(:controlsSurface :ControlSurface)
+    )
+  )
+
+  EquivalentClasses(
+    :RedundantFlightChannel
+    ObjectIntersectionOf(
+      :FlightControlComputer
+      ObjectMinCardinality(2 :readsSensor :InertialSensor)
+      ObjectSomeValuesFrom(:commandsActuator :ElectroHydrostaticActuator)
+    )
+  )
+
+  EquivalentClasses(
+    :FastLoopChannel
+    ObjectIntersectionOf(
+      :FlightControlComputer
+      DataSomeValuesFrom(:loopLatencyMs DatatypeRestriction(xsd:double xsd:maxInclusive "10.0"^^xsd:double))
+    )
+  )
+
+  Declaration(NamedIndividual(:FCC_Primary))
+  Declaration(NamedIndividual(:FCC_Backup))
+  Declaration(NamedIndividual(:IMU_A))
+  Declaration(NamedIndividual(:IMU_B))
+  Declaration(NamedIndividual(:EHA_AileronL))
+  Declaration(NamedIndividual(:AileronSurfaceL))
+  Declaration(NamedIndividual(:Bus_28V_A))
+  Declaration(NamedIndividual(:Bus_28V_B))
+
+  DifferentIndividuals(:IMU_A :IMU_B)
+  DifferentIndividuals(:Bus_28V_A :Bus_28V_B)
+
+  ClassAssertion(:FlightControlComputer :FCC_Primary)
+  ClassAssertion(:FlightControlComputer :FCC_Backup)
+  ClassAssertion(:InertialSensor :IMU_A)
+  ClassAssertion(:InertialSensor :IMU_B)
+  ClassAssertion(:ElectroHydrostaticActuator :EHA_AileronL)
+  ClassAssertion(:ControlSurface :AileronSurfaceL)
+  ClassAssertion(:ARINC429Bus :Bus_28V_A)
+  ClassAssertion(:ARINC429Bus :Bus_28V_B)
+
+  ObjectPropertyAssertion(:readsSensor :FCC_Primary :IMU_A)
+  ObjectPropertyAssertion(:readsSensor :FCC_Primary :IMU_B)
+  ObjectPropertyAssertion(:commandsActuator :FCC_Primary :EHA_AileronL)
+  ObjectPropertyAssertion(:mechanicallyDrives :EHA_AileronL :AileronSurfaceL)
+  ObjectPropertyAssertion(:poweredByBus :FCC_Primary :Bus_28V_A)
+  ObjectPropertyAssertion(:poweredByBus :FCC_Backup :Bus_28V_B)
+  ObjectPropertyAssertion(:propagatesFaultTo :Bus_28V_A :FCC_Primary)
+  DataPropertyAssertion(:loopLatencyMs :FCC_Primary "4.2"^^xsd:double)
+  DataPropertyAssertion(:mtbfHours :FCC_Primary "42000.0"^^xsd:double)
+)`;
+
+    const root = parseFss(src);
+    const diags = lintOwl2Document(root, src);
+    assert.deepStrictEqual(
+      diags,
+      [],
+      `Expected 0 diagnostics on AvionicsSafetyOntology.owl, got: ${JSON.stringify(diags, null, 2)}`,
+    );
+  });
 });

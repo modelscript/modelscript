@@ -1616,7 +1616,9 @@ export default function CadViewer({
               ? "#383e48"
               : "#dde2e9"
             : isEcadScene
-              ? "#22252a"
+              ? dark
+                ? "#22252a"
+                : "#e8edf3"
               : dark
                 ? "#1a1a2e"
                 : "#f0f4f8",

@@ -85,6 +85,7 @@ export function registerSystemsScientificPlugins(workspaceManager: WorkspaceMana
     validate: validateAmpl,
     actionHandlers: amplActionHandlers,
     customHandlers: {
+      validate: (doc: DocInput) => validateAmpl(docText(doc), docUri(doc)),
       complete: (offset: number, text: string) => toCompletionItems(getAmplCompletions(text, offset)),
       definition: (offset: number, text: string, uri?: string) => getAmplDefinition(text, offset, uri),
       references: (offset: number, text: string, uri?: string) => getAmplReferences(text, offset, uri),

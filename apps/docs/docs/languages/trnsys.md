@@ -5,9 +5,9 @@ description: "Transient solar, thermal storage & building component decks"
 
 # TRNSYS (`.dck`)
 
-**Package:** `@modelscript/trnsys` · **Maturity:** `Beta` · **Extensions:** `.dck`
+**Package:** `@modelscript/trnsys` · **Maturity:** `Alpha` · **Extensions:** `.dck`
 
-ModelScript **Beta**-tier language package for **TRNSYS** (Transient System Simulation Tool `.dck` Deck, 1975).
+ModelScript **Alpha**-tier language package for **TRNSYS** (Transient System Simulation Tool `.dck` Deck, 1975).
 
 ## Features
 
@@ -27,7 +27,7 @@ ModelScript **Beta**-tier language package for **TRNSYS** (Transient System Simu
 # Validate and lint TRNSYS models
 msx lint model.dck
 
-# Run package test suite (8 suites, Beta maturity)
+# Run package test suite (8 suites, Alpha maturity)
 pnpm --filter @modelscript/trnsys test
 ```
 

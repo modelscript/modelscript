@@ -13,7 +13,7 @@ export const LANGUAGE_TILES: LanguageTileDescriptor[] = [
     ext: ".msx",
     group: "core",
     tone: "teal",
-    tier: "beta",
+    tier: "alpha",
     role: "Polyglot Kernel & Coordination DSL",
     summary:
       "Typed struct, constant, and functional orchestration kernel coordinating cross-domain physics, contracts, and solvers.",
@@ -28,7 +28,7 @@ export const LANGUAGE_TILES: LanguageTileDescriptor[] = [
     ext: ".mo",
     group: "core",
     tone: "teal",
-    tier: "beta",
+    tier: "alpha",
     role: "Acausal Multi-Physics DAE Modeling",
     summary:
       "Continuous-time differential-algebraic equation (DAE) modeling with full Modelica Standard Library schematic diagrams and CVODE/IDA solvers.",
@@ -43,7 +43,7 @@ export const LANGUAGE_TILES: LanguageTileDescriptor[] = [
     ext: ".sysml",
     group: "core",
     tone: "indigo",
-    tier: "beta",
+    tier: "alpha",
     role: "Systems Architecture & Requirements",
     summary:
       "OMG SysML v2 textual architecture definitions, ports, connections, state machines, and formal requirement satisfaction.",
@@ -73,7 +73,7 @@ export const LANGUAGE_TILES: LanguageTileDescriptor[] = [
     ext: ".ssd",
     group: "core",
     tone: "emerald",
-    tier: "beta",
+    tier: "alpha",
     role: "Co-Simulation Architecture",
     summary:
       "Modelica Association System Structure and Parameterization (SSP) multi-FMU co-simulation topology and master orchestration.",
@@ -88,7 +88,7 @@ export const LANGUAGE_TILES: LanguageTileDescriptor[] = [
     ext: ".owl",
     group: "core",
     tone: "rose",
-    tier: "beta",
+    tier: "alpha",
     role: "Ontological Reasoning & Units",
     summary:
       "W3C OWL 2 Functional-Style ontologies with tableau description logic consistency checking, subsumption, and SI unit verification.",
@@ -103,7 +103,7 @@ export const LANGUAGE_TILES: LanguageTileDescriptor[] = [
     ext: ".oscal.json",
     group: "core",
     tone: "indigo",
-    tier: "alpha",
+    tier: "pre-alpha",
     role: "Cyber-Physical Security & Continuous ATO",
     summary:
       "NIST SP 800-53 Rev 5 and SP 800-82 Rev 3 OT/ICS System Security Plans, profile resolution, CPS compliance auditing, and POA&M tracking.",
@@ -133,7 +133,7 @@ export const LANGUAGE_TILES: LanguageTileDescriptor[] = [
     ext: ".aml",
     group: "robotics",
     tone: "teal",
-    tier: "alpha",
+    tier: "pre-alpha",
     role: "Smart Manufacturing CAEX Topology & Virtual Commissioning",
     summary:
       "IEC 62714 CAEX 2.15/3.0 Product-Process-Resource (PPR) hierarchies, 6-DOF frames, PLCopen/COLLADA links, and closed-loop virtual commissioning.",
@@ -150,7 +150,7 @@ export const LANGUAGE_TILES: LanguageTileDescriptor[] = [
     ext: ".step",
     group: "geometry",
     tone: "indigo",
-    tier: "beta",
+    tier: "alpha",
     role: "B-Rep Solid CAD & Multibody Extraction",
     summary:
       "ISO 10303-21 AP203/AP214/AP242 boundary-representation CAD assemblies with 3D viewport inspection and multibody inertia extraction.",
@@ -165,7 +165,7 @@ export const LANGUAGE_TILES: LanguageTileDescriptor[] = [
     ext: ".scad",
     group: "geometry",
     tone: "teal",
-    tier: "beta",
+    tier: "alpha",
     role: "Parametric Constructive Solid Geometry",
     summary:
       "Programmatic CSG solid modeling with port tagging for automated FEA structural supports and CFD boundary patches.",
@@ -180,7 +180,7 @@ export const LANGUAGE_TILES: LanguageTileDescriptor[] = [
     ext: ".cfg",
     group: "geometry",
     tone: "sky",
-    tier: "beta",
+    tier: "pre-alpha",
     role: "Computational Fluid Dynamics",
     summary:
       "RANS/LES aerodynamic and thermal fluid configuration decks with flowfield convergence verification and reduced-order drag polars.",
@@ -195,7 +195,7 @@ export const LANGUAGE_TILES: LanguageTileDescriptor[] = [
     ext: ".inp",
     group: "geometry",
     tone: "amber",
-    tier: "beta",
+    tier: "pre-alpha",
     role: "Finite Element Structural Analysis",
     summary:
       "3D structural and thermal finite element input decks with nodal mesh inspection, von Mises stress slicing, and safety-margin contracts.",
@@ -210,7 +210,7 @@ export const LANGUAGE_TILES: LanguageTileDescriptor[] = [
     ext: ".3mf",
     group: "geometry",
     tone: "emerald",
-    tier: "alpha",
+    tier: "pre-alpha",
     role: "Additive Manufacturing & Surgical Guides",
     summary:
       "3MF Consortium XML mesh packages with watertight 2-manifold Euler-Poincare verification, overhang support checks, and surgical guide QA.",
@@ -227,7 +227,7 @@ export const LANGUAGE_TILES: LanguageTileDescriptor[] = [
     ext: ".csv",
     group: "integration",
     tone: "emerald",
-    tier: "beta",
+    tier: "alpha",
     role: "Time-Series & Lookup Table Ingestion",
     summary:
       "Structured experimental time-series trajectories and CombiTimeTable lookup datasets with interactive plotting and schema validation.",
@@ -242,7 +242,7 @@ export const LANGUAGE_TILES: LanguageTileDescriptor[] = [
     ext: ".c",
     group: "integration",
     tone: "sky",
-    tier: "beta",
+    tier: "alpha",
     role: "Flight Software & Control Laws",
     summary:
       "MISRA-checked embedded C control algorithms with symbolic execution, formal safety verification, and Modelica external function bindings.",
@@ -257,7 +257,7 @@ export const LANGUAGE_TILES: LanguageTileDescriptor[] = [
     ext: ".f90",
     group: "integration",
     tone: "indigo",
-    tier: "alpha",
+    tier: "pre-alpha",
     role: "Scientific & Legacy Physics Kernels",
     summary:
       "Fortran 90/95/2008 numerical subroutines and scientific physics kernels with automatic DAE lowering and dimensional audits.",
@@ -289,7 +289,7 @@ export const LANGUAGE_TILES: LanguageTileDescriptor[] = [
     ext: ".roc",
     group: "aerospace",
     tone: "rose",
-    tier: "pre-alpha",
+    tier: "alpha",
     role: "Liquid Rocket Engine Cycle Balance",
     summary:
       "Cryogenic turbopump, regenerative cooling jacket, preburner, and thrust chamber thermodynamic cycle decks.",
@@ -319,7 +319,7 @@ export const LANGUAGE_TILES: LanguageTileDescriptor[] = [
     ext: ".ez5",
     group: "aerospace",
     tone: "indigo",
-    tier: "pre-alpha",
+    tier: "alpha",
     role: "Aerospace Flight Controls & Hydraulics",
     summary: "Multi-rate aerospace flight control, thermal management, and environmental control block diagrams.",
     capabilities: STANDARD_CAPABILITIES,
@@ -335,7 +335,7 @@ export const LANGUAGE_TILES: LanguageTileDescriptor[] = [
     ext: ".arxml",
     group: "automotive",
     tone: "emerald",
-    tier: "alpha",
+    tier: "pre-alpha",
     role: "Automotive E/E Software Architecture",
     summary:
       "AUTOSAR ARXML software components (SWCs), sender-receiver/client-server ports, periodic timing events, and runnable schedules.",
@@ -365,7 +365,7 @@ export const LANGUAGE_TILES: LanguageTileDescriptor[] = [
     ext: ".gtm",
     group: "automotive",
     tone: "amber",
-    tier: "pre-alpha",
+    tier: "alpha",
     role: "1D Engine, xEV & Thermal Propulsion",
     summary:
       "1D compressible gas dynamics, turbocharged internal combustion cylinders, battery thermal circuits, and crank-angle simulation.",
@@ -474,7 +474,7 @@ export const LANGUAGE_TILES: LanguageTileDescriptor[] = [
     ext: ".dss",
     group: "power",
     tone: "emerald",
-    tier: "alpha",
+    tier: "pre-alpha",
     role: "Unbalanced Distribution Grids & DERs",
     summary:
       "Multi-phase unbalanced distribution feeders, step voltage regulators, rooftop solar PV inverters, and ANSI C84.1 voltage profile audits.",
@@ -491,7 +491,7 @@ export const LANGUAGE_TILES: LanguageTileDescriptor[] = [
     ext: ".opi",
     group: "oil-gas",
     tone: "teal",
-    tier: "pre-alpha",
+    tier: "alpha",
     role: "Multiphase Subsea Flow Assurance",
     summary:
       "Three-field gas-oil-water transient multiphase flowlines, terrain-induced slugging, hydrate subcooling margins, and API RP 14E erosion.",
@@ -506,7 +506,7 @@ export const LANGUAGE_TILES: LanguageTileDescriptor[] = [
     ext: ".lps",
     group: "oil-gas",
     tone: "sky",
-    tier: "pre-alpha",
+    tier: "alpha",
     role: "Transmission Pipeline Hydraulics",
     summary:
       "High-pressure natural gas and liquid transmission networks, centrifugal compressor stations, linepack inventory, and surge transients.",
@@ -538,7 +538,7 @@ export const LANGUAGE_TILES: LanguageTileDescriptor[] = [
     ext: ".r5",
     group: "nuclear",
     tone: "rose",
-    tier: "pre-alpha",
+    tier: "alpha",
     role: "Nuclear Reactor Thermal-Hydraulics",
     summary:
       "Two-fluid non-equilibrium reactor coolant loops, six-group point reactor kinetics, heat structures, and 10 CFR 50.46 PCT safety limits.",
@@ -572,7 +572,7 @@ export const LANGUAGE_TILES: LanguageTileDescriptor[] = [
     ext: ".cir",
     group: "electronics",
     tone: "indigo",
-    tier: "beta",
+    tier: "alpha",
     role: "Analog & Mixed-Signal Circuit Simulation",
     summary:
       "Modified Nodal Analysis (MNA) circuit netlists with DC operating point, AC frequency sweep, transient integration, and floating-node lints.",
@@ -587,7 +587,7 @@ export const LANGUAGE_TILES: LanguageTileDescriptor[] = [
     ext: ".va",
     group: "electronics",
     tone: "teal",
-    tier: "beta",
+    tier: "pre-alpha",
     role: "Compact Semiconductor Device Modeling",
     summary:
       "Behavioral analog compact device models (`V(p,n) <+ ...`) with symbolic Jacobian differentiation and Modelica connector lowering.",
@@ -634,7 +634,7 @@ export const LANGUAGE_TILES: LanguageTileDescriptor[] = [
     ext: ".urdf",
     group: "robotics",
     tone: "emerald",
-    tier: "beta",
+    tier: "alpha",
     role: "Robotic Manipulator Kinematics & Dynamics",
     summary:
       "Articulated robot links, inertial tensors, revolute/prismatic joints, positive-definite triangle-inequality checks, and multibody lowering.",
@@ -649,7 +649,7 @@ export const LANGUAGE_TILES: LanguageTileDescriptor[] = [
     ext: ".st",
     group: "robotics",
     tone: "teal",
-    tier: "alpha",
+    tier: "pre-alpha",
     role: "Industrial PLC Control & Structured Text",
     summary:
       "IEC 61131-3 Structured Text programs, Function Block Diagrams, scan-cycle execution, and formal safety interlock verification.",
@@ -758,7 +758,7 @@ export const LANGUAGE_TILES: LanguageTileDescriptor[] = [
     ext: ".cti",
     group: "process",
     tone: "amber",
-    tier: "pre-alpha",
+    tier: "alpha",
     role: "Chemical Kinetics, Thermodynamics & Combustion",
     summary:
       "Gas-phase and surface elementary reaction mechanisms, NASA-7 polynomial continuity checks, and stiff Arrhenius kinetics.",
@@ -788,7 +788,7 @@ export const LANGUAGE_TILES: LanguageTileDescriptor[] = [
     ext: ".smi",
     group: "process",
     tone: "emerald",
-    tier: "pre-alpha",
+    tier: "alpha",
     role: "Cheminformatics & Molecular Graph Topology",
     summary:
       "OpenSMILES molecular line notation with organic-subset valence checks, Huckel aromaticity, and Lipinski Rule-of-Five descriptors.",
@@ -925,7 +925,7 @@ export const LANGUAGE_TILES: LanguageTileDescriptor[] = [
     ext: ".ctl",
     group: "life-sciences",
     tone: "amber",
-    tier: "pre-alpha",
+    tier: "alpha",
     role: "Pharmacometrics & Population PK/PD",
     summary:
       "NONMEM-compatible control streams (`$PROBLEM`, `$PK`, `$DES`, `$THETA`, `$OMEGA`, `$SIGMA`) with ADVAN/TRANS validation and compartment ODEs.",
@@ -940,7 +940,7 @@ export const LANGUAGE_TILES: LanguageTileDescriptor[] = [
     ext: ".osim",
     group: "life-sciences",
     tone: "emerald",
-    tier: "alpha",
+    tier: "pre-alpha",
     role: "Musculoskeletal Multibody & Hill Muscle Dynamics",
     summary:
       "OpenSim 4.x anatomical bodies, kinematic joints, Hill-type muscle-tendon actuators (`Thelen2003Muscle`), and inverse dynamics.",
@@ -955,7 +955,7 @@ export const LANGUAGE_TILES: LanguageTileDescriptor[] = [
     ext: ".feb",
     group: "life-sciences",
     tone: "amber",
-    tier: "alpha",
+    tier: "pre-alpha",
     role: "Nonlinear Soft-Tissue & Biphasic FEA",
     summary:
       "FEBio 4.0 hyperelastic (`Mooney-Rivlin`, `Ogden`, `Holzapfel-Gasser-Ogden`), viscoelastic, and biphasic poroelastic soft-tissue FEA.",

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { computeMeshMassProperties, tessellateStepSolid } from "./occ.js";
+import { tessellateStepWithOcct } from "./occt-tessellator.js";
 import type {
   StepAssemblyEdge,
   StepAssemblyModel,
@@ -14,11 +14,14 @@ import type {
   StepToleranceType,
 } from "./physical-data.js";
 import { scanStepEntities } from "./schema.js";
+import { computeMeshMassProperties, type StepSolidMesh, type StepTessellationOptions } from "./step-utils.js";
 
 /**
  * Extract assembly hierarchy, placements, kinematics, mass properties, and 3D PMI from STEP text.
+ * When `precomputedMesh` (e.g. from OCCT) is supplied, closed-mesh divergence-theorem mass properties
+ * are computed for B-Rep solids lacking explicit STEP mass declarations.
  */
-export function extractStepAssembly(text: string): StepAssemblyModel {
+export function extractStepAssembly(text: string, precomputedMesh?: StepSolidMesh): StepAssemblyModel {
   const parts = new Map<string, StepPart>();
   const edges: StepAssemblyEdge[] = [];
   const joints: StepKinematicJoint[] = [];
@@ -519,10 +522,12 @@ export function extractStepAssembly(text: string): StepAssemblyModel {
     }
   }
 
-  // Compute exact closed-mesh polyhedral divergence-theorem mass properties when B-Rep geometry is present
-  const solidMesh = tessellateStepSolid(text);
+  // Compute exact closed-mesh polyhedral divergence-theorem mass properties when precomputed B-Rep mesh is present
+  const solidMesh = precomputedMesh;
   const meshMassProps =
-    solidMesh.triangleCount > 0 ? computeMeshMassProperties(solidMesh, { lengthScale, density: 2700.0 }) : undefined;
+    solidMesh && solidMesh.triangleCount > 0
+      ? computeMeshMassProperties(solidMesh, { lengthScale, density: 2700.0 })
+      : undefined;
 
   // Bind extracted mass properties to each associated part
   if (perPartAccum.size > 0) {
@@ -560,7 +565,7 @@ export function extractStepAssembly(text: string): StepAssemblyModel {
           : { I_11: 1.0, I_22: 1.0, I_33: 1.0, I_21: 0, I_31: 0, I_32: 0 }),
       volume: unassignedVolume ?? (meshMassProps && meshMassProps.volume > 0 ? meshMassProps.volume : 0.001),
     });
-  } else if (meshMassProps && meshMassProps.volume > 0) {
+  } else if (meshMassProps && meshMassProps.volume > 0 && solidMesh) {
     const targetPartIds = parts.size > 0 ? [...parts.keys()] : [defaultPartId];
     for (let idx = 0; idx < targetPartIds.length; idx++) {
       const partId = targetPartIds[idx]!;
@@ -707,4 +712,16 @@ export function extractStepAssembly(text: string): StepAssemblyModel {
   }
 
   return { parts, edges, joints, massProperties, tolerances, datums, datumSystems };
+}
+
+/**
+ * Async variant of {@link extractStepAssembly} that tessellates B-Rep geometry via OpenCascade
+ * (`occt-import-js`) first so closed-mesh volume, center of mass, and inertia tensors are exact.
+ */
+export async function extractStepAssemblyWithMass(
+  text: string,
+  options?: StepTessellationOptions & { serverDistBase?: string | null },
+): Promise<StepAssemblyModel> {
+  const solidMesh = await tessellateStepWithOcct(text, options);
+  return extractStepAssembly(text, solidMesh.triangleCount > 0 ? solidMesh : undefined);
 }

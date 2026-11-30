@@ -5,9 +5,9 @@ description: "Gridded binary meteorology, geostrophic wind & geographic heatmap 
 
 # WMO GRIB Ed. 1 (`.grb`)
 
-**Package:** `@modelscript/grib` · **Maturity:** `Beta` · **Extensions:** `.grb`
+**Package:** `@modelscript/grib` · **Maturity:** `Alpha` · **Extensions:** `.grb`
 
-**Maturity:** Beta · **Extensions:** `.grb`, `.grib`, `.grib1` · **Docs:** [modelscript.org/languages/grib](https://modelscript.org/languages/grib)
+**Maturity:** Alpha · **Extensions:** `.grb`, `.grib`, `.grib1` · **Docs:** [modelscript.org/languages/grib](https://modelscript.org/languages/grib)
 
 Native **WMO GRIB Edition 1 (FM 92-VIII Ext. GRIB, 1985)** Gridded Binary Meteorological Format package for ModelScript. Features a native WebAssembly GLR parser for textual GRIB1 descriptor dumps, a full binary GRIB Edition 1 stream encoder/decoder (Section 0 Indicator, Section 1 PDS, Section 2 Lat/Lon GDS, Section 3 BMS bitmap, Section 4 BDS with IBM System/360 32-bit floating-point reference value and arbitrary-width bit-packing, and Section 5 `7777` trailer), meteorological diagnostics (geostrophic wind, hypsometric barometric thickness, area-weighted global mean), direct `DAEBuilder` atmospheric primitive-equation lowering, NetCDF CDL & CSV projections, WMO Table 2/3 cleanroom standard library, LSP services, and an interactive React + SVG geographic heatmap/isobar/wind-barb viewer (`GribPanel`).
 
@@ -87,7 +87,7 @@ Native **WMO GRIB Edition 1 (FM 92-VIII Ext. GRIB, 1985)** Gridded Binary Meteor
 # Validate and lint WMO GRIB Ed. 1 files
 msx lint sample.grb
 
-# Run package test suite (8 suites, Beta maturity)
+# Run package test suite (8 suites, Alpha maturity)
 pnpm --filter @modelscript/grib test
 ```
 

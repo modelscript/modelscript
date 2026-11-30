@@ -20,7 +20,7 @@ export const energyplusLanguage = language({
   polyglot: energyplusPolyglotConfig,
   name: "energyplus",
   fileExtensions: [".idf", ".epjson"],
-  maturity: "experimental",
+  maturity: "beta",
   indexing: {
     indexFile: indexEnergyPlusDocument,
     canIndex: canIndexEnergyPlus,

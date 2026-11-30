@@ -2064,9 +2064,9 @@ export function extractEmtNetlist(project: PscxProject, options?: { fastLint?: b
         // Constant-impedance load: balanced wye, parallel R and L per phase from the node to ground,
         // sized at nominal PO/QO, VBO (line-to-line) and FR.
         const num = (k: string): number => parseFloat(String(p[k] ?? ""));
-        const poMw = paramInUnit(cmp.parameters, ["PO"], "MW");
-        const qoMvar = paramInUnit(cmp.parameters, ["QO"], "MVAR");
-        const vboKv = paramInUnit(cmp.parameters, ["VBO"], "kV");
+        const poMw = paramInUnit(cmp.parameters, ["PO", "P", "P0"], "MW");
+        const qoMvar = paramInUnit(cmp.parameters, ["QO", "Q", "Q0"], "MVAR");
+        const vboKv = paramInUnit(cmp.parameters, ["VBO", "V", "V0", "Vbase", "Vnom"], "kV");
         const po = (poMw ?? NaN) * 1e6;
         const qo = (qoMvar ?? NaN) * 1e6;
         const vb = (vboKv ?? NaN) * 1e3;
@@ -2610,6 +2610,7 @@ export function extractEmtNetlist(project: PscxProject, options?: { fastLint?: b
         });
       } else if (
         defn.endsWith(":pi_ctlr") ||
+        defn.endsWith(":zpi_ctlr") ||
         defn.endsWith(":pi") ||
         defn.endsWith(":gain") ||
         defn.endsWith(":sum") ||

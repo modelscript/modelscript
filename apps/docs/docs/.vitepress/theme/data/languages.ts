@@ -82,7 +82,7 @@ const ALL_LANGUAGES: LanguageInfo[] = [
     ext: ".msx",
     role: "Native systems modeling & query language",
     group: "core",
-    tier: "beta",
+    tier: "alpha",
   },
   {
     slug: "modelica",
@@ -91,7 +91,7 @@ const ALL_LANGUAGES: LanguageInfo[] = [
     ext: ".mo",
     role: "Acausal multi-domain physics",
     group: "core",
-    tier: "beta",
+    tier: "alpha",
   },
   {
     slug: "ampl",
@@ -100,7 +100,7 @@ const ALL_LANGUAGES: LanguageInfo[] = [
     ext: ".mod, .dat, .run, .nl, .mps",
     role: "Mathematical programming & optimization (LP, MILP, NLP)",
     group: "core",
-    tier: "beta",
+    tier: "alpha",
   },
   {
     slug: "sysml2",
@@ -109,7 +109,7 @@ const ALL_LANGUAGES: LanguageInfo[] = [
     ext: ".sysml",
     role: "Systems architecture & requirements",
     group: "core",
-    tier: "beta",
+    tier: "alpha",
   },
   {
     slug: "reqif",
@@ -118,7 +118,7 @@ const ALL_LANGUAGES: LanguageInfo[] = [
     ext: ".reqif",
     role: "Requirements interchange & contract entailment",
     group: "core",
-    tier: "beta",
+    tier: "alpha",
   },
   {
     slug: "magicdraw",
@@ -127,7 +127,7 @@ const ALL_LANGUAGES: LanguageInfo[] = [
     ext: ".mdzip",
     role: "SysML 1.x / UML 2.x archive inspection, diagrams & SysML v2 migration",
     group: "core",
-    tier: "beta",
+    tier: "alpha",
   },
   {
     slug: "oscal",
@@ -136,7 +136,7 @@ const ALL_LANGUAGES: LanguageInfo[] = [
     ext: ".oscal.json",
     role: "Cyber-physical security controls & SP 800-53 assessment",
     group: "core",
-    tier: "alpha",
+    tier: "pre-alpha",
   },
   {
     slug: "ssp",
@@ -145,7 +145,7 @@ const ALL_LANGUAGES: LanguageInfo[] = [
     ext: ".ssp",
     role: "FMU system structure & parameterization",
     group: "core",
-    tier: "beta",
+    tier: "alpha",
   },
   {
     slug: "owl2",
@@ -154,7 +154,7 @@ const ALL_LANGUAGES: LanguageInfo[] = [
     ext: ".owl",
     role: "Ontologies & description-logic reasoning",
     group: "core",
-    tier: "beta",
+    tier: "alpha",
   },
   {
     slug: "sparql",
@@ -163,7 +163,7 @@ const ALL_LANGUAGES: LanguageInfo[] = [
     ext: ".rq, .sparql",
     role: "RDF knowledge-graph & digital-thread semantic queries",
     group: "core",
-    tier: "alpha",
+    tier: "pre-alpha",
   },
 
   // ── Geometry & continuum ────────────────────────────────────────────────
@@ -174,7 +174,7 @@ const ALL_LANGUAGES: LanguageInfo[] = [
     ext: ".step",
     role: "B-Rep CAD assemblies & AP242 PMI",
     group: "geometry",
-    tier: "beta",
+    tier: "alpha",
   },
   {
     slug: "qif",
@@ -183,7 +183,7 @@ const ALL_LANGUAGES: LanguageInfo[] = [
     ext: ".qif",
     role: "ASME Y14.5 / ISO 1101 GD&T metrology & SPC capability",
     group: "geometry",
-    tier: "beta",
+    tier: "alpha",
   },
   {
     slug: "scad",
@@ -192,7 +192,7 @@ const ALL_LANGUAGES: LanguageInfo[] = [
     ext: ".scad",
     role: "Parametric constructive solid geometry",
     group: "geometry",
-    tier: "beta",
+    tier: "alpha",
   },
   {
     slug: "cfd",
@@ -201,7 +201,7 @@ const ALL_LANGUAGES: LanguageInfo[] = [
     ext: ".su2",
     role: "Computational fluid dynamics meshes",
     group: "geometry",
-    tier: "alpha",
+    tier: "pre-alpha",
   },
   {
     slug: "fea",
@@ -210,7 +210,7 @@ const ALL_LANGUAGES: LanguageInfo[] = [
     ext: ".inp",
     role: "Finite-element structural analysis",
     group: "geometry",
-    tier: "alpha",
+    tier: "pre-alpha",
   },
   {
     slug: "usd",
@@ -230,7 +230,7 @@ const ALL_LANGUAGES: LanguageInfo[] = [
     ext: ".csv",
     role: "Time-series & sensor logs",
     group: "integration",
-    tier: "beta",
+    tier: "alpha",
   },
   {
     slug: "c",
@@ -239,7 +239,7 @@ const ALL_LANGUAGES: LanguageInfo[] = [
     ext: ".c",
     role: "Numerical & embedded C integration",
     group: "integration",
-    tier: "beta",
+    tier: "alpha",
   },
   {
     slug: "fortran",
@@ -248,7 +248,7 @@ const ALL_LANGUAGES: LanguageInfo[] = [
     ext: ".f90",
     role: "Legacy scientific subroutines",
     group: "integration",
-    tier: "alpha",
+    tier: "pre-alpha",
   },
 
   // ── Aerospace & defense ─────────────────────────────────────────────────
@@ -259,7 +259,7 @@ const ALL_LANGUAGES: LanguageInfo[] = [
     ext: ".xml",
     role: "6-DOF flight dynamics",
     group: "aerospace",
-    tier: "beta",
+    tier: "alpha",
   },
   {
     slug: "rocets",
@@ -268,7 +268,7 @@ const ALL_LANGUAGES: LanguageInfo[] = [
     ext: ".roc",
     role: "Liquid rocket engine transients",
     group: "aerospace",
-    tier: "beta",
+    tier: "alpha",
   },
   {
     slug: "ccsds",
@@ -277,7 +277,7 @@ const ALL_LANGUAGES: LanguageInfo[] = [
     ext: ".xtce",
     role: "Astrodynamics & spacecraft telemetry",
     group: "aerospace",
-    tier: "beta",
+    tier: "alpha",
   },
   {
     slug: "easy5",
@@ -286,7 +286,7 @@ const ALL_LANGUAGES: LanguageInfo[] = [
     ext: ".ez5",
     role: "Dynamic simulation & linear control",
     group: "aerospace",
-    tier: "beta",
+    tier: "alpha",
   },
   {
     slug: "twentysim",
@@ -295,7 +295,7 @@ const ALL_LANGUAGES: LanguageInfo[] = [
     ext: ".emx",
     role: "Multi-domain Bond Graphs & SIDOPS simulation",
     group: "aerospace",
-    tier: "beta",
+    tier: "alpha",
   },
 
   // ── Automotive & mobility ───────────────────────────────────────────────
@@ -306,7 +306,7 @@ const ALL_LANGUAGES: LanguageInfo[] = [
     ext: ".arxml",
     role: "Classic & Adaptive software architecture",
     group: "automotive",
-    tier: "alpha",
+    tier: "pre-alpha",
   },
   {
     slug: "simulink",
@@ -315,7 +315,7 @@ const ALL_LANGUAGES: LanguageInfo[] = [
     ext: ".slx",
     role: "Block diagrams & control systems",
     group: "automotive",
-    tier: "beta",
+    tier: "alpha",
   },
   {
     slug: "gtsuite",
@@ -324,7 +324,7 @@ const ALL_LANGUAGES: LanguageInfo[] = [
     ext: ".gtm",
     role: "Engine, powertrain & thermal flow",
     group: "automotive",
-    tier: "beta",
+    tier: "alpha",
   },
   {
     slug: "opendrive",
@@ -333,7 +333,7 @@ const ALL_LANGUAGES: LanguageInfo[] = [
     ext: ".xodr",
     role: "Road network geometry",
     group: "automotive",
-    tier: "beta",
+    tier: "alpha",
   },
   {
     slug: "openscenario",
@@ -342,7 +342,7 @@ const ALL_LANGUAGES: LanguageInfo[] = [
     ext: ".xosc",
     role: "Driving scenarios & RSS safety margins",
     group: "automotive",
-    tier: "beta",
+    tier: "alpha",
   },
   {
     slug: "gtfs",
@@ -351,7 +351,7 @@ const ALL_LANGUAGES: LanguageInfo[] = [
     ext: ".gtfs, .zip",
     role: "Transit schedules & fleet electrification power",
     group: "automotive",
-    tier: "alpha",
+    tier: "pre-alpha",
   },
 
   // ── Rail ────────────────────────────────────────────────────────────────
@@ -362,7 +362,7 @@ const ALL_LANGUAGES: LanguageInfo[] = [
     ext: ".calc",
     role: "Railway vehicle dynamics & track",
     group: "rail",
-    tier: "beta",
+    tier: "alpha",
   },
   {
     slug: "simpack",
@@ -371,7 +371,7 @@ const ALL_LANGUAGES: LanguageInfo[] = [
     ext: ".spck",
     role: "Spatial multibody dynamics",
     group: "rail",
-    tier: "beta",
+    tier: "alpha",
   },
 
   // ── Power systems & grid ────────────────────────────────────────────────
@@ -382,7 +382,7 @@ const ALL_LANGUAGES: LanguageInfo[] = [
     ext: ".pscx",
     role: "Electromagnetic transients (EMT)",
     group: "power",
-    tier: "beta",
+    tier: "alpha",
   },
   {
     slug: "psse",
@@ -391,7 +391,7 @@ const ALL_LANGUAGES: LanguageInfo[] = [
     ext: ".raw, .dyr",
     role: "Transmission power flow & transient stability",
     group: "power",
-    tier: "beta",
+    tier: "alpha",
   },
   {
     slug: "powerfactory",
@@ -400,7 +400,7 @@ const ALL_LANGUAGES: LanguageInfo[] = [
     ext: ".dz, .pfd, .dsl",
     role: "Node-breaker power flow, IEC 60909 short-circuit & RMS/EMT",
     group: "power",
-    tier: "beta",
+    tier: "alpha",
   },
   {
     slug: "pslf",
@@ -409,7 +409,7 @@ const ALL_LANGUAGES: LanguageInfo[] = [
     ext: ".epc, .dyd",
     role: "WECC bulk transmission power flow & dynamic models",
     group: "power",
-    tier: "beta",
+    tier: "alpha",
   },
   {
     slug: "cgmes",
@@ -418,7 +418,7 @@ const ALL_LANGUAGES: LanguageInfo[] = [
     ext: ".xml, .rdf",
     role: "ENTSO-E IEC 61970 transmission grid exchange & topology",
     group: "power",
-    tier: "beta",
+    tier: "alpha",
   },
   {
     slug: "opendss",
@@ -427,7 +427,7 @@ const ALL_LANGUAGES: LanguageInfo[] = [
     ext: ".dss",
     role: "Unbalanced distribution & DER hosting",
     group: "power",
-    tier: "alpha",
+    tier: "pre-alpha",
   },
   {
     slug: "ocpp",
@@ -436,7 +436,7 @@ const ALL_LANGUAGES: LanguageInfo[] = [
     ext: ".ocpp, .json",
     role: "EV smart charging & transformer load management",
     group: "power",
-    tier: "alpha",
+    tier: "pre-alpha",
   },
   {
     slug: "openadr",
@@ -445,7 +445,7 @@ const ALL_LANGUAGES: LanguageInfo[] = [
     ext: ".oadr, .xml, .json",
     role: "Automated demand response & peak shaving",
     group: "power",
-    tier: "alpha",
+    tier: "pre-alpha",
   },
   {
     slug: "tough",
@@ -454,7 +454,7 @@ const ALL_LANGUAGES: LanguageInfo[] = [
     ext: ".tgh, .dat",
     role: "Geothermal reservoir & wellbore flashing thermodynamics",
     group: "power",
-    tier: "beta",
+    tier: "alpha",
   },
   {
     slug: "matpower",
@@ -463,7 +463,7 @@ const ALL_LANGUAGES: LanguageInfo[] = [
     ext: ".m",
     role: "Power flow & optimal power flow (OPF)",
     group: "power",
-    tier: "alpha",
+    tier: "pre-alpha",
   },
   {
     slug: "comtrade",
@@ -472,7 +472,7 @@ const ALL_LANGUAGES: LanguageInfo[] = [
     ext: ".cfg, .dat, .cff",
     role: "Digital fault recorder & transient disturbance analysis",
     group: "power",
-    tier: "beta",
+    tier: "alpha",
   },
   {
     slug: "scl",
@@ -481,7 +481,7 @@ const ALL_LANGUAGES: LanguageInfo[] = [
     ext: ".scd, .cid, .ssd, .xml",
     role: "Substation automation, GOOSE & Sampled Values dataflow",
     group: "power",
-    tier: "beta",
+    tier: "alpha",
   },
   {
     slug: "atp",
@@ -490,7 +490,7 @@ const ALL_LANGUAGES: LanguageInfo[] = [
     ext: ".atp, .dat",
     role: "Electromagnetic transient program card decks",
     group: "power",
-    tier: "beta",
+    tier: "alpha",
   },
   {
     slug: "dnp3",
@@ -499,7 +499,7 @@ const ALL_LANGUAGES: LanguageInfo[] = [
     ext: ".xml, .json, .dnp3",
     role: "Utility digital twin & SCADA deadband telemetry",
     group: "power",
-    tier: "alpha",
+    tier: "pre-alpha",
   },
   {
     slug: "oneliner",
@@ -508,7 +508,7 @@ const ALL_LANGUAGES: LanguageInfo[] = [
     ext: ".olx, .dxt",
     role: "Short-circuit fault currents & TOC protection coordination",
     group: "power",
-    tier: "beta",
+    tier: "alpha",
   },
   {
     slug: "sel",
@@ -517,7 +517,7 @@ const ALL_LANGUAGES: LanguageInfo[] = [
     ext: ".rdb, .rcf, .sel, .txt",
     role: "Schweitzer relay settings, SELogic & 50/51/21 protection",
     group: "power",
-    tier: "beta",
+    tier: "alpha",
   },
   {
     slug: "c37118",
@@ -535,7 +535,7 @@ const ALL_LANGUAGES: LanguageInfo[] = [
     ext: ".sxst, .cyme",
     role: "Distribution network load flow, hosting capacity & protection",
     group: "power",
-    tier: "alpha",
+    tier: "pre-alpha",
   },
   {
     slug: "gridlabd",
@@ -544,7 +544,7 @@ const ALL_LANGUAGES: LanguageInfo[] = [
     ext: ".glm",
     role: "Agent-based distribution grid & transactive energy simulation",
     group: "power",
-    tier: "alpha",
+    tier: "pre-alpha",
   },
   {
     slug: "iec104",
@@ -562,7 +562,7 @@ const ALL_LANGUAGES: LanguageInfo[] = [
     ext: ".pol, .loa, .plscadd",
     role: "Overhead transmission line sag-tension & structure clearances",
     group: "power",
-    tier: "alpha",
+    tier: "pre-alpha",
   },
   {
     slug: "powerworld",
@@ -571,7 +571,7 @@ const ALL_LANGUAGES: LanguageInfo[] = [
     ext: ".aux, .cdf",
     role: "Transmission power flow, contingency screening & OPF",
     group: "power",
-    tier: "alpha",
+    tier: "pre-alpha",
   },
   {
     slug: "pypsa",
@@ -580,7 +580,7 @@ const ALL_LANGUAGES: LanguageInfo[] = [
     ext: ".pypsa, .pypsa.json",
     role: "Sector-coupled power & energy system capacity expansion",
     group: "power",
-    tier: "alpha",
+    tier: "pre-alpha",
   },
   {
     slug: "rtds",
@@ -589,7 +589,7 @@ const ALL_LANGUAGES: LanguageInfo[] = [
     ext: ".dft, .rtds",
     role: "Real-time digital simulator EMT drafts & HIL models",
     group: "power",
-    tier: "alpha",
+    tier: "pre-alpha",
   },
 
   // ── Oil, gas & subsurface ───────────────────────────────────────────────
@@ -600,7 +600,7 @@ const ALL_LANGUAGES: LanguageInfo[] = [
     ext: ".opi, .genkey",
     role: "Transient multiphase flow assurance",
     group: "oil-gas",
-    tier: "beta",
+    tier: "alpha",
   },
   {
     slug: "lps",
@@ -609,7 +609,7 @@ const ALL_LANGUAGES: LanguageInfo[] = [
     ext: ".lps",
     role: "Gas & liquid pipeline hydraulics",
     group: "oil-gas",
-    tier: "beta",
+    tier: "alpha",
   },
   {
     slug: "eclipse",
@@ -618,7 +618,7 @@ const ALL_LANGUAGES: LanguageInfo[] = [
     ext: ".data",
     role: "Reservoir engineering",
     group: "oil-gas",
-    tier: "alpha",
+    tier: "pre-alpha",
   },
   {
     slug: "las",
@@ -638,7 +638,7 @@ const ALL_LANGUAGES: LanguageInfo[] = [
     ext: ".r5, .inp",
     role: "Reactor thermal-hydraulics & kinetics",
     group: "nuclear",
-    tier: "beta",
+    tier: "alpha",
   },
 
   // ── Marine & offshore ───────────────────────────────────────────────────
@@ -649,7 +649,7 @@ const ALL_LANGUAGES: LanguageInfo[] = [
     ext: ".sima",
     role: "Marine operations & riser dynamics",
     group: "marine",
-    tier: "alpha",
+    tier: "pre-alpha",
   },
 
   // ── Electronics & semiconductors ────────────────────────────────────────
@@ -660,7 +660,7 @@ const ALL_LANGUAGES: LanguageInfo[] = [
     ext: ".cir",
     role: "Analog circuit simulation",
     group: "electronics",
-    tier: "beta",
+    tier: "alpha",
   },
   {
     slug: "atopile",
@@ -669,7 +669,7 @@ const ALL_LANGUAGES: LanguageInfo[] = [
     ext: ".ato",
     role: "Code-first electronic hardware & PCB design",
     group: "electronics",
-    tier: "beta",
+    tier: "alpha",
   },
   {
     slug: "kicad",
@@ -678,7 +678,7 @@ const ALL_LANGUAGES: LanguageInfo[] = [
     ext: ".kicad_pcb, .kicad_sch, .kicad_sym, .kicad_mod",
     role: "PCB layouts, schematics, footprints & DRC/DFM verification",
     group: "electronics",
-    tier: "beta",
+    tier: "alpha",
   },
   {
     slug: "verilog-a",
@@ -687,7 +687,7 @@ const ALL_LANGUAGES: LanguageInfo[] = [
     ext: ".va, .vams",
     role: "Analog compact device models",
     group: "electronics",
-    tier: "alpha",
+    tier: "pre-alpha",
   },
   {
     slug: "ibis",
@@ -696,7 +696,7 @@ const ALL_LANGUAGES: LanguageInfo[] = [
     ext: ".ibs",
     role: "I/O buffer behavioral models",
     group: "electronics",
-    tier: "beta",
+    tier: "alpha",
   },
   {
     slug: "touchstone",
@@ -705,7 +705,7 @@ const ALL_LANGUAGES: LanguageInfo[] = [
     ext: ".sNp",
     role: "RF & signal-integrity S-parameters",
     group: "electronics",
-    tier: "beta",
+    tier: "alpha",
   },
   {
     slug: "optical",
@@ -714,7 +714,7 @@ const ALL_LANGUAGES: LanguageInfo[] = [
     ext: ".sor",
     role: "OTDR trace analytics & DWDM transmission",
     group: "electronics",
-    tier: "alpha",
+    tier: "pre-alpha",
   },
   {
     slug: "ran",
@@ -723,7 +723,7 @@ const ALL_LANGUAGES: LanguageInfo[] = [
     ext: ".adf, .pat",
     role: "Antenna 3D patterns, RF MPE safety & microwave links",
     group: "electronics",
-    tier: "alpha",
+    tier: "pre-alpha",
   },
   {
     slug: "fiber",
@@ -732,7 +732,7 @@ const ALL_LANGUAGES: LanguageInfo[] = [
     ext: ".geojson",
     role: "Fiber strand tracing, NESC pole loading & OTDR GIS fault location",
     group: "electronics",
-    tier: "beta",
+    tier: "alpha",
   },
 
   // ── Robotics & industrial automation ────────────────────────────────────
@@ -743,7 +743,7 @@ const ALL_LANGUAGES: LanguageInfo[] = [
     ext: ".urdf",
     role: "Robot kinematics & dynamics",
     group: "robotics",
-    tier: "beta",
+    tier: "alpha",
   },
   {
     slug: "plcopen",
@@ -752,7 +752,7 @@ const ALL_LANGUAGES: LanguageInfo[] = [
     ext: ".st",
     role: "PLC control software",
     group: "robotics",
-    tier: "alpha",
+    tier: "pre-alpha",
   },
   {
     slug: "automationml",
@@ -761,7 +761,7 @@ const ALL_LANGUAGES: LanguageInfo[] = [
     ext: ".aml",
     role: "CAEX mechatronic plant hierarchy & virtual commissioning",
     group: "robotics",
-    tier: "alpha",
+    tier: "pre-alpha",
   },
   {
     slug: "adams",
@@ -770,7 +770,7 @@ const ALL_LANGUAGES: LanguageInfo[] = [
     ext: ".adm",
     role: "Mechanical system dynamics",
     group: "robotics",
-    tier: "beta",
+    tier: "alpha",
   },
 
   // ── Buildings & civil infrastructure ────────────────────────────────────
@@ -781,7 +781,7 @@ const ALL_LANGUAGES: LanguageInfo[] = [
     ext: ".idf",
     role: "Building energy & HVAC",
     group: "buildings",
-    tier: "beta",
+    tier: "alpha",
   },
   {
     slug: "epanet",
@@ -790,7 +790,7 @@ const ALL_LANGUAGES: LanguageInfo[] = [
     ext: ".inp",
     role: "Pressurized water distribution",
     group: "buildings",
-    tier: "beta",
+    tier: "alpha",
   },
   {
     slug: "swmm",
@@ -799,7 +799,7 @@ const ALL_LANGUAGES: LanguageInfo[] = [
     ext: ".inp",
     role: "Stormwater & urban drainage",
     group: "buildings",
-    tier: "beta",
+    tier: "alpha",
   },
   {
     slug: "hec-ras",
@@ -808,7 +808,7 @@ const ALL_LANGUAGES: LanguageInfo[] = [
     ext: ".g01, .g02, .rasgeo",
     role: "River basin & open-channel hydraulics",
     group: "buildings",
-    tier: "alpha",
+    tier: "pre-alpha",
   },
   {
     slug: "modflow",
@@ -817,7 +817,7 @@ const ALL_LANGUAGES: LanguageInfo[] = [
     ext: ".dis, .dis6, .npf, .wel",
     role: "Regional groundwater aquifers & 3D Darcy flow",
     group: "buildings",
-    tier: "alpha",
+    tier: "pre-alpha",
   },
   {
     slug: "landgem",
@@ -826,7 +826,7 @@ const ALL_LANGUAGES: LanguageInfo[] = [
     ext: ".landgem, .lfg, .biogas",
     role: "Solid waste methane decay & landfill biogas CHP",
     group: "buildings",
-    tier: "alpha",
+    tier: "pre-alpha",
   },
   {
     slug: "hec-hms",
@@ -835,7 +835,7 @@ const ALL_LANGUAGES: LanguageInfo[] = [
     ext: ".basin, .hms",
     role: "Precipitation runoff, SCS-CN excess & Muskingum routing",
     group: "buildings",
-    tier: "beta",
+    tier: "alpha",
   },
   {
     slug: "waterml",
@@ -844,7 +844,7 @@ const ALL_LANGUAGES: LanguageInfo[] = [
     ext: ".waterml, .wml2, .xml",
     role: "Streamflow telemetry & stage-discharge rating curves",
     group: "buildings",
-    tier: "beta",
+    tier: "alpha",
   },
   {
     slug: "asm",
@@ -853,7 +853,7 @@ const ALL_LANGUAGES: LanguageInfo[] = [
     ext: ".asm, .bsm, .wrrf",
     role: "Biokinetics, Petersen matrix & Takács clarifier settling",
     group: "buildings",
-    tier: "beta",
+    tier: "alpha",
   },
 
   // ── Chemical & process ──────────────────────────────────────────────────
@@ -864,7 +864,7 @@ const ALL_LANGUAGES: LanguageInfo[] = [
     ext: ".bkp",
     role: "Chemical process flowsheets",
     group: "process",
-    tier: "alpha",
+    tier: "pre-alpha",
   },
   {
     slug: "gproms",
@@ -873,7 +873,7 @@ const ALL_LANGUAGES: LanguageInfo[] = [
     ext: ".gproms",
     role: "Equation-oriented dynamic process & distributed PDEs",
     group: "process",
-    tier: "alpha",
+    tier: "pre-alpha",
   },
   {
     slug: "cantera",
@@ -882,7 +882,7 @@ const ALL_LANGUAGES: LanguageInfo[] = [
     ext: ".yaml",
     role: "Gas-phase chemical kinetics & NASA-7 thermochemistry",
     group: "process",
-    tier: "beta",
+    tier: "alpha",
   },
   {
     slug: "phreeqc",
@@ -891,7 +891,7 @@ const ALL_LANGUAGES: LanguageInfo[] = [
     ext: ".pqi",
     role: "Aqueous geochemistry, speciation & mineral saturation",
     group: "process",
-    tier: "alpha",
+    tier: "pre-alpha",
   },
   {
     slug: "smiles",
@@ -900,7 +900,7 @@ const ALL_LANGUAGES: LanguageInfo[] = [
     ext: ".smi",
     role: "Molecular graph parsing & Joback property estimation",
     group: "process",
-    tier: "beta",
+    tier: "alpha",
   },
 
   // ── Life sciences, healthcare & medical ─────────────────────────────────
@@ -911,7 +911,7 @@ const ALL_LANGUAGES: LanguageInfo[] = [
     ext: ".sbml",
     role: "Biochemical reaction networks",
     group: "life-sciences",
-    tier: "alpha",
+    tier: "pre-alpha",
   },
   {
     slug: "antimony",
@@ -920,7 +920,7 @@ const ALL_LANGUAGES: LanguageInfo[] = [
     ext: ".ant",
     role: "Modular human-readable systems biology models",
     group: "life-sciences",
-    tier: "alpha",
+    tier: "pre-alpha",
   },
   {
     slug: "bngl",
@@ -929,7 +929,7 @@ const ALL_LANGUAGES: LanguageInfo[] = [
     ext: ".bngl",
     role: "Rule-based multiprotein signaling & reaction expansion",
     group: "life-sciences",
-    tier: "alpha",
+    tier: "pre-alpha",
   },
   {
     slug: "sbol",
@@ -938,7 +938,7 @@ const ALL_LANGUAGES: LanguageInfo[] = [
     ext: ".sbol",
     role: "Synthetic biology genetic circuits & Hill kinetics",
     group: "life-sciences",
-    tier: "alpha",
+    tier: "pre-alpha",
   },
   {
     slug: "sedml",
@@ -947,7 +947,7 @@ const ALL_LANGUAGES: LanguageInfo[] = [
     ext: ".sedml",
     role: "COMBINE reproducible simulation experiment protocols",
     group: "life-sciences",
-    tier: "alpha",
+    tier: "pre-alpha",
   },
   {
     slug: "nmtran",
@@ -956,7 +956,7 @@ const ALL_LANGUAGES: LanguageInfo[] = [
     ext: ".ctl",
     role: "Clinical PK/PD compartmental dosing & exposure",
     group: "life-sciences",
-    tier: "beta",
+    tier: "alpha",
   },
   {
     slug: "mlxtran",
@@ -965,7 +965,7 @@ const ALL_LANGUAGES: LanguageInfo[] = [
     ext: ".mlxtran",
     role: "Monolix PK/PD longitudinal & compartmental models",
     group: "life-sciences",
-    tier: "beta",
+    tier: "alpha",
   },
   {
     slug: "pdb",
@@ -974,7 +974,7 @@ const ALL_LANGUAGES: LanguageInfo[] = [
     ext: ".pdb",
     role: "3D protein structures, Ramachandran & GNM dynamics",
     group: "life-sciences",
-    tier: "alpha",
+    tier: "pre-alpha",
   },
   {
     slug: "genbank",
@@ -983,7 +983,7 @@ const ALL_LANGUAGES: LanguageInfo[] = [
     ext: ".gb",
     role: "Annotated nucleotide sequences, ORFs & restriction maps",
     group: "life-sciences",
-    tier: "alpha",
+    tier: "pre-alpha",
   },
   {
     slug: "cellml",
@@ -992,7 +992,7 @@ const ALL_LANGUAGES: LanguageInfo[] = [
     ext: ".cellml",
     role: "Cellular electrophysiology & Physiome ODE models",
     group: "life-sciences",
-    tier: "alpha",
+    tier: "pre-alpha",
   },
   {
     slug: "nmodl",
@@ -1001,7 +1001,7 @@ const ALL_LANGUAGES: LanguageInfo[] = [
     ext: ".mod",
     role: "NEURON ion-channel & Hodgkin-Huxley membrane kinetics",
     group: "life-sciences",
-    tier: "beta",
+    tier: "alpha",
   },
   {
     slug: "opensim",
@@ -1010,7 +1010,7 @@ const ALL_LANGUAGES: LanguageInfo[] = [
     ext: ".osim",
     role: "Musculoskeletal multibody & Hill-type muscle dynamics",
     group: "life-sciences",
-    tier: "alpha",
+    tier: "pre-alpha",
   },
   {
     slug: "febio",
@@ -1019,7 +1019,7 @@ const ALL_LANGUAGES: LanguageInfo[] = [
     ext: ".feb",
     role: "Hyperelastic soft-tissue biomechanics & surgical scenes",
     group: "life-sciences",
-    tier: "alpha",
+    tier: "pre-alpha",
   },
   {
     slug: "dicom-rt",
@@ -1028,7 +1028,7 @@ const ALL_LANGUAGES: LanguageInfo[] = [
     ext: ".rtplan",
     role: "Clinical radiotherapy plans, DVH metrics & BED/EQD2",
     group: "life-sciences",
-    tier: "alpha",
+    tier: "pre-alpha",
   },
   {
     slug: "topas",
@@ -1037,7 +1037,7 @@ const ALL_LANGUAGES: LanguageInfo[] = [
     ext: ".topas",
     role: "Proton & hadrontherapy nozzles and Bortfeld Bragg peaks",
     group: "life-sciences",
-    tier: "alpha",
+    tier: "pre-alpha",
   },
   {
     slug: "nifti",
@@ -1046,7 +1046,7 @@ const ALL_LANGUAGES: LanguageInfo[] = [
     ext: ".nii",
     role: "Volumetric medical imaging, RAS affines & iso-surfacing",
     group: "life-sciences",
-    tier: "alpha",
+    tier: "pre-alpha",
   },
   {
     slug: "three-mf",
@@ -1055,7 +1055,7 @@ const ALL_LANGUAGES: LanguageInfo[] = [
     ext: ".3mf",
     role: "Patient-specific 3D-printed cutting guides & implants",
     group: "life-sciences",
-    tier: "alpha",
+    tier: "pre-alpha",
   },
   {
     slug: "igtl",
@@ -1064,75 +1064,75 @@ const ALL_LANGUAGES: LanguageInfo[] = [
     ext: ".igtl",
     role: "Image-guided surgical tracking, pivot calibration & TRE",
     group: "life-sciences",
-    tier: "alpha",
+    tier: "pre-alpha",
   },
 
   // ── Heritage 1960s–1980s Simulation, EDA, Nuclear/Aerospace, Optimization & Scientific ──
-  { slug: "acsl", name: "ACSL", sidebar: "ACSL Simulation", ext: ".csl", role: "Advanced Continuous Simulation Language (1975) ODE/hybrid solver", group: "core", tier: "beta" },
-  { slug: "csmp", name: "CSMP / CSSL-67", sidebar: "CSMP / CSSL-67", ext: ".csmp", role: "IBM System/360 continuous ODE modeling & topological sorting", group: "core", tier: "beta" },
-  { slug: "dynamo", name: "DYNAMO", sidebar: "DYNAMO System Dynamics", ext: ".dyn", role: "MIT System Dynamics stock-flow & feedback modeling", group: "core", tier: "beta" },
-  { slug: "esl", name: "ESL", sidebar: "ESA ESL Simulation", ext: ".esl", role: "European Space Agency hybrid continuous/discrete simulation", group: "aerospace", tier: "beta" },
-  { slug: "gpss", name: "GPSS", sidebar: "GPSS Discrete-Event", ext: ".gps", role: "IBM General Purpose Simulation System transaction-flow DES", group: "core", tier: "beta" },
-  { slug: "simscript", name: "SIMSCRIPT II.5", sidebar: "SIMSCRIPT II.5", ext: ".sim", role: "RAND process/entity/resource discrete-event simulation", group: "core", tier: "beta" },
-  { slug: "slam", name: "SLAM II", sidebar: "SLAM II Combined DES/ODE", ext: ".slam", role: "Combined discrete-event network & continuous ODE simulation", group: "core", tier: "beta" },
-  { slug: "vhdl", name: "VHDL (IEEE 1076)", sidebar: "VHDL (IEEE 1076)", ext: ".vhd", role: "IEEE 1076-1987 9-value std_logic delta-cycle RTL simulation", group: "electronics", tier: "beta" },
-  { slug: "verilog", name: "Verilog (IEEE 1364)", sidebar: "Verilog (IEEE 1364)", ext: ".v", role: "IEEE 1364 4-state event-driven RTL & gate-level simulation", group: "electronics", tier: "beta" },
-  { slug: "lustre", name: "Lustre", sidebar: "Lustre Synchronous", ext: ".lus", role: "Synchronous dataflow, clock calculus & formal observers", group: "aerospace", tier: "beta" },
-  { slug: "esterel", name: "Esterel", sidebar: "Esterel Reactive", ext: ".strl", role: "Synchronous imperative reactive systems & constructive semantics", group: "aerospace", tier: "beta" },
-  { slug: "sdl", name: "SDL-88", sidebar: "SDL-88 Telecom EFSM", ext: ".sdl", role: "ITU-T Z.100 communicating Extended Finite State Machines", group: "electronics", tier: "beta" },
-  { slug: "edif", name: "EDIF 2.0.0", sidebar: "EDIF 2.0.0 Netlists", ext: ".edf", role: "Electronic Design Interchange Format hierarchical netlists", group: "electronics", tier: "beta" },
-  { slug: "gdsii", name: "GDSII", sidebar: "GDSII IC Layout", ext: ".gds", role: "Calma GDSII binary stream & GDT IC mask layout & DRC", group: "electronics", tier: "beta" },
-  { slug: "cif", name: "CIF 2.0", sidebar: "CIF 2.0 IC Layout", ext: ".cif", role: "Caltech Intermediate Form IC mask layout & MOSIS SCMOS DRC", group: "electronics", tier: "beta" },
-  { slug: "gerber", name: "Gerber RS-274-D/X", sidebar: "Gerber PCB Layout", ext: ".gbr", role: "PCB photoplotter aperture/arc/region geometry & IPC-2221 DFM", group: "electronics", tier: "beta" },
-  { slug: "mcnp", name: "MCNP", sidebar: "MCNP Particle Transport", ext: ".mcnp", role: "Los Alamos Monte Carlo N-Particle CSG & k_eff transport", group: "nuclear", tier: "beta" },
-  { slug: "melcor", name: "MELCOR", sidebar: "MELCOR Severe Accident", ext: ".mel", role: "Sandia severe accident thermal-hydraulics & core degradation", group: "nuclear", tier: "beta" },
-  { slug: "scale", name: "SCALE / KENO / ORIGEN", sidebar: "SCALE / KENO / ORIGEN", ext: ".scale", role: "ORNL Bateman isotope depletion & KENO criticality geometry", group: "nuclear", tier: "beta" },
-  { slug: "sinda", name: "SINDA / FLUINT", sidebar: "SINDA Thermal Networks", ext: ".sin", role: "NASA lumped-parameter thermal RC & radiation network solver", group: "aerospace", tier: "beta" },
-  { slug: "trasys", name: "TRASYS", sidebar: "TRASYS Orbital Radiation", ext: ".tra", role: "NASA radiative view-factor & orbital solar/albedo/IR flux", group: "aerospace", tier: "beta" },
-  { slug: "nec2", name: "NEC-2", sidebar: "NEC-2 Antenna MoM", ext: ".nec", role: "LLNL thin-wire Method-of-Moments antenna impedance & gain", group: "electronics", tier: "beta" },
-  { slug: "datcom", name: "USAF Digital DATCOM", sidebar: "USAF Digital DATCOM", ext: ".dcm", role: "Semi-empirical aircraft stability & control derivatives", group: "aerospace", tier: "beta" },
-  { slug: "cea", name: "NASA CEA", sidebar: "NASA CEA Equilibrium", ext: ".cea", role: "Gibbs free-energy chemical equilibrium & rocket Isp solver", group: "aerospace", tier: "beta" },
-  { slug: "gams", name: "GAMS", sidebar: "GAMS Optimization", ext: ".gms", role: "General Algebraic Modeling System LP/MILP/NLP optimization", group: "core", tier: "beta" },
-  { slug: "mps", name: "IBM MPS", sidebar: "IBM MPS LP/MIP", ext: ".mps", role: "Fixed & free Mathematical Programming System LP/MILP/QP", group: "core", tier: "beta" },
-  { slug: "cplex-lp", name: "CPLEX LP / LINDO", sidebar: "CPLEX LP / LINDO", ext: ".lp", role: "Algebraic LP/MILP/QP optimization & simplex/B&B solver", group: "core", tier: "beta" },
-  { slug: "iges", name: "IGES 5.3", sidebar: "IGES 5.3 CAD", ext: ".igs", role: "Initial Graphics Exchange Specification NURBS & B-Rep CAD", group: "geometry", tier: "beta" },
-  { slug: "dxf", name: "AutoCAD DXF", sidebar: "AutoCAD DXF", ext: ".dxf", role: "Drawing Exchange Format 2D/3D CAD entities & INSERT blocks", group: "geometry", tier: "beta" },
-  { slug: "gcode", name: "G-code / RS-274", sidebar: "G-code / RS-274 CNC", ext: ".gcode", role: "ISO 6983 CNC toolpath kinematics, canned cycles & cycle time", group: "geometry", tier: "beta" },
-  { slug: "apt", name: "APT (ISO 4342)", sidebar: "APT CNC Language", ext: ".apt", role: "Automatically Programmed Tools analytic CLDATA toolpath solver", group: "geometry", tier: "beta" },
-  { slug: "lsdyna", name: "LS-DYNA / DYNA3D", sidebar: "LS-DYNA Explicit FEA", ext: ".k", role: "Explicit dynamics finite-element keyword deck & CFL solver", group: "geometry", tier: "beta" },
-  { slug: "apdl", name: "ANSYS APDL", sidebar: "ANSYS APDL FEA", ext: ".apdl", role: "Parametric Design Language macro expander & static/modal FEA", group: "geometry", tier: "beta" },
-  { slug: "plot3d", name: "NASA PLOT3D", sidebar: "NASA PLOT3D CFD", ext: ".xyz", role: "Multi-block structured CFD grid & conservative solution format", group: "geometry", tier: "beta" },
-  { slug: "trnsys", name: "TRNSYS", sidebar: "TRNSYS Solar/Thermal", ext: ".dck", role: "Transient solar, thermal storage & building component decks", group: "buildings", tier: "beta" },
-  { slug: "doe2", name: "DOE-2 BDL", sidebar: "DOE-2 BDL Buildings", ext: ".bdl", role: "LBNL Building Description Language envelope & HVAC load solver", group: "buildings", tier: "beta" },
-  { slug: "chemkin", name: "CHEMKIN", sidebar: "CHEMKIN Kinetics", ext: ".ck", role: "Sandia gas-phase chemical kinetics & NASA-7 combustion solver", group: "process", tier: "beta" },
-  { slug: "molfile", name: "MDL Molfile / SDF", sidebar: "MDL Molfile / SDF", ext: ".mol", role: "V2000/V3000/SDF molecular graphs, SSSR rings & UFF energy", group: "process", tier: "beta" },
-  { slug: "gaussian", name: "Gaussian Input", sidebar: "Gaussian Z-Matrix", ext: ".gjf", role: "Quantum chemistry input, NeRF Z-matrix & vibrational modes", group: "process", tier: "beta" },
-  { slug: "ieee-cdf", name: "IEEE CDF & BPA IPF", sidebar: "IEEE CDF / BPA IPF", ext: ".cdf", role: "IEEE Common Data Format AC Newton-Raphson power flow", group: "power", tier: "beta" },
-  { slug: "hec1", name: "USACE HEC-1", sidebar: "USACE HEC-1 Hydrology", ext: ".hc1", role: "Flood hydrograph SCS CN, unit hydrograph & Muskingum routing", group: "buildings", tier: "beta" },
-  { slug: "hec2", name: "USACE HEC-2", sidebar: "USACE HEC-2 Hydraulics", ext: ".hc2", role: "1D Standard Step open-channel water surface profile solver", group: "buildings", tier: "beta" },
-  { slug: "segy", name: "SEG-Y", sidebar: "SEG-Y Seismic", ext: ".sgy", role: "Geophysical seismic EBCDIC/IBM-float codec, NMO & FFT solver", group: "oil-gas", tier: "beta" },
-  { slug: "fits", name: "FITS 4.0", sidebar: "FITS 4.0 Astrometry", ext: ".fits", role: "NASA/IAU Flexible Image Transport System HDU & WCS astrometry", group: "aerospace", tier: "beta" },
+  { slug: "acsl", name: "ACSL", sidebar: "ACSL Simulation", ext: ".csl", role: "Advanced Continuous Simulation Language (1975) ODE/hybrid solver", group: "core", tier: "alpha" },
+  { slug: "csmp", name: "CSMP / CSSL-67", sidebar: "CSMP / CSSL-67", ext: ".csmp", role: "IBM System/360 continuous ODE modeling & topological sorting", group: "core", tier: "alpha" },
+  { slug: "dynamo", name: "DYNAMO", sidebar: "DYNAMO System Dynamics", ext: ".dyn", role: "MIT System Dynamics stock-flow & feedback modeling", group: "core", tier: "alpha" },
+  { slug: "esl", name: "ESL", sidebar: "ESA ESL Simulation", ext: ".esl", role: "European Space Agency hybrid continuous/discrete simulation", group: "aerospace", tier: "alpha" },
+  { slug: "gpss", name: "GPSS", sidebar: "GPSS Discrete-Event", ext: ".gps", role: "IBM General Purpose Simulation System transaction-flow DES", group: "core", tier: "alpha" },
+  { slug: "simscript", name: "SIMSCRIPT II.5", sidebar: "SIMSCRIPT II.5", ext: ".sim", role: "RAND process/entity/resource discrete-event simulation", group: "core", tier: "alpha" },
+  { slug: "slam", name: "SLAM II", sidebar: "SLAM II Combined DES/ODE", ext: ".slam", role: "Combined discrete-event network & continuous ODE simulation", group: "core", tier: "alpha" },
+  { slug: "vhdl", name: "VHDL (IEEE 1076)", sidebar: "VHDL (IEEE 1076)", ext: ".vhd", role: "IEEE 1076-1987 9-value std_logic delta-cycle RTL simulation", group: "electronics", tier: "alpha" },
+  { slug: "verilog", name: "Verilog (IEEE 1364)", sidebar: "Verilog (IEEE 1364)", ext: ".v", role: "IEEE 1364 4-state event-driven RTL & gate-level simulation", group: "electronics", tier: "alpha" },
+  { slug: "lustre", name: "Lustre", sidebar: "Lustre Synchronous", ext: ".lus", role: "Synchronous dataflow, clock calculus & formal observers", group: "aerospace", tier: "alpha" },
+  { slug: "esterel", name: "Esterel", sidebar: "Esterel Reactive", ext: ".strl", role: "Synchronous imperative reactive systems & constructive semantics", group: "aerospace", tier: "alpha" },
+  { slug: "sdl", name: "SDL-88", sidebar: "SDL-88 Telecom EFSM", ext: ".sdl", role: "ITU-T Z.100 communicating Extended Finite State Machines", group: "electronics", tier: "alpha" },
+  { slug: "edif", name: "EDIF 2.0.0", sidebar: "EDIF 2.0.0 Netlists", ext: ".edf", role: "Electronic Design Interchange Format hierarchical netlists", group: "electronics", tier: "alpha" },
+  { slug: "gdsii", name: "GDSII", sidebar: "GDSII IC Layout", ext: ".gds", role: "Calma GDSII binary stream & GDT IC mask layout & DRC", group: "electronics", tier: "alpha" },
+  { slug: "cif", name: "CIF 2.0", sidebar: "CIF 2.0 IC Layout", ext: ".cif", role: "Caltech Intermediate Form IC mask layout & MOSIS SCMOS DRC", group: "electronics", tier: "alpha" },
+  { slug: "gerber", name: "Gerber RS-274-D/X", sidebar: "Gerber PCB Layout", ext: ".gbr", role: "PCB photoplotter aperture/arc/region geometry & IPC-2221 DFM", group: "electronics", tier: "alpha" },
+  { slug: "mcnp", name: "MCNP", sidebar: "MCNP Particle Transport", ext: ".mcnp", role: "Los Alamos Monte Carlo N-Particle CSG & k_eff transport", group: "nuclear", tier: "alpha" },
+  { slug: "melcor", name: "MELCOR", sidebar: "MELCOR Severe Accident", ext: ".mel", role: "Sandia severe accident thermal-hydraulics & core degradation", group: "nuclear", tier: "alpha" },
+  { slug: "scale", name: "SCALE / KENO / ORIGEN", sidebar: "SCALE / KENO / ORIGEN", ext: ".scale", role: "ORNL Bateman isotope depletion & KENO criticality geometry", group: "nuclear", tier: "alpha" },
+  { slug: "sinda", name: "SINDA / FLUINT", sidebar: "SINDA Thermal Networks", ext: ".sin", role: "NASA lumped-parameter thermal RC & radiation network solver", group: "aerospace", tier: "alpha" },
+  { slug: "trasys", name: "TRASYS", sidebar: "TRASYS Orbital Radiation", ext: ".tra", role: "NASA radiative view-factor & orbital solar/albedo/IR flux", group: "aerospace", tier: "alpha" },
+  { slug: "nec2", name: "NEC-2", sidebar: "NEC-2 Antenna MoM", ext: ".nec", role: "LLNL thin-wire Method-of-Moments antenna impedance & gain", group: "electronics", tier: "alpha" },
+  { slug: "datcom", name: "USAF Digital DATCOM", sidebar: "USAF Digital DATCOM", ext: ".dcm", role: "Semi-empirical aircraft stability & control derivatives", group: "aerospace", tier: "alpha" },
+  { slug: "cea", name: "NASA CEA", sidebar: "NASA CEA Equilibrium", ext: ".cea", role: "Gibbs free-energy chemical equilibrium & rocket Isp solver", group: "aerospace", tier: "alpha" },
+  { slug: "gams", name: "GAMS", sidebar: "GAMS Optimization", ext: ".gms", role: "General Algebraic Modeling System LP/MILP/NLP optimization", group: "core", tier: "alpha" },
+  { slug: "mps", name: "IBM MPS", sidebar: "IBM MPS LP/MIP", ext: ".mps", role: "Fixed & free Mathematical Programming System LP/MILP/QP", group: "core", tier: "alpha" },
+  { slug: "cplex-lp", name: "CPLEX LP / LINDO", sidebar: "CPLEX LP / LINDO", ext: ".lp", role: "Algebraic LP/MILP/QP optimization & simplex/B&B solver", group: "core", tier: "alpha" },
+  { slug: "iges", name: "IGES 5.3", sidebar: "IGES 5.3 CAD", ext: ".igs", role: "Initial Graphics Exchange Specification NURBS & B-Rep CAD", group: "geometry", tier: "alpha" },
+  { slug: "dxf", name: "AutoCAD DXF", sidebar: "AutoCAD DXF", ext: ".dxf", role: "Drawing Exchange Format 2D/3D CAD entities & INSERT blocks", group: "geometry", tier: "alpha" },
+  { slug: "gcode", name: "G-code / RS-274", sidebar: "G-code / RS-274 CNC", ext: ".gcode", role: "ISO 6983 CNC toolpath kinematics, canned cycles & cycle time", group: "geometry", tier: "alpha" },
+  { slug: "apt", name: "APT (ISO 4342)", sidebar: "APT CNC Language", ext: ".apt", role: "Automatically Programmed Tools analytic CLDATA toolpath solver", group: "geometry", tier: "alpha" },
+  { slug: "lsdyna", name: "LS-DYNA / DYNA3D", sidebar: "LS-DYNA Explicit FEA", ext: ".k", role: "Explicit dynamics finite-element keyword deck & CFL solver", group: "geometry", tier: "alpha" },
+  { slug: "apdl", name: "ANSYS APDL", sidebar: "ANSYS APDL FEA", ext: ".apdl", role: "Parametric Design Language macro expander & static/modal FEA", group: "geometry", tier: "alpha" },
+  { slug: "plot3d", name: "NASA PLOT3D", sidebar: "NASA PLOT3D CFD", ext: ".xyz", role: "Multi-block structured CFD grid & conservative solution format", group: "geometry", tier: "alpha" },
+  { slug: "trnsys", name: "TRNSYS", sidebar: "TRNSYS Solar/Thermal", ext: ".dck", role: "Transient solar, thermal storage & building component decks", group: "buildings", tier: "alpha" },
+  { slug: "doe2", name: "DOE-2 BDL", sidebar: "DOE-2 BDL Buildings", ext: ".bdl", role: "LBNL Building Description Language envelope & HVAC load solver", group: "buildings", tier: "alpha" },
+  { slug: "chemkin", name: "CHEMKIN", sidebar: "CHEMKIN Kinetics", ext: ".ck", role: "Sandia gas-phase chemical kinetics & NASA-7 combustion solver", group: "process", tier: "alpha" },
+  { slug: "molfile", name: "MDL Molfile / SDF", sidebar: "MDL Molfile / SDF", ext: ".mol", role: "V2000/V3000/SDF molecular graphs, SSSR rings & UFF energy", group: "process", tier: "alpha" },
+  { slug: "gaussian", name: "Gaussian Input", sidebar: "Gaussian Z-Matrix", ext: ".gjf", role: "Quantum chemistry input, NeRF Z-matrix & vibrational modes", group: "process", tier: "alpha" },
+  { slug: "ieee-cdf", name: "IEEE CDF & BPA IPF", sidebar: "IEEE CDF / BPA IPF", ext: ".cdf", role: "IEEE Common Data Format AC Newton-Raphson power flow", group: "power", tier: "alpha" },
+  { slug: "hec1", name: "USACE HEC-1", sidebar: "USACE HEC-1 Hydrology", ext: ".hc1", role: "Flood hydrograph SCS CN, unit hydrograph & Muskingum routing", group: "buildings", tier: "alpha" },
+  { slug: "hec2", name: "USACE HEC-2", sidebar: "USACE HEC-2 Hydraulics", ext: ".hc2", role: "1D Standard Step open-channel water surface profile solver", group: "buildings", tier: "alpha" },
+  { slug: "segy", name: "SEG-Y", sidebar: "SEG-Y Seismic", ext: ".sgy", role: "Geophysical seismic EBCDIC/IBM-float codec, NMO & FFT solver", group: "oil-gas", tier: "alpha" },
+  { slug: "fits", name: "FITS 4.0", sidebar: "FITS 4.0 Astrometry", ext: ".fits", role: "NASA/IAU Flexible Image Transport System HDU & WCS astrometry", group: "aerospace", tier: "alpha" },
 
   // ── Heritage 1960s–1980s Engineering & Scientific Data Formats (+ Interactive Viewers) ──
-  { slug: "netcdf", name: "NetCDF Classic / CDL", sidebar: "NetCDF Classic / CDL", ext: ".cdl", role: "Unidata self-describing scientific arrays, CF linting & heatmap viewer", group: "core", tier: "beta" },
-  { slug: "nasa-cdf", name: "NASA CDF", sidebar: "NASA CDF Telemetry", ext: ".skt", role: "Space-physics binary/skeleton telemetry, ISTP EPOCH & strip-chart viewer", group: "aerospace", tier: "beta" },
-  { slug: "grib", name: "WMO GRIB Ed. 1", sidebar: "WMO GRIB Ed. 1", ext: ".grb", role: "Gridded binary meteorology, geostrophic wind & geographic heatmap viewer", group: "buildings", tier: "beta" },
-  { slug: "bufr", name: "WMO BUFR", sidebar: "WMO BUFR Soundings", ext: ".bufr", role: "Table-driven synoptic weather bit-streams & upper-air sounding viewer", group: "buildings", tier: "beta" },
-  { slug: "usgs-dem", name: "USGS DEM", sidebar: "USGS DEM Terrain", ext: ".dem", role: "Digital Elevation Model slope/aspect, D8 flow & topographic map viewer", group: "geometry", tier: "beta" },
-  { slug: "hdf4", name: "NCSA HDF4", sidebar: "NCSA HDF4 Datasets", ext: ".hdf", role: "Hierarchical Data Format v4 Vgroup/SDS binary codec & heatmap viewer", group: "core", tier: "beta" },
-  { slug: "arinc429", name: "ARINC 429", sidebar: "ARINC 429 Avionics", ext: ".a429", role: "Commercial avionics 32-bit BNR/BCD bus codec & PFD instrument viewer", group: "aerospace", tier: "beta" },
-  { slug: "nmea0183", name: "NMEA 0183", sidebar: "NMEA 0183 GPS/Marine", ext: ".nmea", role: "Marine/GPS ASCII telemetry, WGS-84 geodesy & track/skyplot viewer", group: "marine", tier: "beta" },
-  { slug: "rinex", name: "RINEX v2", sidebar: "RINEX v2 GNSS", ext: ".obs", role: "GNSS OBS/NAV Keplerian ephemeris, 3D pseudorange fix & skyplot viewer", group: "aerospace", tier: "beta" },
-  { slug: "irig106", name: "IRIG 106 / TMATS", sidebar: "IRIG 106 / TMATS", ext: ".tmats", role: "Flight-test PCM telemetry commutator & major/minor frame grid viewer", group: "aerospace", tier: "beta" },
-  { slug: "endf6", name: "ENDF-6", sidebar: "ENDF-6 Nuclear Data", ext: ".endf", role: "Evaluated nuclear cross-sections, Breit-Wigner resonances & log-log plot", group: "nuclear", tier: "beta" },
-  { slug: "jcamp-dx", name: "JCAMP-DX", sidebar: "JCAMP-DX Spectroscopy", ext: ".jdx", role: "IUPAC IR/NMR/MS ASDF/DIFDUP spectroscopy & interactive spectrum viewer", group: "process", tier: "beta" },
-  { slug: "iucr-cif", name: "IUCr Crystallographic CIF", sidebar: "IUCr Crystal CIF", ext: ".mcif", role: "STAR/CIF crystal structures, powder XRD simulator & 3D lattice viewer", group: "process", tier: "beta" },
-  { slug: "stl", name: "3D Systems STL", sidebar: "STL 3D Mesh", ext: ".stl", role: "ASCII/Binary STL meshes, mass/inertia, manifold lints & 3D shaded viewer", group: "geometry", tier: "beta" },
-  { slug: "obj", name: "Wavefront OBJ / MTL", sidebar: "Wavefront OBJ / MTL", ext: ".obj", role: "3D polygon meshes, MTL materials, CAD lowering & 3D shaded mesh viewer", group: "geometry", tier: "beta" },
-  { slug: "ihex", name: "Intel HEX", sidebar: "Intel HEX Firmware", ext: ".hex", role: "I8/I16/I32HEX ROM images, CRC-32, memory-map & hex/ASCII dump viewer", group: "electronics", tier: "beta" },
-  { slug: "srec", name: "Motorola S-Record", sidebar: "Motorola S-Record", ext: ".srec", role: "Motorola S0–S9 firmware images, memory-region & hex/ASCII dump viewer", group: "electronics", tier: "beta" },
-  { slug: "jedec", name: "JEDEC JESD3", sidebar: "JEDEC PLD Fuse-Map", ext: ".jed", role: "PAL/GAL fuse-maps, Boolean SOP extractor & fuse-matrix grid viewer", group: "electronics", tier: "beta" },
-  { slug: "asn1", name: "ASN.1 (X.208 / X.680)", sidebar: "ASN.1 & BER/DER", ext: ".asn1", role: "ASN.1 schemas, canonical BER/DER TLV codec & type-graph/TLV viewer", group: "electronics", tier: "beta" },
+  { slug: "netcdf", name: "NetCDF Classic / CDL", sidebar: "NetCDF Classic / CDL", ext: ".cdl", role: "Unidata self-describing scientific arrays, CF linting & heatmap viewer", group: "core", tier: "alpha" },
+  { slug: "nasa-cdf", name: "NASA CDF", sidebar: "NASA CDF Telemetry", ext: ".skt", role: "Space-physics binary/skeleton telemetry, ISTP EPOCH & strip-chart viewer", group: "aerospace", tier: "alpha" },
+  { slug: "grib", name: "WMO GRIB Ed. 1", sidebar: "WMO GRIB Ed. 1", ext: ".grb", role: "Gridded binary meteorology, geostrophic wind & geographic heatmap viewer", group: "buildings", tier: "alpha" },
+  { slug: "bufr", name: "WMO BUFR", sidebar: "WMO BUFR Soundings", ext: ".bufr", role: "Table-driven synoptic weather bit-streams & upper-air sounding viewer", group: "buildings", tier: "alpha" },
+  { slug: "usgs-dem", name: "USGS DEM", sidebar: "USGS DEM Terrain", ext: ".dem", role: "Digital Elevation Model slope/aspect, D8 flow & topographic map viewer", group: "geometry", tier: "alpha" },
+  { slug: "hdf4", name: "NCSA HDF4", sidebar: "NCSA HDF4 Datasets", ext: ".hdf", role: "Hierarchical Data Format v4 Vgroup/SDS binary codec & heatmap viewer", group: "core", tier: "alpha" },
+  { slug: "arinc429", name: "ARINC 429", sidebar: "ARINC 429 Avionics", ext: ".a429", role: "Commercial avionics 32-bit BNR/BCD bus codec & PFD instrument viewer", group: "aerospace", tier: "alpha" },
+  { slug: "nmea0183", name: "NMEA 0183", sidebar: "NMEA 0183 GPS/Marine", ext: ".nmea", role: "Marine/GPS ASCII telemetry, WGS-84 geodesy & track/skyplot viewer", group: "marine", tier: "alpha" },
+  { slug: "rinex", name: "RINEX v2", sidebar: "RINEX v2 GNSS", ext: ".obs", role: "GNSS OBS/NAV Keplerian ephemeris, 3D pseudorange fix & skyplot viewer", group: "aerospace", tier: "alpha" },
+  { slug: "irig106", name: "IRIG 106 / TMATS", sidebar: "IRIG 106 / TMATS", ext: ".tmats", role: "Flight-test PCM telemetry commutator & major/minor frame grid viewer", group: "aerospace", tier: "alpha" },
+  { slug: "endf6", name: "ENDF-6", sidebar: "ENDF-6 Nuclear Data", ext: ".endf", role: "Evaluated nuclear cross-sections, Breit-Wigner resonances & log-log plot", group: "nuclear", tier: "alpha" },
+  { slug: "jcamp-dx", name: "JCAMP-DX", sidebar: "JCAMP-DX Spectroscopy", ext: ".jdx", role: "IUPAC IR/NMR/MS ASDF/DIFDUP spectroscopy & interactive spectrum viewer", group: "process", tier: "alpha" },
+  { slug: "iucr-cif", name: "IUCr Crystallographic CIF", sidebar: "IUCr Crystal CIF", ext: ".mcif", role: "STAR/CIF crystal structures, powder XRD simulator & 3D lattice viewer", group: "process", tier: "alpha" },
+  { slug: "stl", name: "3D Systems STL", sidebar: "STL 3D Mesh", ext: ".stl", role: "ASCII/Binary STL meshes, mass/inertia, manifold lints & 3D shaded viewer", group: "geometry", tier: "alpha" },
+  { slug: "obj", name: "Wavefront OBJ / MTL", sidebar: "Wavefront OBJ / MTL", ext: ".obj", role: "3D polygon meshes, MTL materials, CAD lowering & 3D shaded mesh viewer", group: "geometry", tier: "alpha" },
+  { slug: "ihex", name: "Intel HEX", sidebar: "Intel HEX Firmware", ext: ".hex", role: "I8/I16/I32HEX ROM images, CRC-32, memory-map & hex/ASCII dump viewer", group: "electronics", tier: "alpha" },
+  { slug: "srec", name: "Motorola S-Record", sidebar: "Motorola S-Record", ext: ".srec", role: "Motorola S0–S9 firmware images, memory-region & hex/ASCII dump viewer", group: "electronics", tier: "alpha" },
+  { slug: "jedec", name: "JEDEC JESD3", sidebar: "JEDEC PLD Fuse-Map", ext: ".jed", role: "PAL/GAL fuse-maps, Boolean SOP extractor & fuse-matrix grid viewer", group: "electronics", tier: "alpha" },
+  { slug: "asn1", name: "ASN.1 (X.208 / X.680)", sidebar: "ASN.1 & BER/DER", ext: ".asn1", role: "ASN.1 schemas, canonical BER/DER TLV codec & type-graph/TLV viewer", group: "electronics", tier: "alpha" },
 ];
 
 export const ALL_POLYGLOT_LANGUAGES: LanguageInfo[] = ALL_LANGUAGES;

@@ -548,7 +548,7 @@ endmodule
 `,
     supportsDiagram: true,
     supportsSimulation: true,
-    supports3d: false,
+    supports3d: true,
   },
   {
     id: "opendss",

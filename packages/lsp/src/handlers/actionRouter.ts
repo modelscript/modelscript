@@ -2,6 +2,7 @@
 
 import type { ActionExecutionContext, LanguageAction } from "@modelscript/dsl";
 import type { LspContext } from "../lsp-context.js";
+import { ensureLazyLanguagePluginLoaded } from "../registry/core-plugins.js";
 import { globalLanguageRegistry } from "../registry/LanguageRegistry.js";
 import { compileStepFromSources } from "./cadStepCompiler.js";
 
@@ -98,6 +99,25 @@ function findMatchingHandler<T extends (...args: never[]) => unknown>(
   return undefined;
 }
 
+async function ensurePluginLoadedForTarget(context: LspContext, target: string): Promise<void> {
+  const trimmed = target.trim();
+  if (!trimmed) return;
+  if (typeof context.parserService?.ensureLanguageParserLoaded === "function") {
+    try {
+      await context.parserService.ensureLanguageParserLoaded(trimmed);
+    } catch {
+      // Fall through to direct lazy plugin registration below
+    }
+  }
+  if (!globalLanguageRegistry.getPluginById(trimmed) && !globalLanguageRegistry.getPluginForUri(trimmed)) {
+    await ensureLazyLanguagePluginLoaded(trimmed, {
+      workspaceManager: context.workspaceManager,
+      parserService: context.parserService,
+      connection: context.connection,
+    });
+  }
+}
+
 /**
  * Registers language-agnostic Inversion-of-Control (IoC) action router endpoints.
  * Completely decoupled from specific language implementations.
@@ -107,6 +127,12 @@ export function registerActionRouter(context: LspContext): void {
   context.connection.onRequest(
     "modelscript/listActions",
     async (params?: { languageId?: string | undefined; uri?: string | undefined }): Promise<ListedActionInfo[]> => {
+      if (params?.languageId && !globalLanguageRegistry.getPluginById(params.languageId)) {
+        await ensurePluginLoadedForTarget(context, params.languageId);
+      } else if (params?.uri && !globalLanguageRegistry.getPluginForUri(params.uri)) {
+        await ensurePluginLoadedForTarget(context, params.uri);
+      }
+
       const plugins = params?.languageId
         ? [globalLanguageRegistry.getPluginById(params.languageId)].filter(Boolean)
         : params?.uri
@@ -172,17 +198,39 @@ export function registerActionRouter(context: LspContext): void {
       if (!plugin && params.uri) {
         plugin = globalLanguageRegistry.getPluginForUri(params.uri);
       }
+      if (!plugin && params.languageId) {
+        await ensurePluginLoadedForTarget(context, params.languageId);
+        plugin = globalLanguageRegistry.getPluginById(params.languageId);
+      }
+      if (!plugin && params.uri) {
+        await ensurePluginLoadedForTarget(context, params.uri);
+        plugin = globalLanguageRegistry.getPluginForUri(params.uri);
+      }
       if (!plugin) {
         // Fallback: search all plugins for one providing this action ID
-        for (const p of globalLanguageRegistry.getAllPlugins()) {
-          const actions: LanguageAction[] = p.languageDef?.actions || [];
-          if (
-            actions.some((a) => areActionIdsEquivalent(a.id, params.actionId)) ||
-            findMatchingHandler(p.actionHandlers, params.actionId) !== undefined
-          ) {
-            plugin = p;
-            break;
+        const findPluginByActionId = () => {
+          for (const p of globalLanguageRegistry.getAllPlugins()) {
+            const actions: LanguageAction[] = p.languageDef?.actions || [];
+            if (
+              actions.some((a) => areActionIdsEquivalent(a.id, params.actionId)) ||
+              findMatchingHandler(p.actionHandlers, params.actionId) !== undefined
+            ) {
+              return p;
+            }
           }
+          return undefined;
+        };
+        plugin = findPluginByActionId();
+        if (!plugin) {
+          await ensureLazyLanguagePluginLoaded("__all__", {
+            workspaceManager: context.workspaceManager,
+            parserService: context.parserService,
+            connection: context.connection,
+          });
+          plugin =
+            (params.languageId ? globalLanguageRegistry.getPluginById(params.languageId) : undefined) ??
+            (params.uri ? globalLanguageRegistry.getPluginForUri(params.uri) : undefined) ??
+            findPluginByActionId();
         }
       }
 

@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import * as THREE from "three";
-import { ensureGeometryBrushedUvs } from "../src/HeroCadMaterials";
+import { ensureGeometryBrushedUvs, resolveSiliconStudioPalette } from "../src/HeroCadMaterials";
 
 describe("@modelscript/cad-viewer HeroCadMaterials", () => {
   it("assigns consistent triplanar box UVs across all 6 faces of a BoxGeometry(2, 2, 2)", () => {
@@ -101,5 +101,34 @@ describe("@modelscript/cad-viewer HeroCadMaterials", () => {
     ensureGeometryBrushedUvs(geoWithUv);
     assert.deepEqual(new Float32Array(geoWithUv.getAttribute("uv").array), sentinel);
     geoWithUv.dispose();
+  });
+
+  it("returns light studio backgrounds/stages in light mode and dark ones in dark mode for both Silicon IC and PCB scenes", () => {
+    const luminance = (hex: string) => {
+      const c = new THREE.Color(hex);
+      return 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
+    };
+
+    const siliconLight = resolveSiliconStudioPalette(false, false);
+    const siliconDark = resolveSiliconStudioPalette(true, false);
+    assert.ok(
+      luminance(siliconLight.backgroundHex) > 0.7,
+      `Expected bright silicon light bg, got ${siliconLight.backgroundHex}`,
+    );
+    assert.ok(
+      luminance(siliconLight.stageHex) > 0.65,
+      `Expected bright silicon light stage, got ${siliconLight.stageHex}`,
+    );
+    assert.ok(
+      luminance(siliconDark.backgroundHex) < 0.05,
+      `Expected dark silicon dark bg, got ${siliconDark.backgroundHex}`,
+    );
+    assert.ok(luminance(siliconDark.stageHex) < 0.05, `Expected dark silicon dark stage, got ${siliconDark.stageHex}`);
+
+    const pcbLight = resolveSiliconStudioPalette(false, true);
+    const pcbDark = resolveSiliconStudioPalette(true, true);
+    assert.ok(luminance(pcbLight.backgroundHex) > 0.55, `Expected bright PCB light bg, got ${pcbLight.backgroundHex}`);
+    assert.ok(luminance(pcbLight.stageHex) > 0.6, `Expected bright PCB light stage, got ${pcbLight.stageHex}`);
+    assert.ok(luminance(pcbDark.backgroundHex) < 0.1, `Expected dark PCB dark bg, got ${pcbDark.backgroundHex}`);
   });
 });

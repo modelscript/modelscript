@@ -2,6 +2,7 @@
 
 import type { LanguageRequestContext } from "@modelscript/dsl";
 import type { LspContext } from "../lsp-context.js";
+import { ensureLazyLanguagePluginLoaded } from "../registry/core-plugins.js";
 import { globalLanguageRegistry } from "../registry/LanguageRegistry.js";
 
 /**
@@ -14,7 +15,24 @@ export async function dispatchLanguageRequest<T = unknown>(
   params: unknown,
   fallback?: T,
 ): Promise<T> {
-  const handler = globalLanguageRegistry.getHandlerForUri(uri, method);
+  let handler = globalLanguageRegistry.getHandlerForUri(uri, method);
+  if (!handler && uri) {
+    if (typeof context.parserService?.ensureLanguageParserLoaded === "function") {
+      try {
+        await context.parserService.ensureLanguageParserLoaded(uri);
+      } catch {
+        // Fall through to direct lazy plugin registration below
+      }
+    }
+    if (!globalLanguageRegistry.getPluginForUri(uri)) {
+      await ensureLazyLanguagePluginLoaded(uri, {
+        workspaceManager: context.workspaceManager,
+        parserService: context.parserService,
+        connection: context.connection,
+      });
+    }
+    handler = globalLanguageRegistry.getHandlerForUri(uri, method);
+  }
   if (!handler) {
     if (fallback !== undefined) return fallback;
     throw new Error(`[lsp] Method '${method}' is not supported for URI '${uri}'`);

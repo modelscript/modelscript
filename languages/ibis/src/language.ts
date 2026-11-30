@@ -30,7 +30,7 @@ export const ibisLanguage = language({
   polyglot: ibisPolyglotConfig,
   name: "ibis",
   fileExtensions: [".ibs"],
-  maturity: "experimental",
+  maturity: "beta",
   extras: ibisGrammar.extras,
   rules: ibisGrammar.rules,
   lsp: {

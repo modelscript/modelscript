@@ -5,9 +5,9 @@ description: "Evaluated nuclear cross-sections, Breit-Wigner resonances & log-lo
 
 # ENDF-6 (`.endf`)
 
-**Package:** `@modelscript/endf6` · **Maturity:** `Beta` · **Extensions:** `.endf`
+**Package:** `@modelscript/endf6` · **Maturity:** `Alpha` · **Extensions:** `.endf`
 
-**Maturity:** Beta · **Extensions:** `.endf`, `.endf6`, `.enf`, `.pendf`, `.gendf`, `.tape` · **Docs:** [modelscript.org/languages/endf6](https://modelscript.org/languages/endf6)
+**Maturity:** Alpha · **Extensions:** `.endf`, `.endf6`, `.enf`, `.pendf`, `.gendf`, `.tape` · **Docs:** [modelscript.org/languages/endf6](https://modelscript.org/languages/endf6)
 
 Native **ENDF-6 (Evaluated Nuclear Data File Format, BNL/NNDC 1968–1980s+)** evaluated nuclear cross-section tape parser, resonance evaluator, multigroup collapse solver, linear-memory `DAEBuilder` lowering, and interactive log-log cross-section viewer/editor for ModelScript.
 
@@ -60,7 +60,7 @@ Native **ENDF-6 (Evaluated Nuclear Data File Format, BNL/NNDC 1968–1980s+)** e
 # Validate and lint ENDF-6 files
 msx lint sample.endf
 
-# Run package test suite (8 suites, Beta maturity)
+# Run package test suite (8 suites, Alpha maturity)
 pnpm --filter @modelscript/endf6 test
 ```
 

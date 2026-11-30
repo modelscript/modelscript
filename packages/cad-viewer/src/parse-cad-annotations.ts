@@ -287,68 +287,30 @@ function buildPelagosProceduralMeta(uri: string): {
 }
 
 /**
- * Parse source-level `annotation(... cad(...))` / `CAD(...)` / `CAD="..."` and
- * `Modelica.Mechanics.MultiBody.Visualizers` / `MultiBody` components from Modelica code
- * into DAE-shaped variable objects suitable for `extractCadComponents`.
+ * Parse standard `Modelica.Mechanics.MultiBody.Visualizers` / `MultiBody` components
+ * from Modelica source into DAE-shaped variable objects suitable for `extractCadComponents`.
+ *
+ * Custom `annotation(CAD(...))` / `CADPort(...)` variables are resolved via the native
+ * WASM GLR parser + DAE arena (`getCadComponents` LSP request), not source regexes.
  */
 export function parseSourceCadVariables(source: string): RawCadVariableEntry[] {
   if (!source || typeof source !== "string") return [];
   const results: RawCadVariableEntry[] = [];
   const seen = new Set<string>();
 
-  const pushCadEntry = (varName: string, cadStr: string) => {
-    const key = `${varName}:${cadStr}`;
-    if (seen.has(key)) return;
-    seen.add(key);
-
-    const parsed = parseCadAnnotationString(cadStr);
-    const pelagosMeta =
-      parsed && "uri" in parsed && typeof parsed.uri === "string" ? buildPelagosProceduralMeta(parsed.uri) : null;
-    if (pelagosMeta && parsed && "uri" in parsed) {
-      results.push({
-        name: varName,
-        cad: cadStr,
-        shapeType: pelagosMeta.shapeType,
-        proceduralMesh: pelagosMeta.proceduralMesh,
-        defaults: {
-          position: parsed.position ?? [0, 0, 0],
-          scale: parsed.scale ?? [0.15, 0.15, 0.15],
-          color: pelagosMeta.color,
-        },
-        dynamicBindings: pelagosMeta.dynamicBindings,
-      });
-    } else {
-      results.push({ name: varName, cad: cadStr });
-    }
-  };
-
-  // 1. Match component declarations with annotation(... CAD(...) / cad(...) / CADPort(...) ...)
-  const declRegex =
-    /\b(?:parameter\s+|input\s+|output\s+|discrete\s+|constant\s+)?[A-Za-z_][\w.]*\s+([A-Za-z_]\w*)\b[^;]*?\bannotation\s*\(([\s\S]*?)\)\s*;/g;
-  let match: RegExpExecArray | null;
-  while ((match = declRegex.exec(source)) !== null) {
-    const varName = match[1]!;
-    const annBody = match[2] || "";
-    const cadMatch = /\b(CADPort|CAD|cad)\s*\(([^)]*)\)/.exec(annBody);
-    if (cadMatch) {
-      const prefix = cadMatch[1] === "CADPort" ? "CADPort" : "CAD";
-      const cadStr = `${prefix}(${cadMatch[2] || ""})`;
-      pushCadEntry(varName, cadStr);
-    }
+  // Match standard Modelica.Mechanics.MultiBody.Visualizers & MultiBody components
+  if (
+    !source.includes("Visualizers.") &&
+    !source.includes("Parts.") &&
+    !source.includes("Forces.Spring") &&
+    !source.includes("Joints.")
+  ) {
+    return results;
   }
-
-  // 2. Match explicit CAD="CAD(...)" string modifiers
-  const attrRegex = /\b([A-Za-z_]\w*)\s*\([^;]*?\bCAD\s*=\s*"((?:CADPort|CAD)\([^"]*\))"/g;
-  while ((match = attrRegex.exec(source)) !== null) {
-    const varName = match[1]!;
-    const cadStr = match[2]!;
-    pushCadEntry(varName, cadStr);
-  }
-
-  // 3. Match standard Modelica.Mechanics.MultiBody.Visualizers & MultiBody components
   const mslRegex =
     /\b((?:Modelica\.Mechanics\.MultiBody\.)?(?:Visualizers\.(?:Advanced\.)?(?:FixedShape2?|Shape|FixedArrow|SignalArrow|ForceArrow|TorqueArrow|VelocityArrow|Arrow|DoubleArrow|Vector|Torus|VoluminousWheel|Rectangle|PipeWithScalarField)|Parts\.(?:BodyCylinder|BodyBox|BodyShape|Body|FixedTranslation)|Forces\.Spring|Joints\.(?:Revolute|Prismatic)))\s+([A-Za-z_]\w*)\s*(?:\(([\s\S]*?)\))?\s*(?:annotation\s*\([\s\S]*?\))?\s*;/g;
 
+  let match: RegExpExecArray | null;
   while ((match = mslRegex.exec(source)) !== null) {
     const typeSpec = match[1]!;
     const varName = match[2]!;
@@ -603,14 +565,25 @@ export function extractCadComponents(daeVariables: RawCadVariable[] | string): C
     if (!parsed) continue;
 
     if (cadStr.startsWith("CAD(")) {
+      const cadAnn = parsed as CadAnnotation;
+      const pelagosMeta =
+        !v.proceduralMesh && typeof cadAnn.uri === "string" ? buildPelagosProceduralMeta(cadAnn.uri) : null;
       components.push({
         name: v.name,
-        cad: parsed as CadAnnotation,
+        cad: cadAnn,
         ports: v.ports ?? [],
-        dynamicBindings: v.dynamicBindings ?? undefined,
-        proceduralMesh: v.proceduralMesh ?? undefined,
-        defaults: v.defaults ?? undefined,
-        shapeType: v.shapeType ?? undefined,
+        dynamicBindings: v.dynamicBindings ?? pelagosMeta?.dynamicBindings ?? undefined,
+        proceduralMesh: v.proceduralMesh ?? pelagosMeta?.proceduralMesh ?? undefined,
+        defaults:
+          v.defaults ??
+          (pelagosMeta
+            ? {
+                position: cadAnn.position ?? [0, 0, 0],
+                scale: cadAnn.scale ?? [0.15, 0.15, 0.15],
+                color: pelagosMeta.color,
+              }
+            : undefined),
+        shapeType: v.shapeType ?? pelagosMeta?.shapeType ?? undefined,
         sourceMetadata: v.sourceMetadata ?? undefined,
       });
     } else if (cadStr.startsWith("CADPort(")) {

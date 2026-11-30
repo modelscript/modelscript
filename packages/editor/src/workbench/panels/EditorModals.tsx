@@ -292,12 +292,12 @@ export const EditorModals: React.FC<EditorModalsProps> = ({
         </Suspense>
       )}
 
-      {!embed && loadingProgress < 100 && (
+      {loadingProgress < 100 && (
         <ModelScriptEditorLoadingScreen
           colorMode={colorMode}
           loadingProgress={loadingProgress}
           loadingMessage={loadingMessage}
-          contained={false}
+          contained={Boolean(embed)}
         />
       )}
 

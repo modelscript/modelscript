@@ -68,8 +68,24 @@ export function registerTreeHandlers(context: LspContext) {
       const uw = context.workspaceManager.unifiedWorkspace;
 
       if (!params.parentId) {
-        // Root level: only workspace files and top-level library nodes are shown.
-        // No lazy loading needed.
+        // Ensure zero-I/O built-in PSCAD MASTER library is mounted when opening PSCAD schematics.
+        if (/\.(pscx|pslx|pswx|psmx)($|\?|#)/i.test(params.uri) && !mountedLibraryMetadata.has("MASTER")) {
+          try {
+            const { ensureBuiltInPscadLibraryRegistered } = await import("@modelscript/pscad");
+            const pkg = ensureBuiltInPscadLibraryRegistered();
+            if (pkg) {
+              mountedLibraryMetadata.set("MASTER", {
+                name: "MASTER",
+                version: pkg.version,
+                language: "pscad",
+                description: "PSCAD Master Library (@modelscript/pscad-master-lib)",
+                category: "library",
+              });
+            }
+          } catch {
+            // Non-fatal if PSCAD package is unavailable in minimal builds
+          }
+        }
       } else if (params.parentId.startsWith("__LIB__:")) {
         const libName = normalizeLibraryName(params.parentId.substring("__LIB__:".length));
         type IndexWithChildren = { ensureChildrenIndexed?(parent: string): void };

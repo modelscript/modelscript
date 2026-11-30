@@ -962,6 +962,13 @@ a:hover .sx-glow {
 html .ms-unified-mount,
 html .ms-unified-mount [data-color-mode],
 html .ms-unified-mount [data-color-mode][data-light-theme][data-dark-theme] {
+  /* Legacy app-level (--color-bg-* / --color-text-*) aliases used by embedded editor panels & loader */
+  --color-bg-primary: var(--vp-c-bg);
+  --color-bg-elevated: var(--vp-c-bg-elv, var(--vp-c-bg));
+  --color-text-primary: var(--vp-c-text-1);
+  --color-text-secondary: var(--vp-c-text-2);
+  --color-text-muted: var(--vp-c-text-2);
+
   /* Legacy Primer (--color-*) variables used by Properties, VisualizerPropertiesDrawer & SimulationResults */
   --color-canvas-default: var(--vp-c-bg);
   --color-canvas-subtle: var(--vp-c-bg-soft);

@@ -502,14 +502,14 @@ function buildConfigurationSections(languages: NormalizedLanguage[]): Record<str
     "modelscript.languages.maturityTier": {
       type: "string",
       enum: ["stable", "beta", "experimental"],
-      default: "beta",
+      default: "experimental",
       enumDescriptions: [
-        "Enable only Tier 1 Stable languages (Modelica, SysML v2, STEP, OWL2, OpenSCAD, CSV, SSP, PSCAD).",
-        "Enable Tier 1 Stable and Tier 2 Beta languages (recommended; avoids experimental extension collisions).",
-        `Enable all ${languages.length} languages including Tier 3 Experimental domain dialects.`,
+        "Enable only Tier 1 Stable languages.",
+        "Enable Tier 1 Stable and Tier 2 Beta languages.",
+        `Enable all ${languages.length} languages including Pre-Alpha / Experimental domain dialects (default).`,
       ],
       markdownDescription:
-        "Minimum language maturity tier enabled by default across the workspace (`🟢 Stable`, `🟡 Beta`, or `🧪 Experimental`). Individual languages can also be toggled below.",
+        "Minimum language maturity tier enabled by default across the workspace (`🟢 Stable`, `🟡 Beta`, or `🧪 Experimental` / Pre-Alpha). Individual languages can also be toggled below.",
     },
     "modelscript.languages.showMaturityBadges": {
       type: "boolean",

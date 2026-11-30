@@ -21,7 +21,7 @@ export const ccsdsLanguage = language({
   polyglot: ccsdsPolyglotConfig,
   name: "ccsds",
   fileExtensions: [".oem", ".opm", ".omm", ".xtce", ".xml"],
-  maturity: "experimental",
+  maturity: "beta",
   indexing: {
     indexFile: indexCcsdsDocument,
     canIndex: canIndexCcsds,

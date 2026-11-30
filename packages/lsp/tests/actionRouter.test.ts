@@ -3,6 +3,7 @@
 import assert from "node:assert";
 import test from "node:test";
 import { registerActionRouter } from "../src/handlers/actionRouter.js";
+import { resetLazyPluginLoaderStateForTest } from "../src/registry/core-plugins.js";
 import { globalLanguageRegistry, type LanguagePlugin } from "../src/registry/LanguageRegistry.js";
 
 test("LSP Action Router (Language-Agnostic Inversion-of-Control)", async (t) => {
@@ -163,4 +164,36 @@ test("LSP Action Router (Language-Agnostic Inversion-of-Control)", async (t) => 
       });
     }, /Action 'nonexistent_action' not found/);
   });
+
+  await t.test(
+    "modelscript/executeAction and modelscript/listActions lazily load unloaded language plugins (e.g. ampl_solve)",
+    async () => {
+      await globalLanguageRegistry.unregister("ampl");
+      resetLazyPluginLoaderStateForTest();
+      assert.strictEqual(globalLanguageRegistry.getPluginById("ampl"), undefined);
+
+      const listHandler = requestHandlers.get("modelscript/listActions")!;
+      const amplActions = await listHandler({ languageId: "ampl" });
+      assert.ok(
+        amplActions.some((a: { id: string }) => a.id === "ampl_solve"),
+        "listActions should lazily load ampl and return ampl_solve",
+      );
+
+      await globalLanguageRegistry.unregister("ampl");
+      resetLazyPluginLoaderStateForTest();
+      assert.strictEqual(globalLanguageRegistry.getPluginById("ampl"), undefined);
+
+      const executeHandler = requestHandlers.get("modelscript/executeAction")!;
+      const solveRes = await executeHandler({
+        actionId: "ampl_solve",
+        languageId: "ampl",
+        uri: "file:///embed_20/SecurityConstrainedOPF.mod",
+        inputs: {
+          documentText: "var x >= 0;\nminimize obj: x;\nsubject to c1: x >= 2;\n",
+        },
+      });
+      assert.ok(solveRes && typeof solveRes === "object", "ampl_solve should execute after lazy plugin load");
+      assert.ok(globalLanguageRegistry.getPluginById("ampl"), "ampl plugin should now be registered");
+    },
+  );
 });

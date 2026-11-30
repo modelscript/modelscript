@@ -1,7 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { createWasmParser } from "@modelscript/dsl/bindings";
 import assert from "node:assert/strict";
+import path from "node:path";
 import { describe, it } from "node:test";
+import { fileURLToPath } from "node:url";
+import { lowerCstToAxioms } from "../src/cst-lowering.js";
 import { buildOWL2DiagramData, getShortLabel } from "../src/diagram/data.js";
 import {
   computeOWL2ConnectionDelete,
@@ -165,6 +169,141 @@ describe("OWL2 Diagram Data Generator", () => {
     const instEdge = data.edges.find((e) => (e as any).data?.type === "classAssertion");
     assert.strictEqual(instEdge?.source.port, "top");
     assert.strictEqual(instEdge?.target.port, "bottom");
+  });
+
+  it("folds Tseitin __aux_N nodes, keeps markers scalable, and uses smooth peer edges on AvionicsSafetyOntology.owl", async () => {
+    const __dirname = path.dirname(fileURLToPath(import.meta.url));
+    const wasmPath = path.resolve(__dirname, "../dist/parser.wasm");
+    const { parser } = await createWasmParser(wasmPath);
+
+    const src = `Prefix(:=<http://modelscript.org/ontologies/avionics#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+
+Ontology(<http://modelscript.org/ontologies/avionics>
+  Declaration(Class(:AvionicsLRU))
+  Declaration(Class(:FlightControlComputer))
+  Declaration(Class(:InertialSensor))
+  Declaration(Class(:Actuator))
+  Declaration(Class(:ElectroHydrostaticActuator))
+  Declaration(Class(:ControlSurface))
+  Declaration(Class(:DataBus))
+  Declaration(Class(:ARINC429Bus))
+  Declaration(Class(:SafetyCriticalChannel))
+  Declaration(Class(:RedundantFlightChannel))
+  Declaration(Class(:FastLoopChannel))
+
+  Declaration(ObjectProperty(:commandsActuator))
+  Declaration(ObjectProperty(:commandedBy))
+  Declaration(ObjectProperty(:readsSensor))
+  Declaration(ObjectProperty(:mechanicallyDrives))
+  Declaration(ObjectProperty(:controlsSurface))
+  Declaration(ObjectProperty(:poweredByBus))
+  Declaration(ObjectProperty(:propagatesFaultTo))
+  Declaration(DataProperty(:loopLatencyMs))
+  Declaration(DataProperty(:mtbfHours))
+
+  SubClassOf(:FlightControlComputer :AvionicsLRU)
+  SubClassOf(:InertialSensor :AvionicsLRU)
+  SubClassOf(:Actuator :AvionicsLRU)
+  SubClassOf(:ElectroHydrostaticActuator :Actuator)
+  SubClassOf(:ARINC429Bus :DataBus)
+
+  InverseObjectProperties(:commandsActuator :commandedBy)
+  AsymmetricObjectProperty(:mechanicallyDrives)
+  ObjectPropertyDomain(:commandsActuator :FlightControlComputer)
+  ObjectPropertyRange(:commandsActuator :Actuator)
+  ObjectPropertyDomain(:readsSensor :FlightControlComputer)
+  ObjectPropertyRange(:readsSensor :InertialSensor)
+  ObjectPropertyDomain(:mechanicallyDrives :Actuator)
+  ObjectPropertyRange(:mechanicallyDrives :ControlSurface)
+  DataPropertyDomain(:loopLatencyMs :FlightControlComputer)
+  DataPropertyRange(:loopLatencyMs xsd:double)
+  DataPropertyDomain(:mtbfHours :AvionicsLRU)
+  DataPropertyRange(:mtbfHours xsd:double)
+
+  EquivalentClasses(
+    :SafetyCriticalChannel
+    ObjectIntersectionOf(
+      :FlightControlComputer
+      ObjectSomeValuesFrom(:controlsSurface :ControlSurface)
+    )
+  )
+
+  EquivalentClasses(
+    :RedundantFlightChannel
+    ObjectIntersectionOf(
+      :FlightControlComputer
+      ObjectMinCardinality(2 :readsSensor :InertialSensor)
+      ObjectSomeValuesFrom(:commandsActuator :ElectroHydrostaticActuator)
+    )
+  )
+
+  EquivalentClasses(
+    :FastLoopChannel
+    ObjectIntersectionOf(
+      :FlightControlComputer
+      DataSomeValuesFrom(:loopLatencyMs DatatypeRestriction(xsd:double xsd:maxInclusive "10.0"^^xsd:double))
+    )
+  )
+
+  Declaration(NamedIndividual(:FCC_Primary))
+  Declaration(NamedIndividual(:Bus_28V_A))
+  ClassAssertion(:FlightControlComputer :FCC_Primary)
+  ClassAssertion(:ARINC429Bus :Bus_28V_A)
+  ObjectPropertyAssertion(:poweredByBus :FCC_Primary :Bus_28V_A)
+  ObjectPropertyAssertion(:propagatesFaultTo :Bus_28V_A :FCC_Primary)
+)`;
+
+    const tree = parser.parse(src);
+    assert.ok(tree?.rootNode);
+    const axioms = lowerCstToAxioms(tree.rootNode as never, src);
+    const data = buildOWL2DiagramData(axioms as never, undefined, "All");
+
+    // 1. No __aux_ nodes or edges leaked into the diagram
+    assert.ok(
+      data.nodes.every((n) => !n.id.startsWith("__aux_")),
+      "Expected zero __aux_ nodes in diagram",
+    );
+    assert.ok(
+      data.edges.every((e) => !e.source.cell.startsWith("__aux_") && !e.target.cell.startsWith("__aux_")),
+      "Expected zero edges referencing __aux_ nodes",
+    );
+
+    // 2. Defined classes have double borders, folded compartment restrictions, and SubClassOf edge to :FlightControlComputer
+    for (const defClass of [":SafetyCriticalChannel", ":RedundantFlightChannel", ":FastLoopChannel"]) {
+      const node = data.nodes.find((n) => n.id === defClass);
+      assert.ok(node, `Expected node for ${defClass}`);
+      assert.ok(node.attrs?.innerBorder, `Expected innerBorder on defined class ${defClass}`);
+      assert.ok(node.attrs?.entry_0?.text, `Expected folded restriction entry_0 on ${defClass}`);
+      assert.ok(
+        data.edges.some(
+          (e) =>
+            e.data?.type === "subClassOf" && e.source.cell === defClass && e.target.cell === ":FlightControlComputer",
+        ),
+        `Expected SubClassOf edge from ${defClass} to :FlightControlComputer`,
+      );
+    }
+
+    // 3. No edge uses vector-effect: non-scaling-stroke (which prevents markers from scaling in Chromium)
+    assert.ok(
+      data.edges.every((e) => e.attrs.line["vector-effect"] !== "non-scaling-stroke"),
+      "Expected OWL2 edges not to use non-scaling-stroke",
+    );
+
+    // 4. Horizontal peer edges use smooth/normal routing without hardcoded right/left ports
+    const peerEdges = data.edges.filter(
+      (e) => e.data?.type === "objectProperty" || e.data?.type === "objectPropertyAssertion",
+    );
+    assert.ok(peerEdges.length >= 4, "Expected horizontal peer edges");
+    for (const pe of peerEdges) {
+      assert.strictEqual(pe.connector, "smooth");
+      assert.deepStrictEqual(pe.router, { name: "normal" });
+      assert.strictEqual(pe.source.port, undefined);
+      assert.strictEqual(pe.target.port, undefined);
+    }
   });
 });
 

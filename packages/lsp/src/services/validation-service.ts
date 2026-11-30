@@ -708,6 +708,7 @@ export class ValidationService {
       reconcileCrossLanguageWasmDiagnostics: (w, idx, eng, ed, eUri, l, t, td, p) =>
         this.reconcileCrossLanguageWasmDiagnostics(w, idx, eng, ed, eUri, l, t, td, p),
       applyDiagnosticFilters: (d) => this.applyDiagnosticFilters(d),
+      filterPendingStdlibDiagnostics: (d, l, t) => this.filterPendingStdlibDiagnostics(d, l, t),
       sendProjectTreeChanged: (u) => this.sendProjectTreeChanged(u),
       postValidateOwl2: (e, t, txt, d) => this.postValidateOwl2(e, t, txt, d),
       postValidateSysml2: (e, d) => this.postValidateSysml2(e, d),
@@ -770,6 +771,56 @@ export class ValidationService {
     return applyDiagnosticFiltersImpl(this.diagnosticsConfig, diagnostics);
   }
 
+  /**
+   * Suppresses unresolved-reference diagnostics (`M2002`/`M2003`/`M2004`/`M2007`) while a declared
+   * standard library dependency (such as Modelica Standard Library or SysML) is still loading,
+   * avoiding false errors on first load while still surfacing syntax errors immediately.
+   */
+  public filterPendingStdlibDiagnostics(diagnostics: Diagnostic[], langId: string, text: string): Diagnostic[] {
+    if (this.dependenciesReady || diagnostics.length === 0) return diagnostics;
+    const norm = langId.toLowerCase();
+    let deferUnresolved = false;
+    if (norm === "modelica" || norm === "modelscript") {
+      const waitingForModelica = this.declaredDependencies.some(
+        (d) => d.name === "Modelica" && !this.loadedDependencies.has(`${d.name}@${d.version}`),
+      );
+      if (
+        waitingForModelica &&
+        (/\bModelica\s*\./.test(text) || /\buses\s*\(\s*Modelica\b/.test(text) || /\bComplex\b/.test(text))
+      ) {
+        deferUnresolved = true;
+      }
+    } else if (norm === "sysml2" || norm === "sysml") {
+      deferUnresolved = this.declaredDependencies.some(
+        (d) => d.name === "SysML" && !this.loadedDependencies.has(`${d.name}@${d.version}`),
+      );
+    }
+    if (!deferUnresolved) return diagnostics;
+    return diagnostics.filter((d) => {
+      const codeStr = d.code !== undefined && d.code !== null ? String(d.code).toLowerCase() : "";
+      if (
+        codeStr === "2002" ||
+        codeStr === "2003" ||
+        codeStr === "2004" ||
+        codeStr === "2006" ||
+        codeStr === "2007" ||
+        codeStr === "m2002" ||
+        codeStr === "m2003" ||
+        codeStr === "m2004" ||
+        codeStr === "m2006" ||
+        codeStr === "m2007" ||
+        codeStr === "variable-not-found" ||
+        codeStr === "class-not-found" ||
+        codeStr === "modifier-not-found" ||
+        codeStr === "modified-element-not-found" ||
+        codeStr === "type-not-found"
+      ) {
+        return false;
+      }
+      return true;
+    });
+  }
+
   public async validateTextDocument(
     textDocument: TextDocument,
     options?: { isSave?: boolean | undefined; skipLibrarySync?: boolean | undefined },
@@ -788,7 +839,15 @@ export class ValidationService {
     ) {
       void this.parserService.syncDocumentLibraryVersions?.(uri, text);
     }
-    const plugin = globalLanguageRegistry.getPluginForLanguageIdOrUri(textDocument.languageId, uri, text);
+    let plugin = globalLanguageRegistry.getPluginForLanguageIdOrUri(textDocument.languageId, uri, text);
+    if (!plugin && typeof this.parserService?.ensureLanguageParserLoaded === "function") {
+      try {
+        await this.parserService.ensureLanguageParserLoaded(textDocument.languageId || uri);
+        plugin = globalLanguageRegistry.getPluginForLanguageIdOrUri(textDocument.languageId, uri, text);
+      } catch {
+        // Non-fatal: continue with fallback validation
+      }
+    }
     if (plugin && !globalLanguageRegistry.isLanguageEnabled(plugin.id)) {
       this.connection.sendDiagnostics({ uri, diagnostics: [] });
       return;
@@ -814,13 +873,13 @@ export class ValidationService {
     // Handle STEP files natively if no plugin customHandler
     const isStep = textDocument.languageId === "step" || /\.(step|stp|p21)$/i.test(uri);
     if (isStep) {
-      await this.validateStepDocument(textDocument, plugin);
+      await this.validateStepDocument(textDocument, plugin?.id === "step" ? plugin : undefined);
       return;
     }
 
     const isScad = textDocument.languageId === "scad" || /\.scad$/i.test(uri);
     if (isScad) {
-      await this.validateScadDocument(textDocument, plugin);
+      await this.validateScadDocument(textDocument, plugin?.id === "scad" ? plugin : undefined);
       return;
     }
 
@@ -831,7 +890,7 @@ export class ValidationService {
 
     const isPscad = textDocument.languageId === "pscad" || /\.(pscx|pslx|pswx|psmx)$/i.test(uri);
     if (isPscad) {
-      await this.validatePscadDocument(textDocument, plugin);
+      await this.validatePscadDocument(textDocument, plugin?.id === "pscad" ? plugin : undefined);
       return;
     }
 
@@ -1003,7 +1062,11 @@ export class ValidationService {
         (typeof d.code !== "number" || d.code < 1000 || d.code >= 6000),
     );
     const initialDiags = this.applyDiagnosticFilters(
-      deduplicateAllDiagnostics([...syntaxDiags, ...wasmLspDiags, ...fastStaticDiags, ...cachedSemantic]),
+      this.filterPendingStdlibDiagnostics(
+        deduplicateAllDiagnostics([...syntaxDiags, ...wasmLspDiags, ...fastStaticDiags, ...cachedSemantic]),
+        langId,
+        text,
+      ),
     );
     const unchangedFromPrev =
       prevPublished !== undefined &&

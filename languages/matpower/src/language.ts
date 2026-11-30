@@ -16,7 +16,7 @@ export const matpowerLanguage = language({
   polyglot: matpowerPolyglotConfig,
   name: "matpower",
   fileExtensions: [".m", ".matpower"],
-  maturity: "beta",
+  maturity: "experimental",
   lsp: {
     fileExtensions: [".m", ".matpower"],
   },

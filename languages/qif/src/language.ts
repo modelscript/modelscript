@@ -21,7 +21,7 @@ export const qifLanguage = language({
   polyglot: qifPolyglotConfig,
   name: "qif",
   fileExtensions: [".qif", ".qif.xml"],
-  maturity: "experimental",
+  maturity: "beta",
   indexing: qifIndexing,
   lsp: {
     fileExtensions: [".qif", ".qif.xml"],

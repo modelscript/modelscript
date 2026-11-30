@@ -6,6 +6,7 @@ declare const __DOCS_EDITOR_BUILD_ID__: string | undefined;
 
 let cachedModulePromise: Promise<typeof DocsEditorMountModule> | null = null;
 let cssInjected = false;
+let lspWorkerPrewarmed = false;
 
 function getBasePrefix(): string {
   const raw = ((import.meta as unknown as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? "/").replace(/\/$/, "");
@@ -15,6 +16,40 @@ function getBasePrefix(): string {
 function getBuildQuery(): string {
   const id = typeof __DOCS_EDITOR_BUILD_ID__ === "string" ? __DOCS_EDITOR_BUILD_ID__.trim() : "";
   return id ? `?v=${encodeURIComponent(id)}` : "";
+}
+
+function prewarmLspWorker(basePrefix: string): void {
+  if (lspWorkerPrewarmed || typeof window === "undefined" || typeof Worker === "undefined") return;
+  lspWorkerPrewarmed = true;
+  try {
+    const slot = globalThis as {
+      __MODELSCRIPT_PREWARMED_LSP_WORKER__?: {
+        url: string;
+        useEsm: boolean;
+        worker: Worker;
+        failed?: boolean;
+      };
+    };
+    if (slot.__MODELSCRIPT_PREWARMED_LSP_WORKER__) return;
+    const workerPath = `${basePrefix}/lsp/server/dist/esm/browserServerMain.js`;
+    const workerUrl = new URL(workerPath, window.location.origin);
+    if (workerUrl.origin !== window.location.origin) return;
+    const worker = new Worker(workerUrl, { name: "modelscript-lsp", type: "module" });
+    const entry: { url: string; useEsm: boolean; worker: Worker; failed?: boolean } = {
+      url: workerUrl.href,
+      useEsm: true,
+      worker,
+    };
+    worker.onerror = () => {
+      entry.failed = true;
+      if (slot.__MODELSCRIPT_PREWARMED_LSP_WORKER__ === entry) {
+        delete slot.__MODELSCRIPT_PREWARMED_LSP_WORKER__;
+      }
+    };
+    slot.__MODELSCRIPT_PREWARMED_LSP_WORKER__ = entry;
+  } catch {
+    // Non-fatal: lsp-worker.ts will spawn its own worker normally.
+  }
 }
 
 function ensureEditorCssLoaded(basePrefix: string, buildQuery: string): void {
@@ -43,6 +78,7 @@ export function loadDocsEditorModule(): Promise<typeof DocsEditorMountModule> {
   const basePrefix = getBasePrefix();
   const buildQuery = getBuildQuery();
   ensureEditorCssLoaded(basePrefix, buildQuery);
+  prewarmLspWorker(basePrefix);
   if (!cachedModulePromise) {
     const entryUrl = `${basePrefix}/assets/docs-editor/docs-editor-mount.js${buildQuery}`;
     cachedModulePromise = (import(/* @vite-ignore */ entryUrl) as Promise<typeof DocsEditorMountModule>).catch(

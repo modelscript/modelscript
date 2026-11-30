@@ -65,7 +65,7 @@ export interface StepSerializedMesh {
  */
 export const stepLanguage = language({
   name: "step",
-  maturity: "stable",
+  maturity: "beta",
   fileExtensions: [".step", ".stp", ".p21"],
   indexing: {
     indexFile: indexStepFileSync,
@@ -435,7 +435,7 @@ export const stepLanguage = language({
           (targetUri ? ctx.documents?.get?.(targetUri)?.getText?.() : undefined) ??
           "";
         const { generateConformingStepMesh } = await import("./cae-mesher.js");
-        const meshRes = generateConformingStepMesh(stepText, {
+        const meshRes = await generateConformingStepMesh(stepText, {
           filename,
           baseName,
           elementType: params?.elementType,
@@ -501,7 +501,7 @@ export const stepLanguage = language({
           (targetUri ? ctx.documents?.get?.(targetUri)?.getText?.() : undefined) ??
           "";
         const { generateConformingStepMesh } = await import("./cae-mesher.js");
-        const meshRes = generateConformingStepMesh(stepText, {
+        const meshRes = await generateConformingStepMesh(stepText, {
           filename,
           baseName,
           segments: params?.segments,
@@ -559,11 +559,11 @@ export const stepLanguage = language({
           ctx.documentText ??
           (targetUri ? ctx.documents?.get?.(targetUri)?.getText?.() : undefined) ??
           "";
-        const { extractStepAssembly } = await import("./assembly-extractor.js");
+        const { extractStepAssemblyWithMass } = await import("./assembly-extractor.js");
         const { generateConformingStepMesh } = await import("./cae-mesher.js");
-        const assembly = stepText ? extractStepAssembly(stepText) : undefined;
+        const assembly = stepText ? await extractStepAssemblyWithMass(stepText) : undefined;
         const firstMassProps = assembly?.massProperties.values().next().value;
-        const meshRes = generateConformingStepMesh(stepText, { filename, baseName });
+        const meshRes = await generateConformingStepMesh(stepText, { filename, baseName });
 
         const spanL = meshRes.characteristicLength;
         const massKg = firstMassProps?.mass ?? Number(meshRes.massProperties.mass.toFixed(6));
@@ -609,7 +609,7 @@ export const stepLanguage = language({
           (targetUri ? ctx.documents?.get?.(targetUri)?.getText?.() : undefined) ??
           "";
         const { generateConformingStepMesh } = await import("./cae-mesher.js");
-        const meshRes = generateConformingStepMesh(stepText, { filename, baseName });
+        const meshRes = await generateConformingStepMesh(stepText, { filename, baseName });
 
         const refArea = Number(meshRes.crossSectionArea.yz.toFixed(6));
         const wettedArea = Number(meshRes.totalSurfaceArea.toFixed(6));
@@ -738,343 +738,21 @@ export const stepLanguage = language({
           } catch {}
         }
 
-        if (meshes.length === 0) {
-          // Pure-TypeScript fallback triangulator for STEP B-Rep loops (POLY_LOOP / EDGE_LOOP)
-          const triangulateStepGeometry = (srcText: string) => {
-            const ptMap = new Map<string, [number, number, number]>();
-            const allPts: [number, number, number][] = [];
-            const cpRegex =
-              /(#\d+)\s*=\s*CARTESIAN_POINT\s*\(\s*'[^']*'\s*,\s*\(\s*([-+\d.eE]+)\s*,\s*([-+\d.eE]+)\s*,\s*([-+\d.eE]+)\s*\)/gi;
-            let m: RegExpExecArray | null;
-            while ((m = cpRegex.exec(srcText)) !== null) {
-              const pt: [number, number, number] = [parseFloat(m[2]!), parseFloat(m[3]!), parseFloat(m[4]!)];
-              ptMap.set(m[1]!, pt);
-              allPts.push(pt);
+        if (meshes.length === 0 && stepSourceText) {
+          try {
+            const { tessellateStepWithOcct } = await import("./occt-tessellator.js");
+            const stepMesh = await tessellateStepWithOcct(stepSourceText);
+            if (stepMesh.triangleCount > 0) {
+              const targets = stepMesh.solids.length > 0 ? stepMesh.solids : [stepMesh];
+              meshes = targets.map((s) => ({
+                name: s.name,
+                color: s.color,
+                fromOcct: true,
+                attributes: { position: { array: s.vertices }, normal: { array: s.normals } },
+                index: { array: s.indices },
+              }));
             }
-            const dirMap = new Map<string, [number, number, number]>();
-            const dirRegex =
-              /(#\d+)\s*=\s*DIRECTION\s*\(\s*'[^']*'\s*,\s*\(\s*([-+\d.eE]+)\s*,\s*([-+\d.eE]+)\s*,\s*([-+\d.eE]+)\s*\)/gi;
-            while ((m = dirRegex.exec(srcText)) !== null) {
-              dirMap.set(m[1]!, [parseFloat(m[2]!), parseFloat(m[3]!), parseFloat(m[4]!)]);
-            }
-            const axis2Map = new Map<
-              string,
-              { loc: [number, number, number]; axis: [number, number, number]; refDir: [number, number, number] }
-            >();
-            const axRegex =
-              /(#\d+)\s*=\s*AXIS2_PLACEMENT_3D\s*\(\s*'[^']*'\s*,\s*(#\d+)\s*(?:,\s*(#\d+|\$)\s*(?:,\s*(#\d+|\$))?)?\s*\)/gi;
-            while ((m = axRegex.exec(srcText)) !== null) {
-              const loc = ptMap.get(m[2]!) ?? [0, 0, 0];
-              const axis = (m[3] ? dirMap.get(m[3]) : undefined) ?? [0, 0, 1];
-              const refDir = (m[4] ? dirMap.get(m[4]) : undefined) ?? [1, 0, 0];
-              axis2Map.set(m[1]!, { loc, axis, refDir });
-            }
-            const circleMap = new Map<string, { axis2Ref: string; radius: number }>();
-            const circRegex = /(#\d+)\s*=\s*CIRCLE\s*\(\s*'[^']*'\s*,\s*(#\d+)\s*,\s*([-+\d.eE]+)\s*\)/gi;
-            while ((m = circRegex.exec(srcText)) !== null) {
-              circleMap.set(m[1]!, { axis2Ref: m[2]!, radius: Math.abs(parseFloat(m[3]!)) || 1.0 });
-            }
-            const bsplineMap = new Map<string, [number, number, number][]>();
-            const bsRegex = /(#\d+)\s*=\s*B_SPLINE_CURVE_WITH_KNOTS\s*\(\s*'[^']*'\s*,\s*\d+\s*,\s*\(([^)]+)\)/gi;
-            while ((m = bsRegex.exec(srcText)) !== null) {
-              const ctrlRefs = m[2]!.match(/#\d+/g) || [];
-              const ctrlPts: [number, number, number][] = [];
-              for (const r of ctrlRefs) {
-                const p = ptMap.get(r);
-                if (p) ctrlPts.push(p);
-              }
-              if (ctrlPts.length >= 2) bsplineMap.set(m[1]!, ctrlPts);
-            }
-
-            const vpMap = new Map<string, [number, number, number]>();
-            const vpRegex = /(#\d+)\s*=\s*VERTEX_POINT\s*\(\s*'[^']*'\s*,\s*(#\d+)\s*\)/gi;
-            while ((m = vpRegex.exec(srcText)) !== null) {
-              const cp = ptMap.get(m[2]!);
-              if (cp) vpMap.set(m[1]!, cp);
-            }
-
-            const edgeChainMap = new Map<string, [number, number, number][]>();
-            const ecRegex =
-              /(#\d+)\s*=\s*EDGE_CURVE\s*\(\s*'[^']*'\s*,\s*(#\d+)\s*,\s*(#\d+)\s*(?:,\s*(#\d+))?(?:\s*,\s*(\.[TF]\.))?\s*\)/gi;
-            while ((m = ecRegex.exec(srcText)) !== null) {
-              const pA = vpMap.get(m[2]!) ?? ptMap.get(m[2]!);
-              const pB = vpMap.get(m[3]!) ?? ptMap.get(m[3]!);
-              const curveRef = m[4];
-              if (pA && pB) {
-                const circ = curveRef ? circleMap.get(curveRef) : undefined;
-                const bspline = curveRef ? bsplineMap.get(curveRef) : undefined;
-                if (circ) {
-                  const ax = axis2Map.get(circ.axis2Ref) ?? {
-                    loc: [0, 0, 0] as [number, number, number],
-                    axis: [0, 0, 1] as [number, number, number],
-                    refDir: [1, 0, 0] as [number, number, number],
-                  };
-                  const r = circ.radius;
-                  const c = ax.loc;
-                  const u = ax.refDir;
-                  const z = ax.axis;
-                  // v = z x u
-                  const v: [number, number, number] = [
-                    z[1] * u[2] - z[2] * u[1],
-                    z[2] * u[0] - z[0] * u[2],
-                    z[0] * u[1] - z[1] * u[0],
-                  ];
-                  const distAB = Math.hypot(pA[0] - pB[0], pA[1] - pB[1], pA[2] - pB[2]);
-                  const segs = 16;
-                  const chain: [number, number, number][] = [];
-                  if (distAB < 1e-6) {
-                    // Full circle
-                    for (let s = 0; s < segs; s++) {
-                      const th = (s / segs) * 2 * Math.PI;
-                      const cs = Math.cos(th),
-                        sn = Math.sin(th);
-                      const pt: [number, number, number] = [
-                        c[0] + r * (cs * u[0] + sn * v[0]),
-                        c[1] + r * (cs * u[1] + sn * v[1]),
-                        c[2] + r * (cs * u[2] + sn * v[2]),
-                      ];
-                      chain.push(pt);
-                      allPts.push(pt);
-                    }
-                  } else {
-                    // Circular arc between pA and pB
-                    const dA = [pA[0] - c[0], pA[1] - c[1], pA[2] - c[2]];
-                    const dB = [pB[0] - c[0], pB[1] - c[1], pB[2] - c[2]];
-                    const thA = Math.atan2(
-                      dA[0]! * v[0] + dA[1]! * v[1] + dA[2]! * v[2],
-                      dA[0]! * u[0] + dA[1]! * u[1] + dA[2]! * u[2],
-                    );
-                    let thB = Math.atan2(
-                      dB[0]! * v[0] + dB[1]! * v[1] + dB[2]! * v[2],
-                      dB[0]! * u[0] + dB[1]! * u[1] + dB[2]! * u[2],
-                    );
-                    while (thB <= thA + 1e-6) thB += 2 * Math.PI;
-                    const arcSegs = Math.max(4, Math.round(((thB - thA) / (2 * Math.PI)) * segs));
-                    for (let s = 0; s <= arcSegs; s++) {
-                      const th = thA + (s / arcSegs) * (thB - thA);
-                      const cs = Math.cos(th),
-                        sn = Math.sin(th);
-                      const pt: [number, number, number] = [
-                        c[0] + r * (cs * u[0] + sn * v[0]),
-                        c[1] + r * (cs * u[1] + sn * v[1]),
-                        c[2] + r * (cs * u[2] + sn * v[2]),
-                      ];
-                      chain.push(pt);
-                      allPts.push(pt);
-                    }
-                  }
-                  edgeChainMap.set(m[1]!, chain);
-                } else if (bspline) {
-                  edgeChainMap.set(m[1]!, bspline);
-                } else {
-                  edgeChainMap.set(m[1]!, [pA, pB]);
-                }
-              }
-            }
-            const oeChainMap = new Map<string, [number, number, number][]>();
-            const oeRegex = /(#\d+)\s*=\s*ORIENTED_EDGE\s*\([^,]*,[^,]*,[^,]*,\s*(#\d+)\s*,\s*(\.[TF]\.)\s*\)/gi;
-            while ((m = oeRegex.exec(srcText)) !== null) {
-              const chain = edgeChainMap.get(m[2]!);
-              if (chain && chain.length > 0) {
-                const forward = m[3]!.toUpperCase() === ".T.";
-                oeChainMap.set(m[1]!, forward ? chain : [...chain].reverse());
-              }
-            }
-
-            const vertices: number[] = [];
-            const normals: number[] = [];
-            const indices: number[] = [];
-            const addTriangle = (
-              a: [number, number, number],
-              b: [number, number, number],
-              c: [number, number, number],
-            ) => {
-              const ux = b[0] - a[0],
-                uy = b[1] - a[1],
-                uz = b[2] - a[2];
-              const vx = c[0] - a[0],
-                vy = c[1] - a[1],
-                vz = c[2] - a[2];
-              let nx = uy * vz - uz * vy;
-              let ny = uz * vx - ux * vz;
-              let nz = ux * vy - uy * vx;
-              const len = Math.hypot(nx, ny, nz);
-              if (len <= 1e-12) return;
-              nx /= len;
-              ny /= len;
-              nz /= len;
-              const baseIdx = vertices.length / 3;
-              vertices.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]);
-              normals.push(nx, ny, nz, nx, ny, nz, nx, ny, nz);
-              indices.push(baseIdx, baseIdx + 1, baseIdx + 2);
-            };
-
-            const pushUniquePt = (arr: [number, number, number][], p: [number, number, number]) => {
-              if (arr.length > 0) {
-                const last = arr[arr.length - 1]!;
-                if (Math.hypot(last[0] - p[0], last[1] - p[1], last[2] - p[2]) < 1e-7) return;
-              }
-              arr.push(p);
-            };
-
-            const dist3 = (a: [number, number, number], b: [number, number, number]): number =>
-              Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
-
-            const loopRegex = /(#\d+)\s*=\s*(?:POLY_LOOP|EDGE_LOOP)\s*\(\s*'[^']*'\s*,\s*\(([^)]+)\)\s*\)/gi;
-            while ((m = loopRegex.exec(srcText)) !== null) {
-              const refs = m[2]!.match(/#\d+/g) || [];
-              const loopPts: [number, number, number][] = [];
-              const chains: [number, number, number][][] = [];
-              for (const r of refs) {
-                const oeChain = oeChainMap.get(r) ?? edgeChainMap.get(r);
-                if (oeChain && oeChain.length > 0) {
-                  chains.push(oeChain);
-                  continue;
-                }
-                const pt = ptMap.get(r) ?? vpMap.get(r);
-                if (pt) chains.push([pt]);
-              }
-              if (chains.length === 1) {
-                for (const p of chains[0]!) pushUniquePt(loopPts, p);
-              } else if (chains.length >= 2) {
-                let first = chains[0]!;
-                const second = chains[1]!;
-                if (first.length >= 2 && second.length >= 1) {
-                  const fStart = first[0]!;
-                  const fEnd = first[first.length - 1]!;
-                  const sStart = second[0]!;
-                  const sEnd = second[second.length - 1]!;
-                  const dEnd = Math.min(dist3(fEnd, sStart), dist3(fEnd, sEnd));
-                  const dStart = Math.min(dist3(fStart, sStart), dist3(fStart, sEnd));
-                  if (dStart + 1e-6 < dEnd) {
-                    first = [...first].reverse();
-                  }
-                }
-                for (const p of first) pushUniquePt(loopPts, p);
-                for (let i = 1; i < chains.length; i++) {
-                  let ch = chains[i]!;
-                  if (ch.length >= 2 && loopPts.length > 0) {
-                    const lastPt = loopPts[loopPts.length - 1]!;
-                    const cStart = ch[0]!;
-                    const cEnd = ch[ch.length - 1]!;
-                    if (dist3(lastPt, cEnd) + 1e-6 < dist3(lastPt, cStart)) {
-                      ch = [...ch].reverse();
-                    }
-                  }
-                  for (const p of ch) pushUniquePt(loopPts, p);
-                }
-              }
-              if (
-                loopPts.length >= 2 &&
-                Math.hypot(
-                  loopPts[0]![0] - loopPts[loopPts.length - 1]![0],
-                  loopPts[0]![1] - loopPts[loopPts.length - 1]![1],
-                  loopPts[0]![2] - loopPts[loopPts.length - 1]![2],
-                ) < 1e-7
-              ) {
-                loopPts.pop();
-              }
-              if (loopPts.length >= 3) {
-                for (let i = 1; i < loopPts.length - 1; i++) {
-                  addTriangle(loopPts[0]!, loopPts[i]!, loopPts[i + 1]!);
-                }
-              }
-            }
-
-            if (indices.length === 0) {
-              // Build a triangulated 3D box mesh spanning the STEP CARTESIAN_POINT bounding box
-              let minX = -0.05,
-                minY = -0.05,
-                minZ = -0.025;
-              let maxX = 0.05,
-                maxY = 0.05,
-                maxZ = 0.025;
-              if (allPts.length >= 2) {
-                minX = Infinity;
-                minY = Infinity;
-                minZ = Infinity;
-                maxX = -Infinity;
-                maxY = -Infinity;
-                maxZ = -Infinity;
-                for (const [px, py, pz] of allPts) {
-                  if (px < minX) minX = px;
-                  if (py < minY) minY = py;
-                  if (pz < minZ) minZ = pz;
-                  if (px > maxX) maxX = px;
-                  if (py > maxY) maxY = py;
-                  if (pz > maxZ) maxZ = pz;
-                }
-                if (maxX - minX < 1e-4) {
-                  minX -= 0.01;
-                  maxX += 0.01;
-                }
-                if (maxY - minY < 1e-4) {
-                  minY -= 0.01;
-                  maxY += 0.01;
-                }
-                if (maxZ - minZ < 1e-4) {
-                  minZ -= 0.01;
-                  maxZ += 0.01;
-                }
-              }
-              const corners: [number, number, number][] = [
-                [minX, minY, minZ],
-                [maxX, minY, minZ],
-                [maxX, maxY, minZ],
-                [minX, maxY, minZ],
-                [minX, minY, maxZ],
-                [maxX, minY, maxZ],
-                [maxX, maxY, maxZ],
-                [minX, maxY, maxZ],
-              ];
-              const quads: [number, number, number, number][] = [
-                [0, 3, 2, 1],
-                [4, 5, 6, 7],
-                [0, 1, 5, 4],
-                [2, 3, 7, 6],
-                [0, 4, 7, 3],
-                [1, 2, 6, 5],
-              ];
-              for (const [q0, q1, q2, q3] of quads) {
-                addTriangle(corners[q0]!, corners[q1]!, corners[q2]!);
-                addTriangle(corners[q0]!, corners[q2]!, corners[q3]!);
-              }
-            }
-
-            return {
-              vertices: new Float32Array(vertices),
-              normals: new Float32Array(normals),
-              indices: new Uint32Array(indices),
-            };
-          };
-
-          const geom = triangulateStepGeometry(stepSourceText || "");
-          const normTarget = targetUri.replace(":///", ":/");
-          if (unifiedIndex) {
-            for (const [, entry] of unifiedIndex.symbols) {
-              const normResource = (entry.resourceId || "").replace(":///", ":/");
-              if (normResource === normTarget && entry.ruleName === "step_shape") {
-                meshes.push({
-                  name: entry.name,
-                  color: [0.6, 0.75, 0.9],
-                  attributes: { position: { array: geom.vertices }, normal: { array: geom.normals } },
-                  index: { array: geom.indices },
-                });
-              }
-            }
-          }
-          if (meshes.length === 0 && /\.(step|stp|p21)$/i.test(targetUri)) {
-            const nameMatch = (stepSourceText || "").match(
-              /(?:MANIFOLD_SOLID_BREP|CLOSED_SHELL|PRODUCT)\s*\(\s*'([^']+)'/i,
-            );
-            const fallbackName = nameMatch?.[1] || "SolidBody";
-            meshes.push({
-              name: fallbackName,
-              color: [0.6, 0.75, 0.9],
-              attributes: { position: { array: geom.vertices }, normal: { array: geom.normals } },
-              index: { array: geom.indices },
-            });
-          }
+          } catch {}
         }
 
         const resolvedStepText =

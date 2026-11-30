@@ -26,7 +26,7 @@ export const lpsLanguage = language({
   polyglot: lpsPolyglotConfig,
   name: "lps",
   fileExtensions: [".lps", ".tgx", ".tlx", ".tgn", ".tln", ".psg", ".psl"],
-  maturity: "stable",
+  maturity: "beta",
   lsp: {
     fileExtensions: [".lps", ".tgx", ".tlx", ".tgn", ".tln", ".psg", ".psl"],
     icons: {

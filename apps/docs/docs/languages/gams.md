@@ -5,7 +5,7 @@ description: "General Algebraic Modeling System LP/MILP/NLP optimization"
 
 # GAMS (`.gms`)
 
-**Package:** `@modelscript/gams` · **Maturity:** `Beta` · **Extensions:** `.gms`
+**Package:** `@modelscript/gams` · **Maturity:** `Alpha` · **Extensions:** `.gms`
 
 General Algebraic Modeling System (**GAMS**, 1978–1987) language package for ModelScript (**Beta** tier).
 
@@ -71,7 +71,7 @@ const diagnostics = lintGamsSource(source);
 # Validate and lint GAMS models
 msx lint model.gms
 
-# Run package test suite (8 suites, Beta maturity)
+# Run package test suite (8 suites, Alpha maturity)
 pnpm --filter @modelscript/gams test
 ```
 

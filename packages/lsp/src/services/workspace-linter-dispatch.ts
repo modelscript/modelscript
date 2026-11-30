@@ -542,8 +542,12 @@ export async function runWorkspaceLinterForDocument(
     const diagUri = d.uri ? normalizeUri(d.uri) : normRoot;
     if (diagUri !== normRoot) continue;
 
+    const codeStr = String(d.code);
+    const stripCodePrefix = (msg: string): string =>
+      msg.startsWith(`[${codeStr}] `) ? msg.slice(codeStr.length + 3) : msg;
+    const normMsg = stripCodePrefix(d.message);
     const alreadyPresent = existingDiagnostics.some(
-      (ex) => String(ex.code ?? "") === String(d.code) && ex.message === d.message,
+      (ex) => String(ex.code ?? "") === codeStr && stripCodePrefix(ex.message) === normMsg,
     );
     if (alreadyPresent) continue;
 

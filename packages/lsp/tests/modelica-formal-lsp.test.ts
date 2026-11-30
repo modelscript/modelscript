@@ -763,4 +763,48 @@ end RLCTest;
       }
     },
   );
+
+  await t.test(
+    "should report M7101/M7102 error on over-constrained DAE equations and locate the offending equation line",
+    async () => {
+      const overUri = "file:///workspace/OverconstrainedDrive.mo";
+      const overContent = `model OverconstrainedDrive
+  Real phi;
+  Real w;
+equation
+  phi = 0.5;
+  phi = 1.0;
+end OverconstrainedDrive;
+`;
+      const overDoc = TextDocument.create(overUri, "modelica", 1, overContent);
+      mockDocManager.documents.set(overUri, overDoc);
+
+      const { DAEBuilder, VarType, Variability, Causality, EqKind } = await import("@modelscript/runtime");
+      const modelStart = overContent.indexOf("model OverconstrainedDrive");
+      (validationService as any).listModelicaClassesForUri = () => [
+        { name: "OverconstrainedDrive", symbolId: 31, startOffset: modelStart, endOffset: overContent.length },
+      ];
+      (validationService as any).flattenModelicaClassForVerification = () => {
+        const arena: any = new DAEBuilder();
+        arena.addVariable("phi", VarType.Real, Variability.Continuous, Causality.Local);
+        arena.addVariable("w", VarType.Real, Variability.Continuous, Causality.Local);
+        arena.addEquation(EqKind.Simple, arena.addNameExpr("phi"), arena.addRealLiteral(0.5));
+        arena.addEquation(EqKind.Simple, arena.addNameExpr("phi"), arena.addRealLiteral(1.0));
+        return arena;
+      };
+
+      const diagnostics: any[] = [];
+      await validationService.postValidateModelicaDaeReachability(overUri, overDoc, diagnostics);
+
+      const structural = diagnostics.find((d) => d.code === "M7101" || d.code === "M7102");
+      assert.ok(structural, `Expected M7101/M7102 diagnostic, got: ${JSON.stringify(diagnostics)}`);
+      assert.strictEqual(structural.severity, DiagnosticSeverity.Error);
+      assert.ok(structural.message.includes("OverconstrainedDrive"));
+      const offendingLine = overContent.split("\n")[structural.range.start.line] ?? "";
+      assert.ok(
+        offendingLine.includes("phi ="),
+        `Expected diagnostic on offending equation line, got: "${offendingLine}"`,
+      );
+    },
+  );
 });

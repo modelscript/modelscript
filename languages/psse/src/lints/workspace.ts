@@ -73,6 +73,36 @@ export function lintPsseWorkspace(
     return PSSE_EXTS.has(base.slice(dot));
   };
 
+  const normalizeProtoUri = (u: string): string => u.replace(/^([a-z0-9+-]+):\/{0,3}/i, "$1:///");
+  const getUriBase = (u: string): string => {
+    const clean = (u.split(/[?#]/)[0] ?? u).trim();
+    const lastSlash = Math.max(clean.lastIndexOf("/"), clean.lastIndexOf("\\"));
+    return (lastSlash >= 0 ? clean.slice(lastSlash + 1) : clean).toLowerCase();
+  };
+  const getUriDir = (u: string): string => {
+    const norm = normalizeProtoUri((u.split(/[?#]/)[0] ?? u).trim());
+    const lastSlash = Math.max(norm.lastIndexOf("/"), norm.lastIndexOf("\\"));
+    return (lastSlash >= 0 ? norm.slice(0, lastSlash) : "").toLowerCase();
+  };
+  const getUriStem = (u: string): string => {
+    const base = getUriBase(u);
+    const dot = base.lastIndexOf(".");
+    return (dot >= 0 ? base.slice(0, dot) : base).toLowerCase();
+  };
+  const isLibraryUri = (u: string): boolean => {
+    const lower = u.toLowerCase();
+    return (
+      lower.startsWith("psse://") ||
+      lower.startsWith("modelscript-lib://") ||
+      lower.startsWith("builtin://") ||
+      lower.startsWith("library-bundle:") ||
+      lower.startsWith("vfs://") ||
+      lower.includes("/stdlib/")
+    );
+  };
+  const rootStem = rootUri ? getUriStem(rootUri) : "";
+  const rawCandidates: Array<{ uri: string; text: string }> = [];
+
   for (const [uri, text] of entries) {
     if (!isPsseCandidateUri(uri)) continue;
     const lower = uri.toLowerCase();
@@ -86,55 +116,102 @@ export function lintPsseWorkspace(
       lower.endsWith(".dyr") ||
       (!lower.endsWith(".raw") && !lower.endsWith(".seq") && !lower.endsWith(".con") && isLikelyDyrContent(text))
     ) {
-      dyrEntries.push([uri, text]);
+      if (!isLibraryUri(uri) || uri === rootUri) {
+        dyrEntries.push([uri, text]);
+      }
     } else if (lower.endsWith(".seq")) {
       seqEntries.push([uri, text]);
     } else if (lower.endsWith(".con") || (!lower.endsWith(".raw") && isLikelyConContent(text))) {
       conEntries.push([uri, text]);
-    } else if (!rawCase && (uri === rootUri || lower.endsWith(".raw") || entries.length === 1)) {
-      try {
-        const parsed = getCachedParse(uri, "raw", text, parseRaw);
-        if (parsed.buses.size > 0) {
-          rawUri = uri;
-          rawCase = parsed;
-        } else if (!fallbackEmptyRaw) {
-          fallbackEmptyRaw = { uri, rawCase: parsed };
-        }
-      } catch {
-        // Ignore unparseable/non-RAW buffer
-      }
+    } else if (uri === rootUri || lower.endsWith(".raw") || entries.length === 1) {
+      rawCandidates.push({ uri, text });
     }
   }
 
-  if (!rawCase) {
-    const firstRaw = entries.find(
-      ([u]) =>
-        isPsseCandidateUri(u) &&
-        !u.toLowerCase().endsWith(".dyr") &&
-        !u.toLowerCase().endsWith(".seq") &&
-        !u.toLowerCase().endsWith(".con") &&
-        !u.toLowerCase().endsWith(".mon") &&
-        !u.toLowerCase().endsWith(".sub") &&
-        !u.toLowerCase().endsWith(".idv"),
-    );
-    if (firstRaw) {
-      try {
-        const parsed = getCachedParse(firstRaw[0], "raw", firstRaw[1], parseRaw);
-        if (parsed.buses.size > 0) {
-          rawUri = firstRaw[0];
-          rawCase = parsed;
-        } else if (!fallbackEmptyRaw) {
-          fallbackEmptyRaw = { uri: firstRaw[0], rawCase: parsed };
-        }
-      } catch {
-        // Ignore unparseable/non-RAW buffer
+  rawCandidates.sort((a, b) => {
+    const rank = (u: string): number => {
+      if (rootUri && u === rootUri) return 0;
+      if (rootStem && getUriStem(u) === rootStem) return 1;
+      if (!isLibraryUri(u)) return 2;
+      return 3;
+    };
+    return rank(a.uri) - rank(b.uri);
+  });
+
+  for (const cand of rawCandidates) {
+    try {
+      const parsed = getCachedParse(cand.uri, "raw", cand.text, parseRaw);
+      if (parsed.buses.size > 0) {
+        rawUri = cand.uri;
+        rawCase = parsed;
+        break;
+      } else if (!fallbackEmptyRaw) {
+        fallbackEmptyRaw = { uri: cand.uri, rawCase: parsed };
       }
+    } catch {
+      // Ignore unparseable/non-RAW buffer
     }
   }
 
   if (!rawCase && fallbackEmptyRaw) {
     rawUri = fallbackEmptyRaw.uri;
     rawCase = fallbackEmptyRaw.rawCase;
+  }
+
+  const rawDir = rawUri ? getUriDir(rawUri) : "";
+  const dedupeByNormUri = (list: Array<[string, string]>): Array<[string, string]> => {
+    const sorted = [...list].sort((a, b) => {
+      const rank = (u: string): number => {
+        if (rootUri && u === rootUri) return 0;
+        if (rawDir && getUriDir(u) === rawDir) return 1;
+        if (u === normalizeProtoUri(u)) return 2;
+        return 3;
+      };
+      return rank(a[0]) - rank(b[0]);
+    });
+    const seenNorm = new Set<string>();
+    const out: Array<[string, string]> = [];
+    for (const [u, txt] of sorted) {
+      const norm = normalizeProtoUri(u).toLowerCase();
+      if (seenNorm.has(norm)) continue;
+      seenNorm.add(norm);
+      out.push([u, txt]);
+    }
+    return out;
+  };
+
+  // Deduplicate URI scheme aliases (`file:/...` vs `file:///...`) and mirrored sandbox/embed copies
+  // before merging DYR records so identical companion files never trigger false P5002 duplicates.
+  const rankedDyrEntries = [...dyrEntries].sort((a, b) => {
+    const rank = (u: string): number => {
+      if (rootUri && u === rootUri) return 0;
+      if (rawDir && getUriDir(u) === rawDir) return 1;
+      if (!isLibraryUri(u)) return u === normalizeProtoUri(u) ? 2 : 3;
+      return 4;
+    };
+    return rank(a[0]) - rank(b[0]);
+  });
+  const seenDyrNorm = new Set<string>();
+  const seenDyrBases = new Set<string>();
+  const seenDyrBodies = new Set<string>();
+  const dedupedDyrEntries: Array<[string, string]> = [];
+  for (const [u, dyrText] of rankedDyrEntries) {
+    const norm = normalizeProtoUri(u).toLowerCase();
+    const base = getUriBase(u);
+    const trimmed = dyrText.trim();
+    if (seenDyrNorm.has(norm) || seenDyrBases.has(base) || seenDyrBodies.has(trimmed)) continue;
+    seenDyrNorm.add(norm);
+    seenDyrBases.add(base);
+    seenDyrBodies.add(trimmed);
+    dedupedDyrEntries.push([u, dyrText]);
+  }
+  dyrEntries.length = 0;
+  dyrEntries.push(...dedupedDyrEntries);
+
+  for (const bucket of [seqEntries, conEntries, monEntries, subEntries, idvEntries]) {
+    const deduped = dedupeByNormUri(bucket);
+    bucket.length = 0;
+    bucket.push(...deduped);
   }
 
   // Parse .dyr files first and attach merged DYR records to rawCase so all DYR lints

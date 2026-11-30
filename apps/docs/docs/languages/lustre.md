@@ -5,7 +5,7 @@ description: "Synchronous dataflow, clock calculus & formal observers"
 
 # Lustre (`.lus`)
 
-**Package:** `@modelscript/lustre` · **Maturity:** `Beta` · **Extensions:** `.lus`
+**Package:** `@modelscript/lustre` · **Maturity:** `Alpha` · **Extensions:** `.lus`
 
 Lustre (Synchronous Dataflow Language, Caspi, Pilaud, Halbwachs & Plaice, 1984) compiler, clock calculus analyzer, clocked DAE lowering, cycle-accurate synchronous stepper, Modelica 3.3+ synchronous clock projection, cleanroom temporal operator standard library, and LSP support for ModelScript.
 
@@ -40,7 +40,7 @@ npm test --workspace=@modelscript/lustre
 # Validate and lint Lustre models
 msx lint model.lus
 
-# Run package test suite (8 suites, Beta maturity)
+# Run package test suite (8 suites, Alpha maturity)
 pnpm --filter @modelscript/lustre test
 ```
 

@@ -239,7 +239,13 @@ export const EditorLeftSidebar: React.FC<EditorLeftSidebarProps> = ({
   const isStackedFloating = false;
   const diagramComponentCount = Array.isArray(diagramData?.nodes)
     ? diagramData.nodes.filter((c) => {
-        if (!c?.id || c.id.startsWith("__diagram_") || c.id.startsWith("solder_dot_")) return false;
+        if (
+          !c?.id ||
+          c.id.startsWith("__diagram_") ||
+          c.id.startsWith("solder_dot_") ||
+          c.id.startsWith("wire_crossing_")
+        )
+          return false;
         if (!c.properties || c.shape === "circle") return false;
         const kind = c.properties?.classKind?.toLowerCase();
         return !(kind && kind.includes("connector"));

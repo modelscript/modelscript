@@ -26,6 +26,7 @@ export function CadEmptyState({
 }) {
   return (
     <div
+      data-testid="cad-empty-state"
       style={{
         position: "absolute",
         inset: 0,
@@ -38,19 +39,135 @@ export function CadEmptyState({
         alignItems: "center",
         justifyContent: "center",
         pointerEvents: "none",
-        color: dark ? "#888" : "#aaa",
+        color: dark ? "#cbd5e1" : "#334155",
         fontFamily: "system-ui, sans-serif",
         fontSize: 14,
         flexDirection: "column",
-        gap: 8,
+        gap: 10,
+        textAlign: "center",
       }}
     >
-      <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
-        <path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5" />
+      <svg
+        width="260"
+        height="160"
+        viewBox="0 0 360 220"
+        fill="none"
+        aria-hidden="true"
+        style={{ maxWidth: "80%", height: "auto", opacity: dark ? 0.92 : 0.96 }}
+      >
+        <defs>
+          <pattern id="ms-3d-empty-grid" width="20" height="20" patternUnits="userSpaceOnUse">
+            <path d="M 20 0 L 0 0 0 20" fill="none" stroke="#64748b" strokeOpacity="0.14" strokeWidth="1" />
+          </pattern>
+          <linearGradient id="ms-3d-empty-accent" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stopColor="#0891b2" />
+            <stop offset="100%" stopColor="#6366f1" />
+          </linearGradient>
+          <linearGradient id="ms-3d-empty-top" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stopColor="#0891b2" stopOpacity="0.22" />
+            <stop offset="100%" stopColor="#6366f1" stopOpacity="0.12" />
+          </linearGradient>
+          <linearGradient id="ms-3d-empty-side" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor="#0891b2" stopOpacity="0.14" />
+            <stop offset="100%" stopColor="#6366f1" stopOpacity="0.04" />
+          </linearGradient>
+        </defs>
+
+        {/* Subtle blueprint grid frame */}
+        <rect
+          x="12"
+          y="12"
+          width="336"
+          height="196"
+          rx="14"
+          fill="url(#ms-3d-empty-grid)"
+          stroke="#64748b"
+          strokeOpacity="0.22"
+          strokeDasharray="4 4"
+        />
+
+        {/* Orbit ring */}
+        <ellipse
+          cx="180"
+          cy="112"
+          rx="96"
+          ry="34"
+          stroke="#64748b"
+          strokeOpacity="0.26"
+          strokeWidth="1.25"
+          strokeDasharray="4 4"
+        />
+
+        {/* Isometric 3D CAD solid */}
+        <g transform="translate(180, 102)">
+          {/* Top face */}
+          <polygon
+            points="0,-48 52,-22 0,4 -52,-22"
+            fill="url(#ms-3d-empty-top)"
+            stroke="url(#ms-3d-empty-accent)"
+            strokeWidth="1.6"
+            strokeLinejoin="round"
+          />
+          {/* Left face */}
+          <polygon
+            points="-52,-22 0,4 0,56 -52,30"
+            fill="url(#ms-3d-empty-side)"
+            stroke="#0891b2"
+            strokeOpacity="0.65"
+            strokeWidth="1.5"
+            strokeLinejoin="round"
+          />
+          {/* Right face */}
+          <polygon
+            points="52,-22 0,4 0,56 52,30"
+            fill="url(#ms-3d-empty-side)"
+            stroke="#6366f1"
+            strokeOpacity="0.65"
+            strokeWidth="1.5"
+            strokeLinejoin="round"
+          />
+          {/* Hidden wireframe back edges */}
+          <path
+            d="M 0,-48 V 4 M -52,30 L 0,4 L 52,30"
+            stroke="#64748b"
+            strokeOpacity="0.24"
+            strokeWidth="1.1"
+            strokeDasharray="3 3"
+          />
+          {/* Vertex pins */}
+          <circle cx="0" cy="-48" r="3" fill="#0891b2" />
+          <circle cx="52" cy="-22" r="3" fill="#6366f1" />
+          <circle cx="-52" cy="-22" r="3" fill="#0891b2" />
+          <circle cx="0" cy="4" r="3.5" fill="url(#ms-3d-empty-accent)" />
+        </g>
+
+        {/* Coordinate triad (bottom-left) */}
+        <g transform="translate(46, 174)">
+          <path d="M 0,0 L 24,0" stroke="#0891b2" strokeWidth="1.6" strokeLinecap="round" />
+          <path d="M 0,0 L 0,-24" stroke="#22c55e" strokeWidth="1.6" strokeLinecap="round" />
+          <path d="M 0,0 L -14,12" stroke="#6366f1" strokeWidth="1.6" strokeLinecap="round" />
+          <circle cx="0" cy="0" r="2.5" fill="#64748b" />
+        </g>
+
+        {/* Dimension callout badge (top-right) */}
+        <g transform="translate(262, 34)">
+          <rect
+            x="0"
+            y="0"
+            width="64"
+            height="22"
+            rx="11"
+            fill="#64748b"
+            fillOpacity="0.1"
+            stroke="#64748b"
+            strokeOpacity="0.26"
+          />
+          <rect x="12" y="8" width="40" height="6" rx="3" fill="url(#ms-3d-empty-accent)" fillOpacity="0.45" />
+        </g>
       </svg>
-      <span>No shape classes found</span>
-      <span style={{ fontSize: 12, opacity: 0.7 }}>
-        Add <code>shape</code> components to your model
+      <span style={{ fontWeight: 600, fontSize: 14 }}>No 3D geometry in this model</span>
+      <span style={{ fontSize: 12, opacity: 0.7, maxWidth: 320, lineHeight: 1.45 }}>
+        Add <code>CAD(...)</code> annotations, MultiBody visualizers, or STEP/OpenSCAD shapes to preview in 3D
       </span>
     </div>
   );

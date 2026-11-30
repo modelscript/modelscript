@@ -5,9 +5,9 @@ description: "Calma GDSII binary stream & GDT IC mask layout & DRC"
 
 # GDSII (`.gds`)
 
-**Package:** `@modelscript/gdsii` · **Maturity:** `Beta` · **Extensions:** `.gds`
+**Package:** `@modelscript/gdsii` · **Maturity:** `Alpha` · **Extensions:** `.gds`
 
-ModelScript **Beta** language package for **GDSII** (Calma Graphic Design System II IC Layout Stream Format, 1978).
+ModelScript **Alpha** language package for **GDSII** (Calma Graphic Design System II IC Layout Stream Format, 1978).
 
 ## Capabilities
 
@@ -28,7 +28,7 @@ ModelScript **Beta** language package for **GDSII** (Calma Graphic Design System
 # Validate and lint GDSII models
 msx lint model.gds
 
-# Run package test suite (8 suites, Beta maturity)
+# Run package test suite (8 suites, Alpha maturity)
 pnpm --filter @modelscript/gdsii test
 ```
 

@@ -21,7 +21,7 @@ export const openSimLanguage = language({
   polyglot: opensimPolyglotConfig,
   name: "opensim",
   fileExtensions: [".osim"],
-  maturity: "beta",
+  maturity: "experimental",
   indexing: {
     indexFile: indexOpenSimFile,
   },

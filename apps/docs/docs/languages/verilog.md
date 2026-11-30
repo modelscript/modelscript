@@ -5,9 +5,9 @@ description: "IEEE 1364 4-state event-driven RTL & gate-level simulation"
 
 # Verilog (IEEE 1364) (`.v`)
 
-**Package:** `@modelscript/verilog` · **Maturity:** `Beta` · **Extensions:** `.v`
+**Package:** `@modelscript/verilog` · **Maturity:** `Alpha` · **Extensions:** `.v`
 
-IEEE 1364 Verilog Hardware Description Language (1984/1995/2001) support for ModelScript — **Beta** tier.
+IEEE 1364 Verilog Hardware Description Language (1984/1995/2001) support for ModelScript — **Alpha** tier.
 
 ## Features
 
@@ -27,7 +27,7 @@ IEEE 1364 Verilog Hardware Description Language (1984/1995/2001) support for Mod
 # Validate and lint Verilog (IEEE 1364) models
 msx lint model.v
 
-# Run package test suite (8 suites, Beta maturity)
+# Run package test suite (8 suites, Alpha maturity)
 pnpm --filter @modelscript/verilog test
 ```
 

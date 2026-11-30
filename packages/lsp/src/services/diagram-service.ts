@@ -456,6 +456,7 @@ export class DiagramService {
   private diagramDispatch: ReturnType<typeof createDiagramDispatch> | undefined;
   /** Versioned cache of computed diagram payloads keyed by URI, class name, and diagram type. */
   private diagramCache = new Map<string, { version: string; data: DiagramDataLike | null }>();
+  private inflightDiagramBuilds = new Map<string, Promise<DiagramDataLike | null>>();
   /** Optional reference to the validation service for checking indexing and dependency readiness. */
   public validationService?: DiagramValidationServiceLike | undefined;
   /** Optional reference to the parser service for retrieving active WASM parsers. */
@@ -492,6 +493,7 @@ export class DiagramService {
    */
   clearCache(): void {
     this.diagramCache.clear();
+    this.inflightDiagramBuilds.clear();
   }
 
   /**
@@ -795,40 +797,56 @@ export class DiagramService {
 
     const tResolve = performance.now() - t0;
 
-    try {
-      const tBuild0 = performance.now();
-      const ops = getModelicaDiagramOps(this);
-      const result = (
-        ops.buildDiagramData ? await ops.buildDiagramData(classInstance, params.diagramType) : null
-      ) as DiagramDataLike | null;
-      const tBuild = performance.now() - tBuild0;
-      if (result) {
-        result.isLoading = !dependenciesReady;
-        const sourceForPortals = indexedText ?? this.documentManager.documents.get(effectiveUri)?.getText();
-        const cachedPortalTree = this.documentManager?.documentTrees?.get(effectiveUri)?.tree;
-        enrichDiagramWithEmbeddedPortals(
-          result as unknown as Parameters<typeof enrichDiagramWithEmbeddedPortals>[0],
-          sourceForPortals,
-          cachedPortalTree,
-        );
-      }
-      this.connection.console.info(
-        `[diagram-perf] ${classInstance.name}: resolve=${tResolve.toFixed(0)}ms build=${tBuild.toFixed(0)}ms nodes=${result?.nodes?.length ?? 0} edges=${result?.edges?.length ?? 0}`,
-      );
-
-      // Cache the result (do not cache empty nodes if class actually had component declarations)
-      const hasDeclaredComponents = Array.isArray(classInstance.components) && classInstance.components.length > 0;
-      if (result && (!hasDeclaredComponents || (result.nodes && result.nodes.length > 0))) {
-        this.setDiagramCacheEntry(cacheKey, { version, data: result });
-      }
-
-      return result;
-    } catch (e: unknown) {
-      const msg = e instanceof Error ? e.message : String(e);
-      const stack = e instanceof Error ? (e.stack ?? "") : "";
-      this.connection.console.error(`[diagram] Error building diagram data: ${msg}\n${stack}`);
-      return null;
+    const inflightKey = `${cacheKey}|${version}`;
+    const existingInflight = this.inflightDiagramBuilds.get(inflightKey);
+    if (existingInflight) {
+      return existingInflight;
     }
+
+    const buildPromise = (async (): Promise<DiagramDataLike | null> => {
+      try {
+        const tBuild0 = performance.now();
+        const ops = getModelicaDiagramOps(this);
+        const result = (
+          ops.buildDiagramData ? await ops.buildDiagramData(classInstance, params.diagramType) : null
+        ) as DiagramDataLike | null;
+        const tBuild = performance.now() - tBuild0;
+        if (result) {
+          result.isLoading = !dependenciesReady;
+          const sourceForPortals = indexedText ?? this.documentManager.documents.get(effectiveUri)?.getText();
+          const cachedPortalTree = this.documentManager?.documentTrees?.get(effectiveUri)?.tree;
+          enrichDiagramWithEmbeddedPortals(
+            result as unknown as Parameters<typeof enrichDiagramWithEmbeddedPortals>[0],
+            sourceForPortals,
+            cachedPortalTree,
+          );
+        }
+        this.connection.console.info(
+          `[diagram-perf] ${classInstance.name}: resolve=${tResolve.toFixed(0)}ms build=${tBuild.toFixed(0)}ms nodes=${result?.nodes?.length ?? 0} edges=${result?.edges?.length ?? 0}`,
+        );
+
+        // Cache the result (do not cache empty nodes if class actually had component declarations)
+        const hasDeclaredComponents = Array.isArray(classInstance.components) && classInstance.components.length > 0;
+        if (result && (!hasDeclaredComponents || (result.nodes && result.nodes.length > 0))) {
+          this.setDiagramCacheEntry(cacheKey, { version, data: result });
+        }
+
+        return result;
+      } catch (e: unknown) {
+        const msg = e instanceof Error ? e.message : String(e);
+        const stack = e instanceof Error ? (e.stack ?? "") : "";
+        this.connection.console.error(`[diagram] Error building diagram data: ${msg}\n${stack}`);
+        return null;
+      }
+    })();
+
+    this.inflightDiagramBuilds.set(inflightKey, buildPromise);
+    void buildPromise.finally(() => {
+      if (this.inflightDiagramBuilds.get(inflightKey) === buildPromise) {
+        this.inflightDiagramBuilds.delete(inflightKey);
+      }
+    });
+    return buildPromise;
   }
 
   /**

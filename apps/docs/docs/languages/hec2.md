@@ -5,7 +5,7 @@ description: "1D Standard Step open-channel water surface profile solver"
 
 # USACE HEC-2 (`.hc2`)
 
-**Package:** `@modelscript/hec2` · **Maturity:** `Beta` · **Extensions:** `.hc2`
+**Package:** `@modelscript/hec2` · **Maturity:** `Alpha` · **Extensions:** `.hc2`
 
 US Army Corps of Engineers **HEC-2** (_Water Surface Profiles_, Hydrologic Engineering Center, 1960s–1970s) open-channel hydraulics card-deck language package for ModelScript (**Beta** tier).
 
@@ -34,7 +34,7 @@ npm test --workspace=@modelscript/hec2
 # Validate and lint USACE HEC-2 models
 msx lint model.hc2
 
-# Run package test suite (8 suites, Beta maturity)
+# Run package test suite (8 suites, Alpha maturity)
 pnpm --filter @modelscript/hec2 test
 ```
 

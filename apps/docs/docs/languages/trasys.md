@@ -5,7 +5,7 @@ description: "NASA radiative view-factor & orbital solar/albedo/IR flux"
 
 # TRASYS (`.tra`)
 
-**Package:** `@modelscript/trasys` · **Maturity:** `Beta` · **Extensions:** `.tra`
+**Package:** `@modelscript/trasys` · **Maturity:** `Alpha` · **Extensions:** `.tra`
 
 Cleanroom **TRASYS** (NASA Thermal Radiation Analyzer System) language package for ModelScript (**Beta** tier).
 
@@ -37,7 +37,7 @@ npm test --workspace=@modelscript/trasys
 # Validate and lint TRASYS models
 msx lint model.tra
 
-# Run package test suite (8 suites, Beta maturity)
+# Run package test suite (8 suites, Alpha maturity)
 pnpm --filter @modelscript/trasys test
 ```
 

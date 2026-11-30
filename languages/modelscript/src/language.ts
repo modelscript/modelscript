@@ -31,7 +31,7 @@ export const modelscriptLanguage = language({
   name: "modelscript",
   displayName: "ModelScript",
   fileExtensions: [".modelscript", ".msx"],
-  maturity: "stable",
+  maturity: "beta",
   lsp: {
     fileExtensions: [".modelscript", ".msx"],
     icons: {

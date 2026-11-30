@@ -5,7 +5,7 @@ description: "Fixed & free Mathematical Programming System LP/MILP/QP"
 
 # IBM MPS (`.mps`)
 
-**Package:** `@modelscript/mps` · **Maturity:** `Beta` · **Extensions:** `.mps`
+**Package:** `@modelscript/mps` · **Maturity:** `Alpha` · **Extensions:** `.mps`
 
 IBM **MPS (Mathematical Programming System)** language package for ModelScript (**Beta** tier).
 
@@ -64,7 +64,7 @@ const fixedMps = writeMps(model, { fixedFormat: true });
 # Validate and lint IBM MPS models
 msx lint model.mps
 
-# Run package test suite (8 suites, Beta maturity)
+# Run package test suite (8 suites, Alpha maturity)
 pnpm --filter @modelscript/mps test
 ```
 

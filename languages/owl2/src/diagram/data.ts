@@ -69,6 +69,8 @@ export interface OWL2DiagramAxiom {
   readonly rangeIri?: string | undefined;
   readonly targetClassIri?: string | undefined;
   readonly dataRange?: string | undefined;
+  readonly facets?: readonly { readonly facet: string; readonly value: string }[] | undefined;
+  readonly negated?: boolean | undefined;
   readonly value?: string | undefined;
   readonly cardinalityType?: "min" | "max" | "exact" | undefined;
   readonly count?: number | undefined;
@@ -120,12 +122,96 @@ export function buildOWL2DiagramData(
   const isPropertiesView = diagramType === "Properties";
   const isAllView = !isTaxonomyView && !isPropertiesView;
 
+  const isAuxIri = (iri?: string): boolean => Boolean(iri && iri.startsWith("__aux_"));
+
+  const formatFacet = (f: { readonly facet: string; readonly value: string }): string => {
+    const shortFacet = getShortLabel(f.facet);
+    const opMap: Record<string, string> = {
+      minInclusive: "≥",
+      maxInclusive: "≤",
+      minExclusive: ">",
+      maxExclusive: "<",
+      minLength: "len≥",
+      maxLength: "len≤",
+      length: "len=",
+      pattern: "~",
+    };
+    const op = opMap[shortFacet];
+    return op ? `${op} ${f.value}` : `${shortFacet} ${f.value}`;
+  };
+
+  // Fold Tseitin-normalized __aux_N concept nodes back onto their owning named classes
+  const auxEquivOwners = new Map<string, Set<string>>();
+  const auxSubOwners = new Map<string, Set<string>>();
+  const auxSubEdges: [string, string][] = [];
+  const addOwner = (map: Map<string, Set<string>>, aux: string, owner: string) => {
+    let set = map.get(aux);
+    if (!set) {
+      set = new Set();
+      map.set(aux, set);
+    }
+    set.add(owner);
+  };
+
+  for (const ax of axioms) {
+    if (ax.type === "EquivalentClasses" && Array.isArray(ax.classIris) && ax.classIris.length > 1) {
+      const named = ax.classIris.filter((c) => !isAuxIri(c));
+      const auxes = ax.classIris.filter((c) => isAuxIri(c));
+      for (const aux of auxes) {
+        for (const owner of named) {
+          addOwner(auxEquivOwners, aux, owner);
+        }
+      }
+    } else if (ax.type === "SubClassOf" && ax.subClassIri && ax.superClassIri) {
+      if (!isAuxIri(ax.subClassIri) && isAuxIri(ax.superClassIri)) {
+        addOwner(auxSubOwners, ax.superClassIri, ax.subClassIri);
+      } else if (isAuxIri(ax.subClassIri) && isAuxIri(ax.superClassIri)) {
+        auxSubEdges.push([ax.subClassIri, ax.superClassIri]);
+      }
+    }
+  }
+
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (const [subAux, supAux] of auxSubEdges) {
+      for (const owner of auxEquivOwners.get(subAux) ?? []) {
+        const prevSize = auxEquivOwners.get(supAux)?.size ?? 0;
+        addOwner(auxEquivOwners, supAux, owner);
+        if ((auxEquivOwners.get(supAux)?.size ?? 0) > prevSize) changed = true;
+      }
+      for (const owner of auxSubOwners.get(subAux) ?? []) {
+        const prevSize = auxSubOwners.get(supAux)?.size ?? 0;
+        addOwner(auxSubOwners, supAux, owner);
+        if ((auxSubOwners.get(supAux)?.size ?? 0) > prevSize) changed = true;
+      }
+    }
+  }
+
+  const getAuxTargets = (auxIri: string): Array<{ owner: string; sym: "≡" | "⊑" }> => {
+    const out: Array<{ owner: string; sym: "≡" | "⊑" }> = [];
+    const seen = new Set<string>();
+    for (const owner of auxEquivOwners.get(auxIri) ?? []) {
+      seen.add(owner);
+      out.push({ owner, sym: "≡" });
+    }
+    for (const owner of auxSubOwners.get(auxIri) ?? []) {
+      if (!seen.has(owner)) {
+        seen.add(owner);
+        out.push({ owner, sym: "⊑" });
+      }
+    }
+    return out;
+  };
+
   // Track defined classes (classes appearing in EquivalentClasses with >1 operands or ObjectOneOf)
   const definedClasses = new Set<string>();
   for (const ax of axioms) {
     if (ax.type === "EquivalentClasses" && Array.isArray(ax.classIris) && ax.classIris.length > 1) {
-      for (const c of ax.classIris) definedClasses.add(c);
-    } else if (ax.type === "ObjectOneOf" && ax.classIri) {
+      for (const c of ax.classIris) {
+        if (!isAuxIri(c)) definedClasses.add(c);
+      }
+    } else if (ax.type === "ObjectOneOf" && ax.classIri && !isAuxIri(ax.classIri)) {
       definedClasses.add(ax.classIri);
     }
   }
@@ -164,7 +250,7 @@ export function buildOWL2DiagramData(
   };
 
   const ensureNode = (iri: string, defaultType: OWL2Entity["type"]) => {
-    if (!iri || iri === "owl:Thing" || iri === "owl:Nothing") return;
+    if (!iri || iri === "owl:Thing" || iri === "owl:Nothing" || isAuxIri(iri)) return;
     const isDatatype = defaultType === "datatype" || iri.startsWith("xsd:") || iri.startsWith("rdfs:Literal");
     const effectiveType = isDatatype ? "datatype" : defaultType;
     const existing = nodesMap.get(iri);
@@ -195,45 +281,116 @@ export function buildOWL2DiagramData(
     } else if ((ax.type === "IndividualDeclaration" || ax.type === "NamedIndividual") && ax.iri) {
       ensureNode(ax.iri, "individual");
     } else if (ax.type === "SubClassOf" && ax.subClassIri && ax.superClassIri) {
-      ensureNode(ax.subClassIri, "class");
-      ensureNode(ax.superClassIri, "class");
-      const isInferred = Boolean(ax.inferred);
-      if (!isInferred) {
-        assertedSubClassPairs.add(`${ax.subClassIri}→${ax.superClassIri}`);
+      if (isAuxIri(ax.subClassIri)) {
+        if (!isAuxIri(ax.superClassIri) && ax.superClassIri !== "owl:Thing") {
+          for (const { owner } of getAuxTargets(ax.subClassIri)) {
+            if (owner === ax.superClassIri) continue;
+            ensureNode(owner, "class");
+            ensureNode(ax.superClassIri, "class");
+            const pairKey = `${owner}→${ax.superClassIri}`;
+            if (!assertedSubClassPairs.has(pairKey)) {
+              assertedSubClassPairs.add(pairKey);
+              rawEdgesData.push({
+                source: owner,
+                target: ax.superClassIri,
+                label: "",
+                type: "subClassOf",
+              });
+            }
+          }
+        }
+      } else if (!isAuxIri(ax.superClassIri)) {
+        ensureNode(ax.subClassIri, "class");
+        ensureNode(ax.superClassIri, "class");
+        const isInferred = Boolean(ax.inferred);
+        if (!isInferred) {
+          assertedSubClassPairs.add(`${ax.subClassIri}→${ax.superClassIri}`);
+        }
+        rawEdgesData.push({
+          source: ax.subClassIri,
+          target: ax.superClassIri,
+          label: isInferred ? "«inferred»" : "",
+          type: isInferred ? "inferredSubClassOf" : "subClassOf",
+        });
       }
-      rawEdgesData.push({
-        source: ax.subClassIri,
-        target: ax.superClassIri,
-        label: isInferred ? "«inferred» ⊑" : "subClassOf",
-        type: isInferred ? "inferredSubClassOf" : "subClassOf",
-      });
     } else if (ax.type === "ObjectSomeValuesFrom" && ax.subClassIri && ax.propertyIri && ax.fillerClassIri) {
-      ensureNode(ax.subClassIri, "class");
-      ensureNode(ax.fillerClassIri, "class");
-      pushUnique(
-        classRestrictions,
-        ax.subClassIri,
-        `⊑ ∃${getShortLabel(ax.propertyIri)}.${getShortLabel(ax.fillerClassIri)}`,
-      );
-      rawEdgesData.push({
-        source: ax.subClassIri,
-        target: ax.fillerClassIri,
-        label: `∃${getShortLabel(ax.propertyIri)}`,
-        type: "objectProperty",
-        isHorizontalPeer: true,
-      });
+      if (isAuxIri(ax.subClassIri)) {
+        if (!isAuxIri(ax.fillerClassIri)) {
+          for (const { owner, sym } of getAuxTargets(ax.subClassIri)) {
+            ensureNode(owner, "class");
+            ensureNode(ax.fillerClassIri, "class");
+            pushUnique(
+              classRestrictions,
+              owner,
+              `${sym} ∃${getShortLabel(ax.propertyIri)}.${getShortLabel(ax.fillerClassIri)}`,
+            );
+          }
+        }
+      } else if (!isAuxIri(ax.fillerClassIri)) {
+        ensureNode(ax.subClassIri, "class");
+        ensureNode(ax.fillerClassIri, "class");
+        pushUnique(
+          classRestrictions,
+          ax.subClassIri,
+          `⊑ ∃${getShortLabel(ax.propertyIri)}.${getShortLabel(ax.fillerClassIri)}`,
+        );
+        rawEdgesData.push({
+          source: ax.subClassIri,
+          target: ax.fillerClassIri,
+          label: `∃${getShortLabel(ax.propertyIri)}`,
+          type: "objectProperty",
+          isHorizontalPeer: true,
+        });
+      }
     } else if (ax.type === "DataSomeValuesFrom" && ax.subClassIri && ax.propertyIri) {
-      ensureNode(ax.subClassIri, "class");
-      const rangeStr = ax.dataRange ? getShortLabel(ax.dataRange) : "Literal";
-      pushUnique(classAttributes, ax.subClassIri, `${getShortLabel(ax.propertyIri)} : ${rangeStr}`);
+      const facetList =
+        Array.isArray(ax.facets) && ax.facets.length > 0 ? ax.facets.map((f) => formatFacet(f)).join(", ") : "";
+      const rangeStr = facetList
+        ? `(${facetList})`
+        : ax.dataRange
+          ? ax.dataRange.startsWith("xsd:")
+            ? ax.dataRange
+            : getShortLabel(ax.dataRange)
+          : "Literal";
+      if (isAuxIri(ax.subClassIri)) {
+        for (const { owner, sym } of getAuxTargets(ax.subClassIri)) {
+          ensureNode(owner, "class");
+          pushUnique(classRestrictions, owner, `${sym} ∃${getShortLabel(ax.propertyIri)}.${rangeStr}`);
+        }
+      } else {
+        ensureNode(ax.subClassIri, "class");
+        pushUnique(classAttributes, ax.subClassIri, `${getShortLabel(ax.propertyIri)} : ${rangeStr}`);
+      }
     } else if (ax.type === "QualifiedCardinality" && ax.classIri && ax.propertyIri) {
-      ensureNode(ax.classIri, "class");
-      const sym = ax.cardinalityType === "min" ? "≥" : ax.cardinalityType === "max" ? "≤" : "=";
-      const filler = ax.fillerClassIri ? getShortLabel(ax.fillerClassIri) : "Thing";
-      pushUnique(classRestrictions, ax.classIri, `⊑ ${sym}${ax.count ?? 1} ${getShortLabel(ax.propertyIri)}.${filler}`);
+      const symOp = ax.cardinalityType === "min" ? "≥" : ax.cardinalityType === "max" ? "≤" : "=";
+      const filler = ax.fillerClassIri && !isAuxIri(ax.fillerClassIri) ? getShortLabel(ax.fillerClassIri) : "Thing";
+      if (isAuxIri(ax.classIri)) {
+        for (const { owner, sym } of getAuxTargets(ax.classIri)) {
+          ensureNode(owner, "class");
+          pushUnique(
+            classRestrictions,
+            owner,
+            `${sym} ${symOp}${ax.count ?? 1} ${getShortLabel(ax.propertyIri)}.${filler}`,
+          );
+        }
+      } else {
+        ensureNode(ax.classIri, "class");
+        pushUnique(
+          classRestrictions,
+          ax.classIri,
+          `⊑ ${symOp}${ax.count ?? 1} ${getShortLabel(ax.propertyIri)}.${filler}`,
+        );
+      }
     } else if (ax.type === "ObjectOneOf" && ax.classIri && Array.isArray(ax.individualIris)) {
-      ensureNode(ax.classIri, "class");
-      pushUnique(classRestrictions, ax.classIri, `≡ { ${ax.individualIris.map(getShortLabel).join(", ")} }`);
+      if (isAuxIri(ax.classIri)) {
+        for (const { owner } of getAuxTargets(ax.classIri)) {
+          ensureNode(owner, "class");
+          pushUnique(classRestrictions, owner, `≡ { ${ax.individualIris.map(getShortLabel).join(", ")} }`);
+        }
+      } else {
+        ensureNode(ax.classIri, "class");
+        pushUnique(classRestrictions, ax.classIri, `≡ { ${ax.individualIris.map(getShortLabel).join(", ")} }`);
+      }
     } else if (ax.type === "ObjectPropertyAssertion" && ax.subjectIri && ax.objectIri && ax.propertyIri) {
       ensureNode(ax.subjectIri, "individual");
       ensureNode(ax.objectIri, "individual");
@@ -251,21 +408,21 @@ export function buildOWL2DiagramData(
     } else if (ax.type === "ClassAssertion") {
       const classIri = ax.classIri;
       const indivIri = ax.individualIri;
-      if (classIri && indivIri) {
+      if (classIri && indivIri && !isAuxIri(classIri) && !isAuxIri(indivIri)) {
         ensureNode(indivIri, "individual");
         ensureNode(classIri, "class");
         pushUnique(individualTypes, indivIri, getShortLabel(classIri));
         rawEdgesData.push({
           source: indivIri,
           target: classIri,
-          label: "rdf:type",
+          label: "",
           type: "classAssertion",
         });
       }
     } else if (ax.type === "ObjectPropertyDomain" || ax.type === "DataPropertyDomain") {
       const propIri = ax.propertyIri;
       const domainIri = ax.domainIri ?? ax.classIri ?? ax.targetClassIri;
-      if (propIri && domainIri) {
+      if (propIri && domainIri && !isAuxIri(domainIri)) {
         const isData = ax.type === "DataPropertyDomain" || nodesMap.get(propIri)?.type === "dataProperty";
         ensureNode(propIri, isData ? "dataProperty" : "objectProperty");
         ensureNode(domainIri, "class");
@@ -281,7 +438,7 @@ export function buildOWL2DiagramData(
     } else if (ax.type === "ObjectPropertyRange" || ax.type === "DataPropertyRange") {
       const propIri = ax.propertyIri;
       const rangeIri = ax.rangeIri ?? ax.classIri ?? ax.targetClassIri ?? ax.dataRange;
-      if (propIri && rangeIri) {
+      if (propIri && rangeIri && !isAuxIri(rangeIri)) {
         const isData =
           ax.type === "DataPropertyRange" ||
           nodesMap.get(propIri)?.type === "dataProperty" ||
@@ -300,14 +457,28 @@ export function buildOWL2DiagramData(
       }
     } else if (ax.type === "UniversalRestriction" && ax.propertyIri && ax.targetClassIri) {
       if (ax.classIri) {
-        ensureNode(ax.classIri, "class");
-        ensureNode(ax.targetClassIri, "class");
-        pushUnique(
-          classRestrictions,
-          ax.classIri,
-          `⊑ ∀${getShortLabel(ax.propertyIri)}.${getShortLabel(ax.targetClassIri)}`,
-        );
-      } else {
+        if (isAuxIri(ax.classIri)) {
+          if (!isAuxIri(ax.targetClassIri)) {
+            for (const { owner, sym } of getAuxTargets(ax.classIri)) {
+              ensureNode(owner, "class");
+              ensureNode(ax.targetClassIri, "class");
+              pushUnique(
+                classRestrictions,
+                owner,
+                `${sym} ∀${getShortLabel(ax.propertyIri)}.${getShortLabel(ax.targetClassIri)}`,
+              );
+            }
+          }
+        } else if (!isAuxIri(ax.targetClassIri)) {
+          ensureNode(ax.classIri, "class");
+          ensureNode(ax.targetClassIri, "class");
+          pushUnique(
+            classRestrictions,
+            ax.classIri,
+            `⊑ ∀${getShortLabel(ax.propertyIri)}.${getShortLabel(ax.targetClassIri)}`,
+          );
+        }
+      } else if (!isAuxIri(ax.targetClassIri)) {
         ensureNode(ax.propertyIri, "objectProperty");
         ensureNode(ax.targetClassIri, "class");
         const meta = ensurePropertyMeta(ax.propertyIri, "objectProperty");
@@ -367,11 +538,11 @@ export function buildOWL2DiagramData(
         }
       }
     } else if (ax.type === "EquivalentClasses" && Array.isArray(ax.classIris) && ax.classIris.length >= 2) {
-      for (let i = 0; i < ax.classIris.length - 1; i++) {
-        const c1 = ax.classIris[i]!;
-        const c2 = ax.classIris[i + 1]!;
-        ensureNode(c1, "class");
-        ensureNode(c2, "class");
+      const namedClasses = ax.classIris.filter((c) => !isAuxIri(c));
+      for (const c of namedClasses) ensureNode(c, "class");
+      for (let i = 0; i < namedClasses.length - 1; i++) {
+        const c1 = namedClasses[i]!;
+        const c2 = namedClasses[i + 1]!;
         rawEdgesData.push({
           source: c1,
           target: c2,
@@ -381,12 +552,13 @@ export function buildOWL2DiagramData(
         });
       }
     } else if (ax.type === "DisjointClasses" && Array.isArray(ax.classIris) && ax.classIris.length >= 2) {
+      const namedClasses = ax.classIris.filter((c) => !isAuxIri(c));
       // Multi-way DisjointClasses (> 2 classes) create long cross-graph chains that clutter the "All" view;
       // show them cleanly in the dedicated "Taxonomy" view and keep pairwise disjointness everywhere.
-      if (isTaxonomyView || ax.classIris.length === 2) {
-        for (let i = 0; i < ax.classIris.length - 1; i++) {
-          const c1 = ax.classIris[i]!;
-          const c2 = ax.classIris[i + 1]!;
+      if (isTaxonomyView || namedClasses.length === 2) {
+        for (let i = 0; i < namedClasses.length - 1; i++) {
+          const c1 = namedClasses[i]!;
+          const c2 = namedClasses[i + 1]!;
           ensureNode(c1, "class");
           ensureNode(c2, "class");
           rawEdgesData.push({
@@ -398,19 +570,21 @@ export function buildOWL2DiagramData(
           });
         }
       } else {
-        for (const c of ax.classIris) {
+        for (const c of namedClasses) {
           ensureNode(c, "class");
         }
       }
     }
   }
 
-  // Append DL reasoner inferred SubClassOf edges (skipping owl:Thing, reflexive, and already-asserted pairs)
+  // Append DL reasoner inferred SubClassOf edges (skipping owl:Thing, reflexive, aux, and already-asserted pairs)
   if (options?.inferredSubClassOf) {
     for (const inf of options.inferredSubClassOf) {
       if (
         !inf.subClassIri ||
         !inf.superClassIri ||
+        isAuxIri(inf.subClassIri) ||
+        isAuxIri(inf.superClassIri) ||
         inf.subClassIri === inf.superClassIri ||
         inf.superClassIri === "owl:Thing" ||
         inf.subClassIri === "owl:Nothing"
@@ -425,7 +599,7 @@ export function buildOWL2DiagramData(
       rawEdgesData.push({
         source: inf.subClassIri,
         target: inf.superClassIri,
-        label: "«inferred» subClassOf",
+        label: "«inferred»",
         type: "inferredSubClassOf",
       });
     }
@@ -609,7 +783,12 @@ export function buildOWL2DiagramData(
     const style = typeStyles[styleKey] ?? typeStyles["class"]!;
 
     const entries = entity.compartmentEntries ?? [];
-    const hasEntries = entries.length > 0;
+    const MAX_CARD_WIDTH = 280;
+    const MAX_ENTRY_CHARS = 36;
+    const displayEntries = entries.map((entry) =>
+      entry.length > MAX_ENTRY_CHARS ? `${entry.slice(0, MAX_ENTRY_CHARS - 1)}…` : entry,
+    );
+    const hasEntries = displayEntries.length > 0;
     const subtitle = entity.subtitle ?? "";
     const HEADER_BAND_H = 22;
     const TITLE_SECTION_H = subtitle ? 60 : 48;
@@ -620,10 +799,10 @@ export function buildOWL2DiagramData(
       entity.label.length * 8.2 + 36,
       style.header.length * 6.8 + 34,
       subtitle ? subtitle.length * 7.0 + 34 : 0,
-      ...entries.map((entry) => entry.length * 6.8 + 32),
+      ...displayEntries.map((entry) => entry.length * 6.8 + 32),
     );
-    const computedWidth = Math.max(176, Math.min(360, Math.ceil(maxTextWidth)));
-    const computedHeight = hasEntries ? TITLE_SECTION_H + entries.length * LINE_H + 10 : subtitle ? 62 : 52;
+    const computedWidth = Math.max(176, Math.min(MAX_CARD_WIDTH, Math.ceil(maxTextWidth)));
+    const computedHeight = hasEntries ? TITLE_SECTION_H + displayEntries.length * LINE_H + 10 : subtitle ? 62 : 52;
 
     const width = Math.max(computedWidth, savedPos?.width ?? 0);
     const height = Math.max(computedHeight, savedPos?.height ?? 0);
@@ -731,11 +910,11 @@ export function buildOWL2DiagramData(
         : {}),
     };
 
-    for (let i = 0; i < entries.length; i++) {
+    for (let i = 0; i < displayEntries.length; i++) {
       const sel = `entry_${i}`;
       markup.push({ tagName: "text", selector: sel });
       attrs[sel] = {
-        text: entries[i]!,
+        text: displayEntries[i]!,
         fill: "#334155",
         fontSize: 10.5,
         fontFamily: "JetBrains Mono, ui-monospace, SFMono-Regular, Menlo, monospace",
@@ -805,6 +984,21 @@ export function buildOWL2DiagramData(
     });
   }
 
+  const isVerticalHierarchyType = (type: OWL2Relationship["type"]): boolean =>
+    type === "subClassOf" ||
+    type === "inferredSubClassOf" ||
+    type === "classAssertion" ||
+    type === "domain" ||
+    type === "range";
+
+  const peerPairCounts = new Map<string, number>();
+  for (const rel of filteredEdges) {
+    if (isVerticalHierarchyType(rel.type)) continue;
+    const key = rel.source < rel.target ? `${rel.source}::${rel.target}` : `${rel.target}::${rel.source}`;
+    peerPairCounts.set(key, (peerPairCounts.get(key) ?? 0) + 1);
+  }
+  const peerPairSeen = new Map<string, number>();
+
   let edgeIdx = 0;
   for (const rel of filteredEdges) {
     edgeIdx++;
@@ -819,20 +1013,20 @@ export function buildOWL2DiagramData(
       stroke = "#3b82f6";
       targetMarker = {
         name: "path",
-        d: "M 0 -6 L 11 0 L 0 6 Z",
+        d: "M 0 -5 L 10 0 L 0 5 Z",
         fill: "#ffffff",
         stroke: "#3b82f6",
-        strokeWidth: 1.75,
+        strokeWidth: 1.5,
       };
     } else if (rel.type === "inferredSubClassOf") {
       stroke = "#a855f7";
       strokeDasharray = "6 3";
       targetMarker = {
         name: "path",
-        d: "M 0 -6 L 11 0 L 0 6 Z",
+        d: "M 0 -5 L 10 0 L 0 5 Z",
         fill: "#ffffff",
         stroke: "#a855f7",
-        strokeWidth: 1.75,
+        strokeWidth: 1.5,
       };
     } else if (rel.type === "equivalentTo") {
       stroke = "#d97706";
@@ -846,16 +1040,16 @@ export function buildOWL2DiagramData(
       targetMarker = { name: "classic", fill: "#ef4444", size: 7 };
     } else if (rel.type === "objectProperty") {
       stroke = "#0284c7";
-      targetMarker = { name: "classic", fill: "#0284c7" };
+      targetMarker = { name: "classic", fill: "#0284c7", size: 8 };
     } else if (rel.type === "objectPropertyAssertion") {
       stroke = "#8b5cf6";
-      targetMarker = { name: "classic", fill: "#8b5cf6" };
+      targetMarker = { name: "classic", fill: "#8b5cf6", size: 8 };
     } else if (rel.type === "domain") {
       stroke = "#16a34a";
-      targetMarker = { name: "classic", fill: "#16a34a" };
+      targetMarker = { name: "classic", fill: "#16a34a", size: 8 };
     } else if (rel.type === "range") {
       stroke = "#ea580c";
-      targetMarker = { name: "classic", fill: "#ea580c" };
+      targetMarker = { name: "classic", fill: "#ea580c", size: 8 };
     } else if (rel.type === "inverseOf") {
       stroke = "#64748b";
       strokeDasharray = "4 4";
@@ -864,7 +1058,7 @@ export function buildOWL2DiagramData(
     } else if (rel.type === "classAssertion") {
       stroke = "#7c3aed";
       strokeDasharray = "4 3";
-      targetMarker = { name: "classic", fill: "#7c3aed" };
+      targetMarker = { name: "classic", fill: "#7c3aed", size: 8 };
     }
 
     const isUpwardHierarchy =
@@ -873,37 +1067,78 @@ export function buildOWL2DiagramData(
       rel.type === "classAssertion" ||
       rel.type === "domain";
     const isDownwardHierarchy = rel.type === "range";
+    const isVertical = isUpwardHierarchy || isDownwardHierarchy;
 
-    const sourcePort = isUpwardHierarchy ? "top" : isDownwardHierarchy ? "bottom" : "right";
-    const targetPort = isUpwardHierarchy ? "bottom" : isDownwardHierarchy ? "top" : "left";
+    let sourceEndpoint: DiagramEdge["source"];
+    let targetEndpoint: DiagramEdge["target"];
+
+    if (isVertical) {
+      const sourcePort = isUpwardHierarchy ? "top" : "bottom";
+      const targetPort = isUpwardHierarchy ? "bottom" : "top";
+      sourceEndpoint = {
+        cell: rel.source,
+        port: sourcePort,
+        anchor: sourcePort,
+        connectionPoint: { name: "boundary" },
+      };
+      targetEndpoint = {
+        cell: rel.target,
+        port: targetPort,
+        anchor: targetPort,
+        connectionPoint: { name: "boundary" },
+      };
+    } else {
+      const pairKey = rel.source < rel.target ? `${rel.source}::${rel.target}` : `${rel.target}::${rel.source}`;
+      const totalForPair = peerPairCounts.get(pairKey) ?? 1;
+      const idxForPair = peerPairSeen.get(pairKey) ?? 0;
+      peerPairSeen.set(pairKey, idxForPair + 1);
+      const offset = totalForPair > 1 ? Math.round((idxForPair - (totalForPair - 1) / 2) * 16) : 0;
+      const peerAnchor = offset !== 0 ? { name: "center", args: { dx: offset, dy: offset } } : "center";
+      // Omit fixed side port on peer edges so X6 routes from center to the nearest boundary face
+      sourceEndpoint = {
+        cell: rel.source,
+        anchor: peerAnchor,
+        connectionPoint: { name: "boundary" },
+      } as DiagramEdge["source"];
+      targetEndpoint = {
+        cell: rel.target,
+        anchor: peerAnchor,
+        connectionPoint: { name: "boundary" },
+      } as DiagramEdge["target"];
+    }
+
+    const labels =
+      rel.label.length > 0
+        ? [
+            {
+              attrs: {
+                text: {
+                  text: rel.label,
+                  fill: rel.type === "inferredSubClassOf" ? "#c084fc" : "#999",
+                  fontSize: 10,
+                  fontWeight: rel.type === "objectProperty" || rel.type === "objectPropertyAssertion" ? "600" : "500",
+                },
+                rect: {
+                  fill: "#1e1e1e",
+                  rx: 4,
+                  ry: 4,
+                },
+              },
+              position: 0.5,
+            },
+          ]
+        : undefined;
 
     edges.push({
       id: edgeId,
-      source: { cell: rel.source, port: sourcePort, anchor: sourcePort, connectionPoint: { name: "boundary" } },
-      target: { cell: rel.target, port: targetPort, anchor: targetPort, connectionPoint: { name: "boundary" } },
+      source: sourceEndpoint,
+      target: targetEndpoint,
       zIndex: 0,
-      router: { name: "port-orthogonal-astar" },
-      connector: "rounded",
+      router: isVertical ? { name: "port-orthogonal-astar" } : { name: "normal" },
+      connector: isVertical ? "rounded" : "smooth",
       style: { type: rel.type, isHorizontalPeer: rel.isHorizontalPeer },
       data: { type: rel.type, isHorizontalPeer: rel.isHorizontalPeer },
-      labels: [
-        {
-          attrs: {
-            text: {
-              text: rel.label,
-              fill: rel.type === "inferredSubClassOf" ? "#c084fc" : "#999",
-              fontSize: 10,
-              fontWeight: rel.type === "objectProperty" || rel.type === "objectPropertyAssertion" ? "600" : "500",
-            },
-            rect: {
-              fill: "#1e1e1e",
-              rx: 4,
-              ry: 4,
-            },
-          },
-          position: 0.5,
-        },
-      ],
+      ...(labels ? { labels } : {}),
       attrs: {
         line: {
           stroke,
@@ -911,7 +1146,8 @@ export function buildOWL2DiagramData(
           strokeDasharray,
           ...(sourceMarker ? { sourceMarker } : {}),
           targetMarker,
-          "vector-effect": "non-scaling-stroke",
+          // Keep SVG markers scaled with graph zoom instead of inflating in screen space
+          "vector-effect": "none",
           "pointer-events": "none",
         },
       },

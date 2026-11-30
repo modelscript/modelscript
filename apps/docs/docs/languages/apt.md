@@ -5,9 +5,9 @@ description: "Automatically Programmed Tools analytic CLDATA toolpath solver"
 
 # APT (ISO 4342) (`.apt`)
 
-**Package:** `@modelscript/apt` · **Maturity:** `Beta` · **Extensions:** `.apt`
+**Package:** `@modelscript/apt` · **Maturity:** `Alpha` · **Extensions:** `.apt`
 
-ModelScript **Beta** language package for **APT** (_Automatically Programmed Tools_, MIT Servomechanisms Laboratory 1957–1960s / ISO 4342 CNC part programming language).
+ModelScript **Alpha** language package for **APT** (_Automatically Programmed Tools_, MIT Servomechanisms Laboratory 1957–1960s / ISO 4342 CNC part programming language).
 
 ## Features
 
@@ -36,7 +36,7 @@ npm test             # Run unit, grammar, benchmark, CAD, projection, and LSP te
 # Validate and lint APT (ISO 4342) models
 msx lint model.apt
 
-# Run package test suite (8 suites, Beta maturity)
+# Run package test suite (8 suites, Alpha maturity)
 pnpm --filter @modelscript/apt test
 ```
 

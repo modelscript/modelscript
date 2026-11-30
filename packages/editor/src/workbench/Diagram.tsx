@@ -1348,6 +1348,7 @@ const DiagramEditor = forwardRef<DiagramEditorHandle, DiagramEditorProps>((props
           !id ||
           id.startsWith("__") ||
           id.startsWith("solder_dot_") ||
+          id.startsWith("wire_crossing_") ||
           id.startsWith("ghost_") ||
           id.startsWith("drop_placeholder_")
         ) {
@@ -1943,7 +1944,18 @@ const DiagramEditor = forwardRef<DiagramEditorHandle, DiagramEditorProps>((props
           ref={containerRef}
           role="application"
           aria-label="Schematic diagram canvas"
-          style={{ width: "100%", height: "100%", maxWidth: "100%", maxHeight: "100%", outline: "none" }}
+          style={
+            {
+              width: "100%",
+              height: "100%",
+              maxWidth: "100%",
+              maxHeight: "100%",
+              outline: "none",
+              "--vscode-editor-foreground": props.theme === "vs-dark" ? "#e2e8f0" : "#0f172a",
+              "--vscode-foreground": props.theme === "vs-dark" ? "#e2e8f0" : "#0f172a",
+              "--vscode-editor-background": props.theme === "vs-dark" ? "#0f172a" : "#ffffff",
+            } as React.CSSProperties
+          }
           tabIndex={0}
           onDragOver={(e) => {
             e.preventDefault();
@@ -2083,171 +2095,188 @@ const DiagramEditor = forwardRef<DiagramEditorHandle, DiagramEditorProps>((props
             onToggleFaultGenerator={props.onToggleFaultGenerator}
           />
         )}
-        {scrubbedPoint.time != null && (
-          <div
-            data-testid="diagram-time-scrub-hud"
-            style={{
-              position: "absolute",
-              top: 12,
-              right: 12,
-              zIndex: 20,
-              pointerEvents: "none",
-              display: "flex",
-              alignItems: "center",
-              flexWrap: "wrap",
-              gap: "8px 12px",
-              padding: "6px 12px",
-              borderRadius: "999px",
-              fontSize: "11px",
-              fontFamily: "'SF Mono', 'Cascadia Code', 'Fira Code', monospace",
-              backgroundColor: "var(--ms-surface-glass)",
-              color: "var(--fgColor-default, var(--ms-text-1))",
-              border: "1px solid var(--borderColor-default, var(--ms-border))",
-              boxShadow: "0 4px 14px rgba(0,0,0,0.22)",
-              backdropFilter: "blur(8px)",
-            }}
-          >
-            <span style={{ fontWeight: 700, color: "var(--fgColor-accent, var(--ms-brand))" }}>
-              t = {scrubbedPoint.time.toFixed(3)}s
-            </span>
-            {scrubbedPoint.values &&
-              Object.entries(scrubbedPoint.values)
-                .slice(0, 4)
-                .map(([varName, val]) => (
-                  <span key={varName} style={{ display: "inline-flex", gap: 4 }}>
-                    <span style={{ opacity: 0.75 }}>{varName}:</span>
-                    <span style={{ fontWeight: 600, color: "var(--ms-status-pass-fg, #34d399)" }}>
-                      {typeof val === "number" && Number.isFinite(val) ? val.toFixed(3) : String(val)}
-                    </span>
+        {(() => {
+          const hudTop = Math.max(12, props.fitInsets?.top ?? 12);
+          const hudLeft = Math.max(12, props.fitInsets?.left ?? 12);
+          const hudRight = Math.max(12, props.fitInsets?.right ?? 12);
+          const hudBottom = Math.max(60, (props.fitInsets?.bottom ?? 0) + 4);
+          const hudMaxWidth = `calc(100% - ${hudLeft + hudRight}px)`;
+          const hudCenterLeft = `calc(${hudLeft}px + (100% - ${hudLeft + hudRight}px) / 2)`;
+          return (
+            <>
+              {scrubbedPoint.time != null && (
+                <div
+                  data-testid="diagram-time-scrub-hud"
+                  style={{
+                    position: "absolute",
+                    top: hudTop,
+                    right: hudRight,
+                    maxWidth: hudMaxWidth,
+                    zIndex: 20,
+                    pointerEvents: "none",
+                    display: "flex",
+                    alignItems: "center",
+                    flexWrap: "wrap",
+                    gap: "8px 12px",
+                    padding: "6px 12px",
+                    borderRadius: "999px",
+                    fontSize: "11px",
+                    fontFamily: "'SF Mono', 'Cascadia Code', 'Fira Code', monospace",
+                    backgroundColor: "var(--ms-surface-glass)",
+                    color: "var(--fgColor-default, var(--ms-text-1))",
+                    border: "1px solid var(--borderColor-default, var(--ms-border))",
+                    boxShadow: "0 4px 14px rgba(0,0,0,0.22)",
+                    backdropFilter: "blur(8px)",
+                    boxSizing: "border-box",
+                  }}
+                >
+                  <span style={{ fontWeight: 700, color: "var(--fgColor-accent, var(--ms-brand))" }}>
+                    t = {scrubbedPoint.time.toFixed(3)}s
                   </span>
-                ))}
-            <button
-              type="button"
-              data-testid="diagram-pin-plot-btn"
-              title="Pin live Canvas2D plot widget onto the schematic"
-              onClick={handlePinScrubbedPlot}
-              style={{
-                pointerEvents: "auto",
-                cursor: "pointer",
-                fontSize: "10px",
-                fontWeight: 600,
-                lineHeight: 1.2,
-                padding: "2px 8px",
-                borderRadius: "999px",
-                border: "1px solid var(--borderColor-accent-muted, rgba(56, 189, 248, 0.45))",
-                backgroundColor: "var(--bgColor-accent-muted, rgba(56, 189, 248, 0.14))",
-                color: "var(--fgColor-accent, #38bdf8)",
-              }}
-            >
-              + Pin Plot
-            </button>
-          </div>
-        )}
-        {simPlayback && (
-          <div
-            data-testid="diagram-sim-transport"
-            style={{
-              position: "absolute",
-              bottom: 14,
-              left: "50%",
-              transform: "translateX(-50%)",
-              zIndex: 25,
-              pointerEvents: "auto",
-              display: "flex",
-              alignItems: "center",
-              gap: 10,
-              padding: "6px 12px",
-              borderRadius: "999px",
-              fontSize: "11px",
-              fontFamily: "'SF Mono', 'Cascadia Code', 'Fira Code', monospace",
-              backgroundColor: "var(--ms-surface-glass, rgba(15, 23, 42, 0.88))",
-              color: "var(--fgColor-default, var(--ms-text-1, #e2e8f0))",
-              border: "1px solid var(--borderColor-default, var(--ms-border, rgba(148, 163, 184, 0.25)))",
-              boxShadow: "0 8px 24px rgba(0, 0, 0, 0.28)",
-              backdropFilter: "blur(10px)",
-              maxWidth: "calc(100% - 32px)",
-            }}
-          >
-            <button
-              type="button"
-              data-testid="diagram-sim-play-toggle"
-              aria-label={simPlayback.isPlaying ? "Pause simulation" : "Play simulation"}
-              title={simPlayback.isPlaying ? "Pause simulation playback" : "Play simulation playback"}
-              onClick={() => {
-                if (simPlayback.isPlaying) {
-                  pauseSimulation();
-                } else {
-                  playSimulation();
-                }
-              }}
-              style={{
-                cursor: "pointer",
-                display: "inline-flex",
-                alignItems: "center",
-                justifyContent: "center",
-                gap: 4,
-                minWidth: 58,
-                padding: "3px 9px",
-                borderRadius: "999px",
-                fontSize: "10px",
-                fontWeight: 700,
-                lineHeight: 1.2,
-                border: "1px solid rgba(56, 189, 248, 0.55)",
-                backgroundColor: simPlayback.isPlaying ? "rgba(56, 189, 248, 0.24)" : "rgba(56, 189, 248, 0.14)",
-                color: "var(--fgColor-accent, #38bdf8)",
-              }}
-            >
-              {simPlayback.isPlaying ? "Pause" : "Play"}
-            </button>
-            <input
-              type="range"
-              data-testid="diagram-sim-slider"
-              aria-label="Simulation time"
-              min={simPlayback.start}
-              max={simPlayback.end > simPlayback.start ? simPlayback.end : simPlayback.start + 1}
-              step={Math.max(1e-6, (simPlayback.end - simPlayback.start) / 500 || 0.01)}
-              value={simPlayback.current}
-              onChange={(e) => {
-                seekSimulation(Number(e.target.value));
-              }}
-              style={{
-                width: 150,
-                accentColor: "#38bdf8",
-                cursor: "pointer",
-              }}
-            />
-            <span
-              data-testid="diagram-sim-time"
-              style={{
-                fontWeight: 600,
-                whiteSpace: "nowrap",
-                color: "var(--fgColor-accent, var(--ms-brand, #38bdf8))",
-              }}
-            >
-              t = {simPlayback.current.toFixed(3)}s / {simPlayback.end.toFixed(2)}s
-            </span>
-            <button
-              type="button"
-              data-testid="diagram-sim-pin-plot-btn"
-              title="Pin live Float64Array plot widget onto the schematic"
-              onClick={handlePinScrubbedPlot}
-              style={{
-                cursor: "pointer",
-                fontSize: "10px",
-                fontWeight: 600,
-                lineHeight: 1.2,
-                padding: "2px 8px",
-                borderRadius: "999px",
-                whiteSpace: "nowrap",
-                border: "1px solid var(--borderColor-accent-muted, rgba(56, 189, 248, 0.45))",
-                backgroundColor: "var(--bgColor-accent-muted, rgba(56, 189, 248, 0.14))",
-                color: "var(--fgColor-accent, #38bdf8)",
-              }}
-            >
-              + Pin Plot
-            </button>
-          </div>
-        )}
+                  {scrubbedPoint.values &&
+                    Object.entries(scrubbedPoint.values)
+                      .slice(0, 4)
+                      .map(([varName, val]) => (
+                        <span key={varName} style={{ display: "inline-flex", gap: 4 }}>
+                          <span style={{ opacity: 0.75 }}>{varName}:</span>
+                          <span style={{ fontWeight: 600, color: "var(--ms-status-pass-fg, #34d399)" }}>
+                            {typeof val === "number" && Number.isFinite(val) ? val.toFixed(3) : String(val)}
+                          </span>
+                        </span>
+                      ))}
+                  <button
+                    type="button"
+                    data-testid="diagram-pin-plot-btn"
+                    title="Pin live Canvas2D plot widget onto the schematic"
+                    onClick={handlePinScrubbedPlot}
+                    style={{
+                      pointerEvents: "auto",
+                      cursor: "pointer",
+                      fontSize: "10px",
+                      fontWeight: 600,
+                      lineHeight: 1.2,
+                      padding: "2px 8px",
+                      borderRadius: "999px",
+                      border: "1px solid var(--borderColor-accent-muted, rgba(56, 189, 248, 0.45))",
+                      backgroundColor: "var(--bgColor-accent-muted, rgba(56, 189, 248, 0.14))",
+                      color: "var(--fgColor-accent, #38bdf8)",
+                    }}
+                  >
+                    + Pin Plot
+                  </button>
+                </div>
+              )}
+              {simPlayback && (
+                <div
+                  data-testid="diagram-sim-transport"
+                  style={{
+                    position: "absolute",
+                    bottom: hudBottom,
+                    left: hudCenterLeft,
+                    transform: "translateX(-50%)",
+                    zIndex: 25,
+                    pointerEvents: "auto",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    flexWrap: "wrap",
+                    gap: 10,
+                    padding: "6px 12px",
+                    borderRadius: "999px",
+                    fontSize: "11px",
+                    fontFamily: "'SF Mono', 'Cascadia Code', 'Fira Code', monospace",
+                    backgroundColor: "var(--ms-surface-glass, rgba(15, 23, 42, 0.88))",
+                    color: "var(--fgColor-default, var(--ms-text-1, #e2e8f0))",
+                    border: "1px solid var(--borderColor-default, var(--ms-border, rgba(148, 163, 184, 0.25)))",
+                    boxShadow: "0 8px 24px rgba(0, 0, 0, 0.28)",
+                    backdropFilter: "blur(10px)",
+                    maxWidth: hudMaxWidth,
+                    boxSizing: "border-box",
+                  }}
+                >
+                  <button
+                    type="button"
+                    data-testid="diagram-sim-play-toggle"
+                    aria-label={simPlayback.isPlaying ? "Pause simulation" : "Play simulation"}
+                    title={simPlayback.isPlaying ? "Pause simulation playback" : "Play simulation playback"}
+                    onClick={() => {
+                      if (simPlayback.isPlaying) {
+                        pauseSimulation();
+                      } else {
+                        playSimulation();
+                      }
+                    }}
+                    style={{
+                      cursor: "pointer",
+                      display: "inline-flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      gap: 4,
+                      minWidth: 58,
+                      padding: "3px 9px",
+                      borderRadius: "999px",
+                      fontSize: "10px",
+                      fontWeight: 700,
+                      lineHeight: 1.2,
+                      border: "1px solid rgba(56, 189, 248, 0.55)",
+                      backgroundColor: simPlayback.isPlaying ? "rgba(56, 189, 248, 0.24)" : "rgba(56, 189, 248, 0.14)",
+                      color: "var(--fgColor-accent, #38bdf8)",
+                    }}
+                  >
+                    {simPlayback.isPlaying ? "Pause" : "Play"}
+                  </button>
+                  <input
+                    type="range"
+                    data-testid="diagram-sim-slider"
+                    aria-label="Simulation time"
+                    min={simPlayback.start}
+                    max={simPlayback.end > simPlayback.start ? simPlayback.end : simPlayback.start + 1}
+                    step={Math.max(1e-6, (simPlayback.end - simPlayback.start) / 500 || 0.01)}
+                    value={simPlayback.current}
+                    onChange={(e) => {
+                      seekSimulation(Number(e.target.value));
+                    }}
+                    style={{
+                      width: 150,
+                      accentColor: "#38bdf8",
+                      cursor: "pointer",
+                    }}
+                  />
+                  <span
+                    data-testid="diagram-sim-time"
+                    style={{
+                      fontWeight: 600,
+                      whiteSpace: "nowrap",
+                      color: "var(--fgColor-accent, var(--ms-brand, #38bdf8))",
+                    }}
+                  >
+                    t = {simPlayback.current.toFixed(3)}s / {simPlayback.end.toFixed(2)}s
+                  </span>
+                  <button
+                    type="button"
+                    data-testid="diagram-sim-pin-plot-btn"
+                    title="Pin live Float64Array plot widget onto the schematic"
+                    onClick={handlePinScrubbedPlot}
+                    style={{
+                      cursor: "pointer",
+                      fontSize: "10px",
+                      fontWeight: 600,
+                      lineHeight: 1.2,
+                      padding: "2px 8px",
+                      borderRadius: "999px",
+                      whiteSpace: "nowrap",
+                      border: "1px solid var(--borderColor-accent-muted, rgba(56, 189, 248, 0.45))",
+                      backgroundColor: "var(--bgColor-accent-muted, rgba(56, 189, 248, 0.14))",
+                      color: "var(--fgColor-accent, #38bdf8)",
+                    }}
+                  >
+                    + Pin Plot
+                  </button>
+                </div>
+              )}
+            </>
+          );
+        })()}
         {props.isLoading &&
           (() => {
             const g = getGraphFor(containerRef.current) as {

@@ -58,6 +58,7 @@ const emit = defineEmits<{
   (e: "update:dialect", dialect: string): void;
   (e: "activeViewChange", view: string): void;
   (e: "editorMounted"): void;
+  (e: "editorReady"): void;
 }>();
 
 const { isDark } = useData();
@@ -79,6 +80,12 @@ const liveCode = ref(props.code);
 const liveHandoffHref = ref<string>("");
 
 const activePreviewSvg = computed(() => (effectiveDark.value ? props.previewSvgDark : props.previewSvgLight) || "");
+const showContainedLoader = computed(
+  () => !editorMounted.value && !activePreviewSvg.value && (props.eager || editorActive.value),
+);
+const showStaticPreview = computed(
+  () => !showContainedLoader.value && !editorReady.value && (Boolean(activePreviewSvg.value) || !editorMounted.value),
+);
 
 watch(
   () => props.code,
@@ -162,7 +169,10 @@ function markEditorReady(): void {
     clearTimeout(readyFallbackTimer);
     readyFallbackTimer = null;
   }
-  editorReady.value = true;
+  if (!editorReady.value) {
+    editorReady.value = true;
+    emit("editorReady");
+  }
 }
 
 function buildMountProps(): DocsEditorMountProps {
@@ -212,21 +222,42 @@ async function activateEditor(): Promise<void> {
   editorLoading.value = true;
   mountError.value = null;
   try {
+    const modPromise = loadDocsEditorModule();
     await nextTick();
     if (!mountTargetRef.value) return;
-    const mod = await loadDocsEditorModule();
+    const mod = await modPromise;
     if (!mountTargetRef.value) return;
     lastMountMetaKey = computeMountMetaKey();
     lastEmittedCode = null;
     mountHandle = mod.mountDocsModelScriptEditor(mountTargetRef.value, buildMountProps());
-    editorMounted.value = true;
     emit("editorMounted");
+    // Hand off from Vue's pre-mount contained loader to React's ModelScriptEditorLoadingScreen
+    // only once React has committed it into the DOM (or after a short cap), eliminating any blank gap.
+    const markMountedWhenCommitted = (attemptsLeft = 12) => {
+      if (editorReady.value) {
+        editorMounted.value = true;
+        return;
+      }
+      const reactLoaderPresent = Boolean(
+        mountTargetRef.value?.querySelector('[data-testid="editor-contained-loader"]'),
+      );
+      if (reactLoaderPresent || attemptsLeft <= 0 || typeof requestAnimationFrame !== "function") {
+        editorMounted.value = true;
+        return;
+      }
+      requestAnimationFrame(() => markMountedWhenCommitted(attemptsLeft - 1));
+    };
+    if (typeof requestAnimationFrame === "function") {
+      requestAnimationFrame(() => markMountedWhenCommitted());
+    } else {
+      editorMounted.value = true;
+    }
     if (!editorReady.value) {
       if (readyFallbackTimer) clearTimeout(readyFallbackTimer);
       readyFallbackTimer = setTimeout(() => {
         readyFallbackTimer = null;
-        editorReady.value = true;
-      }, 2500);
+        markEditorReady();
+      }, 15_000);
     }
   } catch (err: unknown) {
     mountError.value = err instanceof Error ? err.message : String(err);
@@ -441,7 +472,36 @@ defineExpose({
       />
 
       <div
-        v-if="!editorReady"
+        v-if="showContainedLoader"
+        class="ms-unified-loading-screen"
+        :class="{ 'is-dark': effectiveDark }"
+        data-testid="editor-contained-loader"
+        role="status"
+        aria-live="polite"
+      >
+        <div class="ms-unified-loading-brand">
+          <img
+            :src="withBase(effectiveDark ? '/ms-logo-light.png' : '/ms-logo.png')"
+            alt="ModelScript"
+            height="36"
+            class="ms-unified-loading-logo"
+          />
+          <span class="ms-unified-loading-title">ModelScript</span>
+        </div>
+        <div class="ms-unified-loading-bar">
+          <div class="ms-unified-loading-bar-fill" />
+        </div>
+        <span class="ms-unified-loading-msg">
+          {{
+            mountError
+              ? `Failed to mount workbench: ${mountError}`
+              : "Loading ModelScript Editor…"
+          }}
+        </span>
+      </div>
+
+      <div
+        v-else-if="showStaticPreview"
         class="ms-unified-preview"
         role="button"
         tabindex="0"
@@ -618,6 +678,79 @@ defineExpose({
 .ms-unified-mount > :deep(div) {
   width: 100%;
   height: 100%;
+}
+
+.ms-unified-loading-screen {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  z-index: 45;
+  background-color: var(--vp-c-bg, #ffffff);
+  background-image:
+    radial-gradient(ellipse 60% 40% at 50% 0%, var(--ms-glow-cyan, rgba(8, 145, 178, 0.14)) 0%, transparent 70%),
+    radial-gradient(ellipse 40% 30% at 100% 100%, var(--ms-glow-cyan, rgba(8, 145, 178, 0.14)) 0%, transparent 70%),
+    linear-gradient(to bottom, transparent 0%, color-mix(in srgb, var(--vp-c-bg, #ffffff) 55%, transparent) 260px, var(--vp-c-bg, #ffffff) 560px),
+    linear-gradient(var(--ms-grid-line, rgba(15, 23, 42, 0.06)) 1px, transparent 1px),
+    linear-gradient(90deg, var(--ms-grid-line, rgba(15, 23, 42, 0.06)) 1px, transparent 1px);
+  background-size: 100% 100%, 100% 100%, 100% 100%, 48px 48px, 48px 48px;
+  background-repeat: no-repeat, no-repeat, no-repeat, repeat, repeat;
+}
+
+.ms-unified-loading-screen.is-dark {
+  background-color: var(--vp-c-bg, #0b0f17);
+  background-image:
+    radial-gradient(ellipse 60% 40% at 50% 0%, var(--ms-glow-cyan, rgba(8, 145, 178, 0.14)) 0%, transparent 70%),
+    radial-gradient(ellipse 40% 30% at 100% 100%, var(--ms-glow-cyan, rgba(8, 145, 178, 0.14)) 0%, transparent 70%),
+    linear-gradient(to bottom, transparent 0%, color-mix(in srgb, var(--vp-c-bg, #0b0f17) 55%, transparent) 260px, var(--vp-c-bg, #0b0f17) 560px),
+    linear-gradient(var(--ms-grid-line, rgba(255, 255, 255, 0.06)) 1px, transparent 1px),
+    linear-gradient(90deg, var(--ms-grid-line, rgba(255, 255, 255, 0.06)) 1px, transparent 1px);
+}
+
+.ms-unified-loading-brand {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  margin-bottom: 4px;
+}
+
+.ms-unified-loading-logo {
+  height: 36px;
+  width: auto;
+  display: block;
+  border-radius: 6px;
+}
+
+.ms-unified-loading-title {
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--vp-c-text-1, #0f172a);
+}
+
+.ms-unified-loading-bar {
+  width: min(260px, 72%);
+  height: 6px;
+  border-radius: 3px;
+  background-color: var(--vp-c-divider, rgba(148, 163, 184, 0.3));
+  overflow: hidden;
+}
+
+.ms-unified-loading-bar-fill {
+  width: 15%;
+  height: 100%;
+  border-radius: 3px;
+  background-color: var(--ms-brand, #0891b2);
+  transition: width 0.3s ease;
+}
+
+.ms-unified-loading-msg {
+  font-size: 13px;
+  color: var(--vp-c-text-2, #64748b);
 }
 
 .ms-unified-preview {

@@ -13,7 +13,7 @@ export const simaLanguage = language({
   polyglot: simaPolyglotConfig,
   name: "sima",
   fileExtensions: [".inp", ".sima", ".sys", ".hyd"],
-  maturity: "beta",
+  maturity: "experimental",
   indexing: simaIndexing,
   lsp: {
     fileExtensions: [".inp", ".sima", ".sys", ".hyd"],

@@ -5,9 +5,9 @@ description: "Sandia gas-phase chemical kinetics & NASA-7 combustion solver"
 
 # CHEMKIN (`.ck`)
 
-**Package:** `@modelscript/chemkin` · **Maturity:** `Beta` · **Extensions:** `.ck`
+**Package:** `@modelscript/chemkin` · **Maturity:** `Alpha` · **Extensions:** `.ck`
 
-ModelScript **Beta**-tier language package for **CHEMKIN** (Sandia National Laboratories Gas-Phase & Surface Chemical Kinetics Deck format, `.inp`, `.ck`, `.therm`).
+ModelScript **Alpha**-tier language package for **CHEMKIN** (Sandia National Laboratories Gas-Phase & Surface Chemical Kinetics Deck format, `.inp`, `.ck`, `.therm`).
 
 ## Capabilities
 
@@ -36,7 +36,7 @@ npm test            # Run full unit & analytical/combustion benchmark suite
 # Validate and lint CHEMKIN models
 msx lint model.ck
 
-# Run package test suite (8 suites, Beta maturity)
+# Run package test suite (8 suites, Alpha maturity)
 pnpm --filter @modelscript/chemkin test
 ```
 

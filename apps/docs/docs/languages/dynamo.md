@@ -5,9 +5,9 @@ description: "MIT System Dynamics stock-flow & feedback modeling"
 
 # DYNAMO (`.dyn`)
 
-**Package:** `@modelscript/dynamo` · **Maturity:** `Beta` · **Extensions:** `.dyn`
+**Package:** `@modelscript/dynamo` · **Maturity:** `Alpha` · **Extensions:** `.dyn`
 
-ModelScript Beta-tier language package for **DYNAMO** (MIT System Dynamics Language, 1959–1960s).
+ModelScript Alpha-tier language package for **DYNAMO** (MIT System Dynamics Language, 1959–1960s).
 
 ## Features
 
@@ -25,7 +25,7 @@ ModelScript Beta-tier language package for **DYNAMO** (MIT System Dynamics Langu
 # Validate and lint DYNAMO models
 msx lint model.dyn
 
-# Run package test suite (8 suites, Beta maturity)
+# Run package test suite (8 suites, Alpha maturity)
 pnpm --filter @modelscript/dynamo test
 ```
 

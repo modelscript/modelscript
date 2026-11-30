@@ -16,7 +16,7 @@ export const openScenarioLanguage = language({
   polyglot: openscenarioPolyglotConfig,
   name: "openscenario",
   fileExtensions: [".xosc", ".osc", ".xml"],
-  maturity: "experimental",
+  maturity: "beta",
   indexing: {
     indexFile: indexOpenScenarioFile,
     canIndex: (uri, text) => {

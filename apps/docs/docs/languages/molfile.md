@@ -5,7 +5,7 @@ description: "V2000/V3000/SDF molecular graphs, SSSR rings & UFF energy"
 
 # MDL Molfile / SDF (`.mol`)
 
-**Package:** `@modelscript/molfile` · **Maturity:** `Beta` · **Extensions:** `.mol`
+**Package:** `@modelscript/molfile` · **Maturity:** `Alpha` · **Extensions:** `.mol`
 
 MDL Molfile (V2000 / V3000) & Structure-Data File (SDF) Chemical Structure Format (1979–1980s) for ModelScript.
 
@@ -27,7 +27,7 @@ MDL Molfile (V2000 / V3000) & Structure-Data File (SDF) Chemical Structure Forma
 # Validate and lint MDL Molfile / SDF models
 msx lint model.mol
 
-# Run package test suite (8 suites, Beta maturity)
+# Run package test suite (8 suites, Alpha maturity)
 pnpm --filter @modelscript/molfile test
 ```
 

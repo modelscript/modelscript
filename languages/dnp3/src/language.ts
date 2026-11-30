@@ -17,7 +17,7 @@ export const dnp3Language = language({
   polyglot: dnp3PolyglotConfig,
   name: "dnp3",
   fileExtensions: [".dnp3", ".xml", ".json"],
-  maturity: "beta",
+  maturity: "experimental",
   indexing: {
     indexFile: indexDnp3Document,
     canIndex: canIndexDnp3,

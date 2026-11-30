@@ -96,7 +96,7 @@ export const psseLanguage = language({
       description: "PSS/E Binary Dynamic Channel Output (streaming & O(1) seekable WASM codec).",
     },
   },
-  maturity: "stable",
+  maturity: "beta",
   indexing: {
     builtins: buildPsseBuiltinSymbols,
     indexFile: indexPsseDocument,

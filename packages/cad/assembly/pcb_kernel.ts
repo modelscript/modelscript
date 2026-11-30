@@ -197,7 +197,7 @@ export function cad_add_oriented_box(
   // 8 box vertices split by -Y / +Y faces
   const b0x = cx - ux - vx + wx, b0y = cy - uy - vy + wy, b0z = cz - uz - vz + wz;
   const b1x = cx + ux - vx + wx, b1y = cy + uy - vy + wy, b1z = cz + uz - vz + wz;
-  const b2x = cx + ux - vx - wx, b2y = cy + uy - vy - wz * 0.0 - wz, b2z = cz + uz - vz - wz;
+  const b2x = cx + ux - vx - wx, b2y = cy + uy - vy - wy, b2z = cz + uz - vz - wz;
   const b3x = cx - ux - vx - wx, b3y = cy - uy - vy - wy, b3z = cz - uz - vz - wz;
 
   const t0x = cx - ux + vx + wx, t0y = cy - uy + vy + wy, t0z = cz - uz + vz + wz;

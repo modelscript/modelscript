@@ -116,12 +116,13 @@ export function auditLanguage(slug: string): LanguageAuditResult {
   const pkgJsonPath = path.join(langDir, "package.json");
   const pkg = JSON.parse(fs.readFileSync(pkgJsonPath, "utf-8")) as {
     name?: string;
-    modelscript?: { tier?: MaturityTier; category?: string };
+    modelscript?: { tier?: MaturityTier; category?: string; betaCertified?: boolean };
     dependencies?: Record<string, string>;
   };
 
   const name = pkg.name || `@modelscript/${slug}`;
   const currentDeclaredTier: MaturityTier = pkg.modelscript?.tier || "pre-alpha";
+  const isBetaCertified = pkg.modelscript?.betaCertified === true;
 
   const testsDir = path.join(langDir, "tests");
   const srcDir = path.join(langDir, "src");
@@ -314,17 +315,15 @@ export function auditLanguage(slug: string): LanguageAuditResult {
     gaps.push("Missing numerical tolerance / residual / convergence assertions");
   if (!hasLinter || !hasLinterTests) gaps.push("Missing negative linter / diagnostic tests");
   if (!hasLsp || !hasLspTests) gaps.push("Missing Language Server Protocol (LSP) or tests");
-  if (testFileCount < 5 && !isFoundational)
-    gaps.push(`Test file count (${testFileCount}) below Alpha threshold (min 5 required)`);
   if (testFileCount < 8 && !isFoundational)
-    gaps.push(`Test file count (${testFileCount}) below hardened Beta threshold (>=8)`);
+    gaps.push(`Test file count (${testFileCount}) below hardened Alpha threshold (>=8 required)`);
+  if (testFileCount < 100 || testCaseCount < 500)
+    gaps.push(
+      `Test depth (${testFileCount} files, ${testCaseCount} cases) below certified Beta threshold (>=100 files and >=500 cases)`,
+    );
+  if (!isBetaCertified) gaps.push("Missing formal external conformance certification (modelscript.betaCertified)");
 
-  let auditedTier: MaturityTier = "pre-alpha";
-
-  if (isFoundational) {
-    auditedTier = "beta";
-  } else if (
-    testFileCount >= 8 &&
+  const meetsAllSixPillars =
     hasParser &&
     hasParserTests &&
     hasDomainLowering &&
@@ -335,17 +334,13 @@ export function auditLanguage(slug: string): LanguageAuditResult {
     hasLinterTests &&
     hasLsp &&
     hasLspTests &&
-    usesRuntimeArena
-  ) {
+    usesRuntimeArena;
+
+  let auditedTier: MaturityTier = "pre-alpha";
+
+  if (isBetaCertified && testFileCount >= 100 && testCaseCount >= 500 && meetsAllSixPillars) {
     auditedTier = "beta";
-  } else if (
-    testFileCount >= 5 &&
-    hasParser &&
-    hasDomainLowering &&
-    hasDomainLoweringTests &&
-    hasBenchmark &&
-    usesRuntimeArena
-  ) {
+  } else if (isFoundational || (testFileCount >= 8 && meetsAllSixPillars)) {
     auditedTier = "alpha";
   } else {
     auditedTier = "pre-alpha";
@@ -518,13 +513,17 @@ function run(): void {
       .join("\n");
 
     linterSrc = linterSrc.replace(
-      /const BETA_LANGUAGES = new Set\(\[[\s\S]*?\]\);/,
-      `const BETA_LANGUAGES = new Set([\n${betaEntries}\n]);`,
+      /const BETA_LANGUAGES = new Set<string>\(\[[\s\S]*?\]\);|const BETA_LANGUAGES = new Set\(\[[\s\S]*?\]\);/,
+      newBeta.size > 0
+        ? `const BETA_LANGUAGES = new Set([\n${betaEntries}\n]);`
+        : `const BETA_LANGUAGES = new Set<string>([]);`,
     );
 
     linterSrc = linterSrc.replace(
       /const ALPHA_LANGUAGES = new Set<string>\(\[[\s\S]*?\]\);|const ALPHA_LANGUAGES = new Set\(\[[\s\S]*?\]\);/,
-      `const ALPHA_LANGUAGES = new Set([\n${alphaEntries}\n]);`,
+      newAlpha.size > 0
+        ? `const ALPHA_LANGUAGES = new Set([\n${alphaEntries}\n]);`
+        : `const ALPHA_LANGUAGES = new Set<string>([]);`,
     );
 
     fs.writeFileSync(linterPath, linterSrc, "utf-8");

@@ -67,6 +67,16 @@ describe("extractPrimaryModelicaClassName", () => {
     assert.equal(extractPrimaryModelicaClassName("   \n  "), null);
     assert.equal(extractPrimaryModelicaClassName("model Model\nend Model;"), null);
   });
+
+  it("scans large semicolon-free KiCad S-expressions in linear time without freezing", () => {
+    const chunk = '  (segment (start 120.5 80.2) (end 125.0 80.2) (width 0.25) (layer "F.Cu") (net 16))\n';
+    const largeKicad = `(kicad_pcb (version 20241229)\n${chunk.repeat(4000)}\n  (comment 1 "unit mm")\n)`;
+    const t0 = performance.now();
+    const name = extractPrimaryModelicaClassName(largeKicad);
+    const elapsedMs = performance.now() - t0;
+    assert.equal(name, null);
+    assert.ok(elapsedMs < 250, `Expected linear-time scan (<250ms), took ${elapsedMs.toFixed(1)}ms`);
+  });
 });
 
 describe("lsp-bridge document lifecycle & request helpers", () => {

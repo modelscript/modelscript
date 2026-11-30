@@ -10,6 +10,7 @@ import {
   runPcbTapeout,
   type NetlistGraph,
 } from "../src/ecad/index.js";
+import { IDENTITY_QUAT, PcbBucket, getPcbWasmArena, quatFromYaw } from "../src/ecad/pcb-wasm.js";
 
 describe("PCB 3D Scene, CameraTour & Auto-Layout Tapeout", () => {
   it("auto-places, auto-routes, verifies DRC/LVS, and generates Gerber/IPC-2581/ODB++/CPL + 3D tour from a netlist", () => {
@@ -341,5 +342,23 @@ describe("PCB 3D Scene, CameraTour & Auto-Layout Tapeout", () => {
       minY < -boardHalfH * 1.4,
       `Expected B.Cu components below board bottom (-${boardHalfH}), got minY=${minY}`,
     );
+  });
+
+  it("emits exact bounding vertices for addOrientedBox without bottom-corner spikes", () => {
+    const arena = getPcbWasmArena();
+    arena.reset();
+    // Axis-aligned box at (1, 0.5, 2) with size (0.4, 0.2, 3.0) => y must stay strictly in [0.4, 0.6]
+    arena.addOrientedBox(PcbBucket.IcBody, [1, 0.5, 2], [0.4, 0.2, 3.0], IDENTITY_QUAT);
+    // Yaw-rotated box at (-2, 0.5, -1) with size (0.4, 0.2, 3.0) => y must also stay strictly in [0.4, 0.6]
+    arena.addOrientedBox(PcbBucket.IcBody, [-2, 0.5, -1], [0.4, 0.2, 3.0], quatFromYaw(Math.PI / 3));
+
+    const comp = arena.toComponent(PcbBucket.IcBody, "TestBoxes", [0.1, 0.1, 0.1, 1]);
+    assert.ok(comp !== null);
+    const verts = comp.proceduralMesh.vertices;
+    assert.ok(verts.length > 0);
+    for (let i = 1; i < verts.length; i += 3) {
+      const y = verts[i]!;
+      assert.ok(y >= 0.4 - 1e-4 && y <= 0.6 + 1e-4, `Expected box vertex Y in [0.4, 0.6], got ${y}`);
+    }
   });
 });

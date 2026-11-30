@@ -2,7 +2,7 @@
 
 import { parseCsvMeasurements } from "@modelscript/csv/csv-parser";
 import { generateRomWasmSource } from "@modelscript/exchange/fmu";
-import { extractModelicaCosimGraph } from "@modelscript/modelica";
+import { checkStructuralDaeSingularity, extractModelicaCosimGraph } from "@modelscript/modelica";
 import { injectPredefinedTypes } from "@modelscript/modelica/factory";
 import {
   CandidateFilter,
@@ -575,6 +575,13 @@ export function registerAnalysisEndpoints(context: LspContext) {
         let evaluatedSyntaxOrLints = false;
         let hasSyntaxError = false;
 
+        if (context.parserService && typeof context.parserService.ensureLanguageParserLoaded === "function") {
+          const target = openDocLanguageId || params.uri;
+          if (target) {
+            await context.parserService.ensureLanguageParserLoaded(target).catch(() => {});
+          }
+        }
+
         const langId = (
           openDocLanguageId ||
           globalLanguageRegistry.getPluginForUri(params.uri)?.id ||
@@ -582,9 +589,7 @@ export function registerAnalysisEndpoints(context: LspContext) {
         ).toLowerCase();
 
         if (sourceText && langId && context.parserService && typeof context.parserService.getParser === "function") {
-          await (context.parserService as { ensureParserInitialized?: (id: string) => Promise<unknown> })
-            .ensureParserInitialized?.(langId)
-            ?.catch?.(() => {});
+          await context.parserService.ensureLanguageParserLoaded?.(langId)?.catch?.(() => {});
 
           const parser = context.parserService.getParser(langId) as
             | {
@@ -757,11 +762,15 @@ export function registerAnalysisEndpoints(context: LspContext) {
 
         // 2. Resolve DAE arena if target is specified or available (skip when syntax errors exist)
         let arena: DAEBuilder | null = null;
+        let resolvedModelName = params.target || extractModelNameFromUri(params.uri);
         if (!hasSyntaxError) {
           try {
             const flattenRes = flattenTargetClass(context, params.uri, params.target);
             if (flattenRes && "arena" in flattenRes && flattenRes.arena) {
               arena = flattenRes.arena;
+              if (flattenRes.target?.className) {
+                resolvedModelName = flattenRes.target.className;
+              }
             }
           } catch {
             // Primary flatten failed; try sharedContext.flattenArena fallback below.
@@ -770,12 +779,54 @@ export function registerAnalysisEndpoints(context: LspContext) {
           if (!arena && context.parserService?.sharedContext) {
             try {
               const sc = context.parserService.sharedContext;
-              const modelName = params.target || extractModelNameFromUri(params.uri);
+              const modelName = resolvedModelName;
               if (typeof sc.flattenArena === "function") {
                 arena = (sc.flattenArena(modelName, undefined, params.uri) as DAEBuilder | null) ?? null;
               }
             } catch {
               // Fallback arena flattening unavailable; verification continues without DAE arena.
+            }
+          }
+        }
+
+        if (arena && arena.eqCount > 0 && (langId === "modelica" || langId === "modelscript")) {
+          const hasStructuralDiag = compilerViolations.some((v) => v.id === "M7101" || v.id === "M7102");
+          if (!hasStructuralDiag) {
+            const singularity = checkStructuralDaeSingularity(arena, resolvedModelName);
+            if (singularity) {
+              evaluatedSyntaxOrLints = true;
+              let line = 1;
+              let column = 1;
+              if (sourceText && singularity.eqText) {
+                const eqPos = sourceText.indexOf(singularity.eqText);
+                const matchPos =
+                  eqPos !== -1
+                    ? eqPos
+                    : (() => {
+                        const lhs = singularity.eqText.split("=")[0]?.trim();
+                        if (!lhs) return -1;
+                        const eqSec = sourceText.indexOf("equation");
+                        return sourceText.indexOf(lhs, eqSec >= 0 ? eqSec : 0);
+                      })();
+                if (matchPos >= 0) {
+                  const prefix = sourceText.slice(0, matchPos);
+                  const nlCount = prefix.split("\n").length - 1;
+                  const lastNl = prefix.lastIndexOf("\n");
+                  line = nlCount + 1;
+                  column = matchPos - lastNl;
+                }
+              }
+              const dedupKey = `${line - 1}:${column - 1}:${singularity.code}:${singularity.message}`;
+              if (!seenCompilerViolationKeys.has(dedupKey)) {
+                seenCompilerViolationKeys.add(dedupKey);
+                compilerViolations.push({
+                  id: singularity.code,
+                  stage: "syntax_and_lints",
+                  severity: "error",
+                  message: singularity.message,
+                  location: { uri: params.uri, line, column },
+                });
+              }
             }
           }
         }
@@ -1059,7 +1110,11 @@ export function registerAnalysisEndpoints(context: LspContext) {
               const symbolIndex = context.workspaceManager?.unifiedWorkspace?.getIndex?.();
               for (const wf of workspaceFiles) {
                 const wfExt = wf as { theoryConstraints?: unknown };
-                const plugin = globalLanguageRegistry.getPluginForUri(wf.uri);
+                let plugin = globalLanguageRegistry.getPluginForUri(wf.uri);
+                if (!plugin && wf.uri && typeof context.parserService?.ensureLanguageParserLoaded === "function") {
+                  await context.parserService.ensureLanguageParserLoaded(wf.uri).catch(() => {});
+                  plugin = globalLanguageRegistry.getPluginForUri(wf.uri);
+                }
                 if (plugin?.extractTheoryConstraints && !wfExt.theoryConstraints) {
                   try {
                     wfExt.theoryConstraints = await plugin.extractTheoryConstraints(wf.content, wf.uri, symbolIndex);

@@ -29,7 +29,7 @@ export const reqifLanguage = language({
   name: "reqif",
   displayName: "OMG ReqIF 1.2",
   fileExtensions: [".reqif", ".reqifz"],
-  maturity: "stable",
+  maturity: "beta",
   indexing: reqifIndexing,
   ui: {
     panels: [

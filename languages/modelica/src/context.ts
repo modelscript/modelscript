@@ -1344,7 +1344,9 @@ export class Context {
 
     const currentFileRevision = getFileRev(resourceUri);
 
-    if (cached) {
+    if (cached && cached.builder.ptr === 0) {
+      this._daeBodyCache?.delete(cacheKey);
+    } else if (cached) {
       const dirty = resourceUri ? this.#workspaceIndex.getDirtyRanges(resourceUri) : undefined;
 
       if (dirty && dirty.length > 0) {

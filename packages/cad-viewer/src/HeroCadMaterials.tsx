@@ -766,15 +766,16 @@ void main() {
 `;
 
 const SILICON_HORIZON_FRAG = /* glsl */ `
+uniform float uDark;
 varying vec3 vLocalDir;
 void main() {
   vec3 dir = normalize(vLocalDir);
   float y = dir.y;
 
-  vec3 zenithCol = vec3(0.11, 0.12, 0.14);
-  vec3 horizonCol = vec3(0.22, 0.24, 0.27);
-  vec3 softGlowCol = vec3(0.28, 0.30, 0.34);
-  vec3 nadirCol = vec3(0.09, 0.10, 0.115);
+  vec3 zenithCol = mix(vec3(0.84, 0.88, 0.93), vec3(0.11, 0.12, 0.14), uDark);
+  vec3 horizonCol = mix(vec3(0.91, 0.93, 0.95), vec3(0.22, 0.24, 0.27), uDark);
+  vec3 softGlowCol = mix(vec3(0.96, 0.98, 0.995), vec3(0.28, 0.30, 0.34), uDark);
+  vec3 nadirCol = mix(vec3(0.82, 0.85, 0.89), vec3(0.09, 0.10, 0.115), uDark);
 
   vec3 col = mix(horizonCol, zenithCol, smoothstep(0.0, 0.68, max(y, 0.0)));
   float band = exp(-pow((y - 0.02) * 6.5, 2.0));
@@ -1417,9 +1418,42 @@ export const HeroStudioEnvironment: React.FC<{
   );
 };
 
+export interface SiliconStudioPalette {
+  backgroundHex: string;
+  stageHex: string;
+  stageMetalness: number;
+  stageRoughness: number;
+  stageEnvMapIntensity: number;
+  contactShadowOpacity: number;
+  contactShadowColor: string;
+}
+
+export function resolveSiliconStudioPalette(dark: boolean, pcbMode: boolean): SiliconStudioPalette {
+  if (pcbMode) {
+    return {
+      backgroundHex: dark ? "#2e343e" : "#cfd5df",
+      stageHex: dark ? "#424956" : "#d8dde6",
+      stageMetalness: 0.02,
+      stageRoughness: 0.8,
+      stageEnvMapIntensity: 0.35,
+      contactShadowOpacity: dark ? 0.42 : 0.3,
+      contactShadowColor: dark ? "#1a1e24" : "#334155",
+    };
+  }
+  return {
+    backgroundHex: dark ? "#22252a" : "#e8edf3",
+    stageHex: dark ? "#1a1d22" : "#dfe5ee",
+    stageMetalness: dark ? 0.12 : 0.02,
+    stageRoughness: dark ? 0.55 : 0.82,
+    stageEnvMapIntensity: dark ? 0.4 : 0.3,
+    contactShadowOpacity: dark ? 0.55 : 0.32,
+    contactShadowColor: dark ? "#050302" : "#1e293b",
+  };
+}
+
 /**
- * Photorealistic Silicon Studio lighting, warm golden horizon glow dome, atmospheric depth fog,
- * and dark obsidian wafer stage for GDSII IC layouts and ECAD/PCB assemblies.
+ * Photorealistic Silicon Studio lighting, horizon cyclorama dome, atmospheric depth fog,
+ * and theme-aware wafer/tabletop stage for GDSII IC layouts and ECAD/PCB assemblies.
  */
 export const SiliconStudioEnvironment: React.FC<{
   center: readonly [number, number, number];
@@ -1430,8 +1464,7 @@ export const SiliconStudioEnvironment: React.FC<{
   shadowDirtyKey?: string | undefined;
 }> = ({ center, radius, minY, pcbMode = false, dark = true, shadowDirtyKey }) => {
   const { gl, scene, invalidate } = useThree();
-  const pcbBgHex = dark ? "#2e343e" : "#cfd5df";
-  const pcbStageHex = dark ? "#424956" : "#d8dde6";
+  const palette = resolveSiliconStudioPalette(dark, pcbMode);
 
   useEffect(() => {
     const prevEnv = scene.environment;
@@ -1441,10 +1474,11 @@ export const SiliconStudioEnvironment: React.FC<{
     const prevExposure = gl.toneMappingExposure;
 
     scene.environment = pcbMode ? getCachedPcbStudioEnv(gl) : getCachedSiliconStudioEnv(gl);
-    scene.background = new THREE.Color(pcbMode ? pcbBgHex : "#22252a");
-    scene.fog = pcbMode ? null : new THREE.FogExp2("#22252a", Math.min(0.014, 0.12 / Math.max(10, radius)));
+    scene.background = new THREE.Color(palette.backgroundHex);
+    scene.fog = pcbMode ? null : new THREE.FogExp2(palette.backgroundHex, Math.min(0.014, 0.12 / Math.max(10, radius)));
     gl.toneMapping = THREE.ACESFilmicToneMapping;
     gl.toneMappingExposure = pcbMode ? 0.96 : 1.0;
+    invalidate();
 
     return () => {
       scene.environment = prevEnv;
@@ -1453,7 +1487,7 @@ export const SiliconStudioEnvironment: React.FC<{
       gl.toneMapping = prevToneMapping;
       gl.toneMappingExposure = prevExposure;
     };
-  }, [gl, scene, radius, pcbMode, pcbBgHex]);
+  }, [gl, scene, radius, pcbMode, palette.backgroundHex, invalidate]);
 
   // Bake static ECAD directional shadow map once per scene/visibility change rather than every frame
   const [centerX, centerY, centerZ] = center;
@@ -1475,6 +1509,9 @@ export const SiliconStudioEnvironment: React.FC<{
   const domeShaderMat = useMemo(
     () =>
       new THREE.ShaderMaterial({
+        uniforms: {
+          uDark: { value: 0.0 },
+        },
         vertexShader: SILICON_HORIZON_VERT,
         fragmentShader: SILICON_HORIZON_FRAG,
         side: THREE.BackSide,
@@ -1483,6 +1520,14 @@ export const SiliconStudioEnvironment: React.FC<{
       }),
     [],
   );
+
+  useEffect(() => {
+    const uDark = domeShaderMat.uniforms["uDark"];
+    if (uDark) {
+      uDark.value = dark ? 1.0 : 0.0;
+    }
+    invalidate();
+  }, [domeShaderMat, dark, invalidate]);
 
   useEffect(() => {
     return () => {
@@ -1503,14 +1548,14 @@ export const SiliconStudioEnvironment: React.FC<{
         </mesh>
       )}
 
-      {/* Soft-grey photographic studio tabletop sweep for PCB mode; dark wafer stage for GDSII */}
+      {/* Theme-aware studio tabletop sweep for PCB & light mode; dark wafer stage for dark GDSII */}
       <mesh position={[center[0], stageY, center[2]]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
         <planeGeometry args={[stageSpan, stageSpan]} />
         <meshStandardMaterial
-          color={pcbMode ? pcbStageHex : "#1a1d22"}
-          metalness={pcbMode ? 0.02 : 0.12}
-          roughness={pcbMode ? 0.8 : 0.55}
-          envMapIntensity={pcbMode ? 0.35 : 0.4}
+          color={palette.stageHex}
+          metalness={palette.stageMetalness}
+          roughness={palette.stageRoughness}
+          envMapIntensity={palette.stageEnvMapIntensity}
         />
       </mesh>
 

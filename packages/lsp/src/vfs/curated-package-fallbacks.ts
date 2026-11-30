@@ -571,7 +571,7 @@ END-ISO-10303-21;
     filename: "OpenSCAD-MCAD-1.0.0.zip",
     language: "scad",
     files: {
-      "MCAD/gears.scad": `// ModelScript Cleanroom MCAD Parametric Spur Gear Library
+      "MCAD/gears.scad": `// ModelScript Cleanroom MCAD Parametric Spur Gear Library (upstream OpenSCAD MCAD compatible)
 function gear_pitch_radius(teeth, mod) = (teeth * mod) / 2;
 function gear_outer_radius(teeth, mod) = gear_pitch_radius(teeth, mod) + mod;
 function gear_root_radius(teeth, mod) = gear_pitch_radius(teeth, mod) - 1.25 * mod;
@@ -596,21 +596,114 @@ module spur_gear(teeth = 18, mod = 2.0, thickness = 10.0, bore_r = 4.0) {
     }
   }
 }
+
+module gear(
+  number_of_teeth = 15,
+  circular_pitch = false,
+  diametral_pitch = false,
+  pressure_angle = 28,
+  clearance = 0.2,
+  gear_thickness = 5,
+  rim_thickness = 8,
+  hub_thickness = 10,
+  bore_diameter = 5
+) {
+  mod = (circular_pitch != false) ? (circular_pitch / 180) : ((diametral_pitch != false) ? (25.4 / diametral_pitch) : 2.0);
+  spur_gear(teeth = number_of_teeth, mod = mod, thickness = max(gear_thickness, rim_thickness), bore_r = bore_diameter / 2);
+}
 `,
-      "MCAD/fasteners.scad": `// ModelScript Cleanroom MCAD Fastener & Flange Pattern Library
-module bolt_hole_circle(count = 6, pcd_r = 36.0, hole_r = 2.6, depth = 14.0) {
-  for (i = [0 : count - 1]) {
-    rotate([0, 0, i * (360 / count)])
-      translate([pcd_r, 0, -1])
-        cylinder(h = depth + 2, r = hole_r, center = false);
+      "MCAD/nuts_and_bolts.scad": `// ModelScript Cleanroom MCAD Nuts & Bolts Library (upstream OpenSCAD MCAD compatible)
+METRIC = 1;
+IMPERIAL = 25.4;
+
+function courseStandardMetricThreadPitch(size) =
+  (size <= 2) ? 0.4 :
+  (size <= 2.5) ? 0.45 :
+  (size <= 3) ? 0.5 :
+  (size <= 4) ? 0.7 :
+  (size <= 5) ? 0.8 :
+  (size <= 6) ? 1.0 :
+  (size <= 8) ? 1.25 : 1.5;
+
+function _nut_flat_radius(size) = (size * 1.8) / 2;
+function _nut_thickness(size) = size * 0.8;
+
+module boltHole(size, length, tolerance = 0.0001, proj = -1) {
+  r = size / 2 + tolerance;
+  if (proj == -1) {
+    cylinder(h = length, r = r, center = false);
+  } else {
+    circle(r = r);
   }
 }
 
-module flanged_ring(outer_r = 44.0, inner_r = 32.0, height = 14.0) {
-  difference() {
-    cylinder(h = height, r = outer_r, center = false);
-    translate([0, 0, -1])
-      cylinder(h = height + 2, r = inner_r, center = false);
+module nutHole(size, units = METRIC, tolerance = 0.0001, proj = -1) {
+  s = size * units;
+  r = _nut_flat_radius(s) + tolerance;
+  h = _nut_thickness(s) + tolerance;
+  if (proj == -1) {
+    cylinder(h = h, r = r, $fn = 6, center = false);
+  } else {
+    circle(r = r, $fn = 6);
+  }
+}
+`,
+      "MCAD/servos.scad": `// ModelScript Cleanroom MCAD Hobby Servos Library (upstream OpenSCAD MCAD compatible)
+module alignds420(position = [0, 0, 0], rotation = [0, 0, 0], screws = 0, axle_lenght = 0) {
+  translate(position) rotate(rotation) {
+    translate([-6, -6, -18]) cube([12, 23, 24], center = false);
+    translate([-6, -10.5, -3]) cube([12, 32, 2.5], center = false);
+    cylinder(h = 4 + axle_lenght, r = 2.4, center = false);
+    if (screws > 0) {
+      for (dy = [-8.5, 19.5]) {
+        translate([0, dy, -4]) cylinder(h = 6, r = 1.1, center = false);
+      }
+    }
+  }
+}
+
+module towerprosg90(position = [0, 0, 0], rotation = [0, 0, 0], screws = 0, axle_lenght = 0) {
+  translate(position) rotate(rotation) {
+    translate([-6, -6, -18]) cube([12.2, 22.8, 22.5], center = false);
+    translate([-6, -10.5, -2.5]) cube([12.2, 32.0, 2.5], center = false);
+    cylinder(h = 4 + axle_lenght, r = 2.4, center = false);
+    if (screws > 0) {
+      for (dy = [-8.5, 19.5]) {
+        translate([0, dy, -4]) cylinder(h = 6, r = 1.0, center = false);
+      }
+    }
+  }
+}
+
+module futabas3003(position = [0, 0, 0], rotation = [0, 0, 0]) {
+  translate(position) rotate(rotation) {
+    translate([-10, -10, -28]) cube([20, 40, 36], center = false);
+    translate([-10, -17, -10]) cube([20, 54, 2.5], center = false);
+    cylinder(h = 5, r = 3.0, center = false);
+  }
+}
+`,
+      "MCAD/boxes.scad": `// ModelScript Cleanroom MCAD Rounded Box Library (upstream OpenSCAD MCAD compatible)
+module roundedBox(size, radius, sidesonly) {
+  rot = [ [0,0,0], [90,0,90], [90,90,0] ];
+  if (sidesonly) {
+    cube(size - [2*radius, 0, 0], true);
+    cube(size - [0, 2*radius, 0], true);
+    for (x = [radius - size[0]/2, -radius + size[0]/2], y = [radius - size[1]/2, -radius + size[1]/2]) {
+      translate([x, y, 0]) cylinder(r = radius, h = size[2], center = true);
+    }
+  } else {
+    cube([size[0], size[1]-radius*2, size[2]-radius*2], center = true);
+    cube([size[0]-radius*2, size[1], size[2]-radius*2], center = true);
+    cube([size[0]-radius*2, size[1]-radius*2, size[2]], center = true);
+    for (axis = [0 : 2]) {
+      for (x = [radius - size[axis]/2, -radius + size[axis]/2], y = [radius - size[(axis+1)%3]/2, -radius + size[(axis+1)%3]/2]) {
+        rotate(rot[axis]) translate([x, y, 0]) cylinder(h = size[(axis+2)%3] - 2*radius, r = radius, center = true);
+      }
+    }
+    for (x = [radius - size[0]/2, -radius + size[0]/2], y = [radius - size[1]/2, -radius + size[1]/2], z = [radius - size[2]/2, -radius + size[2]/2]) {
+      translate([x, y, z]) sphere(r = radius);
+    }
   }
 }
 `,

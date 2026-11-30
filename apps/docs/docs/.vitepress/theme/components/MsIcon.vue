@@ -23,6 +23,7 @@ const tone = computed(() => (props.duotone ? ICON_DUOTONE[props.name] : undefine
 
 <template>
   <svg
+    v-if="body || tone"
     class="ms-icon"
     :class="{ 'ms-icon-duotone': !!tone }"
     :style="tone ? { '--ms-icon-sec-default': tone.secondaryColor } : undefined"

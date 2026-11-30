@@ -5,9 +5,9 @@ description: "Motorola S0–S9 firmware images, memory-region & hex/ASCII dump v
 
 # Motorola S-Record (`.srec`)
 
-**Package:** `@modelscript/srec` · **Maturity:** `Beta` · **Extensions:** `.srec`
+**Package:** `@modelscript/srec` · **Maturity:** `Alpha` · **Extensions:** `.srec`
 
-**Maturity:** Beta · **Extensions:** `.srec`, `.s19`, `.s28`, `.s37`, `.mot`, `.sre`, `.sx` · **Docs:** [modelscript.org/languages/srec](https://modelscript.org/languages/srec)
+**Maturity:** Alpha · **Extensions:** `.srec`, `.s19`, `.s28`, `.s37`, `.mot`, `.sre`, `.sx` · **Docs:** [modelscript.org/languages/srec](https://modelscript.org/languages/srec)
 
 Native **Motorola S-Record (SREC)** firmware memory image format parser, encoder, verifier, DAE footprint lowerer, and interactive memory-map/hex viewer (`.srec`, `.s19`, `.s28`, `.s37`, `.mot`) for ModelScript. Supports all standard Motorola S-Record types (`S0` header, `S1`/`S2`/`S3` 16/24/32-bit data, `S5`/`S6` 16/24-bit record counts, `S7`/`S8`/`S9` 32/24/16-bit start address termination), 1's-complement checksum validation, contiguous memory-region coalescing, IEEE 802.3 CRC-32 verification, direct linear-memory `DAEBuilder` lowering, polyglot projections (Intel HEX, Verilog `$readmemh`, C `uint8_t[]`), and an interactive React + SVG memory-region & hex dump viewer (`SrecPanel`).
 
@@ -52,7 +52,7 @@ Native **Motorola S-Record (SREC)** firmware memory image format parser, encoder
 # Validate and lint Motorola S-Record files
 msx lint sample.srec
 
-# Run package test suite (8 suites, Beta maturity)
+# Run package test suite (8 suites, Alpha maturity)
 pnpm --filter @modelscript/srec test
 ```
 

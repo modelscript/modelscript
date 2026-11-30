@@ -37,7 +37,7 @@ const plans: Plan[] = [
   {
     id: "enterprise",
     name: "Enterprise Appliance",
-    audience: "Utilities, aerospace, automotive, defense, and regulated engineering organizations",
+    audience: "Utilities, aerospace, automotive, and regulated engineering organizations",
     priceLabel: "Custom",
     priceNote: "annual license · contact us",
     summary:

@@ -5,7 +5,7 @@ description: "Algebraic LP/MILP/QP optimization & simplex/B&B solver"
 
 # CPLEX LP / LINDO (`.lp`)
 
-**Package:** `@modelscript/cplex-lp` · **Maturity:** `Beta` · **Extensions:** `.lp`
+**Package:** `@modelscript/cplex-lp` · **Maturity:** `Alpha` · **Extensions:** `.lp`
 
 CPLEX LP & LINDO algebraic optimization format language package for ModelScript (Beta tier).
 
@@ -66,7 +66,7 @@ const mo = cplexLpToModelica(model);
 # Validate and lint CPLEX LP / LINDO models
 msx lint model.lp
 
-# Run package test suite (8 suites, Beta maturity)
+# Run package test suite (8 suites, Alpha maturity)
 pnpm --filter @modelscript/cplex-lp test
 ```
 

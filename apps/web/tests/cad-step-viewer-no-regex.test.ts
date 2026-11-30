@@ -35,8 +35,8 @@ describe("CadStepViewer eliminates regex STEP B-Rep fallback", () => {
     }
   });
 
-  it("uses @modelscript/step tessellateStepSolid, StudioSsaoPass, and CadMeasureOverlay", () => {
-    assert.ok(source.includes("tessellateStepSolid"), "Expected tessellateStepSolid reference");
+  it("uses @modelscript/step tessellateStepWithOcct, StudioSsaoPass, and CadMeasureOverlay", () => {
+    assert.ok(source.includes("tessellateStepWithOcct"), "Expected tessellateStepWithOcct reference");
     assert.ok(source.includes("@modelscript/step"), "Expected @modelscript/step import");
     assert.ok(source.includes("StudioSsaoPass"), "Expected StudioSsaoPass reference");
     assert.ok(source.includes("CadMeasureOverlay"), "Expected CadMeasureOverlay reference");

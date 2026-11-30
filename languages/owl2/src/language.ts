@@ -29,7 +29,7 @@ export const owl2Language = language({
   name: "owl2",
   displayName: "OWL 2",
   fileExtensions: [".owl", ".owl2", ".ofn", ".owx", ".ttl", ".rdf"],
-  maturity: "stable",
+  maturity: "beta",
   indexing: {
     indexFile: indexOwl2Document,
   },

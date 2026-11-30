@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { StringWriter } from "@modelscript/dsl/utils";
 import {
+  analyzeStructuralDaeIndex,
   type ArenaBltResult,
+  ArenaDAEPrinter,
   arenaFingerprint,
   DaeBltReachabilityEngine,
   type DAEBuilder,
@@ -17,6 +20,7 @@ import {
   Variability,
   type VerificationVerdict,
 } from "@modelscript/runtime";
+import { ModelicaErrorCode } from "./errors.js";
 import {
   ModelicaAlgorithmAnalyzer,
   type ModelicaFormalProofResult,
@@ -36,14 +40,97 @@ export interface FormalValidatorParser {
   parse?: ((text: string) => { rootNode?: FormalValidatorCstNode | null | undefined } | null | undefined) | undefined;
 }
 
-export type ModelicaDaeVerificationIssue = (DaeSingularityIssue | HybridVerificationIssue) & {
+export type ModelicaDaeVerificationIssue = (
+  | DaeSingularityIssue
+  | HybridVerificationIssue
+  | {
+      kind: "M7101" | "M7102";
+      severity: "definite";
+      message: string;
+      varName?: string | undefined;
+    }
+) & {
   eqIdx?: number | undefined;
+  eqText?: string | undefined;
   interval?: unknown;
   standardClause?: string | undefined;
   margin?: number | undefined;
   suggestedValue?: unknown;
   requiredLimit?: unknown;
 };
+
+export interface StructuralDaeSingularityResult {
+  code: "M7101" | "M7102";
+  message: string;
+  eqIdx: number;
+  eqText: string;
+}
+
+function printArenaExprForDiag(arena: DAEBuilder, exprId: number): string {
+  if (exprId < 0) return "?";
+  try {
+    const out = new StringWriter();
+    const printer = new ArenaDAEPrinter(out, arena, true);
+    return printer.printExprToString(exprId);
+  } catch {
+    return `expr#${exprId}`;
+  }
+}
+
+function printArenaEqForDiag(arena: DAEBuilder, eqIdx: number): string {
+  return `${printArenaExprForDiag(arena, arena.getEqLhs(eqIdx))} = ${printArenaExprForDiag(arena, arena.getEqRhs(eqIdx))}`;
+}
+
+/**
+ * Checks a flattened Modelica DAE arena for structural singularity (`M7101`) or
+ * over-determined equation subsystems (`M7102`) using Pryce's Sigma-matrix /
+ * Dulmage-Mendelsohn maximum bipartite matching.
+ */
+export function checkStructuralDaeSingularity(
+  arena: DAEBuilder,
+  className: string,
+  stateVars?: Set<number>,
+): StructuralDaeSingularityResult | null {
+  if (!arena || arena.eqCount <= 0) return null;
+  try {
+    const indexAnalysis = analyzeStructuralDaeIndex(arena, stateVars && stateVars.size > 0 ? stateVars : undefined);
+    const sig = indexAnalysis.signatureMatrix;
+    if (sig.matchingSkipped) return null;
+    const unmatchedEqs = sig.eqIdxs.filter((_, row) => sig.rowMatch[row] === -1);
+    if (unmatchedEqs.length === 0) return null;
+
+    const unmatchedVars = sig.varIdxs.filter((_, col) => sig.colMatch[col] === -1);
+    const firstEq = unmatchedEqs[0]!;
+    const eqText = printArenaEqForDiag(arena, firstEq);
+    const eqPreview = unmatchedEqs
+      .slice(0, 3)
+      .map((e) => printArenaEqForDiag(arena, e))
+      .join("; ");
+
+    if (unmatchedVars.length > 0) {
+      const varPreview = unmatchedVars
+        .slice(0, 3)
+        .map((v) => arena.getVarName(v))
+        .join(", ");
+      const detail = `${unmatchedEqs.length} unmatched equation(s) [${eqPreview}] and ${unmatchedVars.length} unmatched variable(s) [${varPreview}]`;
+      return {
+        code: "M7101",
+        message: ModelicaErrorCode.FORMAL_STRUCTURALLY_SINGULAR.message(className, detail),
+        eqIdx: firstEq,
+        eqText,
+      };
+    }
+
+    return {
+      code: "M7102",
+      message: ModelicaErrorCode.FORMAL_OVER_DETERMINED_SUBSYSTEM.message(className, eqPreview),
+      eqIdx: firstEq,
+      eqText,
+    };
+  } catch {
+    return null;
+  }
+}
 
 export interface ModelicaDaeVerificationRecord {
   isFullyCertified: boolean;
@@ -526,6 +613,21 @@ export async function validateModelicaDaeReachability(
         const fingerprint = `${arenaFingerprint(arena)}#${reqFingerprint}`;
         record = daeVerificationCache.get(key)?.record;
         if (!record || daeVerificationCache.get(key)!.fingerprint !== fingerprint) {
+          // Run Pryce Sigma-matrix / Dulmage-Mendelsohn structural singularity check
+          // BEFORE adding synthetic `der(...)` variables for BLT reachability.
+          const structuralSingularity = checkStructuralDaeSingularity(arena, cls.name);
+          const structuralIssues: ModelicaDaeVerificationIssue[] = structuralSingularity
+            ? [
+                {
+                  kind: structuralSingularity.code,
+                  severity: "definite",
+                  eqIdx: structuralSingularity.eqIdx,
+                  eqText: structuralSingularity.eqText,
+                  message: structuralSingularity.message,
+                },
+              ]
+            : [];
+
           const stateVars = new Set<number>();
           const scanDer = (exprId: number): void => {
             if (exprId < 0) return;
@@ -624,7 +726,11 @@ export async function validateModelicaDaeReachability(
           const reachIssues = isUnderdetermined
             ? reachSummary.issues.filter((iss) => iss.kind !== "singular_algebraic_loop")
             : reachSummary.issues;
-          const allIssues: ModelicaDaeVerificationIssue[] = [...reachIssues, ...hybridResult.issues];
+          const allIssues: ModelicaDaeVerificationIssue[] = [
+            ...structuralIssues,
+            ...reachIssues,
+            ...hybridResult.issues,
+          ];
 
           const namedBounds = new Map<string, NumericalInterval>();
           let unboundedVariables = 0;
@@ -706,7 +812,29 @@ export async function validateModelicaDaeReachability(
         let issueLength = issue.varName?.length ?? 10;
         let foundLoc = false;
 
-        if (classCst && findCstNodesByType) {
+        if (issue.eqText) {
+          const eqPos = body.indexOf(issue.eqText);
+          if (eqPos !== -1) {
+            issueOffset = classStart + eqPos;
+            issueLength = issue.eqText.length;
+            foundLoc = true;
+          } else {
+            const lhsPart = issue.eqText.split("=")[0]?.trim();
+            if (lhsPart) {
+              const eqSectionStart = body.indexOf("equation");
+              const searchStart = eqSectionStart >= 0 ? eqSectionStart : 0;
+              const lhsPos = body.indexOf(lhsPart, searchStart);
+              if (lhsPos !== -1) {
+                const semiPos = body.indexOf(";", lhsPos);
+                issueOffset = classStart + lhsPos;
+                issueLength = semiPos !== -1 ? semiPos - lhsPos + 1 : lhsPart.length;
+                foundLoc = true;
+              }
+            }
+          }
+        }
+
+        if (!foundLoc && classCst && findCstNodesByType) {
           if (issue.varName) {
             const cleanVar = unwrapDerName(issue.varName);
             const targetName = cleanVar.includes(".") ? cleanVar.split(".")[0]! : cleanVar;
@@ -799,10 +927,13 @@ export async function validateModelicaDaeReachability(
         const issueKind: string = issue.kind;
         const isUnreachable =
           issueKind === "unreachable_mode" || issueKind === "dead_branch" || issueKind === "unreachable_branch";
+        const isStructuralCode = issueKind === "M7101" || issueKind === "M7102";
         diagnostics.push({
           severity: definite ? SEVERITY_ERROR : SEVERITY_WARNING,
           range: { start: positionAt(issueOffset), end: positionAt(issueOffset + issueLength) },
-          message: `${standardClause ? "[Standard Compliance]" : definite ? "[DAE Formal Defect]" : "[DAE Invariant Warning]"} ${issue.message}`,
+          message: isStructuralCode
+            ? issue.message
+            : `${standardClause ? "[Standard Compliance]" : definite ? "[DAE Formal Defect]" : "[DAE Invariant Warning]"} ${issue.message}`,
           source: "modelscript-dae-verifier",
           code: issue.kind,
           ...(isUnreachable ? { tags: [1] } : {}),
@@ -811,7 +942,15 @@ export async function validateModelicaDaeReachability(
             severity: issue.severity,
             interval: issue.interval,
             varName: issue.varName,
-            rule: standardClause ? (definite ? "S5020" : "S5021") : issue.kind === "div_by_zero" ? "M5101" : "M5103",
+            rule: isStructuralCode
+              ? issueKind
+              : standardClause
+                ? definite
+                  ? "S5020"
+                  : "S5021"
+                : issue.kind === "div_by_zero"
+                  ? "M5101"
+                  : "M5103",
             standardClause,
             margin: issue.margin,
             suggestedValue: issue.suggestedValue,

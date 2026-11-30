@@ -20,7 +20,7 @@ export const opendriveLanguage = language({
   polyglot: opendrivePolyglotConfig,
   name: "opendrive",
   fileExtensions: [".xodr", ".xml"],
-  maturity: "experimental",
+  maturity: "beta",
   indexing: {
     indexFile: indexOpenDriveFile,
     canIndex: (uri, text) => uri.toLowerCase().endsWith(".xodr") || Boolean(text && text.includes("<OpenDRIVE")),

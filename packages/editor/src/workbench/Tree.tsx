@@ -752,6 +752,19 @@ function isLanguageCompatible(nodeLanguage: string | undefined, nodeName: string
     return false;
   }
 
+  // PSCAD family
+  if (
+    normActive === "pscad" ||
+    normActive === "pscx" ||
+    normActive === "pslx" ||
+    normActive === "pswx" ||
+    normActive === "psmx"
+  ) {
+    if (normNodeName === "master" || normNodeName === "pscad") return true;
+    if (normNodeLang === "pscad" || normNodeLang === "pscx" || normNodeLang === "pslx") return true;
+    return false;
+  }
+
   // Exact or prefix match
   if (normNodeLang && normNodeLang === normActive) return true;
   if (normNodeName && normNodeName === normActive) return true;

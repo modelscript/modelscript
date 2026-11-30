@@ -287,4 +287,59 @@ end DimCrossNonCyclic;
     const cross = (await ctx.queryEngine.runAllLintsAsync(uri)).filter((d) => d.code === 4035);
     assert.equal(cross.length, 0, `Cross-dim acyclic reference should not report M4035: ${JSON.stringify(cross)}`);
   });
+
+  it("reports M2006 for invalid modifiers on classes imported from another file", async () => {
+    Context.registerParser(".mo", parser as never);
+    const ctx = new Context(new NodeFileSystem());
+    ctx.load(
+      `
+package Lib
+  block Sine
+    parameter Real amplitude = 1;
+    parameter Real f = 1;
+    output Real y;
+  equation
+    y = amplitude * sin(2 * 3.141592653589793 * f * time);
+  end Sine;
+end Lib;
+`,
+      "file:///Lib.mo",
+    );
+
+    const badUri = "file:///UseBadSine.mo";
+    ctx.load(
+      `
+model UseBadSine
+  Lib.Sine s(amplitude = 1.0, freqHz = 0.45);
+end UseBadSine;
+`,
+      badUri,
+    );
+    const badDiags = (await ctx.queryEngine.runAllLintsAsync(badUri)).filter((d) => d.code === 2006);
+    assert.equal(
+      badDiags.length,
+      1,
+      `Expected M2006 for unknown cross-file modifier freqHz, got ${JSON.stringify(badDiags)}`,
+    );
+    assert.ok(
+      badDiags[0]!.message.includes("freqHz") && badDiags[0]!.message.includes("Sine"),
+      `Unexpected M2006 message: ${badDiags[0]!.message}`,
+    );
+
+    const goodUri = "file:///UseGoodSine.mo";
+    ctx.load(
+      `
+model UseGoodSine
+  Lib.Sine s(amplitude = 1.0, f = 0.25);
+end UseGoodSine;
+`,
+      goodUri,
+    );
+    const goodDiags = (await ctx.queryEngine.runAllLintsAsync(goodUri)).filter((d) => d.code === 2006);
+    assert.equal(
+      goodDiags.length,
+      0,
+      `Expected no M2006 for valid cross-file modifier f, got ${JSON.stringify(goodDiags)}`,
+    );
+  });
 });

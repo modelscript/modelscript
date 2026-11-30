@@ -1,6 +1,6 @@
 # 20-sim (`.emx`, `.emxz`, `.sid`)
 
-ModelScript provides **Beta**-tier native support for Controllab **20-sim** multi-domain Bond Graph and SIDOPS / SIDOPS+ simulation models via `@modelscript/twentysim`.
+ModelScript provides **Alpha**-tier native support for Controllab **20-sim** multi-domain Bond Graph and SIDOPS / SIDOPS+ simulation models via `@modelscript/twentysim`.
 
 ## Capabilities
 

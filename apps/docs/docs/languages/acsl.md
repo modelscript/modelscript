@@ -5,9 +5,9 @@ description: "Advanced Continuous Simulation Language (1975) ODE/hybrid solver"
 
 # ACSL (`.csl`)
 
-**Package:** `@modelscript/acsl` · **Maturity:** `Beta` · **Extensions:** `.csl`
+**Package:** `@modelscript/acsl` · **Maturity:** `Alpha` · **Extensions:** `.csl`
 
-ModelScript Beta-tier language package for **ACSL** (Advanced Continuous Simulation Language, 1975).
+ModelScript Alpha-tier language package for **ACSL** (Advanced Continuous Simulation Language, 1975).
 
 ## Features
 
@@ -25,7 +25,7 @@ ModelScript Beta-tier language package for **ACSL** (Advanced Continuous Simulat
 # Validate and lint ACSL models
 msx lint model.csl
 
-# Run package test suite (8 suites, Beta maturity)
+# Run package test suite (8 suites, Alpha maturity)
 pnpm --filter @modelscript/acsl test
 ```
 

@@ -17,7 +17,7 @@ export const pdbLanguage = language({
   polyglot: pdbPolyglotConfig,
   name: "pdb",
   fileExtensions: [".pdb", ".ent", ".cif", ".mmcif"],
-  maturity: "beta",
+  maturity: "experimental",
   word: pdbGrammar.word,
   extras: pdbGrammar.extras,
   conflicts: pdbGrammar.conflicts,

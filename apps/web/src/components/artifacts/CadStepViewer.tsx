@@ -20,7 +20,7 @@ import {
   StudioSsaoPass,
 } from "@modelscript/cad-viewer/HeroCadMaterials.js";
 import { getCadComponents } from "@modelscript/editor/workbench/util/lsp-bridge";
-import { tessellateStepSolid } from "@modelscript/step";
+import { tessellateStepWithOcct } from "@modelscript/step";
 import { CheckIcon, CopyIcon } from "@primer/octicons-react";
 import { Button, Text } from "@primer/react";
 import { ContactShadows, Html, useProgress } from "@react-three/drei";
@@ -1004,11 +1004,12 @@ const CadStepViewer: React.FC<CadStepViewerProps> = ({
                 // Handled by empty-mesh error fallback below
               }
             } else {
-              const stepMesh = tessellateStepSolid(resolvedSource, { segments: 24 });
+              const stepMesh = await tessellateStepWithOcct(resolvedSource, { segments: 24 });
               if (stepMesh.triangleCount > 0) {
                 const targets = stepMesh.solids.length > 0 ? stepMesh.solids : [stepMesh];
                 rawMeshes = targets.map((s) => ({
                   name: s.name,
+                  color: s.color ? [s.color[0] ?? 0.7, s.color[1] ?? 0.74, s.color[2] ?? 0.78] : undefined,
                   attributes: {
                     position: { array: s.vertices },
                     normal: { array: s.normals },

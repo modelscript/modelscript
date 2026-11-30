@@ -271,4 +271,67 @@ describe("LSP registry cluster lazy-loading", () => {
     assert.equal(globalLanguageRegistry.getPluginById("sbml"), undefined, "bio-chem-medical 'sbml' must stay unloaded");
     assert.equal(globalLanguageRegistry.getPluginById("adams"), undefined, "multibody 'adams' must stay unloaded");
   });
+
+  it("maps every registered language ID and extension across all clusters accurately without misses", async () => {
+    for (const existing of globalLanguageRegistry.getAllPlugins()) {
+      await globalLanguageRegistry.unregister(existing.id);
+    }
+    resetLazyPluginLoaderStateForTest();
+    const options = createTestOptions();
+    registerCoreLanguagePlugins(options);
+
+    const actualClusterByPlugin = new Map<string, "core" | LoadablePluginCluster>();
+    const extensionsByPlugin = new Map<string, string[]>();
+    for (const p of globalLanguageRegistry.getAllPlugins()) {
+      actualClusterByPlugin.set(p.id.toLowerCase(), "core");
+      extensionsByPlugin.set(p.id.toLowerCase(), p.extensions);
+    }
+
+    const clusterRepresentative: Record<LoadablePluginCluster, string> = {
+      heritage: "vhdl",
+      "power-electronics": "psse",
+      "fluid-process-nuclear": "epanet",
+      "multibody-robotics": "adams",
+      "aerospace-controls": "simulink",
+      "cad-continuum": "fea",
+      "bio-chem-medical": "sbml",
+      "systems-scientific": "ampl",
+    };
+
+    for (const cluster of ALL_LOADABLE_CLUSTERS) {
+      const before = new Set(globalLanguageRegistry.getAllPlugins().map((p) => p.id.toLowerCase()));
+      await ensureLazyLanguagePluginLoaded(clusterRepresentative[cluster], options);
+      for (const p of globalLanguageRegistry.getAllPlugins()) {
+        const id = p.id.toLowerCase();
+        if (!before.has(id)) {
+          actualClusterByPlugin.set(id, cluster);
+          extensionsByPlugin.set(id, p.extensions);
+        }
+      }
+    }
+
+    for (const [id, actualCluster] of actualClusterByPlugin.entries()) {
+      const resolvedId = resolveLazyPluginClusters(id);
+      if (actualCluster === "core") {
+        assert.deepEqual(resolvedId, [], `Core language '${id}' should resolve to []`);
+      } else {
+        assert.deepEqual(
+          resolvedId,
+          [actualCluster],
+          `Lazy language '${id}' should resolve exclusively to ['${actualCluster}']`,
+        );
+        for (const ext of extensionsByPlugin.get(id) ?? []) {
+          const resolvedExt = resolveLazyPluginClusters(`file:///embed_1/Model${ext}`);
+          assert.ok(
+            resolvedExt.includes(actualCluster),
+            `Extension '${ext}' of '${id}' (${actualCluster}) resolved to [${resolvedExt.join(", ")}]`,
+          );
+          assert.ok(
+            resolvedExt.length < ALL_LOADABLE_CLUSTERS.length,
+            `Extension '${ext}' of '${id}' (${actualCluster}) should not fall back to ALL_LOADABLE_CLUSTERS`,
+          );
+        }
+      }
+    }
+  });
 });

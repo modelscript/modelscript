@@ -81,7 +81,7 @@ export const CORE_AND_POWER_FAULTS: Record<string, readonly FaultDefinition[]> =
         occurrence: "last",
         position: "after-open",
         fallbackRegex: /\bequation\b(?![\s\S]*\bequation\b)/,
-        snippet: "\n  loadInertia.phi = 0.5;",
+        snippet: "\n  loadInertia.phi = 0.5;\n  loadInertia.phi = 1.0;",
       },
     },
     {
@@ -101,9 +101,9 @@ export const CORE_AND_POWER_FAULTS: Record<string, readonly FaultDefinition[]> =
     {
       id: "contradictory-param-bounds",
       title: "Contradictory parameter min/max bounds",
-      description: "Declares Real parameter with min (50.0) exceeding max (10.0) (M7301)",
+      description: "Declares Real parameter with min (50.0) exceeding max (10.0) (M4076)",
       category: "physics",
-      code: "M7301",
+      code: "M4076",
       anchor: {
         cstNodeTypes: ["equation_section", "equation_clause"],
         occurrence: "last",

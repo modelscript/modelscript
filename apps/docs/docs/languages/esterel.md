@@ -5,9 +5,9 @@ description: "Synchronous imperative reactive systems & constructive semantics"
 
 # Esterel (`.strl`)
 
-**Package:** `@modelscript/esterel` · **Maturity:** `Beta` · **Extensions:** `.strl`
+**Package:** `@modelscript/esterel` · **Maturity:** `Alpha` · **Extensions:** `.strl`
 
-ModelScript **Beta**-tier implementation of **Esterel** (Gérard Berry, 1984) — the synchronous imperative reactive language for deterministic real-time control systems.
+ModelScript **Alpha**-tier implementation of **Esterel** (Gérard Berry, 1984) — the synchronous imperative reactive language for deterministic real-time control systems.
 
 ## Features
 
@@ -55,7 +55,7 @@ const trace = simulateEsterelTrace(program, [[], ["A"], ["B"], ["R"], ["A", "B"]
 # Validate and lint Esterel models
 msx lint model.strl
 
-# Run package test suite (8 suites, Beta maturity)
+# Run package test suite (8 suites, Alpha maturity)
 pnpm --filter @modelscript/esterel test
 ```
 

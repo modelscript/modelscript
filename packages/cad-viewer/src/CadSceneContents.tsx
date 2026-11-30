@@ -38,6 +38,7 @@ import {
   Gdt3dOverlay,
   HeroStudioEnvironment,
   isEcadComponent,
+  resolveSiliconStudioPalette,
   SiliconStudioEnvironment,
   StencilSectionCapQuad,
   StudioSsaoPass,
@@ -46,6 +47,12 @@ import type { ModelScriptRelationalHypergraphRecord } from "./hypergraph-types";
 import { InstancedCadAssembly } from "./InstancedCadAssembly";
 import { JetPlumeRenderer, type JetPlumeRendererProps } from "./JetPlumeRenderer";
 import { ReachabilityTubeOverlay } from "./ReachabilityTubeOverlay";
+import {
+  accumulateWheelZoomLog,
+  computeZoomedDistance,
+  normalizeWheelDeltaY,
+  stepSmoothZoomLog,
+} from "./smooth-wheel-zoom";
 import { VtkRenderer, type VtkColormapId, type VtkProbePoint, type VtkSlicePlane } from "./VtkRenderer";
 import type { WamTrajectoryWaypoint } from "./zonotope-3d-geometry";
 import type { LinearConstraintSpec, ZonotopePendingOverride, ZonotopeWorkbenchState } from "./zonotope-workbench-state";
@@ -241,6 +248,8 @@ export function SceneContents({
   const cameraSyncInstanceIdRef = useRef<string>("");
   const isApplyingRemoteSyncRef = useRef(false);
   const lastSyncDispatchMsRef = useRef(0);
+  const pendingZoomLogRef = useRef(0);
+  const zoomOffsetVecRef = useRef(new THREE.Vector3());
   const lastAppliedRemotePoseRef = useRef<{
     position: [number, number, number];
     target: [number, number, number];
@@ -317,6 +326,7 @@ export function SceneContents({
 
       isApplyingRemoteSyncRef.current = true;
       try {
+        pendingZoomLogRef.current = 0;
         camera.position.set(px, py, pz);
         controls.target.set(tx, ty, tz);
         controls.update();
@@ -413,6 +423,7 @@ export function SceneContents({
     if (controlsRef.current?.target) {
       isApplyingRemoteSyncRef.current = true;
       try {
+        pendingZoomLogRef.current = 0;
         controlsRef.current.target.set(cx, cy, cz);
         controlsRef.current.update();
       } finally {
@@ -438,6 +449,35 @@ export function SceneContents({
     gl.localClippingEnabled = Boolean(solidPlane || wirePlane);
     gl.clippingPlanes = [];
   }, [gl, solidPlane, wirePlane]);
+
+  // Smooth, delta-proportional, damped mouse-wheel zoom (replaces three-stdlib's
+  // un-damped fixed 5%-per-tick wheel step and wakes frameloop="demand" smoothly)
+  useEffect(() => {
+    const dom = gl.domElement;
+    if (!dom) return;
+
+    const handleSmoothWheel = (e: WheelEvent) => {
+      if (isInXr || isDraggingGizmo) return;
+      if (e.deltaY === 0) return;
+
+      e.preventDefault();
+      e.stopImmediatePropagation();
+
+      const dy = normalizeWheelDeltaY(e.deltaY, e.deltaMode, e.ctrlKey);
+      if (dy === 0) return;
+
+      pendingZoomLogRef.current = accumulateWheelZoomLog(pendingZoomLogRef.current, dy);
+      if (!tourIsWritingCameraRef.current) {
+        onUserCameraInteract?.();
+      }
+      invalidate();
+    };
+
+    dom.addEventListener("wheel", handleSmoothWheel, { capture: true, passive: false });
+    return () => {
+      dom.removeEventListener("wheel", handleSmoothWheel, { capture: true });
+    };
+  }, [gl, isInXr, isDraggingGizmo, onUserCameraInteract, invalidate]);
 
   // WebGL context loss interception
   useEffect(() => {
@@ -521,6 +561,7 @@ export function SceneContents({
     animationController?.tick(delta);
     const ctrl = controlsRef.current;
     if (tourPlaying && !isInXr && cameraTour && cameraTour.stops.length > 0 && ctrl?.target) {
+      pendingZoomLogRef.current = 0;
       const speedMul = Number.isFinite(tourSpeed) && tourSpeed > 0 ? tourSpeed : 1;
       tourElapsedRef.current += Math.min(delta, 0.05) * speedMul;
       const sample = sampleCameraTour(cameraTour, tourElapsedRef.current, tourLoop, tourReducedMotion);
@@ -544,6 +585,51 @@ export function SceneContents({
         }
         if (sample.finished) {
           onTourFinish?.();
+        }
+      }
+    } else if (!isInXr && !isDraggingGizmo && ctrl?.target && pendingZoomLogRef.current !== 0) {
+      const { stepLog, remainingLog } = stepSmoothZoomLog(pendingZoomLogRef.current, delta);
+      pendingZoomLogRef.current = remainingLog;
+      if (stepLog !== 0) {
+        if (camera instanceof THREE.OrthographicCamera) {
+          const minZoom = ctrl.minZoom > 0 ? ctrl.minZoom : 0.05;
+          const maxZoom = Number.isFinite(ctrl.maxZoom) && ctrl.maxZoom > 0 ? ctrl.maxZoom : 500;
+          const nextZoom = Math.max(minZoom, Math.min(maxZoom, camera.zoom * Math.exp(-stepLog)));
+          if (Math.abs(nextZoom - camera.zoom) > 1e-6) {
+            camera.zoom = nextZoom;
+            camera.updateProjectionMatrix();
+            ctrl.update();
+            dispatchCameraSync(remainingLog === 0);
+            if (remainingLog !== 0) {
+              invalidate();
+            }
+          } else {
+            pendingZoomLogRef.current = 0;
+          }
+        } else {
+          const offset = zoomOffsetVecRef.current.copy(camera.position).sub(ctrl.target);
+          const currentDist = offset.length();
+          if (currentDist > 1e-6) {
+            const minDist = Math.max(ctrl.minDistance || 0, Math.max(0.01, sceneBounds.radius * 0.02));
+            const maxDist =
+              Number.isFinite(ctrl.maxDistance) && ctrl.maxDistance > 0
+                ? ctrl.maxDistance
+                : Math.max(1000, sceneBounds.radius * 25);
+            const targetDist = computeZoomedDistance(currentDist, stepLog, minDist, maxDist);
+            if (Math.abs(targetDist - currentDist) > 1e-6) {
+              offset.multiplyScalar(targetDist / currentDist);
+              camera.position.copy(ctrl.target).add(offset);
+              ctrl.update();
+              dispatchCameraSync(remainingLog === 0);
+              if (remainingLog !== 0) {
+                invalidate();
+              }
+            } else {
+              pendingZoomLogRef.current = 0;
+            }
+          } else {
+            pendingZoomLogRef.current = 0;
+          }
         }
       }
     }
@@ -628,6 +714,7 @@ export function SceneContents({
   const shadowFar = Math.max(4, sceneBounds.radius * 2);
   const groundY = sceneBounds.minY - Math.max(0.002, sceneBounds.radius * 0.001);
   const isEcadScene = useMemo(() => components.some((c) => isEcadComponent(c)), [components]);
+  const ecadPalette = isEcadScene ? resolveSiliconStudioPalette(Boolean(dark), isPcbScene) : null;
   const ecadShadowDirtyKey = useMemo(
     () => (isEcadScene ? components.map((c) => c.name).join("|") : undefined),
     [isEcadScene, components],
@@ -664,8 +751,8 @@ export function SceneContents({
       <ContactShadows
         position={[sceneBounds.center[0], groundY - Math.max(0.01, sceneBounds.radius * 0.002), sceneBounds.center[2]]}
         frames={1}
-        opacity={isPcbScene ? 0.42 : isEcadScene ? 0.55 : 0.4}
-        color={isPcbScene ? "#1a1e24" : isEcadScene ? "#050302" : "#000000"}
+        opacity={ecadPalette ? ecadPalette.contactShadowOpacity : 0.4}
+        color={ecadPalette ? ecadPalette.contactShadowColor : "#000000"}
         scale={shadowScale}
         blur={2}
         far={shadowFar}

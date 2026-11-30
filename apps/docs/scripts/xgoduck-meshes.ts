@@ -481,7 +481,8 @@ export function buildXgoDuckHeadHoodMesh(): ParametricMesh {
   mb.addClosedLoft(outerRings, true, false);
 
   const ringLen = innerLipRing.length;
-  const bOuterLip = mb.points.length - ringLen; // last ring added by outerRings loft
+  // Note: addClosedLoft(..., capStart = true, capEnd = false) appends 1 capStart centroid point after the rings
+  const bOuterLip = mb.points.length - ringLen - 1; // last ring added by outerRings loft
   const bInnerLip = mb.points.length;
   for (const p of innerLipRing) mb.addPoint(p[0], p[1], p[2]);
   const bRecessed = mb.points.length;
@@ -2129,5 +2130,805 @@ export function buildXgoDuckUrdfExample(): {
     viewLabel: "Animated URDF Microduck 3D Kinematics & Joint Tree",
     code,
     companionFiles,
+  };
+}
+
+// ── 10. ISO 10303-21 STEP AP214 Colored Assembly Generator ───────────────────
+
+const XGO_DUCK_STEP_COLORS = {
+  ShellWhite: [0.88, 0.88, 0.86] as const,
+  FaceplateGray: [0.81, 0.81, 0.8] as const,
+  DuckPeach: [0.86, 0.62, 0.44] as const,
+  DuckYellow: [0.88, 0.79, 0.49] as const,
+  ServoSilverGray: [0.62, 0.63, 0.64] as const,
+  PelvisOliveGray: [0.44, 0.46, 0.43] as const,
+  LensGlass: [0.26, 0.3, 0.35] as const,
+} as const;
+
+type XgoStepColorKey = keyof typeof XGO_DUCK_STEP_COLORS;
+
+function buildBoxParametricMesh(sizeX: number, sizeY: number, sizeZ: number): ParametricMesh {
+  const hx = sizeX * 0.5;
+  const hy = sizeY * 0.5;
+  const hz = sizeZ * 0.5;
+  return {
+    points: [
+      [-hx, -hy, -hz],
+      [hx, -hy, -hz],
+      [hx, hy, -hz],
+      [-hx, hy, -hz],
+      [-hx, -hy, hz],
+      [hx, -hy, hz],
+      [hx, hy, hz],
+      [-hx, hy, hz],
+    ],
+    faceCounts: [4, 4, 4, 4, 4, 4],
+    faceIndices: [0, 3, 2, 1, 4, 5, 6, 7, 0, 1, 5, 4, 2, 3, 7, 6, 0, 4, 7, 3, 1, 2, 6, 5],
+  };
+}
+
+export function buildXgoDuckStepExample(): {
+  filename: string;
+  title: string;
+  description: string;
+  viewLabel: string;
+  code: string;
+} {
+  const m = buildXgoDuckMeshCatalog();
+
+  let nextId = 1;
+  const lines: string[] = [];
+  const alloc = (): string => `#${nextId++}`;
+  const emit = (id: string, body: string): string => {
+    lines.push(`${id} = ${body};`);
+    return id;
+  };
+  const fmtMm = (v: number): string => {
+    const n = Math.abs(v) < 1e-6 ? 0 : v;
+    return Number(n.toFixed(4)).toString();
+  };
+  const fmtDir = (v: number): string => {
+    const n = Math.abs(v) < 1e-7 ? 0 : v;
+    return Number(n.toFixed(6)).toString();
+  };
+
+  const pt = (x: number, y: number, z: number, name = ""): string =>
+    emit(alloc(), `CARTESIAN_POINT('${name}',(${fmtMm(x)},${fmtMm(y)},${fmtMm(z)}))`);
+  const dir = (x: number, y: number, z: number, name = ""): string =>
+    emit(alloc(), `DIRECTION('${name}',(${fmtDir(x)},${fmtDir(y)},${fmtDir(z)}))`);
+  const frame = (origin: Vec3, zAxis: Vec3, xAxis: Vec3, name = ""): string =>
+    emit(
+      alloc(),
+      `AXIS2_PLACEMENT_3D('${name}',${pt(origin[0], origin[1], origin[2])},${dir(zAxis[0], zAxis[1], zAxis[2])},${dir(xAxis[0], xAxis[1], xAxis[2])})`,
+    );
+
+  // Global AP214 application & geometric context
+  const appCtx = emit(alloc(), `APPLICATION_CONTEXT('automotive design')`);
+  const prodCtx = emit(alloc(), `PRODUCT_CONTEXT('',#${appCtx.slice(1)},'mechanical')`);
+  const pdCtx = emit(alloc(), `PRODUCT_DEFINITION_CONTEXT('part definition',#${appCtx.slice(1)},'design')`);
+  const lenUnit = emit(alloc(), `( LENGTH_UNIT() NAMED_UNIT(*) SI_UNIT(.MILLI.,.METRE.) )`);
+  const angUnit = emit(alloc(), `( NAMED_UNIT(*) PLANE_ANGLE_UNIT() SI_UNIT($,.RADIAN.) )`);
+  const sterUnit = emit(alloc(), `( NAMED_UNIT(*) SI_UNIT($,.STERADIAN.) SOLID_ANGLE_UNIT() )`);
+  const uncert = emit(
+    alloc(),
+    `UNCERTAINTY_MEASURE_WITH_UNIT(LENGTH_MEASURE(1.0E-5),${lenUnit},'distance_accuracy_value','')`,
+  );
+  const geomCtx = emit(
+    alloc(),
+    `( GEOMETRIC_REPRESENTATION_CONTEXT(3) GLOBAL_UNCERTAINTY_ASSIGNED_CONTEXT((${uncert})) GLOBAL_UNIT_ASSIGNED_CONTEXT((${lenUnit},${angUnit},${sterUnit})) REPRESENTATION_CONTEXT('Context3D','3D') )`,
+  );
+  const originFrame = frame([0, 0, 0], [0, 0, 1], [1, 0, 0], "OriginFrame");
+
+  // AP214 COLOUR_RGB presentation styles
+  const styleByColor = new Map<XgoStepColorKey, string>();
+  for (const [colorName, [r, g, b]] of Object.entries(XGO_DUCK_STEP_COLORS) as Array<
+    [XgoStepColorKey, readonly [number, number, number]]
+  >) {
+    const col = emit(alloc(), `COLOUR_RGB('${colorName}',${r.toFixed(3)},${g.toFixed(3)},${b.toFixed(3)})`);
+    const fac = emit(alloc(), `FILL_AREA_STYLE_COLOUR('${colorName}',${col})`);
+    const fas = emit(alloc(), `FILL_AREA_STYLE('${colorName}',(${fac}))`);
+    const ssfa = emit(alloc(), `SURFACE_STYLE_FILL_AREA(${fas})`);
+    const sss = emit(alloc(), `SURFACE_SIDE_STYLE('${colorName}',(${ssfa}))`);
+    const ssu = emit(alloc(), `SURFACE_STYLE_USAGE(.BOTH.,${sss})`);
+    const psa = emit(alloc(), `PRESENTATION_STYLE_ASSIGNMENT((${ssu}))`);
+    styleByColor.set(colorName, psa);
+  }
+
+  // Emit one or more watertight MANIFOLD_SOLID_BREP solids from a ParametricMesh (coords in meters -> mm).
+  // Splits multi-part ParametricMeshes (e.g. headJaw + ear lugs, footShell + ankle cheeks) by connected
+  // vertex components so every CLOSED_SHELL is a single connected manifold and retains its STYLED_ITEM color in OCCT.
+  const emitMeshBreps = (mesh: ParametricMesh, solidName: string, colorKey: XgoStepColorKey): string[] => {
+    // Deduplicate vertices in mm
+    const uniqueVerts: Vec3[] = [];
+    const vertMap = new Map<string, number>();
+    const remap: number[] = [];
+    for (const [mx, my, mz] of mesh.points) {
+      const x = mx * 1000;
+      const y = my * 1000;
+      const z = mz * 1000;
+      const key = `${Math.round(x * 1000)},${Math.round(y * 1000)},${Math.round(z * 1000)}`;
+      let idx = vertMap.get(key);
+      if (idx === undefined) {
+        idx = uniqueVerts.length;
+        uniqueVerts.push([x, y, z]);
+        vertMap.set(key, idx);
+      }
+      remap.push(idx);
+    }
+
+    // Triangulate every face so every ADVANCED_FACE lies on an exact PLANE
+    const allTris: Array<[number, number, number]> = [];
+    let cursor = 0;
+    for (const cnt of mesh.faceCounts) {
+      if (cnt === 3) {
+        allTris.push([
+          remap[mesh.faceIndices[cursor]!]!,
+          remap[mesh.faceIndices[cursor + 1]!]!,
+          remap[mesh.faceIndices[cursor + 2]!]!,
+        ]);
+      } else if (cnt >= 4) {
+        const i0 = remap[mesh.faceIndices[cursor]!]!;
+        for (let k = 1; k + 1 < cnt; k++) {
+          allTris.push([i0, remap[mesh.faceIndices[cursor + k]!]!, remap[mesh.faceIndices[cursor + k + 1]!]!]);
+        }
+      }
+      cursor += cnt;
+    }
+
+    // Group triangles into connected components via Union-Find over vertex indices
+    const parent = Array.from({ length: uniqueVerts.length }, (_, i) => i);
+    const find = (x: number): number => {
+      while (parent[x] !== x) {
+        parent[x] = parent[parent[x]!]!;
+        x = parent[x]!;
+      }
+      return x;
+    };
+    const unite = (a: number, b: number): void => {
+      const ra = find(a);
+      const rb = find(b);
+      if (ra !== rb) parent[rb] = ra;
+    };
+    for (const [a, b, c] of allTris) {
+      unite(a, b);
+      unite(b, c);
+    }
+    const compMap = new Map<number, Array<[number, number, number]>>();
+    for (const tri of allTris) {
+      const root = find(tri[0]);
+      let list = compMap.get(root);
+      if (!list) {
+        list = [];
+        compMap.set(root, list);
+      }
+      list.push(tri);
+    }
+
+    const breps: string[] = [];
+    let compIdx = 0;
+    for (const tris of compMap.values()) {
+      compIdx++;
+      const compSuffix = compMap.size > 1 ? `_${compIdx}` : "";
+      const compName = `${solidName}${compSuffix}`;
+      const usedVerts = new Map<number, { cp: string; vp: string }>();
+      const getVert = (vi: number) => {
+        let entry = usedVerts.get(vi);
+        if (!entry) {
+          const [x, y, z] = uniqueVerts[vi]!;
+          const cp = pt(x, y, z);
+          const vp = emit(alloc(), `VERTEX_POINT('',${cp})`);
+          entry = { cp, vp };
+          usedVerts.set(vi, entry);
+        }
+        return entry;
+      };
+
+      const edgeCache = new Map<string, string>();
+      const getOrientedEdge = (v0: number, v1: number): string => {
+        const lo = Math.min(v0, v1);
+        const hi = Math.max(v0, v1);
+        const key = `${lo}_${hi}`;
+        let ec = edgeCache.get(key);
+        if (!ec) {
+          const p0 = uniqueVerts[lo]!;
+          const p1 = uniqueVerts[hi]!;
+          const dx = p1[0] - p0[0];
+          const dy = p1[1] - p0[1];
+          const dz = p1[2] - p0[2];
+          const len = Math.hypot(dx, dy, dz) || 1;
+          const dId = dir(dx / len, dy / len, dz / len);
+          const vecId = emit(alloc(), `VECTOR('',${dId},1.0)`);
+          const lineId = emit(alloc(), `LINE('',${getVert(lo).cp},${vecId})`);
+          ec = emit(alloc(), `EDGE_CURVE('',${getVert(lo).vp},${getVert(hi).vp},${lineId},.T.)`);
+          edgeCache.set(key, ec);
+        }
+        return emit(alloc(), `ORIENTED_EDGE('',*,*,${ec},${v0 === lo ? ".T." : ".F."})`);
+      };
+
+      const faces: string[] = [];
+      for (const [a, b, c] of tris) {
+        if (a === b || b === c || a === c) continue;
+        const pa = uniqueVerts[a]!;
+        const pb = uniqueVerts[b]!;
+        const pc = uniqueVerts[c]!;
+        const ux = pb[0] - pa[0],
+          uy = pb[1] - pa[1],
+          uz = pb[2] - pa[2];
+        const vx = pc[0] - pa[0],
+          vy = pc[1] - pa[1],
+          vz = pc[2] - pa[2];
+        const nx = uy * vz - uz * vy;
+        const ny = uz * vx - ux * vz;
+        const nz = ux * vy - uy * vx;
+        const nLen = Math.hypot(nx, ny, nz);
+        if (nLen <= 1e-6) continue;
+        const uLen = Math.hypot(ux, uy, uz) || 1;
+        const oe0 = getOrientedEdge(a, b);
+        const oe1 = getOrientedEdge(b, c);
+        const oe2 = getOrientedEdge(c, a);
+        const loop = emit(alloc(), `EDGE_LOOP('',(${oe0},${oe1},${oe2}))`);
+        const bound = emit(alloc(), `FACE_OUTER_BOUND('',${loop},.T.)`);
+        const fPlace = emit(
+          alloc(),
+          `AXIS2_PLACEMENT_3D('',${getVert(a).cp},${dir(nx / nLen, ny / nLen, nz / nLen)},${dir(ux / uLen, uy / uLen, uz / uLen)})`,
+        );
+        const plane = emit(alloc(), `PLANE('',${fPlace})`);
+        faces.push(emit(alloc(), `ADVANCED_FACE('',(${bound}),${plane},.T.)`));
+      }
+
+      const shell = emit(alloc(), `CLOSED_SHELL('${compName}_Shell',(${faces.join(",")}))`);
+      const brep = emit(alloc(), `MANIFOLD_SOLID_BREP('${compName}',${shell})`);
+      emit(alloc(), `STYLED_ITEM('Styled_${compName}',(${styleByColor.get(colorKey)!}),${brep})`);
+      breps.push(brep);
+    }
+    return breps;
+  };
+
+  // Emit an exact analytical STEP cylinder centered at [0,0,0] along axis "X" | "Y" | "Z" (dims in mm)
+  const emitCylinderBrep = (
+    solidName: string,
+    radiusMm: number,
+    heightMm: number,
+    axis: "X" | "Y" | "Z",
+    colorKey: XgoStepColorKey,
+  ): string => {
+    const half = heightMm * 0.5;
+    const zDir: Vec3 = axis === "X" ? [1, 0, 0] : axis === "Y" ? [0, 1, 0] : [0, 0, 1];
+    const xDir: Vec3 = axis === "X" ? [0, 1, 0] : axis === "Y" ? [0, 0, 1] : [1, 0, 0];
+    const botCenter: Vec3 = [-zDir[0] * half, -zDir[1] * half, -zDir[2] * half];
+    const topCenter: Vec3 = [zDir[0] * half, zDir[1] * half, zDir[2] * half];
+    const botFrame = frame(botCenter, zDir, xDir);
+    const topFrame = frame(topCenter, zDir, xDir);
+    const botPlaneFrame = frame(botCenter, [-zDir[0], -zDir[1], -zDir[2]], xDir);
+
+    const cylSurf = emit(alloc(), `CYLINDRICAL_SURFACE('',${botFrame},${fmtMm(radiusMm)})`);
+    const botPlane = emit(alloc(), `PLANE('',${botPlaneFrame})`);
+    const topPlane = emit(alloc(), `PLANE('',${topFrame})`);
+    const botCirc = emit(alloc(), `CIRCLE('',${botFrame},${fmtMm(radiusMm)})`);
+    const topCirc = emit(alloc(), `CIRCLE('',${topFrame},${fmtMm(radiusMm)})`);
+
+    const pBot = pt(
+      botCenter[0] + xDir[0] * radiusMm,
+      botCenter[1] + xDir[1] * radiusMm,
+      botCenter[2] + xDir[2] * radiusMm,
+    );
+    const pTop = pt(
+      topCenter[0] + xDir[0] * radiusMm,
+      topCenter[1] + xDir[1] * radiusMm,
+      topCenter[2] + xDir[2] * radiusMm,
+    );
+    const vBot = emit(alloc(), `VERTEX_POINT('',${pBot})`);
+    const vTop = emit(alloc(), `VERTEX_POINT('',${pTop})`);
+    const ecBot = emit(alloc(), `EDGE_CURVE('',${vBot},${vBot},${botCirc},.T.)`);
+    const ecTop = emit(alloc(), `EDGE_CURVE('',${vTop},${vTop},${topCirc},.T.)`);
+
+    const oeBotT = emit(alloc(), `ORIENTED_EDGE('',*,*,${ecBot},.T.)`);
+    const oeBotF = emit(alloc(), `ORIENTED_EDGE('',*,*,${ecBot},.F.)`);
+    const oeTopT = emit(alloc(), `ORIENTED_EDGE('',*,*,${ecTop},.T.)`);
+    const oeTopF = emit(alloc(), `ORIENTED_EDGE('',*,*,${ecTop},.F.)`);
+
+    const lBot = emit(alloc(), `EDGE_LOOP('',(${oeBotF}))`);
+    const lTop = emit(alloc(), `EDGE_LOOP('',(${oeTopT}))`);
+    const lCyl1 = emit(alloc(), `EDGE_LOOP('',(${oeBotT}))`);
+    const lCyl2 = emit(alloc(), `EDGE_LOOP('',(${oeTopF}))`);
+
+    const fBot = emit(
+      alloc(),
+      `ADVANCED_FACE('',(${emit(alloc(), `FACE_OUTER_BOUND('',${lBot},.T.)`)}),${botPlane},.T.)`,
+    );
+    const fTop = emit(
+      alloc(),
+      `ADVANCED_FACE('',(${emit(alloc(), `FACE_OUTER_BOUND('',${lTop},.T.)`)}),${topPlane},.T.)`,
+    );
+    const fCyl = emit(
+      alloc(),
+      `ADVANCED_FACE('',(${emit(alloc(), `FACE_OUTER_BOUND('',${lCyl1},.T.)`)},${emit(alloc(), `FACE_BOUND('',${lCyl2},.T.)`)}),${cylSurf},.T.)`,
+    );
+
+    const shell = emit(alloc(), `CLOSED_SHELL('${solidName}_Shell',(${fBot},${fTop},${fCyl}))`);
+    const brep = emit(alloc(), `MANIFOLD_SOLID_BREP('${solidName}',${shell})`);
+    emit(alloc(), `STYLED_ITEM('Styled_${solidName}',(${styleByColor.get(colorKey)!}),${brep})`);
+    return brep;
+  };
+
+  interface StepProductDef {
+    pd: string;
+    rep: string;
+  }
+
+  const createPartProducts = (
+    code: string,
+    name: string,
+    brepIds: string | string[],
+    subNames?: string[],
+  ): StepProductDef[] => {
+    const ids = Array.isArray(brepIds) ? brepIds : [brepIds];
+    return ids.map((brepId, idx) => {
+      const partName = subNames?.[idx] ?? (ids.length > 1 ? `${name}_${idx + 1}` : name);
+      const partCode = ids.length > 1 ? `${code}_${idx + 1}` : code;
+      const prod = emit(alloc(), `PRODUCT('${partCode}','${partName}','',(${prodCtx}))`);
+      const pdf = emit(alloc(), `PRODUCT_DEFINITION_FORMATION('1','',${prod})`);
+      const pd = emit(alloc(), `PRODUCT_DEFINITION('design','',${pdf},${pdCtx})`);
+      const pds = emit(alloc(), `PRODUCT_DEFINITION_SHAPE('${partName}','',${pd})`);
+      const rep = emit(
+        alloc(),
+        `ADVANCED_BREP_SHAPE_REPRESENTATION('${partName}',(${brepId},${originFrame}),${geomCtx})`,
+      );
+      emit(alloc(), `SHAPE_DEFINITION_REPRESENTATION(${pds},${rep})`);
+      return { pd, rep };
+    });
+  };
+  const createPartProduct = (code: string, name: string, brepId: string): StepProductDef =>
+    createPartProducts(code, name, brepId)[0]!;
+
+  const createAssemblyProduct = (code: string, name: string): StepProductDef => {
+    const prod = emit(alloc(), `PRODUCT('${code}','${name}','',(${prodCtx}))`);
+    const pdf = emit(alloc(), `PRODUCT_DEFINITION_FORMATION('1','',${prod})`);
+    const pd = emit(alloc(), `PRODUCT_DEFINITION('design','',${pdf},${pdCtx})`);
+    const pds = emit(alloc(), `PRODUCT_DEFINITION_SHAPE('${name}','',${pd})`);
+    const rep = emit(alloc(), `SHAPE_REPRESENTATION('${name}',(${originFrame}),${geomCtx})`);
+    emit(alloc(), `SHAPE_DEFINITION_REPRESENTATION(${pds},${rep})`);
+    return { pd, rep };
+  };
+
+  let nauoCounter = 1;
+  const attachChild = (
+    parent: StepProductDef,
+    child: StepProductDef,
+    instanceName: string,
+    translateMm: Vec3 = [0, 0, 0],
+    zAxis: Vec3 = [0, 0, 1],
+    xAxis: Vec3 = [1, 0, 0],
+  ): void => {
+    const targetFrame = frame(translateMm, zAxis, xAxis, `${instanceName}_Frame`);
+    const nauo = emit(
+      alloc(),
+      `NEXT_ASSEMBLY_USAGE_OCCURRENCE('NAUO_${nauoCounter++}','${instanceName}','${instanceName}',${parent.pd},${child.pd},$)`,
+    );
+    const pds = emit(alloc(), `PRODUCT_DEFINITION_SHAPE('${instanceName}','',${nauo})`);
+    const idt = emit(alloc(), `ITEM_DEFINED_TRANSFORMATION('IDT_${nauoCounter}','',${originFrame},${targetFrame})`);
+    const srr = emit(
+      alloc(),
+      `(REPRESENTATION_RELATIONSHIP('','',${child.rep},${parent.rep}) REPRESENTATION_RELATIONSHIP_WITH_TRANSFORMATION(${idt}) SHAPE_REPRESENTATION_RELATIONSHIP())`,
+    );
+    emit(alloc(), `CONTEXT_DEPENDENT_SHAPE_REPRESENTATION(${srr},${pds})`);
+  };
+
+  // 1. Assembly Hierarchy Roots & Sub-Assemblies
+  const rootAsm = createAssemblyProduct("MICRODUCK_BIPED", "MicroduckBiped");
+  const headAsm = createAssemblyProduct("SUB_HEAD", "Head");
+  const torsoAsm = createAssemblyProduct("SUB_TORSO", "Torso");
+  const leftLegAsm = createAssemblyProduct("SUB_LEFT_LEG", "LeftLeg");
+  const rightLegAsm = createAssemblyProduct("SUB_RIGHT_LEG", "RightLeg");
+  const servosAsm = createAssemblyProduct("SUB_SERVOS", "Servos");
+
+  attachChild(rootAsm, headAsm, "HeadAssembly");
+  attachChild(rootAsm, torsoAsm, "TorsoAssembly");
+  attachChild(rootAsm, leftLegAsm, "LeftLegAssembly");
+  attachChild(rootAsm, rightLegAsm, "RightLegAssembly");
+  attachChild(rootAsm, servosAsm, "ServosAssembly");
+
+  // 2. Sculpted & Analytical Part Prototypes
+  const pVisorHood = createPartProduct(
+    "PRT_VISOR_HOOD",
+    "VisorHood",
+    emitMeshBreps(m.headHood, "VisorHood", "ShellWhite")[0]!,
+  );
+  const pFaceplate = createPartProduct(
+    "PRT_FACEPLATE",
+    "Faceplate",
+    emitMeshBreps(m.faceplate, "Faceplate", "FaceplateGray")[0]!,
+  );
+  const pCameraBezel = createPartProduct(
+    "PRT_CAM_BEZEL",
+    "CameraBezel",
+    emitMeshBreps(m.cameraBezel, "CameraBezel", "DuckYellow")[0]!,
+  );
+  const pCameraLens = createPartProduct(
+    "PRT_CAM_LENS",
+    "CameraLens",
+    emitCylinderBrep("CameraLens", 12.7, 4.0, "X", "LensGlass"),
+  );
+  const pBeakJawParts = createPartProducts(
+    "PRT_BEAK_JAW",
+    "BeakJaw",
+    emitMeshBreps(m.headJaw, "BeakJaw", "DuckPeach"),
+    ["BeakJawPan", "CheekEarLug_L", "CheekEarLug_R"],
+  );
+  const pNeckCoupler = createPartProduct(
+    "PRT_NECK_COUPLER",
+    "NeckCoupler",
+    emitMeshBreps(buildBoxParametricMesh(0.022, 0.032, 0.011), "NeckCoupler", "ShellWhite")[0]!,
+  );
+  const pHeadClevisYoke = createPartProduct(
+    "PRT_HEAD_YOKE",
+    "HeadClevisYoke",
+    emitMeshBreps(buildBoxParametricMesh(0.0312, 0.0328, 0.0168), "HeadClevisYoke", "ServoSilverGray")[0]!,
+  );
+  const pHeadClevisHub = createPartProduct(
+    "PRT_HEAD_HUB",
+    "HeadClevisHub",
+    emitCylinderBrep("HeadClevisHub", 10.5, 35.0, "Y", "ShellWhite"),
+  );
+
+  const pTorsoShell = createPartProduct(
+    "PRT_TORSO_SHELL",
+    "TorsoShell",
+    emitMeshBreps(m.torsoShell, "TorsoShell", "ShellWhite")[0]!,
+  );
+  const pNeckLobe = createPartProduct(
+    "PRT_NECK_LOBE",
+    "NeckShoulderLobe",
+    emitCylinderBrep("NeckShoulderLobe", 11.0, 18.0, "X", "ShellWhite"),
+  );
+  const pNeckBaseHorn = createPartProduct(
+    "PRT_NECK_HORN",
+    "NeckBaseHorn",
+    emitCylinderBrep("NeckBaseHorn", 10.5, 44.0, "Y", "ShellWhite"),
+  );
+  const pPelvisPlate = createPartProduct(
+    "PRT_PELVIS_PLATE",
+    "PelvisPlate",
+    emitMeshBreps(m.pelvisPlate, "PelvisPlate", "PelvisOliveGray")[0]!,
+  );
+
+  const pHipBarrel = createPartProduct(
+    "PRT_HIP_BARREL",
+    "HipBarrel",
+    emitCylinderBrep("HipBarrel", 14.2, 32.0, "X", "ShellWhite"),
+  );
+  const pHipFrontHorn = createPartProduct(
+    "PRT_HIP_HORN",
+    "HipFrontHorn",
+    emitCylinderBrep("HipFrontHorn", 10.5, 6.0, "X", "ShellWhite"),
+  );
+  const pHipCover = createPartProduct(
+    "PRT_THIGH_COVER",
+    "ThighCover",
+    emitMeshBreps(m.hipCover, "ThighCover", "ShellWhite")[0]!,
+  );
+  const pKneeClevis = createPartProduct(
+    "PRT_KNEE_CLEVIS",
+    "KneeClevis",
+    emitMeshBreps(buildBoxParametricMesh(0.024, 0.028, 0.016), "KneeClevis", "ShellWhite")[0]!,
+  );
+  const pFootShellParts = createPartProducts(
+    "PRT_FOOT_SHELL",
+    "FootShell",
+    emitMeshBreps(m.footShell, "FootShell", "DuckPeach"),
+    ["FootUpper", "AnkleCheek_L", "AnkleCheek_R"],
+  );
+  const pFootSole = createPartProduct(
+    "PRT_FOOT_SOLE",
+    "FootSole",
+    emitMeshBreps(m.footSole, "FootSole", "DuckYellow")[0]!,
+  );
+  const pAnkleHub = createPartProduct(
+    "PRT_ANKLE_HUB",
+    "AnkleHub",
+    emitCylinderBrep("AnkleHub", 7.2, 45.0, "Y", "ShellWhite"),
+  );
+
+  const pServo1910 = createPartProduct(
+    "PRT_SERVO_1910",
+    "Servo1910",
+    emitMeshBreps(m.servo1910, "Servo1910", "ServoSilverGray")[0]!,
+  );
+
+  // 3. Place Instances into Sub-Assemblies (exact world coordinates in mm)
+  // Head & Neck Sub-Assembly
+  attachChild(headAsm, pVisorHood, "VisorHood", [16, 0, 230]);
+  attachChild(headAsm, pFaceplate, "Faceplate", [16, 0, 230]);
+  attachChild(headAsm, pCameraBezel, "CameraBezel", [16, 0, 230]);
+  attachChild(headAsm, pCameraLens, "CameraLens", [78.5, 0, 272]);
+  for (let i = 0; i < pBeakJawParts.length; i++) {
+    attachChild(headAsm, pBeakJawParts[i]!, `BeakJaw_${i + 1}`, [16, 0, 230]);
+  }
+  attachChild(headAsm, pNeckCoupler, "NeckMidCoupler", [15, 0, 187]);
+  attachChild(headAsm, pHeadClevisYoke, "HeadClevisYoke", [12, 0, 223]);
+  attachChild(headAsm, pHeadClevisHub, "HeadClevisHub", [12, 0, 223]);
+
+  // Torso & Pelvis Sub-Assembly
+  attachChild(torsoAsm, pTorsoShell, "TorsoShell", [0, 0, 0]);
+  attachChild(torsoAsm, pNeckLobe, "NeckShoulderLobe_L", [2, 19, 155]);
+  attachChild(torsoAsm, pNeckLobe, "NeckShoulderLobe_R", [2, -19, 155]);
+  attachChild(torsoAsm, pNeckBaseHorn, "NeckBaseHorn", [11, 0, 154]);
+  attachChild(torsoAsm, pPelvisPlate, "PelvisPlate_L", [14, 22, 90]);
+  attachChild(torsoAsm, pPelvisPlate, "PelvisPlate_R", [14, -22, 90]);
+
+  // Left Leg Sub-Assembly
+  attachChild(leftLegAsm, pHipBarrel, "LeftHipBarrel", [5, 24, 96]);
+  attachChild(leftLegAsm, pHipFrontHorn, "LeftHipFrontHorn", [22, 24, 96]);
+  attachChild(leftLegAsm, pHipCover, "LeftThighCover", [2, 68, 96]);
+  attachChild(leftLegAsm, pKneeClevis, "LeftKneeClevis", [0, 52, 70]);
+  for (let i = 0; i < pFootShellParts.length; i++) {
+    attachChild(leftLegAsm, pFootShellParts[i]!, `LeftFootShell_${i + 1}`, [6, 52, 36]);
+  }
+  attachChild(leftLegAsm, pFootSole, "LeftFootSole", [6, 52, 36]);
+  attachChild(leftLegAsm, pAnkleHub, "LeftAnkleHub", [6, 52, 37]);
+
+  // Right Leg Sub-Assembly
+  attachChild(rightLegAsm, pHipBarrel, "RightHipBarrel", [5, -24, 96]);
+  attachChild(rightLegAsm, pHipFrontHorn, "RightHipFrontHorn", [22, -24, 96]);
+  attachChild(rightLegAsm, pHipCover, "RightThighCover", [2, -68, 96]);
+  attachChild(rightLegAsm, pKneeClevis, "RightKneeClevis", [0, -52, 70]);
+  for (let i = 0; i < pFootShellParts.length; i++) {
+    attachChild(rightLegAsm, pFootShellParts[i]!, `RightFootShell_${i + 1}`, [6, -52, 36]);
+  }
+  attachChild(rightLegAsm, pFootSole, "RightFootSole", [6, -52, 36]);
+  attachChild(rightLegAsm, pAnkleHub, "RightAnkleHub", [6, -52, 37]);
+
+  // 8x Instanced Feetech 1910 Serial Bus Servos
+  attachChild(servosAsm, pServo1910, "Servo_PelvisLeft", [-3, 22, 94]);
+  attachChild(servosAsm, pServo1910, "Servo_PelvisRight", [-3, -22, 94]);
+  attachChild(servosAsm, pServo1910, "Servo_NeckLower", [12, 0, 168]);
+  attachChild(servosAsm, pServo1910, "Servo_NeckUpper", [12, 0, 206]);
+  attachChild(servosAsm, pServo1910, "Servo_LeftHipPitch", [0, 50, 98], [0, -1, 0], [1, 0, 0]);
+  attachChild(servosAsm, pServo1910, "Servo_LeftAnkle", [0, 52, 51]);
+  attachChild(servosAsm, pServo1910, "Servo_RightHipPitch", [0, -50, 98], [0, -1, 0], [1, 0, 0]);
+  attachChild(servosAsm, pServo1910, "Servo_RightAnkle", [0, -52, 51]);
+
+  const code = `ISO-10303-21;
+HEADER;
+FILE_DESCRIPTION(('ModelScript ISO 10303-21 AP214 Colored 15-Servo XGO-Duck / Microduck Assembly'),'2;1');
+FILE_NAME('MicroduckBiped.step','2026-04-01T12:00:00',('ModelScript'),(''),'','','');
+FILE_SCHEMA(('AUTOMOTIVE_DESIGN { 1 0 10303 214 1 1 1 1 }'));
+ENDSEC;
+DATA;
+${lines.join("\n")}
+ENDSEC;
+END-ISO-10303-21;`;
+
+  return {
+    filename: "MicroduckBiped.step",
+    title: "ISO 10303-21 STEP AP214 Colored 15-Servo XGO-Duck / Microduck Assembly",
+    description:
+      "Multi-part ISO 10303-21 STEP AP214 assembly of the 15-servo Microduck robot with hierarchical NEXT_ASSEMBLY_USAGE_OCCURRENCE sub-assemblies (Head, Torso, LeftLeg, RightLeg, Servos), COLOUR_RGB materials, and toggleable components.",
+    viewLabel: "3D STEP AP214 Microduck Assembly & Component Tree",
+    code,
+  };
+}
+
+// ── 11. Pure Self-Contained Parametric OpenSCAD Generator ────────────────────
+
+export function buildXgoDuckScadExample(): {
+  filename: string;
+  title: string;
+  description: string;
+  viewLabel: string;
+  code: string;
+} {
+  const code = `// Parametric 15-Servo XGO-Duck / Microduck Bipedal Robot (Pure Self-Contained OpenSCAD)
+// All dimensions in millimeters (mm) matching MicroduckBiped.usda & MicroduckBiped.step
+
+$fn = 24;
+
+// Editable Pose & Stance Parameters
+head_pitch_deg = 0;
+head_yaw_deg   = 0;
+beak_open_deg  = 4;
+stance_half_w  = 52;
+hip_pitch_deg  = 0;
+knee_bend_deg  = 4;
+ankle_pitch_deg = -4;
+
+// Official XGO-Duck / Microduck Material Palette
+shell_white    = [0.88, 0.88, 0.86, 1.0];
+faceplate_gray = [0.81, 0.81, 0.80, 1.0];
+duck_peach     = [0.86, 0.62, 0.44, 1.0];
+duck_yellow    = [0.88, 0.79, 0.49, 1.0];
+servo_silver   = [0.62, 0.63, 0.64, 1.0];
+pelvis_olive   = [0.44, 0.46, 0.43, 1.0];
+lens_glass     = [0.26, 0.30, 0.35, 1.0];
+
+module rounded_box(sx, sy, sz, r) {
+  hx = max(0.5, sx / 2 - r);
+  hy = max(0.5, sy / 2 - r);
+  hz = max(0.5, sz / 2 - r);
+  hull() {
+    for (x = [-hx, hx], y = [-hy, hy], z = [-hz, hz]) {
+      translate([x, y, z]) sphere(r = r);
+    }
+  }
+}
+
+module servo_1910() {
+  color(servo_silver)
+    rounded_box(30, 24, 34, 2.5);
+}
+
+module pelvis_plate() {
+  color(pelvis_olive)
+    rounded_box(6, 32, 42, 2.5);
+}
+
+module hip_cover() {
+  color(shell_white)
+    hull() {
+      translate([16, 0, 8]) rotate([90, 0, 0]) cylinder(h = 10, r = 9, center = true);
+      translate([-13, 0, 8]) rotate([90, 0, 0]) cylinder(h = 10, r = 9, center = true);
+      translate([-11, 0, -21]) rotate([90, 0, 0]) cylinder(h = 10, r = 10, center = true);
+    }
+}
+
+module duck_foot() {
+  // Cushioned butter-yellow sole
+  color(duck_yellow)
+    hull() {
+      translate([-15,  10, -31]) cylinder(h = 10, r = 13, center = true);
+      translate([-15, -10, -31]) cylinder(h = 10, r = 13, center = true);
+      translate([ 29,  14, -31]) cylinder(h = 10, r = 15, center = true);
+      translate([ 29, -14, -31]) cylinder(h = 10, r = 15, center = true);
+    }
+
+  // Warm-peach sloped upper foot shell + ankle cheeks
+  color(duck_peach) {
+    hull() {
+      translate([-15,  10, -21]) cylinder(h = 8, r = 12, center = true);
+      translate([-15, -10, -21]) cylinder(h = 8, r = 12, center = true);
+      translate([ 29,  14, -22]) cylinder(h = 6, r = 13.5, center = true);
+      translate([ 29, -14, -22]) cylinder(h = 6, r = 13.5, center = true);
+    }
+    for (s = [-1, 1]) {
+      translate([1, s * 17.8, -7])
+        hull() {
+          translate([-14, 0, -8]) rotate([90, 0, 0]) cylinder(h = 7, r = 5, center = true);
+          translate([ 16, 0, -8]) rotate([90, 0, 0]) cylinder(h = 7, r = 5, center = true);
+          translate([  0, 0,  8]) rotate([90, 0, 0]) cylinder(h = 7, r = 10.5, center = true);
+        }
+    }
+  }
+
+  // White ankle axle hub
+  color(shell_white)
+    translate([0, 0, 1])
+      rotate([90, 0, 0])
+        cylinder(h = 45, r = 7.2, center = true);
+}
+
+module head_assembly() {
+  // Teardrop arched white visor hood with recessed front pocket
+  color(shell_white)
+    difference() {
+      hull() {
+        translate([-46, 0, 30]) rotate([90, 0, 0]) cylinder(h = 56, r = 18, center = true);
+        translate([-46, 0, 18]) rounded_box(42, 76, 12, 5);
+        translate([ 42, 0, 44]) rotate([90, 0, 0]) cylinder(h = 62, r = 32, center = true);
+        translate([ 42, 0, 20]) rounded_box(48, 90, 16, 6);
+      }
+      translate([66, 0, 42])
+        rounded_box(16, 81, 56, 6);
+    }
+
+  // Recessed light-gray faceplate
+  color(faceplate_gray)
+    translate([58.5, 0, 42])
+      rounded_box(3, 81, 55, 5);
+
+  // Hollow butter-yellow camera bezel ring
+  color(duck_yellow)
+    translate([64, 0, 42])
+      rotate([0, 90, 0])
+        difference() {
+          cylinder(h = 12, r = 21.5, center = true);
+          cylinder(h = 15, r = 12.8, center = true);
+        }
+
+  // Dark optical lens glass
+  color(lens_glass)
+    translate([62.5, 0, 42])
+      rotate([0, 90, 0])
+        cylinder(h = 4, r = 12.7, center = true);
+
+  // Articulated warm-peach lower beak pan & cheek ear-lugs
+  translate([-22, 0, 18])
+    rotate([0, beak_open_deg, 0])
+      translate([22, 0, -18])
+        color(duck_peach) {
+          translate([-1, 0, 3.5])
+            rounded_box(134, 90.4, 17, 6);
+          for (s = [-1, 1]) {
+            translate([-22, s * 45.8, 10])
+              rotate([0, -15, 0])
+                hull() {
+                  translate([0, 0, 0]) rounded_box(26, 6.5, 6, 2);
+                  translate([0, 0, 20]) rotate([90, 0, 0]) cylinder(h = 6.5, r = 11.5, center = true);
+                }
+          }
+        }
+}
+
+module torso_assembly() {
+  color(shell_white) {
+    translate([-21, 0, 134]) rounded_box(74, 96, 48, 11);
+    for (s = [-1, 1]) {
+      translate([2, s * 19, 155]) rotate([0, 90, 0]) cylinder(h = 18, r = 11, center = true);
+    }
+    translate([11, 0, 154]) rotate([90, 0, 0]) cylinder(h = 44, r = 10.5, center = true);
+  }
+
+  for (s = [-1, 1]) {
+    translate([-3, s * 22, 94]) servo_1910();
+    translate([14, s * 22, 90]) pelvis_plate();
+  }
+}
+
+module leg_assembly(side) {
+  translate([0, side * 24, 106]) {
+    translate([0, 0, -10]) {
+      color(shell_white) {
+        translate([5, 0, 0]) rotate([0, 90, 0]) cylinder(h = 32, r = 14.2, center = true);
+        translate([22, 0, 0]) rotate([0, 90, 0]) cylinder(h = 6, r = 10.5, center = true);
+      }
+      translate([0, side * (stance_half_w - 24), 2])
+        rotate([0, hip_pitch_deg, 0]) {
+          translate([0, -side * 2, 0]) rotate([90, 0, 0]) servo_1910();
+          translate([2, side * 16, -2]) hip_cover();
+
+          translate([0, 0, -26])
+            rotate([0, knee_bend_deg, 0]) {
+              color(shell_white) translate([0, 0, -2]) rounded_box(24, 28, 16, 2);
+              translate([0, 0, -21]) servo_1910();
+
+              translate([0, 0, -36])
+                rotate([0, ankle_pitch_deg, 0])
+                  translate([6, 0, 0])
+                    duck_foot();
+            }
+        }
+    }
+  }
+}
+
+// Assemble Complete Microduck Biped
+torso_assembly();
+
+// 2-DOF Neck + Head Chain
+translate([12, 0, 152])
+  rotate([0, head_pitch_deg, 0]) {
+    translate([0, 0, 16]) servo_1910();
+    color(shell_white) translate([3, 0, 35]) rounded_box(22, 32, 11, 2);
+    translate([0, 0, 38]) {
+      translate([0, 0, 16]) servo_1910();
+      color(servo_silver) translate([0, 0, 33]) rounded_box(31.2, 32.8, 16.8, 2);
+      color(shell_white) translate([0, 0, 33]) rotate([90, 0, 0]) cylinder(h = 35, r = 10.5, center = true);
+      translate([4, 0, 40])
+        rotate([0, 0, head_yaw_deg])
+          head_assembly();
+    }
+  }
+
+// Left & Right 5-DOF Legs
+leg_assembly(1);
+leg_assembly(-1);
+`;
+
+  return {
+    filename: "MicroduckBiped.scad",
+    title: "Parametric OpenSCAD 15-Servo XGO-Duck / Microduck Bipedal Robot",
+    description:
+      "Pure self-contained parametric OpenSCAD assembly of the 15-servo Microduck robot with editable pose/stance parameters, CSG hull visor hood, hollow camera bezel, articulated beak, and color-matched sub-assemblies.",
+    viewLabel: "3D Parametric CSG Microduck & Boolean Tree",
+    code,
   };
 }

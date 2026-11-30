@@ -24,7 +24,7 @@ import type { SspSystem } from "./types.js";
 export const sspLanguage = language({
   name: "ssp",
   fileExtensions: [".ssp", ".ssd", ".ssv", ".ssm", ".ssb"],
-  maturity: "stable",
+  maturity: "beta",
   lsp: {
     fileExtensions: [".ssp", ".ssd", ".ssv", ".ssm", ".ssb"],
     icons: {

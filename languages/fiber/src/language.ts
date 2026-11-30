@@ -16,7 +16,7 @@ export const fiberLanguage = language({
   polyglot: fiberPolyglotConfig,
   name: "fiber",
   fileExtensions: [".fiber.geojson", ".osp.json"],
-  maturity: "stable",
+  maturity: "beta",
   extras: () => [/[ \t\r\n]+/],
   rules: jsonRules,
   indexing: {

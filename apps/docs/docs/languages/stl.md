@@ -5,9 +5,9 @@ description: "ASCII/Binary STL meshes, mass/inertia, manifold lints & 3D shaded 
 
 # 3D Systems STL (`.stl`)
 
-**Package:** `@modelscript/stl` · **Maturity:** `Beta` · **Extensions:** `.stl`
+**Package:** `@modelscript/stl` · **Maturity:** `Alpha` · **Extensions:** `.stl`
 
-**Maturity:** Beta · **Extensions:** `.stl` · **Docs:** [modelscript.org/languages/stl](https://modelscript.org/languages/stl)
+**Maturity:** Alpha · **Extensions:** `.stl` · **Docs:** [modelscript.org/languages/stl](https://modelscript.org/languages/stl)
 
 Native **3D Systems STL (Stereolithography ASCII & Binary Mesh Format, 1987)** compiler, manifold analyzer, mass-property solver, CAD/DAE lowering engine, polyglot projector, and interactive 3D orthographic/isometric SVG mesh viewer for ModelScript.
 
@@ -59,7 +59,7 @@ Native **3D Systems STL (Stereolithography ASCII & Binary Mesh Format, 1987)** c
 # Validate and lint 3D Systems STL files
 msx lint sample.stl
 
-# Run package test suite (8 suites, Beta maturity)
+# Run package test suite (8 suites, Alpha maturity)
 pnpm --filter @modelscript/stl test
 ```
 

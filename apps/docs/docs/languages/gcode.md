@@ -5,7 +5,7 @@ description: "ISO 6983 CNC toolpath kinematics, canned cycles & cycle time"
 
 # G-code / RS-274 (`.gcode`)
 
-**Package:** `@modelscript/gcode` · **Maturity:** `Beta` · **Extensions:** `.gcode`
+**Package:** `@modelscript/gcode` · **Maturity:** `Alpha` · **Extensions:** `.gcode`
 
 RS-274 / ISO 6983 G-code CNC Numerical Control language package for ModelScript (**Beta** tier).
 
@@ -27,7 +27,7 @@ RS-274 / ISO 6983 G-code CNC Numerical Control language package for ModelScript 
 # Validate and lint G-code / RS-274 models
 msx lint model.gcode
 
-# Run package test suite (8 suites, Beta maturity)
+# Run package test suite (8 suites, Alpha maturity)
 pnpm --filter @modelscript/gcode test
 ```
 

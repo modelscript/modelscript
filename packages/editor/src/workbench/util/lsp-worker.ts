@@ -249,10 +249,26 @@ export async function startLsp(initialLanguageId?: string): Promise<LspConnectio
       const workerPath = useEsm
         ? `${basePath}/server/dist/esm/browserServerMain.js`
         : `${basePath}/server/dist/browserServerMain.js`;
-      const candidateWorker = createCrossOriginSafeWorker(new URL(workerPath, origin), {
-        name: "modelscript-lsp",
-        ...(useEsm ? { type: "module" as const } : {}),
-      });
+      const workerUrl = new URL(workerPath, origin);
+      const prewarmSlot = globalThis as {
+        __MODELSCRIPT_PREWARMED_LSP_WORKER__?: {
+          url: string;
+          useEsm: boolean;
+          worker: Worker;
+          failed?: boolean;
+        };
+      };
+      const prewarmed = prewarmSlot.__MODELSCRIPT_PREWARMED_LSP_WORKER__;
+      let candidateWorker: Worker;
+      if (prewarmed && !prewarmed.failed && prewarmed.useEsm === useEsm && prewarmed.url === workerUrl.href) {
+        delete prewarmSlot.__MODELSCRIPT_PREWARMED_LSP_WORKER__;
+        candidateWorker = prewarmed.worker;
+      } else {
+        candidateWorker = createCrossOriginSafeWorker(workerUrl, {
+          name: "modelscript-lsp",
+          ...(useEsm ? { type: "module" as const } : {}),
+        });
+      }
       worker = candidateWorker;
 
       let rejectStartup: ((reason: Error) => void) | null = null;

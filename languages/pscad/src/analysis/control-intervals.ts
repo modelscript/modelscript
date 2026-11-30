@@ -54,8 +54,8 @@ function param(p: Record<string, number>, keys: string[], dflt: number): number 
 
 /** Output limits of a limiter-like block (`limit`, `pi`, `integral`). */
 export function outputLimits(b: Pick<EmtControlBlock, "params">): { lo: number; hi: number } {
-  const lo = param(b.params, ["min", "LL", "Min", "LLim"], -Infinity);
-  const hi = param(b.params, ["max", "UL", "Max", "ULim"], Infinity);
+  const lo = param(b.params, ["min", "LL", "Min", "LLim", "YLO", "Ymin", "ymin"], -Infinity);
+  const hi = param(b.params, ["max", "UL", "Max", "ULim", "YHI", "Ymax", "ymax"], Infinity);
   return { lo, hi };
 }
 

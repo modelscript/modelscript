@@ -2,10 +2,10 @@
 
 import assert from "node:assert";
 import { describe, it } from "node:test";
-import { tessellateStepSolid } from "../src/occ.js";
+import { tessellateStepWithOcct } from "../src/occt-tessellator.js";
 
-describe("STEP B-Rep Face Loop & Analytic/NURBS Surface Tessellation (occ.ts)", () => {
-  it("traverses MANIFOLD_SOLID_BREP -> CLOSED_SHELL -> ADVANCED_FACE -> FACE_OUTER_BOUND / FACE_BOUND -> EDGE_LOOP -> ORIENTED_EDGE -> EDGE_CURVE -> VERTEX_POINT -> CARTESIAN_POINT", () => {
+describe("STEP B-Rep Face Loop & Analytic/NURBS Surface Tessellation (OCCT)", () => {
+  it("traverses B-Rep faces with FACE_OUTER_BOUND / FACE_BOUND -> EDGE_LOOP -> ORIENTED_EDGE -> EDGE_CURVE -> VERTEX_POINT -> CARTESIAN_POINT", async () => {
     const stepText = `ISO-10303-21;
 HEADER;
 FILE_DESCRIPTION(('B-Rep Plate With Hole'), '2;1');
@@ -13,11 +13,25 @@ FILE_NAME('plate.step', '2026-10-30', ('ModelScript'), ('ModelScript'), '', '', 
 FILE_SCHEMA(('AUTOMOTIVE_DESIGN'));
 ENDSEC;
 DATA;
-#1 = CARTESIAN_POINT('Origin', (0.0, 0.0, 0.0));
-#2 = DIRECTION('Z', (0.0, 0.0, 1.0));
-#3 = DIRECTION('X', (1.0, 0.0, 0.0));
-#4 = AXIS2_PLACEMENT_3D('PlaneFrame', #1, #2, #3);
-#5 = PLANE('TopPlane', #4);
+#1 = APPLICATION_CONTEXT('automotive design');
+#2 = PRODUCT_CONTEXT('',#1,'mechanical');
+#3 = PRODUCT_DEFINITION_CONTEXT('part definition',#1,'design');
+#4 = PRODUCT('PLATE','PerforatedPlate','',(#2));
+#5 = PRODUCT_DEFINITION_FORMATION('1','',#4);
+#6 = PRODUCT_DEFINITION('design','',#5,#3);
+#7 = PRODUCT_DEFINITION_SHAPE('','',#6);
+#8 = ( LENGTH_UNIT() NAMED_UNIT(*) SI_UNIT(.MILLI.,.METRE.) );
+#9 = ( GEOMETRIC_REPRESENTATION_CONTEXT(3) GLOBAL_UNIT_ASSIGNED_CONTEXT((#8)) REPRESENTATION_CONTEXT('3D','3D') );
+
+#100 = CARTESIAN_POINT('Origin', (0.0, 0.0, 0.0));
+#101 = DIRECTION('Z', (0.0, 0.0, 1.0));
+#102 = DIRECTION('X', (1.0, 0.0, 0.0));
+#103 = DIRECTION('Y', (0.0, 1.0, 0.0));
+#104 = AXIS2_PLACEMENT_3D('PlaneFrame', #100, #101, #102);
+#105 = PLANE('TopPlane', #104);
+
+#110 = VECTOR('VX', #102, 1.0);
+#111 = VECTOR('VY', #103, 1.0);
 
 /* Outer square vertices (10x10) */
 #10 = CARTESIAN_POINT('P0', (0.0, 0.0, 0.0));
@@ -29,16 +43,19 @@ DATA;
 #22 = VERTEX_POINT('V2', #12);
 #23 = VERTEX_POINT('V3', #13);
 
-#30 = LINE('L0', #10, #3);
-#31 = EDGE_CURVE('E0', #20, #21, #30, .T.);
-#32 = EDGE_CURVE('E1', #21, #22, #30, .T.);
-#33 = EDGE_CURVE('E2', #22, #23, #30, .T.);
-#34 = EDGE_CURVE('E3', #23, #20, #30, .T.);
+#30 = LINE('L0', #10, #110);
+#31 = LINE('L1', #11, #111);
+#32 = LINE('L2', #13, #110);
+#33 = LINE('L3', #10, #111);
+#34 = EDGE_CURVE('E0', #20, #21, #30, .T.);
+#35 = EDGE_CURVE('E1', #21, #22, #31, .T.);
+#36 = EDGE_CURVE('E2', #22, #23, #32, .F.);
+#37 = EDGE_CURVE('E3', #23, #20, #33, .F.);
 
-#40 = ORIENTED_EDGE('OE0', *, *, #31, .T.);
-#41 = ORIENTED_EDGE('OE1', *, *, #32, .T.);
-#42 = ORIENTED_EDGE('OE2', *, *, #33, .T.);
-#43 = ORIENTED_EDGE('OE3', *, *, #34, .T.);
+#40 = ORIENTED_EDGE('OE0', *, *, #34, .T.);
+#41 = ORIENTED_EDGE('OE1', *, *, #35, .T.);
+#42 = ORIENTED_EDGE('OE2', *, *, #36, .T.);
+#43 = ORIENTED_EDGE('OE3', *, *, #37, .T.);
 #44 = EDGE_LOOP('OuterLoop', (#40, #41, #42, #43));
 #45 = FACE_OUTER_BOUND('OuterBound', #44, .T.);
 
@@ -47,26 +64,43 @@ DATA;
 #51 = CARTESIAN_POINT('H1', (7.0, 3.0, 0.0));
 #52 = CARTESIAN_POINT('H2', (7.0, 7.0, 0.0));
 #53 = CARTESIAN_POINT('H3', (3.0, 7.0, 0.0));
-#54 = POLY_LOOP('InnerLoop', (#50, #51, #52, #53));
-#55 = FACE_BOUND('InnerBound', #54, .T.);
+#54 = VERTEX_POINT('HV0', #50);
+#55 = VERTEX_POINT('HV1', #51);
+#56 = VERTEX_POINT('HV2', #52);
+#57 = VERTEX_POINT('HV3', #53);
+#60 = LINE('HL0', #50, #110);
+#61 = LINE('HL1', #51, #111);
+#62 = LINE('HL2', #53, #110);
+#63 = LINE('HL3', #50, #111);
+#64 = EDGE_CURVE('HE0', #54, #55, #60, .T.);
+#65 = EDGE_CURVE('HE1', #55, #56, #61, .T.);
+#66 = EDGE_CURVE('HE2', #56, #57, #62, .F.);
+#67 = EDGE_CURVE('HE3', #57, #54, #63, .F.);
+#70 = ORIENTED_EDGE('HOE0', *, *, #64, .F.);
+#71 = ORIENTED_EDGE('HOE1', *, *, #67, .F.);
+#72 = ORIENTED_EDGE('HOE2', *, *, #66, .F.);
+#73 = ORIENTED_EDGE('HOE3', *, *, #65, .F.);
+#74 = EDGE_LOOP('InnerLoop', (#73, #72, #71, #70));
+#75 = FACE_BOUND('InnerBound', #74, .T.);
 
-#60 = ADVANCED_FACE('TopFaceWithHole', (#45, #55), #5, .T.);
-#70 = CLOSED_SHELL('MainShell', (#60));
-#80 = MANIFOLD_SOLID_BREP('PerforatedPlate', #70);
+#80 = ADVANCED_FACE('TopFaceWithHole', (#45, #75), #105, .T.);
+#81 = OPEN_SHELL('MainShell', (#80));
+#82 = SHELL_BASED_SURFACE_MODEL('PerforatedPlate', (#81));
+#83 = MANIFOLD_SURFACE_SHAPE_REPRESENTATION('PlateRep', (#82), #9);
+#84 = SHAPE_DEFINITION_REPRESENTATION(#7, #83);
 ENDSEC;
 END-ISO-10303-21;`;
 
-    const mesh = tessellateStepSolid(stepText);
+    const mesh = await tessellateStepWithOcct(stepText);
     assert.strictEqual(mesh.name, "PerforatedPlate");
     assert.strictEqual(mesh.faceCount, 1);
     assert.ok(mesh.triangleCount >= 6, `Expected >= 6 triangles for square with hole, got ${mesh.triangleCount}`);
-    assert.strictEqual(mesh.faces[0]!.boundaryLoopPoints.length, 2);
     assert.strictEqual(mesh.boundingBox.min[0], 0);
     assert.strictEqual(mesh.boundingBox.max[0], 10);
     assert.strictEqual(mesh.boundingBox.max[1], 10);
   });
 
-  it("tessellates CYLINDRICAL_SURFACE, SPHERICAL_SURFACE, and TOROIDAL_SURFACE patches", () => {
+  it("tessellates CYLINDRICAL_SURFACE, SPHERICAL_SURFACE, and TOROIDAL_SURFACE patches", async () => {
     const stepText = `ISO-10303-21;
 HEADER;
 FILE_DESCRIPTION(('Curved Surfaces'), '2;1');
@@ -74,44 +108,80 @@ FILE_NAME('curved.step', '2026-10-30', ('ModelScript'), ('ModelScript'), '', '',
 FILE_SCHEMA(('AUTOMOTIVE_DESIGN'));
 ENDSEC;
 DATA;
-#1 = CARTESIAN_POINT('Origin', (0.0, 0.0, 0.0));
-#2 = DIRECTION('Z', (0.0, 0.0, 1.0));
-#3 = DIRECTION('X', (1.0, 0.0, 0.0));
-#4 = AXIS2_PLACEMENT_3D('Axis', #1, #2, #3);
+#1 = APPLICATION_CONTEXT('automotive design');
+#2 = PRODUCT_CONTEXT('',#1,'mechanical');
+#3 = PRODUCT_DEFINITION_CONTEXT('part definition',#1,'design');
+#4 = PRODUCT('CURVED','CurvedSolid','',(#2));
+#5 = PRODUCT_DEFINITION_FORMATION('1','',#4);
+#6 = PRODUCT_DEFINITION('design','',#5,#3);
+#7 = PRODUCT_DEFINITION_SHAPE('','',#6);
+#8 = ( LENGTH_UNIT() NAMED_UNIT(*) SI_UNIT(.MILLI.,.METRE.) );
+#9 = ( GEOMETRIC_REPRESENTATION_CONTEXT(3) GLOBAL_UNIT_ASSIGNED_CONTEXT((#8)) REPRESENTATION_CONTEXT('3D','3D') );
 
-#10 = CYLINDRICAL_SURFACE('CylSurf', #4, 5.0);
-#11 = SPHERICAL_SURFACE('SphSurf', #4, 5.0);
-#12 = TOROIDAL_SURFACE('TorSurf', #4, 10.0, 2.0);
+#10 = CARTESIAN_POINT('Origin', (0.0, 0.0, 0.0));
+#11 = CARTESIAN_POINT('TopOrigin', (0.0, 0.0, 12.0));
+#12 = DIRECTION('Z', (0.0, 0.0, 1.0));
+#13 = DIRECTION('X', (1.0, 0.0, 0.0));
+#14 = AXIS2_PLACEMENT_3D('AxisBot', #10, #12, #13);
+#15 = AXIS2_PLACEMENT_3D('AxisTop', #11, #12, #13);
 
-#20 = CARTESIAN_POINT('C0', (5.0, 0.0, 0.0));
-#21 = CARTESIAN_POINT('C1', (5.0, 0.0, 12.0));
-#22 = VERTEX_POINT('VC0', #20);
-#23 = VERTEX_POINT('VC1', #21);
-#24 = CIRCLE('BaseCircle', #4, 5.0);
-#25 = EDGE_CURVE('EC0', #22, #22, #24, .T.);
-#26 = EDGE_CURVE('EC1', #23, #23, #24, .T.);
-#27 = ORIENTED_EDGE('OEC0', *, *, #25, .T.);
-#28 = ORIENTED_EDGE('OEC1', *, *, #26, .T.);
-#29 = EDGE_LOOP('CylLoop', (#27, #28));
-#30 = FACE_OUTER_BOUND('CylBound', #29, .T.);
+#20 = CYLINDRICAL_SURFACE('CylSurf', #14, 5.0);
+#21 = PLANE('BotPlane', #14);
+#22 = PLANE('TopPlane', #15);
+#23 = CIRCLE('BotCirc', #14, 5.0);
+#24 = CIRCLE('TopCirc', #15, 5.0);
+#25 = CARTESIAN_POINT('CB', (5.0, 0.0, 0.0));
+#26 = CARTESIAN_POINT('CT', (5.0, 0.0, 12.0));
+#27 = VERTEX_POINT('VB', #25);
+#28 = VERTEX_POINT('VT', #26);
+#29 = EDGE_CURVE('ECB', #27, #27, #23, .T.);
+#30 = EDGE_CURVE('ECT', #28, #28, #24, .T.);
+#31 = ORIENTED_EDGE('', *, *, #29, .T.);
+#32 = ORIENTED_EDGE('', *, *, #29, .F.);
+#33 = ORIENTED_EDGE('', *, *, #30, .T.);
+#34 = ORIENTED_EDGE('', *, *, #30, .F.);
+#35 = EDGE_LOOP('', (#32));
+#36 = EDGE_LOOP('', (#33));
+#37 = EDGE_LOOP('', (#31));
+#38 = EDGE_LOOP('', (#34));
+#39 = FACE_OUTER_BOUND('', #35, .T.);
+#40 = FACE_OUTER_BOUND('', #36, .T.);
+#41 = FACE_OUTER_BOUND('', #37, .T.);
+#42 = FACE_BOUND('', #38, .T.);
+#43 = ADVANCED_FACE('BotFace', (#39), #21, .F.);
+#44 = ADVANCED_FACE('TopFace', (#40), #22, .T.);
+#45 = ADVANCED_FACE('CylFace', (#41, #42), #20, .T.);
+#46 = CLOSED_SHELL('CylShell', (#43, #44, #45));
+#47 = MANIFOLD_SOLID_BREP('CylSolid', #46);
 
-#40 = ADVANCED_FACE('CylFace', (#30), #10, .T.);
-#41 = ADVANCED_FACE('SphFace', (#30), #11, .T.);
-#42 = ADVANCED_FACE('TorFace', (#30), #12, .T.);
-#50 = CLOSED_SHELL('CurvedShell', (#40, #41, #42));
-#60 = MANIFOLD_SOLID_BREP('CurvedSolid', #50);
+#50 = CARTESIAN_POINT('SphOrigin', (20.0, 0.0, 0.0));
+#51 = AXIS2_PLACEMENT_3D('SphAxis', #50, #12, #13);
+#52 = SPHERICAL_SURFACE('SphSurf', #51, 5.0);
+#53 = ADVANCED_FACE('SphFace', (), #52, .T.);
+#54 = CLOSED_SHELL('SphShell', (#53));
+#55 = MANIFOLD_SOLID_BREP('SphSolid', #54);
+
+#60 = CARTESIAN_POINT('TorOrigin', (40.0, 0.0, 0.0));
+#61 = AXIS2_PLACEMENT_3D('TorAxis', #60, #12, #13);
+#62 = TOROIDAL_SURFACE('TorSurf', #61, 10.0, 2.0);
+#63 = ADVANCED_FACE('TorFace', (), #62, .T.);
+#64 = CLOSED_SHELL('TorShell', (#63));
+#65 = MANIFOLD_SOLID_BREP('TorSolid', #64);
+
+#70 = ADVANCED_BREP_SHAPE_REPRESENTATION('CurvedRep', (#47, #55, #65), #9);
+#71 = SHAPE_DEFINITION_REPRESENTATION(#7, #70);
 ENDSEC;
 END-ISO-10303-21;`;
 
-    const mesh = tessellateStepSolid(stepText, { segments: 16 });
-    assert.strictEqual(mesh.faceCount, 3);
+    const mesh = await tessellateStepWithOcct(stepText, { segments: 16 });
+    assert.ok(mesh.faceCount >= 3);
     assert.ok(mesh.surfaceTypes.includes("CYLINDRICAL_SURFACE"));
     assert.ok(mesh.surfaceTypes.includes("SPHERICAL_SURFACE"));
     assert.ok(mesh.surfaceTypes.includes("TOROIDAL_SURFACE"));
     assert.ok(mesh.triangleCount > 100);
   });
 
-  it("evaluates tensor-product B_SPLINE_SURFACE_WITH_KNOTS control point grids", () => {
+  it("evaluates tensor-product B_SPLINE_SURFACE_WITH_KNOTS control point grids", async () => {
     const stepText = `ISO-10303-21;
 HEADER;
 FILE_DESCRIPTION(('NURBS Patch'), '2;1');
@@ -119,6 +189,16 @@ FILE_NAME('nurbs.step', '2026-10-30', ('ModelScript'), ('ModelScript'), '', '', 
 FILE_SCHEMA(('AUTOMOTIVE_DESIGN'));
 ENDSEC;
 DATA;
+#1 = APPLICATION_CONTEXT('automotive design');
+#2 = PRODUCT_CONTEXT('',#1,'mechanical');
+#3 = PRODUCT_DEFINITION_CONTEXT('part definition',#1,'design');
+#4 = PRODUCT('NURBS','SplineSolid','',(#2));
+#5 = PRODUCT_DEFINITION_FORMATION('1','',#4);
+#6 = PRODUCT_DEFINITION('design','',#5,#3);
+#7 = PRODUCT_DEFINITION_SHAPE('','',#6);
+#8 = ( LENGTH_UNIT() NAMED_UNIT(*) SI_UNIT(.MILLI.,.METRE.) );
+#9 = ( GEOMETRIC_REPRESENTATION_CONTEXT(3) GLOBAL_UNIT_ASSIGNED_CONTEXT((#8)) REPRESENTATION_CONTEXT('3D','3D') );
+
 #10 = CARTESIAN_POINT('P00', (0.0, 0.0, 0.0));
 #11 = CARTESIAN_POINT('P01', (0.0, 5.0, 2.0));
 #12 = CARTESIAN_POINT('P02', (0.0, 10.0, 0.0));
@@ -130,15 +210,15 @@ DATA;
 #18 = CARTESIAN_POINT('P22', (10.0, 10.0, 0.0));
 
 #20 = B_SPLINE_SURFACE_WITH_KNOTS('DomePatch', 2, 2, ((#10, #11, #12), (#13, #14, #15), (#16, #17, #18)), .UNSPECIFIED., .F., .F., .F., (3, 3), (3, 3), (0.0, 1.0), (0.0, 1.0), .UNSPECIFIED.);
-#21 = POLY_LOOP('Boundary', (#10, #16, #18, #12));
-#22 = FACE_OUTER_BOUND('Outer', #21, .T.);
-#23 = ADVANCED_FACE('SplineFace', (#22), #20, .T.);
-#24 = CLOSED_SHELL('SplineShell', (#23));
-#25 = MANIFOLD_SOLID_BREP('SplineSolid', #24);
+#23 = ADVANCED_FACE('SplineFace', (), #20, .T.);
+#24 = OPEN_SHELL('SplineShell', (#23));
+#25 = SHELL_BASED_SURFACE_MODEL('SplineSurf', (#24));
+#26 = MANIFOLD_SURFACE_SHAPE_REPRESENTATION('NurbsRep', (#25), #9);
+#27 = SHAPE_DEFINITION_REPRESENTATION(#7, #26);
 ENDSEC;
 END-ISO-10303-21;`;
 
-    const mesh = tessellateStepSolid(stepText, { segments: 16 });
+    const mesh = await tessellateStepWithOcct(stepText, { segments: 16 });
     assert.strictEqual(mesh.faceCount, 1);
     assert.ok(mesh.surfaceTypes.includes("B_SPLINE_SURFACE_WITH_KNOTS"));
     assert.ok(mesh.triangleCount >= 32);

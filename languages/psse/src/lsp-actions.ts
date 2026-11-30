@@ -1,7 +1,42 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-export const extractPsseTheoryConstraints = async (text: string) => {
-  const { parseRaw } = await import("./index.js");
+export const extractPsseTheoryConstraints = async (text: string, uri?: string) => {
+  const { parseRaw, parseDyr, isLikelyDyrContent } = await import("./index.js");
+  const lowerUri = (uri ?? "").toLowerCase();
+  if (lowerUri.endsWith(".dyr") || (!lowerUri.endsWith(".raw") && isLikelyDyrContent(text))) {
+    const dyr = parseDyr(text);
+    const ns = "PSSE::Dynamics";
+    const parameters: Array<{
+      name: string;
+      fqn: string;
+      value: number;
+      rawValueText: string;
+      unit: string;
+      line: number;
+      startCol: number;
+      endCol: number;
+    }> = [];
+    const seenPorts = new Set<string>();
+    const ports: Array<{ name: string; kind: string; line: number }> = [];
+    for (const rec of dyr.records) {
+      const bName = `bus_${rec.ibus}`;
+      const line = rec.span?.line ?? 1;
+      if (!seenPorts.has(bName)) {
+        seenPorts.add(bName);
+        ports.push({ name: bName, kind: "PowerBus", line });
+      }
+    }
+    return { namespaceFqn: ns, parameters, ports };
+  }
+  if (
+    lowerUri.endsWith(".seq") ||
+    lowerUri.endsWith(".con") ||
+    lowerUri.endsWith(".mon") ||
+    lowerUri.endsWith(".sub") ||
+    lowerUri.endsWith(".idv")
+  ) {
+    return { namespaceFqn: "PSSE::Aux", parameters: [], ports: [] };
+  }
   const c = parseRaw(text);
   const ns = `PSSE::${c.header?.sbase ?? 100}MVA`;
   const parameters: Array<{

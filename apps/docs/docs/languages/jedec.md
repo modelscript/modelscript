@@ -5,9 +5,9 @@ description: "PAL/GAL fuse-maps, Boolean SOP extractor & fuse-matrix grid viewer
 
 # JEDEC JESD3 (`.jed`)
 
-**Package:** `@modelscript/jedec` · **Maturity:** `Beta` · **Extensions:** `.jed`
+**Package:** `@modelscript/jedec` · **Maturity:** `Alpha` · **Extensions:** `.jed`
 
-**Maturity:** Beta · **Extensions:** `.jed`, `.jedec`, `.pld` · **Docs:** [modelscript.org/languages/jedec](https://modelscript.org/languages/jedec)
+**Maturity:** Alpha · **Extensions:** `.jed`, `.jedec`, `.pld` · **Docs:** [modelscript.org/languages/jedec](https://modelscript.org/languages/jedec)
 
 Native **JEDEC Standard 3 (JESD3)** Programmable Logic Device (PLD) fuse-map and test-vector compiler, PAL/GAL sum-of-products Boolean extractor, logic simulator, HDL projector, and interactive fuse-matrix visualizer for ModelScript. Supports classic 1980s bipolar and electrically erasable PLDs (`PAL16L8`, `PAL16R8`, `GAL16V8`, `GAL22V10`), exact 16-bit JESD3 fuse (`C`) and ETX transmission checksum verification, direct linear-memory `DAEBuilder` lowering, synthesizable Verilog-2001 / VHDL-93 projections, and a React + SVG PAL/GAL fuse-matrix panel (`JedecPanel`).
 
@@ -51,7 +51,7 @@ Native **JEDEC Standard 3 (JESD3)** Programmable Logic Device (PLD) fuse-map and
 # Validate and lint JEDEC JESD3 files
 msx lint sample.jed
 
-# Run package test suite (8 suites, Beta maturity)
+# Run package test suite (8 suites, Alpha maturity)
 pnpm --filter @modelscript/jedec test
 ```
 

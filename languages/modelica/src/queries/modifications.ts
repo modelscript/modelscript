@@ -302,12 +302,19 @@ export function checkModifierNotFound(
           );
           continue;
         }
-      } else if (!db.cstNode(typeEntry.id)) {
-        // Foreign / CST-less classes are outside the WASM CST table (so WASM M4045 does not inspect them)
+      } else if (
+        !db.cstNode(typeEntry.id) ||
+        (typeEntry.resourceId !== self.resourceId &&
+          !db
+            .childrenOf(typeClassId)
+            .some((c) => c.kind === "Extends" && !db.query<SymbolEntry | null>("resolvedBaseClass", c.id)))
+      ) {
+        // Foreign / CST-less classes and classes defined in other files (e.g. MSL or multi-file
+        // workspaces) are outside the single-file WASM CST table, so WASM M4045 does not inspect them.
         msg = ModelicaErrorCode.MODIFIED_ELEMENT_NOT_FOUND.message(arg.name, typeEntry.name);
         diagCode = ModelicaErrorCode.MODIFIED_ELEMENT_NOT_FOUND.code;
       } else {
-        // Direct component modifier is already handled by WASM M4045
+        // Direct component modifier on a same-file class is already handled by WASM M4045
         continue;
       }
 

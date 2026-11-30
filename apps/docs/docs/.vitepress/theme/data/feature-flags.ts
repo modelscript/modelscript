@@ -88,7 +88,7 @@ export const isHomeTurbineShowcaseEnabled: boolean = resolveDefinedFlag(
 
 export const isPricingEnabled: boolean = resolveDefinedFlag(
   typeof __FEATURE_FLAG_PRICING__ !== "undefined" ? __FEATURE_FLAG_PRICING__ : undefined,
-  false,
+  true,
   "FEATURE_FLAG_PRICING",
   "VITE_FEATURE_FLAG_PRICING",
 );

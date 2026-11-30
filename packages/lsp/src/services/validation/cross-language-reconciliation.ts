@@ -87,8 +87,13 @@ export function reconcileCrossLanguageWasmDiagnosticsImpl(
     }
   }
 
-  const resolvePathInUnified = (parts: string[]): SymbolEntry | undefined => {
-    if (parts.length === 0) return undefined;
+  const resolvePathInUnified = (
+    parts: string[],
+    visitedExtends: Set<number> = new Set(),
+    depth: number = 0,
+    visitedSymbols: Set<number> = new Set(),
+  ): SymbolEntry | undefined => {
+    if (parts.length === 0 || depth > 16) return undefined;
     const isExternalMatch = (cand: SymbolEntry | undefined): boolean => {
       if (!cand) return false;
       const candLang = (cand.language ?? "").toLowerCase();
@@ -99,7 +104,8 @@ export function reconcileCrossLanguageWasmDiagnosticsImpl(
     const walkChildren = (root: SymbolEntry, rest: string[]): SymbolEntry | undefined => {
       let curr: SymbolEntry | undefined = root;
       for (const seg of rest) {
-        if (!curr) return undefined;
+        if (!curr || visitedSymbols.has(curr.id)) return undefined;
+        visitedSymbols.add(curr.id);
         const childIds: number[] = unifiedIndex.childrenOf?.get(curr.id) ?? [];
         let next: SymbolEntry | undefined;
         for (const cid of childIds) {
@@ -112,8 +118,9 @@ export function reconcileCrossLanguageWasmDiagnosticsImpl(
         if (!next) {
           for (const cid of childIds) {
             const c = unifiedIndex.symbols.get(cid);
-            if (c?.kind === "Extends" && c.name) {
-              const base = resolvePathInUnified(splitQualifiedPath(c.name));
+            if (c?.kind === "Extends" && c.name && !visitedExtends.has(cid)) {
+              visitedExtends.add(cid);
+              const base = resolvePathInUnified(splitQualifiedPath(c.name), visitedExtends, depth + 1, visitedSymbols);
               if (base) {
                 const foundInBase = walkChildren(base, [seg]);
                 if (foundInBase) {

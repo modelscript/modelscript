@@ -118,6 +118,10 @@ const MASTER_LIBRARY_PORTS: Record<string, { name: string; kind: PortKind; dim: 
     { name: "in", kind: "signal", dim: 1, x: -18, y: 0 },
     { name: "out", kind: "signal", dim: 1, x: 18, y: 0 },
   ],
+  zpi_ctlr: [
+    { name: "in", kind: "signal", dim: 1, x: -18, y: 0 },
+    { name: "out", kind: "signal", dim: 1, x: 18, y: 0 },
+  ],
   pi: [
     { name: "in", kind: "signal", dim: 1, x: -18, y: 0 },
     { name: "out", kind: "signal", dim: 1, x: 18, y: 0 },

@@ -5,7 +5,7 @@ description: "Drawing Exchange Format 2D/3D CAD entities & INSERT blocks"
 
 # AutoCAD DXF (`.dxf`)
 
-**Package:** `@modelscript/dxf` · **Maturity:** `Beta` · **Extensions:** `.dxf`
+**Package:** `@modelscript/dxf` · **Maturity:** `Alpha` · **Extensions:** `.dxf`
 
 **AutoCAD DXF (Drawing Exchange Format, 1982)** compiler, linter, CAD/geometry lowering engine, SVG/STEP projector, cleanroom standard library, and LSP integration for ModelScript (**Beta** tier).
 
@@ -39,7 +39,7 @@ const step = dxfToStep(doc, { extrusionHeight: 10 });
 # Validate and lint AutoCAD DXF models
 msx lint model.dxf
 
-# Run package test suite (8 suites, Beta maturity)
+# Run package test suite (8 suites, Alpha maturity)
 pnpm --filter @modelscript/dxf test
 ```
 

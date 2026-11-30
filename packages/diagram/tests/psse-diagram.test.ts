@@ -37,6 +37,7 @@ const sampleCase: PsseCaseLike = {
 
 test("PSS/E Voltage Colors: Maps voltage levels to standardized colors", () => {
   assert.equal(getVoltageColor(500), "#E53935");
+  assert.equal(getVoltageColor(400), "#E53935");
   assert.equal(getVoltageColor(230), "#FB8C00");
   assert.equal(getVoltageColor(138), "#1E88E5");
   assert.equal(getVoltageColor(69), "#43A047");
@@ -350,4 +351,65 @@ test("PSS/E Diagram: Positioned buses do not shift unpositioned buses and switch
   assert.ok(sw, "Expected switched shunt node");
   assert.equal(Math.round(sw.x! + sw.width! / 2), 750);
   assert.equal(Math.round(sw.y! + sw.height! / 2), 320);
+});
+
+test("PSS/E Diagram: Geographic layout offsets co-located buses and renders heatmap + animated flows", () => {
+  const geoCase: PsseCaseLike = {
+    title1: "Geo Grid",
+    buses: [
+      { i: 101, name: "HUB_400", baseKv: 400, ide: 3, vm: 1.02 },
+      { i: 201, name: "HUB_230", baseKv: 230, ide: 1, vm: 0.99 },
+      { i: 202, name: "SPUR_230", baseKv: 230, ide: 1, vm: 0.94 },
+    ],
+    branches: [{ i: 201, j: 202, ckt: "1", r: 0.02, x: 0.1, b: 0.02, st: 1 }],
+    transformers: [{ i: 101, j: 201, ckt: "1", windv1: 1.0, stat: 1 }],
+    substations: [
+      {
+        is: 1,
+        name: "HUB",
+        lati: 33.5127,
+        long: 36.3104,
+        nodes: [
+          { ni: 1, ibus: 101 },
+          { ni: 2, ibus: 201 },
+        ],
+      },
+      {
+        is: 2,
+        name: "SPUR",
+        lati: 37.0514,
+        long: 41.2208,
+        nodes: [{ ni: 1, ibus: 202 }],
+      },
+    ],
+  };
+
+  const pf = {
+    buses: [
+      { busNumber: 101, vm: 1.02, va: 0 },
+      { busNumber: 201, vm: 0.99, va: -2.1 },
+      { busNumber: 202, vm: 0.94, va: -8.4 },
+    ],
+    branches: [{ fromBus: 201, toBus: 202, ckt: "1", pFromMw: 120.0, qFromMvar: 30.0, loadingPercent: 65 }],
+  };
+
+  const diag = buildPsseDiagram(geoCase, pf, { layoutMode: "geographic" });
+  const b101 = diag.cells.find((c) => c.id === "bus_101")!;
+  const b201 = diag.cells.find((c) => c.id === "bus_201")!;
+  const b202 = diag.cells.find((c) => c.id === "bus_202")!;
+  assert.ok(b101 && b201 && b202);
+  assert.notEqual(b101.y, b201.y, "Co-located 400 kV and 230 kV buses must be separated vertically");
+  assert.ok((b101.y ?? 0) < (b201.y ?? 0), "400 kV bus should sit above 230 kV bus at the same substation");
+  assert.ok((b202.x ?? 0) > (b201.x ?? 0), "Eastern substation must project to larger x");
+  assert.ok((b202.y ?? 0) < (b201.y ?? 0), "Northern substation must project to smaller y");
+
+  const svg = renderPsseSvg(geoCase, pf, {
+    layoutMode: "geographic",
+    showVoltageHeatmap: true,
+    animateFlows: true,
+  });
+  assert.ok(svg.includes('id="sld-geo-graticule-layer"'), "SVG should include geographic graticule layer");
+  assert.ok(svg.includes('id="sld-voltage-heatmap-layer"'), "SVG should include voltage heatmap layer");
+  assert.ok(svg.includes("sld-flow-forward"), "SVG should include animated flow keyframes");
+  assert.ok(svg.includes('class="flow-anim"'), "SVG should include animated flow overlay lines");
 });

@@ -1482,9 +1482,31 @@ describe("Engineering Rotunda — Environments, Reducer, Geometry, Carousel, SSR
     assert.equal(heroOcto.code.trim(), catalogOcto.fallbackCode.trim());
     assert.ok(heroOcto.tags?.includes("vr"));
 
-    // Source CAD extraction synthesizes real procedural 3D meshes + dynamic simulation bindings
-    const pelagosCad = extractCadComponents(catalogOcto.fallbackCode);
-    assert.equal(pelagosCad.length, 5, "Expected 5 procedural Pelagos OC-8 CAD components from .mo annotations");
+    // DAE CAD extraction synthesizes real procedural 3D meshes + dynamic simulation bindings
+    const pelagosDaeVars = [
+      {
+        name: "pump",
+        cad: 'CAD(uri="procedural://pelagos-oc8/pump-core", position={0, 0.07, 0}, scale={0.11, 0.12, 0.11})',
+      },
+      {
+        name: "siphon",
+        cad: 'CAD(uri="procedural://pelagos-oc8/siphon", position={0, 0.015, -0.17}, scale={0.07, 0.07, 0.14})',
+      },
+      {
+        name: "hull",
+        cad: 'CAD(uri="procedural://pelagos-oc8/mantle", position={0, 0.21, 0}, scale={0.22, 0.28, 0.22})',
+      },
+      {
+        name: "arms",
+        cad: 'CAD(uri="procedural://pelagos-oc8/arm-chains", position={0.33, -0.02, 0.14}, scale={0.42, 0.08, 0.42})',
+      },
+      {
+        name: "arm3Collar",
+        cad: 'CAD(uri="procedural://pelagos-oc8/arm3-collar", position={0.18, -0.02, 0.18}, scale={0.06, 0.06, 0.06})',
+      },
+    ];
+    const pelagosCad = extractCadComponents(pelagosDaeVars);
+    assert.equal(pelagosCad.length, 5, "Expected 5 procedural Pelagos OC-8 CAD components from DAE annotations");
     for (const comp of pelagosCad) {
       assert.ok(
         comp.proceduralMesh && comp.proceduralMesh.vertices.length > 0,

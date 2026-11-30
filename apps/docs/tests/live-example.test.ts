@@ -231,6 +231,64 @@ describe("@modelscript/docs LiveExample component verification", () => {
         .locator("#polyglot-sandbox .ms-unified-mount svg, #polyglot-sandbox .ms-unified-mount .monaco-editor")
         .first()
         .waitFor({ state: "visible", timeout: 25000 });
+
+      // Wait for initial diagram zoomToFit centering to settle and assert the diagram is horizontally centered
+      // in the visible area (between the floating left sidebar, if any, and the right edge of .sb-editor-pane)
+      await page
+        .locator("#polyglot-sandbox .ms-unified-mount .ms-node, #polyglot-sandbox .ms-unified-mount .x6-node")
+        .first()
+        .waitFor({ state: "visible", timeout: 25000 });
+      await page.waitForTimeout(300);
+      const centerMetrics = await page.evaluate(() => {
+        const pane = document.querySelector<HTMLElement>("#polyglot-sandbox .sb-editor-pane");
+        const mount = document.querySelector<HTMLElement>("#polyglot-sandbox .ms-unified-mount");
+        if (!pane || !mount) return null;
+        const cells = Array.from(mount.querySelectorAll<SVGGElement>(".ms-node, .x6-node")).filter((el) => {
+          const r = el.getBoundingClientRect();
+          return r.width > 1 && r.height > 1 && r.width < 5000;
+        });
+        if (cells.length === 0) return null;
+        let minLeft = Infinity;
+        let maxRight = -Infinity;
+        for (const el of cells) {
+          const r = el.getBoundingClientRect();
+          if (r.left < minLeft) minLeft = r.left;
+          if (r.right > maxRight) maxRight = r.right;
+        }
+        const paneRect = pane.getBoundingClientRect();
+        // Find floating left sidebar (absolute container on the left with z-index 30 and width ~220px)
+        const leftSidebar = Array.from(mount.querySelectorAll<HTMLElement>("div")).find((el) => {
+          const cs = getComputedStyle(el);
+          const r = el.getBoundingClientRect();
+          return (
+            cs.position === "absolute" &&
+            cs.zIndex === "30" &&
+            r.width >= 160 &&
+            r.width <= 360 &&
+            r.left - paneRect.left <= 30
+          );
+        });
+        const leftSidebarRect = leftSidebar ? leftSidebar.getBoundingClientRect() : null;
+        const visibleLeft = leftSidebarRect ? leftSidebarRect.right : paneRect.left;
+        const visibleMidX = (visibleLeft + paneRect.right) / 2;
+        const diagramMidX = (minLeft + maxRight) / 2;
+        return {
+          deltaX: Math.abs(diagramMidX - visibleMidX),
+          visibleMidX,
+          diagramMidX,
+          visibleLeft,
+          paneRight: paneRect.right,
+          paneWidth: paneRect.width,
+          diagramWidth: maxRight - minLeft,
+          cellCount: cells.length,
+        };
+      });
+      assert.ok(centerMetrics, "Expected rendered diagram node metrics");
+      assert.ok(
+        centerMetrics.deltaX <= 60,
+        `Expected diagram to be horizontally centered in visible area (deltaX=${centerMetrics.deltaX.toFixed(1)}px, metrics=${JSON.stringify(centerMetrics)})`,
+      );
+
       await page.locator("#polyglot-sandbox button[role='tab']:has-text('Code')").first().click();
       await page
         .locator("#polyglot-sandbox .ms-unified-mount .monaco-editor")
@@ -275,14 +333,16 @@ describe("@modelscript/docs LiveExample component verification", () => {
         "HomePolyglotSandbox must not render manual Verify button in toolbar",
       );
 
-      const verifiedCard = page.locator("#polyglot-sandbox .sb-verified-card").first();
-      await verifiedCard.waitFor({ state: "visible", timeout: 25000 });
-      const verifiedText = await verifiedCard.innerText();
-      assert.ok(verifiedText.includes("Verified"), "Clean model should render single Verified card");
-      assert.ok(verifiedText.includes("Modelica"), "Verified card should include active language facts");
-      assert.ok(
-        !verifiedText.includes("Decision Tables"),
-        "Verified card must not show irrelevant Decision Tables check",
+      // Clean model must not render the diagnostics panel or a green Verified card
+      assert.strictEqual(
+        await page.locator("#polyglot-sandbox .sb-results-pane").count(),
+        0,
+        "Clean model must not render diagnostics panel",
+      );
+      assert.strictEqual(
+        await page.locator("#polyglot-sandbox .sb-verified-card").count(),
+        0,
+        "Clean model must not render Verified card",
       );
 
       // Type a syntax error in Monaco AFTER switching from Diagram -> Code and ensure it propagates to sidebar
@@ -293,11 +353,23 @@ describe("@modelscript/docs LiveExample component verification", () => {
       await page.keyboard.press("Control+Home");
       await page.keyboard.type("ERROR_SYNTAX_TOKEN\n");
 
+      await page.locator("#polyglot-sandbox .sb-results-pane").waitFor({ state: "visible", timeout: 15000 });
       await page.locator("#polyglot-sandbox .sb-diag-item").first().waitFor({ state: "visible", timeout: 15000 });
       assert.strictEqual(
         await page.locator("#polyglot-sandbox .sb-verified-card").count(),
         0,
         "Verified card must be hidden when syntax diagnostics exist",
+      );
+
+      // Reset clean hides the diagnostics panel again
+      await page.locator("#polyglot-sandbox .sb-fault-trigger").click();
+      await page.locator("#polyglot-sandbox .sb-fault-reset-btn").click();
+      await page.locator(".sb-modal .sb-btn-danger").click();
+      await page.locator("#polyglot-sandbox .sb-results-pane").waitFor({ state: "detached", timeout: 15000 });
+      assert.strictEqual(
+        await page.locator("#polyglot-sandbox .sb-results-pane").count(),
+        0,
+        "Diagnostics panel must hide again after resetting clean",
       );
 
       assert.deepStrictEqual(pageErrors, [], `Unexpected pageerror(s): ${pageErrors.join("; ")}`);
@@ -429,7 +501,7 @@ describe("@modelscript/docs LiveExample component verification", () => {
       await page.locator(".sb-modal").waitFor({ state: "visible", timeout: 5000 });
       await page.locator(".sb-modal .sb-btn-danger").click();
       await page
-        .locator("#polyglot-sandbox .sb-tab-name:has-text('ElectroThermalServoDrive.mo')")
+        .locator("#polyglot-sandbox .sb-tab-name:has-text('RoboticArmMultiBody.mo')")
         .waitFor({ state: "visible", timeout: 10000 });
       assert.strictEqual(await page.locator("#polyglot-sandbox .sb-tab:not(.sb-tab-add)").count(), 1);
 
@@ -447,7 +519,7 @@ describe("@modelscript/docs LiveExample component verification", () => {
       // Reload example from empty state
       await page.locator("#polyglot-sandbox [data-testid='sandbox-empty-state'] button.sb-btn-primary").click();
       await page
-        .locator("#polyglot-sandbox .sb-tab-name:has-text('ElectroThermalServoDrive.mo')")
+        .locator("#polyglot-sandbox .sb-tab-name:has-text('RoboticArmMultiBody.mo')")
         .waitFor({ state: "visible", timeout: 10000 });
 
       assert.deepStrictEqual(pageErrors, [], `Unexpected pageerror(s): ${pageErrors.join("; ")}`);

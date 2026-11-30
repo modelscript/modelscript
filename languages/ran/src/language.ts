@@ -17,7 +17,7 @@ export const ranLanguage = language({
   polyglot: ranPolyglotConfig,
   name: "ran",
   fileExtensions: [".adf", ".nsma", ".msi", ".planet", ".pat"],
-  maturity: "stable",
+  maturity: "experimental",
   indexing: ranIndexing,
   lsp: {
     fileExtensions: [".adf", ".nsma", ".msi", ".planet", ".pat"],

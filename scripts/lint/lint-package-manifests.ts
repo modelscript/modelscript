@@ -17,7 +17,9 @@ export interface ManifestViolation {
 
 type Violation = ManifestViolation;
 
-const BETA_LANGUAGES = new Set([
+const BETA_LANGUAGES = new Set<string>([]);
+
+const ALPHA_LANGUAGES = new Set([
   "acsl",
   "adams",
   "ampl",
@@ -134,60 +136,11 @@ const BETA_LANGUAGES = new Set([
   "trnsys",
   "twentysim",
   "urdf",
+  "usd",
   "usgs-dem",
   "verilog",
   "vhdl",
   "waterml",
-]);
-
-const ALPHA_LANGUAGES = new Set([
-  "antimony",
-  "aspen",
-  "automationml",
-  "autosar",
-  "bngl",
-  "cellml",
-  "cfd",
-  "cyme",
-  "dicom-rt",
-  "dnp3",
-  "eclipse",
-  "fea",
-  "febio",
-  "fortran",
-  "genbank",
-  "gproms",
-  "gridlabd",
-  "gtfs",
-  "hec-ras",
-  "igtl",
-  "landgem",
-  "matpower",
-  "modflow",
-  "nifti",
-  "ocpp",
-  "openadr",
-  "opendss",
-  "opensim",
-  "optical",
-  "oscal",
-  "pdb",
-  "phreeqc",
-  "plcopen",
-  "plscadd",
-  "powerworld",
-  "pypsa",
-  "ran",
-  "rtds",
-  "sbml",
-  "sbol",
-  "sedml",
-  "sima",
-  "sparql",
-  "three-mf",
-  "topas",
-  "usd",
-  "verilog-a",
 ]);
 
 const CORE_FOUNDATIONAL_LANGUAGES = new Set(["ssp", "csv"]);
@@ -401,17 +354,17 @@ export function checkPackageManifest(pkgJsonPath: string): Violation[] {
     if (relDir.startsWith("languages/")) {
       const slug = path.posix.basename(relDir);
       const testCount = countPackageTestFiles(pkgDir);
-      if (meta.tier === "beta" && !CORE_FOUNDATIONAL_LANGUAGES.has(slug) && testCount < 8) {
+      if (meta.tier === "beta" && testCount < 100) {
         violations.push({
           file: relPath,
           rule: "tier-test-threshold",
-          message: `Language "${slug}" is marked "beta" but only has ${testCount} test file(s) (minimum 8 required for hardened beta tier).`,
+          message: `Language "${slug}" is marked "beta" but only has ${testCount} test file(s) (minimum 100 required for certified beta tier).`,
         });
-      } else if (meta.tier === "alpha" && testCount < 5) {
+      } else if (meta.tier === "alpha" && !CORE_FOUNDATIONAL_LANGUAGES.has(slug) && testCount < 8) {
         violations.push({
           file: relPath,
           rule: "tier-test-threshold",
-          message: `Language "${slug}" is marked "alpha" but only has ${testCount} test file(s) (minimum 5 required for alpha tier).`,
+          message: `Language "${slug}" is marked "alpha" but only has ${testCount} test file(s) (minimum 8 required for hardened alpha tier).`,
         });
       } else if (testCount < 1) {
         violations.push({

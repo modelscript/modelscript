@@ -628,7 +628,11 @@ export const BltVisualizer: React.FC<BltVisualizerProps> = ({
           <div style={{ fontSize: 20, fontWeight: 700, marginTop: 4, fontFamily: "monospace" }}>
             {stateVariables.length} states (der)
           </div>
-          <div style={{ fontSize: 12, color: textMuted, marginTop: 2 }}>Integrated via CVODE / IDA / DOPRI5</div>
+          <div style={{ fontSize: 12, color: textMuted, marginTop: 2 }}>
+            {diagnostics.indexReduction
+              ? `Pantelides reduced (${diagnostics.indexReduction.demotedStates.length} dummy · ${diagnostics.indexReduction.differentiatedEquations} d/dt eq)`
+              : "Integrated via CVODE / IDA / DOPRI5"}
+          </div>
         </div>
 
         <div

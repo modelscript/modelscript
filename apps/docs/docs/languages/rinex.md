@@ -5,9 +5,9 @@ description: "GNSS OBS/NAV Keplerian ephemeris, 3D pseudorange fix & skyplot vie
 
 # RINEX v2 (`.obs`)
 
-**Package:** `@modelscript/rinex` · **Maturity:** `Beta` · **Extensions:** `.obs`
+**Package:** `@modelscript/rinex` · **Maturity:** `Alpha` · **Extensions:** `.obs`
 
-**Maturity:** Beta · **Extensions:** `.obs`, `.nav`, `.rnx`, `.24o`, `.24n`, `.25o`, `.25n`, `.o`, `.n` · **Docs:** [modelscript.org/languages/rinex](https://modelscript.org/languages/rinex)
+**Maturity:** Alpha · **Extensions:** `.obs`, `.nav`, `.rnx`, `.24o`, `.24n`, `.25o`, `.25n`, `.o`, `.n` · **Docs:** [modelscript.org/languages/rinex](https://modelscript.org/languages/rinex)
 
 Native **RINEX v2 (Receiver Independent Exchange Format, Gurtner et al. 1989)** GNSS/GPS observation (`OBS`) and navigation (`NAV`) compiler, ICD-GPS-200 broadcast Keplerian orbit propagator, Gauss-Newton weighted least-squares 3D receiver position & DOP solver, direct linear-memory `DAEBuilder` lowering, domain linter (`RNX1001`–`RNX5006`), polyglot projections (NMEA 0183, CCSDS OEM, CSV), and interactive SVG polar skyplot & residual viewer for ModelScript.
 
@@ -61,7 +61,7 @@ Native **RINEX v2 (Receiver Independent Exchange Format, Gurtner et al. 1989)** 
 # Validate and lint RINEX v2 files
 msx lint sample.obs
 
-# Run package test suite (8 suites, Beta maturity)
+# Run package test suite (8 suites, Alpha maturity)
 pnpm --filter @modelscript/rinex test
 ```
 

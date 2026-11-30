@@ -5,7 +5,7 @@ description: "Initial Graphics Exchange Specification NURBS & B-Rep CAD"
 
 # IGES 5.3 (`.igs`)
 
-**Package:** `@modelscript/iges` · **Maturity:** `Beta` · **Extensions:** `.igs`
+**Package:** `@modelscript/iges` · **Maturity:** `Alpha` · **Extensions:** `.igs`
 
 **IGES 5.3 (Initial Graphics Exchange Specification, ANSI Y14.26M / USPRO 1980–1996)** language package for ModelScript (**Beta** tier).
 
@@ -44,7 +44,7 @@ AGPL-3.0-or-later
 # Validate and lint IGES 5.3 models
 msx lint model.igs
 
-# Run package test suite (8 suites, Beta maturity)
+# Run package test suite (8 suites, Alpha maturity)
 pnpm --filter @modelscript/iges test
 ```
 

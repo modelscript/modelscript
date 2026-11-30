@@ -11,7 +11,7 @@ export const urdfLanguage = language({
   polyglot: urdfPolyglotConfig,
   name: "urdf",
   fileExtensions: [".urdf", ".sdf", ".xacro"],
-  maturity: "experimental",
+  maturity: "beta",
   indexing: {
     indexFile: indexUrdfFile,
     canIndex: canIndexUrdfFile,
