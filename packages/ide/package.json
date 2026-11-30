@@ -14,7 +14,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@antv/layout": "^0.3.25",
+    "@antv/layout": "^2.0.1",
     "@mlc-ai/web-llm": "^0.2.85",
     "@modelscript/c": "workspace:*",
     "@modelscript/cad": "workspace:*",
@@ -46,19 +46,19 @@
     "@react-three/xr": "^6.6.29",
     "@vscode/debugadapter": "^1.68.0",
     "@vscode/debugprotocol": "^1.68.0",
-    "dompurify": "^3.4.17",
+    "dompurify": "^3.5.0",
     "fflate": "^0.8.3",
-    "pako": "^2.1.0",
+    "pako": "^3.0.3",
     "react": "^19.2.7",
     "react-dom": "^19.2.7",
-    "three": "^0.184.0",
-    "vscode-languageclient": "^9.0.1"
+    "three": "^0.187.0",
+    "vscode-languageclient": "^11.0.1"
   },
   "devDependencies": {
     "@types/dompurify": "^3.0.5",
     "@types/vscode": "^1.90.0",
     "esbuild": "^0.28.1",
-    "typescript": "^5.9.3",
+    "typescript": "^7.0.2",
     "vscode-uri": "^3.2.0"
   },
   "modelscript": {

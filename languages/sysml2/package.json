@@ -88,7 +88,7 @@
     "@modelscript/modelica": "workspace:*",
     "@modelscript/runtime": "workspace:*",
     "@modelscript/simulate": "workspace:*",
-    "vscode-languageserver": "^9.0.1"
+    "vscode-languageserver": "^11.0.2"
   },
   "devDependencies": {
     "@types/react": "^19.2.7"

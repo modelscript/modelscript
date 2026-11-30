@@ -187,7 +187,7 @@
     "@modelscript/runtime": "workspace:*",
     "@modelscript/simulate": "workspace:*",
     "fflate": "^0.8.3",
-    "vscode-languageserver": "^9.0.1",
+    "vscode-languageserver": "^11.0.2",
     "vscode-languageserver-types": "^3.17.5"
   },
   "devDependencies": {

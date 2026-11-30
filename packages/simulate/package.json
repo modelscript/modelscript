@@ -128,7 +128,7 @@
     "@webgpu/types": "^0.1.74",
     "assemblyscript": "^0.28.19",
     "rimraf": "^6.1.0",
-    "typescript": "^5.9.3"
+    "typescript": "^7.0.2"
   },
   "modelscript": {
     "tier": "beta",
