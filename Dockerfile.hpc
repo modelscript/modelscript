@@ -6,7 +6,7 @@
 
 FROM node:24-slim AS node-dist
 
-FROM ubuntu:24.04 AS base-builder
+FROM ubuntu:26.04 AS base-builder
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates git build-essential cmake ninja-build \
@@ -34,7 +34,7 @@ RUN cmake -S packages/native -B packages/native/build-hpc -G Ninja \
     && cmake --build packages/native/build-hpc --parallel \
     && ./packages/native/build-hpc/msx-hpc-worker --version --selftest
 
-FROM ubuntu:24.04 AS hpc-worker
+FROM ubuntu:26.04 AS hpc-worker
 RUN apt-get update && apt-get install -y --no-install-recommends libvulkan1 ca-certificates \
     && rm -rf /var/lib/apt/lists/* \
     && useradd --system --create-home --uid 10001 --shell /usr/sbin/nologin msxworker
