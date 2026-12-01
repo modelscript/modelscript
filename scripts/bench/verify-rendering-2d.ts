@@ -449,11 +449,11 @@ function makeCellsCheckResult(params: {
     diagram,
     svgLight: renderCellsSvg({ cells: params.cells }, { theme: "light" }),
     svgDark: renderCellsSvg({ cells: params.cells }, { theme: "dark" }),
-    extraSvgChecks: params.extraSvgChecks,
-    requireConnectedEdges: params.requireConnectedEdges,
-    allowPointNodes: params.allowPointNodes,
-    extraNotes: params.extraNotes,
-    extraMetrics: params.extraMetrics,
+    ...(params.extraSvgChecks !== undefined ? { extraSvgChecks: params.extraSvgChecks } : {}),
+    ...(params.requireConnectedEdges !== undefined ? { requireConnectedEdges: params.requireConnectedEdges } : {}),
+    ...(params.allowPointNodes !== undefined ? { allowPointNodes: params.allowPointNodes } : {}),
+    ...(params.extraNotes !== undefined ? { extraNotes: params.extraNotes } : {}),
+    ...(params.extraMetrics !== undefined ? { extraMetrics: params.extraMetrics } : {}),
   });
 }
 
@@ -472,8 +472,8 @@ function makeDiagramDataCheckResult(params: {
   extraMetrics?: Record<string, number | string | boolean>;
 }): RenderCheckResult {
   const geom = validateDiagramData(params.diagram, {
-    requireConnectedEdges: params.requireConnectedEdges,
-    allowPointNodes: params.allowPointNodes,
+    ...(params.requireConnectedEdges !== undefined ? { requireConnectedEdges: params.requireConnectedEdges } : {}),
+    ...(params.allowPointNodes !== undefined ? { allowPointNodes: params.allowPointNodes } : {}),
   });
   const svgLight = params.svgLight ?? renderPolyglotDiagramToSvg(params.diagram, { theme: "light" });
   const svgDark = params.svgDark ?? renderPolyglotDiagramToSvg(params.diagram, { theme: "dark" });
@@ -3249,7 +3249,7 @@ async function main(): Promise<void> {
     }
   }
 
-  const results = await run2DRenderingSuite({ filter });
+  const results = await run2DRenderingSuite(filter !== undefined ? { filter } : {});
   const passed = results.filter((r) => r.status === "PASS").length;
   const failed = results.filter((r) => r.status === "FAIL").length;
   const errored = results.filter((r) => r.status === "ERROR").length;

@@ -1680,7 +1680,7 @@ const isDirectExecution =
 
 if (isDirectExecution) {
   const args = parseCliArgs(process.argv.slice(2));
-  const results = await run3DExtraRenderingSuite({ filter: args.filter });
+  const results = await run3DExtraRenderingSuite(args.filter !== undefined ? { filter: args.filter } : {});
 
   let passed = 0;
   let failed = 0;

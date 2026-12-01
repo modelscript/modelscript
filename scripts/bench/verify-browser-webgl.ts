@@ -907,10 +907,10 @@ class CdpClient {
       returnByValue: true,
       awaitPromise: true,
     });
-    if (res.exceptionDetails) {
-      throw new Error(`Runtime.evaluate exception: ${JSON.stringify(res.exceptionDetails)}`);
+    if (res["exceptionDetails"]) {
+      throw new Error(`Runtime.evaluate exception: ${JSON.stringify(res["exceptionDetails"])}`);
     }
-    const resultObj = res.result as { value?: T } | undefined;
+    const resultObj = res["result"] as { value?: T } | undefined;
     return resultObj?.value as T;
   }
 
@@ -1028,13 +1028,13 @@ async function main(): Promise<void> {
     cdp = await CdpClient.connect(pageWsUrl);
 
     cdp.on("Runtime.exceptionThrown", (params) => {
-      const details = params.exceptionDetails as { text?: string; exception?: { description?: string } } | undefined;
+      const details = params["exceptionDetails"] as { text?: string; exception?: { description?: string } } | undefined;
       const text = details?.exception?.description ?? details?.text ?? JSON.stringify(params);
       browserErrors.push({ source: "Runtime.exceptionThrown", level: "error", text });
     });
 
     cdp.on("Log.entryAdded", (params) => {
-      const entry = params.entry as { level?: string; source?: string; text?: string } | undefined;
+      const entry = params["entry"] as { level?: string; source?: string; text?: string } | undefined;
       const level = entry?.level ?? "info";
       const text = entry?.text ?? "";
       if (level === "error") {
@@ -1045,8 +1045,8 @@ async function main(): Promise<void> {
     });
 
     cdp.on("Runtime.consoleAPICalled", (params) => {
-      const type = String(params.type ?? "log");
-      const args = (params.args as Array<{ value?: unknown; description?: string }> | undefined) ?? [];
+      const type = String(params["type"] ?? "log");
+      const args = (params["args"] as Array<{ value?: unknown; description?: string }> | undefined) ?? [];
       const text = args.map((a) => a.description ?? (a.value !== undefined ? String(a.value) : "")).join(" ");
       if (type === "error") {
         browserErrors.push({ source: "console.error", level: "error", text });
@@ -1077,7 +1077,7 @@ async function main(): Promise<void> {
     const res3d = await cdp.evaluate<Browser3DEvalResult>("window.__VERIFY_3D_RESULT__");
     const shot3d = await cdp.send("Page.captureScreenshot", { format: "png" });
     const shot3dPath = path.resolve(RENDER_OUT_DIR, "webgl-cad-3d.png");
-    fs.writeFileSync(shot3dPath, Buffer.from(String(shot3d.data), "base64"));
+    fs.writeFileSync(shot3dPath, Buffer.from(String(shot3d["data"]), "base64"));
 
     // ── Navigate & Verify 2D Live DOM + Canvas Rasterization ──
     console.log("4. Verifying live 2D DOM SVGs + HTML5 <canvas> rasterization...");
@@ -1097,7 +1097,7 @@ async function main(): Promise<void> {
     const res2d = await cdp.evaluate<Browser2DEvalResult>("window.__VERIFY_2D_RESULT__");
     const shot2d = await cdp.send("Page.captureScreenshot", { format: "png" });
     const shot2dPath = path.resolve(RENDER_OUT_DIR, "webgl-diagram-2d.png");
-    fs.writeFileSync(shot2dPath, Buffer.from(String(shot2d.data), "base64"));
+    fs.writeFileSync(shot2dPath, Buffer.from(String(shot2d["data"]), "base64"));
 
     // ── Aggregate Assertions ──
     const failures: string[] = [];

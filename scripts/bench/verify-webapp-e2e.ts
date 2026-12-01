@@ -166,10 +166,10 @@ class CdpClient {
       returnByValue: true,
       awaitPromise: true,
     });
-    if (res.exceptionDetails) {
-      throw new Error(`Runtime.evaluate exception: ${JSON.stringify(res.exceptionDetails)}`);
+    if (res["exceptionDetails"]) {
+      throw new Error(`Runtime.evaluate exception: ${JSON.stringify(res["exceptionDetails"])}`);
     }
-    const resultObj = res.result as { value?: T } | undefined;
+    const resultObj = res["result"] as { value?: T } | undefined;
     return resultObj?.value as T;
   }
 
@@ -531,13 +531,13 @@ async function main(): Promise<void> {
     cdp = await CdpClient.connect(pageWsUrl);
 
     cdp.on("Runtime.exceptionThrown", (params) => {
-      const details = params.exceptionDetails as { text?: string; exception?: { description?: string } } | undefined;
+      const details = params["exceptionDetails"] as { text?: string; exception?: { description?: string } } | undefined;
       const text = details?.exception?.description ?? details?.text ?? JSON.stringify(params);
       runtimeExceptions.push({ source: "Runtime.exceptionThrown", level: "error", text });
     });
 
     cdp.on("Log.entryAdded", (params) => {
-      const entry = params.entry as { level?: string; source?: string; text?: string } | undefined;
+      const entry = params["entry"] as { level?: string; source?: string; text?: string } | undefined;
       const level = entry?.level ?? "info";
       const text = entry?.text ?? "";
       if (level === "error") {
@@ -548,8 +548,8 @@ async function main(): Promise<void> {
     });
 
     cdp.on("Runtime.consoleAPICalled", (params) => {
-      const type = String(params.type ?? "log");
-      const args = (params.args as Array<{ value?: unknown; description?: string }> | undefined) ?? [];
+      const type = String(params["type"] ?? "log");
+      const args = (params["args"] as Array<{ value?: unknown; description?: string }> | undefined) ?? [];
       const text = args.map((a) => a.description ?? (a.value !== undefined ? String(a.value) : "")).join(" ");
       if (type === "error") {
         consoleErrors.push({ source: "console.error", level: "error", text });
@@ -559,7 +559,7 @@ async function main(): Promise<void> {
     });
 
     cdp.on("Network.responseReceived", (params) => {
-      const response = params.response as { url?: string; status?: number } | undefined;
+      const response = params["response"] as { url?: string; status?: number } | undefined;
       const status = response?.status ?? 0;
       const url = response?.url ?? "";
       if (status >= 400) {
@@ -568,8 +568,8 @@ async function main(): Promise<void> {
     });
 
     cdp.on("Fetch.requestPaused", (params) => {
-      const requestId = String(params.requestId ?? "");
-      const req = params.request as { url?: string; method?: string } | undefined;
+      const requestId = String(params["requestId"] ?? "");
+      const req = params["request"] as { url?: string; method?: string } | undefined;
       const rawUrl = req?.url ?? "";
       const method = req?.method ?? "GET";
       let pathname = "/";
@@ -690,7 +690,7 @@ async function main(): Promise<void> {
     // Capture full-page screenshot while on the populated Explore Packages view
     await cdp.evaluate("new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))");
     const shotRes = await cdp.send("Page.captureScreenshot", { format: "png" });
-    fs.writeFileSync(SCREENSHOT_PATH, Buffer.from(String(shotRes.data), "base64"));
+    fs.writeFileSync(SCREENSHOT_PATH, Buffer.from(String(shotRes["data"]), "base64"));
 
     // ── Interaction 2: Toggle Theme via Sidebar theme switch ──
     const themeBefore = await cdp.evaluate<{

@@ -444,6 +444,6 @@
     },
     "composite": false
   },
-  "include": ["scripts/**/*", "eslint.config.ts"],
+  "include": ["scripts/**/*", "eslint.config.ts", "languages/step/src/occt-import-js.d.ts"],
   "exclude": ["scripts/editor/**"]
 }

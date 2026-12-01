@@ -163,14 +163,15 @@ async function main(): Promise<void> {
   const opts = parseCliArgs(process.argv.slice(2));
   const results: RenderCheckResult[] = [];
 
+  const suiteOpts = opts.filter !== undefined ? { filter: opts.filter } : {};
   if (opts.mode === "all" || opts.mode === "2d") {
-    const r2d = await run2DRenderingSuite({ filter: opts.filter });
-    const r2dExtra = await run2DExtraRenderingSuite({ filter: opts.filter });
+    const r2d = await run2DRenderingSuite(suiteOpts);
+    const r2dExtra = await run2DExtraRenderingSuite(suiteOpts);
     results.push(...r2d, ...r2dExtra);
   }
   if (opts.mode === "all" || opts.mode === "3d") {
-    const r3d = (await run3DRenderingSuite({ filter: opts.filter })) as RenderCheckResult[];
-    const r3dExtra = (await run3DExtraRenderingSuite({ filter: opts.filter })) as RenderCheckResult[];
+    const r3d = (await run3DRenderingSuite(suiteOpts)) as RenderCheckResult[];
+    const r3dExtra = (await run3DExtraRenderingSuite(suiteOpts)) as RenderCheckResult[];
     results.push(...r3d, ...r3dExtra);
   }
 

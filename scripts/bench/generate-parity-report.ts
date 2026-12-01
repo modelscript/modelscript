@@ -241,8 +241,8 @@ async function benchmarkSysml2(): Promise<AnchorParityCaseResult> {
   let lintErrors = 0;
   for (const entry of docEntries) {
     if (entry.ruleName === "PartDefinition" || entry.ruleName === "RequirementDefinition") {
-      const dup = qe.fetch("lint__duplicateFeatureName", entry.id) as { severity?: string } | null;
-      const cyc = qe.fetch("lint__circularSpecialization", entry.id) as { severity?: string } | null;
+      const dup = db.query<{ severity?: string } | null>("lint__duplicateFeatureName", entry.id);
+      const cyc = db.query<{ severity?: string } | null>("lint__circularSpecialization", entry.id);
       if (dup?.severity === "error") lintErrors++;
       if (cyc?.severity === "error") lintErrors++;
     }
@@ -1042,11 +1042,11 @@ function parseCliArgs(argv: readonly string[]): CliArgs {
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i] ?? "";
     if (arg === "--out-json" && argv[i + 1]) {
-      parsed.outJson = argv[++i];
+      parsed.outJson = argv[++i]!;
     } else if (arg.startsWith("--out-json=")) {
       parsed.outJson = arg.slice("--out-json=".length);
     } else if (arg === "--out-html" && argv[i + 1]) {
-      parsed.outHtml = argv[++i];
+      parsed.outHtml = argv[++i]!;
     } else if (arg.startsWith("--out-html=")) {
       parsed.outHtml = arg.slice("--out-html=".length);
     } else if (arg === "--languages" && argv[i + 1]) {

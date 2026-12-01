@@ -1100,11 +1100,16 @@ async function runCfdSuite(force: boolean): Promise<CaseResult[]> {
     // AGARD / SU2 Euler NACA0012 M=0.80, AoA=1.25 deg reference coefficients
     const refCl = 0.3516;
     const refCd = 0.0226;
-    const clErr = Math.abs(props.cl - refCl) / refCl;
-    const cdErr = Math.abs(props.cd - refCd) / refCd;
+    const cl = props.cl ?? Number.NaN;
+    const cd = props.cd ?? Number.NaN;
+    const machNumber = props.machNumber ?? Number.NaN;
+    const aoaDeg = props.aoaDeg ?? Number.NaN;
+    const converged = props.converged ?? false;
+    const clErr = Math.abs(cl - refCl) / refCl;
+    const cdErr = Math.abs(cd - refCd) / refCd;
     const meshSizeKB = Math.round(meshRes.text.length / 1024);
 
-    const pass = props.converged && Number.isFinite(clErr) && Number.isFinite(cdErr) && clErr < 0.05 && cdErr < 0.1;
+    const pass = converged && Number.isFinite(clErr) && Number.isFinite(cdErr) && clErr < 0.05 && cdErr < 0.1;
 
     return [
       {
@@ -1112,20 +1117,20 @@ async function runCfdSuite(force: boolean): Promise<CaseResult[]> {
         caseId: "su2/inv_NACA0012",
         source: "su2code/SU2",
         status: pass ? "PASS" : "FAIL",
-        keyMetric: `CL=${props.cl.toFixed(4)} CD=${props.cd.toFixed(4)}`,
-        notes: `ref CL~${refCl} CD~${refCd} (M=${props.machNumber} AoA=${props.aoaDeg}, mesh=${meshSizeKB}KB unused by cfg-only estimator)`,
+        keyMetric: `CL=${cl.toFixed(4)} CD=${cd.toFixed(4)}`,
+        notes: `ref CL~${refCl} CD~${refCd} (M=${machNumber} AoA=${aoaDeg}, mesh=${meshSizeKB}KB unused by cfg-only estimator)`,
         durationMs: Math.round(performance.now() - t0),
         cached: cfgRes.cached && meshRes.cached,
         metrics: {
-          cl: props.cl,
-          cd: props.cd,
+          cl,
+          cd,
           refCl,
           refCd,
           clRelErr: clErr,
           cdRelErr: cdErr,
-          machNumber: props.machNumber,
-          aoaDeg: props.aoaDeg,
-          converged: props.converged,
+          machNumber,
+          aoaDeg,
+          converged,
         },
       },
     ];
