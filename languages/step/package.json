@@ -73,7 +73,7 @@
     "occt-import-js": "^0.0.23"
   },
   "devDependencies": {
-    "@types/react": "^19.2.7"
+    "@types/react": "^19.3.3"
   },
   "peerDependencies": {
     "@modelscript/design-tokens": "workspace:*",
