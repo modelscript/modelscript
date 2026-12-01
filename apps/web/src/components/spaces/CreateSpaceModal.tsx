@@ -10,7 +10,6 @@ import {
   FlameIcon,
   GearIcon,
   GlobeIcon,
-  LockIcon,
   OrganizationIcon,
   PersonIcon,
   PlusIcon,
@@ -966,7 +965,7 @@ export const CreateSpaceModal: React.FC<CreateSpaceModalProps> = ({
                 <span style={{ fontSize: "11px", color: "#64748b" }}>Control intellectual property access</span>
               </div>
 
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: "8px" }}>
+              <div style={{ display: "grid", gridTemplateColumns: "1fr", gap: "8px" }}>
                 {/* Public */}
                 <button
                   type="button"
@@ -974,8 +973,8 @@ export const CreateSpaceModal: React.FC<CreateSpaceModalProps> = ({
                   style={{
                     padding: "10px 12px",
                     borderRadius: "10px",
-                    border: visibility === "public" ? "2px solid #3b82f6" : "1px solid rgba(255, 255, 255, 0.08)",
-                    background: visibility === "public" ? "rgba(59, 130, 246, 0.12)" : "rgba(15, 23, 42, 0.4)",
+                    border: "2px solid #3b82f6",
+                    background: "rgba(59, 130, 246, 0.12)",
                     color: "inherit",
                     textAlign: "left",
                     cursor: "pointer",
@@ -986,53 +985,7 @@ export const CreateSpaceModal: React.FC<CreateSpaceModalProps> = ({
                     <span>Public</span>
                   </div>
                   <div style={{ fontSize: "10px", color: "#94a3b8", marginTop: "4px", lineHeight: 1.3 }}>
-                    Anyone on the web can inspect models & docs
-                  </div>
-                </button>
-
-                {/* Internal */}
-                <button
-                  type="button"
-                  onClick={() => setVisibility("internal")}
-                  style={{
-                    padding: "10px 12px",
-                    borderRadius: "10px",
-                    border: visibility === "internal" ? "2px solid #3b82f6" : "1px solid rgba(255, 255, 255, 0.08)",
-                    background: visibility === "internal" ? "rgba(59, 130, 246, 0.12)" : "rgba(15, 23, 42, 0.4)",
-                    color: "inherit",
-                    textAlign: "left",
-                    cursor: "pointer",
-                  }}
-                >
-                  <div style={{ display: "flex", alignItems: "center", gap: "6px", fontWeight: 700, fontSize: "12px" }}>
-                    <OrganizationIcon size={14} />
-                    <span>Internal</span>
-                  </div>
-                  <div style={{ fontSize: "10px", color: "#94a3b8", marginTop: "4px", lineHeight: 1.3 }}>
-                    Restricted to verified organization members
-                  </div>
-                </button>
-
-                {/* Private */}
-                <button
-                  type="button"
-                  onClick={() => setVisibility("private")}
-                  style={{
-                    padding: "10px 12px",
-                    borderRadius: "10px",
-                    border: visibility === "private" ? "2px solid #3b82f6" : "1px solid rgba(255, 255, 255, 0.08)",
-                    background: visibility === "private" ? "rgba(59, 130, 246, 0.12)" : "rgba(15, 23, 42, 0.4)",
-                    color: "inherit",
-                    textAlign: "left",
-                    cursor: "pointer",
-                  }}
-                >
-                  <div style={{ display: "flex", alignItems: "center", gap: "6px", fontWeight: 700, fontSize: "12px" }}>
-                    <LockIcon size={14} />
-                    <span>Private</span>
-                  </div>
-                  <div style={{ fontSize: "10px", color: "#94a3b8", marginTop: "4px", lineHeight: 1.3 }}>
-                    Only explicitly invited engineers can access
+                    All Spaces on ModelScript Network are public with no expectation of privacy
                   </div>
                 </button>
               </div>

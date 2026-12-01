@@ -141,12 +141,12 @@ export function createInstanceAndSetupRouter({ database, featureFlagService }: A
       const tier =
         rawTier ||
         (airgapEnforced
-          ? "tier2_corporate"
+          ? "enterprise"
           : settings.federationMode === "disabled" && !settings.waitlistEnabled && !settings.userInvitesEnabled
-            ? "tier0_local_dev"
+            ? "local"
             : settings.waitlistEnabled
-              ? "tier3_flagship"
-              : "tier1_federated");
+              ? "flagship"
+              : "federated");
       const isDown = settings.maintenanceLevel === "lockdown";
       const isReadOnly = settings.maintenanceLevel === "read_only";
 
@@ -159,7 +159,7 @@ export function createInstanceAndSetupRouter({ database, featureFlagService }: A
         cloudSolvers: !isDown && !isReadOnly && Boolean(featureFlagService?.isEnabled("cae_cloud_solver")),
         offlineSandbox: true,
         airgapEnforced,
-        billing: tier === "tier3_flagship",
+        billing: tier === "flagship",
         caeCompute: Boolean(featureFlagService?.isEnabled("cae_cloud_solver")),
         cosimMqtt: featureFlagService ? featureFlagService.isEnabled("cosim_mqtt") : false,
         timescaleHistorian: featureFlagService ? featureFlagService.isEnabled("timescaledb_historian") : false,
@@ -207,7 +207,7 @@ export function createInstanceAndSetupRouter({ database, featureFlagService }: A
         process.env["MODELSCRIPT_TIER"] || process.env["DEPLOYMENT_PRESET"] || process.env["MSX_SETUP_PRESET"],
       );
       const isProductionOrPreset =
-        process.env["NODE_ENV"] === "production" || Boolean(envPreset && envPreset.id !== "tier0_local_dev");
+        process.env["NODE_ENV"] === "production" || Boolean(envPreset && envPreset.id !== "local");
       const isTestEnv = process.env["NODE_ENV"] === "test" && !isProductionOrPreset;
 
       if (!callerIsAdmin && (isProductionOrPreset || (!isTestEnv && database.hasAdminUser()))) {
@@ -253,7 +253,7 @@ export function createInstanceAndSetupRouter({ database, featureFlagService }: A
         process.env["MODELSCRIPT_TIER"] || process.env["DEPLOYMENT_PRESET"] || process.env["MSX_SETUP_PRESET"],
       );
       const isProductionOrPreset =
-        process.env["NODE_ENV"] === "production" || Boolean(envPreset && envPreset.id !== "tier0_local_dev");
+        process.env["NODE_ENV"] === "production" || Boolean(envPreset && envPreset.id !== "local");
       const isTestEnv = process.env["NODE_ENV"] === "test" && !isProductionOrPreset;
 
       // Lock out unauthenticated callers if an admin already exists, or anyone if setup was already completed

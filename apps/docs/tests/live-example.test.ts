@@ -87,10 +87,13 @@ describe("@modelscript/docs LiveExample component verification", () => {
       const pageErrors: string[] = [];
       page.on("pageerror", (err) => pageErrors.push(err.message || String(err)));
 
-      const sysmlSsrHtml = fs.readFileSync(path.join(DIST_DIR, "languages/sysml2.html"), "utf-8");
+      const sysmlExample = JSON.parse(fs.readFileSync(path.join(DIST_DIR, "data/examples/sysml2.json"), "utf-8")) as {
+        svgLight?: string;
+        svgDark?: string;
+      };
       assert.ok(
-        sysmlSsrHtml.includes("ms-unified-preview-visual") && sysmlSsrHtml.includes("<svg"),
-        "Expected SSR /languages/sysml2.html to include pre-rendered split SVG placeholder",
+        sysmlExample.svgLight?.includes("<svg") && sysmlExample.svgDark?.includes("<svg"),
+        "Expected staged /data/examples/sysml2.json to include pre-rendered light and dark SVGs",
       );
 
       const slugs = ["sysml2", "modelica", "step", "spice", "touchstone", "easy5"];
@@ -459,6 +462,7 @@ describe("@modelscript/docs LiveExample component verification", () => {
       assert.ok(tileCount >= 169, `Expected >= 169 file format tiles in modal, got ${tileCount}`);
       await page.locator("#polyglot-sandbox .sb-file-tile[data-lang='spice']").click();
       assert.strictEqual(await page.locator("#polyglot-sandbox [data-testid='add-file-modal']").count(), 0);
+      await page.locator("#polyglot-sandbox .sb-tab").nth(2).waitFor({ state: "visible", timeout: 10000 });
       assert.strictEqual(await page.locator("#polyglot-sandbox .sb-tab").count(), 3); // 2 files + "+" button
       const tabLayout = await page.evaluate(() => {
         const tabsBar = document.querySelector("#polyglot-sandbox .sb-tabs");

@@ -900,6 +900,7 @@ export class LanguageRegistry {
       ".cmd",
       ".sim",
       ".ts",
+      ".cfg",
     ]);
 
     if (!text && sniffExtensions.has(ext)) {
@@ -985,6 +986,12 @@ export class LanguageRegistry {
         }
         // Do not match TypeScript as Touchstone!
         return undefined;
+      } else if (ext === ".cfg") {
+        if (
+          /^\s*(?:SOLVER|MESH_FILENAME|REF_AREA|REF_LENGTH|MARKER_INLET|MACH_NUMBER|REYNOLDS_NUMBER)\s*=/im.test(header)
+        ) {
+          return this.getPluginById("cfd") ?? this.extMap.get(ext);
+        }
       }
     }
 

@@ -30,6 +30,7 @@ export interface LspWorkerStatus {
 
 type DiagnosticsListener = (uri: string, diagnostics: LspDiagnostic[]) => void;
 type StatusListener = (status: LspWorkerStatus) => void;
+type SemanticRefreshListener = () => void;
 
 let worker: Worker | null = null;
 let initPromise: Promise<void> | null = null;
@@ -46,6 +47,7 @@ const pending = new Map<
 const latestByChannel = new Map<string, number>();
 const diagListeners = new Set<DiagnosticsListener>();
 const statusListeners = new Set<StatusListener>();
+const semanticRefreshListeners = new Set<SemanticRefreshListener>();
 const openedVersions = new Map<string, number>();
 const lastSyncedText = new Map<string, string>();
 let currentStatus: LspWorkerStatus = { state: "idle" };
@@ -70,6 +72,19 @@ export function onLspStatus(listener: StatusListener): () => void {
   return () => {
     statusListeners.delete(listener);
   };
+}
+
+export function onDocsLspSemanticTokensRefresh(listener: SemanticRefreshListener): () => void {
+  semanticRefreshListeners.add(listener);
+  return () => {
+    semanticRefreshListeners.delete(listener);
+  };
+}
+
+function emitSemanticTokensRefresh(): void {
+  for (const listener of semanticRefreshListeners) {
+    listener();
+  }
 }
 
 function getBasePrefix(): string {
@@ -161,6 +176,11 @@ export async function ensureDocsLspReady(initialLanguageId = "modelica"): Promis
         for (const listener of diagListeners) {
           listener(msg.params.uri, diags);
         }
+      } else if (msg.method === "workspace/semanticTokens/refresh") {
+        if (msg.id !== undefined) {
+          w.postMessage({ jsonrpc: "2.0", id: msg.id, result: null });
+        }
+        emitSemanticTokensRefresh();
       } else if (msg.method === "modelscript/status" && msg.params?.state) {
         const st = String(msg.params.state).toLowerCase();
         if (st === "ready" || st === "idle") {
@@ -234,6 +254,7 @@ export async function syncDocsLspBuffer(uri: string, languageId: string, text: s
     sendNotification("textDocument/didOpen", {
       textDocument: { uri, languageId, version: 1, text },
     });
+    emitSemanticTokensRefresh();
   } else {
     const nextVersion = prevVersion + 1;
     openedVersions.set(uri, nextVersion);

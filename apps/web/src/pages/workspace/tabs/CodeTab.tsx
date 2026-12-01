@@ -988,6 +988,7 @@ git push -u origin ${defaultBranch}`}
                           fontSize: 14,
                           wordWrap: "on",
                           padding: { top: 16, bottom: 16 },
+                          "semanticHighlighting.enabled": true,
                         }}
                       />
                     </Box>
@@ -1031,6 +1032,7 @@ git push -u origin ${defaultBranch}`}
                         fontSize: 14,
                         wordWrap: "on",
                         padding: { top: 16, bottom: 16 },
+                        "semanticHighlighting.enabled": true,
                       }}
                     />
                   </Box>
@@ -1302,6 +1304,7 @@ git push -u origin ${defaultBranch}`}
                     fontSize: 13,
                     wordWrap: "on",
                     padding: { top: 12, bottom: 12 },
+                    "semanticHighlighting.enabled": true,
                   }}
                 />
               </Box>

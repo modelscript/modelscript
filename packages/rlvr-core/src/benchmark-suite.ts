@@ -54,7 +54,7 @@ export interface RlvrBenchmarkFamilyDescriptor {
 export const BENCHMARK_FAMILIES: readonly RlvrBenchmarkFamilyDescriptor[] = [
   {
     family: "modelica-pid-control",
-    envId: "ansatz/modelica-pid-control@1.0.0",
+    envId: "modelscript/modelica-pid-control@1.0.0",
     dialect: "modelica",
     title: "Modelica PID Control Under Unknown Disturbance",
     description:
@@ -62,7 +62,7 @@ export const BENCHMARK_FAMILIES: readonly RlvrBenchmarkFamilyDescriptor[] = [
   },
   {
     family: "modelica-thermal-hvac",
-    envId: "ansatz/modelica-thermal-hvac@1.0.0",
+    envId: "modelscript/modelica-thermal-hvac@1.0.0",
     dialect: "modelica",
     title: "Modelica Thermal Zone HVAC PI Regulation",
     description:
@@ -70,7 +70,7 @@ export const BENCHMARK_FAMILIES: readonly RlvrBenchmarkFamilyDescriptor[] = [
   },
   {
     family: "modelica-suspension-damper",
-    envId: "ansatz/modelica-suspension-damper@1.0.0",
+    envId: "modelscript/modelica-suspension-damper@1.0.0",
     dialect: "modelica",
     title: "Modelica Quarter-Car Active Suspension Control",
     description:
@@ -78,7 +78,7 @@ export const BENCHMARK_FAMILIES: readonly RlvrBenchmarkFamilyDescriptor[] = [
   },
   {
     family: "spice-buck-converter",
-    envId: "ansatz/spice-buck-converter@1.0.0",
+    envId: "modelscript/spice-buck-converter@1.0.0",
     dialect: "spice",
     title: "SPICE Switching Buck Converter Design",
     description:
@@ -86,7 +86,7 @@ export const BENCHMARK_FAMILIES: readonly RlvrBenchmarkFamilyDescriptor[] = [
   },
   {
     family: "spice-active-lowpass",
-    envId: "ansatz/spice-active-lowpass@1.0.0",
+    envId: "modelscript/spice-active-lowpass@1.0.0",
     dialect: "spice",
     title: "SPICE Active 2-Stage Low-Pass Filter Design",
     description:
@@ -94,7 +94,7 @@ export const BENCHMARK_FAMILIES: readonly RlvrBenchmarkFamilyDescriptor[] = [
   },
   {
     family: "spice-ldo-regulator",
-    envId: "ansatz/spice-ldo-regulator@1.0.0",
+    envId: "modelscript/spice-ldo-regulator@1.0.0",
     dialect: "spice",
     title: "SPICE Linear LDO Voltage Regulator Feedback Design",
     description:
@@ -102,7 +102,7 @@ export const BENCHMARK_FAMILIES: readonly RlvrBenchmarkFamilyDescriptor[] = [
   },
   {
     family: "cad-bracket-clearance",
-    envId: "ansatz/cad-bracket-clearance@1.0.0",
+    envId: "modelscript/cad-bracket-clearance@1.0.0",
     dialect: "scad",
     title: "3D CAD Mounting Bracket Clearance & GD&T Feasibility",
     description:
@@ -110,7 +110,7 @@ export const BENCHMARK_FAMILIES: readonly RlvrBenchmarkFamilyDescriptor[] = [
   },
   {
     family: "cad-heatsink-fins",
-    envId: "ansatz/cad-heatsink-fins@1.0.0",
+    envId: "modelscript/cad-heatsink-fins@1.0.0",
     dialect: "scad",
     title: "3D CAD Extruded Heatsink Fin Packaging & GD&T",
     description:
@@ -118,7 +118,7 @@ export const BENCHMARK_FAMILIES: readonly RlvrBenchmarkFamilyDescriptor[] = [
   },
   {
     family: "powergrid-n1-redispatch",
-    envId: "ansatz/powergrid-n1-redispatch@1.0.0",
+    envId: "modelscript/powergrid-n1-redispatch@1.0.0",
     dialect: "powergrid",
     title: "Power Grid N-1 Security-Constrained Redispatch",
     description:
@@ -126,7 +126,7 @@ export const BENCHMARK_FAMILIES: readonly RlvrBenchmarkFamilyDescriptor[] = [
   },
   {
     family: "legacy-b2b-migration",
-    envId: "ansatz/legacy-b2b-migration@1.0.0",
+    envId: "modelscript/legacy-b2b-migration@1.0.0",
     dialect: "modelica",
     title: "Legacy Dynamical System Back-to-Back (MiL-vs-SiL) Migration",
     description:
@@ -204,7 +204,7 @@ end HiddenThermalZone;
 
   return {
     schemaVersion: "1.0.0",
-    id: "ansatz/modelica-thermal-hvac@1.0.0",
+    id: "modelscript/modelica-thermal-hvac@1.0.0",
     family: "modelica-thermal-hvac",
     version: "1.0.0",
     title: "Modelica Thermal Zone HVAC PI Regulation",
@@ -379,7 +379,7 @@ end HiddenSuspension;
 
   return {
     schemaVersion: "1.0.0",
-    id: "ansatz/modelica-suspension-damper@1.0.0",
+    id: "modelscript/modelica-suspension-damper@1.0.0",
     family: "modelica-suspension-damper",
     version: "1.0.0",
     title: "Modelica Quarter-Car Active Suspension Control",
@@ -518,7 +518,7 @@ RLOAD out 0 {RLOAD_VAL}
 
   return {
     schemaVersion: "1.0.0",
-    id: "ansatz/spice-active-lowpass@1.0.0",
+    id: "modelscript/spice-active-lowpass@1.0.0",
     family: "spice-active-lowpass",
     version: "1.0.0",
     title: "SPICE Active 2-Stage Low-Pass Filter Design",
@@ -651,7 +651,7 @@ RLOAD out 0 {RLOAD_VAL}
 
   return {
     schemaVersion: "1.0.0",
-    id: "ansatz/spice-ldo-regulator@1.0.0",
+    id: "modelscript/spice-ldo-regulator@1.0.0",
     family: "spice-ldo-regulator",
     version: "1.0.0",
     title: "SPICE Linear LDO Voltage Regulator Feedback Design",
@@ -778,7 +778,7 @@ translate([14, 0, base_thickness + fin_height / 2])
 
   return {
     schemaVersion: "1.0.0",
-    id: "ansatz/cad-heatsink-fins@1.0.0",
+    id: "modelscript/cad-heatsink-fins@1.0.0",
     family: "cad-heatsink-fins",
     version: "1.0.0",
     title: "3D CAD Extruded Heatsink Fin Packaging & GD&T",
@@ -884,7 +884,7 @@ translate([14, 0, base_thickness + fin_height / 2])
 
 export function getBenchmarkReferenceSolution(spec: RlvrEnvSpec): string | undefined {
   switch (spec.id) {
-    case "ansatz/modelica-thermal-hvac@1.0.0": {
+    case "modelscript/modelica-thermal-hvac@1.0.0": {
       const cTh = spec.parameters["C_th"]!;
       const rTh = spec.parameters["R_th"]!;
       const wn = 1.6;
@@ -904,7 +904,7 @@ equation
 end HvacController;
 `;
     }
-    case "ansatz/modelica-suspension-damper@1.0.0": {
+    case "modelscript/modelica-suspension-damper@1.0.0": {
       const m = spec.parameters["m"]!;
       const kRoad = spec.parameters["k_road"]!;
       const cRoad = spec.parameters["c_road"]!;
@@ -929,7 +929,7 @@ equation
 end SuspensionDamper;
 `;
     }
-    case "ansatz/spice-active-lowpass@1.0.0": {
+    case "modelscript/spice-active-lowpass@1.0.0": {
       const vDc = spec.parameters["vDc"]!;
       const targetVout = spec.parameters["targetVout"]!;
       const gain = targetVout / vDc;
@@ -944,7 +944,7 @@ E_GAIN out gnd n2 gnd {GAIN}
 .ENDS LPF_STAGE
 `;
     }
-    case "ansatz/spice-ldo-regulator@1.0.0": {
+    case "modelscript/spice-ldo-regulator@1.0.0": {
       const vref = spec.parameters["vref"]!;
       const targetVout = spec.parameters["targetVout"]!;
       const rfb2 = 10_000;
@@ -960,7 +960,7 @@ C_OUT out gnd 10u
 .ENDS LDO_REG
 `;
     }
-    case "ansatz/cad-heatsink-fins@1.0.0": {
+    case "modelscript/cad-heatsink-fins@1.0.0": {
       const maxHeight = spec.parameters["maxHeight"]!;
       const minClearance = spec.parameters["minClearance"]!;
       const baseWidth = spec.parameters["baseWidth"]!;

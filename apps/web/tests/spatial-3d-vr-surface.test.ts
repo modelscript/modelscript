@@ -6,6 +6,7 @@ import test, { describe } from "node:test";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router-dom";
+import { DEFAULT_FRONTEND_FLAGS, FeatureFlagContext } from "../src/FeatureFlagContext.js";
 import {
   LiveCanvasPlotTile,
   LiveCodeTile,
@@ -18,6 +19,25 @@ import { Scissor3DViewport, SharedScissor3DHost } from "../src/components/canvas
 import { SpatialVrSurface } from "../src/components/canvas/SpatialVrSurface.js";
 import SpatialCanvasPage from "../src/pages/SpatialCanvasPage.js";
 import { SpaceCanvasTab } from "../src/pages/space/SpaceCanvasTab.js";
+
+function withVrFlags(child: React.ReactElement): React.ReactElement {
+  const flags = { ...DEFAULT_FRONTEND_FLAGS, vr_rotunda: true, vr: true, webxr_vr: true };
+  return React.createElement(
+    FeatureFlagContext.Provider,
+    {
+      value: {
+        flags,
+        overrides: {},
+        isLoading: false,
+        refreshFlags: async () => {},
+        isEnabled: (k: string) => flags[k] ?? false,
+        setFlagOverride: () => {},
+        resetAllOverrides: () => {},
+      },
+    },
+    child,
+  );
+}
 
 describe("Shared Single-Context Scissor 3D Host, Live CanvasPlot Tile & 3D/VR Surface", () => {
   test("SharedScissor3DHost renders multiple embedded CAD/FEA/CFD viewports on 1 shared WebGL context", () => {
@@ -882,10 +902,12 @@ describe("Shared Single-Context Scissor 3D Host, Live CanvasPlot Tile & 3D/VR Su
     const encodedBoard = btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
 
     const vrHtml = renderToStaticMarkup(
-      React.createElement(
-        MemoryRouter,
-        { initialEntries: [`/canvas?mode=webxr-vr&env=warehouse#vrBoard=${encodedBoard}`] },
-        React.createElement(SpatialCanvasPage),
+      withVrFlags(
+        React.createElement(
+          MemoryRouter,
+          { initialEntries: [`/canvas?mode=webxr-vr&env=warehouse#vrBoard=${encodedBoard}`] },
+          React.createElement(SpatialCanvasPage),
+        ),
       ),
     );
 
@@ -899,10 +921,12 @@ describe("Shared Single-Context Scissor 3D Host, Live CanvasPlot Tile & 3D/VR Su
 
     // Invalid #vrBoard hash must fall back gracefully without throwing
     const fallbackHtml = renderToStaticMarkup(
-      React.createElement(
-        MemoryRouter,
-        { initialEntries: ["/canvas?mode=spatial-3d&env=outdoors#vrBoard=%%%invalid%%%"] },
-        React.createElement(SpatialCanvasPage),
+      withVrFlags(
+        React.createElement(
+          MemoryRouter,
+          { initialEntries: ["/canvas?mode=spatial-3d&env=outdoors#vrBoard=%%%invalid%%%"] },
+          React.createElement(SpatialCanvasPage),
+        ),
       ),
     );
     assert.ok(fallbackHtml.includes('data-surface-mode="spatial-3d"'));
@@ -912,10 +936,12 @@ describe("Shared Single-Context Scissor 3D Host, Live CanvasPlot Tile & 3D/VR Su
 
   test("SpaceCanvasTab renders VR Rotunda toggle button in header bar", () => {
     const html = renderToStaticMarkup(
-      React.createElement(
-        MemoryRouter,
-        null,
-        React.createElement(SpaceCanvasTab, { spaceSlug: "vr-lab", spaceName: "VR Lab" }),
+      withVrFlags(
+        React.createElement(
+          MemoryRouter,
+          null,
+          React.createElement(SpaceCanvasTab, { spaceSlug: "vr-lab", spaceName: "VR Lab" }),
+        ),
       ),
     );
     assert.ok(html.includes('data-testid="space-canvas-vr-rotunda-toggle"'));
@@ -1057,10 +1083,12 @@ describe("Shared Single-Context Scissor 3D Host, Live CanvasPlot Tile & 3D/VR Su
 
       await React.act(async () => {
         root.render(
-          React.createElement(
-            MemoryRouter,
-            { initialEntries: ["/canvas?handoffId=local-handoff-99"] },
-            React.createElement(SpatialCanvasPage),
+          withVrFlags(
+            React.createElement(
+              MemoryRouter,
+              { initialEntries: ["/canvas?handoffId=local-handoff-99"] },
+              React.createElement(SpatialCanvasPage),
+            ),
           ),
         );
       });

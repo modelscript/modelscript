@@ -763,6 +763,41 @@ export function computePryceSignatureMatrix(
     }
   }
 
+  // Also infer differential states directly from `der(x)` AST expressions in equations
+  // (needed when called before synthetic `der(...)` variables are materialized).
+  if (inferredStates.size === 0) {
+    const scanExprForStates = (exprId: number): void => {
+      if (exprId < 0) return;
+      const kind = arena.getExprKind(exprId);
+      if (kind === ExprKind.Der) {
+        const inner = arena.getExprData1(exprId);
+        if (inner >= 0 && arena.getExprKind(inner) === ExprKind.Name) {
+          const vIdx = arena.lookupVariable(arena.getExprData1(inner));
+          if (vIdx >= 0 && !arena.isVarRemoved(vIdx)) {
+            inferredStates.add(vIdx);
+          }
+        }
+        return;
+      }
+      if (kind === ExprKind.Binary) {
+        scanExprForStates(arena.getExprLeft(exprId));
+        scanExprForStates(arena.getExprRight(exprId));
+      } else if (kind === ExprKind.Unary || kind === ExprKind.Negate) {
+        const l = arena.getExprLeft(exprId);
+        scanExprForStates(l >= 0 ? l : arena.getExprData1(exprId));
+      } else if (kind === ExprKind.IfElse) {
+        scanExprForStates(arena.getExprData1(exprId));
+        scanExprForStates(arena.getExprLeft(exprId));
+        scanExprForStates(arena.getExprRight(exprId));
+      }
+    };
+    for (let i = 0; i < eqIdxs.length; i++) {
+      const eqIdx = eqIdxs[i]!;
+      scanExprForStates(arena.getEqLhs(eqIdx));
+      scanExprForStates(arena.getEqRhs(eqIdx));
+    }
+  }
+
   const varIdxs: number[] = [];
   for (let v = 0; v < arena.varCount; v++) {
     if (arena.isVarRemoved(v)) continue;

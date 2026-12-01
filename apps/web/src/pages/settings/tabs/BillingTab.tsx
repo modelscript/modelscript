@@ -1290,8 +1290,7 @@ export const BillingTab: React.FC<BillingTabProps> = ({ onBack }) => {
                   </span>
                 </div>
                 <div style={{ fontSize: "12px", color: "var(--color-text-muted)", lineHeight: 1.5 }}>
-                  Priority Slurm queue dispatch, GPU surrogate model training, private repositories, and dedicated
-                  engineering support.
+                  Priority Slurm queue dispatch, GPU surrogate model training, and dedicated engineering support.
                 </div>
               </div>
               <TierActionButton

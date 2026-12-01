@@ -467,7 +467,32 @@ function signedAreaXZ(pts: readonly (readonly [number, number])[]): number {
   return area * 0.5;
 }
 
-function pointInTriStrictXZ(
+function area2XZ(a: readonly [number, number], b: readonly [number, number], c: readonly [number, number]): number {
+  return (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+}
+
+function samePtXZ(a: readonly [number, number], b: readonly [number, number]): boolean {
+  return Math.abs(a[0] - b[0]) < 1e-5 && Math.abs(a[1] - b[1]) < 1e-5;
+}
+
+/**
+ * Returns true if point `q` lies inside (or on the boundary of) the local interior
+ * angular sector of vertex `p` in a CCW polygon (`prev -> p -> next`).
+ */
+function locallyInsideXZ(
+  prev: readonly [number, number],
+  p: readonly [number, number],
+  next: readonly [number, number],
+  q: readonly [number, number],
+): boolean {
+  const turn = area2XZ(prev, p, next);
+  if (turn >= 0) {
+    return area2XZ(p, next, q) >= -1e-9 && area2XZ(prev, p, q) >= -1e-9;
+  }
+  return area2XZ(p, next, q) >= -1e-9 || area2XZ(prev, p, q) >= -1e-9;
+}
+
+function pointInTriInclusiveXZ(
   px: number,
   pz: number,
   ax: number,
@@ -477,23 +502,13 @@ function pointInTriStrictXZ(
   cx: number,
   cz: number,
 ): boolean {
-  const v0x = cx - ax,
-    v0z = cz - az;
-  const v1x = bx - ax,
-    v1z = bz - az;
-  const v2x = px - ax,
-    v2z = pz - az;
-  const dot00 = v0x * v0x + v0z * v0z;
-  const dot01 = v0x * v1x + v0z * v1z;
-  const dot02 = v0x * v2x + v0z * v2z;
-  const dot11 = v1x * v1x + v1z * v1z;
-  const dot12 = v1x * v2x + v1z * v2z;
-  const denom = dot00 * dot11 - dot01 * dot01;
-  if (Math.abs(denom) < 1e-12) return false;
-  const inv = 1 / denom;
-  const u = (dot11 * dot02 - dot01 * dot12) * inv;
-  const v = (dot00 * dot12 - dot01 * dot02) * inv;
-  return u >= -1e-6 && v >= -1e-6 && u + v <= 1 + 1e-6;
+  const c1 = (bx - ax) * (pz - az) - (bz - az) * (px - ax);
+  const c2 = (cx - bx) * (pz - bz) - (cz - bz) * (px - bx);
+  const c3 = (ax - cx) * (pz - cz) - (az - cz) * (px - cx);
+  const eps = 1e-9;
+  const hasNeg = c1 < -eps || c2 < -eps || c3 < -eps;
+  const hasPos = c1 > eps || c2 > eps || c3 > eps;
+  return !(hasNeg && hasPos);
 }
 
 function splicePolygonHoles(
@@ -525,52 +540,88 @@ function splicePolygonHoles(
   let merged: [number, number][] = outerCcw.slice();
   for (const entry of holeEntries) {
     const { ring, hIdx } = entry;
-    const hx = ring[hIdx]![0];
-    const hz = ring[hIdx]![1];
+    const hPt = ring[hIdx]!;
+    const hx = hPt[0];
+    const hz = hPt[1];
+    const n = merged.length;
     let bestIx = Infinity;
     let pIdx = -1;
+    let hitVertexDirectly = false;
 
-    for (let i = 0; i < merged.length; i++) {
+    // Cast +X ray from H; for a CCW polygon, an interior ray exits only through upward-going edges (b[1] > a[1]).
+    for (let i = 0; i < n; i++) {
       const a = merged[i]!;
-      const b = merged[(i + 1) % merged.length]!;
-      const crosses = (a[1] <= hz && b[1] > hz) || (b[1] <= hz && a[1] > hz);
-      if (!crosses) continue;
+      const nextI = (i + 1) % n;
+      const b = merged[nextI]!;
+      if (!(a[1] <= hz && b[1] >= hz && b[1] > a[1])) continue;
       const t = (hz - a[1]) / (b[1] - a[1]);
       const ix = a[0] + t * (b[0] - a[0]);
-      if (ix >= hx - 1e-6 && ix < bestIx) {
+      if (ix < hx - 1e-6) continue;
+      if (ix < bestIx - 1e-9) {
         bestIx = ix;
-        pIdx = a[0] >= b[0] ? i : (i + 1) % merged.length;
+        if (Math.abs(a[1] - hz) < 1e-7) {
+          pIdx = i;
+          hitVertexDirectly = true;
+        } else if (Math.abs(b[1] - hz) < 1e-7) {
+          pIdx = nextI;
+          hitVertexDirectly = true;
+        } else {
+          pIdx = a[0] >= b[0] ? i : nextI;
+          hitVertexDirectly = false;
+        }
       }
     }
     if (pIdx < 0) {
       let bestDist = Infinity;
-      for (let i = 0; i < merged.length; i++) {
+      for (let i = 0; i < n; i++) {
+        if (!locallyInsideXZ(merged[(i - 1 + n) % n]!, merged[i]!, merged[(i + 1) % n]!, hPt)) continue;
         const d = Math.hypot(merged[i]![0] - hx, merged[i]![1] - hz);
         if (d < bestDist) {
           bestDist = d;
           pIdx = i;
         }
       }
+      if (pIdx < 0) pIdx = 0;
     }
 
-    const px = merged[pIdx]![0];
-    const pz = merged[pIdx]![1];
     let mIdx = pIdx;
-    let bestScore = Infinity;
-    for (let i = 0; i < merged.length; i++) {
-      if (i === pIdx) continue;
-      const rx = merged[i]![0];
-      const rz = merged[i]![1];
-      if (rx < hx - 1e-6) continue;
-      if (!pointInTriStrictXZ(rx, rz, hx, hz, bestIx, hz, px, pz)) continue;
-      const dx = rx - hx;
-      const dz = rz - hz;
-      const dist = Math.hypot(dx, dz);
-      const cosSq = dist > 1e-9 ? (dx * dx) / (dist * dist) : 1;
-      const score = -cosSq * 1e6 + dist;
-      if (score < bestScore) {
-        bestScore = score;
-        mIdx = i;
+    if (!hitVertexDirectly) {
+      const pPt = merged[pIdx]!;
+      const px = pPt[0];
+      const pz = pPt[1];
+      let minTan = Infinity;
+      let minDist = Infinity;
+      for (let i = 0; i < n; i++) {
+        const r = merged[i]!;
+        if (samePtXZ(r, pPt)) continue;
+        if (r[0] < hx - 1e-6 || r[0] > Math.max(bestIx, px) + 1e-6) continue;
+        if (!pointInTriInclusiveXZ(r[0], r[1], hx, hz, bestIx, hz, px, pz)) continue;
+        const prev = merged[(i - 1 + n) % n]!;
+        const next = merged[(i + 1) % n]!;
+        // Only reflex (or flat) vertices whose local interior sector faces H can block visibility
+        if (area2XZ(prev, r, next) > 1e-9) continue;
+        if (!locallyInsideXZ(prev, r, next, hPt)) continue;
+        const dx = r[0] - hx;
+        const dz = Math.abs(r[1] - hz);
+        const tan = dx > 1e-9 ? dz / dx : Infinity;
+        const dist = Math.hypot(dx, dz);
+        if (tan < minTan - 1e-9 || (Math.abs(tan - minTan) <= 1e-9 && dist < minDist)) {
+          minTan = tan;
+          minDist = dist;
+          mIdx = i;
+        }
+      }
+    }
+
+    // If the anchor vertex appears multiple times (from previous bridges), pick the occurrence facing H
+    const chosenPt = merged[mIdx]!;
+    if (!locallyInsideXZ(merged[(mIdx - 1 + n) % n]!, chosenPt, merged[(mIdx + 1) % n]!, hPt)) {
+      for (let i = 0; i < n; i++) {
+        if (i === mIdx || !samePtXZ(merged[i]!, chosenPt)) continue;
+        if (locallyInsideXZ(merged[(i - 1 + n) % n]!, merged[i]!, merged[(i + 1) % n]!, hPt)) {
+          mIdx = i;
+          break;
+        }
       }
     }
 

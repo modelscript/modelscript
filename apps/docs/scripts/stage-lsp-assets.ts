@@ -132,6 +132,10 @@ copyIfChanged(
   path.join(outDir, "occt-import-js.wasm"),
 );
 copyIfChanged(
+  path.join(repoRoot, "node_modules/occt-import-js/dist/occt-import-js.wasm"),
+  path.join(outDir, "esm", "occt-import-js.wasm"),
+);
+copyIfChanged(
   path.join(repoRoot, "node_modules/sql.js/dist/sql-wasm-browser.wasm"),
   path.join(outDir, "sql-wasm-browser.wasm"),
 );

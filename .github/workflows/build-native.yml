@@ -31,10 +31,15 @@ on:
         type: boolean
         default: true
 
+permissions:
+  contents: read
+
 jobs:
   build-platform-native:
     name: Build Native (${{ matrix.target }})
     runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
     strategy:
       fail-fast: false
       matrix:
@@ -183,6 +188,8 @@ jobs:
 
       - name: Build platform-native VS Code extension (${{ matrix.target }})
         shell: bash
+        env:
+          RELEASE_VERSION: ${{ inputs.version }}
         run: |
           pnpm --filter @modelscript/ide-packager... run build
           pnpm --filter @modelscript/ide-client^... run build
@@ -197,9 +204,9 @@ jobs:
             --outdir="apps/ide/dist/extension-${{ matrix.target }}-full" \
             --native-addon="packages/native/prebuilds/${{ matrix.target }}/modelscript_native.node" \
             --bundle-all
-          if [ -n "${{ inputs.version }}" ]; then
+          if [ -n "$RELEASE_VERSION" ]; then
             for dir in "apps/ide/dist/extension-${{ matrix.target }}" "apps/ide/dist/extension-${{ matrix.target }}-full"; do
-              node -e "const fs=require('fs'),p='${dir}/package.json',j=JSON.parse(fs.readFileSync(p,'utf8'));j.version='${{ inputs.version }}';fs.writeFileSync(p,JSON.stringify(j,null,2));"
+              PKG_JSON="${dir}/package.json" node -e "const fs=require('fs'),p=process.env.PKG_JSON,j=JSON.parse(fs.readFileSync(p,'utf8'));j.version=process.env.RELEASE_VERSION;fs.writeFileSync(p,JSON.stringify(j,null,2));"
             done
           fi
 
@@ -252,6 +259,8 @@ jobs:
   build-web-vsix:
     name: Build Pure-WASM Web VSIX (web)
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -315,6 +324,8 @@ jobs:
           pnpm --filter @modelscript/simulate... run build
 
       - name: Build pure-WASM web extension
+        env:
+          RELEASE_VERSION: ${{ inputs.version }}
         run: |
           pnpm --filter @modelscript/ide-packager... run build
           pnpm --filter @modelscript/ide-client^... run build
@@ -327,9 +338,9 @@ jobs:
             --target=web \
             --outdir="apps/ide/dist/extension-web-full" \
             --bundle-all
-          if [ -n "${{ inputs.version }}" ]; then
+          if [ -n "$RELEASE_VERSION" ]; then
             for dir in "apps/ide/dist/extension-web" "apps/ide/dist/extension-web-full"; do
-              node -e "const fs=require('fs'),p='${dir}/package.json',j=JSON.parse(fs.readFileSync(p,'utf8'));j.version='${{ inputs.version }}';fs.writeFileSync(p,JSON.stringify(j,null,2));"
+              PKG_JSON="${dir}/package.json" node -e "const fs=require('fs'),p=process.env.PKG_JSON,j=JSON.parse(fs.readFileSync(p,'utf8'));j.version=process.env.RELEASE_VERSION;fs.writeFileSync(p,JSON.stringify(j,null,2));"
             done
           fi
 
@@ -379,6 +390,8 @@ jobs:
   build-hpc-cuda-fp64:
     name: Build HPC Worker (linux-x64-cuda FP64)
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
     container:
       image: nvidia/cuda:12.6.3-devel-ubuntu24.04
     steps:

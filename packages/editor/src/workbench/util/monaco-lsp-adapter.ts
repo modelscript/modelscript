@@ -27,6 +27,8 @@ const TOKEN_TYPES = [
   "comment",
   "namespace",
   "enumMember",
+  "property",
+  "macro",
 ];
 
 const TOKEN_MODIFIERS = ["declaration", "readonly"];

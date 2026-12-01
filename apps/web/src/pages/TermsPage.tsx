@@ -55,12 +55,12 @@ const RuleNumber = styled.span`
 
 const TERMS_TOC: TocItem[] = [
   { id: "rules", label: "1. Server Ground Rules" },
-  { id: "registration", label: "2. Registration & Anti-Sybil" },
+  { id: "registration", label: "2. Registration & Eligibility" },
   { id: "federation", label: "3. Federation & Visibility" },
   { id: "moderation", label: "4. Moderation & Appeals" },
-  { id: "aup", label: "5. Compute Credits & Export Control" },
-  { id: "ip-licensing", label: "6. IP, SPDX & AGPLv3 § 13" },
-  { id: "disclaimer", label: "7. Engineering Disclaimers" },
+  { id: "aup", label: "5. Compute, Billing & Export Control" },
+  { id: "ip-licensing", label: "6. IP, Content License & AGPLv3" },
+  { id: "disclaimer", label: "7. Disclaimers & Liability" },
 ];
 
 export default function TermsPage() {
@@ -157,6 +157,11 @@ export default function TermsPage() {
           <a href={`mailto:${contactEmail}`}>{contactEmail}</a>).
         </p>
         <ul>
+          <li>
+            <strong>Minimum Age &amp; Authority:</strong> You must be at least 13 years old (or at least 16 years old in
+            the EEA/UK, or the minimum age of digital consent in your jurisdiction) to register an account. If you use
+            the Services on behalf of an organization, you represent that you have authority to bind that organization.
+          </li>
           <li>
             <strong>Active Registration Mode ({branding.registrationMode}):</strong>{" "}
             {branding.registrationMode === "open" &&
@@ -366,6 +371,13 @@ export default function TermsPage() {
             <strong>Distribute Malicious Artifacts:</strong> Publish packages, FMUs (<InlineCode>.fmu</InlineCode>), or
             scripts containing malware, credential harvesters, or deceptive dependency payloads.
           </li>
+          <li>
+            <strong>Billing, Subscriptions &amp; Compute Credits:</strong> Paid subscriptions and compute credit
+            purchases are processed via Stripe. Recurring subscriptions renew automatically until cancelled before the
+            next billing date, with at least 30 days&rsquo; notice of price changes. Prepaid compute credits are
+            non-transferable, have no cash value, and are non-refundable once consumed except where required by law or
+            for verified billing errors.
+          </li>
         </ul>
       </LegalSection>
 
@@ -381,9 +393,12 @@ export default function TermsPage() {
         </TldrBox>
         <ul>
           <li>
-            <strong>User Ownership:</strong> You retain full copyright and intellectual property ownership over all
-            Modelica, SysML v2, OpenSCAD, STEP, PSCAD, SIMPACK, and ModelScript models, repositories, and simulation
-            trajectories you create.
+            <strong>Public Content, No Expectation of Privacy &amp; Service/AI License:</strong> There is{" "}
+            <strong>no expectation of privacy</strong> for anything you submit, publish, or run on{" "}
+            <strong>{brandName}</strong>. By submitting or publishing content, you grant the instance operator a
+            non-exclusive, worldwide, royalty-free license to host, process, display, federate, index (including in{" "}
+            <InlineCode>llms.txt</InlineCode>), and use your submissions to operate and improve ModelScript, including
+            training AI or surrogate models.
           </li>
           <li>
             <strong>Public Registry Licensing:</strong> When publishing a package or public repository to the{" "}
@@ -398,18 +413,21 @@ export default function TermsPage() {
             intellectual property inquiries.
           </li>
           <li>
-            <strong>GNU AGPLv3 Section 13 Network Source Disclosure:</strong> In compliance with Section 13 of the GNU
-            Affero General Public License v3.0 (<InlineCode>AGPL-3.0-or-later</InlineCode>), the Corresponding Source
-            code for the open-core platform powering <strong>{brandName}</strong> is available at{" "}
+            <strong>GNU AGPLv3 Section 13 Network Source Disclosure &amp; Open-Source Precedence:</strong> In compliance
+            with Section 13 of the GNU Affero General Public License v3.0 (<InlineCode>AGPL-3.0-or-later</InlineCode>),
+            the Corresponding Source code for the open-core platform powering <strong>{brandName}</strong> is available
+            at{" "}
             <a href="https://github.com/modelscript/modelscript" target="_blank" rel="noopener noreferrer">
               https://github.com/modelscript/modelscript
             </a>{" "}
-            (machine-readable metadata at <InlineCode>/api/v1/compliance/policy</InlineCode>).
+            (machine-readable metadata at <InlineCode>/api/v1/compliance/policy</InlineCode>). Nothing in these hosted
+            Terms restricts rights granted under <InlineCode>AGPL-3.0-or-later</InlineCode> for local or self-hosted
+            open-source use.
           </li>
         </ul>
       </LegalSection>
 
-      {/* 7. Disclaimer of Engineering Warranties */}
+      {/* 7. Disclaimer of Engineering Warranties & Limitation of Liability */}
       <LegalSection id="disclaimer">
         <h2>7. Disclaimer of Engineering Warranties &amp; Limitation of Liability</h2>
         <TldrBox>
@@ -431,6 +449,27 @@ export default function TermsPage() {
           AUTOMOTIVE, MEDICAL DEVICE, NUCLEAR, OR POWER GRID PROTECTION SYSTEMS) WITHOUT INDEPENDENT EMPIRICAL AND
           PHYSICAL VALIDATION.
         </p>
+        <ul>
+          <li>
+            <strong>Limitation of Liability:</strong> To the fullest extent permitted by applicable law, the instance
+            operator, ModelScript maintainers, and contributors shall not be liable for any indirect, incidental,
+            special, consequential, or punitive damages, or any loss of profits, revenue, data, or engineering hardware.
+            Total cumulative liability arising out of or relating to the Services shall not exceed the greater of{" "}
+            <strong>$100 USD</strong> or the total fees paid by you to the instance operator in the{" "}
+            <strong>12 months</strong> preceding the claim.
+          </li>
+          <li>
+            <strong>Indemnification:</strong> To the extent permitted by law, you agree to indemnify and hold harmless
+            the instance operator from third-party claims arising from content or packages you upload, your breach of
+            these Terms, or your violation of applicable law (including export control laws).
+          </li>
+          <li>
+            <strong>Governing Law, Suspension &amp; Updates:</strong> These Terms are governed by the laws of{" "}
+            <strong>{branding.legalJurisdiction?.trim() || "the State of Delaware, United States"}</strong> (except
+            where mandatory consumer protection laws apply). We may suspend or terminate access for Terms violations and
+            update these Terms with reasonable notice for material changes.
+          </li>
+        </ul>
       </LegalSection>
     </LegalLayout>
   );

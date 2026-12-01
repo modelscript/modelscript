@@ -5,7 +5,6 @@ import test from "node:test";
 import {
   formatFederatedPackageName,
   isLocalFederatedNode,
-  isReadOnlyRegistryHost,
   isSafeFederatedNodeHost,
   isValidFederatedPackageName,
   parseFederatedPackageName,
@@ -71,7 +70,7 @@ test("resolveFederatedPackageTarget maps local node to localName and remote node
   assert.equal(local.remoteNode, null);
   assert.equal(local.remotePackageName, "@alice/propulsion");
 
-  const shadow = resolveFederatedPackageTarget("@alice@registry.modelscript.org/propulsion", "https://modelscript.net");
+  const shadow = resolveFederatedPackageTarget("@alice@modelscript.org/propulsion", "https://modelscript.net");
   assert.ok(shadow);
   assert.equal(shadow.lookupName, "@alice/propulsion");
   assert.equal(shadow.remoteNode, null);
@@ -99,13 +98,4 @@ test("isSafeFederatedNodeHost blocks SSRF targets and permits public FQDNs", () 
   assert.equal(isSafeFederatedNodeHost("169.254.169.254"), false);
   assert.equal(isSafeFederatedNodeHost("api.internal"), false);
   assert.equal(isSafeFederatedNodeHost("printer.local"), false);
-});
-
-test("isReadOnlyRegistryHost detects registry.modelscript.org and registry.localhost", () => {
-  assert.equal(isReadOnlyRegistryHost("registry.modelscript.org"), true);
-  assert.equal(isReadOnlyRegistryHost("registry.modelscript.org:443"), true);
-  assert.equal(isReadOnlyRegistryHost("registry.localhost:3001"), true);
-  assert.equal(isReadOnlyRegistryHost("modelscript.net"), false);
-  assert.equal(isReadOnlyRegistryHost("modelscript.org"), false);
-  assert.equal(isReadOnlyRegistryHost(undefined), false);
 });

@@ -91,13 +91,15 @@ export function resolvePackageParams(params: {
   className?: string | undefined;
   first?: string | undefined;
   second?: string | undefined;
+  namespace?: string | undefined;
+  spaceSlug?: string | undefined;
 }): {
   name: string | undefined;
   version: string | undefined;
   className: string | undefined;
 } {
-  let scope = params.scope;
-  let name = params.name;
+  let scope = params.scope ?? params.namespace;
+  let name = params.name ?? params.spaceSlug;
   let version = params.version;
 
   if (params.first !== undefined && params.second !== undefined) {
@@ -111,7 +113,8 @@ export function resolvePackageParams(params: {
   }
 
   const rawScope = scope ? decodeURIComponent(scope).replace(/\/+$/, "") : undefined;
-  const rawName = name ? decodeURIComponent(name).replace(/\/+$/, "") : undefined;
+  const decodedName = name ? decodeURIComponent(name).replace(/\/+$/, "") : undefined;
+  const rawName = rawScope && decodedName ? decodedName.replace(/^@+/, "") : decodedName;
   const fullName = rawScope && rawName ? `${rawScope}/${rawName}` : rawName;
   return {
     name: fullName,

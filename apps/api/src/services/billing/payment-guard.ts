@@ -352,8 +352,8 @@ export async function createStripeCheckoutSession(
     orgId,
     amountCredits,
     clientIp = "127.0.0.1",
-    successUrl = "https://hub.modelscript.org/settings?tab=billing&checkout=success",
-    cancelUrl = "https://hub.modelscript.org/settings?tab=billing&checkout=cancelled",
+    successUrl = "https://modelscript.net/settings?tab=billing&checkout=success",
+    cancelUrl = "https://modelscript.net/settings?tab=billing&checkout=cancelled",
     idempotencyKey,
   } = options;
 
@@ -529,8 +529,8 @@ export async function createStripeSubscriptionCheckoutSession(
     tier,
     billingCycle,
     clientIp = "127.0.0.1",
-    successUrl = "https://hub.modelscript.org/settings?tab=billing&checkout=success",
-    cancelUrl = "https://hub.modelscript.org/settings?tab=billing&checkout=cancelled",
+    successUrl = "https://modelscript.net/settings?tab=billing&checkout=success",
+    cancelUrl = "https://modelscript.net/settings?tab=billing&checkout=cancelled",
     idempotencyKey,
   } = options;
 

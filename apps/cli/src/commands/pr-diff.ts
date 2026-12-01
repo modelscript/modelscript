@@ -8,7 +8,7 @@ import { renderVisualDiffToHtml } from "@modelscript/diagram/html-diff-bundle";
 import { buildVisualDiffGraph } from "@modelscript/diagram/visual-diff";
 import { renderVisualDiffToSvg } from "@modelscript/diagram/visual-diff-renderer";
 import { buildSysML2DiagramData, createSysML2WorkspaceIndex } from "@modelscript/sysml2/factory";
-import { exec, execFileSync } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import fs from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
@@ -274,10 +274,16 @@ export const PrDiff: CommandModule<{}, PrDiffArgs> = {
       );
 
       if (args.open) {
-        const opener = process.platform === "darwin" ? "open" : process.platform === "win32" ? "start" : "xdg-open";
-        exec(`${opener} "${outFile}"`).on("error", () => {
-          console.warn(`Could not automatically open browser for: ${outFile}`);
-        });
+        if (process.platform === "win32") {
+          execFile("cmd", ["/c", "start", "", outFile], { shell: false }).on("error", () => {
+            console.warn(`Could not automatically open browser for: ${outFile}`);
+          });
+        } else {
+          const opener = process.platform === "darwin" ? "open" : "xdg-open";
+          execFile(opener, [outFile], { shell: false }).on("error", () => {
+            console.warn(`Could not automatically open browser for: ${outFile}`);
+          });
+        }
       }
     } else if (format === "visual-svg") {
       const svg = renderVisualDiffToSvg(diffData, {

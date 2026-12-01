@@ -83,7 +83,7 @@ describe("CLI RLVR Operational Subcommands (rlvr-ops)", () => {
       const verlOut = path.join(tmpDir, "nested", "verl.yaml");
       const verl = generateRlvrTrainingRecipe({
         format: "verl",
-        envId: "ansatz/modelica-pid-control@1.0.0",
+        envId: "modelscript/modelica-pid-control@1.0.0",
         modelName: "Qwen/Qwen2.5-Coder-7B-Instruct",
         serveUrl: "http://127.0.0.1:8765",
         groupSize: 6,
@@ -95,7 +95,7 @@ describe("CLI RLVR Operational Subcommands (rlvr-ops)", () => {
       assert.equal(verl.serveCommand, "msx rlvr-serve --host 127.0.0.1 --port 8765");
       assert.ok(verl.content.includes("VerlAgentLoopAdapter"));
       assert.ok(verl.content.includes("msx rlvr-serve --host 127.0.0.1 --port 8765"));
-      assert.ok(verl.content.includes("ansatz/modelica-pid-control@1.0.0"));
+      assert.ok(verl.content.includes("modelscript/modelica-pid-control@1.0.0"));
       assert.ok(verl.content.includes("n: 6"));
       assert.ok(verl.content.includes("max_turns: 10"));
       assert.equal(fs.readFileSync(verlOut, "utf-8"), verl.content);
@@ -210,7 +210,7 @@ describe("CLI RLVR Operational Subcommands (rlvr-ops)", () => {
       "--format",
       "prime-rl",
       "--env-id",
-      "ansatz/spice-buck-converter@1.0.0",
+      "modelscript/spice-buck-converter@1.0.0",
       "--model",
       "Qwen/Qwen2.5-Coder-7B-Instruct",
       "--serve-url",
@@ -222,7 +222,7 @@ describe("CLI RLVR Operational Subcommands (rlvr-ops)", () => {
       "--json",
     ]);
     assert.equal(recipeParsed.format, "prime-rl");
-    assert.equal(recipeParsed.envId, "ansatz/spice-buck-converter@1.0.0");
+    assert.equal(recipeParsed.envId, "modelscript/spice-buck-converter@1.0.0");
     assert.equal(recipeParsed.groupSize, 6);
     assert.equal(recipeParsed.maxTurns, 12);
     assert.equal(recipeParsed.json, true);

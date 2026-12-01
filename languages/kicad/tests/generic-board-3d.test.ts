@@ -5,8 +5,12 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { describe, it } from "node:test";
+import { fileURLToPath } from "node:url";
 import { kicadBoardToPcbLayout } from "../src/cad-bridge.js";
 import { parseKiCadBoard } from "../src/parser/kicad-parser.js";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const repoRoot = path.resolve(__dirname, "../../..");
 
 const GENERIC_STM32_KICAD_PCB = `(kicad_pcb (version 20240108) (generator "pcbnew")
   (general (thickness 1.6))
@@ -314,8 +318,8 @@ describe("Generic Multi-Layer & Curved-Outline KiCad -> WASM 3D PCBA Pipeline", 
   });
 
   it("enforces pure SE(3) WASM kernel naming and supports KiCad (model ...), .wrl assets, and F.Fab silhouettes", () => {
-    const kernelSrc = fs.readFileSync(path.resolve("packages/cad/assembly/pcb_kernel.ts"), "utf8");
-    const wrapperSrc = fs.readFileSync(path.resolve("packages/cad/src/ecad/pcb-wasm.ts"), "utf8");
+    const kernelSrc = fs.readFileSync(path.join(repoRoot, "packages/cad/assembly/pcb_kernel.ts"), "utf8");
+    const wrapperSrc = fs.readFileSync(path.join(repoRoot, "packages/cad/src/ecad/pcb-wasm.ts"), "utf8");
     for (const legacy of [
       "pcb_add_horiz_cylinder",
       "pcb_add_dipped_blob",

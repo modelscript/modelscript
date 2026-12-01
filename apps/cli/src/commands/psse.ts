@@ -657,17 +657,20 @@ export const PsseCommand: CommandModule<Record<string, unknown>, Record<string, 
           process.exit(1);
         }
         const expressMod = (await import("express")) as unknown as {
-          default?: () => { use(p: string, h: unknown): void; listen(pNum: number, cb: () => void): void };
+          default?: () => {
+            use(p: string, h: unknown): void;
+            listen(pNum: number, host: string, cb: () => void): void;
+          };
         };
         const createExpressApp =
           expressMod.default ??
           (expressMod as unknown as () => {
             use(p: string, h: unknown): void;
-            listen(pNum: number, cb: () => void): void;
+            listen(pNum: number, host: string, cb: () => void): void;
           });
         const app = createExpressApp();
         app.use("/api/v1", ee.createGatekeeperRouter());
-        app.listen(port, () => {
+        app.listen(port, "127.0.0.1", () => {
           console.log(`  ✔ Gatekeeper service listening at http://localhost:${port}/api/v1/grid-gatekeeper/health`);
         });
         return;

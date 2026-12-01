@@ -1134,7 +1134,7 @@ export const getPublicInstanceRules = async (): Promise<{ rules: AdminInstanceRu
 };
 
 export interface SetupTierPreset {
-  id: "tier0_local_dev" | "tier1_federated" | "tier2_corporate" | "tier3_flagship";
+  id: "local" | "federated" | "enterprise" | "flagship";
   label: string;
   description: string;
   registrationMode: "open" | "invite_only" | "domain_allowlist" | "closed";
@@ -1279,7 +1279,7 @@ export interface InstanceSetupStatus {
   airgapEnforced: boolean;
   settings: AdminInstanceSettings;
   preflight?: AdminPreflightResult | undefined;
-  presets: Record<"tier0_local_dev" | "tier1_federated" | "tier2_corporate" | "tier3_flagship", SetupTierPreset>;
+  presets: Record<"local" | "federated" | "enterprise" | "flagship", SetupTierPreset>;
 }
 
 export const getInstanceSetupStatus = async (): Promise<InstanceSetupStatus> => {
@@ -1296,7 +1296,7 @@ export const resetInstanceSetupWizard = async (): Promise<InstanceSetupStatus & 
 };
 
 export interface SetupCompletePayload {
-  profileTier?: "tier0_local_dev" | "tier1_federated" | "tier2_corporate" | "tier3_flagship";
+  profileTier?: "local" | "federated" | "enterprise" | "flagship";
   admin?: {
     username: string;
     email: string;

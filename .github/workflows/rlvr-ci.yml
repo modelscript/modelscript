@@ -6,7 +6,7 @@ on:
       - "packages/runtime/src/ml/rlvr-*"
       - "packages/rlvr-py/**"
       - "packages/examples/rlvr-*/**"
-      - "packages/editor/src/workbench/panels/AnsatzRlvrSandboxPanel.tsx"
+      - "packages/editor/src/workbench/panels/ModelScriptRlvrSandboxPanel.tsx"
       - "apps/cli/src/commands/rlvr*"
       - "apps/api/src/routes/rlvr.ts"
       - "apps/api/src/services/rlvr-publish-ci.ts"
@@ -17,7 +17,7 @@ on:
       - "packages/runtime/src/ml/rlvr-*"
       - "packages/rlvr-py/**"
       - "packages/examples/rlvr-*/**"
-      - "packages/editor/src/workbench/panels/AnsatzRlvrSandboxPanel.tsx"
+      - "packages/editor/src/workbench/panels/ModelScriptRlvrSandboxPanel.tsx"
       - "apps/cli/src/commands/rlvr*"
       - "apps/api/src/routes/rlvr.ts"
       - "apps/api/src/services/rlvr-publish-ci.ts"
@@ -44,10 +44,10 @@ jobs:
       - name: Enable Corepack (pnpm)
         run: corepack enable
 
-      - name: Setup Node.js 22
+      - name: Setup Node.js 24
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: "22"
+          node-version-file: ".nvmrc"
           cache: "pnpm"
 
       - name: Setup Python 3.11

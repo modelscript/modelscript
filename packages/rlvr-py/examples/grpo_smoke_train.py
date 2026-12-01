@@ -15,7 +15,7 @@ What it demonstrates:
      ``A_i = (r_i - mean) / (std + 1e-6)``, and performs a clipped
      GRPO policy-gradient update.
   4. Exports the final group rollout trace to ``--trace-out`` as JSONL directly
-     importable into ``AnsatzRlvrSandboxPanel`` in the ModelScript Ansatz Editor.
+     importable into ``ModelScriptRlvrSandboxPanel`` in the ModelScript Editor.
 
 Example:
   python3 packages/rlvr-py/examples/grpo_smoke_train.py \\
@@ -244,7 +244,7 @@ def export_group_trace_jsonl(
     gains_list: Sequence[tuple[float, float, float]],
     advantages: Sequence[float],
 ) -> None:
-    """Export a group of verdicts as JSONL directly importable into AnsatzRlvrSandboxPanel."""
+    """Export a group of verdicts as JSONL directly importable into ModelScriptRlvrSandboxPanel."""
     trace_out.parent.mkdir(parents=True, exist_ok=True)
     with trace_out.open("w", encoding="utf-8") as fh:
         for idx, (verdict, (kp, ki, kff), adv) in enumerate(
@@ -311,7 +311,7 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         type=Path,
         default=None,
         help="Optional path to write the final GRPO group rollout trace (.jsonl) "
-        "for AnsatzRlvrSandboxPanel replay.",
+        "for ModelScriptRlvrSandboxPanel replay.",
     )
     return parser.parse_args(argv)
 
@@ -406,7 +406,7 @@ def run_grpo_smoke(args: argparse.Namespace) -> int:
         )
         print(
             f"[GRPO] Exported {len(final_verdicts)} rollout traces to {args.trace_out} "
-            "(importable into AnsatzRlvrSandboxPanel)"
+            "(importable into ModelScriptRlvrSandboxPanel)"
         )
 
     return 0

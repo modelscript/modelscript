@@ -42,7 +42,7 @@
   ],
   "scripts": {
     "asbuild": "node scripts/build-pcb-wasm.js",
-    "build": "npm run asbuild && tsc",
+    "build": "pnpm run asbuild && tsc",
     "clean": "rimraf dist",
     "lint": "eslint src tests --no-warn-ignored",
     "test": "node ../../scripts/ci/test-runner.js",

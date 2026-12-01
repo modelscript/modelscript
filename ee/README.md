@@ -71,7 +71,7 @@ CI ([`.github/workflows/ci.yml`](../.github/workflows/ci.yml)) and Release ([`.g
 
 ```bash
 # Single container (physically excludes /app/ee)
-docker run -d -p 3000:3000 -e JWT_SECRET="$(openssl rand -hex 32)" ghcr.io/modelscript/api-ce:latest
+docker run -d -p 3001:3001 -e JWT_SECRET="$(openssl rand -hex 32)" ghcr.io/modelscript/api-ce:latest
 
 # Or full local stack via Docker Compose
 MSX_EDITION=ce JWT_SECRET="$(openssl rand -hex 32)" docker compose --profile standalone up -d

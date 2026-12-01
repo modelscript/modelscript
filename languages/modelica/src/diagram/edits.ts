@@ -1040,12 +1040,12 @@ function getPlacementEdit(lines: string[], classInstance: ModelicaClassInstance,
     if (Number.isFinite(x1) && Number.isFinite(x2)) {
       flipX = x1 > x2;
       if (Math.abs(x2 - x1) > 0) existingWidth = Math.abs(x2 - x1);
-      localMidX = (x1 + x2) / 2;
+      if (layerTrans?.extent) localMidX = (x1 + x2) / 2;
     }
     if (Number.isFinite(y1) && Number.isFinite(y2)) {
       flipY = y1 > y2;
       if (Math.abs(y2 - y1) > 0) existingHeight = Math.abs(y2 - y1);
-      localMidY = (y1 + y2) / 2;
+      if (layerTrans?.extent) localMidY = (y1 + y2) / 2;
     }
   }
   if (item.flipX !== undefined) flipX = Boolean(item.flipX);

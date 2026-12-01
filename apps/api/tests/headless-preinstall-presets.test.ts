@@ -16,22 +16,22 @@ import { resolveTierPreset } from "../src/util/tier-presets.js";
 
 test("Headless Preinstall & Deployment Presets", async (t) => {
   await t.test("resolveTierPreset resolves canonical names and aliases", () => {
-    assert.equal(resolveTierPreset("tier3_flagship")?.id, "tier3_flagship");
-    assert.equal(resolveTierPreset("flagship")?.id, "tier3_flagship");
-    assert.equal(resolveTierPreset("tier1_federated")?.id, "tier1_federated");
-    assert.equal(resolveTierPreset("federated")?.id, "tier1_federated");
-    assert.equal(resolveTierPreset("federated-lite")?.id, "tier1_federated");
-    assert.equal(resolveTierPreset("federated_lite")?.id, "tier1_federated");
-    assert.equal(resolveTierPreset("tier2_corporate")?.id, "tier2_corporate");
-    assert.equal(resolveTierPreset("corporate")?.id, "tier2_corporate");
-    assert.equal(resolveTierPreset("enterprise")?.id, "tier2_corporate");
-    assert.equal(resolveTierPreset("tier0_local_dev")?.id, "tier0_local_dev");
-    assert.equal(resolveTierPreset("standalone")?.id, "tier0_local_dev");
+    assert.equal(resolveTierPreset("tier3_flagship")?.id, "flagship");
+    assert.equal(resolveTierPreset("flagship")?.id, "flagship");
+    assert.equal(resolveTierPreset("tier1_federated")?.id, "federated");
+    assert.equal(resolveTierPreset("federated")?.id, "federated");
+    assert.equal(resolveTierPreset("federated-lite")?.id, "federated");
+    assert.equal(resolveTierPreset("federated_lite")?.id, "federated");
+    assert.equal(resolveTierPreset("tier2_corporate")?.id, "enterprise");
+    assert.equal(resolveTierPreset("corporate")?.id, "enterprise");
+    assert.equal(resolveTierPreset("enterprise")?.id, "enterprise");
+    assert.equal(resolveTierPreset("tier0_local_dev")?.id, "local");
+    assert.equal(resolveTierPreset("standalone")?.id, "local");
     assert.equal(resolveTierPreset("non_existent"), undefined);
     assert.equal(resolveTierPreset(null), undefined);
   });
 
-  await t.test("seedInitialAdmin with tier3_flagship configures flagship branding and locks wizard", async () => {
+  await t.test("seedInitialAdmin with flagship configures flagship branding and locks wizard", async () => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "preinstall-flagship-test-"));
     const dbPath = path.join(tmpDir, "db");
     const db = new LibraryDatabase(dbPath);
@@ -48,13 +48,13 @@ test("Headless Preinstall & Deployment Presets", async (t) => {
         username: "superadmin",
         email: "admin@modelscript.net",
         password: "StrongSecretFlagshipPassword123!",
-        preset: "tier3_flagship",
+        preset: "flagship",
       });
 
       assert.equal(seedResult.created, true);
       assert.equal(seedResult.username, "superadmin");
       assert.equal(seedResult.email, "admin@modelscript.net");
-      assert.equal(seedResult.presetApplied, "tier3_flagship");
+      assert.equal(seedResult.presetApplied, "flagship");
 
       // Verify setup status is locked and needsSetup is false
       const postStatus = db.getSetupStatus();
@@ -75,7 +75,7 @@ test("Headless Preinstall & Deployment Presets", async (t) => {
       const storage = new LibraryStorage(path.join(tmpDir, "storage"));
       app = createApp({ database: db, storage, seedStdlibOnBoot: false, enableWorkers: false });
       const completeRes = await request(app).post("/api/v1/setup/complete").send({
-        profileTier: "tier1_federated",
+        profileTier: "federated",
       });
       assert.equal(completeRes.status, 403);
 
@@ -102,7 +102,7 @@ test("Headless Preinstall & Deployment Presets", async (t) => {
     }
   });
 
-  await t.test("createApp with DEPLOYMENT_PRESET=tier3_flagship strictly blocks dev auto-seeding", async () => {
+  await t.test("createApp with DEPLOYMENT_PRESET=flagship strictly blocks dev auto-seeding", async () => {
     const origPreset = process.env["DEPLOYMENT_PRESET"];
     const origNodeEnv = process.env["NODE_ENV"];
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "flagship-no-seed-test-"));
@@ -111,7 +111,7 @@ test("Headless Preinstall & Deployment Presets", async (t) => {
     let app: ReturnType<typeof createApp> | undefined;
 
     try {
-      process.env["DEPLOYMENT_PRESET"] = "tier3_flagship";
+      process.env["DEPLOYMENT_PRESET"] = "flagship";
       // Even if NODE_ENV is omitted or not "production", flagship preset must NEVER seed dev data
       delete process.env["NODE_ENV"];
 
@@ -150,7 +150,7 @@ test("Headless Preinstall & Deployment Presets", async (t) => {
   });
 
   await t.test(
-    "createApp with DEPLOYMENT_PRESET=tier3_flagship and ALLOW_DEV_SEEDING=true enables mock data seeding in dev",
+    "createApp with DEPLOYMENT_PRESET=flagship and ALLOW_DEV_SEEDING=true enables mock data seeding in dev",
     async () => {
       const origPreset = process.env["DEPLOYMENT_PRESET"];
       const origAllowDev = process.env["ALLOW_DEV_SEEDING"];
@@ -161,7 +161,7 @@ test("Headless Preinstall & Deployment Presets", async (t) => {
       let app: ReturnType<typeof createApp> | undefined;
 
       try {
-        process.env["DEPLOYMENT_PRESET"] = "tier3_flagship";
+        process.env["DEPLOYMENT_PRESET"] = "flagship";
         process.env["ALLOW_DEV_SEEDING"] = "true";
         process.env["SEED_EXAMPLES"] = "false";
 
@@ -220,7 +220,7 @@ test("Headless Preinstall & Deployment Presets", async (t) => {
       });
 
       assert.equal(seedResult.created, true);
-      assert.equal(seedResult.presetApplied, "tier2_corporate");
+      assert.equal(seedResult.presetApplied, "enterprise");
 
       const settings = db.getInstanceSettings();
       assert.equal(settings.instanceName, "ModelScript Enterprise");

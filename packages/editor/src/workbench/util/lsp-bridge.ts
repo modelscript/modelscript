@@ -365,12 +365,10 @@ export async function onSimulationProgress(
 
 export async function simulate(uri: string, params: SimulateParams = {}): Promise<SimulateResult> {
   const opened = openedDocuments.get(uri);
-  const isPscad = /\.(pscx|pslx|pswx|psmx)$/i.test(uri) || opened?.languageId === "pscad";
-  const isKicad = /\.(kicad_pcb|kicad_sch)$/i.test(uri) || opened?.languageId === "kicad";
-  const isAtopile = /\.ato$/i.test(uri) || opened?.languageId === "atopile";
+  const isModelica = /\.(mo|mos|msim)$/i.test(uri) || opened?.languageId === "modelica";
 
   let effectiveClassName = params.className;
-  if (!effectiveClassName && !isPscad && !isKicad && !isAtopile) {
+  if (!effectiveClassName && isModelica) {
     if (hasActiveLspTransport()) {
       try {
         const listed = await listClasses();

@@ -273,7 +273,8 @@ export function checkPackageManifest(pkgJsonPath: string): Violation[] {
   // 1b. Validate "test" script uses universal test-runner.js
   if (scripts["test"]) {
     const testCmd = scripts["test"].trim();
-    const delegatedCmd = testCmd === "npm run test:unit" ? (scripts["test:unit"] ?? "") : testCmd;
+    const delegatedCmd =
+      testCmd === "npm run test:unit" || testCmd === "pnpm run test:unit" ? (scripts["test:unit"] ?? "") : testCmd;
     if (!delegatedCmd.includes("scripts/ci/test-runner.js")) {
       violations.push({
         file: relPath,
@@ -575,6 +576,40 @@ function checkCrossWorkspaceRules(packagePaths: string[]): Violation[] {
           message: `devDependency "${depName}" has version "${depVer}" but root package.json specifies "${expectedVer}". Run "npx tsx scripts/lint/lint-package-manifests.ts --sync".`,
         });
       }
+    }
+  }
+
+  // 7b. Ensure external dependencies and devDependencies have consistent version specs across workspaces
+  const externalVersions = new Map<string, Map<string, string[]>>();
+  for (const { relPath, pkg } of parsedManifests) {
+    for (const section of ["dependencies", "devDependencies"] as const) {
+      const map = (pkg[section] as Record<string, string> | undefined) || {};
+      for (const [depName, depVer] of Object.entries(map)) {
+        if (depName.startsWith("@modelscript/") || depVer.startsWith("workspace:")) continue;
+        let verMap = externalVersions.get(depName);
+        if (!verMap) {
+          verMap = new Map();
+          externalVersions.set(depName, verMap);
+        }
+        let files = verMap.get(depVer);
+        if (!files) {
+          files = [];
+          verMap.set(depVer, files);
+        }
+        files.push(relPath);
+      }
+    }
+  }
+  for (const [depName, verMap] of externalVersions.entries()) {
+    if (verMap.size > 1) {
+      const summary = Array.from(verMap.entries())
+        .map(([ver, files]) => `${ver} (${files.slice(0, 3).join(", ")}${files.length > 3 ? ", ..." : ""})`)
+        .join(" vs ");
+      violations.push({
+        file: "package.json",
+        rule: "cross-workspace-version-sync",
+        message: `External package "${depName}" has conflicting version specs across workspaces: ${summary}.`,
+      });
     }
   }
 

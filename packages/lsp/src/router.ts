@@ -44,7 +44,11 @@ export function registerAllLspProviders(context: LspContext): void {
     parserService.getDocumentTree.bind(parserService),
     () => parserService.getParser("sysml2"),
     () => parserService.isParserReady("sysml2"),
-    (ext, text) => {
+    (ext, text, languageId) => {
+      if (languageId) {
+        const directByLang = parserService.getParser(languageId)?.parse(text);
+        if (directByLang) return directByLang;
+      }
       const direct = parserService.sharedContext?.parse(ext, text) ?? parserService.getParserForUri(ext)?.parse(text);
       if (direct) return direct;
       const plugin = globalLanguageRegistry.getPluginForUri(`file:///dummy${ext}`);

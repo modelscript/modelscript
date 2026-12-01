@@ -405,4 +405,204 @@ describe("OMEdit Diagram Rendering Parity", () => {
     assert.strictEqual(dots.length, 1, "Expected 1 solder dot at (-42, -70)");
     assert.ok(Math.abs(dots[0]!.x - -42) < 0.5 && Math.abs(dots[0]!.y - -70) < 0.5);
   });
+
+  it("renders Torque Ellipse arcs with startAngle/endAngle/closure=None as open SVG paths (not full ellipses)", async () => {
+    const torqueClass: any = {
+      name: "Torque",
+      classKind: ModelicaClassKind.MODEL,
+      components: [],
+      annotation: (k: string) =>
+        k === "Icon"
+          ? {
+              coordinateSystem: {
+                preserveAspectRatio: true,
+                extent: [
+                  [-100, -100],
+                  [100, 100],
+                ],
+              },
+              graphics: [
+                {
+                  "@type": "Ellipse",
+                  extent: [
+                    [-100, -100],
+                    [100, 100],
+                  ],
+                  lineColor: [0, 0, 0],
+                  startAngle: 40,
+                  endAngle: 150,
+                  closure: "None",
+                  origin: [0, -40],
+                },
+                {
+                  "@type": "Ellipse",
+                  extent: [
+                    [-60, -60],
+                    [60, 60],
+                  ],
+                  lineColor: [0, 0, 0],
+                  startAngle: 40,
+                  endAngle: 140,
+                  closure: "None",
+                  origin: [0, -80],
+                },
+              ],
+            }
+          : null,
+    };
+
+    const root: any = {
+      name: "DriveTest",
+      classKind: ModelicaClassKind.MODEL,
+      components: [
+        {
+          name: "shoulderDrive",
+          classInstance: torqueClass,
+          annotation: (k: string) =>
+            k === "Placement"
+              ? {
+                  transformation: {
+                    extent: [
+                      [-50, 30],
+                      [-30, 50],
+                    ],
+                  },
+                }
+              : null,
+        },
+      ],
+      annotation: () => null,
+    };
+
+    const data = await buildDiagramData(root);
+    const node = data.nodes.find((n) => n.id === "shoulderDrive");
+    assert.ok(node, "shoulderDrive node should exist");
+    const serialized = JSON.stringify(node.markup);
+    assert.ok(!serialized.includes('"tagName":"ellipse"'), "Open arc Ellipse should not emit a full <ellipse>");
+    assert.ok(serialized.includes('"tagName":"path"'), "Open arc Ellipse should emit an SVG <path>");
+    assert.ok(serialized.includes(" A 100 100 0 0 0 "), "Outer Torque arc should have radius 100, sweep 0");
+    assert.ok(serialized.includes(" A 60 60 0 0 0 "), "Inner Torque arc should have radius 60, sweep 0");
+    assert.ok(!serialized.includes(" Z"), "EllipseClosure.None arc should not be closed with Z");
+  });
+
+  it("preserves connector extent flip and rotation for SVcontrol.u_m port", async () => {
+    const realInputClass: any = {
+      name: "RealInput",
+      classKind: ModelicaClassKind.CONNECTOR,
+      components: [],
+      annotation: (k: string) =>
+        k === "Icon"
+          ? {
+              coordinateSystem: {
+                extent: [
+                  [-100, -100],
+                  [100, 100],
+                ],
+              },
+              graphics: [
+                {
+                  "@type": "Polygon",
+                  points: [
+                    [-100, 100],
+                    [100, 0],
+                    [-100, -100],
+                  ],
+                  fillColor: [0, 0, 127],
+                  fillPattern: "Solid",
+                },
+              ],
+            }
+          : null,
+    };
+
+    const limPidClass: any = {
+      name: "LimPID",
+      classKind: ModelicaClassKind.BLOCK,
+      components: [
+        {
+          name: "u_m",
+          classInstance: realInputClass,
+          annotation: (k: string) =>
+            k === "Placement"
+              ? {
+                  transformation: {
+                    origin: [0, -120],
+                    extent: [
+                      [20, -20],
+                      [-20, 20],
+                    ],
+                    rotation: 270,
+                  },
+                }
+              : null,
+        },
+      ],
+      annotation: (k: string) =>
+        k === "Icon"
+          ? {
+              coordinateSystem: {
+                extent: [
+                  [-100, -100],
+                  [100, 100],
+                ],
+              },
+              graphics: [
+                {
+                  "@type": "Text",
+                  extent: [
+                    [-20, -20],
+                    [80, -60],
+                  ],
+                  textString: "%controllerType",
+                },
+              ],
+            }
+          : null,
+    };
+
+    const root: any = {
+      name: "PidTest",
+      classKind: ModelicaClassKind.MODEL,
+      components: [
+        {
+          name: "shoulderPid",
+          classInstance: limPidClass,
+          values: { controllerType: "Modelica.Blocks.Types.SimpleController.PID" },
+          annotation: (k: string) =>
+            k === "Placement"
+              ? {
+                  transformation: {
+                    extent: [
+                      [-100, 30],
+                      [-80, 50],
+                    ],
+                  },
+                }
+              : null,
+        },
+      ],
+      annotation: () => null,
+    };
+
+    const data = await buildDiagramData(root);
+    const node = data.nodes.find((n) => n.id === "shoulderPid");
+    assert.ok(node, "shoulderPid node should exist");
+    const ports = Array.isArray(node.ports) ? node.ports : (node.ports?.items ?? []);
+    const umPort = ports.find((p: any) => p.id === "u_m");
+    assert.ok(umPort, "u_m port should exist");
+    assert.strictEqual(umPort.args?.angle, -270, "u_m port should preserve rotation=-270 (270° CCW)");
+    const portSerialized = JSON.stringify(umPort.markup);
+    assert.ok(
+      portSerialized.includes("scale(-1, 1)"),
+      `u_m port with inverted extent {{20,-20},{-20,20}} should flip horizontally, got: ${portSerialized}`,
+    );
+
+    // Also verify %controllerType renders unqualified enum literal "PID"
+    const nodeSerialized = JSON.stringify(node.markup);
+    assert.ok(nodeSerialized.includes('"textContent":"PID"'), "Expected unqualified enum literal PID");
+    assert.ok(
+      !nodeSerialized.includes("SimpleController.PID"),
+      "Should not render full qualified enum path in %controllerType",
+    );
+  });
 });

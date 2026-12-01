@@ -48,8 +48,10 @@ function moveOrCopyDir(src: string, dest: string): void {
 }
 
 async function main(): Promise<void> {
-  // 1. Validate docs and clean dev-only public artifacts
+  // 1. Validate docs & blog and clean dev-only public artifacts
   await runCommand("check-docs", pnpmCmd, ["exec", "tsx", "scripts/check-docs.ts"]);
+  await runCommand("check-blog", pnpmCmd, ["exec", "tsx", "scripts/check-blog.ts"]);
+  await runCommand("gen-blog-og", pnpmCmd, ["exec", "tsx", "scripts/gen-blog-og.ts"]);
   fs.rmSync(publicLspDir, { recursive: true, force: true });
   fs.rmSync(publicEditorDir, { recursive: true, force: true });
   fs.rmSync(publicExamplesDir, { recursive: true, force: true });
@@ -66,7 +68,8 @@ async function main(): Promise<void> {
       }),
     ]);
 
-    // 3. Move staged editor assets into VitePress dist and stage LSP/WASM assets
+    // 3. Generate blog RSS/Atom feeds & social packs, move staged editor assets, and stage LSP/WASM assets
+    await runCommand("gen-blog-feeds", pnpmCmd, ["exec", "tsx", "scripts/gen-blog-feeds.ts"]);
     moveOrCopyDir(stagedEditorDir, distEditorDir);
     await runCommand("stage-lsp-assets", pnpmCmd, ["exec", "tsx", "scripts/stage-lsp-assets.ts", "--dist"]);
   } finally {

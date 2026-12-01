@@ -13,6 +13,13 @@ import type { JobQueue } from "../jobs.js";
 import type { LibraryStorage } from "../storage.js";
 import { indexSysmlFiles } from "./polyglot-doc-indexer.js";
 
+function isSeedNetworkDownloadAllowed(): boolean {
+  if (process.env["SEED_ALLOW_DOWNLOAD"] === "true") return true;
+  if (process.env["SEED_OFFLINE"] === "true") return false;
+  if (process.env["NODE_ENV"] === "test") return false;
+  return true;
+}
+
 function zipFolderToBuffer(dir: string, ignorePatterns: string[]): Promise<Buffer> {
   return new Promise((resolve, reject) => {
     const zipfile = new yazl.ZipFile();
@@ -261,7 +268,9 @@ async function buildMinlplibZipToBuffer(version: string, repoRoot?: string): Pro
           .sort()
           .slice(0, limit);
         for (const file of files) {
-          zipfile.addFile(path.join(fmtDir, file), `${fmt}/${file}`);
+          const fullPath = path.join(fmtDir, file);
+          if (fs.statSync(fullPath).size > 10 * 1024 * 1024) continue;
+          zipfile.addBuffer(fs.readFileSync(fullPath), `${fmt}/${file}`);
           added++;
         }
       }
@@ -275,8 +284,8 @@ async function buildMinlplibZipToBuffer(version: string, repoRoot?: string): Pro
     }
   }
 
-  // 2. Only hit minlplib.org if local cache was not present
-  if (added === 0)
+  // 2. Only hit minlplib.org if local cache was not present and network downloads are allowed
+  if (added === 0 && isSeedNetworkDownloadAllowed())
     try {
       const csvRes = await fetch("https://www.minlplib.org/instancedata.csv", { signal: AbortSignal.timeout(5000) });
       if (csvRes.ok) {
@@ -631,7 +640,7 @@ export async function seedPrepackagedLibraries(
         }
         continue;
       }
-      if (pkg.upstream?.url) {
+      if (isSeedNetworkDownloadAllowed() && pkg.upstream?.url) {
         console.log(
           `[Seed] Archive for ${pkg.name}@${pkg.version} not found locally on disk. Attempting on-the-fly download...`,
         );

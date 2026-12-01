@@ -2,7 +2,7 @@
 
 import { exportCanvasToSvg } from "@modelscript/canvas";
 import { Router } from "express";
-import { optionalAuth } from "../middleware/auth-middleware.js";
+import { optionalAuth, requireAuth } from "../middleware/auth-middleware.js";
 import { defaultCanvasRoomManager, type CanvasRoomManager } from "../services/canvas-collab-service.js";
 
 /**
@@ -19,7 +19,7 @@ export function canvasRouter(manager: CanvasRoomManager = defaultCanvasRoomManag
   });
 
   /** Create a new spatial canvas board (empty or canonical 6-artifact demo) */
-  router.post("/", (req, res) => {
+  router.post("/", requireAuth, (req, res) => {
     const body = (req.body ?? {}) as Record<string, unknown>;
     const rawId = typeof body["id"] === "string" && body["id"].trim() ? body["id"].trim() : `board_${Date.now()}`;
     const rawName =
@@ -46,8 +46,8 @@ export function canvasRouter(manager: CanvasRoomManager = defaultCanvasRoomManag
   });
 
   /** Validate and persist/broadcast a full `.mscanvas` document update */
-  router.put("/:boardId", (req, res) => {
-    const boardId = req.params["boardId"];
+  router.put("/:boardId", requireAuth, (req, res) => {
+    const boardId = typeof req.params["boardId"] === "string" ? req.params["boardId"] : "";
     if (!boardId) {
       res.status(400).json({ error: "Missing boardId" });
       return;

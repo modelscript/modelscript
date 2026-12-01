@@ -252,7 +252,7 @@ export class MailerService {
     this.defaultFrom =
       options?.defaultFrom || process.env["EMAIL_FROM"] || "ModelScript Network Security <noreply@modelscript.net>";
     this.publicUrl =
-      options?.publicUrl || process.env["PUBLIC_URL"] || process.env["FRONTEND_URL"] || "https://hub.modelscript.org";
+      options?.publicUrl || process.env["PUBLIC_URL"] || process.env["FRONTEND_URL"] || "https://modelscript.net";
   }
 
   public configure(config: MailerRuntimeConfig): void {

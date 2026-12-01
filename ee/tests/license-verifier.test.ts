@@ -134,4 +134,51 @@ describe("Enterprise Ed25519 Offline License Verifier", () => {
     assert.equal(res.valid, false);
     assert.equal(res.mode, "invalid");
   });
+
+  it("B-11: verifies against compiled-in PRODUCTION_ENTERPRISE_PUBLIC_KEY_PEM in production when MSX_LICENSE_PUBLIC_KEY is unset", () => {
+    const prevNodeEnv = process.env["NODE_ENV"];
+    const prevEnforce = process.env["MSX_LICENSE_ENFORCE"];
+    const prevPubKey = process.env["MSX_LICENSE_PUBLIC_KEY"];
+    process.env["NODE_ENV"] = "production";
+    process.env["MSX_LICENSE_ENFORCE"] = "true";
+    delete process.env["MSX_LICENSE_PUBLIC_KEY"];
+
+    try {
+      const token = signEnterpriseLicense(
+        {
+          sub: "prod-test-org",
+          org: "Prod Test Org",
+          tier: "appliance",
+          seats: 10,
+          features: ["airgap_compliance"],
+          exp: nowSec + 3600,
+        },
+        privateKeyPem,
+      );
+
+      // Should attempt Ed25519 signature verification against PRODUCTION_ENTERPRISE_PUBLIC_KEY_PEM
+      // rather than failing with "Explicit publicKeyPem or MSX_LICENSE_PUBLIC_KEY is required".
+      const prodDefaultRes = verifyEnterpriseLicense(token, { nowSeconds: nowSec });
+      assert.equal(prodDefaultRes.valid, false);
+      assert.equal(prodDefaultRes.mode, "invalid");
+      assert.equal(prodDefaultRes.reason, "Cryptographic Ed25519 signature verification failed.");
+
+      // Explicit publicKeyPem option and MSX_LICENSE_PUBLIC_KEY env var still work in strict production mode.
+      const explicitOptionRes = verifyEnterpriseLicense(token, { publicKeyPem, nowSeconds: nowSec });
+      assert.equal(explicitOptionRes.valid, true);
+      assert.equal(explicitOptionRes.mode, "licensed");
+
+      process.env["MSX_LICENSE_PUBLIC_KEY"] = publicKeyPem;
+      const explicitEnvRes = verifyEnterpriseLicense(token, { nowSeconds: nowSec });
+      assert.equal(explicitEnvRes.valid, true);
+      assert.equal(explicitEnvRes.mode, "licensed");
+    } finally {
+      if (prevNodeEnv === undefined) delete process.env["NODE_ENV"];
+      else process.env["NODE_ENV"] = prevNodeEnv;
+      if (prevEnforce === undefined) delete process.env["MSX_LICENSE_ENFORCE"];
+      else process.env["MSX_LICENSE_ENFORCE"] = prevEnforce;
+      if (prevPubKey === undefined) delete process.env["MSX_LICENSE_PUBLIC_KEY"];
+      else process.env["MSX_LICENSE_PUBLIC_KEY"] = prevPubKey;
+    }
+  });
 });

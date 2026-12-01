@@ -72,52 +72,48 @@ runs:
         scp scripts/ops/*.sh "${SSH_TARGET}:${TARGET_DIR}/scripts/"
         ssh "$SSH_TARGET" "chmod +x '${TARGET_DIR}'/scripts/ops/*.sh '${TARGET_DIR}'/scripts/*.sh"
 
-        # 4. Bootstrap / update .env.production from GitHub secrets
-        if [ -n "${PROD_ENV_FILE:-}" ]; then
-          printf '%s\n' "$PROD_ENV_FILE" | ssh "$SSH_TARGET" "cat > '${TARGET_DIR}/.env.production' && chmod 600 '${TARGET_DIR}/.env.production'"
-        fi
-
-        if [ -n "${OAUTH_GITHUB_CLIENT_ID:-}" ] || [ -n "${GITLAB_CLIENT_ID:-}" ]; then
-          {
-            [ -n "${OAUTH_GITHUB_CLIENT_ID:-}" ] && printf 'GITHUB_CLIENT_ID=%s\n' "$OAUTH_GITHUB_CLIENT_ID"
-            [ -n "${OAUTH_GITHUB_CLIENT_SECRET:-}" ] && printf 'GITHUB_CLIENT_SECRET=%s\n' "$OAUTH_GITHUB_CLIENT_SECRET"
-            [ -n "${GITLAB_CLIENT_ID:-}" ] && printf 'GITLAB_CLIENT_ID=%s\n' "$GITLAB_CLIENT_ID"
-            [ -n "${GITLAB_CLIENT_SECRET:-}" ] && printf 'GITLAB_CLIENT_SECRET=%s\n' "$GITLAB_CLIENT_SECRET"
-          } | ssh "$SSH_TARGET" "touch '${TARGET_DIR}/.env.production' && chmod 600 '${TARGET_DIR}/.env.production' && (grep -v -E '^(GITHUB_CLIENT_ID|GITHUB_CLIENT_SECRET|GITLAB_CLIENT_ID|GITLAB_CLIENT_SECRET)=' '${TARGET_DIR}/.env.production' > '${TARGET_DIR}/.env.production.tmp' || true) && cat - >> '${TARGET_DIR}/.env.production.tmp' && mv '${TARGET_DIR}/.env.production.tmp' '${TARGET_DIR}/.env.production'"
-        fi
-
-        if [ -n "${RESEND_API_KEY:-}" ]; then
-          printf '%s' "$RESEND_API_KEY" | ssh "$SSH_TARGET" "
-            touch '${TARGET_DIR}/.env.production' &&
-            chmod 600 '${TARGET_DIR}/.env.production' &&
-            (grep -v '^RESEND_API_KEY=' '${TARGET_DIR}/.env.production' > '${TARGET_DIR}/.env.production.tmp' || true) &&
-            mv '${TARGET_DIR}/.env.production.tmp' '${TARGET_DIR}/.env.production' &&
-            printf 'RESEND_API_KEY=%s\n' \"\$(cat)\" >> '${TARGET_DIR}/.env.production'
-          "
-        fi
-
-        if [ -n "${ADMIN_INIT_PASSWORD:-}" ]; then
-          printf '%s' "$ADMIN_INIT_PASSWORD" | ssh "$SSH_TARGET" "
-            touch '${TARGET_DIR}/.env.production' &&
-            chmod 600 '${TARGET_DIR}/.env.production' &&
-            (grep -v '^ADMIN_INIT_PASSWORD=' '${TARGET_DIR}/.env.production' > '${TARGET_DIR}/.env.production.tmp' || true) &&
-            mv '${TARGET_DIR}/.env.production.tmp' '${TARGET_DIR}/.env.production' &&
-            printf 'ADMIN_INIT_PASSWORD=%s\n' \"\$(cat)\" >> '${TARGET_DIR}/.env.production'
-          "
-        fi
-
-        if [ -n "${STRIPE_SECRET_KEY:-}" ] || [ -n "${STRIPE_WEBHOOK_SECRET:-}" ] || [ -n "${STRIPE_PRICE_PRO_MONTHLY:-}" ] || [ -n "${STRIPE_PRICE_PRO_ANNUAL:-}" ] || [ -n "${STRIPE_PRICE_TEAM_MONTHLY:-}" ] || [ -n "${STRIPE_PRICE_TEAM_ANNUAL:-}" ] || [ -n "${VAPID_PUBLIC_KEY:-}" ] || [ -n "${VAPID_PRIVATE_KEY:-}" ]; then
-          {
-            [ -n "${STRIPE_SECRET_KEY:-}" ] && printf 'STRIPE_SECRET_KEY=%s\n' "$STRIPE_SECRET_KEY"
-            [ -n "${STRIPE_WEBHOOK_SECRET:-}" ] && printf 'STRIPE_WEBHOOK_SECRET=%s\n' "$STRIPE_WEBHOOK_SECRET"
-            [ -n "${STRIPE_PRICE_PRO_MONTHLY:-}" ] && printf 'STRIPE_PRICE_PRO_MONTHLY=%s\n' "$STRIPE_PRICE_PRO_MONTHLY"
-            [ -n "${STRIPE_PRICE_PRO_ANNUAL:-}" ] && printf 'STRIPE_PRICE_PRO_ANNUAL=%s\n' "$STRIPE_PRICE_PRO_ANNUAL"
-            [ -n "${STRIPE_PRICE_TEAM_MONTHLY:-}" ] && printf 'STRIPE_PRICE_TEAM_MONTHLY=%s\n' "$STRIPE_PRICE_TEAM_MONTHLY"
-            [ -n "${STRIPE_PRICE_TEAM_ANNUAL:-}" ] && printf 'STRIPE_PRICE_TEAM_ANNUAL=%s\n' "$STRIPE_PRICE_TEAM_ANNUAL"
-            [ -n "${VAPID_PUBLIC_KEY:-}" ] && printf 'VAPID_PUBLIC_KEY=%s\n' "$VAPID_PUBLIC_KEY"
-            [ -n "${VAPID_PRIVATE_KEY:-}" ] && printf 'VAPID_PRIVATE_KEY=%s\n' "$VAPID_PRIVATE_KEY"
-          } | ssh "$SSH_TARGET" "touch '${TARGET_DIR}/.env.production' && chmod 600 '${TARGET_DIR}/.env.production' && (grep -v -E '^(STRIPE_SECRET_KEY|STRIPE_WEBHOOK_SECRET|STRIPE_PRICE_PRO_MONTHLY|STRIPE_PRICE_PRO_ANNUAL|STRIPE_PRICE_TEAM_MONTHLY|STRIPE_PRICE_TEAM_ANNUAL|VAPID_PUBLIC_KEY|VAPID_PRIVATE_KEY)=' '${TARGET_DIR}/.env.production' > '${TARGET_DIR}/.env.production.tmp' || true) && cat - >> '${TARGET_DIR}/.env.production.tmp' && mv '${TARGET_DIR}/.env.production.tmp' '${TARGET_DIR}/.env.production'"
-        fi
+        # 4. Generate .env.production from flagship defaults + individual GitHub Secrets
+        {
+          printf 'NODE_ENV=production\n'
+          printf 'PORT=3001\n'
+          printf 'PUBLIC_DOMAIN=modelscript.net\n'
+          printf 'DOCS_DOMAIN=modelscript.org\n'
+          printf 'PUBLIC_URL=https://modelscript.net\n'
+          printf 'CORS_ALLOWED_ORIGINS=https://modelscript.net,https://modelscript.org\n'
+          printf 'DEPLOYMENT_PRESET=flagship\n'
+          printf 'MSX_EDITION=ee\n'
+          printf 'MSX_LICENSE_ENFORCE=true\n'
+          printf 'MSX_REGISTRATION_MODE=invite_only\n'
+          printf 'AUTO_SEED_ADMIN=true\n'
+          printf 'ADMIN_INIT_USERNAME=admin\n'
+          printf 'ADMIN_INIT_EMAIL=admin@modelscript.net\n'
+          printf 'SEED_STDLIB_ON_BOOT=true\n'
+          printf 'STDLIB_PACKS=modelica\n'
+          printf 'EMAIL_DRIVER=resend\n'
+          printf 'EMAIL_FROM=ModelScript Network <noreply@modelscript.net>\n'
+          [ -n "${JWT_SECRET:-}" ] && printf 'JWT_SECRET=%s\n' "$JWT_SECRET"
+          [ -n "${TOTP_ENCRYPTION_KEY:-}" ] && printf 'TOTP_ENCRYPTION_KEY=%s\n' "$TOTP_ENCRYPTION_KEY"
+          [ -n "${BOT_SECRET_ENCRYPTION_KEY:-}" ] && printf 'BOT_SECRET_ENCRYPTION_KEY=%s\n' "$BOT_SECRET_ENCRYPTION_KEY"
+          [ -n "${MSX_LICENSE_KEY:-}" ] && printf 'MSX_LICENSE_KEY=%s\n' "$MSX_LICENSE_KEY"
+          [ -n "${CLOUDFLARE_TUNNEL_TOKEN:-}" ] && printf 'CLOUDFLARE_TUNNEL_TOKEN=%s\n' "$CLOUDFLARE_TUNNEL_TOKEN"
+          [ -n "${ADMIN_INIT_PASSWORD:-}" ] && printf 'ADMIN_INIT_PASSWORD=%s\n' "$ADMIN_INIT_PASSWORD"
+          [ -n "${RESEND_API_KEY:-}" ] && printf 'RESEND_API_KEY=%s\n' "$RESEND_API_KEY"
+          [ -n "${OAUTH_GITHUB_CLIENT_ID:-}" ] && printf 'GITHUB_CLIENT_ID=%s\n' "$OAUTH_GITHUB_CLIENT_ID"
+          [ -n "${OAUTH_GITHUB_CLIENT_SECRET:-}" ] && printf 'GITHUB_CLIENT_SECRET=%s\n' "$OAUTH_GITHUB_CLIENT_SECRET"
+          [ -n "${GITLAB_CLIENT_ID:-}" ] && printf 'GITLAB_CLIENT_ID=%s\n' "$GITLAB_CLIENT_ID"
+          [ -n "${GITLAB_CLIENT_SECRET:-}" ] && printf 'GITLAB_CLIENT_SECRET=%s\n' "$GITLAB_CLIENT_SECRET"
+          [ -n "${STRIPE_SECRET_KEY:-}" ] && printf 'STRIPE_SECRET_KEY=%s\n' "$STRIPE_SECRET_KEY"
+          [ -n "${STRIPE_WEBHOOK_SECRET:-}" ] && printf 'STRIPE_WEBHOOK_SECRET=%s\n' "$STRIPE_WEBHOOK_SECRET"
+          [ -n "${STRIPE_PRICE_PRO_MONTHLY:-}" ] && printf 'STRIPE_PRICE_PRO_MONTHLY=%s\n' "$STRIPE_PRICE_PRO_MONTHLY"
+          [ -n "${STRIPE_PRICE_PRO_ANNUAL:-}" ] && printf 'STRIPE_PRICE_PRO_ANNUAL=%s\n' "$STRIPE_PRICE_PRO_ANNUAL"
+          [ -n "${STRIPE_PRICE_TEAM_MONTHLY:-}" ] && printf 'STRIPE_PRICE_TEAM_MONTHLY=%s\n' "$STRIPE_PRICE_TEAM_MONTHLY"
+          [ -n "${STRIPE_PRICE_TEAM_ANNUAL:-}" ] && printf 'STRIPE_PRICE_TEAM_ANNUAL=%s\n' "$STRIPE_PRICE_TEAM_ANNUAL"
+          [ -n "${VAPID_PUBLIC_KEY:-}" ] && printf 'VAPID_PUBLIC_KEY=%s\n' "$VAPID_PUBLIC_KEY"
+          [ -n "${VAPID_PRIVATE_KEY:-}" ] && printf 'VAPID_PRIVATE_KEY=%s\n' "$VAPID_PRIVATE_KEY"
+          [ -n "${TURNSTILE_SITE_KEY:-}" ] && printf 'TURNSTILE_SITE_KEY=%s\n' "$TURNSTILE_SITE_KEY"
+          [ -n "${TURNSTILE_SECRET_KEY:-}" ] && printf 'TURNSTILE_SECRET_KEY=%s\n' "$TURNSTILE_SECRET_KEY"
+          printf 'LEAD_INQUIRY_EMAIL=%s\n' "${LEAD_INQUIRY_EMAIL:-sales@modelscript.org}"
+        } | ssh "$SSH_TARGET" "cat > '${TARGET_DIR}/.env.production.tmp' && chmod 600 '${TARGET_DIR}/.env.production.tmp' && mv '${TARGET_DIR}/.env.production.tmp' '${TARGET_DIR}/.env.production'"
 
         # 5. Authenticate host to GHCR over stdin (avoid exposing token in remote shell args)
         printf '%s' "$GHCR_TOKEN" | ssh "$SSH_TARGET" "docker login ghcr.io -u '${GHCR_ACTOR}' --password-stdin"

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { FileCodeIcon, GlobeIcon, LockIcon } from "@primer/octicons-react";
+import { FileCodeIcon, GlobeIcon } from "@primer/octicons-react";
 import { Button, Dialog, Flash } from "@primer/react";
 import React, { useState } from "react";
 import { createRepo } from "../../../api/social";
@@ -35,7 +35,6 @@ export const CreateNetworkRepoModal: React.FC<CreateNetworkRepoModalProps> = ({
   const [repoName, setRepoName] = useState(defaultSlug);
   const [description, setDescription] = useState(`Simulation model for ${currentTitle} built with ModelScript.`);
   const [branch, setBranch] = useState("main");
-  const [isPrivate, setIsPrivate] = useState(false);
   const [commitCurrentModel, setCommitCurrentModel] = useState(true);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -69,7 +68,7 @@ export const CreateNetworkRepoModal: React.FC<CreateNetworkRepoModalProps> = ({
         external_repo_id: repoFullName,
         default_branch: branch.trim() || "main",
         description: description.trim() || undefined,
-        is_private: isPrivate ? 1 : 0,
+        is_private: 0,
       });
 
       if (commitCurrentModel) {
@@ -214,67 +213,25 @@ export const CreateNetworkRepoModal: React.FC<CreateNetworkRepoModalProps> = ({
           />
         </div>
 
-        {/* Visibility Options */}
-        <div style={{ display: "flex", gap: "12px" }}>
-          <label
-            style={{
-              flex: 1,
-              display: "flex",
-              alignItems: "flex-start",
-              gap: "8px",
-              padding: "10px",
-              borderRadius: "6px",
-              border: `1px solid ${!isPrivate ? "var(--ms-brand)" : "var(--ms-border, var(--color-border-default))"}`,
-              backgroundColor: !isPrivate ? "var(--ms-brand-soft)" : "transparent",
-              cursor: "pointer",
-            }}
-          >
-            <input
-              type="radio"
-              name="visibility"
-              checked={!isPrivate}
-              onChange={() => setIsPrivate(false)}
-              style={{ marginTop: 2 }}
-            />
-            <div>
-              <div style={{ fontSize: "12px", fontWeight: 600, display: "flex", alignItems: "center", gap: 5 }}>
-                <GlobeIcon size={13} /> Public
-              </div>
-              <div style={{ fontSize: "11px", color: "var(--color-fg-muted)", marginTop: 2 }}>
-                Anyone in the community can view and fork this model
-              </div>
+        {/* Public-Only Visibility Notice */}
+        <div
+          style={{
+            display: "flex",
+            alignItems: "flex-start",
+            gap: "8px",
+            padding: "10px",
+            borderRadius: "6px",
+            border: "1px solid var(--ms-brand)",
+            backgroundColor: "var(--ms-brand-soft)",
+          }}
+        >
+          <GlobeIcon size={14} />
+          <div>
+            <div style={{ fontSize: "12px", fontWeight: 600 }}>Public Repository</div>
+            <div style={{ fontSize: "11px", color: "var(--color-fg-muted)", marginTop: 2 }}>
+              All repositories on ModelScript Network are public with no expectation of privacy.
             </div>
-          </label>
-
-          <label
-            style={{
-              flex: 1,
-              display: "flex",
-              alignItems: "flex-start",
-              gap: "8px",
-              padding: "10px",
-              borderRadius: "6px",
-              border: `1px solid ${isPrivate ? "var(--ms-brand)" : "var(--ms-border, var(--color-border-default))"}`,
-              backgroundColor: isPrivate ? "var(--ms-brand-soft)" : "transparent",
-              cursor: "pointer",
-            }}
-          >
-            <input
-              type="radio"
-              name="visibility"
-              checked={isPrivate}
-              onChange={() => setIsPrivate(true)}
-              style={{ marginTop: 2 }}
-            />
-            <div>
-              <div style={{ fontSize: "12px", fontWeight: 600, display: "flex", alignItems: "center", gap: 5 }}>
-                <LockIcon size={13} /> Private
-              </div>
-              <div style={{ fontSize: "11px", color: "var(--color-fg-muted)", marginTop: 2 }}>
-                Only you and workspace collaborators can view
-              </div>
-            </div>
-          </label>
+          </div>
         </div>
 
         {/* Commit Checkbox */}

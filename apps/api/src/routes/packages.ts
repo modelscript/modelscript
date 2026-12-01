@@ -33,6 +33,7 @@ import { parsePackageMo } from "../util/package-mo.js";
 import { scanPackageArchive } from "../util/package-scanner.js";
 import { verifyPackageReleaseSignature } from "../util/package-signature.js";
 import { renderPolyglotClassDiagramSvg } from "../util/polyglot-doc-indexer.js";
+import { buildSpacePackageArchive, resolveInstallableSpace } from "../util/space-as-package.js";
 import { extractManifestFromZip, extractPackageMoFromZip } from "../util/zip.js";
 import { isValidPackageName, packagesAdminRouter } from "./packages-admin.js";
 import {
@@ -43,7 +44,7 @@ import {
 } from "./packages-compliance.js";
 
 function getUpstreamRegistries(): string[] {
-  const envList = process.env["UPSTREAM_REGISTRIES"] || process.env["UPSTREAM_HUB"] || "https://hub.modelscript.org";
+  const envList = process.env["UPSTREAM_REGISTRIES"] || process.env["UPSTREAM_HUB"] || "https://modelscript.net";
   return envList
     .split(/[,\s]+/)
     .map((s) => s.trim().replace(/\/+$/, ""))
@@ -61,7 +62,7 @@ function safeUpstreamRegistryUrl(baseRegistry: string, subpath: string): URL {
 }
 
 function safeUpstreamUrl(pathname: string): URL {
-  const primary = getUpstreamRegistries()[0] || "https://hub.modelscript.org";
+  const primary = getUpstreamRegistries()[0] || "https://modelscript.net";
   return safeUpstreamRegistryUrl(primary, pathname);
 }
 
@@ -545,6 +546,28 @@ export function packagesRouter(storage: LibraryStorage, jobQueue: JobQueue, data
     }
 
     if (versions.length === 0) {
+      // Spaces act as first-class installable packages under @namespace/slug (or @namespace/@slug)
+      const resolvedSpace = resolveInstallableSpace(database, name, req.user?.id, req.user?.role === "admin");
+      if (resolvedSpace) {
+        res.json({
+          name: resolvedSpace.canonicalPackageName,
+          versions: [resolvedSpace.version],
+          releases: [
+            {
+              version: resolvedSpace.version,
+              isYanked: false,
+              yankReason: null,
+              isDeprecated: false,
+              deprecationReason: null,
+              publishedAt: resolvedSpace.space.created_at ?? null,
+            },
+          ],
+          kind: "space",
+          spaceId: resolvedSpace.space.id,
+        });
+        return;
+      }
+
       // FEDERATION: Proxy list from origin federated node (if specified) then configured upstream registries
       const candidates = getFederatedUpstreamCandidates(remoteNode, remotePackageName, name);
       for (const { registry: reg, pkgName } of candidates) {
@@ -985,6 +1008,26 @@ export function packagesRouter(storage: LibraryStorage, jobQueue: JobQueue, data
 
       const file = storage.read(name, version);
       if (!file) {
+        // Spaces act as first-class installable packages
+        const resolvedSpace = resolveInstallableSpace(database, name, req.user?.id, req.user?.role === "admin");
+        if (resolvedSpace && (version === resolvedSpace.version || version === "0.1.0")) {
+          const archive = buildSpacePackageArchive(database, resolvedSpace.space, version);
+          res.json({
+            name: resolvedSpace.canonicalPackageName,
+            version,
+            kind: "space",
+            spaceId: resolvedSpace.space.id,
+            description: resolvedSpace.space.tagline || resolvedSpace.space.description || resolvedSpace.space.name,
+            size: archive.buffer.length,
+            sha256: archive.sha256,
+            fileCount: archive.fileCount,
+            files: archive.files,
+            homepage: `https://modelscript.net/@${resolvedSpace.namespace}/@${resolvedSpace.slug}`,
+            publishedAt: resolvedSpace.space.created_at ?? null,
+          });
+          return;
+        }
+
         // FEDERATION: Proxy metadata from origin federated node (if specified) then configured upstream registries
         const candidates = getFederatedUpstreamCandidates(remoteNode, remotePackageName, name);
         for (const { registry: reg, pkgName } of candidates) {
@@ -1382,6 +1425,20 @@ export function packagesRouter(storage: LibraryStorage, jobQueue: JobQueue, data
       const safeFileBase = `${name}-${version}`.replace(/[^a-zA-Z0-9._-]/g, "_");
       const file = await storage.readAsync(name, version);
       if (!file) {
+        // Spaces act as first-class installable packages — bundle the Space Git Vault on the fly
+        const resolvedSpace = resolveInstallableSpace(database, name, req.user?.id, req.user?.role === "admin");
+        if (resolvedSpace && (version === resolvedSpace.version || version === "0.1.0")) {
+          const archive = buildSpacePackageArchive(database, resolvedSpace.space, version);
+          res.setHeader("Content-Type", "application/zip");
+          res.setHeader("Content-Length", String(archive.buffer.length));
+          res.setHeader("Content-Disposition", `attachment; filename="${safeFileBase}.zip"`);
+          res.setHeader("ETag", `"sha256:${archive.sha256}"`);
+          res.setHeader("X-Content-SHA256", archive.sha256);
+          res.setHeader("X-ModelScript-Package-Kind", "space");
+          res.send(archive.buffer);
+          return;
+        }
+
         if (process.env["AIRGAP_ENFORCED"] === "true") {
           res.status(404).json({ error: `Library ${name}@${version} not found locally (air-gapped mode enforced)` });
           return;

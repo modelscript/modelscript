@@ -143,7 +143,7 @@ test("serializeMlReleaseActivity and parseInboundMlControlPlaneActivity round-tr
     assert.ok(ctx.includes("https://w3id.org/security/data-integrity/v1"));
     const nsObj = ctx.find((entry) => typeof entry === "object" && entry !== null) as
       Record<string, unknown> | undefined;
-    assert.equal(nsObj?.["modelscript"], MODELSCRIPT_CONTROL_PLANE_NS);
+    assert.equal(nsObj?.["msnet"], MODELSCRIPT_CONTROL_PLANE_NS);
 
     const parsed = parseInboundMlControlPlaneActivity(activity);
     assert.equal(parsed.matched, true);

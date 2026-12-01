@@ -33,16 +33,16 @@ const ALL_10_FAMILIES = [
 ] as const;
 
 const NEW_5_ENV_IDS = [
-  "ansatz/modelica-thermal-hvac@1.0.0",
-  "ansatz/modelica-suspension-damper@1.0.0",
-  "ansatz/spice-active-lowpass@1.0.0",
-  "ansatz/spice-ldo-regulator@1.0.0",
-  "ansatz/cad-heatsink-fins@1.0.0",
+  "modelscript/modelica-thermal-hvac@1.0.0",
+  "modelscript/modelica-suspension-damper@1.0.0",
+  "modelscript/spice-active-lowpass@1.0.0",
+  "modelscript/spice-ldo-regulator@1.0.0",
+  "modelscript/cad-heatsink-fins@1.0.0",
 ] as const;
 
 describe("@modelscript/rlvr-core benchmark & tree-search fork extensions", () => {
   it("supports read_file on public files while blocking missing, path-traversal, and hidden files", async () => {
-    const env = new RlvrEnvironment("ansatz/modelica-pid-control@1.0.0", 42);
+    const env = new RlvrEnvironment("modelscript/modelica-pid-control@1.0.0", 42);
 
     const readOk = await env.step({ type: "read_file", path: "Controller.mo" });
     assert.equal(readOk.ok, true);
@@ -72,7 +72,7 @@ describe("@modelscript/rlvr-core benchmark & tree-search fork extensions", () =>
   });
 
   it("supports apply_patch via exact search/replace and unified diff, and rejects invalid/read-only/hidden patches", async () => {
-    const env = new RlvrEnvironment("ansatz/modelica-pid-control@1.0.0", 42);
+    const env = new RlvrEnvironment("modelscript/modelica-pid-control@1.0.0", 42);
 
     // 1) Search/replace success
     const srObs = await env.step({
@@ -151,7 +151,7 @@ describe("@modelscript/rlvr-core benchmark & tree-search fork extensions", () =>
   });
 
   it("supports clone() workspace isolation and serializable snapshotState() / restoreState()", async () => {
-    const parent = new RlvrEnvironment("ansatz/spice-buck-converter@1.0.0", 17);
+    const parent = new RlvrEnvironment("modelscript/spice-buck-converter@1.0.0", 17);
     await parent.step({
       type: "apply_patch",
       path: "buck_design.sp",
@@ -162,7 +162,7 @@ describe("@modelscript/rlvr-core benchmark & tree-search fork extensions", () =>
 
     // Branch A: mutate clone and submit
     const cloneA = parent.clone();
-    const solution = getRlvrReferenceSolution("ansatz/spice-buck-converter@1.0.0", 17);
+    const solution = getRlvrReferenceSolution("modelscript/spice-buck-converter@1.0.0", 17);
     await cloneA.step({ type: "edit_file", path: "buck_design.sp", content: solution });
     const submitA = await cloneA.step({ type: "submit" });
     assert.equal(submitA.ok, true);
@@ -180,7 +180,7 @@ describe("@modelscript/rlvr-core benchmark & tree-search fork extensions", () =>
     assert.equal(cloneA.toTraceJson().finalFiles["buck_design.sp"], solution);
 
     // Restore serialized snapshotState onto a fresh environment
-    const restored = new RlvrEnvironment("ansatz/spice-buck-converter@1.0.0", 999);
+    const restored = new RlvrEnvironment("modelscript/spice-buck-converter@1.0.0", 999);
     restored.restoreState(JSON.parse(savedStateJson) as RlvrEnvironmentState);
     assert.equal(restored.getSpec().seed, 17);
     assert.ok(restored.getPublicFile("buck_design.sp")?.includes(".PARAM DUTY=0.33"));
@@ -188,7 +188,7 @@ describe("@modelscript/rlvr-core benchmark & tree-search fork extensions", () =>
   });
 
   it("exposes standard OpenAI function-calling tool schemas for all 6 RLVR actions", () => {
-    const env = new RlvrEnvironment("ansatz/modelica-pid-control@1.0.0", 42);
+    const env = new RlvrEnvironment("modelscript/modelica-pid-control@1.0.0", 42);
     const schemas = env.getOpenAiToolSchemas();
     assert.equal(schemas.length, 6);
     assert.deepEqual(
@@ -224,7 +224,7 @@ describe("@modelscript/rlvr-core benchmark & tree-search fork extensions", () =>
     assert.equal(buckEnv.getPublicFile("harness/HiddenLoadStepHarness.mo"), undefined);
 
     const bracketSpec = loadRlvrEnvBundleFromDir(path.join(examplesRoot, "rlvr-sensor-bracket"));
-    assert.equal(bracketSpec.id, "ansatz/cantilever-sensor-bracket@1.0.0");
+    assert.equal(bracketSpec.id, "modelscript/cantilever-sensor-bracket@1.0.0");
     assert.equal(bracketSpec.dialect, "scad");
     assert.equal(bracketSpec.entryFile, "Bracket.scad");
     assert.ok(bracketSpec.publicFiles.some((f) => f.path === "Bracket.scad" && f.editable === true));

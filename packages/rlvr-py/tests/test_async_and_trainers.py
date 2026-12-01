@@ -110,8 +110,8 @@ def _make_async_mock_handler(state: _MockAsyncServerState) -> type[BaseHTTPReque
                     200,
                     {
                         "envs": [
-                            {"id": "ansatz/modelica-pid@1.0.0", "domain": "modelica", "tier": "beta"},
-                            {"id": "ansatz/spice-buck@1.0.0", "domain": "spice", "tier": "beta"},
+                            {"id": "modelscript/modelica-pid@1.0.0", "domain": "modelica", "tier": "beta"},
+                            {"id": "modelscript/spice-buck@1.0.0", "domain": "spice", "tier": "beta"},
                         ]
                     },
                     chunked=chunked,
@@ -450,7 +450,7 @@ class TestAsyncClientAndFork(unittest.TestCase):
 
     def test_sync_client_tools_benchmarks_and_fork(self) -> None:
         with RlvrClient(base_url=self.base_url) as client:
-            tools = client.get_tools("ansatz/modelica-pid@1.0.0")
+            tools = client.get_tools("modelscript/modelica-pid@1.0.0")
             self.assertEqual(len(tools), 6)
             self.assertEqual(
                 [t["function"]["name"] for t in tools],
@@ -463,7 +463,7 @@ class TestAsyncClientAndFork(unittest.TestCase):
             self.assertEqual(len(mo_benches), 1)
             self.assertEqual(mo_benches[0]["id"], "bench-mo-1")
 
-            ep = client.create_episode("ansatz/modelica-pid@1.0.0", seed=3, max_steps=6)
+            ep = client.create_episode("modelscript/modelica-pid@1.0.0", seed=3, max_steps=6)
             ep_id = ep["episode_id"]
             client.step_episode(ep_id, {"type": "edit_file", "path": "main.mo", "content": "SHARED"})
             forked = client.fork_episode(ep_id)
@@ -483,7 +483,7 @@ class TestAsyncClientAndFork(unittest.TestCase):
             client.delete_episode(fork_id)
 
     def test_gym_env_and_rlvr_env_fork(self) -> None:
-        with ModelScriptGymEnv("ansatz/modelica-pid@1.0.0", seed=3, max_steps=6, base_url=self.base_url) as env:
+        with ModelScriptGymEnv("modelscript/modelica-pid@1.0.0", seed=3, max_steps=6, base_url=self.base_url) as env:
             env.reset(seed=3)
             env.step({"type": "edit_file", "path": "main.mo", "content": "BASE"})
             child = env.fork()
@@ -508,7 +508,7 @@ class TestAsyncClientAndFork(unittest.TestCase):
             # Parent client must remain usable after child.close()
             self.assertIsNotNone(env.episode_id)
 
-        with ModelScriptRlvrEnv("ansatz/modelica-pid@1.0.0", seed=5, endpoint=self.base_url) as r_env:
+        with ModelScriptRlvrEnv("modelscript/modelica-pid@1.0.0", seed=5, endpoint=self.base_url) as r_env:
             r_env.reset(seed=5)
             r_env.step({"type": "edit_file", "path": "main.mo", "content": "BASE"})
             r_child = r_env.fork()
@@ -527,7 +527,7 @@ class TestAsyncClientAndFork(unittest.TestCase):
                 envs = await client.list_envs()
                 self.assertEqual(len(envs), 2)
 
-                tools = await client.get_tools("ansatz/modelica-pid@1.0.0")
+                tools = await client.get_tools("modelscript/modelica-pid@1.0.0")
                 self.assertEqual(len(tools), 6)
 
                 benches = await client.list_benchmarks(domain="spice")
@@ -538,7 +538,7 @@ class TestAsyncClientAndFork(unittest.TestCase):
                 chunked_benches = await client._request("GET", "/v1/benchmarks?chunked=true")
                 self.assertEqual(len(chunked_benches["benchmarks"]), 3)
 
-                ep = await client.create_episode("ansatz/modelica-pid@1.0.0", seed=3, max_steps=5)
+                ep = await client.create_episode("modelscript/modelica-pid@1.0.0", seed=3, max_steps=5)
                 ep_id = ep["episode_id"]
                 s1 = await client.step(ep_id, {"type": "edit_file", "path": "main.mo", "content": "GOOD"})
                 self.assertAlmostEqual(s1["reward"], 0.1)
@@ -560,7 +560,7 @@ class TestAsyncClientAndFork(unittest.TestCase):
                 self.assertEqual(err_ctx.exception.status_code, 404)
 
                 batch = await client.batch_verify(
-                    "ansatz/modelica-pid@1.0.0",
+                    "modelscript/modelica-pid@1.0.0",
                     [
                         {"files": {"main.mo": "BAD"}, "seed": 0},
                         {"files": {"main.mo": "GOOD"}, "seed": 2},
@@ -591,7 +591,7 @@ class TestAsyncClientAndFork(unittest.TestCase):
                     async with AsyncRlvrClient(endpoint=f"unix://{sock_path}") as client:
                         envs = await client.list_envs()
                         self.assertEqual(len(envs), 2)
-                        ep = await client.create_episode("ansatz/spice-buck@1.0.0", seed=2)
+                        ep = await client.create_episode("modelscript/spice-buck@1.0.0", seed=2)
                         res = await client.step(ep["episode_id"], {"type": "submit"})
                         self.assertTrue(res["terminated"])
                         await client.delete_episode(ep["episode_id"])
@@ -681,7 +681,7 @@ class TestAsyncClientAndFork(unittest.TestCase):
                         }
 
                     tasks = [
-                        {"env_id": "ansatz/modelica-pid@1.0.0", "seed": idx}
+                        {"env_id": "modelscript/modelica-pid@1.0.0", "seed": idx}
                         for idx in range(5)
                     ]
                     results = await engine.run_batch(tasks, _policy)
@@ -831,7 +831,7 @@ class TestTrainersAndMasking(unittest.TestCase):
 
         async def _run() -> None:
             async with ModelScriptMultiTurnVerifiersEnv(
-                "ansatz/modelica-pid@1.0.0",
+                "modelscript/modelica-pid@1.0.0",
                 base_url=self.base_url,
                 max_turns=6,
                 process_weight=0.25,
@@ -890,7 +890,7 @@ class TestTrainersAndMasking(unittest.TestCase):
     def test_verl_agent_loop_adapter(self) -> None:
         async def _run() -> None:
             async with VerlAgentLoopAdapter(
-                "ansatz/modelica-pid@1.0.0",
+                "modelscript/modelica-pid@1.0.0",
                 base_url=self.base_url,
                 group_size=2,
                 max_turns=4,
@@ -977,7 +977,7 @@ class TestTrainersAndMasking(unittest.TestCase):
         self.assertIn("// GOOD", extracted["main.mo"])
 
         reward_fn = TrlMultiTurnRewardAdapter(
-            "ansatz/modelica-pid@1.0.0",
+            "modelscript/modelica-pid@1.0.0",
             base_url=self.base_url,
             max_concurrency=2,
             chunk_size=2,

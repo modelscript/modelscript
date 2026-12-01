@@ -127,7 +127,7 @@ describe("Commercial CAE Ground-Truth Benchmark Matrix (Workstream 4.1)", () => 
       const firstBusId = Array.from(result.busVoltages.keys())[0]!;
       const vModelScript = result.busVoltages.get(firstBusId)!;
       const busInfo = netlist.buses.get(firstBusId);
-      const vBase = (busInfo?.baseKv ?? 16.5) * 1e3; // Volts
+      const vBase = ((busInfo?.baseKv ?? 16.5) * 1e3 * Math.SQRT2) / Math.sqrt(3); // Peak phase-to-ground Volts
       let sumSqError = 0;
       const nPoints = vModelScript.length;
 

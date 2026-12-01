@@ -3,7 +3,7 @@
 import express, { type Request, type Response, type Router } from "express";
 import rateLimit from "express-rate-limit";
 import crypto from "node:crypto";
-import { requireEnterpriseFeature } from "../license/middleware.js";
+import { requireAdminOrAuditor, requireEnterpriseFeature } from "../license/middleware.js";
 import { DEFAULT_ENTERPRISE_PUBLIC_KEY_PEM, resolveActiveEnterpriseLicense } from "../license/verifier.js";
 
 const dhfLimiter = rateLimit({
@@ -343,6 +343,7 @@ export function createDhfAttestationRouter(): Router {
     "/ee/compliance/attest",
     express.json(),
     requireEnterpriseFeature("dhf_attestation"),
+    requireAdminOrAuditor({ actionDescription: "sign compliance attestations" }),
     (req: Request, res: Response) => {
       const body = (req.body ?? {}) as Record<string, unknown>;
       const workspaceId = typeof body["workspaceId"] === "string" ? body["workspaceId"].trim() : "";

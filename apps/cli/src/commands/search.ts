@@ -54,7 +54,7 @@ interface NpmSearchApiResponse {
 }
 
 /**
- * Searches the ModelScript Package Registry via `/api/v1/libraries?q=...`,
+ * Searches the ModelScript Package Registry via `/api/v1/packages?q=...`,
  * falling back gracefully to `/api/v1/npm/-/v1/search?text=...` if the primary endpoint
  * is unavailable or returns an unexpected payload.
  */
@@ -75,9 +75,9 @@ export async function searchRegistryPackages(
 
   let primaryError: string | undefined;
 
-  // 1. Primary endpoint: GET /api/v1/libraries?q=...
+  // 1. Primary endpoint: GET /api/v1/packages?q=...
   try {
-    const librariesUrl = `${apiUrl}/api/v1/libraries?q=${encodeURIComponent(query)}`;
+    const librariesUrl = `${apiUrl}/api/v1/packages?q=${encodeURIComponent(query)}`;
     const res = await fetch(librariesUrl, { headers });
     if (res.ok) {
       const data = (await res.json()) as { packages?: LibrariesApiItem[] };
@@ -100,7 +100,7 @@ export async function searchRegistryPackages(
           results: mapped,
         };
       }
-      primaryError = "Unexpected response format from /api/v1/libraries";
+      primaryError = "Unexpected response format from /api/v1/packages";
     } else {
       primaryError = `HTTP ${res.status} ${res.statusText}`;
     }

@@ -15,11 +15,11 @@ Verifiable RLVR (Reinforcement Learning with Verifiable Rewards) environment run
 
 ## Starter Environments
 
-1. `ansatz/modelica-pid-control@1.0.0` (`modelica`) — Tune a Modelica `PidController` block meeting overshoot, settling time, and STL safety specs under hidden step disturbance and parameter corners.
-2. `ansatz/spice-buck-converter@1.0.0` (`spice`) — Design switching buck converter duty cycle and LC output filter meeting steady-state `V(OUT)` and ripple constraints across load corners.
-3. `ansatz/cad-bracket-clearance@1.0.0` (`scad`) — Synthesize a parametric OpenSCAD mounting bracket clearing hidden keep-out zones with bounded volume and `ConstrainedZonotope` GD&T feasibility.
-4. `ansatz/powergrid-n1-redispatch@1.0.0` (`powergrid`) — Compute an N-1 security-constrained generator redispatch satisfying power balance, base thermal limits, and LODF emergency ratings.
-5. `ansatz/legacy-b2b-migration@1.0.0` (`modelica`) — Migrate a legacy dynamical system into Modelica verified via C99 SiL compilation and back-to-back trajectory equivalence (`RMSE`/`NMSE`).
+1. `modelscript/modelica-pid-control@1.0.0` (`modelica`) — Tune a Modelica `PidController` block meeting overshoot, settling time, and STL safety specs under hidden step disturbance and parameter corners.
+2. `modelscript/spice-buck-converter@1.0.0` (`spice`) — Design switching buck converter duty cycle and LC output filter meeting steady-state `V(OUT)` and ripple constraints across load corners.
+3. `modelscript/cad-bracket-clearance@1.0.0` (`scad`) — Synthesize a parametric OpenSCAD mounting bracket clearing hidden keep-out zones with bounded volume and `ConstrainedZonotope` GD&T feasibility.
+4. `modelscript/powergrid-n1-redispatch@1.0.0` (`powergrid`) — Compute an N-1 security-constrained generator redispatch satisfying power balance, base thermal limits, and LODF emergency ratings.
+5. `modelscript/legacy-b2b-migration@1.0.0` (`modelica`) — Migrate a legacy dynamical system into Modelica verified via C99 SiL compilation and back-to-back trajectory equivalence (`RMSE`/`NMSE`).
 
 ## Quickstart
 
@@ -27,8 +27,8 @@ Verifiable RLVR (Reinforcement Learning with Verifiable Rewards) environment run
 import { getRlvrEnvSpec, getRlvrReferenceSolution, listRlvrEnvs, RlvrEnvironment } from "@modelscript/rlvr-core";
 
 const catalog = listRlvrEnvs();
-const env = new RlvrEnvironment("ansatz/modelica-pid-control@1.0.0", 42);
-const solution = getRlvrReferenceSolution("ansatz/modelica-pid-control@1.0.0", 42);
+const env = new RlvrEnvironment("modelscript/modelica-pid-control@1.0.0", 42);
+const solution = getRlvrReferenceSolution("modelscript/modelica-pid-control@1.0.0", 42);
 
 await env.step({ type: "edit_file", path: "Controller.mo", content: solution });
 await env.step({ type: "check_diagnostics" });

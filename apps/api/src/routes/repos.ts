@@ -4,7 +4,6 @@ import type { Request, Response, Router } from "express";
 import { Router as createRouter } from "express";
 import crypto from "node:crypto";
 import type { LibraryDatabase } from "../database.js";
-import { checkPrivateVisibilityEntitlement } from "../ee-loader.js";
 import { optionalAuth, requireAuth } from "../middleware/auth-middleware.js";
 import { RepoBotReviewer } from "../services/ai/repo-bot-reviewer.js";
 import { sanitizeGitRef } from "../services/local-git-vault.js";
@@ -146,17 +145,10 @@ export function reposRouter(database: LibraryDatabase): Router {
     }
 
     if (visibility === "private" || visibility === "internal") {
-      const entitlement = checkPrivateVisibilityEntitlement();
-      if (!entitlement.allowed) {
-        res.status(entitlement.statusCode).json({
-          edition: entitlement.statusCode === 501 ? "ce" : "ee",
-          licenseSpdx: entitlement.statusCode === 501 ? "AGPL-3.0-or-later" : "LicenseRef-ModelScript-Enterprise",
-          code: entitlement.code,
-          requiredFeature: "saml_oidc_sso",
-          error: entitlement.reason,
-        });
-        return;
-      }
+      res.status(400).json({
+        error: "Private repositories are not supported; all repositories on this platform are public.",
+      });
+      return;
     }
 
     const resolvedPreviewUrl = social_preview_url !== undefined ? social_preview_url : socialPreviewUrl;

@@ -862,7 +862,7 @@ export function socialRouter(
                     ),
                   );
                   if (allArtifactIds.length > 0) {
-                    const publicUrl = process.env["PUBLIC_URL"] || "https://hub.modelscript.org";
+                    const publicUrl = process.env["PUBLIC_URL"] || "https://modelscript.net";
                     const attachments = allArtifactIds
                       .map((aid) => {
                         const artifact = database.getArtifactView(aid);
@@ -881,7 +881,7 @@ export function socialRouter(
                       "https://www.w3.org/ns/activitystreams",
                       ...(hasProof ? ["https://w3id.org/security/data-integrity/v1"] : []),
                       {
-                        modelscript: "https://hub.modelscript.org/ns#",
+                        modelscript: "https://modelscript.net/ns#",
                         viewType: "modelscript:viewType",
                         viewConfig: "modelscript:viewConfig",
                         sourceType: "modelscript:sourceType",
@@ -1249,7 +1249,7 @@ export function socialRouter(
                 ),
               );
               if (allArtifactIds.length > 0) {
-                const publicUrl = process.env["PUBLIC_URL"] || "https://hub.modelscript.org";
+                const publicUrl = process.env["PUBLIC_URL"] || "https://modelscript.net";
                 const attachments = allArtifactIds
                   .map((aid) => {
                     const artifact = database.getArtifactView(aid);
@@ -1267,7 +1267,7 @@ export function socialRouter(
                   "https://www.w3.org/ns/activitystreams",
                   ...(hasProof ? ["https://w3id.org/security/data-integrity/v1"] : []),
                   {
-                    modelscript: "https://hub.modelscript.org/ns#",
+                    modelscript: "https://modelscript.net/ns#",
                     viewType: "modelscript:viewType",
                     viewConfig: "modelscript:viewConfig",
                     sourceType: "modelscript:sourceType",
@@ -1865,7 +1865,7 @@ export function socialRouter(
           fedInfo?.remote_domain ||
           (post.username && post.username.includes("@") ? post.username.split("@").pop() : undefined);
         if (remoteDomain) {
-          const baseUrl = process.env["PUBLIC_URL"] || "https://hub.modelscript.org";
+          const baseUrl = process.env["PUBLIC_URL"] || "https://modelscript.net";
           const flagId = `${baseUrl}/flags/${report.id}-${Date.now()}`;
           const targetInbox = fedInfo?.inbox_url || `https://${remoteDomain}/inbox`;
           const targetObjects: string[] = [];

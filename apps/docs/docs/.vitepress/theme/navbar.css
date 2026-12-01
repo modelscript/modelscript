@@ -1,0 +1,460 @@
+/* Shared top navbar styles for modelscript.org (apps/docs) and modelscript.org/blog/ (apps/blog) */
+
+:root {
+  --ms-surface-footer: rgba(15, 23, 42, 0.025);
+  /* How much of an industry accent hue to use for text (rest is --vp-c-text-1). */
+  --ms-accent-strength: 62%;
+}
+
+.dark {
+  --ms-surface-footer: rgba(148, 163, 184, 0.04);
+  --ms-accent-strength: 100%;
+}
+
+.VPNavBar:not(.home.top) .content-body,
+.VPNavBar.has-sidebar .content-body {
+  background: color-mix(in srgb, var(--vp-c-bg) 82%, transparent) !important;
+  backdrop-filter: saturate(160%) blur(14px);
+  -webkit-backdrop-filter: saturate(160%) blur(14px);
+}
+
+/* ───────────────────────── Highlighted 'Open Editor' Pill CTA in Top Navbar ───────────────────────── */
+.VPNavBarMenu .editor-nav-wrapper {
+  display: flex !important;
+  align-items: center !important;
+  height: var(--vp-nav-height) !important;
+}
+
+.VPNavBarMenu .VPNavBarMenuLink[href*="modelscript.net"],
+.VPNavBarMenu .editor-nav-pill {
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 6px !important;
+  margin-left: 8px;
+  padding: 0 14px !important;
+  height: 32px !important;
+  line-height: 30px !important;
+  align-self: center;
+  border-radius: 999px;
+  font-size: var(--text-xs) !important;
+  font-weight: var(--ms-fw-semibold) !important;
+  text-decoration: none !important;
+
+  /* High-contrast primary CTA matching hero primary button */
+  color: #ffffff !important;
+  background: linear-gradient(135deg, var(--ms-brand, #0e7490) 0%, #0284c7 52%, #4f46e5 100%) !important;
+  border: 1px solid rgba(255, 255, 255, 0.18) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.25),
+    0 2px 8px -2px rgba(14, 116, 144, 0.45),
+    0 1px 3px rgba(2, 6, 23, 0.18) !important;
+  transition:
+    transform 0.2s cubic-bezier(0.2, 0.8, 0.2, 1),
+    border-color 0.2s ease,
+    box-shadow 0.2s ease,
+    background 0.2s ease,
+    color 0.2s ease !important;
+}
+
+/* Dark mode overrides for the pill CTA */
+.dark .VPNavBarMenu .VPNavBarMenuLink[href*="modelscript.net"],
+.dark .VPNavBarMenu .editor-nav-pill {
+  color: #ffffff !important;
+  background: linear-gradient(135deg, var(--ms-brand, #0e7490) 0%, #0284c7 52%, #4f46e5 100%) !important;
+  border: 1px solid rgba(255, 255, 255, 0.22) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.25),
+    0 4px 16px -4px rgba(99, 102, 241, 0.55),
+    0 0 12px -2px rgba(34, 211, 238, 0.35) !important;
+}
+
+.VPNavBarMenu .VPNavBarMenuLink[href*="modelscript.net"]:hover,
+.VPNavBarMenu .editor-nav-pill:hover,
+.VPNavBarMenu .editor-nav-pill.has-hover,
+.VPNavBarMenu .editor-nav-pill.has-focus {
+  transform: translateY(-1px);
+  color: #ffffff !important;
+  border-color: rgba(255, 255, 255, 0.3) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.35),
+    0 6px 18px -4px rgba(14, 116, 144, 0.55),
+    0 4px 12px -2px rgba(79, 70, 229, 0.4) !important;
+}
+
+.dark .VPNavBarMenu .VPNavBarMenuLink[href*="modelscript.net"]:hover,
+.dark .VPNavBarMenu .editor-nav-pill:hover,
+.dark .VPNavBarMenu .editor-nav-pill.has-hover,
+.dark .VPNavBarMenu .editor-nav-pill.has-focus {
+  color: #ffffff !important;
+  border-color: rgba(255, 255, 255, 0.35) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.35),
+    0 8px 24px -4px rgba(129, 140, 248, 0.65),
+    0 0 18px rgba(34, 211, 238, 0.5) !important;
+}
+
+.VPNavBarMenu .VPNavBarMenuLink[href*="modelscript.net"] .vpi-external-link,
+.VPNavBarMenu .VPNavBarMenuLink[href*="modelscript.net"] svg,
+.VPNavBarMenu .editor-nav-pill .editor-external {
+  opacity: 0.88;
+  color: #ffffff !important;
+  transition:
+    opacity 0.2s ease,
+    color 0.2s ease,
+    transform 0.2s ease;
+}
+
+.dark .VPNavBarMenu .VPNavBarMenuLink[href*="modelscript.net"] .vpi-external-link,
+.dark .VPNavBarMenu .VPNavBarMenuLink[href*="modelscript.net"] svg,
+.dark .VPNavBarMenu .editor-nav-pill .editor-external {
+  color: #ffffff !important;
+  opacity: 0.88;
+}
+
+.VPNavBarMenu .VPNavBarMenuLink[href*="modelscript.net"]:hover .vpi-external-link,
+.VPNavBarMenu .VPNavBarMenuLink[href*="modelscript.net"]:hover svg,
+.VPNavBarMenu .editor-nav-pill:hover .editor-external,
+.VPNavBarMenu .editor-nav-pill.has-hover .editor-external,
+.VPNavBarMenu .editor-nav-pill.has-focus .editor-external {
+  opacity: 1;
+  color: #ffffff !important;
+  transform: translate(1px, -1px);
+}
+
+.dark .VPNavBarMenu .VPNavBarMenuLink[href*="modelscript.net"]:hover .vpi-external-link,
+.dark .VPNavBarMenu .VPNavBarMenuLink[href*="modelscript.net"]:hover svg,
+.dark .VPNavBarMenu .editor-nav-pill:hover .editor-external,
+.dark .VPNavBarMenu .editor-nav-pill.has-hover .editor-external,
+.dark .VPNavBarMenu .editor-nav-pill.has-focus .editor-external {
+  color: #ffffff !important;
+  transform: translate(1px, -1px);
+}
+
+/* ───────────────────────── Top Navbar Search Bar & Responsive Collapse ───────────────────────── */
+.VPNavBar .content,
+.VPNavBar .content-body {
+  min-width: 0;
+}
+
+.VPNavBarSearch {
+  min-width: 0;
+  flex-shrink: 1;
+}
+
+@media (min-width: 768px) {
+  .DocSearch-Button {
+    width: clamp(150px, 14vw, 220px) !important;
+    justify-content: space-between !important;
+    border: 1px solid var(--ms-border) !important;
+    background-color: var(--vp-c-bg-alt) !important;
+    border-radius: var(--ms-radius-md, 8px) !important;
+    padding: 0 10px 0 12px !important;
+    height: 36px !important;
+    cursor: pointer;
+    transition:
+      border-color 0.2s ease,
+      box-shadow 0.2s ease,
+      background-color 0.2s ease !important;
+  }
+
+  .DocSearch-Button:hover {
+    border-color: var(--vp-c-brand-1) !important;
+    background-color: var(--vp-c-bg-alt) !important;
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--vp-c-brand-1) 25%, transparent) !important;
+  }
+
+  .DocSearch-Button:focus-visible {
+    outline: none !important;
+    border-color: var(--vp-c-brand-1) !important;
+    box-shadow: var(--ms-focus-ring) !important;
+  }
+
+  .DocSearch-Button-Container {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+  }
+
+  .DocSearch-Button-Keys {
+    margin-left: auto;
+  }
+}
+
+/* ───────────────────────── Right Navbar Controls (Social + Theme Button) ───────────────────────── */
+.VPSocialLinks {
+  align-items: center;
+  gap: 2px;
+}
+
+@media (min-width: 1280px) {
+  .VPNavBar .content-body > .social-links {
+    order: 1;
+    margin-left: 16px;
+    margin-right: 0;
+  }
+
+  .VPNavBar .content-body > .appearance {
+    order: 2;
+  }
+
+  .VPNavBar .content-body > .extra {
+    order: 3;
+  }
+
+  .VPNavBar .content-body > .hamburger {
+    order: 4;
+  }
+
+  .VPNavBar .appearance + .social-links::before,
+  .VPNavBar .menu + .social-links::before {
+    display: none !important;
+  }
+
+  .VPNavBar .menu + .appearance::before,
+  .VPNavBar .translations + .appearance::before {
+    margin-left: 8px !important;
+    margin-right: 8px !important;
+    width: 1px !important;
+    height: 16px !important;
+    background-color: var(--vp-c-border) !important;
+  }
+}
+
+.VPNavBar .VPNavBarAppearance .VPSwitchAppearance {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background-color: transparent;
+  color: var(--vp-c-text-2);
+  cursor: pointer;
+  transition:
+    color 0.2s ease,
+    background-color 0.2s ease,
+    border-color 0.2s ease !important;
+}
+
+.VPNavBar .VPNavBarAppearance .VPSwitchAppearance:hover {
+  color: var(--vp-c-text-1);
+  background-color: var(--vp-c-bg-soft);
+  border-color: var(--vp-c-divider);
+}
+
+.VPNavBar .VPNavBarAppearance .VPSwitchAppearance:focus-visible {
+  outline: none;
+  box-shadow: var(--ms-focus-ring);
+}
+
+.VPNavBar .VPNavBarAppearance .VPSwitchAppearance .check {
+  position: static;
+  width: 18px;
+  height: 18px;
+  border-radius: 0;
+  background-color: transparent;
+  box-shadow: none;
+  transform: none !important;
+}
+
+.VPNavBar .VPNavBarAppearance .VPSwitchAppearance .icon {
+  width: 18px;
+  height: 18px;
+  border-radius: 0;
+  overflow: visible;
+}
+
+.VPNavBar .VPNavBarAppearance .VPSwitchAppearance .icon [class^="vpi-"] {
+  top: 0;
+  left: 0;
+  width: 18px;
+  height: 18px;
+  color: currentColor;
+}
+
+/* On sidebar pages, keep Appearance + SocialLinks inside the '...' extra menu
+   until 1380px so the 272px sidebar column never pushes the navbar off-screen. */
+@media (min-width: 1280px) and (max-width: 1379px) {
+  .VPNavBar.has-sidebar .VPNavBarAppearance,
+  .VPNavBar.has-sidebar .VPNavBarSocialLinks,
+  .VPNavBar.has-sidebar .menu + .appearance::before,
+  .VPNavBar.has-sidebar .appearance + .social-links::before {
+    display: none !important;
+  }
+
+  .VPNavBar.has-sidebar .VPNavBarExtra {
+    display: block !important;
+  }
+}
+
+/* Stage 1 compacting (<= 1220px, or <= 1379px with sidebar): tighten search & nav spacing */
+@media (min-width: 768px) and (max-width: 1220px) {
+  .VPNavBarSearch {
+    padding-left: 16px !important;
+  }
+
+  .DocSearch-Button {
+    width: 140px !important;
+    padding: 0 8px 0 10px !important;
+  }
+
+  .VPNavBarMenu .VPNavBarMenuLink,
+  .VPNavBarMenu .mega-trigger {
+    padding: 0 8px !important;
+    font-size: 13px !important;
+  }
+
+  .VPNavBarMenu .editor-nav-pill {
+    margin-left: 6px !important;
+    padding: 0 11px !important;
+    font-size: 12.5px !important;
+  }
+}
+
+@media (min-width: 960px) and (max-width: 1379px) {
+  .VPNavBar.has-sidebar .VPNavBarSearch {
+    padding-left: 16px !important;
+  }
+
+  .VPNavBar.has-sidebar .DocSearch-Button {
+    width: 136px !important;
+    padding: 0 8px 0 10px !important;
+  }
+
+  .VPNavBar.has-sidebar .VPNavBarMenu .VPNavBarMenuLink,
+  .VPNavBar.has-sidebar .VPNavBarMenu .mega-trigger {
+    padding: 0 8px !important;
+    font-size: 13px !important;
+  }
+
+  .VPNavBar.has-sidebar .VPNavBarMenu .editor-nav-pill {
+    margin-left: 6px !important;
+    padding: 0 11px !important;
+    font-size: 12.5px !important;
+  }
+}
+
+/* Stage 2 compacting (<= 1040px, or <= 1160px with sidebar):
+   hide 'Ctrl K' keycaps and compact 'ModelScript Editor' pill */
+@media (min-width: 768px) and (max-width: 1040px) {
+  .VPNavBar:not(.has-sidebar) .wrapper {
+    padding: 0 20px !important;
+  }
+
+  .VPNavBarSearch {
+    padding-left: 12px !important;
+  }
+
+  .DocSearch-Button {
+    width: auto !important;
+    height: 34px !important;
+    padding: 0 10px !important;
+  }
+
+  .DocSearch-Button .DocSearch-Button-Placeholder {
+    padding-right: 0 !important;
+  }
+
+  .DocSearch-Button .DocSearch-Button-Keys {
+    display: none !important;
+  }
+
+  .VPNavBarMenu .VPNavBarMenuLink,
+  .VPNavBarMenu .mega-trigger {
+    padding: 0 7px !important;
+    font-size: 13px !important;
+  }
+
+  .VPNavBarMenu .editor-nav-pill {
+    margin-left: 4px !important;
+    padding: 0 10px !important;
+    font-size: 12px !important;
+  }
+
+  .VPNavBarMenu .editor-nav-pill .editor-label-prefix {
+    display: none !important;
+  }
+
+  .VPNavBarExtra {
+    margin-right: -8px !important;
+  }
+}
+
+@media (min-width: 960px) and (max-width: 1160px) {
+  .VPNavBar.has-sidebar .VPNavBarSearch {
+    padding-left: 12px !important;
+  }
+
+  .VPNavBar.has-sidebar .DocSearch-Button {
+    width: auto !important;
+    height: 34px !important;
+    padding: 0 10px !important;
+  }
+
+  .VPNavBar.has-sidebar .DocSearch-Button .DocSearch-Button-Placeholder {
+    padding-right: 0 !important;
+  }
+
+  .VPNavBar.has-sidebar .DocSearch-Button .DocSearch-Button-Keys {
+    display: none !important;
+  }
+
+  .VPNavBar.has-sidebar .VPNavBarMenu .VPNavBarMenuLink,
+  .VPNavBar.has-sidebar .VPNavBarMenu .mega-trigger {
+    padding: 0 7px !important;
+    font-size: 13px !important;
+  }
+
+  .VPNavBar.has-sidebar .VPNavBarMenu .editor-nav-pill {
+    margin-left: 4px !important;
+    padding: 0 10px !important;
+    font-size: 12px !important;
+  }
+
+  .VPNavBar.has-sidebar .VPNavBarMenu .editor-nav-pill .editor-label-prefix {
+    display: none !important;
+  }
+}
+
+/* Stage 3 compacting (768px - 860px, or 960px - 1020px with sidebar):
+   collapse search button to compact icon button on narrow tablets */
+@media (min-width: 768px) and (max-width: 860px) {
+  .VPNavBarSearch {
+    padding-left: 8px !important;
+  }
+
+  .DocSearch-Button {
+    width: 36px !important;
+    height: 34px !important;
+    padding: 0 !important;
+    justify-content: center !important;
+  }
+
+  .DocSearch-Button .DocSearch-Button-Placeholder {
+    display: none !important;
+  }
+
+  .DocSearch-Button .DocSearch-Search-Icon {
+    margin-right: 0 !important;
+    top: 0 !important;
+  }
+}
+
+@media (min-width: 960px) and (max-width: 1020px) {
+  .VPNavBar.has-sidebar .DocSearch-Button {
+    width: 36px !important;
+    height: 34px !important;
+    padding: 0 !important;
+    justify-content: center !important;
+  }
+
+  .VPNavBar.has-sidebar .DocSearch-Button .DocSearch-Button-Placeholder {
+    display: none !important;
+  }
+
+  .VPNavBar.has-sidebar .DocSearch-Button .DocSearch-Search-Icon {
+    margin-right: 0 !important;
+    top: 0 !important;
+  }
+}

@@ -82,7 +82,7 @@ export function createModerationRouter({ database, worker }: AdminRouteContext):
             "@context": "https://www.w3.org/ns/activitystreams",
             id: `${deleteResult.apId}#delete`,
             type: "Delete",
-            actor: `${process.env["PUBLIC_URL"] || "https://hub.modelscript.org"}/actor`,
+            actor: `${process.env["PUBLIC_URL"] || "https://modelscript.net"}/actor`,
             to: ["https://www.w3.org/ns/activitystreams#Public"],
             object: deleteResult.apId,
           };
@@ -206,7 +206,7 @@ export function createModerationRouter({ database, worker }: AdminRouteContext):
             : undefined);
 
         if (remoteDomain) {
-          const baseUrl = process.env["PUBLIC_URL"] || "https://hub.modelscript.org";
+          const baseUrl = process.env["PUBLIC_URL"] || "https://modelscript.net";
           const flagId = `${baseUrl}/flags/${reportId}-${Date.now()}`;
           const targetInbox = fedInfo?.inbox_url || `https://${remoteDomain}/inbox`;
           const targetObjects: string[] = [];
@@ -419,7 +419,7 @@ export function createModerationRouter({ database, worker }: AdminRouteContext):
           "@context": "https://www.w3.org/ns/activitystreams",
           id: `${deleteResult.apId}#delete`,
           type: "Delete",
-          actor: `${process.env["PUBLIC_URL"] || "https://hub.modelscript.org"}/actor`,
+          actor: `${process.env["PUBLIC_URL"] || "https://modelscript.net"}/actor`,
           to: ["https://www.w3.org/ns/activitystreams#Public"],
           object: deleteResult.apId,
         };

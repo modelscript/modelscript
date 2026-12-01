@@ -109,8 +109,9 @@ api.interceptors.response.use(
             reqUrl.includes("/auth/password") ||
             reqUrl.includes("/auth/account") ||
             (reqMethod === "DELETE" && (reqUrl.includes("/users/me") || reqUrl.includes("/account")));
-          if (!isCredentialCheck && localStorage.getItem("modelscript-auth-token")) {
+          if (!isCredentialCheck && (localStorage.getItem("modelscript-auth-token") || localStorage.getItem("token"))) {
             localStorage.removeItem("modelscript-auth-token");
+            localStorage.removeItem("token");
             window.dispatchEvent(new CustomEvent("modelscript:auth-expired"));
           }
         }

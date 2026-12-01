@@ -57,7 +57,7 @@ The repository unifies compiler engineering with cloud and web platforms. Choose
   - Test individual models: `npm run test:single -- OpenModelica/flattening/modelica/types/IntegerToEnumeration.mo`.
   - Conformance verification: `npm run test:modelica` or `npm run test:msl`.
 - **Track B: ModelScript Network & Web Applications** (`apps/web`, `apps/api`, `packages/embed`, `packages/react`)
-  - Run `npm run dev:modelscript` (or `npm run dev`) to boot the API (port 3000) and Web App (port 3001).
+  - Run `npm run dev:modelscript` (or `npm run dev`) to boot the API (port 3001) and Web App (port 3000).
   - Local database is automatically provisioned under `data/`.
   - Test platform services: `npm run test:platform`.
 - **Track C: Documentation & Engineering Models** (`apps/docs`, `packages/examples/*`)
@@ -403,5 +403,5 @@ docker compose --profile quick-tunnel up
 
 ### 4. Headless Preinstallation vs. First-Run Install Wizard
 
-- **Federated Nodes (`tier1_federated`):** If no database exists, opening your domain in a browser automatically launches the guided **First-Run Install Wizard (`/setup`)**. Follow the 4-step wizard to create the founding admin and configure federation policies.
-- **Flagship & Headless Corporate (`tier3_flagship` / `tier2_corporate`):** Provide `ADMIN_INIT_USERNAME`, `ADMIN_INIT_PASSWORD`, and `DEPLOYMENT_PRESET=tier3_flagship` (or `tier2_corporate`) in your `.env`. The instance bootstraps and locks the setup wizard on first boot with zero human interaction required.
+- **Federated Nodes (`federated`):** If no database exists, opening your domain in a browser automatically launches the guided **First-Run Install Wizard (`/setup`)**. Follow the 4-step wizard to create the founding admin and configure federation policies.
+- **Flagship & Headless Corporate (`flagship` / `enterprise`):** Provide `ADMIN_INIT_USERNAME`, `ADMIN_INIT_PASSWORD`, and `DEPLOYMENT_PRESET=flagship` (or `enterprise`) in your `.env`. The instance bootstraps and locks the setup wizard on first boot with zero human interaction required.

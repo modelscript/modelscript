@@ -12,83 +12,94 @@ www.modelscript.net {
     redir https://modelscript.net{uri} permanent
 }
 
-{$PUBLIC_DOMAIN:localhost}, {$DOCS_DOMAIN:http://docs.localhost}, {$BLOG_DOMAIN:http://blog.localhost} {
+{$PUBLIC_DOMAIN:localhost}, {$DOCS_DOMAIN:modelscript.org} {
+    # Cap incoming request bodies (uploads, FMUs, archives)
+    request_body {
+        max_size 250MB
+    }
+
     # Encode responses with gzip or zstd
     encode gzip zstd
 
-    # Enforce HSTS on HTTPS responses
-    header Strict-Transport-Security "max-age=31536000; includeSubDomains"
+    # Enforce HSTS and baseline browser security headers
+    header {
+        Strict-Transport-Security "max-age=31536000; includeSubDomains"
+        X-Content-Type-Options "nosniff"
+        Referrer-Policy "strict-origin-when-cross-origin"
+        X-Frame-Options "SAMEORIGIN"
+    }
 
     # Route ActivityPub, Git Smart HTTP, npm Registry, SysML v2 REST API, and API traffic to backend API
     handle /api/* {
-        reverse_proxy api:3000
+        reverse_proxy api:3001
     }
     handle /git/* {
-        reverse_proxy api:3000
+        reverse_proxy api:3001
     }
     handle /-/* {
-        reverse_proxy api:3000
+        reverse_proxy api:3001
     }
     handle /projects {
-        reverse_proxy api:3000
+        reverse_proxy api:3001
     }
     handle /projects/* {
-        reverse_proxy api:3000
+        reverse_proxy api:3001
     }
     handle /.well-known/* {
-        reverse_proxy api:3000
+        reverse_proxy api:3001
     }
     handle /security.txt {
-        reverse_proxy api:3000
+        reverse_proxy api:3001
     }
     handle /nodeinfo/* {
-        reverse_proxy api:3000
+        reverse_proxy api:3001
     }
     handle /users/* {
-        reverse_proxy api:3000
+        reverse_proxy api:3001
     }
     handle /actor* {
-        reverse_proxy api:3000
+        reverse_proxy api:3001
     }
     handle /inbox* {
-        reverse_proxy api:3000
+        reverse_proxy api:3001
     }
     handle /thumbnails/* {
-        reverse_proxy api:3000
+        reverse_proxy api:3001
     }
     handle /avatars/* {
-        reverse_proxy api:3000
+        reverse_proxy api:3001
     }
     handle /banners/* {
-        reverse_proxy api:3000
+        reverse_proxy api:3001
     }
     handle /uploads/* {
-        reverse_proxy api:3000
+        reverse_proxy api:3001
     }
     handle /legal* {
-        reverse_proxy api:3000
+        reverse_proxy api:3001
     }
     handle /health* {
-        reverse_proxy api:3000
+        reverse_proxy api:3001
     }
 
-    # Route MQTT over WebSockets to Mosquitto broker
-    handle /mqtt* {
-        reverse_proxy mqtt:9001
-    }
+    # MQTT over WebSockets is internal-only on the private data network; do not expose
+    # unauthenticated /mqtt* endpoints on the public reverse proxy.
+    # handle /mqtt* {
+    #     reverse_proxy mqtt:9001
+    # }
 
     # Route Web IDE Workbench & Assets to unified API service
     handle /vscode/* {
-        reverse_proxy api:3000
+        reverse_proxy api:3001
     }
     handle /vscode-static/* {
-        reverse_proxy api:3000
+        reverse_proxy api:3001
     }
     handle /static/* {
-        reverse_proxy api:3000
+        reverse_proxy api:3001
     }
     handle /embed/solution/* {
-        reverse_proxy api:3000
+        reverse_proxy api:3001
     }
 
     # Reject hidden dotfile probes (/.env, /.git/config, /live/.env, /.env.swp, etc.) and scanner scripts (/wp-login.php, etc.)
@@ -106,7 +117,7 @@ www.modelscript.net {
         path /packages/* /package/* /posts/* /p/* /@*
     }
     handle @crawler {
-        reverse_proxy api:3000
+        reverse_proxy api:3001
     }
 
     # Route Unified Web SPA, IDE Shell & Documentation Portal (all other requests)
@@ -125,8 +136,9 @@ www.modelscript.net {
                 respond `{"error":"Service is temporarily restarting for scheduled maintenance.","maintenanceMode":true,"retryAfterSeconds":30}` 503
             }
             handle {
-                rewrite * /maintenance.html
-                reverse_proxy web:80
+                header Content-Type "text/html; charset=utf-8"
+                header Retry-After "30"
+                respond `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Scheduled Maintenance</title></head><body style="font-family:system-ui,sans-serif;max-width:36rem;margin:4rem auto;padding:0 1rem;text-align:center"><h1>Scheduled Maintenance</h1><p>ModelScript is temporarily restarting for scheduled maintenance. Please retry in 30 seconds.</p></body></html>` 503
             }
         }
     }

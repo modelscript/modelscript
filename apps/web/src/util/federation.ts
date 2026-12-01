@@ -43,7 +43,7 @@ export function parseFederatedHandle(rawHandle: string | undefined | null): Pars
  */
 export function getAcctUri(
   username: string,
-  localDomain = typeof window !== "undefined" && window.location?.host ? window.location.host : "localhost:3001",
+  localDomain = typeof window !== "undefined" && window.location?.host ? window.location.host : "localhost:3000",
 ): string {
   const parsed = parseFederatedHandle(username);
   const domain = parsed.remoteDomain || localDomain;
@@ -73,7 +73,7 @@ function isHubModelscriptUrl(urlStr: string): boolean {
  */
 export function resolveLocalActorUrl(username: string, rawActorUrl?: string | null, currentOrigin?: string): string {
   const origin = stripTrailingSlashes(
-    currentOrigin || (typeof window !== "undefined" ? window.location.origin : "http://localhost:3001"),
+    currentOrigin || (typeof window !== "undefined" ? window.location.origin : "http://localhost:3000"),
   );
   const cleanUser = (username || "username").replace(/^@/, "");
   if (!rawActorUrl || !rawActorUrl.trim()) {

@@ -180,6 +180,13 @@ async function extractGitArchiveAsync(
   });
 }
 
+const UNSANDBOXED_WORKFLOW_ERROR =
+  "Security policy: arbitrary shell step.run execution is disabled in production. Set ENABLE_UNSANDBOXED_WORKFLOW_RUNNER=true to opt in explicitly.";
+
+function isWorkflowShellExecutionAllowed(): boolean {
+  return process.env["NODE_ENV"] !== "production" || process.env["ENABLE_UNSANDBOXED_WORKFLOW_RUNNER"] === "true";
+}
+
 async function runStepCommandAsync(
   command: string,
   cwd: string,
@@ -187,6 +194,9 @@ async function runStepCommandAsync(
   timeoutMs: number,
   maxBuffer = 10 * 1024 * 1024,
 ): Promise<{ stdout: string; stderr: string; exitCode: number }> {
+  if (!isWorkflowShellExecutionAllowed()) {
+    return { stdout: "", stderr: UNSANDBOXED_WORKFLOW_ERROR, exitCode: 1 };
+  }
   return new Promise((resolve) => {
     const child = spawn("/bin/bash", ["-c", command], {
       cwd,
@@ -401,6 +411,22 @@ export function executeWorkflowManifest(opts: WorkflowRunOptions): WorkflowRunRe
           ...jobEnv,
           ...(step.env || {}),
         };
+
+        if (!isWorkflowShellExecutionAllowed()) {
+          jobFailed = true;
+          overallPassed = false;
+          stepResults.push({
+            id: step.id,
+            name: stepName,
+            status: "failed",
+            exitCode: 1,
+            durationMs: 0,
+            stdout: "",
+            stderr: UNSANDBOXED_WORKFLOW_ERROR,
+          });
+          combinedLogs.push(`\n[${stepName}] (exit code: 1)\nERROR: ${UNSANDBOXED_WORKFLOW_ERROR}`);
+          continue;
+        }
 
         const timeout = opts.timeoutMs || 30_000;
         const proc = spawnSync("/bin/bash", ["-c", step.run], {
@@ -641,6 +667,22 @@ export async function executeWorkflowManifestAsync(opts: WorkflowRunOptions): Pr
             ...jobEnv,
             ...(step.env || {}),
           };
+
+          if (!isWorkflowShellExecutionAllowed()) {
+            jobFailed = true;
+            overallPassed = false;
+            stepResults.push({
+              id: step.id,
+              name: stepName,
+              status: "failed",
+              exitCode: 1,
+              durationMs: 0,
+              stdout: "",
+              stderr: UNSANDBOXED_WORKFLOW_ERROR,
+            });
+            combinedLogs.push(`\n[${stepName}] (exit code: 1)\nERROR: ${UNSANDBOXED_WORKFLOW_ERROR}`);
+            continue;
+          }
 
           const timeout = opts.timeoutMs || 30_000;
           const { stdout, stderr, exitCode } = await runStepCommandAsync(step.run, stepWorkDir, stepMergedEnv, timeout);

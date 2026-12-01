@@ -105,7 +105,9 @@ export interface UseEditorEngineProps {
   setMobileTab: (tab: MobileTab) => void;
   setTreeVisible: (v: boolean) => void;
   setView: (v: EditorView) => void;
+  currentView?: EditorView | undefined;
   viewDiagramEnum: EditorView;
+  viewCodeEnum?: EditorView | undefined;
   initialSimulationVariables?: string[] | undefined;
   initialStartTime?: number | undefined;
   initialStopTime?: number | undefined;
@@ -130,7 +132,9 @@ export function useEditorEngine({
   setMobileTab,
   setTreeVisible,
   setView,
+  currentView,
   viewDiagramEnum,
+  viewCodeEnum,
   initialSimulationVariables,
   initialStartTime,
   initialStopTime,
@@ -140,6 +144,11 @@ export function useEditorEngine({
   scadOverrideCode,
 }: UseEditorEngineProps) {
   const { preferences: modelingPrefs } = useModelingPreferences();
+  const liveViewStateRef = useRef({ currentView, showCadView });
+  liveViewStateRef.current = { currentView, showCadView };
+  const shouldRevealResultsView = () =>
+    !liveViewStateRef.current.showCadView &&
+    !(viewCodeEnum !== undefined && liveViewStateRef.current.currentView === viewCodeEnum);
   const prefStopTime = typeof modelingPrefs.defaultStopTime === "number" ? modelingPrefs.defaultStopTime : 10;
   const prefIntervals =
     typeof modelingPrefs.defaultNumberOfIntervals === "number" ? modelingPrefs.defaultNumberOfIntervals : 500;
@@ -1456,7 +1465,7 @@ export function useEditorEngine({
         }
         setAmplSolveResult(solveRes);
         setSimulationStatus({ status: "completed" });
-        if (!showCadView) {
+        if (shouldRevealResultsView()) {
           setShowResultsView(true);
           if (isNarrow) {
             setMobileTab("results");
@@ -1487,7 +1496,7 @@ export function useEditorEngine({
             const next = prev ? [...prev, row] : [row];
             return next.length > 2000 ? next.slice(next.length - 2000) : next;
           });
-          if (!showCadView) setShowResultsView(true);
+          if (shouldRevealResultsView()) setShowResultsView(true);
         });
       }
 
@@ -1636,7 +1645,7 @@ export function useEditorEngine({
       setPscadComplianceReport(result.complianceReport ?? null);
       setPscadExports(result.pscadExports ?? null);
       setSimulationStatus({ status: "completed" });
-      if (!showCadView) {
+      if (shouldRevealResultsView()) {
         setShowResultsView(true);
         if (isNarrow) {
           setMobileTab("results");
@@ -1700,7 +1709,7 @@ export function useEditorEngine({
         return;
       }
       setSimulationStatus({ status: "failed", error: e instanceof Error ? e.message : String(e) });
-      if (!showCadView) {
+      if (shouldRevealResultsView()) {
         setShowResultsView(true);
         if (isNarrow) {
           setMobileTab("results");

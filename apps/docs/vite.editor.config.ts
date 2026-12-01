@@ -276,7 +276,7 @@ function modelscriptLanguageUiPlugin() {
             if (
               panel.targets.includes("editor") ||
               (panel.targets as readonly string[]).includes("modelscript") ||
-              (panel.targets as readonly string[]).includes("ansatz")
+              (panel.targets as readonly string[]).includes("modelscript")
             ) {
               for (const key of [panel.languageId, `${panel.languageId}:${panel.id}`]) {
                 if (!seenModelScriptKeys.has(key)) {

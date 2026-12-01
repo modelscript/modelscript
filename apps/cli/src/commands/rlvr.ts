@@ -1075,7 +1075,7 @@ export const RlvrCommand: CommandModule<{}, RlvrArgs> = {
       })
       .option("env-id", {
         type: "string",
-        default: "ansatz/modelica-pid-control@1.0.0",
+        default: "modelscript/modelica-pid-control@1.0.0",
         description: "Target RLVR environment ID for 'msx rlvr export-recipe'",
       })
       .option("model", {

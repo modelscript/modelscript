@@ -528,8 +528,8 @@ describe("Admin Console & Moderation UI Components Suite", () => {
       lockedByEnv: [],
     };
     const presets = {
-      tier0_local_dev: {
-        id: "tier0_local_dev" as const,
+      local: {
+        id: "local" as const,
         label: "Tier 0: ModelScript Local (Offline Developer Sandbox)",
         description: "Open local registration with zero federation or internet dependencies.",
         registrationMode: "open" as const,
@@ -541,8 +541,8 @@ describe("Admin Console & Moderation UI Components Suite", () => {
         instanceTagline: "Offline Workstation Modeling",
         showPoweredBy: false,
       },
-      tier1_federated: {
-        id: "tier1_federated" as const,
+      federated: {
+        id: "federated" as const,
         label: "Tier 1: Independent Federated Node",
         description: "Invite-only registration with open ActivityPub S2S federation.",
         registrationMode: "invite_only" as const,
@@ -554,8 +554,8 @@ describe("Admin Console & Moderation UI Components Suite", () => {
         instanceTagline: "Federated Scientific & Engineering Node",
         showPoweredBy: true,
       },
-      tier2_corporate: {
-        id: "tier2_corporate" as const,
+      enterprise: {
+        id: "enterprise" as const,
         label: "Tier 2: ModelScript Enterprise (Corporate Intranet / Air-Gapped Appliance)",
         description: "Email domain allowlist registration with outbound ActivityPub federation disabled.",
         registrationMode: "domain_allowlist" as const,
@@ -567,8 +567,8 @@ describe("Admin Console & Moderation UI Components Suite", () => {
         instanceTagline: "Private Multiphysics Modeling & Simulation Appliance",
         showPoweredBy: true,
       },
-      tier3_flagship: {
-        id: "tier3_flagship" as const,
+      flagship: {
+        id: "flagship" as const,
         label: "Tier 3: Public Flagship Hub",
         description: "Open registration with anti-Sybil verification.",
         registrationMode: "open" as const,

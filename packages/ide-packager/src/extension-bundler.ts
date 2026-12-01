@@ -95,7 +95,7 @@ export function bundleExtension(
   });
   files.push({
     path: "LICENSE.md",
-    content: `GNU AFFERO GENERAL PUBLIC LICENSE Version 3\n\nCopyright © 2025-2026 Mohamad Omar Nachawati and ModelScript Contributors\n`,
+    content: `GNU AFFERO GENERAL PUBLIC LICENSE Version 3\n\nCopyright © 2025-2026 Mohamad Omar Nachawati and ModelScript Contributors.\n`,
   });
 
   return files;
@@ -259,13 +259,6 @@ export async function buildIdeExtension(outDir: string, options?: ExtensionOptio
       ? discovered.languages
       : normalizeLanguages([{ name: "modelica", lsp: { fileExtensions: [".mo"] } }]);
 
-  // Write languages manifest for runtime & web worker loading
-  fs.writeFileSync(
-    path.join(outDir, "server", "dist", "languages-manifest.json"),
-    JSON.stringify(discovered.manifest, null, 2),
-    "utf-8",
-  );
-
   // 2. Generate package.json manifest
   const pkg = generatePackageJson(languages, {
     name: "modelscript",
@@ -301,6 +294,15 @@ export async function buildIdeExtension(outDir: string, options?: ExtensionOptio
   for (const subDir of ["native", "dist", "server", "assets", "file-icons", "syntaxes"]) {
     fs.rmSync(path.join(outDir, subDir), { recursive: true, force: true });
   }
+  fs.mkdirSync(path.join(outDir, "dist"), { recursive: true });
+  fs.mkdirSync(path.join(outDir, "server", "dist"), { recursive: true });
+
+  // Write languages manifest for runtime & web worker loading (after cleaning stale dirs)
+  fs.writeFileSync(
+    path.join(outDir, "server", "dist", "languages-manifest.json"),
+    JSON.stringify(discovered.manifest, null, 2),
+    "utf-8",
+  );
   fs.writeFileSync(path.join(outDir, "package.json"), JSON.stringify(pkg, null, 2), "utf-8");
   fs.writeFileSync(path.join(outDir, "package.nls.json"), "{}", "utf-8");
   fs.writeFileSync(path.join(outDir, ".vscodeignore"), DEFAULT_VSCODEIGNORE, "utf-8");
@@ -312,7 +314,7 @@ export async function buildIdeExtension(outDir: string, options?: ExtensionOptio
   } else {
     fs.writeFileSync(
       path.join(outDir, "LICENSE.md"),
-      "GNU AFFERO GENERAL PUBLIC LICENSE Version 3\n\nCopyright © 2025-2026 Mohamad Omar Nachawati and ModelScript Contributors\n",
+      "GNU AFFERO GENERAL PUBLIC LICENSE Version 3\n\nCopyright © 2025-2026 Mohamad Omar Nachawati and ModelScript Contributors.\n",
       "utf-8",
     );
   }

@@ -45,6 +45,8 @@ export interface JobOptions {
 export interface JobQueueOptions {
   /** Maximum number of concurrently executing jobs (defaults to 16 for Slurm/Slurm-REST, 4 for local, or memory-aware 1-4). */
   concurrency?: number | undefined;
+  /** Maximum number of pending jobs allowed in the queue before rejecting overflow (default: 200, or JOB_QUEUE_MAX_DEPTH env). */
+  maxQueueDepth?: number | undefined;
   /** Default execution timeout in milliseconds for all jobs (default: 10 minutes, or JOB_TIMEOUT_MS env). */
   defaultTimeoutMs?: number | undefined;
   /** Default inactivity timeout in milliseconds for child processes (default: 90 seconds, or JOB_INACTIVITY_TIMEOUT_MS env). */
@@ -69,11 +71,13 @@ interface QueuedJob {
 export class JobQueue extends EventEmitter {
   readonly #queue: QueuedJob[] = [];
   readonly #status = new Map<string, JobInfo>();
+  readonly #terminalTimestamps = new Map<string, number>();
   readonly #runningChildProcesses = new Set<ChildProcess>();
   #activeCount = 0;
   #generation = 0;
   #memoryBackoffTimer: NodeJS.Timeout | null = null;
   public readonly concurrency: number;
+  public readonly maxQueueDepth: number;
   public readonly defaultTimeoutMs: number;
   public readonly defaultInactivityTimeoutMs: number;
 
@@ -103,6 +107,12 @@ export class JobQueue extends EventEmitter {
     }
     this.concurrency = Math.max(1, Math.floor(options.concurrency ?? defaultConcurrency));
 
+    const envMaxDepth = Number(process.env["JOB_QUEUE_MAX_DEPTH"]);
+    this.maxQueueDepth = Math.max(
+      1,
+      Math.floor(options.maxQueueDepth ?? (Number.isFinite(envMaxDepth) && envMaxDepth > 0 ? envMaxDepth : 200)),
+    );
+
     const envTimeout = Number(process.env["JOB_TIMEOUT_MS"]);
     this.defaultTimeoutMs =
       options.defaultTimeoutMs ?? (Number.isFinite(envTimeout) && envTimeout > 0 ? envTimeout : 30 * 60 * 1000);
@@ -127,6 +137,11 @@ export class JobQueue extends EventEmitter {
   enqueue(key: string, fn: JobFn, options?: JobOptions): void {
     const existing = this.#status.get(key);
     if (existing?.status === "pending" || existing?.status === "processing") return;
+    this.#prune();
+    if (this.#queue.length >= this.maxQueueDepth) {
+      throw new Error(`Job queue capacity exceeded (maxQueueDepth=${this.maxQueueDepth})`);
+    }
+    this.#terminalTimestamps.delete(key);
     this.#status.set(key, { status: "pending" });
     const priority = options?.priority ?? "normal";
     const priorityWeight = priority === "high" ? 2 : priority === "low" ? 0 : 1;
@@ -170,6 +185,11 @@ export class JobQueue extends EventEmitter {
   enqueueProcess(key: string, scriptPath: string, data: Record<string, unknown>, options?: JobOptions): void {
     const existing = this.#status.get(key);
     if (existing?.status === "pending" || existing?.status === "processing") return;
+    this.#prune();
+    if (this.#queue.length >= this.maxQueueDepth) {
+      throw new Error(`Job queue capacity exceeded (maxQueueDepth=${this.maxQueueDepth})`);
+    }
+    this.#terminalTimestamps.delete(key);
     this.#status.set(key, { status: "pending" });
     const priority = options?.priority ?? "normal";
     const priorityWeight = priority === "high" ? 2 : priority === "low" ? 0 : 1;
@@ -193,6 +213,7 @@ export class JobQueue extends EventEmitter {
     this.#activeCount = 0;
     this.#queue.length = 0;
     this.#status.clear();
+    this.#terminalTimestamps.clear();
     this.removeAllListeners();
 
     if (this.#memoryBackoffTimer) {
@@ -598,6 +619,7 @@ export class JobQueue extends EventEmitter {
         if (this.#generation !== gen) return;
         const updatedStatus = this.#status.get(job.key) || { status: "pending" as JobStatus };
         this.#status.set(job.key, { ...updatedStatus, status: "completed" });
+        this.#terminalTimestamps.set(job.key, Date.now());
         try {
           this.emit(`status:${job.key}`, { status: "completed" });
         } catch (emitErr) {
@@ -609,6 +631,7 @@ export class JobQueue extends EventEmitter {
         console.error(`Job "${job.key}" failed: ${message}`);
         const updatedStatus = this.#status.get(job.key) || { status: "pending" as JobStatus };
         this.#status.set(job.key, { ...updatedStatus, status: "failed", error: message });
+        this.#terminalTimestamps.set(job.key, Date.now());
         try {
           this.emit(`status:${job.key}`, { status: "failed", error: message });
         } catch (emitErr) {
@@ -625,14 +648,26 @@ export class JobQueue extends EventEmitter {
   }
 
   static readonly MAX_STATUS_ENTRIES = 1000;
+  static readonly TERMINAL_STATUS_TTL_MS = 15 * 60 * 1000;
 
-  /** Evict oldest finished jobs when status map exceeds maximum size. */
+  /** Evict expired (15-min TTL) and oldest finished jobs when status map exceeds maximum size. */
   #prune(): void {
+    const now = Date.now();
+    for (const [key, finishedAt] of this.#terminalTimestamps.entries()) {
+      if (now - finishedAt >= JobQueue.TERMINAL_STATUS_TTL_MS) {
+        const info = this.#status.get(key);
+        if (info && (info.status === "completed" || info.status === "failed")) {
+          this.#status.delete(key);
+        }
+        this.#terminalTimestamps.delete(key);
+      }
+    }
     if (this.#status.size <= JobQueue.MAX_STATUS_ENTRIES) return;
     for (const [key, info] of this.#status.entries()) {
       if (this.#status.size <= JobQueue.MAX_STATUS_ENTRIES) break;
       if (info.status === "completed" || info.status === "failed") {
         this.#status.delete(key);
+        this.#terminalTimestamps.delete(key);
       }
     }
   }

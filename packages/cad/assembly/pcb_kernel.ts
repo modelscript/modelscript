@@ -447,28 +447,23 @@ function pointInPolygonEvenOdd(px: f64, py: f64, nPts: i32): bool {
 }
 
 @inline
-function pointInTriStrict(
+function pointInTriInclusiveCCW(
   px: f64, py: f64,
   ax: f64, ay: f64,
   bx: f64, by: f64,
   cx: f64, cy: f64,
 ): bool {
-  if (px < Math.min(ax, Math.min(bx, cx)) || px > Math.max(ax, Math.max(bx, cx))) return false;
-  if (py < Math.min(ay, Math.min(by, cy)) || py > Math.max(ay, Math.max(by, cy))) return false;
-  const v0x = cx - ax, v0y = cy - ay;
-  const v1x = bx - ax, v1y = by - ay;
-  const v2x = px - ax, v2y = py - ay;
-  const dot00 = v0x * v0x + v0y * v0y;
-  const dot01 = v0x * v1x + v0y * v1y;
-  const dot02 = v0x * v2x + v0y * v2y;
-  const dot11 = v1x * v1x + v1y * v1y;
-  const dot12 = v1x * v2x + v1y * v2y;
-  const denom = dot00 * dot11 - dot01 * dot01;
-  if (Math.abs(denom) < 1e-12) return false;
-  const inv = 1.0 / denom;
-  const u = (dot11 * dot02 - dot01 * dot12) * inv;
-  const v = (dot00 * dot12 - dot01 * dot02) * inv;
-  return u > 1e-5 && v > 1e-5 && u + v < 1.0 - 1e-5;
+  const minX = Math.min(ax, Math.min(bx, cx)) - 1e-6;
+  const maxX = Math.max(ax, Math.max(bx, cx)) + 1e-6;
+  if (px < minX || px > maxX) return false;
+  const minY = Math.min(ay, Math.min(by, cy)) - 1e-6;
+  const maxY = Math.max(ay, Math.max(by, cy)) + 1e-6;
+  if (py < minY || py > maxY) return false;
+  return (
+    (bx - ax) * (py - ay) - (by - ay) * (px - ax) >= -1e-9 &&
+    (cx - bx) * (py - by) - (cy - by) * (px - bx) >= -1e-9 &&
+    (ax - cx) * (py - cy) - (ay - cy) * (px - cx) >= -1e-9
+  );
 }
 
 /**
@@ -530,11 +525,19 @@ export function cad_extrude_polygon_3d(
   let rem = nPts;
   let triCount = 0;
   let guard = 0;
-  const maxGuard = nPts * nPts * 2;
+  const maxGuard = nPts * nPts * 4;
   let idxPos = 0;
+  let pass = 0;
+  let noProgress = 0;
 
-  while (rem > 2 && guard < maxGuard) {
+  while (rem > 2 && pass < 3 && guard < maxGuard) {
     guard++;
+    if (noProgress >= rem) {
+      pass++;
+      noProgress = 0;
+      idxPos = 0;
+      continue;
+    }
     const i0 = idxPos % rem;
     const i1 = (idxPos + 1) % rem;
     const i2 = (idxPos + 2) % rem;
@@ -545,13 +548,56 @@ export function cad_extrude_polygon_3d(
     const ax = <f64>ptX(a), ay = <f64>ptY(a);
     const bx = <f64>ptX(bb), by = <f64>ptY(bb);
     const cx = <f64>ptX(c), cy = <f64>ptY(c);
+
+    // Prune consecutive duplicate or zero-area hairpin spikes (a == bb or a == c)
+    if (
+      (Math.abs(bx - ax) <= 1e-5 && Math.abs(by - ay) <= 1e-5) ||
+      (Math.abs(cx - ax) <= 1e-5 && Math.abs(cy - ay) <= 1e-5)
+    ) {
+      for (let m = i1; m < rem - 1; m++) {
+        store<i32>(idxListPtr + (<usize>m << 2), load<i32>(idxListPtr + (<usize>(m + 1) << 2)));
+      }
+      rem--;
+      noProgress = 0;
+      if (rem > 0 && idxPos >= rem) idxPos = 0;
+      continue;
+    }
+
     const cross = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
 
-    if (cross > 1e-10 && pointInPolygonEvenOdd((ax + bx + cx) / 3.0, (ay + by + cy) / 3.0, nPts)) {
+    // On fallback pass >= 1, prune collinear vertices lying along segment a -> c
+    if (pass >= 1 && Math.abs(cross) <= 1e-9) {
+      const dot = (bx - ax) * (cx - bx) + (by - ay) * (cy - by);
+      if (dot >= -1e-9) {
+        for (let m = i1; m < rem - 1; m++) {
+          store<i32>(idxListPtr + (<usize>m << 2), load<i32>(idxListPtr + (<usize>(m + 1) << 2)));
+        }
+        rem--;
+        noProgress = 0;
+        if (rem > 0 && idxPos >= rem) idxPos = 0;
+        continue;
+      }
+    }
+
+    if (
+      cross > 1e-10 &&
+      (pass >= 2 || pointInPolygonEvenOdd((ax + bx + cx) / 3.0, (ay + by + cy) / 3.0, nPts))
+    ) {
       let hasInside = false;
-      for (let k = 0; k < nPts; k++) {
-        if (k == a || k == bb || k == c) continue;
-        if (pointInTriStrict(<f64>ptX(k), <f64>ptY(k), ax, ay, bx, by, cx, cy)) {
+      for (let m = 0; m < rem; m++) {
+        if (m == i0 || m == i1 || m == i2) continue;
+        const k = load<i32>(idxListPtr + (<usize>m << 2));
+        const kx = <f64>ptX(k);
+        const ky = <f64>ptY(k);
+        // Skip duplicate bridge vertices coincident with the ear's own corners
+        if (
+          (Math.abs(kx - ax) <= 1e-5 && Math.abs(ky - ay) <= 1e-5) ||
+          (Math.abs(kx - bx) <= 1e-5 && Math.abs(ky - by) <= 1e-5) ||
+          (Math.abs(kx - cx) <= 1e-5 && Math.abs(ky - cy) <= 1e-5)
+        ) {
+          continue;
+        }
+        if (pointInTriInclusiveCCW(kx, ky, ax, ay, bx, by, cx, cy)) {
           hasInside = true;
           break;
         }
@@ -566,11 +612,13 @@ export function cad_extrude_polygon_3d(
           store<i32>(idxListPtr + (<usize>m << 2), load<i32>(idxListPtr + (<usize>(m + 1) << 2)));
         }
         rem--;
-        idxPos = 0;
+        noProgress = 0;
+        if (rem > 0 && idxPos >= rem) idxPos = 0;
         continue;
       }
     }
-    idxPos++;
+    idxPos = (idxPos + 1) % rem;
+    noProgress++;
   }
 
   const dxV = bVx * depth, dyV = bVy * depth, dzV = bVz * depth;

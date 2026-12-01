@@ -669,13 +669,22 @@ export class ParserService {
     };
   }
 
-  updateDocumentTree(uri: string, newText: string): CstTree {
+  private resolveParserAndFacadeForUri(uri: string) {
     const plugin = globalLanguageRegistry.getPluginForUri(uri);
+    const cleanPath = (uri.split(/[?#]/)[0] || "").toLowerCase();
+    const isModelicaUri = plugin
+      ? plugin.id === "modelica" || plugin.id === "modelscript"
+      : /\.(mo|mos|msim|msx)$/.test(cleanPath) || !/\.[a-z0-9_-]+$/i.test(cleanPath);
     const parser = (plugin?.parser ??
       this.getParserForUri(uri) ??
-      (this.isParserReady("modelica") ? this.parser : null)) as ParserServiceParser | null;
+      (isModelicaUri && this.isParserReady("modelica") ? this.parser : null)) as ParserServiceParser | null;
     const facade = (plugin?.facade ??
-      (this.isParserReady("modelica") ? this.facade : null)) as ParserServiceFacade | null;
+      (isModelicaUri && this.isParserReady("modelica") ? this.facade : null)) as ParserServiceFacade | null;
+    return { plugin, parser, facade };
+  }
+
+  updateDocumentTree(uri: string, newText: string): CstTree {
+    const { plugin, parser, facade } = this.resolveParserAndFacadeForUri(uri);
 
     const cached = this.documentManager.documentTrees.get(uri);
     const cachedIsFallback = Boolean((cached?.tree as XmlFallbackTree | undefined)?.__isXmlCstFallback);
@@ -765,9 +774,7 @@ export class ParserService {
   }
 
   getDocumentTree(uri: string): CstTree | null {
-    const plugin = globalLanguageRegistry.getPluginForUri(uri);
-    const parser = plugin?.parser ?? this.getParserForUri(uri) ?? (this.isParserReady("modelica") ? this.parser : null);
-    const facade = plugin?.facade ?? (this.isParserReady("modelica") ? this.facade : null);
+    const { plugin, parser, facade } = this.resolveParserAndFacadeForUri(uri);
 
     const cached = this.documentManager.documentTrees.get(uri);
     const cachedIsFallback = Boolean((cached?.tree as XmlFallbackTree | undefined)?.__isXmlCstFallback);
@@ -923,8 +930,11 @@ export class ParserService {
 
   private ensureSharedContext(): void {
     if (this.sharedContext) return;
+    if (!this.sharedFs) {
+      this.sharedFs = new BrowserFileSystem();
+    }
     this.sharedContext = {
-      fs: this.sharedFs ?? new BrowserFileSystem(),
+      fs: this.sharedFs,
       parse: (ext: string, input: string, ...rest: unknown[]): CachedCstTree | null => {
         const normExt = ext.startsWith(".") ? ext.toLowerCase() : `.${ext.toLowerCase()}`;
         const dummyUri = `file:///dummy${normExt}`;

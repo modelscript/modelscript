@@ -15,7 +15,7 @@ describe("Sketch / ModelScript Single-File Library Filtering & Lazy Loading", ()
     const content = fs.readFileSync(lspWorkerFile, "utf-8");
 
     assert.ok(
-      content.includes("projectDependencies: (() => {"),
+      content.includes("const projectDependencies =") && content.includes("initializationOptions: (() => {"),
       "lsp-worker must define language-scoped projectDependencies in initializationOptions",
     );
     assert.ok(
@@ -27,7 +27,8 @@ describe("Sketch / ModelScript Single-File Library Filtering & Lazy Loading", ()
 
   it("parser-service respects initialTargets in lazyLoadParsers mode", () => {
     const parserServiceFile = path.resolve(__dirname, "../../../packages/lsp/src/services/parser-service.ts");
-    const content = fs.readFileSync(parserServiceFile, "utf-8");
+    const stdlibLoaderFile = path.resolve(__dirname, "../../../packages/lsp/src/services/stdlib-loader.ts");
+    const content = `${fs.readFileSync(parserServiceFile, "utf-8")}\n${fs.readFileSync(stdlibLoaderFile, "utf-8")}`;
 
     assert.ok(
       content.includes(`initialTargets.has("modelica")`),

@@ -137,11 +137,11 @@ describe("ModelScript Sketch Blueprint Icon & Routing Architecture", () => {
       !caddySrc.includes("ide.modelscript.org {"),
       "Caddyfile must not define legacy ide.modelscript.org server block",
     );
-    assert.ok(caddySrc.includes("{$EDITOR_DOMAIN:http://editor.localhost}"), "Caddyfile must serve EDITOR_DOMAIN");
-    assert.ok(caddySrc.includes("{$STUDIO_DOMAIN:http://studio.localhost}"), "Caddyfile must serve STUDIO_DOMAIN");
+    assert.ok(caddySrc.includes("{$PUBLIC_DOMAIN:localhost}"), "Caddyfile must serve PUBLIC_DOMAIN");
+    assert.ok(caddySrc.includes("{$DOCS_DOMAIN:http://docs.localhost}"), "Caddyfile must serve DOCS_DOMAIN");
     assert.ok(
-      caddySrc.includes("{$REGISTRY_DOMAIN:http://registry.localhost}"),
-      "Caddyfile must serve REGISTRY_DOMAIN",
+      !caddySrc.includes("blog.modelscript.org {"),
+      "Caddyfile must not define legacy blog.modelscript.org server block",
     );
   });
 

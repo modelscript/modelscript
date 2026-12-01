@@ -28,7 +28,7 @@ async function renderDiagram() {
     const dark = isDark.value;
     mermaid.initialize({
       startOnLoad: false,
-      securityLevel: "loose",
+      securityLevel: "strict",
       fontFamily: "var(--vp-font-family-base, system-ui, -apple-system, sans-serif)",
       theme: dark ? "dark" : "default",
       themeVariables: dark

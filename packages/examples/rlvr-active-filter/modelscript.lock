@@ -1,7 +1,7 @@
 {
   "lockfileVersion": 1,
   "manifestSha256": "e2c92ef4927daab86d4ca4bd86c9bdca9be5fe19f46e04b2db6d04f1897c6971",
-  "name": "ansatz/active-bandpass-filter",
+  "name": "modelscript/active-bandpass-filter",
   "rlvr": {
     "checksSha256": {
       "checks/gold_sallen_key.cir": "d530271ddabced656cdb880e5bf325293740db37939fdb6214c93f0013bc9ef9",

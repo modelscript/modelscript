@@ -24,6 +24,50 @@ import type { LibraryStorage } from "../storage.js";
 import { enforceExportCompliance } from "../util/compliance.js";
 import { scanModelicaSource } from "../util/package-scanner.js";
 
+const MAX_SIM_SOURCE_BYTES = Number(process.env["MAX_SIM_SOURCE_BYTES"]) || 2 * 1024 * 1024; // 2 MiB
+const MAX_NATIVE_SIM_TOTAL_SOURCE_BYTES = 20 * 1024 * 1024; // 20 MiB
+const NATIVE_SIM_PREP_TIMEOUT_MS = Number(process.env["NATIVE_SIM_PREP_TIMEOUT_MS"]) || 30_000;
+const DEFAULT_SIM_JOB_TIMEOUT_MS = Number(process.env["SIM_JOB_TIMEOUT_MS"]) || 10 * 60 * 1000;
+
+async function prepareNativeSimulationGuarded(
+  workingDir: string,
+  spec: Parameters<typeof prepareNativeSimulation>[1],
+): Promise<NativeSimPrepResult | null> {
+  let totalBytes = 0;
+  for (const srcFile of spec.sourceFiles) {
+    try {
+      const st = fs.statSync(srcFile);
+      totalBytes += st.size;
+      if (totalBytes > MAX_NATIVE_SIM_TOTAL_SOURCE_BYTES) {
+        console.warn(
+          `[SimulateRouter] Native simulation source size exceeds ${MAX_NATIVE_SIM_TOTAL_SOURCE_BYTES} bytes; falling back.`,
+        );
+        return null;
+      }
+    } catch {
+      // Ignore missing files; prepareNativeSimulation checks existsSync
+    }
+  }
+
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    return await Promise.race([
+      prepareNativeSimulation(workingDir, spec),
+      new Promise<null>((resolve) => {
+        timer = setTimeout(() => {
+          console.warn(
+            `[SimulateRouter] prepareNativeSimulation timed out after ${NATIVE_SIM_PREP_TIMEOUT_MS}ms; falling back.`,
+          );
+          resolve(null);
+        }, NATIVE_SIM_PREP_TIMEOUT_MS);
+        timer.unref?.();
+      }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
 /**
  * Creates the Express router handling `/api/v1/simulate` job submission, status polling
  * (`/api/v1/simulate/:jobId`), and CSV trajectory retrieval (`/api/v1/simulate/:jobId/result`),
@@ -77,6 +121,11 @@ export function simulateRouter(
       }
 
       if (typeof modelSource === "string") {
+        if (Buffer.byteLength(modelSource, "utf8") > MAX_SIM_SOURCE_BYTES) {
+          return res.status(413).json({
+            error: `modelSource exceeds maximum allowed size of ${MAX_SIM_SOURCE_BYTES} bytes`,
+          });
+        }
         const sourceViolations = scanModelicaSource(modelSource);
         if (sourceViolations.length > 0) {
           return res.status(400).json({
@@ -185,41 +234,48 @@ export function simulateRouter(
         jobOwners.set(jobId, userId);
       }
 
-      jobQueue.enqueue(jobId, async () => {
-        const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "modelscript-simulate-"));
-        try {
-          const mosScriptPath = path.join(tmpDir, "simulate.mos");
+      const simTimeoutMs = Math.min(
+        30 * 60 * 1000,
+        Math.max(10_000, (profile.maxWallClockMinutes ?? 10) * 60 * 1000, DEFAULT_SIM_JOB_TIMEOUT_MS),
+      );
 
-          // If we have ad-hoc source, write it to a file and load it
-          let adhocMoPath: string | null = null;
-          if (modelSource) {
-            adhocMoPath = path.join(tmpDir, "adhoc.mo");
-            fs.writeFileSync(adhocMoPath, modelSource, "utf8");
-          }
+      jobQueue.enqueue(
+        jobId,
+        async () => {
+          const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "modelscript-simulate-"));
+          try {
+            const mosScriptPath = path.join(tmpDir, "simulate.mos");
 
-          // Build fully qualified model name by extracting the `within` clause
-          // from the model source. When the source has `within A.B.C;`, OMC loads
-          // the class into that package, so simulate() needs `A.B.C.ClassName`.
-          const safeModelName = String(modelName).replace(/[^a-zA-Z0-9_.]/g, "") || "Model";
-          let qualifiedModelName = safeModelName;
-          if (modelSource) {
-            const withinMatch = modelSource.match(/^\s*within\s+([\w.]+)\s*;/m);
-            if (withinMatch?.[1]) {
-              qualifiedModelName = `${withinMatch[1]}.${safeModelName}`;
+            // If we have ad-hoc source, write it to a file and load it
+            let adhocMoPath: string | null = null;
+            if (modelSource) {
+              adhocMoPath = path.join(tmpDir, "adhoc.mo");
+              fs.writeFileSync(adhocMoPath, modelSource, "utf8");
             }
-          }
 
-          // Use a simple fileNamePrefix so the CSV output path is predictable and safe from path traversal
-          const fileNamePrefix = safeModelName.replace(/[^a-zA-Z0-9_]/g, "_") || "model";
-          const simArgs = [qualifiedModelName, `outputFormat="csv"`, `fileNamePrefix="${fileNamePrefix}"`];
-          const boundedIntervals = req.body.numberOfIntervals
-            ? Math.min(Math.max(1, Math.floor(Number(req.body.numberOfIntervals) || 500)), 50_000)
-            : undefined;
-          if (boundedIntervals) {
-            simArgs.push(`numberOfIntervals=${boundedIntervals}`);
-          }
+            // Build fully qualified model name by extracting the `within` clause
+            // from the model source. When the source has `within A.B.C;`, OMC loads
+            // the class into that package, so simulate() needs `A.B.C.ClassName`.
+            const safeModelName = String(modelName).replace(/[^a-zA-Z0-9_.]/g, "") || "Model";
+            let qualifiedModelName = safeModelName;
+            if (modelSource) {
+              const withinMatch = modelSource.match(/^\s*within\s+([\w.]+)\s*;/m);
+              if (withinMatch?.[1]) {
+                qualifiedModelName = `${withinMatch[1]}.${safeModelName}`;
+              }
+            }
 
-          const mosContents = `
+            // Use a simple fileNamePrefix so the CSV output path is predictable and safe from path traversal
+            const fileNamePrefix = safeModelName.replace(/[^a-zA-Z0-9_]/g, "_") || "model";
+            const simArgs = [qualifiedModelName, `outputFormat="csv"`, `fileNamePrefix="${fileNamePrefix}"`];
+            const boundedIntervals = req.body.numberOfIntervals
+              ? Math.min(Math.max(1, Math.floor(Number(req.body.numberOfIntervals) || 500)), 50_000)
+              : undefined;
+            if (boundedIntervals) {
+              simArgs.push(`numberOfIntervals=${boundedIntervals}`);
+            }
+
+            const mosContents = `
 ${loadModels.join("\n")}
 ${loadFiles.map((f) => `loadFile("${f}");`).join("\n")}
 ${adhocMoPath ? `loadFile("${adhocMoPath}");` : ""}
@@ -227,198 +283,202 @@ simulate(${simArgs.join(", ")});
 getErrorString();
 `;
 
-          fs.writeFileSync(mosScriptPath, mosContents, "utf8");
+            fs.writeFileSync(mosScriptPath, mosContents, "utf8");
 
-          // Native ModelScript simulation engine vs OMC
-          const enginePreference = req.body.engine ?? "modelscript";
-          let prep: NativeSimPrepResult | null = null;
-          if (enginePreference !== "omc") {
-            const safeStartTime = Number.isFinite(Number(req.body.startTime)) ? Number(req.body.startTime) : undefined;
-            const safeStopTime = Number.isFinite(Number(req.body.stopTime))
-              ? Math.min(Math.max(Number(req.body.stopTime), (safeStartTime ?? 0) + 1e-6), 86_400)
+            // Native ModelScript simulation engine vs OMC
+            const enginePreference = req.body.engine ?? "modelscript";
+            let prep: NativeSimPrepResult | null = null;
+            if (enginePreference !== "omc") {
+              const safeStartTime = Number.isFinite(Number(req.body.startTime))
+                ? Number(req.body.startTime)
+                : undefined;
+              const safeStopTime = Number.isFinite(Number(req.body.stopTime))
+                ? Math.min(Math.max(Number(req.body.stopTime), (safeStartTime ?? 0) + 1e-6), 86_400)
+                : undefined;
+
+              const duration = (safeStopTime ?? 1) - (safeStartTime ?? 0);
+              let safeStepSize: number | undefined = undefined;
+              if (req.body.stepSize !== undefined && Number.isFinite(Number(req.body.stepSize))) {
+                const rawStep = Math.abs(Number(req.body.stepSize));
+                const minStep = duration > 0 ? duration / 500_000 : 1e-6;
+                safeStepSize = Math.max(rawStep, minStep);
+              }
+              let safeTolerance: number | undefined = undefined;
+              if (req.body.tolerance !== undefined && Number.isFinite(Number(req.body.tolerance))) {
+                safeTolerance = Math.min(Math.max(Number(req.body.tolerance), 1e-12), 1.0);
+              }
+
+              prep = await prepareNativeSimulationGuarded(tmpDir, {
+                modelName: qualifiedModelName,
+                sourceFiles: [...loadFiles, ...(adhocMoPath ? [adhocMoPath] : [])],
+                libraryPaths,
+                startTime: safeStartTime,
+                stopTime: safeStopTime,
+                stepSize: safeStepSize,
+                numberOfIntervals: boundedIntervals,
+                solver: req.body.solver === "cvode" ? "cvode" : "rk4",
+                tolerance: safeTolerance,
+              });
+            }
+
+            const isNative = prep !== null;
+
+            const isSandboxEnabled =
+              process.env["HPC_SANDBOX_ENABLED"] === "true" ||
+              (process.env["NODE_ENV"] === "production" && process.env["HPC_SANDBOX_ENABLED"] !== "false");
+
+            const defaultSandbox = isSandboxEnabled
+              ? {
+                  enabled: true,
+                  networkIsolation: true,
+                  readOnlyRoot: true,
+                  dropCapabilities: true,
+                  tmpfsSizeMb: 512,
+                }
               : undefined;
 
-            const duration = (safeStopTime ?? 1) - (safeStartTime ?? 0);
-            let safeStepSize: number | undefined = undefined;
-            if (req.body.stepSize !== undefined && Number.isFinite(Number(req.body.stepSize))) {
-              const rawStep = Math.abs(Number(req.body.stepSize));
-              const minStep = duration > 0 ? duration / 500_000 : 1e-6;
-              safeStepSize = Math.max(rawStep, minStep);
+            let hpcSpec: HpcJobSpec;
+            if (isNative && prep) {
+              hpcSpec = {
+                jobId,
+                name: `MSX-${fileNamePrefix}`,
+                command: "bash",
+                args: [prep.runScript],
+                workingDir: tmpDir,
+                env: {
+                  OMP_NUM_THREADS: String(profile.cpus),
+                },
+                profileId: profile.id,
+                ...(userId ? { userId } : {}),
+                sandbox: defaultSandbox,
+                resources: {
+                  cpusPerTask: profile.cpus,
+                  memoryMb: profile.memoryMb,
+                  partition: profile.partition,
+                  gpus: profile.gpus,
+                  networkIsolation: isSandboxEnabled,
+                },
+              };
+            } else {
+              hpcSpec = {
+                jobId,
+                name: `OMC-${fileNamePrefix}`,
+                command: "omc",
+                args: [mosScriptPath],
+                workingDir: tmpDir,
+                env: {
+                  MODELICAPATH: modelicaPath,
+                  OMP_NUM_THREADS: String(profile.cpus),
+                },
+                profileId: profile.id,
+                ...(userId ? { userId } : {}),
+                sandbox: defaultSandbox,
+                resources: {
+                  cpusPerTask: profile.cpus,
+                  memoryMb: profile.memoryMb,
+                  partition: profile.partition,
+                  gpus: profile.gpus,
+                  networkIsolation: isSandboxEnabled,
+                },
+              };
             }
-            let safeTolerance: number | undefined = undefined;
-            if (req.body.tolerance !== undefined && Number.isFinite(Number(req.body.tolerance))) {
-              safeTolerance = Math.min(Math.max(Number(req.body.tolerance), 1e-12), 1.0);
-            }
 
-            prep = await prepareNativeSimulation(tmpDir, {
-              modelName: qualifiedModelName,
-              sourceFiles: [...loadFiles, ...(adhocMoPath ? [adhocMoPath] : [])],
-              libraryPaths,
-              startTime: safeStartTime,
-              stopTime: safeStopTime,
-              stepSize: safeStepSize,
-              numberOfIntervals: boundedIntervals,
-              solver: req.body.solver === "cvode" ? "cvode" : "rk4",
-              tolerance: safeTolerance,
-            });
-          }
+            const { submission } = await hpcEngine.submitJob(hpcSpec, profile.id);
+            const usage = await hpcEngine.waitForCompletion(submission.nativeJobId, tmpDir, profile);
 
-          const isNative = prep !== null;
-
-          const isSandboxEnabled =
-            process.env["HPC_SANDBOX_ENABLED"] === "true" ||
-            (process.env["NODE_ENV"] === "production" && process.env["HPC_SANDBOX_ENABLED"] !== "false");
-
-          const defaultSandbox = isSandboxEnabled
-            ? {
-                enabled: true,
-                networkIsolation: true,
-                readOnlyRoot: true,
-                dropCapabilities: true,
-                tmpfsSizeMb: 512,
+            let csvFilePath = path.join(tmpDir, `${fileNamePrefix}_res.csv`);
+            if (!fs.existsSync(csvFilePath)) {
+              const qualifiedPrefix = qualifiedModelName.replace(/[^a-zA-Z0-9_]/g, "_");
+              const qualifiedCsvPath = path.join(tmpDir, `${qualifiedPrefix}_res.csv`);
+              if (fs.existsSync(qualifiedCsvPath)) {
+                csvFilePath = qualifiedCsvPath;
               }
-            : undefined;
-
-          let hpcSpec: HpcJobSpec;
-          if (isNative && prep) {
-            hpcSpec = {
-              jobId,
-              name: `MSX-${fileNamePrefix}`,
-              command: "bash",
-              args: [prep.runScript],
-              workingDir: tmpDir,
-              env: {
-                OMP_NUM_THREADS: String(profile.cpus),
-              },
-              profileId: profile.id,
-              ...(userId ? { userId } : {}),
-              sandbox: defaultSandbox,
-              resources: {
-                cpusPerTask: profile.cpus,
-                memoryMb: profile.memoryMb,
-                partition: profile.partition,
-                gpus: profile.gpus,
-                networkIsolation: isSandboxEnabled,
-              },
-            };
-          } else {
-            hpcSpec = {
-              jobId,
-              name: `OMC-${fileNamePrefix}`,
-              command: "omc",
-              args: [mosScriptPath],
-              workingDir: tmpDir,
-              env: {
-                MODELICAPATH: modelicaPath,
-                OMP_NUM_THREADS: String(profile.cpus),
-              },
-              profileId: profile.id,
-              ...(userId ? { userId } : {}),
-              sandbox: defaultSandbox,
-              resources: {
-                cpusPerTask: profile.cpus,
-                memoryMb: profile.memoryMb,
-                partition: profile.partition,
-                gpus: profile.gpus,
-                networkIsolation: isSandboxEnabled,
-              },
-            };
-          }
-
-          const { submission } = await hpcEngine.submitJob(hpcSpec, profile.id);
-          const usage = await hpcEngine.waitForCompletion(submission.nativeJobId, tmpDir, profile);
-
-          let csvFilePath = path.join(tmpDir, `${fileNamePrefix}_res.csv`);
-          if (!fs.existsSync(csvFilePath)) {
-            const qualifiedPrefix = qualifiedModelName.replace(/[^a-zA-Z0-9_]/g, "_");
-            const qualifiedCsvPath = path.join(tmpDir, `${qualifiedPrefix}_res.csv`);
-            if (fs.existsSync(qualifiedCsvPath)) {
-              csvFilePath = qualifiedCsvPath;
             }
-          }
 
-          if (!fs.existsSync(csvFilePath)) {
-            const logPath = path.join(tmpDir, "simulate.log");
-            let details = "";
-            if (fs.existsSync(logPath)) {
-              details = fs.readFileSync(logPath, "utf8");
+            if (!fs.existsSync(csvFilePath)) {
+              const logPath = path.join(tmpDir, "simulate.log");
+              let details = "";
+              if (fs.existsSync(logPath)) {
+                details = fs.readFileSync(logPath, "utf8");
+              }
+              const slurmLog = path.join(tmpDir, `slurm-${submission.nativeJobId}.out`);
+              let slurmDetails = "";
+              if (fs.existsSync(slurmLog)) {
+                slurmDetails = fs.readFileSync(slurmLog, "utf8");
+              }
+              const files = fs.readdirSync(tmpDir);
+              throw new Error(
+                `Simulation failed to produce a .csv result file (exitCode: ${usage.exitCode}).\nExpected path: ${csvFilePath}\nFiles in tmpDir: ${files.join(
+                  ", ",
+                )}\nLOG: ${details}\nSLURM: ${slurmDetails}`,
+              );
             }
-            const slurmLog = path.join(tmpDir, `slurm-${submission.nativeJobId}.out`);
-            let slurmDetails = "";
-            if (fs.existsSync(slurmLog)) {
-              slurmDetails = fs.readFileSync(slurmLog, "utf8");
-            }
-            const files = fs.readdirSync(tmpDir);
-            throw new Error(
-              `Simulation failed to produce a .csv result file (exitCode: ${usage.exitCode}).\nExpected path: ${csvFilePath}\nFiles in tmpDir: ${files.join(
-                ", ",
-              )}\nLOG: ${details}\nSLURM: ${slurmDetails}`,
-            );
-          }
 
-          // Persist the CSV result outside tmpDir so tmpDir can be cleaned up in finally
-          const resultDir = path.resolve(os.tmpdir(), "modelscript-simulate-results");
-          fs.mkdirSync(resultDir, { recursive: true });
-          try {
-            const existingFiles = fs.readdirSync(resultDir).filter((f) => f.endsWith("_res.csv"));
-            if (existingFiles.length > 200) {
-              const cutoffMs = Date.now() - 60 * 60 * 1000;
-              for (const file of existingFiles) {
-                const fp = path.join(resultDir, file);
-                try {
-                  const st = fs.statSync(fp);
-                  if (st.mtimeMs < cutoffMs) {
-                    fs.rmSync(fp, { force: true });
+            // Persist the CSV result outside tmpDir so tmpDir can be cleaned up in finally
+            const resultDir = path.resolve(os.tmpdir(), "modelscript-simulate-results");
+            fs.mkdirSync(resultDir, { recursive: true });
+            try {
+              const existingFiles = fs.readdirSync(resultDir).filter((f) => f.endsWith("_res.csv"));
+              if (existingFiles.length > 200) {
+                const cutoffMs = Date.now() - 60 * 60 * 1000;
+                for (const file of existingFiles) {
+                  const fp = path.join(resultDir, file);
+                  try {
+                    const st = fs.statSync(fp);
+                    if (st.mtimeMs < cutoffMs) {
+                      fs.rmSync(fp, { force: true });
+                    }
+                  } catch {
+                    // Ignore individual file stat/rm errors during stale cache sweep
                   }
-                } catch {
-                  // Ignore individual file stat/rm errors during stale cache sweep
                 }
               }
+            } catch {
+              // Best-effort cleanup of expired simulation CSV files
             }
-          } catch {
-            // Best-effort cleanup of expired simulation CSV files
-          }
-          const safeJobFileName = `${path.basename(jobId).replace(/[^a-zA-Z0-9_.-]/g, "_")}_res.csv`;
-          const persistedCsvPath = path.resolve(resultDir, safeJobFileName);
-          const relPersisted = path.relative(resultDir, persistedCsvPath);
-          if (!relPersisted || relPersisted.startsWith("..") || path.isAbsolute(relPersisted)) {
-            throw new Error("Invalid CSV destination path");
-          }
-          fs.copyFileSync(csvFilePath, persistedCsvPath);
+            const safeJobFileName = `${path.basename(jobId).replace(/[^a-zA-Z0-9_.-]/g, "_")}_res.csv`;
+            const persistedCsvPath = path.resolve(resultDir, safeJobFileName);
+            const relPersisted = path.relative(resultDir, persistedCsvPath);
+            if (!relPersisted || relPersisted.startsWith("..") || path.isAbsolute(relPersisted)) {
+              throw new Error("Invalid CSV destination path");
+            }
+            fs.copyFileSync(csvFilePath, persistedCsvPath);
 
-          // Store the result path on the job so the GET route can stream it back
-          const status = jobQueue.getStatus(jobId);
-          if (status) {
-            status.resultPath = persistedCsvPath;
-            status.profile = profile.id;
-            status.usage = usage;
-          }
+            // Store the result path on the job so the GET route can stream it back
+            const status = jobQueue.getStatus(jobId);
+            if (status) {
+              status.resultPath = persistedCsvPath;
+              status.profile = profile.id;
+              status.usage = usage;
+            }
 
-          completeComputeJob({
-            database,
-            dbJobId,
-            userId,
-            costCredits: usage.costCredits ?? 0,
-            description: `Simulation: ${modelName}`,
-            metadata: { profile: profile.id, ...usage },
-            accounting: usage,
-            notificationType: "simulation_completed",
-            grantReferralReward: true,
-          });
-        } catch (err) {
-          failComputeJob({
-            database,
-            dbJobId,
-            userId,
-            error: err,
-            fallbackMessage: "Simulation execution failed",
-          });
-          console.error("Simulation Job %s failed:", jobId, err);
-          throw err;
-        } finally {
-          fs.rmSync(tmpDir, { recursive: true, force: true });
-        }
-      });
+            completeComputeJob({
+              database,
+              dbJobId,
+              userId,
+              costCredits: usage.costCredits ?? 0,
+              description: `Simulation: ${modelName}`,
+              metadata: { profile: profile.id, ...usage },
+              accounting: usage,
+              notificationType: "simulation_completed",
+              grantReferralReward: true,
+            });
+          } catch (err) {
+            failComputeJob({
+              database,
+              dbJobId,
+              userId,
+              error: err,
+              fallbackMessage: "Simulation execution failed",
+            });
+            console.error("Simulation Job %s failed:", jobId, err);
+            throw err;
+          } finally {
+            fs.rmSync(tmpDir, { recursive: true, force: true });
+          }
+        },
+        { timeoutMs: simTimeoutMs },
+      );
 
       res.json({ jobId });
       return;

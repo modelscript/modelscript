@@ -245,8 +245,8 @@ function compilePscadToIeee2800(sourceCode: string): string {
     {
       faultStartSec: 0.05,
       faultDurationSec: 0.15,
-      vPreFaultKv: vNomKv * Math.sqrt(2 / 3),
-      vFaultKv: vNomKv * Math.sqrt(2 / 3) * 0.05,
+      vPreFaultKv: vNomKv,
+      vFaultKv: vNomKv * 0.05,
       ratedCurrentAmp: iRatedPeak,
       evaluateExtendedClauses: true,
     },

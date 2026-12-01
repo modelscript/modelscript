@@ -58,7 +58,7 @@ export const PARITY_PANEL_COMMANDS: readonly ParityPanelCommandDefinition[] = [
   },
   {
     command: "modelscript.openRlvrSandbox",
-    title: "Open Ansatz RLVR Sandbox",
+    title: "Open ModelScript RLVR Sandbox",
     category: "ModelScript",
   },
   {

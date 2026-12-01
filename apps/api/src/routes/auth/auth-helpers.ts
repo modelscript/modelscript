@@ -37,7 +37,7 @@ export function stripTrailingSlashes(str: string): string {
 export function isHubModelscriptUrl(urlStr: string): boolean {
   try {
     const parsed = new URL(urlStr);
-    return parsed.hostname === "hub.modelscript.org";
+    return parsed.hostname === "modelscript.net";
   } catch {
     return false;
   }

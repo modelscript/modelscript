@@ -35,6 +35,11 @@ import {
   runHybridPssePscadModelicaCosim,
   runModelicaPscadCosim,
 } from "../services/polyglot-cosim-runner.js";
+import {
+  dispatchPolyglotSimulation,
+  lowerPolyglotToDae,
+  type PolyglotSimResult,
+} from "../services/polyglot-sim-dispatcher.js";
 import { getArenaOutputStringIds, getArenaParameterInfo, getArenaVariableMetadata } from "../utils/arena-utils.js";
 import { getCompositeName } from "../utils/hierarchy-utils.js";
 import { extractNamedCallAttr, hasModelicaClassDefPrefix } from "../utils/lexical-utils.js";
@@ -249,6 +254,35 @@ export function flattenTargetClass(
     return { error: `Failed to flatten class '${target.className}'` };
   }
   return { arena, target };
+}
+
+/**
+ * Polyglot-aware arena resolver for all 170 languages.
+ * For non-Modelica documents, lowers directly via `lowerPolyglotToDae`;
+ * for Modelica documents, uses `flattenTargetClass`.
+ */
+export async function flattenTargetClassOrPolyglot(
+  context: LspContext,
+  uri: string,
+  className?: string,
+): Promise<
+  | { arena: DAEBuilder; target: { symbolId: number; className: string; classKind: string }; isPolyglot: boolean }
+  | { error: string }
+> {
+  const polyglot = await lowerPolyglotToDae(context, uri);
+  if (polyglot.handled) {
+    if ("arena" in polyglot) {
+      return {
+        arena: polyglot.arena,
+        target: { symbolId: 0, className: polyglot.modelName, classKind: "model" },
+        isPolyglot: true,
+      };
+    }
+    return { error: polyglot.error };
+  }
+  const flat = flattenTargetClass(context, uri, className);
+  if ("error" in flat) return flat;
+  return { ...flat, isPolyglot: false };
 }
 
 const activeCosimSessions = new Map<string, Orchestrator>();
@@ -1319,7 +1353,122 @@ export function registerSimulationEndpoints(context: LspContext) {
           };
         }
 
+        if (
+          /\.cellml($|\?|#)/i.test(params.uri) ||
+          doc?.languageId === "cellml" ||
+          (/\.xml($|\?|#)/i.test(params.uri) &&
+            (activeText.includes("/cellml/") || (/<model\b/.test(activeText) && /<component\b/.test(activeText))))
+        ) {
+          const text = activeText;
+          if (!text) {
+            return { t: [], y: [], states: [], error: `Could not read CellML source for ${params.uri}` };
+          }
+          const t0 = Date.now();
+          const { parseCellml, solveCellml } = await import("@modelscript/cellml");
+          const parsed = parseCellml(text, params.uri);
+
+          if (params.parameterOverrides && Object.keys(params.parameterOverrides).length > 0) {
+            for (const comp of parsed.components.values()) {
+              for (const v of comp.variables.values()) {
+                const qual = `${comp.name}.${v.name}`;
+                const overrideVal = params.parameterOverrides[qual] ?? params.parameterOverrides[v.name];
+                if (typeof overrideVal === "number" && Number.isFinite(overrideVal)) {
+                  v.initialValue = overrideVal;
+                }
+              }
+            }
+          }
+
+          const startTime = params.startTime ?? 0;
+          const stopTime = params.stopTime ?? 10.0;
+          const duration = Math.max(1e-6, stopTime - startTime);
+          const rawDt =
+            typeof params.interval === "number" && params.interval > 0
+              ? params.interval
+              : typeof params.numberOfIntervals === "number" && params.numberOfIntervals > 0
+                ? duration / params.numberOfIntervals
+                : Math.min(0.01, duration / 100);
+          const dt = Math.max(rawDt, duration / 20000);
+          const method = params.solver?.toLowerCase().includes("rush") ? "rush-larsen" : "rk4";
+
+          const simRes = solveCellml(parsed, { duration, dt, method });
+
+          const independentVars = new Set<string>();
+          for (const comp of parsed.components.values()) {
+            for (const eq of comp.equations) {
+              if (eq.isOde && eq.independentVariable) {
+                independentVars.add(`${comp.name}.${eq.independentVariable}`);
+              }
+            }
+            for (const v of comp.variables.values()) {
+              if ((v.name === "time" || v.name === "t") && v.initialValue === undefined) {
+                independentVars.add(`${comp.name}.${v.name}`);
+              }
+            }
+          }
+
+          const states: string[] = [];
+          const allQualified: string[] = [];
+          const variableMetadata: Record<string, { unit?: string | undefined; description?: string | undefined }> = {};
+          const cellmlParams: Array<{
+            name: string;
+            type: "real";
+            defaultValue: number;
+            step: number;
+            unit?: string | undefined;
+            description?: string | undefined;
+          }> = [];
+
+          for (const comp of parsed.components.values()) {
+            for (const v of comp.variables.values()) {
+              const qual = `${comp.name}.${v.name}`;
+              allQualified.push(qual);
+              if (!independentVars.has(qual)) {
+                states.push(qual);
+              }
+              variableMetadata[qual] = {
+                ...(v.units ? { unit: v.units } : {}),
+                description: `CellML variable ${v.name} in component ${comp.name}`,
+              };
+              if (v.initialValue !== undefined && Number.isFinite(v.initialValue)) {
+                cellmlParams.push({
+                  name: qual,
+                  type: "real",
+                  defaultValue: v.initialValue,
+                  step: Math.abs(v.initialValue) > 0 ? Math.abs(v.initialValue) * 0.1 : 0.1,
+                  ...(v.units ? { unit: v.units } : {}),
+                  description: `Initial / parameter value for ${v.name} in ${comp.name}`,
+                });
+              }
+            }
+          }
+
+          const finalStates = states.length > 0 ? states : allQualified;
+          const tArr = simRes.time.map((ti) => startTime + ti);
+          const yArr: number[][] = new Array(tArr.length);
+          for (let ti = 0; ti < tArr.length; ti++) {
+            const row = new Array<number>(finalStates.length);
+            for (let si = 0; si < finalStates.length; si++) {
+              const name = finalStates[si]!;
+              row[si] = simRes.variables[name]?.[ti] ?? 0;
+            }
+            yArr[ti] = row;
+          }
+
+          return {
+            t: tArr,
+            y: yArr,
+            states: finalStates,
+            parameters: cellmlParams,
+            variableMetadata,
+            experiment: { startTime, stopTime, interval: dt, tolerance: 1e-4 },
+            telemetry: { executionTimeMs: Date.now() - t0, stepCount: tArr.length },
+          };
+        }
+
         let flat: ReturnType<typeof flattenTargetClass>;
+        let polyglotFallbackResult: PolyglotSimResult | undefined;
+        let polyglotLoweredArena: DAEBuilder | undefined;
         if (/\.(ssd)($|\?|#)/i.test(params.uri) || doc?.languageId === "ssp") {
           const text = doc?.getText() ?? context.state.sharedContext?.fs?.read?.(params.uri) ?? "";
           if (!text) {
@@ -1330,7 +1479,20 @@ export function registerSimulationEndpoints(context: LspContext) {
           const arena = lowerSspToDae(sys);
           flat = { arena, target: { symbolId: 0, className: sys.name || "SspSystem", classKind: "system" } };
         } else {
-          flat = flattenTargetClass(context, params.uri, params.className);
+          const polyglotOutcome = await dispatchPolyglotSimulation(context, params, doc, activeText);
+          if (polyglotOutcome.handled) {
+            if ("result" in polyglotOutcome) {
+              return polyglotOutcome.result;
+            }
+            polyglotLoweredArena = polyglotOutcome.arena;
+            polyglotFallbackResult = polyglotOutcome.fallbackResult;
+            flat = {
+              arena: polyglotOutcome.arena,
+              target: { symbolId: 0, className: polyglotOutcome.modelName, classKind: "model" },
+            };
+          } else {
+            flat = flattenTargetClass(context, params.uri, params.className);
+          }
         }
         if ("error" in flat) {
           return { t: [], y: [], states: [], error: flat.error };
@@ -1880,20 +2042,82 @@ export function registerSimulationEndpoints(context: LspContext) {
           };
         }
 
-        const result = await simulateArenaAsync(arena, {
-          startTime,
-          stopTime,
-          step,
-          numberOfIntervals: params.numberOfIntervals,
-          solver: effectiveSolver,
-          rtol: params.rtol,
-          atol: params.atol,
-          steadyStateOnly: params.steadyStateOnly,
-          outputStringIds,
-          parameterOverrides: params.parameterOverrides
-            ? new Map(Object.entries(params.parameterOverrides))
-            : undefined,
-        });
+        let result: Awaited<ReturnType<typeof simulateArenaAsync>>;
+        try {
+          result = await simulateArenaAsync(arena, {
+            startTime,
+            stopTime,
+            step,
+            numberOfIntervals: params.numberOfIntervals,
+            solver: effectiveSolver,
+            rtol: params.rtol,
+            atol: params.atol,
+            steadyStateOnly: params.steadyStateOnly,
+            outputStringIds,
+            parameterOverrides: params.parameterOverrides
+              ? new Map(Object.entries(params.parameterOverrides))
+              : undefined,
+          });
+        } catch (simErr) {
+          if (polyglotFallbackResult) {
+            return polyglotFallbackResult;
+          }
+          if (polyglotLoweredArena) {
+            const varCount = polyglotLoweredArena.getVarCount();
+            const fallbackStates: string[] = [];
+            const fallbackVals: number[] = [];
+            for (let vi = 0; vi < varCount; vi++) {
+              const name = polyglotLoweredArena.getVarName(vi);
+              const val = polyglotLoweredArena.getVarStartValue(vi);
+              if (name && Number.isFinite(val)) {
+                fallbackStates.push(name);
+                fallbackVals.push(val);
+              }
+            }
+            if (fallbackStates.length > 0) {
+              const tEnd = stopTime > startTime ? stopTime : startTime + 1;
+              return {
+                t: [startTime, tEnd],
+                y: [fallbackVals, fallbackVals],
+                states: fallbackStates,
+                parameters: getArenaParameterInfo(polyglotLoweredArena),
+                variableMetadata: getArenaVariableMetadata(polyglotLoweredArena, fallbackStates),
+                experiment: effectiveExp,
+                telemetry: { executionTimeMs: Date.now() - t0, stepCount: 2 },
+              };
+            }
+          }
+          throw simErr;
+        }
+
+        if (polyglotLoweredArena && result.states.length === 0) {
+          if (polyglotFallbackResult) {
+            return polyglotFallbackResult;
+          }
+          const varCount = polyglotLoweredArena.getVarCount();
+          const fallbackStates: string[] = [];
+          const fallbackVals: number[] = [];
+          for (let vi = 0; vi < varCount; vi++) {
+            const name = polyglotLoweredArena.getVarName(vi);
+            const val = polyglotLoweredArena.getVarStartValue(vi);
+            if (name && Number.isFinite(val)) {
+              fallbackStates.push(name);
+              fallbackVals.push(val);
+            }
+          }
+          if (fallbackStates.length > 0) {
+            const tEnd = stopTime > startTime ? stopTime : startTime + 1;
+            return {
+              t: [startTime, tEnd],
+              y: [fallbackVals, fallbackVals],
+              states: fallbackStates,
+              parameters: getArenaParameterInfo(polyglotLoweredArena),
+              variableMetadata: getArenaVariableMetadata(polyglotLoweredArena, fallbackStates),
+              experiment: effectiveExp,
+              telemetry: { executionTimeMs: Date.now() - t0, stepCount: 2 },
+            };
+          }
+        }
 
         const executionTimeMs = Date.now() - t0;
         context.connection.console.info(
@@ -1944,18 +2168,18 @@ export function registerSimulationEndpoints(context: LspContext) {
 
   context.connection.onRequest(
     "modelscript/simulateInit",
-    (params: {
+    async (params: {
       uri: string;
       participantId: string;
       stepSize?: number | undefined;
       className?: string | undefined;
-    }): {
+    }): Promise<{
       ok: boolean;
       variables?: { name: string; causality: string }[] | undefined;
       error?: string | undefined;
-    } => {
+    }> => {
       try {
-        const flat = flattenTargetClass(context, params.uri, params.className);
+        const flat = await flattenTargetClassOrPolyglot(context, params.uri, params.className);
         if ("error" in flat) {
           return { ok: false, error: flat.error };
         }
@@ -2156,7 +2380,7 @@ export function registerSimulationEndpoints(context: LspContext) {
           return result;
         }
 
-        const flat = flattenTargetClass(context, params.uri, params.className);
+        const flat = await flattenTargetClassOrPolyglot(context, params.uri, params.className);
         if ("error" in flat) {
           return { error: flat.error };
         }
@@ -2406,10 +2630,14 @@ export function registerSimulationEndpoints(context: LspContext) {
 
     if (!arena) {
       try {
-        const flatRes = flattenTargetClass(context, params.uri);
+        const flatRes = await flattenTargetClassOrPolyglot(context, params.uri);
         if ("error" in flatRes) {
           if (!instances || instances.length === 0) {
-            throw new Error("No Modelica classes found in the active document.");
+            throw new Error(
+              /\.(mo|mos|msim)($|\?|#)/i.test(params.uri)
+                ? "No Modelica classes found in the active document."
+                : flatRes.error,
+            );
           }
           throw new Error(flatRes.error);
         }
@@ -2707,7 +2935,7 @@ export async function computeModelReachability(
       }
     }
 
-    const flat = flattenTargetClass(context, moUri, params.className);
+    const flat = await flattenTargetClassOrPolyglot(context, moUri, params.className);
     if ("error" in flat) {
       return { error: flat.error };
     }

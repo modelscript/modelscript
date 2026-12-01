@@ -23,8 +23,8 @@ data:
   MSX_LICENSE_ENFORCE: "true"
   ENTERPRISE_APPLIANCE: "true"
   AIRGAP_ENFORCED: "true"
-  DEPLOYMENT_PRESET: "tier2_corporate"
-  MODELSCRIPT_TIER: "tier2_corporate"
+  DEPLOYMENT_PRESET: "enterprise"
+  MODELSCRIPT_TIER: "enterprise"
   FEDERATION_MODE: "disabled"
   MSX_FEDERATION_MODE: "disabled"
   MSX_REGISTRATION_MODE: "domain_allowlist"
@@ -33,11 +33,24 @@ data:
   TRUST_PROXY: "true"
   PUBLIC_URL: "https://modelscript.internal.utility.com"
   ENTERPRISE_HEADER_AUTH: "true"
-  TRUSTED_PROXY_IPS: "10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,127.0.0.1/32"
+  # SECURITY: Set TRUSTED_PROXY_IPS to the exact static IP or Pod CIDR of your ingress controller / auth-proxy
+  # (e.g., "10.42.0.15/32"). Never leave broad RFC 1918 ranges (10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16)
+  # in multi-tenant Kubernetes clusters.
+  TRUSTED_PROXY_IPS: "127.0.0.1/32,::1/128"
   ENTERPRISE_ADMIN_GROUPS: "AD-Transmission-Planning-Admins,Engineering-Admins,Admins"
   NODE_OPTIONS: "--max-old-space-size=4096"
   OLLAMA_BASE_URL: "http://ollama.modelscript-system.svc.cluster.local:11434"
   OLLAMA_MODEL: "qwen3:8b"
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: modelscript-appliance
+  namespace: modelscript-system
+  labels:
+    app.kubernetes.io/name: modelscript-appliance
+    app.kubernetes.io/part-of: modelscript-enterprise
+automountServiceAccountToken: false
 ---
 apiVersion: v1
 kind: PersistentVolumeClaim
@@ -72,6 +85,9 @@ spec:
       labels:
         app.kubernetes.io/name: modelscript-appliance
     spec:
+      serviceAccountName: modelscript-appliance
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 60
       # Hardened Security Context (NERC CIP-007 Hardening)
       securityContext:
         runAsNonRoot: true
@@ -83,7 +99,7 @@ spec:
 
       containers:
         - name: appliance
-          image: ghcr.io/modelscript/appliance:latest
+          image: ghcr.io/modelscript/appliance:0.1.0
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -103,6 +119,16 @@ spec:
                 secretKeyRef:
                   name: modelscript-enterprise-secrets
                   key: license-key
+            - name: AUDIT_HMAC_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: modelscript-enterprise-secrets
+                  key: audit-hmac-secret
+            - name: TOTP_ENCRYPTION_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: modelscript-enterprise-secrets
+                  key: totp-encryption-key
           resources:
             requests:
               cpu: "1000m"
@@ -132,6 +158,14 @@ spec:
             - name: ceii-vault
               mountPath: /app/apps/api/storage
               subPath: storage
+          startupProbe:
+            httpGet:
+              path: /health
+              port: 8080
+            initialDelaySeconds: 5
+            periodSeconds: 5
+            timeoutSeconds: 5
+            failureThreshold: 24
           livenessProbe:
             httpGet:
               path: /health
@@ -188,7 +222,22 @@ spec:
     - Ingress
     - Egress
   ingress:
-    - ports:
+    # Restrict ingress strictly to the cluster ingress controller / auth-proxy namespace & pods.
+    # Update the namespaceSelector and podSelector labels to match your ingress/auth-proxy deployment.
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: ingress-nginx
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: ingress-nginx
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: auth-proxy
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: oauth2-proxy
+      ports:
         - protocol: TCP
           port: 8080
   egress:
@@ -208,4 +257,17 @@ spec:
       ports:
         - protocol: TCP
           port: 11434
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: modelscript-appliance-pdb
+  namespace: modelscript-system
+  labels:
+    app.kubernetes.io/name: modelscript-appliance
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: modelscript-appliance
 

@@ -621,7 +621,7 @@ export function exportRunToComtrade(
   const cff = writeComtradeCff(record);
   fs.writeFileSync(filePath, cff, "utf-8");
   return {
-    byteLength: Buffer.byteLength(cff, "utf-8"),
+    byteLength: new TextEncoder().encode(cff).length,
     writeTimeMs: performance.now() - t0,
   };
 }

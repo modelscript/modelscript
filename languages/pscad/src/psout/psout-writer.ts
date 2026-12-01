@@ -153,13 +153,15 @@ function collectChannels(result: SimulationResultLike, varType: number): Channel
   return channels;
 }
 
+const utf8Encoder = new TextEncoder();
+
 function taggedStringByteLength(text: string): number {
-  const len = Buffer.byteLength(text, "utf8");
+  const len = utf8Encoder.encode(text).length;
   return (4 + len + 3) & ~3;
 }
 
 function writeTaggedString(bytes: Uint8Array, view: DataView, pos: number, text: string): number {
-  const encoded = new TextEncoder().encode(text);
+  const encoded = utf8Encoder.encode(text);
   const len = Math.min(encoded.length, 65535);
   bytes[pos + 0] = 0x01;
   bytes[pos + 1] = 0x01;

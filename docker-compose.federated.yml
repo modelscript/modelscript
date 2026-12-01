@@ -19,6 +19,16 @@ services:
   caddy:
     image: caddy:2-alpine
     restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 256m
+    cpus: "0.5"
+    pids_limit: 256
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     ports:
       - "${HTTP_PORT:-80}:80"
       - "${HTTPS_PORT:-443}:443"
@@ -29,6 +39,9 @@ services:
       - ./config/Caddyfile.federated:/etc/caddy/Caddyfile:ro
       - caddy-data:/data
       - caddy-config:/config
+    networks:
+      - frontend
+      - backend
     depends_on:
       api:
         condition: service_healthy
@@ -44,6 +57,14 @@ services:
       - no-new-privileges:true
     cap_drop:
       - ALL
+    mem_limit: 2g
+    cpus: "2.0"
+    pids_limit: 256
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     volumes:
       - api-data:/app/apps/api/data
       - api-backups:/app/apps/api/data/backups
@@ -52,7 +73,7 @@ services:
       - api-packages:/app/apps/api/storage
     environment:
       - NODE_ENV=production
-      - PORT=3000
+      - PORT=3001
       - MSX_EDITION=${MSX_EDITION:-ce}
       - MSX_LICENSE_ENFORCE=${MSX_LICENSE_ENFORCE:-false}
       - MSX_LICENSE_KEY=${MSX_LICENSE_KEY:-}
@@ -70,7 +91,9 @@ services:
       - ADMIN_INIT_USERNAME=${ADMIN_INIT_USERNAME:-admin}
       - ADMIN_INIT_PASSWORD=${ADMIN_INIT_PASSWORD:-}
       - ENABLE_TIMESCALE=${ENABLE_TIMESCALE:-false}
-      - TIMESCALE_URL=${TIMESCALE_URL:-postgres://modelscript:${TIMESCALE_PASSWORD:-changeme}@timescaledb:5432/historian}
+      # Aligned with docker-compose.yml / .env.production.example (modelscript_historian);
+      # override TIMESCALE_URL if upgrading an existing volume initialized with 'historian'.
+      - TIMESCALE_URL=${TIMESCALE_URL:-${TIMESCALE_PASSWORD:+postgres://modelscript:${TIMESCALE_PASSWORD}@timescaledb:5432/modelscript_historian}}
       - ENABLE_MQTT=${ENABLE_MQTT:-false}
       - MQTT_BROKER_URL=${MQTT_BROKER_URL:-mqtt://mqtt:1883}
       - EMAIL_DRIVER=${EMAIL_DRIVER:-}
@@ -83,8 +106,11 @@ services:
       - AI_MODEL=${AI_MODEL:-}
       - OLLAMA_BASE_URL=${OLLAMA_BASE_URL:-}
       - OLLAMA_MODEL=${OLLAMA_MODEL:-}
+    networks:
+      - backend
+      - data
     healthcheck:
-      test: ["CMD-SHELL", "wget --no-verbose --tries=1 --spider http://127.0.0.1:3000/health || exit 1"]
+      test: ["CMD-SHELL", "wget --no-verbose --tries=1 --spider http://127.0.0.1:3001/health/ready || exit 1"]
       interval: 15s
       timeout: 5s
       retries: 5
@@ -93,6 +119,18 @@ services:
   web:
     image: ghcr.io/modelscript/web:${IMAGE_TAG:-latest}
     restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 256m
+    cpus: "0.5"
+    pids_limit: 256
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    networks:
+      - backend
     depends_on:
       api:
         condition: service_healthy
@@ -107,15 +145,28 @@ services:
     image: timescale/timescaledb:latest-pg16
     profiles: ["historian"]
     restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 1g
+    cpus: "1.0"
+    pids_limit: 256
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     environment:
       - POSTGRES_USER=modelscript
-      - POSTGRES_PASSWORD=${TIMESCALE_PASSWORD:?Set TIMESCALE_PASSWORD when using --profile historian}
-      - POSTGRES_DB=historian
+      # Required when using --profile historian; Postgres refuses to boot with an empty password.
+      - POSTGRES_PASSWORD=${TIMESCALE_PASSWORD:-}
+      - POSTGRES_DB=modelscript_historian
     volumes:
       - timescale-data:/var/lib/postgresql/data
       - ./config/init-timescaledb.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    networks:
+      - data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U modelscript -d historian"]
+      test: ["CMD-SHELL", "pg_isready -U modelscript -d modelscript_historian"]
       interval: 15s
       timeout: 5s
       retries: 5
@@ -124,20 +175,53 @@ services:
     image: eclipse-mosquitto:2
     profiles: ["historian"]
     restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 256m
+    cpus: "0.5"
+    pids_limit: 256
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     volumes:
       - ./config/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
       - mqtt-data:/mosquitto/data
+    networks:
+      - data
 
   tunnel:
     image: cloudflare/cloudflared:latest
     profiles: ["tunnel"]
     restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 256m
+    cpus: "0.5"
+    pids_limit: 256
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     command: tunnel --no-autoupdate run
     environment:
       - TUNNEL_TOKEN=${CLOUDFLARE_TUNNEL_TOKEN:-${TUNNEL_TOKEN:-}}
       - TUNNEL_METRICS=0.0.0.0:2000
+    networks:
+      - frontend
     depends_on:
       - caddy
+
+networks:
+  frontend:
+    driver: bridge
+  backend:
+    driver: bridge
+  data:
+    driver: bridge
+    internal: true
 
 volumes:
   caddy-data:

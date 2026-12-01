@@ -149,7 +149,7 @@ describe("Unified RLVR Daemon Isolation, Bench, and CLI Wiring", () => {
       "rlvr",
       "bench",
       "--env-id",
-      "ansatz/cad-bracket-clearance@1.0.0",
+      "modelscript/cad-bracket-clearance@1.0.0",
       "--rollouts",
       "24",
       "--concurrency",
@@ -161,7 +161,7 @@ describe("Unified RLVR Daemon Isolation, Bench, and CLI Wiring", () => {
       "--json",
     ]);
     assert.equal(benchParsed.action, "bench");
-    assert.equal(benchParsed.envId, "ansatz/cad-bracket-clearance@1.0.0");
+    assert.equal(benchParsed.envId, "modelscript/cad-bracket-clearance@1.0.0");
     assert.equal(benchParsed.rollouts, 24);
     assert.equal(benchParsed.concurrency, 6);
     assert.equal(benchParsed.workers, 2);

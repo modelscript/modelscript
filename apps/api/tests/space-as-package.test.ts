@@ -1,0 +1,75 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+import AdmZip from "adm-zip";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import test from "node:test";
+import { LibraryDatabase } from "../src/database.js";
+import {
+  buildSpacePackageArchive,
+  parseScopedSpaceSpecifier,
+  resolveInstallableSpace,
+} from "../src/util/space-as-package.js";
+
+test("parseScopedSpaceSpecifier handles @namespace/slug and @namespace/@slug", () => {
+  assert.deepEqual(parseScopedSpaceSpecifier("@acme/propulsion"), {
+    namespace: "acme",
+    slug: "propulsion",
+    canonicalPackageName: "@acme/propulsion",
+  });
+  assert.deepEqual(parseScopedSpaceSpecifier("@acme/@propulsion"), {
+    namespace: "acme",
+    slug: "propulsion",
+    canonicalPackageName: "@acme/propulsion",
+  });
+  assert.deepEqual(parseScopedSpaceSpecifier("@acme@modelscript.net/@propulsion"), {
+    namespace: "acme",
+    slug: "propulsion",
+    canonicalPackageName: "@acme/propulsion",
+  });
+  assert.equal(parseScopedSpaceSpecifier("Modelica"), null);
+  assert.equal(parseScopedSpaceSpecifier("@acme/a/b"), null);
+});
+
+test("resolveInstallableSpace and buildSpacePackageArchive package a public Space as an installable zip", () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "ms-space-pkg-"));
+  const db = new LibraryDatabase(path.join(tmpDir, "test.db"));
+  try {
+    const user = db.createUser("alice", "alice@example.com", "hash");
+    const space = db.createSpace({
+      slug: "thermal-loop",
+      name: "Thermal Loop",
+      tagline: "Closed-loop thermal control space",
+      description: "Reusable thermal models.",
+      ownerType: "user",
+      userId: user.id,
+      creatorUserId: user.id,
+      visibility: "public",
+      domainPreset: "mechatronics",
+    });
+
+    // Lookup works with both @alice/thermal-loop and @alice/@thermal-loop
+    const resolved1 = resolveInstallableSpace(db, "@alice/thermal-loop");
+    const resolved2 = resolveInstallableSpace(db, "@alice/@thermal-loop");
+    assert.ok(resolved1);
+    assert.ok(resolved2);
+    assert.equal(resolved1.space.id, space.id);
+    assert.equal(resolved2.space.id, space.id);
+    assert.equal(resolved1.canonicalPackageName, "@alice/thermal-loop");
+    assert.equal(resolved1.version, "0.1.0");
+
+    // Archive is a valid zip containing modelscript.yaml and README.md
+    const archive = buildSpacePackageArchive(db, resolved1.space, resolved1.version);
+    assert.ok(archive.buffer.length > 0);
+    assert.equal(archive.sha256.length, 64);
+    const zip = new AdmZip(archive.buffer);
+    const entryNames = zip.getEntries().map((e) => e.entryName.toLowerCase());
+    assert.ok(entryNames.includes("modelscript.yaml"), `Expected modelscript.yaml in ${JSON.stringify(entryNames)}`);
+    assert.ok(entryNames.includes("readme.md"), `Expected README.md in ${JSON.stringify(entryNames)}`);
+  } finally {
+    db.close();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});

@@ -437,7 +437,7 @@ describe("RLVR Legacy ACSL-to-Modelica B2B Migration Example (packages/examples/
   const manifest = parseModelScriptYaml(manifestRaw, path.join(EXAMPLE_DIR, "modelscript.yaml"));
 
   it("parses modelscript.yaml with unified multi-turn B2B RLVR schema and matching modelscript.lock", () => {
-    assert.equal(manifest.name, "ansatz/acsl-thermal-migration");
+    assert.equal(manifest.name, "modelscript/acsl-thermal-migration");
     assert.equal(manifest.version, "1.0.0");
     assert.deepEqual(manifest.languages, ["modelica", "acsl"]);
 
@@ -489,7 +489,7 @@ describe("RLVR Legacy ACSL-to-Modelica B2B Migration Example (packages/examples/
     };
     const actualManifestSha = crypto.createHash("sha256").update(manifestRaw, "utf-8").digest("hex");
     assert.equal(lock.lockfileVersion, 1);
-    assert.equal(lock.name, "ansatz/acsl-thermal-migration");
+    assert.equal(lock.name, "modelscript/acsl-thermal-migration");
     assert.equal(lock.version, "1.0.0");
     assert.equal(lock.manifestSha256, actualManifestSha);
     assert.equal(lock.rlvr.modality, "code");

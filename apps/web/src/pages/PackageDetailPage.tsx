@@ -722,6 +722,8 @@ const PackageDetailPage: React.FC = () => {
     className?: string | undefined;
     first?: string | undefined;
     second?: string | undefined;
+    namespace?: string | undefined;
+    spaceSlug?: string | undefined;
   }>();
 
   if (rawParams.first?.startsWith("@")) {

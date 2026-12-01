@@ -6,7 +6,18 @@
 #   PUBLIC_DOMAIN=models.example.edu docker compose -f docker-compose.federated.yml up -d
 
 {$PUBLIC_DOMAIN:localhost} {
+    request_body {
+        max_size 250MB
+    }
+
     encode gzip zstd
+
+    header {
+        Strict-Transport-Security "max-age=31536000; includeSubDomains"
+        X-Content-Type-Options "nosniff"
+        Referrer-Policy "strict-origin-when-cross-origin"
+        X-Frame-Options "SAMEORIGIN"
+    }
 
     # Block dotfile and scanner probes
     @blocked path /.env /.env.* /.git /.git/* /wp-login.php /wp-admin* /xmlrpc.php /phpmyadmin*
@@ -14,73 +25,91 @@
 
     # Route ActivityPub federation, Git Smart HTTP, npm Registry, SysML v2 REST, and API traffic
     handle /api/* {
-        reverse_proxy api:3000
+        reverse_proxy api:3001
     }
     handle /git/* {
-        reverse_proxy api:3000
+        reverse_proxy api:3001
     }
     handle /-/* {
-        reverse_proxy api:3000
+        reverse_proxy api:3001
     }
     handle /projects {
-        reverse_proxy api:3000
+        reverse_proxy api:3001
     }
     handle /projects/* {
-        reverse_proxy api:3000
+        reverse_proxy api:3001
     }
     handle /.well-known/* {
-        reverse_proxy api:3000
+        reverse_proxy api:3001
     }
     handle /security.txt {
-        reverse_proxy api:3000
+        reverse_proxy api:3001
     }
     handle /nodeinfo/* {
-        reverse_proxy api:3000
+        reverse_proxy api:3001
     }
     handle /users/* {
-        reverse_proxy api:3000
+        reverse_proxy api:3001
     }
     handle /actor* {
-        reverse_proxy api:3000
+        reverse_proxy api:3001
     }
     handle /inbox* {
-        reverse_proxy api:3000
+        reverse_proxy api:3001
     }
     handle /thumbnails/* {
-        reverse_proxy api:3000
+        reverse_proxy api:3001
     }
     handle /avatars/* {
-        reverse_proxy api:3000
+        reverse_proxy api:3001
     }
     handle /banners/* {
-        reverse_proxy api:3000
+        reverse_proxy api:3001
     }
     handle /uploads/* {
-        reverse_proxy api:3000
+        reverse_proxy api:3001
     }
     handle /legal* {
-        reverse_proxy api:3000
+        reverse_proxy api:3001
     }
     handle /health* {
-        reverse_proxy api:3000
+        reverse_proxy api:3001
     }
 
     # Route Web IDE Workbench & static assets to API service
     handle /vscode/* {
-        reverse_proxy api:3000
+        reverse_proxy api:3001
     }
     handle /vscode-static/* {
-        reverse_proxy api:3000
+        reverse_proxy api:3001
     }
     handle /static/* {
-        reverse_proxy api:3000
+        reverse_proxy api:3001
     }
     handle /embed/solution/* {
-        reverse_proxy api:3000
+        reverse_proxy api:3001
     }
 
     # Serve Web SPA for all other routes
     handle {
         reverse_proxy web:80
+    }
+
+    # Direct static maintenance fallback when upstream containers are restarting (502/503/504)
+    handle_errors {
+        @upstream_down expression `{err.status_code} in [502, 503, 504]`
+        handle @upstream_down {
+            @api_req path /api/* /git/* /-/* /projects /projects/*
+            handle @api_req {
+                header Content-Type "application/json"
+                header Retry-After "30"
+                respond `{"error":"Service is temporarily restarting for scheduled maintenance.","maintenanceMode":true,"retryAfterSeconds":30}` 503
+            }
+            handle {
+                header Content-Type "text/html; charset=utf-8"
+                header Retry-After "30"
+                respond `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Scheduled Maintenance</title></head><body style="font-family:system-ui,sans-serif;max-width:36rem;margin:4rem auto;padding:0 1rem;text-align:center"><h1>Scheduled Maintenance</h1><p>ModelScript is temporarily restarting for scheduled maintenance. Please retry in 30 seconds.</p></body></html>` 503
+            }
+        }
     }
 }

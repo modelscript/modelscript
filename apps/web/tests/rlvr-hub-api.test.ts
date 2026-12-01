@@ -41,10 +41,10 @@ describe("RLVR Hub API client helpers", () => {
     assert.equal(defaultRes.algorithm, "Ed25519");
     assert.match(defaultRes.publicKeyPem, /BEGIN PUBLIC KEY/);
 
-    await fetchRlvrPublicKey("https://hub.modelscript.net/");
+    await fetchRlvrPublicKey("https://modelscript.net/");
     assert.deepEqual(calls, [
       { url: "/api/v1/rlvr/public-key", method: "GET" },
-      { url: "https://hub.modelscript.net/api/v1/rlvr/public-key", method: "GET" },
+      { url: "https://modelscript.net/api/v1/rlvr/public-key", method: "GET" },
     ]);
   });
 
@@ -83,7 +83,7 @@ describe("RLVR Hub API client helpers", () => {
             certificateId: "cert_abc123",
             verdictSha256: "deadbeef",
             manifestSha256: "cafebabe",
-            envId: "ansatz/dc-dc-buck-controller",
+            envId: "modelscript/dc-dc-buck-controller",
             modelId: "claude-sonnet-4-6",
             seed: 4821,
             reward: 0.96,
@@ -139,7 +139,7 @@ describe("RLVR Hub API client helpers", () => {
       if (url === "/api/v1/rlvr/eval-jobs" && method === "POST") {
         const queuedJob: RlvrEvalJob = {
           jobId: "job_deadbeef00112233",
-          envId: "ansatz/dc-dc-buck-controller",
+          envId: "modelscript/dc-dc-buck-controller",
           modelId: "browser-sandbox-agent",
           seed: 4821,
           turns: 1,
@@ -156,7 +156,7 @@ describe("RLVR Hub API client helpers", () => {
           return new Response(
             JSON.stringify({
               jobId: "job_deadbeef00112233",
-              envId: "ansatz/dc-dc-buck-controller",
+              envId: "modelscript/dc-dc-buck-controller",
               modelId: "browser-sandbox-agent",
               seed: 4821,
               turns: 1,
@@ -171,7 +171,7 @@ describe("RLVR Hub API client helpers", () => {
         return new Response(
           JSON.stringify({
             jobId: "job_deadbeef00112233",
-            envId: "ansatz/dc-dc-buck-controller",
+            envId: "modelscript/dc-dc-buck-controller",
             modelId: "browser-sandbox-agent",
             seed: 4821,
             turns: 1,
@@ -217,7 +217,7 @@ describe("RLVR Hub API client helpers", () => {
     }) as typeof fetch;
 
     const queued = await enqueueRlvrEvalJob({
-      envId: "ansatz/dc-dc-buck-controller",
+      envId: "modelscript/dc-dc-buck-controller",
       modelId: "browser-sandbox-agent",
       seed: 4821,
       turns: 1,
@@ -227,7 +227,7 @@ describe("RLVR Hub API client helpers", () => {
     assert.equal(queued.status, "queued");
     assert.equal(requests[0]?.method, "POST");
     assert.deepEqual(JSON.parse(requests[0]?.body ?? "{}"), {
-      envId: "ansatz/dc-dc-buck-controller",
+      envId: "modelscript/dc-dc-buck-controller",
       modelId: "browser-sandbox-agent",
       seed: 4821,
       turns: 1,
@@ -257,10 +257,10 @@ describe("RLVR Hub API client helpers", () => {
           JSON.stringify({
             format: "hf_dataset",
             schemaVersion: "1.0",
-            envId: "ansatz/dc-dc-buck-controller",
+            envId: "modelscript/dc-dc-buck-controller",
             rows: [
               {
-                env_id: "ansatz/dc-dc-buck-controller",
+                env_id: "modelscript/dc-dc-buck-controller",
                 version: "1.2.0",
                 modality: "control",
                 prompt: "Design PI+FF controller",
@@ -275,16 +275,16 @@ describe("RLVR Hub API client helpers", () => {
         JSON.stringify({
           format,
           schemaVersion: "1.0",
-          envId: "ansatz/dc-dc-buck-controller",
+          envId: "modelscript/dc-dc-buck-controller",
           version: "1.2.0",
         }),
         { status: 200 },
       );
     }) as typeof fetch;
 
-    const inspectData = await exportRlvrEnv("ansatz", "dc-dc-buck-controller", "inspect_ai");
-    const harborData = await exportRlvrEnv("ansatz", "dc-dc-buck-controller", "harbor");
-    const hfData = await exportRlvrEnv("@ansatz", "dc-dc-buck-controller", "hf_dataset");
+    const inspectData = await exportRlvrEnv("modelscript", "dc-dc-buck-controller", "inspect_ai");
+    const harborData = await exportRlvrEnv("modelscript", "dc-dc-buck-controller", "harbor");
+    const hfData = await exportRlvrEnv("@modelscript", "dc-dc-buck-controller", "hf_dataset");
 
     assert.equal(inspectData.format, "inspect_ai");
     assert.equal(harborData.format, "harbor");
@@ -292,48 +292,48 @@ describe("RLVR Hub API client helpers", () => {
     assert.equal(hfData.rows?.length, 1);
 
     assert.deepEqual(requestedUrls, [
-      "/api/v1/rlvr/envs/ansatz/dc-dc-buck-controller/export?format=inspect_ai",
-      "/api/v1/rlvr/envs/ansatz/dc-dc-buck-controller/export?format=harbor",
-      "/api/v1/rlvr/envs/%40ansatz/dc-dc-buck-controller/export?format=hf_dataset",
+      "/api/v1/rlvr/envs/modelscript/dc-dc-buck-controller/export?format=inspect_ai",
+      "/api/v1/rlvr/envs/modelscript/dc-dc-buck-controller/export?format=harbor",
+      "/api/v1/rlvr/envs/%40modelscript/dc-dc-buck-controller/export?format=hf_dataset",
     ]);
   });
 
   it("getExportFileDetails formats .json for inspect_ai/harbor and .jsonl for hf_dataset", () => {
-    const inspectFile = getExportFileDetails("ansatz", "dc-dc-buck-controller", "inspect_ai", {
+    const inspectFile = getExportFileDetails("modelscript", "dc-dc-buck-controller", "inspect_ai", {
       format: "inspect_ai",
-      envId: "ansatz/dc-dc-buck-controller",
+      envId: "modelscript/dc-dc-buck-controller",
     });
-    assert.equal(inspectFile.filename, "ansatz-dc-dc-buck-controller.inspect-ai.json");
+    assert.equal(inspectFile.filename, "modelscript-dc-dc-buck-controller.inspect-ai.json");
     assert.equal(inspectFile.mimeType, "application/json;charset=utf-8");
     assert.deepEqual(JSON.parse(inspectFile.serialized), {
       format: "inspect_ai",
-      envId: "ansatz/dc-dc-buck-controller",
+      envId: "modelscript/dc-dc-buck-controller",
     });
 
-    const harborFile = getExportFileDetails("ansatz", "dc-dc-buck-controller", "harbor", {
+    const harborFile = getExportFileDetails("modelscript", "dc-dc-buck-controller", "harbor", {
       format: "harbor",
-      taskId: "ansatz/dc-dc-buck-controller",
+      taskId: "modelscript/dc-dc-buck-controller",
     });
-    assert.equal(harborFile.filename, "ansatz-dc-dc-buck-controller.harbor.json");
+    assert.equal(harborFile.filename, "modelscript-dc-dc-buck-controller.harbor.json");
     assert.equal(harborFile.mimeType, "application/json;charset=utf-8");
     assert.deepEqual(JSON.parse(harborFile.serialized), {
       format: "harbor",
-      taskId: "ansatz/dc-dc-buck-controller",
+      taskId: "modelscript/dc-dc-buck-controller",
     });
 
-    const hfFile = getExportFileDetails("@ansatz", "dc-dc-buck-controller", "hf_dataset", {
+    const hfFile = getExportFileDetails("@modelscript", "dc-dc-buck-controller", "hf_dataset", {
       format: "hf_dataset",
       rows: [
-        { env_id: "ansatz/dc-dc-buck-controller", split: "test" },
-        { env_id: "ansatz/dc-dc-buck-controller", split: "val" },
+        { env_id: "modelscript/dc-dc-buck-controller", split: "test" },
+        { env_id: "modelscript/dc-dc-buck-controller", split: "val" },
       ],
     });
-    assert.equal(hfFile.filename, "ansatz-dc-dc-buck-controller.hf-dataset.jsonl");
+    assert.equal(hfFile.filename, "modelscript-dc-dc-buck-controller.hf-dataset.jsonl");
     assert.equal(hfFile.mimeType, "application/x-ndjson;charset=utf-8");
     const lines = hfFile.serialized.trimEnd().split("\n");
     assert.equal(lines.length, 2);
-    assert.deepEqual(JSON.parse(lines[0]!), { env_id: "ansatz/dc-dc-buck-controller", split: "test" });
-    assert.deepEqual(JSON.parse(lines[1]!), { env_id: "ansatz/dc-dc-buck-controller", split: "val" });
+    assert.deepEqual(JSON.parse(lines[0]!), { env_id: "modelscript/dc-dc-buck-controller", split: "test" });
+    assert.deepEqual(JSON.parse(lines[1]!), { env_id: "modelscript/dc-dc-buck-controller", split: "val" });
   });
 
   it("fetchRlvrBenchmarks requests GET /api/v1/rlvr/benchmarks with serialized filters", async () => {
@@ -355,7 +355,7 @@ describe("RLVR Hub API client helpers", () => {
           tasks: [
             {
               taskId: "bench-modelica-buck-001",
-              envId: "ansatz/dc-dc-buck-controller@1.2.0",
+              envId: "modelscript/dc-dc-buck-controller@1.2.0",
               family: "dc-dc-buck-controller",
               dialect: "modelica",
               seed: 4821,
@@ -385,7 +385,7 @@ describe("RLVR Hub API client helpers", () => {
         limit: 25,
         offset: 50,
       },
-      "https://hub.modelscript.net/",
+      "https://modelscript.net/",
       controller.signal,
     );
     assert.equal(filteredRes.total, 250);
@@ -396,7 +396,7 @@ describe("RLVR Hub API client helpers", () => {
     assert.equal(calls[1]?.method, "GET");
     assert.equal(calls[1]?.hasSignal, true);
     const parsedUrl = new URL(calls[1]!.url);
-    assert.equal(parsedUrl.origin, "https://hub.modelscript.net");
+    assert.equal(parsedUrl.origin, "https://modelscript.net");
     assert.equal(parsedUrl.pathname, "/api/v1/rlvr/benchmarks");
     assert.equal(parsedUrl.searchParams.get("split"), "sealed_test");
     assert.equal(parsedUrl.searchParams.get("difficulty"), "frontier");

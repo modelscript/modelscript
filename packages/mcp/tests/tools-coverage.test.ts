@@ -330,7 +330,9 @@ describe("MCP Tools Extensive Coverage Suite", () => {
     });
     assert.ok(!b2bRes.isError);
     const b2bJson = JSON.parse(b2bRes.content[0].text);
-    assert.equal(b2bJson.iso26262Certified, true);
+    assert.equal(b2bJson.iso26262Certified, false);
+    assert.equal(b2bJson.compilerUsed, "none (unverified)");
+    assert.ok(typeof b2bJson.verificationNote === "string" && b2bJson.verificationNote.length > 0);
     assert.ok(b2bJson.c99Sha256.startsWith("sha256:"));
 
     const sspRes = await tools["ssp_diagnose_cosim_stability"].handler({

@@ -1,14 +1,11 @@
 #!/usr/bin/env node
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { Context } from "@modelscript/modelica/context";
 import { createWasmParser } from "@modelscript/modelica/parser";
 import { createRequire } from "node:module";
-import { PolyglotMcpHost } from "./polyglot-server.js";
-import { registerResources } from "./resources.js";
-import { registerTools } from "./tools.js";
+import { createModelScriptMcpServer } from "./factory.js";
 import type { ServerContext } from "./types.js";
 
 const SERVER_VERSION = "0.1.0";
@@ -53,17 +50,11 @@ Context.registerParser(".mo", parser as unknown as Parameters<typeof Context.reg
 // Shared mutable context — populated by modelica_load tool
 const ctx: ServerContext = { current: null };
 
-// Create MCP server
-const server = new McpServer({
+// Create MCP server (delegating to shared factory for full tool parity with HTTP/SSE)
+const server = createModelScriptMcpServer(ctx, {
   name: "modelscript",
   version: SERVER_VERSION,
 });
-
-const host = new PolyglotMcpHost(server, ctx);
-ctx.polyglotHost = host;
-
-registerTools(server, ctx);
-registerResources(server, ctx);
 
 // Connect via stdio transport
 const transport = new StdioServerTransport();

@@ -59,7 +59,37 @@ function normalizeToEmtInput(raw: EmtNetlist | EmtNetlistInput): {
     ? (anyRaw["transformers"] as Array<Record<string, unknown>>)
     : [];
 
-  const branches = [...rawBranches.map(mapBranch), ...rawLoads.map(mapBranch)];
+  const branches: Array<ReturnType<typeof mapBranch>> = [];
+  for (const b of rawBranches) {
+    const mapped = mapBranch(b);
+    if (mapped.cFarad > 0 && mapped.fromBus && mapped.toBus && mapped.fromBus !== "GND" && mapped.toBus !== "GND") {
+      const cHalf = 0.5 * mapped.cFarad;
+      branches.push({ ...mapped, cFarad: 0 });
+      branches.push({
+        id: `${mapped.id}__cFrom`,
+        name: `${mapped.id}__cFrom`,
+        kind: "rlc",
+        fromBus: mapped.fromBus,
+        toBus: "GND",
+        rOhm: 0,
+        lHenry: 0,
+        cFarad: cHalf,
+      });
+      branches.push({
+        id: `${mapped.id}__cTo`,
+        name: `${mapped.id}__cTo`,
+        kind: "rlc",
+        fromBus: mapped.toBus,
+        toBus: "GND",
+        rOhm: 0,
+        lHenry: 0,
+        cFarad: cHalf,
+      });
+    } else {
+      branches.push(mapped);
+    }
+  }
+  for (const ld of rawLoads) branches.push(mapBranch(ld));
   const transformers = rawTransformers.map((t) => ({
     id: String(t["id"] ?? "XFMR"),
     fromBus: String(t["fromBus"] ?? ""),

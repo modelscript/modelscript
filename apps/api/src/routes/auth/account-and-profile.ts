@@ -88,7 +88,7 @@ export function createAccountAndProfileRouter(database: LibraryDatabase): Router
             }://${
               typeof req.headers["x-forwarded-host"] === "string"
                 ? req.headers["x-forwarded-host"].split(",")[0]!.trim()
-                : req.get("host") || "localhost:3001"
+                : req.get("host") || "localhost:3000"
             }`);
       const cleanBaseUrl = stripTrailingSlashes(reqOrigin);
       const dynamicActorUrl =

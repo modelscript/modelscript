@@ -246,12 +246,12 @@ test("End-to-End AI / Geometry / WAM Lifecycle Flywheel across all 6 categories"
     await request(app)
       .post("/api/v1/memory/federated/peers")
       .set("Authorization", `Bearer ${adminToken}`)
-      .send({ peerUrl: "https://peer-unit.modelscript.net", label: "Peer Unit" })
+      .send({ peerUrl: "https://modelscript.net/peer-unit", label: "Peer Unit" })
       .expect(201);
     await request(app)
       .delete("/api/v1/memory/federated/peers")
       .set("Authorization", `Bearer ${adminToken}`)
-      .query({ peerUrl: "https://peer-unit.modelscript.net" })
+      .query({ peerUrl: "https://modelscript.net/peer-unit" })
       .expect(200);
   });
 

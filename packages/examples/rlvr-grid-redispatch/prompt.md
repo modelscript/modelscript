@@ -1,4 +1,4 @@
-# IEEE 39-Bus N-1 Contingency Redispatch (`ansatz/ieee39-n1-redispatch`)
+# IEEE 39-Bus N-1 Contingency Redispatch (`modelscript/ieee39-n1-redispatch`)
 
 ## Task Overview
 

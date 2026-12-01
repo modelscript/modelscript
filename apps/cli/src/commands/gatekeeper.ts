@@ -19,7 +19,7 @@ import { buildGatekeeperPackageFromInput } from "./gatekeeper-package.js";
 
 interface ExpressAppLike {
   use(path: string, handler: unknown): void;
-  listen(port: number, cb: () => void): void;
+  listen(port: number, host: string, cb: () => void): void;
 }
 
 export const GatekeeperCommand: CommandModule<Record<string, unknown>, Record<string, unknown>> = {
@@ -84,7 +84,7 @@ export const GatekeeperCommand: CommandModule<Record<string, unknown>, Record<st
       const createExpressApp = expressMod.default ?? (expressMod as unknown as () => ExpressAppLike);
       const app = createExpressApp();
       app.use("/api/v1", ee.createGatekeeperRouter());
-      app.listen(port, () => {
+      app.listen(port, "127.0.0.1", () => {
         console.log(`  ✔ Gatekeeper service listening at http://localhost:${port}/api/v1/grid-gatekeeper/health`);
         console.log(`  ℹ POST /api/v1/grid-gatekeeper/evaluate to submit interconnection models.`);
       });

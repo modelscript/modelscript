@@ -502,7 +502,11 @@ export function startNodeServer(input?: NodeJS.ReadableStream, output?: NodeJS.W
         };
       }
       for (const doc of documents.all()) {
-        validationService.validateTextDocument(doc);
+        validationService.validateTextDocument(doc).catch((err: unknown) => {
+          connection.console.error(
+            `[LSP] Validation failed on config change for ${doc.uri}: ${err instanceof Error ? err.message : String(err)}`,
+          );
+        });
       }
       validationService.requestCodeLensRefresh();
     }

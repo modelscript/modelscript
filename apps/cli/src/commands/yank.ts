@@ -70,7 +70,7 @@ export const Yank: CommandModule<{}, YankArgs> = {
       : encodeURIComponent(name);
 
     const action = isUndo ? "unyank" : "yank";
-    const url = `${API_URL}/api/v1/libraries/${packagePath}/${encodeURIComponent(version)}/${action}`;
+    const url = `${API_URL}/api/v1/packages/${packagePath}/${encodeURIComponent(version)}/${action}`;
     const body = isUndo
       ? undefined
       : JSON.stringify({ reason: args.reason || "This release has been yanked by the maintainer." });

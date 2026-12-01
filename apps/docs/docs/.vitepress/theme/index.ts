@@ -1,30 +1,28 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import "@fontsource/caveat/500.css";
+import "@fontsource/caveat/600.css";
+import "@fontsource/jetbrains-mono/400.css";
+import "@fontsource/jetbrains-mono/500.css";
+import "@fontsource/jetbrains-mono/600.css";
+import "@fontsource/jetbrains-mono/700.css";
 import "@modelscript/design-tokens/components.css";
 import "@modelscript/design-tokens/tokens.css";
 import "katex/dist/katex.min.css";
 import type { Theme } from "vitepress";
 import DefaultTheme from "vitepress/theme";
 import { defineAsyncComponent } from "vue";
-import DocsMegaMenu from "./components/DocsMegaMenu.vue";
 import HomeHero from "./components/HomeHero.vue";
-import IndustriesMegaMenu from "./components/IndustriesMegaMenu.vue";
-import ModelScriptEditorNavPill from "./components/ModelScriptEditorNavPill.vue";
-import MsIcon from "./components/MsIcon.vue";
-import PlatformMegaMenu from "./components/PlatformMegaMenu.vue";
 import Layout from "./Layout.vue";
+import { registerSharedNavComponents } from "./register-nav";
 import "./style.css";
 
 export default {
   extends: DefaultTheme,
   Layout,
-  enhanceApp({ app, router }) {
+  enhanceApp({ app }) {
     // Eagerly register lightweight global navbar / icon primitives
-    app.component("MsIcon", MsIcon);
-    app.component("IndustriesMegaMenu", IndustriesMegaMenu);
-    app.component("PlatformMegaMenu", PlatformMegaMenu);
-    app.component("DocsMegaMenu", DocsMegaMenu);
-    app.component("ModelScriptEditorNavPill", ModelScriptEditorNavPill);
+    registerSharedNavComponents(app);
     app.component("HomeHero", HomeHero);
 
     // Lazy-load page-specific and below-the-fold components so initial JS bundle stays lean
@@ -152,48 +150,13 @@ export default {
       "WaitlistCapture",
       defineAsyncComponent(() => import("./components/WaitlistCapture.vue")),
     );
-
-    if (typeof window !== "undefined") {
-      let lastReportedPath = "";
-      const sendPageView = (rawPath: string) => {
-        const host = window.location.hostname;
-        if (host === "localhost" || host === "127.0.0.1") return;
-        const cleanPath = (rawPath || window.location.pathname || "/").split(/[?#]/)[0] || "/";
-        if (cleanPath === lastReportedPath) return;
-        lastReportedPath = cleanPath;
-
-        const payload = JSON.stringify({
-          path: cleanPath,
-          surface: "docs",
-        });
-
-        try {
-          if (typeof navigator !== "undefined" && typeof navigator.sendBeacon === "function") {
-            const blob = new Blob([payload], { type: "application/json" });
-            navigator.sendBeacon("/api/v1/analytics/pageview", blob);
-          } else {
-            fetch("/api/v1/analytics/pageview", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: payload,
-              keepalive: true,
-            }).catch(() => {});
-          }
-        } catch {
-          // Ignore analytics beacon errors in offline or static preview environments
-        }
-      };
-
-      const prevAfterRouteChanged = router.onAfterRouteChanged;
-      router.onAfterRouteChanged = (to) => {
-        if (prevAfterRouteChanged) {
-          prevAfterRouteChanged(to);
-        }
-        sendPageView(to);
-      };
-
-      // Initial hydration page view
-      sendPageView(window.location.pathname);
-    }
+    app.component(
+      "BlogIndex",
+      defineAsyncComponent(() => import("./components/BlogIndex.vue")),
+    );
+    app.component(
+      "ModelScriptArtifact",
+      defineAsyncComponent(() => import("./components/ModelScriptArtifact.vue")),
+    );
   },
 } satisfies Theme;

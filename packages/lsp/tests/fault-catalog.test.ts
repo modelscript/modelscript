@@ -106,7 +106,8 @@ describe("CST/Unparser Multi-Fault Catalog & Stacking Engine (All 169 Languages)
       res.applied.every((a) => a.usedCst),
       "Expected URDF XML faults to resolve via XML CST",
     );
-    assert.ok(res.code.includes('<robot name="articulated_arm_3dof">'));
+    const robotTag = urdfEx.code.match(/<robot\s+name="[^"]+">/)?.[0];
+    assert.ok(robotTag && res.code.includes(robotTag), `Expected URDF output to retain ${robotTag}`);
     assert.ok(res.code.trimEnd().endsWith("</robot>"));
   });
 
@@ -147,7 +148,7 @@ end RCLowPass;`;
       res.applied.every((a) => a.usedCst),
       "Expected all 3 faults to resolve via CST",
     );
-    assert.ok(res.code.includes("loadInertia.phi = 0.5;"));
+    assert.ok(res.code.includes("shoulderJoint.phi = 0.5;"));
     assert.ok(res.code.includes("parameter Real K_unsat(min = 50.0, max = 10.0)"));
     assert.ok(res.code.includes('parameter Real R_fault = "1000_ohm"'));
   });

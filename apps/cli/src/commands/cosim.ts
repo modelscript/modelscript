@@ -824,7 +824,7 @@ export const Cosim: CommandModule<{}, CosimArgs> = {
       .option("api-url", {
         description: "ModelScript API base URL",
         type: "string",
-        default: "http://localhost:3000",
+        default: "http://localhost:3001",
       })
       .command(status)
       .command(listSessions)

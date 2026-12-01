@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import express, { type Request, type Response, type Router } from "express";
+import { getHttpRequestMetrics } from "../../app.js";
 import { isEnterpriseEditionActive } from "../../ee-loader.js";
 import { allMigrations } from "../../migrations/index.js";
 import { locationService } from "../../services/location.js";
@@ -14,6 +15,35 @@ export function createSettingsAndSystemRouter({
   verifyAdminSudo,
 }: AdminRouteContext): Router {
   const router = express.Router();
+
+  const AUDIT_METRICS_TTL_MS = 5 * 60 * 1000;
+  let cachedAuditMetrics: { valid: boolean; verifiedAt: number } | null = null;
+  let auditRefreshInFlight = false;
+
+  const getAuditValidityForMetrics = (): boolean => {
+    const now = Date.now();
+    if (!cachedAuditMetrics) {
+      const audit = database.verifyAuditLogChain();
+      cachedAuditMetrics = { valid: audit.valid, verifiedAt: now };
+      return audit.valid;
+    }
+    if (now - cachedAuditMetrics.verifiedAt >= AUDIT_METRICS_TTL_MS && !auditRefreshInFlight) {
+      auditRefreshInFlight = true;
+      setImmediate(() => {
+        try {
+          if (database.isOpen()) {
+            const refreshed = database.verifyAuditLogChain();
+            cachedAuditMetrics = { valid: refreshed.valid, verifiedAt: Date.now() };
+          }
+        } catch {
+          // Retain last cached audit validity if background verification fails
+        } finally {
+          auditRefreshInFlight = false;
+        }
+      });
+    }
+    return cachedAuditMetrics.valid;
+  };
 
   // ── Feature Flag Switchboard ──
 
@@ -272,7 +302,8 @@ export function createSettingsAndSystemRouter({
     try {
       const diag = database.getSystemDiagnostics();
       const fed = database.getFederationQueueStats();
-      const audit = database.verifyAuditLogChain();
+      const auditChainValid = getAuditValidityForMetrics();
+      const httpMetrics = getHttpRequestMetrics();
       const mem = process.memoryUsage();
       const uptime = Math.floor(process.uptime());
 
@@ -283,6 +314,22 @@ export function createSettingsAndSystemRouter({
         "# HELP modelscript_memory_rss_bytes Resident set size memory in bytes",
         "# TYPE modelscript_memory_rss_bytes gauge",
         `modelscript_memory_rss_bytes ${mem.rss}`,
+        "# HELP modelscript_http_requests_total Total HTTP requests handled by the API server",
+        "# TYPE modelscript_http_requests_total counter",
+        `modelscript_http_requests_total ${httpMetrics.totalRequests}`,
+        "# HELP modelscript_http_requests_errors_total Total HTTP error responses by class",
+        "# TYPE modelscript_http_requests_errors_total counter",
+        `modelscript_http_requests_errors_total{class="4xx"} ${httpMetrics.clientErrors4xx}`,
+        `modelscript_http_requests_errors_total{class="5xx"} ${httpMetrics.serverErrors5xx}`,
+        "# HELP modelscript_http_request_duration_ms_sum Cumulative HTTP request duration in milliseconds",
+        "# TYPE modelscript_http_request_duration_ms_sum counter",
+        `modelscript_http_request_duration_ms_sum ${httpMetrics.durationMsSum.toFixed(2)}`,
+        "# HELP modelscript_http_request_duration_ms_count Total HTTP requests timed",
+        "# TYPE modelscript_http_request_duration_ms_count counter",
+        `modelscript_http_request_duration_ms_count ${httpMetrics.durationMsCount}`,
+        "# HELP modelscript_http_request_duration_ms_avg Average HTTP request latency in milliseconds",
+        "# TYPE modelscript_http_request_duration_ms_avg gauge",
+        `modelscript_http_request_duration_ms_avg ${httpMetrics.avgLatencyMs.toFixed(2)}`,
         "# HELP modelscript_db_size_bytes SQLite main database file size in bytes",
         "# TYPE modelscript_db_size_bytes gauge",
         `modelscript_db_size_bytes ${diag.dbSizeBytes}`,
@@ -321,7 +368,7 @@ export function createSettingsAndSystemRouter({
         `modelscript_backups_total ${diag.backups.count}`,
         "# HELP modelscript_audit_chain_valid Whether the SHA-256 tamper-evident audit chain is intact (1 = valid, 0 = broken)",
         "# TYPE modelscript_audit_chain_valid gauge",
-        `modelscript_audit_chain_valid ${audit.valid ? 1 : 0}`,
+        `modelscript_audit_chain_valid ${auditChainValid ? 1 : 0}`,
         "",
       ];
 

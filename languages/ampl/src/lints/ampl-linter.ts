@@ -242,6 +242,19 @@ function checkExpressionScope(
       break;
 
     case "binary":
+      if (
+        (expr.op === "/" || expr.op === "div" || expr.op === "mod") &&
+        expr.right.kind === "number" &&
+        expr.right.value === 0
+      ) {
+        diagnostics.push({
+          code: AmplErrorCode.DIVISION_BY_ZERO.code,
+          rule: AmplErrorCode.DIVISION_BY_ZERO.rule,
+          severity: AmplErrorCode.DIVISION_BY_ZERO.severity,
+          message: AmplErrorCode.DIVISION_BY_ZERO.message(`${expr.op} 0`),
+          range: expr.right.range ?? expr.range,
+        });
+      }
       checkExpressionScope(expr.left, knownSets, knownParams, knownVars, scope, diagnostics);
       checkExpressionScope(expr.right, knownSets, knownParams, knownVars, scope, diagnostics);
       break;

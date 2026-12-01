@@ -717,6 +717,7 @@ export const ModelScriptSemanticDiffStudio: React.FC<ModelScriptSemanticDiffStud
                     scrollBeyondLastLine: false,
                     fontSize: 13,
                     lineHeight: 20,
+                    "semanticHighlighting.enabled": true,
                   }}
                 />
               </div>

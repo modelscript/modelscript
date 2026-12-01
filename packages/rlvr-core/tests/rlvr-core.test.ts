@@ -20,11 +20,11 @@ import {
 } from "../src/index.js";
 
 const STARTER_IDS = [
-  "ansatz/modelica-pid-control@1.0.0",
-  "ansatz/spice-buck-converter@1.0.0",
-  "ansatz/cad-bracket-clearance@1.0.0",
-  "ansatz/powergrid-n1-redispatch@1.0.0",
-  "ansatz/legacy-b2b-migration@1.0.0",
+  "modelscript/modelica-pid-control@1.0.0",
+  "modelscript/spice-buck-converter@1.0.0",
+  "modelscript/cad-bracket-clearance@1.0.0",
+  "modelscript/powergrid-n1-redispatch@1.0.0",
+  "modelscript/legacy-b2b-migration@1.0.0",
 ] as const;
 
 describe("@modelscript/rlvr-core", () => {
@@ -45,7 +45,7 @@ describe("@modelscript/rlvr-core", () => {
   });
 
   it("enforces public/hidden file isolation and read-only file protection", async () => {
-    const env = new RlvrEnvironment("ansatz/modelica-pid-control@1.0.0", 42);
+    const env = new RlvrEnvironment("modelscript/modelica-pid-control@1.0.0", 42);
     const publicPaths = env.listPublicFiles();
     assert.ok(publicPaths.includes("Controller.mo"));
     assert.ok(publicPaths.includes("PublicPlant.mo"));
@@ -75,7 +75,7 @@ describe("@modelscript/rlvr-core", () => {
   });
 
   it("enforces SandboxRolloutGuard fuel ceilings during verification", async () => {
-    const baseSpec = getRlvrEnvSpec("ansatz/powergrid-n1-redispatch@1.0.0", 7);
+    const baseSpec = getRlvrEnvSpec("modelscript/powergrid-n1-redispatch@1.0.0", 7);
     const tightSpec = {
       ...baseSpec,
       limits: {
@@ -90,8 +90,8 @@ describe("@modelscript/rlvr-core", () => {
     assert.equal(obs.verdict?.sandboxStatus, "fuel-exhausted");
   });
 
-  it("1. ansatz/modelica-pid-control@1.0.0: rejects stub & starter, passes valid PID + corners", async () => {
-    const env = new RlvrEnvironment("ansatz/modelica-pid-control@1.0.0", 42);
+  it("1. modelscript/modelica-pid-control@1.0.0: rejects stub & starter, passes valid PID + corners", async () => {
+    const env = new RlvrEnvironment("modelscript/modelica-pid-control@1.0.0", 42);
 
     // Public diagnostics & sim on starter
     const diagObs = await env.step({ type: "check_diagnostics" });
@@ -119,7 +119,7 @@ describe("@modelscript/rlvr-core", () => {
 
     // Valid tuned PID solution -> passes nominal + perturbed corners
     env.reset(42);
-    const solution = getRlvrReferenceSolution("ansatz/modelica-pid-control@1.0.0", 42);
+    const solution = getRlvrReferenceSolution("modelscript/modelica-pid-control@1.0.0", 42);
     await env.step({ type: "edit_file", path: "Controller.mo", content: solution });
     const passObs = await env.step({ type: "submit" });
     assert.equal(passObs.ok, true, `Expected PID pass, got: ${passObs.message}`);
@@ -128,8 +128,8 @@ describe("@modelscript/rlvr-core", () => {
     assert.ok(passObs.verdict?.cornerResults?.every((c) => c.passed));
   });
 
-  it("2. ansatz/spice-buck-converter@1.0.0: rejects starter/stub, passes valid LC + duty design", async () => {
-    const env = new RlvrEnvironment("ansatz/spice-buck-converter@1.0.0", 17);
+  it("2. modelscript/spice-buck-converter@1.0.0: rejects starter/stub, passes valid LC + duty design", async () => {
+    const env = new RlvrEnvironment("modelscript/spice-buck-converter@1.0.0", 17);
 
     // Public simulation check
     const pubSim = await env.step({ type: "run_public_sim" });
@@ -155,7 +155,7 @@ describe("@modelscript/rlvr-core", () => {
 
     // Valid buck converter solution
     env.reset(17);
-    const solution = getRlvrReferenceSolution("ansatz/spice-buck-converter@1.0.0", 17);
+    const solution = getRlvrReferenceSolution("modelscript/spice-buck-converter@1.0.0", 17);
     await env.step({ type: "edit_file", path: "buck_design.sp", content: solution });
     const passObs = await env.step({ type: "submit" });
     assert.equal(passObs.ok, true, `Expected Buck pass, got: ${passObs.message}`);
@@ -163,8 +163,8 @@ describe("@modelscript/rlvr-core", () => {
     assert.ok(passObs.verdict?.cornerResults?.every((c) => c.passed));
   });
 
-  it("3. ansatz/cad-bracket-clearance@1.0.0: rejects colliding starter & zero-volume stub, passes valid bracket", async () => {
-    const env = new RlvrEnvironment("ansatz/cad-bracket-clearance@1.0.0", 99);
+  it("3. modelscript/cad-bracket-clearance@1.0.0: rejects colliding starter & zero-volume stub, passes valid bracket", async () => {
+    const env = new RlvrEnvironment("modelscript/cad-bracket-clearance@1.0.0", 99);
 
     // Public diagnostics & sim
     const diag = await env.step({ type: "check_diagnostics" });
@@ -191,15 +191,15 @@ describe("@modelscript/rlvr-core", () => {
 
     // Valid cleared bracket + GD&T ConstrainedZonotope feasible
     env.reset(99);
-    const solution = getRlvrReferenceSolution("ansatz/cad-bracket-clearance@1.0.0", 99);
+    const solution = getRlvrReferenceSolution("modelscript/cad-bracket-clearance@1.0.0", 99);
     await env.step({ type: "edit_file", path: "bracket.scad", content: solution });
     const passObs = await env.step({ type: "submit" });
     assert.equal(passObs.ok, true, `Expected CAD bracket pass, got: ${passObs.message}`);
     assert.ok(passObs.reward >= 0.9, `Expected high CAD reward >= 0.9, got ${passObs.reward}`);
   });
 
-  it("4. ansatz/powergrid-n1-redispatch@1.0.0: rejects N-1 violating starter & negative stub, passes SCOPF redispatch", async () => {
-    const env = new RlvrEnvironment("ansatz/powergrid-n1-redispatch@1.0.0", 55);
+  it("4. modelscript/powergrid-n1-redispatch@1.0.0: rejects N-1 violating starter & negative stub, passes SCOPF redispatch", async () => {
+    const env = new RlvrEnvironment("modelscript/powergrid-n1-redispatch@1.0.0", 55);
 
     const pubSim = await env.step({ type: "run_public_sim" });
     assert.equal(pubSim.ok, true);
@@ -227,15 +227,15 @@ describe("@modelscript/rlvr-core", () => {
 
     // Valid SCOPF redispatch
     env.reset(55);
-    const solution = getRlvrReferenceSolution("ansatz/powergrid-n1-redispatch@1.0.0", 55);
+    const solution = getRlvrReferenceSolution("modelscript/powergrid-n1-redispatch@1.0.0", 55);
     await env.step({ type: "edit_file", path: "dispatch.json", content: solution });
     const passObs = await env.step({ type: "submit" });
     assert.equal(passObs.ok, true, `Expected powergrid N-1 pass, got: ${passObs.message}`);
     assert.ok(passObs.reward >= 0.9, `Expected high powergrid reward >= 0.9, got ${passObs.reward}`);
   });
 
-  it("5. ansatz/legacy-b2b-migration@1.0.0: rejects wrong legacy stub, passes C99 SiL B2B equivalence & trace round-trip", async () => {
-    const env = new RlvrEnvironment("ansatz/legacy-b2b-migration@1.0.0", 77);
+  it("5. modelscript/legacy-b2b-migration@1.0.0: rejects wrong legacy stub, passes C99 SiL B2B equivalence & trace round-trip", async () => {
+    const env = new RlvrEnvironment("modelscript/legacy-b2b-migration@1.0.0", 77);
 
     // Starter misses damping term and has wrong k
     const starterObs = await env.step({ type: "submit" });
@@ -244,7 +244,7 @@ describe("@modelscript/rlvr-core", () => {
 
     // Valid migrated Modelica model verified via C99 gcc SiL compilation + B2BEquivalenceVerifier
     env.reset(77);
-    const solution = getRlvrReferenceSolution("ansatz/legacy-b2b-migration@1.0.0", 77);
+    const solution = getRlvrReferenceSolution("modelscript/legacy-b2b-migration@1.0.0", 77);
     const editObs = await env.step({ type: "edit_file", path: "MigratedModel.mo", content: solution });
     assert.equal(editObs.ok, true);
     const diagObs = await env.step({ type: "check_diagnostics" });
@@ -257,7 +257,7 @@ describe("@modelscript/rlvr-core", () => {
     const trace = env.toTraceJson();
     const roundTripped = JSON.parse(JSON.stringify(trace)) as RlvrTraceJson;
     assert.equal(roundTripped.schemaVersion, "1.0.0");
-    assert.equal(roundTripped.envId, "ansatz/legacy-b2b-migration@1.0.0");
+    assert.equal(roundTripped.envId, "modelscript/legacy-b2b-migration@1.0.0");
     assert.equal(roundTripped.seed, 77);
     assert.equal(roundTripped.passed, true);
     assert.equal(roundTripped.finalReward, passObs.reward);

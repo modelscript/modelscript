@@ -39,9 +39,15 @@ import type { DocumentManager, SharedCompilerContext } from "./document-manager.
 import type { ParserService, ParserServiceFacade, ParserServiceParser } from "./parser-service.js";
 import type { WorkspaceManager } from "./workspace-manager.js";
 
+export interface SemanticLegendSpec {
+  tokenTypes: string[];
+  tokenModifiers: string[];
+}
+
 export interface SyntaxTableEntry {
   syntaxNames?: string[] | undefined;
   fieldNames?: Record<string, number> | undefined;
+  semanticLegend?: SemanticLegendSpec | undefined;
 }
 
 export interface WasmManifestEntry {
@@ -52,6 +58,7 @@ export interface WasmManifestEntry {
   extensions?: string[] | undefined;
   syntaxNames?: string[] | undefined;
   fieldNames?: Record<string, number> | undefined;
+  semanticLegend?: SemanticLegendSpec | undefined;
 }
 
 export interface ValidationServiceRefLike {
@@ -138,9 +145,10 @@ export interface StdlibLoaderHost {
 }
 
 function assignPluginParserFacade(
-  plugin: { parser?: unknown; facade?: unknown },
+  plugin: { parser?: unknown; facade?: unknown; semanticLegend?: SemanticLegendSpec | undefined },
   loadedParser: ParserServiceParser,
   loadedFacade: ParserServiceFacade,
+  semanticLegend?: SemanticLegendSpec | undefined,
 ): void {
   const pDesc = Object.getOwnPropertyDescriptor(plugin, "parser");
   if (!pDesc || pDesc.writable || typeof pDesc.set === "function") {
@@ -156,6 +164,16 @@ function assignPluginParserFacade(
       plugin.facade = loadedFacade;
     } catch {
       // Plugin object may be frozen or define a throwing setter for facade.
+    }
+  }
+  if (semanticLegend) {
+    const sDesc = Object.getOwnPropertyDescriptor(plugin, "semanticLegend");
+    if (!sDesc || sDesc.writable || typeof sDesc.set === "function") {
+      try {
+        plugin.semanticLegend = semanticLegend;
+      } catch {
+        // Plugin object may be frozen or define a throwing setter for semanticLegend.
+      }
     }
   }
 }
@@ -325,6 +343,7 @@ export async function loadSingleWasmEntryImpl(host: StdlibLoaderHost, entry: Was
       if (result) {
         const loadedParser = result.parser as unknown as ParserServiceParser;
         const loadedFacade = result.facade as unknown as ParserServiceFacade;
+        const semanticLegend = entry.semanticLegend ?? table?.semanticLegend;
         host.registerParser(entry.id, loadedParser, loadedFacade);
         host.ensureSharedContext();
         if (host.workspaceManager?.unifiedWorkspace && result.parser) {
@@ -343,10 +362,11 @@ export async function loadSingleWasmEntryImpl(host: StdlibLoaderHost, entry: Was
               extensions: [".sysml", ".sysml2", ".kerml"],
               parser: loadedParser,
               facade: loadedFacade,
+              ...(semanticLegend ? { semanticLegend } : {}),
               disposables: [],
             });
           } else {
-            assignPluginParserFacade(existingSysml, loadedParser, loadedFacade);
+            assignPluginParserFacade(existingSysml, loadedParser, loadedFacade, semanticLegend);
           }
         }
 
@@ -358,10 +378,11 @@ export async function loadSingleWasmEntryImpl(host: StdlibLoaderHost, entry: Was
             extensions: exts,
             parser: loadedParser,
             facade: loadedFacade,
+            ...(semanticLegend ? { semanticLegend } : {}),
             disposables: [],
           });
         } else {
-          assignPluginParserFacade(existing, loadedParser, loadedFacade);
+          assignPluginParserFacade(existing, loadedParser, loadedFacade, semanticLegend);
         }
 
         host.connection.console.info(`ModelScript ${entry.displayName || entry.id} parser initialized`);

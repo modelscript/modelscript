@@ -4,6 +4,14 @@ import { getDefaultWasmExports } from "@modelscript/runtime";
 import type { MappedGateNetlist } from "../synth/synthesize.js";
 import { ROW_HEIGHT_DB, SITE_WIDTH_DB, type StdCellMacro } from "./stdcells.js";
 
+export interface CellRegionBox {
+  x0: number;
+  x1: number;
+  y0: number;
+  y1: number;
+  strength: number;
+}
+
 export interface ElectrostaticPlacementContext {
   macros: readonly StdCellMacro[];
   ioPinPos: ReadonlyMap<string, { x: number; y: number }>;
@@ -13,6 +21,10 @@ export interface ElectrostaticPlacementContext {
   coreHeightDb: number;
   iterations?: number | undefined;
   warmStartCoords?: ReadonlyMap<string, { xDb: number; yDb: number }> | undefined;
+  /** Optional per-cell soft floorplan region bounds (length = `netlist.cells.length`). */
+  cellRegions?: ReadonlyArray<CellRegionBox | null> | undefined;
+  /** Optional per-cell bit-slice target X coordinate (`NaN` = unconstrained). */
+  bitSliceTargetX?: Float64Array | undefined;
   checkCancelled?: (() => void) | undefined;
 }
 
@@ -510,13 +522,22 @@ export function runElectrostaticGlobalPlacement(
     xPrev.set(cx);
     yPrev.set(cy);
   } else {
-    // Deterministic initial spread near center + 16 unconstrained quadratic clustering sweeps
+    // Deterministic initial spread inside assigned floorplan regions (or center) + 16 quadratic clustering sweeps
     // so strongly connected logic gates group together locally before Poisson density spreading
+    const cellRegions = ctx.cellRegions;
+    const bitSliceTargetX = ctx.bitSliceTargetX;
     for (let i = 0; i < numCells; i++) {
       const angle = i * 2.399963229728653;
       const rad = Math.min(0.35, 0.08 + 0.25 * Math.sqrt((i + 0.5) / numCells));
-      const x0 = cxMid + Math.cos(angle) * rad * coreWidthDb;
-      const y0 = cyMid + Math.sin(angle) * rad * coreHeightDb;
+      const reg = cellRegions?.[i] ?? null;
+      const rxMid = reg ? (reg.x0 + reg.x1) * 0.5 : cxMid;
+      const ryMid = reg ? (reg.y0 + reg.y1) * 0.5 : cyMid;
+      const rxSpan = reg ? Math.max(SITE_WIDTH_DB * 2, reg.x1 - reg.x0) : coreWidthDb;
+      const rySpan = reg ? Math.max(ROW_HEIGHT_DB, reg.y1 - reg.y0) : coreHeightDb;
+      const sliceX = bitSliceTargetX ? bitSliceTargetX[i]! : Number.NaN;
+      const baseX = Number.isFinite(sliceX) ? sliceX : rxMid;
+      const x0 = baseX + Math.cos(angle) * rad * (Number.isFinite(sliceX) ? SITE_WIDTH_DB * 4 : rxSpan * 0.8);
+      const y0 = ryMid + Math.sin(angle) * rad * rySpan * 0.8;
       const halfW = macros[i]!.widthDb * 0.5;
       cx[i] = Math.max(coreX0Db + halfW, Math.min(coreX0Db + coreWidthDb - halfW, x0));
       cy[i] = Math.max(coreY0Db, Math.min(coreY0Db + coreHeightDb - ROW_HEIGHT_DB, y0));
@@ -555,13 +576,23 @@ export function runElectrostaticGlobalPlacement(
             wSum += w;
           }
         }
-        if (wSum > 0) {
-          const halfW = macros[i]!.widthDb * 0.5;
-          const nextX = 0.25 * curX + 0.75 * (sumX / wSum);
-          const nextY = 0.25 * curY + 0.75 * (sumY / wSum);
-          cx[i] = Math.max(coreX0Db + halfW, Math.min(coreX0Db + coreWidthDb - halfW, nextX));
-          cy[i] = Math.max(coreY0Db, Math.min(coreY0Db + coreHeightDb - ROW_HEIGHT_DB, nextY));
+        const halfW = macros[i]!.widthDb * 0.5;
+        let nextX = wSum > 0 ? 0.25 * curX + 0.75 * (sumX / wSum) : curX;
+        let nextY = wSum > 0 ? 0.25 * curY + 0.75 * (sumY / wSum) : curY;
+        const reg = cellRegions?.[i] ?? null;
+        if (reg) {
+          const s = Math.min(0.85, reg.strength);
+          if (nextX < reg.x0) nextX += (reg.x0 - nextX) * s;
+          else if (nextX > reg.x1) nextX += (reg.x1 - nextX) * s;
+          if (nextY < reg.y0) nextY += (reg.y0 - nextY) * s;
+          else if (nextY > reg.y1) nextY += (reg.y1 - nextY) * s;
         }
+        const sliceX = bitSliceTargetX ? bitSliceTargetX[i]! : Number.NaN;
+        if (Number.isFinite(sliceX)) {
+          nextX = nextX * 0.65 + sliceX * 0.35;
+        }
+        cx[i] = Math.max(coreX0Db + halfW, Math.min(coreX0Db + coreWidthDb - halfW, nextX));
+        cy[i] = Math.max(coreY0Db, Math.min(coreY0Db + coreHeightDb - ROW_HEIGHT_DB, nextY));
       }
     }
     xPrev.set(cx);
@@ -681,8 +712,24 @@ export function runElectrostaticGlobalPlacement(
         }
         const targetX = wSum > 0 ? sumX / wSum : curX;
         const targetY = wSum > 0 ? sumY / wSum : curY;
-        const gxVal = targetX - curX;
-        const gyVal = targetY - curY;
+        let gxVal = targetX - curX;
+        let gyVal = targetY - curY;
+
+        // Soft hierarchical floorplan region fence attraction
+        const reg = ctx.cellRegions?.[i] ?? null;
+        if (reg) {
+          const s = reg.strength;
+          if (curX < reg.x0) gxVal += (reg.x0 - curX) * s * 2.2;
+          else if (curX > reg.x1) gxVal += (reg.x1 - curX) * s * 2.2;
+          if (curY < reg.y0) gyVal += (reg.y0 - curY) * s * 2.2;
+          else if (curY > reg.y1) gyVal += (reg.y1 - curY) * s * 2.2;
+        }
+        // Structured datapath bit-slice column alignment pull
+        const sliceX = ctx.bitSliceTargetX ? ctx.bitSliceTargetX[i]! : Number.NaN;
+        if (Number.isFinite(sliceX)) {
+          gxVal += (sliceX - curX) * 0.45;
+        }
+
         wireGx[i] = gxVal;
         wireGy[i] = gyVal;
 
@@ -715,15 +762,30 @@ export function runElectrostaticGlobalPlacement(
         const nextX = curX + Math.max(-maxStepX, Math.min(maxStepX, dxRaw));
         const nextY = curY + Math.max(-maxStepY, Math.min(maxStepY, dyRaw));
 
-        // Nesterov lookahead with clamp inside core boundary
-        const xMom = nextX + momentum * (nextX - xPrev[i]!);
-        const yMom = nextY + momentum * (nextY - yPrev[i]!);
+        // Nesterov lookahead with clamp inside core boundary + soft-hard region fence projection
+        let xMom = nextX + momentum * (nextX - xPrev[i]!);
+        let yMom = nextY + momentum * (nextY - yPrev[i]!);
         const halfW = macros[i]!.widthDb * 0.5;
 
-        xPrev[i] = nextX;
-        yPrev[i] = nextY;
-        cx[i] = Math.max(coreX0Db + halfW, Math.min(coreX0Db + coreWidthDb - halfW, xMom));
-        cy[i] = Math.max(coreY0Db, Math.min(coreY0Db + coreHeightDb - ROW_HEIGHT_DB, yMom));
+        const reg = ctx.cellRegions?.[i] ?? null;
+        if (reg) {
+          const clampBlend = Math.min(0.85, 0.35 + 0.45 * reg.strength);
+          if (xMom < reg.x0 + halfW) xMom += (reg.x0 + halfW - xMom) * clampBlend;
+          else if (xMom > reg.x1 - halfW) xMom += (reg.x1 - halfW - xMom) * clampBlend;
+          if (yMom < reg.y0) yMom += (reg.y0 - yMom) * clampBlend;
+          else if (yMom > reg.y1 - ROW_HEIGHT_DB) yMom += (reg.y1 - ROW_HEIGHT_DB - yMom) * clampBlend;
+        }
+        const sliceX = ctx.bitSliceTargetX ? ctx.bitSliceTargetX[i]! : Number.NaN;
+        if (Number.isFinite(sliceX)) {
+          xMom = xMom * 0.82 + sliceX * 0.18;
+        }
+
+        const clampedX = Math.max(coreX0Db + halfW, Math.min(coreX0Db + coreWidthDb - halfW, xMom));
+        const clampedY = Math.max(coreY0Db, Math.min(coreY0Db + coreHeightDb - ROW_HEIGHT_DB, yMom));
+        xPrev[i] = clampedX;
+        yPrev[i] = clampedY;
+        cx[i] = clampedX;
+        cy[i] = clampedY;
       }
 
       if (!hasWarmStart && iter >= 14 && lastOverflow < 0.08) {

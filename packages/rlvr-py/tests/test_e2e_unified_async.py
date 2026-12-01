@@ -73,7 +73,7 @@ class TestUnifiedAsyncE2E(unittest.TestCase):
     def test_01_get_tools_returns_all_six_openai_schemas(self) -> None:
         async def _run() -> None:
             async with AsyncRlvrClient(base_url=self.base_url, timeout=20.0) as client:
-                tools = await client.get_tools("ansatz/modelica-pid-control@1.0.0")
+                tools = await client.get_tools("modelscript/modelica-pid-control@1.0.0")
                 self.assertEqual(len(tools), 6)
                 names: set[str] = set()
                 for tool in tools:
@@ -86,7 +86,7 @@ class TestUnifiedAsyncE2E(unittest.TestCase):
                 self.assertEqual(names, _EXPECTED_TOOLS)
 
                 with self.assertRaises(RlvrApiError) as ctx:
-                    await client.get_tools("ansatz/does-not-exist@1.0.0")
+                    await client.get_tools("modelscript/does-not-exist@1.0.0")
                 self.assertEqual(ctx.exception.status_code, 404)
 
         asyncio.run(_run())
@@ -113,7 +113,7 @@ class TestUnifiedAsyncE2E(unittest.TestCase):
         async def _run() -> None:
             async with AsyncRlvrClient(base_url=self.base_url, timeout=20.0) as client:
                 ep = await client.create_episode(
-                    "ansatz/modelica-pid-control@1.0.0",
+                    "modelscript/modelica-pid-control@1.0.0",
                     seed=7,
                     max_steps=8,
                 )
@@ -207,7 +207,7 @@ class TestUnifiedAsyncE2E(unittest.TestCase):
             async with AsyncRlvrClient(base_url=self.base_url, timeout=25.0) as client:
                 # ── Part A: ModelScriptMultiTurnVerifiersEnv ──────────────────
                 async with ModelScriptMultiTurnVerifiersEnv(
-                    "ansatz/modelica-pid-control@1.0.0",
+                    "modelscript/modelica-pid-control@1.0.0",
                     client=client,
                     max_turns=6,
                     process_weight=0.2,
@@ -306,7 +306,7 @@ class TestUnifiedAsyncE2E(unittest.TestCase):
 
                 # ── Part B: VerlAgentLoopAdapter ──────────────────────────────
                 async with VerlAgentLoopAdapter(
-                    "ansatz/modelica-pid-control@1.0.0",
+                    "modelscript/modelica-pid-control@1.0.0",
                     client=client,
                     group_size=2,
                     max_turns=4,

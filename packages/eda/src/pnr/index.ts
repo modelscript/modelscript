@@ -25,9 +25,11 @@ export {
 export {
   getPlacedPinPosition,
   placeGateNetlist,
+  type IoPinConstraint,
   type PlaceGateNetlistOptions,
   type PlacedCellInstance,
   type PlacedIoPin,
+  type PlacementRegion,
   type PlacementResult,
 } from "./floorplan-place.js";
 export {
@@ -35,6 +37,7 @@ export {
   DB_UNIT_TO_UM,
   ROW_HEIGHT_DB,
   SITE_WIDTH_DB,
+  buildPlaHardMacro,
   buildSramHardMacro,
   type StdCellMacro,
   type StdCellPin,

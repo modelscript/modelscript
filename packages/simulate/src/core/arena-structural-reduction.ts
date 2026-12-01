@@ -195,27 +195,35 @@ export function buildArenaExecutionBlocks(
   }
 }
 
+export interface ResolvedArenaOutputs {
+  ids: number[];
+  /** Per-output sign (`1` or `-1`), or `null` when all outputs have sign `+1`. */
+  signs: Int8Array | null;
+}
+
 /**
- * Maps requested output name ids to the slot that actually holds the solved value.
+ * Maps requested output name ids to the slot that actually holds the solved value
+ * together with any sign flip (`-1`) introduced by negated aliases (`a = -b`) or
+ * eliminated kinematic state derivatives (`der(a) = -der(b)`).
  *
  * `eliminateArenaAliases` removes alias variables (e.g. every connector `vr` that is merely
- * `a.vr = b.vr`) and rewrites all equations to their alias root, so the solver never writes the
- * eliminated name's slot and it would be reported as constant zero. Reading the root's slot
- * reproduces the value the alias is equal to.
+ * `a.vr = b.vr` or `flange.tau = -tau`) and rewrites all equations to their alias root, so the
+ * solver never writes the eliminated name's slot and it would be reported as constant zero.
+ * Reading the root's slot with the accumulated sign parity reproduces the exact value.
  */
-export function resolveArenaOutputIds(arenaBuilder: DAEBuilder, ids: number[]): number[] {
+export function resolveArenaOutputs(arenaBuilder: DAEBuilder, ids: number[]): ResolvedArenaOutputs {
   const arena = arenaBuilder as unknown as {
     getAlias?: (v: number) => number;
+    isAliasNegated?: (v: number) => boolean;
     lookupVariable: (id: number) => number | undefined;
     isVarRemoved: (v: number) => boolean;
+    _eliminatedDerSimpleAliases?: Map<number, { targetId: number; negated: boolean }>;
   };
-  if (typeof arena.getAlias !== "function") return ids;
-  let out: number[] | null = null;
-  for (let k = 0; k < ids.length; k++) {
-    const id = ids[k]!;
-    const v = arena.lookupVariable(id);
-    if (v === undefined || v < 0 || !arena.isVarRemoved(v)) continue;
+
+  const followAlias = (v: number): { target: number; negated: boolean } => {
+    if (typeof arena.getAlias !== "function") return { target: 0, negated: false };
     let target = arena.getAlias(v);
+    let negated = typeof arena.isAliasNegated === "function" ? arena.isAliasNegated(v) : false;
     for (let hop = 0; target && hop < 64; hop++) {
       const tv = arena.lookupVariable(target);
       if (tv === undefined || tv < 0) {
@@ -225,14 +233,87 @@ export function resolveArenaOutputIds(arenaBuilder: DAEBuilder, ids: number[]): 
       if (!arena.isVarRemoved(tv)) break;
       const next = arena.getAlias(tv);
       if (!next || next === target) break;
+      if (typeof arena.isAliasNegated === "function" && arena.isAliasNegated(tv)) {
+        negated = !negated;
+      }
       target = next;
     }
-    if (target) {
-      if (!out) out = ids.slice();
-      out[k] = target;
+    return { target, negated };
+  };
+
+  let out: number[] | null = null;
+  let signs: Int8Array | null = null;
+
+  const setResolved = (k: number, targetId: number, negated: boolean) => {
+    if (!out) out = ids.slice();
+    out[k] = targetId;
+    if (negated) {
+      if (!signs) {
+        signs = new Int8Array(ids.length);
+        signs.fill(1);
+      }
+      signs[k] = -1;
+    }
+  };
+
+  for (let k = 0; k < ids.length; k++) {
+    const id = ids[k]!;
+    const v = arena.lookupVariable(id);
+    if (v !== undefined && v >= 0) {
+      if (arena.isVarRemoved(v)) {
+        const { target, negated } = followAlias(v);
+        if (target) {
+          setResolved(k, target, negated);
+        }
+      }
+      continue;
+    }
+
+    // Handle derivative outputs `der(x)` where `x` was eliminated as an alias or
+    // `der(x)` was rewritten by affine kinematic state constraint reduction.
+    let currId = id;
+    let negated = false;
+    let changed = false;
+
+    const name = arenaBuilder.interner.resolve(id);
+    if (name && name.startsWith("der(") && name.endsWith(")")) {
+      const baseName = name.slice(4, -1);
+      const baseId = arenaBuilder.interner.intern(baseName);
+      const bv = arena.lookupVariable(baseId);
+      if (bv !== undefined && bv >= 0 && arena.isVarRemoved(bv)) {
+        const res = followAlias(bv);
+        if (res.target) {
+          const targetName = arenaBuilder.interner.resolve(res.target);
+          if (targetName) {
+            currId = arenaBuilder.interner.intern(`der(${targetName})`);
+            negated = res.negated;
+            changed = true;
+          }
+        }
+      }
+    }
+
+    const kinAlias = arena._eliminatedDerSimpleAliases?.get(currId);
+    if (kinAlias) {
+      currId = kinAlias.targetId;
+      negated = negated !== kinAlias.negated;
+      changed = true;
+    }
+
+    if (changed) {
+      setResolved(k, currId, negated);
     }
   }
-  return out ?? ids;
+
+  return { ids: out ?? ids, signs };
+}
+
+/**
+ * Maps requested output name ids to the slot that actually holds the solved value.
+ * Prefer `resolveArenaOutputs` when negated alias signs must also be applied.
+ */
+export function resolveArenaOutputIds(arenaBuilder: DAEBuilder, ids: number[]): number[] {
+  return resolveArenaOutputs(arenaBuilder, ids).ids;
 }
 
 /**
@@ -1580,12 +1661,52 @@ export function reduceArenaAffineStateConstraints(
     }
   };
 
-  // 6. Rewrite all occurrences of `der(sDep)` and `der(wDep)` across the DAE equation arena
+  // 6. Rewrite all occurrences of `der(sDep)` and `der(wDep)` across the DAE equation arena,
+  //    and record their definitions on the arena so output reconstruction still reports them accurately.
+  const simArena = arena as {
+    _eliminatedDerSimpleAliases?: Map<number, { targetId: number; negated: boolean }>;
+    _eliminatedDerExprs?: Map<number, number>;
+  };
+  const recordEliminatedDer = (varIdx: number, coeffs: Map<number, number>, order: 1 | 2, derExprId: number) => {
+    const derNameId = arena.interner.intern(`der(${arena.getVarName(varIdx)})`);
+    const nonZero: [number, number][] = [];
+    for (const [s, c] of coeffs) {
+      if (Math.abs(c) >= 1e-14) nonZero.push([s, c]);
+    }
+    if (nonZero.length === 1) {
+      const [s, c] = nonZero[0]!;
+      if (Math.abs(Math.abs(c) - 1.0) < 1e-12) {
+        let targetId: number;
+        if (order === 1) {
+          const wIdx = derAliasOf.get(s);
+          targetId =
+            wIdx !== undefined && allDerVars.has(wIdx)
+              ? arena.getVarNameId(wIdx)
+              : arena.interner.intern(`der(${arena.getVarName(s)})`);
+        } else {
+          const wIdx = derAliasOf.get(s);
+          const targetIdx = wIdx !== undefined ? wIdx : s;
+          targetId = arena.interner.intern(`der(${arena.getVarName(targetIdx)})`);
+        }
+        if (!simArena._eliminatedDerSimpleAliases) {
+          simArena._eliminatedDerSimpleAliases = new Map();
+        }
+        simArena._eliminatedDerSimpleAliases.set(derNameId, { targetId, negated: c < 0 });
+        return;
+      }
+    }
+    if (!simArena._eliminatedDerExprs) {
+      simArena._eliminatedDerExprs = new Map();
+    }
+    simArena._eliminatedDerExprs.set(derNameId, derExprId);
+  };
+
   for (const sDep of eliminatedStates) {
     const finalComb = stateComb.get(sDep);
     if (!finalComb) continue;
     eliminatedDerVars.add(sDep);
     const derExpr1 = buildLinearDerComboExpr(finalComb.coeffs, 1);
+    recordEliminatedDer(sDep, finalComb.coeffs, 1, derExpr1);
     for (let eqIdx = 0; eqIdx < arena.eqCount; eqIdx++) {
       if (arena.getEqKind(eqIdx) !== EqKind.Simple) continue;
       const lhs = arena.getEqLhs(eqIdx);
@@ -1600,6 +1721,7 @@ export function reduceArenaAffineStateConstraints(
     if (wDep !== undefined && allDerVars.has(wDep)) {
       eliminatedDerVars.add(wDep);
       const derExpr2 = buildLinearDerComboExpr(finalComb.coeffs, 2);
+      recordEliminatedDer(wDep, finalComb.coeffs, 2, derExpr2);
       for (let eqIdx = 0; eqIdx < arena.eqCount; eqIdx++) {
         if (arena.getEqKind(eqIdx) !== EqKind.Simple) continue;
         const lhs = arena.getEqLhs(eqIdx);

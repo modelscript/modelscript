@@ -326,7 +326,7 @@ export const Mirror: CommandModule<{}, MirrorArgs> = {
           ? pkgName.split("/").map(encodeURIComponent).join("/")
           : encodeURIComponent(pkgName);
         try {
-          const res = await fetch(`${API_URL}/api/v1/libraries/${pPath}`, { headers });
+          const res = await fetch(`${API_URL}/api/v1/packages/${pPath}`, { headers });
           if (!res.ok) return [];
           const data = (await res.json()) as {
             versions?: (string | { version: string })[] | undefined;
@@ -346,7 +346,7 @@ export const Mirror: CommandModule<{}, MirrorArgs> = {
           ? pkgName.split("/").map(encodeURIComponent).join("/")
           : encodeURIComponent(pkgName);
         try {
-          const res = await fetch(`${API_URL}/api/v1/libraries/${pPath}/${encodeURIComponent(ver)}`, { headers });
+          const res = await fetch(`${API_URL}/api/v1/packages/${pPath}/${encodeURIComponent(ver)}`, { headers });
           if (!res.ok) return null;
           return (await res.json()) as Awaited<ReturnType<PackageVersionProvider["getManifest"]>>;
         } catch {
@@ -393,7 +393,7 @@ export const Mirror: CommandModule<{}, MirrorArgs> = {
       const packagePath = pkgName.startsWith("@")
         ? pkgName.split("/").map(encodeURIComponent).join("/")
         : encodeURIComponent(pkgName);
-      const downloadUrl = `${API_URL}/api/v1/libraries/${packagePath}/${encodeURIComponent(resolvedVersion)}/download`;
+      const downloadUrl = `${API_URL}/api/v1/packages/${packagePath}/${encodeURIComponent(resolvedVersion)}/download`;
       const dlRes = await fetch(downloadUrl, { headers });
       if (!dlRes.ok) throw new Error(`Download failed for ${pkgName}@${resolvedVersion}: ${dlRes.statusText}`);
       const ab = await dlRes.arrayBuffer();
@@ -411,7 +411,7 @@ export const Mirror: CommandModule<{}, MirrorArgs> = {
       let msidxRelPath: string | undefined;
       if (includeSalsa) {
         try {
-          const msidxUrl = `${API_URL}/api/v1/libraries/${packagePath}/${encodeURIComponent(resolvedVersion)}/index.msidx`;
+          const msidxUrl = `${API_URL}/api/v1/packages/${packagePath}/${encodeURIComponent(resolvedVersion)}/index.msidx`;
           const msidxRes = await fetch(msidxUrl, { headers });
           if (msidxRes.ok) {
             const msidxBuf = Buffer.from(await msidxRes.arrayBuffer());
@@ -424,7 +424,7 @@ export const Mirror: CommandModule<{}, MirrorArgs> = {
           // non-critical
         }
         try {
-          const salsaUrl = `${API_URL}/api/v1/libraries/${packagePath}/${encodeURIComponent(resolvedVersion)}/salsa-index.db`;
+          const salsaUrl = `${API_URL}/api/v1/packages/${packagePath}/${encodeURIComponent(resolvedVersion)}/salsa-index.db`;
           const salsaRes = await fetch(salsaUrl, { headers });
           if (salsaRes.ok) {
             const salsaBuf = Buffer.from(await salsaRes.arrayBuffer());

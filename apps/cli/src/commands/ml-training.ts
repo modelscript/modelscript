@@ -21,6 +21,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import type { Argv, CommandModule } from "yargs";
+import { getApiUrl } from "../util/auth.js";
 
 function inferDialect(filePath: string): string {
   const ext = path.extname(filePath).toLowerCase();
@@ -369,7 +370,8 @@ export const DatasetCommand: CommandModule<{}, DatasetArgs> = {
 interface MemoryArgs {
   action: string;
   query?: string | undefined;
-  api: string;
+  apiUrl?: string | undefined;
+  api?: string | undefined;
   pins?: string | undefined;
   dialects?: string | undefined;
   topK: number;
@@ -391,9 +393,10 @@ export const MemoryCommand: CommandModule<{}, MemoryArgs> = {
         type: "string",
         description: "Text/symbol query when action === 'query'",
       })
-      .option("api", {
+      .option("api-url", {
+        alias: "api",
         type: "string",
-        default: process.env["MODELSCRIPT_API_URL"] || "http://localhost:3001",
+        default: getApiUrl(),
         description: "Base URL of the ModelScript DiskANN Memory API",
       })
       .option("pins", {
@@ -415,7 +418,7 @@ export const MemoryCommand: CommandModule<{}, MemoryArgs> = {
         description: "Include verified social posts & RLHF Fix-It solutions",
       })) as unknown as CommandModule<{}, MemoryArgs>["builder"],
   handler: async (args) => {
-    const base = args.api.replace(/\/+$/, "");
+    const base = (args.apiUrl || args.api || getApiUrl()).replace(/\/+$/, "");
     if (args.action === "stats") {
       const res = await fetch(`${base}/api/v1/memory/stats`);
       const data = await res.json();
@@ -600,7 +603,8 @@ export const TrainLlmCommand: CommandModule<{}, TrainLlmArgs> = {
 interface ModelCommandArgs {
   action: string;
   target?: string | undefined;
-  api: string;
+  apiUrl?: string | undefined;
+  api?: string | undefined;
   token?: string | undefined;
   kind?: string | undefined;
   stage?: string | undefined;
@@ -661,9 +665,10 @@ export const ModelCommand: CommandModule<{}, ModelCommandArgs> = {
         type: "string",
         description: "Model ref (`name@version`) for inspect/promote, or optional name filter for list",
       })
-      .option("api", {
+      .option("api-url", {
+        alias: "api",
         type: "string",
-        default: process.env["MODELSCRIPT_API_URL"] || "http://localhost:3001",
+        default: getApiUrl(),
         description: "Base URL of the ModelScript API server",
       })
       .option("token", {
@@ -693,7 +698,7 @@ export const ModelCommand: CommandModule<{}, ModelCommandArgs> = {
         description: "Path to FormalModelEvalReport JSON file to attach during promotion",
       })) as unknown as CommandModule<{}, ModelCommandArgs>["builder"],
   handler: async (args) => {
-    const base = args.api.replace(/\/+$/, "");
+    const base = (args.apiUrl || args.api || getApiUrl()).replace(/\/+$/, "");
     const headers = buildAuthHeaders(args.token);
 
     if (args.action === "list") {
@@ -765,7 +770,8 @@ export const ModelCommand: CommandModule<{}, ModelCommandArgs> = {
 interface RunsCommandArgs {
   action: string;
   runUid?: string | undefined;
-  api: string;
+  apiUrl?: string | undefined;
+  api?: string | undefined;
   token?: string | undefined;
   status?: string | undefined;
   recipe?: string | undefined;
@@ -787,9 +793,10 @@ export const RunsCommand: CommandModule<{}, RunsCommandArgs> = {
         type: "string",
         description: "Training run UID (required for inspect)",
       })
-      .option("api", {
+      .option("api-url", {
+        alias: "api",
         type: "string",
-        default: process.env["MODELSCRIPT_API_URL"] || "http://localhost:3001",
+        default: getApiUrl(),
         description: "Base URL of the ModelScript API server",
       })
       .option("token", {
@@ -811,7 +818,7 @@ export const RunsCommand: CommandModule<{}, RunsCommandArgs> = {
         description: "Filter training runs by backend (for list)",
       })) as unknown as CommandModule<{}, RunsCommandArgs>["builder"],
   handler: async (args) => {
-    const base = args.api.replace(/\/+$/, "");
+    const base = (args.apiUrl || args.api || getApiUrl()).replace(/\/+$/, "");
     const headers = buildAuthHeaders(args.token);
 
     if (args.action === "list") {

@@ -116,6 +116,7 @@ declare global {
       rawBody?: Buffer | string | undefined;
       isDomainSilenced?: boolean | undefined;
       database?: LibraryDatabase | undefined;
+      requestId?: string | undefined;
     }
   }
 }
@@ -130,6 +131,7 @@ declare module "express-serve-static-core" {
     rawBody?: Buffer | string | undefined;
     isDomainSilenced?: boolean | undefined;
     database?: LibraryDatabase | undefined;
+    requestId?: string | undefined;
   }
 }
 
@@ -144,6 +146,7 @@ declare module "express" {
     rawBody?: Buffer | string | undefined;
     isDomainSilenced?: boolean | undefined;
     database?: LibraryDatabase | undefined;
+    requestId?: string | undefined;
   }
 }
 
@@ -558,7 +561,7 @@ export function requireAuth(req: Request, res: Response, next: NextFunction): vo
 
   // Otherwise, handle as a JWT
   try {
-    const decoded = jwt.verify(token, JWT_SECRET) as AuthUser & {
+    const decoded = jwt.verify(token, JWT_SECRET, { algorithms: ["HS256"] }) as AuthUser & {
       scope?: string | undefined;
       purpose?: string | undefined;
     };
@@ -759,7 +762,7 @@ export function optionalAuth(req: Request, _res: Response, next: NextFunction): 
   }
 
   try {
-    const decoded = jwt.verify(token, JWT_SECRET) as AuthUser & {
+    const decoded = jwt.verify(token, JWT_SECRET, { algorithms: ["HS256"] }) as AuthUser & {
       scope?: string | undefined;
       purpose?: string | undefined;
     };
@@ -770,9 +773,10 @@ export function optionalAuth(req: Request, _res: Response, next: NextFunction): 
     if (authDb) {
       const user = authDb.getUserById(decoded.id);
       if (user && !isAccountBlocked(user.status) && (decoded.tokenVersion ?? 1) === (user.token_version ?? 1)) {
-        decoded.accountType = user.account_type || decoded.accountType || decoded.role || "user";
-        decoded.account_type = decoded.accountType;
-        decoded.role = decoded.role || decoded.accountType;
+        const dbRole = user.account_type || "user";
+        decoded.accountType = dbRole;
+        decoded.account_type = dbRole;
+        decoded.role = dbRole;
         req.user = decoded;
         trackUserLocationFromRequest(req, decoded.id);
       }

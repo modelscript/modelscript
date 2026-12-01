@@ -115,7 +115,7 @@ export const Unpublish: CommandModule<{}, UnpublishArgs> = {
 
     try {
       const API_URL = getApiUrl();
-      const endpoint = `${API_URL}/api/v1/libraries/${name}/${version}`;
+      const endpoint = `${API_URL}/api/v1/packages/${name}/${version}`;
 
       const res = await fetch(endpoint, {
         method: "DELETE",

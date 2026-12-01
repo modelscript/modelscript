@@ -129,7 +129,7 @@ export const Vendor: CommandModule<{}, VendorArgs> = {
           ? pkgName.split("/").map(encodeURIComponent).join("/")
           : encodeURIComponent(pkgName);
         try {
-          const res = await fetch(`${API_URL}/api/v1/libraries/${pPath}`, { headers });
+          const res = await fetch(`${API_URL}/api/v1/packages/${pPath}`, { headers });
           if (!res.ok) return [];
           const data = (await res.json()) as {
             versions?: (string | { version: string })[] | undefined;
@@ -149,7 +149,7 @@ export const Vendor: CommandModule<{}, VendorArgs> = {
           ? pkgName.split("/").map(encodeURIComponent).join("/")
           : encodeURIComponent(pkgName);
         try {
-          const res = await fetch(`${API_URL}/api/v1/libraries/${pPath}/${encodeURIComponent(ver)}`, { headers });
+          const res = await fetch(`${API_URL}/api/v1/packages/${pPath}/${encodeURIComponent(ver)}`, { headers });
           if (!res.ok) return null;
           return (await res.json()) as Awaited<ReturnType<PackageVersionProvider["getManifest"]>>;
         } catch {
@@ -199,7 +199,7 @@ export const Vendor: CommandModule<{}, VendorArgs> = {
       const packagePath = pkgName.startsWith("@")
         ? pkgName.split("/").map(encodeURIComponent).join("/")
         : encodeURIComponent(pkgName);
-      const downloadUrl = `${API_URL}/api/v1/libraries/${packagePath}/${encodeURIComponent(resolvedVersion)}/download`;
+      const downloadUrl = `${API_URL}/api/v1/packages/${packagePath}/${encodeURIComponent(resolvedVersion)}/download`;
 
       let buffer: Buffer;
       let integrity: string;

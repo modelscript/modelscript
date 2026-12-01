@@ -31,11 +31,14 @@ runs:
     - name: Run ModelScript Visual PR Diff
       id: run-diff
       shell: bash
+      env:
+        BASE_REF: ${{ inputs.base-ref }}
+        HEAD_REF: ${{ inputs.head-ref }}
       run: |
         mkdir -p ./diff-artifacts
         echo "Running ModelScript Visual PR Diff..."
-        node apps/cli/dist/main.js pr-diff --base "${{ inputs.base-ref }}" --head "${{ inputs.head-ref }}" --format visual-html -o ./diff-artifacts/visual-diff.html
-        node apps/cli/dist/main.js pr-diff --base "${{ inputs.base-ref }}" --head "${{ inputs.head-ref }}" --format pr-comment -o ./diff-artifacts/pr-comment.md
+        node apps/cli/dist/main.js pr-diff --base "$BASE_REF" --head "$HEAD_REF" --format visual-html -o ./diff-artifacts/visual-diff.html
+        node apps/cli/dist/main.js pr-diff --base "$BASE_REF" --head "$HEAD_REF" --format pr-comment -o ./diff-artifacts/pr-comment.md
         echo "html-path=./diff-artifacts/visual-diff.html" >> $GITHUB_OUTPUT
         if grep -q "BREAKING" ./diff-artifacts/pr-comment.md; then
           echo "has-breaking=true" >> $GITHUB_OUTPUT

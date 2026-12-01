@@ -59,6 +59,7 @@ const CELL_AREA_UM2: Record<StdCellKind, number> = {
   DFF_X1: 5.376,
   DFFR_X1: 6.272,
   SRAM_1RW: 64.0,
+  PLA_ROM: 96.0,
 };
 
 /** Nominal gate delays in ns (matching DEFAULT_CLEANROOM_LIBERTY max input->Y base arc). */
@@ -86,6 +87,7 @@ const CELL_DELAY_NS: Record<StdCellKind, number> = {
   DFF_X1: 0.0,
   DFFR_X1: 0.0,
   SRAM_1RW: 0.0,
+  PLA_ROM: 0.0,
 };
 
 const INV_X1_DELAY_PS = 45;
@@ -522,7 +524,7 @@ function computeNetlistDepth(inputs: readonly string[], cells: readonly MappedGa
   const netDepth = new Map<string, number>();
   for (const inp of inputs) netDepth.set(inp, 0);
   for (const c of cells) {
-    if (c.cellType === "DFF_X1" || c.cellType === "DFFR_X1" || c.cellType === "SRAM_1RW") {
+    if (c.cellType === "DFF_X1" || c.cellType === "DFFR_X1" || c.cellType === "SRAM_1RW" || c.cellType === "PLA_ROM") {
       for (const qNet of Object.values(c.outputs)) {
         if (qNet) netDepth.set(qNet, 0);
       }
@@ -530,7 +532,7 @@ function computeNetlistDepth(inputs: readonly string[], cells: readonly MappedGa
   }
   let logicDepth = 0;
   for (const c of cells) {
-    if (c.cellType === "DFF_X1" || c.cellType === "DFFR_X1" || c.cellType === "SRAM_1RW") {
+    if (c.cellType === "DFF_X1" || c.cellType === "DFFR_X1" || c.cellType === "SRAM_1RW" || c.cellType === "PLA_ROM") {
       continue;
     }
     let maxIn = 0;
@@ -1235,7 +1237,7 @@ export function technologyMapAigWithCuts(
   if (options?.clockNet) clockNets.add(options.clockNet);
   if (options?.resetNet) resetNets.add(options.resetNet);
   for (const c of cells) {
-    if (c.cellType === "DFF_X1" || c.cellType === "DFFR_X1" || c.cellType === "SRAM_1RW") {
+    if (c.cellType === "DFF_X1" || c.cellType === "DFFR_X1" || c.cellType === "SRAM_1RW" || c.cellType === "PLA_ROM") {
       if (c.inputs["CLK"]) clockNets.add(c.inputs["CLK"]);
     }
     if (c.cellType === "DFFR_X1") {
@@ -1282,7 +1284,8 @@ export function technologyMapAigWithCuts(
     const netCombDriverIdx = new Map<string, number>();
     for (let i = 0; i < cells.length; i++) {
       const c = cells[i]!;
-      if (c.cellType === "DFF_X1" || c.cellType === "DFFR_X1" || c.cellType === "SRAM_1RW") continue;
+      if (c.cellType === "DFF_X1" || c.cellType === "DFFR_X1" || c.cellType === "SRAM_1RW" || c.cellType === "PLA_ROM")
+        continue;
       for (const outNet of Object.values(c.outputs)) {
         if (outNet) netCombDriverIdx.set(outNet, i);
       }
@@ -1315,7 +1318,11 @@ export function technologyMapAigWithCuts(
       const eligibleLoads = allLoads.filter((load) => {
         if (driverIdx < 0) return true;
         const sink = cells[load.cellIdx]!;
-        const isSeq = sink.cellType === "DFF_X1" || sink.cellType === "DFFR_X1" || sink.cellType === "SRAM_1RW";
+        const isSeq =
+          sink.cellType === "DFF_X1" ||
+          sink.cellType === "DFFR_X1" ||
+          sink.cellType === "SRAM_1RW" ||
+          sink.cellType === "PLA_ROM";
         return isSeq || load.cellIdx > driverIdx;
       });
       if (eligibleLoads.length <= fanoutLimit) continue;

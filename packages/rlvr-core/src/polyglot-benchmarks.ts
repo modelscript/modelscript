@@ -43,7 +43,7 @@ function randRange(rng: () => number, min: number, max: number, decimals = 3): n
 export const POLYGLOT_BENCHMARK_FAMILIES: readonly RlvrBenchmarkFamilyDescriptor[] = [
   {
     family: "sysml2-requirements-allocation",
-    envId: "ansatz/sysml2-requirements-allocation@1.0.0",
+    envId: "modelscript/sysml2-requirements-allocation@1.0.0",
     dialect: "sysml2",
     title: "SysML v2 Spacecraft Mass, Power & Thermal Margin Allocation",
     description:
@@ -51,7 +51,7 @@ export const POLYGLOT_BENCHMARK_FAMILIES: readonly RlvrBenchmarkFamilyDescriptor
   },
   {
     family: "epanet-water-pressure",
-    envId: "ansatz/epanet-water-pressure@1.0.0",
+    envId: "modelscript/epanet-water-pressure@1.0.0",
     dialect: "epanet",
     title: "EPANET Pressurized Water Distribution Pipe & Pump Sizing",
     description:
@@ -59,7 +59,7 @@ export const POLYGLOT_BENCHMARK_FAMILIES: readonly RlvrBenchmarkFamilyDescriptor
   },
   {
     family: "urdf-robot-arm-kinematics",
-    envId: "ansatz/urdf-robot-arm-kinematics@1.0.0",
+    envId: "modelscript/urdf-robot-arm-kinematics@1.0.0",
     dialect: "urdf",
     title: "URDF 2-Link Manipulator Arm Reach & Joint Torque Sizing",
     description:
@@ -67,7 +67,7 @@ export const POLYGLOT_BENCHMARK_FAMILIES: readonly RlvrBenchmarkFamilyDescriptor
   },
   {
     family: "kicad-pcb-trace-clearance",
-    envId: "ansatz/kicad-pcb-trace-clearance@1.0.0",
+    envId: "modelscript/kicad-pcb-trace-clearance@1.0.0",
     dialect: "kicad",
     title: "KiCad High-Voltage PCB Trace Width & IPC-2221 Clearance",
     description:
@@ -75,7 +75,7 @@ export const POLYGLOT_BENCHMARK_FAMILIES: readonly RlvrBenchmarkFamilyDescriptor
   },
   {
     family: "modelica-battery-thermal",
-    envId: "ansatz/modelica-battery-thermal@1.0.0",
+    envId: "modelscript/modelica-battery-thermal@1.0.0",
     dialect: "modelica",
     title: "Modelica EV Battery Pack Liquid Cooling PI Regulation",
     description:
@@ -83,7 +83,7 @@ export const POLYGLOT_BENCHMARK_FAMILIES: readonly RlvrBenchmarkFamilyDescriptor
   },
   {
     family: "spice-opamp-gain-stage",
-    envId: "ansatz/spice-opamp-gain-stage@1.0.0",
+    envId: "modelscript/spice-opamp-gain-stage@1.0.0",
     dialect: "spice",
     title: "SPICE Non-Inverting Op-Amp Feedback Gain Stage Design",
     description:
@@ -120,7 +120,7 @@ export function buildSysml2RequirementsAllocationSpec(seed: number): RlvrEnvSpec
 
   return {
     schemaVersion: "1.0.0",
-    id: "ansatz/sysml2-requirements-allocation@1.0.0",
+    id: "modelscript/sysml2-requirements-allocation@1.0.0",
     family: "sysml2-requirements-allocation",
     version: "1.0.0",
     title: POLYGLOT_BENCHMARK_FAMILIES[0]!.title,
@@ -258,7 +258,7 @@ node_pressure_m = 12.0;
 
   return {
     schemaVersion: "1.0.0",
-    id: "ansatz/epanet-water-pressure@1.0.0",
+    id: "modelscript/epanet-water-pressure@1.0.0",
     family: "epanet-water-pressure",
     version: "1.0.0",
     title: POLYGLOT_BENCHMARK_FAMILIES[1]!.title,
@@ -381,7 +381,7 @@ export function buildUrdfRobotArmKinematicsSpec(seed: number): RlvrEnvSpec {
 
   return {
     schemaVersion: "1.0.0",
-    id: "ansatz/urdf-robot-arm-kinematics@1.0.0",
+    id: "modelscript/urdf-robot-arm-kinematics@1.0.0",
     family: "urdf-robot-arm-kinematics",
     version: "1.0.0",
     title: POLYGLOT_BENCHMARK_FAMILIES[2]!.title,
@@ -505,7 +505,7 @@ via_annular_ring_mm = 0.08;
 
   return {
     schemaVersion: "1.0.0",
-    id: "ansatz/kicad-pcb-trace-clearance@1.0.0",
+    id: "modelscript/kicad-pcb-trace-clearance@1.0.0",
     family: "kicad-pcb-trace-clearance",
     version: "1.0.0",
     title: POLYGLOT_BENCHMARK_FAMILIES[3]!.title,
@@ -665,7 +665,7 @@ end HiddenBatteryPack;
 
   return {
     schemaVersion: "1.0.0",
-    id: "ansatz/modelica-battery-thermal@1.0.0",
+    id: "modelscript/modelica-battery-thermal@1.0.0",
     family: "modelica-battery-thermal",
     version: "1.0.0",
     title: POLYGLOT_BENCHMARK_FAMILIES[4]!.title,
@@ -807,7 +807,7 @@ RLOAD out 0 {RLOAD_VAL}
 
   return {
     schemaVersion: "1.0.0",
-    id: "ansatz/spice-opamp-gain-stage@1.0.0",
+    id: "modelscript/spice-opamp-gain-stage@1.0.0",
     family: "spice-opamp-gain-stage",
     version: "1.0.0",
     title: POLYGLOT_BENCHMARK_FAMILIES[5]!.title,
@@ -903,17 +903,17 @@ RLOAD out 0 {RLOAD_VAL}
 
 export function getPolyglotEnvSpec(envId: string, seed = 42): RlvrEnvSpec {
   switch (envId) {
-    case "ansatz/sysml2-requirements-allocation@1.0.0":
+    case "modelscript/sysml2-requirements-allocation@1.0.0":
       return buildSysml2RequirementsAllocationSpec(seed);
-    case "ansatz/epanet-water-pressure@1.0.0":
+    case "modelscript/epanet-water-pressure@1.0.0":
       return buildEpanetWaterPressureSpec(seed);
-    case "ansatz/urdf-robot-arm-kinematics@1.0.0":
+    case "modelscript/urdf-robot-arm-kinematics@1.0.0":
       return buildUrdfRobotArmKinematicsSpec(seed);
-    case "ansatz/kicad-pcb-trace-clearance@1.0.0":
+    case "modelscript/kicad-pcb-trace-clearance@1.0.0":
       return buildKicadPcbTraceClearanceSpec(seed);
-    case "ansatz/modelica-battery-thermal@1.0.0":
+    case "modelscript/modelica-battery-thermal@1.0.0":
       return buildModelicaBatteryThermalSpec(seed);
-    case "ansatz/spice-opamp-gain-stage@1.0.0":
+    case "modelscript/spice-opamp-gain-stage@1.0.0":
       return buildSpiceOpampGainStageSpec(seed);
     default:
       return getRlvrEnvSpec(envId, seed);
@@ -923,7 +923,7 @@ export function getPolyglotEnvSpec(envId: string, seed = 42): RlvrEnvSpec {
 export function getPolyglotReferenceSolution(envId: string, seed = 42): string {
   const spec = getPolyglotEnvSpec(envId, seed);
   switch (envId) {
-    case "ansatz/sysml2-requirements-allocation@1.0.0": {
+    case "modelscript/sysml2-requirements-allocation@1.0.0": {
       const maxMassKg = spec.parameters["maxMassKg"]!;
       const maxPowerW = spec.parameters["maxPowerW"]!;
       const minThermalMarginC = spec.parameters["minThermalMarginC"]!;
@@ -945,7 +945,7 @@ export function getPolyglotReferenceSolution(envId: string, seed = 42): string {
 }
 `;
     }
-    case "ansatz/epanet-water-pressure@1.0.0": {
+    case "modelscript/epanet-water-pressure@1.0.0": {
       const resHeadM = spec.parameters["resHeadM"]!;
       const nodeElevM = spec.parameters["nodeElevM"]!;
       const pipeLengthM = spec.parameters["pipeLengthM"]!;
@@ -974,7 +974,7 @@ hazen_williams_c = 130.0;
 node_pressure_m = ${nodePress};
 `;
     }
-    case "ansatz/urdf-robot-arm-kinematics@1.0.0": {
+    case "modelscript/urdf-robot-arm-kinematics@1.0.0": {
       const targetReachM = spec.parameters["targetReachM"]!;
       const maxArmMassKg = spec.parameters["maxArmMassKg"]!;
       const minTorqueNm = spec.parameters["minTorqueNm"]!;
@@ -999,7 +999,7 @@ node_pressure_m = ${nodePress};
 </robot>
 `;
     }
-    case "ansatz/kicad-pcb-trace-clearance@1.0.0": {
+    case "modelscript/kicad-pcb-trace-clearance@1.0.0": {
       const minWidthMm = spec.parameters["minWidthMm"]!;
       const minClearanceMm = spec.parameters["minClearanceMm"]!;
       const width = Number((minWidthMm + 0.45).toFixed(2));
@@ -1018,7 +1018,7 @@ copper_weight_oz = 2.0;
 via_annular_ring_mm = 0.35;
 `;
     }
-    case "ansatz/modelica-battery-thermal@1.0.0": {
+    case "modelscript/modelica-battery-thermal@1.0.0": {
       const cBat = spec.parameters["C_bat"]!;
       const rBat = spec.parameters["R_bat"]!;
       const wn = 2.0;
@@ -1038,7 +1038,7 @@ equation
 end BatteryCoolingController;
 `;
     }
-    case "ansatz/spice-opamp-gain-stage@1.0.0": {
+    case "modelscript/spice-opamp-gain-stage@1.0.0": {
       const targetGain = spec.parameters["targetGain"]!;
       const rg = 10_000;
       const rf = rg * (targetGain - 1);

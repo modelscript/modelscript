@@ -17,4 +17,5 @@ export { TrendingTopicsCard } from "./components/TrendingTopicsCard";
 export type { TrendingTopicsCardProps } from "./components/TrendingTopicsCard";
 export { WalletCard } from "./components/WalletCard";
 export type { WalletCardProps } from "./components/WalletCard";
+export { WorkbenchCtaButtons } from "./components/WorkbenchCtaButtons";
 export * from "./styles";

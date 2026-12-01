@@ -3,7 +3,6 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import test, { describe } from "node:test";
 import { registerCanvasTools } from "../src/canvas-tools.js";
@@ -35,7 +34,7 @@ describe("MCP Spatial Canvas Copilot Tools", () => {
     assert.ok(tools.has("canvas_blast_radius"));
     assert.ok(tools.has("canvas_export_ssp"));
 
-    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "ms-canvas-mcp-"));
+    const tmpDir = fs.mkdtempSync(path.join(process.cwd(), ".tmp-canvas-mcp-"));
     const boardPath = path.join(tmpDir, "actuator.mscanvas");
     const sspPath = path.join(tmpDir, "actuator.ssd");
 
@@ -95,5 +94,29 @@ describe("MCP Spatial Canvas Copilot Tools", () => {
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
+  });
+
+  test("rejects path traversal outside workspace root", async () => {
+    const { server, tools } = createMockMcpServer();
+    registerCanvasTools(server, {} as ServerContext);
+
+    await assert.rejects(
+      async () =>
+        tools.get("canvas_create_board")!({
+          filePath: "/etc/outside-board.mscanvas",
+          name: "Escape",
+          template: "empty",
+        }),
+      /Access denied/,
+    );
+
+    await assert.rejects(
+      async () =>
+        tools.get("canvas_drop_artifact")!({
+          boardPath: "../../../../etc/passwd",
+          artifactUri: "models/Plant.mo",
+        }),
+      /Access denied/,
+    );
   });
 });

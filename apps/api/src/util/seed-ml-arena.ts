@@ -1156,8 +1156,8 @@ export async function seedMlArenaDemoData(
     INSERT OR IGNORE INTO federated_memory_peers (peer_url, label, enabled, last_seen_at, last_latency_ms)
     VALUES (?, ?, 1, datetime('now'), ?)
   `);
-  const p1 = insertPeer.run("https://federation.modelscript.net", "ModelScript Flagship Federation Node", 24.5);
-  const p2 = insertPeer.run("https://msl-mirror.modelscript.org", "Modelica Standard Library Mirror", 41.2);
+  const p1 = insertPeer.run("https://modelscript.net", "ModelScript Flagship Federation Node", 24.5);
+  const p2 = insertPeer.run("https://modelscript.net", "Modelica Standard Library Mirror", 41.2);
   if (p1.changes > 0) seededPeers++;
   if (p2.changes > 0) seededPeers++;
 

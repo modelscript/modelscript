@@ -31,7 +31,7 @@ test("Multi-Domain Lockfile (msx.lock) Management & Verification", async (t) => 
       packages: {
         Modelica: {
           version: "4.1.0",
-          resolved: "https://registry.modelscript.org/api/v1/libraries/Modelica/4.1.0/download",
+          resolved: "https://modelscript.net/packages/api/v1/packages/Modelica/4.1.0/download",
           integrity: "sha256:1111111111111111111111111111111111111111111111111111111111111111",
           domains: {
             modelica: { files: ["package.mo", "Electrical.mo"] },
@@ -68,7 +68,7 @@ test("Multi-Domain Lockfile (msx.lock) Management & Verification", async (t) => 
   await t.test("updateLockfilePackage updates existing lockfile incrementally", () => {
     updateLockfilePackage(tmpDir, "@acme/powertrain", {
       version: "2.0.0",
-      resolved: "https://registry.modelscript.org/api/v1/libraries/@acme/powertrain/2.0.0/download",
+      resolved: "https://modelscript.net/packages/api/v1/packages/@acme/powertrain/2.0.0/download",
       integrity: "sha256:3333333333333333333333333333333333333333333333333333333333333333",
       domains: {
         modelica: { files: ["Inverter.mo"] },

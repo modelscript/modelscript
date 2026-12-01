@@ -224,8 +224,13 @@ function readCachedFlags(): FeatureFlags {
   return defaults;
 }
 
+function isDevMode(): boolean {
+  return Boolean(typeof import.meta !== "undefined" && import.meta.env && import.meta.env.DEV);
+}
+
 function readStorageOverrides(): Record<string, boolean> {
   const overrides: Record<string, boolean> = {};
+  if (!isDevMode()) return overrides;
   if (typeof window === "undefined" || !window.localStorage) return overrides;
   try {
     for (let i = 0; i < localStorage.length; i++) {
@@ -289,6 +294,7 @@ export function FeatureFlagProvider({ children }: { children: React.ReactNode })
   }, [token, refreshFlags]);
 
   const setFlagOverride = useCallback((key: string, enabled: boolean | null) => {
+    if (!isDevMode()) return;
     if (typeof window !== "undefined") {
       try {
         if (enabled === null) {
@@ -331,93 +337,95 @@ export function FeatureFlagProvider({ children }: { children: React.ReactNode })
 
   const isEnabled = useCallback(
     (key: string): boolean => {
-      // 1. Check URL search param override (e.g., ?ff_cae_cloud_solver=1 or ?ff_cae_cloud_solver=true)
-      if (typeof window !== "undefined") {
-        const params = new URLSearchParams(window.location.search);
-        const urlOverride = params.get(`ff_${key}`);
-        if (urlOverride !== null) {
-          return urlOverride === "1" || urlOverride.toLowerCase() === "true";
+      if (isDevMode()) {
+        // 1. Check URL search param override (e.g., ?ff_cae_cloud_solver=1 or ?ff_cae_cloud_solver=true)
+        if (typeof window !== "undefined") {
+          const params = new URLSearchParams(window.location.search);
+          const urlOverride = params.get(`ff_${key}`);
+          if (urlOverride !== null) {
+            return urlOverride === "1" || urlOverride.toLowerCase() === "true";
+          }
         }
-      }
 
-      // 2. Check local storage / in-memory developer override (e.g., ff_cae_cloud_solver)
-      if (key in overrides) {
-        return overrides[key]!;
-      }
-      if (key === "repositories" && "git_repositories" in overrides) {
-        return overrides["git_repositories"]!;
-      }
-      if (key === "git_repositories" && "repositories" in overrides) {
-        return overrides["repositories"]!;
-      }
-      if (key === "scientific_references" && "references" in overrides) {
-        return overrides["references"]!;
-      }
-      if (key === "references" && "scientific_references" in overrides) {
-        return overrides["scientific_references"]!;
-      }
-      if (key === "feeds_page" && "rss_feeds" in overrides) {
-        return overrides["rss_feeds"]!;
-      }
-      if (key === "rss_feeds" && "feeds_page" in overrides) {
-        return overrides["feeds_page"]!;
-      }
-      if (key === "topic_dismissal" && "trending_topic_dismissal" in overrides) {
-        return overrides["trending_topic_dismissal"]!;
-      }
-      if (key === "trending_topic_dismissal" && "topic_dismissal" in overrides) {
-        return overrides["topic_dismissal"]!;
-      }
-      if (key === "spaces" && "spaces_hub" in overrides) {
-        return overrides["spaces_hub"]!;
-      }
-      if (key === "spaces_hub" && "spaces" in overrides) {
-        return overrides["spaces"]!;
-      }
-      if (key === "chat" && "space_chat" in overrides) {
-        return overrides["space_chat"]!;
-      }
-      if (key === "space_chat" && "chat" in overrides) {
-        return overrides["chat"]!;
-      }
-      if (key === "billing" && "billing_stripe_live" in overrides) {
-        return overrides["billing_stripe_live"]!;
-      }
-      if (key === "billing_stripe_live" && "billing" in overrides) {
-        return overrides["billing"]!;
-      }
-      if (key === "organizations" && "orgs" in overrides) {
-        return overrides["orgs"]!;
-      }
-      if (key === "orgs" && "organizations" in overrides) {
-        return overrides["organizations"]!;
-      }
-      if (key === "invites" && "user_invites" in overrides) {
-        return overrides["user_invites"]!;
-      }
-      if (key === "user_invites" && "invites" in overrides) {
-        return overrides["invites"]!;
-      }
-      if (key === "bot_accounts" || key === "ai_bots" || key === "bots") {
-        if ("bot_accounts" in overrides) return overrides["bot_accounts"]!;
-        if ("ai_bots" in overrides) return overrides["ai_bots"]!;
-        if ("bots" in overrides) return overrides["bots"]!;
-      }
-      if (key === "vr_rotunda" || key === "vr" || key === "webxr_vr") {
-        if ("vr_rotunda" in overrides) return overrides["vr_rotunda"]!;
-        if ("vr" in overrides) return overrides["vr"]!;
-        if ("webxr_vr" in overrides) return overrides["webxr_vr"]!;
-      }
-      if (key === "ml_arena" || key === "ai_studio" || key === "rlhf_arena") {
-        if ("ml_arena" in overrides) return overrides["ml_arena"]!;
-        if ("ai_studio" in overrides) return overrides["ai_studio"]!;
-        if ("rlhf_arena" in overrides) return overrides["rlhf_arena"]!;
-      }
-      if (key === "composer_ai_polish" && "ai_polish" in overrides) {
-        return overrides["ai_polish"]!;
-      }
-      if (key === "ai_polish" && "composer_ai_polish" in overrides) {
-        return overrides["composer_ai_polish"]!;
+        // 2. Check local storage / in-memory developer override (e.g., ff_cae_cloud_solver)
+        if (key in overrides) {
+          return overrides[key]!;
+        }
+        if (key === "repositories" && "git_repositories" in overrides) {
+          return overrides["git_repositories"]!;
+        }
+        if (key === "git_repositories" && "repositories" in overrides) {
+          return overrides["repositories"]!;
+        }
+        if (key === "scientific_references" && "references" in overrides) {
+          return overrides["references"]!;
+        }
+        if (key === "references" && "scientific_references" in overrides) {
+          return overrides["scientific_references"]!;
+        }
+        if (key === "feeds_page" && "rss_feeds" in overrides) {
+          return overrides["rss_feeds"]!;
+        }
+        if (key === "rss_feeds" && "feeds_page" in overrides) {
+          return overrides["feeds_page"]!;
+        }
+        if (key === "topic_dismissal" && "trending_topic_dismissal" in overrides) {
+          return overrides["trending_topic_dismissal"]!;
+        }
+        if (key === "trending_topic_dismissal" && "topic_dismissal" in overrides) {
+          return overrides["topic_dismissal"]!;
+        }
+        if (key === "spaces" && "spaces_hub" in overrides) {
+          return overrides["spaces_hub"]!;
+        }
+        if (key === "spaces_hub" && "spaces" in overrides) {
+          return overrides["spaces"]!;
+        }
+        if (key === "chat" && "space_chat" in overrides) {
+          return overrides["space_chat"]!;
+        }
+        if (key === "space_chat" && "chat" in overrides) {
+          return overrides["chat"]!;
+        }
+        if (key === "billing" && "billing_stripe_live" in overrides) {
+          return overrides["billing_stripe_live"]!;
+        }
+        if (key === "billing_stripe_live" && "billing" in overrides) {
+          return overrides["billing"]!;
+        }
+        if (key === "organizations" && "orgs" in overrides) {
+          return overrides["orgs"]!;
+        }
+        if (key === "orgs" && "organizations" in overrides) {
+          return overrides["organizations"]!;
+        }
+        if (key === "invites" && "user_invites" in overrides) {
+          return overrides["user_invites"]!;
+        }
+        if (key === "user_invites" && "invites" in overrides) {
+          return overrides["invites"]!;
+        }
+        if (key === "bot_accounts" || key === "ai_bots" || key === "bots") {
+          if ("bot_accounts" in overrides) return overrides["bot_accounts"]!;
+          if ("ai_bots" in overrides) return overrides["ai_bots"]!;
+          if ("bots" in overrides) return overrides["bots"]!;
+        }
+        if (key === "vr_rotunda" || key === "vr" || key === "webxr_vr") {
+          if ("vr_rotunda" in overrides) return overrides["vr_rotunda"]!;
+          if ("vr" in overrides) return overrides["vr"]!;
+          if ("webxr_vr" in overrides) return overrides["webxr_vr"]!;
+        }
+        if (key === "ml_arena" || key === "ai_studio" || key === "rlhf_arena") {
+          if ("ml_arena" in overrides) return overrides["ml_arena"]!;
+          if ("ai_studio" in overrides) return overrides["ai_studio"]!;
+          if ("rlhf_arena" in overrides) return overrides["rlhf_arena"]!;
+        }
+        if (key === "composer_ai_polish" && "ai_polish" in overrides) {
+          return overrides["ai_polish"]!;
+        }
+        if (key === "ai_polish" && "composer_ai_polish" in overrides) {
+          return overrides["composer_ai_polish"]!;
+        }
       }
 
       // 3. Fall back to evaluated flags or default

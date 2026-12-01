@@ -14,7 +14,7 @@ describe("msx search CLI command", () => {
     server = http.createServer((req, res) => {
       const url = new URL(req.url || "/", "http://127.0.0.1");
 
-      if (url.pathname === "/api/v1/libraries") {
+      if (url.pathname === "/api/v1/packages") {
         if (failPrimary) {
           res.writeHead(503, { "Content-Type": "application/json" });
           res.end(JSON.stringify({ error: "Service unavailable" }));
@@ -92,7 +92,7 @@ describe("msx search CLI command", () => {
     await new Promise<void>((resolve) => server.close(() => resolve()));
   });
 
-  test("queries /api/v1/libraries?q=... and respects --limit", async () => {
+  test("queries /api/v1/packages?q=... and respects --limit", async () => {
     failPrimary = false;
     const res = await searchRegistryPackages("modelica", { apiUrl: serverUrl, limit: 1, token: null });
     assert.strictEqual(res.source, "libraries");
@@ -102,7 +102,7 @@ describe("msx search CLI command", () => {
     assert.strictEqual(res.results[0]?.version, "4.1.0");
   });
 
-  test("falls back gracefully to /api/v1/npm/-/v1/search when /api/v1/libraries fails", async () => {
+  test("falls back gracefully to /api/v1/npm/-/v1/search when /api/v1/packages fails", async () => {
     failPrimary = true;
     try {
       const res = await searchRegistryPackages("fallback", { apiUrl: serverUrl, limit: 10, token: null });

@@ -48,7 +48,7 @@ describe("WebGpuSlmStudioSection Stream 2 helpers", () => {
     const envs = parseHubRlvrEnvsPayload({
       environments: [
         {
-          envId: "ansatz/dc-dc-buck-controller",
+          envId: "modelscript/dc-dc-buck-controller",
           version: "1.2.0",
           name: "DC-DC Buck Controller",
           modality: "control",
@@ -56,7 +56,7 @@ describe("WebGpuSlmStudioSection Stream 2 helpers", () => {
           description: "Regulate 48V->12V buck output under load steps.",
         },
         {
-          envId: "ansatz/cad-bracket-clearance",
+          envId: "modelscript/cad-bracket-clearance",
           version: "1.0.1",
           name: "Bracket Clearance",
           modality: "cad",
@@ -65,7 +65,7 @@ describe("WebGpuSlmStudioSection Stream 2 helpers", () => {
       ],
     });
     assert.equal(envs.length, 2);
-    assert.equal(envs[0]?.envId, "ansatz/dc-dc-buck-controller");
+    assert.equal(envs[0]?.envId, "modelscript/dc-dc-buck-controller");
     assert.equal(envs[0]?.version, "1.2.0");
     assert.equal(envs[1]?.modality, "cad");
   });

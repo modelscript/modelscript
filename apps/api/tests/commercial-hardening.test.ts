@@ -256,6 +256,10 @@ describe("Commercial Production Hardening (Pillars 1, 2, & 3)", () => {
   it("Pillar 3: supports CIDR subnet blocks in TRUSTED_PROXY_IPS, intranet SSRF allowlists, and airgapped readiness probes", async () => {
     const prevNodeEnv = process.env["NODE_ENV"];
     const prevLicenseEnforce = process.env["MSX_LICENSE_ENFORCE"];
+    const prevJwtSecret = process.env["JWT_SECRET"];
+    const prevAuditSecret = process.env["AUDIT_HMAC_SECRET"];
+    const prevLicenseKey = process.env["MSX_LICENSE_KEY"];
+    const prevLicensePub = process.env["MSX_LICENSE_PUBLIC_KEY"];
     try {
       process.env["NODE_ENV"] = "production";
       process.env["MSX_LICENSE_ENFORCE"] = "false";
@@ -289,9 +293,6 @@ describe("Commercial Production Hardening (Pillars 1, 2, & 3)", () => {
       assert.equal(captchaOk.success, true);
 
       // Readiness probe returns 200 in production airgapped appliance when JWT_SECRET, admin, and valid EE license exist
-      const prevJwtSecret = process.env["JWT_SECRET"];
-      const prevLicenseKey = process.env["MSX_LICENSE_KEY"];
-      const prevLicensePub = process.env["MSX_LICENSE_PUBLIC_KEY"];
       const eePkg = ["@modelscript", "ee"].join("/");
       const { generateLicenseKeyPair, signEnterpriseLicense } = (await import(eePkg)) as {
         generateLicenseKeyPair: () => { publicKeyPem: string; privateKeyPem: string };
@@ -322,18 +323,35 @@ describe("Commercial Production Hardening (Pillars 1, 2, & 3)", () => {
         kp.privateKeyPem,
       );
       process.env["JWT_SECRET"] = crypto.randomBytes(32).toString("hex");
+      process.env["AUDIT_HMAC_SECRET"] = crypto.randomBytes(32).toString("hex");
       process.env["ADMIN_INIT_USERNAME"] = "grid_admin";
       process.env["ADMIN_INIT_PASSWORD"] = "StrongUtilityPass!2026";
       await seedInitialAdmin(db);
 
-      const readyRes = await fetch(`${baseUrl}/api/v1/compliance/readiness`);
+      const gridAdmin = db.getUserByUsername("grid_admin");
+      assert.ok(gridAdmin);
+      const gridAdminToken = jwt.sign(
+        { id: gridAdmin.id, username: gridAdmin.username, email: gridAdmin.email, role: "admin", tokenVersion: 1 },
+        JWT_SECRET,
+        { expiresIn: "1h" },
+      );
+
+      const readyRes = await fetch(`${baseUrl}/api/v1/compliance/readiness`, {
+        headers: { Authorization: `Bearer ${gridAdminToken}` },
+      });
       assert.equal(readyRes.status, 200);
       const readyBody = (await readyRes.json()) as { status: string };
       assert.equal(readyBody.status, "ready");
+    } finally {
       if (prevJwtSecret === undefined) {
         delete process.env["JWT_SECRET"];
       } else {
         process.env["JWT_SECRET"] = prevJwtSecret;
+      }
+      if (prevAuditSecret === undefined) {
+        delete process.env["AUDIT_HMAC_SECRET"];
+      } else {
+        process.env["AUDIT_HMAC_SECRET"] = prevAuditSecret;
       }
       if (prevLicenseKey === undefined) {
         delete process.env["MSX_LICENSE_KEY"];
@@ -345,7 +363,6 @@ describe("Commercial Production Hardening (Pillars 1, 2, & 3)", () => {
       } else {
         process.env["MSX_LICENSE_PUBLIC_KEY"] = prevLicensePub;
       }
-    } finally {
       process.env["NODE_ENV"] = prevNodeEnv;
       if (prevLicenseEnforce === undefined) {
         delete process.env["MSX_LICENSE_ENFORCE"];

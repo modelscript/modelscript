@@ -332,7 +332,7 @@ describe("RLVR CAD Flagship Example (packages/examples/rlvr-sensor-bracket)", ()
   const manifest = parseModelScriptYaml(manifestRaw, path.join(EXAMPLE_DIR, "modelscript.yaml"));
 
   it("parses modelscript.yaml with unified CAD RLVR schema and matching modelscript.lock", () => {
-    assert.equal(manifest.name, "ansatz/cantilever-sensor-bracket");
+    assert.equal(manifest.name, "modelscript/cantilever-sensor-bracket");
     assert.equal(manifest.version, "1.0.0");
     assert.deepEqual(manifest.languages, ["scad"]);
 

@@ -401,6 +401,33 @@ export const DEFAULT_CLEANROOM_LIBERTY: LibertyLibrary = {
         },
       },
     },
+    PLA_ROM: {
+      name: "PLA_ROM",
+      areaUm2: 96.0,
+      leakagePowerNw: 22.0,
+      pins: {
+        CLK: { name: "CLK", direction: "input", capacitanceFf: 6.0, isClock: true, timings: [] },
+        EN: {
+          name: "EN",
+          direction: "input",
+          capacitanceFf: 3.0,
+          timings: [
+            {
+              relatedPin: "CLK",
+              timingType: "setup_rising",
+              setupRising: makeSimpleNldm(0.16, 0.22, 0),
+              holdRising: makeSimpleNldm(0.05, 0.09, 0),
+            },
+          ],
+        },
+        OUT: {
+          name: "OUT",
+          direction: "output",
+          capacitanceFf: 0,
+          timings: [{ ...makeTimingArc("CLK", 0.28), timingType: "rising_edge" }],
+        },
+      },
+    },
     DFF_X1: {
       name: "DFF_X1",
       areaUm2: 5.376,

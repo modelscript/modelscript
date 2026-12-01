@@ -320,7 +320,7 @@ export function generateRlvrTrainingRecipe(options: RlvrTrainingRecipeOptions): 
     throw new Error(`Unsupported RLVR training recipe format '${String(format)}'. Expected verl | prime-rl | trl.`);
   }
 
-  const envId = options.envId?.trim() || "ansatz/modelica-pid-control@1.0.0";
+  const envId = options.envId?.trim() || "modelscript/modelica-pid-control@1.0.0";
   const modelName = options.modelName?.trim() || "Qwen/Qwen2.5-Coder-7B-Instruct";
   const serveUrl = (options.serveUrl?.trim() || "http://127.0.0.1:8765").replace(/\/+$/, "");
   const groupSize = clampPositiveInt(options.groupSize, 4);

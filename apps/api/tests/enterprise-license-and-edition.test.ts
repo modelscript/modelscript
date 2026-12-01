@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import jwt from "jsonwebtoken";
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import fs from "node:fs";
@@ -271,11 +272,30 @@ describe("Enterprise Edition (ee/) Subsystems (Batches A–I) & CE/EE Isolation"
 
     // Test Batch A: FDA 21 CFR Part 11 / NERC CIP Ed25519 Compliance Attestation endpoint
     const sampleDigest = crypto.createHash("sha256").update("drone-dhf-dossier-v1").digest("hex");
-    const attestRes = await request(app).post("/api/v1/ee/compliance/attest").send({
+    const unauthAttestRes = await request(app).post("/api/v1/ee/compliance/attest").send({
       workspaceId: "drone-reachability",
       standard: "FDA-21-CFR-Part-11",
       artifactSha256: sampleDigest,
     });
+    assert.equal(unauthAttestRes.status, 401);
+
+    const adminUser = db.createUser("ee_attest_admin", "ee-attest-admin@modelscript.test", "hash_pw", {
+      accountType: "admin",
+      emailVerified: true,
+    });
+    const adminToken = jwt.sign(
+      { id: adminUser.id, username: adminUser.username, email: adminUser.email, accountType: "admin" },
+      process.env["JWT_SECRET"] || "modelscript-dev-secret",
+      { expiresIn: "1h" },
+    );
+    const attestRes = await request(app)
+      .post("/api/v1/ee/compliance/attest")
+      .set("Authorization", `Bearer ${adminToken}`)
+      .send({
+        workspaceId: "drone-reachability",
+        standard: "FDA-21-CFR-Part-11",
+        artifactSha256: sampleDigest,
+      });
     assert.equal(attestRes.status, 201);
     assert.ok(attestRes.body.bundleToken.startsWith("msx_att_"));
     assert.equal(attestRes.body.payload.organization, "PJM Interconnection");

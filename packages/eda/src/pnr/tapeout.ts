@@ -21,7 +21,12 @@ import {
   type SynthesisDiagnostic,
 } from "../synth/synthesize.js";
 import { routePlacedDesign, type RoutingResult } from "./cts-route.js";
-import { placeGateNetlist, type PlacementResult } from "./floorplan-place.js";
+import {
+  placeGateNetlist,
+  type IoPinConstraint,
+  type PlacementRegion,
+  type PlacementResult,
+} from "./floorplan-place.js";
 import { CLEANROOM_STDCELLS, type StdCellMacro } from "./stdcells.js";
 
 export { CLEANROOM_DRC_RULES } from "./stdcells.js";
@@ -39,6 +44,22 @@ export interface TapeoutOptions {
   utilization?: number | undefined;
   /** Target core aspect ratio width/height (default: 1.0). */
   aspectRatio?: number | undefined;
+  /** Enable automatic decode `PLA_ROM` hard-macro inference from `casex` tables (default: true). */
+  inferPla?: boolean | undefined;
+  /** Enable automatic hierarchical floorplan regions & bit-slice alignment (default: true). */
+  structuredFloorplan?: boolean | undefined;
+  /** Explicit normalized placement regions overriding auto-derived floorplan zones. */
+  regions?: readonly PlacementRegion[] | undefined;
+  /** Align vector datapath cells by bit index into vertical columns (default: true when structured). */
+  bitSliceAlignment?: boolean | undefined;
+  /** Group multi-bit IO buses contiguously around the pad ring (default: true). */
+  busGroupedIo?: boolean | undefined;
+  /** Optional per-port or per-bus-root IO edge assignment constraints. */
+  ioPinConstraints?: Record<string, IoPinConstraint> | undefined;
+  /** Route multi-bit bus nets contiguously in bit order for parallel river-routing (default: true). */
+  busBundledRouting?: boolean | undefined;
+  /** Layer-stack / power-grid profile: `"modern"` (4-metal M1-M4 + dense straps) or `"classic"` (low-M4 clutter). */
+  techProfile?: "modern" | "classic" | undefined;
   /** Run CDCL SAT Logic Equivalence Checking after synthesis (default: true). */
   verifyLec?: boolean | undefined;
   /** Render a photorealistic die-shot PNG alongside binary GDSII (default: false). */
@@ -95,6 +116,8 @@ export interface AssembleTapeoutOptions {
   synthesisDiagnostics?: SynthesisDiagnostic[] | undefined;
   /** Optional precomputed DRC diagnostics (e.g., from tile-incremental DRC engine). */
   precomputedDrcDiagnostics?: GdsiiDiagnostic[] | undefined;
+  /** Layer-stack / power-grid profile: `"modern"` or `"classic"` (perimeter straps only). */
+  techProfile?: "modern" | "classic" | undefined;
   renderPng?: boolean | undefined;
   dieStyle?: GdsiiDieStyle | undefined;
   dieImageSize?: number | undefined;
@@ -162,8 +185,9 @@ export function assembleTapeoutFromPlacement(
     });
   }
 
-  // 2. Sparse vertical VDD/GND Metal4 power straps across core (aligned to reserved M4 track columns)
-  const numStraps = Math.max(2, Math.floor(placement.coreWidthDb / 24000) + 1);
+  // 2. Sparse vertical VDD/GND Metal4 power straps across core (aligned to reserved M4 track columns).
+  // In `"classic"` tech profile, emit only the two perimeter rails so PLA & bit-sliced datapath remain unobstructed.
+  const numStraps = options?.techProfile === "classic" ? 2 : Math.max(2, Math.floor(placement.coreWidthDb / 24000) + 1);
   for (let s = 0; s < numStraps; s++) {
     const rawSx = Math.round(placement.coreX0Db + (s / Math.max(1, numStraps - 1)) * placement.coreWidthDb);
     const sx = Math.round(rawSx / 400) * 400;
@@ -339,6 +363,7 @@ export function runRtlToGdsiiTapeout(rtlSource: string, options?: TapeoutOptions
   const synthOpts = {
     topModule: options?.topModule,
     extraSources: options?.extraSources,
+    inferPla: options?.inferPla,
   };
   const synthRes =
     lang === "vhdl"
@@ -351,10 +376,19 @@ export function runRtlToGdsiiTapeout(rtlSource: string, options?: TapeoutOptions
     utilization: options?.utilization,
     aspectRatio: options?.aspectRatio,
     placerMode: options?.placerMode,
+    structuredFloorplan: options?.structuredFloorplan,
+    regions: options?.regions,
+    bitSliceAlignment: options?.bitSliceAlignment,
+    busGroupedIo: options?.busGroupedIo,
+    ioPinConstraints: options?.ioPinConstraints,
   });
-  const routing = routePlacedDesign(placement);
+  const routing = routePlacedDesign(placement, {
+    busBundledRouting: options?.busBundledRouting,
+    techProfile: options?.techProfile,
+  });
   return assembleTapeoutFromPlacement(netlist, lec, placement, routing, {
     synthesisDiagnostics,
+    techProfile: options?.techProfile,
     renderPng: options?.renderPng,
     dieStyle: options?.dieStyle,
     dieImageSize: options?.dieImageSize,

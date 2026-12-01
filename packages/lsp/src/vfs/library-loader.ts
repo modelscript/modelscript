@@ -188,6 +188,9 @@ export async function fetchStdlibArchive(
       if (nodeFs.existsSync(zipPath)) {
         const bytes = nodeFs.readFileSync(zipPath);
         if (isValidZipBytes(bytes)) return bytes;
+        if (!options?.quietIfMissing) {
+          ctx.logger.warn(`[vfs-mount] Archive at ${localUrl} is not a valid ZIP file`);
+        }
       }
     } catch {
       // Fall through to remote CDN if allowed
@@ -198,7 +201,11 @@ export async function fetchStdlibArchive(
       if (response.ok) {
         const responseClone = response.clone();
         const bytes = new Uint8Array(await response.arrayBuffer());
-        if (isValidZipBytes(bytes) && (await verifySha256(bytes, expectedSha256))) {
+        if (!isValidZipBytes(bytes)) {
+          if (!options?.quietIfMissing) {
+            ctx.logger.warn(`[vfs-mount] Archive at ${localUrl} is not a valid ZIP file`);
+          }
+        } else if (await verifySha256(bytes, expectedSha256)) {
           writeCachedStdlibZip(localUrl, versionedCacheKey, bytes, responseClone);
           return bytes;
         }
@@ -905,7 +912,7 @@ export async function loadDependencyFromRegistry(
       cached = (await idbGet<CachedLspBundle>(db, cacheKey)) ?? null;
 
       if (!cached || !cached.indexJson || !cached.files) {
-        const baseUrl = ctx.registryUrl?.replace(/\/$/, "") || "http://127.0.0.1:3000";
+        const baseUrl = ctx.registryUrl?.replace(/\/$/, "") || "http://127.0.0.1:3001";
         const res = await fetch(`${baseUrl}/api/v1/libraries/${dep.name}/${dep.version}/lsp-bundle`);
 
         if (!res.ok) {
@@ -1024,7 +1031,7 @@ export async function loadDependencyFromRegistry(
 
     // If the bundle had no icons (early bundle before SVG pass), fetch from API
     if (iconCount === 0) {
-      const baseUrl = ctx.registryUrl?.replace(/\/$/, "") || "http://127.0.0.1:3000";
+      const baseUrl = ctx.registryUrl?.replace(/\/$/, "") || "http://127.0.0.1:3001";
       try {
         const iconsRes = await fetch(`${baseUrl}/api/v1/libraries/${dep.name}/${dep.version}/icons`);
         if (iconsRes.ok) {

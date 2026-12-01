@@ -328,13 +328,15 @@ test("Database Migration Runner Lifecycle & Safety", async (t) => {
       const rollback = await pgRunner.rollbackLast(allMigrations, { silent: true });
       assert.equal(rollback.rolledBack, allMigrations[allMigrations.length - 1]!.name);
       assert.ok(
-        executedSql.some((s) => /DROP TABLE IF EXISTS domain_steward_roles/i.test(s)),
-        "0016 rollback must emit DROP TABLE IF EXISTS domain_steward_roles",
+        executedSql.some((s) => /DROP TABLE IF EXISTS rlvr_leaderboard_entries/i.test(s)),
+        "0018 rollback must emit DROP TABLE IF EXISTS rlvr_leaderboard_entries",
       );
       assert.ok(
-        executedSql.some((s) => /DROP TABLE IF EXISTS living_recipe_triggers/i.test(s)),
-        "0016 rollback must emit DROP TABLE IF EXISTS living_recipe_triggers",
+        executedSql.some((s) => /DROP TABLE IF EXISTS rlvr_eval_jobs/i.test(s)),
+        "0018 rollback must emit DROP TABLE IF EXISTS rlvr_eval_jobs",
       );
+      const afterRollback = await pgRunner.getStatus(allMigrations);
+      assert.equal(afterRollback.pendingCount, 1);
     },
   );
 });

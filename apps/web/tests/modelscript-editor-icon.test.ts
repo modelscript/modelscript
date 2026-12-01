@@ -190,4 +190,23 @@ describe("Primer Standard CodeSquareIcon & ModelScript Integration", () => {
       "ModelScriptEditorLoadingScreen.tsx loader must display 'ModelScript'",
     );
   });
+
+  it("removes Beta default badge, uses ModelScript logo in BrandMark, and matches docs brand font in Sidebar", () => {
+    const sidebarPath = path.resolve(import.meta.dirname, "../src/components/Sidebar.tsx");
+    const sidebarSrc = fs.readFileSync(sidebarPath, "utf-8");
+    const brandLogoPath = path.resolve(import.meta.dirname, "../src/components/BrandLogo.tsx");
+    const brandLogoSrc = fs.readFileSync(brandLogoPath, "utf-8");
+
+    assert.ok(!sidebarSrc.includes('|| "Beta"'), "Sidebar.tsx must not fall back to a default 'Beta' badge");
+    assert.ok(
+      sidebarSrc.includes("font-weight: var(--ms-fw-semibold)") &&
+        sidebarSrc.includes("letter-spacing: var(--ms-tracking-normal)"),
+      "Sidebar.tsx .brand-name must match docs navbar title font weight and tracking",
+    );
+    assert.ok(
+      brandLogoSrc.includes("/ms-logo-light.png") && brandLogoSrc.includes("/ms-logo.png"),
+      "BrandLogo.tsx must render theme-aware ModelScript logo",
+    );
+    assert.ok(!brandLogoSrc.includes("18,5.5 21.8,12"), "BrandLogo.tsx must not render legacy K3-D polygon logo");
+  });
 });

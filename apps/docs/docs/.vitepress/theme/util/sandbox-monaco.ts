@@ -7,6 +7,7 @@ import {
   getDefinitionDocsLsp,
   getHoverDocsLsp,
   getSemanticTokensDocsLsp,
+  onDocsLspSemanticTokensRefresh,
   type LspDiagnostic,
 } from "./docs-lsp-client.js";
 
@@ -108,6 +109,8 @@ const LSP_SEMANTIC_TOKEN_TYPES = [
   "comment",
   "namespace",
   "enumMember",
+  "property",
+  "macro",
 ];
 const LSP_SEMANTIC_TOKEN_MODIFIERS = ["declaration", "readonly"];
 
@@ -655,6 +658,7 @@ function registerThemes(monaco: typeof import("monaco-editor")): void {
       { token: "variable", foreground: "9cdcfe" },
       { token: "property", foreground: "9cdcfe" },
       { token: "enumMember", foreground: "4fc1ff" },
+      { token: "macro", foreground: "569cd6" },
       { token: "identifier", foreground: "d4d4d4" },
       { token: "string", foreground: "ce9178" },
       { token: "number", foreground: "b5cea8" },
@@ -689,6 +693,7 @@ function registerThemes(monaco: typeof import("monaco-editor")): void {
       { token: "variable", foreground: "001080" },
       { token: "property", foreground: "001080" },
       { token: "enumMember", foreground: "0070c1" },
+      { token: "macro", foreground: "0000ff" },
       { token: "identifier", foreground: "000000" },
       { token: "string", foreground: "a31515" },
       { token: "number", foreground: "098658" },
@@ -712,6 +717,7 @@ function registerThemes(monaco: typeof import("monaco-editor")): void {
   };
   semanticEmitter = new monaco.Emitter<void>();
   semanticTokensRefreshers.add(() => semanticEmitter?.fire());
+  onDocsLspSemanticTokensRefresh(() => semanticEmitter?.fire());
 }
 
 function ensureLanguageRegistered(monaco: typeof import("monaco-editor"), langId: string): void {

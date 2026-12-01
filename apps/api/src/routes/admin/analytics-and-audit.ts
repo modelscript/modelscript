@@ -5,8 +5,26 @@ import { locationService } from "../../services/location.js";
 import { getClientIp } from "../../util/client-ip.js";
 import { adminAuth, auditorAuth, type AdminRouteContext } from "./admin-helpers.js";
 
-export function createAnalyticsAndAuditRouter({ database }: AdminRouteContext): Router {
+export function createAnalyticsAndAuditRouter({ database, featureFlagService }: AdminRouteContext): Router {
   const router = express.Router();
+
+  const isAnalyticsEnabled = (): boolean => {
+    if (featureFlagService) {
+      return featureFlagService.isEnabled("analytics_api", null);
+    }
+    const envVal = process.env["FEATURE_FLAG_ANALYTICS_API"]?.toLowerCase().trim();
+    if (envVal === "true" || envVal === "1") return true;
+    if (envVal === "false" || envVal === "0") return false;
+    return process.env["NODE_ENV"] === "test" && process.env["FEATURE_FLAG_TEST_STRICT"] !== "true";
+  };
+
+  const requireAnalyticsEnabled = (_req: Request, res: Response, next: express.NextFunction): void => {
+    if (!isAnalyticsEnabled()) {
+      res.status(404).json({ error: "Analytics API is disabled" });
+      return;
+    }
+    next();
+  };
 
   // ── Audit Logs ──
 
@@ -74,6 +92,7 @@ export function createAnalyticsAndAuditRouter({ database }: AdminRouteContext): 
    */
   router.post(
     "/analytics/pageview",
+    requireAnalyticsEnabled,
     express.text({ type: ["application/json", "text/plain"], limit: "8kb" }),
     (req: Request, res: Response) => {
       try {
@@ -139,6 +158,7 @@ export function createAnalyticsAndAuditRouter({ database }: AdminRouteContext): 
    */
   router.post(
     "/analytics/client-error",
+    requireAnalyticsEnabled,
     express.text({ type: ["application/json", "text/plain"], limit: "8kb" }),
     (req: Request, res: Response) => {
       try {
@@ -172,7 +192,7 @@ export function createAnalyticsAndAuditRouter({ database }: AdminRouteContext): 
    * GET /api/v1/admin/analytics
    * Retrieves aggregated first-party page view analytics, top pages, and scrubbed geographic heatmaps
    */
-  router.get("/admin/analytics", auditorAuth, (req: Request, res: Response) => {
+  router.get("/admin/analytics", requireAnalyticsEnabled, auditorAuth, (req: Request, res: Response) => {
     try {
       const days = Math.min(365, Math.max(1, parseInt(req.query["days"] as string, 10) || 30));
       const rawSurface = req.query["surface"] as string | undefined;
@@ -225,31 +245,37 @@ export function createAnalyticsAndAuditRouter({ database }: AdminRouteContext): 
    * POST /api/v1/admin/analytics/prune
    * Prunes aggregated page view records older than `retainDays`
    */
-  router.post("/admin/analytics/prune", adminAuth, express.json(), (req: Request, res: Response) => {
-    try {
-      const rawRetain = req.body?.retainDays ?? req.query["retainDays"];
-      const retainDays = rawRetain !== undefined ? Math.max(0, parseInt(String(rawRetain), 10) || 0) : 90;
+  router.post(
+    "/admin/analytics/prune",
+    requireAnalyticsEnabled,
+    adminAuth,
+    express.json(),
+    (req: Request, res: Response) => {
+      try {
+        const rawRetain = req.body?.retainDays ?? req.query["retainDays"];
+        const retainDays = rawRetain !== undefined ? Math.max(0, parseInt(String(rawRetain), 10) || 0) : 90;
 
-      const result = database.prunePageAnalytics(retainDays);
+        const result = database.prunePageAnalytics(retainDays);
 
-      database.logAudit({
-        actorId: req.user?.id || null,
-        action: "analytics_pruned",
-        resourceType: "page_analytics",
-        resourceId: `${retainDays}d`,
-        ipAddress: getClientIp(req),
-        details: { retainDays, ...result },
-      });
+        database.logAudit({
+          actorId: req.user?.id || null,
+          action: "analytics_pruned",
+          resourceType: "page_analytics",
+          resourceId: `${retainDays}d`,
+          ipAddress: getClientIp(req),
+          details: { retainDays, ...result },
+        });
 
-      res.json({
-        success: true,
-        retainDays,
-        ...result,
-      });
-    } catch (err: unknown) {
-      res.status(500).json({ error: err instanceof Error ? err.message : "Failed to prune analytics" });
-    }
-  });
+        res.json({
+          success: true,
+          retainDays,
+          ...result,
+        });
+      } catch (err: unknown) {
+        res.status(500).json({ error: err instanceof Error ? err.message : "Failed to prune analytics" });
+      }
+    },
+  );
 
   return router;
 }

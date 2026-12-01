@@ -94,6 +94,7 @@ const OFFICIAL_DARK_PLUS_THEME: import("monaco-editor").editor.IStandaloneThemeD
     { token: "variable.other.constant", foreground: "4FC1FF" },
     { token: "variable.other.enummember", foreground: "4FC1FF" },
     { token: "enumMember", foreground: "4FC1FF" },
+    { token: "macro", foreground: "569CD6" },
     { token: "entity.name.label", foreground: "C8C8C8" },
   ],
   colors: {
@@ -192,6 +193,7 @@ const OFFICIAL_LIGHT_PLUS_THEME: import("monaco-editor").editor.IStandaloneTheme
     { token: "variable.other.constant", foreground: "0070C1" },
     { token: "variable.other.enummember", foreground: "0070C1" },
     { token: "enumMember", foreground: "0070C1" },
+    { token: "macro", foreground: "0000FF" },
     { token: "entity.name.label", foreground: "000000" },
   ],
   colors: {

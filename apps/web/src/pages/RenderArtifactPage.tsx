@@ -83,6 +83,7 @@ export default function RenderArtifactPage() {
 
   useEffect(() => {
     const onMessage = (event: MessageEvent) => {
+      if (event.source !== window.parent) return;
       const data = event.data as { type?: string; theme?: string } | null;
       if (!data || data.type !== "SET_THEME") return;
       if (data.theme === "dark") setEmbedColorMode("night");

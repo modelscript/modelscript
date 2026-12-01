@@ -59,8 +59,39 @@ export type ArenaBreakSignal = typeof ArenaBreakSignal;
 const MAX_WHILE_ITERATIONS = 100_000;
 const MAX_FOR_ITERATIONS = 1_000_000;
 const MAX_CALL_DEPTH = 256;
+const MAX_TOTAL_STEPS = 10_000_000;
+const MAX_ARRAY_SUBSCRIPT_INDEX = 100_000;
+
+interface ExecutionStepBudget {
+  steps: number;
+}
 
 let currentCallDepth = 0;
+let activeSyncStepBudget: ExecutionStepBudget | null = null;
+
+function consumeSyncStepBudget(amount = 1): void {
+  if (activeSyncStepBudget) {
+    activeSyncStepBudget.steps += amount;
+    if (activeSyncStepBudget.steps > MAX_TOTAL_STEPS) {
+      throw new Error(`Maximum cumulative execution step budget (${MAX_TOTAL_STEPS}) exceeded.`);
+    }
+  }
+}
+
+function consumeAsyncStepBudget(budget: ExecutionStepBudget, amount = 1): void {
+  budget.steps += amount;
+  if (budget.steps > MAX_TOTAL_STEPS) {
+    throw new Error(`Maximum cumulative execution step budget (${MAX_TOTAL_STEPS}) exceeded.`);
+  }
+}
+
+function assertValidArraySubscriptIndex(targetIdx: number): void {
+  if (!Number.isInteger(targetIdx) || targetIdx < 0 || targetIdx > MAX_ARRAY_SUBSCRIPT_INDEX) {
+    throw new Error(
+      `Array subscript index ${targetIdx + 1} is out of bounds (must be between 1 and ${MAX_ARRAY_SUBSCRIPT_INDEX + 1}).`,
+    );
+  }
+}
 
 /**
  * Calculate the index of the statement following the statement at `idx`,
@@ -280,326 +311,338 @@ export function executeArenaStatements(
   valuesByStringId: Float64Array,
   functionLookup?: (nameId: number, args: number[]) => number | null,
 ): void {
-  const varCount = arena.varCount;
-  if (!functionLookup && stmtCount > 0 && varCount > 0 && valuesByStringId.length > 0) {
-    const w = arena.exports;
-    const daePtr = arena.ptr;
-    if (
-      w &&
-      daePtr &&
-      typeof w.dae_executeStatements === "function" &&
-      typeof w.alloc === "function" &&
-      typeof w.free === "function"
-    ) {
-      let allPureScalarAssigns = true;
-      for (let s = startStmtIdx; s < startStmtIdx + stmtCount; s++) {
-        if (arena.getStmtKind(s) !== StmtKind.Assignment) {
-          allPureScalarAssigns = false;
-          break;
-        }
-        const targetExprId = arena.getStmtData1(s);
-        const sourceExprId = arena.getStmtLeft(s);
-        if (
-          targetExprId < 0 ||
-          arena.getExprKind(targetExprId) !== ExprKind.Name ||
-          !isPureScalarWasmExpr(arena, targetExprId) ||
-          !isPureScalarWasmExpr(arena, sourceExprId)
-        ) {
-          allPureScalarAssigns = false;
-          break;
-        }
-      }
-      if (allPureScalarAssigns) {
-        const valPtr = w.alloc(varCount * 8);
-        try {
-          const denseView = new Float64Array(w.memory.buffer, valPtr, varCount);
-          for (let v = 0; v < varCount; v++) {
-            const nid = arena.getVarNameId(v);
-            denseView[v] = nid >= 0 && nid < valuesByStringId.length ? valuesByStringId[nid]! : 0;
+  const isRootExecution = activeSyncStepBudget === null;
+  if (isRootExecution) {
+    activeSyncStepBudget = { steps: 0 };
+  }
+  try {
+    const varCount = arena.varCount;
+    if (!functionLookup && stmtCount > 0 && varCount > 0 && valuesByStringId.length > 0) {
+      const w = arena.exports;
+      const daePtr = arena.ptr;
+      if (
+        w &&
+        daePtr &&
+        typeof w.dae_executeStatements === "function" &&
+        typeof w.alloc === "function" &&
+        typeof w.free === "function"
+      ) {
+        let allPureScalarAssigns = true;
+        for (let s = startStmtIdx; s < startStmtIdx + stmtCount; s++) {
+          if (arena.getStmtKind(s) !== StmtKind.Assignment) {
+            allPureScalarAssigns = false;
+            break;
           }
-          w.dae_executeStatements(daePtr, startStmtIdx >>> 0, stmtCount >>> 0, valPtr);
-          const outView = new Float64Array(w.memory.buffer, valPtr, varCount);
-          for (let v = 0; v < varCount; v++) {
-            const nid = arena.getVarNameId(v);
-            if (nid >= 0 && nid < valuesByStringId.length) {
-              valuesByStringId[nid] = outView[v]!;
+          const targetExprId = arena.getStmtData1(s);
+          const sourceExprId = arena.getStmtLeft(s);
+          if (
+            targetExprId < 0 ||
+            arena.getExprKind(targetExprId) !== ExprKind.Name ||
+            !isPureScalarWasmExpr(arena, targetExprId) ||
+            !isPureScalarWasmExpr(arena, sourceExprId)
+          ) {
+            allPureScalarAssigns = false;
+            break;
+          }
+        }
+        if (allPureScalarAssigns) {
+          consumeSyncStepBudget(stmtCount);
+          const valPtr = w.alloc(varCount * 8);
+          try {
+            const denseView = new Float64Array(w.memory.buffer, valPtr, varCount);
+            for (let v = 0; v < varCount; v++) {
+              const nid = arena.getVarNameId(v);
+              denseView[v] = nid >= 0 && nid < valuesByStringId.length ? valuesByStringId[nid]! : 0;
             }
+            w.dae_executeStatements(daePtr, startStmtIdx >>> 0, stmtCount >>> 0, valPtr);
+            const outView = new Float64Array(w.memory.buffer, valPtr, varCount);
+            for (let v = 0; v < varCount; v++) {
+              const nid = arena.getVarNameId(v);
+              if (nid >= 0 && nid < valuesByStringId.length) {
+                valuesByStringId[nid] = outView[v]!;
+              }
+            }
+            return;
+          } finally {
+            w.free(valPtr);
           }
-          return;
-        } finally {
-          w.free(valPtr);
         }
       }
     }
-  }
 
-  let i = startStmtIdx;
-  const endIdx = startStmtIdx + stmtCount;
+    let i = startStmtIdx;
+    const endIdx = startStmtIdx + stmtCount;
 
-  while (i < endIdx) {
-    const kind = arena.getStmtKind(i);
-    const data1 = arena.getStmtData1(i);
-    const left = arena.getStmtLeft(i);
-    const right = arena.getStmtRight(i);
+    while (i < endIdx) {
+      consumeSyncStepBudget(1);
+      const kind = arena.getStmtKind(i);
+      const data1 = arena.getStmtData1(i);
+      const left = arena.getStmtLeft(i);
+      const right = arena.getStmtRight(i);
 
-    let nextIdx = i + 1;
+      let nextIdx = i + 1;
 
-    switch (kind) {
-      case StmtKind.Assignment: {
-        const targetExprId = data1;
-        const sourceExprId = left;
-        const value = evaluateArenaRuntime(arena, sourceExprId, valuesByStringId);
-        assignArenaTargetRuntime(arena, targetExprId, value, valuesByStringId);
-        break;
-      }
-
-      case StmtKind.For: {
-        const indexNameId = data1;
-        const rangeExprId = left;
-        const bodyStmtCount = right;
-        const bodySlots = countArenaStatementSlots(arena, i + 1, bodyStmtCount);
-        nextIdx = i + 1 + bodySlots;
-
-        executeArenaForStatement(arena, indexNameId, rangeExprId, i + 1, bodySlots, valuesByStringId, functionLookup);
-        break;
-      }
-
-      case StmtKind.While: {
-        const condExprId = data1;
-        const bodyStmtCount = left;
-        const bodySlots = countArenaStatementSlots(arena, i + 1, bodyStmtCount);
-        nextIdx = i + 1 + bodySlots;
-
-        executeArenaWhileStatement(arena, condExprId, i + 1, bodySlots, valuesByStringId, functionLookup);
-        break;
-      }
-
-      case StmtKind.If: {
-        const condExprId = data1;
-        const thenStmtCount = left;
-        const branchCount = right;
-
-        const blockStartIdx = i + 1;
-        const thenSlots = countArenaStatementSlots(arena, blockStartIdx, thenStmtCount);
-        nextIdx = blockStartIdx + thenSlots;
-
-        const condVal = evaluateArenaRuntime(arena, condExprId, valuesByStringId);
-        let executed = false;
-
-        if (condVal !== 0) {
-          executeArenaStatements(arena, blockStartIdx, thenSlots, valuesByStringId, functionLookup);
-          executed = true;
+      switch (kind) {
+        case StmtKind.Assignment: {
+          const targetExprId = data1;
+          const sourceExprId = left;
+          const value = evaluateArenaRuntime(arena, sourceExprId, valuesByStringId);
+          assignArenaTargetRuntime(arena, targetExprId, value, valuesByStringId);
+          break;
         }
 
-        for (let b = 0; b < branchCount; b++) {
-          const branchStmtIdx = nextIdx;
-          const branchKind = arena.getStmtKind(branchStmtIdx);
-          const branchCondExprId = arena.getStmtData1(branchStmtIdx);
-          const branchStmtCount = arena.getStmtLeft(branchStmtIdx);
-          const branchSlots = countArenaStatementSlots(arena, branchStmtIdx + 1, branchStmtCount);
+        case StmtKind.For: {
+          const indexNameId = data1;
+          const rangeExprId = left;
+          const bodyStmtCount = right;
+          const bodySlots = countArenaStatementSlots(arena, i + 1, bodyStmtCount);
+          nextIdx = i + 1 + bodySlots;
 
-          nextIdx = branchStmtIdx + 1 + branchSlots;
-
-          if (!executed && branchKind === StmtKind.Block) {
-            if (branchCondExprId === -1) {
-              executeArenaStatements(arena, branchStmtIdx + 1, branchSlots, valuesByStringId, functionLookup);
-              executed = true;
-            } else {
-              const elseIfCondVal = evaluateArenaRuntime(arena, branchCondExprId, valuesByStringId);
-              if (elseIfCondVal !== 0) {
-                executeArenaStatements(arena, branchStmtIdx + 1, branchSlots, valuesByStringId, functionLookup);
-                executed = true;
-              }
-            }
-          }
-        }
-        break;
-      }
-
-      case StmtKind.When: {
-        const condExprId = data1;
-        const bodyStmtCount = left;
-        const elseWhenCount = right;
-
-        const blockStartIdx = i + 1;
-        const bodySlots = countArenaStatementSlots(arena, blockStartIdx, bodyStmtCount);
-        nextIdx = blockStartIdx + bodySlots;
-
-        let whenActive: Map<number, boolean> | undefined = getArenaRuntimeState(arena).stmtWhenActive;
-        if (!whenActive) {
-          whenActive = new Map<number, boolean>();
-          getArenaRuntimeState(arena).stmtWhenActive = whenActive;
-        }
-        const isInit = Boolean(getArenaRuntimeState(arena).isInitialPhase);
-
-        const condVal = evaluateArenaRuntime(arena, condExprId, valuesByStringId);
-        const condNow = condVal !== 0;
-        const wasActive = whenActive.get(i) ?? false;
-        whenActive.set(i, condNow);
-        let executed = false;
-
-        if (condNow && (!wasActive || isInit)) {
-          executeArenaStatements(arena, blockStartIdx, bodySlots, valuesByStringId, functionLookup);
-          executed = true;
+          executeArenaForStatement(arena, indexNameId, rangeExprId, i + 1, bodySlots, valuesByStringId, functionLookup);
+          break;
         }
 
-        for (let b = 0; b < elseWhenCount; b++) {
-          const branchStmtIdx = nextIdx;
-          const branchCondExprId = arena.getStmtData1(branchStmtIdx);
-          const branchStmtCount = arena.getStmtLeft(branchStmtIdx);
-          const branchSlots = countArenaStatementSlots(arena, branchStmtIdx + 1, branchStmtCount);
+        case StmtKind.While: {
+          const condExprId = data1;
+          const bodyStmtCount = left;
+          const bodySlots = countArenaStatementSlots(arena, i + 1, bodyStmtCount);
+          nextIdx = i + 1 + bodySlots;
 
-          nextIdx = branchStmtIdx + 1 + branchSlots;
+          executeArenaWhileStatement(arena, condExprId, i + 1, bodySlots, valuesByStringId, functionLookup);
+          break;
+        }
 
-          const elseWhenCondVal = evaluateArenaRuntime(arena, branchCondExprId, valuesByStringId);
-          const branchCondNow = elseWhenCondVal !== 0;
-          const branchWasActive = whenActive.get(branchStmtIdx) ?? false;
-          whenActive.set(branchStmtIdx, branchCondNow);
+        case StmtKind.If: {
+          const condExprId = data1;
+          const thenStmtCount = left;
+          const branchCount = right;
 
-          if (!executed && branchCondNow && (!branchWasActive || isInit)) {
-            executeArenaStatements(arena, branchStmtIdx + 1, branchSlots, valuesByStringId, functionLookup);
+          const blockStartIdx = i + 1;
+          const thenSlots = countArenaStatementSlots(arena, blockStartIdx, thenStmtCount);
+          nextIdx = blockStartIdx + thenSlots;
+
+          const condVal = evaluateArenaRuntime(arena, condExprId, valuesByStringId);
+          let executed = false;
+
+          if (condVal !== 0) {
+            executeArenaStatements(arena, blockStartIdx, thenSlots, valuesByStringId, functionLookup);
             executed = true;
           }
-        }
-        break;
-      }
 
-      case StmtKind.Return:
-        throw ArenaReturnSignal;
+          for (let b = 0; b < branchCount; b++) {
+            const branchStmtIdx = nextIdx;
+            const branchKind = arena.getStmtKind(branchStmtIdx);
+            const branchCondExprId = arena.getStmtData1(branchStmtIdx);
+            const branchStmtCount = arena.getStmtLeft(branchStmtIdx);
+            const branchSlots = countArenaStatementSlots(arena, branchStmtIdx + 1, branchStmtCount);
 
-      case StmtKind.Break:
-        throw ArenaBreakSignal;
+            nextIdx = branchStmtIdx + 1 + branchSlots;
 
-      case StmtKind.ProcedureCall: {
-        const callExprId = data1;
-        if (arena.getExprKind(callExprId) === ExprKind.Call) {
-          const funcNameId = arena.getExprData1(callExprId);
-          const firstArg = arena.getExprLeft(callExprId);
-          const numArgs = arena.getExprRight(callExprId);
-          const funcName = arena.interner.resolve(funcNameId);
-
-          if (funcName === "reinit" && numArgs >= 2) {
-            const valExprId = arena.getExprLeft(callExprId + 1);
-            const newVal = evaluateArenaRuntime(arena, valExprId, valuesByStringId);
-            const assignedName = assignArenaTargetRuntime(arena, firstArg, newVal, valuesByStringId);
-            if (assignedName) {
-              let pending: Map<string, number> | undefined = getArenaRuntimeState(arena).pendingReinits;
-              if (!pending) {
-                pending = new Map<string, number>();
-                getArenaRuntimeState(arena).pendingReinits = pending;
+            if (!executed && branchKind === StmtKind.Block) {
+              if (branchCondExprId === -1) {
+                executeArenaStatements(arena, branchStmtIdx + 1, branchSlots, valuesByStringId, functionLookup);
+                executed = true;
+              } else {
+                const elseIfCondVal = evaluateArenaRuntime(arena, branchCondExprId, valuesByStringId);
+                if (elseIfCondVal !== 0) {
+                  executeArenaStatements(arena, branchStmtIdx + 1, branchSlots, valuesByStringId, functionLookup);
+                  executed = true;
+                }
               }
-              pending.set(assignedName, newVal);
             }
-          } else if (funcName === "terminate") {
-            getArenaRuntimeState(arena).terminateRequested = true;
-          } else if (funcName === "assert" || funcName === "print") {
-            // consume built-in
-          } else {
+          }
+          break;
+        }
+
+        case StmtKind.When: {
+          const condExprId = data1;
+          const bodyStmtCount = left;
+          const elseWhenCount = right;
+
+          const blockStartIdx = i + 1;
+          const bodySlots = countArenaStatementSlots(arena, blockStartIdx, bodyStmtCount);
+          nextIdx = blockStartIdx + bodySlots;
+
+          let whenActive: Map<number, boolean> | undefined = getArenaRuntimeState(arena).stmtWhenActive;
+          if (!whenActive) {
+            whenActive = new Map<number, boolean>();
+            getArenaRuntimeState(arena).stmtWhenActive = whenActive;
+          }
+          const isInit = Boolean(getArenaRuntimeState(arena).isInitialPhase);
+
+          const condVal = evaluateArenaRuntime(arena, condExprId, valuesByStringId);
+          const condNow = condVal !== 0;
+          const wasActive = whenActive.get(i) ?? false;
+          whenActive.set(i, condNow);
+          let executed = false;
+
+          if (condNow && (!wasActive || isInit)) {
+            executeArenaStatements(arena, blockStartIdx, bodySlots, valuesByStringId, functionLookup);
+            executed = true;
+          }
+
+          for (let b = 0; b < elseWhenCount; b++) {
+            const branchStmtIdx = nextIdx;
+            const branchCondExprId = arena.getStmtData1(branchStmtIdx);
+            const branchStmtCount = arena.getStmtLeft(branchStmtIdx);
+            const branchSlots = countArenaStatementSlots(arena, branchStmtIdx + 1, branchStmtCount);
+
+            nextIdx = branchStmtIdx + 1 + branchSlots;
+
+            const elseWhenCondVal = evaluateArenaRuntime(arena, branchCondExprId, valuesByStringId);
+            const branchCondNow = elseWhenCondVal !== 0;
+            const branchWasActive = whenActive.get(branchStmtIdx) ?? false;
+            whenActive.set(branchStmtIdx, branchCondNow);
+
+            if (!executed && branchCondNow && (!branchWasActive || isInit)) {
+              executeArenaStatements(arena, branchStmtIdx + 1, branchSlots, valuesByStringId, functionLookup);
+              executed = true;
+            }
+          }
+          break;
+        }
+
+        case StmtKind.Return:
+          throw ArenaReturnSignal;
+
+        case StmtKind.Break:
+          throw ArenaBreakSignal;
+
+        case StmtKind.ProcedureCall: {
+          const callExprId = data1;
+          if (arena.getExprKind(callExprId) === ExprKind.Call) {
+            const funcNameId = arena.getExprData1(callExprId);
+            const firstArg = arena.getExprLeft(callExprId);
+            const numArgs = arena.getExprRight(callExprId);
+            const funcName = arena.interner.resolve(funcNameId);
+
+            if (funcName === "reinit" && numArgs >= 2) {
+              const valExprId = arena.getExprLeft(callExprId + 1);
+              const newVal = evaluateArenaRuntime(arena, valExprId, valuesByStringId);
+              const assignedName = assignArenaTargetRuntime(arena, firstArg, newVal, valuesByStringId);
+              if (assignedName) {
+                let pending: Map<string, number> | undefined = getArenaRuntimeState(arena).pendingReinits;
+                if (!pending) {
+                  pending = new Map<string, number>();
+                  getArenaRuntimeState(arena).pendingReinits = pending;
+                }
+                pending.set(assignedName, newVal);
+              }
+            } else if (funcName === "terminate") {
+              getArenaRuntimeState(arena).terminateRequested = true;
+            } else if (funcName === "assert" || funcName === "print") {
+              // consume built-in
+            } else {
+              const argValues: number[] = [];
+              if (numArgs > 0) {
+                argValues.push(evaluateArenaRuntime(arena, firstArg, valuesByStringId));
+                for (let a = 1; a < numArgs; a++) {
+                  const tupleExprId = callExprId + a;
+                  const argExprId = arena.getExprLeft(tupleExprId);
+                  argValues.push(evaluateArenaRuntime(arena, argExprId, valuesByStringId));
+                }
+              }
+              if (functionLookup) {
+                functionLookup(funcNameId, argValues);
+              } else {
+                const fnArena = lookupFunctionArenaRuntime(arena, funcNameId, funcName);
+                if (fnArena) {
+                  executeArenaFunction(fnArena, argValues);
+                }
+              }
+            }
+          }
+          break;
+        }
+
+        case StmtKind.ComplexAssignment: {
+          const numTargets = data1;
+          const sourceExprId = left;
+          nextIdx += numTargets;
+
+          if (numTargets === 1) {
+            const targetBlockIdx = i + 1;
+            const targetExprId = arena.getStmtData1(targetBlockIdx);
+            const value = evaluateArenaRuntime(arena, sourceExprId, valuesByStringId);
+            assignArenaTargetRuntime(arena, targetExprId, value, valuesByStringId);
+          } else if (arena.getExprKind(sourceExprId) === ExprKind.Call) {
+            const funcNameId = arena.getExprData1(sourceExprId);
+            const funcName = arena.interner.resolve(funcNameId);
+            const firstArg = arena.getExprLeft(sourceExprId);
+            const numArgs = arena.getExprRight(sourceExprId);
+
             const argValues: number[] = [];
             if (numArgs > 0) {
               argValues.push(evaluateArenaRuntime(arena, firstArg, valuesByStringId));
               for (let a = 1; a < numArgs; a++) {
-                const tupleExprId = callExprId + a;
+                const tupleExprId = sourceExprId + a;
                 const argExprId = arena.getExprLeft(tupleExprId);
                 argValues.push(evaluateArenaRuntime(arena, argExprId, valuesByStringId));
               }
             }
-            if (functionLookup) {
-              functionLookup(funcNameId, argValues);
-            } else {
-              const fnArena = lookupFunctionArenaRuntime(arena, funcNameId, funcName);
-              if (fnArena) {
-                executeArenaFunction(fnArena, argValues);
+
+            let outputValues: number[] | null = null;
+            const fnArena = lookupFunctionArenaRuntime(arena, funcNameId, funcName);
+            if (fnArena && !fnArena.externalDecl) {
+              const firstRes = executeArenaFunction(fnArena, argValues, functionLookup);
+              const lastOuts = fnArena._lastOutputs;
+              if (Array.isArray(lastOuts) && lastOuts.length > 0) {
+                outputValues = lastOuts;
+              } else if (firstRes !== null) {
+                outputValues = [firstRes];
+              }
+            } else if (functionLookup) {
+              const result = functionLookup(funcNameId, argValues);
+              const lastOuts =
+                (fnArena ? (getArenaRuntimeState(fnArena).lastOutputs as number[] | undefined) : undefined) ??
+                (getArenaRuntimeState(arena).lastFunctionOutputs as number[] | undefined);
+              if (Array.isArray(lastOuts) && lastOuts.length > 0) {
+                outputValues = lastOuts;
+              } else if (result !== null) {
+                outputValues = [result];
               }
             }
-          }
-        }
-        break;
-      }
 
-      case StmtKind.ComplexAssignment: {
-        const numTargets = data1;
-        const sourceExprId = left;
-        nextIdx += numTargets;
-
-        if (numTargets === 1) {
-          const targetBlockIdx = i + 1;
-          const targetExprId = arena.getStmtData1(targetBlockIdx);
-          const value = evaluateArenaRuntime(arena, sourceExprId, valuesByStringId);
-          assignArenaTargetRuntime(arena, targetExprId, value, valuesByStringId);
-        } else if (arena.getExprKind(sourceExprId) === ExprKind.Call) {
-          const funcNameId = arena.getExprData1(sourceExprId);
-          const funcName = arena.interner.resolve(funcNameId);
-          const firstArg = arena.getExprLeft(sourceExprId);
-          const numArgs = arena.getExprRight(sourceExprId);
-
-          const argValues: number[] = [];
-          if (numArgs > 0) {
-            argValues.push(evaluateArenaRuntime(arena, firstArg, valuesByStringId));
-            for (let a = 1; a < numArgs; a++) {
-              const tupleExprId = sourceExprId + a;
-              const argExprId = arena.getExprLeft(tupleExprId);
-              argValues.push(evaluateArenaRuntime(arena, argExprId, valuesByStringId));
+            if (outputValues && numTargets > 0) {
+              for (let k = 0; k < numTargets && k < outputValues.length; k++) {
+                const targetBlockIdx = i + 1 + k;
+                const targetExprId = arena.getStmtData1(targetBlockIdx);
+                const outVal = outputValues[k];
+                if (outVal !== undefined) {
+                  assignArenaTargetRuntime(arena, targetExprId, outVal, valuesByStringId);
+                }
+              }
             }
-          }
-
-          let outputValues: number[] | null = null;
-          const fnArena = lookupFunctionArenaRuntime(arena, funcNameId, funcName);
-          if (fnArena && !fnArena.externalDecl) {
-            const firstRes = executeArenaFunction(fnArena, argValues, functionLookup);
-            const lastOuts = fnArena._lastOutputs;
-            if (Array.isArray(lastOuts) && lastOuts.length > 0) {
-              outputValues = lastOuts;
-            } else if (firstRes !== null) {
-              outputValues = [firstRes];
+          } else if (
+            arena.getExprKind(sourceExprId) === ExprKind.Tuple ||
+            arena.getExprKind(sourceExprId) === ExprKind.ArrayCtor
+          ) {
+            const count = arena.getExprData1(sourceExprId);
+            const firstElem = arena.getExprLeft(sourceExprId);
+            const elemVals: number[] = [];
+            for (let k = 0; k < count; k++) {
+              const elemExprId = k === 0 ? firstElem : arena.getExprLeft(sourceExprId + k);
+              elemVals.push(evaluateArenaRuntime(arena, elemExprId, valuesByStringId));
             }
-          } else if (functionLookup) {
-            const result = functionLookup(funcNameId, argValues);
-            const lastOuts =
-              (fnArena ? (getArenaRuntimeState(fnArena).lastOutputs as number[] | undefined) : undefined) ??
-              (getArenaRuntimeState(arena).lastFunctionOutputs as number[] | undefined);
-            if (Array.isArray(lastOuts) && lastOuts.length > 0) {
-              outputValues = lastOuts;
-            } else if (result !== null) {
-              outputValues = [result];
-            }
-          }
-
-          if (outputValues && numTargets > 0) {
-            for (let k = 0; k < numTargets && k < outputValues.length; k++) {
+            for (let k = 0; k < numTargets && k < elemVals.length; k++) {
               const targetBlockIdx = i + 1 + k;
               const targetExprId = arena.getStmtData1(targetBlockIdx);
-              const outVal = outputValues[k];
-              if (outVal !== undefined) {
-                assignArenaTargetRuntime(arena, targetExprId, outVal, valuesByStringId);
-              }
+              assignArenaTargetRuntime(arena, targetExprId, elemVals[k]!, valuesByStringId);
             }
           }
-        } else if (
-          arena.getExprKind(sourceExprId) === ExprKind.Tuple ||
-          arena.getExprKind(sourceExprId) === ExprKind.ArrayCtor
-        ) {
-          const count = arena.getExprData1(sourceExprId);
-          const firstElem = arena.getExprLeft(sourceExprId);
-          const elemVals: number[] = [];
-          for (let k = 0; k < count; k++) {
-            const elemExprId = k === 0 ? firstElem : arena.getExprLeft(sourceExprId + k);
-            elemVals.push(evaluateArenaRuntime(arena, elemExprId, valuesByStringId));
-          }
-          for (let k = 0; k < numTargets && k < elemVals.length; k++) {
-            const targetBlockIdx = i + 1 + k;
-            const targetExprId = arena.getStmtData1(targetBlockIdx);
-            assignArenaTargetRuntime(arena, targetExprId, elemVals[k]!, valuesByStringId);
-          }
+          break;
         }
-        break;
+
+        case StmtKind.Block:
+          break;
       }
 
-      case StmtKind.Block:
-        break;
+      i = nextIdx;
     }
-
-    i = nextIdx;
+  } finally {
+    if (isRootExecution) {
+      activeSyncStepBudget = null;
+    }
   }
 }
 
@@ -644,6 +687,7 @@ function executeArenaForStatement(
     if (stepVal > 0) {
       for (let v = startVal; v <= endVal + 1e-10; v += stepVal) {
         if (++iterCount > MAX_FOR_ITERATIONS) break;
+        consumeSyncStepBudget(1);
         valuesByStringId[indexNameId] = Math.round(v * 1e10) / 1e10;
         try {
           executeArenaStatements(arena, bodyStartIdx, bodyStmtCount, valuesByStringId, functionLookup);
@@ -655,6 +699,7 @@ function executeArenaForStatement(
     } else {
       for (let v = startVal; v >= endVal - 1e-10; v += stepVal) {
         if (++iterCount > MAX_FOR_ITERATIONS) break;
+        consumeSyncStepBudget(1);
         valuesByStringId[indexNameId] = Math.round(v * 1e10) / 1e10;
         try {
           executeArenaStatements(arena, bodyStartIdx, bodyStmtCount, valuesByStringId, functionLookup);
@@ -681,6 +726,7 @@ function executeArenaWhileStatement(
 
   while (true) {
     if (++iterCount > MAX_WHILE_ITERATIONS) break;
+    consumeSyncStepBudget(1);
 
     const condVal = evaluateArenaRuntime(arena, condExprId, valuesByStringId);
     if (condVal === 0) break;
@@ -774,11 +820,13 @@ export async function executeArenaStatementsAsync(
   valuesByStringId: Float64Array,
   functionLookup?: (nameId: number, args: number[]) => number | null,
   debuggerHook?: StatementExecutionDebugger,
+  stepBudget: ExecutionStepBudget = { steps: 0 },
 ): Promise<void> {
   let i = startStmtIdx;
   const endIdx = startStmtIdx + stmtCount;
 
   while (i < endIdx) {
+    consumeAsyncStepBudget(stepBudget, 1);
     if (debuggerHook?.onArenaStatement) {
       await debuggerHook.onArenaStatement(arena, i, valuesByStringId);
     }
@@ -815,6 +863,7 @@ export async function executeArenaStatementsAsync(
           valuesByStringId,
           functionLookup,
           debuggerHook,
+          stepBudget,
         );
         break;
       }
@@ -833,6 +882,7 @@ export async function executeArenaStatementsAsync(
           valuesByStringId,
           functionLookup,
           debuggerHook,
+          stepBudget,
         );
         break;
       }
@@ -857,6 +907,7 @@ export async function executeArenaStatementsAsync(
             valuesByStringId,
             functionLookup,
             debuggerHook,
+            stepBudget,
           );
           executed = true;
         }
@@ -879,6 +930,7 @@ export async function executeArenaStatementsAsync(
                 valuesByStringId,
                 functionLookup,
                 debuggerHook,
+                stepBudget,
               );
               executed = true;
             } else {
@@ -891,6 +943,7 @@ export async function executeArenaStatementsAsync(
                   valuesByStringId,
                   functionLookup,
                   debuggerHook,
+                  stepBudget,
                 );
                 executed = true;
               }
@@ -930,6 +983,7 @@ export async function executeArenaStatementsAsync(
             valuesByStringId,
             functionLookup,
             debuggerHook,
+            stepBudget,
           );
           executed = true;
         }
@@ -955,6 +1009,7 @@ export async function executeArenaStatementsAsync(
               valuesByStringId,
               functionLookup,
               debuggerHook,
+              stepBudget,
             );
             executed = true;
           }
@@ -1007,7 +1062,7 @@ export async function executeArenaStatementsAsync(
             } else {
               const fnArena = lookupFunctionArenaRuntime(arena, funcNameId, funcName);
               if (fnArena) {
-                await executeArenaFunctionAsync(fnArena, argValues, undefined, debuggerHook);
+                await executeArenaFunctionAsync(fnArena, argValues, undefined, debuggerHook, stepBudget);
               }
             }
           }
@@ -1044,7 +1099,13 @@ export async function executeArenaStatementsAsync(
           let outputValues: number[] | null = null;
           const fnArena = lookupFunctionArenaRuntime(arena, funcNameId, funcName);
           if (fnArena && !fnArena.externalDecl) {
-            const firstRes = await executeArenaFunctionAsync(fnArena, argValues, functionLookup, debuggerHook);
+            const firstRes = await executeArenaFunctionAsync(
+              fnArena,
+              argValues,
+              functionLookup,
+              debuggerHook,
+              stepBudget,
+            );
             const lastOuts = fnArena._lastOutputs;
             if (Array.isArray(lastOuts) && lastOuts.length > 0) {
               outputValues = lastOuts;
@@ -1110,6 +1171,7 @@ async function executeArenaForStatementAsync(
   valuesByStringId: Float64Array,
   functionLookup?: (nameId: number, args: number[]) => number | null,
   debuggerHook?: StatementExecutionDebugger,
+  stepBudget: ExecutionStepBudget = { steps: 0 },
 ): Promise<void> {
   let startVal: number;
   let stepVal: number;
@@ -1143,6 +1205,7 @@ async function executeArenaForStatementAsync(
     if (stepVal > 0) {
       for (let v = startVal; v <= endVal + 1e-10; v += stepVal) {
         if (++iterCount > MAX_FOR_ITERATIONS) break;
+        consumeAsyncStepBudget(stepBudget, 1);
         valuesByStringId[indexNameId] = Math.round(v * 1e10) / 1e10;
         try {
           await executeArenaStatementsAsync(
@@ -1152,6 +1215,7 @@ async function executeArenaForStatementAsync(
             valuesByStringId,
             functionLookup,
             debuggerHook,
+            stepBudget,
           );
         } catch (e) {
           if (e === ArenaBreakSignal) break;
@@ -1161,6 +1225,7 @@ async function executeArenaForStatementAsync(
     } else {
       for (let v = startVal; v >= endVal - 1e-10; v += stepVal) {
         if (++iterCount > MAX_FOR_ITERATIONS) break;
+        consumeAsyncStepBudget(stepBudget, 1);
         valuesByStringId[indexNameId] = Math.round(v * 1e10) / 1e10;
         try {
           await executeArenaStatementsAsync(
@@ -1170,6 +1235,7 @@ async function executeArenaForStatementAsync(
             valuesByStringId,
             functionLookup,
             debuggerHook,
+            stepBudget,
           );
         } catch (e) {
           if (e === ArenaBreakSignal) break;
@@ -1190,11 +1256,13 @@ async function executeArenaWhileStatementAsync(
   valuesByStringId: Float64Array,
   functionLookup?: (nameId: number, args: number[]) => number | null,
   debuggerHook?: StatementExecutionDebugger,
+  stepBudget: ExecutionStepBudget = { steps: 0 },
 ): Promise<void> {
   let iterCount = 0;
 
   while (true) {
     if (++iterCount > MAX_WHILE_ITERATIONS) break;
+    consumeAsyncStepBudget(stepBudget, 1);
 
     const condVal = evaluateArenaRuntime(arena, condExprId, valuesByStringId);
     if (condVal === 0) break;
@@ -1207,6 +1275,7 @@ async function executeArenaWhileStatementAsync(
         valuesByStringId,
         functionLookup,
         debuggerHook,
+        stepBudget,
       );
     } catch (e) {
       if (e === ArenaBreakSignal) break;
@@ -1220,6 +1289,7 @@ export async function executeArenaFunctionAsync(
   argValues: number[],
   parentLookup?: (nameId: number, args: number[]) => number | null,
   debuggerHook?: StatementExecutionDebugger,
+  stepBudget: ExecutionStepBudget = { steps: 0 },
 ): Promise<number | null> {
   if (++currentCallDepth > MAX_CALL_DEPTH) {
     currentCallDepth--;
@@ -1267,6 +1337,7 @@ export async function executeArenaFunctionAsync(
           valuesByStringId,
           parentLookup,
           debuggerHook,
+          stepBudget,
         );
       } catch (e) {
         if (e === ArenaReturnSignal) break;
@@ -1332,12 +1403,14 @@ function updateNestedArray(arr: ArenaValue, indices: ArenaValue[], value: ArenaV
     } else if (Array.isArray(head)) {
       for (let k = 0; k < head.length; k++) {
         const targetIdx = (head[k]! as number) - 1;
+        assertValidArraySubscriptIndex(targetIdx);
         while (currentArr.length <= targetIdx) currentArr.push(0);
         currentArr[targetIdx] = Array.isArray(value) ? value[k]! : value;
       }
       return currentArr;
     } else if (typeof head === "number" && Number.isInteger(head)) {
       const targetIdx = head - 1;
+      assertValidArraySubscriptIndex(targetIdx);
       while (currentArr.length <= targetIdx) currentArr.push(0);
       currentArr[targetIdx] = value;
       return currentArr;
@@ -1348,6 +1421,9 @@ function updateNestedArray(arr: ArenaValue, indices: ArenaValue[], value: ArenaV
   // tail.length > 0
   if (head === ":") {
     const len = Array.isArray(value) ? value.length : currentArr.length;
+    if (len > MAX_ARRAY_SUBSCRIPT_INDEX + 1) {
+      throw new Error(`Array slice length ${len} exceeds maximum allowed size (${MAX_ARRAY_SUBSCRIPT_INDEX + 1}).`);
+    }
     while (currentArr.length < len) currentArr.push([]);
     for (let k = 0; k < len; k++) {
       const elemVal = Array.isArray(value) ? value[k]! : value;
@@ -1357,6 +1433,7 @@ function updateNestedArray(arr: ArenaValue, indices: ArenaValue[], value: ArenaV
   } else if (Array.isArray(head)) {
     for (let k = 0; k < head.length; k++) {
       const targetIdx = (head[k] as number) - 1;
+      assertValidArraySubscriptIndex(targetIdx);
       while (currentArr.length <= targetIdx) currentArr.push([]);
       const elemVal = Array.isArray(value) ? value[k]! : value;
       currentArr[targetIdx] = updateNestedArray(currentArr[targetIdx] ?? [], tail, elemVal);
@@ -1364,6 +1441,7 @@ function updateNestedArray(arr: ArenaValue, indices: ArenaValue[], value: ArenaV
     return currentArr;
   } else if (typeof head === "number" && Number.isInteger(head)) {
     const targetIdx = head - 1;
+    assertValidArraySubscriptIndex(targetIdx);
     while (currentArr.length <= targetIdx) currentArr.push(tail.length > 0 ? [] : 0);
     currentArr[targetIdx] = updateNestedArray(currentArr[targetIdx] ?? [], tail, value);
     return currentArr;
@@ -1384,409 +1462,27 @@ export function executeArenaCEvalStatements(
   db?: QueryDB,
   scopeId?: SymbolId,
 ): void {
-  let i = startStmtIdx;
-  const endIdx = startStmtIdx + stmtCount;
+  const isRootExecution = activeSyncStepBudget === null;
+  if (isRootExecution) {
+    activeSyncStepBudget = { steps: 0 };
+  }
+  try {
+    let i = startStmtIdx;
+    const endIdx = startStmtIdx + stmtCount;
 
-  while (i < endIdx) {
-    const kind = arena.getStmtKind(i);
-    const data1 = arena.getStmtData1(i);
-    const left = arena.getStmtLeft(i);
-    const right = arena.getStmtRight(i);
+    while (i < endIdx) {
+      consumeSyncStepBudget(1);
+      const kind = arena.getStmtKind(i);
+      const data1 = arena.getStmtData1(i);
+      const left = arena.getStmtLeft(i);
+      const right = arena.getStmtRight(i);
 
-    let nextIdx = i + 1;
+      let nextIdx = i + 1;
 
-    switch (kind) {
-      case StmtKind.Assignment: {
-        const targetExprId = data1;
-        const sourceExprId = left;
-        const value = evaluateArenaExpression(arena, sourceExprId, env, db, scopeId, undefined, false, functionLookup);
-        if (value === null) break;
-
-        const targetKind = arena.getExprKind(targetExprId);
-        if (targetKind === ExprKind.Name) {
-          const name = arena.interner.resolve(arena.getExprData1(targetExprId));
-          if (name) {
-            const match = name.match(/^([^[\]]+)\[(.*)\]$/);
-            if (match && match[1] && match[2]) {
-              const baseName = match[1];
-              const rawIndices = splitTopLevelIndices(match[2]);
-              const subscripts: (number | string | number[])[] = [];
-              let ok = true;
-              for (const rawIdx of rawIndices) {
-                if (rawIdx === ":") {
-                  subscripts.push(":");
-                } else if (env.has(rawIdx)) {
-                  const ev = env.get(rawIdx);
-                  if (typeof ev === "number") subscripts.push(ev);
-                  else if (ev === ":") subscripts.push(":");
-                  else if (Array.isArray(ev) && ev.every((x) => typeof x === "number")) subscripts.push(ev as number[]);
-                  else {
-                    ok = false;
-                    break;
-                  }
-                } else {
-                  const idxNum = evalRawSubscriptIndex(rawIdx, env, db, arena);
-                  if (idxNum !== undefined) {
-                    subscripts.push(idxNum);
-                  } else {
-                    ok = false;
-                    break;
-                  }
-                }
-              }
-              if (ok) {
-                const currentArr = env.get(baseName) ?? [];
-                const updatedArr = updateNestedArray(currentArr, subscripts, value);
-                env.set(baseName, updatedArr);
-                if (subscripts.every((s) => typeof s === "number")) {
-                  env.set(`${baseName}[${subscripts.join(",")}]`, value);
-                }
-              }
-            } else {
-              env.set(name, value);
-              if (isArenaObject(value)) {
-                const setObjFields = (pfx: string, obj: ArenaValue): void => {
-                  if (isArenaObject(obj)) {
-                    for (const [fk, fv] of obj.fields.entries()) {
-                      env.set(`${pfx}.${fk}`, fv);
-                      setObjFields(`${pfx}.${fk}`, fv);
-                    }
-                  }
-                };
-                setObjFields(name, value);
-              } else if (value !== null && typeof value === "object" && !Array.isArray(value)) {
-                for (const [fk, fv] of Object.entries(value as Record<string, ArenaValue>)) {
-                  env.set(`${name}.${fk}`, fv);
-                }
-              } else {
-                const valueFields = getArrayFields(value);
-                if (valueFields) {
-                  for (const [fk, fv] of valueFields.entries()) {
-                    env.set(`${name}.${fk}`, fv);
-                  }
-                } else if (Array.isArray(value) && !name.includes(".")) {
-                  const prefixDot = `${name}.`;
-                  const existingFieldKeys: string[] = [];
-                  for (const k of env.keys()) {
-                    if (k.startsWith(prefixDot)) existingFieldKeys.push(k);
-                  }
-                  if (existingFieldKeys.length === value.length) {
-                    for (let fIdx = 0; fIdx < existingFieldKeys.length; fIdx++) {
-                      env.set(existingFieldKeys[fIdx]!, value[fIdx]!);
-                    }
-                  } else {
-                    for (const k of existingFieldKeys) env.delete(k);
-                    const vIdx = arena.getVarIdxByName(name);
-                    let customType = vIdx >= 0 ? arena.getVarCustomType(vIdx) : undefined;
-                    if (!customType && arena.getExprKind(sourceExprId) === ExprKind.Call) {
-                      const calledName = arena.interner.resolve(arena.getExprData1(sourceExprId));
-                      if (calledName) customType = calledName;
-                    }
-                    const ctorArena = customType
-                      ? lookupRecordConstructorArena(arena, customType, arena.parentDae)
-                      : undefined;
-                    if (ctorArena) {
-                      let fIdx = 0;
-                      for (let vi = 0; vi < ctorArena.varCount; vi++) {
-                        if (!ctorArena.isVarRemoved(vi) && ctorArena.getVarCausality(vi) === 1 /* Input */) {
-                          if (fIdx < value.length) {
-                            env.set(`${name}.${ctorArena.getVarName(vi)}`, value[fIdx]!);
-                          }
-                          fIdx++;
-                        }
-                      }
-                    }
-                  }
-                }
-              }
-            }
-          }
-        } else if (targetKind === ExprKind.Subscript) {
-          let currentExprId = targetExprId;
-          const subscripts: (number | string | number[])[] = [];
-          let ok = true;
-          while (arena.getExprKind(currentExprId) === ExprKind.Subscript) {
-            const idxCount = arena.getExprRight(currentExprId);
-            const firstIdx = arena.getExprLeft(currentExprId);
-            const idxIds = getSequenceElementsLocal(arena, currentExprId, idxCount, firstIdx);
-            const currentSubscripts: (number | string | number[])[] = [];
-            for (const id of idxIds) {
-              const k = arena.getExprKind(id);
-              if (k === ExprKind.Name && arena.interner.resolve(arena.getExprData1(id)) === ":") {
-                currentSubscripts.push(":");
-                continue;
-              }
-              const val = evaluateArenaExpression(arena, id, env, db, scopeId, undefined, false, functionLookup);
-              if (typeof val === "number") {
-                currentSubscripts.push(val);
-              } else if (val === ":") {
-                currentSubscripts.push(":");
-              } else if (Array.isArray(val) && val.every((x) => typeof x === "number")) {
-                currentSubscripts.push(val as number[]);
-              } else {
-                ok = false;
-                break;
-              }
-            }
-            subscripts.unshift(...currentSubscripts);
-            if (!ok) break;
-            currentExprId = arena.getExprData1(currentExprId);
-          }
-          if (!ok) break;
-          if (arena.getExprKind(currentExprId) === ExprKind.Name) {
-            const baseName = arena.interner.resolve(arena.getExprData1(currentExprId));
-            if (baseName) {
-              const currentArr = env.get(baseName) ?? [];
-              const updatedArr = updateNestedArray(currentArr, subscripts, value);
-              env.set(baseName, updatedArr);
-              if (subscripts.every((s) => typeof s === "number")) {
-                env.set(`${baseName}[${subscripts.join(",")}]`, value);
-              }
-            }
-          }
-        }
-        break;
-      }
-
-      case StmtKind.For: {
-        const indexNameId = data1;
-        const rangeExprId = left;
-        const bodyStmtCount = right;
-        const bodySlots = countArenaStatementSlots(arena, i + 1, bodyStmtCount);
-        nextIdx = i + 1 + bodySlots;
-
-        const indexName = arena.interner.resolve(indexNameId);
-        if (!indexName) break;
-
-        const rangeVal = evaluateArenaExpression(
-          arena,
-          rangeExprId,
-          env,
-          db,
-          scopeId,
-          undefined,
-          false,
-          functionLookup,
-        );
-        if (!Array.isArray(rangeVal)) break;
-
-        const previousValue = env.get(indexName);
-        let iterCount = 0;
-
-        try {
-          for (const v of rangeVal) {
-            if (++iterCount > MAX_FOR_ITERATIONS) break;
-            env.set(indexName, v);
-            try {
-              executeArenaCEvalStatements(arena, i + 1, bodySlots, env, functionLookup, db, scopeId);
-            } catch (e) {
-              if (e === ArenaCEvalBreakSignal) break;
-              throw e;
-            }
-          }
-        } finally {
-          if (previousValue !== undefined) {
-            env.set(indexName, previousValue);
-          } else {
-            env.delete(indexName);
-          }
-        }
-        break;
-      }
-
-      case StmtKind.While: {
-        const condExprId = data1;
-        const bodyStmtCount = left;
-        const bodySlots = countArenaStatementSlots(arena, i + 1, bodyStmtCount);
-        nextIdx = i + 1 + bodySlots;
-
-        let iterCount = 0;
-        while (true) {
-          if (++iterCount > MAX_WHILE_ITERATIONS) {
-            const range = arena.stmtRanges?.get(i);
-            const err: DiagnosticError = new Error(
-              `The loop iteration limit (--evalLoopLimit=${MAX_WHILE_ITERATIONS}) was exceeded during evaluation.`,
-            );
-            err.range = range;
-            throw err;
-          }
-          const condVal = evaluateArenaExpression(
-            arena,
-            condExprId,
-            env,
-            db,
-            scopeId,
-            undefined,
-            false,
-            functionLookup,
-          );
-          if (condVal !== true) break;
-          try {
-            executeArenaCEvalStatements(arena, i + 1, bodySlots, env, functionLookup, db, scopeId);
-          } catch (e) {
-            if (e === ArenaCEvalBreakSignal) break;
-            throw e;
-          }
-        }
-        break;
-      }
-
-      case StmtKind.If: {
-        const condExprId = data1;
-        const thenStmtCount = left;
-        const branchCount = right;
-
-        const blockStartIdx = i + 1;
-        const thenSlots = countArenaStatementSlots(arena, blockStartIdx, thenStmtCount);
-        nextIdx = blockStartIdx + thenSlots;
-
-        const condVal = evaluateArenaExpression(arena, condExprId, env, db, scopeId, undefined, false, functionLookup);
-        let executed = false;
-
-        if (condVal === true) {
-          executeArenaCEvalStatements(arena, blockStartIdx, thenSlots, env, functionLookup, db, scopeId);
-          executed = true;
-        }
-
-        for (let b = 0; b < branchCount; b++) {
-          const branchStmtIdx = nextIdx;
-          const branchKind = arena.getStmtKind(branchStmtIdx);
-          const branchCondExprId = arena.getStmtData1(branchStmtIdx);
-          const branchStmtCount = arena.getStmtLeft(branchStmtIdx);
-          const branchSlots = countArenaStatementSlots(arena, branchStmtIdx + 1, branchStmtCount);
-
-          nextIdx = branchStmtIdx + 1 + branchSlots;
-
-          if (!executed && branchKind === StmtKind.Block) {
-            if (branchCondExprId === -1) {
-              executeArenaCEvalStatements(arena, branchStmtIdx + 1, branchSlots, env, functionLookup, db, scopeId);
-              executed = true;
-            } else {
-              const elseIfCondVal = evaluateArenaExpression(
-                arena,
-                branchCondExprId,
-                env,
-                db,
-                scopeId,
-                undefined,
-                false,
-                functionLookup,
-              );
-              if (elseIfCondVal === true) {
-                executeArenaCEvalStatements(arena, branchStmtIdx + 1, branchSlots, env, functionLookup, db, scopeId);
-                executed = true;
-              }
-            }
-          }
-        }
-        break;
-      }
-
-      case StmtKind.When: {
-        const condExprId = data1;
-        const bodyStmtCount = left;
-        const elseWhenCount = right;
-
-        const blockStartIdx = i + 1;
-        const bodySlots = countArenaStatementSlots(arena, blockStartIdx, bodyStmtCount);
-        nextIdx = blockStartIdx + bodySlots;
-
-        let whenActive: Map<number, boolean> | undefined = getArenaRuntimeState(arena).stmtWhenActive;
-        if (!whenActive) {
-          whenActive = new Map<number, boolean>();
-          getArenaRuntimeState(arena).stmtWhenActive = whenActive;
-        }
-        const isInit = Boolean(getArenaRuntimeState(arena).isInitialPhase);
-
-        const condVal = evaluateArenaExpression(arena, condExprId, env, db, scopeId, undefined, false, functionLookup);
-        const condNow = condVal === true || (typeof condVal === "number" && condVal !== 0);
-        const wasActive = whenActive.get(i) ?? false;
-        whenActive.set(i, condNow);
-        let executed = false;
-
-        if (condNow && (!wasActive || isInit)) {
-          executeArenaCEvalStatements(arena, blockStartIdx, bodySlots, env, functionLookup, db, scopeId);
-          executed = true;
-        }
-
-        for (let b = 0; b < elseWhenCount; b++) {
-          const branchStmtIdx = nextIdx;
-          const branchCondExprId = arena.getStmtData1(branchStmtIdx);
-          const branchStmtCount = arena.getStmtLeft(branchStmtIdx);
-          const branchSlots = countArenaStatementSlots(arena, branchStmtIdx + 1, branchStmtCount);
-
-          nextIdx = branchStmtIdx + 1 + branchSlots;
-
-          const elseWhenCondVal = evaluateArenaExpression(
-            arena,
-            branchCondExprId,
-            env,
-            db,
-            scopeId,
-            undefined,
-            false,
-            functionLookup,
-          );
-          const branchCondNow =
-            elseWhenCondVal === true || (typeof elseWhenCondVal === "number" && elseWhenCondVal !== 0);
-          const branchWasActive = whenActive.get(branchStmtIdx) ?? false;
-          whenActive.set(branchStmtIdx, branchCondNow);
-
-          if (!executed && branchCondNow && (!branchWasActive || isInit)) {
-            executeArenaCEvalStatements(arena, branchStmtIdx + 1, branchSlots, env, functionLookup, db, scopeId);
-            executed = true;
-          }
-        }
-        break;
-      }
-
-      case StmtKind.Return:
-        throw ArenaCEvalReturnSignal;
-
-      case StmtKind.Break:
-        throw ArenaCEvalBreakSignal;
-
-      case StmtKind.ProcedureCall: {
-        const callExprId = data1;
-        if (arena.getExprKind(callExprId) === ExprKind.Call) {
-          const funcNameId = arena.getExprData1(callExprId);
-          const firstArg = arena.getExprLeft(callExprId);
-          const numArgs = arena.getExprRight(callExprId);
-          const funcName = arena.interner.resolve(funcNameId);
-
-          const argIds = getSequenceElementsLocal(arena, callExprId, numArgs, firstArg);
-          const argValues: (ArenaValue | null)[] = [];
-          for (const aid of argIds) {
-            const val = evaluateArenaExpression(arena, aid, env, db, scopeId, undefined, false, functionLookup);
-            argValues.push(val);
-          }
-
-          if (funcName === "assert") {
-            const cond = argValues[0];
-            const isFalsy = cond === 0 || cond === false;
-            const level = argValues[2];
-            if (isFalsy && level !== 1) {
-              const msg = typeof argValues[1] === "string" ? argValues[1] : argValues[1] ? String(argValues[1]) : "";
-              const range = arena.stmtRanges?.get(i);
-              const err: DiagnosticError = new Error(`assert triggered: ${msg}`);
-              err.range = range;
-              throw err;
-            }
-          } else if (functionLookup) {
-            functionLookup(funcNameId, argValues as ArenaValue[]);
-          }
-        }
-        break;
-      }
-
-      case StmtKind.ComplexAssignment: {
-        const numTargets = data1;
-        const sourceExprId = left;
-        nextIdx += numTargets;
-
-        if (numTargets === 1) {
-          const targetBlockIdx = i + 1;
-          const targetExprId = arena.getStmtData1(targetBlockIdx);
+      switch (kind) {
+        case StmtKind.Assignment: {
+          const targetExprId = data1;
+          const sourceExprId = left;
           const value = evaluateArenaExpression(
             arena,
             sourceExprId,
@@ -1797,20 +1493,222 @@ export function executeArenaCEvalStatements(
             false,
             functionLookup,
           );
-          if (value !== null && arena.getExprKind(targetExprId) === ExprKind.Name) {
-            const name = arena.interner.resolve(arena.getExprData1(targetExprId));
-            if (name) env.set(name, value);
-          }
-        } else if (arena.getExprKind(sourceExprId) === ExprKind.Call) {
-          const funcNameId = arena.getExprData1(sourceExprId);
-          const firstArg = arena.getExprLeft(sourceExprId);
-          const numArgs = arena.getExprRight(sourceExprId);
+          if (value === null) break;
 
-          const argValues: ArenaValue[] = [];
-          if (numArgs > 0) {
-            const firstArgVal = evaluateArenaExpression(
+          const targetKind = arena.getExprKind(targetExprId);
+          if (targetKind === ExprKind.Name) {
+            const name = arena.interner.resolve(arena.getExprData1(targetExprId));
+            if (name) {
+              const match = name.match(/^([^[\]]+)\[(.*)\]$/);
+              if (match && match[1] && match[2]) {
+                const baseName = match[1];
+                const rawIndices = splitTopLevelIndices(match[2]);
+                const subscripts: (number | string | number[])[] = [];
+                let ok = true;
+                for (const rawIdx of rawIndices) {
+                  if (rawIdx === ":") {
+                    subscripts.push(":");
+                  } else if (env.has(rawIdx)) {
+                    const ev = env.get(rawIdx);
+                    if (typeof ev === "number") subscripts.push(ev);
+                    else if (ev === ":") subscripts.push(":");
+                    else if (Array.isArray(ev) && ev.every((x) => typeof x === "number"))
+                      subscripts.push(ev as number[]);
+                    else {
+                      ok = false;
+                      break;
+                    }
+                  } else {
+                    const idxNum = evalRawSubscriptIndex(rawIdx, env, db, arena);
+                    if (idxNum !== undefined) {
+                      subscripts.push(idxNum);
+                    } else {
+                      ok = false;
+                      break;
+                    }
+                  }
+                }
+                if (ok) {
+                  const currentArr = env.get(baseName) ?? [];
+                  const updatedArr = updateNestedArray(currentArr, subscripts, value);
+                  env.set(baseName, updatedArr);
+                  if (subscripts.every((s) => typeof s === "number")) {
+                    env.set(`${baseName}[${subscripts.join(",")}]`, value);
+                  }
+                }
+              } else {
+                env.set(name, value);
+                if (isArenaObject(value)) {
+                  const setObjFields = (pfx: string, obj: ArenaValue): void => {
+                    if (isArenaObject(obj)) {
+                      for (const [fk, fv] of obj.fields.entries()) {
+                        env.set(`${pfx}.${fk}`, fv);
+                        setObjFields(`${pfx}.${fk}`, fv);
+                      }
+                    }
+                  };
+                  setObjFields(name, value);
+                } else if (value !== null && typeof value === "object" && !Array.isArray(value)) {
+                  for (const [fk, fv] of Object.entries(value as Record<string, ArenaValue>)) {
+                    env.set(`${name}.${fk}`, fv);
+                  }
+                } else {
+                  const valueFields = getArrayFields(value);
+                  if (valueFields) {
+                    for (const [fk, fv] of valueFields.entries()) {
+                      env.set(`${name}.${fk}`, fv);
+                    }
+                  } else if (Array.isArray(value) && !name.includes(".")) {
+                    const prefixDot = `${name}.`;
+                    const existingFieldKeys: string[] = [];
+                    for (const k of env.keys()) {
+                      if (k.startsWith(prefixDot)) existingFieldKeys.push(k);
+                    }
+                    if (existingFieldKeys.length === value.length) {
+                      for (let fIdx = 0; fIdx < existingFieldKeys.length; fIdx++) {
+                        env.set(existingFieldKeys[fIdx]!, value[fIdx]!);
+                      }
+                    } else {
+                      for (const k of existingFieldKeys) env.delete(k);
+                      const vIdx = arena.getVarIdxByName(name);
+                      let customType = vIdx >= 0 ? arena.getVarCustomType(vIdx) : undefined;
+                      if (!customType && arena.getExprKind(sourceExprId) === ExprKind.Call) {
+                        const calledName = arena.interner.resolve(arena.getExprData1(sourceExprId));
+                        if (calledName) customType = calledName;
+                      }
+                      const ctorArena = customType
+                        ? lookupRecordConstructorArena(arena, customType, arena.parentDae)
+                        : undefined;
+                      if (ctorArena) {
+                        let fIdx = 0;
+                        for (let vi = 0; vi < ctorArena.varCount; vi++) {
+                          if (!ctorArena.isVarRemoved(vi) && ctorArena.getVarCausality(vi) === 1 /* Input */) {
+                            if (fIdx < value.length) {
+                              env.set(`${name}.${ctorArena.getVarName(vi)}`, value[fIdx]!);
+                            }
+                            fIdx++;
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          } else if (targetKind === ExprKind.Subscript) {
+            let currentExprId = targetExprId;
+            const subscripts: (number | string | number[])[] = [];
+            let ok = true;
+            while (arena.getExprKind(currentExprId) === ExprKind.Subscript) {
+              const idxCount = arena.getExprRight(currentExprId);
+              const firstIdx = arena.getExprLeft(currentExprId);
+              const idxIds = getSequenceElementsLocal(arena, currentExprId, idxCount, firstIdx);
+              const currentSubscripts: (number | string | number[])[] = [];
+              for (const id of idxIds) {
+                const k = arena.getExprKind(id);
+                if (k === ExprKind.Name && arena.interner.resolve(arena.getExprData1(id)) === ":") {
+                  currentSubscripts.push(":");
+                  continue;
+                }
+                const val = evaluateArenaExpression(arena, id, env, db, scopeId, undefined, false, functionLookup);
+                if (typeof val === "number") {
+                  currentSubscripts.push(val);
+                } else if (val === ":") {
+                  currentSubscripts.push(":");
+                } else if (Array.isArray(val) && val.every((x) => typeof x === "number")) {
+                  currentSubscripts.push(val as number[]);
+                } else {
+                  ok = false;
+                  break;
+                }
+              }
+              subscripts.unshift(...currentSubscripts);
+              if (!ok) break;
+              currentExprId = arena.getExprData1(currentExprId);
+            }
+            if (!ok) break;
+            if (arena.getExprKind(currentExprId) === ExprKind.Name) {
+              const baseName = arena.interner.resolve(arena.getExprData1(currentExprId));
+              if (baseName) {
+                const currentArr = env.get(baseName) ?? [];
+                const updatedArr = updateNestedArray(currentArr, subscripts, value);
+                env.set(baseName, updatedArr);
+                if (subscripts.every((s) => typeof s === "number")) {
+                  env.set(`${baseName}[${subscripts.join(",")}]`, value);
+                }
+              }
+            }
+          }
+          break;
+        }
+
+        case StmtKind.For: {
+          const indexNameId = data1;
+          const rangeExprId = left;
+          const bodyStmtCount = right;
+          const bodySlots = countArenaStatementSlots(arena, i + 1, bodyStmtCount);
+          nextIdx = i + 1 + bodySlots;
+
+          const indexName = arena.interner.resolve(indexNameId);
+          if (!indexName) break;
+
+          const rangeVal = evaluateArenaExpression(
+            arena,
+            rangeExprId,
+            env,
+            db,
+            scopeId,
+            undefined,
+            false,
+            functionLookup,
+          );
+          if (!Array.isArray(rangeVal)) break;
+
+          const previousValue = env.get(indexName);
+          let iterCount = 0;
+
+          try {
+            for (const v of rangeVal) {
+              if (++iterCount > MAX_FOR_ITERATIONS) break;
+              consumeSyncStepBudget(1);
+              env.set(indexName, v);
+              try {
+                executeArenaCEvalStatements(arena, i + 1, bodySlots, env, functionLookup, db, scopeId);
+              } catch (e) {
+                if (e === ArenaCEvalBreakSignal) break;
+                throw e;
+              }
+            }
+          } finally {
+            if (previousValue !== undefined) {
+              env.set(indexName, previousValue);
+            } else {
+              env.delete(indexName);
+            }
+          }
+          break;
+        }
+
+        case StmtKind.While: {
+          const condExprId = data1;
+          const bodyStmtCount = left;
+          const bodySlots = countArenaStatementSlots(arena, i + 1, bodyStmtCount);
+          nextIdx = i + 1 + bodySlots;
+
+          let iterCount = 0;
+          while (true) {
+            if (++iterCount > MAX_WHILE_ITERATIONS) {
+              const range = arena.stmtRanges?.get(i);
+              const err: DiagnosticError = new Error(
+                `The loop iteration limit (--evalLoopLimit=${MAX_WHILE_ITERATIONS}) was exceeded during evaluation.`,
+              );
+              err.range = range;
+              throw err;
+            }
+            consumeSyncStepBudget(1);
+            const condVal = evaluateArenaExpression(
               arena,
-              firstArg,
+              condExprId,
               env,
               db,
               scopeId,
@@ -1818,52 +1716,282 @@ export function executeArenaCEvalStatements(
               false,
               functionLookup,
             );
-            if (firstArgVal !== null) argValues.push(firstArgVal);
-            for (let a = 1; a < numArgs; a++) {
-              const tupleExprId = sourceExprId + a;
-              const argExprId = arena.getExprLeft(tupleExprId);
-              const val = evaluateArenaExpression(arena, argExprId, env, db, scopeId, undefined, false, functionLookup);
-              if (val !== null) argValues.push(val);
+            if (condVal !== true) break;
+            try {
+              executeArenaCEvalStatements(arena, i + 1, bodySlots, env, functionLookup, db, scopeId);
+            } catch (e) {
+              if (e === ArenaCEvalBreakSignal) break;
+              throw e;
             }
           }
+          break;
+        }
 
-          const result = functionLookup ? functionLookup(funcNameId, argValues) : null;
-          if (Array.isArray(result) && numTargets > 0) {
-            for (let t = 0; t < numTargets; t++) {
-              const targetBlockIdx = i + 1 + t;
-              const targetExprId = arena.getStmtData1(targetBlockIdx);
-              if (arena.getExprKind(targetExprId) === ExprKind.Name) {
-                const name = arena.interner.resolve(arena.getExprData1(targetExprId));
-                if (name && t < result.length) {
-                  const val = result[t];
-                  if (val !== undefined && val !== null) {
-                    env.set(name, val);
-                  } else {
+        case StmtKind.If: {
+          const condExprId = data1;
+          const thenStmtCount = left;
+          const branchCount = right;
+
+          const blockStartIdx = i + 1;
+          const thenSlots = countArenaStatementSlots(arena, blockStartIdx, thenStmtCount);
+          nextIdx = blockStartIdx + thenSlots;
+
+          const condVal = evaluateArenaExpression(
+            arena,
+            condExprId,
+            env,
+            db,
+            scopeId,
+            undefined,
+            false,
+            functionLookup,
+          );
+          let executed = false;
+
+          if (condVal === true) {
+            executeArenaCEvalStatements(arena, blockStartIdx, thenSlots, env, functionLookup, db, scopeId);
+            executed = true;
+          }
+
+          for (let b = 0; b < branchCount; b++) {
+            const branchStmtIdx = nextIdx;
+            const branchKind = arena.getStmtKind(branchStmtIdx);
+            const branchCondExprId = arena.getStmtData1(branchStmtIdx);
+            const branchStmtCount = arena.getStmtLeft(branchStmtIdx);
+            const branchSlots = countArenaStatementSlots(arena, branchStmtIdx + 1, branchStmtCount);
+
+            nextIdx = branchStmtIdx + 1 + branchSlots;
+
+            if (!executed && branchKind === StmtKind.Block) {
+              if (branchCondExprId === -1) {
+                executeArenaCEvalStatements(arena, branchStmtIdx + 1, branchSlots, env, functionLookup, db, scopeId);
+                executed = true;
+              } else {
+                const elseIfCondVal = evaluateArenaExpression(
+                  arena,
+                  branchCondExprId,
+                  env,
+                  db,
+                  scopeId,
+                  undefined,
+                  false,
+                  functionLookup,
+                );
+                if (elseIfCondVal === true) {
+                  executeArenaCEvalStatements(arena, branchStmtIdx + 1, branchSlots, env, functionLookup, db, scopeId);
+                  executed = true;
+                }
+              }
+            }
+          }
+          break;
+        }
+
+        case StmtKind.When: {
+          const condExprId = data1;
+          const bodyStmtCount = left;
+          const elseWhenCount = right;
+
+          const blockStartIdx = i + 1;
+          const bodySlots = countArenaStatementSlots(arena, blockStartIdx, bodyStmtCount);
+          nextIdx = blockStartIdx + bodySlots;
+
+          let whenActive: Map<number, boolean> | undefined = getArenaRuntimeState(arena).stmtWhenActive;
+          if (!whenActive) {
+            whenActive = new Map<number, boolean>();
+            getArenaRuntimeState(arena).stmtWhenActive = whenActive;
+          }
+          const isInit = Boolean(getArenaRuntimeState(arena).isInitialPhase);
+
+          const condVal = evaluateArenaExpression(
+            arena,
+            condExprId,
+            env,
+            db,
+            scopeId,
+            undefined,
+            false,
+            functionLookup,
+          );
+          const condNow = condVal === true || (typeof condVal === "number" && condVal !== 0);
+          const wasActive = whenActive.get(i) ?? false;
+          whenActive.set(i, condNow);
+          let executed = false;
+
+          if (condNow && (!wasActive || isInit)) {
+            executeArenaCEvalStatements(arena, blockStartIdx, bodySlots, env, functionLookup, db, scopeId);
+            executed = true;
+          }
+
+          for (let b = 0; b < elseWhenCount; b++) {
+            const branchStmtIdx = nextIdx;
+            const branchCondExprId = arena.getStmtData1(branchStmtIdx);
+            const branchStmtCount = arena.getStmtLeft(branchStmtIdx);
+            const branchSlots = countArenaStatementSlots(arena, branchStmtIdx + 1, branchStmtCount);
+
+            nextIdx = branchStmtIdx + 1 + branchSlots;
+
+            const elseWhenCondVal = evaluateArenaExpression(
+              arena,
+              branchCondExprId,
+              env,
+              db,
+              scopeId,
+              undefined,
+              false,
+              functionLookup,
+            );
+            const branchCondNow =
+              elseWhenCondVal === true || (typeof elseWhenCondVal === "number" && elseWhenCondVal !== 0);
+            const branchWasActive = whenActive.get(branchStmtIdx) ?? false;
+            whenActive.set(branchStmtIdx, branchCondNow);
+
+            if (!executed && branchCondNow && (!branchWasActive || isInit)) {
+              executeArenaCEvalStatements(arena, branchStmtIdx + 1, branchSlots, env, functionLookup, db, scopeId);
+              executed = true;
+            }
+          }
+          break;
+        }
+
+        case StmtKind.Return:
+          throw ArenaCEvalReturnSignal;
+
+        case StmtKind.Break:
+          throw ArenaCEvalBreakSignal;
+
+        case StmtKind.ProcedureCall: {
+          const callExprId = data1;
+          if (arena.getExprKind(callExprId) === ExprKind.Call) {
+            const funcNameId = arena.getExprData1(callExprId);
+            const firstArg = arena.getExprLeft(callExprId);
+            const numArgs = arena.getExprRight(callExprId);
+            const funcName = arena.interner.resolve(funcNameId);
+
+            const argIds = getSequenceElementsLocal(arena, callExprId, numArgs, firstArg);
+            const argValues: (ArenaValue | null)[] = [];
+            for (const aid of argIds) {
+              const val = evaluateArenaExpression(arena, aid, env, db, scopeId, undefined, false, functionLookup);
+              argValues.push(val);
+            }
+
+            if (funcName === "assert") {
+              const cond = argValues[0];
+              const isFalsy = cond === 0 || cond === false;
+              const level = argValues[2];
+              if (isFalsy && level !== 1) {
+                const msg = typeof argValues[1] === "string" ? argValues[1] : argValues[1] ? String(argValues[1]) : "";
+                const range = arena.stmtRanges?.get(i);
+                const err: DiagnosticError = new Error(`assert triggered: ${msg}`);
+                err.range = range;
+                throw err;
+              }
+            } else if (functionLookup) {
+              functionLookup(funcNameId, argValues as ArenaValue[]);
+            }
+          }
+          break;
+        }
+
+        case StmtKind.ComplexAssignment: {
+          const numTargets = data1;
+          const sourceExprId = left;
+          nextIdx += numTargets;
+
+          if (numTargets === 1) {
+            const targetBlockIdx = i + 1;
+            const targetExprId = arena.getStmtData1(targetBlockIdx);
+            const value = evaluateArenaExpression(
+              arena,
+              sourceExprId,
+              env,
+              db,
+              scopeId,
+              undefined,
+              false,
+              functionLookup,
+            );
+            if (value !== null && arena.getExprKind(targetExprId) === ExprKind.Name) {
+              const name = arena.interner.resolve(arena.getExprData1(targetExprId));
+              if (name) env.set(name, value);
+            }
+          } else if (arena.getExprKind(sourceExprId) === ExprKind.Call) {
+            const funcNameId = arena.getExprData1(sourceExprId);
+            const firstArg = arena.getExprLeft(sourceExprId);
+            const numArgs = arena.getExprRight(sourceExprId);
+
+            const argValues: ArenaValue[] = [];
+            if (numArgs > 0) {
+              const firstArgVal = evaluateArenaExpression(
+                arena,
+                firstArg,
+                env,
+                db,
+                scopeId,
+                undefined,
+                false,
+                functionLookup,
+              );
+              if (firstArgVal !== null) argValues.push(firstArgVal);
+              for (let a = 1; a < numArgs; a++) {
+                const tupleExprId = sourceExprId + a;
+                const argExprId = arena.getExprLeft(tupleExprId);
+                const val = evaluateArenaExpression(
+                  arena,
+                  argExprId,
+                  env,
+                  db,
+                  scopeId,
+                  undefined,
+                  false,
+                  functionLookup,
+                );
+                if (val !== null) argValues.push(val);
+              }
+            }
+
+            const result = functionLookup ? functionLookup(funcNameId, argValues) : null;
+            if (Array.isArray(result) && numTargets > 0) {
+              for (let t = 0; t < numTargets; t++) {
+                const targetBlockIdx = i + 1 + t;
+                const targetExprId = arena.getStmtData1(targetBlockIdx);
+                if (arena.getExprKind(targetExprId) === ExprKind.Name) {
+                  const name = arena.interner.resolve(arena.getExprData1(targetExprId));
+                  if (name && t < result.length) {
+                    const val = result[t];
+                    if (val !== undefined && val !== null) {
+                      env.set(name, val);
+                    } else {
+                      env.delete(name);
+                    }
+                  }
+                }
+              }
+            } else if (result === null && numTargets > 0) {
+              for (let t = 0; t < numTargets; t++) {
+                const targetBlockIdx = i + 1 + t;
+                const targetExprId = arena.getStmtData1(targetBlockIdx);
+                if (arena.getExprKind(targetExprId) === ExprKind.Name) {
+                  const name = arena.interner.resolve(arena.getExprData1(targetExprId));
+                  if (name && name !== "_") {
                     env.delete(name);
                   }
                 }
               }
             }
-          } else if (result === null && numTargets > 0) {
-            for (let t = 0; t < numTargets; t++) {
-              const targetBlockIdx = i + 1 + t;
-              const targetExprId = arena.getStmtData1(targetBlockIdx);
-              if (arena.getExprKind(targetExprId) === ExprKind.Name) {
-                const name = arena.interner.resolve(arena.getExprData1(targetExprId));
-                if (name && name !== "_") {
-                  env.delete(name);
-                }
-              }
-            }
           }
+          break;
         }
-        break;
+        case StmtKind.Block:
+          break;
       }
-      case StmtKind.Block:
-        break;
-    }
 
-    i = nextIdx;
+      i = nextIdx;
+    }
+  } finally {
+    if (isRootExecution) {
+      activeSyncStepBudget = null;
+    }
   }
 }
 

@@ -22,14 +22,14 @@ export interface InstanceCapabilities {
 }
 
 export interface CapabilitiesResponse {
-  tier: "tier0_local_dev" | "tier1_federated" | "tier2_corporate" | "tier3_flagship";
+  tier: "local" | "federated" | "enterprise" | "flagship";
   edition: "ce" | "ee";
   airgapEnforced: boolean;
   capabilities: InstanceCapabilities;
 }
 
 export interface CapabilitiesContextValue {
-  tier: "tier0_local_dev" | "tier1_federated" | "tier2_corporate" | "tier3_flagship";
+  tier: "local" | "federated" | "enterprise" | "flagship";
   edition: "ce" | "ee";
   airgapEnforced: boolean;
   capabilities: InstanceCapabilities;
@@ -55,7 +55,7 @@ export const DEFAULT_CAPABILITIES: InstanceCapabilities = {
 };
 
 const CapabilitiesContext = createContext<CapabilitiesContextValue>({
-  tier: "tier1_federated",
+  tier: "federated",
   edition: "ce",
   airgapEnforced: false,
   capabilities: DEFAULT_CAPABILITIES,
@@ -67,7 +67,7 @@ const CapabilitiesContext = createContext<CapabilitiesContextValue>({
 let inFlightCapabilitiesPromise: Promise<CapabilitiesResponse> | null = null;
 
 export const CapabilitiesProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [tier, setTier] = useState<CapabilitiesResponse["tier"]>("tier1_federated");
+  const [tier, setTier] = useState<CapabilitiesResponse["tier"]>("federated");
   const [edition, setEdition] = useState<"ce" | "ee">("ce");
   const [airgapEnforced, setAirgapEnforced] = useState(false);
   const [capabilities, setCapabilities] = useState<InstanceCapabilities>(DEFAULT_CAPABILITIES);

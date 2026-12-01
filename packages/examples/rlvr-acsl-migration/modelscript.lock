@@ -1,7 +1,7 @@
 {
   "lockfileVersion": 1,
   "manifestSha256": "e7ee26d75783b2a526fd9142556d01e29d27af0ca2e1f42ba6f8af2b7e07f32d",
-  "name": "ansatz/acsl-thermal-migration",
+  "name": "modelscript/acsl-thermal-migration",
   "rlvr": {
     "checksSha256": {
       "checks/gold_thermal.mo": "07d9c12764190dbd35080b5b3ab4232389fdab5cd7b8a582fb358de950a8b9a0",

@@ -508,7 +508,14 @@ export const AdminSettingsTab: React.FC<AdminSettingsTabProps> = ({
             />
             <Box display="flex" flexDirection="column">
               <Box display="flex" alignItems="center" gap={1} style={{ lineHeight: 1.05 }}>
-                <span style={{ fontWeight: 800, fontSize: "17.5px", letterSpacing: "-0.035em" }}>
+                <span
+                  style={{
+                    fontWeight: 600,
+                    fontSize: "16px",
+                    letterSpacing: "0em",
+                    fontFeatureSettings: "normal",
+                  }}
+                >
                   {instanceName.trim() || "ModelScript Network"}
                 </span>
                 <span
@@ -520,20 +527,22 @@ export const AdminSettingsTab: React.FC<AdminSettingsTabProps> = ({
                     display: "inline-block",
                   }}
                 />
-                <span
-                  style={{
-                    fontSize: "10px",
-                    fontWeight: 700,
-                    textTransform: "uppercase",
-                    padding: "1.5px 5px",
-                    borderRadius: "5px",
-                    background: "rgba(6, 182, 212, 0.14)",
-                    border: `1px solid ${brandAccentColor || "#06b6d4"}`,
-                    color: brandAccentColor || "#06b6d4",
-                  }}
-                >
-                  {instanceBadge.trim() || "Beta"}
-                </span>
+                {instanceBadge.trim() && (
+                  <span
+                    style={{
+                      fontSize: "10px",
+                      fontWeight: 700,
+                      textTransform: "uppercase",
+                      padding: "1.5px 5px",
+                      borderRadius: "5px",
+                      background: "rgba(6, 182, 212, 0.14)",
+                      border: `1px solid ${brandAccentColor || "#06b6d4"}`,
+                      color: brandAccentColor || "#06b6d4",
+                    }}
+                  >
+                    {instanceBadge.trim()}
+                  </span>
+                )}
               </Box>
               <span
                 style={{

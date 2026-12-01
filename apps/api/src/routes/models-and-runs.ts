@@ -1123,7 +1123,7 @@ export function runsRouter(database: LibraryDatabase): Router {
       const apiBaseUrl =
         typeof (req.body as { apiBaseUrl?: unknown })?.apiBaseUrl === "string"
           ? String((req.body as { apiBaseUrl: string }).apiBaseUrl).trim()
-          : `${req.protocol}://${req.get("host") || "localhost:3000"}`;
+          : `${req.protocol}://${req.get("host") || "localhost:3001"}`;
 
       const slurmExport = generatePyTorchSlurmRecipeExport({
         recipeName: run.recipe_name,

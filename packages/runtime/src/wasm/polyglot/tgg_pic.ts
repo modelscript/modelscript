@@ -61,9 +61,10 @@ export function pic_packKey(sourceDomainId: u32, sourceKindTag: u32, targetDomai
 /**
  * Allocates a new linear-memory PIC table with `initialMegaCapacity` (rounded to power of 2, min 16).
  */
-export function pic_create(initialMegaCapacity: u32 = 64): usize {
+export function pic_create(initialMegaCapacity: u32): usize {
   let cap: u32 = 16;
-  while (cap < initialMegaCapacity) cap <<= 1;
+  const targetCap: u32 = initialMegaCapacity == 0 ? 64 : initialMegaCapacity;
+  while (cap < targetCap) cap <<= 1;
 
   let ptr = atomicChunkAlloc(PIC_HEADER_BYTES);
   let polyPtr = atomicChunkAlloc(PIC_POLY_SLOTS * 8);

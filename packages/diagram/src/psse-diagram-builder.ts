@@ -214,6 +214,7 @@ export interface PsseDiagramCell {
   source?: { cell: string; port?: string } | { x: number; y: number } | undefined;
   target?: { cell: string; port?: string } | { x: number; y: number } | undefined;
   vertices?: { x: number; y: number }[] | undefined;
+  router?: { name: string; args?: Record<string, unknown> } | undefined;
   attrs?: Record<string, Record<string, unknown>> | undefined;
   properties?: ComponentPropertyData | undefined;
   data?: Record<string, unknown> | undefined;
@@ -498,9 +499,9 @@ function computePsseGeoProjection(c: PsseCaseLike, activeBusCount: number): Psse
   const cosLat = Math.max(0.25, Math.cos(avgLatRad));
   const spanLat = Math.max(0.01, maxLat - minLat);
   const spanLon = Math.max(0.01, maxLon - minLon);
-  const scaleW = Math.min(2200, Math.max(1000, activeBusCount * 65));
+  const scaleW = Math.min(3400, Math.max(1800, activeBusCount * 110));
   const rawScaleH = scaleW * (spanLat / (spanLon * cosLat));
-  const scaleH = Math.min(1800, Math.max(600, Math.round(rawScaleH)));
+  const scaleH = Math.min(2800, Math.max(1200, Math.round(rawScaleH)));
   const offsetX = 160;
   const offsetY = 140;
   return {
@@ -749,7 +750,52 @@ export function buildPsseDiagram(
   if (options?.layoutMode === "geographic") {
     const geoProj = computePsseGeoProjection(c, activeBusList.length);
     if (geoProj) {
-      // Group co-located buses (e.g., 400 kV + 230 kV yards at the same substation) so they don't overlap
+      const genCountByBus = new Map<number, number>();
+      for (const g of c.generators ?? []) {
+        if (g.stat === 1) genCountByBus.set(g.i, (genCountByBus.get(g.i) ?? 0) + 1);
+      }
+      const loadCountByBus = new Map<number, number>();
+      for (const l of c.loads ?? []) {
+        if (l.status === 1) loadCountByBus.set(l.i, (loadCountByBus.get(l.i) ?? 0) + 1);
+      }
+      const shuntCountByBus = new Map<number, number>();
+      for (const s of c.fixedShunts ?? []) {
+        if (s.status === 1) shuntCountByBus.set(s.i, (shuntCountByBus.get(s.i) ?? 0) + 1);
+      }
+      for (const s of c.switchedShunts ?? []) {
+        if (s.stat === 1) shuntCountByBus.set(s.i, (shuntCountByBus.get(s.i) ?? 0) + 1);
+      }
+
+      interface GeoBusBox {
+        busNum: number;
+        x: number;
+        y: number;
+        left: number;
+        right: number;
+        top: number;
+        bottom: number;
+      }
+
+      const estimateFootprint = (busNum: number): { left: number; right: number; top: number; bottom: number } => {
+        const bRec = busMap.get(busNum);
+        const nameGuess = bRec?.name.trim() ? `Bus ${busNum}: ${bRec.name.trim()}` : `Bus ${busNum}`;
+        const subGuess = `${formatKv(bRec?.baseKv ?? 230)} (SLK · 1.000 pu ∠-10.0°)`;
+        const busW = Math.max(152, Math.ceil(Math.max(nameGuess.length, subGuess.length) * 6.4 + 28));
+        const genN = genCountByBus.get(busNum) ?? 0;
+        const loadN = loadCountByBus.get(busNum) ?? 0;
+        const shuntN = shuntCountByBus.get(busNum) ?? 0;
+        const fanHalfW = Math.max(genN, loadN) > 1 ? Math.ceil((Math.max(genN, loadN) * 136) / 2) : 0;
+        const baseHalfW = Math.max(Math.ceil(busW / 2) + 12, fanHalfW + 12);
+        const rightW = shuntN > 0 ? Math.max(baseHalfW, (loadN > 0 ? 135 : 0) + shuntN * 118) : baseHalfW;
+        return {
+          left: baseHalfW,
+          right: rightW,
+          top: genN > 0 ? 116 : 34,
+          bottom: loadN > 0 || shuntN > 0 ? 114 : 34,
+        };
+      };
+
+      // Group co-located buses (e.g., 400 kV + 230 kV yards at the same substation) so they stack cleanly
       const groupedByGeo = new Map<string, number[]>();
       const subCenter = new Map<string, { x: number; y: number }>();
       for (const [busNum, geo] of geoProj.busGeo) {
@@ -763,42 +809,62 @@ export function buildPsseDiagram(
         }
       }
 
-      // Deterministic gentle repulsion between distinct substations closer than minDist px
-      const subKeys = Array.from(subCenter.keys()).sort();
-      const minDist = 115;
-      for (let iter = 0; iter < 12; iter++) {
-        let moved = false;
-        for (let a = 0; a < subKeys.length; a++) {
-          for (let b = a + 1; b < subKeys.length; b++) {
-            const pA = subCenter.get(subKeys[a]!)!;
-            const pB = subCenter.get(subKeys[b]!)!;
-            const dx = pB.x - pA.x;
-            const dy = pB.y - pA.y;
-            const dist = Math.hypot(dx, dy);
-            if (dist < minDist) {
-              const nx = dist > 0.5 ? dx / dist : 0.7;
-              const ny = dist > 0.5 ? dy / dist : 0.7;
-              const push = (minDist - dist) * 0.35;
-              pA.x = Math.round(pA.x - nx * push);
-              pA.y = Math.round(pA.y - ny * push);
-              pB.x = Math.round(pB.x + nx * push);
-              pB.y = Math.round(pB.y + ny * push);
-              moved = true;
-            }
-          }
-        }
-        if (!moved) break;
-      }
-
+      const geoBoxes: GeoBusBox[] = [];
       for (const [subKey, group] of groupedByGeo.entries()) {
         // Sort higher kV buses above lower kV buses
         group.sort((a, b) => (busMap.get(b)?.baseKv ?? 0) - (busMap.get(a)?.baseKv ?? 0) || a - b);
         const center = subCenter.get(subKey)!;
+        const footprints = group.map((bn) => estimateFootprint(bn));
+        let totalStackH = 0;
+        for (let i = 0; i < footprints.length; i++) {
+          totalStackH += footprints[i]!.top + footprints[i]!.bottom + (i > 0 ? 16 : 0);
+        }
+        let cursorY = center.y - Math.round(totalStackH / 2);
         for (let idx = 0; idx < group.length; idx++) {
           const busNum = group[idx]!;
-          const dy = group.length > 1 ? Math.round((idx - (group.length - 1) / 2) * 85) : 0;
-          busCoords.set(busNum, { x: center.x, y: center.y + dy });
+          const fp = footprints[idx]!;
+          const cy = Math.round(cursorY + fp.top);
+          geoBoxes.push({ busNum, x: center.x, y: cy, ...fp });
+          cursorY += fp.top + fp.bottom + 16;
         }
+      }
+
+      // Deterministic iterative AABB non-overlap solver preserving geographic relative ordering
+      geoBoxes.sort((a, b) => a.busNum - b.busNum);
+      const pad = 18;
+      for (let iter = 0; iter < 90; iter++) {
+        let anyOverlap = false;
+        for (let i = 0; i < geoBoxes.length; i++) {
+          const a = geoBoxes[i]!;
+          for (let j = i + 1; j < geoBoxes.length; j++) {
+            const b = geoBoxes[j]!;
+            const dx = b.x - a.x;
+            const dy = b.y - a.y;
+            const reqX = (dx >= 0 ? a.right + b.left : b.right + a.left) + pad;
+            const reqY = (dy >= 0 ? a.bottom + b.top : b.bottom + a.top) + pad;
+            const ovX = reqX - Math.abs(dx);
+            const ovY = reqY - Math.abs(dy);
+            if (ovX > 0 && ovY > 0) {
+              anyOverlap = true;
+              if (ovX <= ovY) {
+                const sign = dx > 0 ? 1 : dx < 0 ? -1 : a.busNum < b.busNum ? 1 : -1;
+                const shift = Math.ceil(ovX / 2) + 1;
+                a.x -= sign * shift;
+                b.x += sign * shift;
+              } else {
+                const sign = dy > 0 ? 1 : dy < 0 ? -1 : a.busNum < b.busNum ? 1 : -1;
+                const shift = Math.ceil(ovY / 2) + 1;
+                a.y -= sign * shift;
+                b.y += sign * shift;
+              }
+            }
+          }
+        }
+        if (!anyOverlap) break;
+      }
+
+      for (const box of geoBoxes) {
+        busCoords.set(box.busNum, { x: Math.round(box.x), y: Math.round(box.y) });
       }
     }
   }
@@ -1918,6 +1984,12 @@ export function buildPsseDiagram(
         invPosition: vsc.invPosition,
         vertices: vsc.vertices,
       });
+    }
+  }
+
+  for (const cell of cells) {
+    if (cell.shape === "edge") {
+      cell.router = cell.router ?? { name: "normal" };
     }
   }
 

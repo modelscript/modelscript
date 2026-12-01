@@ -13,7 +13,7 @@ export interface SchemaReconcileOptions {
 
 function backfillActivityPubAndEd25519Keys(db: Database.Database): void {
   try {
-    const publicUrl = process.env["PUBLIC_URL"] || "https://hub.modelscript.org";
+    const publicUrl = process.env["PUBLIC_URL"] || "https://modelscript.net";
     const usersWithoutActorUrl = db.prepare(`SELECT id, username FROM users WHERE actor_url IS NULL`).all() as {
       id: number;
       username: string;

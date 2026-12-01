@@ -34,7 +34,7 @@ function stripTrailingSlashes(str: string): string {
 function isHubModelscriptUrl(urlStr: string): boolean {
   try {
     const parsed = new URL(urlStr);
-    return parsed.hostname === "hub.modelscript.org";
+    return parsed.hostname === "modelscript.net";
   } catch {
     return false;
   }
@@ -68,7 +68,7 @@ export function getRequestBaseUrl(req: Request): string {
   const forwardedHost =
     typeof req.headers["x-forwarded-host"] === "string"
       ? req.headers["x-forwarded-host"].split(",")[0]!.trim()
-      : req.get("host") || "localhost:3001";
+      : req.get("host") || "localhost:3000";
   return stripTrailingSlashes(`${forwardedProto}://${forwardedHost}`);
 }
 

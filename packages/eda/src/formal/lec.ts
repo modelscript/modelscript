@@ -190,7 +190,8 @@ function encodeCellsToSat(
       case "DFF_X1":
       case "DFFR_X1":
       case "SRAM_1RW":
-        // Sequential boundary outputs (Q / RDATA[*]) are shared pseudo-inputs
+      case "PLA_ROM":
+        // Sequential boundary outputs (Q / RDATA[*] / OUT[*]) are shared pseudo-inputs
         break;
     }
   }
@@ -1222,7 +1223,7 @@ export function verifySynthesisEquivalence(
       }
       continue;
     }
-    if (cell.cellType === "SRAM_1RW") {
+    if (cell.cellType === "SRAM_1RW" || cell.cellType === "PLA_ROM") {
       for (const outNet of Object.values(cell.outputs)) {
         if (outNet) boundaryNets.add(outNet);
       }

@@ -192,7 +192,7 @@ describe("Seamless Cross-Language Linting & Diagram Integration", () => {
       "    parameter Real gain = 2.0;",
       "    Pin p;",
       "  equation",
-      "    p.i = 0;",
+      "    p.v = gain;",
       "  end Turbine;",
       "end PowerPlant;",
       "",

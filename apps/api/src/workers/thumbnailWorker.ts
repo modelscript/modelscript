@@ -197,7 +197,7 @@ async function doGenerateThumbnail(artifactId: number | string, anchor?: string)
     const page = await browser.newPage();
     await page.setViewport({ width: 800, height: 600, deviceScaleFactor: 2 });
 
-    const webPort = process.env["WEB_PORT"] || 3001;
+    const webPort = process.env["WEB_PORT"] || 3000;
     const anchorQuery = anchor ? `&anchor=${encodeURIComponent(anchor)}` : "";
     const url = `http://localhost:${webPort}/render-artifact/${artifactId}?thumbnail=true${anchorQuery}`;
 

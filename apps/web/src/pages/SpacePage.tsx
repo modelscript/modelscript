@@ -184,8 +184,8 @@ const SpaceTabButton = styled.button<{ $active?: boolean; $accentColor?: string 
 export const SpacePage: React.FC = () => {
   const params = useParams<{ namespace?: string; spaceSlug?: string; slug?: string }>();
   const rawNamespace = params.namespace || "";
-  const namespace = rawNamespace.replace(/^@/, "");
-  const spaceSlug = params.spaceSlug || params.slug || "";
+  const namespace = rawNamespace.replace(/^@+/, "");
+  const spaceSlug = (params.spaceSlug || params.slug || "").replace(/^@+/, "");
 
   const { user } = useAuth();
   const toast = useToast();

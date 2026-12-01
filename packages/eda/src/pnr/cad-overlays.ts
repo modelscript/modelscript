@@ -1418,6 +1418,7 @@ function emitFairlyBudgetedTopElements(
       if (
         sname === "IO_PAD" ||
         sname.startsWith("SRAM_") ||
+        sname.startsWith("PLA_") ||
         sname.includes("PAD") ||
         sname.includes("pad") ||
         sname.includes("Pad")
@@ -3158,6 +3159,39 @@ function buildTapeoutCameraTourFromScene(
   const dbToWorldZ = (yDb: number): number => -(yDb - centerYDb) * coordScale;
 
   const extraStops: GdsiiCameraTourStop[] = [];
+
+  // Dedicated flyover stop for inferred Decode PLA ROM hard macros (e.g., MOS 6502 top decode array)
+  const plaCells = placement.cells.filter((pc) => pc.cellType === "PLA_ROM");
+  if (plaCells.length > 0) {
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minZ = Infinity;
+    let maxZ = -Infinity;
+    let totalOuts = 0;
+    for (const pc of plaCells) {
+      totalOuts += Object.keys(pc.outputs).length;
+      const x0 = dbToWorldX(pc.xDb);
+      const x1 = dbToWorldX(pc.xDb + pc.macro.widthDb);
+      const z0 = dbToWorldZ(pc.yDb);
+      const z1 = dbToWorldZ(pc.yDb + pc.macro.heightDb);
+      minX = Math.min(minX, x0, x1);
+      maxX = Math.max(maxX, x0, x1);
+      minZ = Math.min(minZ, z0, z1);
+      maxZ = Math.max(maxZ, z0, z1);
+    }
+    const cx = (minX + maxX) * 0.5;
+    const cz = (minZ + maxZ) * 0.5;
+    const span = Math.max(2.6, Math.hypot(maxX - minX, maxZ - minZ));
+    extraStops.push({
+      id: "tapeout-decode-pla-rom",
+      label: "Decode PLA ROM",
+      subtitle: `${plaCells.length} AND/OR-plane macro (${totalOuts} decoded control lines)`,
+      position: [cx, stackTopY + Math.max(2.6, span * 0.55), cz + span * 0.72],
+      target: [cx, stackTopY * 0.45, cz],
+      durationSec: 2.4,
+      holdSec: 1.4,
+    });
+  }
 
   // Identify hierarchical submodule clusters (e.g., "alu.") from cell output nets
   const clusterBounds = new Map<string, { count: number; minX: number; maxX: number; minZ: number; maxZ: number }>();

@@ -14,6 +14,7 @@ export {
   type AigOutput,
   type AigSweepResult,
 } from "./aig.js";
+export { detectBehavioralPlas, type InferredPlaSpec, type PlaProductTerm, type PlaTruthTable } from "./pla-infer.js";
 export { detectBehavioralSrams, type InferredSramSpec } from "./sram-infer.js";
 export {
   detectRtlLanguage,

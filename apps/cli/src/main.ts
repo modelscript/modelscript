@@ -7,6 +7,19 @@ import { fileURLToPath } from "node:url";
 import yargs, { type ArgumentsCamelCase, type Argv, type CommandBuilder, type CommandModule } from "yargs";
 import { loadCliEnterpriseModule } from "./ee-loader.js";
 
+process.on("uncaughtException", (err) => {
+  console.error("[msx] Uncaught Exception:", err instanceof Error ? (err.stack ?? err.message) : String(err));
+  process.exit(1);
+});
+
+process.on("unhandledRejection", (reason) => {
+  console.error(
+    "[msx] Unhandled Rejection:",
+    reason instanceof Error ? (reason.stack ?? reason.message) : String(reason),
+  );
+  process.exit(1);
+});
+
 const ENTERPRISE_CLI_COMMANDS = new Set([
   "autosar",
   "plcopen",
@@ -158,7 +171,7 @@ await yargs(rawArgs)
   .command(
     lazy(
       ["inspect <files..>", "info <files..>", "summary <files..>"],
-      "Inspect and summarize engineering models across any of the 81 supported languages",
+      "Inspect and summarize engineering models across any supported ModelScript language",
       () => import("./commands/inspect.js"),
       "Inspect",
       ["info", "summary"],
@@ -677,7 +690,7 @@ await yargs(rawArgs)
   .command(
     lazy(
       "stdlib [action] [pack]",
-      "Manage, list, and synchronize polyglot standard libraries across 81 languages",
+      "Manage, list, and synchronize polyglot standard libraries across supported ModelScript languages",
       () => import("./commands/stdlib.js"),
       "Stdlib",
     ),
@@ -711,7 +724,7 @@ await yargs(rawArgs)
   .command(
     lazy(
       "hub <command>",
-      "Manage, configure, and inspect ModelScript & ModelScript hub nodes",
+      "Manage, configure, and inspect ModelScript Network nodes",
       () => import("./commands/hub.js"),
       "Hub",
       ["modelscript", "node"],

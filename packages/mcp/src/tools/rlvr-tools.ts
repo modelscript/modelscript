@@ -201,7 +201,7 @@ export function registerRlvrTools(server: McpServer, _ctx: ServerContext): void 
       envId: z
         .string()
         .optional()
-        .describe("Full environment identifier filter (e.g., ansatz/modelica-pid-control@1.0.0)"),
+        .describe("Full environment identifier filter (e.g., modelscript/modelica-pid-control@1.0.0)"),
       limit: z.number().int().min(1).optional().describe("Maximum number of benchmark tasks to return"),
       offset: z.number().int().min(0).optional().describe("Zero-based pagination offset (default: 0)"),
     },
@@ -229,7 +229,7 @@ export function registerRlvrTools(server: McpServer, _ctx: ServerContext): void 
     "rlvr_create_episode",
     "Creates and resets a sandboxed RLVR environment episode, returning public workspace files (never hidden verification files), task prompt, initial observation, and OpenAI tool schemas.",
     {
-      envId: z.string().describe("RLVR environment ID (e.g., ansatz/modelica-pid-control@1.0.0)"),
+      envId: z.string().describe("RLVR environment ID (e.g., modelscript/modelica-pid-control@1.0.0)"),
       seed: z.number().int().default(42).describe("Deterministic problem generation seed (default: 42)"),
       maxSteps: z.number().int().min(1).max(500).optional().describe("Optional override for maximum rollout steps"),
       tenantId: z.string().optional().describe("Optional caller/tenant identifier for sandbox attribution"),

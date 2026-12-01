@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { useEditorTheme } from "@modelscript/editor/host";
-import { AnsatzRlvrSandboxPanel } from "@modelscript/editor/workbench/panels/AnsatzRlvrSandboxPanel.js";
+import { ModelScriptRlvrSandboxPanel } from "@modelscript/editor/workbench/panels/ModelScriptRlvrSandboxPanel.js";
 import React, { useCallback, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { getVsCodeWebviewApi, useVsCodeHostActions, VsCodeEditorHostProvider } from "./shared/vscode-editor-host.js";
@@ -56,7 +56,7 @@ const RlvrSandboxWebviewInner: React.FC = () => {
 
   return (
     <div style={{ width: "100%", height: "100vh", overflow: "auto", boxSizing: "border-box" }}>
-      <AnsatzRlvrSandboxPanel
+      <ModelScriptRlvrSandboxPanel
         documentUri={docState.documentUri}
         dialect={docState.dialect}
         sourceCode={docState.code}

@@ -361,7 +361,7 @@ export function oembedRouter(database: LibraryDatabase): Router {
 
   // ── Standalone Browser Bundle for <modelscript-editor> / <modelscript-viewer> ──
   router.get("/embed.js", (req: Request, res: Response): void => {
-    const origin = resolveRequestHost(req, "http://localhost:3000");
+    const origin = resolveRequestHost(req, "http://localhost:3001");
     res.setHeader("Content-Type", "application/javascript; charset=utf-8");
     res.setHeader("Cache-Control", "public, max-age=3600");
     res.setHeader("Access-Control-Allow-Origin", "*");

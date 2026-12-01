@@ -1078,13 +1078,13 @@ export const FLUID_MULTIBODY_AERO_CAD_FAULTS: Record<string, readonly FaultDefin
         position: "before-close",
         fallbackRegex: /<\/robot>/,
         snippet:
-          '  <joint name="j_fault_limits" type="revolute">\n    <parent link="base_pedestal" />\n    <child link="waist_turret" />\n    <axis xyz="0 0 1" />\n    <limit lower="2.5" upper="-2.5" effort="100" velocity="2.0" />\n  </joint>\n',
+          '  <joint name="j_fault_limits" type="revolute">\n    <parent link="torso" />\n    <child link="neck_lower" />\n    <axis xyz="0 0 1" />\n    <limit lower="2.5" upper="-2.5" effort="100" velocity="2.0" />\n  </joint>\n',
       },
     },
     {
       id: "kinematic-self-loop",
       title: "Closed kinematic loop cycle",
-      description: "Joint connects upper_arm back to itself forming a kinematic cycle (M7502)",
+      description: "Joint connects left_thigh back to itself forming a kinematic cycle (M7502)",
       category: "topology",
       code: "M7502",
       anchor: {
@@ -1094,7 +1094,7 @@ export const FLUID_MULTIBODY_AERO_CAD_FAULTS: Record<string, readonly FaultDefin
         position: "before-close",
         fallbackRegex: /<\/robot>/,
         snippet:
-          '  <joint name="j_fault_loop" type="fixed">\n    <parent link="upper_arm" />\n    <child link="upper_arm" />\n  </joint>\n',
+          '  <joint name="j_fault_loop" type="fixed">\n    <parent link="left_thigh" />\n    <child link="left_thigh" />\n  </joint>\n',
       },
     },
     {
@@ -1110,7 +1110,7 @@ export const FLUID_MULTIBODY_AERO_CAD_FAULTS: Record<string, readonly FaultDefin
         position: "before-close",
         fallbackRegex: /<\/robot>/,
         snippet:
-          '  <joint name="j_fault_axis" type="revolute">\n    <parent link="forearm_wrist" />\n    <child link="wrist_roll_hub" />\n    <axis xyz="0 0 0" />\n    <limit lower="-1.0" upper="1.0" effort="40" velocity="2.0" />\n  </joint>\n',
+          '  <joint name="j_fault_axis" type="revolute">\n    <parent link="left_thigh" />\n    <child link="left_shin" />\n    <axis xyz="0 0 0" />\n    <limit lower="-1.0" upper="1.0" effort="40" velocity="2.0" />\n  </joint>\n',
       },
     },
   ],
@@ -1804,13 +1804,13 @@ export const FLUID_MULTIBODY_AERO_CAD_FAULTS: Record<string, readonly FaultDefin
         position: "before-close",
         fallbackRegex: /ENDSEC;\s*END-ISO-10303-21;/i,
         snippet:
-          "#9980 = OPEN_SHELL('UnclosedShell',(#144,#146));\n#9981 = MANIFOLD_SOLID_BREP('BrokenOpenSolid',#9980);\n",
+          "#999980 = OPEN_SHELL('UnclosedShell',(#144,#146));\n#999981 = MANIFOLD_SOLID_BREP('BrokenOpenSolid',#999980);\n",
       },
     },
     {
       id: "unresolved-entity-ref",
-      title: "Unresolved entity reference #999",
-      description: "References nonexistent STEP entity #999 (T1005)",
+      title: "Unresolved entity reference #999999",
+      description: "References nonexistent STEP entity #999999 (T1005)",
       category: "semantic",
       code: "T1005",
       anchor: {
@@ -1818,7 +1818,7 @@ export const FLUID_MULTIBODY_AERO_CAD_FAULTS: Record<string, readonly FaultDefin
         occurrence: "first",
         position: "before-close",
         fallbackRegex: /ENDSEC;\s*END-ISO-10303-21;/i,
-        snippet: "#9990 = DEFINITIONAL_REPRESENTATION('FaultRef',(#999),#43);\n",
+        snippet: "#999990 = DEFINITIONAL_REPRESENTATION('FaultRef',(#999999),#43);\n",
       },
     },
     {
@@ -1832,7 +1832,7 @@ export const FLUID_MULTIBODY_AERO_CAD_FAULTS: Record<string, readonly FaultDefin
         occurrence: "first",
         position: "before-close",
         fallbackRegex: /ENDSEC;\s*END-ISO-10303-21;/i,
-        snippet: "#9991 = DIRECTION('ZeroNormal',(0.0,0.0,0.0));\n",
+        snippet: "#999991 = DIRECTION('ZeroNormal',(0.0,0.0,0.0));\n",
       },
     },
     {
@@ -1922,9 +1922,9 @@ export const FLUID_MULTIBODY_AERO_CAD_FAULTS: Record<string, readonly FaultDefin
     {
       id: "mixed-2d-3d-boolean",
       title: "Mixed 2D/3D CSG boolean mismatch",
-      description: "Combines 2D circle() and 3D cube() inside union() (K1009)",
+      description: "Combines 2D circle() and 3D cube() inside union() (SCAD_MIXED_2D_3D_BOOLEAN)",
       category: "type",
-      code: "K1009",
+      code: "SCAD_MIXED_2D_3D_BOOLEAN",
       anchor: {
         position: "after",
         snippet: "\nunion() { circle(r = 10); cube([10, 10, 5]); }",
@@ -1933,20 +1933,20 @@ export const FLUID_MULTIBODY_AERO_CAD_FAULTS: Record<string, readonly FaultDefin
     {
       id: "division-by-zero",
       title: "Constant-folded division by zero",
-      description: "Divides gear pitch expression by literal zero (K1004)",
+      description: "Divides stance_half_w expression by literal zero (SCAD_DIVISION_BY_ZERO)",
       category: "physics",
-      code: "K1004",
+      code: "SCAD_DIVISION_BY_ZERO",
       anchor: {
         position: "after",
-        snippet: "\nfault_ratio = sun_teeth / 0;",
+        snippet: "\nfault_ratio = stance_half_w / 0;",
       },
     },
     {
       id: "zero-radius-cylinder",
       title: "Zero-radius cylinder",
-      description: "Degenerate cylinder with r = 0 (K1005)",
+      description: "Degenerate cylinder with r = 0 (SCAD_INVALID_DIMENSION)",
       category: "physics",
-      code: "K1005",
+      code: "SCAD_INVALID_DIMENSION",
       anchor: {
         position: "after",
         snippet: "\ncylinder(h = 12.0, r = 0, center = true);",
@@ -1955,9 +1955,9 @@ export const FLUID_MULTIBODY_AERO_CAD_FAULTS: Record<string, readonly FaultDefin
     {
       id: "undefined-variable",
       title: "Undefined variable reference",
-      description: "Transform references undeclared parameter missing_offset_z (K1001)",
+      description: "Transform references undeclared parameter missing_offset_z (SCAD_UNDEFINED_VARIABLE)",
       category: "semantic",
-      code: "K1001",
+      code: "SCAD_UNDEFINED_VARIABLE",
       anchor: {
         position: "after",
         snippet: "\ntranslate([0, 0, missing_offset_z]) sphere(r = 5);",

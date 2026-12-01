@@ -446,7 +446,7 @@ export class UserLifecycleRepository extends BaseRepository {
     const bannerUrl = "";
 
     const edKeys = generateEd25519Keys();
-    const publicUrl = process.env["PUBLIC_URL"] || "https://hub.modelscript.org";
+    const publicUrl = process.env["PUBLIC_URL"] || "https://modelscript.net";
     const actorUrl = `${publicUrl}/users/${cleanUsername}`;
     const inboxUrl = `${actorUrl}/inbox`;
     const outboxUrl = `${actorUrl}/outbox`;

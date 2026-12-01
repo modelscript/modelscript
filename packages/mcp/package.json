@@ -47,7 +47,7 @@
     "!dist/**/*.tsbuildinfo"
   ],
   "scripts": {
-    "build": "tsc",
+    "build": "tsc && chmod +x dist/main.js",
     "clean": "rimraf dist",
     "lint": "eslint src tests --no-warn-ignored",
     "test": "node ../../scripts/ci/test-runner.js --test-coverage-exclude=**/languages/** '--test-coverage-exclude=**/packages/!(mcp)/**'",

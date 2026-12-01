@@ -76,6 +76,10 @@ export function simulateGateNetlistWaveform(netlist: MappedGateNetlist, options?
       for (const qNet of Object.values(c.outputs)) {
         if (qNet) regState.set(qNet, "0");
       }
+    } else if (c.cellType === "PLA_ROM") {
+      for (const qNet of Object.values(c.outputs)) {
+        if (qNet) regState.set(qNet, "0");
+      }
     }
   }
 
@@ -86,7 +90,7 @@ export function simulateGateNetlistWaveform(netlist: MappedGateNetlist, options?
 
   // Topologically sort combinational gates once so deep cones settle in 1 exact pass
   const combCellsRaw = netlist.cells.filter(
-    (c) => c.cellType !== "DFF_X1" && c.cellType !== "DFFR_X1" && c.cellType !== "SRAM_1RW",
+    (c) => c.cellType !== "DFF_X1" && c.cellType !== "DFFR_X1" && c.cellType !== "SRAM_1RW" && c.cellType !== "PLA_ROM",
   );
   const combDriverByNet = new Map<string, number>();
   for (let i = 0; i < combCellsRaw.length; i++) {
@@ -302,6 +306,33 @@ export function simulateGateNetlistWaveform(netlist: MappedGateNetlist, options?
             const outKey = st.dataWidth === 1 && c.outputs["RDATA"] ? "RDATA" : `RDATA[${b}]`;
             const outNet = c.outputs[outKey];
             if (outNet) nextReg.set(outNet, rWord?.[b] ?? "0");
+          }
+        } else if (c.cellType === "PLA_ROM") {
+          const table = c.macroName ? netlist.customMacros?.[c.macroName]?.plaTable : undefined;
+          if (!table) continue;
+          const enNet = c.inputs["EN"];
+          if (enNet && readNet(enNet) !== "1") continue;
+          let inVal = 0;
+          for (let b = 0; b < table.inputWidth; b++) {
+            const key = table.inputWidth === 1 && c.inputs["IN"] ? "IN" : `IN[${b}]`;
+            if (readNet(c.inputs[key]) === "1") inVal |= 1 << b;
+          }
+          const outBits: Array<0 | 1> = [...table.defaultBits];
+          const assigned = new Uint8Array(table.outputCount);
+          for (const term of table.terms) {
+            if ((inVal & term.mask) === (term.value & term.mask)) {
+              for (const assign of term.outputs) {
+                if (!assigned[assign.outIdx]) {
+                  assigned[assign.outIdx] = 1;
+                  outBits[assign.outIdx] = assign.bitVal;
+                }
+              }
+            }
+          }
+          for (let o = 0; o < table.outputCount; o++) {
+            const outKey = table.outputCount === 1 && c.outputs["OUT"] ? "OUT" : `OUT[${o}]`;
+            const outNet = c.outputs[outKey];
+            if (outNet) nextReg.set(outNet, outBits[o] === 1 ? "1" : "0");
           }
         }
       }

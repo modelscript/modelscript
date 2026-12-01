@@ -72,14 +72,14 @@ describe("Air-Gap Offline Tooling: msx vendor & msx mirror", () => {
         const p = url.pathname;
 
         // @org/power-grid versions
-        if (p === "/api/v1/libraries/%40org/power-grid" || p === "/api/v1/libraries/@org/power-grid") {
+        if (p === "/api/v1/packages/%40org/power-grid" || p === "/api/v1/packages/@org/power-grid") {
           res.writeHead(200, { "Content-Type": "application/json" });
           res.end(JSON.stringify({ versions: ["1.2.0"], version: "1.2.0" }));
           return;
         }
 
         // @org/power-grid manifest
-        if (p === "/api/v1/libraries/%40org/power-grid/1.2.0" || p === "/api/v1/libraries/@org/power-grid/1.2.0") {
+        if (p === "/api/v1/packages/%40org/power-grid/1.2.0" || p === "/api/v1/packages/@org/power-grid/1.2.0") {
           res.writeHead(200, { "Content-Type": "application/json" });
           res.end(
             JSON.stringify({
@@ -93,8 +93,8 @@ describe("Air-Gap Offline Tooling: msx vendor & msx mirror", () => {
 
         // @org/power-grid download
         if (
-          p === "/api/v1/libraries/%40org/power-grid/1.2.0/download" ||
-          p === "/api/v1/libraries/@org/power-grid/1.2.0/download"
+          p === "/api/v1/packages/%40org/power-grid/1.2.0/download" ||
+          p === "/api/v1/packages/@org/power-grid/1.2.0/download"
         ) {
           res.writeHead(200, {
             "Content-Type": "application/zip",
@@ -106,8 +106,8 @@ describe("Air-Gap Offline Tooling: msx vendor & msx mirror", () => {
 
         // @org/power-grid salsa db
         if (
-          p === "/api/v1/libraries/%40org/power-grid/1.2.0/salsa-index.db" ||
-          p === "/api/v1/libraries/@org/power-grid/1.2.0/salsa-index.db"
+          p === "/api/v1/packages/%40org/power-grid/1.2.0/salsa-index.db" ||
+          p === "/api/v1/packages/@org/power-grid/1.2.0/salsa-index.db"
         ) {
           res.writeHead(200, { "Content-Type": "application/octet-stream" });
           res.end(mockSalsaBuffer);
@@ -115,14 +115,14 @@ describe("Air-Gap Offline Tooling: msx vendor & msx mirror", () => {
         }
 
         // @org/substation versions
-        if (p === "/api/v1/libraries/%40org/substation" || p === "/api/v1/libraries/@org/substation") {
+        if (p === "/api/v1/packages/%40org/substation" || p === "/api/v1/packages/@org/substation") {
           res.writeHead(200, { "Content-Type": "application/json" });
           res.end(JSON.stringify({ versions: ["1.0.0"], version: "1.0.0" }));
           return;
         }
 
         // @org/substation manifest
-        if (p === "/api/v1/libraries/%40org/substation/1.0.0" || p === "/api/v1/libraries/@org/substation/1.0.0") {
+        if (p === "/api/v1/packages/%40org/substation/1.0.0" || p === "/api/v1/packages/@org/substation/1.0.0") {
           res.writeHead(200, { "Content-Type": "application/json" });
           res.end(JSON.stringify({ name: "@org/substation", version: "1.0.0", dependencies: {} }));
           return;
@@ -130,8 +130,8 @@ describe("Air-Gap Offline Tooling: msx vendor & msx mirror", () => {
 
         // @org/substation download
         if (
-          p === "/api/v1/libraries/%40org/substation/1.0.0/download" ||
-          p === "/api/v1/libraries/@org/substation/1.0.0/download"
+          p === "/api/v1/packages/%40org/substation/1.0.0/download" ||
+          p === "/api/v1/packages/@org/substation/1.0.0/download"
         ) {
           res.writeHead(200, {
             "Content-Type": "application/zip",

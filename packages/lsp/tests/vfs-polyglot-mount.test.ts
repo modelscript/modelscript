@@ -231,6 +231,7 @@ describe("Polyglot VFS Library Mount", () => {
   it("registers all built-in cleanroom stdlibs in globalLibraryRegistry when builtin plugins load", async () => {
     const { globalLibraryRegistry } = await import("@modelscript/runtime");
     await import("../src/registry/builtin-plugins.js");
+    await import("../src/registry/heritage-plugins.js");
 
     const repoRoot = fs.existsSync(path.resolve(process.cwd(), "languages"))
       ? process.cwd()

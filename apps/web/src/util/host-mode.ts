@@ -37,9 +37,6 @@ export function isModelScriptOrgHost(loc?: { hostname?: string; port?: string; s
 
   return (
     host === "modelscript.org" ||
-    host === "www.modelscript.org" ||
-    host.endsWith(".modelscript.org") ||
-    /^(?:docs|editor|studio|registry|blog)\.localhost$/.test(host) ||
     ((host === "localhost" || host === "127.0.0.1" || host === "[::1]") && (port === "5173" || port === "4173"))
   );
 }

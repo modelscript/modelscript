@@ -143,6 +143,9 @@ export interface EnterprisePluginHostContext extends EnterpriseComplianceContext
  * - Batch I: Real-Time Multi-User Co-Editing & Private Repositories (`/api/v1/ee/collab/status`), Automated AI PR Reviews (`/api/v1/repos/:id/reviews`), and Industry 4.0 `.aasx` / OMG `.kpar` Digital Twin Archive Export
  */
 export function mountEnterpriseEdition(ctx: EnterprisePluginHostContext): void {
+  if (ctx.auth?.optionalAuthMiddleware) {
+    ctx.app.use(["/api/v1/ee", "/api/v1/compliance", "/api/v1/grid-gatekeeper"], ctx.auth.optionalAuthMiddleware);
+  }
   ctx.app.use("/api/v1", createEnterpriseLicenseRouter());
   ctx.app.use("/api/v1", createEnterpriseComplianceRouter(ctx));
   ctx.app.use("/api/v1", createDhfAttestationRouter());

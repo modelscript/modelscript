@@ -568,12 +568,20 @@ jobs:
         with:
           error-on-no-successful-workflow: false
           last-successful-event: push
+      - name: Install Dependencies
+        run: pnpm install --frozen-lockfile
+        env:
+          CXXFLAGS: "-std=c++20"
       - name: Check If Docker Services Affected
         id: check-affected
         run: |
           if [ "${{ github.event_name }}" = "pull_request" ]; then
-            AFFECTED=$(npx nx show projects --affected --projects=@modelscript/api,@modelscript/web,@modelscript/cli,@modelscript/docs,@modelscript/ide,@modelscript/ee || true)
-            DOCKER_CHANGED=$(git diff --name-only ${{ steps.set-shas.outputs.base || 'HEAD~1' }} HEAD | grep -E '(^Dockerfile|^docker-compose|\.dockerignore)' || true)
+            BASE_REF="${NX_BASE:-${{ steps.set-shas.outputs.base || 'HEAD~1' }}}"
+            if ! git rev-parse --verify "$BASE_REF" >/dev/null 2>&1; then
+              BASE_REF="HEAD~1"
+            fi
+            AFFECTED=$(npx nx show projects --affected --base="$BASE_REF" --head=HEAD --projects=@modelscript/api,@modelscript/web,@modelscript/cli,@modelscript/docs,@modelscript/ide,@modelscript/ee || true)
+            DOCKER_CHANGED=$(git diff --name-only "$BASE_REF" HEAD | grep -E '(^Dockerfile|^docker-compose|\.dockerignore|^ee/deploy/)' || true)
             if [ -n "$AFFECTED" ] || [ -n "$DOCKER_CHANGED" ]; then
               echo "Docker targets affected: $AFFECTED $DOCKER_CHANGED"
               echo "run_docker=true" >> "$GITHUB_OUTPUT"
@@ -585,11 +593,6 @@ jobs:
             echo "Push to main: running full Docker image bake."
             echo "run_docker=true" >> "$GITHUB_OUTPUT"
           fi
-      - name: Install Dependencies
-        if: steps.check-affected.outputs.run_docker == 'true'
-        run: pnpm install --frozen-lockfile
-        env:
-          CXXFLAGS: "-std=c++20"
       - name: Cache Nx
         if: steps.check-affected.outputs.run_docker == 'true'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -618,6 +621,22 @@ jobs:
       - name: Rebuild Unified Site & Docs with PDF Manual
         if: steps.check-affected.outputs.run_docker == 'true'
         run: npx nx build @modelscript/docs --skip-nx-cache
+      - name: Verify Prebuilt Deployment Artifacts (Local / Federated / Corporate / Flagship)
+        if: steps.check-affected.outputs.run_docker == 'true'
+        run: |
+          for required in \
+            apps/api/dist/main.js \
+            ee/dist/index.js \
+            apps/web/dist/index.html \
+            apps/docs/docs/.vitepress/dist/index.html \
+            apps/ide/dist/extension \
+            apps/cli/dist/main.js; do
+            if [ ! -e "$required" ]; then
+              echo "::error::Missing required prebuilt deployment artifact: $required"
+              exit 1
+            fi
+          done
+          echo "✓ All prebuilt deployment artifacts verified for CE (local/federated) and EE (corporate/flagship) Docker images."
       - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
         if: steps.check-affected.outputs.run_docker == 'true'
       - name: Log in to GHCR
@@ -633,7 +652,7 @@ jobs:
         with:
           source: .
           files: docker-compose.yml
-          targets: api,api-ce,web,cli,cli-ce,appliance
+          targets: api,api-ce,web,web-flagship,cli,cli-ce,appliance
           push: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' }}
           set: |
             *.cache-from=type=gha
@@ -644,6 +663,8 @@ jobs:
             api-ce.tags=ghcr.io/modelscript/api-ce:sha-${{ github.sha }}
             web.tags=ghcr.io/modelscript/web:latest
             web.tags=ghcr.io/modelscript/web:sha-${{ github.sha }}
+            web-flagship.tags=ghcr.io/modelscript/web-flagship:latest
+            web-flagship.tags=ghcr.io/modelscript/web-flagship:sha-${{ github.sha }}
             cli.tags=ghcr.io/modelscript/cli-ee:latest
             cli.tags=ghcr.io/modelscript/cli-ee:sha-${{ github.sha }}
             cli-ce.tags=ghcr.io/modelscript/cli-ce:latest
@@ -662,6 +683,8 @@ jobs:
       - cross_os_smoke
       - e2e_smoke
       - polyglot_benchmarks
+      - publish_reports
+      - docker_build
     runs-on: ubuntu-latest
     steps:
       - name: Verify All Required Jobs Succeeded
@@ -676,20 +699,24 @@ jobs:
           echo "  cross_os_smoke: ${{ needs.cross_os_smoke.result }}"
           echo "  e2e_smoke: ${{ needs.e2e_smoke.result }}"
           echo "  polyglot_benchmarks: ${{ needs.polyglot_benchmarks.result }}"
+          echo "  publish_reports: ${{ needs.publish_reports.result }}"
+          echo "  docker_build: ${{ needs.docker_build.result }}"
           IS_RELEASE_COMMIT=false
           case "$HEAD_COMMIT_MESSAGE" in
             "chore(release):"*) IS_RELEASE_COMMIT=true ;;
           esac
-          for res in "${{ needs.lint.result }}" "${{ needs.build.result }}" "${{ needs.test.result }}" "${{ needs.modelica_testsuite.result }}" "${{ needs.e2e_smoke.result }}" "${{ needs.polyglot_benchmarks.result }}"; do
+          for res in "${{ needs.lint.result }}" "${{ needs.build.result }}" "${{ needs.test.result }}" "${{ needs.modelica_testsuite.result }}" "${{ needs.e2e_smoke.result }}" "${{ needs.polyglot_benchmarks.result }}" "${{ needs.publish_reports.result }}"; do
             if [ "$res" != "success" ] && { [ "$IS_RELEASE_COMMIT" != "true" ] || [ "$res" != "skipped" ]; }; then
               echo "Error: Required job finished with status '$res'"
               exit 1
             fi
           done
-          if [ "${{ needs.cross_os_smoke.result }}" != "success" ] && [ "${{ needs.cross_os_smoke.result }}" != "skipped" ]; then
-            echo "Error: cross_os_smoke finished with status '${{ needs.cross_os_smoke.result }}'"
-            exit 1
-          fi
+          for res in "${{ needs.cross_os_smoke.result }}" "${{ needs.docker_build.result }}"; do
+            if [ "$res" != "success" ] && [ "$res" != "skipped" ]; then
+              echo "Error: Conditional job finished with status '$res'"
+              exit 1
+            fi
+          done
           echo "All required CI jobs succeeded."
 
   deploy_production:
@@ -720,7 +747,11 @@ jobs:
       PROD_SSH_KEY: ${{ secrets.PROD_SSH_KEY }}
       PROD_SSH_KNOWN_HOSTS: ${{ secrets.PROD_SSH_KNOWN_HOSTS }}
       PROD_DEPLOY_PATH: ${{ secrets.PROD_DEPLOY_PATH }}
-      PROD_ENV_FILE: ${{ secrets.PROD_ENV_FILE }}
+      JWT_SECRET: ${{ secrets.JWT_SECRET }}
+      TOTP_ENCRYPTION_KEY: ${{ secrets.TOTP_ENCRYPTION_KEY }}
+      BOT_SECRET_ENCRYPTION_KEY: ${{ secrets.BOT_SECRET_ENCRYPTION_KEY }}
+      MSX_LICENSE_KEY: ${{ secrets.MSX_LICENSE_KEY }}
+      CLOUDFLARE_TUNNEL_TOKEN: ${{ secrets.CLOUDFLARE_TUNNEL_TOKEN }}
       RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
       ADMIN_INIT_PASSWORD: ${{ secrets.ADMIN_INIT_PASSWORD }}
       OAUTH_GITHUB_CLIENT_ID: ${{ secrets.OAUTH_GITHUB_CLIENT_ID }}
@@ -735,6 +766,9 @@ jobs:
       STRIPE_PRICE_TEAM_ANNUAL: ${{ secrets.STRIPE_PRICE_TEAM_ANNUAL }}
       VAPID_PUBLIC_KEY: ${{ secrets.VAPID_PUBLIC_KEY }}
       VAPID_PRIVATE_KEY: ${{ secrets.VAPID_PRIVATE_KEY }}
+      TURNSTILE_SITE_KEY: ${{ secrets.TURNSTILE_SITE_KEY }}
+      TURNSTILE_SECRET_KEY: ${{ secrets.TURNSTILE_SECRET_KEY }}
+      LEAD_INQUIRY_EMAIL: ${{ secrets.LEAD_INQUIRY_EMAIL }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/deploy-production

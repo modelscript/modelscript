@@ -37,7 +37,7 @@ test("Web Push & Mastodon Push Subscriptions Suite", async (t) => {
       username: "admin_vapid",
       email: "admin@vapid.test",
       password: "TestPassword123!",
-      preset: "tier1_federated",
+      preset: "federated",
     });
 
     const keys1 = db.getInstanceVapidKeys();
@@ -74,7 +74,7 @@ test("Web Push & Mastodon Push Subscriptions Suite", async (t) => {
       username: "engineer",
       email: "eng@modelscript.test",
       password: "TestPassword123!",
-      preset: "tier1_federated",
+      preset: "federated",
     });
 
     const user = db.getUserByUsername(seedResult.username)!;

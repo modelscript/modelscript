@@ -609,6 +609,16 @@ export const FEATURE_FLAGS: Record<string, FeatureFlagDefinition> = {
     allowedRoles: ["admin", "beta_tester", "user"],
   },
 
+  analytics_api: {
+    key: "analytics_api",
+    name: "First-Party Analytics API",
+    description:
+      "Enable first-party pageview/client-error beacon intake (/api/v1/analytics/*) and admin analytics endpoints (/api/v1/admin/analytics*). Disabled by default.",
+    defaultValue: false,
+    category: "developer",
+    maturity: "internal",
+  },
+
   // ── Generic Per-Language Feature Flags (All 44 Languages) ──
   ...GENERATED_LANGUAGE_FLAGS,
 

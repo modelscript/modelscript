@@ -58,7 +58,7 @@ Add `@modelscript/mcp` to `.cursor/mcp.json`, `~/.codeium/windsurf/mcp_config.js
       "command": "npx",
       "args": ["-y", "@modelscript/mcp"],
       "env": {
-        "MODELSCRIPT_API_URL": "http://localhost:3000"
+        "MODELSCRIPT_API_URL": "http://localhost:3001"
       }
     }
   }

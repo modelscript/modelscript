@@ -50,8 +50,8 @@ const EditorReplPanel = React.lazy(() => import("../EditorReplPanel").then((m) =
 const ModelScriptTrainingStudioPanel = React.lazy(() =>
   import("../ModelScriptTrainingStudioPanel").then((m) => ({ default: m.ModelScriptTrainingStudioPanel })),
 );
-const AnsatzRlvrSandboxPanel = React.lazy(() =>
-  import("../AnsatzRlvrSandboxPanel").then((m) => ({ default: m.AnsatzRlvrSandboxPanel })),
+const ModelScriptRlvrSandboxPanel = React.lazy(() =>
+  import("../ModelScriptRlvrSandboxPanel").then((m) => ({ default: m.ModelScriptRlvrSandboxPanel })),
 );
 
 const inspectAmplGeometry = async (params: {
@@ -632,7 +632,7 @@ export const VisualizerInspectorSection: React.FC<VisualizerInspectorSectionProp
                 </Suspense>
               ) : inspectorSubtab === "rlvr-sandbox" ? (
                 <Suspense fallback={<InspectorLoadingSkeleton label="Loading RLVR Sandbox…" />}>
-                  <AnsatzRlvrSandboxPanel
+                  <ModelScriptRlvrSandboxPanel
                     documentUri={documentUri ?? "file:///document.mo"}
                     dialect={dialect}
                     sourceCode={editorValue}

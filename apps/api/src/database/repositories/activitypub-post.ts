@@ -55,7 +55,7 @@ export class ActivityPubPostRepository extends BaseRepository {
          ORDER BY f.id DESC LIMIT ? OFFSET ?`,
       )
       .all(userId, limit, offset) as { actor_url?: string | undefined; username: string }[];
-    const publicUrl = process.env["PUBLIC_URL"] || "https://hub.modelscript.org";
+    const publicUrl = process.env["PUBLIC_URL"] || "https://modelscript.net";
     return rows.map((r) => r.actor_url || `${publicUrl}/users/${r.username}`);
   }
 
@@ -76,7 +76,7 @@ export class ActivityPubPostRepository extends BaseRepository {
          ORDER BY f.id DESC LIMIT ? OFFSET ?`,
       )
       .all(userId, limit, offset) as { actor_url?: string | undefined; username: string }[];
-    const publicUrl = process.env["PUBLIC_URL"] || "https://hub.modelscript.org";
+    const publicUrl = process.env["PUBLIC_URL"] || "https://modelscript.net";
     return rows.map((r) => r.actor_url || `${publicUrl}/users/${r.username}`);
   }
 

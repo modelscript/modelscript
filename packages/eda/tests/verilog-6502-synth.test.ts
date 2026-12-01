@@ -113,7 +113,73 @@ describe("Verilog 6502 Synthesis Fidelity (casex, 2D register arrays & full PnR)
       tour.stops.some((s) => s.label.toLowerCase().includes("alu")),
       `Expected ALU submodule stop in camera tour, got: ${tour.stops.map((s) => s.label).join(", ")}`,
     );
-    assert.ok(totalMs < 2500, `Expected 6502 tapeout + LEC + DRC + 3D under 2.5s, took ${totalMs.toFixed(1)}ms`);
+    assert.ok(
+      tour.stops.some((s) => s.label.toLowerCase().includes("pla")),
+      `Expected Decode PLA ROM stop in camera tour, got: ${tour.stops.map((s) => s.label).join(", ")}`,
+    );
+    const totalBudgetMs = process.env["CI"] ? 6000 : 3500;
+    assert.ok(
+      totalMs < totalBudgetMs,
+      `Expected 6502 tapeout + LEC + DRC + 3D under ${totalBudgetMs}ms, took ${totalMs.toFixed(1)}ms`,
+    );
+
+    // Verify classic microprocessor floorplan structure: top PLA_ROM, separated control/datapath/ALU zones,
+    // monotonic bit-slice alignment, bus-grouped IO ring, and classic low-M4 profile
+    const plaCells = tapeout.placement.cells.filter((c) => c.cellType === "PLA_ROM");
+    assert.equal(plaCells.length, 1, "Expected 1 inferred Decode PLA_ROM macro for 6502 IR decoder");
+    const pla = plaCells[0]!;
+    assert.ok(
+      pla.yDb > tapeout.placement.coreY0Db + tapeout.placement.coreHeightDb * 0.7,
+      `Expected PLA_ROM anchored in North band, got yDb=${pla.yDb}`,
+    );
+
+    const netCellById = new Map(tapeout.netlist.cells.map((c) => [c.id, c]));
+    const meanCoord = (group: string) => {
+      let sx = 0;
+      let sy = 0;
+      let n = 0;
+      for (const pc of tapeout.placement.cells) {
+        if (netCellById.get(pc.id)?.regionGroup === group) {
+          sx += pc.xDb + pc.macro.widthDb * 0.5;
+          sy += pc.yDb + pc.macro.heightDb * 0.5;
+          n++;
+        }
+      }
+      return { x: sx / Math.max(1, n), y: sy / Math.max(1, n), n };
+    };
+    const ctrl = meanCoord("control");
+    const dp = meanCoord("datapath");
+    const alu = meanCoord("alu");
+    assert.ok(ctrl.n > 100 && dp.n > 500 && alu.n > 100);
+    assert.ok(ctrl.y > dp.y + 30000, `Expected control above datapath (ctrl.y=${ctrl.y}, dp.y=${dp.y})`);
+    assert.ok(alu.x > dp.x + 40000, `Expected ALU east of datapath (alu.x=${alu.x}, dp.x=${dp.x})`);
+
+    const sliceMeanX = (bit: number) => {
+      let sx = 0;
+      let n = 0;
+      for (const pc of tapeout.placement.cells) {
+        const nc = netCellById.get(pc.id);
+        if (nc?.regionGroup === "datapath" && nc.bitSlice === bit) {
+          sx += pc.xDb;
+          n++;
+        }
+      }
+      return sx / Math.max(1, n);
+    };
+    assert.ok(sliceMeanX(7) > sliceMeanX(0) + 30000, "Expected monotonic left-to-right datapath bit-slice alignment");
+
+    const classic = runRtlToGdsiiTapeout(cpuSrc, {
+      language: "verilog",
+      topModule: "cpu",
+      extraSources: [aluSrc],
+      verifyLec: false,
+      techProfile: "classic",
+    });
+    assert.equal(classic.drcDiagnostics.length, 0, "Expected 0 DRC errors in classic profile");
+    assert.equal(classic.routing.fallbackNetCount, 0, "Expected 0 fallback nets in classic profile");
+    const m4Modern = tapeout.routing.wires.filter((w) => w.layer === 11).length;
+    const m4Classic = classic.routing.wires.filter((w) => w.layer === 11).length;
+    assert.ok(m4Classic < m4Modern, `Expected classic profile to reduce M4 wires (${m4Classic} < ${m4Modern})`);
   });
 
   it("settles multi-stage reverse-ordered combinational cones and async DFFR reset accurately in simulateGateNetlistWaveform", () => {

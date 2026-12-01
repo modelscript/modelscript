@@ -493,7 +493,7 @@ export class LspClientManager implements vscode.Disposable {
           registryUrl:
             vscode.workspace.getConfiguration("modelscript").get("registryUrl") ||
             (typeof location !== "undefined" && (location.hostname === "localhost" || location.hostname === "127.0.0.1")
-              ? `${location.protocol}//${location.hostname}:3000`
+              ? `${location.protocol}//${location.hostname}:3001`
               : "https://modelscript.net"),
           useLocalMsl: !(vscode.workspace.getConfiguration("modelscript").get("library.useApiRegistry") ?? false),
           lazyLoadParsers: true,

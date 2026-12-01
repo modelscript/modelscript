@@ -461,33 +461,6 @@ importers:
         specifier: ^8.46.3
         version: 8.73.0(eslint@10.15.0(jiti@2.7.0))(typescript@5.9.3)
 
-  apps/blog:
-    devDependencies:
-      '@modelscript/design-tokens':
-        specifier: workspace:*
-        version: link:../../packages/design-tokens
-      '@modelscript/embed':
-        specifier: workspace:*
-        version: link:../../packages/embed
-      katex:
-        specifier: ^0.19.1
-        version: 0.19.1
-      markdown-it-mathjax3:
-        specifier: ^4.3.2
-        version: 4.3.2
-      shiki:
-        specifier: ^2.5.0
-        version: 2.5.0
-      vitepress:
-        specifier: ^1.1.4
-        version: 1.6.4(@algolia/client-search@5.65.0)(@types/node@25.9.9)(@types/react@19.3.0)(axios@1.21.1)(jiti@2.7.0)(lightningcss@1.33.0)(markdown-it-mathjax3@4.3.2)(postcss@8.5.33)(qrcode@1.5.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(search-insights@2.17.3)(tsx@4.23.15)(typescript@5.9.3)(yaml@2.9.1)
-      vue:
-        specifier: ^3.5.44
-        version: 3.5.46(typescript@5.9.3)
-      yaml:
-        specifier: ^2.9.0
-        version: 2.9.1
-
   apps/cli:
     dependencies:
       '@babel/standalone':
@@ -1008,7 +981,7 @@ importers:
         specifier: ^10.0.1
         version: 10.0.1(eslint@10.15.0(jiti@2.7.0))
       '@types/adm-zip':
-        specifier: ^0.5.7
+        specifier: ^0.5.8
         version: 0.5.8
       '@types/jsonwebtoken':
         specifier: ^9.0.10
@@ -1058,6 +1031,13 @@ importers:
         version: 12.11.1
 
   apps/docs:
+    dependencies:
+      '@fontsource/caveat':
+        specifier: ^5.3.0
+        version: 5.3.0
+      '@fontsource/jetbrains-mono':
+        specifier: ^5.3.0
+        version: 5.3.0
     devDependencies:
       '@modelscript/cad':
         specifier: workspace:*
@@ -1131,6 +1111,9 @@ importers:
       vue:
         specifier: ^3.5.44
         version: 3.5.46(typescript@5.9.3)
+      yaml:
+        specifier: ^2.9.0
+        version: 2.9.1
 
   apps/ide:
     dependencies:
@@ -1237,6 +1220,12 @@ importers:
       '@antv/layout':
         specifier: ^0.3.25
         version: 0.3.25(dagre@0.8.5)
+      '@fontsource/inter':
+        specifier: ^5.3.0
+        version: 5.3.0
+      '@fontsource/jetbrains-mono':
+        specifier: ^5.3.0
+        version: 5.3.0
       '@mlc-ai/web-llm':
         specifier: ^0.2.85
         version: 0.2.89
@@ -1538,6 +1527,9 @@ importers:
       jsdom:
         specifier: ^29.1.1
         version: 29.1.1(@noble/hashes@1.8.0)
+      topojson-client:
+        specifier: ^3.1.0
+        version: 3.1.0
       typescript:
         specifier: ^5.9.3
         version: 5.9.3
@@ -1751,6 +1743,9 @@ importers:
       '@types/node':
         specifier: ^25.3.2
         version: 25.9.9
+      rimraf:
+        specifier: ^6.1.0
+        version: 6.1.4
       typescript:
         specifier: ^5.9.3
         version: 5.9.3
@@ -4382,6 +4377,9 @@ importers:
       '@types/node':
         specifier: ^25.3.2
         version: 25.9.9
+      rimraf:
+        specifier: ^6.1.0
+        version: 6.1.4
       typescript:
         specifier: ^5.9.3
         version: 5.9.3
@@ -4538,7 +4536,7 @@ importers:
         version: 0.6.1
     devDependencies:
       '@types/adm-zip':
-        specifier: ^0.5.7
+        specifier: ^0.5.8
         version: 0.5.8
       rimraf:
         specifier: ^6.1.0
@@ -4902,7 +4900,7 @@ importers:
         specifier: workspace:*
         version: link:../../packages/simulate
       '@types/adm-zip':
-        specifier: ^0.5.7
+        specifier: ^0.5.8
         version: 0.5.8
       rimraf:
         specifier: ^6.1.0
@@ -5064,6 +5062,9 @@ importers:
       '@types/node':
         specifier: ^25.3.2
         version: 25.9.9
+      rimraf:
+        specifier: ^6.1.0
+        version: 6.1.4
       typescript:
         specifier: ^5.9.3
         version: 5.9.3
@@ -7777,6 +7778,15 @@ packages:
     peerDependenciesMeta:
       '@noble/hashes':
         optional: true
+
+  '@fontsource/caveat@5.3.0':
+    resolution: {integrity: sha512-eHTfzQxFSW9ABERRLNruHoNJmKed2J7pqTUc5lp4a4POMgXGKpxmWj3d9Hz10kmAg6iuTTLe6UagbA4bnsmfQw==}
+
+  '@fontsource/inter@5.3.0':
+    resolution: {integrity: sha512-RofMylZmjlJEfELXeNHFWBRcSs75rGU/6bV2S2jfnvv/3rPXPGe0LgUJTklcHZ9lM4OZmAVFhcJPnACfb91A3g==}
+
+  '@fontsource/jetbrains-mono@5.3.0':
+    resolution: {integrity: sha512-fqDfB5I9f1p1TV486aUgB9t8zP84P0O1FtQR5Ol9vjwPy+S+EIGlVYm1cvj2W5shcZMTg2nZFdVMoH5wFu8a1A==}
 
   '@fortawesome/fontawesome-common-types@6.6.0':
     resolution: {integrity: sha512-xyX0X9mc0kyz9plIyryrRbl7ngsA9jz77mCZJsUkLl+ZKs0KWObgaEBoSgQiYWAsSmjz/yjl0F++Got0Mdp4Rw==}
@@ -14795,6 +14805,12 @@ snapshots:
   '@exodus/bytes@1.16.0(@noble/hashes@1.8.0)':
     optionalDependencies:
       '@noble/hashes': 1.8.0
+
+  '@fontsource/caveat@5.3.0': {}
+
+  '@fontsource/inter@5.3.0': {}
+
+  '@fontsource/jetbrains-mono@5.3.0': {}
 
   '@fortawesome/fontawesome-common-types@6.6.0': {}
 

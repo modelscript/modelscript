@@ -42,7 +42,7 @@ describe("msx install --frozen-lockfile CI mode", () => {
       const url = new URL(req.url || "/", `http://localhost`);
       const pathname = decodeURIComponent(url.pathname);
 
-      if (pathname === "/api/v1/libraries/FrozenPkg") {
+      if (pathname === "/api/v1/packages/FrozenPkg") {
         res.writeHead(200, { "Content-Type": "application/json" });
         res.end(
           JSON.stringify({
@@ -54,7 +54,7 @@ describe("msx install --frozen-lockfile CI mode", () => {
         return;
       }
 
-      if (pathname === "/api/v1/libraries/FrozenPkg/1.0.0/download") {
+      if (pathname === "/api/v1/packages/FrozenPkg/1.0.0/download") {
         res.writeHead(200, {
           "Content-Type": "application/zip",
           "x-content-sha256": validHash,
@@ -134,7 +134,7 @@ describe("msx install --frozen-lockfile CI mode", () => {
       packages: {
         FrozenPkg: {
           version: "1.0.0",
-          resolved: `${serverUrl}/api/v1/libraries/FrozenPkg/1.0.0/download`,
+          resolved: `${serverUrl}/api/v1/packages/FrozenPkg/1.0.0/download`,
           integrity: validHash,
         },
       },
@@ -175,7 +175,7 @@ describe("msx install --frozen-lockfile CI mode", () => {
       packages: {
         FrozenPkg: {
           version: "1.0.0",
-          resolved: `${serverUrl}/api/v1/libraries/FrozenPkg/1.0.0/download`,
+          resolved: `${serverUrl}/api/v1/packages/FrozenPkg/1.0.0/download`,
           integrity: "sha256:0000000000000000000000000000000000000000000000000000000000000000",
         },
       },
@@ -215,7 +215,7 @@ describe("msx install --frozen-lockfile CI mode", () => {
       packages: {
         FrozenPkg: {
           version: "1.0.0",
-          resolved: `${serverUrl}/api/v1/libraries/FrozenPkg/1.0.0/download`,
+          resolved: `${serverUrl}/api/v1/packages/FrozenPkg/1.0.0/download`,
           integrity: validHash,
         },
       },

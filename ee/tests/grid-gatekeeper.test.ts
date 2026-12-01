@@ -1,10 +1,15 @@
 // SPDX-License-Identifier: LicenseRef-ModelScript-Enterprise
 
+import express from "express";
 import assert from "node:assert/strict";
+import http from "node:http";
+import type { AddressInfo } from "node:net";
 import { describe, it } from "node:test";
 import {
   createGatekeeperRouter,
+  generateLicenseKeyPair,
   runGatekeeperScreeningPipeline,
+  signEnterpriseLicense,
   type GatekeeperSubmissionPackage,
 } from "../src/index.js";
 
@@ -122,5 +127,113 @@ describe("Grid Code Gatekeeper CI/CD for ISOs & Transmission Planners (@modelscr
       assert.equal(stage?.verdict, "FAIL", `Stage ${stageNumber} should fail when telemetry is omitted`);
     }
     assert.ok(scorecard.rejectionReasons.length >= 4);
+  });
+
+  it("H4: gates POST /grid-gatekeeper/evaluate with plm_connectors and requires admin/auditor in production", async () => {
+    const prevNodeEnv = process.env["NODE_ENV"];
+    const prevEnforce = process.env["MSX_LICENSE_ENFORCE"];
+    const prevKey = process.env["MSX_LICENSE_KEY"];
+    const prevPubKey = process.env["MSX_LICENSE_PUBLIC_KEY"];
+
+    const { publicKeyPem, privateKeyPem } = generateLicenseKeyPair();
+    const nowSec = Math.floor(Date.now() / 1000);
+    const licensedToken = signEnterpriseLicense(
+      {
+        sub: "iso-planner",
+        org: "ISO Planner",
+        tier: "appliance",
+        seats: 10,
+        features: ["plm_connectors"],
+        iat: nowSec - 10,
+        exp: nowSec + 3600,
+      },
+      privateKeyPem,
+    );
+    const missingFeatureToken = signEnterpriseLicense(
+      {
+        sub: "iso-planner",
+        org: "ISO Planner",
+        tier: "appliance",
+        seats: 10,
+        features: ["airgap_compliance"],
+        iat: nowSec - 10,
+        exp: nowSec + 3600,
+      },
+      privateKeyPem,
+    );
+
+    const app = express();
+    app.use((req, _res, next) => {
+      const rawUser = req.headers["x-test-user"];
+      if (typeof rawUser === "string") {
+        (req as express.Request & { user?: unknown }).user = JSON.parse(rawUser);
+      }
+      next();
+    });
+    app.use("/api/v1", createGatekeeperRouter());
+
+    const server = http.createServer(app);
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", () => resolve()));
+    const { port } = server.address() as AddressInfo;
+    const baseUrl = `http://127.0.0.1:${port}`;
+
+    try {
+      process.env["NODE_ENV"] = "production";
+      process.env["MSX_LICENSE_ENFORCE"] = "true";
+      process.env["MSX_LICENSE_PUBLIC_KEY"] = publicKeyPem;
+
+      // Without plm_connectors entitlement -> 403
+      process.env["MSX_LICENSE_KEY"] = missingFeatureToken;
+      const missingFeatureRes = await fetch(`${baseUrl}/api/v1/grid-gatekeeper/evaluate`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "x-test-user": JSON.stringify({ id: 1, role: "admin" }),
+        },
+        body: JSON.stringify({ plantName: "SOLAR_1" }),
+      });
+      assert.equal(missingFeatureRes.status, 403);
+
+      // With plm_connectors entitlement, unauthenticated in prod -> 401
+      process.env["MSX_LICENSE_KEY"] = licensedToken;
+      const unauthRes = await fetch(`${baseUrl}/api/v1/grid-gatekeeper/evaluate`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ plantName: "SOLAR_1" }),
+      });
+      assert.equal(unauthRes.status, 401);
+
+      // Non-admin/non-auditor in prod -> 403
+      const userRes = await fetch(`${baseUrl}/api/v1/grid-gatekeeper/evaluate`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "x-test-user": JSON.stringify({ id: 2, role: "user", accountType: "user" }),
+        },
+        body: JSON.stringify({ plantName: "SOLAR_1" }),
+      });
+      assert.equal(userRes.status, 403);
+
+      // Auditor in prod -> 200
+      const auditorRes = await fetch(`${baseUrl}/api/v1/grid-gatekeeper/evaluate`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "x-test-user": JSON.stringify({ id: 3, accountType: "auditor" }),
+        },
+        body: JSON.stringify({ plantName: "SOLAR_1" }),
+      });
+      assert.equal(auditorRes.status, 200);
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+      if (prevNodeEnv === undefined) delete process.env["NODE_ENV"];
+      else process.env["NODE_ENV"] = prevNodeEnv;
+      if (prevEnforce === undefined) delete process.env["MSX_LICENSE_ENFORCE"];
+      else process.env["MSX_LICENSE_ENFORCE"] = prevEnforce;
+      if (prevKey === undefined) delete process.env["MSX_LICENSE_KEY"];
+      else process.env["MSX_LICENSE_KEY"] = prevKey;
+      if (prevPubKey === undefined) delete process.env["MSX_LICENSE_PUBLIC_KEY"];
+      else process.env["MSX_LICENSE_PUBLIC_KEY"] = prevPubKey;
+    }
   });
 });

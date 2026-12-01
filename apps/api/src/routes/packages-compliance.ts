@@ -39,7 +39,8 @@ export function extractPkgAndVersion(req: Request): ExtractedPkgAndVersion {
     const scope = Array.isArray(req.params["scope"]) ? req.params["scope"][0] : req.params["scope"];
     const baseName = Array.isArray(req.params["name"]) ? req.params["name"][0] : req.params["name"];
     const rawVer = Array.isArray(req.params["version"]) ? req.params["version"][0] : req.params["version"];
-    rawName = `${decodeURIComponent(scope ?? "")}/${decodeURIComponent(baseName ?? "")}`;
+    const cleanBaseName = decodeURIComponent(baseName ?? "").replace(/^@+/, "");
+    rawName = `${decodeURIComponent(scope ?? "")}/${cleanBaseName}`;
     version = rawVer ?? "";
   } else {
     const rawNameParam = Array.isArray(req.params["name"]) ? req.params["name"][0] : req.params["name"];

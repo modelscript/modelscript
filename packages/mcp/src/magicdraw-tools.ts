@@ -18,13 +18,10 @@ import {
 import fs from "node:fs";
 import path from "node:path";
 import { z } from "zod";
+import { isPathInsideRoot, resolveWorkspacePath } from "./tools/shared.js";
 import type { ServerContext } from "./types.js";
 
-function resolveSafePath(_ctx: ServerContext, inputPath: string): string {
-  return path.isAbsolute(inputPath) ? inputPath : path.resolve(process.cwd(), inputPath);
-}
-
-export function registerMagicDrawTools(server: McpServer, ctx: ServerContext): void {
+export function registerMagicDrawTools(server: McpServer, _ctx: ServerContext): void {
   server.tool(
     "magicdraw_inspect",
     "Inspect a MagicDraw / Cameo (.mdzip, .mdxml, .xmi) model: packages, blocks, requirements, diagrams, and semantic lints.",
@@ -32,7 +29,7 @@ export function registerMagicDrawTools(server: McpServer, ctx: ServerContext): v
       filePath: z.string().describe("Path to the .mdzip, .mdxml, or .xmi file"),
     },
     async ({ filePath }) => {
-      const abs = resolveSafePath(ctx, filePath);
+      const abs = resolveWorkspacePath(filePath);
       const doc = parseMagicDraw(new Uint8Array(fs.readFileSync(abs)));
       const diags = lintMagicDrawDocument(doc);
       const summary = {
@@ -63,7 +60,7 @@ export function registerMagicDrawTools(server: McpServer, ctx: ServerContext): v
       format: z.enum(["svg", "json"]).default("svg"),
     },
     async ({ filePath, diagramId, diagramKind, format }) => {
-      const abs = resolveSafePath(ctx, filePath);
+      const abs = resolveWorkspacePath(filePath);
       const doc = parseMagicDraw(new Uint8Array(fs.readFileSync(abs)));
       if (format === "json") {
         const model = buildMagicDrawDiagram(doc, { diagramId, diagramKind });
@@ -83,8 +80,8 @@ export function registerMagicDrawTools(server: McpServer, ctx: ServerContext): v
       format: z.enum(["markdown", "json"]).default("markdown"),
     },
     async ({ baseFilePath, targetFilePath, format }) => {
-      const baseBytes = new Uint8Array(fs.readFileSync(resolveSafePath(ctx, baseFilePath)));
-      const targetBytes = new Uint8Array(fs.readFileSync(resolveSafePath(ctx, targetFilePath)));
+      const baseBytes = new Uint8Array(fs.readFileSync(resolveWorkspacePath(baseFilePath)));
+      const targetBytes = new Uint8Array(fs.readFileSync(resolveWorkspacePath(targetFilePath)));
       const diff = diffMagicDrawDocuments(baseBytes, targetBytes);
       const text = format === "json" ? JSON.stringify(diff, null, 2) : formatMagicDrawDiffMarkdown(diff);
       return { content: [{ type: "text", text }] };
@@ -102,17 +99,27 @@ export function registerMagicDrawTools(server: McpServer, ctx: ServerContext): v
         .describe("Optional output directory to write .sysml files and migration-report.json"),
     },
     async ({ filePath, outDir }) => {
-      const abs = resolveSafePath(ctx, filePath);
+      const abs = resolveWorkspacePath(filePath);
       const doc = parseMagicDraw(new Uint8Array(fs.readFileSync(abs)));
       const workspace = migrateMagicDrawToSysml2Workspace(doc);
       if (outDir) {
-        const absOut = resolveSafePath(ctx, outDir);
+        const absOut = resolveWorkspacePath(outDir);
         fs.mkdirSync(absOut, { recursive: true });
+        const realOut = fs.realpathSync(absOut);
         for (const f of workspace.files) {
-          fs.writeFileSync(path.join(absOut, f.fileName), f.content, "utf-8");
+          if (!f.fileName || f.fileName.includes("\0") || path.isAbsolute(f.fileName)) {
+            throw new Error(`Access denied: invalid generated file name '${f.fileName}'.`);
+          }
+          const targetPath = path.resolve(realOut, f.fileName);
+          if (!isPathInsideRoot(realOut, targetPath) || targetPath === realOut) {
+            throw new Error(`Access denied: generated file '${f.fileName}' traverses outside output directory.`);
+          }
+          const safeTargetPath = resolveWorkspacePath(targetPath);
+          fs.mkdirSync(path.dirname(safeTargetPath), { recursive: true });
+          fs.writeFileSync(safeTargetPath, f.content, "utf-8");
         }
         fs.writeFileSync(
-          path.join(absOut, "migration-report.json"),
+          path.join(realOut, "migration-report.json"),
           JSON.stringify(workspace.report, null, 2),
           "utf-8",
         );

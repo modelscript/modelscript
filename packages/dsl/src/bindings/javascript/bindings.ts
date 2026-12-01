@@ -6674,8 +6674,8 @@ export async function createWasmParser(
 
   const imports = {
     env: {
-      abort: (msg?: any, file?: any, line?: any, col?: any) => {
-        console.error(`WASM abort: ${msg}:${file}:${line}:${col}`);
+      abort: (msg?: unknown, file?: unknown, line?: unknown, col?: unknown) => {
+        throw new Error(`WASM abort: ${String(msg)}:${String(file)}:${String(line)}:${String(col)}`);
       },
     },
     parser: {
@@ -6769,8 +6769,8 @@ export function createWasmParserSync(
 
   const imports = {
     env: {
-      abort: (msg?: any, file?: any, line?: any, col?: any) => {
-        console.error(`WASM abort: ${msg}:${file}:${line}:${col}`);
+      abort: (msg?: unknown, file?: unknown, line?: unknown, col?: unknown) => {
+        throw new Error(`WASM abort: ${String(msg)}:${String(file)}:${String(line)}:${String(col)}`);
       },
     },
     parser: {

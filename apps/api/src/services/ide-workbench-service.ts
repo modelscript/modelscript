@@ -95,7 +95,7 @@ export function escapeHtml(unsafe: string): string {
 /**
  * Patches VS Code Web's `out/vs/workbench/contrib/webview/browser/pre/index.html`
  * so same-origin webview hosting (`location.origin === parentOrigin`, e.g. on
- * `modelscript.net`, `modelscript.org`, `studio.modelscript.org`, or self-hosted domains)
+ * `modelscript.net`, `modelscript.org`, `modelscript.net/studio`, or self-hosted domains)
  * passes `HostMessaging.signalReady()` origin validation, and allows Cloudflare's
  * injected analytics beacon script in the outer webview frame CSP.
  */
@@ -696,8 +696,8 @@ export function resolveWorkbenchOrigin(req: express.Request): { protocol: "http"
   const rawProto = forwardedProto ? String(forwardedProto).split(",")[0]!.trim() : req.protocol || "http";
   const protocol = rawProto === "https" ? "https" : "http";
   const forwardedHost = trustProxy ? req.headers["x-forwarded-host"] : undefined;
-  const rawHost = forwardedHost ? String(forwardedHost).split(",")[0]!.trim() : req.get("host") || "localhost:3000";
-  const host = /^[a-zA-Z0-9._:-]+$/.test(rawHost) ? rawHost : "localhost:3000";
+  const rawHost = forwardedHost ? String(forwardedHost).split(",")[0]!.trim() : req.get("host") || "localhost:3001";
+  const host = /^[a-zA-Z0-9._:-]+$/.test(rawHost) ? rawHost : "localhost:3001";
   return { protocol, host };
 }
 

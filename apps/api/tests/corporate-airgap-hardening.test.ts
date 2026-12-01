@@ -47,7 +47,7 @@ function createTempDb(prefix: string): { db: LibraryDatabase; dir: string; clean
 }
 
 describe("Corporate Air-Gapped Tier Security Hardening vs Flagship & Federated Tiers", () => {
-  it("1. Bootstraps tier2_corporate with strict defaults, domain allowlist auto-binding, requireAdmin2FA, and env locks", async () => {
+  it("1. Bootstraps enterprise with strict defaults, domain allowlist auto-binding, requireAdmin2FA, and env locks", async () => {
     const { db, cleanup } = createTempDb("tier2-seed");
     try {
       const seedRes = await seedInitialAdmin(db, {
@@ -58,7 +58,7 @@ describe("Corporate Air-Gapped Tier Security Hardening vs Flagship & Federated T
       });
 
       assert.equal(seedRes.created, true);
-      assert.equal(seedRes.presetApplied, "tier2_corporate");
+      assert.equal(seedRes.presetApplied, "enterprise");
 
       const settings = db.getInstanceSettings();
       assert.equal(settings.registrationMode, "domain_allowlist");
@@ -85,7 +85,7 @@ describe("Corporate Air-Gapped Tier Security Hardening vs Flagship & Federated T
     }
   });
 
-  it("2. Blocks all ActivityPub discovery, scraping, resolve, and inbox routes on tier2_corporate while keeping tier3_flagship and tier1_federated seamless", async () => {
+  it("2. Blocks all ActivityPub discovery, scraping, resolve, and inbox routes on enterprise while keeping flagship and federated seamless", async () => {
     const corp = createTempDb("corp-fed");
     const flagship = createTempDb("flagship-fed");
     try {
@@ -93,7 +93,7 @@ describe("Corporate Air-Gapped Tier Security Hardening vs Flagship & Federated T
         username: "corp_engineer",
         email: "eng@corp.internal",
         password: "CorpPassword!2026",
-        preset: "tier2_corporate",
+        preset: "enterprise",
       });
       corp.db.createPost(1, "Classified Rotor Blade Aero-Elasticity Model", undefined, undefined);
 
@@ -101,7 +101,7 @@ describe("Corporate Air-Gapped Tier Security Hardening vs Flagship & Federated T
         username: "flagship_engineer",
         email: "eng@modelscript.net",
         password: "FlagshipPassword!2026",
-        preset: "tier3_flagship",
+        preset: "flagship",
       });
       flagship.db.createPost(1, "Public Open-Source RLC Circuit", undefined, undefined);
 
@@ -229,7 +229,7 @@ describe("Corporate Air-Gapped Tier Security Hardening vs Flagship & Federated T
     }
   });
 
-  it("4. Requires authentication for modelscript creation, post oEmbed unfurling, and OpenGraph cards in tier2_corporate while keeping tier3_flagship public", async () => {
+  it("4. Requires authentication for modelscript creation, post oEmbed unfurling, and OpenGraph cards in enterprise while keeping flagship public", async () => {
     const corp = createTempDb("corp-embed");
     const flagship = createTempDb("flagship-embed");
     try {
@@ -237,7 +237,7 @@ describe("Corporate Air-Gapped Tier Security Hardening vs Flagship & Federated T
         username: "corp_author",
         email: "author@corp.internal",
         password: "CorpPassword!2026",
-        preset: "tier2_corporate",
+        preset: "enterprise",
       });
       const corpPost = corp.db.createPost(1, "Proprietary Substation Protection Relay Logic", undefined, undefined);
       const corpToken = jwt.sign(
@@ -249,7 +249,7 @@ describe("Corporate Air-Gapped Tier Security Hardening vs Flagship & Federated T
       setAuthDatabase(corp.db);
       const corpApp = createApp({ database: corp.db });
 
-      // 1. Unauthenticated modelscript creation is blocked on tier2_corporate
+      // 1. Unauthenticated modelscript creation is blocked on enterprise
       const unauthModelScript = await request(corpApp)
         .post("/api/v1/editor-snippets")
         .send({ code: "model Relay end Relay;", dialect: "modelica", title: "Relay" });
@@ -266,7 +266,7 @@ describe("Corporate Air-Gapped Tier Security Hardening vs Flagship & Federated T
       assert.equal(getModelScript.status, 200);
       assert.equal(getModelScript.headers["cache-control"], "private, no-store");
 
-      // 2. Unauthenticated oEmbed post unfurling is blocked on tier2_corporate
+      // 2. Unauthenticated oEmbed post unfurling is blocked on enterprise
       const postUrl = `https://intranet.corp.internal/p/${corpPost.id}`;
       const unauthOembed = await request(corpApp).get(`/api/v1/oembed?url=${encodeURIComponent(postUrl)}`);
       assert.equal(unauthOembed.status, 401);
@@ -283,7 +283,7 @@ describe("Corporate Air-Gapped Tier Security Hardening vs Flagship & Federated T
       assert.equal(signedOembed.body.title, "Proprietary Substation Protection Relay Logic");
       assert.equal(signedOembed.headers["cache-control"], "private, no-store");
 
-      // 3. Unauthenticated OpenGraph /posts/:id/card scraping is blocked on tier2_corporate
+      // 3. Unauthenticated OpenGraph /posts/:id/card scraping is blocked on enterprise
       const unauthCard = await request(corpApp).get(`/api/v1/social/posts/${corpPost.id}/card`);
       assert.equal(unauthCard.status, 401);
 
@@ -293,12 +293,12 @@ describe("Corporate Air-Gapped Tier Security Hardening vs Flagship & Federated T
       assert.equal(authCard.status, 200);
       assert.equal(authCard.headers["cache-control"], "private, no-store");
 
-      // 4. On tier3_flagship, unauthenticated modelscripts, oEmbed, and OpenGraph cards work seamlessly
+      // 4. On flagship, unauthenticated modelscripts, oEmbed, and OpenGraph cards work seamlessly
       await seedInitialAdmin(flagship.db, {
         username: "flagship_author",
         email: "author@modelscript.net",
         password: "FlagshipPassword!2026",
-        preset: "tier3_flagship",
+        preset: "flagship",
       });
       const flagPost = flagship.db.createPost(1, "Public Pendulum Tutorial", undefined, undefined);
       setAuthDatabase(flagship.db);

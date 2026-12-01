@@ -62,6 +62,10 @@ export interface SimDAEBuilder extends DAEBuilder {
   _cachedSimPrep?: CachedSimPrep | undefined;
   _delayHistory?: Map<number, { t: number; v: number }[]> | undefined;
   _initialAlgorithmsExecuted?: boolean | undefined;
+  /** Simple ±1 slot alias map for derivatives eliminated by affine state constraint reduction. */
+  _eliminatedDerSimpleAliases?: Map<number, { targetId: number; negated: boolean }> | undefined;
+  /** General expression map for derivatives eliminated by affine state constraint reduction. */
+  _eliminatedDerExprs?: Map<number, number> | undefined;
 }
 
 export interface TornExecutionPlan {

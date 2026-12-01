@@ -318,43 +318,46 @@ describe("44-Language Package Adapters & Polyglot Javadoc Generation", () => {
   it("seeds and refreshes preloaded SysML@2026.3.0 and Modelica@4.1.0 libraries with READMEs, nested definitions, and SVGs", async () => {
     const { LibraryStorage } = await import("../src/storage.js");
     const { seedPrepackagedLibraries } = await import("../src/util/seed-examples.js");
-    const db = new LibraryDatabase();
-    const storage = new LibraryStorage();
+    const db = new LibraryDatabase(path.join(tmpDir, "seed-db"));
+    const storage = new LibraryStorage(path.join(tmpDir, "seed-libraries"));
     const fakeQueue = {
       enqueueProcess: () => {},
     } as any;
 
     const prevPacks = process.env["STDLIB_PACKS"];
-    process.env["STDLIB_PACKS"] = "all";
+    const prevOffline = process.env["SEED_OFFLINE"];
+    process.env["STDLIB_PACKS"] = "core";
+    process.env["SEED_OFFLINE"] = "true";
     try {
       await seedPrepackagedLibraries(storage, db, fakeQueue);
+
+      const sysmlPkg = db.getPackage("SysML");
+      expect(sysmlPkg).not.toBeNull();
+      expect(Boolean(sysmlPkg!.readme && sysmlPkg!.readme.length > 100)).toBe(true);
+
+      const sysmlRoot = db.getClass("SysML", "2026.3.0", "SysML");
+      expect(sysmlRoot).not.toBeNull();
+      const partsPart = db.getClass("SysML", "2026.3.0", "Parts.Part");
+      expect(partsPart).not.toBeNull();
+      expect(partsPart!.description).toContain("Base definition for all structural system elements");
+
+      const partDiagram = storage.readSvg("SysML", "2026.3.0", "Parts.Part", "diagram");
+      expect(Boolean(partDiagram && partDiagram.includes("<svg"))).toBe(true);
+
+      const modelicaPkg = db.getPackage("Modelica");
+      if (modelicaPkg && db.getClasses("Modelica", "4.1.0").length > 0) {
+        expect(Boolean(modelicaPkg.readme && modelicaPkg.readme.length > 50)).toBe(true);
+        const resistor = db.getClass("Modelica", "4.1.0", "Modelica.Electrical.Analog.Basic.Resistor");
+        if (resistor) {
+          expect(resistor.description).toBe("Ideal linear electrical resistor");
+        }
+      }
     } finally {
       if (prevPacks === undefined) delete process.env["STDLIB_PACKS"];
       else process.env["STDLIB_PACKS"] = prevPacks;
+      if (prevOffline === undefined) delete process.env["SEED_OFFLINE"];
+      else process.env["SEED_OFFLINE"] = prevOffline;
+      db.close();
     }
-
-    const sysmlPkg = db.getPackage("SysML");
-    expect(sysmlPkg).not.toBeNull();
-    expect(Boolean(sysmlPkg!.readme && sysmlPkg!.readme.length > 100)).toBe(true);
-
-    const sysmlRoot = db.getClass("SysML", "2026.3.0", "SysML");
-    expect(sysmlRoot).not.toBeNull();
-    const partsPart = db.getClass("SysML", "2026.3.0", "Parts.Part");
-    expect(partsPart).not.toBeNull();
-    expect(partsPart!.description).toContain("Base definition for all structural system elements");
-
-    const partDiagram = storage.readSvg("SysML", "2026.3.0", "Parts.Part", "diagram");
-    expect(Boolean(partDiagram && partDiagram.includes("<svg"))).toBe(true);
-
-    const modelicaPkg = db.getPackage("Modelica");
-    if (modelicaPkg && db.getClasses("Modelica", "4.1.0").length > 0) {
-      expect(Boolean(modelicaPkg.readme && modelicaPkg.readme.length > 50)).toBe(true);
-      const resistor = db.getClass("Modelica", "4.1.0", "Modelica.Electrical.Analog.Basic.Resistor");
-      if (resistor) {
-        expect(resistor.description).toBe("Ideal linear electrical resistor");
-      }
-    }
-
-    db.close();
   });
 });

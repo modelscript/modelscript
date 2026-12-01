@@ -755,18 +755,18 @@ param:  demand  wind_avail :=
 
   requirement def ThermalSafetyReq {
     doc /* ISO 26262 ASIL-D: Battery cell temperature shall stay <= 333.15 K under continuous peak load. */
-    subject ev : ElectricVehicle;
-    require constraint { ev.pack.peakCellTempK <= 333.15 }
+    subject pack : BatteryPack;
+    require constraint { pack.peakCellTempK <= 333.15 }
   }
 
   requirement def EnergyCapacityReq {
     doc /* Vehicle HV battery pack shall deliver at least 75.0 kWh usable energy capacity. */
-    subject ev : ElectricVehicle;
-    require constraint { ev.pack.capacityKwh >= 75.0 }
+    subject pack : BatteryPack;
+    require constraint { pack.capacityKwh >= 75.0 }
   }
 
-  satisfy ThermalSafetyReq by ElectricVehicle;
-  satisfy EnergyCapacityReq by ElectricVehicle;
+  satisfy ThermalSafetyReq by BatteryPack;
+  satisfy EnergyCapacityReq by BatteryPack;
 }`,
   },
 

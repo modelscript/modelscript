@@ -31,7 +31,7 @@
   "scripts": {
     "asbuild": "node scripts/build-as.js",
     "asbuild:force": "node scripts/build-as.js --force",
-    "build": "npm run asbuild && tsc",
+    "build": "pnpm run asbuild && tsc",
     "clean": "rimraf dist build",
     "lint": "eslint src tests --no-warn-ignored",
     "test": "node ../../scripts/ci/test-runner.js",

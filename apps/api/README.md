@@ -13,7 +13,7 @@ Backend REST, GraphQL, SPARQL, Git Smart HTTP, ActivityPub federation, and MCP S
 | ----------------------- | -------------------------------------------------------------------------------------- |
 | `pnpm run build`        | Compile TypeScript to `dist/`                                                          |
 | `pnpm run clean`        | Remove `dist/` output                                                                  |
-| `pnpm run dev`          | Start development server on port **3000** with auto-seeding                            |
+| `pnpm run dev`          | Start development server on port **3001** with auto-seeding                            |
 | `pnpm run dev:flagship` | Start Tier-3 flagship dev server with admin auto-seeding, stdlib, and OpenAlex seeding |
 | `pnpm run lint`         | Run ESLint across `src/`, `tests/`, and `scripts/`                                     |
 | `pnpm run test`         | Run API unit and integration test suites                                               |
@@ -30,7 +30,7 @@ pnpm --filter @modelscript/api run dev
 pnpm --filter @modelscript/api run dev:flagship
 ```
 
-The API server starts on `http://localhost:3000` (with WebSocket co-simulation streaming at `/api/v1/cosim/stream` and collaborative editing at `/api/v1/collab/stream`).
+The API server starts on `http://localhost:3001` (with WebSocket co-simulation streaming at `/api/v1/cosim/stream` and collaborative editing at `/api/v1/collab/stream`).
 
 ---
 
@@ -47,7 +47,7 @@ The API server starts on `http://localhost:3000` (with WebSocket co-simulation s
 | `/api/v1/libraries/:name/:version/manifest`    | Canonical workspace manifest (`modelscript.json` / variant lens resolution)                      |
 | `/api/v1/libraries/:name/:version/export/aasx` | Industrial Digital Twin Asset Administration Shell (IDTA OPC/AASX) package export                |
 | `/api/v1/libraries/:name/:version/export/okh`  | Open Know-How (OKH / DIN SPEC 3105) hardware manifest export                                     |
-| `/api/v1/npm` & `/registry`                    | npm-compatible package registry & authentication endpoints (`npm-registry.ts`, `npm-auth.ts`)    |
+| `/api/v1/npm` & `/packages`                    | npm-compatible package registry & authentication endpoints (`npm-registry.ts`, `npm-auth.ts`)    |
 | `/git/:namespace/:project`                     | Built-in Git Smart HTTP server (`info/refs`, `git-upload-pack`, `git-receive-pack`)              |
 
 ### 2. AI Agent Gateway & Systems Engineering Standards
@@ -117,4 +117,4 @@ The API is available as a Docker service:
 docker compose up api
 ```
 
-Exposes port **3000**.
+Exposes port **3001**.

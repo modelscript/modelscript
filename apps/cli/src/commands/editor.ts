@@ -390,13 +390,13 @@ end ChuaCircuit;`;
       if (err.code === "EADDRINUSE") {
         console.log(`Port ${currentPort} is in use, trying port ${currentPort + 1}...`);
         currentPort++;
-        server.listen(currentPort);
+        server.listen(currentPort, "127.0.0.1");
       } else {
         console.error("Server error:", err);
       }
     });
 
-    server.listen(currentPort, () => {
+    server.listen(currentPort, "127.0.0.1", () => {
       const url = `http://localhost:${currentPort}`;
       console.log(`Editor running at ${url}`);
 

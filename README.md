@@ -362,14 +362,13 @@ ModelScript is managed with **Nx** and **pnpm workspaces**:
 
 ### Applications (`apps/`)
 
-| Package                             | Responsibility                                                                                                                                                 |
-| ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [`@modelscript/cli`](./apps/cli/)   | `modelscript` (`msx`) unified command-line toolchain — 146 commands across compilation, simulation, verification, grid/water/telecom, and domains              |
-| [`@modelscript/api`](./apps/api/)   | ModelScript & ModelScript Network backend — REST, GraphQL, SPARQL, Git Smart HTTP, ActivityPub, SysML v2 REST, Slurm HPC, and MCP SSE                          |
-| [`@modelscript/ide`](./apps/ide/)   | Browser-based VS Code Web engineering workbench with GitHub virtual filesystem (`github://`) and static CDN bundling                                           |
-| [`@modelscript/web`](./apps/web/)   | ModelScript Network (`modelscript.net`) web platform — package registry, federated engineering network, scholarly citations, Git vault, Cloud HPC, & `/editor` |
-| [`@modelscript/docs`](./apps/docs/) | Unified `modelscript.org` documentation portal (VitePress) and automated PDF Reference Manual generator                                                        |
-| [`@modelscript/blog`](./apps/blog/) | Statically generated `blog.modelscript.org` engineering blog (VitePress) with interactive ModelScript artifacts and Twitter/LinkedIn social packs              |
+| Package                             | Responsibility                                                                                                                                                                                                 |
+| ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [`@modelscript/cli`](./apps/cli/)   | `modelscript` (`msx`) unified command-line toolchain — 146 commands across compilation, simulation, verification, grid/water/telecom, and domains                                                              |
+| [`@modelscript/api`](./apps/api/)   | ModelScript & ModelScript Network backend — REST, GraphQL, SPARQL, Git Smart HTTP, ActivityPub, SysML v2 REST, Slurm HPC, and MCP SSE                                                                          |
+| [`@modelscript/ide`](./apps/ide/)   | Browser-based VS Code Web engineering workbench with GitHub virtual filesystem (`github://`) and static CDN bundling                                                                                           |
+| [`@modelscript/web`](./apps/web/)   | ModelScript Network (`modelscript.net`) web platform — package registry, federated engineering network, scholarly citations, Git vault, Cloud HPC, & `/editor`                                                 |
+| [`@modelscript/docs`](./apps/docs/) | Unified `modelscript.org` documentation portal, `/blog/` engineering blog (VitePress with unified search, interactive ModelScript artifacts, and RSS/Atom feeds), and automated PDF Reference Manual generator |
 
 ### Enterprise Edition (`ee/`)
 
@@ -448,8 +447,8 @@ This launches the primary development stack:
 
 | Service | Port / URL              | Description                                                                    |
 | ------- | ----------------------- | ------------------------------------------------------------------------------ |
-| **API** | `http://localhost:3000` | REST / GraphQL / SPARQL / MCP SSE API server & embedded VS Code Web IDE host   |
-| **Web** | `http://localhost:3001` | Unified package registry, social hub, `/editor`, `/ide`, and VitePress `/docs` |
+| **API** | `http://localhost:3001` | REST / GraphQL / SPARQL / MCP SSE API server & embedded VS Code Web IDE host   |
+| **Web** | `http://localhost:3000` | Unified package registry, social hub, `/editor`, `/ide`, and VitePress `/docs` |
 
 #### Browser-Local AI Assistant (Optional)
 
@@ -551,8 +550,8 @@ docker compose --profile standalone up -d --build
 | Service         | Port           | Protocol | Description                                                                                   |
 | --------------- | -------------- | -------- | --------------------------------------------------------------------------------------------- |
 | **Caddy**       | `80`, `443`    | HTTP(S)  | Automatic TLS reverse proxy (`config/Caddyfile.federated` or `config/Caddyfile`)              |
-| **API**         | `3000`         | HTTP     | Backend simulation, GraphQL, SPARQL, verification API, and VS Code Web IDE host               |
-| **Web**         | `3001`         | HTTP     | Unified library registry, hub, `/editor`, `/studio`, and VitePress docs                       |
+| **API**         | `3001`         | HTTP     | Backend simulation, GraphQL, SPARQL, verification API, and VS Code Web IDE host               |
+| **Web**         | `3000`         | HTTP     | Unified library registry, hub, `/editor`, `/studio`, and VitePress docs                       |
 | **MQTT**        | `1883`, `9001` | TCP, WS  | Optional (`--profile historian`): Eclipse Mosquitto broker for event bus & telemetry          |
 | **TimescaleDB** | `5432`         | TCP      | Optional (`--profile historian`): Time-series database for telemetry historian & trajectories |
 

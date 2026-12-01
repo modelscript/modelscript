@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { AnsatzRlvrSandboxPanel } from "@modelscript/editor/workbench/panels/AnsatzRlvrSandboxPanel";
+import { ModelScriptRlvrSandboxPanel } from "@modelscript/editor/workbench/panels/ModelScriptRlvrSandboxPanel";
 import {
   AlertIcon,
   BeakerIcon,
@@ -149,8 +149,8 @@ const MODALITY_FILTERS: ModalityFilter[] = [
 
 const RLVR_ENVIRONMENTS: RlvrEnvironmentSpec[] = [
   {
-    id: "ansatz/dc-dc-buck-controller@1.2.0",
-    org: "ansatz",
+    id: "modelscript/dc-dc-buck-controller@1.2.0",
+    org: "modelscript",
     name: "dc-dc-buck-controller",
     version: "1.2.0",
     title: "DC-DC Buck Converter PI+FF Controller Synthesis",
@@ -172,8 +172,8 @@ const RLVR_ENVIRONMENTS: RlvrEnvironmentSpec[] = [
       "Gate 2: Hidden Load-Step Nominal STL",
       "Gate 3: ±15% (L, C) Zonotope Certification",
     ],
-    pipSnippet: `pip install modelscript-rlvr\npython -c "import modelscript_rlvr as ms; env = ms.make('ansatz/dc-dc-buck-controller@1.2.0', seed=4821); print(env.reset())"`,
-    manifestYaml: `name: ansatz/dc-dc-buck-controller
+    pipSnippet: `pip install modelscript-rlvr\npython -c "import modelscript_rlvr as ms; env = ms.make('modelscript/dc-dc-buck-controller@1.2.0', seed=4821); print(env.reset())"`,
+    manifestYaml: `name: modelscript/dc-dc-buck-controller
 version: 1.2.0
 dialect: modelica
 verifier:
@@ -186,8 +186,8 @@ checks:
 `,
   },
   {
-    id: "ansatz/cantilever-sensor-bracket@1.0.0",
-    org: "ansatz",
+    id: "modelscript/cantilever-sensor-bracket@1.0.0",
+    org: "modelscript",
     name: "cantilever-sensor-bracket",
     version: "1.0.0",
     title: "Parametric Cantilever LiDAR Sensor Bracket",
@@ -209,8 +209,8 @@ checks:
       "Gate 2: Nominal Tip-Load Deflection & Mass",
       "Gate 3: ±10% Material & Tolerance Corner Envelope",
     ],
-    pipSnippet: `pip install modelscript-rlvr\npython -c "import modelscript_rlvr as ms; env = ms.make('ansatz/cantilever-sensor-bracket@1.0.0', seed=1182); print(env.reset())"`,
-    manifestYaml: `name: ansatz/cantilever-sensor-bracket
+    pipSnippet: `pip install modelscript-rlvr\npython -c "import modelscript_rlvr as ms; env = ms.make('modelscript/cantilever-sensor-bracket@1.0.0', seed=1182); print(env.reset())"`,
+    manifestYaml: `name: modelscript/cantilever-sensor-bracket
 version: 1.0.0
 dialect: scad
 verifier:
@@ -224,8 +224,8 @@ checks:
 `,
   },
   {
-    id: "ansatz/ieee39-n1-redispatch@0.9.0",
-    org: "ansatz",
+    id: "modelscript/ieee39-n1-redispatch@0.9.0",
+    org: "modelscript",
     name: "ieee39-n1-redispatch",
     version: "0.9.0",
     title: "IEEE 39-Bus N-1 Contingency Security-Constrained Redispatch",
@@ -247,8 +247,8 @@ checks:
       "Gate 2: Nominal Thermal & Bus Voltage Limits",
       "Gate 3: Hidden N-1 Contingency Set Certification",
     ],
-    pipSnippet: `pip install modelscript-rlvr\npython -c "import modelscript_rlvr as ms; env = ms.make('ansatz/ieee39-n1-redispatch@0.9.0', seed=2039); print(env.reset())"`,
-    manifestYaml: `name: ansatz/ieee39-n1-redispatch
+    pipSnippet: `pip install modelscript-rlvr\npython -c "import modelscript_rlvr as ms; env = ms.make('modelscript/ieee39-n1-redispatch@0.9.0', seed=2039); print(env.reset())"`,
+    manifestYaml: `name: modelscript/ieee39-n1-redispatch
 version: 0.9.0
 dialect: psse
 verifier:
@@ -262,8 +262,8 @@ checks:
 `,
   },
   {
-    id: "ansatz/active-bandpass-filter@1.1.0",
-    org: "ansatz",
+    id: "modelscript/active-bandpass-filter@1.1.0",
+    org: "modelscript",
     name: "active-bandpass-filter",
     version: "1.1.0",
     title: "4th-Order Sallen-Key Active Bandpass Filter Sizing",
@@ -285,8 +285,8 @@ checks:
       "Gate 2: Nominal AC Bode Passband / Stopband Mask",
       "Gate 3: ±5% Component Monte Carlo & Corner Cert",
     ],
-    pipSnippet: `pip install modelscript-rlvr\npython -c "import modelscript_rlvr as ms; env = ms.make('ansatz/active-bandpass-filter@1.1.0', seed=6102); print(env.reset())"`,
-    manifestYaml: `name: ansatz/active-bandpass-filter
+    pipSnippet: `pip install modelscript-rlvr\npython -c "import modelscript_rlvr as ms; env = ms.make('modelscript/active-bandpass-filter@1.1.0', seed=6102); print(env.reset())"`,
+    manifestYaml: `name: modelscript/active-bandpass-filter
 version: 1.1.0
 dialect: spice
 verifier:
@@ -300,8 +300,8 @@ checks:
 `,
   },
   {
-    id: "ansatz/avionics-power-budget-sysml@1.0.0",
-    org: "ansatz",
+    id: "modelscript/avionics-power-budget-sysml@1.0.0",
+    org: "modelscript",
     name: "avionics-power-budget-sysml",
     version: "1.0.0",
     title: "Multi-File SysML v2 Avionics Power & Redundancy Allocation",
@@ -323,8 +323,8 @@ checks:
       "Gate 2: Nominal Sunlit & Eclipse Power Rollup",
       "Gate 3: Single-Bus Fault Containment Invariant",
     ],
-    pipSnippet: `pip install modelscript-rlvr\npython -c "import modelscript_rlvr as ms; env = ms.make('ansatz/avionics-power-budget-sysml@1.0.0', seed=412); print(env.reset())"`,
-    manifestYaml: `name: ansatz/avionics-power-budget-sysml
+    pipSnippet: `pip install modelscript-rlvr\npython -c "import modelscript_rlvr as ms; env = ms.make('modelscript/avionics-power-budget-sysml@1.0.0', seed=412); print(env.reset())"`,
+    manifestYaml: `name: modelscript/avionics-power-budget-sysml
 version: 1.0.0
 dialect: sysml2
 verifier:
@@ -340,12 +340,12 @@ checks:
 
 const LEADERBOARD_ROWS: LeaderboardRow[] = [
   {
-    id: "ansatz-grpo-32b-v2",
+    id: "modelscript-grpo-32b-v2",
     rank: 1,
-    model: "Ansatz-GRPO-32B-v2",
+    model: "ModelScript-GRPO-32B-v2",
     org: "ModelScript Research",
     scale: "32B · RLVR",
-    envId: "ansatz/dc-dc-buck-controller@1.2.0",
+    envId: "modelscript/dc-dc-buck-controller@1.2.0",
     gate1StructuralPct: 98.4,
     gate2NominalPassAt1: 86.2,
     gate3FormalCertAt1: 74.6,
@@ -361,7 +361,7 @@ const LEADERBOARD_ROWS: LeaderboardRow[] = [
     model: "Claude Opus 4.6",
     org: "Anthropic",
     scale: "Frontier",
-    envId: "ansatz/dc-dc-buck-controller@1.2.0",
+    envId: "modelscript/dc-dc-buck-controller@1.2.0",
     gate1StructuralPct: 94.1,
     gate2NominalPassAt1: 68.5,
     gate3FormalCertAt1: 41.2,
@@ -377,7 +377,7 @@ const LEADERBOARD_ROWS: LeaderboardRow[] = [
     model: "Gemini 2.5 Pro",
     org: "Google DeepMind",
     scale: "Frontier",
-    envId: "ansatz/dc-dc-buck-controller@1.2.0",
+    envId: "modelscript/dc-dc-buck-controller@1.2.0",
     gate1StructuralPct: 92.8,
     gate2NominalPassAt1: 64.2,
     gate3FormalCertAt1: 36.4,
@@ -393,7 +393,7 @@ const LEADERBOARD_ROWS: LeaderboardRow[] = [
     model: "OpenAI o3 (high)",
     org: "OpenAI",
     scale: "Frontier",
-    envId: "ansatz/active-bandpass-filter@1.1.0",
+    envId: "modelscript/active-bandpass-filter@1.1.0",
     gate1StructuralPct: 91.5,
     gate2NominalPassAt1: 63.0,
     gate3FormalCertAt1: 33.7,
@@ -409,7 +409,7 @@ const LEADERBOARD_ROWS: LeaderboardRow[] = [
     model: "Qwen3-Coder-32B (SFT)",
     org: "Alibaba / Open Weights",
     scale: "32B · SFT",
-    envId: "ansatz/cantilever-sensor-bracket@1.0.0",
+    envId: "modelscript/cantilever-sensor-bracket@1.0.0",
     gate1StructuralPct: 84.3,
     gate2NominalPassAt1: 44.8,
     gate3FormalCertAt1: 18.5,
@@ -425,7 +425,7 @@ const LEADERBOARD_ROWS: LeaderboardRow[] = [
     model: "DeepSeek-R1-Distill-32B",
     org: "DeepSeek",
     scale: "32B · Open",
-    envId: "ansatz/ieee39-n1-redispatch@0.9.0",
+    envId: "modelscript/ieee39-n1-redispatch@0.9.0",
     gate1StructuralPct: 79.6,
     gate2NominalPassAt1: 39.2,
     gate3FormalCertAt1: 14.1,
@@ -2491,7 +2491,7 @@ export default function RlvrEnvsHubPage() {
               </SandboxHostHeader>
               {renderDetailHubActions(activeSandbox.env)}
               <div style={{ padding: 12 }}>
-                <AnsatzRlvrSandboxPanel
+                <ModelScriptRlvrSandboxPanel
                   key={activeSandbox.sessionKey}
                   documentUri={`rlvr://${activeSandbox.env.id}`}
                   dialect={activeSandbox.env.dialect}

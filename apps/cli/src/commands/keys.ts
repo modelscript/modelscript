@@ -9,6 +9,7 @@ import { generateEd25519KeyPair, parseSshPublicKey, signChallengePoP } from "../
 
 interface KeysListArgs {
   user?: string | undefined;
+  apiUrl?: string | undefined;
   registry?: string | undefined;
   json?: boolean | undefined;
 }
@@ -24,18 +25,21 @@ interface KeysRegisterArgs {
   pubkey: string;
   key?: string | undefined;
   label?: string | undefined;
+  apiUrl?: string | undefined;
   registry?: string | undefined;
   json?: boolean | undefined;
 }
 
 interface KeysRevokeArgs {
   id: number;
+  apiUrl?: string | undefined;
   registry?: string | undefined;
   json?: boolean | undefined;
 }
 
 interface KeysPolicyArgs {
   mode: "strict" | "optional";
+  apiUrl?: string | undefined;
   registry?: string | undefined;
   json?: boolean | undefined;
 }
@@ -56,9 +60,9 @@ export const KeysCommand: CommandModule = {
               describe: "Username to query (defaults to currently authenticated user)",
               type: "string",
             })
-            .option("registry", {
-              alias: "r",
-              describe: "Registry API URL",
+            .option("api-url", {
+              alias: ["r", "registry"],
+              describe: "ModelScript API URL",
               type: "string",
             })
             .option("json", {
@@ -120,9 +124,9 @@ export const KeysCommand: CommandModule = {
               describe: "Human-readable label for this key (e.g. 'Laptop')",
               type: "string",
             })
-            .option("registry", {
-              alias: "r",
-              describe: "Registry API URL",
+            .option("api-url", {
+              alias: ["r", "registry"],
+              describe: "ModelScript API URL",
               type: "string",
             })
             .option("json", {
@@ -144,9 +148,9 @@ export const KeysCommand: CommandModule = {
               type: "number",
               demandOption: true,
             })
-            .option("registry", {
-              alias: "r",
-              describe: "Registry API URL",
+            .option("api-url", {
+              alias: ["r", "registry"],
+              describe: "ModelScript API URL",
               type: "string",
             })
             .option("json", {
@@ -168,9 +172,9 @@ export const KeysCommand: CommandModule = {
               choices: ["strict", "optional"] as const,
               demandOption: true,
             })
-            .option("registry", {
-              alias: "r",
-              describe: "Registry API URL",
+            .option("api-url", {
+              alias: ["r", "registry"],
+              describe: "ModelScript API URL",
               type: "string",
             })
             .option("json", {
@@ -203,9 +207,9 @@ export const KeysCommand: CommandModule = {
               describe: "Numeric user ID",
               type: "number",
             })
-            .option("registry", {
-              alias: "r",
-              describe: "Registry API URL",
+            .option("api-url", {
+              alias: ["r", "registry"],
+              describe: "ModelScript API URL",
               type: "string",
             })
             .option("json", {
@@ -219,6 +223,7 @@ export const KeysCommand: CommandModule = {
               master: string;
               device: string;
               userId?: number;
+              apiUrl?: string;
               registry?: string;
               json?: boolean;
             },
@@ -234,6 +239,7 @@ async function handleAttestKey(args: {
   master: string;
   device: string;
   userId?: number;
+  apiUrl?: string;
   registry?: string;
   json?: boolean;
 }): Promise<void> {
@@ -257,7 +263,7 @@ async function handleAttestKey(args: {
     } catch {}
   }
 
-  const apiUrl = (args.registry || getApiUrl()).replace(/\/+$/, "");
+  const apiUrl = (args.apiUrl || args.registry || getApiUrl()).replace(/\/+$/, "");
   const token = getToken();
 
   let resolvedUserId = args.userId;
@@ -300,7 +306,7 @@ async function handleAttestKey(args: {
 }
 
 async function handleListKeys(args: KeysListArgs): Promise<void> {
-  const apiUrl = (args.registry || getApiUrl()).replace(/\/+$/, "");
+  const apiUrl = (args.apiUrl || args.registry || getApiUrl()).replace(/\/+$/, "");
   const token = getToken();
 
   let targetUrl: string;
@@ -464,7 +470,7 @@ async function handleRegisterKey(args: KeysRegisterArgs): Promise<void> {
     process.exit(1);
   }
 
-  const apiUrl = (args.registry || getApiUrl()).replace(/\/+$/, "");
+  const apiUrl = (args.apiUrl || args.registry || getApiUrl()).replace(/\/+$/, "");
   const authHeaders = getAuthHeaders();
 
   // 1. Fetch challenge
@@ -541,7 +547,7 @@ async function handleRevokeKey(args: KeysRevokeArgs): Promise<void> {
     process.exit(1);
   }
 
-  const apiUrl = (args.registry || getApiUrl()).replace(/\/+$/, "");
+  const apiUrl = (args.apiUrl || args.registry || getApiUrl()).replace(/\/+$/, "");
   const authHeaders = getAuthHeaders();
 
   const res = await fetch(`${apiUrl}/api/v1/users/me/signing-keys/${args.id}/revoke`, {
@@ -571,7 +577,7 @@ async function handleSetPolicy(args: KeysPolicyArgs): Promise<void> {
     process.exit(1);
   }
 
-  const apiUrl = (args.registry || getApiUrl()).replace(/\/+$/, "");
+  const apiUrl = (args.apiUrl || args.registry || getApiUrl()).replace(/\/+$/, "");
   const authHeaders = getAuthHeaders();
   const strict = args.mode === "strict";
 

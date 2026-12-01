@@ -334,7 +334,7 @@ test("RLVR Hub durable store, Ed25519 signing, async eval jobs, and public expor
 
         // Also verify CAD environment export
         const cadRes = await request(app).get(
-          `/api/v1/rlvr/envs/ansatz/cantilever-sensor-bracket/export?format=${fmt}`,
+          `/api/v1/rlvr/envs/modelscript/cantilever-sensor-bracket/export?format=${fmt}`,
         );
         assert.equal(cadRes.status, 200);
         assert.equal(cadRes.body.format, fmt);

@@ -3,11 +3,15 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
+  clampSandboxTimeoutMs,
   classifyDiagnostic,
   formatDiagnosticText,
+  getMaxSandboxTimeoutMs,
   getSandboxMemoryBytes,
+  MAX_SANDBOX_TIMEOUT_MS,
   McpMemoryLimitError,
   McpTimeoutError,
+  MIN_SANDBOX_TIMEOUT_MS,
   runInSandbox,
   SANDBOX_ERROR_CATALOG,
   withSandbox,
@@ -294,13 +298,68 @@ describe("Deterministic MCP Execution Sandbox Suite", () => {
         () => ({ timeoutMs: 5000 }),
       );
 
-      // Invoke with overriding timeoutMs: 50ms
+      // Invoke with overriding timeoutMs: 50ms (clamped up to 100ms, still times out before 300ms)
       const res = await toolHandler({ timeoutMs: 50 });
       assert.ok(res.isError);
       assert.ok(res.diagnostic);
       assert.equal(res.diagnostic.code, "M6017");
       assert.ok(res.content[0]?.text.includes("M6017"));
       assert.ok(res.content[0]?.text.includes("sim_timeout_tool"));
+    });
+
+    it("clamps caller-supplied timeoutMs and timeoutSec to [100, MAX_SANDBOX_TIMEOUT_MS]", async () => {
+      const prevEnv = process.env["MSX_MCP_MAX_TIMEOUT_MS"];
+      delete process.env["MSX_MCP_MAX_TIMEOUT_MS"];
+      try {
+        assert.equal(MIN_SANDBOX_TIMEOUT_MS, 100);
+        assert.equal(MAX_SANDBOX_TIMEOUT_MS, 60_000);
+        assert.equal(getMaxSandboxTimeoutMs(), 60_000);
+
+        assert.equal(clampSandboxTimeoutMs(0), 100);
+        assert.equal(clampSandboxTimeoutMs(-500), 100);
+        assert.equal(clampSandboxTimeoutMs(50), 100);
+        assert.equal(clampSandboxTimeoutMs(10_000_000), 60_000);
+        assert.equal(clampSandboxTimeoutMs(Number.POSITIVE_INFINITY), 60_000);
+        assert.equal(clampSandboxTimeoutMs(Number.NaN), undefined);
+
+        // A task taking 120ms succeeds even if caller asks for timeoutMs: 1 (clamped to 100ms? No: 150ms > 100ms; let's test 60ms succeeds when timeoutMs: 1 is clamped to 100ms!)
+        const fastHandler = withSandbox("clamp_min_tool", async () => {
+          await new Promise((resolve) => setTimeout(resolve, 60));
+          return { content: [{ type: "text" as const, text: "completed" }] };
+        });
+        const fastRes = await fastHandler({ timeoutMs: 1 });
+        assert.ok(
+          !("isError" in fastRes && fastRes.isError),
+          "60ms task must not timeout when 1ms is clamped to 100ms",
+        );
+
+        // MSX_MCP_MAX_TIMEOUT_MS configures and safely clamps upper bound
+        process.env["MSX_MCP_MAX_TIMEOUT_MS"] = "150";
+        assert.equal(getMaxSandboxTimeoutMs(), 150);
+        assert.equal(clampSandboxTimeoutMs(999_999), 150);
+
+        const cappedHandler = withSandbox("clamp_max_tool", async () => {
+          await new Promise((resolve) => setTimeout(resolve, 300));
+          return { content: [{ type: "text" as const, text: "done" }] };
+        });
+        const cappedRes = await cappedHandler({ timeoutSec: 999 });
+        assert.ok(cappedRes.isError);
+        assert.equal(cappedRes.diagnostic?.code, "M6017");
+
+        // Invalid or extreme MSX_MCP_MAX_TIMEOUT_MS values are safely handled
+        process.env["MSX_MCP_MAX_TIMEOUT_MS"] = "invalid";
+        assert.equal(getMaxSandboxTimeoutMs(), 60_000);
+        process.env["MSX_MCP_MAX_TIMEOUT_MS"] = "10";
+        assert.equal(getMaxSandboxTimeoutMs(), 100);
+        process.env["MSX_MCP_MAX_TIMEOUT_MS"] = "999999999999";
+        assert.equal(getMaxSandboxTimeoutMs(), 3_600_000);
+      } finally {
+        if (prevEnv === undefined) {
+          delete process.env["MSX_MCP_MAX_TIMEOUT_MS"];
+        } else {
+          process.env["MSX_MCP_MAX_TIMEOUT_MS"] = prevEnv;
+        }
+      }
     });
   });
 });

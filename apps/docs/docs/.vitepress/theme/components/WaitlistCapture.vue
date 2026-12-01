@@ -1,7 +1,28 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useNetworkOrigin } from "../util/network";
+
+interface TurnstileApi {
+  render: (
+    container: HTMLElement,
+    options: {
+      sitekey: string;
+      callback: (token: string) => void;
+      "expired-callback"?: () => void;
+      "error-callback"?: () => void;
+      theme?: "auto" | "light" | "dark";
+    },
+  ) => string;
+  reset: (widgetId?: string) => void;
+  remove: (widgetId?: string) => void;
+}
+
+declare global {
+  interface Window {
+    turnstile?: TurnstileApi;
+  }
+}
 
 const props = withDefaults(
   defineProps<{
@@ -18,7 +39,7 @@ const props = withDefaults(
     defaultPlan: "early-access",
     heading: "Request early access or share feedback",
     description:
-      "Leave your work or academic email and what you are modeling. We review requests continuously and send invitations to modelscript.net.",
+      "Leave your work or academic email and what you are modeling. Your message is emailed directly to the ModelScript team — we don't store form submissions in a database.",
     submitLabel: "Join Early Access",
   },
 );
@@ -41,6 +62,13 @@ const utmSource = ref("");
 const utmMedium = ref("");
 const utmCampaign = ref("");
 
+const turnstileSiteKey = ref<string>(
+  ((import.meta as unknown as { env?: Record<string, string | undefined> }).env?.VITE_TURNSTILE_SITE_KEY || "").trim(),
+);
+const captchaToken = ref("");
+const turnstileContainerRef = ref<HTMLElement | null>(null);
+let turnstileWidgetId: string | undefined;
+
 const submitting = ref(false);
 const successMessage = ref("");
 const errorMessage = ref("");
@@ -52,12 +80,88 @@ watch(
   },
 );
 
-onMounted(() => {
-  if (typeof window !== "undefined") {
-    const params = new URLSearchParams(window.location.search);
-    utmSource.value = params.get("utm_source") ?? "";
-    utmMedium.value = params.get("utm_medium") ?? "";
-    utmCampaign.value = params.get("utm_campaign") ?? "";
+function renderTurnstileWidget(): void {
+  if (typeof window === "undefined") return;
+  const sitekey = turnstileSiteKey.value;
+  const container = turnstileContainerRef.value;
+  if (!sitekey || !container || !window.turnstile || turnstileWidgetId) return;
+
+  turnstileWidgetId = window.turnstile.render(container, {
+    sitekey,
+    theme: "auto",
+    callback: (token: string) => {
+      captchaToken.value = token;
+      if (errorMessage.value.toLowerCase().includes("captcha")) {
+        errorMessage.value = "";
+      }
+    },
+    "expired-callback": () => {
+      captchaToken.value = "";
+    },
+    "error-callback": () => {
+      captchaToken.value = "";
+    },
+  });
+}
+
+function loadTurnstileScript(): void {
+  if (typeof window === "undefined" || !turnstileSiteKey.value) return;
+  if (window.turnstile) {
+    void nextTick(renderTurnstileWidget);
+    return;
+  }
+  const existing = document.querySelector<HTMLScriptElement>(
+    'script[src^="https://challenges.cloudflare.com/turnstile/v0/api.js"]',
+  );
+  if (existing) {
+    existing.addEventListener("load", () => void nextTick(renderTurnstileWidget), { once: true });
+    return;
+  }
+  const script = document.createElement("script");
+  script.src = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
+  script.async = true;
+  script.defer = true;
+  script.onload = () => void nextTick(renderTurnstileWidget);
+  document.head.appendChild(script);
+}
+
+onMounted(async () => {
+  if (typeof window === "undefined") return;
+
+  const params = new URLSearchParams(window.location.search);
+  utmSource.value = params.get("utm_source") ?? "";
+  utmMedium.value = params.get("utm_medium") ?? "";
+  utmCampaign.value = params.get("utm_campaign") ?? "";
+
+  if (!turnstileSiteKey.value) {
+    try {
+      const cfgUrl = `${networkOrigin.value.replace(/\/$/, "")}/api/v1/waitlist/config`;
+      const res = await fetch(cfgUrl);
+      if (res.ok) {
+        const cfg = (await res.json()) as { turnstileEnabled?: boolean; turnstileSiteKey?: string };
+        if (cfg.turnstileEnabled && cfg.turnstileSiteKey) {
+          turnstileSiteKey.value = cfg.turnstileSiteKey.trim();
+        }
+      }
+    } catch {
+      // Ignore config fetch failure; server will enforce Turnstile when configured
+    }
+  }
+
+  if (turnstileSiteKey.value) {
+    await nextTick();
+    loadTurnstileScript();
+  }
+});
+
+onBeforeUnmount(() => {
+  if (typeof window !== "undefined" && window.turnstile && turnstileWidgetId) {
+    try {
+      window.turnstile.remove(turnstileWidgetId);
+    } catch {
+      // ignore
+    }
+    turnstileWidgetId = undefined;
   }
 });
 
@@ -86,6 +190,17 @@ const mailtoFallback = computed(() => {
   return `mailto:sales@modelscript.org?subject=${encodeURIComponent(subject)}`;
 });
 
+function resetCaptcha(): void {
+  captchaToken.value = "";
+  if (typeof window !== "undefined" && window.turnstile && turnstileWidgetId) {
+    try {
+      window.turnstile.reset(turnstileWidgetId);
+    } catch {
+      // ignore
+    }
+  }
+}
+
 async function handleSubmit(): Promise<void> {
   errorMessage.value = "";
   successMessage.value = "";
@@ -96,9 +211,14 @@ async function handleSubmit(): Promise<void> {
     return;
   }
 
+  if (turnstileSiteKey.value && !captchaToken.value) {
+    errorMessage.value = "Please complete the CAPTCHA verification first.";
+    return;
+  }
+
   submitting.value = true;
   try {
-    const endpoint = `${networkOrigin.value.replace(/\/$/, "")}/api/v1/waitlist/apply`;
+    const endpoint = `${networkOrigin.value.replace(/\/$/, "")}/api/v1/waitlist/inquiry`;
     const res = await fetch(endpoint, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -114,20 +234,23 @@ async function handleSubmit(): Promise<void> {
         utmMedium: utmMedium.value || undefined,
         utmCampaign: utmCampaign.value || undefined,
         website: website.value || undefined,
+        captchaToken: captchaToken.value || undefined,
       }),
     });
 
     const data = (await res.json().catch(() => ({}))) as { message?: string; error?: string };
     if (!res.ok) {
-      errorMessage.value = data.error || "Could not submit your request. Please try again.";
+      resetCaptcha();
+      errorMessage.value = data.error || "Could not send your request. Please try again.";
       return;
     }
 
     successMessage.value =
       data.message ||
-      "You're on the list! We review requests continuously and will follow up at your email.";
+      "Thanks! Your request has been sent to the ModelScript team — we'll reply to your email shortly.";
     emit("submitted", { email: trimmedEmail, plan: plan.value });
   } catch {
+    resetCaptcha();
     errorMessage.value = "Could not reach modelscript.net right now. You can also email sales@modelscript.org directly.";
   } finally {
     submitting.value = false;
@@ -138,39 +261,42 @@ async function handleSubmit(): Promise<void> {
 <template>
   <div class="ms-waitlist" :class="`ms-waitlist--${mode}`">
     <template v-if="mode === 'inline'">
-      <form v-if="!successMessage" class="ms-waitlist-inline" @submit.prevent="handleSubmit">
-        <input
-          v-model="website"
-          type="text"
-          name="website"
-          tabindex="-1"
-          autocomplete="off"
-          class="ms-hp"
-          aria-hidden="true"
-        />
-        <label class="ms-sr-only" for="ms-inline-email">Work or academic email</label>
-        <input
-          id="ms-inline-email"
-          v-model="email"
-          type="email"
-          required
-          autocomplete="email"
-          placeholder="you@company.com or .edu"
-          class="ms-input"
-          :disabled="submitting"
-        />
-        <label class="ms-sr-only" for="ms-inline-discipline">Primary domain</label>
-        <select
-          id="ms-inline-discipline"
-          v-model="discipline"
-          class="ms-select"
-          :disabled="submitting"
-        >
-          <option v-for="d in disciplines" :key="d" :value="d">{{ d }}</option>
-        </select>
-        <button type="submit" class="ms-submit" :disabled="submitting">
-          {{ submitting ? "Submitting…" : submitLabel }}
-        </button>
+      <form v-if="!successMessage" class="ms-waitlist-inline-wrap" @submit.prevent="handleSubmit">
+        <div class="ms-waitlist-inline">
+          <input
+            v-model="website"
+            type="text"
+            name="website"
+            tabindex="-1"
+            autocomplete="off"
+            class="ms-hp"
+            aria-hidden="true"
+          />
+          <label class="ms-sr-only" for="ms-inline-email">Work or academic email</label>
+          <input
+            id="ms-inline-email"
+            v-model="email"
+            type="email"
+            required
+            autocomplete="email"
+            placeholder="you@company.com or .edu"
+            class="ms-input"
+            :disabled="submitting"
+          />
+          <label class="ms-sr-only" for="ms-inline-discipline">Primary domain</label>
+          <select
+            id="ms-inline-discipline"
+            v-model="discipline"
+            class="ms-select"
+            :disabled="submitting"
+          >
+            <option v-for="d in disciplines" :key="d" :value="d">{{ d }}</option>
+          </select>
+          <button type="submit" class="ms-submit" :disabled="submitting">
+            {{ submitting ? "Sending…" : submitLabel }}
+          </button>
+        </div>
+        <div v-if="turnstileSiteKey" ref="turnstileContainerRef" class="ms-turnstile" />
       </form>
       <p v-if="successMessage" class="ms-status ms-status--ok" role="status">{{ successMessage }}</p>
       <p v-else-if="errorMessage" class="ms-status ms-status--err" role="alert">
@@ -268,6 +394,8 @@ async function handleSubmit(): Promise<void> {
           />
         </div>
 
+        <div v-if="turnstileSiteKey" ref="turnstileContainerRef" class="ms-turnstile" />
+
         <p v-if="errorMessage" class="ms-status ms-status--err" role="alert">
           {{ errorMessage }}
           <a :href="mailtoFallback">Email sales@modelscript.org</a>
@@ -275,10 +403,10 @@ async function handleSubmit(): Promise<void> {
 
         <div class="ms-form-footer">
           <button type="submit" class="ms-submit" :disabled="submitting">
-            {{ submitting ? "Submitting…" : submitLabel }}
+            {{ submitting ? "Sending…" : submitLabel }}
           </button>
           <span class="ms-hint">
-            Prefer email? <a :href="mailtoFallback">sales@modelscript.org</a>
+            Emailed directly (not stored in a DB). Prefer email? <a :href="mailtoFallback">sales@modelscript.org</a>
           </span>
         </div>
       </form>
@@ -330,6 +458,12 @@ async function handleSubmit(): Promise<void> {
   line-height: 1.5;
 }
 
+.ms-waitlist-inline-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
 .ms-waitlist-inline {
   display: flex;
   flex-wrap: wrap;
@@ -351,6 +485,10 @@ async function handleSubmit(): Promise<void> {
   display: flex;
   flex-direction: column;
   gap: 14px;
+}
+
+.ms-turnstile {
+  min-height: 65px;
 }
 
 .ms-row {

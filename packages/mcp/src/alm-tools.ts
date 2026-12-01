@@ -22,6 +22,7 @@ import {
 import fs from "node:fs";
 import path from "node:path";
 import { z } from "zod";
+import { isPathInsideRoot, resolveWorkspacePath } from "./tools/shared.js";
 import type { ServerContext } from "./types.js";
 
 async function loadLocalAlmArtifacts(workspaceDir: string): Promise<{
@@ -29,9 +30,10 @@ async function loadLocalAlmArtifacts(workspaceDir: string): Promise<{
   manifest: ReturnType<typeof parseModelScriptYaml>;
   artifactsByPackage: Record<string, AlmArtifact[]>;
 }> {
-  const manifestPath = path.join(workspaceDir, MANIFEST_FILENAME);
+  const safeWorkspaceDir = resolveWorkspacePath(workspaceDir);
+  const manifestPath = resolveWorkspacePath(path.join(safeWorkspaceDir, MANIFEST_FILENAME));
   if (!fs.existsSync(manifestPath)) {
-    throw new Error(`${MANIFEST_FILENAME} not found in ${workspaceDir}`);
+    throw new Error(`${MANIFEST_FILENAME} not found in ${safeWorkspaceDir}`);
   }
   const manifest = parseModelScriptYaml(fs.readFileSync(manifestPath, "utf-8"), manifestPath);
   const artifactsByPackage: Record<string, AlmArtifact[]> = {};
@@ -41,15 +43,22 @@ async function loadLocalAlmArtifacts(workspaceDir: string): Promise<{
     const norm = normalizeRemoteDependency(depSpec);
     if (!norm) continue;
 
-    const dir = norm.materialize
-      ? path.resolve(workspaceDir, norm.materialize)
-      : path.join(workspaceDir, PACKAGES_DIR, ...pkgName.split("/"));
+    const rawDir = norm.materialize
+      ? path.resolve(safeWorkspaceDir, norm.materialize)
+      : path.join(safeWorkspaceDir, PACKAGES_DIR, ...pkgName.split("/"));
+    const dir = resolveWorkspacePath(rawDir);
+    if (!isPathInsideRoot(safeWorkspaceDir, dir)) {
+      throw new Error(
+        `Access denied: materialized path '${norm.materialize ?? pkgName}' resolves outside workspace directory.`,
+      );
+    }
 
     const items: AlmArtifact[] = [];
     if (fs.existsSync(dir)) {
       for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
         if (!entry.isFile() || (!entry.name.endsWith(".sysml") && !entry.name.endsWith(".ms"))) continue;
-        const content = fs.readFileSync(path.join(dir, entry.name), "utf-8");
+        const itemPath = resolveWorkspacePath(path.join(dir, entry.name));
+        const content = fs.readFileSync(itemPath, "utf-8");
         const parsed = await parseMaterializedExternalItems(content);
         for (const p of parsed) {
           items.push({
@@ -84,7 +93,7 @@ export function registerAlmTools(server: McpServer, ctx: ServerContext): void {
       packageName: z.string().optional().describe("Optional remote package name filter (e.g. '@reqs/battery-safety')"),
     },
     async ({ workspaceDir, packageName }) => {
-      const dir = workspaceDir ? path.resolve(workspaceDir) : defaultCwd();
+      const dir = resolveWorkspacePath(workspaceDir ? workspaceDir : defaultCwd());
       const { artifactsByPackage } = await loadLocalAlmArtifacts(dir);
       const filtered = packageName ? { [packageName]: artifactsByPackage[packageName] ?? [] } : artifactsByPackage;
       return {
@@ -101,7 +110,7 @@ export function registerAlmTools(server: McpServer, ctx: ServerContext): void {
       gitBranch: z.string().optional().describe("Current Git branch name for protected-branch baseline checks"),
     },
     async ({ workspaceDir, gitBranch }) => {
-      const dir = workspaceDir ? path.resolve(workspaceDir) : defaultCwd();
+      const dir = resolveWorkspacePath(workspaceDir ? workspaceDir : defaultCwd());
       const { manifest, artifactsByPackage } = await loadLocalAlmArtifacts(dir);
       const diagnostics = lintAlmWorkspace({
         manifest,
@@ -135,7 +144,7 @@ export function registerAlmTools(server: McpServer, ctx: ServerContext): void {
       workspaceDir: z.string().optional().describe("Workspace directory containing modelscript.yaml"),
     },
     async ({ query, workspaceDir }) => {
-      const dir = workspaceDir ? path.resolve(workspaceDir) : defaultCwd();
+      const dir = resolveWorkspacePath(workspaceDir ? workspaceDir : defaultCwd());
       const { artifactsByPackage } = await loadLocalAlmArtifacts(dir);
       const needle = query.toLowerCase();
       const hits: Array<{

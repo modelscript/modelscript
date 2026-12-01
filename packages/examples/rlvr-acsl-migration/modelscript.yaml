@@ -1,4 +1,4 @@
-name: ansatz/acsl-thermal-migration
+name: modelscript/acsl-thermal-migration
 version: "1.0.0"
 description: "Multi-turn Legacy ACSL-to-Modelica Back-to-Back (B2B) migration RLVR environment: 1970s/1980s ACSL continuous thermal lump migrated to acausal Modelica with hidden ambient step B2B trajectory RMSE equivalence and dimensional/passivity oracles."
 license: AGPL-3.0-or-later

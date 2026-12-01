@@ -124,9 +124,8 @@ const TermsPage = lazyWithRetry(() => import("./pages/TermsPage"));
 const VerifyEmailPage = lazyWithRetry(() => import("./pages/VerifyEmailPage"));
 const TemplateDetailPage = lazyWithRetry(() => import("./pages/TemplateDetailPage"));
 const WorkspacePage = lazyWithRetry(() => import("./pages/WorkspacePage"));
-const OrganizationPage = lazyWithRetry(() => import("./pages/OrganizationPage"));
 const SpaceChatPage = lazyWithRetry(() => import("./pages/SpaceChatPage"));
-const SpacePage = lazyWithRetry(() => import("./pages/SpacePage"));
+const NamespaceItemPage = lazyWithRetry(() => import("./pages/NamespaceItemPage"));
 const SpacesExplorePage = lazyWithRetry(() => import("./pages/SpacesExplorePage"));
 
 function isModelScriptRoute(pathname: string): boolean {
@@ -319,11 +318,6 @@ function GlobalModals() {
   );
 }
 
-function PreserveParamsNavigate({ to }: { to: string }) {
-  const location = useLocation();
-  return <Navigate to={`${to}${location.search}${location.hash}`} replace />;
-}
-
 function IdeFallbackNavigate() {
   const location = useLocation();
   const params = useParams<{
@@ -341,15 +335,6 @@ function IdeFallbackNavigate() {
   }
   const qs = searchParams.toString();
   return <Navigate to={`/editor${qs ? `?${qs}` : ""}${location.hash}`} replace />;
-}
-
-function LegacyUserRedirect() {
-  const { username } = useParams<{ username?: string | undefined }>();
-  const location = useLocation();
-  const cleanUsername = (username ? decodeURIComponent(username) : "").replace(/^@/, "");
-  const subPath = location.pathname.replace(new RegExp(`^/users/${username || ""}`), "");
-  const target = `/@${cleanUsername}${subPath}${location.search}${location.hash}`;
-  return <Navigate to={target} replace />;
 }
 
 function UserRootRouteGuard({ element }: { element: React.ReactElement }) {
@@ -626,7 +611,6 @@ function App() {
                     <Route path="/login" element={<LoginPage />} />
                     <Route path="/logout" element={<LogoutPage />} />
                     <Route path="/signup" element={<SignupPage />} />
-                    <Route path="/onboarding" element={<Navigate to="/home?tour=1" replace />} />
                     <Route path="/terms" element={<TermsPage />} />
                     <Route path="/privacy" element={<PrivacyPage />} />
                     <Route path="/cookies" element={<CookiesPage />} />
@@ -660,7 +644,6 @@ function App() {
                           user ? <HomeFeedPage /> : <Navigate to={justLoggedOut ? "/logout" : "/explore"} replace />
                         }
                       />
-                      <Route path="/feed" element={<Navigate to="/home" replace />} />
                       <Route path="/explore" element={<ExplorePage />} />
                       <Route
                         path="/arena"
@@ -668,10 +651,6 @@ function App() {
                       />
                       <Route
                         path="/datasets"
-                        element={hasMlArena ? <DatasetsHubPage /> : <Navigate to="/explore" replace />}
-                      />
-                      <Route
-                        path="/recipes"
                         element={hasMlArena ? <DatasetsHubPage /> : <Navigate to="/explore" replace />}
                       />
                       <Route
@@ -724,16 +703,6 @@ function App() {
                           ) : (
                             <Navigate to={hasSpaces ? "/spaces" : "/explore"} replace />
                           )
-                        }
-                      />
-                      <Route path="/orgs/:slug" element={<OrganizationPage />} />
-                      <Route path="/s/:namespace/:spaceSlug" element={<SpacePage />} />
-                      <Route
-                        path="/inbox"
-                        element={
-                          <RequireAuth feature="your inbox">
-                            <NotificationsPage />
-                          </RequireAuth>
                         }
                       />
                       <Route
@@ -790,8 +759,6 @@ function App() {
                         path="/studio/:templateId"
                         element={hasIde ? <IdeWorkspacePage /> : <IdeFallbackNavigate />}
                       />
-                      <Route path="/ide" element={<PreserveParamsNavigate to="/studio" />} />
-                      <Route path="/ide/:templateId" element={<PreserveParamsNavigate to="/studio" />} />
 
                       {/* Repositories */}
                       <Route
@@ -800,10 +767,6 @@ function App() {
                       />
                       <Route
                         path="/repos/:provider/:namespace/:project/studio"
-                        element={hasRepos && hasIde ? <IdeWorkspacePage /> : <IdeFallbackNavigate />}
-                      />
-                      <Route
-                        path="/repos/:provider/:namespace/:project/ide"
                         element={hasRepos && hasIde ? <IdeWorkspacePage /> : <IdeFallbackNavigate />}
                       />
                       <Route
@@ -836,20 +799,6 @@ function App() {
                       />
                       <Route
                         path="/jobs/:id"
-                        element={hasCae ? <ScriptDetailPage /> : <Navigate to="/packages" replace />}
-                      />
-
-                      {/* Legacy /scripts alias routes */}
-                      <Route
-                        path="/scripts"
-                        element={hasCae ? <Navigate to="/jobs" replace /> : <Navigate to="/packages" replace />}
-                      />
-                      <Route
-                        path="/scripts/templates/:id"
-                        element={hasCae ? <TemplateDetailPage /> : <Navigate to="/packages" replace />}
-                      />
-                      <Route
-                        path="/scripts/:id"
                         element={hasCae ? <ScriptDetailPage /> : <Navigate to="/packages" replace />}
                       />
 
@@ -887,15 +836,7 @@ function App() {
                           </RequireAuth>
                         }
                       />
-                      <Route path="/p/:id" element={<PostDetailPage />} />
                       <Route path="/posts/:id" element={<PostDetailPage />} />
-                      {/* Backward-compatible redirects: /users/:username -> /@:username */}
-                      <Route path="/users/:username" element={<LegacyUserRedirect />} />
-                      <Route path="/users/:username/about" element={<LegacyUserRedirect />} />
-                      <Route path="/users/:username/status/:id" element={<LegacyUserRedirect />} />
-                      <Route path="/users/:username/status/:id/activity" element={<LegacyUserRedirect />} />
-                      <Route path="/users/:username/followers" element={<LegacyUserRedirect />} />
-                      <Route path="/users/:username/following" element={<LegacyUserRedirect />} />
 
                       {/* Canonical user profile, org container, and space routes with '@' guard */}
                       <Route path="/:username" element={<UserRootRouteGuard element={<ProfilePage />} />} />
@@ -910,7 +851,18 @@ function App() {
                       />
                       <Route path="/:username/followers" element={<UserRootRouteGuard element={<FollowersPage />} />} />
                       <Route path="/:username/following" element={<UserRootRouteGuard element={<FollowingPage />} />} />
-                      <Route path="/:namespace/:spaceSlug" element={<UserRootRouteGuard element={<SpacePage />} />} />
+                      <Route
+                        path="/:namespace/:spaceSlug"
+                        element={<UserRootRouteGuard element={<NamespaceItemPage />} />}
+                      />
+                      <Route
+                        path="/:namespace/:spaceSlug/:version"
+                        element={<UserRootRouteGuard element={<PackageDetailPage />} />}
+                      />
+                      <Route
+                        path="/:namespace/:spaceSlug/:version/classes/:className"
+                        element={<UserRootRouteGuard element={<PackageDetailPage />} />}
+                      />
                       <Route path="*" element={<NotFoundPage />} />
                     </Route>
                   </Routes>

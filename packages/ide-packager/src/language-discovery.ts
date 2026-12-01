@@ -89,6 +89,11 @@ export interface DiscoveredUiToolbarButton {
   featureFlag?: string | undefined;
 }
 
+export interface SemanticLegendSpec {
+  tokenTypes: string[];
+  tokenModifiers: string[];
+}
+
 export interface DiscoveredLanguageManifestEntry {
   id: string;
   name: string;
@@ -99,6 +104,7 @@ export interface DiscoveredLanguageManifestEntry {
   wasm?: string | undefined;
   syntaxNames?: string[] | undefined;
   fieldNames?: Record<string, number> | undefined;
+  semanticLegend?: SemanticLegendSpec | undefined;
   lineComment?: string | undefined;
   blockComment?: { open: string; close: string } | undefined;
 }
@@ -249,6 +255,7 @@ export async function discoverSingleLanguage(langDir: string): Promise<Discovere
 
   let syntaxNames: string[] | undefined;
   let fieldNames: Record<string, number> | undefined;
+  let semanticLegend: SemanticLegendSpec | undefined;
   const foundBindings = bindingsCandidates.find(fs.existsSync);
   if (foundBindings) {
     wasmAssets.push({
@@ -265,10 +272,17 @@ export async function discoverSingleLanguage(langDir: string): Promise<Discovere
       if (rawFieldNames && typeof rawFieldNames === "object" && Object.keys(rawFieldNames).length > 0) {
         fieldNames = rawFieldNames as Record<string, number>;
       }
+      const rawLegend = mod?.["semanticLegend"] as SemanticLegendSpec | undefined;
+      if (rawLegend && Array.isArray(rawLegend.tokenTypes) && rawLegend.tokenTypes.length > 0) {
+        semanticLegend = {
+          tokenTypes: [...rawLegend.tokenTypes],
+          tokenModifiers: Array.isArray(rawLegend.tokenModifiers) ? [...rawLegend.tokenModifiers] : [],
+        };
+      }
     } catch {
       // Fallback to regex extraction
     }
-    if (!syntaxNames || !fieldNames) {
+    if (!syntaxNames || !fieldNames || !semanticLegend) {
       try {
         const content = fs.readFileSync(foundBindings, "utf-8");
         if (!syntaxNames) {
@@ -281,6 +295,18 @@ export async function discoverSingleLanguage(langDir: string): Promise<Discovere
           const mf = content.match(/FIELD_NAMES\s*=\s*(?:typeof\s*)?(\{[\s\S]*?\})\s*!==/);
           if (mf) {
             fieldNames = JSON.parse(mf[1]!);
+          }
+        }
+        if (!semanticLegend) {
+          const ml = content.match(/semanticLegend\s*=\s*(\{[^\n]+\})/);
+          if (ml) {
+            const parsed = JSON.parse(ml[1]!) as Partial<SemanticLegendSpec>;
+            if (Array.isArray(parsed.tokenTypes) && parsed.tokenTypes.length > 0) {
+              semanticLegend = {
+                tokenTypes: parsed.tokenTypes,
+                tokenModifiers: Array.isArray(parsed.tokenModifiers) ? parsed.tokenModifiers : [],
+              };
+            }
           }
         }
       } catch {
@@ -419,6 +445,7 @@ export async function discoverSingleLanguage(langDir: string): Promise<Discovere
     wasm: wasmFileName,
     syntaxNames,
     fieldNames,
+    ...(semanticLegend ? { semanticLegend } : {}),
     lineComment: lang.lineComment,
     blockComment: lang.blockComment,
   };

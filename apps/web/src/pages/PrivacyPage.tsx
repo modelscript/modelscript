@@ -35,7 +35,7 @@ export default function PrivacyPage() {
     <LegalLayout
       activeDoc="privacy"
       title="Privacy & Data Sovereignty Policy"
-      subtitle={`How ${brandName} protects your personal data, engineering models, and telemetry with zero third-party trackers, in-memory HMAC analytics, and full GDPR/CCPA portability.`}
+      subtitle={`How ${brandName} handles account data, public engineering models, and telemetry with zero third-party ad trackers, in-memory HMAC analytics, and full GDPR/CCPA portability (confidential model and telemetry isolation applies to self-hosted and Enterprise deployments).`}
       icon={<ShieldCheckIcon size={32} />}
       toc={PRIVACY_TOC}
       customMarkdown={branding.customPrivacyMarkdown}
@@ -65,8 +65,8 @@ export default function PrivacyPage() {
               </td>
               <td>
                 Username, email address (plus canonicalized anti-Sybil hash), bcrypt password hash, optional TOTP 2FA
-                secret, RSA-2048 ActivityPub actor keypair, and optional profile fields (bio, institution, verified
-                ORCID URI).
+                secret, RSA-2048 / Ed25519 ActivityPub actor keypair, registration IP address (cleared upon account
+                erasure), and optional profile fields (bio, institution, verified ORCID URI).
               </td>
               <td>
                 Account authentication, Sybil/abuse prevention, and federated identity verification (Art. 6(1)(b)
@@ -109,7 +109,8 @@ export default function PrivacyPage() {
               </td>
               <td>
                 Executing operational digital twin monitoring and co-simulation workloads; treated as confidential
-                industrial data (Art. 6(1)(b) Contract).
+                industrial data only in self-hosted and Enterprise deployments (public hosted instances carry no
+                expectation of privacy per Section 5) (Art. 6(1)(b) Contract).
               </td>
             </tr>
             <tr>
@@ -134,8 +135,23 @@ export default function PrivacyPage() {
                 addresses in the security audit trail, chained with SHA-256 integrity hashes.
               </td>
               <td>
-                Intrusion detection, rate-limiting, and regulatory compliance; automatically purged after 30 days (Art.
-                6(1)(c) &amp; Art. 6(1)(f)).
+                Intrusion detection, rate-limiting, and regulatory compliance; raw IP addresses are automatically
+                redacted to cryptographic tokens (<InlineCode>REDACTED:&lt;hash&gt;</InlineCode>) after 30 days while
+                preserving the SHA-256 audit chain (Art. 6(1)(c) &amp; Art. 6(1)(f)).
+              </td>
+            </tr>
+            <tr>
+              <td>
+                <strong>Waitlist &amp; Client Crash Diagnostics</strong>
+              </td>
+              <td>
+                Waitlist/evaluation submissions (email, name, organization, discipline, statement, optional UTM
+                parameters, submitting IP) and bounded browser crash beacons (
+                <InlineCode>/api/v1/analytics/client-error</InlineCode>, without persisting client IPs).
+              </td>
+              <td>
+                Evaluating onboarding requests, anti-spam rate-limiting, and improving browser/WASM stability (Art.
+                6(1)(b) &amp; Art. 6(1)(f)).
               </td>
             </tr>
             <tr>
@@ -301,71 +317,48 @@ export default function PrivacyPage() {
         </ul>
       </LegalSection>
 
-      {/* 5. Engineering Model Sovereignty, AI & Model Context Protocol (MCP) Policy */}
+      {/* 5. Public Content, No Expectation of Privacy & AI */}
       <LegalSection id="model-sovereignty">
-        <h2>5. Engineering Model Sovereignty, AI &amp; Model Context Protocol (MCP) Governance</h2>
+        <h2>5. No Expectation of Privacy &amp; AI Usage</h2>
         <TldrBox>
           <p style={{ margin: 0 }}>
-            <strong>In Plain English:</strong> Your private repositories, Modelica/SysML models, and simulation results
-            belong strictly to you. {brandName} never trains AI or surrogate models on private repositories.
+            <strong>In Plain English:</strong> There is no expectation of privacy on {brandName}. Anything you submit,
+            publish, or run on this instance should be treated as public and may be used to operate and improve
+            ModelScript, including training AI or surrogate models.
           </p>
         </TldrBox>
         <ul>
           <li>
-            <strong>Client-Side WebAssembly Execution:</strong> Interactive parsing (
-            <InlineCode>parser.wasm</InlineCode>), DAE flattening, and in-browser numerical simulations execute locally
-            within your browser&rsquo;s isolated WebAssembly linear memory arena without transmitting private scratchpad
-            models to third parties.
+            <strong>No Expectation of Privacy:</strong> Anything you submit, publish, or run on{" "}
+            <strong>{brandName}</strong> should be treated as public and may be stored, indexed (including in{" "}
+            <InlineCode>llms.txt</InlineCode>), federated, and used to operate and improve ModelScript, including
+            training AI or surrogate models. Do not submit confidential or sensitive information.
           </li>
           <li>
-            <strong>Private Repositories &amp; Workspaces:</strong> Private Git repositories, encrypted credentials, and
-            private cloud solver trajectories are accessible strictly to you and explicitly authorized collaborators.
-          </li>
-          <li>
-            <strong>No Unauthorized AI Training:</strong> <strong>{brandName}</strong> does not train foundation models
-            or public neural surrogates on private user repositories, private simulation traces, or direct messages.
-          </li>
-          <li>
-            <strong>
-              Hosted Model Context Protocol (MCP) Gateways (<InlineCode>/api/v1/mcp</InlineCode>):
-            </strong>{" "}
-            When AI agents connect via Server-Sent Events (SSE) or client-side stdio MCP servers, operations execute
-            strictly within your authorized workspaces. Prompt contents and simulation outputs processed over MCP are
-            never retained to train upstream models.
-          </li>
-          <li>
-            <strong>Automated AI PR Reviews &amp; Composer AI:</strong> Pull request code reviews (
-            <InlineCode>/api/v1/repos/:id/reviews</InlineCode>) and workbench code synthesis operate under
-            zero-data-retention (ZDR) agreements in cloud environments. In Enterprise Appliance mode, all external AI
-            API calls are blocked; AI assistance runs strictly through private, self-hosted intranet models (such as
-            Ollama or vLLM).
-          </li>
-          <li>
-            <strong>
-              Public AI Mirrors &amp; <InlineCode>llms.txt</InlineCode>:
-            </strong>{" "}
-            Public package manifests, models, and open documentation are indexed into token-dense Markdown mirrors and{" "}
-            <InlineCode>llms.txt</InlineCode> catalogs for AI search crawlers. Private repositories and user accounts
-            are strictly excluded from AI search manifests and crawler endpoints.
+            <strong>AI &amp; Third-Party Providers:</strong> Hosted AI features (such as{" "}
+            <InlineCode>/api/v1/mcp</InlineCode> or <InlineCode>/api/v1/repos/:id/reviews</InlineCode>) and BYOK bots
+            may forward prompts and code context to configured upstream LLM providers under their respective terms.
           </li>
         </ul>
       </LegalSection>
 
-      {/* 6. Security Audit Logs & 30-Day Rotation */}
+      {/* 6. Security Audit Logs & 30-Day IP Redaction */}
       <LegalSection id="retention-security">
-        <h2>6. Security Audit Log Rotation (30-Day TTL) &amp; Regulatory Compliance Retention</h2>
+        <h2>6. Security Audit Log IP Redaction (30-Day TTL) &amp; Regulatory Compliance Retention</h2>
         <TldrBox>
           <p style={{ margin: 0 }}>
             <strong>In Plain English:</strong> Standard operational security logs are protected by a tamper-evident
-            SHA-256 hash chain and automatically purged after 30 days. Formal regulatory compliance dossiers (FDA 21 CFR
-            Part 11, NERC CIP) are retained as required by statutory law.
+            SHA-256 hash chain, and raw IP addresses are automatically redacted after 30 days. Formal regulatory
+            compliance dossiers (FDA 21 CFR Part 11, NERC CIP) are retained as required by statutory law.
           </p>
         </TldrBox>
         <ul>
           <li>
-            <strong>30-Day Automated Log Rotation:</strong> Operational security events, login attempts, sudo step-up
-            verifications, and moderation actions are retained for a maximum of <strong>30 days</strong>, after which
-            background maintenance routines permanently purge expired entries.
+            <strong>30-Day Automated IP Redaction:</strong> Raw client IP addresses in operational security events,
+            login attempts, sudo step-up verifications, and moderation actions are retained for a maximum of{" "}
+            <strong>30 days</strong>, after which background maintenance routines replace expired IP fields with a
+            redacted cryptographic token (<InlineCode>REDACTED:&lt;hash&gt;</InlineCode>) while preserving the
+            tamper-evident audit chain.
           </li>
           <li>
             <strong>Tamper-Evident SHA-256 Audit Chain:</strong> Every administrative and security audit entry links
@@ -421,7 +414,15 @@ export default function PrivacyPage() {
             are dispatched to federated ActivityPub peers.
           </li>
           <li>
-            <strong>Data Protection Inquiries:</strong> For additional GDPR, CCPA, or institutional data processing
+            <strong>Additional GDPR Rights &amp; International Transfers (Art. 7(3), 18, 21, 77):</strong> You may
+            request restriction of processing, object to processing based on legitimate interests, or withdraw consent
+            where applicable. EEA/UK users also have the right to lodge a complaint with their local Data Protection
+            Supervisory Authority. Where hosted infrastructure or subprocessors (such as Cloudflare, Stripe, or upstream
+            LLM APIs) process data internationally, transfers rely on Standard Contractual Clauses (SCCs) or equivalent
+            legal safeguards.
+          </li>
+          <li>
+            <strong>Privacy Contact:</strong> For additional GDPR, CCPA, or institutional Data Processing Addendum (DPA)
             inquiries, contact the instance operator at <a href={`mailto:${contactEmail}`}>{contactEmail}</a>.
           </li>
         </ul>

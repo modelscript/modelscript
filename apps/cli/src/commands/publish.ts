@@ -281,7 +281,7 @@ export const Publish: CommandModule<{}, PublishArgs> = {
 
     try {
       const API_URL = getApiUrl();
-      const endpoint = `${API_URL}/api/v1/libraries/${name}/${version}`;
+      const endpoint = `${API_URL}/api/v1/packages/${name}/${version}`;
 
       const headers: Record<string, string> = {
         "X-Content-SHA256": contentHash,
@@ -324,7 +324,7 @@ export const Publish: CommandModule<{}, PublishArgs> = {
       console.log(`⏳ Processing library (SVG generation + metadata extraction)...`);
 
       // Poll the status endpoint to show progress
-      const statusUrl = `${API_URL}/api/v1/libraries/${name}/${version}/status`;
+      const statusUrl = `${API_URL}/api/v1/packages/${name}/${version}/status`;
       let done = false;
 
       const MAX_POLL_ATTEMPTS = 150; // 5 minutes max

@@ -14,6 +14,7 @@ import {
   convertColor,
   convertPoint,
   convertSmoothPath,
+  EllipseClosure,
   evaluateCondition,
   FillPattern,
   formatUnit,
@@ -1447,15 +1448,19 @@ export async function buildDiagramData(
         const desiredCenterY =
           absHeight / 2 + (connCenterY - (componentTransform.csMidY ?? 0)) * componentTransform.scaleY;
 
+        const connFlipX = connectorTransform.scaleX < 0;
+        const connFlipY = connectorTransform.scaleY < 0;
+        const totalFlipX = Boolean(flipX) !== connFlipX;
+        const totalFlipY = Boolean(flipY) !== connFlipY;
         const hasOddFlip = Boolean(flipX) !== Boolean(flipY);
         const portAngle = hasOddFlip ? -connectorTransform.rotate : connectorTransform.rotate;
         const portIconChildren =
-          flipX || flipY
+          totalFlipX || totalFlipY
             ? [
                 {
                   tagName: "g",
                   attrs: {
-                    transform: `translate(${flipX ? portWidth : 0}, ${flipY ? portHeight : 0}) scale(${flipX ? -1 : 1}, ${flipY ? -1 : 1})`,
+                    transform: `translate(${totalFlipX ? portWidth : 0}, ${totalFlipY ? portHeight : 0}) scale(${totalFlipX ? -1 : 1}, ${totalFlipY ? -1 : 1})`,
                   },
                   children: [connectorMarkup],
                 },
@@ -2636,9 +2641,51 @@ function renderEllipseX6(graphicItem: IEllipse, defs: X6Markup[]): X6Markup {
   const [cx2, cy2] = convertPoint(graphicItem.extent?.[1], [100, 100]);
   const rx = computeWidth(graphicItem.extent) / 2;
   const ry = computeHeight(graphicItem.extent) / 2;
+  const cx = Math.min(cx1, cx2) + rx;
+  const cy = Math.min(cy1, cy2) + ry;
+
+  const startAngle = graphicItem.startAngle ?? 0;
+  const endAngle = graphicItem.endAngle ?? 360;
+  const deltaAngle = endAngle - startAngle;
+
+  if (Math.abs(deltaAngle) < 360 && Math.abs(deltaAngle) > 1e-6 && graphicItem.extent) {
+    const radStart = (startAngle * Math.PI) / 180;
+    const radEnd = (endAngle * Math.PI) / 180;
+    const xStart = cx + rx * Math.cos(radStart);
+    const yStart = cy - ry * Math.sin(radStart);
+    const xEnd = cx + rx * Math.cos(radEnd);
+    const yEnd = cy - ry * Math.sin(radEnd);
+    const largeArc = Math.abs(deltaAngle) > 180 ? 1 : 0;
+    const sweep = deltaAngle >= 0 ? 0 : 1;
+    const closure = graphicItem.closure ?? EllipseClosure.AUTOMATIC;
+    const hasFill = graphicItem.fillPattern !== undefined && graphicItem.fillPattern !== FillPattern.NONE;
+    const effectiveClosure =
+      closure === EllipseClosure.AUTOMATIC ? (hasFill ? EllipseClosure.RADIAL : EllipseClosure.NONE) : closure;
+    let d: string;
+    if (effectiveClosure === EllipseClosure.RADIAL) {
+      d = `M ${cx} ${cy} L ${xStart} ${yStart} A ${rx} ${ry} 0 ${largeArc} ${sweep} ${xEnd} ${yEnd} Z`;
+    } else if (effectiveClosure === EllipseClosure.CHORD) {
+      d = `M ${xStart} ${yStart} A ${rx} ${ry} 0 ${largeArc} ${sweep} ${xEnd} ${yEnd} Z`;
+    } else {
+      d = `M ${xStart} ${yStart} A ${rx} ${ry} 0 ${largeArc} ${sweep} ${xEnd} ${yEnd}`;
+    }
+    const shape: X6Markup = {
+      tagName: "path",
+      attrs: { d },
+    };
+    renderFilledShapeX6(shape, graphicItem, defs);
+    if (effectiveClosure === EllipseClosure.NONE && shape.attrs) {
+      shape.attrs["fill"] = "none";
+      if (typeof shape.attrs["style"] === "string") {
+        shape.attrs["style"] = shape.attrs["style"].replace(/fill\s*:[^;]+;?/gi, "fill: none !important;");
+      }
+    }
+    return shape;
+  }
+
   const shape: X6Markup = {
     tagName: "ellipse",
-    attrs: { cx: Math.min(cx1, cx2) + rx, cy: Math.min(cy1, cy2) + ry, rx, ry },
+    attrs: { cx, cy, rx, ry },
   };
   renderFilledShapeX6(shape, graphicItem, defs);
   return shape;
@@ -3255,6 +3302,11 @@ export function evaluateMacroExpression(
   const unitString = resolvedUnit ? " " + resolvedUnit : "";
 
   if (finalVal !== undefined && finalVal !== "") {
+    // Per Modelica Spec 18.6.5.5, enumeration values in `%var` text macros display the
+    // unqualified enumeration literal name (e.g. "PID" instead of "Modelica.Blocks.Types.SimpleController.PID").
+    if (!resolvedUnit && /^\.?[A-Z]\w*(?:\.[A-Za-z_]\w*)+$/.test(finalVal)) {
+      return finalVal.slice(finalVal.lastIndexOf(".") + 1);
+    }
     return finalVal + unitString;
   }
 

@@ -38,7 +38,7 @@ test("Federation Tier Defaults & Air-Gap Compliance Suite", async (t) => {
         username: "lab_admin",
         email: "lab@modelscript.test",
         password: "LabAdminPassword!2026",
-        preset: "tier1_federated",
+        preset: "federated",
       });
 
       const settings = db.getInstanceSettings();
@@ -77,7 +77,7 @@ test("Federation Tier Defaults & Air-Gap Compliance Suite", async (t) => {
         username: "flag_admin",
         email: "flagship@modelscript.test",
         password: "FlagAdminPassword!2026",
-        preset: "tier3_flagship",
+        preset: "flagship",
       });
 
       const settings = db.getInstanceSettings();
@@ -107,7 +107,7 @@ test("Federation Tier Defaults & Air-Gap Compliance Suite", async (t) => {
       username: "corp_admin",
       email: "corp@corp.test",
       password: "CorpAdminPassword!2026",
-      preset: "tier2_corporate",
+      preset: "enterprise",
     });
 
     const settings = db.getInstanceSettings();

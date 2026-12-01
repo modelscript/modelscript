@@ -124,12 +124,12 @@ describe("CLI Ed25519 package signature verification on install", () => {
         const url = new URL(req.url || "/", "http://127.0.0.1");
         const pathname = decodeURIComponent(url.pathname);
 
-        if (pathname === "/api/v1/libraries/SignedValidPkg") {
+        if (pathname === "/api/v1/packages/SignedValidPkg") {
           res.writeHead(200, { "Content-Type": "application/json" });
           res.end(JSON.stringify({ name: "SignedValidPkg", versions: [{ version: "1.0.0" }] }));
           return;
         }
-        if (pathname === "/api/v1/libraries/SignedValidPkg/1.0.0/download") {
+        if (pathname === "/api/v1/packages/SignedValidPkg/1.0.0/download") {
           res.writeHead(200, {
             "Content-Type": "application/zip",
             "x-content-sha256": contentHash,
@@ -140,12 +140,12 @@ describe("CLI Ed25519 package signature verification on install", () => {
           return;
         }
 
-        if (pathname === "/api/v1/libraries/SignedBadPkg") {
+        if (pathname === "/api/v1/packages/SignedBadPkg") {
           res.writeHead(200, { "Content-Type": "application/json" });
           res.end(JSON.stringify({ name: "SignedBadPkg", versions: [{ version: "1.0.0" }] }));
           return;
         }
-        if (pathname === "/api/v1/libraries/SignedBadPkg/1.0.0/download") {
+        if (pathname === "/api/v1/packages/SignedBadPkg/1.0.0/download") {
           res.writeHead(200, {
             "Content-Type": "application/zip",
             "x-content-sha256": contentHash,

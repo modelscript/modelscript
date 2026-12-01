@@ -96,6 +96,7 @@ const IDENTITY_STDCELL_MAP: Partial<Record<StdCellKind | "FILL_X1" | "IO_PAD", P
   DFF_X1: { foundryCell: "DFF_X1" },
   DFFR_X1: { foundryCell: "DFFR_X1" },
   SRAM_1RW: { foundryCell: "SRAM_1RW" },
+  PLA_ROM: { foundryCell: "PLA_ROM" },
   FILL_X1: { foundryCell: "FILL_X1" },
   IO_PAD: { foundryCell: "IO_PAD" },
 };
@@ -234,6 +235,7 @@ export const SKY130A_STDCELL_MAP: Partial<Record<StdCellKind | "FILL_X1" | "IO_P
   DFF_X1: { foundryCell: "sky130_fd_sc_hd__dfxtp_1", pinMap: { D: "D", CLK: "CLK", Q: "Q" } },
   DFFR_X1: { foundryCell: "sky130_fd_sc_hd__dfrtp_1", pinMap: { D: "D", CLK: "CLK", RST: "RESET_B", Q: "Q" } },
   SRAM_1RW: { foundryCell: "sky130_sram_1kbyte_1rw1r_32x256_8" },
+  PLA_ROM: { foundryCell: "PLA_ROM" },
   FILL_X1: { foundryCell: "sky130_fd_sc_hd__fill_1" },
   IO_PAD: { foundryCell: "sky130_ef_io__gpiov2_pad_wrapped" },
 };

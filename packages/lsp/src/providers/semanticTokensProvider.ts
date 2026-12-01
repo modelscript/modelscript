@@ -86,11 +86,16 @@ const tokenTypes = [
   "comment",
   "namespace",
   "enumMember",
+  "property",
+  "macro",
 ];
 
 const tokenModifiers = ["declaration", "readonly"];
 
 const TOKEN_TYPE_INDEX = new Map<string, number>(tokenTypes.map((t, i) => [t, i]));
+const TOKEN_TYPE_ALIASES: Record<string, string> = {
+  identifier: "variable",
+};
 
 const legend: SemanticTokensLegend = { tokenTypes, tokenModifiers };
 
@@ -162,7 +167,8 @@ class TokenCollector {
 
   public push(line: number, char: number, length: number, typeName: string, modifier = 0): void {
     if (length <= 0 || line < 0 || char < 0) return;
-    const typeIndex = TOKEN_TYPE_INDEX.get(typeName);
+    const canonicalType = TOKEN_TYPE_INDEX.has(typeName) ? typeName : TOKEN_TYPE_ALIASES[typeName];
+    const typeIndex = canonicalType !== undefined ? TOKEN_TYPE_INDEX.get(canonicalType) : undefined;
     if (typeIndex === undefined) return;
     const key = `${line}:${char}`;
     if (this.seenPositions.has(key)) return;
@@ -373,7 +379,11 @@ export function registerSemanticTokensProvider(
   getDocumentTree: (uri: string) => DocumentTreeEntryLike | CstTreeLike | null | undefined,
   getSysml2Parser: () => CstParserLike | null | undefined,
   isSysml2ParserReady: () => boolean,
-  parseFallback?: (ext: string, text: string) => DocumentTreeEntryLike | CstTreeLike | null | undefined,
+  parseFallback?: (
+    ext: string,
+    text: string,
+    languageId?: string,
+  ) => DocumentTreeEntryLike | CstTreeLike | null | undefined,
   ensureParserLoaded?: (languageIdOrUri: string) => Promise<void>,
 ) {
   const tokensCache = new Map<string, { version: number; tokens: SemanticTokens }>();
@@ -397,7 +407,7 @@ export function registerSemanticTokensProvider(
     if ((!tree || !tree.rootNode || (treeText && treeText !== text)) && parseFallback) {
       try {
         const ext = extractUriExtension(textDocument.uri);
-        const fallbackTree = parseFallback(ext, text);
+        const fallbackTree = parseFallback(ext, text, textDocument.languageId);
         if (fallbackTree) {
           tree =
             typeof fallbackTree === "object" && "tree" in fallbackTree
@@ -452,7 +462,10 @@ export function registerSemanticTokensProvider(
         try {
           const customData = pluginForTokens.customHandlers.semanticTokens(textDocument, effectiveTree);
           if (Array.isArray(customData)) {
-            return cacheResult({ data: customData });
+            if (customData.length > 0 || Boolean(effectiveTree?.rootNode)) {
+              return cacheResult({ data: customData });
+            }
+            return { data: customData };
           }
         } finally {
           if (ownsSysmlTree) {
@@ -522,7 +535,7 @@ export function registerSemanticTokensProvider(
       }
 
       const collector = new TokenCollector();
-      const plugin = globalLanguageRegistry.getPluginForUri(textDocument.uri);
+      const plugin = pluginForTokens ?? globalLanguageRegistry.getPluginForUri(textDocument.uri);
       const typeKws = (plugin?.monarch?.typeKeywords as string[]) ?? DEFAULT_TYPE_KEYWORDS;
       const langKws = new Set<string>((plugin?.monarch?.keywords as string[]) ?? []);
 
@@ -621,6 +634,12 @@ export function registerSemanticTokensProvider(
           tokenType = "keyword";
         } else if (COMMENT_NODE_TYPES.has(node.type)) {
           tokenType = "comment";
+        } else if (node.type === "XmlName") {
+          tokenType = node.parent?.type === "Attribute" ? "parameter" : "keyword";
+        } else if (node.type === "AttrValue" || node.type === "CData") {
+          tokenType = "string";
+        } else if (node.type === "PROCESSING_INSTRUCTION") {
+          tokenType = "macro";
         } else if (["+", "-", "*", "/", "=", "<", ">", "<=", ">=", "==", "<>", "!="].includes(node.type)) {
           tokenType = "operator";
         } else if (!isModelica && (!node.children || node.children.length === 0)) {

@@ -266,6 +266,19 @@ function inlineStaticCopy(targets: StaticCopyTarget[]): Plugin {
             }
           }
         }
+        // Dynamically serve freshly built LSP ESM chunks so rebuilding packages/lsp
+        // while the Vite dev server is running does not 404 on updated chunk hashes.
+        if (reqPath.startsWith("/lsp/server/dist/esm/") && reqPath.endsWith(".js")) {
+          const esmRoot = path.resolve(import.meta.dirname, "../../packages/lsp/dist/esm");
+          const relPath = reqPath.slice("/lsp/server/dist/esm/".length);
+          const fullSrc = path.resolve(esmRoot, relPath);
+          if (fullSrc.startsWith(esmRoot + path.sep) && fs.existsSync(fullSrc)) {
+            res.setHeader("Content-Type", "application/javascript");
+            res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
+            fs.createReadStream(fullSrc).pipe(res);
+            return;
+          }
+        }
         if (
           reqPath.startsWith("/lsp/server/dist/") &&
           (reqPath.endsWith(".wasm") ||
@@ -309,6 +322,7 @@ function inlineStaticCopy(targets: StaticCopyTarget[]): Plugin {
 
 const DOCS_ROUTE_PREFIXES = [
   "/docs",
+  "/blog",
   "/guide",
   "/modelscript",
   "/architecture",
@@ -317,10 +331,13 @@ const DOCS_ROUTE_PREFIXES = [
   "/languages",
   "/reference",
   "/industries",
+  "/network",
   "/pricing",
+  "/contact",
   "/trademark",
   "/terms",
   "/privacy",
+  "/cookies",
   "/vp-icons",
 ];
 
@@ -383,7 +400,7 @@ function unifiedDocsPlugin(): Plugin {
       return;
     }
     isBuildingDocs = true;
-    const child = spawn("npm", ["run", "build"], {
+    const child = spawn("pnpm", ["run", "build"], {
       cwd: docsWorkspaceDir,
       stdio: "ignore",
       env: { ...process.env, NODE_ENV: "production" },
@@ -402,7 +419,7 @@ function unifiedDocsPlugin(): Plugin {
     configureServer(server) {
       if (fs.existsSync(docsWorkspaceDir) && !fs.existsSync(path.join(docsDistDir, "index.html"))) {
         try {
-          execFileSync("npm", ["run", "build"], {
+          execFileSync("pnpm", ["run", "build"], {
             cwd: docsWorkspaceDir,
             stdio: "inherit",
             env: { ...process.env, NODE_ENV: "production" },
@@ -619,7 +636,7 @@ function modelscriptLanguageUiPlugin(): Plugin {
           if (
             panel.targets.includes("editor") ||
             (panel.targets as readonly string[]).includes("modelscript") ||
-            (panel.targets as readonly string[]).includes("ansatz")
+            (panel.targets as readonly string[]).includes("modelscript")
           ) {
             for (const key of [panel.languageId, `${panel.languageId}:${panel.id}`]) {
               if (!seenModelScriptKeys.has(key)) {
@@ -707,10 +724,14 @@ export const LANGUAGE_TOOLBAR_BUTTONS = {};
   };
 }
 
+// Only mount the unified VitePress docs/landing/blog portal in dev:flagship (`VITE_SERVE_DOCS_PORTAL=true`).
+// In local, federated, and corporate environments, `/` jumps straight into the social platform SPA.
+const serveDocsPortal = process.env["VITE_SERVE_DOCS_PORTAL"] === "true";
+
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [
-    unifiedDocsPlugin(),
+    ...(serveDocsPortal ? [unifiedDocsPlugin()] : []),
     modelscriptLanguageUiPlugin(),
     react(),
     tsconfigPaths({ root: import.meta.dirname }),
@@ -1032,12 +1053,12 @@ export default defineConfig({
   },
   server: {
     host: "0.0.0.0",
-    port: 3001,
+    port: 3000,
     strictPort: true,
     allowedHosts: [".trycloudflare.com", ".ts.net", ".ngrok-free.app", ".ngrok.io"],
     proxy: {
       "/api": {
-        target: "http://127.0.0.1:3000",
+        target: "http://127.0.0.1:3001",
         changeOrigin: true,
         xfwd: true,
         configure(proxy) {
@@ -1085,43 +1106,43 @@ export default defineConfig({
               return;
             }
             res.writeHead(503);
-            res.end(JSON.stringify({ error: "Local backend API (:3000) is not running." }));
+            res.end(JSON.stringify({ error: "Local backend API (:3001) is not running." }));
           });
         },
       },
       "/.well-known": {
-        target: "http://127.0.0.1:3000",
+        target: "http://127.0.0.1:3001",
         changeOrigin: true,
         xfwd: true,
       },
       "/nodeinfo": {
-        target: "http://127.0.0.1:3000",
+        target: "http://127.0.0.1:3001",
         changeOrigin: true,
         xfwd: true,
       },
       "/actor": {
-        target: "http://127.0.0.1:3000",
+        target: "http://127.0.0.1:3001",
         changeOrigin: true,
         xfwd: true,
       },
       "/thumbnails": {
-        target: "http://127.0.0.1:3000",
+        target: "http://127.0.0.1:3001",
         changeOrigin: true,
         xfwd: true,
       },
       "/vscode": {
-        target: "http://127.0.0.1:3000",
+        target: "http://127.0.0.1:3001",
         changeOrigin: true,
         xfwd: true,
         ws: true,
       },
       "/vscode-static": {
-        target: "http://127.0.0.1:3000",
+        target: "http://127.0.0.1:3001",
         changeOrigin: true,
         xfwd: true,
       },
       "/static": {
-        target: "http://127.0.0.1:3000",
+        target: "http://127.0.0.1:3001",
         changeOrigin: true,
         xfwd: true,
       },

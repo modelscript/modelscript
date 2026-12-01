@@ -29,6 +29,9 @@ import {
 } from "./types.js";
 
 export class WasmDaeVariables extends WasmDaeExpressions {
+  /** Variable indices whose alias relationship is negated (`v = -target`). */
+  protected _negatedAliasVars = new Set<number>();
+
   constructor(
     wasmExportsOrInterner?: WasmRuntimeExports | WebAssembly.Exports | StringInterner | string | null,
     nameOrPtr: string | number = "Model",
@@ -1019,8 +1022,20 @@ export class WasmDaeVariables extends WasmDaeExpressions {
   /**
    * Records a variable alias mapping from `varIdx` to `targetNameId` in WASM memory.
    */
-  addAlias(varIdx: number, targetNameId: number, _negated?: boolean): void {
+  addAlias(varIdx: number, targetNameId: number, negated?: boolean): void {
     if (this.exports?.dae_addAlias) this.exports.dae_addAlias(this.ptr, varIdx, targetNameId);
+    if (negated) {
+      this._negatedAliasVars.add(varIdx);
+    } else {
+      this._negatedAliasVars.delete(varIdx);
+    }
+  }
+
+  /**
+   * Returns true if `varIdx` is a negated alias (`v = -target`) of its alias target.
+   */
+  isAliasNegated(varIdx: number): boolean {
+    return this._negatedAliasVars.has(varIdx);
   }
 
   /**

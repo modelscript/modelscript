@@ -50,7 +50,7 @@ export function mcpRouter(database: LibraryDatabase): Router {
         return null;
       }
       try {
-        const decoded = jwt.verify(token, JWT_SECRET) as
+        const decoded = jwt.verify(token, JWT_SECRET, { algorithms: ["HS256"] }) as
           | {
               id?: number | undefined;
               scope?: string | undefined;
@@ -210,9 +210,8 @@ export function mcpRouter(database: LibraryDatabase): Router {
     }
 
     const session = sessions.get(sessionId)!;
-    const hasExplicitCreds = Boolean(req.headers["authorization"] || req.query["token"] || req.headers["cookie"]);
     const callerId = resolveAuth(req);
-    if (callerId === null && (hasExplicitCreds || process.env["NODE_ENV"] === "production")) {
+    if (callerId === null) {
       res.status(401).json({ error: "Authentication required for MCP session messages." });
       return;
     }

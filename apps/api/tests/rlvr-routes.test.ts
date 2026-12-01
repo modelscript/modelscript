@@ -45,7 +45,10 @@ test("Hub RLVR REST API & Certified Leaderboard endpoints (/api/v1/rlvr)", async
 
     const envIds = (res.body.environments as Array<{ envId: string }>).map((e) => e.envId);
     assert.ok(envIds.includes("modelscript/rlvr-buck-controller"), `Missing buck env in ${JSON.stringify(envIds)}`);
-    assert.ok(envIds.includes("ansatz/cantilever-sensor-bracket"), `Missing bracket env in ${JSON.stringify(envIds)}`);
+    assert.ok(
+      envIds.includes("modelscript/cantilever-sensor-bracket"),
+      `Missing bracket env in ${JSON.stringify(envIds)}`,
+    );
 
     // Strict redaction verification: zero leakage of rubric, checks, hiddenParams, or harness/
     const rawJson = JSON.stringify(res.body);
@@ -99,7 +102,7 @@ test("Hub RLVR REST API & Certified Leaderboard endpoints (/api/v1/rlvr)", async
       assert.ok(!rawJson.includes('"hiddenParams"'));
       assert.ok(!rawJson.includes("harness/"));
 
-      const bracketRes = await request(app).get("/api/v1/rlvr/envs/ansatz/cantilever-sensor-bracket");
+      const bracketRes = await request(app).get("/api/v1/rlvr/envs/modelscript/cantilever-sensor-bracket");
       assert.equal(bracketRes.status, 200);
       assert.equal(bracketRes.body.environment.modality, "cad");
 
@@ -233,10 +236,10 @@ test("Hub RLVR REST API & Certified Leaderboard endpoints (/api/v1/rlvr)", async
       const envIds = (res.body.environments as Array<{ envId: string }>).map((e) => e.envId);
       const expectedFlagships = [
         "modelscript/rlvr-buck-controller", // rlvr-buck-controller
-        "ansatz/cantilever-sensor-bracket", // rlvr-sensor-bracket
-        "ansatz/active-bandpass-filter", // rlvr-active-filter
-        "ansatz/ieee39-n1-redispatch", // rlvr-grid-redispatch
-        "ansatz/acsl-thermal-migration", // rlvr-acsl-migration
+        "modelscript/cantilever-sensor-bracket", // rlvr-sensor-bracket
+        "modelscript/active-bandpass-filter", // rlvr-active-filter
+        "modelscript/ieee39-n1-redispatch", // rlvr-grid-redispatch
+        "modelscript/acsl-thermal-migration", // rlvr-acsl-migration
       ];
       for (const expectedId of expectedFlagships) {
         assert.ok(envIds.includes(expectedId), `Missing flagship env '${expectedId}' in ${JSON.stringify(envIds)}`);
@@ -293,7 +296,7 @@ test("Hub RLVR REST API & Certified Leaderboard endpoints (/api/v1/rlvr)", async
       // Append a malformed NDJSON line (must be safely skipped on startup)
       // plus an uncertified entry to test ?certifiedOnly=true filtering.
       const uncertifiedEntry = {
-        envId: "ansatz/active-bandpass-filter",
+        envId: "modelscript/active-bandpass-filter",
         modelId: "uncertified-local-run",
         seed: 7,
         turns: 1,

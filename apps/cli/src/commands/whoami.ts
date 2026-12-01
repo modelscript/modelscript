@@ -4,6 +4,7 @@ import type { CommandModule } from "yargs";
 import { getApiUrl, getAuthHeaders, getToken } from "../util/auth.js";
 
 interface WhoAmIArgs {
+  apiUrl?: string | undefined;
   registry?: string | undefined;
   json?: boolean | undefined;
 }
@@ -26,9 +27,9 @@ export const WhoAmI: CommandModule<{}, WhoAmIArgs> = {
   describe: "Display information about the currently authenticated user",
   builder: (yargs) => {
     return yargs
-      .option("registry", {
-        alias: "r",
-        description: "Registry API URL to query against",
+      .option("api-url", {
+        alias: ["r", "registry"],
+        description: "ModelScript API URL to query against",
         type: "string",
       })
       .option("json", {
@@ -48,7 +49,7 @@ export const WhoAmI: CommandModule<{}, WhoAmIArgs> = {
       process.exit(1);
     }
 
-    const apiUrl = (args.registry || getApiUrl()).replace(/\/+$/, "");
+    const apiUrl = (args.apiUrl || args.registry || getApiUrl()).replace(/\/+$/, "");
 
     try {
       const res = await fetch(`${apiUrl}/api/v1/auth/me`, {

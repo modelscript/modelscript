@@ -1,7 +1,7 @@
 {
   "lockfileVersion": 1,
   "manifestSha256": "ad1510de5a1182fe7426ba00fd34e467aa89f2a39d00e900db6d73c4fc8983a5",
-  "name": "ansatz/cantilever-sensor-bracket",
+  "name": "modelscript/cantilever-sensor-bracket",
   "rlvr": {
     "checksSha256": {
       "checks/gold_bracket.scad": "3dd2cae8aad5d48943331c5e9f3826cf8c52fa04d76ca3eda95a247c7baac4cc",

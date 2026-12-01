@@ -30,7 +30,7 @@ import {
   type WasmEventLogEntry,
   type WasmZcfDescriptor,
 } from "./arena-sim-types.js";
-import { resolveArenaOutputIds } from "./arena-structural-reduction.js";
+import { resolveArenaOutputs } from "./arena-structural-reduction.js";
 
 export interface ArenaBlockCompilerHost {
   arena: DAEBuilder;
@@ -1602,7 +1602,7 @@ export function runArenaWasmSimulationLoop(
   const envValuesCopy = new Float64Array(valuesByStringId);
   ensureWasmBytecodeAllocated(flatBc, wasmExports);
 
-  const outIds = resolveArenaOutputIds(host.arena, options?.outputStringIds ?? stateStringIds);
+  const { ids: outIds, signs: outSigns } = resolveArenaOutputs(host.arena, options?.outputStringIds ?? stateStringIds);
   const numOuts = outIds.length;
   const totalRows = steps + 1;
 
@@ -1663,7 +1663,13 @@ export function runArenaWasmSimulationLoop(
 
     for (let s = 0; s < totalRows; s++) {
       t_out[s] = startTime + s * step;
-      y_out[s] = numOuts > 0 ? trajView.slice(s * numOuts, (s + 1) * numOuts) : new Float64Array(0);
+      const row = numOuts > 0 ? trajView.slice(s * numOuts, (s + 1) * numOuts) : new Float64Array(0);
+      if (outSigns) {
+        for (let i = 0; i < numOuts; i++) {
+          if (outSigns[i] === -1) row[i] = -row[i]!;
+        }
+      }
+      y_out[s] = row;
     }
 
     const eventLog = readWasmEventLog(mem, eventAlloc);
@@ -1796,7 +1802,7 @@ export function runArenaWasmSimulationAndScore(
   const envValuesCopy = new Float64Array(valuesByStringId);
   ensureWasmBytecodeAllocated(flatBc, wasmExports);
 
-  const outIds = resolveArenaOutputIds(host.arena, options?.outputStringIds ?? stateStringIds);
+  const { ids: outIds, signs: outSigns } = resolveArenaOutputs(host.arena, options?.outputStringIds ?? stateStringIds);
   const numOuts = outIds.length;
   const totalRows = steps + 1;
   const returnTrajectory = options?.returnTrajectory ?? false;
@@ -1946,7 +1952,13 @@ export function runArenaWasmSimulationAndScore(
       const trajView = numOuts > 0 ? new Float64Array(mem.buffer, trajOutPtr, totalRows * numOuts) : null;
       for (let s = 0; s < totalRows; s++) {
         t_out[s] = timeView[s]!;
-        y_out[s] = trajView ? trajView.slice(s * numOuts, (s + 1) * numOuts) : new Float64Array(0);
+        const row = trajView ? trajView.slice(s * numOuts, (s + 1) * numOuts) : new Float64Array(0);
+        if (outSigns && trajView) {
+          for (let i = 0; i < numOuts; i++) {
+            if (outSigns[i] === -1) row[i] = -row[i]!;
+          }
+        }
+        y_out[s] = row;
       }
     }
 

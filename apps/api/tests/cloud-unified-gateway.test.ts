@@ -147,29 +147,46 @@ test("Unified Cloud Gateway API Lifecycle", async (t) => {
     },
   );
 
-  await t.test("POST /api/v1/analytics/pageview succeeds without auth in NODE_ENV=production", async () => {
-    const prevEnv = process.env["NODE_ENV"];
-    process.env["NODE_ENV"] = "production";
-    try {
-      const pageviewRes = await request(app).post("/api/v1/analytics/pageview").send({
-        path: "/modelscript",
-        referrer: "",
-      });
-      assert.equal(pageviewRes.status, 202);
+  await t.test(
+    "POST /api/v1/analytics/pageview is disabled by default in production and succeeds without auth when FEATURE_FLAG_ANALYTICS_API=true",
+    async () => {
+      const prevEnv = process.env["NODE_ENV"];
+      const prevAnalyticsFlag = process.env["FEATURE_FLAG_ANALYTICS_API"];
+      process.env["NODE_ENV"] = "production";
+      delete process.env["FEATURE_FLAG_ANALYTICS_API"];
+      try {
+        const disabledRes = await request(app).post("/api/v1/analytics/pageview").send({
+          path: "/modelscript",
+          referrer: "",
+        });
+        assert.equal(disabledRes.status, 404);
 
-      const sysmlProjectRes = await request(app).post("/projects").send({
-        name: "UnauthorizedProject",
-      });
-      assert.ok(
-        sysmlProjectRes.status === 401 || sysmlProjectRes.status === 402,
-        `Expected 401 or 402 for unauthenticated POST /projects in production, got ${sysmlProjectRes.status}`,
-      );
-    } finally {
-      if (prevEnv === undefined) {
-        delete process.env["NODE_ENV"];
-      } else {
-        process.env["NODE_ENV"] = prevEnv;
+        process.env["FEATURE_FLAG_ANALYTICS_API"] = "true";
+        const pageviewRes = await request(app).post("/api/v1/analytics/pageview").send({
+          path: "/modelscript",
+          referrer: "",
+        });
+        assert.equal(pageviewRes.status, 202);
+
+        const sysmlProjectRes = await request(app).post("/projects").send({
+          name: "UnauthorizedProject",
+        });
+        assert.ok(
+          sysmlProjectRes.status === 401 || sysmlProjectRes.status === 402,
+          `Expected 401 or 402 for unauthenticated POST /projects in production, got ${sysmlProjectRes.status}`,
+        );
+      } finally {
+        if (prevEnv === undefined) {
+          delete process.env["NODE_ENV"];
+        } else {
+          process.env["NODE_ENV"] = prevEnv;
+        }
+        if (prevAnalyticsFlag === undefined) {
+          delete process.env["FEATURE_FLAG_ANALYTICS_API"];
+        } else {
+          process.env["FEATURE_FLAG_ANALYTICS_API"] = prevAnalyticsFlag;
+        }
       }
-    }
-  });
+    },
+  );
 });

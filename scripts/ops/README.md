@@ -13,7 +13,7 @@ flowchart TD
     DEP --> S2B["Step 2b: Disk sentinel & Docker prune"]
     DEP --> S2C["Step 2c: preflight-audit.ts\n(P0 sandbox/secrets/storage/EE gate)"]
     DEP --> S3["Steps 3–4: Pull images, chown volumes,\ndocker compose up -d --wait"]
-    DEP --> S5{"Step 5: Health probes\n:3000/health & :3001/healthz"}
+    DEP --> S5{"Step 5: Health probes\n:3001/health & :3000/healthz"}
     S5 -->|Healthy| OK["Step 7: Prune old images (24h)"]
     S5 -->|Unhealthy| RB["Step 6: Rollback to previous image"]
     RB -->|Still unhealthy| RES["restore.sh <latest-backup>"]
@@ -41,7 +41,7 @@ flowchart TD
   - `IMAGE_TAG` (default `latest`): Container image tag to pull and deploy.
   - `DEPLOY_PROFILE` (default `flagship`): Docker Compose profile.
   - `TARGET_DIR` (default `/opt/modelscript`): Host deployment directory containing compose files, `.env.production`, and `backups/`.
-- **Health checks:** Polls `http://127.0.0.1:3000/health`, `http://127.0.0.1:3001/healthz` (`Host: modelscript.org`), and `http://127.0.0.1:3001/healthz` (`Host: modelscript.net`) up to 15 attempts (2s interval).
+- **Health checks:** Polls `http://127.0.0.1:3001/health`, `http://127.0.0.1:3000/healthz` (`Host: modelscript.org`), and `http://127.0.0.1:3000/healthz` (`Host: modelscript.net`) up to 15 attempts (2s interval).
 - **Exit codes:** `0` on healthy rollout; `1` on backup failure, preflight failure, or rollout failure (after dumping container logs and attempting rollback).
 
 ---

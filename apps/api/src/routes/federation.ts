@@ -632,7 +632,7 @@ export async function resolveActorHandle(
   }
 
   // Fetch actor profile using signed GET (compatible with remote AUTHORIZED_FETCH)
-  const publicUrl = process.env["PUBLIC_URL"] || "https://hub.modelscript.org";
+  const publicUrl = process.env["PUBLIC_URL"] || "https://modelscript.net";
   const instanceKeys = db.getInstanceKeys();
   const actorRes = await sendSignedGetRequest(actorUrl, `${publicUrl}/actor#main-key`, instanceKeys.privateKey, db);
 
@@ -656,7 +656,7 @@ export function federationRouter(db: LibraryDatabase, _worker?: FederationWorker
   const verifier = createActivityPubVerifier(db);
   const authorizedFetchVerifier = createAuthorizedFetchVerifier(db);
   const inboxLimiter = defaultInboxLimiter.middleware();
-  const publicUrl = process.env["PUBLIC_URL"] || "https://hub.modelscript.org";
+  const publicUrl = process.env["PUBLIC_URL"] || "https://modelscript.net";
 
   const requireFederationEnabled = (_req: Request, res: Response, next: NextFunction) => {
     if (isNodeFederationDisabled(db)) {
@@ -1102,7 +1102,7 @@ export function federationRouter(db: LibraryDatabase, _worker?: FederationWorker
             "https://www.w3.org/ns/activitystreams",
             ...(hasProof ? ["https://w3id.org/security/data-integrity/v1"] : []),
             {
-              modelscript: "https://hub.modelscript.org/ns#",
+              modelscript: "https://modelscript.net/ns#",
               viewType: "modelscript:viewType",
               viewConfig: "modelscript:viewConfig",
               sourceType: "modelscript:sourceType",
@@ -2212,7 +2212,7 @@ export function federationRouter(db: LibraryDatabase, _worker?: FederationWorker
           let isHubDomain = false;
           try {
             const parsedHost = new URL(publicUrl).hostname;
-            isHubDomain = parsedHost === "hub.modelscript.org" || parsedHost.endsWith(".hub.modelscript.org");
+            isHubDomain = parsedHost === "modelscript.net" || parsedHost.endsWith(".modelscript.net");
           } catch {
             isHubDomain = false;
           }

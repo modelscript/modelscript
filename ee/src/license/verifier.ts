@@ -187,16 +187,7 @@ export function verifyEnterpriseLicense(
     };
   }
 
-  const isStrictProdEnforce = process.env["NODE_ENV"] === "production" && process.env["MSX_LICENSE_ENFORCE"] === "true";
   const explicitKey = options?.publicKeyPem || process.env["MSX_LICENSE_PUBLIC_KEY"];
-  if (!explicitKey && isStrictProdEnforce) {
-    return {
-      valid: false,
-      mode: "invalid",
-      reason:
-        "Explicit publicKeyPem or MSX_LICENSE_PUBLIC_KEY is required when NODE_ENV=production and MSX_LICENSE_ENFORCE=true.",
-    };
-  }
 
   const payloadB64 = body.slice(0, dotIdx);
   const sigB64 = body.slice(dotIdx + 1);

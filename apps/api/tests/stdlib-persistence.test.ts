@@ -201,7 +201,7 @@ describe("Standard Library Persistence, Self-Healing & Registry Parity", () => {
     const prevPreset = process.env["DEPLOYMENT_PRESET"];
     const prevPacks = process.env["STDLIB_PACKS"];
     try {
-      process.env["DEPLOYMENT_PRESET"] = "tier3_flagship";
+      process.env["DEPLOYMENT_PRESET"] = "flagship";
       delete process.env["STDLIB_PACKS"];
 
       // Clean out test dummy directories for non-Modelica libraries

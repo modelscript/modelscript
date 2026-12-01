@@ -622,7 +622,19 @@ export function initializeEmtTopology(ctx: EmtTopologyContext): void {
     const lVal = br.lHenry ?? br.inductanceH ?? br.lH ?? br.l ?? 0;
     const cVal = br.cFarad ?? br.capacitanceF ?? br.cF ?? br.c ?? 0;
     const l0Val = br.l0Henry ?? (br.mutualInductanceH !== undefined ? lVal + 2 * br.mutualInductanceH : undefined);
-    addCompanion(br.id, fromBus, toBus, rVal, lVal, cVal, br.r0Ohm, l0Val);
+    addCompanion(
+      br.id,
+      fromBus,
+      toBus,
+      rVal,
+      lVal,
+      cVal,
+      br.r0Ohm,
+      l0Val,
+      undefined,
+      undefined,
+      br.kind === "transmission_line",
+    );
   }
 
   for (const br of netlistExt.rlc ?? []) {

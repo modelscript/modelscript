@@ -32,7 +32,7 @@ describe("RLVR Worker Pool & Custom --env-dir Daemon", () => {
         "translate([riser_offset, 18, 0]) cube([wall_thickness, 24, 20], center = true);",
       ].join("\n");
 
-      const results = await pool.runBatchVerify("ansatz/cad-bracket-clearance@1.0.0", [
+      const results = await pool.runBatchVerify("modelscript/cad-bracket-clearance@1.0.0", [
         { seed: 1, files: { "bracket.scad": validScad } },
         { seed: 2, files: { "bracket.scad": badScad } },
         { seed: 3, files: { "bracket.scad": validScad } },

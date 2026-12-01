@@ -4,11 +4,11 @@
  * @modelscript/rlvr-core — 5 Seeded Procedural Starter RLVR Environment Families.
  *
  * Families:
- *   1. `ansatz/modelica-pid-control@1.0.0`
- *   2. `ansatz/spice-buck-converter@1.0.0`
- *   3. `ansatz/cad-bracket-clearance@1.0.0`
- *   4. `ansatz/powergrid-n1-redispatch@1.0.0`
- *   5. `ansatz/legacy-b2b-migration@1.0.0`
+ *   1. `modelscript/modelica-pid-control@1.0.0`
+ *   2. `modelscript/spice-buck-converter@1.0.0`
+ *   3. `modelscript/cad-bracket-clearance@1.0.0`
+ *   4. `modelscript/powergrid-n1-redispatch@1.0.0`
+ *   5. `modelscript/legacy-b2b-migration@1.0.0`
  */
 
 import { StlMonitor } from "@modelscript/runtime";
@@ -54,7 +54,7 @@ function randRange(rng: () => number, min: number, max: number, decimals = 3): n
 
 const STARTER_ENV_CATALOG: readonly RlvrEnvSummary[] = [
   {
-    id: "ansatz/modelica-pid-control@1.0.0",
+    id: "modelscript/modelica-pid-control@1.0.0",
     family: "modelica-pid-control",
     version: "1.0.0",
     title: "Modelica PID Control Under Unknown Disturbance",
@@ -63,7 +63,7 @@ const STARTER_ENV_CATALOG: readonly RlvrEnvSummary[] = [
     dialect: "modelica",
   },
   {
-    id: "ansatz/spice-buck-converter@1.0.0",
+    id: "modelscript/spice-buck-converter@1.0.0",
     family: "spice-buck-converter",
     version: "1.0.0",
     title: "SPICE Switching Buck Converter Design",
@@ -72,7 +72,7 @@ const STARTER_ENV_CATALOG: readonly RlvrEnvSummary[] = [
     dialect: "spice",
   },
   {
-    id: "ansatz/cad-bracket-clearance@1.0.0",
+    id: "modelscript/cad-bracket-clearance@1.0.0",
     family: "cad-bracket-clearance",
     version: "1.0.0",
     title: "3D CAD Mounting Bracket Clearance & GD&T Feasibility",
@@ -81,7 +81,7 @@ const STARTER_ENV_CATALOG: readonly RlvrEnvSummary[] = [
     dialect: "scad",
   },
   {
-    id: "ansatz/powergrid-n1-redispatch@1.0.0",
+    id: "modelscript/powergrid-n1-redispatch@1.0.0",
     family: "powergrid-n1-redispatch",
     version: "1.0.0",
     title: "Power Grid N-1 Security-Constrained Redispatch",
@@ -90,7 +90,7 @@ const STARTER_ENV_CATALOG: readonly RlvrEnvSummary[] = [
     dialect: "powergrid",
   },
   {
-    id: "ansatz/legacy-b2b-migration@1.0.0",
+    id: "modelscript/legacy-b2b-migration@1.0.0",
     family: "legacy-b2b-migration",
     version: "1.0.0",
     title: "Legacy Dynamical System Back-to-Back (MiL-vs-SiL) Migration",
@@ -185,7 +185,7 @@ end ClosedLoopSystem;
 
   return {
     schemaVersion: "1.0.0",
-    id: "ansatz/modelica-pid-control@1.0.0",
+    id: "modelscript/modelica-pid-control@1.0.0",
     family: "modelica-pid-control",
     version: "1.0.0",
     title: "Modelica PID Control Under Unknown Disturbance",
@@ -321,7 +321,7 @@ RLOAD out 0 {RLOAD_VAL}
 
   return {
     schemaVersion: "1.0.0",
-    id: "ansatz/spice-buck-converter@1.0.0",
+    id: "modelscript/spice-buck-converter@1.0.0",
     family: "spice-buck-converter",
     version: "1.0.0",
     title: "SPICE Switching Buck Converter Design",
@@ -451,7 +451,7 @@ translate([riser_offset, 18, 0])
 
   return {
     schemaVersion: "1.0.0",
-    id: "ansatz/cad-bracket-clearance@1.0.0",
+    id: "modelscript/cad-bracket-clearance@1.0.0",
     family: "cad-bracket-clearance",
     version: "1.0.0",
     title: "3D CAD Mounting Bracket Clearance & GD&T Feasibility",
@@ -607,7 +607,7 @@ function buildPowergridN1Spec(seed: number): RlvrEnvSpec {
 
   return {
     schemaVersion: "1.0.0",
-    id: "ansatz/powergrid-n1-redispatch@1.0.0",
+    id: "modelscript/powergrid-n1-redispatch@1.0.0",
     family: "powergrid-n1-redispatch",
     version: "1.0.0",
     title: "Power Grid N-1 Security-Constrained Redispatch",
@@ -728,7 +728,7 @@ end MigratedOscillator;
 
   return {
     schemaVersion: "1.0.0",
-    id: "ansatz/legacy-b2b-migration@1.0.0",
+    id: "modelscript/legacy-b2b-migration@1.0.0",
     family: "legacy-b2b-migration",
     version: "1.0.0",
     title: "Legacy Dynamical System Back-to-Back (MiL-vs-SiL) Migration",
@@ -817,25 +817,25 @@ end MigratedOscillator;
 
 export function getRlvrEnvSpec(id: string, seed = 42): RlvrEnvSpec {
   switch (id) {
-    case "ansatz/modelica-pid-control@1.0.0":
+    case "modelscript/modelica-pid-control@1.0.0":
       return buildModelicaPidSpec(seed);
-    case "ansatz/modelica-thermal-hvac@1.0.0":
+    case "modelscript/modelica-thermal-hvac@1.0.0":
       return buildModelicaThermalHvacSpec(seed);
-    case "ansatz/modelica-suspension-damper@1.0.0":
+    case "modelscript/modelica-suspension-damper@1.0.0":
       return buildModelicaSuspensionDamperSpec(seed);
-    case "ansatz/spice-buck-converter@1.0.0":
+    case "modelscript/spice-buck-converter@1.0.0":
       return buildSpiceBuckSpec(seed);
-    case "ansatz/spice-active-lowpass@1.0.0":
+    case "modelscript/spice-active-lowpass@1.0.0":
       return buildSpiceActiveLowpassSpec(seed);
-    case "ansatz/spice-ldo-regulator@1.0.0":
+    case "modelscript/spice-ldo-regulator@1.0.0":
       return buildSpiceLdoRegulatorSpec(seed);
-    case "ansatz/cad-bracket-clearance@1.0.0":
+    case "modelscript/cad-bracket-clearance@1.0.0":
       return buildCadBracketSpec(seed);
-    case "ansatz/cad-heatsink-fins@1.0.0":
+    case "modelscript/cad-heatsink-fins@1.0.0":
       return buildCadHeatsinkFinsSpec(seed);
-    case "ansatz/powergrid-n1-redispatch@1.0.0":
+    case "modelscript/powergrid-n1-redispatch@1.0.0":
       return buildPowergridN1Spec(seed);
-    case "ansatz/legacy-b2b-migration@1.0.0":
+    case "modelscript/legacy-b2b-migration@1.0.0":
       return buildLegacyB2bSpec(seed);
     default: {
       const custom = getCustomRlvrEnv(id);
@@ -858,7 +858,7 @@ export function getRlvrEnvSpec(id: string, seed = 42): RlvrEnvSpec {
 export function getRlvrReferenceSolution(id: string, seed = 42): string {
   const spec = getRlvrEnvSpec(id, seed);
   switch (id) {
-    case "ansatz/modelica-pid-control@1.0.0": {
+    case "modelscript/modelica-pid-control@1.0.0": {
       const wn = spec.parameters["wn"]!;
       const zeta = spec.parameters["zeta"]!;
       const kPlant = spec.parameters["kPlant"]!;
@@ -884,7 +884,7 @@ equation
 end PidController;
 `;
     }
-    case "ansatz/spice-buck-converter@1.0.0": {
+    case "modelscript/spice-buck-converter@1.0.0": {
       const vin = spec.parameters["vin"]!;
       const targetVout = spec.parameters["targetVout"]!;
       const duty = Math.min(0.95, Math.max(0.05, targetVout / vin));
@@ -896,7 +896,7 @@ C1 out gnd 15u
 .ENDS BUCK_FILTER
 `;
     }
-    case "ansatz/cad-bracket-clearance@1.0.0": {
+    case "modelscript/cad-bracket-clearance@1.0.0": {
       const koWidth = spec.parameters["koWidth"]!;
       const minClearance = spec.parameters["minClearance"]!;
       const wall = 6;
@@ -915,7 +915,7 @@ translate([riser_offset, 18, 0])
   cube([wall_thickness, 24, 20], center = true);
 `;
     }
-    case "ansatz/powergrid-n1-redispatch@1.0.0": {
+    case "modelscript/powergrid-n1-redispatch@1.0.0": {
       const hiddenRaw = spec.hiddenFiles[0]!.content;
       const gridSpec = JSON.parse(hiddenRaw) as SerializedPowerGridSpec;
       const buses = new Map(gridSpec.buses.map((b) => [b.i, { ...b }]));
@@ -944,7 +944,7 @@ translate([riser_offset, 18, 0])
         2,
       );
     }
-    case "ansatz/legacy-b2b-migration@1.0.0": {
+    case "modelscript/legacy-b2b-migration@1.0.0": {
       const k = spec.parameters["k"]!;
       const c = spec.parameters["c"]!;
       const x0 = spec.parameters["x0"]!;

@@ -786,7 +786,7 @@ describe("RLVR SPICE Flagship Example (packages/examples/rlvr-active-filter)", (
   const manifest = parseModelScriptYaml(manifestRaw, path.join(EXAMPLE_DIR, "modelscript.yaml"));
 
   it("parses modelscript.yaml with unified SPICE RLVR schema and matching modelscript.lock", () => {
-    assert.equal(manifest.name, "ansatz/active-bandpass-filter");
+    assert.equal(manifest.name, "modelscript/active-bandpass-filter");
     assert.equal(manifest.version, "1.1.0");
     assert.deepEqual(manifest.languages, ["spice"]);
 
@@ -824,7 +824,7 @@ describe("RLVR SPICE Flagship Example (packages/examples/rlvr-active-filter)", (
     };
     const actualSha = crypto.createHash("sha256").update(manifestRaw, "utf-8").digest("hex");
     assert.equal(lock.lockfileVersion, 1);
-    assert.equal(lock.name, "ansatz/active-bandpass-filter");
+    assert.equal(lock.name, "modelscript/active-bandpass-filter");
     assert.equal(lock.version, "1.1.0");
     assert.equal(lock.manifestSha256, actualSha);
     assert.equal(lock.rlvr.modality, "code");

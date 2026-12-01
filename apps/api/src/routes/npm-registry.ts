@@ -12,6 +12,7 @@ import { Router as createRouter } from "express";
 import type { LibraryDatabase } from "../database.js";
 import { optionalAuth } from "../middleware/auth-middleware.js";
 import type { LibraryStorage } from "../storage.js";
+import { buildSpacePackageArchive, resolveInstallableSpace } from "../util/space-as-package.js";
 
 function isModelScriptAuthHeader(authHeader: string): boolean {
   const token = authHeader.replace(/^Bearer\s+/i, "").trim();
@@ -61,7 +62,8 @@ export function npmRegistryRouter(database: LibraryDatabase, storage?: LibrarySt
             tarballPkg = decodeURIComponent(segments[0]!);
             tarballFile = decodeURIComponent(segments[2]!);
           } else if (segments.length === 4 && segments[2] === "-" && decodeURIComponent(segments[0]!).startsWith("@")) {
-            tarballPkg = `${decodeURIComponent(segments[0]!)}/${decodeURIComponent(segments[1]!)}`;
+            const cleanPkgSeg = decodeURIComponent(segments[1]!).replace(/^@+/, "");
+            tarballPkg = `${decodeURIComponent(segments[0]!)}/${cleanPkgSeg}`;
             tarballFile = decodeURIComponent(segments[3]!);
           }
         } catch {
@@ -102,6 +104,24 @@ export function npmRegistryRouter(database: LibraryDatabase, storage?: LibrarySt
                 );
                 return res.send(archive.buffer);
               }
+            } else if (version) {
+              // Spaces act as first-class installable packages
+              const resolvedSpace = resolveInstallableSpace(
+                database,
+                tarballPkg,
+                req.user?.id,
+                req.user?.role === "admin",
+              );
+              if (resolvedSpace && (version === resolvedSpace.version || version === "0.1.0")) {
+                const spaceArchive = buildSpacePackageArchive(database, resolvedSpace.space, version);
+                res.setHeader("Content-Type", "application/octet-stream");
+                res.setHeader("ETag", `"sha256:${spaceArchive.sha256}"`);
+                res.setHeader(
+                  "Content-Disposition",
+                  `attachment; filename="${tarballFile.replace(/[^a-zA-Z0-9._-]/g, "_")}"`,
+                );
+                return res.send(spaceArchive.buffer);
+              }
             }
           }
         }
@@ -117,7 +137,8 @@ export function npmRegistryRouter(database: LibraryDatabase, storage?: LibrarySt
           segments[1] !== "-" &&
           decodeURIComponent(segments[0]!).startsWith("@")
         ) {
-          decodedName = `${decodeURIComponent(segments[0]!)}/${decodeURIComponent(segments[1]!)}`;
+          const cleanPkgSeg = decodeURIComponent(segments[1]!).replace(/^@+/, "");
+          decodedName = `${decodeURIComponent(segments[0]!)}/${cleanPkgSeg}`;
         }
       } catch {
         decodedName = null;
@@ -167,6 +188,35 @@ export function npmRegistryRouter(database: LibraryDatabase, storage?: LibrarySt
           time: timeObj,
           readme: pkgRecord?.readme ?? "",
           license: pkgRecord?.license ?? null,
+        });
+      }
+
+      // Spaces act as first-class installable packages in the npm-compatible registry
+      const resolvedSpace = resolveInstallableSpace(database, decodedName, req.user?.id, req.user?.role === "admin");
+      if (resolvedSpace) {
+        const v = resolvedSpace.version;
+        const pkgName = resolvedSpace.canonicalPackageName;
+        const archive = buildSpacePackageArchive(database, resolvedSpace.space, v);
+        return res.json({
+          _id: pkgName,
+          name: pkgName,
+          description: resolvedSpace.space.tagline || resolvedSpace.space.description || resolvedSpace.space.name,
+          "dist-tags": { latest: v },
+          versions: {
+            [v]: {
+              _id: `${pkgName}@${v}`,
+              name: pkgName,
+              version: v,
+              description: resolvedSpace.space.tagline || resolvedSpace.space.description || resolvedSpace.space.name,
+              dist: {
+                shasum: archive.sha256,
+                tarball: `${hostUrl}/api/v1/libraries/${encodeURIComponent(pkgName)}/${encodeURIComponent(v)}/download`,
+              },
+            },
+          },
+          time: resolvedSpace.space.created_at ? { [v]: resolvedSpace.space.created_at } : {},
+          readme: resolvedSpace.space.description || "",
+          kind: "space",
         });
       }
 

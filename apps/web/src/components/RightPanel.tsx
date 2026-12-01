@@ -36,6 +36,7 @@ import {
   SuggestedUsersCard,
   TrendingTopicsCard,
   WalletCard,
+  WorkbenchCtaButtons,
 } from "./right-panel";
 
 export interface RightPanelProps {
@@ -211,6 +212,7 @@ export const RightPanel: React.FC<RightPanelProps> = ({ clusterInfo: propCluster
       }}
     >
       {!isExplore && <AiSearchHeader onOpenCommandPalette={onOpenCommandPalette} />}
+      <WorkbenchCtaButtons />
 
       {showArticleSidebar && articleInspector ? (
         <div style={{ marginTop: "8px" }}>

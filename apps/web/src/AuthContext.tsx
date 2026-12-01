@@ -2,6 +2,7 @@
 
 import React, { createContext, useCallback, useContext, useEffect, useState } from "react";
 import api, { getTotalAdminBadgeCount, type AdminOverviewCounts } from "./api";
+import { setAdminSudoToken } from "./api/client";
 import { groupNotifications } from "./pages/notifications/types";
 import { isModelScriptOrgHost } from "./util/host-mode";
 import { clearOfflineCache } from "./util/offline-storage";
@@ -544,6 +545,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       } catch {
         // ignore storage errors
       }
+      if (typeof document !== "undefined") {
+        try {
+          document.cookie = "modelscript_token=; path=/; max-age=0; SameSite=Lax";
+        } catch {
+          // ignore cookie access errors
+        }
+      }
+      setAdminSudoToken(null);
       delete api.defaults.headers.common["Authorization"];
       setToken(null);
       setUser(null);

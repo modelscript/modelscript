@@ -487,7 +487,7 @@ psspy.run(0, 1.0, 1, 1, 1)
     );
     assert.ok(seqDiags.some((d) => d.code === "P5101"));
     assert.ok(seqDiags.some((d) => d.code === "P5103"));
-    assert.equal(psseLanguage.maturity, "stable");
+    assert.equal(psseLanguage.maturity, "beta");
   });
 
   it("500-bus transient RMS simulation completes within 2500ms using sparse CCS LU", () => {

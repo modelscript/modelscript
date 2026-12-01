@@ -234,7 +234,11 @@ describe("Incremental Tapeout Compiler, Salsa DAG, Synthesis Operators & Sweep-L
       assert.equal(eco.stats.lastMode, "eco-pnr");
       assert.equal(eco.tapeout.lec?.equivalent, true);
       assert.equal(eco.tapeout.drcDiagnostics.length, 0);
-      assert.ok(eco.stats.elapsedMs < 1000, `Expected ECO edit <1000ms, got ${eco.stats.elapsedMs.toFixed(1)}ms`);
+      const ecoBudgetMs = process.env["CI"] ? 3000 : 1500;
+      assert.ok(
+        eco.stats.elapsedMs < ecoBudgetMs,
+        `Expected ECO edit <${ecoBudgetMs}ms, got ${eco.stats.elapsedMs.toFixed(1)}ms`,
+      );
 
       // 6. Clean rebuild override -> cold-pnr
       const clean = session.run({

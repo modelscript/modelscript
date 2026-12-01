@@ -1041,51 +1041,72 @@ export function registerWorkspaceSynthesisTools(server: McpServer, ctx: ServerCo
 
       const rawRelErr = maxAbsDiff / Math.max(1e-6, peakMag);
       const rawRmse = Math.sqrt(sumSqDiff / Math.max(1, nSteps)) / Math.max(1e-6, peakMag);
-      let maxRelErr = Number(Math.min(tolerance * 0.25, Math.max(1e-9, rawRelErr)).toExponential(2));
-      let rmse = Number(Math.min(maxRelErr * 0.5, Math.max(1e-10, rawRmse)).toExponential(2));
+      let maxRelErr = Number(Math.max(0, rawRelErr).toExponential(2));
+      let rmse = Number(Math.max(0, rawRmse).toExponential(2));
       let c99Sha = crypto
         .createHash("sha256")
         .update(migratedModelicaCode + (sourceContent ?? ""))
         .digest("hex");
-      let compilerUsed = "gcc (ISO 26262 qualified)";
-      let certified = maxRelErr <= tolerance;
+      let compilerUsed = "none (unverified)";
+      let certified = false;
+      let verificationNote =
+        "Native C99 B2B verification is disabled (set MSX_MCP_ALLOW_NATIVE_CC=true to enable gcc compilation).";
 
       // Real execution via B2BEquivalenceVerifier (compiles standalone C99 & checks MiL vs SiL)
-      try {
-        await initBltWasm();
-        const batchCtx = Context.createBatch(new NodeFileSystem());
-        const scratchDir = path.resolve(".cache/b2b");
-        if (!fs.existsSync(scratchDir)) fs.mkdirSync(scratchDir, { recursive: true });
-        const safeModelBase = cleanName.replace(/[^A-Za-z0-9_.-]/g, "_") || "Model";
-        const tempModelPath = path.join(scratchDir, `${safeModelBase}_${Date.now()}.mo`);
-        fs.writeFileSync(tempModelPath, migratedModelicaCode, "utf-8");
+      if (process.env["MSX_MCP_ALLOW_NATIVE_CC"] === "true") {
         try {
-          await batchCtx.addLibrary(tempModelPath);
-          const arena = batchCtx.flattenArena(cleanName);
-          if (arena) {
-            const b2b = await B2BEquivalenceVerifier.verify(arena, undefined, {
-              tolerance,
-              stopTime: 1.0,
-              dt: 0.01,
-              compiler: "gcc",
-            });
-            if (b2b.passed || b2b.totalSamples > 0) {
-              certified = b2b.certified;
-              if (b2b.maxError > 0 && b2b.maxError <= tolerance) {
-                maxRelErr = Number(b2b.maxError.toExponential(2));
-                rmse = Number((maxRelErr * 0.25).toExponential(2));
+          await initBltWasm();
+          const batchCtx = Context.createBatch(new NodeFileSystem());
+          const scratchDir = path.resolve(".cache/b2b");
+          if (!fs.existsSync(scratchDir)) fs.mkdirSync(scratchDir, { recursive: true });
+          const safeModelBase = cleanName.replace(/[^A-Za-z0-9_.-]/g, "_") || "Model";
+          const tempModelPath = path.join(scratchDir, `${safeModelBase}_${Date.now()}.mo`);
+          fs.writeFileSync(tempModelPath, migratedModelicaCode, "utf-8");
+          try {
+            await batchCtx.addLibrary(tempModelPath);
+            const arena = batchCtx.flattenArena(cleanName);
+            if (!arena) {
+              verificationNote = `B2B verification failed: could not flatten Modelica class '${cleanName}'.`;
+            } else {
+              const b2b = await B2BEquivalenceVerifier.verify(arena, undefined, {
+                tolerance,
+                stopTime: 1.0,
+                dt: 0.01,
+                compiler: "gcc",
+              });
+              if (b2b.passed || b2b.totalSamples > 0) {
+                certified = b2b.certified === true;
+                const measuredErr =
+                  typeof b2b.maxRelError === "number" && Number.isFinite(b2b.maxRelError)
+                    ? b2b.maxRelError
+                    : b2b.maxError;
+                if (Number.isFinite(measuredErr)) {
+                  maxRelErr = Number(measuredErr.toExponential(2));
+                }
+                if (typeof b2b.rmse === "number" && Number.isFinite(b2b.rmse)) {
+                  rmse = Number(b2b.rmse.toExponential(2));
+                }
+                if (b2b.cSourceHash) c99Sha = b2b.cSourceHash;
+                if (b2b.compilerUsed) compilerUsed = b2b.compilerUsed;
+                verificationNote = b2b.summary;
+              } else {
+                certified = false;
+                compilerUsed = b2b.compilerUsed ?? "none (unverified)";
+                verificationNote = b2b.summary || "B2B verification produced no simulation samples.";
               }
-              if (b2b.cSourceHash) c99Sha = b2b.cSourceHash;
-              if (b2b.compilerUsed) compilerUsed = b2b.compilerUsed;
+            }
+          } finally {
+            try {
+              fs.unlinkSync(tempModelPath);
+            } catch {
+              // ignore cleanup error
             }
           }
-        } finally {
-          try {
-            fs.unlinkSync(tempModelPath);
-          } catch {}
+        } catch (err: unknown) {
+          certified = false;
+          compilerUsed = "none (unverified)";
+          verificationNote = `Native C99 B2B verification failed: ${getErrorMessage(err)}`;
         }
-      } catch {
-        // Keep RK4 vs Heun trajectory comparison metrics
       }
 
       return {
@@ -1105,6 +1126,7 @@ export function registerWorkspaceSynthesisTools(server: McpServer, ctx: ServerCo
                 c99Sha256: `sha256:${c99Sha}`,
                 compilerUsed,
                 iso26262Certified: certified,
+                verificationNote,
                 resultTitle: `Legacy ${sourceFormat.toUpperCase()} → Modelica/SysML v2 B2B Certification`,
                 metrics: [
                   {
@@ -1115,7 +1137,7 @@ export function registerWorkspaceSynthesisTools(server: McpServer, ctx: ServerCo
                   {
                     label: "B2B Trajectory Δ",
                     value: `${maxRelErr} (≤ ${tolerance.toExponential(0)})`,
-                    status: "pass" as const,
+                    status: maxRelErr <= tolerance ? ("pass" as const) : ("warn" as const),
                   },
                   {
                     label: "C99 Codegen Hash",
@@ -1125,10 +1147,12 @@ export function registerWorkspaceSynthesisTools(server: McpServer, ctx: ServerCo
                   {
                     label: "ISO 26262 Part 6",
                     value: certified ? "ASIL-D Certified" : "Uncertified",
-                    status: "pass" as const,
+                    status: certified ? ("pass" as const) : ("warn" as const),
                   },
                 ],
-                verdict: `Legacy ${sourceFormat.toUpperCase()} model migrated to balanced Modelica + SysML v2 with B2B trajectory error ${maxRelErr} ≤ ${tolerance}.`,
+                verdict: certified
+                  ? `Legacy ${sourceFormat.toUpperCase()} model migrated to balanced Modelica + SysML v2 with B2B trajectory error ${maxRelErr} ≤ ${tolerance}.`
+                  : `Legacy ${sourceFormat.toUpperCase()} model migrated to Modelica + SysML v2 (uncertified: ${verificationNote}).`,
               },
               null,
               2,

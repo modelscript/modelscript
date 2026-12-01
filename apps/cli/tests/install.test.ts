@@ -41,7 +41,7 @@ describe("msx install CLI command", () => {
     server = http.createServer((req, res) => {
       const url = new URL(req.url || "/", `http://localhost`);
       const pathname = decodeURIComponent(url.pathname);
-      if (pathname === "/api/v1/libraries/TestPkg") {
+      if (pathname === "/api/v1/packages/TestPkg") {
         res.writeHead(200, { "Content-Type": "application/json" });
         res.end(
           JSON.stringify({
@@ -53,7 +53,7 @@ describe("msx install CLI command", () => {
         return;
       }
 
-      if (pathname === "/api/v1/libraries/TestPkg/1.2.0/download") {
+      if (pathname === "/api/v1/packages/TestPkg/1.2.0/download") {
         res.writeHead(200, {
           "Content-Type": "application/zip",
           "x-content-sha256": zipHash,
@@ -62,7 +62,7 @@ describe("msx install CLI command", () => {
         return;
       }
 
-      if (pathname === "/api/v1/libraries/@scope/scoped-pkg") {
+      if (pathname === "/api/v1/packages/@scope/scoped-pkg") {
         res.writeHead(200, { "Content-Type": "application/json" });
         res.end(
           JSON.stringify({
@@ -74,7 +74,7 @@ describe("msx install CLI command", () => {
         return;
       }
 
-      if (pathname === "/api/v1/libraries/@scope/scoped-pkg/0.5.0/download") {
+      if (pathname === "/api/v1/packages/@scope/scoped-pkg/0.5.0/download") {
         res.writeHead(200, {
           "Content-Type": "application/zip",
           "x-content-sha256": zipHash,

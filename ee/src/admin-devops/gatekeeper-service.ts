@@ -9,6 +9,7 @@
  */
 
 import express, { type Request, type Response, type Router } from "express";
+import { requireAdminOrAuditor, requireEnterpriseFeature } from "../license/middleware.js";
 import { runGatekeeperScreeningPipeline, type GatekeeperSubmissionPackage } from "./gatekeeper-pipeline.js";
 
 /**
@@ -42,35 +43,41 @@ export function createGatekeeperRouter(): Router {
     });
   });
 
-  router.post("/grid-gatekeeper/evaluate", (req: Request, res: Response): void => {
-    const pkg = req.body as Partial<GatekeeperSubmissionPackage>;
-    if (!pkg || !pkg.plantName) {
-      res.status(400).json({ error: "Missing required submission field: 'plantName'." });
-      return;
-    }
+  router.post(
+    "/grid-gatekeeper/evaluate",
+    express.json(),
+    requireEnterpriseFeature("plm_connectors"),
+    requireAdminOrAuditor({ productionOnly: true, actionDescription: "evaluate grid gatekeeper submissions" }),
+    (req: Request, res: Response): void => {
+      const pkg = req.body as Partial<GatekeeperSubmissionPackage>;
+      if (!pkg || !pkg.plantName) {
+        res.status(400).json({ error: "Missing required submission field: 'plantName'." });
+        return;
+      }
 
-    const submission: GatekeeperSubmissionPackage = {
-      submissionId: pkg.submissionId || `SUB-${Date.now()}`,
-      developerOrganization: pkg.developerOrganization || "Independent Power Producer",
-      plantName: pkg.plantName,
-      gridInterconnection: pkg.gridInterconnection || "Eastern",
-      ratedMva: pkg.ratedMva ?? 100.0,
-      poiKv: pkg.poiKv ?? 230.0,
-      hasRawPowerFlow: pkg.hasRawPowerFlow ?? false,
-      hasDyrDynamics: pkg.hasDyrDynamics ?? false,
-      hasPscadModel: pkg.hasPscadModel ?? false,
-      hasWasmFirmware: pkg.hasWasmFirmware ?? false,
-      staticDiagnosticCount: pkg.staticDiagnosticCount,
-      flatStartMaxDriftPercent: pkg.flatStartMaxDriftPercent,
-      lowestStableScr: pkg.lowestStableScr,
-      lvrtPass: pkg.lvrtPass,
-      hvrtPass: pkg.hvrtPass,
-      emtRmsNrmse: pkg.emtRmsNrmse,
-    };
+      const submission: GatekeeperSubmissionPackage = {
+        submissionId: pkg.submissionId || `SUB-${Date.now()}`,
+        developerOrganization: pkg.developerOrganization || "Independent Power Producer",
+        plantName: pkg.plantName,
+        gridInterconnection: pkg.gridInterconnection || "Eastern",
+        ratedMva: pkg.ratedMva ?? 100.0,
+        poiKv: pkg.poiKv ?? 230.0,
+        hasRawPowerFlow: pkg.hasRawPowerFlow ?? false,
+        hasDyrDynamics: pkg.hasDyrDynamics ?? false,
+        hasPscadModel: pkg.hasPscadModel ?? false,
+        hasWasmFirmware: pkg.hasWasmFirmware ?? false,
+        staticDiagnosticCount: pkg.staticDiagnosticCount,
+        flatStartMaxDriftPercent: pkg.flatStartMaxDriftPercent,
+        lowestStableScr: pkg.lowestStableScr,
+        lvrtPass: pkg.lvrtPass,
+        hvrtPass: pkg.hvrtPass,
+        emtRmsNrmse: pkg.emtRmsNrmse,
+      };
 
-    const scorecard = runGatekeeperScreeningPipeline(submission);
-    res.json(scorecard);
-  });
+      const scorecard = runGatekeeperScreeningPipeline(submission);
+      res.json(scorecard);
+    },
+  );
 
   return router;
 }

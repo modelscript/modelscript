@@ -1,21 +1,26 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script setup lang="ts">
-import { inBrowser, useRoute } from "vitepress";
+import { inBrowser, useData, useRoute } from "vitepress";
 import DefaultTheme from "vitepress/theme";
 import { computed, defineAsyncComponent, nextTick, onMounted, watch } from "vue";
 import DocBreadcrumbs from "./components/DocBreadcrumbs.vue";
 import LanguageHeader from "./components/LanguageHeader.vue";
-import { useBlogOrigin, useWorkbenchUrls } from "./util/network";
+import { useWorkbenchUrls } from "./util/network";
 
 const NotFound = defineAsyncComponent(() => import("./components/NotFound.vue"));
 const LanguageExample = defineAsyncComponent(() => import("./components/LanguageExample.vue"));
+const PostHeader = defineAsyncComponent(() => import("./components/PostHeader.vue"));
+const PostFooter = defineAsyncComponent(() => import("./components/PostFooter.vue"));
 
 const { Layout } = DefaultTheme;
 const route = useRoute();
+const { frontmatter } = useData();
 const { editorUrl, studioUrl } = useWorkbenchUrls();
-const { blogOrigin } = useBlogOrigin();
 const isLanguageDetailPage = computed(
   () => route.path.startsWith("/languages/") && !route.path.startsWith("/languages/overview"),
+);
+const isBlogPost = computed(
+  () => route.path.startsWith("/blog/") && typeof frontmatter.value.slug === "string" && frontmatter.value.slug.length > 0,
 );
 
 function syncLocalOriginLinks(): void {
@@ -33,15 +38,6 @@ function syncLocalOriginLinks(): void {
       a.rel = "noopener noreferrer";
     }
   });
-
-  const blogTarget = blogOrigin.value.replace(/\/$/, "");
-  if (blogTarget !== "https://blog.modelscript.org") {
-    document
-      .querySelectorAll<HTMLAnchorElement>('a[href^="https://blog.modelscript.org"]')
-      .forEach((a) => {
-        a.href = a.href.replace(/^https:\/\/blog\.modelscript\.org/, blogTarget);
-      });
-  }
 }
 
 onMounted(() => {
@@ -49,7 +45,7 @@ onMounted(() => {
 });
 
 watch(
-  [() => route.path, editorUrl, studioUrl, blogOrigin],
+  [() => route.path, editorUrl, studioUrl],
   () => {
     nextTick(() => syncLocalOriginLinks());
   },
@@ -60,9 +56,13 @@ watch(
 <template>
   <Layout>
     <template #doc-before>
-      <DocBreadcrumbs />
+      <PostHeader v-if="isBlogPost" />
+      <DocBreadcrumbs v-if="!isBlogPost" />
       <LanguageHeader v-if="isLanguageDetailPage" />
       <LanguageExample v-if="isLanguageDetailPage" />
+    </template>
+    <template #doc-after>
+      <PostFooter v-if="isBlogPost" />
     </template>
     <template #not-found>
       <NotFound />

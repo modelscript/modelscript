@@ -371,6 +371,7 @@ export const ArtifactDiffModal: React.FC<ArtifactDiffModalProps> = ({
                 scrollBeyondLastLine: false,
                 fontSize: 13,
                 wordWrap: "on",
+                "semanticHighlighting.enabled": true,
               }}
             />
           ) : (

@@ -48,6 +48,7 @@ export function cancelSharedMenuTimers(): void {
 <script setup lang="ts">
 import { useRoute } from "vitepress";
 import { computed, inject, nextTick, onBeforeUnmount, onMounted, watch } from "vue";
+import { resolveDocsHref, useDocsOrigin } from "../nav-context";
 import MsIcon from "./MsIcon.vue";
 
 const props = defineProps<{
@@ -62,13 +63,18 @@ const props = defineProps<{
 }>();
 
 const route = useRoute();
+const docsOrigin = useDocsOrigin();
 const triggerRef = ref<HTMLButtonElement | null>(null);
 const panelRef = ref<HTMLElement | null>(null);
 const closeScreen = inject<(() => void) | undefined>("close-screen", undefined);
 
 const open = computed(() => activeMenuId.value === props.menuId);
 
-const isActive = computed(() => props.activePrefixes.some((prefix) => route.path.startsWith(prefix)));
+const isActive = computed(() => !docsOrigin.value && props.activePrefixes.some((prefix) => route.path.startsWith(prefix)));
+
+function resolveHref(href: string): string {
+  return resolveDocsHref(href, docsOrigin.value);
+}
 
 const panelDomId = computed(() => `ms-mega-panel-${props.menuId}`);
 const screenDomId = computed(() => `ms-mega-screen-${props.menuId}`);
@@ -198,7 +204,7 @@ function onScreenLink(): void {
         <a
           v-for="item in col.items"
           :key="item.name"
-          :href="item.href"
+          :href="resolveHref(item.href)"
           :target="item.target"
           :rel="item.target === '_blank' ? 'noopener noreferrer' : undefined"
           class="screen-link"
@@ -210,7 +216,12 @@ function onScreenLink(): void {
           {{ item.name }}
         </a>
       </div>
-      <a v-if="props.mobileAllLink" :href="props.mobileAllLink.href" class="screen-link screen-all" @click="onScreenLink">
+      <a
+        v-if="props.mobileAllLink"
+        :href="resolveHref(props.mobileAllLink.href)"
+        class="screen-link screen-all"
+        @click="onScreenLink"
+      >
         {{ props.mobileAllLink.label }}
       </a>
     </div>
@@ -251,7 +262,7 @@ function onScreenLink(): void {
                 <ul>
                   <li v-for="item in col.items" :key="item.name">
                     <a
-                      :href="item.href"
+                      :href="resolveHref(item.href)"
                       :target="item.target"
                       :rel="item.target === '_blank' ? 'noopener noreferrer' : undefined"
                       class="mega-item"
@@ -274,7 +285,7 @@ function onScreenLink(): void {
               <h3 class="feature-title">{{ props.feature.title }}</h3>
               <p class="feature-body">{{ props.feature.body }}</p>
               <code class="feature-code">{{ props.feature.code }}</code>
-              <a :href="props.feature.ctaHref" class="feature-link" @click="hide">
+              <a :href="resolveHref(props.feature.ctaHref)" class="feature-link" @click="hide">
                 {{ props.feature.ctaLabel }} <MsIcon name="arrowRight" :size="14" :stroke="2" />
               </a>
             </aside>
@@ -284,7 +295,7 @@ function onScreenLink(): void {
             <a
               v-for="f in props.footerLinks"
               :key="f.label"
-              :href="f.href"
+              :href="resolveHref(f.href)"
               :target="f.target"
               :rel="f.target === '_blank' ? 'noopener noreferrer' : undefined"
               class="mega-footer-link"

@@ -47,7 +47,7 @@ from modelscript_rlvr import AsyncRlvrClient, make
 async def main() -> None:
     async with AsyncRlvrClient(endpoint="http://127.0.0.1:8765") as client:
         print(await client.health())
-        ep = await client.create_episode("ansatz/modelica-pid-control@1.0.0", seed=42, max_steps=8)
+        ep = await client.create_episode("modelscript/modelica-pid-control@1.0.0", seed=42, max_steps=8)
         ep_id = ep["episode_id"]
 
         # Branch an active episode for tree-search / MCTS / best-of-N exploration
@@ -61,7 +61,7 @@ async def main() -> None:
 asyncio.run(main())
 
 # Synchronous Gymnasium / ModelScriptRlvrEnv branching with fork():
-with make("ansatz/modelica-pid-control@1.0.0", seed=42, endpoint="http://127.0.0.1:8765") as env:
+with make("modelscript/modelica-pid-control@1.0.0", seed=42, endpoint="http://127.0.0.1:8765") as env:
     obs, info = env.reset(seed=42)
     child_env = env.fork()
     obs_c, reward_c, term_c, trunc_c, info_c = child_env.step({"type": "submit"})
@@ -83,7 +83,7 @@ async def policy(messages, tools, state):
 
 async def main() -> None:
     async with ModelScriptMultiTurnVerifiersEnv(
-        "ansatz/modelica-pid-control@1.0.0",
+        "modelscript/modelica-pid-control@1.0.0",
         endpoint="http://127.0.0.1:8765",
         max_turns=8,
         process_weight=0.2,
@@ -109,7 +109,7 @@ from modelscript_rlvr import VerlAgentLoopAdapter
 
 async def main() -> None:
     async with VerlAgentLoopAdapter(
-        "ansatz/modelica-pid-control@1.0.0",
+        "modelscript/modelica-pid-control@1.0.0",
         endpoint="http://127.0.0.1:8765",
         group_size=4,
         max_turns=8,
@@ -134,7 +134,7 @@ asyncio.run(main())
 from modelscript_rlvr import TrlMultiTurnRewardAdapter
 
 reward_fn = TrlMultiTurnRewardAdapter(
-    "ansatz/modelica-pid-control@1.0.0",
+    "modelscript/modelica-pid-control@1.0.0",
     endpoint="http://127.0.0.1:8765",
     max_concurrency=8,
 )
@@ -156,7 +156,7 @@ with RolloutPool(workers=8) as pool:
 
     rewards = [v.reward for v in verdicts]
 
-    # Export JSONL traces directly loadable in the ModelScript Ansatz Editor
+    # Export JSONL traces directly loadable in the ModelScript Editor
     with open("rollouts.jsonl", "w", encoding="utf-8") as f:
         for v in verdicts:
             f.write(json.dumps(v.to_trace_dict()) + "\n")
@@ -195,9 +195,9 @@ msx rlvr calibrate --split train --limit 20 --json
 Generate ready-to-run configs wired to `msx rlvr-serve` for `verl` (YAML), `prime-rl` (TOML), or `trl` (Python):
 
 ```bash
-msx rlvr export-recipe --format verl --env-id ansatz/modelica-pid-control@1.0.0 --out outputs/verl-rlvr.yaml
-msx rlvr export-recipe --format prime-rl --env-id ansatz/modelica-pid-control@1.0.0 --out outputs/prime-rl.toml
-msx rlvr export-recipe --format trl --env-id ansatz/modelica-pid-control@1.0.0 --out outputs/train_trl_grpo.py
+msx rlvr export-recipe --format verl --env-id modelscript/modelica-pid-control@1.0.0 --out outputs/verl-rlvr.yaml
+msx rlvr export-recipe --format prime-rl --env-id modelscript/modelica-pid-control@1.0.0 --out outputs/prime-rl.toml
+msx rlvr export-recipe --format trl --env-id modelscript/modelica-pid-control@1.0.0 --out outputs/train_trl_grpo.py
 ```
 
 ### Throughput Benchmarking & Isolation Checks (`msx rlvr bench` & `isolation-check`)
@@ -207,7 +207,7 @@ msx rlvr export-recipe --format trl --env-id ansatz/modelica-pid-control@1.0.0 -
 msx rlvr isolation-check
 
 # Measure daemon batch verification throughput and p50/p95/p99 latency
-msx rlvr bench --env-id ansatz/modelica-pid-control@1.0.0 --rollouts 40 --concurrency 8 --workers 4 --batch-size 4
+msx rlvr bench --env-id modelscript/modelica-pid-control@1.0.0 --rollouts 40 --concurrency 8 --workers 4 --batch-size 4
 ```
 
 ### Cluster Launchers (`veRL` & `prime-rl`)
@@ -215,13 +215,13 @@ msx rlvr bench --env-id ansatz/modelica-pid-control@1.0.0 --rollouts 40 --concur
 End-to-end cluster wrapper scripts run `msx rlvr isolation-check`, launch `msx rlvr-serve`, wait for `/health`, export the training recipe, and start training (supporting `DRY_RUN=1` for preflight validation):
 
 ```bash
-DRY_RUN=1 ENV_ID="ansatz/modelica-pid-control@1.0.0" bash scripts/rlvr/launch-verl-cluster.sh
-DRY_RUN=1 ENV_ID="ansatz/modelica-pid-control@1.0.0" bash scripts/rlvr/launch-prime-rl.sh
+DRY_RUN=1 ENV_ID="modelscript/modelica-pid-control@1.0.0" bash scripts/rlvr/launch-verl-cluster.sh
+DRY_RUN=1 ENV_ID="modelscript/modelica-pid-control@1.0.0" bash scripts/rlvr/launch-prime-rl.sh
 ```
 
 ## Running the Pure-Python GRPO Smoke Trainer
 
-`examples/grpo_smoke_train.py` runs a zero-dependency (no GPU / no PyTorch) GRPO policy-gradient loop over `(Kp, Ki, Kff)` controller gains against `packages/examples/rlvr-buck-controller`, evaluating each group in parallel via `DaemonManager` + `RolloutPool` and exporting the final group trace in `.jsonl` format for `AnsatzRlvrSandboxPanel`:
+`examples/grpo_smoke_train.py` runs a zero-dependency (no GPU / no PyTorch) GRPO policy-gradient loop over `(Kp, Ki, Kff)` controller gains against `packages/examples/rlvr-buck-controller`, evaluating each group in parallel via `DaemonManager` + `RolloutPool` and exporting the final group trace in `.jsonl` format for `ModelScriptRlvrSandboxPanel`:
 
 ```bash
 python3 packages/rlvr-py/examples/grpo_smoke_train.py \
@@ -230,7 +230,7 @@ python3 packages/rlvr-py/examples/grpo_smoke_train.py \
   --trace-out rollouts.jsonl
 ```
 
-Load `rollouts.jsonl` directly in the ModelScript Ansatz Editor (`AnsatzRlvrSandboxPanel` → **Import JSONL**) to inspect per-candidate waveforms, 4-gate STL verdicts, and policy gains.
+Load `rollouts.jsonl` directly in the ModelScript Editor (`ModelScriptRlvrSandboxPanel` → **Import JSONL**) to inspect per-candidate waveforms, 4-gate STL verdicts, and policy gains.
 
 ## Standalone Wheel Daemon Bundling
 

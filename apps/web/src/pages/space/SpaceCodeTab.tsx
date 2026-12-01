@@ -1158,6 +1158,7 @@ export const SpaceCodeTab: React.FC<SpaceCodeTabProps> = ({ detail, viewerState 
                         readOnly: true,
                         domReadOnly: true,
                         minimap: { enabled: lineCount > 60 },
+                        "semanticHighlighting.enabled": true,
                         fontSize: 13,
                         fontFamily: "var(--font-mono, 'JetBrains Mono', 'Fira Code', monospace)",
                         lineNumbers: "on",

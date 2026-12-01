@@ -2,8 +2,15 @@
 
 import type { GdsiiElement } from "@modelscript/gdsii";
 import type { MappedGateCell, MappedGateNetlist } from "../synth/synthesize.js";
-import { runElectrostaticGlobalPlacement } from "./electrostatic-place.js";
-import { buildSramHardMacro, CLEANROOM_STDCELLS, ROW_HEIGHT_DB, SITE_WIDTH_DB, type StdCellMacro } from "./stdcells.js";
+import { runElectrostaticGlobalPlacement, type CellRegionBox } from "./electrostatic-place.js";
+import {
+  buildPlaHardMacro,
+  buildSramHardMacro,
+  CLEANROOM_STDCELLS,
+  ROW_HEIGHT_DB,
+  SITE_WIDTH_DB,
+  type StdCellMacro,
+} from "./stdcells.js";
 
 export interface PlacedCellInstance {
   id: string;
@@ -42,6 +49,23 @@ export interface PlacementResult {
   hpwlUm: number;
 }
 
+export interface PlacementRegion {
+  /** Functional group name matching `MappedGateCell.regionGroup` (e.g. `"pla"`, `"control"`, `"datapath"`, `"alu"`). */
+  group: string;
+  /** Normalized bounding box in core coordinates [0..1]. */
+  xMin: number;
+  xMax: number;
+  yMin: number;
+  yMax: number;
+  /** Soft fence attraction strength in [0.1..2.0] (default: 0.55). */
+  strength?: number | undefined;
+}
+
+export interface IoPinConstraint {
+  edge: "north" | "south" | "east" | "west";
+  order?: number | undefined;
+}
+
 export interface PlaceGateNetlistOptions {
   utilization?: number | undefined;
   aspectRatio?: number | undefined;
@@ -51,6 +75,16 @@ export interface PlaceGateNetlistOptions {
   rowHeightDb?: number | undefined;
   warmStartCoords?: ReadonlyMap<string, { xDb: number; yDb: number; rowIndex?: number | undefined }> | undefined;
   fixedCoreBounds?: { coreWidthDb: number; coreHeightDb: number; numRows: number } | undefined;
+  /** Enable automatic hierarchical floorplan regions & bit-slice alignment (default: `true`). */
+  structuredFloorplan?: boolean | undefined;
+  /** Explicit normalized placement regions overriding auto-derived floorplan zones. */
+  regions?: readonly PlacementRegion[] | undefined;
+  /** Align vector datapath cells by bit index into vertical columns (default: `true` when structured). */
+  bitSliceAlignment?: boolean | undefined;
+  /** Group multi-bit IO buses contiguously around the pad ring (default: `true`). */
+  busGroupedIo?: boolean | undefined;
+  /** Optional per-port or per-bus-root IO edge assignment constraints. */
+  ioPinConstraints?: Record<string, IoPinConstraint> | undefined;
   checkCancelled?: (() => void) | undefined;
 }
 
@@ -523,6 +557,25 @@ export function placeGateNetlist(netlist: MappedGateNetlist, options?: PlaceGate
       let resolved: StdCellMacro;
       if (maybeStruct) {
         resolved = { name: key, ...custom, structure: maybeStruct };
+      } else if (custom.plaInputs !== undefined || cell.cellType === "PLA_ROM") {
+        const built = buildPlaHardMacro(
+          key,
+          custom.plaInputs ?? 8,
+          custom.plaOutputs ?? 16,
+          custom.plaTerms ?? 32,
+          custom.plaTable,
+        );
+        resolved =
+          custom.widthDb > 0 && custom.heightDb > 0 && Object.keys(custom.pins).length > 0
+            ? {
+                name: key,
+                widthDb: custom.widthDb,
+                heightDb: custom.heightDb,
+                areaUm2: custom.areaUm2,
+                pins: custom.pins,
+                structure: built.structure,
+              }
+            : built;
       } else if (custom.addrBits !== undefined || custom.dataWidth !== undefined || cell.cellType === "SRAM_1RW") {
         const built = buildSramHardMacro(key, custom.addrBits ?? 4, custom.dataWidth ?? 8);
         resolved =
@@ -612,7 +665,7 @@ export function placeGateNetlist(netlist: MappedGateNetlist, options?: PlaceGate
   const minIoRows = Math.ceil((Math.max(netlist.inputs.length, netlist.outputs.length) * 400) / rowHeightDb);
   const computedNumRows = Math.max(2, minIoRows, maxMacroRows, Math.round(idealHeightDb / rowHeightDb));
   const rawRowWidth = Math.max(
-    maxCellWidthDb * 2 + (hasMultiRowMacros ? 4 * siteWidthDb : 0),
+    hasMultiRowMacros ? maxCellWidthDb + 6 * siteWidthDb : maxCellWidthDb * 2,
     Math.ceil(demandWidthDb / (computedNumRows * utilization)),
   );
   const computedCoreWidthDb = Math.ceil(rawRowWidth / siteWidthDb) * siteWidthDb;
@@ -647,90 +700,165 @@ export function placeGateNetlist(netlist: MappedGateNetlist, options?: PlaceGate
   const spanXDb = Math.max(ioTrackPitch, coreWidthDb - 2 * edgeClearDb);
   const spanYDb = Math.max(ioTrackPitch, coreHeightDb - 2 * edgeClearDb);
 
-  const placeWest = (names: readonly string[], dir: "input" | "output") => {
-    const n = Math.max(1, names.length);
-    names.forEach((name, idx) => {
+  const placeEdge = (
+    edge: "west" | "east" | "south" | "north",
+    pins: ReadonlyArray<{ name: string; dir: "input" | "output" }>,
+  ) => {
+    const n = Math.max(1, pins.length);
+    pins.forEach(({ name, dir }, idx) => {
       const frac = (idx + 0.5) / n;
-      const py = Math.round((coreY0Db + edgeClearDb + frac * spanYDb) / ioTrackPitch) * ioTrackPitch;
-      ioPins.push({
-        name,
-        direction: dir,
-        xDb: coreX0Db - 800,
-        yDb: py,
-        padXDb: 2000,
-        padYDb: Math.max(2000, Math.min(dieHeightDb - 8000, py - 3000)),
-      });
-    });
-  };
-  const placeEast = (names: readonly string[], dir: "input" | "output") => {
-    const n = Math.max(1, names.length);
-    names.forEach((name, idx) => {
-      const frac = (idx + 0.5) / n;
-      const py = Math.round((coreY0Db + edgeClearDb + frac * spanYDb) / ioTrackPitch) * ioTrackPitch;
-      ioPins.push({
-        name,
-        direction: dir,
-        xDb: coreX0Db + coreWidthDb + 800,
-        yDb: py,
-        padXDb: dieWidthDb - 8000,
-        padYDb: Math.max(2000, Math.min(dieHeightDb - 8000, py - 3000)),
-      });
-    });
-  };
-  const placeSouth = (names: readonly string[], dir: "input" | "output") => {
-    const n = Math.max(1, names.length);
-    names.forEach((name, idx) => {
-      const frac = (idx + 0.5) / n;
-      const px = Math.round((coreX0Db + edgeClearDb + frac * spanXDb) / ioTrackPitch) * ioTrackPitch;
-      ioPins.push({
-        name,
-        direction: dir,
-        xDb: px,
-        yDb: coreY0Db - 800,
-        padXDb: Math.max(2000, Math.min(dieWidthDb - 8000, px - 3000)),
-        padYDb: 2000,
-      });
-    });
-  };
-  const placeNorth = (names: readonly string[], dir: "input" | "output") => {
-    const n = Math.max(1, names.length);
-    names.forEach((name, idx) => {
-      const frac = (idx + 0.5) / n;
-      const px = Math.round((coreX0Db + edgeClearDb + frac * spanXDb) / ioTrackPitch) * ioTrackPitch;
-      ioPins.push({
-        name,
-        direction: dir,
-        xDb: px,
-        yDb: coreY0Db + coreHeightDb + 800,
-        padXDb: Math.max(2000, Math.min(dieWidthDb - 8000, px - 3000)),
-        padYDb: dieHeightDb - 8000,
-      });
+      if (edge === "west") {
+        const py = Math.round((coreY0Db + edgeClearDb + frac * spanYDb) / ioTrackPitch) * ioTrackPitch;
+        ioPins.push({
+          name,
+          direction: dir,
+          xDb: coreX0Db - 800,
+          yDb: py,
+          padXDb: 2000,
+          padYDb: Math.max(2000, Math.min(dieHeightDb - 8000, py - 3000)),
+        });
+      } else if (edge === "east") {
+        const py = Math.round((coreY0Db + edgeClearDb + frac * spanYDb) / ioTrackPitch) * ioTrackPitch;
+        ioPins.push({
+          name,
+          direction: dir,
+          xDb: coreX0Db + coreWidthDb + 800,
+          yDb: py,
+          padXDb: dieWidthDb - 8000,
+          padYDb: Math.max(2000, Math.min(dieHeightDb - 8000, py - 3000)),
+        });
+      } else if (edge === "south") {
+        const px = Math.round((coreX0Db + edgeClearDb + frac * spanXDb) / ioTrackPitch) * ioTrackPitch;
+        ioPins.push({
+          name,
+          direction: dir,
+          xDb: px,
+          yDb: coreY0Db - 800,
+          padXDb: Math.max(2000, Math.min(dieWidthDb - 8000, px - 3000)),
+          padYDb: 2000,
+        });
+      } else {
+        const px = Math.round((coreX0Db + edgeClearDb + frac * spanXDb) / ioTrackPitch) * ioTrackPitch;
+        ioPins.push({
+          name,
+          direction: dir,
+          xDb: px,
+          yDb: coreY0Db + coreHeightDb + 800,
+          padXDb: Math.max(2000, Math.min(dieWidthDb - 8000, px - 3000)),
+          padYDb: dieHeightDb - 8000,
+        });
+      }
     });
   };
 
-  if (useFourSidedRing) {
+  const wantBusGroupedIo =
+    useFourSidedRing &&
+    (options?.ioPinConstraints !== undefined ||
+      options?.busGroupedIo === true ||
+      (options?.busGroupedIo !== false && totalIoCount >= 16));
+
+  if (wantBusGroupedIo) {
+    type IoEntry = { name: string; dir: "input" | "output"; root: string; bit: number; order: number };
+    const allIo: IoEntry[] = [];
+    const pushPin = (name: string, dir: "input" | "output", order: number) => {
+      const m = /^(.+)\[(\d+)\]$/.exec(name);
+      allIo.push({ name, dir, root: m ? m[1]! : name, bit: m ? Number(m[2]) : -1, order });
+    };
+    netlist.inputs.forEach((n, idx) => pushPin(n, "input", idx));
+    netlist.outputs.forEach((n, idx) => pushPin(n, "output", netlist.inputs.length + idx));
+
+    const edgeBuckets: Record<"west" | "south" | "east" | "north", IoEntry[]> = {
+      west: [],
+      south: [],
+      east: [],
+      north: [],
+    };
+    const constraints = options?.ioPinConstraints;
+    const unconstrainedGroups = new Map<string, IoEntry[]>();
+
+    for (const entry of allIo) {
+      const c = constraints?.[entry.name] ?? constraints?.[entry.root];
+      if (c) {
+        edgeBuckets[c.edge].push({ ...entry, order: c.order ?? entry.order });
+      } else {
+        let g = unconstrainedGroups.get(entry.root);
+        if (!g) {
+          g = [];
+          unconstrainedGroups.set(entry.root, g);
+        }
+        g.push(entry);
+      }
+    }
+
+    // Keep multi-bit buses intact & ordered monotonically along edges:
+    // wide address/output buses along South (adjacent to datapath), data buses along East,
+    // scalar control inputs along West/North (adjacent to PLA & control).
+    const sortedGroups = Array.from(unconstrainedGroups.entries()).sort((a, b) => {
+      if (b[1].length !== a[1].length) return b[1].length - a[1].length;
+      return a[1][0]!.order - b[1][0]!.order;
+    });
+    for (const [, grp] of sortedGroups) {
+      grp.sort((a, b) => a.bit - b.bit || a.order - b.order);
+      const isBus = grp.length >= 4;
+      const isOut = grp[0]!.dir === "output";
+      let targetEdge: "west" | "south" | "east" | "north";
+      if (isBus) {
+        // Pick the least-loaded of South/East/West so wide buses stay contiguous and balanced
+        const cands: Array<"south" | "east" | "west"> = isOut ? ["south", "east", "west"] : ["east", "west", "south"];
+        targetEdge = cands.reduce(
+          (best, e) => (edgeBuckets[e].length < edgeBuckets[best].length ? e : best),
+          cands[0]!,
+        );
+      } else {
+        // Scalar control signals go to West/North near PLA & control
+        const cands: Array<"west" | "north" | "east" | "south"> = ["west", "north", "east", "south"];
+        targetEdge = cands.reduce(
+          (best, e) => (edgeBuckets[e].length < edgeBuckets[best].length ? e : best),
+          cands[0]!,
+        );
+      }
+      edgeBuckets[targetEdge].push(...grp);
+    }
+
+    placeEdge("west", edgeBuckets.west);
+    placeEdge("south", edgeBuckets.south);
+    placeEdge("east", edgeBuckets.east);
+    placeEdge("north", edgeBuckets.north);
+  } else if (useFourSidedRing) {
     const inSplit = Math.ceil(netlist.inputs.length / 2);
     const outSplit = Math.ceil(netlist.outputs.length / 2);
-    placeWest(netlist.inputs.slice(0, inSplit), "input");
-    placeSouth(netlist.inputs.slice(inSplit), "input");
-    placeEast(netlist.outputs.slice(0, outSplit), "output");
-    placeNorth(netlist.outputs.slice(outSplit), "output");
+    placeEdge(
+      "west",
+      netlist.inputs.slice(0, inSplit).map((name) => ({ name, dir: "input" })),
+    );
+    placeEdge(
+      "south",
+      netlist.inputs.slice(inSplit).map((name) => ({ name, dir: "input" })),
+    );
+    placeEdge(
+      "east",
+      netlist.outputs.slice(0, outSplit).map((name) => ({ name, dir: "output" })),
+    );
+    placeEdge(
+      "north",
+      netlist.outputs.slice(outSplit).map((name) => ({ name, dir: "output" })),
+    );
   } else {
-    placeWest(netlist.inputs, "input");
-    placeEast(netlist.outputs, "output");
+    placeEdge(
+      "west",
+      netlist.inputs.map((name) => ({ name, dir: "input" })),
+    );
+    placeEdge(
+      "east",
+      netlist.outputs.map((name) => ({ name, dir: "output" })),
+    );
   }
 
   const ioPinPos = new Map(ioPins.map((p) => [p.name, { x: p.xDb, y: p.yDb }]));
   const fillerW = (options?.cellMacros?.["FILL_X1"] ?? CLEANROOM_STDCELLS.FILL_X1).widthDb;
 
-  // Incremental ECO Whitespace Legalizer fast-path: preserve matched cell coordinates & place only new ECO cells in gaps
-  if (
-    !hasMultiRowMacros &&
-    fixedFits &&
-    options?.warmStartCoords &&
-    options.warmStartCoords.size > 0 &&
-    netlist.cells.length > 0
-  ) {
+  // Incremental ECO Whitespace Legalizer fast-path: preserve matched cell & macro coordinates & place only new ECO cells in gaps
+  if (fixedFits && options?.warmStartCoords && options.warmStartCoords.size > 0 && netlist.cells.length > 0) {
     const warmCoords = options.warmStartCoords;
     let ecoMatchedCount = 0;
     for (let i = 0; i < netlist.cells.length; i++) {
@@ -744,45 +872,60 @@ export function placeGateNetlist(netlist: MappedGateNetlist, options?: PlaceGate
       const cellSite = new Int32Array(netlist.cells.length);
       const isPinned = new Uint8Array(netlist.cells.length);
       const unplaced: number[] = [];
+      let allMultiRowPinned = true;
 
-      // Pass 1: Pin matched cells at their exact prior coordinates
+      // Pass 1: Pin matched cells & multi-row macros at their exact prior coordinates
       for (let i = 0; i < netlist.cells.length; i++) {
         if ((i & 511) === 0) options?.checkCancelled?.();
+        const macroRows = Math.max(1, Math.ceil(macros[i]!.heightDb / rowHeightDb));
         const prior = warmCoords.get(netlist.cells[i]!.id);
         if (!prior) {
+          if (macroRows > 1) {
+            allMultiRowPinned = false;
+            break;
+          }
           unplaced.push(i);
           continue;
         }
         const r =
           prior.rowIndex !== undefined
             ? prior.rowIndex
-            : Math.max(0, Math.min(numRows - 1, Math.floor((prior.yDb - coreY0Db) / rowHeightDb)));
+            : Math.max(0, Math.min(numRows - macroRows, Math.floor((prior.yDb - coreY0Db) / rowHeightDb)));
         const wSites = Math.max(1, Math.ceil(macros[i]!.widthDb / siteWidthDb));
         const s0 = Math.round((prior.xDb - coreX0Db) / siteWidthDb);
 
-        let fits = r >= 0 && r < numRows && s0 >= 0 && s0 + wSites <= sitesPerRow;
-        const rowBase = r * sitesPerRow;
+        let fits = r >= 0 && r + macroRows <= numRows && s0 >= 0 && s0 + wSites <= sitesPerRow;
         if (fits) {
-          for (let k = 0; k < wSites; k++) {
-            if (rowSiteOcc[rowBase + s0 + k] !== 0) {
-              fits = false;
-              break;
+          for (let mr = r; mr < r + macroRows && fits; mr++) {
+            const rowBase = mr * sitesPerRow;
+            for (let k = 0; k < wSites; k++) {
+              if (rowSiteOcc[rowBase + s0 + k] !== 0) {
+                fits = false;
+                break;
+              }
             }
           }
         }
         if (fits) {
-          for (let k = 0; k < wSites; k++) rowSiteOcc[rowBase + s0 + k] = 1;
+          for (let mr = r; mr < r + macroRows; mr++) {
+            const rowBase = mr * sitesPerRow;
+            for (let k = 0; k < wSites; k++) rowSiteOcc[rowBase + s0 + k] = 1;
+          }
           cellRow[i] = r;
           cellSite[i] = s0;
           isPinned[i] = 1;
         } else {
+          if (macroRows > 1) {
+            allMultiRowPinned = false;
+            break;
+          }
           unplaced.push(i);
         }
       }
 
       // Pass 2: Place new/unplaced ECO cells into nearest whitespace gap toward connected net centroid
-      let allEcoPlaced = true;
-      if (unplaced.length > 0) {
+      let allEcoPlaced = allMultiRowPinned;
+      if (allEcoPlaced && unplaced.length > 0) {
         const netSumX = new Map<string, number>();
         const netSumY = new Map<string, number>();
         const netWeight = new Map<string, number>();
@@ -902,6 +1045,66 @@ export function placeGateNetlist(netlist: MappedGateNetlist, options?: PlaceGate
       }
 
       if (allEcoPlaced) {
+        if (hasMultiRowMacros) {
+          const placedCells: PlacedCellInstance[] = [];
+          const fillers: Array<{ xDb: number; yDb: number; reflectX: boolean }> = [];
+          for (let i = 0; i < netlist.cells.length; i++) {
+            const rawCell = netlist.cells[i]!;
+            const macro = macros[i]!;
+            const r = cellRow[i]!;
+            const isMulti = macro.heightDb > rowHeightDb;
+            const reflectX = isMulti ? false : r % 2 === 1;
+            const yDb = reflectX ? coreY0Db + (r + 1) * rowHeightDb : coreY0Db + r * rowHeightDb;
+            placedCells.push({
+              id: rawCell.id,
+              cellType: rawCell.cellType,
+              macro,
+              xDb: coreX0Db + cellSite[i]! * siteWidthDb,
+              yDb,
+              rowIndex: r,
+              reflectX,
+              inputs: rawCell.inputs,
+              outputs: rawCell.outputs,
+            });
+          }
+          const fillerSites = Math.max(1, Math.round(fillerW / siteWidthDb));
+          for (let r = 0; r < numRows; r++) {
+            const reflectX = r % 2 === 1;
+            const rowYDb = reflectX ? coreY0Db + (r + 1) * rowHeightDb : coreY0Db + r * rowHeightDb;
+            const rowBase = r * sitesPerRow;
+            let s = 0;
+            while (s + fillerSites <= sitesPerRow) {
+              let free = true;
+              for (let k = 0; k < fillerSites; k++) {
+                if (rowSiteOcc[rowBase + s + k] !== 0) {
+                  free = false;
+                  break;
+                }
+              }
+              if (free) {
+                fillers.push({ xDb: coreX0Db + s * siteWidthDb, yDb: rowYDb, reflectX });
+                s += fillerSites;
+              } else {
+                s += 1;
+              }
+            }
+          }
+          return buildPlacementResult(
+            netlist,
+            placedCells,
+            fillers,
+            ioPins,
+            coreX0Db,
+            coreY0Db,
+            coreWidthDb,
+            coreHeightDb,
+            dieWidthDb,
+            dieHeightDb,
+            numRows,
+            totalOccupiedRowWidthDb,
+          );
+        }
+
         const ecoRowBuckets: Array<Array<{ idx: number; cellX: number }>> = Array.from({ length: numRows }, () => []);
         for (let i = 0; i < netlist.cells.length; i++) {
           ecoRowBuckets[cellRow[i]!]!.push({
@@ -935,6 +1138,64 @@ export function placeGateNetlist(netlist: MappedGateNetlist, options?: PlaceGate
   const mode = options?.placerMode ?? "auto";
   const useElectrostatic = mode === "electrostatic" || (mode === "auto" && netlist.cells.length > 200);
 
+  // Build hierarchical floorplan region boxes & bit-slice column targets when structured floorplanning is enabled
+  let cellRegions: Array<CellRegionBox | null> | undefined;
+  let bitSliceTargetX: Float64Array | undefined;
+  const wantStructured = options?.structuredFloorplan !== false && netlist.cells.length >= 48;
+  if (wantStructured || (options?.regions && options.regions.length > 0)) {
+    const groupCounts = new Map<string, number>();
+    let hasPlaMacro = false;
+    let maxBitSlice = -1;
+    for (const c of netlist.cells) {
+      if (c.cellType === "PLA_ROM") hasPlaMacro = true;
+      if (c.regionGroup) groupCounts.set(c.regionGroup, (groupCounts.get(c.regionGroup) ?? 0) + 1);
+      if (c.bitSlice !== undefined && c.bitSlice > maxBitSlice) maxBitSlice = c.bitSlice;
+    }
+
+    const activeRegions: readonly PlacementRegion[] =
+      options?.regions && options.regions.length > 0
+        ? options.regions
+        : hasPlaMacro || groupCounts.size >= 2
+          ? [
+              // Classic microprocessor floorplan (e.g. MOS 6502):
+              // Decode PLA at North, random control in Middle, bit-sliced registers SW, ALU SE
+              { group: "pla", xMin: 0.05, xMax: 0.95, yMin: 0.78, yMax: 1.0, strength: 1.4 },
+              { group: "control", xMin: 0.02, xMax: 0.98, yMin: 0.5, yMax: 0.78, strength: 0.85 },
+              { group: "datapath", xMin: 0.0, xMax: 0.68, yMin: 0.0, yMax: 0.5, strength: 0.9 },
+              { group: "alu", xMin: 0.68, xMax: 1.0, yMin: 0.0, yMax: 0.5, strength: 0.95 },
+            ]
+          : [];
+
+    if (activeRegions.length > 0) {
+      const regionByGroup = new Map<string, CellRegionBox>();
+      for (const r of activeRegions) {
+        regionByGroup.set(r.group, {
+          x0: coreX0Db + Math.max(0, Math.min(1, r.xMin)) * coreWidthDb,
+          x1: coreX0Db + Math.max(0, Math.min(1, r.xMax)) * coreWidthDb,
+          y0: coreY0Db + Math.max(0, Math.min(1, r.yMin)) * coreHeightDb,
+          y1: coreY0Db + Math.max(0, Math.min(1, r.yMax)) * coreHeightDb,
+          strength: r.strength ?? 0.55,
+        });
+      }
+      cellRegions = netlist.cells.map((c) => (c.regionGroup ? (regionByGroup.get(c.regionGroup) ?? null) : null));
+
+      if (options?.bitSliceAlignment !== false && maxBitSlice >= 3) {
+        bitSliceTargetX = new Float64Array(netlist.cells.length);
+        bitSliceTargetX.fill(Number.NaN);
+        const numLanes = maxBitSlice + 1;
+        for (let i = 0; i < netlist.cells.length; i++) {
+          const c = netlist.cells[i]!;
+          if (c.bitSlice === undefined) continue;
+          const reg = cellRegions[i];
+          const x0 = reg ? reg.x0 : coreX0Db;
+          const x1 = reg ? reg.x1 : coreX0Db + coreWidthDb;
+          const laneFrac = (c.bitSlice + 0.5) / numLanes;
+          bitSliceTargetX[i] = x0 + laneFrac * (x1 - x0);
+        }
+      }
+    }
+  }
+
   let cx: Float64Array;
   let cy: Float64Array;
 
@@ -947,6 +1208,8 @@ export function placeGateNetlist(netlist: MappedGateNetlist, options?: PlaceGate
       coreWidthDb,
       coreHeightDb,
       warmStartCoords: options?.warmStartCoords,
+      cellRegions,
+      bitSliceTargetX,
       checkCancelled: options?.checkCancelled,
     });
     cx = elec.cx;
@@ -1125,6 +1388,16 @@ export function placeGateNetlist(netlist: MappedGateNetlist, options?: PlaceGate
   }
 
   if (hasMultiRowMacros) {
+    // Anchor inferred PLA_ROM decode macros cleanly at the top-center of the core (classic 1975 6502 floorplan)
+    if (options?.structuredFloorplan !== false) {
+      for (let i = 0; i < netlist.cells.length; i++) {
+        if (netlist.cells[i]!.cellType === "PLA_ROM") {
+          const m = macros[i]!;
+          cx[i] = coreX0Db + coreWidthDb * 0.5;
+          cy[i] = coreY0Db + coreHeightDb - m.heightDb;
+        }
+      }
+    }
     return legalizeWithMultiRowMacros(
       netlist,
       macros,

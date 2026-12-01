@@ -544,7 +544,7 @@ describe("RLVR Power Grid N-1 Flagship Example (packages/examples/rlvr-grid-redi
   const manifest = parseModelScriptYaml(manifestRaw, path.join(EXAMPLE_DIR, "modelscript.yaml"));
 
   it("parses modelscript.yaml with unified multi-turn MATPOWER RLVR schema and matching modelscript.lock", () => {
-    assert.equal(manifest.name, "ansatz/ieee39-n1-redispatch");
+    assert.equal(manifest.name, "modelscript/ieee39-n1-redispatch");
     assert.equal(manifest.version, "0.9.0");
     assert.deepEqual(manifest.languages, ["matpower"]);
 

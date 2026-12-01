@@ -96,54 +96,31 @@ export function interpolateLegalMarkdown(
 }
 
 export function getDefaultTermsTemplate(): string {
-  return `# {{instanceName}} Terms of Service & Acceptable Use Policy
+  return `# {{instanceName}} Terms of Service
 
-Effective Date: {{effectiveDate}} | Governing Jurisdiction: {{jurisdiction}}
+Effective Date: {{effectiveDate}} | Jurisdiction: {{jurisdiction}} | Contact: {{contactEmail}}
 
-## 1. Acceptance of Terms & Instance Governance
-By registering an account, accessing, or using **{{instanceName}}** (\`{{domain}}\`), its WebAssembly simulation workbench, package registry, or federated ActivityPub endpoints, you agree to abide by these Terms of Service and our numbered Server Rules. Operator inquiries may be directed to **{{contactEmail}}**.
+By using **{{instanceName}}** (\`{{domain}}\`), you acknowledge there is **no expectation of privacy** for anything you submit, publish, or run on this instance, and grant the operator a worldwide, royalty-free license to host, process, display, federate (\`{{federationMode}}\`), index, and use your submissions to operate and improve the service (including AI or surrogate model training). Nothing here restricts rights under \`AGPL-3.0-or-later\` for local open-source use.
 
-## 2. Account Registration & Anti-Sybil Policy
-Registration on {{instanceName}} currently operates in **{{registrationMode}}** mode. Creating duplicate or automated Sybil accounts to evade compute quotas, rate limits, or moderation blocks is prohibited. Email addresses undergo canonical anti-abuse normalization at signup.
-
-## 3. Federation & Content Visibility
-{{instanceName}} operates with federation mode set to **{{federationMode}}**. Public and unlisted posts, profile fields, and packages may be federated to compatible ActivityPub peers using cryptographic HTTP Signatures.
-
-## 4. Acceptable Use, Export Control (EAR/ITAR) & Compute Quotas
-Cloud HPC solvers (SUNDIALS, FEA, CFD, Slurm workers) and registry storage must be used exclusively for lawful scientific and engineering workloads in compliance with US EAR, ITAR, and EU dual-use export regulations.
-
-## 5. Disclaimer of Engineering Warranties
-ALL SIMULATION SOLVERS AND MODELS ARE PROVIDED "AS IS" WITHOUT WARRANTY. NUMERICAL SIMULATIONS ARE APPROXIMATIONS AND MUST NOT BE RELIED UPON AS THE SOLE BASIS FOR SAFETY-CRITICAL ENGINEERING DECISIONS.`;
+ALL SERVICES, COMPILERS, AND SIMULATIONS ARE PROVIDED "AS IS" WITHOUT WARRANTY OF ANY KIND. NUMERICAL SIMULATIONS ARE APPROXIMATIONS AND MUST NOT BE RELIED UPON AS THE SOLE BASIS FOR SAFETY-CRITICAL DECISIONS.`;
 }
 
 export function getDefaultPrivacyTemplate(): string {
-  return `# {{instanceName}} Privacy & Data Sovereignty Policy
+  return `# {{instanceName}} Privacy Policy
 
-Effective Date: {{effectiveDate}} | Data Controller Contact: {{contactEmail}}
+Effective Date: {{effectiveDate}} | Contact: {{contactEmail}}
 
-## 1. Zero Third-Party Trackers & First-Party Analytics
-**{{instanceName}}** does not load Google Analytics, Meta Pixel, or third-party advertising trackers. First-party pageview and post dwell-time metrics resolve client IP addresses to coarse ISO-3166 country/region codes **purely in-memory** and deduplicate daily visitors using an ephemeral 32-byte HMAC-SHA256 salt in RAM that rotates every UTC midnight. Raw IP addresses are never stored in analytics tables.
+There is **no expectation of privacy** on **{{instanceName}}**. Anything you submit, publish, or run on this instance should be treated as public and may be stored, indexed, federated, and used to operate and improve the service (including AI or surrogate model training). Do not submit confidential or sensitive information.
 
-## 2. Network Ingress & Optional Cloudflare Edge Routing
-This instance currently operates in **{{ingressMode}}** mode. When Cloudflare proxy or Cloudflare Tunnel (\`cloudflared\`) is enabled by the operator, edge requests traverse Cloudflare for TLS termination and DDoS mitigation, passing \`CF-IPCountry\` and \`CF-Connecting-IP\` headers processed in memory.
-
-## 3. Federation Retention & Data Portability
-Remote federated content is cached for **{{remoteRetentionDays}} days** (remote media cache: **{{remoteMediaRetentionDays}} days**). You may export a self-contained offline ZIP archive of your data or permanently erase your account under GDPR Art. 17 / CCPA § 1798.105 at any time via Account Settings.`;
+This instance operates in **{{ingressMode}}** mode (remote content retention: **{{remoteRetentionDays}} days**; remote media cache: **{{remoteMediaRetentionDays}} days**) and may use cookies, browser storage, server logs, and third-party service providers (such as Cloudflare, payment processors, OAuth providers, or upstream AI APIs) that process connection IP addresses, account details, and usage data. For inquiries or deletion requests, contact **{{contactEmail}}**.`;
 }
 
 export function getDefaultCookiesTemplate(): string {
   return `# {{instanceName}} Cookie & Browser Storage Policy
 
-Effective Date: {{effectiveDate}} | Operator Contact: {{contactEmail}}
+Effective Date: {{effectiveDate}} | Contact: {{contactEmail}}
 
-## 1. Strictly Necessary First-Party Cookies Only
-**{{instanceName}}** uses zero advertising or cross-site tracking cookies. We set only strictly necessary HTTP cookies required for authentication and security:
-- \`modelscript_token\` (\`HttpOnly\`, \`SameSite=Lax\`): Active session JWT for API and IDE workbench authentication.
-- \`oauth_state\` / \`oidc_state\` (\`HttpOnly\`, 10-minute TTL): CSRF protection during OAuth2 and enterprise OIDC sign-in flows.
-- \`__cf_bm\` / \`cf_clearance\` (Conditional): Set by Cloudflare only when the operator runs **{{instanceName}}** behind Cloudflare edge protection ({{ingressMode}}).
-
-## 2. Browser LocalStorage, SessionStorage & WebAssembly Memory
-Workspace preferences (\`ms-theme\`, \`modelscript.modeling_preferences\`), unsaved scratchpad drafts (\`modelscript.artifact_scratch\`), and tab-scoped post dwell-time deduplication (\`modelscript.viewed_posts\`) are stored locally in your browser and can be cleared at any time.`;
+**{{instanceName}}** uses cookies and browser storage to operate authentication, security, and workspace state, including \`modelscript_token\`, \`oauth_state\`, \`oidc_state\`, \`oidc_nonce\`, Cloudflare edge security cookies (\`__cf_bm\`, \`cf_clearance\`) when running behind Cloudflare ({{ingressMode}}), and local/session browser storage for UI preferences and drafts.`;
 }
 
 function renderInlineFormatting(text: string): React.ReactNode[] {

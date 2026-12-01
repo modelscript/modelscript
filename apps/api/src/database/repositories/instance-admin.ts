@@ -7,6 +7,20 @@ import { decryptSecretAtRest, encryptSecretAtRest, maskSecretPreview } from "../
 import type { AccountWarningRow, AdminUserSummaryRow, AuditLogRow, StaffNoteRow } from "../types.js";
 import { BaseRepository } from "./base.js";
 
+const DEFAULT_AUDIT_HMAC_SECRET = "msx-audit-chain-v1";
+
+function resolveAuditHmacSecret(): string {
+  const configured = process.env["AUDIT_HMAC_SECRET"]?.trim();
+  if (process.env["NODE_ENV"] === "production" && (!configured || configured === DEFAULT_AUDIT_HMAC_SECRET)) {
+    throw new Error("FATAL: AUDIT_HMAC_SECRET must be explicitly configured with a secure key in production mode.");
+  }
+  return configured || DEFAULT_AUDIT_HMAC_SECRET;
+}
+
+if (process.env["NODE_ENV"] === "production") {
+  resolveAuditHmacSecret();
+}
+
 /**
  * Repository encapsulating instance administration, user moderation, cryptographic audit log chains,
  * instance settings & OAuth credentials, setup wizard state, invites, diagnostics, and forensics.
@@ -225,6 +239,7 @@ export class InstanceAdminRepository extends BaseRepository {
   }): void {
     const detailsStr = typeof data.details === "object" ? JSON.stringify(data.details) : (data.details ?? null);
     const auditTarget = this.facade.auditDb ?? this.db;
+    const auditSecret = resolveAuditHmacSecret();
     try {
       const insertAuditTx = auditTarget.transaction(() => {
         const prevRow = auditTarget
@@ -245,7 +260,6 @@ export class InstanceAdminRepository extends BaseRepository {
           ipToken,
           detailsStr ?? "",
         ].join("|");
-        const auditSecret = process.env["AUDIT_HMAC_SECRET"]?.trim() || "msx-audit-chain-v1";
         const entryHash = crypto.createHmac("sha256", auditSecret).update(canonicalPayload).digest("hex");
 
         auditTarget
@@ -295,7 +309,7 @@ export class InstanceAdminRepository extends BaseRepository {
     headHash: string | null;
     brokenAtId?: number | undefined;
   } {
-    const auditSecret = process.env["AUDIT_HMAC_SECRET"]?.trim() || "msx-audit-chain-v1";
+    const auditSecret = resolveAuditHmacSecret();
     if (this.#auditChainCache && this.#auditChainCache.secretUsed === auditSecret) {
       const { secretUsed: _s, ...cached } = this.#auditChainCache;
       return { ...cached };
@@ -1364,7 +1378,7 @@ export class InstanceAdminRepository extends BaseRepository {
       `    image: ghcr.io/modelscript/api-ce:latest`,
       `    restart: unless-stopped`,
       `    ports:`,
-      `      - "3000:3000"`,
+      `      - "3001:3001"`,
       `    volumes:`,
       `      - ./data:/app/apps/api/data`,
       `    environment:`,

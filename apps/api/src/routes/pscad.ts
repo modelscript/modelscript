@@ -5,6 +5,11 @@ import express from "express";
 const MAX_PSCAD_DURATION_SEC = 5.0;
 const MIN_PSCAD_TIME_STEP_SEC = 1e-6;
 const MAX_PSCAD_STEPS = 50_000;
+const MAX_PSCAD_NODES = 2_000;
+const MAX_PSCAD_BRANCHES = 5_000;
+const MAX_PSCAD_STEP_NODE_PRODUCT = 2_000_000;
+const MAX_PSCAD_SOURCE_BYTES = 5 * 1024 * 1024;
+const MAX_PSCAD_SOURCES = 50;
 
 interface RequestSourceItem {
   uri?: unknown;
@@ -13,11 +18,13 @@ interface RequestSourceItem {
 
 async function buildRequestExternalDefinitions(sources: unknown) {
   if (!Array.isArray(sources) || sources.length === 0) return undefined;
+  const boundedSources = sources.slice(0, MAX_PSCAD_SOURCES);
   const { buildProjectModel } = await import("@modelscript/pscad");
   type PscadProjectModel = ReturnType<typeof buildProjectModel>;
   const localModels = new Map<string, PscadProjectModel>();
-  for (const s of sources as RequestSourceItem[]) {
+  for (const s of boundedSources as RequestSourceItem[]) {
     if (s && typeof s.uri === "string" && typeof s.text === "string") {
+      if (Buffer.byteLength(s.text, "utf8") > MAX_PSCAD_SOURCE_BYTES) continue;
       try {
         const m = buildProjectModel(s.text);
         if (m.name) {
@@ -64,6 +71,10 @@ export function pscadRouter(): express.Router {
         res.status(400).json({ error: "Missing documentText" });
         return;
       }
+      if (Buffer.byteLength(documentText, "utf8") > MAX_PSCAD_SOURCE_BYTES) {
+        res.status(413).json({ error: `documentText exceeds maximum size of ${MAX_PSCAD_SOURCE_BYTES} bytes` });
+        return;
+      }
       const { parsePscx, lintPscx } = await import("@modelscript/pscad");
       const external = await buildRequestExternalDefinitions(sources);
       const project = parsePscx(documentText, external ? { external } : undefined);
@@ -91,6 +102,10 @@ export function pscadRouter(): express.Router {
       } = req.body ?? {};
       if (typeof documentText !== "string" || documentText.length === 0) {
         res.status(400).json({ error: "Missing documentText" });
+        return;
+      }
+      if (Buffer.byteLength(documentText, "utf8") > MAX_PSCAD_SOURCE_BYTES) {
+        res.status(413).json({ error: `documentText exceeds maximum size of ${MAX_PSCAD_SOURCE_BYTES} bytes` });
         return;
       }
 
@@ -129,6 +144,24 @@ export function pscadRouter(): express.Router {
       }
 
       const netlist = extractEmtNetlist(project);
+      if (netlist.buses.size > MAX_PSCAD_NODES) {
+        res.status(400).json({
+          error: `EMT netlist node count (${netlist.buses.size}) exceeds maximum cap of ${MAX_PSCAD_NODES}`,
+        });
+        return;
+      }
+      if (netlist.branches.length > MAX_PSCAD_BRANCHES) {
+        res.status(400).json({
+          error: `EMT netlist branch count (${netlist.branches.length}) exceeds maximum cap of ${MAX_PSCAD_BRANCHES}`,
+        });
+        return;
+      }
+      if (totalSteps * Math.max(1, netlist.buses.size) > MAX_PSCAD_STEP_NODE_PRODUCT) {
+        res.status(400).json({
+          error: `EMT simulation complexity (${totalSteps} steps × ${netlist.buses.size} nodes) exceeds maximum cap of ${MAX_PSCAD_STEP_NODE_PRODUCT}`,
+        });
+        return;
+      }
       const diagnostics = lintPscx(project, { netlist });
       if (strict && diagnostics.some((d) => d.severity === "error")) {
         res

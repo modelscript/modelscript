@@ -362,5 +362,46 @@ test("ModelScript Onboarding, Waitlist & Referral HTTP Routes Suite", async (t) 
       })
       .expect(201);
     assert.strictEqual(authReg.body.user.username, "corp_engineer");
+    // 7. Stateless POST /waitlist/inquiry forwards via email without storing PII in SQLite and enforces CAPTCHA
+    const prevSecret = process.env["TURNSTILE_SECRET_KEY"];
+    const prevSiteKey = process.env["TURNSTILE_SITE_KEY"];
+    process.env["TURNSTILE_SECRET_KEY"] = "mock-turnstile-secret";
+    process.env["TURNSTILE_SITE_KEY"] = "0x4AAAAAAA_test_site_key";
+    try {
+      const cfgRes = await request(app).get("/api/v1/waitlist/config").expect(200);
+      assert.strictEqual(cfgRes.body.turnstileEnabled, true);
+      assert.strictEqual(cfgRes.body.turnstileSiteKey, "0x4AAAAAAA_test_site_key");
+
+      const beforeCount = db.getWaitlistSubmissions({ limit: 100 }).length;
+
+      // Missing CAPTCHA rejected
+      await request(app)
+        .post("/api/v1/waitlist/inquiry")
+        .send({ email: "lead@example.org", plan: "enterprise", statement: "Interested in air-gapped pilot." })
+        .expect(400);
+
+      // Valid CAPTCHA succeeds even when waitlistEnabled=false, and stores zero rows in SQLite
+      const okRes = await request(app)
+        .post("/api/v1/waitlist/inquiry")
+        .send({
+          email: "lead@example.org",
+          fullName: "Ada Lovelace",
+          organization: "Analytical Engines Inc.",
+          plan: "enterprise",
+          source: "pricing",
+          statement: "Interested in air-gapped pilot.",
+          captchaToken: "mock-valid-token",
+        })
+        .expect(200);
+      assert.strictEqual(okRes.body.success, true);
+
+      const afterCount = db.getWaitlistSubmissions({ limit: 100 }).length;
+      assert.strictEqual(afterCount, beforeCount);
+    } finally {
+      if (prevSecret === undefined) delete process.env["TURNSTILE_SECRET_KEY"];
+      else process.env["TURNSTILE_SECRET_KEY"] = prevSecret;
+      if (prevSiteKey === undefined) delete process.env["TURNSTILE_SITE_KEY"];
+      else process.env["TURNSTILE_SITE_KEY"] = prevSiteKey;
+    }
   });
 });

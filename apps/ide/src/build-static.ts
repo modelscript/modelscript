@@ -488,7 +488,7 @@ writeFileSync(join(OUT_DIR, "index.html"), landingHtml);
 writeFileSync(join(OUT_DIR, "404.html"), landingHtml);
 
 // 7. CNAME for custom domain
-writeFileSync(join(OUT_DIR, "CNAME"), "studio.modelscript.org\n");
+writeFileSync(join(OUT_DIR, "CNAME"), "modelscript.net/studio\n");
 
 // 8. Copy favicon from web
 const webFavicon = resolve(__dirname, "..", "..", "web", "public", "favicon.ico");

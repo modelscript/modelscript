@@ -27,6 +27,7 @@ import {
 import { ClosedLoopCompilerEngine, runSelfHealingPipeline } from "../agent/index.js";
 import { LspContext, resolveFeatureFlags } from "../lsp-context.js";
 import { getRequirements } from "../requirements.js";
+import { lowerPolyglotToDae } from "../services/polyglot-sim-dispatcher.js";
 import { createFlattenArenaFromInstance, type FlattenableClassInstanceLike } from "../services/server-lifecycle.js";
 
 function callFlattenArenaFromInstance(context: LspContext, classInstance: unknown, ctx: unknown): DAEBuilder {
@@ -83,27 +84,41 @@ export function registerFormalVerificationEndpoints(context: LspContext): void {
         // Cooperative yield to keep LSP event loop responsive
         await new Promise((resolve) => setTimeout(resolve, 5));
 
-        let instances = context.workspaceManager.documentInstances.get(params.uri);
-        if (!instances || instances.length === 0) {
-          const doc = context.documents.get(params.uri);
-          if (doc) await context.validationService.validateTextDocument(doc);
-          instances = context.workspaceManager.documentInstances.get(params.uri);
-        }
-        if (!instances || instances.length === 0) {
-          return { success: false, error: "No class instances found." };
-        }
-        let target = instances[0];
-        if (params.className) {
-          const found = instances.find((i) => i.name === params.className);
-          if (found) target = found;
-        }
-        if (!target) {
-          return { success: false, error: "No class instances found." };
-        }
-        const docContext = context.workspaceManager.documentContexts.get(params.uri);
-        if (!docContext) return { success: false, error: "Context not initialized." };
+        let arena: DAEBuilder | null = null;
+        let target: { name?: string; entry?: { id: number } } | undefined;
+        let docContext: { queryEngine?: unknown } | undefined;
+        const polyglot = await lowerPolyglotToDae(context, params.uri);
+        if (polyglot.handled) {
+          if ("error" in polyglot) {
+            return { success: false, error: polyglot.error };
+          }
+          arena = polyglot.arena;
+          target = { name: polyglot.modelName };
+        } else {
+          let instances = context.workspaceManager.documentInstances.get(params.uri);
+          if (!instances || instances.length === 0) {
+            const doc = context.documents.get(params.uri);
+            if (doc) await context.validationService.validateTextDocument(doc);
+            instances = context.workspaceManager.documentInstances.get(params.uri);
+          }
+          if (!instances || instances.length === 0) {
+            return { success: false, error: "No class instances found." };
+          }
+          let foundTarget = instances[0];
+          if (params.className) {
+            const found = instances.find((i) => i.name === params.className);
+            if (found) foundTarget = found;
+          }
+          if (!foundTarget) {
+            return { success: false, error: "No class instances found." };
+          }
+          const resolvedCtx = context.workspaceManager.documentContexts.get(params.uri);
+          if (!resolvedCtx) return { success: false, error: "Context not initialized." };
+          target = foundTarget as { name?: string; entry?: { id: number } };
+          docContext = resolvedCtx as { queryEngine?: unknown };
 
-        const arena = callFlattenArenaFromInstance(context, target, docContext);
+          arena = callFlattenArenaFromInstance(context, foundTarget, resolvedCtx);
+        }
         try {
           const tSpan: [number, number] = params.tSpan ?? [0, 1.0];
           const dt = params.dt ?? 0.05;
@@ -167,11 +182,11 @@ export function registerFormalVerificationEndpoints(context: LspContext): void {
           });
 
           const { verifyArenaFormal } = await import("@modelscript/modelica");
-          const docQe = docContext.queryEngine as
+          const docQe = docContext?.queryEngine as
             { toQueryDB?: () => { cstNode(id: number): Parameters<typeof verifyArenaFormal>[2] } } | undefined;
-          const targetEntry = (target as { entry?: { id: number } }).entry;
+          const targetEntry = target?.entry;
           const formalCst = targetEntry ? (docQe?.toQueryDB?.().cstNode(targetEntry.id) ?? null) : null;
-          const formalDiagnostics = await verifyArenaFormal(arena, target.name ?? "", formalCst, null);
+          const formalDiagnostics = await verifyArenaFormal(arena, target?.name ?? "", formalCst, null);
 
           return {
             success: true,
@@ -191,8 +206,8 @@ export function registerFormalVerificationEndpoints(context: LspContext): void {
             summary:
               fpStage?.summary ??
               (usedNumericalFallback
-                ? `Formal Picard flowpipe unavailable for ${target.name}; returning numerical sensitivity tube over t=[${tSpan[0]}, ${tSpan[1]}].`
-                : `Formal reachability flowpipe evaluated for ${target.name} over t=[${tSpan[0]}, ${tSpan[1]}].`),
+                ? `Formal Picard flowpipe unavailable for ${target?.name ?? "Model"}; returning numerical sensitivity tube over t=[${tSpan[0]}, ${tSpan[1]}].`
+                : `Formal reachability flowpipe evaluated for ${target?.name ?? "Model"} over t=[${tSpan[0]}, ${tSpan[1]}].`),
           };
         } finally {
           (arena as { free?: () => void } | null)?.free?.();
@@ -268,48 +283,60 @@ export function registerFormalVerificationEndpoints(context: LspContext): void {
         const r0 = params.initialRadius ?? 1.0;
         const ru = params.unsafeRadius ?? 3.0;
 
-        let instances = params.uri ? context.workspaceManager?.documentInstances?.get(params.uri) : undefined;
-        if ((!instances || instances.length === 0) && params.uri) {
-          const doc = context.documents?.get(params.uri);
-          if (doc) await context.validationService?.validateTextDocument(doc);
-          instances = context.workspaceManager?.documentInstances?.get(params.uri);
-        }
-        const docContext = params.uri ? context.workspaceManager?.documentContexts?.get(params.uri) : undefined;
-        if (instances && instances.length > 0 && docContext) {
-          let target = instances[0];
-          if (params.className) {
-            const found = instances.find((i) => i.name === params.className);
-            if (found) target = found;
+        let barrierArena: DAEBuilder | null = null;
+        if (params.uri) {
+          const polyglot = await lowerPolyglotToDae(context, params.uri);
+          if (polyglot.handled && "arena" in polyglot) {
+            barrierArena = polyglot.arena;
           }
-          if (target) {
-            const arena = callFlattenArenaFromInstance(context, target, docContext);
-            try {
-              const verifyReport = await UnifiedVerifier.verify({ uri: params.uri, arena }, { barriers: true });
-              const barrierStage = verifyReport.stages["barriers"];
-              const barrierDetails = barrierStage?.details as
-                | {
-                    barrierCoefficients?: unknown;
-                    candidateFound?: boolean;
-                    verdict?: string;
-                    barrierDegree?: number;
-                    stateNames?: string[];
-                  }
-                | undefined;
-              if (barrierStage && barrierDetails?.barrierCoefficients) {
-                return {
-                  success: true,
-                  isCertifiedSafe: Boolean(barrierStage.certified),
-                  candidateFound: Boolean(barrierDetails.candidateFound),
-                  verdict: barrierDetails.verdict,
-                  boundToModel: true,
-                  degree: barrierDetails.barrierDegree ?? 2,
-                  stateNames: barrierDetails.stateNames ?? [],
-                  summary: barrierStage.summary,
-                };
-              }
-            } finally {
-              (arena as { free?: () => void } | null)?.free?.();
+        }
+        if (!barrierArena) {
+          let instances = params.uri ? context.workspaceManager?.documentInstances?.get(params.uri) : undefined;
+          if ((!instances || instances.length === 0) && params.uri) {
+            const doc = context.documents?.get(params.uri);
+            if (doc) await context.validationService?.validateTextDocument(doc);
+            instances = context.workspaceManager?.documentInstances?.get(params.uri);
+          }
+          const docContext = params.uri ? context.workspaceManager?.documentContexts?.get(params.uri) : undefined;
+          if (instances && instances.length > 0 && docContext) {
+            let target = instances[0];
+            if (params.className) {
+              const found = instances.find((i) => i.name === params.className);
+              if (found) target = found;
             }
+            if (target) {
+              barrierArena = callFlattenArenaFromInstance(context, target, docContext);
+            }
+          }
+        }
+        if (barrierArena) {
+          const arena = barrierArena;
+          try {
+            const verifyReport = await UnifiedVerifier.verify({ uri: params.uri, arena }, { barriers: true });
+            const barrierStage = verifyReport.stages["barriers"];
+            const barrierDetails = barrierStage?.details as
+              | {
+                  barrierCoefficients?: unknown;
+                  candidateFound?: boolean;
+                  verdict?: string;
+                  barrierDegree?: number;
+                  stateNames?: string[];
+                }
+              | undefined;
+            if (barrierStage && barrierDetails?.barrierCoefficients) {
+              return {
+                success: true,
+                isCertifiedSafe: Boolean(barrierStage.certified),
+                candidateFound: Boolean(barrierDetails.candidateFound),
+                verdict: barrierDetails.verdict,
+                boundToModel: true,
+                degree: barrierDetails.barrierDegree ?? 2,
+                stateNames: barrierDetails.stateNames ?? [],
+                summary: barrierStage.summary,
+              };
+            }
+          } finally {
+            (arena as { free?: () => void } | null)?.free?.();
           }
         }
 

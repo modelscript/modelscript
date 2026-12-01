@@ -144,7 +144,7 @@ function hashNetlistTopology(netlist: MappedGateNetlist): string {
 }
 
 function isSequentialCellType(cellType: string): boolean {
-  return cellType === "DFF_X1" || cellType === "DFFR_X1" || cellType === "SRAM_1RW";
+  return cellType === "DFF_X1" || cellType === "DFFR_X1" || cellType === "SRAM_1RW" || cellType === "PLA_ROM";
 }
 
 function cellSignature(cell: MappedGateCell): string {
@@ -758,7 +758,7 @@ export class IncrementalStaSession {
     netArrivalWindows: Record<string, [number, number]>,
   ): void {
     const libCell = liberty.cells[cell.cellType];
-    if (cell.cellType === "SRAM_1RW") {
+    if (cell.cellType === "SRAM_1RW" || cell.cellType === "PLA_ROM") {
       const multiOut = Object.keys(cell.outputs).length > 1;
       for (const [outPinName, qNet] of Object.entries(cell.outputs)) {
         if (!qNet) continue;
@@ -945,19 +945,21 @@ export class IncrementalStaSession {
         const setupNs = dArc?.setupRising ? bilinearLookupNldm(dArc.setupRising, 0.08, 0) : 0.14;
         const holdNs = dArc?.holdRising ? bilinearLookupNldm(dArc.holdRising, 0.08, 0) : 0.05;
         evaluateEndpoint(`${cell.id}.D`, dNet, setupNs, holdNs, true);
-      } else if (cell.cellType === "SRAM_1RW") {
+      } else if (cell.cellType === "SRAM_1RW" || cell.cellType === "PLA_ROM") {
         const libCell = liberty.cells[cell.cellType];
         for (const [pinName, netName] of Object.entries(cell.inputs)) {
           if (pinName === "CLK" || !netName) continue;
-          const isSramCheckPin =
-            pinName === "WE" ||
-            pinName === "WADDR" ||
-            pinName.startsWith("WADDR[") ||
-            pinName === "WDATA" ||
-            pinName.startsWith("WDATA[") ||
-            pinName === "RADDR" ||
-            pinName.startsWith("RADDR[");
-          if (!isSramCheckPin) continue;
+          const isMacroCheckPin =
+            cell.cellType === "PLA_ROM"
+              ? pinName === "EN" || pinName === "IN" || pinName.startsWith("IN[")
+              : pinName === "WE" ||
+                pinName === "WADDR" ||
+                pinName.startsWith("WADDR[") ||
+                pinName === "WDATA" ||
+                pinName.startsWith("WDATA[") ||
+                pinName === "RADDR" ||
+                pinName.startsWith("RADDR[");
+          if (!isMacroCheckPin) continue;
           const dArc = getSramPinTiming(libCell, pinName, false);
           const setupNs = dArc?.setupRising ? bilinearLookupNldm(dArc.setupRising, 0.08, 0) : 0.18;
           const holdNs = dArc?.holdRising ? bilinearLookupNldm(dArc.holdRising, 0.08, 0) : 0.06;

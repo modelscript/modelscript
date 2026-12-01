@@ -37,7 +37,7 @@ try {
 const socketPath = getSocketPath();
 
 // Clean up stale socket file if it exists
-if (fs.existsSync(socketPath)) {
+if (process.platform !== "win32" && fs.existsSync(socketPath)) {
   try {
     fs.unlinkSync(socketPath);
   } catch {
@@ -171,27 +171,50 @@ const server = net.createServer((socket) => {
 });
 
 server.listen(socketPath, () => {
+  if (process.platform !== "win32") {
+    try {
+      fs.chmodSync(socketPath, 0o600);
+    } catch {
+      // ignore chmod failures on restricted filesystems
+    }
+  }
   console.log(`[Daemon] Server listening on ${socketPath} (PID: ${process.pid})`);
   resetIdleTimer();
 });
 
-function shutdown() {
-  server.close(() => {
-    if (fs.existsSync(socketPath)) {
-      try {
-        fs.unlinkSync(socketPath);
-      } catch {
-        // ignore
-      }
+let shuttingDown = false;
+function shutdown(exitCode = 0) {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  clearTimeout(idleTimer);
+  if (process.platform !== "win32" && fs.existsSync(socketPath)) {
+    try {
+      fs.unlinkSync(socketPath);
+    } catch {
+      // ignore
     }
-    process.exit(0);
+  }
+  server.close(() => {
+    process.exit(exitCode);
   });
+  setTimeout(() => process.exit(exitCode), 500).unref();
 }
 
-process.on("SIGTERM", shutdown);
-process.on("SIGINT", shutdown);
+process.on("SIGTERM", () => shutdown(0));
+process.on("SIGINT", () => shutdown(0));
+process.on("uncaughtException", (err) => {
+  console.error("[Daemon] Uncaught Exception:", err instanceof Error ? (err.stack ?? err.message) : String(err));
+  shutdown(1);
+});
+process.on("unhandledRejection", (reason) => {
+  console.error(
+    "[Daemon] Unhandled Rejection:",
+    reason instanceof Error ? (reason.stack ?? reason.message) : String(reason),
+  );
+  shutdown(1);
+});
 process.on("exit", () => {
-  if (fs.existsSync(socketPath)) {
+  if (process.platform !== "win32" && fs.existsSync(socketPath)) {
     try {
       fs.unlinkSync(socketPath);
     } catch {

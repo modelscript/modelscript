@@ -361,4 +361,75 @@ describe("PCB 3D Scene, CameraTour & Auto-Layout Tapeout", () => {
       assert.ok(y >= 0.4 - 1e-4 && y <= 0.6 + 1e-4, `Expected box vertex Y in [0.4, 0.6], got ${y}`);
     }
   });
+
+  it("triangulates multi-hole polygons with shared bridge anchors and collinear hole edges without missing triangles", () => {
+    const arena = getPcbWasmArena();
+    arena.reset();
+    // 20x12 outer rectangle with 3 vertically aligned rectangular holes sharing x=18 (forces shared anchor + collinear edges)
+    const outer: [number, number][] = [
+      [0, 0],
+      [20, 0],
+      [20, 12],
+      [0, 12],
+    ];
+    const holes: [number, number][][] = [
+      [
+        [16, 1],
+        [18, 1],
+        [18, 3],
+        [16, 3],
+      ],
+      [
+        [16, 5],
+        [18, 5],
+        [18, 7],
+        [16, 7],
+      ],
+      [
+        [16, 9],
+        [18, 9],
+        [18, 11],
+        [16, 11],
+      ],
+    ];
+    arena.extrudePolygon3d(PcbBucket.Substrate, outer, holes, [0, 0, 0], 1, IDENTITY_QUAT, {
+      walls: false,
+      top: true,
+      bottom: true,
+    });
+    const comp = arena.toComponent(PcbBucket.Substrate, "MultiHoleTest", [0.2, 0.1, 0.4, 1]);
+    assert.ok(comp !== null);
+    const verts = comp.proceduralMesh.vertices;
+    const idxs = comp.proceduralMesh.indices;
+    const norms = comp.proceduralMesh.normals;
+    let topArea = 0;
+    let botArea = 0;
+    let topTris = 0;
+    let botTris = 0;
+    for (let i = 0; i < idxs.length; i += 3) {
+      const i0 = idxs[i]!;
+      const i1 = idxs[i + 1]!;
+      const i2 = idxs[i + 2]!;
+      const ny = norms[i0 * 3 + 1]!;
+      const ax = verts[i0 * 3]!;
+      const az = verts[i0 * 3 + 2]!;
+      const bx = verts[i1 * 3]!;
+      const bz = verts[i1 * 3 + 2]!;
+      const cx = verts[i2 * 3]!;
+      const cz = verts[i2 * 3 + 2]!;
+      const triArea = Math.abs((bx - ax) * (cz - az) - (bz - az) * (cx - ax)) * 0.5;
+      if (ny > 0.5) {
+        topArea += triArea;
+        topTris++;
+      } else if (ny < -0.5) {
+        botArea += triArea;
+        botTris++;
+      }
+    }
+    const expectedArea = 20 * 12 - 3 * (2 * 2); // 240 - 12 = 228
+    assert.equal(topTris, 20, `Expected 20 top triangles for 4 outer + 3*4 hole vertices, got ${topTris}`);
+    assert.equal(botTris, 20, `Expected 20 bottom triangles, got ${botTris}`);
+    assert.ok(Math.abs(topArea - expectedArea) < 1e-2, `Expected top area ${expectedArea}, got ${topArea}`);
+    assert.ok(Math.abs(botArea - expectedArea) < 1e-2, `Expected bottom area ${expectedArea}, got ${botArea}`);
+  });
 });

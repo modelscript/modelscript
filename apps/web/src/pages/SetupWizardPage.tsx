@@ -31,8 +31,8 @@ export interface SetupWizardPageProps {
 }
 
 const DEFAULT_PRESETS: InstanceSetupStatus["presets"] = {
-  tier0_local_dev: {
-    id: "tier0_local_dev",
+  local: {
+    id: "local",
     label: "Tier 0: ModelScript Local (Offline Developer Sandbox)",
     description: "Standalone workstation modeling with open local signup and zero internet dependencies.",
     registrationMode: "open",
@@ -48,8 +48,8 @@ const DEFAULT_PRESETS: InstanceSetupStatus["presets"] = {
     onboardingWizardEnabled: false,
     academicFastTrackEnabled: false,
   },
-  tier1_federated: {
-    id: "tier1_federated",
+  federated: {
+    id: "federated",
     label: "Tier 1: ModelScript Lab (Independent Federated Node)",
     description: "Invite-only registration with open ActivityPub federation for research labs and teams.",
     registrationMode: "invite_only",
@@ -65,8 +65,8 @@ const DEFAULT_PRESETS: InstanceSetupStatus["presets"] = {
     onboardingWizardEnabled: true,
     academicFastTrackEnabled: true,
   },
-  tier2_corporate: {
-    id: "tier2_corporate",
+  enterprise: {
+    id: "enterprise",
     label: "Tier 2: ModelScript Enterprise (Corporate Intranet / Air-Gapped Appliance)",
     description: "Email domain allowlist with outbound federation disabled for internal R&D intranets.",
     registrationMode: "domain_allowlist",
@@ -82,8 +82,8 @@ const DEFAULT_PRESETS: InstanceSetupStatus["presets"] = {
     onboardingWizardEnabled: false,
     academicFastTrackEnabled: false,
   },
-  tier3_flagship: {
-    id: "tier3_flagship",
+  flagship: {
+    id: "flagship",
     label: "Tier 3: ModelScript Network (Public Community Hub)",
     description: "Open public registration with ActivityPub federation, waitlist, and peer invites.",
     registrationMode: "open",
@@ -102,10 +102,10 @@ const DEFAULT_PRESETS: InstanceSetupStatus["presets"] = {
 };
 
 const TIER_SUMMARY_BADGE: Record<string, string> = {
-  tier0_local_dev: "Offline · Local Only",
-  tier1_federated: "Invite-Only · Federated",
-  tier2_corporate: "Domain Allowlist · Private",
-  tier3_flagship: "Open Signup · Federated",
+  local: "Offline · Local Only",
+  federated: "Invite-Only · Federated",
+  enterprise: "Domain Allowlist · Private",
+  flagship: "Open Signup · Federated",
 };
 
 const inputStyle: React.CSSProperties = {
@@ -137,9 +137,7 @@ export const SetupWizardPage: React.FC<SetupWizardPageProps> = ({ initialStatus 
   const [error, setError] = useState<string | null>(null);
 
   // Deployment Tier & Optional Migration Bundle
-  const [selectedTier, setSelectedTier] = useState<
-    "tier0_local_dev" | "tier1_federated" | "tier2_corporate" | "tier3_flagship"
-  >("tier1_federated");
+  const [selectedTier, setSelectedTier] = useState<"local" | "federated" | "enterprise" | "flagship">("federated");
   const [migrationBundle, setMigrationBundle] = useState<Record<string, unknown> | null>(null);
   const [migrationFileName, setMigrationFileName] = useState<string | null>(null);
 
@@ -195,11 +193,11 @@ export const SetupWizardPage: React.FC<SetupWizardPageProps> = ({ initialStatus 
       setAdminPassword((prev) => prev || "password123");
     }
     if (res.airgapEnforced) {
-      setSelectedTier("tier2_corporate");
+      setSelectedTier("enterprise");
       setRegistrationMode("domain_allowlist");
       setFederationMode("disabled");
-      setInstanceName(res.presets?.tier2_corporate?.defaultInstanceName || "ModelScript Enterprise");
-      setInstanceBadge(res.presets?.tier2_corporate?.defaultInstanceBadge ?? "Enterprise");
+      setInstanceName(res.presets?.enterprise?.defaultInstanceName || "ModelScript Enterprise");
+      setInstanceBadge(res.presets?.enterprise?.defaultInstanceBadge ?? "Enterprise");
     }
   };
 
@@ -257,7 +255,7 @@ export const SetupWizardPage: React.FC<SetupWizardPageProps> = ({ initialStatus 
     }
   };
 
-  const applyTierPreset = (tierId: "tier0_local_dev" | "tier1_federated" | "tier2_corporate" | "tier3_flagship") => {
+  const applyTierPreset = (tierId: "local" | "federated" | "enterprise" | "flagship") => {
     setSelectedTier(tierId);
     const presets = status?.presets || DEFAULT_PRESETS;
     const p = presets[tierId];
@@ -324,7 +322,7 @@ export const SetupWizardPage: React.FC<SetupWizardPageProps> = ({ initialStatus 
 
       const trimmedTunnelToken = ingressMode === "cloudflare" && tunnelToken.trim() ? tunnelToken.trim() : undefined;
       const presets = status?.presets || DEFAULT_PRESETS;
-      const activePreset = presets[selectedTier] || DEFAULT_PRESETS.tier1_federated;
+      const activePreset = presets[selectedTier] || DEFAULT_PRESETS.federated;
 
       const res = await completeInstanceSetup({
         profileTier: selectedTier,
@@ -663,7 +661,7 @@ export const SetupWizardPage: React.FC<SetupWizardPageProps> = ({ initialStatus 
                 gap: "10px",
               }}
             >
-              {(["tier0_local_dev", "tier1_federated", "tier2_corporate", "tier3_flagship"] as const).map((tierKey) => {
+              {(["local", "federated", "enterprise", "flagship"] as const).map((tierKey) => {
                 const p = presets[tierKey];
                 const isSelected = selectedTier === tierKey;
                 return (

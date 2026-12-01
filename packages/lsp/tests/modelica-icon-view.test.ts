@@ -3,6 +3,7 @@
 import * as modelicaDiagramOps from "@modelscript/modelica/diagram";
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { TextDocument } from "vscode-languageserver-textdocument";
 import { ModelicaDiagramBackend } from "../src/diagramApi.js";
 
 (globalThis as unknown as { modelicaDiagramOps: typeof modelicaDiagramOps }).modelicaDiagramOps = modelicaDiagramOps;
@@ -251,8 +252,9 @@ end TestComponent;`,
       ],
     });
     assert.equal(res.edits.length, 1);
-    assert.ok(res.edits[0]!.newText.includes("annotation(\n    Icon("));
-    assert.ok(res.edits[0]!.newText.includes("Rectangle("));
-    assert.ok(res.edits[0]!.newText.includes("end BareModel;"));
+    const updatedText = TextDocument.applyEdits(TextDocument.create(uri, "modelica", 1, bareSource), res.edits);
+    assert.ok(updatedText.includes("annotation(\n    Icon("));
+    assert.ok(updatedText.includes("Rectangle("));
+    assert.ok(updatedText.includes("end BareModel;"));
   });
 });

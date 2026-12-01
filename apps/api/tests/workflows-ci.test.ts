@@ -56,6 +56,15 @@ test("ModelScript CI/CD Engine: GitHub Actions & GitLab CI Native Execution & Ex
 
   const server = http.createServer(app);
   await new Promise<void>((resolve) => server.listen(0, resolve));
+  t.after(() => {
+    try {
+      server.close();
+      db.close();
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    } catch {
+      // ignore cleanup errors
+    }
+  });
 
   await t.test("1. GitHub Actions YAML Parser: multi-job DAG with needs, triggers, & step envs", async () => {
     const yaml = `
@@ -167,7 +176,7 @@ transient_check:
     slug: "aero-ctrl",
     description: "Flight Dynamics with GitHub Actions & GitLab CI verification gates",
     domainPreset: "aerospace_controls",
-    visibility: "internal",
+    visibility: "public",
   });
   assert.equal(spaceRes.status, 201);
   const spaceId = spaceRes.body.space.id;

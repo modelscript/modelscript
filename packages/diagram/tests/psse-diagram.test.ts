@@ -413,3 +413,94 @@ test("PSS/E Diagram: Geographic layout offsets co-located buses and renders heat
   assert.ok(svg.includes("sld-flow-forward"), "SVG should include animated flow keyframes");
   assert.ok(svg.includes('class="flow-anim"'), "SVG should include animated flow overlay lines");
 });
+
+test("PSS/E Diagram: Dense geographic cluster resolves with zero node/generator/load bounding-box overlaps", () => {
+  const denseGeoCase = {
+    title1: "DAMASCUS CORRIDOR CLUSTER",
+    buses: [
+      { i: 101, name: "DEIR_ALI_400", baseKv: 400, ide: 3, vm: 1.02, va: 0 },
+      { i: 102, name: "DAMASCUS_400", baseKv: 400, ide: 1, vm: 1.01, va: -2.3 },
+      { i: 202, name: "DAMASCUS_230", baseKv: 230, ide: 1, vm: 1.0, va: -3.2 },
+      { i: 103, name: "ADRAA_400", baseKv: 400, ide: 2, vm: 1.025, va: 1.6 },
+      { i: 104, name: "NASRIEH_400", baseKv: 400, ide: 2, vm: 1.02, va: 2.2 },
+      { i: 501, name: "ZAHLE_400", baseKv: 400, ide: 1, vm: 1.005, va: -2.5 },
+      { i: 201, name: "DARAA_230", baseKv: 230, ide: 1, vm: 0.973, va: -5.2 },
+      { i: 302, name: "IRBID_230", baseKv: 230, ide: 1, vm: 0.969, va: -5.7 },
+      { i: 301, name: "AMMAN_N_400", baseKv: 400, ide: 2, vm: 1.02, va: 1.5 },
+      { i: 218, name: "SWEDIEH_230", baseKv: 230, ide: 2, vm: 1.0, va: -10.0 },
+    ],
+    loads: [
+      { i: 101, id: "1", status: 1, pl: 40, ql: 12 },
+      { i: 102, id: "1", status: 1, pl: 240, ql: 75 },
+      { i: 202, id: "1", status: 1, pl: 210, ql: 65 },
+      { i: 103, id: "1", status: 1, pl: 55, ql: 15 },
+      { i: 104, id: "1", status: 1, pl: 30, ql: 10 },
+      { i: 501, id: "1", status: 1, pl: 90, ql: 25 },
+      { i: 201, id: "1", status: 1, pl: 95, ql: 30 },
+      { i: 302, id: "1", status: 1, pl: 45, ql: 14 },
+      { i: 301, id: "1", status: 1, pl: 180, ql: 50 },
+    ],
+    generators: [
+      { i: 101, id: "1", pg: 442.5, qg: 60, stat: 1 },
+      { i: 103, id: "1", pg: 450.0, qg: -47, stat: 1 },
+      { i: 104, id: "1", pg: 350.0, qg: -56, stat: 1 },
+      { i: 301, id: "1", pg: 260.0, qg: -29, stat: 1 },
+    ],
+    branches: [
+      { i: 101, j: 102, ckt: "1", r: 0.002, x: 0.02, b: 0.05, rateA: 600, st: 1 },
+      { i: 101, j: 103, ckt: "1", r: 0.003, x: 0.03, b: 0.05, rateA: 600, st: 1 },
+      { i: 103, j: 104, ckt: "1", r: 0.002, x: 0.02, b: 0.04, rateA: 600, st: 1 },
+      { i: 202, j: 201, ckt: "1", r: 0.01, x: 0.06, b: 0.02, rateA: 300, st: 1 },
+      { i: 201, j: 302, ckt: "1", r: 0.01, x: 0.05, b: 0.02, rateA: 250, st: 1 },
+      { i: 301, j: 101, ckt: "1", r: 0.008, x: 0.05, b: 0.08, rateA: 600, st: 1 },
+    ],
+    transformers: [{ i: 102, j: 202, ckt: "1", windv1: 1.0, stat: 1 }],
+    substations: [
+      { is: 1, name: "Deir Ali", lati: 33.2803, long: 36.3031, nodes: [{ ni: 1, ibus: 101 }] },
+      {
+        is: 2,
+        name: "Damascus",
+        lati: 33.5127,
+        long: 36.3104,
+        nodes: [
+          { ni: 1, ibus: 102 },
+          { ni: 2, ibus: 202 },
+        ],
+      },
+      { is: 3, name: "Adraa", lati: 33.6072, long: 36.5148, nodes: [{ ni: 1, ibus: 103 }] },
+      { is: 4, name: "Nasrieh", lati: 33.738, long: 36.6018, nodes: [{ ni: 1, ibus: 104 }] },
+      { is: 5, name: "Zahle", lati: 33.8472, long: 35.9007, nodes: [{ ni: 1, ibus: 501 }] },
+      { is: 6, name: "Daraa", lati: 32.6237, long: 36.1096, nodes: [{ ni: 1, ibus: 201 }] },
+      { is: 7, name: "Irbid", lati: 32.5546, long: 35.8485, nodes: [{ ni: 1, ibus: 302 }] },
+      { is: 8, name: "Amman", lati: 31.9507, long: 35.9231, nodes: [{ ni: 1, ibus: 301 }] },
+      { is: 9, name: "Swedieh", lati: 36.9548, long: 42.1574, nodes: [{ ni: 1, ibus: 218 }] },
+    ],
+  };
+
+  const diag = buildPsseDiagram(denseGeoCase, undefined, { layoutMode: "geographic" });
+  const nodes = diag.cells.filter((c) => c.shape !== "edge" && c.x !== undefined && c.y !== undefined);
+  assert.ok(nodes.length >= 20);
+  const overlaps: string[] = [];
+  for (let i = 0; i < nodes.length; i++) {
+    const a = nodes[i]!;
+    const ax1 = a.x!;
+    const ay1 = a.y!;
+    const ax2 = ax1 + (a.width ?? 100);
+    const ay2 = ay1 + (a.height ?? 40);
+    for (let j = i + 1; j < nodes.length; j++) {
+      const b = nodes[j]!;
+      const bx1 = b.x!;
+      const by1 = b.y!;
+      const bx2 = bx1 + (b.width ?? 100);
+      const by2 = by1 + (b.height ?? 40);
+      if (ax1 < bx2 && ax2 > bx1 && ay1 < by2 && ay2 > by1) {
+        overlaps.push(`${a.id} <-> ${b.id}`);
+      }
+    }
+  }
+  assert.deepEqual(
+    overlaps,
+    [],
+    `Expected zero overlapping nodes in dense geographic cluster, found: ${overlaps.join(", ")}`,
+  );
+});

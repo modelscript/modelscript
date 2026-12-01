@@ -13,8 +13,9 @@ import {
   type VerilogTypedefItem,
 } from "@modelscript/verilog";
 import { vhdlToVerilog, type VhdlDesignFile } from "@modelscript/vhdl";
-import { buildSramHardMacro } from "../pnr/stdcells.js";
+import { buildPlaHardMacro, buildSramHardMacro } from "../pnr/stdcells.js";
 import { AIG_FALSE, AIG_TRUE, AigGraph, aigIsInverted, aigNodeId, type AigLit } from "./aig.js";
+import { detectBehavioralPlas, type InferredPlaSpec, type PlaTruthTable } from "./pla-infer.js";
 import { detectBehavioralSrams } from "./sram-infer.js";
 import { technologyMapAigWithCuts, type ExtraRootBinding } from "./techmap.js";
 import { preprocessVerilog } from "./verilog-preprocess.js";
@@ -41,6 +42,7 @@ export type StdCellKind =
   | "DFF_X1"
   | "DFFR_X1"
   | "SRAM_1RW"
+  | "PLA_ROM"
   | "TIEHI"
   | "TIELO";
 
@@ -48,6 +50,10 @@ export interface MappedGateCell {
   id: string;
   cellType: StdCellKind;
   macroName?: string | undefined;
+  /** Functional floorplan group inferred from RTL hierarchy / signal provenance (e.g. "pla", "control", "datapath", "alu"). */
+  regionGroup?: string | undefined;
+  /** Bit-slice lane index for vector datapath flip-flops and combinational cones (e.g. 0..7 or 0..15). */
+  bitSlice?: number | undefined;
   inputs: Record<string, string>;
   outputs: Record<string, string>;
 }
@@ -59,6 +65,10 @@ export interface CustomMacroSpec {
   pins: Record<string, { xDb: number; yDb: number; layer: number }>;
   addrBits?: number | undefined;
   dataWidth?: number | undefined;
+  plaInputs?: number | undefined;
+  plaOutputs?: number | undefined;
+  plaTerms?: number | undefined;
+  plaTable?: PlaTruthTable | undefined;
 }
 
 export interface MappedGateNetlist {
@@ -111,6 +121,8 @@ export interface SynthesisOptions {
   inferSram?: boolean | undefined;
   /** Minimum array capacity in bits for `SRAM_1RW` inference (default: `256`). */
   inferSramThresholdBits?: number | undefined;
+  /** Enable automatic behavioral `PLA_ROM` decode-table hard-macro inference (default: `true`). */
+  inferPla?: boolean | undefined;
 }
 
 const CELL_AREA_UM2: Record<StdCellKind, number> = {
@@ -137,6 +149,7 @@ const CELL_AREA_UM2: Record<StdCellKind, number> = {
   DFF_X1: 5.376,
   DFFR_X1: 6.272,
   SRAM_1RW: 64.0,
+  PLA_ROM: 96.0,
 };
 
 function rangeWidth(range?: BitRange): number {
@@ -551,6 +564,7 @@ interface ElaborateContext {
   emittedDiagKeys: Set<string>;
   inferSram?: boolean | undefined;
   inferSramThresholdBits?: number | undefined;
+  inferPla?: boolean | undefined;
   preEmittedCells?: MappedGateCell[] | undefined;
   extraRootBindings?: ExtraRootBinding[] | undefined;
   customMacros?: Record<string, CustomMacroSpec> | undefined;
@@ -835,6 +849,15 @@ function elaborateModule(
     }
   };
 
+  const inferredPlas: InferredPlaSpec[] =
+    isTop && context?.inferPla !== false
+      ? detectBehavioralPlas({ ...mod, items: effectiveItems }, params, signalWidth, sramSourceItems)
+      : [];
+  const plaSourceItems = new Set<VerilogModuleItem>();
+  for (const pla of inferredPlas) {
+    for (const srcItem of pla.sourceItems) plaSourceItems.add(srcItem);
+  }
+
   // Register clocked flip-flop Q outputs as AIG pseudo-primary inputs first
   let detectedClockNet: string | undefined;
   let detectedResetNet: string | undefined;
@@ -843,7 +866,7 @@ function elaborateModule(
   const alwaysWrites = new Map<object, Set<string>>();
 
   for (const item of effectiveItems) {
-    if (sramSourceItems.has(item)) continue;
+    if (sramSourceItems.has(item) || plaSourceItems.has(item)) continue;
     if (item.kind !== "always") continue;
     const edge = item.sensitivity.find((s) => s.kind === "posedge" || s.kind === "negedge");
     if (!edge || (edge.kind !== "posedge" && edge.kind !== "negedge")) continue;
@@ -968,6 +991,53 @@ function elaborateModule(
       outputs,
     });
     sramDeferredEval.push({ instanceId: sram.instanceId, sram });
+  }
+
+  // Register inferred PLA_ROM decode hard macros & expose decoded outputs as AIG latch-Q boundaries
+  const plaDeferredEval: Array<{ instanceId: string; pla: InferredPlaSpec }> = [];
+  for (const pla of inferredPlas) {
+    detectedClockNet = detectedClockNet ?? pla.clockNet;
+    const macro = buildPlaHardMacro(
+      pla.macroName,
+      pla.inputWidth,
+      pla.totalOutputBits,
+      pla.table.terms.length,
+      pla.table,
+    );
+    customMacros[pla.macroName] = {
+      widthDb: macro.widthDb,
+      heightDb: macro.heightDb,
+      areaUm2: macro.areaUm2,
+      pins: macro.pins,
+      plaInputs: pla.inputWidth,
+      plaOutputs: pla.totalOutputBits,
+      plaTerms: pla.table.terms.length,
+      plaTable: pla.table,
+    };
+
+    const outputs: Record<string, string> = {};
+    let outIdx = 0;
+    for (const sig of pla.outputSignals) {
+      const qBits: AigLit[] = [];
+      for (let b = 0; b < sig.width; b++) {
+        const outNet = `${prefix}${bitName(sig.name, b, sig.width)}`;
+        qBits.push(aig.addPrimaryInput(outNet, true));
+        const pinName = pla.totalOutputBits === 1 ? "OUT" : `OUT[${outIdx}]`;
+        outputs[pinName] = outNet;
+        outIdx++;
+      }
+      signalBits.set(sig.name, qBits);
+    }
+
+    preEmittedCells.push({
+      id: pla.instanceId,
+      cellType: "PLA_ROM",
+      macroName: pla.macroName,
+      regionGroup: "pla",
+      inputs: { CLK: pla.clockNet },
+      outputs,
+    });
+    plaDeferredEval.push({ instanceId: pla.instanceId, pla });
   }
 
   const isExprSigned = (expr: VerilogExpr): boolean => {
@@ -2335,9 +2405,26 @@ function elaborateModule(
     }
   }
 
+  // Evaluate inferred PLA_ROM enable & selector input cones after combinational units settle
+  for (const { instanceId, pla } of plaDeferredEval) {
+    const enLit = pla.enableExpr
+      ? evalExpr(pla.enableExpr, signalBits).reduce((acc, b) => aig.or(acc, b), AIG_FALSE)
+      : AIG_TRUE;
+    extraRootBindings.push({ targetCellId: instanceId, pin: "EN", lit: enLit });
+
+    const selBits = resizeBits(signalBits.get(pla.selectorSig) ?? [], pla.inputWidth);
+    for (let i = 0; i < pla.inputWidth; i++) {
+      extraRootBindings.push({
+        targetCellId: instanceId,
+        pin: pla.inputWidth === 1 ? "IN" : `IN[${i}]`,
+        lit: selBits[i] ?? AIG_FALSE,
+      });
+    }
+  }
+
   // Elaborate clocked always blocks into AIG latches (DFF / DFFR)
   for (const item of effectiveItems) {
-    if (sramSourceItems.has(item)) continue;
+    if (sramSourceItems.has(item) || plaSourceItems.has(item)) continue;
     if (item.kind !== "always") continue;
     const edge = item.sensitivity.find((s) => s.kind === "posedge" || s.kind === "negedge");
     if (!edge || (edge.kind !== "posedge" && edge.kind !== "negedge")) continue;
@@ -2668,7 +2755,7 @@ function technologyMapAig(
       c.macroName && extra?.customMacros?.[c.macroName]
         ? extra.customMacros[c.macroName]!.areaUm2
         : CELL_AREA_UM2[c.cellType];
-    if (c.cellType === "DFF_X1" || c.cellType === "DFFR_X1" || c.cellType === "SRAM_1RW") {
+    if (c.cellType === "DFF_X1" || c.cellType === "DFFR_X1" || c.cellType === "SRAM_1RW" || c.cellType === "PLA_ROM") {
       for (const qNet of Object.values(c.outputs)) netDepth.set(qNet, 0);
       continue;
     }
@@ -2884,6 +2971,7 @@ export function synthesizeVerilogToGateNetlist(
     emittedDiagKeys: new Set<string>(),
     inferSram: options?.inferSram,
     inferSramThresholdBits: options?.inferSramThresholdBits,
+    inferPla: options?.inferPla,
   });
   let aig = rawAig;
   const extraRootLits = extraRootBindings.map((b) => b.lit);
@@ -2908,7 +2996,145 @@ export function synthesizeVerilogToGateNetlist(
           extraRootBindings,
           customMacros,
         });
+  annotateCellProvenance(netlist);
   return { aig, netlist, diagnostics };
+}
+
+/**
+ * Classifies synthesized cells into architectural floorplan groups (`pla`, `alu`, `datapath`, `control`)
+ * and datapath bit-slice indices (`0..N-1`) using hierarchical signal naming and reverse cone propagation.
+ */
+function annotateCellProvenance(netlist: MappedGateNetlist): void {
+  const cells = netlist.cells;
+  if (cells.length === 0) return;
+
+  // Compute bit-width of each vector signal prefix from DFF Q outputs and primary ports
+  const vectorMaxBit = new Map<string, number>();
+  const registerVectorName = (sig: string): void => {
+    const m = /^(.+)\[(\d+)\]$/.exec(sig);
+    if (!m) return;
+    const base = m[1]!;
+    const bit = Number(m[2]);
+    const prev = vectorMaxBit.get(base);
+    if (prev === undefined || bit > prev) vectorMaxBit.set(base, bit);
+  };
+  for (const inp of netlist.inputs) registerVectorName(inp);
+  for (const out of netlist.outputs) registerVectorName(out);
+  for (const c of cells) {
+    for (const outNet of Object.values(c.outputs)) registerVectorName(outNet);
+  }
+
+  const classifySignal = (sig: string): { group?: string | undefined; bitSlice?: number | undefined } => {
+    const m = /^(.+)\[(\d+)\]$/.exec(sig);
+    const base = m ? m[1]! : sig;
+    const bit = m ? Number(m[2]) : undefined;
+    const maxBit = vectorMaxBit.get(base) ?? 0;
+
+    // Submodule instance prefix (e.g. `ALU.OUT[3]`, `u_alu__sum[2]`)
+    const lowerBase = base.toLowerCase();
+    if (
+      lowerBase.includes("alu.") ||
+      lowerBase.startsWith("alu_") ||
+      lowerBase === "ai" ||
+      lowerBase === "bi" ||
+      lowerBase === "add" ||
+      lowerBase === "bcd" ||
+      lowerBase.includes("adc_bcd") ||
+      lowerBase.includes("adj_bcd") ||
+      lowerBase === "hc" ||
+      lowerBase === "co" ||
+      lowerBase === "ci" ||
+      lowerBase === "az" ||
+      lowerBase === "av" ||
+      lowerBase === "an"
+    ) {
+      return { group: "alu", bitSlice: bit !== undefined && maxBit >= 3 ? bit : undefined };
+    }
+
+    // Wide vector registers / buses (>= 4 bits) -> datapath (excluding FSM state vectors)
+    if (bit !== undefined && maxBit >= 3 && !/(?:^|\.)state$/i.test(base)) {
+      return { group: "datapath", bitSlice: bit };
+    }
+
+    return { group: "control" };
+  };
+
+  // Build net -> driver cell index for reverse cone propagation
+  const driverOfNet = new Map<string, number>();
+  for (let i = 0; i < cells.length; i++) {
+    const c = cells[i]!;
+    for (const outNet of Object.values(c.outputs)) {
+      driverOfNet.set(outNet, i);
+    }
+  }
+
+  // Seed provenance on hard macros, flip-flops, and primary-output drivers
+  const queue: number[] = [];
+  const visited = new Uint8Array(cells.length);
+  for (let i = 0; i < cells.length; i++) {
+    const c = cells[i]!;
+    if (c.cellType === "PLA_ROM") {
+      c.regionGroup = "pla";
+      visited[i] = 1;
+      continue;
+    }
+    if (c.cellType === "SRAM_1RW") {
+      c.regionGroup = "sram";
+      visited[i] = 1;
+      continue;
+    }
+    if (c.cellType === "DFF_X1" || c.cellType === "DFFR_X1") {
+      const qNet = c.outputs["Q"];
+      if (qNet) {
+        const cls = classifySignal(qNet);
+        if (cls.group) c.regionGroup = cls.group;
+        if (cls.bitSlice !== undefined) c.bitSlice = cls.bitSlice;
+      }
+      visited[i] = 1;
+      queue.push(i);
+    }
+  }
+
+  const outSet = new Set(netlist.outputs);
+  for (let i = 0; i < cells.length; i++) {
+    if (visited[i]) continue;
+    const c = cells[i]!;
+    for (const outNet of Object.values(c.outputs)) {
+      if (outSet.has(outNet)) {
+        const cls = classifySignal(outNet);
+        if (cls.group) c.regionGroup = cls.group;
+        if (cls.bitSlice !== undefined) c.bitSlice = cls.bitSlice;
+        visited[i] = 1;
+        queue.push(i);
+        break;
+      }
+    }
+  }
+
+  // Reverse BFS through combinational fanin cones so each gate inherits its sink's region & bit-slice
+  let qHead = 0;
+  while (qHead < queue.length) {
+    const sinkIdx = queue[qHead++]!;
+    const sink = cells[sinkIdx]!;
+    for (const [pin, inNet] of Object.entries(sink.inputs)) {
+      if (pin === "CLK" || pin === "RST" || pin === "R") continue;
+      const drvIdx = driverOfNet.get(inNet);
+      if (drvIdx === undefined || visited[drvIdx]) continue;
+      const drv = cells[drvIdx]!;
+      if (
+        drv.cellType === "DFF_X1" ||
+        drv.cellType === "DFFR_X1" ||
+        drv.cellType === "SRAM_1RW" ||
+        drv.cellType === "PLA_ROM"
+      ) {
+        continue;
+      }
+      drv.regionGroup = sink.regionGroup;
+      drv.bitSlice = sink.bitSlice;
+      visited[drvIdx] = 1;
+      queue.push(drvIdx);
+    }
+  }
 }
 
 /**

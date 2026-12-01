@@ -33,7 +33,7 @@ ModelScript is **open core** with a dual license:
 
 ### Can my team use the Community edition internally without paying?
 
-**Yes.** Internal use inside your company, academic research, and evaluation do not trigger the AGPL's source-sharing requirements, as long as you don't offer the software as a service to people outside your organization.
+**Generally yes.** Running unmodified `AGPL-3.0-or-later` software—or running modified versions strictly for internal employee use inside your organization—typically does not trigger AGPLv3 Section 13 network source-sharing obligations, provided you do not make a modified version available over a network to external users (such as customers, third-party contractors, or the public). Because licensing obligations depend on your specific deployment topology, please have your legal counsel confirm your use case.
 
 ### How is the Enterprise Appliance priced?
 
@@ -41,7 +41,7 @@ Enterprise Appliance pricing is customized based on the number of sites and seat
 
 ### How does the Enterprise Appliance work without internet access?
 
-It is a self-contained container bundle (`ghcr.io/modelscript/appliance`) with Docker Compose and Kubernetes manifests (`ee/deploy/`). It runs fully disconnected from the internet. User credentials, models, and simulation results are stored on an encrypted local volume, verified by an offline Ed25519 license key.
+It is a self-contained container bundle (`ghcr.io/modelscript/appliance`) with Docker Compose and Kubernetes manifests (`ee/deploy/`). It is designed to run disconnected from the internet using a local storage volume and an offline Ed25519 license key.
 
 ### Does the Enterprise Appliance make us compliant with NERC CIP, FERC CEII, ITAR, or FDA 21 CFR Part 11?
 

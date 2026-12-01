@@ -18,12 +18,13 @@ import { CosimMqttClient, HistorianRecorder, attachCosimWebSocket } from "@model
 import os from "node:os";
 import v8 from "node:v8";
 import { createApp } from "./app.js";
+import { getSharedRedisClient } from "./middleware/redis-store.js";
 import { attachCollabWebSocket } from "./routes/collab-ws.js";
 import { defaultArchiveQueue } from "./services/archive-queue.js";
 import { attachCanvasWebSocket, defaultCanvasRoomManager } from "./services/canvas-collab-service.js";
 import { twinManager } from "./services/twin/index.js";
 
-const port = parseInt(process.env["PORT"] ?? "3000", 10);
+const port = parseInt(process.env["PORT"] ?? "3001", 10);
 const mqttUrl = process.env["MQTT_BROKER_URL"];
 const timescaleUrl = process.env["TIMESCALE_URL"];
 
@@ -173,10 +174,15 @@ console.log("WebSocket spatial canvas stream available at /api/v1/canvas/stream"
  */
 let isShuttingDown = false;
 
-async function shutdown(signal: string): Promise<void> {
+async function shutdown(signal: string, exitCode = 0): Promise<void> {
   if (isShuttingDown) return;
   isShuttingDown = true;
   console.log(`\n${signal} received. Shutting down gracefully...`);
+
+  const forceExitTimer = setTimeout(() => {
+    process.exit(exitCode);
+  }, 8000);
+  forceExitTimer.unref();
 
   if (Array.isArray(app.locals["periodicWorkers"])) {
     for (const worker of app.locals["periodicWorkers"] as Array<{ stop: () => void }>) {
@@ -285,8 +291,40 @@ async function shutdown(signal: string): Promise<void> {
     }
   }
 
-  process.exit(0);
+  if (process.env["REDIS_URL"]) {
+    try {
+      getSharedRedisClient()?.disconnect();
+    } catch {
+      // Best-effort
+    }
+  }
+
+  process.exit(exitCode);
 }
 
-process.on("SIGTERM", () => void shutdown("SIGTERM"));
-process.on("SIGINT", () => void shutdown("SIGINT"));
+async function handleFatalError(event: "uncaughtException" | "unhandledRejection", err: unknown): Promise<void> {
+  const errObj =
+    err instanceof Error ? { name: err.name, message: err.message, stack: err.stack } : { message: String(err) };
+  console.error(
+    JSON.stringify({
+      level: "fatal",
+      type: event,
+      timestamp: new Date().toISOString(),
+      error: errObj,
+    }),
+  );
+  try {
+    await shutdown(event, 1);
+  } catch {
+    process.exit(1);
+  }
+}
+
+process.on("SIGTERM", () => void shutdown("SIGTERM", 0));
+process.on("SIGINT", () => void shutdown("SIGINT", 0));
+process.on("uncaughtException", (err) => {
+  void handleFatalError("uncaughtException", err);
+});
+process.on("unhandledRejection", (reason) => {
+  void handleFatalError("unhandledRejection", reason);
+});

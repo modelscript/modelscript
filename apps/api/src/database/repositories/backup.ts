@@ -8,6 +8,29 @@ import { allMigrations } from "../../migrations/index.js";
 import { S3StorageDriver } from "../../storage/s3-driver.js";
 import { BaseRepository } from "./base.js";
 
+function computeFileSha256Sync(filePath: string): string {
+  const hash = crypto.createHash("sha256");
+  const chunk = Buffer.allocUnsafe(64 * 1024);
+  const fd = fs.openSync(filePath, "r");
+  try {
+    let bytesRead = 0;
+    while ((bytesRead = fs.readSync(fd, chunk, 0, chunk.length, null)) > 0) {
+      hash.update(bytesRead === chunk.length ? chunk : chunk.subarray(0, bytesRead));
+    }
+  } finally {
+    fs.closeSync(fd);
+  }
+  return hash.digest("hex");
+}
+
+async function readFileFromStream(filePath: string): Promise<Buffer> {
+  const chunks: Buffer[] = [];
+  for await (const chunk of fs.createReadStream(filePath)) {
+    chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+  }
+  return Buffer.concat(chunks);
+}
+
 /**
  * Repository encapsulating online SQLite hot backups, SHA-256 verification,
  * S3 backup replication, pruning, uploaded snapshot intake, and atomic table restore.
@@ -24,7 +47,7 @@ export class BackupRepository extends BaseRepository {
           return cached.toLowerCase();
         }
       }
-      const computed = crypto.createHash("sha256").update(fs.readFileSync(backupPath)).digest("hex");
+      const computed = computeFileSha256Sync(backupPath);
       try {
         fs.writeFileSync(sidecarPath, computed, "utf8");
       } catch {
@@ -53,10 +76,10 @@ export class BackupRepository extends BaseRepository {
         forcePathStyle: process.env["S3_FORCE_PATH_STYLE"] !== "false",
       });
       const fileName = path.basename(backupPath);
-      const dbBuffer = await fs.promises.readFile(backupPath);
+      const dbBuffer = await readFileFromStream(backupPath);
       await driver.write(`backups/${fileName}`, dbBuffer, { contentType: "application/x-sqlite3" });
       if (fs.existsSync(shaPath)) {
-        const shaBuffer = await fs.promises.readFile(shaPath);
+        const shaBuffer = await readFileFromStream(shaPath);
         await driver.write(`backups/${path.basename(shaPath)}`, shaBuffer, { contentType: "text/plain" });
       }
     } catch (err) {
@@ -119,7 +142,7 @@ export class BackupRepository extends BaseRepository {
           auditBackupPath.startsWith(backupDir + path.sep)
         ) {
           this.facade.auditDb.prepare("VACUUM INTO ?").run(auditBackupPath);
-          const auditSha = crypto.createHash("sha256").update(fs.readFileSync(auditBackupPath)).digest("hex");
+          const auditSha = computeFileSha256Sync(auditBackupPath);
           const auditShaPath = `${auditBackupPath}.sha256`;
           if (auditShaPath.startsWith(backupDir + path.sep)) {
             fs.writeFileSync(auditShaPath, auditSha, "utf8");
@@ -143,7 +166,7 @@ export class BackupRepository extends BaseRepository {
           analyticsBackupPath.startsWith(backupDir + path.sep)
         ) {
           this.facade.analyticsDb.prepare("VACUUM INTO ?").run(analyticsBackupPath);
-          const analyticsSha = crypto.createHash("sha256").update(fs.readFileSync(analyticsBackupPath)).digest("hex");
+          const analyticsSha = computeFileSha256Sync(analyticsBackupPath);
           const analyticsShaPath = `${analyticsBackupPath}.sha256`;
           if (analyticsShaPath.startsWith(backupDir + path.sep)) {
             fs.writeFileSync(analyticsShaPath, analyticsSha, "utf8");
@@ -156,7 +179,7 @@ export class BackupRepository extends BaseRepository {
     }
 
     const stats = fs.statSync(backupPath);
-    const sha256 = crypto.createHash("sha256").update(fs.readFileSync(backupPath)).digest("hex");
+    const sha256 = computeFileSha256Sync(backupPath);
     const shaPath = `${backupPath}.sha256`;
     try {
       fs.writeFileSync(shaPath, sha256, "utf8");

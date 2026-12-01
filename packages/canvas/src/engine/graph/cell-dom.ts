@@ -21,6 +21,11 @@ export interface CellDomSyncContext<TGraph extends UnifiedCellHost<UnifiedCell>>
   syncEdgeToolsDom: (edge: UnifiedCell) => void;
 }
 
+function formatPortTransform(px: number, py: number, angle: number | undefined): string {
+  const a = typeof angle === "number" && Number.isFinite(angle) && angle !== 0 ? angle : 0;
+  return a !== 0 ? `translate(${px}, ${py}) rotate(${a})` : `translate(${px}, ${py})`;
+}
+
 export function insertElementByZIndex(layer: SVGGElement, el: Element, zIndex: number): void {
   el.setAttribute("data-z-index", String(zIndex));
   for (let child = layer.firstElementChild; child; child = child.nextElementSibling) {
@@ -171,7 +176,7 @@ export function syncCellDom<TGraph extends UnifiedCellHost<UnifiedCell>>(
           const rawY = match.args?.y ?? 0;
           const px = flipX ? cell.width - rawX : rawX;
           const py = flipY ? cell.height - rawY : rawY;
-          pEl.setAttribute("transform", `translate(${px}, ${py})`);
+          pEl.setAttribute("transform", formatPortTransform(px, py, match.args?.angle));
         }
       });
     }
@@ -252,7 +257,7 @@ export function rebuildCellDom<TGraph extends UnifiedCellHost<UnifiedCell>>(
       const rawY = p.args?.y ?? 0;
       const px = flipX ? cell.width - rawX : rawX;
       const py = flipY ? cell.height - rawY : rawY;
-      pg.setAttribute("transform", `translate(${px}, ${py})`);
+      pg.setAttribute("transform", formatPortTransform(px, py, p.args?.angle));
       if (p.markup) {
         const portGlyph = compileGlyphMarkup(p.markup, p.attrs, 8, 8);
         pg.appendChild(materializeGlyphToSvg(portGlyph, document, 8, 8));
@@ -386,7 +391,7 @@ export function resizeCellVisualDom(
       const rawY = match.args?.y ?? 0;
       const px = flipX ? newW - rawX : rawX;
       const py = flipY ? newH - rawY : rawY;
-      pEl.setAttribute("transform", `translate(${px}, ${py})`);
+      pEl.setAttribute("transform", formatPortTransform(px, py, match.args?.angle));
     }
   });
 

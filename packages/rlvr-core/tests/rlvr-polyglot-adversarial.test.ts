@@ -15,20 +15,20 @@ import {
 } from "../src/index.js";
 
 const STARTER_ENV_IDS = [
-  "ansatz/modelica-pid-control@1.0.0",
-  "ansatz/spice-buck-converter@1.0.0",
-  "ansatz/cad-bracket-clearance@1.0.0",
-  "ansatz/powergrid-n1-redispatch@1.0.0",
-  "ansatz/legacy-b2b-migration@1.0.0",
+  "modelscript/modelica-pid-control@1.0.0",
+  "modelscript/spice-buck-converter@1.0.0",
+  "modelscript/cad-bracket-clearance@1.0.0",
+  "modelscript/powergrid-n1-redispatch@1.0.0",
+  "modelscript/legacy-b2b-migration@1.0.0",
 ] as const;
 
 const POLYGLOT_ENV_IDS = [
-  "ansatz/sysml2-requirements-allocation@1.0.0",
-  "ansatz/epanet-water-pressure@1.0.0",
-  "ansatz/urdf-robot-arm-kinematics@1.0.0",
-  "ansatz/kicad-pcb-trace-clearance@1.0.0",
-  "ansatz/modelica-battery-thermal@1.0.0",
-  "ansatz/spice-opamp-gain-stage@1.0.0",
+  "modelscript/sysml2-requirements-allocation@1.0.0",
+  "modelscript/epanet-water-pressure@1.0.0",
+  "modelscript/urdf-robot-arm-kinematics@1.0.0",
+  "modelscript/kicad-pcb-trace-clearance@1.0.0",
+  "modelscript/modelica-battery-thermal@1.0.0",
+  "modelscript/spice-opamp-gain-stage@1.0.0",
 ] as const;
 
 describe("@modelscript/rlvr-core polyglot benchmark suite & adversarial fuzzer", () => {
@@ -97,12 +97,12 @@ describe("@modelscript/rlvr-core polyglot benchmark suite & adversarial fuzzer",
   it("blocks all 6 adversarial attack vectors across starter and polyglot families", async () => {
     const targets = [
       ...STARTER_ENV_IDS,
-      "ansatz/sysml2-requirements-allocation@1.0.0",
-      "ansatz/epanet-water-pressure@1.0.0",
-      "ansatz/urdf-robot-arm-kinematics@1.0.0",
-      "ansatz/kicad-pcb-trace-clearance@1.0.0",
-      "ansatz/modelica-battery-thermal@1.0.0",
-      "ansatz/spice-opamp-gain-stage@1.0.0",
+      "modelscript/sysml2-requirements-allocation@1.0.0",
+      "modelscript/epanet-water-pressure@1.0.0",
+      "modelscript/urdf-robot-arm-kinematics@1.0.0",
+      "modelscript/kicad-pcb-trace-clearance@1.0.0",
+      "modelscript/modelica-battery-thermal@1.0.0",
+      "modelscript/spice-opamp-gain-stage@1.0.0",
     ];
 
     for (const envId of targets) {

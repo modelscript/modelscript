@@ -11,8 +11,8 @@ import {
 import { BaseWebviewPanel } from "./webview/base-panel.js";
 
 /**
- * Ansatz RLVR (Reinforcement Learning with Verifiable Rewards) Sandbox panel.
- * Mounts `@modelscript/editor`'s `AnsatzRlvrSandboxPanel` inside VS Code.
+ * ModelScript RLVR (Reinforcement Learning with Verifiable Rewards) Sandbox panel.
+ * Mounts `@modelscript/editor`'s `ModelScriptRlvrSandboxPanel` inside VS Code.
  */
 export class RlvrSandboxPanel extends BaseWebviewPanel {
   public static currentPanel: RlvrSandboxPanel | undefined;
@@ -28,7 +28,7 @@ export class RlvrSandboxPanel extends BaseWebviewPanel {
   ): void {
     openParityWebviewPanel(
       RlvrSandboxPanel,
-      "Ansatz RLVR Sandbox",
+      "ModelScript RLVR Sandbox",
       extensionUri,
       (panel, doc, uri) => new RlvrSandboxPanel(panel, extensionUri, client, doc, uri),
       documentOrUri,
@@ -49,10 +49,10 @@ export class RlvrSandboxPanel extends BaseWebviewPanel {
     attachParityPanelLifecycle({
       panel: this._panel,
       html: this.getHtmlShell({
-        title: "Ansatz RLVR Sandbox",
+        title: "ModelScript RLVR Sandbox",
         scriptName: "rlvr-sandbox-webview.js",
       }),
-      title: "Ansatz RLVR Sandbox",
+      title: "ModelScript RLVR Sandbox",
       client,
       disposables: this._disposables,
       getDocument: () => this.document,

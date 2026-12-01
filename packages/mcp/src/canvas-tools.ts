@@ -20,15 +20,12 @@ import {
 import fs from "node:fs";
 import path from "node:path";
 import { z } from "zod";
+import { resolveWorkspacePath } from "./tools/shared.js";
 import type { ServerContext } from "./types.js";
-
-function resolveSafePath(_ctx: ServerContext, inputPath: string): string {
-  return path.isAbsolute(inputPath) ? inputPath : path.resolve(process.cwd(), inputPath);
-}
 
 const sharedRegistry = new TileAdapterRegistry();
 
-export function registerCanvasTools(server: McpServer, ctx: ServerContext): void {
+export function registerCanvasTools(server: McpServer, _ctx: ServerContext): void {
   server.tool(
     "canvas_create_board",
     "Create a new `.mscanvas` Polyglot Infinite Spatial Canvas board (empty or canonical 6-artifact Modelica+Simulink+KiCad+STEP+ReqIF+MonteCarlo demo).",
@@ -38,7 +35,7 @@ export function registerCanvasTools(server: McpServer, ctx: ServerContext): void
       template: z.enum(["empty", "demo"]).default("demo").describe("Board template"),
     },
     async ({ filePath, name, template }) => {
-      const abs = resolveSafePath(ctx, filePath);
+      const abs = resolveWorkspacePath(filePath);
       const id = path.basename(abs, path.extname(abs)) || `board_${Date.now()}`;
       const doc =
         template === "demo" ? { ...createCanonicalPolyglotDemoBoard(), id, name } : createEmptyCanvasDocument(id, name);
@@ -82,7 +79,7 @@ export function registerCanvasTools(server: McpServer, ctx: ServerContext): void
       targetSymbol: z.string().optional().describe("Optional specific class/symbol inside the artifact"),
     },
     async ({ boardPath, artifactUri, languageId, title, x, y, targetSymbol }) => {
-      const abs = resolveSafePath(ctx, boardPath);
+      const abs = resolveWorkspacePath(boardPath);
       const doc = deserializeCanvasDocument(fs.readFileSync(abs, "utf8"));
       const tileId = `tile_${Date.now()}_${Object.keys(doc.tiles).length}`;
       const tile = sharedRegistry.createTileForDrop({
@@ -122,7 +119,7 @@ export function registerCanvasTools(server: McpServer, ctx: ServerContext): void
       kind: z.enum(["fmi-signal", "shared-parameter", "requirement-trace"]).default("fmi-signal"),
     },
     async ({ boardPath, sourceTileId, sourceAnchorPath, targetTileId, targetAnchorPath, kind }) => {
-      const abs = resolveSafePath(ctx, boardPath);
+      const abs = resolveWorkspacePath(boardPath);
       const doc = deserializeCanvasDocument(fs.readFileSync(abs, "utf8"));
       const srcTile = doc.tiles[sourceTileId];
       const dstTile = doc.tiles[targetTileId];
@@ -187,7 +184,7 @@ export function registerCanvasTools(server: McpServer, ctx: ServerContext): void
       rootAnchorPath: z.string().optional().describe("Optional specific parameter/port anchor path"),
     },
     async ({ boardPath, rootTileId, rootAnchorPath }) => {
-      const abs = resolveSafePath(ctx, boardPath);
+      const abs = resolveWorkspacePath(boardPath);
       const doc = deserializeCanvasDocument(fs.readFileSync(abs, "utf8"));
       const radius = computeCanvasBlastRadius(doc, rootTileId, rootAnchorPath);
       return {
@@ -204,11 +201,11 @@ export function registerCanvasTools(server: McpServer, ctx: ServerContext): void
       outPath: z.string().optional().describe("Optional output path to write the .ssd XML file"),
     },
     async ({ boardPath, outPath }) => {
-      const abs = resolveSafePath(ctx, boardPath);
+      const abs = resolveWorkspacePath(boardPath);
       const doc = deserializeCanvasDocument(fs.readFileSync(abs, "utf8"));
       const xml = exportCanvasToSspXml(doc);
       if (outPath) {
-        const outAbs = resolveSafePath(ctx, outPath);
+        const outAbs = resolveWorkspacePath(outPath);
         fs.mkdirSync(path.dirname(outAbs), { recursive: true });
         fs.writeFileSync(outAbs, xml, "utf8");
       }

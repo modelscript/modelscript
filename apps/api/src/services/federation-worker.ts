@@ -93,7 +93,7 @@ export class FederationWorker {
 
       const instanceKeys = this.db.getInstanceKeys();
       const transportKey = instanceKeys.privateKey;
-      const publicUrl = process.env["PUBLIC_URL"] || "https://hub.modelscript.org";
+      const publicUrl = process.env["PUBLIC_URL"] || "https://modelscript.net";
       const transportKeyId = `${publicUrl}/actor#main-key`;
 
       const CHUNK_SIZE = 5;
@@ -387,7 +387,7 @@ export class FederationWorker {
       }
     }
 
-    const publicUrl = (process.env["PUBLIC_URL"] || "https://hub.modelscript.org").replace(/\/+$/, "");
+    const publicUrl = (process.env["PUBLIC_URL"] || "https://modelscript.net").replace(/\/+$/, "");
     let localHost = "";
     try {
       localHost = new URL(publicUrl).hostname.toLowerCase();

@@ -48,6 +48,40 @@ describe("Retro64 C64-Inspired PCB Pipeline (KiCad, atopile, Gerber)", () => {
     });
     const purpleSub = purple.components.find((c) => c.name === "PCB_Substrate_FR4");
     assert.ok(purpleSub?.proceduralMesh?.color && purpleSub.proceduralMesh.color[2]! > 0.3);
+    // Verify PCB_Substrate_FR4 triangulates the entire board outline with all 12 Edge.Cuts holes (no missing triangles)
+    {
+      const verts = purpleSub.proceduralMesh.vertices;
+      const idxs = purpleSub.proceduralMesh.indices;
+      const norms = purpleSub.proceduralMesh.normals;
+      let topTris = 0;
+      let botTris = 0;
+      let topArea = 0;
+      let botArea = 0;
+      for (let i = 0; i < idxs.length; i += 3) {
+        const i0 = idxs[i]!;
+        const i1 = idxs[i + 1]!;
+        const i2 = idxs[i + 2]!;
+        const ny = norms[i0 * 3 + 1]!;
+        const ax = verts[i0 * 3]!;
+        const az = verts[i0 * 3 + 2]!;
+        const bx = verts[i1 * 3]!;
+        const bz = verts[i1 * 3 + 2]!;
+        const cx = verts[i2 * 3]!;
+        const cz = verts[i2 * 3 + 2]!;
+        const triArea = Math.abs((bx - ax) * (cz - az) - (bz - az) * (cx - ax)) * 0.5;
+        if (ny > 0.5) {
+          topTris++;
+          topArea += triArea;
+        } else if (ny < -0.5) {
+          botTris++;
+          botArea += triArea;
+        }
+      }
+      assert.equal(topTris, 114, `Expected 114 top substrate triangles for Retro64, got ${topTris}`);
+      assert.equal(botTris, 114, `Expected 114 bottom substrate triangles for Retro64, got ${botTris}`);
+      assert.ok(topArea > 250, `Expected full Retro64 substrate top area (~257 world^2), got ${topArea}`);
+      assert.ok(Math.abs(topArea - botArea) < 1e-2, `Expected matching top/bottom substrate area`);
+    }
     const triCount = (comps: typeof res.components) =>
       comps.reduce((acc, c) => acc + (c.proceduralMesh?.indices?.length ?? 0) / 3, 0);
     assert.ok(

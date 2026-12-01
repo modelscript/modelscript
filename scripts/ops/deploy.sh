@@ -47,12 +47,20 @@ if [ "${TOTAL_RAM_MB:-0}" -gt 0 ] && [ "${TOTAL_RAM_MB:-0}" -le 2500 ] && [ "${T
   fi
 fi
 
-# Step 1: Detect and record currently active image tags for automated rollback
-PREV_API_IMAGE="$(${COMPOSE_CMD} images api --format '{{.Tag}}' 2>/dev/null | head -n1 || echo '')"
-PREV_WEB_IMAGE="$(${COMPOSE_CMD} images web --format '{{.Tag}}' 2>/dev/null | head -n1 || echo '')"
+# Step 1: Detect and record currently running immutable image IDs for automated rollback
+PREV_API_CID="$(${COMPOSE_CMD} ps -q api 2>/dev/null | head -n1 || true)"
+PREV_WEB_CID="$(${COMPOSE_CMD} ps -q web 2>/dev/null | head -n1 || true)"
+PREV_API_IMAGE_ID=""
+PREV_WEB_IMAGE_ID=""
+if [ -n "${PREV_API_CID}" ]; then
+  PREV_API_IMAGE_ID="$(docker inspect --format '{{.Image}}' "${PREV_API_CID}" 2>/dev/null || true)"
+fi
+if [ -n "${PREV_WEB_CID}" ]; then
+  PREV_WEB_IMAGE_ID="$(docker inspect --format '{{.Image}}' "${PREV_WEB_CID}" 2>/dev/null || true)"
+fi
 
-if [ -n "${PREV_API_IMAGE}" ]; then
-  echo "==> Active image tag detected: api:${PREV_API_IMAGE}"
+if [ -n "${PREV_API_IMAGE_ID}" ]; then
+  echo "==> Active immutable API image ID detected: ${PREV_API_IMAGE_ID}"
 else
   echo "==> No active containers detected (initial deployment or cold start)."
 fi
@@ -78,62 +86,64 @@ if [ -n "${BACKUP_SCRIPT}" ] && [ -f "${BACKUP_SCRIPT}" ]; then
   fi
 fi
 
-# Step 2b: Host disk headroom sentinel & proactive Docker cleanup
+# Step 2b: Host disk headroom check (prune only stopped containers/build cache pre-rollout;
+# image pruning is deferred until AFTER a healthy rollout so rollback images remain intact).
 echo "==> Auditing host disk headroom..."
-# 1. Prune stopped containers, dangling builder caches, and untagged dangling images
 docker container prune -f >/dev/null 2>&1 || true
 docker builder prune -f --keep-storage=1GB >/dev/null 2>&1 || true
-docker image prune -f >/dev/null 2>&1 || true
 
-# 2. Check available disk space on TARGET_DIR
 AVAIL_KB=$(df -k "${TARGET_DIR}" 2>/dev/null | awk 'NR==2 {print $4}' || echo 0)
 echo "    Available disk space: $((AVAIL_KB / 1024)) MB"
-
-# If available space is below 8 GB (8388608 KB), prune unreferenced images older than 12h
-if [ "${AVAIL_KB:-0}" -lt 8388608 ]; then
-  echo "⚠️  Low disk space (<8GB). Pruning unreferenced historical Docker images..."
-  docker image prune -af --filter "until=12h" >/dev/null 2>&1 || true
-fi
-
-# Re-check: If still under 4 GB, perform aggressive system prune of all unreferenced images
-AVAIL_KB=$(df -k "${TARGET_DIR}" 2>/dev/null | awk 'NR==2 {print $4}' || echo 0)
 if [ "${AVAIL_KB:-0}" -lt 4194304 ]; then
-  echo "⚠️  Critical disk space (<4GB). Performing aggressive Docker system prune..."
-  docker system prune -af --volumes=false >/dev/null 2>&1 || true
-fi
-
-# Step 2c: Execute Production Hardening Pre-Flight Sentinel
-PREFLIGHT_SCRIPT="$(resolve_ops_script "preflight-audit.ts")"
-if [ -n "${PREFLIGHT_SCRIPT}" ] && [ -f "${PREFLIGHT_SCRIPT}" ]; then
-  if command -v npx >/dev/null 2>&1; then
-    echo "==> Executing Production Hardening Pre-Flight Sentinel..."
-    (
-      set -a
-      [ -f "${TARGET_DIR}/.env.production" ] && source "${TARGET_DIR}/.env.production"
-      set +a
-      npx tsx "${PREFLIGHT_SCRIPT}"
-    ) || {
-      echo "🚨 ERROR: Production Hardening Pre-Flight Sentinel reported critical security failures!"
-      exit 1
-    }
-  else
-    echo "⚠️  Skipping host-side preflight-audit.ts (npx/node not installed on Docker host)."
-  fi
+  echo "⚠️  Warning: Low disk space (<4GB). Historical images will be pruned after healthy rollout."
 fi
 
 # Step 3: Pull target Docker images
 echo "==> Pulling target Docker images (IMAGE_TAG=${IMAGE_TAG}, profile=${DEPLOY_PROFILE})..."
 IMAGE_TAG="${IMAGE_TAG}" ${COMPOSE_CMD} --profile "${DEPLOY_PROFILE}" pull
 
-# Step 4: Launch updated services with --wait
+# Step 4: Normalize volume permissions & execute Production Hardening Pre-Flight Sentinel
 echo "==> Normalizing volume permissions for unprivileged node user (uid 1000)..."
 for vol in api-data api-backups api-uploads api-thumbnails api-packages; do
-  vol_dir=$(docker volume inspect "modelscript_${vol}" --format '{{.Mountpoint}}' 2>/dev/null || docker volume inspect "${vol}" --format '{{.Mountpoint}}' 2>/dev/null || true)
+  vol_name="$(docker volume ls --filter "label=com.docker.compose.volume=${vol}" --format '{{.Name}}' 2>/dev/null | head -n1 || true)"
+  if [ -z "${vol_name}" ]; then
+    vol_name="modelscript_${vol}"
+  fi
+  vol_dir=$(docker volume inspect "${vol_name}" --format '{{.Mountpoint}}' 2>/dev/null || docker volume inspect "${vol}" --format '{{.Mountpoint}}' 2>/dev/null || true)
   if [ -n "${vol_dir}" ] && [ -d "${vol_dir}" ]; then
     mkdir -p "${vol_dir}/uploads" "${vol_dir}/libraries" "${vol_dir}/backups" 2>/dev/null || true
     chown -R 1000:1000 "${vol_dir}" 2>/dev/null || true
   fi
 done
+
+PREFLIGHT_SCRIPT="$(resolve_ops_script "preflight-audit.ts")"
+echo "==> Executing Production Hardening Pre-Flight Sentinel..."
+if command -v npx >/dev/null 2>&1 && [ -n "${PREFLIGHT_SCRIPT}" ] && [ -f "${PREFLIGHT_SCRIPT}" ]; then
+  (
+    set -a
+    [ -f "${TARGET_DIR}/.env.production" ] && source "${TARGET_DIR}/.env.production"
+    set +a
+    npx tsx "${PREFLIGHT_SCRIPT}"
+  ) || {
+    echo "🚨 ERROR: Production Hardening Pre-Flight Sentinel reported critical security failures!"
+    exit 1
+  }
+elif [ -n "${PREFLIGHT_SCRIPT}" ] && [ -f "${PREFLIGHT_SCRIPT}" ]; then
+  echo "    npx not found on host; executing preflight-audit inside pulled api container..."
+  if ! IMAGE_TAG="${IMAGE_TAG}" ${COMPOSE_CMD} --profile "${DEPLOY_PROFILE}" run --rm --no-deps -T \
+    -v "${PREFLIGHT_SCRIPT}:/tmp/preflight-audit.ts:ro" \
+    api ./node_modules/.bin/tsx /tmp/preflight-audit.ts; then
+    echo "🚨 ERROR: Containerized Production Hardening Pre-Flight Sentinel failed!"
+    exit 1
+  fi
+else
+  echo "    Running bundled preflight-audit inside pulled api container..."
+  if ! IMAGE_TAG="${IMAGE_TAG}" ${COMPOSE_CMD} --profile "${DEPLOY_PROFILE}" run --rm --no-deps -T \
+    api ./node_modules/.bin/tsx /app/scripts/ops/preflight-audit.ts; then
+    echo "🚨 ERROR: Production Hardening Pre-Flight Sentinel could not be executed or failed (fail-closed)!"
+    exit 1
+  fi
+fi
 
 echo "==> Rolling out updated services..."
 ROLLOUT_FAILED=false
@@ -170,20 +180,20 @@ check_endpoint() {
 }
 
 if [ "${ROLLOUT_FAILED}" = "false" ]; then
-  echo "    Checking API health probe (http://127.0.0.1:3000/health)..."
-  if ! check_endpoint "http://127.0.0.1:3000/health"; then
-    echo "🚨 FAIL: API health probe did not respond successfully."
+  echo "    Checking API readiness probe (http://127.0.0.1:3001/health/ready)..."
+  if ! check_endpoint "http://127.0.0.1:3001/health/ready"; then
+    echo "🚨 FAIL: API readiness probe did not respond successfully."
     ROLLOUT_FAILED=true
   else
-    echo "    ✓ API is healthy."
+    echo "    ✓ API is ready."
   fi
 
   echo "    Checking Documentation portal (modelscript.org: /, Googlebot /, /guide/introduction, /sitemap.xml)..."
-  if ! check_endpoint "http://127.0.0.1:3001/healthz" "modelscript.org" \
-    || ! check_endpoint "http://127.0.0.1:3001/" "modelscript.org" \
-    || ! check_endpoint "http://127.0.0.1:3001/" "modelscript.org" "Googlebot/2.1 (+http://www.google.com/bot.html)" \
-    || ! check_endpoint "http://127.0.0.1:3001/guide/introduction" "modelscript.org" \
-    || ! check_endpoint "http://127.0.0.1:3001/sitemap.xml" "modelscript.org"; then
+  if ! check_endpoint "http://127.0.0.1:3000/healthz" "modelscript.org" \
+    || ! check_endpoint "http://127.0.0.1:3000/" "modelscript.org" \
+    || ! check_endpoint "http://127.0.0.1:3000/" "modelscript.org" "Googlebot/2.1 (+http://www.google.com/bot.html)" \
+    || ! check_endpoint "http://127.0.0.1:3000/guide/introduction" "modelscript.org" \
+    || ! check_endpoint "http://127.0.0.1:3000/sitemap.xml" "modelscript.org"; then
     echo "🚨 FAIL: Documentation portal smoke probes failed."
     ROLLOUT_FAILED=true
   else
@@ -191,10 +201,10 @@ if [ "${ROLLOUT_FAILED}" = "false" ]; then
   fi
 
   echo "    Checking ModelScript Network platform (modelscript.net: /editor, /embed/editor, /lsp/server/dist/browserServerMain.js)..."
-  if ! check_endpoint "http://127.0.0.1:3001/healthz" "modelscript.net" \
-    || ! check_endpoint "http://127.0.0.1:3001/editor" "modelscript.net" \
-    || ! check_endpoint "http://127.0.0.1:3001/embed/editor" "modelscript.net" \
-    || ! check_endpoint "http://127.0.0.1:3001/lsp/server/dist/browserServerMain.js" "modelscript.net"; then
+  if ! check_endpoint "http://127.0.0.1:3000/healthz" "modelscript.net" \
+    || ! check_endpoint "http://127.0.0.1:3000/editor" "modelscript.net" \
+    || ! check_endpoint "http://127.0.0.1:3000/embed/editor" "modelscript.net" \
+    || ! check_endpoint "http://127.0.0.1:3000/lsp/server/dist/browserServerMain.js" "modelscript.net"; then
     echo "🚨 FAIL: ModelScript Network platform smoke probes failed."
     ROLLOUT_FAILED=true
   else
@@ -210,19 +220,30 @@ if [ "${ROLLOUT_FAILED}" = "true" ]; then
   echo "Dumping container failure logs:"
   ${COMPOSE_CMD} logs --tail=100 api web || true
 
-  ROLLBACK_TAG="${PREV_API_IMAGE:-${PREV_WEB_IMAGE:-}}"
-  if [ -n "${ROLLBACK_TAG}" ] && [ "${ROLLBACK_TAG}" != "${IMAGE_TAG}" ]; then
-    echo "==> Rolling back containers to previous known-good tag (${ROLLBACK_TAG}) using local cache..."
-    IMAGE_TAG="${ROLLBACK_TAG}" ${COMPOSE_CMD} --profile "${DEPLOY_PROFILE}" up -d --pull never --wait --remove-orphans || true
+  ROLLBACK_TAG="rollback-$(date -u +%Y%m%d%H%M%S)"
+  ROLLED_BACK_IMAGES=false
+  if [ -n "${PREV_API_IMAGE_ID}" ] && [ -n "${PREV_WEB_IMAGE_ID}" ]; then
+    echo "==> Rolling back containers to previous immutable image IDs (${PREV_API_IMAGE_ID}, ${PREV_WEB_IMAGE_ID})..."
+    if docker tag "${PREV_API_IMAGE_ID}" "ghcr.io/modelscript/api-ee:${ROLLBACK_TAG}" 2>/dev/null \
+      && docker tag "${PREV_WEB_IMAGE_ID}" "ghcr.io/modelscript/web-flagship:${ROLLBACK_TAG}" 2>/dev/null; then
+      IMAGE_TAG="${ROLLBACK_TAG}" ${COMPOSE_CMD} --profile "${DEPLOY_PROFILE}" up -d --pull never --wait --remove-orphans || true
+      ROLLED_BACK_IMAGES=true
+    fi
+  elif [ -n "${PREV_API_IMAGE_ID}" ]; then
+    echo "==> Rolling back api container to previous immutable image ID (${PREV_API_IMAGE_ID})..."
+    if docker tag "${PREV_API_IMAGE_ID}" "ghcr.io/modelscript/api-ee:${ROLLBACK_TAG}" 2>/dev/null; then
+      IMAGE_TAG="${ROLLBACK_TAG}" ${COMPOSE_CMD} --profile "${DEPLOY_PROFILE}" up -d --pull never --wait --no-deps api || true
+      ROLLED_BACK_IMAGES=true
+    fi
+  fi
 
-    # Check if rollback image is healthy
-    if check_endpoint "http://127.0.0.1:3000/health"; then
-      echo "✓ Rollback successful! Services restored to ${ROLLBACK_TAG}."
-    elif [ -n "${LATEST_BACKUP}" ] && [ -f "${LATEST_BACKUP}" ] && [ -n "${RESTORE_SCRIPT}" ] && [ -f "${RESTORE_SCRIPT}" ]; then
-      echo "==> Services still unhealthy after image rollback. Restoring pre-deploy database snapshot..."
-      if ! "${RESTORE_SCRIPT}" "${LATEST_BACKUP}"; then
-        echo "🚨 CRITICAL: Database restore from ${LATEST_BACKUP} also failed!"
-      fi
+  # Check if rolled-back services are healthy; decouple DB restore from tag inequality
+  if [ "${ROLLED_BACK_IMAGES}" = "true" ] && check_endpoint "http://127.0.0.1:3001/health/ready"; then
+    echo "✓ Image rollback successful! Services restored to previous immutable image ID."
+  elif [ -n "${LATEST_BACKUP}" ] && [ -f "${LATEST_BACKUP}" ] && [ -n "${RESTORE_SCRIPT}" ] && [ -f "${RESTORE_SCRIPT}" ]; then
+    echo "==> Services unhealthy or no prior image available. Restoring pre-deploy database snapshot (${LATEST_BACKUP})..."
+    if ! "${RESTORE_SCRIPT}" "${LATEST_BACKUP}"; then
+      echo "🚨 CRITICAL: Database restore from ${LATEST_BACKUP} failed!"
     fi
   fi
 
@@ -230,8 +251,9 @@ if [ "${ROLLOUT_FAILED}" = "true" ]; then
   exit 1
 fi
 
-# Step 7: Success & image cleanup
-echo "==> Pruning historical container images older than 24 hours..."
+# Step 7: Success & post-rollout image cleanup
+echo "==> Pruning dangling and historical container images older than 24 hours..."
+docker image prune -f >/dev/null 2>&1 || true
 docker image prune -af --filter 'until=24h' >/dev/null 2>&1 || true
 
 echo "================================================================================"

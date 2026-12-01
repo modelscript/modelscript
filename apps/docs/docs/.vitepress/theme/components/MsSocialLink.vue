@@ -83,6 +83,7 @@ const props = defineProps<{
 
 const el = ref<HTMLAnchorElement>();
 const isGitHub = computed(() => props.icon === "github");
+const isSocialGroupStart = computed(() => props.icon === "linkedin");
 const repoSlug = computed(() => (isGitHub.value ? getRepoSlug(props.link) : null));
 const starCount = ref<number | null>(null);
 
@@ -169,6 +170,7 @@ onMounted(async () => {
     v-else
     ref="el"
     class="VPSocialLink no-icon"
+    :class="{ 'ms-social-group-start': isSocialGroupStart }"
     :href="link"
     :aria-label="resolvedAriaLabel"
     target="_blank"
@@ -182,32 +184,52 @@ onMounted(async () => {
   display: flex;
   justify-content: center;
   align-items: center;
-  width: 36px;
-  height: 36px;
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
   color: var(--vp-c-text-2);
-  transition: color 0.5s;
+  transition:
+    color 0.2s ease,
+    background-color 0.2s ease;
 }
 
 .VPSocialLink:hover {
   color: var(--vp-c-text-1);
-  transition: color 0.25s;
+  background-color: var(--vp-c-bg-soft);
+}
+
+.VPSocialLink.ms-social-group-start:not(:first-child) {
+  position: relative;
+  margin-left: 15px;
+}
+
+.VPSocialLink.ms-social-group-start:not(:first-child)::before {
+  content: "";
+  position: absolute;
+  left: -9px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 1px;
+  height: 16px;
+  background-color: var(--vp-c-border);
+  pointer-events: none;
 }
 
 .VPSocialLink > :deep(svg),
 .VPSocialLink > :deep([class^="vpi-social-"]) {
-  width: 20px;
-  height: 20px;
+  width: 18px;
+  height: 18px;
   fill: currentColor;
 }
 
 .ms-github-social.has-stars {
   width: auto;
-  height: 28px;
-  padding: 0 9px 0 7px;
+  height: 30px;
+  padding: 0 10px 0 8px;
   margin-right: 4px;
   gap: 5px;
   border-radius: 999px;
-  border: 1px solid var(--vp-c-divider);
+  border: 1px solid var(--vp-c-border);
   background: color-mix(in srgb, var(--vp-c-bg-soft) 80%, transparent);
   transition:
     color 0.2s ease,
@@ -221,8 +243,8 @@ onMounted(async () => {
 }
 
 .ms-github-social.has-stars .ms-github-logo {
-  width: 17px;
-  height: 17px;
+  width: 16px;
+  height: 16px;
   flex-shrink: 0;
 }
 

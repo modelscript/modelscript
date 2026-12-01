@@ -2,7 +2,7 @@
 
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { getCompilerWorkerJs, getLspWorkerJs } from "../src/commands/modelscript.js";
+import { getCompilerWorkerJs, getLspWorkerJs } from "../src/commands/editor.js";
 
 describe("ModelScript Worker Syntax", () => {
   it("compiler worker js has valid syntax", () => {

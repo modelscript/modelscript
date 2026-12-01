@@ -12,10 +12,13 @@ import {
   type CanvasPeerPresence,
   type CanvasWsMessage,
 } from "@modelscript/canvas";
+import jwt from "jsonwebtoken";
 import fs from "node:fs";
 import type { IncomingMessage, Server } from "node:http";
 import path from "node:path";
 import { WebSocketServer, type WebSocket as WsWebSocket } from "ws";
+import { JWT_SECRET, getAuthDatabase, isAccountBlocked, isIpTrustedProxy } from "../middleware/auth-middleware.js";
+import { isStrictAirgapEnv } from "../util/tier-presets.js";
 
 export interface CanvasBoardSummary {
   id: string;
@@ -414,15 +417,125 @@ export function attachCanvasWebSocket(
   server: Server,
   manager: CanvasRoomManager = defaultCanvasRoomManager,
 ): WebSocketServer {
-  const wss = new WebSocketServer({ noServer: true });
+  const wss = new WebSocketServer({ noServer: true, maxPayload: 512 * 1024 });
 
   wss.on("connection", (ws: WsWebSocket) => {
     manager.handleSocketConnection(ws);
   });
 
   server.on("upgrade", (req: IncomingMessage, socket, head) => {
+    if (socket.destroyed || !socket.writable) {
+      return;
+    }
     const pathname = (req.url ?? "").split("?")[0];
     if (pathname === "/api/v1/canvas/stream") {
+      const originHeader = req.headers.origin;
+      if (originHeader && (isStrictAirgapEnv() || process.env["NODE_ENV"] === "production")) {
+        const allowedOrigins = new Set(
+          [process.env["PUBLIC_URL"], ...(process.env["CORS_ALLOWED_ORIGINS"] || "").split(",")]
+            .map((o) => o?.trim())
+            .filter((o): o is string => Boolean(o)),
+        );
+        let originAllowed = allowedOrigins.has(originHeader);
+        if (!originAllowed && req.headers.host) {
+          try {
+            originAllowed = new URL(originHeader).host === req.headers.host;
+          } catch {
+            originAllowed = false;
+          }
+        }
+        if (!originAllowed) {
+          socket.write(
+            "HTTP/1.1 403 Forbidden\r\nContent-Type: text/plain\r\nConnection: close\r\n\r\nCross-Origin WebSocket upgrade forbidden\r\n",
+          );
+          socket.destroy();
+          return;
+        }
+      }
+
+      if (process.env["NODE_ENV"] === "production" || process.env["CANVAS_REQUIRE_AUTH"] === "true") {
+        let authenticated = false;
+
+        if (process.env["ENTERPRISE_HEADER_AUTH"] === "true") {
+          const remoteAddr = req.socket?.remoteAddress || "";
+          const forwardedFor = String(req.headers["x-forwarded-for"] || "")
+            .split(",")[0]
+            ?.trim();
+          const checkIp =
+            process.env["NODE_ENV"] === "test" && process.env["TRUST_PROXY"] === "true" && forwardedFor
+              ? forwardedFor
+              : remoteAddr;
+          const proxyUser = req.headers["x-forwarded-user"] || req.headers["x-remote-user"];
+          if (proxyUser && isIpTrustedProxy(checkIp)) {
+            authenticated = true;
+          }
+        }
+
+        if (!authenticated) {
+          let token = "";
+          const authHeader = req.headers.authorization;
+          if (authHeader?.startsWith("Bearer ")) {
+            token = authHeader.slice(7).trim();
+          }
+          if (!token && req.url) {
+            try {
+              const parsedReqUrl = new URL(req.url, "http://localhost");
+              token = parsedReqUrl.searchParams.get("token") || "";
+            } catch {
+              // ignore
+            }
+          }
+          if (!token && req.headers.cookie) {
+            for (const pair of req.headers.cookie.split(";")) {
+              const eqIdx = pair.indexOf("=");
+              if (eqIdx === -1) continue;
+              const k = pair.slice(0, eqIdx).trim();
+              const v = pair.slice(eqIdx + 1).trim();
+              if (k === "modelscript_token" && v) {
+                try {
+                  token = decodeURIComponent(v);
+                } catch {
+                  token = v;
+                }
+                break;
+              }
+            }
+          }
+          if (token) {
+            try {
+              const secret = process.env["JWT_SECRET"] || JWT_SECRET;
+              const decoded = jwt.verify(token, secret, { algorithms: ["HS256"] }) as {
+                id?: number;
+                scope?: string;
+                purpose?: string;
+                tokenVersion?: number;
+              };
+              if (decoded && decoded.scope !== "2fa_challenge" && decoded.purpose !== "2fa_challenge") {
+                const authDb = getAuthDatabase();
+                const dbUser = authDb && decoded.id ? authDb.getUserById(decoded.id) : undefined;
+                if (dbUser) {
+                  if (!isAccountBlocked(dbUser.status) && (decoded.tokenVersion ?? 1) === (dbUser.token_version ?? 1)) {
+                    authenticated = true;
+                  }
+                } else if (!authDb || process.env["NODE_ENV"] === "test") {
+                  authenticated = true;
+                }
+              }
+            } catch {
+              authenticated = false;
+            }
+          }
+        }
+
+        if (!authenticated) {
+          socket.write(
+            "HTTP/1.1 401 Unauthorized\r\nContent-Type: text/plain\r\nConnection: close\r\n\r\nAuthentication required for spatial canvas collaboration\r\n",
+          );
+          socket.destroy();
+          return;
+        }
+      }
+
       wss.handleUpgrade(req, socket, head, (ws) => {
         wss.emit("connection", ws, req);
       });

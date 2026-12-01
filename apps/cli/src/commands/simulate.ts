@@ -11,7 +11,7 @@ import {
   type DAEBuilder,
 } from "@modelscript/runtime";
 import { simulateArenaAsync, snapshotMemory, type MemorySnapshot } from "@modelscript/simulate";
-import { execFileSync, execSync, spawn } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import { createRequire } from "node:module";
 import os from "node:os";
@@ -571,16 +571,7 @@ async function simulateJs(
 
   // Map CLI solver to simulateArena solver
   const solver = args.solver as
-    | "euler"
-    | "rk4"
-    | "dopri5"
-    | "tsit5"
-    | "trbdf2"
-    | "rodas4p"
-    | "bdf"
-    | "auto"
-    | "cvode"
-    | "webgpu";
+    "euler" | "rk4" | "dopri5" | "tsit5" | "trbdf2" | "rodas4p" | "bdf" | "auto" | "cvode" | "webgpu";
   const opts: NonNullable<Parameters<typeof simulateArenaAsync>[1]> = {
     startTime,
     stopTime,
@@ -861,19 +852,37 @@ async function simulateC(
 
     fs.writeFileSync(cFile, cSource);
 
+    const splitFlags = (raw: string): string[] =>
+      raw
+        .trim()
+        .split(/\s+/)
+        .filter((flag) => flag.length > 0);
     const cc = process.env["CC"] ?? "gcc";
-    const optFlag = process.env["CFLAGS"] ? process.env["CFLAGS"] : "-O3 -fno-math-errno";
-    const defaultCvodeFlags =
-      "-I/usr/include/omc/sundials -L/usr/lib/x86_64-linux-gnu/omc -Wl,-rpath=/usr/lib/x86_64-linux-gnu/omc -lsundials_cvode -lsundials_nvecserial";
-    const cvodeFlags = isCvode ? (process.env["SUNDIALS_FLAGS"] ?? defaultCvodeFlags) : "";
-    const ccCmd = [cc, optFlag, "-w", cFile, cvodeFlags, "-o", binFile, "-lm"].filter(Boolean).join(" ");
+    const optFlags = splitFlags(process.env["CFLAGS"] ?? "-O3 -fno-math-errno");
+    const defaultCvodeFlags = [
+      "-I/usr/include/omc/sundials",
+      "-L/usr/lib/x86_64-linux-gnu/omc",
+      "-Wl,-rpath=/usr/lib/x86_64-linux-gnu/omc",
+      "-lsundials_cvode",
+      "-lsundials_nvecserial",
+    ];
+    const cvodeFlags = isCvode
+      ? process.env["SUNDIALS_FLAGS"]
+        ? splitFlags(process.env["SUNDIALS_FLAGS"])
+        : defaultCvodeFlags
+      : [];
+    const ccArgs = [...optFlags, "-w", cFile, ...cvodeFlags, "-o", binFile, "-lm"];
 
-    try {
-      execSync(ccCmd, { stdio: "pipe", timeout: 300000, maxBuffer: 64 * 1024 * 1024 });
-    } catch (e: unknown) {
-      const stderr =
-        e && typeof e === "object" && "stderr" in e ? String((e as { stderr: unknown }).stderr) : String(e);
-      console.error(`C compilation failed:\n${stderr}`);
+    const ccRes = spawnSync(cc, ccArgs, {
+      shell: false,
+      stdio: "pipe",
+      timeout: 300000,
+      maxBuffer: 64 * 1024 * 1024,
+    });
+    if (ccRes.error || ccRes.status !== 0) {
+      const stderr = ccRes.stderr ? ccRes.stderr.toString() : "";
+      const errMsg = ccRes.error ? ccRes.error.message : stderr || `exit code ${ccRes.status ?? "unknown"}`;
+      console.error(`C compilation failed:\n${stderr || errMsg}`);
       process.exitCode = 1;
       return;
     }
@@ -885,7 +894,7 @@ async function simulateC(
       lastSnap = snap;
     }
 
-    console.error(`Compiled: ${cc} ${optFlag} → ${binFile}`);
+    console.error(`Compiled: ${cc} ${optFlags.join(" ")} → ${binFile}`);
 
     // Execute the compiled binary and capture stdout
     profiler.start("simulation");

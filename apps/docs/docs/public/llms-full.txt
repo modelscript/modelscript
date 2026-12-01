@@ -1287,7 +1287,7 @@ When a new ModelScript instance is deployed without an existing administrator ac
 3. **Instance Identity, Registration & Federation Policy**: Configures NodeInfo 2.0/2.1 metadata, email domain allowlists, and moderation auto-quarantine thresholds.
 4. **Starter Invites & Baseline Snapshot**: Generates initial invitation codes, records a `first-boot-baseline` SQLite hot backup (`VACUUM INTO` + SHA-256), signs the founding admin in, and **permanently locks** `POST /api/v1/setup/complete` (`403 Forbidden` on any subsequent calls).
 
-For automated GitOps / Helm / Ansible / Docker Compose deployments, setting `ADMIN_INIT_USERNAME` and `ADMIN_INIT_PASSWORD` (or `AUTO_SEED_ADMIN=true`) alongside `DEPLOYMENT_PRESET` (`tier3_flagship`, `tier2_corporate`, or `tier1_federated`) bootstraps the founding administrator headlessly on boot, applies the tier branding and federation policies, provisions cryptographic keys, and permanently locks the setup wizard without requiring any manual interaction.
+For automated GitOps / Helm / Ansible / Docker Compose deployments, setting `ADMIN_INIT_USERNAME` and `ADMIN_INIT_PASSWORD` (or `AUTO_SEED_ADMIN=true`) alongside `DEPLOYMENT_PRESET` (`flagship`, `enterprise`, or `federated`) bootstraps the founding administrator headlessly on boot, applies the tier branding and federation policies, provisions cryptographic keys, and permanently locks the setup wizard without requiring any manual interaction.
 
 ### Role-Based Access Control (RBAC)
 
@@ -1607,7 +1607,7 @@ chmod 600 .env.production
 #   PUBLIC_DOMAIN=modelscript.net
 #   DOCS_DOMAIN=modelscript.org
 #   PUBLIC_URL=https://modelscript.net
-#   CORS_ALLOWED_ORIGINS=https://modelscript.net,https://modelscript.org,https://blog.modelscript.org,https://editor.modelscript.org,https://studio.modelscript.org,https://registry.modelscript.org
+#   CORS_ALLOWED_ORIGINS=https://modelscript.net,https://modelscript.org
 #   MSX_EDITION=ee
 #   MSX_LICENSE_ENFORCE=true
 #   MSX_LICENSE_KEY=<pre-minted modelscript-cloud-prod Ed25519 token>

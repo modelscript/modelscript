@@ -25,20 +25,20 @@ describe("Unified CLI RLVR Serve Endpoints", () => {
   });
 
   it("exposes GET /v1/envs/:id/tools with OpenAI function schemas and 404s unknown envs", async () => {
-    const envId = encodeURIComponent("ansatz/modelica-pid-control@1.0.0");
+    const envId = encodeURIComponent("modelscript/modelica-pid-control@1.0.0");
     const res = await fetch(`${baseUrl}/v1/envs/${envId}/tools`);
     assert.equal(res.status, 200);
     const body = (await res.json()) as {
       env_id: string;
       tools: Array<{ type: string; function: { name: string } }>;
     };
-    assert.equal(body.env_id, "ansatz/modelica-pid-control@1.0.0");
+    assert.equal(body.env_id, "modelscript/modelica-pid-control@1.0.0");
     const toolNames = body.tools.map((t) => t.function.name);
     for (const expected of ["read_file", "edit_file", "apply_patch", "check_diagnostics", "run_public_sim", "submit"]) {
       assert.ok(toolNames.includes(expected), `Missing tool schema '${expected}'`);
     }
 
-    const missing = await fetch(`${baseUrl}/v1/envs/${encodeURIComponent("ansatz/does-not-exist@1.0.0")}/tools`);
+    const missing = await fetch(`${baseUrl}/v1/envs/${encodeURIComponent("modelscript/does-not-exist@1.0.0")}/tools`);
     assert.equal(missing.status, 404);
   });
 
@@ -71,7 +71,7 @@ describe("Unified CLI RLVR Serve Endpoints", () => {
     const createRes = await fetch(`${baseUrl}/v1/episodes`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ env_id: "ansatz/modelica-pid-control@1.0.0", seed: 7 }),
+      body: JSON.stringify({ env_id: "modelscript/modelica-pid-control@1.0.0", seed: 7 }),
     });
     assert.equal(createRes.status, 201);
     const created = (await createRes.json()) as { episode_id: string };

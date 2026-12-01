@@ -1,4 +1,4 @@
-name: ansatz/ieee39-n1-redispatch
+name: modelscript/ieee39-n1-redispatch
 version: "0.9.0"
 description: "Multi-turn Power Grid N-1 Contingency Redispatch RLVR environment: IEEE 39-Bus MATPOWER generator redispatch verified against hidden line outage, thermal loading, and bus voltage limits via the power_grid formal oracle."
 license: AGPL-3.0-or-later

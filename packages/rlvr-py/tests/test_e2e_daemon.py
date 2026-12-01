@@ -31,16 +31,16 @@ class TestRealDaemonE2E(unittest.TestCase):
             self.assertEqual(
                 ids,
                 {
-                    "ansatz/modelica-pid-control@1.0.0",
-                    "ansatz/spice-buck-converter@1.0.0",
-                    "ansatz/cad-bracket-clearance@1.0.0",
-                    "ansatz/powergrid-n1-redispatch@1.0.0",
-                    "ansatz/legacy-b2b-migration@1.0.0",
+                    "modelscript/modelica-pid-control@1.0.0",
+                    "modelscript/spice-buck-converter@1.0.0",
+                    "modelscript/cad-bracket-clearance@1.0.0",
+                    "modelscript/powergrid-n1-redispatch@1.0.0",
+                    "modelscript/legacy-b2b-migration@1.0.0",
                 },
             )
 
             with ModelScriptGymEnv(
-                "ansatz/spice-buck-converter@1.0.0",
+                "modelscript/spice-buck-converter@1.0.0",
                 seed=7,
                 max_steps=6,
                 client=client,
@@ -100,7 +100,7 @@ class TestRealDaemonE2E(unittest.TestCase):
                 "end PidController;\n"
             )
             mo_res = batch_verify(
-                "ansatz/modelica-pid-control@1.0.0",
+                "modelscript/modelica-pid-control@1.0.0",
                 [
                     {"files": {"Controller.mo": stub_mo}, "seed": 1},
                     {"files": {"Controller.mo": valid_mo}, "seed": 1},
@@ -130,7 +130,7 @@ class TestRealDaemonE2E(unittest.TestCase):
                 "translate([riser_offset, 18, 0]) cube([wall_thickness, 24, 20], center = true);\n"
             )
             cad_res = batch_verify(
-                "ansatz/cad-bracket-clearance@1.0.0",
+                "modelscript/cad-bracket-clearance@1.0.0",
                 [
                     {"files": {"bracket.scad": colliding_scad}, "seed": 3},
                     {"files": {"bracket.scad": compliant_scad}, "seed": 3},

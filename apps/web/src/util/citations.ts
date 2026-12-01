@@ -816,7 +816,7 @@ export function transformTextualCitationsToMarkdownLinks(markdown: string): stri
 
       // 3. Bare URNs in prose (not preceded by `(` or `/` or `@`)
       out = out.replace(
-        /(^|[\s(>])(urn:(?:openalex|doi|arxiv|pmid|isbn|cite|msnet:(?:post|package|artifact|repo|job|solution|work)):[^\s\])"'>]+)/gi,
+        /(^|[\s(>])(urn:(?:openalex|doi|arxiv|pmid|isbn|cite|(?:modelscript|msnet):(?:post|package|artifact|repo|job|solution|work)):[^\s\])"'>]+)/gi,
         (_full, prefix: string, rawUrn: string) => {
           const trailingMatch = rawUrn.match(/([.,;:!?]+)$/);
           const trailing = trailingMatch ? trailingMatch[1]! : "";

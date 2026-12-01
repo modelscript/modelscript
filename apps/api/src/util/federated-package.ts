@@ -144,17 +144,8 @@ export function isLocalFederatedNode(node: string | null, publicUrl?: string): b
   const localHost = getLocalNodeHost(publicUrl);
   if (normalized === localHost) return true;
   // Shadow subdomains on modelscript.org resolve directly against the local flagship deployment
-  if (
-    normalized === "registry.modelscript.org" ||
-    normalized === "modelscript.org" ||
-    normalized === "modelscript.net"
-  ) {
-    return (
-      localHost === "modelscript.net" ||
-      localHost.endsWith(".modelscript.org") ||
-      localHost === "modelscript.org" ||
-      localHost.startsWith("localhost")
-    );
+  if (normalized === "modelscript.org" || normalized === "modelscript.net") {
+    return localHost === "modelscript.net" || localHost === "modelscript.org" || localHost.startsWith("localhost");
   }
   return false;
 }
@@ -220,15 +211,4 @@ export function isSafeFederatedNodeHost(node: string): boolean {
     return false;
   }
   return true;
-}
-
-/**
- * Returns true if the incoming HTTP Host / X-Forwarded-Host header targets the read-only
- * `registry.modelscript.org` shadow (or `registry.localhost` in local development).
- */
-export function isReadOnlyRegistryHost(hostHeader: string | undefined): boolean {
-  if (!hostHeader || typeof hostHeader !== "string") return false;
-  const firstHost = hostHeader.split(",")[0]?.trim().toLowerCase() ?? "";
-  const hostname = firstHost.replace(/:\d+$/, "");
-  return hostname === "registry.modelscript.org" || hostname === "registry.localhost";
 }

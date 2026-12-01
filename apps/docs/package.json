@@ -5,14 +5,18 @@
   "license": "AGPL-3.0-or-later",
   "type": "module",
   "scripts": {
+    "blog:social": "tsx scripts/blog-social-preview.ts",
     "build": "tsx scripts/build-docs.ts",
     "build:editor": "NODE_ENV=production NODE_OPTIONS='--max-old-space-size=6144' vite build --config vite.editor.config.ts",
     "build:pdf": "tsx scripts/generate-pdf.ts",
-    "check": "tsx scripts/gen-cli-data.ts --check && tsx scripts/gen-lint-rules.ts --check && tsx scripts/gen-language-data.ts --check && tsx scripts/gen-language-examples.ts --check && tsx scripts/gen-benchmark-data.ts --check && tsx scripts/gen-mcp-data.ts --check && tsx scripts/gen-llms-txt.ts --check && tsx scripts/gen-og.ts --check && tsx scripts/check-docs.ts",
+    "check": "tsx scripts/gen-cli-data.ts --check && tsx scripts/gen-lint-rules.ts --check && tsx scripts/gen-language-data.ts --check && tsx scripts/gen-language-examples.ts --check && tsx scripts/gen-benchmark-data.ts --check && tsx scripts/gen-mcp-data.ts --check && tsx scripts/gen-llms-txt.ts --check && tsx scripts/gen-og.ts --check && tsx scripts/check-docs.ts && tsx scripts/check-blog.ts",
+    "check:blog": "tsx scripts/check-blog.ts",
     "clean": "rimraf docs/.vitepress/dist",
     "dev": "tsx scripts/stage-lsp-assets.ts && DOCS_EDITOR_OUT_DIR=docs/public/assets/docs-editor pnpm run build:editor && vitepress dev docs",
-    "gen": "npm run gen:cli && npm run gen:lint && npm run gen:lang && npm run gen:examples && npm run gen:benchmarks && npm run gen:mcp && npm run gen:llms && npm run gen:og",
+    "gen": "pnpm run gen:cli && pnpm run gen:lint && pnpm run gen:lang && pnpm run gen:examples && pnpm run gen:benchmarks && pnpm run gen:mcp && pnpm run gen:llms && pnpm run gen:og && pnpm run gen:blog-og",
     "gen:benchmarks": "tsx scripts/gen-benchmark-data.ts",
+    "gen:blog-feeds": "tsx scripts/gen-blog-feeds.ts",
+    "gen:blog-og": "tsx scripts/gen-blog-og.ts",
     "gen:cli": "tsx scripts/gen-cli-data.ts",
     "gen:examples": "tsx scripts/gen-language-examples.ts",
     "gen:lang": "tsx scripts/gen-language-data.ts",
@@ -24,6 +28,10 @@
     "preview": "vitepress preview docs",
     "test": "node ../../scripts/ci/test-runner.js --timeout=300000",
     "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@fontsource/caveat": "^5.3.0",
+    "@fontsource/jetbrains-mono": "^5.3.0"
   },
   "devDependencies": {
     "@modelscript/cad": "workspace:*",
@@ -49,7 +57,8 @@
     "three": "^0.184.0",
     "vite": "^8.0.14",
     "vitepress": "^1.1.4",
-    "vue": "^3.5.44"
+    "vue": "^3.5.44",
+    "yaml": "^2.9.0"
   },
   "modelscript": {
     "tier": "beta",

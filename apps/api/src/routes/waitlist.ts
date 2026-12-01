@@ -4,6 +4,8 @@ import type { Request, Response, Router } from "express";
 import { Router as createRouter } from "express";
 import type { LibraryDatabase } from "../database.js";
 import { type ObjectSchema, registerOpenApiOperation, validateBody } from "../middleware/validate.js";
+import { defaultMailer } from "../services/mailer.js";
+import { verifyCaptchaToken } from "../util/captcha.js";
 import { isDisposableEmail } from "../util/email-filter.js";
 
 const waitlistApplySchema: ObjectSchema = {
@@ -69,6 +71,11 @@ const waitlistApplySchema: ObjectSchema = {
       maxLength: 254,
       description: "Hidden anti-spam honeypot field; must remain empty for human submissions.",
     },
+    captchaToken: {
+      type: "string",
+      maxLength: 4096,
+      description: "Cloudflare Turnstile CAPTCHA verification token.",
+    },
   },
 };
 
@@ -129,6 +136,157 @@ registerOpenApiOperation("post", "/api/v1/waitlist/apply", {
 export function waitlistRouter(database: LibraryDatabase): Router {
   const router = createRouter();
   const rateLimitBuckets = new Map<string, { count: number; resetAt: number }>();
+
+  router.get("/config", (_req: Request, res: Response) => {
+    const isAirgap = process.env["AIRGAP_ENFORCED"] === "true" || process.env["ENTERPRISE_APPLIANCE"] === "true";
+    const turnstileSiteKey = isAirgap
+      ? ""
+      : (process.env["TURNSTILE_SITE_KEY"] || process.env["VITE_TURNSTILE_SITE_KEY"] || "").trim();
+    const turnstileEnabled = !isAirgap && Boolean(process.env["TURNSTILE_SECRET_KEY"] || turnstileSiteKey);
+    res.json({ turnstileEnabled, turnstileSiteKey });
+  });
+
+  /**
+   * POST /api/v1/waitlist/inquiry
+   * Stateless, zero-PII-storage lead/feedback forwarding endpoint.
+   * Verifies Cloudflare Turnstile CAPTCHA and emails the inquiry directly to the site owner
+   * without persisting any applicant PII to SQLite.
+   */
+  router.post("/inquiry", validateBody(waitlistApplySchema), async (req: Request, res: Response) => {
+    try {
+      const clientIp = (req.headers["x-forwarded-for"] as string)?.split(",")[0]?.trim() || req.ip || "127.0.0.1";
+      const now = Date.now();
+      const bucket = rateLimitBuckets.get(clientIp);
+      if (bucket && bucket.resetAt > now) {
+        if (bucket.count >= RATE_LIMIT_MAX_REQUESTS) {
+          res.status(429).json({ error: "Too many requests. Please try again in a few minutes." });
+          return;
+        }
+        bucket.count += 1;
+      } else {
+        if (rateLimitBuckets.size >= RATE_LIMIT_MAX_KEYS) {
+          rateLimitBuckets.clear();
+        }
+        rateLimitBuckets.set(clientIp, { count: 1, resetAt: now + RATE_LIMIT_WINDOW_MS });
+      }
+
+      const {
+        email,
+        fullName,
+        organization,
+        discipline,
+        portfolioUrl,
+        statement,
+        plan,
+        source,
+        utmSource,
+        utmMedium,
+        utmCampaign,
+        website,
+        captchaToken,
+      } = req.body ?? {};
+
+      // Silently accept honeypot-triggered bot submissions without sending mail
+      if (typeof website === "string" && website.trim().length > 0) {
+        res.status(200).json({
+          success: true,
+          message: "Thank you for reaching out. We will follow up by email.",
+        });
+        return;
+      }
+
+      const rawEmail = typeof email === "string" ? email.trim() : "";
+      if (!rawEmail || !rawEmail.includes("@") || rawEmail.length > 254) {
+        res.status(400).json({ error: "A valid email address is required." });
+        return;
+      }
+
+      if (isDisposableEmail(rawEmail)) {
+        res.status(400).json({
+          error: "Disposable and temporary email addresses are not permitted. Please use your work or academic email.",
+        });
+        return;
+      }
+
+      const shouldVerifyCaptcha =
+        process.env["NODE_ENV"] === "production" || Boolean(process.env["TURNSTILE_SECRET_KEY"]);
+      if (shouldVerifyCaptcha) {
+        const captchaResult = await verifyCaptchaToken(
+          typeof captchaToken === "string" ? captchaToken : undefined,
+          clientIp,
+        );
+        if (!captchaResult.success) {
+          res.status(400).json({
+            error: captchaResult.error || "Please complete the CAPTCHA verification and try again.",
+          });
+          return;
+        }
+      }
+
+      const recipient = (
+        process.env["LEAD_INQUIRY_EMAIL"] ||
+        process.env["ADMIN_INIT_EMAIL"] ||
+        "sales@modelscript.org"
+      ).trim();
+
+      const cleanField = (v: unknown, max = 200) =>
+        typeof v === "string"
+          ? v
+              .replace(/[\r\n]+/g, " ")
+              .trim()
+              .slice(0, max)
+          : "";
+
+      const planLabel = cleanField(plan, 64) || "early-access";
+      const sourceLabel = cleanField(source, 64) || "modelscript.org";
+      const nameLabel = cleanField(fullName, 120);
+      const orgLabel = cleanField(organization, 120);
+      const disciplineLabel = cleanField(discipline, 120);
+      const portfolioLabel = cleanField(portfolioUrl, 300);
+      const utmLabel = [cleanField(utmSource, 80), cleanField(utmMedium, 80), cleanField(utmCampaign, 80)]
+        .filter(Boolean)
+        .join(" / ");
+      const messageBody = typeof statement === "string" ? statement.trim().slice(0, 4000) : "";
+
+      const lines = [
+        `New ModelScript inquiry (${planLabel}) from ${sourceLabel}`,
+        "",
+        `Email:        ${rawEmail}`,
+        ...(nameLabel ? [`Name:         ${nameLabel}`] : []),
+        ...(orgLabel ? [`Organization: ${orgLabel}`] : []),
+        ...(disciplineLabel ? [`Domain:       ${disciplineLabel}`] : []),
+        ...(portfolioLabel ? [`Link:         ${portfolioLabel}`] : []),
+        ...(utmLabel ? [`UTM:          ${utmLabel}`] : []),
+        "",
+        "Message:",
+        messageBody || "(none provided)",
+      ];
+
+      const subject = `[ModelScript ${planLabel}] ${orgLabel || nameLabel || rawEmail}`;
+      const mailResult = await defaultMailer.sendMail({
+        to: recipient,
+        replyTo: rawEmail,
+        subject,
+        text: lines.join("\n"),
+      });
+
+      if (!mailResult.success) {
+        res.status(502).json({
+          error: "Could not deliver your message right now. Please email sales@modelscript.org directly.",
+        });
+        return;
+      }
+
+      res.status(200).json({
+        success: true,
+        message: "Thanks! Your request has been sent to the ModelScript team — we'll reply to your email shortly.",
+      });
+    } catch (err: unknown) {
+      res.status(500).json({
+        error: err instanceof Error ? err.message : "Failed to send inquiry",
+      });
+    }
+  });
 
   /**
    * POST /api/v1/waitlist/apply

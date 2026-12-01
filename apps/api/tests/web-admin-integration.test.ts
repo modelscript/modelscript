@@ -1073,9 +1073,9 @@ test("Web Admin UI Integration & Client API Verification", async (t) => {
         assert.strictEqual(statusBefore.body.needsSetup, true);
         assert.strictEqual(statusBefore.body.hasAdmin, false);
         assert.strictEqual(statusBefore.body.setupCompleted, false);
-        assert.ok(statusBefore.body.presets.tier1_federated);
-        assert.ok(statusBefore.body.presets.tier2_corporate);
-        assert.ok(statusBefore.body.presets.tier3_flagship);
+        assert.ok(statusBefore.body.presets.federated);
+        assert.ok(statusBefore.body.presets.enterprise);
+        assert.ok(statusBefore.body.presets.flagship);
 
         const bannerBefore = await request(freshApp).get("/api/v1/instance/banner").expect(200);
         assert.strictEqual(bannerBefore.body.needsSetup, true);
@@ -1083,7 +1083,7 @@ test("Web Admin UI Integration & Client API Verification", async (t) => {
         const completeRes = await request(freshApp)
           .post("/api/v1/setup/complete")
           .send({
-            profileTier: "tier1_federated",
+            profileTier: "federated",
             admin: {
               username: "founding_admin",
               email: "founder@federated.test",
@@ -1139,7 +1139,7 @@ test("Web Admin UI Integration & Client API Verification", async (t) => {
         const rerunCompleteRes = await request(freshApp)
           .post("/api/v1/setup/complete")
           .send({
-            profileTier: "tier2_corporate",
+            profileTier: "enterprise",
             admin: {
               username: "founding_admin",
               email: "founder@federated.test",

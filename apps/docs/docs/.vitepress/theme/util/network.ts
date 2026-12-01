@@ -4,7 +4,7 @@ import { onMounted, ref } from "vue";
 /**
  * Returns the active origin for the ModelScript platform.
  * In production (modelscript.org), this resolves to `https://modelscript.net`.
- * In local development, it dynamically resolves to the local platform container (e.g. `http://localhost:3001`).
+ * In local development, it dynamically resolves to the local platform container (e.g. `http://localhost:3000`).
  */
 export function useNetworkOrigin() {
   const networkOrigin = ref("https://modelscript.net");
@@ -15,7 +15,8 @@ export function useNetworkOrigin() {
       const isLocal =
         hostname === "localhost" || hostname === "127.0.0.1" || hostname === "[::1]" || hostname.endsWith(".localhost");
       if (isLocal) {
-        const targetPort = port && port !== "5173" && port !== "4173" ? port : "3001";
+        const targetPort =
+          port && port !== "5173" && port !== "4173" && port !== "5174" && port !== "4174" ? port : "3000";
         networkOrigin.value = `${protocol}//${hostname}:${targetPort}`;
       }
     }
@@ -29,8 +30,8 @@ export function useNetworkOrigin() {
  * `modelscript.net` (`/editor` and `/studio`).
  *
  * In local VitePress dev (`localhost:5173` / `4173`), Studio is served same-origin
- * via the VitePress proxy to `@modelscript/api` (`:3000`), while Editor opens on
- * the local `@modelscript/web` dev server (`:3001`) with `?standalone=1` so Vite HMR
+ * via the VitePress proxy to `@modelscript/api` (`:3001`), while Editor opens on
+ * the local `@modelscript/web` dev server (`:3000`) with `?standalone=1` so Vite HMR
  * does not collide with VitePress and auth/feed chrome stays hidden.
  */
 export function useWorkbenchUrls() {
@@ -42,13 +43,14 @@ export function useWorkbenchUrls() {
       const { hostname, port, protocol } = window.location;
       const isLocalHost = hostname === "localhost" || hostname === "127.0.0.1" || hostname === "[::1]";
       if (isLocalHost) {
-        const targetPort = port && port !== "5173" && port !== "4173" ? port : "3001";
+        const targetPort =
+          port && port !== "5173" && port !== "4173" && port !== "5174" && port !== "4174" ? port : "3000";
         editorUrl.value = `${protocol}//${hostname}:${targetPort}/editor?standalone=1`;
         studioUrl.value =
           port === "5173" || port === "4173"
             ? "/vscode/workbench#memfs:empty"
             : `${protocol}//${hostname}:${targetPort}/studio`;
-      } else if (hostname === "docs.localhost" && !port) {
+      } else if ((hostname === "docs.localhost" || hostname === "blog.localhost") && !port) {
         editorUrl.value = `${protocol}//localhost/editor`;
         studioUrl.value = `${protocol}//localhost/studio`;
       }
@@ -108,7 +110,7 @@ export function useRegistryOrigin() {
       if (hostname === "docs.localhost" && !port) {
         registryOrigin.value = `${protocol}//localhost`;
       } else if (hostname === "localhost" || hostname === "127.0.0.1" || hostname === "[::1]") {
-        registryOrigin.value = `${protocol}//${hostname}:3001`;
+        registryOrigin.value = `${protocol}//${hostname}:3000`;
       }
     }
   });
@@ -117,12 +119,13 @@ export function useRegistryOrigin() {
 }
 
 /**
- * Returns the active origin for the ModelScript Blog.
- * In production (modelscript.org), resolves to `https://blog.modelscript.org`.
- * In local development, resolves to `http://blog.localhost` (when on `docs.localhost`) or `http://localhost:5174`.
+ * Returns the active base URL for the ModelScript Blog.
+ * In production (modelscript.org), resolves to `https://modelscript.org/blog`.
+ * In local development, resolves to same-origin `/blog` (when served by `dev:web` or `docs.localhost`),
+ * or `http://localhost:3000/blog` when running standalone `dev:docs` on port 5173/4173.
  */
 export function useBlogOrigin() {
-  const blogOrigin = ref("https://blog.modelscript.org");
+  const blogOrigin = ref("https://modelscript.org/blog");
 
   onMounted(() => {
     if (typeof window !== "undefined") {
@@ -130,10 +133,10 @@ export function useBlogOrigin() {
       const isLocal =
         hostname === "localhost" || hostname === "127.0.0.1" || hostname === "[::1]" || hostname.endsWith(".localhost");
       if (isLocal) {
-        if (hostname === "docs.localhost" && !port) {
-          blogOrigin.value = `${protocol}//blog.localhost`;
+        if (port === "5173" || port === "4173") {
+          blogOrigin.value = `${protocol}//${hostname}:3000/blog`;
         } else {
-          blogOrigin.value = `${protocol}//${hostname}:5174`;
+          blogOrigin.value = `${protocol}//${hostname}${port ? `:${port}` : ""}/blog`;
         }
       }
     }

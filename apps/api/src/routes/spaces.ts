@@ -295,6 +295,10 @@ export function spacesRouter(database: LibraryDatabase): Router {
     const ownerType: SpaceOwnerType = body.ownerType === "organization" ? "organization" : "user";
     const domainPreset = typeof body.domainPreset === "string" ? body.domainPreset.trim() : "systems_general";
     const visibilityRaw = typeof body.visibility === "string" ? body.visibility.trim().toLowerCase() : "public";
+    if (visibilityRaw === "private" || visibilityRaw === "internal") {
+      res.status(400).json({ error: "Private spaces are not supported; all spaces on this platform are public." });
+      return;
+    }
     const visibility: SpaceVisibility = VALID_VISIBILITIES.includes(visibilityRaw as SpaceVisibility)
       ? (visibilityRaw as SpaceVisibility)
       : "public";
@@ -428,6 +432,10 @@ export function spacesRouter(database: LibraryDatabase): Router {
 
     const body = req.body ?? {};
     const visibilityRaw = typeof body.visibility === "string" ? body.visibility.trim().toLowerCase() : undefined;
+    if (visibilityRaw === "private" || visibilityRaw === "internal") {
+      res.status(400).json({ error: "Private spaces are not supported; all spaces on this platform are public." });
+      return;
+    }
     const visibility =
       visibilityRaw && VALID_VISIBILITIES.includes(visibilityRaw as SpaceVisibility)
         ? (visibilityRaw as SpaceVisibility)

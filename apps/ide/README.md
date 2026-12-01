@@ -90,7 +90,7 @@ The IDE extension registers **54 viewTypes and custom editors** (including unifi
 
 ## Running Locally
 
-In the unified development stack (`pnpm run dev` from the repository root), the IDE workbench (`/ide` and `/vscode/workbench`) is served automatically through `@modelscript/web` (`http://localhost:3001/ide`) and `@modelscript/api` (`http://localhost:3000/vscode/workbench`).
+In the unified development stack (`pnpm run dev` from the repository root), the IDE workbench (`/ide` and `/vscode/workbench`) is served automatically through `@modelscript/web` (`http://localhost:3000/ide`) and `@modelscript/api` (`http://localhost:3001/vscode/workbench`).
 
 To build the VS Code Web bundle and extension assets or run the standalone IDE preview server:
 
@@ -103,7 +103,7 @@ pnpm --filter @modelscript/ide run build-extension
 pnpm --filter @modelscript/ide run download-model
 ```
 
-From the IDE workbench (`http://localhost:3001/ide`):
+From the IDE workbench (`http://localhost:3000/ide`):
 
 - Paste any public GitHub repository URL (`github://` virtual filesystem via the GitHub REST API) to load it into the workspace.
 - Choose a quick-start template (`Blank Project`, `Polyglot Drone Reachability`, `Bouncing Ball`).
@@ -113,4 +113,4 @@ From the IDE workbench (`http://localhost:3001/ide`):
 
 ## Docker
 
-In Docker deployments (`docker compose --profile standalone up -d` or `--profile appliance up -d`), the IDE workbench, extension bundles, and WebLLM model weights are bundled directly into the unified `api` (`:3000`), `web` (`:3001`), and `appliance` (`:8080`) containers.
+In Docker deployments (`docker compose --profile standalone up -d` or `--profile appliance up -d`), the IDE workbench, extension bundles, and WebLLM model weights are bundled directly into the unified `api` (`:3001`), `web` (`:3000`), and `appliance` (`:8080`) containers.

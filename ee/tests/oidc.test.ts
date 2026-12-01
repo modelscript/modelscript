@@ -4,7 +4,7 @@ import jwt from "jsonwebtoken";
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import { describe, it } from "node:test";
-import { OidcService } from "../src/auth/oidc.js";
+import { OidcService, type OidcDatabaseAdapter, type OidcUserRecord } from "../src/auth/oidc.js";
 
 describe("Enterprise OidcService (RS256 Verification & Security Hardening)", () => {
   const { publicKey, privateKey } = crypto.generateKeyPairSync("rsa", {
@@ -94,5 +94,114 @@ describe("Enterprise OidcService (RS256 Verification & Security Hardening)", () 
   it("rejects empty or non-string ID tokens", async () => {
     const svc = makeService();
     await assert.rejects(() => svc.verifyIdToken(""), /non-empty string/i);
+  });
+
+  it("B-12: propagates string nonce in verifyIdToken() and extractClaims()", async () => {
+    const svc = makeService();
+    const tokenWithNonce = jwt.sign(
+      {
+        sub: "sub-nonce-1",
+        email: "nonce@example.com",
+        nonce: "nonce-xyz-123",
+      },
+      privateKey,
+      { algorithm: "RS256", keyid: "rsa-key-1", issuer: ISSUER, audience: CLIENT_ID },
+    );
+
+    const verifiedClaims = await svc.verifyIdToken(tokenWithNonce);
+    assert.equal(verifiedClaims.nonce, "nonce-xyz-123");
+
+    const extractedClaims = svc.extractClaims(tokenWithNonce);
+    assert.equal(extractedClaims.nonce, "nonce-xyz-123");
+
+    const tokenWithoutNonce = jwt.sign(
+      {
+        sub: "sub-nonce-2",
+        email: "no-nonce@example.com",
+        nonce: 12345,
+      },
+      privateKey,
+      { algorithm: "RS256", keyid: "rsa-key-1", issuer: ISSUER, audience: CLIENT_ID },
+    );
+    const verifiedNoNonce = await svc.verifyIdToken(tokenWithoutNonce);
+    assert.equal(verifiedNoNonce.nonce, undefined);
+    const extractedNoNonce = svc.extractClaims(tokenWithoutNonce);
+    assert.equal(extractedNoNonce.nonce, undefined);
+  });
+
+  it("B-12: honors configured adminGroup only and rejects hardcoded 'admin'/'administrators' fallback", async () => {
+    const prevJwt = process.env["JWT_SECRET"];
+    process.env["JWT_SECRET"] = "test-oidc-jwt-secret";
+    try {
+      const svc = new OidcService({
+        issuerUrl: ISSUER,
+        clientId: CLIENT_ID,
+        clientSecret: "secret",
+        adminGroup: "Custom-EE-Admins",
+      });
+
+      const users: OidcUserRecord[] = [];
+      const oauthLinks: Array<{ user_id: number; provider: string; providerAccountId: string }> = [];
+      const db: OidcDatabaseAdapter = {
+        getOAuthAccount(provider, providerAccountId) {
+          const found = oauthLinks.find((l) => l.provider === provider && l.providerAccountId === providerAccountId);
+          return found ? { user_id: found.user_id } : undefined;
+        },
+        getOAuthAccountByUserId(userId, provider) {
+          return oauthLinks.find((l) => l.user_id === userId && l.provider === provider);
+        },
+        linkOAuthAccount(userId, provider, providerAccountId) {
+          oauthLinks.push({ user_id: userId, provider, providerAccountId });
+        },
+        updateOAuthTokens() {},
+        getUserById<T extends OidcUserRecord = OidcUserRecord>(id: number) {
+          return users.find((u) => u.id === id) as T | undefined;
+        },
+        getUserByEmail<T extends OidcUserRecord = OidcUserRecord>(email: string) {
+          return users.find((u) => u.email === email) as T | undefined;
+        },
+        getUserByUsername<T extends OidcUserRecord = OidcUserRecord>(username: string) {
+          return users.find((u) => u.username === username) as T | undefined;
+        },
+        setUserAccountType(userId, accountType) {
+          const u = users.find((x) => x.id === userId);
+          if (u) u.account_type = accountType;
+        },
+        createUser(username, email, _passwordHash, opts) {
+          const rec: OidcUserRecord = {
+            id: users.length + 1,
+            username,
+            email,
+            account_type: opts?.accountType ?? "user",
+            email_verified: opts?.emailVerified ? 1 : 0,
+            status: opts?.status ?? "active",
+            token_version: 1,
+          };
+          users.push(rec);
+          return { id: rec.id };
+        },
+        logAudit() {},
+      };
+
+      const genericAdminRes = await svc.handleOidcLogin(db, {
+        sub: "sub-generic-admin",
+        email: "generic-admin@example.com",
+        preferred_username: "generic_admin",
+        groups: ["admin", "administrators"],
+        roles: ["admin", "administrators"],
+      });
+      assert.equal(genericAdminRes.user.account_type, "user");
+
+      const configuredAdminRes = await svc.handleOidcLogin(db, {
+        sub: "sub-configured-admin",
+        email: "configured-admin@example.com",
+        preferred_username: "configured_admin",
+        groups: ["Custom-EE-Admins"],
+      });
+      assert.equal(configuredAdminRes.user.account_type, "admin");
+    } finally {
+      if (prevJwt === undefined) delete process.env["JWT_SECRET"];
+      else process.env["JWT_SECRET"] = prevJwt;
+    }
   });
 });

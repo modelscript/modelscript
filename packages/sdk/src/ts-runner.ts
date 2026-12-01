@@ -30,10 +30,23 @@ export interface RunTsKernelOptions {
   host?: KernelHostHandlers;
 }
 
+const MAX_TS_COMPILE_CACHE_ENTRIES = 256;
 const tsCompileCache = new Map<string, Omit<TsCompileResult, "cacheHit">>();
 
 export function clearTsCompileCache(): void {
   tsCompileCache.clear();
+}
+
+function setLruTsCompileCache(key: string, value: Omit<TsCompileResult, "cacheHit">): void {
+  if (tsCompileCache.has(key)) {
+    tsCompileCache.delete(key);
+  } else if (tsCompileCache.size >= MAX_TS_COMPILE_CACHE_ENTRIES) {
+    const oldestKey = tsCompileCache.keys().next().value;
+    if (oldestKey !== undefined) {
+      tsCompileCache.delete(oldestKey);
+    }
+  }
+  tsCompileCache.set(key, value);
 }
 
 function normalizePath(p: string): string {
@@ -85,6 +98,8 @@ export function compileTypeScript(entryFile: string, files: Readonly<Record<stri
   const cacheKey = computeTsCacheKey(normEntry, files);
   const cached = tsCompileCache.get(cacheKey);
   if (cached) {
+    tsCompileCache.delete(cacheKey);
+    tsCompileCache.set(cacheKey, cached);
     return { ...cached, cacheHit: true };
   }
 
@@ -133,7 +148,7 @@ export function compileTypeScript(entryFile: string, files: Readonly<Record<stri
     diagnostics,
   };
   if (!hasErrors) {
-    tsCompileCache.set(cacheKey, result);
+    setLruTsCompileCache(cacheKey, result);
   }
   return { ...result, cacheHit: false };
 }
@@ -964,8 +979,7 @@ async function runTsInProcess(
 
   const entryExports = loadModule(entryFile);
   const target = (entryExports[exportName] ?? entryExports["default"]) as
-    | ((inp: KernelInput, context?: KernelContext) => KernelResult | Promise<KernelResult>)
-    | undefined;
+    ((inp: KernelInput, context?: KernelContext) => KernelResult | Promise<KernelResult>) | undefined;
   if (typeof target !== "function") {
     throw new Error(`TypeScript module '${entryFile}' does not export function '${exportName}'.`);
   }
@@ -974,7 +988,15 @@ async function runTsInProcess(
 
 /**
  * Compiles and executes a user-authored TypeScript capability (`ts://...#exportName`)
- * inside an isolated Worker with a `terminate()` watchdog by default.
+ * inside a Worker with a `terminate()` watchdog by default.
+ *
+ * @security Preemptive timeout vs. security sandbox boundary:
+ * `timeoutMs` and Worker execution (`preemptible !== false`) provide preemptive CPU-time
+ * bounding and module-resolution scoping (`@modelscript/sdk` and relative workspace imports),
+ * NOT an OS/cryptographic security sandbox. In Node.js, `worker_threads` shares host process
+ * privileges and built-in globals (and `preemptible: false` with `timeoutMs <= 0` runs in-process
+ * via `new Function`). Do not execute untrusted third-party TypeScript code without external
+ * OS/container isolation or compiling to sandboxed AssemblyScript WASM.
  */
 export async function runTsKernel(
   entryFile: string,

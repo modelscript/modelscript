@@ -53,9 +53,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({ repo, provider = "gith
   const [repoDescription, setRepoDescription] = useState(repo.description || "");
   const [savedMessage, setSavedMessage] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
-  const [visibility, setVisibility] = useState(repo.visibility || "public");
   const [socialPreviewUrl, setSocialPreviewUrl] = useState<string | null>(extendedRepo.socialPreviewUrl || null);
-  const [showVisibilityModal, setShowVisibilityModal] = useState(false);
   const [showDeleteModal, setShowDeleteModal] = useState(false);
   const [deleteConfirmText, setDeleteConfirmText] = useState("");
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -202,13 +200,6 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({ repo, provider = "gith
   const handleRemoveSocialPreview = async () => {
     setSocialPreviewUrl(null);
     await saveRepoUpdates({ socialPreviewUrl: null }, "Social preview image removed.");
-  };
-
-  const handleToggleVisibility = async () => {
-    const nextVis = visibility === "public" ? "private" : "public";
-    setVisibility(nextVis);
-    setShowVisibilityModal(false);
-    await saveRepoUpdates({ visibility: nextVis }, `Repository visibility changed to ${nextVis}.`);
   };
 
   const handleDelete = async () => {
@@ -425,23 +416,6 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({ repo, provider = "gith
                 Danger Zone
               </Heading>
               <StyledBox style={{ borderColor: "var(--color-danger-muted)" }}>
-                <Box
-                  p={3}
-                  display="flex"
-                  justifyContent="space-between"
-                  alignItems="center"
-                  style={{ borderBottom: "1px solid var(--color-danger-muted)" }}
-                >
-                  <Box>
-                    <Text style={{ fontWeight: "bold", display: "block" }}>Change repository visibility</Text>
-                    <Text color="var(--color-fg-muted)" style={{ fontSize: "12px" }}>
-                      This repository is currently <strong>{visibility}</strong>.
-                    </Text>
-                  </Box>
-                  <Button variant="danger" onClick={() => setShowVisibilityModal(true)}>
-                    Change visibility
-                  </Button>
-                </Box>
                 <Box p={3} display="flex" justifyContent="space-between" alignItems="center">
                   <Box>
                     <Text style={{ fontWeight: "bold", display: "block" }}>Delete this repository</Text>
@@ -766,23 +740,6 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({ repo, provider = "gith
           </Box>
         )}
       </Box>
-
-      {showVisibilityModal && (
-        <Dialog onClose={() => setShowVisibilityModal(false)} title="Change Repository Visibility">
-          <Box p={3} display="flex" flexDirection="column" gap={3}>
-            <Text>
-              Are you sure you want to change the visibility of this repository to{" "}
-              <strong>{visibility === "public" ? "private" : "public"}</strong>?
-            </Text>
-            <Box display="flex" justifyContent="flex-end" gap={2} mt={2}>
-              <Button onClick={() => setShowVisibilityModal(false)}>Cancel</Button>
-              <Button variant="danger" onClick={handleToggleVisibility}>
-                Confirm Change
-              </Button>
-            </Box>
-          </Box>
-        </Dialog>
-      )}
 
       {showDeleteModal && (
         <Dialog onClose={() => setShowDeleteModal(false)} title="Delete Repository">

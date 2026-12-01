@@ -9,6 +9,7 @@ export interface OidcClaims {
   email_verified?: boolean | undefined;
   name?: string | undefined;
   preferred_username?: string | undefined;
+  nonce?: string | undefined;
   groups?: string[] | undefined;
   roles?: string[] | undefined;
 }
@@ -19,6 +20,7 @@ interface DecodedOidcPayload {
   email_verified?: boolean | string | undefined;
   name?: string | undefined;
   preferred_username?: string | undefined;
+  nonce?: string | undefined;
   groups?: string | string[] | undefined;
   roles?: string | string[] | undefined;
 }
@@ -374,22 +376,7 @@ export class OidcService {
       throw new Error("Invalid OIDC ID token: missing required sub or email claim");
     }
 
-    return {
-      sub: decoded.sub,
-      email: decoded.email.toLowerCase().trim(),
-      email_verified:
-        decoded.email_verified === undefined
-          ? undefined
-          : decoded.email_verified === true || decoded.email_verified === "true",
-      name: decoded.name || decoded.preferred_username || decoded.email.split("@")[0],
-      preferred_username: decoded.preferred_username,
-      groups: Array.isArray(decoded.groups)
-        ? decoded.groups
-        : typeof decoded.groups === "string"
-          ? [decoded.groups]
-          : [],
-      roles: Array.isArray(decoded.roles) ? decoded.roles : typeof decoded.roles === "string" ? [decoded.roles] : [],
-    };
+    return this.buildOidcClaims(decoded, decoded.sub, decoded.email);
   }
 
   public extractClaims(idToken: string): OidcClaims {
@@ -398,15 +385,20 @@ export class OidcService {
       throw new Error("Invalid OIDC ID token: missing required sub or email claim");
     }
 
+    return this.buildOidcClaims(decoded, decoded.sub, decoded.email);
+  }
+
+  private buildOidcClaims(decoded: DecodedOidcPayload, sub: string, email: string): OidcClaims {
     return {
-      sub: decoded.sub,
-      email: decoded.email.toLowerCase().trim(),
+      sub,
+      email: email.toLowerCase().trim(),
       email_verified:
         decoded.email_verified === undefined
           ? undefined
           : decoded.email_verified === true || decoded.email_verified === "true",
-      name: decoded.name || decoded.preferred_username || decoded.email.split("@")[0],
+      name: decoded.name || decoded.preferred_username || email.split("@")[0],
       preferred_username: decoded.preferred_username,
+      nonce: typeof decoded.nonce === "string" ? decoded.nonce : undefined,
       groups: Array.isArray(decoded.groups)
         ? decoded.groups
         : typeof decoded.groups === "string"
@@ -429,8 +421,7 @@ export class OidcService {
   }> {
     const jwtSecret = getJwtSecret();
     const userGroups = [...(claims.groups || []), ...(claims.roles || [])];
-    const isAdmin =
-      userGroups.includes(this.adminGroup) || userGroups.includes("admin") || userGroups.includes("administrators");
+    const isAdmin = Boolean(this.adminGroup) && userGroups.includes(this.adminGroup);
 
     const targetAccountType = isAdmin ? "admin" : "user";
     const resolvedAccessToken = tokens?.accessToken || "oidc_verified_session";

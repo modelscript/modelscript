@@ -3,6 +3,7 @@
 .husky
 .nx
 .cache
+.vscode/
 .prettierignore
 .prettierrc.json
 .editorconfig
@@ -20,9 +21,13 @@
 *.bak
 .keys
 **/.keys
+*.pem
+*.key
+*.p12
 *.db*
 *.log
 *.tsbuildinfo
+backups/
 scratch*
 **/scratch*
 **/scratch*/**
@@ -44,6 +49,9 @@ apps/docs/docs/.vitepress/.temp
 # Large testsuites & validation artifacts not needed in builds
 testsuite
 **/testsuite
+**/tests/
+**/*.test.ts
+**/*.spec.ts
 languages/modelica/testsuite
 packages/exchange/validation/fmi/exported_fmus
 packages/exchange/validation/fmi/reference_fmus

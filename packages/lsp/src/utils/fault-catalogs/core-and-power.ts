@@ -73,7 +73,7 @@ export const CORE_AND_POWER_FAULTS: Record<string, readonly FaultDefinition[]> =
     {
       id: "overconstrained-dae",
       title: "Over-constrained DAE equation",
-      description: "Pins driven shaft angle twice, triggering Pantelides structural imbalance (M7101)",
+      description: "Pins shoulder joint angle twice, triggering Pantelides structural singularity (M7101)",
       category: "physics",
       code: "M7101",
       anchor: {
@@ -81,13 +81,13 @@ export const CORE_AND_POWER_FAULTS: Record<string, readonly FaultDefinition[]> =
         occurrence: "last",
         position: "after-open",
         fallbackRegex: /\bequation\b(?![\s\S]*\bequation\b)/,
-        snippet: "\n  loadInertia.phi = 0.5;\n  loadInertia.phi = 1.0;",
+        snippet: "\n  shoulderJoint.phi = 0.5;\n  shoulderJoint.phi = 1.0;",
       },
     },
     {
       id: "cross-domain-connect",
       title: "Incompatible cross-domain connect()",
-      description: "Connects electrical Pin directly to rotational Flange_a (M3003)",
+      description: "Connects causal RealOutput signal directly to rotational Flange_a (M3003)",
       category: "topology",
       code: "M3003",
       anchor: {
@@ -95,7 +95,7 @@ export const CORE_AND_POWER_FAULTS: Record<string, readonly FaultDefinition[]> =
         occurrence: "last",
         position: "after-open",
         fallbackRegex: /\bequation\b(?![\s\S]*\bequation\b)/,
-        snippet: "\n  connect(rArm.n, rotorInertia.flange_a);",
+        snippet: "\n  connect(shoulderCmd.y, shoulderJoint.flange_a);",
       },
     },
     {
@@ -180,24 +180,24 @@ export const CORE_AND_POWER_FAULTS: Record<string, readonly FaultDefinition[]> =
     {
       id: "smt-thermal-violation",
       title: "SMT requirement falsification (ThermalSafetyReq)",
-      description: "Injects peakCellTempK = 355.0 K violating require constraint <= 333.15 K (S5002)",
+      description: "Injects peakCellTempK = 355.0 K violating require constraint <= 333.15 K (S5009)",
       category: "physics",
-      code: "S5002",
+      code: "S5009",
       anchor: {
         cstNodeTypes: ["package_body", "namespace_body", "package"],
         occurrence: "first",
         position: "before-close",
         fallbackRegex: /\}\s*$/,
         snippet:
-          "  part def OverheatedPack :> BatteryPack { attribute peakCellTempK : Real = 355.0; }\n  satisfy ThermalSafetyReq by OverheatedPack;\n",
+          "  part def OverheatedPack :> BatteryPack { attribute :>> peakCellTempK = 355.0; }\n  part overheatedPack : OverheatedPack;\n  satisfy ThermalSafetyReq by overheatedPack;\n",
       },
     },
     {
       id: "broken-connection",
       title: "Incompatible port connection types",
-      description: "Connects incompatible DcBusPort and CoolantPort interfaces (S3008)",
+      description: "Connects incompatible DcBusPort and CoolantPort interfaces (S3002)",
       category: "topology",
-      code: "S3008",
+      code: "S3002",
       anchor: {
         cstNodeTypes: ["package_body", "namespace_body", "package"],
         occurrence: "first",
@@ -209,17 +209,17 @@ export const CORE_AND_POWER_FAULTS: Record<string, readonly FaultDefinition[]> =
     },
     {
       id: "state-machine-deadlock",
-      title: "State machine deadlock (no exit transition)",
-      description: "Adds an unrecoverable state with no outgoing transition in HvFaultMode (S5007)",
+      title: "State machine deadlock (incomplete transition guards)",
+      description: "Adds guarded transitions with uncovered gap in DeadlockedMode (S5008)",
       category: "physics",
-      code: "S5007",
+      code: "S5008",
       anchor: {
         cstNodeTypes: ["package_body", "namespace_body", "package"],
         occurrence: "first",
         position: "before-close",
         fallbackRegex: /\}\s*$/,
         snippet:
-          "  state def DeadlockedMode { entry; then Active; state Active; state Trapped; transition t1 first Active then Trapped; }\n",
+          "  state def DeadlockedMode {\n    state active;\n    state safe;\n    attribute busV : Real;\n    transition t1 first active if busV > 900.0 then safe;\n    transition t2 first active if busV < 100.0 then safe;\n  }\n",
       },
     },
     {
@@ -698,8 +698,8 @@ export const CORE_AND_POWER_FAULTS: Record<string, readonly FaultDefinition[]> =
     },
     {
       id: "negative-base-kv",
-      title: "Invalid negative bus vbase rating",
-      description: "Bus voltage rating must be strictly positive (M6003)",
+      title: "Invalid negative resistor parameter",
+      description: "Injects passive resistor with negative resistance R = -5.0 ohm (M6003)",
       category: "physics",
       code: "M6003",
       anchor: {
@@ -708,7 +708,8 @@ export const CORE_AND_POWER_FAULTS: Record<string, readonly FaultDefinition[]> =
         occurrence: "first",
         position: "before-close",
         fallbackRegex: /<\/schematic>/,
-        snippet: '        <Bus name="Invalid_NegKV" id="Bus_NegKV" x="580" y="90" length="40" vbase="-13.8"/>\n',
+        snippet:
+          '        <User classid="UserCmp" defn="master:resistor" id="R_NEG_FAULT" x="580" y="90" orient="0">\n          <param name="Name" value="NegResistorFault"/>\n          <param name="R" value="-5.0"/>\n        </User>\n',
       },
     },
   ],
@@ -717,7 +718,7 @@ export const CORE_AND_POWER_FAULTS: Record<string, readonly FaultDefinition[]> =
     {
       id: "inverted-reactive-limits",
       title: "Inverted generator reactive limits (Qmin > Qmax)",
-      description: "Generator on Bus 2 declares Qmax=-80 < Qmin=+120 Mvar (P3001)",
+      description: "Generator on Bus 103 declares Qmax=-80 < Qmin=+120 Mvar (P3001)",
       category: "physics",
       code: "P3001",
       anchor: {
@@ -726,13 +727,13 @@ export const CORE_AND_POWER_FAULTS: Record<string, readonly FaultDefinition[]> =
         position: "before-close",
         fallbackRegex: /^0\s*\/\s*END OF GENERATOR DATA/im,
         snippet:
-          "2, '9 ', 40.0, 0.0, -80.0, 120.0, 1.025, 0, 100.0, 0.0, 0.15, 0.0, 0.0, 1.0, 1, 100.0, 80.0, 10.0, 1, 1.0\n",
+          "103, '9 ', 40.0, 0.0, -80.0, 120.0, 1.025, 0, 100.0, 0.0, 0.15, 0.0, 0.0, 1.0, 1, 100.0, 80.0, 10.0, 1, 1.0\n",
       },
     },
     {
       id: "zero-branch-reactance",
       title: "Non-positive branch reactance (X <= 0)",
-      description: "Transmission branch 4-5 has X = 0.0 causing Y-bus singularity (P4001)",
+      description: "Transmission branch 101-102 has X = 0.0 causing Y-bus singularity (P4001)",
       category: "physics",
       code: "P4001",
       anchor: {
@@ -740,13 +741,13 @@ export const CORE_AND_POWER_FAULTS: Record<string, readonly FaultDefinition[]> =
         occurrence: "first",
         position: "before-close",
         fallbackRegex: /^0\s*\/\s*END OF BRANCH DATA/im,
-        snippet: "4, 5, '9 ', 0.005, 0.000, 0.010, 200.0, 200.0, 240.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 0.0, 1, 1.0\n",
+        snippet: "101, 102, '9 ', 0.005, 0.000, 0.010, 200.0, 200.0, 240.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 0.0, 1, 1.0\n",
       },
     },
     {
       id: "overvoltage-bus",
-      title: "NERC substation overvoltage (1.35 pu) & island",
-      description: "Adds isolated energized bus 99999 exceeding 1.10 pu statutory bound (P2004/P2005)",
+      title: "NERC substation overvoltage (1.15 pu) & island",
+      description: "Adds isolated energized bus 99999 exceeding 1.10 pu statutory bound (P2005)",
       category: "physics",
       code: "P2005",
       anchor: {
@@ -754,7 +755,7 @@ export const CORE_AND_POWER_FAULTS: Record<string, readonly FaultDefinition[]> =
         occurrence: "first",
         position: "before-close",
         fallbackRegex: /^0\s*\/\s*END OF BUS DATA/im,
-        snippet: "99999, 'FAULT_BUS   ', 230.000, 1, 1, 1, 1, 1.35000, 0.0000, 1.10, 0.90, 1.10, 0.90\n",
+        snippet: "99999, 'FAULT_BUS   ', 230.000, 1, 1, 1, 1, 1.15000, 0.0000, 1.10, 0.90, 1.10, 0.90\n",
       },
     },
     {

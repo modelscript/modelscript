@@ -290,7 +290,7 @@ const BUILTIN_COMMANDS: Record<string, unknown>[] = [
   },
   {
     command: "modelscript.openRlvrSandbox",
-    title: "ModelScript: Open Ansatz RLVR Sandbox",
+    title: "ModelScript: Open ModelScript RLVR Sandbox",
     category: "ModelScript",
     icon: "$(beaker)",
   },
@@ -838,7 +838,7 @@ function buildConfigurationSections(languages: NormalizedLanguage[]): Record<str
         "modelscript.apiUrl": {
           type: "string",
           scope: "machine",
-          default: "http://localhost:3000/api/v1",
+          default: "http://localhost:3001/api/v1",
           description: "Base URL for the ModelScript backend API server. Configured at machine/user scope.",
         },
         "modelscript.registry.url": {
@@ -899,7 +899,7 @@ function buildConfigurationSections(languages: NormalizedLanguage[]): Record<str
         "modelscript.collab.signalingUrl": {
           type: "string",
           scope: "machine",
-          default: "ws://localhost:3000/collab",
+          default: "ws://localhost:3001/collab",
           description: "WebSocket signaling URL for live multi-user collaborative editing.",
         },
         "modelscript.cloud.apiUrl": {
@@ -1848,6 +1848,24 @@ export function generatePackageJson(
       : {}),
     semanticTokenScopes: [
       {
+        scopes: {
+          keyword: ["keyword.control", "keyword.other"],
+          type: ["entity.name.type", "support.type"],
+          class: ["entity.name.type.class", "support.class"],
+          variable: ["variable.other"],
+          parameter: ["variable.parameter"],
+          function: ["entity.name.function", "support.function"],
+          string: ["string.quoted"],
+          number: ["constant.numeric"],
+          operator: ["keyword.operator"],
+          comment: ["comment"],
+          namespace: ["entity.name.namespace"],
+          enumMember: ["variable.other.enummember"],
+          property: ["variable.other.property"],
+          macro: ["entity.name.function.preprocessor", "keyword.control.directive"],
+        },
+      },
+      {
         language: "modelica",
         scopes: {
           class: ["entity.name.type.class.modelica"],
@@ -1860,6 +1878,10 @@ export function generatePackageJson(
           string: ["string.quoted.double.modelica"],
           comment: ["comment.modelica"],
           operator: ["keyword.operator.modelica"],
+          namespace: ["entity.name.namespace.modelica"],
+          enumMember: ["variable.other.enummember.modelica"],
+          property: ["variable.other.property.modelica"],
+          macro: ["entity.name.function.preprocessor.modelica"],
         },
       },
     ],

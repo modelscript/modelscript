@@ -69,7 +69,7 @@ export const Deprecate: CommandModule<{}, DeprecateArgs> = {
       ? name.split("/").map(encodeURIComponent).join("/")
       : encodeURIComponent(name);
 
-    const url = `${API_URL}/api/v1/libraries/${packagePath}/${encodeURIComponent(version)}/deprecate`;
+    const url = `${API_URL}/api/v1/packages/${packagePath}/${encodeURIComponent(version)}/deprecate`;
     const method = isUndo ? "DELETE" : "POST";
     const body = isUndo
       ? undefined

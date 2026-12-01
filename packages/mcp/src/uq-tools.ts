@@ -27,6 +27,8 @@ import os from "node:os";
 import path from "node:path";
 import { z } from "zod";
 import { NodeFileSystem } from "./filesystem.js";
+import { withSandbox } from "./sandbox.js";
+import { resolveWorkspacePath } from "./tools/shared.js";
 import type { ServerContext } from "./types.js";
 
 const require = createRequire(import.meta.url);
@@ -79,12 +81,16 @@ async function flattenModelicaArena(ctx: ServerContext, className: string, code?
   Context.registerParser(".mo", parser as unknown as Parameters<typeof Context.registerParser>[1]);
   const context = Context.createBatch(new NodeFileSystem());
   if (paths) {
-    for (const p of paths) await context.addLibrary(p);
+    for (const p of paths) {
+      const resolved = resolveWorkspacePath(p);
+      await context.addLibrary(resolved);
+    }
   }
-  let tempPath: string | null = null;
+  let tempDir: string | null = null;
   try {
     if (code) {
-      tempPath = path.join(os.tmpdir(), `ms-uq-${Date.now()}-${Math.random().toString(36).slice(2)}.mo`);
+      tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "ms-uq-"));
+      const tempPath = path.join(tempDir, "model.mo");
       fs.writeFileSync(tempPath, code, "utf8");
       await context.addLibrary(tempPath);
     }
@@ -94,9 +100,9 @@ async function flattenModelicaArena(ctx: ServerContext, className: string, code?
     }
     return arena;
   } finally {
-    if (tempPath) {
+    if (tempDir) {
       try {
-        fs.unlinkSync(tempPath);
+        fs.rmSync(tempDir, { recursive: true, force: true });
       } catch {
         // ignore cleanup error
       }
@@ -120,9 +126,9 @@ export function registerUqTools(server: McpServer, ctx: ServerContext): void {
       step: z.number().optional(),
       degree: z.number().int().min(1).max(12).optional().describe("gPCE polynomial degree (default 3)"),
       sparse: z.boolean().optional().describe("Enable sparse OMP gPCE for high-dimensional models"),
-      samples: z.number().int().min(8).optional().describe("Base sample count for sobol/pce/subset"),
+      samples: z.number().int().min(8).max(10_000).optional().describe("Base sample count for sobol/pce/subset"),
     },
-    async (args) => {
+    withSandbox("run_uq", async (args) => {
       try {
         const arena = await flattenModelicaArena(ctx, args.className, args.code, args.paths);
         const exp = arena.experiment;
@@ -297,11 +303,11 @@ export function registerUqTools(server: McpServer, ctx: ServerContext): void {
         };
       } catch (err: unknown) {
         return {
-          isError: true,
+          isError: true as const,
           content: [{ type: "text" as const, text: err instanceof Error ? err.message : String(err) }],
         };
       }
-    },
+    }),
   );
 
   server.tool(
@@ -325,7 +331,7 @@ export function registerUqTools(server: McpServer, ctx: ServerContext): void {
         };
       } catch (err: unknown) {
         return {
-          isError: true,
+          isError: true as const,
           content: [{ type: "text" as const, text: err instanceof Error ? err.message : String(err) }],
         };
       }

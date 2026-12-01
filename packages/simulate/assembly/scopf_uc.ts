@@ -6,7 +6,7 @@
  * - scopf_solve_projected_qp: Augmented-Lagrangian + Barzilai-Borwein SPG SCOPF solver with cutting planes
  * - ac_opf_newton_step: Primal-dual interior-point Newton step for AC-OPF
  * - uc_dp_dispatch: Priority-list dynamic programming multi-period Unit Commitment
- * - rlvr_eval_powergrid_batch: Coarse-grained C-ABI batch N-1 evaluator for ansatz/powergrid-n1-redispatch@1.0.0
+ * - rlvr_eval_powergrid_batch: Coarse-grained C-ABI batch N-1 evaluator for modelscript/powergrid-n1-redispatch@1.0.0
  *
  * All exported C-ABI functions avoid default parameter values so `asc` emits flat
  * scalar/pointer WASM signatures without `@varargs` wrappers.
@@ -2034,7 +2034,7 @@ export function uc_dp_dispatch(
 // ---------------------------------------------------------------------------
 
 /**
- * Coarse-grained C-ABI batch N-1 evaluator for `ansatz/powergrid-n1-redispatch@1.0.0`.
+ * Coarse-grained C-ABI batch N-1 evaluator for `modelscript/powergrid-n1-redispatch@1.0.0`.
  *
  * Evaluates `numCandidates` generator dispatch vectors `pgBatchPtr` (`f64[numCandidates * nGen]`)
  * in a single zero-JS WASM call, matching `@modelscript/rlvr-core`'s `evaluatePowergridN1Gate`

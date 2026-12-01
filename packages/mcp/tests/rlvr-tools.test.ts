@@ -51,7 +51,7 @@ describe("MCP RLVR Tools", () => {
       assert.ok(!envsRes.isError);
       const envsBody = parseToolJson<{ count: number; envs: Array<{ id: string; dialect: string }> }>(envsRes);
       assert.ok(envsBody.count >= 5);
-      assert.ok(envsBody.envs.some((e) => e.id === "ansatz/modelica-pid-control@1.0.0"));
+      assert.ok(envsBody.envs.some((e) => e.id === "modelscript/modelica-pid-control@1.0.0"));
 
       // 2. rlvr_list_benchmarks (total = 250, plus split/dialect/limit/offset filtering)
       const allBenchRes = await client.callTool({ name: "rlvr_list_benchmarks", arguments: {} });
@@ -96,7 +96,7 @@ describe("MCP RLVR Tools", () => {
       const createRes = await client.callTool({
         name: "rlvr_create_episode",
         arguments: {
-          envId: "ansatz/modelica-pid-control@1.0.0",
+          envId: "modelscript/modelica-pid-control@1.0.0",
           seed: 101,
           maxSteps: 16,
         },
@@ -113,7 +113,7 @@ describe("MCP RLVR Tools", () => {
       }>(createRes);
 
       assert.ok(created.episodeId.startsWith("rlvr_"));
-      assert.equal(created.envId, "ansatz/modelica-pid-control@1.0.0");
+      assert.equal(created.envId, "modelscript/modelica-pid-control@1.0.0");
       assert.equal(created.maxSteps, 16);
       assert.ok(created.prompt.length > 0);
       assert.equal(created.observation.ok, true);

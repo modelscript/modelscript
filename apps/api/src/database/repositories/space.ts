@@ -359,7 +359,7 @@ export class SpaceRepository extends BaseRepository {
 
   getSpaceByNamespaceAndSlug(namespace: string, slug: string): SpaceRecord | null {
     const cleanNs = namespace.trim().replace(/^@/, "").toLowerCase();
-    const cleanSlug = slug.trim().toLowerCase();
+    const cleanSlug = slug.trim().replace(/^@/, "").toLowerCase();
     if (!cleanNs || !cleanSlug) return null;
 
     const row = this.db

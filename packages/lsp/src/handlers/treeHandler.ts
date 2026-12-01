@@ -40,7 +40,7 @@ class BoundedIconCacheMap extends Map<string, string | null> {
   }
 }
 
-export const iconCache: Map<string, string | null> = new BoundedIconCacheMap(500);
+export const iconCache: Map<string, string | null> = new BoundedIconCacheMap(16_384);
 
 export function getCachedClassIcon(className: string): string | null | undefined {
   const rootSeg = className.split(".")[0];

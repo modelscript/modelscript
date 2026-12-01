@@ -136,7 +136,7 @@ class RlvrVerdict:
         }
 
     def to_trace_dict(self) -> dict[str, Any]:
-        """Convert this single-turn verdict into a JSONL-ready trace dict for Ansatz Editor replay."""
+        """Convert this single-turn verdict into a JSONL-ready trace dict for ModelScript Editor replay."""
         now_ms = int(time.time() * 1000)
         env_id = self.env_dir or "unknown-env"
         seed = 0 if self.seed is None else int(self.seed)
@@ -1034,7 +1034,7 @@ class RolloutPool:
         """Verify a batch of rollout submissions and return typed :class:`RlvrVerdict` objects.
 
         Preserves exact input order even when fanned out across multiple worker threads.
-        Each returned verdict provides ``verdict.to_trace_dict()`` for Ansatz Editor replay.
+        Each returned verdict provides ``verdict.to_trace_dict()`` for ModelScript Editor replay.
         """
         item_list = [dict(item) for item in items]
         if not item_list:

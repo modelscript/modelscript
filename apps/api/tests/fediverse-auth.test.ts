@@ -38,7 +38,7 @@ test("Decentralized Fediverse Authentication & Sandboxing Suite", async (t) => {
       username: "admin_ssrf",
       email: "admin@ssrf.test",
       password: "TestPassword123!",
-      preset: "tier1_federated",
+      preset: "federated",
     });
 
     const app = createApp({ database: db });
@@ -79,7 +79,7 @@ test("Decentralized Fediverse Authentication & Sandboxing Suite", async (t) => {
       username: "admin_corp",
       email: "admin@corp.test",
       password: "TestPassword123!",
-      preset: "tier2_corporate",
+      preset: "enterprise",
     });
 
     const app = createApp({ database: db });
@@ -107,7 +107,7 @@ test("Decentralized Fediverse Authentication & Sandboxing Suite", async (t) => {
       username: "admin_oauth",
       email: "admin@oauth.test",
       password: "TestPassword123!",
-      preset: "tier1_federated",
+      preset: "federated",
     });
 
     // Seed mock client in database
@@ -184,7 +184,7 @@ test("Decentralized Fediverse Authentication & Sandboxing Suite", async (t) => {
         username: "admin_sim",
         email: "admin@sim.test",
         password: "TestPassword123!",
-        preset: "tier1_federated",
+        preset: "federated",
       });
 
       // Create federated user (unverified email)

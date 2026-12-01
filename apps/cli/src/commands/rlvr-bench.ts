@@ -79,7 +79,7 @@ function buildSubmissionFiles(envId: string, seed: number): Record<string, strin
 export async function runRlvrThroughputBench(
   options: RlvrThroughputBenchOptions = {},
 ): Promise<RlvrThroughputBenchReport> {
-  const envId = options.envId?.trim() || "ansatz/cad-bracket-clearance@1.0.0";
+  const envId = options.envId?.trim() || "modelscript/cad-bracket-clearance@1.0.0";
   const totalRollouts = clampPositiveInt(options.totalRollouts, 40);
   const concurrency = clampPositiveInt(options.concurrency, 8);
   const workers = clampPositiveInt(options.workers, 2);

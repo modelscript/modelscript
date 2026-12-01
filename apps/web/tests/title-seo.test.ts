@@ -61,10 +61,8 @@ describe("Title & SEO Infrastructure", () => {
     );
   });
 
-  it("detects standalone ModelScript hosts including editor subdomains and ?standalone=1", () => {
+  it("detects standalone ModelScript hosts and ?standalone=1", () => {
     assert.equal(isModelScriptOrgHost({ hostname: "modelscript.org", port: "", search: "" }), true);
-    assert.equal(isModelScriptOrgHost({ hostname: "editor.modelscript.org", port: "", search: "" }), true);
-    assert.equal(isModelScriptOrgHost({ hostname: "editor.localhost", port: "", search: "" }), true);
     assert.equal(isModelScriptOrgHost({ hostname: "localhost", port: "5173", search: "" }), true);
     assert.equal(isModelScriptOrgHost({ hostname: "localhost", port: "3001", search: "?standalone=1" }), true);
     assert.equal(isModelScriptOrgHost({ hostname: "localhost", port: "3001", search: "" }), false);

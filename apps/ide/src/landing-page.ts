@@ -2843,6 +2843,15 @@ export function renderLandingPageHtml(): string {
         window.location.href = '/vscode/workbench/#' + val;
       };
 
+      function escapeHtml(str) {
+        return String(str == null ? '' : str)
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;')
+          .replace(/'/g, '&#39;');
+      }
+
       function getExamplesForLanguage(langId) {
         return CATALOG.examples.filter(function(ex) {
           return ex.languageId === langId;
@@ -2852,11 +2861,11 @@ export function renderLandingPageHtml(): string {
       function renderFilterPills() {
         var container = document.getElementById('domain-filter-pills');
         if (!container) return;
-        var html = '<button type="button" class="ms-filter-pill ' + (activeGroup === 'all' ? 'active' : '') + '" data-group="all">All ' + CATALOG.languages.length + ' Languages</button>';
+        var html = '<button type="button" class="ms-filter-pill ' + (activeGroup === 'all' ? 'active' : '') + '" data-group="all">All ' + escapeHtml(CATALOG.languages.length) + ' Languages</button>';
         for (var i = 0; i < CATALOG.groups.length; i++) {
           var g = CATALOG.groups[i];
           var cls = activeGroup === g.id ? 'ms-filter-pill active' : 'ms-filter-pill';
-          html += '<button type="button" class="' + cls + '" data-group="' + g.id + '">' + g.label + '</button>';
+          html += '<button type="button" class="' + cls + '" data-group="' + escapeHtml(g.id) + '">' + escapeHtml(g.label) + '</button>';
         }
         container.innerHTML = html;
         var buttons = container.querySelectorAll('button[data-group]');
@@ -2899,18 +2908,18 @@ export function renderLandingPageHtml(): string {
           var tierKey = lang.tier || 'beta';
           var tierLabel = tierKey.charAt(0).toUpperCase() + tierKey.slice(1);
           html +=
-            '<button type="button" class="ms-tile" data-lang-id="' + lang.id + '">' +
+            '<button type="button" class="ms-tile" data-lang-id="' + escapeHtml(lang.id) + '">' +
               '<div>' +
                 '<div class="ms-tile-top">' +
-                  '<span class="ms-tile-badge tone-' + lang.tone + '">' + lang.badge + '</span>' +
+                  '<span class="ms-tile-badge tone-' + escapeHtml(lang.tone) + '">' + escapeHtml(lang.badge) + '</span>' +
                   '<div style="display: inline-flex; align-items: center; gap: 0.4rem;">' +
-                    '<span class="ms-tile-tier tier-' + tierKey + '">' + tierLabel + '</span>' +
-                    '<span class="ms-tile-ext">' + lang.ext + '</span>' +
+                    '<span class="ms-tile-tier tier-' + escapeHtml(tierKey) + '">' + escapeHtml(tierLabel) + '</span>' +
+                    '<span class="ms-tile-ext">' + escapeHtml(lang.ext) + '</span>' +
                   '</div>' +
                 '</div>' +
-                '<div class="ms-tile-title">' + lang.name + '</div>' +
-                '<div class="ms-tile-role">' + lang.role + '</div>' +
-                '<div class="ms-tile-summary">' + lang.summary + '</div>' +
+                '<div class="ms-tile-title">' + escapeHtml(lang.name) + '</div>' +
+                '<div class="ms-tile-role">' + escapeHtml(lang.role) + '</div>' +
+                '<div class="ms-tile-summary">' + escapeHtml(lang.summary) + '</div>' +
               '</div>' +
               '<div>' +
                 '<div class="ms-cap-pills" style="margin-bottom: 0.75rem;">' +
@@ -2921,7 +2930,7 @@ export function renderLandingPageHtml(): string {
                   '<span class="ms-cap-pill">Sim &amp; Verify</span>' +
                 '</div>' +
                 '<div class="ms-tile-footer">' +
-                  '<span>' + exCountLabel + '</span>' +
+                  '<span>' + escapeHtml(exCountLabel) + '</span>' +
                   '<span>Explore Examples &rarr;</span>' +
                 '</div>' +
               '</div>' +
@@ -2987,27 +2996,27 @@ export function renderLandingPageHtml(): string {
             var ex = examples[j];
             var filesHtml = '';
             for (var f = 0; f < ex.fileList.length; f++) {
-              filesHtml += '<span class="ms-file-chip">' + ex.fileList[f] + '</span>';
+              filesHtml += '<span class="ms-file-chip">' + escapeHtml(ex.fileList[f]) + '</span>';
             }
             var capsHtml = '';
             for (var c = 0; c < ex.capabilities.length; c++) {
-              capsHtml += '<span class="ms-cap-pill">&check; ' + ex.capabilities[c] + '</span>';
+              capsHtml += '<span class="ms-cap-pill">&check; ' + escapeHtml(ex.capabilities[c]) + '</span>';
             }
             html +=
-              '<a href="/vscode/workbench/#memfs:' + ex.id + '" class="ms-tile" data-example-id="' + ex.id + '">' +
+              '<a href="/vscode/workbench/#memfs:' + escapeHtml(ex.id) + '" class="ms-tile" data-example-id="' + escapeHtml(ex.id) + '">' +
                 '<div>' +
                   '<div class="ms-tile-top">' +
-                    '<span class="ms-tile-badge tone-' + ex.tone + '">' + ex.badge + '</span>' +
-                    '<span class="ms-tile-ext">' + ex.primaryFile + '</span>' +
+                    '<span class="ms-tile-badge tone-' + escapeHtml(ex.tone) + '">' + escapeHtml(ex.badge) + '</span>' +
+                    '<span class="ms-tile-ext">' + escapeHtml(ex.primaryFile) + '</span>' +
                   '</div>' +
-                  '<div class="ms-tile-title">' + ex.title + '</div>' +
-                  '<div class="ms-tile-summary">' + ex.summary + '</div>' +
+                  '<div class="ms-tile-title">' + escapeHtml(ex.title) + '</div>' +
+                  '<div class="ms-tile-summary">' + escapeHtml(ex.summary) + '</div>' +
                   '<div class="ms-file-list">' + filesHtml + '</div>' +
                 '</div>' +
                 '<div>' +
                   '<div class="ms-cap-pills" style="margin-bottom: 0.85rem;">' + capsHtml + '</div>' +
                   '<div class="ms-tile-footer">' +
-                    '<span>memfs://' + ex.id + '</span>' +
+                    '<span>memfs://' + escapeHtml(ex.id) + '</span>' +
                     '<span>Open in IDE &rarr;</span>' +
                   '</div>' +
                 '</div>' +

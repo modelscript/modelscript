@@ -8,6 +8,7 @@
 # automatically prunes historical snapshots according to retention policy.
 
 set -euo pipefail
+umask 077
 
 LABEL="${1:-manual}"
 TARGET_DIR="${TARGET_DIR:-/opt/modelscript}"
@@ -49,7 +50,10 @@ if ${COMPOSE_CMD} ps --status running --services 2>/dev/null | grep -q "^api$"; 
 else
   # Method 2: Cold backup via Docker volume mount
   echo "    API container is not running. Locating api-data volume mount..."
-  VOLUME_NAME="$(${COMPOSE_CMD} config --volumes 2>/dev/null | grep 'api-data' || echo 'modelscript_api-data')"
+  VOLUME_NAME="$(docker volume ls --filter "label=com.docker.compose.volume=api-data" --format '{{.Name}}' 2>/dev/null | head -n1 || true)"
+  if [ -z "${VOLUME_NAME}" ]; then
+    VOLUME_NAME="modelscript_api-data"
+  fi
   VOLUME_PATH="$(docker volume inspect "${VOLUME_NAME}" --format '{{.Mountpoint}}' 2>/dev/null || docker volume inspect api-data --format '{{.Mountpoint}}' 2>/dev/null || true)"
 
   if [ -n "${VOLUME_PATH}" ] && [ -f "${VOLUME_PATH}/modelscript.db" ]; then
@@ -81,8 +85,8 @@ if [ -n "${BACKUP_S3_BUCKET:-}" ]; then
   S3_PREFIX="${BACKUP_S3_PREFIX:-database-backups}"
   echo "==> Replicating snapshot to offsite S3 storage (s3://${BACKUP_S3_BUCKET}/${S3_PREFIX}/${FILENAME})..."
   if command -v aws >/dev/null 2>&1; then
-    aws s3 cp "${HOST_BACKUP_PATH}" "s3://${BACKUP_S3_BUCKET}/${S3_PREFIX}/${FILENAME}" --quiet
-    aws s3 cp "${HOST_BACKUP_PATH}.sha256" "s3://${BACKUP_S3_BUCKET}/${S3_PREFIX}/${FILENAME}.sha256" --quiet
+    aws s3 cp "${HOST_BACKUP_PATH}" "s3://${BACKUP_S3_BUCKET}/${S3_PREFIX}/${FILENAME}" --sse AES256 --quiet
+    aws s3 cp "${HOST_BACKUP_PATH}.sha256" "s3://${BACKUP_S3_BUCKET}/${S3_PREFIX}/${FILENAME}.sha256" --sse AES256 --quiet
     echo "✓ Offsite S3 replication completed successfully."
   else
     echo "⚠️  aws CLI not found; skipping automated offsite S3 upload."

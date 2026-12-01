@@ -148,7 +148,7 @@ export class TrainingStudioPanelProvider implements vscode.WebviewViewProvider, 
   ) {
     const cfg = vscode.workspace.getConfiguration("modelscript.cloud");
     const configuredUrl = cfg.get<string>("apiUrl");
-    this._apiBaseUrl = (configuredUrl || "http://localhost:3000/api/v1").replace(/\/+$/, "");
+    this._apiBaseUrl = (configuredUrl || "http://localhost:3001/api/v1").replace(/\/+$/, "");
 
     this._state = {
       computeDialM: clampComputeDialM(initialState?.computeDialM ?? 16, 32),

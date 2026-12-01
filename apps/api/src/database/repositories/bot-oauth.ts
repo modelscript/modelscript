@@ -34,14 +34,14 @@ export class BotOAuthRepository extends BaseRepository {
     bot_last_used_at: string | null;
     created_at: string;
   } {
-    const email = `${username}@bots.modelscript.org`; // dummy email for bots
+    const email = `${username}@modelscript.net`; // dummy email for bots
     const resolvedAvatarUrl =
       avatarUrl ||
       `https://ui-avatars.com/api/?name=${encodeURIComponent(displayName || username)}&background=random&color=fff`;
     const bannerUrl = `https://images.unsplash.com/photo-1557682250-33bd709cbe85?auto=format&fit=crop&w=1200&q=80`;
 
     const keys = generateRSAKeys();
-    const publicUrl = process.env["PUBLIC_URL"] || "https://hub.modelscript.org";
+    const publicUrl = process.env["PUBLIC_URL"] || "https://modelscript.net";
     const actorUrl = `${publicUrl}/users/${username}`;
     const inboxUrl = `${actorUrl}/inbox`;
     const outboxUrl = `${actorUrl}/outbox`;
@@ -349,7 +349,7 @@ export class BotOAuthRepository extends BaseRepository {
         `https://ui-avatars.com/api/?name=${encodeURIComponent(username)}&background=random&color=fff`;
       const bannerUrl = `https://images.unsplash.com/photo-1557682250-33bd709cbe85?auto=format&fit=crop&w=1200&q=80`;
 
-      const publicUrl = process.env["PUBLIC_URL"] || "https://hub.modelscript.org";
+      const publicUrl = process.env["PUBLIC_URL"] || "https://modelscript.net";
       const actorUrl = options?.actorUrl || `${publicUrl}/users/${username}`;
       const inboxUrl = `${actorUrl}/inbox`;
       const outboxUrl = `${actorUrl}/outbox`;

@@ -5,7 +5,7 @@ import type { DAEBuilder } from "@modelscript/runtime";
 import { readZipTextEntry } from "@modelscript/runtime/wasm_container.js";
 import { ArenaSimulator } from "@modelscript/simulate";
 import { LspContext } from "../lsp-context.js";
-import { flattenTargetClass } from "./simulationEndpoints.js";
+import { flattenTargetClassOrPolyglot } from "./simulationEndpoints.js";
 
 export function registerInteropEndpoints(context: LspContext) {
   context.connection.onRequest(
@@ -87,10 +87,14 @@ export function registerInteropEndpoints(context: LspContext) {
 
       if (!arena) {
         try {
-          const flatRes = flattenTargetClass(context, params.uri);
+          const flatRes = await flattenTargetClassOrPolyglot(context, params.uri);
           if ("error" in flatRes) {
             if (!instances || instances.length === 0) {
-              throw new Error("No Modelica classes found in the active document.");
+              throw new Error(
+                /\.(mo|mos|msim)($|\?|#)/i.test(params.uri)
+                  ? "No Modelica classes found in the active document."
+                  : flatRes.error,
+              );
             }
             throw new Error(flatRes.error);
           }

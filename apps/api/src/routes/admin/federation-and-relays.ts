@@ -577,7 +577,7 @@ export function createFederationAndRelaysRouter({ database }: AdminRouteContext)
 
     try {
       const parsedInbox = assertSafePublicUrl(inboxUrl);
-      const baseUrl = process.env["PUBLIC_URL"] || `${req.protocol}://${req.get("host") || "hub.modelscript.org"}`;
+      const baseUrl = process.env["PUBLIC_URL"] || `${req.protocol}://${req.get("host") || "modelscript.net"}`;
       const followActivityId = `${baseUrl}/relays/follow-${Date.now()}`;
       const relay = database.addFederationRelay(inboxUrl, actorUrl, followActivityId, initialState);
 
@@ -645,7 +645,7 @@ export function createFederationAndRelaysRouter({ database }: AdminRouteContext)
     try {
       if (!isFederationDisabled(database.getInstanceSettings())) {
         const parsedInbox = new URL(relay.inbox_url);
-        const baseUrl = process.env["PUBLIC_URL"] || `${req.protocol}://${req.get("host") || "hub.modelscript.org"}`;
+        const baseUrl = process.env["PUBLIC_URL"] || `${req.protocol}://${req.get("host") || "modelscript.net"}`;
         const undoId = `${baseUrl}/relays/undo-follow-${Date.now()}`;
         const undoActivity = {
           "@context": "https://www.w3.org/ns/activitystreams",

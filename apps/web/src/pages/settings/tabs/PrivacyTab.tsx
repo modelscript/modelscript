@@ -127,7 +127,7 @@ function isHubModelscriptUrl(urlStr: string): boolean {
 
 export function resolveLocalActorUrl(username: string, rawActorUrl?: string | null, currentOrigin?: string): string {
   const origin = stripTrailingSlashes(
-    currentOrigin || (typeof window !== "undefined" ? window.location.origin : "http://localhost:3001"),
+    currentOrigin || (typeof window !== "undefined" ? window.location.origin : "http://localhost:3000"),
   );
   const cleanUser = (username || "username").replace(/^@/, "");
   if (!rawActorUrl || !rawActorUrl.trim()) {
@@ -665,7 +665,7 @@ export const PrivacyTab: React.FC<PrivacyTabProps> = ({ subView = "privacy", onN
     }
   };
 
-  const origin = typeof window !== "undefined" ? window.location.origin : "http://localhost:3001";
+  const origin = typeof window !== "undefined" ? window.location.origin : "http://localhost:3000";
   const profileUrl = `${origin}/@${user?.username || "username"}`;
   const actorUrl = resolveLocalActorUrl(user?.username || "username", privacy.actor_url, origin);
   const relMeSnippet = `<a rel="me" href="${profileUrl}">@${user?.username || "username"} on ${brandName}</a>`;

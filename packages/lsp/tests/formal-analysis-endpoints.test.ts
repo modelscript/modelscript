@@ -146,14 +146,14 @@ action def SpeedGovernor {
       const vehicleSysml = `
 package VehicleSystem {
   port def TorquePort {
-    attribute torqueValue : Real;
+    attribute torqueValue : Real = 250.0;
   }
   port def ElectricalPort {
     attribute voltage : Real;
     attribute current : Real;
   }
   port def FuelPort {
-    attribute flowRate : Real;
+    attribute flowRate : Real = 0.5;
   }
   part def Engine {
     attribute horsePower : Real;
@@ -175,6 +175,8 @@ package VehicleSystem {
   part def BrakeSystem {
     attribute maxBrakingForce : Real;
     attribute absEnabled : Boolean;
+    attribute maxMass : Real = 1800.0;
+    attribute minRating : Integer = 5;
   }
   part def Wheel {
     attribute diameter : Real;

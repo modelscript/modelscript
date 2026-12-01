@@ -997,7 +997,9 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
     setMobileTab,
     setTreeVisible,
     setView,
+    currentView: view,
     viewDiagramEnum: View.DIAGRAM,
+    viewCodeEnum: View.CODE,
     initialSimulationVariables: props.initialSimulationVariables,
     initialStartTime: props.initialStartTime,
     initialStopTime: props.initialStopTime,
@@ -1775,6 +1777,9 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
       if (mobileTab === "code") {
         setTreeVisible(false);
         setView(View.CODE);
+        setShowResultsView(false);
+        setShowCadView(false);
+        setShowAnalysisView(false);
       } else if (mobileTab === "params") {
         setTreeVisible(true);
       } else {
@@ -1815,19 +1820,20 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
     }
   }, [isNarrow, mobileTab, props.embed, props.initialView, props.showLeftSidebar]);
 
-  const currentActiveView: "diagram" | "simulation" | "3d" | "inspector" | "studio" | "code" | "split" = showResultsView
-    ? "simulation"
-    : showCadView
-      ? "3d"
-      : showAnalysisView
-        ? isStudioActive
-          ? "studio"
-          : "inspector"
-        : view === View.CODE
-          ? "code"
-          : isSplit(view)
-            ? "split"
-            : "diagram";
+  const currentActiveView: "diagram" | "simulation" | "3d" | "inspector" | "studio" | "code" | "split" =
+    view === View.CODE
+      ? "code"
+      : showResultsView
+        ? "simulation"
+        : showCadView
+          ? "3d"
+          : showAnalysisView
+            ? isStudioActive
+              ? "studio"
+              : "inspector"
+            : isSplit(view)
+              ? "split"
+              : "diagram";
 
   const lastNotifiedViewRef = useRef<string | null>(null);
 

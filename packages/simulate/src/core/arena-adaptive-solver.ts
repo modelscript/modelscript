@@ -35,7 +35,7 @@ import type {
   SafetyViolationRecord,
   VectorStateDescriptor,
 } from "./arena-sim-types.js";
-import { computeArenaStateJacobianBandwidth, resolveArenaOutputIds } from "./arena-structural-reduction.js";
+import { computeArenaStateJacobianBandwidth, resolveArenaOutputs } from "./arena-structural-reduction.js";
 import type { ArenaAssertion } from "./simulation.js";
 import type { OnlineSTLMonitor, STLStepResult } from "./stl_monitor.js";
 
@@ -405,7 +405,7 @@ export function runArenaAdaptiveSimulation(
     y0[i] = valuesByStringId[stateStringIds[i] ?? -1] ?? 0;
   }
 
-  const outIds = resolveArenaOutputIds(host.arena, options?.outputStringIds ?? stateStringIds);
+  const { ids: outIds, signs: outSigns } = resolveArenaOutputs(host.arena, options?.outputStringIds ?? stateStringIds);
   const stateIdToIdx = new Map<number, number>();
   for (let i = 0; i < n; i++) {
     const sid = stateStringIds[i];
@@ -775,7 +775,7 @@ export function runArenaAdaptiveSimulation(
   if (!needsFullEnvReconstruction) {
     const numRows = rawResult.states.length;
     y_out = new Array(numRows);
-    if (outIds === stateStringIds) {
+    if (outIds === stateStringIds && !outSigns) {
       for (let rowIdx = 0; rowIdx < numRows; rowIdx++) {
         const row = rawResult.states[rowIdx]!;
         const fa = new Float64Array(n);
@@ -795,7 +795,8 @@ export function runArenaAdaptiveSimulation(
         const fa = new Float64Array(outLen);
         for (let i = 0; i < outLen; i++) {
           const sIdx = outStateIndices[i]!;
-          fa[i] = sIdx >= 0 ? (row[sIdx] ?? 0) : 0;
+          const raw = sIdx >= 0 ? (row[sIdx] ?? 0) : 0;
+          fa[i] = outSigns ? raw * outSigns[i]! : raw;
         }
         y_out[rowIdx] = fa;
       }
@@ -849,7 +850,8 @@ export function runArenaAdaptiveSimulation(
 
       const fa = new Float64Array(outIds.length);
       for (let i = 0; i < outIds.length; i++) {
-        fa[i] = valuesByStringId[outIds[i] ?? -1] ?? 0;
+        const raw = valuesByStringId[outIds[i] ?? -1] ?? 0;
+        fa[i] = outSigns ? raw * outSigns[i]! : raw;
       }
       return fa;
     });
@@ -950,7 +952,7 @@ export async function runArenaCvodeWasm(
   host.preValuesByStringId.set(valuesByStringId);
   const t = valuesByStringId[timeId] ?? 0;
   const n = stateStringIds.length;
-  const outIds = resolveArenaOutputIds(host.arena, options?.outputStringIds ?? stateStringIds);
+  const { ids: outIds, signs: outSigns } = resolveArenaOutputs(host.arena, options?.outputStringIds ?? stateStringIds);
   const outN = outIds.length;
 
   if (n === 0) {
@@ -964,7 +966,10 @@ export async function runArenaCvodeWasm(
     host.preValuesByStringId.set(valuesByStringId);
     resultT[0] = currentT;
     resultY[0] = new Float64Array(outN);
-    for (let i = 0; i < outN; i++) resultY[0][i] = valuesByStringId[outIds[i] as number] ?? 0;
+    for (let i = 0; i < outN; i++) {
+      const raw = valuesByStringId[outIds[i] as number] ?? 0;
+      resultY[0][i] = outSigns ? raw * outSigns[i]! : raw;
+    }
 
     for (let s = 1; s <= steps; s++) {
       currentT += step;
@@ -975,7 +980,10 @@ export async function runArenaCvodeWasm(
       host.preValuesByStringId.set(valuesByStringId);
       resultT[s] = currentT;
       resultY[s] = new Float64Array(outN);
-      for (let i = 0; i < outN; i++) resultY[s]![i] = valuesByStringId[outIds[i] as number] ?? 0;
+      for (let i = 0; i < outN; i++) {
+        const raw = valuesByStringId[outIds[i] as number] ?? 0;
+        resultY[s]![i] = outSigns ? raw * outSigns[i]! : raw;
+      }
     }
     return { t: Array.from(resultT), y: resultY.map((arr) => Array.from(arr)) };
   }
@@ -1033,100 +1041,102 @@ export async function runArenaCvodeWasm(
   let resultT = new Float64Array(steps + 1);
   let resultY: Float64Array[] = new Array(steps + 1);
 
-  resultT[0] = t;
-  host.evaluateBlocks(valuesByStringId);
-  host.evaluateDerivativeEquations(valuesByStringId);
-  const y0_out = new Float64Array(outN);
-  for (let i = 0; i < outN; i++) {
-    y0_out[i] = valuesByStringId[outIds[i] as number] ?? 0;
-  }
-  resultY[0] = y0_out;
-
-  let outIdx = 1;
-  let currentT = t;
-  for (let stepIdx = 1; stepIdx <= steps; stepIdx++) {
-    const targetT = t + stepIdx * step;
-    let reachedTarget = false;
-
-    let stepCount = 0;
-    while (!reachedTarget) {
-      if (options?.signal?.aborted) {
-        solver.dispose();
-        throw new Error("Simulation aborted");
-      }
-
-      const stepResult = solver.step(targetT);
-      const flag = stepResult.flag;
-      currentT = stepResult.t;
-
-      stepCount++;
-      if (stepCount > 1000) {
-        throw new Error(`Infinite loop detected at targetT=${targetT}, currentT=${currentT}, flag=${flag}`);
-      }
-
-      for (let i = 0; i < n; i++) {
-        valuesByStringId[stateStringIds[i] as number] = stepResult.y[i] ?? 0;
-      }
-      valuesByStringId[timeId] = currentT;
-
-      if (flag === 2) {
-        // CV_ROOT_RETURN
-        host.preValuesByStringId.set(valuesByStringId);
-        for (let i = 0; i < nEvents; i++) {
-          const ei = host.eventIndicators[i]!;
-          const val = evaluateArenaRuntime(host.arena, ei.exprId, valuesByStringId);
-          ei.prevValue = val;
-        }
-        host.processWhenClauses(valuesByStringId);
-        host.executeStateMachines(valuesByStringId);
-        host.evaluateBlocks(valuesByStringId);
-        host.evaluateDerivativeEquations(valuesByStringId);
-
-        const y_new = new Array<number>(n);
-        for (let i = 0; i < n; i++) y_new[i] = valuesByStringId[stateStringIds[i] as number] ?? 0;
-        solver.reinit(currentT, y_new);
-      }
-
-      if (flag < 0) {
-        solver.dispose();
-        throw new Error(`CVODE solver failed with flag ${flag} at t=${currentT}`);
-      }
-
-      if (currentT >= targetT - 1e-12) {
-        reachedTarget = true;
-      }
-    }
-
-    if (outIdx >= resultT.length) {
-      const newSize = resultT.length * 2;
-      const newT = new Float64Array(newSize);
-      newT.set(resultT);
-      resultT = newT;
-
-      const newY = new Array(newSize);
-      for (let i = 0; i < resultY.length; i++) newY[i] = resultY[i];
-      resultY = newY;
-    }
-
-    resultT[outIdx] = currentT;
-
-    // We must re-evaluate algebraic variables for the recorded state because
-    // the solver may have last evaluated the RHS at an intermediate or extrapolated time!
+  try {
+    resultT[0] = t;
     host.evaluateBlocks(valuesByStringId);
     host.evaluateDerivativeEquations(valuesByStringId);
-
-    const step_y = new Float64Array(outN);
+    const y0_out = new Float64Array(outN);
     for (let i = 0; i < outN; i++) {
-      step_y[i] = valuesByStringId[outIds[i] as number] ?? 0;
+      const raw = valuesByStringId[outIds[i] as number] ?? 0;
+      y0_out[i] = outSigns ? raw * outSigns[i]! : raw;
     }
-    resultY[outIdx] = step_y;
-    outIdx++;
+    resultY[0] = y0_out;
+
+    let outIdx = 1;
+    let currentT = t;
+    for (let stepIdx = 1; stepIdx <= steps; stepIdx++) {
+      const targetT = t + stepIdx * step;
+      let reachedTarget = false;
+
+      let stepCount = 0;
+      while (!reachedTarget) {
+        if (options?.signal?.aborted) {
+          throw new Error("Simulation aborted");
+        }
+
+        const stepResult = solver.step(targetT);
+        const flag = stepResult.flag;
+        currentT = stepResult.t;
+
+        stepCount++;
+        if (stepCount > 1000) {
+          throw new Error(`Infinite loop detected at targetT=${targetT}, currentT=${currentT}, flag=${flag}`);
+        }
+
+        for (let i = 0; i < n; i++) {
+          valuesByStringId[stateStringIds[i] as number] = stepResult.y[i] ?? 0;
+        }
+        valuesByStringId[timeId] = currentT;
+
+        if (flag === 2) {
+          // CV_ROOT_RETURN
+          host.preValuesByStringId.set(valuesByStringId);
+          for (let i = 0; i < nEvents; i++) {
+            const ei = host.eventIndicators[i]!;
+            const val = evaluateArenaRuntime(host.arena, ei.exprId, valuesByStringId);
+            ei.prevValue = val;
+          }
+          host.processWhenClauses(valuesByStringId);
+          host.executeStateMachines(valuesByStringId);
+          host.evaluateBlocks(valuesByStringId);
+          host.evaluateDerivativeEquations(valuesByStringId);
+
+          const y_new = new Array<number>(n);
+          for (let i = 0; i < n; i++) y_new[i] = valuesByStringId[stateStringIds[i] as number] ?? 0;
+          solver.reinit(currentT, y_new);
+        }
+
+        if (flag < 0) {
+          throw new Error(`CVODE solver failed with flag ${flag} at t=${currentT}`);
+        }
+
+        if (currentT >= targetT - 1e-12) {
+          reachedTarget = true;
+        }
+      }
+
+      if (outIdx >= resultT.length) {
+        const newSize = resultT.length * 2;
+        const newT = new Float64Array(newSize);
+        newT.set(resultT);
+        resultT = newT;
+
+        const newY = new Array(newSize);
+        for (let i = 0; i < resultY.length; i++) newY[i] = resultY[i];
+        resultY = newY;
+      }
+
+      resultT[outIdx] = currentT;
+
+      // We must re-evaluate algebraic variables for the recorded state because
+      // the solver may have last evaluated the RHS at an intermediate or extrapolated time!
+      host.evaluateBlocks(valuesByStringId);
+      host.evaluateDerivativeEquations(valuesByStringId);
+
+      const step_y = new Float64Array(outN);
+      for (let i = 0; i < outN; i++) {
+        const raw = valuesByStringId[outIds[i] as number] ?? 0;
+        step_y[i] = outSigns ? raw * outSigns[i]! : raw;
+      }
+      resultY[outIdx] = step_y;
+      outIdx++;
+    }
+
+    return {
+      t: Array.from(resultT.subarray(0, outIdx)),
+      y: resultY.slice(0, outIdx).map((arr) => Array.from(arr)),
+    };
+  } finally {
+    solver.dispose();
   }
-
-  solver.dispose();
-
-  return {
-    t: Array.from(resultT.subarray(0, outIdx)),
-    y: resultY.slice(0, outIdx).map((arr) => Array.from(arr)),
-  };
 }

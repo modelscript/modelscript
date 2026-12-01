@@ -1,4 +1,4 @@
-name: ansatz/cantilever-sensor-bracket
+name: modelscript/cantilever-sensor-bracket
 version: "1.0.0"
 description: "Single-turn parametric 3D CAD RLVR environment: cantilever optical sensor bracket with hidden keep-out obstacle clearance, manifold integrity, volume budget, and GD&T tolerances."
 license: AGPL-3.0-or-later

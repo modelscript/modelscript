@@ -32,6 +32,18 @@ import { enforceExportCompliance } from "../util/compliance.js";
 
 const PHYSICS_CACHE_DIR = path.join(process.cwd(), "data", "physics-cache");
 const PHYSICS_UPLOAD_DIR = path.join(PHYSICS_CACHE_DIR, "uploads");
+const DEFAULT_PHYSICS_CACHE_MAX_ENTRIES = 500;
+const DEFAULT_PHYSICS_CACHE_MAX_BYTES = 2 * 1024 * 1024 * 1024; // 2 GiB
+
+function getPhysicsCacheLimits(): { maxEntries: number; maxBytes: number } {
+  const envEntries = Number(process.env["PHYSICS_CACHE_MAX_ENTRIES"]);
+  const envBytes = Number(process.env["PHYSICS_CACHE_MAX_BYTES"]);
+  return {
+    maxEntries:
+      Number.isFinite(envEntries) && envEntries > 0 ? Math.floor(envEntries) : DEFAULT_PHYSICS_CACHE_MAX_ENTRIES,
+    maxBytes: Number.isFinite(envBytes) && envBytes > 0 ? Math.floor(envBytes) : DEFAULT_PHYSICS_CACHE_MAX_BYTES,
+  };
+}
 
 /** Ensure cache directories exist. */
 function ensureCacheDir(): void {
@@ -46,6 +58,81 @@ function ensureCacheDir(): void {
 /** Compute SHA-256 hash of a buffer. */
 function sha256(data: Buffer): string {
   return crypto.createHash("sha256").update(data).digest("hex");
+}
+
+/** Compute SHA-256 hash of a file by streaming chunks from disk. */
+async function sha256FileStream(filePath: string): Promise<string> {
+  const hash = crypto.createHash("sha256");
+  for await (const chunk of fs.createReadStream(filePath)) {
+    hash.update(chunk);
+  }
+  return hash.digest("hex");
+}
+
+async function computeDirectorySizeBytes(dirPath: string): Promise<{ sizeBytes: number; mtimeMs: number }> {
+  let sizeBytes = 0;
+  let mtimeMs = 0;
+  try {
+    const dirStat = await fs.promises.stat(dirPath);
+    mtimeMs = dirStat.mtimeMs;
+    const entries = await fs.promises.readdir(dirPath, { withFileTypes: true });
+    for (const entry of entries) {
+      const fullPath = path.join(dirPath, entry.name);
+      if (entry.isDirectory()) {
+        const sub = await computeDirectorySizeBytes(fullPath);
+        sizeBytes += sub.sizeBytes;
+        if (sub.mtimeMs > mtimeMs) mtimeMs = sub.mtimeMs;
+      } else if (entry.isFile()) {
+        const st = await fs.promises.stat(fullPath);
+        sizeBytes += st.size;
+        if (st.mtimeMs > mtimeMs) mtimeMs = st.mtimeMs;
+      }
+    }
+  } catch {
+    // Ignore transient stat/readdir failures
+  }
+  return { sizeBytes, mtimeMs };
+}
+
+/** Evict oldest geometry cache entries when file count or disk quota exceeds limits. */
+async function evictPhysicsCacheIfNeeded(preserveHashDir?: string): Promise<void> {
+  const { maxEntries, maxBytes } = getPhysicsCacheLimits();
+  let dirents: fs.Dirent[];
+  try {
+    dirents = await fs.promises.readdir(PHYSICS_CACHE_DIR, { withFileTypes: true });
+  } catch {
+    return;
+  }
+
+  const candidates: Array<{ dirPath: string; sizeBytes: number; mtimeMs: number }> = [];
+  let totalBytes = 0;
+  for (const d of dirents) {
+    if (!d.isDirectory() || d.name === "uploads") continue;
+    const dirPath = path.join(PHYSICS_CACHE_DIR, d.name);
+    const stats = await computeDirectorySizeBytes(dirPath);
+    totalBytes += stats.sizeBytes;
+    if (preserveHashDir && path.resolve(dirPath) === path.resolve(preserveHashDir)) {
+      continue;
+    }
+    candidates.push({ dirPath, ...stats });
+  }
+
+  let totalEntries = candidates.length + (preserveHashDir ? 1 : 0);
+  if (totalEntries <= maxEntries && totalBytes <= maxBytes) {
+    return;
+  }
+
+  candidates.sort((a, b) => a.mtimeMs - b.mtimeMs);
+  for (const entry of candidates) {
+    if (totalEntries <= maxEntries && totalBytes <= maxBytes) break;
+    try {
+      await fs.promises.rm(entry.dirPath, { recursive: true, force: true });
+      totalEntries -= 1;
+      totalBytes = Math.max(0, totalBytes - entry.sizeBytes);
+    } catch {
+      // Best-effort cache eviction
+    }
+  }
 }
 
 /** Sanitize and validate a SHA-256 or hex hash string. */
@@ -97,7 +184,7 @@ export function physicsRouter(jobQueue: JobQueue, database: LibraryDatabase): Ro
 
   // ── Upload .step geometry with CAS deduplication ──
 
-  router.post("/physics/upload", upload.single("file"), (req, res) => {
+  router.post("/physics/upload", upload.single("file"), async (req, res) => {
     const tmpPath = getSafePhysicsUploadPath(req.file?.path);
     try {
       if (process.env["NODE_ENV"] === "production" && !req.user) {
@@ -107,8 +194,11 @@ export function physicsRouter(jobQueue: JobQueue, database: LibraryDatabase): Ro
         return res.status(400).json({ error: "No file uploaded or invalid file path." });
       }
 
-      const fileBuffer = req.file.buffer ?? (tmpPath ? fs.readFileSync(tmpPath) : Buffer.alloc(0));
-      const hash = sha256(fileBuffer);
+      const hash = req.file.buffer
+        ? sha256(req.file.buffer)
+        : tmpPath
+          ? await sha256FileStream(tmpPath)
+          : sha256(Buffer.alloc(0));
       const cachedPath = geometryCachePath(hash);
 
       if (fs.existsSync(cachedPath)) {
@@ -116,15 +206,27 @@ export function physicsRouter(jobQueue: JobQueue, database: LibraryDatabase): Ro
       }
 
       const dir = path.dirname(cachedPath);
-      fs.mkdirSync(dir, { recursive: true });
-      fs.writeFileSync(cachedPath, fileBuffer);
+      await fs.promises.mkdir(dir, { recursive: true });
+      if (req.file.buffer) {
+        await fs.promises.writeFile(cachedPath, req.file.buffer);
+      } else if (tmpPath) {
+        try {
+          await fs.promises.rename(tmpPath, cachedPath);
+        } catch {
+          await fs.promises.copyFile(tmpPath, cachedPath);
+        }
+      } else {
+        await fs.promises.writeFile(cachedPath, Buffer.alloc(0));
+      }
+
+      await evictPhysicsCacheIfNeeded(dir);
 
       res.json({ hash, cached: false, message: "Geometry uploaded and cached." });
       return;
     } finally {
       if (tmpPath) {
         try {
-          if (fs.existsSync(tmpPath)) fs.unlinkSync(tmpPath);
+          if (fs.existsSync(tmpPath)) await fs.promises.unlink(tmpPath);
         } catch {
           // Best-effort cleanup of temporary upload file
         }
@@ -392,6 +494,7 @@ export function physicsRouter(jobQueue: JobQueue, database: LibraryDatabase): Ro
             costCredits: usage.costCredits,
           };
           fs.writeFileSync(cachedScalars, JSON.stringify(scalars, null, 2), "utf8");
+          void evictPhysicsCacheIfNeeded(path.dirname(cachedGeometry));
 
           database.updateJobStepStatus(currentStepId, "SUCCESS");
           completeComputeJob({

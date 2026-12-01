@@ -205,12 +205,19 @@ describe("Sketch UI/UX Polish, Design Tokens & High-Precision Properties Inspect
     );
   });
 
+  const readVisualizerPaneBundle = () => {
+    const panelsDir = path.resolve(import.meta.dirname, "../../../packages/editor/src/workbench/panels");
+    return [
+      "EditorVisualizerPane.tsx",
+      "visualizer/VisualizerFloatingToolbar.tsx",
+      "visualizer/DiagramCanvasOverlays.tsx",
+    ]
+      .map((f) => fs.readFileSync(path.join(panelsDir, f), "utf-8"))
+      .join("\n");
+  };
+
   it("verifies EditorVisualizerPane uses design tokens for model tabs, dividers, palettes, and breadcrumbs", () => {
-    const vizPath = path.resolve(
-      import.meta.dirname,
-      "../../../packages/editor/src/workbench/panels/EditorVisualizerPane.tsx",
-    );
-    const vizContent = fs.readFileSync(vizPath, "utf-8");
+    const vizContent = readVisualizerPaneBundle();
 
     assert.ok(vizContent.includes("var(--ms-brand,"), "Nested model switcher tabs must use --ms-brand token");
     assert.ok(
@@ -321,12 +328,8 @@ describe("Sketch UI/UX Polish, Design Tokens & High-Precision Properties Inspect
 
   it("verifies Canvas Zoom Controls, preset levels, and DiagramEditor scale listeners", () => {
     const diagramPath = path.resolve(import.meta.dirname, "../../../packages/editor/src/workbench/Diagram.tsx");
-    const panePath = path.resolve(
-      import.meta.dirname,
-      "../../../packages/editor/src/workbench/panels/EditorVisualizerPane.tsx",
-    );
     const diagramContent = fs.readFileSync(diagramPath, "utf-8");
-    const paneContent = fs.readFileSync(panePath, "utf-8");
+    const paneContent = readVisualizerPaneBundle();
 
     assert.ok(
       diagramContent.includes("zoomIn:") &&
@@ -363,8 +366,8 @@ describe("Sketch UI/UX Polish, Design Tokens & High-Precision Properties Inspect
       "EditorVisualizerPane zoom buttons and dropdown presets must invoke effectiveDiagramRef zoom methods",
     );
     assert.ok(
-      paneContent.includes("modelscript-menu-item") &&
-        paneContent.includes("modelscript-toolbar-btn") &&
+      paneContent.includes("editor-menu-item") &&
+        paneContent.includes("editor-toolbar-btn") &&
         paneContent.includes("rgba(255, 255, 255, 0.08)") &&
         paneContent.includes("rgba(0, 0, 0, 0.06)"),
       "EditorVisualizerPane zoom controls and dropdown menu must include hover background styling",
@@ -372,7 +375,7 @@ describe("Sketch UI/UX Polish, Design Tokens & High-Precision Properties Inspect
     const cssPath = path.resolve(import.meta.dirname, "../../../packages/editor/src/workbench/modelscript-editor.css");
     const cssContent = fs.readFileSync(cssPath, "utf-8");
     assert.ok(
-      cssContent.includes(".modelscript-menu-item:hover") && cssContent.includes(".modelscript-toolbar-btn:hover"),
+      cssContent.includes(".editor-menu-item:hover") && cssContent.includes(".editor-toolbar-btn:hover"),
       "modelscript-editor.css must include hover background styles for menu items and toolbar buttons",
     );
   });
@@ -397,11 +400,7 @@ describe("Sketch UI/UX Polish, Design Tokens & High-Precision Properties Inspect
   };
 
   it("verifies Undo / Redo visual history buttons and canvas keyboard shortcut wiring", () => {
-    const panePath = path.resolve(
-      import.meta.dirname,
-      "../../../packages/editor/src/workbench/panels/EditorVisualizerPane.tsx",
-    );
-    const paneContent = fs.readFileSync(panePath, "utf-8");
+    const paneContent = readVisualizerPaneBundle();
     const indexContent = readDiagramBundle();
 
     assert.ok(
@@ -434,15 +433,11 @@ describe("Sketch UI/UX Polish, Design Tokens & High-Precision Properties Inspect
   it("verifies Component Rotation via 'R' key, alignment HUD, and subheader button", () => {
     const alignPath = path.resolve(import.meta.dirname, "../../../packages/diagram/src/alignment.ts");
     const diagramPath = path.resolve(import.meta.dirname, "../../../packages/editor/src/workbench/Diagram.tsx");
-    const panePath = path.resolve(
-      import.meta.dirname,
-      "../../../packages/editor/src/workbench/panels/EditorVisualizerPane.tsx",
-    );
 
     const alignContent = fs.readFileSync(alignPath, "utf-8");
     const indexContent = readDiagramBundle();
     const diagramContent = fs.readFileSync(diagramPath, "utf-8");
-    const paneContent = fs.readFileSync(panePath, "utf-8");
+    const paneContent = readVisualizerPaneBundle();
 
     assert.ok(
       alignContent.includes("rotate-cw") && alignContent.includes("Rotate 90° Clockwise (R)"),
@@ -461,14 +456,10 @@ describe("Sketch UI/UX Polish, Design Tokens & High-Precision Properties Inspect
 
   it("verifies Minimap HUD uses design tokens, toggle API, and subheader button", () => {
     const minimapPath = path.resolve(import.meta.dirname, "../../../packages/diagram/src/minimap.ts");
-    const panePath = path.resolve(
-      import.meta.dirname,
-      "../../../packages/editor/src/workbench/panels/EditorVisualizerPane.tsx",
-    );
 
     const minimapContent = fs.readFileSync(minimapPath, "utf-8");
     const indexContent = readDiagramBundle();
-    const paneContent = fs.readFileSync(panePath, "utf-8");
+    const paneContent = readVisualizerPaneBundle();
 
     assert.ok(
       minimapContent.includes("var(--ms-surface-glass") && minimapContent.includes('backdropFilter = "blur(12px)"'),
@@ -531,14 +522,10 @@ describe("Sketch UI/UX Polish, Design Tokens & High-Precision Properties Inspect
 
   it("verifies Canvas Grid Display Modes and Snap-to-Grid Customization", () => {
     const diagramPath = path.resolve(import.meta.dirname, "../../../packages/editor/src/workbench/Diagram.tsx");
-    const panePath = path.resolve(
-      import.meta.dirname,
-      "../../../packages/editor/src/workbench/panels/EditorVisualizerPane.tsx",
-    );
 
     const indexContent = readDiagramBundle();
     const diagramContent = fs.readFileSync(diagramPath, "utf-8");
-    const paneContent = fs.readFileSync(panePath, "utf-8");
+    const paneContent = readVisualizerPaneBundle();
 
     assert.ok(
       indexContent.includes("setDiagramGrid") &&

@@ -64,6 +64,20 @@ else
   fi
 fi
 
+# Verify SHA-256 checksum sidecar before modifying any live container/volume state
+if [ -f "${TARGET_FILE}.sha256" ]; then
+  echo "==> Verifying SHA-256 checksum sidecar for $(basename "${TARGET_FILE}")..."
+  EXPECTED_SHA="$(awk '{print $1}' "${TARGET_FILE}.sha256" | tr -d '[:space:]')"
+  ACTUAL_SHA="$(sha256sum "${TARGET_FILE}" | awk '{print $1}')"
+  if [ -z "${EXPECTED_SHA}" ] || [ "${EXPECTED_SHA}" != "${ACTUAL_SHA}" ]; then
+    echo "ERROR: SHA-256 checksum verification failed for ${TARGET_FILE}!"
+    echo "  Expected: ${EXPECTED_SHA}"
+    echo "  Actual:   ${ACTUAL_SHA}"
+    exit 1
+  fi
+  echo "    ✓ SHA-256 checksum verified (${ACTUAL_SHA:0:12}...)."
+fi
+
 echo "==> Initiating database restore from $(basename "${TARGET_FILE}")..."
 
 # Step 1: Pre-restore safety snapshot of the currently live data
@@ -82,7 +96,10 @@ ${COMPOSE_CMD} stop api || true
 
 # Step 3: Locate active volume mount
 echo "    [3/5] Locating api-data volume mount..."
-VOLUME_NAME="$(${COMPOSE_CMD} config --volumes 2>/dev/null | grep 'api-data' || echo 'modelscript_api-data')"
+VOLUME_NAME="$(docker volume ls --filter "label=com.docker.compose.volume=api-data" --format '{{.Name}}' 2>/dev/null | head -n1 || true)"
+if [ -z "${VOLUME_NAME}" ]; then
+  VOLUME_NAME="modelscript_api-data"
+fi
 VOLUME_PATH="$(docker volume inspect "${VOLUME_NAME}" --format '{{.Mountpoint}}' 2>/dev/null || docker volume inspect api-data --format '{{.Mountpoint}}' 2>/dev/null || true)"
 
 if [ -z "${VOLUME_PATH}" ] || [ ! -d "${VOLUME_PATH}" ]; then
@@ -95,7 +112,7 @@ echo "    [4/5] Restoring database to ${VOLUME_PATH}/modelscript.db..."
 cp -p "${TARGET_FILE}" "${VOLUME_PATH}/modelscript.db"
 # Remove stale write-ahead log & shared memory files so SQLite re-opens cleanly
 rm -f "${VOLUME_PATH}/modelscript.db-wal" "${VOLUME_PATH}/modelscript.db-shm"
-chmod 644 "${VOLUME_PATH}/modelscript.db"
+chmod 600 "${VOLUME_PATH}/modelscript.db"
 chown 1000:1000 "${VOLUME_PATH}/modelscript.db" 2>/dev/null || true
 
 # Step 5: Restart API service and verify health
@@ -104,7 +121,7 @@ ${COMPOSE_CMD} up -d --wait api
 
 HEALTHY=false
 for i in $(seq 1 15); do
-  if curl --fail --silent --show-error http://127.0.0.1:3000/health >/dev/null 2>&1; then
+  if curl --fail --silent --show-error http://127.0.0.1:3001/health/ready >/dev/null 2>&1; then
     HEALTHY=true
     break
   fi

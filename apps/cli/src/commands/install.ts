@@ -544,7 +544,7 @@ export const Install: CommandModule<{}, InstallArgs> = {
           ? pkgName.split("/").map(encodeURIComponent).join("/")
           : encodeURIComponent(pkgName);
         try {
-          const res = await fetch(`${API_URL}/api/v1/libraries/${pPath}`, { headers });
+          const res = await fetch(`${API_URL}/api/v1/packages/${pPath}`, { headers });
           if (!res.ok) return localVersions;
           const data = (await res.json()) as {
             versions?: (string | { version: string })[] | undefined;
@@ -614,7 +614,7 @@ export const Install: CommandModule<{}, InstallArgs> = {
           ? pkgName.split("/").map(encodeURIComponent).join("/")
           : encodeURIComponent(pkgName);
         try {
-          const res = await fetch(`${API_URL}/api/v1/libraries/${pPath}/${encodeURIComponent(ver)}`, { headers });
+          const res = await fetch(`${API_URL}/api/v1/packages/${pPath}/${encodeURIComponent(ver)}`, { headers });
           if (!res.ok) return null;
           return (await res.json()) as Awaited<ReturnType<PackageVersionProvider["getManifest"]>>;
         } catch {
@@ -626,7 +626,7 @@ export const Install: CommandModule<{}, InstallArgs> = {
           ? pkgName.split("/").map(encodeURIComponent).join("/")
           : encodeURIComponent(pkgName);
         try {
-          const res = await fetch(`${API_URL}/api/v1/libraries/${pPath}`, { headers });
+          const res = await fetch(`${API_URL}/api/v1/packages/${pPath}`, { headers });
           if (!res.ok) return [];
           const data = (await res.json()) as { releases?: import("../solver/solver.js").PackageReleaseMetadata[] };
           return Array.isArray(data.releases) ? data.releases : [];
@@ -691,7 +691,7 @@ export const Install: CommandModule<{}, InstallArgs> = {
       const packagePath = pkgName.startsWith("@")
         ? pkgName.split("/").map(encodeURIComponent).join("/")
         : encodeURIComponent(pkgName);
-      const downloadUrl = `${API_URL}/api/v1/libraries/${packagePath}/${encodeURIComponent(resolvedVersion)}/download${args.allowYanked ? "?allowYanked=true" : ""}`;
+      const downloadUrl = `${API_URL}/api/v1/packages/${packagePath}/${encodeURIComponent(resolvedVersion)}/download${args.allowYanked ? "?allowYanked=true" : ""}`;
 
       try {
         const currentLock = lockfile || readLockfile(cwd);
@@ -856,7 +856,7 @@ export const Install: CommandModule<{}, InstallArgs> = {
           !existsSync(destIndexFile)
         ) {
           let cachedBinaryIndex = false;
-          const msidxUrl = `${API_URL}/api/v1/libraries/${packagePath}/${encodeURIComponent(resolvedVersion)}/index.msidx`;
+          const msidxUrl = `${API_URL}/api/v1/packages/${packagePath}/${encodeURIComponent(resolvedVersion)}/index.msidx`;
           try {
             const msidxRes = await fetch(msidxUrl, { headers });
             if (msidxRes.ok) {
@@ -877,7 +877,7 @@ export const Install: CommandModule<{}, InstallArgs> = {
           }
 
           if (!cachedBinaryIndex) {
-            const indexUrl = `${API_URL}/api/v1/libraries/${packagePath}/${encodeURIComponent(resolvedVersion)}/salsa-index.db`;
+            const indexUrl = `${API_URL}/api/v1/packages/${packagePath}/${encodeURIComponent(resolvedVersion)}/salsa-index.db`;
             try {
               const idxRes = await fetch(indexUrl, { headers });
               if (idxRes.ok) {

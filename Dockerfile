@@ -1,6 +1,6 @@
 # ==============================================================================
 # Unified multi-stage Dockerfile for ModelScript & ModelScript Network services.
-# Named targets: api-ee (api), api-ce, web, cli-ee (cli), cli-ce, appliance.
+# Named targets: api-ee (api), api-ce, web, web-flagship, cli-ee (cli), cli-ce, appliance.
 # Usage: docker compose build (targets configured in docker-compose.yml)
 #
 # Optimization: Set PREBUILT=true when the build context already contains
@@ -21,7 +21,6 @@ COPY package.json pnpm-lock.yaml pnpm-workspace.yaml .npmrc ./
 
 # Apps & Enterprise Edition manifests
 COPY apps/api/package.json apps/api/
-COPY apps/blog/package.json apps/blog/
 COPY apps/cli/package.json apps/cli/
 COPY apps/docs/package.json apps/docs/
 COPY apps/ide/github-fs/package.json apps/ide/github-fs/
@@ -304,7 +303,7 @@ COPY --from=build-ide --chown=node:node /app/apps/ide/github-fs apps/ide/github-
 COPY --from=download-model --chown=node:node /app/apps/ide/models apps/ide/models
 RUN rm -rf /app/ee /app/node_modules/@modelscript/ee
 USER node
-EXPOSE 3000
+EXPOSE 3001
 ENV NODE_ENV=production \
     MSX_EDITION=ce \
     DATA_DIR=/app/apps/api/data \
@@ -313,7 +312,7 @@ ENV NODE_ENV=production \
     GIT_CACHE_DIR=/app/apps/api/data/git-cache \
     STATIC_IDE_DIR=/app/apps/ide/dist
 HEALTHCHECK --interval=15s --timeout=5s --start-period=10s --retries=3 \
-  CMD wget --quiet --tries=1 --spider http://localhost:3000/health || exit 1
+  CMD wget --quiet --tries=1 --spider http://localhost:3001/health || exit 1
 CMD ["node", "apps/api/dist/main.js"]
 
 # ---- Enterprise Edition API (bundles /app/ee with Ed25519 license enforcement) ----
@@ -337,7 +336,7 @@ COPY --from=build-ide --chown=node:node /app/apps/ide/vscode-web apps/ide/vscode
 COPY --from=build-ide --chown=node:node /app/apps/ide/github-fs apps/ide/github-fs
 COPY --from=download-model --chown=node:node /app/apps/ide/models apps/ide/models
 USER node
-EXPOSE 3000
+EXPOSE 3001
 ENV NODE_ENV=production \
     MSX_EDITION=ee \
     MSX_LICENSE_ENFORCE=true \
@@ -347,43 +346,56 @@ ENV NODE_ENV=production \
     GIT_CACHE_DIR=/app/apps/api/data/git-cache \
     STATIC_IDE_DIR=/app/apps/ide/dist
 HEALTHCHECK --interval=15s --timeout=5s --start-period=10s --retries=3 \
-  CMD wget --quiet --tries=1 --spider http://localhost:3000/health || exit 1
+  CMD wget --quiet --tries=1 --spider http://localhost:3001/health || exit 1
 CMD ["node", "apps/api/dist/main.js"]
 
 FROM api-ee AS api
 
 # ==============================================================================
-# Web, Unified Documentation Portal (modelscript.org) & Blog (blog.modelscript.org)
+# Web SPA (Platform-only for local / federated / corporate) &
+# Flagship Web + Unified Docs/Landing/Blog Portal (modelscript.org + modelscript.net)
 # ==============================================================================
 FROM deps AS build-web-false
-RUN apk add --no-cache chromium ttf-freefont
 COPY scripts scripts
 COPY packages packages
 COPY languages languages
-COPY apps/blog apps/blog
-COPY apps/docs apps/docs
 COPY apps/web apps/web
-RUN npx nx run-many -t build --projects=@modelscript/web,@modelscript/docs,@modelscript/blog \
-    && pnpm --filter @modelscript/docs run build:pdf \
-    && cp apps/docs/docs/public/modelscript-reference-manual.pdf apps/docs/docs/.vitepress/dist/modelscript-reference-manual.pdf
-
+RUN npx nx run @modelscript/web:build
 
 FROM alpine:3.21 AS build-web-true
 WORKDIR /app
 COPY apps/web/dist apps/web/dist
-COPY apps/docs/docs/.vitepress/dist apps/docs/docs/.vitepress/dist
-COPY apps/blog/blog/.vitepress/dist apps/blog/blog/.vitepress/dist
 
 FROM build-web-${PREBUILT} AS build-web
 
+# Platform-only Web SPA image (local / federated / corporate — jumps straight into social platform)
 FROM nginx:alpine AS web
 COPY --from=build-web /app/apps/web/dist /usr/share/nginx/html
-COPY --from=build-web /app/apps/docs/docs/.vitepress/dist /usr/share/nginx/docs
-COPY --from=build-web /app/apps/blog/blog/.vitepress/dist /usr/share/nginx/blog
 COPY apps/web/nginx.conf /etc/nginx/conf.d/default.conf
 EXPOSE 80
 HEALTHCHECK --interval=15s --timeout=5s --start-period=5s --retries=3 \
   CMD wget --quiet --tries=1 --spider http://localhost/healthz || exit 1
+
+# Flagship Docs / Landing Page / Blog build (ONLY built for flagship web-flagship target)
+FROM deps AS build-docs-false
+RUN apk add --no-cache chromium ttf-freefont
+COPY scripts scripts
+COPY packages packages
+COPY languages languages
+COPY apps/docs apps/docs
+RUN npx nx run @modelscript/docs:build \
+    && pnpm --filter @modelscript/docs run build:pdf \
+    && cp apps/docs/docs/public/modelscript-reference-manual.pdf apps/docs/docs/.vitepress/dist/modelscript-reference-manual.pdf
+
+FROM alpine:3.21 AS build-docs-true
+WORKDIR /app
+COPY apps/docs/docs/.vitepress/dist apps/docs/docs/.vitepress/dist
+
+FROM build-docs-${PREBUILT} AS build-docs
+
+# Flagship Web image (serves landing page/docs/blog on modelscript.org & social platform/registry on modelscript.net)
+FROM web AS web-flagship
+COPY --from=build-docs /app/apps/docs/docs/.vitepress/dist /usr/share/nginx/docs
 
 # ==============================================================================
 # CLI / GitLab CI Runner (Enterprise Edition & Community Edition targets)
@@ -460,9 +472,8 @@ COPY --from=build-api --chown=node:node /app/apps/api apps/api
 COPY --chown=node:node apps/web/public/avatars apps/api/public/avatars
 COPY --chown=node:node apps/web/public/banners apps/api/public/banners
 
-# Copy pre-compiled Web SPA assets, Unified Docs SSG, and IDE workbench
+# Copy pre-compiled Web SPA assets and IDE workbench (corporate appliance jumps straight into platform)
 COPY --from=build-web --chown=node:node /app/apps/web/dist apps/web/dist
-COPY --from=build-web --chown=node:node /app/apps/docs/docs/.vitepress/dist apps/docs/docs/.vitepress/dist
 COPY --from=build-ide --chown=node:node /app/apps/ide/dist apps/ide/dist
 COPY --from=build-ide --chown=node:node /app/apps/ide/vscode-web apps/ide/vscode-web
 COPY --from=build-ide --chown=node:node /app/apps/ide/github-fs apps/ide/github-fs
@@ -477,12 +488,13 @@ ENV NODE_ENV=production \
     MSX_LICENSE_ENFORCE=true \
     ENTERPRISE_APPLIANCE=true \
     AIRGAP_ENFORCED=true \
+    DEPLOYMENT_PRESET=enterprise \
+    MODELSCRIPT_TIER=enterprise \
     DATA_DIR=/app/apps/api/data \
     DB_PATH=/app/apps/api/data/modelscript.db \
     STORAGE_DIR=/app/apps/api/data/libraries \
     GIT_CACHE_DIR=/app/apps/api/data/git-cache \
     STATIC_WEB_DIR=/app/apps/web/dist \
-    STATIC_DOCS_DIR=/app/apps/docs/docs/.vitepress/dist \
     STATIC_IDE_DIR=/app/apps/ide/dist \
     NODE_OPTIONS="--max-old-space-size=4096"
 

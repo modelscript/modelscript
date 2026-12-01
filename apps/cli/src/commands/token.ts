@@ -10,17 +10,20 @@ interface TokenCreateArgs {
   expires?: number | undefined;
   cidr?: string | undefined;
   ipAllowlist?: string | undefined;
+  apiUrl?: string | undefined;
   registry?: string | undefined;
   json?: boolean | undefined;
 }
 
 interface TokenListArgs {
+  apiUrl?: string | undefined;
   registry?: string | undefined;
   json?: boolean | undefined;
 }
 
 interface TokenRevokeArgs {
   id: number;
+  apiUrl?: string | undefined;
   registry?: string | undefined;
   json?: boolean | undefined;
 }
@@ -93,9 +96,9 @@ export const Token: CommandModule = {
               describe: "IP address or CIDR subnet restriction (e.g. '192.168.1.0/24', '10.0.0.1')",
               type: "string",
             })
-            .option("registry", {
-              alias: "r",
-              describe: "Registry API URL",
+            .option("api-url", {
+              alias: ["r", "registry"],
+              describe: "ModelScript API URL",
               type: "string",
             })
             .option("json", {
@@ -112,9 +115,9 @@ export const Token: CommandModule = {
         "List all active personal access tokens for the authenticated user",
         (y) =>
           y
-            .option("registry", {
-              alias: "r",
-              describe: "Registry API URL",
+            .option("api-url", {
+              alias: ["r", "registry"],
+              describe: "ModelScript API URL",
               type: "string",
             })
             .option("json", {
@@ -136,9 +139,9 @@ export const Token: CommandModule = {
               type: "number",
               demandOption: true,
             })
-            .option("registry", {
-              alias: "r",
-              describe: "Registry API URL",
+            .option("api-url", {
+              alias: ["r", "registry"],
+              describe: "ModelScript API URL",
               type: "string",
             })
             .option("json", {
@@ -162,7 +165,7 @@ async function handleCreateToken(args: TokenCreateArgs): Promise<void> {
     process.exit(1);
   }
 
-  const apiUrl = (args.registry || getApiUrl()).replace(/\/+$/, "");
+  const apiUrl = (args.apiUrl || args.registry || getApiUrl()).replace(/\/+$/, "");
   const scopes = Array.isArray(args.scope) ? args.scope : [args.scope || "packages:publish"];
 
   try {
@@ -217,7 +220,7 @@ async function handleListTokens(args: TokenListArgs): Promise<void> {
     process.exit(1);
   }
 
-  const apiUrl = (args.registry || getApiUrl()).replace(/\/+$/, "");
+  const apiUrl = (args.apiUrl || args.registry || getApiUrl()).replace(/\/+$/, "");
 
   try {
     const res = await fetch(`${apiUrl}/api/v1/auth/tokens`, {
@@ -278,7 +281,7 @@ async function handleRevokeToken(args: TokenRevokeArgs): Promise<void> {
     process.exit(1);
   }
 
-  const apiUrl = (args.registry || getApiUrl()).replace(/\/+$/, "");
+  const apiUrl = (args.apiUrl || args.registry || getApiUrl()).replace(/\/+$/, "");
 
   try {
     const res = await fetch(`${apiUrl}/api/v1/auth/tokens/${args.id}`, {

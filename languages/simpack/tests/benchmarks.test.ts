@@ -63,12 +63,28 @@ describe("SIMPACK Double-Wishbone Automotive Suspension Benchmark", () => {
       startTime: 0,
       stopTime: 0.4,
       step: 0.002,
+      outputStringIds: [dae.getVarNameId(hubZIdx), dae.interner.intern("b_hub.vz")],
     });
 
     assert.ok(result.t.length > 100);
     const zStateIdx = result.states.indexOf("b_hub.z");
     assert.ok(zStateIdx >= 0);
-    assert.equal(result.y[0]![zStateIdx], 0.05);
+    assert.ok(Number.isFinite(result.y[0]![zStateIdx]));
+    assert.ok(result.states.includes("b_hub.vz"));
+
+    // With Baumgarte stabilization, b_hub.z remains a dynamic ODE state initialized to 0.05
+    const baumgarteDae = lowerSimpackToDae(model, undefined, { stabilization: "baumgarte" });
+    const bgHubZIdx = baumgarteDae.lookupVariable("b_hub.z");
+    assert.ok(bgHubZIdx >= 0);
+    baumgarteDae.setVarStartValue(bgHubZIdx, 0.05);
+    const bgResult = simulateArena(baumgarteDae, {
+      startTime: 0,
+      stopTime: 0.1,
+      step: 0.002,
+    });
+    const bgZIdx = bgResult.states.indexOf("b_hub.z");
+    assert.ok(bgZIdx >= 0);
+    assert.equal(bgResult.y[0]![bgZIdx], 0.05);
   });
 
   it("should evaluate all suspension joints in WebAssembly linear memory", async () => {

@@ -15,6 +15,14 @@ services:
       - no-new-privileges:true
     cap_drop:
       - ALL
+    mem_limit: 6g
+    cpus: "4.0"
+    pids_limit: 256
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     ports:
       - "${APPLIANCE_BIND_HOST:-127.0.0.1}:${APPLIANCE_PORT:-8080}:8080"
     volumes:
@@ -31,8 +39,8 @@ services:
       - MSX_LICENSE_KEY=${MSX_LICENSE_KEY:?Set MSX_LICENSE_KEY to your signed Enterprise Appliance license token}
       - ENTERPRISE_APPLIANCE=true
       - AIRGAP_ENFORCED=true
-      - DEPLOYMENT_PRESET=tier2_corporate
-      - MODELSCRIPT_TIER=tier2_corporate
+      - DEPLOYMENT_PRESET=enterprise
+      - MODELSCRIPT_TIER=enterprise
       - FEDERATION_MODE=disabled
       - MSX_FEDERATION_MODE=disabled
       - MSX_REGISTRATION_MODE=domain_allowlist
@@ -64,8 +72,6 @@ services:
       - AI_MODEL=${AI_MODEL:-}
       - OLLAMA_BASE_URL=${OLLAMA_BASE_URL:-}
       - OLLAMA_MODEL=${OLLAMA_MODEL:-qwen3:8b}
-    extra_hosts:
-      - "host.docker.internal:host-gateway"
     networks:
       - appliance-net
 

@@ -46,7 +46,7 @@ function checkPortFree(port: number): Promise<boolean> {
     server.once("listening", () => {
       server.close(() => resolve(true));
     });
-    server.listen(port);
+    server.listen(port, "127.0.0.1");
   });
 }
 
@@ -79,7 +79,7 @@ export function generateEnvConfig(options: {
   if (options.profile === "standalone") {
     lines.push(
       `# Standalone Sandbox Defaults`,
-      `DEPLOYMENT_PRESET=tier0_local_dev`,
+      `DEPLOYMENT_PRESET=local`,
       `MSX_FEDERATION_MODE=disabled`,
       `FEDERATION_MODE=disabled`,
       `EMAIL_DRIVER=console`,
@@ -89,7 +89,7 @@ export function generateEnvConfig(options: {
   } else if (options.profile === "internal" || options.profile === "corporate") {
     lines.push(
       `# Corporate Intranet Defaults`,
-      `DEPLOYMENT_PRESET=tier2_corporate`,
+      `DEPLOYMENT_PRESET=enterprise`,
       `MSX_FEDERATION_MODE=disabled`,
       `FEDERATION_MODE=disabled`,
       `EMAIL_DRIVER=smtp`,
@@ -106,7 +106,7 @@ export function generateEnvConfig(options: {
   } else if (options.profile === "flagship") {
     lines.push(
       `# Public Flagship Hub Defaults (modelscript.net + modelscript.org)`,
-      `DEPLOYMENT_PRESET=tier3_flagship`,
+      `DEPLOYMENT_PRESET=flagship`,
       `MSX_FEDERATION_MODE=open`,
       `FEDERATION_MODE=open`,
       `PUBLIC_DOMAIN=${options.domain || "modelscript.net"}`,
@@ -122,7 +122,7 @@ export function generateEnvConfig(options: {
   } else if (options.profile === "federated" || options.profile === "federated-lite") {
     lines.push(
       `# Public Fediverse Node Defaults`,
-      `DEPLOYMENT_PRESET=tier1_federated`,
+      `DEPLOYMENT_PRESET=federated`,
       `MSX_FEDERATION_MODE=mesh`,
       `FEDERATION_MODE=mesh`,
       `PUBLIC_DOMAIN=${options.domain}`,
@@ -139,7 +139,7 @@ export function generateEnvConfig(options: {
   } else if (options.profile === "airgap") {
     lines.push(
       `# Air-Gapped High-Assurance Appliance Defaults`,
-      `DEPLOYMENT_PRESET=tier2_corporate`,
+      `DEPLOYMENT_PRESET=enterprise`,
       `AIRGAP_ENFORCED=true`,
       `ENTERPRISE_APPLIANCE=true`,
       `MSX_FEDERATION_MODE=disabled`,
@@ -229,10 +229,10 @@ export const HubInit: CommandModule<{}, HubInitArgs> = {
       else profile = "standalone";
     }
 
-    let port = args.port || 3000;
+    let port = args.port || 3001;
     if (isInteractive) {
       const portInput = await prompt("API server port", String(port));
-      port = parseInt(portInput, 10) || 3000;
+      port = parseInt(portInput, 10) || 3001;
     }
 
     // Check port availability
@@ -319,7 +319,7 @@ export const HubInit: CommandModule<{}, HubInitArgs> = {
     } else {
       console.log("  1. docker compose --profile standalone up -d");
       console.log("     (or run natively: npm run start --workspace=@modelscript/api)");
-      console.log(`  2. Access Web Portal at http://localhost:${port + 1 || 3001}`);
+      console.log(`  2. Access Web Portal at http://localhost:3000`);
       console.log(`  3. Access API at http://localhost:${port}`);
     }
     console.log("");
@@ -361,13 +361,13 @@ export const HubStatus: CommandModule<{}, { url?: string | undefined }> = {
   describe: "Query the compliance and health readiness probe of a ModelScript node",
   builder: (yargs) => {
     return yargs.positional("url", {
-      description: "Base URL of the ModelScript hub (defaults to http://localhost:3000)",
+      description: "Base URL of the ModelScript hub (defaults to http://localhost:3001)",
       type: "string",
-      default: "http://localhost:3000",
+      default: "http://localhost:3001",
     }) as unknown as Argv<{ url?: string | undefined }>;
   },
   handler: async (args) => {
-    const baseUrl = (args.url || "http://localhost:3000").replace(/\/+$/, "");
+    const baseUrl = (args.url || "http://localhost:3001").replace(/\/+$/, "");
     const probeUrl = `${baseUrl}/api/v1/compliance/readiness`;
 
     console.log(`\n🔍 Probing ModelScript Hub at ${baseUrl}...\n`);
@@ -479,7 +479,7 @@ export async function runHubUpgrade(args: HubUpgradeArgs): Promise<{
   backupFileName: string | null;
   composeCommand: string;
 }> {
-  const baseUrl = (args.url || process.env["MSX_HUB_URL"] || "http://localhost:3000").replace(/\/+$/, "");
+  const baseUrl = (args.url || process.env["MSX_HUB_URL"] || "http://localhost:3001").replace(/\/+$/, "");
   const targetTag = (args.tag || "latest").trim();
   const profile = (args.profile || "federated-lite").trim();
   const composeDir = path.resolve(process.cwd(), args.composeDir || ".");
@@ -702,7 +702,7 @@ export const HubUpgrade: CommandModule<object, HubUpgradeArgs> = {
       .positional("url", {
         type: "string",
         describe: "Base URL of the ModelScript Network hub node",
-        default: "http://localhost:3000",
+        default: "http://localhost:3001",
       })
       .option("tag", {
         type: "string",
@@ -744,12 +744,16 @@ export interface HubAccountsArgs {
   role?: string | undefined;
   status?: string | undefined;
   days?: number | undefined;
+  apiUrl?: string | undefined;
   url?: string | undefined;
   token?: string | undefined;
 }
 
 export async function runHubAccounts(args: HubAccountsArgs): Promise<Record<string, unknown>> {
-  const baseUrl = (args.url || process.env["MSX_HUB_URL"] || "http://localhost:3000").replace(/\/+$/, "");
+  const baseUrl = (args.apiUrl || args.url || process.env["MSX_HUB_URL"] || "http://localhost:3001").replace(
+    /\/+$/,
+    "",
+  );
   const token = (args.token || process.env["MSX_TOKEN"] || "").trim();
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
@@ -836,9 +840,10 @@ export const HubAccounts: CommandModule<object, HubAccountsArgs> = {
         default: 90,
         describe: "Inactivity window in days when pruning unreferenced remote accounts",
       })
-      .option("url", {
+      .option("api-url", {
+        alias: "url",
         type: "string",
-        default: "http://localhost:3000",
+        default: "http://localhost:3001",
         describe: "Base URL of the hub node",
       })
       .option("token", {
@@ -859,12 +864,16 @@ export interface HubDomainsArgs {
   rejectMedia?: boolean | undefined;
   rejectReports?: boolean | undefined;
   obfuscate?: boolean | undefined;
+  apiUrl?: string | undefined;
   url?: string | undefined;
   token?: string | undefined;
 }
 
 export async function runHubDomains(args: HubDomainsArgs): Promise<Record<string, unknown>> {
-  const baseUrl = (args.url || process.env["MSX_HUB_URL"] || "http://localhost:3000").replace(/\/+$/, "");
+  const baseUrl = (args.apiUrl || args.url || process.env["MSX_HUB_URL"] || "http://localhost:3001").replace(
+    /\/+$/,
+    "",
+  );
   const token = (args.token || process.env["MSX_TOKEN"] || "").trim();
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
@@ -953,9 +962,10 @@ export const HubDomains: CommandModule<object, HubDomainsArgs> = {
         type: "boolean",
         describe: "Partially obfuscate domain name on public blocklist",
       })
-      .option("url", {
+      .option("api-url", {
+        alias: "url",
         type: "string",
-        default: "http://localhost:3000",
+        default: "http://localhost:3001",
         describe: "Base URL of the hub node",
       })
       .option("token", {
@@ -972,12 +982,16 @@ export interface HubPruneRemoteArgs {
   days?: number | undefined;
   mediaDays?: number | undefined;
   accountDays?: number | undefined;
+  apiUrl?: string | undefined;
   url?: string | undefined;
   token?: string | undefined;
 }
 
 export async function runHubPruneRemote(args: HubPruneRemoteArgs): Promise<Record<string, unknown>> {
-  const baseUrl = (args.url || process.env["MSX_HUB_URL"] || "http://localhost:3000").replace(/\/+$/, "");
+  const baseUrl = (args.apiUrl || args.url || process.env["MSX_HUB_URL"] || "http://localhost:3001").replace(
+    /\/+$/,
+    "",
+  );
   const token = (args.token || process.env["MSX_TOKEN"] || "").trim();
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
@@ -1019,9 +1033,10 @@ export const HubPruneRemote: CommandModule<object, HubPruneRemoteArgs> = {
         default: 90,
         describe: "Retain unreferenced remote accounts for N days",
       })
-      .option("url", {
+      .option("api-url", {
+        alias: "url",
         type: "string",
-        default: "http://localhost:3000",
+        default: "http://localhost:3001",
         describe: "Base URL of the hub node",
       })
       .option("token", {
@@ -1037,12 +1052,16 @@ export const HubPruneRemote: CommandModule<object, HubPruneRemoteArgs> = {
 export interface HubRelayArgs {
   action?: string | undefined;
   target?: string | undefined;
+  apiUrl?: string | undefined;
   url?: string | undefined;
   token?: string | undefined;
 }
 
 export async function runHubRelay(args: HubRelayArgs): Promise<Record<string, unknown>> {
-  const baseUrl = (args.url || process.env["MSX_HUB_URL"] || "http://localhost:3000").replace(/\/+$/, "");
+  const baseUrl = (args.apiUrl || args.url || process.env["MSX_HUB_URL"] || "http://localhost:3001").replace(
+    /\/+$/,
+    "",
+  );
   const token = (args.token || process.env["MSX_TOKEN"] || "").trim();
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
@@ -1109,9 +1128,10 @@ export const HubRelay: CommandModule<object, HubRelayArgs> = {
         type: "string",
         describe: "Relay inbox URL (for add) or numeric relay ID (for pause/resume/remove)",
       })
-      .option("url", {
+      .option("api-url", {
+        alias: "url",
         type: "string",
-        default: "http://localhost:3000",
+        default: "http://localhost:3001",
         describe: "Base URL of the hub node",
       })
       .option("token", {

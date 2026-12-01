@@ -216,7 +216,20 @@ function normalizeVfsPath(p: string): string {
   return p.replace(/\\/g, "/").replace(/^\.\//, "");
 }
 
+const MAX_WASM_COMPILE_CACHE_ENTRIES = 256;
 const wasmCompileCache = new Map<string, Uint8Array>();
+
+function setLruWasmCompileCache(key: string, value: Uint8Array): void {
+  if (wasmCompileCache.has(key)) {
+    wasmCompileCache.delete(key);
+  } else if (wasmCompileCache.size >= MAX_WASM_COMPILE_CACHE_ENTRIES) {
+    const oldestKey = wasmCompileCache.keys().next().value;
+    if (oldestKey !== undefined) {
+      wasmCompileCache.delete(oldestKey);
+    }
+  }
+  wasmCompileCache.set(key, value);
+}
 
 function hashStringFnv1a(text: string): string {
   let h = 2166136261;
@@ -258,6 +271,8 @@ export async function compileAssemblyScript(
   const cacheKey = computeCompileCacheKey(entryPath, files, options);
   const cachedBytes = wasmCompileCache.get(cacheKey);
   if (cachedBytes) {
+    wasmCompileCache.delete(cacheKey);
+    wasmCompileCache.set(cacheKey, cachedBytes);
     return {
       ok: true,
       wasmBytes: cachedBytes,
@@ -335,6 +350,6 @@ export async function compileAssemblyScript(
     return { ok: false, diagnostics, cached: false };
   }
 
-  wasmCompileCache.set(cacheKey, wasmBytes);
+  setLruWasmCompileCache(cacheKey, wasmBytes);
   return { ok: true, wasmBytes, diagnostics, cached: false };
 }

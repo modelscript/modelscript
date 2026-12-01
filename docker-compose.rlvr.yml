@@ -14,7 +14,7 @@ services:
       dockerfile: Dockerfile.rlvr-sandbox
     image: modelscript/rlvr-sandbox:latest
     ports:
-      - "8765:8765"
+      - "${RLVR_BIND_HOST:-127.0.0.1}:8765:8765"
     read_only: true
     cap_drop:
       - ALL
@@ -22,6 +22,12 @@ services:
       - no-new-privileges:true
     pids_limit: 256
     mem_limit: 2g
+    cpus: "2.0"
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     tmpfs:
       - /tmp:rw,noexec,nosuid,size=256m
     environment:
@@ -42,7 +48,7 @@ services:
       - --isolation-trust=untrusted_wasm
       - --fail-closed
     ports:
-      - "${RLVR_GVISOR_PORT:-8765}:8765"
+      - "${RLVR_BIND_HOST:-127.0.0.1}:${RLVR_GVISOR_PORT:-8765}:8765"
     read_only: true
     cap_drop:
       - ALL
@@ -50,6 +56,12 @@ services:
       - no-new-privileges:true
     pids_limit: 256
     mem_limit: 2g
+    cpus: "2.0"
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     tmpfs:
       - /tmp:rw,noexec,nosuid,size=256m
     environment:

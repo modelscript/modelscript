@@ -11,7 +11,7 @@ ModelScript VS Code Desktop & Web Extension Client (`@modelscript/ide-client`) â
 
 ### 1. VS Code Desktop & Browser Web Extension (`src/browser-client-main.ts`, `src/desktop-client-main.ts`)
 
-- **Universal Extension Host**: Runs natively in both VS Code Desktop (Node.js extension host with optional `@modelscript/native` N-API acceleration) and zero-install browser environments (`studio.modelscript.org` / VS Code for the Web) via WebWorker LSP channels (`vscode-languageclient/browser`).
+- **Universal Extension Host**: Runs natively in both VS Code Desktop (Node.js extension host with optional `@modelscript/native` N-API acceleration) and zero-install browser environments (`modelscript.net/studio` / VS Code for the Web) via WebWorker LSP channels (`vscode-languageclient/browser`).
 - **Shared `@modelscript/editor` Host Bridge (`src/webview/shared/vscode-editor-host.tsx`, `extension-lsp-bridge.ts`)**: Adapts VS Code webviews to `@modelscript/editor`'s `EditorHostProvider` and `EditorLspTransport` so React panels (`BltVisualizer`, `EditorRtmContractsPanel`, `EngineeringRotunda` / `SpatialDiagramStage`, and declarative `languages/*/src/ui/*` panels) run identically in ModelScript and VS Code.
 - **Virtual FileSystem Providers**:
   - `memfs://` / `tmp://` (`MemoryFileSystemProvider`): In-memory read/write workspace filesystem for browser sandboxes and instant template scaffolding (`src/templates/catalog.ts`).

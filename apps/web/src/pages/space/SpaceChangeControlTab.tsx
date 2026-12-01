@@ -356,6 +356,7 @@ export const SpaceChangeControlTab: React.FC<SpaceChangeControlTabProps> = ({
                             scrollBeyondLastLine: false,
                             fontSize: 13,
                             lineHeight: 20,
+                            "semanticHighlighting.enabled": true,
                           }}
                         />
                       </div>

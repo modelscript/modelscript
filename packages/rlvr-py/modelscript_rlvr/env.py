@@ -43,7 +43,7 @@ class ModelScriptRlvrEnv(_BaseRlvrEnv):
     dependencies otherwise.
 
     Call :meth:`export_trace` at any point to obtain a JSONL-ready trace dictionary
-    loadable directly in the ModelScript Ansatz Editor.
+    loadable directly in the ModelScript Editor.
     """
 
     metadata: dict[str, Any] = {"render_modes": []}
@@ -208,7 +208,7 @@ class ModelScriptRlvrEnv(_BaseRlvrEnv):
         if self.max_steps is not None and not terminated and (step_idx + 1) >= self.max_steps:
             truncated = True
 
-        # Track file edits locally for complete Ansatz Editor trace replay
+        # Track file edits locally for complete ModelScript Editor trace replay
         if isinstance(action, Mapping):
             if action.get("type") == "edit_file" and "path" in action and "content" in action:
                 self._final_files[str(action["path"])] = str(action["content"])
@@ -286,7 +286,7 @@ class ModelScriptRlvrEnv(_BaseRlvrEnv):
         return child
 
     def export_trace(self) -> dict[str, Any]:
-        """Return a JSONL-ready trace dict loadable in the ModelScript Ansatz Editor."""
+        """Return a JSONL-ready trace dict loadable in the ModelScript Editor."""
         passed = False
         if self._last_verdict is not None:
             passed = self._last_verdict.passed

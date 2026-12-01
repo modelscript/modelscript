@@ -36,12 +36,13 @@ import { TextDocument } from "vscode-languageserver-textdocument";
 import { LspContext } from "../lsp-context.js";
 import { globalLanguageRegistry } from "../registry/LanguageRegistry.js";
 import { loadPolyglotCoordinatorProviders } from "../services/polyglot-coordinator-loader.js";
+import { lowerPolyglotToDae } from "../services/polyglot-sim-dispatcher.js";
 import { createFlattenArenaFromInstance, type FlattenableClassInstanceLike } from "../services/server-lifecycle.js";
 import { evaluateArenaExprToNum, getArenaParameterInfo, printArenaExpression } from "../utils/arena-utils.js";
 import type { CstParserLike, CstTreeLike } from "../utils/ast-utils.js";
 import { extractMeshSourceDirectives, stripFileExtension } from "../utils/lexical-utils.js";
 import { registerFormalVerificationEndpoints } from "./formalVerificationEndpoints.js";
-import { flattenTargetClass } from "./simulationEndpoints.js";
+import { flattenTargetClass, flattenTargetClassOrPolyglot } from "./simulationEndpoints.js";
 
 const lspRequire = createRequire(import.meta.url);
 let cosimMoParserInstance: CstParserLike | null = null;
@@ -49,6 +50,68 @@ let cosimMoParserInstance: CstParserLike | null = null;
 function callFlattenArenaFromInstance(context: LspContext, classInstance: unknown, ctx: unknown): DAEBuilder {
   const fn = context.flattenArenaFromInstance ?? createFlattenArenaFromInstance(context.workspaceManager);
   return fn(classInstance as FlattenableClassInstanceLike, ctx);
+}
+
+/**
+ * Polyglot-aware arena resolver for all analysis LSP endpoints.
+ * For non-Modelica languages, lowers directly via `lowerPolyglotToDae`;
+ * for Modelica, resolves `documentInstances` -> `flattenArenaFromInstance` with `flattenTargetClass` fallback.
+ */
+async function resolveAnalysisArena(
+  context: LspContext,
+  uri: string,
+  className?: string,
+  validateIfMissing = true,
+): Promise<{ arena: DAEBuilder; className: string } | { error: string }> {
+  const polyglot = await lowerPolyglotToDae(context, uri);
+  if (polyglot.handled) {
+    if ("arena" in polyglot) {
+      return { arena: polyglot.arena, className: polyglot.modelName };
+    }
+    return { error: polyglot.error };
+  }
+
+  let instances = context.workspaceManager?.documentInstances?.get?.(uri);
+  if ((!instances || instances.length === 0) && validateIfMissing) {
+    const doc = context.documents?.get?.(uri);
+    if (doc) {
+      await context.validationService?.validateTextDocument?.(doc);
+      instances = context.workspaceManager?.documentInstances?.get?.(uri);
+    }
+  }
+
+  if (instances && instances.length > 0) {
+    let target = instances[0];
+    if (className) {
+      const found = instances.find((i) => i.name === className || i.compositeName === className);
+      if (found) target = found;
+    }
+    if (target && !target["instantiated"] && typeof target.instantiate === "function") {
+      try {
+        target.instantiate();
+      } catch {
+        return { error: "Failed to instantiate class." };
+      }
+    }
+    const docContext = context.workspaceManager?.documentContexts?.get?.(uri);
+    if (target && docContext) {
+      return {
+        arena: callFlattenArenaFromInstance(context, target, docContext),
+        className: target.name || className || extractModelNameFromUri(uri),
+      };
+    }
+  }
+
+  const flat = flattenTargetClass(context, uri, className);
+  if ("error" in flat) {
+    return {
+      error:
+        instances && instances.length > 0
+          ? `No Modelica context found for URI '${uri}'`
+          : "No class instances found for this document.",
+    };
+  }
+  return { arena: flat.arena, className: flat.target.className };
 }
 
 function callInjectPredefinedTypes(index: unknown): void {
@@ -197,29 +260,12 @@ export function registerAnalysisEndpoints(context: LspContext) {
       context.connection.console.info(`[trainSurrogate] Requested for URI: ${params.uri}`);
 
       try {
-        // 1. Flatten the model to get a DAE, then build a simulator
-        let instances = context.workspaceManager.documentInstances.get(params.uri);
-        if (!instances || instances.length === 0) {
-          const doc = context.documents.get(params.uri);
-          if (doc) await context.validationService.validateTextDocument(doc);
-          instances = context.workspaceManager.documentInstances.get(params.uri);
+        // 1. Flatten or lower the model to get a DAE arena (supports all 170 polyglot languages)
+        const resolved = await resolveAnalysisArena(context, params.uri, params.className);
+        if ("error" in resolved) {
+          return { success: false, error: resolved.error };
         }
-        if (!instances || instances.length === 0) {
-          return { success: false, error: "No class instances found for this document." };
-        }
-
-        let classInstance = instances[0];
-        if (params.className) {
-          const found = instances.find((i) => i.name === params.className);
-          if (found) classInstance = found;
-        }
-
-        const docContext = context.workspaceManager.documentContexts.get(params.uri);
-        if (!docContext) {
-          return { success: false, error: `No Modelica context found for URI '${params.uri}'` };
-        }
-
-        const arena = callFlattenArenaFromInstance(context, classInstance, docContext);
+        const arena = resolved.arena;
         const exp = arena.experiment;
         const startTime = params.startTime ?? exp.startTime ?? 0;
         const stopTime = params.stopTime ?? exp.stopTime ?? 1;
@@ -321,7 +367,7 @@ export function registerAnalysisEndpoints(context: LspContext) {
         );
 
         // 4. Generate WASM C source from the trained ROM
-        const modelId = (classInstance?.name || "Surrogate").replaceAll(".", "_");
+        const modelId = (resolved.className || "Surrogate").replaceAll(".", "_");
         const wasmResult = generateRomWasmSource(surrogateResult.trainedROM, modelId);
 
         return {
@@ -375,58 +421,78 @@ export function registerAnalysisEndpoints(context: LspContext) {
     error?: string | undefined;
   }> => {
     context.connection.console.info(`[optimize] Requested optimization for URI: ${params.uri}`);
-    let instances = context.workspaceManager.documentInstances.get(params.uri);
-    if (!instances || instances.length === 0) {
-      const doc = context.documents.get(params.uri);
-      if (doc) {
-        await context.validationService.validateTextDocument(doc);
-        instances = context.workspaceManager.documentInstances.get(params.uri);
-      }
-    }
-    if (!instances || instances.length === 0) {
-      return {
-        success: false,
-        cost: 0,
-        iterations: 0,
-        t: [],
-        states: {},
-        controls: {},
-        costHistory: [],
-        messages: "",
-        error: "No class instances found for this document.",
-      };
-    }
-
-    let classInstance = instances[0];
-    if (params.className) {
-      const found = instances.find((i) => i.name === params.className);
-      if (found) classInstance = found;
-    }
 
     try {
-      const moIdx = context.workspaceManager.getWorkspaceIndex("modelica");
-      if (!context.state.dependenciesReady && (moIdx?.pendingFileCount ?? 0) > 0) {
-        const fullIndex = context.workspaceManager.unifiedWorkspace.getIndex();
-        callInjectPredefinedTypes(fullIndex);
-        const langId = params.uri.endsWith(".sysml") ? "sysml2" : "modelica";
-        const engine = context.workspaceManager.getQueryEngine(langId);
-        if (engine) engine.updateIndex(fullIndex);
+      let arena: DAEBuilder;
+      const polyglot = await lowerPolyglotToDae(context, params.uri);
+      if (polyglot.handled) {
+        if ("error" in polyglot) {
+          return {
+            success: false,
+            cost: 0,
+            iterations: 0,
+            t: [],
+            states: {},
+            controls: {},
+            costHistory: [],
+            messages: "",
+            error: polyglot.error,
+          };
+        }
+        arena = polyglot.arena;
+      } else {
+        let instances = context.workspaceManager.documentInstances.get(params.uri);
+        if (!instances || instances.length === 0) {
+          const doc = context.documents.get(params.uri);
+          if (doc) {
+            await context.validationService.validateTextDocument(doc);
+            instances = context.workspaceManager.documentInstances.get(params.uri);
+          }
+        }
+        if (!instances || instances.length === 0) {
+          return {
+            success: false,
+            cost: 0,
+            iterations: 0,
+            t: [],
+            states: {},
+            controls: {},
+            costHistory: [],
+            messages: "",
+            error: "No class instances found for this document.",
+          };
+        }
 
-        const doc = context.documents.get(params.uri);
-        if (doc) await context.validationService.validateTextDocument(doc);
-        instances = context.workspaceManager.documentInstances.get(params.uri);
-        if (!instances || instances.length === 0) throw new Error("No class instances found after indexing.");
-        classInstance = params.className
-          ? (instances.find((i) => i.name === params.className) ?? instances[0])
-          : instances[0];
+        let classInstance = instances[0];
+        if (params.className) {
+          const found = instances.find((i) => i.name === params.className);
+          if (found) classInstance = found;
+        }
+
+        const moIdx = context.workspaceManager.getWorkspaceIndex("modelica");
+        if (!context.state.dependenciesReady && (moIdx?.pendingFileCount ?? 0) > 0) {
+          const fullIndex = context.workspaceManager.unifiedWorkspace.getIndex();
+          callInjectPredefinedTypes(fullIndex);
+          const langId = params.uri.endsWith(".sysml") ? "sysml2" : "modelica";
+          const engine = context.workspaceManager.getQueryEngine(langId);
+          if (engine) engine.updateIndex(fullIndex);
+
+          const doc = context.documents.get(params.uri);
+          if (doc) await context.validationService.validateTextDocument(doc);
+          instances = context.workspaceManager.documentInstances.get(params.uri);
+          if (!instances || instances.length === 0) throw new Error("No class instances found after indexing.");
+          classInstance = params.className
+            ? (instances.find((i) => i.name === params.className) ?? instances[0])
+            : instances[0];
+        }
+
+        const docContext = context.workspaceManager.documentContexts.get(params.uri);
+        if (!docContext) {
+          throw new Error(`No Modelica context found for URI '${params.uri}'`);
+        }
+
+        arena = callFlattenArenaFromInstance(context, classInstance, docContext);
       }
-
-      const docContext = context.workspaceManager.documentContexts.get(params.uri);
-      if (!docContext) {
-        throw new Error(`No Modelica context found for URI '${params.uri}'`);
-      }
-
-      const arena = callFlattenArenaFromInstance(context, classInstance, docContext);
       const exp = arena.experiment;
 
       // In Optimica, the controls are usually identified by looking at variables with free=true.
@@ -765,7 +831,7 @@ export function registerAnalysisEndpoints(context: LspContext) {
         let resolvedModelName = params.target || extractModelNameFromUri(params.uri);
         if (!hasSyntaxError) {
           try {
-            const flattenRes = flattenTargetClass(context, params.uri, params.target);
+            const flattenRes = await flattenTargetClassOrPolyglot(context, params.uri, params.target);
             if (flattenRes && "arena" in flattenRes && flattenRes.arena) {
               arena = flattenRes.arena;
               if (flattenRes.target?.className) {
@@ -1316,7 +1382,7 @@ export function registerAnalysisEndpoints(context: LspContext) {
       try {
         let arena: DAEBuilder | null = null;
         try {
-          const flattenRes = flattenTargetClass(context, params.uri, params.target);
+          const flattenRes = await flattenTargetClassOrPolyglot(context, params.uri, params.target);
           if (flattenRes && "arena" in flattenRes && flattenRes.arena) {
             arena = flattenRes.arena;
           }
@@ -1463,17 +1529,9 @@ export function registerAnalysisEndpoints(context: LspContext) {
     }> => {
       context.connection.console.info(`[calibrate] Requested calibration for URI: ${params.uri}`);
 
-      // Validate document and fetch instances
-      let instances = context.workspaceManager.documentInstances.get(params.uri);
-      if (!instances || instances.length === 0) {
-        const doc = context.documents.get(params.uri);
-        if (doc) {
-          await context.validationService.validateTextDocument(doc);
-          instances = context.workspaceManager.documentInstances.get(params.uri);
-        }
-      }
-
-      if (!instances || instances.length === 0) {
+      // Resolve DAE arena (supports all 170 polyglot languages)
+      const resolved = await resolveAnalysisArena(context, params.uri, params.className);
+      if ("error" in resolved) {
         return {
           success: false,
           parameters: {},
@@ -1481,23 +1539,12 @@ export function registerAnalysisEndpoints(context: LspContext) {
           iterations: 0,
           simulated: { t: [], y: [], states: [] },
           costHistory: [],
-          error: "No class instances found.",
+          error: resolved.error,
         };
       }
 
-      let classInstance = instances[0];
-      if (params.className) {
-        const found = instances.find((i) => i.name === params.className);
-        if (found) classInstance = found;
-      }
-
       try {
-        const docContext = context.workspaceManager.documentContexts.get(params.uri);
-        if (!docContext) {
-          throw new Error(`No Modelica context found for URI '${params.uri}'`);
-        }
-
-        const arena = callFlattenArenaFromInstance(context, classInstance, docContext);
+        const arena = resolved.arena;
 
         // Build measurements map from either COMTRADE (.cff) or CSV data
         const measurements = new Map<string, { t: number[]; y: number[] }>();
@@ -1675,38 +1722,20 @@ export function registerAnalysisEndpoints(context: LspContext) {
       type RandomVariable = import("@modelscript/simulate").RandomVariable;
       type Distribution = import("@modelscript/simulate").Distribution;
 
-      let instances = context.workspaceManager.documentInstances.get(params.uri);
-      if (!instances || instances.length === 0) {
-        const doc = context.documents.get(params.uri);
-        if (doc) {
-          await context.validationService.validateTextDocument(doc);
-          instances = context.workspaceManager.documentInstances.get(params.uri);
-        }
-      }
-      if (!instances || instances.length === 0) {
+      const resolved = await resolveAnalysisArena(context, params.uri, params.className);
+      if ("error" in resolved) {
         return {
           success: false,
           numSamples: 0,
           statistics: {},
           t: [],
           convergence: { coeffOfVariation: Infinity, effectiveSampleSize: 0 },
-          error: "No class instances found.",
+          error: resolved.error,
         };
       }
 
-      let classInstance = instances[0];
-      if (params.className) {
-        const found = instances.find((i) => i.name === params.className);
-        if (found) classInstance = found;
-      }
-
       try {
-        const docContext = context.workspaceManager.documentContexts.get(params.uri);
-        if (!docContext) {
-          throw new Error(`No Modelica context found for URI '${params.uri}'`);
-        }
-
-        const arena = callFlattenArenaFromInstance(context, classInstance, docContext);
+        const arena = resolved.arena;
         const exp = arena.experiment;
         const startTime = params.startTime ?? exp.startTime ?? 0;
         const stopTime = params.stopTime ?? exp.stopTime ?? 10;
@@ -1814,29 +1843,12 @@ export function registerAnalysisEndpoints(context: LspContext) {
 
   context.connection.onRequest(
     "modelscript/analyzeBlt",
-    (params: { uri: string; className?: string | undefined }): BltAnalysisResult | null => {
-      const instances = context.workspaceManager.documentInstances.get(params.uri);
-      if (!instances || instances.length === 0) return null;
-
-      let target = instances[0];
-      if (params.className) {
-        const found = instances.find((i) => i.name === params.className || i.compositeName === params.className);
-        if (found) target = found;
-      }
-
-      if (target && !target["instantiated"] && typeof target.instantiate === "function") {
-        try {
-          target.instantiate();
-        } catch {
-          return null;
-        }
-      }
-
+    async (params: { uri: string; className?: string | undefined }): Promise<BltAnalysisResult | null> => {
       try {
-        const docContext = context.workspaceManager.documentContexts.get(params.uri);
-        if (!docContext) return null;
-
-        const arena = callFlattenArenaFromInstance(context, target, docContext);
+        const resolved = await resolveAnalysisArena(context, params.uri, params.className, false);
+        if ("error" in resolved) return null;
+        const target = { name: resolved.className };
+        const arena = resolved.arena;
 
         // Run BLT transformation
         const { blocks } = performBltTransformationArena(arena);
@@ -1914,40 +1926,12 @@ export function registerAnalysisEndpoints(context: LspContext) {
       variables?: string[] | undefined;
       error?: string | undefined;
     }> => {
-      let instances = context.workspaceManager.documentInstances.get(params.uri);
-      if (!instances || instances.length === 0) {
-        const doc = context.documents.get(params.uri);
-        if (doc) {
-          await context.validationService.validateTextDocument(doc);
-          instances = context.workspaceManager.documentInstances.get(params.uri);
-        }
-      }
-
-      if (!instances || instances.length === 0) {
-        return { parameters: [], error: "No class instances found for this document." };
-      }
-
-      let classInstance = instances[0];
-      if (params.className) {
-        const found = instances.find((i) => i.name === params.className);
-        if (found) classInstance = found;
-      }
-
-      if (classInstance && !classInstance["instantiated"] && typeof classInstance.instantiate === "function") {
-        try {
-          classInstance.instantiate();
-        } catch {
-          return { parameters: [], error: "Failed to instantiate class." };
-        }
-      }
-
       try {
-        const docContext = context.workspaceManager.documentContexts.get(params.uri);
-        if (!docContext) {
-          throw new Error(`No Modelica context found for URI '${params.uri}'`);
+        const resolved = await resolveAnalysisArena(context, params.uri, params.className);
+        if ("error" in resolved) {
+          return { parameters: [], error: resolved.error };
         }
-
-        const arena = callFlattenArenaFromInstance(context, classInstance, docContext);
+        const arena = resolved.arena;
         const parameters: string[] = [];
         const parameterValues: Record<string, number> = {};
         const variables: string[] = [];
@@ -1979,29 +1963,12 @@ export function registerAnalysisEndpoints(context: LspContext) {
 
   context.connection.onRequest(
     "modelscript/getIntervals",
-    (params: { uri: string; className?: string | undefined }): IntervalAnalysisResult | null => {
-      const instances = context.workspaceManager.documentInstances.get(params.uri);
-      if (!instances || instances.length === 0) return null;
-
-      let target = instances[0];
-      if (params.className) {
-        const found = instances.find((i) => i.name === params.className || i.compositeName === params.className);
-        if (found) target = found;
-      }
-
-      if (target && !target["instantiated"] && typeof target.instantiate === "function") {
-        try {
-          target.instantiate();
-        } catch {
-          return null;
-        }
-      }
-
+    async (params: { uri: string; className?: string | undefined }): Promise<IntervalAnalysisResult | null> => {
       try {
-        const docContext = context.workspaceManager.documentContexts.get(params.uri);
-        if (!docContext) return null;
-
-        const arena = callFlattenArenaFromInstance(context, target, docContext);
+        const resolved = await resolveAnalysisArena(context, params.uri, params.className, false);
+        if ("error" in resolved) return null;
+        const target = { name: resolved.className };
+        const arena = resolved.arena;
 
         const bounds: IntervalBound[] = [];
         for (let i = 0; i < arena.varCount; i++) {
@@ -2039,27 +2006,12 @@ export function registerAnalysisEndpoints(context: LspContext) {
   context.connection.onRequest(
     "modelscript/runOptimization",
     async (params: { uri: string; className?: string | undefined }): Promise<OptimizationResult | null> => {
-      let instances = context.workspaceManager.documentInstances.get(params.uri);
-      if (!instances || instances.length === 0) {
-        const doc = context.documents.get(params.uri);
-        if (doc) {
-          await context.validationService.validateTextDocument(doc);
-          instances = context.workspaceManager.documentInstances.get(params.uri);
-        }
-      }
-      if (!instances || instances.length === 0) return null;
-
-      let target = instances[0];
-      if (params.className) {
-        const found = instances.find((i) => i.name === params.className || i.compositeName === params.className);
-        if (found) target = found;
-      }
+      const resolved = await resolveAnalysisArena(context, params.uri, params.className);
+      if ("error" in resolved) return null;
+      const target = { name: resolved.className };
 
       try {
-        const docContext = context.workspaceManager.documentContexts.get(params.uri);
-        if (!docContext) return null;
-
-        const arena = callFlattenArenaFromInstance(context, target, docContext);
+        const arena = resolved.arena;
 
         // Build a simple optimization problem from the DAE
         const controls: string[] = [];
@@ -2130,27 +2082,10 @@ export function registerAnalysisEndpoints(context: LspContext) {
         unit?: string | undefined;
       }[];
     } | null> => {
-      let instances = context.workspaceManager.documentInstances.get(params.uri);
-      if (!instances || instances.length === 0) {
-        const doc = context.documents.get(params.uri);
-        if (doc) {
-          await context.validationService.validateTextDocument(doc);
-          instances = context.workspaceManager.documentInstances.get(params.uri);
-        }
-      }
-      if (!instances || instances.length === 0) return null;
-
-      let target = instances[0];
-      if (params.className) {
-        const found = instances.find((i) => i.name === params.className || i.compositeName === params.className);
-        if (found) target = found;
-      }
-
       try {
-        const docContext = context.workspaceManager.documentContexts.get(params.uri);
-        if (!docContext) return null;
-
-        const arena = callFlattenArenaFromInstance(context, target, docContext);
+        const resolved = await resolveAnalysisArena(context, params.uri, params.className);
+        if ("error" in resolved) return null;
+        const arena = resolved.arena;
 
         return { parameters: getArenaParameterInfo(arena) };
       } catch (e) {
@@ -2211,30 +2146,14 @@ export function registerAnalysisEndpoints(context: LspContext) {
         return errorResult(`CSV parse error: ${e instanceof Error ? e.message : String(e)}`);
       }
 
-      // Resolve class instance
-      let instances = context.workspaceManager.documentInstances.get(params.uri);
-      if (!instances || instances.length === 0) {
-        const doc = context.documents.get(params.uri);
-        if (doc) {
-          await context.validationService.validateTextDocument(doc);
-          instances = context.workspaceManager.documentInstances.get(params.uri);
-        }
-      }
-      if (!instances || instances.length === 0) {
-        return errorResult("No class instances found for this document.");
-      }
-
-      let target = instances[0];
-      if (params.className) {
-        const found = instances.find((i) => i.name === params.className || i.compositeName === params.className);
-        if (found) target = found;
+      // Resolve DAE arena (supports all 170 polyglot languages)
+      const resolved = await resolveAnalysisArena(context, params.uri, params.className);
+      if ("error" in resolved) {
+        return errorResult(resolved.error);
       }
 
       try {
-        const docContext = context.workspaceManager.documentContexts.get(params.uri);
-        if (!docContext) return errorResult("No Modelica context found.");
-
-        const arena = callFlattenArenaFromInstance(context, target, docContext);
+        const arena = resolved.arena;
 
         const simulator = new ArenaSimulator(arena);
 
@@ -2383,27 +2302,12 @@ export function registerAnalysisEndpoints(context: LspContext) {
       data: { time: number[]; signals: Record<string, number[]> };
       parametersToFit: string[];
     }): Promise<SysIdResult | null> => {
-      let instances = context.workspaceManager.documentInstances.get(params.uri);
-      if (!instances || instances.length === 0) {
-        const doc = context.documents.get(params.uri);
-        if (doc) {
-          await context.validationService.validateTextDocument(doc);
-          instances = context.workspaceManager.documentInstances.get(params.uri);
-        }
-      }
-      if (!instances || instances.length === 0) return null;
-
-      let target = instances[0];
-      if (params.className) {
-        const found = instances.find((i) => i.name === params.className || i.compositeName === params.className);
-        if (found) target = found;
-      }
+      const resolved = await resolveAnalysisArena(context, params.uri, params.className);
+      if ("error" in resolved) return null;
+      const target = { name: resolved.className };
 
       try {
-        const docContext = context.workspaceManager.documentContexts.get(params.uri);
-        if (!docContext) return null;
-
-        const arena = callFlattenArenaFromInstance(context, target, docContext);
+        const arena = resolved.arena;
 
         // Extract initial parameter values
         const fittedParameters: { name: string; initial: number; fitted: number }[] = [];
@@ -2528,33 +2432,16 @@ export function registerAnalysisEndpoints(context: LspContext) {
 
   context.connection.onRequest(
     "modelscript/getSymbolicTrace",
-    (params: {
+    async (params: {
       uri: string;
       className?: string | undefined;
       equationIndex?: number | undefined;
-    }): SymbolicTraceResult | null => {
-      const instances = context.workspaceManager.documentInstances.get(params.uri);
-      if (!instances || instances.length === 0) return null;
-
-      let target = instances[0];
-      if (params.className) {
-        const found = instances.find((i) => i.name === params.className || i.compositeName === params.className);
-        if (found) target = found;
-      }
-
-      if (target && !target["instantiated"] && typeof target.instantiate === "function") {
-        try {
-          target.instantiate();
-        } catch {
-          return null;
-        }
-      }
-
+    }): Promise<SymbolicTraceResult | null> => {
       try {
-        const docContext = context.workspaceManager.documentContexts.get(params.uri);
-        if (!docContext) return null;
-
-        const arena = callFlattenArenaFromInstance(context, target, docContext);
+        const resolved = await resolveAnalysisArena(context, params.uri, params.className, false);
+        if ("error" in resolved) return null;
+        const target = { name: resolved.className };
+        const arena = resolved.arena;
 
         const eqIdx = params.equationIndex ?? 0;
         if (eqIdx >= arena.eqCount) return null;

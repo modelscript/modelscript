@@ -3,7 +3,6 @@
 import {
   BeakerIcon,
   BookIcon,
-  CodeIcon,
   CommentDiscussionIcon,
   GearIcon,
   HomeIcon,
@@ -35,7 +34,6 @@ import { useTheme } from "../theme";
 import { safeCssImageUrl } from "../util/url";
 import Box from "./Box";
 import BrandMark from "./BrandLogo";
-import { EditorIcon } from "./icons";
 import { isMlArenaPathname } from "./MlArenaNavHeader";
 import { scrollToTop } from "./ScrollToTop";
 
@@ -371,8 +369,9 @@ const BrandTitle = styled.div`
   .brand-name {
     font-family: var(--ms-font-sans);
     font-size: var(--text-md);
-    font-weight: var(--ms-fw-bold);
-    letter-spacing: var(--ms-tracking-tight);
+    font-weight: var(--ms-fw-semibold);
+    letter-spacing: var(--ms-tracking-normal);
+    font-feature-settings: normal;
     color: var(--color-text-heading);
     overflow: hidden;
     text-overflow: ellipsis;
@@ -853,175 +852,6 @@ const SplitPostButtonAction = styled.button`
   }
 `;
 
-const SplitModelScriptButtonLink = styled(Link)`
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  width: 100%;
-  height: 40px;
-  padding: 0 16px;
-  background-color: var(--color-canvas-default, #ffffff);
-  border: 1px solid var(--color-border-default, rgba(255, 255, 255, 0.2));
-  border-radius: 9999px;
-  color: var(--color-text-primary, #0f1419);
-  font-family: inherit;
-  font-size: 14.5px;
-  font-weight: 700;
-  line-height: 1;
-  letter-spacing: -0.01em;
-  white-space: nowrap;
-  text-decoration: none;
-  cursor: pointer;
-  user-select: none;
-  box-sizing: border-box;
-  transition:
-    background-color 0.16s ease,
-    border-color 0.16s ease,
-    color 0.16s ease,
-    box-shadow 0.16s ease,
-    transform 0.12s ease;
-
-  &:hover {
-    background-color: var(--surface-row-hover, rgba(255, 255, 255, 0.08));
-    border-color: var(--color-border-hover, var(--color-accent-blue-border));
-    color: var(--color-text-heading, #ffffff);
-    text-decoration: none;
-    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.06);
-  }
-
-  &:active {
-    transform: scale(0.985);
-    background-color: var(--surface-selected, rgba(255, 255, 255, 0.12));
-  }
-
-  &:focus-visible {
-    outline: 2px solid var(--color-accent-blue, var(--ms-brand));
-    outline-offset: 2px;
-    z-index: 2;
-  }
-
-  @media (max-width: 1280px) {
-    width: 42px;
-    height: 42px;
-    padding: 0;
-    gap: 0;
-  }
-`;
-
-const SplitStudioButtonLink = styled(Link)`
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  width: 100%;
-  height: 40px;
-  padding: 0 16px;
-  background-color: var(--color-canvas-default, #ffffff);
-  border: 1px solid var(--color-border-default, rgba(255, 255, 255, 0.2));
-  border-radius: 9999px;
-  color: var(--color-text-primary, #0f1419);
-  font-family: inherit;
-  font-size: 14.5px;
-  font-weight: 700;
-  line-height: 1;
-  letter-spacing: -0.01em;
-  white-space: nowrap;
-  text-decoration: none;
-  cursor: pointer;
-  user-select: none;
-  box-sizing: border-box;
-  transition:
-    background-color 0.16s ease,
-    border-color 0.16s ease,
-    color 0.16s ease,
-    box-shadow 0.16s ease,
-    transform 0.12s ease;
-
-  &:hover {
-    background-color: var(--surface-row-hover, rgba(255, 255, 255, 0.08));
-    border-color: var(--color-border-hover, var(--color-accent-blue-border));
-    color: var(--color-text-heading, #ffffff);
-    text-decoration: none;
-    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.06);
-  }
-
-  &:active {
-    transform: scale(0.985);
-    background-color: var(--surface-selected, rgba(255, 255, 255, 0.12));
-  }
-
-  &:focus-visible {
-    outline: 2px solid var(--color-accent-blue, var(--ms-brand));
-    outline-offset: 2px;
-    z-index: 2;
-  }
-
-  @media (max-width: 1280px) {
-    width: 42px;
-    height: 42px;
-    padding: 0;
-    gap: 0;
-  }
-`;
-
-const SplitPostButtonDivider = styled.div`
-  display: none;
-`;
-
-const GuestModelScriptButtonLink = styled(Link)`
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  width: 100%;
-  height: 44px;
-  padding: 0 16px;
-  background-color: var(--ms-brand);
-  border-radius: 9999px;
-  box-shadow: 0 2px 10px -1px color-mix(in srgb, var(--ms-brand) 38%, transparent);
-  box-sizing: border-box;
-  border: 1px solid transparent;
-  color: var(--ms-brand-contrast, #ffffff);
-  font-family: inherit;
-  font-size: 15px;
-  font-weight: 700;
-  line-height: 1;
-  letter-spacing: -0.01em;
-  white-space: nowrap;
-  text-decoration: none;
-  cursor: pointer;
-  user-select: none;
-  transition:
-    background-color 0.16s ease,
-    box-shadow 0.16s ease,
-    transform 0.12s ease;
-
-  &:hover {
-    background-color: color-mix(in srgb, var(--ms-brand) 90%, #000000);
-    box-shadow: 0 6px 18px -2px color-mix(in srgb, var(--ms-brand) 50%, transparent);
-    color: var(--ms-brand-contrast, #ffffff);
-    text-decoration: none;
-  }
-
-  &:active {
-    transform: scale(0.985);
-    background-color: color-mix(in srgb, var(--ms-brand) 82%, #000000);
-  }
-
-  &:focus-visible {
-    outline: 2px solid var(--ms-brand);
-    outline-offset: 2px;
-  }
-
-  @media (max-width: 1280px) {
-    width: 42px;
-    height: 42px;
-    padding: 0;
-    gap: 0;
-  }
-`;
-
 interface SidebarLinkItem {
   to: string;
   icon: React.ComponentType<{ size?: number | string }>;
@@ -1039,7 +869,7 @@ interface SidebarProps {
 const THEME_THUMB_TRAVEL_PX = 26;
 const THEME_DRAG_THRESHOLD_PX = 6;
 
-const Sidebar: React.FC<SidebarProps> = ({ onPostClick, onModelScriptClick, onSketchClick }) => {
+const Sidebar: React.FC<SidebarProps> = ({ onPostClick }) => {
   const { user, isAdmin, logout, unreadCount, setUnreadCount, adminPendingCount } = useAuth();
   const { theme, toggleTheme, setTheme } = useTheme();
   const ThemeIcon = theme === "dark" ? SunIcon : MoonIcon;
@@ -1141,7 +971,6 @@ const Sidebar: React.FC<SidebarProps> = ({ onPostClick, onModelScriptClick, onSk
     }
   }, [location.pathname, setUnreadCount]);
 
-  const hasIde = useFeatureFlag("heavy_vscode_ide");
   const hasCae = useFeatureFlag("cae_cloud_solver");
   const hasPackages = useFeatureFlag("package_browser");
   const hasRepos = useFeatureFlag(["git_repositories", "repositories"]);
@@ -1161,32 +990,6 @@ const Sidebar: React.FC<SidebarProps> = ({ onPostClick, onModelScriptClick, onSk
     }
     return "modelscript.net";
   }, []);
-
-  const handleModelScriptClick = (e: React.MouseEvent) => {
-    if (onModelScriptClick) {
-      e.preventDefault();
-      onModelScriptClick();
-      return;
-    }
-    if (onSketchClick) {
-      e.preventDefault();
-      onSketchClick();
-      return;
-    }
-    if (
-      location.pathname === "/editor" ||
-      location.pathname.startsWith("/editor/") ||
-      location.pathname === "/modelscript" ||
-      location.pathname.startsWith("/modelscript/") ||
-      location.pathname === "/sketch" ||
-      location.pathname.startsWith("/sketch/")
-    ) {
-      e.preventDefault();
-      scrollToTop({ smooth: true });
-    } else {
-      scrollToTop({ smooth: false });
-    }
-  };
 
   // 1. Primary in-shell social / community links
   const communityLinks: SidebarLinkItem[] = [];
@@ -1213,9 +1016,6 @@ const Sidebar: React.FC<SidebarProps> = ({ onPostClick, onModelScriptClick, onSk
   }
   if (hasMlArena) {
     registryLinks.push({ to: "/arena", icon: BeakerIcon, label: "ML & Arena" });
-  }
-  if (hasIde) {
-    registryLinks.push({ to: "/studio", icon: CodeIcon, label: "Studio" });
   }
   if (hasRepos) {
     registryLinks.push({ to: "/repos", icon: RepoIcon, label: "Repositories" });
@@ -1339,9 +1139,11 @@ const Sidebar: React.FC<SidebarProps> = ({ onPostClick, onModelScriptClick, onSk
           <BrandTitle className="nav-label" data-testid="sidebar-brand-title">
             <div className="brand-top-row">
               <span className="brand-name">{brandDisplayName}</span>
-              <span className="brand-badge" data-testid="sidebar-brand-badge">
-                {branding.instanceBadge?.trim() || "Beta"}
-              </span>
+              {branding.instanceBadge?.trim() && (
+                <span className="brand-badge" data-testid="sidebar-brand-badge">
+                  {branding.instanceBadge.trim()}
+                </span>
+              )}
             </div>
             <div className="brand-domain-sub" data-testid="sidebar-brand-domain">
               <span className="brand-status-dot" aria-hidden="true" />
@@ -1370,7 +1172,7 @@ const Sidebar: React.FC<SidebarProps> = ({ onPostClick, onModelScriptClick, onSk
           {registryLinks.map((link) => renderLinkItem(link, false))}
         </div>
 
-        {user ? (
+        {user && (
           <Box mt={2} width="100%" px={1} className="post-btn-container">
             <SplitPostButtonContainer className="post-split-btn-group" data-testid="sidebar-split-post-button">
               <SplitPostButtonAction
@@ -1384,54 +1186,6 @@ const Sidebar: React.FC<SidebarProps> = ({ onPostClick, onModelScriptClick, onSk
                 <PlusIcon size={16} className="post-split-icon" />
                 <span className="post-text">Post</span>
               </SplitPostButtonAction>
-              <SplitPostButtonDivider aria-hidden="true" className="post-split-divider" />
-              <SplitModelScriptButtonLink
-                to="/editor"
-                onClick={handleModelScriptClick}
-                className="post-split-btn post-split-btn-modelscript"
-                aria-label="ModelScript"
-                title="ModelScript"
-                data-testid="sidebar-modelscript-button"
-              >
-                <EditorIcon size={16} color="currentColor" className="post-split-icon post-split-modelscript-icon" />
-                <span className="post-text">ModelScript</span>
-              </SplitModelScriptButtonLink>
-              <SplitStudioButtonLink
-                to="/studio"
-                className="post-split-btn post-split-btn-studio"
-                aria-label="Studio"
-                title="ModelScript Studio"
-                data-testid="sidebar-studio-button"
-              >
-                <CodeIcon size={16} className="post-split-icon" />
-                <span className="post-text">Studio</span>
-              </SplitStudioButtonLink>
-            </SplitPostButtonContainer>
-          </Box>
-        ) : (
-          <Box mt={2} width="100%" px={1} className="post-btn-container">
-            <SplitPostButtonContainer className="post-split-btn-group">
-              <GuestModelScriptButtonLink
-                to="/editor"
-                onClick={handleModelScriptClick}
-                className="post-split-btn post-split-btn-modelscript"
-                aria-label="ModelScript"
-                title="ModelScript"
-                data-testid="sidebar-guest-modelscript-button"
-              >
-                <EditorIcon size={16} color="currentColor" className="post-split-icon" />
-                <span className="post-text">ModelScript</span>
-              </GuestModelScriptButtonLink>
-              <SplitStudioButtonLink
-                to="/studio"
-                className="post-split-btn post-split-btn-studio"
-                aria-label="Studio"
-                title="ModelScript Studio"
-                data-testid="sidebar-guest-studio-button"
-              >
-                <CodeIcon size={16} className="post-split-icon" />
-                <span className="post-text">Studio</span>
-              </SplitStudioButtonLink>
             </SplitPostButtonContainer>
           </Box>
         )}

@@ -9,6 +9,7 @@ interface LoginArgs {
   password?: string | undefined;
   token?: string | undefined;
   otp?: string | undefined;
+  apiUrl?: string | undefined;
   registry?: string | undefined;
   host?: string | undefined;
 }
@@ -99,9 +100,9 @@ export const Login: CommandModule<{}, LoginArgs> = {
         description: "Two-factor authentication code (TOTP or backup recovery code)",
         type: "string",
       })
-      .option("registry", {
-        alias: "r",
-        description: "Registry API URL",
+      .option("api-url", {
+        alias: ["r", "registry"],
+        description: "ModelScript API URL",
         type: "string",
       }) as unknown as Argv<LoginArgs>;
   },
@@ -127,8 +128,9 @@ export const Login: CommandModule<{}, LoginArgs> = {
       return;
     }
 
-    const apiUrl = (args.registry || getApiUrl()).replace(/\/+$/, "");
-    if (args.registry) {
+    const resolvedApiArg = args.apiUrl || args.registry;
+    const apiUrl = (resolvedApiArg || getApiUrl()).replace(/\/+$/, "");
+    if (resolvedApiArg) {
       saveApiUrl(apiUrl);
     }
 

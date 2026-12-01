@@ -79,7 +79,7 @@ import {
   reduceArenaAffineStateConstraints,
   reduceArenaBilinearVolumeStates,
   resolveArenaKinematicVelocities,
-  resolveArenaOutputIds,
+  resolveArenaOutputs,
   resolveArenaParameters,
 } from "./arena-structural-reduction.js";
 import { CallbackDispatcher, type IntegratorCallback } from "./callbacks.js";
@@ -765,8 +765,13 @@ export class ArenaSimulator {
    * Placeholder hook for evaluating explicit derivative equations (now scheduled
    * directly inside the topological BLT execution blocks).
    */
-  public evaluateDerivativeEquations(_valuesByStringId: Float64Array): void {
-    // Handled by BLT
+  public evaluateDerivativeEquations(valuesByStringId: Float64Array): void {
+    const eliminatedDerExprs = (this.arena as SimDAEBuilder)._eliminatedDerExprs;
+    if (eliminatedDerExprs && eliminatedDerExprs.size > 0) {
+      for (const [derNameId, exprId] of eliminatedDerExprs) {
+        valuesByStringId[derNameId] = evaluateArenaRuntime(this.arena, exprId, valuesByStringId);
+      }
+    }
   }
 
   // ─────────────────────────────────────────────────────────────────────────
@@ -1189,10 +1194,14 @@ export class ArenaSimulator {
       }
 
       // Record output
-      const outIds = resolveArenaOutputIds(this.arena, options?.outputStringIds ?? stateStringIds);
+      const { ids: outIds, signs: outSigns } = resolveArenaOutputs(
+        this.arena,
+        options?.outputStringIds ?? stateStringIds,
+      );
       const currentState = new Float64Array(outIds.length);
       for (let i = 0; i < outIds.length; i++) {
-        currentState[i] = valuesByStringId[outIds[i] ?? -1] ?? 0;
+        const raw = valuesByStringId[outIds[i] ?? -1] ?? 0;
+        currentState[i] = outSigns ? raw * outSigns[i]! : raw;
       }
       t_out.push(currentTime);
       y_out.push(currentState);
@@ -1527,10 +1536,14 @@ export class ArenaSimulator {
       }
 
       // Record output
-      const outIds = resolveArenaOutputIds(this.arena, options?.outputStringIds ?? stateStringIds);
+      const { ids: outIds, signs: outSigns } = resolveArenaOutputs(
+        this.arena,
+        options?.outputStringIds ?? stateStringIds,
+      );
       const currentState = new Float64Array(outIds.length);
       for (let i = 0; i < outIds.length; i++) {
-        currentState[i] = valuesByStringId[outIds[i] ?? -1] ?? 0;
+        const raw = valuesByStringId[outIds[i] ?? -1] ?? 0;
+        currentState[i] = outSigns ? raw * outSigns[i]! : raw;
       }
       t_out.push(currentTime);
       y_out.push(currentState);

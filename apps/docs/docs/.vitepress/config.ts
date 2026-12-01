@@ -5,10 +5,13 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineConfig, type DefaultTheme } from "vitepress";
+import { discoverPosts } from "../../scripts/blog-schema";
+import { modelscriptArtifactMarkdownPlugin } from "./artifact-plugin";
 import { katexMarkdownPlugin } from "./katex-plugin";
+import { createSiteNav, SHARED_SOCIAL_LINKS } from "./shared-nav";
 import { INDUSTRIES } from "./theme/data/industries";
 import { LANGUAGES, PLATFORM_GROUPS, type LanguageGroupId } from "./theme/data/languages";
-import { METRICS, expandMetricTokens } from "./theme/data/metrics";
+import { expandMetricTokens, METRICS } from "./theme/data/metrics";
 
 const SITE_DESCRIPTION = `Open-core computable digital thread that imports ${METRICS.languages} simulation and CAE formats, links them to requirements, and lets you simulate, verify, and export — in the browser, CLI, VS Code, or air-gapped enterprise appliances.`;
 
@@ -229,6 +232,7 @@ export default defineConfig({
     },
     config(md) {
       md.use(katexMarkdownPlugin);
+      modelscriptArtifactMarkdownPlugin(md);
       md.core.ruler.before("block", "expand_metrics", (state) => {
         state.src = expandMetricTokens(state.src);
         if (!isBenchmarksEnabled) {
@@ -344,23 +348,23 @@ export default defineConfig({
     server: {
       proxy: {
         "/vscode": {
-          target: "http://127.0.0.1:3000",
+          target: "http://127.0.0.1:3001",
           changeOrigin: true,
           xfwd: true,
           ws: true,
         },
         "/vscode-static": {
-          target: "http://127.0.0.1:3000",
+          target: "http://127.0.0.1:3001",
           changeOrigin: true,
           xfwd: true,
         },
         "/static": {
-          target: "http://127.0.0.1:3000",
+          target: "http://127.0.0.1:3001",
           changeOrigin: true,
           xfwd: true,
         },
         "/api": {
-          target: "http://127.0.0.1:3000",
+          target: "http://127.0.0.1:3001",
           changeOrigin: true,
           xfwd: true,
           ws: true,
@@ -370,7 +374,21 @@ export default defineConfig({
   },
   title: "ModelScript",
   description: SITE_DESCRIPTION,
-  srcExclude: isPricingEnabled ? [] : ["pricing.md"],
+  srcExclude: [
+    ...(isPricingEnabled ? [] : ["pricing.md"]),
+    ...(process.env.INCLUDE_DRAFTS !== "1"
+      ? discoverPosts({ includeDrafts: true })
+          .posts.filter((p) => p.draft)
+          .map((p) => p.relativePath)
+      : []),
+  ],
+  rewrites(page) {
+    const match = /^blog\/posts\/\d{4}-\d{2}-\d{2}-([^/]+)\/index\.md$/.exec(page);
+    if (match && match[1]) {
+      return `blog/${match[1]}.md`;
+    }
+    return page;
+  },
   lastUpdated: Boolean(process.env["CI"] || process.env["DOCS_LAST_UPDATED"] === "1"),
   appearance: true,
   cleanUrls: true,
@@ -404,26 +422,100 @@ export default defineConfig({
       .replace(/\.md$/, "")
       .replace(/\/+$/, "");
     const cleanRoute = rawPath ? rawPath.replace(/^\/+/, "") : "";
-    const url = cleanRoute ? `https://modelscript.org/${cleanRoute}` : "https://modelscript.org/";
-    const desc = description || SITE_DESCRIPTION;
+    const fm = pageData.frontmatter ?? {};
+    const isBlogPost = cleanRoute.startsWith("blog/") && typeof fm.slug === "string" && fm.slug.trim().length > 0;
+    const isBlogIndex = cleanRoute === "blog";
+    const blogSlug = isBlogPost ? String(fm.slug).trim() : "";
+
+    const url = isBlogIndex
+      ? "https://modelscript.org/blog/"
+      : cleanRoute
+        ? `https://modelscript.org/${cleanRoute}`
+        : "https://modelscript.org/";
+    const desc = (typeof fm.description === "string" && fm.description.trim()) || description || SITE_DESCRIPTION;
+    const rawSocial = fm.social && typeof fm.social === "object" ? (fm.social as Record<string, unknown>) : {};
+    const twitterDesc =
+      (typeof rawSocial.twitter === "string" && rawSocial.twitter.trim()) ||
+      (typeof fm.summaryShort === "string" && fm.summaryShort.trim()) ||
+      desc;
+
     const slug = cleanRoute ? cleanRoute.replace(/\//g, "-") : "index";
     const publicDir = path.resolve(__dirname, "../public");
-    const ogRelPath = fs.existsSync(path.join(publicDir, `og/${slug}.png`))
-      ? `og/${slug}.png`
-      : fs.existsSync(path.join(publicDir, `og/${slug}.svg`))
-        ? `og/${slug}.svg`
-        : "og/index.png";
-    const ogImageUrl = `https://modelscript.org/${ogRelPath}`;
+    let ogImageUrl: string;
+    if (isBlogPost || isBlogIndex) {
+      const explicitOg = typeof fm.ogImage === "string" ? fm.ogImage.trim() : "";
+      const ogPath = explicitOg || (isBlogPost ? `/blog/og/${blogSlug}.png` : "/blog/og/index.png");
+      ogImageUrl = /^https?:\/\//.test(ogPath) ? ogPath : `https://modelscript.org/${ogPath.replace(/^\/+/, "")}`;
+    } else {
+      const ogRelPath = fs.existsSync(path.join(publicDir, `og/${slug}.png`))
+        ? `og/${slug}.png`
+        : fs.existsSync(path.join(publicDir, `og/${slug}.svg`))
+          ? `og/${slug}.svg`
+          : "og/index.png";
+      ogImageUrl = `https://modelscript.org/${ogRelPath}`;
+    }
+
     const tags: ([string, Record<string, string>] | [string, Record<string, string>, string])[] = [
       ["link", { rel: "canonical", href: url }],
+      ["meta", { property: "og:type", content: isBlogPost ? "article" : "website" }],
       ["meta", { property: "og:url", content: url }],
       ["meta", { property: "og:title", content: title }],
       ["meta", { property: "og:description", content: desc }],
       ["meta", { property: "og:image", content: ogImageUrl }],
       ["meta", { name: "twitter:title", content: title }],
-      ["meta", { name: "twitter:description", content: desc }],
+      ["meta", { name: "twitter:description", content: twitterDesc }],
       ["meta", { name: "twitter:image", content: ogImageUrl }],
     ];
+
+    if (typeof fm.ogAlt === "string" && fm.ogAlt.trim()) {
+      tags.push(["meta", { property: "og:image:alt", content: fm.ogAlt.trim() }]);
+      tags.push(["meta", { name: "twitter:image:alt", content: fm.ogAlt.trim() }]);
+    }
+
+    if (isBlogPost) {
+      const dateStr =
+        fm.date instanceof Date
+          ? fm.date.toISOString().slice(0, 10)
+          : typeof fm.date === "string"
+            ? fm.date.trim().slice(0, 10)
+            : "";
+      const updatedStr =
+        fm.updated instanceof Date
+          ? fm.updated.toISOString().slice(0, 10)
+          : typeof fm.updated === "string"
+            ? fm.updated.trim().slice(0, 10)
+            : dateStr;
+      if (dateStr) {
+        tags.push(["meta", { property: "article:published_time", content: `${dateStr}T12:00:00Z` }]);
+      }
+      if (updatedStr) {
+        tags.push(["meta", { property: "article:modified_time", content: `${updatedStr}T12:00:00Z` }]);
+      }
+      if (Array.isArray(fm.tags)) {
+        for (const t of fm.tags) {
+          tags.push(["meta", { property: "article:tag", content: String(t) }]);
+        }
+      }
+      tags.push([
+        "script",
+        { type: "application/ld+json" },
+        JSON.stringify({
+          "@context": "https://schema.org",
+          "@type": "BlogPosting",
+          headline: fm.title || title,
+          description: desc,
+          image: ogImageUrl,
+          url,
+          datePublished: dateStr ? `${dateStr}T12:00:00Z` : undefined,
+          dateModified: updatedStr ? `${updatedStr}T12:00:00Z` : undefined,
+          publisher: {
+            "@type": "Organization",
+            name: "ModelScript",
+            url: "https://modelscript.org",
+          },
+        }),
+      ]);
+    }
 
     if (cleanRoute) {
       const parts = cleanRoute.split("/");
@@ -436,6 +528,7 @@ export default defineConfig({
         cli: { name: "CLI Reference", link: "https://modelscript.org/cli/overview" },
         languages: { name: "Languages", link: "https://modelscript.org/languages/overview" },
         industries: { name: "Industries", link: "https://modelscript.org/industries" },
+        blog: { name: "Blog", link: "https://modelscript.org/blog/" },
         reference: { name: "Reference", link: "https://modelscript.org/reference/linter-rules" },
         pricing: { name: "Pricing", link: "https://modelscript.org/pricing" },
         trademark: { name: "Trademark Policy", link: "https://modelscript.org/trademark" },
@@ -492,15 +585,22 @@ export default defineConfig({
   head: [
     ["link", { rel: "icon", href: "/favicon.ico" }],
     ["link", { rel: "icon", type: "image/png", href: "/ms-logo.png" }],
-    ["link", { rel: "preconnect", href: "https://fonts.googleapis.com" }],
-    ["link", { rel: "preconnect", href: "https://fonts.gstatic.com", crossorigin: "" }],
-    ["link", { rel: "dns-prefetch", href: "https://fonts.googleapis.com" }],
-    ["link", { rel: "dns-prefetch", href: "https://fonts.gstatic.com" }],
     [
       "link",
       {
-        rel: "stylesheet",
-        href: "https://fonts.googleapis.com/css2?family=Caveat:wght@500;600&family=Inter:ital,opsz,wght@0,14..32,100..900;1,14..32,100..900&family=JetBrains+Mono:wght@400;500;600;700&display=swap",
+        rel: "alternate",
+        type: "application/rss+xml",
+        title: "ModelScript Blog RSS",
+        href: "https://modelscript.org/blog/rss.xml",
+      },
+    ],
+    [
+      "link",
+      {
+        rel: "alternate",
+        type: "application/atom+xml",
+        title: "ModelScript Blog Atom",
+        href: "https://modelscript.org/blog/atom.xml",
       },
     ],
     ["meta", { name: "theme-color", content: "#0a0f1c" }],
@@ -562,15 +662,7 @@ export default defineConfig({
       formatOptions: { dateStyle: "medium" },
     },
     outline: { level: [2, 3], label: "On this page" },
-    nav: [
-      { component: "PlatformMegaMenu" },
-      { component: "IndustriesMegaMenu" },
-      { component: "DocsMegaMenu" },
-      { text: "Blog", link: "https://blog.modelscript.org", noIcon: true },
-      ...(isPricingEnabled ? [{ text: "Pricing", link: "/pricing" }] : []),
-      { text: "Contact", link: "/contact" },
-      { component: "ModelScriptEditorNavPill" },
-    ],
+    nav: createSiteNav({ isPricingEnabled }),
     sidebar: (() => {
       const docsSidebar: DefaultTheme.SidebarItem[] = [
         {
@@ -706,26 +798,10 @@ export default defineConfig({
         "/languages/": languagesSidebar(),
       };
     })(),
-    socialLinks: [
-      { icon: "github", link: "https://github.com/modelscript/modelscript", ariaLabel: "GitHub repository" },
-      {
-        icon: {
-          svg: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor"><path d="M1.763 0C.786 0 0 .786 0 1.763v20.474C0 23.214.786 24 1.763 24h20.474c.977 0 1.763-.786 1.763-1.763V1.763C24 .786 23.214 0 22.237 0zM5.13 5.323l13.837.019-.009 13.836h-3.464l.01-10.382h-3.456L12.04 19.17H5.113z"/></svg>',
-        },
-        link: "https://www.npmjs.com/package/@modelscript/cli",
-        ariaLabel: "npm package",
-      },
-      {
-        icon: {
-          svg: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor"><path d="M23.15 2.587L18.21.21a1.494 1.494 0 0 0-1.705.29l-9.46 8.63-4.12-3.128a.999.999 0 0 0-1.276.057L.327 7.261A1 1 0 0 0 .326 8.74L3.899 12 .326 15.26a1 1 0 0 0 .001 1.479L1.65 17.94a.999.999 0 0 0 1.276.057l4.12-3.128 9.46 8.63a1.492 1.492 0 0 0 1.704.29l4.942-2.377A1.5 1.5 0 0 0 24 20.06V3.939a1.5 1.5 0 0 0-.85-1.352zm-5.146 14.861L10.826 12l7.178-5.448v10.896z"/></svg>',
-        },
-        link: "https://marketplace.visualstudio.com/items?itemName=modelscript.modelscript",
-        ariaLabel: "VS Code Marketplace",
-      },
-    ],
+    socialLinks: SHARED_SOCIAL_LINKS,
     footer: {
       message:
-        'Open-Core under the GNU AGPL v3 License; Enterprise Edition (ee/) under the ModelScript Enterprise License. • <a href="/trademark">Trademark Policy</a> • <a href="/terms">Terms</a> • <a href="/privacy">Privacy</a>',
+        'Open-Core under the GNU AGPL v3 License; Enterprise Edition (ee/) under the ModelScript Enterprise License.<br><a href="/trademark">Trademark Policy</a> • <a href="/terms">Terms</a> • <a href="/privacy">Privacy</a> • <a href="/cookies">Cookies</a>',
       copyright: "Copyright © 2025-2026 Mohamad Omar Nachawati and ModelScript Contributors.",
     },
   },

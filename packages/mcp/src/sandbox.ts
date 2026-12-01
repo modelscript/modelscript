@@ -758,6 +758,39 @@ export async function runInSandbox<T>(
  * @param getLimits - Optional hook to extract dynamic limits from invocation arguments or server context.
  * @returns Wrapped handler safe for direct registration with `server.tool(...)`.
  */
+export const MIN_SANDBOX_TIMEOUT_MS = 100;
+export const MAX_SANDBOX_TIMEOUT_MS = 60_000;
+const HARD_MAX_SANDBOX_TIMEOUT_MS = 3_600_000;
+
+/**
+ * Resolves the active upper bound for caller-supplied sandbox timeouts,
+ * honoring `MSX_MCP_MAX_TIMEOUT_MS` when valid and clamping it to `[100, 3_600_000]`.
+ */
+export function getMaxSandboxTimeoutMs(): number {
+  const raw = process.env["MSX_MCP_MAX_TIMEOUT_MS"];
+  if (!raw || raw.trim() === "") return MAX_SANDBOX_TIMEOUT_MS;
+  const parsed = Number(raw);
+  if (!Number.isFinite(parsed) || parsed <= 0) return MAX_SANDBOX_TIMEOUT_MS;
+  return Math.min(HARD_MAX_SANDBOX_TIMEOUT_MS, Math.max(MIN_SANDBOX_TIMEOUT_MS, Math.floor(parsed)));
+}
+
+/**
+ * Clamps a caller-supplied timeout (in ms) into `[MIN_SANDBOX_TIMEOUT_MS, getMaxSandboxTimeoutMs()]`.
+ */
+export function clampSandboxTimeoutMs(rawTimeoutMs: number): number | undefined {
+  const maxTimeoutMs = getMaxSandboxTimeoutMs();
+  if (Number.isFinite(rawTimeoutMs)) {
+    return Math.min(maxTimeoutMs, Math.max(MIN_SANDBOX_TIMEOUT_MS, rawTimeoutMs));
+  }
+  if (rawTimeoutMs === Number.POSITIVE_INFINITY) {
+    return maxTimeoutMs;
+  }
+  if (rawTimeoutMs === Number.NEGATIVE_INFINITY) {
+    return MIN_SANDBOX_TIMEOUT_MS;
+  }
+  return undefined;
+}
+
 export function withSandbox<TArgs extends Record<string, unknown>, TResult>(
   toolName: string,
   handler: (args: TArgs, signal: AbortSignal, extra?: unknown) => Promise<TResult>,
@@ -766,16 +799,17 @@ export function withSandbox<TArgs extends Record<string, unknown>, TResult>(
   return async (args: TArgs, extra?: unknown): Promise<TResult | McpToolErrorResponse> => {
     const startTime = Date.now();
     const contextLimits = getLimits ? getLimits(args) : undefined;
-    const dynamicTimeout =
+    const rawDynamicTimeout =
       typeof args["timeoutMs"] === "number"
         ? (args["timeoutMs"] as number)
         : typeof args["timeoutSec"] === "number"
           ? (args["timeoutSec"] as number) * 1000
           : undefined;
+    const dynamicTimeout = rawDynamicTimeout !== undefined ? clampSandboxTimeoutMs(rawDynamicTimeout) : undefined;
 
     const limits: McpExecutionLimits = {
       ...contextLimits,
-      ...(dynamicTimeout ? { timeoutMs: dynamicTimeout } : {}),
+      ...(dynamicTimeout !== undefined ? { timeoutMs: dynamicTimeout } : {}),
     };
 
     try {

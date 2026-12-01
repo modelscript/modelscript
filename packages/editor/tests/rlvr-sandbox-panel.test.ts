@@ -17,9 +17,9 @@ import {
   runEditorAdversarialAudit,
   simulateBuckConverterRk4,
   type AdversarialVectorId,
-} from "../src/workbench/panels/AnsatzRlvrSandboxPanel.js";
+} from "../src/workbench/panels/ModelScriptRlvrSandboxPanel.js";
 
-describe("AnsatzRlvrSandboxPanel — Pure RK4 Simulation, 4-Gate Verifier & Manifest Redaction", () => {
+describe("ModelScriptRlvrSandboxPanel — Pure RK4 Simulation, 4-Gate Verifier & Manifest Redaction", () => {
   it("simulates Gold PI+FF across all 3 procedural seeds with positive STL robustness", () => {
     const gold = GRPO_ROLLOUT_CANDIDATES.find((c) => c.id === "gold-pi-ff")!;
     const goldParams = gold.turns[3].params;
@@ -137,7 +137,7 @@ describe("AnsatzRlvrSandboxPanel — Pure RK4 Simulation, 4-Gate Verifier & Mani
   it("parses multi-line JSONL traces from env.export_trace_jsonl()", () => {
     const line1 = JSON.stringify({
       schemaVersion: "1.0.0",
-      envId: "ansatz/dc-dc-buck-controller",
+      envId: "modelscript/dc-dc-buck-controller",
       seed: 4821,
       dialect: "modelica",
       totalSteps: 2,
@@ -162,7 +162,7 @@ describe("AnsatzRlvrSandboxPanel — Pure RK4 Simulation, 4-Gate Verifier & Mani
     });
     const line2 = JSON.stringify({
       schemaVersion: "1.0.0",
-      envId: "ansatz/dc-dc-buck-controller",
+      envId: "modelscript/dc-dc-buck-controller",
       seed: 7104,
       totalSteps: 1,
       finalReward: 0.0,
@@ -183,7 +183,7 @@ describe("AnsatzRlvrSandboxPanel — Pure RK4 Simulation, 4-Gate Verifier & Mani
     assert.equal(rollouts.length, 2);
 
     assert.equal(rollouts[0].imported, true);
-    assert.equal(rollouts[0].envId, "ansatz/dc-dc-buck-controller");
+    assert.equal(rollouts[0].envId, "modelscript/dc-dc-buck-controller");
     assert.equal(rollouts[0].seed, 4821);
     assert.equal(rollouts[0].passed, true);
     assert.equal(rollouts[0].finalReward, 0.942);
@@ -203,7 +203,7 @@ describe("AnsatzRlvrSandboxPanel — Pure RK4 Simulation, 4-Gate Verifier & Mani
     const singleTrace = JSON.stringify(
       {
         schemaVersion: "1.0.0",
-        envId: "ansatz/active-bandpass-filter",
+        envId: "modelscript/active-bandpass-filter",
         seed: 6102,
         totalSteps: 1,
         finalReward: 0.88,
@@ -228,7 +228,7 @@ describe("AnsatzRlvrSandboxPanel — Pure RK4 Simulation, 4-Gate Verifier & Mani
 
     const rollouts = parseImportedRlvrTraceJsonl(singleTrace);
     assert.equal(rollouts.length, 1);
-    assert.equal(rollouts[0].envId, "ansatz/active-bandpass-filter");
+    assert.equal(rollouts[0].envId, "modelscript/active-bandpass-filter");
     assert.equal(rollouts[0].seed, 6102);
     assert.equal(rollouts[0].finalReward, 0.88);
     assert.equal(rollouts[0].turns.length, 1);
@@ -237,7 +237,7 @@ describe("AnsatzRlvrSandboxPanel — Pure RK4 Simulation, 4-Gate Verifier & Mani
 
   it("gracefully skips malformed lines and ignores empty or non-trace payloads", () => {
     const validLine = JSON.stringify({
-      envId: "ansatz/dc-dc-buck-controller",
+      envId: "modelscript/dc-dc-buck-controller",
       seed: 9033,
       finalReward: 0.91,
       passed: true,

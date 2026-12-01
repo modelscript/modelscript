@@ -225,10 +225,9 @@ export default function CookiesPage() {
         </h2>
         <TldrBox>
           <p style={{ margin: 0 }}>
-            <strong>In Plain English:</strong> {brandName} sets <strong>zero</strong> third-party advertising,
-            cross-site tracking, or behavioral profiling cookies. Because we use only strictly necessary authentication
-            and security cookies (exempt under ePrivacy Directive Art. 5(3) and GDPR Recital 30), we never clutter your
-            screen with deceptive cookie-consent popups.
+            <strong>In Plain English:</strong> {brandName} uses cookies and browser storage for authentication, security
+            (including Cloudflare edge cookies when proxied through Cloudflare), and local workspace state that you can
+            inspect or clear below.
           </p>
         </TldrBox>
         <LegalTable data-testid="cookies-inventory-table">
@@ -268,13 +267,16 @@ export default function CookiesPage() {
             </tr>
             <tr>
               <td>
-                <InlineCode>oidc_state</InlineCode>
+                <InlineCode>oidc_state</InlineCode> / <InlineCode>oidc_nonce</InlineCode>
               </td>
               <td>First-Party ({brandName})</td>
               <td>
                 <InlineCode>HttpOnly</InlineCode>, <InlineCode>SameSite=Lax</InlineCode>, 10 Minutes
               </td>
-              <td>Short-lived CSRF verification cookie used during Enterprise Single Sign-On (OIDC / SAML) flows.</td>
+              <td>
+                Short-lived CSRF and replay-protection verification cookies used during Enterprise Single Sign-On (OIDC
+                / SAML) flows.
+              </td>
             </tr>
             <tr>
               <td>

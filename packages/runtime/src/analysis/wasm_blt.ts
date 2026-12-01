@@ -107,8 +107,10 @@ export async function initBltWasm(urlOverride?: string | URL): Promise<void> {
 
   const instance = await globalThis.WebAssembly.instantiate(module, {
     env: {
-      abort: () => {
-        console.error("[WASM:blt] abort invoked");
+      abort: (msg?: number, file?: number, line?: number, col?: number) => {
+        throw new Error(
+          `[WASM:blt] abort invoked (msg=${msg ?? 0}, file=${file ?? 0}, line=${line ?? 0}, col=${col ?? 0})`,
+        );
       },
     },
   });

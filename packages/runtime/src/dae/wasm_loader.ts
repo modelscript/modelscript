@@ -20,6 +20,7 @@ interface GlobalThisWithWasm {
 }
 
 let cachedWasmExports: WasmRuntimeExports | null = null;
+let hasLoggedMissingWasm = false;
 
 /**
  * Registers a pre-instantiated WebAssembly runtime exports object as the process-wide default.
@@ -103,8 +104,10 @@ export function getDefaultWasmExports(): WasmRuntimeExports | null {
         const mod = new WebAssembly.Module(bytes as BufferSource);
         const inst = new WebAssembly.Instance(mod, {
           env: {
-            abort: () => {
-              console.error("[WASM:dae] abort invoked");
+            abort: (msg?: number, file?: number, line?: number, col?: number) => {
+              throw new Error(
+                `[WASM:dae] abort invoked (msg=${msg ?? 0}, file=${file ?? 0}, line=${line ?? 0}, col=${col ?? 0})`,
+              );
             },
           },
         });
@@ -114,8 +117,21 @@ export function getDefaultWasmExports(): WasmRuntimeExports | null {
         }
         return cachedWasmExports;
       }
-    } catch {
-      // Fallback
+
+      if (!hasLoggedMissingWasm) {
+        hasLoggedMissingWasm = true;
+        console.warn(
+          `[WASM:dae] Could not locate release.wasm (checked: ${candidates.join(", ")}); falling back to TypeScript runtime. Run 'pnpm --filter @modelscript/runtime run build:wasm' if WASM acceleration is required.`,
+        );
+      }
+    } catch (err: unknown) {
+      if (!hasLoggedMissingWasm) {
+        hasLoggedMissingWasm = true;
+        const msg = err instanceof Error ? err.message : String(err);
+        console.warn(
+          `[WASM:dae] Failed to load or instantiate release.wasm (${msg}); falling back to TypeScript runtime.`,
+        );
+      }
     }
   }
   return null;

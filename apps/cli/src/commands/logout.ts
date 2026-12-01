@@ -4,6 +4,7 @@ import type { Argv, CommandModule } from "yargs";
 import { clearHostAuth, clearToken, getApiUrl, getAuthHeaders, getToken } from "../util/auth.js";
 
 interface LogoutArgs {
+  apiUrl?: string | undefined;
   registry?: string | undefined;
   host?: string | undefined;
   all?: boolean | undefined;
@@ -19,9 +20,9 @@ export const Logout: CommandModule<{}, LogoutArgs> = {
         description: "External ALM host to remove stored credentials for",
         type: "string",
       })
-      .option("registry", {
-        alias: "r",
-        description: "Registry API URL to log out from",
+      .option("api-url", {
+        alias: ["r", "registry"],
+        description: "ModelScript API URL to log out from",
         type: "string",
       })
       .option("all", {
@@ -51,7 +52,7 @@ export const Logout: CommandModule<{}, LogoutArgs> = {
       return;
     }
 
-    const apiUrl = (args.registry || getApiUrl()).replace(/\/+$/, "");
+    const apiUrl = (args.apiUrl || args.registry || getApiUrl()).replace(/\/+$/, "");
 
     // Optionally notify server to invalidate session cookie/token if reachable
     try {

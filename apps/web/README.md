@@ -45,7 +45,7 @@
 
 | Command                 | Description                                              |
 | :---------------------- | :------------------------------------------------------- |
-| `pnpm run dev`          | Start Vite development server on port **3001**           |
+| `pnpm run dev`          | Start Vite development server on port **3000**           |
 | `pnpm run dev:flagship` | Start Vite development server for flagship local testing |
 | `pnpm run build`        | Build production bundle with Vite (`dist/`)              |
 | `pnpm run preview`      | Preview production build locally                         |
@@ -62,7 +62,7 @@
 pnpm --filter @modelscript/web run dev
 ```
 
-The web application starts on `http://localhost:3001` (with `/editor`, `/studio`, `/ide`, and `/embed/editor` routes enabled).
+The web application starts on `http://localhost:3000` (with `/editor`, `/studio`, `/ide`, and `/embed/editor` routes enabled).
 
 ## Docker
 
@@ -70,4 +70,4 @@ The web application starts on `http://localhost:3001` (with `/editor`, `/studio`
 docker compose up web
 ```
 
-Exposes port **3001**.
+Exposes port **3000**.

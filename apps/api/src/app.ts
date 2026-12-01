@@ -3,6 +3,7 @@
 import type { CosimMqttClient, HistorianRecorder } from "@modelscript/exchange/cosim";
 import { FmuStorage } from "@modelscript/exchange/fmu";
 import express, { type Request } from "express";
+import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -20,7 +21,7 @@ import {
   type EnterprisePlugin,
 } from "./ee-loader.js";
 import { JobQueue, reconcilePendingJobs } from "./jobs.js";
-import { optionalAuth, setAuthDatabase } from "./middleware/auth-middleware.js";
+import { isIpTrustedProxy, optionalAuth, setAuthDatabase } from "./middleware/auth-middleware.js";
 import { responseCompressionMiddleware } from "./middleware/compression.js";
 import { requireFeatureFlag } from "./middleware/feature-flag-middleware.js";
 import { defaultApiLimiter, simulateRateLimiter } from "./middleware/rate-limiter.js";
@@ -97,7 +98,6 @@ import { preloadOpenAlexS3Slice } from "./services/openalex.js";
 import { SysML2OmgService } from "./services/sysml2-omg-service.js";
 import { LibraryStorage } from "./storage.js";
 import { SANCTIONED_COUNTRIES, SANCTIONED_REGIONS } from "./util/compliance.js";
-import { isReadOnlyRegistryHost } from "./util/federated-package.js";
 import { PeriodicWorker } from "./util/periodic-worker.js";
 import { seedInitialAdmin } from "./util/seed-admin.js";
 import { seedPrepackagedLibraries } from "./util/seed-examples.js";
@@ -129,6 +129,71 @@ export interface AppOptions {
   enableWorkers?: boolean | undefined;
 }
 
+export interface HttpMetricsSnapshot {
+  totalRequests: number;
+  clientErrors4xx: number;
+  serverErrors5xx: number;
+  durationMsSum: number;
+  durationMsCount: number;
+  avgLatencyMs: number;
+}
+
+const httpMetrics = {
+  totalRequests: 0,
+  clientErrors4xx: 0,
+  serverErrors5xx: 0,
+  durationMsSum: 0,
+  durationMsCount: 0,
+};
+
+/**
+ * Returns cumulative HTTP request, error, and latency statistics recorded by the Express middleware.
+ */
+export function getHttpRequestMetrics(): HttpMetricsSnapshot {
+  return {
+    ...httpMetrics,
+    avgLatencyMs: httpMetrics.durationMsCount > 0 ? httpMetrics.durationMsSum / httpMetrics.durationMsCount : 0,
+  };
+}
+
+const SENSITIVE_QUERY_KEYS = new Set([
+  "token",
+  "access_token",
+  "refresh_token",
+  "password",
+  "secret",
+  "authorization",
+  "cookie",
+  "api_key",
+  "apikey",
+  "jwt",
+]);
+
+function sanitizeUrlForLog(rawUrl: string): string {
+  const qIdx = rawUrl.indexOf("?");
+  if (qIdx === -1) return rawUrl;
+  const base = rawUrl.slice(0, qIdx);
+  const params = new URLSearchParams(rawUrl.slice(qIdx + 1));
+  for (const key of Array.from(params.keys())) {
+    if (SENSITIVE_QUERY_KEYS.has(key.toLowerCase())) {
+      params.set(key, "[REDACTED]");
+    }
+  }
+  const qs = params.toString();
+  return qs ? `${base}?${qs}` : base;
+}
+
+function resolveRequestId(rawHeader: string | string[] | undefined): string {
+  const candidate = Array.isArray(rawHeader) ? rawHeader[0] : rawHeader;
+  if (typeof candidate === "string") {
+    const trimmed = candidate.trim().slice(0, 128);
+    if (/^[a-zA-Z0-9._-]+$/.test(trimmed)) {
+      return trimmed;
+    }
+  }
+  return crypto.randomUUID();
+}
+
 /**
  * Creates and configures the ModelScript Cloud Express application, mounting all REST, GraphQL,
  * SPARQL, SysML v2 OMG, npm registry, ActivityPub federation, and simulation routers, along with
@@ -136,6 +201,45 @@ export interface AppOptions {
  */
 export function createApp(options?: AppOptions | LibraryStorage): express.Express {
   const app = express();
+  app.disable("x-powered-by");
+
+  // Request correlation ID, lightweight HTTP metrics, and production structured access logging
+  app.use((req, res, next) => {
+    const requestId = resolveRequestId(req.headers["x-request-id"]);
+    req.requestId = requestId;
+    res.locals["requestId"] = requestId;
+    res.setHeader("X-Request-Id", requestId);
+
+    const startNs = process.hrtime.bigint();
+    res.on("finish", () => {
+      const durationMs = Number(process.hrtime.bigint() - startNs) / 1_000_000;
+      httpMetrics.totalRequests += 1;
+      if (res.statusCode >= 500) {
+        httpMetrics.serverErrors5xx += 1;
+      } else if (res.statusCode >= 400) {
+        httpMetrics.clientErrors4xx += 1;
+      }
+      httpMetrics.durationMsSum += durationMs;
+      httpMetrics.durationMsCount += 1;
+
+      if (process.env["NODE_ENV"] === "production") {
+        console.log(
+          JSON.stringify({
+            level: res.statusCode >= 500 ? "error" : "info",
+            type: "http_access",
+            timestamp: new Date().toISOString(),
+            requestId,
+            method: req.method,
+            path: sanitizeUrlForLog(req.originalUrl || req.url || req.path),
+            statusCode: res.statusCode,
+            durationMs: Math.round(durationMs * 100) / 100,
+            userId: req.user?.id,
+          }),
+        );
+      }
+    });
+    next();
+  });
 
   // Support legacy signature: createApp(storage?)
   const opts: AppOptions = options instanceof LibraryStorage ? { storage: options } : (options ?? {});
@@ -214,11 +318,9 @@ export function createApp(options?: AppOptions | LibraryStorage): express.Expres
   const activePreset = resolveTierPreset(
     process.env["MODELSCRIPT_TIER"] || process.env["DEPLOYMENT_PRESET"] || process.env["MSX_SETUP_PRESET"],
   );
-  const isFlagship = activePreset?.id === "tier3_flagship";
+  const isFlagship = activePreset?.id === "flagship";
   const isProductionPreset =
-    activePreset?.id === "tier3_flagship" ||
-    activePreset?.id === "tier1_federated" ||
-    activePreset?.id === "tier2_corporate";
+    activePreset?.id === "flagship" || activePreset?.id === "federated" || activePreset?.id === "enterprise";
   const isProductionEnv = process.env["NODE_ENV"] === "production" || isProductionPreset;
 
   // Pre-seed bundled standard libraries (MSL for DigitalOcean flagship) in:
@@ -337,11 +439,17 @@ export function createApp(options?: AppOptions | LibraryStorage): express.Expres
   }
 
   const isDevResetAllowed =
-    process.env["ENABLE_DEV_RESET"] === "true" ||
-    (process.env["NODE_ENV"] !== "production" &&
-      (!isProductionPreset || isExplicitDevOverride || process.env["ALLOW_DEV_RESET"] === "true"));
+    process.env["NODE_ENV"] !== "production" &&
+    (process.env["ENABLE_DEV_RESET"] === "true" ||
+      !isProductionPreset ||
+      isExplicitDevOverride ||
+      process.env["ALLOW_DEV_RESET"] === "true");
 
-  if (isDevResetAllowed) {
+  if (process.env["NODE_ENV"] === "production") {
+    app.post("/api/v1/dev/reset", (_req, res) => {
+      res.status(403).json({ success: false, error: "Forbidden: /api/v1/dev/reset is disabled in production." });
+    });
+  } else if (isDevResetAllowed) {
     app.post("/api/v1/dev/reset", async (_req, res) => {
       console.log("[DevServer] Resetting database and re-seeding...");
       try {
@@ -497,17 +605,15 @@ export function createApp(options?: AppOptions | LibraryStorage): express.Expres
   const defaultJsonParser = express.json({ limit: "2mb", verify: captureRawBody });
 
   app.use((req, res, next) => {
-    const isAuthRoute = req.path.startsWith("/api/v1/auth") || req.path.startsWith("/auth");
+    const isAuthRoute = req.path.startsWith("/api/v1/auth");
     const isLargePayloadRoute =
       req.path.includes("/admin/") ||
       req.path.includes("/backups") ||
       req.path.includes("/bundle/import") ||
+      req.path.startsWith("/api/v1/packages") ||
       req.path.startsWith("/api/v1/libraries") ||
-      req.path.startsWith("/libraries") ||
       req.path.startsWith("/api/v1/storage") ||
-      req.path.startsWith("/storage") ||
       req.path.startsWith("/api/v1/npm") ||
-      req.path.startsWith("/npm") ||
       req.path.startsWith("/api/v1/physics") ||
       req.path.startsWith("/api/v1/cae") ||
       req.path.startsWith("/api/v1/cloud") ||
@@ -598,13 +704,7 @@ export function createApp(options?: AppOptions | LibraryStorage): express.Expres
           req.path.startsWith("/actor") ||
           req.path.startsWith("/users/")));
 
-    const forwardedHost =
-      typeof req.headers["x-forwarded-host"] === "string" ? req.headers["x-forwarded-host"] : undefined;
-    const isReadOnlyRegistry = isReadOnlyRegistryHost(forwardedHost || req.get("host"));
-    const isPublicReadOnlyRegistryReq =
-      isReadOnlyRegistry && (req.method === "GET" || req.method === "HEAD" || req.method === "OPTIONS");
-
-    if (process.env["NODE_ENV"] === "production" && !isPublicFederationPath && !isPublicReadOnlyRegistryReq) {
+    if (process.env["NODE_ENV"] === "production" && !isPublicFederationPath) {
       if (allowedOrigins.size > 0) {
         if (requestOrigin && allowedOrigins.has(requestOrigin)) {
           res.header("Access-Control-Allow-Origin", requestOrigin);
@@ -647,7 +747,7 @@ export function createApp(options?: AppOptions | LibraryStorage): express.Expres
       } else {
         res.header(
           "Content-Security-Policy",
-          "default-src 'self'; script-src 'self' 'unsafe-eval' 'wasm-unsafe-eval' 'unsafe-inline' https:; style-src 'self' 'unsafe-inline' https:; font-src 'self' data: https:; img-src 'self' data: blob: https:; connect-src 'self' http: https: wss: ws:; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'self';",
+          "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https:; font-src 'self' data: https:; img-src 'self' data: blob: https:; connect-src 'self' http: https: wss: ws:; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'self';",
         );
       }
     }
@@ -657,17 +757,6 @@ export function createApp(options?: AppOptions | LibraryStorage): express.Expres
       return;
     }
 
-    // Enforce read-only stateless behavior on registry.modelscript.org (no sign-ins or writes; publish on a federated ModelScript node)
-    if (isReadOnlyRegistry && req.method !== "GET" && req.method !== "HEAD") {
-      const canonicalNode = (process.env["PUBLIC_URL"] || "https://modelscript.net").replace(/\/$/, "");
-      res.setHeader("Allow", "GET, HEAD, OPTIONS");
-      res.status(405).json({
-        error: "registry.modelscript.org is a read-only federated package index.",
-        hint: `Publish packages or authenticate directly on your federated ModelScript Network node (e.g., ${canonicalNode}).`,
-        publishOrigin: canonicalNode,
-      });
-      return;
-    }
     next();
   });
 
@@ -675,8 +764,9 @@ export function createApp(options?: AppOptions | LibraryStorage): express.Expres
   app.use(createOptionalEnterpriseHeadersMiddleware());
 
   // GraalVM-style Shared PolyglotEngine + Per-Request Sandboxed PolyglotContext Middleware
-  app.use((req, res, next) => {
-    const tenantId = String(req.headers["x-tenant-id"] ?? "public");
+  app.use(optionalAuth, (req, res, next) => {
+    const authUser = (req as Request).user;
+    const tenantId = authUser?.id ? `user:${authUser.id}` : "public";
     const polyglotCtx = createApiRequestPolyglotContext(tenantId);
     res.locals["polyglotContext"] = polyglotCtx;
     res.once("close", () => {
@@ -900,18 +990,24 @@ export function createApp(options?: AppOptions | LibraryStorage): express.Expres
   // Mount the library & cross-registry streaming catalog routers
   const mountedRegistryCatalogRouter = registryCatalogRouter(libraryStorage, database);
   app.use("/api/v1", mountedRegistryCatalogRouter);
-  app.use("/api/v1/libraries", rdfRouter(database));
-  app.use("/api/v1/libraries", graphqlRouter(database));
-  app.use("/api/v1/libraries", packagesRouter(libraryStorage, jobQueue, database));
-  app.use("/api/v1/libraries", publishRouter(libraryStorage, jobQueue, database, federationWorker));
+  const mountedRdfRouter = rdfRouter(database);
+  const mountedGraphqlRouter = graphqlRouter(database);
+  const mountedPackagesRouter = packagesRouter(libraryStorage, jobQueue, database);
+  const mountedPublishRouter = publishRouter(libraryStorage, jobQueue, database, federationWorker);
+  app.use("/api/v1/packages", mountedRdfRouter);
+  app.use("/api/v1/packages", mountedGraphqlRouter);
+  app.use("/api/v1/packages", mountedPackagesRouter);
+  app.use("/api/v1/packages", mountedPublishRouter);
+  app.use("/api/v1/libraries", mountedRdfRouter);
+  app.use("/api/v1/libraries", mountedGraphqlRouter);
+  app.use("/api/v1/libraries", mountedPackagesRouter);
+  app.use("/api/v1/libraries", mountedPublishRouter);
   app.use("/api/v1", optionalAuth, simulateRouter(libraryStorage, jobQueue, database));
   app.use("/api/v1", optionalAuth, physicsRouter(jobQueue, database));
   app.use("/api/v1/ai", optionalAuth, modelScriptAiFeatureGuard);
   app.use("/api/v1", optionalAuth, aiRouter(database, libraryStorage.dataDir));
 
-  const mountedScriptsRouter = scriptsRouter(database);
-  app.use("/api/v1/jobs", mountedScriptsRouter);
-  app.use("/api/v1/studies", mountedScriptsRouter);
+  app.use("/api/v1/jobs", scriptsRouter(database));
 
   // Artifact viewer routes (query artifact metadata, viewer configs)
   app.use("/api/v1", artifactViewerRouter(database));
@@ -928,9 +1024,34 @@ export function createApp(options?: AppOptions | LibraryStorage): express.Expres
   // AI Bot Markdown Mirrors & llms.txt (/posts/:id.md, /package/:name.md, /package/:name/classes/:className.md, /packages/llms.txt)
   app.use("/", markdownMirrorRouter(database));
   app.get("/static/embed.js", (req, res) => {
-    const protocol = req.headers["x-forwarded-proto"] || req.protocol || "http";
-    const hostHeader = req.headers["x-forwarded-host"] || req.headers.host || "localhost:3000";
-    const origin = `${String(protocol).split(",")[0]!.trim()}://${String(hostHeader).split(",")[0]!.trim()}`;
+    let origin = "";
+    const configuredPublicUrl = process.env["PUBLIC_URL"]?.trim();
+    if (configuredPublicUrl) {
+      try {
+        const parsed = new URL(configuredPublicUrl);
+        if (parsed.protocol === "http:" || parsed.protocol === "https:") {
+          origin = parsed.origin;
+        }
+      } catch {
+        // Ignore malformed PUBLIC_URL
+      }
+    }
+    if (!origin) {
+      const remoteAddr = req.socket?.remoteAddress || "";
+      const trustedProxy = isIpTrustedProxy(remoteAddr);
+      const rawProto = trustedProxy ? req.headers["x-forwarded-proto"] || req.protocol : req.protocol;
+      const rawHost = trustedProxy ? req.headers["x-forwarded-host"] || req.headers.host : req.headers.host;
+      const proto = String(rawProto || "http")
+        .split(",")[0]!
+        .trim()
+        .toLowerCase();
+      const safeProto = proto === "https" ? "https" : "http";
+      const hostCandidate = String(rawHost || "localhost:3001")
+        .split(",")[0]!
+        .trim();
+      const safeHost = /^[a-zA-Z0-9._:-]+$/.test(hostCandidate) ? hostCandidate : "localhost:3001";
+      origin = `${safeProto}://${safeHost}`;
+    }
     res.setHeader("Content-Type", "application/javascript; charset=utf-8");
     res.setHeader("Cache-Control", "public, max-age=3600");
     res.setHeader("Access-Control-Allow-Origin", "*");
@@ -958,7 +1079,24 @@ export function createApp(options?: AppOptions | LibraryStorage): express.Expres
   app.use("/avatars", express.static(path.resolve(webPublicRoot, "avatars")));
   app.use("/banners", express.static(path.resolve(API_ROOT, "public/banners")));
   app.use("/banners", express.static(path.resolve(webPublicRoot, "banners")));
-  app.use("/uploads", express.static(path.resolve(API_ROOT, "uploads")));
+  app.use(
+    "/uploads",
+    (req, res, next) => {
+      res.setHeader("X-Content-Type-Options", "nosniff");
+      const lowerBase = path.basename(req.path || "").toLowerCase();
+      if (lowerBase.endsWith(".pdf")) {
+        res.setHeader("Content-Disposition", "inline");
+        res.setHeader(
+          "Content-Security-Policy",
+          "default-src 'none'; script-src 'none'; object-src 'none'; style-src 'unsafe-inline'",
+        );
+      } else {
+        res.setHeader("Content-Security-Policy", "sandbox");
+      }
+      next();
+    },
+    express.static(path.resolve(API_ROOT, "uploads")),
+  );
 
   if (!isProductionEnv || isExplicitDevOverride) {
     app.use("/static-examples", express.static(path.resolve(API_ROOT, "../../packages/examples")));
@@ -1024,21 +1162,27 @@ export function createApp(options?: AppOptions | LibraryStorage): express.Expres
   app.get("/health/ready", (_req, res) => {
     try {
       const dbOpen = database.isOpen();
-      const migStatus = dbOpen
-        ? database.migrationRunner.getStatus(allMigrations)
-        : { currentVersion: null, pendingCount: 0, checksumMatch: false };
-      const settings = dbOpen ? database.getInstanceSettings() : null;
-      const isReady = dbOpen && migStatus.pendingCount === 0;
+      let dbLive = false;
+      if (dbOpen) {
+        const probeRow = database.db.prepare("SELECT 1 AS ok").get() as { ok?: number } | undefined;
+        dbLive = probeRow?.ok === 1;
+      }
+      const migStatus =
+        dbOpen && dbLive
+          ? database.migrationRunner.getStatus(allMigrations)
+          : { currentVersion: null, pendingCount: 0, checksumMatch: false };
+      const settings = dbOpen && dbLive ? database.getInstanceSettings() : null;
+      const isReady = dbOpen && dbLive && migStatus.pendingCount === 0;
       const historianEnabled = featureFlagService.isEnabled("timescaledb_historian");
-      res.status(dbOpen ? 200 : 503).json({
-        status: isReady ? "ready" : dbOpen ? "degraded" : "unavailable",
+      res.status(isReady ? 200 : 503).json({
+        status: isReady ? "ready" : dbOpen && dbLive ? "degraded" : "unavailable",
         ready: isReady,
         edition: isEnterpriseEditionActive() ? "ee" : "ce",
         instanceName: settings?.instanceName || "ModelScript Network",
         federationMode: settings?.federationMode || "open",
         maintenanceLevel: settings?.maintenanceLevel || "off",
         database: {
-          open: dbOpen,
+          open: dbOpen && dbLive,
           schemaVersion: migStatus.currentVersion,
           pendingMigrations: migStatus.pendingCount,
           checksumMatch: migStatus.checksumMatch,
@@ -1048,11 +1192,17 @@ export function createApp(options?: AppOptions | LibraryStorage): express.Expres
         timestamp: new Date().toISOString(),
       });
     } catch (err: unknown) {
+      const safeError =
+        process.env["NODE_ENV"] === "production"
+          ? "Service unavailable"
+          : err instanceof Error
+            ? err.message
+            : "Readiness check failed";
       res.status(503).json({
         status: "unavailable",
         ready: false,
         edition: isEnterpriseEditionActive() ? "ee" : "ce",
-        error: err instanceof Error ? err.message : "Readiness check failed",
+        error: safeError,
         timestamp: new Date().toISOString(),
       });
     }
@@ -1072,14 +1222,10 @@ export function createApp(options?: AppOptions | LibraryStorage): express.Expres
   const staticIdeDir =
     process.env["STATIC_IDE_DIR"] ||
     (process.env["ENTERPRISE_APPLIANCE"] === "true" ? path.resolve(API_ROOT, "../ide/dist") : undefined);
-  const staticDocsDir =
-    process.env["STATIC_DOCS_DIR"] ||
-    (process.env["ENTERPRISE_APPLIANCE"] === "true"
-      ? path.resolve(API_ROOT, "../docs/docs/.vitepress/dist")
-      : undefined);
+  const staticDocsDir = process.env["STATIC_DOCS_DIR"] || undefined;
 
   if (staticIdeDir && fs.existsSync(staticIdeDir)) {
-    app.use("/ide", express.static(staticIdeDir));
+    app.use("/studio", express.static(staticIdeDir));
   }
 
   if (staticDocsDir && fs.existsSync(staticDocsDir)) {
@@ -1319,10 +1465,26 @@ export function createApp(options?: AppOptions | LibraryStorage): express.Expres
           ? "Internal server error"
           : errObj?.message || "Internal server error";
 
+    const requestId = req.requestId || (res.locals["requestId"] as string | undefined);
     if (status >= 500) {
-      console.error(`[API Error] ${req.method} ${req.originalUrl}:`, err);
+      if (process.env["NODE_ENV"] === "production") {
+        console.error(
+          JSON.stringify({
+            level: "error",
+            type: "http_error",
+            timestamp: new Date().toISOString(),
+            requestId,
+            method: req.method,
+            path: sanitizeUrlForLog(req.originalUrl || req.url || req.path),
+            statusCode: status,
+            error: err instanceof Error ? err.message : String(err),
+          }),
+        );
+      } else {
+        console.error(`[API Error] [${requestId ?? "-"}] ${req.method} ${req.originalUrl}:`, err);
+      }
     }
-    res.status(status).json({ error: message });
+    res.status(status).json({ error: message, ...(requestId ? { requestId } : {}) });
   });
 
   return app;

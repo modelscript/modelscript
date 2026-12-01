@@ -35,6 +35,10 @@ export interface RouteDesignOptions {
   ripupTimeBudgetMs?: number | undefined;
   /** Use WebAssembly linear-memory 3D PathFinder A* kernel when available (default: true). */
   useWasm?: boolean | undefined;
+  /** Route multi-bit bus nets contiguously in bit order for parallel river-routing (default: true). */
+  busBundledRouting?: boolean | undefined;
+  /** Routing layer profile: `"modern"` (M1-M4) or `"classic"` (penalizes M4 so lower layers stay clean). */
+  techProfile?: "modern" | "classic" | undefined;
 }
 
 interface EdaRouterWasmExports {
@@ -537,9 +541,10 @@ export function routePlacedDesign(placement: PlacementResult, options?: RouteDes
   }
   let nextNetId = clkNetId > 0 ? 2 : 1;
 
-  // 1. Sort signal nets by HPWL (short nets first) and reserve ONLY exact pin cells (ep.gx, ep.gy, ep.lz)
+  // 1. Sort signal nets by HPWL (with optional multi-bit bus bundling so adjacent bus bits
+  // claim parallel tracks contiguously) and reserve ONLY exact pin cells (ep.gx, ep.gy, ep.lz)
   // so CTS and signal routes never collide with foreign pins while M2 tracks pass overhead of M1 pins.
-  const sortedNets = [...netPins.entries()]
+  const rawNets = [...netPins.entries()]
     .filter(([, eps]) => eps.length >= 2)
     .map(([net, eps]) => {
       let minX = Infinity;
@@ -552,9 +557,71 @@ export function routePlacedDesign(placement: PlacementResult, options?: RouteDes
         if (e.gy < minY) minY = e.gy;
         if (e.gy > maxY) maxY = e.gy;
       }
-      return { net, netId: nextNetId++, eps, hpwl: maxX - minX + (maxY - minY) };
-    })
-    .sort((a, b) => a.hpwl - b.hpwl || a.eps[0]!.gx - b.eps[0]!.gx || a.eps[0]!.gy - b.eps[0]!.gy);
+      const m = /^(.+)\[(\d+)\]$/.exec(net);
+      return {
+        net,
+        netId: nextNetId++,
+        eps,
+        hpwl: maxX - minX + (maxY - minY),
+        busRoot: m ? m[1]! : "",
+        busBit: m ? Number(m[2]) : -1,
+      };
+    });
+
+  if (options?.busBundledRouting === true || (options?.busBundledRouting !== false && rawNets.length >= 64)) {
+    const busStats = new Map<string, { count: number; hpwlSum: number }>();
+    for (const n of rawNets) {
+      if (!n.busRoot) continue;
+      const st = busStats.get(n.busRoot);
+      if (st) {
+        st.count += 1;
+        st.hpwlSum += n.hpwl;
+      } else {
+        busStats.set(n.busRoot, { count: 1, hpwlSum: n.hpwl });
+      }
+    }
+    rawNets.sort((a, b) => {
+      const aBus = a.busRoot ? busStats.get(a.busRoot) : undefined;
+      const bBus = b.busRoot ? busStats.get(b.busRoot) : undefined;
+      const aKey = aBus && aBus.count >= 4 ? aBus.hpwlSum / aBus.count : a.hpwl;
+      const bKey = bBus && bBus.count >= 4 ? bBus.hpwlSum / bBus.count : b.hpwl;
+      if (aKey !== bKey) return aKey - bKey;
+      if (a.busRoot && a.busRoot === b.busRoot) return a.busBit - b.busBit;
+      if (a.busRoot !== b.busRoot) return a.busRoot < b.busRoot ? -1 : 1;
+      return a.hpwl - b.hpwl || a.eps[0]!.gx - b.eps[0]!.gx || a.eps[0]!.gy - b.eps[0]!.gy;
+    });
+  } else {
+    rawNets.sort((a, b) => a.hpwl - b.hpwl || a.eps[0]!.gx - b.eps[0]!.gx || a.eps[0]!.gy - b.eps[0]!.gy);
+  }
+  const sortedNets = rawNets;
+
+  // Penalize interior of multi-row PLA_ROM hard macros on M1-M3 (leaving perimeter pin rows open)
+  // so signal wires route around the Decode PLA array instead of obscuring its AND/OR-plane structure.
+  for (const pc of placement.cells) {
+    if (pc.cellType !== "PLA_ROM") continue;
+    const gx0 = clampGx(snapTrack(pc.xDb + 800));
+    const gx1 = clampGx(snapTrack(pc.xDb + pc.macro.widthDb - 800));
+    const gy0 = clampGy(snapTrack(pc.yDb + 800));
+    const gy1 = clampGy(snapTrack(pc.yDb + pc.macro.heightDb - 800));
+    for (let lz = 0; lz < 3; lz++) {
+      const layerBase = lz * planeSize;
+      for (let gy = gy0; gy <= gy1; gy++) {
+        const rowBase = layerBase + gy * strideX;
+        for (let gx = gx0; gx <= gx1; gx++) {
+          historyPenalty[rowBase + gx] = Math.max(historyPenalty[rowBase + gx]!, 32);
+        }
+      }
+    }
+  }
+
+  // In `"classic"` tech profile, bias M4 (lz=3) with a non-zero history penalty so signal routes
+  // stay on lower metal layers (M1-M3) unless needed to resolve congestion, keeping the die readable in 3D.
+  if (options?.techProfile === "classic") {
+    const m4Base = 3 * planeSize;
+    for (let i = 0; i < planeSize; i++) {
+      historyPenalty[m4Base + i] = Math.max(historyPenalty[m4Base + i]!, 18);
+    }
+  }
 
   const isLargeDie = sortedNets.length > 1500;
   const effectiveRipupBudgetMs =

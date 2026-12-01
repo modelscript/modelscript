@@ -89,7 +89,9 @@ export function registerCodeLensProvider(context: LspContext) {
 
     const currentDoc = context.documents.get(uri);
     const currentText = currentDoc?.getText() ?? "";
-    const detectedPlugin = globalLanguageRegistry.getPluginForUri(uri, currentText);
+    const detectedPlugin =
+      (currentDoc?.languageId ? globalLanguageRegistry.getPluginById(currentDoc.languageId) : undefined) ??
+      globalLanguageRegistry.getPluginForUri(uri, currentText);
     const headerRange = computeHeaderRange(currentText);
 
     // 1. Plugin-provided CodeLens (covers Modelica, SysML v2, SCAD, FEA, CFD, STEP, OLGA, PSCAD, PSS/E, OWL2, CSV, ModelScript, etc.)

@@ -376,7 +376,7 @@ export const Db: CommandModule<Record<string, unknown>, DbArgs> = {
     } else if (action === "backup") {
       try {
         console.log(c.bold(`Creating online SQLite WAL snapshot backup via ${apiUrl}...`));
-        const res = await fetch(`${apiUrl}/api/v1/admin/backup`, {
+        const res = await fetch(`${apiUrl}/api/v1/admin/backups`, {
           method: "POST",
           headers,
           body: JSON.stringify({ label: args.label }),

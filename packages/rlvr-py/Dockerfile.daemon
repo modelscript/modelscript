@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # ==============================================================================
-# Lean multi-stage Node 22 container image for running `msx rlvr serve` in
+# Lean multi-stage Node 24 container image for running `msx rlvr serve` in
 # Ray, Slurm, and Kubernetes CPU rollout pools.
 #
 # Build from the monorepo root:
@@ -13,7 +13,7 @@
 # ==============================================================================
 
 # ---- Stage 1: Build self-contained ESM daemon bundle -------------------------
-FROM node:22-slim AS builder
+FROM node:24-slim AS builder
 
 ENV PNPM_HOME="/pnpm" \
     PATH="/pnpm:$PATH" \
@@ -34,8 +34,8 @@ RUN pnpm install --frozen-lockfile --filter @modelscript/cli... \
       --out /tmp/msx-rlvr-daemon.mjs \
       --minify
 
-# ---- Stage 2: Minimal non-root Node 22 runtime image -------------------------
-FROM node:22-slim AS runtime
+# ---- Stage 2: Minimal non-root Node 24 runtime image -------------------------
+FROM node:24-slim AS runtime
 
 LABEL org.opencontainers.image.title="modelscript-rlvr-daemon" \
       org.opencontainers.image.description="Headless ModelScript RLVR verification daemon (`msx rlvr serve`) for Ray/Slurm/K8s CPU rollout pools" \

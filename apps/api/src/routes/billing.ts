@@ -31,7 +31,7 @@ function isSandboxTopupAllowed(): boolean {
   }
 
   // Flagship tier requires explicit opt-in even outside production
-  if (modelscriptTier === "tier3_flagship") {
+  if (modelscriptTier === "flagship" || modelscriptTier === "tier3_flagship") {
     return allowSandbox === "true";
   }
 
@@ -314,8 +314,8 @@ export function billingRouter(database: LibraryDatabase): Router {
     const configuredPublicUrl =
       process.env["PUBLIC_URL"] ||
       (process.env["NODE_ENV"] === "production"
-        ? "https://hub.modelscript.org"
-        : `${req.protocol || "http"}://${req.get("host") || "localhost:3001"}`);
+        ? "https://modelscript.net"
+        : `${req.protocol || "http"}://${req.get("host") || "localhost:3000"}`);
     const allowedOrigins = new Set<string>();
     const addAllowedOrigin = (raw: string | undefined) => {
       if (!raw) return;
