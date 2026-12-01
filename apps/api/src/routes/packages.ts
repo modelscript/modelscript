@@ -34,6 +34,7 @@ import { scanPackageArchive } from "../util/package-scanner.js";
 import { verifyPackageReleaseSignature } from "../util/package-signature.js";
 import { renderPolyglotClassDiagramSvg } from "../util/polyglot-doc-indexer.js";
 import { buildSpacePackageArchive, resolveInstallableSpace } from "../util/space-as-package.js";
+import { safePublicFetch } from "../util/ssrf.js";
 import { extractManifestFromZip, extractPackageMoFromZip } from "../util/zip.js";
 import { isValidPackageName, packagesAdminRouter } from "./packages-admin.js";
 import {
@@ -42,6 +43,16 @@ import {
   packagesComplianceRouter,
   resolveCanonicalManifest,
 } from "./packages-compliance.js";
+
+async function fetchUpstreamRegistry(url: URL, init?: RequestInit): Promise<globalThis.Response> {
+  if (
+    process.env["NODE_ENV"] === "test" &&
+    (url.hostname === "127.0.0.1" || url.hostname === "localhost" || url.hostname === "::1")
+  ) {
+    return fetch(url.toString(), init);
+  }
+  return safePublicFetch(url.toString(), init);
+}
 
 function getUpstreamRegistries(): string[] {
   const envList = process.env["UPSTREAM_REGISTRIES"] || process.env["UPSTREAM_HUB"] || "https://modelscript.net";
@@ -573,7 +584,7 @@ export function packagesRouter(storage: LibraryStorage, jobQueue: JobQueue, data
       for (const { registry: reg, pkgName } of candidates) {
         try {
           const upstreamUrl = safeUpstreamRegistryUrl(reg, `/api/v1/libraries/${encodeURIComponent(pkgName)}`);
-          const upstreamRes = await fetch(upstreamUrl.toString());
+          const upstreamRes = await fetchUpstreamRegistry(upstreamUrl);
           if (upstreamRes.ok) {
             const data = await upstreamRes.json();
             res.json(data);
@@ -1036,7 +1047,7 @@ export function packagesRouter(storage: LibraryStorage, jobQueue: JobQueue, data
               reg,
               `/api/v1/libraries/${encodeURIComponent(pkgName)}/${encodeURIComponent(version)}`,
             );
-            const upstreamRes = await fetch(upstreamUrl.toString());
+            const upstreamRes = await fetchUpstreamRegistry(upstreamUrl);
             if (upstreamRes.ok) {
               const data = await upstreamRes.json();
               res.json(data);
@@ -1251,7 +1262,7 @@ export function packagesRouter(storage: LibraryStorage, jobQueue: JobQueue, data
             `/api/v1/libraries/${encodeURIComponent(name)}/${encodeURIComponent(version)}/files${qs}`,
           );
 
-          const upstreamRes = await fetch(upstreamUrl.toString());
+          const upstreamRes = await fetchUpstreamRegistry(upstreamUrl);
           if (upstreamRes.ok) {
             if (isStream && upstreamRes.body) {
               res.setHeader("Content-Type", "application/x-ndjson");
@@ -1451,7 +1462,7 @@ export function packagesRouter(storage: LibraryStorage, jobQueue: JobQueue, data
               reg,
               `/api/v1/libraries/${encodeURIComponent(pkgName)}/${encodeURIComponent(version)}/download`,
             );
-            const upstreamRes = await fetch(upstreamUrl.toString(), { signal: AbortSignal.timeout(15_000) });
+            const upstreamRes = await fetchUpstreamRegistry(upstreamUrl, { signal: AbortSignal.timeout(15_000) });
             if (upstreamRes.ok) {
               const contentLength = Number(upstreamRes.headers.get("content-length"));
               if (contentLength > 50 * 1024 * 1024) {
@@ -1559,7 +1570,7 @@ export function packagesRouter(storage: LibraryStorage, jobQueue: JobQueue, data
 
           for (const url of candidateUrls) {
             try {
-              const fetchRes = await fetch(url, { redirect: "follow", signal: AbortSignal.timeout(60000) });
+              const fetchRes = await safePublicFetch(url, { signal: AbortSignal.timeout(60000) });
               if (!fetchRes.ok) continue;
               const buffer = await fetchRes.arrayBuffer();
               const nodeBuffer = Buffer.from(buffer);
@@ -1982,7 +1993,7 @@ export function packagesRouter(storage: LibraryStorage, jobQueue: JobQueue, data
           const upstreamUrl = safeUpstreamUrl(
             `/api/v1/libraries/${encodeURIComponent(name)}/${encodeURIComponent(version)}/lsp-bundle`,
           );
-          const upstreamRes = await fetch(upstreamUrl.toString());
+          const upstreamRes = await safePublicFetch(upstreamUrl.toString());
           if (upstreamRes.ok) {
             const contentLength = Number(upstreamRes.headers.get("content-length"));
             if (contentLength > 50 * 1024 * 1024) {

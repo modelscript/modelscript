@@ -17,6 +17,8 @@ FROM node:24-bookworm-slim AS builder
 
 ARG TARGETARCH
 ARG WASMTIME_VERSION=v29.0.1
+ARG WASMTIME_SHA256_AMD64=579ec7086f34ff6bbc53483ae00f660be1570f3ef10af0880a4ba9867067a77c
+ARG WASMTIME_SHA256_ARM64=5db4d27d008d726fe69adf8fcf59f42b0c2f0e51519970414860efda8b5e9655
 
 ENV PNPM_HOME="/pnpm" \
     PATH="/pnpm:$PATH" \
@@ -33,16 +35,18 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/* \
  && corepack enable
 
-# Install official Wasmtime CLI release matching TARGETARCH (amd64 / arm64)
+# Install official Wasmtime CLI release matching TARGETARCH (amd64 / arm64) and verify SHA-256
 RUN arch="${TARGETARCH:-$(dpkg --print-architecture)}" \
  && case "$arch" in \
-      amd64|x86_64) wasmtime_arch="x86_64" ;; \
-      arm64|aarch64) wasmtime_arch="aarch64" ;; \
+      amd64|x86_64) wasmtime_arch="x86_64"; wasmtime_sha256="${WASMTIME_SHA256_AMD64}" ;; \
+      arm64|aarch64) wasmtime_arch="aarch64"; wasmtime_sha256="${WASMTIME_SHA256_ARM64}" ;; \
       *) echo "Unsupported TARGETARCH: $arch" >&2; exit 1 ;; \
     esac \
+ && test -n "${wasmtime_sha256}" \
  && curl -fsSL \
       "https://github.com/bytecodealliance/wasmtime/releases/download/${WASMTIME_VERSION}/wasmtime-${WASMTIME_VERSION}-${wasmtime_arch}-linux.tar.xz" \
       -o /tmp/wasmtime.tar.xz \
+ && echo "${wasmtime_sha256}  /tmp/wasmtime.tar.xz" | sha256sum -c - \
  && tar -xJf /tmp/wasmtime.tar.xz -C /tmp \
  && install -m 0755 \
       "/tmp/wasmtime-${WASMTIME_VERSION}-${wasmtime_arch}-linux/wasmtime" \
@@ -85,7 +89,7 @@ LABEL org.opencontainers.image.title="modelscript-rlvr-sandbox" \
       org.opencontainers.image.source="https://github.com/modelscript/modelscript"
 
 RUN apt-get update \
- && apt-get install -y --no-install-recommends ca-certificates curl \
+ && apt-get install -y --no-install-recommends ca-certificates \
  && rm -rf /var/lib/apt/lists/*
 
 ENV NODE_ENV=production \

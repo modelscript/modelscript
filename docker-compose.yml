@@ -236,14 +236,14 @@ services:
         max-size: "10m"
         max-file: "3"
     ports:
-      - "127.0.0.1:3000:80"
+      - "127.0.0.1:3000:8080"
     networks:
       - backend
     depends_on:
       api:
         condition: service_healthy
     healthcheck:
-      test: ["CMD-SHELL", "wget --no-verbose --tries=1 --spider http://127.0.0.1:80/healthz || exit 1"]
+      test: ["CMD-SHELL", "wget --no-verbose --tries=1 --spider http://127.0.0.1:8080/healthz || exit 1"]
       interval: 10s
       timeout: 5s
       retries: 3

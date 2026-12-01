@@ -122,7 +122,7 @@ www.modelscript.net {
 
     # Route Unified Web SPA, IDE Shell & Documentation Portal (all other requests)
     handle {
-        reverse_proxy web:80
+        reverse_proxy web:8080
     }
 
     # Graceful Maintenance Fallback when upstream containers are restarting (502/503/504)

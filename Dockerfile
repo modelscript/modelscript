@@ -369,12 +369,13 @@ COPY apps/web/dist apps/web/dist
 FROM build-web-${PREBUILT} AS build-web
 
 # Platform-only Web SPA image (local / federated / corporate — jumps straight into social platform)
-FROM nginx:alpine AS web
+FROM nginxinc/nginx-unprivileged:alpine AS web
 COPY --from=build-web /app/apps/web/dist /usr/share/nginx/html
 COPY apps/web/nginx.conf /etc/nginx/conf.d/default.conf
-EXPOSE 80
+USER 101
+EXPOSE 8080
 HEALTHCHECK --interval=15s --timeout=5s --start-period=5s --retries=3 \
-  CMD wget --quiet --tries=1 --spider http://localhost/healthz || exit 1
+  CMD wget --quiet --tries=1 --spider http://127.0.0.1:8080/healthz || exit 1
 
 # Flagship Docs / Landing Page / Blog build (ONLY built for flagship web-flagship target)
 FROM deps AS build-docs-false

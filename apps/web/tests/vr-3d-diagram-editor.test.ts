@@ -718,8 +718,8 @@ describe("3D WebXR Spatial Diagram Editor — Pure Engines & Integration", () =>
 
     // SysML v2 conjugation requires complementary (~) port pairing
     const sysmlMismatch = evaluateModelScriptPortCompatibility(
-      { nodeId: "A", portId: "pwr", connectorType: "PowerPort", isConjugated: false },
-      { nodeId: "B", portId: "pwr", connectorType: "PowerPort", isConjugated: false },
+      { nodeId: "A", portId: "pwr", connectorType: "PowerPort", isConjugated: true },
+      { nodeId: "B", portId: "pwr", connectorType: "PowerPort", isConjugated: true },
       { languageId: "sysml2" },
     );
     assert.equal(sysmlMismatch.compatible, false);

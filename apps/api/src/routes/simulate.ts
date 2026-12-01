@@ -19,7 +19,11 @@ import {
 } from "../services/compute-job-lifecycle.js";
 import { HpcEngine } from "../services/hpc/hpc-engine.js";
 import type { HpcJobSpec } from "../services/hpc/hpc-types.js";
-import { prepareNativeSimulation, type NativeSimPrepResult } from "../services/simulation/native-sim-runner.js";
+import type { NativeSimSpec } from "../services/simulation/native-sim-runner.js";
+import {
+  runPrepareNativeSimulationInWorker,
+  type NativeSimPrepWorkerResult,
+} from "../services/simulation/sim-worker-pool.js";
 import type { LibraryStorage } from "../storage.js";
 import { enforceExportCompliance } from "../util/compliance.js";
 import { scanModelicaSource } from "../util/package-scanner.js";
@@ -31,8 +35,8 @@ const DEFAULT_SIM_JOB_TIMEOUT_MS = Number(process.env["SIM_JOB_TIMEOUT_MS"]) || 
 
 async function prepareNativeSimulationGuarded(
   workingDir: string,
-  spec: Parameters<typeof prepareNativeSimulation>[1],
-): Promise<NativeSimPrepResult | null> {
+  spec: NativeSimSpec,
+): Promise<NativeSimPrepWorkerResult | null> {
   let totalBytes = 0;
   for (const srcFile of spec.sourceFiles) {
     try {
@@ -49,23 +53,30 @@ async function prepareNativeSimulationGuarded(
     }
   }
 
-  let timer: NodeJS.Timeout | undefined;
-  try {
-    return await Promise.race([
-      prepareNativeSimulation(workingDir, spec),
-      new Promise<null>((resolve) => {
-        timer = setTimeout(() => {
-          console.warn(
-            `[SimulateRouter] prepareNativeSimulation timed out after ${NATIVE_SIM_PREP_TIMEOUT_MS}ms; falling back.`,
-          );
-          resolve(null);
-        }, NATIVE_SIM_PREP_TIMEOUT_MS);
-        timer.unref?.();
-      }),
-    ]);
-  } finally {
-    if (timer) clearTimeout(timer);
+  const workerResult = await runPrepareNativeSimulationInWorker(workingDir, spec, {
+    timeoutMs: NATIVE_SIM_PREP_TIMEOUT_MS,
+  });
+
+  if (workerResult.status === "timed-out") {
+    console.warn(
+      `[SimulateRouter] prepareNativeSimulation timed out after ${NATIVE_SIM_PREP_TIMEOUT_MS}ms (worker ${workerResult.workerId} terminated); falling back.`,
+    );
+    return null;
   }
+  if (workerResult.status === "oom") {
+    console.warn(
+      `[SimulateRouter] prepareNativeSimulation exceeded worker memory limit (worker ${workerResult.workerId}); falling back.`,
+    );
+    return null;
+  }
+  if (workerResult.status === "error") {
+    console.warn(
+      `[SimulateRouter] prepareNativeSimulation failed in worker: ${workerResult.error ?? "unknown error"}; falling back.`,
+    );
+    return null;
+  }
+
+  return workerResult.result ?? null;
 }
 
 /**
@@ -287,7 +298,7 @@ getErrorString();
 
             // Native ModelScript simulation engine vs OMC
             const enginePreference = req.body.engine ?? "modelscript";
-            let prep: NativeSimPrepResult | null = null;
+            let prep: NativeSimPrepWorkerResult | null = null;
             if (enginePreference !== "omc") {
               const safeStartTime = Number.isFinite(Number(req.body.startTime))
                 ? Number(req.body.startTime)

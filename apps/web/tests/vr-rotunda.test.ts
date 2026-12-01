@@ -128,6 +128,7 @@ import {
 } from "../src/components/artifacts/RotundaGeometryBridge.js";
 import { SpatialCanvasArtifactViewer } from "../src/components/artifacts/SpatialCanvasArtifactViewer.js";
 import { XrViewportOverlay } from "../src/components/artifacts/XrViewportOverlay.js";
+import { FeatureFlagContext } from "../src/FeatureFlagContext.js";
 import { HERO_EXAMPLES } from "../src/pages/modelscript-editor/constants.js";
 import SpatialCanvasPage from "../src/pages/SpatialCanvasPage.js";
 
@@ -594,13 +595,27 @@ describe("Engineering Rotunda — Environments, Reducer, Geometry, Carousel, SSR
     const board = createCanonicalPolyglotDemoBoard();
     const serialized = serializeCanvasDocument(board);
 
+    const allEnabledFlags = {
+      flags: { vr_rotunda: true },
+      overrides: {},
+      isLoading: false,
+      refreshFlags: async () => {},
+      isEnabled: () => true,
+      setFlagOverride: () => {},
+      resetAllOverrides: () => {},
+    };
+
     // 1. SpatialCanvasArtifactViewer default 2D mode from serialized `.mscanvas` code
     const html2d = renderToStaticMarkup(
-      React.createElement(SpatialCanvasArtifactViewer, {
-        artifactId: 42,
-        viewConfig: { code: serialized, title: "Demo Actuator Canvas" },
-        isFullScreen: false,
-      }),
+      React.createElement(
+        FeatureFlagContext.Provider,
+        { value: allEnabledFlags },
+        React.createElement(SpatialCanvasArtifactViewer, {
+          artifactId: 42,
+          viewConfig: { code: serialized, title: "Demo Actuator Canvas" },
+          isFullScreen: false,
+        }),
+      ),
     );
     assert.ok(html2d.includes('data-testid="spatial-canvas-artifact-viewer"'));
     assert.ok(html2d.includes('data-surface-mode="desktop-2d"'));
@@ -634,11 +649,15 @@ describe("Engineering Rotunda — Environments, Reducer, Geometry, Carousel, SSR
 
     // 4. XrViewportOverlay with VR + MR capabilities and VR Rotunda callback
     const activeOverlay = renderToStaticMarkup(
-      React.createElement(XrViewportOverlay, {
-        position: "top-right",
-        onOpenVrRotunda: () => undefined,
-        capabilitiesOverride: { vrSupported: true, arSupported: true, checked: true },
-      }),
+      React.createElement(
+        FeatureFlagContext.Provider,
+        { value: allEnabledFlags },
+        React.createElement(XrViewportOverlay, {
+          position: "top-right",
+          onOpenVrRotunda: () => undefined,
+          capabilitiesOverride: { vrSupported: true, arSupported: true, checked: true },
+        }),
+      ),
     );
     assert.ok(activeOverlay.includes('data-testid="xr-viewport-overlay"'));
     assert.ok(activeOverlay.includes('data-xr-position="top-right"'));

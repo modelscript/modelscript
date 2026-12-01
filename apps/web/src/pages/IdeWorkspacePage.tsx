@@ -557,17 +557,6 @@ export const IdeWorkspacePage: React.FC = () => {
 
   const workbenchUrl = useMemo(() => `/vscode/workbench${folderHash}`, [folderHash]);
 
-  useEffect(() => {
-    try {
-      if (token) {
-        const isHttps = typeof window !== "undefined" && window.location.protocol === "https:";
-        document.cookie = `modelscript_token=${encodeURIComponent(token)}; path=/; SameSite=Lax${isHttps ? "; Secure" : ""}`;
-      }
-    } catch {
-      // ignore
-    }
-  }, [token]);
-
   // When navigated to /studio with a package handoff hash, or directly on modelscript.org,
   // redirect directly to the VS Code Web workbench
   useEffect(() => {
@@ -578,15 +567,10 @@ export const IdeWorkspacePage: React.FC = () => {
 
   const broadcastSyncState = useCallback(() => {
     try {
-      if (token) {
-        const isHttps = typeof window !== "undefined" && window.location.protocol === "https:";
-        document.cookie = `modelscript_token=${encodeURIComponent(token)}; path=/; SameSite=Lax${isHttps ? "; Secure" : ""}`;
-      }
       const bridge = new BroadcastChannel("modelscript:host-bridge");
-      if (token && user) {
+      if (user) {
         bridge.postMessage({
           type: "MODELSCRIPT_AUTH_SYNC",
-          token,
           user: {
             id: user.id,
             username: user.username,
@@ -612,7 +596,7 @@ export const IdeWorkspacePage: React.FC = () => {
     } catch {
       // ignore
     }
-  }, [artifactMetadata, theme, token, user]);
+  }, [artifactMetadata, theme, user]);
 
   const resolveForkedFromId = useCallback((): number | string | undefined => {
     const raw = fromArtifactParam || artifactIdFromHash;
@@ -779,11 +763,10 @@ export const IdeWorkspacePage: React.FC = () => {
       if (newWin && !newWin.closed) {
         try {
           const targetOrigin = new URL(url, window.location.origin).origin;
-          if (token && user) {
+          if (user) {
             newWin.postMessage(
               {
                 type: "MODELSCRIPT_AUTH_SYNC",
-                token,
                 user: {
                   id: user.id,
                   username: user.username,

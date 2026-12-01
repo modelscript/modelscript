@@ -100,25 +100,28 @@ describe("ModelScript Editor UX & Stability Regressions", () => {
       path.join(repoRoot, "packages/lsp/src/services/diagram-service.ts"),
       "utf-8",
     );
-    const diagramApiSrc = fs.readFileSync(path.join(repoRoot, "packages/lsp/src/diagramApi.ts"), "utf-8");
+    const diagramBackendSrc = fs.readFileSync(
+      path.join(repoRoot, "packages/lsp/src/diagram/generic-dsl-diagram-backend.ts"),
+      "utf-8",
+    );
 
     assert.ok(
       !diagramServiceSrc.includes("getIndex?.({ eager: true })"),
       "diagram-service.ts must not pass { eager: true } in diagram backend getUnifiedIndex",
     );
     assert.ok(
-      diagramApiSrc.includes('case "addComponent":') || diagramApiSrc.includes('a.type === "addComponent"'),
-      "diagramApi.ts must handle addComponent actions lazily",
+      diagramBackendSrc.includes('case "addComponent":') || diagramBackendSrc.includes('a.type === "addComponent"'),
+      "generic-dsl-diagram-backend.ts must handle addComponent actions lazily",
     );
   });
 
   it("tessellateStepSource attributes shell faces per MANIFOLD_SOLID_BREP and skips inner hole polygon fill", () => {
-    const engineSrc = fs.readFileSync(
-      path.join(repoRoot, "packages/editor/src/workbench/hooks/useEditorEngine.ts"),
+    const stepSrc = fs.readFileSync(
+      path.join(repoRoot, "packages/editor/src/workbench/hooks/step-tessellation.ts"),
       "utf-8",
     );
-    assert.ok(engineSrc.includes("CLOSED_SHELL") && engineSrc.includes("solidMeshes"));
-    assert.ok(engineSrc.includes("hasExplicitOuter && entry && !entry.isOuter"));
+    assert.ok(stepSrc.includes("CLOSED_SHELL") && stepSrc.includes("solidMeshes"));
+    assert.ok(stepSrc.includes("hasExplicitOuter && entry && !entry.isOuter"));
   });
 
   it("tessellateStepSource tessellates curved STEP surfaces (CYLINDRICAL_SURFACE, SPHERICAL_SURFACE) and holed plates", async () => {

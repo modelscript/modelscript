@@ -244,15 +244,23 @@ export function verifyNpmPackDryRun(pkgDir: string): PackViolation[] {
   const res = childProcess.spawnSync(npmCmd, ["pack", "--dry-run", "--json", "--ignore-scripts"], {
     cwd: pkgDir,
     encoding: "utf-8",
-    timeout: 20000,
+    timeout: 120000,
+    maxBuffer: 16 * 1024 * 1024,
     shell: process.platform === "win32",
   });
 
   if (res.status !== 0) {
+    const details = [
+      res.signal ? `signal=${res.signal}` : null,
+      res.error ? `error=${res.error.message}` : null,
+      (res.stderr || "").trim().slice(0, 200) || null,
+    ]
+      .filter(Boolean)
+      .join(" ");
     violations.push({
       package: pkgName,
       rule: "npm-pack-failed",
-      message: `npm pack --dry-run failed with status ${res.status}: ${(res.stderr || "").trim().slice(0, 200)}`,
+      message: `npm pack --dry-run failed with status ${res.status}: ${details}`,
     });
     return violations;
   }

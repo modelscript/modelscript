@@ -79,7 +79,7 @@ jobs:
           cache-wasm: "true"
           build-dsl-templates: "true"
       - name: Build Shared Prerequisites & WASM
-        run: npx nx run-many -t build --projects=@modelscript/dsl,@modelscript/runtime,@modelscript/modelica,@modelscript/psse,@modelscript/mps,@modelscript/cad
+        run: npx nx run-many -t build --parallel=4 --projects=@modelscript/dsl,@modelscript/runtime,@modelscript/modelica,@modelscript/psse,@modelscript/mps,@modelscript/cad
       - name: Package Built Dist & WASM
         run: tar -cf prereqs-build.tar packages/*/dist languages/*/dist packages/runtime/build packages/simulate/src/wasm
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -93,7 +93,7 @@ jobs:
     needs: [build_prereqs]
     if: "!startsWith(github.event.head_commit.message, 'chore(release):')"
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
@@ -296,7 +296,7 @@ jobs:
     name: Polyglot Industrial Benchmarks
     if: "!startsWith(github.event.head_commit.message, 'chore(release):')"
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/setup-workspace
@@ -305,7 +305,7 @@ jobs:
           cache-wasm: "true"
           build-dsl-templates: "true"
       - name: Build Prerequisites
-        run: npx nx run-many -t build --projects=@modelscript/dsl,@modelscript/runtime,@modelscript/simulate,@modelscript/antimony,@modelscript/aspen,@modelscript/bngl,@modelscript/cantera,@modelscript/ccsds,@modelscript/cfd,@modelscript/cgmes,@modelscript/eclipse,@modelscript/epanet,@modelscript/fea,@modelscript/febio,@modelscript/fiber,@modelscript/fortran,@modelscript/genbank,@modelscript/gproms,@modelscript/gtfs,@modelscript/hec-ras,@modelscript/ibis,@modelscript/jsbsim,@modelscript/landgem,@modelscript/modflow,@modelscript/nmtran,@modelscript/ocpp,@modelscript/openadr,@modelscript/opendss,@modelscript/openscenario,@modelscript/opensim,@modelscript/optical,@modelscript/pdb,@modelscript/phreeqc,@modelscript/ran,@modelscript/relap5,@modelscript/rocets,@modelscript/sbml,@modelscript/sbol,@modelscript/sedml,@modelscript/sima,@modelscript/smiles,@modelscript/swmm,@modelscript/touchstone,@modelscript/tough,@modelscript/usd,@modelscript/verilog-a
+        run: npx nx run-many -t build --parallel=4 --projects=@modelscript/dsl,@modelscript/runtime,@modelscript/simulate,@modelscript/antimony,@modelscript/aspen,@modelscript/bngl,@modelscript/cantera,@modelscript/ccsds,@modelscript/cfd,@modelscript/cgmes,@modelscript/eclipse,@modelscript/epanet,@modelscript/fea,@modelscript/febio,@modelscript/fiber,@modelscript/fortran,@modelscript/genbank,@modelscript/gproms,@modelscript/gtfs,@modelscript/hec-ras,@modelscript/ibis,@modelscript/jsbsim,@modelscript/landgem,@modelscript/modflow,@modelscript/nmtran,@modelscript/ocpp,@modelscript/openadr,@modelscript/opendss,@modelscript/openscenario,@modelscript/opensim,@modelscript/optical,@modelscript/pdb,@modelscript/phreeqc,@modelscript/ran,@modelscript/relap5,@modelscript/rocets,@modelscript/sbml,@modelscript/sbol,@modelscript/sedml,@modelscript/sima,@modelscript/smiles,@modelscript/swmm,@modelscript/touchstone,@modelscript/tough,@modelscript/usd,@modelscript/verilog-a
       - name: Cache Benchmarks
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:

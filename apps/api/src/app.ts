@@ -23,6 +23,7 @@ import {
 import { JobQueue, reconcilePendingJobs } from "./jobs.js";
 import { isIpTrustedProxy, optionalAuth, setAuthDatabase } from "./middleware/auth-middleware.js";
 import { responseCompressionMiddleware } from "./middleware/compression.js";
+import { csrfProtectionMiddleware } from "./middleware/csrf.js";
 import { requireFeatureFlag } from "./middleware/feature-flag-middleware.js";
 import { defaultApiLimiter, simulateRateLimiter } from "./middleware/rate-limiter.js";
 import { allMigrations } from "./migrations/index.js";
@@ -667,6 +668,9 @@ export function createApp(options?: AppOptions | LibraryStorage): express.Expres
     next();
   });
 
+  // Double-submit CSRF protection for cookie-authenticated mutations
+  app.use(csrfProtectionMiddleware);
+
   if (process.env["TRUST_PROXY"] === "true" || process.env["NODE_ENV"] === "production") {
     app.set("trust proxy", 1);
   }
@@ -724,7 +728,7 @@ export function createApp(options?: AppOptions | LibraryStorage): express.Expres
     res.header("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, PATCH, OPTIONS");
     res.header(
       "Access-Control-Allow-Headers",
-      "Content-Type, Authorization, Idempotency-Key, X-Package-Signature, X-Package-Public-Key, X-Content-SHA256, X-Package-OIDC-Token",
+      "Content-Type, Authorization, X-CSRF-Token, Idempotency-Key, X-Package-Signature, X-Package-Public-Key, X-Content-SHA256, X-Package-OIDC-Token",
     );
     res.header("X-Content-Type-Options", "nosniff");
     const embedFrameAncestors = process.env["EMBED_FRAME_ANCESTORS"] || "*";

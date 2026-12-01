@@ -35,7 +35,7 @@ import {
   relocateSpaceGitVault,
   tagSpaceGitCommit,
 } from "../../services/spaces/space-git-vault.js";
-import { discoverWorkflowsInRepo, executeWorkflowManifest } from "../../services/workflows/index.js";
+import { discoverWorkflowsInRepo, executeWorkflowManifestAsync } from "../../services/workflows/index.js";
 import { BaseRepository } from "./base.js";
 export class SpaceRepository extends BaseRepository {
   // =========================================================================
@@ -1692,15 +1692,15 @@ end ${modelName};
     return openEcos[0] || null;
   }
 
-  runSpaceWorkflows(
+  async runSpaceWorkflows(
     spaceId: string,
     ecoId: string,
     workflowFile?: string,
-  ): {
+  ): Promise<{
     eco: SpaceEcoProposalRecord;
     runs: SpaceWorkflowRunRecord[];
     simulation: ReturnType<SpaceRepository["getSpaceEcoSimulation"]>;
-  } | null {
+  } | null> {
     const eco = this.getSpaceEcoProposals(spaceId).find((e) => e.id === ecoId);
     if (!eco) return null;
     const space = this.getSpaceById(spaceId);
@@ -1735,7 +1735,7 @@ end ${modelName};
 
     if (manifests.length > 0 && space?.git_repo_path) {
       for (const manifest of manifests) {
-        const runRes = executeWorkflowManifest({
+        const runRes = await executeWorkflowManifestAsync({
           repoPath: space.git_repo_path,
           ref: eco.source_branch,
           manifest,
@@ -1801,14 +1801,14 @@ end ${modelName};
     };
   }
 
-  reverifySpaceEcoSimulation(
+  async reverifySpaceEcoSimulation(
     spaceId: string,
     ecoId: string,
-  ): {
+  ): Promise<{
     eco: SpaceEcoProposalRecord;
     simulation: ReturnType<SpaceRepository["getSpaceEcoSimulation"]>;
-  } | null {
-    const result = this.runSpaceWorkflows(spaceId, ecoId);
+  } | null> {
+    const result = await this.runSpaceWorkflows(spaceId, ecoId);
     if (!result) return null;
     return {
       eco: result.eco,

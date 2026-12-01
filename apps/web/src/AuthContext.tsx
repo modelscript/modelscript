@@ -75,9 +75,19 @@ interface AuthContextType {
   refreshUser: () => Promise<void>;
 }
 
-const TOKEN_KEY = "modelscript-auth-token";
+export const COOKIE_SESSION_MARKER = "__httponly_cookie_session__";
 const LAST_LOGGED_OUT_USER_KEY = "modelscript:last-logged-out-user";
 const USER_CACHE_KEY = "modelscript-auth-user";
+
+function scrubLegacyAuthTokens(): void {
+  if (typeof localStorage === "undefined") return;
+  try {
+    localStorage.removeItem("modelscript-auth-token");
+    localStorage.removeItem("token");
+  } catch {
+    // ignore storage errors
+  }
+}
 
 function readCachedUser(): User | null {
   if (typeof localStorage === "undefined") return null;
@@ -110,21 +120,11 @@ function readLastLoggedOutUser(): LoggedOutUserSnapshot | null {
 }
 
 function getFallbackAuthContext(): AuthContextType {
-  let cachedUser: User | null = null;
-  let cachedToken: string | null = null;
-  if (typeof localStorage !== "undefined") {
-    cachedToken = localStorage.getItem(TOKEN_KEY) || localStorage.getItem("token");
-    try {
-      const rawUser = localStorage.getItem("user");
-      if (rawUser) cachedUser = JSON.parse(rawUser);
-    } catch {
-      // ignore JSON parse error
-    }
-  }
+  const cachedUser = readCachedUser();
   return {
     user: cachedUser,
-    token: cachedToken,
-    isAuthenticated: Boolean(cachedToken || cachedUser),
+    token: cachedUser ? COOKIE_SESSION_MARKER : null,
+    isAuthenticated: Boolean(cachedUser),
     isAdmin: Boolean(cachedUser && (cachedUser.account_type === "admin" || cachedUser.role === "admin")),
     isLoading: false,
     justLoggedOut: false,
@@ -158,15 +158,8 @@ const AuthContext: React.Context<AuthContextType | null> =
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [cachedInitialUser] = useState<User | null>(readCachedUser);
   const [user, setUser] = useState<User | null>(cachedInitialUser);
-  const [token, setToken] = useState<string | null>(() =>
-    typeof localStorage !== "undefined" ? localStorage.getItem(TOKEN_KEY) : null,
-  );
-  const [isLoading, setIsLoading] = useState(() => {
-    if (typeof localStorage === "undefined") return false;
-    const storedToken = localStorage.getItem(TOKEN_KEY);
-    const cached = readCachedUser();
-    return Boolean(storedToken && !cached);
-  });
+  const [token, setToken] = useState<string | null>(() => (cachedInitialUser ? COOKIE_SESSION_MARKER : null));
+  const [isLoading, setIsLoading] = useState(() => !cachedInitialUser);
   const [justLoggedOut, setJustLoggedOut] = useState(false);
   const [lastLoggedOutUser, setLastLoggedOutUser] = useState<LoggedOutUserSnapshot | null>(() =>
     readLastLoggedOutUser(),
@@ -211,21 +204,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
-  // Set/clear the axios default header whenever token changes
-  useEffect(() => {
-    if (token) {
-      localStorage.setItem(TOKEN_KEY, token);
-      api.defaults.headers.common["Authorization"] = `Bearer ${token}`;
-    } else {
-      localStorage.removeItem(TOKEN_KEY);
-      delete api.defaults.headers.common["Authorization"];
-    }
-  }, [token]);
-
   const refreshUnreadCount = useCallback(() => {
-    if (!token) return;
+    if (!token && !user) return;
     api
-      .get("/social/notifications")
+      .get("/social/notifications", { withCredentials: true })
       .then((res) => {
         if (typeof window !== "undefined" && window.location?.pathname === "/notifications") {
           setUnreadCount(0);
@@ -240,27 +222,27 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         }
       })
       .catch(() => {});
-  }, [token]);
+  }, [token, user]);
 
   const refreshAdminCount = useCallback(() => {
-    if (!token || !isAdmin) {
+    if ((!token && !user) || !isAdmin) {
       setAdminPendingCount(0);
       return;
     }
     api
-      .get("/admin/overview")
+      .get("/admin/overview", { withCredentials: true })
       .then((res) => {
         if (res.data && typeof res.data === "object") {
           setAdminPendingCount(getTotalAdminBadgeCount(res.data as AdminOverviewCounts));
         }
       })
       .catch(() => {});
-  }, [token, isAdmin]);
+  }, [token, user, isAdmin]);
 
   const refreshWallet = useCallback(async () => {
-    if (!token || isModelScriptOrgHost()) return;
+    if ((!token && !user) || isModelScriptOrgHost()) return;
     try {
-      const res = await api.get("/auth/me");
+      const res = await api.get("/auth/me", { withCredentials: true });
       if (res.data?.user) {
         setUser(res.data.user);
         if (typeof res.data.user.credit_balance === "number") {
@@ -270,10 +252,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     } catch {
       // Ignore wallet fetch error
     }
-  }, [token]);
+  }, [token, user]);
 
   useEffect(() => {
-    if (!token || isModelScriptOrgHost()) {
+    if ((!token && !user) || isModelScriptOrgHost()) {
       setAdminPendingCount(0);
       return;
     }
@@ -300,7 +282,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       clearInterval(interval);
       document.removeEventListener("visibilitychange", handleVisibilityChange);
     };
-  }, [token, refreshUnreadCount, refreshAdminCount, refreshWallet]);
+  }, [token, user, refreshUnreadCount, refreshAdminCount, refreshWallet]);
 
   useEffect(() => {
     const handleWalletUpdate = () => {
@@ -319,6 +301,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     const handleAuthExpired = () => {
       void clearOfflineCache();
+      scrubLegacyAuthTokens();
       setToken(null);
       setUser(null);
       setAdminPendingCount(0);
@@ -332,22 +315,27 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     };
   }, [refreshWallet, refreshAdminCount]);
 
-  // Validate stored or newly set token on boot or token changes
+  // Scrub any legacy localStorage JWTs on boot and hydrate session from HttpOnly cookie via /auth/me
   useEffect(() => {
-    if (!token || isModelScriptOrgHost()) {
+    scrubLegacyAuthTokens();
+    if (isModelScriptOrgHost()) {
       setIsLoading(false);
       return;
     }
     let isMounted = true;
     api
-      .get("/auth/me")
+      .get("/auth/me", { withCredentials: true })
       .then((res) => {
         if (!isMounted) return;
         if (res.data?.user) {
+          setToken(COOKIE_SESSION_MARKER);
           setUser(res.data.user);
           if (typeof res.data.user?.credit_balance === "number") {
             setCreditBalance(res.data.user.credit_balance);
           }
+        } else {
+          setToken(null);
+          setUser(null);
         }
       })
       .catch(() => {
@@ -361,14 +349,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return () => {
       isMounted = false;
     };
-  }, [token]);
+  }, []);
 
   const refreshUser = useCallback(async () => {
-    const activeToken = token || localStorage.getItem(TOKEN_KEY);
-    if (!activeToken) return;
+    if (!token && !user) return;
     try {
-      const res = await api.get("/auth/me");
+      const res = await api.get("/auth/me", { withCredentials: true });
       if (res.data?.user) {
+        setToken(COOKIE_SESSION_MARKER);
         setUser(res.data.user);
         if (typeof res.data.user.credit_balance === "number") {
           setCreditBalance(res.data.user.credit_balance);
@@ -377,21 +365,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     } catch {
       // Ignore refresh error
     }
-  }, [token]);
+  }, [token, user]);
 
   const login = useCallback(
     async (email: string, password: string) => {
-      const { data } = await api.post("/auth/login", { email, password });
+      const { data } = await api.post("/auth/login", { email, password }, { withCredentials: true });
       if (data.requires2FA) {
         return { requires2FA: true, tempToken: data.tempToken };
       }
       clearLoggedOutState();
-      if (data.token) {
-        localStorage.setItem(TOKEN_KEY, data.token);
-        api.defaults.headers.common["Authorization"] = `Bearer ${data.token}`;
-      }
-      setToken(data.token);
-      setUser(data.user);
+      scrubLegacyAuthTokens();
+      setToken(data.user || data.token ? COOKIE_SESSION_MARKER : null);
+      setUser(data.user ?? null);
       if (typeof data.user?.credit_balance === "number") {
         setCreditBalance(data.user.credit_balance);
       }
@@ -402,14 +387,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const complete2FALogin = useCallback(
     async (tempToken: string, code: string) => {
-      const { data } = await api.post("/auth/2fa/challenge", { tempToken, code });
+      const { data } = await api.post("/auth/2fa/challenge", { tempToken, code }, { withCredentials: true });
       clearLoggedOutState();
-      if (data.token) {
-        localStorage.setItem(TOKEN_KEY, data.token);
-        api.defaults.headers.common["Authorization"] = `Bearer ${data.token}`;
-      }
-      setToken(data.token);
-      setUser(data.user);
+      scrubLegacyAuthTokens();
+      setToken(data.user || data.token ? COOKIE_SESSION_MARKER : null);
+      setUser(data.user ?? null);
       if (typeof data.user?.credit_balance === "number") {
         setCreditBalance(data.user.credit_balance);
       }
@@ -426,20 +408,23 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       captchaToken: string = (typeof window !== "undefined" && window.__MODEL_SCRIPT_CAPTCHA_TOKEN__) || "",
       inviteCode?: string,
     ) => {
-      const { data } = await api.post("/auth/register", {
-        username,
-        email,
-        password,
-        acceptTerms,
-        captchaToken,
-        ...(inviteCode ? { inviteCode } : {}),
-      });
-      if (data.token) {
+      const { data } = await api.post(
+        "/auth/register",
+        {
+          username,
+          email,
+          password,
+          acceptTerms,
+          captchaToken,
+          ...(inviteCode ? { inviteCode } : {}),
+        },
+        { withCredentials: true },
+      );
+      if (data.token || data.user) {
         clearLoggedOutState();
-        localStorage.setItem(TOKEN_KEY, data.token);
-        api.defaults.headers.common["Authorization"] = `Bearer ${data.token}`;
-        setToken(data.token);
-        setUser(data.user);
+        scrubLegacyAuthTokens();
+        setToken(COOKIE_SESSION_MARKER);
+        setUser(data.user ?? null);
         if (typeof data.user?.credit_balance === "number") {
           setCreditBalance(data.user.credit_balance);
         }
@@ -451,13 +436,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const updateToken = useCallback(
     (newToken: string | null) => {
+      scrubLegacyAuthTokens();
       if (newToken) {
         clearLoggedOutState();
-        localStorage.setItem(TOKEN_KEY, newToken);
-        api.defaults.headers.common["Authorization"] = `Bearer ${newToken}`;
-        setToken(newToken);
+        setToken(COOKIE_SESSION_MARKER);
         api
-          .get("/auth/me")
+          .get("/auth/me", { withCredentials: true })
           .then((res) => {
             if (res.data?.user) {
               setUser(res.data.user);
@@ -468,8 +452,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           })
           .catch(() => {});
       } else {
-        localStorage.removeItem(TOKEN_KEY);
-        delete api.defaults.headers.common["Authorization"];
         setToken(null);
         setUser(null);
         setAdminPendingCount(0);
@@ -481,12 +463,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const setSession = useCallback(
     (newToken: string, newUser?: User | null) => {
       clearLoggedOutState();
-      if (newToken) {
-        localStorage.setItem(TOKEN_KEY, newToken);
-        localStorage.setItem("token", newToken);
-        api.defaults.headers.common["Authorization"] = `Bearer ${newToken}`;
-      }
-      setToken(newToken);
+      scrubLegacyAuthTokens();
+      setToken(newToken || newUser ? COOKIE_SESSION_MARKER : null);
       if (newUser) {
         setUser(newUser);
         const bal = (newUser as User & { credit_balance?: number }).credit_balance;
@@ -520,14 +498,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setLastLoggedOutUser(snapshot);
       setJustLoggedOut(options?.redirect !== false);
 
-      const activeToken =
-        token ||
-        (typeof localStorage !== "undefined" ? localStorage.getItem(TOKEN_KEY) || localStorage.getItem("token") : null);
-      if (activeToken) {
-        api.post("/auth/logout", {}, { headers: { Authorization: `Bearer ${activeToken}` } }).catch(() => {});
-      } else {
-        api.post("/auth/logout").catch(() => {});
-      }
+      api.post("/auth/logout", {}, { withCredentials: true }).catch(() => {});
       void clearOfflineCache();
       try {
         if (typeof navigator !== "undefined" && "serviceWorker" in navigator) {
@@ -537,23 +508,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         // ignore service worker messaging errors
       }
       try {
-        localStorage.removeItem(TOKEN_KEY);
-        localStorage.removeItem("token");
+        scrubLegacyAuthTokens();
         localStorage.removeItem("user");
         localStorage.removeItem(USER_CACHE_KEY);
         localStorage.removeItem("modelscript_notification_prefs");
       } catch {
         // ignore storage errors
       }
-      if (typeof document !== "undefined") {
-        try {
-          document.cookie = "modelscript_token=; path=/; max-age=0; SameSite=Lax";
-        } catch {
-          // ignore cookie access errors
-        }
-      }
       setAdminSudoToken(null);
-      delete api.defaults.headers.common["Authorization"];
       setToken(null);
       setUser(null);
       setUnreadCount(0);
@@ -563,7 +525,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         window.dispatchEvent(new CustomEvent("modelscript:logged-out", { detail: { user: snapshot } }));
       }
     },
-    [user, token],
+    [user],
   );
 
   return (

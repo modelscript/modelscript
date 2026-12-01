@@ -67,15 +67,15 @@ describe("Settings Page, Deep Search Index, Dynamic Instance URLs & Accessibilit
     );
   });
 
-  it("App.tsx registers /users/:username routes and ProfilePage strips leading @ from username params", () => {
+  it("App.tsx registers /:username profile routes and ProfilePage strips leading @ from username params", () => {
     const appSrc = fs.readFileSync(path.join(WEB_SRC_DIR, "App.tsx"), "utf-8");
     assert.ok(
-      appSrc.includes('path="/users/:username"'),
-      "App.tsx must mount /users/:username so actor and profile URLs resolve in the browser",
+      appSrc.includes('path="/:username"'),
+      "App.tsx must mount /:username so actor and profile URLs resolve in the browser",
     );
     assert.ok(
-      appSrc.includes('path="/users/:username/followers"') && appSrc.includes('path="/users/:username/following"'),
-      "App.tsx must mount /users/:username/followers and /users/:username/following",
+      appSrc.includes('path="/:username/followers"') && appSrc.includes('path="/:username/following"'),
+      "App.tsx must mount /:username/followers and /:username/following",
     );
 
     const profilePageSrc = fs.readFileSync(path.join(WEB_SRC_DIR, "pages/ProfilePage.tsx"), "utf-8");
@@ -125,13 +125,15 @@ describe("Settings Page, Deep Search Index, Dynamic Instance URLs & Accessibilit
 
   it("index.html and App.tsx prevent font and page flickering on load", () => {
     const indexHtml = fs.readFileSync(path.join(WEB_SRC_DIR, "../index.html"), "utf-8");
+    const bootInitJs = fs.readFileSync(path.join(WEB_SRC_DIR, "../public/boot-init.js"), "utf-8");
     assert.ok(
       indexHtml.includes('html[data-theme="dark"]') && indexHtml.includes("#0a0f1c"),
       "index.html must define critical inline dark styles to prevent white flash",
     );
     assert.ok(
-      indexHtml.includes("modelscript_display_accessibility"),
-      "index.html must pre-hydrate display and accessibility preferences in head",
+      indexHtml.includes('<script src="/boot-init.js"></script>') &&
+        bootInitJs.includes("modelscript_display_accessibility"),
+      "index.html and boot-init.js must pre-hydrate display and accessibility preferences in head",
     );
 
     const appSrc = fs.readFileSync(path.join(WEB_SRC_DIR, "App.tsx"), "utf-8");
@@ -160,15 +162,9 @@ describe("Settings Page, Deep Search Index, Dynamic Instance URLs & Accessibilit
     );
 
     // 2. Sanitizers in web app must strip any @import rules from embedded SVGs
-    const polyglotViewerSrc = fs.readFileSync(
-      path.join(WEB_SRC_DIR, "components/artifacts/PolyglotArtifactViewer.tsx"),
-      "utf-8",
-    );
+    const svgSanitizeSrc = fs.readFileSync(path.join(WEB_SRC_DIR, "components/artifacts/svgSanitize.ts"), "utf-8");
     const invertedSvgSrc = fs.readFileSync(path.join(WEB_SRC_DIR, "components/InvertedSvg.tsx"), "utf-8");
-    assert.ok(
-      polyglotViewerSrc.includes("@import"),
-      "PolyglotArtifactViewer.tsx must strip @import rules from SVG markup",
-    );
+    assert.ok(svgSanitizeSrc.includes("@import"), "svgSanitize.ts must strip @import rules from SVG markup");
     assert.ok(invertedSvgSrc.includes("@import"), "InvertedSvg.tsx must strip @import rules from Modelica SVGs");
 
     // 3. VirtualPostList must maintain an overscan of at least 8 to prevent mount delays during rapid scroll

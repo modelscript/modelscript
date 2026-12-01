@@ -92,7 +92,7 @@
 
     # Serve Web SPA for all other routes
     handle {
-        reverse_proxy web:80
+        reverse_proxy web:8080
     }
 
     # Direct static maintenance fallback when upstream containers are restarting (502/503/504)

@@ -1157,7 +1157,7 @@ export async function seedMlArenaDemoData(
     VALUES (?, ?, 1, datetime('now'), ?)
   `);
   const p1 = insertPeer.run("https://modelscript.net", "ModelScript Flagship Federation Node", 24.5);
-  const p2 = insertPeer.run("https://modelscript.net", "Modelica Standard Library Mirror", 41.2);
+  const p2 = insertPeer.run("https://modelscript.org", "Modelica Standard Library Mirror", 41.2);
   if (p1.changes > 0) seededPeers++;
   if (p2.changes > 0) seededPeers++;
 

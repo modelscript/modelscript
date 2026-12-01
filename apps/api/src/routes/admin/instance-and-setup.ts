@@ -8,6 +8,7 @@ import { isEnterpriseEditionActive } from "../../ee-loader.js";
 import { JWT_SECRET, optionalAuth } from "../../middleware/auth-middleware.js";
 import { getClientIp } from "../../util/client-ip.js";
 import { SETUP_TIER_PRESETS, resolveTierPreset } from "../../util/tier-presets.js";
+import { setSessionCookie } from "../auth/auth-helpers.js";
 import { adminAuth, staffAuth, type AdminRouteContext } from "./admin-helpers.js";
 
 export function createInstanceAndSetupRouter({ database, featureFlagService }: AdminRouteContext): Router {
@@ -507,13 +508,7 @@ export function createInstanceAndSetupRouter({ database, featureFlagService }: A
         { expiresIn: "7d" },
       );
 
-      res.cookie("modelscript_token", token, {
-        httpOnly: true,
-        secure: process.env["NODE_ENV"] === "production",
-        sameSite: "lax",
-        maxAge: 7 * 24 * 60 * 60 * 1000,
-        path: "/",
-      });
+      setSessionCookie(res, token);
 
       res.status(201).json({
         success: true,

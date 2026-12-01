@@ -14,6 +14,7 @@ import {
   defaultEngineeringQueryService,
   type EngineeringQueryService,
 } from "../services/spaces/engineering-query-service.js";
+import { publicErrorMessage } from "../utils/http-error.js";
 
 // Cache of latest RFQ bundles by spaceId
 const spaceBundles = new Map<string, SmartRfqBundle>();
@@ -58,8 +59,7 @@ export function rfqRouter(eqService?: EngineeringQueryService): Router {
         tarSizeBytes: bundle.tarArchive.length,
       });
     } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      res.status(500).json({ error: `Failed to generate RFQ bundle: ${msg}` });
+      res.status(500).json({ error: publicErrorMessage(err, "Failed to generate RFQ bundle") });
     }
   });
 
@@ -144,8 +144,7 @@ export function rfqRouter(eqService?: EngineeringQueryService): Router {
 
       res.status(201).json(eq);
     } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      res.status(500).json({ error: `Failed to file EQ: ${msg}` });
+      res.status(500).json({ error: publicErrorMessage(err, "Failed to file EQ") });
     }
   });
 
@@ -190,8 +189,7 @@ export function rfqRouter(eqService?: EngineeringQueryService): Router {
 
       res.json(updated);
     } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      res.status(500).json({ error: `Failed to resolve EQ: ${msg}` });
+      res.status(500).json({ error: publicErrorMessage(err, "Failed to resolve EQ") });
     }
   });
 

@@ -13,7 +13,7 @@ import {
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import styled from "styled-components";
-import { useAuth } from "../AuthContext";
+import { getCsrfHeaders } from "../api/client";
 
 export interface LineageOverlayPatch {
   id: number;
@@ -775,7 +775,6 @@ export const DataLineageGraphCard: React.FC<DataLineageGraphCardProps> = ({
   onClose,
   hideSearchInput = false,
 }) => {
-  const { token } = useAuth();
   const [inputId, setInputId] = useState(initialExampleId);
   const [activeExampleId, setActiveExampleId] = useState(initialExampleId);
   const [lineage, setLineage] = useState<LineageResponse | null>(null);
@@ -814,11 +813,9 @@ export const DataLineageGraphCard: React.FC<DataLineageGraphCardProps> = ({
       setLoading(true);
       setError(null);
       try {
-        const headers: Record<string, string> = {};
-        if (token) headers["Authorization"] = `Bearer ${token}`;
         const res = await fetch(`/api/v1/recipes/lineage/${encodeURIComponent(trimmed)}`, {
           credentials: "include",
-          headers,
+          headers: getCsrfHeaders(),
         });
         const data = await res.json();
         if (!res.ok) {
@@ -843,7 +840,7 @@ export const DataLineageGraphCard: React.FC<DataLineageGraphCardProps> = ({
         setLoading(false);
       }
     },
-    [token, recipeNameProp],
+    [recipeNameProp],
   );
 
   useEffect(() => {
@@ -877,12 +874,10 @@ export const DataLineageGraphCard: React.FC<DataLineageGraphCardProps> = ({
     setQuarantining(true);
     setActionBanner(null);
     try {
-      const headers: Record<string, string> = { "Content-Type": "application/json" };
-      if (token) headers["Authorization"] = `Bearer ${token}`;
       const res = await fetch("/api/v1/recipes/patches", {
         method: "POST",
         credentials: "include",
-        headers,
+        headers: getCsrfHeaders({ "Content-Type": "application/json" }),
         body: JSON.stringify({
           recipeName: effectiveRecipe,
           exampleId: targetId,

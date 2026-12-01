@@ -1051,6 +1051,19 @@ export const LANDING_EXAMPLE_TILES: LandingExampleTile[] = [
     capabilities: CAPS,
   },
   {
+    id: "pelagos-octopus",
+    languageId: "modelica",
+    title: "Pelagos OC-8 Robotic Octopus (Multi-Body + Fluid Siphon)",
+    summary:
+      "Coupled acausal multi-body + fluid siphon starter workspace for the 8-arm Pelagos OC-8 subsea octopus (202 segments, 489 wheels, 7-piston axial swashplate pump, 2.68 m/s siphon water-jet, and autonomous Arm 3 magnetic detach/reconnect).",
+    badge: "MO",
+    tone: "teal",
+    ext: ".mo",
+    primaryFile: "PelagosOC8Octopus.mo",
+    fileList: ["PelagosOC8Octopus.mo", "modelscript.json", "README.md"],
+    capabilities: [...CAPS, "3D CAD & VR Rotunda"],
+  },
+  {
     id: "sysml2",
     languageId: "sysml2",
     title: "Hybrid Electric Vehicle Architecture",

@@ -18,7 +18,7 @@ describe("Modelica Icon Editor Top Toolbar Integration", () => {
     });
 
     const resolved = resolveLanguageToolbarButtons(modelicaButtons, "icon", {
-      target: "modelscript",
+      target: "editor",
       maxPrimary: 6,
     });
 
@@ -31,10 +31,10 @@ describe("Modelica Icon Editor Top Toolbar Integration", () => {
     for (const btn of resolved.primary) {
       assert.ok(btn.iconSvg && btn.iconSvg.includes("<"), `button '${btn.id}' should carry custom iconSvg`);
       assert.ok(
-        btn.command?.startsWith("msnet:addIconPrimitive:"),
-        `button '${btn.id}' should dispatch msnet:addIconPrimitive:<shapeId>`,
+        btn.command?.startsWith("editor:addIconPrimitive:"),
+        `button '${btn.id}' should dispatch editor:addIconPrimitive:<shapeId>`,
       );
-      const shapeId = btn.command.slice("msnet:addIconPrimitive:".length);
+      const shapeId = btn.command.slice("editor:addIconPrimitive:".length);
       assert.ok(
         MODELICA_ICON_SHAPE_TOOLS.some((t) => t.id === shapeId),
         `shape '${shapeId}' must exist in MODELICA_ICON_SHAPE_TOOLS`,
@@ -60,8 +60,8 @@ describe("Modelica Icon Editor Top Toolbar Integration", () => {
       path.resolve(import.meta.dirname, "../../../packages/editor/src/workbench/panels/EditorViewSubHeader.tsx"),
       "utf-8",
     );
-    const modelscriptSrc = fs.readFileSync(
-      path.resolve(import.meta.dirname, "../../../packages/editor/src/workbench/ModelScriptEditor.tsx"),
+    const toolbarActionsSrc = fs.readFileSync(
+      path.resolve(import.meta.dirname, "../../../packages/editor/src/workbench/hooks/useEditorToolbarActions.ts"),
       "utf-8",
     );
 
@@ -75,8 +75,8 @@ describe("Modelica Icon Editor Top Toolbar Integration", () => {
       "EditorViewSubHeader should expand maxPrimary when activeTabId === 'icon'",
     );
     assert.ok(
-      modelscriptSrc.includes('btn.command?.startsWith("msnet:addIconPrimitive:")'),
-      "ModelScript.tsx must handle msnet:addIconPrimitive:* toolbar commands",
+      toolbarActionsSrc.includes('btn.command?.startsWith("msnet:addIconPrimitive:")'),
+      "useEditorToolbarActions.ts must handle msnet:addIconPrimitive:* toolbar commands",
     );
   });
 });

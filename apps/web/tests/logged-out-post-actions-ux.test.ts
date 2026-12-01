@@ -135,8 +135,10 @@ describe("Logged-out Post Actions UX Suite (Likes, Reposts, Bookmarks)", () => {
       "HomeFeedPage.tsx must clear posts array when logged out",
     );
     assert.ok(
-      authContextSrc.includes('delete api.defaults.headers.common["Authorization"];'),
-      "AuthContext.tsx logout must strip Authorization header from api client",
+      authContextSrc.includes("scrubLegacyAuthTokens()") &&
+        authContextSrc.includes("setAdminSudoToken(null);") &&
+        authContextSrc.includes("setToken(null);"),
+      "AuthContext.tsx logout must scrub legacy tokens, clear admin sudo token, and reset session state",
     );
   });
 });

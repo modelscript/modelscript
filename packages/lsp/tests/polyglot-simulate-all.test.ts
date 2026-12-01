@@ -18,6 +18,7 @@ interface LanguageExample {
 }
 
 const NON_SIMULATABLE_FORMATS = new Set(["cif", "dxf", "iges", "owl2", "reqif", "scad", "sparql", "step"]);
+const REPO_ROOT = path.resolve(import.meta.dirname, "../../..");
 
 function createSimHarness(docs: Map<string, { languageId: string; text: string }>) {
   const handlers = new Map<string, (params: any) => Promise<any>>();
@@ -65,7 +66,7 @@ function createSimHarness(docs: Map<string, { languageId: string; text: string }
 }
 
 test("POLYGLOT_SIM_MODULE_LOADERS covers all 169 non-Modelica language packages", () => {
-  const languagesDir = path.resolve(process.cwd(), "languages");
+  const languagesDir = path.resolve(REPO_ROOT, "languages");
   const actualDirs = fs
     .readdirSync(languagesDir)
     .filter((d) => d !== "modelica" && fs.statSync(path.join(languagesDir, d)).isDirectory())
@@ -75,10 +76,7 @@ test("POLYGLOT_SIM_MODULE_LOADERS covers all 169 non-Modelica language packages"
 });
 
 test("modelscript/simulate handles all 168 non-Modelica language examples without Modelica 'No class definition found' fallthrough", async () => {
-  const examplesPath = path.resolve(
-    process.cwd(),
-    "apps/docs/docs/.vitepress/theme/data/language-examples.generated.json",
-  );
+  const examplesPath = path.resolve(REPO_ROOT, "apps/docs/docs/.vitepress/theme/data/language-examples.generated.json");
   const examples: LanguageExample[] = JSON.parse(fs.readFileSync(examplesPath, "utf8"));
   const nonModelica = examples.filter((e) => e.slug !== "modelica");
 

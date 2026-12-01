@@ -10,6 +10,7 @@ import {
   DAEBuilder,
   EqKind,
   foldArenaConstants,
+  initBltWasm,
   performBltTransformationArena,
   SemanticTheoryCoordinator,
   Variability,
@@ -1851,6 +1852,7 @@ export function registerAnalysisEndpoints(context: LspContext) {
         const arena = resolved.arena;
 
         // Run BLT transformation
+        await initBltWasm();
         const { blocks } = performBltTransformationArena(arena);
 
         // Serialize equation text

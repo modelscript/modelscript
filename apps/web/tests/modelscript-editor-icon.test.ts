@@ -47,18 +47,16 @@ describe("Primer Standard CodeSquareIcon & ModelScript Integration", () => {
     assert.ok(layeredHtml.includes("M13.8"), "Right chevron starts at 13.8");
   });
 
-  it("integrates EditorIcon inside Sidebar.tsx split button", () => {
-    const sidebarPath = path.resolve(import.meta.dirname, "../src/components/Sidebar.tsx");
-    const sidebarSrc = fs.readFileSync(sidebarPath, "utf-8");
+  it("integrates ModelScript Editor CTA inside RightPanel WorkbenchCtaButtons", () => {
+    const ctaPath = path.resolve(
+      import.meta.dirname,
+      "../src/components/right-panel/components/WorkbenchCtaButtons.tsx",
+    );
+    const ctaSrc = fs.readFileSync(ctaPath, "utf-8");
 
     assert.ok(
-      sidebarSrc.includes("EditorIcon") ||
-        (sidebarSrc.includes("EditorSketchIcon") && sidebarSrc.includes("<EditorSketchIcon")),
-      "Sidebar.tsx must render EditorIcon or EditorSketchIcon in split button",
-    );
-    assert.ok(
-      sidebarSrc.includes('title="ModelScript"') || sidebarSrc.includes('title="ModelScript"'),
-      "Sidebar.tsx split button must have title='ModelScript'",
+      ctaSrc.includes('to="/editor"') && ctaSrc.includes("ModelScript Editor"),
+      "WorkbenchCtaButtons must render ModelScript Editor CTA linking to /editor",
     );
   });
 

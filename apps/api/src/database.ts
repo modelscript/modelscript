@@ -4664,25 +4664,25 @@ export class LibraryDatabase {
     return this.spaces.findEcoByCommitOrBranch(spaceId, commitOrBranch);
   }
 
-  runSpaceWorkflows(
+  async runSpaceWorkflows(
     spaceId: string,
     ecoId: string,
     workflowFile?: string,
-  ): {
+  ): Promise<{
     eco: SpaceEcoProposalRecord;
     runs: SpaceWorkflowRunRecord[];
     simulation: ReturnType<LibraryDatabase["getSpaceEcoSimulation"]>;
-  } | null {
+  } | null> {
     return this.spaces.runSpaceWorkflows(spaceId, ecoId, workflowFile);
   }
 
-  reverifySpaceEcoSimulation(
+  async reverifySpaceEcoSimulation(
     spaceId: string,
     ecoId: string,
-  ): {
+  ): Promise<{
     eco: SpaceEcoProposalRecord;
     simulation: ReturnType<LibraryDatabase["getSpaceEcoSimulation"]>;
-  } | null {
+  } | null> {
     return this.spaces.reverifySpaceEcoSimulation(spaceId, ecoId);
   }
 

@@ -30,7 +30,7 @@ describe("ML & Arena Environment Navigation & Light/Dark Theme Parity", () => {
     }
 
     const targets = ML_ARENA_ROUTE_SPECS.map((item) => item.to);
-    assert.deepEqual(targets, ["/arena", "/datasets", "/models", "/runs", "/memory", "/leaderboards"]);
+    assert.deepEqual(targets, ["/arena", "/envs", "/datasets", "/models", "/runs", "/memory", "/leaderboards"]);
   });
 
   it("exposes ML & Arena as a dedicated left sidebar tab and scopes MlArenaNavHeader to ML routes only", () => {

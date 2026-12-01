@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import bcrypt from "bcryptjs";
-import { Router as createRouter, type Request, type Response, type Router } from "express";
+import { Router as createRouter, type NextFunction, type Request, type Response, type Router } from "express";
 import jwt from "jsonwebtoken";
 
 import type { LibraryDatabase } from "../../database.js";
@@ -18,10 +18,37 @@ import { isDisposableEmail } from "../../util/email-filter.js";
 import { signEmailVerificationToken, verifyEmailVerificationToken } from "../../util/email-verification.js";
 import { evaluateRegistrationPolicy, resolveBrandInstanceName } from "../../util/registration-policy.js";
 import { isFederationDisabled } from "../../util/tier-presets.js";
-import { clearSessionCookie, DUMMY_BCRYPT_HASH, isScopedApiToken, setSessionCookie } from "./auth-helpers.js";
+import { publicErrorMessage } from "../../utils/http-error.js";
+import {
+  clearSessionCookie,
+  CSRF_COOKIE_NAME,
+  DUMMY_BCRYPT_HASH,
+  extractSessionCookieToken,
+  isScopedApiToken,
+  setCsrfCookie,
+  setSessionCookie,
+} from "./auth-helpers.js";
 
 export function createCredentialsAndSessionRouter(database: LibraryDatabase): Router {
   const router = createRouter();
+
+  /**
+   * GET /api/v1/auth/me (CSRF bootstrap pre-handler)
+   *
+   * Automatically issues an ms_csrf_token cookie when a cookie-authenticated
+   * browser calls /me without already carrying one.
+   */
+  router.get("/me", requireAuth, (req: Request, res: Response, next: NextFunction): void => {
+    const sessionCookie = extractSessionCookieToken(req);
+    const cookieCsrf =
+      typeof req.cookies?.[CSRF_COOKIE_NAME] === "string"
+        ? req.cookies[CSRF_COOKIE_NAME]
+        : (req.headers.cookie || "").match(/(?:^|;\s*)ms_csrf_token=([^;]+)/)?.[1] || "";
+    if (sessionCookie && !cookieCsrf) {
+      setCsrfCookie(res);
+    }
+    next();
+  });
 
   /**
    * GET /api/v1/auth/config
@@ -60,7 +87,7 @@ export function createCredentialsAndSessionRouter(database: LibraryDatabase): Ro
         oidcEnabled: defaultOidcService.isConfigured(),
       });
     } catch (err: unknown) {
-      res.status(500).json({ error: err instanceof Error ? err.message : "Failed to load auth config" });
+      res.status(500).json({ error: publicErrorMessage(err, "Failed to load auth config") });
     }
   });
 
@@ -288,8 +315,7 @@ export function createCredentialsAndSessionRouter(database: LibraryDatabase): Ro
             : "Account created successfully. Please verify your email address.",
         });
       } catch (err) {
-        const message = err instanceof Error ? err.message : "Registration failed";
-        res.status(500).json({ error: message });
+        res.status(500).json({ error: publicErrorMessage(err, "Registration failed") });
       }
     },
   );
@@ -333,7 +359,7 @@ export function createCredentialsAndSessionRouter(database: LibraryDatabase): Ro
         ...(tokenPayload ? { verificationToken: tokenPayload } : {}),
       });
     } catch (err: unknown) {
-      res.status(500).json({ error: err instanceof Error ? err.message : "Failed to resend verification email" });
+      res.status(500).json({ error: publicErrorMessage(err, "Failed to resend verification email") });
     }
   });
 
@@ -558,8 +584,7 @@ export function createCredentialsAndSessionRouter(database: LibraryDatabase): Ro
         },
       });
     } catch (err) {
-      const message = err instanceof Error ? err.message : "Login failed";
-      res.status(500).json({ error: message });
+      res.status(500).json({ error: publicErrorMessage(err, "Login failed") });
     }
   });
 
@@ -624,7 +649,7 @@ export function createCredentialsAndSessionRouter(database: LibraryDatabase): Ro
         token: newToken,
       });
     } catch (err: unknown) {
-      res.status(500).json({ error: err instanceof Error ? err.message : "Failed to revoke sessions" });
+      res.status(500).json({ error: publicErrorMessage(err, "Failed to revoke sessions") });
     }
   });
 

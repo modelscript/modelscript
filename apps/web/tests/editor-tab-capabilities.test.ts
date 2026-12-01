@@ -61,11 +61,11 @@ describe("ModelScript Language Capability Tab Hiding", () => {
     );
     assert.equal(sysmlHtml.includes(">3D<"), sysmlInfo.supports3d, "SysML v2 3D tab should match supports3d");
 
-    // PSS/E supports diagram & simulation, NOT 3D
+    // PSS/E supports diagram, simulation, and 3D
     const psseHtml = renderMobileBar("psse");
     assert.ok(psseHtml.includes(">Results<"), "PSS/E should show Results tab");
     assert.ok(psseHtml.includes(">Diagram<"), "PSS/E should show Diagram tab");
-    assert.ok(!psseHtml.includes(">3D<"), "PSS/E should hide 3D tab");
+    assert.ok(psseHtml.includes(">3D<"), "PSS/E should show 3D tab");
 
     // OpenSCAD supports 3D (and SCAD feature tree diagram), NOT simulation results
     const scadHtml = renderMobileBar("scad");

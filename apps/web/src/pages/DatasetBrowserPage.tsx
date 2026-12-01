@@ -20,7 +20,7 @@ import {
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import styled from "styled-components";
-import { useAuth } from "../AuthContext";
+import { getCsrfHeaders } from "../api/client";
 import { DataLineageGraphCard } from "../components/DataLineageGraphCard";
 import { usePageTitle } from "../util/title";
 
@@ -485,7 +485,6 @@ function truncateMiddle(value: string, maxLen: number): string {
 export const DatasetBrowserPage: React.FC = () => {
   const { shardId } = useParams<{ shardId: string }>();
   const navigate = useNavigate();
-  const { token } = useAuth();
 
   usePageTitle(shardId ? `Shard ${shardId.slice(0, 12)}… | Dataset Browser` : "Dataset Slice Browser");
 
@@ -538,12 +537,6 @@ export const DatasetBrowserPage: React.FC = () => {
     return () => clearTimeout(timer);
   }, [searchInput]);
 
-  const authHeaders = useCallback((): Record<string, string> => {
-    const h: Record<string, string> = {};
-    if (token) h["Authorization"] = `Bearer ${token}`;
-    return h;
-  }, [token]);
-
   const fetchRows = useCallback(async () => {
     if (!shardId) return;
     setLoading(true);
@@ -570,7 +563,7 @@ export const DatasetBrowserPage: React.FC = () => {
       const res = await fetch("/api/v1/recipes/browse-shard", {
         method: "POST",
         credentials: "include",
-        headers: { "Content-Type": "application/json", ...authHeaders() },
+        headers: getCsrfHeaders({ "Content-Type": "application/json" }),
         body: JSON.stringify(payload),
       });
       const json = await res.json();
@@ -583,7 +576,7 @@ export const DatasetBrowserPage: React.FC = () => {
     } finally {
       setLoading(false);
     }
-  }, [shardId, dialect, mMin, mMax, gatePassed, quarantined, debouncedSearch, sort, page, pageSize, authHeaders]);
+  }, [shardId, dialect, mMin, mMax, gatePassed, quarantined, debouncedSearch, sort, page, pageSize]);
 
   useEffect(() => {
     void fetchRows();
@@ -626,7 +619,7 @@ export const DatasetBrowserPage: React.FC = () => {
       const res = await fetch("/api/v1/recipes/bulk-action", {
         method: "POST",
         credentials: "include",
-        headers: { "Content-Type": "application/json", ...authHeaders() },
+        headers: getCsrfHeaders({ "Content-Type": "application/json" }),
         body: JSON.stringify({
           action: "quarantine",
           shardId,
@@ -677,7 +670,7 @@ export const DatasetBrowserPage: React.FC = () => {
       const res = await fetch("/api/v1/recipes/bulk-action", {
         method: "POST",
         credentials: "include",
-        headers: { "Content-Type": "application/json", ...authHeaders() },
+        headers: getCsrfHeaders({ "Content-Type": "application/json" }),
         body: JSON.stringify({
           action: "spawn_campaign",
           shardId,
@@ -732,7 +725,7 @@ export const DatasetBrowserPage: React.FC = () => {
       const res = await fetch("/api/v1/recipes/xray", {
         method: "POST",
         credentials: "include",
-        headers: { "Content-Type": "application/json", ...authHeaders() },
+        headers: getCsrfHeaders({ "Content-Type": "application/json" }),
         body: JSON.stringify({
           source: row.source,
           dialect: row.dialect,
@@ -803,7 +796,7 @@ export const DatasetBrowserPage: React.FC = () => {
       const res = await fetch("/api/v1/recipes/coverage-and-fill", {
         method: "POST",
         credentials: "include",
-        headers: { "Content-Type": "application/json", ...authHeaders() },
+        headers: getCsrfHeaders({ "Content-Type": "application/json" }),
         body: JSON.stringify({
           examples: examplesPayload,
           ...(seedRow?.source ? { seedSource: seedRow.source, dialect: seedRow.dialect } : {}),

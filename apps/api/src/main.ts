@@ -18,6 +18,7 @@ import { CosimMqttClient, HistorianRecorder, attachCosimWebSocket } from "@model
 import os from "node:os";
 import v8 from "node:v8";
 import { createApp } from "./app.js";
+import { shutdownRateLimiters } from "./middleware/rate-limiter.js";
 import { getSharedRedisClient } from "./middleware/redis-store.js";
 import { attachCollabWebSocket } from "./routes/collab-ws.js";
 import { defaultArchiveQueue } from "./services/archive-queue.js";
@@ -289,6 +290,12 @@ async function shutdown(signal: string, exitCode = 0): Promise<void> {
     } catch {
       // Best-effort
     }
+  }
+
+  try {
+    shutdownRateLimiters();
+  } catch {
+    // Best-effort
   }
 
   if (process.env["REDIS_URL"]) {

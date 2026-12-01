@@ -32,10 +32,35 @@ permissions:
 jobs:
   compile-and-publish-pdk:
     runs-on: ubuntu-latest
+    environment: production
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Pre-flight validate PDK source and AWS credentials
+        env:
+          PDK_ID: ${{ github.event.inputs.pdk }}
+          S3_BUCKET: ${{ github.event.inputs.s3_bucket }}
+          AWS_ROLE_TO_ASSUME: ${{ secrets.AWS_ROLE_TO_ASSUME }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+        run: |
+          set -euo pipefail
+          pdk_source_dir="${PDK_ROOT:-./pdk-source}/$PDK_ID"
+          if [ ! -d "$pdk_source_dir" ]; then
+            echo "::error::Required PDK source directory does not exist: $pdk_source_dir" >&2
+            exit 1
+          fi
+          if [ -n "${S3_BUCKET:-}" ]; then
+            if [ -z "${AWS_ROLE_TO_ASSUME:-}" ] && [ -z "${AWS_ACCESS_KEY_ID:-}" ]; then
+              echo "::error::Missing AWS credentials: set AWS_ROLE_TO_ASSUME or AWS_ACCESS_KEY_ID (with AWS_SECRET_ACCESS_KEY) in the production environment." >&2
+              exit 1
+            fi
+            if [ -n "${AWS_ACCESS_KEY_ID:-}" ] && [ -z "${AWS_SECRET_ACCESS_KEY:-}" ]; then
+              echo "::error::AWS_ACCESS_KEY_ID is set without AWS_SECRET_ACCESS_KEY." >&2
+              exit 1
+            fi
+          fi
       - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
@@ -59,11 +84,36 @@ jobs:
             --s3-url "${S3_CDN_URL:-https://pdk-cdn.modelscript.org}/$PDK_ID" \
             --github-url "https://github.com/${{ github.repository }}/releases/download/$GH_TAG" \
             --self-check
+      - name: Pre-flight verify AWS credentials and compiled PDK blobs before S3 sync
+        if: ${{ github.event.inputs.s3_bucket != '' }}
+        env:
+          AWS_ROLE_TO_ASSUME: ${{ secrets.AWS_ROLE_TO_ASSUME }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          S3_BUCKET: ${{ github.event.inputs.s3_bucket }}
+          PDK_ID: ${{ github.event.inputs.pdk }}
+        run: |
+          set -euo pipefail
+          if [ -z "${AWS_ROLE_TO_ASSUME:-}" ] && [ -z "${AWS_ACCESS_KEY_ID:-}" ]; then
+            echo "::error::Missing AWS credentials before S3 sync to $S3_BUCKET." >&2
+            exit 1
+          fi
+          if [ -n "${AWS_ACCESS_KEY_ID:-}" ] && [ -z "${AWS_SECRET_ACCESS_KEY:-}" ]; then
+            echo "::error::AWS_ACCESS_KEY_ID is set without AWS_SECRET_ACCESS_KEY." >&2
+            exit 1
+          fi
+          if [ ! -d "dist-pdk/$PDK_ID" ] || [ -z "$(ls -A "dist-pdk/$PDK_ID")" ]; then
+            echo "::error::Compiled PDK archive directory is missing or empty: dist-pdk/$PDK_ID" >&2
+            exit 1
+          fi
       - name: Sync compiled PDK blobs to S3 CDN
         if: ${{ github.event.inputs.s3_bucket != '' }}
         env:
           S3_BUCKET: ${{ github.event.inputs.s3_bucket }}
           PDK_ID: ${{ github.event.inputs.pdk }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: ${{ vars.AWS_REGION || 'us-east-1' }}
         run: |
           aws s3 sync "dist-pdk/$PDK_ID" "$S3_BUCKET/$PDK_ID" \
             --cache-control "public, max-age=31536000, immutable"

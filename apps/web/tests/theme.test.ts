@@ -140,16 +140,24 @@ describe("Theme Management & User Agent Preference Matching", () => {
 
   it("index.html boot script inspects prefers-color-scheme when ms-theme is not set", () => {
     const indexHtml = fs.readFileSync(path.join(WEB_SRC_DIR, "../index.html"), "utf-8");
+    const bootInitJs = fs.readFileSync(path.join(WEB_SRC_DIR, "../public/boot-init.js"), "utf-8");
 
-    assert.ok(indexHtml.includes('localStorage.getItem("ms-theme")'), "index.html must check ms-theme in localStorage");
     assert.ok(
-      indexHtml.includes('window.matchMedia("(prefers-color-scheme: light)")'),
-      "index.html must query (prefers-color-scheme: light) when not overridden",
+      indexHtml.includes('<script src="/boot-init.js"></script>'),
+      "index.html must load external /boot-init.js for strict CSP",
     );
     assert.ok(
-      indexHtml.includes('root.setAttribute("data-theme", theme)') &&
-        indexHtml.includes('root.setAttribute("data-color-mode", theme)'),
-      "index.html must set both data-theme and data-color-mode",
+      bootInitJs.includes('localStorage.getItem("ms-theme")'),
+      "boot-init.js must check ms-theme in localStorage",
+    );
+    assert.ok(
+      bootInitJs.includes('window.matchMedia("(prefers-color-scheme: light)")'),
+      "boot-init.js must query (prefers-color-scheme: light) when not overridden",
+    );
+    assert.ok(
+      bootInitJs.includes('root.setAttribute("data-theme", theme)') &&
+        bootInitJs.includes('root.setAttribute("data-color-mode", theme)'),
+      "boot-init.js must set both data-theme and data-color-mode",
     );
   });
 });

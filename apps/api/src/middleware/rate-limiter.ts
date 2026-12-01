@@ -1,9 +1,28 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import rateLimit from "express-rate-limit";
-import { resolveRateLimitStore } from "./redis-store.js";
+import { RedisRateLimitStore, resolveRateLimitStore } from "./redis-store.js";
 
 export { MinimalRedisClient, RedisRateLimitStore, resolveRateLimitStore } from "./redis-store.js";
+
+const trackedStores: RedisRateLimitStore[] = [];
+
+function trackRateLimitStore(prefix: string): ReturnType<typeof resolveRateLimitStore> {
+  const store = resolveRateLimitStore(prefix);
+  if (store instanceof RedisRateLimitStore) {
+    trackedStores.push(store);
+  }
+  return store;
+}
+
+/**
+ * Shuts down all tracked rate-limiter stores (clearing cleanup timers and disconnecting Redis clients).
+ */
+export function shutdownRateLimiters(): void {
+  for (const store of trackedStores) {
+    store.shutdown();
+  }
+}
 
 /**
  * Standard API rate limiter middleware to protect routes against brute-force and DoS attacks.
@@ -13,7 +32,7 @@ export { MinimalRedisClient, RedisRateLimitStore, resolveRateLimitStore } from "
 export const defaultApiLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
   max: Number(process.env["RATE_LIMIT_MAX"]) || (process.env["NODE_ENV"] === "test" ? 100000 : 10000),
-  store: resolveRateLimitStore("rl:api:"),
+  store: trackRateLimitStore("rl:api:"),
   standardHeaders: true,
   legacyHeaders: false,
   skip: (req) =>
@@ -38,7 +57,7 @@ export const defaultApiLimiter = rateLimit({
 export const authRateLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
   max: Number(process.env["AUTH_RATE_LIMIT_MAX"]) || (process.env["NODE_ENV"] === "test" ? 100000 : 60),
-  store: resolveRateLimitStore("rl:auth:"),
+  store: trackRateLimitStore("rl:auth:"),
   standardHeaders: true,
   legacyHeaders: false,
   skip: (req) => process.env["NODE_ENV"] === "test" && req.headers["x-test-bypass-rate-limit"] === "true",
@@ -51,7 +70,7 @@ export const authRateLimiter = rateLimit({
 export const simulateRateLimiter = rateLimit({
   windowMs: 60 * 1000, // 1 minute
   max: Number(process.env["SIM_RATE_LIMIT_MAX"]) || (process.env["NODE_ENV"] === "test" ? 100000 : 30),
-  store: resolveRateLimitStore("rl:sim:"),
+  store: trackRateLimitStore("rl:sim:"),
   standardHeaders: true,
   legacyHeaders: false,
   keyGenerator: (req) => {
@@ -75,7 +94,7 @@ export const simulateRateLimiter = rateLimit({
 export const publishRateLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
   max: Number(process.env["PUBLISH_RATE_LIMIT_MAX"]) || (process.env["NODE_ENV"] === "test" ? 100000 : 30),
-  store: resolveRateLimitStore("rl:publish:"),
+  store: trackRateLimitStore("rl:publish:"),
   standardHeaders: true,
   legacyHeaders: false,
   skip: (req) => process.env["NODE_ENV"] === "test" && req.headers["x-test-bypass-rate-limit"] === "true",
@@ -88,7 +107,7 @@ export const publishRateLimiter = rateLimit({
 export const aiChatRateLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
   max: Number(process.env["AI_CHAT_RATE_LIMIT_MAX"]) || (process.env["NODE_ENV"] === "test" ? 100000 : 60),
-  store: resolveRateLimitStore("rl:ai:"),
+  store: trackRateLimitStore("rl:ai:"),
   standardHeaders: true,
   legacyHeaders: false,
   skip: (req) => process.env["NODE_ENV"] === "test" && req.headers["x-test-bypass-rate-limit"] === "true",

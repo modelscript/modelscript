@@ -19,11 +19,18 @@ import { createApp, getHttpRequestMetrics } from "../src/app.js";
 import { LibraryDatabase } from "../src/database.js";
 import { JobQueue } from "../src/jobs.js";
 import { JWT_SECRET, optionalAuth, requireAuth, setAuthDatabase } from "../src/middleware/auth-middleware.js";
+import { RedisRateLimitStore, shutdownRateLimiters } from "../src/middleware/rate-limiter.js";
+import { createDatabaseAndBackupsRouter } from "../src/routes/admin/database-and-backups.js";
+import { createCredentialsAndSessionRouter } from "../src/routes/auth/credentials-and-session.js";
+import { caeRouter } from "../src/routes/cae.js";
 import { canvasRouter } from "../src/routes/canvas.js";
 import { physicsRouter } from "../src/routes/physics.js";
 import { pscadRouter } from "../src/routes/pscad.js";
+import { rfqRouter } from "../src/routes/rfq.js";
 import { simulateRouter } from "../src/routes/simulate.js";
+import { twinsRouter } from "../src/routes/twins.js";
 import { attachCanvasWebSocket, CanvasRoomManager } from "../src/services/canvas-collab-service.js";
+import type { EngineeringQueryService } from "../src/services/spaces/engineering-query-service.js";
 import type { WorkflowManifest } from "../src/services/workflows/workflow-parser.js";
 import { executeWorkflowManifest, executeWorkflowManifestAsync } from "../src/services/workflows/workflow-runner.js";
 import { LibraryStorage } from "../src/storage.js";
@@ -447,4 +454,168 @@ test("Workstream 2 Security, Auth, Canvas, Workflow & Reliability Hardening", as
       assert.equal(upRes.body.hash, expectedSha);
     },
   );
+
+  await t.test(
+    "Workstream B: ?token= query-string auth is disabled by default in production and opt-in via ALLOW_QUERY_STRING_TOKEN",
+    async () => {
+      const tokenApp = express();
+      setAuthDatabase(db);
+      tokenApp.get("/api/v1/jobs/1/stream", requireAuth, (_req, res) => res.json({ ok: true }));
+      tokenApp.get("/api/v1/auth/me", requireAuth, (_req, res) => res.json({ ok: true }));
+
+      const prevEnv = process.env["NODE_ENV"];
+      const prevAllow = process.env["ALLOW_QUERY_STRING_TOKEN"];
+      try {
+        // Allowed in test/dev
+        process.env["NODE_ENV"] = "test";
+        delete process.env["ALLOW_QUERY_STRING_TOKEN"];
+        const testStream = await request(tokenApp).get(`/api/v1/jobs/1/stream?token=${encodeURIComponent(userToken)}`);
+        assert.equal(testStream.status, 200);
+
+        // Rejected in production by default even on streaming routes
+        process.env["NODE_ENV"] = "production";
+        delete process.env["ALLOW_QUERY_STRING_TOKEN"];
+        const prodStreamDenied = await request(tokenApp).get(
+          `/api/v1/jobs/1/stream?token=${encodeURIComponent(userToken)}`,
+        );
+        assert.equal(prodStreamDenied.status, 401);
+
+        const prodRestDenied = await request(tokenApp).get(`/api/v1/auth/me?token=${encodeURIComponent(userToken)}`);
+        assert.equal(prodRestDenied.status, 401);
+
+        // Opt-in via ALLOW_QUERY_STRING_TOKEN=true allows streaming routes in production, still blocks non-streaming
+        process.env["ALLOW_QUERY_STRING_TOKEN"] = "true";
+        const prodStreamAllowed = await request(tokenApp).get(
+          `/api/v1/jobs/1/stream?token=${encodeURIComponent(userToken)}`,
+        );
+        assert.equal(prodStreamAllowed.status, 200);
+
+        const prodRestStillDenied = await request(tokenApp).get(
+          `/api/v1/auth/me?token=${encodeURIComponent(userToken)}`,
+        );
+        assert.equal(prodRestStillDenied.status, 401);
+      } finally {
+        process.env["NODE_ENV"] = prevEnv;
+        if (prevAllow === undefined) delete process.env["ALLOW_QUERY_STRING_TOKEN"];
+        else process.env["ALLOW_QUERY_STRING_TOKEN"] = prevAllow;
+      }
+    },
+  );
+
+  await t.test("Workstream B: 500 error sanitization hides internal SQLite/path details in production", async () => {
+    const secretLeak = "SQLITE_CANTOPEN: /var/lib/modelscript/secret-internal.db";
+    const prevEnv = process.env["NODE_ENV"];
+    process.env["NODE_ENV"] = "production";
+    setAuthDatabase(db);
+
+    try {
+      // 1. credentials-and-session.ts
+      const failingAuthDb = {
+        getInstanceSettings: () => {
+          throw new Error(secretLeak);
+        },
+      } as unknown as LibraryDatabase;
+      const authErrApp = express();
+      authErrApp.use("/api/v1/auth", createCredentialsAndSessionRouter(failingAuthDb));
+      const authConfigRes = await request(authErrApp).get("/api/v1/auth/config");
+      assert.equal(authConfigRes.status, 500);
+      assert.equal(authConfigRes.body.error, "Failed to load auth config");
+      assert.ok(!JSON.stringify(authConfigRes.body).includes(secretLeak));
+
+      // 2. admin/database-and-backups.ts
+      const failingAdminDb = {
+        migrationRunner: {
+          getStatus: () => {
+            throw new Error(secretLeak);
+          },
+        },
+      } as unknown as LibraryDatabase;
+      const adminErrApp = express();
+      adminErrApp.use(
+        "/api/v1",
+        createDatabaseAndBackupsRouter({
+          database: failingAdminDb,
+          verifyAdminSudo: (_req, _res, next) => next(),
+        }),
+      );
+      const adminStatusRes = await request(adminErrApp)
+        .get("/api/v1/admin/db/status")
+        .set("Authorization", `Bearer ${adminToken}`);
+      assert.equal(adminStatusRes.status, 500);
+      assert.equal(adminStatusRes.body.error, "Failed to fetch migration status");
+      assert.ok(!JSON.stringify(adminStatusRes.body).includes(secretLeak));
+
+      // 3. rfq.ts
+      const failingEqService = {
+        createEQ: () => {
+          throw new Error(secretLeak);
+        },
+      } as unknown as EngineeringQueryService;
+      const rfqErrApp = express();
+      rfqErrApp.use(express.json());
+      rfqErrApp.use("/api/v1/spaces", rfqRouter(failingEqService));
+      const rfqRes = await request(rfqErrApp)
+        .post("/api/v1/spaces/space-1/eq")
+        .send({
+          revision: "1.0.0",
+          boardCoordinates: { x: 1, y: 2 },
+          layer: "F.Cu",
+          title: "Check clearance",
+          description: "Detail",
+        });
+      assert.equal(rfqRes.status, 500);
+      assert.equal(rfqRes.body.error, "Failed to file EQ");
+      assert.ok(!JSON.stringify(rfqRes.body).includes(secretLeak));
+
+      // 4. twins.ts
+      const failingTwinDb = {
+        getTwin: () => {
+          throw new Error(secretLeak);
+        },
+      } as unknown as LibraryDatabase;
+      const twinsErrApp = express();
+      twinsErrApp.use(express.json());
+      twinsErrApp.use("/api/v1/twins", twinsRouter(failingTwinDb));
+      const twinAdaptRes = await request(twinsErrApp)
+        .post("/api/v1/twins/1/adapt")
+        .set("Authorization", `Bearer ${userToken}`)
+        .send({ reason: "test" });
+      assert.equal(twinAdaptRes.status, 500);
+      assert.equal(twinAdaptRes.body.error, "Failed to calibrate digital twin");
+      assert.ok(!JSON.stringify(twinAdaptRes.body).includes(secretLeak));
+
+      // 5. cae.ts
+      const caeQueue = new JobQueue({ concurrency: 1 });
+      const failingCaeDb = {
+        getUserCompletedHpcJobs: () => {
+          throw new Error(secretLeak);
+        },
+      } as unknown as LibraryDatabase;
+      const caeErrApp = express();
+      caeErrApp.use("/api/v1", optionalAuth, caeRouter(caeQueue, failingCaeDb));
+      const caeRes = await request(caeErrApp).get("/api/v1/cae/user-jobs").set("Authorization", `Bearer ${userToken}`);
+      caeQueue.clear();
+      assert.equal(caeRes.status, 500);
+      assert.equal(caeRes.body.error, "Failed to list CAE jobs");
+      assert.ok(!JSON.stringify(caeRes.body).includes(secretLeak));
+    } finally {
+      process.env["NODE_ENV"] = prevEnv;
+    }
+  });
+
+  await t.test("Workstream B: shutdownRateLimiters shuts down all 5 RedisRateLimitStore instances", () => {
+    const origShutdown = RedisRateLimitStore.prototype.shutdown;
+    const prefixes: string[] = [];
+    RedisRateLimitStore.prototype.shutdown = function (this: RedisRateLimitStore): void {
+      prefixes.push(this.prefix);
+      origShutdown.call(this);
+    };
+    try {
+      shutdownRateLimiters();
+      assert.equal(prefixes.length, 5);
+      assert.deepEqual(prefixes.slice().sort(), ["rl:ai:", "rl:api:", "rl:auth:", "rl:publish:", "rl:sim:"]);
+    } finally {
+      RedisRateLimitStore.prototype.shutdown = origShutdown;
+    }
+  });
 });

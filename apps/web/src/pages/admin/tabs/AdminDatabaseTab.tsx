@@ -19,6 +19,7 @@ import {
   importAdminInstanceBundle,
   uploadAdminBackup,
 } from "../../../api";
+import { getCsrfHeaders } from "../../../api/client";
 import Box from "../../../components/Box";
 import { ActionButton, Badge, Card, Input, StatGrid, Table } from "../styles";
 import type { AdminBackupInfo, AdminDbStatus } from "../types";
@@ -103,15 +104,10 @@ export const AdminDatabaseTab: React.FC<AdminDatabaseTabProps> = ({
 
   const handleDownloadBackup = async (fileName: string) => {
     try {
-      const token =
-        typeof window !== "undefined"
-          ? localStorage.getItem("modelscript-auth-token") || localStorage.getItem("token")
-          : null;
-      const headers: Record<string, string> = {};
-      if (token) {
-        headers.Authorization = `Bearer ${token}`;
-      }
-      const resp = await fetch(getAdminBackupDownloadUrl(fileName), { headers });
+      const resp = await fetch(getAdminBackupDownloadUrl(fileName), {
+        credentials: "include",
+        headers: getCsrfHeaders(),
+      });
       if (!resp.ok) {
         throw new Error(`HTTP ${resp.status}`);
       }

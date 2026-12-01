@@ -29,7 +29,25 @@ test("Hosted MCP Gateway & Metered Tool Execution", async (t) => {
   });
 
   const testUser = db.createUser("mcp_agent_user", "agent@modelscript.test", "hashed_pwd", "MCP User");
+  const otherUser = db.createUser("mcp_other_user", "other@modelscript.test", "hashed_pwd", "Other User");
   const token = jwt.sign({ id: testUser.id, username: testUser.username }, JWT_SECRET);
+
+  const userTenantDir = path.join(os.tmpdir(), "modelscript-mcp-tenants", `user-${testUser.id}`);
+  const otherTenantDir = path.join(os.tmpdir(), "modelscript-mcp-tenants", `user-${otherUser.id}`);
+  fs.mkdirSync(userTenantDir, { recursive: true, mode: 0o700 });
+  fs.mkdirSync(otherTenantDir, { recursive: true, mode: 0o700 });
+  const ownBoardPath = path.join(userTenantDir, "tenant-board.mscanvas");
+  const otherBoardPath = path.join(otherTenantDir, "other-secret.mscanvas");
+  fs.writeFileSync(otherBoardPath, JSON.stringify({ name: "OtherSecret", tiles: [], wires: [] }), "utf-8");
+
+  t.after(() => {
+    try {
+      fs.rmSync(ownBoardPath, { force: true });
+      fs.rmSync(otherBoardPath, { force: true });
+    } catch {
+      // ignore
+    }
+  });
 
   await t.test("rejects SSE connection with invalid token", async () => {
     const res = await request(app).get("/api/v1/mcp/sse").set("Authorization", "Bearer invalid-token");
@@ -77,5 +95,74 @@ test("Hosted MCP Gateway & Metered Tool Execution", async (t) => {
     } finally {
       server.close();
     }
+  });
+
+  await t.test("isolates Streamable HTTP MCP tools per authenticated user workspaceRoot", async () => {
+    const parseMcpResponse = (bodyText: string): { result?: { isError?: boolean; content?: { text?: string }[] } } => {
+      const trimmed = bodyText.trim();
+      if (trimmed.startsWith("{")) {
+        return JSON.parse(trimmed) as { result?: { isError?: boolean; content?: { text?: string }[] } };
+      }
+      const dataLine = trimmed
+        .split("\n")
+        .reverse()
+        .find((line) => line.startsWith("data: "));
+      assert.ok(dataLine, `Expected JSON or SSE data line in MCP response, got: ${bodyText}`);
+      return JSON.parse(dataLine.slice("data: ".length)) as {
+        result?: { isError?: boolean; content?: { text?: string }[] };
+      };
+    };
+
+    const callTool = async (name: string, args: Record<string, unknown>) => {
+      const res = await request(app)
+        .post("/api/v1/mcp")
+        .set("Authorization", `Bearer ${token}`)
+        .set("Accept", "application/json, text/event-stream")
+        .send({
+          jsonrpc: "2.0",
+          id: 1,
+          method: "tools/call",
+          params: { name, arguments: args },
+        });
+      assert.strictEqual(res.status, 200);
+      return parseMcpResponse(res.text);
+    };
+
+    // 1. Relative write & read resolve inside user-${testUser.id} tenant directory, never process.cwd()
+    const createRes = await callTool("canvas_create_board", {
+      filePath: "tenant-board.mscanvas",
+      name: "Tenant Gateway Board",
+      template: "demo",
+    });
+    assert.ok(!createRes.result?.isError, `Expected createRes success, got: ${JSON.stringify(createRes)}`);
+    assert.strictEqual(fs.existsSync(ownBoardPath), true);
+    assert.strictEqual(fs.existsSync(path.resolve("tenant-board.mscanvas")), false);
+
+    const blastRes = await callTool("canvas_blast_radius", {
+      boardPath: "tenant-board.mscanvas",
+      rootTileId: "tile_step",
+    });
+    assert.ok(!blastRes.result?.isError, `Expected blastRes success, got: ${JSON.stringify(blastRes)}`);
+
+    // 2. Cross-tenant absolute path to another user's directory is denied
+    const crossRes = await callTool("canvas_blast_radius", {
+      boardPath: otherBoardPath,
+      rootTileId: "tile_step",
+    });
+    assert.strictEqual(crossRes.result?.isError, true);
+    assert.ok(crossRes.result?.content?.[0]?.text?.includes("Access denied"));
+
+    // 3. Absolute path to host monorepo/API package is denied
+    const repoRes = await callTool("magicdraw_inspect", { filePath: path.resolve("package.json") });
+    assert.strictEqual(repoRes.result?.isError, true);
+    assert.ok(repoRes.result?.content?.[0]?.text?.includes("Access denied"));
+
+    // 4. Relative "package.json" does NOT resolve to process.cwd()/package.json
+    const relRepoRes = await callTool("canvas_blast_radius", {
+      boardPath: "package.json",
+      rootTileId: "tile_step",
+    });
+    assert.strictEqual(relRepoRes.result?.isError, true);
+    assert.ok(!relRepoRes.result?.content?.[0]?.text?.includes("Access denied"));
   });
 });

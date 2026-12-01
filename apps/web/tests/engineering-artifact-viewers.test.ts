@@ -260,9 +260,13 @@ describe("Engineering Artifact Viewers & Domain Dispatch", () => {
       path.resolve(import.meta.dirname, "../src/components/artifacts/CadStepViewer.tsx"),
       "utf8",
     );
+    const stepTessellationSrc = fs.readFileSync(
+      path.resolve(import.meta.dirname, "../../../packages/editor/src/workbench/hooks/step-tessellation.ts"),
+      "utf8",
+    );
     assert.ok(
-      cadStepSrc.includes("triangulatePolygonEarClip") && cadStepSrc.includes("sameSense"),
-      "CadStepViewer must use 2D projected ear-clipping triangulation and respect EDGE_CURVE same_sense",
+      cadStepSrc.includes("tessellateStepWithOcct") && stepTessellationSrc.includes("sameSense"),
+      "CadStepViewer must use OCCT STEP tessellation and step-tessellation must respect EDGE_CURVE same_sense",
     );
 
     const vtuSrc = fs.readFileSync(path.resolve(import.meta.dirname, "../src/util/vtu-parser.ts"), "utf8");

@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { BeakerIcon, PlusIcon, SyncIcon, XIcon } from "@primer/octicons-react";
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import styled from "styled-components";
+import { getCsrfHeaders } from "../api/client";
 import { useAuth } from "../AuthContext";
 import { RlhfArenaCard, type RlhfArenaCardCandidate, type RlhfArenaCardProps } from "./RlhfArenaCard";
 
@@ -373,7 +374,7 @@ const DEFAULT_CANDIDATES: CandidateDraft[] = [
 ];
 
 export const RlhfArenaFeedSection: React.FC = () => {
-  const { user, token } = useAuth();
+  const { user } = useAuth();
   const [challenges, setChallenges] = useState<RlhfChallengeApiItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -393,14 +394,6 @@ export const RlhfArenaFeedSection: React.FC = () => {
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
-  const authHeaders = useMemo(() => {
-    const headers: Record<string, string> = {};
-    if (token) {
-      headers["Authorization"] = `Bearer ${token}`;
-    }
-    return headers;
-  }, [token]);
-
   const fetchChallenges = useCallback(async () => {
     setLoading(true);
     setError(null);
@@ -416,7 +409,7 @@ export const RlhfArenaFeedSection: React.FC = () => {
       const res = await fetch(`/api/v1/rlhf/challenges?${params.toString()}`, {
         method: "GET",
         credentials: "include",
-        headers: authHeaders,
+        headers: getCsrfHeaders(),
       });
       const data = (await res.json()) as { challenges?: RlhfChallengeApiItem[]; error?: string };
       if (!res.ok) {
@@ -428,7 +421,7 @@ export const RlhfArenaFeedSection: React.FC = () => {
     } finally {
       setLoading(false);
     }
-  }, [selectedType, selectedDialect, authHeaders]);
+  }, [selectedType, selectedDialect]);
 
   useEffect(() => {
     void fetchChallenges();
@@ -516,10 +509,7 @@ export const RlhfArenaFeedSection: React.FC = () => {
       const res = await fetch("/api/v1/rlhf/challenges", {
         method: "POST",
         credentials: "include",
-        headers: {
-          "Content-Type": "application/json",
-          ...authHeaders,
-        },
+        headers: getCsrfHeaders({ "Content-Type": "application/json" }),
         body: JSON.stringify(payload),
       });
       const data = (await res.json()) as { id?: number; title?: string; error?: string };

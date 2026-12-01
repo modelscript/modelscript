@@ -44,14 +44,15 @@ describe("Title & SEO Infrastructure", () => {
 
   it("sets ModelScript Editor page title without ModelScript suffix on initial load and after mount", () => {
     const indexHtml = fs.readFileSync(path.resolve(__dirname, "../index.html"), "utf-8");
+    const bootInitJs = fs.readFileSync(path.resolve(__dirname, "../public/boot-init.js"), "utf-8");
     const modelScriptEditorPage = fs.readFileSync(
       path.resolve(__dirname, "../src/pages/ModelScriptEditorPage.tsx"),
       "utf-8",
     );
 
     assert.ok(
-      indexHtml.includes('"ModelScript Editor"'),
-      "index.html must set initial document.title to ModelScript Editor for /editor routes",
+      indexHtml.includes('<script src="/boot-init.js"></script>') && bootInitJs.includes('"ModelScript Editor"'),
+      "index.html / boot-init.js must set initial document.title to ModelScript Editor for /editor routes",
     );
     assert.ok(
       modelScriptEditorPage.includes(

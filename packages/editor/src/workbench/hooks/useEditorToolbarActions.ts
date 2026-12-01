@@ -109,8 +109,11 @@ export function useEditorToolbarActions({
           return;
         }
         default:
-          if (btn.command?.startsWith("msnet:addIconPrimitive:")) {
-            const shapeId = btn.command.slice("msnet:addIconPrimitive:".length);
+          if (
+            btn.command?.startsWith("editor:addIconPrimitive:") ||
+            btn.command?.startsWith("msnet:addIconPrimitive:")
+          ) {
+            const shapeId = btn.command.replace(/^(?:editor|msnet):addIconPrimitive:/, "");
             const tool = MODELICA_ICON_SHAPE_TOOLS.find((t) => t.id === shapeId);
             if (tool) {
               enqueueDiagramAction({
@@ -120,8 +123,11 @@ export function useEditorToolbarActions({
             }
             return;
           }
-          if (btn.command?.startsWith("msnet:reorderIconPrimitive:")) {
-            const dir = btn.command.slice("msnet:reorderIconPrimitive:".length);
+          if (
+            btn.command?.startsWith("editor:reorderIconPrimitive:") ||
+            btn.command?.startsWith("msnet:reorderIconPrimitive:")
+          ) {
+            const dir = btn.command.replace(/^(?:editor|msnet):reorderIconPrimitive:/, "");
             const match = /^__icon_gfx_(\d+)$/.exec(selectedComponent ?? "");
             if (!match) {
               toast.info("Select an icon shape first");

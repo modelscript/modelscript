@@ -79,7 +79,7 @@ describe("Declarative Per-Language / Per-View Toolbar Buttons", () => {
 
   it("filters by activeView, sorts by order, caps inline primary buttons, and folds excess into overflow", () => {
     const resolved = resolveLanguageToolbarButtons(sampleButtons, "diagram", {
-      target: "modelscript",
+      target: "editor",
       maxPrimary: 2,
     });
 
@@ -97,7 +97,7 @@ describe("Declarative Per-Language / Per-View Toolbar Buttons", () => {
 
   it("shows code-specific and wildcard buttons when activeView is 'code'", () => {
     const resolved = resolveLanguageToolbarButtons(sampleButtons, "code", {
-      target: "modelscript",
+      target: "editor",
     });
 
     assert.deepEqual(
@@ -112,7 +112,7 @@ describe("Declarative Per-Language / Per-View Toolbar Buttons", () => {
 
   it("gates buttons by featureFlag when isFeatureEnabled is provided", () => {
     const disabled = resolveLanguageToolbarButtons(sampleButtons, "3d", {
-      target: "modelscript",
+      target: "editor",
       isFeatureEnabled: () => false,
     });
     assert.deepEqual(
@@ -121,7 +121,7 @@ describe("Declarative Per-Language / Per-View Toolbar Buttons", () => {
     );
 
     const enabled = resolveLanguageToolbarButtons(sampleButtons, "3d", {
-      target: "modelscript",
+      target: "editor",
       isFeatureEnabled: (flag) => flag === "experimental_3d_tools",
     });
     assert.deepEqual(
@@ -190,8 +190,8 @@ describe("Declarative Per-Language / Per-View Toolbar Buttons", () => {
       path.resolve(import.meta.dirname, "../src/components/CommandPalette.tsx"),
       "utf-8",
     );
-    const modelscriptSrc = fs.readFileSync(
-      path.resolve(import.meta.dirname, "../../../packages/editor/src/workbench/ModelScriptEditor.tsx"),
+    const toolbarActionsSrc = fs.readFileSync(
+      path.resolve(import.meta.dirname, "../../../packages/editor/src/workbench/hooks/useEditorToolbarActions.ts"),
       "utf-8",
     );
     const bridgeSrc = fs.readFileSync(
@@ -218,8 +218,8 @@ describe("Declarative Per-Language / Per-View Toolbar Buttons", () => {
     );
     assert.ok(paletteSrc.includes("getActiveToolbarContext"), "CommandPalette must surface active toolbar buttons");
     assert.ok(
-      modelscriptSrc.includes("executeLspAction"),
-      "ModelScript must execute generic actionId via executeLspAction",
+      toolbarActionsSrc.includes("executeLspAction"),
+      "useEditorToolbarActions must execute generic actionId via executeLspAction",
     );
     assert.ok(
       bridgeSrc.includes("LANGUAGE_TOOLBAR_BUTTONS"),

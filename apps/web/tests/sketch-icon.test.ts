@@ -138,7 +138,7 @@ describe("ModelScript Sketch Blueprint Icon & Routing Architecture", () => {
       "Caddyfile must not define legacy ide.modelscript.org server block",
     );
     assert.ok(caddySrc.includes("{$PUBLIC_DOMAIN:localhost}"), "Caddyfile must serve PUBLIC_DOMAIN");
-    assert.ok(caddySrc.includes("{$DOCS_DOMAIN:http://docs.localhost}"), "Caddyfile must serve DOCS_DOMAIN");
+    assert.ok(caddySrc.includes("{$DOCS_DOMAIN:modelscript.org}"), "Caddyfile must serve DOCS_DOMAIN");
     assert.ok(
       !caddySrc.includes("blog.modelscript.org {"),
       "Caddyfile must not define legacy blog.modelscript.org server block",
@@ -161,22 +161,19 @@ describe("ModelScript Sketch Blueprint Icon & Routing Architecture", () => {
       appSrc.includes('<Route path="/studio" element={hasIde ? <IdeWorkspacePage /> : <IdeFallbackNavigate />} />'),
       "App.tsx must route /studio to IdeWorkspacePage",
     );
-    assert.ok(
-      appSrc.includes('<Route path="/ide" element={<PreserveParamsNavigate to="/studio" />} />'),
-      "App.tsx must redirect /ide to /studio",
-    );
   });
 
-  it("verifies Sidebar.tsx integrates EditorIcon in split button pointing to /editor and omits redundant top-left icon", () => {
+  it("verifies WorkbenchCtaButtons links to /editor and /studio and Sidebar omits redundant top-left icon", () => {
     const sidebarPath = path.resolve(import.meta.dirname, "../src/components/Sidebar.tsx");
     const sidebarSrc = fs.readFileSync(sidebarPath, "utf-8");
-
-    assert.ok(sidebarSrc.includes('to="/editor"'), "Sidebar.tsx must link editor button to /editor");
-    assert.ok(
-      sidebarSrc.includes("EditorIcon") || sidebarSrc.includes("EditorSketchIcon"),
-      "Sidebar.tsx must render EditorIcon or EditorSketchIcon",
+    const ctaPath = path.resolve(
+      import.meta.dirname,
+      "../src/components/right-panel/components/WorkbenchCtaButtons.tsx",
     );
-    assert.ok(sidebarSrc.includes('title="ModelScript"'), "Sidebar.tsx editor button must have title='ModelScript'");
+    const ctaSrc = fs.readFileSync(ctaPath, "utf-8");
+
+    assert.ok(ctaSrc.includes('to="/editor"'), "WorkbenchCtaButtons must link editor button to /editor");
+    assert.ok(ctaSrc.includes('to="/studio"'), "WorkbenchCtaButtons must link studio button to /studio");
     assert.ok(
       !sidebarSrc.includes("<BrandSketchLink") && !sidebarSrc.includes("<BrandModelScriptLink"),
       "Sidebar.tsx must not render redundant BrandSketchLink in brand row",

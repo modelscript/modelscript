@@ -5,9 +5,24 @@ import crypto from "node:crypto";
 
 export const DUMMY_BCRYPT_HASH = "$2a$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy";
 
-const isProd = process.env["NODE_ENV"] === "production";
+export const CSRF_COOKIE_NAME = "ms_csrf_token";
+export const CSRF_HEADER_NAME = "x-csrf-token";
+
+export function setCsrfCookie(res: Response): string {
+  const isProd = process.env["NODE_ENV"] === "production";
+  const csrfToken = crypto.randomBytes(32).toString("base64url");
+  res.cookie(CSRF_COOKIE_NAME, csrfToken, {
+    httpOnly: false,
+    secure: isProd,
+    sameSite: "lax",
+    maxAge: 7 * 24 * 60 * 60 * 1000,
+    path: "/",
+  });
+  return csrfToken;
+}
 
 export function setSessionCookie(res: Response, token: string): void {
+  const isProd = process.env["NODE_ENV"] === "production";
   res.cookie("modelscript_token", token, {
     httpOnly: true,
     secure: isProd,
@@ -15,11 +30,19 @@ export function setSessionCookie(res: Response, token: string): void {
     maxAge: 7 * 24 * 60 * 60 * 1000,
     path: "/",
   });
+  setCsrfCookie(res);
 }
 
 export function clearSessionCookie(res: Response): void {
+  const isProd = process.env["NODE_ENV"] === "production";
   res.clearCookie("modelscript_token", {
     httpOnly: true,
+    secure: isProd,
+    sameSite: "lax",
+    path: "/",
+  });
+  res.clearCookie(CSRF_COOKIE_NAME, {
+    httpOnly: false,
     secure: isProd,
     sameSite: "lax",
     path: "/",

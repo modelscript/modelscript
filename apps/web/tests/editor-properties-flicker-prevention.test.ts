@@ -59,10 +59,14 @@ describe("ModelScript Properties Panel Zero-Flicker & Smooth Synchronization", (
   });
 
   it("verifies enqueueDiagramAction optimistically updates values in selectedComponentProperties", () => {
-    const modelscriptSrc = fs.readFileSync(modelscriptPath, "utf-8");
+    const diagramEditsPath = path.resolve(
+      import.meta.dirname,
+      "../../../packages/editor/src/workbench/hooks/useEditorDiagramEdits.ts",
+    );
+    const diagramEditsSrc = fs.readFileSync(diagramEditsPath, "utf-8");
     assert.ok(
-      modelscriptSrc.includes("enqueueDiagramAction") &&
-        modelscriptSrc.includes("Optimistically update selectedComponentProperties"),
+      diagramEditsSrc.includes("enqueueDiagramAction") &&
+        diagramEditsSrc.includes("Optimistically update selectedComponentProperties"),
       "enqueueDiagramAction must optimistically update selectedComponentProperties",
     );
   });

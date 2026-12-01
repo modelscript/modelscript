@@ -68,14 +68,15 @@ describe("Logged-out Followers & Following UX Suite", () => {
     );
   });
 
-  it("verifies AuthContext logout sends active token in Authorization header and purges USER_CACHE_KEY", () => {
+  it("verifies AuthContext logout posts withCredentials to /auth/logout and purges USER_CACHE_KEY", () => {
     assert.ok(
       authContextSrc.includes("localStorage.removeItem(USER_CACHE_KEY);"),
       "AuthContext logout must explicitly clear USER_CACHE_KEY",
     );
     assert.ok(
-      authContextSrc.includes("headers: { Authorization: `Bearer ${activeToken}` }"),
-      "AuthContext logout must pass Authorization header to /auth/logout so the server invalidates token version",
+      authContextSrc.includes('api.post("/auth/logout", {}, { withCredentials: true })') &&
+        authContextSrc.includes("scrubLegacyAuthTokens()"),
+      "AuthContext logout must send HttpOnly cookie via withCredentials to /auth/logout and scrub legacy tokens",
     );
   });
 });

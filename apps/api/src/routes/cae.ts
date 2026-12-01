@@ -24,6 +24,7 @@ import { HpcEngine } from "../services/hpc/hpc-engine.js";
 import { checkComputeQuota } from "../services/hpc/quota-guard.js";
 import { enforceExportCompliance } from "../util/compliance.js";
 import { checkComputeSandboxing } from "../util/compute-sandboxing.js";
+import { publicErrorMessage } from "../utils/http-error.js";
 
 const CAE_CACHE_DIR = path.join(process.cwd(), "data", "physics-cache");
 const CAE_UPLOAD_DIR = path.join(CAE_CACHE_DIR, "uploads");
@@ -296,7 +297,7 @@ export function caeRouter(jobQueue: JobQueue, database: LibraryDatabase): Router
         });
       } catch (err: unknown) {
         console.error("POST /cae/jobs ERROR:", err);
-        return res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+        return res.status(500).json({ error: publicErrorMessage(err, "Failed to submit CAE job") });
       }
       return;
     },
@@ -346,7 +347,7 @@ export function caeRouter(jobQueue: JobQueue, database: LibraryDatabase): Router
       res.json({ jobs, count: jobs.length });
     } catch (err: unknown) {
       console.error("[CaeRouter] GET /cae/user-jobs error:", err);
-      res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+      res.status(500).json({ error: publicErrorMessage(err, "Failed to list CAE jobs") });
     }
     return;
   });
@@ -471,7 +472,7 @@ export function caeRouter(jobQueue: JobQueue, database: LibraryDatabase): Router
       });
     } catch (err: unknown) {
       console.error("[CaeRouter] GET /cae/cluster/status error:", err);
-      res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+      res.status(500).json({ error: publicErrorMessage(err, "Failed to fetch cluster status") });
     }
   });
 
@@ -524,7 +525,7 @@ export function caeRouter(jobQueue: JobQueue, database: LibraryDatabase): Router
       });
     } catch (err: unknown) {
       console.error("[CaeRouter] GET /cae/jobs/:id/reproduce-spec error:", err);
-      res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+      res.status(500).json({ error: publicErrorMessage(err, "Failed to fetch job reproduction spec") });
     }
     return;
   });

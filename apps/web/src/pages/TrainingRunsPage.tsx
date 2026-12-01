@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import styled from "styled-components";
+import { getCsrfHeaders } from "../api/client";
 import { usePageTitle } from "../util/title";
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -53,21 +54,8 @@ interface TrainingRunMetricPoint {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Auth & Formatting Helpers
+// Formatting Helpers
 // ─────────────────────────────────────────────────────────────────────────────
-
-function getAuthHeaders(extra?: Record<string, string>): Record<string, string> {
-  const headers: Record<string, string> = { ...extra };
-  try {
-    if (typeof window !== "undefined" && window.localStorage) {
-      const token = localStorage.getItem("modelscript-auth-token") || localStorage.getItem("token");
-      if (token) headers["Authorization"] = `Bearer ${token}`;
-    }
-  } catch {
-    // Ignore storage errors
-  }
-  return headers;
-}
 
 function fmtNum(v: number | null | undefined, digits = 4): string {
   if (typeof v !== "number" || !Number.isFinite(v)) return "—";
@@ -788,7 +776,7 @@ const RunDetailView: React.FC<{ runUid: string }> = ({ runUid }) => {
       if (!silent) setLoading(true);
       try {
         const res = await fetch(`/api/v1/runs/${encodeURIComponent(runUid)}`, {
-          headers: getAuthHeaders(),
+          headers: getCsrfHeaders(),
           credentials: "include",
         });
         const data = (await res.json().catch(() => ({}))) as {
@@ -831,7 +819,7 @@ const RunDetailView: React.FC<{ runUid: string }> = ({ runUid }) => {
       try {
         const res = await fetch(`/api/v1/runs/${encodeURIComponent(runUid)}/status`, {
           method: "POST",
-          headers: getAuthHeaders({ "Content-Type": "application/json" }),
+          headers: getCsrfHeaders({ "Content-Type": "application/json" }),
           credentials: "include",
           body: JSON.stringify({ status: nextStatus }),
         });
@@ -1261,7 +1249,7 @@ export const TrainingRunsPage: React.FC = () => {
       if (statusFilter !== "all") qs.set("status", statusFilter);
       if (backendFilter !== "all") qs.set("backend", backendFilter);
       const url = `/api/v1/runs${qs.toString() ? `?${qs.toString()}` : ""}`;
-      const res = await fetch(url, { headers: getAuthHeaders(), credentials: "include" });
+      const res = await fetch(url, { headers: getCsrfHeaders(), credentials: "include" });
       const data = (await res.json().catch(() => ({}))) as {
         runs?: TrainingRunRecord[];
         total?: number;
@@ -1294,7 +1282,7 @@ export const TrainingRunsPage: React.FC = () => {
         .filter(Boolean);
       const res = await fetch("/api/v1/runs", {
         method: "POST",
-        headers: getAuthHeaders({ "Content-Type": "application/json" }),
+        headers: getCsrfHeaders({ "Content-Type": "application/json" }),
         credentials: "include",
         body: JSON.stringify({
           recipeName: recipeName.trim(),

@@ -241,6 +241,9 @@ export function extractTokenFromRequest(req: Request): string | undefined {
     }
   }
   if (typeof req.query["token"] === "string" && req.query["token"].length > 0) {
+    if (process.env["NODE_ENV"] === "production" && process.env["ALLOW_QUERY_STRING_TOKEN"] !== "true") {
+      return undefined;
+    }
     const reqPath = (req.originalUrl || req.path || "").split("?")[0] || "";
     const isAllowedQueryTokenRoute =
       reqPath.endsWith("/stream") ||

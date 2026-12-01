@@ -3,10 +3,13 @@
 import { SSEServerTransport } from "@modelcontextprotocol/sdk/server/sse.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { createModelScriptMcpServer, type ServerContext } from "@modelscript/mcp";
-import crypto from "crypto";
 import type { Request, Response, Router } from "express";
 import { Router as createRouter } from "express";
 import jwt from "jsonwebtoken";
+import crypto from "node:crypto";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import type { LibraryDatabase } from "../database.js";
 import { JWT_SECRET, isAccountBlocked } from "../middleware/auth-middleware.js";
 import { checkComputeQuota, resolveRequestUserId } from "../services/hpc/quota-guard.js";
@@ -79,10 +82,18 @@ export function mcpRouter(database: LibraryDatabase): Router {
     return resolveRequestUserId(req, database);
   }
 
+  function resolveTenantWorkspaceRoot(userId: number | null | undefined): string {
+    const tenantTag = userId !== null && userId !== undefined && Number.isFinite(userId) ? String(userId) : "anon";
+    const tenantRoot = path.join(os.tmpdir(), "modelscript-mcp-tenants", `user-${tenantTag}`);
+    fs.mkdirSync(tenantRoot, { recursive: true, mode: 0o700 });
+    return tenantRoot;
+  }
+
   function buildServerContext(userId: number): ServerContext {
     return {
       current: null,
       userId,
+      workspaceRoot: resolveTenantWorkspaceRoot(userId),
       checkQuota: async ({ profile = "standard" }) => {
         const q = checkComputeQuota(userId, profile, database);
         return {

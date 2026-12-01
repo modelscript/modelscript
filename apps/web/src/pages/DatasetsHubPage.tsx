@@ -20,7 +20,7 @@ import {
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import styled from "styled-components";
-import { useAuth } from "../AuthContext";
+import { getCsrfHeaders } from "../api/client";
 import { DataLineageGraphCard } from "../components/DataLineageGraphCard";
 import { usePageTitle } from "../util/title";
 
@@ -547,7 +547,6 @@ function kindTone(kind: string): "cyan" | "emerald" | "amber" | "violet" | "mute
 }
 
 export const DatasetsHubPage: React.FC = () => {
-  const { token } = useAuth();
   usePageTitle("Datasets & Training Recipes Hub");
 
   const [shards, setShards] = useState<DatasetShardRecord[]>([]);
@@ -583,19 +582,13 @@ export const DatasetsHubPage: React.FC = () => {
   // Quick Blast-Radius lineage preview
   const [lineageLookupId, setLineageLookupId] = useState<string | null>(null);
 
-  const authHeaders = useCallback((): Record<string, string> => {
-    const h: Record<string, string> = {};
-    if (token) h["Authorization"] = `Bearer ${token}`;
-    return h;
-  }, [token]);
-
   const loadShards = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
       const res = await fetch("/api/v1/memory/datasets/shards", {
         credentials: "include",
-        headers: authHeaders(),
+        headers: getCsrfHeaders(),
       });
       const data = await res.json();
       if (!res.ok) {
@@ -607,7 +600,7 @@ export const DatasetsHubPage: React.FC = () => {
     } finally {
       setLoading(false);
     }
-  }, [authHeaders]);
+  }, []);
 
   useEffect(() => {
     void loadShards();
@@ -699,7 +692,7 @@ export const DatasetsHubPage: React.FC = () => {
       const res = await fetch("/api/v1/recipes/browse-shard", {
         method: "POST",
         credentials: "include",
-        headers: { "Content-Type": "application/json", ...authHeaders() },
+        headers: getCsrfHeaders({ "Content-Type": "application/json" }),
         body: JSON.stringify({ shardId, page: 1, pageSize: 50 }),
       });
       const data = await res.json();
@@ -729,7 +722,7 @@ export const DatasetsHubPage: React.FC = () => {
       const res = await fetch("/api/v1/recipes/decontaminate", {
         method: "POST",
         credentials: "include",
-        headers: { "Content-Type": "application/json", ...authHeaders() },
+        headers: getCsrfHeaders({ "Content-Type": "application/json" }),
         body: JSON.stringify({
           train,
           eval: evalArr,
@@ -758,7 +751,7 @@ export const DatasetsHubPage: React.FC = () => {
       const res = await fetch("/api/v1/recipes/diff", {
         method: "POST",
         credentials: "include",
-        headers: { "Content-Type": "application/json", ...authHeaders() },
+        headers: getCsrfHeaders({ "Content-Type": "application/json" }),
         body: JSON.stringify({ before, after }),
       });
       const data = await res.json();

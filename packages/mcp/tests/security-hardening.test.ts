@@ -3,13 +3,21 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { z } from "zod";
 import { registerAlmTools } from "../src/alm-tools.js";
 import { createModelScriptMcpServer } from "../src/factory.js";
 import { registerMagicDrawTools } from "../src/magicdraw-tools.js";
+import {
+  findAllowedWorkspaceRoot,
+  resolveSourceOrWorkspaceFile,
+  resolveWorkspacePath,
+  runWithWorkspaceRoot,
+} from "../src/tools/shared.js";
 import { registerWorkspaceSynthesisTools } from "../src/tools/workspace-synthesis-tools.js";
+import type { ServerContext } from "../src/types.js";
 import { registerUqTools } from "../src/uq-tools.js";
 
 type ToolResponse = {
@@ -233,6 +241,164 @@ describe("MCP Server Security & Honesty Hardening", () => {
       assert.ok(registered["run_uq"]);
       assert.ok(registered["ms_dsp_spectral"]);
       assert.ok(registered["polyglot_migrate_and_verify_b2b"]);
+    });
+  });
+
+  describe("C-1: Per-tenant workspaceRoot isolation", () => {
+    it("resolves relative paths against active tenant workspaceRoot rather than process.cwd() and blocks cross-tenant/monorepo reads", async () => {
+      const tmpBase = fs.mkdtempSync(path.join(os.tmpdir(), "mcp-tenant-iso-"));
+      const tenantA = path.join(tmpBase, "tenant-a");
+      const tenantB = path.join(tmpBase, "tenant-b");
+      fs.mkdirSync(tenantA, { recursive: true });
+      fs.mkdirSync(tenantB, { recursive: true });
+      fs.writeFileSync(path.join(tenantA, "own.mo"), "model OwnModel end OwnModel;", "utf-8");
+      fs.writeFileSync(path.join(tenantB, "secret.mo"), "model SecretModel end SecretModel;", "utf-8");
+
+      try {
+        // 1. Direct shared helper isolation
+        runWithWorkspaceRoot(tenantA, () => {
+          assert.equal(findAllowedWorkspaceRoot(), path.resolve(tenantA));
+          const resolvedOwn = resolveWorkspacePath("own.mo");
+          assert.equal(resolvedOwn, fs.realpathSync(path.join(tenantA, "own.mo")));
+
+          // Relative path that exists in process.cwd() / monorepo root must NOT resolve outside tenantA
+          const relPkg = resolveWorkspacePath("package.json");
+          assert.equal(relPkg, path.join(path.resolve(tenantA), "package.json"));
+          assert.equal(resolveSourceOrWorkspaceFile("package.json"), "package.json");
+
+          // Own relative file reads from tenantA
+          assert.equal(resolveSourceOrWorkspaceFile("own.mo"), "model OwnModel end OwnModel;");
+
+          // Cross-tenant and monorepo absolute/traversal paths are rejected
+          assert.throws(() => resolveWorkspacePath(path.join(tenantB, "secret.mo")), /Access denied/);
+          assert.throws(() => resolveWorkspacePath(path.join(process.cwd(), "package.json")), /Access denied/);
+          assert.throws(() => resolveWorkspacePath("../tenant-b/secret.mo"), /Access denied/);
+          assert.throws(() => resolveSourceOrWorkspaceFile(path.join(tenantB, "secret.mo")), /Access denied/);
+          assert.throws(() => resolveSourceOrWorkspaceFile("../tenant-b/secret.mo"), /Access denied/);
+        });
+
+        // 2. Concurrent async tenant isolation
+        const [resA, resB] = await Promise.all([
+          runWithWorkspaceRoot(tenantA, async () => {
+            await new Promise((r) => setTimeout(r, 15));
+            return {
+              root: findAllowedWorkspaceRoot(),
+              content: resolveSourceOrWorkspaceFile("own.mo"),
+            };
+          }),
+          runWithWorkspaceRoot(tenantB, async () => {
+            await new Promise((r) => setTimeout(r, 5));
+            return {
+              root: findAllowedWorkspaceRoot(),
+              content: resolveSourceOrWorkspaceFile("secret.mo"),
+            };
+          }),
+        ]);
+        assert.equal(resA.root, path.resolve(tenantA));
+        assert.equal(resA.content, "model OwnModel end OwnModel;");
+        assert.equal(resB.root, path.resolve(tenantB));
+        assert.equal(resB.content, "model SecretModel end SecretModel;");
+
+        // 3. End-to-end tool execution via createModelScriptMcpServer with ctx.workspaceRoot
+        const ctxA: ServerContext = { current: null, workspaceRoot: tenantA };
+        const serverA = createModelScriptMcpServer(ctxA);
+        const toolsA = (
+          serverA as unknown as {
+            _registeredTools: Record<string, { handler: ToolHandler }>;
+          }
+        )._registeredTools;
+
+        // Relative canvas board creation lands inside tenantA, not process.cwd()
+        const createRes = await toolsA["canvas_create_board"]!.handler({
+          filePath: "tenant-board.mscanvas",
+          name: "Tenant A Board",
+          template: "empty",
+        });
+        assert.ok(!createRes.isError);
+        assert.equal(fs.existsSync(path.join(tenantA, "tenant-board.mscanvas")), true);
+        assert.equal(fs.existsSync(path.join(process.cwd(), "tenant-board.mscanvas")), false);
+
+        // Tenant A cannot inspect Tenant B's directory or monorepo root
+        const crossRes = await toolsA["magicdraw_inspect"]!.handler({
+          filePath: path.join(tenantB, "secret.mo"),
+        });
+        assert.equal(crossRes.isError, true);
+        assert.ok(crossRes.content[0]?.text.includes("Access denied"));
+
+        const monorepoRes = await toolsA["magicdraw_inspect"]!.handler({
+          filePath: path.join(process.cwd(), "package.json"),
+        });
+        assert.equal(monorepoRes.isError, true);
+        assert.ok(monorepoRes.content[0]?.text.includes("Access denied"));
+
+        // Relative "package.json" via canvas_blast_radius / alm_list_requirements looks inside tenantA (does not read monorepo root)
+        const relAlmRes = await toolsA["alm_list_requirements"]!.handler({
+          workspaceDir: ".",
+        });
+        assert.equal(relAlmRes.isError, true);
+        assert.ok(!relAlmRes.content[0]?.text.includes("Access denied"));
+
+        // Relative "package.json" via modelica_load resolves inside tenantA, not process.cwd()
+        const relLoadRes = await toolsA["modelica_load"]!.handler({
+          paths: ["package.json"],
+        });
+        assert.ok(!relLoadRes.content[0]?.text.includes(process.cwd()));
+      } finally {
+        fs.rmSync(tmpBase, { recursive: true, force: true });
+      }
+    });
+  });
+
+  describe("C-2: Global sandbox enforcement on createModelScriptMcpServer tools", () => {
+    it("enforces timeout, memory limits, and structured error wrapping on previously unwrapped tools", async () => {
+      const ctx: ServerContext = {
+        current: null,
+        sandboxLimits: { timeoutMs: 50 },
+      };
+      const server = createModelScriptMcpServer(ctx);
+
+      // Register a previously unwrapped slow tool and a zero-arg tool on the factory server
+      server.tool(
+        "test_unwrapped_slow",
+        "Unwrapped slow tool for sandbox test",
+        { delayMs: z.number() },
+        async ({ delayMs }) => {
+          await new Promise((resolve) => setTimeout(resolve, delayMs));
+          return { content: [{ type: "text" as const, text: "completed" }] };
+        },
+      );
+      server.tool("test_unwrapped_zero_arg", "Zero-arg unwrapped tool", async () => {
+        return { content: [{ type: "text" as const, text: "zero-arg-ok" }] };
+      });
+
+      const tools = (
+        server as unknown as {
+          _registeredTools: Record<string, { handler: (args?: Record<string, unknown>) => Promise<ToolResponse> }>;
+        }
+      )._registeredTools;
+
+      // 1. Timeout enforcement (M6017) on unwrapped tool
+      const slowRes = await tools["test_unwrapped_slow"]!.handler({ delayMs: 300 });
+      assert.equal(slowRes.isError, true);
+      assert.equal(slowRes.diagnostic?.code, "M6017");
+      assert.ok(slowRes.content[0]?.text.includes("M6017"));
+
+      // 2. Zero-arg tool executes cleanly without crashing on missing args
+      const zeroRes = await tools["test_unwrapped_zero_arg"]!.handler();
+      assert.ok(!zeroRes.isError);
+      assert.equal(zeroRes.content[0]?.text, "zero-arg-ok");
+
+      // 3. Built-in previously unwrapped tool (magicdraw_inspect) gets caught & classified by global sandbox
+      const errRes = await tools["magicdraw_inspect"]!.handler({ filePath: "/etc/passwd" });
+      assert.equal(errRes.isError, true);
+      assert.equal(errRes.diagnostic?.code, "M6000");
+      assert.ok(errRes.content[0]?.text.includes("Access denied"));
+
+      // 4. Built-in previously unwrapped tool honors maxMemoryBytes limit (M7014)
+      ctx.sandboxLimits = { maxMemoryBytes: 1 };
+      const memRes = await tools["modelica_parse"]!.handler({ code: "model M end M;" });
+      assert.equal(memRes.isError, true);
+      assert.equal(memRes.diagnostic?.code, "M7014");
     });
   });
 });

@@ -70,8 +70,8 @@ const COOKIES_TOC: TocItem[] = [
 ];
 
 function classifyStorageKey(key: string): { essential: boolean; purpose: string } {
-  if (key === "modelscript-auth-token" || key === "token" || key === "user" || key === "modelscript.token") {
-    return { essential: true, purpose: "Authenticated session JWT & user profile cache" };
+  if (key === "modelscript-auth-user" || key === "user") {
+    return { essential: true, purpose: "Non-secret cached account profile metadata for UI hydration" };
   }
   if (key === "ms-theme" || key === "vitepress-theme-appearance") {
     return { essential: false, purpose: "UI dark/light appearance theme preference" };
@@ -254,6 +254,19 @@ export default function CookiesPage() {
             </tr>
             <tr>
               <td>
+                <InlineCode>ms_csrf_token</InlineCode>
+              </td>
+              <td>First-Party ({brandName})</td>
+              <td>
+                <InlineCode>SameSite=Lax</InlineCode>, 7 Days
+              </td>
+              <td>
+                Double-submit Cross-Site Request Forgery (CSRF) token read by the SPA and attached as{" "}
+                <InlineCode>X-CSRF-Token</InlineCode> on mutating requests.
+              </td>
+            </tr>
+            <tr>
+              <td>
                 <InlineCode>oauth_state</InlineCode>
               </td>
               <td>First-Party ({brandName})</td>
@@ -323,12 +336,14 @@ export default function CookiesPage() {
           <tbody>
             <tr>
               <td>
-                <InlineCode>modelscript-auth-token</InlineCode>, <InlineCode>token</InlineCode>,{" "}
-                <InlineCode>user</InlineCode>
+                <InlineCode>modelscript-auth-user</InlineCode>, <InlineCode>user</InlineCode>
               </td>
               <td>Strictly Necessary</td>
               <td>Until Logout</td>
-              <td>Stores active Bearer JWT and cached account profile for SPA API requests.</td>
+              <td>
+                Stores non-secret cached account profile metadata for instant UI hydration (session credentials remain
+                exclusively in <InlineCode>HttpOnly</InlineCode> cookies).
+              </td>
             </tr>
             <tr>
               <td>

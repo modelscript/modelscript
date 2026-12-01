@@ -193,10 +193,10 @@ describe("LSP cache bounds, disposal, and PositionIndex caching", () => {
     diagramPreviewSvgCache.clear();
 
     iconCache.clear();
-    for (let i = 0; i < 550; i++) {
+    for (let i = 0; i < 16_450; i++) {
       iconCache.set(`Modelica.Pkg.C${i}`, "<svg/>");
     }
-    assert.equal(iconCache.size, 500);
+    assert.equal(iconCache.size, 16_384);
     iconCache.clear();
   });
 });

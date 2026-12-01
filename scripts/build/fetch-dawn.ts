@@ -171,13 +171,53 @@ function writeCmakePaths(resolved: ResolvedDawnPaths, dryRun: boolean): void {
 }
 
 async function downloadFile(url: string, dest: string): Promise<void> {
-  const res = await fetch(url, { redirect: "follow" });
-  if (!res.ok) {
-    throw new Error(`HTTP ${res.status} ${res.statusText} for ${url}`);
+  const maxAttempts = 5;
+  const tmpPath = `${dest}.tmp`;
+
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    try {
+      const res = await fetch(url, {
+        redirect: "follow",
+        cache: "no-store",
+        headers: { "User-Agent": "modelscript-build" },
+      });
+      if (!res.ok) {
+        const retryable = res.status === 408 || res.status === 429 || res.status === 618 || res.status >= 500;
+        const err = new Error(`HTTP ${res.status} ${res.statusText} for ${url}`);
+        if (retryable && attempt < maxAttempts) {
+          const delayMs = 1000 * 2 ** (attempt - 1);
+          console.warn(`[fetch-dawn] ${err.message}; retrying in ${delayMs}ms (attempt ${attempt}/${maxAttempts})...`);
+          await new Promise((resolve) => setTimeout(resolve, delayMs));
+          continue;
+        }
+        throw err;
+      }
+
+      const buf = Buffer.from(await res.arrayBuffer());
+      fs.mkdirSync(path.dirname(dest), { recursive: true });
+      fs.writeFileSync(tmpPath, buf);
+      fs.renameSync(tmpPath, dest);
+      return;
+    } catch (err) {
+      try {
+        if (fs.existsSync(tmpPath)) fs.unlinkSync(tmpPath);
+      } catch {
+        // Ignore cleanup failure
+      }
+      if (err instanceof Error && /^HTTP \d+ /.test(err.message)) {
+        throw err;
+      }
+      if (attempt < maxAttempts) {
+        const delayMs = 1000 * 2 ** (attempt - 1);
+        console.warn(
+          `[fetch-dawn] Download error for ${url} (${err instanceof Error ? err.message : String(err)}); retrying in ${delayMs}ms (attempt ${attempt}/${maxAttempts})...`,
+        );
+        await new Promise((resolve) => setTimeout(resolve, delayMs));
+        continue;
+      }
+      throw err;
+    }
   }
-  const buf = Buffer.from(await res.arrayBuffer());
-  fs.mkdirSync(path.dirname(dest), { recursive: true });
-  fs.writeFileSync(dest, buf);
 }
 
 function extractZip(archivePath: string, destDir: string): void {

@@ -2,12 +2,23 @@
 
 import { detectPolyglotLanguage, injectRealisticFault } from "@modelscript/lsp/utils/polyglot-detector.js";
 import assert from "node:assert/strict";
+import { registerHooks } from "node:module";
 import { describe, it } from "node:test";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { PolyglotDomainPanel } from "../../../packages/editor/src/workbench/panels/PolyglotDomainPanel.js";
 import { decompressEditorPayload } from "../../../packages/editor/src/workbench/util/permalink.js";
-import { buildModelScriptHandoffUrl } from "../../docs/docs/.vitepress/theme/util/polyglot-paste-detector.js";
+import { buildEditorHandoffUrl } from "../../docs/docs/.vitepress/theme/util/polyglot-paste-detector.js";
+
+registerHooks({
+  load(url, context, nextLoad) {
+    if (url.endsWith(".css")) {
+      return { format: "module", source: "export default {};", shortCircuit: true };
+    }
+    return nextLoad(url, context);
+  },
+});
+
+const { PolyglotDomainPanel } = await import("../../../packages/editor/src/workbench/panels/PolyglotDomainPanel.js");
 
 describe("Polyglot Paste Auto-Detection, Fault Injection & Docs-to-ModelScript Handoff", () => {
   it("detects core and specialized engineering dialects from pasted content and filenames", () => {
@@ -124,7 +135,7 @@ describe("Polyglot Paste Auto-Detection, Fault Injection & Docs-to-ModelScript H
       },
     ];
 
-    const url = await buildModelScriptHandoffUrl("https://modelscript.net", tabs, 1);
+    const url = await buildEditorHandoffUrl("https://modelscript.net", tabs, 1);
     assert.ok(url.startsWith("https://modelscript.net/editor#m="), `Expected compressed #m= permalink, got: ${url}`);
 
     const hash = url.slice(url.indexOf("#"));
@@ -153,6 +164,10 @@ describe("Polyglot Paste Auto-Detection, Fault Injection & Docs-to-ModelScript H
         code: "package PowerSupply {\n  part def FilterStage { attribute v_out = 5.0 [V]; }\n}",
         documentUri: "file:///PowerSupply.sysml",
         colorMode: "dark",
+        projectFiles: {
+          "PowerSupply.sysml": "package PowerSupply {\n  part def FilterStage { attribute v_out = 5.0 [V]; }\n}",
+          "FilterStage.sp": "* @twin: v_out <-> PowerSupply::FilterStage.v_out\n.param v_out=3300",
+        },
       }),
     );
     assert.ok(html.includes("Verify Digital Thread"));

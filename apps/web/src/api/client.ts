@@ -5,6 +5,7 @@ import axios, { type InternalAxiosRequestConfig } from "axios";
 export const api = axios.create({
   baseURL: "/api/v1",
   timeout: 20000,
+  withCredentials: true,
 });
 
 let inMemorySudoToken: string | null = null;
@@ -57,6 +58,34 @@ export function setAdminSudoToken(token: string | null): void {
   }
 }
 
+export function getCsrfToken(): string | null {
+  if (typeof document === "undefined") return null;
+  try {
+    const cookies = document.cookie ? document.cookie.split(";") : [];
+    for (const entry of cookies) {
+      const eqIdx = entry.indexOf("=");
+      if (eqIdx === -1) continue;
+      const name = entry.slice(0, eqIdx).trim();
+      if (name === "ms_csrf_token") {
+        const rawValue = entry.slice(eqIdx + 1).trim();
+        return rawValue ? decodeURIComponent(rawValue) : null;
+      }
+    }
+  } catch {
+    // Ignore cookie access or malformed URI sequences
+  }
+  return null;
+}
+
+export function getCsrfHeaders(extra?: Record<string, string>): Record<string, string> {
+  const headers: Record<string, string> = { ...extra };
+  const csrfToken = getCsrfToken();
+  if (csrfToken && !headers["X-CSRF-Token"] && !headers["x-csrf-token"]) {
+    headers["X-CSRF-Token"] = csrfToken;
+  }
+  return headers;
+}
+
 export interface SudoRequiredEventDetail {
   message?: string;
   handled?: boolean;
@@ -64,8 +93,13 @@ export interface SudoRequiredEventDetail {
   reject: (err: unknown) => void;
 }
 
-// Automatically inject Authorization and X-Admin-Sudo-Token headers if present
+const MUTATING_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
+
+// Automatically send HttpOnly session cookies and inject X-CSRF-Token / X-Admin-Sudo-Token headers when present
 api.interceptors.request.use((config) => {
+  if (config.withCredentials === undefined) {
+    config.withCredentials = true;
+  }
   if (gatewayUnreachableUntil > Date.now() && isPassiveBootProbe(config.url)) {
     const fastFailErr = Object.assign(new Error("Backend gateway temporarily unreachable"), {
       config,
@@ -75,10 +109,11 @@ api.interceptors.request.use((config) => {
     return Promise.reject(fastFailErr);
   }
   try {
-    if (typeof window !== "undefined" && window.localStorage) {
-      const token = localStorage.getItem("modelscript-auth-token") || localStorage.getItem("token");
-      if (token && !config.headers["Authorization"]) {
-        config.headers["Authorization"] = `Bearer ${token}`;
+    const method = String(config.method || "GET").toUpperCase();
+    if (MUTATING_METHODS.has(method)) {
+      const csrfToken = getCsrfToken();
+      if (csrfToken && !config.headers["X-CSRF-Token"] && !config.headers["x-csrf-token"]) {
+        config.headers["X-CSRF-Token"] = csrfToken;
       }
     }
     const sudoToken = getAdminSudoToken();
@@ -109,9 +144,12 @@ api.interceptors.response.use(
             reqUrl.includes("/auth/password") ||
             reqUrl.includes("/auth/account") ||
             (reqMethod === "DELETE" && (reqUrl.includes("/users/me") || reqUrl.includes("/account")));
-          if (!isCredentialCheck && (localStorage.getItem("modelscript-auth-token") || localStorage.getItem("token"))) {
-            localStorage.removeItem("modelscript-auth-token");
-            localStorage.removeItem("token");
+          const hadActiveSession = Boolean(
+            localStorage.getItem("modelscript-auth-user") || localStorage.getItem("user"),
+          );
+          localStorage.removeItem("modelscript-auth-token");
+          localStorage.removeItem("token");
+          if (!isCredentialCheck && hadActiveSession) {
             window.dispatchEvent(new CustomEvent("modelscript:auth-expired"));
           }
         }

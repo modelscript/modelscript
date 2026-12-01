@@ -45,12 +45,11 @@ end RLC;`;
       "loadClass in ModelScript.tsx must propagate loaded source to props.onCodeChange",
     );
 
-    // initialCode effect must also update selectedTreeClassName
+    // initialCode effect must also reset selectedTreeClassName so LSP resolves the new primary class
     assert.ok(
-      content.includes(
-        'const primary = dialect === "modelica" || !dialect ? extractPrimaryModelicaClassName(props.initialCode) : null;',
-      ),
-      "props.initialCode effect in ModelScript.tsx must update selectedTreeClassName",
+      content.includes("setSelectedTreeClassName(null);") &&
+        content.includes("[props.initialCode, editor, dialect, documentUri, loadedCodeOverride]"),
+      "props.initialCode effect in ModelScript.tsx must reset selectedTreeClassName",
     );
   });
 

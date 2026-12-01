@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import styled from "styled-components";
+import { getCsrfHeaders } from "../api/client";
 import { usePageTitle } from "../util/title";
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -171,21 +172,6 @@ interface DiskAnnQueryResult {
 // ─────────────────────────────────────────────────────────────────────────────
 // Helpers
 // ─────────────────────────────────────────────────────────────────────────────
-
-function getAuthHeaders(extra?: Record<string, string>): Record<string, string> {
-  const headers: Record<string, string> = { ...extra };
-  try {
-    if (typeof window !== "undefined" && window.localStorage) {
-      const token = localStorage.getItem("modelscript-auth-token") || localStorage.getItem("token");
-      if (token) {
-        headers["Authorization"] = `Bearer ${token}`;
-      }
-    }
-  } catch {
-    // Ignore sandboxed storage access errors
-  }
-  return headers;
-}
 
 function formatPct(value: number | null | undefined, digits = 1): string {
   if (typeof value !== "number" || !Number.isFinite(value)) return "—";
@@ -760,7 +746,7 @@ const RegisterModelModal: React.FC<RegisterModalProps> = ({ onClose, onRegistere
 
       const res = await fetch("/api/v1/models", {
         method: "POST",
-        headers: getAuthHeaders({ "Content-Type": "application/json" }),
+        headers: getCsrfHeaders({ "Content-Type": "application/json" }),
         credentials: "include",
         body: JSON.stringify(payload),
       });
@@ -940,7 +926,7 @@ const ModelCardDetailView: React.FC<{ name: string; version: string }> = ({ name
     setError(null);
     try {
       const res = await fetch(`/api/v1/models/${encodeURIComponent(name)}/${encodeURIComponent(version)}`, {
-        headers: getAuthHeaders(),
+        headers: getCsrfHeaders(),
         credentials: "include",
       });
       const data = (await res.json().catch(() => ({}))) as { model?: ModelRegistryEntry; error?: string };
@@ -967,7 +953,7 @@ const ModelCardDetailView: React.FC<{ name: string; version: string }> = ({ name
       try {
         const res = await fetch(`/api/v1/models/${encodeURIComponent(name)}/${encodeURIComponent(version)}/promote`, {
           method: "POST",
-          headers: getAuthHeaders({ "Content-Type": "application/json" }),
+          headers: getCsrfHeaders({ "Content-Type": "application/json" }),
           credentials: "include",
           body: JSON.stringify({ targetStage }),
         });
@@ -1026,7 +1012,7 @@ const ModelCardDetailView: React.FC<{ name: string; version: string }> = ({ name
 
         const res = await fetch("/api/v1/memory/query", {
           method: "POST",
-          headers: getAuthHeaders({ "Content-Type": "application/json" }),
+          headers: getCsrfHeaders({ "Content-Type": "application/json" }),
           credentials: "include",
           body: JSON.stringify({
             mode: "hybrid",
@@ -1053,7 +1039,7 @@ const ModelCardDetailView: React.FC<{ name: string; version: string }> = ({ name
     try {
       const res = await fetch("/api/v1/recipes/xray", {
         method: "POST",
-        headers: getAuthHeaders({ "Content-Type": "application/json" }),
+        headers: getCsrfHeaders({ "Content-Type": "application/json" }),
         credentials: "include",
         body: JSON.stringify({
           source: snippet,
@@ -1674,7 +1660,7 @@ export const ModelsHubPage: React.FC = () => {
       if (kindFilter !== "all") qs.set("kind", kindFilter);
       if (stageFilter !== "all") qs.set("promotionStage", stageFilter);
       const url = `/api/v1/models${qs.toString() ? `?${qs.toString()}` : ""}`;
-      const res = await fetch(url, { headers: getAuthHeaders(), credentials: "include" });
+      const res = await fetch(url, { headers: getCsrfHeaders(), credentials: "include" });
       const data = (await res.json().catch(() => ({}))) as {
         models?: ModelRegistryEntry[];
         total?: number;

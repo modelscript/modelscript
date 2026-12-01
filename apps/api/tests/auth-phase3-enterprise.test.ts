@@ -136,6 +136,7 @@ test("Phase 3 Enterprise & Compliance Maturity Suite", async (t) => {
 
   // 7. Submitting valid TOTP code completes login and returns full session token
   let sessionToken: string;
+  let csrfToken: string;
   await t.test("POST /api/v1/auth/2fa/challenge completes login with valid TOTP code", async () => {
     const validCode = generateTotpCode(totpSecret);
     const res = await request(app)
@@ -147,6 +148,13 @@ test("Phase 3 Enterprise & Compliance Maturity Suite", async (t) => {
     assert.strictEqual(res.body.user.totp_enabled, true);
     assert.strictEqual(res.body.usedBackupCode, false);
     sessionToken = res.body.token;
+
+    const setCookies = res.headers["set-cookie"];
+    const cookieList = Array.isArray(setCookies) ? setCookies : setCookies ? [setCookies] : [];
+    const csrfCookieEntry = cookieList.find((c) => c.startsWith("ms_csrf_token="));
+    assert.ok(csrfCookieEntry, "Expected ms_csrf_token Set-Cookie header");
+    csrfToken = decodeURIComponent(csrfCookieEntry.split(";")[0]!.slice("ms_csrf_token=".length));
+    assert.ok(csrfToken.length > 0);
 
     // Verify the returned session token can access /me
     const meRes = await request(app).get("/api/v1/auth/me").set("Authorization", `Bearer ${sessionToken}`);
@@ -195,7 +203,10 @@ test("Phase 3 Enterprise & Compliance Maturity Suite", async (t) => {
 
   // 10. Logout clears cookie
   await t.test("POST /api/v1/auth/logout clears session cookie", async () => {
-    const res = await request(app).post("/api/v1/auth/logout").set("Cookie", `modelscript_token=${sessionToken}`);
+    const res = await request(app)
+      .post("/api/v1/auth/logout")
+      .set("Cookie", [`modelscript_token=${sessionToken}`, `ms_csrf_token=${csrfToken}`])
+      .set("X-CSRF-Token", csrfToken);
 
     assert.strictEqual(res.status, 200);
     assert.strictEqual(res.body.success, true);

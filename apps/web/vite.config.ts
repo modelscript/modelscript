@@ -820,27 +820,11 @@ export default defineConfig({
         // SUNDIALS CVODE WebAssembly solver binaries and ES module glue for browser simulation
         {
           src: "../../packages/simulate/src/wasm/sundials.js",
-          dest: "lsp/wasm",
-        },
-        {
-          src: "../../packages/simulate/src/wasm/sundials.wasm",
-          dest: "lsp/wasm",
-        },
-        {
-          src: "../../packages/simulate/src/wasm/sundials.js",
           dest: "wasm",
         },
         {
           src: "../../packages/simulate/src/wasm/sundials.wasm",
           dest: "wasm",
-        },
-        {
-          src: "../../packages/simulate/src/wasm/sundials.js",
-          dest: "lsp/server/dist",
-        },
-        {
-          src: "../../packages/simulate/src/wasm/sundials.wasm",
-          dest: "lsp/server/dist",
         },
       ].filter((t) => {
         if (t.content !== undefined) return true;

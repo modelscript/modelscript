@@ -143,7 +143,7 @@ assert.strictEqual(assetRes.status, 200);
 assert.ok(assetRes.text.includes("ModelScript SPA Asset"));
 
 // Test IDE static mount
-const ideRes = await request(app).get("/ide/index.html");
+const ideRes = await request(app).get("/studio/index.html");
 assert.strictEqual(ideRes.status, 200);
 assert.ok(ideRes.text.includes("IDE Workbench"));
 

@@ -4,6 +4,7 @@ import express, { type Request, type Response, type Router } from "express";
 import fs from "node:fs";
 import { allMigrations } from "../../migrations/index.js";
 import { getClientIp } from "../../util/client-ip.js";
+import { publicErrorMessage } from "../../utils/http-error.js";
 import { adminAuth, type AdminRouteContext } from "./admin-helpers.js";
 
 export function createDatabaseAndBackupsRouter({ database, verifyAdminSudo }: AdminRouteContext): Router {
@@ -20,7 +21,7 @@ export function createDatabaseAndBackupsRouter({ database, verifyAdminSudo }: Ad
       const status = runner.getStatus(allMigrations);
       res.json(status);
     } catch (err: unknown) {
-      res.status(500).json({ error: err instanceof Error ? err.message : "Failed to fetch migration status" });
+      res.status(500).json({ error: publicErrorMessage(err, "Failed to fetch migration status") });
     }
   });
 
@@ -35,7 +36,7 @@ export function createDatabaseAndBackupsRouter({ database, verifyAdminSudo }: Ad
       const result = await runner.runPending(allMigrations, { dryRun, skipBackup });
       res.json({ success: true, ...result });
     } catch (err: unknown) {
-      res.status(500).json({ error: err instanceof Error ? err.message : "Failed to execute database upgrade" });
+      res.status(500).json({ error: publicErrorMessage(err, "Failed to execute database upgrade") });
     }
   });
 
@@ -70,7 +71,7 @@ export function createDatabaseAndBackupsRouter({ database, verifyAdminSudo }: Ad
       const check = runner.verifyIntegrity();
       res.json(check);
     } catch (err: unknown) {
-      res.status(500).json({ error: err instanceof Error ? err.message : "Failed to verify database integrity" });
+      res.status(500).json({ error: publicErrorMessage(err, "Failed to verify database integrity") });
     }
   });
 
@@ -100,7 +101,7 @@ export function createDatabaseAndBackupsRouter({ database, verifyAdminSudo }: Ad
       });
     } catch (err: unknown) {
       console.error("[AdminRouter] POST /admin/backup error:", err);
-      res.status(500).json({ error: err instanceof Error ? err.message : "Failed to create hot database backup" });
+      res.status(500).json({ error: publicErrorMessage(err, "Failed to create hot database backup") });
     }
   });
 
@@ -113,7 +114,7 @@ export function createDatabaseAndBackupsRouter({ database, verifyAdminSudo }: Ad
       const backups = database.listBackups();
       res.json({ backups, count: backups.length });
     } catch (err: unknown) {
-      res.status(500).json({ error: err instanceof Error ? err.message : "Failed to list database backups" });
+      res.status(500).json({ error: publicErrorMessage(err, "Failed to list database backups") });
     }
   });
 
@@ -146,7 +147,7 @@ export function createDatabaseAndBackupsRouter({ database, verifyAdminSudo }: Ad
       const stream = fs.createReadStream(backup.backupPath);
       stream.pipe(res);
     } catch (err: unknown) {
-      res.status(500).json({ error: err instanceof Error ? err.message : "Failed to download backup snapshot" });
+      res.status(500).json({ error: publicErrorMessage(err, "Failed to download backup snapshot") });
     }
   });
 
@@ -173,7 +174,7 @@ export function createDatabaseAndBackupsRouter({ database, verifyAdminSudo }: Ad
 
       res.json({ success: true, fileName });
     } catch (err: unknown) {
-      res.status(500).json({ error: err instanceof Error ? err.message : "Failed to delete backup snapshot" });
+      res.status(500).json({ error: publicErrorMessage(err, "Failed to delete backup snapshot") });
     }
   });
 
@@ -200,7 +201,7 @@ export function createDatabaseAndBackupsRouter({ database, verifyAdminSudo }: Ad
 
       res.json({ success: true, keepCount, ...result });
     } catch (err: unknown) {
-      res.status(500).json({ error: err instanceof Error ? err.message : "Failed to prune backup snapshots" });
+      res.status(500).json({ error: publicErrorMessage(err, "Failed to prune backup snapshots") });
     }
   });
 
@@ -320,9 +321,7 @@ export function createDatabaseAndBackupsRouter({ database, verifyAdminSudo }: Ad
       });
       res.json(bundle);
     } catch (err: unknown) {
-      res
-        .status(500)
-        .json({ error: err instanceof Error ? err.message : "Failed to export instance migration bundle" });
+      res.status(500).json({ error: publicErrorMessage(err, "Failed to export instance migration bundle") });
     }
   });
 

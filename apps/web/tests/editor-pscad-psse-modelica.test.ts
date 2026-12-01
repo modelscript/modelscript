@@ -6,7 +6,7 @@ import * as http from "node:http";
 import * as path from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
-import { buildModelScriptHandoffUrl } from "../../docs/docs/.vitepress/theme/util/polyglot-paste-detector.js";
+import { buildEditorHandoffUrl } from "../../docs/docs/.vitepress/theme/util/polyglot-paste-detector.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -108,7 +108,7 @@ end System;`,
       },
     ];
 
-    const handoffUrl = await buildModelScriptHandoffUrl("http://127.0.0.1", tabs, 0);
+    const handoffUrl = await buildEditorHandoffUrl("http://127.0.0.1", tabs, 0);
     const hash = handoffUrl.slice(handoffUrl.indexOf("#"));
 
     const { server, port } = await startSpaServer(DIST_DIR);
@@ -120,7 +120,7 @@ end System;`,
       const pageErrors: string[] = [];
       page.on("pageerror", (err) => pageErrors.push(err.message));
 
-      await page.goto(`http://127.0.0.1:${port}/modelscript${hash}`, { waitUntil: "domcontentloaded", timeout: 30000 });
+      await page.goto(`http://127.0.0.1:${port}/editor${hash}`, { waitUntil: "domcontentloaded", timeout: 30000 });
       await page.waitForSelector(".monaco-editor", { timeout: 20000 });
 
       const simBtn = page.getByRole("button", { name: /simulate/i }).first();

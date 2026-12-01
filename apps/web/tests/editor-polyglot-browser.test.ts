@@ -6,7 +6,7 @@ import * as http from "node:http";
 import * as path from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
-import { buildModelScriptHandoffUrl } from "../../docs/docs/.vitepress/theme/util/polyglot-paste-detector.js";
+import { buildEditorHandoffUrl } from "../../docs/docs/.vitepress/theme/util/polyglot-paste-detector.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -88,7 +88,7 @@ R1 in out 1k`,
       },
     ];
 
-    const handoffUrl = await buildModelScriptHandoffUrl("http://127.0.0.1", tabs, 1);
+    const handoffUrl = await buildEditorHandoffUrl("http://127.0.0.1", tabs, 1);
     const hash = handoffUrl.slice(handoffUrl.indexOf("#"));
 
     const { server, port } = await startSpaServer(DIST_DIR);
@@ -235,7 +235,7 @@ describe("@modelscript/web 3D CAD WebGL2 E2E (ModelScript & ModelScript)", () =>
       return;
     }
 
-    const handoffUrl = await buildModelScriptHandoffUrl(
+    const handoffUrl = await buildEditorHandoffUrl(
       "http://127.0.0.1",
       [
         { fileName: "TurbofanRotor.scad", langSlug: "scad", code: HERO_TEST_SCAD_CODE },
@@ -481,7 +481,7 @@ equation
   annotation(implements="ThermalPlant", experiment(StartTime = 0, StopTime = 300, Interval = 1));
 end ThermalPlant;`;
 
-    const handoffUrl = await buildModelScriptHandoffUrl(
+    const handoffUrl = await buildEditorHandoffUrl(
       "http://127.0.0.1",
       [
         { fileName: "Requirements.sysml", langSlug: "sysml2", code: sysmlCode },

@@ -179,6 +179,8 @@ export interface ServerContext {
   polyglotHost?: unknown | null;
   /** Optional authenticated user ID for multi-tenant hosted sessions. */
   userId?: number | null | undefined;
+  /** Optional isolated filesystem workspace root for multi-tenant or scoped tool execution. */
+  workspaceRoot?: string | undefined;
   /** Optional pre-execution quota verification callback. */
   checkQuota?: ComputeQuotaChecker | null | undefined;
   /** Optional post-execution compute credit deduction callback. */

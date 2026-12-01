@@ -50,18 +50,21 @@ const OAuthCallbackPage: React.FC = () => {
       window.history.replaceState({}, document.title, window.location.pathname);
 
       api
-        .post<{ token?: string; requires2FA?: boolean }>("/auth/oauth/exchange", { code }, { withCredentials: true })
+        .post<{ token?: string; user?: unknown; requires2FA?: boolean }>(
+          "/auth/oauth/exchange",
+          { code },
+          { withCredentials: true },
+        )
         .then((res) => {
           if (!isMountedRef.current) return;
-          const { token, requires2FA: needs2FA } = res.data || {};
+          const { token, user, requires2FA: needs2FA } = res.data || {};
           if (needs2FA && token) {
             setTempToken(token);
             setRequires2FA(true);
             return;
           }
-          if (token) {
-            localStorage.setItem("modelscript-auth-token", token);
-            window.location.href = "/"; // Hard reload to re-init auth context and respect onboarding route
+          if (user || token) {
+            window.location.href = "/"; // Hard reload to re-init auth context from HttpOnly cookie
             return;
           }
           scheduleErrorRedirect("Authentication failed: invalid exchange response. Redirecting to login...");
@@ -87,18 +90,10 @@ const OAuthCallbackPage: React.FC = () => {
       return undefined;
     }
 
-    // Legacy fallback: check search params or hash fragment for token
-    let token = searchParams.get("token");
-    if (!token && window.location.hash) {
-      const match = window.location.hash.match(/token=([^&]+)/);
-      if (match) token = decodeURIComponent(match[1]!);
-    }
-
-    if (token) {
-      // Immediately scrub token from address bar and history to prevent leakage
+    // Legacy URL/hash ?token= flow is disabled; scrub any token from history and redirect to /login
+    if (searchParams.get("token") || window.location.hash.includes("token=")) {
       window.history.replaceState({}, document.title, window.location.pathname);
-      localStorage.setItem("modelscript-auth-token", token);
-      window.location.href = "/"; // Hard reload to re-init auth context and respect onboarding route
+      navigate("/login", { replace: true });
       return undefined;
     }
 
@@ -120,12 +115,15 @@ const OAuthCallbackPage: React.FC = () => {
     setVerifying2FA(true);
     setTwoFactorError("");
     try {
-      const res = await api.post("/auth/2fa/challenge", {
-        tempToken,
-        code: twoFactorCode.trim(),
-      });
-      if (res.data?.token) {
-        localStorage.setItem("modelscript-auth-token", res.data.token);
+      const res = await api.post(
+        "/auth/2fa/challenge",
+        {
+          tempToken,
+          code: twoFactorCode.trim(),
+        },
+        { withCredentials: true },
+      );
+      if (res.data?.user || res.data?.token) {
         window.location.href = "/";
       } else {
         setTwoFactorError("Invalid response from server.");

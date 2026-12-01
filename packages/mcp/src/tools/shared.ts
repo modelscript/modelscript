@@ -2,9 +2,24 @@
 
 import { Context } from "@modelscript/modelica/context";
 import { UnifiedWorkspace } from "@modelscript/runtime";
+import { AsyncLocalStorage } from "node:async_hooks";
 import fs from "node:fs";
 import path from "node:path";
 import type { PolyglotHostLike, ServerContext } from "../types.js";
+
+/**
+ * Async-local storage binding the active per-tenant workspace root during MCP tool execution.
+ */
+export const mcpWorkspaceRootStorage = new AsyncLocalStorage<string | undefined>();
+
+/**
+ * Runs `fn` with an active per-tenant workspace root bound in {@link mcpWorkspaceRootStorage}.
+ * When `root` is `undefined` or blank, clears any inherited tenant root for the duration of `fn`.
+ */
+export function runWithWorkspaceRoot<T>(root: string | undefined, fn: () => T): T {
+  const normalized = root && root.trim() !== "" ? path.resolve(root.trim()) : undefined;
+  return mcpWorkspaceRootStorage.run(normalized, fn);
+}
 
 /**
  * Structural interface for a parsed CST node used when inspecting inline Modelica syntax trees.
@@ -91,6 +106,10 @@ export function isPathInsideRoot(root: string, target: string): boolean {
 }
 
 export function findAllowedWorkspaceRoot(): string {
+  const tenantRoot = mcpWorkspaceRootStorage.getStore();
+  if (tenantRoot && tenantRoot.trim() !== "") {
+    return path.resolve(tenantRoot.trim());
+  }
   const configured = process.env["MSX_MCP_WORKSPACE_ROOT"];
   if (configured && configured.trim() !== "") {
     return path.resolve(configured.trim());
@@ -122,8 +141,12 @@ export function resolveWorkspacePath(inputPath: string): string {
   if (!inputPath || inputPath.includes("\0")) {
     throw new Error("Invalid file path: path must be a non-empty string without null bytes.");
   }
+  const tenantRoot = mcpWorkspaceRootStorage.getStore();
   const allowedRoot = findAllowedWorkspaceRoot();
-  const candidate = path.resolve(process.cwd(), inputPath);
+  // When a per-tenant root is active, resolve relative paths against that tenant root
+  // rather than process.cwd() so they cannot land in the monorepo root.
+  const baseDir = tenantRoot && tenantRoot.trim() !== "" ? allowedRoot : process.cwd();
+  const candidate = path.resolve(baseDir, inputPath);
   if (!isPathInsideRoot(allowedRoot, candidate)) {
     throw new Error(`Access denied: path '${inputPath}' resolves outside workspace root.`);
   }
@@ -154,8 +177,10 @@ export function resolveSourceOrWorkspaceFile(source: string): string {
   if (!source || source.includes("\n") || source.trimStart().startsWith("<")) {
     return source;
   }
-  const candidate = path.resolve(process.cwd(), source);
+  const tenantRoot = mcpWorkspaceRootStorage.getStore();
   const allowedRoot = findAllowedWorkspaceRoot();
+  const baseDir = tenantRoot && tenantRoot.trim() !== "" ? allowedRoot : process.cwd();
+  const candidate = path.resolve(baseDir, source);
   if ((path.isAbsolute(source) || source.includes("..")) && !isPathInsideRoot(allowedRoot, candidate)) {
     throw new Error(`Access denied: path '${source}' resolves outside workspace root.`);
   }

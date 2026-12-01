@@ -33,7 +33,7 @@ describe("Web Viewer LAS Ingestion & Multi-Mode Plot Integration", () => {
       "utf-8",
     );
     const canvasHostSrc = fs.readFileSync(
-      path.resolve(__dirname, "../src/components/artifacts/IndexedCanvasPlot.tsx"),
+      path.resolve(__dirname, "../../../packages/editor/src/internal/IndexedCanvasPlot.tsx"),
       "utf-8",
     );
 

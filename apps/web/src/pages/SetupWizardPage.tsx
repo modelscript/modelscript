@@ -19,6 +19,7 @@ import {
   type AdminInstanceSettings,
   type InstanceSetupStatus,
 } from "../api/admin";
+import { COOKIE_SESSION_MARKER } from "../AuthContext";
 import BrandMark from "../components/BrandLogo";
 import { notifyInstanceBrandingUpdated } from "../InstanceBrandingContext";
 
@@ -359,18 +360,16 @@ export const SetupWizardPage: React.FC<SetupWizardPageProps> = ({ initialStatus 
 
       notifyInstanceBrandingUpdated(res.settings);
 
-      if (res.token && res.user) {
+      if (res.user) {
         try {
           if (typeof window !== "undefined" && window.localStorage) {
-            window.localStorage.setItem("modelscript-auth-token", res.token);
-            window.localStorage.setItem("token", res.token);
             window.localStorage.setItem("user", JSON.stringify(res.user));
           }
         } catch {
           // ignore storage errors
         }
         if (onLoginSuccess) {
-          onLoginSuccess(res.token, {
+          onLoginSuccess(res.token || COOKIE_SESSION_MARKER, {
             id: res.user.id,
             username: res.user.username,
             email: res.user.email,

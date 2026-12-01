@@ -1,6 +1,6 @@
 {
   "lockfileVersion": 1,
-  "manifestSha256": "e2c92ef4927daab86d4ca4bd86c9bdca9be5fe19f46e04b2db6d04f1897c6971",
+  "manifestSha256": "08d7861f8023dcdc0d1bb36c1729fafcdf091931c25a8c163d36a1a1b20d5684",
   "name": "modelscript/active-bandpass-filter",
   "rlvr": {
     "checksSha256": {

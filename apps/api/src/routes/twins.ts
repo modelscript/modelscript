@@ -5,6 +5,7 @@ import { Router as createRouter } from "express";
 import type { LibraryDatabase } from "../database.js";
 import { optionalAuth } from "../middleware/auth-middleware.js";
 import { twinManager } from "../services/twin/index.js";
+import { publicErrorMessage } from "../utils/http-error.js";
 
 export function twinsRouter(database: LibraryDatabase): Router {
   const router = createRouter();
@@ -57,8 +58,7 @@ export function twinsRouter(database: LibraryDatabase): Router {
       const twin = database.getTwin(twinId);
       res.status(201).json({ twin });
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : String(err);
-      res.status(500).json({ error: msg });
+      res.status(500).json({ error: publicErrorMessage(err, "Failed to create digital twin") });
     }
   });
 
@@ -107,8 +107,7 @@ export function twinsRouter(database: LibraryDatabase): Router {
         recentAdaptations: adaptations,
       });
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : String(err);
-      res.status(500).json({ error: msg });
+      res.status(500).json({ error: publicErrorMessage(err, "Failed to load digital twin") });
     }
   });
 
@@ -163,8 +162,7 @@ export function twinsRouter(database: LibraryDatabase): Router {
       const result = await twinManager.ingestTelemetry(twinId, timestamp, channels, database);
       res.json({ success: true, ...result });
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : String(err);
-      res.status(500).json({ error: msg });
+      res.status(500).json({ error: publicErrorMessage(err, "Failed to ingest telemetry") });
     }
   });
 
@@ -217,8 +215,7 @@ export function twinsRouter(database: LibraryDatabase): Router {
         unsubscribe();
       });
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : String(err);
-      res.status(500).json({ error: msg });
+      res.status(500).json({ error: publicErrorMessage(err, "Failed to open twin telemetry stream") });
     }
   });
 
@@ -253,8 +250,7 @@ export function twinsRouter(database: LibraryDatabase): Router {
         parameterDeltas: result.parameterDeltas,
       });
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : String(err);
-      res.status(500).json({ error: msg });
+      res.status(500).json({ error: publicErrorMessage(err, "Failed to calibrate digital twin") });
     }
   });
 
@@ -282,8 +278,7 @@ export function twinsRouter(database: LibraryDatabase): Router {
       const forecast = await twinManager.predictPrognostics(twinId, dutyStressTempK, currentDamage, database);
       res.json(forecast);
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : String(err);
-      res.status(500).json({ error: msg });
+      res.status(500).json({ error: publicErrorMessage(err, "Failed to compute twin prognostics") });
     }
   });
 

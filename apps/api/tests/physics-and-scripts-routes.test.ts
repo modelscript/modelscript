@@ -256,7 +256,7 @@ test("Physics, Scripts, and Instance Lifecycle REST Routes", async (t) => {
   });
 
   await t.test("Studies: SharePoint-style Study Template Gallery, Facets, and Custom Authoring", async () => {
-    const resGallery = await request(app).get("/api/v1/studies/templates");
+    const resGallery = await request(app).get("/api/v1/jobs/templates");
     assert.strictEqual(resGallery.status, 200);
     assert.ok(Array.isArray(resGallery.body.templates));
     assert.ok(Array.isArray(resGallery.body.studyDefinitions));
@@ -265,19 +265,19 @@ test("Physics, Scripts, and Instance Lifecycle REST Routes", async (t) => {
     assert.ok(resGallery.body.facets?.bySource?.package >= 5);
 
     // Filter by package-contributed studies
-    const resPkgOnly = await request(app).get("/api/v1/studies/templates?sourceType=package");
+    const resPkgOnly = await request(app).get("/api/v1/jobs/templates?sourceType=package");
     assert.strictEqual(resPkgOnly.status, 200);
     assert.ok(resPkgOnly.body.studyDefinitions.every((sd: { sourceType: string }) => sd.sourceType === "package"));
 
     // Filter by Monte Carlo kind
-    const resMcOnly = await request(app).get("/api/v1/studies/templates?kind=monte-carlo");
+    const resMcOnly = await request(app).get("/api/v1/jobs/templates?kind=monte-carlo");
     assert.strictEqual(resMcOnly.status, 200);
     assert.ok(resMcOnly.body.studyDefinitions.length >= 2);
     assert.ok(resMcOnly.body.studyDefinitions.every((sd: { kind: string }) => sd.kind === "monte-carlo"));
 
     // Author a new custom Study Template
     const resCreate = await request(app)
-      .post("/api/v1/studies/templates")
+      .post("/api/v1/jobs/templates")
       .set("Authorization", `Bearer ${authToken}`)
       .send({
         name: "Thermal Shock Reliability Audit",
@@ -416,7 +416,7 @@ test("Physics, Scripts, and Instance Lifecycle REST Routes", async (t) => {
     assert.ok(resCsv.text.startsWith("time,"));
 
     // Execute an IEEE 2800 Verification Study Run and verify complianceMatrix
-    const resIeeeRun = await request(app).post("/api/v1/studies/templates/ieee-2800-frt-compliance/run").send({
+    const resIeeeRun = await request(app).post("/api/v1/jobs/templates/ieee-2800-frt-compliance/run").send({
       executionTarget: "local-wasm",
     });
     assert.strictEqual(resIeeeRun.status, 200);

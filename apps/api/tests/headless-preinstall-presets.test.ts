@@ -224,7 +224,7 @@ test("Headless Preinstall & Deployment Presets", async (t) => {
 
       const settings = db.getInstanceSettings();
       assert.equal(settings.instanceName, "ModelScript Enterprise");
-      assert.equal(settings.docsBaseUrl, "/docs");
+      assert.equal(settings.docsBaseUrl, "https://modelscript.org");
       assert.equal(settings.federationMode, "disabled");
       assert.equal(settings.registrationMode, "domain_allowlist");
 

@@ -62,10 +62,12 @@ test("Phase 1 & Pre-Deployment Readiness: Mailer, Token Decoupling & Guardrails"
     const originalEnv = process.env["NODE_ENV"];
     const originalKey = process.env["TURNSTILE_SECRET_KEY"];
     const originalAllowMock = process.env["ALLOW_MOCK_CAPTCHA"];
+    const originalAuditSecret = process.env["AUDIT_HMAC_SECRET"];
     try {
       process.env["NODE_ENV"] = "production";
       process.env["ALLOW_MOCK_CAPTCHA"] = "true";
       process.env["TURNSTILE_SECRET_KEY"] = "mock-secret-key";
+      process.env["AUDIT_HMAC_SECRET"] = "test-prod-audit-hmac-secret-key";
 
       const res = await request(app)
         .post("/api/v1/auth/register")
@@ -98,6 +100,11 @@ test("Phase 1 & Pre-Deployment Readiness: Mailer, Token Decoupling & Guardrails"
         process.env["ALLOW_MOCK_CAPTCHA"] = originalAllowMock;
       } else {
         delete process.env["ALLOW_MOCK_CAPTCHA"];
+      }
+      if (originalAuditSecret !== undefined) {
+        process.env["AUDIT_HMAC_SECRET"] = originalAuditSecret;
+      } else {
+        delete process.env["AUDIT_HMAC_SECRET"];
       }
     }
   });

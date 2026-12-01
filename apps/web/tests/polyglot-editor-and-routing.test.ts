@@ -261,19 +261,12 @@ describe("66-Language ModelScript Package Registry & Single-File vs. Multi-File 
     assert.ok(!docsRegex.test("/editor"), "Docs regex must not match /editor");
   });
 
-  it("verifies /@username route isolation, LegacyUserRedirect, and UserRootRouteGuard in App.tsx", () => {
+  it("verifies /@username route isolation and UserRootRouteGuard in App.tsx", () => {
     const appPath = path.resolve(import.meta.dirname, "../src/App.tsx");
     const appSrc = fs.readFileSync(appPath, "utf-8");
 
-    // Must define LegacyUserRedirect and UserRootRouteGuard
-    assert.ok(appSrc.includes("function LegacyUserRedirect()"), "App.tsx must define LegacyUserRedirect");
+    // Must define UserRootRouteGuard
     assert.ok(appSrc.includes("function UserRootRouteGuard("), "App.tsx must define UserRootRouteGuard");
-
-    // Must mount LegacyUserRedirect for backward compatibility
-    assert.ok(
-      appSrc.includes('<Route path="/users/:username" element={<LegacyUserRedirect />} />'),
-      "App.tsx must redirect /users/:username to /@:username",
-    );
 
     // Must guard root /:username with UserRootRouteGuard to prevent collisions with /editor or 404 swallowing
     assert.ok(

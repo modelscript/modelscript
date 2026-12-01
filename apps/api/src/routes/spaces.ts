@@ -20,6 +20,7 @@ import {
 } from "../services/spaces/space-git-vault.js";
 import { discoverWorkflowsInRepo, type WorkflowJob, type WorkflowManifest } from "../services/workflows/index.js";
 import { LocalGitProvider } from "../util/local-git.js";
+import { publicErrorMessage } from "../utils/http-error.js";
 import { broadcastSpaceChatEvent } from "./collab-ws.js";
 import { createSpaceSysml2Router } from "./spaces-sysml2.js";
 
@@ -1471,22 +1472,30 @@ export function spacesRouter(database: LibraryDatabase): Router {
     res.json({ simulation });
   });
 
-  router.post("/:namespace/:slug/ecos/:ecoId/simulate", requireAuth, (req: Request, res: Response): void => {
-    const space = database.getSpaceByNamespaceAndSlug(
-      String(req.params["namespace"] ?? ""),
-      String(req.params["slug"] ?? ""),
-    );
-    if (!space) {
-      res.status(404).json({ error: "Space not found" });
-      return;
-    }
-    const result = database.reverifySpaceEcoSimulation(space.id, String(req.params["ecoId"] ?? ""));
-    if (!result) {
-      res.status(404).json({ error: "ECO proposal not found" });
-      return;
-    }
-    res.json({ eco: result.eco, simulation: result.simulation, ecos: database.getSpaceEcoProposals(space.id) });
-  });
+  router.post(
+    "/:namespace/:slug/ecos/:ecoId/simulate",
+    requireAuth,
+    async (req: Request, res: Response): Promise<void> => {
+      try {
+        const space = database.getSpaceByNamespaceAndSlug(
+          String(req.params["namespace"] ?? ""),
+          String(req.params["slug"] ?? ""),
+        );
+        if (!space) {
+          res.status(404).json({ error: "Space not found" });
+          return;
+        }
+        const result = await database.reverifySpaceEcoSimulation(space.id, String(req.params["ecoId"] ?? ""));
+        if (!result) {
+          res.status(404).json({ error: "ECO proposal not found" });
+          return;
+        }
+        res.json({ eco: result.eco, simulation: result.simulation, ecos: database.getSpaceEcoProposals(space.id) });
+      } catch (err: unknown) {
+        res.status(500).json({ error: publicErrorMessage(err, "Failed to reverify ECO simulation") });
+      }
+    },
+  );
 
   router.get("/:namespace/:slug/ecos/:ecoId/workflows", optionalAuth, (req: Request, res: Response): void => {
     const space = database.getSpaceByNamespaceAndSlug(
@@ -1537,38 +1546,46 @@ export function spacesRouter(database: LibraryDatabase): Router {
     });
   });
 
-  router.post("/:namespace/:slug/ecos/:ecoId/workflows/run", requireAuth, (req: Request, res: Response): void => {
-    const space = database.getSpaceByNamespaceAndSlug(
-      String(req.params["namespace"] ?? ""),
-      String(req.params["slug"] ?? ""),
-    );
-    if (!space) {
-      res.status(404).json({ error: "Space not found" });
-      return;
-    }
-    const ecoId = String(req.params["ecoId"] ?? "");
-    const workflowFile = typeof req.body?.workflowFile === "string" ? req.body.workflowFile : undefined;
-    const result = database.runSpaceWorkflows(space.id, ecoId, workflowFile);
-    if (!result) {
-      res.status(404).json({ error: "ECO proposal or repository not found" });
-      return;
-    }
-    if (result.simulation) {
-      void postAutomatedSimulationCommentsIfConfigured({
-        space,
-        eco: result.eco,
-        simulation: result.simulation,
-        issues: database.getSpaceIssues(space.id),
-      });
-    }
+  router.post(
+    "/:namespace/:slug/ecos/:ecoId/workflows/run",
+    requireAuth,
+    async (req: Request, res: Response): Promise<void> => {
+      try {
+        const space = database.getSpaceByNamespaceAndSlug(
+          String(req.params["namespace"] ?? ""),
+          String(req.params["slug"] ?? ""),
+        );
+        if (!space) {
+          res.status(404).json({ error: "Space not found" });
+          return;
+        }
+        const ecoId = String(req.params["ecoId"] ?? "");
+        const workflowFile = typeof req.body?.workflowFile === "string" ? req.body.workflowFile : undefined;
+        const result = await database.runSpaceWorkflows(space.id, ecoId, workflowFile);
+        if (!result) {
+          res.status(404).json({ error: "ECO proposal or repository not found" });
+          return;
+        }
+        if (result.simulation) {
+          void postAutomatedSimulationCommentsIfConfigured({
+            space,
+            eco: result.eco,
+            simulation: result.simulation,
+            issues: database.getSpaceIssues(space.id),
+          });
+        }
 
-    res.json({
-      eco: result.eco,
-      runs: result.runs,
-      simulation: result.simulation,
-      ecos: database.getSpaceEcoProposals(space.id),
-    });
-  });
+        res.json({
+          eco: result.eco,
+          runs: result.runs,
+          simulation: result.simulation,
+          ecos: database.getSpaceEcoProposals(space.id),
+        });
+      } catch (err: unknown) {
+        res.status(500).json({ error: publicErrorMessage(err, "Failed to run space workflows") });
+      }
+    },
+  );
 
   router.post(
     "/:namespace/:slug/ecos/:ecoId/workflows/external-report",
