@@ -314,12 +314,12 @@
   "dependencies": {
     "@modelscript/dsl": "workspace:*",
     "@modelscript/solve": "workspace:*",
-    "pako": "^2.1.0",
+    "pako": "^3.0.3",
     "yaml": "^2.9.0"
   },
   "devDependencies": {
-    "@types/node": "^25.3.2",
-    "@types/pako": "^2.0.4",
+    "@types/node": "^26.6.11",
+    "@types/pako": "^3.0.0",
     "assemblyscript": "^0.28.19",
     "n3": "^2.0.1",
     "rimraf": "^6.1.0",

@@ -9,7 +9,7 @@ declare module "*.vue" {
   export default component;
 }
 
-declare module "monaco-editor/esm/vs/editor/edcore.main" {
+declare module "monaco-editor/editor" {
   export * from "monaco-editor";
 }
 

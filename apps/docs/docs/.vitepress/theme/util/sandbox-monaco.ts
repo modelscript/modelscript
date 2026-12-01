@@ -922,8 +922,8 @@ async function ensureMonacoLoaded(): Promise<typeof import("monaco-editor")> {
   if (!sandboxMonacoPromise) {
     sandboxMonacoPromise = (async () => {
       const [workerMod, monaco] = await Promise.all([
-        import("monaco-editor/esm/vs/editor/editor.worker?worker").catch(() => null),
-        import("monaco-editor/esm/vs/editor/edcore.main"),
+        import("monaco-editor/editor/editor.worker?worker").catch(() => null),
+        import("monaco-editor/editor"),
       ]);
       const g = globalThis as unknown as { MonacoEnvironment?: { getWorker: () => Worker } };
       if (!g.MonacoEnvironment) {
@@ -1011,7 +1011,7 @@ export async function mountSandboxMonaco(options: MountSandboxMonacoOptions): Pr
     renderValidationDecorations: "on",
     "semanticHighlighting.enabled": true,
     lightbulb: { enabled: monaco.editor.ShowLightbulbIconMode.On },
-    hover: { enabled: true, delay: 140 },
+    hover: { enabled: "on", delay: 140 },
     quickSuggestions: { other: true, comments: false, strings: false },
   });
 

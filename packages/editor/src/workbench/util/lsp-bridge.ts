@@ -19,7 +19,7 @@ import {
   type DiagramPort,
 } from "@modelscript/diagram/protocol";
 import { scanModelicaStructure } from "@modelscript/modelica/structure-scanner";
-import pako from "pako";
+import { inflateRaw } from "pako";
 import type { DocumentSymbol, TextEdit } from "vscode-languageserver-protocol";
 import { ALL_EDITOR_LANGUAGES } from "../constants";
 import {
@@ -988,7 +988,7 @@ function extractZipTextFiles(zipBytes: Uint8Array): Record<string, string> {
         if (method === 0) {
           files[name] = decoder.decode(rawSlice);
         } else if (method === 8) {
-          const inflated = pako.inflateRaw(rawSlice);
+          const inflated = inflateRaw(rawSlice);
           files[name] = decoder.decode(inflated);
         }
       } catch {
@@ -1017,7 +1017,7 @@ function extractZipTextFiles(zipBytes: Uint8Array): Record<string, string> {
         if (method === 0) {
           files[name] = decoder.decode(rawSlice);
         } else if (method === 8) {
-          files[name] = decoder.decode(pako.inflateRaw(rawSlice));
+          files[name] = decoder.decode(inflateRaw(rawSlice));
         }
       } catch {
         // skip

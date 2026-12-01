@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import pako from "pako";
+import { deflate, inflate } from "pako";
 import parseDataUrl from "parse-data-url";
 
 export interface CompressedEditorPayload {
@@ -90,7 +90,7 @@ export function compressEditorPayload(payload: CompressedEditorPayload): string 
     lang: payload.lang ?? payload.dialect ?? "modelica",
   };
   const jsonStr = JSON.stringify(normalized);
-  const compressed = pako.deflate(jsonStr);
+  const compressed = deflate(jsonStr);
   let binary = "";
   const len = compressed.length;
   for (let i = 0; i < len; i++) {
@@ -122,7 +122,7 @@ export function decompressEditorPayload(rawHash: string): CompressedEditorPayloa
       for (let i = 0; i < binary.length; i++) {
         bytes[i] = binary.charCodeAt(i);
       }
-      const decompressed = pako.inflate(bytes, { to: "string" });
+      const decompressed = inflate(bytes, { toText: true });
       const parsed = JSON.parse(decompressed);
       if (parsed && typeof parsed === "object") {
         const filesMap =

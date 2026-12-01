@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import webPush from "web-push";
+import { sendNotification, setVapidDetails } from "web-push";
 import type { LibraryDatabase } from "../database.js";
 import type { PushSubscriptionRow } from "../database/types.js";
 
@@ -34,7 +34,7 @@ export class WebPushService {
     const settings = this.#db.getInstanceSettings();
     const contact = process.env["VAPID_SUBJECT"] || settings.contactEmail || "mailto:admin@modelscript.org";
 
-    webPush.setVapidDetails(
+    setVapidDetails(
       contact.startsWith("mailto:") || contact.startsWith("https://") ? contact : `mailto:${contact}`,
       keys.publicKey,
       keys.privateKey,
@@ -49,7 +49,7 @@ export class WebPushService {
     };
 
     try {
-      await webPush.sendNotification(pushSub, JSON.stringify(payload));
+      await sendNotification(pushSub, JSON.stringify(payload));
       return true;
     } catch (err: unknown) {
       const errorObj = err as { statusCode?: number };

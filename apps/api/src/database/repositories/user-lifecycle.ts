@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import crypto from "node:crypto";
-import webpush from "web-push";
+import { generateVAPIDKeys } from "web-push";
 import { PERSONA_SEED_TOPICS } from "../../util/extract-topics.js";
 import { sanitizeRemoteHtml } from "../../util/html-sanitizer.js";
 import type { PostVisibility, ProfileField, RemoteActorProfile, UserFederationInfo, UserRow } from "../types.js";
@@ -367,7 +367,7 @@ export class UserLifecycleRepository extends BaseRepository {
     if (existing) {
       return JSON.parse(existing.value) as { publicKey: string; privateKey: string };
     }
-    const keys = webpush.generateVAPIDKeys();
+    const keys = generateVAPIDKeys();
     this.db.prepare(`INSERT INTO settings (key, value) VALUES (?, ?)`).run("instance_vapid_keys", JSON.stringify(keys));
     return keys;
   }

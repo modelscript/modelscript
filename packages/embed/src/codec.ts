@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import pako from "pako";
+import { deflate, Inflate } from "pako";
 import type { UniversalEmbedPayload } from "./protocol.js";
 
 /**
@@ -8,7 +8,7 @@ import type { UniversalEmbedPayload } from "./protocol.js";
  */
 export function compressEmbedPayload(payload: UniversalEmbedPayload): string {
   const jsonStr = JSON.stringify(payload);
-  const compressed = pako.deflate(jsonStr);
+  const compressed = deflate(jsonStr);
   let binary = "";
   for (const byte of compressed) {
     binary += String.fromCharCode(byte);
@@ -44,25 +44,25 @@ export function decompressEmbedPayload(rawHash: string): UniversalEmbedPayload |
     }
 
     // Stream-inflate with incremental size tracking to reject decompression bombs early
-    const inflator = new pako.Inflate({ to: "string", chunkSize: 65536 });
+    const inflator = new Inflate({ chunkSize: 65536 });
+    const decoder = new TextDecoder();
     const chunks: string[] = [];
     let totalInflatedLength = 0;
-    inflator.onData = ((chunk: string | Uint8Array | ArrayBuffer) => {
-      const chunkLen = typeof chunk === "string" ? chunk.length : chunk.byteLength;
-      totalInflatedLength += chunkLen;
+    inflator.onData = (chunk: Uint8Array<ArrayBuffer>) => {
+      totalInflatedLength += chunk.byteLength;
       if (totalInflatedLength > MAX_DECODED_PAYLOAD_LENGTH) {
         throw new Error(`Decompressed payload exceeds maximum allowed length (${MAX_DECODED_PAYLOAD_LENGTH})`);
       }
-      if (typeof chunk === "string") {
-        chunks.push(chunk);
-      } else {
-        chunks.push(new TextDecoder().decode(chunk));
-      }
-    }) as unknown as typeof inflator.onData;
+      chunks.push(decoder.decode(chunk, { stream: true }));
+    };
 
     const ok = inflator.push(bytes, true);
     if (!ok || inflator.err) {
       throw new Error(inflator.msg || `Inflate failed with error code ${inflator.err}`);
+    }
+    const trailing = decoder.decode();
+    if (trailing) {
+      chunks.push(trailing);
     }
 
     const decompressed = chunks.join("");

@@ -54,11 +54,11 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "pako": "^2.1.0"
+    "pako": "^3.0.3"
   },
   "devDependencies": {
-    "@types/node": "^25.3.2",
-    "@types/pako": "^2.0.4",
+    "@types/node": "^26.6.11",
+    "@types/pako": "^3.0.0",
     "typescript": "^5.9.3"
   },
   "modelscript": {

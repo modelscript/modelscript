@@ -183,9 +183,9 @@ describe("@modelscript/ampl — Cleanroom Standard Library (modelscript.yaml, WA
 
     // Verify continuity at every breakpoint b_i
     for (const bp of breakpoints) {
-      const fLeft = pwl5.eval({ x0: bp - 1e-8 }).result;
-      const fMid = pwl5.eval({ x0: bp }).result;
-      const fRight = pwl5.eval({ x0: bp + 1e-8 }).result;
+      const fLeft: number = pwl5.eval({ x0: bp - 1e-8 }).result;
+      const fMid: number = pwl5.eval({ x0: bp }).result;
+      const fRight: number = pwl5.eval({ x0: bp + 1e-8 }).result;
       assert.ok(Math.abs(fLeft - fMid) < 1e-6, `Expected left continuity at bp=${bp}`);
       assert.ok(Math.abs(fRight - fMid) < 1e-6, `Expected right continuity at bp=${bp}`);
     }

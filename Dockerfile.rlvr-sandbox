@@ -13,7 +13,7 @@
 # ==============================================================================
 
 # ---- Stage 1: Build workspace packages & fetch Wasmtime CLI ------------------
-FROM node:24-bookworm-slim AS builder
+FROM node:25-bookworm-slim AS builder
 
 ARG TARGETARCH
 ARG WASMTIME_VERSION=v29.0.1
@@ -81,7 +81,7 @@ RUN --mount=type=cache,id=pnpm,target=/pnpm/store \
  && chmod -R a+rX /app/packages/rlvr-core/dist /app/apps/cli/dist
 
 # ---- Stage 2: Minimal unprivileged Node 24 runtime ---------------------------
-FROM node:24-bookworm-slim AS runtime
+FROM node:25-bookworm-slim AS runtime
 
 LABEL org.opencontainers.image.title="modelscript-rlvr-sandbox" \
       org.opencontainers.image.description="Hardened unprivileged ModelScript RLVR HTTP verification daemon with Wasmtime isolation" \

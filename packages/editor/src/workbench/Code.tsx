@@ -252,7 +252,7 @@ const MOBILE_ENGINEERING_SYMBOLS: QuickSymbol[] = [
 if (!self.MonacoEnvironment) {
   self.MonacoEnvironment = {
     getWorker: function () {
-      return new Worker(new URL("monaco-editor/esm/vs/editor/editor.worker.js", import.meta.url), {
+      return new Worker(new URL("./util/monaco-editor.worker.js", import.meta.url), {
         type: "module",
       });
     },

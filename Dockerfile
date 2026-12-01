@@ -12,7 +12,7 @@ ARG PREBUILT=false
 ARG BUNDLE_WEBLLM_MODELS=false
 
 # ---- Shared Alpine base with native build tools ----
-FROM node:24-alpine AS deps
+FROM node:25-alpine AS deps
 RUN apk add --no-cache python3 make g++ zip unzip && corepack enable
 ENV NODE_OPTIONS="--max-old-space-size=8192" \
     PNPM_HOME="/pnpm"
@@ -235,13 +235,13 @@ RUN --mount=type=cache,id=pnpm,target=/pnpm/store pnpm install --frozen-lockfile
 # ==============================================================================
 # IDE Assets & WebLLM Weights (optional; skipped by default when BUNDLE_WEBLLM_MODELS=false)
 # ==============================================================================
-FROM node:24-alpine AS download-model-true
+FROM node:25-alpine AS download-model-true
 RUN apk add --no-cache curl bash
 WORKDIR /app/apps/ide
 COPY apps/ide/scripts/download-model.sh scripts/download-model.sh
 RUN bash scripts/download-model.sh
 
-FROM alpine:3.21 AS download-model-false
+FROM alpine:3.24 AS download-model-false
 RUN mkdir -p /app/apps/ide/models
 
 FROM download-model-${BUNDLE_WEBLLM_MODELS} AS download-model
@@ -253,7 +253,7 @@ COPY languages languages
 COPY apps/ide apps/ide
 RUN npx nx build @modelscript/ide
 
-FROM alpine:3.21 AS build-ide-true
+FROM alpine:3.24 AS build-ide-true
 WORKDIR /app
 COPY apps/ide/dist apps/ide/dist
 COPY apps/ide/vscode-web apps/ide/vscode-web
@@ -283,7 +283,7 @@ COPY apps/api apps/api
 FROM build-api-${PREBUILT} AS build-api
 
 # ---- Community Edition API (physically excludes proprietary /app/ee) ----
-FROM node:24-alpine AS api-ce
+FROM node:25-alpine AS api-ce
 # gcc + musl-dev are required at runtime for Modelica external C function & FMI native compilation
 RUN apk add --no-cache bash git gcc musl-dev
 WORKDIR /app
@@ -316,7 +316,7 @@ HEALTHCHECK --interval=15s --timeout=5s --start-period=10s --retries=3 \
 CMD ["node", "apps/api/dist/main.js"]
 
 # ---- Enterprise Edition API (bundles /app/ee with Ed25519 license enforcement) ----
-FROM node:24-alpine AS api-ee
+FROM node:25-alpine AS api-ee
 # gcc + musl-dev are required at runtime for Modelica external C function & FMI native compilation
 RUN apk add --no-cache bash git gcc musl-dev
 WORKDIR /app
@@ -362,7 +362,7 @@ COPY languages languages
 COPY apps/web apps/web
 RUN npx nx run @modelscript/web:build
 
-FROM alpine:3.21 AS build-web-true
+FROM alpine:3.24 AS build-web-true
 WORKDIR /app
 COPY apps/web/dist apps/web/dist
 
@@ -388,7 +388,7 @@ RUN npx nx run @modelscript/docs:build \
     && pnpm --filter @modelscript/docs run build:pdf \
     && cp apps/docs/docs/public/modelscript-reference-manual.pdf apps/docs/docs/.vitepress/dist/modelscript-reference-manual.pdf
 
-FROM alpine:3.21 AS build-docs-true
+FROM alpine:3.24 AS build-docs-true
 WORKDIR /app
 COPY apps/docs/docs/.vitepress/dist apps/docs/docs/.vitepress/dist
 
@@ -419,7 +419,7 @@ COPY apps/cli apps/cli
 FROM build-cli-${PREBUILT} AS build-cli
 
 # ---- Community Edition CLI (physically excludes proprietary /app/ee) ----
-FROM node:24-alpine AS cli-ce
+FROM node:25-alpine AS cli-ce
 WORKDIR /app
 COPY --from=deps /app/package.json /app/pnpm-lock.yaml ./
 COPY --from=deps /app/node_modules ./node_modules
@@ -433,7 +433,7 @@ USER node
 ENTRYPOINT ["node", "apps/cli/dist/main.js"]
 
 # ---- Enterprise Edition CLI (bundles /app/ee with Ed25519 license enforcement) ----
-FROM node:24-alpine AS cli-ee
+FROM node:25-alpine AS cli-ee
 WORKDIR /app
 COPY --from=deps /app/package.json /app/pnpm-lock.yaml ./
 COPY --from=deps /app/node_modules ./node_modules
@@ -452,7 +452,7 @@ FROM cli-ee AS cli
 # ==============================================================================
 # Hardened Enterprise Intranet Appliance (Single Container for Regulated Utilities)
 # ==============================================================================
-FROM node:24-alpine AS appliance
+FROM node:25-alpine AS appliance
 # gcc + musl-dev are required at runtime for Modelica external C function & FMI native compilation
 RUN apk add --no-cache bash git gcc musl-dev
 WORKDIR /app

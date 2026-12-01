@@ -130,8 +130,8 @@ async function loadMonaco(): Promise<typeof import("monaco-editor")> {
       const sysml2WasmUrl = new URL("../../../../../../languages/sysml2/dist/parser.wasm", import.meta.url).href;
 
       const [workerMod, monaco] = await Promise.all([
-        import("monaco-editor/esm/vs/editor/editor.worker?worker").catch(() => null),
-        import("monaco-editor/esm/vs/editor/edcore.main"),
+        import("monaco-editor/editor/editor.worker?worker").catch(() => null),
+        import("monaco-editor/editor"),
         ensureBrowserWasmParsers(modelicaWasmUrl, sysml2WasmUrl).catch(() => {}),
       ]);
 
@@ -1199,7 +1199,7 @@ export async function mountWorkflowMonacoPane(options: MountWorkflowMonacoOption
     tabCompletion: "on",
     wordBasedSuggestions: "currentDocument",
     parameterHints: { enabled: true },
-    hover: { enabled: true, delay: 150, sticky: true },
+    hover: { enabled: "on", delay: 150, sticky: true },
     bracketPairColorization: { enabled: true },
     tabSize: 2,
     automaticLayout: true,
